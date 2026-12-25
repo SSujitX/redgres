@@ -517,12 +517,16 @@ test("the marks have shapes of their own when the system draws the colours", asy
 test("Overview says what is left to do after a restore of a server, until it is closed in this browser", async ({ page }) => {
   await page.clock.setFixedTime(new Date(backupsNow));
   await interceptShellAPIs(page);
-  const databases = movedServer.databases.map((one) => (one.name === "crm" ? { ...one, failed: "extension_missing", detail: "postgis" } : one));
+  const why: Record<string, { failed: string; detail?: string }> = { crm: { failed: "extension_missing", detail: "postgis" }, wiki: { failed: "outside" } };
+  const databases = movedServer.databases.map((one) => ({ ...one, ...why[one.name] }));
+  const parts = [{ name: "account", failed: "not_allowed", detail: longName }, { name: "records", failed: "internal", detail: "" }];
   // A database was restored after it, which takes nothing from the panel.
-  await mockBackups(page, { moved: { ...movedServer, databases }, restore: restored });
+  await mockBackups(page, { moved: { ...movedServer, databases, parts }, restore: restored });
   await page.goto("/");
   const panel = page.getByRole("region", { name: /Restored from the backup of today/ });
   await expect(panel).toContainText("crm. It needs the extension postgis.");
+  await expect(panel).toContainText("wiki. It was made without Redgres or could not be described, so it is only on the old server and not in the file.");
+  await expect(panel).toContainText("The audit log of the old server did not come along. The logs say why.");
   await expect(panel.locator(".command-line")).toHaveText("sudo /opt/redgres/current/redgres restore --only=crm");
   for (const [width, height] of [[360, 800], [768, 1024], [1280, 800], [1600, 1000]]) {
     await page.setViewportSize({ width, height });

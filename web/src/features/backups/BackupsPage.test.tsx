@@ -1206,6 +1206,10 @@ it("shows a restore that root started with a file, which nobody can stop from he
 
 it.each([
   [{ databases: everythingRestored.databases.map((one) => (one.name === "crm" ? { ...one, failed: "extension_missing" } : one)) }, "11 databases came back from the backup file.crm did not. Overview says why."],
+  [
+    { parts: [{ name: "account", failed: "not_started", detail: "" }] },
+    "12 databases came back from the backup file.The account of the old server did not come along. Its password was not typed, or did not fit.",
+  ],
   [{ failed: "stopped" }, "The restore was stopped on the server.The window on the server says what became of it."],
   [{ failed: "redis_failed" }, "The restore from the backup file did not work.The window on the server says what became of it."],
 ])("says how a restore from a file ended (%#)", async (more, says) => {

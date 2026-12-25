@@ -99,6 +99,7 @@ type Moved struct {
 	// FilesUntil is how long the opened files stay, so that a database can be added.
 	FilesUntil time.Time `json:"files_until"`
 	Databases  []Outcome `json:"databases"`
+	Parts      []Outcome `json:"parts,omitempty"`    // as in RestoreRun
 	LeftOut    []Left    `json:"left_out,omitempty"` // cut at MaxLeft
 	LeftCount  int       `json:"left_count,omitempty"`
 }
@@ -129,9 +130,10 @@ type Plan struct {
 	NeedBytes int64 `json:"need_bytes"`
 	FreeBytes int64 `json:"free_bytes"`
 
-	// Restored says that these files were restored on this server already, and that it was
-	// not emptied since. Then only an order with Only is possible, and databases that are
-	// here have FailedName.
+	// Restored says that these files were restored on this server already, so that only an
+	// order with Only is possible, and databases that are here have FailedName. A server
+	// that was emptied since can take everything once more, and then it is false, except in
+	// a plan for single databases: these can be added all the same.
 	Restored bool `json:"restored,omitempty"`
 
 	// Refused says why nothing can be restored here: a Failed constant, with a name in
@@ -151,7 +153,8 @@ type PlannedDatabase struct {
 	Bytes int64  `json:"bytes"`
 	// Failed says why this one cannot come back here, a Failed constant, with a name in
 	// Detail. The others are restored without it. FailedMissing is for one that the old
-	// server had and could not save.
+	// server had and could not save, and FailedOutside for one that it did not put in the
+	// file: somebody made it without Redgres, or it could not be described.
 	Failed string `json:"failed,omitempty"`
 	Detail string `json:"detail,omitempty"`
 	// Approve names its extensions that only a superuser can make here. The code of such

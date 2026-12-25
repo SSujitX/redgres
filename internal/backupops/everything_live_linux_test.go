@@ -371,9 +371,12 @@ func (n *newServer) job() *restoreJob {
 	return j
 }
 
-func (n *newServer) plan() backupwork.Plan {
+// plan is what the command shows for a restore of everything.
+func (n *newServer) plan() backupwork.Plan { n.t.Helper(); return n.planFor(false) }
+
+func (n *newServer) planFor(single bool) backupwork.Plan {
 	n.t.Helper()
-	p, err := n.job().plan(n.t.Context())
+	p, err := n.job().plan(n.t.Context(), single)
 	noError(n.t, err)
 	p.close()
 	return p.Plan
@@ -442,7 +445,7 @@ func (n *newServer) movedSays(whole, last backupwork.RestoreRun, databases []bac
 	}
 	var got backupwork.Moved
 	noError(n.t, json.Unmarshal(readFile(n.t, backupwork.MovedFile), &got))
-	want := backupwork.Moved{Backup: whole.Backup, BackupAt: whole.BackupAt, EndedAt: *whole.EndedAt, FilesUntil: last.EndedAt.Add(backupwork.EverythingLife), Databases: databases, LeftOut: got.LeftOut, LeftCount: got.LeftCount}
+	want := backupwork.Moved{Backup: whole.Backup, BackupAt: whole.BackupAt, EndedAt: *whole.EndedAt, FilesUntil: last.EndedAt.Add(backupwork.EverythingLife), Databases: databases, Parts: whole.Parts, LeftOut: got.LeftOut, LeftCount: got.LeftCount}
 	same(n.t, "what is told about the move", asText(got), asText(want))
 	for _, left := range whole.LeftOut {
 		if !slices.Contains(got.LeftOut, left) {
@@ -460,6 +463,9 @@ func (n *newServer) everythingBack(run backupwork.RestoreRun, order backupwork.O
 		if one.Failed != "" || one.NewPassword {
 			t.Fatalf("%q came back as %+v", one.Name, one)
 		}
+	}
+	if len(run.Parts) > 0 {
+		t.Errorf("not all came along: %+v", run.Parts)
 	}
 	n.movedSays(run, run, run.Databases)
 	in := n.inventory()
@@ -794,7 +800,7 @@ func TestLiveNewServerRefusesBeforeItChangesAnything(t *testing.T) {
 	n.emptyAgain("at the end")
 
 	noError(t, os.Remove(filepath.Join(backupwork.FilesDir, backupwork.ContentsName)))
-	if _, err := n.job().plan(t.Context()); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := n.job().plan(t.Context(), false); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("without the contents: %v", err)
 	}
 	n.unlock()
@@ -833,7 +839,9 @@ func TestLiveNewServerAsksBeforeItReplacesTheAccount(t *testing.T) {
 	db2, err := database.Open(liveState)
 	noError(t, err)
 	defer db2.Close()
-	wantRun(t, n.run(func(o *backupwork.Order) { o.Owner = nil }), "")
+	run = n.run(func(o *backupwork.Order) { o.Owner = nil })
+	wantRun(t, run, "")
+	same(t, "what did not come", asText(run.Parts), asText([]backupwork.Outcome{{Name: string(backupwork.StepAccount), Failed: backupwork.FailedNotStarted}}))
 	if rows := stateRows(t, db2); rows["owners"] != "" || rows["setup_link"] == "" {
 		t.Errorf("without an account the control state is %v", rows)
 	}

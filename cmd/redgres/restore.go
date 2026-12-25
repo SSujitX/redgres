@@ -567,8 +567,9 @@ func (c *restoreCommand) bring(ctx context.Context, last *backupwork.RestoreRun,
 		return err
 	}
 	var plan *backupwork.Plan
+	added := again && c.before.ID == last.ID && len(c.before.Only) > 0 // it was about single databases
 	err := c.while("Looking at this server", noNote, func() (err error) {
-		plan, err = c.server.plan(ctx)
+		plan, err = c.server.plan(ctx, added || len(c.only) > 0)
 		return err
 	})
 	if err != nil {
@@ -581,13 +582,13 @@ func (c *restoreCommand) bring(ctx context.Context, last *backupwork.RestoreRun,
 	case again && !plan.Restored:
 		c.screen.Text("The last restore stopped, and nothing of it is left on this server. This starts it once more, from the same file.")
 		c.screen.Blank()
-	case again && c.before.ID == last.ID && len(c.before.Only) > 0:
+	case added:
 		c.screen.Text("Adding " + listText(c.before.Only) + " did not work the last time.")
 		c.screen.Blank()
 	}
 	order := backupwork.Order{Backup: plan.Backup}
 	if plan.Restored || len(c.only) > 0 {
-		if order.Only, err = c.later(ctx, plan); err != nil {
+		if order.Only, err = c.later(ctx, plan, last); err != nil {
 			return err
 		}
 	}
@@ -614,9 +615,16 @@ func (c *restoreCommand) obstacle(failed, detail string, need, free int64, plan 
 
 // later finds the databases that can be added to what came back from the same file. It
 // takes nothing that stands in the way for granted: root named them.
-func (c *restoreCommand) later(ctx context.Context, plan *backupwork.Plan) (names []string, err error) {
+func (c *restoreCommand) later(ctx context.Context, plan *backupwork.Plan, last *backupwork.RestoreRun) (names []string, err error) {
 	if !plan.Restored {
-		return nil, &refused{"This file was not restored here yet, and single databases are added after that. This restores all of it:", []string{c.onlyCommand(c.sameFile(), nil)}}
+		file := c.sameFile()
+		if file == "" && last != nil && last.Failed == "" { // without a name the command only shows that end again
+			file = "FILE"
+			if path := c.before.File.Path; path != "" {
+				file = shellName(path, c.screen.Shows)
+			}
+		}
+		return nil, &refused{"PostgreSQL on this server was not restored from this file, and single databases are only added after that. This restores all of it:", []string{c.onlyCommand(file, nil)}}
 	}
 	if len(c.only) == 0 {
 		var missing []backupwork.PlannedDatabase
@@ -627,15 +635,15 @@ func (c *restoreCommand) later(ctx context.Context, plan *backupwork.Plan) (name
 				missing = append(missing, d)
 			}
 		}
-		switch {
-		case len(names) > 0:
+		if len(names) > 0 {
 			c.screen.Text("This file was restored here already. This adds what is missing.")
 			c.screen.Blank()
 			return names, nil
-		case len(missing) == 0:
-			return nil, &refused{text: "Everything in this file is on this server already."}
 		}
 		c.stayAway(ctx, *plan, plannedAbsent(missing), false)
+		if !slices.ContainsFunc(missing, func(d backupwork.PlannedDatabase) bool { return backupwork.Outcome{Failed: d.Failed}.Waits() }) {
+			return nil, &refused{text: "Everything in this file is on this server already."}
+		}
 		return nil, errTold
 	}
 	var no []backupwork.PlannedDatabase
@@ -663,7 +671,7 @@ func (c *restoreCommand) facts(plan backupwork.Plan, later bool) {
 	}
 	databases := 0
 	for _, d := range plan.Databases {
-		if d.Failed != backupwork.FailedMissing {
+		if d.Failed != backupwork.FailedMissing && d.Failed != backupwork.FailedOutside {
 			databases++
 		}
 	}

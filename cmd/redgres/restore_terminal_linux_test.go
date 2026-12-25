@@ -38,7 +38,7 @@ func restoreInTest(dir string, args []string) int {
 		title: "Ubuntu 24.04", ready: func() error { return nil }, folder: filepath.Join(dir, "private", "everything"), record: filepath.Join(dir, "restore.json"),
 		incoming: func() (*backupops.LockedFile, error) { return nil, fs.ErrNotExist },
 		room:     func(*backupops.EverythingFolder) (int64, error) { return 71 << 30, nil },
-		plan:     func(context.Context) (*backupwork.Plan, error) { return &plan, nil },
+		plan:     func(context.Context, bool) (*backupwork.Plan, error) { return &plan, nil },
 		oldOwner: func(context.Context) (*backupwork.Owner, error) {
 			hash, err := oldHash()
 			return &backupwork.Owner{Name: "admin", Hash: hash}, err

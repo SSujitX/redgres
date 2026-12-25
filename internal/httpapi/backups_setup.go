@@ -199,9 +199,11 @@ func (s *Server) handleSetupFileState(w http.ResponseWriter, r *http.Request) {
 		Total         int                `json:"total"`
 		Failed        string             `json:"failed"`
 		Databases     []restoredDatabase `json:"databases"`
+		Parts         []partBody         `json:"parts"`
+		LeftCount     int                `json:"left_count"`
 		Account       bool               `json:"account"` // there is one on this server
 		RequestID     string             `json:"request_id"`
-	}{State: fileFailed, SizeBytes: mine.bytes, Account: account, Databases: []restoredDatabase{}, RequestID: requestID(r)}
+	}{State: fileFailed, SizeBytes: mine.bytes, Account: account, Databases: []restoredDatabase{}, Parts: []partBody{}, RequestID: requestID(r)}
 	if run != nil && !run.StartedAt.Before(mine.madeAt) {
 		body.ReceivedBytes, body.Failed = mine.bytes, run.Failed
 		switch {
@@ -211,7 +213,10 @@ func (s *Server) handleSetupFileState(w http.ResponseWriter, r *http.Request) {
 		case run.Failed == "":
 			body.State = fileDone
 		}
-		body.Databases = restoredDatabases(run.Databases)
+		body.Databases, body.Parts, body.LeftCount = restoredDatabases(run.Databases), partsOf(run.Parts), run.LeftCount
+		for i := range body.Parts {
+			body.Parts[i].Detail = "" // the name of an account is for whoever is signed in
+		}
 		s.writeJSON(w, r, http.StatusOK, body)
 		return
 	}

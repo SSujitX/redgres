@@ -496,7 +496,7 @@ function arrived({ name, size, received }: Sending): BackupFile {
   return { id: "", name, size_bytes: size, received_bytes: received, state, done_bytes: 0, failed: "", need_bytes: 0, free_bytes: 0 };
 }
 
-const noRestore = { ...notBegun, way: "", database: "", kept_id: "", backup_id: "", backup_at: null, can_stop: false, detail: "", name: "", kept_name: "", kept_state: "" as const, keys: 0, new_password: false, left_out: [], left_count: 0, databases: [] };
+const noRestore = { ...notBegun, way: "", database: "", kept_id: "", backup_id: "", backup_at: null, can_stop: false, detail: "", name: "", kept_name: "", kept_state: "" as const, keys: 0, new_password: false, left_out: [], left_count: 0, databases: [], parts: [] };
 
 function newRestore(id: string, request: RestoreRequest, from: Backup): RestoreRun {
   const database = request.what === "database" ? request.database : "";

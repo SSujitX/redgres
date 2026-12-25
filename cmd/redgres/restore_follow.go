@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/SSujitX/redgres/internal/backupops"
@@ -298,12 +299,22 @@ func (c *restoreCommand) end(ctx context.Context, run *backupwork.RestoreRun, sh
 	if run.Failed != "" {
 		return c.endBadly(ctx, run, shown, away, took)
 	}
-	names := namesOf(away)
+	names, missing := namesOf(away), []string{}
+	for _, one := range run.Parts {
+		missing = append(missing, partText(one))
+	}
+	left := leftCount(run)
+	if left > 0 { // before the names, because a long list is cut at its end
+		missing = append(missing, thingsText(left))
+	}
+	missing = append(missing, names...)
 	switch {
-	case len(shown.Only) == 0 && len(names) == 0:
+	case len(shown.Only) == 0 && len(missing) == 0:
 		c.screen.Note(termui.Good, "Everything is back", took)
+	case len(shown.Only) == 0 && len(run.Parts) == 0 && left == 0 && !slices.ContainsFunc(away, func(g absent) bool { return g.failed != backupwork.FailedOutside }):
+		c.screen.Note(termui.Good, "Everything in the file is back", took)
 	case len(shown.Only) == 0:
-		c.screen.Note(termui.Good, "Everything is back, except "+listText(names), took)
+		c.screen.Note(termui.Good, "Everything is back, except "+listText(missing), took)
 	default:
 		var back []string
 		for _, one := range run.Databases {
@@ -316,14 +327,23 @@ func (c *restoreCommand) end(ctx context.Context, run *backupwork.RestoreRun, sh
 		}
 	}
 	c.screen.Blank()
+	for _, one := range run.Parts {
+		text := partText(one)
+		c.screen.Note(termui.Warn, strings.ToUpper(text[:1])+text[1:]+" did not come along: "+whyPart(one)+".", "")
+	}
+	if len(run.Parts) > 0 {
+		c.screen.Blank()
+	}
 	if len(shown.Only) == 0 {
-		c.signIn(ctx, shown)
+		c.signIn(ctx, run, shown.Plan.PresentOwner)
 		c.screen.Blank()
 	}
 	c.remarks(run)
 	if len(away) > 0 {
 		c.stayAway(ctx, shown.Plan, away, true)
 		c.screen.Blank()
+	}
+	if slices.ContainsFunc(run.Databases, backupwork.Outcome.Waits) {
 		c.screen.Text("The opened files stay here until " + dayText(run.EndedAt.Add(backupwork.EverythingLife)) + ".")
 		c.screen.Blank()
 	}
@@ -331,7 +351,8 @@ func (c *restoreCommand) end(ctx context.Context, run *backupwork.RestoreRun, sh
 		c.screen.Fact("Still to do", "domain, access from other computers, API keys")
 	}
 	c.screen.Copy("Full log", restoreJournal)
-	if slices.ContainsFunc(names, func(name string) bool { return !slices.Contains(shown.Skip, name) }) {
+	if slices.ContainsFunc(names, func(name string) bool { return !slices.Contains(shown.Skip, name) }) ||
+		slices.ContainsFunc(run.Parts, func(one backupwork.Outcome) bool { return !announced(one) }) {
 		return errTold
 	}
 	return nil
@@ -340,7 +361,7 @@ func (c *restoreCommand) end(ctx context.Context, run *backupwork.RestoreRun, sh
 // remarks are about what came back in another way than it was.
 func (c *restoreCommand) remarks(run *backupwork.RestoreRun) {
 	var renewed, left []string
-	count := max(run.LeftCount, len(run.LeftOut))
+	count := leftCount(run)
 	for _, one := range run.Databases {
 		if one.Failed == "" && one.NewPassword {
 			renewed = append(renewed, one.Name)
@@ -357,7 +378,7 @@ func (c *restoreCommand) remarks(run *backupwork.RestoreRun) {
 		c.screen.Note(termui.Warn, namesText(renewed)+(absent{names: renewed}).pick(" has", " have")+" a new password. The console shows it, and your application needs it.", "")
 	}
 	if count > 0 {
-		text := countText(int64(count), "thing") + " were not restored: "
+		text := thingsText(count) + " were not restored: "
 		if count == 1 {
 			text = "One thing was not restored: "
 		}
@@ -371,11 +392,12 @@ func (c *restoreCommand) remarks(run *backupwork.RestoreRun) {
 	}
 }
 
-// signIn shows the way into the console.
-func (c *restoreCommand) signIn(ctx context.Context, shown shownRestore) {
-	way, err := c.server.way()
-	owned := false
-	if err == nil {
+// signIn shows the way into the console. present is the account that was here before.
+func (c *restoreCommand) signIn(ctx context.Context, run *backupwork.RestoreRun, present string) {
+	path, way, err := c.server.place()
+	lost := partOf(run, backupwork.StepAccount)
+	owned := lost == nil
+	if err == nil && !owned {
 		owned, err = c.server.owned(ctx)
 	}
 	link := ""
@@ -397,12 +419,18 @@ func (c *restoreCommand) signIn(ctx context.Context, shown shownRestore) {
 	case !owned:
 		c.screen.Text("Create your account. The link works once, for the next 30 minutes:")
 		c.screen.Copy("", link)
-	case shown.Account != "":
+	case lost == nil:
 		c.screen.Text("Sign in with the name and password of your old server:")
 		c.screen.Copy("", way.origin)
 	default:
-		c.screen.Text("Sign in with your account:")
+		if lost.Failed == backupwork.FailedNotAllowed {
+			present = lost.Detail
+		}
+		c.screen.Text("Sign in with the account " + strings.TrimSpace(present+" of this server") + ":")
 		c.screen.Copy("", way.origin)
+		c.screen.Blank()
+		c.screen.Text("If you do not have its password, this command makes a new one:")
+		c.screen.Copy("", newPasswordCommand(path))
 	}
 }
 

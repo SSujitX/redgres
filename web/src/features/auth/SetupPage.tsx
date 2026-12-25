@@ -5,7 +5,7 @@ import CopyCommand from "../../components/CopyCommand";
 import Icon from "../../components/icons";
 import LoadProblem from "../../components/LoadProblem";
 import AuthFrame from "./AuthFrame";
-import { makeSetupLink, restoreEverything } from "./commands";
+import { makeSetupLink, newOwnerPassword, restoreEverything } from "./commands";
 import LockoutText from "./LockoutText";
 import { judgePassword, minimumLength } from "./newPassword";
 import PasswordInput from "./PasswordInput";
@@ -340,6 +340,12 @@ function noForm(state: LinkState | ""): { heading: string; says: string; command
       };
     case "done":
       return { heading: "The restore is over", says: "Sign in with the name and password of your old server. Overview says what came back." };
+    case "other-account":
+      return {
+        heading: "The restore is over",
+        says: "The account of your old server did not come along. Sign in with the account of this server. If you do not have its password, this command makes a new one.",
+        command: newOwnerPassword,
+      };
     case "no-account":
       return {
         heading: "The restore is over",

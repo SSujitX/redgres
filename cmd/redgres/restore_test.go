@@ -89,6 +89,7 @@ type testServer struct {
 
 	plan      backupwork.Plan
 	planError error
+	single    bool   // the last plan was for single databases
 	sent      string // path of what the browser sent
 	sentError error
 	way       setupWay
@@ -194,7 +195,10 @@ func (s *testServer) begin(args ...string) {
 			}
 			return file, err
 		},
-		plan: func(context.Context) (*backupwork.Plan, error) { return &s.plan, s.planError },
+		plan: func(_ context.Context, single bool) (*backupwork.Plan, error) {
+			s.single = single
+			return &s.plan, s.planError
+		},
 		oldOwner: func(context.Context) (*backupwork.Owner, error) {
 			hash, err := oldHash()
 			return &backupwork.Owner{Name: s.plan.OldOwner, Hash: hash}, err
@@ -210,7 +214,7 @@ func (s *testServer) begin(args ...string) {
 			}
 			return "apt-get install " + s.packages
 		},
-		way:   func() (setupWay, error) { return s.way, nil },
+		place: func() (string, setupWay, error) { return "/var/lib/redgres/redgres.db", s.way, nil },
 		owned: func(context.Context) (bool, error) { return s.owned, nil },
 		link:  func(context.Context) (string, error) { return testLink, nil },
 	}}
@@ -334,6 +338,11 @@ func outcomes(failed map[string]string) (all []backupwork.Outcome) {
 		all = append(all, backupwork.Outcome{Name: d.Name, Failed: why, Detail: detail})
 	}
 	return all
+}
+
+// notHere is a part of the old server that did not come along.
+func notHere(part backupwork.Step, failed, detail string) []backupwork.Outcome {
+	return []backupwork.Outcome{{Name: string(part), Failed: failed, Detail: detail}}
 }
 
 // noneOf are the outcomes when no database came back and geo has a reason of its own.

@@ -111,7 +111,9 @@ func TestAScriptNeverGetsALinkAndNeverAnAnswerOfItsOwn(t *testing.T) {
 	if order.Owner != nil {
 		t.Error("an account comes along without its password")
 	}
-	s.over(order.ID, func(run *backupwork.RestoreRun) { run.Databases = outcomes(nil) })
+	s.over(order.ID, func(run *backupwork.RestoreRun) {
+		run.Databases, run.Parts = outcomes(nil), notHere(backupwork.StepAccount, backupwork.FailedNotStarted, "")
+	})
 	s.end(0)
 	if strings.Contains(out.String(), "setup#") {
 		t.Error("the link is in the output of a script")
@@ -231,14 +233,53 @@ func TestAWrongPasswordOfTheAccountMakesANewOne(t *testing.T) {
 		if order := s.ordered(); order.Owner != nil || order.ReplaceOwner != "" {
 			t.Errorf("the order is %+v", order)
 		}
-		s.over(s.order().ID, func(run *backupwork.RestoreRun) { run.Databases = outcomes(nil) })
 		s.owned = present != ""
+		s.over(s.order().ID, func(run *backupwork.RestoreRun) {
+			run.Databases, run.Parts = outcomes(nil), notHere(backupwork.StepAccount, backupwork.FailedNotStarted, "")
+		})
 		s.end(0)
+		said(t, s.terminal.All(), "✓ Everything is back, except your old account 6m 40s", "! Your old account did not come along: its password was not typed, or did not fit.")
 		if present == "" {
 			said(t, s.terminal.All(), "Create your account. The link works once, for the next 30 minutes: "+testLink)
 		} else {
-			said(t, s.terminal.All(), "Sign in with your account: http://203.0.113.10:8989")
+			said(t, s.terminal.All(), "Sign in with the account bob of this server: http://203.0.113.10:8989")
 		}
+	}
+}
+
+// What fails after the databases takes nothing back, so somebody has to be told, and has to
+// come into the console in another way.
+func TestAPartThatDidNotComeAlongIsNamedWithTheWayOn(t *testing.T) {
+	for name, tc := range map[string]struct {
+		parts []backupwork.Outcome
+		owned bool
+		says  []string
+		not   string
+	}{
+		"the account, and the one of this server stays": {notHere(backupwork.StepAccount, backupwork.FailedInternal, ""), true, []string{
+			"✓ Everything is back, except your old account 6m 40s", "! Your old account did not come along: the log says why.",
+			"Sign in with the account root1 of this server: http://203.0.113.10:8989 If you do not have its password, this command makes a new one: sudo /opt/redgres/current/redgres create-owner --generate --replace --sqlite-path /var/lib/redgres/redgres.db"}, "your old server"},
+		"the account, and another was made": {notHere(backupwork.StepAccount, backupwork.FailedNotAllowed, "bob"), true, []string{
+			"! Your old account did not come along: the account bob was made on this server meanwhile.", "Sign in with the account bob of this server: http", "create-owner"}, "root1"},
+		"the account, and there is none": {notHere(backupwork.StepAccount, backupwork.FailedInternal, ""), false, []string{
+			"! Your old account did not come along: the log says why.", "Create your account. The link works once, for the next 30 minutes: " + testLink}, "create-owner"},
+		"the log": {notHere(backupwork.StepRecords, backupwork.FailedDamaged, ""), false, []string{
+			"✓ Everything is back, except the old audit log 6m 40s", "! The old audit log did not come along: it is damaged in the file.", "Sign in with the name and password of your old server: http"}, "create-owner"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newTestServer(t, 200)
+			s.plan.PresentOwner = "root1"
+			s.begin()
+			order := s.goThrough()
+			s.owned = tc.owned
+			s.over(order.ID, func(run *backupwork.RestoreRun) { run.Databases, run.Parts = outcomes(nil), tc.parts })
+			s.end(1)
+			said(t, s.terminal.All(), tc.says...)
+			_, end, _ := strings.Cut(s.terminal.All(), "Everything is back")
+			if strings.Contains(end, tc.not) {
+				t.Errorf("%q is in\n%s", tc.not, end)
+			}
+		})
 	}
 }
 
@@ -608,6 +649,43 @@ func TestADatabaseThatTheOldServerCouldNotSaveIsNamedBeforeTheOrder(t *testing.T
 	}
 }
 
+// That is no failure, but the old server has something that is nowhere else.
+func TestADatabaseThatOnlyTheOldServerHasIsNamed(t *testing.T) {
+	for name, tc := range map[string]struct {
+		more []backupwork.Outcome
+		says []string
+	}{
+		"alone": {[]backupwork.Outcome{{Name: "legacy", Failed: backupwork.FailedOutside}}, []string{"✓ Everything in the file is back 6m 40s",
+			"! legacy did not come back: it was made without Redgres or could not be described, so it is only on the old server and not in the file."}},
+		"two, and one that could not be saved": {[]backupwork.Outcome{{Name: "wiki", Failed: backupwork.FailedMissing}, {Name: "legacy", Failed: backupwork.FailedOutside}, {Name: "metrics", Failed: backupwork.FailedOutside}}, []string{
+			"✓ Everything is back, except wiki, legacy and 6m 40s metrics", "! wiki did not come back: the old server could not save it in this backup.",
+			"! legacy and metrics did not come back: they were made without Redgres or could not be described, so they are only on the old server and not in the file."}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newTestServer(t, 200)
+			var names []string
+			for _, one := range tc.more {
+				names = append(names, one.Name)
+				s.plan.Databases = append(s.plan.Databases, backupwork.PlannedDatabase{Name: one.Name, Failed: one.Failed})
+			}
+			s.begin()
+			order := s.goThrough()
+			said(t, s.terminal.All(), "Contains 5 databases, ", "cannot come back here: ", " so ", " only on the old server and not in the file. All others are restored.")
+			if !slices.Equal(order.Skip, names) {
+				t.Errorf("the order is %+v", order)
+			}
+			s.over(order.ID, func(run *backupwork.RestoreRun) { run.Databases = append(outcomes(nil), tc.more...) })
+			s.end(0)
+			said(t, s.terminal.All(), tc.says...)
+			for _, no := range []string{"--only", "The opened files stay"} {
+				if strings.Contains(s.terminal.All(), no) {
+					t.Errorf("%q is offered, and nothing in the file can help", no)
+				}
+			}
+		})
+	}
+}
+
 func TestTheNameOfEachDatabaseThatStaysAwayIsSaid(t *testing.T) {
 	s := newTestServer(t, 80)
 	s.plan.Databases = nil
@@ -734,6 +812,9 @@ func TestSingleDatabasesAreAddedLater(t *testing.T) {
 		if !slices.Equal(order.Only, []string{"geo"}) || order.Owner != nil || order.Skip != nil {
 			t.Errorf("the order is %+v", order)
 		}
+		if !s.single {
+			t.Error("the server is asked whether it can take everything")
+		}
 		s.over(order.ID, func(run *backupwork.RestoreRun) { run.Databases = []backupwork.Outcome{{Name: "geo"}} })
 		s.end(0)
 		said(t, s.terminal.All(), "✓ geo is back 6m 40s Full log")
@@ -804,8 +885,21 @@ func TestSingleDatabasesAreAddedLater(t *testing.T) {
 		s.begin(s.sent, "--only=shop")
 		s.answer("Password of the file", filePassword)
 		s.end(1)
-		said(t, s.terminal.All(), "This restores all of it: sudo /opt/redgres/current/redgres restore "+shellName(s.sent, s.screen.Shows))
+		said(t, s.terminal.All(), "PostgreSQL on this server was not restored from this file, and single databases are only added after that. This restores all of it: sudo /opt/redgres/current/redgres restore "+shellName(s.sent, s.screen.Shows))
 		s.untouched()
+	})
+	// Without a name the command would only show the end of the last one again.
+	t.Run("on another PostgreSQL than the one it was restored on", func(t *testing.T) {
+		s := begin(t, func(s *testServer) { s.plan.Restored = false }, "--only=geo")
+		s.end(1)
+		said(t, s.terminal.All(), "This restores all of it: sudo /opt/redgres/current/redgres restore FILE")
+	})
+	t.Run("one that only the old server has", func(t *testing.T) {
+		s := fromFile(t, 200, backupwork.FailedOutside)
+		s.begin(s.sent)
+		s.answer("Password of the file", filePassword)
+		s.end(1)
+		said(t, s.terminal.All(), "! geo cannot come back here: it was made without Redgres or could not be described, so it is only on the old server and not in the file.", "✗ Everything in this file is on this server already.")
 	})
 	t.Run("one that failed", func(t *testing.T) {
 		s := begin(t, nil, "--only=geo")
@@ -820,7 +914,7 @@ func TestSingleDatabasesAreAddedLater(t *testing.T) {
 		again.begin()
 		again.wait("Cancel")
 		said(t, again.terminal.All(), "Adding geo did not work the last time. This file was restored here already. This adds what is missing. From")
-		if strings.Contains(again.terminal.All(), "nothing of it is left") {
+		if strings.Contains(again.terminal.All(), "nothing of it is left") || !again.single {
 			t.Error("a server with everything on it is called empty")
 		}
 		again.stop()
@@ -1150,16 +1244,27 @@ func TestWhatCameBackInAnotherWayIsNamed(t *testing.T) {
 		run.Databases = outcomes(map[string]string{"blog": "dump_refused SHELL TYPE box in app", "crm": "dump_refused SHELL TYPE box in app"})
 		run.Databases[3].NewPassword = true
 		run.LeftOut = []backupwork.Left{{Kind: "EVENT TRIGGER", Name: "watch", Database: "shop"}, {Kind: "REDIS USER", Name: "backup"}, {Kind: "DEFAULT ACL", Name: "TABLES for ops", Database: "shop"}}
-		run.LeftCount = 3
+		run.LeftCount, run.Parts = 3, notHere(backupwork.StepAccount, backupwork.FailedNotStarted, "")
 	})
 	s.end(1)
-	said(t, s.terminal.All(), "✓ Everything is back, except blog and crm",
+	said(t, s.terminal.All(), "✓ Everything is back, except your old account, 3 6m 40s things, blog and 1 more",
 		"The console opens through SSH only. Run this on your own computer and leave it open: ssh -L 8790:127.0.0.1:8790 root@203.0.113.10",
 		"! shop has a new password. The console shows it, and your application needs it. ! 3 things were not restored: event trigger watch in shop, Redis user backup and default rights on tables for ops in shop.",
 		"! blog and crm did not come back: they hold something that a project cannot have, shell type box in app.")
 	if strings.Contains(s.terminal.All(), "--only") {
 		t.Error("a second try is offered where it cannot help")
 	}
+}
+
+func TestNotEverythingIsBackWhenOneThingWasLeftOut(t *testing.T) {
+	s := newTestServer(t, 80)
+	s.begin()
+	s.over(s.goThrough().ID, func(run *backupwork.RestoreRun) {
+		run.Databases = append(outcomes(nil), backupwork.Outcome{Name: "legacy", Failed: backupwork.FailedOutside})
+		run.LeftOut, run.LeftCount = []backupwork.Left{{Kind: "EVENT TRIGGER", Name: "watch", Database: "shop"}}, 1
+	})
+	s.end(1)
+	said(t, s.terminal.All(), "✓ Everything is back, except one thing and legacy 6m 40s", "! One thing was not restored: event trigger watch in shop.")
 }
 
 func TestNothingCanBeRestoredWithoutTheJob(t *testing.T) {

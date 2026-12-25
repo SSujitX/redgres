@@ -168,6 +168,12 @@ html:has(.login-page) {
   font-variant-numeric: tabular-nums;
 }
 
+.restore-away {
+  padding: 0;
+  color: var(--ink-soft);
+  list-style: none;
+}
+
 .restore-doing {
   display: flex;
   gap: var(--space-2);

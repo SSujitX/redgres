@@ -3,10 +3,14 @@ package backupops
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +19,7 @@ import (
 	"github.com/SSujitX/redgres/internal/auth"
 	"github.com/SSujitX/redgres/internal/backupwork"
 	"github.com/SSujitX/redgres/internal/database"
+	"github.com/SSujitX/redgres/internal/securefile"
 	"github.com/SSujitX/redgres/migrations"
 )
 
@@ -96,7 +101,7 @@ func TestTheOldControlStateGivesItsAccountAndItsLog(t *testing.T) {
 		`INSERT INTO audit_events (actor, action, target, outcome, request_id, metadata, created_at) VALUES ('x', 'owner.login', '`+strings.Repeat("a", 5000)+`', 'success', 'r4', '{"password":"p"}', '2026-01-01T00:00:00Z')`,
 		`INSERT INTO audit_events (actor, action, target, outcome, request_id, metadata, created_at) VALUES ('x', 'owner.login', '`+strings.Repeat("a", 50000)+`', 'success', 'r5', '{}', '2026-01-01T00:00:00Z')`)
 	said, events := readState(t, savedState(t, db))
-	if said.Newer || said.OldOwner == nil || said.OldOwner.Name != "alice" || auth.Verify(said.OldOwner.Hash, statePassword) != nil {
+	if said.Newer || said.NoLog || said.OldOwner == nil || said.OldOwner.Name != "alice" || auth.Verify(said.OldOwner.Hash, statePassword) != nil {
 		t.Fatalf("it says %+v", said)
 	}
 	var got []string
@@ -148,6 +153,21 @@ func TestAHostileControlStateGivesNothing(t *testing.T) {
 			}
 		})
 	}
+	for name, change := range map[string]string{
+		"a view":         `CREATE VIEW audit_events AS SELECT * FROM real_events`,
+		"no log":         ``,
+		"another table":  `CREATE TABLE audit_events (id INTEGER PRIMARY KEY)`,
+		"without a word": `CREATE TABLE audit_events AS SELECT * FROM real_events WHERE false`,
+	} {
+		_, db := controlState(t, "alice")
+		must(t, db, `ALTER TABLE audit_events RENAME TO real_events`)
+		if change != "" {
+			must(t, db, change)
+		}
+		if said, events := readState(t, savedState(t, db)); said.NoLog != (name != "without a word") || events != nil || said.OldOwner == nil {
+			t.Errorf("the log is %s: %+v, %d events", name, said, len(events))
+		}
+	}
 	_, db := controlState(t, "alice")
 	good := savedState(t, db)
 	for at := 0; at < len(good); at += 4096 {
@@ -168,7 +188,14 @@ func TestTheLogOfBeforeStandsBeforeThatOfThisServer(t *testing.T) {
 		{Action: "owner.create", Outcome: "success", RequestID: "first", CreatedAt: longAgo, Metadata: map[string]any{"password": "p"}},
 	}
 	work := stateWork{Path: path, ID: strings.Repeat("a", 32), Event: &stateEvent{Host: "old.example", Meta: map[string]any{"databases": 2, "failed": 0}}}
-	for range 2 { // the second time does nothing
+	const log = "backup.restore.everything old.example, owner.create new, owner.login , owner.create "
+	for _, tc := range []struct{ id, want string }{
+		{"a", log},
+		{"a", log}, // the same order once more does nothing
+		// The server was emptied, and another order brought the same backup.
+		{"b", "backup.restore.everything old.example, " + log},
+	} {
+		work.ID = strings.Repeat(tc.id, 32)
 		if err := work.here(old, &stateSaid{}); err != nil {
 			t.Fatal(err)
 		}
@@ -180,13 +207,29 @@ func TestTheLogOfBeforeStandsBeforeThatOfThisServer(t *testing.T) {
 		for _, e := range page.Events {
 			got = append(got, e.Action+" "+e.Target)
 		}
-		if want := "backup.restore.everything old.example, owner.create new, owner.login , owner.create "; strings.Join(got, ", ") != want {
+		if strings.Join(got, ", ") != tc.want {
 			t.Fatalf("the log is %q", strings.Join(got, ", "))
 		}
 	}
 	var metadata string
 	if err := db.QueryRow(`SELECT group_concat(metadata, ' ') FROM audit_events WHERE request_id IN ('first', 'second')`).Scan(&metadata); err != nil || metadata != `{} {"username":"alice"}` {
 		t.Errorf("metadata: %s, %v", metadata, err)
+	}
+}
+
+// The first restore ended without the log, so an order for the same backup says nothing.
+func TestALogThatDidNotComeTheFirstTimeComesTheSecond(t *testing.T) {
+	path, db := controlState(t, "")
+	old := []audit.Event{{Action: "owner.login", Outcome: "success", RequestID: "old", CreatedAt: longAgo}}
+	for i, events := range [][]audit.Event{nil, old} {
+		work := stateWork{Path: path, ID: strings.Repeat(string(rune('a'+i)), 32), Event: &stateEvent{Meta: map[string]any{"backup": strings.Repeat("c", 32)}}}
+		if err := work.here(events, &stateSaid{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var came int
+	if err := db.QueryRow(`SELECT count(*) FROM audit_events WHERE request_id = 'old'`).Scan(&came); err != nil || came != 1 {
+		t.Errorf("the log came %d times, %v", came, err)
 	}
 }
 
@@ -259,6 +302,41 @@ func TestTheWordsOfTheReaderAreNotBelieved(t *testing.T) {
 		said, err := j.state(t.Context(), stateWork{}, nil)
 		if (err == nil) != tc.good || !tc.good && said != (stateSaid{}) {
 			t.Errorf("%s: %+v, %v", name, said, err)
+		}
+	}
+}
+
+func TestWhatTheConsoleDidNotTakeIsNamed(t *testing.T) {
+	requireLinux(t)
+	dir, err := securefile.OpenDir(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	if err := dir.WriteFile(stateName, []byte("no database"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte("no database"))
+	broken := &chosen{dir: dir, inventory: &backupwork.Inventory{}, files: []chosenFile{{File: backupwork.File{Name: stateName, Bytes: 11, SHA256: hex.EncodeToString(sum[:])}}}}
+	none := &chosen{inventory: &backupwork.Inventory{}}
+	order := backupwork.Order{ID: "a", Owner: &backupwork.Owner{Name: "alice", Hash: "h"}}
+	for name, tc := range map[string]struct {
+		do     func(*restoreJob, context.Context, *everything, *chosen) error
+		order  backupwork.Order
+		files  *chosen
+		answer string
+		want   []backupwork.Outcome
+	}{
+		"the account":               {(*restoreJob).bringAccount, order, none, `{"owner":"alice"}`, nil},
+		"another account":           {(*restoreJob).bringAccount, order, none, `{"owner":"bob","other":true}`, []backupwork.Outcome{{Name: "account", Failed: backupwork.FailedNotAllowed, Detail: "bob"}}},
+		"the log":                   {(*restoreJob).bringRecords, order, broken, `{}`, nil},
+		"a log that cannot be read": {(*restoreJob).bringRecords, order, broken, `{"no_log":true}`, []backupwork.Outcome{{Name: "records", Failed: backupwork.FailedDamaged}}},
+		"a log that is not there":   {(*restoreJob).bringRecords, order, none, `{}`, []backupwork.Outcome{{Name: "records", Failed: backupwork.FailedDamaged}}},
+		"single databases, no log":  {(*restoreJob).bringRecords, backupwork.Order{ID: "a", Only: []string{"crm"}}, none, `{}`, nil},
+	} {
+		j := &restoreJob{log: slog.New(slog.DiscardHandler), executable: script(t, "cat >/dev/null; echo '"+tc.answer+"'")}
+		if err := tc.do(j, t.Context(), &everything{Order: tc.order}, tc.files); err != nil || !slices.Equal(j.run.Parts, tc.want) {
+			t.Errorf("%s: %+v, %v", name, j.run.Parts, err)
 		}
 	}
 }

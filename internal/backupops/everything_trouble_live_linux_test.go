@@ -303,7 +303,7 @@ func TestLiveNewServerIsLookedAtWhileItWorks(t *testing.T) {
 				break
 			}
 			j.redis.container = n.redis
-			if p, err := j.plan(ctx); err == nil {
+			if p, err := j.plan(ctx, false); err == nil {
 				p.close()
 				plans++
 			}
@@ -369,32 +369,47 @@ func TestLiveNewServerAddsItsFirstDatabaseLater(t *testing.T) {
 	if outcomeOf(run, oddName) != " " {
 		t.Fatalf("the run says %s", asText(run))
 	}
+	events := eventsOf(t, liveState)
+	if first := len(events) - len(n.old.Events); first < 0 || !slices.Equal(events[first:], n.old.Events) || slices.ContainsFunc(events[:first], func(e string) bool { return slices.Contains(n.old.Events, e) }) {
+		t.Errorf("the log of the old server is not here once, but as %q", events)
+	}
 }
 
 func TestLiveNewServerNamesWhatTheOldOneCouldNotSave(t *testing.T) {
 	n := liveNewServer(t, "small", imageOfNew())
-	n.changeInventory(func(in *backupwork.Inventory) {
-		for _, name := range []string{"wiki", "wiki", "crm", ""} {
-			in.Missing = append(in.Missing, backupwork.Forgotten{Name: name, Reason: backup.ReasonDumpFailed})
-		}
-	})
+	others := func() {
+		n.changeInventory(func(in *backupwork.Inventory) {
+			for _, name := range []string{"wiki", "wiki", "crm", ""} {
+				in.Missing = append(in.Missing, backupwork.Forgotten{Name: name, Reason: backup.ReasonDumpFailed})
+			}
+			for _, name := range []string{"by_hand", "by_hand", "wiki", "crm", ""} {
+				in.Outside = append(in.Outside, backupwork.Outside{Kind: "database", Name: name}, backupwork.Outside{Kind: "role", Name: "a_role"})
+			}
+		})
+	}
+	others()
 	p := n.plan()
-	if p.Refused != "" || len(p.Databases) != 4 || !slices.Equal(plannedAs(p, "wiki"), []string{backupwork.FailedMissing}) || !slices.Equal(plannedAs(p, "crm"), []string{""}) {
+	if p.Refused != "" || len(p.Databases) != 5 || !slices.Equal(plannedAs(p, "wiki"), []string{backupwork.FailedMissing}) ||
+		!slices.Equal(plannedAs(p, "by_hand"), []string{backupwork.FailedOutside}) || !slices.Equal(plannedAs(p, "crm"), []string{""}) {
 		t.Fatalf("the plan says %s", asText(p))
 	}
 	order := n.order(nil)
 	noError(t, n.job().serve(t.Context()))
 	run := n.ended(order)
 	wantRun(t, run, "")
-	if len(run.Databases) != 4 || outcomeOf(run, "wiki") != "backup_missing " || outcomeOf(run, "crm") != " " {
+	if len(run.Databases) != 5 || outcomeOf(run, "wiki") != "backup_missing " || outcomeOf(run, "by_hand") != "outside " || outcomeOf(run, "crm") != " " {
 		t.Fatalf("the run says %s", asText(run))
 	}
 	n.movedSays(run, run, run.Databases)
 	n.stateHas(order, 3)
-	if p := n.plan(); !p.Restored || !slices.Equal(plannedAs(p, "wiki"), []string{backupwork.FailedMissing}) {
+	n.noFilesLeft() // they have neither of the two
+	n.unlock()
+	others()
+	if p := n.plan(); !p.Restored || !slices.Equal(plannedAs(p, "wiki"), []string{backupwork.FailedMissing}) || !slices.Equal(plannedAs(p, "by_hand"), []string{backupwork.FailedOutside}) {
 		t.Fatalf("later the plan says %s", asText(p))
 	}
-	if again := n.run(func(o *backupwork.Order) { o.Only, o.Owner = []string{"wiki"}, nil }); outcomeOf(again, "wiki") != "backup_missing " {
+	again := n.run(func(o *backupwork.Order) { o.Only, o.Owner = []string{"wiki", "by_hand"}, nil })
+	if outcomeOf(again, "wiki") != "backup_missing " || outcomeOf(again, "by_hand") != "outside " {
 		t.Fatalf("alone the run says %s", asText(again))
 	}
 }

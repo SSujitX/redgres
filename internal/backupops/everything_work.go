@@ -194,7 +194,12 @@ func (j *restoreJob) bringDatabases(ctx context.Context, e *everything, files *c
 		for _, d := range files.inventory.Databases {
 			names = append(names, d.Name)
 		}
-		names = append(names, files.unsaved()...)
+	}
+	stays := map[string]string{} // on the old server, and why
+	for _, one := range files.unsaved() {
+		if stays[one.Name] = one.Failed; len(e.Order.Only) == 0 {
+			names = append(names, one.Name)
+		}
 	}
 	if err := j.openPostgres(ctx, bootWait); err != nil {
 		return err
@@ -210,7 +215,12 @@ func (j *restoreJob) bringDatabases(ctx context.Context, e *everything, files *c
 		}
 		j.at(backupwork.StepDatabases, len(j.run.Databases), len(names))
 		one := backupwork.Outcome{Name: name}
-		err := j.bringDatabase(ctx, e, files, can, name)
+		var err error
+		if why := stays[name]; why != "" {
+			err = failedf(why, "%q is not in the file", name)
+		} else {
+			err = j.bringDatabase(ctx, e, files, can, name)
+		}
 		// Its login is here also when the database is not, and that can still come.
 		if _, d, _ := files.dumpOf(name); d != nil {
 			one.NewPassword = e.NewPasswords[d.Owner] || j.run.NewPassword

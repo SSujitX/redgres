@@ -173,6 +173,26 @@ it("offers no command for a database that can never come from this file", async 
   expect(words()).not.toContain("can still come back");
 });
 
+it("names a database that is only on the old server, without a way that cannot help", async () => {
+  await show(without({ wiki: { failed: "outside" } }));
+  expect(words()).toContain("One database did not come back:wiki. It was made without Redgres or could not be described, so it is only on the old server and not in the file.");
+  expect(words()).not.toContain("can still come back");
+});
+
+it.each<[string, Moved["parts"][number], string, string]>([
+  ["the account that was left out", { name: "account", failed: "not_started", detail: "" }, "The account of the old server did not come along. Its password was not typed, or did not fit.", ""],
+  ["the account when another was made", { name: "account", failed: "not_allowed", detail: "bob" }, "The account of the old server did not come along. The account bob was made on this server meanwhile.", ""],
+  ["the audit log", { name: "records", failed: "internal", detail: "" }, "The audit log of the old server did not come along. The logs say why.", "Open the logs"],
+])("names %s when it did not come along", async (_what, part, said, way) => {
+  await show({ ...movedServer, parts: [part] });
+  expect(words()).toContain(said);
+  expect(panel()?.className).toContain("restored-partly");
+  if (way) {
+    fireEvent.click(screen.getByRole("button", { name: way }));
+    expect(go.onNavigate).toHaveBeenCalledWith("logs");
+  }
+});
+
 it.each<[string, string, string, string | undefined]>([
   ["hypertables", "TABLE _hyper_1_1_chunk in _timescaledb_internal", "It has hypertables of TimescaleDB, which come back only by hand. How to do that", headingPlace("A database with TimescaleDB")],
   ["something that no project can have", "SHELL TYPE box in app", "The backup holds something that a project cannot have: shell type box in app. Restore by hand", undefined],

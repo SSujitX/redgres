@@ -398,7 +398,7 @@ export function MoveServer() {
         </Term>
         <Term name="Stays behind">
           The domain, API keys, what you chose in Settings, databases that were made without Redgres, and files that your
-          applications keep on the old server. Copy those files yourself.
+          applications keep on the old server. Copy those files and databases yourself. The restore names the databases.
         </Term>
         <Term name="Comes only by hand">
           A database with hypertables of TimescaleDB. It is in the file, but the restore leaves it out and says so. Read{" "}
@@ -449,8 +449,12 @@ export function MoveServer() {
       <H2>4. Look at the new server</H2>
       <p>
         Sign in with the name and password of the old server. <Ui>Overview</Ui> says what came back and what is left to
-        do. If a database did not come back, it says why. The opened file stays on the server for a day, and a command on
-        that page adds the database later.
+        do. If a database did not come back, it says why. If it can still come, the opened file stays on the server for a
+        day, and a command on that page adds the database later.
+      </p>
+      <p>
+        If your account did not come along, the window on the server and the page where you sent the file say so, and how
+        to sign in then.
       </p>
       <p>
         Until here nothing is decided. If you do not like what you see, start your applications on the old server again.
@@ -473,7 +477,9 @@ export function MoveServer() {
         <li>
           Change your password if you signed in at an address with port 8989. There it was not encrypted.
         </li>
-        <li>Turn the old server off after some days.</li>
+        <li>
+          Turn the old server off after some days. First copy what the restore named as only on the old server.
+        </li>
       </ol>
       <H2>If the old server is lost</H2>
       <p>

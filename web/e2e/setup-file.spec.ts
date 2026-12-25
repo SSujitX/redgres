@@ -127,9 +127,10 @@ test("the way of the file works with the keyboard alone", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { name: "Restore your server" })).toBeFocused();
   await expect(page.getByRole("button", { name: "Choose file" })).toBeVisible();
+  // Waited for before the button is reached: a key is faster than the browser learns of it.
+  const chooser = page.waitForEvent("filechooser");
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Choose file" })).toBeFocused();
-  const chooser = page.waitForEvent("filechooser");
   await page.keyboard.press("Enter");
   await (await chooser).setFiles(backupFile());
 
@@ -158,7 +159,17 @@ test("the steps stand on the lines of the form, in both themes, on every width a
     { restore: null, sees: "Waiting for the password." },
     { restore: { state: "restoring", step: "databases", done: 5, total: 12 }, sees: "Restoring the databases, 5 of 12." },
     { restore: { state: "failed", failed: "interrupted" }, sees: "The restore stopped." },
-    { restore: { state: "done", account: false, databases: databases.map((one) => ({ name: one, failed: one === "crm" ? "extension_missing" : "", detail: "", new_password: false })) }, sees: "11 of 12 databases are back" },
+    {
+      restore: {
+        state: "done",
+        account: true,
+        databases: databases.map((one) => ({ name: one, failed: { crm: "extension_missing", wiki: "outside" }[one] ?? "", detail: "", new_password: false })),
+        parts: [{ name: "account", failed: "internal", detail: "" }],
+        left_count: 3,
+      },
+      sees: "10 of 12 databases are back.",
+    },
+    { restore: { state: "done", account: false, databases: [], parts: [{ name: "account", failed: "not_started", detail: "" }] }, sees: "This command makes a link for a new account." },
   ] as const;
   for (const theme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: theme });

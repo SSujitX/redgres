@@ -61,6 +61,7 @@ export type RestoreRun = {
   left_count: number;
   /** How each came back, in a restore of everything. */
   databases: RestoredDatabase[];
+  parts: MissingPart[];
 };
 
 /** `kind` and `name` as PostgreSQL has them, such as `ACL` and `TABLE orders`. */
@@ -69,8 +70,11 @@ export type Left = { kind: string; name: string; database?: string };
 /** `failed` is a code of a restore, and empty when the database is back. */
 export type RestoredDatabase = { name: string; failed: string; detail: string; new_password: boolean };
 
+/** What else of the old server did not come along: `account`, or `records`, its audit log. `failed` is a code of a restore. */
+export type MissingPart = { name: string; failed: string; detail: string };
+
 /** How everything of another server came here, over all restores from its file. */
-export type Moved = Pick<RestoreRun, "backup_id" | "backup_at" | "left_out" | "left_count"> & {
+export type Moved = Pick<RestoreRun, "backup_id" | "backup_at" | "left_out" | "left_count" | "parts"> & {
   ended_at: string;
   /** So long the opened files stay, and single databases can be added from them. */
   files_until: string;

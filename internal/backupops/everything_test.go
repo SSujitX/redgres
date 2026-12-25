@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -91,6 +92,7 @@ func TestWhatCameLaterIsAddedToWhatCameFirst(t *testing.T) {
 	var e everything
 	e.add(backupwork.RestoreRun{Request: backupwork.Request{Backup: "b"}, BackupAt: first, EndedAt: &second, Keys: 8,
 		Databases: []backupwork.Outcome{{Name: "billing", NewPassword: true}, {Name: "crm", Failed: backupwork.FailedExtension}, {Name: "wiki", Failed: backupwork.FailedRows}},
+		Parts:     []backupwork.Outcome{{Name: "account", Failed: backupwork.FailedNotStarted}},
 		LeftOut:   []backupwork.Left{trigger("billing"), trigger("wiki")}, LeftCount: 60})
 	e.Order.Only = []string{"crm", "wiki"}
 	e.add(backupwork.RestoreRun{Request: backupwork.Request{Backup: "b"}, BackupAt: first, EndedAt: &third,
@@ -99,7 +101,7 @@ func TestWhatCameLaterIsAddedToWhatCameFirst(t *testing.T) {
 	if want := []backupwork.Outcome{{Name: "billing", NewPassword: true}, {Name: "crm"}, {Name: "wiki", Failed: backupwork.FailedNoSpace}}; !e.Whole || !slices.Equal(e.All, want) || e.Keys != 8 {
 		t.Errorf("%t %+v, %d keys", e.Whole, e.All, e.Keys)
 	}
-	want := backupwork.Moved{Backup: "b", BackupAt: first, EndedAt: second, LeftOut: []backupwork.Left{trigger("billing"), trigger("wiki"), trigger("crm")}, LeftCount: 61}
+	want := backupwork.Moved{Backup: "b", BackupAt: first, EndedAt: second, Parts: []backupwork.Outcome{{Name: "account", Failed: backupwork.FailedNotStarted}}, LeftOut: []backupwork.Left{trigger("billing"), trigger("wiki"), trigger("crm")}, LeftCount: 61}
 	if !reflect.DeepEqual(e.Moved, want) {
 		t.Errorf("%+v", e.Moved)
 	}
@@ -121,6 +123,72 @@ func TestSomethingCameBackWhenItCanBeSeenOnTheServer(t *testing.T) {
 		if got := one.e.brought(); got != one.want {
 			t.Errorf("%+v: %t", one.e, got)
 		}
+	}
+}
+
+// The console may not hear of the end at once, because the disk is full. Each try to tell
+// it is about the same end.
+func TestTheEndIsCountedOnce(t *testing.T) {
+	if _, err := os.Lstat(backupwork.Dir); err == nil {
+		t.Skip("there are backups of this server")
+	}
+	over := time.Now().UTC()
+	e := &everything{Order: backupwork.Order{ID: "a", Only: []string{"crm"}}, Whole: true, Stage: len(laterDatabases), Moved: backupwork.Moved{LeftCount: 63},
+		Run: backupwork.RestoreRun{EndedAt: &over, LeftCount: 60, Databases: []backupwork.Outcome{{Name: "crm"}}}}
+	j := &restoreJob{log: slog.New(slog.DiscardHandler)}
+	for range 3 {
+		if err := j.goOn(t.Context(), e); err == nil {
+			t.Fatal("it was written")
+		}
+	}
+	if e.Moved.LeftCount != 63 || !e.Run.EndedAt.Equal(over) {
+		t.Errorf("%d things are left out, and it ended at %v", e.Moved.LeftCount, e.Run.EndedAt)
+	}
+}
+
+// Nothing is taken back any more when the log or the account fails. So the restore goes on
+// without it, and has to say so.
+func TestAPartThatIsGivenUpIsNamed(t *testing.T) {
+	for _, tc := range []struct {
+		step  backupwork.Step
+		only  []string
+		named bool
+	}{
+		{backupwork.StepRecords, nil, true},
+		{backupwork.StepAccount, nil, true},
+		{backupwork.StepCleaning, nil, false},
+		{backupwork.StepRecords, []string{"crm"}, false}, // the log came before
+	} {
+		e := &everything{Order: backupwork.Order{ID: "a", Only: tc.only}, Stuck: stuckTries - 2}
+		e.Stage = slices.IndexFunc(stagesOf(e), func(s stage) bool { return s.step == tc.step })
+		j := &restoreJob{log: slog.New(slog.DiscardHandler)}
+		at := e.Stage
+		_ = j.stuck(e, errors.New("the disk is full"))
+		if e.Stage != at || len(j.run.Parts) > 0 {
+			t.Errorf("%s: given up too early", tc.step)
+		}
+		_ = j.stuck(e, errors.New("the disk is full"))
+		if e.Stage != at+1 || e.GivenUp != nil {
+			t.Errorf("%s: it does not go on without it", tc.step)
+		}
+		var want []backupwork.Outcome
+		if tc.named {
+			want = []backupwork.Outcome{{Name: string(tc.step), Failed: backupwork.FailedInternal}}
+		}
+		if !slices.Equal(j.run.Parts, want) || !slices.Equal(e.Run.Parts, want) {
+			t.Errorf("%s, only %q: %+v", tc.step, tc.only, j.run.Parts)
+		}
+	}
+}
+
+func TestTheOldServerHasDatabasesThatTheFileHasNot(t *testing.T) {
+	odd := strings.Repeat("x", backupwork.MaxName+1)
+	c := &chosen{inventory: &backupwork.Inventory{Databases: []backupwork.Database{{Name: "shop"}},
+		Missing: []backupwork.Forgotten{{Name: "wiki"}, {Name: "shop"}, {Name: "wiki"}, {Name: odd}},
+		Outside: []backupwork.Outside{{Kind: "database", Name: "legacy"}, {Kind: "role", Name: "ops"}, {Kind: "database", Name: "wiki"}, {Kind: "database", Name: "shop"}, {Kind: "database", Name: odd}, {Kind: "database", Name: "legacy"}}}}
+	want := []backupwork.Outcome{{Name: "wiki", Failed: backupwork.FailedMissing}, {Name: "legacy", Failed: backupwork.FailedOutside}}
+	if got := c.unsaved(); !slices.Equal(got, want) {
+		t.Errorf("%+v", got)
 	}
 }
 
@@ -165,6 +233,7 @@ func TestTheRecordOfARestoreOfEverythingComesBackWhole(t *testing.T) {
 	e := everything{Order: backupwork.Order{ID: "a", Owner: &backupwork.Owner{Name: "sujit", Hash: "h"}}, Whole: true, Stage: 4, Tries: 2, Series: true, Restart: true,
 		Before: &vaultBefore{Key: []byte("key\n"), Rows: []backupwork.Saved{{Kind: savedPostgres, Name: "shop", Password: "g"}}},
 		Redis:  &redisChange{Folder: "f", Inode: "7"}, NewPasswords: map[string]bool{"shop": true}, GivenUp: &givenUp{Failed: "no_space", Need: 2, Free: 1},
+		Run: backupwork.RestoreRun{Parts: []backupwork.Outcome{{Name: "records", Failed: "internal"}}},
 		All: []backupwork.Outcome{{Name: "shop", Failed: "damaged"}}, Keys: 5, Moved: backupwork.Moved{Backup: "b", EndedAt: time.Unix(1, 0).UTC(), LeftCount: 3}}
 	raw, err := json.Marshal(e)
 	if err != nil {
@@ -174,7 +243,7 @@ func TestTheRecordOfARestoreOfEverythingComesBackWhole(t *testing.T) {
 	if err := json.Unmarshal(raw, &again); err != nil {
 		t.Fatal(err)
 	}
-	if second, _ := json.Marshal(again); string(second) != string(raw) || string(again.Before.Key) != "key\n" || again.Redis.Inode != "7" || again.Keys != 5 {
+	if second, _ := json.Marshal(again); string(second) != string(raw) || string(again.Before.Key) != "key\n" || again.Redis.Inode != "7" || again.Keys != 5 || len(again.Run.Parts) != 1 {
 		t.Errorf("%s\ninstead of\n%s", second, raw)
 	}
 }
