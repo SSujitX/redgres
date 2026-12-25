@@ -112,7 +112,8 @@
           <h2 id="start">1. Run one command</h2>
           <p>
             It needs root, so it starts with <code>sudo</code>. On a Debian without it, <code>su -</code> opens a root shell;
-            leave <code>sudo</code> out there.
+            leave <code>sudo</code> out there. If <code>curl</code> is missing too, <code>apt-get update &amp;&amp; apt-get install -y curl</code>
+            brings it.
           </p>
           <p>
             If a step fails, you see the reason. Correct it and run the same command again. It goes on where it stopped, with
@@ -415,7 +416,7 @@
               <span id="journal-name">Its last 200 lines</span>
               <button type="button" class="copy" data-copy="journal" aria-describedby="journal-name" hidden>Copy</button>
             </div>
-            <pre><code id="journal">journalctl <span>--namespace=+redgres</span> <span>-u</span> redgres <span>-n</span> 200 <span>--no-pager</span></code></pre>
+            <pre><code id="journal">sudo journalctl <span>--namespace=+redgres</span> <span>-u</span> redgres <span>-n</span> 200 <span>--no-pager</span></code></pre>
           </div>
           <p>
             The <a href="https://github.com/SSujitX/redgres#if-something-goes-wrong">README</a> has the commands for PostgreSQL, Redis, PgBouncer, the

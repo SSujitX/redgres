@@ -843,6 +843,14 @@ const debianCommands: readonly ServerCommand[] = [
     note: "Only if the restore said that a role does not exist. PROJECT_USER is that role. It also deletes the half-restored database, so run the restore again afterwards.",
   },
   {
+    id: "restore-role-opened",
+    group: "by-hand",
+    title: "Bring back a missing user, from an opened file",
+    text: 'ROLE=PROJECT_USER\nsql -v role="$ROLE" <<\'SQL\'\nCREATE ROLE :"role" LOGIN CONNECTION LIMIT 20;\nGRANT :"role" TO redgres_admin WITH ADMIN TRUE, INHERIT TRUE, SET TRUE;\nSQL\nsql -v db="$DB" <<<\'DROP DATABASE IF EXISTS :"db";\'',
+    effect: "changes",
+    note: "The same for a file that you opened on the page Backups, because such a file does not hold the list that the command before reads. PROJECT_USER is the missing role. It has no password until you choose Rotate on the database.",
+  },
+  {
     id: "restore-delete-old",
     group: "by-hand",
     title: "Delete the damaged database",

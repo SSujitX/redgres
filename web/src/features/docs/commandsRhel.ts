@@ -32,6 +32,10 @@ export const rhelCommands: Readonly<Record<string, Partial<Pick<ServerCommand, "
     text: "systemctl list-units --all --no-pager 'postgresql-*.service'",
     note: "The number in the name is the version, 17 or 18. “active” is good.",
   },
+  "postgres-ready": {
+    text: "/usr/pgsql-MAJOR/bin/pg_isready -h 127.0.0.1 -p 5432",
+    note: "MAJOR is 17 or 18, the version that you installed.",
+  },
   "postgres-status": {
     text: "systemctl status 'postgresql-*.service' --no-pager",
   },

@@ -103,20 +103,31 @@ export function Backups() {
         Put one line into each file. The first says where the copy goes, the second is a long password you make up. Keep
         that password away from this server too: without it nobody can read the copy.
       </p>
-      <p>
-        <code>editor</code> opens nano, unless you chose another editor. In nano,{" "}
-        <span className="keys">
-          <kbd>Ctrl</kbd> <kbd>O</kbd>
-        </span>{" "}
-        and <kbd>Enter</kbd> save, and{" "}
-        <span className="keys">
-          <kbd>Ctrl</kbd> <kbd>X</kbd>
-        </span>{" "}
-        leaves.
-      </p>
-      <Example title="Edit both files">
-        {"editor /etc/redgres-offhost/repository\neditor /etc/redgres-offhost/password"}
-      </Example>
+      <On system="debian">
+        <p>
+          <code>editor</code> opens nano, unless you chose another editor. In nano,{" "}
+          <span className="keys">
+            <kbd>Ctrl</kbd> <kbd>O</kbd>
+          </span>{" "}
+          and <kbd>Enter</kbd> save, and{" "}
+          <span className="keys">
+            <kbd>Ctrl</kbd> <kbd>X</kbd>
+          </span>{" "}
+          leaves.
+        </p>
+        <Example title="Edit both files">
+          {"editor /etc/redgres-offhost/repository\neditor /etc/redgres-offhost/password"}
+        </Example>
+      </On>
+      <On system="rhel">
+        <p>
+          This opens the editor vi. Press <kbd>i</kbd> to write. To save, press <kbd>Esc</kbd>, type <code>:wq</code> and
+          press <kbd>Enter</kbd>.
+        </p>
+        <Example title="Edit both files">
+          {"vi /etc/redgres-offhost/repository\nvi /etc/redgres-offhost/password"}
+        </Example>
+      </On>
       <Terms>
         <Term name="A restic REST server">
           <code>rest:https://backup.example.com/redgres</code>
@@ -600,7 +611,8 @@ export function RestoreByHand() {
         For an older one, list the folders, then type <code>SET=/var/lib/redgres/backups/sets/NAME</code>. For a copy from
         another server, fetch its folder first and name that. One from a file that you opened on the page{" "}
         <Ui>Backups</Ui> has its folder in <code>/var/lib/redgres/opened</code>, and its <code>README.txt</code> says which
-        file is which database.
+        file is which database. It was checked when you opened it: leave out the two commands that check the files and list
+        them.
       </p>
       <Cmd id="backup-sets" />
       <H2>Restore one database</H2>
@@ -613,6 +625,7 @@ export function RestoreByHand() {
       <Cmd id="restore-database" />
       <p>If it says that a role does not exist, the user was deleted as well. Bring it back, then restore again:</p>
       <Cmd id="restore-role" />
+      <Cmd id="restore-role-opened" />
       <p>
         Start your application and look at the data. Only when everything is right, delete the old copy. If the project had
         been deleted in Redgres, its saved password is gone too: choose <Ui>Rotate</Ui> on the database.

@@ -130,6 +130,7 @@ install -d -m 0700 /etc/redgres-offhost
 # password:   one long random line; keep a second copy away from this server
 install -m 0600 /dev/null /etc/redgres-offhost/repository
 install -m 0600 /dev/null /etc/redgres-offhost/password
+# On AlmaLinux: vi in place of editor
 editor /etc/redgres-offhost/repository
 editor /etc/redgres-offhost/password
 

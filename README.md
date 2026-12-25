@@ -152,7 +152,7 @@ One command on a new server. It installs PostgreSQL, Redis, PgBouncer and the co
 curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install.sh | sudo bash
 ```
 
-Choose the versions with the arrow keys and Enter. Then one screen shows how far it is, and at the end you get a link to create your account in the browser. On a Debian without sudo, open a root shell with `su -` and leave `sudo` out.
+Choose the versions with the arrow keys and Enter. Then one screen shows how far it is, and at the end you get a link to create your account in the browser. On a Debian without sudo, open a root shell with `su -` and leave `sudo` out. If `curl` is missing too, `apt-get update && apt-get install -y curl` brings it.
 
 The server must not have a PostgreSQL yet. If it has one, take [the application alone](#the-application-alone).
 
@@ -342,7 +342,7 @@ A key only reads unless you tick more, ends after the time you choose, and can n
 
 ## If something goes wrong
 
-The console has this help, with every command, under **Documentation**. These are for when the console does not open. Run them on the server, and do not paste `/etc/redgres/redgres.env`, password files or connection URLs into tickets or chats.
+The console has this help, with every command, under **Documentation**. These are for when the console does not open. Run them on the server as root (`sudo -i` first), and do not paste `/etc/redgres/redgres.env`, password files or connection URLs into tickets or chats.
 
 | What you see | What to do |
 |---|---|
@@ -350,7 +350,7 @@ The console has this help, with every command, under **Documentation**. These ar
 | `healthz` is refused | `ss -lntp \| grep 8790`, then the same journal |
 | Port 8989 does not open | Normal after you signed in at your domain, and on a server installed with 1.3.0 or older, where it closed after 30 minutes. Otherwise your IP address has changed. In each case use [SSH](#first-sign-in) |
 | You forgot your password | [Set a new one](#a-lost-password) |
-| `pg_isready` fails | `pg_lsclusters`, then the [log of PostgreSQL](#postgresql-redis-and-pgbouncer) |
+| PostgreSQL does not answer | [Look at its state and its log](#postgresql-redis-and-pgbouncer) |
 | The Redis container has exited | `docker logs redgres-redis --tail 100` |
 
 | Path | What it is |
@@ -420,9 +420,16 @@ PostgreSQL is the cluster `main` of the version you chose. It writes its log to 
 
 ```bash
 pg_lsclusters
-sudo -u postgres pg_isready -h 127.0.0.1 -p 5432
-sudo systemctl status 'postgresql@*-main.service' --no-pager
+pg_isready -h 127.0.0.1 -p 5432
+systemctl status 'postgresql@*-main.service' --no-pager
 sudo tail -n 100 /var/log/postgresql/postgresql-*-main.log
+```
+
+On AlmaLinux there is no `pg_lsclusters`, and the next two are different, here for PostgreSQL 18:
+
+```bash
+/usr/pgsql-18/bin/pg_isready -h 127.0.0.1 -p 5432
+systemctl status postgresql-18 --no-pager
 ```
 
 Redis is the container `redgres-redis` on `127.0.0.1:6380`. Do not put its password on a command line.
