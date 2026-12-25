@@ -127,7 +127,7 @@ func (h *liveHost) clean() {
 	}
 	h.sql("postgres", `SELECT format('ALTER DATABASE %I IS_TEMPLATE false', datname) FROM pg_database WHERE datistemplate AND datname !~ '^template' \gexec
 SELECT format('DROP DATABASE %I WITH (FORCE)', datname) FROM pg_database WHERE datname !~ '^(template|postgres$|database_console_vault$)' \gexec
-SELECT format('DROP OWNED BY %I', rolname) FROM pg_roles WHERE rolname !~ '^(pg_|postgres$|redgres_admin$)' \gexec
+SELECT format('DROP OWNED BY %I CASCADE', rolname) FROM pg_roles WHERE rolname !~ '^(pg_|postgres$|redgres_admin$)' \gexec
 SELECT format('DROP ROLE %I', rolname) FROM pg_roles WHERE rolname !~ '^(pg_|postgres$|redgres_admin$)' \gexec`)
 	h.sql(vaultDatabase, `DROP TABLE IF EXISTS public.project_credentials`)
 }
@@ -560,15 +560,11 @@ func TestLiveRestoreReplacesUnderLoadAndBack(t *testing.T) {
 	if _, err := idle.Exec(context.Background(), "SELECT 1"); err != nil {
 		t.Fatal(err)
 	}
-	retry := h.console("SHOW CONFIG", "key", "server_login_retry", "value")
 	var run backupwork.RestoreRun
 	load(func() { run = h.do(restoreOf(id, "shop", backupwork.Replace)) })
 	wantRun(t, run, "")
 	if _, err := idle.Exec(context.Background(), "SELECT 1"); err == nil {
 		t.Error("a connection to PgBouncer lived on over the exchange")
-	}
-	if now := h.console("SHOW CONFIG", "key", "server_login_retry", "value"); !slices.Equal(now, retry) || slices.Equal(now, []string{"0"}) {
-		t.Errorf("server_login_retry was %v and is %v", retry, now)
 	}
 	if out, err := h.as("shop_readonly", "reads", "shop", "5432", "SELECT 1"); err != nil {
 		t.Errorf("a role with a right of its own does not get in: %s", out)

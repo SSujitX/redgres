@@ -229,28 +229,32 @@ func TestLiveRestoreWhileThingsChange(t *testing.T) {
 	})
 }
 
-// paused lets something happen while PgBouncer holds the applications of the shop back.
-func (h *liveHost) paused(do func()) (happened func() bool) {
-	var began func() bool
-	began = h.when("paused", func() {
-		was := done
-		done = func() {
-			was()
-			if len(h.pausedPools()) > 0 {
-				done = was
-				do()
-			}
-		}
-	})
-	return began
-}
-
-// pausedPools asks as the job does, but does not count as one of its steps.
-func (h *liveHost) pausedPools() []string {
+// loginRetry asks as the job does, but does not count as one of its steps.
+func (h *liveHost) loginRetry() string {
+	h.t.Helper()
 	was := done
 	done = func() {}
 	defer func() { done = was }()
-	return h.console("SHOW DATABASES", "paused", "1", "name")
+	return strings.Join(h.console("SHOW CONFIG", "key", "server_login_retry", "value"), " ")
+}
+
+// paused lets something happen while PgBouncer holds the applications of the shop back.
+// PgBouncer does not list a paused database that nobody uses, so this goes by the
+// setting that the job changes right before the pause.
+func (h *liveHost) paused(do func()) (happened func() bool) {
+	was, next, yes := done, false, false
+	done = func() {
+		was()
+		switch {
+		case yes:
+		case next:
+			yes = true
+			do()
+		default:
+			next = h.loginRetry() == "0"
+		}
+	}
+	return func() bool { done = was; return yes }
 }
 
 func TestLiveRestoreNeverLeavesApplicationsWaiting(t *testing.T) {
@@ -280,6 +284,20 @@ func TestLiveRestoreNeverLeavesApplicationsWaiting(t *testing.T) {
 	}
 	pooled(t)
 
+	t.Run("a sign-in that fails meanwhile", func(t *testing.T) {
+		h := h.in(t)
+		usual := h.loginRetry()
+		happened := h.paused(func() {
+			if now := h.loginRetry(); now != "0" {
+				t.Errorf("after one, PgBouncer lets everybody wait %q seconds", now)
+			}
+		})
+		wantRun(t, h.do(restoreOf(id, "shop", backupwork.Replace)), "")
+		if now := h.loginRetry(); !happened() || now != usual || now == "0" {
+			t.Errorf("server_login_retry was %q and is %q", usual, now)
+		}
+		pooled(t)
+	})
 	t.Run("PostgreSQL does not answer", func(t *testing.T) {
 		h := h.in(t)
 		defer func(was time.Duration) { changeTime = was }(changeTime)
