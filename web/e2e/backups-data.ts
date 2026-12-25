@@ -157,6 +157,7 @@ export const restoreRun: RestoreRun = {
   new_password: false,
   left_out: [],
   left_count: 0,
+  databases: [],
 };
 
 /** The same, five minutes ago and through. */
@@ -168,6 +169,20 @@ export const restored: RestoreRun = {
   started_at: "2026-12-25T14:04:10Z",
   ended_at: "2026-12-25T14:05:03Z",
   kept_name: keptDatabase.name,
+};
+
+/** What root brought back from a file of another server. */
+export const everythingRestored: RestoreRun = {
+  ...restored,
+  id: id(41),
+  what: "everything",
+  way: "",
+  database: "",
+  name: "",
+  kept_name: "",
+  backup_id: id(9),
+  backup_at: "2026-12-25T13:05:00Z",
+  databases: Object.keys(sizes).map((name) => ({ name, failed: "", detail: "", new_password: false })),
 };
 
 export const calmBackups = {

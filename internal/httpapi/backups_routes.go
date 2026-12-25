@@ -100,9 +100,18 @@ type restoreJobBody struct {
 }
 
 type restoredDatabase struct {
-	Name   string `json:"name"`
-	Failed string `json:"failed"`
-	Detail string `json:"detail"`
+	Name        string `json:"name"`
+	Failed      string `json:"failed"`
+	Detail      string `json:"detail"`
+	NewPassword bool   `json:"new_password"`
+}
+
+func restoredDatabases(run *backupwork.RestoreRun) []restoredDatabase {
+	databases := make([]restoredDatabase, 0, len(run.Databases))
+	for _, one := range run.Databases {
+		databases = append(databases, restoredDatabase{Name: one.Name, Failed: one.Failed, Detail: shortText(one.Detail), NewPassword: one.NewPassword})
+	}
+	return databases
 }
 
 type backupItem struct {
@@ -350,9 +359,7 @@ func restoreJobOf(view jobView) *restoreJobBody {
 			at := of.BackupAt.UTC()
 			body.BackupAt = &at
 		}
-		for _, one := range of.Databases {
-			body.Databases = append(body.Databases, restoredDatabase{Name: one.Name, Failed: one.Failed, Detail: shortText(one.Detail)})
-		}
+		body.Databases = restoredDatabases(of)
 		if run.running {
 			body.Step, body.Done, body.Total, body.CanStop = of.Step, of.Done, of.Total, of.CanStop
 		}

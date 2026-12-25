@@ -38,7 +38,9 @@ type beganBody struct {
 	ID            string `json:"id"`
 	ReceivedBytes int64  `json:"received_bytes"`
 	PieceBytes    int64  `json:"piece_bytes"`
-	Key           string `json:"key"`
+	Key           string `json:"key"` // of the first page, and the two below
+	Name          string `json:"name"`
+	SizeBytes     int64  `json:"size_bytes"`
 }
 
 func (f *backupsFixture) beginRequest(name string, size int64) *httptest.ResponseRecorder {

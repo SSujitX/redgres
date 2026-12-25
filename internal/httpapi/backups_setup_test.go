@@ -29,7 +29,11 @@ func newServerFixture(t *testing.T) (*backupsFixture, *setupFixture) {
 	return f, &setupFixture{t: t, srv: f.srv, h: f.h}
 }
 
+// setupFileBody asks for the file that is there when size is 0.
 func setupFileBody(token string, size int64) map[string]any {
+	if size == 0 {
+		return map[string]any{"token": token}
+	}
 	return map[string]any{"token": token, "name": fileName, "size_bytes": size}
 }
 
@@ -68,6 +72,7 @@ type setupFileState struct {
 	Total         int                `json:"total"`
 	Failed        string             `json:"failed"`
 	Databases     []restoredDatabase `json:"databases"`
+	Account       bool               `json:"account"`
 }
 
 func (f *setupFixture) state(key string) (state setupFileState) {
@@ -83,6 +88,7 @@ func (f *setupFixture) state(key string) (state setupFileState) {
 func TestTheFirstPageSendsABackupFile(t *testing.T) {
 	f, setup := newServerFixture(t)
 	token := setup.link(time.Now())
+	setup.expect("no file yet", setup.send(setupHTTP(setupFilePath, setupFileBody(token, 0))), http.StatusNotFound, CodeNotFound)
 	began := setup.beginFile(token, 8)
 	if got := setup.state(began.Key); got.State != fileSending || got.SizeBytes != 8 || got.ReceivedBytes != 0 {
 		t.Fatalf("%+v", got)
@@ -99,10 +105,15 @@ func TestTheFirstPageSendsABackupFile(t *testing.T) {
 		t.Fatalf("%+v", again)
 	}
 	setup.answers("the key before", setup.send(withUploadKey(http.MethodPut, "?offset=4", began.Key, "4567")), http.StatusForbidden, CodeSetupLinkInvalid)
+	// It does not have to name a file to learn which one is here.
+	again = setup.beginFile(token, 0)
+	if again.ID != began.ID || again.ReceivedBytes != 4 || again.Name != fileName || again.SizeBytes != 8 {
+		t.Fatalf("%+v", again)
+	}
 	// The link is over, the key is not.
 	execSQL(t, f.srv, `DELETE FROM setup_link`)
 	setup.answers("the rest", setup.send(withUploadKey(http.MethodPut, "?offset=4", again.Key, "4567")), http.StatusOK, "")
-	if got := setup.state(again.Key); got.State != fileComplete || got.ReceivedBytes != 8 {
+	if got := setup.state(again.Key); got.State != fileComplete || got.ReceivedBytes != 8 || got.Account {
 		t.Fatalf("%+v", got)
 	}
 	// Root reads this file. Its name is the only thing that is told about it.
@@ -150,11 +161,17 @@ func TestWhoMaySendAFileBeforeThereIsAnOwner(t *testing.T) {
 	req.Header.Set(uploadKeyHeader, key)
 	setup.answers("the page Backups", setup.send(req), http.StatusUnauthorized, CodeUnauthorized)
 
-	for _, body := range []any{setupFileBody(token, 0), map[string]any{"token": token, "name": "", "size_bytes": 5}, `{"token":`} {
+	for _, body := range []any{map[string]any{"token": token, "name": fileName}, map[string]any{"token": token, "name": "", "size_bytes": 5}, `{"token":`} {
 		setup.expect("a bad file", setup.send(setupHTTP(setupFilePath, body)), http.StatusBadRequest, CodeValidationError)
 	}
 	f.free.Store(diskReserve)
 	f.refused(setup.send(setupHTTP(setupFilePath, setupFileBody(token, 8000))), http.StatusConflict, CodeConflict, backupwork.FailedNoSpace)
+
+	// The page has other words for a server that has no backups at all.
+	catalog := f.srv.cfg.BackupCatalogDir
+	f.srv.cfg.BackupCatalogDir = ""
+	f.refused(setup.send(setupHTTP(setupFilePath, setupFileBody(token, 8))), http.StatusServiceUnavailable, CodeDependencyUnavailable, problemOff)
+	f.srv.cfg.BackupCatalogDir = catalog
 
 	// With an owner the page Backups is the way.
 	seedOwner(t, f.srv)
@@ -235,7 +252,7 @@ func TestNobodyMakesAnAccountDuringARestoreOfEverything(t *testing.T) {
 	f.restart()
 	setup.expect("a new link after it", setup.check(token), http.StatusNoContent, "")
 	seedOwner(t, f.srv)
-	if got := setup.state(key); got.State != fileDone || got.Failed != "" || !slices.Equal([]string{got.Databases[0].Name, got.Databases[1].Failed}, []string{"storefront", backupwork.FailedExtension}) {
+	if got := setup.state(key); got.State != fileDone || got.Failed != "" || !got.Account || !slices.Equal([]string{got.Databases[0].Name, got.Databases[1].Failed}, []string{"storefront", backupwork.FailedExtension}) {
 		t.Fatalf("%+v", got)
 	}
 

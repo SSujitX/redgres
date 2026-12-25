@@ -1,7 +1,7 @@
-import type { Backup, BackupRun, Backups, Kept, RestoreRun } from "../../api/backups";
+import type { Backup, BackupRun, Backups, Kept, RestoredDatabase, RestoreRun } from "../../api/backups";
 import { formatMinute } from "../../text/auditText";
 import { displayText } from "../../text/displayText";
-import { countOf } from "../../text/formatCount";
+import { countOf, formatCount } from "../../text/formatCount";
 import { duration, listOf, plainSize } from "../server/words";
 
 const dayMs = 86_400_000;
@@ -348,6 +348,63 @@ export function restoreStep(run: RestoreRun, backup: BackupRun | null): string {
           ? "Waiting until the server is done with something else."
           : "The server begins within some seconds.";
   }
+}
+
+/* ------------------------------------------- A restore of a whole server */
+
+/** The one in work, as the window on the server counts. */
+export function everythingStep({ step, done, total }: Pick<RestoreRun, "step" | "done" | "total">): string {
+  const at = total > 0 ? `${formatCount(Math.min(done + 1, total))} of ` : "";
+  switch (step) {
+    case "waiting":
+      return "Waiting until the server is done with something else.";
+    case "checking":
+      return "Checking the file.";
+    case "redis":
+      return "Restoring Redis.";
+    case "passwords":
+      return "Restoring the saved passwords.";
+    case "users":
+      return at ? `Restoring, ${at}${countOf(total, "user")}.` : "Restoring the users.";
+    case "databases":
+      return at ? `Restoring, ${at}${countOf(total, "database")}.` : "Restoring the databases.";
+    case "records":
+      return "Restoring the records.";
+    case "account":
+      return "Restoring your account.";
+    case "cleaning":
+      return "Cleaning up.";
+    default:
+      return "Preparing.";
+  }
+}
+
+/** Why one database is not back after a restore of a whole server. */
+export function whyAway({ failed, detail }: Pick<RestoredDatabase, "failed" | "detail">): string {
+  switch (failed) {
+    case "extension_missing":
+      return detail ? `It needs the extension ${displayText(detail)}.` : "It needs an extension that this server does not have.";
+    case "not_started":
+      return "You left it out.";
+    case "not_supported":
+      return `This server does not have what it needs${detail ? `: ${displayText(detail)}` : ""}.`;
+    case "not_allowed":
+      return "Its name or its user cannot be one of a project here.";
+    case "name_taken":
+      return "There is a database with this name already.";
+    case "backup_missing":
+    case "backup_damaged":
+      return "Its backup is damaged.";
+    default:
+      return restoreReason(failed, { detail }).text;
+  }
+}
+
+const neverComes = ["backup_damaged", "backup_missing", "not_allowed", "dump_refused", "rows_differ", "name_taken"];
+
+/** Whether another try can end better when something on the server has changed. */
+export function canStillCome({ failed }: Pick<RestoredDatabase, "failed">): boolean {
+  return failed !== "" && !neverComes.includes(failed);
 }
 
 /* ---------------------------------------------------------------- Names */

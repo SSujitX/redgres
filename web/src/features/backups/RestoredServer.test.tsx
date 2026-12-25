@@ -1,0 +1,126 @@
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { backupsNow, calmBackups, everythingRestored, restored } from "../../../e2e/backups-data";
+import type { RestoreRun } from "../../api/backups";
+import { wholeCommand } from "../../test/command";
+import { restoreOnly } from "../auth/commands";
+import RestoredServer from "./RestoredServer";
+
+const go = { onNavigate: vi.fn(), onOpenSettings: vi.fn() };
+let asked: string[];
+let store: Map<string, string>;
+
+beforeEach(() => {
+  store = new Map();
+  vi.useFakeTimers({ now: new Date(backupsNow), toFake: ["Date"] });
+  asked = [];
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+async function show(restore: RestoreRun | null) {
+  cleanup();
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+    asked.push(String(input));
+    return Response.json({ ...calmBackups, restore });
+  });
+  vi.stubGlobal("localStorage", { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => store.set(key, value) });
+  await act(async () => {
+    render(
+      <main tabIndex={-1}>
+        <RestoredServer asked={0} {...go} />
+      </main>,
+    );
+  });
+}
+
+const panel = () => screen.queryByRole("region", { name: /^Restored from the backup of/ });
+const words = () => (panel()?.textContent ?? "").replaceAll("\u00a0", " ");
+const without = (failures: Record<string, Partial<RestoreRun["databases"][number]>>, more: Partial<RestoreRun> = {}): RestoreRun => ({
+  ...everythingRestored,
+  databases: everythingRestored.databases.map((one) => ({ ...one, ...failures[one.name] })),
+  ...more,
+});
+
+it("says from which backup the server came, and what only the owner can do", async () => {
+  await show(everythingRestored);
+  expect(words()).toMatch(/^Restored from the backup of today, 13:05 UTC/);
+  expect(screen.getAllByRole("listitem")).toHaveLength(4);
+  expect(words()).toContain("Users and passwords are the same as on the old server.");
+  // Looking at Overview keeps no session alive.
+  expect(asked).toEqual(["/api/v1/backups?live=1"]);
+  fireEvent.click(screen.getByRole("button", { name: "Domain & Network" }));
+  fireEvent.click(screen.getByRole("button", { name: "API keys" }));
+  expect(go.onNavigate.mock.calls).toEqual([["domain"], ["api-keys"]]);
+  fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+  expect(go.onOpenSettings).toHaveBeenCalledWith("postgres");
+});
+
+it("stays away in this browser once it was closed, also when a database is added later", async () => {
+  await show(everythingRestored);
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  expect(panel()).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("main"));
+  await show({ ...everythingRestored, id: "8".repeat(32), databases: everythingRestored.databases.slice(0, 1) });
+  expect(panel()).toBeNull();
+  await show({ ...everythingRestored, backup_id: "9".repeat(32) });
+  expect(panel()).not.toBeNull();
+});
+
+it.each([
+  ["another restore", restored],
+  ["none", null],
+  ["one that runs", { ...everythingRestored, running: true, ended_at: null }],
+  ["one that did not work", { ...everythingRestored, failed: "no_space" }],
+  ["one of long ago", { ...everythingRestored, ended_at: "2026-11-20T10:00:00Z" }],
+])("shows nothing after %s", async (_what, run) => {
+  await show(run as RestoreRun | null);
+  expect(panel()).toBeNull();
+});
+
+it("names what is missing with the reason, and the command that adds it", async () => {
+  await show(without({ crm: { failed: "extension_missing", detail: "postgis" }, wiki: { failed: "rows_differ" }, blog: { failed: "not_started" } }));
+  expect(words()).toContain("Some databases did not come back:");
+  expect(words()).toContain("crm. It needs the extension postgis.");
+  expect(words()).toContain("wiki. The restored tables did not have the rows of the backup.");
+  expect(words()).toContain("blog. You left it out.");
+  expect(words()).toContain("this adds blog and crm from the same file. It works for a day after the restore.");
+  expect(screen.getByText(wholeCommand("sudo /opt/redgres/current/redgres restore --only=blog --only=crm"))).toBeTruthy();
+});
+
+it("leads to the page Backups when the opened files are gone", async () => {
+  await show(without({ crm: { failed: "extension_missing", detail: "postgis" } }, { ended_at: "2026-12-24T14:00:00Z" }));
+  expect(words()).toContain("One database did not come back:");
+  expect(words()).toContain("open the backup file under Backups and restore crm from there.");
+  expect(words()).not.toContain("sudo");
+  fireEvent.click(screen.getByRole("button", { name: "Backups" }));
+  expect(go.onNavigate).toHaveBeenCalledWith("backups");
+});
+
+it("offers no command for a database that can never come from this file", async () => {
+  await show(without({ wiki: { failed: "backup_damaged" } }));
+  expect(words()).toContain("wiki. Its backup is damaged.");
+  expect(words()).not.toContain("When that is put right");
+});
+
+it("names the databases with a new password, and what needs more rights than a project has", async () => {
+  await show(without({ blog: { new_password: true } }, { left_out: [{ kind: "EVENT TRIGGER", name: "audit_ddl", database: "notes" }], left_count: 1 }));
+  expect(words()).toContain("blog has a new password, which your application needs. Databases shows it.");
+  expect(words()).toContain("The other users and passwords are the same as on the old server.");
+  expect(words()).toContain("1 thing needs full rights and was not restored: event trigger audit_ddl.");
+});
+
+it.each([
+  ["shop", "--only=shop"],
+  ["my shop", "--only='my shop'"],
+  ["it's", "--only='it'\\''s'"],
+  ["-x", "--only='-x'"],
+  ["$(reboot)", "--only='$(reboot)'"],
+  ["zürich", "--only=$'z\\xc3\\xbcrich'"],
+  ["a\nb'", "--only=$'a\\x0ab\\x27'"],
+])("makes one word of a command out of the name %j", (name, word) => {
+  expect(restoreOnly([name])).toBe(`sudo /opt/redgres/current/redgres restore ${word}`);
+});
