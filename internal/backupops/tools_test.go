@@ -111,6 +111,10 @@ func TestToolErrorsHideStderr(t *testing.T) {
 	if !errors.Is(err, syscall.ENOSPC) {
 		t.Fatalf("disk full error = %v", err)
 	}
+	err = tool{path: script(t, `printf 'no\033[2Jthing' >&2; exit 1`), clean: true}.run(context.Background())
+	if err == nil || !strings.HasSuffix(err.Error(), `exit status 1: "no\x1b[2Jthing"`) {
+		t.Fatalf("the words of a program = %q", err)
+	}
 }
 
 func TestToolEnvironmentIsClean(t *testing.T) {

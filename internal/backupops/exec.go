@@ -91,8 +91,8 @@ func (t tool) result(ctx context.Context, cmd *exec.Cmd, err error, stderr *tail
 	}
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
-		if t.clean {
-			return fmt.Errorf("%s failed with exit status %d: %s", name, exit.ExitCode(), bytes.TrimSpace(stderr.data))
+		if t.clean { // quoted, so that nothing in it can send control codes to a terminal
+			return fmt.Errorf("%s failed with exit status %d: %q", name, exit.ExitCode(), bytes.TrimSpace(stderr.data))
 		}
 		return fmt.Errorf("%s failed with exit status %d", name, exit.ExitCode())
 	}

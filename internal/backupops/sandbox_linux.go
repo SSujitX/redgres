@@ -24,7 +24,7 @@ const (
 // isolate starts cmd in new namespaces. Its process is the first one of the
 // PID namespace, so killing it makes the kernel kill everything started below.
 func isolate(cmd *exec.Cmd) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Cloneflags: sandboxNamespaces}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Cloneflags: sandboxNamespaces} // Setsid as in confine
 	cmd.Cancel = func() error { return cmd.Process.Kill() }
 	cmd.WaitDelay = killDelay
 }

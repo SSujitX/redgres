@@ -151,10 +151,14 @@ func oldOwner(ctx context.Context, db *sql.DB) *backupwork.Owner {
 		Scan(&accounts, &owner.Name, &owner.Hash) != nil || accounts != 1 {
 		return nil
 	}
-	if owner.Name != auth.NormalizeUsername(owner.Name) || auth.ValidateUsername(owner.Name) != nil || !auth.UsableHash(owner.Hash) {
+	if !usable(owner) {
 		return nil
 	}
 	return &owner
+}
+
+func usable(owner backupwork.Owner) bool {
+	return owner.Name == auth.NormalizeUsername(owner.Name) && auth.ValidateUsername(owner.Name) == nil && auth.UsableHash(owner.Hash)
 }
 
 var (
@@ -261,7 +265,11 @@ func (j *restoreJob) state(ctx context.Context, work stateWork, old *os.File) (s
 		stdin: stdin, stdout: &out, clean: true}).run(ctx); err != nil {
 		return said, fmt.Errorf("the control state: %w", err)
 	}
-	return said, json.Unmarshal(out.Bytes(), &said)
+	// Whoever made the old one can have taken over the child, so its words are foreign too.
+	if err := json.Unmarshal(out.Bytes(), &said); err != nil || said.OldOwner != nil && !usable(*said.OldOwner) {
+		return stateSaid{}, errors.Join(errors.New("the control state: the answer is not one"), err)
+	}
+	return said, nil
 }
 
 // boundedBuffer refuses more than an honest program writes.
