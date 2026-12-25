@@ -621,6 +621,11 @@ redgres_install_application() {
   mkdir -p "${DEST}"
   install -m 0755 "${WORKDIR}/extract/redgres" "${DEST}/redgres"
   install -m 0644 "${WORKDIR}/extract/VERSION" "${DEST}/VERSION"
+  # As redgres_stage_release_dir in deploy/lib/release.sh: for a rollback, and for the update
+  # from the console.
+  rm -rf -- "${DEST}/installer"
+  [[ ! -d "${WORKDIR}/extract/installer" ]] || cp -r -- "${WORKDIR}/extract/installer" "${DEST}/installer"
+  [[ ! -x /usr/sbin/restorecon ]] || /usr/sbin/restorecon -RF "${DEST}" >/dev/null 2>&1 || true
   ln -sfn "${DEST}" "${OPT_ROOT}/current"
 
   [[ -f "${ETC_ROOT}/redgres.env" ]] || redgres_write_app_settings
@@ -643,7 +648,7 @@ redgres_install_application() {
   fi
 
   redgres_install_console_helpers "${WORKDIR}/extract/installer" ||
-    log '  Terminal, Logs, Updates and database access of the console were not set up.\n  Run the same command with --force to try once more.'
+    log '  Not everything of the console was set up: backups, Terminal, Logs, Updates or database\n  access. Run the same command with --force to try once more.'
 
   if [[ -n "${MISSING}" ]]; then
     redgres_print_missing_connections "${version}" "${ETC_ROOT}/redgres.env"

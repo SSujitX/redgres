@@ -128,6 +128,9 @@ redgres_sync_restore_units() {
     fi
     /usr/bin/rm -f "${dest_sys:?}"/redgres-{backup.path,restore.path,restore.service}
     systemctl daemon-reload >/dev/null 2>&1 || true
+    # systemd remembers a failure also when the file is gone. The job fails when a rollback
+    # was cut off and the server then started the older version with this unit.
+    systemctl reset-failed redgres-backup.path redgres-restore.path redgres-restore.service >/dev/null 2>&1 || true
     redgres_log 'restores and "Back up now" in the console: OFF, because this version does not have them. Updating brings them back. What restores left beside is still there'
     return 0
   fi
