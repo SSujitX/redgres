@@ -31,12 +31,16 @@ test("everything of the old server comes back with a file and no password on the
   server.away = true;
   await page.waitForTimeout(5_000);
   await expect(page.getByText("Restoring, 6 of 12 databases.")).toBeVisible();
-  await expect(page.getByText(/A restore starts it again, so this page keeps asking/)).toBeVisible();
+  await expect(page.getByText(/It starts again during a restore, so this page keeps asking/)).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
   server.away = false;
   server.restore = { state: "done", account: true, databases: databases.map((one) => ({ name: one, failed: "", detail: "", new_password: false })) };
   await expect(page.getByText(/Everything is back/)).toBeVisible();
 
+  // A reload still knows that nothing is left to do here.
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "The restore is over" })).toBeVisible();
+  await expect(page.locator(".command-line")).toHaveCount(0);
   await page.getByRole("link", { name: "Sign in" }).click();
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   expect(new URL(page.url()).pathname).toBe("/");
@@ -74,6 +78,29 @@ test("after a reload in the middle the same link and the same file go on", async
   await page.reload();
   await expect(page.getByRole("heading", { name: "The file is on the server" })).toBeVisible();
   await expect(page.locator(".command-line")).toHaveText("sudo /opt/redgres/current/redgres restore");
+});
+
+test("another file takes the place of one that is there only after a yes", async ({ page }) => {
+  const server = await newServer(page);
+  await openRestore(page);
+  await choose(page);
+  await expect(page.getByText("Waiting for the password.")).toBeVisible();
+  await choose(page, "Choose another file", backupFile("other.age"));
+  const question = page.getByRole("dialog", { name: "Send the other file?" });
+  await expect(question).toContainText(`The server has ${name}. The other file takes its place.`);
+  expect(server.begun).toHaveLength(2);
+
+  // The server has no room for it, and still has the first one.
+  server.refusal = noRoom;
+  await question.getByRole("button", { name: "Send the other file" }).click();
+  await expect(page.getByRole("alert")).toHaveText("The other file needs 9\u00a0GB on the server, and 4\u00a0GB are free.");
+  await expect(page.getByText("Waiting for the password.")).toBeVisible();
+
+  server.refusal = null;
+  await choose(page, "Choose another file", backupFile("other.age"));
+  await question.getByRole("button", { name: "Send the other file" }).click();
+  await expect.poll(() => server.file).toEqual({ name: "other.age", size: 4_096, received: 4_096 });
+  await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
 test("a line that breaks is told, and the sending goes on by itself", async ({ page }) => {
