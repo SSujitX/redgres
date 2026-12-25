@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net"
@@ -79,16 +80,25 @@ func RunRestoreJob(ctx context.Context, settings func() (config.Config, error), 
 	if runtime.GOOS != "linux" || os.Geteuid() != 0 {
 		return errors.New("the restore job must run as root on the Linux host; systemd starts it through redgres-restore.path")
 	}
-	cfg, err := settings()
-	var j *restoreJob
-	if err == nil {
-		j, err = newRestoreJob(cfg, log)
+	for {
+		cfg, err := settings()
+		var j *restoreJob
+		if err == nil {
+			j, err = newRestoreJob(cfg, log)
+		}
+		if err == nil {
+			return j.keepServing(ctx)
+		}
+		// The path unit starts the job again for as long as a request is there. For an order
+		// nobody would, so then the job stays until somebody has corrected the settings.
+		stays := ordered()
+		if stays {
+			log.Error("the job cannot begin and tries again", "error", err)
+		}
+		if rest(ctx); !stays || ctx.Err() != nil {
+			return err
+		}
 	}
-	if err != nil {
-		rest(ctx) // the path unit starts the job again for as long as the request is there
-		return err
-	}
-	return j.keepServing(ctx)
 }
 
 func (j *restoreJob) keepServing(ctx context.Context) error {
@@ -621,11 +631,17 @@ func reasonOf(err error) *restoreError {
 	case errors.Is(err, context.Canceled):
 		return &restoreError{code: backupwork.FailedInterrupted, err: err}
 	case errors.Is(err, context.DeadlineExceeded): // it would also pass for a network error
-	case hasCode(err, "57P01", "57P02", "57P03", "08006") || errors.As(err, &refused) || errors.As(err, &network):
+	case hasCode(err, "57P01", "57P02", "57P03", "08006") || errors.As(err, &refused) || errors.As(err, &network),
+		// After a crash PostgreSQL ends its sessions without a word, and then they stay closed.
+		errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, pgconn.ErrConnClosed):
 		return &restoreError{code: backupwork.FailedPostgres, err: err}
 	}
 	return &restoreError{code: backupwork.FailedInternal, err: err}
 }
+
+// gone reports whether an error comes from PostgreSQL going away. Then it says nothing
+// about what was asked for.
+func gone(err error) bool { return reasonOf(err).code == backupwork.FailedPostgres }
 
 // openPool lets the applications go on that wait in PgBouncer, when there are any. The
 // journal names their database until that has worked: a pool that stays shut is an

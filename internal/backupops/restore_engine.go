@@ -149,8 +149,13 @@ func (e *engine) rehearse(ctx context.Context, p *piece, list []entry) (use []in
 	}
 	var said refusals
 	err = e.restore(ctx, a, p.dump, &said, "--schema-only")
-	if err != nil && (ctx.Err() != nil || len(said.ids) == 0) {
-		return nil, nil, err
+	if err != nil {
+		if lost := e.lost(ctx, err); lost != nil {
+			return nil, nil, lost
+		}
+		if len(said.ids) == 0 {
+			return nil, nil, err
+		}
 	}
 	if use, left, err = choose(list, said.ids, a.schemas, p.Owner); err != nil {
 		return nil, nil, err
@@ -228,8 +233,8 @@ func (e *engine) fill(ctx context.Context, a *attempt, p *piece, list []entry) e
 	var said refusals
 	err := e.restore(ctx, a, p.dump, &said, "--exit-on-error", "--use-list="+sandboxWork+"/list")
 	if err != nil {
-		if ctx.Err() != nil || e.admin.Ping(ctx) != nil {
-			return failed(backupwork.FailedPostgres, err)
+		if lost := e.lost(ctx, err); lost != nil {
+			return lost
 		}
 		detail := ""
 		for _, entry := range list {
@@ -245,8 +250,12 @@ func (e *engine) fill(ctx context.Context, a *attempt, p *piece, list []entry) e
 }
 
 func (e *engine) restore(ctx context.Context, a *attempt, dump *os.File, said *refusals, args ...string) error {
-	return e.inside(ctx, a, "pg_restore", dump, io.Discard, said,
+	err := e.inside(ctx, a, "pg_restore", dump, io.Discard, said,
 		append(args, "--no-password", "--no-owner", "--no-tablespaces", "--verbose", "--dbname="+a.conninfo())...)
+	if err != nil && said.cut {
+		return failedf(backupwork.FailedPostgres, "PostgreSQL ended the session: %w", err)
+	}
+	return err
 }
 
 // conninfo leads through the door. No name needs quotes.

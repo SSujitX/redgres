@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/SSujitX/redgres/internal/backupwork"
@@ -182,6 +183,29 @@ func (f *EverythingFolder) Files() (*backupwork.Contents, error) {
 func (f *EverythingFolder) Room() (int64, error) {
 	free, _, err := diskFree(f.root.Name())
 	return free, err
+}
+
+// DiskFull reports whether the job has no room to write down how far it is. It cannot go
+// on then. dir is backupwork.EverythingDir. Only a try tells: an ext4 refuses even root
+// while it still counts free blocks.
+func DiskFull(dir string) bool {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return false
+	}
+	defer root.Close()
+	size := int64(1)
+	if info, err := root.Lstat(noteName); err == nil {
+		size = min(max(size, info.Size()), backupwork.MaxRecord)
+	}
+	name := tempPrefix + randomID()
+	file, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err == nil {
+		_, err = file.Write(make([]byte, size))
+		err = errors.Join(err, file.Close())
+		_ = root.Remove(name)
+	}
+	return errors.Is(err, syscall.ENOSPC)
 }
 
 // ReadEverythingRun returns the last restore of everything, or nil when the job has done

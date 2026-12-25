@@ -78,6 +78,21 @@ func openServer(ctx context.Context, source *postgresSource, adminPassword strin
 
 func (s *server) close() { _ = s.admin.Close(context.Background()) }
 
+// lost reports whether PostgreSQL went away before an error came. It ends all of its
+// sessions then, and that of the job stays closed also when PostgreSQL is back at once.
+func (s *server) lost(ctx context.Context, why error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if gone(why) {
+		return why
+	}
+	if err := s.admin.Ping(ctx); err != nil {
+		return failedf(backupwork.FailedPostgres, "PostgreSQL went away: %w", withoutText(err))
+	}
+	return nil
+}
+
 var programVersion = regexp.MustCompile(`^pg_restore \(PostgreSQL\) (\d+)\.(\d+)`)
 
 // safeEnough checks the server and the program that will read the dump. They come from
@@ -190,10 +205,10 @@ func (s *server) asksForPassword(ctx context.Context, user, database string) err
 	if err == nil {
 		_ = conn.Close(ctx)
 	}
-	switch own := (*sqlError)(nil); {
+	switch {
 	case hasCode(err, "28P01"):
 		return nil
-	case err == nil, errors.As(err, &own):
+	case err == nil, errors.As(err, new(*sqlError)) && !gone(err):
 		return failedf(backupwork.FailedUnsupported, "PostgreSQL does not ask for a password on %s as Redgres sets it up (pg_hba.conf): %v", loopback, err)
 	}
 	return failed(backupwork.FailedPostgres, err)

@@ -94,15 +94,6 @@ func addLeft(all []backupwork.Left, count int, left []backupwork.Left) ([]backup
 	return all, count
 }
 
-// lost reports whether the session with PostgreSQL is gone, so that an error says
-// nothing about what was asked for.
-func (s *server) lost(ctx context.Context) error {
-	if err := s.admin.Ping(ctx); err != nil {
-		return failed(backupwork.FailedPostgres, withoutText(err))
-	}
-	return ctx.Err()
-}
-
 // bringRoles makes all logins and groups, and then the memberships among them. One that
 // cannot be made is left out, and so are its databases later on.
 func (j *restoreJob) bringRoles(ctx context.Context, e *everything, files *chosen) error {
@@ -138,7 +129,7 @@ func (j *restoreJob) bringRoles(ctx context.Context, e *everything, files *chose
 		}
 		if there {
 			if err := j.mayOwn(ctx, role.Name); err != nil {
-				if err := j.server.lost(ctx); err != nil {
+				if err := j.server.lost(ctx, err); err != nil {
 					return err
 				}
 				j.leave("", []backupwork.Left{{Kind: "ROLE", Name: plain(role.Name)}})
@@ -160,7 +151,7 @@ func (j *restoreJob) bringRoles(ctx context.Context, e *everything, files *chose
 			renewed, left, err = j.server.bringRole(ctx, in, this, vaultKeyOf(secret))
 		}
 		if err != nil {
-			if err := errors.Join(j.server.lost(ctx), j.server.removeRole(ctx, this)); err != nil {
+			if err := errors.Join(j.server.lost(ctx, err), j.server.removeRole(ctx, this)); err != nil {
 				return err
 			}
 			j.log.Warn("a login does not come back", "error", err)
@@ -191,11 +182,6 @@ func (j *restoreJob) bringRoles(ctx context.Context, e *everything, files *chose
 		left, err := j.server.joinGroups(ctx, role, true)
 		if err != nil {
 			return err
-		}
-		if len(left) > 0 {
-			if err := j.server.lost(ctx); err != nil {
-				return err
-			}
 		}
 		j.leave("", left)
 	}
@@ -292,7 +278,7 @@ func (j *restoreJob) bringDatabase(ctx context.Context, e *everything, files *ch
 		}
 	}
 	approve, err := j.possible(ctx, can, *d)
-	if lost := j.server.lost(ctx); lost != nil {
+	if lost := j.server.lost(ctx, err); lost != nil {
 		return later(lost)
 	}
 	if err != nil {

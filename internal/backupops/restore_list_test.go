@@ -178,6 +178,33 @@ func TestRefusalsAreReadInAnyPieces(t *testing.T) {
 	}
 }
 
+func TestTheEndOfASessionIsNoRefusal(t *testing.T) {
+	const entry, next = "pg_restore: from TOC entry 245; 1255 16783 FUNCTION f() x\n", "pg_restore: from TOC entry 246; 1255 16784 FUNCTION g() x\npg_restore: error: could not execute query: no connection to the server\n"
+	for name, tc := range map[string]struct {
+		said string
+		cut  bool
+	}{
+		"PostgreSQL crashed":       {entry + "pg_restore: error: could not execute query: server closed the connection unexpectedly\n\tThis probably means the server terminated abnormally\n" + next, true},
+		"somebody ended it":        {entry + "pg_restore: error: could not execute query: FATAL:  terminating connection due to administrator command\nserver closed the connection unexpectedly\n", true},
+		"in the middle of rows":    {"pg_restore: error: error returned by PQputCopyData: server closed the connection unexpectedly\n", true},
+		"after a very long name":   {"pg_restore: error: COPY failed for table \"" + strings.Repeat("x", 63) + "\": server closed the connection unexpectedly\n", true},
+		"a right is missing":       {entry + "pg_restore: error: could not execute query: ERROR:  permission denied\n", false},
+		"a function that names it": {entry + "pg_restore: error: could not execute query: ERROR:  permission denied\nCommand was: CREATE FUNCTION f() AS 'say no connection to the server\n  no connection to the server\n no more';\n", false},
+	} {
+		for size := 1; size < len(tc.said); size += 7 {
+			var r refusals
+			for rest := tc.said; rest != ""; {
+				n := min(size, len(rest))
+				_, _ = io.WriteString(&r, rest[:n])
+				rest = rest[n:]
+			}
+			if r.cut != tc.cut {
+				t.Fatalf("%s, in pieces of %d: %t", name, size, r.cut)
+			}
+		}
+	}
+}
+
 func TestForeignTextIsMadePlain(t *testing.T) {
 	if got := plain("a\x1b[2Jb\nc\xff\u202e"); got != "a [2Jb c?" {
 		t.Errorf("got %q", got)

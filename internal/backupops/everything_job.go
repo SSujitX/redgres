@@ -468,6 +468,9 @@ func (j *restoreJob) tidy(ctx context.Context, e *everything, files *chosen) err
 		}
 		if mine {
 			if err := together(ctx, j.server.admin, adminRole, "COMMENT ON ROLE "+ident(role.Name)+" IS "+comment); err != nil {
+				if err := j.server.lost(ctx, err); err != nil {
+					return err
+				}
 				j.log.Warn("the comment of the role did not come back", "error", err)
 			}
 		}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/SSujitX/redgres/internal/backupwork"
+	"github.com/SSujitX/redgres/internal/config"
 )
 
 const (
@@ -280,5 +282,45 @@ func TestFilesOfBeforeGoAndTheRecordOfTheJobStays(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, noteName)); err != nil {
 		t.Error("the record of the job is gone:", err)
+	}
+}
+
+func TestADiskWithRoomIsNotFull(t *testing.T) {
+	dir := t.TempDir()
+	if DiskFull(dir) || DiskFull(filepath.Join(dir, "none")) {
+		t.Error("the disk is said to be full")
+	}
+	if left, err := os.ReadDir(dir); len(left) > 0 || err != nil {
+		t.Errorf("the look leaves %v, %v", left, err)
+	}
+}
+
+func TestTheJobOnlyStaysWithWrongSettingsForAnOrder(t *testing.T) {
+	if _, err := os.Lstat(backupwork.Dir); os.Geteuid() != 0 || !errors.Is(err, fs.ErrNotExist) {
+		t.Skip("needs root on a machine without Redgres")
+	}
+	quick(t, bootWait)
+	wrong, reads := errors.New("a setting is wrong"), 0
+	run := func(settings func() (config.Config, error)) error {
+		reads = 0
+		return RunRestoreJob(t.Context(), func() (config.Config, error) { reads++; return settings() }, slog.New(slog.DiscardHandler))
+	}
+	if err := run(func() (config.Config, error) { return config.Config{}, wrong }); !errors.Is(err, wrong) || reads != 1 {
+		t.Errorf("without an order it reads them %d times: %v", reads, err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(backupwork.Dir) })
+	if err := errors.Join(os.MkdirAll(backupwork.EverythingDir, 0o700), os.WriteFile(backupwork.OrderFile, []byte("{}"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(func() (config.Config, error) {
+		switch reads {
+		case 2:
+			return config.Config{}, nil // here are no accounts for the job, so that does not help
+		case 3:
+			return config.Config{}, errors.Join(wrong, os.Remove(backupwork.OrderFile))
+		}
+		return config.Config{}, wrong
+	}); !errors.Is(err, wrong) || reads != 3 {
+		t.Errorf("with an order it reads them %d times: %v", reads, err)
 	}
 }

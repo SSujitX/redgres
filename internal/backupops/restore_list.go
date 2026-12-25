@@ -179,6 +179,9 @@ func rowsOf(list []entry, tables map[string]bool) (rows []entry) {
 }
 
 func noExtension(name string, err error) error {
+	if gone(err) {
+		return err
+	}
 	return &restoreError{code: backupwork.FailedExtension, detail: plain(name), err: fmt.Errorf("extension %q: %w", name, err)}
 }
 
@@ -212,19 +215,32 @@ func (b *beginning) hasRows() bool {
 // refusals reads what pg_restore --verbose says and keeps the numbers of the entries
 // after which an error came. Code in the dump can write the same line. Then something
 // is left out and named, or the dump is refused.
+//
+// When the session ends, pg_restore goes on, and all entries after that fail as well. So
+// cut says that the numbers mean nothing. Code in the dump can write that too, or end its
+// own session: then the restore fails after the same number of tries.
 type refusals struct {
 	tailBuffer
 	line []byte
 	ids  map[int]bool
+	cut  bool
 }
 
-const refusedLine = "pg_restore: from TOC entry "
+const (
+	refusedLine = "pg_restore: from TOC entry "
+	errorLine   = "pg_restore: error: "
+	maxSaid     = 300 // of a line, enough for the name of a table and what follows it
+)
+
+// noSession is how libpq says that its session is over. The words stand at the end of a
+// line, or alone when PostgreSQL gave a reason before.
+var noSession = []string{"server closed the connection unexpectedly", "no connection to the server"}
 
 func (r *refusals) Write(p []byte) (int, error) {
 	_, _ = r.tailBuffer.Write(p)
 	for rest := p; len(rest) > 0; {
 		part, after, whole := bytes.Cut(rest, []byte("\n"))
-		r.line = append(r.line, part[:min(len(part), max(0, 100-len(r.line)))]...)
+		r.line = append(r.line, part[:min(len(part), max(0, maxSaid-len(r.line)))]...)
 		if rest = after; !whole {
 			break
 		}
@@ -235,6 +251,11 @@ func (r *refusals) Write(p []byte) (int, error) {
 					r.ids = map[int]bool{}
 				}
 				r.ids[id] = true
+			}
+		}
+		for _, words := range noSession {
+			if line, ok := bytes.CutSuffix(r.line, []byte(words)); ok && (len(line) == 0 || bytes.HasPrefix(line, []byte(errorLine))) {
+				r.cut = true
 			}
 		}
 		r.line = r.line[:0]
