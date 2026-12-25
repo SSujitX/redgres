@@ -28,6 +28,8 @@ type Catalog interface {
 	RedisVault
 	List(ctx context.Context) ([]CatalogRow, error)
 	Lookup(ctx context.Context, name string) (CatalogRow, error)
+	// Projects returns every database without its size, and server_version_num.
+	Projects(ctx context.Context) ([]CatalogRow, int, error)
 	ListTables(ctx context.Context, database string) ([]TableItem, error)
 	// TableSizes fills in the sizes it can read and leaves the others empty.
 	TableSizes(ctx context.Context, database string, tables []TableItem) error

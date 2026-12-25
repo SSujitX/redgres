@@ -1,6 +1,7 @@
 package backupwork
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -18,6 +19,10 @@ const (
 	// of one database together.
 	maxText  = 1024
 	maxParts = 64 << 10
+	// maxList bounds each list, and maxValues all names and values together: an element
+	// of three bytes takes a hundred times as much in memory.
+	maxList   = 10000
+	maxValues = 1 << 20
 )
 
 // Inventory is what a server has to know to bring back what is in a backup. It
@@ -192,7 +197,7 @@ func ReadContents(r io.Reader) (*Contents, error) {
 	if err := decode(r, maxContents, &c); err != nil {
 		return nil, err
 	}
-	if c.Kind != ContentsKind || c.Version != 1 || !ValidID(c.Backup) || c.MadeAt.IsZero() || len(c.Files) == 0 || len(c.Files) > 1100 {
+	if c.Kind != ContentsKind || c.Version != 1 || !ValidID(c.Backup) || !ValidTime(c.MadeAt) || len(c.Files) == 0 || len(c.Files) > 1100 {
 		return nil, ErrInventory
 	}
 	seen := map[string]bool{ContentsName: true}
@@ -210,10 +215,39 @@ func decode(r io.Reader, limit int64, dest any) error {
 	if err != nil {
 		return err
 	}
-	if int64(len(raw)) > limit || json.Unmarshal(raw, dest) != nil {
+	if int64(len(raw)) > limit || !bounded(raw) || json.Unmarshal(raw, dest) != nil {
 		return ErrInventory
 	}
 	return nil
+}
+
+// bounded counts what is in raw before anything is made of it.
+func bounded(raw []byte) bool {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	var around []int // elements so far, for each list and object that is open
+	for values := 0; values <= maxValues; {
+		token, err := dec.Token()
+		if err != nil {
+			return err == io.EOF
+		}
+		if token == json.Delim(']') || token == json.Delim('}') {
+			around = around[:len(around)-1]
+			continue
+		}
+		values++
+		if n := len(around); n > 0 && around[n-1] >= 0 {
+			if around[n-1]++; around[n-1] > maxList {
+				return false
+			}
+		}
+		switch token {
+		case json.Delim('['):
+			around = append(around, 0)
+		case json.Delim('{'):
+			around = append(around, -1) // its names and values are not a list
+		}
+	}
+	return false
 }
 
 func (in *Inventory) check() error {
@@ -255,7 +289,7 @@ func (in *Inventory) check() error {
 			}
 		}
 		for _, e := range db.Extensions {
-			if !ValidName(e.Name) || !ValidName(e.Schema) || e.Version == "" || len(e.Version) > maxText || len(e.Grants) > 10000 {
+			if !ValidName(e.Name) || !ValidName(e.Schema) || e.Version == "" || len(e.Version) > maxText || len(e.Grants) > maxList {
 				return ErrInventory
 			}
 		}
@@ -276,7 +310,7 @@ func size(texts []string) (n int) {
 }
 
 func grants(list []Grant, rights []string) bool {
-	if len(list) > 10000 {
+	if len(list) > maxList {
 		return false
 	}
 	for _, g := range list {

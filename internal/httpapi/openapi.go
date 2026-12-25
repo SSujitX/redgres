@@ -31,6 +31,7 @@ var (
 		"source":   {Type: "string", Description: "The id of the log from the list of logs", Pattern: `^[a-z0-9-]+$`},
 		"name":     {Type: "string", Description: "The name of the switch", Pattern: `^[a-z_]+$`},
 		"tool":     {Type: "string", Description: "pgadmin or redisinsight", Pattern: `^[a-z]+$`},
+		"ticket":   {Type: "string", Description: "The ticket for one download", Pattern: `^[0-9a-f]+$`},
 	}
 
 	// What the types of the request bodies cannot say about their fields.
@@ -92,8 +93,7 @@ func (e endpoint) description() string {
 	return strings.Join(parts, " ")
 }
 
-// bodySchema describes the request body without owner_password, which a key
-// never sends.
+// bodySchema describes the request body without what only the owner can send.
 func (e endpoint) bodySchema() *jsonschema.Schema {
 	if e.body == nil {
 		return nil
@@ -102,10 +102,10 @@ func (e endpoint) bodySchema() *jsonschema.Schema {
 	if err != nil {
 		panic(fmt.Sprintf("%s %s: %v", e.method, e.path, err)) // a mistake in the code; every test of the router finds it
 	}
-	delete(schema.Properties, "owner_password")
-	isPassword := func(name string) bool { return name == "owner_password" }
-	schema.PropertyOrder = slices.DeleteFunc(schema.PropertyOrder, isPassword)
-	schema.Required = slices.DeleteFunc(schema.Required, isPassword)
+	ofOwner := func(name string) bool { return name == "owner_password" || name == "have_file" }
+	maps.DeleteFunc(schema.Properties, func(name string, _ *jsonschema.Schema) bool { return ofOwner(name) })
+	schema.PropertyOrder = slices.DeleteFunc(schema.PropertyOrder, ofOwner)
+	schema.Required = slices.DeleteFunc(schema.Required, ofOwner)
 	refineFields(schema)
 	return schema
 }

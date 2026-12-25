@@ -16,9 +16,18 @@ import (
 const postgresDropCatalogMessage = "Redgres found no usable backup. The database was not deleted."
 const postgresDropVerifyTimeoutMessage = "The backup could not be verified in time. The database was not deleted."
 
+const (
+	postgresDropNoCopy = "Off-host copy is incomplete."
+	// A downloaded file is a copy outside this server too (ADR-025).
+	postgresDropDownload = postgresDropNoCopy + " Download the newest backup on the page Backups, and then confirm that you have the file."
+	postgresDropConfirm  = postgresDropNoCopy + " The newest backup was downloaded. Confirm that you have the file."
+)
+
 type postgresDropRequest struct {
 	DatabaseConfirmation string `json:"database_confirmation" jsonschema:"The name of the database again, to confirm"`
 	OwnerPassword        string `json:"owner_password"`
+	// HaveFile says that the owner has the downloaded file of the newest backup.
+	HaveFile bool `json:"have_file,omitempty"`
 }
 
 type postgresDropResponse struct {
@@ -40,6 +49,7 @@ type postgresDropGateError struct {
 	status  int
 	code    string
 	message string
+	fields  map[string]string
 }
 
 func (e postgresDropGateError) Error() string { return "PostgreSQL drop backup gate failed" }
@@ -50,7 +60,7 @@ func dropGateDenied(reason string) bool {
 		"Backup is older than 24 hours.",
 		"Backup cluster identity does not match.",
 		"Backup has no matching PostgreSQL artifact.",
-		"Off-host copy is incomplete.",
+		postgresDropNoCopy,
 		"Restore evidence is missing or stale.":
 		return true
 	default:
@@ -75,6 +85,10 @@ func (s *Server) handlePostgresDatabaseDrop(w http.ResponseWriter, r *http.Reque
 	}
 	if body.DatabaseConfirmation != database {
 		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, postgresDropConfirmMessage, map[string]string{"database_confirmation": "invalid"})
+		return
+	}
+	if _, byKey := keyFrom(r); byKey && body.HaveFile {
+		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, "Leave out have_file. Only the owner can say that.", map[string]string{"have_file": "not_with_key"})
 		return
 	}
 	actor := actorFrom(r)
@@ -104,6 +118,13 @@ func (s *Server) handlePostgresDatabaseDrop(w http.ResponseWriter, r *http.Reque
 		if err != nil {
 			return postgresDropGateError{status: http.StatusServiceUnavailable, code: CodeDependencyUnavailable, message: postgresDropCatalogMessage}
 		}
+		downloadedAt, err := s.downloadOf(manifest.BackupSetID, database)
+		if err != nil {
+			return postgresDropGateError{status: http.StatusServiceUnavailable, code: CodeDependencyUnavailable, message: storageUnavailable}
+		}
+		if body.HaveFile && !downloadedAt.IsZero() && !manifest.OffHost.Completed {
+			manifest.OffHost = backup.OffHost{Completed: true, CopiedAt: downloadedAt}
+		}
 		sysID, err := dropper.SystemIdentifier(ctx)
 		if err != nil {
 			return err
@@ -115,6 +136,14 @@ func (s *Server) handlePostgresDatabaseDrop(w http.ResponseWriter, r *http.Reque
 			Manifest:         manifest,
 		})
 		if !gate.Allowed {
+			if gate.Reason == postgresDropNoCopy {
+				refused := postgresDropGateError{status: http.StatusForbidden, code: CodeForbidden, message: postgresDropDownload,
+					fields: map[string]string{"reason": "not_downloaded", "backup_id": manifest.BackupSetID}}
+				if !downloadedAt.IsZero() {
+					refused.message, refused.fields["reason"] = postgresDropConfirm, "confirm_file"
+				}
+				return refused
+			}
 			if dropGateDenied(gate.Reason) {
 				return postgresDropGateError{status: http.StatusForbidden, code: CodeForbidden, message: gate.Reason}
 			}
@@ -146,7 +175,7 @@ func (s *Server) handlePostgresDatabaseDrop(w http.ResponseWriter, r *http.Reque
 		_ = s.audit.Record(actor, "postgres.database.drop", database, outcome, requestID(r), requestClientIP(r), meta)
 		var gateErr postgresDropGateError
 		if errors.As(err, &gateErr) {
-			s.writeError(w, r, gateErr.status, gateErr.code, gateErr.message)
+			s.writeErrorFields(w, r, gateErr.status, gateErr.code, gateErr.message, gateErr.fields)
 			return
 		}
 		s.writePostgresError(w, r, err)

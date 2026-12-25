@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -58,7 +59,7 @@ func credentialBearingRequest(r *http.Request) bool {
 		return false
 	}
 	switch path {
-	case "/api/v1/auth/login", "/api/v1/auth/password", "/api/v1/setup", "/api/v1/setup/check", "/api/v1/redis/users", "/api/v1/postgres/databases", "/api/v1/tools/pgadmin/credentials/reveal", "/api/v1/terminal/open", "/api/v1/api-keys":
+	case "/api/v1/auth/login", "/api/v1/auth/password", "/api/v1/setup", "/api/v1/setup/check", "/api/v1/setup/file", "/api/v1/redis/users", "/api/v1/postgres/databases", "/api/v1/tools/pgadmin/credentials/reveal", "/api/v1/terminal/open", "/api/v1/api-keys":
 		return true
 	}
 	if strings.HasPrefix(path, "/api/v1/redis/users/") {
@@ -69,16 +70,26 @@ func credentialBearingRequest(r *http.Request) bool {
 			strings.HasSuffix(path, "/credentials/rotate") ||
 			strings.HasSuffix(path, "/duplicate")
 	}
+	if strings.HasPrefix(path, "/api/v1/backups/") {
+		return strings.HasSuffix(path, "/download")
+	}
 	if strings.HasPrefix(path, "/api/v1/tools/") {
 		return strings.HasSuffix(path, "/launch") || strings.HasSuffix(path, "/credentials/reveal")
 	}
 	return false
 }
 
+// boundedBody is a body that ends at the limit for all routes. The ones that take
+// a piece of a file set another limit on the whole one.
+type boundedBody struct {
+	io.ReadCloser
+	whole io.ReadCloser
+}
+
 func (s *Server) limitBody(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Body != nil {
-			r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+			r.Body = boundedBody{ReadCloser: http.MaxBytesReader(w, r.Body, maxBodyBytes), whole: r.Body}
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -88,6 +99,9 @@ func (s *Server) recoverer(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
 			if rec := recover(); rec != nil {
+				if rec == http.ErrAbortHandler { // the answer has to break off
+					panic(rec)
+				}
 				s.log.Error("panic", slog.String("type", fmt.Sprintf("%T", rec)), slog.String("request_id", requestID(r)))
 				s.writeError(w, r, http.StatusInternalServerError, CodeInternal, "Internal server error")
 			}

@@ -4,7 +4,7 @@
 
 | Store | Contains | Must not contain |
 |---|---|---|
-| Redgres SQLite | Owner hash, the hash and the end of one setup link while there is no owner, hashed session and CSRF tokens, sign-in attempts, hashes of API keys, audit events without secrets, operations, change switches, how much is kept, the domain that is set up | Project passwords, credential URLs, admin URLs, TLS/private keys, Cloudflare tokens |
+| Redgres SQLite | Owner hash, the hash and the end of one setup link while there is no owner, hashed session and CSRF tokens, sign-in attempts, hashes of API keys, audit events without secrets, operations, change switches, how much is kept, the domain that is set up, the last requests to the jobs for backups, which backups were downloaded, the hash of the key for sending a backup file to a new server | Project passwords, credential URLs, admin URLs, TLS/private keys, Cloudflare tokens |
 | PostgreSQL cluster | Project databases/roles and `database_console_vault` with the encrypted passwords of project roles and Redis ACL users | Redgres browser sessions or Cloudflare credentials |
 | Redis data volume | Application Redis data, RDB/AOF state | Redgres owner password or Cloudflare credentials |
 | Redis ACL file (`users.acl` in the data volume) | Redis ACL users with password hashes (SHA-256) and rules | Plaintext issued project passwords |
@@ -24,7 +24,7 @@
 2. Redgres session/CSRF tokens: browser gets raw value; SQLite stores only SHA-256 hashes; expire and rotate.
 3. PostgreSQL console administrator credential: gives controlled cluster privileges; file-readable by Redgres only.
 4. PostgreSQL project passwords: encrypted in the legacy-compatible PostgreSQL vault; revealed only through explicit action.
-5. Legacy vault key material: current Python `SESSION_SECRET`; must remain stable and root-protected throughout migration.
+5. Legacy vault key material: current Python `SESSION_SECRET`; must remain stable and root-protected throughout migration. No backup that the server makes holds it. A downloaded backup file does, byte for byte and locked, because the saved passwords in it cannot be read without it. A backup that was opened from a file has it unlocked in `/var/lib/redgres/opened/<id>/vault-key` (0600, `redgres`), until the owner deletes it and for a week at most ([ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md)).
 6. Redis administrator URL and password: a file that the web process reads; never displayed.
 7. Redis project passwords: encrypted in the same vault since 1.4 ([ADR-023](decisions/ADR-023-saved-redis-passwords.md)), in a table of their own; revealed only through explicit action, and only while Redis still takes them. One that could not be saved is shown on create or rotate and then kept nowhere. The owner password in the body of a request that destroys or changes data is class 1: it is never logged, audited, cached, stored or returned.
 8. Cloudflare tunnel token: a file of the web process; the connector gets a copy from systemd ([CLOUDFLARED.md](CLOUDFLARED.md)).
@@ -36,6 +36,8 @@
 14. Owner password at the terminal: the same password as for the console. Once root turned the terminal on, a second Argon2id hash of it, with its own salt, lies where only root can read it. `redgres terminal on`, a password change in the console and `create-owner --replace` as root write that hash. The password passes through the web process when it is typed or changed and is never logged, audited, stored or returned there. The key that reconnects a page is random, lives in the memory of that page, and is never in an address.
 15. API keys (`rgk_…`): shown once when they are made. SQLite stores the SHA-256, the first 12 characters, name, capabilities, times and the address of the last use, and a hash that ties the key to the owner password of that time. A key is never logged, audited or returned again. The holder keeps it; what a key reads goes to the program or assistant that uses it.
 16. Setup link: whoever has it and reaches the console creates the owner. It is shown once on the terminal of root, works once and for 30 minutes. SQLite stores the SHA-256 and the end, and the row goes when the owner is made. The browser keeps the token in the memory of the page only and takes it out of the address at once. Never logged, audited or returned.
+17. Password of a backup file: the owner chooses it for each download and types it again to open the file. It is in the memory of the web process while the file is made or opened, and Redgres keeps it nowhere: without it nobody can open the file, not even the owner. Never logged, audited, stored or returned. On a new server root types it in the terminal.
+18. Download ticket and upload key of a backup: 256 random bits each. The ticket is in the address of the download, works once, for 60 seconds and in the session that asked for it; memory holds its SHA-256. The upload key is in a header, allows sending one locked file to a server without an owner, and is good for a day; SQLite holds its SHA-256.
 
 ## Credential response policy
 
