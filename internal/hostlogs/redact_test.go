@@ -192,22 +192,24 @@ func TestHideSecretsIsLinear(t *testing.T) {
 		"--key=", "x-key: ", "PWD=/a ", "PWD=/a ; ", "PWD=/a ; USER=",
 		"password /* password 'a' ", "password -- password 'a' ", "identified /* identified by 'a' ", "password /* password $$a$$ ",
 		"alter /* alter role r password x ", "password /**/ password /* 'a' ", "password -- a\npassword -- 'a' ", "insert into a (x) ", "insert (a) values (1) "} {
-		// Four times the text may take four times as long, not sixteen times. Seconds say
-		// nothing: they depend on the machine and on the race detector. A machine that is
-		// busy with something else gets three tries.
-		took := func(size int) time.Duration {
+		// The text in one piece may take as long as in four pieces, not four times as long.
+		// Seconds say nothing: they depend on the machine and on the race detector. A
+		// machine that is busy with something else gets ten tries.
+		took := func(size, times int) time.Duration {
 			text := strings.Repeat(part, size/len(part))
 			start := time.Now()
-			hideSecretsUntil(text, start.Add(time.Hour)) // without the limit that would hide a slow rule from this test
+			for range times {
+				hideSecretsUntil(text, start.Add(time.Hour)) // without the limit that would hide a slow rule from this test
+			}
 			return time.Since(start)
 		}
 		for try := 1; ; try++ {
-			short, long := took(maxRecord/4), took(maxRecord)
-			if long < 100*time.Millisecond || long < 8*short {
+			pieces, whole := took(maxRecord/4, 4), took(maxRecord, 1)
+			if whole < 100*time.Millisecond || whole < 2*pieces {
 				break
 			}
-			if try == 3 {
-				t.Errorf("%q repeated over %d KiB took %v, over a quarter of that %v", part, maxRecord>>10, long, short)
+			if try == 10 {
+				t.Errorf("%q repeated over %d KiB took %v, in four pieces %v", part, maxRecord>>10, whole, pieces)
 				break
 			}
 		}

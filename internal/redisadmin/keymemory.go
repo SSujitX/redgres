@@ -40,6 +40,7 @@ type MemoryKeys struct {
 	ReplyLimit int
 	Scans      int
 	Writes     []KeyWrite
+	sorted     []string
 }
 
 func (k *MemoryKey) clone() *MemoryKey {
@@ -93,11 +94,15 @@ func (k *MemoryKeys) ScanKeys(ctx context.Context, cursor uint64, pattern, keyTy
 	if err := k.ready(ctx); err != nil {
 		return nil, 0, err
 	}
-	names := slices.Sorted(maps.Keys(k.Keys))
+	// Sorted once for a scan: with many keys a busy machine would else use up the time that a scan may take.
+	if cursor == 0 || len(k.sorted) != len(k.Keys) {
+		k.sorted = slices.Sorted(maps.Keys(k.Keys))
+	}
+	names := k.sorted
 	from, to, next := k.step(cursor, count, len(names))
 	out, size := []string{}, 0
 	for _, name := range names[from:to] {
-		if globMatch(pattern, name) && (keyType == "" || k.Keys[name].Type == keyType) {
+		if key := k.Keys[name]; key != nil && globMatch(pattern, name) && (keyType == "" || key.Type == keyType) {
 			out = append(out, name)
 			size += len(name)
 		}
