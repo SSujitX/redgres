@@ -115,8 +115,8 @@ func (s *Server) handleSetupFile(w http.ResponseWriter, r *http.Request) {
 }
 
 // checkUploadKey answers the request and returns nil unless it has the key. Only a
-// wrong one counts: nobody can guess the right one, and the page sends it with
-// each piece.
+// wrong one counts. The page sends the right one with each piece, and another page can
+// make the browser ask without one, but not with one.
 func (s *Server) checkUploadKey(w http.ResponseWriter, r *http.Request) *setupFile {
 	if _, byKey := bearerToken(r); byKey {
 		s.writeError(w, r, http.StatusForbidden, CodeConsoleOnly, consoleSetup)
@@ -126,13 +126,13 @@ func (s *Server) checkUploadKey(w http.ResponseWriter, r *http.Request) *setupFi
 		s.writeError(w, r, http.StatusForbidden, CodeCSRFInvalid, originFailedMessage)
 		return nil
 	}
-	now := time.Now().UTC()
-	file, err := findSetupFile(s.db, r.Header.Get(uploadKeyHeader), now)
+	now, key := time.Now().UTC(), r.Header.Get(uploadKeyHeader)
+	file, err := findSetupFile(s.db, key, now)
 	if err != nil {
 		s.writeIncomingError(w, r, err)
 		return nil
 	}
-	if file == nil && s.reserveSetupAttempt(w, r, now) {
+	if file == nil && (key == "" || s.reserveSetupAttempt(w, r, now)) {
 		s.writeError(w, r, http.StatusForbidden, CodeSetupLinkInvalid, setupKeyGone)
 	}
 	return file

@@ -173,6 +173,12 @@ func TestGuessingTheKeyOfAFileIsLimited(t *testing.T) {
 		setup.answers("a piece", setup.send(withUploadKey(http.MethodPut, fmt.Sprintf("?offset=%d", i), key, "x")), http.StatusOK, "")
 		setup.state(key)
 	}
+	for range 10 { // an image on another page asks like this, and must not use up the count
+		req := httptest.NewRequest(http.MethodGet, setupFilePath, nil)
+		req.RemoteAddr = setupHTTP(setupFilePath, "").RemoteAddr
+		req.Header.Set("Sec-Fetch-Site", "cross-site")
+		setup.answers("without a key", setup.send(req), http.StatusForbidden, CodeSetupLinkInvalid)
+	}
 	for i := range 5 {
 		req := withUploadKey([]string{http.MethodGet, http.MethodPut}[i%2], "?offset=20", strings.Repeat("A", 43), "")
 		setup.answers("a wrong key", setup.send(req), http.StatusForbidden, CodeSetupLinkInvalid)
