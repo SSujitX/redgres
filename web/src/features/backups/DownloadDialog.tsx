@@ -10,6 +10,8 @@ import FilePassword, { isFilePassword } from "./FilePassword";
 
 type DownloadDialogProps = {
   backup: Backup;
+  /** This browser takes one away right now. */
+  running: boolean;
   csrf: string;
   go: Go;
   returnFocusRef: RefObject<HTMLElement | null>;
@@ -37,7 +39,7 @@ function doubt(backup: Backup): Phrase {
 }
 
 /** What the file has and has not, and the password that locks it. */
-export default function DownloadDialog({ backup, csrf, go, onReady, ...rest }: DownloadDialogProps) {
+export default function DownloadDialog({ backup, running, csrf, go, onReady, ...rest }: DownloadDialogProps) {
   const [password, setPassword] = useState("");
   const open = isPrivateConnection();
   const { databases, redis, outside } = backup;
@@ -88,7 +90,7 @@ export default function DownloadDialog({ backup, csrf, go, onReady, ...rest }: D
           </p>
           {open ? (
             <>
-              <p className="field-hint">A download that still runs ends when this one begins.</p>
+              {running ? <p className="field-hint">The download that runs now ends when this one begins.</p> : null}
               <FilePassword fresh first value={password} submitting={submitting} onChange={setPassword} />
             </>
           ) : null}

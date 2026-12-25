@@ -20,7 +20,7 @@
   margin-bottom: var(--space-7);
 }
 
-.backup-page .copy-command {
+:is(.backup-page, .backup-page > .form-warning) > .copy-command {
   margin-top: var(--space-3);
 }
 
@@ -126,14 +126,10 @@
   border: 2px solid var(--faint);
 }
 
+/* As high as the lines that take their place. */
 .backup-facts .loading-line {
   width: 62%;
-  margin: 5px 0;
-}
-
-.backup-facts .loading-line + .loading-line {
-  width: 44%;
-  margin: 10px 0 5px;
+  margin-block: calc((1lh - 12px) / 2);
 }
 
 /* ----------------------------------------------- What was left behind */
@@ -248,8 +244,9 @@
   grid-column: 2;
 }
 
-.backup-act-delete {
+.backup-actions > .backup-act-delete {
   grid-column: 3;
+  color: var(--danger);
 }
 
 .backup-actions-one > .backup-act-download {
@@ -283,24 +280,21 @@ div.backup-refusal {
   gap: var(--space-3);
 }
 
-/* The browser draws the button inside, and the name of the file beside it. */
-.field-stack > input[type="file"] {
-  padding: 5px;
-  color: var(--ink-soft);
+/* The button, and beside it the file, which gets its own line where it would be squeezed. */
+.backup-choose {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px var(--space-3);
 }
 
-input[type="file"]::file-selector-button {
-  height: 28px;
-  margin: 0 var(--space-3) 0 0;
-  padding: 0 12px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--ink);
-  font: inherit;
-  font-size: var(--text-sm);
-  font-weight: 550;
-  cursor: pointer;
+.backup-choose > p:not(.field-hint) {
+  flex: 1 1 13rem;
+  min-width: 0;
+}
+
+.backup-choose > .field-hint {
+  flex-basis: 100%;
 }
 
 /* The head has the words for the eyes. */
@@ -425,6 +419,5 @@ input[type="file"]::file-selector-button {
     border-color: color-mix(in srgb, var(--danger) 34%, transparent);
     background: transparent;
     box-shadow: none;
-    color: var(--danger);
   }
 }

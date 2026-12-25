@@ -1,7 +1,7 @@
 import type { Backup, BackupRun, Backups, Kept, Left, RestoredDatabase, RestoreRun } from "../../api/backups";
 import { formatMinute } from "../../text/auditText";
 import { displayText } from "../../text/displayText";
-import { countOf, formatCount } from "../../text/formatCount";
+import { countOf } from "../../text/formatCount";
 import { duration, listOf, plainSize } from "../server/words";
 
 const dayMs = 86_400_000;
@@ -55,19 +55,20 @@ export function contentsOf({ databases, redis }: Pick<Backup, "databases" | "red
 }
 
 const origins: Record<string, string> = {
-  timer: "Every night",
+  timer: "Nightly",
   owner: "Made by hand",
   file: "From your computer",
   "": "Made before 1.4.0, single databases only",
 };
 
-export function originOf({ by, server, until, test }: Backup): string {
+export function originOf({ by, server, until, test }: Backup): Phrase {
   // Who made it is not known before the test has ended.
   const origin = by === "" && test === "running" ? "" : (origins[by] ?? "");
   if (by !== "file") {
     return origin;
   }
-  return `${origin}${server ? `, made on ${displayText(server)}` : ""}${until ? `. Stays until ${dayOf(until)}` : ""}`;
+  const stays = until ? `. Stays until ${dayOf(until)}` : "";
+  return server ? [`${origin}, made on `, [server], stays] : `${origin}${stays}`;
 }
 
 /** The databases of which this backup cannot be relied on. */
@@ -367,7 +368,7 @@ function thingIn(detail: string): string {
 type Refused = { detail?: string; need_bytes?: number; free_bytes?: number };
 
 /** Whether it is one of the tables in which TimescaleDB keeps the rows of a hypertable. */
-export function isHypertable(detail: string): boolean {
+function isHypertable(detail: string): boolean {
   return /\b_timescaledb_|\b_hyper_\d/.test(detail);
 }
 
@@ -453,10 +454,8 @@ export function restoreStep(run: RestoreRun, backup: BackupRun | null): string {
 
 /* ------------------------------------------- A restore of a whole server */
 
-/** The one in work, as the window on the server counts. */
-export function everythingStep({ step, done, total }: Pick<RestoreRun, "step" | "done" | "total">): string {
-  const at = total > 0 ? `${formatCount(Math.min(done + 1, total))} of ` : "";
-  switch (step) {
+export function everythingStep(run: Pick<RestoreRun, "step" | "done" | "total">): string {
+  switch (run.step) {
     case "waiting":
       return "Waiting until the server is done with something else.";
     case "checking":
@@ -466,9 +465,9 @@ export function everythingStep({ step, done, total }: Pick<RestoreRun, "step" | 
     case "passwords":
       return "Restoring the saved passwords.";
     case "users":
-      return at ? `Restoring, ${at}${countOf(total, "user")}.` : "Restoring the users.";
+      return counted("Restoring the users", run);
     case "databases":
-      return at ? `Restoring, ${at}${countOf(total, "database")}.` : "Restoring the databases.";
+      return counted("Restoring the databases", run);
     case "records":
       return "Restoring the records.";
     case "account":
@@ -481,24 +480,24 @@ export function everythingStep({ step, done, total }: Pick<RestoreRun, "step" | 
 }
 
 /** Why one database is not back after a restore of a whole server. */
-export function whyAway({ failed, detail }: Pick<RestoredDatabase, "failed" | "detail">): string {
+export function whyAway({ failed, detail }: Pick<RestoredDatabase, "failed" | "detail">): Reason {
   switch (failed) {
     case "extension_missing":
-      return detail ? `It needs the extension ${displayText(detail)}.` : "It needs an extension that this server does not have.";
+      return { text: detail ? `It needs the extension ${displayText(detail)}.` : "It needs an extension that this server does not have." };
     case "not_started":
-      return "You left it out.";
+      return { text: "You left it out." };
     case "not_supported":
-      return `This server does not have ${detail ? `the language ${displayText(detail)}` : "what it needs"}.`;
+      return { text: `This server does not have ${detail ? `the language ${displayText(detail)}` : "what it needs"}.` };
     case "not_allowed":
-      return "Its name or its user cannot be one of a project here.";
+      return { text: "Its name or its user cannot be one of a project here." };
     case "name_taken":
-      return "There is a database with this name already.";
+      return { text: "There is a database with this name already." };
     case "backup_missing":
-      return "Its backup is damaged.";
+      return { text: "Its backup is damaged." };
     case "backup_damaged":
-      return detail ? `PostgreSQL did not accept this from its backup: ${thingIn(detail)}.` : "Its backup is damaged.";
+      return detail ? { text: `PostgreSQL did not accept this from its backup: ${thingIn(detail)}.`, way: "logs" } : { text: "Its backup is damaged." };
     default:
-      return restoreReason(failed, { detail }).text;
+      return restoreReason(failed, { detail });
   }
 }
 

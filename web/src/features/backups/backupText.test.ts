@@ -49,12 +49,12 @@ it("names a time by its day, in UTC", () => {
 it("says what a backup holds, where it came from and what its test said", () => {
   expect(contentsOf(last)).toBe("12 databases and Redis");
   expect(contentsOf({ databases: last.databases.slice(0, 1), redis: null })).toBe("1 database");
-  expect(backups.map(originOf)).toEqual([
-    "Every night",
+  expect(backups.map((one) => plain(originOf(one)))).toEqual([
+    "Nightly",
     "Made by hand",
-    "Every night",
-    "Every night",
-    "Every night",
+    "Nightly",
+    "Nightly",
+    "Nightly",
     "From your computer, made on db1. Stays until 30 Dec",
     "Made before 1.4.0, single databases only",
   ]);
@@ -119,10 +119,11 @@ it("tells a damaged backup from one that PostgreSQL did not accept", () => {
     text: "PostgreSQL did not accept this from the backup: rows of checked. Choose another backup.",
     way: "logs",
   });
-  expect(whyAway({ failed: "backup_damaged", detail: "" })).toBe("Its backup is damaged.");
-  expect(whyAway({ failed: "backup_damaged", detail: "CONSTRAINT orders orders_pkey" })).toBe(
-    "PostgreSQL did not accept this from its backup: constraint orders orders_pkey.",
-  );
+  expect(whyAway({ failed: "backup_damaged", detail: "" })).toEqual({ text: "Its backup is damaged." });
+  expect(whyAway({ failed: "backup_damaged", detail: "CONSTRAINT orders orders_pkey" })).toEqual({
+    text: "PostgreSQL did not accept this from its backup: constraint orders orders_pkey.",
+    way: "logs",
+  });
 });
 
 it("knows a hypertable of TimescaleDB, and leads to the way by hand", () => {

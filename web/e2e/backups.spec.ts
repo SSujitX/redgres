@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { backup, backupRun, backups, backupsNow, keptCopy, keptDatabase, keptRedis, longName, mockBackups, movedServer, nightRun, restored, restoreRun } from "./backups-data";
-import { expect, interceptShellAPIs, test } from "./e2e-fixtures";
+import { expect, interceptShellAPIs, openSetupAddress, test } from "./e2e-fixtures";
 
 const sizes = [
   { width: 360, height: 800 },
@@ -68,7 +68,8 @@ for (const theme of ["light", "dark"] as const) {
           expect(await wordTops(item.locator("h3, .metric > span:last-child")), label).toHaveLength(1);
         }
       }
-      const ends = await row(page, "Today").evaluate((item) => {
+      // The newest good one cannot be deleted, so the measure is the one after it.
+      const ends = await row(page, "Yesterday, 16:20").evaluate((item) => {
         const box = (selector: string, side: "left" | "right") => {
           const words = document.createRange();
           words.selectNodeContents(item.querySelector(selector)!);
@@ -93,6 +94,66 @@ for (const theme of ["light", "dark"] as const) {
     }
   });
 }
+
+test("a warning and a panel are one kind of box, and their words begin on one line", async ({ shellPage: page }) => {
+  await mockBackups(page, { postgres: null, backup: backupRun });
+  for (const width of [360, 768, 1280, 1600]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/backups");
+    await expect(page.locator(".backup-page > .form-warning")).toBeVisible();
+    const looks = await page.locator(".backup-page > .form-warning, .backup-page > .care-run").evaluateAll((all) =>
+      all.map((box) => {
+        const words = document.createRange();
+        words.selectNodeContents(box.querySelector(".care-run-title > span") ?? box);
+        const { left, right } = box.getBoundingClientRect();
+        return [left, right, words.getBoundingClientRect().left, getComputedStyle(box).borderRadius].join(" ");
+      }),
+    );
+    expect(looks, `${width}`).toHaveLength(2);
+    expect(new Set(looks).size, `${width}: ${looks.join(" / ")}`).toBe(1);
+  }
+});
+
+test("nothing moves when the answer of the server comes", async ({ shellPage: page }) => {
+  await mockBackups(page, {});
+  let go = () => {};
+  await page.route(/\/api\/v1\/backups(\?.*)?$/, async (route) => {
+    await new Promise<void>((resolve) => (go = resolve));
+    await route.fallback();
+  });
+  const facts = page.locator(".backup-facts");
+  for (const width of [360, 1280, 1600]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/backups");
+    await expect(page.locator(".backup-facts[aria-hidden]")).toBeVisible();
+    const before = await facts.boundingBox();
+    go();
+    await expect(page.locator(".backup-list")).toBeVisible();
+    expect(await facts.boundingBox(), `${width}`).toEqual(before);
+  }
+});
+
+test("the parts of a box about a connection that is not encrypted stand equally far apart", async ({ shellPage: page }) => {
+  await mockBackups(page, {});
+  await openSetupAddress(page, "/backups");
+  await page.getByRole("button", { name: "Open a file" }).click();
+  const parts = await boxes(page.locator(".backup-refusal > *"));
+  expect(parts.length).toBeGreaterThan(3);
+  const gaps = parts.slice(1).map((part, index) => Math.round(part.top - parts[index].bottom));
+  expect(new Set(gaps).size, gaps.join(", ")).toBe(1);
+});
+
+test("the button that deletes a backup has the colour of danger on every width", async ({ shellPage: page }) => {
+  await mockBackups(page, { kept: [keptDatabase] });
+  await page.goto("/backups");
+  const colour = (item: Locator) => item.evaluate((node) => getComputedStyle(node).color);
+  const danger = await colour(page.locator(".backup-kept-actions > .danger-button"));
+  for (const width of [360, 768, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    expect(await colour(page.locator(".backup-act-delete").first()), `${width}`).toBe(danger);
+    expect(await colour(page.locator(".backup-act-download").first()), `${width}`).not.toBe(danger);
+  }
+});
 
 test("the longest name wraps in everything that says one", async ({ shellPage: page }) => {
   const databases = [{ name: longName, size_bytes: 1024, test: "failed" as const, restore: "" }, { name: "crm", size_bytes: 1024, test: "passed" as const, restore: "" }];
@@ -292,7 +353,7 @@ for (const size of sizes) {
       const dialog = page.getByRole("dialog", { name: title });
       await expect(dialog, title).toBeVisible();
       expect(await dialog.evaluate((box) => box.scrollWidth - box.clientWidth), title).toBeLessThanOrEqual(0);
-      const fields = dialog.locator("input:not([type=radio]), select");
+      const fields = dialog.locator("input:not([type=radio], [type=file]), select");
       // Every field begins and ends where the others do.
       expect([await places(fields, "left"), await places(fields, "right")], title).toEqual([1, 1]);
       await dialog.getByLabel("Your Redgres password").fill(password);

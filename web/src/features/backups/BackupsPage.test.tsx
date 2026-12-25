@@ -134,7 +134,7 @@ it("answers the three questions, and lists every backup with what can be done", 
   expect(within(rows[5]).queryByRole("button", { name: /Download/ })).toBeNull();
   expect(within(rows[6]).queryByRole("button", { name: /Download/ })).toBeNull();
   expect(text(rows[6])).toContain("Made before 1.4.0, single databases only");
-  expect(screen.getByText(/7 backups take/)).toHaveTextContent("7 backups take 8.4 GB, and 71 GB are free. The newest of each of the last 7 days with a backup stays, and always the two newest of all. The last one of a deleted database stays for 30 days.");
+  expect(screen.getByText(/7 backups take/)).toHaveTextContent("7 backups take 8.4 GB, and 71 GB are free. The newest of each of the last 7 days with a backup stays, and always the two newest of all. The last one of a deleted database stays for 30 days. The newest that passed its test cannot be deleted.");
   expect(screen.getByText("Not in a backup: files that your applications keep on this server.")).toBeInTheDocument();
   expect(screen.queryByText(/age-|set\b|artifact|inventory/)).toBeNull();
   // Nothing runs, so the page asks once.
@@ -142,10 +142,40 @@ it("answers the three questions, and lists every backup with what can be done", 
   expect(asked.filter((path) => path.startsWith("backups"))).toEqual(["backups"]);
 });
 
+it("does not call the last backup good when a database is missing from it", async () => {
+  const [last, ...older] = backups;
+  body.backups = [{ ...last, databases: last.databases.filter(({ name }) => name !== "crm"), missing: [{ name: "crm", reason: "no_connections" }] }, ...older];
+  await open();
+  expect(fact("Last backup")).toBe("Last backupToday, 02:41 UTC11 databases and Redis, without crm, 1.2 GB");
+  expect(screen.getByText("Last backup", { selector: "dt" }).parentElement).toHaveClass("backup-old");
+});
+
+it("shows the newest ten of many, with those from a file, and the rest when asked", async () => {
+  const many = Array.from({ length: 40 }, (_, day) => backup(100 + day, ago(60 * 24 * day + 60)));
+  const opened = backup(9, ago(60 * 24 * 50), { by: "file", server: "db1", until: ago(-60 * 24), file_bytes: null });
+  body.backups = [...many, opened];
+  await open();
+  const rows = () => within(screen.getByRole("list", { name: "Backups on this server" })).getAllByRole("listitem");
+  expect(rows()).toHaveLength(11);
+  expect(text(rows()[10])).toContain("From your computer, made on db1");
+  press("Show all 41");
+  expect(rows()).toHaveLength(41);
+  expect(rows()[10]).toHaveFocus();
+  expect(screen.queryByRole("button", { name: /^Show all/ })).toBeNull();
+});
+
+it("shows all when only one more would be left out", async () => {
+  body.backups = Array.from({ length: 11 }, (_, day) => backup(100 + day, ago(60 * 24 * day + 60)));
+  await open();
+  expect(within(screen.getByRole("list", { name: "Backups on this server" })).getAllByRole("listitem")).toHaveLength(11);
+  expect(screen.queryByRole("button", { name: /^Show all/ })).toBeNull();
+});
+
 it("says on a new server when the first one comes", async () => {
   body = noBackups;
   await open();
-  expect(fact("Last backup")).toContain("None yetThe first one runs tonight");
+  // Once is enough.
+  expect(fact("Last backup")).toBe("Last backupNone yet");
   expect(screen.getByText("There is no backup yet. The first one runs tonight, or make one now.")).toBeInTheDocument();
   expect(button("Open a file")).toBeInTheDocument();
 });
@@ -167,6 +197,7 @@ it.each([
   expect(document.body).toHaveTextContent("sudo bash -s -- --repair");
   expect(screen.queryByRole("button", { name: "Back up now" })).toBeNull();
   expect(screen.queryByRole("button", { name: /^Restore/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Open a file" })).toBeNull();
   // What is there can still be taken away.
   expect(screen.queryAllByRole("button", { name: /^Download the backup/ }).length > 0).toBe(problem === "job_missing");
 });
@@ -194,6 +225,14 @@ it("keeps asking when there is no answer at first", async () => {
   await settle(2_000);
   expect(screen.queryByRole("alert")).toBeNull();
   expect(fact("Last backup")).toContain("Today");
+});
+
+it("has its button from the start, so that nothing moves down when the answer comes", async () => {
+  render(<BackupsPage csrf="csrf" {...go} />);
+  expect(button("Back up now")).toHaveAttribute("aria-disabled", "true");
+  await settle();
+  await settle();
+  expect(button("Back up now")).not.toHaveAttribute("aria-disabled");
 });
 
 it("keeps asking while PostgreSQL does not answer, and restores no database meanwhile", async () => {
@@ -230,7 +269,7 @@ it("leaves out the room when nobody can tell how much is free", async () => {
 it("says that the first backup is being made", async () => {
   body = { ...noBackups, backup: backupRun };
   await open();
-  expect(fact("Last backup")).toContain("None yetThe first one is being made");
+  expect(fact("Last backup")).toBe("Last backupNone yet");
   expect(screen.getByText("There is no backup yet. The first one is being made.")).toBeInTheDocument();
 });
 
@@ -554,7 +593,8 @@ it.each<[string, object, string]>([
   ],
   ["Redis", { what: "redis", database: "", name: "", keys: 48_210 }, "Redis is back as it was today, 02:41 UTC: 48,210 keys."],
   ["an undo", { action: "exchange", way: "", kept_name: keptCopy.name, database: "crm", name: "crm" }, "crm is again what it was before the restore."],
-  ["a deletion", { action: "delete", way: "" }, "The kept database is deleted."],
+  ["a deletion", { action: "delete", way: "", kept_name: keptDatabase.name }, "storefront_before_20261225 is deleted."],
+  ["a deletion of kept Redis data", { action: "delete", way: "", what: "redis", database: "", name: "", kept_name: "redis" }, "The kept data of Redis is deleted."],
   [
     "a kept database with a subscription",
     { action: "delete", way: "", kept_name: keptDatabase.name, failed: "in_use", detail: "SUBSCRIPTION From old" },
@@ -568,11 +608,19 @@ it.each<[string, object, string]>([
   [
     "a kept database with half a transaction",
     { action: "delete", way: "", kept_name: "", failed: "prepared", detail: "storefront_before_20261225" },
-    "The kept database was not deleted.A transaction that waits for its second half is still open in it. What to do",
+    "The kept database of storefront was not deleted.A transaction that waits for its second half is still open in it. What to do",
   ],
   ["something in use", { failed: "in_use" }, "Something kept storefront in use, so nothing was exchanged."],
-  ["rows that differ", { failed: "rows_differ" }, "Nothing was changed, and your application still uses the same data.The restored tables did not have the rows of the backup."],
-  ["a stop", { failed: "stopped" }, "It was stopped. Nothing was changed."],
+  [
+    "rows that differ",
+    { failed: "rows_differ" },
+    "The restore of storefront did not work. Nothing was changed, and your application still uses the same data.The restored tables did not have the rows of the backup.",
+  ],
+  ["a copy that could not be made", { way: "beside", failed: "rows_differ" }, "The restore of storefront did not work. Nothing was changed.The restored"],
+  ["an undo that did not work", { action: "exchange", way: "", failed: "busy" }, "The exchange of storefront did not work. Nothing was changed, and your application still uses the same data."],
+  ["a deletion that did not work", { action: "delete", way: "", kept_name: keptDatabase.name, failed: "busy" }, "storefront_before_20261225 was not deleted."],
+  ["a stop", { failed: "stopped" }, "The restore of storefront was stopped. Nothing was changed."],
+  ["a stop for Redis", { what: "redis", database: "", name: "", failed: "stopped" }, "The restore of Redis was stopped. Nothing was changed."],
   ["a restart", { failed: "interrupted" }, "The restore of storefront was cut off."],
 ])("says how a restore ended: %s", async (_, more, words) => {
   body.kept = [keptCopy];
@@ -640,6 +688,34 @@ it("undoes a restore, puts a copy in place and deletes what is kept", async () =
   expect(sent.at(-1)).toMatchObject({ path: `/kept/${keptDatabase.id}/exchange`, body: { owner_password: "owner pw" } });
 });
 
+it("says before an exchange what goes out of use, and where it is then", async () => {
+  // The name of today is in use already.
+  body.kept = [keptCopy, { ...keptDatabase, name: "crm_before_20261225", of: "crm" }, { ...keptRedis, state: "copy" }];
+  await open();
+  press("Put it in place: crm_from_20261224");
+  await settle();
+  expect(text(dialog())).toContain(
+    "crm gets the data of crm_from_20261224. What was written since yesterday, 16:20 UTC, is then only in the present database, which is kept as crm_before_20261225_2. Your application is away for some seconds.",
+  );
+  await confirm("Cancel");
+  await settle(200);
+  press("Use it again: the kept Redis data");
+  await settle();
+  expect(text(dialog())).toContain("What was written since then is only in the present data, which is kept. Redis is away for some seconds.");
+});
+
+it("says what to do after a break-in where present data goes out of use", async () => {
+  await open();
+  press("Restore from the backup of today, 02:41 UTC");
+  await settle();
+  choose("What", "database storefront");
+  expect(dialog()).not.toHaveTextContent("If somebody broke into");
+  fireEvent.click(within(dialog()).getByRole("radio", { name: "In place of the present database" }));
+  expect(dialog()).toHaveTextContent("If somebody broke into this application, take a backup from before that day.");
+  choose("What", "redis");
+  expect(dialog()).toHaveTextContent("If somebody broke into one of your applications, take a backup from before that day.");
+});
+
 it("deletes a kept database with its name and the password", async () => {
   body.kept = [keptDatabase];
   await open();
@@ -652,14 +728,10 @@ it("deletes a kept database with its name and the password", async () => {
   expect(sent[0]).toMatchObject({ path: `/kept/${keptDatabase.id}/delete`, body: { name_confirmation: keptDatabase.name, owner_password: "owner pw" } });
 });
 
-it("asks twice before the last backup of a deleted database goes, and never for the newest good one", async () => {
+it("asks twice before the last backup of a deleted database goes, and never offers to delete the newest good one", async () => {
   await open();
-  press("Delete the backup of today, 02:41 UTC");
-  expect(dialog()).toHaveTextContent("This is the newest backup that passed its test, so it stays.");
-  expect(within(dialog()).queryByLabelText("Your Redgres password")).toBeNull();
-  await confirm("Close");
-  await settle(200);
-  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getAllByRole("button", { name: /^Delete the backup of/ })).toHaveLength(6);
+  expect(screen.queryByRole("button", { name: named("Delete the backup of today, 02:41 UTC") })).toBeNull();
 
   press("Delete the backup of 22 Dec, 02:44 UTC");
   expect(dialog()).toHaveTextContent("It is the last good backup of a database that was deleted: shop_old");
@@ -682,6 +754,7 @@ it("takes a file away with one press, and learns from the server that it arrived
   await open();
   press("Download the backup of today, 02:41 UTC");
   const confirmButton = within(dialog()).getByRole("button", { name: "Download" });
+  expect(dialog()).not.toHaveTextContent("The download that runs now");
   type("Password for the file", "too short");
   type("Your Redgres password", "owner pw");
   expect(confirmButton).toBeDisabled();
@@ -766,19 +839,19 @@ it("does not begin a download that the owner signed out of", async () => {
 it.each<[string, () => void]>([
   ["the server saw no beginning", () => {}],
   ["the audit log cannot be read", () => (audit = null)],
-])("says that nobody knows whether a download began when %s", async (_, change) => {
+])("says that the server has not seen a download begin when %s", async (_, change) => {
   change();
   await takeAway();
   expect(button("Download the newest")).toHaveAttribute("aria-disabled", "true");
   await settle(100_000);
   expect(screen.getByText(/Your browser saves/)).toBeInTheDocument();
   await settle(30_000);
-  expect(screen.getByText("Nobody knows whether the download began.")).toBeInTheDocument();
+  expect(screen.getByText("The server has not seen the download begin.")).toBeInTheDocument();
   expect(text(screen.getByRole("region", { name: "What happened last" }))).toContain("Look in your browser. If it does not save redgres-db1-2026-12-25.age, start it again.");
   // Nothing keeps the owner from taking it again, or from closing this.
   expect(button("Download the newest")).not.toHaveAttribute("aria-disabled");
   press("Hide this");
-  expect(screen.queryByText("Nobody knows whether the download began.")).toBeNull();
+  expect(screen.queryByText("The server has not seen the download begin.")).toBeNull();
 });
 
 it("finds its download in the audit log also when that could not be read at the start", async () => {
@@ -847,6 +920,7 @@ it("asks for no password on an address that others can read along", async () => 
 /* -------------------------------------------------------- To bring back */
 
 const file = new File([new Uint8Array(20)], "redgres-db1-2026-12-14.age");
+const nowDoing = () => text(screen.getByRole("region", { name: "What the server does now" }));
 
 it("sends a file in pieces and opens it with its password", async () => {
   answer = ({ method, path }) =>
@@ -862,7 +936,7 @@ it("sends a file in pieces and opens it with its password", async () => {
   expect(sent.map(({ method, path }) => `${method} ${path}`)).toEqual(["POST /file", `PUT /file/${id}?offset=0`, `POST /file/${id}/open`]);
   expect(sent[0].body).toEqual({ name: file.name, size_bytes: 20 });
   expect(sent[2].body).toEqual({ file_password: "the password of the file", owner_password: "owner pw" });
-  expect(screen.getByText("Checking the file")).toBeInTheDocument();
+  expect(nowDoing()).toMatch(/^Checking redgres-db1-2026-12-14\.age/);
 
   body.file = null;
   body.backups = [...backups, backup(9, "2026-12-14T14:05:00Z", { by: "file", server: "db1", until: "2027-01-01T14:11:00Z", file_bytes: null })];
@@ -880,9 +954,54 @@ it("goes on with a file after the page was loaded again", async () => {
   expect(dialog()).toHaveTextContent("This is another file, so it is sent from the beginning.");
   await confirm("Cancel");
   await settle(200);
-  press("Forget the file");
+  // So little is sent again in a moment.
+  press("Delete what was sent");
   await settle();
   expect(sent).toMatchObject([{ method: "DELETE", path: `/file/${id}` }]);
+});
+
+it("asks before hours of sending are deleted, and says how much that was", async () => {
+  body.file = { id, name: file.name, size_bytes: 40 * 1024 ** 3, received_bytes: 12 * 1024 ** 3, state: "sending", done_bytes: 0, failed: "", need_bytes: 0, free_bytes: 0 };
+  await open();
+  press("Delete what was sent");
+  expect(dialog()).toHaveAccessibleName("Delete what was sent?");
+  expect(text(dialog())).toContain("The server has 12 GB of redgres-db1-2026-12-14.age. To open it later you would have to send that again.");
+  await confirm("Cancel");
+  await settle(200);
+  expect(sent).toEqual([]);
+  press("Delete what was sent");
+  body.file = null;
+  await confirm("Delete");
+  expect(sent).toMatchObject([{ method: "DELETE", path: `/file/${id}` }]);
+  expect(screen.queryByRole("region", { name: "A file that is not complete" })).toBeNull();
+});
+
+it("deletes a file that nothing can be done with without a question", async () => {
+  body.file = { id, name: file.name, size_bytes: 12 * 1024 ** 3, received_bytes: 12 * 1024 ** 3, state: "failed", done_bytes: 0, failed: "damaged", need_bytes: 0, free_bytes: 0 };
+  await open();
+  press("Delete what was sent");
+  await settle();
+  expect(sent).toMatchObject([{ method: "DELETE", path: `/file/${id}` }]);
+});
+
+it("shows how much of a file the server has checked", async () => {
+  body.file = { id, name: file.name, size_bytes: 1_200_000_000, received_bytes: 1_200_000_000, state: "opening", done_bytes: 300_000_000, failed: "", need_bytes: 0, free_bytes: 0 };
+  await open();
+  expect(screen.getByRole("progressbar", { name: "Checked" })).toHaveAttribute("aria-valuenow", "25");
+  // How much is done takes the place of the time, which nobody knows after a reload.
+  expect(nowDoing()).toMatch(/^Checking redgres-db1-2026-12-14\.age286 MB of 1\.1 GB/);
+});
+
+it("has a button of its own for the file, and says beside it which one was chosen", async () => {
+  await open();
+  press("Open a file");
+  const opened = vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => {});
+  expect(within(dialog()).getByLabelText("File")).not.toBeVisible();
+  expect(within(dialog()).getByRole("button", { name: "Choose file" })).toHaveAttribute("data-autofocus");
+  fireEvent.click(within(dialog()).getByRole("button", { name: "Choose file" }));
+  expect(opened).toHaveBeenCalledTimes(1);
+  fireEvent.change(within(dialog()).getByLabelText("File"), { target: { files: [file] } });
+  expect(text(dialog())).toContain("Choose another fileredgres-db1-2026-12-14.age, 20 B");
 });
 
 it("asks only for the passwords when the whole file is here", async () => {
@@ -895,7 +1014,7 @@ it("asks only for the passwords when the whole file is here", async () => {
   type("Your Redgres password", "owner pw");
   await confirm("Open file");
   expect(sent).toMatchObject([{ method: "POST", path: `/file/${id}/open` }]);
-  expect(screen.getByText("Checking the file")).toBeInTheDocument();
+  expect(nowDoing()).toMatch(/^Checking redgres-db1-2026-12-14\.age/);
 });
 
 it.each([
@@ -906,7 +1025,9 @@ it.each([
 ])("says why a file was not opened: %s", async (failed, words) => {
   body.file = { id, name: file.name, size_bytes: 20, received_bytes: 20, state: "failed", done_bytes: 0, failed, need_bytes: 3 * 1024 ** 3, free_bytes: 1024 ** 3 };
   await open();
-  expect(text(screen.getByRole("region", { name: "What happened last" }))).toContain(words);
+  const panel = text(screen.getByRole("region", { name: "What happened last" }));
+  expect(panel).toMatch(/^redgres-db1-2026-12-14\.age was not opened\./);
+  expect(panel).toContain(words);
 });
 
 /** The server that takes `file` in one piece, and says to it what `put` says. */
@@ -926,8 +1047,8 @@ it("stops sending without losing what is here, and offers no second file meanwhi
     throw new TypeError("Failed to fetch");
   });
   expect(screen.getByText("The connection was lost. This goes on by itself when it is back.")).toBeInTheDocument();
-  // How far it is can be read, but is not read out with every piece.
-  expect(screen.getByText("0 of 20 B")).not.toHaveAttribute("aria-hidden");
+  expect(screen.getByRole("progressbar", { name: "Sent" })).toHaveAttribute("aria-valuetext", "0 of 20\u00a0B");
+  expect(nowDoing()).toMatch(/^Sending redgres-db1-2026-12-14\.age0 of 20 B/);
   press("Open a file");
   expect(button("Open a file")).toHaveAttribute("aria-disabled", "true");
   expect(screen.queryByRole("dialog")).toBeNull();
@@ -957,7 +1078,8 @@ it("lets the owner close what it says about a file that is not on the server any
   await settle(1_000);
   expect(screen.getByRole("alert")).toHaveTextContent("The file was not opened.");
   expect(screen.getByText("The server does not have the first part of the file any more.")).toBeInTheDocument();
-  press("Forget the file");
+  // Nothing is there that could be deleted.
+  press("Hide this");
   await settle();
   expect(screen.queryByRole("alert")).toBeNull();
   expect(sent.map(({ method }) => method)).not.toContain("DELETE");
@@ -968,7 +1090,7 @@ it("says that a file is good whose backup is in the list already", async () => {
   body.backups = [...backups, backup(9, "2026-12-14T14:05:00Z", { by: "file", server: "db1", until: "2027-01-01T14:08:00Z", file_bytes: null })];
   body.file = { id, name: file.name, size_bytes: 20, received_bytes: 20, state: "opening", done_bytes: 0, failed: "", need_bytes: 0, free_bytes: 0 };
   await open();
-  expect(screen.getByText("Checking the file")).toBeInTheDocument();
+  expect(nowDoing()).toMatch(/^Checking redgres-db1-2026-12-14\.age/);
   body.file = null;
   await settle(2_000);
   expect(text(screen.getByRole("region", { name: "What happened last" }))).toBe("The file is good.This server has the same backup already, so the list stays as it was.");
@@ -989,7 +1111,7 @@ it("shows a restore that root started with a file, which nobody can stop from he
   await open();
   const panel = screen.getByRole("region", { name: "What the server does now" });
   expect(text(panel)).toContain("Restoring from a backup file");
-  expect(text(panel)).toContain("Restoring, 5 of 12 databases.");
+  expect(text(panel)).toContain("Restoring the databases, 4 of 12.");
   expect(within(panel).queryByRole("button")).toBeNull();
   body.restore = everythingRestored;
   await settle(2_000);

@@ -402,6 +402,17 @@
   background: var(--warning-mark);
 }
 
+/* It moves, and is looked at for a while. */
+.progress-bar {
+  height: 6px;
+  border-radius: 3px;
+}
+
+.progress-bar > span {
+  background: var(--ink);
+  transition: width var(--motion-base) linear;
+}
+
 .service-use td > .share-bar {
   margin-top: 5px;
 }
@@ -1093,6 +1104,19 @@
   background: var(--surface-sunken);
 }
 
+/* A warning beside such panels has their edges and corners, and its words begin where theirs do. */
+:is(.care-page, .backup-page, .overview) > .form-warning,
+:is(.care-page, .backup-page, .overview) > .load-problem > .form-warning {
+  padding: var(--space-4) 18px var(--space-4) 46px;
+  border-radius: var(--radius-surface);
+}
+
+:is(.care-page, .backup-page, .overview) > .form-warning::before,
+:is(.care-page, .backup-page, .overview) > .load-problem > .form-warning::before {
+  top: 18px;
+  left: 18px;
+}
+
 .care-run-done {
   background: var(--success-soft);
 }
@@ -1144,6 +1168,10 @@
 
 .care-run > .copy-command {
   margin-block: var(--space-3);
+}
+
+.care-run > .progress-bar {
+  margin-block: 10px 6px;
 }
 
 .care-run .command-line {
@@ -1232,6 +1260,17 @@
 
   .care-run {
     padding: 14px;
+  }
+
+  :is(.care-page, .backup-page, .overview) > .form-warning,
+  :is(.care-page, .backup-page, .overview) > .load-problem > .form-warning {
+    padding: 14px 14px 14px 42px;
+  }
+
+  :is(.care-page, .backup-page, .overview) > .form-warning::before,
+  :is(.care-page, .backup-page, .overview) > .load-problem > .form-warning::before {
+    top: 16px;
+    left: 14px;
   }
 
   .care-run > :not(.care-run-title) {

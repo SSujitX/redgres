@@ -4,6 +4,7 @@ import type { SectionId } from "../../nav";
 import { countOf } from "../../text/formatCount";
 import { duration } from "../server/words";
 import { staleAfter } from "./backupText";
+import { lastSeen } from "./lastSeen";
 import { isOverdue } from "./overdue";
 
 /** Why the owner should look at the backups, or empty. */
@@ -24,7 +25,7 @@ function problemOf({ configured, last_run: run, last_backup: backup }: BackupSta
 
 /** One line on Overview, and only when something is wrong. */
 export default function BackupLine({ asked, onNavigate }: { asked: number; onNavigate: (id: SectionId) => void }) {
-  const [problem, setProblem] = useState("");
+  const [problem, setProblem] = useState(lastSeen.problem);
   useEffect(() => {
     const controller = new AbortController();
     fetchBackupStatus({ signal: controller.signal })
@@ -32,7 +33,8 @@ export default function BackupLine({ asked, onNavigate }: { asked: number; onNav
         const never = status === 200 && body.configured && !body.last_run && !body.last_backup;
         const overdue = never && (await isOverdue(controller.signal));
         if (!controller.signal.aborted) {
-          setProblem(overdue ? "There is no backup yet." : status === 200 ? problemOf(body) : "");
+          lastSeen.problem = overdue ? "There is no backup yet." : status === 200 ? problemOf(body) : "";
+          setProblem(lastSeen.problem);
         }
       })
       .catch(() => {});

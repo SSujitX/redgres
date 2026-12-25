@@ -40,7 +40,7 @@ export function Said({ text }: { text: Phrase }) {
     : text.map((part, index) => <Fragment key={index}>{typeof part === "string" ? part : <Names values={part} />}</Fragment>);
 }
 
-export function WayButton({ way, go }: { way: Way | undefined; go: Go }) {
+export function WayButton({ way, go }: { way: Way | undefined; go: Omit<Go, "onSelectDatabase"> }) {
   if (!way) {
     return null;
   }

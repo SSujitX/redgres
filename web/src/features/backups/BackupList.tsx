@@ -1,6 +1,7 @@
+import { useLayoutEffect, useRef, useState } from "react";
 import type { Backup } from "../../api/backups";
 import { plainSize } from "../server/words";
-import { Names } from "./BackupParts";
+import { Names, Said } from "./BackupParts";
 import { contentsOf, leftOutOf, moment, momentIn, originOf, testOf } from "./backupText";
 
 /** The marks that the whole console uses: a word, and a shape beside it. */
@@ -20,7 +21,26 @@ type BackupListProps = BackupActions & {
   waits: { restore: boolean; download: boolean; remove: boolean };
 };
 
+/** A week has fewer, so only a long list is cut. */
+const shortList = 10;
+
 export default function BackupList({ backups, onlyDownload, waits, onRestore, onDownload, onDelete }: BackupListProps) {
+  const [all, setAll] = useState(false);
+  const listRef = useRef<HTMLUListElement>(null);
+  // What was opened from a file is why somebody looks, however old it is.
+  const some = backups.filter(({ by }, index) => index < shortList || by === "file");
+  // One more row takes no more room than the button.
+  const shown = all || backups.length <= some.length + 1 ? backups : some;
+  const firstNew = backups.findIndex((backup) => !some.includes(backup));
+
+  // The button is gone then, and the next Tab goes on in the first row that was not there.
+  useLayoutEffect(() => {
+    if (all) {
+      listRef.current?.querySelectorAll<HTMLElement>(":scope > li")[firstNew]?.focus({ preventScroll: true });
+    }
+    // Only the press moves the focus, and not a backup that comes or goes later.
+  }, [all]);
+
   return (
     <>
       <div className="backup-row backup-list-head" aria-hidden="true">
@@ -29,17 +49,21 @@ export default function BackupList({ backups, onlyDownload, waits, onRestore, on
         <span className="metric">Size</span>
         <span>Restore test</span>
       </div>
-      <ul className="backup-list" aria-label="Backups on this server">
-        {backups.map((backup) => {
+      <ul ref={listRef} className="backup-list" aria-label="Backups on this server">
+        {shown.map((backup) => {
           const at = momentIn(backup.made_at);
           const { text, mark } = testOf(backup);
           const lacking = leftOutOf(backup).map(({ name }) => name);
           const origin = originOf(backup);
           return (
-            <li key={backup.id} className="backup-row">
+            <li key={backup.id} className="backup-row" tabIndex={-1}>
               <div className="backup-made">
                 <h3>{moment(backup.made_at)}</h3>
-                {origin ? <p className="backup-note">{origin}</p> : null}
+                {origin ? (
+                  <p className="backup-note">
+                    <Said text={origin} />
+                  </p>
+                ) : null}
               </div>
               <p>
                 <Label words="Contains" />
@@ -65,7 +89,7 @@ export default function BackupList({ backups, onlyDownload, waits, onRestore, on
                 {backup.file_bytes === null ? null : (
                   <Act words="Download" about={`Download the backup of ${at}`} waits={waits.download} onPress={(from) => onDownload(backup, from)} />
                 )}
-                {onlyDownload ? null : (
+                {onlyDownload || backup.newest_good ? null : (
                   <Act words="Delete" about={`Delete the backup of ${at}`} waits={waits.remove} onPress={(from) => onDelete(backup, from)} />
                 )}
               </div>
@@ -73,6 +97,13 @@ export default function BackupList({ backups, onlyDownload, waits, onRestore, on
           );
         })}
       </ul>
+      {shown.length < backups.length ? (
+        <p className="care-more">
+          <button type="button" className="link-button" onClick={() => setAll(true)}>
+            Show all {backups.length}
+          </button>
+        </p>
+      ) : null}
     </>
   );
 }

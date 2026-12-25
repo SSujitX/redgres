@@ -1,6 +1,5 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { restoreBackup, type Accepted, type Backup, type Backups, type RestoreRequest, type RestoreWay } from "../../api/backups";
-import { fetchPostgresDatabases } from "../../api/postgres";
 import Choice from "../../components/Choice";
 import { displayText } from "../../text/displayText";
 import { duration, sinceThen } from "../server/words";
@@ -8,6 +7,7 @@ import BackupDialog from "./BackupDialog";
 import { Name, WayButton, type Go } from "./BackupParts";
 import { freeName, isForeign, lastOwn, moment, momentIn, restoreReason, roomText, sentence, sinceMs, versionReason, whyMissing, type Reason } from "./backupText";
 import { runs } from "./useBackups";
+import { usePresent } from "./usePresent";
 
 /** What was pressed: a backup, a database, or nothing in particular. */
 export type RestoreStart = { backupId?: string; database?: string };
@@ -51,23 +51,6 @@ function whyNone(database: string, { backup, backups }: Backups): Reason {
   return lacks
     ? { text: `There is no backup of this database. ${sentence(whyMissing(lacks.reason))}`, way: "logs" }
     : { text: `There is no backup of this database yet. ${runs(backup) ? "One is being made." : "The next one runs tonight."}` };
-}
-
-/** The databases of this server, or null as long as nobody knows. A backup from another server can have others. */
-function usePresent(): string[] | null {
-  const [names, setNames] = useState<string[] | null>(null);
-  useEffect(() => {
-    const controller = new AbortController();
-    fetchPostgresDatabases({ signal: controller.signal })
-      .then(({ status, body }) => {
-        if (!controller.signal.aborted && status === 200 && Array.isArray(body.databases) && body.truncated !== true) {
-          setNames(body.databases.map(({ name }) => name ?? ""));
-        }
-      })
-      .catch(() => {});
-    return () => controller.abort();
-  }, []);
-  return names;
 }
 
 export default function RestoreDialog({ now, start, csrf, go, onStarted, onStopBackup, ...rest }: RestoreDialogProps) {
@@ -213,7 +196,9 @@ export default function RestoreDialog({ now, start, csrf, go, onStarted, onStopB
                 </p>
               ) : null}
               {way === "beside" ? null : (
-                <p className="field-hint">If somebody broke into this application, the backup can hold what they left there.</p>
+                <p className="field-hint">
+                  If somebody broke into {subject === redis ? "one of your applications" : "this application"}, take a backup from before that day.
+                </p>
               )}
               {runs(now.backup) ? (
                 <p className="field-hint">

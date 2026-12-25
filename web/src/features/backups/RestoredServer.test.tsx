@@ -4,10 +4,12 @@ import { backupsNow, calmBackups, everythingRestored, movedServer, restored } fr
 import type { Moved, RestoreRun } from "../../api/backups";
 import { wholeCommand } from "../../test/command";
 import { restoreOnly } from "../auth/commands";
+import { lookupDoc } from "../docs/catalog";
 import { headingPlace } from "../docs/places";
+import { lastSeen } from "./lastSeen";
 import RestoredServer from "./RestoredServer";
 
-const go = { onNavigate: vi.fn(), onOpenSettings: vi.fn(), onSelectArticle: vi.fn() };
+const go = { onNavigate: vi.fn(), onOpenSettings: vi.fn(), onOpenUpdates: vi.fn(), onSelectArticle: vi.fn() };
 let asked: string[];
 let store: Map<string, string>;
 
@@ -17,6 +19,7 @@ beforeEach(() => {
   asked = [];
 });
 afterEach(() => {
+  lastSeen.forget();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
@@ -49,7 +52,7 @@ const without = (failures: Record<string, Partial<Moved["databases"][number]>>, 
 it("says from which backup the server came, and what only the owner can do", async () => {
   await show(movedServer);
   expect(words()).toMatch(/^Restored from the backup of today, 13:05 UTC/);
-  expect(screen.getAllByRole("listitem")).toHaveLength(4);
+  expect(screen.getAllByRole("listitem")).toHaveLength(5);
   expect(words()).toContain("Users and passwords are the same as on the old server.");
   // Looking at Overview keeps no session alive.
   expect(asked).toEqual(["/api/v1/backups?live=1"]);
@@ -58,6 +61,47 @@ it("says from which backup the server came, and what only the owner can do", asy
   expect(go.onNavigate.mock.calls).toEqual([["domain"], ["api-keys"]]);
   fireEvent.click(screen.getByRole("button", { name: "Settings" }));
   expect(go.onOpenSettings).toHaveBeenCalledWith("postgres");
+});
+
+it("names what is lost with the old server before it says to turn that off", async () => {
+  await show(movedServer);
+  const items = screen.getAllByRole("listitem").map((item) => item.textContent ?? "");
+  expect(items[1]).toBe("Copy the files that your applications keep on the old server. What else stays behind");
+  expect(items[2]).toMatch(/or turn that server off\.$/);
+  fireEvent.click(screen.getByRole("button", { name: "What else stays behind" }));
+  expect(go.onSelectArticle).toHaveBeenCalledWith("move-server", headingPlace("What comes along"));
+  expect(lookupDoc("move-server")?.headings).toContain("What comes along");
+});
+
+it("says to change the password only where it could be read on its way", async () => {
+  vi.stubGlobal("location", { ...window.location, protocol: "http:", hostname: "203.0.113.7" });
+  await show(movedServer);
+  expect(words()).toContain("Then change your password, because this address is not encrypted.");
+  vi.stubGlobal("location", { ...window.location, protocol: "https:", hostname: "console.example.com" });
+  await show(movedServer);
+  expect(words()).not.toContain("change your password");
+});
+
+it("stands there from the first moment at the next visit, so that nothing moves down", async () => {
+  await show(movedServer);
+  cleanup();
+  vi.stubGlobal("fetch", () => new Promise(() => {}));
+  render(<RestoredServer asked={0} {...go} />);
+  expect(panel()).not.toBeNull();
+  cleanup();
+  // The next owner of this window starts with nothing.
+  lastSeen.forget();
+  render(<RestoredServer asked={0} {...go} />);
+  expect(panel()).toBeNull();
+});
+
+it.each<[string, Partial<Moved["databases"][number]>, string, () => void]>([
+  ["the logs", { failed: "timed_out" }, "Open the logs", () => expect(go.onNavigate).toHaveBeenCalledWith("logs")],
+  ["room on the disk", { failed: "no_space" }, "Make room", () => expect(go.onOpenUpdates).toHaveBeenCalledWith("clean")],
+])("leads from a reason to %s", async (_what, failure, label, led) => {
+  await show(without({ crm: failure }));
+  fireEvent.click(screen.getByRole("button", { name: label }));
+  led();
 });
 
 it("stays away in this browser once it was closed, also when a database is added later", async () => {
@@ -129,14 +173,14 @@ it("offers no command for a database that can never come from this file", async 
 });
 
 it.each<[string, string, string, string | undefined]>([
-  ["hypertables", "TABLE _hyper_1_1_chunk in _timescaledb_internal", "It has hypertables of TimescaleDB, which come back only by hand. What to do", headingPlace("A database with TimescaleDB")],
-  ["something that no project can have", "SHELL TYPE box in app", "The backup holds something that a project cannot have: shell type box in app. What to do", undefined],
+  ["hypertables", "TABLE _hyper_1_1_chunk in _timescaledb_internal", "It has hypertables of TimescaleDB, which come back only by hand. How to do that", headingPlace("A database with TimescaleDB")],
+  ["something that no project can have", "SHELL TYPE box in app", "The backup holds something that a project cannot have: shell type box in app. Restore by hand", undefined],
 ])("leads to the way by hand for a database with %s", async (_what, detail, said, place) => {
   await show(without({ wiki: { failed: "dump_refused", detail } }));
   expect(words()).toContain(`wiki. ${said}`);
   expect(words()).not.toContain("can still come back");
-  fireEvent.click(screen.getByRole("button", { name: "What to do" }));
-  expect(go.onSelectArticle).toHaveBeenCalledWith("restore-by-hand", place);
+  fireEvent.click(screen.getByRole("button", { name: /How to do that|Restore by hand/ }));
+  expect(go.onSelectArticle.mock.calls).toEqual([place ? ["restore-by-hand", place] : ["restore-by-hand"]]);
 });
 
 it("names the databases with a new password, and what did not come back in them", async () => {

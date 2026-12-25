@@ -2,15 +2,14 @@ import type { ReactNode } from "react";
 import type { Backup, Backups } from "../../api/backups";
 import { countOf } from "../../text/formatCount";
 import { plainSize, sinceThen } from "../server/words";
-import { amountIs, bestToTake, contentsOf, isStale, lastOwn, moment, momentIn, sinceMs, testOf } from "./backupText";
+import { Names } from "./BackupParts";
+import { amountIs, bestToTake, contentsOf, isStale, lastOwn, leftOutOf, moment, momentIn, sinceMs, testOf } from "./backupText";
 
 /** After this a copy on another computer is worth making again. */
 const freshCopy = 7 * 86_400_000;
 
 type BackupFactsProps = {
   backups: Backup[];
-  /** When the first one comes, as long as there is none. */
-  first: string;
   downloaded: Backups["downloaded"];
   /** When the command of the owner last took one to another server. */
   copiedAt: string | null;
@@ -24,9 +23,9 @@ type Fact = { mark: "good" | "bad" | "old" | "unknown"; text: string; detail: Re
 const names = ["Last backup", "Restore test", "Copy outside this server"];
 
 /** Is there a backup, does it work, and is there one elsewhere? */
-export default function BackupFacts({ backups, first, downloaded, copiedAt, waits, onDownload }: BackupFactsProps) {
+export default function BackupFacts({ backups, downloaded, copiedAt, waits, onDownload }: BackupFactsProps) {
   const last = lastOwn(backups);
-  const facts = [lastFact(last, first), testFact(last), copyFact()];
+  const facts = [lastFact(last), testFact(last), copyFact()];
 
   function copyFact(): Fact {
     const copied = Date.parse(copiedAt ?? "") || 0;
@@ -74,10 +73,26 @@ export default function BackupFacts({ backups, first, downloaded, copiedAt, wait
   );
 }
 
-function lastFact(last: Backup | undefined, first: string): Fact {
-  return last
-    ? { mark: isStale(last) ? "old" : "good", text: moment(last.made_at), detail: `${contentsOf(last)}, ${plainSize(last.size_bytes)}` }
-    : { mark: "unknown", text: "None yet", detail: first };
+function lastFact(last: Backup | undefined): Fact {
+  if (!last) {
+    return { mark: "unknown", text: "None yet", detail: "" };
+  }
+  const without = leftOutOf(last).map(({ name }) => name);
+  return {
+    mark: isStale(last) || without.length > 0 ? "old" : "good",
+    text: moment(last.made_at),
+    detail: (
+      <>
+        {contentsOf(last)}
+        {without.length > 0 ? (
+          <>
+            , without <Names values={without} />
+          </>
+        ) : null}
+        , {plainSize(last.size_bytes)}
+      </>
+    ),
+  };
 }
 
 const testDetails = {
@@ -89,7 +104,7 @@ const testDetails = {
 
 function testFact(last: Backup | undefined): Fact {
   if (!last) {
-    return { mark: "unknown", text: "Not run yet", detail: "Every backup is restored once as a test" };
+    return { mark: "unknown", text: "Not run yet", detail: "Every backup is restored once as a test." };
   }
   const { text, mark } = testOf(last);
   return { mark, text, detail: testDetails[last.test] ?? "" };
@@ -104,7 +119,9 @@ export function FactsSkeleton() {
           <dt>{name}</dt>
           <dd>
             <span className="loading-line" />
-            <span className="loading-line" />
+            <span className="backup-detail">
+              <span className="loading-line" />
+            </span>
           </dd>
         </div>
       ))}
@@ -123,6 +140,7 @@ export function KeepingText({ backups, room, keepDays }: { backups: Backup[]; ro
       ) : null}
       {keepDays > 1 ? `The newest of each of the last ${keepDays} days with a backup stays, and always the two newest of all.` : "The two newest stay."}{" "}
       The last one of a deleted database stays for 30 days.
+      {backups.some(({ newest_good }) => newest_good) ? " The newest that passed its test cannot be deleted." : ""}
     </>
   );
 }

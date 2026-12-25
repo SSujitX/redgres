@@ -2,11 +2,13 @@ import { useEffect, useState } from "react";
 import { fetchBackups, type Moved } from "../../api/backups";
 import CopyCommand from "../../components/CopyCommand";
 import Icon from "../../components/icons";
-import type { SectionId, SettingsPart } from "../../nav";
+import { isPrivateConnection } from "../../connection";
+import type { SectionId, SettingsPart, UpdatesPart } from "../../nav";
 import { restoreOnly } from "../auth/commands";
 import { headingPlace } from "../docs/places";
-import { Name, Names } from "./BackupParts";
-import { canStillCome, isHypertable, momentIn, sinceMs, whyAway } from "./backupText";
+import { Name, Names, WayButton } from "./BackupParts";
+import { canStillCome, momentIn, sinceMs, whyAway } from "./backupText";
+import { lastSeen } from "./lastSeen";
 import { LeftOut } from "./RunPanels";
 
 /** After this the new server is no news on any browser. */
@@ -34,18 +36,20 @@ type RestoredServerProps = {
   asked: number;
   onNavigate: (id: SectionId) => void;
   onOpenSettings: (part: SettingsPart) => void;
+  onOpenUpdates: (part: UpdatesPart) => void;
   onSelectArticle: (id: string, place?: string) => void;
 };
 
 /** After everything of another server came to this one: what is missing, and what only the owner can do. */
-export default function RestoredServer({ asked, onNavigate, onOpenSettings, onSelectArticle }: RestoredServerProps) {
-  const [moved, setMoved] = useState<Moved | null>(null);
+export default function RestoredServer({ asked, onNavigate, onOpenSettings, onOpenUpdates, onSelectArticle }: RestoredServerProps) {
+  const [moved, setMoved] = useState<Moved | null>(lastSeen.moved);
   const [closed, setClosed] = useState("");
   useEffect(() => {
     const controller = new AbortController();
     fetchBackups(true, controller.signal)
       .then(({ backups }) => {
         if (!controller.signal.aborted && backups) {
+          lastSeen.moved = backups.moved;
           setMoved(backups.moved);
         }
       })
@@ -73,23 +77,15 @@ export default function RestoredServer({ asked, onNavigate, onOpenSettings, onSe
         <div className="restored-away">
           <p>{away.length === 1 ? "One database did not come back:" : "Some databases did not come back:"}</p>
           <ul>
-            {away.map((one) => (
-              <li key={one.name}>
-                <Name value={one.name} />. {whyAway(one)}
-                {one.failed === "dump_refused" ? (
-                  <>
-                    {" "}
-                    <button
-                      type="button"
-                      className="doc-link"
-                      onClick={() => onSelectArticle("restore-by-hand", isHypertable(one.detail) ? headingPlace("A database with TimescaleDB") : undefined)}
-                    >
-                      What to do
-                    </button>
-                  </>
-                ) : null}
-              </li>
-            ))}
+            {away.map((one) => {
+              const { text, way } = whyAway(one);
+              return (
+                <li key={one.name}>
+                  <Name value={one.name} />. {text}
+                  <WayButton way={way} go={{ onNavigate, onOpenUpdates, onSelectArticle }} />
+                </li>
+              );
+            })}
           </ul>
           {later.length > 0 ? (
             <p>
@@ -124,11 +120,18 @@ export default function RestoredServer({ asked, onNavigate, onOpenSettings, onSe
       <ol>
         <li>Look at your applications. {renewed.length > 0 ? "The other users" : "Users"} and passwords are the same as on the old server.</li>
         <li>
+          Copy the files that your applications keep on the old server.{" "}
+          <button type="button" className="doc-link" onClick={() => onSelectArticle("move-server", headingPlace("What comes along"))}>
+            What else stays behind
+          </button>
+        </li>
+        <li>
           Connect your domain under{" "}
           <button type="button" className="doc-link" onClick={() => onNavigate("domain")}>
             Domain & Network
           </button>
           . Disconnect it on the old server first, or turn that server off.
+          {isPrivateConnection() ? "" : " Then change your password, because this address is not encrypted."}
         </li>
         <li>
           If applications run on other computers, let them in under{" "}
