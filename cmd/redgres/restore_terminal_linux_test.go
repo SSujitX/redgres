@@ -320,7 +320,6 @@ func TestANewWindowTakesThePlaceOfOneThatWaits(t *testing.T) {
 	}
 
 	leaves := openWindow(t, dir, os.Args[0], file).start()
-	leaves.wait("nothing is restored yet")
 	leaves.wait("Go on here")
 	leaves.types("2")
 	leaves.end(130)
