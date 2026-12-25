@@ -119,6 +119,11 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
     setOpen(null);
     complain("");
     accept(taken);
+    showTop();
+  }
+
+  /** What runs stands at the top, and the focus leaves a window for there and not for a button far below. */
+  function showTop() {
     opener.current = pageRef.current;
     window.scrollTo({ top: 0 });
   }
@@ -386,7 +391,7 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
           go={go}
           onReady={(ticket) => {
             setOpen(null);
-            window.scrollTo({ top: 0 });
+            showTop();
             void fileTaker.take(open.backup, ticket, server.downloaded);
           }}
         />

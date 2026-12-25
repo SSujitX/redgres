@@ -338,10 +338,17 @@ it("takes back what it said about a request as soon as something else runs", asy
 
 it("shows what is at work already in place of a refusal", async () => {
   await open();
-  answer = refusal({ code: "operation_in_progress", message: "A backup is running" });
+  answer = () => {
+    away = true;
+    return refusal({ code: "operation_in_progress", message: "A backup is running" })();
+  };
   press("Back up now");
-  body.backup = backupRun;
   await settle();
+  // Until the next answer has come the refusal does not flash by either.
+  expect(screen.queryByRole("alert")).toBeNull();
+  away = false;
+  body.backup = backupRun;
+  await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
   await settle();
   expect(screen.getByText("Backing up")).toBeInTheDocument();
   expect(screen.queryByRole("alert")).toBeNull();
