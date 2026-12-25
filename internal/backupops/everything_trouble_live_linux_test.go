@@ -335,8 +335,10 @@ func TestLiveNewServerKeepsTheLoginsThatWereHere(t *testing.T) {
 		n.begin()
 		n.vaultKey = vaultKeyOf([]byte(newVaultKey))
 		n.login("mine", "of-mine")
-		n.login("app_crm", "of-here") // the file has one too, with groups and in a group
-		n.sql(vaultDatabase, `SET ROLE redgres_admin; `+postgresadmin.CreateRedisPasswordsSQL) // it stays, and is empty again
+		// The file has one too, with groups and in a group.
+		n.login("app_crm", "of-here")
+		// This table is made when there is none, and then it stays.
+		n.sql(vaultDatabase, `SET ROLE redgres_admin; `+postgresadmin.CreateRedisPasswordsSQL)
 		return n.cluster()
 	}
 	here := map[string]string{"mine": "of-mine", "app_crm": "of-here"}
