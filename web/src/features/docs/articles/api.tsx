@@ -9,8 +9,8 @@ export function ApiKeys() {
   return (
     <>
       <Lead>
-        An API key lets a script or an AI assistant do what this console does, without your password. You choose what each
-        key may do, and every key ends by itself.
+        An API key lets a script or an AI assistant do much of what this console does, without your password. You choose
+        what each key may do, and every key ends by itself.
       </Lead>
       <H2>Make a key</H2>
       <ol>

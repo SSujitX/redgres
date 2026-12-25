@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { backup, backupRun, backups, backupsNow, calmBackups, nightRun } from "../../../e2e/backups-data";
-import type { Backups } from "../../api/backups";
+import type { BackupRun, Backups } from "../../api/backups";
 import {
   backupEnd,
   backupStep,
@@ -68,11 +68,10 @@ it("says what a backup holds, where it came from and what its test said", () => 
 });
 
 it("says each step in words, and counts only where the server counts", () => {
-  const at = (step: string, more = {}) => backupStep({ ...backupRun, step, ...more }, undefined);
+  const at = (step: string, more = {}) => backupStep({ ...backupRun, step, ...more });
   expect(at("databases")).toBe("Saving the databases, 3 of 12.");
   expect(at("databases", { total: 0 })).toBe("Saving the databases.");
   expect(at("testing")).toBe("Testing that it can be restored, 3 of 12.");
-  expect(backupStep({ ...backupRun, step: "testing" }, last)).toBe("Testing that it can be restored, 3 of 12. You can download it already.");
   expect(at("", { running: false, waiting: true })).toBe("The server begins within some seconds.");
   expect(at("waiting")).toBe("Waiting until the server is done with something else.");
 });
@@ -101,12 +100,20 @@ it("tells a backup that is there from one that is not", () => {
 
 it("says before a deletion when no restore can bring it back", () => {
   const old = { ...backups[0], by: "" as const, databases: [], outside: [] };
-  expect(whyGone("shop", backups)).toBe("");
-  expect(whyGone("shop", [])).toBe("");
-  expect(whyGone("shop", [old, ...backups])).toBe("The last backup is from before 1.4.0 and cannot bring it back. Make a new one first.");
+  const why = (database: string, list: typeof backups, run: BackupRun | null = null) => whyGone(database, { backup: run, backups: list });
+  expect(why("shop", backups)).toBe("");
+  expect(why("shop", [])).toBe("");
+  expect(why("shop", [old, ...backups])).toBe("The last backup cannot bring it back, as none from before 1.4.0 can. Make a new one first.");
+  expect(why("shop", [old, ...backups], backupRun)).toBe("The last backup cannot bring it back, as none from before 1.4.0 can. Wait until the new one is tested.");
   // One that is still being tested opens nothing, and one from a file is not of this server.
-  expect(whyGone("shop", [{ ...backups[0], test: "running" }, { ...backups[0], by: "file" }, old])).toContain("from before 1.4.0");
-  expect(whyGone("metrics", [{ ...backups[0], outside: [{ kind: "database", name: "metrics" }] }])).toContain("made without Redgres");
+  expect(why("shop", [{ ...backups[0], test: "running" }, { ...backups[0], by: "file" }, old])).toContain("from before 1.4.0");
+  // While another one is being tested nobody knows what is in that, so the one before it counts.
+  const withMetrics = { ...backups[0], outside: [{ kind: "database" as const, name: "metrics" }] };
+  const inTest = { ...backups[0], id: "b".repeat(32), by: "" as const, test: "running" as const, databases: [], outside: [], redis: null };
+  expect(why("metrics", [withMetrics])).toContain("made without Redgres");
+  expect(why("metrics", [inTest, withMetrics])).toContain("made without Redgres");
+  const now = { ...calm, backups: [inTest, ...backups], downloaded: { backup_id: backups[0].id, at: backups[0].made_at } };
+  expect(takenWith(backups[0].databases[0].name, now)?.id).toBe(backups[0].id);
 });
 
 it("has words for every code of the contract", () => {

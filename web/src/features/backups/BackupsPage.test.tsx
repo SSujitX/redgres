@@ -569,6 +569,12 @@ it.each<[string, () => void, string]>([
     () => (body.backups = [{ ...backups[0], databases: backups[0].databases.map((one) => ({ ...one, restore: "backup_damaged" })) }]),
     "This backup is damaged. Choose another one.",
   ],
+  [
+    // The server cannot read what 1.3.0 did not hand over, and calls it damaged.
+    "the test of an older version failed",
+    () => (body.backups = [{ ...backups[2], id: backups[0].id, made_at: backups[0].made_at, databases: backups[2].databases.map((one) => ({ ...one, restore: "backup_damaged" })) }]),
+    "did not pass its test. Choose another one.",
+  ],
   ["there is no room", () => (body.room = { free_bytes: 200 * 1024 ** 2, backups_bytes: 0 }), "There is not enough room for a second copy: 320 MB are needed, 200 MB are free."],
   ["PostgreSQL is too old", () => (body.postgres = { version: "18.6", ready: false, needed: "18.7" }), "PostgreSQL 18.6 cannot restore safely. Update it to 18.7 first."],
   [
@@ -684,6 +690,11 @@ it.each<[string, object, string]>([
     "rows that differ",
     { failed: "rows_differ" },
     "The restore of storefront did not work. Nothing was changed, and your application still uses the same data.The restored tables did not have the rows of the backup.",
+  ],
+  [
+    "a database that was deleted meanwhile",
+    { failed: "database_missing" },
+    "The restore of storefront did not work. Nothing was changed.This database is not on this server any more. Choose Restore again, and it comes back under its name.",
   ],
   ["a copy that could not be made", { way: "beside", failed: "rows_differ" }, "The restore of storefront did not work. Nothing was changed.The restored"],
   [

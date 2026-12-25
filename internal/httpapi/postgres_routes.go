@@ -46,7 +46,7 @@ const postgresBackupVerifyTimeout = 45 * time.Second
 const postgresDropOffMessage = "Deleting databases is turned off."
 const postgresDropConfirmMessage = "Type the exact database name to confirm"
 const postgresDropInProgressMessage = "The database is already being deleted."
-const postgresDropUnfinishedMessage = "PostgreSQL is still deleting this database and will finish on its own. It cannot be undone. Refresh the list in a few minutes."
+const postgresDropUnfinishedMessage = "PostgreSQL is still deleting this database and will finish on its own. It cannot be stopped any more. Refresh the list in a few minutes."
 const postgresDropRoleFailedMessage = "The database was deleted, but its user could not be removed."
 const postgresDropVaultFailedMessage = "The database and its user were deleted, but the saved password could not be removed."
 

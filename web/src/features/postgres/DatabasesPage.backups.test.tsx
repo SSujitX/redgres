@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { backups, backupsNow, calmBackups, databaseList, keptCopy, keptDatabase } from "../../../e2e/backups-data";
+import { backups, backupsNow, calmBackups, databaseList, keptCopy, keptDatabase, keptRedis } from "../../../e2e/backups-data";
 import DatabasesPage from "./DatabasesPage";
 
 const base = "/api/v1/postgres/databases";
@@ -87,6 +87,20 @@ it("says where a kept database came from, and offers no backup of it", async () 
   expect(within(list).getByRole("button", { name: /^storefront / })).not.toHaveTextContent(/kept|copy/);
 });
 
+it("does not take a database with the name redis for the kept data of Redis", async () => {
+  const redis = { ...databaseList[0], name: "redis" };
+  databaseList.push(redis);
+  try {
+    known = { ...calmBackups, kept: [keptRedis], backups: [{ ...backups[0], databases: [{ ...backups[0].databases[0], name: "redis" }] }] };
+    const details = await open("redis");
+    expect(await within(details).findByRole("button", { name: "Restore from a backup" })).toBeInTheDocument();
+    expect(details).not.toHaveTextContent("kept from before the restore");
+    expect(details).not.toHaveTextContent("A restore left it behind");
+  } finally {
+    databaseList.pop();
+  }
+});
+
 it("brings a deleted database back, and speaks of that only when one can come back", async () => {
   const view = render(<DatabasesPage csrf="csrf" {...go} />);
   fireEvent.click(await screen.findByRole("button", { name: "Deleted one by mistake?" }));
@@ -105,6 +119,8 @@ it("does not speak of backups when it knows nothing about them", async () => {
   const details = await open("storefront");
   expect(await within(details).findByRole("button", { name: "Duplicate" })).toBeInTheDocument();
   expect(within(details).queryByRole("button", { name: "Restore from a backup" })).toBeNull();
+  expect(details).toHaveTextContent("Needs a backup from the last 24 hours");
+  expect(details).not.toHaveTextContent("For 30");
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
@@ -157,7 +173,7 @@ it("knows on the first day after an upgrade that the last backup can neither be 
   known = { ...calmBackups, backups: [backups[6]], deleted: [], downloaded: null };
   refusal = { message: "Off-host copy is incomplete. The newest backup cannot be downloaded.", fields: { reason: "no_download", backup_id: backups[6].id } };
   const dialog = await askToDelete("storefront");
-  await waitFor(() => expect(dialog).toHaveTextContent("The last backup is from before 1.4.0 and cannot bring it back. Make a new one first."));
+  await waitFor(() => expect(dialog).toHaveTextContent("The last backup cannot bring it back, as none from before 1.4.0 can. Make a new one first."));
   expect(dialog).not.toHaveTextContent("For 30");
   expect(screen.getByRole("region", { name: "Database details" })).not.toHaveTextContent("For 30");
   remove(dialog);

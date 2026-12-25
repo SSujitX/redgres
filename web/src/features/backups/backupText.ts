@@ -123,24 +123,32 @@ export function lastOwn(backups: Backup[]): Backup | undefined {
   return backups.find(({ by }) => by !== "file");
 }
 
+/** The newest of them that is through. Nobody knows yet what is in one that is being tested, and no deletion goes by it. */
+export function lastThrough(backups: Backup[]): Backup | undefined {
+  return backups.find(({ by, test }) => by !== "file" && test !== "running");
+}
+
 /** The newest backup, if somebody took it away and its file has this database. */
 export function takenWith(database: string, { backups, downloaded }: Backups): Backup | undefined {
-  const last = lastOwn(backups);
+  const last = lastThrough(backups);
   return last?.id === downloaded?.backup_id && last?.databases.some(({ name }) => name === database) ? last : undefined;
 }
 
 /** Made without Redgres: the backup has it for root only, and neither a restore nor a download knows it. */
 export function isForeign(database: string, backups: Backup[]): boolean {
-  return lastOwn(backups)?.outside.some(({ kind, name }) => kind === "database" && name === database) ?? false;
+  return lastThrough(backups)?.outside.some(({ kind, name }) => kind === "database" && name === database) ?? false;
 }
 
-/** Why a database that is deleted now does not come back, by the newest backup that is through, or empty when it does. */
-export function whyGone(database: string, backups: Backup[]): string {
+/** Why a database that is deleted now does not come back, or empty when it does. */
+export function whyGone(database: string, { backup, backups }: Pick<Backups, "backup" | "backups">): string {
   if (isForeign(database, backups)) {
     return "It was made without Redgres, so the page Backups cannot bring it back.";
   }
-  const last = backups.find(({ by, test }) => by !== "file" && test !== "running");
-  return last?.by === "" ? "The last backup is from before 1.4.0 and cannot bring it back. Make a new one first." : "";
+  if (lastThrough(backups)?.by !== "") {
+    return "";
+  }
+  const next = backup && (backup.running || backup.waiting) ? "Wait until the new one is tested." : "Make a new one first.";
+  return `The last backup cannot bring it back, as none from before 1.4.0 can. ${next}`;
 }
 
 /** The one that is worth a download: the newest that passed its test, or else the newest that can be taken away. */
@@ -191,8 +199,7 @@ function counted(sentence: string, { done, total }: Pick<BackupRun, "done" | "to
   return total > 0 ? `${sentence}, ${done} of ${total}.` : `${sentence}.`;
 }
 
-/** `there` is the backup itself, as soon as it can be used. */
-export function backupStep(run: BackupRun, there: Backup | undefined): string {
+export function backupStep(run: BackupRun): string {
   switch (run.step) {
     case "preparing":
       return "Looking at what has to be saved.";
@@ -203,7 +210,7 @@ export function backupStep(run: BackupRun, there: Backup | undefined): string {
     case "records":
       return "Saving the records of Redgres.";
     case "testing":
-      return `${counted("Testing that it can be restored", run)}${there?.file_bytes ? " You can download it already." : ""}`;
+      return counted("Testing that it can be restored", run);
     case "copying":
       return "Copying it off this server.";
     case "removing":
@@ -415,7 +422,7 @@ export function restoreReason(code: string, { detail = "", need_bytes = 0, free_
     case "not_allowed":
       return { text: "This database was not made with Redgres, so Redgres does not restore it." };
     case "database_missing":
-      return { text: "This database is not on this server. Close this and open it again." };
+      return { text: "This database is not on this server any more. Choose Restore again, and it comes back under its name." };
     case "owner_missing":
       return { text: `The user ${detail ? `${displayText(detail)}, ` : ""}to whom it belonged${detail ? "," : ""} is not on this server any more.` };
     case "old_backup":

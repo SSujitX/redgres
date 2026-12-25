@@ -5,8 +5,8 @@ import { displayText } from "../../text/displayText";
 
 type DropDatabaseDialogProps = DestructiveDialogState & {
   database: string;
-  /** Why no restore can bring it back, or empty. */
-  gone: string;
+  /** Why no restore can bring it back, empty when one can, or null when nobody knows. */
+  gone: string | null;
   /** The newest backup was downloaded, and the owner has to say that they have the file. */
   asksForFile: boolean;
   /** When that backup was made, or empty when this page does not know it. */
@@ -36,7 +36,7 @@ export default function DropDatabaseDialog({
       intro={
         <>
           This deletes <span className="identifier bidi-isolate">{displayText(database)}</span> and everything in it.{" "}
-          {gone || "For 30\u00a0days you can bring it back on the page Backups, without what was written since the last backup."}
+          {gone === "" ? "For 30\u00a0days you can bring it back on the page Backups, without what was written since the last backup." : gone}
         </>
       }
       nameLabel="Confirm database name"

@@ -422,7 +422,7 @@ It answers whether there is a backup, whether it can be restored, and whether th
 - **Beside the present database** comes first and is chosen. It makes a copy, and the window says its name. **In place of the present database** says for how long the application is away, what was written since the backup, and the name under which the present database is kept. A database that is not here has no choice: it gets its name, its user and its password back. The list says whether it was deleted or comes from another server.
 - Redis is restored as a whole, and the window says that this is every key of every project.
 - Where present data goes out of use, one line says what to do after a break-in: take a backup from before that day.
-- What the server would refuse stands in place of the password: no room, with both numbers; a failed restore test; a PostgreSQL that is too old or does not answer; three databases kept already. For a database without any backup the window says why: it is new, it could not be saved, or it was made without Redgres. A backup that was never tested can be restored, and the window says so.
+- What the server would refuse stands in place of the password: no room, with both numbers; a failed restore test; a PostgreSQL that is too old or does not answer; three earlier states of the database, or of Redis, kept already. For a database without any backup the window says why: it is new, it could not be saved, or it was made without Redgres. A backup that was never tested can be restored, and the window says so.
 
 ### Download and open a file
 

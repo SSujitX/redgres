@@ -43,7 +43,7 @@ export function BackupRunPanel({
   const made = backups.find(({ id }) => id === run.backup_id);
   if (runs(run)) {
     return (
-      <RunningPanel title="Backing up" step={stopping ? stops : backupStep(run, made)} startedAt={run.started_at} silentSince={silentSince}>
+      <RunningPanel title="Backing up" step={stopping ? stops : backupStep(run)} startedAt={run.started_at} silentSince={silentSince}>
         <p className="care-run-step">
           Your applications go on. You can close this page.
           {usualSeconds > 0 ? ` The last one took ${duration(usualSeconds * 1000)}.` : ""}
@@ -280,7 +280,7 @@ function FailedRestore({ run, go }: { run: RestoreRun; go: Go }) {
     );
   }
   const { text, way } = restoreReason(run.failed, run);
-  const inUse = run.action === "exchange" || run.way === "replace";
+  const inUse = (run.action === "exchange" || run.way === "replace") && run.failed !== "database_missing";
   return (
     <Ended
       kind="failed"

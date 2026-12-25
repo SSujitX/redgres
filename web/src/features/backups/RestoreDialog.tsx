@@ -4,7 +4,7 @@ import Choice from "../../components/Choice";
 import { displayText } from "../../text/displayText";
 import BackupDialog from "./BackupDialog";
 import { Name, WayButton, type Go } from "./BackupParts";
-import { choiceOf, freeName, isForeign, isToCome, lastOwn, momentIn, restoreReason, roomText, sentence, versionReason, whyMissing, type Reason } from "./backupText";
+import { choiceOf, freeName, isForeign, isToCome, lastThrough, momentIn, restoreReason, roomText, sentence, versionReason, whyMissing, type Reason } from "./backupText";
 import { runs } from "./useBackups";
 import { usePresent } from "./usePresent";
 
@@ -50,7 +50,7 @@ function whyNone(database: string, { backup, backups }: Backups): Reason {
   if (isForeign(database, backups)) {
     return restoreReason("not_allowed");
   }
-  const lacks = lastOwn(backups)?.missing.find(({ name }) => name === database);
+  const lacks = lastThrough(backups)?.missing.find(({ name }) => name === database);
   return lacks
     ? { text: `There is no backup of this database. ${sentence(whyMissing(lacks.reason))}`, way: "logs" }
     : { text: `There is no backup of this database yet. ${runs(backup) ? "One is being made." : "The next one runs tonight."}` };
@@ -116,11 +116,12 @@ export default function RestoreDialog({ now, start, csrf, go, onStarted, onStopB
     if (!postgres.ready) {
       return versionReason(postgres);
     }
-    if (database.restore) {
-      return restoreReason(database.restore);
-    }
+    // The server cannot read a dump of 1.3.0 that failed its test, and calls it damaged.
     if (database.test === "failed") {
       return { text: `The backup of ${displayText(database.name)} from ${momentIn(backup?.made_at ?? "")} did not pass its test. Choose another one.` };
+    }
+    if (database.restore) {
+      return restoreReason(database.restore);
     }
     if (room && database.size_bytes !== null && database.size_bytes > room.free_bytes) {
       return { text: `There is not enough room${way === "back" ? "" : " for a second copy"}: ${roomText(database.size_bytes, room.free_bytes)}`, way: "room" };

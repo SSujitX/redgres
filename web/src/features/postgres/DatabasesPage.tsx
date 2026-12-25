@@ -1074,9 +1074,10 @@ export default function DatabasesPage({
   const showDuplicate = !loadingDetails && rotationEligible(details);
   const showTruncate = !loadingDetails && details !== null;
   const showDrop = !loadingDetails && details !== null;
-  const noReturn = whyGone(selected ?? "", backups?.backups ?? []);
+  /** Not known without an answer about the backups. */
+  const noReturn = backups?.problem === "" ? whyGone(selected ?? "", backups) : null;
   /** The name of what a restore left behind says where it came from, but not that no application uses it. */
-  const keptAs = new Map((backups?.kept ?? []).map((one) => [one.name, keptWords(one)]));
+  const keptAs = new Map((backups?.kept ?? []).filter(({ what }) => what === "database").map((one) => [one.name, keptWords(one)]));
   const showRestore = !loadingDetails && details !== null && backups?.problem === "" && !keptAs.has(selected ?? "");
   /** The backup whose file the owner may have, which is enough to delete the database. */
   const fileOf = dropRefused?.fileOf || ((backups && takenWith(selected ?? "", backups)?.id) ?? "");
@@ -1460,7 +1461,12 @@ export default function DatabasesPage({
                         ) : showDrop ? (
                           <DangerRow
                             title="Delete this database"
-                            text={`${noReturn || "For 30 days you can bring it back on the page Backups."} Needs a backup from the last 24 hours that passed its restore test, and a copy of it outside this server. A download counts.`}
+                            text={[
+                              noReturn === "" ? "For 30 days you can bring it back on the page Backups." : noReturn,
+                              "Needs a backup from the last 24 hours that passed its restore test, and a copy of it outside this server. A download counts.",
+                            ]
+                              .filter(Boolean)
+                              .join(" ")}
                             label="Delete database"
                             allowed={permissions.state("postgres_drop") !== "server-off"}
                             disabled={dropDisabled}

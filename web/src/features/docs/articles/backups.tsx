@@ -260,7 +260,7 @@ export function Restore() {
       </p>
       <p>
         A kept database takes room, and no backup has it. Delete it when your application has worked well for some days. Three
-        can be kept for one database. Then the next restore is refused until you delete one.
+        can be kept for one database, and three for Redis. Then the next restore is refused until you delete one.
       </p>
       <H2>A database that was deleted</H2>
       <p>
@@ -412,9 +412,8 @@ export function MoveServer() {
       <p>What they write from now on would stay on the old server.</p>
       <H2>2. Download a backup</H2>
       <p>
-        On the old server open <Ui>Backups</Ui> and choose <Ui>Back up now</Ui>. As soon as the new backup stands in the
-        list, choose <Ui>Download</Ui>. You do not have to wait for its restore test. You need the password of the file
-        on the new server.
+        On the old server open <Ui>Backups</Ui> and choose <Ui>Back up now</Ui>. When its restore test is done, choose{" "}
+        <Ui>Download</Ui>. You need the password of the file on the new server.
       </p>
       <H2>3. Restore it on the new server</H2>
       <p>Install Redgres with the same version of PostgreSQL or a newer one. The new server must be empty.</p>
