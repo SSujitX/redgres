@@ -126,10 +126,11 @@
   border: 2px solid var(--faint);
 }
 
-/* As high as the lines that take their place. */
+/* Stands in a line of text, so the place is as high as the words that take it. */
 .backup-facts .loading-line {
+  display: inline-block;
   width: 62%;
-  margin-block: calc((1lh - 12px) / 2);
+  vertical-align: middle;
 }
 
 /* ----------------------------------------------- What was left behind */

@@ -204,7 +204,7 @@ test("the heading stands still on every page of the link, and no button is offer
     await expect(button).toBeVisible();
     const y = (await heading.boundingBox())!.y;
     // The wordmark is as large as on every other width.
-    expect((await page.locator(".brand-logo-login .brand-logo-image").boundingBox())!.width, `${width}`).toBe(132);
+    expect((await page.locator(".brand-logo-login .brand-logo-image:visible").boundingBox())!.width, `${width}`).toBe(132);
     await button.focus();
     await page.keyboard.press("Enter");
     await expect(page.getByRole("region", { name: "Choose your file" })).toBeVisible();
