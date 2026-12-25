@@ -27,6 +27,16 @@ const access = {
   your_address: "2001:db8:85a3:8d3:1319:8a2e:370:7348",
 };
 
+/** Without a key the page has no field to search in. */
+async function mockOneKey(page: Page) {
+  await page.route("**/api/v1/redis/keys**", (route) =>
+    route.fulfill({ json: { keys: [{ id: "1", name: "locale", printable: true, type: "string", ttl_ms: null, size_bytes: 64, length: 2, preview: "en" }], cursor: "" } }),
+  );
+  await page.route("**/api/v1/redis/keys/groups**", (route) =>
+    route.fulfill({ json: { prefix: "", groups: [], single: 1, scanned: 1, db_size: 1, complete: true } }),
+  );
+}
+
 async function mockLogs(page: Page) {
   await page.route("**/api/v1/logs", (route) =>
     route.fulfill({ json: { sources: [{ id: "redgres", available: true, origin: "redgres.service" }, { id: "postgres", available: true, origin: "postgresql.log" }] } }),
@@ -201,6 +211,7 @@ test("no field makes a phone zoom into the page", async ({ shellPage: page }) =>
     route.fulfill({ json: { terminal: { state: "ready", user: "root", host: "db1", wait_seconds: 0, session: null } } }),
   );
   await mockLogs(page);
+  await mockOneKey(page);
   const fields = "input:not([type=checkbox], [type=radio], [hidden]), select, textarea:not(.xterm-helper-textarea)";
   const seen: Record<string, number[]> = {};
   async function measure(name: string) {
@@ -256,12 +267,7 @@ test("links, choices, switches and search fields answer the pointer, and what is
   await answers(page.getByRole("button", { name: "Live stats" }), "text-decoration-color");
   await page.goto("/settings");
   await answers(page.getByRole("combobox", { name: "Audit log" }), "border-top-color");
-  await page.route("**/api/v1/redis/keys**", (route) =>
-    route.fulfill({ json: { keys: [{ id: "1", name: "locale", printable: true, type: "string", ttl_ms: null, size_bytes: 64, length: 2, preview: "en" }], cursor: "" } }),
-  );
-  await page.route("**/api/v1/redis/keys/groups**", (route) =>
-    route.fulfill({ json: { prefix: "", groups: [], single: 1, scanned: 1, db_size: 1, complete: true } }),
-  );
+  await mockOneKey(page);
   await page.goto("/redis/keys");
   await answers(page.getByRole("searchbox", { name: "Search keys" }), "border-top-color");
   await page.goto("/logs");
