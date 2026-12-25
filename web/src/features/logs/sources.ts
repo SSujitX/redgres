@@ -8,7 +8,7 @@ const groups: { title: string; sources: Record<string, SourceText> }[] = [
     title: "Redgres",
     sources: {
       redgres: { name: "Console", about: "This console and its API" },
-      backup: { name: "Backups", about: "Daily backups and their restore tests" },
+      backup: { name: "Backups", about: "Backups, their restore tests, and restores" },
       terminal: { name: "Terminal", about: "When a shell was opened, refused or ended" },
       tunnel: { name: "Cloudflare Tunnel", about: "The way from Cloudflare to this server" },
       certificates: { name: "Certificates", about: "Issue and renewal of certificates" },

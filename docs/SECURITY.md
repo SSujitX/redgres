@@ -201,6 +201,7 @@ What needs root is in separate units, so `redgres.service` gains nothing. The tw
 - `redgres-access.service` ([ADR-019](decisions/ADR-019-database-access-from-other-computers.md)) may write only the settings of PostgreSQL, PgBouncer and the firewall and the folder with its request, speaks to nobody but this server, and does not see passwords, keys or data.
 - `redgres-care.service` ([ADR-020](decisions/ADR-020-live-stats-and-server-care.md)) has little of the usual sandbox, because the scripts of packages run in it. What limits it is that it takes six actions and no command, name or path.
 - `redgres-backup.service` may write only `/var/lib/redgres` and `/var/lib/redgres-backup`, and restores its test copies in namespaces of their own.
+- `redgres-restore.service` ([ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md)) has the same sandbox, and may also write `/etc/redgres`: a restore of everything, which only root starts, writes the vault key there, and the settings of Redis when the backup needs the newer one. The account `redgres` can start both jobs as often as it likes, so their lines in the journal are limited to 200 in ten minutes.
 - `redgres-tls-issue.service` and `redgres-bootstrap-ufw-remove.service` run one fixed script each without a sandbox. They take names of hosts, or nothing.
 - `redgres-terminal.service` has no sandbox, because it is the login shell of root. What limits it is its own check of the owner password against a hash that only root can write, the lockout, and that it is off by default.
 

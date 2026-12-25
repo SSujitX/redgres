@@ -122,6 +122,12 @@ host() {
     redgres-logs-tidy.path redgres-access.path redgres-access.timer redgres-care.path redgres-care.timer systemd-journald@redgres; do
     [[ "$(systemctl is-active "${unit}")" == active ]] || bad+="${unit} $(systemctl is-active "${unit}"), "
   done
+  # Only with a version that takes the requests they wait for.
+  found=inactive
+  ! /opt/redgres/current/redgres help 2>&1 | grep -q 'backup restore-job' || found=active
+  for unit in redgres-backup.path redgres-restore.path; do
+    [[ "$(systemctl is-active "${unit}")" == "${found}" ]] || bad+="${unit} $(systemctl is-active "${unit}"), "
+  done
   is 'every unit is active' '' "${bad}"
   is 'the firewall is on' on "$(firewall_is_on)"
   is 'they start with the system' enabled "$(systemctl is-enabled redgres docker "${pg_boot}" pgbouncer "${firewall}" 2>&1 | sort -u)"

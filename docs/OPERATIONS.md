@@ -50,6 +50,17 @@ journalctl -u redgres-backup.service --no-pager     # steps and the reason for a
 systemctl stop redgres-backup.service               # cancel; earlier sets stay as they are
 ```
 
+The page **Backups** of the console asks for a backup or a restore, and root jobs do the work ([ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md)): `redgres-backup.path` and `redgres-restore.path` start them. `redgres-restore.service` also starts with the server and finishes or takes back a restore that was cut off.
+
+```bash
+journalctl -u redgres-restore.service -n 50 --no-pager   # what the last restore did
+cat /var/lib/redgres-backup/restore.json                 # the same for programs; without "ended_at" it is not done
+systemctl start redgres-restore.service                  # finish or take back a restore that was cut off
+systemctl disable --now redgres-backup.path redgres-restore.path   # the console cannot start one any more; updates respect that
+```
+
+While a restore runs, nothing installs, updates or restarts anything here: `upgrade.sh`, a rollback and the page **Updates and clean-up** say that a restore is running and change nothing. Wait until it is done, or end it on the page **Backups**.
+
 The settings are `REDGRES_BACKUP_*` in `/etc/redgres/redgres.env` ([CONFIGURATION.md](CONFIGURATION.md)). The next run reads changes by itself; restart `redgres` so that the console sees them too.
 
 | Failure code | Meaning and first step |
@@ -129,7 +140,9 @@ It does not fail either because a trigger or a timer does not start: one line in
 
 An update or rollback that was cut off, by a power failure or a killed process, leaves `/opt/redgres/.unfinished`. The next `upgrade.sh`, `update` or `rollback` sees it: when Redgres does not run, the release before comes back first, then the command goes on. When the new release runs, the update is finished. Nothing happens by itself at the start of the server, so run `upgrade.sh` again when the console does not come back.
 
-PostgreSQL/PgBouncer/extension packages are not part of an ordinary Redgres application update. Apply those only through a separately approved plan from [POSTGRESQL_PROVISIONING.md](POSTGRESQL_PROVISIONING.md), with exact package and extension release notes, database backups, preload/config diff, capacity review, maintenance window and restore evidence.
+A rollback to a version without the page **Backups** turns off its two path units and the restore job, and the next update turns them on again. The daily backup goes on. Databases that a restore kept stay in PostgreSQL, and `/var/lib/redgres-backup` stays as well, so the newer version knows them again. When the last restore was cut off, the rollback first has the job finish it. "The last restore was cut off and could not be finished" means that this did not work: the journal of `redgres-restore` has the reason, and after `systemctl start redgres-restore.service` the rollback can be tried again.
+
+PostgreSQL/PgBouncer/extension packages are not part of an ordinary Redgres application update. The one exception is on AlmaLinux: an update installs `postgresql17-contrib` or `postgresql18-contrib` when it is missing, in the version of the server that is there, because a backup whose databases use `pg_trgm` or another of these extensions could not come back without it. Apply those only through a separately approved plan from [POSTGRESQL_PROVISIONING.md](POSTGRESQL_PROVISIONING.md), with exact package and extension release notes, database backups, preload/config diff, capacity review, maintenance window and restore evidence.
 
 ## Updates and restarts of the server
 
@@ -139,7 +152,7 @@ The page **Updates and clean-up** of the console installs the updates of the sys
 - **What restarts PostgreSQL, PgBouncer or Redis is a choice of its own.** Those packages come last, so the databases are down for their installation only. When the packages do not restart their service themselves (`/usr/sbin/policy-rc.d`), the job does. Not offered here: a new major version of PostgreSQL, packages that are held (`apt-mark hold`, on AlmaLinux `dnf versionlock`), updates that would remove other packages, and updates that the system still rolls out in steps.
 - **Free up space** on **Live stats** does the same clean-up and can also give back the memory that holds copies of files. Nothing is lost by that, but databases read from the disk until the copies are back, so do not make a habit of it; a second time within ten minutes it is left out, and the rest is done all the same. Memory that programs use is not freed this way.
 - **No service is restarted because of a library.** The page names the services that still run the old version, and whether the server itself needs a restart.
-- **A restart of the server is refused in the first ten minutes after its start**, while packages are being installed, and while Redgres is being updated.
+- **A restart of the server is refused in the first ten minutes after its start**, while packages are being installed, while Redgres is being updated, and while a restore runs.
 
 ```bash
 systemctl list-timers redgres-care.timer                     # next look

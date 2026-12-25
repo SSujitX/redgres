@@ -133,7 +133,7 @@ redgres_clear_requests() {
         fi && printf "%s\n" "$1"
       }
       odd secrets -d
-      for name in tls-issue.request postgres-access.request server-care.request bootstrap-ufw-remove.requested log-limit secrets/cloudflared-tunnel-token; do
+      for name in tls-issue.request postgres-access.request server-care.request backup.request restore.request backup.stop bootstrap-ufw-remove.requested log-limit secrets/cloudflared-tunnel-token; do
         odd "${name}" -f
       done' redgres-clear "${dir}" </dev/null 2>/dev/null || true
   )

@@ -151,7 +151,7 @@ Then set `REDGRES_BACKUP_OFFHOST_COMMAND=/etc/redgres-offhost/copy` in `/etc/red
 - Only directories below `sets/` with a 32-hex name and a readable manifest of their own are pruned. Anything else is left alone. Symlinks are never followed.
 - Plan disk space for `REDGRES_BACKUP_KEEP` + 2 sets, plus one for each database that keeps failing or was deleted in the last 30 days, plus the restore test in `/var/tmp`.
 - The catalog directory must belong to `redgres` with mode 0700. The run creates it when missing and refuses it otherwise.
-- A full `uninstall.sh` removes `/var/lib/redgres` including all sets. Copy them away first.
+- A full `uninstall.sh` removes `/var/lib/redgres` including all sets. Download them in the console under **Backups**, or copy them away first.
 
 ## 7. SQLite capture
 

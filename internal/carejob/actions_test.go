@@ -2,6 +2,7 @@ package carejob
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"slices"
@@ -9,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/SSujitX/redgres/internal/backupwork"
 	"github.com/SSujitX/redgres/internal/servercare"
 )
 
@@ -365,6 +367,63 @@ func TestTunnelWithoutADomain(t *testing.T) {
 	delete(s.sys.files, tunnelToken)
 	if run := s.do(servercare.Request{Action: servercare.Restart, Service: servercare.ServiceTunnel}); run.Failed != servercare.FailedUnsupported || s.sys.did("systemctl restart") {
 		t.Errorf("%+v", run)
+	}
+}
+
+func TestNothingButALookWhileARestoreRuns(t *testing.T) {
+	const running, over = `{"id":"a","database":"\"ended_at\":","started_at":"2027-01-20T08:00:00Z","step":"restoring"}`,
+		`{"id":"a","started_at":"2027-01-20T08:00:00Z","ended_at":"2027-01-20T08:01:00Z"}`
+	for name, c := range map[string]struct {
+		record, state string
+		journal       bool
+		refused       bool
+	}{
+		"it runs":                                {running, "active", false, true},
+		"it begins again after a kill":           {running, "activating", true, true},
+		"it is over, and its job still runs":     {over, "active", false, false},
+		"it is over, and its job cleans up":      {over, "active", true, true},
+		"it was cut off, and its job gave it up": {running, "failed", true, false},
+		"there was none yet":                     {"", "inactive", false, false},
+	} {
+		for _, request := range []servercare.Request{
+			{Action: servercare.Update, Scope: servercare.AllUpdates},
+			{Action: servercare.Clean, Parts: []servercare.Part{servercare.PartImages}},
+			{Action: servercare.Restart, Service: servercare.ServiceRedis},
+			{Action: servercare.Reboot},
+			{Action: servercare.Upgrade, Version: "1.5.0"},
+			{Action: servercare.Check},
+		} {
+			s, plan := looked(t)
+			if request.Plan = ""; request.Action == servercare.Update || request.Action == servercare.Clean {
+				request.Plan = plan
+			}
+			if c.record != "" {
+				s.sys.files[backupwork.RestoreRunFile] = c.record
+			}
+			if c.journal {
+				s.sys.files[restoreJournal] = "{}"
+			}
+			answer, seen := s.sys.program, false
+			s.sys.program = func(ctx context.Context, out io.Writer, line string) error {
+				if strings.HasPrefix(line, "systemctl show") && strings.HasSuffix(line, " redgres-restore.service") {
+					// The restore job reads this record, so it has to be there already.
+					var run servercare.Run
+					seen = json.Unmarshal([]byte(s.sys.files[servercare.RunFile]), &run) == nil && run.Action == request.Action && run.EndedAt == nil
+					_, err := io.WriteString(out, "LoadState=loaded\nActiveState="+c.state+"\n")
+					return err
+				}
+				return answer(ctx, out, line)
+			}
+			s.sys.ran = nil
+			run := s.do(request)
+			refused := c.refused && request.Action != servercare.Check
+			if run.Failed == servercare.FailedRestore != refused || refused && !seen {
+				t.Errorf("%s, %s: failed %q, the record was there before: %v", name, request.Action, run.Failed, seen)
+			}
+			if refused && (s.sys.did("restart") || s.sys.did("reboot") || s.sys.did("upgrade.sh") || len(s.pkgs.installed) > 0) {
+				t.Errorf("%s, %s: it did something: %q", name, request.Action, s.sys.ran)
+			}
+		}
 	}
 }
 
