@@ -18,9 +18,18 @@ import (
 
 const ownerPassword = "owner-secret-15"
 
+// ownerHash costs little, because hundreds of tests sign in. internal/auth tests the real one.
+var ownerHash = sync.OnceValues(func() (string, error) {
+	return auth.HashWithParams(ownerPassword, auth.Params{Memory: 64, Time: 1, Parallelism: 1, SaltLen: 16, KeyLen: 32})
+})
+
 func seedOwner(t *testing.T, srv *Server) {
 	t.Helper()
-	if _, err := auth.CreateOrReplaceOwner(srv.db, "admin", ownerPassword, false); err != nil {
+	hash, err := ownerHash()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := auth.StoreOwner(srv.db, "admin", hash, false); err != nil {
 		t.Fatal(err)
 	}
 }

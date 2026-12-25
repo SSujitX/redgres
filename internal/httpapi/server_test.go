@@ -39,6 +39,10 @@ func testServerFS(t *testing.T, assets fs.FS) (*Server, string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
+	// Nobody pulls the plug here, and waiting for the disk took most of the time of the tests.
+	if _, err := db.Exec(`PRAGMA synchronous = OFF`); err != nil {
+		t.Fatal(err)
+	}
 	if err := database.Migrate(db, migrations.FS); err != nil {
 		t.Fatal(err)
 	}
