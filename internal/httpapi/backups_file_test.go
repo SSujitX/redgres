@@ -913,6 +913,35 @@ func TestAFileIsCompleteAfterACutAtItsEnd(t *testing.T) {
 	}
 }
 
+// The first page sent it, and everything of it came back.
+func TestTheSentFileGoesWhenEverythingIsBack(t *testing.T) {
+	f := newBackupsFixture(t)
+	incoming, moved := f.srv.backups.host.incoming, f.srv.backups.host.moved
+	id := f.arrived(fileName, []byte("0123"))
+	came := time.Now().Add(time.Minute)
+	missing := backupwork.Moved{Backup: setA, EndedAt: came, Databases: []backupwork.Outcome{{Name: "shop"}, {Name: "maps", Failed: backupwork.FailedExtension}}}
+	f.say(moved, missing)
+	if got := f.list().File; got == nil || got.ID != id {
+		t.Fatalf("a database is missing, and the file is %+v", got)
+	}
+	missing.Databases[1].Failed = ""
+	f.say(moved, missing)
+	if got := f.list().File; got != nil {
+		t.Fatalf("%+v", got)
+	}
+	if got := f.folder(incoming); len(got) != 0 {
+		t.Fatalf("incoming = %v", got)
+	}
+	// One that is sent later stays, also the same one.
+	missing.EndedAt = time.Now().Add(-time.Minute)
+	f.say(moved, missing)
+	id = f.arrived(fileName, []byte("0123"))
+	f.restart()
+	if got := f.list().File; got == nil || got.ID != id || got.State != fileComplete {
+		t.Fatalf("%+v", got)
+	}
+}
+
 func TestOldFilesAreCleared(t *testing.T) {
 	f := newBackupsFixture(t)
 	if got := f.opened(f.arrived(fileName, f.downloaded(testSet{id: setA, at: daysAgo(3)}))); got != nil {

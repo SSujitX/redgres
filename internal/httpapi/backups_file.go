@@ -120,6 +120,24 @@ const (
 // currentIncoming returns the file, or nil. After a restart it takes over what is
 // on the disk; the opening of a file does not go on. The caller holds incoming.mu.
 func (s *Server) currentIncoming() (*incomingFile, error) {
+	file, err := s.loadIncoming()
+	if err == nil && file != nil && !file.Opening && s.usedUp(file) {
+		return nil, s.forgetIncoming(file)
+	}
+	return file, err
+}
+
+// usedUp says that all of the file is on this server already: it was sent to the first
+// page, and everything came back. While a database is missing, the owner may open it.
+func (s *Server) usedUp(file *incomingFile) bool {
+	moved, _, err := readCareFile[backupwork.Moved](s.backups.host.moved, maxRunFile)
+	if err != nil || moved == nil || !file.At.Before(moved.EndedAt) {
+		return false // movedHere reports the error
+	}
+	return !slices.ContainsFunc(moved.Databases, func(one backupwork.Outcome) bool { return one.Failed != "" })
+}
+
+func (s *Server) loadIncoming() (*incomingFile, error) {
 	in := &s.backups.incoming
 	if in.loaded {
 		return in.file, nil
