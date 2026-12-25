@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { openFile, sendPiece, type FilePlace } from "../../api/backups";
 import { errorMessage, isAnswer, subscribeCsrf, type ApiResult } from "../../api/client";
+import { sendSetupPiece, type SetupFilePlace } from "../../api/setupFile";
 import { wrongOwnerPassword } from "../../components/DestructiveDialog";
 import { restoreReason, type Reason } from "./backupText";
 
@@ -31,6 +32,8 @@ type Job = {
   filePassword: string;
   ownerPassword: string;
   csrf: string;
+  /** Of the first page of a new server, which has no session. Its file is opened on the server, so nothing follows. */
+  key: string;
   controller: AbortController;
 };
 
@@ -67,14 +70,21 @@ class FileSender {
 
   /** `place` is what the server answered when it was told about the file. */
   send(place: FilePlace, file: File, filePassword: string, ownerPassword: string, csrf: string) {
+    this.begin(place, file, { filePassword, ownerPassword, csrf, key: "" });
+  }
+
+  /** The same for a new server, whose page has a key in place of a session. */
+  sendToNewServer(place: SetupFilePlace, file: File) {
+    this.begin(place, file, { filePassword: "", ownerPassword: "", csrf: "", key: place.key ?? "" });
+  }
+
+  private begin(place: FilePlace, file: File, secrets: Pick<Job, "filePassword" | "ownerPassword" | "csrf" | "key">) {
     this.forget();
     const job: Job = {
       id: place.id ?? "",
       file,
       pieceBytes: place.piece_bytes || usualPiece,
-      filePassword,
-      ownerPassword,
-      csrf,
+      ...secrets,
       controller: new AbortController(),
     };
     this.job = job;
@@ -126,7 +136,8 @@ class FileSender {
         return;
       }
       const begun = Date.now();
-      const result = await sendPiece(job.id, received, piece, job.csrf, signal).catch(() => null);
+      const answer = job.key ? sendSetupPiece(job.key, received, piece, signal) : sendPiece(job.id, received, piece, job.csrf, signal);
+      const result = await answer.catch(() => null);
       if (signal.aborted) {
         return;
       }
@@ -154,7 +165,11 @@ class FileSender {
         return;
       }
     }
-    await this.open(job, show);
+    if (job.key) {
+      this.end(null);
+    } else {
+      await this.open(job, show);
+    }
   }
 
   private async open(job: Job, show: (trouble: Sending["trouble"]) => void) {
