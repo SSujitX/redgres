@@ -127,6 +127,7 @@ The live tests in `./integration` skip without their variables, and accept addre
 | `REDGRES_TEST_PGBOUNCER_PORT` | the admin console of PgBouncer and its line in `/status` |
 | `REDGRES_TEST_TLS_POSTGRES_PORT`, `_CA`; `REDGRES_TEST_TLS_REDIS_URL_FILE` | TLS with a known and an unknown certificate |
 | `REDGRES_TEST_BACKUP_HOST=disposable` | `TestLiveBackupOfAHostileDatabase` in `internal/backupops`: a real backup with its restore test, after the owner of a database changed every default that could stop it. Root on a throwaway Ubuntu with PostgreSQL from apt.postgresql.org in the cluster of `/etc/redgres/tls-targets`, and the users `redgres` and `redgres-restore` |
+| `REDGRES_TEST_RESTORE_HOST=disposable` | `TestLiveRestore…` in `internal/backupops`: the job that brings a database back, with everything a database can have, under load through both ports, from hostile and altered dumps, with a full disk, and killed after each of its steps. Root on a throwaway server as for the backup, with PgBouncer in front, `redgres_admin` and the vault in place, `max_prepared_transactions` of 3 or more, and the data folder on a disk of its own that may be filled |
 
 Playwright (`web/e2e`, Chromium) answers the calls of the API itself, so it needs no server: every page at the documented sizes and at 200% zoom, keyboard and focus, dialogs, credentials that are not stored, and the workflows of data, settings, updates, terminal and domain. The one exception, against a real server, is under [Deployment tests](#deployment-tests).
 

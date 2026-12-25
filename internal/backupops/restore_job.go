@@ -236,7 +236,7 @@ func (j *restoreJob) act(ctx context.Context, req backupwork.Request) error {
 // lock waits until no other job works and nothing is installed. The lists of what is
 // kept can only be read then.
 func (j *restoreJob) lock(ctx context.Context) (release func(), err error) {
-	release, err = lockAs(ctx, backupwork.PrivateDir, restoreCommand, jobWait)
+	unlock, err := lockAs(ctx, backupwork.PrivateDir, restoreCommand, jobWait)
 	if err != nil {
 		var busy *busyError
 		if errors.As(err, &busy) {
@@ -244,32 +244,39 @@ func (j *restoreJob) lock(ctx context.Context) (release func(), err error) {
 		}
 		return nil, err
 	}
-	defer func() {
-		if err != nil {
-			release()
-		}
-	}()
+	if err = j.untilQuiet(ctx); err == nil {
+		err = j.readKept()
+	}
+	if err != nil {
+		unlock()
+		return nil, err
+	}
+	return unlock, nil
+}
+
+// untilQuiet waits for updates of the server and of Redgres that are under way.
+func (j *restoreJob) untilQuiet(ctx context.Context) error {
 	deadline := time.Now().Add(serverWait)
 	for _, path := range []string{careLock, releaseLock} {
 		for {
 			held, err := isLocked(path)
 			if err != nil {
-				return nil, err
+				return err
 			}
 			if !held {
 				break
 			}
 			if time.Now().After(deadline) {
-				return nil, failedf(backupwork.FailedBusy, "%s is still locked", path)
+				return failedf(backupwork.FailedBusy, "%s is still locked", path)
 			}
 			select {
 			case <-ctx.Done():
-				return nil, ctx.Err()
+				return ctx.Err()
 			case <-time.After(idlePoll):
 			}
 		}
 	}
-	return release, j.readKept()
+	return nil
 }
 
 func (j *restoreJob) readKept() error {
