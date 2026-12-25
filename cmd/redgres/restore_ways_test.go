@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io/fs"
@@ -776,11 +777,20 @@ func TestTheOptionsOfRestore(t *testing.T) {
 }
 
 func TestANameInACommandIsOneWord(t *testing.T) {
-	for name, want := range map[string]string{
-		"shop": "shop", "my shop": "'my shop'", "it's": `'it'\''s'`, "$(reboot)": "'$(reboot)'", "-x": "'-x'", "a\nb\\c'd": `$'a\x0ab\x5cc\x27d'`, "größe": `$'gr\xc3\xb6\xc3\x9fe'`, "a\x1b[2Jb": `$'a\x1b[2Jb'`,
+	screen := func(locale string) *termui.Screen {
+		env := map[string]string{"LANG": locale}
+		return termui.New(nil, &bytes.Buffer{}, func() (int, int) { return 80, 24 }, func(name string) string { return env[name] })
+	}
+	for _, tc := range []struct{ name, letters, plain string }{
+		{"shop", "shop", "shop"}, {"my shop", "'my shop'", "'my shop'"}, {"it's", `'it'\''s'`, `'it'\''s'`}, {"$(reboot)", "'$(reboot)'", "'$(reboot)'"}, {"-x", "'-x'", "'-x'"},
+		{"a\nb\\c'd", `$'a\x0ab\x5cc\x27d'`, `$'a\x0ab\x5cc\x27d'`}, {"a\x1b[2Jb", `$'a\x1b[2Jb'`, `$'a\x1b[2Jb'`}, {"a\u202eb", `$'a\xe2\x80\xaeb'`, `$'a\xe2\x80\xaeb'`},
+		{"größe", "'größe'", `$'gr\xc3\xb6\xc3\x9fe'`}, {"店", "'店'", `$'\xe5\xba\x97'`},
 	} {
-		if got := shellName(name); got != want {
-			t.Errorf("%q becomes %s, not %s", name, got, want)
+		if got := shellName(tc.name, screen("C.UTF-8").Shows); got != tc.letters {
+			t.Errorf("%q becomes %s, not %s", tc.name, got, tc.letters)
+		}
+		if got := shellName(tc.name, screen("C").Shows); got != tc.plain {
+			t.Errorf("where only ASCII is shown %q becomes %s, not %s", tc.name, got, tc.plain)
 		}
 	}
 }

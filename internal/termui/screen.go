@@ -96,6 +96,9 @@ func (s *Screen) Asks() bool { return s.Live() && s.keys != nil }
 // Types reports whether somebody can type here.
 func (s *Screen) Types() bool { return s.keys != nil }
 
+// Shows reports whether each letter of a text can be seen here as it is.
+func (s *Screen) Shows(text string) bool { return s.clean(text) == text }
+
 func (s *Screen) print(text string) { _, _ = io.WriteString(s.out, text) }
 
 func (s *Screen) measure() {

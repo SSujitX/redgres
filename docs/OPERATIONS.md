@@ -98,7 +98,7 @@ It asks for the password of the file, shows what is in it and what cannot come b
   printf '%s\n' "$file_password" "$account_password" | sudo /opt/redgres/current/redgres restore backup.age --yes
   ```
 
-The command ends with 0 when everything is back, with 1 when something is not or when it refuses, with 2 when it was typed wrong, and with 130 when you left it or changed nothing.
+The command ends with 0 when everything is back that it announced, with 1 when something else is missing or when it refuses, with 2 when it was typed wrong, and with 130 when you left it or changed nothing.
 
 ## Disk space
 

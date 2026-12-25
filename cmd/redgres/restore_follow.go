@@ -272,7 +272,8 @@ func (c *restoreCommand) end(ctx context.Context, run *backupwork.RestoreRun, sh
 	c.remarks(run)
 	if len(away) > 0 {
 		c.stayAway(ctx, shown.Plan, away, true)
-		c.screen.Fact("", "The opened files stay here until "+dayText(run.EndedAt.Add(backupwork.EverythingLife))+".")
+		c.screen.Blank()
+		c.screen.Text("The opened files stay here until " + dayText(run.EndedAt.Add(backupwork.EverythingLife)) + ".")
 		c.screen.Blank()
 	}
 	if len(shown.Only) == 0 {
@@ -372,7 +373,7 @@ func (c *restoreCommand) stayAway(ctx context.Context, plan backupwork.Plan, gro
 		if c.installing(ctx, plan, g) {
 			label = "Then add " + g.pick("it", "them")
 		}
-		c.screen.Copy(label, onlyCommand(g.names))
+		c.screen.Copy(label, c.onlyCommand(g.names))
 	}
 }
 
@@ -417,7 +418,7 @@ func (c *restoreCommand) endBadly(ctx context.Context, run *backupwork.RestoreRu
 	c.screen.Blank()
 	again := restoreAgain
 	if len(shown.Only) > 0 {
-		again = onlyCommand(shown.Only)
+		again = c.onlyCommand(shown.Only)
 	}
 	switch run.Failed {
 	case backupwork.FailedNotEmpty, backupwork.FailedNotAllowed:

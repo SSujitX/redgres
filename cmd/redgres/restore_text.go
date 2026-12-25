@@ -90,18 +90,16 @@ func listOf(names []string, count int) string {
 }
 
 // shellName makes one word of a command out of the name of a database, which can hold
-// anything.
-func shellName(name string) string {
+// anything. shows reports whether the terminal shows each letter of a text.
+func shellName(name string, shows func(string) bool) string {
 	plain := !strings.HasPrefix(name, "-")
-	printed := true
 	for _, r := range name {
 		plain = plain && (r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("._-", r))
-		printed = printed && r >= ' ' && r <= '~'
 	}
 	if plain {
 		return name
 	}
-	if printed {
+	if shows(name) {
 		return "'" + strings.ReplaceAll(name, "'", `'\''`) + "'"
 	}
 	var out strings.Builder
@@ -115,11 +113,11 @@ func shellName(name string) string {
 	return "$'" + out.String() + "'"
 }
 
-func onlyCommand(names []string) string {
+func (c *restoreCommand) onlyCommand(names []string) string {
 	command := restoreAgain
 	for _, name := range names {
 		// With the sign, so that a name such as -x is no option.
-		command += " --only=" + shellName(name)
+		command += " --only=" + shellName(name, c.screen.Shows)
 	}
 	return command
 }

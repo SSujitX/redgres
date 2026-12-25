@@ -237,7 +237,7 @@ func (c *restoreCommand) restore(ctx context.Context) error {
 	}
 	if c.file == "" && len(c.only) > 0 {
 		if contents == nil {
-			return &refused{"The opened files are not here any more. Name the file once more:", []string{restoreAgain + " FILE" + strings.TrimPrefix(onlyCommand(c.only), restoreAgain)}}
+			return &refused{"The opened files are not here any more. Name the file once more:", []string{restoreAgain + " FILE" + strings.TrimPrefix(c.onlyCommand(c.only), restoreAgain)}}
 		}
 		return c.bring(ctx, last)
 	}

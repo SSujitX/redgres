@@ -405,7 +405,8 @@ func TestEverythingComesBackInOneScreen(t *testing.T) {
   ! geo did not come back: it needs the extension postgis.
   Install it        sudo apt-get install postgresql-18-postgis-3
   Then add it       sudo /opt/redgres/current/redgres restore --only=geo
-                    The opened files stay here until {until}.
+
+  The opened files stay here until {until}.
 
   Still to do       domain, access from other computers, API keys
   Full log          journalctl -u redgres-restore.service
@@ -442,7 +443,8 @@ func TestEverythingComesBackInOneScreen(t *testing.T) {
   sudo apt-get install postgresql-18-postgis-3
   Then add it
   sudo /opt/redgres/current/redgres restore --only=geo
-                    The opened files stay here until {until}.
+
+  The opened files stay here until {until}.
 
   Still to do       domain, access from other computers,
                     API keys
@@ -484,9 +486,6 @@ func TestEverythingComesBackInOneScreen(t *testing.T) {
 			})
 			s.end(0)
 			until := dayText(end.Add(24 * time.Hour))
-			if cols == 60 {
-				until = strings.Replace(until, " 20", "\n                    20", 1)
-			}
 			s.shows(want.summary + strings.Replace(want.end, "{until}", until, 1))
 			s.secretFree()
 		})
