@@ -241,7 +241,7 @@ func TestWithoutATerminalThereAreOnlyPlainLines(t *testing.T) {
 	if _, err := s.Secret(t.Context(), "Password", nil); !errors.Is(err, ErrGone) {
 		t.Error("without a terminal a password was asked for:", err)
 	}
-	if _, err := s.Choose(t.Context(), "Restore", []Choice{{Text: "Restore now"}}); !errors.Is(err, ErrNoChoice) {
+	if _, err := s.Choose(t.Context(), "Restore", []Choice{{Text: "Restore now"}}, nil); !errors.Is(err, ErrNoChoice) {
 		t.Error("without a terminal a choice was asked for:", err)
 	}
 }
@@ -336,7 +336,7 @@ func TestAChoiceWithTheKeys(t *testing.T) {
 	} {
 		answer := make(chan int, 1)
 		go func() {
-			at, err := s.Choose(t.Context(), "Restore", choices)
+			at, err := s.Choose(t.Context(), "Restore", choices, nil)
 			if err != nil {
 				at = -1
 			}
@@ -369,7 +369,7 @@ func TestAQuestionFollowsTheWindow(t *testing.T) {
 	}()
 	waitFor(t, terminal, "what you type is not shown")
 	terminal.Resize(50, 24)
-	waitFor(t, terminal, "\n  Redgres restore                   Ubuntu 24.04\n\n  Password of the file:")
+	waitFor(t, terminal, "\n  Redgres restore                   Ubuntu 24.04\n\n  Password of the file (not shown):")
 	fmt.Fprint(keys, "a\r")
 	if got := <-answer; got != "a" {
 		t.Errorf("got %q", got)
@@ -384,7 +384,7 @@ func TestAQuestionEndsWithItsContextAndWithItsTerminal(t *testing.T) {
 	if _, err := s.Secret(ctx, "Password", nil); !errors.Is(err, context.Canceled) {
 		t.Error("a password is asked for after Ctrl+C:", err)
 	}
-	if _, err := s.Choose(ctx, "Restore", []Choice{{Text: "Restore now"}}); !errors.Is(err, context.Canceled) {
+	if _, err := s.Choose(ctx, "Restore", []Choice{{Text: "Restore now"}}, nil); !errors.Is(err, context.Canceled) {
 		t.Error("a choice is asked for after Ctrl+C:", err)
 	}
 	_ = keys.(io.Closer).Close()
@@ -400,7 +400,7 @@ func TestWhatWasTypedBeforeAQuestionIsNoAnswer(t *testing.T) {
 	time.Sleep(20 * time.Millisecond)
 	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
 	defer cancel()
-	if _, err := s.Choose(ctx, "Restore", []Choice{{Text: "Restore now"}}); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := s.Choose(ctx, "Restore", []Choice{{Text: "Restore now"}}, nil); !errors.Is(err, context.DeadlineExceeded) {
 		t.Error("an Enter from before began the restore:", err)
 	}
 }

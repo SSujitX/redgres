@@ -110,7 +110,6 @@ func (k *keyboard) escape() string {
 // Secret asks for a password and does not show it. said makes the lines above the
 // question, such as why it comes again, and can be nil.
 func (s *Screen) Secret(ctx context.Context, name string, said func() []string) (string, error) {
-	const hint = "what you type is not shown"
 	if s.keys == nil {
 		return "", ErrGone
 	}
@@ -121,8 +120,11 @@ func (s *Screen) Secret(ctx context.Context, name string, said func() []string) 
 			return
 		}
 		text := margin + s.Bold + s.cut(s.clean(name), s.cols-len(margin)-3) + s.Off
-		if len(margin)+cells(name)+cells(hint)+6 < s.cols {
-			text += s.Dim + " (" + hint + ")" + s.Off
+		for _, hint := range []string{" (what you type is not shown)", " (not shown)"} {
+			if len(margin)+cells(name)+cells(hint)+3 < s.cols {
+				text += s.Dim + hint + s.Off
+				break
+			}
 		}
 		s.print("\r" + text + ": " + clearBelow + unhide)
 	}
@@ -172,8 +174,8 @@ type Choice struct{ Text, Note string }
 var ErrNoChoice = errors.New("nothing can be chosen here")
 
 // Choose asks for one of several lines with the arrow keys, a number or Enter. The first
-// one is chosen at the start.
-func (s *Screen) Choose(ctx context.Context, name string, choices []Choice) (int, error) {
+// one is chosen at the start. said is as for Secret.
+func (s *Screen) Choose(ctx context.Context, name string, choices []Choice, said func() []string) (int, error) {
 	if !s.Asks() {
 		return 0, ErrNoChoice
 	}
@@ -183,7 +185,11 @@ func (s *Screen) Choose(ctx context.Context, name string, choices []Choice) (int
 		wide = max(wide, cells(choice.Text))
 	}
 	lines := func() []string {
-		lines := []string{margin + s.Bold + s.cut(s.clean(name), s.room()) + s.Off}
+		var lines []string
+		if said != nil {
+			lines = said()
+		}
+		lines = append(lines, margin+s.Bold+s.cut(s.clean(name), s.room())+s.Off)
 		for i, choice := range choices {
 			line := margin + margin
 			if i == at {

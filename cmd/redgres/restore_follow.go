@@ -1,0 +1,411 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"time"
+
+	"github.com/SSujitX/redgres/internal/backupops"
+	"github.com/SSujitX/redgres/internal/backupwork"
+	"github.com/SSujitX/redgres/internal/termui"
+)
+
+// followPause lies between two pictures. Tests make it shorter.
+var followPause = 100 * time.Millisecond
+
+const (
+	// So many pictures lie between two looks at the record.
+	readEvery = 5
+	lookEvery = 50 // whether the job is still there
+	// mostStarts is how often the command starts a job that has ended without an end of
+	// the restore, before it says so.
+	mostStarts = 6
+)
+
+// errGoesOn says that nobody looks any more. The restore goes on.
+var errGoesOn = errors.New("the restore goes on without this window")
+
+// The rows of the screen. They are in the order in which the job works.
+const (
+	rowPrepare = iota
+	rowPasswords
+	rowRedis
+	rowUsers
+	rowDatabases
+	rowAccount
+)
+
+// progress knows how far the restore was seen to be.
+type progress struct {
+	shown     shownRestore
+	at        int
+	passwords bool // the step for them was seen
+	removing  bool // it takes back what it has made
+}
+
+func (p *progress) see(run *backupwork.RestoreRun) {
+	if run == nil {
+		return
+	}
+	switch run.Step {
+	case backupwork.StepPasswords:
+		p.at, p.passwords = rowPasswords, true
+	case backupwork.StepRedis:
+		p.at = rowRedis // before the passwords, when Redis gets a newer series
+	case backupwork.StepUsers:
+		p.at = rowUsers
+	case backupwork.StepDatabases:
+		p.at = rowDatabases
+	case backupwork.StepRecords, backupwork.StepAccount:
+		p.at = rowAccount
+	case backupwork.StepCleaning:
+		p.removing = p.at != rowAccount
+	}
+}
+
+func (p *progress) rows(run *backupwork.RestoreRun) []termui.Step {
+	if p.removing {
+		return []termui.Step{{State: termui.Works, Name: "Removing what was made"}}
+	}
+	last := "Records"
+	if p.shown.Account != "" {
+		last = "Your account"
+	}
+	rows := []termui.Step{{Name: "Preparing"}, {Name: "Saved passwords"}, {Name: "Redis"}, {Name: "Users"}, {Name: "Databases"}, {Name: last}}
+	for i := range rows {
+		switch {
+		case i == p.at:
+			rows[i].State = termui.Works
+		case i < p.at && (i != rowPasswords || p.passwords || p.at > rowRedis):
+			rows[i].State = termui.Done
+		}
+	}
+	if run != nil {
+		p.note(rows, run)
+	}
+	if rows[rowPrepare].State == termui.Done {
+		rows[rowPrepare].Name = "Prepared"
+	}
+	if len(p.shown.Only) > 0 {
+		rows = []termui.Step{rows[rowPrepare], rows[rowDatabases]}
+	}
+	return rows
+}
+
+func (p *progress) note(rows []termui.Step, run *backupwork.RestoreRun) {
+	if keys := max(run.Keys, p.shown.Plan.RedisKeys); rows[rowRedis].State == termui.Done && keys > 0 {
+		rows[rowRedis].Note = countText(keys, "key")
+	}
+	users, databases := &rows[rowUsers], &rows[rowDatabases]
+	if users.State == termui.Done && p.shown.Plan.Users > 0 {
+		users.Note = numberText(int64(p.shown.Plan.Users))
+	}
+	if users.State == termui.Works && run.Total > 0 {
+		users.Note = ofText(run)
+	}
+	if databases.State == termui.Works && run.Total > 0 {
+		databases.Note = ofText(run)
+		if run.Name != "" {
+			databases.Note += ", " + run.Name
+		}
+	}
+	if databases.State == termui.Done {
+		back := len(run.Databases) - len(namesOf(finallyAbsent(run.Databases)))
+		databases.Note = numberText(int64(back))
+		if back < len(run.Databases) {
+			databases.Note += " of " + numberText(int64(len(run.Databases)))
+		}
+	}
+}
+
+// ofText is the one in work, of all.
+func ofText(run *backupwork.RestoreRun) string {
+	return numberText(int64(min(run.Done+1, run.Total))) + " of " + numberText(int64(run.Total))
+}
+
+// follow shows the restore until its end. Whatever happens here, the job goes on.
+func (c *restoreCommand) follow(ctx context.Context, shown shownRestore) error {
+	var run *backupwork.RestoreRun
+	p := progress{shown: shown}
+	began := time.Now()
+	var told, starts int
+	var before string // what the job was seen at
+	installing := false
+	for frame := 0; ; frame++ {
+		if frame%readEvery == 0 {
+			if now, err := backupops.ReadEverythingRun(c.server.record); err == nil && now != nil && now.ID == shown.ID {
+				run = now
+				began = run.StartedAt
+			}
+			if run != nil && run.EndedAt != nil {
+				c.screen.Draw(nil)
+				return c.end(ctx, run, shown)
+			}
+			p.see(run)
+		}
+		if frame%lookEvery == lookEvery-1 {
+			installing = p.at == rowPrepare && c.server.installing()
+			if at := seenAt(run); at != before {
+				before, starts = at, 0
+			}
+			if !c.server.works(ctx) && ctx.Err() == nil {
+				if starts++; starts > mostStarts {
+					c.screen.Draw(nil)
+					c.screen.Note(termui.Bad, "The restore does not go on by itself. The log says why:", "")
+					c.screen.Copy("", restoreJournal)
+					c.screen.Blank()
+					c.screen.Text("The same command tries it again:")
+					c.screen.Copy("", restoreAgain)
+					c.screen.Blank()
+					return errTold
+				}
+				_ = c.server.start(ctx)
+			}
+		}
+		rows := p.rows(run)
+		if c.screen.Live() {
+			c.screen.Draw(func() []string { return c.picture(rows, frame, installing, time.Since(began)) })
+		} else {
+			for told < len(rows) && rows[told].State == termui.Done && !p.removing {
+				c.screen.Fact(rows[told].Name, orDone(rows[told].Note))
+				told++
+			}
+		}
+		select {
+		case <-ctx.Done():
+			c.screen.Draw(nil)
+			c.goesOn()
+			return errGoesOn
+		case <-time.After(followPause):
+		}
+	}
+}
+
+func orDone(note string) string {
+	if note == "" {
+		return "done"
+	}
+	return note
+}
+
+func seenAt(run *backupwork.RestoreRun) string {
+	if run == nil {
+		return ""
+	}
+	return string(run.Step) + " " + ofText(run) + " " + run.Name
+}
+
+func (c *restoreCommand) picture(rows []termui.Step, frame int, installing bool, took time.Duration) []string {
+	hint := "You can close this window. The restore goes on."
+	if c.stop {
+		hint = "The restore ends, and what it has made is removed."
+	}
+	below := []string{"", c.screen.Hint(hint, timeText(took))}
+	if installing {
+		below = append(append([]string{""}, c.screen.Said(termui.Warn, "The installation still waits for your account in another window. Press Ctrl+C there, and the restore begins.")...), below...)
+	}
+	return c.screen.Steps(rows, frame, below...)
+}
+
+func (c *restoreCommand) goesOn() {
+	c.screen.Text("The restore goes on without this window. This shows it again:")
+	c.screen.Copy("", restoreAgain)
+	c.screen.Blank()
+	c.screen.Text("This ends it and removes what it has made:")
+	c.screen.Copy("", restoreAgain+" --stop")
+	c.screen.Blank()
+}
+
+/* ------------------------------------------------------------------ The end */
+
+// end says how it went, and what is left to do.
+func (c *restoreCommand) end(ctx context.Context, run *backupwork.RestoreRun, shown shownRestore) error {
+	took := timeText(run.EndedAt.Sub(run.StartedAt))
+	away := finallyAbsent(run.Databases)
+	defer c.screen.Blank()
+	if run.Failed != "" {
+		return c.endBadly(ctx, run, shown, away, took)
+	}
+	names := namesOf(away)
+	switch {
+	case len(shown.Only) == 0 && len(names) == 0:
+		c.screen.Note(termui.Good, "Everything is back", took)
+	case len(shown.Only) == 0:
+		c.screen.Note(termui.Good, "Everything is back, except "+listText(names), took)
+	default:
+		var back []string
+		for _, one := range run.Databases {
+			if one.Failed == "" {
+				back = append(back, one.Name)
+			}
+		}
+		if len(back) > 0 {
+			c.screen.Note(termui.Good, listText(back)+(absent{names: back}).pick(" is", " are")+" back", took)
+		}
+	}
+	c.screen.Blank()
+	if len(shown.Only) == 0 {
+		c.signIn(ctx, shown)
+		c.screen.Blank()
+	}
+	c.remarks(run)
+	if len(away) > 0 {
+		c.stayAway(ctx, shown.Plan, away, true)
+		c.screen.Fact("", "The opened files stay here until "+dayText(run.EndedAt.Add(backupwork.EverythingLife))+".")
+		c.screen.Blank()
+	}
+	if len(shown.Only) == 0 {
+		c.screen.Fact("Still to do", "domain, access from other computers, API keys")
+	}
+	c.screen.Copy("Full log", restoreJournal)
+	if slices.ContainsFunc(names, func(name string) bool { return !slices.Contains(shown.Skip, name) }) {
+		return errTold
+	}
+	return nil
+}
+
+// remarks are about what came back in another way than it was.
+func (c *restoreCommand) remarks(run *backupwork.RestoreRun) {
+	var renewed, left []string
+	for _, one := range run.Databases {
+		if one.Failed == "" && one.NewPassword {
+			renewed = append(renewed, one.Name)
+		}
+	}
+	for _, one := range run.LeftOut {
+		text := one.Kind + " " + one.Name
+		if one.Database != "" {
+			text += " in " + one.Database
+		}
+		left = append(left, text)
+	}
+	if len(renewed) > 0 {
+		c.screen.Note(termui.Warn, listText(renewed)+(absent{names: renewed}).pick(" has", " have")+" a new password. The console shows it, and your application needs it.", "")
+	}
+	if len(left) > 0 {
+		c.screen.Note(termui.Warn, "Left out, because a project does not have the rights for it: "+listText(left)+".", "")
+	}
+	if len(renewed) > 0 || len(left) > 0 {
+		c.screen.Blank()
+	}
+}
+
+// signIn shows the way into the console.
+func (c *restoreCommand) signIn(ctx context.Context, shown shownRestore) {
+	way, err := c.server.way()
+	owned := false
+	if err == nil {
+		owned, err = c.server.owned(ctx)
+	}
+	link := ""
+	// The link is as good as a password until the account exists.
+	if err == nil && !owned && c.screen.Live() {
+		link, err = c.server.link(ctx)
+	}
+	if err != nil || !owned && link == "" {
+		c.screen.Text("This command shows the link that creates your account:")
+		c.screen.Copy("", "sudo "+installedBinary+" setup-link")
+		return
+	}
+	if way.forwardOnly {
+		c.screen.Text("The console opens through SSH only. Run this on your own computer and leave it open:")
+		c.screen.Copy("", way.forward)
+		c.screen.Blank()
+	}
+	switch {
+	case !owned:
+		c.screen.Text("Create your account. The link works once, for the next 30 minutes:")
+		c.screen.Copy("", link)
+	case shown.Account != "":
+		c.screen.Text("Sign in with the name and password of your old server:")
+		c.screen.Copy("", way.origin)
+	default:
+		c.screen.Text("Sign in with your account:")
+		c.screen.Copy("", way.origin)
+	}
+}
+
+// stayAway says why databases are not here and which command brings them. was is true
+// after a restore, and false when it is only asked for.
+func (c *restoreCommand) stayAway(ctx context.Context, plan backupwork.Plan, groups []absent, was bool) {
+	for _, g := range groups {
+		text := " cannot come back yet: "
+		if was {
+			text = " did not come back: "
+		} else if !g.canCome() {
+			text = " cannot come back here: "
+		}
+		c.screen.Note(termui.Warn, listText(g.names)+text+g.why()+".", "")
+		if !g.canCome() {
+			continue
+		}
+		label := "Add " + g.pick("it", "them")
+		if c.installing(ctx, plan, g) {
+			label = "Then add " + g.pick("it", "them")
+		}
+		c.screen.Copy(label, onlyCommand(g.names))
+	}
+}
+
+// installing shows the command for a missing extension, when the package is known.
+func (c *restoreCommand) installing(ctx context.Context, plan backupwork.Plan, g absent) bool {
+	if g.failed != backupwork.FailedExtension || g.detail == "" {
+		return false
+	}
+	command := ""
+	_ = c.while("Looking for the package", noNote, func() error {
+		command = c.server.install(ctx, g.detail, majorOf(plan.Postgres.Here))
+		return nil
+	})
+	if command == "" {
+		return false
+	}
+	c.screen.Copy("Install it", "sudo "+command)
+	return true
+}
+
+func (c *restoreCommand) endBadly(ctx context.Context, run *backupwork.RestoreRun, shown shownRestore, away []absent, took string) error {
+	why := c.obstacle(run.Failed, run.Detail, run.NeedBytes, run.FreeBytes, shown.Plan).why()
+	stopped := run.Failed == backupwork.FailedStopped
+	switch {
+	case stopped:
+		c.screen.Note(termui.Bad, "The restore was stopped", took)
+	case len(away) > 0:
+		c.screen.Note(termui.Bad, "No database came back, so the restore stopped", took)
+		c.screen.Blank()
+		for _, g := range away {
+			c.screen.Note(termui.Warn, listText(g.names)+": "+g.why()+".", "")
+			c.installing(ctx, shown.Plan, g)
+		}
+	default:
+		c.screen.Note(termui.Bad, "The restore stopped", took)
+		c.screen.Blank()
+		c.screen.Text(why.text)
+		for _, command := range why.commands {
+			c.screen.Copy("", command)
+		}
+	}
+	c.screen.Blank()
+	again := restoreAgain
+	if len(shown.Only) > 0 {
+		again = onlyCommand(shown.Only)
+	}
+	switch run.Failed {
+	case backupwork.FailedNotEmpty, backupwork.FailedNotAllowed:
+		c.screen.Text("Nothing was changed.")
+	default:
+		text := "What it had made was removed, and this server is empty again. The same command starts it once more:"
+		if len(shown.Only) > 0 {
+			text = "What it had made was removed. The same command tries it again:"
+		}
+		c.screen.Text(text)
+		c.screen.Copy("", again)
+	}
+	c.screen.Blank()
+	c.screen.Copy("Full log", restoreJournal)
+	if stopped && c.stop {
+		return nil
+	}
+	return errTold
+}

@@ -70,16 +70,12 @@ func setupLink(args []string) error {
 		out = tty
 	}
 
-	token, hash, err := auth.NewSetupToken()
-	if err != nil {
-		return err
-	}
-	if err := storeSetupLink(context.Background(), path, hash); errors.Is(err, auth.ErrOwnerExists) {
+	link, err := newSetupLink(context.Background(), path, way)
+	if errors.Is(err, auth.ErrOwnerExists) {
 		return fmt.Errorf("there is an account already, so it needs no link. If its password is lost, this command makes a new one: sudo %s create-owner --generate --replace --sqlite-path %s", installedBinary, path)
 	} else if err != nil {
 		return err
 	}
-	link := way.origin + "/setup#" + token
 	if out == nil {
 		err = writeToPipe("link-fifo", *linkFifo, link)
 		if err == nil && way.forwardOnly {
@@ -92,6 +88,15 @@ func setupLink(args []string) error {
 		return fmt.Errorf("the link could not be shown. Run setup-link again; the new link replaces this one: %w", err)
 	}
 	return nil
+}
+
+// newSetupLink stores a new link and returns it. The one before opens nothing any more.
+func newSetupLink(ctx context.Context, path string, way setupWay) (string, error) {
+	token, hash, err := auth.NewSetupToken()
+	if err != nil {
+		return "", err
+	}
+	return way.origin + "/setup#" + token, storeSetupLink(ctx, path, hash)
 }
 
 func setupText(way setupWay, link string) string {

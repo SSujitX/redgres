@@ -1,7 +1,6 @@
 package termui
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -304,6 +303,14 @@ func (s *Screen) Hint(text, note string) string {
 	return margin + s.Dim + pad(text, s.room()-cells(note)) + note + s.Off
 }
 
+// Lines makes lines for Draw of a paragraph.
+func (s *Screen) Lines(text string) (lines []string) {
+	for _, line := range wrap(s.clean(text), s.room()) {
+		lines = append(lines, margin+line)
+	}
+	return lines
+}
+
 // Said makes lines for Draw of a paragraph with a mark.
 func (s *Screen) Said(mark Mark, text string) (lines []string) {
 	for i, line := range wrap(s.clean(text), s.room()-2) {
@@ -330,15 +337,5 @@ func (s *Screen) While(lines func(frame int) []string, work func() error) error 
 			return err
 		case <-tick.C:
 		}
-	}
-}
-
-// Pause waits for the next frame, or until ctx ends.
-func Pause(ctx context.Context) error {
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-time.After(frameTime):
-		return nil
 	}
 }
