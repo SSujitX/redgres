@@ -39,35 +39,6 @@ export function Step({
   );
 }
 
-export function Choice({
-  name,
-  value,
-  title,
-  about,
-  checked,
-  onChange,
-}: {
-  name: string;
-  value: string;
-  title: string;
-  about: string;
-  checked: boolean;
-  onChange: () => void;
-}) {
-  const aboutId = useId();
-  return (
-    <label className="choice">
-      <input type="radio" name={name} value={value} checked={checked} onChange={onChange} aria-describedby={aboutId} />
-      <span>
-        <span className="choice-title">{title}</span>
-        <span id={aboutId} className="choice-about" aria-hidden="true">
-          {about}
-        </span>
-      </span>
-    </label>
-  );
-}
-
 export function DomainEndpointField({
   endpoint,
   value,

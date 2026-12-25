@@ -6,10 +6,8 @@ import type { SectionId } from "../../nav";
 import { formatMinute } from "../../text/auditText";
 import { headingPlace } from "../docs/places";
 import { isBusy, runFailure, runFailureTitle, runNote, runResult, runStep, runTitle, startHelper, takesConsoleAway, type RunPlace } from "./careText";
-import { duration, stopwatch } from "./words";
-
-/** After this the owner should not only wait. */
-const longSilence = 300_000;
+import RunningPanel from "./RunningPanel";
+import { duration } from "./words";
 
 type RunPanelProps = {
   run: CareRun;
@@ -104,38 +102,16 @@ export default function RunPanel({
 }
 
 function Running({ run, silentSince }: { run: CareRun; silentSince: number }) {
-  const [now, setNow] = useState(Date.now);
-  /** Known here from the start. After a reload it is what the server wrote down. */
-  const [seenAt] = useState(Date.now);
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
-  const began = run.started_at ? Date.parse(run.started_at) : seenAt;
-  const away = silentSince > 0;
-  const step = !away
-    ? runStep(run)
-    : now - silentSince > longSilence
-      ? "The server has been silent for five minutes. If it stays away, look at it over SSH or in the panel of your hosting company."
-      : takesConsoleAway(run)
-        ? "The console is away, as expected. This page waits and comes back by itself."
-        : "The server does not answer right now. This page keeps asking.";
   return (
-    <section className="care-run care-run-on" aria-label="What the server does now">
-      <p className="care-run-title">
-        <Icon name="spinner" size={18} className="spinner" />
-        {runTitle(run)}
-        {/* Changes every second, so it is for the eyes only. */}
-        <span className="care-run-time" aria-hidden="true">
-          {stopwatch(now - began)}
-        </span>
-      </p>
-      <p className="care-run-step" role="status">
-        <span className="visually-hidden">{runTitle(run)}. </span>
-        {step}
-      </p>
-      {run.waiting || away ? null : <Output run={run} />}
-    </section>
+    <RunningPanel
+      title={runTitle(run)}
+      step={runStep(run)}
+      startedAt={run.started_at}
+      silentSince={silentSince}
+      silentStep={takesConsoleAway(run) ? "The console is away, as expected. This page waits and comes back by itself." : undefined}
+    >
+      {run.waiting || silentSince > 0 ? null : <Output run={run} />}
+    </RunningPanel>
   );
 }
 

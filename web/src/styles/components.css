@@ -621,7 +621,7 @@ label {
   margin-bottom: 10px;
 }
 
-.field-stack > input:has(+ :is(.field-hint, .field-problem)) {
+.field-stack > :is(input, .password-row):has(+ :is(.field-hint, .field-problem)) {
   margin-bottom: 0;
 }
 
@@ -689,6 +689,65 @@ label {
 @media (pointer: coarse) {
   .command-checklist label {
     min-height: 44px;
+  }
+}
+
+/* One of a few ways, each with what it means. Beside each other where there is room. */
+.choice-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+  gap: var(--space-3);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.choice {
+  display: flex;
+  gap: var(--space-3);
+  padding: 14px 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-surface);
+  cursor: pointer;
+  font-weight: 400;
+  transition:
+    border-color var(--motion-fast) ease,
+    box-shadow var(--motion-fast) ease;
+}
+
+.choice input {
+  margin-top: 3px;
+}
+
+.choice-title {
+  display: block;
+  font-weight: 600;
+}
+
+.choice-about {
+  display: block;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.choice:has(input:checked) {
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+
+.choice:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.choice input:focus-visible {
+  outline: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .choice:hover:not(:has(input:checked)) {
+    border-color: var(--faint);
   }
 }
 
@@ -860,6 +919,12 @@ label {
 }
 
 /* ------------------------------------------------------- Service rows */
+
+.service-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
 
 .service-row {
   display: flex;
