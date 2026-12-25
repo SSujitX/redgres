@@ -102,7 +102,7 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `AccessMark` | Whether other computers may connect, in the same words in Settings and Security overview |
 | `.access-facts` | Three facts side by side between hairlines, for one state of the server. They stand below each other on phones |
 | `.backup-facts` | The same three places, each with a mark whose shape also changes: a dot for good, a ring in amber for old, a full diamond for failed, a grey ring for not known yet |
-| `.backup-row` | One backup: when, what, size and restore test in columns, and three places for its buttons, so that a missing one leaves its own empty. Under 1180px the buttons take a second line, on phones each value has its label |
+| `.backup-row` | One backup: when, what, size and restore test in columns, and three places for its buttons, so that a missing one leaves its own empty. Under 1280px the buttons take a second line, on phones each value has its label |
 | `.backup-kept` | A sentence with its buttons at the right edge, for what a restore left behind and what can come back |
 | `.terminal-frame`, `.terminal-bar` | The one frame of the terminal page. It holds the question for the password, the shell and every state between, so nothing jumps when the state changes |
 | `LockoutText` | What went wrong and, after too many attempts, the countdown, as one message. Sign-in, setup, Terminal and, through `Dialog`, Change password |

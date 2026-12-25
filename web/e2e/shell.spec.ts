@@ -7,6 +7,7 @@
  */
 import type { Locator, Page } from "@playwright/test";
 import { CSRF_CANARY, linesOf, test, expect } from "./e2e-fixtures";
+import { backup, calmBackups } from "./backups-data";
 import { calmHistory, calmStats } from "./server-data";
 
 // ---------------------------------------------------------------------------
@@ -18,7 +19,7 @@ const pages = [
   "Overview",
   "Databases", "Security overview", "pgAdmin",
   "Keys", "ACL users", "Permission presets", "Redis Insight",
-  "Live stats", "Health and backups", "Updates and clean-up", "Logs", "Audit", "Terminal", "Domain & Network",
+  "Live stats", "Backups", "Updates and clean-up", "Logs", "Audit", "Terminal", "Domain & Network",
   "API and MCP", "Settings", "Documentation",
 ];
 
@@ -219,7 +220,7 @@ test.describe("responsive navigation", () => {
   });
 
   test("the status stays in the top bar, with its word at every width", async ({ shellPage }) => {
-    const topbarHealth = shellPage.locator("header").getByRole("button", { name: "Health: Healthy. Open Health and backups" });
+    const topbarHealth = shellPage.locator("header").getByRole("button", { name: "Health: Healthy. Open Overview" });
     const word = topbarHealth.getByText("Healthy");
     await expect(shellPage.locator(".app-sidebar").getByText("Healthy")).toHaveCount(0);
 
@@ -319,7 +320,7 @@ test("the word of the health fits beside everything in the bar, and each state h
           });
     });
     await page.goto("/audit");
-    const button = page.getByRole("button", { name: /Open Health and backups$/ });
+    const button = page.getByRole("button", { name: /Open Overview$/ });
     await expect(button).toHaveText({ ok: "Healthy", unavailable: "Degraded", silent: "No answer", asked: "Checking" }[state]!);
     shapes.push(
       await button.locator(".health-mark").evaluate((mark) => {
@@ -593,9 +594,9 @@ test.describe("page navigation", () => {
     await nav.getByRole("link", { name: "Audit" }).click();
     await expect(context).toHaveText("Audit");
 
-    // Navigate to Health and backups. The browser tab has the names of the menu.
-    await nav.getByRole("link", { name: "Health and backups" }).click();
-    await expect(shellPage).toHaveTitle("Server \u00b7 Health and backups \u2014 Redgres");
+    // Navigate to Backups. The browser tab has the names of the menu.
+    await nav.getByRole("link", { name: "Backups" }).click();
+    await expect(shellPage).toHaveTitle("Server \u00b7 Backups \u2014 Redgres");
 
     // Navigate to the tools
     await nav.getByRole("link", { name: "pgAdmin" }).click();
@@ -873,9 +874,10 @@ test.describe("page navigation", () => {
   });
 
   test("every page ends at the same right edge", async ({ shellPage }) => {
+    await shellPage.route("**/api/v1/backups", (route) => route.fulfill({ json: calmBackups }));
     for (const width of [1280, 1920]) {
       await shellPage.setViewportSize({ width, height: 1000 });
-      for (const [path, line] of [["/audit", ".audit-grid-wrap"], ["/settings", ".setting-rows > li"], ["/docs", ".docs-group"], ["/system", ".service-row"]]) {
+      for (const [path, line] of [["/audit", ".audit-grid-wrap"], ["/settings", ".setting-rows > li"], ["/docs", ".docs-group"], ["/backups", ".backup-list"]]) {
         await shellPage.goto(path);
         await expect(shellPage.locator(line).first()).toBeVisible();
         const gap = await shellPage.locator(line).first().evaluate((node) => {
@@ -1007,21 +1009,17 @@ test.describe("page navigation", () => {
   });
 
   test("a time and its UTC stay on one line", async ({ shellPage }) => {
-    await shellPage.route("**/api/v1/backup", (route) =>
-      route.fulfill({
-        json: {
-          configured: true,
-          last_backup: { completed_at: "2026-08-24T02:15:09Z", database_count: 5, size_bytes: 1024 },
-          last_restore_test: { completed_at: "2026-08-20T03:15:09Z", outcome: "succeeded" },
-          off_host: { configured: true, completed: true, copied_at: "2026-08-24T02:25:09Z" },
-        },
-      }),
+    await shellPage.route("**/api/v1/backups", (route) =>
+      route.fulfill({ json: { ...calmBackups, backups: [backup(1, "2024-08-24T02:15:09Z", { by: "owner", databases: [] })] } }),
     );
     await shellPage.setViewportSize({ width: 768, height: 1024 });
-    await shellPage.goto("/system");
-    const first = shellPage.locator(".backup-facts .when").first();
+    await shellPage.goto("/backups");
+    const first = shellPage.locator(".backup-made h3").first();
     await expect(first).toBeVisible();
-    expect(await linesOf(first)).toEqual(["24 Aug 2026,", "02:15:09\u00A0UTC"]);
+    await first.evaluate((heading) => (heading.style.width = "12ch"));
+    const lines = await linesOf(first);
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toMatch(/02:15\u00A0UTC$/);
   });
 
   test("reload keeps the page and Back returns to the previous one", async ({ shellPage }) => {

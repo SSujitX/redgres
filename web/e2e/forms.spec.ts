@@ -376,7 +376,7 @@ test.describe("in the colours of the system", () => {
               },
             }),
       );
-      await page.goto("/system");
+      await page.goto("/audit");
       await expect(page.locator(".topbar-health")).not.toContainText("Checking");
       shapes.push(await look(mark));
     }

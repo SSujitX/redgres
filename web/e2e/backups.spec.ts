@@ -1,0 +1,328 @@
+import type { Locator, Page } from "@playwright/test";
+import { backup, backupRun, backups, backupsNow, keptCopy, keptDatabase, keptRedis, mockBackups, restored, restoreRun } from "./backups-data";
+import { test, expect } from "./e2e-fixtures";
+
+const sizes = [
+  { width: 360, height: 800 },
+  // A window of 1280 by 800 at 200%.
+  { width: 640, height: 400 },
+  { width: 768, height: 1024 },
+  { width: 1180, height: 800 },
+  { width: 1280, height: 800 },
+  { width: 1600, height: 1000 },
+];
+
+const password = "a password only for the server";
+const all = [keptDatabase, keptCopy, keptRedis];
+const pageWidth = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth);
+const boxes = (items: Locator) =>
+  items.evaluateAll((list) =>
+    list.map((item) => item.getBoundingClientRect()).map(({ left, right, top, bottom }) => ({ left, right, top, bottom }) as Record<string, number>),
+  );
+/** How many different places these stand at, to half a pixel. */
+const places = async (items: Locator, side: "left" | "right" | "top" | "bottom") =>
+  new Set((await boxes(items)).map((box) => Math.round(box[side] * 2) / 2)).size;
+
+/** Where the words themselves begin, whatever box they stand in. */
+const wordTops = (items: Locator) =>
+  items.evaluateAll((list) => [
+    ...new Set(
+      list.map((item) => {
+        const words = document.createRange();
+        words.selectNodeContents(item);
+        return Math.round(words.getBoundingClientRect().top);
+      }),
+    ),
+  ]);
+
+const row = (page: Page, when: string) => page.locator(".backup-list > li").filter({ hasText: when });
+const now = (page: Page) => page.getByRole("region", { name: "What the server does now" });
+
+test.beforeEach(async ({ page }) => {
+  await page.clock.install({ time: new Date(backupsNow) });
+});
+
+for (const theme of ["light", "dark"] as const) {
+  test(`the page lines up and never scrolls sideways, ${theme}`, async ({ shellPage: page }) => {
+    await mockBackups(page, { kept: all, restore: restored });
+    await page.emulateMedia({ colorScheme: theme });
+    for (const size of sizes) {
+      const label = `${size.width}`;
+      await page.setViewportSize(size);
+      await page.goto("/backups");
+      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+      await expect(page.locator(".backup-list > li")).toHaveCount(backups.length);
+      expect(await pageWidth(page), label).toBeLessThanOrEqual(size.width);
+      // The parts of the page begin and end on two lines.
+      const parts = page.locator(".care-run, .backup-facts, .backup-kept, .backup-list");
+      expect([await places(parts, "left"), await places(parts, "right")], label).toEqual([1, 1]);
+      // Each button has one place in every row, also where another one is missing.
+      for (const name of ["restore", "download", "delete"]) {
+        expect(await places(page.locator(`.backup-act-${name}`), "left"), `${name} at ${label}`).toBe(1);
+      }
+      const facts = page.locator(".backup-facts > div");
+      expect(await places(facts, size.width < 768 ? "left" : "top"), label).toBe(1);
+      // What belongs to one backup stands on one line.
+      if (size.width >= 768) {
+        for (const item of await page.locator(".backup-list > li").all()) {
+          expect(await wordTops(item.locator("h3, .metric > span:last-child")), label).toHaveLength(1);
+        }
+      }
+      // The words of the last button end where the line above them does.
+      if (size.width >= 768) {
+        const end = await row(page, "Today").evaluate((item) => {
+          const words = document.createRange();
+          words.selectNodeContents(item.querySelector(".backup-act-delete")!);
+          return item.getBoundingClientRect().right - words.getBoundingClientRect().right;
+        });
+        expect(end, label).toBeCloseTo(0, 0);
+      }
+    }
+  });
+}
+
+test.describe("on a phone", () => {
+  test.use({ hasTouch: true, viewport: { width: 360, height: 800 } });
+
+  test("every button is large enough to press", async ({ shellPage: page }) => {
+    await mockBackups(page, { kept: all });
+    await page.goto("/backups");
+    await expect(page.locator(".backup-list > li")).toHaveCount(backups.length);
+    for (const button of await page.locator("main button:not(.link-button)").all()) {
+      expect((await button.boundingBox())!.height, (await button.textContent()) ?? "").toBeGreaterThanOrEqual(44);
+    }
+  });
+});
+
+test("a database is restored with the keyboard alone", async ({ shellPage: page }) => {
+  const server = await mockBackups(page);
+  await page.goto("/backups");
+  const opener = row(page, "Yesterday, 16:20").getByRole("button", { name: /^Restore/ });
+  await opener.focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Restore from a backup" });
+  await expect(dialog.getByLabel("What", { exact: true })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(opener).toBeFocused();
+
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByLabel("What", { exact: true })).toBeFocused();
+  await page.keyboard.type("storefront");
+  await page.keyboard.press("Tab");
+  await expect(dialog.getByLabel("From", { exact: true })).toBeFocused();
+  await expect(dialog.getByLabel("From", { exact: true })).toHaveValue(backups[1].id);
+  await page.keyboard.press("Tab");
+  await expect(dialog.getByRole("radio", { name: "Beside the present database" })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(dialog.getByRole("radio", { name: "In place of the present database" })).toBeChecked();
+  await page.keyboard.press("Tab");
+  await expect(dialog.getByLabel("Your Redgres password")).toBeFocused();
+  await page.keyboard.type(password);
+  await page.keyboard.press("Enter");
+  await expect(dialog).toHaveCount(0);
+  expect(server.sent).toEqual([
+    { method: "POST", path: "/restore", body: { backup_id: backups[1].id, what: "database", database: "storefront", way: "replace", owner_password: password } },
+  ]);
+  await expect(now(page)).toContainText("Restoring storefront");
+  await expect(now(page)).toBeInViewport({ ratio: 1 });
+
+  // The service restarts meanwhile, and the page goes on by itself.
+  server.away = true;
+  await page.clock.runFor(12_000);
+  await expect(now(page)).toContainText("The server does not answer right now");
+  server.away = false;
+  server.body.restore = { ...restoreRun, id: "0".repeat(30) + "32", step: "exchanging", can_stop: false };
+  await page.clock.runFor(4_000);
+  await expect(now(page).getByRole("status")).toContainText("Exchanging the databases. Your application is away for some seconds.");
+  server.body.kept = [keptDatabase];
+  server.body.restore = { ...server.body.restore, running: false, started_at: "2026-12-25T14:11:02Z", ended_at: "2026-12-25T14:11:15Z", kept_name: keptDatabase.name };
+  await page.clock.runFor(2_000);
+  await expect(page.getByRole("region", { name: "What happened last" })).toContainText("storefront is back as it was today, 02:41 UTC.");
+  // It is there after a reload as well, with the way back.
+  await page.reload();
+  await expect(page.getByRole("region", { name: "What happened last" })).toContainText("storefront is back");
+  await page.getByRole("button", { name: "Undo the restore of storefront" }).click();
+  await expect(page.getByRole("dialog", { name: "Undo this restore?" })).toBeVisible();
+});
+
+for (const size of sizes) {
+  test(`every window fits ${size.width} by ${size.height}, with its button in reach`, async ({ shellPage: page }) => {
+    await mockBackups(page, { kept: all, backup: backupRun });
+    const windows: [string, () => Promise<unknown>][] = [
+      ["Restore from a backup", async () => {
+        await page.getByRole("button", { name: /^Restore from the backup of today/ }).click();
+        await page.getByRole("dialog").getByLabel("What", { exact: true }).selectOption("database storefront");
+      }],
+      ["Download this backup?", () => page.getByRole("button", { name: /^Download the backup of today/ }).click()],
+      ["Open a backup file", () => page.getByRole("button", { name: "Open a file" }).click()],
+      ["Undo this restore?", () => page.getByRole("button", { name: "Undo the restore of storefront" }).click()],
+      ["Delete the kept database?", () => page.getByRole("button", { name: `Delete ${keptDatabase.name}` }).click()],
+    ];
+    await page.setViewportSize(size);
+    await page.goto("/backups");
+    for (const [title, open] of windows) {
+      await open();
+      const dialog = page.getByRole("dialog", { name: title });
+      await expect(dialog, title).toBeVisible();
+      expect(await dialog.evaluate((box) => box.scrollWidth - box.clientWidth), title).toBeLessThanOrEqual(0);
+      const fields = dialog.locator("input:not([type=radio]), select");
+      // Every field begins and ends where the others do.
+      expect([await places(fields, "left"), await places(fields, "right")], title).toEqual([1, 1]);
+      await dialog.getByLabel("Your Redgres password").fill(password);
+      const buttons = dialog.locator(".form-buttons > button");
+      await buttons.last().scrollIntoViewIfNeeded();
+      await expect(buttons.last(), title).toBeInViewport({ ratio: 1 });
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      await expect(dialog).toHaveCount(0);
+    }
+  });
+}
+
+test("a backup is taken away with one press, and the page learns from the server that it arrived", async ({ shellPage: page }) => {
+  const server = await mockBackups(page, { downloaded: null });
+  const name = "redgres-db1-2026-12-25.age";
+  server.answer = () => ({ json: { ticket: "one-use", name, size_bytes: 1_289_000_000 } });
+  await page.route("**/api/v1/backups/download/one-use", (route) =>
+    route.fulfill({ body: "age-encryption.org/v1", headers: { "Content-Type": "application/octet-stream", "Content-Disposition": `attachment; filename="${name}"` } }),
+  );
+  await page.goto("/backups");
+  await page.getByRole("button", { name: "Download the newest" }).click();
+  const dialog = page.getByRole("dialog", { name: "Download this backup?" });
+  const field = dialog.getByLabel("Password for the file");
+  await expect(field).toBeFocused();
+  await expect(dialog.getByRole("button", { name: "Download" })).toBeDisabled();
+  await page.keyboard.type("correct horse battery");
+  await expect(field).toHaveAttribute("type", "password");
+  await dialog.getByRole("button", { name: "Show password" }).click();
+  await expect(field).toHaveAttribute("type", "text");
+  await dialog.getByLabel("Your Redgres password").fill(password);
+  const arrived = page.waitForEvent("download");
+  await page.keyboard.press("Enter");
+  expect((await arrived).suggestedFilename()).toBe(name);
+  expect(server.sent).toEqual([
+    { method: "POST", path: `/${backups[0].id}/download`, body: { file_password: "correct horse battery", owner_password: password } },
+  ]);
+  expect(new URL(page.url()).pathname).toBe("/backups");
+  await expect(page.getByText(`Your browser saves ${name}`)).toBeVisible();
+  await expect(page.getByText("The file was sent completely.")).toHaveCount(0);
+  server.body.downloaded = { backup_id: backups[0].id, at: "2026-12-25T14:12:00Z" };
+  await page.clock.runFor(4_000);
+  await expect(page.getByText("The file was sent completely.")).toBeVisible();
+  // Neither password is kept where the browser keeps things.
+  expect(await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, history.state, document.cookie]))).not.toMatch(/correct horse|only for the server/);
+});
+
+test("a file comes back in pieces, through a lost connection and a reload", async ({ shellPage: page }) => {
+  const server = await mockBackups(page);
+  const file = { name: "redgres-db1-2026-12-14.age", mimeType: "application/octet-stream", buffer: Buffer.from("0123456789".repeat(3)) };
+  const place = { id: "f".repeat(32), received_bytes: 0, piece_bytes: 12 };
+  let lose = 1;
+  server.answer = (path, method) => {
+    if (method === "PUT") {
+      const offset = Number(new URL(path, "http://x").searchParams.get("offset"));
+      if (offset === 12 && lose > 0) {
+        lose -= 1;
+        return { status: 502, body: "" };
+      }
+      place.received_bytes = Math.min(offset + 12, 30);
+      return { json: { received_bytes: place.received_bytes } };
+    }
+    return path === "/file" ? { json: place } : { status: 202, json: {} };
+  };
+  await page.goto("/backups");
+  const choose = async () => {
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("File", { exact: true }).setInputFiles(file);
+    await dialog.getByLabel("Password of the file").fill("correct horse battery");
+    await dialog.getByLabel("Your Redgres password").fill(password);
+    await page.keyboard.press("Enter");
+    await expect(dialog).toHaveCount(0);
+  };
+  await page.getByRole("button", { name: "Open a file" }).click();
+  await choose();
+  await expect(page.getByText("The connection was lost. This goes on by itself when it is back.")).toBeVisible();
+  expect(server.sent.map(({ method, path, body }) => [method, path.split("offset=")[1], body])).toEqual([
+    ["POST", undefined, { name: file.name, size_bytes: 30 }],
+    ["PUT", "0", 12],
+    ["PUT", "12", 12],
+  ]);
+
+  // The owner loads the page again. The server still has the first piece.
+  server.sent.length = 0;
+  server.body.file = { id: place.id, name: file.name, size_bytes: 30, received_bytes: 12, state: "sending", done_bytes: 0, failed: "", need_bytes: 0, free_bytes: 0 };
+  page.once("dialog", (question) => void question.accept());
+  await page.reload();
+  await page.getByRole("button", { name: "Choose the file" }).click();
+  await choose();
+  await expect.poll(() => server.sent.map(({ method, path }) => `${method} ${path.replace(place.id, "ID")}`)).toEqual([
+    "POST /file",
+    "PUT /file/ID?offset=12",
+    "PUT /file/ID?offset=24",
+    "POST /file/ID/open",
+  ]);
+  server.body.file = null;
+  server.body.backups = [...backups, backup(9, "2026-12-14T14:05:00Z", { by: "file", server: "db1", until: "2027-01-01T14:11:00Z", file_bytes: null })];
+  await page.clock.runFor(3_000);
+  await expect(page.getByText(/^The file is good: 12 databases and Redis from db1/)).toBeVisible();
+});
+
+test("the databases lead to what can come back", async ({ shellPage: page }) => {
+  const server = await mockBackups(page, { kept: [keptDatabase, keptCopy] });
+  await page.route("**/api/v1/postgres/databases", (route) =>
+    route.fulfill({
+      json: {
+        databases: ["storefront", keptDatabase.name, keptCopy.name].map((name) => ({ name, owner: "app", connection_count: 0, size: "8 MB" })),
+        truncated: false,
+      },
+    }),
+  );
+  for (const size of sizes) {
+    await page.setViewportSize(size);
+    await page.goto("/postgres");
+    await expect(page.locator(".browse-row").filter({ hasText: keptDatabase.name })).toContainText("kept from before the restore");
+    await expect(page.locator(".browse-row").filter({ hasText: keptCopy.name })).toContainText("copy from a backup");
+    expect(await pageWidth(page), `${size.width}`).toBeLessThanOrEqual(size.width);
+  }
+  await page.getByRole("button", { name: "Deleted one by mistake?" }).click();
+  const dialog = page.getByRole("dialog", { name: "Restore from a backup" });
+  await expect(dialog.getByLabel("What", { exact: true })).toHaveValue("database shop_old");
+  await dialog.getByLabel("Your Redgres password").fill(password);
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/backups$/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Backups");
+  expect(server.sent).toEqual([
+    { method: "POST", path: "/restore", body: { backup_id: backups[4].id, what: "database", database: "shop_old", way: "back", owner_password: password } },
+  ]);
+});
+
+test("Overview speaks of backups only when something is wrong, and the health mark leads to it", async ({ shellPage: page }) => {
+  let status: object = { configured: true, last_run: { outcome: "succeeded" }, last_backup: { completed_at: "2026-12-25T02:41:07Z", failed_databases: [] } };
+  await mockBackups(page);
+  await page.route("**/api/v1/backup", (route) => route.fulfill({ json: status }));
+  await page.goto("/system");
+  await expect(page).toHaveURL(/\/backups$/);
+  await page.getByRole("button", { name: "Health: Healthy. Open Overview" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Overview");
+  await expect(page.getByLabel("Redis: Reachable")).toBeVisible();
+  await expect(page.getByRole("main").getByText(/backup/i)).toHaveCount(0);
+  status = { ...status, last_backup: { completed_at: "2026-12-22T14:00:00Z", failed_databases: [] } };
+  await page.getByRole("button", { name: "Refresh" }).click();
+  await expect(page.getByText(/^No backup for 3 days\./)).toBeVisible();
+  await page.getByRole("main").getByRole("button", { name: "Backups" }).click();
+  await expect(page).toHaveURL(/\/backups$/);
+});
+
+test("the marks have shapes of their own when the system draws the colours", async ({ shellPage: page }) => {
+  await page.emulateMedia({ forcedColors: "active" });
+  await mockBackups(page, { backups: [backups[2]] });
+  await page.goto("/backups");
+  await expect(page.locator(".backup-facts > .backup-bad")).toHaveCount(1);
+  const shape = (selector: string) =>
+    page.locator(selector).first().evaluate((node) => {
+      const { borderRadius, transform, borderTopWidth } = getComputedStyle(node, "::before");
+      return [borderRadius, transform === "none" ? "straight" : "turned", borderTopWidth].join(" ");
+    });
+  const shapes = [await shape(".backup-facts > .backup-bad"), await shape(".backup-facts > .backup-old")];
+  expect(new Set(shapes).size).toBe(2);
+});

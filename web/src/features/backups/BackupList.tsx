@@ -55,7 +55,7 @@ export default function BackupList({ backups, onlyDownload, waits, onRestore, on
                 <span className="backup-label">Restore test</span>
                 <span className={marks[mark]}>{text}</span>
               </p>
-              <div className="backup-actions">
+              <div className={onlyDownload ? "backup-actions backup-actions-one" : "backup-actions"}>
                 {onlyDownload ? null : (
                   <Act words="Restore" about={`Restore from the backup of ${at}`} waits={waits.restore} onPress={(from) => onRestore(backup, from)} />
                 )}

@@ -234,8 +234,8 @@
   justify-self: end;
 }
 
-.backup-act-restore {
-  grid-column: 1;
+.backup-actions-one {
+  grid-template-columns: auto;
 }
 
 .backup-act-download {
@@ -244,6 +244,10 @@
 
 .backup-act-delete {
   grid-column: 3;
+}
+
+.backup-actions-one > .backup-act-download {
+  grid-column: 1;
 }
 
 .backup-notes {

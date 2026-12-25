@@ -8,14 +8,13 @@ const sizes = [
   { width: 1600, height: 1000 },
 ];
 
-const disk = (page: Page) => page.getByRole("region", { name: "Disk space" });
 const records = (page: Page) => page.getByRole("region", { name: "Logs and records" });
 const logs = (page: Page) => page.getByRole("combobox", { name: "Server logs" });
 const audit = (page: Page) => page.getByRole("combobox", { name: "Audit log" });
 
 /** Keeps what it is told, and refuses less without the right password. */
-async function mockStorage(page: Page, change: Partial<typeof STORAGE_BODY> = {}) {
-  const state = { ...structuredClone(STORAGE_BODY), ...change };
+async function mockStorage(page: Page) {
+  const state = structuredClone(STORAGE_BODY);
   const puts: unknown[] = [];
   await page.route("**/api/v1/storage", (route) => route.fulfill({ json: state }));
   await page.route("**/api/v1/storage/*", (route) => {
@@ -32,23 +31,15 @@ async function mockStorage(page: Page, change: Partial<typeof STORAGE_BODY> = {}
   return puts;
 }
 
-test.describe("disk space", () => {
+test.describe("space for logs and records", () => {
   for (const theme of ["light", "dark"] as const) {
     test(`lines up and never scrolls sideways, ${theme}`, async ({ shellPage: page }) => {
-      await mockStorage(page, { disk: { ...STORAGE_BODY.disk, free_bytes: STORAGE_BODY.disk.total_bytes * 0.06 } });
+      await mockStorage(page);
       await page.emulateMedia({ colorScheme: theme });
       for (const size of sizes) {
         await page.setViewportSize(size);
-        await page.goto("/system");
-        await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-        await expect(disk(page).getByRole("alert")).toBeVisible();
-        expect(await page.evaluate(() => document.documentElement.scrollWidth), `${size.width}`).toBeLessThanOrEqual(size.width);
-        const ends = await disk(page).evaluate((element) =>
-          [".storage-disk", ".storage-bar"].map((selector) => element.querySelector(selector)?.getBoundingClientRect().right),
-        );
-        expect(ends[0]).toBe(ends[1]);
-
         await page.goto("/settings");
+        await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
         await expect(logs(page)).toHaveValue("1024");
         expect(await page.evaluate(() => document.documentElement.scrollWidth), `${size.width}`).toBeLessThanOrEqual(size.width);
         const boxes = await records(page)
@@ -99,18 +90,11 @@ test.describe("disk space", () => {
     ]);
   });
 
-  test("leads from a full disk to what helps", async ({ shellPage: page }) => {
-    await mockStorage(page, { disk: { ...STORAGE_BODY.disk, free_bytes: 0 } });
-    await page.goto("/system");
-    await disk(page).getByRole("button", { name: "What to do" }).click();
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("What is kept, and for how long");
-    await expect(page.getByRole("heading", { level: 2, name: "If the disk is full" })).toBeInViewport();
-  });
-
-  test("leads to the limit of the logs", async ({ shellPage: page }) => {
+  test("is changed from Live stats, where the disk is", async ({ shellPage: page }) => {
     await mockStorage(page);
-    await page.goto("/system");
-    await disk(page).getByRole("button", { name: "Change the limit" }).click();
+    await page.goto("/stats");
+    await expect(page.getByText(/^Server logs may take up to 1\sGB of it\./)).toBeVisible();
+    await page.getByRole("button", { name: "Change the limit" }).click();
     await expect(page.getByRole("heading", { name: "Logs and records" })).toBeFocused();
     await expect(logs(page)).toBeInViewport();
   });

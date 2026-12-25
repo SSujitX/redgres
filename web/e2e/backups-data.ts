@@ -1,4 +1,5 @@
 /** Answers of GET /api/v1/backups for the tests, as docs/API.md describes them. All of it is seen at one moment. */
+import type { Page } from "@playwright/test";
 import type { Backup, BackupRun, Backups, Kept, RestoreRun } from "../src/api/backups";
 
 export const backupsNow = "2026-12-25T14:11:00Z";
@@ -193,3 +194,33 @@ export const databaseList = Object.keys(sizes).map((name, index) => ({
   connection_count: (index * 7) % 5,
   size: `${Math.round(sizes[name] / MIB)} MB`,
 }));
+
+export type BackupsMock = {
+  /** What GET answers. A test changes it, as the server does. */
+  body: typeof calmBackups;
+  /** Nothing answers, as while the service restarts. */
+  away: boolean;
+  /** What was sent, the pieces of a file with their size in place of a body. */
+  sent: { method: string; path: string; body: unknown }[];
+  answer: (path: string, method: string) => object;
+};
+
+/** The server with its backups. The clock of the page has to stand at `backupsNow`. */
+export async function mockBackups(page: Page, change: Partial<typeof calmBackups> = {}): Promise<BackupsMock> {
+  const mock: BackupsMock = { body: { ...calmBackups, ...change }, away: false, sent: [], answer: () => ({ status: 202, json: { id: id(50) } }) };
+  await page.route(/\/api\/v1\/backups(\/[^?]*)?(\?.*)?$/, (route) => {
+    const request = route.request();
+    if (mock.away) {
+      return route.abort("connectionrefused");
+    }
+    if (request.method() === "GET") {
+      return route.fulfill({ json: mock.body });
+    }
+    const path = request.url().split("/api/v1/backups")[1];
+    const sent = request.method() === "PUT" ? (request.postDataBuffer()?.length ?? 0) : request.postDataJSON();
+    mock.sent.push({ method: request.method(), path, body: sent });
+    return route.fulfill(mock.answer(path, request.method()));
+  });
+  await page.route("**/api/v1/postgres/databases", (route) => route.fulfill({ json: { databases: databaseList, truncated: false } }));
+  return mock;
+}
