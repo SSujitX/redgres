@@ -29,10 +29,14 @@ export function dropRefusal(error: ApiErrorBody["error"], foreign: boolean): Dro
   if (fields?.reason === "confirm_file") {
     return { text: "The last backup was downloaded. Say below that you have its file.", leads: false, fileOf: fields.backup_id ?? "" };
   }
+  if (foreign && fields?.reason) {
+    return { text: "This database was made without Redgres, so no download has it. Delete it on the server itself.", leads: false, fileOf: "" };
+  }
   if (fields?.reason === "not_downloaded") {
-    return foreign
-      ? { text: "This database was made without Redgres, so no download has it. Delete it on the server itself.", leads: false, fileOf: "" }
-      : { text: "The last backup has not left this server yet. Download it first.", leads: true, fileOf: "" };
+    return { text: "The last backup has not left this server yet. Download it first.", leads: true, fileOf: "" };
+  }
+  if (fields?.reason === "no_download") {
+    return { text: "The last backup cannot be downloaded. Make a new one first.", leads: true, fileOf: "" };
   }
   const text = refusals[message] ?? (/\bbackup\b/i.test(message) ? message : "");
   return text ? { text, leads: true, fileOf: "" } : null;

@@ -237,6 +237,8 @@ const (
 	FailedMissing     = "backup_missing"    // the backup, or this database in it
 	FailedDamaged     = "backup_damaged"    // with Detail PostgreSQL did not accept that part of it
 	FailedNotAllowed  = "not_allowed"       // not a database that was made with Redgres
+	FailedNoDatabase  = "database_missing"  // Beside or Replace, and the present one is not there any more
+	FailedNoOwner     = "owner_missing"     // the role in Detail, to which a kept one belonged, is gone
 	FailedName        = "name_taken"        // Back, and a database has this name again
 	FailedTooMany     = "too_many_kept"     // MaxKept
 	FailedExtension   = "extension_missing" // Detail names it

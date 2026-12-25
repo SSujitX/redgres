@@ -702,7 +702,7 @@ func TestLiveRestoreBringsADeletedDatabaseBack(t *testing.T) {
 	}
 	wantRun(t, h.do(restoreOf(id, "shop", backupwork.Back)), backupwork.FailedName)
 	drop(true)
-	wantRun(t, h.do(restoreOf(id, "shop", backupwork.Beside)), backupwork.FailedMissing)
+	wantRun(t, h.do(restoreOf(id, "shop", backupwork.Beside)), backupwork.FailedNoDatabase)
 	fromFile := restoreOf(h.open(id), "shop", backupwork.Back)
 	wantRun(t, h.do(fromFile), backupwork.FailedMissing) // it is not in the catalog
 	wantRun(t, h.do(restoreOf(old, "shop", backupwork.Back)), backupwork.FailedUnsupported)
@@ -1050,6 +1050,18 @@ func TestLiveRestoreRefusesAndSurvivesTheUnusual(t *testing.T) {
 			t.Errorf("%s rows in the one that has another name", n)
 		}
 		wantRun(t, h.do(request(backupwork.Forget, func(r *backupwork.Request) { r.Kept = k[2].ID })), "")
+	})
+	t.Run("one whose user is gone", func(t *testing.T) {
+		h.project("hollow", "app_hollow", "hollow-pass")
+		wantRun(t, h.do(restoreOf(h.backup(true), "hollow", backupwork.Replace)), "")
+		h.sql("postgres", `DROP DATABASE hollow WITH (FORCE); DROP ROLE app_hollow`)
+		k := h.kept()
+		run := h.do(request(backupwork.Exchange, func(r *backupwork.Request) { r.Kept = k[0].ID }))
+		wantRun(t, run, backupwork.FailedNoOwner)
+		if run.Detail != "app_hollow" || len(h.kept()) != 1 {
+			t.Errorf("%+v", run)
+		}
+		wantRun(t, h.do(request(backupwork.Forget, func(r *backupwork.Request) { r.Kept = k[0].ID })), "")
 	})
 	t.Run("without an inventory", func(t *testing.T) {
 		run := h.do(restoreOf(h.backup(false), "shop", backupwork.Beside))

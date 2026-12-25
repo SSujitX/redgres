@@ -757,7 +757,7 @@ func TestAFileDoesNotPassForABackupThatIsHere(t *testing.T) {
 		if list := f.list().Backups; len(list) != 1 || list[0].By != backupwork.ByTimer || !list[0].NewestGood || len(f.folder(f.srv.backups.host.opened)) != 0 {
 			t.Fatalf("%s: %+v", what, list)
 		}
-		if at, err := f.srv.downloadOf(setA, "storefront"); err != nil || at.IsZero() {
+		if at, _, err := f.srv.downloadOf(setA, "storefront"); err != nil || at.IsZero() {
 			t.Fatalf("%s: the download of the owner does not count: %v", what, err)
 		}
 	}

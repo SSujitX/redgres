@@ -54,9 +54,11 @@ const (
 // before the job does.
 var whyRefused = map[string]string{
 	backupwork.FailedMissing:    "This backup, or this part of it, is not there any more",
-	backupwork.FailedNotAllowed: "This database cannot be restored in this way",
+	backupwork.FailedDamaged:    "This backup cannot be read. Choose another one.",
+	backupwork.FailedNotAllowed: "This was not made with Redgres, so Redgres does not restore it",
+	backupwork.FailedNoDatabase: "This database is not here any more. Look at the list again first.",
 	backupwork.FailedName:       "There is a database with this name",
-	backupwork.FailedTooMany:    "Three databases of earlier restores are still there. Delete one of them first.",
+	backupwork.FailedTooMany:    "Three earlier states are still kept. Delete one of them first.",
 	backupwork.FailedOldServer:  "PostgreSQL has to be updated before anything is restored",
 	backupwork.FailedPostgres:   "PostgreSQL does not answer. Try again later.",
 	backupwork.FailedKept:       "This is not there any more",
@@ -307,7 +309,9 @@ func (s *Server) whyNoRestore(ctx context.Context, from *storedBackup, request b
 		case from.redisFile == "":
 			return backupwork.FailedMissing
 		case from.isShut(from.redisFile):
-			return backupwork.FailedNotAllowed
+			return backupwork.FailedDamaged
+		case keptOf(s.keptList(), backupwork.WhatRedis, "") >= backupwork.MaxKept:
+			return backupwork.FailedTooMany
 		}
 		return ""
 	}
@@ -329,7 +333,7 @@ func (s *Server) whyNoRestore(ctx context.Context, from *storedBackup, request b
 	case request.Way == backupwork.Back && there:
 		return backupwork.FailedName
 	case request.Way != backupwork.Back && !there:
-		return backupwork.FailedNotAllowed
+		return backupwork.FailedNoDatabase
 	}
 	return whyNotRestored(from, request.Database, *live, s.keptList())
 }
@@ -385,7 +389,7 @@ func (s *Server) askAboutKept(w http.ResponseWriter, r *http.Request, action bac
 		s.writeRefused(w, r, backupwork.FailedKept)
 		return
 	}
-	target, meta := keptRedisName, map[string]any{}
+	target, meta := keptRedisName, map[string]any{"state": string(kept[at].State)}
 	if kept[at].What != backupwork.WhatRedis {
 		target = kept[at].Name
 		say(meta, "of", kept[at].Of)

@@ -93,6 +93,7 @@ type restoreJobBody struct {
 	FreeBytes   int64              `json:"free_bytes"`
 	Name        string             `json:"name"`
 	KeptName    string             `json:"kept_name"`
+	KeptState   string             `json:"kept_state"`
 	Keys        int64              `json:"keys"`
 	NewPassword bool               `json:"new_password"`
 	LeftOut     []backupwork.Left  `json:"left_out"`
@@ -394,6 +395,7 @@ func (b *restoreJobBody) aboutKept(ask *jobAsked) {
 	if ask != nil && ask.id == b.ID {
 		name = ask.target
 		b.Database, _ = ask.meta["of"].(string)
+		b.KeptState, _ = ask.meta["state"].(string)
 		if b.Action == "delete" {
 			b.KeptName = name
 		}
@@ -476,16 +478,16 @@ func whyNotRestored(b *storedBackup, name string, live postgresadmin.Projects, k
 	case !there && !b.described():
 		return oldBackup
 	case b.database(name) != nil && b.isShut(b.database(name).file):
-		return notOnThisServer
-	case there && keptOf(kept, name) >= backupwork.MaxKept:
+		return backupwork.FailedDamaged
+	case there && keptOf(kept, backupwork.WhatDatabase, name) >= backupwork.MaxKept:
 		return backupwork.FailedTooMany
 	}
 	return ""
 }
 
-func keptOf(kept []backupwork.Kept, database string) (n int) {
+func keptOf(kept []backupwork.Kept, what backupwork.What, of string) (n int) {
 	for _, one := range kept {
-		if one.What == backupwork.WhatDatabase && one.Of == database {
+		if one.What == what && one.Of == of {
 			n++
 		}
 	}
@@ -494,18 +496,20 @@ func keptOf(kept []backupwork.Kept, database string) (n int) {
 
 // downloadOf is when a backup was sent to the owner completely, or zero. It is also
 // zero when its file does not hold the database: one that somebody made without
-// Redgres is in the backup, but not in the file.
-func (s *Server) downloadOf(id, database string) (time.Time, error) {
+// Redgres is in the backup, but not in the file. can is false when this backup has no
+// file to download, as one from before 1.4.0.
+func (s *Server) downloadOf(id, database string) (_ time.Time, can bool, _ error) {
 	one := findBackup(s.storedBackups(nil, false, time.Now()), id)
+	can = one != nil && len(one.contents) > 0 && len(one.shut) == 0
 	if one == nil || !slices.ContainsFunc(one.contents, func(f backupwork.File) bool { return f.Database == database }) {
-		return time.Time{}, nil
+		return time.Time{}, can, nil
 	}
 	var at int64
 	err := s.db.QueryRow(`SELECT finished_at FROM backup_downloads WHERE backup = ?`, id).Scan(&at)
 	if errors.Is(err, sql.ErrNoRows) {
-		return time.Time{}, nil
+		return time.Time{}, can, nil
 	}
-	return time.Unix(at, 0), err
+	return time.Unix(at, 0), can, err
 }
 
 func lastDownload(db *sql.DB) (*downloadedItem, error) {

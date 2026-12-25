@@ -5,6 +5,7 @@ import { interceptShellAPIs } from "./e2e-fixtures";
 
 export const token = "Abc-_123".padEnd(43, "x");
 const GIB = 1024 ** 3;
+const requestId = "0".repeat(32);
 
 export const databases = ["analytics", "billing", "blog", "crm", "forum", "inventory", "mail_queue", "newsletter", "notes", "storefront", "tickets", "wiki"];
 
@@ -71,7 +72,7 @@ async function answer(server: NewServer, route: Route) {
     }
     server.key = `${server.begun.length}`.padStart(43, "k");
     const { name, size, received } = server.file;
-    return route.fulfill({ json: { id: "f".repeat(32), key: server.key, name, size_bytes: size, received_bytes: received, piece_bytes: 1_024 } });
+    return route.fulfill({ json: { id: "f".repeat(32), key: server.key, name, size_bytes: size, received_bytes: received, piece_bytes: 1_024, request_id: requestId } });
   }
   if (request.headers()["x-redgres-upload"] !== server.key) {
     return route.fulfill(failure(403, "setup_link_invalid", "This page cannot go on with the file. Open the setup link again."));
@@ -81,7 +82,7 @@ async function answer(server: NewServer, route: Route) {
     const offset = Number(new URL(request.url()).searchParams.get("offset"));
     server.pieces.push(offset);
     file.received = offset + (request.postDataBuffer()?.length ?? 0);
-    return route.fulfill({ json: { received_bytes: file.received } });
+    return route.fulfill({ json: { received_bytes: file.received, request_id: requestId } });
   }
   server.asked += 1;
   const state: SetupFile = {
@@ -95,7 +96,7 @@ async function answer(server: NewServer, route: Route) {
     databases: [],
     account: false,
   };
-  return route.fulfill({ json: { ...state, ...server.restore } });
+  return route.fulfill({ json: { ...state, ...server.restore, request_id: requestId } });
 }
 
 /** Opens the link and takes the way of the file. */

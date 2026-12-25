@@ -6,8 +6,8 @@ export type SetupFilePlace = FilePlace & { key?: string; name?: string; size_byt
 
 /** What the server says about the file of a new server, and about the restore that root starts with it. */
 export type SetupFile = {
-  /** `complete` waits for its password, which is typed on the server. */
-  state: "sending" | "complete" | "restoring" | "done" | "failed";
+  /** `complete` waits for its password, which is typed on the server. `opening`: the owner opened it in the console meanwhile. */
+  state: "sending" | "complete" | "opening" | "restoring" | "done" | "failed";
   received_bytes: number;
   size_bytes: number;
   step: string;

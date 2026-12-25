@@ -428,7 +428,11 @@ func TestADownloadEndsWithTheOwnerWhoAskedForIt(t *testing.T) {
 				t.Fatal(err)
 			}
 			test.do(f)
-			time.Sleep(100 * time.Millisecond) // it looks again and again
+			if test.ends {
+				f.waitForDownloads("started", "failure") // while nobody reads on, so that the end cannot come first
+			} else {
+				time.Sleep(100 * time.Millisecond) // it looks again and again
+			}
 			_, err := io.Copy(io.Discard, res.Body)
 			if (err != nil) != test.ends {
 				t.Fatalf("the download: %v", err)
@@ -568,7 +572,11 @@ func TestADownloadedBackupLetsTheOwnerDeleteADatabase(t *testing.T) {
 	current(func(m *backup.Manifest) {
 		m.BackupSetID, m.Restore.BackupSetID = setB, setB
 	})
-	f.refused(drop(`"have_file":true,`), http.StatusForbidden, CodeForbidden, "not_downloaded")
+	f.refused(drop(`"have_file":true,`), http.StatusForbidden, CodeForbidden, "no_download") // it is not in the list
+	f.add(testSet{id: setB, at: time.Now().Add(-time.Hour), old: true, databases: map[string]string{"storefront": "before 1.4.0"}})
+	if got := f.refused(drop(""), http.StatusForbidden, CodeForbidden, "no_download"); !strings.Contains(got.Message, "Make a new one") {
+		t.Errorf("%+v", got)
+	}
 	if f.cat.DropCalls != 0 {
 		t.Fatal("dropped")
 	}
@@ -578,7 +586,7 @@ func TestADownloadedBackupLetsTheOwnerDeleteADatabase(t *testing.T) {
 	}
 }
 
-// A key can delete a database when it may, but only the owner knows what is on his
+// A key can delete a database when it may, but only the owner knows what is on their
 // computer.
 func TestAKeyCannotSayThatSomebodyHasTheFile(t *testing.T) {
 	f := newKeyFixture(t)
@@ -592,6 +600,17 @@ func TestAKeyCannotSayThatSomebodyHasTheFile(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	f.expect(drop(`,"have_file":false`), http.StatusServiceUnavailable, CodeDependencyUnavailable) // it has no backup
+
+	// It is not told to do what it may not do.
+	f = &keyFixture{T: t, srv: dropServer(t, dropCatalog(), true)}
+	seedOwner(t, f.srv)
+	f.h, key = f.srv.Handler(), f.key("script", "postgres.destructive")
+	manifest := allowDropManifest(dropGateSystemID, "project_a")
+	manifest.OffHost = backup.OffHost{}
+	f.srv.cfg.BackupCatalogDir = writeDropCurrentJSON(t, manifest)
+	if got := f.expect(drop(""), http.StatusForbidden, CodeForbidden); got.Message != postgresDropByKey || got.Fields["reason"] != "no_download" {
+		t.Fatalf("%+v", got)
+	}
 }
 
 func TestDownloadNamesAreHarmless(t *testing.T) {

@@ -52,6 +52,8 @@ export type RestoreRun = {
   /** The database that has the data of the backup, and the one that was left beside it. */
   name: string;
   kept_name: string;
+  /** Of an exchange or a deletion: what the kept one was. Empty when this console did not ask for it. */
+  kept_state: Kept["state"] | "";
   keys: number;
   new_password: boolean;
   /** At most 50 of the things that did not come back. `left_count` is all of them. */

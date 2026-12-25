@@ -111,7 +111,7 @@ const fact = (name: string) => text(screen.getByText(name, { selector: "dt" }).p
 /* ---------------------------------------------------------- What it shows */
 
 it("leads to the articles that have the way on, at headings that are there", async () => {
-  body = { ...calmBackups, restore: { ...restored, way: "beside", name: "storefront_from_20261225", kept_name: "" } };
+  body = { ...calmBackups, restore: { ...restored, way: "beside", name: "storefront_from_20261225", kept_name: "storefront_from_20261225" } };
   await open();
   press("How it works");
   expect(go.onSelectArticle).toHaveBeenLastCalledWith("move-server");
@@ -489,7 +489,7 @@ it("brings a deleted database back under its name", async () => {
 });
 
 it("makes a database here that comes from another server, and does not call it deleted", async () => {
-  body.backups = [...backups, backup(9, ago(60 * 24 * 9), { by: "file", server: "db1", databases: [{ name: "tours", size_bytes: 1024, test: "passed", restore: "" }] })];
+  body.backups = [...backups, backup(9, ago(60 * 24 * 9), { by: "file", server: "db1", until: ago(-60 * 24 * 7), file_bytes: null, databases: [{ name: "tours", size_bytes: 1024, test: "passed", restore: "" }] })];
   await open();
   press("Restore from the backup of today, 02:41 UTC");
   await settle();
@@ -550,14 +550,31 @@ it("restores the keys of Redis as a whole", async () => {
   expect(sent[0].body).toEqual({ backup_id: backups[0].id, what: "redis", way: "replace", owner_password: "owner pw" });
 });
 
+it("replaces the data of Redis only while there is room for another earlier state", async () => {
+  body.kept = [23, 24, 25].map((n) => ({ ...keptRedis, id: String(n).padStart(32, "0") }));
+  await open();
+  press("Restore from the backup of today, 02:41 UTC");
+  await settle();
+  choose("What", "redis");
+  expect(text(dialog())).toContain("Three earlier states are still kept. Delete one of them first.");
+  expect(within(dialog()).queryByLabelText("Your Redgres password")).toBeNull();
+  choose("What", "database crm");
+  expect(within(dialog()).getByLabelText("Your Redgres password")).toBeInTheDocument();
+});
+
 it.each<[string, () => void, string]>([
   ["the test failed", () => (body.backups = [{ ...backups[2], id: backups[0].id, made_at: backups[0].made_at }]), "did not pass its test. Choose another one."],
+  [
+    "it cannot be read",
+    () => (body.backups = [{ ...backups[0], databases: backups[0].databases.map((one) => ({ ...one, restore: "backup_damaged" })) }]),
+    "This backup is damaged. Choose another one.",
+  ],
   ["there is no room", () => (body.room = { free_bytes: 200 * 1024 ** 2, backups_bytes: 0 }), "There is not enough room for a second copy: 320 MB are needed, 200 MB are free."],
   ["PostgreSQL is too old", () => (body.postgres = { version: "18.6", ready: false, needed: "18.7" }), "PostgreSQL 18.6 cannot restore safely. Update it to 18.7 first."],
   [
     "three are kept",
     () => (body.backups = [{ ...backups[0], databases: backups[0].databases.map((one) => ({ ...one, restore: "too_many_kept" })) }]),
-    "Three databases of earlier restores are still there.",
+    "Three earlier states are still kept. Delete one of them first.",
   ],
 ])("refuses before a password is typed when %s", async (_, change, words) => {
   change();
@@ -590,14 +607,16 @@ it("clears a wrong password, and names what the server refused", async () => {
   await confirm("Bring it back");
   expect(within(dialog()).getByRole("alert")).toHaveTextContent("Your Redgres password is incorrect.");
   expect(within(dialog()).getByLabelText("Your Redgres password")).toHaveValue("");
-  answer = refusal({ code: "conflict", message: "x", fields: { reason: "extension_missing", detail: "postgis" } });
+  answer = refusal({ code: "conflict", message: "x", fields: { reason: "name_taken" } });
   type("Your Redgres password", "owner pw");
   await confirm("Bring it back");
-  expect(within(dialog()).getByRole("alert")).toHaveTextContent("It needs the extension postgis, which is not installed on this server.");
+  expect(within(dialog()).getByRole("alert")).toHaveTextContent("There is a database with this name again.");
 });
 
+const ofRedis = { what: "redis", way: "", database: "", name: "" };
+
 it.each<[string, object, string]>([
-  ["a copy", { way: "beside", name: "storefront_from_20261225", kept_name: "" }, "The copy is ready: storefront_from_20261225"],
+  ["a copy", { way: "beside", name: "storefront_from_20261225", kept_name: "storefront_from_20261225" }, "The copy is ready: storefront_from_20261225"],
   ["a replacement", {}, "storefront is back as it was today, 02:41 UTC."],
   ["a deleted one", { way: "back", database: "shop_old", name: "shop_old", kept_name: "" }, "shop_old is here as it was today, 02:41 UTC.Its user and password are those of the backup."],
   ["a new password", { new_password: true }, "It has a new password, which your application needs."],
@@ -625,27 +644,40 @@ it.each<[string, object, string]>([
   ],
   [
     "an undo after a user was deleted",
-    { action: "exchange", way: "", kept_name: keptCopy.name, database: "crm", name: "crm", left_out: [{ kind: "ACL", name: "DATABASE for reporting" }], left_count: 1 },
+    { action: "exchange", way: "", kept_state: "before", kept_name: keptCopy.name, database: "crm", name: "crm", left_out: [{ kind: "ACL", name: "DATABASE for reporting" }], left_count: 1 },
     "crm is again what it was before the restore.Rights on the database for reporting did not come back.",
   ],
   ["Redis", { what: "redis", database: "", name: "", keys: 48_210 }, "Redis is back as it was today, 02:41 UTC: 48,210 keys."],
-  ["an undo", { action: "exchange", way: "", kept_name: keptCopy.name, database: "crm", name: "crm" }, "crm is again what it was before the restore."],
-  ["a deletion", { action: "delete", way: "", kept_name: keptDatabase.name }, "storefront_before_20261225 is deleted."],
-  ["a deletion of kept Redis data", { action: "delete", way: "", what: "redis", database: "", name: "", kept_name: "redis" }, "The kept data of Redis is deleted."],
+  [
+    "an undo",
+    { action: "exchange", way: "", kept_state: "before", kept_name: keptCopy.name, database: "crm", name: "crm" },
+    "crm is again what it was before the restore.Look at your application now. What was in use until then is kept below.",
+  ],
+  [
+    "a copy that takes the place",
+    { action: "exchange", way: "", kept_state: "copy", kept_name: keptDatabase.name },
+    "storefront is now the state from the backup.Look at your application now. What was in use until then is kept below.",
+  ],
+  // Three are kept below, and the list does not say which of them was exchanged.
+  ["an undo for Redis", { ...ofRedis, action: "exchange", kept_state: "before", kept_name: "redis" }, "Redis is again what it was before the restore.Look at your application now. What"],
+  ["a copy of Redis that takes the place", { ...ofRedis, action: "exchange", kept_state: "copy", kept_name: "redis" }, "Redis is now the state from the backup."],
+  ["an exchange that somebody else asked for", { ...ofRedis, action: "exchange", kept_state: "", kept_name: "redis" }, "Redis was exchanged with what was kept."],
+  ["a deletion", { action: "delete", way: "", name: "", kept_name: keptDatabase.name }, "storefront_before_20261225 is deleted."],
+  ["a deletion of kept Redis data", { ...ofRedis, action: "delete", kept_name: "redis" }, "The kept data of Redis is deleted."],
   [
     "a kept database with a subscription",
-    { action: "delete", way: "", kept_name: keptDatabase.name, failed: "in_use", detail: "SUBSCRIPTION From old" },
+    { action: "delete", way: "", name: "", kept_name: keptDatabase.name, failed: "in_use", detail: "SUBSCRIPTION From old" },
     "storefront_before_20261225 was not deleted.It gets data from another server through the subscription From old, which has to go first. What to do",
   ],
   [
     "a kept database that a program uses",
-    { action: "delete", way: "", kept_name: keptDatabase.name, failed: "in_use" },
+    { action: "delete", way: "", name: "", kept_name: keptDatabase.name, failed: "in_use" },
     "storefront_before_20261225 was not deleted.A program still uses it, for example one that copies its changes. Stop that program first. What to do",
   ],
   [
     "a kept database with half a transaction",
-    { action: "delete", way: "", kept_name: "", failed: "prepared", detail: "storefront_before_20261225" },
-    "The kept database of storefront was not deleted.A transaction that waits for its second half is still open in it. What to do",
+    { action: "delete", way: "", name: "", kept_name: keptDatabase.name, failed: "prepared", detail: keptDatabase.name },
+    "storefront_before_20261225 was not deleted.A transaction that waits for its second half is still open in it. What to do",
   ],
   ["something in use", { failed: "in_use" }, "Something kept storefront in use, so nothing was exchanged."],
   [
@@ -654,13 +686,18 @@ it.each<[string, object, string]>([
     "The restore of storefront did not work. Nothing was changed, and your application still uses the same data.The restored tables did not have the rows of the backup.",
   ],
   ["a copy that could not be made", { way: "beside", failed: "rows_differ" }, "The restore of storefront did not work. Nothing was changed.The restored"],
+  [
+    "an undo whose user is gone",
+    { action: "exchange", way: "", kept_state: "before", name: "", kept_name: "", failed: "owner_missing", detail: "storefront_user" },
+    "The exchange of storefront did not work. Nothing was changed, and your application still uses the same data.The user storefront_user, to whom it belonged, is not on this server any more.",
+  ],
   ["an undo that did not work", { action: "exchange", way: "", failed: "busy" }, "The exchange of storefront did not work. Nothing was changed, and your application still uses the same data."],
-  ["a deletion that did not work", { action: "delete", way: "", kept_name: keptDatabase.name, failed: "busy" }, "storefront_before_20261225 was not deleted."],
+  ["a deletion that did not work", { action: "delete", way: "", name: "", kept_name: keptDatabase.name, failed: "busy" }, "storefront_before_20261225 was not deleted."],
   ["a stop", { failed: "stopped" }, "The restore of storefront was stopped. Nothing was changed."],
   ["a stop for Redis", { what: "redis", database: "", name: "", failed: "stopped" }, "The restore of Redis was stopped. Nothing was changed."],
   ["a restart", { failed: "interrupted" }, "The restore of storefront was cut off."],
 ])("says how a restore ended: %s", async (_, more, words) => {
-  body.kept = [keptCopy];
+  body.kept = [keptRedis, keptCopy, { ...keptRedis, id: "f".repeat(32), state: "copy" }];
   body.restore = { ...restored, ...more };
   await open();
   expect(text(screen.getByRole("region", { name: "What happened last" }))).toContain(words);

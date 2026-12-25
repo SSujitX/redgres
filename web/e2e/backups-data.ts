@@ -62,7 +62,7 @@ export const backups = [
   backup(4, "2026-12-23T02:41:55Z"),
   backup(5, "2026-12-22T02:44:01Z", { databases: [...databases, shopOld], last_of: ["shop_old"], size_bytes: 1.3 * GIB }),
   backup(6, "2026-12-14T14:05:00Z", { by: "file", server: "db1", until: "2026-12-30T09:12:00Z", file_bytes: null, databases: databases.slice(0, 4), size_bytes: 612 * MIB }),
-  backup(7, "2026-12-11T02:40:10Z", { by: "", file_bytes: null, redis: null, test: "not_tested", size_bytes: 940 * MIB, databases: databases.slice(0, 11) }),
+  backup(7, "2026-12-11T02:40:10Z", { by: "", file_bytes: null, redis: null, test: "not_tested", size_bytes: 940 * MIB, databases: databases.slice(0, 11).map((one) => ({ ...one, size_bytes: null, test: "not_tested" as const })) }),
 ];
 
 export const keptDatabase: Kept = {
@@ -94,7 +94,7 @@ export const keptRedis: Kept = {
   ...keptDatabase,
   id: id(23),
   what: "redis",
-  name: "",
+  name: "redis",
   of: "",
   size_bytes: 120 * MIB,
   keys: 51_004,
@@ -151,8 +151,9 @@ export const restoreRun: RestoreRun = {
   detail: "",
   need_bytes: 0,
   free_bytes: 0,
-  name: "storefront",
+  name: "",
   kept_name: "",
+  kept_state: "",
   keys: 0,
   new_password: false,
   left_out: [],
@@ -168,6 +169,7 @@ export const restored: RestoreRun = {
   step: "",
   started_at: "2026-12-25T14:04:10Z",
   ended_at: "2026-12-25T14:05:03Z",
+  name: "storefront",
   kept_name: keptDatabase.name,
 };
 

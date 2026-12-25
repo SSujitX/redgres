@@ -27,6 +27,8 @@ type RestoreDialogProps = {
 type Subject = { key: string; name: string; state: "here" | "deleted" | "foreign" };
 
 const redis = "redis";
+/** So many earlier states of a database or of Redis can be there at once. */
+const mostKept = 3;
 const notHere = { here: "", deleted: " (deleted)", foreign: " (not on this server)" };
 const keyOf = (database: string) => `database ${database}`;
 
@@ -102,7 +104,10 @@ export default function RestoreDialog({ now, start, csrf, go, onStarted, onStopB
     if (choices.length === 0) {
       return whyNone(chosen.name, now);
     }
-    if (subject === redis || !database) {
+    if (subject === redis) {
+      return kept.filter(({ what }) => what === "redis").length >= mostKept ? restoreReason("too_many_kept") : null;
+    }
+    if (!database) {
       return null;
     }
     if (postgres === null) {

@@ -21,6 +21,8 @@ const (
 	// A downloaded file is a copy outside this server too (ADR-025).
 	postgresDropDownload = postgresDropNoCopy + " Download the newest backup on the page Backups, and then confirm that you have the file."
 	postgresDropConfirm  = postgresDropNoCopy + " The newest backup was downloaded. Confirm that you have the file."
+	postgresDropNoFile   = postgresDropNoCopy + " The newest backup cannot be downloaded. Make a new one on the page Backups first."
+	postgresDropByKey    = postgresDropNoCopy + " Only the owner can confirm a download, so delete this database in the console."
 )
 
 type postgresDropRequest struct {
@@ -87,7 +89,8 @@ func (s *Server) handlePostgresDatabaseDrop(w http.ResponseWriter, r *http.Reque
 		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, postgresDropConfirmMessage, map[string]string{"database_confirmation": "invalid"})
 		return
 	}
-	if _, byKey := keyFrom(r); byKey && body.HaveFile {
+	_, byKey := keyFrom(r)
+	if byKey && body.HaveFile {
 		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, "Leave out have_file. Only the owner can say that.", map[string]string{"have_file": "not_with_key"})
 		return
 	}
@@ -118,7 +121,7 @@ func (s *Server) handlePostgresDatabaseDrop(w http.ResponseWriter, r *http.Reque
 		if err != nil {
 			return postgresDropGateError{status: http.StatusServiceUnavailable, code: CodeDependencyUnavailable, message: postgresDropCatalogMessage}
 		}
-		downloadedAt, err := s.downloadOf(manifest.BackupSetID, database)
+		downloadedAt, canDownload, err := s.downloadOf(manifest.BackupSetID, database)
 		if err != nil {
 			return postgresDropGateError{status: http.StatusServiceUnavailable, code: CodeDependencyUnavailable, message: storageUnavailable}
 		}
@@ -139,8 +142,14 @@ func (s *Server) handlePostgresDatabaseDrop(w http.ResponseWriter, r *http.Reque
 			if gate.Reason == postgresDropNoCopy {
 				refused := postgresDropGateError{status: http.StatusForbidden, code: CodeForbidden, message: postgresDropDownload,
 					fields: map[string]string{"reason": "not_downloaded", "backup_id": manifest.BackupSetID}}
-				if !downloadedAt.IsZero() {
+				switch {
+				case !downloadedAt.IsZero():
 					refused.message, refused.fields["reason"] = postgresDropConfirm, "confirm_file"
+				case !canDownload:
+					refused.message, refused.fields["reason"] = postgresDropNoFile, "no_download"
+				}
+				if byKey {
+					refused.message = postgresDropByKey
 				}
 				return refused
 			}

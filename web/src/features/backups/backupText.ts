@@ -134,6 +134,15 @@ export function isForeign(database: string, backups: Backup[]): boolean {
   return lastOwn(backups)?.outside.some(({ kind, name }) => kind === "database" && name === database) ?? false;
 }
 
+/** Why a database that is deleted now does not come back, by the newest backup that is through, or empty when it does. */
+export function whyGone(database: string, backups: Backup[]): string {
+  if (isForeign(database, backups)) {
+    return "It was made without Redgres, so the page Backups cannot bring it back.";
+  }
+  const last = backups.find(({ by, test }) => by !== "file" && test !== "running");
+  return last?.by === "" ? "The last backup is from before 1.4.0 and cannot bring it back. Make a new one first." : "";
+}
+
 /** The one that is worth a download: the newest that passed its test, or else the newest that can be taken away. */
 export function bestToTake(backups: Backup[]): Backup | undefined {
   const files = backups.filter(({ file_bytes }) => file_bytes !== null);
@@ -405,12 +414,16 @@ export function restoreReason(code: string, { detail = "", need_bytes = 0, free_
         : { text: "This backup is damaged. Choose another one." };
     case "not_allowed":
       return { text: "This database was not made with Redgres, so Redgres does not restore it." };
+    case "database_missing":
+      return { text: "This database is not on this server. Close this and open it again." };
+    case "owner_missing":
+      return { text: `The user ${detail ? `${displayText(detail)}, ` : ""}to whom it belonged${detail ? "," : ""} is not on this server any more.` };
     case "old_backup":
       return { text: "This backup is from before 1.4.0. It can only restore databases that still exist." };
     case "name_taken":
       return { text: "There is a database with this name again." };
     case "too_many_kept":
-      return { text: "Three databases of earlier restores are still there. Delete one of them first." };
+      return { text: "Three earlier states are still kept. Delete one of them first." };
     case "extension_missing":
       return { text: `It needs the extension${detail ? ` ${displayText(detail)}` : ""}, which is not installed on this server.` };
     case "dump_refused":

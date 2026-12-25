@@ -149,7 +149,7 @@ func (j *restoreJob) restoreFrom(ctx context.Context, req backupwork.Request, ba
 	case req.Way == backupwork.Back:
 		p = &piece{Database: *known, approved: approved}
 	case live == nil:
-		return failedf(backupwork.FailedMissing, "%q does not exist any more", req.Database)
+		return failedf(backupwork.FailedNoDatabase, "%q does not exist any more", req.Database)
 	case j.keptOf(backupwork.WhatDatabase, req.Database) >= backupwork.MaxKept:
 		return failedf(backupwork.FailedTooMany, "%d databases of earlier restores are still there", backupwork.MaxKept)
 	default:
@@ -596,7 +596,7 @@ func (j *restoreJob) exchange(ctx context.Context, in backupwork.Kept) error {
 		if there, err := roleExists(ctx, j.server.admin, was.Owner); err != nil {
 			return err
 		} else if !there {
-			return failedf(backupwork.FailedNotAllowed, "the role %q, to which %q belonged, is gone", was.Owner, in.Name)
+			return &restoreError{code: backupwork.FailedNoOwner, detail: plain(was.Owner), err: fmt.Errorf("the role %q, to which %q belonged, is gone", was.Owner, in.Name)}
 		}
 		// Roles can be gone as well that only had a right on it.
 		known, gone, err := j.server.reachable(ctx, was.Grants)

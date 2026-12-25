@@ -18,6 +18,7 @@ import {
   testOf,
   thingOf,
   warningOf,
+  whyGone,
   whyAway,
   whyLeft,
   type Phrase,
@@ -98,10 +99,20 @@ it("tells a backup that is there from one that is not", () => {
   expect(end({ failed: "something new", backup_id: "" }, []).title).toBe("The backup did not work.");
 });
 
+it("says before a deletion when no restore can bring it back", () => {
+  const old = { ...backups[0], by: "" as const, databases: [], outside: [] };
+  expect(whyGone("shop", backups)).toBe("");
+  expect(whyGone("shop", [])).toBe("");
+  expect(whyGone("shop", [old, ...backups])).toBe("The last backup is from before 1.4.0 and cannot bring it back. Make a new one first.");
+  // One that is still being tested opens nothing, and one from a file is not of this server.
+  expect(whyGone("shop", [{ ...backups[0], test: "running" }, { ...backups[0], by: "file" }, old])).toContain("from before 1.4.0");
+  expect(whyGone("metrics", [{ ...backups[0], outside: [{ kind: "database", name: "metrics" }] }])).toContain("made without Redgres");
+});
+
 it("has words for every code of the contract", () => {
   const unknown = restoreReason("something new");
   for (const code of [
-    "busy no_space postgres_too_old redis_too_old backup_missing backup_damaged not_allowed old_backup name_taken too_many_kept",
+    "busy no_space postgres_too_old redis_too_old backup_missing backup_damaged not_allowed database_missing owner_missing old_backup name_taken too_many_kept",
     "extension_missing dump_refused rows_differ redis_failed redis_memory kept_missing postgres_unavailable interrupted not_started",
   ].flatMap((line) => line.split(" "))) {
     expect(restoreReason(code).text, code).not.toBe(unknown.text);

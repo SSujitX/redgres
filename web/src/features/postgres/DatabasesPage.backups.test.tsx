@@ -153,6 +153,17 @@ it("leads to the backups when the file has to be downloaded first, and takes no 
   expect(go.onNavigate).toHaveBeenCalledExactlyOnceWith("backups");
 });
 
+it("knows on the first day after an upgrade that the last backup can neither be downloaded nor bring it back", async () => {
+  known = { ...calmBackups, backups: [backups[6]], deleted: [], downloaded: null };
+  refusal = { message: "Off-host copy is incomplete. The newest backup cannot be downloaded.", fields: { reason: "no_download", backup_id: backups[6].id } };
+  const dialog = await askToDelete("storefront");
+  await waitFor(() => expect(dialog).toHaveTextContent("The last backup is from before 1.4.0 and cannot bring it back. Make a new one first."));
+  expect(dialog).not.toHaveTextContent("For 30");
+  expect(screen.getByRole("region", { name: "Database details" })).not.toHaveTextContent("For 30");
+  remove(dialog);
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent("The last backup cannot be downloaded. Make a new one first. Backups");
+});
+
 const withMetrics = [{ ...backups[0], outside: [{ kind: "database", name: "metrics" }] }, ...backups.slice(1)];
 
 it("does not send the owner in a circle for a database that no download holds", async () => {

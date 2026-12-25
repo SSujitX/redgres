@@ -664,11 +664,11 @@ func TestFilesThatStillBelongToRoot(t *testing.T) {
 	mode(dump, 0)
 	f.restart()
 	item := f.item(setA)
-	if item.FileBytes != nil || item.Databases[0].Restore != notOnThisServer || item.Databases[1].Restore != "" {
+	if item.FileBytes != nil || item.Databases[0].Restore != backupwork.FailedDamaged || item.Databases[1].Restore != "" {
 		t.Errorf("%+v", item)
 	}
-	f.refused(f.post("/restore", restoreFields(setA, "database", "shop", "beside")), http.StatusConflict, CodeConflict, "not_allowed")
-	f.refused(f.post("/restore", restoreFields(setC, "redis", "", "replace")), http.StatusConflict, CodeConflict, "not_allowed")
+	f.refused(f.post("/restore", restoreFields(setA, "database", "shop", "beside")), http.StatusConflict, CodeConflict, "backup_damaged")
+	f.refused(f.post("/restore", restoreFields(setC, "redis", "", "replace")), http.StatusConflict, CodeConflict, "backup_damaged")
 	f.refused(f.askDownload(setA), http.StatusServiceUnavailable, CodeDependencyUnavailable, "")
 	if got := f.audited(); len(got) != 0 {
 		t.Errorf("the password was asked for nothing: %q", got)
@@ -929,8 +929,8 @@ func TestRestoreRefusesWhatCannotWork(t *testing.T) {
 		"an unknown backup":                    {restoreFields(setD, "database", "storefront", "beside"), "backup_missing"},
 		"a database that is not in it":         {restoreFields(setA, "database", "metrics", "back"), "backup_missing"},
 		"back, and it is there":                {restoreFields(setA, "database", "storefront", "back"), "name_taken"},
-		"in place of one that is gone":         {restoreFields(setA, "database", "shop_old", "replace"), "not_allowed"},
-		"beside one that is gone":              {restoreFields(setA, "database", "shop_old", "beside"), "not_allowed"},
+		"in place of one that is gone":         {restoreFields(setA, "database", "shop_old", "replace"), "database_missing"},
+		"beside one that is gone":              {restoreFields(setA, "database", "shop_old", "beside"), "database_missing"},
 		"one that Redgres does not manage":     {restoreFields(setA, "database", "by_hand", "beside"), "not_allowed"},
 		"a database of the server":             {restoreFields(setA, "database", "postgres", "beside"), "not_allowed"},
 		"back from a backup without inventory": {restoreFields(setC, "database", "older", "back"), oldBackup},
@@ -973,7 +973,14 @@ func TestRestoreRefusesWhatCannotWork(t *testing.T) {
 	f.cat.Err = errors.New("gone")
 	f.refused(f.post("/restore", restoreFields(setA, "database", "storefront", "beside")), http.StatusConflict, CodeConflict, "postgres_unavailable")
 	f.gone(f.srv.backups.host.restoreRequest)
-	// Redis does not need PostgreSQL.
+	// Redis does not need PostgreSQL, and has three of its own.
+	var kept []backupwork.Kept
+	for i := range backupwork.MaxKept {
+		kept = append(kept, backupwork.Kept{ID: fmt.Sprintf("%032x", i+1), What: backupwork.WhatRedis, State: backupwork.Before, Name: keptRedisName, MadeAt: daysAgo(1)})
+	}
+	f.say(f.srv.backups.host.kept, backupwork.KeptList{Kept: kept})
+	f.refused(f.post("/restore", restoreFields(setA, "redis", "", "replace")), http.StatusConflict, CodeConflict, "too_many_kept")
+	f.say(f.srv.backups.host.kept, backupwork.KeptList{Kept: kept[1:]})
 	if rec := f.post("/restore", restoreFields(setA, "redis", "", "replace")); rec.Code != http.StatusAccepted {
 		t.Fatal(rec.Body)
 	}
@@ -1001,10 +1008,11 @@ func TestKeptOnesChangePlacesOrAreDeleted(t *testing.T) {
 	defer f.watch()()
 	host := f.srv.backups.host
 	at := daysAgo(1)
-	redis := "0000000000000000000000000000000b"
+	redis, copied := "0000000000000000000000000000000b", "0000000000000000000000000000000c"
 	f.say(host.kept, backupwork.KeptList{Kept: []backupwork.Kept{
 		{ID: keptA, What: backupwork.WhatDatabase, State: backupwork.Before, Name: "storefront_before_20261225", Of: "storefront", StateAt: at, MadeAt: at},
 		{ID: redis, What: backupwork.WhatRedis, State: backupwork.Before, StateAt: at, MadeAt: at, Keys: 9},
+		{ID: copied, What: backupwork.WhatRedis, State: backupwork.Copy, StateAt: at, MadeAt: at, Keys: 12},
 	}})
 	f.refused(f.post("/kept/nothing/exchange", ""), http.StatusNotFound, CodeNotFound, "")
 	f.refused(f.post("/kept/"+setA+"/exchange", ""), http.StatusConflict, CodeConflict, "kept_missing")
@@ -1013,16 +1021,16 @@ func TestKeptOnesChangePlacesOrAreDeleted(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	f.gone(host.restoreRequest)
-	about := func(action string, what backupwork.What, database, keptName string) {
+	about := func(action string, what backupwork.What, database, keptName string, state backupwork.State) {
 		t.Helper()
-		if r := f.list().Restore; r.Action != action || r.What != what || r.Database != database || r.KeptName != keptName {
+		if r := f.list().Restore; r.Action != action || r.What != what || r.Database != database || r.KeptName != keptName || r.KeptState != string(state) {
 			t.Fatalf("%+v", r)
 		}
 	}
 	if rec := f.post("/kept/"+keptA+"/exchange", ""); rec.Code != http.StatusAccepted {
 		t.Fatal(rec.Body)
 	}
-	about("exchange", backupwork.WhatDatabase, "storefront", "")
+	about("exchange", backupwork.WhatDatabase, "storefront", "", backupwork.Before)
 	take := func(action backupwork.Action, kept string) {
 		t.Helper()
 		request, _, err := readCareFile[backupwork.Request](host.restoreRequest, 1<<10)
@@ -1039,26 +1047,34 @@ func TestKeptOnesChangePlacesOrAreDeleted(t *testing.T) {
 	if r := f.list().Restore; r.Action != "exchange" || r.KeptID != keptA || r.Failed != "in_use" {
 		t.Fatalf("%+v", r)
 	}
-	about("exchange", backupwork.WhatDatabase, "storefront", "")
+	about("exchange", backupwork.WhatDatabase, "storefront", "", backupwork.Before)
 	if rec := f.post("/kept/"+redis+"/delete", `"name_confirmation":"redis"`); rec.Code != http.StatusAccepted {
 		t.Fatal(rec.Body)
 	}
-	about("delete", backupwork.WhatRedis, "", "redis")
+	about("delete", backupwork.WhatRedis, "", "redis", backupwork.Before)
 	take(backupwork.Forget, redis)
-	about("delete", backupwork.WhatRedis, "", "redis")
+	about("delete", backupwork.WhatRedis, "", "redis", backupwork.Before)
 	if rec := f.post("/kept/"+keptA+"/delete", `"name_confirmation":"storefront_before_20261225"`); rec.Code != http.StatusAccepted {
 		t.Fatal(rec.Body)
 	}
 	take(backupwork.Forget, keptA)
-	about("delete", backupwork.WhatDatabase, "storefront", "storefront_before_20261225")
-	made := `"made_at":"` + at.Format(time.RFC3339) + `"`
+	about("delete", backupwork.WhatDatabase, "storefront", "storefront_before_20261225", backupwork.Before)
+	// Which of the two states of Redis came back is known only from the request.
+	if rec := f.post("/kept/"+copied+"/exchange", ""); rec.Code != http.StatusAccepted {
+		t.Fatal(rec.Body)
+	}
+	take(backupwork.Exchange, copied)
+	about("exchange", backupwork.WhatRedis, "", "", backupwork.Copy)
+	made, before := `"made_at":"`+at.Format(time.RFC3339)+`"`, `"state":"before"}`
 	f.waitForAudit(
-		"admin backup.exchange [storefront_before_20261225] started {"+made+`,"of":"storefront"}`,
-		`admin backup.exchange [storefront_before_20261225] failure {"failed":"in_use",`+made+`,"of":"storefront"}`,
-		"admin backup.kept.delete [redis] started {"+made+"}",
-		`admin backup.kept.delete [redis] failure {"failed":"in_use",`+made+"}",
-		"admin backup.kept.delete [storefront_before_20261225] started {"+made+`,"of":"storefront"}`,
-		`admin backup.kept.delete [storefront_before_20261225] failure {"failed":"in_use",`+made+`,"of":"storefront"}`)
+		"admin backup.exchange [storefront_before_20261225] started {"+made+`,"of":"storefront",`+before,
+		`admin backup.exchange [storefront_before_20261225] failure {"failed":"in_use",`+made+`,"of":"storefront",`+before,
+		"admin backup.kept.delete [redis] started {"+made+","+before,
+		`admin backup.kept.delete [redis] failure {"failed":"in_use",`+made+","+before,
+		"admin backup.kept.delete [storefront_before_20261225] started {"+made+`,"of":"storefront",`+before,
+		`admin backup.kept.delete [storefront_before_20261225] failure {"failed":"in_use",`+made+`,"of":"storefront",`+before,
+		"admin backup.exchange [redis] started {"+made+`,"state":"copy"}`,
+		`admin backup.exchange [redis] failure {"failed":"in_use",`+made+`,"state":"copy"}`)
 }
 
 // The request has only a number, and the kept one is gone from the list when it is over.
@@ -1082,13 +1098,13 @@ func TestARestartOfTheConsoleForgetsNotWhatWasUndone(t *testing.T) {
 	f.say(host.kept, backupwork.KeptList{})
 	f.say(host.restoreRun, backupwork.RestoreRun{Request: *request, StartedAt: ended, EndedAt: &ended, Name: "storefront", Kept: "storefront_from_20261224", BootID: thisBoot})
 	f.restart()
-	if r := f.list().Restore; r.Running || r.What != backupwork.WhatDatabase || r.Database != "storefront" || r.KeptName != "storefront_from_20261224" {
+	if r := f.list().Restore; r.Running || r.What != backupwork.WhatDatabase || r.Database != "storefront" || r.KeptName != "storefront_from_20261224" || r.KeptState != "before" {
 		t.Fatalf("%+v", r)
 	}
 	// A run that this console did not ask for, because its own state is another one.
 	f, request.ID = newBackupsFixture(t), runA
 	f.say(f.srv.backups.host.restoreRun, backupwork.RestoreRun{Request: *request, StartedAt: ended, EndedAt: &ended, Kept: "redis", BootID: thisBoot})
-	if r := f.list().Restore; r.ID != runA || r.What != backupwork.WhatRedis || r.Database != "" {
+	if r := f.list().Restore; r.ID != runA || r.What != backupwork.WhatRedis || r.Database != "" || r.KeptState != "" {
 		t.Fatalf("%+v", r)
 	}
 }
@@ -1107,8 +1123,8 @@ func TestNoNameOfADatabaseStopsTheNextRequest(t *testing.T) {
 	made := `"made_at":"` + at.Format(time.RFC3339) + `"`
 	for _, one := range []struct{ path, fields, says string }{
 		{"/restore", restoreFields(setA, "database", name, "back"), "backup.restore [" + name + `] %s {"backup":"` + setA + `",` + made + `,"way":"back"}`},
-		{"/kept/" + keptA + "/exchange", "", "backup.exchange [" + name + "_from_20261225] %s {" + made + "}"},
-		{"/kept/" + keptA + "/delete", `"name_confirmation":"` + name + `_from_20261225"`, "backup.kept.delete [" + name + "_from_20261225] %s {" + made + "}"},
+		{"/kept/" + keptA + "/exchange", "", "backup.exchange [" + name + "_from_20261225] %s {" + made + `,"state":"copy"}`},
+		{"/kept/" + keptA + "/delete", `"name_confirmation":"` + name + `_from_20261225"`, "backup.kept.delete [" + name + "_from_20261225] %s {" + made + `,"state":"copy"}`},
 	} {
 		if rec := f.post(one.path, one.fields); rec.Code != http.StatusAccepted {
 			t.Fatalf("%s: %d %s", one.path, rec.Code, rec.Body)

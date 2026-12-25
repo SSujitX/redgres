@@ -92,8 +92,8 @@ export function RestoreRunPanel({
   go,
 }: Common & {
   run: RestoreRun;
-  /** What the server says about the backup that a restore may wait for, and about what is kept. */
-  now: Pick<Backups, "backup" | "kept">;
+  /** What the server says about the backup that a restore may wait for. */
+  now: Pick<Backups, "backup">;
 }) {
   if (run.what === "everything") {
     return <EverythingPanel run={run} silentSince={silentSince} go={go} />;
@@ -123,11 +123,18 @@ export function RestoreRunPanel({
   }
   const at = run.backup_at ? momentIn(run.backup_at) : "";
   if (run.action === "exchange") {
-    const kept = now.kept.find(({ name, what }) => what === run.what && (redis || name === run.kept_name));
     return (
-      <Ended kind="done" title={kept?.state === "copy" ? <>{subject} is again what it was before the restore.</> : <>{subject} is now the state from the backup.</>} {...ended}>
+      <Ended
+        kind="done"
+        title={
+          <>
+            {subject} {{ before: "is again what it was before the restore", copy: "is now the state from the backup", "": "was exchanged with what was kept" }[run.kept_state]}.
+          </>
+        }
+        {...ended}
+      >
         <LeftOut run={run} onSelectArticle={go.onSelectArticle} />
-        <p className="care-run-step">Look at your application now. What was in use until then is kept below.</p>
+        <p className="care-run-step">Look at your application now.{run.kept_name ? " What was in use until then is kept below." : ""}</p>
       </Ended>
     );
   }
@@ -192,21 +199,13 @@ export function RestoreRunPanel({
   );
 }
 
-/** What a run is about. A deletion that did not begin knows only the database that the kept one belongs to. */
+/** What a run is about. One that this console did not ask for knows only its number until it is over. */
 function subjectOf({ what, action, database, name, kept_name: kept }: RestoreRun, first = false): ReactNode {
   if (action !== "delete" || (what !== "redis" && kept)) {
     return what === "redis" ? "Redis" : <Name value={action === "delete" ? kept : database || name} />;
   }
   const the = first ? "The" : "the";
-  return what === "redis" ? (
-    `${the} kept data of Redis`
-  ) : database ? (
-    <>
-      {the} kept database of <Name value={database} />
-    </>
-  ) : (
-    `${the} kept database`
-  );
+  return `${the} kept ${what === "redis" ? "data of Redis" : "database"}`;
 }
 
 /** Root restores a file from a terminal, so its window has the reasons and the way on. */

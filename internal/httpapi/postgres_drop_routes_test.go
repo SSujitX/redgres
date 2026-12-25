@@ -805,7 +805,7 @@ func TestPostgresDropEvaluateDeny403NoDrop(t *testing.T) {
 		},
 		{
 			name:   "off-host incomplete",
-			reason: postgresDropDownload,
+			reason: postgresDropNoFile, // it is not in the list of the page either
 			mutate: func(m backup.Manifest) backup.Manifest {
 				m.OffHost.Completed = false
 				return m
