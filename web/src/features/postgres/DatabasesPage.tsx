@@ -1074,6 +1074,7 @@ export default function DatabasesPage({
   const showDuplicate = !loadingDetails && rotationEligible(details);
   const showTruncate = !loadingDetails && details !== null;
   const showDrop = !loadingDetails && details !== null;
+  const foreign = isForeign(selected ?? "", backups?.backups ?? []);
   /** The name of what a restore left behind says where it came from, but not that no application uses it. */
   const keptAs = new Map((backups?.kept ?? []).map((one) => [one.name, keptWords(one)]));
   const showRestore = !loadingDetails && details !== null && backups?.problem === "" && !keptAs.has(selected ?? "");
@@ -1254,6 +1255,7 @@ export default function DatabasesPage({
       {dropOpen && selected ? (
         <DropDatabaseDialog
           database={selected}
+          foreign={foreign}
           confirmation={dropConfirmation}
           password={dropPassword}
           error={dropError}
@@ -1458,7 +1460,7 @@ export default function DatabasesPage({
                         ) : showDrop ? (
                           <DangerRow
                             title="Delete this database"
-                            text="The database and all its data are gone. Needs a backup from the last 24 hours that passed its restore test, and a copy of it outside this server. A download counts."
+                            text={`${foreign ? "It was made without Redgres, so the page Backups cannot bring it back." : "For 30 days you can bring it back on the page Backups."} Needs a backup from the last 24 hours that passed its restore test, and a copy of it outside this server. A download counts.`}
                             label="Delete database"
                             allowed={permissions.state("postgres_drop") !== "server-off"}
                             disabled={dropDisabled}
