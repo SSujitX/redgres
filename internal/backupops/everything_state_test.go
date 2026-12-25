@@ -85,9 +85,9 @@ func readState(t *testing.T, raw []byte) (said stateSaid, events []audit.Event) 
 }
 
 func TestTheOldControlStateGivesItsAccountAndItsLog(t *testing.T) {
-	_, db := controlState(t, "sujit")
+	_, db := controlState(t, "alice")
 	store := audit.Store{DB: db}
-	if err := store.Record("sujit", "owner.login", "sujit", "success", "r1", "203.0.113.7", map[string]any{"username": "sujit"}); err != nil {
+	if err := store.Record("alice", "owner.login", "alice", "success", "r1", "203.0.113.7", map[string]any{"username": "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	must(t, db,
@@ -96,7 +96,7 @@ func TestTheOldControlStateGivesItsAccountAndItsLog(t *testing.T) {
 		`INSERT INTO audit_events (actor, action, target, outcome, request_id, metadata, created_at) VALUES ('x', 'owner.login', '`+strings.Repeat("a", 5000)+`', 'success', 'r4', '{"password":"p"}', '2026-01-01T00:00:00Z')`,
 		`INSERT INTO audit_events (actor, action, target, outcome, request_id, metadata, created_at) VALUES ('x', 'owner.login', '`+strings.Repeat("a", 50000)+`', 'success', 'r5', '{}', '2026-01-01T00:00:00Z')`)
 	said, events := readState(t, savedState(t, db))
-	if said.Newer || said.OldOwner == nil || said.OldOwner.Name != "sujit" || auth.Verify(said.OldOwner.Hash, statePassword) != nil {
+	if said.Newer || said.OldOwner == nil || said.OldOwner.Name != "alice" || auth.Verify(said.OldOwner.Hash, statePassword) != nil {
 		t.Fatalf("it says %+v", said)
 	}
 	var got []string
@@ -110,7 +110,7 @@ func TestTheOldControlStateGivesItsAccountAndItsLog(t *testing.T) {
 }
 
 func TestAnOldControlStateMayBeOlderButNotNewer(t *testing.T) {
-	_, db := controlState(t, "sujit")
+	_, db := controlState(t, "alice")
 	must(t, db, `DROP TABLE domain_oauth_pending`, `DELETE FROM schema_migrations WHERE version = 4`)
 	if said, _ := readState(t, savedState(t, db)); said.Newer || said.OldOwner == nil {
 		t.Errorf("an older one: %+v", said)
@@ -131,13 +131,13 @@ func TestAHostileControlStateGivesNothing(t *testing.T) {
 		"no hash":            {`UPDATE owners SET password_hash = 'secret'`},
 		"a hash that takes all memory": {`UPDATE owners SET password_hash = '` +
 			strings.Replace(hash, "m=64,", "m=4194304,", 1) + `'`},
-		"a view": {`ALTER TABLE owners RENAME TO real_owners`, `CREATE VIEW owners AS WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r) SELECT max(n) AS id, 'sujit' AS username, '` + hash + `' AS password_hash, '' AS created_at FROM r`},
+		"a view": {`ALTER TABLE owners RENAME TO real_owners`, `CREATE VIEW owners AS WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r) SELECT max(n) AS id, 'alice' AS username, '` + hash + `' AS password_hash, '' AS created_at FROM r`},
 		"a calculated column": {`ALTER TABLE owners RENAME TO real_owners`,
 			`CREATE TABLE owners (id INTEGER PRIMARY KEY, password_hash TEXT, created_at TEXT, username TEXT GENERATED ALWAYS AS (hex(zeroblob(100000000))))`,
 			`INSERT INTO owners (password_hash) VALUES ('` + hash + `')`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, db := controlState(t, "sujit")
+			_, db := controlState(t, "alice")
 			must(t, db, append([]string{`PRAGMA foreign_keys = OFF`}, change...)...)
 			began := time.Now()
 			if said, _ := readState(t, savedState(t, db)); said.OldOwner != nil {
@@ -148,7 +148,7 @@ func TestAHostileControlStateGivesNothing(t *testing.T) {
 			}
 		})
 	}
-	_, db := controlState(t, "sujit")
+	_, db := controlState(t, "alice")
 	good := savedState(t, db)
 	for at := 0; at < len(good); at += 4096 {
 		broken := bytes.Clone(good)
@@ -164,7 +164,7 @@ func TestTheLogOfBeforeStandsBeforeThatOfThisServer(t *testing.T) {
 	path, db := controlState(t, "new")
 	store := audit.Store{DB: db}
 	old := []audit.Event{
-		{Action: "owner.login", Outcome: "success", RequestID: "second", CreatedAt: longAgo.Add(time.Hour), Metadata: map[string]any{"username": "sujit"}},
+		{Action: "owner.login", Outcome: "success", RequestID: "second", CreatedAt: longAgo.Add(time.Hour), Metadata: map[string]any{"username": "alice"}},
 		{Action: "owner.create", Outcome: "success", RequestID: "first", CreatedAt: longAgo, Metadata: map[string]any{"password": "p"}},
 	}
 	work := stateWork{Path: path, ID: strings.Repeat("a", 32), Event: &stateEvent{Host: "old.example", Meta: map[string]any{"databases": 2, "failed": 0}}}
@@ -185,7 +185,7 @@ func TestTheLogOfBeforeStandsBeforeThatOfThisServer(t *testing.T) {
 		}
 	}
 	var metadata string
-	if err := db.QueryRow(`SELECT group_concat(metadata, ' ') FROM audit_events WHERE request_id IN ('first', 'second')`).Scan(&metadata); err != nil || metadata != `{} {"username":"sujit"}` {
+	if err := db.QueryRow(`SELECT group_concat(metadata, ' ') FROM audit_events WHERE request_id IN ('first', 'second')`).Scan(&metadata); err != nil || metadata != `{} {"username":"alice"}` {
 		t.Errorf("metadata: %s, %v", metadata, err)
 	}
 }
@@ -218,7 +218,7 @@ func TestTheAccountOfBeforeTakesOnlyThePlaceThatRootNamed(t *testing.T) {
 	if err := auth.StoreSetupLink(db, auth.HashToken("x"), time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if said := bring(id, "sujit", ""); said.Owner != "sujit" || said.Other || link() != 0 {
+	if said := bring(id, "alice", ""); said.Owner != "alice" || said.Other || link() != 0 {
 		t.Fatalf("an empty server: %+v, %d ways in", said, link())
 	}
 	owner, err := auth.GetOwner(db)
@@ -229,14 +229,14 @@ func TestTheAccountOfBeforeTakesOnlyThePlaceThatRootNamed(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The job was cut off before it wrote down that this is done.
-	if said := bring(id, "sujit", ""); said.Other || link() != 1 {
+	if said := bring(id, "alice", ""); said.Other || link() != 1 {
 		t.Fatalf("again: %+v, the owner is signed out", said)
 	}
 	other := strings.Repeat("b", 32)
-	if said := bring(other, "older", ""); !said.Other || said.Owner != "sujit" || link() != 1 {
+	if said := bring(other, "older", ""); !said.Other || said.Owner != "alice" || link() != 1 {
 		t.Fatalf("nobody agreed: %+v", said)
 	}
-	if said := bring(other, "older", "sujit"); said.Other || said.Owner != "older" || link() != 0 {
+	if said := bring(other, "older", "alice"); said.Other || said.Owner != "older" || link() != 0 {
 		t.Fatalf("root agreed: %+v, %d ways in", said, link())
 	}
 }
