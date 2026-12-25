@@ -1768,7 +1768,6 @@ redgres_uninstall_spin() {
   ui_size
   printf '\033[?25l' >&"${UI_OUT}"
   (
-    trap 'exit 0' TERM
     trap '' INT HUP
     i=0 start="${SECONDS}"
     while kill -0 "$$" 2>/dev/null; do
@@ -1777,13 +1776,14 @@ redgres_uninstall_spin() {
       i=$(((i + 1) % ${#UI_SPIN[@]}))
       sleep 0.12
     done
-  ) &
+  ) 2>/dev/null &
   UNINSTALL_SPIN=$!
 }
 
+# With -9: a TERM that comes right after the start can be lost in bash, and this would wait for ever.
 redgres_uninstall_spin_end() {
   [[ -n "${UNINSTALL_SPIN:-}" ]] || return 0
-  kill "${UNINSTALL_SPIN}" 2>/dev/null
+  kill -9 "${UNINSTALL_SPIN}" 2>/dev/null
   wait "${UNINSTALL_SPIN}" 2>/dev/null
   UNINSTALL_SPIN=''
   printf '\r\033[K\033[?25h' >&"${UI_OUT}"

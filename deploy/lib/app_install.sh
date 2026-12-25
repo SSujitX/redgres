@@ -997,7 +997,8 @@ redgres_download_release() {
   fi
   /usr/bin/curl -fsSL --retry 3 --connect-timeout 20 -D "${workdir}/headers" -o "${workdir}/${asset}" "${tarball_url}" || failed=1
   if [[ -n "${poller}" ]]; then
-    kill "${poller}" 2>/dev/null || true
+    # A TERM that comes right after the start can be lost in bash.
+    kill -9 "${poller}" 2>/dev/null || true
     wait "${poller}" 2>/dev/null || true
   fi
   [[ "${failed}" -eq 0 ]] || redgres_die 'The release could not be downloaded from GitHub'

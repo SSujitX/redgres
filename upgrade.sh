@@ -1517,7 +1517,6 @@ redgres_spin() {
   printf '\033[?25l'
   (
     trap '' INT HUP
-    trap 'exit 0' TERM
     i=0 start="${SECONDS}"
     while kill -0 "$$" 2>/dev/null; do
       printf '\r%s\033[K' "$(redgres_look_line "${LOOK_SPIN[i]}" "${LOOK_ACCENT}" "$1" "$(redgres_took "${start}")")"
@@ -1528,9 +1527,10 @@ redgres_spin() {
   SPINNER=$!
 }
 
+# With -9: a TERM that comes right after the start can be lost in bash, and this would wait for ever.
 redgres_spin_end() {
   [[ -n "${SPINNER}" ]] || return 0
-  { kill "${SPINNER}" && wait "${SPINNER}"; } 2>/dev/null || true
+  { kill -9 "${SPINNER}" && wait "${SPINNER}"; } 2>/dev/null || true
   SPINNER=''
   printf '\r\033[K\033[?25h'
 }

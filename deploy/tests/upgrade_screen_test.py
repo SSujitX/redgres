@@ -24,8 +24,8 @@ echo "repair=${{REDGRES_UPDATE_REPAIR}}" >>"$root/calls"
 trap 'echo "update did not finish; restoring the previous release"; exit 130' INT
 trap 'echo "update did not finish; restoring the previous release"; exit 143' TERM
 echo "package already-correct cloudflared=2026.12.2"
-# In short naps: a Ctrl+C that comes just before a sleep begins is only seen after it.
-[[ ! -e "$root/slow" ]] || {{ : >"$root/installing"; for ((i = $(cat "$root/slow") * 5; i > 0; i--)); do sleep 0.2; done; }}
+# "slow" has the number of naps of 0.1 s. A Ctrl+C that comes just before a sleep begins is only seen after it.
+[[ ! -e "$root/slow" ]] || {{ : >"$root/installing"; for ((i = $(cat "$root/slow"); i > 0; i--)); do sleep 0.1; done; }}
 [[ ! -e "$root/breaks" ]] || {{ cat "$root/breaks"; exit 1; }}
 echo {version} >"$root/opt/redgres/current/VERSION"
 [[ ! -e "$root/ends-badly" ]] || {{ cat "$root/ends-badly"; exit 1; }}
@@ -158,7 +158,7 @@ def what_the_owner_has_to_do(server):
 
 
 def while_it_works(server):
-    server.write("slow", "1.5")
+    server.write("slow", "15")
     t = server.start()
     t.wait("Installing 1.4.1")
     t.read(time.monotonic() + 0.3)
@@ -209,7 +209,7 @@ def it_does_not_start(server):
 
 
 def ctrl_c_while_it_installs(server):
-    server.write("slow", "100")
+    server.write("slow", "1000")
     t = server.start()
     while not os.path.exists(server.root + "/installing"):
         t.read(time.monotonic() + 0.05)
@@ -260,7 +260,7 @@ def all_of_it(server):
 
 
 def narrow_and_without_colours(server):
-    server.write("slow", "0.5")
+    server.write("slow", "5")
     t = server.start(cols=44, NO_COLOR="1")
     assert t.finish() == 0 and not re.search(r"\x1b\[3\dm", t.raw), t.everything()
     save(t, "narrow")
