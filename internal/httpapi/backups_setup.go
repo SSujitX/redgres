@@ -97,6 +97,15 @@ func (s *Server) handleSetupFile(w http.ResponseWriter, r *http.Request) {
 	if !s.readSetup(w, r, maxSetupBytes, &body) || !s.checkSetupLink(w, r, body.Token, now) || !s.setupIsFree(w, r) || !s.backupsReady(w, r, false) {
 		return
 	}
+	if body.Name == "" && body.SizeBytes == 0 {
+		// The page asks what is here: it was loaded again, and forgot the file and its key.
+		here := s.incomingView()
+		if here == nil || here.State == fileFailed {
+			s.writeError(w, r, http.StatusNotFound, CodeNotFound, fileGone)
+			return
+		}
+		body.Name, body.SizeBytes = here.Name, here.SizeBytes
+	}
 	file, received, ok := s.beginFile(w, r, body.Name, body.SizeBytes)
 	if !ok {
 		return
@@ -110,7 +119,7 @@ func (s *Server) handleSetupFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	answer := beganFile(r, file, received)
-	answer["key"] = key
+	answer["key"], answer["name"], answer["size_bytes"] = key, file.Name, file.Bytes
 	s.writeJSON(w, r, http.StatusOK, answer)
 }
 
@@ -138,13 +147,18 @@ func (s *Server) checkUploadKey(w http.ResponseWriter, r *http.Request) *setupFi
 	return file
 }
 
+func (s *Server) hasOwner() (owned bool, err error) {
+	err = s.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM owners)`).Scan(&owned)
+	return owned, err
+}
+
 func (s *Server) handleSetupFilePiece(w http.ResponseWriter, r *http.Request) {
 	mine := s.checkUploadKey(w, r)
 	if mine == nil {
 		return
 	}
-	var owned bool
-	if err := s.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM owners)`).Scan(&owned); err != nil {
+	owned, err := s.hasOwner()
+	if err != nil {
 		s.writeIncomingError(w, r, err)
 		return
 	}
@@ -166,6 +180,10 @@ func (s *Server) handleSetupFileState(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	run, err := s.restoreOfEverything()
+	account := false
+	if err == nil {
+		account, err = s.hasOwner()
+	}
 	if err != nil {
 		s.noteBackupFailure(string(restoreJob), err)
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
@@ -180,8 +198,9 @@ func (s *Server) handleSetupFileState(w http.ResponseWriter, r *http.Request) {
 		Total         int                `json:"total"`
 		Failed        string             `json:"failed"`
 		Databases     []restoredDatabase `json:"databases"`
+		Account       bool               `json:"account"` // there is one on this server
 		RequestID     string             `json:"request_id"`
-	}{State: fileFailed, SizeBytes: mine.bytes, Databases: []restoredDatabase{}, RequestID: requestID(r)}
+	}{State: fileFailed, SizeBytes: mine.bytes, Account: account, Databases: []restoredDatabase{}, RequestID: requestID(r)}
 	if run != nil && !run.StartedAt.Before(mine.madeAt) {
 		body.ReceivedBytes, body.Failed = mine.bytes, run.Failed
 		switch {
