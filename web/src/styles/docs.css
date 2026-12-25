@@ -144,6 +144,11 @@
   text-align: center;
 }
 
+/* Keys that are pressed together stay on one line. */
+.doc-article .keys {
+  white-space: nowrap;
+}
+
 /* A button, because the address of the page does not change. */
 .doc-link {
   display: inline;

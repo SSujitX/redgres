@@ -189,17 +189,6 @@ html:has(.login-page) {
   color: var(--muted);
 }
 
-/* Below the button only when the answer takes a moment. */
-.primary-button + .restore-doing {
-  animation: restore-late 400ms step-end backwards;
-}
-
-@keyframes restore-late {
-  from {
-    visibility: hidden;
-  }
-}
-
 .login-panel > .restore-back {
   margin-top: var(--space-2);
 }

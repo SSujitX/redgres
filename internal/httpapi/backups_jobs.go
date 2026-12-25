@@ -47,6 +47,7 @@ type backupHost struct {
 	unitFiles                            []string
 	backupRequest, restoreRequest, stop  string
 	backupRun, restoreRun, kept, deleted string
+	moved                                string
 	opened, incoming                     string
 
 	boot func() (id string, startedAt time.Time)
@@ -61,6 +62,7 @@ func defaultBackupHost() backupHost {
 		unitFiles:     backupUnitFiles,
 		backupRequest: backupwork.BackupRequestFile, restoreRequest: backupwork.RestoreRequestFile, stop: backupwork.StopFile,
 		backupRun: backupwork.BackupRunFile, restoreRun: backupwork.RestoreRunFile, kept: backupwork.KeptFile, deleted: backupwork.DeletedFile,
+		moved:  backupwork.MovedFile,
 		opened: backupwork.OpenedDir, incoming: backupwork.IncomingDir,
 		boot: hoststats.Boot, job: hoststats.UnitRuns,
 		free: func(dir string) *int64 {
@@ -119,7 +121,7 @@ type backups struct {
 
 func newBackups() *backups {
 	b := &backups{host: defaultBackupHost(), times: defaultBackupTimes, wake: make(chan struct{}, 1), failures: map[string]*logsFailure{}}
-	for _, what := range []string{"catalog", "backup", "restore", "kept", "deleted", "request", "postgres", "incoming", "clean"} {
+	for _, what := range []string{"catalog", "backup", "restore", "kept", "deleted", "moved", "request", "postgres", "incoming", "clean"} {
 		b.failures[what] = &logsFailure{}
 	}
 	b.download.slot, b.download.wait = make(chan struct{}, 1), 30*time.Second

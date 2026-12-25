@@ -65,7 +65,7 @@ What the installer sets:
 | `/var/lib/redgres/backups` | `redgres:redgres 0700` | Backup sets; files `0600` |
 | `/var/lib/redgres-terminal` | `root:root 0700` | The terminal helper's own hash of the owner password; exists once the terminal was turned on |
 | `/var/lib/redgres-care` | `root:root 0755` | What the job for updates found and did (`state.json`, `run.json`, readable by everybody) and what the programs said (`run.log`, `root:redgres 0640`). The console asks through `/var/lib/redgres/server-care.request` |
-| `/var/lib/redgres-backup` | `root:root 0755` | What the jobs for backups and restores do and did (`backup.json`, `restore.json`, `kept.json`, readable by everybody). `private` in it (`0700`) has the lock of the two jobs and what a restore has to finish or take back. An update, a rollback and an older version leave this folder alone |
+| `/var/lib/redgres-backup` | `root:root 0755` | What the jobs for backups and restores do and did (`backup.json`, `restore.json`, `kept.json`, `moved.json`, readable by everybody). `private` in it (`0700`) has the lock of the two jobs and what a restore has to finish or take back. An update, a rollback and an older version leave this folder alone |
 | `/var/lib/redgres/backup.request`, `restore.request`, `backup.stop` | `redgres:redgres 0600` | What the console asks these two jobs for: a backup, a restore, or the end of one. The jobs check it again |
 | `/var/lib/redgres/incoming`, `/var/lib/redgres/opened` | `redgres:redgres 0700` | Backups that came from a file: still locked for at most a day, opened for a week |
 | `/run/redgres-terminal.sock`, `/run/redgres-logs.sock` | `root:redgres 0660` | Made by systemd; the only way from Redgres to its two root helpers |

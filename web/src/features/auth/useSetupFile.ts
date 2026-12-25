@@ -30,6 +30,8 @@ type Stage = "asking" | "choosing" | "sending" | "following" | "over";
 export type SetupUpload = {
   stage: Stage;
   here: Here | null;
+  /** How much of that file is on the server, also while it is sent. */
+  arrived: number;
   sending: Sending | null;
   /** What the server says since it has all of the file. */
   server: SetupFile | null;
@@ -38,8 +40,8 @@ export type SetupUpload = {
   problem: string;
   /** There are no backups on this server at all. */
   missing: "" | "app_only" | "off";
-  /** The server is asked whether it can take the chosen file. */
-  offering: boolean;
+  /** The name of the file that the server is asked about, whether it can take it. */
+  offering: string;
   /** Another file than the one that is here. The owner is asked which one counts. */
   other: File | null;
   ask: () => void;
@@ -54,28 +56,31 @@ function isSame(here: Here, file: File): boolean {
   return here.name === file.name && here.size === file.size;
 }
 
-async function whyNoBackup(file: File): Promise<string> {
+/** How a sentence about the chosen file begins. Beside another one that is here, "this" would be that one. */
+const subjectOf = (beside: boolean) => (beside ? "The other file" : "This file");
+
+async function whyNoBackup(file: File, subject: string): Promise<string> {
   if (file.size === 0) {
-    return "This file is empty.";
+    return `${subject} is empty.`;
   }
   const start = await file
     .slice(0, beginning.length)
     .arrayBuffer()
     .catch(() => null);
   if (start === null) {
-    return "Your browser cannot read this file.";
+    return `${subject} cannot be read by your browser.`;
   }
-  return new TextDecoder().decode(start) === beginning ? "" : "This is not a backup file of Redgres.";
+  return new TextDecoder().decode(start) === beginning ? "" : `${subject} is not a backup of Redgres.`;
 }
 
 /** Why the server did not take a file, when it is not the link. */
-function refusal(body: ApiErrorBody): string {
+function refusal(body: ApiErrorBody, subject: string): string {
   const fields = body.error?.fields ?? {};
   if (fields.reason === "no_space") {
-    return `This file needs ${plainSize(Number(fields.need_bytes))} on the server, and ${amountIs(Number(fields.free_bytes))} free.`;
+    return `${subject} needs ${plainSize(Number(fields.need_bytes))} on the server, and ${amountIs(Number(fields.free_bytes))} free.`;
   }
   if (fields.name) {
-    return "The server cannot use the name of this file. Give it a shorter one, without unusual characters.";
+    return `${subject} has a name that the server cannot use. Give it a shorter one, without unusual characters.`;
   }
   return errorMessage(body, silent);
 }
@@ -97,7 +102,7 @@ export function useSetupFile(token: string, onRefused: (why: "refused" | "restor
   const [missing, setMissing] = useState<SetupUpload["missing"]>("");
   /** Taken as soon as it is known what is here. */
   const [chosen, setChosen] = useState<File | null>(null);
-  const [offering, setOffering] = useState(false);
+  const [offering, setOffering] = useState("");
   const [other, setOther] = useState<File | null>(null);
 
   useEffect(
@@ -108,19 +113,22 @@ export function useSetupFile(token: string, onRefused: (why: "refused" | "restor
     [],
   );
 
-  /** Tells the server about a file. Without one the server says which file it has. */
-  async function begin(file: File | null) {
+  /**
+   * Tells the server about a file. Without one the server says which file it has. `kept` is the one that is here and
+   * stays when the server does not take the other.
+   */
+  async function begin(file: File | null, kept: Here | null = null) {
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
     setStage("asking");
-    setOffering(file !== null);
+    setOffering(file?.name ?? "");
     setProblem("");
     const result = await beginSetupFile(token, file, controller.signal).catch(() => null);
     if (controller.signal.aborted) {
       return;
     }
-    setOffering(false);
+    setOffering("");
     if (result?.status === 200 && result.body.key) {
       place.current = result.body;
       const { name = "", size_bytes: size = 0, received_bytes: received = 0 } = result.body;
@@ -134,7 +142,11 @@ export function useSetupFile(token: string, onRefused: (why: "refused" | "restor
       }
       return;
     }
-    setStage("choosing");
+    if (kept && kept.received === kept.size) {
+      follow();
+    } else {
+      setStage("choosing");
+    }
     const code = result?.body.error?.code;
     const reason = result?.body.error?.fields?.reason;
     if (result?.status === 404 && file === null) {
@@ -147,7 +159,7 @@ export function useSetupFile(token: string, onRefused: (why: "refused" | "restor
     } else if (reason === "app_only" || reason === "off") {
       setMissing(reason);
     } else {
-      setProblem(result && isAnswer(result) ? refusal(result.body) : silent);
+      setProblem(result && isAnswer(result) ? refusal(result.body, subjectOf(kept !== null)) : silent);
     }
   }
 
@@ -160,6 +172,7 @@ export function useSetupFile(token: string, onRefused: (why: "refused" | "restor
   }
 
   function follow() {
+    setHere((file) => file && { ...file, received: file.size });
     setServer(null);
     setStage("following");
     rememberUpload("sent");
@@ -254,6 +267,9 @@ export function useSetupFile(token: string, onRefused: (why: "refused" | "restor
       }
       gone = 0;
       setServer(now);
+      if (now.state === "done") {
+        rememberUpload(now.account ? "done" : "no-account");
+      }
       return now.state === "done" ? 0 : now.state === "failed" ? askSlowly : askEvery;
     }
 
@@ -266,15 +282,19 @@ export function useSetupFile(token: string, onRefused: (why: "refused" | "restor
     };
   }, [following]);
 
+  const arrived = sending?.received ?? here?.received ?? 0;
+
   async function take(file: File) {
-    const why = await whyNoBackup(file);
+    const same = here !== null && isSame(here, file);
+    const beside = !same && arrived > 0;
+    const why = await whyNoBackup(file, subjectOf(beside));
     if (why) {
       setProblem(why);
-    } else if (here && here.received > 0 && !isSame(here, file)) {
+    } else if (beside) {
       setOther(file);
-    } else if (here && isSame(here, file) && place.current) {
+    } else if (same && place.current) {
       // The key is good for longer than the link.
-      send(file, sending?.received ?? here.received);
+      send(file, arrived);
     } else {
       void begin(file);
     }
@@ -291,6 +311,7 @@ export function useSetupFile(token: string, onRefused: (why: "refused" | "restor
   return {
     stage,
     here,
+    arrived,
     sending,
     server,
     silentFor,
@@ -306,12 +327,11 @@ export function useSetupFile(token: string, onRefused: (why: "refused" | "restor
     choose: setChosen,
     takeOther: () => {
       if (other) {
-        if (sending && here) {
-          setHere({ ...here, received: sending.received });
-        }
+        const kept = here && { ...here, received: arrived };
         fileSender.forget();
+        setHere(kept);
         setOther(null);
-        void begin(other);
+        void begin(other, kept);
       }
     },
     keepFile: () => setOther(null),

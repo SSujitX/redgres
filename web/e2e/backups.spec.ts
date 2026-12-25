@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { backup, backupRun, backups, backupsNow, everythingRestored, keptCopy, keptDatabase, keptRedis, longName, mockBackups, nightRun, restored, restoreRun } from "./backups-data";
+import { backup, backupRun, backups, backupsNow, keptCopy, keptDatabase, keptRedis, longName, mockBackups, movedServer, nightRun, restored, restoreRun } from "./backups-data";
 import { expect, interceptShellAPIs, test } from "./e2e-fixtures";
 
 const sizes = [
@@ -434,8 +434,9 @@ test("the marks have shapes of their own when the system draws the colours", asy
 test("Overview says what is left to do after a restore of a server, until it is closed in this browser", async ({ page }) => {
   await page.clock.setFixedTime(new Date(backupsNow));
   await interceptShellAPIs(page);
-  const databases = everythingRestored.databases.map((one) => (one.name === "crm" ? { ...one, failed: "extension_missing", detail: "postgis" } : one));
-  await mockBackups(page, { restore: { ...everythingRestored, databases } });
+  const databases = movedServer.databases.map((one) => (one.name === "crm" ? { ...one, failed: "extension_missing", detail: "postgis" } : one));
+  // A database was restored after it, which takes nothing from the panel.
+  await mockBackups(page, { moved: { ...movedServer, databases }, restore: restored });
   await page.goto("/");
   const panel = page.getByRole("region", { name: /Restored from the backup of today/ });
   await expect(panel).toContainText("crm. It needs the extension postgis.");

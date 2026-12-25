@@ -420,6 +420,26 @@ func (n *newServer) ended(order backupwork.Order) backupwork.RestoreRun {
 	return run
 }
 
+// movedSays checks what the console is told about all orders together: how each database
+// came, and when all of it ended.
+func (n *newServer) movedSays(whole, last backupwork.RestoreRun, databases []backupwork.Outcome) {
+	n.t.Helper()
+	info, err := os.Stat(backupwork.MovedFile)
+	noError(n.t, err)
+	if info.Mode().Perm() != 0o644 {
+		n.t.Errorf("%s has the mode %v", backupwork.MovedFile, info.Mode())
+	}
+	var got backupwork.Moved
+	noError(n.t, json.Unmarshal(readFile(n.t, backupwork.MovedFile), &got))
+	want := backupwork.Moved{Backup: whole.Backup, BackupAt: whole.BackupAt, EndedAt: *whole.EndedAt, FilesUntil: last.EndedAt.Add(backupwork.EverythingLife), Databases: databases, LeftOut: got.LeftOut, LeftCount: got.LeftCount}
+	same(n.t, "what is told about the move", asText(got), asText(want))
+	for _, left := range whole.LeftOut {
+		if !slices.Contains(got.LeftOut, left) {
+			n.t.Errorf("%+v is not told", left)
+		}
+	}
+}
+
 // everythingBack compares this server with the old one.
 func (n *newServer) everythingBack(run backupwork.RestoreRun, order backupwork.Order) {
 	t := n.t
@@ -430,6 +450,7 @@ func (n *newServer) everythingBack(run backupwork.RestoreRun, order backupwork.O
 			t.Fatalf("%q came back as %+v", one.Name, one)
 		}
 	}
+	n.movedSays(run, run, run.Databases)
 	in := n.inventory()
 	for _, d := range n.old.Inventory.Databases {
 		i := slices.IndexFunc(in.Databases, func(new backupwork.Database) bool { return new.Name == d.Name })
@@ -685,10 +706,12 @@ func TestLiveNewServerTakesEverything(t *testing.T) {
 		t.Errorf("the second plan: %s", asText(p))
 	}
 	digest := n.live.digest()
-	wantRun(t, n.run(nil), backupwork.FailedNotEmpty)
+	again := n.run(nil)
+	wantRun(t, again, backupwork.FailedNotEmpty)
 	if n.live.digest() != digest {
 		t.Error("a second order changed Redis")
 	}
+	n.movedSays(run, again, run.Databases)
 }
 
 // change puts something else into an unlocked file, and into the contents what fits to it.
@@ -844,6 +867,8 @@ func TestLiveNewServerAddsLaterWhatCouldNotCome(t *testing.T) {
 		t.Fatalf("the run says %s", asText(run))
 	}
 	n.stateHas(order, 2)
+	whole := run
+	n.movedSays(whole, whole, whole.Databases)
 	before, starts, digest := n.content("crm"), string(readFile(t, noteOfStarts)), n.live.digest()
 
 	only := func(change func(*backupwork.Order)) backupwork.RestoreRun {
@@ -872,6 +897,8 @@ func TestLiveNewServerAddsLaterWhatCouldNotCome(t *testing.T) {
 	if outcome(run, odd) != " " || run.Databases[0].NewPassword {
 		t.Fatalf("it is installed now: %s", asText(run))
 	}
+	whole.Databases[slices.IndexFunc(whole.Databases, func(o backupwork.Outcome) bool { return o.Name == odd })] = run.Databases[0]
+	n.movedSays(whole, run, whole.Databases)
 	same(t, "content", n.content(odd), n.old.Content[odd])
 	for role, password := range n.old.Logins[odd] {
 		if got, err := n.as(role, password, odd, "6432", `SELECT v FROM "T a"`); err != nil || got != "odd" {

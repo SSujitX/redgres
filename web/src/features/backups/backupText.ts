@@ -387,7 +387,7 @@ export function whyAway({ failed, detail }: Pick<RestoredDatabase, "failed" | "d
     case "not_started":
       return "You left it out.";
     case "not_supported":
-      return `This server does not have what it needs${detail ? `: ${displayText(detail)}` : ""}.`;
+      return `This server does not have ${detail ? `the language ${displayText(detail)}` : "what it needs"}.`;
     case "not_allowed":
       return "Its name or its user cannot be one of a project here.";
     case "name_taken":

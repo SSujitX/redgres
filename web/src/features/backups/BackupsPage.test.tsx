@@ -30,7 +30,7 @@ let sent: Sent[];
 let asked: string[];
 let offHost: object;
 let audit: { id: number; action: string; outcome: string; target?: string; request_id?: string }[] | null;
-let oldest: string | null;
+let installed: string | undefined;
 let connection: { protocol: string; hostname: string };
 const id = "7".repeat(32);
 const go = { onNavigate: vi.fn(), onOpenUpdates: vi.fn(), onSelectArticle: vi.fn(), onSelectDatabase: vi.fn() };
@@ -44,7 +44,7 @@ beforeEach(() => {
   asked = [];
   offHost = {};
   audit = [{ id: 7, action: "owner.login", outcome: "success" }];
-  oldest = null;
+  installed = undefined;
   connection = { protocol: "https:", hostname: "console.example.com" };
   answer = () => Response.json({ id }, { status: 202 });
   vi.stubGlobal("location", { ...window.location, ...connection });
@@ -59,7 +59,7 @@ beforeEach(() => {
       return audit ? Response.json({ events: audit }) : new Response("", { status: 502 });
     }
     if (url.endsWith("/api/v1/storage")) {
-      return Response.json({ audit: { oldest_at: oldest } });
+      return Response.json({ audit: { oldest_at: "2026-02-03T08:15:00Z" }, installed_at: installed });
     }
     if (url.endsWith("/api/v1/backup")) {
       return Response.json({ configured: true, off_host: offHost });
@@ -234,13 +234,13 @@ it("says that the first backup is being made", async () => {
   expect(screen.getByText("There is no backup yet. The first one is being made.")).toBeInTheDocument();
 });
 
-it.each<[string, string | null, boolean]>([
-  ["a new server", ago(35 * 60), false],
-  ["a server that nobody knows the age of", null, false],
+it.each<[string, string | undefined, boolean]>([
+  ["a new server, also with the audit log of an old one", ago(35 * 60), false],
+  ["a server that nobody knows the age of", undefined, false],
   ["a server that is two days old", ago(48 * 60), true],
 ])("does not promise a backup for tonight for ever: %s", async (_, at, late) => {
   body = noBackups;
-  oldest = at;
+  installed = at;
   await open();
   expect(screen.queryByText(/No backup was ever made/) !== null).toBe(late);
   expect(screen.queryByText(/The first one runs tonight, or make one now/) === null).toBe(late);
