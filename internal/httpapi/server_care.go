@@ -18,6 +18,7 @@ import (
 	"github.com/SSujitX/redgres/internal/buildinfo"
 	"github.com/SSujitX/redgres/internal/hostlogs"
 	"github.com/SSujitX/redgres/internal/hoststats"
+	"github.com/SSujitX/redgres/internal/pgaccess"
 	"github.com/SSujitX/redgres/internal/servercare"
 )
 
@@ -286,10 +287,9 @@ func (s *Server) careNow(ask *careAsked, now time.Time) (asked, last *careRun) {
 }
 
 // careAge is how long ago something was. A time in the future comes from a clock
-// that was put back and counts as long over; the second is for the reason in
-// accessWaits.
+// that was put back and counts as long over, unless it was only corrected.
 func careAge(now, at time.Time) time.Duration {
-	if age := now.Sub(at); age > -time.Second {
+	if age := now.Sub(at); age > -pgaccess.ClockStep {
 		return age
 	}
 	return math.MaxInt64

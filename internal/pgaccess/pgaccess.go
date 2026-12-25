@@ -33,6 +33,10 @@ const (
 	// that began before the change, beside the restarts.
 	RequestLife = 4 * time.Minute
 
+	// ClockStep is how far the clock of the server may go back when it is corrected,
+	// without a request that was just written counting as one from the future.
+	ClockStep = 5 * time.Second
+
 	maxFileBytes = 16 << 10
 )
 
@@ -81,11 +85,10 @@ type Request struct {
 }
 
 // Waits says whether a request may still wait for its answer. A time in the future
-// comes from a clock that was put back and counts as over; a second is allowed for
-// one that is only being corrected.
+// comes from a clock that was put back and counts as over, unless it was only corrected.
 func (r Request) Waits(life time.Duration) bool {
 	age := time.Since(r.At)
-	return age > -time.Second && age < life
+	return age > -ClockStep && age < life
 }
 
 // Result is what is in force after the job with this ID.

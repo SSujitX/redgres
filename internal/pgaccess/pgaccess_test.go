@@ -139,6 +139,7 @@ func TestRequestWaitsOnlyForItsTime(t *testing.T) {
 		0:                         true,
 		RequestLife - time.Minute: true,
 		RequestLife + time.Second: false,
+		-4 * time.Second:          true, // the clock was corrected
 		-time.Hour:                false,
 	} {
 		if got := (Request{At: time.Now().Add(-age)}).Waits(RequestLife); got != want {

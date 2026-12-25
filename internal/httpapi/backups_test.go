@@ -792,6 +792,31 @@ func TestABackupRequestThatNobodyTakesIsWithdrawn(t *testing.T) {
 	}
 }
 
+// The clock of a server goes back a little when it is corrected.
+func TestACorrectedClockGivesNoRequestUp(t *testing.T) {
+	f := newBackupsFixture(t)
+	if rec := f.call(http.MethodPost, backupsPath+"/run", "{}"); rec.Code != http.StatusAccepted {
+		t.Fatal(rec.Body)
+	}
+	settle := func(back time.Duration) jobView {
+		t.Helper()
+		f.srv.backups.mu.Lock()
+		defer f.srv.backups.mu.Unlock()
+		run, _, err := f.srv.settleJobs(time.Now().Add(-back))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return run
+	}
+	if run := settle(4 * time.Second); !run.asked.waiting {
+		t.Fatalf("%+v", run.asked)
+	}
+	// Set back by more, it says nothing about the time that a request waits.
+	if run := settle(time.Hour); run.asked.waiting || run.asked.failed != backupwork.FailedNotStarted {
+		t.Fatalf("%+v", run.asked)
+	}
+}
+
 func TestStopNamesTheRunForTheJob(t *testing.T) {
 	f := newBackupsFixture(t)
 	host := f.srv.backups.host
