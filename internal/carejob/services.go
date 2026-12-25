@@ -209,7 +209,8 @@ func (j *Job) wait(ctx context.Context, list []servercare.Service) error {
 }
 
 // restoring says that a restore is under way. One that was cut off and that its job
-// could not finish does not count: a restart can be what it needs.
+// could not finish does not count: a restart can be what it needs. When systemd does not
+// say what the job does, it counts as running.
 func (j *Job) restoring(ctx context.Context) bool {
 	var run backupwork.RestoreRun
 	j.read(backupwork.RestoreRunFile, &run)
@@ -217,7 +218,7 @@ func (j *Job) restoring(ctx context.Context) bool {
 		return false
 	}
 	state := j.properties(ctx, restoreUnit)["ActiveState"]
-	return state != "" && state != "inactive" && state != "failed"
+	return state != "inactive" && state != "failed"
 }
 
 func (j *Job) restart(ctx context.Context) error {

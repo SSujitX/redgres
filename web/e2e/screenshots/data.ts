@@ -5,7 +5,7 @@
  * Everything is fixed, so that a second run gives the same pictures.
  */
 import type { Page, WebSocketRoute } from "@playwright/test";
-import { noBackups } from "../backups-data";
+import { backup as oneBackup, calmBackups, nightRun } from "../backups-data";
 import { calmHistory, calmStats, serverNow, waitingState } from "../server-data";
 
 const KIB = 1024;
@@ -306,6 +306,42 @@ const backup = {
   request_id: requestId,
 };
 
+const saved = [
+  ["accounting", 88.2 * MIB],
+  ["analytics", 3.71 * GIB],
+  ["bookings", 9.4 * MIB],
+  ["mailing", 41.7 * MIB],
+  ["shop", 1.24 * GIB],
+  ["wiki", 126 * MIB],
+].map(([name, size]) => ({ name: String(name), size_bytes: Math.round(Number(size)), test: "passed" as const, restore: "" }));
+
+/** The nights before, each a few minutes and a few megabytes apart, and one by hand. */
+const backupList = [
+  { at: 7.7 * HOUR, size: 1.38, newest_good: true },
+  { at: 18.8 * HOUR, size: 1.37, by: "owner" as const },
+  { at: DAY + 7.72 * HOUR, size: 1.37 },
+  { at: 2 * DAY + 7.69 * HOUR, size: 1.36 },
+  { at: 3 * DAY + 7.73 * HOUR, size: 1.36 },
+  { at: 4 * DAY + 7.7 * HOUR, size: 1.35 },
+  { at: 5 * DAY + 7.71 * HOUR, size: 1.41, last_of: ["newsletter"] },
+  { at: 6 * DAY + 7.68 * HOUR, size: 1.41 },
+].map(({ at, size, ...more }, index) => {
+  const gone = index > 5 ? [{ name: "newsletter", size_bytes: 61 * MIB, test: "passed" as const, restore: "" }] : [];
+  const bytes = Math.round(size * GIB);
+  return oneBackup(index + 1, ago(at), { size_bytes: bytes, file_bytes: bytes + 2_048, databases: [...saved, ...gone], redis: { keys: 18_412 - index * 97, users: 4 }, ...more });
+});
+
+const allBackups = {
+  ...calmBackups,
+  backup: { ...nightRun, started_at: ago(7.8 * HOUR), ended_at: ago(7.6 * HOUR), backup_id: backupList[0].id },
+  usual_seconds: 412,
+  backups: backupList,
+  deleted: [{ name: "newsletter", backup_id: backupList[6].id, at: backupList[6].made_at, until: ago(-24.7 * DAY) }],
+  room: { free_bytes: 41.3 * GIB, backups_bytes: 11 * GIB },
+  downloaded: { backup_id: backupList[1].id, at: ago(18.5 * HOUR) },
+  request_id: requestId,
+};
+
 const storage = {
   disk: { total_bytes: 78.2 * GIB, free_bytes: 41.3 * GIB },
   logs: { limit_mb: 1024, choices_mb: [256, 512, 1024, 2048, 5120], used: { system_bytes: 0.41 * GIB, database_bytes: 0.093 * GIB } },
@@ -463,7 +499,7 @@ const answers: [RegExp, unknown][] = [
   [/^\/status$/, status],
   [/^\/audit$/, { events, has_more: false, limit: 8, request_id: requestId }],
   [/^\/backup$/, backup],
-  [/^\/backups$/, { ...noBackups, request_id: requestId }],
+  [/^\/backups$/, allBackups],
   [/^\/storage$/, storage],
   [/^\/settings\/changes$/, switches],
   [/^\/postgres\/databases$/, { databases, truncated: false, request_id: requestId }],

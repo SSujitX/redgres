@@ -486,7 +486,7 @@ func copiesOf(list []*storedBackup, now time.Time) keptCopies {
 	})
 	copies := keptCopies{last: map[string]*storedBackup{}, back: map[string]*storedBackup{}}
 	for _, one := range own {
-		if copies.newestGood == nil && one.good && !one.madeAt.After(now) {
+		if copies.newestGood == nil && one.good {
 			copies.newestGood = one
 		}
 	}

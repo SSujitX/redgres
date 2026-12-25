@@ -384,6 +384,7 @@ func TestNothingButALookWhileARestoreRuns(t *testing.T) {
 		"it is over, and its job cleans up":      {over, "active", true, true},
 		"it was cut off, and its job gave it up": {running, "failed", true, false},
 		"there was none yet":                     {"", "inactive", false, false},
+		"systemd does not say":                   {running, "", false, true},
 	} {
 		for _, request := range []servercare.Request{
 			{Action: servercare.Update, Scope: servercare.AllUpdates},

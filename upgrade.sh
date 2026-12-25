@@ -287,9 +287,16 @@ redgres_remove_release_workdir() {
 # installed release themselves. The archive must already match SHA256SUMS.
 # ARGS: WORKDIR ASSET REPAIR(0|1)
 redgres_apply_release_transaction() {
-  local workdir="$1" asset="$2" repair="$3" INSTALLER
+  local workdir="$1" asset="$2" repair="$3" INSTALLER kept
   INSTALLER="$(find "${workdir}/extract" -type f -path '*/installer/install.sh' | head -n1)"
   [[ -n "${INSTALLER}" && -f "${INSTALLER}" ]] || die "release lacks its transactional installer"
+  # An installer from before the restores (ADR-025) leaves their units behind, which would
+  # start a program that does not know them, and begins in the middle of a restore. The
+  # installed release has kept its own, which takes back what it brought.
+  kept="$(readlink -f "${OPT_ROOT}/current" 2>/dev/null || true)/installer"
+  if [[ -f "${kept}/systemd/redgres-restore.service" && ! -f "${INSTALLER%/*}/systemd/redgres-restore.service" ]]; then
+    INSTALLER="${kept}/install.sh"
+  fi
   # The installer subtree is covered by SHA256SUMS. It checks that its own tree
   # is root-owned and not writable by anyone else.
   chown -R root:root "${workdir}/extract"
@@ -1268,21 +1275,26 @@ redgres_install_bootstrap_firewall() {
   [[ -e "${REDGRES_STATE_DIR:-/var/lib/redgres}/bootstrap.closed" ]] || redgres_ufw_restrict_bootstrap || true
 }
 
-# Terminal and Logs of the console need two root helpers. Their units come with
-# the release; an older release has none. ARGS: DEPLOY_DIR
+# The root helpers and jobs of the console. Their units come with the release; an older
+# release has none. Backups are for a server that has the databases of a full installation,
+# which kept them when only the console was removed. ARGS: DEPLOY_DIR
 redgres_install_console_helpers() {
   local dir="$1"
   [[ -f "${dir}/lib/helper_units.sh" ]] || return 0
   (
     # shellcheck disable=SC2034 # for the files below
-    script_dir="${dir}"
-    # shellcheck disable=SC1091
-    source "${dir}/lib/common.sh"
-    # shellcheck disable=SC1091
-    source "${dir}/lib/app_install.sh"
-    # shellcheck disable=SC1091
-    source "${dir}/lib/helper_units.sh"
-    redgres_sync_helper_units /opt/redgres/current/redgres
+    script_dir="${dir}" failed=0
+    for lib in common platform platform_rhel mutate app_install backup_units helper_units; do
+      # shellcheck disable=SC1090
+      source "${dir}/lib/${lib}.sh"
+    done
+    if redgres_backup_host_supported; then
+      # The console reads its settings when it starts.
+      ! redgres_ensure_backup_env || systemctl try-restart redgres.service >/dev/null 2>&1 || true
+      redgres_sync_backup_units /opt/redgres/current/redgres || failed=1
+    fi
+    redgres_sync_helper_units /opt/redgres/current/redgres || failed=1
+    exit "${failed}"
   )
 }
 

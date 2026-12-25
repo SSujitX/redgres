@@ -230,7 +230,8 @@
             </li>
             <li><strong>Create a database</strong> and copy its connection URL.</li>
             <li>
-              <strong>Copy the backups away.</strong> They run every night, but stay on this server until you
+              <strong>Take a backup away.</strong> They are made every night, but stay on this server until you download
+              one on the page Backups or
               <a href="https://github.com/SSujitX/redgres/blob/master/docs/BACKUP_RECOVERY.md#5-off-host-copy">name a command that copies them</a>.
             </li>
           </ol>
@@ -386,8 +387,8 @@
             <pre><code id="remove-app">curl <span>-fsSL</span> https://raw.githubusercontent.com/<wbr />SSujitX/<wbr />redgres/<wbr />master/<wbr />uninstall.sh | sudo bash <span>-s</span> <span>--</span> <span>-y</span> <span>--app-only</span></code></pre>
           </div>
           <p>
-            After "everything" the server is what it was before the installation. There is no way back, so copy the
-            backups to another place first. Docker, PostgreSQL and the other programs go only if Redgres brought them and
+            After "everything" the server is what it was before the installation. There is no way back, so download
+            a backup first. Docker, PostgreSQL and the other programs go only if Redgres brought them and
             nothing else needs them. What belongs to others stays, and the end says so.
           </p>
           <p>

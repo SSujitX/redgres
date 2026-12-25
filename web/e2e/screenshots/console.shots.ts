@@ -61,6 +61,23 @@ const pictures: Picture[] = [
     },
   },
   {
+    name: "backups",
+    open: async (page) => {
+      await page.goto("/backups");
+      await expect(page.locator(".backup-list > li")).toHaveCount(8);
+    },
+  },
+  {
+    name: "restore",
+    open: async (page) => {
+      await page.goto("/backups");
+      await page.locator(".backup-list > li").first().getByRole("button", { name: /^Restore/ }).click();
+      const dialog = page.getByRole("dialog", { name: "Restore from a backup" });
+      await dialog.getByLabel("What", { exact: true }).selectOption("shop");
+      await expect(dialog.getByRole("radio", { name: "Beside the present database" })).toBeVisible();
+    },
+  },
+  {
     name: "logs",
     open: async (page) => {
       await page.goto("/logs");

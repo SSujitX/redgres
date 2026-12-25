@@ -119,6 +119,7 @@ FAKE
 cat >"${work}/bin/systemctl" <<'FAKE'
 #!/usr/bin/env bash
 echo "systemctl $*" >>"${R}/calls"
+[[ ! -e "${R}/starts-nothing" || "$1" != start ]] || exit 1
 [[ "$1 $2" == "stop redgres-build-"* && -f "${R}/unit-pid" ]] || exit 0
 kill -9 -- "-$(cat "${R}/unit-pid")"
 rm -rf "${R}"/var/tmp/* "${R}/mnt" "${R}/unit-pid"
@@ -162,12 +163,14 @@ make_release() { # VERSION
   { printf '#!/bin/sh\n' && head -c 1200000 /dev/urandom | base64; } >"${stage}/redgres"
   fake_installer "$1" >"${stage}/installer/install.sh"
   cp "${repo}/deploy/lib/ui.sh" "${stage}/installer/lib/"
+  # The restores of the console came with 1.5 (ADR-025).
+  [[ "$1" != 1.5.* ]] || { mkdir "${stage}/installer/systemd" && : >"${stage}/installer/systemd/redgres-restore.service"; }
   # What an odd umask of the builder would leave.
   chmod 777 "${stage}/redgres" "${stage}/installer/lib" "${stage}/installer/install.sh"
   tar -C "${stage}" -czf "${to}/${file}" redgres VERSION installer
   (cd "${to}" && sha256sum "${file}" >SHA256SUMS)
 }
-for version in 1.3.0 1.4.0 1.4.1; do make_release "${version}"; done
+for version in 1.3.0 1.4.0 1.4.1 1.5.0; do make_release "${version}"; done
 mkdir -p "${work}/web/api.github.com/repos/SSujitX/redgres"
 releases="${work}/web/api.github.com/repos/SSujitX/redgres/releases"
 # ARGS: FILE WORD... WORD is VERSION, or VERSION:draft, :prerelease, :elsewhere, :nosums.
@@ -978,6 +981,68 @@ check 'an installed application needs --force' all '[[ "${rc}" -eq 1 ]]' unchang
 install --force --yes
 check '--force replaces it through the transaction, and nothing else' all '[[ "${rc}" -eq 0 ]]' unchanged not_started 'printed "replaced 1.4.1 stable"'
 
+# The installer of an older release would leave the units of the restores, and begin in the
+# middle of one.
+new_server alone-back
+installed 1.5.1
+cp -r "${work}/stage/installer" "${R}/opt/redgres/releases/1.5.1/"
+fake_installer 1.5.1 >"${R}/opt/redgres/releases/1.5.1/installer/install.sh"
+mkdir "${R}/opt/redgres/releases/1.5.1/installer/systemd"
+: >"${R}/opt/redgres/releases/1.5.1/installer/systemd/redgres-restore.service"
+install --app-only --force --yes --version 1.4.0
+check 'to a release from before the restores leads the installer of the one that is there' all '[[ "${rc}" -eq 0 ]]' \
+  'printed "the installer of Redgres 1.5.1"' 'started_with "update --non-interactive --release WORK/redgres_1.4.0_linux_amd64.tar.gz"'
+install --app-only --force --yes --version 1.5.0
+check 'to one that has them leads its own' printed 'the installer of Redgres 1.5.0'
+new_server alone-forward
+installed 1.4.0
+cp -r "${work}/stage/installer" "${R}/opt/redgres/releases/1.4.0/"
+install --app-only --force --yes --version 1.5.0
+check 'and so it is on the way forward' printed 'the installer of Redgres 1.5.0'
+
+# The real installation of the application, on a server where uninstall.sh --app-only left the
+# databases and the settings, or on one that has its own.
+install_application() {
+  local extract="${R}/work/extract"
+  rm -rf "${R}/work" "${R}/etc/systemd/system"
+  mkdir -p "${extract}/installer" "${R}/etc/systemd/system" "${R}/pg"
+  cp -r "${repo}/deploy/lib" "${repo}/deploy/systemd" "${repo}/deploy/install.sh" "${extract}/installer/"
+  sed -i -E "s#(^|[^A-Za-z0-9._}/])/(opt|etc|var|run)/#\1${R}/\2/#g" "${extract}/installer/lib/"*.sh
+  echo 'redgres_ensure_restore_account() { :; }' >>"${extract}/installer/lib/backup_units.sh"
+  printf '#!/bin/sh\necho usage: redgres [serve, backup run, backup restore-job] >&2\nexit 2\n' >"${extract}/redgres"
+  chmod +x "${extract}/redgres"
+  echo 1.5.0 >"${extract}/VERSION"
+  : >"${R}/calls"
+  rc=0
+  # shellcheck disable=SC2016 # for the other bash
+  PATH="${work}/bin:${PATH}" REDGRES_POSTGRES_BIN_ROOT="${R}/pg" setsid -w bash -c 'eval "$(sed \$d "${R}/install.sh")"
+    for step in find_address ensure_app_identity public_adopt_legacy_vault_secret write_app_unit install_bootstrap_firewall chown_app_state wait_for_healthz print_install_summary; do
+      eval "redgres_${step}() { :; }"
+    done
+    WORKDIR="${R}/work"; redgres_install_application 1.5.0 archive stable' </dev/null >"${R}/out" 2>&1 || rc=$?
+}
+units_of_backups() { (cd "${R}/etc/systemd/system" && printf '%s ' redgres-*); }
+new_server alone-again
+mkdir -p "${R}/etc/redgres"
+connected
+: >"${R}/etc/redgres/redis-compose.yml"
+install_application
+check 'the application alone, back next to the databases it had: the backups go on' all '[[ "${rc}" -eq 0 ]]' \
+  '[[ "$(units_of_backups)" == "redgres-backup.path redgres-backup.service redgres-backup.timer redgres-restore.path redgres-restore.service " ]]' \
+  'grep -qx "systemctl start redgres-backup.timer" "${R}/calls"' 'grep -qx "systemctl start redgres-restore.path" "${R}/calls"' 'not_printed "Not everything"'
+check 'and the console knows where they are' all 'grep -qx "REDGRES_BACKUP_CATALOG=.*/var/lib/redgres/backups" "${R}/etc/redgres/redgres.env"' \
+  'grep -qx "systemctl try-restart redgres.service" "${R}/calls"'
+check 'the release keeps its installer, for a way back and for the update from the console' \
+  test -f "${R}/opt/redgres/current/installer/install.sh" -a -f "${R}/opt/redgres/current/installer/systemd/redgres-restore.service"
+: >"${R}/starts-nothing"
+install_application
+check 'what could not be set up is said, with the way to try it again' all '[[ "${rc}" -eq 0 ]]' 'printed "Not everything of the console was set up: backups,"' 'printed "with --force"'
+new_server alone-own-databases
+mkdir -p "${R}/etc/redgres"
+connected
+install_application
+check 'next to databases of its owner it makes no backups, and is silent about them' all '[[ "${rc}" -eq 0 ]]' '[[ "$(units_of_backups)" == "redgres-* " ]]' 'not_printed backup'
+
 new_server alone-settings
 mkdir -p "${R}/etc/redgres"
 # The settings that the application alone gets, with what somebody would type at a question.
@@ -1165,7 +1230,7 @@ echo 1 >"${R}/installer-ends"
 rm -r "${R}/started"
 install_dev --yes --app-only
 check 'also the application alone, and a failed update is said' all '[[ "${rc}" -eq 1 ]]' unchanged 'started_with "update --non-interactive --release WORK/redgres_0.0.0-dev.${newest:0:8}_linux_amd64.tar.gz"' \
-  'printed "the previous version was restored"'
+  'printed "the version from before is still there"'
 new_server dev-same
 installed "0.0.0-dev.${newest:0:8}"
 connected
