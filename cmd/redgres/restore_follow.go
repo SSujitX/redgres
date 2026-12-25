@@ -373,8 +373,20 @@ func (c *restoreCommand) stayAway(ctx context.Context, plan backupwork.Plan, gro
 		if c.installing(ctx, plan, g) {
 			label = "Then add " + g.pick("it", "them")
 		}
-		c.screen.Copy(label, c.onlyCommand(g.names))
+		c.screen.Copy(label, c.addCommand(g.names))
 	}
+}
+
+// addCommand names the file again when what this command opened goes at its end. Without
+// a name the newest one of the browser is taken, and all that is missing is added.
+func (c *restoreCommand) addCommand(names []string) string {
+	switch {
+	case !c.opened:
+		return c.onlyCommand("", names)
+	case c.file == "":
+		return restoreAgain
+	}
+	return c.onlyCommand(shellName(c.file, c.screen.Shows), names)
 }
 
 // installing shows the command for a missing extension, when the package is known.
@@ -418,7 +430,7 @@ func (c *restoreCommand) endBadly(ctx context.Context, run *backupwork.RestoreRu
 	c.screen.Blank()
 	again := restoreAgain
 	if len(shown.Only) > 0 {
-		again = c.onlyCommand(shown.Only)
+		again = c.onlyCommand("", shown.Only)
 	}
 	switch run.Failed {
 	case backupwork.FailedNotEmpty, backupwork.FailedNotAllowed:

@@ -89,12 +89,12 @@ func listOf(names []string, count int) string {
 	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }
 
-// shellName makes one word of a command out of the name of a database, which can hold
-// anything. shows reports whether the terminal shows each letter of a text.
+// shellName makes one word of a command out of the name of a database or a file, which
+// can hold anything. shows reports whether the terminal shows each letter of a text.
 func shellName(name string, shows func(string) bool) string {
 	plain := !strings.HasPrefix(name, "-")
 	for _, r := range name {
-		plain = plain && (r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("._-", r))
+		plain = plain && (r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("./_-", r))
 	}
 	if plain {
 		return name
@@ -113,8 +113,13 @@ func shellName(name string, shows func(string) bool) string {
 	return "$'" + out.String() + "'"
 }
 
-func (c *restoreCommand) onlyCommand(names []string) string {
+// onlyCommand adds databases from the files that are still open, or from a locked one,
+// whose name is a word of a command already.
+func (c *restoreCommand) onlyCommand(file string, names []string) string {
 	command := restoreAgain
+	if file != "" {
+		command += " " + file
+	}
 	for _, name := range names {
 		// With the sign, so that a name such as -x is no option.
 		command += " --only=" + shellName(name, c.screen.Shows)

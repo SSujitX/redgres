@@ -566,14 +566,37 @@ func TestSingleDatabasesAreAddedLater(t *testing.T) {
 		s.end(1)
 		said(t, s.terminal.All(), "The opened files are not here any more. Name the file once more: sudo /opt/redgres/current/redgres restore FILE --only=geo")
 	})
-	t.Run("from the file once more", func(t *testing.T) {
-		s := newTestServer(t, 80)
+	fromFile := func(t *testing.T, cols int, geo string) *testServer {
+		s := newTestServer(t, cols)
 		s.plan.Restored = true
-		for i, d := range s.plan.Databases {
-			if d.Name != "geo" {
-				s.plan.Databases[i].Failed = backupwork.FailedName
-			}
+		for i := range s.plan.Databases {
+			s.plan.Databases[i].Failed = backupwork.FailedName
 		}
+		s.plan = without(s.plan, "geo", geo, "postgis")
+		return s
+	}
+	// What this command opened goes at its end, so the way on has to name the file.
+	t.Run("from the file once more, and it still cannot come", func(t *testing.T) {
+		s := fromFile(t, 400, backupwork.FailedExtension)
+		s.begin(s.sent)
+		s.answer("Password of the file", filePassword)
+		s.end(1)
+		said(t, s.terminal.All(), "! geo cannot come back yet: it needs the extension postgis.", "Then add it sudo /opt/redgres/current/redgres restore "+shellName(s.sent, s.screen.Shows)+" --only=geo")
+		if s.there(backupwork.FilesDir) {
+			t.Error("the opened files stay")
+		}
+	})
+	t.Run("from the browser once more, and it still cannot come", func(t *testing.T) {
+		s := fromFile(t, 80, backupwork.FailedExtension)
+		s.begin()
+		s.answer("Password of the file", filePassword)
+		s.end(1)
+		if text := s.terminal.All(); !strings.Contains(text, "Then add it       sudo /opt/redgres/current/redgres restore\n") {
+			t.Error(text)
+		}
+	})
+	t.Run("from the file once more", func(t *testing.T) {
+		s := fromFile(t, 80, "")
 		s.begin(s.sent)
 		s.answer("Password of the file", filePassword)
 		s.wait("Cancel")
