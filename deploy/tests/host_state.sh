@@ -149,7 +149,7 @@ reasons() {
 files /var/log/(journal(/[^/]*)?(/(system|user-[0-9]+)(@[^/]*)?\.journal)?|dpkg\.log|alternatives\.log|apt(/.*)?|dnf.*|hawkey\.log|syslog|messages|auth\.log|secure|kern\.log|cron(\.log)?|daemon\.log|user\.log|maillog|mail\.log|debug|wtmp(\.db)?|btmp|lastlog|ufw\.log|firewalld|audit(/.*)?|cloud-init.*|unattended-upgrades(/.*)?|sssd(/.*)?|tuned(/.*)?|chrony(/.*)?|sysstat(/.*)?|sa(/.*)?|dmesg|README|[^/]*(\.[0-9]+(\.gz)?|-[0-9]{8}))	logs of the system
 files /var/lib/(dpkg|rpm|dnf|apt|swcatalog|PackageKit|update-notifier|ubuntu-release-upgrader|unattended-upgrades|command-not-found|ucf|needrestart)(/.*)?	lists of the package manager
 files /usr/lib/sysimage(/.*)?	lists of the package manager
-files /var/cache/(debconf|man|ldconfig|fontconfig|app-info|swcatalog|PackageKit|snapd|cracklib|apparmor|fwupd|fwupdmgr|private/fwupdmgr)(/.*)?	caches that the system makes again
+files /var/cache/(debconf|man|ldconfig|fontconfig|app-info|swcatalog|PackageKit|snapd|cracklib|apparmor|fwupd|fwupdmgr|private/fwupdmgr|motd-news)(/.*)?	caches that the system makes again
 files /usr/lib/python3[^/]*/(.*/)?__pycache__(/.*)?	caches that the system makes again
 files /usr/share/info/dir(\.old)?	caches that the system makes again
 files /etc/ld\.so\.cache	caches that the system makes again
@@ -162,11 +162,14 @@ files /(usr/share/man/man[0-9]|etc/apparmor\.d/disable)	empty folder of the imag
 files /usr/share/(locale/[^/]+(/LC_MESSAGES)?|man/[^/]+(/man[0-9][^/]*)?)	empty folders for languages, which rpm leaves
 files /var/tmp/systemd-private-[^/]*(/.*)?	folder of a running service, with a new name at every start
 files /(root|home/[^/]*)/\.(bash_history|lesshst|viminfo|cache(/.*)?|local(/.*)?|ssh(/.*)?|wget-hsts|gnupg(/.*)?)	what whoever works on the server leaves
+files /etc/fwupd/fwupd\.conf	fwupd closes its own file at its first start
+files /etc/systemd/system/timers\.target\.wants/apt-listchanges\.timer	a job of the system that turns itself off once it is done
+units apt-listchanges\.timer .*	a job of the system that turns itself off once it is done
 files /(boot(/.*)?|vmlinuz.*|initrd.*|usr/lib/(modules|firmware/[0-9][^/]*)(/.*)?)	a newer kernel of the system
 packages (linux-|kernel).*	a newer kernel of the system
 kernel release .*	a newer kernel of the system
 units (motd-news|apt-news|esm-cache|ua-|fwupd|man-db|logrotate|fstrim|e2scrub|update-notifier|systemd-tmpfiles-clean|dpkg-db-backup|snapd).*	jobs of the system that come and go
-units (ldconfig|ufw|sssd-kcm|systemd-(fsck-root|hwdb-update|journal-catalog-update|machine-id-commit|sysusers|update-done))\.service active	jobs of the system that a start needs or not
+units (ldconfig|ufw|sssd-kcm|systemd-(fsck-root|fsckd|hwdb-update|journal-catalog-update|machine-id-commit|sysusers|update-done))\.service active	jobs of the system that a start needs or not
 settings net\.(bridge|netfilter)\..*	a kernel module that stays loaded until the server restarts
 settings net\.ipv4\.(tcp_fastopen_key|tcp_mem|udp_mem) .*	a value that the kernel chooses at every start
 settings net\.ipv4\.conf\.(en|eth)[^.]*\.accept_redirects .*	UFW decides it for a network card, but only at a start
