@@ -16,6 +16,13 @@ func Boot() (id string, startedAt time.Time) {
 	return id, startedAt
 }
 
+// Names are what the system and the server call themselves. Either is a question mark
+// where it cannot be read.
+func Names() (system, server string) {
+	r := newReader("/")
+	return name(parseSetting(r.release(), "PRETTY_NAME", "=")), name(string(r.read("proc/sys/kernel/hostname")))
+}
+
 // FileCache is how much memory holds nothing but copies of files, in bytes, or -1
 // where the kernel does not say.
 func FileCache() int64 { return parseFileCache(newReader("/").read("proc/meminfo")) }

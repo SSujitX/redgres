@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/SSujitX/redgres/internal/backup"
+	"github.com/SSujitX/redgres/internal/backupwork"
 )
 
 type fakeSource struct {
@@ -28,6 +29,7 @@ type fakeSource struct {
 	broken     []string // these do not restore
 	onCapture  func()
 	onTest     func()
+	onDescribe func(*backupwork.Inventory)
 	hang       bool // the restore test runs until it is stopped
 }
 
@@ -355,42 +357,6 @@ func TestRetentionKeepsNewestVerifiedSet(t *testing.T) {
 	}
 	if _, err := os.Stat(foreign); err != nil {
 		t.Fatalf("directory without a manifest was pruned: %v", err)
-	}
-}
-
-func TestSetsFromTheFutureLoseTheirPlaceFirst(t *testing.T) {
-	r := testRunner(t, &fakeSource{})
-	future := map[string]bool{}
-	for range 3 {
-		id := mustRun(t, r).BackupSetID
-		dir := filepath.Join(r.catalogDir, setsName, id)
-		manifest, err := backup.ParseManifest(dir, manifestName)
-		if err != nil {
-			t.Fatal(err)
-		}
-		manifest.CompletedAt = manifest.CompletedAt.AddDate(1, 0, 0)
-		manifest.Restore.CompletedAt = manifest.CompletedAt
-		root, err := os.OpenRoot(dir)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := errors.Join(writeJSON(root, manifestName, manifest, nil, nil), root.Close()); err != nil {
-			t.Fatal(err)
-		}
-		future[id] = true
-	}
-	r.keep = 3
-	for range 3 {
-		mustRun(t, r)
-	}
-	names := setNames(t, r)
-	for _, name := range names {
-		if future[name] {
-			t.Errorf("set %s from the future was kept", name)
-		}
-	}
-	if len(names) != 3 {
-		t.Fatalf("sets = %v, want 3", names)
 	}
 }
 

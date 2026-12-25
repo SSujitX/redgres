@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/SSujitX/redgres/internal/backupwork"
 )
@@ -52,5 +53,17 @@ func TestRootFollowsNothingTheConsolePutsInPlaceOfARequest(t *testing.T) {
 	}
 	if err := takeRequest(path, console, &backupwork.BackupRequest{}); err != nil {
 		t.Errorf("the request of the console = %v", err)
+	}
+}
+
+func TestAStuckRequestDoesNotStartTheJobWithoutABreak(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root")
+	}
+	j, _ := testJob(t, &fakeSource{onCapture: func() { t.Error("a backup was made") }})
+	j.requestFile, j.stuckWait = "/proc/version", 300*time.Millisecond // nobody can remove this one
+	started := time.Now()
+	if err := j.run(t.Context()); err != nil || time.Since(started) < j.stuckWait {
+		t.Fatalf("run ended after %s: %v", time.Since(started), err)
 	}
 }

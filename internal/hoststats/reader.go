@@ -465,12 +465,8 @@ func (r *reader) system(now *snapshot) System {
 		if model == nil {
 			model = known(parseSetting(r.read("proc/cpuinfo"), "model name", ":"))
 		}
-		release := r.read("etc/os-release")
-		if len(release) == 0 {
-			release = r.read("usr/lib/os-release")
-		}
 		r.about = System{
-			OS: known(parseSetting(release, "PRETTY_NAME", "=")), Hostname: known(string(r.read("proc/sys/kernel/hostname"))),
+			OS: known(parseSetting(r.release(), "PRETTY_NAME", "=")), Hostname: known(string(r.read("proc/sys/kernel/hostname"))),
 			Kernel: known(string(r.read("proc/sys/kernel/osrelease"))), Arch: arch(), CPUModel: model, Timezone: known(r.timezone()),
 			StartedAt: r.about.StartedAt,
 		}
@@ -480,6 +476,13 @@ func (r *reader) system(now *snapshot) System {
 		r.about.StartedAt = &t.started
 	}
 	return r.about
+}
+
+func (r *reader) release() []byte {
+	if body := r.read("etc/os-release"); len(body) > 0 {
+		return body
+	}
+	return r.read("usr/lib/os-release")
 }
 
 func arch() string {

@@ -39,29 +39,31 @@ func runBackup(args []string) error {
 	if len(args) > 1 {
 		return fmt.Errorf("backup %s takes no arguments", args[0])
 	}
-	if args[0] == "run" {
-		// Only the full-stack install is supported, so its path rules always apply.
-		if err := os.Setenv("REDGRES_ENVIRONMENT", config.EnvironmentProduction); err != nil {
+	if args[0] == "status" {
+		cfg, err := installedConfig()
+		if err != nil {
 			return err
 		}
-	}
-	if err := config.ApplyEnvFile(config.DefaultEnvFile); err != nil {
-		return err
-	}
-	cfg, err := config.Load(nil)
-	if err != nil {
-		return err
-	}
-	if args[0] == "status" {
 		return printBackupStatus(cfg)
+	}
+	// Only the full-stack install is supported, so its path rules always apply.
+	if err := os.Setenv("REDGRES_ENVIRONMENT", config.EnvironmentProduction); err != nil {
+		return err
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := backupops.Run(ctx, cfg, buildinfo.Version, os.Stdout); err != nil {
+	if err := backupops.Run(ctx, installedConfig, buildinfo.Version, os.Stdout); err != nil {
 		return fmt.Errorf("backup failed: %w", err)
 	}
-	fmt.Println("backup succeeded")
 	return nil
+}
+
+// installedConfig reads the settings of this installation.
+func installedConfig() (config.Config, error) {
+	if err := config.ApplyEnvFile(config.DefaultEnvFile); err != nil {
+		return config.Config{}, err
+	}
+	return config.Load(nil)
 }
 
 func printBackupStatus(cfg config.Config) error {
