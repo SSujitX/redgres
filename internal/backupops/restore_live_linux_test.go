@@ -127,7 +127,7 @@ func (h *liveHost) clean() {
 	}
 	h.sql("postgres", `SELECT format('ALTER DATABASE %I IS_TEMPLATE false', datname) FROM pg_database WHERE datistemplate AND datname !~ '^template' \gexec
 SELECT format('DROP DATABASE %I WITH (FORCE)', datname) FROM pg_database WHERE datname !~ '^(template|postgres$|database_console_vault$)' \gexec
-SELECT format('DROP OWNED BY %I', rolname) FROM pg_roles WHERE rolname !~ '^(pg_|postgres$|redgres_admin$)' \gexec
+SELECT format('DROP OWNED BY %I CASCADE', rolname) FROM pg_roles WHERE rolname !~ '^(pg_|postgres$|redgres_admin$)' \gexec
 SELECT format('DROP ROLE %I', rolname) FROM pg_roles WHERE rolname !~ '^(pg_|postgres$|redgres_admin$)' \gexec`)
 	h.sql(vaultDatabase, `DROP TABLE IF EXISTS public.project_credentials`)
 }
@@ -316,6 +316,14 @@ func (h *liveHost) ask(req backupwork.Request) {
 // do has the job answer a request and returns what it says about it.
 func (h *liveHost) do(req backupwork.Request) backupwork.RestoreRun {
 	h.t.Helper()
+	run := h.run(req)
+	h.nothingLeft()
+	return run
+}
+
+// run is do for a run that may leave something.
+func (h *liveHost) run(req backupwork.Request) backupwork.RestoreRun {
+	h.t.Helper()
 	h.ask(req)
 	j, err := h.job(slog.New(slog.NewTextHandler(testWriter{h.t}, nil)))
 	if err == nil {
@@ -328,7 +336,6 @@ func (h *liveHost) do(req backupwork.Request) backupwork.RestoreRun {
 	if run.ID != req.ID || run.EndedAt == nil {
 		h.t.Fatalf("the run is %+v", run)
 	}
-	h.nothingLeft()
 	return run
 }
 
@@ -359,7 +366,7 @@ func (h *liveHost) kept() []backupwork.Kept {
 // nothingLeft checks what holds after every run, however it ended.
 func (h *liveHost) nothingLeft() {
 	h.t.Helper()
-	for _, path := range []string{journalFile, filepath.Join(backupwork.PrivateDir, "restore")} {
+	for _, path := range []string{journalFile, leftFile, filepath.Join(backupwork.PrivateDir, "restore")} {
 		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
 			h.t.Fatalf("%s is still there (%v)", path, err)
 		}
@@ -518,7 +525,8 @@ func TestLiveRestoreOfAnHonestDatabase(t *testing.T) {
 func TestLiveRestoreReplacesUnderLoadAndBack(t *testing.T) {
 	h := liveRestore(t)
 	h.shop()
-	h.app1("shop", `CREATE TABLE ticks (who text, n int)`)
+	h.app1("shop", `CREATE TABLE ticks (who text, n int); GRANT CONNECT ON DATABASE shop TO shop_readonly`)
+	h.sql("postgres", `ALTER ROLE shop_readonly PASSWORD 'reads'`)
 	id := h.backup(true)
 	h.app1("shop", `CREATE TABLE only_live (i int)`)
 	oid := func(name string) string {
@@ -542,9 +550,25 @@ func TestLiveRestoreReplacesUnderLoadAndBack(t *testing.T) {
 		stop()
 		all.Wait()
 	}
+	// This one does nothing while the names change. It must not go on with what it knows
+	// about the other database.
+	idle, err := pgx.Connect(context.Background(), "host=127.0.0.1 port=6432 user=app_shop password=shop-pass dbname=shop sslmode=require")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer idle.Close(context.Background())
+	if _, err := idle.Exec(context.Background(), "SELECT 1"); err != nil {
+		t.Fatal(err)
+	}
 	var run backupwork.RestoreRun
 	load(func() { run = h.do(restoreOf(id, "shop", backupwork.Replace)) })
 	wantRun(t, run, "")
+	if _, err := idle.Exec(context.Background(), "SELECT 1"); err == nil {
+		t.Error("a connection to PgBouncer lived on over the exchange")
+	}
+	if out, err := h.as("shop_readonly", "reads", "shop", "5432", "SELECT 1"); err != nil {
+		t.Errorf("a role with a right of its own does not get in: %s", out)
+	}
 	before := "shop_before_" + time.Now().UTC().Format("20060102")
 	if run.Name != "shop" || run.Kept != before || oid(before) != first || oid("shop") == first {
 		t.Fatalf("the run says %+v", run)
@@ -558,7 +582,7 @@ func TestLiveRestoreReplacesUnderLoadAndBack(t *testing.T) {
 	if who := h.sql("postgres", `SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = `+literal(before)); who != adminRole {
 		t.Errorf("the one from before belongs to %s", who)
 	}
-	for _, role := range [][2]string{{"app_shop", "shop-pass"}, {"app_crm", "crm-pass"}} {
+	for _, role := range [][2]string{{"app_shop", "shop-pass"}, {"app_crm", "crm-pass"}, {"shop_readonly", "reads"}} {
 		if out, err := h.as(role[0], role[1], before, "5432", "SELECT 1"); err == nil {
 			t.Errorf("%s got into the one from before: %s", role[0], out)
 		}
@@ -734,6 +758,28 @@ func TestLiveRestoreBringsADeletedDatabaseBack(t *testing.T) {
 		t.Errorf("with the new password: %q %v", out, err)
 	}
 
+	// A password that is not kept as SCRAM is not in a backup, but the saved one is.
+	drop(true)
+	h.project("shop", "app_shop", "shop-pass")
+	h.app1("shop", `CREATE TABLE t AS SELECT 7 AS i`)
+	h.sql("postgres", `SET password_encryption = 'md5'; ALTER ROLE app_shop PASSWORD 'shop-pass'`)
+	md5 := h.backup(true)
+	drop(true)
+	danish := h.copyOf(md5)
+	h.edit(danish, "shop", func(in *backupwork.Inventory, d *backupwork.Database) {
+		d.Collate, d.Ctype = "da_DK.UTF-8", "da_DK.UTF-8"
+	})
+	run = h.do(restoreOf(danish, "shop", backupwork.Back))
+	wantRun(t, run, backupwork.FailedUnsupported)
+	if run.Detail != "da_DK.UTF-8 UTF8" {
+		t.Errorf("without this locale it names %q", run.Detail)
+	}
+	run = h.do(restoreOf(md5, "shop", backupwork.Back))
+	wantRun(t, run, "")
+	if run.NewPassword || password() != "shop-pass" || h.app1("shop", `SELECT i FROM t`) != "7" {
+		t.Errorf("after md5 the run says %+v", run)
+	}
+
 	// Somebody made this role by hand, with more rights than a project has.
 	drop(true)
 	h.sql("postgres", `CREATE ROLE app_shop LOGIN CREATEDB; GRANT app_shop TO redgres_admin`)
@@ -793,6 +839,21 @@ func (h *liveHost) open(id string) string {
 		return errors.Join(err, os.Chown(path, h.app.uid, h.app.gid))
 	}))
 	return c.Backup
+}
+
+// copyOf makes a second backup of the same content.
+func (h *liveHost) copyOf(id string) string {
+	h.t.Helper()
+	from, to := filepath.Join(liveCatalog, setsName, id), randomID()
+	raw, err := os.ReadFile(filepath.Join(from, manifestName))
+	if err == nil {
+		err = errors.Join(exec.Command("/bin/cp", "-a", from, filepath.Join(liveCatalog, setsName, to)).Run(),
+			os.WriteFile(filepath.Join(liveCatalog, setsName, to, manifestName), bytes.ReplaceAll(raw, []byte(id), []byte(to)), 0o600))
+	}
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return to
 }
 
 // edit changes what the inventory of a backup says, above all about a database.
@@ -1045,6 +1106,34 @@ func TestLiveRestoreRefusesAndSurvivesTheUnusual(t *testing.T) {
 		wantRun(t, h.do(restoreOf(with, "shop", backupwork.Back)), backupwork.FailedExtension)
 		h.sql("postgres", `ALTER DATABASE shop_elsewhere RENAME TO shop`)
 	})
+	t.Run("an extension that has rows in a dump", func(t *testing.T) {
+		h.extensions()
+		h.sql("shop", `CREATE EXTENSION geo; CREATE EXTENSION topo; GRANT INSERT ON spatial_ref_sys TO shop_reporting`)
+		h.app1("shop", `CREATE TABLE "spatial_ref_sys old" AS SELECT 7 AS i`)
+		check := func(srids string, left ...backupwork.Left) {
+			t.Helper()
+			run := h.do(restoreOf(h.backup(true), "shop", backupwork.Beside))
+			wantRun(t, run, "")
+			if !slices.Equal(run.LeftOut, left) {
+				t.Errorf("left out %v, want %v", run.LeftOut, left)
+			}
+			same(t, "properties", h.properties(run.Name), h.properties("shop"))
+			if got := h.sql(run.Name, `SELECT string_agg(srid::text, ' ' ORDER BY srid) FROM spatial_ref_sys; SELECT i FROM "spatial_ref_sys old"`); got != srids+"\n7" {
+				t.Errorf("there is %q, want %q and a table with a similar name", got, srids)
+			}
+			k := h.kept()
+			wantRun(t, h.do(request(backupwork.Forget, func(r *backupwork.Request) { r.Kept = k[len(k)-1].ID })), "")
+		}
+		// As with PostGIS: there are entries for the tables, and nothing in them.
+		check("4326")
+		h.sql("shop", `INSERT INTO spatial_ref_sys VALUES (990001, 'mine'); INSERT INTO topology.layer (name) VALUES ('roads')`)
+		missing := []backupwork.Left{{Kind: "TABLE DATA", Name: "spatial_ref_sys"}, {Kind: "TABLE DATA", Name: "layer in topology"}, {Kind: "SEQUENCE SET", Name: "layer_id_seq in topology"}}
+		check("4326", missing...)
+		// A project that may write there itself gets its rows back.
+		h.sql("shop", `GRANT INSERT ON spatial_ref_sys TO app_shop`)
+		check("4326 990001", missing[1:]...)
+		h.sql("shop", `DROP EXTENSION topo, geo`)
+	})
 	t.Run("a disk that is nearly full", func(t *testing.T) {
 		h.edit(id, "shop", func(in *backupwork.Inventory, d *backupwork.Database) { d.Bytes = 1 << 40 })
 		run := h.do(restoreOf(id, "shop", backupwork.Beside))
@@ -1053,6 +1142,26 @@ func TestLiveRestoreRefusesAndSurvivesTheUnusual(t *testing.T) {
 			t.Errorf("needs %d of %d", run.NeedBytes, run.FreeBytes)
 		}
 	})
+}
+
+// extensions installs two on this machine that only a superuser can make and that have
+// tables with rows of a project, as PostGIS and its topology do.
+func (h *liveHost) extensions() {
+	h.t.Helper()
+	dir := filepath.Join(h.sql("postgres", `SELECT setting FROM pg_config() WHERE name = 'SHAREDIR'`), "extension")
+	for name, text := range map[string]string{
+		"geo.control":  "default_version = '1.0'\nrelocatable = false\nschema = public\n",
+		"geo--1.0.sql": "CREATE TABLE spatial_ref_sys (srid int PRIMARY KEY, srtext text);\nINSERT INTO spatial_ref_sys VALUES (4326, 'WGS 84');\nGRANT SELECT ON spatial_ref_sys TO PUBLIC;\nSELECT pg_catalog.pg_extension_config_dump('spatial_ref_sys', 'WHERE srid <> 4326');\n",
+		"topo.control": "default_version = '1.0'\nrelocatable = false\nschema = topology\nrequires = 'geo'\n",
+		"topo--1.0.sql": "CREATE TABLE topology.layer (id serial, name text);\nSELECT pg_catalog.pg_extension_config_dump('topology.layer', '');\n" +
+			"SELECT pg_catalog.pg_extension_config_dump('topology.layer_id_seq', '');\n" +
+			"DO $$ BEGIN EXECUTE format('ALTER DATABASE %I SET search_path = \"$user\", public, topology', current_database()); END $$;\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			h.t.Fatal(err)
+		}
+		h.t.Cleanup(func() { _ = os.Remove(filepath.Join(dir, name)) })
+	}
 }
 
 // while waits until the run is at a step, and then does something.

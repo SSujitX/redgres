@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"syscall"
 	"time"
 
@@ -38,9 +39,13 @@ const (
 	releaseLock = "/run/redgres-release/lock"
 )
 
-// settleTime is how long applications have to connect again before PgBouncer gets its
-// usual settings back.
-var settleTime = 3 * time.Second
+var (
+	// settleTime is how long applications have to connect again before PgBouncer gets
+	// its usual settings back.
+	settleTime = 3 * time.Second
+	// openTime is for one attempt to let the applications go on that wait in PgBouncer.
+	openTime = 30 * time.Second
+)
 
 // restoreJob does what the console asks for in backupwork.RestoreRequestFile. Nothing
 // in a request is trusted: the console says what the owner wants, and the job looks
@@ -62,6 +67,7 @@ type restoreJob struct {
 	journal journal
 	kept    []backupwork.Kept
 	held    heldList
+	left    []leftover
 	all     *everything // while a restore of everything runs
 	// lastStop ends the time in which the owner can stop the run.
 	lastStop func() error
@@ -83,7 +89,8 @@ func RunRestoreJob(ctx context.Context, settings func() (config.Config, error), 
 		return err
 	}
 	for try := 1; ; try++ {
-		if err = j.serve(ctx); err == nil || ctx.Err() != nil || try == jobTries {
+		// It does not give up while applications wait in PgBouncer.
+		if err = j.serve(ctx); err == nil || ctx.Err() != nil || try >= jobTries && j.journal.Paused == "" {
 			return err
 		}
 		// Something may be left to finish or to clean up, and nobody else would start the
@@ -137,6 +144,9 @@ func (j *restoreJob) serve(ctx context.Context) error {
 	for ctx.Err() == nil {
 		if err := j.recover(ctx); err != nil {
 			return fmt.Errorf("end what the last run left open: %w", err)
+		}
+		if err := j.sweep(ctx); err != nil {
+			return fmt.Errorf("remove what earlier runs could not remove: %w", err)
 		}
 		if err := j.everything(ctx); err != nil {
 			return fmt.Errorf("restore everything: %w", err)
@@ -210,7 +220,7 @@ func (j *restoreJob) answer(ctx context.Context, req backupwork.Request) {
 	switch {
 	case j.journal.Run.ID == "":
 		j.end(err)
-	case err == nil:
+	case err == nil && j.journal.Paused == "":
 		j.end(nil)
 		j.closeJournal()
 	default:
@@ -220,7 +230,9 @@ func (j *restoreJob) answer(ctx context.Context, req backupwork.Request) {
 		defer cancel()
 		if openErr := j.conclude(ctx, err); openErr != nil {
 			j.log.Error("the run left something open; the next start of the job goes on with it", "error", openErr)
-			j.end(err)
+			if j.run.EndedAt == nil {
+				j.end(err)
+			}
 		}
 	}
 }
@@ -388,8 +400,8 @@ func (j *restoreJob) recover(ctx context.Context) error {
 		return nil
 	}
 	j.log.Info("the last run was cut off", "action", j.journal.Run.Action, "id", j.journal.Run.ID)
-	if j.journal.Paused != "" {
-		j.openPool(ctx, j.journal.Paused)
+	if err := j.openPool(ctx); err != nil {
+		j.log.Error("the applications still wait", "error", err)
 	}
 	release, err := lockAs(ctx, backupwork.PrivateDir, restoreCommand, jobWait)
 	if err != nil {
@@ -411,8 +423,9 @@ func (j *restoreJob) recover(ctx context.Context) error {
 }
 
 // conclude ends a run that did not come to its end. After an error of its own the
-// journal is still there.
+// journal is still there, also when only the pool of PgBouncer is still shut.
 func (j *restoreJob) conclude(ctx context.Context, why error) error {
+	shut := j.openPool(ctx)
 	happened, err := j.settle(ctx)
 	if err != nil {
 		return err
@@ -421,6 +434,9 @@ func (j *restoreJob) conclude(ctx context.Context, why error) error {
 		why = nil
 	}
 	j.end(why)
+	if shut != nil {
+		return shut
+	}
 	j.closeJournal()
 	return nil
 }
@@ -467,9 +483,20 @@ func (j *restoreJob) happened(ctx context.Context) (bool, error) {
 	return j.server.moved(ctx, j.journal.Moves)
 }
 
-// undo removes what the run made for itself, by what the journal says.
+// undo removes what the run made for itself, by what the journal says. What PostgreSQL
+// does not let go is left for the next start: other projects must not wait for it.
 func (j *restoreJob) undo(ctx context.Context) error {
-	if made := j.journal.Made; made != nil {
+	made := leftover{Made: j.journal.Made, Role: j.journal.Role}
+	err := j.remove(ctx, made)
+	if err == nil || ctx.Err() != nil || j.server.admin.Ping(ctx) != nil {
+		return err
+	}
+	j.log.Error("something of the run could not be removed; the next start of the job tries again", "left", made, "error", err)
+	return j.writeLeft(append(slices.Clone(j.left), made))
+}
+
+func (j *restoreJob) remove(ctx context.Context, what leftover) error {
+	if made := what.Made; made != nil {
 		if err := killAccount(j.sandbox.uid); err != nil {
 			return err
 		}
@@ -477,10 +504,51 @@ func (j *restoreJob) undo(ctx context.Context) error {
 			return err
 		}
 	}
-	if role := j.journal.Role; role != nil {
-		return j.server.removeRole(ctx, *role)
+	if what.Role != nil {
+		return j.server.removeRole(ctx, *what.Role)
 	}
 	return nil
+}
+
+// sweep tries once more to remove what earlier runs could not remove. When a backup
+// works or PostgreSQL is away, that waits for another time.
+func (j *restoreJob) sweep(ctx context.Context) error {
+	j.left = nil
+	if err := readIfThere(leftFile, &j.left); err != nil || len(j.left) == 0 {
+		return err
+	}
+	release, err := lockAs(ctx, backupwork.PrivateDir, restoreCommand, 0)
+	if err != nil {
+		if errors.As(err, new(*busyError)) {
+			return nil
+		}
+		return err
+	}
+	defer release()
+	defer j.closePostgres()
+	if err := j.openPostgres(ctx, 0); err != nil {
+		j.log.Warn("what earlier runs left stays for now", "error", err)
+		return nil
+	}
+	var still []leftover
+	for _, one := range j.left {
+		if err := j.remove(ctx, one); err != nil {
+			j.log.Error("something of an earlier run could still not be removed", "left", one, "error", err)
+			still = append(still, one)
+		}
+	}
+	if len(still) == len(j.left) {
+		return nil
+	}
+	return j.writeLeft(still)
+}
+
+func (j *restoreJob) writeLeft(list []leftover) error {
+	j.left = list
+	if len(list) == 0 {
+		return removeRecord(leftFile)
+	}
+	return writeRecord(leftFile, list)
 }
 
 // note writes the journal. Without it nothing is changed.
@@ -553,15 +621,46 @@ func reasonOf(err error) *restoreError {
 	return &restoreError{code: backupwork.FailedInternal, err: err}
 }
 
-// openPool lets the applications of a database go on.
-func (j *restoreJob) openPool(ctx context.Context, database string) {
-	pool, err := findBouncer(clusterRecord, j.family)
-	if pool != nil {
-		// Right after a start it may not run yet, and then nobody waits in it either.
-		err = errors.Join(pool.resume(ctx, database), pool.settle(ctx))
+// openPool lets the applications go on that wait in PgBouncer, when there are any. The
+// journal names their database until that has worked: a pool that stays shut is an
+// outage that nobody else would end.
+func (j *restoreJob) openPool(ctx context.Context) error {
+	if j.journal.Paused == "" {
+		return nil
 	}
-	if err != nil {
-		j.log.Warn("PgBouncer", "error", err)
+	pool, err := j.resume(ctx)
+	if pool != nil && err == nil {
+		j.reload(ctx, pool)
+	}
+	return err
+}
+
+// resume tries it again and again, whatever became of the time of the run.
+func (j *restoreJob) resume(ctx context.Context) (*bouncer, error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), openTime)
+	defer cancel()
+	for {
+		pool, err := findBouncer(clusterRecord, j.family)
+		if err == nil && pool != nil {
+			err = pool.resume(ctx, j.journal.Paused)
+		}
+		if err == nil {
+			j.journal.Paused = ""
+			return pool, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("PgBouncer still holds back the applications of %q: %w", j.journal.Paused, err)
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+}
+
+func (j *restoreJob) reload(ctx context.Context, pool *bouncer) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), openTime)
+	defer cancel()
+	if err := pool.settle(ctx); err != nil {
+		j.log.Warn("PgBouncer did not read its settings again", "error", err)
 	}
 }
 

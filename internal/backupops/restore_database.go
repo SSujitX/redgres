@@ -70,6 +70,24 @@ func (j *restoreJob) project(ctx context.Context, name string) (*project, error)
 	return p, nil
 }
 
+// again describes the present database once more, when p comes from one. A restore can
+// take hours, and the owner may have taken a right away meanwhile. When the database is
+// another one by now, trade finds that out.
+func (s *server) again(ctx context.Context, p *piece) error {
+	if p.live == 0 {
+		return nil
+	}
+	is, err := s.find(ctx, p.Name)
+	if err != nil || is == nil || is.OID != p.live || is.Owner != p.Owner {
+		return err
+	}
+	now, _, err := s.describe(ctx, p.Name, is)
+	if err == nil {
+		p.Database = now.Database
+	}
+	return err
+}
+
 // describe asks the present database what it is like.
 func (s *server) describe(ctx context.Context, name string, from *project) (p *piece, left []backupwork.Left, err error) {
 	var found struct {
@@ -187,7 +205,7 @@ func (j *restoreJob) owner(ctx context.Context, in *backupwork.Inventory, name s
 	if err != nil {
 		return nil, fmt.Errorf("key of the saved passwords: %w", err)
 	}
-	made := madeRole{Name: name, Mark: roleMark + j.run.ID, Comment: in.Roles[i].Comment}
+	made := madeRole{Name: name, Mark: roleMark + j.run.ID, Comment: in.Roles[i].Comment, Login: in.Roles[i].Login}
 	j.journal.Role = &made
 	if err := j.note(); err != nil {
 		return nil, err
@@ -330,23 +348,41 @@ func (j *restoreJob) place(ctx context.Context, req backupwork.Request, p *piece
 		return j.change(ctx, "", []move{{made.OID, made.Name, req.Database}}, templateMark(req.Database, p.Template), then)
 	}
 
-	out, err := j.setAside(ctx, req.Database, live, time.Time{})
-	if err != nil {
-		return err
-	}
-	then.Run.Kept = out.kept.Name
-	then.Kept = presentAt(append(slices.Clone(j.kept), out.kept), out.kept, at)
-	then.Held.Held = append(slices.Clone(j.held.Held), out.held)
-	err = j.change(ctx, req.Database, []move{{live.OID, req.Database, out.kept.Name}, {made.OID, made.Name, req.Database}},
-		append(out.statements, templateMark(req.Database, p.Template)...), then)
+	err := j.trade(ctx, req.Database, p, live, made, then)
 	why := reasonOf(err)
+	if why.code == backupwork.FailedInternal && errors.As(err, new(*sqlError)) {
+		// Somebody took a name or removed a role in this very moment. The copy took hours
+		// and is good.
+		why = &restoreError{code: backupwork.FailedInUse}
+	}
 	if why.code != backupwork.FailedInUse && why.code != backupwork.FailedPrepared {
 		return err
 	}
 	j.log.Warn("the names could not be exchanged, so the copy stays beside", "error", err)
-	then = after{Run: j.run, Held: heldList{Held: j.held.Held, Came: then.Held.Came}}
+	then = after{Run: j.run, Held: then.Held}
 	then.Run.Failed, then.Run.Detail = why.code, why.detail
 	return beside(then)
+}
+
+// trade puts the finished database in the place of the present one. was is what that one
+// was like at the beginning.
+func (j *restoreJob) trade(ctx context.Context, name string, p *piece, was *project, made temporary, then after) error {
+	live, err := j.server.find(ctx, name)
+	if err != nil {
+		return err
+	}
+	if live == nil || live.OID != was.OID || live.Owner != was.Owner {
+		return failedf(backupwork.FailedInUse, "%q is another database by now, or somebody else's", name)
+	}
+	out, err := j.setAside(ctx, name, live, time.Time{})
+	if err != nil {
+		return err
+	}
+	then.Run.Kept = out.kept.Name
+	then.Kept = presentAt(append(slices.Clone(j.kept), out.kept), out.kept, j.run.BackupAt)
+	then.Held.Held = append(slices.Clone(j.held.Held), out.held)
+	return j.change(ctx, name, []move{{live.OID, name, out.kept.Name}, {made.OID, made.Name, name}},
+		append(out.statements, templateMark(name, p.Template)...), then)
 }
 
 func templateMark(name string, marked bool) []string {
@@ -463,19 +499,17 @@ func (j *restoreJob) change(ctx context.Context, live string, moves []move, stat
 				j.log.Warn("PgBouncer keeps the connections of the applications", "error", err)
 			}
 		}
-		if err := pool.resume(ctx, live); err != nil {
-			j.log.Error("PgBouncer cannot go on", "error", err)
+		if _, err := j.resume(ctx); err != nil {
+			j.log.Error("the applications still wait", "error", err)
 		}
 	}
 	if err == nil {
 		j.step(backupwork.StepCleaning)
 		err = j.finish(ctx)
 	}
-	if pool != nil {
+	if pool != nil && j.journal.Paused == "" {
 		time.Sleep(settleTime)
-		if err := pool.settle(ctx); err != nil {
-			j.log.Warn("PgBouncer did not read its settings again", "error", err)
-		}
+		j.reload(ctx, pool)
 	}
 	return err
 }
@@ -483,9 +517,9 @@ func (j *restoreJob) change(ctx context.Context, live string, moves []move, stat
 // finish writes down what holds now that all moves have happened. It can be repeated.
 func (j *restoreJob) finish(ctx context.Context) error {
 	then := j.journal.After
-	if role := j.journal.Role; role != nil && role.Comment != "" {
-		if err := together(ctx, j.server.admin, adminRole, "COMMENT ON ROLE "+ident(role.Name)+" IS "+literal(role.Comment)); err != nil {
-			j.log.Warn("the comment of the role did not come back", "error", err)
+	if role := j.journal.Role; role != nil {
+		if err := j.server.freeRole(ctx, *role); err != nil {
+			return fmt.Errorf("let the role sign in: %w", err)
 		}
 	}
 	if change := j.journal.Redis; change != nil {
@@ -561,6 +595,13 @@ func (j *restoreJob) exchange(ctx context.Context, in backupwork.Kept) error {
 		} else if !there {
 			return failedf(backupwork.FailedNotAllowed, "the role %q, to which %q belonged, is gone", was.Owner, in.Name)
 		}
+		// Roles can be gone as well that only had a right on it.
+		known, gone, err := j.server.reachable(ctx, was.Grants)
+		if err != nil {
+			return err
+		}
+		was.Grants = known
+		then.Run.LeftOut, then.Run.LeftCount = gone[:min(len(gone), backupwork.MaxLeft)], len(gone)
 		statements = append(statements, back(in.Of, was)...)
 	default:
 		return failedf(backupwork.FailedInternal, "nobody knows to whom %q belonged", in.Name)

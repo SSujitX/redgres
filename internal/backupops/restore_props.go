@@ -28,8 +28,13 @@ var (
 )
 
 // settings gives the new database the settings of the one that p describes, those for
-// single roles as well when all is set. It returns the ones that were refused.
+// single roles as well when all is set. It returns the ones that were refused. Those that
+// are there already go: extensions such as postgis_topology set search_path when they
+// are made, and code in the dump can do it too.
 func (s *server) settings(ctx context.Context, t temporary, p *piece, owner string, all bool) (left []backupwork.Left, err error) {
+	if err := do(ctx, s.admin, fmt.Sprintf("DELETE FROM pg_db_role_setting WHERE setdatabase = %d", t.OID)); err != nil {
+		return nil, err
+	}
 	if p.live != 0 {
 		// Exactly as they are, and without making SQL from them.
 		_, err := s.admin.Exec(ctx, `INSERT INTO pg_db_role_setting (setdatabase, setrole, setconfig)
@@ -180,28 +185,37 @@ func defaultRights(ctx context.Context, conn *pgx.Conn, p *piece) (left []backup
 	return left, nil
 }
 
-// dress gives the new database what the other one had: settings, rights, comment and
-// how many may connect. Code in the dump could change the settings of its own copy, so
-// they are set again. The mark of a template only comes with the name.
-func (s *server) dress(ctx context.Context, t temporary, p *piece) (left []backupwork.Left, err error) {
-	if err := do(ctx, s.admin, fmt.Sprintf("DELETE FROM pg_db_role_setting WHERE setdatabase = %d", t.OID)); err != nil {
-		return nil, err
+// reachable tells the rights on a database that can be given from those of roles that
+// do not exist any more.
+func (s *server) reachable(ctx context.Context, grants []backupwork.Grant) (known []backupwork.Grant, gone []backupwork.Left, err error) {
+	for _, g := range grants {
+		there, err := roleExists(ctx, s.admin, g.To)
+		if err != nil {
+			return nil, nil, err
+		}
+		if there {
+			known = append(known, g)
+		} else {
+			gone = append(gone, backupwork.Left{Kind: "ACL", Name: plain("DATABASE for " + g.To)})
+		}
 	}
+	return known, gone, nil
+}
+
+// dress gives the new database what the other one had: settings, rights, comment and
+// how many may connect. The mark of a template only comes with the name.
+func (s *server) dress(ctx context.Context, t temporary, p *piece) (left []backupwork.Left, err error) {
 	if left, err = s.settings(ctx, t, p, p.Owner, true); err != nil {
 		return left, err
 	}
 	database := "DATABASE " + ident(t.Name)
 	statements := []string{"REVOKE ALL ON " + database + " FROM PUBLIC, " + ident(p.Owner)}
-	for _, g := range p.Grants {
-		known, err := roleExists(ctx, s.admin, g.To)
-		if err != nil {
-			return left, err
-		}
-		if known {
-			statements = append(statements, grantTo(g.Right, database, g.To, g.Grantable))
-		} else {
-			left = append(left, backupwork.Left{Kind: "ACL", Name: plain("DATABASE for " + g.To)})
-		}
+	known, gone, err := s.reachable(ctx, p.Grants)
+	if left = append(left, gone...); err != nil {
+		return left, err
+	}
+	for _, g := range known {
+		statements = append(statements, grantTo(g.Right, database, g.To, g.Grantable))
 	}
 	comment := "NULL"
 	if p.Comment != "" {
@@ -340,6 +354,15 @@ func (s *server) dropLogin(ctx context.Context, name string) error {
 	if err != nil || !there {
 		return err
 	}
+	if err := s.dropOwned(ctx, name); err != nil {
+		return err
+	}
+	return do(ctx, s.admin, "DROP ROLE "+ident(name))
+}
+
+// dropOwned removes what belongs to a role, wherever that is, and its rights. Whole
+// databases stay.
+func (s *server) dropOwned(ctx context.Context, name string) error {
 	rows, _ := s.admin.Query(ctx, `SELECT DISTINCT d.datname FROM pg_shdepend s JOIN pg_database d ON d.oid = s.dbid
 		WHERE s.refclassid = 'pg_authid'::regclass AND s.refobjid = (SELECT oid FROM pg_roles WHERE rolname = $1)`, name)
 	databases, err := pgx.CollectRows(rows, pgx.RowTo[string])
@@ -351,5 +374,5 @@ func (s *server) dropLogin(ctx context.Context, name string) error {
 			return err
 		}
 	}
-	return do(ctx, s.admin, "DROP OWNED BY "+ident(name), "DROP ROLE "+ident(name))
+	return do(ctx, s.admin, "DROP OWNED BY "+ident(name))
 }

@@ -73,10 +73,7 @@ func (e *engine) bring(ctx context.Context, p *piece, step func(backupwork.Step)
 	if err != nil {
 		return t, nil, err
 	}
-	if err := os.WriteFile(filepath.Join(e.box.work, "list"), listFile(use), 0o600); err != nil {
-		return t, nil, err
-	}
-	if err := os.Chmod(filepath.Join(e.box.work, "list"), 0o644); err != nil {
+	if err := e.write("list", use); err != nil {
 		return t, nil, err
 	}
 	a, err := e.begin(ctx, p, extensionsIn(list))
@@ -108,6 +105,9 @@ func (e *engine) bring(ctx context.Context, p *piece, step func(backupwork.Step)
 	if err := e.dropLogin(ctx, a.Name); err != nil {
 		return t, nil, err
 	}
+	if err := e.again(ctx, p); err != nil {
+		return t, nil, err
+	}
 	more, err := e.dress(ctx, a.temporary, p)
 	return a.temporary, append(left, more...), err
 }
@@ -130,6 +130,15 @@ func (e *engine) list(ctx context.Context, dump *os.File) (list []entry, err err
 	return nil, failed(backupwork.FailedDamaged, err)
 }
 
+// write puts a list for pg_restore where the sandbox can read it.
+func (e *engine) write(name string, use []int) error {
+	path := filepath.Join(e.box.work, name)
+	if err := os.WriteFile(path, listFile(use), 0o600); err != nil {
+		return err
+	}
+	return os.Chmod(path, 0o644)
+}
+
 // rehearse restores everything but the rows into a database of its own and sees what
 // a login without rights cannot do.
 func (e *engine) rehearse(ctx context.Context, p *piece, list []entry) (use []int, left []backupwork.Left, err error) {
@@ -146,7 +155,64 @@ func (e *engine) rehearse(ctx context.Context, p *piece, list []entry) (use []in
 	if use, left, err = choose(list, said.ids, a.schemas, p.Owner); err != nil {
 		return nil, nil, err
 	}
-	return use, left, e.away(ctx, a)
+	if err := e.retire(ctx, a); err != nil {
+		return nil, nil, err
+	}
+	closed, more, err := e.closed(ctx, a, p.dump, list)
+	if err != nil {
+		return nil, nil, err
+	}
+	use = slices.DeleteFunc(use, func(id int) bool { return closed[id] })
+	return use, append(left, more...), e.away(ctx, a)
+}
+
+// closed finds the rows for tables of extensions that the login could not write, which
+// a rehearsal without rows does not show. The superuser made these tables, and an
+// extension can act on what stands in them with his rights: timescaledb and pg_cron
+// have their jobs there. So only a project that could write there itself gets such
+// rows back. They are named when there are any: pg_dump has an entry for each of these
+// tables, and that of PostGIS is empty as long as nobody added a system of coordinates.
+func (e *engine) closed(ctx context.Context, a *attempt, dump *os.File, list []entry) (closed map[int]bool, left []backupwork.Left, err error) {
+	tables := map[string]bool{}
+	if err := e.in(ctx, a.Name, func(conn *pgx.Conn) error {
+		var name string
+		var shut bool
+		rows, _ := conn.Query(ctx, closedTablesSQL, a.Name)
+		_, err := pgx.ForEachRow(rows, []any{&name, &shut}, func() error { tables[name] = shut; return nil })
+		return withoutText(err)
+	}); err != nil {
+		return nil, nil, err
+	}
+	closed = map[int]bool{}
+	for _, entry := range rowsOf(list, tables) {
+		closed[entry.id] = true
+		if some, err := e.hasRows(ctx, dump, entry.id); err != nil {
+			return nil, nil, err
+		} else if some {
+			left = append(left, backupwork.Left{Kind: entry.kind, Name: entry.name()})
+		}
+	}
+	return closed, left, nil
+}
+
+// closedTablesSQL names the tables and sequences of extensions whose content is in a dump
+// and which a login cannot write, and all others with a longer name that begins the same.
+const closedTablesSQL = `WITH every AS (SELECT c.oid, n.nspname || ' ' || c.relname || ' ' AS name,
+	  has_schema_privilege($1, n.oid, 'USAGE') AND has_table_privilege($1, c.oid, CASE c.relkind WHEN 'S' THEN 'UPDATE' ELSE 'INSERT' END) AS open
+	  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r', 'p', 'S')),
+	 shut AS (SELECT name FROM every JOIN pg_extension x ON every.oid = ANY (x.extconfig) WHERE NOT open)
+	SELECT name, true FROM shut UNION ALL SELECT name, false FROM every WHERE EXISTS (SELECT FROM shut WHERE starts_with(every.name, shut.name) AND every.name <> shut.name)`
+
+// hasRows looks into the dump whether an entry brings anything.
+func (e *engine) hasRows(ctx context.Context, dump *os.File, id int) (bool, error) {
+	if err := e.write("one", []int{id}); err != nil {
+		return false, err
+	}
+	var said beginning
+	if err := e.inside(ctx, &attempt{}, "pg_restore", dump, &said, &refusals{}, "--data-only", "--use-list="+sandboxWork+"/one", "--file=-"); err != nil {
+		return false, failed(backupwork.FailedDamaged, err)
+	}
+	return said.hasRows(), nil
 }
 
 func (a *attempt) shut() {
@@ -234,7 +300,7 @@ func (e *engine) begin(ctx context.Context, p *piece, inDump map[string]bool) (*
 		return a, err
 	}
 	if err := do(ctx, e.admin, createDatabase(a.temporary, p.Database)); err != nil {
-		if hasCode(err, "22023", "42704", "0A000") {
+		if hasCode(err, "22023", "42704", "42809", "0A000") {
 			err = &restoreError{code: backupwork.FailedUnsupported, detail: plain(cmp.Or(p.Locale, p.Collate) + " " + p.Encoding), err: err}
 		}
 		return a, err

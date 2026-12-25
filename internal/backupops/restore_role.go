@@ -24,6 +24,9 @@ type madeRole struct {
 	Name    string `json:"name"`
 	Mark    string `json:"mark"`
 	Comment string `json:"comment,omitempty"` // the one it had, for the end
+	// Login says that it can sign in, but not before its database is back: its
+	// application is waiting for that, and would leave things in other databases.
+	Login bool `json:"login,omitempty"`
 }
 
 // ours says whether redgres_admin belongs to a role and the role, with all that it is
@@ -74,8 +77,10 @@ func (s *server) bringRole(ctx context.Context, in *backupwork.Inventory, made m
 		newPassword = true
 	}
 	name := ident(role.Name)
+	at := role
+	at.Login = role.Login && !made.Login
 	if err := together(ctx, s.admin, adminRole,
-		createRole(role),
+		createRole(at),
 		"COMMENT ON ROLE "+name+" IS "+literal(made.Mark),
 		"GRANT "+name+" TO "+ident(adminRole)+" WITH INHERIT TRUE, SET TRUE"); err != nil {
 		return false, nil, fmt.Errorf("make the role: %w", err)
@@ -136,17 +141,58 @@ func (s *server) joinGroups(ctx context.Context, role backupwork.Role, allowed b
 	return left, nil
 }
 
-// removeRole takes back a role that a restore made. The mark proves that it is that
-// one. The saved password goes first: without the role nothing would show where it
-// came from.
-func (s *server) removeRole(ctx context.Context, made madeRole) error {
-	var there bool
-	err := s.admin.QueryRow(ctx, `SELECT EXISTS (SELECT FROM pg_roles WHERE rolname = $1 AND shobj_description(oid, 'pg_authid') = $2)`, made.Name, made.Mark).Scan(&there)
-	if err != nil || !there {
-		return withoutText(err)
+// freeRole lets a role that came back work as before. The mark goes last, so that this
+// happens once, and not again after the owner changed the role.
+func (s *server) freeRole(ctx context.Context, made madeRole) error {
+	marked, _, err := s.madeHere(ctx, made)
+	if err != nil || !marked {
+		return err
 	}
+	name := ident(made.Name)
+	if made.Login {
+		if err := do(ctx, s.admin, "ALTER ROLE "+name+" LOGIN"); err != nil {
+			return err
+		}
+	}
+	if made.Comment == "" {
+		return nil
+	}
+	return together(ctx, s.admin, adminRole, "COMMENT ON ROLE "+name+" IS "+literal(made.Comment))
+}
+
+// madeHere says whether there is a role with the mark of this restore, and whether it
+// owns a database.
+func (s *server) madeHere(ctx context.Context, made madeRole) (marked, owns bool, err error) {
 	if !strings.HasPrefix(made.Mark, roleMark) {
-		return errors.New("this is not the mark of a restore")
+		return false, false, errors.New("this is not the mark of a restore")
+	}
+	err = s.admin.QueryRow(ctx, `SELECT EXISTS (SELECT FROM pg_database WHERE datdba = r.oid) FROM pg_roles r WHERE rolname = $1 AND shobj_description(oid, 'pg_authid') = $2`,
+		made.Name, made.Mark).Scan(&owns)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, false, nil
+	}
+	return err == nil, owns, withoutText(err)
+}
+
+// removeRole takes back a role that a restore made, with what it may have left in the
+// databases that everybody can enter. The mark proves that it is that one. The saved
+// password goes first: without the role nothing would show where it came from.
+func (s *server) removeRole(ctx context.Context, made madeRole) error {
+	marked, owns, err := s.madeHere(ctx, made)
+	if err != nil || !marked {
+		return err
+	}
+	if owns { // somebody gave it one meanwhile, so it is in use
+		return s.freeRole(ctx, made)
+	}
+	if err := do(ctx, s.admin, "ALTER ROLE "+ident(made.Name)+" NOLOGIN"); err != nil {
+		return err
+	}
+	if err := s.end(ctx, `usename = $1`, made.Name); err != nil {
+		return err
+	}
+	if err := s.dropOwned(ctx, made.Name); err != nil {
+		return err
 	}
 	if err := s.asAdminRole(ctx, vaultDatabase, func(conn *pgx.Conn) error {
 		_, err := conn.Exec(ctx, `DELETE FROM public.project_credentials WHERE role_name = $1`, made.Name)

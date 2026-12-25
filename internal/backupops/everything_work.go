@@ -86,12 +86,6 @@ func (j *restoreJob) leave(database string, left []backupwork.Left) {
 	}
 }
 
-// marked reports whether a role has this comment, which shows that a restore made it.
-func (s *server) marked(ctx context.Context, role, mark string) (yes bool, err error) {
-	err = s.admin.QueryRow(ctx, `SELECT EXISTS (SELECT FROM pg_roles WHERE rolname = $1 AND shobj_description(oid, 'pg_authid') = $2)`, role, mark).Scan(&yes)
-	return yes, withoutText(err)
-}
-
 // lost reports whether the session with PostgreSQL is gone, so that an error says
 // nothing about what was asked for.
 func (s *server) lost(ctx context.Context) error {

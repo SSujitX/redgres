@@ -368,6 +368,9 @@ func (j *restoreJob) mayOwn(ctx context.Context, role string) error {
 	if !j.policy.OwnerDenied(role) && role != adminRole {
 		var there, ours bool
 		if there, err = roleExists(ctx, j.server.admin, role); err == nil && there {
+			if slices.ContainsFunc(j.left, func(l leftover) bool { return l.Role != nil && l.Role.Name == role }) {
+				return failedf(backupwork.FailedInternal, "the role %q is left from an earlier restore and cannot be removed", role)
+			}
 			if ours, err = j.server.ours(ctx, role); err == nil && !ours {
 				err = failedf(backupwork.FailedNotAllowed, "the role %q exists and does not belong to Redgres", role)
 			}

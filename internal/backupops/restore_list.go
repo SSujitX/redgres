@@ -156,6 +156,28 @@ func choose(list []entry, refused map[int]bool, schemas map[string]bool, owner s
 	return use, left, nil
 }
 
+// rowsOf finds the entries with rows, or the number of a sequence, for the tables that
+// are marked. A table stands there with its schema and a space after each. The line does
+// not say where its name ends, so the others whose names begin the same have to be there
+// as well.
+func rowsOf(list []entry, tables map[string]bool) (rows []entry) {
+	for _, e := range list {
+		if e.kind != "TABLE DATA" && e.kind != "SEQUENCE SET" {
+			continue
+		}
+		longest := ""
+		for name := range tables {
+			if len(name) > len(longest) && strings.HasPrefix(e.rest, name) {
+				longest = name
+			}
+		}
+		if tables[longest] {
+			rows = append(rows, e)
+		}
+	}
+	return rows
+}
+
 func noExtension(name string, err error) error {
 	return &restoreError{code: backupwork.FailedExtension, detail: plain(name), err: fmt.Errorf("extension %q: %w", name, err)}
 }
@@ -167,6 +189,24 @@ func listFile(use []int) []byte {
 		fmt.Fprintf(&out, "%d;\n", id)
 	}
 	return out.Bytes()
+}
+
+// beginning keeps the first part of what pg_restore writes as SQL. The rows of a table
+// follow a statement of their own, and a line with only \. ends them.
+type beginning struct{ data []byte }
+
+func (b *beginning) Write(p []byte) (int, error) {
+	b.data = append(b.data, p[:min(len(p), maxLine-len(b.data))]...)
+	return len(p), nil
+}
+
+// hasRows says no only when it is certain. A sequence has something when somebody took a
+// number from it.
+func (b *beginning) hasRows() bool {
+	if _, rows, found := bytes.Cut(b.data, []byte(" FROM stdin;\n")); found {
+		return !bytes.HasPrefix(rows, []byte("\\.\n"))
+	}
+	return !bytes.Contains(b.data, []byte("', 1, false);\n"))
 }
 
 // refusals reads what pg_restore --verbose says and keeps the numbers of the entries

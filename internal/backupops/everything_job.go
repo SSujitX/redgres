@@ -146,6 +146,10 @@ func (j *restoreJob) everything(ctx context.Context) error {
 		if j.run.What == backupwork.WhatEverything && j.run.EndedAt == nil { // the folder was deleted by hand
 			j.end(failedf(backupwork.FailedInterrupted, "nothing is known about this restore any more"))
 		}
+		// Root may have ended an order that was over.
+		if err := removeRecord(backupwork.StopOrderFile); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
 		return sweepFiles(time.Now())
 	}
 	j.all = e
@@ -417,7 +421,7 @@ func (j *restoreJob) tidy(ctx context.Context, e *everything, files *chosen) err
 	}
 	defer j.closePostgres()
 	for _, role := range files.inventory.Roles {
-		mine, err := j.server.marked(ctx, role.Name, roleMark+e.Order.ID)
+		mine, _, err := j.server.madeHere(ctx, madeRole{Name: role.Name, Mark: roleMark + e.Order.ID})
 		if err != nil {
 			return err
 		}

@@ -3,10 +3,12 @@ package backupops
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/SSujitX/redgres/internal/backupwork"
@@ -17,6 +19,7 @@ import (
 const (
 	journalFile = backupwork.PrivateDir + "/journal.json"
 	heldFile    = backupwork.PrivateDir + "/held.json"
+	leftFile    = backupwork.PrivateDir + "/left.json"
 )
 
 // journal says what a restore is about to change, so that the next start of the job can
@@ -31,6 +34,24 @@ type journal struct {
 	Redis  *redisChange `json:"redis,omitempty"`
 	Moves  []move       `json:"moves,omitempty"`
 	After  *after       `json:"after,omitempty"`
+}
+
+// leftover is what a run made for itself and could not remove. Here too name and number,
+// and the mark of a role, prove later on that it is still the same.
+type leftover struct {
+	Made *temporary `json:"made,omitempty"`
+	Role *madeRole  `json:"role,omitempty"`
+}
+
+func (l leftover) String() string {
+	var names []string
+	if l.Made != nil {
+		names = append(names, fmt.Sprintf("the database and the login %q", l.Made.Name))
+	}
+	if l.Role != nil {
+		names = append(names, fmt.Sprintf("the role %q", l.Role.Name))
+	}
+	return strings.Join(names, " and ")
 }
 
 // forgotten is something kept that is deleted.
