@@ -68,11 +68,15 @@ type restoreJob struct {
 
 // RunRestoreJob brings to an end what the last run left open, and then answers requests
 // until there is none.
-func RunRestoreJob(ctx context.Context, cfg config.Config, log *slog.Logger) error {
+func RunRestoreJob(ctx context.Context, settings func() (config.Config, error), log *slog.Logger) error {
 	if runtime.GOOS != "linux" || os.Geteuid() != 0 {
 		return errors.New("the restore job must run as root on the Linux host; systemd starts it through redgres-restore.path")
 	}
-	j, err := newRestoreJob(cfg, log)
+	cfg, err := settings()
+	var j *restoreJob
+	if err == nil {
+		j, err = newRestoreJob(cfg, log)
+	}
 	if err != nil {
 		rest(ctx) // the path unit starts the job again for as long as the request is there
 		return err

@@ -26,14 +26,7 @@ func runRestoreJob(args []string) error {
 	if err := os.Setenv("REDGRES_ENVIRONMENT", config.EnvironmentProduction); err != nil {
 		return err
 	}
-	if err := config.ApplyEnvFile(config.DefaultEnvFile); err != nil {
-		return err
-	}
-	cfg, err := config.Load(nil)
-	if err != nil {
-		return err
-	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return backupops.RunRestoreJob(ctx, cfg, slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	return backupops.RunRestoreJob(ctx, installedConfig, slog.New(slog.NewTextHandler(os.Stderr, nil)))
 }
