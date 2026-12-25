@@ -185,13 +185,14 @@ func TestATicketBelongsToItsSessionAndTheNewestWins(t *testing.T) {
 }
 
 // realServer listens as the service does, with short limits that a download has to
-// outlive. Without IdleTimeout the short one would hold for a connection whose answer
-// is still on the way. HTTP/2 is what a browser speaks to a proxy in front.
+// outlive. The two that it does not have to are long: a test that has to wait for the
+// processor would lose its connection before it asked, or with the answer on the way.
+// HTTP/2 is what a browser speaks to a proxy in front.
 func (f *backupsFixture) realServer(http2 bool) (*httptest.Server, *http.Client) {
 	f.Helper()
 	server := httptest.NewUnstartedServer(f.h)
 	server.Config.ReadTimeout, server.Config.WriteTimeout = 300*time.Millisecond, 300*time.Millisecond
-	server.Config.IdleTimeout = time.Minute
+	server.Config.ReadHeaderTimeout, server.Config.IdleTimeout = time.Minute, time.Minute
 	if http2 {
 		server.EnableHTTP2 = true
 		server.StartTLS()
@@ -296,7 +297,9 @@ func TestADamagedBackupNeverEndsCleanly(t *testing.T) {
 func TestADownloadOfAnotherLengthIsNoCopy(t *testing.T) {
 	bothVersions(t, func(t *testing.T, http2 bool) {
 		f := newBackupsFixture(t)
-		f.add(testSet{id: setA, at: daysAgo(1)})
+		// Not small: where a broken connection takes away what was not read yet, there
+		// would sometimes be no answer to look at.
+		f.add(testSet{id: setA, at: daysAgo(1), databases: map[string]string{"storefront": noise(4)}})
 		server, client := f.realServer(http2)
 		ticket := f.ticket(setA)
 		f.srv.backups.download.ready.size++
