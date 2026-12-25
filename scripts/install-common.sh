@@ -667,7 +667,7 @@ redgres_replace_application() {
   ui_close
   HANDED_OVER=1
   redgres_apply_release_transaction "${WORKDIR}" "${2##*/}" 1 ||
-    die 'This did not work, and the previous version was restored.' 'Correct the problem above and run the same command again.'
+    die 'This did not work, and the version from before is still there.' 'Correct the problem above and run the same command again.'
   redgres_print_install_summary "$1"
   exit 0
 }
