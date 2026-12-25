@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"syscall"
 	"time"
@@ -21,6 +22,9 @@ const (
 
 	// prepareTimeout is for looking at the services before anything is written.
 	prepareTimeout = time.Hour
+	// removeTimeout is for the removal of old backups after a run that was ended.
+	// systemd kills it after two minutes.
+	removeTimeout = time.Minute
 	// databaseBytesPerS is what the slowest server that a backup has to work on gets
 	// through. Limits grow with it: a fixed one would never let the largest database
 	// pass, and that is the one that matters most.
@@ -124,7 +128,8 @@ type runner struct {
 	sources     []source
 	scratchRoot string
 	free        func(path string) (int64, uint64, error)
-	need        int64 // on the disk of the catalog, as estimated before the start
+	deletedFile string // backupwork.DeletedFile
+	need        int64  // on the disk of the catalog, as estimated before the start
 	progress    *progress
 	out         io.Writer
 }
@@ -224,9 +229,16 @@ func (r *runner) room(err error) (need, free int64) {
 // produce makes the backup. current says whether it has become the one that the DROP
 // gate reads.
 func (r *runner) produce(ctx context.Context, catalog *catalog, status *backup.Status) (current bool, err error) {
-	r.progress.at(backupwork.StepPreparing, 0, 0)
 	if err := catalog.removeLeftovers(); err != nil {
 		return false, failure(backup.FailureStorage, err)
+	}
+	if err := catalog.finishSets(); err != nil {
+		r.logf("a backup that was cut off cannot be handed to the console: %v", err)
+	}
+	// A run that was cut off could not remove what is too old, and that room may be what
+	// this one lacks.
+	if _, _, err := catalog.prune(ctx, r.keep, nil, nil); err != nil {
+		r.logf("old backups cannot be removed: %v", err)
 	}
 	need, err := r.prepare(ctx)
 	if err != nil {
@@ -291,11 +303,14 @@ func (r *runner) produce(ctx context.Context, catalog *catalog, status *backup.S
 		}
 		current = true
 	}
-	if err := errors.Join(testErr, offHostErr); err != nil && ctx.Err() != nil {
-		return current, err
+	// Also after a run that was ended: each one leaves a complete backup.
+	ended := ctx.Err()
+	if ended != nil {
+		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), removeTimeout)
+		defer cancel()
 	}
 	r.progress.at(backupwork.StepRemoving, 0, 0)
-	removed, lastGood, pruneErr := catalog.prune(ctx, r.keep, set)
+	removed, lastGood, pruneErr := catalog.prune(ctx, r.keep, set, r.deletedSince)
 	recordSet(status, set, lastGood)
 	if len(removed) > 0 {
 		r.logf("retention removed %d old sets", len(removed))
@@ -303,7 +318,30 @@ func (r *runner) produce(ctx context.Context, catalog *catalog, status *backup.S
 	if pruneErr != nil {
 		pruneErr = failure(backup.FailureRetention, pruneErr)
 	}
-	return current, errors.Join(testErr, set.failedErr(), offHostErr, pruneErr)
+	return current, errors.Join(testErr, set.failedErr(), offHostErr, pruneErr, ended)
+}
+
+// deletedSince notes when a run first misses a database that has a backup. The age of
+// that backup would not do: it can be the last good one from long before the database was
+// deleted. A date that is not known, or lies in the future, is today.
+func (r *runner) deletedSince(names []string) map[string]time.Time {
+	var known backupwork.DeletedList
+	if err := readRecord(r.deletedFile, &known); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		r.logf("when databases were deleted is not known: %v", err)
+	}
+	now := time.Now().UTC()
+	list := backupwork.DeletedList{Since: map[string]time.Time{}}
+	for _, name := range names {
+		at, ok := known.Since[name]
+		if !ok || at.After(now) {
+			at = now
+		}
+		list.Since[name] = at
+	}
+	if err := writeRecord(r.deletedFile, list); err != nil {
+		r.logf("when databases were deleted cannot be written down, so their backups stay longer: %v", err)
+	}
+	return list.Since
 }
 
 func (r *runner) prepare(ctx context.Context) (need space, err error) {
@@ -387,11 +425,9 @@ func (r *runner) capture(ctx context.Context, catalog *catalog, scratch string) 
 		return nil, err
 	}
 	set.manifest.CompletedAt = time.Now().UTC()
-	inventory, err := r.inventory(set)
-	if err == nil {
-		err = set.describe(inventory)
-	}
-	if err != nil {
+	if inventory, err := r.inventory(set); err != nil {
+		r.logf("this backup has no inventory, so only its databases that still exist can be restored: %v", err)
+	} else if err := set.describe(inventory); err != nil {
 		return nil, failure(backup.FailureStorage, err)
 	}
 	if err := set.writeManifest(); err != nil {

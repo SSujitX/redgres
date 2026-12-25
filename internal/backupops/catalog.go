@@ -180,7 +180,10 @@ func randomID() string {
 
 // writeJSON atomically replaces name in root. check, when set, sees the
 // complete temporary file before it takes effect.
-func writeJSON(root *os.Root, name string, value any, owner *account, check func(temp string) error) (err error) {
+//
+// The mode is set on the open file, whose umask may be narrower. root.Chmod would use
+// a system call that the unit forbids on AlmaLinux 9.
+func writeJSON(root *os.Root, name string, value any, mode fs.FileMode, owner *account, check func(temp string) error) (err error) {
 	raw, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
 		return err
@@ -195,7 +198,9 @@ func writeJSON(root *os.Root, name string, value any, owner *account, check func
 			_ = root.Remove(temp)
 		}
 	}()
-	_, err = file.Write(append(raw, '\n'))
+	if _, err = file.Write(append(raw, '\n')); err == nil {
+		err = file.Chmod(mode)
+	}
 	if err == nil && owner != nil {
 		err = file.Chown(owner.uid, owner.gid)
 	}
@@ -232,8 +237,63 @@ func (c *catalog) removeLeftovers() error {
 	return nil
 }
 
+// finishSets hands over every set that is complete and still root's. The run that made
+// it was cut off before the end of its restore test, so it counts as not tested, and
+// without this nobody but root could see or delete it.
+func (c *catalog) finishSets() error {
+	entries, err := fs.ReadDir(c.sets.FS(), ".")
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if setName.MatchString(entry.Name()) && entry.IsDir() {
+			err = errors.Join(err, c.finishSet(entry.Name()))
+		}
+	}
+	return err
+}
+
+func (c *catalog) finishSet(id string) error {
+	root, err := securefile.OpenDirIn(c.sets, id)
+	if err != nil {
+		return nil // deleted or exchanged meanwhile
+	}
+	defer root.Close()
+	if rootsAlone(root) != nil {
+		return nil // it was handed over
+	}
+	// Everything is read through the pinned folder. The path to it can lead to another
+	// one by now, which would name the files that change hands.
+	set := &backupSet{id: id, catalog: c, root: root, placed: true}
+	raw, err := fs.ReadFile(root.FS(), manifestName)
+	if err != nil || json.Unmarshal(raw, &set.manifest) != nil || set.manifest.BackupSetID != id {
+		return nil // not a set that this command completed
+	}
+	if file, err := root.Open(backupwork.InventoryName); err == nil {
+		inventory, err := backupwork.ReadInventory(file)
+		_ = file.Close()
+		if err == nil {
+			set.shared = append(set.shared, backupwork.InventoryName)
+			for _, database := range inventory.Databases {
+				set.shared = append(set.shared, database.File)
+			}
+		}
+	}
+	return set.handOver()
+}
+
+// rootsAlone refuses a folder that others can write. The application user owns the one
+// above it, and can put another folder in its place.
+func rootsAlone(dir *os.Root) error {
+	info, err := dir.Stat(".")
+	if err == nil && (ownerOf(info) != os.Geteuid() || filepath.Separator == '/' && info.Mode().Perm() != 0o700) {
+		err = errors.New("another folder is in place of the one for the new backup")
+	}
+	return err
+}
+
 func (c *catalog) saveStatus(status backup.Status) error {
-	return writeJSON(c.root, backup.StatusName, status, c.owner, nil)
+	return writeJSON(c.root, backup.StatusName, status, 0o600, c.owner, nil)
 }
 
 // publish makes set the manifest the DROP gate reads.
@@ -244,7 +304,7 @@ func (c *catalog) publish(s *backupSet) error {
 		artifact.Path = setsName + "/" + s.id + "/" + artifact.Path
 		manifest.Artifacts[i] = artifact
 	}
-	return writeJSON(c.root, currentName, manifest, c.owner, func(temp string) error {
+	return writeJSON(c.root, currentName, manifest, 0o600, c.owner, func(temp string) error {
 		_, err := backup.ParseManifest(c.dir, temp)
 		return err
 	})
@@ -257,7 +317,7 @@ type backupSet struct {
 	catalog  *catalog
 	root     *os.Root
 	placed   bool
-	shared   []string // files the application user may read
+	shared   []string // dumps and the inventory, when the application user may read them
 	progress *progress
 	failed   []failedDatabase
 	manifest backup.Manifest // artifact paths are relative to the set
@@ -275,13 +335,13 @@ func (s *backupSet) fail(name, reason string, err error) {
 }
 
 // reject records that the dump of a database did not restore. The dump stays in
-// the set, but not as proof of a backup.
+// the set, but not as proof of a backup. The one of a project is still handed over:
+// the file that the owner downloads holds every database that the inventory names.
 func (s *backupSet) reject(name string, err error) {
 	for i := range s.manifest.Artifacts {
 		artifact := &s.manifest.Artifacts[i]
 		if artifact.Kind == backup.ArtifactKindPostgresDatabase && artifact.Name == name {
 			artifact.Kind = backup.ArtifactKindPostgresUnverified
-			s.shared = slices.DeleteFunc(s.shared, func(path string) bool { return path == artifact.Path })
 		}
 	}
 	s.fail(name, backup.ReasonRestoreFailed, err)
@@ -312,13 +372,26 @@ func (c *catalog) newSet() (*backupSet, error) {
 	if err := c.sets.Mkdir(partialPrefix+id, 0o700); err != nil {
 		return nil, err
 	}
-	root, err := securefile.OpenDirIn(c.sets, partialPrefix+id)
+	root, err := c.openNew(id)
 	if err != nil {
 		return nil, err
 	}
 	return &backupSet{id: id, catalog: c, root: root, manifest: backup.Manifest{
 		SchemaVersion: backup.SchemaVersion, BackupSetID: id,
 	}}, nil
+}
+
+// openNew pins the folder that was just made. From then on it does not matter where its
+// name leads.
+func (c *catalog) openNew(id string) (*os.Root, error) {
+	root, err := securefile.OpenDirIn(c.sets, partialPrefix+id)
+	if err != nil {
+		return nil, err
+	}
+	if err := rootsAlone(root); err != nil {
+		return nil, errors.Join(err, root.Close())
+	}
+	return root, nil
 }
 
 func (s *backupSet) path() string { return filepath.Join(s.catalog.dir, setsName, s.id) }
@@ -375,12 +448,6 @@ func (s *backupSet) describe(inventory []byte) error {
 	return errors.Join(err, file.Close())
 }
 
-// remove takes back the artifact that was added last.
-func (s *backupSet) remove(artifact backup.Artifact) error {
-	s.manifest.Artifacts = s.manifest.Artifacts[:len(s.manifest.Artifacts)-1]
-	return s.root.Remove(artifact.Path)
-}
-
 // open returns an artifact for reading after checking it still matches its
 // recorded checksum.
 func (s *backupSet) open(ctx context.Context, artifact backup.Artifact) (*os.File, error) {
@@ -420,7 +487,7 @@ func (s *backupSet) sizeBytes() (total int64) {
 }
 
 func (s *backupSet) writeManifest() error {
-	return writeJSON(s.root, manifestName, s.manifest, nil, nil)
+	return writeJSON(s.root, manifestName, s.manifest, 0o600, nil, nil)
 }
 
 // place renames the complete directory to its final name.
@@ -434,10 +501,19 @@ func (s *backupSet) place() error {
 
 // handOver gives the application user what it can read from the running services as
 // well: it makes the file that the owner downloads, and it checks a dump before a DROP.
-// The roles of the whole cluster, databases made without Redgres and dumps that do not
-// restore stay with root.
+// The roles of the whole cluster and databases made without Redgres stay with root.
+//
+// The folder comes last. Until then nobody else can open it, so nobody can put another
+// file of root in place of one that is about to change hands.
 func (s *backupSet) handOver() error {
-	for _, name := range append([]string{manifestName, "."}, s.shared...) {
+	names := append([]string{manifestName}, s.shared...)
+	for _, artifact := range s.manifest.Artifacts {
+		switch artifact.Kind {
+		case backup.ArtifactKindRedisRDB, backup.ArtifactKindRedisACL, backup.ArtifactKindRedgresSQLite:
+			names = append(names, artifact.Path)
+		}
+	}
+	for _, name := range append(names, ".") {
 		if err := chownIn(s.root, name, s.catalog.owner); err != nil {
 			return err
 		}
@@ -484,14 +560,15 @@ func (r contextReader) Read(p []byte) (int, error) {
 // Kept as well are the published set and the newest set with a successful restore
 // test, and for each database the newest set with a verified dump of it: a database can
 // fail for longer than all of that. When it has none, the newest dump of any kind
-// counts. For a database that does not exist any more this ends after
-// backupwork.DeletedLife.
+// counts. For a database that does not exist any more this ends when it is gone for
+// backupwork.DeletedLife. since says from when each of names is missing.
 //
 // Sets dated in the future, written while the clock was wrong, count as older than all
 // others, or they would hold their place for good.
 //
-// It also returns when each database of the new set was last in a verified one.
-func (c *catalog) prune(ctx context.Context, keep int, set *backupSet) (removed []string, lastGood map[string]time.Time, err error) {
+// It also returns when each database of the new set was last in a verified one. Without
+// a new set nobody knows which databases exist, so all count as if they did.
+func (c *catalog) prune(ctx context.Context, keep int, set *backupSet, since func(names []string) map[string]time.Time) (removed []string, lastGood map[string]time.Time, err error) {
 	entries, err := fs.ReadDir(c.sets.FS(), ".")
 	if err != nil {
 		return nil, nil, err
@@ -539,7 +616,7 @@ func (c *catalog) prune(ctx context.Context, keep int, set *backupSet) (removed 
 	ids := slices.SortedFunc(maps.Keys(completed), func(a, b string) int {
 		return cmp.Or(completed[b].Compare(completed[a]), strings.Compare(a, b))
 	})
-	kept := map[string]bool{set.id: true, verified: true}
+	kept := map[string]bool{verified: true}
 	if current, err := backup.LoadCurrent(c.dir); err == nil {
 		kept[current.BackupSetID] = true
 	}
@@ -552,18 +629,23 @@ func (c *catalog) prune(ctx context.Context, keep int, set *backupSet) (removed 
 		days[day] = true
 	}
 	lastGood = map[string]time.Time{}
-	present := map[string]bool{}
-	for _, name := range set.databases() {
-		present[name] = true
-		if at := completed[good[name]]; at.After(time.Time{}) { // else there is none, or its date is wrong
-			lastGood[name] = at
+	var gone map[string]time.Time
+	if set != nil {
+		kept[set.id] = true
+		missing := maps.Clone(dumped)
+		for _, name := range set.databases() {
+			delete(missing, name)
+			if at := completed[good[name]]; at.After(time.Time{}) { // else there is none, or its date is wrong
+				lastGood[name] = at
+			}
 		}
+		gone = since(slices.Collect(maps.Keys(missing)))
 	}
 	for name, id := range dumped {
 		if good[name] != "" {
 			id = good[name]
 		}
-		if present[name] || now.Sub(completed[id]) < backupwork.DeletedLife {
+		if at, deleted := gone[name]; !deleted || now.Sub(at) < backupwork.DeletedLife {
 			kept[id] = true
 		}
 	}

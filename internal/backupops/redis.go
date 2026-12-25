@@ -41,6 +41,9 @@ type redisSource struct {
 	snapshot redisadmin.Snapshot
 }
 
+func (r *redisSource) saveLimit() time.Duration { return growing(redisSaveTimeout, r.memory) }
+func (r *redisSource) loadLimit() time.Duration { return growing(redisLoadTimeout, r.memory) }
+
 func (r *redisSource) prepare(ctx context.Context) (space, error) {
 	ctx, cancel := context.WithTimeout(ctx, dockerTimeout)
 	defer cancel()
@@ -80,7 +83,7 @@ func (r *redisSource) prepare(ctx context.Context) (space, error) {
 
 func (r *redisSource) capture(ctx context.Context, set *backupSet, _ string) error {
 	set.progress.at(backupwork.StepRedis, 0, 0)
-	ctx, cancel := context.WithTimeout(ctx, growing(redisSaveTimeout, r.memory))
+	ctx, cancel := context.WithTimeout(ctx, r.saveLimit())
 	defer cancel()
 	client, err := redisadmin.OpenBackup(ctx, r.cfg)
 	if err != nil {
@@ -90,20 +93,19 @@ func (r *redisSource) capture(ctx context.Context, set *backupSet, _ string) err
 	if r.snapshot, err = client.Save(ctx); err != nil {
 		return failuref(backup.FailureRedisBackup, "save Redis: %w", err)
 	}
-	rdb, err := set.add(ctx, backup.ArtifactKindRedisRDB, "rdb", "redis.rdb", func(file *os.File) error {
+	_, err = set.add(ctx, backup.ArtifactKindRedisRDB, "rdb", "redis.rdb", func(file *os.File) error {
 		return r.copyRDB(ctx, file)
 	})
 	if err != nil {
 		return failuref(backup.FailureRedisBackup, "copy the Redis dump: %w", err)
 	}
-	acl, err := set.add(ctx, backup.ArtifactKindRedisACL, "acl", "redis-users.acl", func(file *os.File) error {
+	_, err = set.add(ctx, backup.ArtifactKindRedisACL, "acl", "redis-users.acl", func(file *os.File) error {
 		_, err := file.WriteString(strings.Join(r.snapshot.ACL, "\n") + "\n")
 		return err
 	})
 	if err != nil {
 		return failuref(backup.FailureRedisBackup, "write the Redis ACL: %w", err)
 	}
-	set.shared = append(set.shared, rdb.Path, acl.Path)
 	return nil
 }
 
@@ -145,7 +147,7 @@ func (r *redisSource) testCopy(ctx context.Context, set *backupSet) (err error) 
 	if free < r.memory {
 		return fmt.Errorf("not enough free memory to load a second copy of Redis: %d MiB needed, %d MiB available", r.memory>>20, free>>20)
 	}
-	ctx, cancel := context.WithTimeout(ctx, growing(redisLoadTimeout, r.memory))
+	ctx, cancel := context.WithTimeout(ctx, r.loadLimit())
 	defer cancel()
 	remove := func() error {
 		// Cleanup must also run after cancellation.

@@ -66,7 +66,6 @@ func (s *sqliteSource) capture(ctx context.Context, set *backupSet, scratch stri
 	if !bytes.Contains(out.Bytes(), []byte("snapshot sha256: "+artifact.SHA256+"\n")) {
 		return failuref(backup.FailureSQLiteBackup, "the copied Redgres state snapshot differs from the verified one")
 	}
-	set.shared = append(set.shared, artifact.Path)
 	return nil
 }
 
