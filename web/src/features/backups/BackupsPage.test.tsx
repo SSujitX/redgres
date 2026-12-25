@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   backup,
@@ -82,7 +82,9 @@ async function open() {
   await settle();
   return view;
 }
-const button = (name: string | RegExp) => screen.getByRole("button", { name });
+/** A time and its UTC never part, and the tests are easier to read without that. */
+const named = (name: string | RegExp) => (typeof name === "string" ? (value: string) => value.replaceAll("\u00a0", " ") === name : name);
+const button = (name: string | RegExp) => screen.getByRole("button", { name: named(name) });
 const press = (name: string | RegExp) => fireEvent.click(button(name));
 const dialog = () => screen.getByRole("dialog");
 const text = (node: HTMLElement) => (node.textContent ?? "").replaceAll("\u00a0", " ");
@@ -134,7 +136,7 @@ it("says where the databases are when only the application is here", async () =>
 
 it.each([
   ["off", "Backups are not set up on this server"],
-  ["job_missing", "The helper for backups is missing on this server."],
+  ["job_missing", "The helper for backups is missing."],
 ])("gives the command that repairs it when the problem is %s", async (problem, words) => {
   body = { ...calmBackups, available: false, problem };
   await open();
@@ -258,7 +260,7 @@ it("restores beside the present database first, under the name that it says", as
   await open();
   press("Restore from the backup of today, 02:41 UTC");
   await settle();
-  expect(within(dialog()).getByRole("button", { name: "Make the copy" })).toBeDisabled();
+  expect(within(dialog()).getByRole("button", { name: "Restore" })).toBeDisabled();
   choose("What", "database storefront");
   expect(within(dialog()).getByRole("radio", { name: "Beside the present database" })).toBeChecked();
   expect(dialog()).toHaveTextContent("Makes a copy named storefront_from_20261225. Your application goes on.");
@@ -280,7 +282,7 @@ it("says what replacing means, and that it can be undone", async () => {
   choose("What", "database storefront");
   fireEvent.click(within(dialog()).getByRole("radio", { name: "In place of the present database" }));
   expect(dialog()).toHaveTextContent("What was written in the last 11 hours is then only in the present database, which is kept as storefront_before_20261225.");
-  expect(dialog()).toHaveTextContent("A backup is running. This begins after it.");
+  expect(dialog()).toHaveTextContent("This waits for the backup that is running.");
   type("Your Redgres password", "owner pw");
   await confirm("Replace database");
   expect(sent.at(-1)?.body).toMatchObject({ way: "replace" });
@@ -331,12 +333,15 @@ it.each<[string, () => void, string]>([
   expect(within(dialog()).getByRole("button", { name: "Close" })).toBeInTheDocument();
 });
 
-it("changes to a backup that has the database, when the chosen one has not", async () => {
+it("stands in with a backup that has the database, and goes back to the chosen one", async () => {
   await open();
-  press("Restore from the backup of today, 02:41 UTC");
+  press("Restore from the backup of yesterday, 16:20 UTC");
   await settle();
+  // Somebody who types "storefront" passes "shop_old", which only an older backup has.
   choose("What", "database shop_old");
   expect(within(dialog()).getByLabelText("From")).toHaveValue(backups[4].id);
+  choose("What", "database storefront");
+  expect(within(dialog()).getByLabelText("From")).toHaveValue(backups[1].id);
 });
 
 it("clears a wrong password, and names what the server refused", async () => {
@@ -425,7 +430,8 @@ it("asks twice before the last backup of a deleted database goes, and never for 
   expect(dialog()).toHaveTextContent("This is the newest backup that passed its test, so it stays.");
   expect(within(dialog()).queryByLabelText("Your Redgres password")).toBeNull();
   await confirm("Close");
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await settle(200);
+  expect(screen.queryByRole("dialog")).toBeNull();
 
   press("Delete the backup of 22 Dec, 02:44 UTC");
   expect(dialog()).toHaveTextContent("It is the last good backup of a database that was deleted: shop_old");
@@ -460,14 +466,14 @@ it("takes a file away with one press, and learns from the server that it arrived
   expect(document.querySelector("a[download]")).toBeNull();
   expect(screen.getByText(/Your browser saves/)).toHaveTextContent("Your browser saves redgres-db1-2026-12-25.age");
   // A second press would only end the first one.
-  expect(button(/Download the backup of yesterday/)).toHaveAttribute("aria-disabled", "true");
+  expect(button(/Download the backup of yesterday, 16:20/)).toHaveAttribute("aria-disabled", "true");
 
   await settle(4_000);
   expect(screen.queryByText("The file was sent completely.")).toBeNull();
   body.downloaded = { backup_id: backups[0].id, at: ago(-1) };
   await settle(2_000);
   expect(screen.getByText("The file was sent completely.")).toBeInTheDocument();
-  expect(button(/Download the backup of yesterday/)).not.toHaveAttribute("aria-disabled");
+  expect(button(/Download the backup of yesterday, 16:20/)).not.toHaveAttribute("aria-disabled");
   clicked.mockRestore();
 });
 

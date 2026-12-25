@@ -5496,7 +5496,7 @@ describe("App session and login", () => {
     expect(dialog).toHaveTextContent("Its user is removed too, unless it owns another database.");
     expect(dialog).toHaveTextContent(/cannot be undone/i);
     // The requirement is known before the dialog opens, not from a refusal.
-    expect(details).toHaveTextContent("Needs a backup from the last 24 hours that passed its restore test and was copied off this server.");
+    expect(details).toHaveTextContent("Needs a backup from the last 24 hours that passed its restore test, and a copy of it outside this server. A download counts.");
     expect(within(dialog).queryByRole("checkbox")).not.toBeInTheDocument();
     const confirmDatabase = within(dialog).getByLabelText("Confirm database name");
     const ownerPassword = within(dialog).getByLabelText("Your Redgres password");
@@ -12184,12 +12184,12 @@ describe("The services on Overview", () => {
     });
   }
 
-  it("opens each tool on its own page only", async () => {
+  it("opens the tools on Overview, and each on a page of its own", async () => {
     stubFetch((url) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, {
           owner: { username: "admin" },
-          csrf_token: "system-placeholder".padEnd(64, "0"),
+          csrf_token: "tools-pages".padEnd(64, "0"),
           tool_links: {
             pgadmin: "https://pgadmin.example.com",
             redisinsight: "https://redis-insight.example.com",
@@ -12204,9 +12204,8 @@ describe("The services on Overview", () => {
     render(<App />);
     await landOnOverview();
     expect(await screen.findByRole("button", { name: "Open pgAdmin" })).toBeInTheDocument();
-    expect(screen.queryByText("This view is not available yet.")).not.toBeInTheDocument();
-    expect(await screen.findByLabelText("Tool links: Reachable")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Open pgAdmin" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open Redis Insight" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Tool links: Reachable")).toBeInTheDocument();
     goToTool("pgAdmin");
     expect(await screen.findByRole("heading", { name: "pgAdmin", level: 1 })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open pgAdmin" })).toBeInTheDocument();
@@ -12269,7 +12268,7 @@ describe("The services on Overview", () => {
     await landOnOverview();
     expect(await screen.findByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
     expect(screen.queryByLabelText("PgBouncer: Not connected")).not.toBeInTheDocument();
-    const cards = [...document.querySelectorAll(".service-row")];
+    const cards = [...document.querySelectorAll(".status-map > li")];
     expect(cards.map((card) => card.getAttribute("aria-label"))).toEqual([
       "Redgres state: Reachable",
       "PostgreSQL direct: Not set up",
@@ -12279,7 +12278,7 @@ describe("The services on Overview", () => {
     ]);
     expect(cards[1].querySelector(".engine-mark-postgres")).not.toBeNull();
     expect(cards[3].querySelector(".engine-mark-redis")).not.toBeNull();
-    expect(document.querySelectorAll(".service-row .engine-mark")).toHaveLength(2);
+    expect(document.querySelectorAll(".status-map .engine-mark")).toHaveLength(2);
     expect(inPage().queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
     expect(inPage().queryByRole("link", { name: "Redis Insight" })).not.toBeInTheDocument();
     for (const name of ["pgAdmin", "Redis Insight"] as const) {

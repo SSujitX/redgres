@@ -27,8 +27,8 @@ export function ExchangeDialog({ kept, csrf, onStarted, ...rest }: SmallDialogPr
       intro={
         undo ? (
           <>
-            {redis ? "Redis" : of} becomes again what it was before the restore. What was written since {momentIn(kept.made_at)} is
-            then only in {redis ? "the data" : "a copy"}, which is kept. {away}
+            {redis ? "Redis" : of} becomes again what it was before the restore. What was written since {momentIn(kept.made_at)},
+            is kept, but not in use. {away}
           </>
         ) : redis ? (
           <>
@@ -99,7 +99,7 @@ export function DeleteBackupDialog({ backup, csrf, onDeleted, ...rest }: SmallDi
     <BackupDialog
       {...rest}
       title="Delete this backup?"
-      intro={`It is from ${momentIn(backup.made_at)} and ${plainSize(backup.size_bytes)} large. ${cannotBeUndone}`}
+      intro={`It is from ${momentIn(backup.made_at)}, and ${plainSize(backup.size_bytes)} large.${backup.newest_good ? "" : ` ${cannotBeUndone}`}`}
       confirm="Delete backup"
       danger
       incomplete={lastOf.length > 0 && !agreed}

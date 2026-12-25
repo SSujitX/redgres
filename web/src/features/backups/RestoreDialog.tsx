@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { restoreBackup, type Accepted, type Backup, type Backups, type RestoreRequest, type RestoreWay } from "../../api/backups";
 import { fetchPostgresDatabases } from "../../api/postgres";
 import Choice from "../../components/Choice";
@@ -64,6 +64,8 @@ export default function RestoreDialog({ now, start, csrf, go, onStarted, onStopB
   const { backups, deleted, kept, room, postgres } = now;
   const [subject, setSubject] = useState(() => (start.database ? keyOf(start.database) : ""));
   const [backupId, setBackupId] = useState(() => start.backupId ?? (start.database ? bestFor(backups, keyOf(start.database))?.id : "") ?? "");
+  /** The backup that the owner chose. Another one stands in for it as long as it does not have what is chosen. */
+  const wanted = useRef(start.backupId);
   const [chosenWay, setChosenWay] = useState<RestoreWay>("beside");
 
   const subjects = useMemo<Subject[]>(() => {
@@ -86,9 +88,13 @@ export default function RestoreDialog({ now, start, csrf, go, onStarted, onStopB
 
   function choose(key: string) {
     setSubject(key);
-    if (!backups.some((one) => one.id === backupId && holds(one, key))) {
-      setBackupId(bestFor(backups, key)?.id ?? "");
-    }
+    const having = backups.find((one) => one.id === wanted.current && holds(one, key)) ?? bestFor(backups, key);
+    setBackupId(having?.id ?? "");
+  }
+
+  function chooseBackup(chosenId: string) {
+    wanted.current = chosenId;
+    setBackupId(chosenId);
   }
 
   const refused = refusal();
@@ -127,7 +133,7 @@ export default function RestoreDialog({ now, start, csrf, go, onStarted, onStopB
     <BackupDialog<Accepted>
       {...rest}
       title="Restore from a backup"
-      confirm={subject === redis ? "Replace Redis data" : way === "back" ? "Bring it back" : way === "replace" ? "Replace database" : "Make the copy"}
+      confirm={!chosen ? "Restore" : subject === redis ? "Replace Redis data" : way === "back" ? "Bring it back" : way === "replace" ? "Replace database" : "Make the copy"}
       incomplete={!chosen || !backup}
       passwordFirst={Boolean(start.database && way === "back")}
       refusal={
@@ -156,7 +162,7 @@ export default function RestoreDialog({ now, start, csrf, go, onStarted, onStopB
             {choices.length > 0 ? (
               <>
                 <label htmlFor={`${id}-from`}>From</label>
-                <select id={`${id}-from`} value={backupId} disabled={submitting} onChange={(event) => setBackupId(event.target.value)}>
+                <select id={`${id}-from`} value={backupId} disabled={submitting} onChange={(event) => chooseBackup(event.target.value)}>
                   {choices.map((one) => (
                     <option key={one.id} value={one.id}>
                       {fromText(one, subject)}
@@ -197,7 +203,7 @@ export default function RestoreDialog({ now, start, csrf, go, onStarted, onStopB
               )}
               {runs(now.backup) ? (
                 <p className="field-hint">
-                  A backup is running. This begins after it.{" "}
+                  This waits for the backup that is running.{" "}
                   {onStopBackup ? (
                     <button type="button" className="link-button" onClick={onStopBackup}>
                       Stop the backup

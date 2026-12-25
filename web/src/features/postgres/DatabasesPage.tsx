@@ -999,7 +999,7 @@ export default function DatabasesPage({
       if (controller.signal.aborted) {
         return;
       }
-      const refusal = result.status === 200 ? "" : dropRefusal(result.body.error?.message ?? "");
+      const refusal = result.status === 200 ? "" : dropRefusal(result.body.error?.message ?? "", fileAt !== "" && !haveFile);
       if (refusal) {
         setDropRefused(refusal);
         return;

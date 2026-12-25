@@ -55,6 +55,7 @@ it("sends one piece after the other and then asks to open the file", async () =>
 });
 
 it("goes on where the server has it, also when the page did not know", async () => {
+  has = 20;
   answers = [() => Response.json({ error: { code: "conflict", fields: { received_bytes: "20" } } }, { status: 409 })];
   fileSender.send({ ...place, received_bytes: 10 }, file, "password of the file", "owner pw", "csrf");
   await settle();

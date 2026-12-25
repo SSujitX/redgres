@@ -11,6 +11,9 @@ const refusals: Partial<Record<string, string>> = {
 };
 
 /** Why a database is not deleted because of its backup, in words that say what to do. Empty for every other reason. */
-export function dropRefusal(message: string): string {
+export function dropRefusal(message: string, canConfirmFile: boolean): string {
+  if (canConfirmFile && message === "Off-host copy is incomplete.") {
+    return "The last backup has not left this server yet. Say below that you have its file.";
+  }
   return refusals[message] ?? (/\bbackup\b/i.test(message) ? message : "");
 }

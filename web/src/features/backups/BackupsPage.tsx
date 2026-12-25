@@ -5,6 +5,7 @@ import {
   runBackup,
   stopRun,
   type Backup,
+  type BackupFile,
   type BackupRun,
   type Kept,
   type RestoreRequest,
@@ -67,6 +68,19 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
   const copiedAt = useCopied(backup?.ended_at ?? null);
 
   useEffect(() => setIsTaking(taking?.state === "sending"), [taking?.state]);
+
+  // The whole file is there, and the server begins to check it, or something went wrong. It knows more than this page.
+  const sent = useRef(upload.sending);
+  useEffect(() => {
+    const before = sent.current;
+    sent.current = upload.sending;
+    if (before && !upload.sending) {
+      if (!upload.error && before.received >= before.size) {
+        accept({ file: checked(before.name, before.size) });
+      }
+      look();
+    }
+  }, [upload, accept, look]);
 
   function ask(next: Open, from: HTMLElement) {
     opener.current = from;
@@ -176,7 +190,7 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
 
   return (
     <article ref={pageRef} className="backup-page" tabIndex={-1}>
-      <PageHead sentence={paused ? pauseText(server.nextFrom, backup) : usual}>
+      <PageHead sentence={helpless ? "Backups do not run on this server right now." : paused ? pauseText(server.nextFrom, backup) : usual}>
         {helpless ? null : (
           <button
             type="button"
@@ -196,7 +210,7 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
       ) : null}
       {helpless ? (
         <div className="form-warning">
-          <p role="alert">The helper for backups is missing on this server. Nothing is saved, and nothing can be restored.</p>
+          <p role="alert">The helper for backups is missing. Nothing is saved, and nothing can be restored.</p>
           <Repair />
         </div>
       ) : null}
@@ -234,7 +248,7 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
         </p>
       ) : null}
 
-      <BackupFacts backups={backups} downloaded={server.downloaded} copiedAt={copiedAt} onDownload={download} />
+      <BackupFacts backups={backups} nightly={!helpless} downloaded={server.downloaded} copiedAt={copiedAt} onDownload={download} />
 
       {kept.length > 0 ? (
         <KeptList
@@ -266,7 +280,7 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
             onDelete={(one, from) => ask({ kind: "delete", backup: one }, from)}
           />
         ) : (
-          <p className="empty-state">There is no backup yet. The first one runs tonight, or make one now.</p>
+          <p className="empty-state">There is no backup yet.{helpless ? "" : " The first one runs tonight, or make one now."}</p>
         )}
         <div className="backup-notes">
           {backups.length > 0 ? (
@@ -405,6 +419,10 @@ const notBegun = { running: false, waiting: true, step: "", done: 0, total: 0, s
 
 function newBackup(id: string): BackupRun {
   return { ...notBegun, id, by: "owner", backup_id: "" };
+}
+
+function checked(name: string, size: number): BackupFile {
+  return { id: "", name, size_bytes: size, received_bytes: size, state: "opening", done_bytes: 0, failed: "", need_bytes: 0, free_bytes: 0 };
 }
 
 const noRestore = { ...notBegun, way: "", database: "", kept_id: "", backup_id: "", backup_at: null, can_stop: false, detail: "", name: "", kept_name: "", keys: 0, new_password: false, left_out: [], left_count: 0 };

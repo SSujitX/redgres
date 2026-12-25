@@ -37,7 +37,7 @@ beforeEach(() => {
   care = { available: true, state: waitingState, run: null };
   sent = [];
   away = false;
-  storage = { logs: { limit_mb: 1024 } };
+  storage = { logs: { limit_mb: 1024 }, audit: {} };
   refuse = null;
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     if (away) {
@@ -79,6 +79,7 @@ const row = (name: string | RegExp) => screen.getByRole("rowheader", { name }).c
 
 it("says what the logs may take of the disk, and leads to that limit", async () => {
   await open();
+  await settle();
   const disks = screen.getByRole("heading", { name: "Disk space" }).closest("section") as HTMLElement;
   expect(disks).toHaveTextContent(/Server logs may take up to 1\sGB of it\./);
   fireEvent.click(within(disks).getByRole("button", { name: "Change the limit" }));

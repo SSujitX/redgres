@@ -396,7 +396,7 @@ It answers whether there is a backup, whether it can be restored, and whether th
 
 ### Restore
 
-- The window asks **What** and **From** in two lists. Nothing is chosen for the owner, unless a database was pressed. A backup that does not have the database cannot stay chosen.
+- The window asks **What** and **From** in two lists. Nothing is chosen for the owner, unless a database was pressed. Another backup stands in when the chosen one does not have the database, and gives way again for a database that it has.
 - **Beside the present database** comes first and is chosen. It makes a copy, and the window says its name. **In place of the present database** says for how long the application is away, what was written since the backup, and the name under which the present database is kept. A deleted database has no choice: it comes back under its name, with its user and password.
 - Redis is restored as a whole, and the window says that this is every key of every project.
 - What the server would refuse stands in place of the password: no room, with both numbers; a failed restore test; a PostgreSQL that is too old; three databases kept already. A backup that was never tested can be restored, and the window says so.

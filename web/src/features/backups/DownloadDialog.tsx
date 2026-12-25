@@ -36,7 +36,7 @@ export default function DownloadDialog({ backup, csrf, go, onReady, ...rest }: D
       title="Download this backup?"
       intro={
         <>
-          One file with everything that a new server needs: {listOf(holds)}. It is from {momentIn(backup.made_at)} and{" "}
+          One file with everything that a new server needs: {listOf(holds)}. It is from {momentIn(backup.made_at)}, and{" "}
           {plainSize(backup.file_bytes ?? backup.size_bytes)} large.
         </>
       }

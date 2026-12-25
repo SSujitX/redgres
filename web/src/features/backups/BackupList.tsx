@@ -25,7 +25,7 @@ export default function BackupList({ backups, onlyDownload, waits, onRestore, on
       <div className="backup-row backup-list-head" aria-hidden="true">
         <span>When</span>
         <span>Contains</span>
-        <span>Size</span>
+        <span className="metric">Size</span>
         <span>Restore test</span>
       </div>
       <ul className="backup-list" aria-label="Backups on this server">

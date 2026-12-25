@@ -6,7 +6,7 @@ import { headingPlace } from "../docs/places";
 import RunningPanel from "../server/RunningPanel";
 import { duration, plainSize } from "../server/words";
 import { Ended, Name, WayButton, type Go } from "./BackupParts";
-import { backupEnd, backupStep, contentsOf, momentIn, restoreReason, restoreStep, subjectOf } from "./backupText";
+import { backupEnd, backupStep, contentsOf, momentIn, restoreReason, restoreStep } from "./backupText";
 import { runs } from "./useBackups";
 import type { Taking } from "./useTaking";
 
@@ -90,7 +90,7 @@ export function RestoreRunPanel({
   now: Pick<Backups, "backup" | "kept">;
 }) {
   const redis = run.what === "redis";
-  const subject = redis ? subjectOf(run) : <Name value={run.database || run.name} />;
+  const subject = redis ? "Redis" : <Name value={run.database || run.name} />;
   if (runs(run)) {
     const title =
       run.action === "delete" ? (redis ? "Deleting the kept data" : "Deleting the kept database") : <>{run.action === "exchange" ? "Exchanging" : "Restoring"} {subject}</>;

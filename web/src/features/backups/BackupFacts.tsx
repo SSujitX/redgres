@@ -9,6 +9,8 @@ const freshCopy = 7 * 86_400_000;
 
 type BackupFactsProps = {
   backups: Backup[];
+  /** One is made every night. */
+  nightly: boolean;
   downloaded: Backups["downloaded"];
   /** When the command of the owner last took one to another server. */
   copiedAt: string | null;
@@ -20,9 +22,9 @@ type Fact = { mark: "good" | "bad" | "old" | "unknown"; text: string; detail: Re
 const names = ["Last backup", "Restore test", "Copy outside this server"];
 
 /** Is there a backup, does it work, and is there one elsewhere? */
-export default function BackupFacts({ backups, downloaded, copiedAt, onDownload }: BackupFactsProps) {
+export default function BackupFacts({ backups, nightly, downloaded, copiedAt, onDownload }: BackupFactsProps) {
   const last = lastOwn(backups);
-  const facts = [lastFact(last), testFact(last), copyFact()];
+  const facts = [lastFact(last, nightly), testFact(last), copyFact()];
 
   function copyFact(): Fact {
     const copied = Date.parse(copiedAt ?? "") || 0;
@@ -63,10 +65,10 @@ export default function BackupFacts({ backups, downloaded, copiedAt, onDownload 
   );
 }
 
-function lastFact(last: Backup | undefined): Fact {
+function lastFact(last: Backup | undefined, nightly: boolean): Fact {
   return last
     ? { mark: isStale(last) ? "old" : "good", text: moment(last.made_at), detail: `${contentsOf(last)}, ${plainSize(last.size_bytes)}` }
-    : { mark: "unknown", text: "None yet", detail: "The first one runs tonight" };
+    : { mark: "unknown", text: "None yet", detail: nightly ? "The first one runs tonight" : "" };
 }
 
 const testDetails = {

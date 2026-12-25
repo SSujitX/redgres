@@ -68,7 +68,7 @@ export function originOf({ by, server, until, test }: Backup): string {
 }
 
 /** The databases of which this backup cannot be relied on. */
-export function notRestored({ databases, missing }: Backup): string[] {
+function notRestored({ databases, missing }: Backup): string[] {
   const names = [
     ...databases.filter(({ test }) => test === "failed").map(({ name }) => name),
     ...missing.filter(({ reason }) => reason === "restore_failed").map(({ name }) => name),
@@ -121,7 +121,7 @@ export function isStale({ made_at }: Backup): boolean {
 }
 
 /** The newest good one before this that holds the database. */
-export function lastGoodOf(name: string, backups: Backup[], before: Backup): Backup | undefined {
+function lastGoodOf(name: string, backups: Backup[], before: Backup): Backup | undefined {
   return backups
     .slice(backups.indexOf(before) + 1)
     .find(({ by, databases }) => by !== "file" && databases.some((database) => database.name === name && database.test === "passed"));
@@ -133,7 +133,7 @@ const missingReasons: Record<string, string> = {
   dump_failed: "it could not be saved",
 };
 
-export function whyMissing(reason: string): string {
+function whyMissing(reason: string): string {
   return missingReasons[reason] ?? "it could not be saved";
 }
 
@@ -183,7 +183,7 @@ export function backupStep(run: BackupRun, there: Backup | undefined): string {
 export type Way = "room" | "updates" | "logs";
 export type Reason = { text: string; way?: Way };
 
-export function backupReason({ failed, need_bytes, free_bytes }: BackupRun): Reason {
+function backupReason({ failed, need_bytes, free_bytes }: BackupRun): Reason {
   switch (failed) {
     case "disk_full":
       return { text: `The disk is full${need_bytes > 0 ? `: ${roomText(need_bytes, free_bytes)}` : "."}`, way: "room" };
@@ -225,8 +225,6 @@ export type BackupEnd = {
 export function backupEnd(run: BackupRun, backups: Backup[]): BackupEnd {
   const made = backups.find(({ id }) => id === run.backup_id);
   switch (run.failed) {
-    case "":
-      return { kind: "done", title: made?.test === "passed" ? "The backup is done and passed its test." : "The backup is done." };
     case "off_host_failed":
       return { kind: "partly", title: "The backup is done, but it was not copied off this server.", reason: { text: "Your own command for the copy did not work.", way: "logs" } };
     case "retention_failed":
@@ -251,6 +249,9 @@ export function backupEnd(run: BackupRun, backups: Backup[]): BackupEnd {
       title: `The backup is done, but the restore test failed for ${namesOf(bad)}.`,
       reason: { text: `Do not rely on this backup of ${bad.length === 1 ? "it" : "them"}.`, way: "logs" },
     };
+  }
+  if (run.failed === "" && made?.test !== "failed") {
+    return { kind: "done", title: made?.test === "passed" ? "The backup is done and passed its test." : "The backup is done." };
   }
   const older = backups.some(({ id, by }) => id !== run.backup_id && by !== "file");
   return {
@@ -315,18 +316,6 @@ export function restoreReason(code: string, { detail = "", need_bytes = 0, free_
   }
 }
 
-/** The project a run is about, as text. */
-export function subjectOf({ what, database, name }: Pick<RestoreRun, "what" | "database" | "name">): string {
-  return what === "redis" ? "Redis" : displayText(database || name);
-}
-
-export function restoreTitle(run: RestoreRun): string {
-  if (run.action === "delete") {
-    return run.what === "redis" ? "Deleting the kept Redis data" : "Deleting the kept database";
-  }
-  return `${run.action === "exchange" ? "Exchanging" : "Restoring"} ${subjectOf(run)}`;
-}
-
 export function restoreStep(run: RestoreRun, backup: BackupRun | null): string {
   switch (run.step) {
     case "checking":
@@ -381,20 +370,18 @@ export function keptWords({ state }: Pick<Kept, "state">): string {
 
 /* ------------------------------------------------------------- Warnings */
 
-export type Warning = Reason & { id: string; database?: string };
-
 /**
  * What the owner has to know, the most serious first. The page shows one. What just happened is
  * told by its own panel.
  */
-export function warningOf({ backup, backups, postgres }: Backups, told: boolean): Warning | null {
+export function warningOf({ backup, backups, postgres }: Backups, told: boolean): Reason | null {
   const last = lastOwn(backups);
   const running = backup !== null && (backup.running || backup.waiting);
   if (backup && !running && !told) {
     const end = backupEnd(backup, backups);
     if (end.kind === "failed") {
       const { text, way } = end.reason ?? { text: "" };
-      return { id: "failed", text: `The last backup did not work. ${text}${last ? " The older ones are still there." : ""}`, way };
+      return { text: `The last backup did not work. ${text}${last ? " The older ones are still there." : ""}`, way };
     }
   }
   if (last && !running && !told) {
@@ -404,17 +391,16 @@ export function warningOf({ backup, backups, postgres }: Backups, told: boolean)
       const good = names.length === 1 ? lastGoodOf(names[0], backups, last) : undefined;
       const why = names.length === 1 ? `: ${whyMissing(without[0].reason)}` : "";
       const instead = names.length > 1 ? "" : good ? ` Its last good backup is from ${momentIn(good.made_at)}.` : " There is no good backup of it.";
-      return { id: "without", text: `The last backup is without ${namesOf(names)}${why}.${instead}`, way: "logs" };
+      return { text: `The last backup is without ${namesOf(names)}${why}.${instead}`, way: "logs" };
     }
   }
   if (last && !running && isStale(last)) {
-    return { id: "stale", text: `There is no backup from the last ${duration(sinceMs(last.made_at))}.` };
+    return { text: `There is no backup from the last ${duration(sinceMs(last.made_at))}.` };
   }
   if (last && !told) {
     const bad = notRestored(last);
     if (bad.length > 0) {
       return {
-        id: "test",
         text: `The restore test failed for ${namesOf(bad)}. Do not rely on this backup of ${bad.length === 1 ? "it" : "them"}.`,
         way: "logs",
       };
@@ -422,7 +408,6 @@ export function warningOf({ backup, backups, postgres }: Backups, told: boolean)
   }
   if (!postgres.ready && postgres.needed) {
     return {
-      id: "postgres",
       text: `PostgreSQL${postgres.version ? ` ${displayText(postgres.version)}` : ""} cannot restore safely. Update it to ${displayText(postgres.needed)} now, so that it is ready when you need it.`,
       way: "updates",
     };

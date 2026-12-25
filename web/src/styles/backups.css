@@ -8,6 +8,11 @@
   margin-bottom: var(--space-5);
 }
 
+/* As far from the facts as the panel of a run. */
+.backup-page > .form-warning:has(+ .backup-facts) {
+  margin-bottom: var(--space-7);
+}
+
 .backup-page .copy-command {
   margin-top: var(--space-3);
 }
@@ -53,7 +58,7 @@
 
 .backup-facts > div {
   position: relative;
-  padding: 18px 14px 20px 32px;
+  padding: 18px var(--space-4) 20px calc(var(--space-5) + 18px);
 }
 
 .backup-facts > div + div {
@@ -86,7 +91,7 @@
   content: "";
   position: absolute;
   top: 24px;
-  left: 14px;
+  left: var(--space-5);
   width: 8px;
   height: 8px;
   border-radius: 50%;
@@ -143,7 +148,7 @@
 }
 
 .backup-kept p {
-  max-width: 76ch;
+  max-width: 100ch;
 }
 
 .backup-size {
@@ -169,11 +174,16 @@
 
 .backup-row {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.2fr) 5.5rem minmax(0, 1fr) 17.25rem;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 4.5rem 10.75rem 15.5rem;
   align-items: start;
   gap: 2px var(--space-5);
   padding: 13px 0;
   border-top: 1px solid var(--line);
+}
+
+/* A size ends where the one above it does. */
+.backup-row > .metric {
+  text-align: right;
 }
 
 .backup-list-head {
@@ -215,9 +225,9 @@
 /* Three places, so that a button that is missing leaves its own empty. The words end where the lines do. */
 .backup-actions {
   display: grid;
-  grid-template-columns: 5.5rem 6.75rem 5rem;
+  grid-template-columns: 5.25rem 6.25rem 4.75rem;
   justify-content: end;
-  margin: -7px -14px -7px 0;
+  margin: -7px -15px -7px 0;
 }
 
 .backup-actions > button {
@@ -283,20 +293,30 @@ input[type="file"]::file-selector-button {
   cursor: pointer;
 }
 
-/* Between a tablet and a wide window the buttons take the second line of a row. */
-@media (max-width: 1179px) {
+/* Where five columns have no room the buttons stand below the others, beside who made the backup. */
+@media (max-width: 1279px) {
   .backup-row {
-    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.2fr) 5rem minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 4.5rem 10.75rem;
+    grid-template-rows: auto 1fr;
+  }
+
+  .backup-made {
+    grid-row: span 2;
   }
 
   .backup-actions {
-    grid-column: 1 / -1;
-    margin: 4px 0 -7px -14px;
-    justify-content: start;
+    grid-column: 2 / -1;
+    margin-top: 0;
+  }
+}
+
+@media (max-width: 1023px) {
+  .backup-facts > div {
+    padding-inline: calc(var(--space-4) + 18px) var(--space-2);
   }
 
-  .backup-actions > button {
-    justify-self: start;
+  .backup-facts > div::before {
+    left: var(--space-4);
   }
 }
 
@@ -339,17 +359,20 @@ input[type="file"]::file-selector-button {
   }
 
   .backup-row {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template: none / minmax(0, 1fr);
     padding: 14px 0 6px;
   }
 
   .backup-made {
+    grid-row: auto;
     margin-bottom: 6px;
   }
 
-  .backup-row > p {
+  .backup-row > p,
+  .backup-row > .metric {
     display: grid;
     grid-template-columns: 7rem minmax(0, 1fr);
+    text-align: left;
   }
 
   .backup-label {
@@ -357,6 +380,12 @@ input[type="file"]::file-selector-button {
   }
 
   .backup-actions {
-    margin: 6px -14px 0;
+    grid-column: auto;
+    justify-content: start;
+    margin: 6px -15px 0;
+  }
+
+  .backup-actions > button {
+    justify-self: start;
   }
 }
