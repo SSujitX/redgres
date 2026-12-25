@@ -3,6 +3,7 @@ package backupops
 import (
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -133,5 +134,15 @@ func TestNamesOfKeptData(t *testing.T) {
 		if validKeep(name) != want {
 			t.Errorf("%q: %v", name, !want)
 		}
+	}
+}
+
+func TestRedis88IsTheOneOfTheInstaller(t *testing.T) {
+	pins, err := os.ReadFile("../../deploy/lib/pins.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(pins), "'"+redis88Image+"'") || !redisImage.MatchString(redis88Image) {
+		t.Errorf("%s is not in pins.sh", redis88Image)
 	}
 }

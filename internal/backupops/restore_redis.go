@@ -372,8 +372,12 @@ func (r *redisRestorer) fill(ctx context.Context, rdb *os.File, users string) er
 	}()
 	defer reader.Close()
 	if _, err := docker(ctx, reader, "cp", "-", r.container+":/data"); err != nil {
-		if ctx.Err() != nil {
+		var known *restoreError
+		switch {
+		case ctx.Err() != nil:
 			return ctx.Err()
+		case errors.As(err, &known): // from the other end of the pipe
+			return known
 		}
 		return failedf(backupwork.FailedRedis, "copy the dump into Redis: %w", err)
 	}
