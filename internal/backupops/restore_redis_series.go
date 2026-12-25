@@ -28,15 +28,21 @@ var (
 )
 
 // changeSeries makes an empty Redis 8.2 a Redis 8.8, for a backup that only 8.8 can
-// read (ADR-025, point 24). The users stay. The container changes last, so after a
-// power cut check still says that Redis is too old, and this is called again. When it
-// fails, Redis 8.2 runs as before.
+// read (ADR-025, point 24). The users stay. When it fails, Redis 8.2 runs as before.
+// After a power cut it is called again and goes on from there.
 func (r *redisRestorer) changeSeries(ctx context.Context) error {
 	if err := r.recover(ctx); err != nil {
 		return err
 	}
-	if series, err := r.series(ctx); err != nil || series == "8.8" {
+	series, err := r.series(ctx)
+	if err != nil {
 		return err
+	}
+	if series == "8.8" { // a change that was cut off may not have come to the settings
+		if err := config.PersistRedisSeries(redisSettings, series); err != nil {
+			return failedf(backupwork.FailedInternal, "write the settings of Redis: %w", err)
+		}
+		return nil
 	}
 	keys, err := r.countKeys(ctx)
 	if err != nil {
@@ -83,14 +89,32 @@ func (r *redisRestorer) runImage(ctx context.Context, compose []byte, image, ser
 		replaceFile(redisComposeFile, redisImageLine.ReplaceAllLiteral(compose, []byte("    image: "+image)))); err != nil {
 		return failedf(backupwork.FailedInternal, "write the settings of Redis: %w", err)
 	}
-	if err := (tool{path: dockerBinary, clean: true, stdout: io.Discard, args: []string{"compose", "-f", redisComposeFile, "up", "-d", "redis"}}).run(ctx); err != nil {
-		return failedf(backupwork.FailedRedis, "make the container of Redis again: %w", err)
+	// Docker Compose makes a container again under another name first. Cut off there, it
+	// keeps that name for ever, and nothing finds Redis any more. So the old one goes
+	// before the new one is made. When it is gone already there is nothing to stop, and
+	// when it does not go, its version is still the wrong one below.
+	_ = r.stop(ctx)
+	_, _ = docker(ctx, nil, "rm", "--force", r.container)
+	if err := r.makeAgain(ctx); err != nil {
+		return err
 	}
-	if _, err := r.start(ctx); err != nil {
+	if _, err := r.start(ctx, nil); err != nil {
 		return err
 	}
 	if got, err := r.series(ctx); err != nil || got != series {
 		return errors.Join(failedf(backupwork.FailedRedis, "Redis has version %s instead of %s", got, series), err)
+	}
+	return nil
+}
+
+// makeAgain makes the container of Redis from its compose file when it is not there.
+func (r *redisRestorer) makeAgain(ctx context.Context) error {
+	there, err := docker(ctx, nil, "container", "ls", "--all", "--quiet", "--filter=name=^/"+r.container+"$")
+	if err == nil && there == "" {
+		err = tool{path: dockerBinary, clean: true, stdout: io.Discard, args: []string{"compose", "-f", redisComposeFile, "up", "-d", "redis"}}.run(ctx)
+	}
+	if err != nil {
+		return failedf(backupwork.FailedRedis, "make the container of Redis again: %w", err)
 	}
 	return nil
 }

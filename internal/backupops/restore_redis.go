@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"math"
 	"net/url"
 	"os"
 	"regexp"
@@ -43,7 +45,19 @@ const (
 	redisManifest = "file " + redisBase + " seq 1 type b\n"
 
 	redisStopTimeout = 3 * time.Minute
+	// redisAnswer is what Redis gets for one answer while it is watched.
+	redisAnswer = 30 * time.Second
+
+	// The settings that this relies on, as the installer wrote them.
+	redisConf  = "/usr/local/etc/redis/redis.conf"
+	roomToMove = 16 << 20 // for the files that Redis makes at its start
 )
+
+var redisAsInstalled = map[string]string{"dir": "/data", "appendonly": "yes", "appenddirname": redisData, "appendfilename": "appendonly.aof", "aclfile": "/data/" + redisUsers}
+
+// redisSilence is how long Redis may say nothing. It answers while it loads its data,
+// but not while it runs a function library from them, for which it has no time limit.
+var redisSilence = 5 * time.Minute
 
 // dumpVersions is the newest form of a dump that each series reads.
 var dumpVersions = map[string]int{"8.2": 12, "8.8": 14}
@@ -61,16 +75,17 @@ type redisRestorer struct {
 
 // checkedDump is what check has seen, so that replace takes the same bytes.
 type checkedDump struct {
-	size, keys, used int64
-	sum              [sha256.Size]byte
+	size, used    int64
+	keys, expired int64 // Redis loads the expired ones too, and then removes them
+	sum           [sha256.Size]byte
 }
 
 func newRedisRestorer(cfg config.Config) *redisRestorer {
 	return &redisRestorer{cfg: cfg, container: redisContainer}
 }
 
-// check says whether this Redis can take the dump, how many keys it has and how much
-// memory they took. It changes nothing.
+// check says whether this Redis can take the dump, how many keys come back with it and
+// how much memory they took. It changes nothing, and Redis need not run for it.
 func (r *redisRestorer) check(ctx context.Context, rdb *os.File) (keys, usedBytes int64, err error) {
 	ctx, cancel := context.WithTimeout(ctx, redisSaveTimeout)
 	defer cancel()
@@ -83,20 +98,24 @@ func (r *redisRestorer) check(ctx context.Context, rdb *os.File) (keys, usedByte
 	if err != nil {
 		return 0, 0, failed(backupwork.FailedDamaged, err)
 	}
-	info, err := r.info(ctx, "server memory")
+	version, settings, err := r.settings(ctx)
 	if err != nil {
 		return 0, 0, err
 	}
-	series, _ := release.RedisSeriesFromVersion(info["redis_version"])
+	series, _ := release.RedisSeriesFromVersion(version)
 	newest, known := dumpVersions[series]
 	if !known {
-		return 0, 0, failedf(backupwork.FailedUnsupported, "Redis %q is not supported", info["redis_version"])
+		return 0, 0, failedf(backupwork.FailedUnsupported, "Redis %q is not supported", version)
 	}
 	if head.version > newest {
 		return 0, 0, &restoreError{code: backupwork.FailedRedisOld, detail: head.redis,
-			err: fmt.Errorf("the dump has form %d, and Redis %s reads up to %d", head.version, info["redis_version"], newest)}
+			err: fmt.Errorf("the dump has form %d, and Redis %s reads up to %d", head.version, version, newest)}
 	}
-	if err := fitsMemory(head.used, info); err != nil {
+	limit, ok := redisBytes(settings["maxmemory"])
+	if !ok {
+		return 0, 0, failedf(backupwork.FailedUnsupported, "Redis has maxmemory %q", settings["maxmemory"])
+	}
+	if err := fitsMemory(head.used, limit); err != nil {
 		return 0, 0, err
 	}
 	dump := &checkedDump{size: stat.Size(), used: head.used}
@@ -104,13 +123,51 @@ func (r *redisRestorer) check(ctx context.Context, rdb *os.File) (keys, usedByte
 		return 0, 0, err
 	}
 	r.dump = dump
-	return dump.keys, dump.used, nil
+	return dump.keys - dump.expired, dump.used, nil
 }
 
 var (
-	rdbGood = regexp.MustCompile(`(?m)^\[offset ([0-9]+)\] \\o/ RDB looks OK! \\o/$`)
-	rdbKeys = regexp.MustCompile(`(?m)^\[info\] ([0-9]+) keys read$`)
+	rdbGood    = regexp.MustCompile(`(?m)^\[offset ([0-9]+)\] \\o/ RDB looks OK! \\o/$`)
+	rdbKeys    = regexp.MustCompile(`(?m)^\[info\] ([0-9]+) keys read$`)
+	rdbExpired = regexp.MustCompile(`(?m)^\[info\] ([0-9]+) already expired$`)
 )
+
+// settings returns the version of Redis and what its settings file says. It asks no
+// running Redis, and after a restart nothing else counts.
+func (r *redisRestorer) settings(ctx context.Context) (version string, settings map[string]string, err error) {
+	answer, err := r.box(ctx, `redis-server --version
+cat "$1"`, redisConf)
+	if err != nil {
+		return "", nil, err
+	}
+	first, file, _ := strings.Cut(answer, "\n")
+	for _, word := range strings.Fields(first) {
+		if v, ok := strings.CutPrefix(word, "v="); ok {
+			version = v
+		}
+	}
+	return version, redisSettingsIn(file), nil
+}
+
+// redisSettingsIn reads the settings that have one value. Of two lines the last counts.
+func redisSettingsIn(file string) map[string]string {
+	settings := map[string]string{"maxmemory": "0", "appenddirname": redisData, "appendfilename": "appendonly.aof"}
+	for line := range strings.Lines(file) {
+		if fields := strings.Fields(line); len(fields) == 2 {
+			settings[strings.ToLower(fields[0])] = strings.Trim(fields[1], `"'`)
+		}
+	}
+	return settings
+}
+
+// redisBytes reads a size as a settings file of Redis has it.
+func redisBytes(text string) (int64, bool) {
+	text = strings.ToLower(text)
+	number := strings.TrimRight(text, "bkmg")
+	unit, known := map[string]int64{"": 1, "b": 1, "k": 1e3, "kb": 1 << 10, "m": 1e6, "mb": 1 << 20, "g": 1e9, "gb": 1 << 30}[text[len(number):]]
+	n, err := strconv.ParseInt(number, 10, 64)
+	return n * unit, known && err == nil && n >= 0 && n <= math.MaxInt64/unit
+}
 
 // checkRDB has the program that comes with this Redis read the whole dump.
 func (r *redisRestorer) checkRDB(ctx context.Context, rdb *os.File, dump *checkedDump) error {
@@ -128,8 +185,8 @@ func (r *redisRestorer) checkRDB(ctx context.Context, rdb *os.File, dump *checke
 	if err != nil && !bytes.Contains(out.data, []byte("keys read")) {
 		return failedf(backupwork.FailedRedis, "check the dump: %w", err)
 	}
-	good, keys := rdbGood.FindAllSubmatch(out.data, -1), rdbKeys.FindAllSubmatch(out.data, -1)
-	if err != nil || len(good) == 0 || len(keys) == 0 {
+	good, keys, expired := rdbGood.FindAllSubmatch(out.data, -1), rdbKeys.FindAllSubmatch(out.data, -1), rdbExpired.FindAllSubmatch(out.data, -1)
+	if err != nil || len(good) == 0 || len(keys) == 0 || len(expired) == 0 {
 		return failedf(backupwork.FailedDamaged, "Redis cannot read the dump")
 	}
 	// Redis would run whatever stands behind the end of the dump as commands, with all
@@ -138,6 +195,9 @@ func (r *redisRestorer) checkRDB(ctx context.Context, rdb *os.File, dump *checke
 		return failedf(backupwork.FailedDamaged, "the dump ends at byte %s of %d", end, dump.size)
 	}
 	dump.keys, err = strconv.ParseInt(string(keys[len(keys)-1][1]), 10, 64)
+	if err == nil {
+		dump.expired, err = strconv.ParseInt(string(expired[len(expired)-1][1]), 10, 64)
+	}
 	sum.Sum(dump.sum[:0])
 	return err
 }
@@ -145,25 +205,25 @@ func (r *redisRestorer) checkRDB(ctx context.Context, rdb *os.File, dump *checke
 // replace puts the dump in the place of the present data. users is an ACL LIST from a
 // backup: its users take the place of all present ones but default, which is how this
 // server signs in. Without it the present users stay. keep is the name of the folder
-// in /data for what was there; empty removes it. When replace fails, Redis runs with
-// what was there.
+// in /data for what was there; empty removes it. When replace fails, Redis has again
+// what was there. A Redis that cannot read its own files gets the dump as well.
 func (r *redisRestorer) replace(ctx context.Context, rdb *os.File, users io.Reader, keep string) (keys int64, err error) {
 	if keep != "" && !validKeep(keep) {
 		return 0, failedf(backupwork.FailedInternal, "%q cannot be the name of kept data", keep)
-	}
-	if err := r.recover(ctx); err != nil {
-		return 0, err
 	}
 	if r.dump == nil {
 		if _, _, err := r.check(ctx, rdb); err != nil {
 			return 0, err
 		}
 	}
+	if err := r.prepare(ctx, keep, r.dump.size); err != nil {
+		return 0, err
+	}
 	r.leftOut = nil
 	var list string
 	var names []string
 	if users != nil {
-		present, err := r.ask(ctx, "ACL LIST")
+		present, err := r.box(ctx, `grep '^user default ' `+redisUsers+` || true`)
 		if err != nil {
 			return 0, err
 		}
@@ -171,11 +231,11 @@ func (r *redisRestorer) replace(ctx context.Context, rdb *os.File, users io.Read
 			return 0, err
 		}
 	}
-	if err := r.prepare(ctx, keep, r.dump.size+int64(len(list))); err != nil {
-		return 0, err
-	}
 	if err := r.fill(ctx, rdb, list); err != nil {
-		return 0, err
+		// Half a dump is in the way when the disk is full.
+		_, gone := r.box(context.WithoutCancel(ctx), `rm -rf `+newData+`
+sync -f .`)
+		return 0, errors.Join(err, gone)
 	}
 	err = r.change(ctx, newData, keep, func(ctx context.Context, state map[string]string) error {
 		if loaded := state["rdb_last_load_keys_loaded"]; loaded != strconv.FormatInt(r.dump.keys, 10) {
@@ -196,19 +256,16 @@ func (r *redisRestorer) replace(ctx context.Context, rdb *os.File, users io.Read
 	if err != nil {
 		return 0, err
 	}
-	return r.dump.keys, nil
+	return r.dump.keys - r.dump.expired, nil
 }
 
 // exchange lets the kept data and the present data change places. Users that were
 // kept with the data go with it.
 func (r *redisRestorer) exchange(ctx context.Context, keep string) (keys int64, err error) {
-	if err := r.recover(ctx); err != nil {
+	if err := r.prepare(ctx, "", 0); err != nil {
 		return 0, err
 	}
 	if _, err := r.sizeOf(ctx, keep); err != nil {
-		return 0, err
-	}
-	if err := r.prepare(ctx, "", 0); err != nil {
 		return 0, err
 	}
 	err = r.change(ctx, keep, keep, func(ctx context.Context, _ map[string]string) (err error) {
@@ -250,10 +307,13 @@ func (r *redisRestorer) sizeOf(ctx context.Context, keep string) (int64, error) 
 
 // recover ends what a power cut or a kill left in the middle: Redis runs, with what
 // was there before when the exchange was not finished. Kept data that a finished
-// replace made is in its folder. It can be called at any time.
+// replace made is in its folder. It can be called at any time. That Redis cannot read
+// what was there before is no error: nothing is open then, and replace can help.
 func (r *redisRestorer) recover(ctx context.Context) error {
-	_, err := r.undo(ctx)
-	return err
+	if _, err := r.undo(ctx); !errors.Is(err, errUnreadable) {
+		return err
+	}
+	return nil
 }
 
 // undo brings back what was there when an exchange is not finished, and says whether
@@ -261,6 +321,9 @@ func (r *redisRestorer) recover(ctx context.Context) error {
 func (r *redisRestorer) undo(ctx context.Context) (open bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, redisLoadTimeout)
 	defer cancel()
+	if err := r.makeAgain(ctx); err != nil { // changeSeries may have been cut off
+		return false, err
+	}
 	found, err := r.box(ctx, `for swap in `+swapPrefix+`*; do [ ! -d "$swap" ] || echo "$swap"; done`)
 	if err != nil {
 		return false, err
@@ -290,14 +353,63 @@ rm -rf `+newData+` restore.gone
 sync -f .`); err != nil {
 		return open, err
 	}
-	_, err = r.start(ctx)
-	return open, err
+	if _, err := r.start(ctx, nil); err != nil {
+		return open, fmt.Errorf("start with what was there: %w", err)
+	}
+	return open, nil
 }
 
-// prepare makes sure that Redis is what this can work with, and that size bytes and
-// the reserve are free.
+// prepare ends what was under way. It makes sure that Redis is what this can work with,
+// that everything it knows is in its files, and that there is room for size bytes.
 func (r *redisRestorer) prepare(ctx context.Context, keep string, size int64) error {
-	answer, err := r.ask(ctx, "CONFIG GET dir appendonly appenddirname appendfilename aclfile")
+	switch _, err := r.undo(ctx); {
+	case errors.Is(err, errUnreadable): // it knows nothing, and its files stay as they are
+	case err != nil:
+		return err
+	default:
+		if err := r.save(ctx); err != nil {
+			return err
+		}
+	}
+	_, settings, err := r.settings(ctx)
+	if err != nil {
+		return err
+	}
+	if err := asInstalled(settings); err != nil {
+		return fmt.Errorf("after a restart: %w", err)
+	}
+	answer, err := r.box(ctx, `[ -z "$1" ] || [ ! -e "$1" ] || { echo "$1 is there already" >&2; exit 1; }
+df -B1 --output=avail . | tail -n 1`, keep)
+	if err != nil {
+		return err
+	}
+	free, err := strconv.ParseInt(answer, 10, 64)
+	if err != nil {
+		return failedf(backupwork.FailedRedis, "read the free space: %w", err)
+	}
+	need := int64(roomToMove)
+	if size > 0 {
+		need = size + spareBytes
+	}
+	if free < need {
+		return &restoreError{code: backupwork.FailedNoSpace, need: need, free: free,
+			err: fmt.Errorf("not enough free disk space for Redis: %d MiB needed, %d MiB free", need>>20, free>>20)}
+	}
+	return nil
+}
+
+func asInstalled(settings map[string]string) error {
+	for name, want := range redisAsInstalled {
+		if settings[name] != want {
+			return failedf(backupwork.FailedUnsupported, "Redis has %s %q instead of %q", name, settings[name], want)
+		}
+	}
+	return nil
+}
+
+// save makes sure that a running Redis writes everything into its files.
+func (r *redisRestorer) save(ctx context.Context) error {
+	answer, err := r.ask(ctx, "CONFIG GET "+strings.Join(slices.Sorted(maps.Keys(redisAsInstalled)), " "))
 	if err != nil {
 		return err
 	}
@@ -307,36 +419,12 @@ func (r *redisRestorer) prepare(ctx context.Context, keep string, size int64) er
 			settings[pair[0]] = pair[1]
 		}
 	}
-	for name, want := range map[string]string{"dir": "/data", "appendonly": "yes", "appenddirname": redisData, "appendfilename": "appendonly.aof", "aclfile": "/data/" + redisUsers} {
-		if settings[name] != want {
-			return failedf(backupwork.FailedUnsupported, "Redis has %s %q instead of %q", name, settings[name], want)
-		}
-	}
-	info, err := r.info(ctx, "server")
-	if err != nil {
+	if err := asInstalled(settings); err != nil {
 		return err
 	}
 	// Users that are only in memory would be gone after the restart.
 	if answer, err := r.ask(ctx, "ACL SAVE"); err != nil || answer != "OK" {
 		return errors.Join(failedf(backupwork.FailedRedis, "Redis did not write its user file"), err)
-	}
-	answer, err = r.box(ctx, `grep -Eqx 'appendonly[[:space:]]+yes[[:space:]]*' "$1" && echo file || echo memory
-[ -z "$2" ] || [ ! -e "$2" ] || { echo "$2 is there already" >&2; exit 1; }
-df -B1 --output=avail . | tail -n 1`, info["config_file"], keep)
-	if err != nil {
-		return err
-	}
-	var from string
-	var have int64
-	if _, err := fmt.Sscan(answer, &from, &have); err != nil {
-		return failedf(backupwork.FailedRedis, "read the free space: %w", err)
-	}
-	if from != "file" { // then a restart would take the data from dump.rdb
-		return failedf(backupwork.FailedUnsupported, "appendonly is on, but not in the settings file of Redis")
-	}
-	if need := size + spareBytes; have < need {
-		return &restoreError{code: backupwork.FailedNoSpace, need: need, free: have,
-			err: fmt.Errorf("not enough free disk space for Redis: %d MiB needed, %d MiB free", need>>20, have>>20)}
 	}
 	return nil
 }
@@ -426,22 +514,14 @@ done
 sync -f .`, from); err != nil {
 		return err
 	}
-	state, err := r.start(ctx)
+	state, err := r.start(ctx, holds)
 	if err != nil {
 		return err
 	}
 	if state["aof_enabled"] != "1" {
 		return failedf(backupwork.FailedRedis, "Redis started without its append-only file")
 	}
-	info, err := r.info(ctx, "memory")
-	if err != nil {
-		return err
-	}
-	used, err := strconv.ParseInt(info["used_memory"], 10, 64)
-	if err != nil {
-		return failedf(backupwork.FailedRedis, "read the memory of Redis: %w", err)
-	}
-	if err := errors.Join(fitsMemory(used, info), right(ctx, state)); err != nil {
+	if err := right(ctx, state); err != nil {
 		return err
 	}
 	if keep == "" {
@@ -457,37 +537,52 @@ rm -rf `+newData+` restore.gone dump.rdb || true`, from, keep); err != nil {
 	return nil
 }
 
-// fitsMemory compares with what Redis may hold. It loads more than that without an
-// error, and then refuses every write.
-func fitsMemory(used int64, info map[string]string) error {
-	limit, err := strconv.ParseInt(info["maxmemory"], 10, 64)
-	if err != nil {
-		return failedf(backupwork.FailedRedis, "read the memory limit of Redis: %w", err)
+// holds looks at the memory of Redis while it loads. What a dump says about that is
+// foreign, and the limit does not hold before everything is loaded.
+func holds(info map[string]string) error {
+	used, err1 := strconv.ParseInt(info["used_memory"], 10, 64)
+	limit, err2 := strconv.ParseInt(info["maxmemory"], 10, 64)
+	if err := errors.Join(err1, err2); err != nil {
+		return failedf(backupwork.FailedRedis, "read the memory of Redis: %w", err)
 	}
-	if limit > 0 && used > limit {
+	return fitsMemory(used, limit)
+}
+
+// fitsMemory compares with what Redis may hold. Beyond that it refuses every write. A
+// tenth more is allowed: a Redis that was full when it was saved is a little above.
+func fitsMemory(used, limit int64) error {
+	if limit > 0 && used-limit > limit/10 {
 		return &restoreError{code: backupwork.FailedMemory, need: used, free: limit,
-			err: fmt.Errorf("the data needs %d MiB, and Redis may use %d MiB here", used>>20, limit>>20)}
+			err: fmt.Errorf("the data needs at least %d MiB, and Redis may use %d MiB here", used>>20, limit>>20)}
 	}
 	return nil
 }
 
 // stop ends Redis without the dump that it writes on the way out: everything is in the
-// append-only file, and the dump takes time and space.
+// append-only file, and the dump takes time and space. A Redis that does not answer
+// does not end by itself either.
 func (r *redisRestorer) stop(ctx context.Context) error {
-	_, _ = r.ask(ctx, `CONFIG SET save ""`)
-	ctx, cancel := context.WithTimeout(ctx, redisStopTimeout)
+	asking, cancel := context.WithTimeout(ctx, redisAnswer)
 	defer cancel()
-	if _, err := docker(ctx, nil, "stop", "-t", "120", r.container); err != nil {
+	patience := "120"
+	if _, err := r.ask(asking, `CONFIG SET save ""`); err != nil {
+		patience = "10"
+	}
+	ctx, cancel = context.WithTimeout(ctx, redisStopTimeout)
+	defer cancel()
+	if _, err := docker(ctx, nil, "stop", "-t", patience, r.container); err != nil {
 		return failedf(backupwork.FailedRedis, "stop Redis: %w", err)
 	}
 	return nil
 }
 
-// start returns what Redis says about its data as soon as it has loaded it. A Redis
-// that cannot read its files is started by Docker again and again, so a restart ends
-// the waiting.
-func (r *redisRestorer) start(ctx context.Context) (map[string]string, error) {
-	first := -1
+var errUnreadable = errors.New("Redis cannot read its files and starts again and again")
+
+// start returns what Redis says about its data and its memory as soon as it has loaded
+// them. fits, when there is one, looks at the same while it loads. A Redis that cannot
+// read its files is started by Docker again and again, so a restart ends the waiting.
+func (r *redisRestorer) start(ctx context.Context, fits func(map[string]string) error) (map[string]string, error) {
+	first, answered := -1, time.Now()
 	for {
 		status, restarts, _, err := r.inspect(ctx)
 		if err != nil {
@@ -503,24 +598,38 @@ func (r *redisRestorer) start(ctx context.Context) (map[string]string, error) {
 		case status == "paused" || status == "dead" || status == "removing":
 			return nil, failedf(backupwork.FailedRedis, "the container %s is %s", r.container, status)
 		case first < 0:
-			first = restarts
+			first, answered = restarts, time.Now()
 			fallthrough
 		default:
 			if restarts > first {
-				return nil, failedf(backupwork.FailedRedis, "Redis cannot read its files and starts again and again")
+				return nil, failed(backupwork.FailedRedis, errUnreadable)
 			}
-			state, err := r.info(ctx, "persistence")
-			if errors.Is(err, errSignIn) {
+			asking, cancel := context.WithTimeout(ctx, redisAnswer)
+			info, err := r.info(asking, "persistence memory")
+			cancel()
+			switch {
+			case errors.Is(err, errSignIn):
 				return nil, err
-			}
-			if err == nil && state["loading"] == "0" {
-				return state, nil
+			case err != nil:
+				if time.Since(answered) > redisSilence {
+					return nil, failedf(backupwork.FailedRedis, "Redis runs, and does not answer")
+				}
+			default:
+				answered = time.Now()
+				if fits != nil {
+					if err := fits(info); err != nil {
+						return nil, err
+					}
+				}
+				if info["loading"] == "0" {
+					return info, nil
+				}
 			}
 		}
 		select {
 		case <-ctx.Done():
 			return nil, failedf(backupwork.FailedRedis, "wait for Redis: %w", ctx.Err())
-		case <-time.After(500 * time.Millisecond):
+		case <-time.After(200 * time.Millisecond):
 		}
 	}
 }
