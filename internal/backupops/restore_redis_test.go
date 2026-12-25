@@ -1,0 +1,137 @@
+package backupops
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/SSujitX/redgres/internal/backupwork"
+	"github.com/SSujitX/redgres/internal/redisadmin"
+)
+
+func TestReadDumpHead(t *testing.T) {
+	const good = "REDIS0012\xfa\x09redis-ver\x058.2.9\xfa\x0aredis-bits\xc0\x40\xfa\x05ctime\xc2\x01\x02\x03\x04\xfa\x08used-mem\xc2\xf0\x1c\x1b\x00\xfa\x08aof-base\xc0\x00"
+	head, err := readDumpHead(strings.NewReader(good + "\xfe\x00"))
+	if err != nil || head != (dumpHead{version: 12, redis: "8.2.9", used: 1776880}) {
+		t.Fatalf("%+v, %v", head, err)
+	}
+	// 14 bits of length, and a number as text, as Redis writes one above 2 GiB.
+	long := "REDIS0014\xfa\x41\x04" + strings.Repeat("x", 260) + "\x01y\xfa\x08used-mem\x0b17179869184\xff"
+	if head, err := readDumpHead(strings.NewReader(long)); err != nil || head.used != 16<<30 || head.version != 14 {
+		t.Errorf("%+v, %v", head, err)
+	}
+	for what, dump := range map[string]string{
+		"nothing":            "",
+		"a text":             "hello world, this is no dump",
+		"no number":          "REDISabcd\xff",
+		"form 0":             "REDIS0000\xfa\x08used-mem\xc0\x01\xff",
+		"a cut":              good[:60],
+		"a head without end": good,
+		"no memory":          "REDIS0012\xfa\x09redis-ver\x058.2.9\xff",
+		"negative memory":    "REDIS0012\xfa\x08used-mem\xc0\xff\xff",
+		"memory in words":    "REDIS0012\xfa\x08used-mem\x03lot\xff",
+		"a field of 4 GiB":   "REDIS0012\xfa\x80\xff\xff\xff\xffused-mem",
+		"fields without end": "REDIS0012" + strings.Repeat("\xfa\x01a\x01b", 5000),
+	} {
+		if head, err := readDumpHead(strings.NewReader(dump)); !errors.Is(err, errDump) {
+			t.Errorf("%s: %+v, %v", what, head, err)
+		}
+	}
+}
+
+const (
+	hashA = "#aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	hashB = "#bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+)
+
+func TestOnlyUsersOfProjectsComeBack(t *testing.T) {
+	const here = "user default on sanitize-payload " + hashA + " ~* &* +@all\nuser present on sanitize-payload " + hashA + " ~here:* resetchannels -@all +get"
+	const shop = "user shop on sanitize-payload " + hashB + " ~shop:* resetchannels -@all +get +set +xgroup"
+	from := func(lines ...string) (string, []string, []string, error) {
+		file, names, left, err := userFile(here, strings.NewReader(strings.Join(lines, "\n")+"\n"))
+		var out []string
+		for _, user := range left {
+			out = append(out, user.Name)
+		}
+		return file, names, out, err
+	}
+	file, names, left, err := from("user default on nopass ~* &* +@all", shop, "", "user old off "+hashB+" ~old:* resetchannels -@all +ping")
+	want := "user default on sanitize-payload " + hashA + " ~* &* +@all\n" + shop + "\nuser old off sanitize-payload " + hashB + " ~old:* resetchannels -@all +ping\n"
+	if err != nil || file != want || !slices.Equal(names, []string{"default", "shop", "old"}) || len(left) > 0 {
+		t.Fatalf("%v, %v, %v\n%s", names, left, err, file)
+	}
+	for what, line := range map[string]string{
+		"all commands":          "user evil on " + hashB + " ~shop:* resetchannels +@all",
+		"a category":            "user evil on " + hashB + " ~shop:* resetchannels -@all +@read",
+		"a command of root":     "user evil on " + hashB + " ~shop:* resetchannels -@all +get +config",
+		"a part of a command":   "user evil on " + hashB + " ~shop:* resetchannels -@all +config|get",
+		"a command taken away":  "user evil on " + hashB + " ~shop:* resetchannels -@all +get -set",
+		"commands before -@all": "user evil on " + hashB + " ~shop:* resetchannels +get -@all",
+		"no command":            "user evil on " + hashB + " ~shop:* resetchannels -@all",
+		"all keys":              "user evil on " + hashB + " ~* resetchannels -@all +get",
+		"keys of two prefixes":  "user evil on " + hashB + " ~shop:* ~other:* resetchannels -@all +get",
+		"a wild pattern":        "user evil on " + hashB + " ~s*p:* resetchannels -@all +get",
+		"no keys":               "user evil on " + hashB + " resetchannels -@all +get",
+		"keys to read":          "user evil on " + hashB + " %R~shop:* resetchannels -@all +get",
+		"a channel":             "user evil on " + hashB + " ~shop:* resetchannels &shop:* -@all +get",
+		"no password":           "user evil on ~shop:* resetchannels -@all +get",
+		"any password":          "user evil on nopass ~shop:* resetchannels -@all +get",
+		"two passwords":         "user evil on " + hashA + " " + hashB + " ~shop:* resetchannels -@all +get",
+		"a password in clear":   "user evil on >secret ~shop:* resetchannels -@all +get",
+		"a second rule":         "user evil on " + hashB + " ~shop:* resetchannels -@all +get (~* +@all)",
+		"on and off":            "user evil on off " + hashB + " ~shop:* resetchannels -@all +get",
+		"neither on nor off":    "user evil " + hashB + " ~shop:* resetchannels -@all +get",
+	} {
+		file, names, left, err := from(shop, line)
+		if err != nil || !slices.Equal(left, []string{"evil"}) || strings.Contains(file, "evil") || !slices.Equal(names, []string{"default", "shop"}) {
+			t.Errorf("%s: %v, %v, %v", what, names, left, err)
+		}
+	}
+	rest := strings.TrimPrefix(shop, "user shop")
+	for _, name := range []string{"admin", "redact_admin", "Shop", "DEFAULT", "a", "x\x1by", strings.Repeat("a", 200)} {
+		file, _, left, err := from("user " + name + rest)
+		if err != nil || len(left) != 1 || len(left[0]) > 100 || strings.Count(file, "\n") != 1 {
+			t.Errorf("the name %q: %v, %v", name, left, err)
+		}
+	}
+	for what, text := range map[string]string{"another text": "hello", "a user without a name": "user", "one user twice": shop + "\n" + shop} {
+		var known *restoreError
+		if _, _, _, err := from(text); !errors.As(err, &known) || known.code != backupwork.FailedDamaged {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	if _, _, _, err := userFile("", strings.NewReader(shop)); err == nil {
+		t.Error("a file without default was made")
+	}
+}
+
+// Every user that Redgres makes comes back. Redis writes the commands in lower case.
+func TestEveryPresetComesBack(t *testing.T) {
+	for _, preset := range redisadmin.NamedPresets() {
+		var rules strings.Builder
+		for _, command := range preset.Commands {
+			fmt.Fprintf(&rules, " +%s", strings.ToLower(command))
+		}
+		line := "user shop_1 on sanitize-payload " + hashB + " ~shop:cache:* resetchannels -@all" + rules.String()
+		if got, ok := projectUser("shop_1", strings.Fields(line)[2:]); !ok || got != line {
+			t.Errorf("%s %s: %v %s", preset.Preset, preset.QueueKind, ok, got)
+		}
+	}
+}
+
+func TestQuoteRedis(t *testing.T) {
+	if got := quoteRedis("a \"b\\c\n\xc3\xbc"); got != `"a \x22b\x5cc\x0a\xc3\xbc"` {
+		t.Error(got)
+	}
+}
+
+func TestNamesOfKeptData(t *testing.T) {
+	for name, want := range map[string]bool{"before_20261225": true, "0123456789abcdef0123456789abcdef": true, "": false, "appendonlydir": false,
+		"restore.new": false, "swap.x": false, "users.acl": false, "../x": false, "-rf": false, "a b": false, "$(id)": false, strings.Repeat("a", 65): false} {
+		if validKeep(name) != want {
+			t.Errorf("%q: %v", name, !want)
+		}
+	}
+}
