@@ -110,7 +110,8 @@ class Server:
             "PRETEND": str(self.box), "PRETEND_NAP": "0.03", "SSH_CONNECTION": "198.51.100.24 5000 203.0.113.10 22",
             "SSH_CLIENT": None, "NO_COLOR": None, "REDGRES_INSTALL_STATE_DIR": str(self.dir / "state"),
             "REDGRES_INSTALL_LOG": str(self.log), "REDGRES_RUN_DIR": str(self.box), "REDGRES_ENV_FILE": str(self.box / "redgres.env"),
-            "REDGRES_TERMINAL_DIR": str(self.box), "REDGRES_SQLITE_FILE": str(self.box / "redgres.db"), **env}
+            "REDGRES_TERMINAL_DIR": str(self.box), "REDGRES_SQLITE_FILE": str(self.box / "redgres.db"),
+            "REDGRES_OWNER_PASSWORD_FIFO": str(self.box / "owner-pass.fifo"), **env}
 
     def program(self, name, text):
         (self.box / name).write_text(text)

@@ -132,6 +132,7 @@ redgres_sync_restore_units() {
     # was cut off and the server then started the older version with this unit.
     systemctl reset-failed redgres-backup.path redgres-restore.path redgres-restore.service >/dev/null 2>&1 || true
     redgres_log 'restores and "Back up now" in the console: OFF, because this version does not have them. Updating brings them back. What restores left beside is still there'
+    redgres_log 'daily backups: this version keeps only the newest ones by number, also when several are of one day, and none of deleted databases. Copy what you need off this server before the next night, or raise REDGRES_BACKUP_KEEP in /etc/redgres/redgres.env'
     return 0
   fi
   redgres_backup_host_supported || return 0

@@ -57,6 +57,8 @@ class Server:
         self.write("etc/systemd/system/redgres-logs.socket", "")
         self.write("bin/curl", CURL, 0o755)
         self.write("bin/chown", "#!/bin/sh\n", 0o755)
+        # An ordinary user can give nothing to root.
+        self.write("bin/install", '#!/bin/bash\nexec /usr/bin/install "${@/#root/$(id -un)}"\n', 0o755)
         # An archive like that of a release.
         self.write("build/redgres", "#!/bin/sh\n#" + os.urandom(700_000).hex(), 0o755)
         self.write("etc/os-release", 'NAME="Ubuntu"\nVERSION_ID="24.04"\n')

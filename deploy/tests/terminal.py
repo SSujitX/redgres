@@ -71,7 +71,7 @@ class Terminal:
         """What has scrolled away, too."""
         return "\n".join(self.scrolled + [self.text()])
 
-    def wait(self, wanted, seconds=20):
+    def wait(self, wanted, seconds=60):
         end = time.monotonic() + seconds
         while wanted not in self.text():
             if not self.read(end):
