@@ -444,6 +444,16 @@ for case in 'active 0' 'inactive 1'; do
     test "$(cat "${R}/proc/sys/net/ipv4/ip_forward")$(cat "${R}/proc/sys/net/ipv4/conf/all/accept_redirects")" == "0${case#* }"
 done
 
+for case in 'active 1' 'inactive 0'; do
+  complete "record-ufw-forwards-${case% *}"
+  mkdir -p "${R}/etc/ufw"
+  echo 'net/ipv4/ip_forward=1' >"${R}/etc/ufw/sysctl.conf"
+  echo "Status: ${case% *}" >"${R}/ufw-status"
+  uninstall -y
+  check "forwarding that the owner turned on through UFW stays while UFW is active (${case% *})" \
+    test "$(cat "${R}/proc/sys/net/ipv4/ip_forward")" -eq "${case#* }"
+done
+
 complete record-paths 'path /var/lib/docker' 'path /etc/letsencrypt' 'path /etc/apt/keyrings' 'user postgres' 'group postgres'
 uninstall -y
 check 'folders that were here before stay' kept /var/lib/docker /etc/letsencrypt/renewal /etc/apt/keyrings
