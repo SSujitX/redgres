@@ -203,6 +203,7 @@ func (l *liveRedis) version() string {
 // newServer is an empty server that takes one of the files.
 type newServer struct {
 	*liveHost
+	image    string // of its Redis
 	live     *liveRedis
 	old      oldServer
 	contents backupwork.Contents
@@ -238,13 +239,8 @@ func liveNewServer(t *testing.T, name, image string) *newServer {
 	oldRestart := restartConsole
 	oldKey, err := os.ReadFile(vaultKeyFile)
 	noError(t, err)
-	n := &newServer{liveHost: liveRestore(t), files: t.TempDir()}
-	n.live = newComposedRedis(t)
-	if image == redis88 {
-		noError(t, n.live.changeSeries(t.Context()))
-	}
-	t.Setenv("REDGRES_TEST_NEW_SERVER", filepath.Dir(redisComposeFile)) // for process
-	useNewServer(filepath.Dir(redisComposeFile))
+	n := &newServer{liveHost: liveRestore(t), image: image, files: t.TempDir()}
+	n.newRedis()
 	t.Cleanup(func() {
 		restartConsole = oldRestart
 		n := n.liveHost.in(t)
@@ -253,7 +249,7 @@ func liveNewServer(t *testing.T, name, image string) *newServer {
 		_ = os.Remove(noteOfStarts)
 		removeState()
 	})
-	n.redis, n.cfg.RedisAdminURLFile, n.cfg.SQLitePath = n.live.container, n.live.cfg.RedisAdminURLFile, liveState
+	n.cfg.SQLitePath = liveState
 
 	raw, err := os.ReadFile(filepath.Join(folder, name+".json"))
 	noError(t, err)
@@ -274,6 +270,17 @@ func liveNewServer(t *testing.T, name, image string) *newServer {
 	return n
 }
 
+func (n *newServer) newRedis() {
+	n.t.Helper()
+	n.live = newComposedRedis(n.t)
+	if n.image == redis88 {
+		noError(n.t, n.live.changeSeries(n.t.Context()))
+	}
+	n.redis, n.cfg.RedisAdminURLFile = n.live.container, n.live.cfg.RedisAdminURLFile
+	n.t.Setenv("REDGRES_TEST_NEW_SERVER", filepath.Dir(redisComposeFile)) // for process
+	useNewServer(filepath.Dir(redisComposeFile))
+}
+
 func removeState() {
 	for _, end := range []string{"", "-wal", "-shm", "-journal"} {
 		_ = os.Remove(liveState + end)
@@ -286,6 +293,10 @@ func (n *newServer) begin() {
 	n.clean()
 	n.sql(vaultDatabase, `DROP TABLE IF EXISTS public.redis_credentials; SET ROLE redgres_admin; CREATE TABLE public.project_credentials (role_name text PRIMARY KEY, encrypted_password text NOT NULL, updated_at timestamptz NOT NULL)`)
 	noError(n.t, os.WriteFile(vaultKeyFile, []byte(newVaultKey), 0o600))
+	if series, err := n.live.series(n.t.Context()); err != nil || !strings.HasPrefix(n.image, "redis:"+series+".") {
+		n.live.docker(nil, "rm", "-f", n.live.container) // the one before became newer
+		n.newRedis()
+	}
 	n.live.do("FLUSHALL", "FUNCTION FLUSH")
 	for _, user := range strings.Fields(n.live.do("ACL USERS")) {
 		if user != "default" {

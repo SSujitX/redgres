@@ -193,9 +193,6 @@ func (j *restoreJob) owner(ctx context.Context, in *backupwork.Inventory, name s
 	if err := j.mayOwn(ctx, name); err != nil {
 		return nil, err
 	}
-	if slices.ContainsFunc(j.left, func(l leftover) bool { return l.Role != nil && l.Role.Name == name }) {
-		return nil, failedf(backupwork.FailedInternal, "the role %q is left from an earlier restore and cannot be removed", name)
-	}
 	there, err := roleExists(ctx, j.server.admin, name)
 	if err != nil || there {
 		return nil, err
