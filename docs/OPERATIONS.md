@@ -94,14 +94,16 @@ It asks for the password of the file, shows what is in it and what cannot come b
 - **Extensions with full rights** are named before anything is changed, and you say yes or no to all of them or to each one. Enter alone takes only those that come with PostgreSQL. For any other, such as `pg_cron`, you have to choose "Use it"; without it, the databases that need it stay away and can be added later.
 - **A window that is gone**, because the connection broke off at a question: the same command in a new window offers to go on there and ends the old one. During the restore nothing depends on a window.
 - **One restore at a time.** A command about another file or another database is refused while one runs, and names the commands that show and end the running one.
-- **A database that cannot come back** does not stop the others. The command names it with the reason. When an extension was missing, install its package, then run the command with `--only`. It needs no password again: the opened files stay for a day in `/var/lib/redgres-backup/private/everything/files`, where only root can read them. When everything came back they are removed at once. After they are gone, name the file as well: `restore FILE --only shop`.
+- **A database that cannot come back** does not stop the others. The command names it with the reason. When an extension was missing, install its package, then run the command with `--only`. It needs no password again: the opened files stay for a day in `/var/lib/redgres-backup/private/everything/files`, where only root can read them. When everything in the file came back they are removed at once. After they are gone, name the file as well: `restore FILE --only shop`.
+- **What is only on the old server** is named before and after the restore: a database that it could not save, one that somebody made there without Redgres, and one that could not be described. The file does not have them. Bring them over by hand before you turn the old server off.
+- **The account or the audit log did not come along.** The restore goes on without them and says so at the end, with the reason. If this server has another account, sign in with that; `sudo /opt/redgres/current/redgres create-owner --generate --replace --sqlite-path /var/lib/redgres/redgres.db` makes a new password for it. If it has none, `sudo /opt/redgres/current/redgres setup-link` makes a link for one.
 - **In a script**, `--yes` takes everything as it is shown, also extensions with full rights, and refuses where somebody would have to decide. The passwords come through standard input, first that of the file, then that of the old account. Without the second one there is a new account. While standard input stays open and nothing comes, the command says what it waits for:
 
   ```bash
   printf '%s\n' "$file_password" "$account_password" | sudo /opt/redgres/current/redgres restore backup.age --yes
   ```
 
-The command ends with 0 when everything is back that it announced, with 1 when something else is missing or when it refuses, with 2 when it was typed wrong, and with 130 when you left it or changed nothing.
+The command ends with 0 when everything is back that it announced, also when it named databases before that are only on the old server, or when it left out single things such as an event trigger; with 1 when another database, the audit log or an account whose password you typed is missing, or when it refuses; with 2 when it was typed wrong; and with 130 when you left it or changed nothing.
 
 ## Disk space
 
