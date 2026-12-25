@@ -70,6 +70,8 @@ When the inventory cannot be made at all, for example because the roles cannot b
 
 It is not an artifact in the manifest. Version 1.3 reads the set as before, also after a rollback, and removes the file together with its set. With 1020 databases, one more artifact would make the manifest too long for 1.3. So nothing checks the inventory against a checksum on this server, and nothing trusts it either.
 
+**A backup that is damaged here can come back from its download.** Open the file in the console: when it holds what the manifest and the inventory here say, as far as they can be read, and something here is damaged or missing, it takes the place of this set in the list for a week, and a restore reads it. The set itself stays as it is on the disk. When everything here is whole, nothing is added. A file with the same ID and other contents is refused.
+
 A set does **not** contain `/etc/redgres` (configuration, passwords, `secrets/legacy-vault-secret`), TLS keys, Cloudflare tokens, PostgreSQL configuration files, `template0` and `template1`, or extension packages. Without `legacy-vault-secret` the passwords in the vault, of project roles and of Redis users, cannot be read again. Keep these files separately, encrypted, and not next to the sets.
 
 **Tables of an extension.** Rows of a table that belongs to an extension are in a dump only if the extension asks for that. The role that created an extension can add a table of its own to it (`ALTER EXTENSION … ADD TABLE`), and `pg_dump` then leaves out the table and its rows. Redgres does not notice this, because PostGIS and `pg_cron` keep such tables too. Do not add project tables to an extension.
