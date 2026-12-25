@@ -1,5 +1,10 @@
 /* Backups. What runs and how it ended looks as on Updates and clean-up, whose classes it shares. */
 
+/* What was just asked for stands below the title, and the bar at the top must not cover either when the focus comes. */
+.backup-page {
+  scroll-margin-top: calc(var(--topbar-height) + var(--space-7));
+}
+
 /* The focus comes here when the button that had it is gone. */
 .backup-page:focus,
 .backup-page > .care-run:focus {
@@ -370,8 +375,8 @@ input[type="file"]::file-selector-button {
     align-items: stretch;
   }
 
-  .backup-kept-actions > button {
-    flex: 1 1 auto;
+  .backup-kept-actions > .danger-button {
+    margin-left: auto;
   }
 
   /* A label before each value takes the place of the head. */

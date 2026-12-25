@@ -388,7 +388,7 @@ button:disabled {
   color: var(--ink-soft);
 }
 
-:is(.primary-button, .text-button, .danger-button, .icon-button):is(:disabled, [aria-disabled="true"]) {
+:is(.primary-button, .text-button, .danger-button, .icon-button, .link-button):is(:disabled, [aria-disabled="true"]) {
   opacity: 0.45;
 }
 
