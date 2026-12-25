@@ -270,6 +270,9 @@ function FailedRestore({ run, subject, go }: { run: RestoreRun; subject: ReactNo
 
 const shortList = 3;
 
+/** PostgreSQL writes its kinds in capitals. These are not clear, or not right, in small letters. */
+const kindWords: Record<string, string> = { ACL: "rights on", "DEFAULT ACL": "default rights on", "REDIS USER": "Redis user" };
+
 /** What needs more rights than a project has, and is therefore not in the restored database. */
 export function LeftOut({ run: { left_out: things, left_count: count } }: { run: RestoreRun }) {
   const [all, setAll] = useState(false);
@@ -280,10 +283,16 @@ export function LeftOut({ run: { left_out: things, left_count: count } }: { run:
   return (
     <p className="care-run-step">
       {countOf(count, "thing")} {count === 1 ? "needs" : "need"} full rights and {count === 1 ? "was" : "were"} not restored:{" "}
-      {shown.map(({ kind, name }, index) => (
-        <span key={`${kind} ${name}`}>
+      {shown.map(({ kind, name, database }, index) => (
+        <span key={`${kind} ${name} ${database ?? ""}`}>
           {index > 0 ? ", " : ""}
-          {displayText(kind.toLowerCase())} <Name value={name} />
+          {kindWords[kind] ?? displayText(kind.toLowerCase())} <Name value={name} />
+          {database ? (
+            <>
+              {" in "}
+              <Name value={database} />
+            </>
+          ) : null}
         </span>
       ))}
       {all && count > things.length ? ` and ${formatCount(count - things.length)} more` : ""}

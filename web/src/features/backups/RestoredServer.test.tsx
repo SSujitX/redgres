@@ -110,7 +110,7 @@ it("names the databases with a new password, and what needs more rights than a p
   await show(without({ blog: { new_password: true } }, { left_out: [{ kind: "EVENT TRIGGER", name: "audit_ddl", database: "notes" }], left_count: 1 }));
   expect(words()).toContain("blog has a new password, which your application needs. Databases shows it.");
   expect(words()).toContain("The other users and passwords are the same as on the old server.");
-  expect(words()).toContain("1 thing needs full rights and was not restored: event trigger audit_ddl.");
+  expect(words()).toContain("1 thing needs full rights and was not restored: event trigger audit_ddl in notes.");
 });
 
 it.each([
