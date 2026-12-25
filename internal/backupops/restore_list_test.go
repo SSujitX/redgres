@@ -106,6 +106,58 @@ func TestOnlySomeThingsMayBeMissing(t *testing.T) {
 	}
 }
 
+func TestRowsOfAnExtensionAreFound(t *testing.T) {
+	list, err := readList(strings.NewReader(`4000; 0 17000 TABLE DATA public spatial_ref_sys postgres
+4001; 0 17001 TABLE DATA public spatial_ref_sys old app_shop
+4002; 0 17002 TABLE DATA public spatial_ref_sysx app_shop
+4003; 0 17003 TABLE DATA topology layer the superuser
+4004; 0 0 SEQUENCE SET topology layer_id postgres
+4005; 1259 17000 TABLE public spatial_ref_sys postgres
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found []int
+	for _, e := range rowsOf(list, map[string]bool{"public spatial_ref_sys ": true, "public spatial_ref_sys old ": false, "topology layer ": true, "topology layer_id ": true}) {
+		found = append(found, e.id)
+	}
+	if want := []int{4000, 4003, 4004}; !slices.Equal(found, want) {
+		t.Errorf("found %v, want %v", found, want)
+	}
+	if rows := rowsOf(list, nil); len(rows) != 0 {
+		t.Errorf("without such tables: %v", rows)
+	}
+}
+
+func TestRowsInADumpAreSeen(t *testing.T) {
+	const head = "--\n-- Data for Name: spatial_ref_sys; Type: TABLE DATA; Schema: public; Owner: postgres\n--\n\nCOPY public.spatial_ref_sys (srid, srtext) FROM stdin;\n"
+	for text, want := range map[string]bool{
+		head + "\\.\n\n\n":                false,
+		head + "990001\tmine\n\\.\n\n":    true,
+		head + "\\N\t\\N\n\\.\n":          true,
+		head + "":                         true,
+		"INSERT INTO t VALUES (1);\n":     true,
+		head + strings.Repeat("x", 3<<20): true,
+	} {
+		for _, size := range []int{1, 7, 4096, len(text)} {
+			if size < 7 && len(text) > 1<<20 {
+				continue
+			}
+			var b beginning
+			for rest := text; rest != ""; {
+				n := min(size, len(rest))
+				if wrote, err := io.WriteString(&b, rest[:n]); wrote != n || err != nil {
+					t.Fatal(wrote, err)
+				}
+				rest = rest[n:]
+			}
+			if b.hasRows() != want || len(b.data) > maxLine {
+				t.Errorf("%.200q in pieces of %d: %t", text, size, !want)
+			}
+		}
+	}
+}
+
 func TestRefusalsAreReadInAnyPieces(t *testing.T) {
 	const said = "pg_restore: creating FUNCTION \"public.cfun(text)\"\npg_restore: while PROCESSING TOC:\n" +
 		"pg_restore: from TOC entry 245; 1255 16783 FUNCTION cfun(text) postgres\npg_restore: error: could not execute query: ERROR:  permission denied\n" +

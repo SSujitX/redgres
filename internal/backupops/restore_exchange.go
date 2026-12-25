@@ -12,11 +12,10 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-const (
-	renameTime = 30 * time.Second
-	// changeTime is for all of an exchange. Nobody can stop it, so it stops itself.
-	changeTime = 3 * time.Minute
-)
+const renameTime = 30 * time.Second
+
+// changeTime is for all of an exchange. Nobody can stop it, so it stops itself.
+var changeTime = 3 * time.Minute
 
 // move gives a database another name. The numbers stay, so they show afterwards what
 // has happened.
@@ -126,10 +125,10 @@ func (s *server) rename(ctx context.Context, moves []move, statements ...string)
 	if changed, askErr := s.moved(ctx, moves); askErr != nil || changed {
 		return askErr
 	}
-	if errors.As(err, new(*restoreError)) {
-		return err
+	if hasCode(err, "55006", "55P03") {
+		return failed(backupwork.FailedInUse, withoutText(err))
 	}
-	return failed(backupwork.FailedInUse, withoutText(err))
+	return withoutText(err)
 }
 
 // aside are the statements that close a database to all applications and give it to

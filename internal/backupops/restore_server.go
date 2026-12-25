@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/SSujitX/redgres/internal/backupwork"
@@ -441,11 +442,17 @@ func (b *bouncer) dropClients(ctx context.Context, database string) error {
 }
 
 // resume opens the pool. PgBouncer complains about a database that is not paused, or
-// that it never heard of.
+// that it never heard of, and one that does not run holds nobody back.
 func (b *bouncer) resume(ctx context.Context, database string) error {
 	_, err := b.console(ctx, "RESUME "+poolName(database))
-	var refused *pgconn.PgError
-	if errors.As(err, &refused) {
+	var away *pgconn.ConnectError
+	if errors.As(err, &away) {
+		if errors.Is(err, syscall.ENOENT) || errors.Is(err, syscall.ECONNREFUSED) {
+			return nil
+		}
+		return err
+	}
+	if errors.As(err, new(*pgconn.PgError)) {
 		return nil
 	}
 	return err
