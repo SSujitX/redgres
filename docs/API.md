@@ -1110,7 +1110,7 @@ Body **only**:
 }
 ```
 
-`have_file` can be left out. It is how the owner confirms having the downloaded file of the newest backup ([ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md)). The copy that the owner's off-host command made is not needed then; every other condition stays. It counts when a download of exactly the backup in `current.json` was finished from the page Backups; the server keeps that itself. An API key cannot say it: `400` `validation_error` with `fields.have_file` `not_with_key`.
+`have_file` can be left out. It is how the owner confirms having the downloaded file of the newest backup ([ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md)). The copy that the owner's off-host command made is not needed then; every other condition stays. It counts when a download of exactly the backup in `current.json` was finished from the page Backups and that file holds this database; the server keeps and checks that itself. An API key cannot say it: `400` `validation_error` with `fields.have_file` `not_with_key`.
 
 `database_confirmation` is the path `{db}`. `DisallowUnknownFields`. Unknown fields (including `confirmation`, `backup_confirmed`, `drop_role`, `force`, `cascade`, `password`) → `400` `validation_error` (`Unknown field`), no audit, no PostgreSQL.
 

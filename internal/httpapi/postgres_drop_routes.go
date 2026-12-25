@@ -118,7 +118,7 @@ func (s *Server) handlePostgresDatabaseDrop(w http.ResponseWriter, r *http.Reque
 		if err != nil {
 			return postgresDropGateError{status: http.StatusServiceUnavailable, code: CodeDependencyUnavailable, message: postgresDropCatalogMessage}
 		}
-		downloadedAt, err := downloadOf(s.db, manifest.BackupSetID)
+		downloadedAt, err := s.downloadOf(manifest.BackupSetID, database)
 		if err != nil {
 			return postgresDropGateError{status: http.StatusServiceUnavailable, code: CodeDependencyUnavailable, message: storageUnavailable}
 		}

@@ -416,10 +416,16 @@ func keptOf(kept []backupwork.Kept, database string) (n int) {
 	return n
 }
 
-// downloadOf is when this backup was sent to the owner completely, or zero.
-func downloadOf(db *sql.DB, id string) (time.Time, error) {
+// downloadOf is when a backup was sent to the owner completely, or zero. It is also
+// zero when its file does not hold a good dump of the database: one that somebody
+// made without Redgres is in the backup, but not in the file.
+func (s *Server) downloadOf(id, database string) (time.Time, error) {
+	one := findBackup(s.storedBackups(nil, false, time.Now()), id)
+	if one == nil || !slices.ContainsFunc(one.contents, func(f backupwork.File) bool { return f.Database == database && f.Verified }) {
+		return time.Time{}, nil
+	}
 	var at int64
-	err := db.QueryRow(`SELECT finished_at FROM backup_downloads WHERE backup = ?`, id).Scan(&at)
+	err := s.db.QueryRow(`SELECT finished_at FROM backup_downloads WHERE backup = ?`, id).Scan(&at)
 	if errors.Is(err, sql.ErrNoRows) {
 		return time.Time{}, nil
 	}

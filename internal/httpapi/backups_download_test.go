@@ -19,6 +19,7 @@ import (
 	"github.com/SSujitX/redgres/internal/backup"
 	"github.com/SSujitX/redgres/internal/backupfile"
 	"github.com/SSujitX/redgres/internal/backupwork"
+	"github.com/SSujitX/redgres/internal/postgresadmin"
 )
 
 type ticketBody struct {
@@ -418,7 +419,9 @@ func TestTheRecovererLetsAnAnswerBreakOff(t *testing.T) {
 func TestADownloadedBackupLetsTheOwnerDeleteADatabase(t *testing.T) {
 	f := newBackupsFixture(t)
 	f.srv.cfg.FeaturePostgresDrop = true
-	dir := f.add(testSet{id: setA, at: time.Now().Add(-2 * time.Hour)})
+	f.cat.Rows = append(f.cat.Rows, postgresadmin.CatalogRow{Name: "from_a_shell", Owner: "app_shell", AllowConn: true})
+	dir := f.add(testSet{id: setA, at: time.Now().Add(-2 * time.Hour), databases: map[string]string{"from_a_shell": "in the backup", "storefront": "in the file too"},
+		change: func(in *backupwork.Inventory) { in.Databases = in.Databases[1:] }})
 	current := func(change func(*backup.Manifest)) {
 		t.Helper()
 		manifest, err := backup.ParseManifest(dir, setManifest)
@@ -453,12 +456,14 @@ func TestADownloadedBackupLetsTheOwnerDeleteADatabase(t *testing.T) {
 	f.refused(drop(""), http.StatusForbidden, CodeForbidden, "confirm_file")
 	f.refused(drop(`"have_file":false,`), http.StatusForbidden, CodeForbidden, "confirm_file")
 	f.refused(drop(`"backup_confirmed":true,`), http.StatusBadRequest, CodeValidationError, "")
+	other := f.call(http.MethodDelete, "/api/v1/postgres/databases/from_a_shell", `{"database_confirmation":"from_a_shell","have_file":true,"owner_password":"`+ownerPassword+`"}`)
+	f.refused(other, http.StatusForbidden, CodeForbidden, "not_downloaded") // it is not in the file
 
 	// All other conditions hold as before.
 	for want, change := range map[string]func(*backup.Manifest){
 		"Backup is older than 24 hours.":              func(m *backup.Manifest) { m.CompletedAt = daysAgo(2) },
 		"Restore evidence is missing or stale.":       func(m *backup.Manifest) { m.Restore.Outcome = backup.RestoreOutcomeFailed },
-		"Backup has no matching PostgreSQL artifact.": func(m *backup.Manifest) { m.Artifacts = m.Artifacts[1:] },
+		"Backup has no matching PostgreSQL artifact.": func(m *backup.Manifest) { m.Artifacts = m.Artifacts[2:] },
 	} {
 		current(change)
 		if got := errorOf(t, drop(`"have_file":true,`)); got.Message != want {
