@@ -646,7 +646,7 @@ export function FilesSettings() {
           How much the console logs: <code>debug</code>, <code>info</code>, <code>warn</code> or <code>error</code>.
         </Term>
         <Term name={<code>REDGRES_BACKUP_KEEP</code>}>
-          For how many days the backups stay, 1 to 365, usually 7. Of each day it is the newest one.
+          For how many days with a backup the newest one stays, 1 to 365, usually 7. The two newest of all always stay.
         </Term>
         <Term name={<code>REDGRES_BACKUP_RESTORE_TEST</code>}>
           <code>false</code> turns the restore test off. Databases can then no longer be deleted in the console.
@@ -916,7 +916,7 @@ export function DiskSpace() {
           <code>/var/lib/redgres/redgres.db</code>.
         </Term>
         <Term name="Backups">
-          Usually the last 7 days, in <code>/var/lib/redgres/backups</code>.
+          Usually one for each of the last 7 days that have one, in <code>/var/lib/redgres/backups</code>.
         </Term>
         <Term name="Logs of the containers">
           At most 30 MB each for Redis, pgAdmin and Redis Insight. Docker keeps them in{" "}

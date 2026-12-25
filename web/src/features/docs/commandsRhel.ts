@@ -54,7 +54,7 @@ export const rhelCommands: Readonly<Record<string, Partial<Pick<ServerCommand, "
     note: "Installs age. It opens a downloaded backup on any computer, also without Redgres. It comes from EPEL, a collection of more packages for AlmaLinux.",
   },
   "restore-choose": {
-    text: "BACKUPS=/var/lib/redgres/backups\nID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[\"backup_set_id\"])' \"$BACKUPS/current.json\")\nSET=$BACKUPS/sets/$ID\nPG=/usr/pgsql-$(sed -n 's|^postgres_cluster=\\([0-9]*\\)/.*|\\1|p' /etc/redgres/tls-targets)/bin\nexport PGOPTIONS='-c role=none -c local_preload_libraries= -c default_transaction_read_only=off -c statement_timeout=0 -c lock_timeout=0 -c transaction_timeout=0 -c idle_session_timeout=0 -c idle_in_transaction_session_timeout=0'\necho \"$SET\"",
+    text: "BACKUPS=/var/lib/redgres/backups\nID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[\"backup_set_id\"])' \"$BACKUPS/current.json\")\nSET=$BACKUPS/sets/$ID\nPG=/usr/pgsql-$(sed -n 's|^postgres_cluster=\\([0-9]*\\)/.*|\\1|p' /etc/redgres/tls-targets)/bin\nexport PGOPTIONS='-c role=none -c local_preload_libraries= -c quote_all_identifiers=off -c default_transaction_read_only=off -c statement_timeout=0 -c lock_timeout=0 -c transaction_timeout=0 -c idle_session_timeout=0 -c idle_in_transaction_session_timeout=0 -c array_nulls=on -c restrict_nonsystem_relation_kind='\necho \"$SET\"",
   },
   "certificate-timer": {
     text: "systemctl list-timers certbot-renew.timer --no-pager",

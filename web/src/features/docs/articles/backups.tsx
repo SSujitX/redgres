@@ -1,6 +1,7 @@
 import { Cmd, DocLink, Example, H2, Lead, On, Term, Terms, Ui } from "../articleParts";
 
 const recoveryGuide = "https://github.com/SSujitX/redgres/blob/master/docs/BACKUP_RECOVERY.md";
+const timescaleGuide = "https://www.tigerdata.com/docs/self-hosted/latest/backup-and-restore/logical-backup";
 
 export function Backups() {
   return (
@@ -49,12 +50,13 @@ export function Backups() {
       <Cmd id="backup-stop" />
       <H2>How long they stay</H2>
       <p>
-        The newest backup of each of the last 7 days stays, and always the two newest. So several on one day do not push
-        out the days before. The newest that passed its test and the last good one of every database are kept as well,
-        however old they are. That of a deleted database stays for 30 days.
+        The newest backup of each of the last 7 days that have one stays, and always the two newest of all. So several on
+        one day do not push out the days before, and nothing goes while no new ones are made. The newest that passed its
+        test and the last good one of every database are kept as well, however old they are. That of a deleted database
+        stays for 30 days.
       </p>
       <p>
-        <code>REDGRES_BACKUP_KEEP</code> is the number of days, from 1 to 365. See{" "}
+        <code>REDGRES_BACKUP_KEEP</code> is the number of days with a backup, from 1 to 365. See{" "}
         <DocLink to="files-settings" at="Change a setting of Redgres">
           Change a setting of Redgres
         </DocLink>
@@ -264,7 +266,8 @@ export function Restore() {
       <p>
         It stands under <Ui>Deleted databases</Ui> for 30 days. Choose <Ui>Bring it back</Ui>. It gets its old name, user
         and password, and your application goes on as before. If the old password cannot come back, there is a new one,
-        and the page says so.
+        and the page says so. One with <DocLink to="restore-by-hand" at="A database with TimescaleDB">hypertables of TimescaleDB</DocLink>{" "}
+        comes back only by hand.
       </p>
       <H2>Redis</H2>
       <p>
@@ -277,6 +280,77 @@ export function Restore() {
         Choose <Ui>Open a file</Ui> and enter its password. The backup then stands in the list for a week, and you can
         restore from it like from the others. This also works with a file from another server.
       </p>
+      <H2>What does not come back</H2>
+      <p>
+        A restore gives nothing from a backup special rights, because code in it could misuse them. The page names what it
+        therefore left out, and why. Look whether your application needs it.
+      </p>
+      <Terms>
+        <Term name="It needs an administrator of PostgreSQL">
+          Event triggers, subscriptions, functions in C, some settings, and rows that somebody added to a table of an
+          extension. The commands below add them.
+        </Term>
+        <Term name="It is about another user">
+          Rights, rules for rows, and memberships of a user who was deleted, who is on another server, or who does not
+          belong to the project. If you still need that user, make it first. Then the commands below add the rights. A
+          membership goes with <code>GRANT</code>.
+        </Term>
+        <Term name="It is too long for Redgres to copy">
+          The comment of a database is copied up to 8 KB, its default rights up to 1 MB. The database from before still has
+          them.
+        </Term>
+        <Term name="A Redis user with other rules">
+          Redgres brings back only rules that it gives itself. Make the user again on <Ui>ACL users</Ui>.
+        </Term>
+        <Term name="A user who cannot belong to a project">
+          A user with this name is here already and may do more than a project, or the name belongs to the system. The
+          databases of this user do not come back either.
+        </Term>
+      </Terms>
+      <p>
+        These commands show what the backup has, and add it with every right. So read it first. Run them in one shell.
+      </p>
+      <Cmd id="restore-choose" />
+      <p>
+        That is the newest backup of this server. One from a file that you opened on the page has a folder in{" "}
+        <code>/var/lib/redgres/opened</code>. For that one type <code>SET=/var/lib/redgres/opened/NAME</code>, and read in
+        its <code>README.txt</code> which file is which database.
+      </p>
+      <Cmd id="restore-contents" />
+      <Cmd id="restore-name" />
+      <Cmd id="restore-part-find" />
+      <Cmd id="restore-part-show" />
+      <Cmd id="restore-part-add" />
+      <p>A setting, a comment, or a right on the database itself is not in that list. This shows them:</p>
+      <Cmd id="restore-part-own" />
+      <H2>If a kept database cannot be deleted</H2>
+      <p>Redgres ends the connections to it. Three things can stay in the way, and the page says which one it is:</p>
+      <Terms>
+        <Term name="A subscription">
+          The database gets data from another server. The command below ends that, and the other server stops keeping data
+          for it.
+        </Term>
+        <Term name="A program that copies its changes">
+          Another server or a tool reads each change of this database. Stop it there.
+        </Term>
+        <Term name="A transaction that waits for its second half">
+          Open psql as administrator, go to the kept database with <code>\c</code>, find the transaction in{" "}
+          <code>pg_prepared_xacts</code>, and end it with <code>ROLLBACK PREPARED</code>.
+        </Term>
+      </Terms>
+      <Cmd id="restore-subscription-drop" />
+      <p>Then delete the kept database again on the page.</p>
+      <H2>If your application waits after a restore</H2>
+      <p>
+        While a database is exchanged, PgBouncer lets the applications on port 6432 wait for some seconds. If it does not
+        answer after that, they go on waiting, although the page says that the database is back. Redgres tries it again
+        every minute. Until then no other restore begins, and the page says that the server did not begin.
+      </p>
+      <p>
+        Restart PgBouncer in a shell. The page <Ui>Updates and clean-up</Ui> cannot do it, because it waits for the
+        restore. Your data is not touched.
+      </p>
+      <Cmd id="pgbouncer-restart" />
       <H2>What the page may say</H2>
       <Terms>
         <Term name="Not enough room">
@@ -287,9 +361,20 @@ export function Restore() {
           <Ui>Updates and clean-up</Ui>.
         </Term>
         <Term name="Its test failed">Choose another backup. One of a day before is often good.</Term>
-        <Term name="Something was not restored">
-          Event triggers, subscriptions and a few other things need full rights, and a backup never gets them. The page
-          names what is missing. If your application needs it, add it again as the administrator of PostgreSQL.
+        <Term name="PostgreSQL did not accept something">
+          The files are whole, but rows in them break a rule of their own table, for example. Choose another backup. The
+          log has the reason.
+        </Term>
+        <Term name="It has hypertables of TimescaleDB">
+          Redgres cannot restore these, also not on another server, and changes nothing. They are in the backup, and{" "}
+          <DocLink to="restore-by-hand" at="A database with TimescaleDB">
+            you can bring them back by hand
+          </DocLink>
+          . Try that before you delete such a database.
+        </Term>
+        <Term name="The keys need more memory">
+          Redis refuses everything above its limit. <DocLink to="redis-keys" at="If Redis is full">If Redis is full</DocLink>{" "}
+          shows how to raise it. The present keys are in use again meanwhile.
         </Term>
       </Terms>
       <p>
@@ -314,6 +399,13 @@ export function MoveServer() {
         <Term name="Stays behind">
           The domain, API keys, what you chose in Settings, databases that were made without Redgres, and files that your
           applications keep on the old server. Copy those files yourself.
+        </Term>
+        <Term name="Comes only by hand">
+          A database with hypertables of TimescaleDB. It is in the file, but the restore leaves it out and says so. Read{" "}
+          <DocLink to="restore-by-hand" at="A database with TimescaleDB">
+            how to bring it back
+          </DocLink>{" "}
+          before you move.
         </Term>
       </Terms>
       <H2>1. Stop your applications</H2>
@@ -481,7 +573,8 @@ export function RestoreByHand() {
       </Lead>
       <p>
         As long as the console runs, use the page Backups. It is safer, because it gives a backup no rights:{" "}
-        <DocLink to="restore" />.
+        <DocLink to="restore" />. If the page says that a backup holds something that a project cannot have, these commands
+        bring the database back all the same.
       </p>
       <H2>Before you begin</H2>
       <ul>
@@ -500,7 +593,9 @@ export function RestoreByHand() {
       <Cmd id="restore-contents" />
       <p>
         For an older one, list the folders, then type <code>SET=/var/lib/redgres/backups/sets/NAME</code>. For a copy from
-        another server, fetch its folder first and name that.
+        another server, fetch its folder first and name that. One from a file that you opened on the page{" "}
+        <Ui>Backups</Ui> has its folder in <code>/var/lib/redgres/opened</code>, and its <code>README.txt</code> says which
+        file is which database.
       </p>
       <Cmd id="backup-sets" />
       <H2>Restore one database</H2>
@@ -518,6 +613,26 @@ export function RestoreByHand() {
         been deleted in Redgres, its saved password is gone too: choose <Ui>Rotate</Ui> on the database.
       </p>
       <Cmd id="restore-delete-old" />
+      <H2>A database with TimescaleDB</H2>
+      <p>
+        Hypertables come back neither with the page Backups nor with the commands above. TimescaleDB describes its own
+        steps:{" "}
+        <a href={timescaleGuide} target="_blank" rel="noreferrer">
+          Logical backup with pg_dump and pg_restore
+        </a>
+        . Begin there where the whole database is restored.
+      </p>
+      <ul>
+        <li>
+          Install TimescaleDB first, in the version that the backup was made with. <code>inventory.json</code> in the folder
+          of the backup names it.
+        </li>
+        <li>Make the user of the project the owner of the new database.</li>
+        <li>
+          The file is the one that <Ui>Show which file holds which database</Ui> names, or the one from a{" "}
+          <DocLink to="open-backup-file">backup file that you opened</DocLink>.
+        </li>
+      </ul>
       <H2>Restore Redis</H2>
       <p>
         This replaces all keys and all users except <code>default</code>. Redis is away until the last command. Run{" "}
