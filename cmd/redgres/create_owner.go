@@ -25,8 +25,11 @@ func createOwner(args []string) error {
 	if len(args) == 4 && args[0] == storeOwnerCommand {
 		return storeOwnerFromInput(args[1], args[2], args[3] == storeOwnerReplace, os.Stdin, os.Stdout)
 	}
-	if err := config.LoadDevelopmentDotEnv(args); err != nil {
-		return err
+	// On a server root may stand in the folder of any application, and its .env is not ours.
+	if !serviceInstalled() {
+		if err := config.LoadDevelopmentDotEnv(args); err != nil {
+			return err
+		}
 	}
 
 	fs := flag.NewFlagSet("create-owner", flag.ContinueOnError)
@@ -104,6 +107,9 @@ func createOwner(args []string) error {
 		}
 	}
 	fmt.Fprintf(os.Stderr, "The user name is %q.\n", stored)
+	if *replace {
+		fmt.Fprintln(os.Stderr, "Every session has ended, and every API key is deleted.")
+	}
 	return terminalFollows(*sqlitePath, password)
 }
 
@@ -114,7 +120,7 @@ func ownerState() (string, error) {
 	if path := os.Getenv("REDGRES_SQLITE_PATH"); path != "" {
 		return path, nil
 	}
-	if _, err := os.Stat(installedSettings); errors.Is(err, os.ErrNotExist) {
+	if !serviceInstalled() {
 		return config.DefaultSQLitePath, nil
 	}
 	path, err := config.InstalledSQLitePath(installedSettings)
@@ -122,6 +128,12 @@ func ownerState() (string, error) {
 		return "", fmt.Errorf("the place of the account is not known. Put sudo in front, or give --sqlite-path: %w", err)
 	}
 	return path, nil
+}
+
+// serviceInstalled also says yes to somebody who may not look into the folder.
+func serviceInstalled() bool {
+	_, err := os.Stat(installedSettings)
+	return !errors.Is(err, os.ErrNotExist)
 }
 
 // terminalFollows keeps the password of the terminal the same as the owner

@@ -109,6 +109,48 @@ func TestCreateOwnerFindsTheStateOfTheInstalledService(t *testing.T) {
 	}
 }
 
+func TestCreateOwnerReadsNoDotEnvOnAServer(t *testing.T) {
+	terminalFile(t)
+	t.Chdir(t.TempDir())
+	// The .env counts only for a name that is not in the environment at all.
+	notSet := func() {
+		t.Setenv("REDGRES_SQLITE_PATH", "") // puts it back in the end
+		if err := os.Unsetenv("REDGRES_SQLITE_PATH"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const own = "REDGRES_SQLITE_PATH=./here.db\n"
+
+	// That of a clone names a database, and that of another application has a key in it.
+	for _, text := range []string{own, "KEY=\"-----BEGIN KEY-----\nabc\n-----END KEY-----\"\n"} {
+		if err := os.WriteFile(".env", []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		settingsFile(t, "REDGRES_SQLITE_PATH=/etc/redgres.db")
+		notSet()
+		if err := createOwner([]string{"--generate", "--replace"}); err == nil || !strings.Contains(err.Error(), "the place of the account is not known") {
+			t.Errorf("%q: %v", text, err)
+		}
+		if err := createOwner([]string{"--generate", "--sqlite-path", filepath.Join(t.TempDir(), "redgres.db")}); err != nil {
+			t.Errorf("%q: %v", text, err)
+		}
+		if _, err := os.Stat("here.db"); !os.IsNotExist(err) {
+			t.Fatalf("%q made a database in the present folder: %v", text, err)
+		}
+	}
+
+	// Without an installed service it is a development checkout.
+	if err := os.WriteFile(".env", []byte(own), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	installedSettings = filepath.Join(t.TempDir(), "none")
+	notSet()
+	if err := createOwner([]string{"--generate"}); err != nil {
+		t.Fatal(err)
+	}
+	mustOwnerHash(t, "here.db")
+}
+
 func TestCreateOwnerHasNoPasswordFlag(t *testing.T) {
 	err := createOwner([]string{"-username", "admin", "-password", "must-not-be-accepted"})
 	if err == nil {

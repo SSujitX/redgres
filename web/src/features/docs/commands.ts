@@ -1157,7 +1157,7 @@ const debianCommands: readonly ServerCommand[] = [
     title: "Get a new Redgres password",
     text: "/opt/redgres/current/redgres create-owner --generate --replace --sqlite-path /var/lib/redgres/redgres.db",
     effect: "changes",
-    note: "Prints a new password and your user name once, and ends every session of the console. The terminal, if it is on, gets it too. Write it down before you close the window.",
+    note: "Prints a new password and your user name once, ends every session of the console and deletes every API key. The terminal, if it is on, gets it too. Write it down before you close the window.",
   },
   {
     id: "owner-set",
@@ -1165,7 +1165,7 @@ const debianCommands: readonly ServerCommand[] = [
     title: "Set a Redgres password of your own",
     text: "/opt/redgres/current/redgres create-owner --replace --sqlite-path /var/lib/redgres/redgres.db",
     effect: "changes",
-    note: "Asks twice for the new password, at least 15 characters, and ends every session of the console. The terminal, if it is on, gets it too.",
+    note: "Asks twice for the new password, at least 15 characters, ends every session of the console and deletes every API key. The terminal, if it is on, gets it too.",
   },
   {
     id: "ssh-sign-ins",
