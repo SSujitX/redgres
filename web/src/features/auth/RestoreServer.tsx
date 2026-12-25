@@ -2,7 +2,9 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { SetupFile } from "../../api/setupFile";
 import CopyCommand from "../../components/CopyCommand";
 import Dialog from "../../components/Dialog";
+import FileInput from "../../components/FileInput";
 import Icon from "../../components/icons";
+import ProgressBar from "../../components/ProgressBar";
 import { isPrivateConnection } from "../../connection";
 import { displayText } from "../../text/displayText";
 import { countOf } from "../../text/formatCount";
@@ -59,18 +61,18 @@ export default function RestoreServer({ upload, onBack }: RestoreServerProps) {
 
   if (missing) {
     return (
-      <AuthFrame heading="Restore your server" headingRef={headingRef} sentence={missingTexts[missing]}>
+      <AuthFrame steady heading="Restore your server" headingRef={headingRef} sentence={missingTexts[missing]}>
         {back}
       </AuthFrame>
     );
   }
   return (
-    <AuthFrame heading="Restore your server" headingRef={headingRef} sentence="Bring everything from another server to this one.">
+    <AuthFrame steady heading="Restore your server" headingRef={headingRef} sentence="Bring everything from another server to this one.">
       <div ref={stepsRef} className="restore-steps">
         <Step number={1} title="Choose your file" heading="h3" state={stateOf(1)}>
           {stage === "over" ? <Over onAsk={upload.ask} /> : <ChooseFile upload={upload} locked={locked} />}
         </Step>
-        <Step number={2} title="Type its password on the server" heading="h3" state={stateOf(2)}>
+        <Step number={2} title="Restore it on the server" heading="h3" state={stateOf(2)}>
           {at === 2 ? <OnTheServer server={server} silentFor={upload.silentFor} /> : null}
         </Step>
         <Step number={3} title="Sign in" heading="h3" state={stateOf(3)}>
@@ -137,9 +139,9 @@ function ChooseFile({ upload: { stage, here, arrived, sending, problem, offering
       ) : sending ? (
         <>
           <p>Sending {name}</p>
-          <Bar label="Sent" value={sending.received} of={sending.size} text={sizeOf(sending.received, sending.size)} />
+          <ProgressBar label="Sent" value={sending.received} of={sending.size} text={sizeOf(sending.received, sending.size)} />
           {/* The size changes all the time, so only what follows is read out. */}
-          <p className="restore-count">
+          <p>
             {sizeOf(sending.received, sending.size)}. <span role="status">{sendingWords[sending.trouble]}</span>
           </p>
         </>
@@ -155,22 +157,16 @@ function ChooseFile({ upload: { stage, here, arrived, sending, problem, offering
           {problem}
         </p>
       ) : null}
-      {locked ? null : (
+      {locked ? null : stage === "asking" && !offering ? (
+        // No button before it is known that this server can take a file. Its place is kept.
+        <div className="restore-asking">
+          <Late>
+            <Doing>Asking the server what is here.</Doing>
+          </Late>
+        </div>
+      ) : (
         <>
-          <input
-            ref={inputRef}
-            type="file"
-            hidden
-            aria-label="Backup file"
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              // The same file can be chosen again.
-              event.target.value = "";
-              if (file) {
-                choose(file);
-              }
-            }}
-          />
+          <FileInput ref={inputRef} label="Backup file" onFile={choose} />
           {complete || sending || offering ? (
             <button key="other" type="button" className="link-button" onClick={() => inputRef.current?.click()}>
               Choose another file
@@ -186,9 +182,9 @@ function ChooseFile({ upload: { stage, here, arrived, sending, problem, offering
               Choose file
             </button>
           )}
-          {stage === "asking" ? (
+          {offering ? (
             <Late key={offering}>
-              <Doing>{offering ? "Asking the server whether it can take the file." : "Asking the server what is here."}</Doing>
+              <Doing>Asking the server whether it can take the file.</Doing>
             </Late>
           ) : null}
         </>
@@ -219,15 +215,6 @@ function Over({ onAsk }: { onAsk: () => void }) {
   );
 }
 
-function Bar({ label, value, of, text }: { label: string; value: number; of: number; text: string }) {
-  const percent = of > 0 ? Math.min(100, (value / of) * 100) : 0;
-  return (
-    <span className="share-bar" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.floor(percent)} aria-valuetext={text}>
-      <span style={{ width: `${percent}%` }} />
-    </span>
-  );
-}
-
 /** A service that starts again is away for some seconds, which is not worth a word. */
 const patience = 6_000;
 const longSilence = 300_000;
@@ -251,7 +238,7 @@ function OnTheServer({ server, silentFor }: { server: SetupFile | null; silentFo
     return (
       <>
         <Doing>{silentFor < patience ? everythingStep(server) : silentWords(silentFor, true)}</Doing>
-        {counts ? <Bar label="Restored" value={done} of={total} text={`${done} of ${countOf(total, "database")}`} /> : null}
+        {counts ? <ProgressBar label="Restored" value={done} of={total} text={`${done} of ${countOf(total, "database")}`} /> : null}
         <p>You can close this page.</p>
       </>
     );
@@ -290,7 +277,7 @@ function SignIn({ server: { databases, account } }: { server: SetupFile }) {
     <>
       <p role="status">
         {missing.length === 0 ? (
-          "Everything is back."
+          account ? "Everything is back." : "All databases are back."
         ) : (
           <>
             {databases.length - missing.length} of {countOf(databases.length, "database")} are back, without <Names values={missing} />. Overview says why.

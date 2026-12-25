@@ -871,7 +871,7 @@
   }
 
   /* The rail shows only the emblem part of the wordmark. */
-  .brand-logo {
+  .brand-home > .brand-logo {
     width: 32px;
     height: 38px;
     overflow: hidden;
@@ -879,7 +879,7 @@
     clip-path: inset(0 1px 0 0);
   }
 
-  .brand-logo-image {
+  .brand-home .brand-logo-image {
     width: 104px;
     height: 38px;
     max-width: none;

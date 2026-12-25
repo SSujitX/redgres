@@ -188,7 +188,7 @@ export default function SetupPage({ link, onCreated }: SetupPageProps) {
   if (!formShown) {
     if (whole && state === "unknown") {
       return (
-        <AuthFrame heading="Create your account" headingRef={headingRef} sentence={sentence}>
+        <AuthFrame steady heading="Create your account" headingRef={headingRef} sentence={sentence}>
           <div className="login-form">
             <LoadProblem text={problem} onRetry={checkAgain} />
           </div>
@@ -197,7 +197,7 @@ export default function SetupPage({ link, onCreated }: SetupPageProps) {
     }
     const { heading, says, command } = noForm(whole ? state : "");
     return (
-      <AuthFrame heading={heading} headingRef={headingRef} sentence={says}>
+      <AuthFrame steady heading={heading} headingRef={headingRef} sentence={says}>
         <div className="login-form">
           {command ? <CopyCommand text={command} label="Copy the command for the server" /> : null}
           <a className={command ? "text-button" : "primary-button"} href="/">
@@ -211,7 +211,7 @@ export default function SetupPage({ link, onCreated }: SetupPageProps) {
   const checking = state === "checking";
   const describedBy = error || lockout.text ? errorId : "";
   return (
-    <AuthFrame heading="Create your account" sentence={sentence}>
+    <AuthFrame steady heading="Create your account" sentence={sentence}>
       <form className="login-form" onSubmit={handleSubmit} aria-busy={submitting || checking} noValidate>
         <LockoutText id={errorId} message={error} lockout={lockout} />
         <div className="login-field">

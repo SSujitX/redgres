@@ -7,11 +7,13 @@ type AuthFrameProps = {
   heading: string;
   headingRef?: RefObject<HTMLHeadingElement | null>;
   sentence: string;
+  /** One of the pages that follow each other in place. Their headings stand at one height, whatever comes below. */
+  steady?: boolean;
   children: ReactNode;
 };
 
 /** The page before the console: one heading, one sentence, what to fill in, and the drawing beside it. */
-export default function AuthFrame({ heading, headingRef, sentence, children }: AuthFrameProps) {
+export default function AuthFrame({ heading, headingRef, sentence, steady = false, children }: AuthFrameProps) {
   useEffect(() => {
     document.title = `${heading} — Redgres`;
   }, [heading]);
@@ -29,7 +31,7 @@ export default function AuthFrame({ heading, headingRef, sentence, children }: A
           </a>
           <ThemeToggle />
         </header>
-        <section className="login-panel" aria-labelledby="login-heading">
+        <section className={steady ? "login-panel login-panel-steady" : "login-panel"} aria-labelledby="login-heading">
           <h1 className="visually-hidden">Redgres</h1>
           <h2 id="login-heading" ref={headingRef} className="login-panel-heading" tabIndex={headingRef ? -1 : undefined}>
             {heading}

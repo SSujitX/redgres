@@ -140,10 +140,11 @@ html:has(.login-page) {
   margin-top: var(--space-6);
 }
 
-/* The steps grow and shrink by themselves, and the heading stays where it is. About as high as the form before. */
-.login-panel:has(> .restore-steps) {
-  align-self: start;
-  padding-top: 9vh;
+/* The place of the button until the server has said that it can take a file. */
+.restore-asking {
+  display: grid;
+  align-content: center;
+  min-height: var(--control);
 }
 
 .restore-steps .step-body > :not(.step-head) {
@@ -162,17 +163,7 @@ html:has(.login-page) {
   color: var(--ink-soft);
 }
 
-.restore-steps .share-bar {
-  height: 6px;
-  border-radius: 3px;
-}
-
-.restore-steps .share-bar > span {
-  background: var(--ink);
-  transition: width var(--motion-base) linear;
-}
-
-.restore-steps .step-body > .restore-count {
+.restore-steps .step-body > .progress-bar + p {
   margin-top: 6px;
   font-variant-numeric: tabular-nums;
 }
@@ -283,6 +274,14 @@ html:has(.login-page) {
   from {
     opacity: 0;
     transform: scale(0.94);
+  }
+}
+
+/* Where the form for the account would stand in the optical centre, and as high for all that takes its place. */
+@media (min-width: 768px) {
+  .login-panel-steady {
+    align-self: start;
+    padding-top: max(var(--space-5), 44dvh - 280px);
   }
 }
 
