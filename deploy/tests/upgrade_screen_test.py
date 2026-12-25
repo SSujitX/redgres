@@ -24,7 +24,8 @@ echo "repair=${{REDGRES_UPDATE_REPAIR}}" >>"$root/calls"
 trap 'echo "update did not finish; restoring the previous release"; exit 130' INT
 trap 'echo "update did not finish; restoring the previous release"; exit 143' TERM
 echo "package already-correct cloudflared=2026.12.2"
-[[ ! -e "$root/slow" ]] || {{ : >"$root/installing"; sleep "$(cat "$root/slow")"; }}
+# In short naps: a Ctrl+C that comes just before a sleep begins is only seen after it.
+[[ ! -e "$root/slow" ]] || {{ : >"$root/installing"; for ((i = $(cat "$root/slow") * 5; i > 0; i--)); do sleep 0.2; done; }}
 [[ ! -e "$root/breaks" ]] || {{ cat "$root/breaks"; exit 1; }}
 echo {version} >"$root/opt/redgres/current/VERSION"
 [[ ! -e "$root/ends-badly" ]] || {{ cat "$root/ends-badly"; exit 1; }}
@@ -41,7 +42,7 @@ case "$url" in
   *) file="$R/web/${url##*/}" ;;
 esac
 [[ ! -e "$R/no-network" ]] || exit 6
-[[ -z "$out" || ! -e "$R/slow-download" ]] || { : >"$R/downloading"; sleep 20; }
+[[ -z "$out" || ! -e "$R/slow-download" ]] || { : >"$R/downloading"; sleep 100; }
 if [[ -n "$out" ]]; then cat "$file" >"$out"; else cat "$file"; fi
 """
 failures = 0
@@ -208,12 +209,12 @@ def it_does_not_start(server):
 
 
 def ctrl_c_while_it_installs(server):
-    server.write("slow", "20")
+    server.write("slow", "100")
     t = server.start()
     while not os.path.exists(server.root + "/installing"):
         t.read(time.monotonic() + 0.05)
     t.type(CTRL_C)
-    status = t.finish(15)
+    status = t.finish()
     assert status == 130 and "restoring the previous release" in t.everything() and "Redgres 1.4.0 runs, as before." in t.everything(), (status, t.everything())
     assert t.cursor
     same(os.listdir(server.root + "/var/lib/redgres-release"), [])
@@ -225,7 +226,7 @@ def ctrl_c_while_it_downloads(server):
     while not os.path.exists(server.root + "/downloading"):
         t.read(time.monotonic() + 0.05)
     t.type(CTRL_C)
-    assert t.finish(15) == 130 and "Stopped. Nothing was changed." in t.everything() and t.cursor, t.everything()
+    assert t.finish() == 130 and "Stopped. Nothing was changed." in t.everything() and t.cursor, t.everything()
     assert "repair=" not in server.read("calls")
     same(os.listdir(server.root + "/var/lib/redgres-release"), [])
 
