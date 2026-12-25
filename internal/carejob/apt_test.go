@@ -327,14 +327,17 @@ func TestInstallLooksAgainBeforeEveryTry(t *testing.T) {
 		"a removal":       {agreed + "Remv postgresql-18 [18.6]\n", servercare.FailedChanged, 1},
 	} {
 		a, sys, _ := newApt(t)
-		tries := 0
+		tries, marked := 0, false
 		sys.program = func(_ context.Context, out io.Writer, line string) error {
 			switch {
 			case strings.Contains(line, " -s ") && tries == 0:
 				_, _ = io.WriteString(out, agreed)
 			case strings.Contains(line, " -s "):
 				_, _ = io.WriteString(out, c.second)
+			case strings.HasPrefix(line, "apt-mark showauto "):
+				_, _ = io.WriteString(out, "nano\n")
 			case strings.HasPrefix(line, "apt-mark "):
+				marked = true
 			default:
 				if tries++; tries == 1 {
 					_, _ = io.WriteString(out, "E: Could not get lock /var/lib/dpkg/lock-frontend\n")
@@ -345,6 +348,10 @@ func TestInstallLooksAgainBeforeEveryTry(t *testing.T) {
 		}
 		if err := a.Install(t.Context(), []servercare.Package{nano}); reasonOf(err) != c.failed || tries != c.tries {
 			t.Errorf("%s: %d tries, %v", name, tries, err)
+		}
+		// Whoever was faster may have chosen the package by hand.
+		if marked != (c.failed == "") {
+			t.Errorf("%s: marked = %v", name, marked)
 		}
 	}
 }

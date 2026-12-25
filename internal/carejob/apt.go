@@ -513,6 +513,7 @@ func (a *apt) Install(ctx context.Context, want []servercare.Package) error {
 	defer cancel()
 	var automatic []string
 	_, err := a.do(ctx, dpkgLock, func() error {
+		automatic = nil // a try that stops here has installed nothing
 		now, err := a.Resolve(ctx, want)
 		if err != nil {
 			return failure{servercare.FailedChanged, err}
