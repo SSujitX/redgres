@@ -206,6 +206,7 @@ const STORAGE_BODY = {
     events: 12480,
     oldest_at: "2026-02-03T08:15:00Z",
   },
+  installed_at: "2026-02-03T08:14:00Z",
   request_id: "00000000000000000000000000000010",
 };
 

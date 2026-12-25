@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { fetchBackups, type RestoreRun } from "../../api/backups";
+import { fetchBackups, type Moved } from "../../api/backups";
 import CopyCommand from "../../components/CopyCommand";
 import Icon from "../../components/icons";
 import type { SectionId, SettingsPart } from "../../nav";
@@ -8,14 +8,11 @@ import { Name, Names } from "./BackupParts";
 import { canStillCome, momentIn, sinceMs, whyAway } from "./backupText";
 import { LeftOut } from "./RunPanels";
 
-/** So long the opened files stay on the server, and single databases can be added from them. */
-const filesStay = 86_400_000;
 /** After this the new server is no news on any browser. */
-const newsFor = 30 * filesStay;
+const newsFor = 30 * 86_400_000;
 
 const closedKey = "redgres-restored-closed";
 
-/** The backup, and not the restore: adding a database that was missing is another restore of the same backup. */
 function isClosed(backup: string): boolean {
   try {
     return window.localStorage.getItem(closedKey) === backup;
@@ -40,35 +37,35 @@ type RestoredServerProps = {
 
 /** After everything of another server came to this one: what is missing, and what only the owner can do. */
 export default function RestoredServer({ asked, onNavigate, onOpenSettings }: RestoredServerProps) {
-  const [run, setRun] = useState<RestoreRun | null>(null);
+  const [moved, setMoved] = useState<Moved | null>(null);
   const [closed, setClosed] = useState("");
   useEffect(() => {
     const controller = new AbortController();
     fetchBackups(true, controller.signal)
       .then(({ backups }) => {
         if (!controller.signal.aborted && backups) {
-          setRun(backups.restore);
+          setMoved(backups.moved);
         }
       })
       .catch(() => {});
     return () => controller.abort();
   }, [asked]);
 
-  if (run?.what !== "everything" || run.running || run.waiting || run.failed || !run.ended_at) {
+  if (!moved || sinceMs(moved.ended_at) > newsFor || closed === moved.backup_id || isClosed(moved.backup_id)) {
     return null;
   }
-  const ago = sinceMs(run.ended_at);
-  if (ago > newsFor || closed === run.backup_id || isClosed(run.backup_id)) {
-    return null;
-  }
-  const away = run.databases.filter(({ failed }) => failed !== "");
-  const canCome = away.filter(canStillCome).map(({ name }) => name);
-  const renewed = run.databases.filter(({ failed, new_password }) => failed === "" && new_password).map(({ name }) => name);
+  const away = moved.databases.filter(({ failed }) => failed !== "");
+  const later = away.filter(canStillCome);
+  const laterNames = later.map(({ name }) => name);
+  /** Nothing is in the way of what the owner left out himself. */
+  const free = later.every(({ failed }) => failed === "not_started");
+  const inTime = sinceMs(moved.files_until) < 0;
+  const renewed = moved.databases.filter(({ failed, new_password }) => failed === "" && new_password).map(({ name }) => name);
   return (
     <section className={away.length > 0 ? "care-run restored-server restored-partly" : "care-run restored-server"} aria-labelledby="restored-server">
       <h2 id="restored-server" className="care-run-title">
         <Icon name={away.length > 0 ? "warning" : "check"} size={18} />
-        <span>Restored from the backup of {run.backup_at ? momentIn(run.backup_at) : "another server"}</span>
+        <span>Restored from the backup of {moved.backup_at ? momentIn(moved.backup_at) : "another server"}</span>
       </h2>
       {away.length > 0 ? (
         <div className="restored-away">
@@ -80,24 +77,23 @@ export default function RestoredServer({ asked, onNavigate, onOpenSettings }: Re
               </li>
             ))}
           </ul>
-          {canCome.length > 0 ? (
-            ago < filesStay ? (
-              <>
-                <p>
-                  When that is put right, this adds <Names values={canCome} /> from the same file. It works for a day after the restore.
-                </p>
-                <CopyCommand text={restoreOnly(canCome)} label="Copy the command that adds what is missing" />
-              </>
-            ) : (
-              <p>
-                When that is put right, open the backup file under{" "}
-                <button type="button" className="doc-link" onClick={() => onNavigate("backups")}>
-                  Backups
-                </button>{" "}
-                and restore <Names values={canCome} /> from there.
-              </p>
-            )
+          {later.length > 0 ? (
+            <p>
+              <Names values={laterNames} /> can still come back{free ? "" : " when nothing is in the way any more"}.{" "}
+              {inTime ? (
+                `This command works until ${momentIn(moved.files_until)}:`
+              ) : (
+                <>
+                  Open the backup file under{" "}
+                  <button type="button" className="doc-link" onClick={() => onNavigate("backups")}>
+                    Backups
+                  </button>{" "}
+                  and restore from there.
+                </>
+              )}
+            </p>
           ) : null}
+          {later.length > 0 && inTime ? <CopyCommand text={restoreOnly(laterNames)} label="Copy the command that adds what is missing" /> : null}
         </div>
       ) : null}
       {renewed.length > 0 ? (
@@ -109,7 +105,7 @@ export default function RestoredServer({ asked, onNavigate, onOpenSettings }: Re
           shows {renewed.length === 1 ? "it" : "them"}.
         </p>
       ) : null}
-      <LeftOut run={run} />
+      <LeftOut run={moved} />
       <p className="care-run-step">Still to do:</p>
       <ol>
         <li>Look at your applications. {renewed.length > 0 ? "The other users" : "Users"} and passwords are the same as on the old server.</li>
@@ -141,8 +137,8 @@ export default function RestoredServer({ asked, onNavigate, onOpenSettings }: Re
         onClick={(event) => {
           // The button goes away, and the focus stays on the page.
           event.currentTarget.closest("main")?.focus({ preventScroll: true });
-          rememberClosed(run.backup_id);
-          setClosed(run.backup_id);
+          rememberClosed(moved.backup_id);
+          setClosed(moved.backup_id);
         }}
       >
         Done

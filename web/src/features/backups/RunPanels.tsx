@@ -274,7 +274,7 @@ const shortList = 3;
 const kindWords: Record<string, string> = { ACL: "rights on", "DEFAULT ACL": "default rights on", "REDIS USER": "Redis user" };
 
 /** What needs more rights than a project has, and is therefore not in the restored database. */
-export function LeftOut({ run: { left_out: things, left_count: count } }: { run: RestoreRun }) {
+export function LeftOut({ run: { left_out: things, left_count: count } }: { run: Pick<RestoreRun, "left_out" | "left_count"> }) {
   const [all, setAll] = useState(false);
   if (count === 0) {
     return null;
