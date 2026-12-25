@@ -89,15 +89,17 @@ func TestOnlyFailedRestoresHaveTheirOwnCode(t *testing.T) {
 	wantFailure(t, r, r.run(context.Background()), backup.FailureRestoreTest)
 }
 
-func TestARejectedDumpIsNotHandedToTheApplication(t *testing.T) {
+// The inventory was written before the test and names it. Without its dump the console
+// could not make a file of this backup, and the other databases would not get away.
+func TestARejectedDumpIsHandedOverAndProvesNothing(t *testing.T) {
 	set := &backupSet{shared: []string{"a", "b"}}
 	set.manifest.Artifacts = []backup.Artifact{
 		{Kind: backup.ArtifactKindPostgresDatabase, Name: "app", Path: "a"},
 		{Kind: backup.ArtifactKindPostgresDatabase, Name: "broken", Path: "b"},
 	}
 	set.reject("broken", errors.New("x"))
-	if strings.Join(set.shared, " ") != "a" {
-		t.Fatalf("shared = %v", set.shared)
+	if strings.Join(set.shared, " ") != "a b" || set.manifest.Artifacts[1].Kind != backup.ArtifactKindPostgresUnverified {
+		t.Fatalf("shared = %v, %+v", set.shared, set.manifest.Artifacts)
 	}
 }
 
