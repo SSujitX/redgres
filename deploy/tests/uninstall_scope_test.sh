@@ -587,9 +587,25 @@ check 'a package that something newer needs stays' left bash python3 shop
 check 'and is named' printed '1 package that something else needs now (python3)'
 check 'which is no failure' test "${rc}" -eq 0
 
+# Updates bring packages that no install of ours knew.
+complete record-came-later 'package old'
+printf '%s\n' old makeish gclib wanted shared shop >>"${R}/packages"
+echo 'makeish make' >"${R}/provides"
+printf '%s\n' 'postgresql-common make' 'makeish gclib' 'makeish old' 'pgbouncer wanted' 'libfoo shared' 'shop shared' >"${R}/needs"
+echo wanted >"${R}/by-hand"
+uninstall -y
+check 'what a later update of our packages brought goes, unless somebody chose or needs it' left bash old shared shop wanted
+check 'and nobody hears that it was ours' eval 'not_printed "needs now" && [[ "${rc}" -eq 0 ]]'
+
+complete record-came-later-cut
+echo makeish >>"${R}/packages"
+(umask 077 && printf 'postgresql-common\nmakeish\nmine\n' >"${R}/var/lib/redgres-install/packages-go")
+uninstall -y
+check 'and also when a run was cut off after what needed it had gone' left bash
+
 complete record-recommended
 echo shop >>"${R}/packages"
-printf 'shop\tlibbar|libfoo(>=2),other\n' >"${R}/recommends"
+printf 'shop\tlibbar, other | libfoo (>= 2), more\n' >"${R}/recommends"
 uninstall -y
 check 'a package that something newer recommends stays' left bash libfoo shop
 
@@ -929,6 +945,14 @@ echo 'shop python3' >"${R}/needs"
 : >"${R}/containers"
 uninstall -y
 check 'AlmaLinux: a package that something newer needs stays' eval 'grep -qx python3 "${R}/packages" && ! grep -qx docker-ce "${R}/packages"'
+alma_host alma-record-came-later
+record "$(printf 'package bash')" docker-ce containerd.io python3 'asked docker-ce'
+printf '%s\n' bash docker-ce containerd.io python3 newlib shared shop >>"${R}/packages"
+printf '%s\n' 'docker-ce newlib' 'python3 shared' 'shop shared' >"${R}/needs"
+: >"${R}/containers"
+uninstall -y
+check 'AlmaLinux: what a later update of our packages brought goes, unless somebody needs it' \
+  eval '! grep -qxE "docker-ce|newlib|python3" "${R}/packages" && [[ "$(grep -cxE "shop|shared|bash" "${R}/packages")" -eq 3 ]]'
 alma_host alma-interrupted
 record "$(printf 'package bash')"
 printf 'bash\nhtop\n' >"${R}/var/lib/redgres-install/coming"

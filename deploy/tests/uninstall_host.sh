@@ -57,7 +57,11 @@ case "${me}" in
     ;;
   dpkg-query)
     case "$*" in
-      *'${Recommends}'*) awk 'NR == FNR { likes[$1] = $2; next } { print $1 "\tinstall ok installed\t" likes[$1] }' "${R}/recommends" "${R}/packages" ;;
+      *'${Depends}'*)
+        awk 'FILENAME ~ /needs$/ { needs[$1] = needs[$1] ", " $2 ":any | other"; next } FILENAME ~ /provides$/ { gives[$1] = $2 " (= 1.0)"; next }
+          { print $1 "\t, libc6 (>= 2.36)" needs[$1] "\t" gives[$1] }' "${R}/needs" "${R}/provides" "${R}/packages"
+        ;;
+      *'${Recommends}'*) awk -F '\t' 'NR == FNR { likes[$1] = $2; next } { print $1 "\tinstall ok installed\t" likes[$1] }' "${R}/recommends" "${R}/packages" ;;
       *'${Package}'*)
         awk '{ print $1 "\tinstall ok installed" }' "${R}/packages"
         sed 's/$/\tpurge ok half-installed/' "${R}/half-gone" 2>/dev/null
@@ -92,6 +96,7 @@ case "${me}" in
   rpm)
     case "$*" in
       *INSTALLTID* | *VENDOR*) ;;
+      *REQUIRENAME*) for word in "${@:4}"; do sed -n "s/^${word} /lib-of-/p" "${R}/needs"; done ;;
       '-qf '*) exit 1 ;;
       '-qa --qf %{NAME} %{VERSION}'*) sed 's/$/ 1.0-1/' "${R}/packages" ;;
       '-e --test '*)
@@ -105,7 +110,11 @@ case "${me}" in
         done <"${R}/needs"
         exit "${rc}"
         ;;
-      *--whatprovides*) [[ "${!#}" == lib-of-* && "${!#}" != *' '* ]] && echo "${5#lib-of-}" || exit 1 ;;
+      *--whatprovides*)
+        rc=0
+        for word in "${@:5}"; do [[ "${word}" == lib-of-* && "${word}" != *' '* ]] && echo "${word#lib-of-}" || rc=1; done
+        exit "${rc}"
+        ;;
       -qa*)
         while IFS= read -r pkg; do
           # shellcheck disable=SC2053 # names with a star, as rpm takes them
@@ -201,7 +210,7 @@ empty_host() {
   export R
   mkdir -p "${R}/proc/sys/"{kernel,net/ipv4/conf/all} "${R}"/{etc/systemd/system,var/lib,root,tmp}
   : >"${R}/calls"
-  touch "${R}/"{clusters,packages,zones,needs,recommends,by-hand,containers,images,volumes,networks,accounts}
+  touch "${R}/"{clusters,packages,zones,needs,provides,recommends,by-hand,containers,images,volumes,networks,accounts}
   echo web1 >"${R}/proc/sys/kernel/hostname"
   echo 1 >"${R}/proc/sys/net/ipv4/ip_forward"
   echo 1 >"${R}/proc/sys/net/ipv4/conf/all/accept_redirects"
@@ -291,7 +300,7 @@ prepare() {
     -e "s#0:600#$(id -u):600#g" \
     -e 's#\[\[ "${EUID}" -eq 0 \]\]#true#' -e 's#"${EUID}" -ne 0#1 -ne 1#' \
     -e "s#/usr/bin/certbot#${fake}/certbot#g" -e "s#command -v docker#command -v ${fake}/docker#" \
-    -e "s#\([<>\"' ]\|^\|}\)/\(opt\|etc\|var\|root\|run\|home\)/#\1${R}/\2/#g" -e "s#\"/proc/\\\${pid}/#\"${R}/proc/\\\${pid}/#g" \
+    -e "s#\([<>(\"' ]\|^\|}\)/\(opt\|etc\|var\|root\|run\|home\)/#\1${R}/\2/#g" -e "s#\"/proc/\\\${pid}/#\"${R}/proc/\\\${pid}/#g" \
     -e "s#\([\"' ]\|=\)/usr/\(libexec/redgres\|libexec/docker\|share/docker-ce\|share/containers\|share/zsh\|local/bin/redgres\|local/etc/cloudflared\|share/postgresql-common\|share/keyrings\|lib/firewalld\)#\1${R}/usr/\2#g" \
     -e "s#\([<>]\)/proc/sys/#\1${R}/proc/sys/#g" -e "s#find / #find ${R}/ #" -e "s#^    /tmp/\*|#    ${R}/tmp/*|#" -e "s#/tmp/redgres-\(cmd\|dev\|uninstall-log\)#${R}/tmp/redgres-\1#g" \
     "${repo}/uninstall.sh" >"${R}/uninstall.sh"

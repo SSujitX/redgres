@@ -1140,6 +1140,44 @@ redgres_uninstall_brought() {
     LC_ALL=C comm -23 - <(sed -n 's/^package //p' "${dir}/before" | LC_ALL=C sort -u)
 }
 
+# What these packages need, by name; what is not here can be among it. ARGS: PACKAGE...
+redgres_uninstall_needs() {
+  if redgres_uninstall_is_rhel; then
+    rpm -q --qf '[%{REQUIRENAME}\n]' "$@" 2>/dev/null | LC_ALL=C sort -u | tr '\n' '\0' |
+      xargs -0 -r rpm -q --whatprovides --qf '%{NAME}\n' 2>/dev/null
+  else
+    # Also under a name that a package only provides, as make-guile does with make.
+    dpkg-query -W -f '${Package}\t${Pre-Depends}, ${Depends}\t${Provides}\n' 2>/dev/null |
+      awk -F '\t' -v ours=" $* " '
+        function cut(text, i) {
+          count = split(text, name, /[,|]/)
+          for (i = 1; i <= count; i++) { sub(/^ +/, "", name[i]); sub(/[ (:].*$/, "", name[i]) }
+        }
+        index(ours, " " $1 " ") { cut($2); for (i = 1; i <= count; i++) if (name[i] != "") need[name[i]] = 1 }
+        { cut($3); for (i = 1; i <= count; i++) if (name[i] != "") gives[name[i]] = gives[name[i]] "\n" $1 }
+        END { for (one in need) print one gives[one] }'
+  fi | LC_ALL=C sort -u
+}
+
+# Everything that would go with Redgres: what an install of ours brought, what an update of that
+# needed later, and what a run that was cut off had on its list. ARGS: [ROOT]
+redgres_uninstall_came_with_us() {
+  local dir="${1:-}/var/lib/redgres-install" new names more
+  redgres_uninstall_has_record "${1:-}" || return 0
+  new="$(redgres_uninstall_installed_names | LC_ALL=C comm -23 - <(sed -n 's/^package //p' "${dir}/before" | LC_ALL=C sort -u))"
+  names="$({
+    redgres_uninstall_brought "${1:-}" | grep -v '^gpg-pubkey-'
+    ! redgres_uninstall_file_is_root_only "${dir}/packages-go" || grep -Fx -f <(printf '%s\n' "${new}") "${dir}/packages-go"
+  } | LC_ALL=C sort -u)"
+  more="${names}"
+  while [[ -n "${more}" ]]; do
+    # shellcheck disable=SC2086 # a name has no space
+    more="$(redgres_uninstall_needs ${more} | LC_ALL=C comm -12 - <(printf '%s\n' "${new}") | grep -Fxv -f <(printf '%s\n' "${names}"))"
+    [[ -z "${more}" ]] || names+=$'\n'"${more}"
+  done
+  [[ -z "${names}" ]] || printf '%s\n' "${names}"
+}
+
 # Of the packages on stdin, those that somebody chose by hand after they came as a part of
 # something else. Fails when there is no answer. apt that is killed has already forgotten who
 # chose what, so a run that was cut off left its list, and that one is finished.
@@ -1185,7 +1223,7 @@ redgres_uninstall_recommended_elsewhere() {
     awk -F '\t' -v ours=" $* " 'NR == FNR { if (sub(/^package /, "")) here[$0] = 1; next }
       $2 ~ / ok installed$/ && !here[$1] && index(ours, " " $1 " ") == 0 {
         n = split($3, name, /[,|]/)
-        for (i = 1; i <= n; i++) { gsub(/^ +|[ (:].*$/, "", name[i]); if (name[i] != "" && index(ours, " " name[i] " ")) print name[i] }
+        for (i = 1; i <= n; i++) { sub(/^ +/, "", name[i]); sub(/[ (:].*$/, "", name[i]); if (name[i] != "" && index(ours, " " name[i] " ")) print name[i] }
       }' "${root}/var/lib/redgres-install/before" -
 }
 
@@ -1208,8 +1246,8 @@ redgres_uninstall_held_postgres() {
   done < <(redgres_uninstall_list_clusters "${1:-}")
 }
 
-# Decides which packages go at the end: only those that came with Redgres, and of these only
-# what nothing else needs. Needs the plan for the databases and for Docker.
+# Decides which packages go at the end: only those that came with Redgres or with an update of
+# them, and of these only what nothing else needs. Needs the plan for the databases and for Docker.
 # Sets UNINSTALL_PACKAGES, UNINSTALL_NEEDED (what something else needs by now), and
 # UNINSTALL_UNCLEAR when nobody can tell.
 # ARGS: [ROOT]
@@ -1218,7 +1256,7 @@ redgres_uninstall_plan_packages() {
   UNINSTALL_PACKAGES=()
   UNINSTALL_NEEDED=()
   UNINSTALL_UNCLEAR=0
-  names="$(redgres_uninstall_brought "${root}" | grep -v '^gpg-pubkey-')"
+  names="$(redgres_uninstall_came_with_us "${root}")"
   [[ -n "${names}" ]] || return 0
   held+="$(redgres_uninstall_held_postgres "${root}")"
   [[ "${UNINSTALL_KEEP_LIBPQ}" -eq 0 ]] || held+='|^postgresql.*-libs$'
@@ -1240,10 +1278,18 @@ redgres_uninstall_plan_packages() {
     more="$(redgres_uninstall_needed_elsewhere ${names} && redgres_uninstall_recommended_elsewhere "${root}" ${names})" ||
       { UNINSTALL_UNCLEAR=1 && mapfile -t UNINSTALL_NEEDED <<<"${names}" && return 0; }
     [[ -n "${more}" ]] || break
-    mapfile -t -O "${#UNINSTALL_NEEDED[@]}" UNINSTALL_NEEDED < <(LC_ALL=C sort -u <<<"${more}")
+    # What came later is only named when it goes: it was never said to be of Redgres.
+    mapfile -t -O "${#UNINSTALL_NEEDED[@]}" UNINSTALL_NEEDED < <(LC_ALL=C sort -u <<<"${more}" | LC_ALL=C comm -12 - <(redgres_uninstall_brought "${root}"))
     names="$(grep -Fxv -f <(printf '%s\n' "${more}") <<<"${names}")"
   done
   [[ -z "${names}" ]] || mapfile -t UNINSTALL_PACKAGES <<<"${names}"
+}
+
+# Before the first of them goes: without PostgreSQL nobody could tell what an update of it
+# brought. Also for a run that is cut off.
+redgres_uninstall_keep_list() {
+  [[ "${#UNINSTALL_PACKAGES[@]}" -eq 0 ]] ||
+    (umask 077 && printf '%s\n' "${UNINSTALL_PACKAGES[@]}" >>"${STATE_ROOT}/packages-go") 2>/dev/null || true
 }
 
 # Removes exactly these, never one more. ARGS: PACKAGE...
@@ -3555,8 +3601,8 @@ step_programs() {
   elif [[ "${UNINSTALL_DOCKER}" != remove ]]; then
     rm -f "${STATE_ROOT}/docker-goes"
   fi
+  redgres_uninstall_keep_list
   if [[ "${#UNINSTALL_PACKAGES[@]}" -gt 0 ]]; then
-    (umask 077 && printf '%s\n' "${UNINSTALL_PACKAGES[@]}" >>"${STATE_ROOT}/packages-go")
     redgres_uninstall_remove_exactly "${UNINSTALL_PACKAGES[@]}" || true
   fi
   redgres_uninstall_clean_after_packages
@@ -3843,6 +3889,7 @@ else
   REDGRES_UNINSTALL_QUIESCE_GUARD=0
   redgres_uninstall_step 'Services and firewall' step_services || true
   redgres_uninstall_step 'Redis and the other containers' step_containers || true
+  redgres_uninstall_keep_list
   redgres_uninstall_step 'PostgreSQL' step_postgresql || true
   redgres_uninstall_step 'Programs' step_programs || true
   redgres_uninstall_step 'Files, accounts and settings' step_files || true
