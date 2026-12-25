@@ -686,8 +686,10 @@ func newComposedRedis(t *testing.T) *liveRedis {
 	return live
 }
 
+// compose has a name, because docker takes that of the folder otherwise, and two tests at
+// the same time would have the same one.
 func (l *liveRedis) compose(image string) string {
-	return "services:\n  redis:\n    image: " + image + "\n    container_name: " + l.container + "\n    restart: unless-stopped\n    network_mode: none\n    environment:\n      SKIP_FIX_PERMS: \"1\"\n" +
+	return "name: " + l.container + "\nservices:\n  redis:\n    image: " + image + "\n    container_name: " + l.container + "\n    restart: unless-stopped\n    network_mode: none\n    environment:\n      SKIP_FIX_PERMS: \"1\"\n" +
 		"    command: [\"redis-server\", \"" + redisConf + "\"]\n    volumes:\n      - " + l.container + "-data:/data\n      - " + l.container + "-conf:/usr/local/etc/redis:ro\n" +
 		"volumes:\n  " + l.container + "-data:\n    external: true\n  " + l.container + "-conf:\n    external: true\n"
 }

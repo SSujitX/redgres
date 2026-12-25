@@ -40,7 +40,7 @@ const (
 	filePassword = "correct horse battery"
 	liveState    = "/var/lib/redgres/redgres.sqlite"
 	newVaultKey  = "the key of the new server, which is another one\n"
-	oldOwnerName = "sujit"
+	oldOwnerName = "alice"
 )
 
 func everythingFolder(t *testing.T) string {
@@ -437,7 +437,13 @@ func (n *newServer) everythingBack(run backupwork.RestoreRun, order backupwork.O
 			t.Fatalf("%q is missing", d.Name)
 		}
 		same(t, "content of "+d.Name, withoutWords(n.content(d.Name)), withoutWords(n.old.Content[d.Name]))
-		same(t, "properties of "+d.Name, asText(plainOf(in.Databases[i])), asText(ofAProject(plainOf(d))))
+		here, there := plainOf(in.Databases[i]), ofAProject(plainOf(d))
+		if in.PostgreSQL/10000 != n.old.Inventory.PostgreSQL/10000 { // each has its own versions of them
+			for i := range min(len(here.Extensions), len(there.Extensions)) {
+				here.Extensions[i].Version, there.Extensions[i].Version = "", ""
+			}
+		}
+		same(t, "properties of "+d.Name, asText(here), asText(there))
 		for role, password := range n.old.Logins[d.Name] {
 			if got, err := n.as(role, password, d.Name, "6432", `SELECT current_user`); err != nil || got != role {
 				t.Errorf("%s in %s through PgBouncer: %q %v", role, d.Name, got, err)
