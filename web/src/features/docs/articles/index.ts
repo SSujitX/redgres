@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 import type { DocArticleId } from "../catalog";
 import { ApiAssistants, ApiKeys, ApiScripts } from "./api";
+import { Backups, MoveServer, OpenBackupFile, Restore, RestoreByHand } from "./backups";
 import {
   AllCommands,
   Troubleshooting,
@@ -21,14 +22,12 @@ import {
 } from "./redis";
 import {
   Audit,
-  Backups,
   DiskSpace,
   ExpertTools,
   FilesSettings,
   FirewallPorts,
   LiveStats,
   Logs,
-  Restore,
   ServerHealth,
   Services,
   Terminal,
@@ -63,6 +62,9 @@ export const articleBodies: Record<DocArticleId, ComponentType> = {
   services: Services,
   backups: Backups,
   restore: Restore,
+  "move-server": MoveServer,
+  "open-backup-file": OpenBackupFile,
+  "restore-by-hand": RestoreByHand,
   updates: Updates,
   "files-settings": FilesSettings,
   "firewall-ports": FirewallPorts,

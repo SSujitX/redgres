@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
-import { backup, backupRun, backups, backupsNow, keptCopy, keptDatabase, keptRedis, longName, mockBackups, nightRun, restored, restoreRun } from "./backups-data";
-import { test, expect } from "./e2e-fixtures";
+import { backup, backupRun, backups, backupsNow, keptCopy, keptDatabase, keptRedis, longName, mockBackups, movedServer, nightRun, restored, restoreRun } from "./backups-data";
+import { expect, interceptShellAPIs, test } from "./e2e-fixtures";
 
 const sizes = [
   { width: 360, height: 800 },
@@ -429,4 +429,32 @@ test("the marks have shapes of their own when the system draws the colours", asy
     });
   const shapes = [await shape(".backup-facts > .backup-bad"), await shape(".backup-facts > .backup-old")];
   expect(new Set(shapes).size).toBe(2);
+});
+
+test("Overview says what is left to do after a restore of a server, until it is closed in this browser", async ({ page }) => {
+  await page.clock.setFixedTime(new Date(backupsNow));
+  await interceptShellAPIs(page);
+  const databases = movedServer.databases.map((one) => (one.name === "crm" ? { ...one, failed: "extension_missing", detail: "postgis" } : one));
+  // A database was restored after it, which takes nothing from the panel.
+  await mockBackups(page, { moved: { ...movedServer, databases }, restore: restored });
+  await page.goto("/");
+  const panel = page.getByRole("region", { name: /Restored from the backup of today/ });
+  await expect(panel).toContainText("crm. It needs the extension postgis.");
+  await expect(panel.locator(".command-line")).toHaveText("sudo /opt/redgres/current/redgres restore --only=crm");
+  for (const [width, height] of [[360, 800], [768, 1024], [1280, 800], [1600, 1000]]) {
+    await page.setViewportSize({ width, height });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${width}px`).toBeLessThanOrEqual(0);
+  }
+
+  await panel.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
+  await page.goBack();
+  await panel.getByRole("button", { name: "Done" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(panel).toHaveCount(0);
+  await expect(page.getByRole("main")).toBeFocused();
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  await expect(panel).toHaveCount(0);
 });

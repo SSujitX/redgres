@@ -21,9 +21,9 @@ const saveRedisPasswordSQL = `INSERT INTO public.redis_credentials (username, en
 
 const deleteRedisPasswordSQL = `DELETE FROM public.redis_credentials WHERE username = $1`
 
-// createRedisPasswordsSQL is what the installer does since 1.4. A vault from before gets
+// CreateRedisPasswordsSQL is what the installer does since 1.4. A vault from before gets
 // the table with the first password. The vault itself is never made here.
-const createRedisPasswordsSQL = `CREATE TABLE IF NOT EXISTS public.redis_credentials (
+const CreateRedisPasswordsSQL = `CREATE TABLE IF NOT EXISTS public.redis_credentials (
   username text PRIMARY KEY,
   encrypted_password text NOT NULL,
   updated_at timestamptz NOT NULL DEFAULT now()
@@ -86,7 +86,7 @@ func (c PoolCatalog) SaveRedisPassword(ctx context.Context, username, encrypted 
 	defer closeVault()
 	_, err = conn.Exec(vctx, saveRedisPasswordSQL, username, encrypted)
 	if tableMissing(err) {
-		if _, err = conn.Exec(vctx, createRedisPasswordsSQL); err == nil {
+		if _, err = conn.Exec(vctx, CreateRedisPasswordsSQL); err == nil {
 			_, err = conn.Exec(vctx, saveRedisPasswordSQL, username, encrypted)
 		}
 	}

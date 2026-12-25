@@ -243,6 +243,13 @@ func TestMain(m *testing.M) {
 		os.Stderr.WriteString(RunSandbox(os.Args[3:]).Error())
 		os.Exit(1)
 	}
+	if len(os.Args) == 3 && os.Args[1] == "backup" && os.Args[2] == "state" {
+		if err := RunState(os.Stdin, os.Stdout); err != nil {
+			os.Stderr.WriteString(err.Error())
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
 	os.Exit(m.Run())
 }
 

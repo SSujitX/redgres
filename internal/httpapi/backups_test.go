@@ -100,6 +100,7 @@ func newBackupsFixture(t *testing.T) *backupsFixture {
 		unitFiles:     []string{unitFile},
 		backupRequest: filepath.Join(state, "backup.request"), restoreRequest: filepath.Join(state, "restore.request"), stop: filepath.Join(state, "backup.stop"),
 		backupRun: filepath.Join(root, "backup.json"), restoreRun: filepath.Join(root, "restore.json"), kept: filepath.Join(root, "kept.json"), deleted: filepath.Join(root, "deleted.json"),
+		moved:  filepath.Join(root, "moved.json"),
 		opened: filepath.Join(state, "opened"), incoming: filepath.Join(state, "incoming"),
 		boot: func() (string, time.Time) { return thisBoot, time.Now().Add(-24 * time.Hour) },
 		job:  func(unit string) (bool, bool) { return f.runs[unit].Load(), true },
@@ -480,7 +481,7 @@ func TestBackupsSayWhyThereAreNone(t *testing.T) {
 	if body := f.list(); body.Available || body.Problem != problemJobMissing || len(body.Backups) != 1 {
 		t.Errorf("without the jobs: %+v", body)
 	}
-	f.refused(f.call(http.MethodPost, backupsPath+"/run", "{}"), http.StatusServiceUnavailable, CodeDependencyUnavailable, "")
+	f.refused(f.call(http.MethodPost, backupsPath+"/run", "{}"), http.StatusServiceUnavailable, CodeDependencyUnavailable, problemJobMissing)
 	f.srv.cfg.BackupCatalogDir = ""
 	if body := f.list(); body.Available || body.Problem != problemOff || len(body.Backups) != 0 || body.Backups == nil {
 		t.Errorf("without a catalog: %+v", body)
@@ -489,7 +490,7 @@ func TestBackupsSayWhyThereAreNone(t *testing.T) {
 	if body := f.list(); body.Available || body.Problem != problemAppOnly {
 		t.Errorf("with PostgreSQL elsewhere: %+v", body)
 	}
-	f.refused(f.post("/"+setA+"/delete", ""), http.StatusServiceUnavailable, CodeDependencyUnavailable, "")
+	f.refused(f.post("/"+setA+"/delete", ""), http.StatusServiceUnavailable, CodeDependencyUnavailable, problemAppOnly)
 }
 
 // The job goes on when one database does not restore, and its evidence speaks for the
@@ -880,6 +881,33 @@ func TestRestoreAsksTheJobAndTellsHowItWent(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 	f.noSecrets(ownerPassword)
+}
+
+func TestHowEverythingCameHereOutlivesTheNextRestore(t *testing.T) {
+	f := newBackupsFixture(t)
+	if f.list().Moved != nil {
+		t.Fatal("nothing came here")
+	}
+	came := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Second)
+	f.say(f.srv.backups.host.moved, backupwork.Moved{Backup: setC, BackupAt: came.Add(-time.Hour), EndedAt: came, FilesUntil: came.Add(backupwork.EverythingLife),
+		Databases: []backupwork.Outcome{{Name: "billing", NewPassword: true}, {Name: "crm", Failed: backupwork.FailedExtension, Detail: strings.Repeat("v", 300)}, {Name: "storefront", Failed: backupwork.FailedExtension, Detail: "vector", NewPassword: true}},
+		LeftOut:   []backupwork.Left{{Kind: "EVENT TRIGGER", Name: "audit_ddl", Database: "billing"}}, LeftCount: 51})
+	ended := time.Now().UTC()
+	f.say(f.srv.backups.host.restoreRun, backupwork.RestoreRun{Request: backupwork.Request{ID: runA, Action: backupwork.Restore, Backup: setC, What: backupwork.WhatEverything},
+		StartedAt: ended.Add(-time.Minute), EndedAt: &ended, Failed: backupwork.FailedNoSpace, BootID: thisBoot})
+	moved := f.list().Moved
+	if moved == nil || moved.BackupID != setC || !moved.EndedAt.Equal(came) || !moved.BackupAt.Equal(came.Add(-time.Hour)) || !moved.FilesUntil.Equal(came.Add(24*time.Hour)) || moved.LeftCount != 51 || len(moved.LeftOut) != 1 {
+		t.Fatalf("%+v", moved)
+	}
+	want := []restoredDatabase{{Name: "billing", NewPassword: true}, {Name: "crm", Failed: backupwork.FailedExtension, Detail: strings.Repeat("v", 200)},
+		{Name: "storefront", NewPassword: true}} // it is here by now
+	if !slices.Equal(moved.Databases, want) {
+		t.Fatalf("%+v", moved.Databases)
+	}
+	f.write(f.srv.backups.host.moved, "{")
+	if f.list().Moved != nil || !strings.Contains(f.log.String(), "moved") {
+		t.Fatal("a broken record")
+	}
 }
 
 func TestRestoreRefusesWhatCannotWork(t *testing.T) {

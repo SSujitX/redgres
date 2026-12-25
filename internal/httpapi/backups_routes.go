@@ -43,6 +43,7 @@ type backupsBody struct {
 	UsualSeconds int             `json:"usual_seconds"`
 	WaitSeconds  int             `json:"wait_seconds"`
 	Restore      *restoreJobBody `json:"restore"`
+	Moved        *movedBody      `json:"moved"`
 	File         *incomingBody   `json:"file"`
 	Backups      []backupItem    `json:"backups"`
 	Deleted      []deletedItem   `json:"deleted"`
@@ -100,9 +101,28 @@ type restoreJobBody struct {
 }
 
 type restoredDatabase struct {
-	Name   string `json:"name"`
-	Failed string `json:"failed"`
-	Detail string `json:"detail"`
+	Name        string `json:"name"`
+	Failed      string `json:"failed"`
+	Detail      string `json:"detail"`
+	NewPassword bool   `json:"new_password"`
+}
+
+func restoredDatabases(outcomes []backupwork.Outcome) []restoredDatabase {
+	databases := make([]restoredDatabase, 0, len(outcomes))
+	for _, one := range outcomes {
+		databases = append(databases, restoredDatabase{Name: one.Name, Failed: one.Failed, Detail: shortText(one.Detail), NewPassword: one.NewPassword})
+	}
+	return databases
+}
+
+type movedBody struct {
+	BackupID   string             `json:"backup_id"`
+	BackupAt   *time.Time         `json:"backup_at"`
+	EndedAt    time.Time          `json:"ended_at"`
+	FilesUntil time.Time          `json:"files_until"`
+	Databases  []restoredDatabase `json:"databases"`
+	LeftOut    []backupwork.Left  `json:"left_out"`
+	LeftCount  int                `json:"left_count"`
 }
 
 type backupItem struct {
@@ -240,6 +260,7 @@ func (s *Server) handleBackups(w http.ResponseWriter, r *http.Request) {
 	list := s.storedBackups(run.backup, run.last.busy(), now)
 	kept := s.keptList()
 	live, policy, copies := s.liveProjects(r.Context()), postgresadmin.NewPolicy(s.cfg), copiesOf(list, now)
+	body.Moved = s.movedHere(live)
 	if live != nil {
 		needed := restoreVersions[live.Version/10000]
 		body.Postgres = &backupPostgres{Version: versionText(live.Version), Ready: needed != 0 && live.Version >= needed, Needed: versionText(needed)}
@@ -350,9 +371,7 @@ func restoreJobOf(view jobView) *restoreJobBody {
 			at := of.BackupAt.UTC()
 			body.BackupAt = &at
 		}
-		for _, one := range of.Databases {
-			body.Databases = append(body.Databases, restoredDatabase{Name: one.Name, Failed: one.Failed, Detail: shortText(one.Detail)})
-		}
+		body.Databases = restoredDatabases(of.Databases)
 		if run.running {
 			body.Step, body.Done, body.Total, body.CanStop = of.Step, of.Done, of.Total, of.CanStop
 		}
@@ -361,6 +380,32 @@ func restoreJobOf(view jobView) *restoreJobBody {
 	body.KeptID, body.BackupID = request.Kept, request.Backup
 	if request.Action == backupwork.Forget {
 		body.Action = "delete"
+	}
+	return body
+}
+
+// movedHere says how everything of another server came here, or returns nil when
+// nothing did. A database that was missing then can be here by now, whoever made it.
+func (s *Server) movedHere(live *postgresadmin.Projects) *movedBody {
+	moved, _, err := readCareFile[backupwork.Moved](s.backups.host.moved, maxRunFile)
+	if err != nil {
+		s.noteBackupFailure("moved", err)
+	}
+	if moved == nil || !backupwork.ValidID(moved.Backup) {
+		return nil
+	}
+	body := &movedBody{BackupID: moved.Backup, EndedAt: moved.EndedAt.UTC(), FilesUntil: moved.FilesUntil.UTC(),
+		Databases: restoredDatabases(moved.Databases), LeftOut: orEmpty(moved.LeftOut), LeftCount: moved.LeftCount}
+	if !moved.BackupAt.IsZero() {
+		at := moved.BackupAt.UTC()
+		body.BackupAt = &at
+	}
+	if live != nil {
+		for i, one := range body.Databases {
+			if _, there := live.Databases[one.Name]; there {
+				body.Databases[i].Failed, body.Databases[i].Detail = "", ""
+			}
+		}
 	}
 	return body
 }

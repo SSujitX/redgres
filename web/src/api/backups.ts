@@ -29,7 +29,8 @@ export type RestoreWay = "beside" | "replace" | "back";
 export type RestoreRun = {
   id: string;
   action: RestoreAction;
-  what: RestoreWhat;
+  /** `everything` is what root started with a backup file of another server. */
+  what: RestoreWhat | "everything";
   way: string;
   database: string;
   kept_id: string;
@@ -54,8 +55,22 @@ export type RestoreRun = {
   keys: number;
   new_password: boolean;
   /** At most 50 of what needs more rights than a project has. `left_count` is all of it. */
-  left_out: { kind: string; name: string }[];
+  left_out: { kind: string; name: string; database?: string }[];
   left_count: number;
+  /** How each came back, in a restore of everything. */
+  databases: RestoredDatabase[];
+};
+
+/** `failed` is a code of a restore, and empty when the database is back. */
+export type RestoredDatabase = { name: string; failed: string; detail: string; new_password: boolean };
+
+/** How everything of another server came here, over all restores from its file. */
+export type Moved = Pick<RestoreRun, "backup_id" | "backup_at" | "left_out" | "left_count"> & {
+  ended_at: string;
+  /** So long the opened files stay, and single databases can be added from them. */
+  files_until: string;
+  /** `failed` is empty as well for one that is here by now. */
+  databases: RestoredDatabase[];
 };
 
 export type BackupFile = {
@@ -127,6 +142,7 @@ export type Backups = {
   /** By the clock of this browser: from when on another one can be made by hand. 0 when it need not wait. */
   nextFrom: number;
   restore: RestoreRun | null;
+  moved: Moved | null;
   file: BackupFile | null;
   backups: Backup[];
   deleted: DeletedDatabase[];

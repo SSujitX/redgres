@@ -113,8 +113,88 @@ html:has(.login-page) {
 }
 
 /* A heading that takes the focus because the form went away is read, not used. */
-.login-panel-heading:focus {
+.login-panel-heading:focus,
+.restore-steps > .step:focus {
   outline: none;
+}
+
+/* The word between the two ways, on a line that it interrupts. */
+.login-or {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.login-or::before,
+.login-or::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--line);
+}
+
+/* --------------------------------------------- Restore of another server */
+
+.restore-steps {
+  margin-top: var(--space-6);
+}
+
+/* The steps grow and shrink by themselves, and the heading stays where it is. About as high as the form before. */
+.login-panel:has(> .restore-steps) {
+  align-self: start;
+  padding-top: 9vh;
+}
+
+.restore-steps .step-body > :not(.step-head) {
+  margin-top: var(--space-3);
+}
+
+.restore-steps .step-body > .step-head + p:not(.form-error) {
+  margin-top: 2px;
+}
+
+.restore-steps .step-body > .step-head + .form-error {
+  margin-top: 6px;
+}
+
+.restore-steps .step-body > p {
+  color: var(--ink-soft);
+}
+
+.restore-steps .share-bar {
+  height: 6px;
+  border-radius: 3px;
+}
+
+.restore-steps .share-bar > span {
+  background: var(--ink);
+  transition: width var(--motion-base) linear;
+}
+
+.restore-steps .step-body > .restore-count {
+  margin-top: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.restore-doing {
+  display: flex;
+  gap: var(--space-2);
+}
+
+/* As tall as a line, so it stands beside the first one. */
+.restore-doing > .ui-icon {
+  flex: none;
+  height: 1lh;
+  color: var(--muted);
+}
+
+.login-panel > .restore-back {
+  margin-top: var(--space-2);
+}
+
+.muted-copy + .restore-back {
+  margin-top: var(--space-5);
 }
 
 .login-art {
@@ -224,5 +304,10 @@ html:has(.login-page) {
   .login-panel {
     align-self: start;
     padding-top: 9vh;
+  }
+
+  /* The path of the program then stays in one piece on a narrow phone. */
+  .restore-steps .command-line {
+    padding-inline: 7px;
   }
 }

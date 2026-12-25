@@ -326,8 +326,8 @@ export function RedisRestart() {
       <H2>Keep nothing only in Redis</H2>
       <p>
         The nightly backup holds Redis as well, but it is up to a day old. Keep what you cannot lose in PostgreSQL. See{" "}
-        <DocLink to="restore" at="Restore Redis">
-          Restore Redis
+        <DocLink to="restore" at="Redis">
+          Bring back a database
         </DocLink>{" "}
         for the way back.
       </p>

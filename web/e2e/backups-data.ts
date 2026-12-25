@@ -1,6 +1,6 @@
 /** Answers of GET /api/v1/backups for the tests, as docs/API.md describes them. All of it is seen at one moment. */
 import type { Page } from "@playwright/test";
-import type { Backup, BackupRun, Backups, Kept, RestoreRun } from "../src/api/backups";
+import type { Backup, BackupRun, Backups, Kept, Moved, RestoreRun } from "../src/api/backups";
 
 export const backupsNow = "2026-12-25T14:11:00Z";
 
@@ -157,6 +157,7 @@ export const restoreRun: RestoreRun = {
   new_password: false,
   left_out: [],
   left_count: 0,
+  databases: [],
 };
 
 /** The same, five minutes ago and through. */
@@ -170,6 +171,31 @@ export const restored: RestoreRun = {
   kept_name: keptDatabase.name,
 };
 
+/** What root brought back from a file of another server. */
+export const everythingRestored: RestoreRun = {
+  ...restored,
+  id: id(41),
+  what: "everything",
+  way: "",
+  database: "",
+  name: "",
+  kept_name: "",
+  backup_id: id(9),
+  backup_at: "2026-12-25T13:05:00Z",
+  databases: Object.keys(sizes).map((name) => ({ name, failed: "", detail: "", new_password: false })),
+};
+
+/** The same as it stays, whatever is restored after it. */
+export const movedServer: Moved = {
+  backup_id: everythingRestored.backup_id,
+  backup_at: everythingRestored.backup_at,
+  ended_at: everythingRestored.ended_at ?? "",
+  files_until: "2026-12-26T14:05:03Z",
+  databases: everythingRestored.databases,
+  left_out: [],
+  left_count: 0,
+};
+
 export const calmBackups = {
   available: true,
   problem: "" as Backups["problem"],
@@ -178,6 +204,7 @@ export const calmBackups = {
   usual_seconds: 365,
   wait_seconds: 0,
   restore: null as RestoreRun | null,
+  moved: null as Moved | null,
   file: null as object | null,
   backups,
   deleted: [{ name: "shop_old", backup_id: id(5), at: "2026-12-22T02:44:01Z", until: "2027-01-21T02:44:01Z" }],

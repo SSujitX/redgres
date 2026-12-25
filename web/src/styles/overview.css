@@ -2,6 +2,66 @@
   margin-bottom: var(--space-5);
 }
 
+/* After a restore of another server, until the owner closes it. */
+
+.restored-server > h2 {
+  font-family: var(--font-ui);
+  font-size: var(--text-base);
+  --leading: 1.52;
+  letter-spacing: normal;
+}
+
+.restored-server > h2 > .ui-icon {
+  color: var(--success-mark);
+}
+
+.restored-partly > h2 > .ui-icon {
+  color: var(--warning-mark);
+}
+
+.restored-server :is(ul, ol) {
+  max-width: 76ch;
+  margin-block: 2px 0;
+  color: var(--ink-soft);
+}
+
+.restored-server > ol {
+  display: grid;
+  gap: 2px;
+  padding-left: 18px;
+}
+
+.restored-server ::marker {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.restored-server > .care-run-step {
+  margin-top: var(--space-3);
+}
+
+.restored-server > .text-button {
+  margin-top: var(--space-4);
+}
+
+.restored-away {
+  margin-top: var(--space-3);
+  color: var(--ink-soft);
+}
+
+.restored-away > ul {
+  padding: 0;
+  list-style: none;
+}
+
+.restored-away > :is(ul + p, .copy-command) {
+  margin-top: var(--space-2);
+}
+
+.restored-away .command-line {
+  background: var(--surface);
+}
+
 /* The wiring: the hub-and-nodes graph of the Redgres mark, drawn from live checks. */
 
 .wiring {

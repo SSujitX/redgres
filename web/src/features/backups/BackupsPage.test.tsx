@@ -7,6 +7,7 @@ import {
   backupsNow,
   calmBackups,
   databaseList,
+  everythingRestored,
   keptCopy,
   keptDatabase,
   keptRedis,
@@ -15,6 +16,8 @@ import {
   restored,
   restoreRun,
 } from "../../../e2e/backups-data";
+import { lookupDoc } from "../docs/catalog";
+import { headingPlace } from "../docs/places";
 import BackupsPage from "./BackupsPage";
 import { fileSender } from "./fileSender";
 import { fileTaker } from "./fileTaker";
@@ -27,7 +30,7 @@ let sent: Sent[];
 let asked: string[];
 let offHost: object;
 let audit: { id: number; action: string; outcome: string; target?: string; request_id?: string }[] | null;
-let oldest: string | null;
+let installed: string | undefined;
 let connection: { protocol: string; hostname: string };
 const id = "7".repeat(32);
 const go = { onNavigate: vi.fn(), onOpenUpdates: vi.fn(), onSelectArticle: vi.fn(), onSelectDatabase: vi.fn() };
@@ -41,7 +44,7 @@ beforeEach(() => {
   asked = [];
   offHost = {};
   audit = [{ id: 7, action: "owner.login", outcome: "success" }];
-  oldest = null;
+  installed = undefined;
   connection = { protocol: "https:", hostname: "console.example.com" };
   answer = () => Response.json({ id }, { status: 202 });
   vi.stubGlobal("location", { ...window.location, ...connection });
@@ -56,7 +59,7 @@ beforeEach(() => {
       return audit ? Response.json({ events: audit }) : new Response("", { status: 502 });
     }
     if (url.endsWith("/api/v1/storage")) {
-      return Response.json({ audit: { oldest_at: oldest } });
+      return Response.json({ audit: { oldest_at: "2026-02-03T08:15:00Z" }, installed_at: installed });
     }
     if (url.endsWith("/api/v1/backup")) {
       return Response.json({ configured: true, off_host: offHost });
@@ -106,6 +109,18 @@ const refusal = (error: object, status = 409) => () => Response.json({ error }, 
 const fact = (name: string) => text(screen.getByText(name, { selector: "dt" }).parentElement as HTMLElement);
 
 /* ---------------------------------------------------------- What it shows */
+
+it("leads to the articles that have the way on, at headings that are there", async () => {
+  body = { ...calmBackups, restore: { ...restored, way: "beside", name: "storefront_from_20261225", kept_name: "" } };
+  await open();
+  press("How it works");
+  expect(go.onSelectArticle).toHaveBeenLastCalledWith("move-server");
+  expect(lookupDoc("move-server")).toBeDefined();
+  press("How to take them back");
+  const heading = "Take back only some rows";
+  expect(go.onSelectArticle).toHaveBeenLastCalledWith("restore", headingPlace(heading));
+  expect(lookupDoc("restore")?.headings).toContain(heading);
+});
 
 it("answers the three questions, and lists every backup with what can be done", async () => {
   await open();
@@ -219,13 +234,13 @@ it("says that the first backup is being made", async () => {
   expect(screen.getByText("There is no backup yet. The first one is being made.")).toBeInTheDocument();
 });
 
-it.each<[string, string | null, boolean]>([
-  ["a new server", ago(35 * 60), false],
-  ["a server that nobody knows the age of", null, false],
+it.each<[string, string | undefined, boolean]>([
+  ["a new server, also with the audit log of an old one", ago(35 * 60), false],
+  ["a server that nobody knows the age of", undefined, false],
   ["a server that is two days old", ago(48 * 60), true],
 ])("does not promise a backup for tonight for ever: %s", async (_, at, late) => {
   body = noBackups;
-  oldest = at;
+  installed = at;
   await open();
   expect(screen.queryByText(/No backup was ever made/) !== null).toBe(late);
   expect(screen.queryByText(/The first one runs tonight, or make one now/) === null).toBe(late);
@@ -511,6 +526,7 @@ it.each<[string, object, string]>([
   ["a deleted one", { way: "back", database: "shop_old", name: "shop_old", kept_name: "" }, "shop_old is here as it was today, 02:41 UTC.Its user and password are those of the backup."],
   ["a new password", { new_password: true }, "It has a new password, which your application needs."],
   ["things without rights", { left_out: [{ kind: "EVENT TRIGGER", name: "audit_ddl" }], left_count: 1 }, "1 thing needs full rights and was not restored: event trigger audit_ddl."],
+  ["rights and a user of Redis", { left_out: [{ kind: "ACL", name: "SCHEMA audit" }, { kind: "DEFAULT ACL", name: "TABLES for ops" }, { kind: "REDIS USER", name: "worker" }], left_count: 3 }, "3 things need full rights and were not restored: rights on SCHEMA audit, default rights on TABLES for ops, Redis user worker."],
   ["Redis", { what: "redis", database: "", name: "", keys: 48_210 }, "Redis is back as it was today, 02:41 UTC: 48,210 keys."],
   ["an undo", { action: "exchange", way: "", kept_name: keptCopy.name, database: "crm", name: "crm" }, "crm is again what it was before the restore."],
   ["a deletion", { action: "delete", way: "" }, "The kept database is deleted."],
@@ -899,4 +915,28 @@ it("does not ask for a file again that is on the server and only had no room", a
   press("Open it");
   expect(within(dialog()).queryByLabelText("File")).toBeNull();
   expect(dialog()).toHaveTextContent("is on the server already and does not have to be sent again.");
+});
+
+/* --------------------------------------- A server that came out of a file */
+
+it("shows a restore that root started with a file, which nobody can stop from here", async () => {
+  body.restore = { ...everythingRestored, running: true, ended_at: null, step: "databases", done: 4, total: 12, databases: [] };
+  await open();
+  const panel = screen.getByRole("region", { name: "What the server does now" });
+  expect(text(panel)).toContain("Restoring from a backup file");
+  expect(text(panel)).toContain("Restoring, 5 of 12 databases.");
+  expect(within(panel).queryByRole("button")).toBeNull();
+  body.restore = everythingRestored;
+  await settle(2_000);
+  expect(screen.getByText("12 databases came back from the backup file.")).toBeInTheDocument();
+});
+
+it.each([
+  [{ databases: everythingRestored.databases.map((one) => (one.name === "crm" ? { ...one, failed: "extension_missing" } : one)) }, "11 databases came back from the backup file.crm did not. Overview says why."],
+  [{ failed: "stopped" }, "The restore was stopped on the server.The window on the server says what became of it."],
+  [{ failed: "redis_failed" }, "The restore from the backup file did not work.The window on the server says what became of it."],
+])("says how a restore from a file ended (%#)", async (more, says) => {
+  body.restore = { ...everythingRestored, ...more };
+  await open();
+  expect(text(screen.getByRole("region", { name: "What happened last" }))).toContain(says);
 });

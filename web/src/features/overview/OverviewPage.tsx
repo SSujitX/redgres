@@ -6,7 +6,7 @@ import { loadMessage } from "../../api/client";
 import type { StatusComponent } from "../../api/status";
 import type { ToolLinks } from "../../api/auth";
 import { isPrivateConnection } from "../../connection";
-import type { SectionId } from "../../nav";
+import type { SectionId, SettingsPart } from "../../nav";
 import { RedgresMark } from "../../components/BrandLogo";
 import Icon from "../../components/icons";
 import LoadProblem from "../../components/LoadProblem";
@@ -14,6 +14,7 @@ import RecentAudit, { RecentAuditSkeleton } from "../../components/RecentAudit";
 import { ServiceMarkIcon } from "../../components/ServiceRow";
 import { indexById, presentation, SERVICES, StateText, type Tone } from "../../components/serviceStatus";
 import BackupLine from "../backups/BackupLine";
+import RestoredServer from "../backups/RestoredServer";
 import ServerLine from "../server/ServerLine";
 import ExpertToolsSection from "../system/ExpertToolsSection";
 import {
@@ -44,6 +45,7 @@ export default function OverviewPage({
   csrf = "",
   toolLinks = {},
   onNavigate,
+  onOpenSettings = () => {},
   statusComponents = null,
   statusError = "",
   statusLoading = true,
@@ -52,6 +54,7 @@ export default function OverviewPage({
   csrf?: string;
   toolLinks?: ToolLinks;
   onNavigate?: (section: SectionId) => void;
+  onOpenSettings?: (part: SettingsPart) => void;
   statusComponents?: StatusComponent[] | null;
   statusError?: string;
   statusLoading?: boolean;
@@ -209,6 +212,7 @@ export default function OverviewPage({
         </p>
       ) : null}
       {statusError ? <LoadProblem text={statusError} onRetry={refresh} /> : null}
+      {onNavigate ? <RestoredServer asked={serverAsked} onNavigate={onNavigate} onOpenSettings={onOpenSettings} /> : null}
       {onNavigate ? <BackupLine asked={serverAsked} onNavigate={onNavigate} /> : null}
       {waiting ? (
         <p className="visually-hidden" role="status">

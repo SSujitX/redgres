@@ -75,8 +75,8 @@ func (s *Server) writeRefused(w http.ResponseWriter, r *http.Request, reason str
 // backupsReady answers the request and returns false when there is nothing here
 // that could do it. Without the jobs the backups that are there can still be used.
 func (s *Server) backupsReady(w http.ResponseWriter, r *http.Request, needJobs bool) bool {
-	message := ""
-	switch s.backupProblem() {
+	message, problem := "", s.backupProblem()
+	switch problem {
 	case problemAppOnly:
 		message = backupsAppOnly
 	case problemOff:
@@ -87,7 +87,7 @@ func (s *Server) backupsReady(w http.ResponseWriter, r *http.Request, needJobs b
 		}
 	}
 	if message != "" {
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, message)
+		s.writeErrorFields(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, message, map[string]string{"reason": problem})
 	}
 	return message == ""
 }

@@ -317,12 +317,17 @@ const MaxLeft = 50
 type Left struct {
 	Kind string `json:"kind"` // as pg_restore names it, such as EVENT TRIGGER
 	Name string `json:"name"`
+	// Database is where it was, in a restore of everything.
+	Database string `json:"database,omitempty"`
 }
 
 type Outcome struct {
 	Name   string `json:"name"`
 	Failed string `json:"failed,omitempty"` // a Failed constant; empty when it is back
 	Detail string `json:"detail,omitempty"`
+	// NewPassword says that its login has another password than in the backup: the saved
+	// one could not be read, or the login was here before.
+	NewPassword bool `json:"new_password,omitempty"`
 }
 
 // State of what is kept.

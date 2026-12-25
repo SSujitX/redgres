@@ -6,8 +6,8 @@ import { countOf, formatCount } from "../../text/formatCount";
 import { headingPlace } from "../docs/places";
 import RunningPanel from "../server/RunningPanel";
 import { duration, plainSize } from "../server/words";
-import { Ended, Name, Said, WayButton, type Go } from "./BackupParts";
-import { backupEnd, backupStep, contentsOf, momentIn, restoreReason, restoreStep } from "./backupText";
+import { Ended, Name, Names, Said, WayButton, type Go } from "./BackupParts";
+import { backupEnd, backupStep, contentsOf, everythingStep, momentIn, restoreReason, restoreStep } from "./backupText";
 import type { Taking } from "./fileTaker";
 import { runs } from "./useBackups";
 
@@ -95,6 +95,9 @@ export function RestoreRunPanel({
   /** What the server says about the backup that a restore may wait for, and about what is kept. */
   now: Pick<Backups, "backup" | "kept">;
 }) {
+  if (run.what === "everything") {
+    return <EverythingPanel run={run} silentSince={silentSince} />;
+  }
   const redis = run.what === "redis";
   const subject = redis ? "Redis" : <Name value={run.database || run.name} />;
   if (runs(run)) {
@@ -146,7 +149,7 @@ export function RestoreRunPanel({
         <LeftOut run={run} />
         <p className="care-run-step">
           Only some rows are missing?{" "}
-          <button type="button" className="link-button" onClick={() => go.onSelectArticle("restore", headingPlace("Restore one database"))}>
+          <button type="button" className="link-button" onClick={() => go.onSelectArticle("restore", headingPlace("Take back only some rows"))}>
             How to take them back
           </button>
         </p>
@@ -180,6 +183,36 @@ export function RestoreRunPanel({
           "Look at your application now. The database from before is kept below, with the way to undo this."
         )}
       </p>
+    </Ended>
+  );
+}
+
+/** Root restores a file from a terminal, so its window has the reasons and the way on. */
+function EverythingPanel({ run, silentSince }: { run: RestoreRun; silentSince: number }) {
+  if (runs(run)) {
+    return (
+      <RunningPanel title="Restoring from a backup file" step={everythingStep(run)} startedAt={run.started_at} silentSince={silentSince}>
+        <p className="care-run-step">It was started on the server and goes on there. You can close this page.</p>
+      </RunningPanel>
+    );
+  }
+  const ended = { startedAt: run.started_at, endedAt: run.ended_at };
+  if (run.failed) {
+    return (
+      <Ended kind={run.failed === "stopped" ? "stopped" : "failed"} title={run.failed === "stopped" ? "The restore was stopped on the server." : "The restore from the backup file did not work."} {...ended}>
+        <p className="care-run-step">The window on the server says what became of it.</p>
+      </Ended>
+    );
+  }
+  const away = run.databases.filter(({ failed }) => failed !== "").map(({ name }) => name);
+  return (
+    <Ended kind={away.length > 0 ? "partly" : "done"} title={`${countOf(run.databases.length - away.length, "database")} came back from the backup file.`} {...ended}>
+      {away.length > 0 ? (
+        <p className="care-run-step">
+          <Names values={away} /> did not. Overview says why.
+        </p>
+      ) : null}
+      <LeftOut run={run} />
     </Ended>
   );
 }
@@ -237,8 +270,11 @@ function FailedRestore({ run, subject, go }: { run: RestoreRun; subject: ReactNo
 
 const shortList = 3;
 
+/** PostgreSQL writes its kinds in capitals. These are not clear, or not right, in small letters. */
+const kindWords: Record<string, string> = { ACL: "rights on", "DEFAULT ACL": "default rights on", "REDIS USER": "Redis user" };
+
 /** What needs more rights than a project has, and is therefore not in the restored database. */
-function LeftOut({ run: { left_out: things, left_count: count } }: { run: RestoreRun }) {
+export function LeftOut({ run: { left_out: things, left_count: count } }: { run: Pick<RestoreRun, "left_out" | "left_count"> }) {
   const [all, setAll] = useState(false);
   if (count === 0) {
     return null;
@@ -247,10 +283,16 @@ function LeftOut({ run: { left_out: things, left_count: count } }: { run: Restor
   return (
     <p className="care-run-step">
       {countOf(count, "thing")} {count === 1 ? "needs" : "need"} full rights and {count === 1 ? "was" : "were"} not restored:{" "}
-      {shown.map(({ kind, name }, index) => (
-        <span key={`${kind} ${name}`}>
+      {shown.map(({ kind, name, database }, index) => (
+        <span key={`${kind} ${name} ${database ?? ""}`}>
           {index > 0 ? ", " : ""}
-          {displayText(kind.toLowerCase())} <Name value={name} />
+          {kindWords[kind] ?? displayText(kind.toLowerCase())} <Name value={name} />
+          {database ? (
+            <>
+              {" in "}
+              <Name value={database} />
+            </>
+          ) : null}
         </span>
       ))}
       {all && count > things.length ? ` and ${formatCount(count - things.length)} more` : ""}

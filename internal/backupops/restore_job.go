@@ -68,6 +68,7 @@ type restoreJob struct {
 	kept    []backupwork.Kept
 	held    heldList
 	left    []leftover
+	all     *everything // while a restore of everything runs
 	// lastStop ends the time in which the owner can stop the run.
 	lastStop func() error
 }
@@ -146,6 +147,9 @@ func (j *restoreJob) serve(ctx context.Context) error {
 		}
 		if err := j.sweep(ctx); err != nil {
 			return fmt.Errorf("remove what earlier runs could not remove: %w", err)
+		}
+		if err := j.everything(ctx); err != nil {
+			return fmt.Errorf("restore everything: %w", err)
 		}
 		var req backupwork.Request
 		switch err := takeRequest(backupwork.RestoreRequestFile, j.console, &req); {
@@ -390,7 +394,7 @@ func (j *restoreJob) recover(ctx context.Context) error {
 		j.run = backupwork.RestoreRun{}
 	}
 	if j.journal.Run.ID == "" {
-		if j.run.ID != "" && j.run.EndedAt == nil {
+		if j.run.ID != "" && j.run.EndedAt == nil && j.run.What != backupwork.WhatEverything {
 			j.end(failedf(backupwork.FailedInterrupted, "the run did not get to its end"))
 		}
 		return nil
@@ -408,26 +412,26 @@ func (j *restoreJob) recover(ctx context.Context) error {
 		return err
 	}
 	j.run = j.journal.Run
+	if j.run.What == backupwork.WhatEverything { // this was one database of it, and it goes on
+		if _, err := j.settle(ctx); err != nil {
+			return err
+		}
+		j.closeJournal()
+		return nil
+	}
 	return j.conclude(ctx, failedf(backupwork.FailedInterrupted, "the run was cut off"))
 }
 
-// conclude ends a run that did not come to its end, by what the journal says: what was
-// done all the same is finished, and everything else is undone. After an error of its
-// own the journal is still there, also when only the pool of PgBouncer is still shut.
+// conclude ends a run that did not come to its end. After an error of its own the
+// journal is still there, also when only the pool of PgBouncer is still shut.
 func (j *restoreJob) conclude(ctx context.Context, why error) error {
-	defer j.closePostgres()
 	shut := j.openPool(ctx)
-	happened, err := j.happened(ctx)
+	happened, err := j.settle(ctx)
 	if err != nil {
 		return err
 	}
 	if happened {
-		err, why = j.finish(ctx), nil
-	} else {
-		err = j.undo(ctx)
-	}
-	if err != nil {
-		return err
+		why = nil
 	}
 	j.end(why)
 	if shut != nil {
@@ -435,6 +439,19 @@ func (j *restoreJob) conclude(ctx context.Context, why error) error {
 	}
 	j.closeJournal()
 	return nil
+}
+
+// settle goes by what the journal says: what was done all the same is finished, and
+// everything else is undone.
+func (j *restoreJob) settle(ctx context.Context) (happened bool, err error) {
+	defer j.closePostgres()
+	if happened, err = j.happened(ctx); err != nil {
+		return false, err
+	}
+	if happened {
+		return true, j.finish(ctx)
+	}
+	return false, j.undo(ctx)
 }
 
 // happened finds out whether what the journal announces was done.
@@ -553,6 +570,9 @@ func (j *restoreJob) closeJournal() {
 }
 
 func (j *restoreJob) step(step backupwork.Step) {
+	if j.all != nil {
+		return // it names the databases, and not what is done with one
+	}
 	j.run.Step = step
 	j.publish()
 }

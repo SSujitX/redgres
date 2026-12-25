@@ -84,8 +84,8 @@ export function WhatRedgresDoes() {
         <li>It does not run SQL you type. Use pgAdmin or psql for that.</li>
         <li>It does not manage more than one server, or more than one owner.</li>
         <li>
-          It does not send its backups to another machine by itself. You decide where they go. See{" "}
-          <DocLink to="backups" />.
+          It does not take its backups to another computer by itself. You download them, or give it a command that sends
+          them away. See <DocLink to="backups" />.
         </li>
       </ul>
       <p>
@@ -174,16 +174,10 @@ export function FirstSteps() {
       <H2>Think of the day something breaks</H2>
       <ul>
         <li>
-          Backups run every night by themselves, but they stay on this server. Set up a copy elsewhere:{" "}
-          <DocLink to="backups" at="Copy the backups off this server">
-            Copy the backups off this server
-          </DocLink>
-          .
-        </li>
-        <li>
-          Pack the settings and the vault key once, and keep them in a safe place. No backup holds them:{" "}
-          <DocLink to="files-settings" at="Keep the keys somewhere safe">
-            Keep the keys somewhere safe
+          Backups run every night by themselves, but they stay on this server. Download one every week. That file brings
+          everything back on a new server:{" "}
+          <DocLink to="backups" at="Take one to another computer">
+            Take one to another computer
           </DocLink>
           .
         </li>
@@ -206,6 +200,9 @@ export function FirstSteps() {
         alone.
       </p>
       <Cmd id="install-app" />
+      <p>
+        To bring the databases, users and passwords of this server along, see <DocLink to="move-server" />.
+      </p>
     </>
   );
 }

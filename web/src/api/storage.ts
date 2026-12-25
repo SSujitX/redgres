@@ -18,8 +18,9 @@ export type Storage = {
   };
 };
 
+/** `installed_at` is when Redgres came to this server. The audit log is older when it came from another one. */
 export async function fetchStorage(init: RequestInit = {}) {
-  return apiRequest<Partial<Storage> & ApiErrorBody>("/api/v1/storage", init);
+  return apiRequest<Partial<Storage> & { installed_at?: string } & ApiErrorBody>("/api/v1/storage", init);
 }
 
 /** A smaller number deletes records, so it takes the owner's password. */

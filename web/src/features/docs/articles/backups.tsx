@@ -1,0 +1,568 @@
+import { Cmd, DocLink, Example, H2, Lead, On, Term, Terms, Ui } from "../articleParts";
+
+const recoveryGuide = "https://github.com/SSujitX/redgres/blob/master/docs/BACKUP_RECOVERY.md";
+
+export function Backups() {
+  return (
+    <>
+      <Lead>
+        Every night Redgres saves all databases, Redis and its own records on this server, and proves that they can be
+        restored. One thing is left for you: keep a backup on another computer as well.
+      </Lead>
+      <H2>What happens every night</H2>
+      <ol>
+        <li>Between 02:30 and 03:00, in the time zone of the server, a backup begins. Your applications go on.</li>
+        <li>Every database is saved, then Redis and the records of the console.</li>
+        <li>The backup is restored into a closed copy, and the rows are counted. This is the restore test.</li>
+        <li>Backups that are old enough are deleted.</li>
+      </ol>
+      <p>
+        If the server was off at that time, the backup runs after the next start. A database that cannot be saved does
+        not stop the others, and the page <Ui>Backups</Ui> names it. This belongs to the full installation; an
+        installation of the application alone has no backups.
+      </p>
+      <H2>What is in a backup, and what is not</H2>
+      <Terms>
+        <Term name="In it">
+          All databases with their users and passwords, Redis with its users, and your account and the audit list of the
+          console.
+        </Term>
+        <Term name="Only in a download">
+          The key that opens the saved passwords. So the file alone is enough for a new server.
+        </Term>
+        <Term name="Not in a download">
+          Databases that somebody made without Redgres. The backup on this server has them, and the page names them
+          before you download.
+        </Term>
+        <Term name="In neither">
+          Files that your applications keep on this server, the domain with its certificates, and the settings below{" "}
+          <code>/etc/redgres</code>.
+        </Term>
+      </Terms>
+      <H2>Make one now</H2>
+      <p>
+        Choose <Ui>Back up now</Ui> before an update, or before you change a database by hand. You can close the page
+        meanwhile. The next one can begin ten minutes after it ended, or later when it took longer than that.
+      </p>
+      <p>In a shell there is no such pause:</p>
+      <Cmd id="backup-run" />
+      <Cmd id="backup-stop" />
+      <H2>How long they stay</H2>
+      <p>
+        The newest backup of each of the last 7 days stays, and always the two newest. So several on one day do not push
+        out the days before. The newest that passed its test and the last good one of every database are kept as well,
+        however old they are. That of a deleted database stays for 30 days.
+      </p>
+      <p>
+        <code>REDGRES_BACKUP_KEEP</code> is the number of days, from 1 to 365. See{" "}
+        <DocLink to="files-settings" at="Change a setting of Redgres">
+          Change a setting of Redgres
+        </DocLink>
+        .
+      </p>
+      <Cmd id="backup-size" />
+      <H2>Take one to another computer</H2>
+      <p>
+        The backups lie on the same disk as the databases. If the server is lost, they are lost with it. So download one
+        every week, and after every large change.
+      </p>
+      <ol>
+        <li>
+          Open <Ui>Backups</Ui> and choose <Ui>Download</Ui> on one whose restore test passed.
+        </li>
+        <li>
+          Choose a password for the file and let your password manager save it. Redgres does not keep it, and without it
+          nobody can open the file.
+        </li>
+        <li>
+          Enter your Redgres password as well and choose <Ui>Download</Ui>. The page says when the file was sent
+          completely.
+        </li>
+        <li>
+          Choose <Ui>Open a file</Ui> and open it once. Now you know that the file and its password are right.
+        </li>
+      </ol>
+      <p>
+        With this file you can <DocLink to="move-server">move to another server</DocLink>, also after this one is lost.
+        And it can be <DocLink to="open-backup-file">opened without Redgres</DocLink>.
+      </p>
+      <H2>Send each one away by itself</H2>
+      <p>
+        Redgres runs a command of yours after each backup and gives it the folder of the backup. The example uses restic,
+        which encrypts everything before it leaves.
+      </p>
+      <p>
+        This is the backup as it lies here, without the key for the saved passwords, and the first page of a new server
+        does not take it. So keep a downloaded file as well.
+      </p>
+      <Cmd id="backup-offhost-restic" />
+      <Cmd id="backup-offhost-prepare" />
+      <p>
+        Put one line into each file. The first says where the copy goes, the second is a long password you make up. Keep
+        that password away from this server too: without it nobody can read the copy.
+      </p>
+      <p>
+        <code>editor</code> opens nano, unless you chose another editor. In nano,{" "}
+        <span className="keys">
+          <kbd>Ctrl</kbd> <kbd>O</kbd>
+        </span>{" "}
+        and <kbd>Enter</kbd> save, and{" "}
+        <span className="keys">
+          <kbd>Ctrl</kbd> <kbd>X</kbd>
+        </span>{" "}
+        leaves.
+      </p>
+      <Example title="Edit both files">
+        {"editor /etc/redgres-offhost/repository\neditor /etc/redgres-offhost/password"}
+      </Example>
+      <Terms>
+        <Term name="A restic REST server">
+          <code>rest:https://backup.example.com/redgres</code>
+        </Term>
+        <Term name="Another server with SSH">
+          <code>sftp:backup@backup.example.com:/srv/redgres</code>. The backup cannot see the SSH keys of root, so the
+          copy command has to name the key and the known hosts file with the option <code>sftp.args</code> of restic.
+        </Term>
+      </Terms>
+      <Cmd id="backup-offhost-init" />
+      <Cmd id="backup-offhost-script" />
+      <Cmd id="backup-offhost-set" />
+      <p>
+        Now make a backup in the shell. <Ui>Copy outside this server</Ui> must then say <Ui>By your own command</Ui>. The
+        command must send the backup over the network, because it runs without access to other disks. Redgres never
+        deletes old copies on the other server.
+      </p>
+      <H2>If something is wrong</H2>
+      <p>
+        <Ui>Backups</Ui> and <Ui>Overview</Ui> say so in words, also when there is no backup from the last 36 hours. The
+        older backups stay whole. In a shell you see codes:
+      </p>
+      <Cmd id="backup-status" />
+      <Cmd id="logs-backup" />
+      <Cmd id="backup-next" />
+      <Terms>
+        <Term name={<code>disk_full</code>}>
+          There is not enough room for the backup or for its test, which needs about twice the largest database. Make
+          room, or keep fewer days.
+        </Term>
+        <Term name={<><code>postgres_unavailable</code>, <code>redis_unavailable</code></>}>
+          The service did not answer. Start it, then make a backup.
+        </Term>
+        <Term name={<><code>postgres_backup_failed</code>, <code>redis_backup_failed</code>, <code>sqlite_backup_failed</code></>}>
+          A part could not be saved. The log names the step and the database.
+        </Term>
+        <Term name={<code>restore_test_failed</code>}>
+          The backup was made but could not be restored. Do not rely on it. The log names the database. If it says that
+          memory is short, Redis needs as much free memory as it uses.
+        </Term>
+        <Term name={<code>off_host_failed</code>}>
+          The backup is good, the copy is not. Look at your copy command and at the other server.
+        </Term>
+        <Term name={<code>storage_failed</code>}>
+          The folder of the backups has the wrong owner or rights. It must belong to <code>redgres</code>.
+        </Term>
+        <Term name={<code>retention_failed</code>}>
+          The backup is good, but old ones could not be deleted. Watch the disk.
+        </Term>
+        <Term name={<code>not_supported</code>}>
+          PostgreSQL or Redis is not on this server, or the port in the settings is not the one of the installed cluster.
+        </Term>
+        <Term name={<><code>cancelled</code>, <code>timed_out</code>, <code>interrupted</code></>}>
+          The backup was stopped, took too long, or the server went down. Make another one.
+        </Term>
+      </Terms>
+      <H2>What a backup cannot do</H2>
+      <ul>
+        <li>It brings back the time when it was made, not any minute. Up to a day of work can be missing.</li>
+        <li>The backups on this server are not locked. Whoever becomes root here has all your data.</li>
+        <li>The restore test proves that the files are good, not that your application works with them.</li>
+        <li>A complete removal of Redgres deletes the backups on this server as well. Download one first.</li>
+      </ul>
+      <p>
+        <DocLink to="restore" /> shows the way back.
+      </p>
+    </>
+  );
+}
+
+export function Restore() {
+  return (
+    <>
+      <Lead>
+        The page Backups brings a database back. What you have now is never deleted on the way, so you can always go back.
+      </Lead>
+      <H2>Choose where it goes</H2>
+      <ol>
+        <li>
+          Open <Ui>Backups</Ui> and choose <Ui>Restore</Ui> on a backup that still has what you need.
+        </li>
+        <li>
+          Choose the database, then one of two ways:
+        </li>
+      </ol>
+      <Terms>
+        <Term name="Beside the present database">
+          Makes a copy, for example <code>shop_from_20261225</code>. Your application does not notice it. Take this way to
+          look first, or when only some rows are missing.
+        </Term>
+        <Term name="In place of the present database">
+          Your application gets the state of the backup and is away for some seconds. What was written since then is only
+          in the present database, which is kept, for example as <code>shop_before_20261225</code>. Take this way when the
+          whole database is damaged.
+        </Term>
+      </Terms>
+      <p>
+        Then enter your Redgres password. The page shows each step, and you can close it meanwhile. The user and the
+        password of the database stay the same. A copy can take the place later: choose <Ui>Put it in place</Ui> under{" "}
+        <Ui>Kept from a restore</Ui>.
+      </p>
+      <H2>Take back only some rows</H2>
+      <p>
+        Rows were deleted by mistake, and what was written since then must stay. Restore the database beside the present
+        one. Then take back what is missing from the copy.
+      </p>
+      <p>
+        If it is a handful of rows, open the copy and the database on the page <Ui>Databases</Ui>, each in a tab of your
+        browser, and type the rows in with <Ui>Add row</Ui>. Values that were changed by mistake go back the same way. Allow it first:{" "}
+        <DocLink to="postgres-rows" at="Allow changes first">
+          Allow changes first
+        </DocLink>
+        .
+      </p>
+      <p>
+        If there are many, these commands add every row of the copy whose key the database does not have. What is there
+        stays as it is. The password they ask for is behind <Ui>Reveal</Ui> on the database.
+      </p>
+      <Cmd id="rows-name" />
+      <Cmd id="rows-count" />
+      <Cmd id="rows-take-back" />
+      <ul>
+        <li>
+          The table needs a primary key. Without one, every row comes in once more, also those that are there.
+        </li>
+        <li>
+          Begin with the table that others point to, for example customers before orders. In the wrong order it says{" "}
+          <code>violates foreign key constraint</code> and changes nothing.
+        </li>
+        <li>Rows that somebody deleted on purpose since the backup come back too.</li>
+        <li>Triggers of the table run for each row that comes in, as for a new one.</li>
+      </ul>
+      <p>
+        Then count again. If the number of the database did not grow, no row came back. Look at your application as well. At
+        the end type <code>unset PGPASSWORD</code>, and delete the copy on the page <Ui>Backups</Ui>.
+      </p>
+      <H2>Undo a restore</H2>
+      <p>
+        The database from before stands under <Ui>Kept from a restore</Ui>. Choose <Ui>Undo</Ui>, and the two change
+        places again. What was written after the restore is then in the one that is kept.
+      </p>
+      <p>
+        A kept database takes room, and no backup has it. Delete it when your application has worked well for some days. Three
+        can be kept for one database. Then the next restore is refused until you delete one.
+      </p>
+      <H2>A database that was deleted</H2>
+      <p>
+        It stands under <Ui>Deleted databases</Ui> for 30 days. Choose <Ui>Bring it back</Ui>. It gets its old name, user
+        and password, and your application goes on as before. If the old password cannot come back, there is a new one,
+        and the page says so.
+      </p>
+      <H2>Redis</H2>
+      <p>
+        Choose <Ui>Restore</Ui> on a backup, then <Ui>Redis, all keys</Ui>. All keys of all projects go back to the time of
+        the backup, and Redis is away for some seconds. Users and passwords stay as they are. The present keys are kept,
+        so <Ui>Undo</Ui> works here too.
+      </p>
+      <H2>From a file that you downloaded</H2>
+      <p>
+        Choose <Ui>Open a file</Ui> and enter its password. The backup then stands in the list for a week, and you can
+        restore from it like from the others. This also works with a file from another server.
+      </p>
+      <H2>What the page may say</H2>
+      <Terms>
+        <Term name="Not enough room">
+          A restore needs room for the whole database a second time. <DocLink to="disk-space" /> shows how to make room.
+        </Term>
+        <Term name="PostgreSQL has to be updated first">
+          Older versions have a fault that a bad backup could use. The update is on the page{" "}
+          <Ui>Updates and clean-up</Ui>.
+        </Term>
+        <Term name="Its test failed">Choose another backup. One of a day before is often good.</Term>
+        <Term name="Something was not restored">
+          Event triggers, subscriptions and a few other things need full rights, and a backup never gets them. The page
+          names what is missing. If your application needs it, add it again as the administrator of PostgreSQL.
+        </Term>
+      </Terms>
+      <p>
+        If the console itself does not run, see <DocLink to="restore-by-hand" />.
+      </p>
+    </>
+  );
+}
+
+export function MoveServer() {
+  return (
+    <>
+      <Lead>
+        One downloaded file brings everything to a new server. The old one stays as it is, so you can go back until the
+        last step.
+      </Lead>
+      <H2>What comes along</H2>
+      <Terms>
+        <Term name="Comes along">
+          The databases with their users and passwords, Redis with its keys and users, your account and the audit list.
+        </Term>
+        <Term name="Stays behind">
+          The domain, API keys, what you chose in Settings, databases that were made without Redgres, and files that your
+          applications keep on the old server. Copy those files yourself.
+        </Term>
+      </Terms>
+      <H2>1. Stop your applications</H2>
+      <p>What they write from now on would stay on the old server.</p>
+      <H2>2. Download a backup</H2>
+      <p>
+        On the old server open <Ui>Backups</Ui> and choose <Ui>Back up now</Ui>. As soon as the new backup stands in the
+        list, choose <Ui>Download</Ui>. You do not have to wait for its restore test. You need the password of the file
+        on the new server.
+      </p>
+      <H2>3. Restore it on the new server</H2>
+      <p>Install Redgres with the same version of PostgreSQL or a newer one. The new server must be empty.</p>
+      <Cmd id="install" />
+      <ol>
+        <li>
+          Open the link that the installation prints, and choose <Ui>Restore from a backup file</Ui>.
+        </li>
+        <li>
+          Choose the file. Keep the page open until it has arrived. After a break it goes on where it stopped.
+        </li>
+        <li>
+          Go back to the window where you installed. If it still waits for your account, press{" "}
+          <span className="keys">
+            <kbd>Ctrl</kbd> <kbd>C</kbd>
+          </span>{" "}
+          there first. Run the command below and type the password of the file. It shows what is in the file and asks
+          before it begins.
+        </li>
+        <li>
+          It also asks for the password of your old account. With it the account comes along. Without it you get a link to
+          make a new one.
+        </li>
+      </ol>
+      <Cmd id="restore-everything" />
+      <p>You can close that window while it works. The same command shows it again.</p>
+      <p>
+        A large file is faster over SSH. SERVER is the address of the new server. Put the name of the file behind the
+        command there:
+      </p>
+      <Example title="On your own computer">scp redgres-db1-2026-12-25.age root@SERVER:/root/</Example>
+      <Example title="On the new server">/opt/redgres/current/redgres restore /root/redgres-db1-2026-12-25.age</Example>
+      <H2>4. Look at the new server</H2>
+      <p>
+        Sign in with the name and password of the old server. <Ui>Overview</Ui> says what came back and what is left to
+        do. If a database did not come back, it says why. The opened file stays on the server for a day, and a command on
+        that page adds the database later.
+      </p>
+      <p>
+        Until here nothing is decided. If you do not like what you see, start your applications on the old server again.
+      </p>
+      <H2>5. Move the domain</H2>
+      <ol>
+        <li>
+          On the old server open <Ui>Domain &amp; Network</Ui> and choose <Ui>Disconnect domain</Ui>.
+        </li>
+        <li>
+          On the new server connect it, with the same names: <DocLink to="connect-domain" />.
+        </li>
+        <li>
+          <DocLink to="postgres-connect" at="Open access to other computers">
+            Open access to other computers
+          </DocLink>{" "}
+          if applications run there. One that uses the IP address of the old server needs the new one.
+        </li>
+        <li>Start your applications. Make new API keys if you used some.</li>
+        <li>
+          Change your password if you signed in at an address with port 8989. There it was not encrypted.
+        </li>
+        <li>Turn the old server off after some days.</li>
+      </ol>
+      <H2>If the old server is lost</H2>
+      <p>
+        Begin with step 3 and the last file that you downloaded. What was written after it is gone.
+      </p>
+      <p>
+        When you connect the domain, Redgres replaces what the old server left at Cloudflare. If it says that a tunnel with
+        this hostname already exists, the old server is still connected. Turn it off first.
+      </p>
+      <H2>If the file is refused</H2>
+      <Terms>
+        <Term name="This server is in use">
+          Everything can be restored only on an empty server. On one that you use already, open the file under{" "}
+          <Ui>Backups</Ui> and restore single databases.
+        </Term>
+        <Term name="The file comes from a newer version">
+          Of Redgres: update the new server, then run the command again. Of PostgreSQL: remove Redgres from the new
+          server and install it with that version.
+        </Term>
+        <Term name="A database needs an extension">
+          The screen shows the command that installs it. The other databases do not wait for it.
+        </Term>
+      </Terms>
+    </>
+  );
+}
+
+export function OpenBackupFile() {
+  return (
+    <>
+      <Lead>
+        A downloaded backup does not need Redgres. The free program age unlocks it with its password, and tar unpacks it.
+        Try this once with a file of yours, before you need it.
+      </Lead>
+      <H2>Unlock it</H2>
+      <Cmd id="backup-file-age" />
+      <Cmd id="backup-file-open" />
+      <p>
+        Any other computer can do it too. Install the program, then open the file in two steps. Take the second one only when
+        the first ended without an error. Otherwise the file is not complete.
+      </p>
+      <Terms>
+        <Term name="macOS">
+          <code>brew install age</code>
+        </Term>
+        <Term name="Windows">
+          <code>winget install --id FiloSottile.age</code>
+        </Term>
+      </Terms>
+      <Example title="On macOS or Windows">{"age -d -o backup.tar redgres-db1-2026-12-25.age\ntar -xf backup.tar"}</Example>
+      <H2>What is in it</H2>
+      <Terms>
+        <Term name={<code>README.txt</code>}>Says which file is which database, and what to do with it.</Term>
+        <Term name={<code>postgres-0003.dump</code>}>
+          A database, one file for each. <code>pg_restore</code> reads it.
+        </Term>
+        <Term name={<><code>redis.rdb</code>, <code>redis-users.acl</code></>}>The keys of Redis, and its users.</Term>
+        <Term name={<code>redgres.sqlite</code>}>The records of the console. SQLite reads them.</Term>
+        <Term name={<code>inventory.json</code>}>
+          The databases, users, settings and rights. The saved passwords in it are encrypted.
+        </Term>
+        <Term name={<code>vault-key</code>}>The key for these passwords.</Term>
+      </Terms>
+      <H2>Put a database into another PostgreSQL</H2>
+      <p>
+        Make a new, empty database there with a user of its own. Then this puts the tables and the data into it:
+      </p>
+      <Cmd id="backup-file-database" />
+      <ul>
+        <li>
+          The program must be at least as new as the PostgreSQL of the backup.{" "}
+          <On system="debian">It is in the package <code>postgresql-client-18</code> of the PostgreSQL project.</On>
+          <On system="rhel">It is in the package <code>postgresql18</code> of the PostgreSQL project.</On>
+        </li>
+        <li>
+          Never do this as the administrator of that PostgreSQL. A database can hold code that runs while it is
+          restored, and a user of its own keeps that code away from everything else.
+        </li>
+        <li>An extension that is missing there is named as an error. The rest comes in all the same.</li>
+      </ul>
+      <H2>Look at the keys of Redis</H2>
+      <p>This starts a second Redis with the saved keys, away from the one you use:</p>
+      <Cmd id="backup-file-redis" />
+      <H2>When you are done</H2>
+      <Cmd id="backup-file-delete" />
+    </>
+  );
+}
+
+export function RestoreByHand() {
+  return (
+    <>
+      <Lead>
+        For the day the console does not run. These commands bring back one database, Redis or the records of the console.
+        Do it over SSH, in one shell from the first to the last command.
+      </Lead>
+      <p>
+        As long as the console runs, use the page Backups. It is safer, because it gives a backup no rights:{" "}
+        <DocLink to="restore" />.
+      </p>
+      <H2>Before you begin</H2>
+      <ul>
+        <li>You lose what was written after the backup. Check first that this is really what you want.</li>
+        <li>Stop the application that uses the data.</li>
+        <li>The damaged data is put aside first, not deleted. You need room for both.</li>
+        <li>
+          If you think that somebody broke into an application, do not restore its database this way. A backup can hold
+          functions that run with full rights here.
+        </li>
+      </ul>
+      <H2>Choose the backup</H2>
+      <p>These commands take the newest backup, check it and list what it holds.</p>
+      <Cmd id="restore-choose" />
+      <Cmd id="restore-check" />
+      <Cmd id="restore-contents" />
+      <p>
+        For an older one, list the folders, then type <code>SET=/var/lib/redgres/backups/sets/NAME</code>. For a copy from
+        another server, fetch its folder first and name that.
+      </p>
+      <Cmd id="backup-sets" />
+      <H2>Restore one database</H2>
+      <p>
+        Name the database and its file, put the damaged one aside, and restore. Go on only when a command ended without an
+        error.
+      </p>
+      <Cmd id="restore-name" />
+      <Cmd id="restore-move-aside" />
+      <Cmd id="restore-database" />
+      <p>If it says that a role does not exist, the user was deleted as well. Bring it back, then restore again:</p>
+      <Cmd id="restore-role" />
+      <p>
+        Start your application and look at the data. Only when everything is right, delete the old copy. If the project had
+        been deleted in Redgres, its saved password is gone too: choose <Ui>Rotate</Ui> on the database.
+      </p>
+      <Cmd id="restore-delete-old" />
+      <H2>Restore Redis</H2>
+      <p>
+        This replaces all keys and all users except <code>default</code>. Redis is away until the last command. Run{" "}
+        <Ui>Choose the newest backup</Ui> first, in the same shell.
+      </p>
+      <Cmd id="restore-redis-prepare" />
+      <Cmd id="restore-redis-load" />
+      <Cmd id="restore-redis-start" />
+      <p>
+        Check it: Redis must answer NOAUTH, and <Ui>ACL users</Ui> must list your users. The old data stays in{" "}
+        <code>/var/lib/redgres/redis/data.before-restore</code> until you delete it.
+      </p>
+      <p>
+        The users have the passwords from the time of the backup. For one that you rotated or deleted since, Redgres has no
+        password that works: choose <Ui>Rotate</Ui> on the user, and put the new URL into its application.
+      </p>
+      <Cmd id="redis-ping" />
+      <H2>Restore the records of the console</H2>
+      <p>
+        This brings back the owner account, the domain settings and the audit list. It is needed only if the file is
+        damaged. It does not touch PostgreSQL or Redis. Run <Ui>Choose the newest backup</Ui> first.
+      </p>
+      <Cmd id="restore-console" />
+      <p>
+        API keys that you deleted after this backup work again, unless you changed your Redgres password since. Open{" "}
+        <Ui>API and MCP</Ui> and delete them once more.
+      </p>
+      <H2>On a new server, from your own copy</H2>
+      <p>
+        With a downloaded file this is easy: <DocLink to="move-server" />. If you have only a copy that your own command
+        sent away, you also need the vault key and the guide{" "}
+        <a href={recoveryGuide} target="_blank" rel="noreferrer">
+          Backup and recovery on GitHub
+        </a>
+        , section 8.3.
+      </p>
+      <H2>Afterwards</H2>
+      <ol>
+        <li>Check that your applications can sign in.</li>
+        <li>
+          <Ui>Reveal</Ui> the password of one database. This proves that the vault key fits.
+        </li>
+        <li>Make a new backup.</li>
+      </ol>
+      <Cmd id="backup-run" />
+    </>
+  );
+}

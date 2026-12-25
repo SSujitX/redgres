@@ -327,6 +327,27 @@ Check that applications can connect, reveal one project password (this proves th
 
 For each drill record the date, backup set ID, target host, tool versions, duration, checksum result, database and table counts, Redis key and user counts, the vault reveal, the Redgres sign-in, failures, and who approved it.
 
+### 8.7 What the restore of everything does
+
+`redgres restore` unlocks a file into `/var/lib/redgres-backup/private/everything/files`, shows a plan and writes the order `order.json` beside it ([ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md), points 20 to 24). `redgres-restore.service` does the work (`internal/backupops/everything_*.go`). Before each change it writes `record.json`, so after a kill or a power cut the next start goes on with what is not done.
+
+The order of the work, and why:
+
+1. It looks at the file and at the server once more, now under the lock of the jobs. Until here nothing is changed.
+2. An empty Redis 8.2 becomes 8.8 when the file needs it.
+3. The vault key of the old server takes the place of the present one, passwords that are saved here are encrypted with it, and `redgres.service` starts again, because it reads the key only at its start. All saved passwords arrive after that.
+4. Redis: data, users and their saved passwords. It comes before the databases because it takes minutes and ends everything when it fails.
+5. All logins, then their memberships among each other. A login that is here already stays as it is.
+6. The databases, one after the other. One that fails is named and does not stop the others.
+7. The audit log of the old server, before that of this one and at most as long as a log can be. Then `backup.restore.everything`.
+8. The account. Sessions, API keys and the setup link of this server end with it.
+
+Nothing else comes out of the old control state. It is read by a program that runs as `redgres`, because the file is foreign and the reader is large.
+
+**When it cannot go on,** because the disk is full, Redis cannot take the data, no database came back, or root ends it with the ID of the order in `private/everything/stop`, it removes what it made, puts the vault key back and leaves an empty server. A Redis that became 8.8 stays 8.8, because 8.2 cannot read its files any more. A PostgreSQL that does not answer or a job that holds the lock is tried again five times first. From step 7 on nothing is taken back: a step that fails five times is left out.
+
+**The unlocked files** go at once when everything is back. Otherwise they stay for a day, so that a missing database can be added, for example after its extension was installed. After that the next daily backup or restore removes them. `record.json` stays: it says that these files belong to this server, and without it single databases cannot be added. How all of it came here, over the first restore and those that added a database, stays in `/var/lib/redgres-backup/moved.json` for the console.
+
 ## 9. DROP gate catalog (schema v1)
 
 `redgres backup run` writes this catalog. This section freezes the filesystem manifest types used by `backup.EvaluateDropGate` ([ADR-011](decisions/ADR-011-drop-backup-gate.md)). There is no SQLite backup table. The catalog jail is `REDGRES_BACKUP_CATALOG`. The only manifest the gate reads is jail-root **`current.json`**; artifact files referenced by that manifest also live below the jail. `status.json` next to it records the last run for `GET /api/v1/backup` and has no influence on the gate. Clients never supply a path.
