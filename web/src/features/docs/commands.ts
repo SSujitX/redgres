@@ -740,15 +740,15 @@ const debianCommands: readonly ServerCommand[] = [
     group: "restore",
     title: "Count the rows in the copy and in the database",
     text: 'TABLE=NAME\nfor DB in "$FROM" "$TO"; do\n  psql -X -P pager=off -h 127.0.0.1 -U "$ROLE" -d "$DB" -c "SELECT current_database(), count(*) FROM $TABLE"\ndone',
-    note: "NAME is the name of the table, such as public.orders.",
+    note: "NAME is the name of the table, such as public.orders. A name with capitals or spaces needs both kinds of quotes: 'public.\"Order\"'.",
   },
   {
     id: "rows-take-back",
     group: "restore",
     title: "Take back the rows that are missing",
-    text: 'pg_dump -h 127.0.0.1 -U "$ROLE" --data-only --rows-per-insert=500 --on-conflict-do-nothing --table="$TABLE" "$FROM" |\n  grep -v \'^SELECT pg_catalog.setval(\' |\n  psql -X -q -o /dev/null -h 127.0.0.1 -U "$ROLE" -d "$TO" -v ON_ERROR_STOP=1 --single-transaction',
+    text: 'pg_dump -h 127.0.0.1 -U "$ROLE" --data-only --rows-per-insert=500 --on-conflict-do-nothing --table-and-children="$TABLE" "$FROM" |\n  grep -v \'^SELECT pg_catalog.setval(\' |\n  psql -X -q -o /dev/null -h 127.0.0.1 -U "$ROLE" -d "$TO" -v ON_ERROR_STOP=1 --single-transaction',
     effect: "changes",
-    note: "Adds the rows of the copy whose key the database does not have. What is there stays as it is, so it can run again after an error. No message means that it worked.",
+    note: "Adds the rows of the copy whose key the database does not have. What is there stays as it is, so it can run again after an error. It says nothing at the end, also when it added nothing. So count the rows again.",
   },
 
   /* --------------------------------------------------- Restore by hand */

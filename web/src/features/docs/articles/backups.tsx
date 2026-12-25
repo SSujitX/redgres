@@ -241,8 +241,8 @@ export function Restore() {
         <li>Triggers of the table run for each row that comes in, as for a new one.</li>
       </ul>
       <p>
-        Count again and look at your application. At the end type <code>unset PGPASSWORD</code>, and delete the copy on the
-        page <Ui>Backups</Ui>.
+        Then count again. If the number of the database did not grow, no row came back. Look at your application as well. At
+        the end type <code>unset PGPASSWORD</code>, and delete the copy on the page <Ui>Backups</Ui>.
       </p>
       <H2>Undo a restore</H2>
       <p>
@@ -328,8 +328,9 @@ export function MoveServer() {
           Choose the file. Keep the page open until it has arrived. After a break it goes on where it stopped.
         </li>
         <li>
-          Go back to the window where you installed, run the command below, and type the password of the file. It shows
-          what is in the file and asks before it begins.
+          Go back to the window where you installed. If it still waits for your account, press <kbd>Ctrl</kbd>{" "}
+          <kbd>C</kbd> there first. Run the command below and type the password of the file. It shows what is in the file
+          and asks before it begins.
         </li>
         <li>
           It also asks for the password of your old account. With it the account comes along. Without it you get a link to
