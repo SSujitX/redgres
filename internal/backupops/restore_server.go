@@ -35,6 +35,7 @@ const (
 	loopback = "127.0.0.1"
 	pgBounce = "6432"
 
+	sessionName   = "redgres-restore"
 	statementTime = 10 * time.Second // how long a statement waits for a lock
 )
 
@@ -106,7 +107,7 @@ func (s *server) safeEnough(ctx context.Context) error {
 // password must not get into the log of PostgreSQL.
 func sessionDefaults() map[string]string {
 	params := map[string]string{
-		"application_name": "redgres-restore", "search_path": "pg_catalog", "client_encoding": "UTF8",
+		"application_name": sessionName, "search_path": "pg_catalog", "client_encoding": "UTF8",
 		"standard_conforming_strings": "on", "datestyle": "ISO", "client_min_messages": "error",
 		"log_statement": "none", "log_min_error_statement": "panic", "log_min_duration_statement": "-1", "log_min_duration_sample": "-1",
 	}
@@ -172,7 +173,7 @@ func (s *server) overNetwork(ctx context.Context, tls, user, password, database 
 			other.TLSConfig.ServerName = loopback
 		}
 	}
-	config.RuntimeParams = map[string]string{"application_name": "redgres-restore", "search_path": "pg_catalog"}
+	config.RuntimeParams = map[string]string{"application_name": sessionName, "search_path": "pg_catalog"}
 	conn, err := pgx.ConnectConfig(ctx, config)
 	if err != nil {
 		return nil, fmt.Errorf("sign in to PostgreSQL as %s: %w", user, withoutText(err))
@@ -364,7 +365,7 @@ func (b *bouncer) console(ctx context.Context, commands ...string) (rows []map[s
 	if err != nil {
 		return nil, err
 	}
-	config.RuntimeParams = map[string]string{"application_name": "redgres-restore"}
+	config.RuntimeParams = map[string]string{"application_name": sessionName}
 	config.DialFunc = func(ctx context.Context, _, path string) (net.Conn, error) { return dialAs(ctx, b.as, path) }
 	conn, err := pgconn.ConnectConfig(ctx, config)
 	if err != nil {

@@ -29,6 +29,7 @@ const (
 	bootWait   = 5 * time.Minute  // for PostgreSQL after a start of the server
 	idlePoll   = 2 * time.Second
 	stuckPause = time.Minute
+	jobTries   = 10
 
 	// Held by redgres-care.service, and by the installer, an upgrade and a rollback for
 	// as long as they work.
@@ -71,17 +72,26 @@ func RunRestoreJob(ctx context.Context, cfg config.Config, log *slog.Logger) err
 		return errors.New("the restore job must run as root on the Linux host; systemd starts it through redgres-restore.path")
 	}
 	j, err := newRestoreJob(cfg, log)
-	if err == nil {
-		err = j.serve(ctx)
-	}
 	if err != nil {
-		// The path unit starts the job again for as long as the request is there.
-		select {
-		case <-ctx.Done():
-		case <-time.After(stuckPause):
-		}
+		rest(ctx) // the path unit starts the job again for as long as the request is there
+		return err
 	}
-	return err
+	for try := 1; ; try++ {
+		if err = j.serve(ctx); err == nil || ctx.Err() != nil || try == jobTries {
+			return err
+		}
+		// Something may be left to finish or to clean up, and nobody else would start the
+		// job for that.
+		log.Error("the job cannot go on and tries again", "error", err)
+		rest(ctx)
+	}
+}
+
+func rest(ctx context.Context) {
+	select {
+	case <-ctx.Done():
+	case <-time.After(stuckPause):
+	}
 }
 
 func newRestoreJob(cfg config.Config, log *slog.Logger) (*restoreJob, error) {
@@ -408,6 +418,9 @@ func (j *restoreJob) happened(ctx context.Context) (bool, error) {
 	// A new session: an old one may have been cut off in the middle of something.
 	j.closePostgres()
 	if err := j.openPostgres(ctx, bootWait); err != nil {
+		return false, err
+	}
+	if err := j.server.endOwn(ctx); err != nil {
 		return false, err
 	}
 	if gone != nil {

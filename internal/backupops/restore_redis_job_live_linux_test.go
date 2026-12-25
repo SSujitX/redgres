@@ -149,7 +149,7 @@ func TestLiveRestoreJobOfRedisCutOffAnywhere(t *testing.T) {
 		}, "backup", "backup", "before", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h.eachCut(tc.prepare, func(cut int, finished bool, out string) {
+			h.eachCut(tc.prepare, func(cut string, finished bool, out string) {
 				want, wantKept := tc.undone, tc.keptUndone
 				if finished {
 					want, wantKept = tc.done, tc.keptFinish
@@ -164,7 +164,7 @@ func TestLiveRestoreJobOfRedisCutOffAnywhere(t *testing.T) {
 					}
 				}
 				if sees := live.do("GET v"); sees != want || kept != wantKept || folders != len(h.kept()) {
-					t.Fatalf("cut %d: Redis holds %q, kept is %q, %d folders\n%s", cut, sees, kept, folders, out)
+					t.Fatalf("%s: Redis holds %q, kept is %q, %d folders\n%s", cut, sees, kept, folders, out)
 				}
 			})
 		})

@@ -266,10 +266,21 @@ func (s *server) retire(ctx context.Context, a *attempt) error {
 // endSessions ends what the login still does. To end pg_restore is not enough: its
 // session goes on until its query is over.
 func (s *server) endSessions(ctx context.Context, t temporary) error {
+	return s.end(ctx, `usename = $1 OR datid = (SELECT oid FROM pg_database WHERE oid = $2 AND datname = $1)`, t.Name, t.OID)
+}
+
+// endOwn ends what a job that was killed still does. PostgreSQL goes on with a statement
+// when nobody waits for its answer any more, and a database could appear, or get its new
+// name, after the next start has looked.
+func (s *server) endOwn(ctx context.Context) error {
+	return s.end(ctx, `application_name = $1 AND usename IN ($2, $3)`, sessionName, postgresOSUser, adminRole)
+}
+
+// end ends the sessions for which a condition holds, and waits until they are gone.
+func (s *server) end(ctx context.Context, condition string, args ...any) error {
 	for deadline := time.Now().Add(30 * time.Second); ; {
 		var left int
-		err := s.admin.QueryRow(ctx, `SELECT count(pg_terminate_backend(pid, 5000)) FROM pg_stat_activity
-			WHERE pid <> pg_backend_pid() AND (usename = $1 OR datid = (SELECT oid FROM pg_database WHERE oid = $2 AND datname = $1))`, t.Name, t.OID).Scan(&left)
+		err := s.admin.QueryRow(ctx, `SELECT count(pg_terminate_backend(pid, 5000)) FROM pg_stat_activity WHERE pid <> pg_backend_pid() AND (`+condition+`)`, args...).Scan(&left)
 		if err != nil {
 			return withoutText(err)
 		}

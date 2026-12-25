@@ -1131,16 +1131,23 @@ func TestRestoreJobProcess(t *testing.T) {
 	fmt.Printf("complete after %d steps\n", step)
 }
 
-func (h *liveHost) process(cut int) string {
+// process starts the job as a process of its own. It is killed after so many steps, or
+// after some time, or never.
+func (h *liveHost) process(steps int, after time.Duration) string {
 	h.t.Helper()
 	self, err := os.Executable()
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	cmd := exec.Command(self, "-test.run=^TestRestoreJobProcess$")
-	cmd.Env = append(os.Environ(), "REDGRES_TEST_CUT="+strconv.Itoa(cut), "REDGRES_TEST_REDIS_CONTAINER="+h.redis, "REDGRES_TEST_REDIS_FILE="+h.cfg.RedisAdminURLFile)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	cmd := exec.CommandContext(ctx, self, "-test.run=^TestRestoreJobProcess$")
+	cmd.Env = append(os.Environ(), "REDGRES_TEST_CUT="+strconv.Itoa(steps), "REDGRES_TEST_REDIS_CONTAINER="+h.redis, "REDGRES_TEST_REDIS_FILE="+h.cfg.RedisAdminURLFile)
+	if after > 0 {
+		time.AfterFunc(after, cancel) // it kills
+	}
 	out, err := cmd.CombinedOutput()
-	if cut == 0 && err != nil {
+	if steps == 0 && after == 0 && err != nil {
 		h.t.Fatalf("the next start: %v\n%s", err, out)
 	}
 	return string(out)
@@ -1149,31 +1156,61 @@ func (h *liveHost) process(cut int) string {
 // eachCut has a request answered again and again, by a job that is killed after its
 // first step, after its second one, and so on until it gets to its end. After each
 // time the job is started again, as systemd does, and check looks at what holds then.
-func (h *liveHost) eachCut(prepare func() backupwork.Request, check func(cut int, finished bool, out string)) {
+func (h *liveHost) eachCut(prepare func() backupwork.Request, check func(cut string, finished bool, out string)) {
 	h.t.Helper()
 	count := map[bool]int{}
 	for cut := 1; ; cut++ {
 		req := prepare()
 		h.ask(req)
-		out := h.process(cut)
+		out := h.process(cut, 0)
+		where := fmt.Sprintf("step %d, %s", cut, regexp.MustCompile(`cut at .*`).FindString(out))
 		complete := strings.Contains(out, "complete after")
-		if !complete {
-			out += h.process(0)
-		}
-		run := h.lastRun()
-		finished := run.Failed == ""
-		if run.ID != req.ID || run.EndedAt == nil || !finished && run.Failed != backupwork.FailedInterrupted || complete && !finished {
-			h.t.Fatalf("cut %d: the run is %+v\n%s", cut, run, out)
-		}
-		h.t.Logf("cut %d: finished %t, %s", cut, finished, regexp.MustCompile(`cut at .*`).FindString(out))
-		h.nothingLeft()
-		check(cut, finished, out)
+		finished := h.again(req, where, &out)
+		check(where, finished, out)
 		count[finished]++
 		if complete {
+			if !finished {
+				h.t.Fatalf("%s: it failed without a cut\n%s", where, out)
+			}
 			h.t.Logf("%d steps, %d times undone, %d times finished", cut-1, count[false], count[true])
 			return
 		}
 	}
+}
+
+// anyTime is eachCut for the time within the steps, when PostgreSQL and pg_restore are
+// in the middle of something.
+func (h *liveHost) anyTime(every time.Duration, prepare func() backupwork.Request, check func(cut string, finished bool, out string)) {
+	h.t.Helper()
+	count := map[bool]int{}
+	for after := every; ; after += every {
+		req := prepare()
+		h.ask(req)
+		out := h.process(0, after)
+		where := fmt.Sprintf("after %v", after)
+		complete := strings.Contains(out, "complete after")
+		finished := h.again(req, where, &out)
+		check(where, finished, out)
+		count[finished]++
+		if complete {
+			h.t.Logf("%d cuts, %d times undone, %d times finished", count[false]+count[true]-1, count[false], count[true])
+			return
+		}
+	}
+}
+
+// again starts the job once more and says whether the request was done after all.
+func (h *liveHost) again(req backupwork.Request, where string, out *string) bool {
+	h.t.Helper()
+	*out += h.process(0, 0)
+	run := h.lastRun()
+	finished := run.ID == req.ID && run.Failed == "" // the kill may have come before the job wrote anything
+	if run.EndedAt == nil || run.ID == req.ID && !finished && run.Failed != backupwork.FailedInterrupted {
+		h.t.Fatalf("%s: the run is %+v\n%s", where, run, *out)
+	}
+	h.t.Logf("%s: finished %t", where, finished)
+	h.nothingLeft()
+	return finished
 }
 
 // TestLiveRestoreCutOffAnywhere kills the job after each of its steps and starts it
@@ -1222,7 +1259,7 @@ func TestLiveRestoreCutOffAnywhere(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := h.in(t)
-			h.eachCut(tc.prepare, func(cut int, finished bool, out string) {
+			h.eachCut(tc.prepare, func(cut string, finished bool, out string) {
 				want, wantKept := tc.undone, tc.keptUndone
 				if finished {
 					want, wantKept = tc.done, tc.keptDone
@@ -1230,18 +1267,29 @@ func TestLiveRestoreCutOffAnywhere(t *testing.T) {
 				began := time.Now()
 				sees, err := h.as("app_shop", "shop-pass", "shop", "6432", `SELECT v FROM t; SHOW work_mem`)
 				if err != nil || sees != want+"\n7MB" || time.Since(began) > 10*time.Second {
-					t.Fatalf("cut %d: the application sees %q %v after %v\n%s", cut, sees, err, time.Since(began), out)
+					t.Fatalf("%s: the application sees %q %v after %v\n%s", cut, sees, err, time.Since(began), out)
 				}
 				kept := ""
 				for _, k := range h.kept() {
 					kept += string(k.State) + ":" + h.sql(k.Name, `SELECT v FROM t`)
 				}
 				if kept != wantKept {
-					t.Fatalf("cut %d: kept is %q\n%s", cut, kept, out)
+					t.Fatalf("%s: kept is %q\n%s", cut, kept, out)
 				}
 			})
 		})
 	}
+
+	t.Run("replace, at any time", func(t *testing.T) {
+		h := h.in(t)
+		h.anyTime(47*time.Millisecond, restore(backupwork.Replace), func(cut string, finished bool, out string) {
+			want := map[bool]string{false: "live 0", true: "backup 1"}[finished]
+			sees, err := h.as("app_shop", "shop-pass", "shop", "6432", `SELECT v FROM t`)
+			if err != nil || fmt.Sprintf("%s %d", sees, len(h.kept())) != want {
+				t.Fatalf("%s: the application sees %q %v, %d kept\n%s", cut, sees, err, len(h.kept()), out)
+			}
+		})
+	})
 
 	t.Run("a deleted database", func(t *testing.T) {
 		h := h.in(t)
@@ -1253,18 +1301,18 @@ func TestLiveRestoreCutOffAnywhere(t *testing.T) {
 			h.sql("postgres", `DROP DATABASE IF EXISTS shop WITH (FORCE); DROP ROLE IF EXISTS app_shop`)
 			h.sql(vaultDatabase, `DELETE FROM public.project_credentials WHERE role_name = 'app_shop'`)
 			return restoreOf(id, "shop", backupwork.Back)
-		}, func(cut int, finished bool, out string) {
+		}, func(cut string, finished bool, out string) {
 			there := h.sql("postgres", `SELECT (SELECT count(*) FROM pg_database WHERE datname = 'shop'), (SELECT count(*) FROM pg_roles WHERE rolname = 'app_shop')`) +
 				"|" + h.sql(vaultDatabase, `SELECT count(*) FROM public.project_credentials WHERE role_name = 'app_shop'`)
 			if !finished {
 				if there != "0|0|0" {
-					t.Fatalf("cut %d: left over %s\n%s", cut, there, out)
+					t.Fatalf("%s: left over %s\n%s", cut, there, out)
 				}
 				return
 			}
 			sees, err := h.as("app_shop", "shop-pass", "shop", "6432", `SELECT v FROM t; SHOW work_mem`)
 			if err != nil || sees != "backup\n5MB" || there != "1|1|1" {
-				t.Fatalf("cut %d: %s, the application sees %q %v\n%s", cut, there, sees, err, out)
+				t.Fatalf("%s: %s, the application sees %q %v\n%s", cut, there, sees, err, out)
 			}
 		})
 	})
