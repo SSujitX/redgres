@@ -13,16 +13,19 @@ import (
 	"github.com/SSujitX/redgres/internal/config"
 )
 
-// anew reads the settings each time as a process that was just started does. What an
-// earlier try took from the file would win over what somebody corrected in it since.
+// anew reads the settings each time as a process that was just started does, and leaves
+// nothing of them in the environment. There it would win over what somebody corrects in
+// the file later.
 func anew(read func() (config.Config, error)) func() (config.Config, error) {
 	own := os.Environ()
 	return func() (config.Config, error) {
-		os.Clearenv()
-		for _, entry := range own {
-			name, value, _ := strings.Cut(entry, "=")
-			_ = os.Setenv(name, value)
-		}
+		defer func() {
+			os.Clearenv()
+			for _, entry := range own {
+				name, value, _ := strings.Cut(entry, "=")
+				_ = os.Setenv(name, value)
+			}
+		}()
 		return read()
 	}
 }

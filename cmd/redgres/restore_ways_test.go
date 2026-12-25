@@ -1070,15 +1070,15 @@ func TestOtherWorkThatTheRestoreWaitsForIsNamed(t *testing.T) {
 	s.end(130)
 }
 
-// tellFullDisks does not wait a minute until the command is sure of it.
-func tellFullDisks(t *testing.T, after time.Duration) {
-	before := fullAfter
-	fullAfter = after
-	t.Cleanup(func() { fullAfter = before })
+// tellSoon does not wait a minute until the command says what the restore waits for.
+func tellSoon(t *testing.T, after time.Duration) {
+	before := blockedAfter
+	blockedAfter = after
+	t.Cleanup(func() { blockedAfter = before })
 }
 
 func TestAFullDiskIsNamedForAsLongAsItIsFull(t *testing.T) {
-	tellFullDisks(t, 30*time.Millisecond)
+	tellSoon(t, 30*time.Millisecond)
 	const steps = `
   ✓ Prepared
   ✓ Saved passwords
@@ -1134,7 +1134,7 @@ func TestAFullDiskIsNamedForAsLongAsItIsFull(t *testing.T) {
 }
 
 func TestAFullDiskInOtherWindows(t *testing.T) {
-	tellFullDisks(t, 30*time.Millisecond)
+	tellSoon(t, 30*time.Millisecond)
 	s := newTestServer(t, 80)
 	s.full.Store(true)
 	out := s.plain(filePassword + "\n" + oldPassword + "\n")
@@ -1166,7 +1166,7 @@ func TestAFullDiskInOtherWindows(t *testing.T) {
 }
 
 func TestAFullDiskIsNotNamedWhileTheRestoreMoves(t *testing.T) {
-	tellFullDisks(t, time.Second)
+	tellSoon(t, time.Second)
 	s := newTestServer(t, 80)
 	s.full.Store(true)
 	s.begin()
@@ -1203,6 +1203,68 @@ func TestADiskThatIsFullForAMomentIsNotNamed(t *testing.T) {
 	}
 	s.stop()
 	s.end(130)
+}
+
+func TestWrongSettingsAreNamedWhileTheRestoreWaitsForThem(t *testing.T) {
+	tellSoon(t, 30*time.Millisecond)
+	const steps = `
+  ✓ Prepared
+  ✓ Saved passwords
+  ✓ Redis           48,210 keys
+  ⠋ Users           3 of 14
+    Databases
+    Your account
+
+`
+	const narrow = steps + `  ! The restore cannot go on because of the settings in
+    /etc/redgres/redgres.env. It goes on by itself when
+    they are right.
+
+  The log says what is wrong:
+  journalctl -u redgres-restore.service
+
+  You can close this window.                        6m 40s
+`
+	const wide = steps + `  ! The restore cannot go on because of the settings in
+    /etc/redgres/redgres.env. It goes on by itself when they
+    are right.
+
+  The log says what is wrong:
+  journalctl -u redgres-restore.service
+
+  You can close this window.                          6m 40s
+`
+	for cols, want := range map[int]string{60: narrow, 80: wide, 120: wide} {
+		s := newTestServer(t, cols)
+		s.begin()
+		order := s.goThrough()
+		s.is(order.ID, func(run *backupwork.RestoreRun) { run.Step, run.Done, run.Total = backupwork.StepUsers, 2, 14 })
+		s.wait("The restore goes on.")
+		s.misset.Store(true)
+		s.wait("because of the settings")
+		if got := s.steady(); !strings.HasSuffix(got, want) {
+			t.Errorf("at %d columns the screen shows\n%s\ninstead of\n%s", cols, got, want)
+		}
+		s.stop()
+		s.end(130)
+		said(t, s.terminal.All(), "! The restore cannot go on because of the settings in /etc/redgres/redgres.env. It goes on by itself when they are right. The log says what is wrong: journalctl -u redgres-restore.service "+
+			"This shows the restore again: sudo /opt/redgres/current/redgres restore This ends it and removes what it has made: sudo /opt/redgres/current/redgres restore --stop")
+
+		other := newTestServer(t, cols)
+		other.dir = s.dir
+		other.misset.Store(true)
+		other.begin("--stop")
+		other.wait("because of the settings")
+		said(t, other.terminal.All(), "! The restore cannot end because of the settings in /etc/redgres/redgres.env. When they are right, it ends by itself, and what it has made is removed. "+
+			"The log says what is wrong: journalctl -u redgres-restore.service You can close this window.")
+		if strings.Contains(other.terminal.All(), "goes on") {
+			t.Errorf("a restore that ends does not go on:\n%s", other.terminal.All())
+		}
+		other.misset.Store(false)
+		other.wait("The restore ends, and what")
+		other.stop()
+		other.end(130)
+	}
 }
 
 func TestARestoreIsStoppedByItsCommand(t *testing.T) {

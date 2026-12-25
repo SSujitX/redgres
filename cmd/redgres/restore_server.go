@@ -37,6 +37,7 @@ type restoreServer struct {
 	works     func(context.Context) bool // the job is there, also while it starts or ends
 	otherWork func() bool                // that the job waits for
 	full      func() bool                // the job has no room for its record
+	misset    func() bool                // the job waits for settings that it can use
 	end       func(process int) error    // another window of this command
 	room      func(*backupops.EverythingFolder) (int64, error)
 
@@ -51,13 +52,14 @@ type restoreServer struct {
 
 func thisServer() restoreServer {
 	family := hostsystem.Read("")
-	settings := sync.OnceValues(func() (config.Config, error) {
+	read := anew(func() (config.Config, error) {
 		// Only a server with PostgreSQL and Redis has backups, so its path rules always apply.
 		if err := os.Setenv("REDGRES_ENVIRONMENT", config.EnvironmentProduction); err != nil {
 			return config.Config{}, err
 		}
 		return installedConfig()
 	})
+	settings := sync.OnceValues(read)
 	s := restoreServer{
 		title: hostsystem.Title(""),
 		ready: func() error {
@@ -102,6 +104,7 @@ func thisServer() restoreServer {
 		},
 		otherWork: backupops.OtherWork,
 		full:      func() bool { return backupops.DiskFull(backupwork.EverythingDir) },
+		misset:    func() bool { return backupops.WaitsForSettings(read) },
 		end: func(process int) error {
 			other, err := os.FindProcess(process)
 			if err != nil {

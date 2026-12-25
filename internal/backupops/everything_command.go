@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/SSujitX/redgres/internal/backupwork"
+	"github.com/SSujitX/redgres/internal/config"
 	"github.com/SSujitX/redgres/internal/securefile"
 )
 
@@ -206,6 +207,16 @@ func DiskFull(dir string) bool {
 		_ = root.Remove(name)
 	}
 	return errors.Is(err, syscall.ENOSPC)
+}
+
+// WaitsForSettings reports whether the job cannot begin before somebody has corrected the
+// settings. One that has begun holds its folder, and does not read them any more.
+func WaitsForSettings(settings func() (config.Config, error)) bool {
+	if _, err := settings(); err == nil {
+		return false
+	}
+	begun, err := isLocked(backupwork.PrivateDir)
+	return err == nil && !begun
 }
 
 // ReadEverythingRun returns the last restore of everything, or nil when the job has done
