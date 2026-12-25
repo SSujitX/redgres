@@ -306,11 +306,15 @@ func TestKillAccount(t *testing.T) {
 		t.Skip("needs root")
 	}
 	const uid = 23457
-	cmd := tool{as: &account{uid: uid, gid: uid}, path: "/bin/sh", args: []string{"-c", "sleep 60 & sleep 60"}}.command(context.Background())
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
+	for range 2 {
+		cmd := tool{as: &account{uid: uid, gid: uid}, path: "/bin/sleep", args: []string{"60"}}.command(context.Background())
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		// Not a shell with a child of its own: that one would go to process 1, which in
+		// a container is this test, and stay in the list of processes for good.
+		go func() { _ = cmd.Wait() }()
 	}
-	go func() { _ = cmd.Wait() }()
 	if err := killAccount(uid); err != nil || processesOf(t, uid) != 0 {
 		t.Fatalf("killAccount: %v, %d left", err, processesOf(t, uid))
 	}
