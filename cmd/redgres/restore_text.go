@@ -257,7 +257,7 @@ func namesOf(groups []absent) (names []string) {
 
 // canCome reports whether another try can end better when something here has changed.
 func (g absent) canCome() bool {
-	return !slices.Contains([]string{backupwork.FailedDamaged, backupwork.FailedMissing, backupwork.FailedNotAllowed, backupwork.FailedRefused,
+	return !slices.Contains([]string{backupwork.FailedDamaged, backupwork.FailedMissing, backupwork.FailedOutside, backupwork.FailedNotAllowed, backupwork.FailedRefused,
 		backupwork.FailedRows, backupwork.FailedName}, g.failed)
 }
 
@@ -277,6 +277,9 @@ func (g absent) why() string {
 		return "there was not enough room"
 	case backupwork.FailedMissing:
 		return "the old server could not save " + g.pick("it", "them") + " in this backup"
+	case backupwork.FailedOutside:
+		return g.pick("it was made without Redgres or could not be described, so it is", "they were made without Redgres or could not be described, so they are") +
+			" only on the old server and not in the file"
 	case backupwork.FailedDamaged:
 		// The files are whole when there is something that PostgreSQL did not take from them.
 		if g.detail != "" {
@@ -311,6 +314,60 @@ func (g absent) why() string {
 		return "you left " + g.pick("it", "them") + " out"
 	case backupwork.FailedPostgres:
 		return "PostgreSQL did not answer"
+	}
+	return "the log says why"
+}
+
+/* ------------------------------------------- What else does not come along */
+
+func leftCount(run *backupwork.RestoreRun) int { return max(run.LeftCount, len(run.LeftOut)) }
+
+func thingsText(n int) string {
+	if n == 1 {
+		return "one thing"
+	}
+	return countText(int64(n), "thing")
+}
+
+// partOf returns the reason why the audit log or the account of the old server did not
+// come along, or nil when it did.
+func partOf(run *backupwork.RestoreRun, part backupwork.Step) *backupwork.Outcome {
+	i := slices.IndexFunc(run.Parts, func(o backupwork.Outcome) bool { return o.Name == string(part) })
+	if i < 0 {
+		return nil
+	}
+	return &run.Parts[i]
+}
+
+// partText names it in a headline.
+func partText(one backupwork.Outcome) string {
+	switch one.Name {
+	case string(backupwork.StepAccount):
+		return "your old account"
+	case string(backupwork.StepRecords):
+		return "the old audit log"
+	}
+	return one.Name
+}
+
+// announced reports whether root knew before the restore that this stays behind.
+func announced(one backupwork.Outcome) bool {
+	return one.Name == string(backupwork.StepAccount) && (one.Failed == backupwork.FailedNotStarted || one.Failed == backupwork.FailedMissing)
+}
+
+// whyPart stands behind partText and a colon.
+func whyPart(one backupwork.Outcome) string {
+	switch one.Failed {
+	case backupwork.FailedNotStarted:
+		return "its password was not typed, or did not fit"
+	case backupwork.FailedMissing:
+		return "the file has none that this server can use"
+	case backupwork.FailedNotAllowed:
+		return "the account " + cmp.Or(one.Detail, "of somebody else") + " was made on this server meanwhile"
+	case backupwork.FailedDamaged:
+		return "it is damaged in the file"
+	case backupwork.FailedNoSpace:
+		return "there was not enough room"
 	}
 	return "the log says why"
 }

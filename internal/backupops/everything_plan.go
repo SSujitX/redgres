@@ -119,8 +119,16 @@ func openFiles() (_ *chosen, _ *backupwork.Contents, err error) {
 		err = c.complete()
 	}
 	// No file has the dumps of more, and the record of the restore has to hold them all.
-	if in := c.inventory; err == nil && max(len(in.Databases), len(in.Missing)) > backupwork.MaxFiles {
-		err = fmt.Errorf("the inventory names %d databases, and %d without a dump", len(in.Databases), len(in.Missing))
+	if err == nil {
+		others := len(c.inventory.Missing)
+		for _, one := range c.inventory.Outside {
+			if one.Kind == "database" {
+				others++
+			}
+		}
+		if n := len(c.inventory.Databases); max(n, others) > backupwork.MaxFiles {
+			err = fmt.Errorf("the inventory names %d databases, and %d that are not in the file", n, others)
+		}
 	}
 	if err != nil {
 		return nil, nil, failedf(backupwork.FailedDamaged, "%w", err)
@@ -128,16 +136,24 @@ func openFiles() (_ *chosen, _ *backupwork.Contents, err error) {
 	return c, contents, nil
 }
 
-// unsaved names the databases that the old server had and that are not in the file. They
-// stay there, and somebody has to know that.
-func (c *chosen) unsaved() (names []string) {
-	for _, one := range c.inventory.Missing {
-		if backupwork.ValidName(one.Name) && !slices.Contains(names, one.Name) &&
-			!slices.ContainsFunc(c.inventory.Databases, func(d backupwork.Database) bool { return d.Name == one.Name }) {
-			names = append(names, one.Name)
+// unsaved names the databases that the old server had and that are not in the file, each
+// with the reason in Failed. They stay there, and somebody has to know that.
+func (c *chosen) unsaved() (list []backupwork.Outcome) {
+	add := func(name, failed string) {
+		if backupwork.ValidName(name) && !slices.ContainsFunc(list, func(o backupwork.Outcome) bool { return o.Name == name }) &&
+			!slices.ContainsFunc(c.inventory.Databases, func(d backupwork.Database) bool { return d.Name == name }) {
+			list = append(list, backupwork.Outcome{Name: name, Failed: failed})
 		}
 	}
-	return names
+	for _, one := range c.inventory.Missing {
+		add(one.Name, backupwork.FailedMissing)
+	}
+	for _, one := range c.inventory.Outside {
+		if one.Kind == "database" {
+			add(one.Name, backupwork.FailedOutside)
+		}
+	}
+	return list
 }
 
 // complete checks that all files are there with their size. Their checksums were right
@@ -312,12 +328,11 @@ func (j *restoreJob) planPostgres(ctx context.Context, p *planned) error {
 		}
 		p.Databases = append(p.Databases, one)
 	}
-	for _, name := range p.files.unsaved() {
-		one := backupwork.PlannedDatabase{Name: name, Failed: backupwork.FailedMissing}
-		if slices.Contains(present, name) {
+	for _, one := range p.files.unsaved() {
+		if slices.Contains(present, one.Name) {
 			one.Failed = backupwork.FailedName
 		}
-		p.Databases = append(p.Databases, one)
+		p.Databases = append(p.Databases, backupwork.PlannedDatabase{Name: one.Name, Failed: one.Failed})
 	}
 	room, err := j.server.room(ctx, size+dumpSizeOf(p.files))
 	p.NeedBytes, p.FreeBytes = room.need, room.free

@@ -635,15 +635,15 @@ func (c *restoreCommand) later(ctx context.Context, plan *backupwork.Plan, last 
 				missing = append(missing, d)
 			}
 		}
-		switch {
-		case len(names) > 0:
+		if len(names) > 0 {
 			c.screen.Text("This file was restored here already. This adds what is missing.")
 			c.screen.Blank()
 			return names, nil
-		case len(missing) == 0:
-			return nil, &refused{text: "Everything in this file is on this server already."}
 		}
 		c.stayAway(ctx, *plan, plannedAbsent(missing), false)
+		if !slices.ContainsFunc(missing, func(d backupwork.PlannedDatabase) bool { return backupwork.Outcome{Failed: d.Failed}.Waits() }) {
+			return nil, &refused{text: "Everything in this file is on this server already."}
+		}
 		return nil, errTold
 	}
 	var no []backupwork.PlannedDatabase
@@ -671,7 +671,7 @@ func (c *restoreCommand) facts(plan backupwork.Plan, later bool) {
 	}
 	databases := 0
 	for _, d := range plan.Databases {
-		if d.Failed != backupwork.FailedMissing {
+		if d.Failed != backupwork.FailedMissing && d.Failed != backupwork.FailedOutside {
 			databases++
 		}
 	}

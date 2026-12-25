@@ -43,7 +43,7 @@ type restoreServer struct {
 	// PostgreSQL, or empty.
 	install func(ctx context.Context, extension, major string) string
 	update  string // of the packages
-	way     func() (setupWay, error)
+	place   func() (sqlitePath string, way setupWay, err error)
 	owned   func(context.Context) (bool, error) // whether the console has an account
 	link    func(context.Context) (string, error)
 }
@@ -110,10 +110,7 @@ func thisServer() restoreServer {
 		room:    (*backupops.EverythingFolder).Room,
 		install: family.InstallExtension,
 		update:  "sudo apt-get update && sudo apt-get upgrade",
-		way: func() (setupWay, error) {
-			_, way, err := setupPlace("", "")
-			return way, err
-		},
+		place:   func() (string, setupWay, error) { return setupPlace("", "") },
 		owned: func(ctx context.Context) (bool, error) {
 			path, _, err := setupPlace("", "")
 			if err != nil {

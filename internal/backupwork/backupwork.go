@@ -237,6 +237,7 @@ const (
 	FailedMissing     = "backup_missing"    // the backup, or this database in it
 	FailedDamaged     = "backup_damaged"    // with Detail PostgreSQL did not accept that part of it
 	FailedNotAllowed  = "not_allowed"       // not a database that was made with Redgres
+	FailedOutside     = "outside"           // only the old server has it: see Outside in Inventory
 	FailedNoDatabase  = "database_missing"  // Beside or Replace, and the present one is not there any more
 	FailedNoOwner     = "owner_missing"     // the role in Detail, to which a kept one belonged, is gone
 	FailedName        = "name_taken"        // Back, and a database has this name again
@@ -311,7 +312,11 @@ type RestoreRun struct {
 	LeftCount   int    `json:"left_count,omitempty"`
 	// Databases says how each came back, for WhatEverything.
 	Databases []Outcome `json:"databases,omitempty"`
-	BootID    string    `json:"boot_id"`
+	// Parts names what else of the old server did not come along, for WhatEverything:
+	// StepRecords is its audit log, and StepAccount the account of the console. Detail is
+	// the name of the account that is here in its place.
+	Parts  []Outcome `json:"parts,omitempty"`
+	BootID string    `json:"boot_id"`
 }
 
 // MaxLeft is how many things that were left out are named.
@@ -335,6 +340,12 @@ type Outcome struct {
 	// NewPassword says that its login has another password than in the backup: the saved
 	// one could not be read, or the login was here before.
 	NewPassword bool `json:"new_password,omitempty"`
+}
+
+// Waits reports whether a database is not back although the file has it. As long as there
+// is one, the opened files are of use.
+func (o Outcome) Waits() bool {
+	return o.Failed != "" && o.Failed != FailedMissing && o.Failed != FailedOutside
 }
 
 // State of what is kept.

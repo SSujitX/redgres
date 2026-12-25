@@ -285,11 +285,20 @@ func (j *restoreJob) stuck(e *everything, why error) error {
 	}
 	e.Stuck = 0
 	if late {
+		if step := stagesOf(e)[e.Stage].step; len(e.Order.Only) == 0 && step != backupwork.StepCleaning {
+			j.stayBehind(step, reason.code, reason.detail)
+		}
 		e.Stage++
 		return errors.Join(why, e.keep(j))
 	}
 	e.GivenUp = &givenUp{Failed: reason.code, Detail: reason.detail, Need: reason.need, Free: reason.free}
 	return e.keep(j)
+}
+
+// stayBehind names a part of the old server that does not come along, with the reason. The
+// owner has to know it before the old server is gone.
+func (j *restoreJob) stayBehind(part backupwork.Step, failed, detail string) {
+	j.run.Parts = append(slices.Clone(j.run.Parts), backupwork.Outcome{Name: string(part), Failed: failed, Detail: detail})
 }
 
 // errNoRecord is for a record that cannot be written. Then nothing may be changed, and
@@ -418,6 +427,13 @@ func (j *restoreJob) checkOrder(ctx context.Context, e *everything, _ *chosen) e
 		}
 	}
 	e.Cluster, e.Series, e.Restart = p.cluster, p.RedisChanges, p.RedisChanges
+	if j.run.Parts = nil; !later && e.Order.Owner == nil {
+		why := backupwork.FailedNotStarted // root did not type its password
+		if p.OldOwner == "" {
+			why = backupwork.FailedMissing
+		}
+		j.stayBehind(backupwork.StepAccount, why, "")
+	}
 	return nil
 }
 
@@ -430,17 +446,27 @@ func (j *restoreJob) bringRecords(ctx context.Context, e *everything, files *cho
 	}
 	work := stateWork{ID: e.Order.ID, Event: &stateEvent{Host: plain(files.inventory.Server),
 		Meta: map[string]any{"backup": e.Order.Backup, "made_at": files.madeAt.UTC().Format(time.RFC3339), "databases": back, "failed": len(j.run.Databases) - back}}}
-	var old *os.File
-	if len(e.Order.Only) == 0 {
-		var err error
-		if old, err = files.state(ctx); err != nil {
-			j.log.Warn("the log of the old server does not come along", "error", err)
-		} else {
-			defer old.Close()
-		}
+	if len(e.Order.Only) > 0 {
+		_, err := j.state(ctx, work, nil)
+		return err
 	}
-	_, err := j.state(ctx, work, old)
-	return err
+	old, unread := files.state(ctx)
+	if unread == nil {
+		defer old.Close()
+	}
+	said, err := j.state(ctx, work, old)
+	if err != nil {
+		return err
+	}
+	if said.NoLog {
+		unread = failedf(backupwork.FailedDamaged, "it cannot be read")
+	}
+	if unread != nil {
+		j.log.Warn("the log of the old server does not come along", "error", unread)
+		why := reasonOf(unread)
+		j.stayBehind(backupwork.StepRecords, why.code, why.detail)
+	}
+	return nil
 }
 
 func (j *restoreJob) bringAccount(ctx context.Context, e *everything, _ *chosen) error {
@@ -450,6 +476,7 @@ func (j *restoreJob) bringAccount(ctx context.Context, e *everything, _ *chosen)
 	said, err := j.state(ctx, stateWork{ID: e.Order.ID, Owner: e.Order.Owner, Replaces: e.Order.ReplaceOwner}, nil)
 	if said.Other {
 		j.log.Warn("the account does not come along: another one was made meanwhile")
+		j.stayBehind(backupwork.StepAccount, backupwork.FailedNotAllowed, plain(said.Owner))
 	}
 	return err
 }
@@ -491,6 +518,7 @@ func (j *restoreJob) closeEverything(e *everything) error {
 	j.run.EndedAt, j.run.Step, j.run.Name, j.run.CanStop = &now, "", "", false
 	if e.GivenUp != nil {
 		j.run.Failed, j.run.Detail, j.run.NeedBytes, j.run.FreeBytes = e.GivenUp.Failed, e.GivenUp.Detail, e.GivenUp.Need, e.GivenUp.Free
+		j.run.Parts = nil // nothing came along
 	} else {
 		e.add(j.run)
 	}
@@ -507,7 +535,7 @@ func (j *restoreJob) closeEverything(e *everything) error {
 func (e *everything) add(run backupwork.RestoreRun) {
 	if len(e.Order.Only) == 0 {
 		e.Whole, e.All, e.Keys = true, nil, run.Keys
-		e.Moved = backupwork.Moved{Backup: run.Backup, BackupAt: run.BackupAt, EndedAt: *run.EndedAt}
+		e.Moved = backupwork.Moved{Backup: run.Backup, BackupAt: run.BackupAt, EndedAt: *run.EndedAt, Parts: run.Parts}
 	}
 	for _, one := range run.Databases {
 		i := slices.IndexFunc(e.All, func(o backupwork.Outcome) bool { return o.Name == one.Name })
@@ -537,7 +565,7 @@ func (j *restoreJob) closeOrder(e *everything) error {
 		return err
 	}
 	done()
-	if e.GivenUp == nil && !slices.ContainsFunc(e.All, func(o backupwork.Outcome) bool { return o.Failed != "" }) {
+	if e.GivenUp == nil && !slices.ContainsFunc(e.All, backupwork.Outcome.Waits) {
 		if err := os.RemoveAll(backupwork.FilesDir); err != nil {
 			return err
 		}

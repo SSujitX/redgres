@@ -212,7 +212,7 @@ func (s *testServer) begin(args ...string) {
 			}
 			return "apt-get install " + s.packages
 		},
-		way:   func() (setupWay, error) { return s.way, nil },
+		place: func() (string, setupWay, error) { return "/var/lib/redgres/redgres.db", s.way, nil },
 		owned: func(context.Context) (bool, error) { return s.owned, nil },
 		link:  func(context.Context) (string, error) { return testLink, nil },
 	}}
@@ -336,6 +336,11 @@ func outcomes(failed map[string]string) (all []backupwork.Outcome) {
 		all = append(all, backupwork.Outcome{Name: d.Name, Failed: why, Detail: detail})
 	}
 	return all
+}
+
+// notHere is a part of the old server that did not come along.
+func notHere(part backupwork.Step, failed, detail string) []backupwork.Outcome {
+	return []backupwork.Outcome{{Name: string(part), Failed: failed, Detail: detail}}
 }
 
 // noneOf are the outcomes when no database came back and geo has a reason of its own.

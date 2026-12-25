@@ -72,7 +72,7 @@ func setupLink(args []string) error {
 
 	link, err := newSetupLink(context.Background(), path, way)
 	if errors.Is(err, auth.ErrOwnerExists) {
-		return fmt.Errorf("there is an account already, so it needs no link. If its password is lost, this command makes a new one: sudo %s create-owner --generate --replace --sqlite-path %s", installedBinary, path)
+		return fmt.Errorf("there is an account already, so it needs no link. If its password is lost, this command makes a new one: %s", newPasswordCommand(path))
 	} else if err != nil {
 		return err
 	}
@@ -88,6 +88,12 @@ func setupLink(args []string) error {
 		return fmt.Errorf("the link could not be shown. Run setup-link again; the new link replaces this one: %w", err)
 	}
 	return nil
+}
+
+// newPasswordCommand gives the account that is here another password. setup-link is only
+// for a server without one.
+func newPasswordCommand(sqlitePath string) string {
+	return "sudo " + installedBinary + " create-owner --generate --replace --sqlite-path " + sqlitePath
 }
 
 // newSetupLink stores a new link and returns it. The one before opens nothing any more.

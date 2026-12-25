@@ -66,6 +66,8 @@ type stateSaid struct {
 	Owner    string            `json:"owner,omitempty"` // the name of the present one
 	// Other says that an account is here that must not be replaced.
 	Other bool `json:"other,omitempty"`
+	// NoLog says that the log of the old one was asked for and cannot be read.
+	NoLog bool `json:"no_log,omitempty"`
 }
 
 // RunState is `redgres backup state`. Only a restore of everything starts it.
@@ -117,6 +119,7 @@ func readOldState(ctx context.Context, from io.Reader, log bool, said *stateSaid
 		return err
 	}
 	var version int
+	said.NoLog = log // until it was read
 	if !plainTable(ctx, db, "schema_migrations") || db.QueryRowContext(ctx, `SELECT max(version) FROM schema_migrations`).Scan(&version) != nil {
 		return nil
 	}
@@ -129,7 +132,9 @@ func readOldState(ctx context.Context, from io.Reader, log bool, said *stateSaid
 		said.OldOwner = owner
 	}
 	if log {
-		*events = oldEvents(ctx, db)
+		var read bool
+		*events, read = oldEvents(ctx, db)
+		said.NoLog = !read
 	}
 	return ctx.Err()
 }
@@ -166,15 +171,16 @@ var (
 	eventOutcome = regexp.MustCompile(`^[a-z][a-z_]{0,31}$`)
 )
 
-// oldEvents reads the log, the newest first, for as long as it can be read.
-func oldEvents(ctx context.Context, db *sql.DB) (events []audit.Event) {
+// oldEvents reads the log, the newest first, for as long as it can be read. read is false
+// when nothing of it can.
+func oldEvents(ctx context.Context, db *sql.DB) (events []audit.Event, read bool) {
 	if !plainTable(ctx, db, "audit_events") {
-		return nil
+		return nil, false
 	}
 	rows, err := db.QueryContext(ctx, `SELECT COALESCE(actor, ''), action, COALESCE(target, ''), outcome, request_id, COALESCE(client_ip, ''), COALESCE(metadata, ''), created_at
 		FROM audit_events WHERE octet_length(concat(actor, action, target, outcome, request_id, client_ip, metadata, created_at)) <= ? ORDER BY id DESC LIMIT ?`, 32<<10, audit.RetentionRows)
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	defer rows.Close()
 	for size := 0; rows.Next() && size < maxOldEvents; {
@@ -193,7 +199,7 @@ func oldEvents(ctx context.Context, db *sql.DB) (events []audit.Event) {
 		_ = json.Unmarshal([]byte(metadata), &e.Metadata)
 		events = append(events, e)
 	}
-	return events
+	return events, len(events) > 0 || rows.Err() == nil
 }
 
 // here does the part in the database of this server.

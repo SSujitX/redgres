@@ -99,6 +99,7 @@ type Moved struct {
 	// FilesUntil is how long the opened files stay, so that a database can be added.
 	FilesUntil time.Time `json:"files_until"`
 	Databases  []Outcome `json:"databases"`
+	Parts      []Outcome `json:"parts,omitempty"`    // as in RestoreRun
 	LeftOut    []Left    `json:"left_out,omitempty"` // cut at MaxLeft
 	LeftCount  int       `json:"left_count,omitempty"`
 }
@@ -152,7 +153,8 @@ type PlannedDatabase struct {
 	Bytes int64  `json:"bytes"`
 	// Failed says why this one cannot come back here, a Failed constant, with a name in
 	// Detail. The others are restored without it. FailedMissing is for one that the old
-	// server had and could not save.
+	// server had and could not save, and FailedOutside for one that it did not put in the
+	// file: somebody made it without Redgres, or it could not be described.
 	Failed string `json:"failed,omitempty"`
 	Detail string `json:"detail,omitempty"`
 	// Approve names its extensions that only a superuser can make here. The code of such
