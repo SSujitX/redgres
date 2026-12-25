@@ -99,3 +99,23 @@ func TestDummyHashHasTheCostOfARealOne(t *testing.T) {
 		t.Fatalf("verify = %v", err)
 	}
 }
+
+func TestOnlyAHashThatRedgresCouldHaveMadeIsUsable(t *testing.T) {
+	hash, err := Hash(testPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !UsableHash(hash) {
+		t.Errorf("an own one is not usable: %s", hash)
+	}
+	for from, to := range map[string]string{"m=": "m=9", "t=": "t=9", "p=": "p=9", "$argon2id$": "$argon2i$", "v=19": "v=16"} {
+		if changed := strings.Replace(hash, from, to, 1); UsableHash(changed) {
+			t.Errorf("usable: %s", changed)
+		}
+	}
+	for _, other := range []string{"", testPassword, hash + "$", "$2y$10$abcdefghijklmnopqrstuv", strings.TrimRight(hash, "=") + "\n"} {
+		if UsableHash(other) {
+			t.Errorf("usable: %q", other)
+		}
+	}
+}
