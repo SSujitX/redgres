@@ -350,7 +350,7 @@ func slowly(parts ...string) io.Reader {
 	go func() {
 		for i, part := range parts {
 			if i > 0 {
-				time.Sleep(200 * time.Millisecond)
+				time.Sleep(serverLimit / 2)
 			}
 			if _, err := io.WriteString(out, part); err != nil {
 				return
@@ -365,7 +365,7 @@ func TestASlowPieceArrivesAndOtherBodiesKeepTheirLimit(t *testing.T) {
 	bothVersions(t, func(t *testing.T, http2 bool) {
 		f := newBackupsFixture(t)
 		id := f.begin(fileName, 8).ID
-		server, client := f.realServer(http2) // ends other bodies after 300 ms
+		server, client := f.realServer(http2) // ends other bodies after serverLimit
 		res, err := f.send(server, client, http.MethodPut, filePath+"/"+id+"?offset=0", 8, slowly("01", "23", "45", "67"))
 		if err != nil || res.StatusCode != http.StatusOK {
 			t.Fatalf("%v %v", res, err)
@@ -779,7 +779,10 @@ func TestAFileDoesNotPassForABackupThatIsHere(t *testing.T) {
 	if got := f.opened(f.arrived(fileName, honest)); got != nil || f.item(setA).By != backupwork.ByFile {
 		t.Fatalf("%+v", got)
 	}
-	// The one from the file is now the one that is here.
+	// Nor for one that is only here from a file.
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
 	refused("another dump for one from a file", forged)
 	if got := f.opened(f.arrived(fileName, honest)); got != nil {
 		t.Fatalf("%+v", got)
