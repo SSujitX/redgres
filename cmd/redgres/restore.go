@@ -308,7 +308,7 @@ func (c *restoreCommand) hold(ctx context.Context) (err error) {
 		return &refused{open + " Go on there, or end it from here:", []string{fmt.Sprintf("sudo kill %d", other.Process)}}
 	}
 	at, err := c.screen.Choose(ctx, "Another window", []termui.Choice{{Text: "Go on here", Note: "and end it there"}, {Text: "Cancel"}}, func() []string {
-		return append(c.screen.Said(termui.Warn, open+" It is still at the questions, so nothing is restored yet."), "")
+		return append(c.screen.Said(termui.Warn, open+" Nothing is restored there yet."), "")
 	})
 	if err != nil {
 		return err

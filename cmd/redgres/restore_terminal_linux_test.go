@@ -24,7 +24,7 @@ import (
 // Here `redgres restore` runs as a process of its own, in a terminal of the kernel: what
 // it does to its settings, and what ends it, cannot be seen from inside.
 
-const restoreTestDir = "REDGRES_TEST_RESTORE"
+const restoreTestDir = "REDGRES_TEST_RESTORE_FOLDER"
 
 // restoreInTest is the command on a server that is only a folder.
 func restoreInTest(dir string, args []string) int {
