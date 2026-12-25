@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
+import { fileSender } from "./features/backups/fileSender";
 import { terminalSession } from "./features/terminal/session";
 
 type Handler = (url: string, init?: RequestInit) => Response | Promise<Response> | undefined;
@@ -610,6 +611,20 @@ describe("trees in the menu", () => {
     fireEvent.click(tree("Server"));
     expect(tree("Server, a shell is open")).toHaveAttribute("aria-expanded", "false");
     shell.mockRestore();
+  });
+
+  it.each([
+    [{ sending: { name: "a.age", size: 2, received: 1, trouble: "" as const }, error: null }, "a file is being sent"],
+    [{ sending: null, error: { text: "There is not enough room." } }, "a file waits for you"],
+  ])("say how it stands with a file that goes to the server", async (upload, words) => {
+    stubServer();
+    const file = vi.spyOn(fileSender, "snapshot").mockReturnValue(upload);
+    render(<App />);
+    await page("Overview");
+    expect(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("link", { name: /^Backups/ })).toHaveAccessibleName(`Backups, ${words}`);
+    fireEvent.click(tree("Server"));
+    expect(tree(`Server, ${words}`)).toHaveAttribute("aria-expanded", "false");
+    file.mockRestore();
   });
 });
 

@@ -19,19 +19,27 @@ type OpenFileDialogProps = {
   onCancel: () => void;
 };
 
+/** After these the server has no use for what it has of the file. */
+const useless = ["not_a_backup", "damaged", "newer"];
+
+/** All of it is on the server and can be opened, also when that did not work before. */
+export function isHere({ state, failed }: BackupFile): boolean {
+  return state === "complete" || (state === "failed" && !useless.includes(failed));
+}
+
 /** Brings a downloaded file back. The one that is here already needs only its passwords. */
 export default function OpenFileDialog({ file, csrf, go, onStarted, ...rest }: OpenFileDialogProps) {
   const id = useId();
   const [chosen, setChosen] = useState<File | null>(null);
   const [password, setPassword] = useState("");
-  const isHere = file !== null && (file.state === "complete" || (file.state === "failed" && file.failed === "wrong_password"));
+  const here = file !== null && isHere(file) ? file : null;
   const goesOn = file?.state === "sending" ? file : null;
   const other = goesOn && chosen && (chosen.name !== goesOn.name || chosen.size !== goesOn.size_bytes);
   const open = isPrivateConnection();
 
   async function send(ownerPassword: string) {
-    if (isHere) {
-      return openFile(file.id, password, ownerPassword, csrf);
+    if (here) {
+      return openFile(here.id, password, ownerPassword, csrf);
     }
     // The button waits for a file.
     const place = await beginFile(chosen as File, csrf);
@@ -46,9 +54,9 @@ export default function OpenFileDialog({ file, csrf, go, onStarted, ...rest }: O
       {...rest}
       title={goesOn ? "Go on with this file" : "Open a backup file"}
       intro={
-        isHere ? (
+        here ? (
           <>
-            <span className="identifier">{displayText(file.name)}</span> is on the server already and does not have to be sent again.
+            <span className="identifier">{displayText(here.name)}</span> is on the server already and does not have to be sent again.
           </>
         ) : goesOn ? (
           <>
@@ -59,15 +67,15 @@ export default function OpenFileDialog({ file, csrf, go, onStarted, ...rest }: O
         )
       }
       confirm="Open file"
-      incomplete={password === "" || (!isHere && chosen === null)}
+      incomplete={password === "" || (!here && chosen === null)}
       refusal={open ? undefined : <NotEncrypted go={go} />}
       send={send}
-      onDone={() => onStarted(isHere ? { ...file, state: "opening", failed: "" } : null)}
+      onDone={() => onStarted(here && { ...here, state: "opening", failed: "" })}
     >
       {(submitting) =>
         open ? (
           <>
-            {isHere ? null : (
+            {here ? null : (
               <div className="field-stack">
                 <label htmlFor={id}>File</label>
                 <input
@@ -85,7 +93,7 @@ export default function OpenFileDialog({ file, csrf, go, onStarted, ...rest }: O
                 ) : null}
               </div>
             )}
-            <FilePassword first={isHere} value={password} submitting={submitting} onChange={setPassword} />
+            <FilePassword first={here !== null} value={password} submitting={submitting} onChange={setPassword} />
           </>
         ) : null
       }

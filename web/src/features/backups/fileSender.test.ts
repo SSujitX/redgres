@@ -51,7 +51,7 @@ it("sends one piece after the other and then asks to open the file", async () =>
   ]);
   expect(sent[0].type).toBe("application/octet-stream");
   expect(sent[3].type).toBe("application/json");
-  expect(fileSender.snapshot()).toEqual({ sending: null, error: "" });
+  expect(fileSender.snapshot()).toEqual({ sending: null, error: null });
 });
 
 it("goes on where the server has it, also when the page did not know", async () => {
@@ -71,9 +71,9 @@ it("waits when the connection is gone, and goes on by itself", async () => {
   ];
   fileSender.send(place, file, "password of the file", "owner pw", "csrf");
   await settle();
-  expect(fileSender.snapshot().sending).toMatchObject({ received: 0, lost: true });
+  expect(fileSender.snapshot().sending).toMatchObject({ received: 0, trouble: "lost" });
   await settle(1_000);
-  expect(fileSender.snapshot().sending?.lost).toBe(true);
+  expect(fileSender.snapshot().sending?.trouble).toBe("lost");
   // The browser knows before the time is over.
   window.dispatchEvent(new Event("online"));
   await settle();
@@ -81,14 +81,69 @@ it("waits when the connection is gone, and goes on by itself", async () => {
   expect(sent.filter(({ method }) => method === "POST")).toHaveLength(1);
 });
 
+const refusal = (status: number, code: string, fields?: object) => () =>
+  Response.json({ error: { code, message: "The server says why.", fields } }, { status });
+
+it.each<[number, string, object | undefined, object]>([
+  [404, "not_found", undefined, { text: "The server does not have the first part of the file any more." }],
+  [401, "unauthorized", undefined, { text: "The server says why." }],
+  [400, "validation_error", { offset: "invalid" }, { text: "The server says why." }],
+  [
+    409,
+    "conflict",
+    { reason: "no_space", need_bytes: `${3 * 1024 ** 3}`, free_bytes: `${2 * 1024 ** 3}` },
+    { text: "There is not enough room: 3\u00a0GB are needed, 2\u00a0GB are free.", way: "room" },
+  ],
+])("stops when the server says %i %s", async (status, code, fields, error) => {
+  answers = [refusal(status, code, fields)];
+  fileSender.send(place, file, "password of the file", "owner pw", "csrf");
+  await settle(60_000);
+  expect(fileSender.snapshot()).toEqual({ sending: null, error });
+  expect(sent).toHaveLength(1);
+});
+
 it.each([
-  [404, "not_found", "The server does not have the first part of the file any more. Choose it again."],
-  [401, "unauthorized", "The server says why."],
-])("stops when the server says %i", async (status, code, words) => {
-  answers = [() => Response.json({ error: { code, message: "The server says why." } }, { status })];
+  [409, "operation_in_progress"],
+  [429, "rate_limited"],
+  [503, "dependency_unavailable"],
+])("keeps trying when the server is only busy, and does not blame the connection: %i", async (status, code) => {
+  answers = [refusal(status, code)];
   fileSender.send(place, file, "password of the file", "owner pw", "csrf");
   await settle();
-  expect(fileSender.snapshot()).toEqual({ sending: null, error: words });
+  expect(fileSender.snapshot().sending?.trouble).toBe("refused");
+  await settle(1_000);
+  expect(sent.at(-1)?.method).toBe("POST");
+  expect(fileSender.snapshot()).toEqual({ sending: null, error: null });
+});
+
+it("sends a piece again that broke off on its way, but not for ever", async () => {
+  const broken = refusal(400, "validation_error");
+  answers = [broken, broken];
+  fileSender.send(place, file, "password of the file", "owner pw", "csrf");
+  await settle();
+  expect(fileSender.snapshot().sending?.trouble).toBe("lost");
+  await settle(3_000);
+  expect(fileSender.snapshot()).toEqual({ sending: null, error: null });
+
+  has = 0;
+  answers = Array.from({ length: 20 }, () => broken);
+  fileSender.send(place, file, "password of the file", "owner pw", "csrf");
+  await settle(120_000);
+  expect(fileSender.snapshot()).toEqual({ sending: null, error: { text: "Your connection breaks off again and again." } });
+});
+
+it("sends smaller pieces over a line that is too slow for a large one", async () => {
+  const big = new File([new Uint8Array(1024 * 1024)], "big.age");
+  const slow = () => {
+    vi.setSystemTime(Date.now() + 121_000);
+    return refusal(400, "validation_error")();
+  };
+  answers = [slow, slow, slow];
+  fileSender.send({ ...place, piece_bytes: 1024 * 1024 }, big, "password of the file", "owner pw", "csrf");
+  await settle(20_000);
+  // Never smaller than this, or a large file would take for ever.
+  expect(sent.map(({ size }) => size / 1024).slice(0, 5)).toEqual([1024, 512, 256, 256, 256]);
+  expect(fileSender.snapshot()).toEqual({ sending: null, error: null });
 });
 
 it("says that the owner password was wrong, and asks before the window closes only while it sends", async () => {
@@ -108,7 +163,7 @@ it("says that the owner password was wrong, and asks before the window closes on
   ];
   fileSender.send(place, file, "password of the file", "wrong", "csrf");
   await settle();
-  expect(fileSender.snapshot().error).toBe("Your Redgres password is incorrect.");
+  expect(fileSender.snapshot().error).toEqual({ text: "Your Redgres password is incorrect." });
   expect(leave()).toBe(false);
 });
 
@@ -123,5 +178,5 @@ it("forgets the file and the passwords at once", async () => {
   fileSender.forget();
   await settle(60_000);
   expect(sent).toHaveLength(1);
-  expect(fileSender.snapshot()).toEqual({ sending: null, error: "" });
+  expect(fileSender.snapshot()).toEqual({ sending: null, error: null });
 });

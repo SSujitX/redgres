@@ -3,9 +3,10 @@ import Icon from "../../components/icons";
 import { displayText } from "../../text/displayText";
 import RunningPanel from "../server/RunningPanel";
 import { plainSize, sizeOf } from "../server/words";
-import { Ended } from "./BackupParts";
-import { roomText } from "./backupText";
-import type { Upload } from "./fileSender";
+import { Ended, WayButton, type Go } from "./BackupParts";
+import { restoreReason, type Reason } from "./backupText";
+import type { Sending, Upload } from "./fileSender";
+import { isHere } from "./OpenFileDialog";
 
 type FilePanelProps = {
   /** What this window sends right now. */
@@ -14,30 +15,36 @@ type FilePanelProps = {
   file: BackupFile | null;
   silentSince: number;
   busy: boolean;
+  go: Go;
   onChoose: (opener: HTMLElement) => void;
+  /** Ends the sending. What has arrived stays. */
+  onStop: () => void;
   onForget: () => void;
 };
 
+const sendingSteps: Record<Sending["trouble"], string> = {
+  "": "Keep this window open until all of it is there. You can look at other pages meanwhile.",
+  lost: "The connection was lost. This goes on by itself when it is back.",
+  refused: "The server cannot take the file right now. This page keeps trying.",
+};
+
+const goesOn = "Choose the same file again, and it goes on where it stopped.";
+
 /** A backup file on its way in: being sent, waiting for its password, being checked, or refused. */
-export default function FilePanel({ upload: { sending, error }, file, silentSince, busy, onChoose, onForget }: FilePanelProps) {
+export default function FilePanel({ upload: { sending, error }, file, silentSince, busy, go, onChoose, onStop, onForget }: FilePanelProps) {
   if (sending) {
     return (
       <section className="care-run care-run-on" aria-label="What the server does now">
         <p className="care-run-title">
           <Icon name="spinner" size={18} className="spinner" />
           <span>Sending the file</span>
-          {/* Moves with every piece, so it is for the eyes only. */}
-          <span className="care-run-time" aria-hidden="true">
-            {sizeOf(sending.received, sending.size)}
-          </span>
+          <span className="care-run-time">{sizeOf(sending.received, sending.size)}</span>
         </p>
         <p className="care-run-step" role="status">
-          {sending.lost
-            ? "The connection was lost. This goes on by itself when it is back."
-            : "Keep this window open until all of it is there. You can look at other pages meanwhile."}
+          {sendingSteps[sending.trouble]}
         </p>
         <Buttons>
-          <button type="button" className="link-button" onClick={onForget}>
+          <button type="button" className="link-button" onClick={onStop}>
             Stop sending
           </button>
         </Buttons>
@@ -45,7 +52,7 @@ export default function FilePanel({ upload: { sending, error }, file, silentSinc
     );
   }
   if (file === null) {
-    return error ? <Refused title="The file was not opened." text={error} choose="Choose it again" busy={busy} onChoose={onChoose} /> : null;
+    return error ? <Refused title="The file was not opened." reason={error} choose="Choose it again" busy={busy} go={go} onChoose={onChoose} onForget={onForget} /> : null;
   }
   if (file.state === "opening") {
     return (
@@ -55,19 +62,26 @@ export default function FilePanel({ upload: { sending, error }, file, silentSinc
     );
   }
   if (file.state === "failed" && file.failed !== "wrong_password") {
-    return <Refused title="The file was not opened." text={whyNot(file)} choose="Choose a file" busy={busy} onChoose={onChoose} onForget={onForget} />;
+    return <Refused title="The file was not opened." reason={whyNot(file)} choose={isHere(file) ? "Open it" : "Choose a file"} busy={busy} go={go} onChoose={onChoose} onForget={onForget} />;
   }
   const name = <span className="identifier">{displayText(file.name)}</span>;
   if (file.state === "sending") {
+    const here = (
+      <>
+        {sizeOf(file.received_bytes, file.size_bytes)} of {name} are here
+      </>
+    );
     return (
-      <section className="care-run" aria-label="A file that is not complete">
-        <p className="care-run-title">
-          <Icon name="info" size={18} />
-          <span>
-            {sizeOf(file.received_bytes, file.size_bytes)} of {name} are here
-          </span>
+      <section className={error ? "care-run care-run-failed" : "care-run"} aria-label="A file that is not complete">
+        <p className="care-run-title" role={error ? "alert" : undefined}>
+          <Icon name={error ? "error" : "info"} size={18} />
+          <span>{error ? "The file was not sent completely." : here}</span>
         </p>
-        <p className="care-run-step">{error || "Choose the same file again. It goes on where it stopped."}</p>
+        {error ? <Why reason={error} go={go} /> : null}
+        <p className="care-run-step">
+          {error ? <>{here}. </> : null}
+          {goesOn} What is here is removed after a day.
+        </p>
         <Buttons>
           <ChooseButton words="Choose the file" busy={busy} onChoose={onChoose} />
           <ForgetButton onForget={onForget} />
@@ -75,7 +89,7 @@ export default function FilePanel({ upload: { sending, error }, file, silentSinc
       </section>
     );
   }
-  const wrong = file.failed === "wrong_password" ? "This password does not open the file." : error;
+  const wrong = file.failed === "wrong_password" ? "This password does not open the file." : error?.text;
   return (
     <section className={wrong ? "care-run care-run-failed" : "care-run"} aria-label="A file that waits for its password">
       <p className="care-run-title" role={wrong ? "alert" : undefined}>
@@ -93,39 +107,49 @@ export default function FilePanel({ upload: { sending, error }, file, silentSinc
   );
 }
 
-function whyNot({ failed, need_bytes, free_bytes }: BackupFile): string {
+function whyNot({ failed, need_bytes, free_bytes }: BackupFile): Reason {
   switch (failed) {
     case "not_a_backup":
-      return "This is not a backup file of Redgres.";
+      return { text: "This is not a backup file of Redgres." };
     case "damaged":
-      return "The file is not complete, or it was changed. Download it again.";
+      return { text: "The file is not complete, or it was changed. Download it again." };
     case "no_space":
-      return `There is not enough room${need_bytes > 0 ? `: ${roomText(need_bytes, free_bytes)}` : "."}`;
+      return restoreReason(failed, { need_bytes, free_bytes });
     case "newer":
-      return "A newer version of Redgres made this file. Update this one first.";
+      return { text: "A newer version of Redgres made this file. Update this one first.", way: "updates" };
     case "interrupted":
-      return "Checking it was cut off, for example by a restart of the server.";
+      return { text: "Checking it was cut off, for example by a restart of the server." };
     default:
-      return "The logs say why.";
+      return { text: "The logs say why.", way: "logs" };
   }
+}
+
+function Why({ reason: { text, way }, go }: { reason: Reason; go: Go }) {
+  return (
+    <p className="care-run-step">
+      {text}
+      <WayButton way={way} go={go} />
+    </p>
+  );
 }
 
 type RefusedProps = {
   title: string;
-  text: string;
+  reason: Reason;
   choose: string;
   busy: boolean;
+  go: Go;
   onChoose: (opener: HTMLElement) => void;
-  onForget?: () => void;
+  onForget: () => void;
 };
 
-function Refused({ title, text, choose, busy, onChoose, onForget }: RefusedProps) {
+function Refused({ title, reason, choose, busy, go, onChoose, onForget }: RefusedProps) {
   return (
     <Ended kind="failed" title={title}>
-      <p className="care-run-step">{text}</p>
+      <Why reason={reason} go={go} />
       <Buttons>
         <ChooseButton words={choose} busy={busy} onChoose={onChoose} />
-        {onForget ? <ForgetButton onForget={onForget} /> : null}
+        <ForgetButton onForget={onForget} />
       </Buttons>
     </Ended>
   );

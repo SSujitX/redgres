@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from "react";
 import { openFile, sendPiece, type FilePlace } from "../../api/backups";
-import { errorMessage, isAnswer, subscribeCsrf } from "../../api/client";
+import { errorMessage, isAnswer, subscribeCsrf, type ApiResult } from "../../api/client";
 import { wrongOwnerPassword } from "../../components/DestructiveDialog";
+import { restoreReason, type Reason } from "./backupText";
 
 /**
  * Sends a backup file to the server, one piece after the other, and asks for it to be opened when all of it is there.
@@ -13,14 +14,14 @@ export type Sending = {
   name: string;
   size: number;
   received: number;
-  /** The connection broke, and the next try comes by itself. */
-  lost: boolean;
+  /** Why it stands still. The next try comes by itself. */
+  trouble: "" | "lost" | "refused";
 };
 
 export type Upload = {
   sending: Sending | null;
   /** Why the last one did not get as far as being opened. */
-  error: string;
+  error: Reason | null;
 };
 
 type Job = {
@@ -35,9 +36,14 @@ type Job = {
 
 /** What the server takes at once, when it does not say. */
 const usualPiece = 8 * 1024 * 1024;
+const smallestPiece = 256 * 1024;
+/** The server waits two minutes for a piece. One that took longer than this and is lost would not arrive the next time either. */
+const slowPiece = 60_000;
+/** So often a piece may break off on its way, one time after the other. */
+const mostBroken = 5;
 const retryAfter = [1_000, 2_000, 5_000, 10_000];
 
-const nothing: Upload = { sending: null, error: "" };
+const nothing: Upload = { sending: null, error: null };
 
 class FileSender {
   private upload = nothing;
@@ -85,10 +91,10 @@ class FileSender {
 
   /** Stops, and keeps nothing: not the file, not the passwords, not why the last one failed. */
   forget() {
-    this.end("");
+    this.end(null);
   }
 
-  private end(error: string) {
+  private end(error: Reason | null) {
     this.job?.controller.abort();
     this.job = null;
     this.stopListening();
@@ -103,8 +109,9 @@ class FileSender {
     const { signal } = controller;
     let received = from;
     let misses = 0;
-    const show = (lost: boolean) => this.set({ sending: { name: file.name, size: file.size, received, lost }, error: "" });
-    show(false);
+    let broken = 0;
+    const show = (trouble: Sending["trouble"]) => this.set({ sending: { name: file.name, size: file.size, received, trouble }, error: null });
+    show("");
 
     while (received < file.size) {
       const piece = await file
@@ -115,9 +122,10 @@ class FileSender {
         return;
       }
       if (piece === null) {
-        this.end("The file cannot be read any more. Choose it again.");
+        this.end({ text: "Your browser cannot read the file any more." });
         return;
       }
+      const begun = Date.now();
       const result = await sendPiece(job.id, received, piece, job.csrf, signal).catch(() => null);
       if (signal.aborted) {
         return;
@@ -126,27 +134,30 @@ class FileSender {
       if (result && (result.status === 200 || result.status === 409) && has >= 0 && has !== received) {
         received = has;
         misses = 0;
-        show(false);
-      } else if (result && isAnswer(result) && result.status >= 400 && result.status < 500 && result.status !== 409 && result.status !== 429) {
-        this.end(
-          result.status === 404
-            ? "The server does not have the first part of the file any more. Choose it again."
-            : errorMessage(result.body, "The server did not take the file."),
-        );
+        broken = 0;
+        show("");
+        continue;
+      }
+      broken = brokeOff(result) ? broken + 1 : 0;
+      const end = result && isAnswer(result) ? whyOver(result, broken) : null;
+      if (end) {
+        this.end(end);
         return;
-      } else {
-        show(true);
-        await pause(retryAfter[Math.min(misses, retryAfter.length - 1)], signal);
-        misses += 1;
-        if (signal.aborted) {
-          return;
-        }
+      }
+      if (Date.now() - begun > slowPiece) {
+        job.pieceBytes = Math.max(smallestPiece, Math.floor(job.pieceBytes / 2));
+      }
+      show(result && isAnswer(result) && broken === 0 ? "refused" : "lost");
+      await pause(retryAfter[Math.min(misses, retryAfter.length - 1)], signal);
+      misses += 1;
+      if (signal.aborted) {
+        return;
       }
     }
     await this.open(job, show);
   }
 
-  private async open(job: Job, show: (lost: boolean) => void) {
+  private async open(job: Job, show: (trouble: Sending["trouble"]) => void) {
     const { signal } = job.controller;
     for (let misses = 0; ; misses += 1) {
       const result = await openFile(job.id, job.filePassword, job.ownerPassword, job.csrf, signal).catch(() => null);
@@ -157,16 +168,36 @@ class FileSender {
         const code = result.body.error?.code;
         // An answer that was lost: the server has begun already, or it is through.
         const begun = result.status === 202 || (misses > 0 && (code === "operation_in_progress" || result.status === 404));
-        this.end(begun ? "" : openProblem(code, result.body));
+        this.end(begun ? null : { text: openProblem(code, result.body) });
         return;
       }
-      show(true);
+      show("lost");
       await pause(retryAfter[Math.min(misses, retryAfter.length - 1)], signal);
       if (signal.aborted) {
         return;
       }
     }
   }
+}
+
+/** The line broke in the middle of a piece, which is the only thing the server calls wrong without saying what. */
+function brokeOff(result: ApiResult<FilePlace> | null): boolean {
+  return result?.status === 400 && result.body.error?.fields === undefined;
+}
+
+/** Why it makes no sense to send this piece again, or null when the server can take it later. */
+function whyOver({ status, body }: ApiResult<FilePlace>, broken: number): Reason | null {
+  const { reason, need_bytes, free_bytes } = body.error?.fields ?? {};
+  if (status === 409 && reason) {
+    return restoreReason(reason, { need_bytes: Number(need_bytes) || 0, free_bytes: Number(free_bytes) || 0 });
+  }
+  if (status < 400 || status >= 500 || status === 409 || status === 429 || (broken > 0 && broken < mostBroken)) {
+    return null;
+  }
+  if (broken > 0) {
+    return { text: "Your connection breaks off again and again." };
+  }
+  return { text: status === 404 ? "The server does not have the first part of the file any more." : errorMessage(body, "The server did not take the file.") };
 }
 
 function openProblem(code: string | undefined, body: Parameters<typeof errorMessage>[0]): string {
