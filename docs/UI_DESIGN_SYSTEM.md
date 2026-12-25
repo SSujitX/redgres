@@ -100,14 +100,17 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `.switch` | A `button` with `role="switch"`. It says what is in force, never what a press would do |
 | `LoadProblem` | A page or a part of it that could not be loaded, with **Try again**. The text comes from `loadMessage`: what is wrong and what that means; the button says what to do. `onRetry` clears the message first, so it never stands beside a loading line. When the message goes, the focus goes to the nearest part that can take it, or to its heading. Where several parts can fail together, the page shows one for all of them, and each part says in one muted line what is missing |
 | `AccessMark` | Whether other computers may connect, in the same words in Settings and Security overview |
-| `.access-facts` | Three facts side by side between hairlines, like those of Backups, for one state of the server. They stand below each other on phones |
+| `.access-facts` | Three facts side by side between hairlines, for one state of the server. They stand below each other on phones |
+| `.backup-facts` | The same three places, each with a mark whose shape also changes: a dot for good, a ring in amber for old, a full diamond for failed, a grey ring for not known yet |
+| `.backup-row` | One backup: when, what, size and restore test in columns, and three places for its buttons, so that a missing one leaves its own empty. Under 1180px the buttons take a second line, on phones each value has its label |
+| `.backup-kept` | A sentence with its buttons at the right edge, for what a restore left behind and what can come back |
 | `.terminal-frame`, `.terminal-bar` | The one frame of the terminal page. It holds the question for the password, the shell and every state between, so nothing jumps when the state changes |
 | `LockoutText` | What went wrong and, after too many attempts, the countdown, as one message. Sign-in, setup, Terminal and, through `Dialog`, Change password |
 | `AuthFrame`, `PasswordInput` (`features/auth`) | The page before the console, with its heading, sentence and drawing; and a password field with the button that shows it. Sign-in and setup share both |
 | `.steady-label` | The label of a button that changes while it works. `data-longest` holds the width |
 | `.log-lines` | Lines of a log in shared columns: time, level, origin, text. No zebra, no boxes; only a warning or an error has a mark, and its word, and only a line that is cut has a chevron |
 | `confirmLeave`, `useLeaveGuard` (`leaveGuard.ts`) | Everything that leaves a page asks here first, so a one-time password can stop it |
-| `ServiceLead` with `.service-row`, `StateText` | One service or tool: mark, name, purpose, state. **Health and backups** and **Domain & Network** share it |
+| `ServiceLead` with `.service-row`, `StateText` | One service or tool: mark, name, purpose, state. **Updates and clean-up** and **Domain & Network** share it |
 | `Timeline` (`features/server`) | Charts of the same hour below each other, with one row of times and one moment for all. See section 6 |
 | `ReleaseText`, `NoteText` (`features/server`) | The notes of a release: plain lists on one line with the heading, 72 characters wide, no box and no label in color. What the owner has to know is in `ink`, the changes in `ink-soft` |
 | `.share-bar` | How much of the whole something is, below its number. `.share-bar-low` when little is left |
@@ -115,7 +118,10 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `showBelowTheBar`, `showOpened` | What the page does when something opens on it. A table comes to stand right below the top bar, and nothing of what is above it shows. Where the height is known, as of a Redis key, the page goes to its top instead when all of it fits there. The top bar never cuts through a list or a button |
 | `CareDialog` | The window of every action on the server: what happens, the password, the button named after the action. Without a request it only says why there is nothing to do. With `follows` it shows what the server says now, and a change is confirmed again in place |
 | `.care-more-open` | The way to fold a long list again. It stays at the lower edge of the window while the list is in view |
-| `.care-run` | What the server does now, or how it ended, with a ground of its own; `.care-run-past` is the quiet line it becomes |
+| `.care-run` | What the server does now, or how it ended, with a ground of its own; `.care-run-past` is the quiet line it becomes. `.care-run-partly` is for something that ended and is not complete |
+| `RunningPanel` (`features/server`) | The `.care-run` of something that runs: its name, a stopwatch for the eyes, the step in `role="status"`, and since when a silent server has not answered. Updates and clean-up and Backups share it |
+| `BackupDialog` | Every window of the page Backups: what happens, the fields, the Redgres password last, the button named after the action. What the server would refuse stands in place of the password, and **Close** in place of the button |
+| `Choice` in `.choice-list` | One of two or three ways, as a card that is a radio button: its name and what it means. The harmless one comes first |
 | `.browse` and `.browse-row` | A full-width list of things to open, for databases and ACL users |
 | `ItemStrip` | Stands above an opened thing: the way back, and its neighbours in the list. One Tab stop, arrow keys between the neighbours. The open one stands in the middle; a name longer than the strip begins at its start |
 | `useInspectorFocus` | Moves focus into what was opened and back to its row |
@@ -144,7 +150,7 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 - The rail has 44px squares from 1008px of height on. Below that its rows are 34px, 30px under 919px and 28px under 835px. Under 696px, or under 1008px for touch, it scrolls, and its labels are for screen readers only.
 - **Drawer** under 768px, opened from the top bar, 300px wide and at most 86% of the screen. It traps focus, closes on selection and Escape, and restores focus.
 - **Top bar**, 60px (56px on phones), white; a rule appears only when content scrolls under it. Search at the left edge of the page content; health, help, theme and the owner menu at its right edge. The page names itself in its title, not in the bar. On phones search becomes an icon beside the one of the menu, and Help leaves: Documentation is in the drawer.
-- Health in the top bar opens Health and backups. Only `HealthReader` asks for it; a page that learns something about the services tells the shell and does not ask itself. It is the mark and its word at every width, because a finger gets no tooltip, and the first of the group at the right, so a longer word moves nothing else. Each state has a mark of its own shape: a ring while it is not known, a dot for **Healthy**, an open diamond for **Degraded**, a full one for **No answer**. No shell surface shows hostnames, URLs or DSNs.
+- Health in the top bar asks again and opens Overview. Only `HealthReader` asks for it; a page that learns something about the services tells the shell and does not ask itself. It is the mark and its word at every width, because a finger gets no tooltip, and the first of the group at the right, so a longer word moves nothing else. Each state has a mark of its own shape: a ring while it is not known, a dot for **Healthy**, an open diamond for **Degraded**, a full one for **No answer**. No shell surface shows hostnames, URLs or DSNs.
 - Page actions belong in the page header, never in the top bar.
 
 ### Search

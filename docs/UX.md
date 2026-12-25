@@ -17,7 +17,7 @@ The user is the owner of one server. The main tasks: see whether everything is r
 | | **Permission presets** | `/redis/presets` |
 | | **Redis Insight** | `/redis/insight` |
 | **Server** | **Live stats** | `/stats` |
-| | **Health and backups** | `/system` |
+| | **Backups** | `/backups` |
 | | **Updates and clean-up** | `/updates` |
 | | **Logs** | `/logs` |
 | | **Audit** | `/audit` |
@@ -55,8 +55,8 @@ A dash marks a page that stands alone in the menu. `/setup` is outside the conso
 - The words are **Healthy**, **Degraded**, **No answer** and **Checking**.
 - It is never green when nobody knows. Without an answer of the server the word is **No answer**, on every page.
 - Healthy means that Redgres state, PostgreSQL direct, PgBouncer and Redis each report reachable or are not set up. Tool links do not count.
-- It stands in the top bar on every page and opens Health and backups. The word stands beside the mark at every width, and each word has a mark of its own shape. A screen reader hears "Health: Healthy. Open Health and backups", and every change by itself.
-- One part of the shell reads the state, and every page shows that same answer. It reads when the console opens, when Overview or Health and backups asks, when Live stats sees a service stop or come back, when the server falls silent or answers again, after every run on Updates and clean-up, and when the window comes back into view after a minute or more.
+- It stands in the top bar on every page, and pressing it asks again and opens Overview, where the services stand. The word stands beside the mark at every width, and each word has a mark of its own shape. A screen reader hears "Health: Healthy. Open Overview", and every change by itself.
+- One part of the shell reads the state, and every page shows that same answer. It reads when the console opens, when Overview asks, when Live stats sees a service stop or come back, when the server falls silent or answers again, after every run on Updates and clean-up, and when the window comes back into view after a minute or more.
 - Between these it asks by itself, only in a window that is in view: every 5 minutes while all is well, because on most pages nothing else would notice a stop, and every 15 seconds while it is not, because a service that starts needs seconds.
 - What it asks by itself does not count as use of the session, and it waits while something typed or a password shown once would be lost.
 
@@ -128,7 +128,7 @@ A dash marks a page that stands alone in the menu. `/setup` is outside the conso
 - Messages are the server's own safe texts or fixed ones. Hosts, ports, paths, SQL and raw errors are not shown.
 - What could not be loaded is told in one sentence, with what that means: "PostgreSQL did not answer, so the databases cannot be listed." Beside it stands one **Try again**. It takes the message away, shows the page as while loading, and asks again. The focus goes to the part the message was in, and the page does not scroll.
 - No other text says "Try again": in a dialog the button that sends is that button, and a page that goes on asking says so.
-- Where several parts of a page fail together, one message at the top with one **Try again** stands for all of them, and each part names in one muted line what is missing. This holds for **Health and backups**, an open database, and **Settings** when its switches are missing.
+- Where several parts of a page fail together, one message at the top with one **Try again** stands for all of them, and each part names in one muted line what is missing. This holds for an open database, and **Settings** when its switches are missing.
 
 ### Loading and refresh
 
@@ -187,6 +187,7 @@ It answers one question: is everything on this server reachable?
 - On an address that is not encrypted, one quiet note below the title says so and leads to **Domain & Network**. Over HTTPS and through SSH it is not there.
 - **Recent audit** lists the eight newest events. Its failure leaves the rest of the page alone.
 - **Quick create** offers **Create database** only while PostgreSQL direct is reachable. Until that is known its place stays empty.
+- **Backups** is one line below the title, and only when something is wrong: none for more than 36 hours, one that did not work, or a database without a good one. It leads to [Backups](#backups).
 - **This server** is one line below the services: processor, memory, the fullest disk, how many updates wait, and the way to **Live stats**. Its place is there from the start. What cannot be read is left out without a message, because the page behind the link says why.
 - **Refresh** reads the services, their figures, the server and the recent audit again.
 
@@ -254,7 +255,7 @@ It answers one question: is everything on this server reachable?
 - The title of a dialog that asks for a confirmation is a question.
 - **Empty tables** empties every project table and restarts the sequences they own. Tables and structure stay.
 - **Delete database** closes open connections and deletes the database. The project user is removed too, unless it owns another database.
-- Deleting needs a backup from the last 24 hours that passed its restore test and was copied off this server. The page says so.
+- Deleting needs a backup from the last 24 hours that passed its restore test, and a copy of it outside this server. A download counts. The page says so.
 - The server enforces it, and also wants a passed restore test of that backup. A refusal appears in the dialog with the reason.
 - It can fail after the database is already gone. The list is then read again.
 - Both are off until the owner allows them, as described under [Changing stored data](#changing-stored-data).
@@ -378,20 +379,42 @@ A ticket shows a real password. It opens after a create, a reveal or a rotation.
 - The source address is that of the browser or the program (`CF-Connecting-IP` behind the tunnel), and 127.0.0.1 through SSH. The page says so. An actor `key NAME` reads as API key NAME.
 - Below the list the page says that old entries are deleted, and leads to how long they stay in **Settings**.
 
-## Health and backups
+## Backups
 
-It answers whether everything is running, whether the owner could get it back after a loss, and whether the disk has room. It changes nothing.
+It answers whether there is a backup, whether it can be restored, and whether there is one outside this server, and it is the place to bring something back. Path `/backups`, [ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md); `/system`, the address of the page before it, leads here.
 
-- The same five services as Overview, with **Refresh**. It shows no addresses, ports or error text.
-- **Backups** shows **Last backup**, **Last restore test** and **Copy on another server**.
-- One warning shows at a time, the most serious one: not set up, failed run, too old, restore test, off-server copy.
-- When single databases have no good backup, that warning lists each by name, with the reason and the time of its last good backup.
-- A backup counts as too old after 36 hours, a restore test after 30 days.
-- Without a copy on another server the page says that losing this server also loses its backups.
-- If the backup state cannot be read, that part says so with **Try again**, and the services stay. If the services cannot be read either, one message at the top speaks for both.
-- Backups are read only here. [BACKUP_RECOVERY.md](BACKUP_RECOVERY.md) describes how they run.
-- **Disk space** shows how much of the disk is free, and what the server logs may take of it, with a way to that limit in **Settings**.
-- Under 10% of free space a warning says that a full disk stops PostgreSQL, and **What to do** opens the documentation there. If the size of the disk cannot be read, the page says so. If reading again fails, the last answer stays below the message.
+- **Back up now** needs no password and asks nothing. During the pause after a backup the button stays usable and says when the next one can begin.
+- Three facts stand below the title: **Last backup**, **Restore test** and **Copy outside this server**. The third one counts a download and a copy by the owner's own command, whichever is newer, and offers **Download the newest** when that is more than seven days ago or never.
+- One warning shows at a time, the most serious one, with the way to what helps: the last backup failed, a database is missing in it, it is older than 36 hours, its restore test failed, PostgreSQL is too old to restore safely.
+- **What runs** stands at the top: what it is, the step in words, how many databases of how many, and a stopwatch for the eyes. There is no percentage. A screen reader hears each new step and not the seconds. The page takes over a run before the server speaks of it, goes on after a reload, a restart of the service and a new sign-in, and says since when a silent server has not answered. **Stop** is there only while the server can stop it.
+- How it ended is news for ten minutes, also after a reload. A failure says what that means for the data first, then the reason, then the way to what helps.
+- **Kept from a restore** lists what a restore left behind: the database or the Redis data from before, with **Undo**, or a copy that no application uses, with **Open it** and **Put it in place**. **Delete** asks for the name and the password. Nothing here is deleted by itself.
+- **On this server** lists every backup, the newest first: when and by whom it was made, what it contains, its size, and its restore test in words. **Restore**, **Download** and **Delete** stand in every row at the same place, and one that is not possible leaves its place empty. Below the list stands how much room they take, how long they stay, and what is not in a backup.
+- **Deleted databases** lists what can come back, and until when.
+- While something runs, only the buttons that would have to wait for it are off. A question for a restore can be sent while a backup runs: it begins after it, and the window offers to stop the backup instead.
+- Without the databases on this server the page says that, and has no button. Where backups are not set up or their helper is missing, it has the command that repairs it; what is there can still be downloaded.
+
+### Restore
+
+- The window asks **What** and **From** in two lists. Nothing is chosen for the owner, unless a database was pressed. A backup that does not have the database cannot stay chosen.
+- **Beside the present database** comes first and is chosen. It makes a copy, and the window says its name. **In place of the present database** says for how long the application is away, what was written since the backup, and the name under which the present database is kept. A deleted database has no choice: it comes back under its name, with its user and password.
+- Redis is restored as a whole, and the window says that this is every key of every project.
+- What the server would refuse stands in place of the password: no room, with both numbers; a failed restore test; a PostgreSQL that is too old; three databases kept already. A backup that was never tested can be restored, and the window says so.
+
+### Download and open a file
+
+- **Download** says what is in the file and what is not, by name where a database was made outside Redgres. It asks for a password for the file, with a button that shows it, and then for the Redgres password. Redgres keeps neither.
+- The browser saves the file. That it arrived is said only when the server says so; a download that was cut off starts again from the beginning.
+- **Open a file** sends a backup file in pieces and goes on by itself after a lost connection. After a reload the owner chooses the same file again, and it goes on where it stopped; another file starts at the beginning. A wrong password for the file does not send it again. What was opened stands in the list as any other backup, with the day until which it stays.
+- On an address that is not encrypted neither window takes a password. Each has the command for a tunnel through SSH and the way to **Domain & Network** instead.
+
+### Where else backups show
+
+- An open database has **Restore from a backup** beside **Duplicate**, with this database chosen.
+- In the list of databases a kept one reads "kept from before the restore" or "copy from a backup".
+- Below that list **Deleted one by mistake?** opens the same window with the deleted database chosen, or with none when there are several. It is there only when one can come back.
+- When the newest backup was downloaded today, the window that deletes a database offers **I have the file from today, 14:05 UTC**. When the server still refuses because of the backup, the window leads to this page.
+- Overview has one line, and only when something is wrong. No page has a dot, a badge or a number for backups that is always there.
 
 ## Live stats
 
@@ -401,7 +424,7 @@ It answers three questions: is this server fine, what uses it, and is something 
 - **The last hour** is four charts with one time: processor, memory, network, disk activity. Pointing at any of them shows the same moment in all four, and the numbers beside them are then those of that moment. A finger holds the moment until **Back to now**. The row of times is a slider for the keyboard: arrows move by one point, Page Up and Page Down by five minutes, Home and End to the ends, Escape back to now.
 - Processor and memory always reach to 100%. The rates end at a round number that fits the hour, never below 100 KB/s, so a quiet hour looks quiet. What was received and read stands above its line, what was sent and written below. A time without measurements is a gap, not a line.
 - **What uses the server** lists the services with their share of the whole processor and their memory. **Everything else** is the system and other programs, so that nothing is hidden.
-- **Disk** says what is free. **This server** says what it is, and how much it received and sent since it started.
+- **Disk space** says what is free, and what the logs of the server may take of it, with the way to that limit in **Settings**. **This server** says what it is, and how much it received and sent since it started.
 - **Free up space** gives back memory and room on the disk in one step. Its window lists the memory that only holds copies of files and each part of the clean-up that is not empty, with its size and what it is; all of it is chosen, and each can be left out. The memory is measured now, the parts on the disk are from the last look, and the window says how long ago that was. It says that no program is stopped, takes the Redgres password, and the page then shows how it goes on and how much was freed, and that the memory chart does not count what was given back. **Make room** opens the same window without the memory, which makes no room on the disk.
 - Memory can be freed once in ten minutes. Until then it stands in the window without a check, cannot be chosen, and says "Freed 3 minutes ago. Possible again in 7 minutes."; the rest can go as always. If there is nothing else, the window says that and the same two times. When the wait is over, the box can be checked without loading the page again; it does not check itself.
 - After a run the page says what was freed, the memory too, also when the run failed: "Cleaning up worked only in part". Where a second try makes sense, the message has **Free up space**. It does not have it when the same would happen again, and then leads to what helps.
@@ -532,7 +555,7 @@ Who may connect, what this console may change, and how much it keeps, on one pag
 
 - Four parts with one heading each: **PostgreSQL**, **Redis**, **Logs and records**, **Your password**. A setting is a row: its name and what it means on the left, what changes it at the right edge. From 1280px the heading of a part stands beside its rows.
 - What lets more in or deletes something asks for the Redgres password. The way back does not.
-- Security overview and the connection URLs lead to PostgreSQL, Logs, Audit and **Disk space** to Logs and records. The page then opens at that part: its heading stands below the top bar and has the focus, and what loads above it does not push it away. It jumps there and does not glide. From the menu the page opens at its top.
+- Security overview and the connection URLs lead to PostgreSQL, Logs, Audit and **Disk space** on Live stats to Logs and records. The page then opens at that part: its heading stands below the top bar and has the focus, and what loads above it does not push it away. It jumps there and does not glide. From the menu the page opens at its top.
 - Each part loads on its own, and what has loaded is usable, with one exception: a switch cannot be used before the row about access from other computers above it has its answer, because that row grows with it. So a switch never moves once it can be used. After ten seconds without an answer the row says so with **Try again**, the switches can be used, and a later answer waits until the owner asks for it. While access is being changed they wait as well.
 - If the switches could not be loaded, one message at the top with one **Try again** speaks for all that is missing, and each part names it, for example "The switches are not loaded." If the switches are there, a part that did not load says so at its own place, where the message moves none of them.
 
