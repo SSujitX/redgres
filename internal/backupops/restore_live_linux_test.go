@@ -1180,8 +1180,9 @@ func (h *liveHost) eachCut(prepare func() backupwork.Request, check func(cut str
 
 // anyTime is eachCut for the time within the steps, when PostgreSQL and pg_restore are
 // in the middle of something.
-func (h *liveHost) anyTime(every time.Duration, prepare func() backupwork.Request, check func(cut string, finished bool, out string)) {
+func (h *liveHost) anyTime(prepare func() backupwork.Request, check func(cut string, finished bool, out string)) {
 	h.t.Helper()
+	const every = 47 * time.Millisecond
 	count := map[bool]int{}
 	for after := every; ; after += every {
 		req := prepare()
@@ -1259,7 +1260,7 @@ func TestLiveRestoreCutOffAnywhere(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := h.in(t)
-			h.eachCut(tc.prepare, func(cut string, finished bool, out string) {
+			look := func(cut string, finished bool, out string) {
 				want, wantKept := tc.undone, tc.keptUndone
 				if finished {
 					want, wantKept = tc.done, tc.keptDone
@@ -1276,20 +1277,13 @@ func TestLiveRestoreCutOffAnywhere(t *testing.T) {
 				if kept != wantKept {
 					t.Fatalf("%s: kept is %q\n%s", cut, kept, out)
 				}
-			})
-		})
-	}
-
-	t.Run("replace, at any time", func(t *testing.T) {
-		h := h.in(t)
-		h.anyTime(47*time.Millisecond, restore(backupwork.Replace), func(cut string, finished bool, out string) {
-			want := map[bool]string{false: "live 0", true: "backup 1"}[finished]
-			sees, err := h.as("app_shop", "shop-pass", "shop", "6432", `SELECT v FROM t`)
-			if err != nil || fmt.Sprintf("%s %d", sees, len(h.kept())) != want {
-				t.Fatalf("%s: the application sees %q %v, %d kept\n%s", cut, sees, err, len(h.kept()), out)
+			}
+			h.eachCut(tc.prepare, look)
+			if tc.name == "replace" || tc.name == "undo" {
+				h.anyTime(tc.prepare, look)
 			}
 		})
-	})
+	}
 
 	t.Run("a deleted database", func(t *testing.T) {
 		h := h.in(t)
@@ -1297,11 +1291,12 @@ func TestLiveRestoreCutOffAnywhere(t *testing.T) {
 		h.sql("postgres", `DROP DATABASE shop; DROP DATABASE base_live; CREATE DATABASE shop OWNER app_shop`)
 		h.app1("shop", `CREATE TABLE t (v text); INSERT INTO t VALUES ('backup'); ALTER ROLE app_shop SET work_mem = '5MB'`)
 		id := h.backup(true)
-		h.eachCut(func() backupwork.Request {
+		prepare := func() backupwork.Request {
 			h.sql("postgres", `DROP DATABASE IF EXISTS shop WITH (FORCE); DROP ROLE IF EXISTS app_shop`)
 			h.sql(vaultDatabase, `DELETE FROM public.project_credentials WHERE role_name = 'app_shop'`)
 			return restoreOf(id, "shop", backupwork.Back)
-		}, func(cut string, finished bool, out string) {
+		}
+		look := func(cut string, finished bool, out string) {
 			there := h.sql("postgres", `SELECT (SELECT count(*) FROM pg_database WHERE datname = 'shop'), (SELECT count(*) FROM pg_roles WHERE rolname = 'app_shop')`) +
 				"|" + h.sql(vaultDatabase, `SELECT count(*) FROM public.project_credentials WHERE role_name = 'app_shop'`)
 			if !finished {
@@ -1314,6 +1309,8 @@ func TestLiveRestoreCutOffAnywhere(t *testing.T) {
 			if err != nil || sees != "backup\n5MB" || there != "1|1|1" {
 				t.Fatalf("%s: %s, the application sees %q %v\n%s", cut, there, sees, err, out)
 			}
-		})
+		}
+		h.eachCut(prepare, look)
+		h.anyTime(prepare, look)
 	})
 }
