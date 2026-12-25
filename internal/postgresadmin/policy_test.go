@@ -13,7 +13,7 @@ func TestPolicyDeniesHardCodedAndConfigured(t *testing.T) {
 		PostgresProtectedDatabases: []string{"ops_extra"},
 		PostgresProtectedRoles:     []string{"ops_role"},
 	})
-	deniedDB := []string{"postgres", "template0", "template1", "database_console_vault", "ops_extra"}
+	deniedDB := []string{"postgres", "template0", "template1", "database_console_vault", "ops_extra", "redgres_restore_0a1b2c3d"}
 	for _, name := range deniedDB {
 		if !p.DatabaseDenied(name) {
 			t.Fatalf("expected database %q denied", name)
@@ -22,7 +22,7 @@ func TestPolicyDeniesHardCodedAndConfigured(t *testing.T) {
 	if p.DatabaseDenied("Postgres") {
 		t.Fatal("deny set is case-sensitive")
 	}
-	deniedOwner := []string{"postgres", "database_console", "onelife_pg_admin", "redgres_console", "ops_role", "pg_signal_backend"}
+	deniedOwner := []string{"postgres", "database_console", "onelife_pg_admin", "redgres_console", "ops_role", "pg_signal_backend", "redgres_restore_0a1b2c3d"}
 	for _, owner := range deniedOwner {
 		if !p.OwnerDenied(owner) {
 			t.Fatalf("expected owner %q denied", owner)
@@ -43,6 +43,7 @@ func TestPolicyDeniesHardCodedAndConfigured(t *testing.T) {
 		"template of a superuser":          {row(func(r *CatalogRow) { r.IsTemplate, r.OwnerIsSuperuser = true, true }), false},
 		"template1 given to a project":     {row(func(r *CatalogRow) { r.Name, r.IsTemplate = "template1", true }), false},
 		"template of the administrator":    {row(func(r *CatalogRow) { r.Owner, r.IsTemplate = "redgres_console", true }), false},
+		"on its way out of a backup":       {row(func(r *CatalogRow) { r.Name = "redgres_restore_0a1b2c3d" }), false},
 		"template in the configured names": {row(func(r *CatalogRow) { r.Name, r.IsTemplate = "ops_extra", true }), false},
 	} {
 		if got := p.Manageable(tc.row); got != tc.want {
