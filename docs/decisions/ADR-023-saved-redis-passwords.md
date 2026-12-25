@@ -25,7 +25,7 @@ The owner, who would see the password, reads and changes every key in the consol
 
 ## Consequences
 
-- **The vault is worth more to a thief.** Before, whoever got the vault and its key had the passwords of the project roles and none of Redis. Now they also have those of the Redis users that Redgres made or rotated. The vault is in the backups, encrypted; the key is not in them.
+- **The vault is worth more to a thief.** Before, whoever got the vault and its key had the passwords of the project roles and none of Redis. Now they also have those of the Redis users that Redgres made or rotated. The vault is in the backups, encrypted; the key is not in them. A backup file that the owner downloads holds both, locked with a password ([ADR-025](ADR-025-backups-to-take-away-and-bring-back.md)).
 - Whoever takes over the web process gains little: it can read the vault with its key, but it also holds the administrator password of Redis, as before.
 - When the vault and its key are exposed, the Redis users have to be rotated too, not only the project roles.
 - An API key with `redis.credentials` could only rotate, and the application noticed that. Now it can also read a saved password, and only the audit log shows it. This holds for keys that were made before the upgrade as well.

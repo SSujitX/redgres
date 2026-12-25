@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"strings"
 )
@@ -40,15 +41,16 @@ type errorBody struct {
 func (s *Server) writeJSON(w http.ResponseWriter, r *http.Request, status int, payload any) {
 	body, err := json.Marshal(payload)
 	if err != nil {
+		s.log.Error("answer not written", slog.String("error", err.Error()), slog.String("request_id", requestID(r)))
 		fallback, _ := json.Marshal(errorBody{
-			Error:     apiError{Code: CodeDependencyUnavailable, Message: "PostgreSQL is unavailable"},
+			Error:     apiError{Code: CodeInternal, Message: "Internal server error"},
 			RequestID: requestID(r),
 		})
 		if w.Header().Get("Cache-Control") == "" {
 			w.Header().Set("Cache-Control", "no-store")
 		}
 		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusServiceUnavailable)
+		w.WriteHeader(http.StatusInternalServerError)
 		_, _ = w.Write(append(fallback, '\n'))
 		return
 	}

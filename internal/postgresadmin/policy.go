@@ -3,6 +3,7 @@ package postgresadmin
 import (
 	"strings"
 
+	"github.com/SSujitX/redgres/internal/backupwork"
 	"github.com/SSujitX/redgres/internal/config"
 )
 
@@ -46,13 +47,18 @@ func (p Policy) AdminUser() string {
 	return p.adminUser
 }
 
+// DatabaseDenied also covers what a restore makes for itself. Until it is complete it
+// is nobody's project.
 func (p Policy) DatabaseDenied(name string) bool {
+	if strings.HasPrefix(name, backupwork.RestoreDatabasePrefix) {
+		return true
+	}
 	_, ok := p.databases[name]
 	return ok
 }
 
 func (p Policy) OwnerDenied(owner string) bool {
-	if strings.HasPrefix(owner, "pg_") {
+	if strings.HasPrefix(owner, "pg_") || strings.HasPrefix(owner, backupwork.RestoreRolePrefix) {
 		return true
 	}
 	_, ok := p.roles[owner]

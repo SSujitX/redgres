@@ -668,7 +668,7 @@ redgres_restore_previous_release() {
     systemctl restart redgres.service || return 1
     # It read its settings long ago: those of today can keep it down as well.
     redgres_answers || rc=1
-    redgres_start_triggers redgres-access.path redgres-care.path redgres-logs-tidy.path
+    redgres_start_triggers redgres-access.path redgres-care.path redgres-logs-tidy.path redgres-backup.path redgres-restore.path
   fi
   return "${rc}"
 }
@@ -775,15 +775,71 @@ redgres_release_lock_dir() {
   fi
 }
 
+# --- restores (ADR-025). Their job is redgres-restore.service ---
+
+# A restore that still works, or was cut off, or left something to clean up: the job
+# keeps its journal until nothing is left. The name of a database in restore.json cannot
+# look like the word ended_at, because its quotation marks have a backslash.
+redgres_restore_open() {
+  local dir="${REDGRES_BACKUP_STATE_DIR:-/var/lib/redgres-backup}"
+  [[ ! -f "${dir}/private/journal.json" ]] || return 0
+  [[ -f "${dir}/restore.json" ]] && ! /usr/bin/grep -q '"ended_at":' "${dir}/restore.json"
+}
+
+redgres_restore_works() {
+  redgres_restore_open || return 1
+  case "$(systemctl is-active redgres-restore.service 2>/dev/null || true)" in
+    active | activating | deactivating | reloading) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# After redgres_lock_releases. The job writes its file before it looks at that lock,
+# so one of the two always sees the other.
+redgres_refuse_while_restoring() {
+  ! redgres_restore_works ||
+    redgres_die 'A restore is running on this server, so nothing was changed. The console shows it under Backups. Try again when it is done'
+}
+
+# Before a version comes that may not know how to finish a restore that was cut off.
+redgres_finish_restore() {
+  local tries
+  redgres_restore_open && systemctl cat redgres-restore.service >/dev/null 2>&1 || return 0
+  redgres_log 'the last restore was cut off, so it is finished or cleaned up first'
+  systemctl start redgres-restore.service >/dev/null 2>&1 || true
+  for ((tries = 0; tries < ${REDGRES_RESTORE_WAIT_TRIES:-150}; tries++)); do
+    redgres_restore_works || break
+    /usr/bin/sleep 2
+  done
+  redgres_refuse_while_restoring
+  ! redgres_restore_open ||
+    redgres_die 'The last restore was cut off and could not be finished, so nothing was changed. See why: journalctl -u redgres-restore. Then: systemctl start redgres-restore'
+}
+
+redgres_has_restore_job() { # BINARY
+  [[ "$("$1" help 2>&1 || true)" == *'backup restore-job'* ]]
+}
+
+# Only while the web process is stopped, and before `current` leads to a version
+# without the restore job. That one leaves the requests where they are, and the path
+# units would start it without end, also after a power cut in the middle.
+redgres_drop_backup_requests() {
+  local dir="${REDGRES_VAR_DIR:-/var/lib/redgres}" account
+  systemctl stop redgres-backup.path redgres-restore.path >/dev/null 2>&1 || true
+  account="$(redgres_folder_account "${dir}")" || return 0
+  redgres_run_as "${account}" /usr/bin/rm -f -- "${dir}"/{backup.request,restore.request,backup.stop} </dev/null 2>/dev/null || true
+}
+
 # Live application update: checksum → extract → /opt/redgres/releases/<ver> → current → unit → restart → healthz.
 # Does not install PostgreSQL/Redis packages. Does not reverse data.
 # The running version is left alone when it is healthy and identical; pass
 # REPAIR=1 to reinstall it through the same transaction.
 redgres_update_apply() {
   local release_path="$1" repair="${2:-0}"
-  local staging version dest binary_src version_src previous='' current_link releases_dir
+  local staging version dest binary_src version_src previous='' current_link releases_dir restores=1
 
   redgres_lock_releases
+  redgres_refuse_while_restoring
   redgres_env_sane
   redgres_recover_unfinished
   redgres_update_verify_checksum "${release_path}"
@@ -865,6 +921,11 @@ UNCHANGED
   if [[ "${repair}" -ne 1 && ! -e "${dest}" ]]; then
     redgres_stage_release_dir "${dest}" "${binary_src}" "${version_src}" "${staging}"
   fi
+  # This can be an older version too.
+  if [[ "${repair}" -ne 1 ]] && ! redgres_has_restore_job "${dest}/redgres"; then
+    restores=0
+    redgres_finish_restore
+  fi
 
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" && -n "${previous}" ]]; then
     redgres_snapshot_rollback_runtime "${previous}" || redgres_die 'could not snapshot version-matched rollback runtime'
@@ -892,7 +953,10 @@ UNCHANGED
   fi
   # Again, now that the web process is gone.
   redgres_env_sane
-  [[ "${REDGRES_OPT_ROOT}" != "/opt/redgres" ]] || redgres_clear_requests
+  if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]]; then
+    redgres_clear_requests
+    [[ "${restores}" -eq 1 ]] || redgres_drop_backup_requests
+  fi
   REDGRES_UPDATE_PREVIOUS="${previous}"
   REDGRES_UPDATE_CURRENT_LINK="${current_link}"
   REDGRES_UPDATE_GUARD=1
@@ -956,6 +1020,7 @@ UNCHANGED
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_sync_backup_units >/dev/null 2>&1; then
     redgres_sync_backup_units "${REDGRES_OPT_ROOT}/current/redgres" ||
       redgres_log 'daily backup: NOT set up. The application itself is updated; run the same command with --repair to try again'
+    redgres_ensure_postgres_extensions || true
     redgres_sync_helper_units "${REDGRES_OPT_ROOT}/current/redgres" ||
       redgres_log 'Terminal, Logs, Updates and database access of the console: NOT set up. The application itself is updated; run the same command with --repair to try again'
   fi
@@ -992,10 +1057,12 @@ redgres_rollback_apply() {
 
   redgres_rollback_version_ok "${version}" || redgres_die '--to must be a path-safe version token'
   redgres_lock_releases
+  redgres_refuse_while_restoring
   redgres_env_sane
   redgres_recover_unfinished
   dest="$(redgres_opt_releases_dir)/${version}"
   [[ -d "${dest}" && -x "${dest}/redgres" ]] || redgres_die 'rollback target release is missing'
+  redgres_finish_restore
   current_link="$(redgres_opt_current_link)"
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]]; then
     current_previous="$(/usr/bin/readlink -f "${current_link}" 2>/dev/null || true)"
@@ -1014,6 +1081,7 @@ redgres_rollback_apply() {
     fi
     redgres_env_sane
     redgres_clear_requests
+    redgres_has_restore_job "${dest}/redgres" || redgres_drop_backup_requests
     redgres_note_unfinished "${current_previous}"
     REDGRES_ROLLBACK_GUARD=1
     REDGRES_ROLLBACK_PREVIOUS="${current_previous}"

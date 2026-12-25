@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import { errorMessage, type RunningShell, type TerminalInfo } from "../../api/terminal";
 import CopyCommand from "../../components/CopyCommand";
 import Icon from "../../components/icons";
+import { tunnelAddress, tunnelCommand } from "../../connection";
 import { displayText } from "../../text/displayText";
 import LockoutText from "../auth/LockoutText";
 import { useLockout } from "../auth/useLockout";
@@ -74,12 +75,9 @@ export default function TerminalGate({ csrf, username, info, error, loading, she
               A password typed here could be read on its way to the server. Connect a domain, and the console gets an
               HTTPS address. Or open a tunnel from your own computer:
             </p>
-            <CopyCommand
-              text={`ssh -L 8790:127.0.0.1:8790 root@${window.location.hostname.replace(/^\[|\]$/g, "")}`}
-              label="Copy the command that opens the tunnel"
-            />
+            <CopyCommand text={tunnelCommand()} label="Copy the command that opens the tunnel" />
             <p>
-              Keep that window open and go to <span className="identifier">http://127.0.0.1:8790</span>
+              Keep that window open and go to <span className="identifier">{tunnelAddress}</span>
             </p>
             <div className="form-actions">
               <button type="button" className="text-button" onClick={onOpenDomain}>

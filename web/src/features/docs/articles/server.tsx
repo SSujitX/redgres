@@ -347,7 +347,7 @@ export function Services() {
       </Lead>
       <H2>See everything at once</H2>
       <p>
-        <Ui>Health and backups</Ui> shows the services with a word for each. <Ui>Reachable</Ui> is good. <Ui>Unavailable</Ui> means
+        <Ui>Overview</Ui> shows the services with a word for each. <Ui>Reachable</Ui> is good. <Ui>Unavailable</Ui> means
         that Redgres got no answer. <Ui>Not set up</Ui> means that it was never installed, which is no fault. On the
         server, these two commands show the same.
       </p>
@@ -455,9 +455,8 @@ export function Backups() {
       </p>
       <H2>See whether it worked</H2>
       <p>
-        <Ui>Health and backups</Ui> shows <Ui>Last backup</Ui>, <Ui>Last restore test</Ui> and <Ui>Copy on another server</Ui>. A
-        warning appears when a run failed, when there is no backup from the last 36 hours, and when no restore test has
-        passed for 30 days.
+        <Ui>Backups</Ui> shows <Ui>Last backup</Ui>, <Ui>Restore test</Ui> and <Ui>Copy outside this server</Ui>. A warning appears
+        when a backup or its test failed, and when there is no backup from the last 36 hours.
       </p>
       <Cmd id="backup-status" />
       <Cmd id="backup-next" />
@@ -1104,7 +1103,8 @@ export function ServerHealth() {
       <H2>Once a month</H2>
       <ol>
         <li>
-          Look at <Ui>Health and backups</Ui>: all services, last backup, last restore test, copy on another server.
+          Look at <Ui>Overview</Ui> for the services, and at <Ui>Backups</Ui> for the last backup, its restore test and the copy outside
+          this server.
         </li>
         <li>Look at the disk and install the updates.</li>
         <li>

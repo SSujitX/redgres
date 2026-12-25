@@ -38,7 +38,8 @@ func liveBackup(t *testing.T) (*runner, func(database, statements string), *byte
 	out := &bytes.Buffer{}
 	r := testRunner(t, nil)
 	r.out, r.free, r.scratchRoot = out, diskFree, scratchRoot
-	r.sources = []source{&postgresSource{as: postgres, restoreAs: restoreAccount, box: sandbox{executable: executable}, port: "5432", family: hostsystem.Read(""), adminDB: "postgres"}}
+	r.sources = []source{&postgresSource{as: postgres, restoreAs: restoreAccount, box: sandbox{executable: executable}, port: "5432", family: hostsystem.Read(""), adminDB: "postgres",
+		vaultKey: filepath.Join(t.TempDir(), "none"), logf: r.logf}}
 	return r, func(database, statements string) {
 		t.Helper()
 		if out, err := psqlAs(postgres, database, statements).CombinedOutput(); err != nil {
@@ -62,7 +63,7 @@ func psqlAs(postgres *account, database, statements string) *exec.Cmd {
 func TestLiveBackupOfAHostileDatabase(t *testing.T) {
 	r, sql, out := liveBackup(t)
 	sql("postgres", `
-CREATE ROLE redgres_admin;
+DO $$ BEGIN CREATE ROLE redgres_admin; EXCEPTION WHEN duplicate_object THEN END $$;
 CREATE ROLE hostile LOGIN;
 CREATE DATABASE hostile OWNER hostile;
 CREATE DATABASE bytes OWNER hostile ENCODING 'SQL_ASCII' LOCALE 'C' TEMPLATE template0;

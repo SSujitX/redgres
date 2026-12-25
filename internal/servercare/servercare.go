@@ -91,6 +91,7 @@ const (
 	FailedService     = "service_failed"  // a service did not come back
 	FailedUpgrade     = "upgrade_failed"  // the release was not installed; the old one runs
 	FailedTooSoon     = "too_soon"        // the server started, or the memory was freed, a moment ago
+	FailedRestore     = "restore_running" // a backup is being brought back right now
 	FailedInterrupted = "interrupted"     // the job was killed or the server went down
 	FailedUnsupported = "not_supported"   // no apt or dnf, no systemd, or no such service here
 	FailedInternal    = "internal"

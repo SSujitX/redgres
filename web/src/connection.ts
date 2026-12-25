@@ -4,3 +4,11 @@ const thisComputer = /^(localhost|127(\.\d{1,3}){3}|\[::1\])$/;
 export function isPrivateConnection({ protocol, hostname }: Pick<Location, "protocol" | "hostname"> = window.location): boolean {
   return protocol === "https:" || thisComputer.test(hostname);
 }
+
+/** The way without a domain: through SSH, from a computer of the owner. */
+export function tunnelCommand(): string {
+  return `ssh -L 8790:127.0.0.1:8790 root@${window.location.hostname.replace(/^\[|\]$/g, "")}`;
+}
+
+/** Where the console answers while the tunnel is open. */
+export const tunnelAddress = "http://127.0.0.1:8790";

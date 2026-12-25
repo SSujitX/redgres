@@ -3,7 +3,8 @@ import type { Measured, Stats } from "../../api/server";
 import { ServiceMarkIcon } from "../../components/ServiceRow";
 import { displayText } from "../../text/displayText";
 import { formatDay } from "../../text/auditText";
-import { diskName, fineShare, freeShare, lowDisk, notMeasured, plainSize, serviceName, serviceNames, size, sizeOf } from "./words";
+import { formatLimit } from "../../text/formatBytes";
+import { diskName, fineShare, freeShare, lowDisk, notMeasured, plainSize, serviceName, serviceNames, size, sizeOf, type Disk } from "./words";
 
 type Service = Stats["services"][number];
 
@@ -122,12 +123,19 @@ function Amount({ value, of, children }: { value: Measured; of: number; children
   );
 }
 
-export function Disks({ stats }: { stats: Stats | null }) {
-  const disks = stats?.disks ?? [];
+type DisksProps = {
+  /** Null until they are measured. */
+  disks: Pick<Disk, "mount" | "total_bytes" | "free_bytes">[] | null;
+  /** How much of it the logs of the server may take, or null when nobody knows. */
+  logLimitMb: number | null;
+  onChangeLimit: () => void;
+};
+
+export function Disks({ disks, logLimitMb, onChangeLimit }: DisksProps) {
   return (
     <section className="disks">
-      <h2>{disks.length > 1 ? "Disks" : "Disk"}</h2>
-      {stats === null ? (
+      <h2>Disk space</h2>
+      {disks === null ? (
         <span className="loading-line" />
       ) : disks.length === 0 ? (
         <p className="muted-copy">{notMeasured}</p>
@@ -146,6 +154,14 @@ export function Disks({ stats }: { stats: Stats | null }) {
           ))}
         </ul>
       )}
+      {disks !== null && logLimitMb !== null ? (
+        <p className="disks-logs">
+          Server logs may take up to {formatLimit(logLimitMb)} of it.{" "}
+          <button type="button" className="link-button" onClick={onChangeLimit}>
+            Change the limit
+          </button>
+        </p>
+      ) : null}
     </section>
   );
 }

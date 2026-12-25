@@ -108,6 +108,7 @@ const reasons = [
   "service_failed",
   "upgrade_failed",
   "too_soon",
+  "restore_running",
   "interrupted",
   "not_supported",
   "internal",

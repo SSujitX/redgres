@@ -89,15 +89,17 @@ func TestOnlyFailedRestoresHaveTheirOwnCode(t *testing.T) {
 	wantFailure(t, r, r.run(context.Background()), backup.FailureRestoreTest)
 }
 
-func TestARejectedDumpIsNotHandedToTheApplication(t *testing.T) {
+// The inventory was written before the test and names it. Without its dump the console
+// could not make a file of this backup, and the other databases would not get away.
+func TestARejectedDumpIsHandedOverAndProvesNothing(t *testing.T) {
 	set := &backupSet{shared: []string{"a", "b"}}
 	set.manifest.Artifacts = []backup.Artifact{
 		{Kind: backup.ArtifactKindPostgresDatabase, Name: "app", Path: "a"},
 		{Kind: backup.ArtifactKindPostgresDatabase, Name: "broken", Path: "b"},
 	}
 	set.reject("broken", errors.New("x"))
-	if strings.Join(set.shared, " ") != "a" {
-		t.Fatalf("shared = %v", set.shared)
+	if strings.Join(set.shared, " ") != "a b" || set.manifest.Artifacts[1].Kind != backup.ArtifactKindPostgresUnverified {
+		t.Fatalf("shared = %v, %+v", set.shared, set.manifest.Artifacts)
 	}
 }
 
@@ -132,8 +134,8 @@ func TestRetentionKeepsTheLastGoodDumpOfAFailingDatabase(t *testing.T) {
 	for range 2 {
 		mustRun(t, r)
 	}
-	if names := setNames(t, r); len(names) != 2 || slices.Contains(names, good.BackupSetID) {
-		t.Fatalf("sets = %v, want only the two newest", names)
+	if names := setNames(t, r); len(names) != 3 || !slices.Contains(names, good.BackupSetID) {
+		t.Fatalf("sets = %v, want the two newest and for a while %s", names, good.BackupSetID)
 	}
 }
 
@@ -152,8 +154,8 @@ func TestRetentionKeepsTheOnlyDumpOfADatabase(t *testing.T) {
 			t.Fatal("run succeeded")
 		}
 	}
-	if names := setNames(t, r); len(names) != 2 || !slices.Contains(names, only) {
-		t.Fatalf("sets = %v, want the newest and %s", names, only)
+	if names := setNames(t, r); len(names) != 3 || !slices.Contains(names, only) {
+		t.Fatalf("sets = %v, want the two newest and %s", names, only)
 	}
 	if parseSet(t, r, only).Artifacts == nil {
 		t.Fatal("the kept set is empty")
@@ -180,8 +182,41 @@ func TestOneDatabaseHasALimitOfItsOwn(t *testing.T) {
 	if err := within(context.Background(), time.Hour, func(context.Context) error { return nil }); err != nil {
 		t.Errorf("finished in time = %v", err)
 	}
-	small, big, huge := clusterDatabase{}.timeout(), clusterDatabase{Bytes: 100 << 30}.timeout(), clusterDatabase{Bytes: 1 << 50}.timeout()
-	if small < 10*time.Minute || big <= small || huge >= backup.MaxRunDuration/2 {
-		t.Errorf("limits = %s, %s, %s", small, big, huge)
+}
+
+// A fixed limit would never let the largest one pass.
+func TestLimitsGrowWithWhatThereIsToCopy(t *testing.T) {
+	for what, limit := range map[string]func(bytes int64) time.Duration{
+		"dump":       func(n int64) time.Duration { return clusterDatabase{Bytes: n}.timeout() },
+		"Redis save": func(n int64) time.Duration { return (&redisSource{memory: n}).saveLimit() },
+		"Redis load": func(n int64) time.Duration { return (&redisSource{memory: n}).loadLimit() },
+		"off-host copy": func(n int64) (left time.Duration) {
+			r := testRunner(t, &fakeSource{})
+			r.offHost = func(ctx context.Context, _ string) error {
+				end, _ := ctx.Deadline()
+				left = time.Until(end) + time.Second
+				return nil
+			}
+			c, err := openCatalog(r.catalogDir, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.close()
+			set, err := c.newSet()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer set.close()
+			set.manifest.Artifacts = []backup.Artifact{{SizeBytes: n}}
+			if err := errors.Join(set.place(), r.copyOffHost(t.Context(), set, &backup.Status{})); err != nil {
+				t.Fatal(err)
+			}
+			return left
+		},
+	} {
+		small, big, huge := limit(0), limit(100<<30), limit(4<<40)
+		if small < 10*time.Minute || small > 7*time.Hour || big < small+10*time.Hour || huge < small+400*time.Hour {
+			t.Errorf("%s: limits = %s, %s, %s", what, small, big, huge)
+		}
 	}
 }

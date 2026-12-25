@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { noBackups } from "../e2e/backups-data";
 import App from "./App";
 import { indexLengths } from "./features/data/indexLengths";
 import globalsCss from "./styles/globals.css?raw";
@@ -748,9 +749,9 @@ async function goToDatabases() {
   fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Databases" }));
 }
 
-function goToSystem() {
+function goToBackups() {
   fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
-  fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Health and backups" }));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Backups" }));
 }
 
 function goToTool(name: "pgAdmin" | "Redis Insight") {
@@ -1091,6 +1092,9 @@ function unknownApi(url: string) {
   }
   if (url === "/api/v1/backup") {
     return jsonResponse(200, { configured: false });
+  }
+  if (url === "/api/v1/backups") {
+    return jsonResponse(200, noBackups);
   }
   if (url === "/api/v1/storage") {
     return jsonResponse(200, {
@@ -5492,7 +5496,7 @@ describe("App session and login", () => {
     expect(dialog).toHaveTextContent("Its user is removed too, unless it owns another database.");
     expect(dialog).toHaveTextContent(/cannot be undone/i);
     // The requirement is known before the dialog opens, not from a refusal.
-    expect(details).toHaveTextContent("Needs a backup from the last 24 hours that passed its restore test and was copied off this server.");
+    expect(details).toHaveTextContent("Needs a backup from the last 24 hours that passed its restore test, and a copy of it outside this server. A download counts.");
     expect(within(dialog).queryByRole("checkbox")).not.toBeInTheDocument();
     const confirmDatabase = within(dialog).getByLabelText("Confirm database name");
     const ownerPassword = within(dialog).getByLabelText("Your Redgres password");
@@ -7192,13 +7196,13 @@ describe("App session and login", () => {
     const sidebar = await screen.findByRole("complementary", { name: "Redgres" });
     const topbar = document.querySelector<HTMLElement>(".topbar");
     expect(topbar).not.toBeNull();
-    expect(within(topbar as HTMLElement).getByLabelText("Checking health. Open Health and backups")).toBeInTheDocument();
+    expect(within(topbar as HTMLElement).getByLabelText("Checking health. Open Overview")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Quick create" })).not.toBeInTheDocument();
     fireEvent.click(within(sidebar).getByRole("link", { name: "Databases" }));
     expect(await screen.findByRole("heading", { name: "Databases" })).toBeInTheDocument();
     expect(statusSignal?.aborted).toBe(false);
     releaseStatus();
-    expect(await within(topbar as HTMLElement).findByLabelText("Health: Healthy. Open Health and backups")).toBeInTheDocument();
+    expect(await within(topbar as HTMLElement).findByLabelText("Health: Healthy. Open Overview")).toBeInTheDocument();
     expect(fetch.mock.calls.filter((call) => isStatusUrl(String(call[0])))).toHaveLength(1);
   });
 
@@ -7240,7 +7244,7 @@ describe("App session and login", () => {
       return unknownApi(url);
     });
     render(<App />);
-    const aggregate = await screen.findByLabelText("Health: Degraded. Open Health and backups");
+    const aggregate = await screen.findByLabelText("Health: Degraded. Open Overview");
     expect(aggregate).toHaveTextContent("Degraded");
     expect(aggregate).toHaveClass("aggregate-health-degraded");
     expect(aggregate).not.toHaveTextContent(/host|dsn|url/i);
@@ -7266,7 +7270,7 @@ describe("App session and login", () => {
       return unknownApi(url);
     });
     render(<App />);
-    expect(await screen.findByLabelText("Health: Healthy. Open Health and backups")).toHaveClass(
+    expect(await screen.findByLabelText("Health: Healthy. Open Overview")).toHaveClass(
       "aggregate-health-healthy",
     );
   });
@@ -7283,7 +7287,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     expect(await screen.findByRole("alert")).toHaveTextContent("Redgres did not answer, so it is not known what is running.");
-    expect(await screen.findByLabelText("Health: No answer. Open Health and backups")).toHaveClass(
+    expect(await screen.findByLabelText("Health: No answer. Open Overview")).toHaveClass(
       "aggregate-health-unavailable",
     );
     expect(screen.queryByRole("heading", { name: "Redgres state" })).not.toBeInTheDocument();
@@ -7381,14 +7385,14 @@ describe("App session and login", () => {
     });
     render(<App />);
     expect(await screen.findByText("Loading component status.")).toHaveAttribute("role", "status");
-    expect(screen.getByLabelText("Checking health. Open Health and backups")).toBeInTheDocument();
+    expect(screen.getByLabelText("Checking health. Open Overview")).toBeInTheDocument();
     // The parts of the server are known; how they are is not, and the page says nothing about it.
     expect(screen.getByRole("heading", { name: "Redgres state" }).closest("[inert]")).not.toBeNull();
     expect(screen.queryByText(/^(Reachable|Unavailable|Not set up)$/)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/^Redgres state:/)).not.toBeInTheDocument();
     release();
     expect(await screen.findByLabelText("Redgres state: Reachable")).toBeInTheDocument();
-    expect(screen.getByLabelText("Health: Degraded. Open Health and backups")).toBeInTheDocument();
+    expect(screen.getByLabelText("Health: Degraded. Open Overview")).toBeInTheDocument();
     expect(screen.queryByText("Loading component status.")).not.toBeInTheDocument();
   });
 
@@ -7848,7 +7852,7 @@ describe("App session and login", () => {
     localSet.mockRestore();
   });
 
-  it("GETs the audit log on pgAdmin but not from Health and backups, Documentation, Permission presets, Databases, or ACL users", async () => {
+  it("GETs the audit log on pgAdmin but not from Backups, Documentation, Permission presets, Databases, or ACL users", async () => {
     const fetch = stubFetch((url) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "ov-audit-leave".padEnd(64, "0") });
@@ -7868,11 +7872,8 @@ describe("App session and login", () => {
     });
     const countAfterOverview = fetch.mock.calls.filter((call) => isAuditUrl(String(call[0]))).length;
     expect(countAfterOverview).toBe(1);
-    goToSystem();
-    expect(await screen.findByRole("heading", { name: "Health and backups" })).toBeInTheDocument();
-    await waitFor(() => {
-      expect(screen.queryByText("Loading component status.")).not.toBeInTheDocument();
-    });
+    goToBackups();
+    expect(await screen.findByRole("button", { name: "Back up now" })).toBeInTheDocument();
     expect(fetch.mock.calls.filter((call) => isAuditUrl(String(call[0]))).length).toBe(countAfterOverview);
     goToTool("pgAdmin");
     expect(await screen.findByRole("heading", { name: "pgAdmin", level: 1 })).toBeInTheDocument();
@@ -12175,15 +12176,7 @@ describe("App session and login", () => {
   });
 });
 
-describe("System status page", () => {
-  function statusCalls(fetch: ReturnType<typeof stubFetch>) {
-    return fetch.mock.calls.filter((call) => isStatusUrl(String(call[0])));
-  }
-
-  function redisStatusCalls(fetch: ReturnType<typeof stubFetch>) {
-    return fetch.mock.calls.filter((call) => isRedisStatusUrl(String(call[0])));
-  }
-
+describe("The services on Overview", () => {
   async function landOnOverview() {
     expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
     await waitFor(() => {
@@ -12191,12 +12184,12 @@ describe("System status page", () => {
     });
   }
 
-  it("replaces the System placeholder with a real heading", async () => {
+  it("opens the tools on Overview, and each on a page of its own", async () => {
     stubFetch((url) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, {
           owner: { username: "admin" },
-          csrf_token: "system-placeholder".padEnd(64, "0"),
+          csrf_token: "tools-pages".padEnd(64, "0"),
           tool_links: {
             pgadmin: "https://pgadmin.example.com",
             redisinsight: "https://redis-insight.example.com",
@@ -12211,11 +12204,8 @@ describe("System status page", () => {
     render(<App />);
     await landOnOverview();
     expect(await screen.findByRole("button", { name: "Open pgAdmin" })).toBeInTheDocument();
-    goToSystem();
-    expect(await screen.findByRole("heading", { name: "Health and backups" })).toBeInTheDocument();
-    expect(screen.queryByText("This view is not available yet.")).not.toBeInTheDocument();
-    expect(await screen.findByLabelText("Tool links: Reachable")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Open pgAdmin" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open Redis Insight" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Tool links: Reachable")).toBeInTheDocument();
     goToTool("pgAdmin");
     expect(await screen.findByRole("heading", { name: "pgAdmin", level: 1 })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open pgAdmin" })).toBeInTheDocument();
@@ -12267,34 +12257,7 @@ describe("System status page", () => {
     expect(document.body.innerHTML).not.toMatch(/pgadmin-(login|master)-canary/);
   });
 
-  it("GETs one additional /api/v1/status with no CSRF or query and no extra Redis metrics", async () => {
-    const fetch = stubFetch((url) => {
-      if (url.includes("/api/v1/session")) {
-        return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "system-status-get".padEnd(64, "0") });
-      }
-      return unknownApi(url);
-    });
-    render(<App />);
-    await landOnOverview();
-    expect(await screen.findByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
-    const statusBefore = statusCalls(fetch).length;
-    const redisBefore = redisStatusCalls(fetch).length;
-    expect(statusBefore).toBeGreaterThanOrEqual(1);
-    goToSystem();
-    expect(await screen.findByRole("heading", { name: "Health and backups" })).toBeInTheDocument();
-    await waitFor(() => {
-      expect(statusCalls(fetch).length).toBe(statusBefore + 1);
-    });
-    const added = statusCalls(fetch).slice(statusBefore);
-    expect(added).toHaveLength(1);
-    expect(added[0]?.[0]).toBe("/api/v1/status");
-    const method = added[0]?.[1]?.method;
-    expect(method === undefined || method === "GET").toBe(true);
-    expect(new Headers(added[0]?.[1]?.headers).get("X-CSRF-Token")).toBeNull();
-    expect(redisStatusCalls(fetch).length).toBe(redisBefore);
-  });
-
-  it("paints five System cards in order with PgBouncer Not set up by default", async () => {
+  it("lists the five services in order, with the marks of the engines", async () => {
     stubFetch((url) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "system-cards".padEnd(64, "0") });
@@ -12303,11 +12266,9 @@ describe("System status page", () => {
     });
     render(<App />);
     await landOnOverview();
-    goToSystem();
-    expect(await screen.findByRole("heading", { name: "Health and backups" })).toBeInTheDocument();
     expect(await screen.findByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
     expect(screen.queryByLabelText("PgBouncer: Not connected")).not.toBeInTheDocument();
-    const cards = [...document.querySelectorAll(".service-row")];
+    const cards = [...document.querySelectorAll(".status-map > li")];
     expect(cards.map((card) => card.getAttribute("aria-label"))).toEqual([
       "Redgres state: Reachable",
       "PostgreSQL direct: Not set up",
@@ -12317,7 +12278,7 @@ describe("System status page", () => {
     ]);
     expect(cards[1].querySelector(".engine-mark-postgres")).not.toBeNull();
     expect(cards[3].querySelector(".engine-mark-redis")).not.toBeNull();
-    expect(document.querySelectorAll(".service-row .engine-mark")).toHaveLength(2);
+    expect(document.querySelectorAll(".status-map .engine-mark")).toHaveLength(2);
     expect(inPage().queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
     expect(inPage().queryByRole("link", { name: "Redis Insight" })).not.toBeInTheDocument();
     for (const name of ["pgAdmin", "Redis Insight"] as const) {
@@ -12330,101 +12291,7 @@ describe("System status page", () => {
     expect(await screen.findByRole("heading", { name: "Domain & Network", level: 1 })).toBeInTheDocument();
   });
 
-  it("keeps all five System rows when one component is Unavailable", async () => {
-    stubFetch((url) => {
-      if (url.includes("/api/v1/session")) {
-        return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "system-mixed".padEnd(64, "0") });
-      }
-      if (isStatusUrl(url)) {
-        return mixedStatus();
-      }
-      return unknownApi(url);
-    });
-    render(<App />);
-    await landOnOverview();
-    goToSystem();
-    expect(await screen.findByRole("heading", { name: "Health and backups" })).toBeInTheDocument();
-    expect(await screen.findByLabelText("Redgres state: Reachable")).toBeInTheDocument();
-    expect(screen.getByLabelText("PostgreSQL direct: Unavailable")).toBeInTheDocument();
-    expect(screen.getByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
-    expect(screen.getByLabelText("Redis: Reachable")).toBeInTheDocument();
-    expect(screen.getByLabelText("Tool links: Not set up")).toBeInTheDocument();
-    expect(document.querySelectorAll(".service-row")).toHaveLength(5);
-  });
-
-  it("returns to sign-in when the System status request finds the session expired", async () => {
-    let statusCount = 0;
-    stubFetch((url) => {
-      if (url.includes("/api/v1/session")) {
-        return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "system-401".padEnd(64, "0") });
-      }
-      if (isStatusUrl(url)) {
-        statusCount += 1;
-        if (statusCount === 1) {
-          return disconnectedStatus();
-        }
-        return jsonResponse(401, { error: { code: "unauthorized", message: "Authentication required" } });
-      }
-      return unknownApi(url);
-    });
-    render(<App />);
-    await landOnOverview();
-    expect(await screen.findByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
-    goToSystem();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Your session has expired. Sign in again to continue.");
-    expect(screen.queryByRole("heading", { name: "Redgres state" })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("PgBouncer: Not set up")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Username")).toBeInTheDocument();
-  });
-
-  it("shows a generic System alert when status fetch throws", async () => {
-    let statusCount = 0;
-    stubFetch((url) => {
-      if (url.includes("/api/v1/session")) {
-        return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "system-throw".padEnd(64, "0") });
-      }
-      if (isStatusUrl(url)) {
-        statusCount += 1;
-        if (statusCount === 1) {
-          return disconnectedStatus();
-        }
-        throw new TypeError("Failed to fetch");
-      }
-      return unknownApi(url);
-    });
-    render(<App />);
-    await landOnOverview();
-    goToSystem();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Redgres did not answer, so it is not known what is running.");
-    expect(screen.queryByRole("heading", { name: "Redgres state" })).not.toBeInTheDocument();
-  });
-
-  it("does not fetch /api/v1/status from login after leaving System", async () => {
-    const fetch = stubFetch((url) => {
-      if (url.includes("/api/v1/session")) {
-        return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "system-logout".padEnd(64, "0") });
-      }
-      if (url.includes("/api/v1/auth/logout")) {
-        return jsonResponse(200, { ok: true });
-      }
-      return unknownApi(url);
-    });
-    render(<App />);
-    await landOnOverview();
-    goToSystem();
-    expect(await screen.findByRole("heading", { name: "Health and backups" })).toBeInTheDocument();
-    expect(await screen.findByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "admin" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
-    expect(await screen.findByLabelText("Username")).toBeInTheDocument();
-    const afterLogout = fetch.mock.calls.length;
-    expect(screen.queryByRole("heading", { name: "Health and backups" })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("PgBouncer: Not set up")).not.toBeInTheDocument();
-    expect(fetch.mock.calls.slice(afterLogout).every((call) => !isStatusUrl(String(call[0])))).toBe(true);
-    expect(fetch.mock.calls.slice(afterLogout).every((call) => !isRedisStatusUrl(String(call[0])))).toBe(true);
-  });
-
-  it("does not persist System status in localStorage, sessionStorage, or location.search", async () => {
+  it("does not keep the state of the services in the browser", async () => {
     const localSet = vi.spyOn(Storage.prototype, "setItem");
     stubFetch((url) => {
       if (url.includes("/api/v1/session")) {
@@ -12435,122 +12302,11 @@ describe("System status page", () => {
     render(<App />);
     await landOnOverview();
     const searchBefore = window.location.search;
-    goToSystem();
-    expect(await screen.findByRole("heading", { name: "Health and backups" })).toBeInTheDocument();
     expect(await screen.findByLabelText("Redgres state: Reachable")).toBeInTheDocument();
     expect(localSet).not.toHaveBeenCalled();
     expect(window.location.search).toBe(searchBefore);
     expect(window.location.search).not.toContain("status");
     localSet.mockRestore();
-  });
-
-  it("shows System loading status then replaces it with states", async () => {
-    let statusCount = 0;
-    let release: () => void = () => {};
-    const blocked = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    stubFetch(async (url, init) => {
-      if (url.includes("/api/v1/session")) {
-        return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "system-loading".padEnd(64, "0") });
-      }
-      if (isStatusUrl(url)) {
-        statusCount += 1;
-        if (statusCount === 1) {
-          return disconnectedStatus();
-        }
-        await new Promise<void>((resolve, reject) => {
-          if (init?.signal?.aborted) {
-            reject(new DOMException("The operation was aborted.", "AbortError"));
-            return;
-          }
-          const onAbort = () => {
-            init?.signal?.removeEventListener("abort", onAbort);
-            reject(new DOMException("The operation was aborted.", "AbortError"));
-          };
-          init?.signal?.addEventListener("abort", onAbort);
-          void blocked.then(() => {
-            init?.signal?.removeEventListener("abort", onAbort);
-            resolve();
-          });
-        });
-        return disconnectedStatus();
-      }
-      return unknownApi(url);
-    });
-    render(<App />);
-    await landOnOverview();
-    goToSystem();
-    expect(await screen.findByRole("heading", { name: "Health and backups" })).toBeInTheDocument();
-    expect(await screen.findByRole("status")).toHaveTextContent("Loading component status.");
-    // The names hold their place, but nothing claims a state before the server has answered.
-    expect(screen.getByRole("heading", { name: "Redgres state" })).toBeInTheDocument();
-    expect(screen.queryByLabelText(/^Redgres state:/)).not.toBeInTheDocument();
-    expect(document.querySelector(".service-row .status-ok, .service-row .status-unavailable, .service-row .not-connected")).toBeNull();
-    release();
-    expect(await screen.findByLabelText("Redgres state: Reachable")).toBeInTheDocument();
-    expect(screen.queryByText("Loading component status.")).not.toBeInTheDocument();
-  });
-
-  it("aborts an in-flight System status fetch when leaving the page", async () => {
-    let statusCount = 0;
-    let release: () => void = () => {};
-    const blocked = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const rejections: unknown[] = [];
-    const onRejection = (event: PromiseRejectionEvent) => {
-      rejections.push(event.reason);
-    };
-    window.addEventListener("unhandledrejection", onRejection);
-    stubFetch(async (url, init) => {
-      if (url.includes("/api/v1/session")) {
-        return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "system-abort".padEnd(64, "0") });
-      }
-      if (isStatusUrl(url)) {
-        statusCount += 1;
-        if (statusCount === 1) {
-          return disconnectedStatus();
-        }
-        await new Promise<void>((resolve, reject) => {
-          if (init?.signal?.aborted) {
-            reject(new DOMException("The operation was aborted.", "AbortError"));
-            return;
-          }
-          const onAbort = () => {
-            init?.signal?.removeEventListener("abort", onAbort);
-            reject(new DOMException("The operation was aborted.", "AbortError"));
-          };
-          init?.signal?.addEventListener("abort", onAbort);
-          void blocked.then(() => {
-            init?.signal?.removeEventListener("abort", onAbort);
-            resolve();
-          });
-        });
-        return disconnectedStatus();
-      }
-      return unknownApi(url);
-    });
-    render(<App />);
-    await landOnOverview();
-    goToSystem();
-    expect(await screen.findByRole("heading", { name: "Health and backups" })).toBeInTheDocument();
-    expect(await screen.findByRole("status")).toHaveTextContent("Loading component status.");
-    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
-    fireEvent.click(
-      within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Documentation" }),
-    );
-    expect(await screen.findByRole("heading", { name: "Documentation" })).toBeInTheDocument();
-    expect(screen.queryByText("This view is not available yet.")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Using search" })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Health and backups" })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Redgres state: Not set up")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("PgBouncer: Not set up")).not.toBeInTheDocument();
-    release();
-    await waitFor(() => {
-      expect(rejections).toEqual([]);
-    });
-    window.removeEventListener("unhandledrejection", onRejection);
   });
 
   it("does not paint forbidden host, DSN, password, version, or URL fields from /status", async () => {
@@ -12593,8 +12349,6 @@ describe("System status page", () => {
     });
     render(<App />);
     await landOnOverview();
-    goToSystem();
-    expect(await screen.findByRole("heading", { name: "Health and backups" })).toBeInTheDocument();
     expect(await screen.findByRole("alert")).toHaveTextContent("Redgres did not answer, so it is not known what is running.");
     expect(screen.queryByLabelText("Redgres state: Reachable")).not.toBeInTheDocument();
     const body = document.body.textContent ?? "";
@@ -12612,32 +12366,7 @@ describe("System status page", () => {
     expect(body).not.toContain("systemcanaryrequestid000000000001");
   });
 
-  it("aborts and refetches /api/v1/status when System Refresh is used", async () => {
-    const fetch = stubFetch((url) => {
-      if (url.includes("/api/v1/session")) {
-        return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "system-refresh".padEnd(64, "0") });
-      }
-      return unknownApi(url);
-    });
-    render(<App />);
-    await landOnOverview();
-    goToSystem();
-    expect(await screen.findByRole("heading", { name: "Health and backups" })).toBeInTheDocument();
-    expect(await screen.findByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
-    const statusBeforeRefresh = statusCalls(fetch).length;
-    const redisBeforeRefresh = redisStatusCalls(fetch).length;
-    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
-    await waitFor(() => {
-      expect(statusCalls(fetch).length).toBe(statusBeforeRefresh + 1);
-    });
-    expect(await screen.findByLabelText("PgBouncer: Not set up")).toBeInTheDocument();
-    const refreshed = statusCalls(fetch).at(-1);
-    expect(refreshed?.[0]).toBe("/api/v1/status");
-    expect(new Headers(refreshed?.[1]?.headers).get("X-CSRF-Token")).toBeNull();
-    expect(redisStatusCalls(fetch).length).toBe(redisBeforeRefresh);
-  });
-
-  it("rejects component-invalid states on System", async () => {
+  it("rejects states that a service cannot have", async () => {
     stubFetch((url) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "system-nimpl".padEnd(64, "0") });
@@ -12658,35 +12387,10 @@ describe("System status page", () => {
     });
     render(<App />);
     await landOnOverview();
-    goToSystem();
-    expect(await screen.findByRole("heading", { name: "Health and backups" })).toBeInTheDocument();
     expect(await screen.findByRole("alert")).toHaveTextContent("Redgres did not answer, so it is not known what is running.");
     expect(screen.queryByLabelText("PgBouncer: Not connected")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Redis: Not connected")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Redgres state: Reachable")).not.toBeInTheDocument();
-  });
-
-  it("uses a neutral System header without PostgreSQL or Redis service rails", async () => {
-    stubFetch((url) => {
-      if (url.includes("/api/v1/session")) {
-        return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "system-header".padEnd(64, "0") });
-      }
-      return unknownApi(url);
-    });
-    render(<App />);
-    await landOnOverview();
-    goToSystem();
-    expect(await screen.findByRole("heading", { name: "Health and backups" })).toBeInTheDocument();
-    const header = screen.getByRole("heading", { name: "Health and backups" }).closest("header");
-    expect(header).not.toBeNull();
-    expect(header).toHaveClass("page-header");
-    expect(header).not.toHaveClass("page-header-redis");
-    expect(header?.querySelector(".service-rail-postgres")).toBeNull();
-    expect(header?.querySelector(".service-rail-redis")).toBeNull();
-    const postgres = await screen.findByLabelText("PostgreSQL direct: Not set up");
-    expect(postgres.querySelector(".engine-mark-postgres")).not.toBeNull();
-    expect(screen.getByLabelText("Redis: Not set up").querySelector(".engine-mark-redis")).not.toBeNull();
-    expect(screen.getByLabelText("PgBouncer: Not set up").querySelector(".engine-mark-postgres, .engine-mark-redis")).toBeNull();
   });
 });
 

@@ -34,9 +34,9 @@ export const permissions: Record<ChangeKind, Permission> = {
   },
   postgres_drop: {
     label: "Delete databases",
-    about: "Only with a tested backup that was copied off this server.",
+    about: "Only with a tested backup of which there is a copy outside this server.",
     title: "Allow deleting databases?",
-    intro: "You can then delete a project database. Each time Redgres still asks for a tested backup that was copied off this server.",
+    intro: "You can then delete a project database. Each time Redgres still asks for a tested backup and a copy of it outside this server. A download counts.",
   },
   redis_key_edit: {
     label: "Change Redis values",

@@ -24,6 +24,8 @@ type DestructiveDialogProps = DestructiveDialogState & {
   /** The name that has to be typed. */
   name: string;
   confirmLabel: string;
+  /** Between the text and the fields. */
+  children?: ReactNode;
 };
 
 /** Destroying something takes its typed name and the owner's own password. */
@@ -33,6 +35,7 @@ export default function DestructiveDialog({
   nameLabel,
   name,
   confirmLabel,
+  children,
   confirmation,
   password,
   error,
@@ -67,6 +70,7 @@ export default function DestructiveDialog({
       onCancel={onCancel}
       onConfirm={onConfirm}
     >
+      {children}
       <div className="field-stack">
         <NameField label={nameLabel} name="confirmation" value={confirmation} readOnly={submitting} onChange={onConfirmationChange} />
         <label htmlFor={`${id}-password`}>Your Redgres password</label>

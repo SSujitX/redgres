@@ -69,7 +69,9 @@ func enterEmptyRoot(work string) error {
 	}
 	// The work directory belongs to the sandboxed account; its parent is root's.
 	root := filepath.Join(filepath.Dir(work), "root")
-	if err := os.MkdirAll(root, 0o700); err != nil {
+	// Without the parents: when they are gone, whoever started this was killed, and the
+	// next start of the job has cleaned up.
+	if err := os.Mkdir(root, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
 		return err
 	}
 	if err := syscall.Mount("tmpfs", root, "tmpfs", syscall.MS_NOSUID|syscall.MS_NODEV, "size=1m,mode=755"); err != nil {

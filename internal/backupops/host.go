@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"os"
 	"os/user"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/SSujitX/redgres/internal/backup"
+	"github.com/SSujitX/redgres/internal/backupwork"
 	"github.com/SSujitX/redgres/internal/config"
 	"github.com/SSujitX/redgres/internal/hostsystem"
 )
@@ -28,44 +30,69 @@ const (
 	scopeNote = "backup run supports only the full-stack install, where PostgreSQL and the redgres-redis container run on this host"
 )
 
-// Run performs one scheduled backup of the full-stack host described by cfg.
-func Run(ctx context.Context, cfg config.Config, version string, out io.Writer) error {
+// Run makes the backup that the timer or the console wants, of the full-stack host
+// that settings describe.
+func Run(ctx context.Context, settings func() (config.Config, error), version string, out io.Writer) error {
 	if runtime.GOOS != "linux" || os.Geteuid() != 0 {
 		return errors.New("backup run must be started as root on the Linux host; use: systemctl start redgres-backup.service")
-	}
-	if cfg.BackupCatalogDir == "" {
-		return errors.New("REDGRES_BACKUP_CATALOG is not set, so backups are turned off")
 	}
 	app, err := lookupAccount(appOSUser)
 	if err != nil {
 		return err
 	}
+	j := &backupJob{
+		console: app, requestFile: backupwork.BackupRequestFile, stopFile: backupwork.StopFile, runFile: backupwork.BackupRunFile,
+		privateDir: backupwork.PrivateDir, timerStamp: timerStamp, dailyWait: dailyWait, ownerWait: ownerWait, stuckWait: stuckWait,
+		logf: func(format string, args ...any) { fmt.Fprintf(out, format+"\n", args...) },
+	}
+	j.load = func() (*runner, error) {
+		cfg, err := settings()
+		if err != nil {
+			return nil, err
+		}
+		return newRunner(cfg, app, version, out)
+	}
+	return j.run(ctx)
+}
+
+func newRunner(cfg config.Config, app *account, version string, out io.Writer) (*runner, error) {
+	if cfg.BackupCatalogDir == "" {
+		return nil, errors.New("REDGRES_BACKUP_CATALOG is not set, so backups are turned off")
+	}
 	executable, err := os.Executable()
 	if err != nil {
-		return errors.New("cannot locate the redgres executable")
+		return nil, errors.New("cannot locate the redgres executable")
 	}
 	r := &runner{
 		catalogDir: cfg.BackupCatalogDir, keep: cfg.BackupKeep, restoreTest: cfg.BackupRestoreTest,
-		version: version, owner: app, scratchRoot: scratchRoot, free: diskFree, out: out,
+		version: version, owner: app, scratchRoot: scratchRoot, deletedFile: backupwork.DeletedFile, free: diskFree, out: out,
 	}
 	if command := cfg.BackupOffHostCommand; command != "" {
 		r.offHost = func(ctx context.Context, setDir string) error { return runOffHost(ctx, command, setDir) }
 	}
-	if !cfg.PostgresConfigured() || !cfg.RedisConfigured() || !isLoopback(cfg.PostgresHost) {
-		r.sources = []source{unsupported{}}
-		return r.run(ctx)
-	}
 	postgres, err := lookupAccount(postgresOSUser)
-	if err != nil {
+	if err != nil || !cfg.PostgresConfigured() || !cfg.RedisConfigured() || !isLoopback(cfg.PostgresHost) {
 		r.sources = []source{unsupported{}}
-		return r.run(ctx)
+		return r, nil
 	}
 	r.sources = []source{
-		&postgresSource{as: postgres, restoreAs: restoreAccount, box: sandbox{executable: executable}, port: cfg.PostgresPort, family: hostsystem.Read(""), adminDB: cfg.PostgresDatabase},
+		&postgresSource{as: postgres, restoreAs: restoreAccount, box: sandbox{executable: executable}, port: cfg.PostgresPort, family: hostsystem.Read(""),
+			adminDB: cfg.PostgresDatabase, vaultKey: vaultKeyFile, kept: r.kept, logf: r.logf},
 		&redisSource{cfg: cfg},
 		&sqliteSource{as: app, executable: executable, database: cfg.SQLitePath},
 	}
-	return r.run(ctx)
+	return r, nil
+}
+
+// kept is read under the lock, so that no restore changes it meanwhile. When it
+// cannot be read, too much is in the backup, and never too little.
+func (r *runner) kept() []backupwork.Kept {
+	var list backupwork.KeptList
+	if err := readRecord(backupwork.KeptFile, &list); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		r.logf("what restores left behind is backed up too, because its list cannot be read: %v", err)
+		return nil
+	}
+	return list.Kept
 }
 
 func isLoopback(host string) bool {
@@ -120,8 +147,6 @@ func runOffHost(ctx context.Context, command, setDir string) error {
 	if err := checkOffHostCommand(command); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, offHostTimeout)
-	defer cancel()
 	return tool{path: command, args: []string{setDir}, stdout: io.Discard, env: []string{"HOME=/root"}}.run(ctx)
 }
 

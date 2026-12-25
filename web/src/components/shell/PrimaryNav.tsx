@@ -1,4 +1,5 @@
 import { useId, type ReactNode } from "react";
+import { useFileSender } from "../../features/backups/fileSender";
 import { useTerminal } from "../../features/terminal/session";
 import { navEntries, treeOf, visibleNavEntries, type NavEntry, type SectionId, type TreeId } from "../../nav";
 import Icon, { TreeMark } from "../icons";
@@ -19,11 +20,18 @@ type PrimaryNavProps = {
 export default function PrimaryNav({ section, folded, newVersion = "", onFold, onSelect }: PrimaryNavProps) {
   const shellPhase = useTerminal().phase;
   const shellOpen = shellPhase === "open" || shellPhase === "connecting" || shellPhase === "lost";
+  const { sending, error: fileWaits } = useFileSender();
 
   /** What a page has to tell from the menu. While its tree is folded away, the name of the tree tells it. */
   function mark(id: SectionId) {
     if (id === "terminal" && shellOpen) {
       return <NavMark key={id} kind="open" text="a shell is open" />;
+    }
+    if (id === "backups" && sending) {
+      return <NavMark key={id} kind="open" text="a file is being sent" />;
+    }
+    if (id === "backups" && fileWaits) {
+      return <NavMark key={id} kind="new" text="a file waits for you" />;
     }
     return id === "updates" && newVersion ? <NavMark key={id} kind="new" text={`Redgres ${newVersion} is out`} /> : null;
   }
@@ -96,7 +104,7 @@ export default function PrimaryNav({ section, folded, newVersion = "", onFold, o
   );
 }
 
-/** `open`: a shell stays open while another page is shown. `new`: a release is out. Its text is for the pointer and the screen reader. */
+/** `open`: something goes on while another page is shown, such as a shell. `new`: news, such as a release. Its text is for the pointer and the screen reader. */
 function NavMark({ kind, text }: { kind: "open" | "new"; text: string }) {
   return (
     <span className={`nav-item-mark nav-item-${kind}`} title={text.charAt(0).toUpperCase() + text.slice(1)}>

@@ -1,0 +1,133 @@
+package backupops
+
+import (
+	"errors"
+	"io"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/SSujitX/redgres/internal/backupwork"
+)
+
+// What pg_restore --list prints of the databases that the design was tried out with.
+const shopList = `;
+; Archive created at 2026-12-25 02:41:00 UTC
+;     dbname: shop
+; Selected TOC Entries:
+;
+6; 2615 16400 SCHEMA - ext app_shop
+7; 2615 16401 SCHEMA - sales app_shop
+3; 3079 16402 EXTENSION - pageinspect 
+4100; 0 0 COMMENT - EXTENSION pageinspect 
+245; 1255 16783 FUNCTION public cfun(text) postgres
+220; 1259 16500 TABLE sales orders app_shop
+3701; 0 16500 TABLE DATA sales orders app_shop
+3880; 0 0 ACL sales TABLE orders app_shop
+3500; 6104 16900 PUBLICATION - pub schema app_shop
+3501; 6106 16901 PUBLICATION TABLE public pub schema customers app_shop
+3502; 6237 16902 PUBLICATION TABLES IN SCHEMA sales pub schema sales postgres
+3503; 6104 16903 PUBLICATION - pub_some app_shop
+3895; 3466 16904 EVENT TRIGGER - et postgres
+2200; 826 16905 DEFAULT ACL public DEFAULT PRIVILEGES FOR TABLES app_shop
+2201; 826 16906 DEFAULT ACL public DEFAULT PRIVILEGES FOR TABLES postgres
+3700; 0 16907 MATERIALIZED VIEW DATA public totals app_shop
+`
+
+func TestListIsRead(t *testing.T) {
+	list, err := readList(strings.NewReader(shopList))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[int]string{}
+	for _, e := range list {
+		got[e.id] = e.kind + ": " + e.name()
+	}
+	for id, want := range map[int]string{
+		3: "EXTENSION: pageinspect", 4100: "COMMENT: EXTENSION pageinspect", 245: "FUNCTION: cfun(text)", 220: "TABLE: orders in sales",
+		3701: "TABLE DATA: orders in sales", 3880: "ACL: TABLE orders in sales", 3895: "EVENT TRIGGER: et", 3700: "MATERIALIZED VIEW DATA: totals",
+	} {
+		if got[id] != want {
+			t.Errorf("entry %d is %q, want %q", id, got[id], want)
+		}
+	}
+	if names := extensionsIn(list); len(names) != 1 || !names["pageinspect"] {
+		t.Errorf("extensions %v", names)
+	}
+	if list, err := readList(strings.NewReader(";\n; nothing\n")); err != nil || len(list) != 0 {
+		t.Errorf("an empty database: %v %v", list, err)
+	}
+}
+
+func ids(list ...int) map[int]bool {
+	out := map[int]bool{}
+	for _, id := range list {
+		out[id] = true
+	}
+	return out
+}
+
+func TestOnlySomeThingsMayBeMissing(t *testing.T) {
+	list, _ := readList(strings.NewReader(shopList))
+	use, left, err := choose(list, ids(6, 4100, 245, 3880, 3502, 3895, 2200, 2201, 3700), map[string]bool{"ext": true}, "app_shop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []int{7, 3, 220, 3701, 3503}; !slices.Equal(use, want) {
+		t.Errorf("restores %v, want %v", use, want)
+	}
+	var names []string
+	for _, l := range left {
+		names = append(names, l.Kind+": "+l.Name)
+	}
+	want := []string{"FUNCTION: cfun(text)", "ACL: TABLE orders in sales", "PUBLICATION: pub schema", "PUBLICATION TABLE: pub schema customers",
+		"PUBLICATION TABLES IN SCHEMA: pub schema sales", "EVENT TRIGGER: et", "DEFAULT ACL: DEFAULT PRIVILEGES FOR TABLES", "MATERIALIZED VIEW DATA: totals"}
+	if !slices.Equal(names, want) {
+		t.Errorf("left out %q, want %q", names, want)
+	}
+	for name, tc := range map[string]struct {
+		refused      map[int]bool
+		code, detail string
+	}{
+		"a table":                           {ids(220, 3895), backupwork.FailedRefused, "TABLE orders in sales"},
+		"an extension":                      {ids(3), backupwork.FailedExtension, "pageinspect"},
+		"a schema of the project":           {ids(7), backupwork.FailedRefused, "SCHEMA sales"},
+		"something that is not in the list": {ids(9999), backupwork.FailedRefused, ""},
+	} {
+		_, _, err := choose(list, tc.refused, map[string]bool{"ext": true}, "app_shop")
+		var failed *restoreError
+		if !errors.As(err, &failed) || failed.code != tc.code || failed.detail != tc.detail {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// A database can have nothing else in it.
+	if use, left, err := choose(list[4:5], ids(245), nil, "app_shop"); err != nil || len(use) != 0 || len(left) != 1 {
+		t.Errorf("restores %v without %v: %v", use, left, err)
+	}
+}
+
+func TestRefusalsAreReadInAnyPieces(t *testing.T) {
+	const said = "pg_restore: creating FUNCTION \"public.cfun(text)\"\npg_restore: while PROCESSING TOC:\n" +
+		"pg_restore: from TOC entry 245; 1255 16783 FUNCTION cfun(text) postgres\npg_restore: error: could not execute query: ERROR:  permission denied\n" +
+		"pg_restore: from TOC entry x; nonsense\npg_restore: from TOC entry 3880; 0 0 ACL TABLE orders app_shop\n  pg_restore: from TOC entry 1; no\n"
+	for size := 1; size < len(said); size += 7 {
+		var r refusals
+		for rest := said; rest != ""; {
+			n := min(size, len(rest))
+			_, _ = io.WriteString(&r, rest[:n])
+			rest = rest[n:]
+		}
+		if len(r.ids) != 2 || !r.ids[245] || !r.ids[3880] {
+			t.Fatalf("in pieces of %d: %v", size, r.ids)
+		}
+	}
+}
+
+func TestForeignTextIsMadePlain(t *testing.T) {
+	if got := plain("a\x1b[2Jb\nc\xff\u202e"); got != "a [2Jb c?" {
+		t.Errorf("got %q", got)
+	}
+	if got := plain(strings.Repeat("ü", 300)); got != strings.Repeat("ü", 200) {
+		t.Errorf("%d bytes", len(got))
+	}
+}

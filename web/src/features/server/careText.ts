@@ -294,6 +294,8 @@ export function runFailure(run: CareRun, place: RunPlace = "updates"): { text: s
         return { text: "The memory was freed less than ten minutes ago, so it was not freed again. The rest can go at any time.", next: again };
       }
       return { text: "The server started less than ten minutes ago, so it was not restarted again. Wait a little.", next: null };
+    case "restore_running":
+      return { text: `A restore is running, so nothing was ${what}. Try again when it is done. Backups shows how far it is.`, next: null };
     case "interrupted":
       return {
         text: `It was cut off before its end, because the server or its helper stopped.${freedToo} Look again to see where things stand.`,

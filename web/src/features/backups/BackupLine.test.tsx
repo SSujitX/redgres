@@ -1,0 +1,60 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import BackupLine from "./BackupLine";
+
+const now = "2026-12-25T14:11:00Z";
+const good = { configured: true, last_run: { outcome: "succeeded" }, last_backup: { completed_at: "2026-12-25T02:41:07Z", failed_databases: [] } };
+let status: object | null;
+let oldest: string | null;
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: new Date(now), toFake: ["Date"] });
+  oldest = "2026-12-24T09:00:00Z";
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL) =>
+    String(input).endsWith("/storage")
+      ? Response.json({ audit: { oldest_at: oldest } })
+      : status
+        ? Response.json(status)
+        : new Response("", { status: 503 }),
+  );
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+async function show(body: object | null) {
+  status = body;
+  const onNavigate = vi.fn();
+  await act(async () => {
+    render(<BackupLine asked={0} onNavigate={onNavigate} />);
+  });
+  return onNavigate;
+}
+
+it.each<[string, object | null]>([
+  ["all is well", good],
+  ["nobody set backups up", { configured: false }],
+  ["the server does not say", null],
+  ["a new server has none yet", { configured: true, last_run: null, last_backup: null }],
+])("says nothing when %s", async (_, body) => {
+  await show(body);
+  expect(document.body).toHaveTextContent(/^$/);
+});
+
+it.each<[string, object]>([
+  ["No backup for 3 days.", { ...good, last_backup: { completed_at: "2026-12-22T14:00:00Z" } }],
+  ["The last backup did not work.", { ...good, last_run: { outcome: "failed" } }],
+  ["The last backup has no good copy of 2 databases.", { ...good, last_backup: { ...good.last_backup, failed_databases: [{ name: "a" }, { name: "b" }] } }],
+])("says it in one line, with the way there: %s", async (words, body) => {
+  const onNavigate = await show(body);
+  expect(screen.getByRole("status")).toHaveTextContent(`${words} Backups`);
+  fireEvent.click(screen.getByRole("button", { name: "Backups" }));
+  expect(onNavigate).toHaveBeenCalledExactlyOnceWith("backups");
+});
+
+it("says that there is none when the server is old enough for one", async () => {
+  oldest = "2026-12-20T09:00:00Z";
+  await show({ configured: true, last_run: null, last_backup: null });
+  expect(screen.getByRole("status")).toHaveTextContent("There is no backup yet. Backups");
+});
