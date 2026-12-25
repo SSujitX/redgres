@@ -527,3 +527,49 @@ func TestEverythingComesBackInOneScreen(t *testing.T) {
 		})
 	}
 }
+
+// The same as in web/src/features/backups/backupText.test.ts.
+func TestWhatDidNotComeBackHasTheWordsOfTheConsole(t *testing.T) {
+	for _, one := range [][3]string{
+		{"EVENT TRIGGER", "audit_ddl", "event trigger audit_ddl"},
+		{"FUNCTION", "distance(box, box) in app", "function distance(box, box) in app"},
+		{"CAST", "CAST (text AS app.money)", "cast (text AS app.money)"},
+		{"COMMENT", "EVENT TRIGGER audit_ddl", "comment on event trigger audit_ddl"},
+		{"COMMENT", "TABLE ORDERS in app", "comment on table ORDERS in app"},
+		{"TABLE DATA", "spatial_ref_sys", "rows of spatial_ref_sys"},
+		{"SEQUENCE SET", "jobid_seq in cron", "last number of jobid_seq in cron"},
+		{"SETTING", "log_statement", "setting log_statement"},
+		{"SETTING", "of reporting", "settings of reporting"},
+		{"ACL", "TABLE orders", "rights on table orders"},
+		{"ACL", "DATABASE for reporting", "rights on the database for reporting"},
+		{"DEFAULT ACL", "DEFAULT PRIVILEGES FOR TABLES in app", "default rights on tables in app"},
+		{"DEFAULT ACL", "DEFAULT PRIVILEGES FOR TABLES", "default rights on tables"},
+		{"DEFAULT ACL", "SEQUENCES for reporting", "default rights on sequences for reporting"},
+		{"DEFAULT ACL", "TABLES in", "default rights on tables"},
+		{"POLICY", "tenants only_own", "policy tenants only_own"},
+		{"MEMBERSHIP", "reporting", "membership in reporting"},
+		{"ROLE", "root", "user root"},
+		{"REDIS USER", "ops", "Redis user ops"},
+		{"DATABASE", "comment", "comment of the database"},
+	} {
+		if got := leftText(backupwork.Left{Kind: one[0], Name: one[1]}); got != one[2] {
+			t.Errorf("%s %s: %q, want %q", one[0], one[1], got, one[2])
+		}
+	}
+}
+
+func TestWhyADatabaseStaysAway(t *testing.T) {
+	for want, one := range map[string]absent{
+		"the backup of it is damaged":                                                        {backupwork.FailedDamaged, "", []string{"shop"}},
+		"PostgreSQL did not accept rows of checked from its backup":                          {backupwork.FailedDamaged, "TABLE DATA checked", []string{"shop"}},
+		"PostgreSQL did not accept constraint orders orders_pkey from their backups":         {backupwork.FailedDamaged, "CONSTRAINT orders orders_pkey", []string{"shop", "crm"}},
+		"it has hypertables of TimescaleDB, which come back only by hand":                    {backupwork.FailedRefused, "TABLE _hyper_1_1_chunk in _timescaledb_internal", []string{"metrics"}},
+		"it holds something that a project cannot have, table my_hyper_1":                    {backupwork.FailedRefused, "TABLE my_hyper_1", []string{"shop"}},
+		"they hold something that a project cannot have, comment on event trigger audit_ddl": {backupwork.FailedRefused, "COMMENT EVENT TRIGGER audit_ddl", []string{"shop", "crm"}},
+		"it holds something that a project cannot have":                                      {backupwork.FailedRefused, "", []string{"shop"}},
+	} {
+		if got := one.why(); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+}

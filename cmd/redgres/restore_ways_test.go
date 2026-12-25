@@ -991,7 +991,7 @@ func TestWhatCameBackInAnotherWayIsNamed(t *testing.T) {
 	s.wait("Cancel")
 	s.types("\r")
 	s.over(s.ordered().ID, func(run *backupwork.RestoreRun) {
-		run.Databases = outcomes(map[string]string{"blog": "dump_refused EVENT TRIGGER", "crm": "dump_refused EVENT TRIGGER"})
+		run.Databases = outcomes(map[string]string{"blog": "dump_refused SHELL TYPE box in app", "crm": "dump_refused SHELL TYPE box in app"})
 		run.Databases[3].NewPassword = true
 		run.LeftOut = []backupwork.Left{{Kind: "EVENT TRIGGER", Name: "watch", Database: "shop"}, {Kind: "REDIS USER", Name: "backup"}, {Kind: "DEFAULT ACL", Name: "TABLES for ops", Database: "shop"}}
 		run.LeftCount = 3
@@ -999,8 +999,8 @@ func TestWhatCameBackInAnotherWayIsNamed(t *testing.T) {
 	s.end(1)
 	said(t, s.terminal.All(), "✓ Everything is back, except blog and crm",
 		"The console opens through SSH only. Run this on your own computer and leave it open: ssh -L 8790:127.0.0.1:8790 root@203.0.113.10",
-		"! shop has a new password. The console shows it, and your application needs it. ! 3 things were not restored: event trigger watch in shop, Redis user backup and default rights on TABLES for ops in shop.",
-		"! blog and crm did not come back: they hold something that a project cannot have, EVENT TRIGGER.")
+		"! shop has a new password. The console shows it, and your application needs it. ! 3 things were not restored: event trigger watch in shop, Redis user backup and default rights on tables for ops in shop.",
+		"! blog and crm did not come back: they hold something that a project cannot have, shell type box in app.")
 	if strings.Contains(s.terminal.All(), "--only") {
 		t.Error("a second try is offered where it cannot help")
 	}
