@@ -689,7 +689,7 @@ func TestTheLastGoodBackupStaysForAMonthAfterTheDatabaseIsGone(t *testing.T) {
 
 // The power went during its restore test. Nothing was removed then, and the next one
 // has no room.
-func TestABackupFromBeforeAPowerCutIsFinished(t *testing.T) {
+func TestWhatIsTooOldGoesBeforeTheRoomIsMeasured(t *testing.T) {
 	r := testRunner(t, &fakeSource{})
 	r.keep = 1
 	oldest := placeSet(t, r, day(2, 1), true, "app")
