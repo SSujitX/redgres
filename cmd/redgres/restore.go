@@ -606,16 +606,21 @@ func (c *restoreCommand) extensions(ctx context.Context, plan *backupwork.Plan, 
 			users[name] = append(users[name], d.Name)
 		}
 	}
+	all, err := c.allExtensions(ctx, names, users)
+	if err != nil {
+		return err
+	}
 	left := map[string]bool{}
-	for _, name := range names {
-		need := listText(users[name]) + " " + (absent{names: users[name]}).pick("needs", "need") + " the extension " + name + ". Its code can do anything on this server."
+	for i, name := range names {
 		at := 0
-		if c.yes {
-			c.screen.Note(termui.Warn, need, "")
-		} else {
-			var err error
-			at, err = c.screen.Choose(ctx, name, []termui.Choice{{Text: "Use it"}, {Text: "Leave it out", Note: "and " + listText(users[name]) + " too"}},
-				func() []string { return append(c.screen.Said(termui.Warn, need+" Use it only when you know it."), "") })
+		if !all {
+			need := listText(users[name]) + " " + (absent{names: users[name]}).pick("needs", "need") + " the extension " + name + ". Its code can do anything on this server. Use it only when you know it."
+			at, err = c.screen.Choose(ctx, name, []termui.Choice{{Text: "Use it"}, {Text: "Leave it out", Note: "and " + listText(users[name]) + " too"}}, func() (said []string) {
+				if i > 0 {
+					said = []string{""}
+				}
+				return append(append(said, c.screen.Said(termui.Warn, need)...), "")
+			})
 			if err != nil {
 				return err
 			}
@@ -645,6 +650,29 @@ func (c *restoreCommand) extensions(ctx context.Context, plan *backupwork.Plan, 
 		}
 	}
 	return nil
+}
+
+// allExtensions shows them together and asks once, because one after the other is a long
+// way when there are several.
+func (c *restoreCommand) allExtensions(ctx context.Context, names []string, users map[string][]string) (bool, error) {
+	need := "The databases need extensions whose code can do anything on this server."
+	switch {
+	case len(names) == 0:
+		return false, nil
+	case c.yes:
+		c.screen.Note(termui.Warn, need, "")
+		return true, nil
+	case len(names) == 1:
+		return false, nil
+	}
+	at, err := c.screen.Choose(ctx, "Extensions", []termui.Choice{{Text: "Use all of them"}, {Text: "Ask for each one"}}, func() []string {
+		lines := append(c.screen.Said(termui.Warn, need+" Use only those that you know:"), "")
+		for _, name := range names {
+			lines = append(lines, c.screen.Said(termui.Plain, name+", for "+listText(users[name]))...)
+		}
+		return append(lines, "")
+	})
+	return at == 0, err
 }
 
 // account finds out whether the account of the old server comes along: whoever knows

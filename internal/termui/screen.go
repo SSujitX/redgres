@@ -29,6 +29,7 @@ const (
 	Good Mark = iota
 	Bad
 	Warn
+	Plain // no sign, only the place of one
 )
 
 // Screen shows lines that stay and, below them, some that are drawn again whenever they
@@ -184,6 +185,8 @@ func (s *Screen) mark(mark Mark) string {
 		return s.Good + s.ok + s.Off
 	case Bad:
 		return s.Bad + s.no + s.Off
+	case Plain:
+		return " "
 	}
 	return s.Warn + s.more + s.Off
 }

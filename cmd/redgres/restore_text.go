@@ -72,11 +72,16 @@ func timeText(took time.Duration) string {
 
 func dayText(at time.Time) string { return at.UTC().Format("2 Jan 2006, 15:04") + " UTC" }
 
-// listText writes "a, b and c", and at most three names.
-func listText(names []string) string {
-	const most = 3
-	if len(names) > most {
-		names = append(slices.Clone(names[:most]), numberText(int64(len(names)-most))+" more")
+// listMost is how many names a sentence holds.
+const listMost = 3
+
+// listText writes "a, b and c", or "a, b, c and 4 more".
+func listText(names []string) string { return listOf(names, len(names)) }
+
+// listOf is for names of which not all are known: there are count of them.
+func listOf(names []string, count int) string {
+	if known := min(len(names), listMost); count > known {
+		names = append(slices.Clone(names[:known]), numberText(int64(count-known))+" more")
 	}
 	if len(names) < 2 {
 		return strings.Join(names, "")
@@ -117,6 +122,17 @@ func onlyCommand(names []string) string {
 		command += " --only=" + shellName(name)
 	}
 	return command
+}
+
+// kindText is a kind of thing in PostgreSQL, which writes it in capitals.
+func kindText(kind string) string {
+	switch kind {
+	case "ACL":
+		return "rights on"
+	case "REDIS USER":
+		return "Redis user"
+	}
+	return strings.ToLower(kind)
 }
 
 /* --------------------------------------------------- Databases that stay away */

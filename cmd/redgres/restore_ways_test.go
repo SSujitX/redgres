@@ -60,8 +60,8 @@ func TestARestoreInAScript(t *testing.T) {
   Redis             8.8.2 in the file, 8.2.9 here, is changed to 8.8
   Room              9 GB are needed, 71 GB are free
 
-  ! blog needs the extension plpython3u. Its code can do
-    anything on this server.
+  ! The databases need extensions whose code can do anything
+    on this server.
   Extension         plpython3u is used, for blog
 
   Your account      admin comes along, with its password
@@ -575,8 +575,20 @@ func TestAnExtensionWithAllRightsNeedsAYes(t *testing.T) {
 	s.plan.Databases[1].Approve = []string{"plpython3u", "dblink"}
 	s.begin()
 	s.answer("Password of the file", filePassword)
+	s.wait(`
+  ! The databases need extensions whose code can do anything
+    on this server. Use only those that you know:
+
+    plpython3u, for blog and crm
+    dblink, for crm
+
+  Extensions
+  › Use all of them
+    Ask for each one`)
+	s.types("2")
 	s.wait("  plpython3u\n  › Use it\n    Leave it out   and blog and crm too")
 	s.types("\r")
+	s.wait("for blog and crm\n\n  ! crm needs the extension dblink.")
 	s.wait("  dblink\n  › Use it\n    Leave it out   and crm too")
 	s.types("2")
 	s.answer("Password of admin", "")
@@ -584,6 +596,25 @@ func TestAnExtensionWithAllRightsNeedsAYes(t *testing.T) {
 	said(t, s.terminal.All(), "Extension plpython3u is used, for blog and crm Left out crm, because of dblink")
 	s.types("\r")
 	if order := s.ordered(); !slices.Equal(order.Extensions, []string{"plpython3u"}) || !slices.Equal(order.Skip, []string{"crm"}) {
+		t.Errorf("the order is %+v", order)
+	}
+	s.stop()
+	s.end(130)
+}
+
+func TestSeveralExtensionsAreOneQuestion(t *testing.T) {
+	s := newTestServer(t, 80)
+	s.plan.Databases[0].Approve = []string{"plpython3u"}
+	s.plan.Databases[1].Approve = []string{"dblink"}
+	s.begin()
+	s.answer("Password of the file", filePassword)
+	s.wait("› Use all of them")
+	s.types("\r")
+	s.answer("Password of admin", "")
+	s.wait("Cancel")
+	said(t, s.terminal.All(), "Extension plpython3u is used, for blog Extension dblink is used, for crm Your account")
+	s.types("\r")
+	if order := s.ordered(); !slices.Equal(order.Extensions, []string{"plpython3u", "dblink"}) || len(order.Skip) > 0 {
 		t.Errorf("the order is %+v", order)
 	}
 	s.stop()
@@ -682,12 +713,13 @@ func TestWhatCameBackInAnotherWayIsNamed(t *testing.T) {
 	s.over(s.ordered().ID, func(run *backupwork.RestoreRun) {
 		run.Databases = outcomes(map[string]string{"blog": "dump_refused EVENT TRIGGER", "crm": "dump_refused EVENT TRIGGER"})
 		run.Databases[3].NewPassword = true
-		run.LeftOut = []backupwork.Left{{Kind: "EVENT TRIGGER", Name: "watch", Database: "shop"}, {Kind: "ROLE", Name: "backup"}}
+		run.LeftOut = []backupwork.Left{{Kind: "EVENT TRIGGER", Name: "watch", Database: "shop"}, {Kind: "REDIS USER", Name: "backup"}}
+		run.LeftCount = 2
 	})
 	s.end(1)
 	said(t, s.terminal.All(), "✓ Everything is back, except blog and crm",
 		"The console opens through SSH only. Run this on your own computer and leave it open: ssh -L 8790:127.0.0.1:8790 root@203.0.113.10",
-		"! shop has a new password. The console shows it, and your application needs it. ! Left out, because a project does not have the rights for it: EVENT TRIGGER watch in shop and ROLE backup.",
+		"! shop has a new password. The console shows it, and your application needs it. ! 2 things need full rights and were not restored: event trigger watch in shop and Redis user backup.",
 		"! blog and crm did not come back: they hold something that a project cannot have, EVENT TRIGGER.")
 	if strings.Contains(s.terminal.All(), "--only") {
 		t.Error("a second try is offered where it cannot help")

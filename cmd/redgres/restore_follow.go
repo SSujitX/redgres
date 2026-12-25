@@ -268,13 +268,14 @@ func (c *restoreCommand) end(ctx context.Context, run *backupwork.RestoreRun, sh
 // remarks are about what came back in another way than it was.
 func (c *restoreCommand) remarks(run *backupwork.RestoreRun) {
 	var renewed, left []string
+	count := max(run.LeftCount, len(run.LeftOut))
 	for _, one := range run.Databases {
 		if one.Failed == "" && one.NewPassword {
 			renewed = append(renewed, one.Name)
 		}
 	}
 	for _, one := range run.LeftOut {
-		text := one.Kind + " " + one.Name
+		text := kindText(one.Kind) + " " + one.Name
 		if one.Database != "" {
 			text += " in " + one.Database
 		}
@@ -283,10 +284,17 @@ func (c *restoreCommand) remarks(run *backupwork.RestoreRun) {
 	if len(renewed) > 0 {
 		c.screen.Note(termui.Warn, listText(renewed)+(absent{names: renewed}).pick(" has", " have")+" a new password. The console shows it, and your application needs it.", "")
 	}
-	if len(left) > 0 {
-		c.screen.Note(termui.Warn, "Left out, because a project does not have the rights for it: "+listText(left)+".", "")
+	if count > 0 {
+		text := countText(int64(count), "thing") + " need full rights and were not restored: "
+		if count == 1 {
+			text = "One thing needs full rights and was not restored: "
+		}
+		if text += listOf(left, count) + "."; count > listMost {
+			text += " The console names them all."
+		}
+		c.screen.Note(termui.Warn, text, "")
 	}
-	if len(renewed) > 0 || len(left) > 0 {
+	if len(renewed) > 0 || count > 0 {
 		c.screen.Blank()
 	}
 }
