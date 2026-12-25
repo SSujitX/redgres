@@ -1077,8 +1077,10 @@ redgres_uninstall_postgres_packages_present() {
 # --- what the installer wrote down (deploy/lib/state.sh) ---
 
 # Installs since 1.4 have a list of what was here first, and one of what came with them.
+# One without its end counts as none: what is missing in it would be taken for ours.
 redgres_uninstall_has_record() {
-  redgres_uninstall_file_is_root_only "${1:-}/var/lib/redgres-install/before"
+  redgres_uninstall_file_is_root_only "${1:-}/var/lib/redgres-install/before" &&
+    [[ "$(tail -n 1 "${1:-}/var/lib/redgres-install/before")" == end ]]
 }
 
 # ARGS: LINE [ROOT]. True when the list of what was here first has this line.
@@ -1118,13 +1120,26 @@ redgres_uninstall_brought_before() {
     grep -qsxF -- "$1" /var/lib/redgres-install/brought
 }
 
-# Also those of an interrupted run that are half gone, or of which only settings are left.
+# Also those of an interrupted run that are half gone, or of which only settings are left, but
+# with "whole" only the others. Never one of another architecture: an install of ours brings none.
+# ARGS: [whole]
 redgres_uninstall_installed_names() {
   if redgres_uninstall_is_rhel; then
     rpm -qa --qf '%{NAME} %{VERSION}-%{RELEASE}\n' 2>/dev/null | awk '{ print ($1 == "gpg-pubkey" ? $1 "-" $2 : $1) }'
   else
-    dpkg-query -W -f '${Package}\t${Status}\n' 2>/dev/null | awk -F '\t' '$2 !~ /not-installed$/ { print $1 }'
+    dpkg-query -W -f '${Package}\t${Status}\t${Architecture}\n' 2>/dev/null |
+      awk -F '\t' -v whole="${1:-}" -v native="$(dpkg --print-architecture 2>/dev/null)" '
+        $2 !~ /not-installed$/ && (whole == "" || $2 ~ / installed$/) && ($3 == "" || $3 == "all" || $3 == native) { print $1 }'
   fi | LC_ALL=C sort -u
+}
+
+# The same names as dpkg wants them: with the architecture where one can be there twice.
+# ARGS: PACKAGE...
+redgres_uninstall_full_names() {
+  dpkg-query -W -f '${Package}\t${Architecture}\t${binary:Package}\n' 2>/dev/null |
+    awk -F '\t' -v ours="$*" -v native="$(dpkg --print-architecture 2>/dev/null)" '
+      $2 == "all" || $2 == native { full[$1] = $3 }
+      END { count = split(ours, name, " "); for (i = 1; i <= count; i++) print (name[i] in full ? full[name[i]] : name[i]) }'
 }
 
 # Every package that came with an install of ours, was not here before, and is still here.
@@ -1162,13 +1177,16 @@ redgres_uninstall_needs() {
 # Everything that would go with Redgres: what an install of ours brought, what an update of that
 # needed later, and what a run that was cut off had on its list. ARGS: [ROOT]
 redgres_uninstall_came_with_us() {
-  local dir="${1:-}/var/lib/redgres-install" new names more
+  local dir="${1:-}/var/lib/redgres-install" old new names more
   redgres_uninstall_has_record "${1:-}" || return 0
-  new="$(redgres_uninstall_installed_names | LC_ALL=C comm -23 - <(sed -n 's/^package //p' "${dir}/before" | LC_ALL=C sort -u))"
+  old="$(sed -n 's/^package //p' "${dir}/before" | LC_ALL=C sort -u)"
+  new="$(redgres_uninstall_installed_names | LC_ALL=C comm -23 - <(printf '%s\n' "${old}"))"
   names="$({
     redgres_uninstall_brought "${1:-}" | grep -v '^gpg-pubkey-'
     ! redgres_uninstall_file_is_root_only "${dir}/packages-go" || grep -Fx -f <(printf '%s\n' "${new}") "${dir}/packages-go"
   } | LC_ALL=C sort -u)"
+  # Settings that are left of a package of somebody else are nothing that ours need.
+  new="$(redgres_uninstall_installed_names whole | LC_ALL=C comm -23 - <(printf '%s\n' "${old}"))"
   more="${names}"
   while [[ -n "${more}" ]]; do
     # shellcheck disable=SC2086 # a name has no space
@@ -1198,8 +1216,10 @@ redgres_uninstall_chosen_by_hand() {
 # answer is not clear. ARGS: PACKAGE...
 redgres_uninstall_needed_elsewhere() {
   local said capability names
+  local -a full=()
   if redgres_uninstall_is_rhel; then
-    said="$(LC_ALL=C rpm -e --test "$@" 2>&1)" && return 0
+    # Packages of a kernel are there once for each kernel.
+    said="$(LC_ALL=C rpm -e --test --allmatches "$@" 2>&1)" && return 0
     while IFS= read -r capability; do
       names="$(rpm -q --whatprovides --qf '%{NAME}\n' "${capability}" 2>/dev/null)" ||
         names="$(rpm -q --whatprovides --qf '%{NAME}\n' "${capability%% [<>=]*}" 2>/dev/null)" || return 1
@@ -1208,17 +1228,25 @@ redgres_uninstall_needed_elsewhere() {
     grep -q ' is needed by (installed) ' <<<"${said}"
     return
   fi
-  said="$(LC_ALL=C dpkg --no-act --abort-after=100000 --purge "$@" 2>&1)" && return 0
+  mapfile -t full < <(redgres_uninstall_full_names "$@")
+  said="$(LC_ALL=C dpkg --no-act --abort-after=100000 --purge "${full[@]}" 2>&1)" && return 0
   said="$(sed -nE 's/^dpkg: error processing package ([^ :]+)(:[a-z0-9]+)? \(--purge\):$/\1/p' <<<"${said}")"
   [[ -n "${said}" ]] && printf '%s\n' "${said}"
 }
 
-# Debian: what a package recommends that came later works less well without it. Prints those of
-# these packages. ARGS: ROOT PACKAGE...
+# What a package recommends that came later works less well without it. Prints those of these
+# packages. ARGS: ROOT PACKAGE...
 redgres_uninstall_recommended_elsewhere() {
   local root="$1"
   shift
-  ! redgres_uninstall_is_rhel || return 0
+  if redgres_uninstall_is_rhel; then
+    rpm -qa --qf '[%{=NAME}\t%{RECOMMENDNAME}\n]' 2>/dev/null |
+      awk -F '\t' -v ours=" $* " 'NR == FNR { if (sub(/^package /, "")) here[$0] = 1; next }
+        !here[$1] && index(ours, " " $1 " ") == 0 { print $2 }' "${root}/var/lib/redgres-install/before" - |
+      LC_ALL=C sort -u | tr '\n' '\0' | xargs -0 -r rpm -q --whatprovides --qf '%{NAME}\n' 2>/dev/null |
+      grep -Fx -f <(printf '%s\n' "$@") || true
+    return 0
+  fi
   dpkg-query -W -f '${Package}\t${Status}\t${Recommends}\n' 2>/dev/null |
     awk -F '\t' -v ours=" $* " 'NR == FNR { if (sub(/^package /, "")) here[$0] = 1; next }
       $2 ~ / ok installed$/ && !here[$1] && index(ours, " " $1 " ") == 0 {
@@ -1262,7 +1290,8 @@ redgres_uninstall_plan_packages() {
   [[ "${UNINSTALL_KEEP_LIBPQ}" -eq 0 ]] || held+='|^postgresql.*-libs$'
   [[ "${UNINSTALL_PURGE_PGBOUNCER}" -eq 1 ]] || held+='|^pgbouncer$'
   [[ "${UNINSTALL_PURGE_CLOUDFLARED}" -eq 1 ]] || held+='|^cloudflared$'
-  [[ "${UNINSTALL_DOCKER}" == remove ]] || held+='|^(docker|containerd|runc)'
+  # AlmaLinux 10: Docker does not start without the last ones, but its package only recommends them.
+  [[ "${UNINSTALL_DOCKER}" == remove ]] || held+='|^(docker|containerd|runc)|^(iptables-nft|kernel-modules-extra(-matched)?)$'
   [[ -z "$(redgres_uninstall_other_certificates "${root}")" ]] || held+='|certbot'
   more="$(redgres_uninstall_chosen_by_hand "${root}" <<<"${names}")" ||
     { UNINSTALL_UNCLEAR=1 && mapfile -t UNINSTALL_NEEDED <<<"${names}" && return 0; }
@@ -1292,15 +1321,25 @@ redgres_uninstall_keep_list() {
     (umask 077 && printf '%s\n' "${UNINSTALL_PACKAGES[@]}" >>"${STATE_ROOT}/packages-go") 2>/dev/null || true
 }
 
+# Afterwards only what is still here stays on it. If the owner installs one of the others again,
+# it is theirs, and a next run leaves it alone.
+redgres_uninstall_shorten_list() {
+  local file="${STATE_ROOT}/packages-go" left
+  redgres_uninstall_file_is_root_only "${file}" || return 0
+  left="$(redgres_uninstall_installed_names | grep -Fx -f "${file}" || true)"
+  if [[ -n "${left}" ]]; then printf '%s\n' "${left}" >"${file}"; else rm -f "${file}"; fi
+}
+
 # Removes exactly these, never one more. ARGS: PACKAGE...
 redgres_uninstall_remove_exactly() {
   local extra
   if ! redgres_uninstall_is_rhel; then
     extra="$(LC_ALL=C apt-get -s purge -y "$@" 2>/dev/null </dev/null |
-      awk '$1 == "Inst" { print "+" $2 } $1 == "Remv" || $1 == "Purg" { sub(/:.*/, "", $2); print $2 }' |
+      awk -v native=":$(dpkg --print-architecture 2>/dev/null)" '$1 == "Inst" { print "+" $2 }
+        $1 == "Remv" || $1 == "Purg" { at = index($2, ":"); print (at && substr($2, at) == native ? substr($2, 1, at - 1) : $2) }' |
       grep -Fxv -f <(printf '%s\n' "$@"))"
   else
-    extra="$(LC_ALL=C rpm -e --test "$@" 2>&1)"
+    extra="$(LC_ALL=C rpm -e --test --allmatches "$@" 2>&1)"
   fi
   if [[ -n "${extra}" ]]; then
     printf 'these packages stay, because more would go with them: %s\n' "${extra//$'\n'/ }"
@@ -1575,10 +1614,10 @@ redgres_uninstall_stop_docker() {
   # Docker turned forwarding on and closed it for everybody else. Somebody who needs it since
   # then has it in a file.
   if redgres_uninstall_was_here 'ip_forward 0' &&
-    ! grep -RqsE '^[[:space:]]*net[./]ipv4[./]ip_forward[[:space:]]*=[[:space:]]*1' "${settings[@]}"; then
+    ! grep -RqsE '^[[:space:]]*-?net[./]ipv4[./](ip_forward|conf[./]all[./]forwarding)[[:space:]]*=[[:space:]]*1' "${settings[@]}"; then
     printf '0\n' 2>/dev/null >/proc/sys/net/ipv4/ip_forward || true
     # With that the kernel lets others change routes again, which UFW or a file forbids.
-    ! grep -RqsE '^[[:space:]]*net[./]ipv4[./]conf[./]all[./]accept_redirects[[:space:]]*=[[:space:]]*0' "${settings[@]}" ||
+    ! grep -RqsE '^[[:space:]]*-?net[./]ipv4[./]conf[./]all[./]accept_redirects[[:space:]]*=[[:space:]]*0' "${settings[@]}" ||
       printf '0\n' 2>/dev/null >/proc/sys/net/ipv4/conf/all/accept_redirects || true
     if [[ "${ufw}" -eq 0 && ! -e /etc/iptables/rules.v4 ]] && command -v iptables >/dev/null 2>&1; then
       iptables -w -P FORWARD ACCEPT 2>/dev/null || true
@@ -3607,6 +3646,7 @@ step_programs() {
   if [[ "${#UNINSTALL_PACKAGES[@]}" -gt 0 ]]; then
     redgres_uninstall_remove_exactly "${UNINSTALL_PACKAGES[@]}" || true
   fi
+  redgres_uninstall_shorten_list
   redgres_uninstall_clean_after_packages
   left="$(redgres_uninstall_pending_packages 2>/dev/null || true)"
   if [[ -z "${left}" && "${#UNINSTALL_PACKAGES[@]}" -gt 0 ]]; then

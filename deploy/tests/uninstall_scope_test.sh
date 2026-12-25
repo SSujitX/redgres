@@ -444,6 +444,11 @@ for case in 'active 0' 'inactive 1'; do
     test "$(cat "${R}/proc/sys/net/ipv4/ip_forward")$(cat "${R}/proc/sys/net/ipv4/conf/all/accept_redirects")" == "0${case#* }"
 done
 
+complete record-forwards
+mkdir -p "${R}/etc/sysctl.d"
+echo '-net.ipv4.conf.all.forwarding = 1' >"${R}/etc/sysctl.d/99-vpn.conf"
+uninstall -y
+check 'forwarding that a file turns on by its other name stays' test "$(cat "${R}/proc/sys/net/ipv4/ip_forward")" -eq 1
 for case in 'active 1' 'inactive 0'; do
   complete "record-ufw-forwards-${case% *}"
   mkdir -p "${R}/etc/ufw"
@@ -612,6 +617,42 @@ echo makeish >>"${R}/packages"
 (umask 077 && printf 'postgresql-common\nmakeish\nmine\n' >"${R}/var/lib/redgres-install/packages-go")
 uninstall -y
 check 'and also when a run was cut off after what needed it had gone' left bash
+
+# A power cut in the first minute of the installation left the record empty, or cut it.
+for case in empty cut; do
+  complete "record-${case}"
+  printf 'libc6\npasswd\n' >>"${R}/packages"
+  if [[ "${case}" == empty ]]; then : >"${R}/var/lib/redgres-install/before"; else sed -i '/^end$/d' "${R}/var/lib/redgres-install/before"; fi
+  echo 'docker.io passwd' >"${R}/needs"
+  uninstall -y
+  check "a record that is not whole counts as none, and no package of the system goes (${case})" eval \
+    'grep -qx passwd "${R}/packages" && grep -qx libc6 "${R}/packages" && docker_stays'
+done
+
+complete record-settings-left
+echo mta >"${R}/settings-left"
+echo 'pgbouncer mta' >"${R}/needs"
+uninstall -y
+check 'settings that are left of a package of somebody else stay' eval 'left bash && not_called "^apt-get .*purge.* mta"'
+
+# A library of ours is here for another architecture as well, for a game server for example.
+complete record-foreign
+printf 'libfoo\n' >"${R}/foreign"
+uninstall -y
+check 'the same package of another architecture does not keep ours' eval 'left bash && [[ "${rc}" -eq 0 ]]'
+check 'and is not named' not_called 'i386'
+
+# PostgreSQL stays because it could not be deleted, and the rest is gone. Then the owner
+# installs a package of the list again.
+complete record-second-run
+: >"${R}/drop-fails"
+uninstall -y
+check 'when PostgreSQL cannot be deleted the records stay' eval 'kept /var/lib/redgres-install/brought && [[ "${rc}" -eq 1 ]] && ! grep -qx libfoo "${R}/packages"'
+check 'and their list names only what is still here' test "$(LC_ALL=C sort -u "${R}/var/lib/redgres-install/packages-go" | tr '\n' ' ')" == 'postgresql-18 postgresql-common '
+rm "${R}/drop-fails"
+echo libfoo | tee -a "${R}/packages" >"${R}/by-hand"
+uninstall -y
+check 'and the next run leaves what the owner installed since then' left bash libfoo
 
 complete record-recommended
 echo shop >>"${R}/packages"
@@ -963,6 +1004,21 @@ printf '%s\n' 'docker-ce newlib' 'python3 shared' 'shop shared' >"${R}/needs"
 uninstall -y
 check 'AlmaLinux: what a later update of our packages brought goes, unless somebody needs it' \
   eval '! grep -qxE "docker-ce|newlib|python3" "${R}/packages" && [[ "$(grep -cxE "shop|shared|bash" "${R}/packages")" -eq 3 ]]'
+alma_host alma-record-recommended
+record "$(printf 'package bash\npackage old')" docker-ce containerd.io iptables-nft python3 'asked docker-ce' 'asked iptables-nft'
+printf '%s\n' bash old docker-ce containerd.io iptables-nft python3 firewall >>"${R}/packages"
+printf '%s\t%s\n' firewall iptables-nft old python3 docker-ce containerd.io >"${R}/recommends"
+: >"${R}/containers"
+uninstall -y
+check 'AlmaLinux: a package that something newer recommends stays, and no other' \
+  eval 'grep -qx iptables-nft "${R}/packages" && ! grep -qxE "docker-ce|containerd.io|python3" "${R}/packages"'
+alma_host alma-record-docker-stays
+record "$(printf 'package bash')" docker-ce containerd.io iptables-nft kernel-modules-extra kernel-modules-extra-matched python3 'asked docker-ce' 'asked iptables-nft' 'asked kernel-modules-extra'
+printf '%s\n' bash docker-ce containerd.io iptables-nft kernel-modules-extra kernel-modules-extra-matched python3 >>"${R}/packages"
+echo 'c9|shop|' >"${R}/containers"
+uninstall -y
+check 'AlmaLinux: Docker that stays keeps what it cannot start without' \
+  eval '[[ "$(grep -cxE "docker-ce|containerd.io|iptables-nft|kernel-modules-extra(-matched)?" "${R}/packages")" -eq 5 ]] && ! grep -qx python3 "${R}/packages"'
 alma_host alma-interrupted
 record "$(printf 'package bash')"
 printf 'bash\nhtop\n' >"${R}/var/lib/redgres-install/coming"

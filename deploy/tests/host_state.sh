@@ -166,7 +166,7 @@ files /etc/fwupd/fwupd\.conf	fwupd closes its own file at its first start
 files /etc/systemd/system/timers\.target\.wants/apt-listchanges\.timer	a job of the system that turns itself off once it is done
 units apt-listchanges\.timer .*	a job of the system that turns itself off once it is done
 files /(boot(/.*)?|vmlinuz.*|initrd.*|usr/lib/(modules|firmware/[0-9][^/]*)(/.*)?)	a newer kernel of the system
-packages (linux-|kernel).*	a newer kernel of the system
+packages (linux-.*|kernel(-(core|modules|modules-core|tools|tools-libs|headers|devel))?)	a newer kernel of the system
 kernel release .*	a newer kernel of the system
 units (motd-news|apt-news|esm-cache|ua-|fwupd|man-db|logrotate|fstrim|e2scrub|update-notifier|systemd-tmpfiles-clean|dpkg-db-backup|snapd).*	jobs of the system that come and go
 units (ldconfig|ufw|sssd-kcm|systemd-(fsck-root|fsckd|hwdb-update|journal-catalog-update|machine-id-commit|sysusers|update-done))\.service active	jobs of the system that a start needs or not

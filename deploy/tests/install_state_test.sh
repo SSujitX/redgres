@@ -1436,10 +1436,18 @@ t 'what was on the server is written down once, before the first change' '
   grep -qx "package zlib1g" "${W}/state/before"; grep -qx "user root" "${W}/state/before"; grep -qx "group root" "${W}/state/before"
   [[ ! -d /etc/firewalld/zones ]] || [[ "$(grep -c "^path /etc/firewalld/zones/" "${W}/state/before")" == "$(find /etc/firewalld/zones -name "*.xml" | wc -l)" ]]
   grep -Eqx "hostname .+" "${W}/state/before"; grep -Eqx "ip_forward [01]" "${W}/state/before"
+  [[ "$(tail -n 1 "${W}/state/before")" == end ]]
   [[ "$(stat -c %a "${W}/state/before")" == 600 && "$(stat -c %a "${W}/state")" == 700 ]]
   here="bash zlib1g docker.io"; touch "${W}/state/"{docker-goes,domain-done,packages-go}; redgres_record_before
   ! grep -q docker "${W}/state/before"
   [[ ! -e "${W}/state/docker-goes" && ! -e "${W}/state/domain-done" && ! -e "${W}/state/packages-go" ]]'
+t 'a list that a power cut left empty is written again, but not after the first change' '
+  redgres_record_names() { echo bash; }
+  mkdir -p -m 700 "${W}/state"; : >"${W}/state/before"
+  redgres_record_before
+  grep -qx "package bash" "${W}/state/before"
+  : >"${W}/state/before"; redgres_journal_stage packages; redgres_record_before
+  [[ ! -s "${W}/state/before" ]]'
 t 'a run that goes on after changes does not take them for what was here before' '
   redgres_record_names() { echo bash; }
   redgres_journal_stage packages; redgres_record_before
@@ -1463,11 +1471,16 @@ t 'AlmaLinux: only what came in the run of our install is written down' '
   redgres_is_rhel() { true; }
   here="bash"; redgres_record_names() { printf "%s\n" ${here} | LC_ALL=C sort -u; }
   redgres_record_before
-  /usr/bin/rpm() { case "$1" in -q) echo 42 ;; -qa) printf "%s\n" "7 bash" "41 htop" "42 docker-ce" "42 containerd.io" ;; esac; }
+  /usr/bin/rpm() { case "$1" in -q) echo "42 ${4%-1.0-1}" ;; -qa) printf "%s\n" "7 bash" "41 htop" "42 docker-ce" "42 containerd.io" ;; esac; }
   redgres_dnf_install() { [[ -f "${W}/state/coming" ]]; here="bash htop docker-ce containerd.io gpg-pubkey-1-2"; }
   redgres_package_install docker-ce
   [[ "$(cat "${W}/state/brought")" == $(printf "containerd.io\ndocker-ce\ngpg-pubkey-1-2\nasked docker-ce") ]]
-  [[ ! -e "${W}/state/coming" ]]'
+  [[ ! -e "${W}/state/coming" ]]
+  # One with its version, as for the modules of the kernel that runs.
+  /usr/bin/rpm() { case "$1" in -q) echo "43 ${4%-1.0-1}" ;; -qa) echo "43 modules-extra" ;; esac; }
+  redgres_dnf_install() { here="${here} modules-extra"; }
+  redgres_package_install modules-extra-1.0-1
+  [[ "$(tail -n 2 "${W}/state/brought")" == $(printf "modules-extra\nasked modules-extra") ]]'
 t 'AlmaLinux: the next install finishes the list of one that was interrupted' '
   redgres_is_rhel() { true; }
   here="bash"; redgres_record_names() { printf "%s\n" ${here} | LC_ALL=C sort -u; }

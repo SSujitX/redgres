@@ -124,7 +124,7 @@ redgres_journal_started() {
 
 # --- what was here before, so that a full uninstall leaves the server as it was ---
 #   before   names of packages, accounts and groups, and a few settings, saved once,
-#            before the first change of the first run
+#            before the first change of the first run; "end" is the last line
 #   brought  the packages that our own installs added after that, one on each line, and
 #            "asked NAME" for those that were asked for
 # Without "before" (Redgres 1.3 and older) the uninstall keeps Docker and what came along.
@@ -143,7 +143,9 @@ redgres_record_names() {
 redgres_record_write() {
   local tmp
   redgres_state_prepare_dir
-  if ! tmp="$(/usr/bin/mktemp "$1.XXXXXX")" || ! /usr/bin/cat >"${tmp}" || ! /usr/bin/mv -fT "${tmp}" "$1"; then
+  # On the disk before it has its name: a power cut would leave a file with nothing in it.
+  if ! tmp="$(/usr/bin/mktemp "$1.XXXXXX")" || ! /usr/bin/cat >"${tmp}" || ! /usr/bin/sync "${tmp}" ||
+    ! /usr/bin/mv -fT "${tmp}" "$1"; then
     redgres_die 'installer state could not be written'
   fi
 }
@@ -154,7 +156,7 @@ redgres_record_before() {
   file="$(redgres_state_dir)/before"
   # Notes of an uninstall that was cut off. Now everything is installed again.
   /usr/bin/rm -f "${file%/*}/"{docker-goes,domain-done,packages-go}
-  if [[ -e "${file}" || -L "${file}" || -n "$(redgres_journal_get stage || true)" ]]; then
+  if [[ "$(/usr/bin/tail -n 1 "${file}" 2>/dev/null || true)" == end || -L "${file}" || -n "$(redgres_journal_get stage || true)" ]]; then
     return 0
   fi
   names="$(redgres_record_names)" || redgres_die 'the list of installed packages could not be read'
@@ -176,6 +178,7 @@ redgres_record_before() {
         printf 'path %s\n' "${path}"
       fi
     done
+    printf 'end\n'
   } | redgres_record_write "${file}"
 }
 
@@ -205,23 +208,25 @@ EOF
 # ARGS: [PACKAGE]. Without one it finishes what an interrupted run left.
 # shellcheck disable=SC2120 # platform.sh gives the name
 redgres_record_end() {
-  local dir names run=''
+  local dir names run='' asked="${1:-}"
   dir="$(redgres_state_dir)"
   unset APT_CONFIG
   [[ -f "${dir}/before" && ! -L "${dir}/before" ]] || return 0
   if redgres_is_rhel; then
     [[ -f "${dir}/coming" && ! -L "${dir}/coming" ]] || return 0
     names="$(redgres_record_names)" || return 1
-    if [[ -n "${1:-}" ]] && run="$(/usr/bin/rpm -q --qf '%{INSTALLTID}\n' "$1" 2>/dev/null)"; then
+    # It can be asked for as NAME-VERSION.
+    if [[ -n "${1:-}" ]] && run="$(/usr/bin/rpm -q --qf '%{INSTALLTID} %{NAME}\n' "$1" 2>/dev/null)"; then
+      run="${run%%$'\n'*}" && asked="${run#* }"
       names="$({
-        /usr/bin/rpm -qa --qf '%{INSTALLTID} %{NAME}\n' | /usr/bin/awk -v run="${run%%$'\n'*}" '$1 == run { print $2 }'
+        /usr/bin/rpm -qa --qf '%{INSTALLTID} %{NAME}\n' | /usr/bin/awk -v run="${run%% *}" '$1 == run { print $2 }'
         /usr/bin/grep '^gpg-pubkey-' <<<"${names}" || true
       } | LC_ALL=C /usr/bin/sort -u)"
     fi
     LC_ALL=C /usr/bin/comm -13 "${dir}/coming" - <<<"${names}" >>"${dir}/brought"
     /usr/bin/rm -f "${dir}/coming"
   fi
-  if [[ -n "${1:-}" ]] && /usr/bin/grep -qxF -- "$1" "${dir}/brought" 2>/dev/null; then
-    printf 'asked %s\n' "$1" >>"${dir}/brought"
+  if [[ -n "${asked}" ]] && /usr/bin/grep -qxF -- "${asked}" "${dir}/brought" 2>/dev/null; then
+    printf 'asked %s\n' "${asked}" >>"${dir}/brought"
   fi
 }

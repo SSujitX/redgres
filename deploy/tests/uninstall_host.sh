@@ -62,8 +62,11 @@ case "${me}" in
           { print $1 "\t, libc6 (>= 2.36)" needs[$1] "\t" gives[$1] }' "${R}/needs" "${R}/provides" "${R}/packages"
         ;;
       *'${Recommends}'*) awk -F '\t' 'NR == FNR { likes[$1] = $2; next } { print $1 "\tinstall ok installed\t" likes[$1] }' "${R}/recommends" "${R}/packages" ;;
+      *'${Architecture}\t${binary:Package}'*) awk 'NR == FNR { twice[$1] = 1; next } { print $1 "\tamd64\t" $1 (($1 in twice) ? ":amd64" : "") }' "${R}/foreign" "${R}/packages" 2>/dev/null ;;
       *'${Package}'*)
         awk '{ print $1 "\tinstall ok installed" }' "${R}/packages"
+        sed 's/$/\tdeinstall ok config-files/' "${R}/settings-left" 2>/dev/null
+        sed 's/$/\tinstall ok installed\ti386/' "${R}/foreign" 2>/dev/null
         sed 's/$/\tpurge ok half-installed/' "${R}/half-gone" 2>/dev/null
         ;;
       *'binary:Package'*) awk '{ print $1 " installed" }' "${R}/packages" ;;
@@ -71,8 +74,12 @@ case "${me}" in
     esac
     ;;
   dpkg)
+    [[ "$*" != --print-architecture ]] || echo amd64
     if [[ "$*" == *--no-act* ]]; then
       rc=0
+      while read -r who; do
+        [[ " $* " != *" ${who} "* ]] || { echo "dpkg: error: --purge needs a valid package name but '${who}' is not: ambiguous package name" >&2; exit 2; }
+      done <"${R}/foreign"
       while read -r who what; do
         [[ " $* " != *" ${what} "* || " $* " == *" ${who} "* ]] || ! grep -Fxq -- "${who}" "${R}/packages" || {
           printf 'dpkg: dependency problems prevent removal of %s:\n %s depends on %s.\n\ndpkg: error processing package %s (--purge):\n dependency problems - not removing\n' "${what}" "${who}" "${what}" "${what}" >&2
@@ -96,10 +103,11 @@ case "${me}" in
   rpm)
     case "$*" in
       *INSTALLTID* | *VENDOR*) ;;
+      *RECOMMENDNAME*) awk -F '\t' '{ print $1 "\tlib-of-" $2 }' "${R}/recommends" ;;
       *REQUIRENAME*) for word in "${@:4}"; do sed -n "s/^${word} /lib-of-/p" "${R}/needs"; done ;;
       '-qf '*) exit 1 ;;
       '-qa --qf %{NAME} %{VERSION}'*) sed 's/$/ 1.0-1/' "${R}/packages" ;;
-      '-e --test '*)
+      '-e --test --allmatches '*)
         rc=0
         while read -r who what; do
           [[ " $* " != *" ${what} "* || " $* " == *" ${who} "* ]] || ! grep -Fxq -- "${who}" "${R}/packages" || {
@@ -210,7 +218,7 @@ empty_host() {
   export R
   mkdir -p "${R}/proc/sys/"{kernel,net/ipv4/conf/all} "${R}"/{etc/systemd/system,var/lib,root,tmp}
   : >"${R}/calls"
-  touch "${R}/"{clusters,packages,zones,needs,provides,recommends,by-hand,containers,images,volumes,networks,accounts}
+  touch "${R}/"{clusters,packages,foreign,zones,needs,provides,recommends,by-hand,containers,images,volumes,networks,accounts}
   echo web1 >"${R}/proc/sys/kernel/hostname"
   echo 1 >"${R}/proc/sys/net/ipv4/ip_forward"
   echo 1 >"${R}/proc/sys/net/ipv4/conf/all/accept_redirects"
@@ -290,7 +298,7 @@ manifest() {
 record() { # BEFORE PACKAGE...
   mkdir -p "${R}/var/lib/redgres-install"
   local before="${1//path \//path ${R}/}"
-  printf '%s\n' "${before//empty \//empty ${R}/}" >"${R}/var/lib/redgres-install/before"
+  printf '%s\n' "${before//empty \//empty ${R}/}" end >"${R}/var/lib/redgres-install/before"
   printf '%s\n' "${@:2}" >"${R}/var/lib/redgres-install/brought"
   chmod 600 "${R}/var/lib/redgres-install/"{before,brought}
 }
