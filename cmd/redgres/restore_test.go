@@ -560,6 +560,8 @@ func TestWhatDidNotComeBackHasTheWordsOfTheConsole(t *testing.T) {
 
 func TestWhyADatabaseStaysAway(t *testing.T) {
 	for want, one := range map[string]absent{
+		"the old server could not save it in this backup":                                    {backupwork.FailedMissing, "", []string{"wiki"}},
+		"the old server could not save them in this backup":                                  {backupwork.FailedMissing, "", []string{"wiki", "crm"}},
 		"the backup of it is damaged":                                                        {backupwork.FailedDamaged, "", []string{"shop"}},
 		"PostgreSQL did not accept rows of checked from its backup":                          {backupwork.FailedDamaged, "TABLE DATA checked", []string{"shop"}},
 		"PostgreSQL did not accept constraint orders orders_pkey from their backups":         {backupwork.FailedDamaged, "CONSTRAINT orders orders_pkey", []string{"shop", "crm"}},

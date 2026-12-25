@@ -661,6 +661,12 @@ func (c *restoreCommand) facts(plan backupwork.Plan, later bool) {
 	if later {
 		return
 	}
+	databases := 0
+	for _, d := range plan.Databases {
+		if d.Failed != backupwork.FailedMissing {
+			databases++
+		}
+	}
 	redis := "an empty Redis"
 	if plan.RedisKeys > 0 {
 		redis = "Redis with " + countText(plan.RedisKeys, "key")
@@ -668,7 +674,7 @@ func (c *restoreCommand) facts(plan backupwork.Plan, later bool) {
 	if plan.RedisUsers > 0 {
 		redis += " and " + countText(int64(plan.RedisUsers), "user")
 	}
-	c.screen.Fact("Contains", countText(int64(len(plan.Databases)), "database")+", "+countText(int64(plan.Users), "user")+", "+redis)
+	c.screen.Fact("Contains", countText(int64(databases), "database")+", "+countText(int64(plan.Users), "user")+", "+redis)
 	c.screen.Fact("PostgreSQL", plan.Postgres.File+" in the file, "+plan.Postgres.Here+" here")
 	change := ""
 	if plan.RedisChanges {

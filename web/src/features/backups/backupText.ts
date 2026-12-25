@@ -393,6 +393,7 @@ export function whyAway({ failed, detail }: Pick<RestoredDatabase, "failed" | "d
     case "name_taken":
       return "There is a database with this name already.";
     case "backup_missing":
+      return "The old server could not save it in this backup.";
     case "backup_damaged":
       return "Its backup is damaged.";
     default:
