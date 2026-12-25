@@ -298,7 +298,7 @@ func (c *restoreCommand) remarks(run *backupwork.RestoreRun) {
 		}
 	}
 	for _, one := range run.LeftOut {
-		text := kindText(one.Kind) + " " + one.Name
+		text := leftText(one)
 		if one.Database != "" {
 			text += " in " + one.Database
 		}

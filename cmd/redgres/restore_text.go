@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -142,17 +143,74 @@ func (c *restoreCommand) onlyCommand(file string, names []string) string {
 	return command
 }
 
-// kindText is a kind of thing in PostgreSQL, which writes it in capitals.
-func kindText(kind string) string {
+// leftText names something that did not come back, in the words of the console
+// (web/src/features/backups/backupText.ts, thingOf).
+func leftText(one backupwork.Left) string {
+	kind, name := one.Kind, one.Name
 	switch kind {
 	case "ACL":
-		return "rights on"
+		if role, ok := strings.CutPrefix(name, "DATABASE for "); ok {
+			return "rights on the database for " + role
+		}
+		return "rights on " + objectText(name)
 	case "DEFAULT ACL":
-		return "default rights on"
+		if m := defaultRights.FindStringSubmatch(name); m != nil {
+			text := "default rights on " + strings.ToLower(m[1])
+			if m[3] != "" {
+				text += m[2] + m[3]
+			}
+			return text
+		}
+		return "default rights on " + name
+	case "COMMENT":
+		return "comment on " + objectText(name)
+	case "SECURITY LABEL":
+		return "security label on " + objectText(name)
+	case "TABLE DATA":
+		return "rows of " + name
+	case "SEQUENCE SET":
+		return "last number of " + name
+	case "MATERIALIZED VIEW DATA":
+		return "content of " + name
+	case "CAST":
+		return "cast " + strings.TrimPrefix(name, "CAST ")
+	case "SETTING":
+		if role, ok := strings.CutPrefix(name, "of "); ok {
+			return "settings of " + role
+		}
+	case "DATABASE":
+		return name + " of the database"
+	case "MEMBERSHIP":
+		return "membership in " + name
+	case "ROLE":
+		return "user " + name
 	case "REDIS USER":
-		return "Redis user"
+		return "Redis user " + name
 	}
-	return strings.ToLower(kind)
+	return strings.ToLower(kind) + " " + name
+}
+
+// detailText is the same for the detail of a failure, which has kind and name in one text.
+func detailText(detail string) string {
+	if m := detailKind.FindStringSubmatch(detail); m != nil {
+		return leftText(backupwork.Left{Kind: m[1], Name: m[2]})
+	}
+	return detail
+}
+
+var (
+	// hypertable is one of the tables in which TimescaleDB keeps the rows of a hypertable.
+	hypertable = regexp.MustCompile(`\b_timescaledb_|\b_hyper_\d`)
+	// detailKind has the kinds with more than one word first. A name can be in capitals too.
+	detailKind    = regexp.MustCompile(`^(TABLE (?:DATA|ATTACH)|INDEX ATTACH|SEQUENCE (?:SET|OWNED BY)|MATERIALIZED VIEW(?: DATA)?|(?:FK|CHECK) CONSTRAINT|FOREIGN (?:DATA WRAPPER|TABLE)|USER MAPPING|PROCEDURAL LANGUAGE|OPERATOR (?:CLASS|FAMILY)|SHELL TYPE|ACCESS METHOD|TEXT SEARCH [A-Z]+|EVENT TRIGGER|SECURITY LABEL|DEFAULT ACL|[A-Z]+) (.+)$`)
+	defaultRights = regexp.MustCompile(`^(?:DEFAULT PRIVILEGES FOR )?(LARGE OBJECTS|[A-Z]+)(?:( in| for)( .*)?)?$`)
+	// objectWord is what stands before the name of something that has rights or a comment.
+	objectWord = regexp.MustCompile(`^(?:(?:EVENT|FOREIGN DATA|FOREIGN|LARGE|MATERIALIZED|OPERATOR|TEXT SEARCH) )?[A-Z]+ `)
+)
+
+func objectText(name string) string {
+	word := objectWord.FindString(name)
+	return strings.ToLower(word) + name[len(word):]
 }
 
 /* --------------------------------------------------- Databases that stay away */
@@ -218,6 +276,10 @@ func (g absent) why() string {
 	case backupwork.FailedNoSpace:
 		return "there was not enough room"
 	case backupwork.FailedDamaged, backupwork.FailedMissing:
+		// The files are whole when there is something that PostgreSQL did not take from them.
+		if g.failed == backupwork.FailedDamaged && g.detail != "" {
+			return "PostgreSQL did not accept " + detailText(g.detail) + " from " + g.pick("its backup", "their backups")
+		}
 		return "the backup of " + g.pick("it", "them") + " is damaged"
 	case backupwork.FailedNotAllowed:
 		if g.detail != "" {
@@ -227,8 +289,11 @@ func (g absent) why() string {
 	case backupwork.FailedName:
 		return g.pick("a database with this name is", "databases with these names are") + " here already"
 	case backupwork.FailedRefused:
+		if hypertable.MatchString(g.detail) {
+			return g.pick("it has", "they have") + " hypertables of TimescaleDB, which come back only by hand"
+		}
 		if g.detail != "" {
-			return g.pick("it holds", "they hold") + " something that a project cannot have, " + g.detail
+			return g.pick("it holds", "they hold") + " something that a project cannot have, " + detailText(g.detail)
 		}
 		return g.pick("it holds", "they hold") + " something that a project cannot have"
 	case backupwork.FailedRows:
