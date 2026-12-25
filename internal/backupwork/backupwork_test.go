@@ -2,6 +2,8 @@ package backupwork
 
 import (
 	"encoding/json"
+	"fmt"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -136,6 +138,54 @@ func TestInventoryRefusesWhatNoBackupHolds(t *testing.T) {
 	}
 }
 
+// A file from somebody else must not end the service, or PostgreSQL beside it.
+func TestASmallInventoryDoesNotTakeAllMemory(t *testing.T) {
+	list := func(element string, n int) string {
+		return "[" + strings.TrimSuffix(strings.Repeat(element+",", n), ",") + "]"
+	}
+	many := 1 << 19
+	for what, read := range map[string]func() error{
+		"empty databases":       func() error { return readText(`{"databases":` + list("{}", many) + `}`) },
+		"numbers for databases": func() error { return readText(`{"databases":` + list("0", many) + `}`) },
+		"rights in many lists": func() error {
+			return readText(`{"databases":[{"extensions":` + list(`{"grants":`+list("{}", maxList)+`}`, 200) + `}]}`)
+		},
+		"files": func() error {
+			_, err := ReadContents(strings.NewReader(`{"files":` + list("{}", many) + `}`))
+			return err
+		},
+	} {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		err := read()
+		runtime.ReadMemStats(&after)
+		if took := (after.TotalAlloc - before.TotalAlloc) >> 20; err == nil || took > 64 {
+			t.Errorf("%s: %v, and %d MiB were used", what, err, took)
+		}
+	}
+
+	// As much as a big server has.
+	in := inventory()
+	shop := in.Databases[0]
+	in.Databases, shop.Tables = nil, map[string]int64{}
+	for i := range 200 {
+		shop.Tables[fmt.Sprintf("public.table_%d", i)] = int64(i)
+	}
+	for i := range 1000 {
+		shop.Name = fmt.Sprintf("shop_%d", i)
+		in.Databases = append(in.Databases, shop)
+	}
+	raw, _ := json.Marshal(in)
+	if err := readText(string(raw)); err != nil {
+		t.Errorf("1000 databases with 200 tables each, %d bytes: %v", len(raw), err)
+	}
+}
+
+func readText(text string) error {
+	_, err := ReadInventory(strings.NewReader(text))
+	return err
+}
+
 func TestContentsNameEachFileOnce(t *testing.T) {
 	sum := strings.Repeat("0", 64)
 	good := Contents{Kind: ContentsKind, Version: 1, Backup: id, MadeAt: time.Now(), Files: []File{{Name: InventoryName, Bytes: 5, SHA256: sum}, {Name: "postgres-0001.dump", Bytes: 7, SHA256: sum, Database: "shop"}}}
@@ -152,6 +202,12 @@ func TestContentsNameEachFileOnce(t *testing.T) {
 		bad.Files = append([]File{{Name: InventoryName, SHA256: sum}}, File{Name: name, SHA256: sum})
 		if read(bad) == nil {
 			t.Errorf("the name %q was accepted", name)
+		}
+	}
+	for _, at := range []string{"9999-12-31T23:59:59-23:59", "0000-01-01T00:00:00Z", "1969-12-31T23:59:59Z", "3000-01-01T00:00:00Z"} {
+		bad := good
+		if bad.MadeAt, _ = time.Parse(time.RFC3339, at); read(bad) == nil {
+			t.Errorf("the date %s was accepted", at)
 		}
 	}
 	bad := good
