@@ -78,6 +78,7 @@ const (
 	consoleStorage  = "A key that could shorten the logs and the audit log could hide what it did."
 	consoleTerminal = "The terminal is a root shell. It opens only for the owner, who types the owner password for it."
 	consoleDomain   = "The domain and its access rules are the door to this console. A mistake there locks the owner out."
+	consoleBackups  = "A backup holds every password of this server. Only the owner takes one away or puts one back."
 	consoleTools    = "It opens pgAdmin or Redis Insight in the owner's browser. They have no limits of their own."
 
 	tablePathPrefix = "/api/v1/postgres/databases/{db}/tables/{schema}/{table}"
@@ -240,6 +241,12 @@ func (s *Server) endpoints() []endpoint {
 			summary: "Check that a setup link still works"},
 		{method: "POST", path: "/api/v1/setup", handler: s.handleSetup, public: true, console: consoleSetup, effect: effectChange,
 			summary: "Create the owner with a setup link"},
+		{method: "POST", path: "/api/v1/setup/file", handler: s.handleSetupFile, public: true, console: consoleSetup, effect: effectChange,
+			summary: "Begin to send a backup file to a new server"},
+		{method: "PUT", path: "/api/v1/setup/file", handler: s.handleSetupFilePiece, public: true, console: consoleSetup, effect: effectChange,
+			summary: "Send one piece of the backup file"},
+		{method: "GET", path: "/api/v1/setup/file", handler: s.handleSetupFileState, public: true, console: consoleSetup, effect: effectRead,
+			summary: "How far the file and its restore are"},
 		{method: "POST", path: "/api/v1/auth/logout", handler: s.handleLogout, console: consoleSession, effect: effectChange,
 			summary: "Sign out of the console"},
 		{method: "POST", path: "/api/v1/auth/password", handler: s.handleOwnerChangePassword, console: "With the owner password a key would own the server.", effect: effectChange,
@@ -293,6 +300,29 @@ func (s *Server) endpoints() []endpoint {
 	} {
 		list = append(list, endpoint{method: "POST", path: "/api/v1/server/care/" + string(care.action), handler: s.handleServerCareAction(care.action), summary: care.summary,
 			console: consoleCare, effect: care.effect, capabilities: []string{"platform.settings"}})
+	}
+	list = append(list, endpoint{method: "GET", path: "/api/v1/backups", handler: s.handleBackups, summary: "The backups of this server, and what is being done with them",
+		console: consoleBackups, effect: effectRead, capabilities: []string{"platform.settings"}, isUse: notLive})
+	for _, one := range []struct {
+		method, path, summary string
+		effect                effect
+		handler               http.HandlerFunc
+	}{
+		{"POST", "/run", "Back up now", effectAdd, s.handleBackupRun},
+		{"POST", "/stop", "End the backup or the restore under way", effectChange, s.handleBackupStop},
+		{"POST", "/restore", "Restore a database or Redis", effectChange, s.handleBackupRestore},
+		{"POST", "/kept/{id}/exchange", "Let what a restore left behind and the present one change places", effectChange, s.handleKeptExchange},
+		{"POST", "/kept/{id}/delete", "Delete what a restore left behind", effectDestroy, s.handleKeptDelete},
+		{"POST", "/{id}/delete", "Delete a backup", effectDestroy, s.handleBackupDelete},
+		{"POST", "/{id}/download", "Ask for the file of a backup", effectChange, s.handleBackupDownload},
+		{"GET", "/download/{ticket}", "The file of a backup", effectRead, s.handleBackupDownloadFile},
+		{"POST", "/file", "Begin to send a backup file", effectAdd, s.handleBackupFile},
+		{"PUT", "/file/{id}", "Send one piece of a backup file", effectAdd, s.handleBackupFilePiece},
+		{"DELETE", "/file/{id}", "Forget a backup file", effectDestroy, s.handleBackupFileForget},
+		{"POST", "/file/{id}/open", "Unlock and check a backup file", effectAdd, s.handleBackupFileOpen},
+	} {
+		list = append(list, endpoint{method: one.method, path: "/api/v1/backups" + one.path, handler: one.handler, summary: one.summary,
+			console: consoleBackups, effect: one.effect, capabilities: []string{"platform.settings"}, long: one.path == "/{id}/download"})
 	}
 	for _, change := range []struct {
 		method, path, summary string
