@@ -72,15 +72,30 @@ func timeText(took time.Duration) string {
 
 func dayText(at time.Time) string { return at.UTC().Format("2 Jan 2006, 15:04") + " UTC" }
 
-// listMost is how many names a sentence holds.
-const listMost = 3
+const (
+	// listMost is how many names a headline or a choice holds, and namesMost how many a
+	// sentence by which somebody decides.
+	listMost  = 3
+	namesMost = 20
+)
+
+// fromText is the old server and the time of the backup.
+func fromText(plan backupwork.Plan) string {
+	if plan.Host == "" {
+		return dayText(plan.MadeAt)
+	}
+	return plan.Host + ", " + dayText(plan.MadeAt)
+}
 
 // listText writes "a, b and c", or "a, b, c and 4 more".
-func listText(names []string) string { return listOf(names, len(names)) }
+func listText(names []string) string { return listOf(names, len(names), listMost) }
+
+// namesText leaves out names only when there are very many.
+func namesText(names []string) string { return listOf(names, len(names), namesMost) }
 
 // listOf is for names of which not all are known: there are count of them.
-func listOf(names []string, count int) string {
-	if known := min(len(names), listMost); count > known {
+func listOf(names []string, count, most int) string {
+	if known := min(len(names), most); count > known {
 		names = append(slices.Clone(names[:known]), numberText(int64(count-known))+" more")
 	}
 	if len(names) < 2 {
@@ -297,7 +312,9 @@ func (o obstacle) why() *refused {
 	case backupwork.FailedInterrupted:
 		return &refused{text: "It was cut off, for example by a restart of the server."}
 	case backupwork.FailedNotAllowed:
-		return &refused{text: "An account was made on this server meanwhile."}
+		if o.detail != "" {
+			return &refused{text: "The account " + o.detail + " was made on this server meanwhile."}
+		}
 	}
 	text := "The log says why"
 	if o.failed != "" && o.failed != backupwork.FailedInternal {

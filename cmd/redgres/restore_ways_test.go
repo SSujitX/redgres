@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -18,12 +21,31 @@ import (
 	"github.com/SSujitX/redgres/internal/termui"
 )
 
+// output is a file into which the command writes while the test reads it.
+type output struct {
+	mu   sync.Mutex
+	text []byte
+}
+
+func (o *output) Write(p []byte) (int, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.text = append(o.text, p...)
+	return len(p), nil
+}
+
+func (o *output) String() string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return string(o.text)
+}
+
 // plain takes the terminal away. What comes on standard input are answers.
-func (s *testServer) plain(answers string) *strings.Builder {
-	var out strings.Builder
-	s.screen = termui.New(nil, &out, nil, testEnvironment)
+func (s *testServer) plain(answers string) *output {
+	out := &output{}
+	s.screen = termui.New(nil, out, nil, testEnvironment)
 	s.answers = answers
-	return &out
+	return out
 }
 
 func said(t *testing.T, all string, parts ...string) {
@@ -426,14 +448,10 @@ func TestTheStepsInTheOrderOfTheJob(t *testing.T) {
 }
 
 func TestARestoreThatStopsSaysWhyAndHowToGoOn(t *testing.T) {
-	order := func(t *testing.T) (*testServer, backupwork.Order) {
+	order := func(t *testing.T, args ...string) (*testServer, backupwork.Order) {
 		s := newTestServer(t, 80)
-		s.begin()
-		s.answer("Password of the file", filePassword)
-		s.answer("Password of admin", oldPassword)
-		s.wait("Cancel")
-		s.types("\r")
-		return s, s.ordered()
+		s.begin(args...)
+		return s, s.goThrough()
 	}
 	empty := "What it had made was removed, and this server is empty again. The same command starts it once more: sudo /opt/redgres/current/redgres restore"
 	for name, tc := range map[string]struct {
@@ -446,8 +464,15 @@ func TestARestoreThatStopsSaysWhyAndHowToGoOn(t *testing.T) {
 		"cut off":       {func(run *backupwork.RestoreRun) { run.Failed = backupwork.FailedInterrupted }, []string{"It was cut off, for example by a restart of the server.", empty}},
 		"no longer new": {func(run *backupwork.RestoreRun) { run.Failed, run.Detail = backupwork.FailedNotEmpty, "1" }, []string{"it has 1 database.", "Nothing was changed."}},
 		"no database": {func(run *backupwork.RestoreRun) {
-			run.Failed, run.Databases = backupwork.FailedRows, []backupwork.Outcome{{Name: "geo", Failed: backupwork.FailedExtension, Detail: "postgis"}, {Name: "shop", Failed: backupwork.FailedRows}}
-		}, []string{"✗ No database came back, so the restore stopped 6m 40s ! geo: it needs the extension postgis. Install it sudo apt-get install postgresql-18-postgis-3 ! shop: the tables did not have the rows of the backup.", empty}},
+			run.Failed, run.Databases = backupwork.FailedRows, noneOf("extension_missing postgis")
+		}, []string{"✗ No database came back, so the restore stopped 6m 40s ! blog, crm, shop and storefront: the tables did not have the rows of the backup. ! geo: it needs the extension postgis. Install it sudo apt-get install postgresql-18-postgis-3", empty}},
+		// Databases were back, and then something else ended it.
+		"no PostgreSQL": {func(run *backupwork.RestoreRun) {
+			run.Failed, run.Databases = backupwork.FailedPostgres, []backupwork.Outcome{{Name: "geo", Failed: backupwork.FailedExtension, Detail: "postgis"}, {Name: "shop", Failed: backupwork.FailedNotStarted}}
+		}, []string{"✗ The restore stopped 6m 40s PostgreSQL does not answer on this server. ! geo could not come back: it needs the extension postgis. Install it sudo apt-get install postgresql-18-postgis-3 What it had made", empty}},
+		"no PostgreSQL for a database, and then for all": {func(run *backupwork.RestoreRun) {
+			run.Failed, run.Databases = backupwork.FailedPostgres, []backupwork.Outcome{{Name: "geo", Failed: backupwork.FailedPostgres}}
+		}, []string{"✗ The restore stopped 6m 40s PostgreSQL does not answer on this server.", empty}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, o := order(t)
@@ -460,18 +485,16 @@ func TestARestoreThatStopsSaysWhyAndHowToGoOn(t *testing.T) {
 	t.Run("and the same command", func(t *testing.T) {
 		s, o := order(t)
 		s.over(o.ID, func(run *backupwork.RestoreRun) {
-			run.Failed, run.Databases = backupwork.FailedRows, []backupwork.Outcome{{Name: "shop", Failed: backupwork.FailedRows}}
+			run.Failed, run.Databases = backupwork.FailedRows, []backupwork.Outcome{{Name: "geo", Failed: backupwork.FailedNotStarted}, {Name: "shop", Failed: backupwork.FailedRows}}
 		})
 		s.end(1)
 		again := newTestServer(t, 80)
 		again.dir = s.dir
-		old := time.Now().Add(-time.Hour)
-		if err := os.Chtimes(again.sent, old, old); err != nil {
-			t.Fatal(err)
-		}
+		again.before()
 		again.begin()
 		again.answer("Password of admin", "")
 		again.wait("Cancel")
+		// Root had left geo out, so nobody knows whether that one fails.
 		said(t, again.terminal.All(), "The last restore stopped, and nothing of it is left on this server.", "› Restore now Restore without shop it failed the last time Cancel nothing is changed")
 		if strings.Contains(again.terminal.All(), "Password of the file") {
 			t.Error("the password of the file is asked for again")
@@ -483,6 +506,166 @@ func TestARestoreThatStopsSaysWhyAndHowToGoOn(t *testing.T) {
 		again.stop()
 		again.end(130)
 	})
+
+	t.Run("and every database failed", func(t *testing.T) {
+		s, o := order(t)
+		s.over(o.ID, func(run *backupwork.RestoreRun) {
+			run.Failed, run.Databases = backupwork.FailedRows, noneOf(backupwork.FailedRows)
+		})
+		s.end(1)
+		again := newTestServer(t, 80)
+		again.dir = s.dir
+		again.before()
+		again.begin()
+		again.answer("Password of admin", "")
+		again.wait("Cancel")
+		said(t, again.terminal.All(), "! These failed the last time: blog, crm, geo, shop and storefront. Restore › Restore now Restore without blog, crm, geo and 2 more they failed the last time")
+		again.stop()
+		again.end(130)
+	})
+
+	// What cannot help is not offered.
+	for name, tc := range map[string]struct {
+		failed, detail, says string
+		file                 bool // root named it
+	}{
+		"an account of this server": {backupwork.FailedNotAllowed, "bob", "The account bob was made on this server meanwhile. Nothing was changed. The same command shows that account and asks: sudo /opt/redgres/current/redgres restore Full log", false},
+		"no opened files":           {backupwork.FailedMissing, "", "The opened files are not here any more. What it had made was removed, and this server is empty again. This opens the file once more: sudo /opt/redgres/current/redgres restore Full log", false},
+		"no opened files of root":   {backupwork.FailedMissing, "", "This opens the file once more: sudo /opt/redgres/current/redgres restore {file} Full log", true},
+		"a damaged backup":          {backupwork.FailedDamaged, "", "Take another one from the old server. What it had made was removed, and this server is empty again. Full log", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var args []string
+			s := newTestServer(t, 400)
+			if tc.file {
+				args = []string{s.sent}
+			}
+			s.begin(args...)
+			s.over(s.goThrough().ID, func(run *backupwork.RestoreRun) { run.Failed, run.Detail = tc.failed, tc.detail })
+			s.end(1)
+			said(t, s.terminal.All(), strings.Replace(tc.says, "{file}", shellName(s.sent, s.screen.Shows), 1))
+		})
+	}
+}
+
+func TestACommandAboutAnotherFileDoesNotShowTheOneThatRuns(t *testing.T) {
+	s := newTestServer(t, 80)
+	s.begin(s.sent)
+	order := s.goThrough()
+	s.is(order.ID, func(run *backupwork.RestoreRun) { run.Step = backupwork.StepUsers })
+	body, err := lockedBackup()
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := slices.Clone(body)
+	changed[len(changed)-1] ^= 1
+	other, same := filepath.Join(s.dir, "other.age"), filepath.Join(s.dir, "same.age")
+	s.put(other, append([]byte("another head"), changed...))
+	s.put(same, body)
+	for _, args := range [][]string{{other}, {"--yes", filepath.Join(s.dir, "none.age"), "--only=nothere"}, {same, "--only=shop"}, {"--only=shop"}} {
+		second := newTestServer(t, 80)
+		second.dir = s.dir
+		out := second.terminal.All
+		if slices.Contains(args, "--yes") {
+			out = second.plain("").String
+		}
+		second.begin(args...)
+		second.end(1)
+		said(t, out(), "A restore is running here already, from db1, 25 Dec 2026, 14:05 UTC. This one did not begin. This shows the one that is running: sudo /opt/redgres/current/redgres restore",
+			"This ends it and removes what it has made: sudo /opt/redgres/current/redgres restore --stop")
+	}
+	// The command that began it, once more.
+	for _, args := range [][]string{{same}, nil} {
+		second := newTestServer(t, 80)
+		second.dir = s.dir
+		second.begin(args...)
+		second.wait("⠋ Users")
+		second.stop()
+		second.end(130)
+	}
+	s.stop()
+	s.end(130)
+}
+
+func TestTheNameOfEachDatabaseThatStaysAwayIsSaid(t *testing.T) {
+	s := newTestServer(t, 80)
+	s.plan.Databases = nil
+	var names []string
+	for i := range 23 {
+		d := backupwork.PlannedDatabase{Name: fmt.Sprintf("customer_with_a_long_name_%02d", i)}
+		if i > 0 {
+			d.Failed, d.Detail = backupwork.FailedUnsupported, "de_DE.utf8"
+			names = append(names, d.Name)
+		}
+		s.plan.Databases = append(s.plan.Databases, d)
+	}
+	s.begin()
+	order := s.goThrough()
+	text := strings.Join(names[:20], ", ") + " and 2 more "
+	said(t, s.terminal.All(), "! "+text+"cannot come back yet: this server does not have the language de_DE.utf8. You can add them later. All others are restored.")
+	s.over(order.ID, func(run *backupwork.RestoreRun) {
+		for _, d := range s.plan.Databases {
+			run.Databases = append(run.Databases, backupwork.Outcome{Name: d.Name, Failed: d.Failed, Detail: d.Detail})
+		}
+	})
+	s.end(0)
+	said(t, s.terminal.All(), "! "+text+"did not come back: this server does not have the language de_DE.utf8.")
+}
+
+func TestARoomThatIsTooSmall(t *testing.T) {
+	before := roomEvery
+	roomEvery = 100 << 10
+	t.Cleanup(func() { roomEvery = before })
+	for name, tc := range map[string]struct {
+		room func() int64
+		says string
+	}{
+		"before it is unlocked": {func() int64 { return diskReserve }, "There is not enough room: 1 GB is needed, 1 GB is free."},
+		"while it is unlocked": {func() func() int64 {
+			looks := 0
+			return func() int64 {
+				if looks++; looks > 1 {
+					return diskReserve - 1
+				}
+				return 71 << 30
+			}
+		}(), "There is not enough room on the disk."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newTestServer(t, 80)
+			s.room = tc.room
+			s.begin()
+			s.answer("Password of the file", filePassword)
+			s.end(1)
+			said(t, s.terminal.All(), tc.says)
+			s.untouched()
+		})
+	}
+}
+
+func TestACommandWithoutATerminalSaysThatItWaitsAndEnds(t *testing.T) {
+	for _, question := range []string{"password of the file", "password of admin on the old server"} {
+		s := newTestServer(t, 80)
+		out := s.plain("")
+		in, answers := io.Pipe()
+		s.input = in
+		s.begin("--yes")
+		if question != "password of the file" {
+			if _, err := io.WriteString(answers, filePassword+"\n"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for end := time.Now().Add(20 * time.Second); !strings.Contains(strings.Join(strings.Fields(out.String()), " "), "Waiting on standard input for the "+question+"."); time.Sleep(time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("it waits for the %s without a word:\n%s", question, out)
+			}
+		}
+		s.stop()
+		s.end(130)
+		said(t, out.String(), "Nothing was changed.")
+		s.untouched()
+		_ = answers.Close()
+	}
 }
 
 func TestSingleDatabasesAreAddedLater(t *testing.T) {
@@ -595,6 +778,33 @@ func TestSingleDatabasesAreAddedLater(t *testing.T) {
 			t.Error(text)
 		}
 	})
+	t.Run("before the file was restored", func(t *testing.T) {
+		s := newTestServer(t, 400)
+		s.begin(s.sent, "--only=shop")
+		s.answer("Password of the file", filePassword)
+		s.end(1)
+		said(t, s.terminal.All(), "This restores all of it: sudo /opt/redgres/current/redgres restore "+shellName(s.sent, s.screen.Shows))
+		s.untouched()
+	})
+	t.Run("one that failed", func(t *testing.T) {
+		s := begin(t, nil, "--only=geo")
+		s.wait("Cancel")
+		s.types("\r")
+		s.over(s.ordered().ID, func(run *backupwork.RestoreRun) { run.Failed = backupwork.FailedPostgres })
+		s.end(1)
+		said(t, s.terminal.All(), "PostgreSQL does not answer on this server. What it had made was removed. The same command tries it again: sudo /opt/redgres/current/redgres restore --only=geo")
+		again := newTestServer(t, 80)
+		again.dir, again.plan = s.dir, s.plan
+		again.before()
+		again.begin()
+		again.wait("Cancel")
+		said(t, again.terminal.All(), "Adding geo did not work the last time. This file was restored here already. This adds what is missing. From")
+		if strings.Contains(again.terminal.All(), "nothing of it is left") {
+			t.Error("a server with everything on it is called empty")
+		}
+		again.stop()
+		again.end(130)
+	})
 	t.Run("from the file once more", func(t *testing.T) {
 		s := fromFile(t, 80, "")
 		s.begin(s.sent)
@@ -624,17 +834,18 @@ func TestAnExtensionWithAllRightsNeedsAYes(t *testing.T) {
     dblink, for crm
 
   Extensions
-  › Use all of them
-    Ask for each one`)
-	s.types("2")
-	s.wait("  plpython3u\n  › Use it\n    Leave it out   and blog and crm too")
+  › Ask for each one
+    Use all of them`)
 	s.types("\r")
-	s.wait("for blog and crm\n\n  ! crm needs the extension dblink.")
+	s.wait("! blog and crm need the extension plpython3u. Its code can\n    do anything on this server. Use it only when you know\n    it.")
+	s.wait("  plpython3u\n  › Leave it out   and blog and crm too\n    Use it")
+	s.types("2")
+	s.wait("! crm needs the extension dblink. Its code can do anything\n    on this server. It comes with PostgreSQL.")
 	s.wait("  dblink\n  › Use it\n    Leave it out   and crm too")
 	s.types("2")
 	s.answer("Password of admin", "")
 	s.wait("Cancel")
-	said(t, s.terminal.All(), "Extension plpython3u is used, for blog and crm Left out crm, because of dblink")
+	said(t, s.terminal.All(), "Extension plpython3u is used, for blog Left out crm, because of dblink")
 	s.types("\r")
 	if order := s.ordered(); !slices.Equal(order.Extensions, []string{"plpython3u"}) || !slices.Equal(order.Skip, []string{"crm"}) {
 		t.Errorf("the order is %+v", order)
@@ -643,19 +854,43 @@ func TestAnExtensionWithAllRightsNeedsAYes(t *testing.T) {
 	s.end(130)
 }
 
+func TestADatabaseThatStaysAwayNeedsNoOtherAnswer(t *testing.T) {
+	s := newTestServer(t, 80)
+	s.plan.Databases[0].Approve = []string{"pg_cron"}
+	s.plan.Databases[3].Approve = []string{"plpython3u", "dblink", "pg_cron"}
+	s.begin()
+	s.answer("Password of the file", filePassword)
+	s.wait("› Ask for each one")
+	s.types("\r")
+	s.wait("  pg_cron\n  › Leave it out")
+	s.types("2")
+	s.wait("  plpython3u\n  › Leave it out")
+	s.types("\r")
+	s.answer("Password of admin", "")
+	s.wait("Cancel")
+	said(t, s.terminal.All(), "Extension pg_cron is used, for blog Left out shop, because of plpython3u Your account")
+	s.types("\r")
+	if order := s.ordered(); !slices.Equal(order.Extensions, []string{"pg_cron"}) || !slices.Equal(order.Skip, []string{"shop"}) {
+		t.Errorf("the order is %+v", order)
+	}
+	s.stop()
+	s.end(130)
+}
+
 func TestSeveralExtensionsAreOneQuestion(t *testing.T) {
 	s := newTestServer(t, 80)
-	s.plan.Databases[0].Approve = []string{"plpython3u"}
+	s.plan.Databases[0].Approve = []string{"pageinspect"}
 	s.plan.Databases[1].Approve = []string{"dblink"}
 	s.begin()
 	s.answer("Password of the file", filePassword)
+	s.wait("They come with PostgreSQL:")
 	s.wait("› Use all of them")
 	s.types("\r")
 	s.answer("Password of admin", "")
 	s.wait("Cancel")
-	said(t, s.terminal.All(), "Extension plpython3u is used, for blog Extension dblink is used, for crm Your account")
+	said(t, s.terminal.All(), "Extension pageinspect is used, for blog Extension dblink is used, for crm Your account")
 	s.types("\r")
-	if order := s.ordered(); !slices.Equal(order.Extensions, []string{"plpython3u", "dblink"}) || len(order.Skip) > 0 {
+	if order := s.ordered(); !slices.Equal(order.Extensions, []string{"pageinspect", "dblink"}) || len(order.Skip) > 0 {
 		t.Errorf("the order is %+v", order)
 	}
 	s.stop()
@@ -695,21 +930,25 @@ func TestAJobThatDoesNotStartLeavesNothing(t *testing.T) {
 	}
 }
 
-func TestAnInstallationThatWaitsIsNamed(t *testing.T) {
+func TestOtherWorkThatTheRestoreWaitsForIsNamed(t *testing.T) {
 	s := newTestServer(t, 80)
-	s.installer.Store(true)
+	s.otherWork.Store(true)
 	s.begin()
 	s.answer("Password of the file", filePassword)
 	s.answer("Password of admin", "")
 	s.wait("Cancel")
 	s.types("\r")
-	s.wait("The installation still waits")
-	said(t, s.terminal.All(), "The installation still waits for your account in another window. Press Ctrl+C there, and the restore begins.")
+	s.wait("Other work")
+	said(t, s.terminal.All(), "Other work on this server has to end first, such as an installation or an update. Then the restore begins by itself.")
+	// It can be an update, and that must not be cut off.
+	if strings.Contains(s.terminal.All(), "Ctrl+C") {
+		t.Error("somebody is told to end the other work")
+	}
 	s.is(s.order().ID, func(run *backupwork.RestoreRun) { run.Step = backupwork.StepUsers })
 	s.wait("⠋ Users")
-	for end := time.Now().Add(5 * time.Second); strings.Contains(s.terminal.All(), "still waits"); time.Sleep(time.Millisecond) {
+	for end := time.Now().Add(5 * time.Second); strings.Contains(s.terminal.All(), "Other work"); time.Sleep(time.Millisecond) {
 		if time.Now().After(end) {
-			t.Fatal("the note about the installation stays")
+			t.Fatal("the note about other work stays")
 		}
 	}
 	s.stop()
@@ -760,7 +999,7 @@ func TestWhatCameBackInAnotherWayIsNamed(t *testing.T) {
 	s.end(1)
 	said(t, s.terminal.All(), "✓ Everything is back, except blog and crm",
 		"The console opens through SSH only. Run this on your own computer and leave it open: ssh -L 8790:127.0.0.1:8790 root@203.0.113.10",
-		"! shop has a new password. The console shows it, and your application needs it. ! 3 things need full rights and were not restored: event trigger watch in shop, Redis user backup and default rights on TABLES for ops in shop.",
+		"! shop has a new password. The console shows it, and your application needs it. ! 3 things were not restored: event trigger watch in shop, Redis user backup and default rights on TABLES for ops in shop.",
 		"! blog and crm did not come back: they hold something that a project cannot have, EVENT TRIGGER.")
 	if strings.Contains(s.terminal.All(), "--only") {
 		t.Error("a second try is offered where it cannot help")

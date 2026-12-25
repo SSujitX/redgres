@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -34,9 +35,14 @@ const (
 	// diskReserve stays free on the disk, as in the console: a full one would stop
 	// PostgreSQL.
 	diskReserve = 1 << 30
-	// roomEvery is after how many bytes the room is looked at again.
-	roomEvery = 4 << 20
+	// answerPause is how long an answer on standard input may take before the command says
+	// that it waits, and endPause how long another window may take to end.
+	answerPause = time.Second
+	endPause    = 10 * time.Second
 )
+
+// roomEvery is after how many bytes the room is looked at again. Tests make it smaller.
+var roomEvery int64 = 4 << 20
 
 // restoreCommand is `redgres restore` (ADR-025, points 20 to 24). It opens a backup
 // that was taken away, shows what is in it and asks. The restore job does the work, so
@@ -51,6 +57,8 @@ type restoreCommand struct {
 	folder *backupops.EverythingFolder // nil when this command does not hold it
 	// opened says that the opened files are from this command and nobody ordered yet.
 	opened bool
+	from   shownFile    // of the opened files
+	before shownRestore // what the last window kept
 }
 
 type restoreOptions struct {
@@ -66,6 +74,13 @@ type shownRestore struct {
 	Only    []string        `json:"only,omitempty"`
 	Skip    []string        `json:"skip,omitempty"`
 	Account string          `json:"account,omitempty"` // that comes along
+	File    shownFile       `json:"file"`
+}
+
+// shownFile is the locked file of a restore.
+type shownFile struct {
+	Mark string `json:"mark,omitempty"` // of backupops.LockedFile
+	Path string `json:"path,omitempty"` // empty when a browser sent it
 }
 
 var (
@@ -120,13 +135,18 @@ func runRestore(args []string) int {
 		fmt.Fprintln(os.Stderr, "redgres restore needs root: put sudo in front")
 		return 1
 	}
-	// A closed window ends the command as Ctrl+C does. A pipe that nobody reads would
-	// kill it, and leave the opened files behind.
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGPIPE)
+	return restoreOn(thisServer(), options)
+}
+
+// restoreOn runs the command in the terminal of this process.
+func restoreOn(server restoreServer, options restoreOptions) int {
+	// A closed window and Ctrl+\ end the command as Ctrl+C does. They, and a pipe that
+	// nobody reads, would kill it otherwise, and leave the opened files behind.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT, syscall.SIGPIPE)
 	defer stop()
 	screen := termui.Open(os.Stdin, os.Stdout, os.Getenv)
 	defer screen.Close()
-	c := restoreCommand{restoreOptions: options, server: thisServer(), screen: screen, answers: bufio.NewReader(io.LimitReader(os.Stdin, 2*maxPasswordLine))}
+	c := restoreCommand{restoreOptions: options, server: server, screen: screen, answers: bufio.NewReader(io.LimitReader(os.Stdin, 2*maxPasswordLine))}
 	return c.run(ctx)
 }
 
@@ -182,14 +202,10 @@ func (c *restoreCommand) restore(ctx context.Context) error {
 	if err := c.server.ready(); err != nil {
 		return err
 	}
-	folder, err := backupops.OpenEverything(c.server.folder)
-	if errors.Is(err, backupops.ErrOtherWindow) {
-		return &refused{text: "This command is open in another window already. Go on there, or press Ctrl+C in it first."}
-	}
-	if err != nil {
+	if err := c.hold(ctx); err != nil {
 		return err
 	}
-	c.folder = folder
+	folder := c.folder
 	last, err := backupops.ReadEverythingRun(c.server.record)
 	if err != nil {
 		return err
@@ -221,6 +237,9 @@ func (c *restoreCommand) restore(ctx context.Context) error {
 		if shown.ID != running {
 			shown = shownRestore{ID: running}
 		}
+		if !c.stop && !c.means(shown) {
+			return c.another(shown)
+		}
 		c.letGo()
 		c.introduce(shown)
 		_ = c.server.start(ctx) // nothing happens when it works
@@ -228,9 +247,10 @@ func (c *restoreCommand) restore(ctx context.Context) error {
 	}
 
 	contents, err := folder.Files()
-	if err != nil {
-		contents = nil // they are made anew
+	if err != nil || contents != nil && last != nil && contents.Backup != last.Backup {
+		contents = nil // cut off, or from a command that was killed before it asked
 	}
+	c.before = shown
 	recent := last != nil && time.Since(*last.EndedAt) < backupwork.EverythingLife
 	if recent && shown.ID != last.ID {
 		shown = shownRestore{ID: last.ID}
@@ -239,7 +259,7 @@ func (c *restoreCommand) restore(ctx context.Context) error {
 		if contents == nil {
 			return &refused{"The opened files are not here any more. Name the file once more:", []string{c.onlyCommand("FILE", c.only)}}
 		}
-		return c.bring(ctx, last)
+		return c.bring(ctx, last, false)
 	}
 	var file *backupops.LockedFile
 	var missing error
@@ -259,9 +279,7 @@ func (c *restoreCommand) restore(ctx context.Context) error {
 			return c.end(ctx, last, shown)
 		}
 		if contents != nil {
-			c.screen.Text("The last restore stopped, and nothing of it is left on this server. This starts it once more, from the same file.")
-			c.screen.Blank()
-			return c.bring(ctx, last)
+			return c.bring(ctx, last, true)
 		}
 	}
 	if missing != nil {
@@ -270,7 +288,85 @@ func (c *restoreCommand) restore(ctx context.Context) error {
 	if err := c.open(ctx, file); err != nil {
 		return err
 	}
-	return c.bring(ctx, last)
+	return c.bring(ctx, last, false)
+}
+
+// hold takes the folder. When another window has it, that one stands at a question, and
+// perhaps for ever: a connection that broke off does not end it.
+func (c *restoreCommand) hold(ctx context.Context) (err error) {
+	var other *backupops.OtherWindow
+	if c.folder, err = backupops.OpenEverything(c.server.folder); !errors.As(err, &other) {
+		return err
+	}
+	open := "This command is open in another window already."
+	switch {
+	case c.stop:
+		return &refused{text: "No restore is running here. " + open}
+	case other.Process < 1:
+		return &refused{text: open + " Go on there, or press Ctrl+C in it first."}
+	case c.yes || !c.screen.Asks():
+		return &refused{open + " Go on there, or end it from here:", []string{fmt.Sprintf("sudo kill %d", other.Process)}}
+	}
+	at, err := c.screen.Choose(ctx, "Another window", []termui.Choice{{Text: "Go on here", Note: "and end it there"}, {Text: "Cancel"}}, func() []string {
+		return append(c.screen.Said(termui.Warn, open+" It is still at the questions, so nothing is restored yet."), "")
+	})
+	if err != nil {
+		return err
+	}
+	if at != 0 {
+		return errCancelled
+	}
+	return c.while("Ending it there", noNote, func() error {
+		asked, until := other.Process, time.Now().Add(endPause)
+		for told := false; ; {
+			if c.folder, err = backupops.OpenEverything(c.server.folder); !errors.As(err, &other) {
+				return err
+			}
+			if !told && other.Process == asked {
+				told = true
+				if err := c.server.end(asked); err != nil && !errors.Is(err, os.ErrProcessDone) {
+					return err
+				}
+			}
+			if time.Now().After(until) {
+				return &refused{"The other window does not end. This ends it for good:", []string{fmt.Sprintf("sudo kill -9 %d", other.Process)}}
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(followPause):
+			}
+		}
+	})
+}
+
+// means reports whether the command as it was typed is about this restore.
+func (c *restoreCommand) means(shown shownRestore) bool {
+	if len(c.only) > 0 && !slices.Equal(slices.Sorted(slices.Values(c.only)), slices.Sorted(slices.Values(shown.Only))) {
+		return false
+	}
+	if c.file == "" {
+		return true
+	}
+	file, err := backupops.OpenLockedFile(c.file)
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+	mark, err := file.Mark()
+	return err == nil && mark == shown.File.Mark
+}
+
+// another is for a command about one file while another one is restored.
+func (c *restoreCommand) another(shown shownRestore) error {
+	from := ""
+	if !shown.Plan.MadeAt.IsZero() {
+		from = ", from " + fromText(shown.Plan)
+	}
+	c.screen.Note(termui.Bad, "A restore is running here already"+from+". This one did not begin.", "")
+	c.screen.Blank()
+	c.goesOn("This shows the one that is running:")
+	return errTold
 }
 
 // introduce says which restore this is.
@@ -316,7 +412,7 @@ func (c *restoreCommand) canDecide() error {
 	if c.yes || c.screen.Asks() {
 		return nil
 	}
-	return &refused{text: "There is no terminal here to choose in. With --yes the command does what it shows, without a question."}
+	return &refused{text: "There is no terminal here to choose in. With --yes the command does what it shows, without a question, and takes the passwords from standard input."}
 }
 
 // secret asks for a password, or takes the next line of standard input.
@@ -324,11 +420,30 @@ func (c *restoreCommand) secret(ctx context.Context, name string, said func() []
 	if c.screen.Types() {
 		return c.screen.Secret(ctx, name, said)
 	}
-	line, err := c.answers.ReadString('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
-		return "", err
+	type answer struct {
+		line string
+		err  error
 	}
-	return strings.TrimRight(line, "\r\n"), nil
+	came := make(chan answer, 1)
+	go func() {
+		line, err := c.answers.ReadString('\n')
+		came <- answer{line, err}
+	}()
+	late := time.After(answerPause)
+	for {
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-late:
+			c.screen.Text("Waiting on standard input for the " + strings.ToLower(name[:1]) + name[1:] + ".")
+			c.screen.Blank()
+		case a := <-came:
+			if a.err != nil && !errors.Is(a.err, io.EOF) {
+				return "", a.err
+			}
+			return strings.TrimRight(a.line, "\r\n"), nil
+		}
+	}
 }
 
 // open checks the password and unlocks the file into the folder of root.
@@ -349,12 +464,20 @@ func (c *restoreCommand) open(ctx context.Context, file *backupops.LockedFile) e
 	for _, f := range reader.Contents().Files {
 		need += f.Bytes
 	}
-	free, err := c.folder.Room()
+	free, err := c.server.room(c.folder)
 	if err != nil {
 		return err
 	}
 	if free < need+diskReserve {
 		return obstacle{failed: backupwork.FailedNoSpace, need: need + diskReserve, free: free}.why()
+	}
+	if c.from.Mark, err = file.Mark(); err != nil {
+		return err
+	}
+	if c.file != "" {
+		if c.from.Path, err = filepath.Abs(c.file); err != nil {
+			return err
+		}
 	}
 	c.opened = true
 	files, err := c.folder.NewFiles()
@@ -367,14 +490,14 @@ func (c *restoreCommand) open(ctx context.Context, file *backupops.LockedFile) e
 	err = c.while("Checking the file", func() string { return fmt.Sprintf("%d%%", done.Load()*100/max(need, 1)) }, func() error {
 		ctx, cancel := context.WithCancelCause(ctx)
 		defer cancel(nil)
-		next := int64(roomEvery)
+		next := roomEvery
 		err := reader.Extract(ctx, files, func(n int64) {
 			done.Store(n)
 			if n < next {
 				return
 			}
 			next = n + roomEvery
-			if free, err := c.folder.Room(); err == nil && free < diskReserve {
+			if free, err := c.server.room(c.folder); err == nil && free < diskReserve {
 				cancel(errNoRoom)
 			}
 		})
@@ -437,8 +560,9 @@ func (c *restoreCommand) unlock(ctx context.Context, file *backupops.LockedFile)
 
 /* -------------------------------------------------------- Show it, and ask */
 
-// bring shows what the opened files would do here, and orders it.
-func (c *restoreCommand) bring(ctx context.Context, last *backupwork.RestoreRun) error {
+// bring shows what the opened files would do here, and orders it. again is true for the
+// files of a restore that stopped.
+func (c *restoreCommand) bring(ctx context.Context, last *backupwork.RestoreRun, again bool) error {
 	if err := c.canDecide(); err != nil {
 		return err
 	}
@@ -452,6 +576,14 @@ func (c *restoreCommand) bring(ctx context.Context, last *backupwork.RestoreRun)
 	}
 	if plan.Refused != "" {
 		return c.obstacle(plan.Refused, plan.Detail, plan.NeedBytes, plan.FreeBytes, *plan).why()
+	}
+	switch {
+	case again && !plan.Restored:
+		c.screen.Text("The last restore stopped, and nothing of it is left on this server. This starts it once more, from the same file.")
+		c.screen.Blank()
+	case again && c.before.ID == last.ID && len(c.before.Only) > 0:
+		c.screen.Text("Adding " + listText(c.before.Only) + " did not work the last time.")
+		c.screen.Blank()
 	}
 	order := backupwork.Order{Backup: plan.Backup}
 	if plan.Restored || len(c.only) > 0 {
@@ -484,7 +616,7 @@ func (c *restoreCommand) obstacle(failed, detail string, need, free int64, plan 
 // takes nothing that stands in the way for granted: root named them.
 func (c *restoreCommand) later(ctx context.Context, plan *backupwork.Plan) (names []string, err error) {
 	if !plan.Restored {
-		return nil, &refused{"This file was not restored here yet, and single databases are added after that. This restores all of it:", []string{restoreAgain}}
+		return nil, &refused{"This file was not restored here yet, and single databases are added after that. This restores all of it:", []string{c.onlyCommand(c.sameFile(), nil)}}
 	}
 	if len(c.only) == 0 {
 		var missing []backupwork.PlannedDatabase
@@ -525,11 +657,7 @@ func (c *restoreCommand) later(ctx context.Context, plan *backupwork.Plan) (name
 
 // facts are the lines that somebody decides by.
 func (c *restoreCommand) facts(plan backupwork.Plan, later bool) {
-	from := dayText(plan.MadeAt)
-	if plan.Host != "" {
-		from = plan.Host + ", " + from
-	}
-	c.screen.Fact("From", from)
+	c.screen.Fact("From", fromText(plan))
 	if later {
 		return
 	}
@@ -564,9 +692,9 @@ func (c *restoreCommand) warn(plan backupwork.Plan, only []string) {
 	}
 	groups := plannedAbsent(plan.Databases)
 	for i, g := range groups {
-		text := listText(g.names) + " cannot come back here: " + g.why() + "."
+		text := namesText(g.names) + " cannot come back here: " + g.why() + "."
 		if g.canCome() {
-			text = listText(g.names) + " cannot come back yet: " + g.why() + ". You can add " + g.pick("it", "them") + " later."
+			text = namesText(g.names) + " cannot come back yet: " + g.why() + ". You can add " + g.pick("it", "them") + " later."
 		}
 		if i == len(groups)-1 && len(namesOf(groups)) < len(plan.Databases) {
 			text += " All others are restored."
@@ -583,7 +711,7 @@ func (c *restoreCommand) warn(plan backupwork.Plan, only []string) {
 	case plan.Tested == "not_tested":
 		c.screen.Note(termui.Warn, "The old server did not test whether this backup can be restored.", "")
 	case len(untested) > 0:
-		c.screen.Note(termui.Warn, "The restore test on the old server failed for "+listText(untested)+". It is tried here all the same.", "")
+		c.screen.Note(termui.Warn, "The restore test on the old server failed for "+namesText(untested)+". It is tried here all the same.", "")
 	}
 	if len(groups) > 0 || plan.Tested == "not_tested" || len(untested) > 0 {
 		c.screen.Blank()
@@ -610,35 +738,42 @@ func (c *restoreCommand) extensions(ctx context.Context, plan *backupwork.Plan, 
 		return err
 	}
 	left := map[string]bool{}
-	for i, name := range names {
-		at := 0
-		if !all {
-			need := listText(users[name]) + " " + (absent{names: users[name]}).pick("needs", "need") + " the extension " + name + ". Its code can do anything on this server. Use it only when you know it."
-			at, err = c.screen.Choose(ctx, name, []termui.Choice{{Text: "Use it"}, {Text: "Leave it out", Note: "and " + listText(users[name]) + " too"}}, func() (said []string) {
-				if i > 0 {
-					said = []string{""}
-				}
-				return append(append(said, c.screen.Said(termui.Warn, need)...), "")
-			})
-			if err != nil {
+	stays := func(database string) bool { return left[database] }
+	used, away := map[string]bool{}, map[string][]string{}
+	for _, name := range names {
+		// A database that stays away for one of them needs no answer about the others.
+		wanted := slices.DeleteFunc(slices.Clone(users[name]), stays)
+		if len(wanted) == 0 {
+			continue
+		}
+		if used[name] = all; !all {
+			if used[name], err = c.oneExtension(ctx, name, wanted); err != nil {
 				return err
 			}
 		}
-		if at == 0 {
+		if !used[name] {
+			away[name] = wanted
+			for _, database := range wanted {
+				left[database] = true
+			}
+		}
+	}
+	for _, name := range names {
+		if wanted := slices.DeleteFunc(slices.Clone(users[name]), stays); used[name] && len(wanted) > 0 {
 			order.Extensions = append(order.Extensions, name)
-			c.screen.Fact("Extension", name+" is used, for "+listText(users[name]))
-			continue
+			c.screen.Fact("Extension", name+" is used, for "+namesText(wanted))
 		}
-		for _, database := range users[name] {
-			left[database] = true
+	}
+	for _, name := range names {
+		if len(away[name]) > 0 {
+			c.screen.Fact("Left out", namesText(away[name])+", because of "+name)
 		}
-		c.screen.Fact("Left out", listText(users[name])+", because of "+name)
 	}
 	if len(names) > 0 {
 		c.screen.Blank()
 	}
 	if len(order.Only) > 0 {
-		if order.Only = slices.DeleteFunc(slices.Clone(order.Only), func(name string) bool { return left[name] }); len(order.Only) == 0 {
+		if order.Only = slices.DeleteFunc(slices.Clone(order.Only), stays); len(order.Only) == 0 {
 			return errCancelled
 		}
 		return nil
@@ -649,6 +784,31 @@ func (c *restoreCommand) extensions(ctx context.Context, plan *backupwork.Plan, 
 		}
 	}
 	return nil
+}
+
+// ofPostgres reports whether an extension is one of those that every release of PostgreSQL
+// brings, among them all that its restore needs the superuser for. The languages are not
+// here: their functions can do anything.
+func ofPostgres(extension string) bool {
+	return slices.Contains([]string{"adminpack", "amcheck", "autoinc", "bloom", "dblink", "earthdistance", "file_fdw", "insert_username", "intagg", "moddatetime",
+		"old_snapshot", "pageinspect", "pg_buffercache", "pg_freespacemap", "pg_logicalinspect", "pg_prewarm", "pg_stat_statements", "pg_surgery", "pg_visibility",
+		"pg_walinspect", "pgrowlocks", "pgstattuple", "postgres_fdw", "refint", "sslinfo", "xml2"}, extension)
+}
+
+// oneExtension asks about one that only a superuser can make. Enter alone lets in no code
+// that somebody else than PostgreSQL wrote.
+func (c *restoreCommand) oneExtension(ctx context.Context, name string, databases []string) (bool, error) {
+	d := absent{names: databases}
+	need := namesText(databases) + d.pick(" needs", " need") + " the extension " + name + ". Its code can do anything on this server. "
+	use, leave := termui.Choice{Text: "Use it"}, termui.Choice{Text: "Leave it out", Note: "and " + listText(databases) + " too"}
+	choices, yes := []termui.Choice{leave, use}, 1
+	if ofPostgres(name) {
+		need, choices, yes = need+"It comes with PostgreSQL.", []termui.Choice{use, leave}, 0
+	} else {
+		need += "Use it only when you know it."
+	}
+	at, err := c.screen.Choose(ctx, name, choices, func() []string { return append(c.screen.Said(termui.Warn, need), "") })
+	return at == yes, err
 }
 
 // allExtensions shows them together and asks once, because one after the other is a long
@@ -664,14 +824,21 @@ func (c *restoreCommand) allExtensions(ctx context.Context, names []string, user
 	case len(names) == 1:
 		return false, nil
 	}
-	at, err := c.screen.Choose(ctx, "Extensions", []termui.Choice{{Text: "Use all of them"}, {Text: "Ask for each one"}}, func() []string {
-		lines := append(c.screen.Said(termui.Warn, need+" Use only those that you know:"), "")
+	choices, yes := []termui.Choice{{Text: "Ask for each one"}, {Text: "Use all of them"}}, 1
+	if foreign := slices.ContainsFunc(names, func(name string) bool { return !ofPostgres(name) }); foreign {
+		need += " Use only those that you know:"
+	} else {
+		slices.Reverse(choices)
+		need, yes = need+" They come with PostgreSQL:", 0
+	}
+	at, err := c.screen.Choose(ctx, "Extensions", choices, func() []string {
+		lines := append(c.screen.Said(termui.Warn, need), "")
 		for _, name := range names {
-			lines = append(lines, c.screen.Said(termui.Plain, name+", for "+listText(users[name]))...)
+			lines = append(lines, c.screen.Said(termui.Plain, name+", for "+namesText(users[name]))...)
 		}
 		return append(lines, "")
 	})
-	return at == 0, err
+	return at == yes, err
 }
 
 // account finds out whether the account of the old server comes along: whoever knows
@@ -737,11 +904,12 @@ func (c *restoreCommand) account(ctx context.Context, plan *backupwork.Plan, ord
 
 // decide asks the last question.
 func (c *restoreCommand) decide(ctx context.Context, plan *backupwork.Plan, last *backupwork.RestoreRun, order *backupwork.Order) error {
-	// When no database came back the last time, one of them can be what is wrong.
+	// When no database came back the last time, one of them can be what is wrong. One that
+	// root had left out was never tried.
 	var again []string
 	if last != nil && last.Failed != "" && last.Backup == plan.Backup && len(order.Only) == 0 {
 		for _, one := range last.Databases {
-			if one.Failed != "" && !slices.Contains(order.Skip, one.Name) {
+			if one.Failed != "" && one.Failed != backupwork.FailedNotStarted && !slices.Contains(order.Skip, one.Name) {
 				again = append(again, one.Name)
 			}
 		}
@@ -750,11 +918,17 @@ func (c *restoreCommand) decide(ctx context.Context, plan *backupwork.Plan, last
 		return nil
 	}
 	choices := []termui.Choice{{Text: "Restore now"}}
+	var said func() []string
 	if len(again) > 0 {
-		choices = append(choices, termui.Choice{Text: "Restore without " + listText(again), Note: "it failed the last time"})
+		choices = append(choices, termui.Choice{Text: "Restore without " + listText(again), Note: (absent{names: again}).pick("it", "they") + " failed the last time"})
+	}
+	if len(again) > listMost {
+		said = func() []string {
+			return append(c.screen.Said(termui.Warn, "These failed the last time: "+namesText(again)+"."), "")
+		}
 	}
 	choices = append(choices, termui.Choice{Text: "Cancel", Note: "nothing is changed"})
-	at, err := c.screen.Choose(ctx, "Restore", choices, nil)
+	at, err := c.screen.Choose(ctx, "Restore", choices, said)
 	switch {
 	case err != nil:
 		return err
@@ -774,7 +948,10 @@ func (c *restoreCommand) begin(ctx context.Context, plan *backupwork.Plan, order
 	var id [16]byte
 	_, _ = rand.Read(id[:]) // never fails
 	order.ID, order.At = hex.EncodeToString(id[:]), time.Now().UTC()
-	shown := shownRestore{ID: order.ID, Plan: *plan, Only: order.Only, Skip: order.Skip}
+	if c.from.Mark == "" && c.before.Plan.Backup == plan.Backup {
+		c.from = c.before.File
+	}
+	shown := shownRestore{ID: order.ID, Plan: *plan, Only: order.Only, Skip: order.Skip, File: c.from}
 	if order.Owner != nil {
 		shown.Account = order.Owner.Name
 	}

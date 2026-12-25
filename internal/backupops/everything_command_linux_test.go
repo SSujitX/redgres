@@ -61,6 +61,17 @@ func TestTheNewestCompleteFileIsTaken(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer file.Close()
+	older, err := OpenLockedFile(filepath.Join(dir, firstSent+".age"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer older.Close()
+	mark, err := file.Mark()
+	again, againErr := file.Mark()
+	other, otherErr := older.Mark()
+	if err := errors.Join(err, againErr, otherErr); err != nil || mark != again || mark == other {
+		t.Errorf("the marks are %s, %s and %s, %v", mark, again, other, err)
+	}
 	body, _ := io.ReadAll(file)
 	if string(body) != "the newer one" || file.Name != "" || file.Older != 1 || file.Bytes != int64(len(body)) {
 		t.Errorf("%q is taken: %+v", body, file)
@@ -131,7 +142,7 @@ func TestAFileThatTheConsoleExchangedIsNotTaken(t *testing.T) {
 func TestANoteOfTheConsoleIsForeign(t *testing.T) {
 	dir, console, put := sentFolder(t)
 	put(firstSent+".age", "a backup", 0)
-	for _, body := range []string{"", "[]", `{"name":7}`, `{"name":"` + strings.Repeat("a", 10<<10) + `"}`} {
+	for _, body := range []string{"", "[]", `{"name":7}`, `{"name":"` + strings.Repeat("a", 10<<10) + `"}`, `{"name":"` + strings.Repeat("a", 256) + `"}`} {
 		put(firstSent+".json", body, 0)
 		file, err := openSentFile(dir, console)
 		if err != nil {
@@ -183,7 +194,8 @@ func openFolder(t *testing.T, dir string) *EverythingFolder {
 func TestOneWindowHoldsTheFolder(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "backup", "private", "everything")
 	first := openFolder(t, dir)
-	if _, err := OpenEverything(dir); !errors.Is(err, ErrOtherWindow) {
+	var other *OtherWindow
+	if _, err := OpenEverything(dir); !errors.As(err, &other) || other.Process != os.Getpid() {
 		t.Fatal("two windows at once:", err)
 	}
 	first.Close()
@@ -226,7 +238,7 @@ func TestAnOrderIsWholeOrNotThere(t *testing.T) {
 		t.Errorf("%+v, %v", got, err)
 	}
 	entries, err := os.ReadDir(dir)
-	if err != nil || len(entries) != 1 {
+	if err != nil || len(entries) != 2 || entries[0].Name() != "order.json" || entries[1].Name() != windowName {
 		t.Errorf("%v, %v", entries, err)
 	}
 	if err := folder.TakeBackOrder(); err != nil {

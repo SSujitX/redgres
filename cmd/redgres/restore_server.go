@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"syscall"
 
 	"github.com/SSujitX/redgres/internal/backupops"
 	"github.com/SSujitX/redgres/internal/backupwork"
@@ -32,9 +33,11 @@ type restoreServer struct {
 	plan     func(context.Context) (*backupwork.Plan, error)
 	oldOwner func(context.Context) (*backupwork.Owner, error)
 
-	start      func(context.Context) error
-	works      func(context.Context) bool // the job is there, also while it starts or ends
-	installing func() bool
+	start     func(context.Context) error
+	works     func(context.Context) bool // the job is there, also while it starts or ends
+	otherWork func() bool                // that the job waits for
+	end       func(process int) error    // another window of this command
+	room      func(*backupops.EverythingFolder) (int64, error)
 
 	// install is the command for the package of an extension of this major version of
 	// PostgreSQL, or empty.
@@ -96,9 +99,17 @@ func thisServer() restoreServer {
 			}
 			return false
 		},
-		installing: backupops.InstallerWorks,
-		install:    family.InstallExtension,
-		update:     "sudo apt-get update && sudo apt-get upgrade",
+		otherWork: backupops.OtherWork,
+		end: func(process int) error {
+			other, err := os.FindProcess(process)
+			if err != nil {
+				return err
+			}
+			return other.Signal(syscall.SIGTERM)
+		},
+		room:    (*backupops.EverythingFolder).Room,
+		install: family.InstallExtension,
+		update:  "sudo apt-get update && sudo apt-get upgrade",
 		way: func() (setupWay, error) {
 			_, way, err := setupPlace("", "")
 			return way, err

@@ -1,6 +1,8 @@
 package backupops
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/SSujitX/redgres/internal/backupwork"
@@ -19,14 +23,18 @@ import (
 // takes a file into its hands. The job is in everything_job.go.
 
 var (
-	// ErrOtherWindow says that somebody answers the questions of the command elsewhere.
-	ErrOtherWindow = errors.New("another window is at this command")
 	// ErrOrdered says that a restore is under way.
 	ErrOrdered = errors.New("a restore was ordered already")
 	// ErrNotFile is for a link, a folder, a pipe, or a file that belongs to somebody
 	// who may not send one.
 	ErrNotFile = errors.New("this is not a file that can be restored")
 )
+
+// OtherWindow says that the command is open elsewhere as well. It has not ordered
+// anything yet: from then on it holds the folder no more.
+type OtherWindow struct{ Process int } // 0 when that is not known
+
+func (e *OtherWindow) Error() string { return "another window is at this command" }
 
 // EverythingFolder is backupwork.EverythingDir, held by one command at a time.
 type EverythingFolder struct {
@@ -64,7 +72,12 @@ func OpenEverything(dir string) (_ *EverythingFolder, err error) {
 		return nil, err
 	}
 	if err = lockFile(f.held); errors.Is(err, errLocked) {
-		return nil, ErrOtherWindow
+		said, _ := f.root.ReadFile(windowName)
+		process, _ := strconv.Atoi(strings.TrimSpace(string(said)))
+		return nil, &OtherWindow{Process: process}
+	}
+	if err == nil {
+		err = f.root.WriteFile(windowName, fmt.Appendln(nil, os.Getpid()), 0o600)
 	}
 	return f, err
 }
@@ -121,7 +134,10 @@ func (f *EverythingFolder) StopOrder(id string) error {
 	return f.root.WriteFile(name, []byte(id+"\n"), 0o600)
 }
 
-const shownName = "shown.json" // what the command keeps for the next window
+const (
+	shownName  = "shown.json" // what the command keeps for the next window
+	windowName = "window"     // the process of the one that holds the folder
+)
 
 // Keep writes down what the command wants to show again. No secret may be in it.
 func (f *EverythingFolder) Keep(shown any) error {
@@ -178,11 +194,15 @@ func ReadEverythingRun(path string) (*backupwork.RestoreRun, error) {
 	return &run, nil
 }
 
-// InstallerWorks reports whether an installation, an upgrade or a rollback holds the
-// server. The job waits for it.
-func InstallerWorks() bool {
-	held, _ := isLocked(releaseLock)
-	return held
+// OtherWork reports whether an installation or an update holds the server. The job waits
+// for its end.
+func OtherWork() bool {
+	for _, path := range []string{careLock, releaseLock} {
+		if held, _ := isLocked(path); held {
+			return true
+		}
+	}
+	return false
 }
 
 /* ------------------------------------------------------------ Locked files */
@@ -211,6 +231,18 @@ func OpenLockedFile(path string) (*LockedFile, error) {
 	return lockedFile(file, filepath.Base(path), nil)
 }
 
+// Mark tells one file from all others without its password: the head of each has a salt of
+// its own.
+func (f *LockedFile) Mark() (string, error) {
+	head := make([]byte, 1<<10)
+	n, err := f.ReadAt(head, 0)
+	if err != nil && err != io.EOF {
+		return "", err
+	}
+	sum := sha256.Sum256(head[:n])
+	return hex.EncodeToString(sum[:]), nil
+}
+
 func lockedFile(file *os.File, name string, allowed func(fs.FileInfo) bool) (*LockedFile, error) {
 	info, err := file.Stat()
 	if err == nil && (!info.Mode().IsRegular() || allowed != nil && !allowed(info)) {
@@ -234,6 +266,7 @@ var sentName = regexp.MustCompile(`^([0-9a-f]{32})\.(age|part)$`)
 const (
 	maxSent     = 1000 // the console keeps one, and could be made to keep more
 	maxSentNote = 4 << 10
+	maxFileName = 255
 )
 
 // OpenSentFile opens the newest file that came whole through a browser. dir belongs to
@@ -321,7 +354,7 @@ func readSentNote(root *os.Root, id string) (note sentNote) {
 	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() {
 		return note
 	}
-	if json.NewDecoder(io.LimitReader(file, maxSentNote)).Decode(&note) != nil {
+	if json.NewDecoder(io.LimitReader(file, maxSentNote)).Decode(&note) != nil || len(note.Name) > maxFileName {
 		return sentNote{}
 	}
 	return note

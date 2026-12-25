@@ -148,7 +148,7 @@ func (c *restoreCommand) follow(ctx context.Context, shown shownRestore) error {
 	began := time.Now()
 	var told, starts int
 	var before string // what the job was seen at
-	installing := false
+	waits := false    // for other work
 	for frame := 0; ; frame++ {
 		if frame%readEvery == 0 {
 			if now, err := backupops.ReadEverythingRun(c.server.record); err == nil && now != nil && now.ID == shown.ID {
@@ -165,7 +165,7 @@ func (c *restoreCommand) follow(ctx context.Context, shown shownRestore) error {
 			p.see(run)
 		}
 		if frame%lookEvery == lookEvery-1 {
-			installing = p.at == rowPrepare && c.server.installing()
+			waits = p.at == rowPrepare && c.server.otherWork()
 			if at := seenAt(run); at != before {
 				before, starts = at, 0
 			}
@@ -185,7 +185,7 @@ func (c *restoreCommand) follow(ctx context.Context, shown shownRestore) error {
 		}
 		rows := p.rows(run)
 		if c.screen.Live() {
-			c.screen.Draw(func() []string { return c.picture(rows, frame, installing, time.Since(began)) })
+			c.screen.Draw(func() []string { return c.picture(rows, frame, waits, time.Since(began)) })
 		} else {
 			for told < len(rows) && rows[told].State == termui.Done && !p.removing {
 				c.screen.Fact(rows[told].Name, orDone(rows[told].Note))
@@ -195,7 +195,7 @@ func (c *restoreCommand) follow(ctx context.Context, shown shownRestore) error {
 		select {
 		case <-ctx.Done():
 			c.screen.Draw(nil)
-			c.goesOn()
+			c.goesOn("The restore goes on without this window. This shows it again:")
 			return errGoesOn
 		case <-time.After(followPause):
 		}
@@ -216,20 +216,22 @@ func seenAt(run *backupwork.RestoreRun) string {
 	return string(run.Step) + " " + ofText(run) + " " + run.Name
 }
 
-func (c *restoreCommand) picture(rows []termui.Step, frame int, installing bool, took time.Duration) []string {
+func (c *restoreCommand) picture(rows []termui.Step, frame int, waits bool, took time.Duration) []string {
 	hint := "You can close this window. The restore goes on."
 	if c.stop {
 		hint = "The restore ends, and what it has made is removed."
 	}
 	below := []string{"", c.screen.Hint(hint, timeText(took))}
-	if installing {
-		below = append(append([]string{""}, c.screen.Said(termui.Warn, "The installation still waits for your account in another window. Press Ctrl+C there, and the restore begins.")...), below...)
+	if waits {
+		below = append(append([]string{""}, c.screen.Said(termui.Warn, "Other work on this server has to end first, such as an installation or an update. Then the restore begins by itself.")...), below...)
 	}
 	return c.screen.Steps(rows, frame, below...)
 }
 
-func (c *restoreCommand) goesOn() {
-	c.screen.Text("The restore goes on without this window. This shows it again:")
+// goesOn names the commands for a restore that runs. first is the sentence before the one
+// that shows it.
+func (c *restoreCommand) goesOn(first string) {
+	c.screen.Text(first)
 	c.screen.Copy("", restoreAgain)
 	c.screen.Blank()
 	c.screen.Text("This ends it and removes what it has made:")
@@ -303,14 +305,14 @@ func (c *restoreCommand) remarks(run *backupwork.RestoreRun) {
 		left = append(left, text)
 	}
 	if len(renewed) > 0 {
-		c.screen.Note(termui.Warn, listText(renewed)+(absent{names: renewed}).pick(" has", " have")+" a new password. The console shows it, and your application needs it.", "")
+		c.screen.Note(termui.Warn, namesText(renewed)+(absent{names: renewed}).pick(" has", " have")+" a new password. The console shows it, and your application needs it.", "")
 	}
 	if count > 0 {
-		text := countText(int64(count), "thing") + " need full rights and were not restored: "
+		text := countText(int64(count), "thing") + " were not restored: "
 		if count == 1 {
-			text = "One thing needs full rights and was not restored: "
+			text = "One thing was not restored: "
 		}
-		if text += listOf(left, count) + "."; count > listMost {
+		if text += listOf(left, count, listMost) + "."; count > listMost {
 			text += " The console names them all."
 		}
 		c.screen.Note(termui.Warn, text, "")
@@ -365,7 +367,7 @@ func (c *restoreCommand) stayAway(ctx context.Context, plan backupwork.Plan, gro
 		} else if !g.canCome() {
 			text = " cannot come back here: "
 		}
-		c.screen.Note(termui.Warn, listText(g.names)+text+g.why()+".", "")
+		c.screen.Note(termui.Warn, namesText(g.names)+text+g.why()+".", "")
 		if !g.canCome() {
 			continue
 		}
@@ -380,13 +382,19 @@ func (c *restoreCommand) stayAway(ctx context.Context, plan backupwork.Plan, gro
 // addCommand names the file again when what this command opened goes at its end. Without
 // a name the newest one of the browser is taken, and all that is missing is added.
 func (c *restoreCommand) addCommand(names []string) string {
-	switch {
-	case !c.opened:
-		return c.onlyCommand("", names)
-	case c.file == "":
+	if c.opened && c.file == "" {
 		return restoreAgain
 	}
-	return c.onlyCommand(shellName(c.file, c.screen.Shows), names)
+	return c.onlyCommand(c.sameFile(), names)
+}
+
+// sameFile is the word for the file in the next command. It is empty when that finds the
+// file by itself: what is opened stays, or a browser sent it.
+func (c *restoreCommand) sameFile() string {
+	if !c.opened || c.file == "" {
+		return ""
+	}
+	return shellName(c.file, c.screen.Shows)
 }
 
 // installing shows the command for a missing extension, when the package is known.
@@ -409,16 +417,13 @@ func (c *restoreCommand) installing(ctx context.Context, plan backupwork.Plan, g
 func (c *restoreCommand) endBadly(ctx context.Context, run *backupwork.RestoreRun, shown shownRestore, away []absent, took string) error {
 	why := c.obstacle(run.Failed, run.Detail, run.NeedBytes, run.FreeBytes, shown.Plan).why()
 	stopped := run.Failed == backupwork.FailedStopped
+	none := noneBack(run, shown)
 	switch {
 	case stopped:
 		c.screen.Note(termui.Bad, "The restore was stopped", took)
-	case len(away) > 0:
+		away = nil
+	case none:
 		c.screen.Note(termui.Bad, "No database came back, so the restore stopped", took)
-		c.screen.Blank()
-		for _, g := range away {
-			c.screen.Note(termui.Warn, listText(g.names)+": "+g.why()+".", "")
-			c.installing(ctx, shown.Plan, g)
-		}
 	default:
 		c.screen.Note(termui.Bad, "The restore stopped", took)
 		c.screen.Blank()
@@ -427,20 +432,24 @@ func (c *restoreCommand) endBadly(ctx context.Context, run *backupwork.RestoreRu
 			c.screen.Copy("", command)
 		}
 	}
-	c.screen.Blank()
-	again := restoreAgain
-	if len(shown.Only) > 0 {
-		again = c.onlyCommand("", shown.Only)
+	if !none { // what root left out has nothing to do with it
+		away = slices.DeleteFunc(away, func(g absent) bool { return g.failed == backupwork.FailedNotStarted })
 	}
-	switch run.Failed {
-	case backupwork.FailedNotEmpty, backupwork.FailedNotAllowed:
-		c.screen.Text("Nothing was changed.")
-	default:
-		text := "What it had made was removed, and this server is empty again. The same command starts it once more:"
-		if len(shown.Only) > 0 {
-			text = "What it had made was removed. The same command tries it again:"
+	if len(away) > 0 {
+		c.screen.Blank()
+	}
+	for _, g := range away {
+		text := ": "
+		if !none {
+			text = " could not come back: "
 		}
-		c.screen.Text(text)
+		c.screen.Note(termui.Warn, namesText(g.names)+text+g.why()+".", "")
+		c.installing(ctx, shown.Plan, g)
+	}
+	c.screen.Blank()
+	text, again := c.afterwards(run, shown, none)
+	c.screen.Text(text)
+	if again != "" {
 		c.screen.Copy("", again)
 	}
 	c.screen.Blank()
@@ -449,4 +458,39 @@ func (c *restoreCommand) endBadly(ctx context.Context, run *backupwork.RestoreRu
 		return nil
 	}
 	return errTold
+}
+
+// noneBack reports whether the restore ended because no database came back. The job ends
+// it with the reason of one of them then, and each has one. Databases that were back and
+// were taken away again, because of something else, have none.
+func noneBack(run *backupwork.RestoreRun, shown shownRestore) bool {
+	return len(run.Databases) >= len(shown.Plan.Databases) && slices.ContainsFunc(run.Databases, func(one backupwork.Outcome) bool {
+		return one.Failed == run.Failed && one.Detail == run.Detail
+	})
+}
+
+// afterwards says what is left on this server, and which command helps, if one does.
+func (c *restoreCommand) afterwards(run *backupwork.RestoreRun, shown shownRestore, none bool) (text, command string) {
+	later := len(shown.Only) > 0
+	text = "What it had made was removed, and this server is empty again."
+	if later {
+		text = "What it had made was removed."
+	}
+	switch {
+	case run.Failed == backupwork.FailedNotEmpty:
+		return "Nothing was changed.", ""
+	case run.Failed == backupwork.FailedNotAllowed && run.Detail != "":
+		return "Nothing was changed. The same command shows that account and asks:", restoreAgain
+	case !none && (run.Failed == backupwork.FailedDamaged || run.Failed == backupwork.FailedMajor):
+		return text, ""
+	case run.Failed == backupwork.FailedMissing:
+		file := ""
+		if shown.File.Path != "" {
+			file = shellName(shown.File.Path, c.screen.Shows)
+		}
+		return text + " This opens the file once more:", c.onlyCommand(file, shown.Only)
+	case later:
+		return text + " The same command tries it again:", c.onlyCommand("", shown.Only)
+	}
+	return text + " The same command starts it once more:", restoreAgain
 }

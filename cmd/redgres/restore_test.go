@@ -84,7 +84,8 @@ type testServer struct {
 	screen    *termui.Screen
 	keys      io.WriteCloser
 	answers   string
-	questions int // that were answered
+	input     io.Reader // instead of answers
+	questions int       // that were answered
 
 	plan      backupwork.Plan
 	planError error
@@ -96,7 +97,8 @@ type testServer struct {
 	starts    atomic.Int32
 	startErr  error
 	dead      atomic.Bool
-	installer atomic.Bool
+	otherWork atomic.Bool
+	room      func() int64
 	stop      context.CancelFunc
 	ended     chan int
 }
@@ -126,7 +128,7 @@ func newTestServer(t *testing.T, cols int) *testServer {
 	before := followPause
 	followPause = 2 * time.Millisecond
 	t.Cleanup(func() { followPause = before })
-	s := &testServer{T: t, dir: t.TempDir(), terminal: termtest.New(cols, 60), plan: wholePlan(), ended: make(chan int, 1), packages: "postgresql-18-postgis-3",
+	s := &testServer{T: t, dir: t.TempDir(), room: func() int64 { return 71 << 30 }, terminal: termtest.New(cols, 60), plan: wholePlan(), ended: make(chan int, 1), packages: "postgresql-18-postgis-3",
 		way: setupWay{origin: "http://203.0.113.10:8989", local: "http://127.0.0.1:8790", forward: "ssh -L 8790:127.0.0.1:8790 root@203.0.113.10"}}
 	body, err := lockedBackup()
 	if err != nil {
@@ -175,7 +177,11 @@ func (s *testServer) begin(args ...string) {
 	}
 	ctx, stop := context.WithCancel(s.Context())
 	s.stop = stop
-	c := restoreCommand{restoreOptions: options, screen: s.screen, answers: bufio.NewReader(strings.NewReader(s.answers)), server: restoreServer{
+	input := s.input
+	if input == nil {
+		input = strings.NewReader(s.answers)
+	}
+	c := restoreCommand{restoreOptions: options, screen: s.screen, answers: bufio.NewReader(input), server: restoreServer{
 		title: "Ubuntu 24.04", ready: func() error { return nil }, folder: s.folder(), record: s.record(), update: "sudo apt-get update && sudo apt-get upgrade",
 		incoming: func() (*backupops.LockedFile, error) {
 			if s.sentError != nil {
@@ -192,9 +198,10 @@ func (s *testServer) begin(args ...string) {
 			hash, err := oldHash()
 			return &backupwork.Owner{Name: s.plan.OldOwner, Hash: hash}, err
 		},
-		start:      func(context.Context) error { s.starts.Add(1); return s.startErr },
-		works:      func(context.Context) bool { return s.startErr == nil && !s.dead.Load() },
-		installing: s.installer.Load,
+		start:     func(context.Context) error { s.starts.Add(1); return s.startErr },
+		works:     func(context.Context) bool { return s.startErr == nil && !s.dead.Load() },
+		otherWork: s.otherWork.Load,
+		room:      func(*backupops.EverythingFolder) (int64, error) { return s.room(), nil },
 		install: func(_ context.Context, extension, major string) string {
 			if extension != "postgis" || major != "18" || s.packages == "" {
 				return ""
@@ -325,6 +332,35 @@ func outcomes(failed map[string]string) (all []backupwork.Outcome) {
 		all = append(all, backupwork.Outcome{Name: d.Name, Failed: why, Detail: detail})
 	}
 	return all
+}
+
+// noneOf are the outcomes when no database came back and geo has a reason of its own.
+func noneOf(geo string) []backupwork.Outcome {
+	failed := map[string]string{}
+	for _, d := range wholePlan().Databases {
+		failed[d.Name] = backupwork.FailedRows
+	}
+	failed["geo"] = geo
+	return outcomes(failed)
+}
+
+// before makes the file of the browser an hour older, so that it is not a new one.
+func (s *testServer) before() {
+	s.Helper()
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(s.sent, old, old); err != nil {
+		s.Fatal(err)
+	}
+}
+
+// goThrough answers all questions: the file is opened, the account comes along.
+func (s *testServer) goThrough() backupwork.Order {
+	s.Helper()
+	s.answer("Password of the file", filePassword)
+	s.answer("Password of admin", oldPassword)
+	s.wait("Cancel")
+	s.types("\r")
+	return s.ordered()
 }
 
 // untouched checks that nothing was ordered and nothing stays behind.
