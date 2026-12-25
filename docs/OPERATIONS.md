@@ -90,9 +90,12 @@ journalctl -u redgres-restore.service --no-pager         # what the job did
 It asks for the password of the file, shows what is in it and what cannot come back here, and asks. Nothing is changed before that answer. Then it asks nothing more: `redgres-restore.service` does the work, so the window can be closed, and after a restart of the server the work goes on. The same command shows it again, and for a day after the end how it went.
 
 - **The account of the old server** comes along when you type its password. Enter alone makes a new account instead, with a link at the end.
-- **The installation still waits for your account** in another window: it ends that by itself, and then the restore begins.
+- **The installation still waits for your account** in another window: it ends that by itself, and then the restore begins. It also waits for an update of the server or of Redgres, and says so.
+- **Extensions with full rights** are named before anything is changed, and you say yes or no to all of them or to each one. Enter alone takes only those that come with PostgreSQL. For any other, such as `pg_cron`, you have to choose "Use it"; without it, the databases that need it stay away and can be added later.
+- **A window that is gone**, because the connection broke off at a question: the same command in a new window offers to go on there and ends the old one. During the restore nothing depends on a window.
+- **One restore at a time.** A command about another file or another database is refused while one runs, and names the commands that show and end the running one.
 - **A database that cannot come back** does not stop the others. The command names it with the reason. When an extension was missing, install its package, then run the command with `--only`. It needs no password again: the opened files stay for a day in `/var/lib/redgres-backup/private/everything/files`, where only root can read them. When everything came back they are removed at once. After they are gone, name the file as well: `restore FILE --only shop`.
-- **In a script**, `--yes` takes everything as it is shown, also extensions with full rights, and refuses where somebody would have to decide. The passwords come through standard input, first that of the file, then that of the old account. Without the second one there is a new account:
+- **In a script**, `--yes` takes everything as it is shown, also extensions with full rights, and refuses where somebody would have to decide. The passwords come through standard input, first that of the file, then that of the old account. Without the second one there is a new account. While standard input stays open and nothing comes, the command says what it waits for:
 
   ```bash
   printf '%s\n' "$file_password" "$account_password" | sudo /opt/redgres/current/redgres restore backup.age --yes
