@@ -1064,6 +1064,9 @@ func TestABackupStaysWhenAJobBeginsDuringThePassword(t *testing.T) {
 func TestABackupFromTheFutureIsNotTheNewestGoodOne(t *testing.T) {
 	f := newBackupsFixture(t)
 	f.add(testSet{id: setA, at: daysAgo(-400)})
+	if !f.item(setA).NewestGood {
+		t.Error("the only good one can be deleted")
+	}
 	f.add(testSet{id: setB, at: daysAgo(1)})
 	if f.item(setA).NewestGood || !f.item(setB).NewestGood {
 		t.Fatal("a clock that was wrong decides what is kept")
