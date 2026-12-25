@@ -993,7 +993,7 @@ t 'backups and restores that the console asks for follow the installed version' 
   [[ "$(ls "${W}/on" | tr "\n" " ")" == "redgres-backup.path redgres-backup.timer redgres-restore.path redgres-restore.service " ]]
   # What was cut off is finished with the new version, and nobody waits for that.
   [[ "$(grep -n "^start redgres-restore.path$" "${W}/calls" | cut -d: -f1)" -lt "$(grep -n "^start --no-block redgres-restore.service$" "${W}/calls" | cut -d: -f1)" ]]
-  redgres_sync_backup_units "${W}/new" >"${W}/out"; ! grep "in the console: on" "${W}/out"
+  redgres_sync_backup_units "${W}/new" >"${W}/out"; ! grep "in the console: on" "${W}/out" || exit 1
   # The owner turned one off.
   rm "${W}/on/redgres-restore.path"; prints "redgres-restore.path left OFF" redgres_sync_backup_units "${W}/new"
   [[ ! -e "${W}/on/redgres-restore.path" && -e "${W}/on/redgres-backup.path" ]]; : >"${W}/on/redgres-restore.path"
@@ -1055,12 +1055,14 @@ t 'the units of backups and restores say what the jobs rely on' '
       grep -qx "${line}" "${units}/redgres-${name}.service" || { echo "${name}: ${line}"; exit 1; }
     done
     # A start that is skipped leaves the request, and the path unit tries without end.
-    ! grep "^Condition" "${units}/redgres-${name}.service"
+    ! grep "^Condition" "${units}/redgres-${name}.service" || exit 1
     grep -qx "Unit=redgres-${name}.service" "${units}/redgres-${name}.path"
   done
   for line in "ExecStart=/opt/redgres/current/redgres backup restore-job" Type=exec KillMode=mixed Restart=on-abnormal OOMPolicy=continue WantedBy=multi-user.target; do
     grep -qx "${line}" "${units}/redgres-restore.service" || { echo "${line}"; exit 1; }
   done
+  # Its own stop would wait for the start of the console, and that start for its stop.
+  ! grep "^After=.*redgres\.service" "${units}/redgres-restore.service" || exit 1
   # The same walls: what differs is where the restore may write.
   walls() { grep -E "^(Capability|NoNew|Protect|Private|Restrict|Lock|SystemCall)" "$1"; }
   diff <(walls "${units}/redgres-backup.service") <(walls "${units}/redgres-restore.service")'
