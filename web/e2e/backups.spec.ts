@@ -161,6 +161,40 @@ test.describe("on a phone", () => {
     for (const button of await page.locator("main button:not(.link-button)").all()) {
       expect((await button.boundingBox())!.height, (await button.textContent()) ?? "").toBeGreaterThanOrEqual(44);
     }
+    // In both lists the one that deletes stands at the right edge, away from the others.
+    for (const actions of await page.locator(".backup-kept-actions, .backup-actions").filter({ hasText: "Delete" }).all()) {
+      const [edge, last, before] = [await actions.boundingBox(), await actions.locator("button").last().boundingBox(), await actions.locator("button").nth(-2).boundingBox()];
+      expect(edge!.x + edge!.width).toBeCloseTo(last!.x + last!.width, 0);
+      expect(last!.x - before!.x - before!.width).toBeGreaterThan(24);
+    }
+  });
+
+  test("what was started far below stands in view at the top", async ({ shellPage: page }) => {
+    const server = await mockBackups(page);
+    server.answer = (path) => ({ json: path.endsWith("/download") ? { ticket: "one-use", name: "a.age", size_bytes: 3 } : { id: "7".repeat(32) } });
+    await page.route("**/api/v1/backups/download/one-use", (route) => route.abort());
+    await page.goto("/backups");
+    const button = row(page, "22 Dec").getByRole("button", { name: /^Download/ });
+    await button.click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Password for the file").fill("correct horse battery");
+    await dialog.getByLabel("Your Redgres password").fill(password);
+    await page.keyboard.press("Enter");
+    await expect(now(page)).toContainText("Your browser saves a.age");
+    await expect(now(page)).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("heading", { level: 1 })).toBeInViewport({ ratio: 1 });
+    await expect(page.locator(".backup-page")).toBeFocused();
+    // Both ways to a second download show that they are off.
+    for (const off of [button, page.getByRole("button", { name: "Download the newest" })]) {
+      await expect(off).toHaveAttribute("aria-disabled", "true");
+      expect(Number(await off.evaluate((node) => getComputedStyle(node).opacity))).toBeLessThan(0.6);
+    }
+
+    await page.getByRole("button", { name: "Bring it back: shop_old" }).click();
+    await dialog.getByLabel("Your Redgres password").fill(password);
+    await page.keyboard.press("Enter");
+    await expect(now(page).filter({ hasText: "Restoring shop_old" })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("heading", { level: 1 })).toBeInViewport({ ratio: 1 });
   });
 });
 
