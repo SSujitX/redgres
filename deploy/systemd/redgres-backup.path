@@ -7,6 +7,10 @@ Documentation=https://github.com/SSujitX/redgres
 # first, also one that it refuses, and waits a minute when it cannot.
 PathExists=/var/lib/redgres/backup.request
 Unit=redgres-backup.service
+# When the job ends at once and leaves the request, this unit fails instead of starting
+# it without end. The job for the logs brings it back. systemd 249 does not know this.
+TriggerLimitIntervalSec=1min
+TriggerLimitBurst=30
 
 [Install]
 # The console could put something into its directory that ends this unit. The job for

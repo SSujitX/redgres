@@ -6,6 +6,8 @@ Documentation=https://github.com/SSujitX/redgres
 # As in redgres-backup.path.
 PathExists=/var/lib/redgres/restore.request
 Unit=redgres-restore.service
+TriggerLimitIntervalSec=1min
+TriggerLimitBurst=30
 
 [Install]
 WantedBy=multi-user.target redgres-logs-tidy.service
