@@ -39,7 +39,7 @@ A dash marks a page that stands alone in the menu. `/setup` is outside the conso
 
 - The sidebar, 1024px and wider, holds the wordmark (opens Overview) and the navigation, and nothing below it. Its ground reaches the end of every page.
 - PostgreSQL, Redis and Server hold their pages like the branches of a tree. Pressing the name folds the pages away and brings them back. All three start open, and one opens by itself when one of its pages is opened from anywhere: Overview, Search, Back. Folded around the open page, its name takes the place of that page in the menu and is marked as current. A fold lasts until the next reload and is stored nowhere.
-- A green dot at **Terminal** says that a shell is open, and a dot in the color of the text at **Updates and clean-up** that a newer Redgres is out. While the page is folded away, its dot stands at **Server**. A screen reader hears it with the name.
+- A green dot at **Terminal** says that a shell is open, and one at **Backups** that a file is on its way to the server. A dot in the color of the text at **Updates and clean-up** says that a newer Redgres is out, and at **Backups** that a file waits for the owner, because it did not arrive completely or was not opened. While the page is folded away, its dot stands at **Server**. A screen reader hears it with the name.
 - The title in the browser tab is the group and the page as the menu names them, or the title of the open article.
 - Navigation entries are links. Ctrl/Cmd-click or a middle click opens the page in a new tab; a plain click stays in the console.
 - The rail, 768 to 1023px, holds icons only and always shows every page. A label appears on hover and on keyboard focus. In a window too low for all icons the rail scrolls, and the labels are left to screen readers.
@@ -187,7 +187,7 @@ It answers one question: is everything on this server reachable?
 - On an address that is not encrypted, one quiet note below the title says so and leads to **Domain & Network**. Over HTTPS and through SSH it is not there.
 - **Recent audit** lists the eight newest events. Its failure leaves the rest of the page alone.
 - **Quick create** offers **Create database** only while PostgreSQL direct is reachable. Until that is known its place stays empty.
-- **Backups** is one line below the title, and only when something is wrong: none for more than 36 hours, one that did not work, or a database without a good one. It leads to [Backups](#backups).
+- **Backups** is one line below the title, and only when something is wrong: none for more than 36 hours, one that did not work, or a database without a good one. A new server without a backup is fine; one whose audit log goes back more than 36 hours is not. It leads to [Backups](#backups).
 - **This server** is one line below the services: processor, memory, the fullest disk, how many updates wait, and the way to **Live stats**. Its place is there from the start. What cannot be read is left out without a message, because the page behind the link says why.
 - **Refresh** reads the services, their figures, the server and the recent audit again.
 
@@ -384,12 +384,13 @@ A ticket shows a real password. It opens after a create, a reveal or a rotation.
 It answers whether there is a backup, whether it can be restored, and whether there is one outside this server, and it is the place to bring something back. Path `/backups`, [ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md); `/system`, the address of the page before it, leads here.
 
 - **Back up now** needs no password and asks nothing. During the pause after a backup the button stays usable and says when the next one can begin.
-- Three facts stand below the title: **Last backup**, **Restore test** and **Copy outside this server**. The third one counts a download and a copy by the owner's own command, whichever is newer, and offers **Download the newest** when that is more than seven days ago or never.
-- One warning shows at a time, the most serious one, with the way to what helps: the last backup failed, a database is missing in it, it is older than 36 hours, its restore test failed, PostgreSQL is too old to restore safely.
-- **What runs** stands at the top: what it is, the step in words, how many databases of how many, and a stopwatch for the eyes. There is no percentage. A screen reader hears each new step and not the seconds. The page takes over a run before the server speaks of it, goes on after a reload, a restart of the service and a new sign-in, and says since when a silent server has not answered. **Stop** is there only while the server can stop it.
+- Three facts stand below the title: **Last backup**, **Restore test** and **Copy outside this server**. The third one counts a download and a copy by the owner's own command, whichever is newer, and offers **Download the newest** when that is more than seven days ago or never, or when that backup did not pass its test. When the newest is not good and an older one is, the offer is **Download the last good one**. The sentence below the title claims that everything is saved only as long as that is true.
+- One warning shows at a time, the most serious one, with the way to what helps: the last backup failed, a database is missing in it, it is older than 36 hours, its restore test failed, the next one may not fit on the disk, PostgreSQL does not answer or is too old to restore safely. While PostgreSQL does not answer the page asks every ten seconds.
+- **What runs** stands at the top: what it is, the step in words, how many databases of how many, and a stopwatch for the eyes. There is no percentage. A screen reader hears each new step and not the seconds. The page takes over a run before the server speaks of it, goes on after a reload, a restart of the service and a new sign-in, and says since when a silent server has not answered. **Stop** is there only while the server can stop it, and the step then reads "Stopping.".
 - How it ended is news for ten minutes, also after a reload. A failure says what that means for the data first, then the reason, then the way to what helps.
+- When a button goes away because its run ended, the focus goes to the panel that stands in its place, or else to the page.
 - **Kept from a restore** lists what a restore left behind: the database or the Redis data from before, with **Undo**, or a copy that no application uses, with **Open it** and **Put it in place**. **Delete** asks for the name and the password. Nothing here is deleted by itself.
-- **On this server** lists every backup, the newest first: when and by whom it was made, what it contains, its size, and its restore test in words. **Restore**, **Download** and **Delete** stand in every row at the same place, and one that is not possible leaves its place empty. Below the list stands how much room they take, how long they stay, and what is not in a backup.
+- **On this server** lists every backup, the newest first: when and by whom it was made, what it contains, its size, and its restore test in words. **Restore**, **Download** and **Delete** stand in every row at the same place, and one that is not possible leaves its place empty. On phones they look like buttons, and **Delete** stands apart at the right edge. Below the list stands how much room they take, how long they stay, and what is not in a backup.
 - **Deleted databases** lists what can come back, and until when.
 - While something runs, only the buttons that would have to wait for it are off. A question for a restore can be sent while a backup runs: it begins after it, and the window offers to stop the backup instead.
 - Without the databases on this server the page says that, and has no button. Where backups are not set up or their helper is missing, it has the command that repairs it; what is there can still be downloaded.
@@ -397,24 +398,24 @@ It answers whether there is a backup, whether it can be restored, and whether th
 ### Restore
 
 - The window asks **What** and **From** in two lists. Nothing is chosen for the owner, unless a database was pressed. Another backup stands in when the chosen one does not have the database, and gives way again for a database that it has.
-- **Beside the present database** comes first and is chosen. It makes a copy, and the window says its name. **In place of the present database** says for how long the application is away, what was written since the backup, and the name under which the present database is kept. A deleted database has no choice: it comes back under its name, with its user and password.
+- **Beside the present database** comes first and is chosen. It makes a copy, and the window says its name. **In place of the present database** says for how long the application is away, what was written since the backup, and the name under which the present database is kept. A database that is not here has no choice: it gets its name, its user and its password back. The list says whether it was deleted or comes from another server.
 - Redis is restored as a whole, and the window says that this is every key of every project.
-- What the server would refuse stands in place of the password: no room, with both numbers; a failed restore test; a PostgreSQL that is too old; three databases kept already. A backup that was never tested can be restored, and the window says so.
+- What the server would refuse stands in place of the password: no room, with both numbers; a failed restore test; a PostgreSQL that is too old or does not answer; three databases kept already. For a database without any backup the window says why: it is new, it could not be saved, or it was made without Redgres. A backup that was never tested can be restored, and the window says so.
 
 ### Download and open a file
 
-- **Download** says what is in the file and what is not, by name where a database was made outside Redgres. It asks for a password for the file, with a button that shows it, and then for the Redgres password. Redgres keeps neither.
-- The browser saves the file. That it arrived is said only when the server says so; a download that was cut off starts again from the beginning.
-- **Open a file** sends a backup file in pieces and goes on by itself after a lost connection. After a reload the owner chooses the same file again, and it goes on where it stopped; another file starts at the beginning. A wrong password for the file does not send it again. What was opened stands in the list as any other backup, with the day until which it stays.
+- **Download** says what is in the file, what its restore test said against it, and what is not in it, by name where a database could not be saved or was made outside Redgres. It asks for a password for the file, with a button that shows it, and then for the Redgres password. Redgres keeps neither.
+- The browser saves the file. That it arrived is said only when the server says so; a download that was cut off starts again from the beginning. The page knows its download also after the owner looked at another one, and meanwhile offers no second, which would end the first. When the server has seen no beginning after two minutes, the page says that nobody knows, and the owner can start it again.
+- **Open a file** sends a backup file in pieces and goes on by itself after a lost connection, and when the server is only busy. What ends it stands on the page with its reason and the way to what helps. **Stop sending** keeps what has arrived for a day, and **Forget the file** deletes it. After a reload the owner chooses the same file again, and it goes on where it stopped; another file starts at the beginning. A wrong password for the file does not send it again. What was opened stands in the list as any other backup, with the day until which it stays; when this server has the same backup already, the page says that the file is good.
 - On an address that is not encrypted neither window takes a password. Each has the command for a tunnel through SSH and the way to **Domain & Network** instead.
 
 ### Where else backups show
 
 - An open database has **Restore from a backup** beside **Duplicate**, with this database chosen.
-- In the list of databases a kept one reads "kept from before the restore" or "copy from a backup".
+- In the list of databases a kept one reads "kept from before the restore" or "copy from a backup". Opened, it has the way to this page in place of **Delete database**.
 - Below that list **Deleted one by mistake?** opens the same window with the deleted database chosen, or with none when there are several. It is there only when one can come back.
-- When the newest backup was downloaded today, the window that deletes a database offers **I have the file from today, 14:05 UTC**. When the server still refuses because of the backup, the window leads to this page.
-- Overview has one line, and only when something is wrong. No page has a dot, a badge or a number for backups that is always there.
+- When the newest backup was downloaded and has the database, the window that deletes it offers **I have the file from today, 02:41 UTC**, and also when only the server knows of the download. A word for one backup does not count for the next. When the server still refuses because of the backup, the window says what to do, and leads to this page where that helps.
+- Overview has one line, and only when something is wrong. The menu has a dot only while a file is on its way or waits. No page has a badge or a number for backups that is always there.
 
 ## Live stats
 

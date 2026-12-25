@@ -102,7 +102,7 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `AccessMark` | Whether other computers may connect, in the same words in Settings and Security overview |
 | `.access-facts` | Three facts side by side between hairlines, for one state of the server. They stand below each other on phones |
 | `.backup-facts` | The same three places, each with a mark whose shape also changes: a dot for good, a ring in amber for old, a full diamond for failed, a grey ring for not known yet |
-| `.backup-row` | One backup: when, what, size and restore test in columns, and three places for its buttons, so that a missing one leaves its own empty. Under 1280px the buttons take a second line, on phones each value has its label |
+| `.backup-row` | One backup: when, what, size and restore test in columns, and three places for its buttons, so that a missing one leaves its own empty. Under 1280px the buttons take a second line, and their words begin where the words above them do. On phones each value has its label, and the buttons have borders |
 | `.backup-kept` | A sentence with its buttons at the right edge, for what a restore left behind and what can come back |
 | `.terminal-frame`, `.terminal-bar` | The one frame of the terminal page. It holds the question for the password, the shell and every state between, so nothing jumps when the state changes |
 | `LockoutText` | What went wrong and, after too many attempts, the countdown, as one message. Sign-in, setup, Terminal and, through `Dialog`, Change password |
@@ -120,6 +120,8 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `.care-more-open` | The way to fold a long list again. It stays at the lower edge of the window while the list is in view |
 | `.care-run` | What the server does now, or how it ended, with a ground of its own; `.care-run-past` is the quiet line it becomes. `.care-run-partly` is for something that ended and is not complete |
 | `RunningPanel` (`features/server`) | The `.care-run` of something that runs: its name, a stopwatch for the eyes, the step in `role="status"`, and since when a silent server has not answered. Updates and clean-up and Backups share it |
+| `useKeptFocus` (`features/backups`) | For a page whose panels come and go by themselves. When the element with the focus is taken away, the focus goes to the `.care-run` in its place, or else to the page |
+| `Said` (`features/backups`) | A sentence from `backupText.ts`. Names of databases in it are apart from the words, so they wrap where a name may and cannot hide what they say |
 | `BackupDialog` | Every window of the page Backups: what happens, the fields, the Redgres password last, the button named after the action. What the server would refuse stands in place of the password, and **Close** in place of the button |
 | `Choice` in `.choice-list` | One of two or three ways, as a card that is a radio button: its name and what it means. The harmless one comes first |
 | `.browse` and `.browse-row` | A full-width list of things to open, for databases and ACL users |
