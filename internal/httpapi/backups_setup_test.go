@@ -272,6 +272,17 @@ func TestNobodyMakesAnAccountDuringARestoreOfEverything(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 
+	// Then root adds a database, and the last run knows only that one. The page may have slept.
+	run.Backup, run.Databases = setA, []backupwork.Outcome{{Name: "shop"}}
+	f.say(f.srv.backups.host.moved, backupwork.Moved{Backup: setA, EndedAt: ended, Parts: run.Parts, LeftCount: 2,
+		Databases: []backupwork.Outcome{{Name: "storefront"}, {Name: "shop"}, {Name: "wiki", Failed: backupwork.FailedMissing}}})
+	run.Parts, run.LeftCount = nil, 0
+	f.say(f.srv.backups.host.restoreRun, run)
+	if got := setup.state(key); got.State != fileDone || len(got.Databases) != 3 || got.Databases[2].Failed != backupwork.FailedMissing ||
+		!slices.Equal(got.Parts, []partBody{{Name: "account", Failed: backupwork.FailedNotAllowed}}) || got.LeftCount != 2 {
+		t.Fatalf("after a run for one database: %+v", got)
+	}
+
 	// One that cannot be read may be under way.
 	execSQL(t, f.srv, `DELETE FROM owners`)
 	f.write(f.srv.backups.host.restoreRun, "{")

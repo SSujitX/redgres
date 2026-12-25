@@ -214,6 +214,12 @@ func (s *Server) handleSetupFileState(w http.ResponseWriter, r *http.Request) {
 			body.State = fileDone
 		}
 		body.Databases, body.Parts, body.LeftCount = restoredDatabases(run.Databases), partsOf(run.Parts), run.LeftCount
+		if body.State == fileDone {
+			// The last run can have been for a single database, and says nothing about the rest.
+			if moved := s.movedHere(nil); moved != nil && moved.BackupID == run.Backup {
+				body.Databases, body.Parts, body.LeftCount = moved.Databases, moved.Parts, moved.LeftCount
+			}
+		}
 		for i := range body.Parts {
 			body.Parts[i].Detail = "" // the name of an account is for whoever is signed in
 		}
