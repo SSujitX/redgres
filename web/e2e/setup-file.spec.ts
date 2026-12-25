@@ -26,15 +26,15 @@ test("everything of the old server comes back with a file and no password on the
 
   // Root has typed it.
   server.restore = { state: "restoring", step: "databases", done: 5, total: 12 };
-  await expect(page.getByText("Restoring, 5 of 12 databases.")).toBeVisible();
+  await expect(page.getByText("Restoring, 6 of 12 databases.")).toBeVisible();
   // The service starts again, and everything on the page stays as it is.
   server.away = true;
   await page.waitForTimeout(5_000);
-  await expect(page.getByText("Restoring, 5 of 12 databases.")).toBeVisible();
+  await expect(page.getByText("Restoring, 6 of 12 databases.")).toBeVisible();
   await expect(page.getByText(/A restore starts it again, so this page keeps asking/)).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
   server.away = false;
-  server.restore = { state: "done", account: true, databases: databases.map((one) => ({ name: one, failed: "", detail: "" })) };
+  server.restore = { state: "done", account: true, databases: databases.map((one) => ({ name: one, failed: "", detail: "", new_password: false })) };
   await expect(page.getByText(/Everything is back/)).toBeVisible();
 
   await page.getByRole("link", { name: "Sign in" }).click();
@@ -128,9 +128,9 @@ test("the steps stand on the lines of the form, in both themes, on every width a
   const server = await newServer(page, { file: whole });
   const states = [
     { restore: null, sees: "Waiting for the password." },
-    { restore: { state: "restoring", step: "databases", done: 5, total: 12 }, sees: "Restoring, 5 of 12 databases." },
-    { restore: { state: "failed", failed: "interrupted" }, sees: "The restore stopped before its end." },
-    { restore: { state: "done", account: false, databases: databases.map((one) => ({ name: one, failed: one === "crm" ? "extension_missing" : "", detail: "" })) }, sees: "11 of 12 databases are back" },
+    { restore: { state: "restoring", step: "databases", done: 5, total: 12 }, sees: "Restoring, 6 of 12 databases." },
+    { restore: { state: "failed", failed: "interrupted" }, sees: "The restore stopped." },
+    { restore: { state: "done", account: false, databases: databases.map((one) => ({ name: one, failed: one === "crm" ? "extension_missing" : "", detail: "", new_password: false })) }, sees: "11 of 12 databases are back" },
   ] as const;
   for (const theme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: theme });

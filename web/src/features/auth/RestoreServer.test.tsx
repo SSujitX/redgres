@@ -141,11 +141,11 @@ describe("a backup file on the first page of a new server", () => {
 
     server.restore = { state: "restoring", step: "databases", done: 5, total: 12 };
     await later(2_000);
-    expect(screen.getByText("Restoring, 5 of 12 databases.")).toBeTruthy();
+    expect(screen.getByText("Restoring, 6 of 12 databases.")).toBeTruthy();
     expect(screen.getByRole("progressbar").getAttribute("aria-valuetext")).toBe("5 of 12 databases");
     expect(screen.queryByRole("button", { name: "Create a new account instead" })).toBeNull();
 
-    server.restore = { state: "done", account: true, databases: [{ name: "shop", failed: "", detail: "" }] };
+    server.restore = { state: "done", account: true, databases: [{ name: "shop", failed: "", detail: "", new_password: false }] };
     await later(2_000);
     expect(current().getByText(/Everything is back. Use the name and password of your old server/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "Sign in" }).getAttribute("href")).toBe("/");
@@ -311,7 +311,7 @@ describe("a backup file on the first page of a new server", () => {
     server.restore = {
       state: "done",
       account: false,
-      databases: ["shop", "geo", "wiki"].map((one) => ({ name: one, failed: one === "geo" ? "extension_missing" : "", detail: "" })),
+      databases: ["shop", "geo", "wiki"].map((one) => ({ name: one, failed: one === "geo" ? "extension_missing" : "", detail: "", new_password: false })),
     };
     await openRestore();
     expect((await screen.findByText(/2 of 3 databases are back/)).textContent).toMatch(/without geo\. Overview says why\. The account of your old server did not come along/);
@@ -325,10 +325,10 @@ describe("a backup file on the first page of a new server", () => {
     server.file = { name, size: 40, received: 40 };
     server.restore = { state: "failed", failed: "interrupted" };
     await openRestore();
-    expect((await screen.findByRole("alert")).textContent).toBe("The restore stopped before its end. The window on the server says why.");
+    expect((await screen.findByRole("alert")).textContent).toBe("The restore stopped. The window on the server says why.");
     server.restore = { state: "restoring", step: "users" };
     await later(10_000);
-    expect(screen.getByText("Restoring the users of the databases.")).toBeTruthy();
+    expect(screen.getByText("Restoring the users.")).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 

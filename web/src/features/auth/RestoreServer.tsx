@@ -7,6 +7,7 @@ import { isPrivateConnection } from "../../connection";
 import { displayText } from "../../text/displayText";
 import { countOf } from "../../text/formatCount";
 import { Names } from "../backups/BackupParts";
+import { everythingStep } from "../backups/backupText";
 import type { Sending } from "../backups/fileSender";
 import { Step, type StepState } from "../domain/DomainParts";
 import { plainSize, sizeOf } from "../server/words";
@@ -47,6 +48,8 @@ export default function RestoreServer({ upload, onBack }: RestoreServerProps) {
   const at = state === "done" ? 3 : stage === "following" ? 2 : 1;
   const stateOf = (step: number): StepState => (step < at ? "done" : step === at ? "current" : "todo");
   const waits = state === "sending" || state === "complete";
+  /** Root decides from here on, until it is over. */
+  const locked = state === "restoring" || state === "done";
   const back = (
     <button type="button" className="link-button restore-back" onClick={() => (waits ? setLeaving(true) : onBack())}>
       Create a new account instead
@@ -73,7 +76,7 @@ export default function RestoreServer({ upload, onBack }: RestoreServerProps) {
           {at === 3 && server ? <SignIn server={server} /> : null}
         </Step>
       </div>
-      {stage === "following" && state !== "complete" ? null : back}
+      {locked ? null : back}
       {leaving ? (
         <Dialog
           title="Create a new account instead?"
@@ -149,7 +152,7 @@ function ChooseFile({ upload: { stage, here, sending, server, problem, offering,
           {problem}
         </p>
       ) : null}
-      {complete && server && server.state !== "complete" ? null : (
+      {server && (server.state === "restoring" || server.state === "done") ? null : (
         <>
           <input
             ref={inputRef}
@@ -218,9 +221,9 @@ function OnTheServer({ server, silentFor }: { server: SetupFile | null; silentFo
     return (
       <>
         <p className="form-error" role="alert">
-          The restore stopped before its end. The window on the server says why.
+          The restore stopped. The window on the server says why.
         </p>
-        <p>When that is put right, run this again.</p>
+        <p>This command starts it once more, from the same file.</p>
         <CopyCommand text={restoreEverything} label="Copy the command for the server" />
       </>
     );
@@ -230,7 +233,7 @@ function OnTheServer({ server, silentFor }: { server: SetupFile | null; silentFo
     const counts = step === "databases" && total > 0;
     return (
       <>
-        <Doing>{silentFor < patience ? stepWords(server) : silentWords(silentFor)}</Doing>
+        <Doing>{silentFor < patience ? everythingStep(server) : silentWords(silentFor)}</Doing>
         {counts ? <Bar label="Restored" value={done} of={total} text={`${done} of ${countOf(total, "database")}`} /> : null}
         <p>You can close this page.</p>
       </>
@@ -261,27 +264,6 @@ function silentWords(ms: number): string {
   return ms < longSilence
     ? "The server does not answer right now. A restore starts it again, so this page keeps asking."
     : "The server has not answered for some minutes. This page keeps asking, and the window on the server shows how far it is.";
-}
-
-function stepWords({ step, done, total }: SetupFile): string {
-  switch (step) {
-    case "checking":
-      return "Looking at what is in the file.";
-    case "users":
-      return "Restoring the users of the databases.";
-    case "databases":
-      return total > 0 ? `Restoring, ${done} of ${countOf(total, "database")}.` : "Restoring the databases.";
-    case "redis":
-      return "Restoring Redis.";
-    case "passwords":
-      return "Restoring the saved passwords.";
-    case "account":
-      return "Restoring your account.";
-    case "cleaning":
-      return "Almost done.";
-    default:
-      return "Waiting until the server is done with something else.";
-  }
 }
 
 function SignIn({ server: { databases, account } }: { server: SetupFile }) {

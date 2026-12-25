@@ -6,8 +6,8 @@ import { countOf, formatCount } from "../../text/formatCount";
 import { headingPlace } from "../docs/places";
 import RunningPanel from "../server/RunningPanel";
 import { duration, plainSize } from "../server/words";
-import { Ended, Name, Said, WayButton, type Go } from "./BackupParts";
-import { backupEnd, backupStep, contentsOf, momentIn, restoreReason, restoreStep } from "./backupText";
+import { Ended, Name, Names, Said, WayButton, type Go } from "./BackupParts";
+import { backupEnd, backupStep, contentsOf, everythingStep, momentIn, restoreReason, restoreStep } from "./backupText";
 import type { Taking } from "./fileTaker";
 import { runs } from "./useBackups";
 
@@ -95,6 +95,9 @@ export function RestoreRunPanel({
   /** What the server says about the backup that a restore may wait for, and about what is kept. */
   now: Pick<Backups, "backup" | "kept">;
 }) {
+  if (run.what === "everything") {
+    return <EverythingPanel run={run} silentSince={silentSince} />;
+  }
   const redis = run.what === "redis";
   const subject = redis ? "Redis" : <Name value={run.database || run.name} />;
   if (runs(run)) {
@@ -184,6 +187,36 @@ export function RestoreRunPanel({
   );
 }
 
+/** Root restores a file from a terminal, so its window has the reasons and the way on. */
+function EverythingPanel({ run, silentSince }: { run: RestoreRun; silentSince: number }) {
+  if (runs(run)) {
+    return (
+      <RunningPanel title="Restoring from a backup file" step={everythingStep(run)} startedAt={run.started_at} silentSince={silentSince}>
+        <p className="care-run-step">It was started on the server and goes on there. You can close this page.</p>
+      </RunningPanel>
+    );
+  }
+  const ended = { startedAt: run.started_at, endedAt: run.ended_at };
+  if (run.failed) {
+    return (
+      <Ended kind={run.failed === "stopped" ? "stopped" : "failed"} title={run.failed === "stopped" ? "The restore was stopped on the server." : "The restore from the backup file did not work."} {...ended}>
+        <p className="care-run-step">The window on the server says what became of it.</p>
+      </Ended>
+    );
+  }
+  const away = run.databases.filter(({ failed }) => failed !== "").map(({ name }) => name);
+  return (
+    <Ended kind={away.length > 0 ? "partly" : "done"} title={`${countOf(run.databases.length - away.length, "database")} came back from the backup file.`} {...ended}>
+      {away.length > 0 ? (
+        <p className="care-run-step">
+          <Names values={away} /> did not. Overview says why.
+        </p>
+      ) : null}
+      <LeftOut run={run} />
+    </Ended>
+  );
+}
+
 function FailedRestore({ run, subject, go }: { run: RestoreRun; subject: ReactNode; go: Go }) {
   const ended = { startedAt: run.failed === "not_started" ? null : run.started_at, endedAt: run.ended_at };
   if (run.failed === "stopped") {
@@ -238,7 +271,7 @@ function FailedRestore({ run, subject, go }: { run: RestoreRun; subject: ReactNo
 const shortList = 3;
 
 /** What needs more rights than a project has, and is therefore not in the restored database. */
-function LeftOut({ run: { left_out: things, left_count: count } }: { run: RestoreRun }) {
+export function LeftOut({ run: { left_out: things, left_count: count } }: { run: RestoreRun }) {
   const [all, setAll] = useState(false);
   if (count === 0) {
     return null;

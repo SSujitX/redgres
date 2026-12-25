@@ -1,4 +1,4 @@
-import type { FilePlace } from "./backups";
+import type { FilePlace, RestoredDatabase } from "./backups";
 import { apiRequest, type ApiErrorBody } from "./client";
 
 /** `key` lets this page send the file and look how far it is. It is good for a day and nothing else. */
@@ -15,7 +15,7 @@ export type SetupFile = {
   done: number;
   total: number;
   failed: string;
-  databases: { name: string; failed: string; detail: string }[];
+  databases: RestoredDatabase[];
   /** There is an account on this server. */
   account: boolean;
 };

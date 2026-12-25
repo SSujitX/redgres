@@ -582,6 +582,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
                 csrf={csrf}
                 toolLinks={toolLinks}
                 onNavigate={go}
+                onOpenSettings={openSettings}
                 statusComponents={health.components}
                 statusError={health.error}
                 statusLoading={health.loading}

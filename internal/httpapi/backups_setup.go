@@ -210,9 +210,7 @@ func (s *Server) handleSetupFileState(w http.ResponseWriter, r *http.Request) {
 		case run.Failed == "":
 			body.State = fileDone
 		}
-		for _, one := range run.Databases {
-			body.Databases = append(body.Databases, restoredDatabase{Name: one.Name, Failed: one.Failed, Detail: shortText(one.Detail)})
-		}
+		body.Databases = restoredDatabases(run)
 		s.writeJSON(w, r, http.StatusOK, body)
 		return
 	}

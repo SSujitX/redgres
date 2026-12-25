@@ -7,6 +7,7 @@ import {
   backupsNow,
   calmBackups,
   databaseList,
+  everythingRestored,
   keptCopy,
   keptDatabase,
   keptRedis,
@@ -899,4 +900,28 @@ it("does not ask for a file again that is on the server and only had no room", a
   press("Open it");
   expect(within(dialog()).queryByLabelText("File")).toBeNull();
   expect(dialog()).toHaveTextContent("is on the server already and does not have to be sent again.");
+});
+
+/* --------------------------------------- A server that came out of a file */
+
+it("shows a restore that root started with a file, which nobody can stop from here", async () => {
+  body.restore = { ...everythingRestored, running: true, ended_at: null, step: "databases", done: 4, total: 12, databases: [] };
+  await open();
+  const panel = screen.getByRole("region", { name: "What the server does now" });
+  expect(text(panel)).toContain("Restoring from a backup file");
+  expect(text(panel)).toContain("Restoring, 5 of 12 databases.");
+  expect(within(panel).queryByRole("button")).toBeNull();
+  body.restore = everythingRestored;
+  await settle(2_000);
+  expect(screen.getByText("12 databases came back from the backup file.")).toBeInTheDocument();
+});
+
+it.each([
+  [{ databases: everythingRestored.databases.map((one) => (one.name === "crm" ? { ...one, failed: "extension_missing" } : one)) }, "11 databases came back from the backup file.crm did not. Overview says why."],
+  [{ failed: "stopped" }, "The restore was stopped on the server.The window on the server says what became of it."],
+  [{ failed: "redis_failed" }, "The restore from the backup file did not work.The window on the server says what became of it."],
+])("says how a restore from a file ended (%#)", async (more, says) => {
+  body.restore = { ...everythingRestored, ...more };
+  await open();
+  expect(text(screen.getByRole("region", { name: "What happened last" }))).toContain(says);
 });
