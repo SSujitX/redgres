@@ -868,7 +868,7 @@ func (s *Server) cfFailure(r *http.Request, err error) *domainFailure {
 		return &domainFailure{status: http.StatusNotFound, code: CodeNotFound, message: "Cloudflare resource not found"}
 	}
 	if errors.Is(err, cloudflare.ErrTunnelNameInUse) {
-		return &domainFailure{status: http.StatusConflict, code: CodeConflict, message: "A Cloudflare tunnel with this hostname already exists"}
+		return &domainFailure{status: http.StatusConflict, code: CodeConflict, message: "Another server is still connected to this domain. Disconnect the domain there, or turn that server off, then try again."}
 	}
 	if errors.Is(err, cloudflare.ErrResourceExists) {
 		return &domainFailure{status: http.StatusConflict, code: CodeConflict, message: existingResourcesMessage}

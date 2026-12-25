@@ -5494,7 +5494,8 @@ describe("App session and login", () => {
     expect(dialog).toHaveTextContent("This deletes project_a and everything in it.");
     expect(dialog).toHaveTextContent("Open connections are closed.");
     expect(dialog).toHaveTextContent("Its user is removed too, unless it owns another database.");
-    expect(dialog).toHaveTextContent(/cannot be undone/i);
+    expect(dialog).toHaveTextContent(/For 30\sdays you can bring it back on the page Backups, without what was written since the last backup\./);
+    expect(dialog).not.toHaveTextContent(/cannot be undone/i);
     // The requirement is known before the dialog opens, not from a refusal.
     expect(details).toHaveTextContent("Needs a backup from the last 24 hours that passed its restore test, and a copy of it outside this server. A download counts.");
     expect(within(dialog).queryByRole("checkbox")).not.toBeInTheDocument();
