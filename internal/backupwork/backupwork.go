@@ -193,7 +193,7 @@ const (
 	ByTimer   By = "timer"
 	ByOwner   By = "owner"
 	ByFile    By = "file" // it came from a file; only the console says this
-	ByUnknown By = ""     // made before 1.5.0
+	ByUnknown By = ""     // made before 1.4.0
 )
 
 // Step is what a job does right now. The console has words for each.

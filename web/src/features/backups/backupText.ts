@@ -2,7 +2,7 @@ import type { Backup, BackupRun, Backups, Kept, Left, RestoredDatabase, RestoreR
 import { formatMinute } from "../../text/auditText";
 import { displayText } from "../../text/displayText";
 import { countOf } from "../../text/formatCount";
-import { duration, listOf, plainSize } from "../server/words";
+import { duration, listOf, plainSize, sinceThen } from "../server/words";
 
 const dayMs = 86_400_000;
 
@@ -47,6 +47,11 @@ export function sinceMs(at: string): number {
   return Date.now() - Date.parse(at);
 }
 
+/** A file can say any date. The clocks of two computers are never an hour apart. */
+export function isToCome(at: string): boolean {
+  return sinceMs(at) < -3_600_000;
+}
+
 /* -------------------------------------------------------------- Backups */
 
 export function contentsOf({ databases, redis }: Pick<Backup, "databases" | "redis">): string {
@@ -85,10 +90,11 @@ export function leftOutOf({ missing }: Backup): Backup["missing"] {
   return missing.filter(({ reason }) => reason !== "restore_failed");
 }
 
+/** The mark of a good test is for a test on this server. What a file says about itself nobody has checked. */
 export function testOf(backup: Backup): { text: string; mark: "good" | "bad" | "unknown" } {
   switch (backup.test) {
     case "passed":
-      return { text: "Passed", mark: "good" };
+      return backup.by === "file" ? { text: "Passed, says the file", mark: "unknown" } : { text: "Passed", mark: "good" };
     case "failed": {
       const names = notRestored(backup);
       return { text: names.length > 0 ? `Failed for ${countOf(names.length, "database")}` : "Failed", mark: "bad" };
@@ -103,6 +109,13 @@ export function testOf(backup: Backup): { text: string; mark: "good" | "bad" | "
 /** Whether it is known what is in it. The one that is being tested still belongs to root. */
 export function isKnown({ databases, redis, test }: Backup): boolean {
   return test !== "running" || databases.length > 0 || redis !== null;
+}
+
+/** "Today, 02:41 UTC, 11 hours ago", and what has to be known before it is chosen. */
+export function choiceOf({ made_at, by, server }: Backup, test: Backup["test"]): string {
+  const from = by !== "file" ? "" : server ? `from a file of ${displayText(server)}` : "from a file";
+  const note = test === "failed" ? "test failed" : test === "passed" ? "" : "not tested";
+  return [moment(made_at), isToCome(made_at) ? "" : sinceThen(made_at), from, note].filter(Boolean).join(", ");
 }
 
 /** The newest that this server made. */
@@ -283,7 +296,7 @@ type Thing = { words: string; name: string };
 
 /** The kinds of PostgreSQL that have more than one word. A name can be in capitals too. */
 const kinds =
-  /^(TABLE (?:DATA|ATTACH)|INDEX ATTACH|SEQUENCE (?:SET|OWNED BY)|MATERIALIZED VIEW(?: DATA)?|(?:FK|CHECK) CONSTRAINT|FOREIGN (?:DATA WRAPPER|TABLE)|USER MAPPING|PROCEDURAL LANGUAGE|OPERATOR (?:CLASS|FAMILY)|SHELL TYPE|ACCESS METHOD|TEXT SEARCH [A-Z]+|[A-Z]+) (.+)$/;
+  /^(EVENT TRIGGER|SECURITY LABEL|DEFAULT ACL|TABLE (?:DATA|ATTACH)|INDEX ATTACH|SEQUENCE (?:SET|OWNED BY)|MATERIALIZED VIEW(?: DATA)?|(?:FK|CHECK) CONSTRAINT|FOREIGN (?:DATA WRAPPER|TABLE)|USER MAPPING|PROCEDURAL LANGUAGE|OPERATOR (?:CLASS|FAMILY)|SHELL TYPE|ACCESS METHOD|TEXT SEARCH [A-Z]+|[A-Z]+) (.+)$/;
 
 /** What stands before the name of something that has rights or a comment, such as "TABLE ". */
 const objectWord = /^(?:(?:EVENT|FOREIGN DATA|FOREIGN|LARGE|MATERIALIZED|OPERATOR|TEXT SEARCH) )?[A-Z]+ /;
@@ -418,6 +431,8 @@ export function restoreReason(code: string, { detail = "", need_bytes = 0, free_
       };
     case "kept_missing":
       return { text: "It is gone already." };
+    case "differs":
+      return { text: "This server has that backup already, and the file holds something else. The one that is here stays." };
     case "postgres_unavailable":
       return { text: "PostgreSQL did not answer.", way: "logs" };
     case "interrupted":

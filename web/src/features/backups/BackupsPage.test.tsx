@@ -467,7 +467,7 @@ it("says what replacing means, and that it can be undone", async () => {
   await settle();
   choose("What", "database storefront");
   fireEvent.click(within(dialog()).getByRole("radio", { name: "In place of the present database" }));
-  expect(dialog()).toHaveTextContent("What was written in the last 11 hours is then only in the present database, which is kept as storefront_before_20261225.");
+  expect(text(dialog())).toContain("What was written since today, 02:41 UTC is then only in the present database, which is kept as storefront_before_20261225.");
   expect(dialog()).toHaveTextContent("This waits for the backup that is running.");
   type("Your Redgres password", "owner pw");
   await confirm("Replace database");
@@ -500,6 +500,43 @@ it("makes a database here that comes from another server, and does not call it d
   type("Your Redgres password", "owner pw");
   await confirm("Restore database");
   expect(sent[0].body).toMatchObject({ database: "tours", way: "back" });
+});
+
+/** Its date, its server and its test are what the file says. */
+const byFile = (made_at: string) => backup(9, made_at, { by: "file", server: "", until: ago(-60 * 24 * 7), file_bytes: null });
+
+it.each([
+  ["a minute newer", () => new Date(Date.parse(backups[0].made_at) + 60_000).toISOString(), "Today, 02:42 UTC, 11 hours ago, from a file", "today, 02:42 UTC"],
+  ["from the future", () => "2999-01-01T00:00:00Z", "1 Jan 2999, 00:00 UTC, from a file", "the backup"],
+])("never chooses a backup from a file by itself when there is an own one, and names it: %s", async (_, madeAt, words, since) => {
+  body.backups = [byFile(madeAt()), ...backups];
+  await open();
+  press("Restore from the backup of today, 02:41 UTC");
+  await settle();
+  choose("What", "database storefront");
+  expect(within(dialog()).getByLabelText("From")).toHaveValue(backups[0].id);
+  expect(dialog()).not.toHaveTextContent("comes from a file");
+  const own = within(dialog()).getAllByRole("option").map(text);
+  expect(own).toContain("Today, 02:41 UTC, 11 hours ago");
+  expect(own).toContain(words);
+  choose("From", byFile(madeAt()).id);
+  expect(dialog()).toHaveTextContent("This backup comes from a file and not from this server. Restore it only when you know who made it.");
+  fireEvent.click(within(dialog()).getByRole("radio", { name: "In place of the present database" }));
+  expect(text(dialog())).toContain(`What was written since ${since} is then only in the present database`);
+});
+
+it("does not say that a backup from a file is good, and takes it when nothing else has the database", async () => {
+  const other = { ...byFile(ago(60 * 24 * 9)), databases: [{ name: "tours", size_bytes: 1024, test: "passed" as const, restore: "" }] };
+  body.backups = [...backups, other];
+  await open();
+  const row = within(screen.getByRole("list", { name: "Backups on this server" })).getAllByRole("listitem").at(-1) as HTMLElement;
+  expect(text(row)).toContain("Restore test Passed, says the file");
+  expect(row.querySelector(".status-ok")).toBeNull();
+  press("Restore from the backup of today, 02:41 UTC");
+  await settle();
+  choose("What", "database tours");
+  expect(within(dialog()).getByLabelText("From")).toHaveValue(other.id);
+  expect(dialog()).toHaveTextContent("comes from a file");
 });
 
 it("restores the keys of Redis as a whole", async () => {
@@ -1022,6 +1059,7 @@ it.each([
   ["damaged", "The file is not complete, or it was changed. Download it again."],
   ["no_space", "There is not enough room: 3 GB are needed, 1 GB is free."],
   ["newer", "A newer version of Redgres made this file. Update this one first."],
+  ["differs", "This server has that backup already, and the file holds something else. The one that is here stays."],
 ])("says why a file was not opened: %s", async (failed, words) => {
   body.file = { id, name: file.name, size_bytes: 20, received_bytes: 20, state: "failed", done_bytes: 0, failed, need_bytes: 3 * 1024 ** 3, free_bytes: 1024 ** 3 };
   await open();

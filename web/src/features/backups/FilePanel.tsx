@@ -127,6 +127,7 @@ function whyNot({ failed, need_bytes, free_bytes }: BackupFile): Reason {
     case "damaged":
       return { text: "The file is not complete, or it was changed. Download it again." };
     case "no_space":
+    case "differs":
       return restoreReason(failed, { need_bytes, free_bytes });
     case "newer":
       return { text: "A newer version of Redgres made this file. Update this one first.", way: "updates" };

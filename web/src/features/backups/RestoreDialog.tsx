@@ -2,10 +2,9 @@ import { useId, useMemo, useRef, useState, type ReactNode, type RefObject } from
 import { restoreBackup, type Accepted, type Backup, type Backups, type RestoreRequest, type RestoreWay } from "../../api/backups";
 import Choice from "../../components/Choice";
 import { displayText } from "../../text/displayText";
-import { duration, sinceThen } from "../server/words";
 import BackupDialog from "./BackupDialog";
 import { Name, WayButton, type Go } from "./BackupParts";
-import { freeName, isForeign, lastOwn, moment, momentIn, restoreReason, roomText, sentence, sinceMs, versionReason, whyMissing, type Reason } from "./backupText";
+import { choiceOf, freeName, isForeign, isToCome, lastOwn, momentIn, restoreReason, roomText, sentence, versionReason, whyMissing, type Reason } from "./backupText";
 import { runs } from "./useBackups";
 import { usePresent } from "./usePresent";
 
@@ -35,9 +34,11 @@ function holds(backup: Backup, subject: string): boolean {
   return subject === redis ? backup.redis !== null : backup.databases.some(({ name }) => keyOf(name) === subject);
 }
 
-/** The newest that is good for it, or else the newest that has it. */
+/** The newest that is good for it, or else the newest that has it. One from a file only when this server made none with it. */
 function bestFor(backups: Backup[], subject: string): Backup | undefined {
-  const having = backups.filter((backup) => holds(backup, subject));
+  const all = backups.filter((backup) => holds(backup, subject));
+  const own = all.filter(({ by }) => by !== "file");
+  const having = own.length > 0 ? own : all;
   const good = having.find((backup) => backup.databases.some(({ name, test, restore }) => keyOf(name) === subject && test === "passed" && restore === ""));
   return good ?? having[0];
 }
@@ -161,7 +162,7 @@ export default function RestoreDialog({ now, start, csrf, go, onStarted, onStopB
                 <select id={`${id}-from`} value={backupId} disabled={submitting} onChange={(event) => chooseBackup(event.target.value)}>
                   {choices.map((one) => (
                     <option key={one.id} value={one.id}>
-                      {fromText(one, subject)}
+                      {choiceOf(one, one.databases.find(({ name }) => keyOf(name) === subject)?.test ?? "passed")}
                     </option>
                   ))}
                 </select>
@@ -170,6 +171,7 @@ export default function RestoreDialog({ now, start, csrf, go, onStarted, onStopB
           </div>
           {refused || !chosen || !backup ? null : (
             <>
+              {backup.by === "file" ? <p>This backup comes from a file and not from this server. Restore it only when you know who made it.</p> : null}
               {subject === redis ? (
                 <p>
                   All keys of all projects go back to {at}, and Redis is away for some seconds. Users and passwords stay as they are.
@@ -186,7 +188,7 @@ export default function RestoreDialog({ now, start, csrf, go, onStarted, onStopB
                   way={way}
                   copy={<Name value={freeName(chosen.name, "from", backup.made_at, taken)} />}
                   before={<Name value={freeName(chosen.name, "before", new Date().toISOString(), taken)} />}
-                  since={duration(sinceMs(backup.made_at))}
+                  since={isToCome(backup.made_at) ? "the backup" : at}
                   onChoose={setChosenWay}
                 />
               )}
@@ -229,7 +231,7 @@ type WaysProps = {
   submitting: boolean;
   copy: ReactNode;
   before: ReactNode;
-  /** How long ago the backup was made. */
+  /** When the backup was made. */
   since: string;
   onChoose: (way: RestoreWay) => void;
 };
@@ -254,8 +256,8 @@ function Ways({ way, submitting, copy, before, since, onChoose }: WaysProps) {
         title="In place of the present database"
         about={
           <>
-            Your application gets the state of the backup and is away for some seconds. What was written in the last {since} is then only
-            in the present database, which is kept as {before}.
+            Your application gets the state of the backup and is away for some seconds. What was written since {since} is then only in the
+            present database, which is kept as {before}.
           </>
         }
         checked={way === "replace"}
@@ -263,12 +265,4 @@ function Ways({ way, submitting, copy, before, since, onChoose }: WaysProps) {
       />
     </fieldset>
   );
-}
-
-/** "Today, 02:41 UTC, 11 hours ago", and what is wrong with it. */
-function fromText(backup: Backup, subject: string): string {
-  const database = backup.databases.find(({ name }) => keyOf(name) === subject);
-  const test = database?.test ?? "passed";
-  const note = test === "failed" ? "test failed" : test === "passed" ? "" : "not tested";
-  return [moment(backup.made_at), sinceThen(backup.made_at), backup.server ? `from ${displayText(backup.server)}` : "", note].filter(Boolean).join(", ");
 }

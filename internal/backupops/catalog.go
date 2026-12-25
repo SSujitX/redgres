@@ -84,7 +84,7 @@ func openCatalog(dir string, owner *account) (_ *catalog, err error) {
 	return c, nil
 }
 
-// openRunLock opens the lock that a job of version 1.4 takes, which does not know the
+// openRunLock opens the lock that a job of version 1.3 takes, which does not know the
 // one of lockJobs. During an update or a rollback both versions can be started. A file
 // of the application user in its place could be held for ever, so it goes.
 func openRunLock(root *os.Root) (*os.File, error) {

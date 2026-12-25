@@ -22,7 +22,7 @@ type OpenFileDialogProps = {
 };
 
 /** After these the server has no use for what it has of the file. */
-export const useless = ["not_a_backup", "damaged", "newer"];
+export const useless = ["not_a_backup", "damaged", "newer", "differs"];
 
 /** All of it is on the server and can be opened, also when that did not work before. */
 export function isHere({ state, failed }: BackupFile): boolean {
