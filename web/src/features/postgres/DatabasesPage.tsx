@@ -26,8 +26,8 @@ import NameText from "../../components/NameText";
 import UrlReachNote from "../../components/UrlReachNote";
 import { useInspectorFocus } from "../../components/useInspectorFocus";
 import type { SectionId, SettingsPart, UpdatesPart } from "../../nav";
-import { keptWords, takenToday } from "../backups/backupText";
-import { dropRefusal } from "../backups/dropRefusal";
+import { isForeign, keptWords, takenWith } from "../backups/backupText";
+import { dropRefusal, type DropRefusal } from "../backups/dropRefusal";
 import RestoreDialog, { type RestoreStart } from "../backups/RestoreDialog";
 import { useBackupsBeside } from "../backups/useBackupsBeside";
 import CredentialTicket, { type ShownCredential } from "../redis/CredentialTicket";
@@ -214,8 +214,9 @@ export default function DatabasesPage({
   const [dropError, setDropError] = useState("");
   const [dropping, setDropping] = useState(false);
   /** Why the backup of the database forbids to delete it. */
-  const [dropRefused, setDropRefused] = useState("");
-  const [haveFile, setHaveFile] = useState(false);
+  const [dropRefused, setDropRefused] = useState<DropRefusal | null>(null);
+  /** The backup of which the owner says that he has the file. */
+  const [ownFile, setOwnFile] = useState("");
   const { backups, read: readBackups } = useBackupsBeside();
   /** What the dialog for a restore starts with. */
   const [restoreFrom, setRestoreFrom] = useState<RestoreStart | null>(null);
@@ -326,8 +327,8 @@ export default function DatabasesPage({
     setDropOpen(false);
     setDropConfirmation("");
     setDropPassword("");
-    setDropRefused("");
-    setHaveFile(false);
+    setDropRefused(null);
+    setOwnFile("");
   }
 
   function clearTicket() {
@@ -991,7 +992,7 @@ export default function DatabasesPage({
     dropAbort.current = controller;
     setDropping(true);
     setDropError("");
-    setDropRefused("");
+    setDropRefused(null);
     try {
       const result = await dropPostgresDatabase(db, databaseConfirmation, ownerPassword, haveFile, csrf, {
         signal: controller.signal,
@@ -999,9 +1000,11 @@ export default function DatabasesPage({
       if (controller.signal.aborted) {
         return;
       }
-      const refusal = result.status === 200 ? "" : dropRefusal(result.body.error?.message ?? "", fileAt !== "" && !haveFile);
+      const refusal = result.status === 200 ? null : dropRefusal(result.body.error, isForeign(db, backups?.backups ?? []));
       if (refusal) {
         setDropRefused(refusal);
+        // The server knows a newer backup than this page, or another download.
+        readBackups();
         return;
       }
       if (result.status === 401) {
@@ -1074,7 +1077,9 @@ export default function DatabasesPage({
   /** The name of what a restore left behind says where it came from, but not that no application uses it. */
   const keptAs = new Map((backups?.kept ?? []).map((one) => [one.name, keptWords(one)]));
   const showRestore = !loadingDetails && details !== null && backups?.problem === "" && !keptAs.has(selected ?? "");
-  const fileAt = backups ? takenToday(backups) : "";
+  /** The backup whose file the owner may have, which is enough to delete the database. */
+  const fileOf = dropRefused?.fileOf || ((backups && takenWith(selected ?? "", backups)?.id) ?? "");
+  const haveFile = fileOf !== "" && ownFile === fileOf;
   const deleted = backups?.problem === "" ? backups.deleted : [];
   const connectionCopyDisabled = !showReveal || rotating || creating || duplicating || truncating || dropping;
   const mutationBusy = creating || revealing || rotating || duplicating || truncating || dropping || ticket !== null;
@@ -1254,10 +1259,11 @@ export default function DatabasesPage({
           error={dropError}
           submitting={dropping}
           returnFocusRef={openerRef}
-          fileAt={fileAt}
+          asksForFile={fileOf !== ""}
+          fileAt={backups?.backups.find(({ id }) => id === fileOf)?.made_at ?? ""}
           haveFile={haveFile}
           refusal={dropRefused}
-          onHaveFileChange={setHaveFile}
+          onHaveFileChange={(have) => setOwnFile(have ? fileOf : "")}
           onOpenBackups={() => onNavigate("backups")}
           onConfirmationChange={setDropConfirmation}
           onPasswordChange={setDropPassword}
@@ -1439,7 +1445,17 @@ export default function DatabasesPage({
                             }
                           />
                         ) : null}
-                        {showDrop ? (
+                        {showDrop && keptAs.has(selected) ? (
+                          <div className="danger-zone-row">
+                            <div>
+                              <h4>Delete this database</h4>
+                              <p>A restore left it behind. It is deleted on the page Backups, under Kept from a restore.</p>
+                            </div>
+                            <button type="button" className="text-button" onClick={() => onNavigate("backups")}>
+                              Open Backups
+                            </button>
+                          </div>
+                        ) : showDrop ? (
                           <DangerRow
                             title="Delete this database"
                             text="The database and all its data are gone. Needs a backup from the last 24 hours that passed its restore test, and a copy of it outside this server. A download counts."

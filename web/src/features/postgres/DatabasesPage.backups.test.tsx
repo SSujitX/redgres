@@ -7,19 +7,19 @@ const base = "/api/v1/postgres/databases";
 const go = { onNavigate: vi.fn(), onOpenUpdates: vi.fn(), onSelectArticle: vi.fn() };
 let known: object | null;
 let sent: { url: string; body: unknown }[];
-let refusal: string;
+let refusal: { message: string; fields?: Record<string, string> } | null;
 
 beforeEach(() => {
   vi.useFakeTimers({ now: new Date(backupsNow), toFake: ["Date"] });
   known = calmBackups;
   sent = [];
-  refusal = "";
+  refusal = null;
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (init?.method === "POST" || init?.method === "DELETE") {
       sent.push({ url, body: JSON.parse(String(init.body)) });
       return refusal
-        ? Response.json({ error: { code: "conflict", message: refusal } }, { status: 409 })
+        ? Response.json({ error: { code: "forbidden", ...refusal } }, { status: 403 })
         : Response.json({ id: "7".repeat(32) }, { status: url.endsWith("/restore") ? 202 : 200 });
     }
     if (url === "/api/v1/backups") {
@@ -29,7 +29,7 @@ beforeEach(() => {
       return Response.json({ switches: [{ name: "postgres_drop", allowed: true, set_by: "console" }] });
     }
     if (url === base) {
-      return Response.json({ databases: [...databaseList, { name: keptDatabase.name, owner: "storefront_user" }, { name: keptCopy.name, owner: "crm_user" }], truncated: false });
+      return Response.json({ databases: [...databaseList, { name: "metrics", owner: "ops" }, { name: keptDatabase.name, owner: "storefront_user" }, { name: keptCopy.name, owner: "crm_user" }], truncated: false });
     }
     if (url.endsWith("/connection")) {
       return Response.json({ saved_credential: { status: "absent" } });
@@ -108,30 +108,94 @@ it("does not speak of backups when it knows nothing about them", async () => {
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-it("takes the word of the owner for a file from today", async () => {
-  known = { ...calmBackups, downloaded: { backup_id: backups[0].id, at: "2026-12-25T14:05:00Z" } };
-  refusal = "Off-host copy is incomplete.";
+const notDownloaded = { message: "Off-host copy is incomplete. Download the newest backup on the page Backups, and then confirm that you have the file.", fields: { reason: "not_downloaded", backup_id: backups[0].id } };
+const confirmFile = { message: "Off-host copy is incomplete. The newest backup was downloaded. Confirm that you have the file.", fields: { reason: "confirm_file", backup_id: backups[0].id } };
+const remove = (dialog: HTMLElement) => fireEvent.click(within(dialog).getByRole("button", { name: "Delete database" }));
+
+it("takes the word of the owner for the file of the newest backup, also after midnight", async () => {
+  known = { ...calmBackups, downloaded: { backup_id: backups[0].id, at: "2026-12-24T23:58:00Z" } };
   const dialog = await askToDelete("storefront");
   const have = await within(dialog).findByRole("checkbox");
-  expect(text(have.closest("label") as HTMLElement)).toMatch(/^I have the file from today, \d\d:\d\d UTC$/);
-  fireEvent.click(within(dialog).getByRole("button", { name: "Delete database" }));
-  expect(await within(dialog).findByRole("alert")).toHaveTextContent("The last backup has not left this server yet. Say below that you have its file.");
-  expect(sent[0].body).not.toHaveProperty("have_file");
-  refusal = "";
+  expect(text(have.closest("label") as HTMLElement)).toBe("I have the file from today, 02:41 UTC");
+  expect(have).not.toBeChecked();
   fireEvent.click(have);
-  fireEvent.change(within(dialog).getByLabelText("Your Redgres password"), { target: { value: "owner pw" } });
-  fireEvent.click(within(dialog).getByRole("button", { name: "Delete database" }));
-  await waitFor(() => expect(sent).toHaveLength(2));
-  expect(sent[1].body).toMatchObject({ have_file: true });
+  remove(dialog);
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0].body).toMatchObject({ have_file: true });
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
 
-it("does not offer that for a file from another day, and leads to the backups when they are the reason", async () => {
-  refusal = "Off-host copy is incomplete.";
+it("asks for that word when the server knows of a download that this page has missed", async () => {
   const dialog = await askToDelete("storefront");
   expect(within(dialog).queryByRole("checkbox")).toBeNull();
-  fireEvent.click(within(dialog).getByRole("button", { name: "Delete database" }));
+  refusal = confirmFile;
+  remove(dialog);
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent(/^The last backup was downloaded\. Say below that you have its file\.$/);
+  expect(sent[0].body).not.toHaveProperty("have_file");
+  refusal = null;
+  fireEvent.click(within(dialog).getByRole("checkbox", { name: /^I have the file from today/ }));
+  remove(dialog);
+  await waitFor(() => expect(sent).toHaveLength(2));
+  expect(sent[1].body).toMatchObject({ have_file: true });
+});
+
+it("leads to the backups when the file has to be downloaded first, and takes no old word for a new backup", async () => {
+  known = { ...calmBackups, downloaded: { backup_id: backups[0].id, at: "2026-12-25T09:00:00Z" } };
+  const dialog = await askToDelete("storefront");
+  fireEvent.click(await within(dialog).findByRole("checkbox"));
+  // Another backup was made meanwhile, and nobody has downloaded it.
+  known = { ...calmBackups, backups: [{ ...backups[0], id: "b".repeat(32), made_at: "2026-12-25T14:00:00Z" }, ...backups], downloaded: { backup_id: backups[0].id, at: "2026-12-25T09:00:00Z" } };
+  refusal = notDownloaded;
+  remove(dialog);
   expect(await within(dialog).findByRole("alert")).toHaveTextContent("The last backup has not left this server yet. Download it first.");
+  await waitFor(() => expect(within(dialog).queryByRole("checkbox")).toBeNull());
   fireEvent.click(within(dialog).getByRole("button", { name: "Backups" }));
+  expect(go.onNavigate).toHaveBeenCalledExactlyOnceWith("backups");
+});
+
+const withMetrics = [{ ...backups[0], outside: [{ kind: "database", name: "metrics" }] }, ...backups.slice(1)];
+
+it("does not send the owner in a circle for a database that no download holds", async () => {
+  known = { ...calmBackups, backups: withMetrics, downloaded: { backup_id: backups[0].id, at: "2026-12-25T09:00:00Z" } };
+  refusal = notDownloaded;
+  const dialog = await askToDelete("metrics");
+  expect(within(dialog).queryByRole("checkbox")).toBeNull();
+  remove(dialog);
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent(/^This database was made without Redgres, so no download has it\. Delete it on the server itself\.$/);
+});
+
+it("says why a refusal without a reason of its own forbids it", async () => {
+  refusal = { message: "Backup is older than 24 hours." };
+  const dialog = await askToDelete("storefront");
+  remove(dialog);
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent("The last backup is older than 24 hours. Make a new one first. Backups");
+});
+
+it.each<[string, object[], string]>([
+  ["it was made without Redgres", withMetrics, "This database was not made with Redgres, so Redgres does not restore it."],
+  ["it could not be saved", [{ ...backups[0], missing: [{ name: "metrics", reason: "no_connections" }] }], "There is no backup of this database. It accepts no connections. Open the logs"],
+  ["it is new", backups, "There is no backup of this database yet. The next one runs tonight."],
+])("says why a database cannot be restored when %s", async (_, list, words) => {
+  known = { ...calmBackups, backups: list };
+  const details = await open("metrics");
+  fireEvent.click(await within(details).findByRole("button", { name: "Restore from a backup" }));
+  const dialog = await screen.findByRole("dialog", { name: "Restore from a backup" });
+  expect(text(within(dialog).getByText(new RegExp(words.slice(0, 30))))).toBe(words);
+  expect(within(dialog).queryByLabelText("Your Redgres password")).toBeNull();
+});
+
+it("restores nothing while PostgreSQL does not answer", async () => {
+  known = { ...calmBackups, postgres: null, room: null };
+  const details = await open("storefront");
+  fireEvent.click(await within(details).findByRole("button", { name: "Restore from a backup" }));
+  expect(await screen.findByRole("dialog", { name: "Restore from a backup" })).toHaveTextContent("PostgreSQL does not answer, so no database can be restored right now.");
+});
+
+it("leads to the page of the backups for what a restore left behind, in place of a button that is refused", async () => {
+  known = { ...calmBackups, kept: [keptDatabase] };
+  const details = await open(keptDatabase.name);
+  await within(details).findByText("It is deleted on the page Backups, under Kept from a restore.", { exact: false });
+  expect(within(details).queryByRole("button", { name: "Delete database" })).toBeNull();
+  fireEvent.click(within(details).getByRole("button", { name: "Open Backups" }));
   expect(go.onNavigate).toHaveBeenCalledExactlyOnceWith("backups");
 });
