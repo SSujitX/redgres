@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -30,12 +31,16 @@ const (
 	// The kinds of backupwork.Saved.
 	savedPostgres = "postgres"
 	savedRedis    = "redis"
+
+	// maxDescribed is what one database may take in the inventory without the names of
+	// its tables. All of them share the room that a reader allows.
+	maxDescribed = 1 << 20
 )
 
 // describer is a source that has something to say in the inventory. It is asked
 // after everything was captured.
 type describer interface {
-	describe(in *backupwork.Inventory)
+	describe(in *backupwork.Inventory) error
 }
 
 // rightsOf is SQL for the rights in an access list, without roles that do not exist
@@ -118,12 +123,15 @@ SELECT json_build_object(
      JOIN role g ON g.oid = m.roleid AND g.ours)) ORDER BY o.oid), '[]') FROM role o WHERE o.ours),
  'outside', (SELECT COALESCE(json_agg(rolname ORDER BY oid), '[]') FROM role WHERE NOT ours));`
 
-// nameOutside notes a database that somebody made without Redgres. The vault is
+// madeByHand are the databases that somebody made without Redgres. The vault is
 // Redgres itself, and the postgres database of a new cluster has nothing in it.
-func (p *postgresSource) nameOutside(database clusterDatabase, counts string) {
-	if !database.Shared && database.Name != vaultDatabase && (database.Name != "postgres" || counts != "") {
-		p.outside = append(p.outside, backupwork.Outside{Kind: "database", Name: database.Name})
+func (p *postgresSource) madeByHand() (list []backupwork.Outside) {
+	for _, database := range slices.Concat(p.cluster.Skipped, p.cluster.Databases) {
+		if !database.Shared && database.Name != vaultDatabase && (database.Name != "postgres" || p.dumped[database.Name].rowCounts != "") {
+			list = append(list, backupwork.Outside{Kind: "database", Name: database.Name})
+		}
 	}
+	return list
 }
 
 // describeDatabase asks the open session of a dump about its database. The answer is
@@ -205,16 +213,20 @@ WHERE n.nspname = 'public' AND c.relname = '` + table.name + `' AND c.relkind = 
 	return nil
 }
 
-func (p *postgresSource) describe(in *backupwork.Inventory) {
+func (p *postgresSource) describe(in *backupwork.Inventory) error {
+	if p.rolesErr != nil {
+		return fmt.Errorf("read the roles: %w", p.rolesErr)
+	}
 	in.PostgreSQL = p.cluster.Version
 	in.Databases, in.Roles = p.databases, p.roles
-	in.Outside = append(in.Outside, p.outside...)
+	in.Outside = slices.Concat(in.Outside, p.madeByHand(), p.outside)
 	in.Vault = append(in.Vault, p.vault...)
 	key, err := vaultFingerprint(p.vaultKey)
 	if err != nil {
 		p.logf("the key of the saved passwords cannot be read: %v", err)
 	}
 	in.VaultKey = key
+	return nil
 }
 
 // vaultFingerprint is empty on an installation without the key.
@@ -242,9 +254,10 @@ func vaultFingerprint(path string) (string, error) {
 	return secrets.VaultKeyFingerprint(secrets.DeriveVaultKey(secret)), nil
 }
 
-func (r *redisSource) describe(in *backupwork.Inventory) {
+func (r *redisSource) describe(in *backupwork.Inventory) error {
 	in.Redis = r.version
 	in.RedisData = backupwork.RedisData{Keys: r.snapshot.MaxKeys, Users: len(r.users()), UsedBytes: r.memory}
+	return nil
 }
 
 // users are the names of all ACL users except default.
@@ -312,7 +325,9 @@ func (r *runner) inventory(set *backupSet) ([]byte, error) {
 	var redisUsers []string
 	for _, src := range r.sources {
 		if d, ok := src.(describer); ok {
-			d.describe(&in)
+			if err := d.describe(&in); err != nil {
+				return nil, err
+			}
 		}
 		if redis, ok := src.(*redisSource); ok {
 			redisUsers = redis.users()
@@ -326,17 +341,15 @@ func (r *runner) inventory(set *backupSet) ([]byte, error) {
 	if err == nil {
 		_, err = backupwork.ReadInventory(bytes.NewReader(raw))
 	}
-	if err != nil {
-		return nil, fmt.Errorf("inventory: %w", err)
-	}
-	return raw, nil
+	return raw, err
 }
 
 // soundInventory leaves out what a reader would refuse. One project, or one row of
 // the vault, must not take the inventory away from all others.
 func soundInventory(in *backupwork.Inventory, redisUsers []string, logf func(string, ...any)) {
+	const notDescribed = "the %s %q cannot be described and is named as made without Redgres"
 	outside := func(kind, name string) {
-		logf("the %s %q cannot be described and is named as made without Redgres", kind, name)
+		logf(notDescribed, kind, name)
 		in.Outside = append(in.Outside, backupwork.Outside{Kind: kind, Name: name})
 	}
 	alone := func(role backupwork.Role) backupwork.Role {
@@ -355,24 +368,17 @@ func soundInventory(in *backupwork.Inventory, redisUsers []string, logf func(str
 	for i := range in.Roles {
 		in.Roles[i].MemberOf = slices.DeleteFunc(in.Roles[i].MemberOf, func(m backupwork.Member) bool { return roles[m.Role].Name == "" })
 	}
-	withoutTables := func(database *backupwork.Database) {
-		logf("the inventory would be too large, so the %d tables of %q are not in it", len(database.Tables), database.Name)
-		database.Tables = nil
-	}
-	fits := func(database backupwork.Database) bool {
-		owner, ok := roles[database.Owner]
-		return ok && readable(backupwork.Inventory{Roles: []backupwork.Role{owner}, Databases: []backupwork.Database{database}})
-	}
+	const withoutTables = "the inventory would be too large, so the tables of %q are not in it"
 	var databases []backupwork.Database
 	for _, database := range in.Databases {
-		tables := database.Tables
-		database.Tables = nil
-		if !fits(database) {
+		owner, owned := roles[database.Owner]
+		if !owned || !describable(&database, owner, logf) {
 			outside("database", database.Name)
 			continue
 		}
-		if database.Tables = tables; !fits(database) {
-			withoutTables(&database)
+		if !readable(backupwork.Inventory{Roles: []backupwork.Role{owner}, Databases: []backupwork.Database{database}}) {
+			logf(withoutTables, database.Name)
+			database.Tables = nil
 		}
 		databases = append(databases, database)
 	}
@@ -389,16 +395,73 @@ func soundInventory(in *backupwork.Inventory, redisUsers []string, logf func(str
 		return
 	}
 	// Only the sum is too large now. The names of the tables are most of it.
-	bySize := make([]int, len(in.Databases))
-	for i := range bySize {
-		bySize[i] = i
+	for _, name := range shrink(in, func(database *backupwork.Database) bool { database.Tables = nil; return true }) {
+		logf(withoutTables, name)
 	}
-	slices.SortStableFunc(bySize, func(a, b int) int { return cmp.Compare(len(in.Databases[b].Tables), len(in.Databases[a].Tables)) })
-	for _, i := range bySize {
-		if withoutTables(&in.Databases[i]); readable(*in) {
-			return
+	if readable(*in) {
+		return
+	}
+	for _, name := range shrink(in, func(*backupwork.Database) bool { return false }) {
+		logf(notDescribed, "database", name)
+	}
+}
+
+// describable reports whether a reader takes the database, apart from its tables. A
+// project can make any number of rights, so they go when they take too much.
+func describable(database *backupwork.Database, owner backupwork.Role, logf func(string, ...any)) bool {
+	small := func() bool {
+		slim := *database
+		slim.Tables = nil
+		return jsonSize(slim) <= maxDescribed && readable(backupwork.Inventory{Roles: []backupwork.Role{owner}, Databases: []backupwork.Database{slim}})
+	}
+	if small() {
+		return true
+	}
+	for i := range database.Extensions {
+		database.Extensions[i].Grants = nil
+	}
+	if small() {
+		logf("the rights on extensions in %q are too many and not in the inventory", database.Name)
+		return true
+	}
+	database.Defaults = nil
+	if small() {
+		logf("the rights on extensions and the default rights in %q are too many and not in the inventory", database.Name)
+		return true
+	}
+	return false
+}
+
+// shrink applies change to as few databases as it takes until the inventory can be
+// read, the largest first, and returns their names. One for which change returns false
+// is only named as outside.
+func shrink(in *backupwork.Inventory, change func(*backupwork.Database) bool) []string {
+	all, outside := in.Databases, slices.Clip(in.Outside)
+	sizes, names := map[string]int{}, []string{}
+	for _, database := range all {
+		sizes[database.Name] = jsonSize(database)
+		names = append(names, database.Name)
+	}
+	slices.SortStableFunc(names, func(a, b string) int { return cmp.Compare(sizes[b], sizes[a]) })
+	enough := func(n int) bool {
+		in.Databases, in.Outside = []backupwork.Database{}, outside
+		for _, database := range all {
+			if !slices.Contains(names[:n], database.Name) || change(&database) {
+				in.Databases = append(in.Databases, database)
+			} else {
+				in.Outside = append(in.Outside, backupwork.Outside{Kind: "database", Name: database.Name})
+			}
 		}
+		return readable(*in)
 	}
+	n := sort.Search(len(names), enough)
+	enough(n)
+	return names[:n]
+}
+
+func jsonSize(value any) int {
+	raw, _ := json.Marshal(value)
+	return len(raw)
 }
 
 func readable(in backupwork.Inventory) bool {

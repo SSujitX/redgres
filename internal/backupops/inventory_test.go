@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -18,10 +19,11 @@ import (
 )
 
 // describe makes the fake one tell the same as PostgreSQL would.
-func (f *fakeSource) describe(in *backupwork.Inventory) {
+func (f *fakeSource) describe(in *backupwork.Inventory) error {
 	if f.onDescribe != nil {
 		f.onDescribe(in)
 	}
+	return nil
 }
 
 func aProject(name, file string) backupwork.Database {
@@ -121,12 +123,12 @@ func TestOneProjectCannotSpoilTheInventoryOfTheOthers(t *testing.T) {
 
 func TestATooLargeInventoryLosesTheTablesOfTheLargest(t *testing.T) {
 	in := backupwork.Inventory{}
-	for i, tables := range []int{1, 300_000, 150_000, 120_000} { // the second is too large alone, the others together
+	for i, tables := range []int{1, 30_000, 15_000, 14_000} { // the second is too large alone, the others together
 		name := fmt.Sprintf("d%d", i)
 		database := aProject(name, fmt.Sprintf("postgres-%04d.dump", i+1))
 		database.Tables = map[string]int64{}
 		for n := range tables {
-			database.Tables[fmt.Sprintf("public.%0120d", n)] = 1
+			database.Tables[fmt.Sprintf("public.%01200d", n)] = 1
 		}
 		in.Databases = append(in.Databases, database)
 		in.Roles = append(in.Roles, backupwork.Role{Name: database.Owner})
@@ -136,39 +138,124 @@ func TestATooLargeInventoryLosesTheTablesOfTheLargest(t *testing.T) {
 	for _, database := range in.Databases {
 		left = append(left, len(database.Tables))
 	}
-	if !readable(in) || !slices.Equal(left, []int{1, 0, 0, 120_000}) || in.Databases[1].Tables != nil {
+	if !readable(in) || !slices.Equal(left, []int{1, 0, 0, 14_000}) || in.Databases[1].Tables != nil {
 		t.Fatalf("tables left: %v, readable %v", left, readable(in))
 	}
 }
 
-func TestOnlyDatabasesMadeByHandAreOutside(t *testing.T) {
-	p := &postgresSource{}
-	p.nameOutside(clusterDatabase{Name: "shop", Shared: true}, "public.t|1\n")
-	p.nameOutside(clusterDatabase{Name: vaultDatabase}, "public.project_credentials|1\n")
-	p.nameOutside(clusterDatabase{Name: "postgres"}, "")
-	if len(p.outside) != 0 {
-		t.Fatalf("outside = %+v", p.outside)
+// A project that gives rights on objects of an extension without end must not stop the
+// backups of the whole server.
+func TestAFloodOfRightsCostsOnlyWhoMadeIt(t *testing.T) {
+	flood := aProject("evil", "postgres-0002.dump")
+	flood.Extensions = []backupwork.Extension{{Name: "hstore", Schema: "public", Version: "1.8"}, {Name: "citext", Schema: "public", Version: "1.6"}}
+	for i := range 9700 {
+		flood.Extensions[0].Grants = append(flood.Extensions[0].Grants, backupwork.ObjectGrant{
+			Kind: "FUNCTION", Name: fmt.Sprintf("public.f%d(%s)", i, strings.Repeat("text, ", 550)), Grant: backupwork.Grant{To: "redgres_admin", Right: "EXECUTE"},
+		})
 	}
-	p.nameOutside(clusterDatabase{Name: "postgres"}, "public.t|0\n")
-	p.nameOutside(clusterDatabase{Name: "legacy"}, "")
-	if want := []backupwork.Outside{{Kind: "database", Name: "postgres"}, {Kind: "database", Name: "legacy"}}; !slices.Equal(p.outside, want) {
-		t.Fatalf("outside = %+v", p.outside)
+	flood.Tables = map[string]int64{"public.t": 1}
+	r := testRunner(t, &fakeSource{onDescribe: func(in *backupwork.Inventory) {
+		app := aProject("app", "postgres-0001.dump")
+		app.Tables = map[string]int64{}
+		for i := range 10000 {
+			app.Tables[fmt.Sprintf("public.%0100d", i)] = 1
+		}
+		in.Databases = []backupwork.Database{app, flood}
+		in.Roles = []backupwork.Role{{Name: "app_app"}, {Name: "app_evil"}}
+	}})
+	in := readInventory(t, r, mustRun(t, r).BackupSetID)
+	if len(in.Databases) != 2 || len(in.Databases[0].Tables) != 10000 || len(in.Databases[1].Tables) != 1 {
+		t.Fatalf("%d databases, outside %+v", len(in.Databases), in.Outside)
+	}
+	if left := in.Databases[1].Extensions; len(left) != 2 || left[0].Name != "hstore" || left[0].Grants != nil {
+		t.Errorf("extensions = %+v", left)
+	}
+}
+
+func TestATooLargeInventoryLosesItsLargestDatabasesAtLast(t *testing.T) {
+	in := backupwork.Inventory{Outside: []backupwork.Outside{{Kind: "role", Name: "stranger"}}}
+	for i := range 50 {
+		name := fmt.Sprintf("d%d", i)
+		database := aProject(name, fmt.Sprintf("postgres-%04d.dump", i+1))
+		if i%10 != 0 { // each is small enough alone
+			rights := make([]backupwork.ObjectGrant, 150-i)
+			for i := range rights {
+				rights[i] = backupwork.ObjectGrant{Kind: "FUNCTION", Name: strings.Repeat("f", 6000), Grant: backupwork.Grant{Right: "EXECUTE"}}
+			}
+			database.Extensions = []backupwork.Extension{{Name: "hstore", Schema: "public", Version: "1.8", Grants: rights}}
+		}
+		in.Databases = append(in.Databases, database)
+		in.Roles = append(in.Roles, backupwork.Role{Name: database.Owner})
+	}
+	soundInventory(&in, nil, func(string, ...any) {})
+	var left []string
+	for _, database := range in.Databases {
+		left = append(left, database.Name)
+	}
+	if !readable(in) || len(left) < 25 || len(left) == 50 || len(left)+len(in.Outside) != 51 {
+		t.Fatalf("readable %v, %d databases and %d outside", readable(in), len(left), len(in.Outside))
+	}
+	for _, small := range []string{"d0", "d10", "d20", "d30", "d40", "d49"} {
+		if !slices.Contains(left, small) {
+			t.Errorf("%s had to go for larger ones", small)
+		}
+	}
+	if slices.Contains(left, "d1") {
+		t.Error("the largest one is still there")
+	}
+}
+
+func TestOnlyDatabasesMadeByHandAreOutside(t *testing.T) {
+	for _, filled := range []bool{false, true} {
+		p := &postgresSource{vaultKey: filepath.Join(t.TempDir(), "none"), dumped: map[string]dumpedDatabase{
+			"shop": {rowCounts: "public.t|1\n"}, vaultDatabase: {rowCounts: "public.project_credentials|1\n"}, "postgres": {},
+		}}
+		p.cluster.Databases = []clusterDatabase{{Name: "shop", Shared: true}, {Name: vaultDatabase}, {Name: "postgres"}, {Name: "legacy"}}
+		p.cluster.Skipped = []clusterDatabase{{Name: "closed", Shared: true}, {Name: "closedlegacy"}}
+		want := []backupwork.Outside{{Kind: "database", Name: "closedlegacy"}, {Kind: "database", Name: "legacy"}}
+		if filled {
+			p.dumped["postgres"] = dumpedDatabase{rowCounts: "public.t|0\n"}
+			want = slices.Insert(want, 1, backupwork.Outside{Kind: "database", Name: "postgres"})
+		}
+		var in backupwork.Inventory
+		if err := p.describe(&in); err != nil || !slices.Equal(in.Outside, want) {
+			t.Errorf("outside = %+v, %v, want %+v", in.Outside, err, want)
+		}
+	}
+}
+
+func TestWithoutItsRolesThereIsNoInventory(t *testing.T) {
+	lost := errors.New("psql ended early")
+	if err := (&postgresSource{rolesErr: lost}).describe(&backupwork.Inventory{}); !errors.Is(err, lost) {
+		t.Fatalf("describe: %v", err)
 	}
 }
 
 func TestWhatARestoreLeftBesideIsKnownByNumberAndName(t *testing.T) {
-	kept := []backupwork.Kept{
-		{What: backupwork.WhatDatabase, Name: "shop_before_20261225", OID: 16400}, {What: backupwork.WhatRedis, OID: 16500},
-	}
-	for database, want := range map[clusterDatabase]bool{
-		{Name: "shop_before_20261225", OID: 16400}: true,
-		{Name: "shop_before_20261225", OID: 16401}: false,
-		{Name: "shop", OID: 16400}:                 false,
-		{Name: "", OID: 16500}:                     false,
-	} {
-		if database.isKept(kept) != want {
-			t.Errorf("%+v: left out = %v", database, !want)
+	const answer = `{"version":180006,"skipped":[{"name":"closed","oid":16399},{"name":"closed_from_20261225","oid":16402}],"databases":[
+{"name":"shop_before_20261225","oid":16400,"bytes":5},{"name":"shop_before_20261224","oid":16401,"bytes":5},{"name":"shop","oid":16403,"bytes":5},{"name":"","oid":16500,"bytes":5}]}`
+	names := func(p *postgresSource) (out []string) {
+		if err := p.readCluster(answer); err != nil {
+			t.Fatal(err)
 		}
+		for _, database := range slices.Concat(p.cluster.Skipped, p.cluster.Databases) {
+			out = append(out, database.Name)
+		}
+		return out
+	}
+	kept := []backupwork.Kept{
+		{What: backupwork.WhatDatabase, Name: "shop_before_20261225", OID: 16400}, {What: backupwork.WhatDatabase, Name: "closed_from_20261225", OID: 16402},
+		{What: backupwork.WhatDatabase, Name: "shop_before_20261224", OID: 16400}, {What: backupwork.WhatDatabase, Name: "shop_from_20261224", OID: 16403},
+		{What: backupwork.WhatRedis, OID: 16500},
+	}
+	if got := names(&postgresSource{kept: func() []backupwork.Kept { return kept }}); !slices.Equal(got, []string{"closed", "shop_before_20261224", "shop", ""}) {
+		t.Errorf("databases = %q", got)
+	}
+	if got := names(&postgresSource{}); len(got) != 6 {
+		t.Errorf("without a list: %q", got)
+	}
+	if err := (&postgresSource{}).readCluster("x"); err == nil {
+		t.Error("an answer that is none was taken")
 	}
 }
 
@@ -191,23 +278,33 @@ func TestTheVaultKeyIsOnlyKnownByItsFingerprint(t *testing.T) {
 			t.Errorf("%d bytes gave %q", len(content), print)
 		}
 	}
+	requireLinux(t)
+	if err := errors.Join(os.WriteFile(path, []byte("the secret"), 0o600), os.Chmod(path, 0o640)); err != nil {
+		t.Fatal(err)
+	}
+	if print, err := vaultFingerprint(path); err == nil {
+		t.Errorf("a key that others can read gave %q", print)
+	}
 }
 
 func TestRedisTellsItsUsersButDefault(t *testing.T) {
 	r := &redisSource{version: "8.2.9", memory: 5, snapshot: redisadmin.Snapshot{MaxKeys: 7, ACL: []string{"user default on nopass ~* +@all", "user cache on ~c:* +get", "user queue off"}}}
 	var in backupwork.Inventory
-	r.describe(&in)
+	if err := r.describe(&in); err != nil {
+		t.Fatal(err)
+	}
 	if in.Redis != "8.2.9" || in.RedisData != (backupwork.RedisData{Keys: 7, Users: 2, UsedBytes: 5}) || !slices.Equal(r.users(), []string{"cache", "queue"}) {
 		t.Fatalf("inventory = %+v, users %v", in, r.users())
 	}
 }
 
-func TestABackupWithoutAnInventoryIsNotMade(t *testing.T) {
+func TestAnInventoryThatCannotBeMadeDoesNotCostTheBackup(t *testing.T) {
 	r := testRunner(t, &fakeSource{onDescribe: func(in *backupwork.Inventory) { in.Redis = strings.Repeat("x", 40<<20) }})
-	if err := r.run(t.Context()); !errors.Is(err, backupwork.ErrInventory) {
-		t.Fatalf("run: %v", err)
+	id := mustRun(t, r).BackupSetID
+	if _, err := os.Lstat(filepath.Join(r.catalogDir, setsName, id, backupwork.InventoryName)); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("inventory: %v", err)
 	}
-	if names := setNames(t, r); len(names) != 0 {
-		t.Fatalf("sets = %v", names)
+	if log := r.out.(*bytes.Buffer).String(); !strings.Contains(log, "has no inventory") {
+		t.Errorf("nothing says so: %s", log)
 	}
 }

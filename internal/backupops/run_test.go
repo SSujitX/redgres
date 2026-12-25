@@ -83,7 +83,7 @@ func testRunner(t *testing.T, src *fakeSource) *runner {
 	t.Helper()
 	return &runner{
 		catalogDir: filepath.Join(secureStagingRoot(t), "backups"), keep: 7, restoreTest: true, version: "test",
-		sources: []source{src}, scratchRoot: t.TempDir(), out: &bytes.Buffer{},
+		sources: []source{src}, scratchRoot: t.TempDir(), deletedFile: filepath.Join(t.TempDir(), "deleted.json"), out: &bytes.Buffer{},
 		free: func(string) (int64, uint64, error) { return 1 << 40, 1, nil },
 	}
 }

@@ -65,7 +65,7 @@ func newRunner(cfg config.Config, app *account, version string, out io.Writer) (
 	}
 	r := &runner{
 		catalogDir: cfg.BackupCatalogDir, keep: cfg.BackupKeep, restoreTest: cfg.BackupRestoreTest,
-		version: version, owner: app, scratchRoot: scratchRoot, free: diskFree, out: out,
+		version: version, owner: app, scratchRoot: scratchRoot, deletedFile: backupwork.DeletedFile, free: diskFree, out: out,
 	}
 	if command := cfg.BackupOffHostCommand; command != "" {
 		r.offHost = func(ctx context.Context, setDir string) error { return runOffHost(ctx, command, setDir) }
