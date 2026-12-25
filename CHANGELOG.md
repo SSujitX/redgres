@@ -56,6 +56,7 @@ Backups you can download and bring back: one database with a click, or everythin
 - `upgrade.sh` completes an installation that was made with an older clone of this repository. Its installer takes the newest program, but not the helpers of the console, and the upgrade then said "Already up to date".
 - After an upgrade, the summary no longer says that port 8989 is open when it is closed for good. It names the way in that works, and the rollback command that needs no clone.
 - An update on a server without `curl` was called done without a look at whether the new version starts. Now it is always looked at, and Redgres goes back to the version before when it does not start.
+- When the clock of the server was set back by a few seconds just after a click, the console could say that an update, a clean-up or a restart had not started. It no longer takes that for an old request.
 
 ## 1.3.0 (2026-12-24)
 
