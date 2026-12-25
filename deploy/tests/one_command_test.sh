@@ -1230,7 +1230,7 @@ echo 1 >"${R}/installer-ends"
 rm -r "${R}/started"
 install_dev --yes --app-only
 check 'also the application alone, and a failed update is said' all '[[ "${rc}" -eq 1 ]]' unchanged 'started_with "update --non-interactive --release WORK/redgres_0.0.0-dev.${newest:0:8}_linux_amd64.tar.gz"' \
-  'printed "the previous version was restored"'
+  'printed "the version from before is still there"'
 new_server dev-same
 installed "0.0.0-dev.${newest:0:8}"
 connected
