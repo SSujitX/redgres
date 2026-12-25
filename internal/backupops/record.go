@@ -6,9 +6,32 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"time"
 )
 
-const maxRecord = 8 << 20
+const (
+	maxRecord = 8 << 20
+	// tempLife is much longer than it takes to write a record.
+	tempLife = time.Hour
+)
+
+var tempName = regexp.MustCompile("^" + regexp.QuoteMeta(tempPrefix) + "[0-9a-f]{32}$")
+
+// removeTemps deletes what writeRecord left in a folder when it was killed. Some
+// records are written without the lock, so whoever holds it leaves the young ones
+// alone. One that cannot be deleted does no harm.
+func removeTemps(dir string) {
+	entries, _ := os.ReadDir(dir)
+	for _, entry := range entries {
+		if !tempName.MatchString(entry.Name()) {
+			continue
+		}
+		if info, err := entry.Info(); err == nil && info.Mode().IsRegular() && time.Since(info.ModTime()) > tempLife {
+			_ = os.Remove(filepath.Join(dir, entry.Name()))
+		}
+	}
+}
 
 // writeRecord replaces a file that everybody may read and only root writes, such as
 // backupwork.BackupRunFile. Its folder is made as for the lock.

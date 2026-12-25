@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { backup, backupRun, backups, backupsNow, keptCopy, keptDatabase, keptRedis, longName, mockBackups, movedServer, nightRun, restored, restoreRun } from "./backups-data";
-import { expect, interceptShellAPIs, test } from "./e2e-fixtures";
+import { expect, interceptShellAPIs, openSetupAddress, test } from "./e2e-fixtures";
 
 const sizes = [
   { width: 360, height: 800 },
@@ -68,7 +68,8 @@ for (const theme of ["light", "dark"] as const) {
           expect(await wordTops(item.locator("h3, .metric > span:last-child")), label).toHaveLength(1);
         }
       }
-      const ends = await row(page, "Today").evaluate((item) => {
+      // The newest good one cannot be deleted, so the measure is the one after it.
+      const ends = await row(page, "Yesterday, 16:20").evaluate((item) => {
         const box = (selector: string, side: "left" | "right") => {
           const words = document.createRange();
           words.selectNodeContents(item.querySelector(selector)!);
@@ -94,6 +95,66 @@ for (const theme of ["light", "dark"] as const) {
   });
 }
 
+test("a warning and a panel are one kind of box, and their words begin on one line", async ({ shellPage: page }) => {
+  await mockBackups(page, { postgres: null, backup: backupRun });
+  for (const width of [360, 768, 1280, 1600]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/backups");
+    await expect(page.locator(".backup-page > .form-warning")).toBeVisible();
+    const looks = await page.locator(".backup-page > .form-warning, .backup-page > .care-run").evaluateAll((all) =>
+      all.map((box) => {
+        const words = document.createRange();
+        words.selectNodeContents(box.querySelector(".care-run-title > span") ?? box);
+        const { left, right } = box.getBoundingClientRect();
+        return [left, right, words.getBoundingClientRect().left, getComputedStyle(box).borderRadius].join(" ");
+      }),
+    );
+    expect(looks, `${width}`).toHaveLength(2);
+    expect(new Set(looks).size, `${width}: ${looks.join(" / ")}`).toBe(1);
+  }
+});
+
+test("nothing moves when the answer of the server comes", async ({ shellPage: page }) => {
+  await mockBackups(page, {});
+  let go = () => {};
+  await page.route(/\/api\/v1\/backups(\?.*)?$/, async (route) => {
+    await new Promise<void>((resolve) => (go = resolve));
+    await route.fallback();
+  });
+  const facts = page.locator(".backup-facts");
+  for (const width of [360, 1280, 1600]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/backups");
+    await expect(page.locator(".backup-facts[aria-hidden]")).toBeVisible();
+    const before = await facts.boundingBox();
+    go();
+    await expect(page.locator(".backup-list")).toBeVisible();
+    expect(await facts.boundingBox(), `${width}`).toEqual(before);
+  }
+});
+
+test("the parts of a box about a connection that is not encrypted stand equally far apart", async ({ shellPage: page }) => {
+  await mockBackups(page, {});
+  await openSetupAddress(page, "/backups");
+  await page.getByRole("button", { name: "Open a file" }).click();
+  const parts = await boxes(page.locator(".backup-refusal > *"));
+  expect(parts.length).toBeGreaterThan(3);
+  const gaps = parts.slice(1).map((part, index) => Math.round(part.top - parts[index].bottom));
+  expect(new Set(gaps).size, gaps.join(", ")).toBe(1);
+});
+
+test("the button that deletes a backup has the colour of danger on every width", async ({ shellPage: page }) => {
+  await mockBackups(page, { kept: [keptDatabase] });
+  await page.goto("/backups");
+  const colour = (item: Locator) => item.evaluate((node) => getComputedStyle(node).color);
+  const danger = await colour(page.locator(".backup-kept-actions > .danger-button"));
+  for (const width of [360, 768, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    expect(await colour(page.locator(".backup-act-delete").first()), `${width}`).toBe(danger);
+    expect(await colour(page.locator(".backup-act-download").first()), `${width}`).not.toBe(danger);
+  }
+});
+
 test("the longest name wraps in everything that says one", async ({ shellPage: page }) => {
   const databases = [{ name: longName, size_bytes: 1024, test: "failed" as const, restore: "" }, { name: "crm", size_bytes: 1024, test: "passed" as const, restore: "" }];
   const missing = [{ name: longName, reason: "dump_failed" }];
@@ -105,6 +166,8 @@ test("the longest name wraps in everything that says one", async ({ shellPage: p
     // The panels.
     { backup: ended, backups: [{ ...backups[0], missing }], restore: { ...restored, database: longName, name: longName, failed: "extension_missing", detail: longName } },
     { backup: ended, backups: [{ ...backups[0], test: "failed", databases }], restore: { ...restored, database: longName, name: longName } },
+    { backups: [backups[0]], restore: { ...restored, left_out: [{ kind: "ACL", name: `SCHEMA ${longName}` }, { kind: "EVENT TRIGGER", name: longName }], left_count: 2 } },
+    { backups: [backups[0]], restore: { ...restored, action: "delete", kept_name: longName, failed: "in_use", detail: `SUBSCRIPTION ${longName}` } },
   ];
   await page.setViewportSize({ width: 360, height: 800 });
   for (const [index, change] of cases.entries()) {
@@ -117,6 +180,26 @@ test("the longest name wraps in everything that says one", async ({ shellPage: p
       all.filter((one) => one.getBoundingClientRect().width > 2 && one.getBoundingClientRect().right > window.innerWidth).map((one) => one.textContent),
     );
     expect(cut, `${index}`).toEqual([]);
+  }
+});
+
+test("what did not come back is named, and the page leads to the way to add it", async ({ shellPage: page }) => {
+  const left_out = ["audit_ddl", "log_drops", "no_big_locks", "keep_owner", "ask_first"].map((name) => ({ kind: "EVENT TRIGGER", name }));
+  await mockBackups(page, { restore: { ...restored, left_out: [...left_out, { kind: "ACL", name: "SCHEMA reports" }], left_count: 6 } });
+  for (const width of [360, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/backups");
+    const last = page.getByRole("region", { name: "What happened last" });
+    await expect(last).toContainText("Event trigger audit_ddl, event trigger log_drops, event trigger no_big_locks and 2 more did not come back.");
+    await last.getByRole("button", { name: "2 more" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(last).toContainText("event trigger keep_owner and event trigger ask_first did not come back.");
+    // The next Tab goes on from there.
+    await page.keyboard.press("Tab");
+    await expect(last.getByRole("button", { name: "How to add them" })).toBeFocused();
+    expect(await pageWidth(page), `${width}`).toBeLessThanOrEqual(width);
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("heading", { level: 2, name: "What does not come back" })).toBeInViewport({ ratio: 1 });
   }
 });
 
@@ -270,7 +353,7 @@ for (const size of sizes) {
       const dialog = page.getByRole("dialog", { name: title });
       await expect(dialog, title).toBeVisible();
       expect(await dialog.evaluate((box) => box.scrollWidth - box.clientWidth), title).toBeLessThanOrEqual(0);
-      const fields = dialog.locator("input:not([type=radio]), select");
+      const fields = dialog.locator("input:not([type=radio], [type=file]), select");
       // Every field begins and ends where the others do.
       expect([await places(fields, "left"), await places(fields, "right")], title).toEqual([1, 1]);
       await dialog.getByLabel("Your Redgres password").fill(password);

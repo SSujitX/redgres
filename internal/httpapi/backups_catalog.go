@@ -70,7 +70,7 @@ type storedBackup struct {
 	// contents is what a download holds, in its order and without the files that are
 	// made for it. It is empty when there can be none.
 	contents []backupwork.File
-	// inventoryBytes is the size of the inventory. Without one, from before 1.5.0,
+	// inventoryBytes is the size of the inventory. Without one, from before 1.4.0,
 	// there is no download and a deleted database cannot come back.
 	inventoryBytes int64
 	fileBytes      int64 // of the download with a vault key of keyBytes

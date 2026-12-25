@@ -1,13 +1,13 @@
-import { useState, type ReactNode } from "react";
-import type { Backup, BackupRun, Backups, RestoreRun } from "../../api/backups";
+import { useRef, useState, type ReactNode } from "react";
+import type { Backup, BackupRun, Backups, Left, RestoreRun } from "../../api/backups";
 import Icon from "../../components/icons";
 import { displayText } from "../../text/displayText";
-import { countOf, formatCount } from "../../text/formatCount";
+import { countOf } from "../../text/formatCount";
 import { headingPlace } from "../docs/places";
 import RunningPanel from "../server/RunningPanel";
 import { duration, plainSize } from "../server/words";
 import { Ended, Name, Names, Said, WayButton, type Go } from "./BackupParts";
-import { backupEnd, backupStep, contentsOf, everythingStep, momentIn, restoreReason, restoreStep } from "./backupText";
+import { backupEnd, backupStep, contentsOf, everythingStep, momentIn, restoreReason, restoreStep, thingOf, whyLeft } from "./backupText";
 import type { Taking } from "./fileTaker";
 import { runs } from "./useBackups";
 
@@ -96,13 +96,17 @@ export function RestoreRunPanel({
   now: Pick<Backups, "backup" | "kept">;
 }) {
   if (run.what === "everything") {
-    return <EverythingPanel run={run} silentSince={silentSince} />;
+    return <EverythingPanel run={run} silentSince={silentSince} go={go} />;
   }
   const redis = run.what === "redis";
-  const subject = redis ? "Redis" : <Name value={run.database || run.name} />;
+  const subject = subjectOf(run);
   if (runs(run)) {
-    const title =
-      run.action === "delete" ? (redis ? "Deleting the kept data" : "Deleting the kept database") : <>{run.action === "exchange" ? "Exchanging" : "Restoring"} {subject}</>;
+    const doing = { restore: "Restoring", exchange: "Exchanging", delete: "Deleting" }[run.action];
+    const title = (
+      <>
+        {doing} {subject}
+      </>
+    );
     return (
       <RunningPanel title={title} step={stopping && run.can_stop ? stops : restoreStep(run, now.backup)} startedAt={run.started_at} silentSince={silentSince}>
         <p className="care-run-step">You can close this page.</p>
@@ -112,16 +116,17 @@ export function RestoreRunPanel({
   }
   const ended = { startedAt: run.started_at, endedAt: run.ended_at };
   if (run.failed) {
-    return <FailedRestore run={run} subject={subject} go={go} />;
+    return <FailedRestore run={run} go={go} />;
   }
   if (run.action === "delete") {
-    return <Ended kind="done" title={redis ? "The kept data is deleted." : "The kept database is deleted."} {...ended} />;
+    return <Ended kind="done" title={<>{subjectOf(run, true)} is deleted.</>} {...ended} />;
   }
   const at = run.backup_at ? momentIn(run.backup_at) : "";
   if (run.action === "exchange") {
     const kept = now.kept.find(({ name, what }) => what === run.what && (redis || name === run.kept_name));
     return (
       <Ended kind="done" title={kept?.state === "copy" ? <>{subject} is again what it was before the restore.</> : <>{subject} is now the state from the backup.</>} {...ended}>
+        <LeftOut run={run} onSelectArticle={go.onSelectArticle} />
         <p className="care-run-step">Look at your application now. What was in use until then is kept below.</p>
       </Ended>
     );
@@ -146,7 +151,7 @@ export function RestoreRunPanel({
         }
         {...ended}
       >
-        <LeftOut run={run} />
+        <LeftOut run={run} onSelectArticle={go.onSelectArticle} />
         <p className="care-run-step">
           Only some rows are missing?{" "}
           <button type="button" className="link-button" onClick={() => go.onSelectArticle("restore", headingPlace("Take back only some rows"))}>
@@ -168,7 +173,7 @@ export function RestoreRunPanel({
       }
       {...ended}
     >
-      <LeftOut run={run} />
+      <LeftOut run={run} onSelectArticle={go.onSelectArticle} />
       <p className="care-run-step">
         {run.new_password ? (
           <>
@@ -187,8 +192,25 @@ export function RestoreRunPanel({
   );
 }
 
+/** What a run is about. A deletion that did not begin knows only the database that the kept one belongs to. */
+function subjectOf({ what, action, database, name, kept_name: kept }: RestoreRun, first = false): ReactNode {
+  if (action !== "delete" || (what !== "redis" && kept)) {
+    return what === "redis" ? "Redis" : <Name value={action === "delete" ? kept : database || name} />;
+  }
+  const the = first ? "The" : "the";
+  return what === "redis" ? (
+    `${the} kept data of Redis`
+  ) : database ? (
+    <>
+      {the} kept database of <Name value={database} />
+    </>
+  ) : (
+    `${the} kept database`
+  );
+}
+
 /** Root restores a file from a terminal, so its window has the reasons and the way on. */
-function EverythingPanel({ run, silentSince }: { run: RestoreRun; silentSince: number }) {
+function EverythingPanel({ run, silentSince, go }: { run: RestoreRun; silentSince: number; go: Go }) {
   if (runs(run)) {
     return (
       <RunningPanel title="Restoring from a backup file" step={everythingStep(run)} startedAt={run.started_at} silentSince={silentSince}>
@@ -212,17 +234,26 @@ function EverythingPanel({ run, silentSince }: { run: RestoreRun; silentSince: n
           <Names values={away} /> did not. Overview says why.
         </p>
       ) : null}
-      <LeftOut run={run} />
+      <LeftOut run={run} onSelectArticle={go.onSelectArticle} />
     </Ended>
   );
 }
 
-function FailedRestore({ run, subject, go }: { run: RestoreRun; subject: ReactNode; go: Go }) {
+function FailedRestore({ run, go }: { run: RestoreRun; go: Go }) {
   const ended = { startedAt: run.failed === "not_started" ? null : run.started_at, endedAt: run.ended_at };
+  const subject = subjectOf(run);
+  const about = (
+    <>
+      The {{ restore: "restore", exchange: "exchange", delete: "deletion" }[run.action]} of {subject}
+    </>
+  );
   if (run.failed === "stopped") {
-    return <Ended kind="stopped" title="It was stopped. Nothing was changed." {...ended} />;
+    return <Ended kind="stopped" title={<>{about} was stopped. Nothing was changed.</>} {...ended} />;
   }
   if (run.failed === "in_use" || run.failed === "prepared") {
+    if (run.action === "delete") {
+      return <NotDeleted run={run} go={go} />;
+    }
     const why = run.failed === "prepared" ? "An open transaction that waits for its second half" : "Something";
     return (
       <Ended
@@ -242,7 +273,7 @@ function FailedRestore({ run, subject, go }: { run: RestoreRun; subject: ReactNo
   }
   if (run.failed === "interrupted") {
     return (
-      <Ended kind="failed" title={<>{run.action === "restore" ? <>The restore of {subject}</> : "It"} was cut off.</>} {...ended}>
+      <Ended kind="failed" title={<>{about} was cut off.</>} {...ended}>
         <p className="care-run-step">
           This happens when the server restarts, for example. What you had before is still there: in use, or kept below.
         </p>
@@ -250,16 +281,21 @@ function FailedRestore({ run, subject, go }: { run: RestoreRun; subject: ReactNo
     );
   }
   const { text, way } = restoreReason(run.failed, run);
-  const title =
-    run.action === "delete"
-      ? "It was not deleted."
-      : run.action === "exchange"
-        ? "Nothing was exchanged. Your application still uses the same data."
-        : run.way === "replace"
-          ? "The restore did not work. Nothing was changed, and your application still uses the same data."
-          : "The restore did not work. Nothing was changed.";
+  const inUse = run.action === "exchange" || run.way === "replace";
   return (
-    <Ended kind="failed" title={title} {...ended}>
+    <Ended
+      kind="failed"
+      title={
+        run.action === "delete" ? (
+          <>{subjectOf(run, true)} was not deleted.</>
+        ) : (
+          <>
+            {about} did not work. Nothing was changed{inUse ? ", and your application still uses the same data" : ""}.
+          </>
+        )
+      }
+      {...ended}
+    >
       <p className="care-run-step">
         {text}
         <WayButton way={way} go={go} />
@@ -268,45 +304,110 @@ function FailedRestore({ run, subject, go }: { run: RestoreRun; subject: ReactNo
   );
 }
 
-const shortList = 3;
+/** The server ends all connections to a kept database itself. What is left in the way needs the owner. */
+function NotDeleted({ run, go }: { run: RestoreRun; go: Go }) {
+  const { failed, started_at, ended_at } = run;
+  const [, subscription = ""] = /^SUBSCRIPTION (.+)$/.exec(run.detail) ?? [];
+  return (
+    <Ended
+      kind="failed"
+      title={<>{subjectOf(run, true)} was not deleted.</>}
+      startedAt={started_at}
+      endedAt={ended_at}
+    >
+      <p className="care-run-step">
+        {subscription ? (
+          <>
+            It gets data from another server through the subscription <Name value={subscription} />, which has to go first.
+          </>
+        ) : failed === "prepared" ? (
+          "A transaction that waits for its second half is still open in it."
+        ) : (
+          "A program still uses it, for example one that copies its changes. Stop that program first."
+        )}{" "}
+        <button type="button" className="link-button" onClick={() => go.onSelectArticle("restore", headingPlace("If a kept database cannot be deleted"))}>
+          What to do
+        </button>
+      </p>
+    </Ended>
+  );
+}
 
-/** PostgreSQL writes its kinds in capitals. These are not clear, or not right, in small letters. */
-const kindWords: Record<string, string> = { ACL: "rights on", "DEFAULT ACL": "default rights on", "REDIS USER": "Redis user" };
+type LeftOutProps = {
+  run: Pick<RestoreRun, "left_out" | "left_count">;
+  onSelectArticle: (id: string, place?: string) => void;
+};
 
-/** What needs more rights than a project has, and is therefore not in the restored database. */
-export function LeftOut({ run: { left_out: things, left_count: count } }: { run: Pick<RestoreRun, "left_out" | "left_count"> }) {
-  const [all, setAll] = useState(false);
+/** What is not in the restored database, one sentence for each reason, and the way to add it. */
+export function LeftOut({ run: { left_out: things, left_count: count }, onSelectArticle }: LeftOutProps) {
   if (count === 0) {
     return null;
   }
-  const shown = all ? things : things.slice(0, shortList);
+  const reasons = [...new Set(things.map(whyLeft))];
+  const unnamed = count - things.length;
   return (
-    <p className="care-run-step">
-      {countOf(count, "thing")} {count === 1 ? "needs" : "need"} full rights and {count === 1 ? "was" : "were"} not restored:{" "}
-      {shown.map(({ kind, name, database }, index) => (
-        <span key={`${kind} ${name} ${database ?? ""}`}>
-          {index > 0 ? ", " : ""}
-          {kindWords[kind] ?? displayText(kind.toLowerCase())} <Name value={name} />
-          {database ? (
-            <>
-              {" in "}
-              <Name value={database} />
-            </>
-          ) : null}
-        </span>
+    <>
+      {reasons.map((why) => (
+        <LeftFor key={why} why={why} things={things.filter((left) => whyLeft(left) === why)} />
       ))}
-      {all && count > things.length ? ` and ${formatCount(count - things.length)} more` : ""}
-      {!all && count > shown.length ? (
+      <p className="care-run-step">
+        {unnamed > 0 ? `${countOf(unnamed, things.length > 0 ? "more thing" : "thing")} did not come back. ` : ""}
+        Does your application need {count === 1 ? "it" : "them"}?{" "}
+        <button type="button" className="link-button" onClick={() => onSelectArticle("restore", headingPlace("What does not come back"))}>
+          How to add {count === 1 ? "it" : "them"}
+        </button>
+      </p>
+    </>
+  );
+}
+
+const shortList = 3;
+
+function LeftFor({ why, things }: { why: string; things: Left[] }) {
+  const [all, setAll] = useState(false);
+  const wordsRef = useRef<HTMLDivElement>(null);
+  const shown = all || things.length === shortList + 1 ? things : things.slice(0, shortList);
+  const more = things.length - shown.length;
+  return (
+    <div className="care-run-step" ref={wordsRef} tabIndex={-1}>
+      {shown.map((left, index) => {
+        const { words, name } = thingOf(left);
+        return (
+          <span key={`${left.kind} ${left.name} ${left.database ?? ""}`}>
+            {index === 0 ? words.charAt(0).toUpperCase() + words.slice(1) : `${index === shown.length - 1 && more === 0 ? " and" : ","} ${words}`}
+            {name ? (
+              <>
+                {" "}
+                <Name value={name} />
+              </>
+            ) : null}
+            {left.database ? (
+              <>
+                {" in "}
+                <Name value={left.database} />
+              </>
+            ) : null}
+          </span>
+        );
+      })}
+      {more > 0 ? (
         <>
           {" and "}
-          <button type="button" className="link-button" onClick={() => setAll(true)}>
-            {formatCount(count - shown.length)} more
+          <button
+            type="button"
+            className="link-button"
+            onClick={() => {
+              setAll(true);
+              // The button is gone afterwards.
+              wordsRef.current?.focus({ preventScroll: true });
+            }}
+          >
+            {more} more
           </button>
         </>
-      ) : (
-        "."
-      )}
-    </p>
+      ) : null}{" "}
+      did not come back. {why}
+    </div>
   );
 }
 
@@ -350,7 +451,7 @@ export function TakingPanel({ taking: { state, name, size }, onAgain, onHide, on
       );
     case "unseen":
       return (
-        <Ended kind="partly" title="Nobody knows whether the download began.">
+        <Ended kind="partly" title="The server has not seen the download begin.">
           <p className="care-run-step">Look in your browser. If it does not save {file}, start it again.</p>
           <p className="care-run-step backup-ways">
             {again}
@@ -379,7 +480,21 @@ export function TakingPanel({ taking: { state, name, size }, onAgain, onHide, on
 /** A file was opened. Without a backup this server had the same one already. */
 export function OpenedPanel({ backup }: { backup: Backup | undefined }) {
   return backup ? (
-    <Ended kind="done" title={`The file is good: ${contentsOf(backup)}${backup.server ? ` from ${displayText(backup.server)}` : ""}, ${momentIn(backup.made_at)}.`}>
+    <Ended
+      kind="done"
+      title={
+        <>
+          The file is good: {contentsOf(backup)}
+          {backup.server ? (
+            <>
+              {" from "}
+              <Name value={backup.server} />
+            </>
+          ) : null}
+          , {momentIn(backup.made_at)}.
+        </>
+      }
+    >
       <p className="care-run-step">It stands in the list{backup.until ? " and is removed after a week" : ""}.</p>
     </Ended>
   ) : (

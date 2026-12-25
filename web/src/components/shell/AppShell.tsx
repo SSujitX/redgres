@@ -16,6 +16,7 @@ import { confirmLeave, leaveNeedsAnswer, oneTimeTicketOpen } from "../leaveGuard
 import NavigationSearch from "../search/NavigationSearch";
 import { fileSender } from "../../features/backups/fileSender";
 import { fileTaker } from "../../features/backups/fileTaker";
+import { lastSeen } from "../../features/backups/lastSeen";
 import { indexLengths } from "../../features/data/indexLengths";
 import { terminalSession } from "../../features/terminal/session";
 import OverviewPage from "../../features/overview/OverviewPage";
@@ -119,6 +120,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
       terminalSession.forget();
       fileSender.forget();
       fileTaker.forget();
+      lastSeen.forget();
     },
     [],
   );
@@ -583,6 +585,8 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
                 toolLinks={toolLinks}
                 onNavigate={go}
                 onOpenSettings={openSettings}
+                onOpenUpdates={openUpdates}
+                onSelectArticle={selectArticle}
                 statusComponents={health.components}
                 statusError={health.error}
                 statusLoading={health.loading}

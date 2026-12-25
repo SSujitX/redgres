@@ -384,3 +384,16 @@ export function linesOf(element: Locator): Promise<string[]> {
 
 export { expect };
 export { interceptShellAPIs, STORAGE_BODY };
+
+export const SETUP_ADDRESS = "http://203.0.113.10:8989";
+
+/** Opens the console on the setup address. The browser gets it from the local server; nothing goes to that address. */
+export async function openSetupAddress(page: Page, path = "/") {
+  const local = new URL(page.url()).origin;
+  await page.route(`${SETUP_ADDRESS}/**`, (route) => {
+    const { pathname, search } = new URL(route.request().url());
+    return pathname.startsWith("/api/") ? route.fallback() : route.continue({ url: `${local}${pathname}${search}` });
+  });
+  await page.goto(`${SETUP_ADDRESS}${path}`);
+  await expect(page.getByRole("button", { name: "owner" })).toBeVisible({ timeout: 15_000 });
+}

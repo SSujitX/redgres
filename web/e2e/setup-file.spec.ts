@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./e2e-fixtures";
-import { backupFile, databases, newServer, noRoom, openRestore, token, underWay } from "./new-server";
+import { backupFile, databases, newServer, noBackups, noRoom, openRestore, token, underWay } from "./new-server";
 
 const name = "redgres-db1-2026-12-25.age";
 const wide = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -26,11 +26,11 @@ test("everything of the old server comes back with a file and no password on the
 
   // Root has typed it.
   server.restore = { state: "restoring", step: "databases", done: 5, total: 12 };
-  await expect(page.getByText("Restoring, 6 of 12 databases.")).toBeVisible();
+  await expect(page.getByText("Restoring the databases, 5 of 12.")).toBeVisible();
   // The service starts again, and everything on the page stays as it is.
   server.away = true;
   await page.waitForTimeout(5_000);
-  await expect(page.getByText("Restoring, 6 of 12 databases.")).toBeVisible();
+  await expect(page.getByText("Restoring the databases, 5 of 12.")).toBeVisible();
   await expect(page.getByText(/It starts again during a restore, so this page keeps asking/)).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
   server.away = false;
@@ -126,6 +126,7 @@ test("the way of the file works with the keyboard alone", async ({ page }) => {
   }
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { name: "Restore your server" })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Choose file" })).toBeVisible();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Choose file" })).toBeFocused();
   const chooser = page.waitForEvent("filechooser");
@@ -133,7 +134,7 @@ test("the way of the file works with the keyboard alone", async ({ page }) => {
   await (await chooser).setFiles(backupFile());
 
   // The button is gone. The focus is at the step that comes, and not at the top of the page.
-  const step = page.getByRole("region", { name: "Type its password on the server" });
+  const step = page.getByRole("region", { name: "Restore it on the server" });
   await expect(page.getByText("Waiting for the password.")).toBeVisible();
   await expect(page.locator(".step:focus, .step :focus")).toHaveCount(1);
   await expect(async () => {
@@ -155,7 +156,7 @@ test("the steps stand on the lines of the form, in both themes, on every width a
   const server = await newServer(page, { file: whole });
   const states = [
     { restore: null, sees: "Waiting for the password." },
-    { restore: { state: "restoring", step: "databases", done: 5, total: 12 }, sees: "Restoring, 6 of 12 databases." },
+    { restore: { state: "restoring", step: "databases", done: 5, total: 12 }, sees: "Restoring the databases, 5 of 12." },
     { restore: { state: "failed", failed: "interrupted" }, sees: "The restore stopped." },
     { restore: { state: "done", account: false, databases: databases.map((one) => ({ name: one, failed: one === "crm" ? "extension_missing" : "", detail: "", new_password: false })) }, sees: "11 of 12 databases are back" },
   ] as const;
@@ -182,6 +183,37 @@ test("the steps stand on the lines of the form, in both themes, on every width a
       });
       expect(await wide(page), `${sees} at 200%`).toBeLessThanOrEqual(0);
     }
+  }
+});
+
+test("the heading stands still on every page of the link, and no button is offered that the server would refuse", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const server = await newServer(page);
+  server.refusal = noBackups("off");
+  let go = () => {};
+  await page.route("**/api/v1/setup/file", async (route) => {
+    await new Promise<void>((resolve) => (go = resolve));
+    await route.fallback();
+  });
+  const heading = page.locator(".login-panel-heading");
+  const button = page.getByRole("button", { name: "Restore from a backup file" });
+  for (const [width, height] of [[360, 800], [640, 400], [768, 1024], [1280, 800], [1600, 1000]]) {
+    await page.setViewportSize({ width, height });
+    await page.goto("about:blank");
+    await page.goto(`/setup#${token}`);
+    await expect(button).toBeVisible();
+    const y = (await heading.boundingBox())!.y;
+    // The wordmark is as large as on every other width.
+    expect((await page.locator(".brand-logo-login .brand-logo-image:visible").boundingBox())!.width, `${width}`).toBe(132);
+    await button.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("region", { name: "Choose your file" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Choose file" })).toHaveCount(0);
+    const top = () => heading.evaluate((node) => node.getBoundingClientRect().top + window.scrollY);
+    expect(await top(), `steps at ${width}`).toBeCloseTo(y, 0);
+    go();
+    await expect(page.getByText("Backups are not set up on this server, so it cannot open a backup file.")).toBeVisible();
+    expect(await top(), `refused at ${width}`).toBeCloseTo(y, 0);
   }
 });
 

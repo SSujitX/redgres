@@ -5,7 +5,8 @@ import { cannotBeUndone } from "../../text/cannotBeUndone";
 import { plainSize } from "../server/words";
 import BackupDialog from "./BackupDialog";
 import { Name, Names } from "./BackupParts";
-import { momentIn } from "./backupText";
+import { freeName, momentIn } from "./backupText";
+import { usePresent } from "./usePresent";
 
 type SmallDialogProps = {
   csrf: string;
@@ -14,8 +15,16 @@ type SmallDialogProps = {
   onCancel: () => void;
 };
 
+type ExchangeDialogProps = SmallDialogProps & {
+  kept: Kept;
+  /** All that is kept, whose names are in use. */
+  all: Kept[];
+  onStarted: (id: string) => void;
+};
+
 /** Undo a restore, or put a copy in place. Both change the names, so nothing is lost by it. */
-export function ExchangeDialog({ kept, csrf, onStarted, ...rest }: SmallDialogProps & { kept: Kept; onStarted: (id: string) => void }) {
+export function ExchangeDialog({ kept, all, csrf, onStarted, ...rest }: ExchangeDialogProps) {
+  const present = usePresent();
   const undo = kept.state === "before";
   const redis = kept.what === "redis";
   const of = <Name value={kept.of} />;
@@ -32,11 +41,14 @@ export function ExchangeDialog({ kept, csrf, onStarted, ...rest }: SmallDialogPr
           </>
         ) : redis ? (
           <>
-            All keys of all projects become again what they were {momentIn(kept.state_at)}. The present data is kept. {away}
+            All keys of all projects become again what they were {momentIn(kept.state_at)}. What was written since then is only in the
+            present data, which is kept. {away}
           </>
         ) : (
           <>
-            {of} gets the data of <Name value={kept.name} />, and the present database is kept beside it. {away}
+            {of} gets the data of <Name value={kept.name} />. What was written since {momentIn(kept.state_at)}, is then only in the present
+            database, which is kept as{" "}
+            <Name value={freeName(kept.of, "before", new Date().toISOString(), [...(present ?? []), ...all.map(({ name }) => name)])} />. {away}
           </>
         )
       }
@@ -99,17 +111,16 @@ export function DeleteBackupDialog({ backup, csrf, onDeleted, ...rest }: SmallDi
     <BackupDialog
       {...rest}
       title="Delete this backup?"
-      intro={`It is from ${momentIn(backup.made_at)}, and ${plainSize(backup.size_bytes)} large.${backup.newest_good ? "" : ` ${cannotBeUndone}`}`}
+      intro={`It is from ${momentIn(backup.made_at)}, and ${plainSize(backup.size_bytes)} large. ${cannotBeUndone}`}
       confirm="Delete backup"
       danger
       incomplete={lastOf.length > 0 && !agreed}
-      refusal={backup.newest_good ? <p className="backup-refusal">This is the newest backup that passed its test, so it stays.</p> : undefined}
       passwordFirst={lastOf.length === 0}
       send={(password) => deleteBackup(backup.id, lastOf, password, csrf)}
       onDone={onDeleted}
     >
       {(submitting) =>
-        lastOf.length > 0 && !backup.newest_good ? (
+        lastOf.length > 0 ? (
           <>
             <p>
               It is the last good backup of {lastOf.length === 1 ? "a database that was" : `${lastOf.length} databases that were`} deleted:{" "}

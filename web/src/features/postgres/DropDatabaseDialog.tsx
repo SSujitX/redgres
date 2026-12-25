@@ -5,6 +5,8 @@ import { displayText } from "../../text/displayText";
 
 type DropDatabaseDialogProps = DestructiveDialogState & {
   database: string;
+  /** Made without Redgres, so a restore does not know it. */
+  foreign: boolean;
   /** The newest backup was downloaded, and the owner has to say that he has the file. */
   asksForFile: boolean;
   /** When that backup was made, or empty when this page does not know it. */
@@ -18,6 +20,7 @@ type DropDatabaseDialogProps = DestructiveDialogState & {
 
 export default function DropDatabaseDialog({
   database,
+  foreign,
   asksForFile,
   fileAt,
   haveFile,
@@ -32,16 +35,17 @@ export default function DropDatabaseDialog({
       title="Delete this database?"
       intro={
         <>
-          This deletes <span className="identifier bidi-isolate">{displayText(database)}</span> and everything in it.
-          Open connections are closed. Its user is removed too, unless it owns another database.
-          This is DROP DATABASE in PostgreSQL. For 30&nbsp;days you can bring it back on the page Backups, without what
-          was written since the last backup.
+          This deletes <span className="identifier bidi-isolate">{displayText(database)}</span> and everything in it.{" "}
+          {foreign
+            ? "It was made without Redgres, so the page Backups cannot bring it back."
+            : "For 30\u00a0days you can bring it back on the page Backups, without what was written since the last backup."}
         </>
       }
       nameLabel="Confirm database name"
       name={database}
       confirmLabel="Delete database"
     >
+      <p>Open connections are closed. Its user is removed too, unless it owns another database.</p>
       {refusal ? (
         <p className="form-warning" role="alert">
           {refusal.text}

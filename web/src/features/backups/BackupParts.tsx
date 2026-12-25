@@ -4,6 +4,7 @@ import CopyCommand from "../../components/CopyCommand";
 import Icon, { type IconName } from "../../components/icons";
 import { tunnelAddress, tunnelCommand } from "../../connection";
 import type { SectionId, UpdatesPart } from "../../nav";
+import { headingPlace } from "../docs/places";
 import { duration } from "../server/words";
 import { moment, type Phrase, type Way } from "./backupText";
 
@@ -39,7 +40,7 @@ export function Said({ text }: { text: Phrase }) {
     : text.map((part, index) => <Fragment key={index}>{typeof part === "string" ? part : <Names values={part} />}</Fragment>);
 }
 
-export function WayButton({ way, go }: { way: Way | undefined; go: Go }) {
+export function WayButton({ way, go }: { way: Way | undefined; go: Omit<Go, "onSelectDatabase"> }) {
   if (!way) {
     return null;
   }
@@ -47,6 +48,9 @@ export function WayButton({ way, go }: { way: Way | undefined; go: Go }) {
     room: ["Make room", () => go.onOpenUpdates("clean")],
     updates: ["Updates and clean-up", () => go.onNavigate("updates")],
     logs: ["Open the logs", () => go.onNavigate("logs")],
+    memory: ["Give Redis more", () => go.onSelectArticle("redis-keys", headingPlace("If Redis is full"))],
+    "by-hand": ["Restore by hand", () => go.onSelectArticle("restore-by-hand")],
+    hypertables: ["How to do that", () => go.onSelectArticle("restore-by-hand", headingPlace("A database with TimescaleDB"))],
   };
   const [words, follow] = ways[way];
   return (

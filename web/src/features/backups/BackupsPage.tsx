@@ -164,6 +164,7 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
     look();
   }
 
+  /** What the server has of the file goes too. */
   async function forget() {
     fileSender.forget();
     const id = server?.file?.id;
@@ -177,7 +178,9 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
   if (server === null) {
     return (
       <article ref={pageRef} className="backup-page" tabIndex={-1}>
-        <PageHead sentence={usual} />
+        <PageHead sentence={usual}>
+          <BackUpButton waits onPress={() => {}} />
+        </PageHead>
         {error ? (
           <p className="form-warning" role="alert">
             {error}
@@ -231,16 +234,7 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
   return (
     <article ref={pageRef} className="backup-page" tabIndex={-1}>
       <PageHead sentence={helpless ? "Backups do not run on this server right now." : paused ? pauseText(server.nextFrom, backup) : lead}>
-        {helpless ? null : (
-          <button
-            type="button"
-            className="primary-button"
-            aria-disabled={starting || backing || restoring || undefined}
-            onClick={() => void backUp()}
-          >
-            Back up now
-          </button>
-        )}
+        {helpless ? null : <BackUpButton waits={starting || backing || restoring} onPress={() => void backUp()} />}
       </PageHead>
 
       {complaint || error ? (
@@ -302,7 +296,6 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
 
       <BackupFacts
         backups={backups}
-        first={backing ? "The first one is being made" : helpless || overdue ? "" : "The first one runs tonight"}
         downloaded={server.downloaded}
         copiedAt={copiedAt}
         waits={waitsForDownload}
@@ -325,9 +318,11 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
           <h2 id="backup-list" tabIndex={-1}>
             On this server
           </h2>
-          <button type="button" className="text-button" aria-disabled={upload.sending !== null || undefined} onClick={(event) => upload.sending || chooseFile(event.currentTarget)}>
-            Open a file
-          </button>
+          {helpless ? null : (
+            <button type="button" className="text-button" aria-disabled={upload.sending !== null || undefined} onClick={(event) => upload.sending || chooseFile(event.currentTarget)}>
+              Open a file
+            </button>
+          )}
         </div>
         {backups.length > 0 ? (
           <BackupList
@@ -387,6 +382,7 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
         <DownloadDialog
           {...dialog}
           backup={open.backup}
+          running={waitsForDownload}
           go={go}
           onReady={(ticket) => {
             setOpen(null);
@@ -408,7 +404,7 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
         />
       ) : null}
       {open?.kind === "exchange" ? (
-        <ExchangeDialog {...dialog} kept={open.kept} onStarted={(id) => began({ restore: newKeptRun(id, "exchange", open.kept) })} />
+        <ExchangeDialog {...dialog} kept={open.kept} all={kept} onStarted={(id) => began({ restore: newKeptRun(id, "exchange", open.kept) })} />
       ) : null}
       {open?.kind === "delete-kept" ? (
         <DeleteKeptDialog {...dialog} kept={open.kept} onStarted={(id) => began({ restore: newKeptRun(id, "delete", open.kept) })} />
@@ -443,6 +439,15 @@ function PageHead({ sentence, children }: { sentence: string; children?: ReactNo
         {children}
       </div>
     </header>
+  );
+}
+
+/** It stands there from the start, because it would push the page down on a phone when it came later. */
+function BackUpButton({ waits, onPress }: { waits: boolean; onPress: () => void }) {
+  return (
+    <button type="button" className="primary-button" aria-disabled={waits || undefined} onClick={onPress}>
+      Back up now
+    </button>
   );
 }
 

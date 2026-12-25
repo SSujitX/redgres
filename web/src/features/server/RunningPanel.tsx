@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import Icon from "../../components/icons";
+import ProgressBar, { type ProgressBarProps } from "../../components/ProgressBar";
 import { stopwatch } from "./words";
 
 /** After this the owner should not only wait. */
@@ -11,6 +12,8 @@ type RunningPanelProps = {
   step: string;
   /** Null as long as the server has not said when it began. */
   startedAt: string | null;
+  /** How much of it is done, in place of the time, where that can be counted. */
+  share?: ProgressBarProps;
   /** Since when the server has not answered, or 0. */
   silentSince: number;
   /** In place of the usual words, when the silence is part of what was asked for. */
@@ -18,8 +21,8 @@ type RunningPanelProps = {
   children?: ReactNode;
 };
 
-/** What the server does right now. Nobody knows how long it takes, so the time runs and no bar pretends to know. */
-export default function RunningPanel({ title, step, startedAt, silentSince, silentStep, children }: RunningPanelProps) {
+/** What the server does right now. Most of it cannot be counted, so the time runs and no bar pretends to know. */
+export default function RunningPanel({ title, step, startedAt, share, silentSince, silentStep, children }: RunningPanelProps) {
   const [now, setNow] = useState(Date.now);
   /** Known here from the start. After a reload it is what the server wrote down. */
   const [seenAt] = useState(Date.now);
@@ -38,11 +41,12 @@ export default function RunningPanel({ title, step, startedAt, silentSince, sile
       <p className="care-run-title">
         <Icon name="spinner" size={18} className="spinner" />
         <span>{title}</span>
-        {/* Changes every second, so it is for the eyes only. */}
+        {/* Changes all the time, so it is for the eyes only. */}
         <span className="care-run-time" aria-hidden="true">
-          {stopwatch(now - (startedAt ? Date.parse(startedAt) : seenAt))}
+          {share ? share.text : stopwatch(now - (startedAt ? Date.parse(startedAt) : seenAt))}
         </span>
       </p>
+      {share ? <ProgressBar {...share} /> : null}
       <p className="care-run-step" role="status">
         <span className="visually-hidden">{title}. </span>
         {words}

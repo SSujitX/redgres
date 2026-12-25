@@ -1,7 +1,9 @@
-import { useId, useState, type RefObject } from "react";
+import { useId, useRef, useState, type RefObject } from "react";
 import { beginFile, openFile, type BackupFile, type FilePlace } from "../../api/backups";
+import FileInput from "../../components/FileInput";
 import { isPrivateConnection } from "../../connection";
 import { displayText } from "../../text/displayText";
+import { plainSize } from "../server/words";
 import BackupDialog from "./BackupDialog";
 import { NotEncrypted, type Go } from "./BackupParts";
 import FilePassword from "./FilePassword";
@@ -20,7 +22,7 @@ type OpenFileDialogProps = {
 };
 
 /** After these the server has no use for what it has of the file. */
-const useless = ["not_a_backup", "damaged", "newer"];
+export const useless = ["not_a_backup", "damaged", "newer"];
 
 /** All of it is on the server and can be opened, also when that did not work before. */
 export function isHere({ state, failed }: BackupFile): boolean {
@@ -29,7 +31,8 @@ export function isHere({ state, failed }: BackupFile): boolean {
 
 /** Brings a downloaded file back. The one that is here already needs only its passwords. */
 export default function OpenFileDialog({ file, csrf, go, onStarted, ...rest }: OpenFileDialogProps) {
-  const id = useId();
+  const otherId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
   const [chosen, setChosen] = useState<File | null>(null);
   const [password, setPassword] = useState("");
   const here = file !== null && isHere(file) ? file : null;
@@ -76,18 +79,27 @@ export default function OpenFileDialog({ file, csrf, go, onStarted, ...rest }: O
         open ? (
           <>
             {here ? null : (
-              <div className="field-stack">
-                <label htmlFor={id}>File</label>
-                <input
-                  id={id}
-                  type="file"
+              <div className="backup-choose">
+                <FileInput ref={inputRef} label="File" onFile={setChosen} />
+                <button
+                  type="button"
+                  className="text-button"
                   data-autofocus
-                  disabled={submitting}
-                  aria-describedby={other ? `${id}-other` : undefined}
-                  onChange={(event) => setChosen(event.target.files?.[0] ?? null)}
-                />
+                  aria-disabled={submitting || undefined}
+                  aria-describedby={other ? otherId : undefined}
+                  onClick={() => submitting || inputRef.current?.click()}
+                >
+                  {chosen ? "Choose another file" : "Choose file"}
+                </button>
+                <p role="status">
+                  {chosen ? (
+                    <>
+                      <span className="identifier">{displayText(chosen.name)}</span>, {plainSize(chosen.size)}
+                    </>
+                  ) : null}
+                </p>
                 {other ? (
-                  <p id={`${id}-other`} className="field-hint" role="status">
+                  <p id={otherId} className="field-hint" role="status">
                     This is another file, so it is sent from the beginning.
                   </p>
                 ) : null}

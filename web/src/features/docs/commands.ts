@@ -751,12 +751,50 @@ const debianCommands: readonly ServerCommand[] = [
     note: "Adds the rows of the copy whose key the database does not have. What is there stays as it is, so it can run again after an error. It says nothing at the end, also when it added nothing. So count the rows again.",
   },
 
+  {
+    id: "restore-part-find",
+    group: "restore",
+    title: "Find one thing in the backup of a database",
+    text: `"$PG/pg_restore" --list "$DUMP" | grep -iF -- 'NAME'`,
+    note: "NAME is what the page names, such as audit_ddl. You need the first number of the line that fits.",
+  },
+  {
+    id: "restore-part-show",
+    group: "restore",
+    title: "Show the SQL of one thing in the backup",
+    text: `PART=NUMBER\npart() { "$PG/pg_restore" --use-list=<(echo "$PART;") --file=- "$DUMP"; }\npart`,
+    note: "NUMBER is the first number of the line from “Find one thing in the backup of a database”. It changes nothing yet.",
+  },
+  {
+    id: "restore-part-add",
+    group: "restore",
+    title: "Add one thing from the backup to the database",
+    text: `part | sql --single-transaction -d "$DB"`,
+    effect: "changes",
+    note: "Runs the SQL that you have just read in the database that you named, with every right. After an error nothing is changed.",
+  },
+  {
+    id: "restore-part-own",
+    group: "restore",
+    title: "Show the settings of a database in the backup",
+    text: `"$PG/pg_restore" --create --use-list=<("$PG/pg_restore" --create --list "$DUMP" | grep -iE ' (acl|comment) - database ') --file=- "$DUMP"`,
+    note: "Shows the database itself, with its settings, its comment, and the rights on it. Copy only the lines that you need, and run them in psql as administrator.",
+  },
+  {
+    id: "restore-subscription-drop",
+    group: "restore",
+    title: "Remove a subscription from a kept database",
+    text: `runuser -u postgres -- psql -v name=NAME DATABASE <<<'DROP SUBSCRIPTION :"name"'`,
+    effect: "changes",
+    note: "NAME is the subscription and DATABASE the kept database, as the page names them. If the other server does not answer, open psql as administrator, go to the kept database, and type ALTER SUBSCRIPTION … DISABLE and ALTER SUBSCRIPTION … SET (slot_name = NONE) before DROP SUBSCRIPTION.",
+  },
+
   /* --------------------------------------------------- Restore by hand */
   {
     id: "restore-choose",
     group: "by-hand",
     title: "Choose the newest backup",
-    text: "BACKUPS=/var/lib/redgres/backups\nID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[\"backup_set_id\"])' \"$BACKUPS/current.json\")\nSET=$BACKUPS/sets/$ID\nPG=/usr/lib/postgresql/$(pg_lsclusters --no-header | awk '$2 == \"main\" { print $1; exit }')/bin\nexport PGOPTIONS='-c role=none -c local_preload_libraries= -c default_transaction_read_only=off -c statement_timeout=0 -c lock_timeout=0 -c transaction_timeout=0 -c idle_session_timeout=0 -c idle_in_transaction_session_timeout=0'\necho \"$SET\"",
+    text: "BACKUPS=/var/lib/redgres/backups\nID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[\"backup_set_id\"])' \"$BACKUPS/current.json\")\nSET=$BACKUPS/sets/$ID\nPG=/usr/lib/postgresql/$(pg_lsclusters --no-header | awk '$2 == \"main\" { print $1; exit }')/bin\nexport PGOPTIONS='-c role=none -c local_preload_libraries= -c quote_all_identifiers=off -c default_transaction_read_only=off -c statement_timeout=0 -c lock_timeout=0 -c transaction_timeout=0 -c idle_session_timeout=0 -c idle_in_transaction_session_timeout=0 -c array_nulls=on -c restrict_nonsystem_relation_kind='\necho \"$SET\"",
     note: "Only remembers where things are, for the commands that follow. SET is the folder of the backup. Run them all in the same shell. For an older backup, change SET.",
   },
   {

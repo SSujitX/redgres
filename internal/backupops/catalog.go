@@ -178,6 +178,9 @@ func randomID() string {
 	return hex.EncodeToString(raw[:])
 }
 
+// tempPrefix begins the name under which writeJSON writes. See removeTemps.
+const tempPrefix = ".tmp-"
+
 // writeJSON atomically replaces name in root. check, when set, sees the
 // complete temporary file before it takes effect.
 //
@@ -188,7 +191,7 @@ func writeJSON(root *os.Root, name string, value any, mode fs.FileMode, owner *a
 	if err != nil {
 		return err
 	}
-	temp := ".tmp-" + randomID()
+	temp := tempPrefix + randomID()
 	file, err := root.OpenFile(temp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err

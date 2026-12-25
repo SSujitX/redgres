@@ -1,7 +1,7 @@
-import type { Backup, BackupRun, Backups, Kept, RestoredDatabase, RestoreRun } from "../../api/backups";
+import type { Backup, BackupRun, Backups, Kept, Left, RestoredDatabase, RestoreRun } from "../../api/backups";
 import { formatMinute } from "../../text/auditText";
 import { displayText } from "../../text/displayText";
-import { countOf, formatCount } from "../../text/formatCount";
+import { countOf } from "../../text/formatCount";
 import { duration, listOf, plainSize } from "../server/words";
 
 const dayMs = 86_400_000;
@@ -55,19 +55,20 @@ export function contentsOf({ databases, redis }: Pick<Backup, "databases" | "red
 }
 
 const origins: Record<string, string> = {
-  timer: "Every night",
+  timer: "Nightly",
   owner: "Made by hand",
   file: "From your computer",
-  "": "Made before 1.5.0, single databases only",
+  "": "Made before 1.4.0, single databases only",
 };
 
-export function originOf({ by, server, until, test }: Backup): string {
+export function originOf({ by, server, until, test }: Backup): Phrase {
   // Who made it is not known before the test has ended.
   const origin = by === "" && test === "running" ? "" : (origins[by] ?? "");
   if (by !== "file") {
     return origin;
   }
-  return `${origin}${server ? `, made on ${displayText(server)}` : ""}${until ? `. Stays until ${dayOf(until)}` : ""}`;
+  const stays = until ? `. Stays until ${dayOf(until)}` : "";
+  return server ? [`${origin}, made on `, [server], stays] : `${origin}${stays}`;
 }
 
 /** The databases of which this backup cannot be relied on. */
@@ -191,7 +192,7 @@ export function backupStep(run: BackupRun, there: Backup | undefined): string {
 }
 
 /** Where to go for a problem. */
-export type Way = "room" | "updates" | "logs";
+export type Way = "room" | "updates" | "logs" | "memory" | "by-hand" | "hypertables";
 export type Reason = { text: string; way?: Way };
 
 function backupReason({ failed, need_bytes, free_bytes }: BackupRun): Reason {
@@ -276,13 +277,103 @@ export function sentence(text: string): string {
   return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
 }
 
+/* -------------------------------------------------- What did not come back */
+
+type Thing = { words: string; name: string };
+
+/** The kinds of PostgreSQL that have more than one word. A name can be in capitals too. */
+const kinds =
+  /^(TABLE (?:DATA|ATTACH)|INDEX ATTACH|SEQUENCE (?:SET|OWNED BY)|MATERIALIZED VIEW(?: DATA)?|(?:FK|CHECK) CONSTRAINT|FOREIGN (?:DATA WRAPPER|TABLE)|USER MAPPING|PROCEDURAL LANGUAGE|OPERATOR (?:CLASS|FAMILY)|SHELL TYPE|ACCESS METHOD|TEXT SEARCH [A-Z]+|[A-Z]+) (.+)$/;
+
+/** What stands before the name of something that has rights or a comment, such as "TABLE ". */
+const objectWord = /^(?:(?:EVENT|FOREIGN DATA|FOREIGN|LARGE|MATERIALIZED|OPERATOR|TEXT SEARCH) )?[A-Z]+ /;
+
+/** A thing in a database, from the words of PostgreSQL to those of the page: "rights on table" and "orders". */
+export function thingOf({ kind, name }: Pick<Left, "kind" | "name">): Thing {
+  const on = (words: string): Thing => {
+    const object = objectWord.exec(name)?.[0] ?? "";
+    return { words: `${words} ${object.toLowerCase()}`.trim(), name: name.slice(object.length) };
+  };
+  switch (kind) {
+    case "ACL":
+      return name.startsWith("DATABASE for ") ? { words: "rights on the database for", name: name.slice(13) } : on("rights on");
+    case "DEFAULT ACL": {
+      const [, objects = "", at = "", of = ""] = /^(?:DEFAULT PRIVILEGES FOR )?(LARGE OBJECTS|[A-Z]+)( in| for)?(?: (.*))?$/.exec(name) ?? [];
+      return objects ? { words: `default rights on ${objects.toLowerCase()}${of ? at : ""}`, name: of } : { words: "default rights on", name };
+    }
+    case "COMMENT":
+      return on("comment on");
+    case "SECURITY LABEL":
+      return on("security label on");
+    case "TABLE DATA":
+      return { words: "rows of", name };
+    case "SEQUENCE SET":
+      return { words: "last number of", name };
+    case "MATERIALIZED VIEW DATA":
+      return { words: "content of", name };
+    case "CAST":
+      return { words: "cast", name: name.replace(/^CAST /, "") };
+    case "SETTING":
+      return name.startsWith("of ") ? { words: "settings of", name: name.slice(3) } : { words: "setting", name };
+    case "DATABASE":
+      return { words: `${name} of the database`, name: "" };
+    case "MEMBERSHIP":
+      return { words: "membership in", name };
+    case "ROLE":
+      return { words: "user", name };
+    case "REDIS USER":
+      return { words: "Redis user", name };
+    default:
+      return { words: displayText(kind.toLowerCase()), name };
+  }
+}
+
+const needsAdmin = "This needs an administrator of PostgreSQL.";
+const aboutUser = "This is about a user who is not on this server, or does not belong to the project.";
+
+/** Why a restore left something out. The article has what to do for each of these. */
+export function whyLeft({ kind, name }: Pick<Left, "kind" | "name">): string {
+  switch (kind) {
+    case "ACL":
+    case "POLICY":
+    case "MEMBERSHIP":
+      return aboutUser;
+    case "DEFAULT ACL":
+      return /^DEFAULT PRIVILEGES FOR | for /.test(name) ? aboutUser : needsAdmin;
+    case "SETTING":
+      return name.startsWith("of ") ? aboutUser : needsAdmin;
+    case "ROLE":
+      return "Such a user cannot belong to a project here.";
+    case "REDIS USER":
+      return "Redgres never gives a user such rules.";
+    case "DATABASE":
+      return "This is too long for Redgres to copy.";
+    default:
+      return needsAdmin;
+  }
+}
+
+/** The same from the detail of a failure, which has both in one text. */
+function thingIn(detail: string): string {
+  const [, kind = "", name = ""] = kinds.exec(detail) ?? [];
+  if (!kind) {
+    return displayText(detail);
+  }
+  const thing = thingOf({ kind, name });
+  return `${thing.words} ${displayText(thing.name)}`;
+}
+
 /* ------------------------------------------------------ A restore that runs */
 
 type Refused = { detail?: string; need_bytes?: number; free_bytes?: number };
 
+/** Whether it is one of the tables in which TimescaleDB keeps the rows of a hypertable. */
+function isHypertable(detail: string): boolean {
+  return /\b_timescaledb_|\b_hyper_\d/.test(detail);
+}
+
 /** Why a restore cannot be done or did not work, by the codes of the contract. */
 export function restoreReason(code: string, { detail = "", need_bytes = 0, free_bytes = 0 }: Refused = {}): Reason {
-  const named = detail ? ` ${displayText(detail)}` : "";
   switch (code) {
     case "busy":
       return { text: "A backup or an update did not end in time. Try it again." };
@@ -295,25 +386,36 @@ export function restoreReason(code: string, { detail = "", need_bytes = 0, free_
     case "backup_missing":
       return { text: "This backup is gone. Choose another one." };
     case "backup_damaged":
-      return { text: "This backup is damaged. Choose another one." };
+      // The files are whole when there is something that PostgreSQL did not take from them.
+      return detail
+        ? { text: `PostgreSQL did not accept this from the backup: ${thingIn(detail)}. Choose another backup.`, way: "logs" }
+        : { text: "This backup is damaged. Choose another one." };
     case "not_allowed":
       return { text: "This database was not made with Redgres, so Redgres does not restore it." };
     case "old_backup":
-      return { text: "This backup is from before 1.5.0. It can only restore databases that still exist." };
+      return { text: "This backup is from before 1.4.0. It can only restore databases that still exist." };
     case "name_taken":
       return { text: "There is a database with this name again." };
     case "too_many_kept":
       return { text: "Three databases of earlier restores are still there. Delete one of them first." };
     case "extension_missing":
-      return { text: `It needs the extension${named}, which is not installed on this server.` };
+      return { text: `It needs the extension${detail ? ` ${displayText(detail)}` : ""}, which is not installed on this server.` };
     case "dump_refused":
-      return { text: `The backup holds something that a project cannot have${named ? `:${named}` : ""}.` };
+      return isHypertable(detail)
+        ? { text: "It has hypertables of TimescaleDB, which come back only by hand.", way: "hypertables" }
+        : { text: `The backup holds something that a project cannot have${detail ? `: ${thingIn(detail)}` : ""}.`, way: "by-hand" };
     case "rows_differ":
       return { text: "The restored tables did not have the rows of the backup." };
     case "redis_failed":
       return { text: "Redis did not take the data.", way: "logs" };
     case "redis_memory":
-      return { text: "The backup is larger than what Redis may hold on this server." };
+      return {
+        text:
+          need_bytes > 0
+            ? `The keys need at least ${plainSize(need_bytes)} of memory, and Redis may use ${plainSize(free_bytes)} here.`
+            : "The keys need more memory than Redis may use here.",
+        way: "memory",
+      };
     case "kept_missing":
       return { text: "It is gone already." };
     case "postgres_unavailable":
@@ -352,10 +454,8 @@ export function restoreStep(run: RestoreRun, backup: BackupRun | null): string {
 
 /* ------------------------------------------- A restore of a whole server */
 
-/** The one in work, as the window on the server counts. */
-export function everythingStep({ step, done, total }: Pick<RestoreRun, "step" | "done" | "total">): string {
-  const at = total > 0 ? `${formatCount(Math.min(done + 1, total))} of ` : "";
-  switch (step) {
+export function everythingStep(run: Pick<RestoreRun, "step" | "done" | "total">): string {
+  switch (run.step) {
     case "waiting":
       return "Waiting until the server is done with something else.";
     case "checking":
@@ -365,9 +465,9 @@ export function everythingStep({ step, done, total }: Pick<RestoreRun, "step" | 
     case "passwords":
       return "Restoring the saved passwords.";
     case "users":
-      return at ? `Restoring, ${at}${countOf(total, "user")}.` : "Restoring the users.";
+      return counted("Restoring the users", run);
     case "databases":
-      return at ? `Restoring, ${at}${countOf(total, "database")}.` : "Restoring the databases.";
+      return counted("Restoring the databases", run);
     case "records":
       return "Restoring the records.";
     case "account":
@@ -380,23 +480,24 @@ export function everythingStep({ step, done, total }: Pick<RestoreRun, "step" | 
 }
 
 /** Why one database is not back after a restore of a whole server. */
-export function whyAway({ failed, detail }: Pick<RestoredDatabase, "failed" | "detail">): string {
+export function whyAway({ failed, detail }: Pick<RestoredDatabase, "failed" | "detail">): Reason {
   switch (failed) {
     case "extension_missing":
-      return detail ? `It needs the extension ${displayText(detail)}.` : "It needs an extension that this server does not have.";
+      return { text: detail ? `It needs the extension ${displayText(detail)}.` : "It needs an extension that this server does not have." };
     case "not_started":
-      return "You left it out.";
+      return { text: "You left it out." };
     case "not_supported":
-      return `This server does not have ${detail ? `the language ${displayText(detail)}` : "what it needs"}.`;
+      return { text: `This server does not have ${detail ? `the language ${displayText(detail)}` : "what it needs"}.` };
     case "not_allowed":
-      return "Its name or its user cannot be one of a project here.";
+      return { text: "Its name or its user cannot be one of a project here." };
     case "name_taken":
-      return "There is a database with this name already.";
+      return { text: "There is a database with this name already." };
     case "backup_missing":
+      return { text: "Its backup is damaged." };
     case "backup_damaged":
-      return "Its backup is damaged.";
+      return detail ? { text: `PostgreSQL did not accept this from its backup: ${thingIn(detail)}.`, way: "logs" } : { text: "Its backup is damaged." };
     default:
-      return restoreReason(failed, { detail }).text;
+      return restoreReason(failed, { detail });
   }
 }
 

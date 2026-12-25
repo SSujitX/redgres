@@ -1,17 +1,4 @@
-import { expect, test, type Page } from "./e2e-fixtures";
-
-const SETUP_ADDRESS = "http://203.0.113.10:8989";
-
-/** Opens the console on the setup address. The browser gets it from the local server; nothing goes to that address. */
-async function openSetupAddress(page: Page) {
-  const local = new URL(page.url()).origin;
-  await page.route(`${SETUP_ADDRESS}/**`, (route) => {
-    const { pathname, search } = new URL(route.request().url());
-    return pathname.startsWith("/api/") ? route.fallback() : route.continue({ url: `${local}${pathname}${search}` });
-  });
-  await page.goto(SETUP_ADDRESS);
-  await expect(page.getByRole("button", { name: "owner" })).toBeVisible({ timeout: 15_000 });
-}
+import { expect, openSetupAddress, SETUP_ADDRESS, test } from "./e2e-fixtures";
 
 for (const width of [390, 1440]) {
   test(`Overview says at ${width} that the setup address is not encrypted, and leads to the domain`, async ({ shellPage: page }) => {

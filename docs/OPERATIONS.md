@@ -112,7 +112,7 @@ The command ends with 0 when everything is back that it announced, with 1 when s
 | Logs of PostgreSQL and PgBouncer | `/var/log/postgresql` | a quarter of that limit | same setting |
 | Logs of the containers | Docker, `docker logs redgres-redis` | 30 MB for each container | not adjustable |
 | Audit log | `/var/lib/redgres/redgres.db` | 365 days, at most 100,000 events | console, **Settings**: 30 to 365 days |
-| Backups | `/var/lib/redgres/backups` | the newest set of each of the last `REDGRES_BACKUP_KEEP` days | `/etc/redgres/redgres.env` |
+| Backups | `/var/lib/redgres/backups` | the newest set of each of the last `REDGRES_BACKUP_KEEP` days that have one, and the two newest of all | `/etc/redgres/redgres.env` |
 | Releases | `/opt/redgres/releases` | the running one and two before it | not adjustable |
 
 `redgres-logs-tidy.timer` shortens the logs every hour, oldest entries first, and a new limit works at once. Between two runs they can be larger. While `logrotate` works, the files are left for the next run.

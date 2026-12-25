@@ -156,7 +156,8 @@ describe("a backup file on the first page of a new server", () => {
 
     server.restore = { state: "restoring", step: "databases", done: 5, total: 12 };
     await later(2_000);
-    expect(screen.getByText("Restoring, 6 of 12 databases.")).toBeTruthy();
+    // One number for the eyes and for the ears.
+    expect(screen.getByText("Restoring the databases, 5 of 12.")).toBeTruthy();
     expect(screen.getByRole("progressbar").getAttribute("aria-valuetext")).toBe("5 of 12 databases");
     expect(screen.queryByRole("button", { name: "Create a new account instead" })).toBeNull();
 
@@ -272,21 +273,24 @@ describe("a backup file on the first page of a new server", () => {
     expect(screen.queryByText("Asking the server what is here.")).toBeNull();
     await later(600);
     expect(screen.getByText("Asking the server what is here.")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Choose file" })).toBeTruthy();
+    // It may take none, so nothing is offered yet.
+    expect(screen.queryByRole("button", { name: "Choose file" })).toBeNull();
     late();
     expect(await screen.findByText("Waiting for the password.")).toBeTruthy();
     expect(screen.queryByText(/Asking the server/)).toBeNull();
   });
 
-  it("takes a file that was chosen before the server said what it has", async () => {
+  it("takes the second file when it was chosen before the server had answered to the first", async () => {
     const server = stubServer();
-    server.file = { name, size: 40, received: 16 };
-    window.history.replaceState(null, "", `/setup#${token}`);
-    render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Restore from a backup file" }));
-    fireEvent.change(screen.getByLabelText("Backup file"), { target: { files: [backupFile("other.age")] } });
-    expect(await screen.findByRole("dialog", { name: "Send the other file?" })).toBeTruthy();
-    expect(server.begun).toEqual([{ token }]);
+    await openRestore();
+    const late = server.wait();
+    await choose(backupFile());
+    await choose(backupFile("other.age"));
+    late();
+    expect(await screen.findByText("Waiting for the password.")).toBeTruthy();
+    // Nothing of the first one had arrived, so there was nothing to ask.
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(server.file).toEqual({ name: "other.age", size: 40, received: 40 });
   });
 
   it("says so when the line breaks, and goes on by itself", async () => {
@@ -568,7 +572,8 @@ describe("the first page after it was loaded again", () => {
     server.file = { name, size: 40, received: 40 };
     server.restore = { state: "done", account, databases: [] };
     await openRestore();
-    await screen.findByText(/Everything is back/);
+    // Without the account it is not everything.
+    await screen.findByText(account ? /^Everything is back\./ : /^All databases are back\. The account of your old server did not come along\./);
     cleanup();
     render(<App />);
     expect(await screen.findByText(says)).toBeTruthy();

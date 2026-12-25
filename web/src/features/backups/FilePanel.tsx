@@ -1,4 +1,6 @@
+import { useState, type ReactNode } from "react";
 import type { BackupFile } from "../../api/backups";
+import Dialog from "../../components/Dialog";
 import Icon from "../../components/icons";
 import { displayText } from "../../text/displayText";
 import RunningPanel from "../server/RunningPanel";
@@ -6,7 +8,7 @@ import { plainSize, sizeOf } from "../server/words";
 import { Ended, WayButton, type Go } from "./BackupParts";
 import { restoreReason, type Reason } from "./backupText";
 import type { Sending, Upload } from "./fileSender";
-import { isHere } from "./OpenFileDialog";
+import { isHere, useless } from "./OpenFileDialog";
 
 type FilePanelProps = {
   /** What this window sends right now. */
@@ -33,38 +35,45 @@ const goesOn = "Choose the same file again, and it goes on where it stopped.";
 /** A backup file on its way in: being sent, waiting for its password, being checked, or refused. */
 export default function FilePanel({ upload: { sending, error }, file, silentSince, busy, go, onChoose, onStop, onForget }: FilePanelProps) {
   if (sending) {
+    const { name, received, size, trouble } = sending;
     return (
-      <section className="care-run care-run-on" aria-label="What the server does now">
-        <p className="care-run-title">
-          <Icon name="spinner" size={18} className="spinner" />
-          <span>Sending the file</span>
-          <span className="care-run-time">{sizeOf(sending.received, sending.size)}</span>
-        </p>
-        <p className="care-run-step" role="status">
-          {sendingSteps[sending.trouble]}
-        </p>
+      <RunningPanel
+        title={
+          <>
+            Sending <FileName name={name} />
+          </>
+        }
+        step={sendingSteps[trouble]}
+        startedAt={null}
+        share={{ label: "Sent", value: received, of: size, text: sizeOf(received, size) }}
+        silentSince={0}
+      >
         <Buttons>
           <button type="button" className="link-button" onClick={onStop}>
             Stop sending
           </button>
         </Buttons>
-      </section>
-    );
-  }
-  if (file === null) {
-    return error ? <Refused title="The file was not opened." reason={error} choose="Choose it again" busy={busy} go={go} onChoose={onChoose} onForget={onForget} /> : null;
-  }
-  if (file.state === "opening") {
-    return (
-      <RunningPanel title="Checking the file" step="Every part of it is read and compared." startedAt={null} silentSince={silentSince}>
-        <p className="care-run-step">You can close this page.</p>
       </RunningPanel>
     );
   }
-  if (file.state === "failed" && file.failed !== "wrong_password") {
-    return <Refused title="The file was not opened." reason={whyNot(file)} choose={isHere(file) ? "Open it" : "Choose a file"} busy={busy} go={go} onChoose={onChoose} onForget={onForget} />;
+  if (file === null) {
+    return error ? <Refused title="The file was not opened." reason={error} choose="Choose it again" file={null} busy={busy} go={go} onChoose={onChoose} onForget={onForget} /> : null;
   }
-  const name = <span className="identifier">{displayText(file.name)}</span>;
+  const name = <FileName name={file.name} />;
+  if (file.state === "opening") {
+    return (
+      <RunningPanel
+        title={<>Checking {name}</>}
+        step="Every part of it is read and compared. You can close this page."
+        startedAt={null}
+        share={{ label: "Checked", value: file.done_bytes, of: file.size_bytes, text: sizeOf(Math.min(file.done_bytes, file.size_bytes), file.size_bytes) }}
+        silentSince={silentSince}
+      />
+    );
+  }
+  if (file.state === "failed" && file.failed !== "wrong_password") {
+    return <Refused title={<>{name} was not opened.</>} reason={whyNot(file)} choose={isHere(file) ? "Open it" : "Choose a file"} file={file} busy={busy} go={go} onChoose={onChoose} onForget={onForget} />;
+  }
   if (file.state === "sending") {
     const here = (
       <>
@@ -84,7 +93,7 @@ export default function FilePanel({ upload: { sending, error }, file, silentSinc
         </p>
         <Buttons>
           <ChooseButton words="Choose the file" busy={busy} onChoose={onChoose} />
-          <ForgetButton onForget={onForget} />
+          <ForgetButton file={file} onForget={onForget} />
         </Buttons>
       </section>
     );
@@ -101,10 +110,14 @@ export default function FilePanel({ upload: { sending, error }, file, silentSinc
       </p>
       <Buttons>
         <ChooseButton words={wrong ? "Type it again" : "Open it"} busy={busy} onChoose={onChoose} />
-        <ForgetButton onForget={onForget} />
+        <ForgetButton file={file} onForget={onForget} />
       </Buttons>
     </section>
   );
+}
+
+function FileName({ name }: { name: string }) {
+  return <span className="identifier">{displayText(name)}</span>;
 }
 
 function whyNot({ failed, need_bytes, free_bytes }: BackupFile): Reason {
@@ -134,29 +147,30 @@ function Why({ reason: { text, way }, go }: { reason: Reason; go: Go }) {
 }
 
 type RefusedProps = {
-  title: string;
+  title: ReactNode;
   reason: Reason;
   choose: string;
+  file: BackupFile | null;
   busy: boolean;
   go: Go;
   onChoose: (opener: HTMLElement) => void;
   onForget: () => void;
 };
 
-function Refused({ title, reason, choose, busy, go, onChoose, onForget }: RefusedProps) {
+function Refused({ title, reason, choose, file, busy, go, onChoose, onForget }: RefusedProps) {
   return (
     <Ended kind="failed" title={title}>
       <Why reason={reason} go={go} />
       <Buttons>
         <ChooseButton words={choose} busy={busy} onChoose={onChoose} />
-        <ForgetButton onForget={onForget} />
+        <ForgetButton file={file} onForget={onForget} />
       </Buttons>
     </Ended>
   );
 }
 
-function Buttons({ children }: { children: React.ReactNode }) {
-  return <p className="care-run-step backup-ways">{children}</p>;
+function Buttons({ children }: { children: ReactNode }) {
+  return <div className="care-run-step backup-ways">{children}</div>;
 }
 
 function ChooseButton({ words, busy, onChoose }: { words: string; busy: boolean; onChoose: (opener: HTMLElement) => void }) {
@@ -167,10 +181,34 @@ function ChooseButton({ words, busy, onChoose }: { words: string; busy: boolean;
   );
 }
 
-function ForgetButton({ onForget }: { onForget: () => void }) {
+/** Less than this is sent again in a moment, so nobody is asked about it. */
+const littleBytes = 100 * 1024 * 1024;
+
+/** Without a file on the server there is only the message, which goes away. */
+function ForgetButton({ file, onForget }: { file: BackupFile | null; onForget: () => void }) {
+  const [asking, setAsking] = useState(false);
+  const costly = file !== null && file.received_bytes > littleBytes && !useless.includes(file.failed);
   return (
-    <button type="button" className="link-button" onClick={onForget}>
-      Forget the file
-    </button>
+    <>
+      <button type="button" className="link-button" onClick={() => (costly ? setAsking(true) : onForget())}>
+        {file ? "Delete what was sent" : "Hide this"}
+      </button>
+      {asking && file ? (
+        <Dialog
+          title="Delete what was sent?"
+          intro={
+            <>
+              The server has {plainSize(file.received_bytes)} of <FileName name={file.name} />. To open it later you would have to send
+              that again.
+            </>
+          }
+          confirmLabel="Delete"
+          danger
+          submitting={false}
+          onCancel={() => setAsking(false)}
+          onConfirm={onForget}
+        />
+      ) : null}
+    </>
   );
 }

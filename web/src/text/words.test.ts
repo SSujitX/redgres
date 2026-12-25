@@ -41,7 +41,6 @@ it("empties tables and deletes databases, and leaves the word of SQL to one sent
     "help.tsx TRUNCATE",
     "postgres.tsx TRUNCATE",
     "postgres.tsx DROP DATABASE",
-    "DropDatabaseDialog.tsx DROP DATABASE",
     "RowSheet.tsx TRUNCATE",
     "TruncateProjectDataDialog.tsx TRUNCATE",
   ]);

@@ -1,6 +1,7 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import BackupLine from "./BackupLine";
+import { lastSeen } from "./lastSeen";
 
 const now = "2026-12-25T14:11:00Z";
 const good = { configured: true, last_run: { outcome: "succeeded" }, last_backup: { completed_at: "2026-12-25T02:41:07Z", failed_databases: [] } };
@@ -20,6 +21,7 @@ beforeEach(() => {
   );
 });
 afterEach(() => {
+  lastSeen.forget();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -58,4 +60,17 @@ it("says that there is none when the server is old enough for one", async () => 
   installed = "2026-12-20T09:00:00Z";
   await show({ configured: true, last_run: null, last_backup: null });
   expect(screen.getByRole("status")).toHaveTextContent("There is no backup yet. Backups");
+});
+
+it("stands there from the first moment at the next visit, and is gone when all is well again", async () => {
+  await show({ ...good, last_run: { outcome: "failed" } });
+  cleanup();
+  const { unmount } = render(<BackupLine asked={0} onNavigate={() => {}} />);
+  expect(screen.getByRole("status")).toHaveTextContent("The last backup did not work.");
+  unmount();
+  await show(good);
+  expect(document.body).toHaveTextContent(/^$/);
+  cleanup();
+  render(<BackupLine asked={0} onNavigate={() => {}} />);
+  expect(document.body).toHaveTextContent(/^$/);
 });
