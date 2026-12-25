@@ -58,6 +58,20 @@ redgres_dnf_install() {
   redgres_log "installed ${pkg}=$(redgres_rpm_version "${pkg}")"
 }
 
+# In the version of the server that is installed. Without it dnf takes the newest, and
+# a new server with it, which then restarts. ARGS: MAJOR
+redgres_rhel_add_contrib() {
+  local name="postgresql$1-contrib" version rc=0
+  ! redgres_package_installed "${name}" || return 0
+  version="$(redgres_rpm_version "postgresql$1-server")" || return 0
+  redgres_record_start
+  redgres_dnf_install "${name}-${version}" || rc=$?
+  redgres_record_end "${name}"
+  [[ "${rc}" -eq 0 ]] ||
+    redgres_log "extensions of PostgreSQL: NOT installed, so a database that uses pg_trgm or another of them cannot come back from a backup. To install them: dnf install ${name}-${version}"
+  return "${rc}"
+}
+
 # Asks for the program, not for the package: curl can be there as curl-minimal, which
 # would have to go for the package of that name.
 redgres_rhel_base_packages() {

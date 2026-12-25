@@ -451,9 +451,25 @@ t 'AlmaLinux gets the packages of the PostgreSQL project and of Docker' "${docke
   redgres_dnf_candidate() { [[ "$1" == python3 ]]; }
   redgres_rhel_base_packages() { :; }; redgres_rhel_enable_pgdg() { echo pgdg >>"${W}/log"; }; redgres_rhel_enable_docker() { echo docker >>"${W}/log"; }
   ( redgres_live_install ) >"${W}/out"
-  [[ "$(grep -v "^dnf" "${W}/log" | tr "\n" ";")" == "install python3;pgdg;install postgresql18;install postgresql18-server;docker;install iptables-nft;install docker-ce;install docker-ce-cli;install containerd.io;docker;install docker-compose-plugin;install pgbouncer;" ]]
+  [[ "$(grep -v "^dnf" "${W}/log" | tr "\n" ";")" == "install python3;pgdg;install postgresql18;install postgresql18-contrib;install postgresql18-server;docker;install iptables-nft;install docker-ce;install docker-ce-cli;install containerd.io;docker;install docker-compose-plugin;install pgbouncer;" ]]
   [[ "$(redgres_manifest_get postgres_packages)" == installed && "$(redgres_manifest_get docker_engine)" == installed ]]
   if grep apt "${W}/log"; then exit 1; fi'
+t 'an update brings the extensions of PostgreSQL to AlmaLinux, in the version of the server' "${alma}"'
+  printf "postgres_cluster=18/main\npgbouncer=1\n" >"${W}/etc/tls-targets"
+  mkdir "${W}/state"; echo "package bash" >"${W}/state/before"; INSTALLED=" postgresql18-server "
+  redgres_rpm_version() { printf 18.6-1PGDG.rhel9; }
+  redgres_record_names() { printf "%s\n" bash ${INSTALLED} | LC_ALL=C sort -u; }
+  redgres_dnf() { echo "dnf $*" >>"${W}/log"; [[ ! -e "${W}/offline" ]] || return 1; INSTALLED+="$2 postgresql18-contrib "; }
+  : >"${W}/offline"; fails redgres_ensure_postgres_extensions; said "dnf install postgresql18-contrib-18.6-1PGDG.rhel9"
+  rm "${W}/offline"; : >"${W}/log"; redgres_ensure_postgres_extensions >/dev/null
+  [[ "$(cat "${W}/log")" == "dnf install postgresql18-contrib-18.6-1PGDG.rhel9" ]]
+  # For the uninstaller.
+  grep -qx "postgresql18-contrib" "${W}/state/brought"; grep -qx "asked postgresql18-contrib" "${W}/state/brought"
+  redgres_ensure_postgres_extensions; [[ "$(wc -l <"${W}/log")" -eq 1 ]]
+  # Not where PostgreSQL is not ours, and not on Debian, where the server has them.
+  INSTALLED=" postgresql18-server "; rm "${W}/etc/tls-targets"; redgres_ensure_postgres_extensions
+  echo "postgres_cluster=18/main" >"${W}/etc/tls-targets"; REDGRES_OS_FAMILY=debian; redgres_ensure_postgres_extensions
+  [[ "$(wc -l <"${W}/log")" -eq 1 ]]'
 t 'a repository of AlmaLinux is written only with the right key, and packages are checked' "${alma}"'
   redgres_install_signing_key() { echo "key $2 $3" >>"${W}/log"; [[ ! -e "${W}/wrong-key" ]]; }
   redgres_rhel_enable_pgdg; redgres_rhel_enable_docker
@@ -954,6 +970,100 @@ t 'the daily backup follows the installed version, and stays off when the owner 
   [[ -e "${W}/on" ]]; rm "${W}/on"
   prints "left OFF" redgres_sync_backup_units "${W}/new"
   [[ ! -e "${W}/on" && -f "${W}/units/redgres-backup.service" ]]'
+t 'backups and restores that the console asks for follow the installed version' '
+  export REDGRES_SYSTEMD_UNIT_DIR="${W}/units" REDGRES_REDIS_COMPOSE_FILE="${W}/etc/redis-compose.yml" REDGRES_POSTGRES_BIN_ROOT="${W}/pg"
+  mkdir -p "${W}/units" "${W}/on" "${W}/var/backup"; echo kept >"${W}/var/backup/kept.json"
+  redgres_ensure_restore_account() { :; }
+  systemctl() {
+    printf "%s\n" "$*" >>"${W}/calls"
+    case "$1" in
+      is-enabled) [[ -e "${W}/on/$3" ]] ;;
+      enable) : >"${W}/on/$2" ;;
+      disable) shift; for unit in "$@"; do rm -f "${W}/on/${unit}"; done ;;
+      start) [[ ! -e "${W}/broken" || "$2" != redgres-restore.path ]] ;;
+    esac
+  }
+  printf "#!/bin/sh\necho usage: redgres [serve, backup run, backup restore-job] >&2; exit 2\n" >"${W}/new"
+  printf "#!/bin/sh\necho usage: redgres [serve, backup run] >&2; exit 2\n" >"${W}/old"; chmod +x "${W}/new" "${W}/old"
+  # Without PostgreSQL and Redis there is nothing to back up.
+  redgres_sync_backup_units "${W}/new" >/dev/null; [[ -z "$(ls "${W}/units")" && ! -e "${W}/calls" ]]
+  : >"${W}/etc/redis-compose.yml"
+  redgres_sync_backup_units "${W}/new" >"${W}/out"; grep -q "in the console: on" "${W}/out"
+  [[ "$(ls "${W}/units" | tr "\n" " ")" == "redgres-backup.path redgres-backup.service redgres-backup.timer redgres-restore.path redgres-restore.service " ]]
+  [[ "$(ls "${W}/on" | tr "\n" " ")" == "redgres-backup.path redgres-backup.timer redgres-restore.path redgres-restore.service " ]]
+  # What was cut off is finished with the new version, and nobody waits for that.
+  [[ "$(grep -n "^start redgres-restore.path$" "${W}/calls" | cut -d: -f1)" -lt "$(grep -n "^start --no-block redgres-restore.service$" "${W}/calls" | cut -d: -f1)" ]]
+  redgres_sync_backup_units "${W}/new" >"${W}/out"; ! grep "in the console: on" "${W}/out"
+  # The owner turned one off.
+  rm "${W}/on/redgres-restore.path"; prints "redgres-restore.path left OFF" redgres_sync_backup_units "${W}/new"
+  [[ ! -e "${W}/on/redgres-restore.path" && -e "${W}/on/redgres-backup.path" ]]; : >"${W}/on/redgres-restore.path"
+  # One that did not start is not taken for a choice of the owner by the next run.
+  : >"${W}/broken"; prints "restores that the console asks for: NOT set up" redgres_sync_backup_units "${W}/new"
+  [[ ! -e "${W}/units/redgres-restore.path" && -e "${W}/units/redgres-backup.path" && -e "${W}/units/redgres-backup.timer" ]]
+  rm "${W}/broken" "${W}/on/redgres-restore.path"; redgres_sync_backup_units "${W}/new" >/dev/null; [[ -e "${W}/on/redgres-restore.path" ]]
+  # An older version keeps its nightly backup, and nothing that would start it for a request.
+  : >"${W}/calls"; prints "OFF, because this version does not have them" redgres_sync_backup_units "${W}/old"
+  [[ "$(ls "${W}/units" | tr "\n" " ")" == "redgres-backup.service redgres-backup.timer " && "$(ls "${W}/on")" == redgres-backup.timer ]]
+  grep -qx "disable --now redgres-backup.path redgres-restore.path" "${W}/calls"; grep -qx "disable --now redgres-restore.service" "${W}/calls"
+  [[ "$(cat "${W}/var/backup/kept.json")" == kept ]]
+  : >"${W}/calls"; redgres_sync_backup_units "${W}/old" >"${W}/out"; ! grep "restore" "${W}/calls" "${W}/out"'
+restore_state='
+  export REDGRES_BACKUP_STATE_DIR="${W}/var" REDGRES_RESTORE_WAIT_TRIES=1; run="${W}/var/restore.json"
+  systemctl() {
+    echo "$*" >>"${W}/calls"
+    case "$1" in
+      is-active) cat "${W}/state"; [[ "$(cat "${W}/state")" == active ]] ;;
+      cat) [[ -e "${W}/unit" ]] ;;
+      start) [[ ! -e "${W}/ends" ]] || { mv "${W}/ends" "${run}"; echo inactive >"${W}/state"; } ;;
+    esac
+  }
+  : >"${W}/unit"; echo inactive >"${W}/state"; : >"${W}/calls"
+'
+t 'an update and a rollback wait for no restore, and never begin while one runs' "${restore_state}"'
+  redgres_refuse_while_restoring; redgres_finish_restore; [[ ! -s "${W}/calls" ]]
+  echo "{\"id\":\"a\",\"started_at\":\"x\"}" >"${run}"
+  for state in active activating deactivating; do
+    echo "${state}" >"${W}/state"; fails redgres_refuse_while_restoring; said "A restore is running"; said "nothing was changed"
+  done
+  # The service also runs for a moment when the server starts.
+  echo active >"${W}/state"; echo "{\"started_at\":\"x\",\"ended_at\":\"y\"}" >"${run}"; redgres_refuse_while_restoring
+  # The name of a database cannot end a restore.
+  echo "{\"started_at\":\"x\",\"database\":\"\\\"ended_at\\\":\"}" >"${run}"; fails redgres_refuse_while_restoring
+  for f in redgres_update_apply redgres_rollback_apply; do
+    body="$(declare -f "${f}")"; lock="${body%%redgres_lock_releases*}"; look="${body%%redgres_refuse_while_restoring*}"; finish="${body%%redgres_finish_restore*}"
+    stop="${body%%systemctl stop redgres.service*}"; drop="${body%%redgres_drop_backup_requests*}"; switch="${body%%/usr/bin/ln -sfn*}"
+    [[ "${#lock}" -lt "${#look}" && "${#look}" -lt "${#finish}" && "${#finish}" -lt "${#stop}" && "${#stop}" -lt "${#drop}" && "${#drop}" -lt "${#switch}" && "${#switch}" -lt "${#body}" ]] || { echo "${f}"; exit 1; }
+  done'
+t 'a restore that was cut off is finished before an older version comes, or that is refused' "${restore_state}"'
+  open="{\"started_at\":\"x\"}"; done="{\"started_at\":\"x\",\"ended_at\":\"y\"}"
+  echo "${open}" >"${run}"; echo "${done}" >"${W}/ends"
+  redgres_finish_restore >"${W}/out"; grep -q "finished or cleaned up first" "${W}/out"; grep -qx "start redgres-restore.service" "${W}/calls"
+  # It cannot be finished, or takes longer.
+  echo "${open}" >"${run}"; fails redgres_finish_restore; said "journalctl -u redgres-restore"; said "nothing was changed"
+  echo active >"${W}/state"; fails redgres_finish_restore; said "A restore is running"
+  # A version that has no such job left nothing that it could finish.
+  rm "${W}/unit"; redgres_finish_restore'
+t 'an older version finds no request that it would be started for again and again' '
+  export REDGRES_VAR_DIR="${W}/var"; systemctl() { echo "$*" >>"${W}/calls"; }
+  rm -r "${W}/var/redis"; touch "${W}/var/"{backup.request,restore.request,backup.stop,server-care.request}
+  redgres_drop_backup_requests
+  [[ "$(ls "${W}/var")" == server-care.request && "$(cat "${W}/calls")" == "stop redgres-backup.path redgres-restore.path" ]]'
+t 'the units of backups and restores say what the jobs rely on' '
+  units="${REPO}/deploy/systemd"
+  for name in backup restore; do
+    for line in StartLimitIntervalSec=0 StateDirectory=redgres-backup StateDirectoryMode=0755 LogLevelMax=notice; do
+      grep -qx "${line}" "${units}/redgres-${name}.service" || { echo "${name}: ${line}"; exit 1; }
+    done
+    # A start that is skipped leaves the request, and the path unit tries without end.
+    ! grep "^Condition" "${units}/redgres-${name}.service"
+    grep -qx "Unit=redgres-${name}.service" "${units}/redgres-${name}.path"
+  done
+  for line in "ExecStart=/opt/redgres/current/redgres backup restore-job" Type=exec KillMode=mixed Restart=on-abnormal OOMPolicy=continue WantedBy=multi-user.target; do
+    grep -qx "${line}" "${units}/redgres-restore.service" || { echo "${line}"; exit 1; }
+  done
+  # The same walls: what differs is where the restore may write.
+  walls() { grep -E "^(Capability|NoNew|Protect|Private|Restrict|Lock|SystemCall)" "$1"; }
+  diff <(walls "${units}/redgres-backup.service") <(walls "${units}/redgres-restore.service")'
 t 'the root helpers of the console follow the installed version' '
   export REDGRES_SYSTEMD_UNIT_DIR="${W}/units" REDGRES_DOMAIN_UNIT_SRC="${W}/src"
   mkdir -p "${W}/units" "${W}/src" "${W}/on"
@@ -1058,7 +1168,8 @@ t 'the access job looks every hour, and brings its trigger back' '
 t 'a timer brings back every trigger that the web process can end' '
   units="${REPO}/deploy/systemd"
   for path in "${units}"/*.path; do
-    grep -Eqx "Wants=(.* )?$(basename "${path}")( .*)?" "${units}"/redgres-{logs-tidy,care,access-again}.service || { echo "nothing starts $(basename "${path}") again"; exit 1; }
+    grep -Eqx "Wants=(.* )?$(basename "${path}")( .*)?" "${units}"/redgres-{logs-tidy,care,access-again}.service ||
+      grep -qx "WantedBy=multi-user.target redgres-logs-tidy.service" "${path}" || { echo "nothing starts $(basename "${path}") again"; exit 1; }
   done
   for name in logs-tidy care access; do grep -qx "OnCalendar=.*" "${units}/redgres-${name}.timer"; done'
 t 'a repeated install leaves an open PostgreSQL open, and a closed one closed' '
@@ -1531,6 +1642,7 @@ t 'what the web process put in the place of a watched file is removed, never fol
   export REDGRES_VAR_DIR="${W}/var"; v="${REDGRES_VAR_DIR}"; mkdir -p "${v}/secrets" "${W}/far"; echo mine >"${W}/far/file"
   ln -s "${v}/tls-issue.request" "${v}/tls-issue.request"; ln -s "${W}/far/file" "${v}/postgres-access.request"
   mkdir -p "${v}/server-care.request/full"; mkdir "${v}/bootstrap-ufw-remove.requested"; mkfifo "${v}/log-limit"
+  ln -s backup.request "${v}/backup.request"; mkdir "${v}/restore.request" "${v}/backup.stop"
   ln -s cloudflared-tunnel-token "${v}/secrets/cloudflared-tunnel-token"; echo s >"${v}/secrets/certbot-dns.ini"
   # Root does it as the account that owns the folder.
   if [[ "${EUID}" -eq 0 ]] && id redgres >/dev/null 2>&1; then
@@ -1538,7 +1650,7 @@ t 'what the web process put in the place of a watched file is removed, never fol
     redgres_run_as() { echo "$1" >>"${W}/accounts"; real_run_as "$@"; }
   fi
   redgres_clear_requests >"${W}/out"
-  for f in tls-issue.request postgres-access.request server-care.request bootstrap-ufw-remove.requested log-limit secrets/cloudflared-tunnel-token; do
+  for f in tls-issue.request postgres-access.request server-care.request backup.request restore.request backup.stop bootstrap-ufw-remove.requested log-limit secrets/cloudflared-tunnel-token; do
     [[ ! -e "${v}/${f}" && ! -L "${v}/${f}" ]] || { echo "still there: ${f}"; exit 1; }
     grep -q "${f}" "${W}/out" || { echo "not said: ${f}"; exit 1; }
   done
@@ -1560,7 +1672,7 @@ t 'a way back starts every trigger again, as an update does' "${releases}"'
   redgres_restore_rollback_runtime() { :; }; redgres_write_unit_file() { :; }; redgres_release_state_folder() { :; }; redgres_answers() { :; }
   systemctl() { echo "$*" >>"${W}/calls"; [[ "$*" != "is-enabled"*redgres-care.path && "$*" != "cat redgres-access.path" ]]; }
   mkdir "${W}/old"; REDGRES_OPT_ROOT=/opt/redgres; redgres_restore_previous_release "${W}/old" "${W}/current"
-  for unit in cloudflared-redgres redgres-tls-issue redgres-bootstrap-ufw-remove redgres-logs-tidy; do
+  for unit in cloudflared-redgres redgres-tls-issue redgres-bootstrap-ufw-remove redgres-logs-tidy redgres-backup redgres-restore; do
     grep -qx "start ${unit}.path" "${W}/calls" || { echo "not started: ${unit}.path"; exit 1; }
   done
   # Not here, or turned off by the owner.
@@ -1718,9 +1830,11 @@ t 'no unit names a path that the console can replace' '
 cloudflared-redgres.service ConditionPathExists=/var/lib/redgres/secrets/cloudflared-tunnel-token
 cloudflared-redgres.service LoadCredential=TUNNEL_TOKEN:/var/lib/redgres/secrets/cloudflared-tunnel-token
 redgres-access.path PathChanged=/var/lib/redgres/postgres-access.request
+redgres-backup.path PathExists=/var/lib/redgres/backup.request
 redgres-bootstrap-ufw-remove.path PathExists=/var/lib/redgres/bootstrap-ufw-remove.requested
 redgres-care.path PathExists=/var/lib/redgres/server-care.request
 redgres-logs-tidy.path PathChanged=/var/lib/redgres/log-limit
+redgres-restore.path PathExists=/var/lib/redgres/restore.request
 redgres-tls-issue.path PathChanged=/var/lib/redgres/tls-issue.request
 redgres-tls-issue.path PathExists=/var/lib/redgres/tls-issue.request"
   cd "${REPO}/deploy/systemd"
