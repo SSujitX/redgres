@@ -55,17 +55,9 @@ func (r *redisRestorer) changeSeries(ctx context.Context) error {
 	if keys > 0 || strings.TrimSpace(functions) != "" {
 		return failedf(backupwork.FailedNotAllowed, "Redis is not empty, so its version stays")
 	}
-	raw, err := securefile.ReadRegular(redisComposeFile, nil)
+	raw, present, err := r.compose(ctx)
 	if err != nil {
-		return failedf(backupwork.FailedUnsupported, "read the compose file of Redis: %w", err)
-	}
-	present, err := docker(ctx, nil, "inspect", "--type=container", "--format={{.Config.Image}}", r.container)
-	if err != nil {
-		return failedf(backupwork.FailedRedis, "look for the image of Redis: %w", err)
-	}
-	present = strings.TrimSpace(present)
-	if len(redisImageLine.FindAll(raw, -1)) != 1 || !redisImage.MatchString(present) {
-		return failedf(backupwork.FailedUnsupported, "%s is not as the installer made it", redisComposeFile)
+		return err
 	}
 	if err := pullImage(ctx, redis88Image); err != nil {
 		return err
@@ -78,6 +70,24 @@ func (r *redisRestorer) changeSeries(ctx context.Context) error {
 		return errors.Join(err, r.runImage(ctx, raw, present, "8.2"))
 	}
 	return nil
+}
+
+// compose returns the compose file and the image that Redis runs with. It refuses a file
+// in which the image cannot be changed.
+func (r *redisRestorer) compose(ctx context.Context) (file []byte, image string, err error) {
+	file, err = securefile.ReadRegular(redisComposeFile, nil)
+	if err != nil {
+		return nil, "", failedf(backupwork.FailedUnsupported, "read the compose file of Redis: %w", err)
+	}
+	image, err = docker(ctx, nil, "inspect", "--type=container", "--format={{.Config.Image}}", r.container)
+	if err != nil {
+		return nil, "", failedf(backupwork.FailedRedis, "look for the image of Redis: %w", err)
+	}
+	image = strings.TrimSpace(image)
+	if len(redisImageLine.FindAll(file, -1)) != 1 || !redisImage.MatchString(image) {
+		return nil, "", failedf(backupwork.FailedUnsupported, "%s is not as the installer made it", redisComposeFile)
+	}
+	return file, image, nil
 }
 
 // runImage makes the container again with image, whose version the console has to
@@ -144,7 +154,8 @@ func pullImage(ctx context.Context, image string) error {
 	return nil
 }
 
-// replaceFile gives a file another content in one step, with the mode it has.
+// replaceFile gives a file of root another content in one step. It keeps its owner,
+// its mode and its SELinux label.
 func replaceFile(path string, content []byte) error {
 	info, err := os.Lstat(path)
 	if err != nil {
@@ -156,8 +167,16 @@ func replaceFile(path string, content []byte) error {
 	}
 	defer os.Remove(file.Name())
 	_, err = file.Write(content)
-	if err = errors.Join(err, file.Chmod(info.Mode().Perm()), file.Sync(), file.Close()); err != nil {
+	if err = errors.Join(err, file.Chmod(info.Mode().Perm()), ownLike(file, info, path), file.Sync(), file.Close()); err != nil {
 		return err
 	}
-	return os.Rename(file.Name(), path)
+	if err := os.Rename(file.Name(), path); err != nil {
+		return err
+	}
+	dir, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	return syncDir(dir)
 }
