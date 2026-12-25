@@ -147,7 +147,7 @@ type testSet struct {
 	failed    []string          // these did not pass their test, and the others did
 	broken    bool              // the test itself did not work
 	untested  bool
-	old       bool // from before 1.5.0
+	old       bool // from before 1.4.0
 	change    func(*backupwork.Inventory)
 }
 
@@ -395,7 +395,7 @@ func TestBackupsListSaysWhatIsInEachBackup(t *testing.T) {
 	if !slices.Equal(c.LastOf, []string{"older"}) {
 		t.Errorf("c is the last of %v", c.LastOf)
 	}
-	// The one from before 1.5.0 cannot bring back a database that is gone.
+	// The one from before 1.4.0 cannot bring back a database that is gone.
 	if len(body.Deleted) != 1 || body.Deleted[0].Name != "shop_old" || body.Deleted[0].BackupID != setA {
 		t.Errorf("deleted = %+v", body.Deleted)
 	}
@@ -924,11 +924,28 @@ func TestRestoreRefusesWhatCannotWork(t *testing.T) {
 		"beside one that is gone":              {restoreFields(setA, "database", "shop_old", "beside"), "not_allowed"},
 		"one that Redgres does not manage":     {restoreFields(setA, "database", "by_hand", "beside"), "not_allowed"},
 		"a database of the server":             {restoreFields(setA, "database", "postgres", "beside"), "not_allowed"},
-		"back from a backup without inventory": {restoreFields(setC, "database", "older", "back"), "not_allowed"},
+		"back from a backup without inventory": {restoreFields(setC, "database", "older", "back"), oldBackup},
 	} {
 		if got := errorOf(t, f.post("/restore", tc.fields)); got.Code != CodeConflict || got.Fields["reason"] != tc.reason || got.Message == "" {
 			t.Errorf("%s: %+v, want %s", name, got, tc.reason)
 		}
+	}
+	// What the list says about a database is what a restore of it is refused with.
+	var said []string
+	for _, item := range f.list().Backups {
+		for _, db := range item.Databases {
+			if db.Restore != "" {
+				way := "beside"
+				if db.Restore == oldBackup {
+					way = "back"
+				}
+				said = append(said, db.Restore)
+				f.refused(f.post("/restore", restoreFields(item.ID, "database", db.Name, way)), http.StatusConflict, CodeConflict, db.Restore)
+			}
+		}
+	}
+	if !slices.Equal(said, []string{notOnThisServer, oldBackup}) {
+		t.Errorf("the list says %q", said)
 	}
 	for field, fields := range map[string]string{
 		"backup_id": restoreFields("x", "database", "storefront", "beside"),

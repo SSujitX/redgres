@@ -60,6 +60,7 @@ var whyRefused = map[string]string{
 	backupwork.FailedOldServer:  "PostgreSQL has to be updated before anything is restored",
 	backupwork.FailedPostgres:   "PostgreSQL does not answer. Try again later.",
 	backupwork.FailedKept:       "This is not there any more",
+	oldBackup:                   "This backup is from before 1.4.0 and cannot bring back a deleted database",
 }
 
 func newBackupID() string {
@@ -330,11 +331,7 @@ func (s *Server) whyNoRestore(ctx context.Context, from *storedBackup, request b
 	case request.Way != backupwork.Back && !there:
 		return backupwork.FailedNotAllowed
 	}
-	reason := whyNotRestored(from, request.Database, *live, s.keptList())
-	if reason == oldBackup {
-		return backupwork.FailedNotAllowed
-	}
-	return reason
+	return whyNotRestored(from, request.Database, *live, s.keptList())
 }
 
 // handleKeptExchange lets a kept one and the present one change places.
