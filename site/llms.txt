@@ -13,7 +13,7 @@ Applications connect to PostgreSQL and Redis directly, with any driver or ORM, P
 
 ## What it runs on
 
-- System: Ubuntu 22.04, 24.04 or 26.04, Debian 12 or 13, AlmaLinux 9 or 10, on amd64. Every other system is refused.
+- System: Ubuntu 22.04, 24.04 or 26.04, Debian 12 or 13, AlmaLinux 9 or 10, on amd64. The full installation refuses every other system.
 - PostgreSQL 17 or 18, Redis 8.2 or 8.8, PgBouncer as an option.
 
 ## What it is not

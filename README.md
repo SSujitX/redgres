@@ -107,7 +107,7 @@ Give each application its own user, which reaches the keys with its prefix and r
 - **Terminal:** a root shell in the browser. It is off until you turn it on.
 - **Audit log:** every change with who, what, when and from where, for up to a year.
 
-Scripts and AI assistants can do the same through an [API and an MCP server](#api-and-ai-assistants). The console works on a phone, by keyboard alone, and in a light and a dark theme.
+Scripts and AI assistants can do much of this through an [API and an MCP server](#api-and-ai-assistants). The console works on a phone, by keyboard alone, and in a light and a dark theme.
 
 ## What it is not
 
@@ -138,7 +138,7 @@ Prisma and Drizzle work with a database from Redgres like with any other. Prisma
 | Redis | 8.2 (default) or 8.8, in a Docker container |
 | PgBouncer | Optional, from the same packages as PostgreSQL |
 
-Every other system is refused before anything is changed, relatives of these included. `latest` is never installed: each release names its versions, and the images are pinned by digest. [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) has the details.
+The full installation refuses every other system before anything is changed, relatives of these included. `latest` is never installed: each release names its versions, and the images are pinned by digest. [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) has the details.
 
 ### What is tested
 
@@ -332,13 +332,13 @@ What it cannot do: protect a server on which somebody else is root. Whoever know
 
 ## API and AI assistants
 
-What the console does with PostgreSQL, Redis, backups and logs is also an HTTP API, described at `/api/v1/openapi.json`, and an [MCP](https://modelcontextprotocol.io) server at `/mcp` for assistants such as Claude, Cursor or Codex. Make a key under **API and MCP**, choose what it may do, and copy the settings for your client from the same page:
+What the console does with PostgreSQL, Redis and logs is also an HTTP API, described at `/api/v1/openapi.json`, and an [MCP](https://modelcontextprotocol.io) server at `/mcp` for assistants such as Claude, Cursor or Codex. Make a key under **API and MCP**, choose what it may do, and copy the settings for your client from the same page:
 
 ```bash
 claude mcp add --transport http redgres https://CONSOLE/mcp --header "Authorization: Bearer rgk_…"
 ```
 
-A key only reads unless you tick more, ends after the time you choose, and can never open the terminal, make keys or turn on data changes. Through a domain it also needs a service token of Cloudflare Access; through `ssh -L 8790:127.0.0.1:8790` it does not. What an assistant reads goes to the company that runs it.
+A key only reads unless you tick more, ends after the time you choose, and can never open the terminal, make keys or turn on data changes. It can see whether the last backup is good; only you can make, download, restore or delete one, in the console. Through a domain it also needs a service token of Cloudflare Access; through `ssh -L 8790:127.0.0.1:8790` it does not. What an assistant reads goes to the company that runs it.
 
 ## If something goes wrong
 

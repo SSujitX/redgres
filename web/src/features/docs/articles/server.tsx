@@ -892,7 +892,10 @@ export function ServerHealth() {
         <li>
           Look at <Ui>Security overview</Ui>.
         </li>
-        <li>Download a backup, and restore a database beside the present one. Then you know the way before you need it.</li>
+        <li>
+          Restore a database beside the present one. Then you know the way before you need it. Download a backup every week,
+          not only now.
+        </li>
       </ol>
       <Cmd id="ssh-sign-ins" />
     </>

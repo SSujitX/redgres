@@ -52,6 +52,10 @@ export function ApiKeys() {
         switch guards Redis users.
       </p>
       <p>
+        A key deletes a database only when a command of yours has copied the newest backup to another computer. If you
+        downloaded it instead, delete the database in the console.
+      </p>
+      <p>
         <Ui>Create and set up</Ui> and <Ui>Show and renew passwords</Ui> hand passwords to whoever holds the key. With the
         password of a database or of a Redis user one connects to PostgreSQL or Redis directly, and reads, changes and
         deletes that data there. Neither the other rights nor the switches stop that. A Redis user can be made for the keys
@@ -63,6 +67,7 @@ export function ApiKeys() {
         <li>Make or delete keys, because a key could then give itself more rights.</li>
         <li>Turn a switch in Settings on or off, because the switches are there to stop it.</li>
         <li>Change your password, or connect and disconnect the domain, because that could lock you out.</li>
+        <li>Make, download, restore or delete a backup, because it holds every password of this server.</li>
         <li>Open pgAdmin or Redis Insight, because they know no limits of their own.</li>
       </ul>
       <H2>When a key ends</H2>
