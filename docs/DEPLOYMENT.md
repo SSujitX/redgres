@@ -65,6 +65,9 @@ What the installer sets:
 | `/var/lib/redgres/backups` | `redgres:redgres 0700` | Backup sets; files `0600` |
 | `/var/lib/redgres-terminal` | `root:root 0700` | The terminal helper's own hash of the owner password; exists once the terminal was turned on |
 | `/var/lib/redgres-care` | `root:root 0755` | What the job for updates found and did (`state.json`, `run.json`, readable by everybody) and what the programs said (`run.log`, `root:redgres 0640`). The console asks through `/var/lib/redgres/server-care.request` |
+| `/var/lib/redgres-backup` | `root:root 0755` | What the jobs for backups and restores do and did (`backup.json`, `restore.json`, `kept.json`, readable by everybody). `private` in it (`0700`) has the lock of the two jobs and what a restore has to finish or take back. An update, a rollback and an older version leave this folder alone |
+| `/var/lib/redgres/backup.request`, `restore.request`, `backup.stop` | `redgres:redgres 0600` | What the console asks these two jobs for: a backup, a restore, or the end of one. The jobs check it again |
+| `/var/lib/redgres/incoming`, `/var/lib/redgres/opened` | `redgres:redgres 0700` | Backups that came from a file: still locked for at most a day, opened for a week |
 | `/run/redgres-terminal.sock`, `/run/redgres-logs.sock` | `root:redgres 0660` | Made by systemd; the only way from Redgres to its two root helpers |
 | `/var/lib/redgres/postgres-access.request` | `redgres:redgres 0600` | Who may reach PostgreSQL, as the console asks for it; the root job checks it again |
 | `/var/lib/redgres-access` | `root:root 0755` | `postgres.result`: what is in force, readable for the console, no secret. `postgres.undo` exists only while a change is made and holds the state that a run after a power cut goes to: the one from before, or closed |
@@ -100,7 +103,9 @@ SELinux stays enforcing. Redgres sets no rule and no exception: its files have t
 | Limit for the server logs (`redgres-logs-tidy`) | systemd timer and path unit, as root | none |
 | Updates, clean-up and restarts from the console (`redgres-care`) | systemd path unit, timer and start of the server, as root | none; asks the package servers and `api.github.com` |
 | Access job (`redgres-access`) | systemd, root, started by a request of the console, every hour by a timer, and at every start of the server | none |
-| Certificates (`redgres-tls-issue`), backups (`redgres-backup`), removing the firewall rule of port 8989 (`redgres-bootstrap-ufw-remove`) | systemd path units and a timer, as root | none |
+| Backups (`redgres-backup`) | systemd timer, and a path unit for the page Backups, as root | none |
+| Restores (`redgres-restore`) | systemd path unit, and at every start of the server, as root | none |
+| Certificates (`redgres-tls-issue`), removing the firewall rule of port 8989 (`redgres-bootstrap-ufw-remove`) | systemd path units, as root | none |
 | PostgreSQL 17 or 18 | systemd | `127.0.0.1:5432` |
 | PgBouncer | systemd | `127.0.0.1:6432` |
 | Redis 8.2 or 8.8, without TLS | Docker | `127.0.0.1:6380` |
