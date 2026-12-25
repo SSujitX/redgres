@@ -389,8 +389,8 @@ export function MoveServer() {
         Begin with step 3 and the last file that you downloaded. What was written after it is gone.
       </p>
       <p>
-        When you connect the domain, Redgres replaces what the old server left at Cloudflare. If it says that a tunnel with
-        this hostname already exists, the old server is still connected. Turn it off first.
+        When you connect the domain, Redgres replaces what the old server left at Cloudflare. If it says that another
+        server is still connected to this domain, the old one still runs somewhere. Turn it off first.
       </p>
       <H2>If the file is refused</H2>
       <Terms>
