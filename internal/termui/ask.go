@@ -128,7 +128,11 @@ func (s *Screen) Secret(ctx context.Context, name string, said func() []string) 
 		}
 		s.print("\r" + text + ": " + clearBelow + unhide)
 	}
-	s.Draw(said)
+	if s.Live() {
+		s.Draw(said)
+	} else if said != nil {
+		s.print(strings.Join(append(said(), ""), "\n"))
+	}
 	question()
 	defer func() {
 		if s.Live() {

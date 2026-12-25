@@ -265,10 +265,10 @@ func TestADumbTerminalCanOnlyTakeAPassword(t *testing.T) {
 	}
 	answer := make(chan string, 1)
 	go func() {
-		text, _ := s.Secret(t.Context(), "Password of the file", nil)
+		text, _ := s.Secret(t.Context(), "Password of the file", func() []string { return append(s.Lines("Enter alone ends it."), "") })
 		answer <- text
 	}()
-	waitFor(t, terminal, "Password of the file: ")
+	waitFor(t, terminal, "  Enter alone ends it.\n\n  Password of the file: ")
 	fmt.Fprint(keys, "secret\n")
 	if got := <-answer; got != "secret" || strings.Contains(terminal.Raw(), "secret") || strings.Contains(terminal.Raw(), "\x1b") {
 		t.Errorf("got %q, and the terminal %q", got, terminal.Raw())

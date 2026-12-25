@@ -100,7 +100,7 @@ func TestAScriptNeverGetsALinkAndNeverAnAnswerOfItsOwn(t *testing.T) {
 		answers, says string
 		args          []string
 	}{
-		"without --yes":            {filePassword + "\n", "Nobody can choose here", nil},
+		"without --yes":            {filePassword + "\n", "There is no terminal here to choose in.", nil},
 		"without a password":       {"", "There is no terminal to type the password of the file in.", []string{"--yes"}},
 		"with a wrong password":    {"wrong password, wrong\n" + filePassword + "\n", "This password does not open the file.", []string{"--yes"}},
 		"with a wrong second line": {filePassword + "\nwrong password, wrong\n", "The second line of standard input is not the password of admin on the old server.", []string{"--yes"}},

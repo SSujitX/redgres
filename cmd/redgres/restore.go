@@ -316,7 +316,7 @@ func (c *restoreCommand) canDecide() error {
 	if c.yes || c.screen.Asks() {
 		return nil
 	}
-	return &refused{text: "Nobody can choose here, because this is no terminal. With --yes the command does what it shows, without a question."}
+	return &refused{text: "There is no terminal here to choose in. With --yes the command does what it shows, without a question."}
 }
 
 // secret asks for a password, or takes the next line of standard input.
@@ -353,9 +353,8 @@ func (c *restoreCommand) open(ctx context.Context, file *backupops.LockedFile) e
 	if err != nil {
 		return err
 	}
-	noRoom := obstacle{failed: backupwork.FailedNoSpace, need: need + diskReserve, free: free}.why()
 	if free < need+diskReserve {
-		return noRoom
+		return obstacle{failed: backupwork.FailedNoSpace, need: need + diskReserve, free: free}.why()
 	}
 	c.opened = true
 	files, err := c.folder.NewFiles()
@@ -386,7 +385,7 @@ func (c *restoreCommand) open(ctx context.Context, file *backupops.LockedFile) e
 	})
 	switch {
 	case errors.Is(err, errNoRoom), errors.Is(err, syscall.ENOSPC):
-		return noRoom
+		return obstacle{failed: backupwork.FailedNoSpace}.why() // something else took it meanwhile
 	case errors.Is(err, backupfile.ErrDamaged):
 		return &refused{text: "The file is damaged. Send it again."}
 	case err != nil:
