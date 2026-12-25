@@ -118,22 +118,22 @@ func openFiles() (_ *chosen, _ *backupwork.Contents, err error) {
 	if err == nil {
 		err = c.complete()
 	}
-	// No file has the dumps of more, and the record of the restore has to hold them all.
 	if err == nil {
-		others := len(c.inventory.Missing)
-		for _, one := range c.inventory.Outside {
-			if one.Kind == "database" {
-				others++
-			}
-		}
-		if n := len(c.inventory.Databases); max(n, others) > backupwork.MaxFiles {
-			err = fmt.Errorf("the inventory names %d databases, and %d that are not in the file", n, others)
-		}
+		err = c.bounded()
 	}
 	if err != nil {
 		return nil, nil, failedf(backupwork.FailedDamaged, "%w", err)
 	}
 	return c, contents, nil
+}
+
+// bounded refuses more databases than any file has dumps of, because the record of the
+// restore has to hold them all.
+func (c *chosen) bounded() error {
+	if n, others := len(c.inventory.Databases), len(c.unsaved()); max(n, others) > backupwork.MaxFiles {
+		return fmt.Errorf("the inventory names %d databases, and %d that are not in the file", n, others)
+	}
+	return nil
 }
 
 // unsaved names the databases that the old server had and that are not in the file, each

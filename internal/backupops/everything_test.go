@@ -3,6 +3,7 @@ package backupops
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -189,6 +190,35 @@ func TestTheOldServerHasDatabasesThatTheFileHasNot(t *testing.T) {
 	want := []backupwork.Outcome{{Name: "wiki", Failed: backupwork.FailedMissing}, {Name: "legacy", Failed: backupwork.FailedOutside}}
 	if got := c.unsaved(); !slices.Equal(got, want) {
 		t.Errorf("%+v", got)
+	}
+}
+
+// A database that somebody made by hand and that could not be saved stands in both lists,
+// but only once in the record.
+func TestADatabaseThatIsNotInTheFileCountsOnce(t *testing.T) {
+	for _, tc := range []struct {
+		both, missing, saved int
+		good                 bool
+	}{
+		{both: backupwork.MaxFiles, good: true},
+		{both: backupwork.MaxFiles, missing: 1},
+		{saved: backupwork.MaxFiles, good: true},
+		{saved: backupwork.MaxFiles + 1},
+	} {
+		in := &backupwork.Inventory{}
+		for i := range tc.both + tc.missing {
+			name := fmt.Sprintf("away_%d", i)
+			in.Missing = append(in.Missing, backupwork.Forgotten{Name: name})
+			if i < tc.both {
+				in.Outside = append(in.Outside, backupwork.Outside{Kind: "database", Name: name})
+			}
+		}
+		for i := range tc.saved {
+			in.Databases = append(in.Databases, backupwork.Database{Name: fmt.Sprintf("shop_%d", i)})
+		}
+		if err := (&chosen{inventory: in}).bounded(); (err == nil) != tc.good {
+			t.Errorf("%+v: %v", tc, err)
+		}
 	}
 }
 
