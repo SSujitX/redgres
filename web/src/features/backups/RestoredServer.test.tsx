@@ -4,9 +4,10 @@ import { backupsNow, calmBackups, everythingRestored, movedServer, restored } fr
 import type { Moved, RestoreRun } from "../../api/backups";
 import { wholeCommand } from "../../test/command";
 import { restoreOnly } from "../auth/commands";
+import { headingPlace } from "../docs/places";
 import RestoredServer from "./RestoredServer";
 
-const go = { onNavigate: vi.fn(), onOpenSettings: vi.fn() };
+const go = { onNavigate: vi.fn(), onOpenSettings: vi.fn(), onSelectArticle: vi.fn() };
 let asked: string[];
 let store: Map<string, string>;
 
@@ -127,11 +128,24 @@ it("offers no command for a database that can never come from this file", async 
   expect(words()).not.toContain("can still come back");
 });
 
-it("names the databases with a new password, and what needs more rights than a project has", async () => {
+it.each<[string, string, string, string | undefined]>([
+  ["hypertables", "TABLE _hyper_1_1_chunk in _timescaledb_internal", "It has hypertables of TimescaleDB, which come back only by hand. What to do", headingPlace("A database with TimescaleDB")],
+  ["something that no project can have", "SHELL TYPE box in app", "The backup holds something that a project cannot have: shell type box in app. What to do", undefined],
+])("leads to the way by hand for a database with %s", async (_what, detail, said, place) => {
+  await show(without({ wiki: { failed: "dump_refused", detail } }));
+  expect(words()).toContain(`wiki. ${said}`);
+  expect(words()).not.toContain("can still come back");
+  fireEvent.click(screen.getByRole("button", { name: "What to do" }));
+  expect(go.onSelectArticle).toHaveBeenCalledWith("restore-by-hand", place);
+});
+
+it("names the databases with a new password, and what did not come back in them", async () => {
   await show(without({ blog: { new_password: true } }, { left_out: [{ kind: "EVENT TRIGGER", name: "audit_ddl", database: "notes" }], left_count: 1 }));
   expect(words()).toContain("blog has a new password, which your application needs. Databases shows it.");
   expect(words()).toContain("The other users and passwords are the same as on the old server.");
-  expect(words()).toContain("1 thing needs full rights and was not restored: event trigger audit_ddl in notes.");
+  expect(words()).toContain("Event trigger audit_ddl in notes did not come back. This needs an administrator of PostgreSQL.");
+  fireEvent.click(screen.getByRole("button", { name: "How to add it" }));
+  expect(go.onSelectArticle).toHaveBeenCalledWith("restore", headingPlace("What does not come back"));
 });
 
 it.each([

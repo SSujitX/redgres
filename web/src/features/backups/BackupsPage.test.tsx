@@ -130,11 +130,11 @@ it("answers the three questions, and lists every backup with what can be done", 
   const rows = within(screen.getByRole("list", { name: "Backups on this server" })).getAllByRole("listitem");
   expect(rows).toHaveLength(7);
   expect(text(rows[2])).toContain("Failed for 1 database");
-  // One from a file is here already, and one from before 1.5.0 has no file.
+  // One from a file is here already, and one from before 1.4.0 has no file.
   expect(within(rows[5]).queryByRole("button", { name: /Download/ })).toBeNull();
   expect(within(rows[6]).queryByRole("button", { name: /Download/ })).toBeNull();
-  expect(text(rows[6])).toContain("Made before 1.5.0, single databases only");
-  expect(screen.getByText(/7 backups take/)).toHaveTextContent("7 backups take 8.4 GB, and 71 GB are free. One of each of the last 7 days stays");
+  expect(text(rows[6])).toContain("Made before 1.4.0, single databases only");
+  expect(screen.getByText(/7 backups take/)).toHaveTextContent("7 backups take 8.4 GB, and 71 GB are free. The newest of each of the last 7 days with a backup stays, and always the two newest of all. The last one of a deleted database stays for 30 days.");
   expect(screen.getByText("Not in a backup: files that your applications keep on this server.")).toBeInTheDocument();
   expect(screen.queryByText(/age-|set\b|artifact|inventory/)).toBeNull();
   // Nothing runs, so the page asks once.
@@ -220,7 +220,7 @@ it("keeps asking while PostgreSQL does not answer, and restores no database mean
 it("leaves out the room when nobody can tell how much is free", async () => {
   body.room = null;
   await open();
-  expect(screen.getByText(/The two newest stay|One of each of the last 7 days stays/)).toHaveTextContent(/^One of each of the last 7 days stays/);
+  expect(screen.getByText(/the two newest of all/)).toHaveTextContent(/^The newest of each of the last 7 days with a backup stays/);
   press("Restore from the backup of today, 02:41 UTC");
   await settle();
   choose("What", "database storefront");
@@ -525,11 +525,51 @@ it.each<[string, object, string]>([
   ["a replacement", {}, "storefront is back as it was today, 02:41 UTC."],
   ["a deleted one", { way: "back", database: "shop_old", name: "shop_old", kept_name: "" }, "shop_old is here as it was today, 02:41 UTC.Its user and password are those of the backup."],
   ["a new password", { new_password: true }, "It has a new password, which your application needs."],
-  ["things without rights", { left_out: [{ kind: "EVENT TRIGGER", name: "audit_ddl" }], left_count: 1 }, "1 thing needs full rights and was not restored: event trigger audit_ddl."],
-  ["rights and a user of Redis", { left_out: [{ kind: "ACL", name: "SCHEMA audit" }, { kind: "DEFAULT ACL", name: "TABLES for ops" }, { kind: "REDIS USER", name: "worker" }], left_count: 3 }, "3 things need full rights and were not restored: rights on SCHEMA audit, default rights on TABLES for ops, Redis user worker."],
+  [
+    "one thing without rights",
+    { left_out: [{ kind: "EVENT TRIGGER", name: "audit_ddl" }], left_count: 1 },
+    "Event trigger audit_ddl did not come back. This needs an administrator of PostgreSQL.Does your application need it? How to add it",
+  ],
+  [
+    "things for several reasons",
+    {
+      left_out: [
+        { kind: "ACL", name: "SCHEMA audit" },
+        { kind: "TABLE DATA", name: "spatial_ref_sys" },
+        { kind: "DEFAULT ACL", name: "TABLES for ops" },
+        { kind: "MEMBERSHIP", name: "ops" },
+        { kind: "DATABASE", name: "comment" },
+      ],
+      left_count: 5,
+    },
+    "Rights on schema audit, default rights on tables for ops and membership in ops did not come back. This is about a user who is not on this server, or does not belong to the project." +
+      "Rows of spatial_ref_sys did not come back. This needs an administrator of PostgreSQL." +
+      "Comment of the database did not come back. This is too long for Redgres to copy." +
+      "Does your application need them? How to add them",
+  ],
+  [
+    "an undo after a user was deleted",
+    { action: "exchange", way: "", kept_name: keptCopy.name, database: "crm", name: "crm", left_out: [{ kind: "ACL", name: "DATABASE for reporting" }], left_count: 1 },
+    "crm is again what it was before the restore.Rights on the database for reporting did not come back.",
+  ],
   ["Redis", { what: "redis", database: "", name: "", keys: 48_210 }, "Redis is back as it was today, 02:41 UTC: 48,210 keys."],
   ["an undo", { action: "exchange", way: "", kept_name: keptCopy.name, database: "crm", name: "crm" }, "crm is again what it was before the restore."],
   ["a deletion", { action: "delete", way: "" }, "The kept database is deleted."],
+  [
+    "a kept database with a subscription",
+    { action: "delete", way: "", kept_name: keptDatabase.name, failed: "in_use", detail: "SUBSCRIPTION From old" },
+    "storefront_before_20261225 was not deleted.It gets data from another server through the subscription From old, which has to go first. What to do",
+  ],
+  [
+    "a kept database that a program uses",
+    { action: "delete", way: "", kept_name: keptDatabase.name, failed: "in_use" },
+    "storefront_before_20261225 was not deleted.A program still uses it, for example one that copies its changes. Stop that program first. What to do",
+  ],
+  [
+    "a kept database with half a transaction",
+    { action: "delete", way: "", kept_name: "", failed: "prepared", detail: "storefront_before_20261225" },
+    "The kept database was not deleted.A transaction that waits for its second half is still open in it. What to do",
+  ],
   ["something in use", { failed: "in_use" }, "Something kept storefront in use, so nothing was exchanged."],
   ["rows that differ", { failed: "rows_differ" }, "Nothing was changed, and your application still uses the same data.The restored tables did not have the rows of the backup."],
   ["a stop", { failed: "stopped" }, "It was stopped. Nothing was changed."],
@@ -539,6 +579,31 @@ it.each<[string, object, string]>([
   body.restore = { ...restored, ...more };
   await open();
   expect(text(screen.getByRole("region", { name: "What happened last" }))).toContain(words);
+});
+
+it("names three things of a kind, and the rest when asked", async () => {
+  const left_out = ["a", "b", "c", "d", "e"].map((name) => ({ kind: "EVENT TRIGGER", name }));
+  body.restore = { ...restored, left_out, left_count: 57 };
+  await open();
+  const said = () => text(screen.getByRole("region", { name: "What happened last" }));
+  expect(said()).toContain("Event trigger a, event trigger b, event trigger c and 2 more did not come back.");
+  expect(said()).toContain("52 more things did not come back. Does your application need them?");
+  press("2 more");
+  expect(said()).toContain("event trigger c, event trigger d and event trigger e did not come back.");
+  expect(document.activeElement).toHaveTextContent(/^Event trigger a/);
+});
+
+it.each<[string, object, string, string, string]>([
+  ["what did not come back", { left_out: [{ kind: "CAST", name: "CAST (text AS box)" }], left_count: 1 }, "How to add it", "restore", "What does not come back"],
+  ["what holds a kept database", { action: "delete", failed: "in_use" }, "What to do", "restore", "If a kept database cannot be deleted"],
+  ["hypertables", { failed: "dump_refused", detail: "TABLE _hyper_1_1_chunk in _timescaledb_internal" }, "How to do that", "restore-by-hand", "A database with TimescaleDB"],
+  ["the memory of Redis", { what: "redis", failed: "redis_memory", need_bytes: 3 * 1024 ** 3, free_bytes: 1024 ** 3 }, "Give Redis more", "redis-keys", "If Redis is full"],
+])("leads to the heading that has the way on: %s", async (_, more, button, article, heading) => {
+  body.restore = { ...restored, ...more };
+  await open();
+  press(button);
+  expect(go.onSelectArticle).toHaveBeenLastCalledWith(article, headingPlace(heading));
+  expect(lookupDoc(article)?.headings).toContain(heading);
 });
 
 it("shows what a restore does now, and stops it only while that is possible", async () => {

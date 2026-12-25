@@ -16,7 +16,10 @@ import {
   roomText,
   takenWith,
   testOf,
+  thingOf,
   warningOf,
+  whyAway,
+  whyLeft,
   type Phrase,
 } from "./backupText";
 
@@ -53,7 +56,7 @@ it("says what a backup holds, where it came from and what its test said", () => 
     "Every night",
     "Every night",
     "From your computer, made on db1. Stays until 30 Dec",
-    "Made before 1.5.0, single databases only",
+    "Made before 1.4.0, single databases only",
   ]);
   // Nobody knows yet who made the one that is being tested.
   expect(originOf(backup(8, backupsNow, { by: "", test: "running" }))).toBe("");
@@ -104,7 +107,66 @@ it("has words for every code of the contract", () => {
     expect(restoreReason(code).text, code).not.toBe(unknown.text);
   }
   expect(restoreReason("extension_missing", { detail: "postgis" }).text).toBe("It needs the extension postgis, which is not installed on this server.");
+  expect(plain(restoreReason("redis_memory", { need_bytes: 3 * 1024 ** 3, free_bytes: 2 * 1024 ** 3 }).text)).toBe(
+    "The keys need at least 3 GB of memory, and Redis may use 2 GB here.",
+  );
   expect(plain(roomText(1024 ** 3, 2.5 * 1024 ** 3))).toBe("1 GB is needed, 2.5 GB are free.");
+});
+
+it("tells a damaged backup from one that PostgreSQL did not accept", () => {
+  expect(restoreReason("backup_damaged").text).toBe("This backup is damaged. Choose another one.");
+  expect(restoreReason("backup_damaged", { detail: "TABLE DATA checked" })).toEqual({
+    text: "PostgreSQL did not accept this from the backup: rows of checked. Choose another backup.",
+    way: "logs",
+  });
+  expect(whyAway({ failed: "backup_damaged", detail: "" })).toBe("Its backup is damaged.");
+  expect(whyAway({ failed: "backup_damaged", detail: "CONSTRAINT orders orders_pkey" })).toBe(
+    "PostgreSQL did not accept this from its backup: constraint orders orders_pkey.",
+  );
+});
+
+it("knows a hypertable of TimescaleDB, and leads to the way by hand", () => {
+  for (const detail of ["TABLE _hyper_1_1_chunk in _timescaledb_internal", "TABLE compress_hyper_2_3_chunk in _timescaledb_internal", "TABLE _hyper_4_9_chunk in metrics"]) {
+    expect(restoreReason("dump_refused", { detail })).toEqual({
+      text: "It has hypertables of TimescaleDB, which come back only by hand.",
+      way: "hypertables",
+    });
+  }
+  expect(restoreReason("dump_refused", { detail: "SHELL TYPE box in app" })).toEqual({
+    text: "The backup holds something that a project cannot have: shell type box in app.",
+    way: "by-hand",
+  });
+  expect(restoreReason("dump_refused", { detail: "TABLE my_hyper_1" }).text).toContain("table my_hyper_1");
+});
+
+const admin = "This needs an administrator of PostgreSQL.";
+const user = "This is about a user who is not on this server, or does not belong to the project.";
+it.each([
+  ["EVENT TRIGGER", "audit_ddl", "event trigger audit_ddl", admin],
+  ["FUNCTION", "distance(box, box) in app", "function distance(box, box) in app", admin],
+  ["CAST", "CAST (text AS app.money)", "cast (text AS app.money)", admin],
+  ["COMMENT", "EVENT TRIGGER audit_ddl", "comment on event trigger audit_ddl", admin],
+  ["COMMENT", "TABLE ORDERS in app", "comment on table ORDERS in app", admin],
+  ["TABLE DATA", "spatial_ref_sys", "rows of spatial_ref_sys", admin],
+  ["SEQUENCE SET", "jobid_seq in cron", "last number of jobid_seq in cron", admin],
+  ["SETTING", "log_statement", "setting log_statement", admin],
+  ["SETTING", "of reporting", "settings of reporting", user],
+  ["ACL", "TABLE orders", "rights on table orders", user],
+  ["ACL", "DATABASE for reporting", "rights on the database for reporting", user],
+  ["DEFAULT ACL", "DEFAULT PRIVILEGES FOR TABLES in app", "default rights on tables in app", user],
+  ["DEFAULT ACL", "DEFAULT PRIVILEGES FOR TABLES", "default rights on tables", user],
+  ["DEFAULT ACL", "SEQUENCES for reporting", "default rights on sequences for reporting", user],
+  ["DEFAULT ACL", "TABLES in app", "default rights on tables in app", admin],
+  ["DEFAULT ACL", "TABLES in", "default rights on tables", admin],
+  ["POLICY", "tenants only_own", "policy tenants only_own", user],
+  ["MEMBERSHIP", "reporting", "membership in reporting", user],
+  ["ROLE", "root", "user root", "Such a user cannot belong to a project here."],
+  ["REDIS USER", "ops", "Redis user ops", "Redgres never gives a user such rules."],
+  ["DATABASE", "comment", "comment of the database", "This is too long for Redgres to copy."],
+])("says in words what a restore left out, and why: %s %s", (kind, name, words, why) => {
+  const thing = thingOf({ kind, name });
+  expect(`${thing.words} ${thing.name}`.trim()).toBe(words);
+  expect(whyLeft({ kind, name })).toBe(why);
 });
 
 it("makes the same names as the server", () => {

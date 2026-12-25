@@ -46,6 +46,7 @@ export default function OverviewPage({
   toolLinks = {},
   onNavigate,
   onOpenSettings = () => {},
+  onSelectArticle = () => {},
   statusComponents = null,
   statusError = "",
   statusLoading = true,
@@ -55,6 +56,7 @@ export default function OverviewPage({
   toolLinks?: ToolLinks;
   onNavigate?: (section: SectionId) => void;
   onOpenSettings?: (part: SettingsPart) => void;
+  onSelectArticle?: (id: string, place?: string) => void;
   statusComponents?: StatusComponent[] | null;
   statusError?: string;
   statusLoading?: boolean;
@@ -212,7 +214,7 @@ export default function OverviewPage({
         </p>
       ) : null}
       {statusError ? <LoadProblem text={statusError} onRetry={refresh} /> : null}
-      {onNavigate ? <RestoredServer asked={serverAsked} onNavigate={onNavigate} onOpenSettings={onOpenSettings} /> : null}
+      {onNavigate ? <RestoredServer asked={serverAsked} onNavigate={onNavigate} onOpenSettings={onOpenSettings} onSelectArticle={onSelectArticle} /> : null}
       {onNavigate ? <BackupLine asked={serverAsked} onNavigate={onNavigate} /> : null}
       {waiting ? (
         <p className="visually-hidden" role="status">

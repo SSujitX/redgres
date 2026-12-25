@@ -121,8 +121,8 @@ export function KeepingText({ backups, room, keepDays }: { backups: Backup[]; ro
           {countOf(backups.length, "backup")} {backups.length === 1 ? "takes" : "take"} {plainSize(room.backups_bytes)}, and {amountIs(room.free_bytes)} free.{" "}
         </>
       ) : null}
-      {keepDays > 1 ? `One of each of the last ${keepDays} days stays` : "The two newest stay"}, and the
-      last one of a deleted database for 30 days.
+      {keepDays > 1 ? `The newest of each of the last ${keepDays} days with a backup stays, and always the two newest of all.` : "The two newest stay."}{" "}
+      The last one of a deleted database stays for 30 days.
     </>
   );
 }

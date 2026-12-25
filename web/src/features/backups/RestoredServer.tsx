@@ -4,8 +4,9 @@ import CopyCommand from "../../components/CopyCommand";
 import Icon from "../../components/icons";
 import type { SectionId, SettingsPart } from "../../nav";
 import { restoreOnly } from "../auth/commands";
+import { headingPlace } from "../docs/places";
 import { Name, Names } from "./BackupParts";
-import { canStillCome, momentIn, sinceMs, whyAway } from "./backupText";
+import { canStillCome, isHypertable, momentIn, sinceMs, whyAway } from "./backupText";
 import { LeftOut } from "./RunPanels";
 
 /** After this the new server is no news on any browser. */
@@ -33,10 +34,11 @@ type RestoredServerProps = {
   asked: number;
   onNavigate: (id: SectionId) => void;
   onOpenSettings: (part: SettingsPart) => void;
+  onSelectArticle: (id: string, place?: string) => void;
 };
 
 /** After everything of another server came to this one: what is missing, and what only the owner can do. */
-export default function RestoredServer({ asked, onNavigate, onOpenSettings }: RestoredServerProps) {
+export default function RestoredServer({ asked, onNavigate, onOpenSettings, onSelectArticle }: RestoredServerProps) {
   const [moved, setMoved] = useState<Moved | null>(null);
   const [closed, setClosed] = useState("");
   useEffect(() => {
@@ -74,6 +76,18 @@ export default function RestoredServer({ asked, onNavigate, onOpenSettings }: Re
             {away.map((one) => (
               <li key={one.name}>
                 <Name value={one.name} />. {whyAway(one)}
+                {one.failed === "dump_refused" ? (
+                  <>
+                    {" "}
+                    <button
+                      type="button"
+                      className="doc-link"
+                      onClick={() => onSelectArticle("restore-by-hand", isHypertable(one.detail) ? headingPlace("A database with TimescaleDB") : undefined)}
+                    >
+                      What to do
+                    </button>
+                  </>
+                ) : null}
               </li>
             ))}
           </ul>
@@ -105,7 +119,7 @@ export default function RestoredServer({ asked, onNavigate, onOpenSettings }: Re
           shows {renewed.length === 1 ? "it" : "them"}.
         </p>
       ) : null}
-      <LeftOut run={moved} />
+      <LeftOut run={moved} onSelectArticle={onSelectArticle} />
       <p className="care-run-step">Still to do:</p>
       <ol>
         <li>Look at your applications. {renewed.length > 0 ? "The other users" : "Users"} and passwords are the same as on the old server.</li>

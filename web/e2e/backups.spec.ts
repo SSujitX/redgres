@@ -105,6 +105,8 @@ test("the longest name wraps in everything that says one", async ({ shellPage: p
     // The panels.
     { backup: ended, backups: [{ ...backups[0], missing }], restore: { ...restored, database: longName, name: longName, failed: "extension_missing", detail: longName } },
     { backup: ended, backups: [{ ...backups[0], test: "failed", databases }], restore: { ...restored, database: longName, name: longName } },
+    { backups: [backups[0]], restore: { ...restored, left_out: [{ kind: "ACL", name: `SCHEMA ${longName}` }, { kind: "EVENT TRIGGER", name: longName }], left_count: 2 } },
+    { backups: [backups[0]], restore: { ...restored, action: "delete", kept_name: longName, failed: "in_use", detail: `SUBSCRIPTION ${longName}` } },
   ];
   await page.setViewportSize({ width: 360, height: 800 });
   for (const [index, change] of cases.entries()) {
@@ -117,6 +119,26 @@ test("the longest name wraps in everything that says one", async ({ shellPage: p
       all.filter((one) => one.getBoundingClientRect().width > 2 && one.getBoundingClientRect().right > window.innerWidth).map((one) => one.textContent),
     );
     expect(cut, `${index}`).toEqual([]);
+  }
+});
+
+test("what did not come back is named, and the page leads to the way to add it", async ({ shellPage: page }) => {
+  const left_out = ["audit_ddl", "log_drops", "no_big_locks", "keep_owner", "ask_first"].map((name) => ({ kind: "EVENT TRIGGER", name }));
+  await mockBackups(page, { restore: { ...restored, left_out: [...left_out, { kind: "ACL", name: "SCHEMA reports" }], left_count: 6 } });
+  for (const width of [360, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/backups");
+    const last = page.getByRole("region", { name: "What happened last" });
+    await expect(last).toContainText("Event trigger audit_ddl, event trigger log_drops, event trigger no_big_locks and 2 more did not come back.");
+    await last.getByRole("button", { name: "2 more" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(last).toContainText("event trigger keep_owner and event trigger ask_first did not come back.");
+    // The next Tab goes on from there.
+    await page.keyboard.press("Tab");
+    await expect(last.getByRole("button", { name: "How to add them" })).toBeFocused();
+    expect(await pageWidth(page), `${width}`).toBeLessThanOrEqual(width);
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("heading", { level: 2, name: "What does not come back" })).toBeInViewport({ ratio: 1 });
   }
 });
 
