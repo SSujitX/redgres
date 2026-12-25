@@ -256,6 +256,10 @@ systemctl start redgres
 
 ### 8.4 Restore Redis
 
+The restore job does this itself (`internal/backupops/restore_redis.go`). It has the `redis-check-rdb` of the installed image read the dump, stops Redis, makes the dump the first part of the append-only file and starts Redis again. What was there stays in a folder of its own in `/var/lib/redgres/redis/data` until the owner deletes it. It comes back when Redis cannot load the dump, says nothing for 5 minutes, or needs more than a tenth above its `maxmemory`. Redis need not run before: that it cannot read its own files any more is a reason to restore. A copy needs its size and 256 MiB of free disk space, going back 16 MiB.
+
+The commands below do it by hand, on a server where Redgres does not run. The two ways do not mix: when `/var/lib/redgres/redis/data` has a folder `swap.*`, the job was cut off and ends its work at the next start of the server.
+
 Redis ignores an RDB file when it starts with `appendonly yes`, so the file is loaded once without it. The users come from the set, except `default`, whose password belongs to this host. If `/etc/redgres/redis.conf` has no `aclfile` line, run `sudo ./deploy/install.sh redis-acl-persist` first.
 
 ```bash
