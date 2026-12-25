@@ -146,3 +146,60 @@ func TestRedis88IsTheOneOfTheInstaller(t *testing.T) {
 		t.Errorf("%s is not in pins.sh", redis88Image)
 	}
 }
+
+func TestRedisSettingsAreThoseOfTheInstaller(t *testing.T) {
+	const file = "bind 0.0.0.0\nport 6379\nprotected-mode yes\nappendonly yes\ndir /data\naclfile /data/users.acl\nmaxmemory 512mb\nmaxmemory-policy noeviction\n"
+	for what, test := range map[string]struct {
+		file  string
+		right bool
+	}{
+		"as installed":         {file, true},
+		"written another way":  {strings.ToUpper("appendonly") + "\t\"yes\"\r\n" + strings.Replace(file, "appendonly yes", "# appendonly no", 1), true},
+		"off":                  {strings.Replace(file, "appendonly yes", "appendonly no", 1), false},
+		"off in a later line":  {file + "appendonly no\n", false},
+		"nothing about it":     {strings.Replace(file, "appendonly yes\n", "", 1), false},
+		"another folder":       {file + "appenddirname other\n", false},
+		"no file for users":    {strings.Replace(file, "aclfile /data/users.acl\n", "", 1), false},
+		"two values in a line": {strings.Replace(file, "appendonly yes", "appendonly yes no", 1), false},
+	} {
+		var known *restoreError
+		if err := asInstalled(redisSettingsIn(test.file)); (err == nil) != test.right || err != nil && (!errors.As(err, &known) || known.code != backupwork.FailedUnsupported) {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	if got := redisSettingsIn(file)["maxmemory"]; got != "512mb" {
+		t.Error(got)
+	}
+	if got := redisSettingsIn("dir /data")["maxmemory"]; got != "0" {
+		t.Error(got)
+	}
+}
+
+func TestRedisBytes(t *testing.T) {
+	for text, want := range map[string]int64{"0": 0, "123": 123, "5b": 5, "1k": 1000, "1kb": 1024, "2M": 2_000_000, "512mb": 512 << 20, "1G": 1_000_000_000, "3GB": 3 << 30, "9223372036854775807": 1<<63 - 1} {
+		if got, ok := redisBytes(text); !ok || got != want {
+			t.Errorf("%s: %d, %v", text, got, ok)
+		}
+	}
+	for _, text := range []string{"", "mb", "-1", "10%", "1tb", "1mbk", "1.5gb", "9223372036854775807kb", "1 mb", "\u0130mb"} {
+		if got, ok := redisBytes(text); ok {
+			t.Errorf("%q became %d", text, got)
+		}
+	}
+}
+
+func TestAFullRedisFitsWhereItWas(t *testing.T) {
+	for _, test := range []struct {
+		used, limit int64
+		fits        bool
+	}{{0, 1000, true}, {1000, 1000, true}, {1100, 1000, true}, {1101, 1000, false}, {1 << 62, 1000, false}, {1 << 62, 0, true}} {
+		err := fitsMemory(test.used, test.limit)
+		var known *restoreError
+		if (err == nil) != test.fits || err != nil && (!errors.As(err, &known) || known.code != backupwork.FailedMemory || known.need != test.used || known.free != test.limit) {
+			t.Errorf("%d of %d: %v", test.used, test.limit, err)
+		}
+	}
+	if err := holds(map[string]string{"used_memory": "5"}); err == nil {
+		t.Error("nothing is known about the limit")
+	}
+}

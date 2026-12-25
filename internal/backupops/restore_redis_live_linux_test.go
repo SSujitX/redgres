@@ -1,9 +1,10 @@
 package backupops
 
 import (
-	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -12,9 +13,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/SSujitX/redgres/internal/backupwork"
 	"github.com/SSujitX/redgres/internal/config"
@@ -45,6 +46,12 @@ func requireDocker(t *testing.T) {
 // newLiveRedis starts a Redis as the installer makes it.
 func newLiveRedis(t *testing.T, image string) *liveRedis {
 	t.Helper()
+	return newLiveRedisWith(t, image, "512mb")
+}
+
+// newLiveRedisWith has another limit of memory. volume are the options for its folder.
+func newLiveRedisWith(t *testing.T, image, memory string, volume ...string) *liveRedis {
+	t.Helper()
 	requireDocker(t)
 	name := "redgres-live-" + randomID()[:12]
 	address := filepath.Join(t.TempDir(), "redis.url")
@@ -54,19 +61,30 @@ func newLiveRedis(t *testing.T, image string) *liveRedis {
 	}
 	live := &liveRedis{&redisRestorer{cfg: config.Config{RedisAdminURLFile: address}, container: name}, t}
 	t.Cleanup(func() {
-		_, _ = docker(context.Background(), nil, "rm", "-f", "-v", name, name+"-restore")
+		_, _ = docker(context.Background(), nil, "rm", "-f", "-v", name, name+"-restore", name+"-hold")
 		_, _ = docker(context.Background(), nil, "volume", "rm", name+"-data", name+"-conf")
 	})
-	conf := "bind 0.0.0.0\nport 6379\nprotected-mode yes\nappendonly yes\ndir /data\naclfile /data/users.acl\nmaxmemory 512mb\nmaxmemory-policy noeviction\nenable-debug-command local\n"
+	if len(volume) > 0 {
+		live.docker(nil, append(append([]string{"volume", "create"}, volume...), name+"-data")...)
+		// A folder in memory is empty again as soon as nobody has it.
+		live.docker(nil, "run", "-d", "--name="+name+"-hold", "--network=none", "-v", name+"-data:/data", "--entrypoint=sleep", image, "900")
+	}
+	conf := "bind 0.0.0.0\nport 6379\nprotected-mode yes\nappendonly yes\ndir /data\naclfile /data/users.acl\nmaxmemory " + memory + "\nmaxmemory-policy noeviction\nenable-debug-command local\n"
 	live.docker(strings.NewReader(conf), "run", "--rm", "-i", "--network=none", "-v", name+"-data:/data", "-v", name+"-conf:/conf", "--entrypoint=sh", image, "-ec",
 		`cat >/conf/redis.conf; echo "$1" >/data/users.acl; chown -R 999:999 /conf /data; chmod 750 /data; chmod 600 /data/users.acl /conf/redis.conf`, "sh",
 		fmt.Sprintf("user default on #%x ~* &* +@all", sha256.Sum256([]byte(livePassword))))
 	live.docker(nil, "run", "-d", "--name="+name, "--restart=unless-stopped", "--network=none", "-e", "SKIP_FIX_PERMS=1", "-v", name+"-data:/data",
 		"-v", name+"-conf:/usr/local/etc/redis:ro", image, "redis-server", "/usr/local/etc/redis/redis.conf")
-	if _, err := live.start(t.Context()); err != nil {
+	if _, err := live.start(t.Context(), nil); err != nil {
 		t.Fatal(err)
 	}
 	return live
+}
+
+// setting changes one line of the settings file. Redis reads it at its next start.
+func (l *liveRedis) setting(from, to string) {
+	l.t.Helper()
+	l.docker(nil, "run", "--rm", "--network=none", "-v", l.container+"-conf:/conf", "--entrypoint=sed", redis82, "-i", "s/^"+from+"$/"+to+"/", "/conf/redis.conf")
 }
 
 func (l *liveRedis) docker(stdin io.Reader, args ...string) string {
@@ -184,7 +202,7 @@ func TestLiveRedisComesBackAndForth(t *testing.T) {
 				t.Errorf("files: %s", got)
 			}
 			live.docker(nil, "restart", "-t", "120", live.container)
-			if _, err := live.start(ctx); err != nil {
+			if _, err := live.start(ctx, nil); err != nil {
 				t.Fatal(err)
 			}
 			back("after a restart")
@@ -265,19 +283,22 @@ func TestLiveRedisRefusesBeforeItStops(t *testing.T) {
 	}
 
 	dump := openDump(t, path)
-	live.do("CONFIG SET maxmemory 1mb")
+	live.setting("maxmemory 512mb", "maxmemory 1mb")
 	live.dump = nil
 	_, err = live.replace(ctx, dump, nil, "before")
 	if known := wantCode(t, err, backupwork.FailedMemory); known.free != 1<<20 || known.need <= known.free {
 		t.Errorf("memory: %+v", known)
 	}
-	live.do("CONFIG SET maxmemory 512mb")
+	live.setting("maxmemory 1mb", "maxmemory 512mb")
 
 	if _, _, err := live.check(ctx, dump); err != nil {
 		t.Fatal(err)
 	}
 	_, err = live.replace(ctx, other("exchanged", changed), nil, "before")
 	wantCode(t, err, backupwork.FailedDamaged)
+	if got := live.files(); got != "appendonlydir dump.rdb users.acl" {
+		t.Errorf("a dump that changed after the check left %s", got)
+	}
 	live.dump = nil
 	_, err = live.replace(ctx, dump, strings.NewReader("no users"), "before")
 	wantCode(t, err, backupwork.FailedDamaged)
@@ -285,6 +306,10 @@ func TestLiveRedisRefusesBeforeItStops(t *testing.T) {
 	_, err = live.replace(ctx, dump, nil, "before")
 	wantCode(t, err, backupwork.FailedUnsupported)
 	live.do("CONFIG SET appendonly yes")
+	live.setting("appendonly yes", "appendonly no")
+	_, err = live.replace(ctx, dump, nil, "before")
+	wantCode(t, err, backupwork.FailedUnsupported)
+	live.setting("appendonly no", "appendonly yes")
 
 	if live.digest() != before || live.docker(nil, "inspect", "-f", "{{.State.StartedAt}}", live.container) != started {
 		t.Error("Redis was stopped or changed")
@@ -368,6 +393,224 @@ func TestLiveRedisGoesBackWhenItCannotStart(t *testing.T) {
 	}
 }
 
+// The data of Redis is really lost only when it cannot read its files any more.
+func TestLiveRedisTakesADumpWhenItCannotStart(t *testing.T) {
+	ctx := t.Context()
+	live := newLiveRedis(t, redis82)
+	live.fillAll()
+	want := live.digest()
+	dump := live.dumpTo(filepath.Join(t.TempDir(), "redis.rdb"))
+	live.do("SET present 1")
+	live.docker(nil, "exec", live.container, "sh", "-c", "printf broken >/data/appendonlydir/"+redisBase)
+	live.docker(nil, "restart", live.container)
+	broken := func(when string) {
+		t.Helper()
+		if _, err := live.start(ctx, nil); !errors.Is(err, errUnreadable) {
+			t.Fatalf("%s: Redis starts with a broken file: %v", when, err)
+		}
+	}
+	broken("at first")
+	if err := live.recover(ctx); err != nil {
+		t.Fatalf("nothing was open: %v", err)
+	}
+
+	keys, _, err := live.check(ctx, dump)
+	if err != nil || keys != 11 {
+		t.Fatalf("check: %d, %v", keys, err)
+	}
+	checked := *live.dump
+	live.dump.keys++
+	_, err = live.replace(ctx, dump, nil, "before")
+	wantCode(t, err, backupwork.FailedRedis)
+	if !errors.Is(err, errUnreadable) {
+		t.Errorf("it does not say that Redis is still broken: %v", err)
+	}
+	if err := live.recover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	broken("after a restore that failed")
+
+	live.dump = &checked
+	if keys, err := live.replace(ctx, dump, strings.NewReader(shopUser), "before"); err != nil || keys != 11 || live.digest() != want {
+		t.Fatalf("replace: %d, %v", keys, err)
+	}
+	if got := live.do("ACL USERS"); got != "default\nshop" {
+		t.Errorf("users: %q", got)
+	}
+	// What was there is broken as before, and an exchange with it does not stay.
+	if _, err := live.exchange(ctx, "before"); !errors.Is(err, errUnreadable) || live.digest() != want {
+		t.Errorf("exchange: %v", err)
+	}
+	if got := live.files(); got != "appendonlydir before users.acl" {
+		t.Errorf("files: %s", got)
+	}
+}
+
+// A Redis that is full refuses writes, and its memory is then a little above the limit.
+func TestLiveRedisTakesItsOwnDumpWhenItIsFull(t *testing.T) {
+	ctx := t.Context()
+	live := newLiveRedisWith(t, redis82, "40mb")
+	for i := 0; ; i++ {
+		if got := live.do(fmt.Sprintf(`EVAL "for i=1,200 do redis.call('SET','k%d:'..i,string.rep('v',1000)) end return 1" 0`, i)); strings.HasPrefix(got, "OOM ") {
+			break
+		} else if got != "1" || i == 1000 {
+			t.Fatal(got)
+		}
+	}
+	want := live.digest()
+	dump := live.dumpTo(filepath.Join(t.TempDir(), "redis.rdb"))
+	if head, err := readDumpHead(dump); err != nil || head.used <= 40<<20 {
+		t.Fatalf("this Redis was not full: %+v, %v", head, err)
+	}
+	live.do("FLUSHALL")
+	if _, err := live.replace(ctx, dump, nil, ""); err != nil || live.digest() != want {
+		t.Errorf("%v", err)
+	}
+}
+
+// foreignDump is a dump that says it took 1 MB, with the keys and libraries in body.
+func foreignDump(t *testing.T, body ...[]byte) *os.File {
+	t.Helper()
+	raw := slices.Concat([]byte("REDIS0012\xfa\x09redis-ver\x058.2.9\xfa\x08used-mem\x071000000"), slices.Concat(body...), []byte{0xff}, make([]byte, 8))
+	path := filepath.Join(t.TempDir(), "foreign.rdb")
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return openDump(t, path)
+}
+
+func dumpedText(text string) []byte {
+	return append(binary.BigEndian.AppendUint32([]byte{0x80}, uint32(len(text))), text...)
+}
+
+// packedText is size times the letter x, as Redis packs it: about 88 to 1.
+func packedText(size int) []byte {
+	packed, left := []byte{0, 'x'}, size-1
+	for ; left >= 264; left -= 264 {
+		packed = append(packed, 0xe0, 255, 0) // 264 bytes again, from one before
+	}
+	for ; left > 0; left-- {
+		packed = append(packed, 0, 'x')
+	}
+	out := binary.BigEndian.AppendUint32([]byte{0xc3, 0x80}, uint32(len(packed)))
+	return append(binary.BigEndian.AppendUint32(append(out, 0x80), uint32(size)), packed...)
+}
+
+// What a dump does to Redis is only seen while Redis loads it. Then it goes back.
+func TestLiveRedisStopsADumpThatHarmsIt(t *testing.T) {
+	ctx := t.Context()
+	patience := redisSilence
+	t.Cleanup(func() { redisSilence = patience })
+	redisSilence = 5 * time.Second
+	live := newLiveRedisWith(t, redis82, "64mb")
+	live.do("SET present 1")
+	before := live.digest()
+	var big []byte
+	for i := range byte(24) {
+		big = slices.Concat(big, []byte{0, 1, 'a' + i}, packedText(64<<20))
+	}
+	for what, test := range map[string]struct {
+		dump *os.File
+		keys int64
+		code string
+	}{
+		"a library without an end":   {foreignDump(t, []byte{0xf5}, dumpedText("#!lua name=l\nwhile true do end"), []byte("\x00\x01k\x01v")), 1, backupwork.FailedRedis},
+		"1.5 GB that say they are 1": {foreignDump(t, big), 24, backupwork.FailedMemory},
+	} {
+		if keys, used, err := live.check(ctx, test.dump); err != nil || keys != test.keys || used != 1_000_000 {
+			t.Fatalf("%s: check: %d, %d, %v", what, keys, used, err)
+		}
+		began := time.Now()
+		_, err := live.replace(ctx, test.dump, nil, "before")
+		took := time.Since(began)
+		t.Logf("%s: after %s: %v", what, took.Round(time.Second), err)
+		if known := wantCode(t, err, test.code); known.need > 1<<30 {
+			t.Errorf("%s: Redis loaded %d MiB before it was stopped", what, known.need>>20)
+		}
+		if took > 2*time.Minute {
+			t.Errorf("%s: Redis was away for %s", what, took)
+		}
+		if live.digest() != before || live.files() != "appendonlydir users.acl" {
+			t.Errorf("%s: what was there is not back: %s", what, live.files())
+		}
+	}
+}
+
+func TestLiveRedisNeedsRoomOnlyForACopy(t *testing.T) {
+	ctx := t.Context()
+	live := newLiveRedisWith(t, redis82, "64mb", "--opt=type=tmpfs", "--opt=device=tmpfs", "--opt=o=size=300m")
+	live.do("SET here restored")
+	dump := live.dumpTo(filepath.Join(t.TempDir(), "redis.rdb"))
+	live.do("SET here before")
+	if _, err := live.replace(ctx, dump, nil, "before"); err != nil {
+		t.Fatal(err)
+	}
+	live.docker(nil, "exec", live.container, "sh", "-c", "head -c 60000000 /dev/zero >/data/other")
+	started := live.docker(nil, "inspect", "-f", "{{.State.StartedAt}}", live.container)
+	_, err := live.replace(ctx, dump, nil, "again")
+	if known := wantCode(t, err, backupwork.FailedNoSpace); known.need < 256<<20 || known.free < 200<<20 || known.free >= known.need {
+		t.Errorf("%+v", known)
+	}
+	if live.docker(nil, "inspect", "-f", "{{.State.StartedAt}}", live.container) != started || live.files() != "appendonlydir before other users.acl" {
+		t.Errorf("Redis was stopped or changed: %s", live.files())
+	}
+	if _, err := live.exchange(ctx, "before"); err != nil || live.do("GET here") != "before" {
+		t.Errorf("there is room enough to go back: %v", err)
+	}
+	live.docker(nil, "exec", live.container, "sh", "-c", "head -c 240000000 /dev/zero >/data/more")
+	_, err = live.exchange(ctx, "before")
+	wantCode(t, err, backupwork.FailedNoSpace)
+}
+
+// The owner can end a restore until Redis is stopped.
+func TestLiveRedisStoppedWhileItCopies(t *testing.T) {
+	live := newLiveRedis(t, redis82)
+	var body []byte
+	for i := range byte(64) {
+		noise := make([]byte, 1<<20)
+		_, _ = rand.Read(noise)
+		body = slices.Concat(body, []byte{0, 1, 'A' + i}, dumpedText(string(noise)))
+	}
+	dump := foreignDump(t, body)
+	if _, _, err := live.check(t.Context(), dump); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() {
+		for ctx.Err() == nil {
+			if _, err := docker(t.Context(), nil, "exec", live.container, "test", "-s", "/data/"+newData+"/"+redisData+"/"+redisBase); err == nil {
+				cancel()
+			}
+		}
+	}()
+	if _, err := live.replace(ctx, dump, nil, "before"); !errors.Is(err, context.Canceled) {
+		t.Errorf("it was not cancelled in time: %v", err)
+	}
+	if got := live.files(); got != "appendonlydir users.acl" {
+		t.Errorf("files: %s", got)
+	}
+}
+
+// The time of some keys runs out between the backup and the restore.
+func TestLiveRedisCountsOnlyKeysThatLive(t *testing.T) {
+	ctx := t.Context()
+	for _, image := range []string{redis82, redis88} {
+		live := newLiveRedis(t, image)
+		live.do("DEBUG SET-ACTIVE-EXPIRE 0", "SET a 1", "SET later 1 EX 86400", "SET gone 1 PX 1", "HSET hash f 1 g 2", "HPEXPIRE hash 1 FIELDS 1 f", "SELECT 3", "SET gone 1 PX 1")
+		dump := live.dumpTo(filepath.Join(t.TempDir(), "redis.rdb"))
+		if keys, _, err := live.check(ctx, dump); err != nil || keys != 3 {
+			t.Errorf("%s: check: %d, %v", image, keys, err)
+		}
+		if keys, err := live.replace(ctx, dump, nil, ""); err != nil || keys != 3 {
+			t.Errorf("%s: replace: %d, %v", image, keys, err)
+		}
+		if got := live.do("EXISTS a later hash gone", "SELECT 3", "EXISTS gone"); got != "3\nOK\n0" {
+			t.Errorf("%s: %q", image, got)
+		}
+	}
+}
+
 // TestLiveRedisSurvivesAPowerCut stops after each step in the data folder, and also
 // lets somebody start the container there by hand.
 func TestLiveRedisSurvivesAPowerCut(t *testing.T) {
@@ -423,49 +666,59 @@ func TestLiveRedisSurvivesAPowerCut(t *testing.T) {
 	}
 }
 
-// A restore of everything on a new server, from a backup that Redis 8.8 made.
-func TestLiveRedisChangesItsSeries(t *testing.T) {
-	ctx, dir := t.Context(), t.TempDir()
-	source := newLiveRedis(t, redis88)
-	source.fillAll()
-	want := source.digest()
-	dump := source.dumpTo(filepath.Join(dir, "redis.rdb"))
-
+// newComposedRedis starts an empty Redis 8.2 from a compose file, with one user.
+func newComposedRedis(t *testing.T) *liveRedis {
+	t.Helper()
 	live := newLiveRedis(t, redis82)
 	live.do("ACL SETUSER shop on >secret ~shop:* +get +set", "ACL SAVE")
-	compose := func(image string) string {
-		return "services:\n  redis:\n    image: " + image + "\n    container_name: " + live.container + "\n    restart: unless-stopped\n    network_mode: none\n    environment:\n      SKIP_FIX_PERMS: \"1\"\n" +
-			"    command: [\"redis-server\", \"/usr/local/etc/redis/redis.conf\"]\n    volumes:\n      - " + live.container + "-data:/data\n      - " + live.container + "-conf:/usr/local/etc/redis:ro\n" +
-			"volumes:\n  " + live.container + "-data:\n    external: true\n  " + live.container + "-conf:\n    external: true\n"
-	}
 	oldImage, oldCompose, oldSettings := redis88Image, redisComposeFile, redisSettings
 	t.Cleanup(func() { redis88Image, redisComposeFile, redisSettings = oldImage, oldCompose, oldSettings })
-	redisComposeFile, redisSettings = filepath.Join(dir, "redis-compose.yml"), filepath.Join(dir, "redgres.env")
-	read := func(path string) string {
-		t.Helper()
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(raw)
-	}
-	if err := errors.Join(os.WriteFile(redisComposeFile, []byte(compose(redis82)), 0o644), os.WriteFile(redisSettings, []byte("REDGRES_REDIS_EXPECTED_SERIES=8.2\n"), 0o660)); err != nil {
+	dir := t.TempDir()
+	redis88Image, redisComposeFile, redisSettings = redis88, filepath.Join(dir, "redis-compose.yml"), filepath.Join(dir, "redgres.env")
+	if err := errors.Join(os.WriteFile(redisComposeFile, []byte(live.compose(redis82)), 0o644), os.WriteFile(redisSettings, []byte("REDGRES_REDIS_EXPECTED_SERIES=8.2\n"), 0o660)); err != nil {
 		t.Fatal(err)
 	}
 	live.docker(nil, "rm", "-f", live.container)
 	live.docker(nil, "compose", "-f", redisComposeFile, "up", "-d", "redis")
-	as := func(image, series string) {
-		t.Helper()
-		if got, err := live.series(ctx); err != nil || got != series || read(redisComposeFile) != compose(image) || read(redisSettings) != "REDGRES_REDIS_EXPECTED_SERIES="+series+"\n" {
-			t.Fatalf("series %s, %v\n%s%s", got, err, read(redisSettings), read(redisComposeFile))
-		}
-		if got := live.do("AUTH shop secret"); got != "OK" {
-			t.Errorf("shop: %s", got)
-		}
-	}
-	if _, err := live.start(ctx); err != nil {
+	if _, err := live.start(t.Context(), nil); err != nil {
 		t.Fatal(err)
 	}
+	return live
+}
+
+func (l *liveRedis) compose(image string) string {
+	return "services:\n  redis:\n    image: " + image + "\n    container_name: " + l.container + "\n    restart: unless-stopped\n    network_mode: none\n    environment:\n      SKIP_FIX_PERMS: \"1\"\n" +
+		"    command: [\"redis-server\", \"" + redisConf + "\"]\n    volumes:\n      - " + l.container + "-data:/data\n      - " + l.container + "-conf:/usr/local/etc/redis:ro\n" +
+		"volumes:\n  " + l.container + "-data:\n    external: true\n  " + l.container + "-conf:\n    external: true\n"
+}
+
+// is checks that image runs under its name, that both files say so, and that the user
+// is there.
+func (l *liveRedis) is(when, image, series string) {
+	l.t.Helper()
+	compose, err1 := os.ReadFile(redisComposeFile)
+	settings, err2 := os.ReadFile(redisSettings)
+	got, err3 := l.series(l.t.Context())
+	if err := errors.Join(err1, err2, err3); err != nil || got != series || string(compose) != l.compose(image) || string(settings) != "REDGRES_REDIS_EXPECTED_SERIES="+series+"\n" {
+		l.t.Fatalf("%s: series %s, %v\n%s%s", when, got, err, settings, compose)
+	}
+	if got := l.do("AUTH shop secret"); got != "OK" {
+		l.t.Errorf("%s: shop: %s", when, got)
+	}
+	if got := l.docker(nil, "ps", "--all", "--filter=name="+l.container, "--format={{.Names}}"); got != l.container+"\n" {
+		l.t.Errorf("%s: containers: %q", when, got)
+	}
+}
+
+// A restore of everything on a new server, from a backup that Redis 8.8 made.
+func TestLiveRedisChangesItsSeries(t *testing.T) {
+	ctx := t.Context()
+	source := newLiveRedis(t, redis88)
+	source.fillAll()
+	want := source.digest()
+	dump := source.dumpTo(filepath.Join(t.TempDir(), "redis.rdb"))
+
+	live := newComposedRedis(t)
 	_, _, err := live.check(ctx, dump)
 	wantCode(t, err, backupwork.FailedRedisOld)
 
@@ -477,66 +730,79 @@ func TestLiveRedisChangesItsSeries(t *testing.T) {
 	t.Cleanup(func() { _, _ = docker(context.Background(), nil, "rmi", "redis:8.8.99999") })
 	redis88Image = "redis:8.8.99999"
 	wantCode(t, live.changeSeries(ctx), backupwork.FailedRedis)
-	as(redis82, "8.2")
+	live.is("after another image", redis82, "8.2")
 
 	redis88Image = redis88
-	// Cut off before the container was made again.
-	if err := errors.Join(os.WriteFile(redisComposeFile, []byte(compose(redis88)), 0o644), config.PersistRedisSeries(redisSettings, "8.8")); err != nil {
-		t.Fatal(err)
-	}
 	for range 2 {
 		if err := live.changeSeries(ctx); err != nil {
 			t.Fatal(err)
 		}
-		as(redis88, "8.8")
+		live.is("after the change", redis88, "8.8")
 	}
 	if keys, err := live.replace(ctx, dump, nil, ""); err != nil || keys != 11 || live.digest() != want {
 		t.Fatalf("%d, %v", keys, err)
 	}
 }
 
-// killer takes the place of docker. At one call it kills the program that made it,
-// before that call or a moment after its start.
+// killer takes the place of docker and notes each call. At one of them it kills the
+// program that made it: before that call, or during it, a moment after its start.
 const killer = `#!/bin/bash
 real=/usr/bin/docker.real dir=/run/redgres-kill
 [[ -f $dir/at ]] || exec $real "$@"
+echo "$1" >>$dir/calls
 read -r at mode <$dir/at
-n=$(($(<$dir/count) + 1)); echo $n >$dir/count
-((n == at)) || exec $real "$@"
-echo "$1" >$dir/killed
+(($(wc -l <$dir/calls) == at)) || exec $real "$@"
 rm $dir/at
-if [[ $mode == during ]]; then
-  $real "$@" <&0 &
-  sleep 0.$((RANDOM % 4))5
-  kill -9 $PPID; kill -9 $!
-else
+if [[ $mode == before ]]; then
   kill -9 $PPID
+else
+  setsid $real "$@" <&0 &
+  if [[ $mode == later ]]; then sleep 0.$((5 + RANDOM % 5)); else sleep 0.$((RANDOM % 4))5; fi
+  kill -9 $PPID; kill -9 -- -$!
 fi
 `
 
-func TestLiveRedisSurvivesAKill(t *testing.T) {
-	ctx, dir := t.Context(), t.TempDir()
-	live := newLiveRedis(t, redis82)
-	live.fillAll()
-	path := filepath.Join(dir, "redis.rdb")
-	live.dumpTo(path)
-	restored := live.digest()
-	live.do("SET present 1")
-	before := live.digest()
+// killable puts the killer in the place of docker for one test.
+func killable(t *testing.T) {
+	t.Helper()
 	if err := errors.Join(os.Rename("/usr/bin/docker", "/usr/bin/docker.real"), os.WriteFile("/usr/bin/docker", []byte(killer), 0o755), os.MkdirAll("/run/redgres-kill", 0o755)); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Rename("/usr/bin/docker.real", "/usr/bin/docker") })
-	write := func(name, text string) {
-		t.Helper()
-		if err := os.WriteFile("/run/redgres-kill/"+name, []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
+}
+
+// killAt runs a job in a program of its own that is killed at one call of docker. It
+// returns the calls it made, and whether it came to its end before that.
+func killAt(t *testing.T, at int, mode string, job ...string) (calls []string, ended bool) {
+	t.Helper()
+	if err := errors.Join(os.WriteFile("/run/redgres-kill/calls", nil, 0o644), os.WriteFile("/run/redgres-kill/at", fmt.Appendf(nil, "%d %s\n", at, mode), 0o644)); err != nil {
+		t.Fatal(err)
 	}
 	executable, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
+	child := exec.Command(executable, "-test.run=^TestLiveRedisChild$", "-test.v")
+	child.Env = append(os.Environ(), "REDGRES_TEST_CHILD="+strings.Join(job, "|"))
+	out, err := child.CombinedOutput()
+	if err != nil && !strings.Contains(err.Error(), "killed") {
+		t.Fatalf("%s, %s call %d: %v\n%s", job[0], mode, at, err, out)
+	}
+	_ = os.Remove("/run/redgres-kill/at")
+	raw, _ := os.ReadFile("/run/redgres-kill/calls")
+	return strings.Fields(string(raw)), err == nil
+}
+
+func TestLiveRedisSurvivesAKill(t *testing.T) {
+	ctx := t.Context()
+	live := newLiveRedis(t, redis82)
+	live.fillAll()
+	path := filepath.Join(t.TempDir(), "redis.rdb")
+	live.dumpTo(path)
+	restored := live.digest()
+	live.do("SET present 1")
+	before := live.digest()
+	killable(t)
 	// Before each try the present data is what it was, and for an exchange the dump is
 	// the kept data.
 	for _, action := range []string{"replace", "exchange"} {
@@ -549,24 +815,17 @@ func TestLiveRedisSurvivesAKill(t *testing.T) {
 			}
 		}
 		for _, mode := range []string{"before", "during"} {
-			went := 0
-			for at := 1; ; at++ {
-				write("count", "0\n")
-				write("at", strconv.Itoa(at)+" "+mode+"\n")
-				child := exec.Command(executable, "-test.run=^TestLiveRedisChild$", "-test.v")
-				child.Env = append(os.Environ(), "REDGRES_TEST_CHILD="+strings.Join([]string{action, live.container, live.cfg.RedisAdminURLFile, path}, "|"))
-				out, err := child.CombinedOutput()
-				if err == nil {
+			went, ended := 0, false
+			for at := 1; !ended; at++ {
+				var calls []string
+				calls, ended = killAt(t, at, mode, action, live.container, live.cfg.RedisAdminURLFile, path)
+				if ended {
 					if at < 15 {
-						t.Fatalf("it ended after %d calls:\n%s", at, out)
+						t.Fatalf("%s ended after %d calls", action, at-1)
 					}
 					t.Logf("%s, %s: %d places, at %d of them it was done", action, mode, at-1, went)
-				} else if !strings.Contains(err.Error(), "killed") {
-					t.Fatalf("%s, %s call %d: %v\n%s", action, mode, at, err, out)
 				}
-				_ = os.Remove("/run/redgres-kill/at")
-				killed, _ := os.ReadFile("/run/redgres-kill/killed")
-				where := fmt.Sprintf("%s, %s call %d (%s)", action, mode, at, bytes.TrimSpace(killed))
+				where := fmt.Sprintf("%s, %s call %d (%s)", action, mode, at, calls[len(calls)-1])
 				if err := live.recover(ctx); err != nil {
 					t.Fatalf("%s: %v", where, err)
 				}
@@ -588,10 +847,37 @@ func TestLiveRedisSurvivesAKill(t *testing.T) {
 						}
 					}
 				}
-				if err == nil {
-					break
-				}
 			}
+		}
+	}
+}
+
+// Nothing knows Redis under another name than its own, so the change has to come to its
+// end under that name wherever it was cut off.
+func TestLiveRedisSurvivesAKillInAnotherSeries(t *testing.T) {
+	ctx := t.Context()
+	live := newComposedRedis(t)
+	killable(t)
+	job := []string{"series", live.container, live.cfg.RedisAdminURLFile, filepath.Dir(redisComposeFile)}
+	calls, ended := killAt(t, 0, "never", job...)
+	first := slices.Index(calls, "compose") - 4 // it asks, stops, removes and looks before
+	if !ended || first < 10 {
+		t.Fatalf("the calls were %v", calls)
+	}
+	live.is("without a kill", redis88, "8.8")
+	for at := first; at <= len(calls); at++ {
+		for _, mode := range []string{"before", "during", "later"} {
+			if err := live.runImage(ctx, []byte(live.compose(redis82)), redis82, "8.2"); err != nil {
+				t.Fatal(err)
+			}
+			if _, ended := killAt(t, at, mode, job...); ended && at < len(calls)-2 {
+				t.Fatalf("it ended before call %d of %d", at, len(calls))
+			}
+			where := fmt.Sprintf("%s call %d (%s)", mode, at, calls[at-1])
+			if err := live.changeSeries(ctx); err != nil {
+				t.Fatalf("%s: %v", where, err)
+			}
+			live.is(where, redis88, "8.8")
 		}
 	}
 }
@@ -617,18 +903,22 @@ func TestLiveRedisRemovesWhatAKilledJobLeft(t *testing.T) {
 	}
 }
 
-// TestLiveRedisChild is the program that TestLiveRedisSurvivesAKill kills.
+// TestLiveRedisChild is the program that the tests with a kill run.
 func TestLiveRedisChild(t *testing.T) {
 	job := strings.Split(os.Getenv("REDGRES_TEST_CHILD"), "|")
 	if len(job) != 4 {
-		t.Skip("this is a part of TestLiveRedisSurvivesAKill")
+		t.Skip("this is a part of the tests with a kill")
 	}
 	r := &redisRestorer{cfg: config.Config{RedisAdminURLFile: job[2]}, container: job[1]}
 	var err error
-	if job[0] == "replace" {
+	switch job[0] {
+	case "replace":
 		_, err = r.replace(t.Context(), openDump(t, job[3]), nil, "kept")
-	} else {
+	case "exchange":
 		_, err = r.exchange(t.Context(), "kept")
+	case "series":
+		redis88Image, redisComposeFile, redisSettings = redis88, filepath.Join(job[3], "redis-compose.yml"), filepath.Join(job[3], "redgres.env")
+		err = r.changeSeries(t.Context())
 	}
 	if err != nil {
 		t.Fatal(err)
