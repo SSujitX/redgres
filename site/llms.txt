@@ -2,7 +2,7 @@
 
 > A self-hosted console for one PostgreSQL cluster and one Redis on a Linux server you control, with the installer for both. Free and open source, Apache License 2.0.
 
-Redgres is a Go program with a React console in it. It creates PostgreSQL databases with their own role and connection URLs, creates Redis users limited to a key prefix, shows and changes rows and keys, makes a tested backup every night, shows live stats and logs, installs updates of the system, and has a browser terminal that is off by default. Scripts use its HTTP API, and AI assistants its MCP server at `/mcp`, both with keys that have limited rights.
+Redgres is a Go program with a React console in it. It creates PostgreSQL databases with their own role and connection URLs, creates Redis users limited to a key prefix, shows and changes rows and keys, makes a tested backup every night that can be downloaded as one locked file and restored, one database or everything on a new server, shows live stats and logs, installs updates of the system, and has a browser terminal that is off by default. Scripts use its HTTP API, and AI assistants its MCP server at `/mcp`, both with keys that have limited rights.
 
 Applications connect to PostgreSQL and Redis directly, with any driver or ORM, Prisma and Drizzle included. They do not go through Redgres.
 
