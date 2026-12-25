@@ -243,7 +243,7 @@ Pages, articles and commands are found in the browser and are not in this respon
 
 **GET `/api/v1/healthz`** is unauthenticated liveness that pings the state DB only. Success `200` is `{"status":"ok","request_id":"…"}` with `Cache-Control: no-store`. It has no `components` array, does not require a session, does not ping PostgreSQL, Redis, or PgBouncer, and does not read or fetch tool-link URLs.
 
-**GET `/api/v1/audit`** requires a session cookie and the `audit.read` capability, and does not require CSRF.
+**GET `/api/v1/audit`** requires a session cookie and the `audit.read` capability, and does not require CSRF. With `?live=1` it does not count as use of the session: the page that waits for the end of a download asks so.
 
 Success `200`:
 

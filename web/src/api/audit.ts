@@ -22,6 +22,8 @@ export type AuditPage = {
 export type FetchAuditEventsQuery = {
   cursor?: string;
   limit?: number;
+  /** Asked by an open page itself, so it keeps no session alive. */
+  live?: boolean;
 };
 
 export async function fetchAuditEvents(query?: string | FetchAuditEventsQuery, init: RequestInit = {}) {
@@ -33,6 +35,9 @@ export async function fetchAuditEvents(query?: string | FetchAuditEventsQuery, i
   }
   if (limit != null) {
     params.set("limit", String(limit));
+  }
+  if (typeof query === "object" && query.live) {
+    params.set("live", "1");
   }
   const qs = params.toString();
   const path = qs === "" ? "/api/v1/audit" : `/api/v1/audit?${qs}`;
