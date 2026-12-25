@@ -13,7 +13,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/SSujitX/redgres/internal/backup"
 	"github.com/SSujitX/redgres/internal/backupwork"
 	"github.com/SSujitX/redgres/internal/postgresadmin"
 )
@@ -311,14 +310,14 @@ func versionText(number int) string {
 	return fmt.Sprintf("%d.%d", number/10000, number%10000)
 }
 
-// pauseSeconds is how long the next backup by hand has to wait, rounded up. A wait
-// that is longer than any comes from a clock that was put back.
+// pauseSeconds is how long the next backup by hand has to wait, rounded up. The job
+// does not believe in a longer wait than this either: the clock was put back.
 func pauseSeconds(run *backupwork.BackupRun, now time.Time) int {
 	if run.PauseUntil == nil {
 		return 0
 	}
 	left := run.PauseUntil.Sub(now)
-	if left <= 0 || left > max(backupwork.BackupPause, backup.MaxRunDuration) {
+	if left <= 0 || left >= 24*time.Hour {
 		return 0
 	}
 	return int(math.Ceil(left.Seconds()))

@@ -32,11 +32,8 @@ import (
 // chooses for it (ADR-025). The file is made while it is sent.
 
 const (
-	ticketLife = time.Minute
-	// Each piece may take this long, so that a slow line gets the whole file and one
-	// that stands still ends.
-	downloadPiece     = 64 << 10
-	downloadPieceWait = 30 * time.Second
+	ticketLife    = time.Minute
+	downloadPiece = 64 << 10
 	// slotWait is how long a download waits for the one before it to let go.
 	slotWait = 5 * time.Second
 
@@ -53,6 +50,9 @@ type downloads struct {
 	ready  *download          // waits for its ticket
 	cancel context.CancelFunc // ends the one that is being sent
 	slot   chan struct{}      // held while one is sent
+	// wait is what each piece may take, so that a slow line gets the whole file and
+	// one that stands still ends.
+	wait time.Duration
 }
 
 // download is a file that can be fetched once. What locks it stands in send alone,
@@ -375,9 +375,9 @@ func (s *Server) handleBackupDownloadFile(w http.ResponseWriter, r *http.Request
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
 	}
-	out := &downloadWriter{ctx: ctx, w: w, control: http.NewResponseController(w), file: file}
+	out := &downloadWriter{ctx: ctx, w: w, control: http.NewResponseController(w), wait: s.backups.download.wait, file: file}
 	// Making the key from the password takes a moment, before the first piece.
-	_ = out.control.SetWriteDeadline(time.Now().Add(downloadPieceWait))
+	_ = out.control.SetWriteDeadline(time.Now().Add(out.wait))
 	// A write that waits for a line that stands still does not see that it is over.
 	defer context.AfterFunc(ctx, func() { _ = out.control.SetWriteDeadline(time.Now()) })()
 	buffered := bufio.NewWriterSize(out, downloadPiece)
@@ -438,6 +438,7 @@ type downloadWriter struct {
 	ctx     context.Context
 	w       http.ResponseWriter
 	control *http.ResponseController
+	wait    time.Duration
 	file    *download
 	begun   bool
 	sent    int64
@@ -446,7 +447,7 @@ type downloadWriter struct {
 func (d *downloadWriter) Write(p []byte) (done int, err error) {
 	for len(p) > 0 {
 		// Recorders in tests have no deadline.
-		_ = d.control.SetWriteDeadline(time.Now().Add(downloadPieceWait))
+		_ = d.control.SetWriteDeadline(time.Now().Add(d.wait))
 		// Looked at after the deadline was set: whoever ends the download sets a
 		// shorter one.
 		if err := d.ctx.Err(); err != nil {

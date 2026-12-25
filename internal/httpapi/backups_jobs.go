@@ -122,7 +122,7 @@ func newBackups() *backups {
 	for _, what := range []string{"catalog", "backup", "restore", "kept", "request", "postgres", "incoming", "clean"} {
 		b.failures[what] = &logsFailure{}
 	}
-	b.download.slot = make(chan struct{}, 1)
+	b.download.slot, b.download.wait = make(chan struct{}, 1), 30*time.Second
 	b.incoming.readers = make(chan struct{}, maxPieceReaders)
 	return b
 }

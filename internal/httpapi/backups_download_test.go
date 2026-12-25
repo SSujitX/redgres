@@ -309,6 +309,24 @@ func TestABrowserThatLeavesFreesTheDownload(t *testing.T) {
 	})
 }
 
+func TestALineThatStandsStillEndsTheDownload(t *testing.T) {
+	bothVersions(t, func(t *testing.T, http2 bool) {
+		f := newBackupsFixture(t)
+		f.srv.backups.download.wait = time.Second
+		f.add(testSet{id: setA, at: daysAgo(1), databases: map[string]string{"storefront": noise(24)}})
+		server, client := f.realServer(http2)
+		stuck := f.fetch(server, client, f.ticket(setA).Ticket)
+		defer stuck.Body.Close()
+		if _, err := io.CopyN(io.Discard, stuck.Body, 1000); err != nil {
+			t.Fatal(err)
+		}
+		f.waitForDownloads("started", "failure") // and it reads nothing more
+		if _, err := io.Copy(io.Discard, stuck.Body); err == nil {
+			t.Fatal("it ended cleanly")
+		}
+	})
+}
+
 func TestANewTicketEndsADownloadThatStandsStill(t *testing.T) {
 	bothVersions(t, func(t *testing.T, http2 bool) {
 		f := newBackupsFixture(t)
