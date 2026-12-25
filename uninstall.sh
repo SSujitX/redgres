@@ -3405,6 +3405,7 @@ clean_domain() {
 
 # As redgres_restore_open in deploy/lib/release.sh.
 restore_is_open() {
+  [[ ! -f /var/lib/redgres-backup/private/journal.json ]] || return 0
   [[ -f /var/lib/redgres-backup/restore.json ]] && ! grep -q '"ended_at":' /var/lib/redgres-backup/restore.json
 }
 

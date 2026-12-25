@@ -375,13 +375,15 @@ func TestNothingButALookWhileARestoreRuns(t *testing.T) {
 		`{"id":"a","started_at":"2027-01-20T08:00:00Z","ended_at":"2027-01-20T08:01:00Z"}`
 	for name, c := range map[string]struct {
 		record, state string
+		journal       bool
 		refused       bool
 	}{
-		"it runs":                                {running, "active", true},
-		"it begins again after a kill":           {running, "activating", true},
-		"it is over, and its job still runs":     {over, "active", false},
-		"it was cut off, and its job gave it up": {running, "failed", false},
-		"there was none yet":                     {"", "inactive", false},
+		"it runs":                                {running, "active", false, true},
+		"it begins again after a kill":           {running, "activating", true, true},
+		"it is over, and its job still runs":     {over, "active", false, false},
+		"it is over, and its job cleans up":      {over, "active", true, true},
+		"it was cut off, and its job gave it up": {running, "failed", true, false},
+		"there was none yet":                     {"", "inactive", false, false},
 	} {
 		for _, request := range []servercare.Request{
 			{Action: servercare.Update, Scope: servercare.AllUpdates},
@@ -397,6 +399,9 @@ func TestNothingButALookWhileARestoreRuns(t *testing.T) {
 			}
 			if c.record != "" {
 				s.sys.files[backupwork.RestoreRunFile] = c.record
+			}
+			if c.journal {
+				s.sys.files[restoreJournal] = "{}"
 			}
 			answer, seen := s.sys.program, false
 			s.sys.program = func(ctx context.Context, out io.Writer, line string) error {

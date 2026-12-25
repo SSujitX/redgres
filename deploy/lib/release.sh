@@ -777,12 +777,13 @@ redgres_release_lock_dir() {
 
 # --- restores (ADR-025). Their job is redgres-restore.service ---
 
-# A restore that still works, or was cut off. The job writes ended_at only when
-# nothing is left to finish or to clean up. The name of a database in that file cannot
-# look like this word, because its quotation marks have a backslash.
+# A restore that still works, or was cut off, or left something to clean up: the job
+# keeps its journal until nothing is left. The name of a database in restore.json cannot
+# look like the word ended_at, because its quotation marks have a backslash.
 redgres_restore_open() {
-  local file="${REDGRES_BACKUP_STATE_DIR:-/var/lib/redgres-backup}/restore.json"
-  [[ -f "${file}" ]] && ! /usr/bin/grep -q '"ended_at":' "${file}"
+  local dir="${REDGRES_BACKUP_STATE_DIR:-/var/lib/redgres-backup}"
+  [[ ! -f "${dir}/private/journal.json" ]] || return 0
+  [[ -f "${dir}/restore.json" ]] && ! /usr/bin/grep -q '"ended_at":' "${dir}/restore.json"
 }
 
 redgres_restore_works() {

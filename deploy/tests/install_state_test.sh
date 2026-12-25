@@ -1029,6 +1029,8 @@ t 'an update and a rollback wait for no restore, and never begin while one runs'
   echo active >"${W}/state"; echo "{\"started_at\":\"x\",\"ended_at\":\"y\"}" >"${run}"; redgres_refuse_while_restoring
   # The name of a database cannot end a restore.
   echo "{\"started_at\":\"x\",\"database\":\"\\\"ended_at\\\":\"}" >"${run}"; fails redgres_refuse_while_restoring
+  # One that failed and has something left to clean up.
+  echo "{\"started_at\":\"x\",\"ended_at\":\"y\"}" >"${run}"; mkdir "${run%/*}/private"; : >"${run%/*}/private/journal.json"; fails redgres_refuse_while_restoring
   for f in redgres_update_apply redgres_rollback_apply; do
     body="$(declare -f "${f}")"; lock="${body%%redgres_lock_releases*}"; look="${body%%redgres_refuse_while_restoring*}"; finish="${body%%redgres_finish_restore*}"
     stop="${body%%systemctl stop redgres.service*}"; drop="${body%%redgres_drop_backup_requests*}"; switch="${body%%/usr/bin/ln -sfn*}"

@@ -28,6 +28,9 @@ const (
 	// redgres_lock_releases in deploy/lib/release.sh. Missing until the first one.
 	releaseLock = "/run/redgres-release/lock"
 	restoreUnit = "redgres-restore.service"
+	// restoreJournal is there for as long as a restore has something to finish or to
+	// take back, see internal/backupops.
+	restoreJournal = backupwork.PrivateDir + "/journal.json"
 
 	restartTime = 5 * time.Minute
 	// Whoever takes over the console could otherwise keep the owner out by
@@ -210,7 +213,7 @@ func (j *Job) wait(ctx context.Context, list []servercare.Service) error {
 func (j *Job) restoring(ctx context.Context) bool {
 	var run backupwork.RestoreRun
 	j.read(backupwork.RestoreRunFile, &run)
-	if run.StartedAt.IsZero() || run.EndedAt != nil {
+	if (run.StartedAt.IsZero() || run.EndedAt != nil) && !j.sys.Exists(restoreJournal) {
 		return false
 	}
 	state := j.properties(ctx, restoreUnit)["ActiveState"]
