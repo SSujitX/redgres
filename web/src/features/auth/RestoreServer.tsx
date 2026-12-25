@@ -28,7 +28,7 @@ const missingTexts = {
 
 /** Brings everything of another server to this new one: the file from here, its password on the server. */
 export default function RestoreServer({ upload, onBack }: RestoreServerProps) {
-  const { stage, here, sending, server, missing, other } = upload;
+  const { stage, here, arrived, sending, server, missing, other } = upload;
   const [leaving, setLeaving] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const stepsRef = useRef<HTMLDivElement>(null);
@@ -47,9 +47,10 @@ export default function RestoreServer({ upload, onBack }: RestoreServerProps) {
 
   const at = state === "done" ? 3 : stage === "following" ? 2 : 1;
   const stateOf = (step: number): StepState => (step < at ? "done" : step === at ? "current" : "todo");
-  const waits = state === "sending" || state === "complete";
   /** Root decides from here on, until it is over. */
   const locked = state === "restoring" || state === "done";
+  const waits = sending !== null || (arrived > 0 && stage !== "over");
+  const part = sending !== null || (here !== null && arrived < here.size);
   const back = (
     <button type="button" className="link-button restore-back" onClick={() => (waits ? setLeaving(true) : onBack())}>
       Create a new account instead
@@ -66,13 +67,13 @@ export default function RestoreServer({ upload, onBack }: RestoreServerProps) {
   return (
     <AuthFrame heading="Restore your server" headingRef={headingRef} sentence="Bring everything from another server to this one.">
       <div ref={stepsRef} className="restore-steps">
-        <Step number={1} title="Choose your file" state={stateOf(1)}>
-          {stage === "over" ? <Over onAsk={upload.ask} /> : <ChooseFile upload={upload} />}
+        <Step number={1} title="Choose your file" heading="h3" state={stateOf(1)}>
+          {stage === "over" ? <Over onAsk={upload.ask} /> : <ChooseFile upload={upload} locked={locked} />}
         </Step>
-        <Step number={2} title="Type its password on the server" state={stateOf(2)}>
+        <Step number={2} title="Type its password on the server" heading="h3" state={stateOf(2)}>
           {at === 2 ? <OnTheServer server={server} silentFor={upload.silentFor} /> : null}
         </Step>
-        <Step number={3} title="Sign in" state={stateOf(3)}>
+        <Step number={3} title="Sign in" heading="h3" state={stateOf(3)}>
           {at === 3 && server ? <SignIn server={server} /> : null}
         </Step>
       </div>
@@ -81,7 +82,7 @@ export default function RestoreServer({ upload, onBack }: RestoreServerProps) {
         <Dialog
           title="Create a new account instead?"
           intro={
-            sending
+            part
               ? "What has arrived of the file stays on the server for a day. Come back here to send the rest, as long as there is no account."
               : "The file stays on the server for a day. Come back here to go on with it, as long as there is no account."
           }
@@ -99,7 +100,7 @@ export default function RestoreServer({ upload, onBack }: RestoreServerProps) {
           title="Send the other file?"
           intro={
             <>
-              The server has {sending || here.received < here.size ? "a part of " : ""}
+              The server has {part ? "a part of " : ""}
               <span className="identifier">{displayText(here.name)}</span>. The other file takes its place.
             </>
           }
@@ -119,40 +120,42 @@ const sendingWords: Record<Sending["trouble"], string> = {
   refused: "The server cannot take the file right now. This page keeps trying.",
 };
 
-function ChooseFile({ upload: { stage, here, sending, server, problem, offering, choose } }: { upload: SetupUpload }) {
+/** `locked`: root has begun with the file, so nothing about it can be chosen any more. */
+function ChooseFile({ upload: { stage, here, arrived, sending, problem, offering, choose }, locked }: { upload: SetupUpload; locked: boolean }) {
   const errorId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const complete = stage === "following";
-  const part = !complete && !sending && here && here.received > 0;
-  const name = here ? <span className="identifier">{displayText(here.name)}</span> : null;
+  const name = <span className="identifier">{displayText(offering || (here?.name ?? ""))}</span>;
   return (
     <>
-      {complete && here ? (
+      {offering ? (
+        <p>{name}</p>
+      ) : complete && here ? (
         <p>
           {name}, {plainSize(here.size)}
         </p>
       ) : sending ? (
         <>
-          <p>{name}</p>
+          <p>Sending {name}</p>
           <Bar label="Sent" value={sending.received} of={sending.size} text={sizeOf(sending.received, sending.size)} />
           {/* The size changes all the time, so only what follows is read out. */}
           <p className="restore-count">
             {sizeOf(sending.received, sending.size)}. <span role="status">{sendingWords[sending.trouble]}</span>
           </p>
         </>
-      ) : part ? (
+      ) : here && arrived > 0 ? (
         <p>
-          {sizeOf(here.received, here.size)} of {name} are here. Choose the same file again, and it goes on where it stopped.
+          {sizeOf(arrived, here.size)} of {name} are here. Choose the same file again, and it goes on where it stopped.
         </p>
       ) : (
         <p>The file you downloaded under Backups. It stays locked on its way.</p>
       )}
-      {problem ? (
+      {problem && !locked ? (
         <p id={errorId} className="form-error" role="alert">
           {problem}
         </p>
       ) : null}
-      {server && (server.state === "restoring" || server.state === "done") ? null : (
+      {locked ? null : (
         <>
           <input
             ref={inputRef}
@@ -168,7 +171,7 @@ function ChooseFile({ upload: { stage, here, sending, server, problem, offering,
               }
             }}
           />
-          {complete || sending ? (
+          {complete || sending || offering ? (
             <button key="other" type="button" className="link-button" onClick={() => inputRef.current?.click()}>
               Choose another file
             </button>
@@ -183,11 +186,25 @@ function ChooseFile({ upload: { stage, here, sending, server, problem, offering,
               Choose file
             </button>
           )}
-          {offering ? <Doing>Asking the server whether it can take the file.</Doing> : null}
+          {stage === "asking" ? (
+            <Late key={offering}>
+              <Doing>{offering ? "Asking the server whether it can take the file." : "Asking the server what is here."}</Doing>
+            </Late>
+          ) : null}
         </>
       )}
     </>
   );
+}
+
+/** An answer that comes at once is not announced, because that would only flicker. */
+function Late({ children }: { children: ReactNode }) {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setShown(true), 500);
+    return () => window.clearTimeout(timer);
+  }, []);
+  return shown ? children : null;
 }
 
 /** The key of the file is good no more. */
@@ -233,7 +250,7 @@ function OnTheServer({ server, silentFor }: { server: SetupFile | null; silentFo
     const counts = step === "databases" && total > 0;
     return (
       <>
-        <Doing>{silentFor < patience ? everythingStep(server) : silentWords(silentFor)}</Doing>
+        <Doing>{silentFor < patience ? everythingStep(server) : silentWords(silentFor, true)}</Doing>
         {counts ? <Bar label="Restored" value={done} of={total} text={`${done} of ${countOf(total, "database")}`} /> : null}
         <p>You can close this page.</p>
       </>
@@ -242,11 +259,11 @@ function OnTheServer({ server, silentFor }: { server: SetupFile | null; silentFo
   return (
     <>
       <p>
-        Run this in the window where you installed Redgres. It asks for the password there
-        {isPrivateConnection() ? "" : ", because this page is not encrypted"}.
+        Run this in the window where you installed Redgres. If it still waits for your account, press Ctrl+C there first.
+        The command asks for the password{isPrivateConnection() ? "" : ", because this page is not encrypted"}.
       </p>
       <CopyCommand text={restoreEverything} label="Copy the command for the server" />
-      <Doing>{silentFor < patience ? "Waiting for the password." : silentWords(silentFor)}</Doing>
+      <Doing>{silentFor < patience ? "Waiting for the password." : silentWords(silentFor, false)}</Doing>
     </>
   );
 }
@@ -260,10 +277,11 @@ function Doing({ children }: { children: ReactNode }) {
   );
 }
 
-function silentWords(ms: number): string {
-  return ms < longSilence
-    ? "The server does not answer right now. A restore starts it again, so this page keeps asking."
-    : "The server has not answered for some minutes. This page keeps asking, and the window on the server shows how far it is.";
+function silentWords(ms: number, restoring: boolean): string {
+  if (ms >= longSilence) {
+    return "The server has not answered for some minutes. This page keeps asking, and the window on the server shows how far it is.";
+  }
+  return `The server does not answer right now. ${restoring ? "It starts again during a restore, so this" : "This"} page keeps asking.`;
 }
 
 function SignIn({ server: { databases, account } }: { server: SetupFile }) {
