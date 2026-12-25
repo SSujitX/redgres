@@ -231,9 +231,9 @@ const (
 	FailedStopped     = "stopped" // by the owner
 	FailedBusy        = "busy"    // the other job or an update did not end in time
 	FailedNoSpace     = "no_space"
-	FailedOldServer   = "postgres_too_old" // PostgreSQL has to be updated first
-	FailedMissing     = "backup_missing"   // the backup, or this database in it
-	FailedDamaged     = "backup_damaged"
+	FailedOldServer   = "postgres_too_old"  // PostgreSQL has to be updated first
+	FailedMissing     = "backup_missing"    // the backup, or this database in it
+	FailedDamaged     = "backup_damaged"    // with Detail PostgreSQL did not accept that part of it
 	FailedNotAllowed  = "not_allowed"       // not a database that was made with Redgres
 	FailedName        = "name_taken"        // Back, and a database has this name again
 	FailedTooMany     = "too_many_kept"     // MaxKept
@@ -313,9 +313,12 @@ type RestoreRun struct {
 // MaxLeft is how many things that were left out are named.
 const MaxLeft = 50
 
-// Left is something that needs more rights than a project has.
+// Left is something that did not come back, mostly because it needs more rights than a
+// project has.
 type Left struct {
-	Kind string `json:"kind"` // as pg_restore names it, such as EVENT TRIGGER
+	// Kind is as pg_restore names it, such as EVENT TRIGGER, or SETTING, DATABASE,
+	// MEMBERSHIP, ROLE or REDIS USER.
+	Kind string `json:"kind"`
 	Name string `json:"name"`
 	// Database is where it was, in a restore of everything.
 	Database string `json:"database,omitempty"`
