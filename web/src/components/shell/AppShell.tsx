@@ -15,6 +15,7 @@ import BrandLogo from "../BrandLogo";
 import { confirmLeave, leaveNeedsAnswer, oneTimeTicketOpen } from "../leaveGuard";
 import NavigationSearch from "../search/NavigationSearch";
 import { fileSender } from "../../features/backups/fileSender";
+import { fileTaker } from "../../features/backups/fileTaker";
 import { indexLengths } from "../../features/data/indexLengths";
 import { terminalSession } from "../../features/terminal/session";
 import OverviewPage from "../../features/overview/OverviewPage";
@@ -117,6 +118,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
       indexLengths.clear();
       terminalSession.forget();
       fileSender.forget();
+      fileTaker.forget();
     },
     [],
   );

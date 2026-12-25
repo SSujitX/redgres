@@ -4,8 +4,8 @@ import { isPrivateConnection } from "../../connection";
 import { countOf } from "../../text/formatCount";
 import { listOf, plainSize } from "../server/words";
 import BackupDialog from "./BackupDialog";
-import { Names, NotEncrypted, type Go } from "./BackupParts";
-import { leftOutOf, momentIn } from "./backupText";
+import { Names, NotEncrypted, Said, type Go } from "./BackupParts";
+import { leftOutOf, momentIn, notRestored, type Phrase } from "./backupText";
 import FilePassword, { isFilePassword } from "./FilePassword";
 
 type DownloadDialogProps = {
@@ -18,6 +18,24 @@ type DownloadDialogProps = {
   onCancel: () => void;
 };
 
+/** What the restore test says against this file. Empty when it passed. */
+function doubt(backup: Backup): Phrase {
+  const bad = notRestored(backup);
+  if (bad.length > 0) {
+    return ["The restore test failed for ", bad, `. This file may not bring ${bad.length === 1 ? "it" : "them"} back.`];
+  }
+  switch (backup.test) {
+    case "failed":
+      return "This backup did not pass its restore test, so the file may not bring everything back.";
+    case "running":
+      return "Its restore test has not ended yet.";
+    case "not_tested":
+      return "Nobody has tested whether it can be restored.";
+    default:
+      return "";
+  }
+}
+
 /** What the file has and has not, and the password that locks it. */
 export default function DownloadDialog({ backup, csrf, go, onReady, ...rest }: DownloadDialogProps) {
   const [password, setPassword] = useState("");
@@ -29,6 +47,7 @@ export default function DownloadDialog({ backup, csrf, go, onReady, ...rest }: D
     "the records of Redgres",
   ].filter(Boolean);
   const lacking = leftOutOf(backup).map(({ name }) => name);
+  const doubted = doubt(backup);
   const foreign = outside.filter(({ kind }) => kind === "database").map(({ name }) => name);
   return (
     <BackupDialog<DownloadTicket>
@@ -36,7 +55,7 @@ export default function DownloadDialog({ backup, csrf, go, onReady, ...rest }: D
       title="Download this backup?"
       intro={
         <>
-          One file with everything that a new server needs: {listOf(holds)}. It is from {momentIn(backup.made_at)}, and{" "}
+          One file for a new server: {listOf(holds)}. It is from {momentIn(backup.made_at)}, and{" "}
           {plainSize(backup.file_bytes ?? backup.size_bytes)} large.
         </>
       }
@@ -48,19 +67,31 @@ export default function DownloadDialog({ backup, csrf, go, onReady, ...rest }: D
     >
       {(submitting) => (
         <>
-          {lacking.length > 0 ? (
-            <p>
-              <Names values={lacking} /> could not be saved and {lacking.length === 1 ? "is" : "are"} not in the file.
+          {doubted ? (
+            <p className="form-warning">
+              <Said text={doubted} />
             </p>
           ) : null}
-          {foreign.length > 0 ? (
-            <p>
-              {foreign.length === 1 ? "1 database was" : `${foreign.length} databases were`} made outside Redgres and{" "}
-              {foreign.length === 1 ? "is" : "are"} not in the file: <Names values={foreign} />
-            </p>
+          <p>
+            Not in it:{" "}
+            {lacking.length > 0 ? (
+              <>
+                <Names values={lacking} /> (could not be saved),{" "}
+              </>
+            ) : null}
+            {foreign.length > 0 ? (
+              <>
+                <Names values={foreign} /> (made outside Redgres),{" "}
+              </>
+            ) : null}
+            the domain, and files that your applications keep on this server.
+          </p>
+          {open ? (
+            <>
+              <p className="field-hint">A download that still runs ends when this one begins.</p>
+              <FilePassword fresh first value={password} submitting={submitting} onChange={setPassword} />
+            </>
           ) : null}
-          <p>Not in it: the domain, and files that your applications keep on this server.</p>
-          {open ? <FilePassword fresh first value={password} submitting={submitting} onChange={setPassword} /> : null}
         </>
       )}
     </BackupDialog>

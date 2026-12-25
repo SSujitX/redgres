@@ -1,6 +1,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { backups } from "../e2e/backups-data";
 import App from "./App";
+import { fileSender } from "./features/backups/fileSender";
+import { fileTaker } from "./features/backups/fileTaker";
 
 type Handler = (url: string, init?: RequestInit) => Response | Promise<Response> | undefined;
 
@@ -154,6 +157,33 @@ describe("session", () => {
     await screen.findByRole("heading", { name: "Sign in" });
     expect(heard).toHaveBeenCalledOnce();
     expect(screen.queryByText("You signed out in another tab.")).not.toBeInTheDocument();
+  });
+
+  it("lets go of a backup file, its passwords and the download when the session ends", async () => {
+    let gone = false;
+    let pieces = 0;
+    stubServer((url, init) => {
+      if (init?.method === "PUT") {
+        pieces += 1;
+        return json(503, { error: { code: "dependency_unavailable", message: "Not now" } });
+      }
+      return gone && url === "/api/v1/session" ? unauthorized() : undefined;
+    });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    render(<App />);
+    await screen.findByRole("navigation", { name: "Primary" });
+    act(() => {
+      fileSender.send({ id: "f".repeat(32) }, new File(["0123456789"], "x.age"), "password of the file", "owner pw", csrf);
+      void fileTaker.take(backups[0], { ticket: "t", name: "x.age" }, null);
+    });
+    await waitFor(() => expect(pieces).toBe(1));
+    expect(fileTaker.snapshot()).not.toBeNull();
+    gone = true;
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(await screen.findByText(expired)).toBeInTheDocument();
+    expect(fileSender.snapshot()).toEqual({ sending: null, error: null });
+    expect(fileTaker.snapshot()).toBeNull();
+    click.mockRestore();
   });
 
   it("asks for the session when the tab is seen again, and leaves when it ended", async () => {
