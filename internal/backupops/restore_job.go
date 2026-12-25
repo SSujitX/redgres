@@ -80,16 +80,25 @@ func RunRestoreJob(ctx context.Context, settings func() (config.Config, error), 
 	if runtime.GOOS != "linux" || os.Geteuid() != 0 {
 		return errors.New("the restore job must run as root on the Linux host; systemd starts it through redgres-restore.path")
 	}
-	cfg, err := settings()
-	var j *restoreJob
-	if err == nil {
-		j, err = newRestoreJob(cfg, log)
+	for {
+		cfg, err := settings()
+		var j *restoreJob
+		if err == nil {
+			j, err = newRestoreJob(cfg, log)
+		}
+		if err == nil {
+			return j.keepServing(ctx)
+		}
+		// The path unit starts the job again for as long as a request is there. For an order
+		// nobody would, so then the job stays until somebody has corrected the settings.
+		stays := ordered()
+		if stays {
+			log.Error("the job cannot begin and tries again", "error", err)
+		}
+		if rest(ctx); !stays || ctx.Err() != nil {
+			return err
+		}
 	}
-	if err != nil {
-		rest(ctx) // the path unit starts the job again for as long as the request is there
-		return err
-	}
-	return j.keepServing(ctx)
 }
 
 func (j *restoreJob) keepServing(ctx context.Context) error {

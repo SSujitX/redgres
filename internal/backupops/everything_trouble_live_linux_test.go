@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"maps"
 	"os"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/SSujitX/redgres/internal/backup"
 	"github.com/SSujitX/redgres/internal/backupwork"
+	"github.com/SSujitX/redgres/internal/config"
 	"github.com/SSujitX/redgres/internal/postgresadmin"
 	"github.com/SSujitX/redgres/internal/secrets"
 )
@@ -195,6 +197,24 @@ func TestLiveRestoreSaysThatPostgreSQLWentAway(t *testing.T) {
 		}
 	}
 	wantRun(t, h.do(restoreOf(id, "shop", backupwork.Back)), "")
+}
+
+// Root corrects a setting while everything is on its way here.
+func TestLiveRestoreReadsItsSettingsUntilTheyAreRight(t *testing.T) {
+	h := liveRestore(t)
+	quick(t, bootWait)
+	noError(t, os.MkdirAll(backupwork.EverythingDir, 0o700))
+	noError(t, os.WriteFile(backupwork.OrderFile, []byte("not an order"), 0o600))
+	reads := 0
+	noError(t, RunRestoreJob(t.Context(), func() (config.Config, error) {
+		if reads++; reads < 3 {
+			return config.Config{}, errors.New("a setting is wrong")
+		}
+		return h.cfg, nil
+	}, slog.New(slog.NewTextHandler(testWriter{t}, nil))))
+	if _, err := os.Lstat(backupwork.OrderFile); reads != 3 || !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the settings were read %d times, and the order: %v", reads, err)
+	}
 }
 
 // linesTo gives each line of a log to a function.
