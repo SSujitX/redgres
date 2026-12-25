@@ -345,6 +345,11 @@ func (j *Job) do(ctx context.Context, boot Boot) (err error) {
 			fmt.Fprintln(j.out, "Stopped:", err)
 		}
 	}()
+	// The record of this run is written already, and the restore job looks at it after
+	// writing its own. So one of the two always sees the other.
+	if j.run.Action != servercare.Check && j.restoring(ctx) {
+		return fail(servercare.FailedRestore, errors.New("a restore is running"))
+	}
 	switch j.run.Action {
 	case servercare.Check:
 		ctx, cancel := context.WithTimeout(ctx, lookTime)

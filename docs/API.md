@@ -578,7 +578,7 @@ The memory can be freed once in ten minutes. Until then its entry in `clean` has
 
 The job reads at most 30 releases, 64 KB of each and 96 KB together.
 
-`run` is the last action or the one under way. A look that the daily timer began is none; it only renews `state`. `waiting` means asked for and not begun. `step` is `waiting`, `looking`, `downloading`, `installing`, `removing`, `restarting` or `checking` while it runs. `failed` is empty when it worked, else `invalid_request`, `packages_busy`, `changed`, `offline` (the package servers or GitHub did not answer, or a package source of the server is broken; the output names it), `no_space`, `packages_failed`, `service_failed`, `upgrade_failed`, `too_soon`, `interrupted`, `not_supported`, `internal`, or `not_started` when the job did not begin within 30 seconds; the request is then withdrawn. A clean-up goes on after an error, so `removed`, `freed` and `freed_memory` also count when it failed. A run that a restart of the server cut off is `interrupted`, except a `reboot`, which then worked.
+`run` is the last action or the one under way. A look that the daily timer began is none; it only renews `state`. `waiting` means asked for and not begun. `step` is `waiting`, `looking`, `downloading`, `installing`, `removing`, `restarting` or `checking` while it runs. `failed` is empty when it worked, else `invalid_request`, `packages_busy`, `changed`, `offline` (the package servers or GitHub did not answer, or a package source of the server is broken; the output names it), `no_space`, `packages_failed`, `service_failed`, `upgrade_failed`, `too_soon`, `restore_running` (a backup is being brought back; only `check` is done meanwhile), `interrupted`, `not_supported`, `internal`, or `not_started` when the job did not begin within 30 seconds; the request is then withdrawn. A clean-up goes on after an error, so `removed`, `freed` and `freed_memory` also count when it failed. A run that a restart of the server cut off is `interrupted`, except a `reboot`, which then worked.
 
 **GET output** answers `{"text":"…","cut":false,"request_id":"…"}`: at most the last 64 KB, without control characters and with secrets hidden as in Logs. `cut` is true when there was more. The text is empty for an action that did not begin.
 
@@ -652,7 +652,7 @@ Reasons: `exit` (the shell ended, with its `code`), `ended` (the owner ended it,
 | `id` | What it holds | From |
 |---|---|---|
 | `redgres` | The console and its API | unit `redgres.service`, in its own journal and that of the system |
-| `backup` | Daily backups and restore tests | unit `redgres-backup.service` |
+| `backup` | Backups, restore tests and restores | units `redgres-backup.service`, `redgres-restore.service` |
 | `terminal` | Openings of the terminal | unit `redgres-terminal.service` |
 | `tunnel` | Cloudflare Tunnel | unit `cloudflared-redgres.service` |
 | `certificates` | Issue and renewal of certificates | units `redgres-tls-issue.service`, `certbot.service` (AlmaLinux: `certbot-renew.service`) |

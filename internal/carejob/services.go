@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SSujitX/redgres/internal/backupwork"
 	"github.com/SSujitX/redgres/internal/servercare"
 )
 
@@ -26,6 +27,7 @@ const (
 	// releaseLock is held by an update or rollback of Redgres, see
 	// redgres_lock_releases in deploy/lib/release.sh. Missing until the first one.
 	releaseLock = "/run/redgres-release/lock"
+	restoreUnit = "redgres-restore.service"
 
 	restartTime = 5 * time.Minute
 	// Whoever takes over the console could otherwise keep the owner out by
@@ -201,6 +203,18 @@ func (j *Job) wait(ctx context.Context, list []servercare.Service) error {
 		}
 	}
 	return nil
+}
+
+// restoring says that a restore is under way. One that was cut off and that its job
+// could not finish does not count: a restart can be what it needs.
+func (j *Job) restoring(ctx context.Context) bool {
+	var run backupwork.RestoreRun
+	j.read(backupwork.RestoreRunFile, &run)
+	if run.StartedAt.IsZero() || run.EndedAt != nil {
+		return false
+	}
+	state := j.properties(ctx, restoreUnit)["ActiveState"]
+	return state != "" && state != "inactive" && state != "failed"
 }
 
 func (j *Job) restart(ctx context.Context) error {
