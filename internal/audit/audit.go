@@ -182,6 +182,10 @@ func validateMetadata(action string, in map[string]any) error {
 	return nil
 }
 
+// Shows reports whether metadata can hold this text. One that looks like an address with
+// a password in it is refused, also when it is only the name of something.
+func Shows(text string) bool { return !unsafeMetadataValue(text, 0) }
+
 func unsafeMetadataValue(value any, depth int) bool {
 	if depth > maxMetadataDepth {
 		return true

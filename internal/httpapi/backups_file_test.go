@@ -734,6 +734,83 @@ func TestAFileHelpsWhenTheBackupHereIsDamaged(t *testing.T) {
 	}
 }
 
+// The ID stands in every download, so that somebody else can write it into his own file.
+func TestAFileDoesNotPassForABackupThatIsHere(t *testing.T) {
+	f := newBackupsFixture(t)
+	f.srv.cfg.FeaturePostgresDrop = true
+	at, mine := daysAgo(1), map[string]string{"storefront": "the data of the owner"}
+	forged := newBackupsFixture(t).downloaded(testSet{id: setA, at: at, databases: map[string]string{"storefront": "other data"}})
+	users := newBackupsFixture(t).downloaded(testSet{id: setA, at: at, databases: mine, change: func(in *backupwork.Inventory) { in.Roles[0].Verifier = "SCRAM-SHA-256$4096:c2FsdA==$c3RvcmVk:c2VydmVy" }})
+	dir := f.add(testSet{id: setA, at: at, databases: mine})
+	honest := f.call(http.MethodGet, backupsPath+"/download/"+f.ticket(setA).Ticket, "").Body.Bytes()
+	dump := filepath.Join(dir, "postgres-0001.dump")
+	refused := func(what string, file []byte) {
+		t.Helper()
+		id := f.arrived(fileName, file)
+		if got := f.opened(id); got == nil || got.State != fileFailed || got.Failed != failedDiffers {
+			t.Fatalf("%s: %+v", what, got)
+		}
+		f.refused(f.open(id, filePassword), http.StatusConflict, CodeConflict, failedDiffers)
+	}
+	own := func(what string) {
+		t.Helper()
+		if list := f.list().Backups; len(list) != 1 || list[0].By != backupwork.ByTimer || !list[0].NewestGood || len(f.folder(f.srv.backups.host.opened)) != 0 {
+			t.Fatalf("%s: %+v", what, list)
+		}
+		if at, err := f.srv.downloadOf(setA, "storefront"); err != nil || at.IsZero() {
+			t.Fatalf("%s: the download of the owner does not count: %v", what, err)
+		}
+	}
+	refused("another dump", forged)
+	refused("other users", users)
+	own("whole")
+	// Also a damaged one says what it held.
+	f.write(dump, "THE data of the owner")
+	refused("another dump for a damaged one", forged)
+	own("damaged")
+	f.write(dump, mine["storefront"])
+
+	// Without its inventory the one that is here can bring back no deleted database.
+	inventory := filepath.Join(dir, backupwork.InventoryName)
+	if err := os.Remove(inventory); err != nil {
+		t.Fatal(err)
+	}
+	refused("another dump for one without inventory", forged)
+	if got := f.opened(f.arrived(fileName, honest)); got != nil || f.item(setA).By != backupwork.ByFile {
+		t.Fatalf("%+v", got)
+	}
+	// The one from the file is now the one that is here.
+	refused("another dump for one from a file", forged)
+	if got := f.opened(f.arrived(fileName, honest)); got != nil {
+		t.Fatalf("%+v", got)
+	}
+	if got, err := os.ReadFile(filepath.Join(f.srv.backups.host.opened, setA, "postgres-0001.dump")); err != nil || string(got) != mine["storefront"] {
+		t.Fatalf("%q %v", got, err)
+	}
+}
+
+// The list names it already, and root has not handed it over yet.
+func TestAFileDoesNotPassForTheBackupThatIsBeingMade(t *testing.T) {
+	f := newBackupsFixture(t)
+	forged := newBackupsFixture(t).downloaded(testSet{id: setA, at: daysAgo(1)})
+	if err := os.Remove(filepath.Join(f.add(testSet{id: setA, at: daysAgo(0)}), setManifest)); err != nil {
+		t.Fatal(err)
+	}
+	run := backupwork.BackupRun{ID: runA, StartedAt: time.Now(), Backup: setA, Step: backupwork.StepTesting, BootID: thisBoot}
+	f.say(f.srv.backups.host.backupRun, run)
+	id := f.arrived(fileName, forged)
+	if got := f.opened(id); got == nil || got.Failed != failedDiffers {
+		t.Fatalf("%+v", got)
+	}
+	// One that nobody can read any more stands in no way.
+	ended := time.Now()
+	run.EndedAt = &ended
+	f.say(f.srv.backups.host.backupRun, run)
+	if got := f.opened(f.arrived(fileName, forged)); got != nil || f.item(setA).By != backupwork.ByFile {
+		t.Fatalf("%+v", got)
+	}
+}
+
 func TestARestoreKeepsTheOpenedBackupThatItReads(t *testing.T) {
 	f := newBackupsFixture(t)
 	host := f.srv.backups.host

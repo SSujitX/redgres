@@ -99,6 +99,19 @@ func TestAuditRejectsActionSpecificUnknownKeyAndURLValue(t *testing.T) {
 	}
 }
 
+func TestShowsIsTheRuleOfMetadata(t *testing.T) {
+	store := listTestStore(t)
+	for text, want := range map[string]bool{
+		"storefront": true, "http://shop": true, strings.Repeat("x", 1024): true,
+		"redis://shop": false, "REDISS://shop": false, "a postgres://b": false, "postgresql://": false, strings.Repeat("x", 1025): false,
+	} {
+		err := store.Record("admin", "backup.exchange", text, "started", "aabbccddeeff00112233445566778899", "127.0.0.1", map[string]any{"of": text})
+		if Shows(text) != want || (err == nil) != want {
+			t.Errorf("%.30q: %t, %v", text, Shows(text), err)
+		}
+	}
+}
+
 func TestAuditStoresOnlyAllowedMetadata(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "redgres.db")
 	db, err := database.Open(path)

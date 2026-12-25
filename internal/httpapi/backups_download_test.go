@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/SSujitX/redgres/internal/auth"
 	"github.com/SSujitX/redgres/internal/backup"
 	"github.com/SSujitX/redgres/internal/backupfile"
 	"github.com/SSujitX/redgres/internal/backupwork"
@@ -378,6 +379,64 @@ func TestANewTicketEndsADownloadThatStandsStill(t *testing.T) {
 		}
 		f.waitForDownloads("started", "failure", "started", "success")
 	})
+}
+
+func TestADownloadEndsWithTheOwnerWhoAskedForIt(t *testing.T) {
+	const next = "another-owner-secret-42"
+	for what, test := range map[string]struct {
+		do   func(f *backupsFixture)
+		ends bool
+	}{
+		"sign out": {func(f *backupsFixture) {
+			if rec := f.call(http.MethodPost, "/api/v1/auth/logout", ""); rec.Code != http.StatusOK {
+				f.Fatal(rec.Body)
+			}
+		}, true},
+		"another password": {func(f *backupsFixture) {
+			rec := f.call(http.MethodPost, "/api/v1/auth/password", `{"current_password":"`+ownerPassword+`","new_password":"`+next+`"}`)
+			if rec.Code != http.StatusOK {
+				f.Fatal(rec.Body)
+			}
+		}, true},
+		"another password from root": {func(f *backupsFixture) {
+			if _, err := auth.CreateOrReplaceOwner(f.srv.db, "", next, true); err != nil {
+				f.Fatal(err)
+			}
+		}, true},
+		"another name from root": {func(f *backupsFixture) {
+			if _, err := auth.CreateOrReplaceOwner(f.srv.db, "somebody", next, true); err != nil {
+				f.Fatal(err)
+			}
+		}, true},
+		// A big file takes longer than a session, and the owner may look from his phone.
+		"the end of the session": {func(f *backupsFixture) {
+			execSQL(f.T, f.srv, `UPDATE sessions SET idle_expires_at = '2020-01-01T00:00:00Z', absolute_expires_at = '2020-01-01T00:00:00Z'`)
+			if rec := f.call(http.MethodGet, backupsPath, ""); rec.Code != http.StatusUnauthorized {
+				f.Fatal(rec.Body)
+			}
+		}, false},
+		"another sign-in": {func(f *backupsFixture) { login(f.T, f.h) }, false},
+	} {
+		t.Run(what, func(t *testing.T) {
+			f := newBackupsFixture(t)
+			f.srv.backups.download.look = 10 * time.Millisecond
+			f.add(testSet{id: setA, at: daysAgo(1), databases: map[string]string{"storefront": noise(24)}})
+			server, client := f.realServer(false)
+			res := f.fetch(server, client, f.ticket(setA).Ticket)
+			defer res.Body.Close()
+			if _, err := io.CopyN(io.Discard, res.Body, 1<<20); err != nil {
+				t.Fatal(err)
+			}
+			test.do(f)
+			time.Sleep(100 * time.Millisecond) // it looks again and again
+			_, err := io.Copy(io.Discard, res.Body)
+			if (err != nil) != test.ends {
+				t.Fatalf("the download: %v", err)
+			}
+			f.waitForDownloads("started", map[bool]string{true: "failure", false: "success"}[test.ends])
+			f.noSecrets(ownerPassword, next, filePassword)
+		})
+	}
 }
 
 func TestTheServiceEndsDownloadsWhenItGoes(t *testing.T) {
