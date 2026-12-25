@@ -4,6 +4,9 @@ import type { Backup, BackupRun, Backups, Kept, RestoreRun } from "../src/api/ba
 
 export const backupsNow = "2026-12-25T14:11:00Z";
 
+/** As long as PostgreSQL lets a name be, without a place where a line would break. */
+export const longName = "customerportalproductionarchiveofthenorthernregioninoneyear2026";
+
 const MIB = 1024 ** 2;
 const GIB = 1024 ** 3;
 
@@ -179,8 +182,8 @@ export const calmBackups = {
   backups,
   deleted: [{ name: "shop_old", backup_id: id(5), at: "2026-12-22T02:44:01Z", until: "2027-01-21T02:44:01Z" }],
   kept: [] as Kept[],
-  room: { free_bytes: 71 * GIB, backups_bytes: 8.4 * GIB },
-  postgres: { version: "18.7", ready: true, needed: "18.7" },
+  room: { free_bytes: 71 * GIB, backups_bytes: 8.4 * GIB } as Backups["room"],
+  postgres: { version: "18.7", ready: true, needed: "18.7" } as Backups["postgres"],
   downloaded: { backup_id: id(9), at: "2026-12-16T09:12:00Z" } as { backup_id: string; at: string } | null,
   request_id: "00000000000000000000000000000011",
 };

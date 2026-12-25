@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { backup, backupRun, backups, backupsNow, keptCopy, keptDatabase, keptRedis, mockBackups, restored, restoreRun } from "./backups-data";
+import { backup, backupRun, backups, backupsNow, keptCopy, keptDatabase, keptRedis, longName, mockBackups, nightRun, restored, restoreRun } from "./backups-data";
 import { test, expect } from "./e2e-fixtures";
 
 const sizes = [
@@ -68,18 +68,88 @@ for (const theme of ["light", "dark"] as const) {
           expect(await wordTops(item.locator("h3, .metric > span:last-child")), label).toHaveLength(1);
         }
       }
-      // The words of the last button end where the line above them does.
-      if (size.width >= 768) {
-        const end = await row(page, "Today").evaluate((item) => {
+      const ends = await row(page, "Today").evaluate((item) => {
+        const box = (selector: string, side: "left" | "right") => {
           const words = document.createRange();
-          words.selectNodeContents(item.querySelector(".backup-act-delete")!);
-          return item.getBoundingClientRect().right - words.getBoundingClientRect().right;
-        });
-        expect(end, label).toBeCloseTo(0, 0);
+          words.selectNodeContents(item.querySelector(selector)!);
+          return words.getBoundingClientRect()[side];
+        };
+        return {
+          delete: item.getBoundingClientRect().right - box(".backup-act-delete", "right"),
+          restore: box(".backup-act-restore", "left") - box(":scope > p > span:last-child", "left"),
+          apart: item.querySelector(".backup-act-delete")!.getBoundingClientRect().left - item.querySelector(".backup-act-download")!.getBoundingClientRect().right,
+        };
+      });
+      if (size.width >= 1280) {
+        // The words of the last button end where the line above them does.
+        expect(ends.delete, label).toBeCloseTo(0, 0);
+      } else if (size.width >= 768) {
+        // On a line of their own, the words of the first one begin where the words above them do.
+        expect(ends.restore, label).toBeCloseTo(0, 0);
+      } else {
+        // The one that deletes is not beside the others, where a thumb slips.
+        expect(ends.apart, label).toBeGreaterThan(24);
       }
     }
   });
 }
+
+test("the longest name wraps in everything that says one", async ({ shellPage: page }) => {
+  const databases = [{ name: longName, size_bytes: 1024, test: "failed" as const, restore: "" }, { name: "crm", size_bytes: 1024, test: "passed" as const, restore: "" }];
+  const missing = [{ name: longName, reason: "dump_failed" }];
+  const ended = { ...nightRun, started_at: "2026-12-25T14:03:02Z", ended_at: "2026-12-25T14:09:10Z" };
+  const cases: Parameters<typeof mockBackups>[1][] = [
+    // The warning, the row of the backup, what was kept and what was deleted.
+    { backups: [{ ...backups[0], missing }], kept: [{ ...keptDatabase, of: longName, name: longName }], deleted: [{ name: longName, backup_id: backups[0].id, at: backupsNow, until: backupsNow }] },
+    { backups: [{ ...backups[0], test: "failed", databases }] },
+    // The panels.
+    { backup: ended, backups: [{ ...backups[0], missing }], restore: { ...restored, database: longName, name: longName, failed: "extension_missing", detail: longName } },
+    { backup: ended, backups: [{ ...backups[0], test: "failed", databases }], restore: { ...restored, database: longName, name: longName } },
+  ];
+  await page.setViewportSize({ width: 360, height: 800 });
+  for (const [index, change] of cases.entries()) {
+    await mockBackups(page, change);
+    await page.goto("/backups");
+    await expect(page.locator(".backup-list > li")).toHaveCount(1);
+    expect(await pageWidth(page), `${index}`).toBeLessThanOrEqual(360);
+    // Nothing is cut off either.
+    const cut = await page.locator("main :is(p, h3, dd, span)").evaluateAll((all) =>
+      all.filter((one) => one.getBoundingClientRect().width > 2 && one.getBoundingClientRect().right > window.innerWidth).map((one) => one.textContent),
+    );
+    expect(cut, `${index}`).toEqual([]);
+  }
+});
+
+test("the page stands and says what is missing when PostgreSQL and the disk do not answer", async ({ shellPage: page }) => {
+  const server = await mockBackups(page, { postgres: null, room: null, deleted: [], kept: [] });
+  const problems: string[] = [];
+  page.on("pageerror", (error) => problems.push(error.message));
+  await page.goto("/backups");
+  await expect(page.locator(".backup-list > li")).toHaveCount(backups.length);
+  await expect(page.getByText("PostgreSQL does not answer, so no database can be restored right now. This page keeps asking.")).toBeVisible();
+  await page.getByRole("button", { name: /^Restore from the backup of today/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Restore from a backup" });
+  await dialog.getByLabel("What", { exact: true }).selectOption("database storefront");
+  await expect(dialog.getByLabel("Your Redgres password")).toHaveCount(0);
+  server.body.postgres = { version: "18.7", ready: true, needed: "18.7" };
+  await page.clock.runFor(11_000);
+  await expect(dialog.getByLabel("Your Redgres password")).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test("the keyboard stays where the button was that a run takes away", async ({ shellPage: page }) => {
+  const server = await mockBackups(page, { backup: backupRun });
+  await page.goto("/backups");
+  await page.getByRole("button", { name: "Stop the backup" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(now(page).getByRole("status")).toContainText("Stopping.");
+  server.body.backup = { ...backupRun, running: false, ended_at: backupsNow, failed: "cancelled" };
+  await page.clock.runFor(4_000);
+  await expect(page.getByRole("region", { name: "What happened last" })).toBeFocused();
+  // The next Tab goes on from there, and not from the top of the page.
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Download the newest" })).toBeFocused();
+});
 
 test.describe("on a phone", () => {
   test.use({ hasTouch: true, viewport: { width: 360, height: 800 } });
