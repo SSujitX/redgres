@@ -63,7 +63,7 @@ func psqlAs(postgres *account, database, statements string) *exec.Cmd {
 func TestLiveBackupOfAHostileDatabase(t *testing.T) {
 	r, sql, out := liveBackup(t)
 	sql("postgres", `
-CREATE ROLE redgres_admin;
+DO $$ BEGIN CREATE ROLE redgres_admin; EXCEPTION WHEN duplicate_object THEN END $$;
 CREATE ROLE hostile LOGIN;
 CREATE DATABASE hostile OWNER hostile;
 CREATE DATABASE bytes OWNER hostile ENCODING 'SQL_ASCII' LOCALE 'C' TEMPLATE template0;

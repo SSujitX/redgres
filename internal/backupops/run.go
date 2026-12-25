@@ -21,14 +21,14 @@ const (
 
 	// prepareTimeout is for looking at the services before anything is written.
 	prepareTimeout = time.Hour
-	// slowBytesPerSecond is what the slowest server that a backup has to work on gets
+	// databaseBytesPerS is what the slowest server that a backup has to work on gets
 	// through. Limits grow with it: a fixed one would never let the largest database
 	// pass, and that is the one that matters most.
-	slowBytesPerSecond = 2 << 20
+	databaseBytesPerS = 2 << 20
 )
 
 func growing(base time.Duration, bytes int64) time.Duration {
-	return base + time.Duration(bytes/slowBytesPerSecond)*time.Second
+	return base + time.Duration(bytes/databaseBytesPerS)*time.Second
 }
 
 // failureError carries the allow-listed code recorded for a failed run.
