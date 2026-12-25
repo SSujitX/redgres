@@ -52,6 +52,9 @@ func Run(ctx context.Context, settings func() (config.Config, error), version st
 		}
 		return newRunner(cfg, app, version, out)
 	}
+	if err := sweepFiles(time.Now()); err != nil {
+		j.logf("the unlocked files of a restore stay: %v", err)
+	}
 	return j.run(ctx)
 }
 

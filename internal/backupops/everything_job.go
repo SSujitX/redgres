@@ -19,11 +19,14 @@ const (
 	// databaseTries is how often one database begins again after it was cut off. One that
 	// ends the job each time must not hold up the others for ever.
 	databaseTries = 5
-	// stuckTries is how often a restore goes on without having got any further.
+	// stuckTries is how often a restore tries the same without having got any further.
 	stuckTries = 5
 
 	consoleTime = 2 * time.Minute
 )
+
+// againWait is the time before it tries the same again.
+var againWait = 30 * time.Second
 
 // restartConsole has the console read the key of the vault and the settings of Redis
 // again. It reads both only when it starts.
@@ -44,7 +47,7 @@ type everything struct {
 	Run   backupwork.RestoreRun `json:"run"`
 	// Stage is the first one in stagesOf that is not done.
 	Stage int `json:"stage"`
-	// Stuck counts the starts since the last thing that was done.
+	// Stuck counts the errors since the last thing that was done.
 	Stuck int `json:"stuck,omitempty"`
 	// Tries counts how often the database Run.Name was begun.
 	Tries int `json:"tries,omitempty"`
@@ -114,8 +117,9 @@ func (j *restoreJob) readOrder() (*backupwork.Order, error) {
 	return order, nil
 }
 
-// everything does what root ordered, or goes on with what was cut off. After an error
-// something is left to do, and the next start goes on.
+// everything does what root ordered, or goes on with what was cut off. Nobody looks at
+// this job, so it tries what fails again by itself. After an error something is left to
+// do even so, and the next start goes on.
 func (j *restoreJob) everything(ctx context.Context) error {
 	order, err := j.readOrder()
 	if err != nil {
@@ -146,10 +150,27 @@ func (j *restoreJob) everything(ctx context.Context) error {
 	}
 	j.all = e
 	defer func() { j.all = nil }()
-	return j.goOn(ctx, e)
+	for back := 0; ; {
+		err := j.goOn(ctx, e)
+		if err == nil || errors.Is(err, errNoRecord) {
+			return err
+		}
+		if e.GivenUp != nil {
+			j.log.Error("not everything is taken back yet", "error", err)
+			if back++; back == stuckTries {
+				return err
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(againWait):
+		}
+	}
 }
 
-// goOn brings one restore of everything to its end.
+// goOn brings one restore of everything to its end, or as far as it gets. What is only
+// a matter of time is an error, and so is what could not be taken back.
 func (j *restoreJob) goOn(service context.Context, e *everything) error {
 	j.run = e.Run
 	j.run.BootID = j.boot
@@ -170,27 +191,32 @@ func (j *restoreJob) goOn(service context.Context, e *everything) error {
 			}
 		}
 	}()
-	release, err := j.lock(ctx)
-	if err == nil {
-		defer release()
-		if e.GivenUp == nil {
+	var release func()
+	if e.GivenUp == nil {
+		var err error
+		if release, err = j.lock(ctx); err == nil {
+			defer release()
 			err = j.bringEverything(ctx, e)
 		}
-	}
-	if err != nil {
-		if service.Err() != nil {
-			return nil // the server or root stops this unit, and the next start goes on
-		}
-		if ctx.Err() != nil {
-			err = context.Cause(ctx)
-		}
-		if err = j.stuck(e, err); err != nil {
-			return err
+		if err != nil {
+			if service.Err() != nil {
+				return nil // the server or root stops this unit, and the next start goes on
+			}
+			if ctx.Err() != nil {
+				err = context.Cause(ctx)
+			}
+			if err = j.stuck(e, err); err != nil {
+				return err
+			}
 		}
 	}
 	if e.GivenUp != nil && e.Stage > 0 {
-		if release == nil {
-			return errors.New("the restore is given up, and what it made is removed as soon as no other job works")
+		if release == nil { // root ended it while it was waiting
+			var err error
+			if release, err = j.lock(service); err != nil {
+				return err
+			}
+			defer release()
 		}
 		if err := j.takeBack(context.WithoutCancel(service), e); err != nil {
 			return err
@@ -205,7 +231,7 @@ func (j *restoreJob) goOn(service context.Context, e *everything) error {
 func (j *restoreJob) stuck(e *everything, why error) error {
 	reason := reasonOf(why)
 	j.log.Error("the restore of everything cannot go on", "failed", reason.code, "detail", reason.detail, "error", why)
-	if errors.Is(why, errNoRecord) || e.GivenUp != nil {
+	if errors.Is(why, errNoRecord) {
 		return why
 	}
 	late := stagesOf(e)[e.Stage].late
@@ -294,14 +320,14 @@ func (j *restoreJob) bringEverything(ctx context.Context, e *everything) error {
 	j.run.BackupAt = files.madeAt
 	stages := stagesOf(e)
 	for e.Stage < len(stages) {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
 		s := stages[e.Stage]
-		j.at(s.step, 0, 0)
 		if s.late {
 			ctx = context.WithoutCancel(ctx)
 		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		j.at(s.step, 0, 0)
 		if err := s.do(j, ctx, e, files); err != nil {
 			return err
 		}
@@ -391,15 +417,16 @@ func (j *restoreJob) tidy(ctx context.Context, e *everything, files *chosen) err
 	}
 	defer j.closePostgres()
 	for _, role := range files.inventory.Roles {
-		if role.Comment == "" {
-			continue
-		}
 		mine, err := j.server.marked(ctx, role.Name, roleMark+e.Order.ID)
 		if err != nil {
 			return err
 		}
+		comment := literal(role.Comment)
+		if role.Comment == "" {
+			comment = "NULL"
+		}
 		if mine {
-			if err := together(ctx, j.server.admin, adminRole, "COMMENT ON ROLE "+ident(role.Name)+" IS "+literal(role.Comment)); err != nil {
+			if err := together(ctx, j.server.admin, adminRole, "COMMENT ON ROLE "+ident(role.Name)+" IS "+comment); err != nil {
 				j.log.Warn("the comment of the role did not come back", "error", err)
 			}
 		}
