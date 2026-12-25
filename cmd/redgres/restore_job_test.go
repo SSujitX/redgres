@@ -31,8 +31,11 @@ func TestTheJobSeesSettingsThatSomebodyCorrects(t *testing.T) {
 		if (err != nil) != (step.keep == 0) || cfg.BackupKeep != step.keep {
 			t.Errorf("%s: %d, %v", step.value, cfg.BackupKeep, err)
 		}
-		if got := os.Getenv("REDGRES_LOG_LEVEL"); got != "warn" {
+		if got := cfg.LogLevel; err == nil && got != "warn" {
 			t.Errorf("the environment of the process does not win: %q", got)
+		}
+		if got, there := os.LookupEnv(name); there {
+			t.Errorf("%q stays in the environment", got)
 		}
 	}
 }

@@ -295,6 +295,31 @@ func TestADiskWithRoomIsNotFull(t *testing.T) {
 	}
 }
 
+func TestOnlyAJobThatHasNotBegunWaitsForSettings(t *testing.T) {
+	if _, err := os.Lstat(backupwork.Dir); os.Geteuid() != 0 || !errors.Is(err, fs.ErrNotExist) {
+		t.Skip("needs root on a machine without Redgres")
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(backupwork.Dir) })
+	if err := os.MkdirAll(backupwork.PrivateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	wrong := func() (config.Config, error) { return config.Config{}, errors.New("a setting is wrong") }
+	if !WaitsForSettings(wrong) || WaitsForSettings(func() (config.Config, error) { return config.Config{}, nil }) {
+		t.Error("the settings do not count")
+	}
+	private, err := os.Open(backupwork.PrivateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer private.Close()
+	if err := lockFile(private); err != nil {
+		t.Fatal(err)
+	}
+	if WaitsForSettings(wrong) {
+		t.Error("a job that works has read them already")
+	}
+}
+
 func TestTheJobOnlyStaysWithWrongSettingsForAnOrder(t *testing.T) {
 	if _, err := os.Lstat(backupwork.Dir); os.Geteuid() != 0 || !errors.Is(err, fs.ErrNotExist) {
 		t.Skip("needs root on a machine without Redgres")

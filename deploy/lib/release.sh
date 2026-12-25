@@ -798,7 +798,7 @@ redgres_restore_works() {
 # so one of the two always sees the other.
 redgres_refuse_while_restoring() {
   ! redgres_restore_works ||
-    redgres_die 'A restore is running on this server, so nothing was changed. The console shows it under Backups. Try again when it is done'
+    redgres_die 'A restore is running on this server, so nothing was changed. Try again when it is done. The console shows it under Backups, and a restore of everything is also shown by: sudo /opt/redgres/current/redgres restore'
 }
 
 # Before a version comes that may not know how to finish a restore that was cut off.

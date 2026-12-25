@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"strings"
 	"syscall"
@@ -27,6 +28,9 @@ func TestEveryErrorOfARestoreHasAReason(t *testing.T) {
 		"the end of the server":       {context.Canceled, backupwork.FailedInterrupted},
 		"PostgreSQL shuts down":       {&pgconn.PgError{Code: "57P01"}, backupwork.FailedPostgres},
 		"PostgreSQL does not answer":  {&net.OpError{Op: "dial", Err: syscall.ECONNREFUSED}, backupwork.FailedPostgres},
+		"the connection breaks":       {fmt.Errorf("x: %w", &net.OpError{Op: "read", Err: syscall.ECONNRESET}), backupwork.FailedPostgres},
+		"nobody can sign in":          {fmt.Errorf("x: %w", &pgconn.ConnectError{Config: &pgconn.Config{}}), backupwork.FailedPostgres},
+		"a file that does not open":   {fmt.Errorf("x: %w", &fs.PathError{Op: "open", Path: "x", Err: syscall.EACCES}), backupwork.FailedInternal},
 		"PostgreSQL starts again":     {withoutText(&pgconn.PgError{Code: "57P03"}), backupwork.FailedPostgres},
 		"no extension without it":     {noExtension("geo", withoutText(&pgconn.PgError{Code: "57P01"})), backupwork.FailedPostgres},
 		"no extension":                {noExtension("geo", withoutText(&pgconn.PgError{Code: "42501"})), backupwork.FailedExtension},

@@ -100,6 +100,7 @@ type testServer struct {
 	dead      atomic.Bool
 	otherWork atomic.Bool
 	full      atomic.Bool
+	misset    atomic.Bool
 	room      func() int64
 	stop      context.CancelFunc
 	ended     chan int
@@ -207,6 +208,7 @@ func (s *testServer) begin(args ...string) {
 		works:     func(context.Context) bool { return s.startErr == nil && !s.dead.Load() },
 		otherWork: s.otherWork.Load,
 		full:      s.full.Load,
+		misset:    s.misset.Load,
 		room:      func(*backupops.EverythingFolder) (int64, error) { return s.room(), nil },
 		install: func(_ context.Context, extension, major string) string {
 			if extension != "postgis" || major != "18" || s.packages == "" {
