@@ -75,6 +75,7 @@ type planned struct {
 	single  bool   // for an order with Only
 	cluster string // system identifier of PostgreSQL
 	present int    // databases that somebody made
+	same    bool   // the account here is that of the old server
 }
 
 func (p *planned) close() {
@@ -249,11 +250,23 @@ func (j *restoreJob) planState(ctx context.Context, p *planned) error {
 	if said.OldOwner != nil {
 		p.OldOwner = said.OldOwner.Name
 	}
-	p.PresentOwner = said.Owner
+	p.PresentOwner, p.same = said.Owner, said.Same
 	if said.Newer {
 		return failedf(backupwork.FailedNewerRedgres, "the control state is from a newer Redgres")
 	}
 	return nil
+}
+
+// withoutAccount says why the account of the old server does not come along with an order,
+// or nothing when it does or is here already.
+func (p *planned) withoutAccount(order backupwork.Order) string {
+	switch {
+	case len(order.Only) > 0 || order.Owner != nil || p.same:
+		return ""
+	case p.OldOwner == "":
+		return backupwork.FailedMissing
+	}
+	return backupwork.FailedNotStarted // root did not type its password
 }
 
 // lookAtState asks both control states and changes neither.

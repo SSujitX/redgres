@@ -364,11 +364,13 @@ func TestLiveNewServerAddsItsFirstDatabaseLater(t *testing.T) {
 	if p := n.plan(); p.Restored || p.Refused != "" || !slices.Equal(plannedAs(p, oddName), []string{""}) {
 		t.Fatalf("without it the plan says %s", asText(p))
 	}
-	run = n.run(func(o *backupwork.Order) { o.ReplaceOwner = oldOwnerName })
+	// Root does not type the password of the account, which is here from the first time.
+	run = n.run(func(o *backupwork.Order) { o.Owner = nil })
 	wantRun(t, run, "")
-	if outcomeOf(run, oddName) != " " {
+	if outcomeOf(run, oddName) != " " || len(run.Parts) > 0 {
 		t.Fatalf("the run says %s", asText(run))
 	}
+	n.accountIs(oldOwnerName)
 	events := eventsOf(t, liveState)
 	if first := len(events) - len(n.old.Events); first < 0 || !slices.Equal(events[first:], n.old.Events) || slices.ContainsFunc(events[:first], func(e string) bool { return slices.Contains(n.old.Events, e) }) {
 		t.Errorf("the log of the old server is not here once, but as %q", events)

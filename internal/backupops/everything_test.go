@@ -222,6 +222,29 @@ func TestADatabaseThatIsNotInTheFileCountsOnce(t *testing.T) {
 	}
 }
 
+// Root may press Enter at the password of an account that is here from the first restore of
+// the same file.
+func TestAnAccountThatIsHereAlreadyIsNotMissed(t *testing.T) {
+	alice := &backupwork.Owner{Name: "alice", Hash: "h"}
+	for _, tc := range []struct {
+		order backupwork.Order
+		old   string
+		same  bool
+		want  string
+	}{
+		{backupwork.Order{Owner: alice}, "alice", false, ""},
+		{backupwork.Order{}, "alice", false, backupwork.FailedNotStarted},
+		{backupwork.Order{}, "alice", true, ""},
+		{backupwork.Order{}, "", false, backupwork.FailedMissing},
+		{backupwork.Order{Only: []string{"crm"}}, "alice", false, ""}, // that is about the first one
+	} {
+		p := &planned{Plan: backupwork.Plan{OldOwner: tc.old}, same: tc.same}
+		if got := p.withoutAccount(tc.order); got != tc.want {
+			t.Errorf("%+v: %q", tc, got)
+		}
+	}
+}
+
 // The next start of the job can read each record that was written, or it would never get
 // any further.
 func TestARecordThatIsTooLargeDoesNotReplaceTheLastOne(t *testing.T) {
