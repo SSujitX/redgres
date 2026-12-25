@@ -67,6 +67,8 @@ func lockAs(ctx context.Context, dir, who string, wait time.Duration) (release f
 		case <-time.After(min(left, lockPoll)):
 		}
 	}
+	removeTemps(filepath.Dir(dir))
+	removeTemps(dir)
 	// Who holds it is only for messages. A disk that is full must not stop the
 	// restore that makes room.
 	if file.Truncate(0) == nil {

@@ -49,6 +49,47 @@ func TestOnlyOneJobHoldsTheLock(t *testing.T) {
 	}
 }
 
+func TestAJobRemovesTheHalfRecordsOfKilledOnes(t *testing.T) {
+	requireLinux(t)
+	base := filepath.Join(t.TempDir(), "redgres-backup")
+	private := filepath.Join(base, "private")
+	outside := filepath.Join(t.TempDir(), "outside")
+	if err := errors.Join(os.MkdirAll(private, 0o700), os.Chmod(base, 0o755), os.WriteFile(outside, []byte("x"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	old, young, link := ".tmp-"+randomID(), ".tmp-"+randomID(), ".tmp-"+randomID()
+	long := time.Now().Add(-2 * tempLife)
+	for _, dir := range []string{base, private} {
+		for name, at := range map[string]time.Time{old: long, young: time.Now().Add(-tempLife / 2), "journal.json": long, ".tmp-of-somebody": long} {
+			path := filepath.Join(dir, name)
+			if err := errors.Join(os.WriteFile(path, []byte("{"), 0o600), os.Chtimes(path, at, at)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.Symlink(outside, filepath.Join(dir, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	release, err := lockAs(context.Background(), private, "backup", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	for _, dir := range []string{base, private} {
+		if _, err := os.Lstat(filepath.Join(dir, old)); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("the old one is still in %s: %v", dir, err)
+		}
+		for _, name := range []string{young, link, "journal.json", ".tmp-of-somebody"} {
+			if _, err := os.Lstat(filepath.Join(dir, name)); err != nil {
+				t.Errorf("%s is gone: %v", name, err)
+			}
+		}
+	}
+	if _, err := os.Stat(outside); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestTheFolderOfTheLockBelongsToRootAlone(t *testing.T) {
 	requireLinux(t)
 	base := filepath.Join(t.TempDir(), "redgres-backup")
