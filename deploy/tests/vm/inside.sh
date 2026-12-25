@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The part of run.sh that runs on the virtual machine, as root, from /root/vm.
 # usage: inside.sh prepare REPOSITORY COMMIT | install VERSION | host | kernel | selinux |
-#                  update VERSION | rollback VERSION | remove | trouble
+#                  update VERSION | rollback VERSION | remove | move VERSION FILE | trouble
 # Prints one line "ok ..." or "not ok ..." for each check, and never a password.
 set -uo pipefail
 cd /root/vm || exit 1
@@ -82,9 +82,16 @@ prepare() {
     is 'UFW is on' on "$(firewall_is_on)"
   fi
   try 'the state of the machine before Redgres' state save before
-  # As the guide says: as root, with umask 022, in /root/redgres.
+  printf '%s\n' "$1" "$2" >source
+  clone
+}
+
+# As the guide says: as root, with umask 022, in /root/redgres.
+clone() {
+  local from
+  mapfile -t from <source
   try 'a clone of the repository' bash -c "umask 022; mkdir /root/redgres && cd /root/redgres && git init -q &&
-    git fetch -q --depth 1 '$1' '$2' && git -c advice.detachedHead=false checkout -q FETCH_HEAD"
+    git fetch -q --depth 1 '${from[0]}' '${from[1]}' && git -c advice.detachedHead=false checkout -q FETCH_HEAD"
 }
 
 install_it() {
@@ -104,6 +111,7 @@ install_it() {
   echo "ok     the installation, $((SECONDS - start)) s"
   is 'the log of the installation is only for root' 'root:root 600' "$(stat -c '%U:%G %a' /var/lib/redgres-install/install.log)"
   is 'no link in the log' 0 "$(grep -c 'setup#' /var/lib/redgres-install/install.log)"
+  [[ "${2:-}" != empty ]] || return 0
   [[ -s owner.pass ]] || sed -n 's/^  http:.*\/setup#//p' install.log | ./console.py account || return 1
   /opt/redgres/current/redgres terminal on --password-stdin <owner.pass >last.log 2>&1
   is 'turn on the terminal' 0 "$?"
@@ -124,7 +132,7 @@ host() {
   done
   # Only with a version that takes the requests they wait for.
   found=inactive
-  ! /opt/redgres/current/redgres help 2>&1 | grep -q 'backup restore-job' || found=active
+  [[ "$(/opt/redgres/current/redgres help 2>&1)" != *'backup restore-job'* ]] || found=active
   for unit in redgres-backup.path redgres-restore.path; do
     [[ "$(systemctl is-active "${unit}")" == "${found}" ]] || bad+="${unit} $(systemctl is-active "${unit}"), "
   done
@@ -213,6 +221,17 @@ remove() {
   sed 's/^/       /' compare.log
 }
 
+# A new server after the old one is gone: everything comes out of the downloaded file, with
+# the account and the passwords of before.
+move() {
+  mv owner.pass old.pass
+  clone && install_it "$1" empty || return 1
+  mv old.pass owner.pass
+  try 'everything from the file' bash -c "cat file.pass owner.pass | /opt/redgres/current/redgres restore --yes '$2'"
+  ./console.py hide <last.log
+  is 'no password in the log of the restore' 0 "$(journalctl --no-pager -o cat -u redgres-restore.service | cat - last.log | grep -cF -f file.pass -f owner.pass)"
+}
+
 # For the end of a job that found something.
 trouble() {
   local unit
@@ -228,6 +247,6 @@ command="$1"
 shift
 case "${command}" in
   install) install_it "$@" ;;
-  prepare | host | kernel | selinux | update | rollback | remove | trouble) "${command}" "$@" ;;
+  prepare | host | kernel | selinux | update | rollback | remove | move | trouble) "${command}" "$@" ;;
   *) exit 2 ;;
 esac

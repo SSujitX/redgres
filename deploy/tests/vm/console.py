@@ -2,7 +2,7 @@
 """The owner at the console of this virtual machine, over its API. Called by run.sh, as root.
 
 usage: console.py account | seed | data | redis present|missing | url direct|pooled | open ADDRESS SOURCE | close | terminal |
-                  backup | logs | updates | memory | reboot | rebooted | hide
+                  backup | restores | download FILE | logs | updates | memory | reboot | rebooted | hide
 
 Prints one line "ok ..." or "not ok ..." for each check. The logs of the workflow are public,
 so an answer of the API is never printed: only its status and the code of its error.
@@ -225,6 +225,85 @@ def backup():
     ok("a backup and its restore test, %d s" % (time.time() - start), got == ["succeeded", "succeeded"], (status, got))
 
 
+def backups():
+    status, data, _ = call("GET", "/backups")
+    if status != 200:
+        ok("the page Backups", False, why(status, data))
+        sys.exit(1)
+    return data
+
+
+def job(name, kind, path, body=None, limit=600):
+    """Asks for one, and waits for its end."""
+    status, data, _ = call("POST", "/backups/" + path, body or {})
+    if not ok(name + ": taken", status == 202, why(status, data)):
+        return {}
+    start, r = time.time(), {}
+    while time.time() - start < limit:
+        time.sleep(0.5)
+        r = backups()[kind] or {}
+        if r.get("id") == data["id"] and not r["running"] and not r["waiting"]:
+            break
+    else:
+        r["failed"] = "no end after %d s" % limit
+    ok("%s, %d s" % (name, time.time() - start), r["failed"] == "" and not r.get("left_count"), {k: r.get(k) for k in ("failed", "detail", "step", "left_out")})
+    return r
+
+
+def exchange(name, what):
+    kept = [k for k in backups()["kept"] if k["what"] == what]
+    if ok("one is kept", len(kept) == 1, [k["name"] for k in kept]):
+        job(name, "restore", "kept/%s/exchange" % kept[0]["id"], {"owner_password": owner()})
+
+
+def restores():
+    """A mistake in the database and in Redis, the way back, its undo, and back again."""
+    url = saved()["urls"]["pooled"]
+    rows = lambda: psql(url, "select string_agg(way, ' ' order by id) from items")
+    key = lambda: redis("GET", REDIS_USER + ":greeting")
+    made = job("back up now", "backup", "run")
+    good = rows()
+    psql(url, "delete from items")
+    redis("SET", REDIS_USER + ":greeting", "mistake")
+    wanted = {"backup_id": made.get("backup_id"), "way": "replace"}
+    status, data, _ = call("POST", "/backups/restore", {**wanted, "what": "redis", "owner_password": "not the password"})
+    ok("a wrong password restores nothing", status == 403, why(status, data))
+    wanted["owner_password"] = owner()
+    job("bring the database back", "restore", "restore", {**wanted, "what": "database", "database": DB})
+    ok("its rows are there, with the same address", rows() == good, rows())
+    exchange("undo it", "database")
+    ok("the mistake is back", rows() == "", rows())
+    exchange("and the other way again", "database")
+    ok("the rows are there again", rows() == good, rows())
+    job("bring Redis back", "restore", "restore", {**wanted, "what": "redis"})
+    ok("the key is there, with the same user", key() == "hello", key())
+    exchange("undo that", "redis")
+    ok("the changed key is back", key() == "mistake", key())
+    exchange("and Redis the other way again", "redis")
+    for k in backups()["kept"]:
+        job("delete what was kept of " + (k["of"] or "Redis"), "restore", "kept/%s/delete" % k["id"], {"name_confirmation": k["name"] or "redis", "owner_password": owner()})
+    ok("nothing is kept any more", backups()["kept"] == [])
+
+
+def download(path):
+    """The newest backup as one locked file, with a password of its own beside it."""
+    password = base64.urlsafe_b64encode(os.urandom(18)).decode()
+    with open(os.open(HERE + "/file.pass", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+        f.write(password + "\n")
+    status, data, _ = call("POST", "/backups/%s/download" % backups()["backups"][0]["id"], {"file_password": password, "owner_password": owner()})
+    if not ok("ask for the file", status == 200, why(status, data)):
+        return
+    c = http.client.HTTPConnection(HOST, timeout=300)
+    c.request("GET", "/api/v1/backups/download/" + data["ticket"], headers={"Cookie": cookie})
+    r = c.getresponse()
+    with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
+        while block := r.read(1 << 20):
+            f.write(block)
+    with open(path, "rb") as f:
+        head = f.read(21)
+    ok("the file came whole, and it is locked", r.status == 200 and os.path.getsize(path) == data["size_bytes"] and head == b"age-encryption.org/v1", (r.status, os.path.getsize(path), data["size_bytes"]))
+
+
 def logs():
     must = {"redgres", "backup", "terminal", "postgres", "pgbouncer", "redis", "pgadmin", "redisinsight", "system", "kernel", "sign-ins", "packages", "docker"}
     status, data, _ = call("GET", "/logs")
@@ -343,7 +422,7 @@ def rebooted():
 def hide():
     """Takes what is secret out of the lines it reads, before they go into a public log."""
     secrets = []
-    for path in (HERE + "/owner.pass", "/etc/redgres/postgres.pass", "/etc/redgres/redis.pass"):
+    for path in (HERE + "/owner.pass", HERE + "/file.pass", "/etc/redgres/postgres.pass", "/etc/redgres/redis.pass"):
         if os.path.exists(path):
             secrets.append(read(path))
     if os.path.exists(SAVED):
@@ -373,6 +452,8 @@ elif command == "close":
     access(False, {"open": False})
 elif command == "redis":
     redis_url(rest[0])
+elif command == "download":
+    download(rest[0])
 else:
-    {"seed": seed, "data": data, "terminal": terminal, "backup": backup, "logs": logs,
+    {"seed": seed, "data": data, "terminal": terminal, "backup": backup, "restores": restores, "logs": logs,
      "updates": updates, "memory": memory, "reboot": reboot, "rebooted": rebooted}[command]()
