@@ -50,7 +50,7 @@ Only when no database at all could be dumped or restored does the whole run coun
 
 ## 3. What a set contains
 
-Sets live in `<REDGRES_BACKUP_CATALOG>/sets/<32 hex id>/`, directories 0700 and files 0600. The directory, the manifest, the inventory, the dumps of the databases whose owner role `redgres_admin` belongs to, Redis with its users and the SQLite state belong to `redgres`. The web application makes the download from them and checks a dump before a DROP. It can read nothing there that it cannot read from the running services as well ([ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md), point 5). Everything else belongs to `root`: the globals, the dump of the credential vault, `postgres`, databases of any other role, and dumps that did not restore. In sets from before 1.5.0, Redis and SQLite belong to `root` too.
+Sets live in `<REDGRES_BACKUP_CATALOG>/sets/<32 hex id>/`, directories 0700 and files 0600. The directory, the manifest, the inventory, the dumps of the databases whose owner role `redgres_admin` belongs to, Redis with its users and the SQLite state belong to `redgres`. The web application makes the download from them and checks a dump before a DROP. It can read nothing there that it cannot read from the running services as well ([ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md), point 5). That holds for the dump of such a database that did not restore as well: it is in the download, marked as not verified. Everything else belongs to `root`: the globals, the dump of the credential vault, `postgres`, and databases of any other role. In sets from before 1.5.0, Redis, SQLite and dumps that did not restore belong to `root` too.
 
 | File | Contents |
 |---|---|

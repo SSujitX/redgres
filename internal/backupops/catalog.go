@@ -275,13 +275,13 @@ func (s *backupSet) fail(name, reason string, err error) {
 }
 
 // reject records that the dump of a database did not restore. The dump stays in
-// the set, but not as proof of a backup.
+// the set, but not as proof of a backup. The one of a project is still handed over:
+// the file that the owner downloads holds every database that the inventory names.
 func (s *backupSet) reject(name string, err error) {
 	for i := range s.manifest.Artifacts {
 		artifact := &s.manifest.Artifacts[i]
 		if artifact.Kind == backup.ArtifactKindPostgresDatabase && artifact.Name == name {
 			artifact.Kind = backup.ArtifactKindPostgresUnverified
-			s.shared = slices.DeleteFunc(s.shared, func(path string) bool { return path == artifact.Path })
 		}
 	}
 	s.fail(name, backup.ReasonRestoreFailed, err)
@@ -434,8 +434,7 @@ func (s *backupSet) place() error {
 
 // handOver gives the application user what it can read from the running services as
 // well: it makes the file that the owner downloads, and it checks a dump before a DROP.
-// The roles of the whole cluster, databases made without Redgres and dumps that do not
-// restore stay with root.
+// The roles of the whole cluster and databases made without Redgres stay with root.
 func (s *backupSet) handOver() error {
 	for _, name := range append([]string{manifestName, "."}, s.shared...) {
 		if err := chownIn(s.root, name, s.catalog.owner); err != nil {
