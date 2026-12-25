@@ -430,6 +430,7 @@ func TestARunWaitsForARestore(t *testing.T) {
 
 	// What does not come to its turn is not lost without a word.
 	j.dailyWait = 100 * time.Millisecond
+	j.isDue(t, time.Now())
 	release = restore()
 	src.onCapture = func() { t.Error("a backup was made beside the restore") }
 	if err := j.run(t.Context()); err == nil || !strings.Contains(err.Error(), "restore-job") {
@@ -443,9 +444,9 @@ func TestARunWaitsForARestore(t *testing.T) {
 	}
 
 	// Whoever sits in front of it is told soon. That one did not begin, so there is no
-	// pause after it, and the state of the night stays.
+	// pause after it, and the state of the night stays. The daily one does not wait again.
 	night := readStatus(t, r)
-	j.dailyWait, j.ownerWait = time.Hour, 100*time.Millisecond
+	j.ownerWait = 100 * time.Millisecond
 	j.ask(t, time.Now())
 	if err := j.run(t.Context()); err == nil {
 		t.Fatal("run succeeded")
@@ -458,6 +459,7 @@ func TestARunWaitsForARestore(t *testing.T) {
 	}
 
 	// The wait can be ended too.
+	j.dailyWait = time.Hour
 	ended := make(chan error, 1)
 	go func() { ended <- j.run(t.Context()) }()
 	for j.last().Step != backupwork.StepWaiting {
