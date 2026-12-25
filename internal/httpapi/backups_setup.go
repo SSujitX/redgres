@@ -125,14 +125,14 @@ func (s *Server) handleSetupFile(w http.ResponseWriter, r *http.Request) {
 }
 
 // checkUploadKey answers the request and returns nil unless it has the key. Only a
-// wrong one counts. The page sends the right one with each piece, and another page can
-// make the browser ask without one, but not with one.
+// wrong one counts, and only from a page of the console: another page can make the
+// browser ask without a key, or with one when its own name points to this server.
 func (s *Server) checkUploadKey(w http.ResponseWriter, r *http.Request) *setupFile {
 	if _, byKey := bearerToken(r); byKey {
 		s.writeError(w, r, http.StatusForbidden, CodeConsoleOnly, consoleSetup)
 		return nil
 	}
-	if r.Method != http.MethodGet && !s.originAllowed(r) {
+	if r.Method == http.MethodGet && !s.hostAllowed(r) || r.Method != http.MethodGet && !s.originAllowed(r) {
 		s.writeError(w, r, http.StatusForbidden, CodeCSRFInvalid, originFailedMessage)
 		return nil
 	}

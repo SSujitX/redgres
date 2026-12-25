@@ -58,7 +58,8 @@ func setupHTTP(path string, body any) *http.Request {
 		text = string(raw)
 	}
 	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(text))
-	req.Header.Set("Origin", "http://127.0.0.1:8790")
+	req.Host = "127.0.0.1:8790"
+	req.Header.Set("Origin", "http://"+req.Host)
 	req.Header.Set("Content-Type", "application/json")
 	req.RemoteAddr = "203.0.113.9:4711"
 	return req

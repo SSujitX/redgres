@@ -8,8 +8,10 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -798,6 +800,21 @@ func (s *Server) handleDomainDisconnect(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) originAllowed(r *http.Request) bool {
+	return auth.SameOriginAny(r.Header.Get("Origin"), r.Header.Get("Referer"), s.consoleOrigins(r)...)
+}
+
+// hostAllowed is for reading, where a browser names no origin: it reports whether the
+// request came to an address of the console. A page whose maker points its name to this
+// server is the same origin for the browser, but it keeps that name.
+func (s *Server) hostAllowed(r *http.Request) bool {
+	return slices.ContainsFunc(s.consoleOrigins(r), func(origin string) bool {
+		base, err := url.Parse(origin)
+		return err == nil && base.Host != "" && strings.EqualFold(base.Host, r.Host)
+	})
+}
+
+// consoleOrigins are the addresses under which this browser can have the console.
+func (s *Server) consoleOrigins(r *http.Request) []string {
 	bases := []string{s.liveConfig().BaseURL}
 	if extra := s.configuredConsoleOrigin(r.Context()); extra != "" {
 		bases = append(bases, extra)
@@ -805,7 +822,7 @@ func (s *Server) originAllowed(r *http.Request) bool {
 	if local := localConsoleOrigin(r); local != "" {
 		bases = append(bases, local)
 	}
-	return auth.SameOriginAny(r.Header.Get("Origin"), r.Header.Get("Referer"), bases...)
+	return bases
 }
 
 // localConsoleOrigin is the origin of a browser on this server or behind an SSH
