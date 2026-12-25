@@ -1108,7 +1108,7 @@ func TestLiveRestoreRefusesAndSurvivesTheUnusual(t *testing.T) {
 	})
 	t.Run("an extension that has rows in a dump", func(t *testing.T) {
 		h.extensions()
-		h.sql("shop", `CREATE EXTENSION geo; GRANT INSERT ON spatial_ref_sys TO shop_reporting`)
+		h.sql("shop", `CREATE EXTENSION geo; CREATE EXTENSION topo; GRANT INSERT ON spatial_ref_sys TO shop_reporting`)
 		h.app1("shop", `CREATE TABLE "spatial_ref_sys old" AS SELECT 7 AS i`)
 		check := func(srids string, left ...backupwork.Left) {
 			t.Helper()
@@ -1124,9 +1124,9 @@ func TestLiveRestoreRefusesAndSurvivesTheUnusual(t *testing.T) {
 			k := h.kept()
 			wantRun(t, h.do(request(backupwork.Forget, func(r *backupwork.Request) { r.Kept = k[len(k)-1].ID })), "")
 		}
-		// As with PostGIS: there is an entry for the table, and nothing in it.
+		// As with PostGIS: there are entries for the tables, and nothing in them.
 		check("4326")
-		h.sql("shop", `CREATE EXTENSION topo; INSERT INTO spatial_ref_sys VALUES (990001, 'mine'); INSERT INTO topology.layer (name) VALUES ('roads')`)
+		h.sql("shop", `INSERT INTO spatial_ref_sys VALUES (990001, 'mine'); INSERT INTO topology.layer (name) VALUES ('roads')`)
 		missing := []backupwork.Left{{Kind: "TABLE DATA", Name: "spatial_ref_sys"}, {Kind: "TABLE DATA", Name: "layer in topology"}, {Kind: "SEQUENCE SET", Name: "layer_id_seq in topology"}}
 		check("4326", missing...)
 		// A project that may write there itself gets its rows back.
@@ -1154,7 +1154,8 @@ func (h *liveHost) extensions() {
 		"geo--1.0.sql": "CREATE TABLE spatial_ref_sys (srid int PRIMARY KEY, srtext text);\nINSERT INTO spatial_ref_sys VALUES (4326, 'WGS 84');\nGRANT SELECT ON spatial_ref_sys TO PUBLIC;\nSELECT pg_catalog.pg_extension_config_dump('spatial_ref_sys', 'WHERE srid <> 4326');\n",
 		"topo.control": "default_version = '1.0'\nrelocatable = false\nschema = topology\nrequires = 'geo'\n",
 		"topo--1.0.sql": "CREATE TABLE topology.layer (id serial, name text);\nSELECT pg_catalog.pg_extension_config_dump('topology.layer', '');\n" +
-			"SELECT pg_catalog.pg_extension_config_dump('topology.layer_id_seq', '');\n",
+			"SELECT pg_catalog.pg_extension_config_dump('topology.layer_id_seq', '');\n" +
+			"DO $$ BEGIN EXECUTE format('ALTER DATABASE %I SET search_path = \"$user\", public, topology', current_database()); END $$;\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
 			h.t.Fatal(err)

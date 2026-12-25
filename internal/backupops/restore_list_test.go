@@ -138,6 +138,9 @@ func TestRowsInADumpAreSeen(t *testing.T) {
 		head + "":                         true,
 		"INSERT INTO t VALUES (1);\n":     true,
 		head + strings.Repeat("x", 3<<20): true,
+		"SELECT pg_catalog.setval('topology.layer_id_seq', 1, false);\n\n\n--\n-- end\n--\n": false,
+		"SELECT pg_catalog.setval('topology.layer_id_seq', 1, true);\n":                      true,
+		"SELECT pg_catalog.setval('topology.layer_id_seq', 21, false);\n":                    true,
 	} {
 		for _, size := range []int{1, 7, 4096, len(text)} {
 			if size < 7 && len(text) > 1<<20 {

@@ -200,10 +200,13 @@ func (b *beginning) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// hasRows says no only when it is certain.
+// hasRows says no only when it is certain. A sequence has something when somebody took a
+// number from it.
 func (b *beginning) hasRows() bool {
-	_, rows, found := bytes.Cut(b.data, []byte(" FROM stdin;\n"))
-	return !found || !bytes.HasPrefix(rows, []byte("\\.\n"))
+	if _, rows, found := bytes.Cut(b.data, []byte(" FROM stdin;\n")); found {
+		return !bytes.HasPrefix(rows, []byte("\\.\n"))
+	}
+	return !bytes.Contains(b.data, []byte("', 1, false);\n"))
 }
 
 // refusals reads what pg_restore --verbose says and keeps the numbers of the entries

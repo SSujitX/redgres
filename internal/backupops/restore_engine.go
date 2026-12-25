@@ -186,14 +186,11 @@ func (e *engine) closed(ctx context.Context, a *attempt, dump *os.File, list []e
 	closed = map[int]bool{}
 	for _, entry := range rowsOf(list, tables) {
 		closed[entry.id] = true
-		if entry.kind == "TABLE DATA" {
-			if some, err := e.hasRows(ctx, dump, entry.id); err != nil {
-				return nil, nil, err
-			} else if !some {
-				continue
-			}
+		if some, err := e.hasRows(ctx, dump, entry.id); err != nil {
+			return nil, nil, err
+		} else if some {
+			left = append(left, backupwork.Left{Kind: entry.kind, Name: entry.name()})
 		}
-		left = append(left, backupwork.Left{Kind: entry.kind, Name: entry.name()})
 	}
 	return closed, left, nil
 }
@@ -206,7 +203,7 @@ const closedTablesSQL = `WITH every AS (SELECT c.oid, n.nspname || ' ' || c.reln
 	 shut AS (SELECT name FROM every JOIN pg_extension x ON every.oid = ANY (x.extconfig) WHERE NOT open)
 	SELECT name, true FROM shut UNION ALL SELECT name, false FROM every WHERE EXISTS (SELECT FROM shut WHERE starts_with(every.name, shut.name) AND every.name <> shut.name)`
 
-// hasRows looks into the dump whether an entry brings any row.
+// hasRows looks into the dump whether an entry brings anything.
 func (e *engine) hasRows(ctx context.Context, dump *os.File, id int) (bool, error) {
 	if err := e.write("one", []int{id}); err != nil {
 		return false, err

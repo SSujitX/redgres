@@ -28,8 +28,13 @@ var (
 )
 
 // settings gives the new database the settings of the one that p describes, those for
-// single roles as well when all is set. It returns the ones that were refused.
+// single roles as well when all is set. It returns the ones that were refused. Those that
+// are there already go: extensions such as postgis_topology set search_path when they
+// are made, and code in the dump can do it too.
 func (s *server) settings(ctx context.Context, t temporary, p *piece, owner string, all bool) (left []backupwork.Left, err error) {
+	if err := do(ctx, s.admin, fmt.Sprintf("DELETE FROM pg_db_role_setting WHERE setdatabase = %d", t.OID)); err != nil {
+		return nil, err
+	}
 	if p.live != 0 {
 		// Exactly as they are, and without making SQL from them.
 		_, err := s.admin.Exec(ctx, `INSERT INTO pg_db_role_setting (setdatabase, setrole, setconfig)
@@ -198,12 +203,8 @@ func (s *server) reachable(ctx context.Context, grants []backupwork.Grant) (know
 }
 
 // dress gives the new database what the other one had: settings, rights, comment and
-// how many may connect. Code in the dump could change the settings of its own copy, so
-// they are set again. The mark of a template only comes with the name.
+// how many may connect. The mark of a template only comes with the name.
 func (s *server) dress(ctx context.Context, t temporary, p *piece) (left []backupwork.Left, err error) {
-	if err := do(ctx, s.admin, fmt.Sprintf("DELETE FROM pg_db_role_setting WHERE setdatabase = %d", t.OID)); err != nil {
-		return nil, err
-	}
 	if left, err = s.settings(ctx, t, p, p.Owner, true); err != nil {
 		return left, err
 	}
