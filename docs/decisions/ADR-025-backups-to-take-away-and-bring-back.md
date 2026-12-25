@@ -2,7 +2,7 @@
 
 Status: Accepted
 Date: 2026-12-25
-Changes: [ADR-011](ADR-011-drop-backup-gate.md) (points 8 and 17), [ADR-022](ADR-022-one-command-install.md) (point 21), [ADR-023](ADR-023-saved-passwords-without-a-legacy-app.md) (the vault key in the file, point 5), OPS-004
+Changes: [ADR-011](ADR-011-drop-backup-gate.md) (points 8 and 17), [ADR-022](ADR-022-one-command-install.md) (point 21), [ADR-023](ADR-023-saved-redis-passwords.md) (the vault key in the file, point 5), OPS-004
 
 ## Context
 

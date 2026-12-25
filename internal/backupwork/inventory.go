@@ -1,0 +1,288 @@
+package backupwork
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"slices"
+	"time"
+)
+
+const (
+	InventoryKind = "redgres.inventory"
+	ContentsKind  = "redgres.backup-file"
+
+	maxInventory = 32 << 20
+	maxContents  = 4 << 20
+	// maxText bounds each text in an inventory, maxParts all settings or all rights
+	// of one database together.
+	maxText  = 1024
+	maxParts = 64 << 10
+)
+
+// Inventory is what a server has to know to bring back what is in a backup. It
+// holds the databases that belong to Redgres and names the others.
+type Inventory struct {
+	Kind    string    `json:"kind"`
+	Version int       `json:"version"` // 1
+	MadeAt  time.Time `json:"made_at"`
+	By      By        `json:"by"`
+
+	Server     string `json:"server"`     // host name
+	System     string `json:"system"`     // such as Debian GNU/Linux 13
+	Redgres    string `json:"redgres"`    // version
+	PostgreSQL int    `json:"postgresql"` // server_version_num
+	Redis      string `json:"redis"`      // version, such as 8.2.9
+	// VaultKey is a fingerprint of the key that Vault is encrypted with.
+	VaultKey string `json:"vault_key"`
+
+	Databases []Database  `json:"databases"`
+	Roles     []Role      `json:"roles"`
+	Vault     []Saved     `json:"vault"`
+	RedisData RedisData   `json:"redis_data"`
+	Outside   []Outside   `json:"outside"` // what is not in here, and why
+	Missing   []Forgotten `json:"missing"` // databases without a dump in this backup
+}
+
+// Database is a project database as it was.
+type Database struct {
+	Name     string `json:"name"`
+	File     string `json:"file"` // of the dump, in the backup
+	Owner    string `json:"owner"`
+	Bytes    int64  `json:"bytes"` // on the disk, not of the dump
+	Encoding string `json:"encoding"`
+	Provider string `json:"provider"` // libc, icu or builtin
+	Collate  string `json:"collate"`
+	Ctype    string `json:"ctype"`
+	Locale   string `json:"locale,omitempty"`    // of icu and builtin
+	ICURules string `json:"icu_rules,omitempty"` // of icu
+	// ConnectionLimit is -1 without one.
+	ConnectionLimit int        `json:"connection_limit"`
+	Template        bool       `json:"template,omitempty"`
+	Comment         string     `json:"comment,omitempty"`
+	Settings        []Settings `json:"settings"`
+	Grants          []Grant    `json:"grants"`
+	// Defaults are the rights that new objects of the owner get.
+	Defaults   []DefaultGrant `json:"defaults"`
+	Extensions []Extension    `json:"extensions"`
+	// Tables maps a quoted name, schema and table, to its rows, counted to 100,000 at
+	// most as in the restore test.
+	Tables map[string]int64 `json:"tables"`
+}
+
+// Settings are what ALTER DATABASE and ALTER ROLE IN DATABASE set.
+type Settings struct {
+	Role   string   `json:"role,omitempty"` // empty for all
+	Values []string `json:"values"`         // name=value, as PostgreSQL keeps it
+}
+
+type Grant struct {
+	To        string `json:"to"` // empty for everybody
+	Right     string `json:"right"`
+	Grantable bool   `json:"grantable,omitempty"`
+}
+
+type DefaultGrant struct {
+	Schema string  `json:"schema,omitempty"` // empty for all
+	On     string  `json:"on"`               // TABLES, SEQUENCES, FUNCTIONS, TYPES, SCHEMAS or LARGE OBJECTS
+	Grants []Grant `json:"grants"`
+}
+
+type Extension struct {
+	Name    string `json:"name"`
+	Schema  string `json:"schema"`
+	Version string `json:"version"`
+	// Trusted is what the old server said. The new one decides for itself.
+	Trusted bool `json:"trusted"`
+	// Grants are rights on its objects that differ from what it comes with.
+	Grants []ObjectGrant `json:"grants,omitempty"`
+}
+
+type ObjectGrant struct {
+	Kind string `json:"kind"` // FOREIGN DATA WRAPPER, FUNCTION, TABLE, SEQUENCE, TYPE, SCHEMA, LANGUAGE
+	Name string `json:"name"` // quoted, with schema and arguments where it has some
+	Grant
+}
+
+// Role is a login or group that redgres_admin belongs to. It has no other
+// attributes: one that has more is Outside.
+type Role struct {
+	Name            string    `json:"name"`
+	Login           bool      `json:"login"`
+	Inherit         bool      `json:"inherit"`
+	ConnectionLimit int       `json:"connection_limit"`
+	Verifier        string    `json:"verifier,omitempty"` // SCRAM-SHA-256
+	ValidUntil      time.Time `json:"valid_until,omitzero"`
+	Comment         string    `json:"comment,omitempty"`
+	Settings        []string  `json:"settings,omitempty"`
+	MemberOf        []Member  `json:"member_of,omitempty"` // only of roles in this inventory
+}
+
+type Member struct {
+	Role    string `json:"role"`
+	Inherit bool   `json:"inherit"`
+	Set     bool   `json:"set"`
+}
+
+// Saved is one row of the vault, still encrypted.
+type Saved struct {
+	Kind     string `json:"kind"` // what the vault calls it: a PostgreSQL role or a Redis user
+	Name     string `json:"name"`
+	Password string `json:"sealed"`
+}
+
+type RedisData struct {
+	Keys      int64 `json:"keys"`
+	Users     int   `json:"users"`      // without default
+	UsedBytes int64 `json:"used_bytes"` // in memory
+}
+
+// Outside is a database or a role that somebody made without Redgres.
+type Outside struct {
+	Kind string `json:"kind"` // database or role
+	Name string `json:"name"`
+}
+
+type Forgotten struct {
+	Name   string `json:"name"`
+	Reason string `json:"reason"` // a Reason constant of package backup
+}
+
+// Contents is the first entry of a downloaded file. It names all others, in
+// their order, so that nothing can be missing without being noticed.
+type Contents struct {
+	Kind    string    `json:"kind"`
+	Version int       `json:"version"` // 1
+	Backup  string    `json:"backup"`  // ID
+	MadeAt  time.Time `json:"made_at"` // when the backup was complete
+	Tested  string    `json:"tested"`  // passed, failed or not_tested
+	Files   []File    `json:"files"`
+}
+
+type File struct {
+	Name   string `json:"name"`
+	Bytes  int64  `json:"bytes"`
+	SHA256 string `json:"sha256"`
+	// Database is the name of the database when the file is its dump.
+	Database string `json:"database,omitempty"`
+	// Verified is false for a dump that did not pass its restore test.
+	Verified bool `json:"verified,omitempty"`
+}
+
+var ErrInventory = errors.New("this is not what lies in a backup of Redgres")
+
+// ReadInventory reads and checks an inventory.
+func ReadInventory(r io.Reader) (*Inventory, error) {
+	var in Inventory
+	if err := decode(r, maxInventory, &in); err != nil {
+		return nil, err
+	}
+	if in.Kind != InventoryKind || in.Version != 1 {
+		return nil, ErrInventory
+	}
+	if err := in.check(); err != nil {
+		return nil, err
+	}
+	return &in, nil
+}
+
+// ReadContents reads and checks the first entry of a file.
+func ReadContents(r io.Reader) (*Contents, error) {
+	var c Contents
+	if err := decode(r, maxContents, &c); err != nil {
+		return nil, err
+	}
+	if c.Kind != ContentsKind || c.Version != 1 || !ValidID(c.Backup) || c.MadeAt.IsZero() || len(c.Files) == 0 || len(c.Files) > 1100 {
+		return nil, ErrInventory
+	}
+	seen := map[string]bool{ContentsName: true}
+	for _, f := range c.Files {
+		if !validFile(f.Name) || seen[f.Name] || f.Bytes < 0 || !sha256Hex.MatchString(f.SHA256) || f.Database != "" && !ValidName(f.Database) {
+			return nil, ErrInventory
+		}
+		seen[f.Name] = true
+	}
+	return &c, nil
+}
+
+func decode(r io.Reader, limit int64, dest any) error {
+	raw, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err != nil {
+		return err
+	}
+	if int64(len(raw)) > limit || json.Unmarshal(raw, dest) != nil {
+		return ErrInventory
+	}
+	return nil
+}
+
+func (in *Inventory) check() error {
+	names := map[string]bool{}
+	roles := map[string]bool{}
+	for _, role := range in.Roles {
+		if !ValidName(role.Name) || roles[role.Name] || len(role.Verifier) > maxText || role.Verifier != "" && !verifier.MatchString(role.Verifier) ||
+			len(role.Comment) > maxParts || size(role.Settings) > maxParts {
+			return ErrInventory
+		}
+		roles[role.Name] = true
+	}
+	for _, role := range in.Roles {
+		for _, member := range role.MemberOf {
+			if !roles[member.Role] || member.Role == role.Name {
+				return ErrInventory
+			}
+		}
+	}
+	for _, db := range in.Databases {
+		settings := 0
+		for _, s := range db.Settings {
+			if s.Role != "" && !ValidName(s.Role) {
+				return ErrInventory
+			}
+			settings += size(s.Values)
+		}
+		if !ValidName(db.Name) || names[db.Name] || !roles[db.Owner] || db.Bytes < 0 || !dumpFile.MatchString(db.File) || db.ConnectionLimit < -1 ||
+			!slices.Contains([]string{"libc", "icu", "builtin"}, db.Provider) ||
+			size([]string{db.Encoding, db.Collate, db.Ctype, db.Locale}) > maxText || len(db.ICURules)+len(db.Comment)+settings > maxParts ||
+			!grants(db.Grants, databaseRights) {
+			return ErrInventory
+		}
+		names[db.Name] = true
+		for _, d := range db.Defaults {
+			rights, ok := defaultRights[d.On]
+			if !ok || d.Schema != "" && !ValidName(d.Schema) || !grants(d.Grants, rights) {
+				return ErrInventory
+			}
+		}
+		for _, e := range db.Extensions {
+			if !ValidName(e.Name) || !ValidName(e.Schema) || e.Version == "" || len(e.Version) > maxText || len(e.Grants) > 10000 {
+				return ErrInventory
+			}
+		}
+	}
+	for _, saved := range in.Vault {
+		if saved.Name == "" || len(saved.Name) > maxText || len(saved.Kind) > maxText || len(saved.Password) > 16<<10 {
+			return ErrInventory
+		}
+	}
+	return nil
+}
+
+func size(texts []string) (n int) {
+	for _, text := range texts {
+		n += len(text)
+	}
+	return n
+}
+
+func grants(list []Grant, rights []string) bool {
+	if len(list) > 10000 {
+		return false
+	}
+	for _, g := range list {
+		if g.To != "" && !ValidName(g.To) || !slices.Contains(rights, g.Right) {
+			return false
+		}
+	}
+	return true
+}

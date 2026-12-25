@@ -276,7 +276,7 @@ The audit `metadata` column is **never returned and never selected**. At write t
 
 The cursor is exclusive: a page returns events strictly older than it. A well-formed cursor whose row no longer exists is **not** an error; it returns whatever is older, possibly an empty page. Default `limit` is 50; `limit<=0` or `limit>500` clamps to 50 and the response echoes the effective `limit`. A non-integer `limit` is `400` `validation_error` with `fields.limit`, and a malformed `cursor` is `400` `validation_error` with `fields.cursor`; neither queries, and the submitted cursor value is never echoed back. `actor`, `target`, and `client_ip` are nullable in storage and are emitted as `""` when null. `created_at` is returned verbatim as stored. There is no `total`; `GET /api/v1/storage` tells how many events there are. A storage failure is `503` `dependency_unavailable` with the fixed control-plane storage message and no driver, path, or SQL text.
 
-**GET `/api/v1/backup`** requires a session cookie and the `platform.read` capability, and does not require CSRF. It is read-only: backups are started by `redgres-backup.timer` or on the host, never over HTTP. There are no query parameters. `Cache-Control: no-store`. Other methods are `405` `method_not_allowed`.
+**GET `/api/v1/backup`** requires a session cookie and the `platform.read` capability, and does not require CSRF. It is read-only; what the owner does with backups is under Backups page. There are no query parameters. `Cache-Control: no-store`. Other methods are `405` `method_not_allowed`.
 
 The answer comes from the status file that `redgres backup run` writes. It names the databases that have no good backup. It never contains a path, command, set ID, credential, or tool output. Success `200`:
 
@@ -331,6 +331,120 @@ Every key is always present. Times are RFC 3339 UTC with optional fractional sec
 | `interrupted` | The run never finished, for example after a power loss |
 
 An unreadable or invalid status file is `503` `dependency_unavailable`, copy **Backup status is unavailable**.
+
+### Backups page ([ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md))
+
+Everything here is for the signed-in owner only; an API key gets `403` `console_only`. `GET /api/v1/backup` above stays what keys can read.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/v1/backups` | All that the page shows. `?live=1` from an open page |
+| POST | `/api/v1/backups/run` | Back up now (CSRF, no password) |
+| POST | `/api/v1/backups/stop` | End the backup or the restore under way (CSRF, no password) |
+| POST | `/api/v1/backups/restore` | Restore a database or Redis (CSRF, owner password) |
+| POST | `/api/v1/backups/kept/{id}/exchange` | The kept one and the present one change places (the same) |
+| POST | `/api/v1/backups/kept/{id}/delete` | Delete a kept one (the same, and its name) |
+| POST | `/api/v1/backups/{id}/delete` | Delete a backup (the same) |
+| POST | `/api/v1/backups/{id}/download` | Ask for the file (the same, and the password for the file) |
+| GET | `/api/v1/backups/download/{ticket}` | The file |
+| POST | `/api/v1/backups/file` | Begin to send a file, or go on with it (CSRF) |
+| PUT | `/api/v1/backups/file/{id}` | One piece of it (CSRF) |
+| DELETE | `/api/v1/backups/file/{id}` | Forget it (CSRF) |
+| POST | `/api/v1/backups/file/{id}/open` | Unlock and check it (CSRF, owner password, password of the file) |
+
+**GET backups** answers:
+
+```json
+{
+  "available": true, "problem": "",
+  "keep_days": 7,
+  "backup": {
+    "id": "…", "by": "owner", "running": true, "waiting": false, "step": "databases", "done": 3, "total": 12,
+    "started_at": "2026-12-25T14:05:00Z", "ended_at": null, "failed": "", "backup_id": "", "need_bytes": 0, "free_bytes": 0
+  },
+  "usual_seconds": 360, "wait_seconds": 0,
+  "restore": {
+    "id": "…", "action": "restore", "what": "database", "way": "replace", "database": "storefront", "kept_id": "",
+    "backup_id": "…", "backup_at": "2026-12-25T02:41:00Z", "running": false, "waiting": false, "can_stop": false,
+    "step": "", "done": 0, "total": 0, "started_at": "…", "ended_at": "…",
+    "failed": "", "detail": "", "need_bytes": 0, "free_bytes": 0,
+    "name": "storefront", "kept_name": "storefront_before_20261225", "keys": 0, "new_password": false,
+    "left_out": [ { "kind": "EVENT TRIGGER", "name": "audit_ddl" } ], "left_count": 1, "databases": []
+  },
+  "file": { "id": "…", "name": "redgres-db1-2026-12-25.age", "size_bytes": 1288490188, "received_bytes": 432013312, "state": "sending", "done_bytes": 0, "failed": "", "need_bytes": 0, "free_bytes": 0 },
+  "backups": [ {
+    "id": "…", "made_at": "2026-12-25T02:41:00Z", "by": "timer", "server": "", "until": null,
+    "size_bytes": 1288490188, "file_bytes": 1289000000, "test": "passed", "newest_good": true, "last_of": [],
+    "databases": [ { "name": "storefront", "size_bytes": 838860800, "test": "passed", "restore": "" } ],
+    "missing": [ { "name": "metrics", "reason": "dump_failed" } ],
+    "outside": [ { "kind": "database", "name": "legacy" } ],
+    "redis": { "keys": 48210, "users": 4 }
+  } ],
+  "deleted": [ { "name": "shop_old", "backup_id": "…", "at": "2026-12-22T02:44:00Z", "until": "2027-01-21T02:44:00Z" } ],
+  "kept": [ {
+    "id": "…", "what": "database", "state": "before", "name": "storefront_before_20261225", "of": "storefront",
+    "state_at": "2026-12-25T14:05:00Z", "present_at": "2026-12-25T02:41:00Z", "made_at": "2026-12-25T14:05:00Z", "size_bytes": 838860800, "keys": 0
+  } ],
+  "room": { "free_bytes": 76235669504, "backups_bytes": 9019431321 },
+  "postgres": { "version": "18.7", "ready": true, "needed": "18.7" },
+  "downloaded": { "backup_id": "…", "at": "2026-12-16T09:12:00Z" },
+  "request_id": "…"
+}
+```
+
+Lists are always there and never `null`; an object that does not exist is `null`. Times are RFC 3339 UTC.
+
+- `available` is false when there is nothing to show, and `problem` says why: `app_only` (PostgreSQL and Redis are not on this server), `off` (`REDGRES_BACKUP_CATALOG` is not set) or `job_missing` (the units are not installed; the rest is still filled in, as far as it can be read).
+- `backup` is the last run or the one under way, `null` before the first. `step` is `waiting`, `preparing`, `databases`, `redis`, `records`, `testing`, `copying` or `removing`, and `done` of `total` counts databases. `failed` is a `failure_code` of `GET /backup`, or `not_started`. `need_bytes` and `free_bytes` are set for `disk_full`. `backup_id` is there as soon as the backup is complete. `usual_seconds` is how long the last good run took, 0 when unknown. `wait_seconds` is how long the next one by hand has to wait.
+- `restore` is the last action of the restore job. `action` is `restore`, `exchange` or `delete`. `step` is `waiting`, `checking`, `restoring`, `counting`, `exchanging`, `redis` or `cleaning`. `name` is the database that has the data of the backup, `kept_name` the one that was left beside it. `failed` is one of the codes below. `left_out` names at most 50 things that need more rights than a project has, `left_count` all.
+- `file` is the file that the browser sends or that is being opened: `state` is `sending`, `complete`, `opening` or `failed`. `failed` is `wrong_password`, `not_a_backup`, `damaged`, `no_space`, `newer` (made by a newer form of the file) or `interrupted`. An opened file is a backup in the list and no longer here.
+- `backups` are newest first. `by` is `timer`, `owner`, `file` or empty for one from before 1.5.0. `until` is when one from a file goes. `test` is `passed`, `failed`, `not_tested` or `running`. `file_bytes` is the exact size of the download, or `null` when it cannot be downloaded: from before 1.5.0, or it came from a file. `newest_good` cannot be deleted. `last_of` names deleted databases of which it is the last good backup. In `databases`, `restore` is empty when it can be restored; else it says why not: `not_allowed`, `old_backup` (from before 1.5.0, and the database does not exist any more) or `too_many_kept`. `size_bytes` of a database is its size on the disk, `null` when unknown.
+- `missing` are databases that this backup should hold and does not, `outside` those that somebody made without Redgres.
+- `deleted` are databases that do not exist any more and can come back, each with its newest good backup and until when that is kept.
+- `kept` is what restores left behind. `state` is `before` (what was there until a restore) or `copy` (what came from a backup and is not in use). `state_at` is the time of its content, `present_at` that of the backup from which the present one came, or `null`.
+- `postgres.ready` is false when PostgreSQL is too old to restore safely; `needed` is the version of this major.
+
+| `restore.failed` | Meaning |
+|---|---|
+| `stopped` | The owner ended it. Nothing was changed |
+| `busy` | The backup or an update did not end in time |
+| `no_space` | `need_bytes` and `free_bytes` say how much |
+| `postgres_too_old`, `redis_too_old` | The service has to be updated first |
+| `backup_missing`, `backup_damaged` | The backup, or this part of it, is gone or changed |
+| `not_allowed` | The database was not made with Redgres |
+| `name_taken` | A deleted database should come back, and there is one with this name |
+| `too_many_kept` | Three databases of earlier restores are still there |
+| `extension_missing` | `detail` names the extension that has to be installed first |
+| `dump_refused` | The dump holds something that a project cannot have; `detail` names the kind |
+| `rows_differ` | The restored tables do not have the rows of the backup |
+| `in_use`, `prepared` | The names could not be exchanged; the copy is kept, when it was a restore |
+| `redis_failed`, `redis_memory` | Redis did not take the data, or may not hold as much |
+| `kept_missing` | The kept one is gone |
+| `postgres_unavailable`, `interrupted`, `not_started`, `not_supported`, `invalid_request`, `internal` | As the name says |
+
+**POST run** takes `{}` and answers `202` `{"id":"…","request_id":"…"}`; during the pause `409` `conflict` with `wait_seconds` in `fields`, while a run or a restore is under way `409` `operation_in_progress`. **POST stop** takes `{"id":"…"}` of the run and answers `202`; `409` `conflict` when it is over or cannot be stopped any more.
+
+**POST restore** takes `{"backup_id":"…","what":"database","database":"storefront","way":"beside","owner_password":"…"}`; `way` is `beside`, `replace` or `back` (for a deleted database), and for `"what":"redis"` always `replace`, without `database`. **POST exchange** takes `{"owner_password":"…"}`, **POST kept delete** `{"name_confirmation":"…","owner_password":"…"}`; the name of kept Redis data is `redis`. All three answer `202` `{"id":"…","request_id":"…"}`. What cannot work is refused at once with `409` `conflict` and the code of the table above in `fields.reason`.
+
+**POST backup delete** takes `{"owner_password":"…","last_of":["shop_old"]}` and answers `200`. `last_of` repeats what the list said; when it differs, `409` `conflict` with `fields.reason` `changed`. The newest good one is `409` with `fields.reason` `newest_good`, and any while a backup or restore runs `409` `operation_in_progress`.
+
+**POST download** takes `{"file_password":"…","owner_password":"…"}` and answers `{"ticket":"…","name":"redgres-db1-2026-12-25.age","size_bytes":1289000000,"request_id":"…"}`. The password for the file has 15 to 128 printable ASCII characters without a space at either end, else `400` `validation_error` with `fields.file_password`. On an address that others can read along it is `403` `forbidden` with `fields.reason` `not_encrypted`. The ticket works once, for 60 seconds and in this session. **GET download** answers `application/octet-stream` with an exact `Content-Length` and never ends cleanly when something went wrong. One download at a time; a new ticket lets the older one go. Its end is in the audit log, and a finished one is `downloaded`.
+
+**POST file** takes `{"name":"…","size_bytes":…}` and answers `{"id":"…","received_bytes":0,"piece_bytes":8388608,"request_id":"…"}`. The same name and size as the unfinished one goes on with it; another one replaces it. No room is `409` `conflict` with `fields.reason` `no_space`, `need_bytes` and `free_bytes`. **PUT piece** has the bytes as its body, `application/octet-stream`, at most `piece_bytes`, and `?offset=` must be `received_bytes`, else `409` `conflict` with `received_bytes` in `fields`; it answers `{"received_bytes":…}`. **POST open** takes `{"file_password":"…","owner_password":"…"}` and answers `202`; the rest is in `file`. It is refused on an address that others can read along. A file that waits is removed after a day, an opened one after a week.
+
+`fields` holds texts only, also for numbers. Errors that every route has are not repeated here.
+
+**The first page of a new server** sends the file with the setup link instead of a session. These three are public, closed to API keys, and only there while no owner exists:
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/api/v1/setup/file` | Takes `{"token":"…","name":"…","size_bytes":…}` and answers as POST file, and with `"key":"…"` |
+| PUT | `/api/v1/setup/file` | One piece, as above |
+| GET | `/api/v1/setup/file` | How far it is |
+
+The key is 256 random bits, comes in the header `X-Redgres-Upload` of the other two, and is good for a day, also when the link is over or used up. It allows nothing else. Only its hash is stored. GET answers `{"state":"sending","received_bytes":…,"size_bytes":…,"step":"","done":0,"total":0,"failed":"","databases":[],"request_id":"…"}`; `state` is `sending`, `complete` (root has not typed the password yet), `restoring`, `done` or `failed`. While a restore of everything runs or was cut off, `POST /api/v1/setup` and `/setup/check` answer `409` `operation_in_progress`.
+
+Audit events: `backup.run`, `backup.stop`, `backup.restore`, `backup.exchange`, `backup.kept.delete`, `backup.delete`, `backup.download`, `backup.file.open`, each with its outcome, the ones that a job does when they begin and when they end. A restore of everything writes `backup.restore.everything` into the log of the new server.
 
 ### Change switches ([ADR-015](decisions/ADR-015-data-changes-from-the-console.md))
 
