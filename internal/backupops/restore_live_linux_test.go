@@ -1075,6 +1075,28 @@ func TestLiveRestoreEndsWhenItHasTo(t *testing.T) {
 		h.nothingLeft()
 		wantRun(t, h.lastRun(), backupwork.FailedInterrupted)
 	})
+	t.Run("a second job is started", func(t *testing.T) {
+		h := h.in(t)
+		wrong := make(chan string, 1)
+		h.while(backupwork.StepRestoring, func(id string) {
+			time.Sleep(500 * time.Millisecond)
+			j, err := h.job(slog.New(slog.DiscardHandler))
+			if err == nil {
+				err = j.serve(context.Background())
+			}
+			if !errors.Is(err, errLocked) {
+				wrong <- fmt.Sprintf("the second one says %v", err)
+			} else if run := h.lastRun(); run.ID != id || run.EndedAt != nil {
+				wrong <- fmt.Sprintf("the second one wrote %+v", run)
+			}
+			close(wrong)
+			_ = os.WriteFile(backupwork.StopFile, []byte(id), 0o600)
+		})
+		wantRun(t, h.do(restoreOf(id, "shop", backupwork.Beside)), backupwork.FailedStopped)
+		if said := <-wrong; said != "" {
+			t.Error(said)
+		}
+	})
 	t.Run("somebody does not leave", func(t *testing.T) {
 		// The care of the server works, so the job waits.
 		if err := os.MkdirAll(filepath.Dir(careLock), 0o700); err != nil {

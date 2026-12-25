@@ -100,8 +100,9 @@ func TestOnlySomeThingsMayBeMissing(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if _, _, err := choose(list[4:5], ids(245), nil, "app_shop"); err == nil {
-		t.Error("a restore of nothing was accepted")
+	// A database can have nothing else in it.
+	if use, left, err := choose(list[4:5], ids(245), nil, "app_shop"); err != nil || len(use) != 0 || len(left) != 1 {
+		t.Errorf("restores %v without %v: %v", use, left, err)
 	}
 }
 

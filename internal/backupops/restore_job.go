@@ -114,6 +114,16 @@ func newRestoreJob(cfg config.Config, log *slog.Logger) (*restoreJob, error) {
 }
 
 func (j *restoreJob) serve(ctx context.Context) error {
+	// A second job, started by hand, would take what the first is doing for something left
+	// open. So it does nothing for as long as that one holds the folder.
+	private, err := os.Open(backupwork.PrivateDir)
+	if err != nil {
+		return err
+	}
+	defer private.Close()
+	if err := lockFile(private); err != nil {
+		return fmt.Errorf("be the only restore job: %w", err)
+	}
 	for ctx.Err() == nil {
 		if err := j.recover(ctx); err != nil {
 			return fmt.Errorf("end what the last run left open: %w", err)
