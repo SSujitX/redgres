@@ -252,6 +252,12 @@ It verifies every user before and after, and puts the old configuration and user
    sudo "$(readlink -f /opt/redgres/current)/installer/install.sh" rollback --non-interactive --to VERSION
    ```
 
+   When the release is not there any more, this fetches it first and does the same:
+
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install.sh | sudo bash -s -- --app-only --version VERSION --force
+   ```
+
 4. Verify login, PostgreSQL read-only status, Redis read-only status, and audit.
 5. Do not reverse credentials, PostgreSQL/Redis state, or schema automatically.
 6. Record incident and rollback evidence.
