@@ -127,9 +127,10 @@ test("the way of the file works with the keyboard alone", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { name: "Restore your server" })).toBeFocused();
   await expect(page.getByRole("button", { name: "Choose file" })).toBeVisible();
+  // Waited for before the button is reached: a key is faster than the browser learns of it.
+  const chooser = page.waitForEvent("filechooser");
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Choose file" })).toBeFocused();
-  const chooser = page.waitForEvent("filechooser");
   await page.keyboard.press("Enter");
   await (await chooser).setFiles(backupFile());
 
