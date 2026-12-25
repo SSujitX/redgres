@@ -168,7 +168,14 @@ func TestTheLogOfBeforeStandsBeforeThatOfThisServer(t *testing.T) {
 		{Action: "owner.create", Outcome: "success", RequestID: "first", CreatedAt: longAgo, Metadata: map[string]any{"password": "p"}},
 	}
 	work := stateWork{Path: path, ID: strings.Repeat("a", 32), Event: &stateEvent{Host: "old.example", Meta: map[string]any{"databases": 2, "failed": 0}}}
-	for range 2 { // the second time does nothing
+	const log = "backup.restore.everything old.example, owner.create new, owner.login , owner.create "
+	for _, tc := range []struct{ id, want string }{
+		{"a", log},
+		{"a", log}, // the same order once more does nothing
+		// The server was emptied, and another order brought the same backup.
+		{"b", "backup.restore.everything old.example, " + log},
+	} {
+		work.ID = strings.Repeat(tc.id, 32)
 		if err := work.here(old, &stateSaid{}); err != nil {
 			t.Fatal(err)
 		}
@@ -180,13 +187,29 @@ func TestTheLogOfBeforeStandsBeforeThatOfThisServer(t *testing.T) {
 		for _, e := range page.Events {
 			got = append(got, e.Action+" "+e.Target)
 		}
-		if want := "backup.restore.everything old.example, owner.create new, owner.login , owner.create "; strings.Join(got, ", ") != want {
+		if strings.Join(got, ", ") != tc.want {
 			t.Fatalf("the log is %q", strings.Join(got, ", "))
 		}
 	}
 	var metadata string
 	if err := db.QueryRow(`SELECT group_concat(metadata, ' ') FROM audit_events WHERE request_id IN ('first', 'second')`).Scan(&metadata); err != nil || metadata != `{} {"username":"alice"}` {
 		t.Errorf("metadata: %s, %v", metadata, err)
+	}
+}
+
+// The first restore ended without the log, so an order for the same backup says nothing.
+func TestALogThatDidNotComeTheFirstTimeComesTheSecond(t *testing.T) {
+	path, db := controlState(t, "")
+	old := []audit.Event{{Action: "owner.login", Outcome: "success", RequestID: "old", CreatedAt: longAgo}}
+	for i, events := range [][]audit.Event{nil, old} {
+		work := stateWork{Path: path, ID: strings.Repeat(string(rune('a'+i)), 32), Event: &stateEvent{Meta: map[string]any{"backup": strings.Repeat("c", 32)}}}
+		if err := work.here(events, &stateSaid{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var came int
+	if err := db.QueryRow(`SELECT count(*) FROM audit_events WHERE request_id = 'old'`).Scan(&came); err != nil || came != 1 {
+		t.Errorf("the log came %d times, %v", came, err)
 	}
 }
 

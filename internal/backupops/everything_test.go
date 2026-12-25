@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -121,6 +122,26 @@ func TestSomethingCameBackWhenItCanBeSeenOnTheServer(t *testing.T) {
 		if got := one.e.brought(); got != one.want {
 			t.Errorf("%+v: %t", one.e, got)
 		}
+	}
+}
+
+// The console may not hear of the end at once, because the disk is full. Each try to tell
+// it is about the same end.
+func TestTheEndIsCountedOnce(t *testing.T) {
+	if _, err := os.Lstat(backupwork.Dir); err == nil {
+		t.Skip("there are backups of this server")
+	}
+	over := time.Now().UTC()
+	e := &everything{Order: backupwork.Order{ID: "a", Only: []string{"crm"}}, Whole: true, Stage: len(laterDatabases), Moved: backupwork.Moved{LeftCount: 63},
+		Run: backupwork.RestoreRun{EndedAt: &over, LeftCount: 60, Databases: []backupwork.Outcome{{Name: "crm"}}}}
+	j := &restoreJob{log: slog.New(slog.DiscardHandler)}
+	for range 3 {
+		if err := j.goOn(t.Context(), e); err == nil {
+			t.Fatal("it was written")
+		}
+	}
+	if e.Moved.LeftCount != 63 || !e.Run.EndedAt.Equal(over) {
+		t.Errorf("%d things are left out, and it ended at %v", e.Moved.LeftCount, e.Run.EndedAt)
 	}
 }
 

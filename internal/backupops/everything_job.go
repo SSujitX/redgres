@@ -195,6 +195,9 @@ func (j *restoreJob) everything(ctx context.Context) error {
 // goOn brings one restore of everything to its end, or as far as it gets. What is only
 // a matter of time is an error, and so is what could not be taken back.
 func (j *restoreJob) goOn(service context.Context, e *everything) error {
+	if !e.open() { // the end is in the record, and only the console does not know it
+		return j.closeOrder(e)
+	}
 	j.run = e.Run
 	j.run.BootID = j.boot
 	j.at(backupwork.StepWaiting, 0, 0)

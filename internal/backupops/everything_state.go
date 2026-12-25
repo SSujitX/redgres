@@ -238,8 +238,20 @@ func (w *stateWork) record(db *sql.DB, events []audit.Event) error {
 	if err := tx.QueryRow(`SELECT count(*) > 1 FROM audit_events WHERE request_id = ? AND action = ?`, w.ID, restoreEvent).Scan(&known); err != nil || known {
 		return err
 	}
-	if err := audit.ImportTx(tx, events); err != nil {
-		return err
+	// The same backup can come as a whole once more, after the server was emptied. Its log
+	// is here then when the newest event of that is: an order alone does not say that it
+	// brought the log.
+	if len(events) > 0 {
+		newest := events[0]
+		if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM audit_events WHERE request_id = ? AND action = ? AND outcome = ? AND created_at = ?)`,
+			newest.RequestID, newest.Action, newest.Outcome, newest.CreatedAt.UTC().Format(time.RFC3339Nano)).Scan(&known); err != nil {
+			return err
+		}
+	}
+	if !known {
+		if err := audit.ImportTx(tx, events); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }

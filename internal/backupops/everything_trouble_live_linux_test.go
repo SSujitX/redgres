@@ -252,6 +252,10 @@ func TestLiveNewServerAddsItsFirstDatabaseLater(t *testing.T) {
 	if outcomeOf(run, oddName) != " " {
 		t.Fatalf("the run says %s", asText(run))
 	}
+	events := eventsOf(t, liveState)
+	if first := len(events) - len(n.old.Events); first < 0 || !slices.Equal(events[first:], n.old.Events) || slices.ContainsFunc(events[:first], func(e string) bool { return slices.Contains(n.old.Events, e) }) {
+		t.Errorf("the log of the old server is not here once, but as %q", events)
+	}
 }
 
 func TestLiveNewServerNamesWhatTheOldOneCouldNotSave(t *testing.T) {
