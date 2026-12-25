@@ -5,6 +5,7 @@
  * session/status/audit mocked and the authenticated shell rendered.
  */
 import { test as base, expect, type Locator, type Page, type Route } from "@playwright/test";
+import { noBackups } from "./backups-data";
 import { calmHistory, calmStats, quietState } from "./server-data";
 
 // ---------------------------------------------------------------------------
@@ -302,6 +303,7 @@ async function interceptShellAPIs(page: Page) {
 
   // Backups: none, as on an install of the application alone
   await page.route("**/api/v1/backup", (route) => jsonRoute(route, "GET", { configured: false }));
+  await page.route(/\/api\/v1\/backups(\?.*)?$/, (route) => jsonRoute(route, "GET", { ...noBackups, available: false, problem: "app_only" }));
 
   // Disk space, logs and audit log
   await page.route("**/api/v1/storage", (route) => jsonRoute(route, "GET", STORAGE_BODY));

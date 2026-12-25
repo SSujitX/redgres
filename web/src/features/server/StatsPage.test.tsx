@@ -23,10 +23,12 @@ let history: object;
 let care: object;
 let sent: { url: string; body: unknown }[];
 let away: boolean;
+let storage: object | null;
 let refuse: (() => Response) | null;
 const onNavigate = vi.fn();
 const onOpenUpdates = vi.fn();
 const onSelectArticle = vi.fn();
+const onOpenSettings = vi.fn();
 
 beforeEach(() => {
   vi.useFakeTimers({ now: serverNow });
@@ -35,6 +37,7 @@ beforeEach(() => {
   care = { available: true, state: waitingState, run: null };
   sent = [];
   away = false;
+  storage = { logs: { limit_mb: 1024 } };
   refuse = null;
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     if (away) {
@@ -53,6 +56,9 @@ beforeEach(() => {
     if (url.includes("/server/care")) {
       return Response.json(care);
     }
+    if (url.endsWith("/api/v1/storage")) {
+      return storage ? Response.json(storage) : new Response("", { status: 503 });
+    }
     return Response.json(String(input).endsWith("/history") ? history : { ...stats, at: new Date().toISOString() });
   });
 });
@@ -62,7 +68,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-const page = () => <StatsPage csrf="csrf" onNavigate={onNavigate} onOpenUpdates={onOpenUpdates} onSelectArticle={onSelectArticle} />;
+const page = () => <StatsPage csrf="csrf" onNavigate={onNavigate} onOpenUpdates={onOpenUpdates} onSelectArticle={onSelectArticle} onOpenSettings={onOpenSettings} />;
 const settle = (time = 0) => act(() => vi.advanceTimersByTimeAsync(time));
 async function open() {
   const view = render(page());
@@ -70,6 +76,22 @@ async function open() {
   return view;
 }
 const row = (name: string | RegExp) => screen.getByRole("rowheader", { name }).closest("tr") as HTMLElement;
+
+it("says what the logs may take of the disk, and leads to that limit", async () => {
+  await open();
+  const disks = screen.getByRole("heading", { name: "Disk space" }).closest("section") as HTMLElement;
+  expect(disks).toHaveTextContent(/Server logs may take up to 1\sGB of it\./);
+  fireEvent.click(within(disks).getByRole("button", { name: "Change the limit" }));
+  expect(onOpenSettings).toHaveBeenCalledExactlyOnceWith("records");
+});
+
+it("says nothing about the logs when their limit is not known", async () => {
+  storage = null;
+  await open();
+  expect(screen.getByRole("heading", { name: "Disk space" })).toBeInTheDocument();
+  expect(screen.queryByText(/Server logs may take/)).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
 
 it("says how the server is doing before anything else, and what uses it", async () => {
   await open();

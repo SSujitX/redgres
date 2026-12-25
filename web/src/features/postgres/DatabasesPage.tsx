@@ -25,7 +25,11 @@ import LoadProblem from "../../components/LoadProblem";
 import NameText from "../../components/NameText";
 import UrlReachNote from "../../components/UrlReachNote";
 import { useInspectorFocus } from "../../components/useInspectorFocus";
-import type { SettingsPart } from "../../nav";
+import type { SectionId, SettingsPart, UpdatesPart } from "../../nav";
+import { keptWords, takenToday } from "../backups/backupText";
+import { dropRefusal } from "../backups/dropRefusal";
+import RestoreDialog, { type RestoreStart } from "../backups/RestoreDialog";
+import { useBackupsBeside } from "../backups/useBackupsBeside";
 import CredentialTicket, { type ShownCredential } from "../redis/CredentialTicket";
 import { useChangeSwitches } from "../data/useChangeSwitches";
 import CreateDatabaseForm from "./CreateDatabaseForm";
@@ -145,6 +149,9 @@ type DatabasesPageProps = {
   /** Which database is open now, for the way back. */
   onOpened?: (name: string | null) => void;
   onOpenSettings?: (part: SettingsPart) => void;
+  onOpenUpdates?: (part: UpdatesPart) => void;
+  onNavigate?: (id: SectionId) => void;
+  onSelectArticle?: (id: string, place?: string) => void;
 };
 
 export default function DatabasesPage({
@@ -155,6 +162,9 @@ export default function DatabasesPage({
   onCreateIntentConsumed,
   onOpened,
   onOpenSettings = () => {},
+  onOpenUpdates = () => {},
+  onNavigate = () => {},
+  onSelectArticle = () => {},
 }: DatabasesPageProps) {
   const [items, setItems] = useState<DatabaseListItem[] | null>(null);
   const [truncated, setTruncated] = useState(false);
@@ -203,6 +213,12 @@ export default function DatabasesPage({
   const [dropPassword, setDropPassword] = useState("");
   const [dropError, setDropError] = useState("");
   const [dropping, setDropping] = useState(false);
+  /** Why the backup of the database forbids to delete it. */
+  const [dropRefused, setDropRefused] = useState("");
+  const [haveFile, setHaveFile] = useState(false);
+  const { backups, read: readBackups } = useBackupsBeside();
+  /** What the dialog for a restore starts with. */
+  const [restoreFrom, setRestoreFrom] = useState<RestoreStart | null>(null);
   const selectionAbort = useRef<AbortController | null>(null);
   /** Grows when every table was emptied, so that the tables and rows load again. */
   const [dataVersion, setDataVersion] = useState(0);
@@ -301,11 +317,17 @@ export default function DatabasesPage({
   }
 
   function clearDropSecrets() {
+    closeDrop();
+    setDropError("");
+    setDropping(false);
+  }
+
+  function closeDrop() {
     setDropOpen(false);
     setDropConfirmation("");
     setDropPassword("");
-    setDropError("");
-    setDropping(false);
+    setDropRefused("");
+    setHaveFile(false);
   }
 
   function clearTicket() {
@@ -969,17 +991,21 @@ export default function DatabasesPage({
     dropAbort.current = controller;
     setDropping(true);
     setDropError("");
+    setDropRefused("");
     try {
-      const result = await dropPostgresDatabase(db, databaseConfirmation, ownerPassword, csrf, {
+      const result = await dropPostgresDatabase(db, databaseConfirmation, ownerPassword, haveFile, csrf, {
         signal: controller.signal,
       });
       if (controller.signal.aborted) {
         return;
       }
+      const refusal = result.status === 200 ? "" : dropRefusal(result.body.error?.message ?? "");
+      if (refusal) {
+        setDropRefused(refusal);
+        return;
+      }
       if (result.status === 401) {
-        setDropOpen(false);
-        setDropConfirmation("");
-        setDropPassword("");
+        closeDrop();
         setDropError(sessionExpired);
         clearTicket();
         return;
@@ -1002,29 +1028,25 @@ export default function DatabasesPage({
         return;
       }
       if (result.status === 404) {
-        setDropOpen(false);
-        setDropConfirmation("");
-        setDropPassword("");
+        closeDrop();
         setDropError(gone);
         return;
       }
       if (result.status === 503) {
-        setDropOpen(false);
-        setDropConfirmation("");
-        setDropPassword("");
+        closeDrop();
         setDropError(errorMessage(result.body, noAnswer));
         // The database can be gone although its user could not be removed.
         refreshList();
         return;
       }
       if (result.status === 200) {
-        setDropOpen(false);
-        setDropConfirmation("");
-        setDropPassword("");
+        closeDrop();
         setDropError("");
         returnToRow("");
         clearSelection();
         refreshList();
+        // It can come back from its last backup.
+        readBackups();
         return;
       }
       setDropError(errorMessage(result.body, noAnswer));
@@ -1049,6 +1071,11 @@ export default function DatabasesPage({
   const showDuplicate = !loadingDetails && rotationEligible(details);
   const showTruncate = !loadingDetails && details !== null;
   const showDrop = !loadingDetails && details !== null;
+  /** The name of what a restore left behind says where it came from, but not that no application uses it. */
+  const keptAs = new Map((backups?.kept ?? []).map((one) => [one.name, keptWords(one)]));
+  const showRestore = !loadingDetails && details !== null && backups?.problem === "" && !keptAs.has(selected ?? "");
+  const fileAt = backups ? takenToday(backups) : "";
+  const deleted = backups?.problem === "" ? backups.deleted : [];
   const connectionCopyDisabled = !showReveal || rotating || creating || duplicating || truncating || dropping;
   const mutationBusy = creating || revealing || rotating || duplicating || truncating || dropping || ticket !== null;
   const createDisabled = mutationBusy || items === null || listError !== "";
@@ -1071,6 +1098,14 @@ export default function DatabasesPage({
         proceed();
       }),
     );
+  }
+
+  function askToRestore(start: RestoreStart, opener: HTMLElement) {
+    confirmLeave(() => {
+      openerRef.current = opener;
+      setRestoreFrom(start);
+      readBackups();
+    });
   }
 
   // One sentence and one button for the open database, whatever part of it did not load.
@@ -1219,18 +1254,34 @@ export default function DatabasesPage({
           error={dropError}
           submitting={dropping}
           returnFocusRef={openerRef}
+          fileAt={fileAt}
+          haveFile={haveFile}
+          refusal={dropRefused}
+          onHaveFileChange={setHaveFile}
+          onOpenBackups={() => onNavigate("backups")}
           onConfirmationChange={setDropConfirmation}
           onPasswordChange={setDropPassword}
           onCancel={() => {
             if (dropping) {
               return;
             }
-            setDropOpen(false);
+            closeDrop();
             setDropError("");
-            setDropConfirmation("");
-            setDropPassword("");
           }}
           onConfirm={() => void handleDrop()}
+        />
+      ) : null}
+      {restoreFrom && backups ? (
+        <RestoreDialog
+          now={backups}
+          start={restoreFrom}
+          csrf={csrf}
+          go={{ onNavigate, onOpenUpdates, onSelectArticle, onSelectDatabase: openDetails }}
+          returnFocusRef={openerRef}
+          // That page shows how it goes on.
+          onStarted={() => onNavigate("backups")}
+          onOutdated={readBackups}
+          onCancel={() => setRestoreFrom(null)}
         />
       ) : null}
       {selected ? (
@@ -1249,6 +1300,7 @@ export default function DatabasesPage({
               <p className="muted-copy open-about meta-line" role={loadingDetails ? "status" : undefined}>
                 {details ? (
                   <>
+                    {keptAs.has(selected) ? <span>{keptAs.get(selected)}</span> : null}
                     {details.size ? <span>{formatPostgresSize(details.size)}</span> : null}
                     {details.connection_count == null ? null : (
                       <span>
@@ -1261,7 +1313,7 @@ export default function DatabasesPage({
                 ) : null}
               </p>
             </div>
-            {showReveal || showRotate || showDuplicate ? (
+            {showReveal || showRotate || showDuplicate || showRestore ? (
               <div className="form-actions">
                 {showReveal ? (
                   <button
@@ -1309,6 +1361,12 @@ export default function DatabasesPage({
                   >
                     <Icon name="duplicate" size={16} />
                     Duplicate
+                  </button>
+                ) : null}
+                {showRestore ? (
+                  <button type="button" className="text-button" disabled={mutationBusy} onClick={(event) => askToRestore({ database: selected }, event.currentTarget)}>
+                    <Icon name="history" size={16} />
+                    Restore from a backup
                   </button>
                 ) : null}
               </div>
@@ -1384,7 +1442,7 @@ export default function DatabasesPage({
                         {showDrop ? (
                           <DangerRow
                             title="Delete this database"
-                            text="The database and all its data are gone. Needs a backup from the last 24 hours that passed its restore test and was copied off this server."
+                            text="The database and all its data are gone. Needs a backup from the last 24 hours that passed its restore test, and a copy of it outside this server. A download counts."
                             label="Delete database"
                             allowed={permissions.state("postgres_drop") !== "server-off"}
                             disabled={dropDisabled}
@@ -1392,6 +1450,7 @@ export default function DatabasesPage({
                               askToDestroy("postgres_drop", opener, () => {
                                 setDropError("");
                                 setDropOpen(true);
+                                readBackups();
                               })
                             }
                           />
@@ -1441,11 +1500,22 @@ export default function DatabasesPage({
                   <span className="browse-number">Open connections</span>
                 </div>
                 <ul className="browse-list" aria-label="Databases">
-                  {items.map((item) => (item.name ? <DatabaseRow key={item.name} item={item} onOpen={openDetails} /> : null))}
+                  {items.map((item) => (item.name ? <DatabaseRow key={item.name} item={item} kept={keptAs.get(item.name)} onOpen={openDetails} /> : null))}
                 </ul>
               </>
             )}
             {truncated && items ? <p className="form-warning">Only the first 500 databases are listed.</p> : null}
+            {items && deleted.length > 0 ? (
+              <p className="browse-below">
+                <button
+                  type="button"
+                  className="link-button"
+                  onClick={(event) => askToRestore(deleted.length === 1 ? { database: deleted[0].name } : {}, event.currentTarget)}
+                >
+                  Deleted one by mistake?
+                </button>
+              </p>
+            ) : null}
           </div>
         </>
       )}
@@ -1453,13 +1523,23 @@ export default function DatabasesPage({
   );
 }
 
-function DatabaseRow({ item, onOpen }: { item: DatabaseListItem; onOpen: (name: string) => void }) {
+type DatabaseRowProps = {
+  item: DatabaseListItem;
+  /** For what a restore left behind: where it came from. */
+  kept: string | undefined;
+  onOpen: (name: string) => void;
+};
+
+function DatabaseRow({ item, kept, onOpen }: DatabaseRowProps) {
   const name = item.name ?? "";
   return (
     <li>
       <button type="button" className="browse-row" data-row={name} onClick={() => onOpen(name)}>
-        <span className="browse-row-name identifier">
-          <NameText value={name} />
+        <span className="browse-row-name">
+          <span className="identifier">
+            <NameText value={name} />
+          </span>
+          {kept ? <span className="browse-row-kept"> {kept}</span> : null}
         </span>{" "}
         <span className="browse-row-about">
           <span className="identifier">

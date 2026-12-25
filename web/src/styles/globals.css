@@ -11,9 +11,9 @@
 @import "./postgres.css";
 @import "./redis.css";
 @import "./audit.css";
-@import "./system.css";
 @import "./settings.css";
 @import "./server.css";
+@import "./backups.css";
 @import "./domain.css";
 @import "./logs.css";
 @import "./terminal.css";

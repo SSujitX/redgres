@@ -380,6 +380,8 @@ export async function dropPostgresDatabase(
   name: string,
   databaseConfirmation: string,
   ownerPassword: string,
+  /** The owner says that the downloaded backup is on his computer. */
+  haveFile: boolean,
   csrf: string,
   init: RequestInit = {},
 ) {
@@ -392,6 +394,7 @@ export async function dropPostgresDatabase(
       body: JSON.stringify({
         database_confirmation: databaseConfirmation,
         owner_password: ownerPassword,
+        ...(haveFile ? { have_file: true } : {}),
       }),
     },
   );

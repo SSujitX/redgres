@@ -1,0 +1,581 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import {
+  backup,
+  backupRun,
+  backups,
+  backupsNow,
+  calmBackups,
+  databaseList,
+  keptCopy,
+  keptDatabase,
+  keptRedis,
+  nightRun,
+  noBackups,
+  restored,
+  restoreRun,
+} from "../../../e2e/backups-data";
+import BackupsPage from "./BackupsPage";
+import { fileSender } from "./fileSender";
+
+type Sent = { method: string; path: string; body: Record<string, unknown> | null; csrf: string | null };
+let body: Record<string, unknown>;
+let away: boolean;
+let answer: (sent: Sent) => Response;
+let sent: Sent[];
+let asked: string[];
+let offHost: object;
+let audit: { id: number; action: string; outcome: string }[];
+let connection: { protocol: string; hostname: string };
+const id = "7".repeat(32);
+const go = { onNavigate: vi.fn(), onOpenUpdates: vi.fn(), onSelectArticle: vi.fn(), onSelectDatabase: vi.fn() };
+const ago = (minutes: number) => new Date(Date.parse(backupsNow) - minutes * 60_000).toISOString();
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: new Date(backupsNow), shouldAdvanceTime: false });
+  body = structuredClone(calmBackups);
+  away = false;
+  sent = [];
+  asked = [];
+  offHost = {};
+  audit = [{ id: 7, action: "owner.login", outcome: "success" }];
+  connection = { protocol: "https:", hostname: "console.example.com" };
+  answer = () => Response.json({ id }, { status: 202 });
+  vi.stubGlobal("location", { ...window.location, ...connection });
+  vi.stubGlobal("scrollTo", vi.fn());
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (away) {
+      throw new TypeError("Failed to fetch");
+    }
+    if (url.includes("/api/v1/audit")) {
+      asked.push(url.split("/api/v1/")[1]);
+      return Response.json({ events: audit });
+    }
+    if (url.endsWith("/api/v1/backup")) {
+      return Response.json({ configured: true, off_host: offHost });
+    }
+    if (url.endsWith("/api/v1/postgres/databases")) {
+      return Response.json({ databases: databaseList, truncated: false });
+    }
+    const path = url.split("/api/v1/backups")[1];
+    if (init?.method && init.method !== "GET") {
+      const one = { method: init.method, path, body: typeof init.body === "string" ? JSON.parse(init.body) : null, csrf: new Headers(init.headers).get("X-CSRF-Token") };
+      sent.push(one);
+      return answer(one);
+    }
+    asked.push(`backups${path}`);
+    return Response.json(body);
+  });
+});
+afterEach(() => {
+  fileSender.forget();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+const settle = (time = 0) => act(() => vi.advanceTimersByTimeAsync(time));
+async function open() {
+  const view = render(<BackupsPage csrf="csrf" {...go} />);
+  await settle();
+  await settle();
+  return view;
+}
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const press = (name: string | RegExp) => fireEvent.click(button(name));
+const dialog = () => screen.getByRole("dialog");
+const text = (node: HTMLElement) => (node.textContent ?? "").replaceAll("\u00a0", " ");
+const type = (label: string | RegExp, value: string) => fireEvent.change(within(dialog()).getByLabelText(label), { target: { value } });
+const choose = (label: string, value: string) => fireEvent.change(within(dialog()).getByLabelText(label), { target: { value } });
+async function confirm(name: string) {
+  fireEvent.click(within(dialog()).getByRole("button", { name }));
+  await settle();
+}
+const refusal = (error: object, status = 409) => () => Response.json({ error }, { status });
+const fact = (name: string) => text(screen.getByText(name, { selector: "dt" }).parentElement as HTMLElement);
+
+/* ---------------------------------------------------------- What it shows */
+
+it("answers the three questions, and lists every backup with what can be done", async () => {
+  await open();
+  expect(fact("Last backup")).toBe("Last backupToday, 02:41 UTC12 databases and Redis, 1.2 GB");
+  expect(fact("Restore test")).toContain("Passed");
+  expect(fact("Copy outside this server")).toBe("Copy outside this serverDownloaded 9 days agoDownload the newest");
+  const rows = within(screen.getByRole("list", { name: "Backups on this server" })).getAllByRole("listitem");
+  expect(rows).toHaveLength(7);
+  expect(text(rows[2])).toContain("Failed for 1 database");
+  // One from a file is here already, and one from before 1.5.0 has no file.
+  expect(within(rows[5]).queryByRole("button", { name: /Download/ })).toBeNull();
+  expect(within(rows[6]).queryByRole("button", { name: /Download/ })).toBeNull();
+  expect(text(rows[6])).toContain("Made before 1.5.0, single databases only");
+  expect(screen.getByText(/7 backups take/)).toHaveTextContent("7 backups take 8.4 GB, and 71 GB are free. One of each of the last 7 days stays");
+  expect(screen.getByText("Not in a backup: files that your applications keep on this server.")).toBeInTheDocument();
+  expect(screen.queryByText(/age-|set\b|artifact|inventory/)).toBeNull();
+  // Nothing runs, so the page asks once.
+  await settle(60_000);
+  expect(asked.filter((path) => path.startsWith("backups"))).toEqual(["backups"]);
+});
+
+it("says on a new server when the first one comes", async () => {
+  body = noBackups;
+  await open();
+  expect(fact("Last backup")).toContain("None yetThe first one runs tonight");
+  expect(screen.getByText("There is no backup yet. The first one runs tonight, or make one now.")).toBeInTheDocument();
+  expect(button("Open a file")).toBeInTheDocument();
+});
+
+it("says where the databases are when only the application is here", async () => {
+  body = { ...noBackups, available: false, problem: "app_only" };
+  await open();
+  expect(screen.getByRole("status")).toHaveTextContent("Its databases are elsewhere, so back them up there.");
+  expect(screen.queryByRole("button")).toBeNull();
+});
+
+it.each([
+  ["off", "Backups are not set up on this server"],
+  ["job_missing", "The helper for backups is missing on this server."],
+])("gives the command that repairs it when the problem is %s", async (problem, words) => {
+  body = { ...calmBackups, available: false, problem };
+  await open();
+  expect(document.body).toHaveTextContent(words);
+  expect(document.body).toHaveTextContent("sudo bash -s -- --repair");
+  expect(screen.queryByRole("button", { name: "Back up now" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Restore/ })).toBeNull();
+  // What is there can still be taken away.
+  expect(screen.queryAllByRole("button", { name: /^Download the backup/ }).length > 0).toBe(problem === "job_missing");
+});
+
+it("does not say that there is no copy elsewhere when the owner has his own command", async () => {
+  body.downloaded = null;
+  offHost = { configured: true, completed: true, copied_at: "2026-12-25T02:44:00Z" };
+  await open();
+  expect(fact("Copy outside this server")).toContain("Copied 11 hours ago");
+});
+
+it("shows one warning with its way out", async () => {
+  body.postgres = { version: "18.6", ready: false, needed: "18.7" };
+  await open();
+  expect(screen.getByText(/PostgreSQL 18.6 cannot restore safely/)).toBeInTheDocument();
+  press("Updates and clean-up");
+  expect(go.onNavigate).toHaveBeenCalledWith("updates");
+});
+
+it("keeps asking when there is no answer at first", async () => {
+  away = true;
+  await open();
+  expect(screen.getByRole("alert")).toHaveTextContent("The server does not answer. This page keeps asking.");
+  away = false;
+  await settle(2_000);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(fact("Last backup")).toContain("Today");
+});
+
+/* ------------------------------------------------------------ Back up now */
+
+it("backs up at once, shows it before the server speaks, and says how it ended", async () => {
+  await open();
+  press("Back up now");
+  await settle();
+  expect(sent).toEqual([{ method: "POST", path: "/run", body: {}, csrf: "csrf" }]);
+  const now = () => screen.getByRole("region", { name: "What the server does now" });
+  expect(now()).toHaveTextContent("Backing up");
+  expect(within(now()).getByRole("status")).toHaveTextContent("The server begins within some seconds.");
+  expect(button("Back up now")).toHaveAttribute("aria-disabled", "true");
+
+  body.backup = { ...backupRun, id };
+  await settle(500);
+  expect(within(now()).getByRole("status")).toHaveTextContent("Saving the databases, 3 of 12.");
+  expect(now()).toHaveTextContent("Your applications go on. You can close this page. The last one took 6 minutes.");
+  // The time is for the eyes only, and nothing pretends to know how much is left.
+  expect(within(now()).getByText("1:24")).toHaveAttribute("aria-hidden", "true");
+  expect(now().textContent).not.toContain("%");
+  expect(asked.at(-1)).toBe("backups?live=1");
+
+  body.backup = { ...nightRun, id, by: "owner", started_at: ago(6), ended_at: ago(0) };
+  await settle(2_000);
+  expect(screen.getByText("The backup is done and passed its test.")).toBeInTheDocument();
+  press("Download it");
+  expect(dialog()).toHaveAccessibleName("Download this backup?");
+});
+
+it("tells when the next one can begin, without a question to the server", async () => {
+  body.wait_seconds = 240;
+  body.backup = { ...nightRun, by: "owner", started_at: ago(12), ended_at: ago(6) };
+  await open();
+  press("Back up now");
+  await settle();
+  expect(sent).toHaveLength(0);
+  expect(text(screen.getAllByRole("status")[0])).toBe("You made one 6 minutes ago. The next one can begin at 14:15 UTC.");
+});
+
+it("stops a backup, and says that nothing is left of it", async () => {
+  body.backup = backupRun;
+  await open();
+  press("Stop the backup");
+  await settle();
+  expect(sent[0]).toMatchObject({ path: "/stop", body: { id: backupRun.id } });
+  body.backup = { ...backupRun, running: false, ended_at: ago(0), failed: "cancelled" };
+  await settle(2_000);
+  expect(screen.getByText("The backup was stopped. Nothing was kept of it.")).toBeInTheDocument();
+});
+
+it("survives a silent server while a backup runs", async () => {
+  body.backup = backupRun;
+  await open();
+  away = true;
+  await settle(4_000);
+  expect(screen.getByText(/Saving the databases/)).toBeInTheDocument();
+  await settle(8_000);
+  expect(screen.getByText(/The server does not answer right now/)).toBeInTheDocument();
+  away = false;
+  await settle(4_000);
+  expect(screen.getByText(/Saving the databases/)).toBeInTheDocument();
+});
+
+it("offers what helps when the disk is full, and tells an old failure as a warning", async () => {
+  const failed = { ...nightRun, failed: "disk_full", backup_id: "", need_bytes: 9 * 1024 ** 3, free_bytes: 4 * 1024 ** 3 };
+  body.backup = failed;
+  await open();
+  expect(text(screen.getByText(/The last backup did not work/))).toContain("The disk is full: 9 GB are needed, 4 GB are free. The older ones are still there.");
+  press("Make room");
+  expect(go.onOpenUpdates).toHaveBeenCalledWith("clean");
+});
+
+it("tells the result as news for ten minutes, and then no more", async () => {
+  body.backup = { ...nightRun, ended_at: ago(9) };
+  const { unmount } = await open();
+  expect(screen.getByText("The backup is done and passed its test.")).toBeInTheDocument();
+  unmount();
+  body.backup = { ...nightRun, ended_at: ago(11) };
+  await open();
+  expect(screen.queryByText("The backup is done and passed its test.")).toBeNull();
+});
+
+/* ---------------------------------------------------------------- Restore */
+
+it("restores beside the present database first, under the name that it says", async () => {
+  await open();
+  press("Restore from the backup of today, 02:41 UTC");
+  await settle();
+  expect(within(dialog()).getByRole("button", { name: "Make the copy" })).toBeDisabled();
+  choose("What", "database storefront");
+  expect(within(dialog()).getByRole("radio", { name: "Beside the present database" })).toBeChecked();
+  expect(dialog()).toHaveTextContent("Makes a copy named storefront_from_20261225. Your application goes on.");
+  type("Your Redgres password", "owner pw");
+  await confirm("Make the copy");
+  expect(sent).toEqual([
+    { method: "POST", path: "/restore", csrf: "csrf", body: { backup_id: backups[0].id, what: "database", database: "storefront", way: "beside", owner_password: "owner pw" } },
+  ]);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByRole("region", { name: "What the server does now" })).toHaveTextContent("Restoring storefront");
+  expect(button(/Restore from the backup of today/)).toHaveAttribute("aria-disabled", "true");
+});
+
+it("says what replacing means, and that it can be undone", async () => {
+  body.backup = backupRun;
+  await open();
+  press("Restore from the backup of today, 02:41 UTC");
+  await settle();
+  choose("What", "database storefront");
+  fireEvent.click(within(dialog()).getByRole("radio", { name: "In place of the present database" }));
+  expect(dialog()).toHaveTextContent("What was written in the last 11 hours is then only in the present database, which is kept as storefront_before_20261225.");
+  expect(dialog()).toHaveTextContent("A backup is running. This begins after it.");
+  type("Your Redgres password", "owner pw");
+  await confirm("Replace database");
+  expect(sent.at(-1)?.body).toMatchObject({ way: "replace" });
+});
+
+it("brings a deleted database back under its name", async () => {
+  await open();
+  expect(text(screen.getByRole("region", { name: "Deleted databases" }))).toContain(
+    "shop_old can come back as it was 22 Dec, 02:44 UTC. Its last backup stays until 21 Jan 2027.",
+  );
+  press("Bring shop_old back");
+  await settle();
+  expect(within(dialog()).getByLabelText("From")).toHaveValue(backups[4].id);
+  expect(within(dialog()).queryByRole("radio")).toBeNull();
+  type("Your Redgres password", "owner pw");
+  await confirm("Bring it back");
+  expect(sent[0].body).toMatchObject({ backup_id: backups[4].id, database: "shop_old", way: "back" });
+});
+
+it("restores the keys of Redis as a whole", async () => {
+  await open();
+  press("Restore from the backup of today, 02:41 UTC");
+  await settle();
+  choose("What", "redis");
+  expect(text(dialog())).toContain("All keys of all projects go back to today, 02:41 UTC, and Redis is away for some seconds.");
+  type("Your Redgres password", "owner pw");
+  await confirm("Replace Redis data");
+  expect(sent[0].body).toEqual({ backup_id: backups[0].id, what: "redis", way: "replace", owner_password: "owner pw" });
+});
+
+it.each<[string, () => void, string]>([
+  ["the test failed", () => (body.backups = [{ ...backups[2], id: backups[0].id, made_at: backups[0].made_at }]), "did not pass its test. Choose another one."],
+  ["there is no room", () => (body.room = { free_bytes: 200 * 1024 ** 2, backups_bytes: 0 }), "There is not enough room for a second copy: 320 MB are needed, 200 MB are free."],
+  ["PostgreSQL is too old", () => (body.postgres = { version: "18.6", ready: false, needed: "18.7" }), "PostgreSQL 18.6 cannot restore safely. Update it to 18.7 first."],
+  [
+    "three are kept",
+    () => (body.backups = [{ ...backups[0], databases: backups[0].databases.map((one) => ({ ...one, restore: "too_many_kept" })) }]),
+    "Three databases of earlier restores are still there.",
+  ],
+])("refuses before a password is typed when %s", async (_, change, words) => {
+  change();
+  await open();
+  press("Restore from the backup of today, 02:41 UTC");
+  await settle();
+  choose("What", "database crm");
+  expect(text(dialog())).toContain(words);
+  expect(within(dialog()).queryByLabelText("Your Redgres password")).toBeNull();
+  expect(within(dialog()).getByRole("button", { name: "Close" })).toBeInTheDocument();
+});
+
+it("changes to a backup that has the database, when the chosen one has not", async () => {
+  await open();
+  press("Restore from the backup of today, 02:41 UTC");
+  await settle();
+  choose("What", "database shop_old");
+  expect(within(dialog()).getByLabelText("From")).toHaveValue(backups[4].id);
+});
+
+it("clears a wrong password, and names what the server refused", async () => {
+  await open();
+  press("Bring shop_old back");
+  await settle();
+  answer = refusal({ code: "reauth_required", message: "x" }, 403);
+  type("Your Redgres password", "wrong");
+  await confirm("Bring it back");
+  expect(within(dialog()).getByRole("alert")).toHaveTextContent("Your Redgres password is incorrect.");
+  expect(within(dialog()).getByLabelText("Your Redgres password")).toHaveValue("");
+  answer = refusal({ code: "conflict", message: "x", fields: { reason: "extension_missing", detail: "postgis" } });
+  type("Your Redgres password", "owner pw");
+  await confirm("Bring it back");
+  expect(within(dialog()).getByRole("alert")).toHaveTextContent("It needs the extension postgis, which is not installed on this server.");
+});
+
+it.each<[string, object, string]>([
+  ["a copy", { way: "beside", name: "storefront_from_20261225", kept_name: "" }, "The copy is ready: storefront_from_20261225"],
+  ["a replacement", {}, "storefront is back as it was today, 02:41 UTC."],
+  ["a deleted one", { way: "back", database: "shop_old", name: "shop_old", kept_name: "" }, "Its user and password are the same as before."],
+  ["a new password", { new_password: true }, "It has a new password, which your application needs."],
+  ["things without rights", { left_out: [{ kind: "EVENT TRIGGER", name: "audit_ddl" }], left_count: 1 }, "1 thing needs full rights and was not restored: event trigger audit_ddl."],
+  ["Redis", { what: "redis", database: "", name: "", keys: 48_210 }, "Redis is back as it was today, 02:41 UTC: 48,210 keys."],
+  ["an undo", { action: "exchange", way: "", kept_name: keptCopy.name, database: "crm", name: "crm" }, "crm is again what it was before the restore."],
+  ["a deletion", { action: "delete", way: "" }, "The kept database is deleted."],
+  ["something in use", { failed: "in_use" }, "Something kept storefront in use, so nothing was exchanged."],
+  ["rows that differ", { failed: "rows_differ" }, "Nothing was changed, and your application still uses the same data.The restored tables did not have the rows of the backup."],
+  ["a stop", { failed: "stopped" }, "It was stopped. Nothing was changed."],
+  ["a restart", { failed: "interrupted" }, "The restore of storefront was cut off."],
+])("says how a restore ended: %s", async (_, more, words) => {
+  body.kept = [keptCopy];
+  body.restore = { ...restored, ...more };
+  await open();
+  expect(text(screen.getByRole("region", { name: "What happened last" }))).toContain(words);
+});
+
+it("shows what a restore does now, and stops it only while that is possible", async () => {
+  body.restore = restoreRun;
+  await open();
+  expect(screen.getByText("Putting the data back beside the present database. Your application goes on.")).toBeInTheDocument();
+  press("Stop it");
+  await settle();
+  expect(sent[0]).toMatchObject({ path: "/stop", body: { id: restoreRun.id } });
+  body.restore = { ...restoreRun, step: "exchanging", can_stop: false };
+  await settle(2_000);
+  expect(screen.getByText("Exchanging the databases. Your application is away for some seconds.")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Stop it" })).toBeNull();
+});
+
+/* ------------------------------------------------------- What was left behind */
+
+it("undoes a restore, puts a copy in place and deletes what is kept", async () => {
+  body.kept = [keptDatabase, keptCopy, keptRedis];
+  await open();
+  const kept = text(screen.getByRole("region", { name: "Kept from a restore" }));
+  expect(kept).toContain("storefront was replaced today, 14:05 UTC, by the backup from today, 02:41 UTC. The database from before is kept as storefront_before_20261225. 800 MB");
+  expect(kept).toContain("crm_from_20261224 is a copy of crm from a backup of yesterday, 16:20 UTC. No application uses it.");
+  expect(kept).toContain("Redis was replaced today, 14:05 UTC");
+
+  press("Open the copy crm_from_20261224");
+  expect(go.onSelectDatabase).toHaveBeenCalledWith("crm_from_20261224");
+
+  press("Undo the restore of storefront");
+  expect(dialog()).toHaveAccessibleName("Undo this restore?");
+  type("Your Redgres password", "owner pw");
+  await confirm("Undo restore");
+  expect(sent.at(-1)).toMatchObject({ path: `/kept/${keptDatabase.id}/exchange`, body: { owner_password: "owner pw" } });
+});
+
+it("deletes a kept database with its name and the password", async () => {
+  body.kept = [keptDatabase];
+  await open();
+  press("Delete storefront_before_20261225");
+  expect(text(dialog())).toContain("holds everything that was written up to today, 14:05 UTC. After this the restore cannot be undone.");
+  type("Your Redgres password", "owner pw");
+  expect(within(dialog()).getByRole("button", { name: "Delete kept database" })).toBeDisabled();
+  type("Confirm database name", keptDatabase.name);
+  await confirm("Delete kept database");
+  expect(sent[0]).toMatchObject({ path: `/kept/${keptDatabase.id}/delete`, body: { name_confirmation: keptDatabase.name, owner_password: "owner pw" } });
+});
+
+it("asks twice before the last backup of a deleted database goes, and never for the newest good one", async () => {
+  await open();
+  press("Delete the backup of today, 02:41 UTC");
+  expect(dialog()).toHaveTextContent("This is the newest backup that passed its test, so it stays.");
+  expect(within(dialog()).queryByLabelText("Your Redgres password")).toBeNull();
+  await confirm("Close");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+  press("Delete the backup of 22 Dec, 02:44 UTC");
+  expect(dialog()).toHaveTextContent("It is the last good backup of a database that was deleted: shop_old");
+  type("Your Redgres password", "owner pw");
+  expect(within(dialog()).getByRole("button", { name: "Delete backup" })).toBeDisabled();
+  fireEvent.click(within(dialog()).getByRole("checkbox"));
+  answer = () => Response.json({});
+  await confirm("Delete backup");
+  expect(sent[0]).toMatchObject({ path: `/${backups[4].id}/delete`, body: { owner_password: "owner pw", last_of: ["shop_old"] } });
+  expect(screen.queryByRole("button", { name: /Delete the backup of 22 Dec/ })).toBeNull();
+});
+
+/* ---------------------------------------------------------- To take away */
+
+it("takes a file away with one press, and learns from the server that it arrived", async () => {
+  const clicked = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+    asked.push(`click ${this.getAttribute("href")} ${this.download}`);
+  });
+  answer = () => Response.json({ ticket: "t/1", name: "redgres-db1-2026-12-25.age", size_bytes: 1_289_000_000 });
+  await open();
+  press("Download the backup of today, 02:41 UTC");
+  const confirmButton = within(dialog()).getByRole("button", { name: "Download" });
+  type("Password for the file", "too short");
+  type("Your Redgres password", "owner pw");
+  expect(confirmButton).toBeDisabled();
+  type("Password for the file", "pässwort für die datei");
+  expect(within(dialog()).getByRole("alert")).toHaveTextContent("Use only English letters, digits and signs");
+  type("Password for the file", "a long password for it");
+  await confirm("Download");
+  expect(sent[0]).toMatchObject({ path: `/${backups[0].id}/download`, body: { file_password: "a long password for it", owner_password: "owner pw" } });
+  expect(asked).toContain("click /api/v1/backups/download/t%2F1 redgres-db1-2026-12-25.age");
+  expect(document.querySelector("a[download]")).toBeNull();
+  expect(screen.getByText(/Your browser saves/)).toHaveTextContent("Your browser saves redgres-db1-2026-12-25.age");
+  // A second press would only end the first one.
+  expect(button(/Download the backup of yesterday/)).toHaveAttribute("aria-disabled", "true");
+
+  await settle(4_000);
+  expect(screen.queryByText("The file was sent completely.")).toBeNull();
+  body.downloaded = { backup_id: backups[0].id, at: ago(-1) };
+  await settle(2_000);
+  expect(screen.getByText("The file was sent completely.")).toBeInTheDocument();
+  expect(button(/Download the backup of yesterday/)).not.toHaveAttribute("aria-disabled");
+  clicked.mockRestore();
+});
+
+it("says that a download was cut off, by the audit log of the server", async () => {
+  const clicked = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  answer = () => Response.json({ ticket: "t", name: "redgres-db1-2026-12-25.age", size_bytes: 1_289_000_000 });
+  audit = [{ id: 7, action: "backup.download", outcome: "failure" }];
+  await open();
+  press("Download the backup of today, 02:41 UTC");
+  type("Password for the file", "a long password for it");
+  type("Your Redgres password", "owner pw");
+  await confirm("Download");
+  await settle(10_000);
+  // The one from before is no news.
+  expect(screen.getByText(/Your browser saves/)).toBeInTheDocument();
+  audit = [{ id: 9, action: "backup.download", outcome: "failure" }, ...audit];
+  await settle(10_000);
+  expect(screen.getByRole("alert")).toHaveTextContent("The download was cut off. The backup is fine.");
+  expect(asked).toContain("audit?limit=50&live=1");
+  press("Start it again");
+  expect(within(dialog()).getByLabelText("Password for the file")).toHaveValue("");
+  clicked.mockRestore();
+});
+
+it("names what is not in the file", async () => {
+  body.backups = [
+    { ...backups[0], outside: [{ kind: "database", name: "metrics" }, { kind: "role", name: "ops" }, { kind: "database", name: "legacy" }], missing: [{ name: "blog", reason: "dump_failed" }] },
+  ];
+  await open();
+  press("Download the backup of today, 02:41 UTC");
+  expect(text(dialog())).toContain("2 databases were made outside Redgres and are not in the file: metrics and legacy");
+  expect(text(dialog())).toContain("blog could not be saved and is not in the file.");
+});
+
+it("asks for no password on an address that others can read along", async () => {
+  vi.stubGlobal("location", { ...window.location, protocol: "http:", hostname: "203.0.113.7" });
+  await open();
+  for (const name of ["Download the backup of today, 02:41 UTC", "Open a file"]) {
+    press(name);
+    expect(dialog()).toHaveTextContent("This connection is not encrypted, and the passwords could be read on their way.");
+    expect(dialog()).toHaveTextContent("ssh -L 8790:127.0.0.1:8790 root@203.0.113.7");
+    expect(dialog().querySelector("input")).toBeNull();
+    await confirm("Close");
+    await settle(200);
+  }
+});
+
+/* -------------------------------------------------------- To bring back */
+
+const file = new File([new Uint8Array(20)], "redgres-db1-2026-12-14.age");
+
+it("sends a file in pieces and opens it with its password", async () => {
+  answer = ({ method, path }) =>
+    method === "PUT" ? Response.json({ received_bytes: 20 }) : path === "/file" ? Response.json({ id, received_bytes: 0, piece_bytes: 20 }) : Response.json({}, { status: 202 });
+  await open();
+  press("Open a file");
+  fireEvent.change(within(dialog()).getByLabelText("File"), { target: { files: [file] } });
+  type("Password of the file", "the password of the file");
+  type("Your Redgres password", "owner pw");
+  body.file = { id, name: file.name, size_bytes: 20, received_bytes: 20, state: "opening", done_bytes: 0, failed: "", need_bytes: 0, free_bytes: 0 };
+  await confirm("Open file");
+  await settle(500);
+  expect(sent.map(({ method, path }) => `${method} ${path}`)).toEqual(["POST /file", `PUT /file/${id}?offset=0`, `POST /file/${id}/open`]);
+  expect(sent[0].body).toEqual({ name: file.name, size_bytes: 20 });
+  expect(sent[2].body).toEqual({ file_password: "the password of the file", owner_password: "owner pw" });
+  expect(screen.getByText("Checking the file")).toBeInTheDocument();
+
+  body.file = null;
+  body.backups = [...backups, backup(9, "2026-12-14T14:05:00Z", { by: "file", server: "db1", until: "2027-01-01T14:11:00Z", file_bytes: null })];
+  await settle(2_000);
+  expect(text(screen.getByText(/The file is good/))).toBe("The file is good: 12 databases and Redis from db1, 14 Dec, 14:05 UTC.");
+});
+
+it("goes on with a file after the page was loaded again", async () => {
+  body.file = { id, name: file.name, size_bytes: 20, received_bytes: 10, state: "sending", done_bytes: 0, failed: "", need_bytes: 0, free_bytes: 0 };
+  await open();
+  expect(screen.getByText("Choose the same file again. It goes on where it stopped.")).toBeInTheDocument();
+  press("Choose the file");
+  expect(dialog()).toHaveAccessibleName("Go on with this file");
+  fireEvent.change(within(dialog()).getByLabelText("File"), { target: { files: [new File(["x"], "other.age")] } });
+  expect(dialog()).toHaveTextContent("This is another file, so it is sent from the beginning.");
+  await confirm("Cancel");
+  await settle(200);
+  press("Forget the file");
+  await settle();
+  expect(sent).toMatchObject([{ method: "DELETE", path: `/file/${id}` }]);
+});
+
+it("asks only for the passwords when the whole file is here", async () => {
+  body.file = { id, name: file.name, size_bytes: 20, received_bytes: 20, state: "failed", done_bytes: 0, failed: "wrong_password", need_bytes: 0, free_bytes: 0 };
+  await open();
+  expect(screen.getByRole("alert")).toHaveTextContent("This password does not open the file.");
+  press("Type it again");
+  expect(within(dialog()).queryByLabelText("File")).toBeNull();
+  type("Password of the file", "the password of the file");
+  type("Your Redgres password", "owner pw");
+  await confirm("Open file");
+  expect(sent).toMatchObject([{ method: "POST", path: `/file/${id}/open` }]);
+  expect(screen.getByText("Checking the file")).toBeInTheDocument();
+});
+
+it.each([
+  ["not_a_backup", "This is not a backup file of Redgres."],
+  ["damaged", "The file is not complete, or it was changed. Download it again."],
+  ["no_space", "There is not enough room: 3 GB are needed, 1 GB is free."],
+  ["newer", "A newer version of Redgres made this file. Update this one first."],
+])("says why a file was not opened: %s", async (failed, words) => {
+  body.file = { id, name: file.name, size_bytes: 20, received_bytes: 20, state: "failed", done_bytes: 0, failed, need_bytes: 3 * 1024 ** 3, free_bytes: 1024 ** 3 };
+  await open();
+  expect(text(screen.getByRole("region", { name: "What happened last" }))).toContain(words);
+});

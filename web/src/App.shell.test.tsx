@@ -154,11 +154,11 @@ describe("leaving a one-time password", () => {
     await waitFor(() => expect(document.body.textContent).not.toContain(secret));
   };
   const exits: [string, () => void | Promise<void>, () => Promise<unknown>][] = [
-    ["a sidebar page", () => open("Health and backups"), () => titled("Server · Health and backups")],
+    ["a sidebar page", () => open("Backups"), () => titled("Server · Backups")],
     ["a page of the other engine", () => open("Databases"), () => page("Databases")],
     ["the brand link", () => fireEvent.click(screen.getByRole("link", { name: "Redgres home" })), () => page("Overview")],
     ["Help", () => fireEvent.click(button("Help")), () => page("Documentation")],
-    ["the health mark", () => fireEvent.click(button(/Open Health and backups$/)), () => titled("Server · Health and backups")],
+    ["the health mark", () => fireEvent.click(button(/Open Overview$/)), () => page("Overview")],
     ["Back", () => act(() => window.history.back()), () => page("Audit")],
     ["a page found by search", () => searchHit("overview", /^Overview/), () => page("Overview")],
     ["an article found by search", () => searchHit("tickets", /^Passwords and tickets/), () => page("Passwords and tickets")],
@@ -257,8 +257,8 @@ describe("leaving a one-time password", () => {
     await page("Overview");
     open("ACL users");
     await page("ACL users");
-    open("Health and backups");
-    await titled("Server · Health and backups");
+    open("Backups");
+    await titled("Server · Backups");
     act(() => window.history.back());
     fireEvent.click(await screen.findByRole("button", { name: "Create ACL user" }));
     fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "mailer" } });
@@ -266,8 +266,8 @@ describe("leaving a one-time password", () => {
     await screen.findByText(secret);
     act(() => window.history.forward());
     fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
-    await titled("Server · Health and backups");
-    expect(window.location.pathname).toBe("/system");
+    await titled("Server · Backups");
+    expect(window.location.pathname).toBe("/backups");
   });
 
   it.each(["Copy password", "Copy URL"])("does not ask after %s", async (copy) => {
@@ -276,8 +276,8 @@ describe("leaving a one-time password", () => {
     await openTicket();
     fireEvent.click(button(copy));
     await screen.findByText(/copied\.$/);
-    open("Health and backups");
-    await titled("Server · Health and backups");
+    open("Backups");
+    await titled("Server · Backups");
     await gone();
   });
 
@@ -287,7 +287,7 @@ describe("leaving a one-time password", () => {
     await openTicket();
     fireEvent.click(button("Copy username"));
     await screen.findByText(/copied\.$/);
-    open("Health and backups");
+    open("Backups");
     expect(await screen.findByText(question)).toBeInTheDocument();
   });
 
@@ -296,8 +296,8 @@ describe("leaving a one-time password", () => {
     await openTicket();
     fireEvent.click(button("I have copied it"));
     await gone();
-    open("Health and backups");
-    await titled("Server · Health and backups");
+    open("Backups");
+    await titled("Server · Backups");
   });
 
   it("ignores the search shortcut while the ticket is open", async () => {
@@ -334,7 +334,7 @@ describe("leaving a one-time password", () => {
     const buttons = within(dialog).getAllByRole("button");
     fireEvent.click(buttons.find((item) => /rotate/i.test(item.textContent ?? "")) ?? buttons[0]);
     await screen.findByText(secret);
-    open("Health and backups");
+    open("Backups");
     await screen.findByText(question);
     live = false;
     fireEvent.click(within(details).getByRole("button", { name: "Disable" }));
@@ -434,7 +434,7 @@ describe("focus between pages", () => {
 });
 
 describe("refresh", () => {
-  it.each(["Overview", "Health and backups"])("keeps the last answer on %s until the new one arrives", async (name) => {
+  it("keeps the last answer on Overview until the new one arrives", async () => {
     let answer: (response: Response) => void = () => {};
     let hold = false;
     stubServer((url) =>
@@ -442,15 +442,12 @@ describe("refresh", () => {
     );
     render(<App />);
     await page("Overview");
-    if (name !== "Overview") {
-      open(name);
-    }
     const row = await screen.findByLabelText("PgBouncer: Reachable");
     hold = true;
     fireEvent.click(button("Refresh"));
     expect(screen.getByLabelText("PgBouncer: Reachable")).toBe(row);
     expect(row.closest("ul")).toHaveAttribute("aria-busy", "true");
-    expect(screen.queryByLabelText("Checking health. Open Health and backups")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Checking health. Open Overview")).not.toBeInTheDocument();
     await act(async () => answer(json(200, statusBody("unavailable"))));
     expect(await screen.findByLabelText("PgBouncer: Unavailable")).toBeInTheDocument();
     await waitFor(() => expect(row.closest("ul") ?? document.querySelector("ul[aria-busy]")).toHaveAttribute("aria-busy", "false"));
@@ -465,14 +462,14 @@ describe("refresh", () => {
     fireEvent.click(button("Refresh"));
     expect(await screen.findByText("Storage is gone.")).toBeInTheDocument();
     expect(screen.queryByLabelText("PgBouncer: Reachable")).not.toBeInTheDocument();
-    expect(screen.getAllByLabelText("Health: No answer. Open Health and backups").length).toBeGreaterThan(0);
+    expect(screen.getAllByLabelText("Health: No answer. Open Overview").length).toBeGreaterThan(0);
   });
 });
 
 it("says the health in words, where its button leads, and every change by itself", async () => {
   stubServer((url) => (url === "/api/v1/status" ? json(200, statusBody("unavailable")) : undefined));
   render(<App />);
-  const mark = await screen.findByRole("button", { name: "Health: Degraded. Open Health and backups" });
+  const mark = await screen.findByRole("button", { name: "Health: Degraded. Open Overview" });
   expect(mark).toHaveTextContent(/^Degraded$/);
   // Outside the button: inside, it would be a part of its name.
   const spoken = mark.parentElement!.querySelector("[aria-live]");
@@ -528,7 +525,7 @@ describe("trees in the menu", () => {
     expect(names.map(pagesOf)).toEqual([
       ["Databases", "Security overview", "pgAdmin"],
       ["Keys", "ACL users", "Permission presets", "Redis Insight"],
-      ["Live stats", "Health and backups", "Updates and clean-up", "Logs", "Audit", "Terminal", "Domain & Network"],
+      ["Live stats", "Backups", "Updates and clean-up", "Logs", "Audit", "Terminal", "Domain & Network"],
     ]);
     fireEvent.click(tree("Redis"));
     expect(unfolded()).toEqual(["PostgreSQL", "Server"]);
@@ -678,7 +675,7 @@ describe("the title in the browser tab", () => {
     ["/postgres/pgadmin", "PostgreSQL · pgAdmin", "pgAdmin"],
     ["/redis/insight", "Redis · Redis Insight", "Redis Insight"],
     ["/stats", "Server · Live stats", "Live stats"],
-    ["/system", "Server · Health and backups", "Health and backups"],
+    ["/backups", "Server · Backups", "Backups"],
     ["/updates", "Server · Updates and clean-up", "Updates and clean-up"],
     ["/settings", "Settings", "Settings"],
   ])("follows the menu: %s", async (path, title, name) => {

@@ -1,0 +1,362 @@
+/* Backups. What runs and how it ended looks as on Updates and clean-up, whose classes it shares. */
+
+.backup-page:focus {
+  outline: none;
+}
+
+.backup-page > .form-warning {
+  margin-bottom: var(--space-5);
+}
+
+.backup-page .copy-command {
+  margin-top: var(--space-3);
+}
+
+/* On its amber ground the command needs one of its own. */
+.form-warning .command-line,
+.search-dialog .command-line {
+  background: var(--surface);
+}
+
+.backup-page > .backup-facts ~ .care-section {
+  margin-top: var(--space-8);
+}
+
+/* It ended, and something is missing from it. */
+.care-run-partly {
+  background: var(--warning-soft);
+}
+
+.care-run-partly .care-run-title > .ui-icon {
+  color: var(--warning-mark);
+}
+
+.backup-when {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.backup-ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+}
+
+/* --------------------------------------------------------- Three facts */
+
+.backup-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.backup-facts > div {
+  position: relative;
+  padding: 18px 14px 20px 32px;
+}
+
+.backup-facts > div + div {
+  border-left: 1px solid var(--line);
+}
+
+.backup-facts > div:first-child {
+  padding-left: 18px;
+}
+
+.backup-facts dt {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.backup-facts dd {
+  margin-top: 2px;
+  font-weight: 600;
+}
+
+.backup-detail {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+
+.backup-facts > div::before {
+  content: "";
+  position: absolute;
+  top: 24px;
+  left: 14px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.backup-facts > div:first-child::before {
+  left: 0;
+}
+
+.backup-good::before {
+  background: var(--success-mark);
+}
+
+.backup-bad::before {
+  border-radius: 2px !important;
+  background: var(--danger);
+  transform: rotate(45deg);
+}
+
+.backup-old::before {
+  border: 2px solid var(--warning-mark);
+}
+
+.backup-unknown::before {
+  border: 2px solid var(--faint);
+}
+
+.backup-facts .loading-line {
+  width: 62%;
+  margin: 5px 0;
+}
+
+.backup-facts .loading-line + .loading-line {
+  width: 44%;
+  margin: 10px 0 5px;
+}
+
+/* ----------------------------------------------- What was left behind */
+
+.backup-kept {
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  border-bottom: 1px solid var(--line);
+  list-style: none;
+}
+
+.backup-kept > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-6);
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+
+.backup-kept p {
+  max-width: 76ch;
+}
+
+.backup-size {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+.backup-kept-actions {
+  display: flex;
+  flex: none;
+  gap: var(--space-2);
+}
+
+/* -------------------------------------------------------- The backups */
+
+.backup-list {
+  margin: 0;
+  padding: 0;
+  border-bottom: 1px solid var(--line);
+  list-style: none;
+}
+
+.backup-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.2fr) 5.5rem minmax(0, 1fr) 17.25rem;
+  align-items: start;
+  gap: 2px var(--space-5);
+  padding: 13px 0;
+  border-top: 1px solid var(--line);
+}
+
+.backup-list-head {
+  margin-top: var(--space-3);
+  padding: 0 0 6px;
+  border: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.backup-made h3 {
+  font-family: var(--font-ui);
+  font-size: var(--text-base);
+  --leading: 1.52;
+  letter-spacing: normal;
+}
+
+/* On the line of the other values. */
+.backup-row :is(.status-ok, .status-unavailable, .not-connected) {
+  vertical-align: top;
+}
+
+.backup-note {
+  display: block;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.backup-lacks {
+  color: var(--warning);
+}
+
+.backup-label {
+  display: none;
+  color: var(--muted);
+}
+
+/* Three places, so that a button that is missing leaves its own empty. The words end where the lines do. */
+.backup-actions {
+  display: grid;
+  grid-template-columns: 5.5rem 6.75rem 5rem;
+  justify-content: end;
+  margin: -7px -14px -7px 0;
+}
+
+.backup-actions > button {
+  justify-self: end;
+}
+
+.backup-act-restore {
+  grid-column: 1;
+}
+
+.backup-act-download {
+  grid-column: 2;
+}
+
+.backup-act-delete {
+  grid-column: 3;
+}
+
+.backup-notes {
+  display: grid;
+  gap: 4px;
+  max-width: 76ch;
+  margin-top: var(--space-4);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.backup-page .empty-state {
+  max-width: 76ch;
+}
+
+/* ------------------------------------------------------------- Dialogs */
+
+/* In place of the fields, so it looks like the text around it and not like an alarm. */
+.backup-refusal {
+  padding: 12px 14px;
+  border-radius: var(--radius-control);
+  background: var(--warning-soft);
+}
+
+div.backup-refusal {
+  display: grid;
+  gap: var(--space-3);
+}
+
+/* The browser draws the button inside, and the name of the file beside it. */
+.field-stack > input[type="file"] {
+  padding: 5px;
+  color: var(--ink-soft);
+}
+
+input[type="file"]::file-selector-button {
+  height: 28px;
+  margin: 0 var(--space-3) 0 0;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 550;
+  cursor: pointer;
+}
+
+/* Between a tablet and a wide window the buttons take the second line of a row. */
+@media (max-width: 1179px) {
+  .backup-row {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.2fr) 5rem minmax(0, 1fr);
+  }
+
+  .backup-actions {
+    grid-column: 1 / -1;
+    margin: 4px 0 -7px -14px;
+    justify-content: start;
+  }
+
+  .backup-actions > button {
+    justify-self: start;
+  }
+}
+
+@media (max-width: 767px) {
+  .backup-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .backup-facts > div,
+  .backup-facts > div:first-child {
+    padding: 14px 0 14px 18px;
+  }
+
+  .backup-facts > div::before {
+    top: 20px;
+    left: 0;
+  }
+
+  .backup-facts > div + div {
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+
+  .backup-kept > li {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .backup-kept-actions > button {
+    flex: 1 1 auto;
+  }
+
+  /* A label before each value takes the place of the head. */
+  .backup-list-head {
+    display: none;
+  }
+
+  .backup-list {
+    margin-top: var(--space-3);
+  }
+
+  .backup-row {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 14px 0 6px;
+  }
+
+  .backup-made {
+    margin-bottom: 6px;
+  }
+
+  .backup-row > p {
+    display: grid;
+    grid-template-columns: 7rem minmax(0, 1fr);
+  }
+
+  .backup-label {
+    display: inline;
+  }
+
+  .backup-actions {
+    margin: 6px -14px 0;
+  }
+}

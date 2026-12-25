@@ -15,7 +15,7 @@ const PAGE_PATHS: Record<PageId, string> = {
   "redis-insight": "/redis/insight",
   audit: "/audit",
   stats: "/stats",
-  system: "/system",
+  backups: "/backups",
   updates: "/updates",
   domain: "/domain",
   logs: "/logs",
@@ -30,9 +30,12 @@ export function pagePath(page: PageId): string {
   return PAGE_PATHS[page];
 }
 
+/** A page that had another name before, so that old links still lead to it. */
+const OLD_PATHS: Partial<Record<string, PageId>> = { "/system": "backups" };
+
 /** Unknown paths open Overview. */
 export function pageFromPath(pathname: string): PageId {
   const path = pathname.replace(/\/+$/, "") || "/";
   const match = (Object.keys(PAGE_PATHS) as PageId[]).find((page) => PAGE_PATHS[page] === path);
-  return match ?? "overview";
+  return match ?? OLD_PATHS[path] ?? "overview";
 }

@@ -1,0 +1,195 @@
+/** Answers of GET /api/v1/backups for the tests, as docs/API.md describes them. All of it is seen at one moment. */
+import type { Backup, BackupRun, Backups, Kept, RestoreRun } from "../src/api/backups";
+
+export const backupsNow = "2026-12-25T14:11:00Z";
+
+const MIB = 1024 ** 2;
+const GIB = 1024 ** 3;
+
+const id = (n: number) => n.toString(16).padStart(32, "0");
+
+const sizes: Record<string, number> = {
+  analytics: 210 * MIB,
+  billing: 96 * MIB,
+  blog: 41 * MIB,
+  crm: 320 * MIB,
+  forum: 87 * MIB,
+  inventory: 130 * MIB,
+  mail_queue: 12 * MIB,
+  newsletter: 54 * MIB,
+  notes: 9 * MIB,
+  storefront: 800 * MIB,
+  tickets: 77 * MIB,
+  wiki: 63 * MIB,
+};
+
+const databases = Object.entries(sizes).map(([name, size_bytes]) => ({ name, size_bytes, test: "passed" as const, restore: "" }));
+
+export function backup(n: number, made_at: string, more: Partial<Backup> = {}): Backup {
+  return {
+    id: id(n),
+    made_at,
+    by: "timer",
+    server: "",
+    until: null,
+    size_bytes: 1.2 * GIB,
+    file_bytes: 1.2 * GIB + 2_048,
+    test: "passed",
+    newest_good: false,
+    last_of: [],
+    databases,
+    missing: [],
+    outside: [],
+    redis: { keys: 48_210, users: 4 },
+    ...more,
+  };
+}
+
+const lastNight = backup(1, "2026-12-25T02:41:07Z", { newest_good: true });
+const shopOld = { name: "shop_old", size_bytes: 88 * MIB, test: "passed" as const, restore: "" };
+
+export const backups = [
+  lastNight,
+  backup(2, "2026-12-24T16:20:12Z", { by: "owner" }),
+  backup(3, "2026-12-24T02:44:30Z", {
+    test: "failed",
+    databases: databases.map((one) => (one.name === "crm" ? { ...one, test: "failed" as const } : one)),
+  }),
+  backup(4, "2026-12-23T02:41:55Z"),
+  backup(5, "2026-12-22T02:44:01Z", { databases: [...databases, shopOld], last_of: ["shop_old"], size_bytes: 1.3 * GIB }),
+  backup(6, "2026-12-14T14:05:00Z", { by: "file", server: "db1", until: "2026-12-30T09:12:00Z", file_bytes: null, databases: databases.slice(0, 4), size_bytes: 612 * MIB }),
+  backup(7, "2026-12-11T02:40:10Z", { by: "", file_bytes: null, redis: null, test: "not_tested", size_bytes: 940 * MIB, databases: databases.slice(0, 11) }),
+];
+
+export const keptDatabase: Kept = {
+  id: id(21),
+  what: "database",
+  state: "before",
+  name: "storefront_before_20261225",
+  of: "storefront",
+  state_at: "2026-12-25T14:05:00Z",
+  present_at: "2026-12-25T02:41:07Z",
+  made_at: "2026-12-25T14:05:00Z",
+  size_bytes: 800 * MIB,
+  keys: 0,
+};
+
+export const keptCopy: Kept = {
+  ...keptDatabase,
+  id: id(22),
+  state: "copy",
+  name: "crm_from_20261224",
+  of: "crm",
+  state_at: "2026-12-24T16:20:12Z",
+  present_at: null,
+  made_at: "2026-12-25T13:20:00Z",
+  size_bytes: 320 * MIB,
+};
+
+export const keptRedis: Kept = {
+  ...keptDatabase,
+  id: id(23),
+  what: "redis",
+  name: "",
+  of: "",
+  size_bytes: 120 * MIB,
+  keys: 51_004,
+};
+
+export const backupRun: BackupRun = {
+  id: id(31),
+  by: "owner",
+  running: true,
+  waiting: false,
+  step: "databases",
+  done: 3,
+  total: 12,
+  started_at: "2026-12-25T14:09:36Z",
+  ended_at: null,
+  failed: "",
+  backup_id: "",
+  need_bytes: 0,
+  free_bytes: 0,
+};
+
+/** The one of last night, which is no news any more. */
+export const nightRun: BackupRun = {
+  ...backupRun,
+  id: id(30),
+  by: "timer",
+  running: false,
+  step: "",
+  done: 0,
+  total: 0,
+  started_at: "2026-12-25T02:35:02Z",
+  ended_at: "2026-12-25T02:41:07Z",
+  backup_id: lastNight.id,
+};
+
+export const restoreRun: RestoreRun = {
+  id: id(41),
+  action: "restore",
+  what: "database",
+  way: "replace",
+  database: "storefront",
+  kept_id: "",
+  backup_id: lastNight.id,
+  backup_at: lastNight.made_at,
+  running: true,
+  waiting: false,
+  can_stop: true,
+  step: "restoring",
+  done: 0,
+  total: 0,
+  started_at: "2026-12-25T14:10:20Z",
+  ended_at: null,
+  failed: "",
+  detail: "",
+  need_bytes: 0,
+  free_bytes: 0,
+  name: "storefront",
+  kept_name: "",
+  keys: 0,
+  new_password: false,
+  left_out: [],
+  left_count: 0,
+};
+
+/** The same, five minutes ago and through. */
+export const restored: RestoreRun = {
+  ...restoreRun,
+  running: false,
+  can_stop: false,
+  step: "",
+  started_at: "2026-12-25T14:04:10Z",
+  ended_at: "2026-12-25T14:05:03Z",
+  kept_name: keptDatabase.name,
+};
+
+export const calmBackups = {
+  available: true,
+  problem: "" as Backups["problem"],
+  keep_days: 7,
+  backup: nightRun as BackupRun | null,
+  usual_seconds: 365,
+  wait_seconds: 0,
+  restore: null as RestoreRun | null,
+  file: null as object | null,
+  backups,
+  deleted: [{ name: "shop_old", backup_id: id(5), at: "2026-12-22T02:44:01Z", until: "2027-01-21T02:44:01Z" }],
+  kept: [] as Kept[],
+  room: { free_bytes: 71 * GIB, backups_bytes: 8.4 * GIB },
+  postgres: { version: "18.7", ready: true, needed: "18.7" },
+  downloaded: { backup_id: id(9), at: "2026-12-16T09:12:00Z" } as { backup_id: string; at: string } | null,
+  request_id: "00000000000000000000000000000011",
+};
+
+/** A new server: nothing was saved yet. */
+export const noBackups = { ...calmBackups, backup: null, usual_seconds: 0, backups: [], deleted: [], downloaded: null, room: { free_bytes: 71 * GIB, backups_bytes: 0 } };
+
+export const databaseList = Object.keys(sizes).map((name, index) => ({
+  name,
+  owner: `${name}_user`,
+  connection_count: (index * 7) % 5,
+  size: `${Math.round(sizes[name] / MIB)} MB`,
+}));

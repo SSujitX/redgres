@@ -1,0 +1,419 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { fetchBackupStatus } from "../../api/backup";
+import {
+  forgetFile,
+  runBackup,
+  stopRun,
+  type Backup,
+  type BackupRun,
+  type Kept,
+  type RestoreRequest,
+  type RestoreRun,
+} from "../../api/backups";
+import { errorMessage } from "../../api/client";
+import CopyCommand from "../../components/CopyCommand";
+import { headingPlace } from "../docs/places";
+import { repair } from "../server/MissingHelper";
+import { sinceThen } from "../server/words";
+import BackupFacts, { FactsSkeleton, KeepingText } from "./BackupFacts";
+import BackupList from "./BackupList";
+import { WayButton, type Go } from "./BackupParts";
+import { isKnown, moment, warningOf } from "./backupText";
+import DownloadDialog from "./DownloadDialog";
+import FilePanel from "./FilePanel";
+import { fileSender, useFileSender } from "./fileSender";
+import { DeletedList, KeptList } from "./LeftBehind";
+import OpenFileDialog from "./OpenFileDialog";
+import RestoreDialog, { type RestoreStart } from "./RestoreDialog";
+import { BackupRunPanel, OpenedPanel, RestoreRunPanel, TakingPanel } from "./RunPanels";
+import { DeleteBackupDialog, DeleteKeptDialog, ExchangeDialog } from "./SmallDialogs";
+import { isRecent, runs, useBackups, type Taken } from "./useBackups";
+import { useTaking } from "./useTaking";
+
+type BackupsPageProps = Go & { csrf: string };
+
+type Open =
+  | { kind: "restore"; start: RestoreStart }
+  | { kind: "download"; backup: Backup }
+  | { kind: "delete"; backup: Backup }
+  | { kind: "exchange"; kept: Kept }
+  | { kind: "delete-kept"; kept: Kept }
+  | { kind: "file" };
+
+const notStarted = "The server did not take the request, so no backup was made.";
+const notStopped = "The server did not take the request. It goes on.";
+/** An opened file stays for a week, which says when it was opened. */
+const openedLife = 7 * 86_400_000;
+
+/** What can be brought back, how to take it away, and what happens to it now. */
+export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectArticle, onSelectDatabase }: BackupsPageProps) {
+  const go: Go = { onNavigate, onOpenUpdates, onSelectArticle, onSelectDatabase };
+  const [isTaking, setIsTaking] = useState(false);
+  const { backups: server, error, silentSince, look, accept, isNews } = useBackups(isTaking);
+  const { taking, take, forget: forgetTaking } = useTaking(server?.downloaded ?? null);
+  const upload = useFileSender();
+  const [open, setOpen] = useState<Open | null>(null);
+  const [problem, setProblem] = useState("");
+  const [starting, setStarting] = useState(false);
+  const [stopping, setStopping] = useState("");
+  /** Somebody pressed the button during the pause. */
+  const [tooEarly, setTooEarly] = useState(false);
+  const opener = useRef<HTMLElement | null>(null);
+  const pageRef = useRef<HTMLElement>(null);
+  const backup = server?.backup ?? null;
+  const restore = server?.restore ?? null;
+  const backing = runs(backup);
+  const restoring = runs(restore);
+  const copiedAt = useCopied(backup?.ended_at ?? null);
+
+  useEffect(() => setIsTaking(taking?.state === "sending"), [taking?.state]);
+
+  function ask(next: Open, from: HTMLElement) {
+    opener.current = from;
+    setOpen(next);
+  }
+
+  /** The page shows at once what the server has just taken. */
+  function began(taken: Taken) {
+    setOpen(null);
+    setProblem("");
+    accept(taken);
+    opener.current = pageRef.current;
+    window.scrollTo({ top: 0 });
+  }
+
+  async function backUp() {
+    if (server === null || starting || backing || restoring) {
+      return;
+    }
+    if (server.nextFrom > Date.now()) {
+      setTooEarly(true);
+      return;
+    }
+    setStarting(true);
+    setProblem("");
+    const result = await runBackup(csrf).catch(() => null);
+    setStarting(false);
+    if (result?.status === 202 && result.body.id) {
+      began({ backup: newBackup(result.body.id) });
+      return;
+    }
+    if (result?.body.error?.fields?.wait_seconds) {
+      setTooEarly(true);
+    } else {
+      setProblem(errorMessage(result?.body ?? {}, notStarted));
+    }
+    look();
+  }
+
+  async function stop(id: string) {
+    setStopping(id);
+    setProblem("");
+    const result = await stopRun(id, csrf).catch(() => null);
+    if (result?.status !== 202) {
+      setStopping("");
+      // It has ended meanwhile, and the next answer says how.
+      setProblem(result?.status === 409 ? "" : errorMessage(result?.body ?? {}, notStopped));
+    }
+    look();
+  }
+
+  async function forget() {
+    fileSender.forget();
+    const id = server?.file?.id;
+    accept({ file: null });
+    if (id) {
+      await forgetFile(id, csrf).catch(() => null);
+    }
+    look();
+  }
+
+  if (server === null) {
+    return (
+      <article className="backup-page" tabIndex={-1}>
+        <PageHead sentence={usual} />
+        {error ? (
+          <p className="form-warning" role="alert">
+            {error}
+          </p>
+        ) : (
+          <>
+            <p className="visually-hidden" role="status">
+              Loading the backups.
+            </p>
+            <FactsSkeleton />
+          </>
+        )}
+      </article>
+    );
+  }
+
+  if (server.problem === "app_only" || server.problem === "off") {
+    return (
+      <article className="backup-page" tabIndex={-1}>
+        {server.problem === "app_only" ? (
+          <PageHead sentence="This server has only the application of Redgres. Its databases are elsewhere, so back them up there." />
+        ) : (
+          <>
+            <PageHead sentence="Backups are not set up on this server, so its data cannot be restored after a loss." />
+            <Repair />
+          </>
+        )}
+      </article>
+    );
+  }
+
+  const known = { ...server, backups: server.backups.filter(isKnown) };
+  const { backups, kept, deleted, file } = known;
+  const helpless = server.problem === "job_missing";
+  const told = backup !== null && (backing || isNews(backup));
+  const warning = helpless ? null : warningOf(known, told);
+  const paused = tooEarly && server.nextFrom > Date.now();
+  const opened = backups.find(({ by, until }) => by === "file" && until !== null && isRecent(Date.parse(until) - openedLife));
+  const download = (one: Backup, from: HTMLElement) => ask({ kind: "download", backup: one }, from);
+  const chooseFile = (from: HTMLElement) => ask({ kind: "file" }, from);
+  const dialog = { csrf, returnFocusRef: opener, onOutdated: look, onCancel: () => setOpen(null) };
+
+  return (
+    <article ref={pageRef} className="backup-page" tabIndex={-1}>
+      <PageHead sentence={paused ? pauseText(server.nextFrom, backup) : usual}>
+        {helpless ? null : (
+          <button
+            type="button"
+            className="primary-button"
+            aria-disabled={starting || backing || restoring || undefined}
+            onClick={() => void backUp()}
+          >
+            Back up now
+          </button>
+        )}
+      </PageHead>
+
+      {problem || error ? (
+        <p className="form-warning" role="alert">
+          {problem || error}
+        </p>
+      ) : null}
+      {helpless ? (
+        <div className="form-warning">
+          <p role="alert">The helper for backups is missing on this server. Nothing is saved, and nothing can be restored.</p>
+          <Repair />
+        </div>
+      ) : null}
+      {backup && told ? (
+        <BackupRunPanel
+          key={backup.id}
+          run={backup}
+          backups={backups}
+          usualSeconds={server.usual_seconds}
+          silentSince={silentSince}
+          stopping={stopping === backup.id}
+          onStop={(id) => void stop(id)}
+          onDownload={download}
+          go={go}
+        />
+      ) : null}
+      {restore && (restoring || isNews(restore)) ? (
+        <RestoreRunPanel
+          key={restore.id}
+          run={restore}
+          now={known}
+          silentSince={silentSince}
+          stopping={stopping === restore.id}
+          onStop={(id) => void stop(id)}
+          go={go}
+        />
+      ) : null}
+      {taking ? <TakingPanel taking={taking} onAgain={(from) => download(taking.backup, from)} onOpenFile={chooseFile} /> : null}
+      <FilePanel upload={upload} file={file} silentSince={silentSince} busy={helpless} onChoose={chooseFile} onForget={() => void forget()} />
+      {opened && !file && !upload.sending && !upload.error ? <OpenedPanel backup={opened} /> : null}
+      {warning ? (
+        <p className="form-warning" role="status">
+          {warning.text}
+          <WayButton way={warning.way} go={go} />
+        </p>
+      ) : null}
+
+      <BackupFacts backups={backups} downloaded={server.downloaded} copiedAt={copiedAt} onDownload={download} />
+
+      {kept.length > 0 ? (
+        <KeptList
+          kept={kept}
+          waits={restoring}
+          readOnly={helpless}
+          onOpen={onSelectDatabase}
+          onExchange={(one, from) => ask({ kind: "exchange", kept: one }, from)}
+          onDelete={(one, from) => ask({ kind: "delete-kept", kept: one }, from)}
+        />
+      ) : null}
+
+      <section className="care-section" aria-labelledby="backup-list">
+        <div className="care-head">
+          <h2 id="backup-list" tabIndex={-1}>
+            On this server
+          </h2>
+          <button type="button" className="text-button" aria-disabled={upload.sending !== null || undefined} onClick={(event) => upload.sending || chooseFile(event.currentTarget)}>
+            Open a file
+          </button>
+        </div>
+        {backups.length > 0 ? (
+          <BackupList
+            backups={backups}
+            onlyDownload={helpless}
+            waits={{ restore: restoring, download: taking?.state === "sending", remove: backing || restoring }}
+            onRestore={(one, from) => ask({ kind: "restore", start: { backupId: one.id } }, from)}
+            onDownload={download}
+            onDelete={(one, from) => ask({ kind: "delete", backup: one }, from)}
+          />
+        ) : (
+          <p className="empty-state">There is no backup yet. The first one runs tonight, or make one now.</p>
+        )}
+        <div className="backup-notes">
+          {backups.length > 0 ? (
+            <p>
+              <KeepingText backups={backups} room={server.room} keepDays={server.keep_days} />
+            </p>
+          ) : null}
+          <p>Not in a backup: files that your applications keep on this server.</p>
+          <p>
+            Moving to another server?{" "}
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => onSelectArticle("restore", headingPlace("Restore everything on a new server"))}
+            >
+              How it works
+            </button>
+          </p>
+        </div>
+      </section>
+
+      {deleted.length > 0 ? (
+        <DeletedList
+          deleted={deleted}
+          waits={restoring}
+          readOnly={helpless}
+          onBringBack={(database, from) => ask({ kind: "restore", start: { database } }, from)}
+        />
+      ) : null}
+
+      {open?.kind === "restore" ? (
+        <RestoreDialog
+          {...dialog}
+          now={known}
+          start={open.start}
+          go={go}
+          onStarted={(id, request, from) => began({ restore: newRestore(id, request, from) })}
+          onStopBackup={backup && backing && stopping !== backup.id ? () => void stop(backup.id) : undefined}
+        />
+      ) : null}
+      {open?.kind === "download" ? (
+        <DownloadDialog
+          {...dialog}
+          backup={open.backup}
+          go={go}
+          onReady={(ticket) => {
+            setOpen(null);
+            window.scrollTo({ top: 0 });
+            void take(open.backup, ticket);
+          }}
+        />
+      ) : null}
+      {open?.kind === "delete" ? (
+        <DeleteBackupDialog
+          {...dialog}
+          backup={open.backup}
+          onDeleted={() => {
+            accept({ backups: server.backups.filter(({ id }) => id !== open.backup.id) });
+            opener.current = pageRef.current;
+            setOpen(null);
+            look();
+          }}
+        />
+      ) : null}
+      {open?.kind === "exchange" ? (
+        <ExchangeDialog {...dialog} kept={open.kept} onStarted={(id) => began({ restore: newKeptRun(id, "exchange", open.kept) })} />
+      ) : null}
+      {open?.kind === "delete-kept" ? (
+        <DeleteKeptDialog {...dialog} kept={open.kept} onStarted={(id) => began({ restore: newKeptRun(id, "delete", open.kept) })} />
+      ) : null}
+      {open?.kind === "file" ? (
+        <OpenFileDialog
+          {...dialog}
+          file={file}
+          go={go}
+          onStarted={(now) => {
+            forgetTaking();
+            began({ file: now });
+          }}
+        />
+      ) : null}
+    </article>
+  );
+}
+
+const usual = "Redgres saves everything every night and proves that it can be restored.";
+
+function PageHead({ sentence, children }: { sentence: string; children?: ReactNode }) {
+  return (
+    <header className="page-header">
+      <div className="page-header-row">
+        <div className="page-header-copy">
+          <h1>Backups</h1>
+          <p role="status">{sentence}</p>
+        </div>
+        {children}
+      </div>
+    </header>
+  );
+}
+
+function Repair() {
+  return (
+    <>
+      <p>Installing the same version of Redgres again adds what is missing. Your data and settings stay.</p>
+      <CopyCommand text={repair} label="Copy the command that installs it again" />
+    </>
+  );
+}
+
+function pauseText(nextFrom: number, last: BackupRun | null): string {
+  const next = moment(new Date(nextFrom).toISOString()).replace(/^Today, /, "");
+  return `You made one ${last?.ended_at ? sinceThen(last.ended_at) : "a moment ago"}. The next one can begin at ${next}.`;
+}
+
+/** When the command of the owner last took a backup to another server. The page works without it. */
+function useCopied(lastRun: string | null): string | null {
+  const [copiedAt, setCopiedAt] = useState<string | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchBackupStatus({ signal: controller.signal })
+      .then(({ status, body }) => {
+        if (!controller.signal.aborted && status === 200) {
+          setCopiedAt(body.off_host?.completed ? (body.off_host.copied_at ?? null) : null);
+        }
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [lastRun]);
+  return copiedAt;
+}
+
+/* What the page shows until the server says something about a run itself. */
+
+const notBegun = { running: false, waiting: true, step: "", done: 0, total: 0, started_at: null, ended_at: null, failed: "", need_bytes: 0, free_bytes: 0 };
+
+function newBackup(id: string): BackupRun {
+  return { ...notBegun, id, by: "owner", backup_id: "" };
+}
+
+const noRestore = { ...notBegun, way: "", database: "", kept_id: "", backup_id: "", backup_at: null, can_stop: false, detail: "", name: "", kept_name: "", keys: 0, new_password: false, left_out: [], left_count: 0 };
+
+function newRestore(id: string, request: RestoreRequest, from: Backup): RestoreRun {
+  const database = request.what === "database" ? request.database : "";
+  return { ...noRestore, id, action: "restore", what: request.what, way: request.way, database, name: database, backup_id: from.id, backup_at: from.made_at };
+}
+
+function newKeptRun(id: string, action: "exchange" | "delete", kept: Kept): RestoreRun {
+  return { ...noRestore, id, action, what: kept.what, database: kept.of, name: kept.of, kept_id: kept.id, kept_name: kept.name };
+}
