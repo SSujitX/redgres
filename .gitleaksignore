@@ -1,10 +1,11 @@
-# Every line is a made-up value in a test, looked at one by one. The scan in ci.yml reads the whole history.
+# Every line is a made-up value in a test or an empty one, looked at one by one. The scan in ci.yml reads the whole history.
 1268dbfa405a6987c6dcd0189d2d77a94ee247b6:internal/secrets/testdata/python49.json:generic-api-key:14
 1268dbfa405a6987c6dcd0189d2d77a94ee247b6:internal/secrets/testdata/python49.json:generic-api-key:18
 1268dbfa405a6987c6dcd0189d2d77a94ee247b6:internal/secrets/testdata/python49.json:generic-api-key:22
 1268dbfa405a6987c6dcd0189d2d77a94ee247b6:internal/secrets/testdata/python49.json:generic-api-key:9
 295f8b8e6bb37549916215ad1a95a6aaaace6984:web/e2e/api.spec.ts:generic-api-key:4
 295f8b8e6bb37549916215ad1a95a6aaaace6984:web/src/features/api/ApiPage.test.tsx:generic-api-key:8
+33e472933d93de96bbc588abcecd252dd2d8e1da:deploy/lib/finish.sh:generic-api-key:295
 3ed9798844617753c9db6d58be907bd9166607e8:web/e2e/access.spec.ts:generic-api-key:37
 42f60321ec41ada8e7c49f4baefbb92f6f7a11cb:deploy/tests/run.sh:generic-api-key:2075
 74cd219e07ca7a5368284b16776b71d2e3f93091:web/src/App.test.tsx:private-key:4339
