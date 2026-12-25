@@ -31,7 +31,7 @@ type entry struct {
 
 // longKinds are the kinds of more than one word, longer ones first.
 var longKinds = []string{
-	"PUBLICATION TABLES IN SCHEMA", "TEXT SEARCH CONFIGURATION", "TEXT SEARCH DICTIONARY", "TEXT SEARCH TEMPLATE", "TEXT SEARCH PARSER",
+	tablesOfSchema, "TEXT SEARCH CONFIGURATION", "TEXT SEARCH DICTIONARY", "TEXT SEARCH TEMPLATE", "TEXT SEARCH PARSER",
 	"MATERIALIZED VIEW DATA", "MATERIALIZED VIEW", "FOREIGN DATA WRAPPER", "FOREIGN TABLE", "DATABASE PROPERTIES", "PROCEDURAL LANGUAGE",
 	"SUBSCRIPTION TABLE", "PUBLICATION TABLE", "OPERATOR FAMILY", "OPERATOR CLASS", "CHECK CONSTRAINT", "SEQUENCE OWNED BY", "FK CONSTRAINT",
 	"STATISTICS DATA", "SECURITY LABEL", "EVENT TRIGGER", "ACCESS METHOD", "BLOB METADATA", "BLOB COMMENTS", "SEQUENCE SET", "USER MAPPING",
@@ -41,9 +41,12 @@ var longKinds = []string{
 // maybeMissing are the kinds of which something can need more rights than a project
 // has, while the rest of the database still works.
 var maybeMissing = []string{
-	"COMMENT", "SECURITY LABEL", "EVENT TRIGGER", "SUBSCRIPTION", "SUBSCRIPTION TABLE", "PUBLICATION", "PUBLICATION TABLE", "PUBLICATION TABLES IN SCHEMA",
+	"COMMENT", "SECURITY LABEL", "EVENT TRIGGER", "SUBSCRIPTION", "SUBSCRIPTION TABLE", "PUBLICATION", "PUBLICATION TABLE", tablesOfSchema,
 	"FUNCTION", "PROCEDURE", "AGGREGATE", "CAST", "ACL", "DEFAULT ACL", "POLICY", "MATERIALIZED VIEW DATA", "STATISTICS DATA",
 }
+
+// tablesOfSchema is an entry whose tag names the publication and then the schema.
+const tablesOfSchema = "PUBLICATION TABLES IN SCHEMA"
 
 var entryLine = regexp.MustCompile(`^([0-9]{1,9}); [0-9]+ [0-9]+ (.+)$`)
 
@@ -71,11 +74,7 @@ func readList(r io.Reader) ([]entry, error) {
 	if err := lines.Err(); err != nil {
 		return nil, failedf(backupwork.FailedDamaged, "the list of the dump: %w", err)
 	}
-	// pg_restore takes an empty list for "nothing to do" and reports success.
-	if len(list) == 0 {
-		return nil, failedf(backupwork.FailedDamaged, "the dump lists nothing")
-	}
-	return list, nil
+	return list, nil // empty for a database without anything in it
 }
 
 // extensionsIn are the names of the extensions in the dump.
@@ -97,7 +96,7 @@ func (e entry) name() string {
 	if i := strings.LastIndex(tag, " "); i > 0 {
 		tag = tag[:i]
 	}
-	if schema != "-" && schema != "public" {
+	if schema != "-" && schema != "public" && e.kind != tablesOfSchema {
 		tag += " in " + schema
 	}
 	return plain(tag)
@@ -131,9 +130,11 @@ func choose(list []entry, refused map[int]bool, schemas map[string]bool, owner s
 		case e.kind == "SCHEMA" && schemas[e.name()]:
 		case !slices.Contains(maybeMissing, e.kind):
 			return nil, nil, &restoreError{code: backupwork.FailedRefused, detail: plain(e.kind + " " + e.name()), err: fmt.Errorf("a login without rights cannot restore %s %q", e.kind, e.name())}
-		case e.kind == "PUBLICATION TABLES IN SCHEMA":
-			name := e.name()
-			empty = append(empty, name[:max(0, strings.LastIndex(name, " "))])
+		case e.kind == tablesOfSchema:
+			schema, tag, _ := strings.Cut(e.rest, " ")
+			if end := strings.LastIndex(tag, " "+schema+" "); end > 0 {
+				empty = append(empty, tag[:end])
+			}
 		}
 	}
 	if known < len(refused) {
@@ -142,7 +143,7 @@ func choose(list []entry, refused map[int]bool, schemas map[string]bool, owner s
 	for _, e := range list {
 		_, tag, _ := strings.Cut(e.rest, " ")
 		if !refused[e.id] && !slices.ContainsFunc(empty, func(publication string) bool {
-			return e.kind == "PUBLICATION" && e.name() == publication || e.kind == "PUBLICATION TABLE" && strings.HasPrefix(tag, publication+" ")
+			return e.kind == "PUBLICATION" && e.name() == plain(publication) || e.kind == "PUBLICATION TABLE" && strings.HasPrefix(tag, publication+" ")
 		}) {
 			use = append(use, e.id)
 			continue
@@ -151,9 +152,6 @@ func choose(list []entry, refused map[int]bool, schemas map[string]bool, owner s
 		if !there {
 			left = append(left, backupwork.Left{Kind: e.kind, Name: e.name()})
 		}
-	}
-	if len(use) == 0 {
-		return nil, nil, failedf(backupwork.FailedRefused, "nothing of the dump can be restored")
 	}
 	return use, left, nil
 }

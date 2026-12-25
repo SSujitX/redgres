@@ -24,13 +24,19 @@ const (
 type journal struct {
 	Run backupwork.RestoreRun `json:"run"` // as it was then
 	// Paused is the database whose applications wait in PgBouncer.
-	Paused string           `json:"paused,omitempty"`
-	Made   *temporary       `json:"made,omitempty"`
-	Role   *madeRole        `json:"role,omitempty"`
-	Forget *backupwork.Kept `json:"forget,omitempty"`
-	Redis  *redisChange     `json:"redis,omitempty"`
-	Moves  []move           `json:"moves,omitempty"`
-	After  *after           `json:"after,omitempty"`
+	Paused string       `json:"paused,omitempty"`
+	Made   *temporary   `json:"made,omitempty"`
+	Role   *madeRole    `json:"role,omitempty"`
+	Forget *forgotten   `json:"forget,omitempty"`
+	Redis  *redisChange `json:"redis,omitempty"`
+	Moves  []move       `json:"moves,omitempty"`
+	After  *after       `json:"after,omitempty"`
+}
+
+// forgotten is something kept that is deleted.
+type forgotten struct {
+	backupwork.Kept
+	Folder string `json:"folder,omitempty"` // of Redis
 }
 
 // after is what holds from the moment when all moves have happened.
@@ -40,11 +46,11 @@ type after struct {
 	Held heldList              `json:"held"`
 }
 
-// redisChange is an exchange of the data of Redis. Bytes is the size of what is kept
-// from before it; after an exchange other data lies there.
+// redisChange is an exchange of the data of Redis. Inode is that of the data in the
+// folder before it, or empty when there is none. Afterwards other data lies there.
 type redisChange struct {
 	Folder string `json:"folder"`
-	Bytes  int64  `json:"bytes"`
+	Inode  string `json:"inode"`
 }
 
 // heldList is what only the job has to know about the databases of restores.

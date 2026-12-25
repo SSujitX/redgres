@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strings"
 	"syscall"
 	"testing"
 
@@ -32,5 +33,14 @@ func TestEveryErrorOfARestoreHasAReason(t *testing.T) {
 	}
 	if text := reasonOf(withoutText(&pgconn.PgError{Code: "23505", Message: "a row", Detail: "a row"})).Error(); text != "PostgreSQL refused it (SQLSTATE 23505)" {
 		t.Errorf("the log would say %q", text)
+	}
+}
+
+func TestPgBouncerGetsNamesThatItCanRead(t *testing.T) {
+	long := strings.Repeat("x", backupwork.MaxName)
+	for name, want := range map[string]string{"shop": `"shop"`, `a"b`: `"a""b"`, long: long, long[1:] + "X": `"` + long[1:] + `X"`} {
+		if got := poolName(name); got != want {
+			t.Errorf("%s: %s", name, got)
+		}
 	}
 }

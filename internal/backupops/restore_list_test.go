@@ -26,7 +26,7 @@ const shopList = `;
 3880; 0 0 ACL sales TABLE orders app_shop
 3500; 6104 16900 PUBLICATION - pub schema app_shop
 3501; 6106 16901 PUBLICATION TABLE public pub schema customers app_shop
-3502; 6237 16902 PUBLICATION TABLES IN SCHEMA - pub schema sales postgres
+3502; 6237 16902 PUBLICATION TABLES IN SCHEMA sales pub schema sales postgres
 3503; 6104 16903 PUBLICATION - pub_some app_shop
 3895; 3466 16904 EVENT TRIGGER - et postgres
 2200; 826 16905 DEFAULT ACL public DEFAULT PRIVILEGES FOR TABLES app_shop
@@ -54,8 +54,8 @@ func TestListIsRead(t *testing.T) {
 	if names := extensionsIn(list); len(names) != 1 || !names["pageinspect"] {
 		t.Errorf("extensions %v", names)
 	}
-	if _, err := readList(strings.NewReader(";\n; nothing\n")); err == nil {
-		t.Error("an empty list was accepted")
+	if list, err := readList(strings.NewReader(";\n; nothing\n")); err != nil || len(list) != 0 {
+		t.Errorf("an empty database: %v %v", list, err)
 	}
 }
 

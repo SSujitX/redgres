@@ -338,6 +338,9 @@ func (j *restoreJob) closePostgres() {
 // waiting in PgBouncer, so that comes before everything else, also before the lock.
 func (j *restoreJob) recover(ctx context.Context) error {
 	j.journal, j.run = journal{}, backupwork.RestoreRun{}
+	if err := os.RemoveAll(filepath.Join(backupwork.PrivateDir, "restore")); err != nil { // see workDir
+		return err
+	}
 	if err := readIfThere(journalFile, &j.journal); err != nil {
 		return err
 	}
@@ -395,19 +398,19 @@ func (j *restoreJob) happened(ctx context.Context) (bool, error) {
 		if err := j.redis.recover(ctx); err != nil {
 			return false, err
 		}
-		bytes, err := j.redis.sizeOf(ctx, change.Folder)
-		var why *restoreError
-		if errors.As(err, &why) && why.code == backupwork.FailedKept {
-			return false, nil
-		}
-		return bytes != change.Bytes, err
+		inode, err := j.redisInode(ctx, change.Folder)
+		return inode != "" && inode != change.Inode, err
+	}
+	gone := j.journal.Forget
+	if gone != nil && gone.What == backupwork.WhatRedis {
+		return j.redis.forget(ctx, gone.Folder) == nil, nil
 	}
 	// A new session: an old one may have been cut off in the middle of something.
 	j.closePostgres()
 	if err := j.openPostgres(ctx, bootWait); err != nil {
 		return false, err
 	}
-	if gone := j.journal.Forget; gone != nil {
+	if gone != nil {
 		// Half of a database is of no use to anybody. When it cannot be dropped now, it
 		// stays in the list and the owner can try again.
 		return j.server.drop(ctx, gone.OID, gone.Name) == nil, nil

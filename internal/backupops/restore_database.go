@@ -206,7 +206,7 @@ func (j *restoreJob) owner(ctx context.Context, in *backupwork.Inventory, name s
 
 // bring has the engine make the database, and ends that before the disk is full.
 func (j *restoreJob) bring(ctx context.Context, p *piece, size int64, room room) (temporary, []backupwork.Left, error) {
-	limit := min(databaseTimeout+time.Duration(size/databaseBytesPerS)*time.Second, restoreMaxTime)
+	limit := min(growing(databaseTimeout, size), restoreMaxTime)
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	ctx, late := context.WithTimeout(ctx, limit)
@@ -592,17 +592,27 @@ func (j *restoreJob) forget(ctx context.Context, k backupwork.Kept) error {
 	if err := j.server.prepared(ctx, k.OID); err != nil {
 		return err
 	}
-	j.journal.Forget, j.journal.After = &k, &then
+	j.journal.Forget, j.journal.After = &forgotten{Kept: k}, &then
 	if err := j.note(); err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanTime)
 	defer cancel()
 	if err := j.server.drop(ctx, k.OID, k.Name); err != nil {
-		if hasCode(err, "55006", "55P03") {
-			return failed(backupwork.FailedInUse, err)
+		if !hasCode(err, "55006", "55P03") {
+			return err
 		}
-		return err
+		// A subscription is no session that could be ended. The server at its other end
+		// keeps data for it until somebody tells that one as well.
+		var name *string
+		if err := j.server.admin.QueryRow(ctx, `SELECT min(subname) FROM pg_subscription WHERE subdbid = $1`, k.OID).Scan(&name); err != nil {
+			return withoutText(err)
+		}
+		busy := &restoreError{code: backupwork.FailedInUse, err: err}
+		if name != nil {
+			busy.detail = plain("SUBSCRIPTION " + *name)
+		}
+		return busy
 	}
 	return j.finish(ctx)
 }

@@ -77,12 +77,15 @@ func (j *restoreJob) changeRedis(ctx context.Context, change redisChange, then a
 func (j *restoreJob) exchangeRedis(ctx context.Context, in backupwork.Kept) error {
 	j.step(backupwork.StepChecking)
 	folder := j.held.of(in.ID).Folder
-	size, err := j.redis.sizeOf(ctx, folder)
-	if err != nil {
+	if _, err := j.redis.sizeOf(ctx, folder); err != nil {
 		if reasonOf(err).code == backupwork.FailedKept { // somebody deleted it by hand
 			then := j.without(in)
 			err = errors.Join(err, j.writeKept(then.Kept, then.Held))
 		}
+		return err
+	}
+	inode, err := j.redisInode(ctx, folder)
+	if err != nil {
 		return err
 	}
 	present, err := j.redis.countKeys(ctx)
@@ -102,10 +105,15 @@ func (j *restoreJob) exchangeRedis(ctx context.Context, in backupwork.Kept) erro
 	then.Run.Kept, then.Run.Keys = keptRedis, in.Keys
 	then.Held.Held = append(then.Held.Held, held{ID: out.ID, Folder: folder})
 	then.Kept = presentAt(append(then.Kept, out), out, from)
-	return j.changeRedis(ctx, redisChange{Folder: folder, Bytes: size}, then, func(ctx context.Context) error {
+	return j.changeRedis(ctx, redisChange{Folder: folder, Inode: inode}, then, func(ctx context.Context) error {
 		_, err := j.redis.exchange(ctx, folder)
 		return err
 	})
+}
+
+// redisInode tells one set of kept data from another. It is empty when there is none.
+func (j *restoreJob) redisInode(ctx context.Context, folder string) (string, error) {
+	return j.redis.box(ctx, `[ ! -d "$1/`+redisData+`" ] || stat -c %i "$1/`+redisData+`"`, folder)
 }
 
 func (j *restoreJob) forgetRedis(ctx context.Context, k backupwork.Kept) error {
@@ -114,9 +122,16 @@ func (j *restoreJob) forgetRedis(ctx context.Context, k backupwork.Kept) error {
 	}
 	j.run.Kept = keptRedis
 	j.step(backupwork.StepCleaning)
-	if err := j.redis.forget(context.WithoutCancel(ctx), j.held.of(k.ID).Folder); err != nil {
+	then := j.without(k)
+	folder := j.held.of(k.ID).Folder
+	j.journal.Forget, j.journal.After = &forgotten{Kept: k, Folder: folder}, &then
+	if err := j.note(); err != nil {
 		return err
 	}
-	then := j.without(k)
-	return j.writeKept(then.Kept, then.Held)
+	ctx = context.WithoutCancel(ctx)
+	if err := j.redis.forget(ctx, folder); err != nil {
+		return err
+	}
+	done()
+	return j.finish(ctx)
 }

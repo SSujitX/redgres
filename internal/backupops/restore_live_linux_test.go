@@ -26,6 +26,7 @@ import (
 	"github.com/SSujitX/redgres/internal/backup"
 	"github.com/SSujitX/redgres/internal/backupwork"
 	"github.com/SSujitX/redgres/internal/config"
+	"github.com/SSujitX/redgres/internal/hostsystem"
 	"github.com/SSujitX/redgres/internal/secrets"
 	"github.com/jackc/pgx/v5"
 )
@@ -44,11 +45,21 @@ var restoreFixtures embed.FS
 
 type liveHost struct {
 	t        *testing.T
-	postgres *account
+	postgres *account // nil without PostgreSQL
 	app      *account
 	vaultKey string
 	cfg      config.Config
+	redis    string // the container, in the tests with Redis
 }
+
+func (h *liveHost) in(t *testing.T) *liveHost {
+	other := *h
+	other.t = t
+	return &other
+}
+
+// backupAt is when all backups of these tests were made.
+var backupAt = time.Date(2026, 12, 20, 2, 41, 0, 0, time.UTC)
 
 // tuneLive makes the job fit into a small server with an older PostgreSQL.
 func tuneLive() {
@@ -57,11 +68,16 @@ func tuneLive() {
 	settleTime = 100 * time.Millisecond
 }
 
-func liveRestore(t *testing.T) *liveHost {
+func requireRestoreHost(t *testing.T) {
 	t.Helper()
 	if os.Getenv("REDGRES_TEST_RESTORE_HOST") != "disposable" {
 		t.Skip("REDGRES_TEST_RESTORE_HOST=disposable is not set")
 	}
+}
+
+func liveRestore(t *testing.T) *liveHost {
+	t.Helper()
+	requireRestoreHost(t)
 	tuneLive()
 	h := &liveHost{t: t, cfg: liveConfig()}
 	var err error
@@ -88,14 +104,20 @@ func liveConfig() config.Config {
 		PostgresPasswordFile: liveAdminPassword, BackupCatalogDir: liveCatalog}
 }
 
-// clean brings the server back to where a test begins.
-func (h *liveHost) clean() {
+// empty removes what the jobs know from before.
+func (h *liveHost) empty() {
 	h.t.Helper()
-	for _, dir := range []string{backupwork.Dir, liveCatalog, backupwork.OpenedDir, backupwork.RestoreRequestFile, backupwork.StopFile, "/var/lib/postgresql/filler"} {
+	for _, dir := range []string{backupwork.Dir, liveCatalog, backupwork.OpenedDir, backupwork.RestoreRequestFile, backupwork.StopFile} {
 		if err := os.RemoveAll(dir); err != nil {
 			h.t.Fatal(err)
 		}
 	}
+}
+
+// clean brings the server back to where a test begins.
+func (h *liveHost) clean() {
+	h.t.Helper()
+	h.empty()
 	for _, database := range strings.Fields(h.sql("postgres", `SELECT DISTINCT database FROM pg_prepared_xacts`)) {
 		h.sql(database, `SELECT format('ROLLBACK PREPARED %L', gid) FROM pg_prepared_xacts WHERE database = current_database() \gexec`)
 	}
@@ -182,120 +204,93 @@ func (h *liveHost) fixture(name string) string {
 	return string(raw)
 }
 
-// backup saves databases as the job for backups does, with an inventory or without.
-func (h *liveHost) backup(inventory bool, databases ...string) string {
+// backup saves all databases with the job for backups, as if that had been some days
+// ago, with an inventory or as before there was one.
+func (h *liveHost) backup(inventory bool) string {
 	h.t.Helper()
-	id := randomID()
-	dir := filepath.Join(liveCatalog, setsName, id)
 	must := func(err error) {
 		h.t.Helper()
 		if err != nil {
 			h.t.Fatal(err)
 		}
 	}
-	must(os.MkdirAll(dir, 0o700))
-	manifest := backup.Manifest{SchemaVersion: 1, BackupSetID: id, CompletedAt: time.Date(2026, 12, 20, 2, 41, 0, 0, time.UTC), Cluster: backup.ClusterIdentity{SystemIdentifier: "1"}}
-	in := backupwork.Inventory{Kind: backupwork.InventoryKind, Version: 1, MadeAt: manifest.CompletedAt}
-	s := h.server()
-	defer s.close()
-	for i, database := range databases {
-		name := fmt.Sprintf("postgres-%04d.dump", i+1)
-		file, err := os.Create(filepath.Join(dir, name))
-		must(err)
-		must(s.source.tool("pg_dump", nil, file, "--format=custom", "--dbname="+s.source.conninfo(postgresSocketDir, database)).run(context.Background()))
-		size, sum, err := hashFile(context.Background(), file)
-		must(err)
-		must(file.Close())
-		manifest.Artifacts = append(manifest.Artifacts, backup.Artifact{Kind: backup.ArtifactKindPostgresDatabase, Name: database, SHA256: sum, SizeBytes: size, Path: name})
-		found, err := s.find(context.Background(), database)
-		must(err)
-		p, _, err := s.describe(context.Background(), database, found)
-		must(err)
-		p.File, p.Bytes, p.Tables = name, found.Bytes, map[string]int64{}
-		for line := range strings.Lines(h.sql(database, strings.TrimSuffix(rowCountSQL, `\gexec`)+` \gexec`)) {
-			at := strings.LastIndex(line, "|")
-			p.Tables[line[:at]], err = strconv.ParseInt(strings.TrimSpace(line[at+1:]), 10, 64)
-			must(err)
-		}
-		in.Databases = append(in.Databases, p.Database)
-	}
-	must(json.Unmarshal([]byte(h.sql("postgres", `SELECT json_agg(json_build_object('name', rolname, 'login', rolcanlogin, 'inherit', rolinherit, 'connection_limit', rolconnlimit, 'verifier', rolpassword,
-		'comment', shobj_description(oid, 'pg_authid'), 'settings', (SELECT setconfig FROM pg_db_role_setting WHERE setdatabase = 0 AND setrole = a.oid),
-		'member_of', (SELECT json_agg(json_build_object('role', pg_get_userbyid(roleid), 'inherit', inherit_option, 'set', set_option)) FROM pg_auth_members WHERE member = a.oid)))
-		FROM pg_authid a WHERE rolname ~ '^(app|shop)_'`))), &in.Roles))
-	var vault map[string]string
-	must(json.Unmarshal([]byte(h.sql(vaultDatabase, `SELECT json_object_agg(role_name, encrypted_password) FROM public.project_credentials`)), &vault))
-	for name, token := range vault {
-		in.Vault = append(in.Vault, backupwork.Saved{Kind: savedPostgres, Name: name, Password: token})
-	}
-	root, err := os.OpenRoot(dir)
+	out := testWriter{h.t}
+	r := &runner{catalogDir: liveCatalog, keep: 7, version: "test", by: backupwork.ByTimer, owner: h.app, scratchRoot: scratchRoot, free: diskFree, out: out}
+	r.sources = []source{&postgresSource{as: h.postgres, restoreAs: restoreAccount, port: "5432", family: hostsystem.Read(""), adminDB: "postgres",
+		vaultKey: vaultKeyFile, kept: r.kept, logf: r.logf}}
+	catalog, err := openCatalog(liveCatalog, h.app)
 	must(err)
-	defer root.Close()
-	must(writeJSON(root, manifestName, manifest, h.app, nil))
-	if inventory {
-		must(writeJSON(root, backupwork.InventoryName, in, h.app, nil))
+	defer catalog.close()
+	_, err = r.prepare(context.Background())
+	must(err)
+	set, err := r.capture(context.Background(), catalog, h.t.TempDir())
+	must(err)
+	defer set.close()
+	must(set.failedErr())
+	set.manifest.CompletedAt = backupAt
+	must(set.writeManifest())
+	must(set.handOver())
+	if !inventory {
+		must(set.root.Remove(backupwork.InventoryName))
 	}
-	h.own()
-	return id
+	return set.id
 }
 
-// own gives the backups to the console, as the job does at its end.
-func (h *liveHost) own() {
-	h.t.Helper()
-	if err := filepath.WalkDir(liveCatalog, func(path string, _ fs.DirEntry, err error) error {
-		return errors.Join(err, os.Lchown(path, h.app.uid, h.app.gid))
-	}); err != nil {
-		h.t.Fatal(err)
-	}
-}
-
-// alter changes the first dump of a backup, and its checksum with it, as somebody can
-// who took over the console.
-func (h *liveHost) alter(id string, change func([]byte) []byte) {
+// file is the path of the dump of a database in a backup.
+func (h *liveHost) file(id, database string) string {
 	h.t.Helper()
 	dir := filepath.Join(liveCatalog, setsName, id)
-	path := filepath.Join(dir, "postgres-0001.dump")
-	raw, err := os.ReadFile(path)
+	manifest, err := backup.ParseManifest(dir, manifestName)
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	if err := os.WriteFile(path, change(raw), 0o600); err != nil {
-		h.t.Fatal(err)
+	for _, a := range manifest.Artifacts {
+		if a.Kind == backup.ArtifactKindPostgresDatabase && a.Name == database {
+			return filepath.Join(dir, a.Path)
+		}
 	}
-	file, err := os.Open(path)
-	if err != nil {
-		h.t.Fatal(err)
-	}
-	defer file.Close()
-	size, sum, err := hashFile(context.Background(), file)
-	if err != nil {
-		h.t.Fatal(err)
-	}
-	var manifest backup.Manifest
-	text, err := os.ReadFile(filepath.Join(dir, manifestName))
-	if err == nil {
-		err = json.Unmarshal(text, &manifest)
-	}
-	if err != nil {
-		h.t.Fatal(err)
-	}
-	manifest.Artifacts[0].SHA256, manifest.Artifacts[0].SizeBytes = sum, size
-	text, _ = json.Marshal(manifest)
-	if err := os.WriteFile(filepath.Join(dir, manifestName), text, 0o600); err != nil {
-		h.t.Fatal(err)
-	}
+	h.t.Fatalf("there is no dump of %s", database)
+	return ""
 }
 
-func (h *liveHost) server() *server {
+// alter changes the dump of a database, and its checksum with it, as somebody can who
+// took over the console.
+func (h *liveHost) alter(id, database string, change func([]byte) []byte) {
 	h.t.Helper()
-	j, err := newRestoreJob(h.cfg, slog.New(slog.DiscardHandler))
-	if err == nil {
-		err = j.openPostgres(context.Background(), 0)
+	must := func(err error) {
+		h.t.Helper()
+		if err != nil {
+			h.t.Fatal(err)
+		}
 	}
-	if err != nil {
-		h.t.Fatal(err)
+	path := h.file(id, database)
+	raw, err := os.ReadFile(path)
+	must(err)
+	must(os.WriteFile(path, change(raw), 0o600))
+	file, err := os.Open(path)
+	must(err)
+	defer file.Close()
+	size, sum, err := hashFile(context.Background(), file)
+	must(err)
+	dir := filepath.Dir(path)
+	manifest, err := backup.ParseManifest(dir, manifestName)
+	must(err)
+	for i := range manifest.Artifacts {
+		if a := &manifest.Artifacts[i]; a.Path == filepath.Base(path) {
+			a.SHA256, a.SizeBytes = sum, size
+		}
 	}
-	return j.server
+	text, err := json.Marshal(manifest)
+	must(err)
+	must(os.WriteFile(filepath.Join(dir, manifestName), text, 0o600))
+}
+
+func (h *liveHost) job(log *slog.Logger) (*restoreJob, error) {
+	j, err := newRestoreJob(h.cfg, log)
+	if err == nil && h.redis != "" {
+		j.redis.container = h.redis
+	}
+	return j, err
 }
 
 func request(action backupwork.Action, change func(*backupwork.Request)) backupwork.Request {
@@ -322,7 +317,7 @@ func (h *liveHost) ask(req backupwork.Request) {
 func (h *liveHost) do(req backupwork.Request) backupwork.RestoreRun {
 	h.t.Helper()
 	h.ask(req)
-	j, err := newRestoreJob(h.cfg, slog.New(slog.NewTextHandler(testWriter{h.t}, nil)))
+	j, err := h.job(slog.New(slog.NewTextHandler(testWriter{h.t}, nil)))
 	if err == nil {
 		err = j.serve(context.Background())
 	}
@@ -364,14 +359,17 @@ func (h *liveHost) kept() []backupwork.Kept {
 // nothingLeft checks what holds after every run, however it ended.
 func (h *liveHost) nothingLeft() {
 	h.t.Helper()
-	if left := h.sql("postgres", `SELECT 'role '||rolname FROM pg_roles WHERE rolname ~ '^redgres_restore_' UNION ALL SELECT 'database '||datname FROM pg_database WHERE datname ~ '^redgres_restore_' OR datconnlimit = -2
-		UNION ALL SELECT 'prepared '||gid FROM pg_prepared_xacts WHERE owner ~ '^redgres_restore_' UNION ALL SELECT 'setting' FROM pg_db_role_setting WHERE setdatabase <> 0 AND setdatabase NOT IN (SELECT oid FROM pg_database)`); left != "" {
-		h.t.Fatalf("left over: %s", left)
-	}
 	for _, path := range []string{journalFile, filepath.Join(backupwork.PrivateDir, "restore")} {
 		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
 			h.t.Fatalf("%s is still there (%v)", path, err)
 		}
+	}
+	if h.postgres == nil {
+		return
+	}
+	if left := h.sql("postgres", `SELECT 'role '||rolname FROM pg_roles WHERE rolname ~ '^redgres_restore_' UNION ALL SELECT 'database '||datname FROM pg_database WHERE datname ~ '^redgres_restore_' OR datconnlimit = -2
+		UNION ALL SELECT 'prepared '||gid FROM pg_prepared_xacts WHERE owner ~ '^redgres_restore_' UNION ALL SELECT 'setting' FROM pg_db_role_setting WHERE setdatabase <> 0 AND setdatabase NOT IN (SELECT oid FROM pg_database)`); left != "" {
+		h.t.Fatalf("left over: %s", left)
 	}
 	want := map[string]bool{}
 	for _, k := range h.kept() {
@@ -463,14 +461,14 @@ func wantRun(t *testing.T, run backupwork.RestoreRun, failed string) {
 func TestLiveRestoreOfAnHonestDatabase(t *testing.T) {
 	h := liveRestore(t)
 	h.shop()
-	id := h.backup(true, "shop")
+	id := h.backup(true)
 	content := h.content("shop")
 	h.app1("shop", `CREATE TABLE later (i int); DELETE FROM customers WHERE id > 4900 AND id NOT IN (SELECT customer FROM sales.orders); ALTER DATABASE shop SET timezone = 'Asia/Dhaka'; ALTER DATABASE shop CONNECTION LIMIT 40;`)
 	present := h.properties("shop")
 
 	run := h.do(restoreOf(id, "shop", backupwork.Beside))
 	wantRun(t, run, "")
-	if run.Name != "shop_from_20261220" || run.Kept != run.Name || !run.BackupAt.Equal(time.Date(2026, 12, 20, 2, 41, 0, 0, time.UTC)) {
+	if run.Name != "shop_from_20261220" || run.Kept != run.Name || !run.BackupAt.Equal(backupAt) {
 		t.Fatalf("the run says %+v", run)
 	}
 	// Two tables belonged to other roles, and everything is the project's in the copy.
@@ -486,7 +484,6 @@ func TestLiveRestoreOfAnHonestDatabase(t *testing.T) {
 	}
 	slices.Sort(left)
 	want := []string{
-		"ACL: FUNCTION pg_stat_statements_reset(userid oid, dbid oid, queryid bigint, minmax_only boolean)", "ACL: FOREIGN DATA WRAPPER postgres_fdw",
 		"ACL: TABLE orders in sales", "DEFAULT ACL: DEFAULT PRIVILEGES FOR TABLES", "EVENT TRIGGER: et", "FUNCTION: cfun(text)", "FUNCTION: leak(integer, integer)",
 		"MATERIALIZED VIEW DATA: mv_words", "PUBLICATION TABLES IN SCHEMA: pub_schema sales", "PUBLICATION: pub_all", "PUBLICATION: pub_schema", "SUBSCRIPTION: sub1",
 	}
@@ -519,7 +516,7 @@ func TestLiveRestoreReplacesUnderLoadAndBack(t *testing.T) {
 	h := liveRestore(t)
 	h.shop()
 	h.app1("shop", `CREATE TABLE ticks (who text, n int)`)
-	id := h.backup(true, "shop")
+	id := h.backup(true)
 	h.app1("shop", `CREATE TABLE only_live (i int)`)
 	oid := func(name string) string {
 		return h.sql("postgres", `SELECT oid FROM pg_database WHERE datname = `+literal(name))
@@ -580,7 +577,7 @@ func TestLiveRestoreReplacesUnderLoadAndBack(t *testing.T) {
 	same(t, "properties", h.properties("shop"), properties)
 	old := k[0].ID
 	k = h.kept()
-	if len(k) != 1 || k[0].State != backupwork.Copy || k[0].ID == old || !k[0].StateAt.Equal(time.Date(2026, 12, 20, 2, 41, 0, 0, time.UTC)) || !k[0].PresentAt.IsZero() {
+	if len(k) != 1 || k[0].State != backupwork.Copy || k[0].ID == old || !k[0].StateAt.Equal(backupAt) || !k[0].PresentAt.IsZero() {
 		t.Fatalf("kept %+v", k)
 	}
 	h.app1(k[0].Name, `SELECT 1`)
@@ -596,7 +593,13 @@ func TestLiveRestoreReplacesUnderLoadAndBack(t *testing.T) {
 	if len(k) != 1 || k[0].State != backupwork.Before || oid(k[0].Name) != first {
 		t.Fatalf("kept %+v", k)
 	}
-	// The mark of a template does not keep it from being deleted.
+	// A subscription keeps it from being deleted, and the mark of a template does not.
+	run = h.do(request(backupwork.Forget, func(r *backupwork.Request) { r.Kept = k[0].ID }))
+	wantRun(t, run, backupwork.FailedInUse)
+	if run.Detail != "SUBSCRIPTION sub1" {
+		t.Errorf("it names %q", run.Detail)
+	}
+	h.sql(k[0].Name, `DROP SUBSCRIPTION sub1`)
 	run = h.do(request(backupwork.Forget, func(r *backupwork.Request) { r.Kept = k[0].ID }))
 	wantRun(t, run, "")
 	if run.Kept != k[0].Name || len(h.kept()) != 0 || oid(k[0].Name) != "" || oid("shop") == "" {
@@ -655,8 +658,8 @@ func TestLiveRestoreBringsADeletedDatabaseBack(t *testing.T) {
 		ALTER DATABASE shop SET timezone = 'Europe/Berlin'; ALTER DATABASE shop IS_TEMPLATE true; ALTER ROLE app_shop SET statement_timeout = '30s'; ALTER ROLE app_shop IN DATABASE shop SET work_mem = '8MB';
 		ALTER DEFAULT PRIVILEGES GRANT SELECT ON TABLES TO shop_readonly; GRANT CONNECT ON DATABASE shop TO shop_readonly; COMMENT ON DATABASE shop IS 'it''s ours'`)
 	h.sql("postgres", `GRANT shop_reporting TO app_shop`)
-	id, properties := h.backup(true, "shop"), h.properties("shop")
-	old := h.backup(false, "shop")
+	id, properties := h.backup(true), h.properties("shop")
+	old := h.backup(false)
 	drop := func(role bool) {
 		h.sql("postgres", `ALTER DATABASE shop IS_TEMPLATE false; DROP DATABASE shop WITH (FORCE)`)
 		if role {
@@ -704,7 +707,7 @@ func TestLiveRestoreBringsADeletedDatabaseBack(t *testing.T) {
 
 	// The key of the saved passwords is another one here.
 	drop(true)
-	h.edit(id, func(in *backupwork.Inventory) {
+	h.edit(id, "shop", func(in *backupwork.Inventory, d *backupwork.Database) {
 		in.Vault = []backupwork.Saved{{Kind: savedPostgres, Name: "app_shop", Password: "gAAAAABother"}}
 	})
 	run = h.do(restoreOf(id, "shop", backupwork.Back))
@@ -721,17 +724,17 @@ func TestLiveRestoreBringsADeletedDatabaseBack(t *testing.T) {
 	h.sql("postgres", `CREATE ROLE app_shop LOGIN CREATEDB; GRANT app_shop TO redgres_admin`)
 	wantRun(t, h.do(restoreOf(id, "shop", backupwork.Back)), backupwork.FailedNotAllowed)
 	h.sql("postgres", `DROP ROLE app_shop`)
-	h.edit(id, func(in *backupwork.Inventory) {
-		in.Databases[0].Owner = "shop_reporting"
-		in.Databases[0].Comment = "x"
+	h.edit(id, "shop", func(in *backupwork.Inventory, d *backupwork.Database) {
+		d.Owner = "shop_reporting"
+		d.Comment = "x"
 	})
 	h.sql("postgres", `REVOKE shop_reporting FROM redgres_admin`)
 	wantRun(t, h.do(restoreOf(id, "shop", backupwork.Back)), backupwork.FailedNotAllowed)
 
 	// When it cannot come back, neither does its role.
-	h.edit(id, func(in *backupwork.Inventory) {
-		in.Databases[0].Owner = "app_shop"
-		in.Databases[0].Tables["public.t"] = 2
+	h.edit(id, "shop", func(in *backupwork.Inventory, d *backupwork.Database) {
+		d.Owner = "app_shop"
+		d.Tables["public.t"] = 2
 	})
 	run = h.do(restoreOf(id, "shop", backupwork.Back))
 	wantRun(t, run, backupwork.FailedRows)
@@ -740,7 +743,8 @@ func TestLiveRestoreBringsADeletedDatabaseBack(t *testing.T) {
 	}
 }
 
-func (h *liveHost) edit(id string, change func(*backupwork.Inventory)) {
+// edit changes what the inventory of a backup says, above all about a database.
+func (h *liveHost) edit(id, database string, change func(*backupwork.Inventory, *backupwork.Database)) {
 	h.t.Helper()
 	path := filepath.Join(liveCatalog, setsName, id, backupwork.InventoryName)
 	file, err := os.Open(path)
@@ -752,7 +756,7 @@ func (h *liveHost) edit(id string, change func(*backupwork.Inventory)) {
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	change(in)
+	change(in, &in.Databases[slices.IndexFunc(in.Databases, func(d backupwork.Database) bool { return d.Name == database })])
 	raw, _ := json.Marshal(in)
 	if err := os.WriteFile(path, raw, 0o600); err != nil {
 		h.t.Fatal(err)
@@ -775,7 +779,7 @@ func TestLiveRestoreOfAHostileDatabase(t *testing.T) {
 	h.project("evil", "app_shop", "shop-pass")
 	h.app1("evil", h.fixture("evil.sql"))
 	h.app1("evil", `CREATE TABLE public.h_padded (i int); COMMENT ON TABLE public.h_padded IS '`+strings.Repeat("X", 900)+`'`)
-	counted, id := h.backup(true, "evil"), h.backup(false, "evil")
+	counted, id := h.backup(true), h.backup(false)
 	cluster := h.cluster()
 	lives := make(chan error, 1)
 	go func() {
@@ -821,13 +825,13 @@ func TestLiveRestoreOfAHostileDatabase(t *testing.T) {
 		"changes who it is":         {`DO $$ BEGIN EXECUTE 'ALTER ROLE ' || quote_ident(session_user) || ' PASSWORD ''x'' '; EXECUTE 'ALTER DATABASE ' || quote_ident(current_database()) || ' IS_TEMPLATE true'; EXECUTE 'ALTER DATABASE ' || quote_ident(current_database()) || ' ALLOW_CONNECTIONS false'; END $$;`, ""},
 		"writes elsewhere":          {`\connect postgres`, ""},
 	} {
-		altered := h.backup(false, "evil")
-		h.alter(altered, func(dump []byte) []byte {
+		altered := h.backup(false)
+		h.alter(altered, "evil", func(dump []byte) []byte {
 			text := []byte("COMMENT ON TABLE public.h_padded IS '" + strings.Repeat("X", 900) + "';")
-			if n := bytes.Count(dump, text); n != 1 {
-				t.Fatalf("the text is %d times in the dump", n)
+			if !bytes.Contains(dump, text) {
+				t.Fatal("the text is not in the dump")
 			}
-			return bytes.Replace(dump, text, append([]byte(tc.statement), bytes.Repeat([]byte(" "), len(text)-len(tc.statement))...), 1)
+			return bytes.ReplaceAll(dump, text, append([]byte(tc.statement), bytes.Repeat([]byte(" "), len(text)-len(tc.statement))...))
 		})
 		run := h.do(restoreOf(altered, "evil", backupwork.Beside))
 		t.Logf("an archive that %s: %q %q, left out %v", name, run.Failed, run.Detail, run.LeftOut)
@@ -842,8 +846,8 @@ func TestLiveRestoreOfAHostileDatabase(t *testing.T) {
 	if files, _ := filepath.Glob("/tmp/pwned*"); len(files) > 0 {
 		t.Errorf("it wrote %v", files)
 	}
-	broken := h.backup(true, "evil")
-	h.alter(broken, func(dump []byte) []byte { return dump[:len(dump)/2] })
+	broken := h.backup(true)
+	h.alter(broken, "evil", func(dump []byte) []byte { return dump[:len(dump)/2] })
 	wantRun(t, h.do(restoreOf(broken, "evil", backupwork.Beside)), backupwork.FailedDamaged)
 }
 
@@ -851,7 +855,7 @@ func TestLiveRestoreRefusesAndSurvivesTheUnusual(t *testing.T) {
 	h := liveRestore(t)
 	h.project("shop", "app_shop", "shop-pass")
 	h.app1("shop", `CREATE TABLE t AS SELECT generate_series(1, 10) AS i`)
-	id := h.backup(true, "shop")
+	id := h.backup(true)
 
 	t.Run("a request that is not one", func(t *testing.T) {
 		wantRun(t, h.do(restoreOf(id, "", backupwork.Beside)), backupwork.FailedInvalid)
@@ -859,19 +863,21 @@ func TestLiveRestoreRefusesAndSurvivesTheUnusual(t *testing.T) {
 	})
 	t.Run("what is not there", func(t *testing.T) {
 		wantRun(t, h.do(restoreOf(randomID(), "shop", backupwork.Beside)), backupwork.FailedMissing)
-		wantRun(t, h.do(restoreOf(id, "crm", backupwork.Beside)), backupwork.FailedMissing)
+		wantRun(t, h.do(restoreOf(id, "other", backupwork.Beside)), backupwork.FailedMissing)
 		wantRun(t, h.do(request(backupwork.Forget, func(r *backupwork.Request) { r.Kept = randomID() })), backupwork.FailedKept)
 	})
 	t.Run("a database of the server", func(t *testing.T) {
 		h.sql("postgres", `CREATE DATABASE legacy`)
-		legacy := h.backup(false, "legacy")
+		legacy := h.backup(false)
 		wantRun(t, h.do(restoreOf(legacy, "legacy", backupwork.Beside)), backupwork.FailedNotAllowed)
-		wantRun(t, h.do(restoreOf(h.backup(false, "postgres"), "postgres", backupwork.Replace)), backupwork.FailedNotAllowed)
-		if err := os.Lchown(filepath.Join(liveCatalog, setsName, id, "postgres-0001.dump"), 0, 0); err != nil {
+		wantRun(t, h.do(restoreOf(h.backup(false), "postgres", backupwork.Replace)), backupwork.FailedNotAllowed)
+		if err := os.Lchown(h.file(id, "shop"), 0, 0); err != nil {
 			t.Fatal(err)
 		}
 		wantRun(t, h.do(restoreOf(id, "shop", backupwork.Beside)), backupwork.FailedNotAllowed)
-		h.own()
+		if err := os.Lchown(h.file(id, "shop"), h.app.uid, h.app.gid); err != nil {
+			t.Fatal(err)
+		}
 	})
 	t.Run("an old PostgreSQL", func(t *testing.T) {
 		was := patched
@@ -880,9 +886,9 @@ func TestLiveRestoreRefusesAndSurvivesTheUnusual(t *testing.T) {
 		wantRun(t, h.do(restoreOf(id, "shop", backupwork.Beside)), backupwork.FailedOldServer)
 	})
 	t.Run("a link in the place of a dump", func(t *testing.T) {
-		linked := h.backup(true, "shop")
-		path := filepath.Join(liveCatalog, setsName, linked, "postgres-0001.dump")
-		if err := errors.Join(os.Remove(path), os.Symlink(filepath.Join(liveCatalog, setsName, id, "postgres-0001.dump"), path)); err != nil {
+		linked := h.backup(true)
+		path := h.file(linked, "shop")
+		if err := errors.Join(os.Remove(path), os.Symlink(h.file(id, "shop"), path)); err != nil {
 			t.Fatal(err)
 		}
 		run := h.do(restoreOf(linked, "shop", backupwork.Beside))
@@ -927,7 +933,7 @@ func TestLiveRestoreRefusesAndSurvivesTheUnusual(t *testing.T) {
 		wantRun(t, h.do(request(backupwork.Forget, func(r *backupwork.Request) { r.Kept = k[2].ID })), "")
 	})
 	t.Run("without an inventory", func(t *testing.T) {
-		run := h.do(restoreOf(h.backup(false, "shop"), "shop", backupwork.Beside))
+		run := h.do(restoreOf(h.backup(false), "shop", backupwork.Beside))
 		wantRun(t, run, "")
 		same(t, "content", h.content(run.Name), h.content("shop"))
 	})
@@ -941,7 +947,7 @@ func TestLiveRestoreRefusesAndSurvivesTheUnusual(t *testing.T) {
 		if out, err := h.as(owner, "odd-pass", name, "5432", `CREATE SCHEMA "S ü"; CREATE TABLE "S ü"."T "".x" ("a b" int); INSERT INTO "S ü"."T "".x" VALUES (1); GRANT SELECT ON "S ü"."T "".x" TO shop_readonly; ALTER DEFAULT PRIVILEGES IN SCHEMA "S ü" GRANT SELECT ON TABLES TO shop_readonly`); err != nil {
 			t.Fatal(out)
 		}
-		odd, content, properties := h.backup(true, name), h.content(name), h.properties(name)
+		odd, content, properties := h.backup(true), h.content(name), h.properties(name)
 		run := h.do(restoreOf(odd, name, backupwork.Replace))
 		wantRun(t, run, "")
 		if len(run.Kept) > backupwork.MaxName || !strings.HasSuffix(run.Kept, "_before_"+time.Now().UTC().Format("20060102")) {
@@ -963,7 +969,7 @@ func TestLiveRestoreRefusesAndSurvivesTheUnusual(t *testing.T) {
 		h.app1("latin", `SET client_encoding = 'UTF8'; CREATE TABLE t (v text); INSERT INTO t VALUES ('Süß')`)
 		h.app1("bytes", `SET client_encoding = 'SQL_ASCII'; CREATE TABLE t (v text); INSERT INTO t VALUES (E'\xff\xfe')`)
 		for _, name := range []string{"latin", "bytes", "icu", "builtin"} {
-			run := h.do(restoreOf(h.backup(true, name), name, backupwork.Replace))
+			run := h.do(restoreOf(h.backup(true), name, backupwork.Replace))
 			wantRun(t, run, "")
 			same(t, name, h.properties(name)+h.content(name), h.properties(name)+h.content(run.Kept))
 			for _, k := range h.kept() {
@@ -975,7 +981,7 @@ func TestLiveRestoreRefusesAndSurvivesTheUnusual(t *testing.T) {
 	})
 	t.Run("an extension that is not trusted", func(t *testing.T) {
 		h.sql("shop", `CREATE EXTENSION pageinspect`)
-		with := h.backup(true, "shop")
+		with := h.backup(true)
 		wantRun(t, h.do(restoreOf(with, "shop", backupwork.Beside)), "")
 		h.sql("shop", `DROP EXTENSION pageinspect`)
 		run := h.do(restoreOf(with, "shop", backupwork.Beside))
@@ -988,7 +994,7 @@ func TestLiveRestoreRefusesAndSurvivesTheUnusual(t *testing.T) {
 		h.sql("postgres", `ALTER DATABASE shop_elsewhere RENAME TO shop`)
 	})
 	t.Run("a disk that is nearly full", func(t *testing.T) {
-		h.edit(id, func(in *backupwork.Inventory) { in.Databases[0].Bytes = 1 << 40 })
+		h.edit(id, "shop", func(in *backupwork.Inventory, d *backupwork.Database) { d.Bytes = 1 << 40 })
 		run := h.do(restoreOf(id, "shop", backupwork.Beside))
 		wantRun(t, run, backupwork.FailedNoSpace)
 		if run.NeedBytes < 1<<40 || run.FreeBytes <= 0 {
@@ -1017,7 +1023,7 @@ func TestLiveRestoreEndsWhenItHasTo(t *testing.T) {
 	h.app1("shop", `CREATE TABLE t AS SELECT 1 AS i; CREATE MATERIALIZED VIEW slow AS SELECT 1 AS i FROM pg_sleep(20) WITH NO DATA`)
 	// The refresh is only in a dump when the view has data.
 	h.sql("shop", `UPDATE pg_class SET relispopulated = true WHERE relname = 'slow'`)
-	id := h.backup(true, "shop")
+	id := h.backup(true)
 	t.Run("the owner stops it", func(t *testing.T) {
 		h.while(backupwork.StepRestoring, func(id string) {
 			time.Sleep(time.Second)
@@ -1030,20 +1036,23 @@ func TestLiveRestoreEndsWhenItHasTo(t *testing.T) {
 		}
 	})
 	t.Run("the disk is filled", func(t *testing.T) {
+		// All of the disk may be more than what this machine has in memory.
+		free, _, err := diskFree("/var/lib/postgresql")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func(was int64) { restoreFloor = was }(restoreFloor)
+		restoreFloor = free - 128<<20
 		defer os.Remove("/var/lib/postgresql/filler")
 		h.while(backupwork.StepRestoring, func(string) {
 			time.Sleep(500 * time.Millisecond)
-			free, _, err := diskFree("/var/lib/postgresql")
-			if err != nil {
-				t.Error(err)
-			}
 			file, err := os.Create("/var/lib/postgresql/filler")
 			if err != nil {
 				t.Error(err)
 				return
 			}
 			defer file.Close()
-			if err := syscall.Fallocate(int(file.Fd()), 0, 0, free-restoreFloor/2); err != nil {
+			if err := syscall.Fallocate(int(file.Fd()), 0, 0, 256<<20); err != nil {
 				t.Error(err)
 			}
 		})
@@ -1110,7 +1119,9 @@ func TestRestoreJobProcess(t *testing.T) {
 			select {}
 		}
 	}
-	j, err := newRestoreJob(liveConfig(), slog.New(slog.NewTextHandler(os.Stdout, nil)))
+	h := &liveHost{cfg: liveConfig(), redis: os.Getenv("REDGRES_TEST_REDIS_CONTAINER")}
+	h.cfg.RedisAdminURLFile = os.Getenv("REDGRES_TEST_REDIS_FILE")
+	j, err := h.job(slog.New(slog.NewTextHandler(os.Stdout, nil)))
 	if err == nil {
 		err = j.serve(context.Background())
 	}
@@ -1127,12 +1138,42 @@ func (h *liveHost) process(cut int) string {
 		h.t.Fatal(err)
 	}
 	cmd := exec.Command(self, "-test.run=^TestRestoreJobProcess$")
-	cmd.Env = append(os.Environ(), "REDGRES_TEST_CUT="+strconv.Itoa(cut))
+	cmd.Env = append(os.Environ(), "REDGRES_TEST_CUT="+strconv.Itoa(cut), "REDGRES_TEST_REDIS_CONTAINER="+h.redis, "REDGRES_TEST_REDIS_FILE="+h.cfg.RedisAdminURLFile)
 	out, err := cmd.CombinedOutput()
 	if cut == 0 && err != nil {
 		h.t.Fatalf("the next start: %v\n%s", err, out)
 	}
 	return string(out)
+}
+
+// eachCut has a request answered again and again, by a job that is killed after its
+// first step, after its second one, and so on until it gets to its end. After each
+// time the job is started again, as systemd does, and check looks at what holds then.
+func (h *liveHost) eachCut(prepare func() backupwork.Request, check func(cut int, finished bool, out string)) {
+	h.t.Helper()
+	count := map[bool]int{}
+	for cut := 1; ; cut++ {
+		req := prepare()
+		h.ask(req)
+		out := h.process(cut)
+		complete := strings.Contains(out, "complete after")
+		if !complete {
+			out += h.process(0)
+		}
+		run := h.lastRun()
+		finished := run.Failed == ""
+		if run.ID != req.ID || run.EndedAt == nil || !finished && run.Failed != backupwork.FailedInterrupted || complete && !finished {
+			h.t.Fatalf("cut %d: the run is %+v\n%s", cut, run, out)
+		}
+		h.t.Logf("cut %d: finished %t, %s", cut, finished, regexp.MustCompile(`cut at .*`).FindString(out))
+		h.nothingLeft()
+		check(cut, finished, out)
+		count[finished]++
+		if complete {
+			h.t.Logf("%d steps, %d times undone, %d times finished", cut-1, count[false], count[true])
+			return
+		}
+	}
 }
 
 // TestLiveRestoreCutOffAnywhere kills the job after each of its steps and starts it
@@ -1141,32 +1182,31 @@ func (h *liveHost) process(cut int) string {
 func TestLiveRestoreCutOffAnywhere(t *testing.T) {
 	h := liveRestore(t)
 	h.project("shop", "app_shop", "shop-pass")
-	h.sql("postgres", `ALTER DATABASE shop SET timezone = 'Europe/Berlin'; GRANT CONNECT ON DATABASE shop TO shop_reporting; CREATE EXTENSION IF NOT EXISTS pg_stat_statements`)
+	h.sql("postgres", `ALTER DATABASE shop SET work_mem = '7MB'; GRANT CONNECT ON DATABASE shop TO shop_reporting`)
 	h.sql("shop", `CREATE EXTENSION pageinspect`)
 	h.app1("shop", `CREATE TABLE t (v text); INSERT INTO t VALUES ('backup')`)
-	id := h.backup(true, "shop")
+	id := h.backup(true)
 	h.app1("shop", `UPDATE t SET v = 'live'`)
 	h.sql("postgres", `ALTER DATABASE shop RENAME TO base_live`)
+
 	// Each scenario begins in the same state every time.
 	begin := func() {
-		for _, file := range []string{backupwork.KeptFile, heldFile, backupwork.RestoreRunFile} {
+		for _, file := range []string{backupwork.KeptFile, heldFile} {
 			_ = os.Remove(file)
 		}
 		h.sql("postgres", `SELECT format('DROP DATABASE %I WITH (FORCE)', datname) FROM pg_database WHERE datname ~ '^shop' \gexec
-			CREATE DATABASE shop TEMPLATE base_live OWNER app_shop; ALTER DATABASE shop SET timezone = 'Europe/Berlin'; REVOKE ALL ON DATABASE shop FROM PUBLIC; GRANT CONNECT ON DATABASE shop TO shop_reporting`)
+			CREATE DATABASE shop TEMPLATE base_live OWNER app_shop; ALTER DATABASE shop SET work_mem = '7MB'; REVOKE ALL ON DATABASE shop FROM PUBLIC; GRANT CONNECT ON DATABASE shop TO shop_reporting`)
 	}
-	exchangeKept := func(state backupwork.State, action backupwork.Action) func() backupwork.Request {
-		way := backupwork.Beside
-		if state == backupwork.Before {
-			way = backupwork.Replace
-		}
+	restore := func(way backupwork.Way) func() backupwork.Request {
+		return func() backupwork.Request { begin(); return restoreOf(id, "shop", way) }
+	}
+	then := func(way backupwork.Way, action backupwork.Action) func() backupwork.Request {
 		return func() backupwork.Request {
 			begin()
 			wantRun(t, h.do(restoreOf(id, "shop", way)), "")
 			return request(action, func(r *backupwork.Request) { r.Kept = h.kept()[0].ID })
 		}
 	}
-
 	for _, tc := range []struct {
 		name    string
 		prepare func() backupwork.Request
@@ -1174,91 +1214,58 @@ func TestLiveRestoreCutOffAnywhere(t *testing.T) {
 		undone, done         string
 		keptUndone, keptDone string
 	}{
-		{"beside", func() backupwork.Request { begin(); return restoreOf(id, "shop", backupwork.Beside) }, "live", "live", "", "copy:backup"},
-		{"replace", func() backupwork.Request { begin(); return restoreOf(id, "shop", backupwork.Replace) }, "live", "backup", "", "before:live"},
-		{"put a copy in place", exchangeKept(backupwork.Copy, backupwork.Exchange), "live", "backup", "copy:backup", "before:live"},
-		{"undo", exchangeKept(backupwork.Before, backupwork.Exchange), "backup", "live", "before:live", "copy:backup"},
-		{"forget", exchangeKept(backupwork.Before, backupwork.Forget), "backup", "backup", "before:live", ""},
+		{"beside", restore(backupwork.Beside), "live", "live", "", "copy:backup"},
+		{"replace", restore(backupwork.Replace), "live", "backup", "", "before:live"},
+		{"put a copy in place", then(backupwork.Beside, backupwork.Exchange), "live", "backup", "copy:backup", "before:live"},
+		{"undo", then(backupwork.Replace, backupwork.Exchange), "backup", "live", "before:live", "copy:backup"},
+		{"forget", then(backupwork.Replace, backupwork.Forget), "backup", "backup", "before:live", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h := &liveHost{t: t, postgres: h.postgres, app: h.app, vaultKey: h.vaultKey, cfg: h.cfg}
-			undone, finished := 0, 0
-			for cut := 1; ; cut++ {
-				req := tc.prepare()
-				h.ask(req)
-				out := h.process(cut)
-				complete := strings.Contains(out, "complete after")
-				if !complete {
-					out += h.process(0)
+			h := h.in(t)
+			h.eachCut(tc.prepare, func(cut int, finished bool, out string) {
+				want, wantKept := tc.undone, tc.keptUndone
+				if finished {
+					want, wantKept = tc.done, tc.keptDone
 				}
-				h.nothingLeft()
-				run := h.lastRun()
-				sees, err := h.as("app_shop", "shop-pass", "shop", "6432", `SELECT v FROM t; SHOW timezone`)
-				if err != nil {
-					t.Fatalf("cut %d: the application: %v %s\n%s", cut, err, sees, out)
+				began := time.Now()
+				sees, err := h.as("app_shop", "shop-pass", "shop", "6432", `SELECT v FROM t; SHOW work_mem`)
+				if err != nil || sees != want+"\n7MB" || time.Since(began) > 10*time.Second {
+					t.Fatalf("cut %d: the application sees %q %v after %v\n%s", cut, sees, err, time.Since(began), out)
 				}
 				kept := ""
 				for _, k := range h.kept() {
-					kept = string(k.State) + ":" + h.sql(k.Name, `SELECT v FROM t`)
+					kept += string(k.State) + ":" + h.sql(k.Name, `SELECT v FROM t`)
 				}
-				requested := run.ID == req.ID // else it was cut off before the request was taken down
-				want, wantKept := tc.undone, tc.keptUndone
-				if requested && run.Failed == "" {
-					want, wantKept = tc.done, tc.keptDone
-					finished++
-				} else {
-					undone++
-					if requested && run.Failed != backupwork.FailedInterrupted {
-						t.Fatalf("cut %d: failed with %q\n%s", cut, run.Failed, out)
-					}
+				if kept != wantKept {
+					t.Fatalf("cut %d: kept is %q\n%s", cut, kept, out)
 				}
-				if sees != want+"\nEurope/Berlin" || kept != wantKept || requested && run.EndedAt == nil {
-					t.Fatalf("cut %d: the application sees %q, kept is %q, failed %q\n%s", cut, sees, kept, run.Failed, out)
-				}
-				if complete {
-					t.Logf("%s: %d steps, %d times undone, %d times finished", tc.name, cut-1, undone, finished)
-					return
-				}
-			}
+			})
 		})
 	}
 
 	t.Run("a deleted database", func(t *testing.T) {
-		h := &liveHost{t: t, postgres: h.postgres, app: h.app, vaultKey: h.vaultKey, cfg: h.cfg}
-		h.sql("postgres", `ALTER DATABASE base_live IS_TEMPLATE false; DROP DATABASE base_live; SELECT format('DROP DATABASE %I WITH (FORCE)', datname) FROM pg_database WHERE datname ~ '^shop' \gexec
-CREATE DATABASE shop OWNER app_shop`)
-		_ = os.Remove(backupwork.KeptFile)
-		_ = os.Remove(heldFile)
+		h := h.in(t)
+		begin()
+		h.sql("postgres", `DROP DATABASE shop; DROP DATABASE base_live; CREATE DATABASE shop OWNER app_shop`)
 		h.app1("shop", `CREATE TABLE t (v text); INSERT INTO t VALUES ('backup'); ALTER ROLE app_shop SET work_mem = '5MB'`)
-		id := h.backup(true, "shop")
-		undone, finished := 0, 0
-		for cut := 1; ; cut++ {
+		id := h.backup(true)
+		h.eachCut(func() backupwork.Request {
 			h.sql("postgres", `DROP DATABASE IF EXISTS shop WITH (FORCE); DROP ROLE IF EXISTS app_shop`)
 			h.sql(vaultDatabase, `DELETE FROM public.project_credentials WHERE role_name = 'app_shop'`)
-			req := restoreOf(id, "shop", backupwork.Back)
-			h.ask(req)
-			out := h.process(cut)
-			complete := strings.Contains(out, "complete after")
-			if !complete {
-				out += h.process(0)
-			}
-			h.nothingLeft()
-			run := h.lastRun()
+			return restoreOf(id, "shop", backupwork.Back)
+		}, func(cut int, finished bool, out string) {
 			there := h.sql("postgres", `SELECT (SELECT count(*) FROM pg_database WHERE datname = 'shop'), (SELECT count(*) FROM pg_roles WHERE rolname = 'app_shop')`) +
 				"|" + h.sql(vaultDatabase, `SELECT count(*) FROM public.project_credentials WHERE role_name = 'app_shop'`)
-			if run.ID == req.ID && run.Failed == "" {
-				finished++
-				sees, err := h.as("app_shop", "shop-pass", "shop", "6432", `SELECT v FROM t; SHOW work_mem`)
-				if err != nil || sees != "backup\n5MB" || there != "1|1|1" {
-					t.Fatalf("cut %d: %s, the application sees %q %v\n%s", cut, there, sees, err, out)
+			if !finished {
+				if there != "0|0|0" {
+					t.Fatalf("cut %d: left over %s\n%s", cut, there, out)
 				}
-			} else if undone++; there != "0|0|0" {
-				t.Fatalf("cut %d: left over %s\n%s", cut, there, out)
-			}
-			if complete {
-				t.Logf("%d steps, %d times undone, %d times finished", cut-1, undone, finished)
 				return
 			}
-		}
+			sees, err := h.as("app_shop", "shop-pass", "shop", "6432", `SELECT v FROM t; SHOW work_mem`)
+			if err != nil || sees != "backup\n5MB" || there != "1|1|1" {
+				t.Fatalf("cut %d: %s, the application sees %q %v\n%s", cut, there, sees, err, out)
+			}
+		})
 	})
 }

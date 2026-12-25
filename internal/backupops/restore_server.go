@@ -29,8 +29,7 @@ const (
 	// adminRole is the role of the console. A database is a project when this role
 	// belongs to its owner. The name is not taken from the settings, which the
 	// account of the console can change.
-	adminRole     = "redgres_admin"
-	vaultDatabase = "database_console_vault"
+	adminRole = "redgres_admin"
 
 	// loopback is where PostgreSQL asks everybody for a password.
 	loopback = "127.0.0.1"
@@ -392,6 +391,17 @@ func (b *bouncer) console(ctx context.Context, commands ...string) (rows []map[s
 	return rows, nil
 }
 
+var plainName = regexp.MustCompile(`^[a-z_][a-z0-9_]*$`)
+
+// poolName is how a command of PgBouncer has to name a database. It takes 63 bytes for
+// it, quotes included, so a longer name that needs quotes cannot be paused.
+func poolName(database string) string {
+	if quoted := ident(database); len(quoted) <= backupwork.MaxName || !plainName.MatchString(database) {
+		return quoted
+	}
+	return database
+}
+
 const pauseTime = 5 * time.Second
 
 // pause lets transactions end and holds back what comes after them. When a long one is
@@ -405,7 +415,7 @@ func (b *bouncer) pause(ctx context.Context, database string) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, pauseTime)
 	defer cancel()
-	_, err := b.console(ctx, "PAUSE "+ident(database))
+	_, err := b.console(ctx, "PAUSE "+poolName(database))
 	if err != nil && ctx.Err() != nil {
 		return nil
 	}
@@ -432,7 +442,7 @@ func (b *bouncer) dropClients(ctx context.Context, database string) error {
 // resume opens the pool. PgBouncer complains about a database that is not paused, or
 // that it never heard of.
 func (b *bouncer) resume(ctx context.Context, database string) error {
-	_, err := b.console(ctx, "RESUME "+ident(database))
+	_, err := b.console(ctx, "RESUME "+poolName(database))
 	var refused *pgconn.PgError
 	if errors.As(err, &refused) {
 		return nil
