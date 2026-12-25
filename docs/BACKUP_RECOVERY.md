@@ -112,7 +112,7 @@ What such code can still do:
 - Use CPU, memory and disk space in `/var/tmp` until the run ends.
 - Attack the Linux kernel. Keep the host updated.
 
-The sandbox protects the test only. Section 8 restores into the real cluster; read its warning.
+The restore job of 8.2 uses the same sandbox. The commands of section 8 do not: they restore into the real cluster as the superuser, so read the warning there.
 
 ## 5. Off-host copy
 
