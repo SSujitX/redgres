@@ -131,8 +131,10 @@ export type Backups = {
   backups: Backup[];
   deleted: DeletedDatabase[];
   kept: Kept[];
-  room: { free_bytes: number; backups_bytes: number };
-  postgres: { version: string; ready: boolean; needed: string };
+  /** Null when nobody can tell how much is free. */
+  room: { free_bytes: number; backups_bytes: number } | null;
+  /** Null when PostgreSQL does not answer. `needed` is empty when no version of its major is known to be safe. */
+  postgres: { version: string; ready: boolean; needed: string } | null;
   downloaded: { backup_id: string; at: string } | null;
 };
 

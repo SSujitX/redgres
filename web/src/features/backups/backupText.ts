@@ -2,9 +2,12 @@ import type { Backup, BackupRun, Backups, Kept, RestoreRun } from "../../api/bac
 import { formatMinute } from "../../text/auditText";
 import { displayText } from "../../text/displayText";
 import { countOf } from "../../text/formatCount";
-import { duration, listOf, plainSize, someOf } from "../server/words";
+import { duration, listOf, plainSize } from "../server/words";
 
 const dayMs = 86_400_000;
+
+/** A sentence. The names of databases in it are apart, because they wrap where a name may. */
+export type Phrase = string | readonly (string | readonly string[])[];
 
 /* --------------------------------------------------------------- Times */
 
@@ -68,7 +71,7 @@ export function originOf({ by, server, until, test }: Backup): string {
 }
 
 /** The databases of which this backup cannot be relied on. */
-function notRestored({ databases, missing }: Backup): string[] {
+export function notRestored({ databases, missing }: Backup): string[] {
   const names = [
     ...databases.filter(({ test }) => test === "failed").map(({ name }) => name),
     ...missing.filter(({ reason }) => reason === "restore_failed").map(({ name }) => name),
@@ -106,11 +109,21 @@ export function lastOwn(backups: Backup[]): Backup | undefined {
   return backups.find(({ by }) => by !== "file");
 }
 
-/** When the newest backup was made, if somebody took it away today. Empty otherwise. */
-export function takenToday({ backups, downloaded }: Backups): string {
+/** The newest backup, if somebody took it away and its file has this database. */
+export function takenWith(database: string, { backups, downloaded }: Backups): Backup | undefined {
   const last = lastOwn(backups);
-  const today = iso(downloaded?.at ?? "").slice(0, 10) === new Date().toISOString().slice(0, 10);
-  return last && today && downloaded?.backup_id === last.id ? last.made_at : "";
+  return last?.id === downloaded?.backup_id && last?.databases.some(({ name }) => name === database) ? last : undefined;
+}
+
+/** Made without Redgres: the backup has it for root only, and neither a restore nor a download knows it. */
+export function isForeign(database: string, backups: Backup[]): boolean {
+  return lastOwn(backups)?.outside.some(({ kind, name }) => kind === "database" && name === database) ?? false;
+}
+
+/** The one that is worth a download: the newest that passed its test, or else the newest that can be taken away. */
+export function bestToTake(backups: Backup[]): Backup | undefined {
+  const files = backups.filter(({ file_bytes }) => file_bytes !== null);
+  return files.find(({ newest_good }) => newest_good) ?? files[0];
 }
 
 /** They run every night, so a healthy server never gets this far. */
@@ -133,22 +146,20 @@ const missingReasons: Record<string, string> = {
   dump_failed: "it could not be saved",
 };
 
-function whyMissing(reason: string): string {
+/** Inside a sentence: why a database is not in a backup. */
+export function whyMissing(reason: string): string {
   return missingReasons[reason] ?? "it could not be saved";
 }
 
-/** "a", "a and b", "a, b, c and 4 more", as text that cannot hide what it says. */
-export function namesOf(names: string[]): string {
-  return someOf(names.map(displayText));
+/** "9 GB are", "1 GB is". */
+export function amountIs(bytes: number): string {
+  const text = plainSize(bytes);
+  return `${text} ${text.startsWith("1\u00a0") ? "is" : "are"}`;
 }
 
 /** "9 GB are needed, 1 GB is free." */
 export function roomText(need: number, free: number): string {
-  const amount = (bytes: number) => {
-    const text = plainSize(bytes);
-    return `${text} ${text.startsWith("1\u00a0") ? "is" : "are"}`;
-  };
-  return `${amount(need)} needed, ${amount(free)} free.`;
+  return `${amountIs(need)} needed, ${amountIs(free)} free.`;
 }
 
 /* ------------------------------------------------------- A backup that runs */
@@ -217,7 +228,7 @@ function backupReason({ failed, need_bytes, free_bytes }: BackupRun): Reason {
 export type BackupEnd = {
   /** `partly` is there and lacks something, `stopped` was the wish of the owner. */
   kind: "done" | "partly" | "stopped" | "failed";
-  title: string;
+  title: Phrase;
   reason?: Reason;
 };
 
@@ -238,7 +249,7 @@ export function backupEnd(run: BackupRun, backups: Backup[]): BackupEnd {
   if (without.length > 0) {
     return {
       kind: "partly",
-      title: `The backup is done, but without ${namesOf(without.map(({ name }) => name))}.`,
+      title: ["The backup is done, but without ", without.map(({ name }) => name), "."],
       reason: { text: without.length === 1 ? sentence(whyMissing(without[0].reason)) : "They could not be saved.", way: "logs" },
     };
   }
@@ -246,7 +257,7 @@ export function backupEnd(run: BackupRun, backups: Backup[]): BackupEnd {
   if (made && bad.length > 0 && bad.length < made.databases.length) {
     return {
       kind: "partly",
-      title: `The backup is done, but the restore test failed for ${namesOf(bad)}.`,
+      title: ["The backup is done, but the restore test failed for ", bad, "."],
       reason: { text: `Do not rely on this backup of ${bad.length === 1 ? "it" : "them"}.`, way: "logs" },
     };
   }
@@ -261,7 +272,7 @@ export function backupEnd(run: BackupRun, backups: Backup[]): BackupEnd {
   };
 }
 
-function sentence(text: string): string {
+export function sentence(text: string): string {
   return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
 }
 
@@ -370,11 +381,22 @@ export function keptWords({ state }: Pick<Kept, "state">): string {
 
 /* ------------------------------------------------------------- Warnings */
 
+/** Whether it is true that all of this server is saved every night. `overdue`: it is old enough for a backup. */
+export function isAllSaved({ backup, backups }: Pick<Backups, "backup" | "backups">, overdue: boolean): boolean {
+  const last = lastOwn(backups);
+  if (backup && !backup.running && !backup.waiting && backupEnd(backup, backups).kind === "failed") {
+    return false;
+  }
+  return last ? !isStale(last) && last.missing.length === 0 && last.test !== "failed" : !overdue;
+}
+
+type Warning = { text: Phrase; way?: Way };
+
 /**
  * What the owner has to know, the most serious first. The page shows one. What just happened is
  * told by its own panel.
  */
-export function warningOf({ backup, backups, postgres }: Backups, told: boolean): Reason | null {
+export function warningOf({ backup, backups, postgres, room }: Backups, told: boolean, overdue: boolean): Warning | null {
   const last = lastOwn(backups);
   const running = backup !== null && (backup.running || backup.waiting);
   if (backup && !running && !told) {
@@ -391,26 +413,31 @@ export function warningOf({ backup, backups, postgres }: Backups, told: boolean)
       const good = names.length === 1 ? lastGoodOf(names[0], backups, last) : undefined;
       const why = names.length === 1 ? `: ${whyMissing(without[0].reason)}` : "";
       const instead = names.length > 1 ? "" : good ? ` Its last good backup is from ${momentIn(good.made_at)}.` : " There is no good backup of it.";
-      return { text: `The last backup is without ${namesOf(names)}${why}.${instead}`, way: "logs" };
+      return { text: ["The last backup is without ", names, `${why}.${instead}`], way: "logs" };
     }
   }
-  if (last && !running && isStale(last)) {
-    return { text: `There is no backup from the last ${duration(sinceMs(last.made_at))}.` };
+  if (!running && (last ? isStale(last) : overdue)) {
+    return { text: last ? `There is no backup from the last ${duration(sinceMs(last.made_at))}.` : "No backup was ever made, although one is due every night.", way: "logs" };
   }
   if (last && !told) {
     const bad = notRestored(last);
     if (bad.length > 0) {
-      return {
-        text: `The restore test failed for ${namesOf(bad)}. Do not rely on this backup of ${bad.length === 1 ? "it" : "them"}.`,
-        way: "logs",
-      };
+      return { text: ["The restore test failed for ", bad, `. Do not rely on this backup of ${bad.length === 1 ? "it" : "them"}.`], way: "logs" };
     }
   }
-  if (!postgres.ready && postgres.needed) {
-    return {
-      text: `PostgreSQL${postgres.version ? ` ${displayText(postgres.version)}` : ""} cannot restore safely. Update it to ${displayText(postgres.needed)} now, so that it is ready when you need it.`,
-      way: "updates",
-    };
+  if (last && room && !running && room.free_bytes < last.size_bytes) {
+    return { text: `The last backup took ${plainSize(last.size_bytes)}, and only ${amountIs(room.free_bytes)} free. The next one may not fit.`, way: "room" };
   }
-  return null;
+  if (postgres === null) {
+    return { text: "PostgreSQL does not answer, so no database can be restored right now. This page keeps asking.", way: "logs" };
+  }
+  return postgres.ready ? null : versionReason(postgres, " now, so that it is ready when you need it.");
+}
+
+/** Why this PostgreSQL restores nothing. `end` follows the version that would. */
+export function versionReason({ version, needed }: NonNullable<Backups["postgres"]>, end = " first."): Reason {
+  const name = `PostgreSQL${version ? ` ${displayText(version)}` : ""}`;
+  return needed
+    ? { text: `${name} cannot restore safely. Update it to ${displayText(needed)}${end}`, way: "updates" }
+    : { text: `Redgres cannot restore databases into ${name}.` };
 }

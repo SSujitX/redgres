@@ -6,7 +6,7 @@ import { displayText } from "../../text/displayText";
 import { duration, sinceThen } from "../server/words";
 import BackupDialog from "./BackupDialog";
 import { Name, WayButton, type Go } from "./BackupParts";
-import { freeName, moment, momentIn, restoreReason, roomText, sinceMs, type Way } from "./backupText";
+import { freeName, isForeign, lastOwn, moment, momentIn, restoreReason, roomText, sentence, sinceMs, versionReason, whyMissing, type Reason } from "./backupText";
 import { runs } from "./useBackups";
 
 /** What was pressed: a backup, a database, or nothing in particular. */
@@ -24,10 +24,11 @@ type RestoreDialogProps = {
   onCancel: () => void;
 };
 
-/** What can come back. */
-type Subject = { key: string; name: string; gone: boolean };
+/** What can come back. `state` is of a database that is not here: somebody deleted it, or it comes from another server. */
+type Subject = { key: string; name: string; state: "here" | "deleted" | "foreign" };
 
 const redis = "redis";
+const notHere = { here: "", deleted: " (deleted)", foreign: " (not on this server)" };
 const keyOf = (database: string) => `database ${database}`;
 
 function holds(backup: Backup, subject: string): boolean {
@@ -39,6 +40,17 @@ function bestFor(backups: Backup[], subject: string): Backup | undefined {
   const having = backups.filter((backup) => holds(backup, subject));
   const good = having.find((backup) => backup.databases.some(({ name, test, restore }) => keyOf(name) === subject && test === "passed" && restore === ""));
   return good ?? having[0];
+}
+
+/** Why there is no backup of a database, as far as the newest one tells. */
+function whyNone(database: string, { backup, backups }: Backups): Reason {
+  if (isForeign(database, backups)) {
+    return restoreReason("not_allowed");
+  }
+  const lacks = lastOwn(backups)?.missing.find(({ name }) => name === database);
+  return lacks
+    ? { text: `There is no backup of this database. ${sentence(whyMissing(lacks.reason))}`, way: "logs" }
+    : { text: `There is no backup of this database yet. ${runs(backup) ? "One is being made." : "The next one runs tonight."}` };
 }
 
 /** The databases of this server, or null as long as nobody knows. A backup from another server can have others. */
@@ -73,10 +85,11 @@ export default function RestoreDialog({ now, start, csrf, go, onStarted, onStopB
     if (start.database) {
       names.add(start.database);
     }
-    const isGone = (name: string) => (present ? !present.includes(name) : deleted.some((one) => one.name === name));
+    const stateOf = (name: string) =>
+      present?.includes(name) ? "here" : deleted.some((one) => one.name === name) ? "deleted" : present ? "foreign" : "here";
     return [
-      ...[...names].sort((a, b) => a.localeCompare(b, "en")).map((name) => ({ key: keyOf(name), name, gone: isGone(name) })),
-      ...(backups.some((backup) => backup.redis) ? [{ key: redis, name: "Redis", gone: false }] : []),
+      ...[...names].sort((a, b) => a.localeCompare(b, "en")).map((name): Subject => ({ key: keyOf(name), name, state: stateOf(name) })),
+      ...(backups.some((backup) => backup.redis) ? [{ key: redis, name: "Redis", state: "here" as const }] : []),
     ];
   }, [backups, deleted, present, start.database]);
 
@@ -84,7 +97,7 @@ export default function RestoreDialog({ now, start, csrf, go, onStarted, onStopB
   const choices = subject ? backups.filter((backup) => holds(backup, subject)) : backups;
   const backup = choices.find((one) => one.id === backupId);
   const database = backup?.databases.find(({ name }) => keyOf(name) === subject);
-  const way: RestoreWay = subject === redis ? "replace" : chosen?.gone ? "back" : chosenWay;
+  const way: RestoreWay = subject === redis ? "replace" : chosen && chosen.state !== "here" ? "back" : chosenWay;
 
   function choose(key: string) {
     setSubject(key);
@@ -98,21 +111,21 @@ export default function RestoreDialog({ now, start, csrf, go, onStarted, onStopB
   }
 
   const refused = refusal();
-  function refusal(): { text: string; way?: Way } | null {
+  function refusal(): Reason | null {
     if (!chosen) {
       return null;
     }
     if (choices.length === 0) {
-      return { text: "There is no backup of this database yet. The next one runs tonight." };
+      return whyNone(chosen.name, now);
     }
     if (subject === redis || !database) {
       return null;
     }
+    if (postgres === null) {
+      return { text: "PostgreSQL does not answer, so no database can be restored right now.", way: "logs" };
+    }
     if (!postgres.ready) {
-      return {
-        text: `PostgreSQL${postgres.version ? ` ${displayText(postgres.version)}` : ""} cannot restore safely. Update it to ${displayText(postgres.needed)} first.`,
-        way: "updates",
-      };
+      return versionReason(postgres);
     }
     if (database.restore) {
       return restoreReason(database.restore);
@@ -120,7 +133,7 @@ export default function RestoreDialog({ now, start, csrf, go, onStarted, onStopB
     if (database.test === "failed") {
       return { text: `The backup of ${displayText(database.name)} from ${momentIn(backup?.made_at ?? "")} did not pass its test. Choose another one.` };
     }
-    if (database.size_bytes !== null && database.size_bytes > room.free_bytes) {
+    if (room && database.size_bytes !== null && database.size_bytes > room.free_bytes) {
       return { text: `There is not enough room${way === "back" ? "" : " for a second copy"}: ${roomText(database.size_bytes, room.free_bytes)}`, way: "room" };
     }
     return null;
@@ -133,7 +146,7 @@ export default function RestoreDialog({ now, start, csrf, go, onStarted, onStopB
     <BackupDialog<Accepted>
       {...rest}
       title="Restore from a backup"
-      confirm={!chosen ? "Restore" : subject === redis ? "Replace Redis data" : way === "back" ? "Bring it back" : way === "replace" ? "Replace database" : "Make the copy"}
+      confirm={!chosen ? "Restore" : subject === redis ? "Replace Redis data" : chosen.state === "deleted" ? "Bring it back" : way === "back" ? "Restore database" : way === "replace" ? "Replace database" : "Make the copy"}
       incomplete={!chosen || !backup}
       passwordFirst={Boolean(start.database && way === "back")}
       refusal={
@@ -153,9 +166,9 @@ export default function RestoreDialog({ now, start, csrf, go, onStarted, onStopB
             <label htmlFor={`${id}-what`}>What</label>
             <select id={`${id}-what`} value={subject} disabled={submitting} onChange={(event) => choose(event.target.value)}>
               {subject ? null : <option value="">Choose what to restore</option>}
-              {subjects.map(({ key, name, gone }) => (
+              {subjects.map(({ key, name, state }) => (
                 <option key={key} value={key}>
-                  {key === redis ? "Redis, all keys" : `${displayText(name)}${gone ? " (deleted)" : ""}`}
+                  {key === redis ? "Redis, all keys" : `${displayText(name)}${notHere[state]}`}
                 </option>
               ))}
             </select>
@@ -181,7 +194,8 @@ export default function RestoreDialog({ now, start, csrf, go, onStarted, onStopB
                 </p>
               ) : way === "back" ? (
                 <p>
-                  <Name value={chosen.name} /> comes back under its name as it was {at}, with the user and password from then.
+                  <Name value={chosen.name} /> {chosen.state === "deleted" ? "comes back under its name" : "is made on this server"} as it was {at},
+                  with the user and password from then.
                 </p>
               ) : (
                 <Ways

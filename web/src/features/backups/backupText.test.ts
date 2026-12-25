@@ -4,17 +4,20 @@ import type { Backups } from "../../api/backups";
 import {
   backupEnd,
   backupStep,
+  bestToTake,
   contentsOf,
   dayOf,
   freeName,
+  isAllSaved,
   moment,
   momentIn,
   originOf,
   restoreReason,
   roomText,
-  takenToday,
+  takenWith,
   testOf,
   warningOf,
+  type Phrase,
 } from "./backupText";
 
 beforeEach(() => {
@@ -24,7 +27,8 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const plain = (text: string) => text.replaceAll("\u00a0", " ");
+const plain = (text: Phrase) =>
+  (typeof text === "string" ? text : text.map((part) => (typeof part === "string" ? part : part.join(" and "))).join("")).replaceAll("\u00a0", " ");
 const [last, , failed] = backups;
 const calm: Backups = { ...calmBackups, file: null, nextFrom: 0 };
 
@@ -70,7 +74,10 @@ it("says each step in words, and counts only where the server counts", () => {
 });
 
 it("tells a backup that is there from one that is not", () => {
-  const end = (more: object, list = backups) => backupEnd({ ...nightRun, ...more }, list);
+  const end = (more: object, list = backups) => {
+    const { title, ...rest } = backupEnd({ ...nightRun, ...more }, list);
+    return { ...rest, title: plain(title) };
+  };
   expect(end({}).title).toBe("The backup is done and passed its test.");
   expect(end({ failed: "off_host_failed" })).toMatchObject({ kind: "partly", title: "The backup is done, but it was not copied off this server." });
   expect(end({ failed: "retention_failed" }).kind).toBe("partly");
@@ -111,7 +118,7 @@ it("makes the same names as the server", () => {
 });
 
 it("shows one warning, the most serious first", () => {
-  const of = (more: Partial<Backups>, told = false) => plain(warningOf({ ...calm, ...more }, told)?.text ?? "");
+  const of = (more: Partial<Backups>, told = false, overdue = false) => plain(warningOf({ ...calm, ...more }, told, overdue)?.text ?? "");
   expect(of({})).toBe("");
   const broken = { backup: { ...nightRun, failed: "redis_unavailable", backup_id: "" } };
   const stale = { backups: [backup(1, "2026-12-22T14:00:00Z")], postgres: { version: "18.6", ready: false, needed: "18.7" } };
@@ -128,13 +135,42 @@ it("shows one warning, the most serious first", () => {
   expect(of({ postgres: stale.postgres })).toBe(
     "PostgreSQL 18.6 cannot restore safely. Update it to 18.7 now, so that it is ready when you need it.",
   );
+  expect(of({ postgres: { version: "19.1", ready: false, needed: "" } })).toBe("Redgres cannot restore databases into PostgreSQL 19.1.");
+  expect(of({ postgres: null })).toBe("PostgreSQL does not answer, so no database can be restored right now. This page keeps asking.");
+  expect(of({ room: { free_bytes: 1024 ** 3, backups_bytes: 0 } })).toBe("The last backup took 1.2 GB, and only 1 GB is free. The next one may not fit.");
+  expect(of({ room: null })).toBe("");
+  // A new server has none yet, and an old one should.
+  expect(of({ backup: null, backups: [] })).toBe("");
+  expect(of({ backup: null, backups: [] }, false, true)).toBe("No backup was ever made, although one is due every night.");
   // An old file that was opened here is no reason to worry.
   expect(of({ backups: [last, backup(6, "2026-12-01T00:00:00Z", { by: "file", test: "failed" })] })).toBe("");
 });
 
-it("knows whether the newest backup left today", () => {
-  expect(takenToday({ ...calm, downloaded: { backup_id: last.id, at: "2026-12-25T09:00:00Z" } })).toBe(last.made_at);
-  expect(takenToday({ ...calm, downloaded: { backup_id: last.id, at: "2026-12-24T09:00:00Z" } })).toBe("");
-  expect(takenToday({ ...calm, downloaded: { backup_id: backups[1].id, at: "2026-12-25T09:00:00Z" } })).toBe("");
-  expect(takenToday({ ...calm, downloaded: null })).toBe("");
+it("claims that everything is saved only as long as that is true", () => {
+  const saved = (more: Partial<Backups>, overdue = false) => isAllSaved({ ...calm, ...more }, overdue);
+  expect(saved({})).toBe(true);
+  expect(saved({ backup: { ...nightRun, failed: "disk_full", backup_id: "" } })).toBe(false);
+  expect(saved({ backup: { ...nightRun, failed: "cancelled", backup_id: "" } })).toBe(true);
+  expect(saved({ backups: [backup(1, "2026-12-22T14:00:00Z")] })).toBe(false);
+  expect(saved({ backups: [failed] })).toBe(false);
+  expect(saved({ backups: [{ ...last, missing: [{ name: "blog", reason: "dump_failed" }] }] })).toBe(false);
+  expect(saved({ backup: null, backups: [] })).toBe(true);
+  expect(saved({ backup: null, backups: [] }, true)).toBe(false);
+});
+
+it("offers the newest good backup to take away, and else the newest that has a file", () => {
+  const bad = backup(8, backupsNow, { test: "failed" });
+  const none = backup(9, backupsNow, { file_bytes: null });
+  expect(bestToTake([none, bad, ...backups])).toBe(last);
+  expect(bestToTake([none, bad, backups[3]])).toBe(bad);
+  expect(bestToTake([none])).toBeUndefined();
+});
+
+it("knows whether the newest backup was taken away with a database in it, whatever day it is", () => {
+  const taken = (id: string, database = "storefront", at = "2026-12-24T23:59:00Z") => takenWith(database, { ...calm, downloaded: { backup_id: id, at } });
+  expect(taken(last.id)).toBe(last);
+  expect(taken(backups[1].id)).toBeUndefined();
+  expect(taken(last.id, "metrics")).toBeUndefined();
+  expect(takenWith("storefront", { ...calm, downloaded: null })).toBeUndefined();
+  expect(takenWith("storefront", { ...calm, backups: [], downloaded: null })).toBeUndefined();
 });

@@ -4,6 +4,7 @@ import type { SectionId } from "../../nav";
 import { countOf } from "../../text/formatCount";
 import { duration } from "../server/words";
 import { staleAfter } from "./backupText";
+import { isOverdue } from "./overdue";
 
 /** Why the owner should look at the backups, or empty. */
 function problemOf({ configured, last_run: run, last_backup: backup }: BackupStatus): string {
@@ -27,9 +28,11 @@ export default function BackupLine({ asked, onNavigate }: { asked: number; onNav
   useEffect(() => {
     const controller = new AbortController();
     fetchBackupStatus({ signal: controller.signal })
-      .then(({ status, body }) => {
+      .then(async ({ status, body }) => {
+        const never = status === 200 && body.configured && !body.last_run && !body.last_backup;
+        const overdue = never && (await isOverdue(controller.signal));
         if (!controller.signal.aborted) {
-          setProblem(status === 200 ? problemOf(body) : "");
+          setProblem(overdue ? "There is no backup yet." : status === 200 ? problemOf(body) : "");
         }
       })
       .catch(() => {});

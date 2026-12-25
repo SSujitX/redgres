@@ -5,10 +5,18 @@ import BackupLine from "./BackupLine";
 const now = "2026-12-25T14:11:00Z";
 const good = { configured: true, last_run: { outcome: "succeeded" }, last_backup: { completed_at: "2026-12-25T02:41:07Z", failed_databases: [] } };
 let status: object | null;
+let oldest: string | null;
 
 beforeEach(() => {
   vi.useFakeTimers({ now: new Date(now), toFake: ["Date"] });
-  vi.stubGlobal("fetch", async () => (status ? Response.json(status) : new Response("", { status: 503 })));
+  oldest = "2026-12-24T09:00:00Z";
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL) =>
+    String(input).endsWith("/storage")
+      ? Response.json({ audit: { oldest_at: oldest } })
+      : status
+        ? Response.json(status)
+        : new Response("", { status: 503 }),
+  );
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -43,4 +51,10 @@ it.each<[string, object]>([
   expect(screen.getByRole("status")).toHaveTextContent(`${words} Backups`);
   fireEvent.click(screen.getByRole("button", { name: "Backups" }));
   expect(onNavigate).toHaveBeenCalledExactlyOnceWith("backups");
+});
+
+it("says that there is none when the server is old enough for one", async () => {
+  oldest = "2026-12-20T09:00:00Z";
+  await show({ configured: true, last_run: null, last_backup: null });
+  expect(screen.getByRole("status")).toHaveTextContent("There is no backup yet. Backups");
 });

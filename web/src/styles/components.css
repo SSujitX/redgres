@@ -760,6 +760,7 @@ label {
   border-radius: var(--radius-control);
   font-size: var(--text-base);
   color: var(--ink);
+  overflow-wrap: anywhere;
 }
 
 .form-warning {

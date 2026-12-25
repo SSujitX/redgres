@@ -18,18 +18,20 @@ import { repair } from "../server/MissingHelper";
 import { sinceThen } from "../server/words";
 import BackupFacts, { FactsSkeleton, KeepingText } from "./BackupFacts";
 import BackupList from "./BackupList";
-import { WayButton, type Go } from "./BackupParts";
-import { isKnown, moment, warningOf } from "./backupText";
+import { Said, WayButton, type Go } from "./BackupParts";
+import { isAllSaved, isKnown, moment, warningOf } from "./backupText";
 import DownloadDialog from "./DownloadDialog";
 import FilePanel from "./FilePanel";
-import { fileSender, useFileSender } from "./fileSender";
+import { fileSender, useFileSender, type Sending } from "./fileSender";
+import { fileTaker, isOpen, useFileTaker } from "./fileTaker";
 import { DeletedList, KeptList } from "./LeftBehind";
 import OpenFileDialog from "./OpenFileDialog";
+import { useOverdue } from "./overdue";
 import RestoreDialog, { type RestoreStart } from "./RestoreDialog";
 import { BackupRunPanel, OpenedPanel, RestoreRunPanel, TakingPanel } from "./RunPanels";
 import { DeleteBackupDialog, DeleteKeptDialog, ExchangeDialog } from "./SmallDialogs";
 import { isRecent, runs, useBackups, type Taken } from "./useBackups";
-import { useTaking } from "./useTaking";
+import { useKeptFocus } from "./useKeptFocus";
 
 type BackupsPageProps = Go & { csrf: string };
 
@@ -51,14 +53,16 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
   const go: Go = { onNavigate, onOpenUpdates, onSelectArticle, onSelectDatabase };
   const [isTaking, setIsTaking] = useState(false);
   const { backups: server, error, silentSince, look, accept, isNews } = useBackups(isTaking);
-  const { taking, take, forget: forgetTaking } = useTaking(server?.downloaded ?? null);
+  const taking = useFileTaker(server?.downloaded ?? null);
   const upload = useFileSender();
   const [open, setOpen] = useState<Open | null>(null);
-  const [problem, setProblem] = useState("");
+  const [problem, setProblem] = useState({ text: "", during: "" });
   const [starting, setStarting] = useState(false);
   const [stopping, setStopping] = useState("");
   /** Somebody pressed the button during the pause. */
   const [tooEarly, setTooEarly] = useState(false);
+  /** The server opened a file, and it had that backup already. */
+  const [hadIt, setHadIt] = useState(false);
   const opener = useRef<HTMLElement | null>(null);
   const pageRef = useRef<HTMLElement>(null);
   const backup = server?.backup ?? null;
@@ -66,21 +70,44 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
   const backing = runs(backup);
   const restoring = runs(restore);
   const copiedAt = useCopied(backup?.ended_at ?? null);
+  const overdue = useOverdue(server !== null && server.problem === "" && server.backup === null && server.backups.length === 0);
+  useKeptFocus(pageRef);
 
-  useEffect(() => setIsTaking(taking?.state === "sending"), [taking?.state]);
+  /** What happens on the server right now. A complaint about it is over when this changes. */
+  const during = `${backup?.id} ${backing} ${restore?.id} ${restoring}`;
+  const complain = (text: string) => setProblem({ text, during });
 
-  // The whole file is there, and the server begins to check it, or something went wrong. It knows more than this page.
+  useEffect(() => setIsTaking(isOpen(taking)), [taking]);
+
+  // The whole file is there, and the server begins to check it, or something ended it. It knows more than this page.
   const sent = useRef(upload.sending);
   useEffect(() => {
     const before = sent.current;
     sent.current = upload.sending;
     if (before && !upload.sending) {
-      if (!upload.error && before.received >= before.size) {
-        accept({ file: checked(before.name, before.size) });
+      if (!upload.error) {
+        accept({ file: arrived(before) });
       }
       look();
     }
   }, [upload, accept, look]);
+
+  const file = server?.file ?? null;
+  /** The backups that came from files when the server began to open another one. */
+  const filesBefore = useRef<string[] | null>(null);
+  useEffect(() => {
+    if (server === null) {
+      return;
+    }
+    const fromFiles = server.backups.filter(({ by }) => by === "file").map(({ id }) => id);
+    if (server.file) {
+      filesBefore.current = server.file.state === "opening" ? (filesBefore.current ?? fromFiles) : null;
+      setHadIt(false);
+    } else if (filesBefore.current) {
+      setHadIt(fromFiles.every((id) => filesBefore.current?.includes(id)));
+      filesBefore.current = null;
+    }
+  }, [server]);
 
   function ask(next: Open, from: HTMLElement) {
     opener.current = from;
@@ -90,7 +117,7 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
   /** The page shows at once what the server has just taken. */
   function began(taken: Taken) {
     setOpen(null);
-    setProblem("");
+    complain("");
     accept(taken);
     opener.current = pageRef.current;
     window.scrollTo({ top: 0 });
@@ -105,7 +132,7 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
       return;
     }
     setStarting(true);
-    setProblem("");
+    complain("");
     const result = await runBackup(csrf).catch(() => null);
     setStarting(false);
     if (result?.status === 202 && result.body.id) {
@@ -114,20 +141,21 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
     }
     if (result?.body.error?.fields?.wait_seconds) {
       setTooEarly(true);
-    } else {
-      setProblem(errorMessage(result?.body ?? {}, notStarted));
+    } else if (result?.body.error?.code !== "operation_in_progress") {
+      // What is in progress stands on the page after the next answer.
+      complain(errorMessage(result?.body ?? {}, notStarted));
     }
     look();
   }
 
   async function stop(id: string) {
     setStopping(id);
-    setProblem("");
+    complain("");
     const result = await stopRun(id, csrf).catch(() => null);
     if (result?.status !== 202) {
       setStopping("");
       // It has ended meanwhile, and the next answer says how.
-      setProblem(result?.status === 409 ? "" : errorMessage(result?.body ?? {}, notStopped));
+      complain(result?.status === 409 ? "" : errorMessage(result?.body ?? {}, notStopped));
     }
     look();
   }
@@ -144,7 +172,7 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
 
   if (server === null) {
     return (
-      <article className="backup-page" tabIndex={-1}>
+      <article ref={pageRef} className="backup-page" tabIndex={-1}>
         <PageHead sentence={usual} />
         {error ? (
           <p className="form-warning" role="alert">
@@ -164,7 +192,7 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
 
   if (server.problem === "app_only" || server.problem === "off") {
     return (
-      <article className="backup-page" tabIndex={-1}>
+      <article ref={pageRef} className="backup-page" tabIndex={-1}>
         {server.problem === "app_only" ? (
           <PageHead sentence="This server has only the application of Redgres. Its databases are elsewhere, so back them up there." />
         ) : (
@@ -178,19 +206,27 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
   }
 
   const known = { ...server, backups: server.backups.filter(isKnown) };
-  const { backups, kept, deleted, file } = known;
+  const { backups, kept, deleted } = known;
   const helpless = server.problem === "job_missing";
   const told = backup !== null && (backing || isNews(backup));
-  const warning = helpless ? null : warningOf(known, told);
+  const warning = helpless ? null : warningOf(known, told, overdue);
+  const complaint = problem.during === during ? problem.text : "";
+  const lead = isAllSaved(known, overdue) ? usual : "What is saved on this server, and how to bring it back.";
   const paused = tooEarly && server.nextFrom > Date.now();
   const opened = backups.find(({ by, until }) => by === "file" && until !== null && isRecent(Date.parse(until) - openedLife));
   const download = (one: Backup, from: HTMLElement) => ask({ kind: "download", backup: one }, from);
+  const waitsForDownload = taking?.state === "sending";
   const chooseFile = (from: HTMLElement) => ask({ kind: "file" }, from);
+  const askToRestore = (start: RestoreStart, from: HTMLElement) => {
+    // PostgreSQL can have come back meanwhile, or the room can have changed.
+    look();
+    ask({ kind: "restore", start }, from);
+  };
   const dialog = { csrf, returnFocusRef: opener, onOutdated: look, onCancel: () => setOpen(null) };
 
   return (
     <article ref={pageRef} className="backup-page" tabIndex={-1}>
-      <PageHead sentence={helpless ? "Backups do not run on this server right now." : paused ? pauseText(server.nextFrom, backup) : usual}>
+      <PageHead sentence={helpless ? "Backups do not run on this server right now." : paused ? pauseText(server.nextFrom, backup) : lead}>
         {helpless ? null : (
           <button
             type="button"
@@ -203,9 +239,9 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
         )}
       </PageHead>
 
-      {problem || error ? (
+      {complaint || error ? (
         <p className="form-warning" role="alert">
-          {problem || error}
+          {complaint || error}
         </p>
       ) : null}
       {helpless ? (
@@ -223,6 +259,7 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
           silentSince={silentSince}
           stopping={stopping === backup.id}
           onStop={(id) => void stop(id)}
+          waits={waitsForDownload}
           onDownload={download}
           go={go}
         />
@@ -238,17 +275,35 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
           go={go}
         />
       ) : null}
-      {taking ? <TakingPanel taking={taking} onAgain={(from) => download(taking.backup, from)} onOpenFile={chooseFile} /> : null}
-      <FilePanel upload={upload} file={file} silentSince={silentSince} busy={helpless} onChoose={chooseFile} onForget={() => void forget()} />
-      {opened && !file && !upload.sending && !upload.error ? <OpenedPanel backup={opened} /> : null}
+      {taking && (isOpen(taking) || isRecent(Date.parse(taking.endedAt ?? ""))) ? (
+        <TakingPanel taking={taking} onAgain={(from) => download(taking.backup, from)} onHide={() => fileTaker.forget()} onOpenFile={chooseFile} />
+      ) : null}
+      <FilePanel
+        upload={upload}
+        file={file}
+        silentSince={silentSince}
+        busy={helpless}
+        go={go}
+        onChoose={chooseFile}
+        onStop={() => fileSender.forget()}
+        onForget={() => void forget()}
+      />
+      {(opened || hadIt) && !file && !upload.sending && !upload.error ? <OpenedPanel backup={hadIt ? undefined : opened} /> : null}
       {warning ? (
         <p className="form-warning" role="status">
-          {warning.text}
+          <Said text={warning.text} />
           <WayButton way={warning.way} go={go} />
         </p>
       ) : null}
 
-      <BackupFacts backups={backups} nightly={!helpless} downloaded={server.downloaded} copiedAt={copiedAt} onDownload={download} />
+      <BackupFacts
+        backups={backups}
+        first={backing ? "The first one is being made" : helpless || overdue ? "" : "The first one runs tonight"}
+        downloaded={server.downloaded}
+        copiedAt={copiedAt}
+        waits={waitsForDownload}
+        onDownload={download}
+      />
 
       {kept.length > 0 ? (
         <KeptList
@@ -274,13 +329,16 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
           <BackupList
             backups={backups}
             onlyDownload={helpless}
-            waits={{ restore: restoring, download: taking?.state === "sending", remove: backing || restoring }}
-            onRestore={(one, from) => ask({ kind: "restore", start: { backupId: one.id } }, from)}
+            waits={{ restore: restoring, download: waitsForDownload, remove: backing || restoring }}
+            onRestore={(one, from) => askToRestore({ backupId: one.id }, from)}
             onDownload={download}
             onDelete={(one, from) => ask({ kind: "delete", backup: one }, from)}
           />
         ) : (
-          <p className="empty-state">There is no backup yet.{helpless ? "" : " The first one runs tonight, or make one now."}</p>
+          <p className="empty-state">
+            There is no backup yet.
+            {backing ? " The first one is being made." : helpless || overdue ? "" : " The first one runs tonight, or make one now."}
+          </p>
         )}
         <div className="backup-notes">
           {backups.length > 0 ? (
@@ -307,7 +365,7 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
           deleted={deleted}
           waits={restoring}
           readOnly={helpless}
-          onBringBack={(database, from) => ask({ kind: "restore", start: { database } }, from)}
+          onBringBack={(database, from) => askToRestore({ database }, from)}
         />
       ) : null}
 
@@ -329,7 +387,7 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
           onReady={(ticket) => {
             setOpen(null);
             window.scrollTo({ top: 0 });
-            void take(open.backup, ticket);
+            void fileTaker.take(open.backup, ticket, server.downloaded);
           }}
         />
       ) : null}
@@ -357,7 +415,9 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
           file={file}
           go={go}
           onStarted={(now) => {
-            forgetTaking();
+            if (!isOpen(taking)) {
+              fileTaker.forget();
+            }
             began({ file: now });
           }}
         />
@@ -421,8 +481,10 @@ function newBackup(id: string): BackupRun {
   return { ...notBegun, id, by: "owner", backup_id: "" };
 }
 
-function checked(name: string, size: number): BackupFile {
-  return { id: "", name, size_bytes: size, received_bytes: size, state: "opening", done_bytes: 0, failed: "", need_bytes: 0, free_bytes: 0 };
+/** What was sent of a file: all of it, or as much as came through until the owner stopped it. */
+function arrived({ name, size, received }: Sending): BackupFile {
+  const state = received >= size ? "opening" : "sending";
+  return { id: "", name, size_bytes: size, received_bytes: received, state, done_bytes: 0, failed: "", need_bytes: 0, free_bytes: 0 };
 }
 
 const noRestore = { ...notBegun, way: "", database: "", kept_id: "", backup_id: "", backup_at: null, can_stop: false, detail: "", name: "", kept_name: "", keys: 0, new_password: false, left_out: [], left_count: 0 };

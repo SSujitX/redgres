@@ -1,6 +1,7 @@
 import type { Backup } from "../../api/backups";
 import { plainSize } from "../server/words";
-import { contentsOf, leftOutOf, moment, momentIn, namesOf, originOf, testOf } from "./backupText";
+import { Names } from "./BackupParts";
+import { contentsOf, leftOutOf, moment, momentIn, originOf, testOf } from "./backupText";
 
 /** The marks that the whole console uses: a word, and a shape beside it. */
 const marks = { good: "status-ok", bad: "status-unavailable", unknown: "not-connected" };
@@ -41,18 +42,20 @@ export default function BackupList({ backups, onlyDownload, waits, onRestore, on
                 {origin ? <p className="backup-note">{origin}</p> : null}
               </div>
               <p>
-                <span className="backup-label">Contains</span>
+                <Label words="Contains" />
                 <span>
                   {contentsOf(backup)}
-                  {lacking.length > 0 ? <span className="backup-note backup-lacks">Without {namesOf(lacking)}</span> : null}
+                  {lacking.length > 0 ? <span className="backup-note backup-lacks">
+                      Without <Names values={lacking} />
+                    </span> : null}
                 </span>
               </p>
               <p className="metric">
-                <span className="backup-label">Size</span>
+                <Label words="Size" />
                 <span>{plainSize(backup.size_bytes)}</span>
               </p>
               <p>
-                <span className="backup-label">Restore test</span>
+                <Label words="Restore test" />
                 <span className={marks[mark]}>{text}</span>
               </p>
               <div className={onlyDownload ? "backup-actions backup-actions-one" : "backup-actions"}>
@@ -72,6 +75,11 @@ export default function BackupList({ backups, onlyDownload, waits, onRestore, on
       </ul>
     </>
   );
+}
+
+/** For the eyes only where no head stands above the values. */
+function Label({ words }: { words: string }) {
+  return <span className="backup-label">{words} </span>;
 }
 
 function Act({ words, about, waits, onPress }: { words: string; about: string; waits: boolean; onPress: (opener: HTMLElement) => void }) {

@@ -1,6 +1,8 @@
 /* Backups. What runs and how it ended looks as on Updates and clean-up, whose classes it shares. */
 
-.backup-page:focus {
+/* The focus comes here when the button that had it is gone. */
+.backup-page:focus,
+.backup-page > .care-run:focus {
   outline: none;
 }
 
@@ -218,7 +220,6 @@
 }
 
 .backup-label {
-  display: none;
   color: var(--muted);
 }
 
@@ -297,7 +298,22 @@ input[type="file"]::file-selector-button {
   cursor: pointer;
 }
 
-/* Where five columns have no room the buttons stand below the others, beside who made the backup. */
+/* The head has the words for the eyes. */
+@media (min-width: 768px) {
+  .backup-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .backup-row > p {
+    position: relative;
+  }
+}
+
+/* Where five columns have no room the buttons stand below what the backup contains, and their words begin where it does. */
 @media (max-width: 1279px) {
   .backup-row {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 4.5rem 10.75rem;
@@ -310,7 +326,12 @@ input[type="file"]::file-selector-button {
 
   .backup-actions {
     grid-column: 2 / -1;
-    margin-top: 0;
+    justify-content: start;
+    margin: 0 0 -7px -15px;
+  }
+
+  .backup-actions > button {
+    justify-self: start;
   }
 }
 
@@ -379,17 +400,26 @@ input[type="file"]::file-selector-button {
     text-align: left;
   }
 
-  .backup-label {
-    display: inline;
-  }
-
+  /* Without columns the buttons look like buttons, and the one that deletes stands apart. */
   .backup-actions {
+    display: flex;
     grid-column: auto;
-    justify-content: start;
-    margin: 6px -15px 0;
+    gap: var(--space-2);
+    margin: 10px 0 8px;
   }
 
   .backup-actions > button {
-    justify-self: start;
+    border-color: var(--line-strong);
+    background: var(--surface);
+    box-shadow: var(--shadow-control);
+    color: var(--ink);
+  }
+
+  .backup-actions > .backup-act-delete {
+    margin-left: auto;
+    border-color: color-mix(in srgb, var(--danger) 34%, transparent);
+    background: transparent;
+    box-shadow: none;
+    color: var(--danger);
   }
 }

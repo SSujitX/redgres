@@ -5,7 +5,7 @@ import Icon, { type IconName } from "../../components/icons";
 import { tunnelAddress, tunnelCommand } from "../../connection";
 import type { SectionId, UpdatesPart } from "../../nav";
 import { duration } from "../server/words";
-import { moment, type Way } from "./backupText";
+import { moment, type Phrase, type Way } from "./backupText";
 
 /** The ways from here to other pages. */
 export type Go = {
@@ -31,6 +31,12 @@ export function Names({ values }: { values: readonly string[] }) {
       {index === shown.length - 1 && more > 0 ? ` and ${more} more` : ""}
     </Fragment>
   ));
+}
+
+export function Said({ text }: { text: Phrase }) {
+  return typeof text === "string"
+    ? text
+    : text.map((part, index) => <Fragment key={index}>{typeof part === "string" ? part : <Names values={part} />}</Fragment>);
 }
 
 export function WayButton({ way, go }: { way: Way | undefined; go: Go }) {

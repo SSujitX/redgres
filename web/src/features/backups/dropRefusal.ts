@@ -1,3 +1,13 @@
+import type { ApiErrorBody } from "../../api/client";
+
+export type DropRefusal = {
+  text: string;
+  /** The page of the backups has what helps. */
+  leads: boolean;
+  /** The backup whose file the owner only has to confirm, or empty. */
+  fileOf: string;
+};
+
 const none = "There is no backup that could bring this database back. Make one first.";
 
 const refusals: Partial<Record<string, string>> = {
@@ -10,10 +20,20 @@ const refusals: Partial<Record<string, string>> = {
   "Redgres found no usable backup. The database was not deleted.": none,
 };
 
-/** Why a database is not deleted because of its backup, in words that say what to do. Empty for every other reason. */
-export function dropRefusal(message: string, canConfirmFile: boolean): string {
-  if (canConfirmFile && message === "Off-host copy is incomplete.") {
-    return "The last backup has not left this server yet. Say below that you have its file.";
+/**
+ * Why a database is not deleted because of its backup, in words that say what to do. Null for every other reason.
+ * One that is `foreign` was made without Redgres, and the file of a backup never has it.
+ */
+export function dropRefusal(error: ApiErrorBody["error"], foreign: boolean): DropRefusal | null {
+  const { message = "", fields } = error ?? {};
+  if (fields?.reason === "confirm_file") {
+    return { text: "The last backup was downloaded. Say below that you have its file.", leads: false, fileOf: fields.backup_id ?? "" };
   }
-  return refusals[message] ?? (/\bbackup\b/i.test(message) ? message : "");
+  if (fields?.reason === "not_downloaded") {
+    return foreign
+      ? { text: "This database was made without Redgres, so no download has it. Delete it on the server itself.", leads: false, fileOf: "" }
+      : { text: "The last backup has not left this server yet. Download it first.", leads: true, fileOf: "" };
+  }
+  const text = refusals[message] ?? (/\bbackup\b/i.test(message) ? message : "");
+  return text ? { text, leads: true, fileOf: "" } : null;
 }

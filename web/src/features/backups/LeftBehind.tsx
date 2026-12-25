@@ -24,38 +24,43 @@ export function KeptList({ kept, waits, readOnly, onOpen, onExchange, onDelete }
         Kept from a restore
       </h2>
       <ul className="backup-kept">
-        {kept.map((one) => (
-          <li key={one.id}>
-            <KeptText kept={one} />
-            {readOnly ? null : (
-              <div className="backup-kept-actions">
-                {one.state === "copy" && one.what === "database" ? (
-                  <button type="button" className="text-button" aria-label={`Open the copy ${displayText(one.name)}`} onClick={() => onOpen(one.name)}>
-                    Open it
+        {kept.map((one) => {
+          const redis = one.what === "redis";
+          const name = redis ? "the kept Redis data" : displayText(one.name);
+          const exchange = one.state === "before" ? "Undo" : redis ? "Use it again" : "Put it in place";
+          return (
+            <li key={one.id}>
+              <KeptText kept={one} />
+              {readOnly ? null : (
+                <div className="backup-kept-actions">
+                  {one.state === "copy" && one.what === "database" ? (
+                    <button type="button" className="text-button" aria-label={`Open it: ${name}`} onClick={() => onOpen(one.name)}>
+                      Open it
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="text-button"
+                    aria-disabled={waits || undefined}
+                    onClick={(event) => waits || onExchange(one, event.currentTarget)}
+                    aria-label={one.state === "before" ? `Undo the restore of ${redis ? "Redis" : displayText(one.of)}` : `${exchange}: ${name}`}
+                  >
+                    {exchange}
                   </button>
-                ) : null}
-                <button
-                  type="button"
-                  className="text-button"
-                  aria-disabled={waits || undefined}
-                  onClick={(event) => waits || onExchange(one, event.currentTarget)}
-                  aria-label={one.state === "before" ? `Undo the restore of ${one.what === "redis" ? "Redis" : displayText(one.of)}` : undefined}
-                >
-                  {one.state === "before" ? "Undo" : one.what === "redis" ? "Use it again" : "Put it in place"}
-                </button>
-                <button
-                  type="button"
-                  className="danger-button danger-button-quiet"
-                  aria-disabled={waits || undefined}
-                  aria-label={`Delete ${one.what === "redis" ? "the kept Redis data" : displayText(one.name)}`}
-                  onClick={(event) => waits || onDelete(one, event.currentTarget)}
-                >
-                  Delete
-                </button>
-              </div>
-            )}
-          </li>
-        ))}
+                  <button
+                    type="button"
+                    className="danger-button danger-button-quiet"
+                    aria-disabled={waits || undefined}
+                    aria-label={`Delete ${name}`}
+                    onClick={(event) => waits || onDelete(one, event.currentTarget)}
+                  >
+                    Delete
+                  </button>
+                </div>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </section>
   );
@@ -119,7 +124,7 @@ export function DeletedList({ deleted, waits, readOnly, onBringBack }: DeletedLi
                 <button
                   type="button"
                   className="text-button"
-                  aria-label={`Bring ${displayText(name)} back`}
+                  aria-label={`Bring it back: ${displayText(name)}`}
                   aria-disabled={waits || undefined}
                   onClick={(event) => waits || onBringBack(name, event.currentTarget)}
                 >

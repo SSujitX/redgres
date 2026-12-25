@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchBackups, type Backups } from "../../api/backups";
+import { sessionExpired } from "../../api/client";
 
 const askEvery = 2_000;
+/** Where nothing runs and only something is missing: PostgreSQL that does not answer, or a server that stays away. */
+const askSlowly = 10_000;
+/** So often a page without an answer asks quickly. */
+const quickly = 5;
 const answerWithin = 10_000;
 /** A service that restarts does not answer for some seconds. Only a longer silence is worth a word. */
 const patience = 6_000;
-const noAnswer = "The server does not answer. This page keeps asking.";
+const noAnswer = "The server does not answer.";
 /** So long the end of something is news, also after the page was loaded again. */
 const newsFor = 600_000;
 
@@ -59,6 +64,7 @@ export function useBackups(watching: boolean): ServerBackups {
     let timer = 0;
     let request: AbortController | null = null;
     let quietFrom = 0;
+    let misses = 0;
 
     async function ask() {
       const live = !byOwner.current;
@@ -73,6 +79,7 @@ export function useBackups(watching: boolean): ServerBackups {
       const before = latest.current;
       if (answer.backups) {
         quietFrom = 0;
+        misses = 0;
         setSilentSince(0);
         setError("");
         setBackups(answer.backups);
@@ -86,19 +93,23 @@ export function useBackups(watching: boolean): ServerBackups {
         }
       } else {
         quietFrom ||= Date.now();
+        misses += 1;
         if (isBusy(before)) {
           setSilentSince(Date.now() - quietFrom >= patience ? quietFrom : 0);
         } else {
-          setError(answer.error || noAnswer);
+          setError(answer.error === sessionExpired ? answer.error : `${answer.error || noAnswer} This page keeps asking.`);
         }
       }
-      if (answer.backups === null || isBusy(answer.backups) || watching) {
+      const now = answer.backups ?? before;
+      if (isBusy(now) || watching || (answer.backups === null && misses <= quickly)) {
         timer = window.setTimeout(() => void ask(), askEvery);
+      } else if (answer.backups === null || (answer.backups.problem === "" && answer.backups.postgres === null)) {
+        timer = window.setTimeout(() => void ask(), askSlowly);
       }
     }
 
     // What was just asked for is known already, and the first answer about it can wait.
-    timer = window.setTimeout(() => void ask(), busy ? 500 : 0);
+    timer = window.setTimeout(() => void ask(), busy && latest.current ? 500 : 0);
     return () => {
       over = true;
       window.clearTimeout(timer);
