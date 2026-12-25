@@ -132,8 +132,8 @@ func TestRetentionKeepsTheLastGoodDumpOfAFailingDatabase(t *testing.T) {
 	for range 2 {
 		mustRun(t, r)
 	}
-	if names := setNames(t, r); len(names) != 2 || slices.Contains(names, good.BackupSetID) {
-		t.Fatalf("sets = %v, want only the two newest", names)
+	if names := setNames(t, r); len(names) != 3 || !slices.Contains(names, good.BackupSetID) {
+		t.Fatalf("sets = %v, want the two newest and for a while %s", names, good.BackupSetID)
 	}
 }
 
@@ -152,8 +152,8 @@ func TestRetentionKeepsTheOnlyDumpOfADatabase(t *testing.T) {
 			t.Fatal("run succeeded")
 		}
 	}
-	if names := setNames(t, r); len(names) != 2 || !slices.Contains(names, only) {
-		t.Fatalf("sets = %v, want the newest and %s", names, only)
+	if names := setNames(t, r); len(names) != 3 || !slices.Contains(names, only) {
+		t.Fatalf("sets = %v, want the two newest and %s", names, only)
 	}
 	if parseSet(t, r, only).Artifacts == nil {
 		t.Fatal("the kept set is empty")
@@ -180,8 +180,9 @@ func TestOneDatabaseHasALimitOfItsOwn(t *testing.T) {
 	if err := within(context.Background(), time.Hour, func(context.Context) error { return nil }); err != nil {
 		t.Errorf("finished in time = %v", err)
 	}
-	small, big, huge := clusterDatabase{}.timeout(), clusterDatabase{Bytes: 100 << 30}.timeout(), clusterDatabase{Bytes: 1 << 50}.timeout()
-	if small < 10*time.Minute || big <= small || huge >= backup.MaxRunDuration/2 {
+	// A fixed limit would never let the largest database pass.
+	small, big, huge := clusterDatabase{}.timeout(), clusterDatabase{Bytes: 100 << 30}.timeout(), clusterDatabase{Bytes: 4 << 40}.timeout()
+	if small < 10*time.Minute || small > time.Hour || big < 10*time.Hour || huge < 40*big-40*small {
 		t.Errorf("limits = %s, %s, %s", small, big, huge)
 	}
 }

@@ -2,6 +2,8 @@ package secrets
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
@@ -193,5 +195,17 @@ func assertInvalidToken(t *testing.T, err error, fx python49Fixtures, token, pla
 		if canary != "" && strings.Contains(msg, canary) {
 			t.Fatalf("error leaked canary %q: %q", canary, msg)
 		}
+	}
+}
+
+func TestTheFingerprintOfAVaultKeyDoesNotTellIt(t *testing.T) {
+	key := DeriveVaultKey("one")
+	print := VaultKeyFingerprint(key)
+	if print != VaultKeyFingerprint(DeriveVaultKey("one")) || print == VaultKeyFingerprint(DeriveVaultKey("two")) {
+		t.Fatal("the fingerprint does not tell keys apart")
+	}
+	raw := sha256.Sum256([]byte(key))
+	if len(print) != 64 || strings.Contains(print, key) || print == hex.EncodeToString(raw[:]) {
+		t.Fatalf("fingerprint = %s", print)
 	}
 }

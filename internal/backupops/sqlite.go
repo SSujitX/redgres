@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/SSujitX/redgres/internal/backup"
+	"github.com/SSujitX/redgres/internal/backupwork"
 	"github.com/SSujitX/redgres/internal/securefile"
 )
 
@@ -39,6 +40,7 @@ func (s *sqliteSource) prepare(context.Context) (space, error) {
 }
 
 func (s *sqliteSource) capture(ctx context.Context, set *backupSet, scratch string) error {
+	set.progress.at(backupwork.StepRecords, 0, 0)
 	ctx, cancel := context.WithTimeout(ctx, sqliteTimeout)
 	defer cancel()
 	staging := filepath.Join(scratch, "sqlite")
@@ -64,6 +66,7 @@ func (s *sqliteSource) capture(ctx context.Context, set *backupSet, scratch stri
 	if !bytes.Contains(out.Bytes(), []byte("snapshot sha256: "+artifact.SHA256+"\n")) {
 		return failuref(backup.FailureSQLiteBackup, "the copied Redgres state snapshot differs from the verified one")
 	}
+	set.shared = append(set.shared, artifact.Path)
 	return nil
 }
 

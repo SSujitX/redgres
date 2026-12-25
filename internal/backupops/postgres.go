@@ -12,11 +12,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/SSujitX/redgres/internal/backup"
+	"github.com/SSujitX/redgres/internal/backupwork"
 	"github.com/SSujitX/redgres/internal/hostsystem"
 	"github.com/SSujitX/redgres/internal/release"
 	"github.com/SSujitX/redgres/internal/selinux"
@@ -35,9 +37,7 @@ const (
 	startTimeout = 2 * time.Minute
 	// One database may hold a run for this long, once for its dump and once for
 	// its restore test: more for a large one, but never hours for a small one.
-	databaseTimeout    = 30 * time.Minute
-	databaseMaxTimeout = 3 * time.Hour
-	databaseBytesPerS  = 2 << 20
+	databaseTimeout = 30 * time.Minute
 	// lockWait is how long a dump waits for a table that somebody has locked.
 	lockWait = "1min"
 
@@ -56,8 +56,17 @@ type postgresSource struct {
 	family    hostsystem.Family
 	adminDB   string
 	bin       string
+	vaultKey  string                   // file of the key of the saved passwords
+	kept      func() []backupwork.Kept // what restores left behind
+	logf      func(format string, args ...any)
 	cluster   clusterInfo
 	dumped    map[string]dumpedDatabase // by name
+
+	// For the inventory, collected with the dumps.
+	databases []backupwork.Database
+	roles     []backupwork.Role
+	vault     []backupwork.Saved
+	outside   []backupwork.Outside
 }
 
 // dumpedDatabase is what the restore test needs to know about a dump.
@@ -74,23 +83,23 @@ type clusterInfo struct {
 	Preload          string  `json:"preload"`
 	CronDatabase     *string `json:"cron_database"`
 	// Skipped databases accept no connection, not even from the superuser.
-	Skipped []struct {
-		Name        string `json:"name"`
-		Interrupted bool   `json:"interrupted"`
-	} `json:"skipped"`
+	Skipped   []clusterDatabase `json:"skipped"`
 	Databases []clusterDatabase `json:"databases"`
 }
 
 type clusterDatabase struct {
-	Name  string `json:"name"`
-	Bytes int64  `json:"bytes"`
-	// Shared dumps are those the application user must read, because it can
-	// only drop a database after checking its dump. JSON null means no.
+	Name        string `json:"name"`
+	OID         uint32 `json:"oid"`
+	Bytes       int64  `json:"bytes"`
+	Interrupted bool   `json:"interrupted"`
+	// Shared databases belong to Redgres. The application user may read their
+	// dumps: it puts them into a file for the owner, and it can only drop a database
+	// after checking its dump. JSON null means no.
 	Shared bool `json:"shared"`
 }
 
 func (d clusterDatabase) timeout() time.Duration {
-	return min(databaseTimeout+time.Duration(d.Bytes/databaseBytesPerS)*time.Second, databaseMaxTimeout)
+	return growing(databaseTimeout, d.Bytes)
 }
 
 // An interrupted DROP leaves a database with datconnlimit -2. PostgreSQL refuses
@@ -102,21 +111,26 @@ func (d clusterDatabase) timeout() time.Duration {
 //
 // The role name in 'shared' is the one the installer creates. It is not taken
 // from the settings, which the application user can edit.
-const clusterSQL = `SELECT json_build_object(
+//
+// A restore under way makes the databases that are left out by their name. The name
+// has to fit exactly, so that nobody takes his database out of the backups with one
+// that is only like it.
+const clusterSQL = `WITH named AS (
+ SELECT d.*, d.datname <> 'database_console_vault' AND NOT o.rolsuper
+   AND (SELECT pg_has_role(r.oid, d.datdba, 'USAGE') FROM pg_roles r WHERE r.rolname = 'redgres_admin') AS shared
+ FROM pg_database d LEFT JOIN pg_roles o ON o.oid = d.datdba
+ WHERE d.datname NOT IN ('template0', 'template1') AND d.datname !~ '^redgres_restore_[0-9a-f]{8}$')
+SELECT json_build_object(
  'version', current_setting('server_version_num')::int,
  'system_identifier', (SELECT system_identifier::text FROM pg_control_system()),
  'bootstrap', (SELECT rolname FROM pg_roles WHERE oid = 10),
  'bootstrap_ident', (SELECT quote_ident(rolname) FROM pg_roles WHERE oid = 10),
  'preload', current_setting('shared_preload_libraries'),
  'cron_database', current_setting('cron.database_name', true),
- 'skipped', (SELECT json_agg(json_build_object('name', d.datname, 'interrupted', d.datconnlimit = -2) ORDER BY d.oid)
-             FROM pg_database d
-             WHERE (NOT d.datallowconn OR d.datconnlimit = -2) AND d.datname NOT IN ('template0', 'template1')),
- 'databases', (SELECT json_agg(json_build_object('name', d.datname, 'bytes', pg_database_size(d.oid),
-                'shared', d.datname <> 'database_console_vault' AND NOT o.rolsuper
-                  AND (SELECT pg_has_role(r.oid, d.datdba, 'USAGE') FROM pg_roles r WHERE r.rolname = 'redgres_admin')) ORDER BY d.oid)
-               FROM pg_database d LEFT JOIN pg_roles o ON o.oid = d.datdba
-               WHERE d.datallowconn AND d.datconnlimit <> -2 AND d.datname NOT IN ('template0', 'template1')));`
+ 'skipped', (SELECT json_agg(json_build_object('name', datname, 'oid', oid::bigint, 'interrupted', datconnlimit = -2, 'shared', shared) ORDER BY oid)
+             FROM named WHERE NOT datallowconn OR datconnlimit = -2),
+ 'databases', (SELECT json_agg(json_build_object('name', datname, 'oid', oid::bigint, 'bytes', pg_database_size(oid), 'shared', shared) ORDER BY oid)
+               FROM named WHERE datallowconn AND datconnlimit <> -2));`
 
 // rowCountSQL prints one line per user table: its name and its row count, capped
 // so that a huge table costs little. Rows of extension-owned tables are not in a
@@ -162,6 +176,12 @@ func (p *postgresSource) prepare(ctx context.Context) (space, error) {
 	if err := json.Unmarshal([]byte(raw), &p.cluster); err != nil {
 		return space{}, failuref(backup.FailurePostgresUnavailable, "read cluster details: unexpected answer")
 	}
+	if p.kept != nil {
+		kept := p.kept()
+		leftOut := func(database clusterDatabase) bool { return database.isKept(kept) }
+		p.cluster.Skipped = slices.DeleteFunc(p.cluster.Skipped, leftOut)
+		p.cluster.Databases = slices.DeleteFunc(p.cluster.Databases, leftOut)
+	}
 	major := p.cluster.Version / 10000
 	if !release.SupportedPostgreSQLMajor(major) {
 		return space{}, failuref(backup.FailureNotSupported, "PostgreSQL major %d is not supported", major)
@@ -182,6 +202,13 @@ func (p *postgresSource) prepare(ctx context.Context) (space, error) {
 	}
 	// The restore test holds one database at a time.
 	return space{set: total, scratch: 2*largest + throwawayOverhead}, nil
+}
+
+// isKept is about what a restore left beside a project. Its name alone proves nothing.
+func (d clusterDatabase) isKept(list []backupwork.Kept) bool {
+	return slices.ContainsFunc(list, func(kept backupwork.Kept) bool {
+		return kept.What == backupwork.WhatDatabase && kept.OID == d.OID && kept.Name == d.Name
+	})
 }
 
 // checkPort accepts only the port of the cluster this installer created. The
@@ -289,6 +316,7 @@ func (p *postgresSource) capture(ctx context.Context, set *backupSet, _ string) 
 		return failuref(backup.FailurePostgresBackup, "dump roles and other globals: %w", err)
 	}
 	for _, database := range p.cluster.Skipped {
+		p.nameOutside(database, "")
 		if database.Interrupted {
 			set.fail(database.Name, backup.ReasonInterruptedDrop, errors.New("a DROP DATABASE was interrupted, so it can only be dropped again"))
 		} else {
@@ -298,6 +326,7 @@ func (p *postgresSource) capture(ctx context.Context, set *backupSet, _ string) 
 	p.dumped = map[string]dumpedDatabase{}
 	var last error
 	for i, database := range p.cluster.Databases {
+		set.progress.at(backupwork.StepDatabases, i, len(p.cluster.Databases))
 		err := within(ctx, database.timeout(), func(ctx context.Context) error {
 			return p.dump(ctx, set, database, fmt.Sprintf("postgres-%04d.dump", i+1))
 		})
@@ -306,11 +335,15 @@ func (p *postgresSource) capture(ctx context.Context, set *backupSet, _ string) 
 		}
 		if err != nil {
 			last = fmt.Errorf("dump: %w", err)
+			p.nameOutside(database, "")
 			set.fail(database.Name, backup.ReasonDumpFailed, last)
 		}
 	}
 	if len(p.dumped) == 0 {
 		return failuref(backup.FailurePostgresBackup, "no database could be dumped, at last %w", last)
+	}
+	if err := p.describeRoles(ctx); err != nil {
+		return failuref(backup.FailurePostgresBackup, "read the roles for the inventory: %w", err)
 	}
 	return nil
 }
@@ -349,8 +382,19 @@ func (p *postgresSource) dump(ctx context.Context, set *backupSet, target cluste
 		return errors.Join(err, set.remove(artifact))
 	}
 	p.dumped[database] = dumpedDatabase{rowCounts: counts, timeout: target.timeout()}
-	if target.Shared {
+	p.nameOutside(target, counts)
+	// The dump is good. What goes wrong here only misses in the inventory.
+	switch {
+	case database == vaultDatabase:
+		err = p.readVault(session)
+	case target.Shared:
 		set.shared = append(set.shared, artifact.Path)
+		if err = p.describeDatabase(session, target, artifact.Path, counts); err != nil {
+			p.outside = append(p.outside, backupwork.Outside{Kind: "database", Name: database})
+		}
+	}
+	if err != nil {
+		p.logf("the inventory lacks %q: %v", database, err)
 	}
 	return nil
 }
@@ -379,7 +423,9 @@ func (p *postgresSource) restoreTest(ctx context.Context, set *backupSet, scratc
 		return errors.New("PostgreSQL globals are missing from the set")
 	}
 	var last error
-	for _, artifact := range set.artifacts(backup.ArtifactKindPostgresDatabase) {
+	databases := set.artifacts(backup.ArtifactKindPostgresDatabase)
+	for i, artifact := range databases {
+		set.progress.at(backupwork.StepTesting, i, len(databases))
 		failed, err := p.testDatabase(ctx, set, globals[0], artifact, guarded)
 		if err != nil {
 			return err
@@ -389,6 +435,7 @@ func (p *postgresSource) restoreTest(ctx context.Context, set *backupSet, scratc
 			set.reject(artifact.Name, last)
 		}
 	}
+	set.progress.at(backupwork.StepTesting, len(databases), len(databases)) // Redis follows
 	if len(set.artifacts(backup.ArtifactKindPostgresDatabase)) == 0 {
 		return fmt.Errorf("no database could be restored, at last %w", last)
 	}

@@ -19,13 +19,21 @@ Do not claim PITR or near-zero RPO unless WAL/AOF handling and restore drills pr
 
 One run:
 
-1. Takes a lock, so a second run stops at once. Removes what a crashed run left behind.
-2. Checks that PostgreSQL, Redis and enough free disk space are there: about the size of all databases plus Redis memory for the set, twice the largest database plus 512 MiB and Redis memory for the restore test in `/var/tmp`, and 256 MiB that must stay free. The PostgreSQL cluster is the one that the installer recorded in `/etc/redgres/tls-targets` (hosts installed before 1.1.6 get that file with their next update); a `REDGRES_POSTGRES_PORT` that points elsewhere stops the run.
-3. Writes every artifact into a hidden directory, with a SHA-256 checksum and size for each file. The directory is flushed to disk and renamed into place only when it is complete.
+1. Takes the lock that backups and restores share, `/var/lib/redgres-backup/private/lock`. The daily run waits up to 6 hours for a restore, one by hand 1 minute; a second backup stops at once. Then removes what a crashed run left behind.
+2. Checks that PostgreSQL, Redis and enough free disk space are there: about the size of all databases plus Redis memory for the set, twice the largest database plus 512 MiB and Redis memory for the restore test in `/var/tmp`, and 256 MiB that must stay free. The log and the console name what is needed and what is free. The PostgreSQL cluster is the one that the installer recorded in `/etc/redgres/tls-targets` (hosts installed before 1.1.6 get that file with their next update); a `REDGRES_POSTGRES_PORT` that points elsewhere stops the run.
+3. Writes every artifact into a hidden directory, with a SHA-256 checksum and size for each file, and the inventory (section 3). The directory is flushed to disk and renamed into place only when it is complete.
 4. Restores every part of the set into throwaway copies (section 4).
 5. Runs the optional off-host command (section 5), publishes `current.json` and prunes old sets (section 6).
 
 A failed or cancelled run never damages an older set and leaves no partial files. If the restore test as a whole fails, the new set stays on disk, marked as failed, for inspection, and is still copied off the host; `current.json` stays on the previous set. If only the off-host command fails, the local set is published without off-host evidence and the run still exits non-zero.
+
+**A backup by hand.** `systemctl start redgres-backup.service` makes one at once, as the timer does. **Back up now** in the console puts `/var/lib/redgres/backup.request` there, and a systemd path unit starts the same service. The job removes the request before it does anything else, and refuses one that is older than 2 minutes, is not one, or comes before the pause is over: 10 minutes after the end of the last one that the console asked for, or as long as that one took when this is more. The pause stands in a file that only root can write. A daily run that was due while such a backup was made, or while a request was refused, is not lost: when there is no good backup from then, it follows at once.
+
+`/var/lib/redgres-backup/backup.json` says what the run does and how the last one ended; the console shows it. `status.json` in the catalog answers whether the server is backed up every day. So a backup from the console that fails changes nothing there, and one that works counts like a daily one. When the daily run had to wait too long, `status.json` names it as failed with `timed_out`.
+
+`/var/lib/redgres/backup.stop` with the ID of the run ends it within a second or two, as `systemctl stop redgres-backup.service` does. The job looks at it only for its own ID.
+
+**What is left out.** Databases with a name like `redgres_restore_1a2b3c4d`, which a restore under way makes for itself, and those that a restore left beside a project, as long as `/var/lib/redgres-backup/kept.json` names them with their OID and name. They do not count as failed or missing. When that file cannot be read, everything is backed up.
 
 **One database does not stop the others.** A database that cannot be dumped or does not restore is recorded as failed, and the run goes on. The run then exits non-zero and names every such database, with the reason but without the text of PostgreSQL. The set with the good databases is copied off the host and published like any other. The status in the console and `redgres backup status` list the databases without a good backup and say when each last had one.
 
@@ -38,11 +46,11 @@ A failed or cancelled run never damages an older set and leaves no partial files
 
 Only when no database at all could be dumped or restored does the whole run count as failed, as it does when the roles, Redis or the SQLite state fail.
 
-**Time limits.** A dump waits at most 1 minute for a lock. One database may take 30 minutes plus 1 second for each 2 MiB, at most 3 hours, for its dump and the same again for its restore. A whole run ends after 12 hours. Many databases that each use up their time can therefore still fill a run; the status then names the run as `timed_out`.
+**Time limits.** A dump waits at most 1 minute for a lock. One database may take 30 minutes plus 1 second for each 2 MiB for its dump and the same again for its restore, without an upper limit: 100 GB get 14 hours. Saving, loading and copying Redis and the off-host copy get more time in the same way. A whole run ends after 12 hours, or, from about 25 GB on, after 2 hours plus 3 seconds for each 2 MiB. Many databases that each use up their time can therefore still fill a run; the status then names the run as `timed_out`. The limit of a run that may last longer than 12 hours stands as `limit_seconds` in `status.json` while it is under way.
 
 ## 3. What a set contains
 
-Sets live in `<REDGRES_BACKUP_CATALOG>/sets/<32 hex id>/`, directories 0700 and files 0600. The directory, the manifest and the dumps that Redgres checks before a DROP belong to `redgres`. Those are the dumps of databases whose owner role `redgres_admin` belongs to, so the web application can read nothing there that it cannot already read in PostgreSQL. Everything else belongs to `root`: the globals, Redis, SQLite, the credential vault, `postgres`, and databases of any other role.
+Sets live in `<REDGRES_BACKUP_CATALOG>/sets/<32 hex id>/`, directories 0700 and files 0600. The directory, the manifest, the inventory, the dumps of the databases whose owner role `redgres_admin` belongs to, Redis with its users and the SQLite state belong to `redgres`. The web application makes the download from them and checks a dump before a DROP. It can read nothing there that it cannot read from the running services as well ([ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md), point 5). Everything else belongs to `root`: the globals, the dump of the credential vault, `postgres`, databases of any other role, and dumps that did not restore. In sets from before 1.5.0, Redis and SQLite belong to `root` too.
 
 | File | Contents |
 |---|---|
@@ -52,6 +60,11 @@ Sets live in `<REDGRES_BACKUP_CATALOG>/sets/<32 hex id>/`, directories 0700 and 
 | `redis.rdb` | The RDB written by a `BGSAVE` that this run started and saw succeed |
 | `redis-users.acl` | `ACL LIST` output: Redis users with password hashes |
 | `redgres.sqlite` | Consistent SQLite control state (section 7) |
+| `inventory.json` | From 1.5.0. What another server has to know to bring this back |
+
+**The inventory** describes the databases that belong to Redgres (owner, size, encoding, locale, limits, settings, grants, default rights, extensions, row counts up to 100,000), taken in the snapshot of the dump; their roles with SCRAM verifiers; and the saved passwords of these roles and of the Redis users, as they are in the vault, encrypted, with a fingerprint of the key. It names the databases and roles that somebody made without Redgres, and the databases without a dump. `internal/backupwork` has its form and its limits. What is over a limit, such as a comment of 100 KB, is left out and named in the log, and never costs the rest.
+
+It is not an artifact in the manifest. Version 1.4 reads the set as before, also after a rollback, and removes the file together with its set. With 1020 databases, one more artifact would make the manifest too long for 1.4. So nothing checks the inventory against a checksum on this server, and nothing trusts it either.
 
 A set does **not** contain `/etc/redgres` (configuration, passwords, `secrets/legacy-vault-secret`), TLS keys, Cloudflare tokens, PostgreSQL configuration files, `template0` and `template1`, or extension packages. Without `legacy-vault-secret` the passwords in the vault, of project roles and of Redis users, cannot be read again. Keep these files separately, encrypted, and not next to the sets. The file that the page **Backups** downloads holds the vault key too, and is locked with a password for that reason ([ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md)).
 
@@ -99,7 +112,7 @@ The sandbox protects the test only. Section 8 restores into the real cluster; re
 
 ## 5. Off-host copy
 
-Redgres has no built-in destination. Set `REDGRES_BACKUP_OFFHOST_COMMAND` to the absolute path of your own executable. It runs as root after the restore test, with the set directory as its only argument, for at most six hours. A set that failed its test is copied as well, because it may be all that is left if this server is lost; its manifest says `failed`. Exit status 0 means that the copy is complete, and only then does the manifest say so. Copying to another disk of the same server is not an off-host copy, and Redgres cannot tell the difference. Somebody who already controls the `redgres` account can also swap the directory while your command reads it, so treat a copy made after a break-in as untrusted.
+Redgres has no built-in destination. Set `REDGRES_BACKUP_OFFHOST_COMMAND` to the absolute path of your own executable. It runs as root after the restore test, with the set directory as its only argument, for at most six hours, plus 1 second for each 2 MiB. A set that failed its test is copied as well, because it may be all that is left if this server is lost; its manifest says `failed`. Exit status 0 means that the copy is complete, and only then does the manifest say so. Copying to another disk of the same server is not an off-host copy, and Redgres cannot tell the difference. Somebody who already controls the `redgres` account can also swap the directory while your command reads it, so treat a copy made after a break-in as untrusted.
 
 The file must be in `/etc/redgres-offhost`, a regular file owned by `root` with mode `0700`, below directories that only root can write. Its output is discarded because it may contain credentials; let it write its own log if you need one. The unit hides `/home` and `/root`, makes everything except `/var/lib/redgres` read-only, and gives the run its own empty `/tmp` and `/var/tmp`, which are deleted afterwards. So the command has to send the set over the network; it cannot copy it to a mounted disk.
 
@@ -131,11 +144,12 @@ Then set `REDGRES_BACKUP_OFFHOST_COMMAND=/etc/redgres-offhost/copy` in `/etc/red
 
 ## 6. Storage and retention
 
-- The newest `REDGRES_BACKUP_KEEP` sets are kept (default 7). The current set and the newest set that passed its restore test are always kept as well.
-- For every database that still exists, the newest set with a good dump of it is kept too, however long the database has failed since. When there is none, the newest set with any dump of it is kept. Several failing databases can keep several old sets. Drop the database, or make its backup work again, and the next run removes them.
+- Kept are the newest set of each of the last `REDGRES_BACKUP_KEEP` days (default 7) and the two newest of all, so that several backups by hand on one day do not push out the days before. Days are those of the server's time zone. A day without a backup does not count: a server that was off for a week, or whose timer runs once a week, keeps what it has. The current set and the newest set that passed its restore test are always kept as well.
+- For every database that still exists, the newest set with a good dump of it is kept too, however long the database has failed since. When there is none, the newest set with any dump of it is kept. Several failing databases can keep several old sets. Make its backup work again, and the next run removes them.
+- For a database that does not exist any more, that same set is kept until it is 30 days old.
 - A set dated in the future, written while the clock was wrong, counts as the oldest.
 - Only directories below `sets/` with a 32-hex name and a readable manifest of their own are pruned. Anything else is left alone. Symlinks are never followed.
-- Plan disk space for `REDGRES_BACKUP_KEEP` + 1 sets, plus one for each database that keeps failing, plus the restore test in `/var/tmp`.
+- Plan disk space for `REDGRES_BACKUP_KEEP` + 2 sets, plus one for each database that keeps failing or was deleted in the last 30 days, plus the restore test in `/var/tmp`.
 - The catalog directory must belong to `redgres` with mode 0700. The run creates it when missing and refuses it otherwise.
 - A full `uninstall.sh` removes `/var/lib/redgres` including all sets. Copy them away first.
 

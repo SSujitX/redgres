@@ -14,7 +14,12 @@ UMask=0077
 # names from it. Do not add EnvironmentFile: the redgres user can write there.
 Environment=REDGRES_ENVIRONMENT=production
 ExecStart=/opt/redgres/current/redgres backup run
-TimeoutStartSec=13h
+# What the console and the next run read about this one. What only root may read is
+# in a folder of its own in there, which the job makes.
+StateDirectory=redgres-backup
+StateDirectoryMode=0755
+# The command has limits of its own, which grow with the databases.
+TimeoutStartSec=infinity
 TimeoutStopSec=2min
 
 Nice=10

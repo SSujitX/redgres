@@ -1,6 +1,7 @@
 package backupops
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -9,7 +10,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"sort"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -36,6 +38,9 @@ func ApplyRetention(ctx context.Context, stagingRoot string, keep int, protectNa
 	if stagingRoot == "" || !filepath.IsAbs(stagingRoot) {
 		return nil, errors.New("apply retention: staging root must be an absolute path")
 	}
+	if keep < 1 {
+		return nil, errors.New("apply retention: keep must be at least 1")
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -45,19 +50,6 @@ func ApplyRetention(ctx context.Context, stagingRoot string, keep int, protectNa
 		return nil, err
 	}
 	defer root.Close()
-	verify := func() error { return verifyRetentionRootIdentity(stagingRoot, identity, root) }
-	return pruneIn(ctx, root, verify, keep, map[string]bool{protectName: true}, func(name string, info fs.FileInfo) (time.Time, bool) {
-		return info.ModTime(), snapshotOperationName.MatchString(name)
-	})
-}
-
-// pruneIn is the shared retention pass below a pinned directory. owned decides
-// from a name and its Lstat result whether the entry belongs to the producer,
-// and its age. verify, when set, runs before every removal.
-func pruneIn(ctx context.Context, root *os.Root, verify func() error, keep int, protected map[string]bool, owned func(string, fs.FileInfo) (time.Time, bool)) (removed []string, err error) {
-	if keep < 1 {
-		return nil, errors.New("apply retention: keep must be at least 1")
-	}
 	dir, err := root.Open(".")
 	if err != nil {
 		return nil, fmt.Errorf("apply retention: open staging root: %w", err)
@@ -68,16 +60,16 @@ func pruneIn(ctx context.Context, root *os.Root, verify func() error, keep int, 
 		return nil, fmt.Errorf("apply retention: read staging root: %w", errors.Join(readErr, closeErr))
 	}
 
-	type candidate struct {
-		name string
-		mod  time.Time
-	}
-	var snapshots []candidate
+	modified := map[string]time.Time{}
+	var names []string
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		name := entry.Name()
+		if !snapshotOperationName.MatchString(name) {
+			continue
+		}
 		info, err := root.Lstat(name)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
@@ -85,51 +77,48 @@ func pruneIn(ctx context.Context, root *os.Root, verify func() error, keep int, 
 		if err != nil {
 			return nil, fmt.Errorf("apply retention: inspect %q: %w", name, err)
 		}
-		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-			// Not a real producer directory: never follow symlinks, never touch.
-			continue
-		}
-		if mod, ok := owned(name, info); ok {
-			snapshots = append(snapshots, candidate{name: name, mod: mod})
+		if info.IsDir() { // never a link
+			modified[name] = info.ModTime()
+			names = append(names, name)
 		}
 	}
-	if len(snapshots) <= keep {
+	if len(names) <= keep {
 		return nil, nil
 	}
-
-	// Newest first; deterministic tiebreak so equal mtimes sort stably.
-	sort.Slice(snapshots, func(i, j int) bool {
-		if !snapshots[i].mod.Equal(snapshots[j].mod) {
-			return snapshots[i].mod.After(snapshots[j].mod)
-		}
-		return snapshots[i].name < snapshots[j].name
+	slices.SortFunc(names, func(a, b string) int { // newest first
+		return cmp.Or(modified[b].Compare(modified[a]), strings.Compare(a, b))
 	})
+	old := slices.DeleteFunc(names[keep:], func(name string) bool { return name == protectName })
+	verify := func() error { return verifyRetentionRootIdentity(stagingRoot, identity, root) }
+	return removeDirs(ctx, root, verify, old)
+}
 
-	for _, snapshot := range snapshots[keep:] {
+// removeDirs removes real directories below a pinned one. verify, when set, runs before
+// every removal. One that is gone already is not a failure: somebody else deleted it.
+func removeDirs(ctx context.Context, root *os.Root, verify func() error, names []string) (removed []string, err error) {
+	for _, name := range names {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return removed, err
 		}
-		if protected[snapshot.name] {
-			continue
-		}
-		// Re-verify the pinned root identity and the candidate's real-directory
-		// identity immediately before removal, all through the pinned handle.
 		if verify != nil {
 			if err := verify(); err != nil {
-				return nil, err
+				return removed, err
 			}
 		}
-		info, err := root.Lstat(snapshot.name)
+		info, err := root.Lstat(name)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
 		if err != nil {
-			return nil, fmt.Errorf("apply retention: inspect %q: %w", snapshot.name, err)
+			return removed, fmt.Errorf("apply retention: inspect %q: %w", name, err)
 		}
-		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-			return nil, fmt.Errorf("apply retention: %q is no longer a real directory", snapshot.name)
+		if !info.IsDir() { // also a link in its place
+			return removed, fmt.Errorf("apply retention: %q is not a real directory", name)
 		}
-		if err := root.RemoveAll(snapshot.name); err != nil {
-			return nil, fmt.Errorf("apply retention: remove %q: %w", snapshot.name, err)
+		if err := root.RemoveAll(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return removed, fmt.Errorf("apply retention: remove %q: %w", name, err)
 		}
-		removed = append(removed, snapshot.name)
+		removed = append(removed, name)
 	}
 	return removed, nil
 }

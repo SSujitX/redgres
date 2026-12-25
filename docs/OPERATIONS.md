@@ -45,6 +45,7 @@ Full-stack hosts back up once a day (`redgres-backup.timer`). What a set holds, 
 /opt/redgres/current/redgres backup status          # last run, set, restore test, off-host copy, databases without a good backup
 systemctl list-timers redgres-backup.timer          # next run
 systemctl start redgres-backup.service              # run now; waits and fails when the backup fails
+cat /var/lib/redgres-backup/backup.json             # what it does right now, or how it ended
 journalctl -u redgres-backup.service --no-pager     # steps and the reason for a failure
 systemctl stop redgres-backup.service               # cancel; earlier sets stay as they are
 ```
@@ -54,14 +55,14 @@ The settings are `REDGRES_BACKUP_*` in `/etc/redgres/redgres.env` ([CONFIGURATIO
 | Failure code | Meaning and first step |
 |---|---|
 | `not_supported` | PostgreSQL or the `redgres-redis` container is not on this host, or `REDGRES_POSTGRES_PORT` is not the port of the installed cluster. The log says which. Back up a remote service there. |
-| `disk_full` | Too little space for the set or the restore test. The log names the place and the amount. Free space or lower `REDGRES_BACKUP_KEEP`. A restore test that would fill the disk is stopped; the set is then marked as failed. |
+| `disk_full` | Too little space for the set or the restore test. The log names the place and the amount. Free space or lower `REDGRES_BACKUP_KEEP`; the two newest backups always stay. A restore test that would fill the disk is stopped; the set is then marked as failed. |
 | `postgres_unavailable`, `redis_unavailable` | The service did not answer. Check it, then run again. |
 | `postgres_backup_failed`, `redis_backup_failed`, `sqlite_backup_failed` | A tool failed; the log names the step and database. Tool messages are withheld because they can quote data. Run the same tool by hand as `postgres` to see them. `postgres_backup_failed` with names under **WITHOUT A GOOD BACKUP** in `redgres backup status` concerns only these databases; all others are in the new set. Accepts no connections: `ALTER DATABASE … ALLOW_CONNECTIONS true`. An interrupted `DROP DATABASE`: drop it again. A failed dump: look for a session that holds a lock on a table for long, and for a database with many thousands of tables, which needs a larger `max_locks_per_transaction`. |
 | `storage_failed` | The catalog directory is missing rights or has the wrong owner. It must belong to `redgres` with mode 0700. |
 | `restore_test_failed` | A part of the new set could not be restored. When `redgres backup status` names databases, only those failed: the set is current and good for all others, and their last good dump stays on this server. Without names the whole test failed: the set is kept and marked as failed, `current.json` still names the previous set, and the new one is not to be trusted until the reason is known. A common reason is a function in a `CHECK` or an index that names a table without its schema: a restore sets an empty `search_path`. Give the function its own with `ALTER FUNCTION … SET search_path`. If the log says that the OS user `redgres-restore` does not exist, install the backup units again. If it says that memory is short, Redis needs as much free memory as it uses. |
 | `off_host_failed` | The local set is good, the copy is not proven. The command must be in `/etc/redgres-offhost`. Check the command and its own log. |
 | `retention_failed` | The set is good, old sets could not be removed. Watch disk space. |
-| `cancelled`, `timed_out`, `interrupted` | The run was stopped, reached its limit, or ended with the host. Run again. |
+| `cancelled`, `timed_out`, `interrupted` | The run was stopped, reached its limit or waited six hours for a restore, or ended with the host. Run again. |
 
 ## Disk space
 
@@ -72,7 +73,7 @@ The settings are `REDGRES_BACKUP_*` in `/etc/redgres/redgres.env` ([CONFIGURATIO
 | Logs of PostgreSQL and PgBouncer | `/var/log/postgresql` | a quarter of that limit | same setting |
 | Logs of the containers | Docker, `docker logs redgres-redis` | 30 MB for each container | not adjustable |
 | Audit log | `/var/lib/redgres/redgres.db` | 365 days, at most 100,000 events | console, **Settings**: 30 to 365 days |
-| Backups | `/var/lib/redgres/backups` | the newest `REDGRES_BACKUP_KEEP` sets | `/etc/redgres/redgres.env` |
+| Backups | `/var/lib/redgres/backups` | the newest set of each of the last `REDGRES_BACKUP_KEEP` days | `/etc/redgres/redgres.env` |
 | Releases | `/opt/redgres/releases` | the running one and two before it | not adjustable |
 
 `redgres-logs-tidy.timer` shortens the logs every hour, oldest entries first, and a new limit works at once. Between two runs they can be larger. While `logrotate` works, the files are left for the next run.

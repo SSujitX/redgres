@@ -296,7 +296,7 @@ Every key is always present. Times are RFC 3339 UTC with optional fractional sec
 | Field | Meaning |
 |---|---|
 | `configured` | `REDGRES_BACKUP_CATALOG` is set. When `false`, every object below is `null` and all three `off_host` fields are `false`, `false`, `null`. |
-| `last_run` | `null` until the first run starts. The most recent run, successful or not. |
+| `last_run` | `null` until the first run starts. The most recent daily run, successful or not, or a later one that the console asked for and that succeeded. |
 | `last_run.outcome` | `running`, `succeeded`, or `failed`. |
 | `last_run.finished_at` | `null` while `running`, and for a run that was cut off (`interrupted`). |
 | `last_run.failure_code` | One of the codes below when `outcome` is `failed`, otherwise `null`. |
@@ -327,7 +327,7 @@ Every key is always present. Times are RFC 3339 UTC with optional fractional sec
 | `off_host_failed` | The set is good locally, but the off-host command failed or was refused |
 | `retention_failed` | The backup succeeded, but old sets could not be removed |
 | `cancelled` | The run was stopped |
-| `timed_out` | A step took longer than its limit |
+| `timed_out` | A step took longer than its limit, or the daily run waited too long for a restore |
 | `interrupted` | The run never finished, for example after a power loss |
 
 An unreadable or invalid status file is `503` `dependency_unavailable`, copy **Backup status is unavailable**.
