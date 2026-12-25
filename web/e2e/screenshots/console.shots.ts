@@ -11,6 +11,8 @@ const phone = { width: 390, height: 844 };
 
 type Picture = {
   name: string;
+  /** The website has no place for it. */
+  readmeOnly?: true;
   open: (page: Page) => Promise<void>;
 };
 
@@ -69,6 +71,7 @@ const pictures: Picture[] = [
   },
   {
     name: "restore",
+    readmeOnly: true,
     open: async (page) => {
       await page.goto("/backups");
       await page.locator(".backup-list > li").first().getByRole("button", { name: /^Restore/ }).click();
@@ -157,7 +160,10 @@ async function toWebp(page: Page, png: Buffer, quality: number): Promise<Buffer>
 
 for (const theme of themes) {
   for (const size of [desktop, phone]) {
-    for (const { name, open } of pictures) {
+    for (const { name, readmeOnly, open } of pictures) {
+      if (readmeOnly && size === phone) {
+        continue;
+      }
       const file = `${size === phone ? "phone-" : ""}${name}-${theme}`;
       test(file, async ({ browser, baseURL }) => {
         const context = await browser.newContext({
@@ -190,7 +196,9 @@ for (const theme of themes) {
           webp = await toWebp(encoder, png, quality);
         }
         expect(webp.length, "bytes of the picture").toBeLessThanOrEqual(mostBytes);
-        write(`site/assets/screens/${file}.webp`, webp);
+        if (!readmeOnly) {
+          write(`site/assets/screens/${file}.webp`, webp);
+        }
         // The README shows the desktop only.
         if (size === desktop) {
           write(`docs/images/${file}.webp`, webp);

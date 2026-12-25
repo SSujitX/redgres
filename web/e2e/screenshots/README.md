@@ -9,7 +9,7 @@ npm run screenshots
 This builds the console, opens each page in light and dark, on a desktop and on a phone, and writes:
 
 - `site/assets/screens/*.webp`: the pictures of the website
-- `docs/images/*.webp`: those of the README
+- `docs/images/*.webp`: those of the README, among them `restore`, which the website does not show
 - `site/assets/og.png`: the preview of a link to the website, made from `preview.html` and the overview
 
 It stops when the console asks for something that `data.ts` does not answer, or when a picture stays larger than 250 KB. One picture only: `npm run screenshots -- -g overview`. Look at the pictures before you commit them.

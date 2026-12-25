@@ -34,7 +34,7 @@ const session = {
   ],
   tool_links: { pgadmin: "https://pgadmin.example.com", redisinsight: "https://redisinsight.example.com" },
   expert_tools: { pgadmin_login: true },
-  version: "1.3.0",
+  version: "1.4.0",
   system: "debian",
   request_id: requestId,
 };
@@ -448,7 +448,7 @@ const shortShellText = [
   `${prompt}systemctl is-active redgres`,
   "active",
   `${prompt}ls /opt/redgres/releases`,
-  "1.2.3  1.3.0",
+  "1.3.0  1.4.0",
   `${prompt}date`,
   "Thu Dec 24 10:42:08 UTC 2026",
   prompt,
@@ -491,7 +491,7 @@ const apiKeys = {
 
 /* ------------------------------------------------------------- Answers */
 
-const care = { available: true, state: { ...waitingState, release: { installed: "1.3.0", latest: "1.3.0", newer: false } }, run: null, request_id: requestId };
+const care = { available: true, state: { ...waitingState, release: { installed: "1.4.0", latest: "1.4.0", newer: false } }, run: null, request_id: requestId };
 
 /** The last one that fits answers. What is not listed here is refused, so that a new question of the console is noticed. */
 const answers: [RegExp, unknown][] = [
