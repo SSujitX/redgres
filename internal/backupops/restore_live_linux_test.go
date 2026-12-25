@@ -392,7 +392,10 @@ func (h *liveHost) nothingLeft() {
 // console asks PgBouncer for rows in which a column has a value.
 func (h *liveHost) console(command, column, value, want string) (found []string) {
 	h.t.Helper()
-	pool := &bouncer{as: h.postgres, socket: postgresSocketDir}
+	pool, err := findBouncer(clusterRecord, hostsystem.Read(""))
+	if err != nil {
+		h.t.Fatal(err)
+	}
 	rows, err := pool.console(context.Background(), command)
 	if err != nil {
 		h.t.Fatal(err)
@@ -670,6 +673,8 @@ func TestLiveRestoreBringsADeletedDatabaseBack(t *testing.T) {
 	wantRun(t, h.do(restoreOf(id, "shop", backupwork.Back)), backupwork.FailedName)
 	drop(true)
 	wantRun(t, h.do(restoreOf(id, "shop", backupwork.Beside)), backupwork.FailedMissing)
+	fromFile := restoreOf(h.open(id), "shop", backupwork.Back)
+	wantRun(t, h.do(fromFile), backupwork.FailedMissing) // it is not in the catalog
 	wantRun(t, h.do(restoreOf(old, "shop", backupwork.Back)), backupwork.FailedUnsupported)
 
 	role := `SELECT rolcanlogin, rolinherit, rolconnlimit, rolsuper, rolcreatedb, rolcreaterole, shobj_description(oid, 'pg_authid'), pg_has_role('app_shop', 'shop_reporting', 'MEMBER'),
@@ -695,6 +700,16 @@ func TestLiveRestoreBringsADeletedDatabaseBack(t *testing.T) {
 	}
 	if password() != "shop-pass" {
 		t.Error("the saved password is another one")
+	}
+
+	// The same from a file that was opened here. It can come from another server, so it
+	// makes nobody a member of a role that is there already.
+	drop(true)
+	fromFile.ID, fromFile.At, fromFile.Opened = randomID(), time.Now().UTC(), true
+	run = h.do(fromFile)
+	wantRun(t, run, "")
+	if password() != "shop-pass" || !slices.Equal(run.LeftOut, []backupwork.Left{{Kind: "MEMBERSHIP", Name: "shop_reporting"}}) || h.app1("shop", `SELECT i FROM t`) != "7" {
+		t.Errorf("from a file the run says %+v", run)
 	}
 
 	// The role still exists: it is used as it is, with the password that it has by now.
@@ -741,6 +756,43 @@ func TestLiveRestoreBringsADeletedDatabaseBack(t *testing.T) {
 	if run.Detail != "public.t" || h.sql("postgres", `SELECT count(*) FROM pg_roles WHERE rolname = 'app_shop'`)+h.sql(vaultDatabase, `SELECT count(*) FROM public.project_credentials WHERE role_name = 'app_shop'`) != "00" {
 		t.Errorf("%q, and the role or its password is still there", run.Detail)
 	}
+}
+
+// open puts a backup where the console puts one that came from a file, and gives it
+// another number.
+func (h *liveHost) open(id string) string {
+	h.t.Helper()
+	must := func(err error) {
+		h.t.Helper()
+		if err != nil {
+			h.t.Fatal(err)
+		}
+	}
+	from := filepath.Join(liveCatalog, setsName, id)
+	manifest, err := backup.ParseManifest(from, manifestName)
+	must(err)
+	c := backupwork.Contents{Kind: backupwork.ContentsKind, Version: 1, Backup: randomID(), MadeAt: manifest.CompletedAt, Tested: "passed"}
+	to := filepath.Join(backupwork.OpenedDir, c.Backup)
+	must(os.MkdirAll(to, 0o700))
+	copied := func(name string) {
+		raw, err := os.ReadFile(filepath.Join(from, name))
+		must(err)
+		must(os.WriteFile(filepath.Join(to, name), raw, 0o600))
+	}
+	copied(backupwork.InventoryName)
+	for _, a := range manifest.Artifacts {
+		if a.Kind == backup.ArtifactKindPostgresDatabase && a.Name == "shop" {
+			copied(a.Path)
+			c.Files = append(c.Files, backupwork.File{Name: a.Path, Bytes: a.SizeBytes, SHA256: a.SHA256, Database: a.Name, Verified: true})
+		}
+	}
+	raw, err := json.Marshal(c)
+	must(err)
+	must(os.WriteFile(filepath.Join(to, backupwork.ContentsName), raw, 0o600))
+	must(filepath.WalkDir(backupwork.OpenedDir, func(path string, _ fs.DirEntry, err error) error {
+		return errors.Join(err, os.Chown(path, h.app.uid, h.app.gid))
+	}))
+	return c.Backup
 }
 
 // edit changes what the inventory of a backup says, above all about a database.
