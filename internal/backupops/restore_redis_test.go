@@ -1,11 +1,13 @@
 package backupops
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/SSujitX/redgres/internal/backupwork"
 	"github.com/SSujitX/redgres/internal/redisadmin"
@@ -237,5 +239,35 @@ func TestAFullRedisFitsWhereItWas(t *testing.T) {
 	}
 	if err := holds(map[string]string{"used_memory": "5"}); err == nil {
 		t.Error("nothing is known about the limit")
+	}
+}
+
+func TestADownloadIsTriedThreeTimes(t *testing.T) {
+	hiccup, full := errors.New("error from registry: unknown error"), errors.New("write /var/lib/x: No space left on device")
+	for name, c := range map[string]struct {
+		says  []error // of each try; the last one counts for all that follow
+		tries int
+		want  error
+	}{
+		"at once":            {[]error{nil}, 1, nil},
+		"the third works":    {[]error{hiccup, hiccup, nil}, 3, nil},
+		"none works":         {[]error{hiccup}, 3, hiccup},
+		"the disk is full":   {[]error{full}, 1, full},
+		"full after a fault": {[]error{hiccup, full}, 2, full},
+	} {
+		tries := 0
+		err := threeTries(t.Context(), time.Microsecond, func() error {
+			tries++
+			return c.says[min(tries, len(c.says))-1]
+		})
+		if err != c.want || tries != c.tries {
+			t.Errorf("%s: %v after %d tries", name, err, tries)
+		}
+	}
+	// Somebody who stops it does not wait for the break.
+	ctx, cancel := context.WithCancel(t.Context())
+	tries, began := 0, time.Now()
+	if err := threeTries(ctx, time.Hour, func() error { tries++; cancel(); return hiccup }); err != hiccup || tries != 1 || time.Since(began) > time.Minute {
+		t.Errorf("stopped: %v after %d tries", err, tries)
 	}
 }

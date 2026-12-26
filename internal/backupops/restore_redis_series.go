@@ -267,10 +267,29 @@ func pullImage(ctx context.Context, image string) error {
 	if _, err := docker(ctx, nil, "image", "inspect", image); err == nil {
 		return nil
 	}
-	if err := dockerDo(ctx, "pull", "--quiet", image); err != nil {
+	if err := threeTries(ctx, 5*time.Second, func() error { return dockerDo(ctx, "pull", "--quiet", image) }); err != nil {
 		return failedf(backupwork.FailedRedis, "download Redis %s: %w", release.RedisImageVersion(image), err)
 	}
 	return nil
+}
+
+// useless is what Docker says when another try soon after cannot help.
+var useless = regexp.MustCompile(`(?i)no space left on device|toomanyrequests`)
+
+// threeTries is for a download, because a registry fails now and then. What one try has
+// loaded, Docker keeps for the next one. The second break is twice as long as the first.
+func threeTries(ctx context.Context, pause time.Duration, do func() error) error {
+	for try := 1; ; try++ {
+		err := do()
+		if err == nil || try == 3 || useless.MatchString(err.Error()) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(time.Duration(try) * pause):
+		}
+	}
 }
 
 // dockerDo is for what sees no data, so the error may say what Docker said.

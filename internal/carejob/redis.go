@@ -32,7 +32,7 @@ const redisRoom = 240 << 20
 
 // registryText is what Docker says when Docker Hub cannot be reached, is too slow or lets
 // this server load no more for now.
-var registryText = regexp.MustCompile(`(?i)https://[a-z0-9.-]*docker\.(?:io|com)|dial tcp|toomanyrequests|unexpected EOF`)
+var registryText = regexp.MustCompile(`(?i)https://[a-z0-9.-]*docker\.(?:io|com)|dial tcp|read tcp|i/o timeout|error from registry|unexpected HTTP status|toomanyrequests|unexpected EOF`)
 
 // updates is what the package manager offers, and in front of it the patch of Redis: a
 // list that is too long is cut at its end. With refresh it asks the package servers first.
