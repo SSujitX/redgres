@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -121,6 +122,24 @@ func setupListener(cfg config.Config, handler http.Handler) (*bootstrap.Listener
 	return listener, nil
 }
 
+// repairTime is far more than the check needs, and less than an upgrade waits for the start.
+const repairTime = 10 * time.Second
+
+// repairRecords mends what a version up to 1.3.0 can have left. Other damage stops nothing
+// here: the console is where the owner finds a backup.
+func repairRecords(db *sql.DB, log *slog.Logger) {
+	ctx, cancel := context.WithTimeout(context.Background(), repairTime)
+	defer cancel()
+	repaired, err := database.RepairIndexes(ctx, db)
+	if ctx.Err() != nil {
+		log.Warn("the check of the records of Redgres took too long and was left out")
+	} else if err != nil {
+		log.Error("the records of Redgres are damaged, and backups of them can fail", "error", err)
+	} else if repaired {
+		log.Warn("the indexes of the records of Redgres were wrong and are built again")
+	}
+}
+
 func run(args []string) error {
 	cfg, err := config.Load(args)
 	if err != nil {
@@ -138,6 +157,7 @@ func run(args []string) error {
 		return err
 	}
 	defer db.Close()
+	repairRecords(db, log)
 	if err := database.Migrate(db, migrations.FS); err != nil {
 		return err
 	}
