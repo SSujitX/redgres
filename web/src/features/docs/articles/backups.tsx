@@ -522,9 +522,12 @@ export function MoveServer() {
       </p>
       <H2>If the file is refused</H2>
       <p>
-        Sometimes the file needs an empty server with another PostgreSQL. If nobody uses the new server yet, remove Redgres
-        there and install it with that version. If somebody does, take another server, because removing Redgres deletes all
-        databases on it.
+        Sometimes the file needs an empty server with another PostgreSQL. If nobody uses the new server yet, delete
+        everything there as{" "}
+        <DocLink to="updates" at="Remove Redgres">
+          Remove Redgres
+        </DocLink>{" "}
+        says, and install that version. If somebody uses it, take another server, because all databases on it would be lost.
       </p>
       <Terms>
         <Term name="This server is in use">
@@ -536,8 +539,12 @@ export function MoveServer() {
           too.
         </Term>
         <Term name="A database needs an extension">
-          The screen shows the command that installs it. If it shows none, there is no package for this PostgreSQL, and
-          the database needs a server with the version of the old one. The other databases do not wait for it.
+          The screen shows the command that installs it. If it shows none, look for the package yourself:{" "}
+          <DocLink to="restore-by-hand" at="Restore one database">
+            Find the package of an extension
+          </DocLink>
+          . If there is none for this PostgreSQL, the database needs a server with the version of the old one. The other
+          databases do not wait for it.
         </Term>
       </Terms>
       <H2>If a database has the old strings</H2>
@@ -551,6 +558,7 @@ export function MoveServer() {
       </ol>
       <Cmd id="strings-on" />
       <Cmd id="pgbouncer-restart" />
+      <p>If you installed Redgres without PgBouncer, leave its restart out, and use port 5432 in the next step.</p>
       <ol start={2}>
         <li>Look at it the way your application connects. It has to say on:</li>
       </ol>
@@ -565,14 +573,16 @@ export function MoveServer() {
           PgBouncer.
         </li>
         <li>
+          Stop your application again. What it writes from now on would stay on the old server.
+        </li>
+        <li>
           Choose <Ui>Back up now</Ui> there, download the new backup and restore it. If the other databases are on the new
           server already, open the file there under <Ui>Backups</Ui> and restore only this one.
         </li>
       </ol>
       <p>
-        If the old server is gone, you need an empty server with PostgreSQL 18. Restore the file there, then follow these
-        steps on it. If nobody uses the new server yet, remove Redgres there and install it with 18. Otherwise take another
-        one.
+        If the old server is gone, restore the file on an empty server with PostgreSQL 18. There everything comes back as it
+        was, and you can stay with it. Follow these steps on it only if the database has to move to 19 one day.
       </p>
     </>
   );
@@ -682,6 +692,12 @@ export function RestoreByHand() {
       </p>
       <Cmd id="restore-name" />
       <Cmd id="restore-extensions" />
+      <p>
+        If one is missing, find its package and install it. If there is none for your PostgreSQL, the database needs a server
+        with the version that the backup comes from.
+      </p>
+      <Cmd id="extension-package" />
+      <p>Now restore:</p>
       <Cmd id="restore-move-aside" />
       <Cmd id="restore-database" />
       <p>If it says that a role does not exist, the user was deleted as well. Bring it back, then restore again:</p>
@@ -689,14 +705,17 @@ export function RestoreByHand() {
       <Cmd id="restore-role-opened" />
       <p>
         If it says <code>unrecognized configuration parameter</code>, this PostgreSQL does not have a setting of the
-        database any more. Take the setting away where the backup comes from, with <code>ALTER DATABASE … RESET</code>, and
-        make a new backup there. Name its folder and file as above.
+        database any more. The error shows the command that failed. Run the same one where the backup comes from, with{" "}
+        <code>RESET</code> instead of <code>SET</code> and without the value. Then make a new backup there, and name its
+        folder and file as above.
       </p>
       <p>
-        After this error, and after any other in the middle, delete the half-restored database before you restore again. If
-        it says at once that the database <code>already exists</code>, put that one aside instead.
+        After any error, delete the half-restored database before you restore again. Otherwise the next try says that it{" "}
+        <code>already exists</code>.
       </p>
       <Cmd id="restore-half" />
+      <p>If you cannot go on, this brings back what you had:</p>
+      <Cmd id="restore-put-back" />
       <p>
         Start your application and look at the data. Only when everything is right, delete the old copy. If the project had
         been deleted in Redgres, its saved password is gone too: choose <Ui>Rotate</Ui> on the database.
@@ -714,7 +733,8 @@ export function RestoreByHand() {
       <ul>
         <li>
           Install TimescaleDB first, in the version that the backup was made with. <code>inventory.json</code> in the folder
-          of the backup names it.
+          of the backup names it. If there is no package for your PostgreSQL, take a server with the version that the backup
+          comes from.
         </li>
         <li>Make the user of the project the owner of the new database.</li>
         <li>

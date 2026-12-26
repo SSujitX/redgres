@@ -228,9 +228,13 @@ cd /
 
 # Skip this block if the database no longer exists.
 sql -v db="$DB" <<'SQL'
+SELECT o AS old, EXISTS (SELECT FROM pg_database WHERE datname = o) AS taken FROM (SELECT (:'db' || '_before_restore')::name AS o) \gset
+\if :taken
+  \echo :old 'is there already, so nothing was changed'
+  \q
+\endif
 ALTER DATABASE :"db" ALLOW_CONNECTIONS false;
 SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = :'db';
-SELECT :'db' || '_before_restore' AS old \gset
 ALTER DATABASE :"db" RENAME TO :"old";
 SQL
 
