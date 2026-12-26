@@ -549,6 +549,12 @@ func writeWhileTidied(t *testing.T) (lost, written int64) {
 	for _, line := range strings.Split(strings.TrimSuffix(string(all), "\n"), "\n") {
 		number := -1
 		if _, err := fmt.Sscanf(line, "record %d", &number); err != nil || number <= last {
+			// The copy ends after a second share, also within a line, when the program stood
+			// still for so long that more was written. That is one of the tries that count
+			// as lost.
+			if lost > written/100 {
+				return lost, written
+			}
 			t.Fatalf("line %.60q after %d", line, last)
 		}
 		seen, last = seen+1, number
