@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The release of this commit, and the same with a higher number for the update.
+  # The next release from this commit, and the same with a higher number for the update.
   package:
     runs-on: ubuntu-24.04
     steps:
@@ -34,7 +34,10 @@ jobs:
       - name: build both releases
         run: |
           mkdir releases
-          for version in "$(cat VERSION)" "$(awk -F. '{ print $1 "." $2 "." $3 + 1 }' VERSION)"; do
+          # Not the number of VERSION itself: that one is published already, and an installer
+          # knows which versions of PostgreSQL and Redis it takes.
+          for next in 1 2; do
+            version="$(awk -F. -v next_="$next" '{ print $1 "." $2 "." $3 + next_ }' VERSION)"
             bash deploy/build-release.sh "$version"
             mv dist/release/redgres_*.tar.gz releases/
             cat dist/release/SHA256SUMS >>releases/SHA256SUMS
