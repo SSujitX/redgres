@@ -499,7 +499,20 @@ func arch() string {
 // when nobody knows it.
 func Zone() string {
 	r := reader{root: "/"}
-	return strings.TrimPrefix(strings.TrimSpace(r.timezone()), "Etc/")
+	return zoneName(strings.TrimSpace(r.timezone()))
+}
+
+// zoneName leaves out Etc/GMT+3 and its like, which are three hours behind UTC and not
+// ahead of it, as everybody reads them.
+func zoneName(zone string) string {
+	switch zone {
+	case "Etc/UTC", "Etc/UCT", "Etc/Universal", "Etc/Zulu":
+		return "UTC"
+	}
+	if strings.HasPrefix(zone, "Etc/") {
+		return ""
+	}
+	return zone
 }
 
 // Location is the time zone of this server as it is now. A process that runs for months

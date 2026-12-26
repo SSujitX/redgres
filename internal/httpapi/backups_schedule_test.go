@@ -180,6 +180,9 @@ func TestBackupsThatAreLate(t *testing.T) {
 		t.Fatal(err)
 	}
 	late("the timer is gone", true)
+	if got := f.list(); got.Schedule != nil || got.Problem != "" {
+		t.Errorf("without the timer: %+v, problem %q", got.Schedule, got.Problem)
+	}
 
 	if rec := f.choose(`"enabled":false,` + everyDay + `,"time":"02:30","keep_days":7`); rec.Code != http.StatusOK {
 		t.Fatalf("%d %s", rec.Code, rec.Body)

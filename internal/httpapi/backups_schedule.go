@@ -50,7 +50,12 @@ func (s *Server) backupsStopped() bool {
 	return setUp == nil && errors.Is(on, fs.ErrNotExist)
 }
 
+// scheduleOf is nil when the timer is missing: the installer takes it away when it cannot
+// be started, and then nothing on this server begins a backup by itself.
 func (s *Server) scheduleOf(schedule backupwork.Schedule, now time.Time) *scheduleBody {
+	if _, err := os.Lstat(s.backups.host.timer); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
 	now = now.In(hoststats.Location())
 	_, seconds := now.Zone()
 	body := &scheduleBody{Enabled: schedule.Enabled, Days: schedule.Days, Time: schedule.Time, Zone: hoststats.Zone(), OffsetMinutes: seconds / 60, Stopped: s.backupsStopped()}

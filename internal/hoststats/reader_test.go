@@ -94,6 +94,16 @@ func TestPostgresOnAlmaLinux(t *testing.T) {
 	}
 }
 
+func TestTheNameOfATimeZone(t *testing.T) {
+	for zone, want := range map[string]string{
+		"Europe/Berlin": "Europe/Berlin", "UTC": "UTC", "Etc/UTC": "UTC", "Etc/Zulu": "UTC", "Etc/GMT+3": "", "": "",
+	} {
+		if got := zoneName(zone); got != want {
+			t.Errorf("%q is called %q, want %q", zone, got, want)
+		}
+	}
+}
+
 // The console runs for months, and Go reads the time zone only once.
 func TestTheTimeZoneOfTheServerCanChange(t *testing.T) {
 	t.Parallel()
