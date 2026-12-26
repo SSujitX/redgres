@@ -524,6 +524,9 @@ func (a *apt) Install(ctx context.Context, want []servercare.Package) error {
 		automatic = a.automatic(ctx, want)
 		return nil
 	}, append([]string{"-y", "--no-download", "--no-remove", "install"}, targets(want)...)...)
+	if reasonOf(err) == servercare.FailedBusy {
+		automatic = nil // the last try met the lock of somebody else
+	}
 	if len(automatic) > 0 {
 		if _, err := a.ask(ctx, aptMark, append([]string{"auto"}, automatic...)...); err != nil {
 			fmt.Fprintln(a.out, notMarked)

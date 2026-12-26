@@ -356,6 +356,34 @@ func TestInstallLooksAgainBeforeEveryTry(t *testing.T) {
 	}
 }
 
+// Nothing was installed, and meanwhile somebody else can have chosen the package by hand.
+func TestInstallMarksNothingWhenAnotherProgramHoldsTheLock(t *testing.T) {
+	for _, where := range []string{"in apt itself", "before the next try"} {
+		a, sys, _ := newApt(t)
+		marked := false
+		sys.program = func(_ context.Context, out io.Writer, line string) error {
+			switch {
+			case strings.Contains(line, " -s "):
+				_, _ = io.WriteString(out, "Inst nano [7.1] (7.2 X:1/y [amd64])\n")
+			case strings.HasPrefix(line, "apt-mark showauto "):
+				_, _ = io.WriteString(out, "nano\n")
+			case strings.HasPrefix(line, "apt-mark "):
+				marked = true
+			default:
+				if where != "in apt itself" {
+					sys.busy = -1
+				}
+				_, _ = io.WriteString(out, "E: Could not get lock /var/lib/dpkg/lock-frontend\n")
+				return errors.New("exit 100")
+			}
+			return nil
+		}
+		if err := a.Install(t.Context(), []servercare.Package{nano}); reasonOf(err) != servercare.FailedBusy || marked {
+			t.Errorf("%s: marked = %v, %v", where, marked, err)
+		}
+	}
+}
+
 func TestResolveRefusesARemoval(t *testing.T) {
 	a, _, _ := newApt(t, answer{part: "install", text: "Remv postgresql-18 [18.6]\nInst nano [7.1] (7.2 X:1/y [amd64])\n"})
 	if _, err := a.Resolve(t.Context(), []servercare.Package{nano}); reasonOf(err) != servercare.FailedPackages {
