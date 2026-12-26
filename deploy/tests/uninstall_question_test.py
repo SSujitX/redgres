@@ -100,6 +100,16 @@ screen.wait("› Only the console")
 screen.type("c" + ENTER)
 check("a letter chooses the answer that begins with it", screen.finish() == 1 and untouched(root), screen)
 
+root, screen = run("early", TERM="dumb", rows=70, cols=300)
+screen.wait("Remove Redgres")
+time.sleep(0.3)
+screen.type("2" + ENTER)
+screen.wait("Number [1]:")
+time.sleep(0.5)
+check("nor in a plain terminal", untouched(root), screen)
+screen.type(ENTER)
+check("which then takes the answer", screen.finish() == 1 and untouched(root), screen)
+
 for case, keys in (("interrupt-list", ""), ("interrupt-name", UP + ENTER)):
     root, screen = run(case)
     screen.wait("you type the name")

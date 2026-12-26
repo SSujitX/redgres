@@ -443,6 +443,12 @@ def typed_letters(server):
         screen.type(ENTER)
     screen.wait("  Ready\n")
     lines_with(screen, "  PgBouncer         No\n")
+    # Ctrl and an arrow: the C at its end is no letter that somebody typed.
+    screen.type("\x1b[1;5C" + "\x1bOC" + "\x1bc" + "\x1b[3~")
+    time.sleep(0.5)
+    screen.type("i")
+    screen.wait("› Install now")
+    assert "› Cancel" not in screen.raw
     screen.type("c")
     screen.wait("› Cancel")
     screen.type(ENTER)
@@ -620,14 +626,20 @@ def everything_visible(server):
 @case
 def the_terminal_of_the_console(server):
     screen = server.start("--yes", "--terminal", "yes")
+    screen.wait("installing")
+    screen.type(ENTER)
     screen.wait("Waiting for your account", 60)
     server.save(screen, "waiting-for-account")
     lines_with(screen, "Ctrl+C ends")
+    # Neither this nor the Enter before is a try: nobody was asked yet.
+    screen.type("early\r")
     (server.box / "owner").touch()
     screen.wait("Redgres password:")
+    time.sleep(0.5)
     screen.type("wrong\r")
     screen.wait("  That is not the password of the account")
     time.sleep(0.3)
+    assert screen.text().count("That is not the password") == 1, screen.text()
     screen.type("right\r")
     assert screen.finish() == 0, screen.text()
     server.save(screen, "terminal-on")

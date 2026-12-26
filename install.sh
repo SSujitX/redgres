@@ -595,6 +595,8 @@ redgres_prompt_say() {
 redgres_prompt_bootstrap_allow_ip() {
   local input="${REDGRES_BOOTSTRAP_ALLOW_TTY:-/dev/tty}" answer i
   [[ -r "${input}" ]] || return 1
+  # What was typed before is no answer to this.
+  { [[ ! -t 0 ]] || while IFS= read -rsn1 -t 0.01 answer; do :; done; } <"${input}"
   for i in 1 2 3; do
     redgres_prompt_say 'The first page of the console opens on port 8989 for one address only.'
     redgres_prompt_say 'Leave it empty, and it opens through SSH only.'
@@ -1588,10 +1590,11 @@ ui_open() {
 }
 
 # What was typed while nothing was asked is no answer to the next question.
+# ARGS: [DESCRIPTOR], for a question without ui_open.
 ui_forget() {
-  local key
-  [[ "${UI_OPEN}" -eq 1 ]] || return 0
-  while IFS= read -rsn1 -t 0.01 key <&"${UI_IN}"; do :; done
+  local from="${1:-${UI_IN:-}}" key
+  [[ -n "${from}" && -t "${from}" ]] || return 0
+  while IFS= read -rsn1 -t 0.01 key <&"${from}"; do :; done
 }
 
 # Behind `curl … | sudo` this script is a background job of its terminal, and a job
@@ -1649,18 +1652,30 @@ ui_read() {
   done
 }
 
+# After an Escape: reads the rest of its key into UI_REST, however long it is. It follows at
+# once, and a lone Escape has none.
+ui_escape() {
+  local key=''
+  UI_REST=''
+  IFS= read -rsn1 -t 0.05 UI_REST <&"${UI_IN}" || return 0
+  [[ "${UI_REST}" == '[' || "${UI_REST}" == O ]] || return 0
+  while IFS= read -rsn1 -t 0.05 key <&"${UI_IN}"; do
+    UI_REST+="${key}"
+    [[ "${key}" != [@-~] ]] || return 0
+  done
+}
+
 # Sets UI_KEY to up, down, enter, back, escape, a digit, a point or a small letter, or nothing
 # for every other key.
 ui_key() {
-  local key='' rest=''
+  local key=''
   UI_KEY=''
   ui_read key || return 1
   case "${key}" in
     '') UI_KEY=enter ;;
     $'\033')
-      # The rest of an arrow key follows at once; a lone Escape has none.
-      IFS= read -rsn2 -t 0.05 rest <&"${UI_IN}" || true
-      case "${rest}" in
+      ui_escape
+      case "${UI_REST}" in
         '[A' | 'OA') UI_KEY=up ;;
         '[B' | 'OB') UI_KEY=down ;;
         '') UI_KEY=escape ;;
@@ -1786,7 +1801,7 @@ ui_ask() {
       case "${key}" in
         '') break ;;
         $'\177' | $'\b') typed="${typed%?}" ;;
-        $'\033') IFS= read -rsn2 -t 0.05 key <&"${UI_IN}" || true ;;
+        $'\033') ui_escape ;;
         [[:graph:]]) typed+="${key}" ;;
       esac
     done
@@ -2614,12 +2629,9 @@ redgres_continue_release() {
     redgres_stop 'An installation of code that is not released yet was stopped here.' 'Continue it with the script that began it:' '' \
       "  $(redgres_public_command install-dev.sh)" '' 'Or remove what is there, and start again:' '' "  $(redgres_public_command uninstall.sh)"
   fi
-  # Updated since, so what is missing would come from an older installer.
+  # A newer application that was put there since stays, and brings the rest.
   installed="$(redgres_installed_version)"
-  if [[ "${installed}" =~ ${VERSION_PATTERN} && "${installed}" != "${VERSION}" ]] && redgres_at_least "${installed}" "${VERSION}"; then
-    ! redgres_is_complete "${installed}" ||
-      redgres_stop "Redgres ${installed} is installed already. Nothing was changed." 'To update it:' '' "  $(redgres_public_command upgrade.sh)"
-    # Installed alone, without the databases that are missing here.
+  if [[ "${installed}" =~ ${VERSION_PATTERN} ]] && redgres_at_least "${installed}" "${VERSION}"; then
     VERSION="${installed}"
   fi
   [[ -z "${WANTED}" || "${WANTED}" == "${VERSION}" ]] ||

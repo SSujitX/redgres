@@ -36,15 +36,22 @@ redgres_state_get() {
   /usr/bin/awk -v k="${key}" 'index($0, k "=") == 1 { v = substr($0, length(k) + 2); found = 1 } END { if (!found) exit 1; print v }' "${file}"
 }
 
+# ARGS: FILE KEY VALUE [KEY VALUE...]. All of them are written, or none.
 redgres_state_set() {
-  local file="$1" key="$2" value="$3" tmp
-  [[ "${key}" =~ ^[a-z][a-z0-9_]*$ && "${value}" =~ ^[A-Za-z0-9./:_-]*$ ]] || redgres_die 'invalid installer state entry'
+  local file="$1" tmp keys=' ' lines=''
+  shift
+  while (($# > 0)); do
+    [[ "$1" =~ ^[a-z][a-z0-9_]*$ && "${2-}" =~ ^[A-Za-z0-9./:_-]*$ ]] || redgres_die 'invalid installer state entry'
+    keys+="$1= " lines+="$1=${2-}"$'\n'
+    shift "$(($# > 1 ? 2 : 1))"
+  done
   redgres_state_prepare_dir
   tmp="$(/usr/bin/mktemp "${file}.XXXXXX")" || redgres_die 'installer state could not be written'
   if [[ -f "${file}" ]]; then
-    /usr/bin/awk -v k="${key}" 'index($0, k "=") != 1' "${file}" >"${tmp}" || redgres_die 'installer state could not be written'
+    /usr/bin/awk -v keys="${keys}" '!index(keys, " " substr($0, 1, index($0, "=")) " ")' "${file}" >"${tmp}" ||
+      redgres_die 'installer state could not be written'
   fi
-  printf '%s=%s\n' "${key}" "${value}" >>"${tmp}" || redgres_die 'installer state could not be written'
+  printf '%s' "${lines}" >>"${tmp}" || redgres_die 'installer state could not be written'
   /usr/bin/chmod 600 "${tmp}"
   /usr/bin/mv -fT "${tmp}" "${file}" || redgres_die 'installer state could not be written'
 }
@@ -54,7 +61,7 @@ redgres_journal_get() {
 }
 
 redgres_journal_set() {
-  redgres_state_set "$(redgres_journal_file)" "$1" "$2"
+  redgres_state_set "$(redgres_journal_file)" "$@"
 }
 
 redgres_manifest_get() {
@@ -98,19 +105,21 @@ redgres_journal_begin() {
   REDGRES_INSTALL_RESUME=1
 }
 
+# In one write: a run that is stopped in the middle of it would leave a record with which
+# nothing goes on.
 redgres_journal_start() {
   local key
+  local -a entries=()
   if [[ "${REDGRES_INSTALL_RESUME}" -ne 1 ]]; then
-    redgres_journal_set state incomplete
+    entries=(state incomplete)
     for key in mode postgres_version redis_mode redis_version pgbouncer_mode; do
-      redgres_journal_set "${key}" "${!key}"
+      entries+=("${key}" "${!key}")
     done
   fi
   # So that a run after this one asks nothing.
-  redgres_journal_set terminal "${terminal_choice:-no}"
-  redgres_journal_set system_update "${system_update:-no}"
-  redgres_journal_set release "${REDGRES_RELEASE:-}"
-  redgres_journal_set bootstrap_from "${REDGRES_BOOTSTRAP_ALLOW_FROM:-${REDGRES_BOOTSTRAP_NOBODY:-}}"
+  entries+=(terminal "${terminal_choice:-no}" system_update "${system_update:-no}" release "${REDGRES_RELEASE:-}"
+    bootstrap_from "${REDGRES_BOOTSTRAP_ALLOW_FROM:-${REDGRES_BOOTSTRAP_NOBODY:-}}")
+  redgres_journal_set "${entries[@]}"
 }
 
 redgres_journal_stage() {

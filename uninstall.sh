@@ -87,10 +87,11 @@ ui_open() {
 }
 
 # What was typed while nothing was asked is no answer to the next question.
+# ARGS: [DESCRIPTOR], for a question without ui_open.
 ui_forget() {
-  local key
-  [[ "${UI_OPEN}" -eq 1 ]] || return 0
-  while IFS= read -rsn1 -t 0.01 key <&"${UI_IN}"; do :; done
+  local from="${1:-${UI_IN:-}}" key
+  [[ -n "${from}" && -t "${from}" ]] || return 0
+  while IFS= read -rsn1 -t 0.01 key <&"${from}"; do :; done
 }
 
 # Behind `curl … | sudo` this script is a background job of its terminal, and a job
@@ -148,18 +149,30 @@ ui_read() {
   done
 }
 
+# After an Escape: reads the rest of its key into UI_REST, however long it is. It follows at
+# once, and a lone Escape has none.
+ui_escape() {
+  local key=''
+  UI_REST=''
+  IFS= read -rsn1 -t 0.05 UI_REST <&"${UI_IN}" || return 0
+  [[ "${UI_REST}" == '[' || "${UI_REST}" == O ]] || return 0
+  while IFS= read -rsn1 -t 0.05 key <&"${UI_IN}"; do
+    UI_REST+="${key}"
+    [[ "${key}" != [@-~] ]] || return 0
+  done
+}
+
 # Sets UI_KEY to up, down, enter, back, escape, a digit, a point or a small letter, or nothing
 # for every other key.
 ui_key() {
-  local key='' rest=''
+  local key=''
   UI_KEY=''
   ui_read key || return 1
   case "${key}" in
     '') UI_KEY=enter ;;
     $'\033')
-      # The rest of an arrow key follows at once; a lone Escape has none.
-      IFS= read -rsn2 -t 0.05 rest <&"${UI_IN}" || true
-      case "${rest}" in
+      ui_escape
+      case "${UI_REST}" in
         '[A' | 'OA') UI_KEY=up ;;
         '[B' | 'OB') UI_KEY=down ;;
         '') UI_KEY=escape ;;
@@ -285,7 +298,7 @@ ui_ask() {
       case "${key}" in
         '') break ;;
         $'\177' | $'\b') typed="${typed%?}" ;;
-        $'\033') IFS= read -rsn2 -t 0.05 key <&"${UI_IN}" || true ;;
+        $'\033') ui_escape ;;
         [[:graph:]]) typed+="${key}" ;;
       esac
     done
@@ -3939,7 +3952,7 @@ if [[ "${LIST_ONLY}" -eq 1 ]]; then
   exit 0
 fi
 if [[ "${FORCE}" -ne 1 ]]; then
-  ui_forget
+  ui_forget "${UNINSTALL_IN:-}"
   confirm_uninstall
 elif [[ "${APP_ONLY}" -eq 1 ]]; then
   redgres_uninstall_show_console

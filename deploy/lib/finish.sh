@@ -291,6 +291,7 @@ redgres_finish_terminal() {
     done
     redgres_screen_end 'done'
   fi
+  ui_forget
   for try in 1 2 3; do
     [[ "${stopped}" -eq 0 ]] && redgres_owner_exists "${db}" || break
     [[ "${try}" -gt 1 ]] || redgres_paragraph 'The terminal of the console opens with the password of your account. Type it once more:'

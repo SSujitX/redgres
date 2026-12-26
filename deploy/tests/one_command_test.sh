@@ -445,6 +445,18 @@ def _():
     is_(t.finish(), 0)
     is_(left(root), NOTHING)
 
+@test("nor to the question for the address, which has no list")
+def _():
+    root = server("early-address")
+    t = Terminal(["bash", "-c", 'eval "$(sed \\$d "$R/install.sh")"; echo working; sleep 1; echo "[$(redgres_prompt_bootstrap_allow_ip)]"'], env={"R": root})
+    t.wait("working")
+    t.type(ENTER)
+    t.wait("you browse with:")
+    time.sleep(0.5)
+    t.type("203.0.113.50" + ENTER)
+    is_(t.finish(), 0)
+    assert "[203.0.113.50]" in t.text(), t.text()
+
 @test("many releases: six at most")
 def _():
     root = server("many-shown")
@@ -874,13 +886,13 @@ installed 1.5.0
 connected
 journal state=incomplete release=1.4.0 stage=application
 install --yes
-check 'but never over a newer release that was put there since' all '[[ "${rc}" -eq 1 ]]' unchanged not_started 'printed "Redgres 1.5.0 is installed already."' \
-  'printed "upgrade.sh | sudo bash"'
+check 'a newer release that was put there since stays, and brings the rest' all '[[ "${rc}" -eq 0 ]]' \
+  'printed "Continuing the installation of Redgres 1.5.0 that stopped at the application."' 'started_with "--yes --release-tarball WORK/redgres_1.5.0_linux_amd64.tar.gz"'
 new_server continue-alone
 installed 1.5.0
 journal state=incomplete release=1.4.0 stage=redis
 install --yes
-check 'one that was put there alone, and waits for its databases: they come, with its release' all '[[ "${rc}" -eq 0 ]]' \
+check 'also one that was put there alone, and waits for its databases' all '[[ "${rc}" -eq 0 ]]' \
   'printed "Continuing the installation of Redgres 1.5.0"' 'started_with "--yes --release-tarball WORK/redgres_1.5.0_linux_amd64.tar.gz"'
 new_server continue-old
 journal state=incomplete mode=fresh-postgres postgres_version=17 redis_mode=fresh redis_version=8.8 pgbouncer_mode=disabled stage=packages

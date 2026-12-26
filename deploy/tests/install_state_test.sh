@@ -106,6 +106,14 @@ t 'resuming with another selection stops and names the recorded one' '
 t 'a completed install is not restarted' '
   redgres_journal_begin; redgres_journal_start; redgres_journal_set state complete
   fails redgres_journal_begin; said "already installed"'
+t 'the choices are written in one go, so a run that is stopped leaves all of them or none' '
+  redgres_journal_begin; writes=0
+  eval "as_written_$(declare -f redgres_state_set)"
+  redgres_state_set() { writes=$((writes + 1)); as_written_redgres_state_set "$@"; }
+  redgres_journal_start; [[ "${writes}" -eq 1 && "$(redgres_journal_get release)" == "${REDGRES_RELEASE:-}" ]]
+  redgres_journal_set state again stage packages
+  [[ "$(redgres_journal_get state)" == again && "$(redgres_journal_get stage)" == packages && "$(grep -c "^state=" "${W}/state/journal")" -eq 1 && "$(redgres_journal_get postgres_version)" == 18 ]]
+  cp "${W}/state/journal" "${W}/before"; fails redgres_journal_set state other stage "two words"; cmp "${W}/before" "${W}/state/journal"'
 t 'a journal others can write is refused' '
   redgres_journal_begin; redgres_journal_start; chmod 666 "${W}/state/journal"
   fails redgres_journal_begin; said "not trusted"'
