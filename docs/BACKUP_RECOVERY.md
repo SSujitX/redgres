@@ -224,29 +224,57 @@ This keeps the damaged database under another name until you are satisfied. Repl
 DB=shop
 DUMP=$SET/postgres-0003.dump
 sql() { runuser -u postgres -- "$PG/psql" -X -v ON_ERROR_STOP=1 "$@"; }
+there() { sql -At -v name="$1" <<<"SELECT count(*) FROM pg_database WHERE datname = :'name'::name"; }
 cd /
 
-# Skip this block if the database no longer exists.
-sql -v db="$DB" <<'SQL'
-SELECT o AS old, EXISTS (SELECT FROM pg_database WHERE datname = o) AS taken FROM (SELECT (:'db' || '_before_restore')::name AS o) \gset
-\if :taken
-  \echo :old 'is there already, so nothing was changed'
-  \q
-\endif
+case "$(there "$DB") $(there "${DB}_before_restore")" in
+"0 "*) echo "$DB is not there, so nothing has to be put aside." ;;
+"1 1") echo "${DB}_before_restore is there already. Nothing was changed."; false ;;
+"1 0") sql -v db="$DB" <<'SQL'
 ALTER DATABASE :"db" ALLOW_CONNECTIONS false;
 SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = :'db';
+SELECT :'db' || '_before_restore' AS old \gset
 ALTER DATABASE :"db" RENAME TO :"old";
 SQL
+;;
+*) false ;;
+esac
 
-runuser -u postgres -- "$PG/pg_restore" --create --exit-on-error --dbname=template1 <"$DUMP"
+case "$(there "$DB")" in
+0) runuser -u postgres -- "$PG/pg_restore" --create --exit-on-error --dbname=template1 <"$DUMP" || {
+  sql -q -v db="$DB" <<<'SET client_min_messages = warning; DROP DATABASE IF EXISTS :"db";'
+  echo "Nothing was restored."; false
+} ;;
+1) echo "$DB is still there. Put it aside first. Nothing was changed."; false ;;
+*) false ;;
+esac
 ```
 
-If `pg_restore` reports that a role does not exist, the role was deleted too. Restore that role from the globals, drop the half-restored database, and run `pg_restore` again:
+After an error it deletes what it had begun, and nothing else. If a copy from an earlier restore is there already, or the database itself, it says so and changes nothing. If `pg_restore` reports that a role does not exist, the role was deleted too. Restore that role from the globals, and run the restore again:
 
 ```bash
 ROLE=app_shop
 grep -E "^((CREATE|ALTER) ROLE $ROLE[ ;]|GRANT ($ROLE TO |[^ ]+ TO $ROLE[ ;]))" "$SET/postgres-globals.sql" | sql -q
-sql -v db="$DB" <<<'DROP DATABASE IF EXISTS :"db";'
+```
+
+This brings back what was there before. What was restored stays as `shop_from_backup`:
+
+```bash
+case "$(there "${DB}_before_restore") $(there "$DB") $(there "${DB}_from_backup")" in
+"1 0 "*) ;;
+"1 1 0") sql -v db="$DB" <<'SQL'
+ALTER DATABASE :"db" ALLOW_CONNECTIONS false;
+SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = :'db';
+SELECT :'db' || '_from_backup' AS restored \gset
+ALTER DATABASE :"db" RENAME TO :"restored";
+SQL
+;;
+*) echo "Nothing was changed. It needs ${DB}_before_restore, and there must be no ${DB}_from_backup."; false ;;
+esac && sql -v db="$DB" <<'SQL'
+SELECT :'db' || '_before_restore' AS old \gset
+ALTER DATABASE :"old" RENAME TO :"db";
+ALTER DATABASE :"db" ALLOW_CONNECTIONS true;
+SQL
 ```
 
 Check the data, then remove the old copy: `sql -v db="${DB}_before_restore" <<<'DROP DATABASE :"db";'`. If the project was deleted through Redgres, its stored password is gone from the vault as well: rotate the password of the project role in Redgres to create a new one.

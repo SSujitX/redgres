@@ -688,7 +688,8 @@ export function RestoreByHand() {
       <H2>Restore one database</H2>
       <p>
         Name the database and its file, and look whether this server has all extensions that it needs. Then put the damaged
-        one aside, and restore. Go on only when a command ended without an error.
+        one aside, and restore. Go on only when a command ended without an error. What an error left behind is deleted, so
+        you can put it right and restore again.
       </p>
       <Cmd id="restore-name" />
       <Cmd id="restore-extensions" />
@@ -705,22 +706,25 @@ export function RestoreByHand() {
       <Cmd id="restore-role-opened" />
       <p>
         If it says <code>unrecognized configuration parameter</code>, this PostgreSQL does not have a setting of the
-        database any more. The error shows the command that failed. Run the same one where the backup comes from, with{" "}
-        <code>RESET</code> instead of <code>SET</code> and without the value. Then make a new backup there, and name its
-        folder and file as above.
+        database any more. The error names it. Among the commands below it, take the one with that name, and run it where the
+        backup comes from, with <code>RESET</code> instead of <code>SET</code> and without the value. Then make a new backup
+        there, and name its folder and file as above.
       </p>
       <p>
-        After any error, delete the half-restored database before you restore again. Otherwise the next try says that it{" "}
-        <code>already exists</code>.
+        If you cannot go on, this brings back what you had. It also helps when your connection was cut while it restored: in
+        the new shell, run <Ui>Choose the newest backup</Ui> and <Ui>Name the database and its file</Ui> first.
       </p>
-      <Cmd id="restore-half" />
-      <p>If you cannot go on, this brings back what you had:</p>
       <Cmd id="restore-put-back" />
       <p>
-        Start your application and look at the data. Only when everything is right, delete the old copy. If the project had
-        been deleted in Redgres, its saved password is gone too: choose <Ui>Rotate</Ui> on the database.
+        Start your application and look at the data. Only when everything is right, delete the copy. If the project had been
+        deleted in Redgres, its saved password is gone too: choose <Ui>Rotate</Ui> on the database.
       </p>
       <Cmd id="restore-delete-old" />
+      <p>
+        If something is there already from an earlier restore, the commands above say so and change nothing. Look at it, and
+        if nobody needs it any more, delete it with the same command. For a copy with another name, type that name after{" "}
+        <code>COPY=</code>.
+      </p>
       <H2>A database with TimescaleDB</H2>
       <p>
         Hypertables come back neither with the page Backups nor with the commands above. TimescaleDB describes its own

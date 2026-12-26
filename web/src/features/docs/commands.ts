@@ -831,7 +831,7 @@ const debianCommands: readonly ServerCommand[] = [
     id: "restore-name",
     group: "by-hand",
     title: "Name the database and its file",
-    text: "DB=DATABASE\nDUMP=$SET/FILE\nsql() { runuser -u postgres -- \"$PG/psql\" -X -v ON_ERROR_STOP=1 \"$@\"; }\ncd /",
+    text: "DB=DATABASE\nDUMP=$SET/FILE\nsql() { runuser -u postgres -- \"$PG/psql\" -X -v ON_ERROR_STOP=1 \"$@\"; }\nthere() { sql -At -v name=\"$1\" <<<\"SELECT count(*) FROM pg_database WHERE datname = :'name'::name\"; }\ncd /",
     note: "DATABASE is the name of the database. FILE is its file from the list before, such as postgres-0003.dump.",
   },
   {
@@ -852,57 +852,81 @@ const debianCommands: readonly ServerCommand[] = [
     id: "restore-move-aside",
     group: "by-hand",
     title: "Put the damaged database aside",
-    text: "sql -v db=\"$DB\" <<'SQL'\nSELECT o AS old, EXISTS (SELECT FROM pg_database WHERE datname = o) AS taken FROM (SELECT (:'db' || '_before_restore')::name AS o) \\gset\n\\if :taken\n  \\echo :old 'is there already, so nothing was changed'\n  \\q\n\\endif\nALTER DATABASE :\"db\" ALLOW_CONNECTIONS false;\nSELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = :'db';\nALTER DATABASE :\"db\" RENAME TO :\"old\";\nSQL",
+    text: `case "$(there "$DB") $(there "\${DB}_before_restore")" in
+"0 "*) echo "$DB is not there, so nothing has to be put aside." ;;
+"1 1") echo "\${DB}_before_restore is there already. Nothing was changed."; false ;;
+"1 0") sql -v db="$DB" <<'SQL'
+ALTER DATABASE :"db" ALLOW_CONNECTIONS false;
+SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = :'db';
+SELECT :'db' || '_before_restore' AS old \\gset
+ALTER DATABASE :"db" RENAME TO :"old";
+SQL
+;;
+*) false ;;
+esac`,
     effect: "stops",
-    note: "Ends all connections to this database and renames it to DATABASE_before_restore. Skip this if the database is gone.",
+    note: "Ends all connections to this database and renames it to DATABASE_before_restore.",
   },
   {
     id: "restore-database",
     group: "by-hand",
     title: "Restore the database",
-    text: 'runuser -u postgres -- "$PG/pg_restore" --create --exit-on-error --dbname=template1 <"$DUMP"',
+    text: `case "$(there "$DB")" in
+0) runuser -u postgres -- "$PG/pg_restore" --create --exit-on-error --dbname=template1 <"$DUMP" || {
+  sql -q -v db="$DB" <<<'SET client_min_messages = warning; DROP DATABASE IF EXISTS :"db";'
+  echo "Nothing was restored."; false
+} ;;
+1) echo "$DB is still there. Put it aside first. Nothing was changed."; false ;;
+*) false ;;
+esac`,
     effect: "changes",
-    note: "Creates the database again with its data, its owner and its rights.",
+    note: "Creates the database again with its data, its owner and its rights. After an error it deletes what it had begun, and nothing else.",
   },
   {
     id: "restore-role",
     group: "by-hand",
     title: "Bring back a missing user",
-    text: 'ROLE=PROJECT_USER\ngrep -E "^((CREATE|ALTER) ROLE $ROLE[ ;]|GRANT ($ROLE TO |[^ ]+ TO $ROLE[ ;]))" "$SET/postgres-globals.sql" | sql -q\nsql -v db="$DB" <<<\'DROP DATABASE IF EXISTS :"db";\'',
+    text: 'ROLE=PROJECT_USER\ngrep -E "^((CREATE|ALTER) ROLE $ROLE[ ;]|GRANT ($ROLE TO |[^ ]+ TO $ROLE[ ;]))" "$SET/postgres-globals.sql" | sql -q',
     effect: "changes",
-    note: "Only if the restore said that a role does not exist. PROJECT_USER is that role. It also deletes the half-restored database, so run the restore again afterwards.",
+    note: "Only if the restore said that a role does not exist. PROJECT_USER is that role.",
   },
   {
     id: "restore-role-opened",
     group: "by-hand",
     title: "Bring back a missing user, from an opened file",
-    text: 'ROLE=PROJECT_USER\nsql -v role="$ROLE" <<\'SQL\'\nCREATE ROLE :"role" LOGIN CONNECTION LIMIT 20;\nGRANT :"role" TO redgres_admin WITH ADMIN TRUE, INHERIT TRUE, SET TRUE;\nSQL\nsql -v db="$DB" <<<\'DROP DATABASE IF EXISTS :"db";\'',
+    text: 'ROLE=PROJECT_USER\nsql -v role="$ROLE" <<\'SQL\'\nCREATE ROLE :"role" LOGIN CONNECTION LIMIT 20;\nGRANT :"role" TO redgres_admin WITH ADMIN TRUE, INHERIT TRUE, SET TRUE;\nSQL',
     effect: "changes",
     note: "The same for a file that you opened on the page Backups, because such a file does not hold the list that the command before reads. PROJECT_USER is the missing role. It has no password until you choose Rotate on the database.",
-  },
-  {
-    id: "restore-half",
-    group: "by-hand",
-    title: "Delete a half-restored database",
-    text: `sql -v db="$DB" <<'SQL'\nSELECT EXISTS (SELECT FROM pg_database WHERE datname = (:'db' || '_before_restore')::name) AS aside \\gset\n\\if :aside\n  DROP DATABASE IF EXISTS :"db";\n\\else\n  \\echo 'Nothing was deleted, because nothing was put aside'\n\\endif\nSQL`,
-    effect: "changes",
-    note: "Only after “Restore the database” ended with an error. The damaged database stays as DATABASE_before_restore, and without that one it deletes nothing. If your database was gone from the beginning, delete the half-restored one in psql, with DROP DATABASE.",
   },
   {
     id: "restore-put-back",
     group: "by-hand",
     title: "Put the database from before back",
-    text: `sql -v db="$DB" <<'SQL'\nSELECT :'db' || '_before_restore' AS old \\gset\nALTER DATABASE :"old" RENAME TO :"db";\nALTER DATABASE :"db" ALLOW_CONNECTIONS true;\nSQL`,
-    effect: "changes",
-    note: "Gives DATABASE_before_restore its name back and lets applications in again. Delete the half-restored database first.",
+    text: `case "$(there "\${DB}_before_restore") $(there "$DB") $(there "\${DB}_from_backup")" in
+"1 0 "*) ;;
+"1 1 0") sql -v db="$DB" <<'SQL'
+ALTER DATABASE :"db" ALLOW_CONNECTIONS false;
+SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = :'db';
+SELECT :'db' || '_from_backup' AS restored \\gset
+ALTER DATABASE :"db" RENAME TO :"restored";
+SQL
+;;
+*) echo "Nothing was changed. It needs \${DB}_before_restore, and there must be no \${DB}_from_backup."; false ;;
+esac && sql -v db="$DB" <<'SQL'
+SELECT :'db' || '_before_restore' AS old \\gset
+ALTER DATABASE :"old" RENAME TO :"db";
+ALTER DATABASE :"db" ALLOW_CONNECTIONS true;
+SQL`,
+    effect: "stops",
+    note: "Gives DATABASE_before_restore its name back and lets applications in again. If something was restored, it stays as DATABASE_from_backup. Nothing is deleted.",
   },
   {
     id: "restore-delete-old",
     group: "by-hand",
-    title: "Delete the damaged database",
-    text: "sql -v db=\"${DB}_before_restore\" <<<'DROP DATABASE :\"db\";'",
+    title: "Delete the copy",
+    text: "COPY=${DB}_before_restore\nsql -v db=\"$COPY\" <<<'DROP DATABASE :\"db\";'",
     effect: "changes",
-    note: "Deletes the copy that was put aside, for good. Look at the restored data first.",
+    note: "Deletes the damaged database that was put aside, for good. Look at the restored data first.",
   },
   {
     id: "restore-redis-prepare",
