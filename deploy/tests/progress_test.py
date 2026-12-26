@@ -189,7 +189,6 @@ def questions_progress_and_end(server):
     screen.type(ENTER)
     screen.wait("  Ready\n")
     screen.type(ENTER)
-    screen.wait("installing")
     screen.wait("System updated")
     screen.wait("Redis 8.12      downloading 38 of 53 MB")
     server.save(screen, "running")
@@ -626,7 +625,11 @@ def everything_visible(server):
 @case
 def the_terminal_of_the_console(server):
     screen = server.start("--yes", "--terminal", "yes")
-    screen.wait("installing")
+    # No word of the screen says that it installs: on a fast machine each is over before it is drawn.
+    end = time.monotonic() + 60
+    while not (server.box / "apt.log").exists():
+        assert time.monotonic() < end and screen.status is None, screen.text()
+        screen.read(time.monotonic() + 0.1)
     screen.type(ENTER)
     screen.wait("Waiting for your account", 60)
     server.save(screen, "waiting-for-account")
