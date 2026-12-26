@@ -5,6 +5,7 @@ import { displayText } from "../../text/displayText";
 import BackupDialog from "./BackupDialog";
 import { Name, WayButton, type Go } from "./BackupParts";
 import { choiceOf, freeName, isForeign, isToCome, lastThrough, momentIn, restoreReason, roomText, sentence, versionReason, whyMissing, type Reason } from "./backupText";
+import { nextText, offText } from "./scheduleText";
 import { runs } from "./useBackups";
 import { usePresent } from "./usePresent";
 
@@ -46,14 +47,16 @@ function bestFor(backups: Backup[], subject: string): Backup | undefined {
 }
 
 /** Why there is no backup of a database, as far as the newest one tells. */
-function whyNone(database: string, { backup, backups }: Backups): Reason {
+function whyNone(database: string, { backup, backups, schedule }: Backups): Reason {
   if (isForeign(database, backups)) {
     return restoreReason("not_allowed");
   }
   const lacks = lastThrough(backups)?.missing.find(({ name }) => name === database);
-  return lacks
-    ? { text: `There is no backup of this database. ${sentence(whyMissing(lacks.reason))}`, way: "logs" }
-    : { text: `There is no backup of this database yet. ${runs(backup) ? "One is being made." : "The next one runs tonight."}` };
+  if (lacks) {
+    return { text: `There is no backup of this database. ${sentence(whyMissing(lacks.reason))}`, way: "logs" };
+  }
+  const next = schedule?.next_at ? `The next one runs ${nextText(schedule)}.` : `${offText(schedule)}, so make one first.`;
+  return { text: `There is no backup of this database yet. ${runs(backup) ? "One is being made." : next}` };
 }
 
 export default function RestoreDialog({ now, start, csrf, go, onStarted, onStopBackup, ...rest }: RestoreDialogProps) {

@@ -142,7 +142,7 @@ export function Logs() {
           from <Ui>Audit</Ui> leads to the right line.
         </Term>
         <Term name={<LogName id="backup" />}>
-          The steps of each night. The last line says that the backup succeeded, or names the step that failed.
+          The steps of each backup. The last line says that the backup succeeded, or names the step that failed.
         </Term>
         <Term name={<LogName id="terminal" />}>When the terminal was opened, refused and ended.</Term>
         <Term name={<LogName id="tunnel" />}>
@@ -686,7 +686,8 @@ export function FilesSettings() {
           How much the console logs: <code>debug</code>, <code>info</code>, <code>warn</code> or <code>error</code>.
         </Term>
         <Term name={<code>REDGRES_BACKUP_KEEP</code>}>
-          For how many days with a backup the newest one stays, 1 to 365, usually 7. The two newest of all always stay.
+          For how many days with a backup the newest one stays, 1 to 365, usually 7. It counts only until you save a choice
+          under <Ui>Automatic backups</Ui> on the page <Ui>Backup and restore</Ui>.
         </Term>
         <Term name={<code>REDGRES_BACKUP_RESTORE_TEST</code>}>
           <code>false</code> turns the restore test off. Databases can then no longer be deleted in the console.
@@ -973,12 +974,8 @@ export function DiskSpace() {
           for good, so it asks for your Redgres password.
         </Term>
         <Term name="Backups">
-          Delete single ones on the page <Ui>Backup and restore</Ui>. To keep fewer in general, set{" "}
-          <code>REDGRES_BACKUP_KEEP</code> to the number of days. The next backup deletes the older ones. See{" "}
-          <DocLink to="files-settings" at="Change a setting of Redgres">
-            Change a setting of Redgres
-          </DocLink>
-          .
+          Delete single ones on the page <Ui>Backup and restore</Ui>. To keep fewer in general, choose <Ui>Change</Ui> under{" "}
+          <Ui>Automatic backups</Ui> there. The next backup deletes the older ones.
         </Term>
         <Term name="Containers">Their limit is fixed. When a log is full, the oldest part of it goes.</Term>
       </Terms>

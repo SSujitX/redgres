@@ -54,11 +54,11 @@
   gap: var(--space-2) var(--space-5);
 }
 
-/* --------------------------------------------------------- Three facts */
+/* ---------------------------------------------------------- Four facts */
 
 .backup-facts {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
 }
@@ -76,6 +76,10 @@
   padding-left: 18px;
 }
 
+.backup-facts > div:last-child {
+  padding-right: 0;
+}
+
 .backup-facts dt {
   color: var(--muted);
   font-size: var(--text-sm);
@@ -87,11 +91,11 @@
 }
 
 .backup-detail {
-  display: block;
   margin-top: 2px;
   color: var(--muted);
   font-size: var(--text-sm);
   font-weight: 400;
+  text-wrap: pretty;
 }
 
 .backup-facts > div::before {
@@ -124,6 +128,10 @@
 
 .backup-unknown::before {
   border: 2px solid var(--faint);
+}
+
+.backup-detail > .copy-command {
+  margin-top: var(--space-2);
 }
 
 /* Stands in a line of text, so the place is as high as the words that take it. */
@@ -269,6 +277,86 @@
 
 /* ------------------------------------------------------------- Dialogs */
 
+.backup-switch,
+.backup-days {
+  min-width: 0;
+  margin: 0;
+  border: 0;
+}
+
+.backup-days {
+  display: grid;
+  gap: 6px;
+  padding: 0;
+}
+
+.backup-days > legend {
+  margin-bottom: 6px;
+  padding: 0;
+  font-weight: 550;
+}
+
+.backup-days > div {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--space-1);
+}
+
+/* Each day is a button that stays pressed: the box itself lies over all of it. */
+.backup-days label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: max(40px, var(--control));
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--ink-soft);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Half of the gap on each side belongs to a day, so that a thumb on a small phone always meets one. */
+.backup-days input {
+  position: absolute;
+  inset: 0 calc(var(--space-1) / -2);
+  width: calc(100% + var(--space-1));
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.backup-days label:has(:checked) {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+.backup-days label:has(:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .backup-days label:hover:not(:has(:checked, :disabled)) {
+    border-color: var(--faint);
+  }
+
+  .backup-days label:has(:checked):hover:not(:has(:disabled)) {
+    border-color: var(--accent-hover);
+    background: var(--accent-hover);
+  }
+}
+
+:is(.backup-switch, .backup-days) label:has(:disabled) {
+  opacity: 0.7;
+}
+
+:is(.backup-switch, .backup-days) :disabled,
+:is(.backup-switch, .backup-days) label:has(:disabled) {
+  cursor: default;
+}
+
 /* In place of the fields, so it looks like the text around it and not like an alarm. */
 .backup-refusal {
   padding: 12px 14px;
@@ -313,6 +401,26 @@ div.backup-refusal {
   }
 }
 
+/* In one row the longest of them would break. Two by two they have room down to a tablet. */
+@media (max-width: 1599px) {
+  .backup-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .backup-facts > div:nth-child(3) {
+    padding-left: 18px;
+    border-left: 0;
+  }
+
+  .backup-facts > div:nth-child(3)::before {
+    left: 0;
+  }
+
+  .backup-facts > div:nth-child(n + 3) {
+    border-top: 1px solid var(--line);
+  }
+}
+
 /* Where five columns have no room the buttons stand below what the backup contains, and their words begin where it does. */
 @media (max-width: 1279px) {
   .backup-row {
@@ -335,23 +443,12 @@ div.backup-refusal {
   }
 }
 
-@media (max-width: 1023px) {
-  .backup-facts > div {
-    padding-inline: calc(var(--space-4) + 18px) var(--space-2);
-  }
-
-  .backup-facts > div::before {
-    left: var(--space-4);
-  }
-}
-
 @media (max-width: 767px) {
   .backup-facts {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .backup-facts > div,
-  .backup-facts > div:first-child {
+  .backup-facts > div:nth-child(n) {
     padding: 14px 0 14px 18px;
   }
 

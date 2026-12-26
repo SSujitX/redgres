@@ -325,7 +325,7 @@ export function RedisRestart() {
       <p>Run the second command again afterwards. The number of keys is the same, less those that expired.</p>
       <H2>Keep nothing only in Redis</H2>
       <p>
-        The nightly backup holds Redis as well, but it is up to a day old. Keep what you cannot lose in PostgreSQL. See{" "}
+        The backups hold Redis as well, but the last one can be a day old or more. Keep what you cannot lose in PostgreSQL. See{" "}
         <DocLink to="restore" at="Redis">
           Restore a database
         </DocLink>{" "}

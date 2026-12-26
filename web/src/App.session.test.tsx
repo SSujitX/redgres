@@ -316,7 +316,7 @@ describe("page addresses", () => {
     window.history.replaceState(null, "", "/backups");
     stubServer();
     render(<App />);
-    await waitFor(() => expect(document.title).toBe("Server · Backups \u2014 Redgres"));
+    await waitFor(() => expect(document.title).toBe("Server · Backup and restore \u2014 Redgres"));
     expect(window.location.pathname).toBe("/backups");
   });
 
@@ -324,7 +324,7 @@ describe("page addresses", () => {
     window.history.replaceState(null, "", "/system");
     stubServer();
     render(<App />);
-    await waitFor(() => expect(document.title).toBe("Server · Backups \u2014 Redgres"));
+    await waitFor(() => expect(document.title).toBe("Server · Backup and restore \u2014 Redgres"));
     expect(window.location.pathname).toBe("/backups");
   });
 

@@ -142,7 +142,7 @@ it("names what is missing with the reason, and the command that adds it", async 
   expect(words()).toContain("crm. It needs the extension postgis.");
   expect(words()).toContain("wiki. The restored tables did not have the rows of the backup.");
   expect(words()).toContain("blog. You left it out.");
-  expect(words()).toContain("blog and crm can still come back when nothing is in the way any more. This command works until 26 Dec, 14:05 UTC:");
+  expect(words()).toContain("blog and crm can still come back when nothing is in the way any more. This command works until tomorrow, 14:05 UTC:");
   expect(screen.getByText(wholeCommand("sudo /opt/redgres/current/redgres restore --only=blog --only=crm"))).toBeTruthy();
 });
 

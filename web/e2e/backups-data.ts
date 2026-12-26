@@ -1,6 +1,6 @@
 /** Answers of GET /api/v1/backups for the tests, as docs/API.md describes them. All of it is seen at one moment. */
 import type { Page } from "@playwright/test";
-import type { Backup, BackupRun, Backups, Kept, Moved, RestoreRun } from "../src/api/backups";
+import type { Backup, BackupRun, Backups, Kept, Moved, RestoreRun, Schedule } from "../src/api/backups";
 
 export const backupsNow = "2026-12-25T14:11:00Z";
 
@@ -201,9 +201,22 @@ export const movedServer: Moved = {
   left_count: 0,
 };
 
+/** What holds until the owner chooses something. */
+export const everyDay: Schedule = {
+  enabled: true,
+  days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+  time: "02:30",
+  zone: "UTC",
+  offset_minutes: 0,
+  next_at: "2026-12-26T02:30:00Z",
+  stopped: false,
+};
+
 export const calmBackups = {
   available: true,
   problem: "" as Backups["problem"],
+  schedule: everyDay as Schedule | null,
+  overdue: false,
   keep_days: 7,
   backup: nightRun as BackupRun | null,
   usual_seconds: 365,
@@ -252,7 +265,7 @@ export async function mockBackups(page: Page, change: Partial<typeof calmBackups
       return route.fulfill({ json: mock.body });
     }
     const path = request.url().split("/api/v1/backups")[1];
-    const sent = request.method() === "PUT" ? (request.postDataBuffer()?.length ?? 0) : request.postDataJSON();
+    const sent = path.startsWith("/file/") && request.method() === "PUT" ? (request.postDataBuffer()?.length ?? 0) : request.postDataJSON();
     mock.sent.push({ method: request.method(), path, body: sent });
     return route.fulfill(mock.answer(path, request.method()));
   });

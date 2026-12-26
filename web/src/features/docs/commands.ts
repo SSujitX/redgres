@@ -149,7 +149,7 @@ const debianCommands: readonly ServerCommand[] = [
     group: "services",
     title: "Show when the planned jobs run next",
     text: "systemctl list-timers --all --no-pager",
-    note: "The backup is redgres-backup.timer, the renewal of certificates is certbot.timer.",
+    note: "redgres-backup.timer looks every half hour whether a backup is due. The renewal of certificates is certbot.timer.",
   },
 
   /* -------------------------------------------------------------- Logs */
@@ -177,7 +177,7 @@ const debianCommands: readonly ServerCommand[] = [
     id: "logs-backup",
     group: "logs",
     title: "Log of the backups",
-    text: "journalctl -u redgres-backup.service -n 100 --no-pager",
+    text: "journalctl -u redgres-backup.service -u redgres-backup-due.service -n 100 --no-pager",
   },
   {
     id: "logs-terminal",
@@ -590,14 +590,9 @@ const debianCommands: readonly ServerCommand[] = [
   {
     id: "backup-status",
     group: "backups",
-    title: "Show the last backup, restore test and copy",
+    title: "When is the next backup, and how did the last one end?",
     text: "/opt/redgres/current/redgres backup status",
-  },
-  {
-    id: "backup-next",
-    group: "backups",
-    title: "When does the next backup run?",
-    text: "systemctl list-timers redgres-backup.timer --no-pager",
+    note: "The first line says when automatic backups run and when the next one is due. The others are about the last one: its result, its restore test and its copy.",
   },
   {
     id: "backup-run",

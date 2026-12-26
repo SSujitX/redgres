@@ -201,7 +201,7 @@ it("says why a refusal without a reason of its own forbids it", async () => {
 it.each<[string, object[], string]>([
   ["it was made without Redgres", withMetrics, "This database was not made with Redgres, so Redgres does not restore it."],
   ["it could not be saved", [{ ...backups[0], missing: [{ name: "metrics", reason: "no_connections" }] }], "There is no backup of this database. It accepts no connections. Open the logs"],
-  ["it is new", backups, "There is no backup of this database yet. The next one runs tonight."],
+  ["it is new", backups, "There is no backup of this database yet. The next one runs tomorrow, 02:30 UTC."],
 ])("says why a database cannot be restored when %s", async (_, list, words) => {
   known = { ...calmBackups, backups: list };
   const details = await open("metrics");

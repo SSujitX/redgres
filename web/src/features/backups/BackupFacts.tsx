@@ -1,37 +1,44 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import type { Backup, Backups } from "../../api/backups";
+import CopyCommand from "../../components/CopyCommand";
 import { countOf } from "../../text/formatCount";
 import { plainSize, sinceThen } from "../server/words";
 import { Names } from "./BackupParts";
-import { amountIs, bestToTake, contentsOf, isStale, lastOwn, leftOutOf, moment, momentIn, sinceMs, testOf } from "./backupText";
+import { amountIs, bestToTake, contentsOf, lastOwn, leftOutOf, moment, momentIn, sinceMs, testOf } from "./backupText";
+import { nextText, scheduleText } from "./scheduleText";
 
-/** After this a copy on another computer is worth making again. */
-const freshCopy = 7 * 86_400_000;
+/** After this a copy on another computer is worth making again, and a backup too where none comes by itself. */
+const freshFor = 7 * 86_400_000;
 
-type BackupFactsProps = {
-  backups: Backup[];
-  downloaded: Backups["downloaded"];
+/** The page cannot turn on what root turned off. */
+const startTimer = "sudo systemctl enable --now redgres-backup.timer";
+
+type BackupFactsProps = Pick<Backups, "backups" | "downloaded" | "overdue" | "schedule"> & {
   /** When the command of the owner last took one to another server. */
   copiedAt: string | null;
+  /** Nothing on this server can make a backup. */
+  helpless: boolean;
   /** A download is under way, and another one would end it. */
   waits: boolean;
   onDownload: (backup: Backup, opener: HTMLElement) => void;
+  onSchedule: (opener: HTMLElement) => void;
 };
 
 type Fact = { mark: "good" | "bad" | "old" | "unknown"; text: string; detail: ReactNode };
 
-const names = ["Last backup", "Restore test", "Copy outside this server"];
+const names = ["Last backup", "Restore test", "Copy outside this server", "Automatic backups"];
 
-/** Is there a backup, does it work, and is there one elsewhere? */
-export default function BackupFacts({ backups, downloaded, copiedAt, waits, onDownload }: BackupFactsProps) {
+/** Is there a backup, does it work, is there one elsewhere, and when does the next one come? */
+export default function BackupFacts({ backups, downloaded, overdue, schedule, copiedAt, helpless, waits, onDownload, onSchedule }: BackupFactsProps) {
+  const id = useId();
   const last = lastOwn(backups);
-  const facts = [lastFact(last), testFact(last), copyFact()];
+  const facts = [lastFact(last, overdue, !schedule?.next_at), testFact(last), copyFact(), scheduleFact()];
 
   function copyFact(): Fact {
     const copied = Date.parse(copiedAt ?? "") || 0;
     const taken = Date.parse(downloaded?.at ?? "") || 0;
     if (copied > taken) {
-      return { mark: sinceMs(copiedAt ?? "") < freshCopy ? "good" : "old", text: `Copied ${sinceThen(copiedAt ?? "")}`, detail: "By your own command" };
+      return { mark: sinceMs(copiedAt ?? "") < freshFor ? "good" : "old", text: `Copied ${sinceThen(copiedAt ?? "")}`, detail: "By your own command" };
     }
     const best = bestToTake(backups);
     const again = best ? (
@@ -52,10 +59,51 @@ export default function BackupFacts({ backups, downloaded, copiedAt, waits, onDo
     if (from?.test === "failed") {
       return { mark: "old", text, detail: <>That backup did not pass its restore test. {again}</> };
     }
-    if (sinceMs(downloaded.at) >= freshCopy) {
+    if (sinceMs(downloaded.at) >= freshFor) {
       return { mark: "old", text, detail: again };
     }
     return { mark: "good", text, detail: from ? `The backup from ${momentIn(from.made_at)}` : "A backup that is not here any more" };
+  }
+
+  function scheduleFact(): Fact {
+    if (helpless) {
+      return { mark: "old", text: "Not running", detail: "The helper for backups is missing." };
+    }
+    if (!schedule) {
+      return { mark: "old", text: "Not running", detail: "Their timer is missing on the server." };
+    }
+    if (schedule.stopped) {
+      return {
+        mark: "old",
+        text: "Stopped on the server",
+        detail: (
+          <>
+            Somebody turned the timer off there. This turns it on again:
+            <CopyCommand text={startTimer} label="Copy the command that turns automatic backups on" />
+          </>
+        ),
+      };
+    }
+    const { enabled } = schedule;
+    return {
+      mark: enabled ? "good" : "old",
+      text: enabled ? scheduleText(schedule) : "Off",
+      // One button for both, so that it keeps the focus when its words change.
+      detail: (
+        <>
+          {enabled ? `Next: ${nextText(schedule)}.` : "Only when you choose Back up now."}{" "}
+          <button
+            type="button"
+            className="link-button"
+            aria-label={enabled ? "Change automatic backups" : "Turn on automatic backups"}
+            aria-describedby={`${id}-schedule`}
+            onClick={(event) => onSchedule(event.currentTarget)}
+          >
+            {enabled ? "Change" : "Turn on"}
+          </button>
+        </>
+      ),
+    };
   }
 
   return (
@@ -64,8 +112,8 @@ export default function BackupFacts({ backups, downloaded, copiedAt, waits, onDo
         <div key={names[index]} className={`backup-${mark}`}>
           <dt>{names[index]}</dt>
           <dd>
-            {text}
-            <span className="backup-detail">{detail}</span>
+            <span id={index === 3 ? `${id}-schedule` : undefined}>{text}</span>
+            <div className="backup-detail">{detail}</div>
           </dd>
         </div>
       ))}
@@ -73,13 +121,13 @@ export default function BackupFacts({ backups, downloaded, copiedAt, waits, onDo
   );
 }
 
-function lastFact(last: Backup | undefined): Fact {
+function lastFact(last: Backup | undefined, overdue: boolean, noneComes: boolean): Fact {
   if (!last) {
     return { mark: "unknown", text: "None yet", detail: "" };
   }
   const without = leftOutOf(last).map(({ name }) => name);
   return {
-    mark: isStale(last) || without.length > 0 ? "old" : "good",
+    mark: overdue || without.length > 0 || (noneComes && sinceMs(last.made_at) >= freshFor) ? "old" : "good",
     text: moment(last.made_at),
     detail: (
       <>
@@ -119,9 +167,9 @@ export function FactsSkeleton() {
           <dt>{name}</dt>
           <dd>
             <span className="loading-line" />
-            <span className="backup-detail">
+            <div className="backup-detail">
               <span className="loading-line" />
-            </span>
+            </div>
           </dd>
         </div>
       ))}

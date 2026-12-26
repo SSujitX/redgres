@@ -41,9 +41,12 @@ const calm: Backups = { ...calmBackups, file: null, nextFrom: 0 };
 it("names a time by its day, in UTC", () => {
   expect(plain(moment("2026-12-25T02:41:07Z"))).toBe("Today, 02:41 UTC");
   expect(plain(moment("2026-12-24T23:59:59Z"))).toBe("Yesterday, 23:59 UTC");
+  expect(plain(moment("2026-12-26T02:30:00Z"))).toBe("Tomorrow, 02:30 UTC");
+  expect(plain(moment("2026-12-27T00:00:00Z"))).toBe("27 Dec, 00:00 UTC");
   expect(plain(moment("2026-12-22T02:44:01Z"))).toBe("22 Dec, 02:44 UTC");
   expect(plain(moment("2025-12-25T02:41:07Z"))).toBe("25 Dec 2025, 02:41 UTC");
   expect(plain(momentIn("2026-12-25T02:41:07Z"))).toBe("today, 02:41 UTC");
+  expect(plain(momentIn("2026-12-26T02:30:00Z"))).toBe("tomorrow, 02:30 UTC");
   expect(plain(momentIn("2026-12-22T02:44:01Z"))).toBe("22 Dec, 02:44 UTC");
   expect(dayOf("2027-01-21T02:44:01Z")).toBe("21 Jan 2027");
   expect(moment("nonsense")).toBe("nonsense");
@@ -53,11 +56,11 @@ it("says what a backup holds, where it came from and what its test said", () => 
   expect(contentsOf(last)).toBe("12 databases and Redis");
   expect(contentsOf({ databases: last.databases.slice(0, 1), redis: null })).toBe("1 database");
   expect(backups.map((one) => plain(originOf(one)))).toEqual([
-    "Nightly",
+    "Automatic",
     "Made by hand",
-    "Nightly",
-    "Nightly",
-    "Nightly",
+    "Automatic",
+    "Automatic",
+    "Automatic",
     "From your computer, made on db1. Stays until 30 Dec",
     "Made before 1.4.0, single databases only",
   ]);
@@ -240,14 +243,17 @@ it("makes the same names as the server", () => {
 });
 
 it("shows one warning, the most serious first", () => {
-  const of = (more: Partial<Backups>, told = false, overdue = false) => plain(warningOf({ ...calm, ...more }, told, overdue)?.text ?? "");
+  const of = (more: Partial<Backups>, told = false) => plain(warningOf({ ...calm, ...more }, told)?.text ?? "");
   expect(of({})).toBe("");
   const broken = { backup: { ...nightRun, failed: "redis_unavailable", backup_id: "" } };
-  const stale = { backups: [backup(1, "2026-12-22T14:00:00Z")], postgres: { version: "18.6", ready: false, needed: "18.7" } };
+  const stale = { overdue: true, backups: [backup(1, "2026-12-22T14:00:00Z")], postgres: { version: "18.6", ready: false, needed: "18.7" } };
   expect(of({ ...broken, ...stale })).toBe("The last backup did not work. Redis did not answer. The older ones are still there.");
   // Its own panel says it while that is news.
   expect(of(broken, true)).toBe("");
   expect(of(stale)).toBe("There is no backup from the last 3 days.");
+  // With another schedule the same age can be what the owner wants, and the server knows that.
+  expect(of({ ...stale, overdue: false, postgres: calm.postgres })).toBe("");
+  expect(of({ ...stale, backup: backupRun, postgres: calm.postgres })).toBe("");
   const without = { ...last, databases: last.databases.slice(1), missing: [{ name: "analytics", reason: "dump_failed" }] };
   expect(of({ backups: [without, ...backups.slice(1)] })).toBe(
     "The last backup is without analytics: it could not be saved. Its last good backup is from yesterday, 16:20 UTC.",
@@ -263,21 +269,22 @@ it("shows one warning, the most serious first", () => {
   expect(of({ room: null })).toBe("");
   // A new server has none yet, and an old one should.
   expect(of({ backup: null, backups: [] })).toBe("");
-  expect(of({ backup: null, backups: [] }, false, true)).toBe("No backup was ever made, although one is due every night.");
+  expect(of({ backup: null, backups: [], overdue: true })).toBe("No backup was ever made, although one was due.");
   // An old file that was opened here is no reason to worry.
   expect(of({ backups: [last, backup(6, "2026-12-01T00:00:00Z", { by: "file", test: "failed" })] })).toBe("");
 });
 
 it("claims that everything is saved only as long as that is true", () => {
-  const saved = (more: Partial<Backups>, overdue = false) => isAllSaved({ ...calm, ...more }, overdue);
+  const saved = (more: Partial<Backups>) => isAllSaved({ ...calm, ...more });
   expect(saved({})).toBe(true);
   expect(saved({ backup: { ...nightRun, failed: "disk_full", backup_id: "" } })).toBe(false);
   expect(saved({ backup: { ...nightRun, failed: "cancelled", backup_id: "" } })).toBe(true);
-  expect(saved({ backups: [backup(1, "2026-12-22T14:00:00Z")] })).toBe(false);
+  expect(saved({ overdue: true })).toBe(false);
+  expect(saved({ backups: [backup(1, "2026-12-22T14:00:00Z")] })).toBe(true);
   expect(saved({ backups: [failed] })).toBe(false);
   expect(saved({ backups: [{ ...last, missing: [{ name: "blog", reason: "dump_failed" }] }] })).toBe(false);
   expect(saved({ backup: null, backups: [] })).toBe(true);
-  expect(saved({ backup: null, backups: [] }, true)).toBe(false);
+  expect(saved({ backup: null, backups: [], overdue: true })).toBe(false);
 });
 
 it("offers the newest good backup to take away, and else the newest that has a file", () => {

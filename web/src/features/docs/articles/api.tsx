@@ -68,6 +68,7 @@ export function ApiKeys() {
         <li>Turn a switch in Settings on or off, because the switches are there to stop it.</li>
         <li>Change your password, or connect and disconnect the domain, because that could lock you out.</li>
         <li>Make, download, restore or delete a backup, because it holds every password of this server.</li>
+        <li>Choose when backups are made, because they are your way back.</li>
         <li>Open pgAdmin or Redis Insight, because they know no limits of their own.</li>
       </ul>
       <H2>When a key ends</H2>

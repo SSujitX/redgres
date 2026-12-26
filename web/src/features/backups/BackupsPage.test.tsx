@@ -7,6 +7,7 @@ import {
   backupsNow,
   calmBackups,
   databaseList,
+  everyDay,
   everythingRestored,
   keptCopy,
   keptDatabase,
@@ -30,7 +31,6 @@ let sent: Sent[];
 let asked: string[];
 let offHost: object;
 let audit: { id: number; action: string; outcome: string; target?: string; request_id?: string }[] | null;
-let installed: string | undefined;
 let connection: { protocol: string; hostname: string };
 const id = "7".repeat(32);
 const go = { onNavigate: vi.fn(), onOpenUpdates: vi.fn(), onSelectArticle: vi.fn(), onSelectDatabase: vi.fn() };
@@ -44,7 +44,6 @@ beforeEach(() => {
   asked = [];
   offHost = {};
   audit = [{ id: 7, action: "owner.login", outcome: "success" }];
-  installed = undefined;
   connection = { protocol: "https:", hostname: "console.example.com" };
   answer = () => Response.json({ id }, { status: 202 });
   vi.stubGlobal("location", { ...window.location, ...connection });
@@ -57,9 +56,6 @@ beforeEach(() => {
     if (url.includes("/api/v1/audit")) {
       asked.push(url.split("/api/v1/")[1]);
       return audit ? Response.json({ events: audit }) : new Response("", { status: 502 });
-    }
-    if (url.endsWith("/api/v1/storage")) {
-      return Response.json({ audit: { oldest_at: "2026-02-03T08:15:00Z" }, installed_at: installed });
     }
     if (url.endsWith("/api/v1/backup")) {
       return Response.json({ configured: true, off_host: offHost });
@@ -106,6 +102,7 @@ async function confirm(name: string) {
   await settle();
 }
 const refusal = (error: object, status = 409) => () => Response.json({ error }, { status });
+const plainText = (value: string) => value.replaceAll("\u00a0", " ");
 const fact = (name: string) => text(screen.getByText(name, { selector: "dt" }).parentElement as HTMLElement);
 
 /* ---------------------------------------------------------- What it shows */
@@ -122,11 +119,12 @@ it("leads to the articles that have the way on, at headings that are there", asy
   expect(lookupDoc("restore")?.headings).toContain(heading);
 });
 
-it("answers the three questions, and lists every backup with what can be done", async () => {
+it("answers the four questions, and lists every backup with what can be done", async () => {
   await open();
   expect(fact("Last backup")).toBe("Last backupToday, 02:41 UTC12 databases and Redis, 1.2 GB");
   expect(fact("Restore test")).toContain("Passed");
   expect(fact("Copy outside this server")).toBe("Copy outside this serverDownloaded 9 days agoDownload the newest");
+  expect(fact("Automatic backups")).toBe("Automatic backupsEvery day at 02:30Next: tomorrow, 02:30 UTC. Change");
   const rows = within(screen.getByRole("list", { name: "Backups on this server" })).getAllByRole("listitem");
   expect(rows).toHaveLength(7);
   expect(text(rows[2])).toContain("Failed for 1 database");
@@ -176,12 +174,12 @@ it("says on a new server when the first one comes", async () => {
   await open();
   // Once is enough.
   expect(fact("Last backup")).toBe("Last backupNone yet");
-  expect(screen.getByText("There is no backup yet. The first one runs tonight, or make one now.")).toBeInTheDocument();
+  expect(screen.getByText("There is no backup yet. The first one runs tomorrow, 02:30 UTC, or make one now.", { normalizer: plainText })).toBeInTheDocument();
   expect(button("Upload a backup")).toBeInTheDocument();
 });
 
 it("says where the databases are when only the application is here", async () => {
-  body = { ...noBackups, available: false, problem: "app_only" };
+  body = { ...noBackups, available: false, problem: "app_only", schedule: null };
   await open();
   expect(screen.getByRole("status")).toHaveTextContent("Its databases are elsewhere, so back them up there.");
   expect(screen.queryByRole("button")).toBeNull();
@@ -191,9 +189,11 @@ it.each([
   ["off", "Backups are not set up on this server"],
   ["job_missing", "The helper for backups is missing."],
 ])("gives the command that repairs it when the problem is %s", async (problem, words) => {
-  body = { ...calmBackups, available: false, problem };
+  body = { ...calmBackups, available: false, problem, schedule: problem === "off" ? null : everyDay };
   await open();
   expect(document.body).toHaveTextContent(words);
+  expect(screen.queryByRole("button", { name: "Change automatic backups" })).toBeNull();
+  expect(screen.queryByText(/^Redgres saves everything/)).toBeNull();
   expect(document.body).toHaveTextContent("sudo bash -s -- --repair");
   expect(screen.queryByRole("button", { name: "Back up now" })).toBeNull();
   expect(screen.queryByRole("button", { name: /^Restore/ })).toBeNull();
@@ -273,24 +273,19 @@ it("says that the first backup is being made", async () => {
   expect(screen.getByText("There is no backup yet. The first one is being made.")).toBeInTheDocument();
 });
 
-it.each<[string, string | undefined, boolean]>([
-  ["a new server, also with the audit log of an old one", ago(35 * 60), false],
-  ["a server that nobody knows the age of", undefined, false],
-  ["a server that is two days old", ago(48 * 60), true],
-])("does not promise a backup for tonight for ever: %s", async (_, at, late) => {
-  body = noBackups;
-  installed = at;
+it.each([false, true])("does not promise a first backup when one should be there already (overdue: %s)", async (overdue) => {
+  body = { ...noBackups, overdue };
   await open();
-  expect(screen.queryByText(/No backup was ever made/) !== null).toBe(late);
-  expect(screen.queryByText(/The first one runs tonight, or make one now/) === null).toBe(late);
-  expect(screen.queryByText(/^Redgres saves everything every night/) === null).toBe(late);
+  expect(screen.queryByText("No backup was ever made, although one was due.", { exact: false }) !== null).toBe(overdue);
+  expect(screen.queryByText(/The first one runs/) === null).toBe(overdue);
+  expect(screen.queryByText(/^Redgres saves everything by itself/) === null).toBe(overdue);
 });
 
 it("does not say that all is saved above a warning that says otherwise", async () => {
   body.backup = { ...nightRun, failed: "redis_unavailable", backup_id: "" };
   await open();
   expect(screen.getByText(/The last backup did not work/)).toBeInTheDocument();
-  expect(screen.queryByText(/saves everything every night/)).toBeNull();
+  expect(screen.queryByText(/saves everything by itself/)).toBeNull();
   expect(screen.getByText("What is saved on this server, and how to bring it back.")).toBeInTheDocument();
 });
 
@@ -305,6 +300,250 @@ it("asks less often when the server stays away, and says that it goes on", async
   expect(quick).toBeGreaterThanOrEqual(5);
   expect(fetched.mock.calls.length - quick).toBeLessThanOrEqual(6);
   expect(fetched.mock.calls.length - quick).toBeGreaterThanOrEqual(5);
+});
+
+/* ----------------------------------------------------- Automatic backups */
+
+const workdays = { ...everyDay, days: ["mon", "tue", "wed", "thu", "fri"] };
+const off = { ...everyDay, enabled: false, next_at: null };
+const stopped = { ...everyDay, stopped: true, next_at: null };
+
+it.each<[string, object, string, string]>([
+  ["on some days", workdays, "Monday to Friday at 02:30Next: tomorrow, 02:30 UTC. Change", "backup-good"],
+  [
+    "in another time zone",
+    { ...everyDay, zone: "Europe/Berlin", offset_minutes: 60, next_at: "2026-12-26T01:30:00Z" },
+    "Every day at 02:30Next: tomorrow, 02:30 (01:30 UTC). Change",
+    "backup-good",
+  ],
+  ["off", off, "OffOnly when you choose Back up now. Turn on", "backup-old"],
+  ["stopped by root", stopped, "Stopped on the serverSomebody turned the timer off there. This turns it on again:sudo systemctl enable --now redgres-backup.timer", "backup-old"],
+])("says when backups are made, and what can be done: %s", async (_, schedule, words, mark) => {
+  body.schedule = schedule;
+  await open();
+  expect(fact("Automatic backups").replace("Copy the command", "")).toContain(`Automatic backups${words}`);
+  expect(screen.getByText("Automatic backups", { selector: "dt" }).parentElement).toHaveClass(mark);
+  // What was chosen is no fault, so it is no warning either. The lead just does not claim more than is true.
+  expect(document.querySelector(".form-warning")).toBeNull();
+  expect(screen.getByText(/^Redgres saves everything/)).toHaveTextContent(
+    mark === "backup-good" ? "Redgres saves everything by itself and proves that it can be restored." : "Redgres saves everything when asked and proves that it can be restored.",
+  );
+});
+
+it.each<[object, string]>([
+  [off, "There is no backup yet. Automatic backups are off, so make one now."],
+  [stopped, "There is no backup yet. Automatic backups are stopped on the server, so make one now."],
+])("promises no first backup when none comes by itself", async (schedule, words) => {
+  body = { ...noBackups, schedule };
+  await open();
+  expect(screen.getByText(words)).toBeInTheDocument();
+});
+
+const day = (name: string) => within(dialog()).getByRole("checkbox", { name });
+const chosen = () => within(dialog()).getAllByRole<HTMLInputElement>("checkbox").filter(({ checked }) => checked).map((one) => one.getAttribute("aria-label"));
+
+it("lets the owner choose the days, the time and how long they stay, and shows it at once", async () => {
+  await open();
+  const opener = button("Change automatic backups");
+  expect(opener).toHaveAccessibleDescription("Every day at\u00a002:30");
+  opener.focus();
+  fireEvent.click(opener);
+  expect(dialog()).toHaveAccessibleName("Automatic backups");
+  expect(within(dialog()).getByRole("radio", { name: "On" })).toBeChecked();
+  expect(chosen()).toEqual(["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]);
+  expect(within(dialog()).getByLabelText("Time")).toHaveValue("02:30");
+  expect(within(dialog()).getByLabelText("Keep backups for")).toHaveValue("7");
+  expect(within(dialog()).getByLabelText("Keep backups for")).toHaveTextContent("3 days7 days14 days30 days60 days90 days365 days");
+  for (const name of ["Tuesday", "Thursday", "Saturday", "Sunday"]) {
+    fireEvent.click(day(name));
+  }
+  expect(dialog()).toHaveTextContent("Mon, Wed, Fri");
+  choose("Time", "14:00");
+  choose("Keep backups for", "30");
+  expect(dialog()).not.toHaveTextContent("Older backups");
+  expect(within(dialog()).getByRole("button", { name: "Save" })).toBeDisabled();
+  type("Your Redgres password", "owner pw");
+
+  const schedule = { ...everyDay, days: ["mon", "wed", "fri"], time: "14:00", next_at: "2026-12-28T14:00:00Z" };
+  answer = () => {
+    away = true;
+    return Response.json({ schedule, keep_days: 30, request_id: "r1" });
+  };
+  await confirm("Save");
+  expect(sent).toEqual([
+    {
+      method: "PUT",
+      path: "/schedule",
+      body: { enabled: true, days: ["mon", "wed", "fri"], time: "14:00", keep_days: 30, owner_password: "owner pw" },
+      csrf: "csrf",
+    },
+  ]);
+  // Before the server says anything more.
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(fact("Automatic backups")).toBe("Automatic backupsMon, Wed, Fri at 14:00Next: 28 Dec, 14:00 UTC. Change");
+  expect(screen.getByText(/The newest of each of the last 30 days/)).toBeInTheDocument();
+  expect(button("Change automatic backups")).toHaveFocus();
+});
+
+it("waits for a day and for the password", async () => {
+  body.schedule = { ...everyDay, days: ["sun"] };
+  await open();
+  press("Change automatic backups");
+  type("Your Redgres password", "owner pw");
+  expect(dialog()).toHaveTextContent("Every Sunday");
+  fireEvent.click(day("Sunday"));
+  expect(dialog()).toHaveTextContent("Choose at least one day.");
+  expect(within(dialog()).getByRole("button", { name: "Save" })).toBeDisabled();
+  await confirm("Save");
+  expect(sent).toHaveLength(0);
+  fireEvent.click(day("Saturday"));
+  expect(within(dialog()).getByRole("button", { name: "Save" })).toBeEnabled();
+  type("Your Redgres password", "");
+  await confirm("Save");
+  expect(sent).toHaveLength(0);
+});
+
+it("turns them off without forgetting the days, and says what that means", async () => {
+  await open();
+  press("Change automatic backups");
+  // Off without a day is no choice of days.
+  within(dialog()).getAllByRole("checkbox").forEach((one) => fireEvent.click(one));
+  fireEvent.click(within(dialog()).getByRole("radio", { name: "Off" }));
+  // The days and the time keep their place, so that the switch stays below the finger.
+  within(dialog()).getAllByRole("checkbox").forEach((one) => expect(one).toBeDisabled());
+  expect(within(dialog()).getByLabelText("Time")).toBeDisabled();
+  expect(within(dialog()).getByLabelText("Keep backups for")).toBeEnabled();
+  expect(dialog()).toHaveTextContent("Nothing is backed up by itself. What is there stays.");
+  // Two sentences about the same backups never say the opposite.
+  choose("Keep backups for", "3");
+  expect(dialog()).not.toHaveTextContent("What is there stays.");
+  expect(dialog()).toHaveTextContent("Older backups are deleted with the next one.");
+  choose("Keep backups for", "7");
+  type("Your Redgres password", "owner pw");
+  answer = () => {
+    body.schedule = off;
+    return Response.json({ schedule: off, keep_days: 7 });
+  };
+  await confirm("Turn off");
+  expect(sent[0].body).toEqual({ enabled: false, days: everyDay.days, time: "02:30", keep_days: 7, owner_password: "owner pw" });
+  expect(fact("Automatic backups")).toContain("Off");
+  // The way back begins with "on".
+  press("Turn on automatic backups");
+  expect(within(dialog()).getByRole("radio", { name: "On" })).toBeChecked();
+  expect(chosen()).toHaveLength(7);
+  expect(within(dialog()).getByRole("button", { name: "Turn on" })).toBeInTheDocument();
+});
+
+it("says that fewer days delete older backups, and keeps a number of its own in the list", async () => {
+  body.keep_days = 10;
+  await open();
+  press("Change automatic backups");
+  expect(within(dialog()).getByLabelText("Keep backups for")).toHaveValue("10");
+  expect(within(dialog()).getByLabelText("Keep backups for")).toHaveTextContent("3 days7 days10 days14 days");
+  expect(within(dialog()).getByLabelText("Keep backups for")).toHaveAccessibleDescription("Days without a backup do not count.");
+  choose("Keep backups for", "7");
+  expect(within(dialog()).getByLabelText("Keep backups for")).toHaveAccessibleDescription(
+    "Older backups are deleted with the next one.",
+  );
+  expect(within(dialog()).getByLabelText("Keep backups for")).toHaveTextContent("3 days7 days10 days14 days");
+});
+
+it("keeps what was chosen after a wrong password, and when the server says something new", async () => {
+  await open();
+  press("Change automatic backups");
+  fireEvent.click(day("Monday"));
+  choose("Time", "23:30");
+  answer = refusal({ code: "reauth_required", message: "x" }, 403);
+  type("Your Redgres password", "wrong");
+  await confirm("Save");
+  expect(within(dialog()).getByRole("alert")).toHaveTextContent("Your Redgres password is incorrect.");
+  body.schedule = off;
+  body.keep_days = 90;
+  await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+  await settle();
+  expect(fact("Automatic backups")).toContain("Off");
+  expect(chosen()).toEqual(["Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]);
+  expect(within(dialog()).getByLabelText("Time")).toHaveValue("23:30");
+  expect(within(dialog()).getByLabelText("Keep backups for")).toHaveValue("7");
+  answer = refusal({ code: "dependency_unavailable", message: "The schedule could not be written on the server. Nothing was changed." }, 503);
+  type("Your Redgres password", "owner pw");
+  await confirm("Turn on");
+  expect(within(dialog()).getByRole("alert")).toHaveTextContent("The schedule could not be written on the server. Nothing was changed.");
+});
+
+it("shows a backup that begins by itself, and is calm again when none comes", async () => {
+  body.schedule = { ...everyDay, next_at: "2026-12-25T14:30:00Z" };
+  await open();
+  const questions = () => asked.filter((path) => path.startsWith("backups")).length;
+  const until = Date.parse("2026-12-25T14:30:00Z") - Date.now();
+  await settle(until);
+  expect(questions()).toBe(1);
+  body.schedule = everyDay;
+  await settle(1_000);
+  expect(questions()).toBe(2);
+  body.backup = { ...backupRun, by: "timer" };
+  await settle(10_000);
+  expect(screen.getByRole("region", { name: "What the server does now" })).toHaveTextContent("Backing up");
+  body.backup = nightRun;
+  for (let step = 0; step < 20; step += 1) {
+    await settle(10_000);
+  }
+  const calm = questions();
+  await settle(3_500_000);
+  expect(questions()).toBe(calm);
+});
+
+it.each([
+  ["behind", -30 * 24 * 60],
+  ["ahead", 4],
+])("asks once an hour with a clock that is far %s, neither without end nor never again", async (_, minutes) => {
+  vi.setSystemTime(Date.parse(backupsNow) + minutes * 60_000);
+  body.schedule = { ...everyDay, next_at: backupsNow };
+  await open();
+  const questions = () => asked.filter((path) => path.startsWith("backups")).length;
+  for (let step = 0; step < 20; step += 1) {
+    await settle(10_000);
+  }
+  const before = questions();
+  await settle(3 * 3_600_000);
+  expect(questions()).toBe(before + 3);
+});
+
+it("says what the time of the server is for the owner", async () => {
+  vi.spyOn(Date.prototype, "getTimezoneOffset").mockReturnValue(-360);
+  body.schedule = { ...everyDay, zone: "America/New_York", offset_minutes: -300 };
+  await open();
+  press("Change automatic backups");
+  expect(within(dialog()).getByLabelText("Time")).toHaveAccessibleDescription(
+    "In the server’s time zone, America/New York. For you that is now 13:30.",
+  );
+  choose("Time", "23:30");
+  expect(within(dialog()).getByLabelText("Time")).toHaveAccessibleDescription(/For you that is now 10:30 on the day after\.$/);
+});
+
+it("has the way on when the timer is gone, and still makes a backup", async () => {
+  body.schedule = null;
+  await open();
+  expect(fact("Automatic backups")).toBe("Automatic backupsNot runningTheir timer is missing on the server.");
+  expect(screen.getByRole("alert")).toHaveTextContent("The timer for automatic backups is missing. Nothing is backed up by itself.");
+  expect(button("Copy the command that installs it again")).toBeInTheDocument();
+  expect(button("Back up now")).not.toHaveAttribute("aria-disabled");
+});
+
+it("marks an old backup where none comes by itself", async () => {
+  const mark = () => screen.getByText("Last backup", { selector: "dt" }).parentElement?.className;
+  body.schedule = off;
+  const view = await open();
+  expect(mark()).toBe("backup-good");
+  view.unmount();
+  vi.setSystemTime(Date.parse(backupsNow) + 8 * 86_400_000);
+  const later = await open();
+  expect(mark()).toBe("backup-old");
+  later.unmount();
+  // With one a week the age alone is no news: the server says when one is late.
+  body.schedule = { ...everyDay, days: ["sun"], next_at: "2027-01-03T02:30:00Z" };
+  await open();
+  expect(mark()).toBe("backup-good");
 });
 
 /* ------------------------------------------------------------ Back up now */
@@ -343,6 +582,16 @@ it("tells when the next one can begin, without a question to the server", async 
   await settle();
   expect(sent).toHaveLength(0);
   expect(text(screen.getAllByRole("status")[0])).toBe("You made one 6 minutes ago. The next one can begin at 14:15 UTC.");
+});
+
+it("names the day when the next one can only begin after midnight", async () => {
+  vi.setSystemTime(new Date("2026-12-25T23:55:00Z"));
+  body.wait_seconds = 540;
+  body.backup = { ...nightRun, by: "owner", started_at: "2026-12-25T23:53:00Z", ended_at: "2026-12-25T23:54:00Z" };
+  await open();
+  press("Back up now");
+  await settle();
+  expect(text(screen.getAllByRole("status")[0])).toBe("You made one 1 minute ago. The next one can begin tomorrow, 00:04 UTC.");
 });
 
 it("stops a backup, and says that nothing is left of it", async () => {

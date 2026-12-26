@@ -4,9 +4,19 @@ const FOCUSABLE =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
 const CONTROL = "button, [href], input, select, textarea, summary, [tabindex]";
 
+/** A group of radio buttons is one stop for Tab: the chosen one, where there is one. */
+function isPassedOver(node: HTMLElement, root: HTMLElement): boolean {
+  return (
+    node instanceof HTMLInputElement &&
+    node.type === "radio" &&
+    !node.checked &&
+    Array.from(root.querySelectorAll<HTMLInputElement>('input[type="radio"]')).some((one) => one.checked && one.name === node.name)
+  );
+}
+
 function focusableIn(root: HTMLElement): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
-    (node) => !node.hasAttribute("disabled") && node.tabIndex !== -1,
+    (node) => !node.hasAttribute("disabled") && node.tabIndex !== -1 && !isPassedOver(node, root),
   );
 }
 

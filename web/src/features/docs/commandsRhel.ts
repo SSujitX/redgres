@@ -16,7 +16,7 @@ export const rhelCommands: Readonly<Record<string, Partial<Pick<ServerCommand, "
     text: "systemctl list-units --all --no-pager 'redgres*' 'cloudflared-redgres*' 'postgresql-*' 'pgbouncer*' 'docker.service'",
   },
   "timers-list": {
-    note: "The backup is redgres-backup.timer, the renewal of certificates is certbot-renew.timer.",
+    note: "redgres-backup.timer looks every half hour whether a backup is due. The renewal of certificates is certbot-renew.timer.",
   },
   "logs-certificates": {
     text: "journalctl -u redgres-tls-issue.service -u certbot-renew.service -n 100 --no-pager",

@@ -3,9 +3,11 @@ import { fetchBackupStatus, type BackupStatus } from "../../api/backup";
 import { WhenStamp } from "../../components/AuditText";
 import type { SectionId } from "../../nav";
 import { countOf } from "../../text/formatCount";
-import { staleAfter } from "../backups/backupText";
 import { headingPlace } from "../docs/places";
 import { duration, sinceThen } from "./words";
+
+/** Whatever the owner chose for the backups: before an upgrade one from last week is old. */
+const oldAfter = 36 * 3_600_000;
 
 type UpgradeEffectsProps = {
   onNavigate: (id: SectionId) => void;
@@ -72,7 +74,7 @@ function LastBackup({ onNavigate }: { onNavigate: (id: SectionId) => void }) {
   const backup = status && status !== "unknown" && status.configured ? status.last_backup : undefined;
   const at = Date.parse(backup?.completed_at ?? "") > 0 ? (backup?.completed_at ?? "") : "";
   const without = backup?.failed_databases?.length ?? 0;
-  const old = at !== "" && Date.now() - Date.parse(at) > staleAfter;
+  const old = at !== "" && Date.now() - Date.parse(at) > oldAfter;
   const known = status !== null && status !== "unknown";
   return (
     <div className="release-backup">

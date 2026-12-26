@@ -3,18 +3,15 @@ import { fetchBackupStatus, type BackupStatus } from "../../api/backup";
 import type { SectionId } from "../../nav";
 import { countOf } from "../../text/formatCount";
 import { duration } from "../server/words";
-import { staleAfter } from "./backupText";
 import { lastSeen } from "./lastSeen";
-import { isOverdue } from "./overdue";
 
 /** Why the owner should look at the backups, or empty. */
-function problemOf({ configured, last_run: run, last_backup: backup }: BackupStatus): string {
-  const ago = Date.now() - Date.parse(backup?.completed_at ?? "");
+function problemOf({ configured, overdue, last_run: run, last_backup: backup }: BackupStatus): string {
   if (!configured) {
     return "";
   }
-  if (ago > staleAfter) {
-    return `No backup for ${duration(ago)}.`;
+  if (overdue) {
+    return backup?.completed_at ? `No backup for ${duration(Date.now() - Date.parse(backup.completed_at))}.` : "There is no backup yet.";
   }
   const without = backup?.failed_databases?.length ?? 0;
   if (without > 0) {
@@ -29,11 +26,9 @@ export default function BackupLine({ asked, onNavigate }: { asked: number; onNav
   useEffect(() => {
     const controller = new AbortController();
     fetchBackupStatus({ signal: controller.signal })
-      .then(async ({ status, body }) => {
-        const never = status === 200 && body.configured && !body.last_run && !body.last_backup;
-        const overdue = never && (await isOverdue(controller.signal));
+      .then(({ status, body }) => {
         if (!controller.signal.aborted) {
-          lastSeen.problem = overdue ? "There is no backup yet." : status === 200 ? problemOf(body) : "";
+          lastSeen.problem = status === 200 ? problemOf(body) : "";
           setProblem(lastSeen.problem);
         }
       })

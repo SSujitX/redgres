@@ -14,8 +14,13 @@ const noAnswer = "The server does not answer.";
 /** So long the end of something is news, also after the page was loaded again. */
 const newsFor = 600_000;
 
+/** An automatic backup begins within a minute or so of its time, and so long the page looks out for it. */
+const beginsWithin = 180_000;
+/** Where nothing is to come before. A clock that is ahead of the server or behind it makes the page neither miss a backup for good nor ask without end. */
+const askRarely = 3_600_000;
+
 /** What the server has just taken, until it says something about it itself. */
-export type Taken = Partial<Pick<Backups, "backup" | "restore" | "file" | "backups">>;
+export type Taken = Partial<Pick<Backups, "backup" | "restore" | "file" | "backups" | "schedule" | "keep_days">>;
 
 export type ServerBackups = {
   /** Null until the server has answered once. */
@@ -58,6 +63,8 @@ export function useBackups(watching: boolean): ServerBackups {
   const busy = isBusy(backups) || watching;
   /** Somebody opened the page, came back to it or pressed a button. What the page asks by itself keeps no session alive. */
   const byOwner = useRef(true);
+  /** When the next automatic backup begins, as the server said it last, or 0. */
+  const due = useRef(0);
 
   useEffect(() => {
     let over = false;
@@ -105,6 +112,12 @@ export function useBackups(watching: boolean): ServerBackups {
         timer = window.setTimeout(() => void ask(), askEvery);
       } else if (answer.backups === null || (answer.backups.problem === "" && answer.backups.postgres === null)) {
         timer = window.setTimeout(() => void ask(), askSlowly);
+      } else if (Date.now() >= due.current && Date.now() < due.current + beginsWithin) {
+        timer = window.setTimeout(() => void ask(), askSlowly);
+      } else {
+        due.current = Date.parse(answer.backups.schedule?.next_at ?? "") || 0;
+        const left = due.current - Date.now() + 1_000;
+        timer = window.setTimeout(() => void ask(), left > 0 ? Math.min(left, askRarely) : askRarely);
       }
     }
 
@@ -122,7 +135,7 @@ export function useBackups(watching: boolean): ServerBackups {
     setAsked((count) => count + 1);
   }, []);
 
-  // The nightly backup can have run meanwhile, or somebody did something in another window.
+  // An automatic backup can have run meanwhile, or somebody did something in another window.
   useEffect(() => {
     function onVisibility() {
       if (!document.hidden) {

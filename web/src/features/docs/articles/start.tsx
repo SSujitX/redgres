@@ -220,8 +220,8 @@ export function FirstSteps() {
       <H2>Think of the day something breaks</H2>
       <ul>
         <li>
-          Backups run every night by themselves, but they stay on this server. Download one every week. That file brings
-          everything back on a new server:{" "}
+          Backups run by themselves, every day unless you choose other days, but they stay on this server. Download one
+          every week. That file brings everything back on a new server:{" "}
           <DocLink to="backups" at="Take one to another computer">
             Take one to another computer
           </DocLink>

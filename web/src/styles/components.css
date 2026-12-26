@@ -621,7 +621,7 @@ label {
   margin-bottom: 10px;
 }
 
-.field-stack > :is(input, .password-row):has(+ :is(.field-hint, .field-problem)) {
+.field-stack > :is(input, select, .password-row):has(+ :is(.field-hint, .field-problem)) {
   margin-bottom: 0;
 }
 
@@ -1244,6 +1244,7 @@ label {
 .form-buttons {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
   gap: var(--space-2);
 }

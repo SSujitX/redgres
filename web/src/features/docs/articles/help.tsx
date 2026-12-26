@@ -148,7 +148,7 @@ export function Troubleshooting() {
       </Case>
       <Case see="Rows or a whole database were deleted by mistake">
         <p>
-          A backup of an earlier night still has them. <DocLink to="restore" /> shows how to take back single rows, a
+          An earlier backup still has them. <DocLink to="restore" /> shows how to take back single rows, a
           database, or one that is gone. What was written since then stays.
         </p>
       </Case>
@@ -206,7 +206,7 @@ export function Troubleshooting() {
         </p>
       </Case>
       <H2>Backups and disk</H2>
-      <Case see="“The last backup did not work.” or “There is no backup from the last … hours.”">
+      <Case see="“The last backup did not work.” or “There is no backup from the last …”">
         <p>
           The page <Ui>Backup and restore</Ui> says why, and the log names the step.{" "}
           <DocLink to="backups" at="If something is wrong">
@@ -222,8 +222,8 @@ export function Troubleshooting() {
           <li>Find out what takes the space.</li>
           <li>Shorten the logs. That is always safe.</li>
           <li>
-            Delete old backups on the page <Ui>Backup and restore</Ui>, or keep them for fewer days with{" "}
-            <code>REDGRES_BACKUP_KEEP</code>.
+            Delete old backups on the page <Ui>Backup and restore</Ui>, or choose under <Ui>Automatic backups</Ui> there that
+            fewer days are kept.
           </li>
           <li>Get a bigger disk if the databases themselves have grown.</li>
         </ol>

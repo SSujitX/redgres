@@ -11,30 +11,35 @@ export type Phrase = string | readonly (string | readonly string[])[];
 
 /* --------------------------------------------------------------- Times */
 
-function iso(at: string): string {
-  const time = Date.parse(at);
+function iso(at: string, ahead = 0): string {
+  const time = Date.parse(at) + ahead * 60_000;
   return Number.isNaN(time) ? "" : new Date(time).toISOString();
 }
 
-/** "Today, 02:41 UTC", "24 Dec, 16:20 UTC", and with the year when it is not this one. In UTC, as everywhere here. */
-export function moment(at: string): string {
-  const day = iso(at);
+/** "02:41 UTC" */
+export function utcTime(at: string): string {
+  return `${iso(at).slice(11, 16)}\u00a0UTC`;
+}
+
+/**
+ * "Today, 02:41 UTC", "24 Dec, 16:20 UTC", and with the year when it is not this one. In UTC, as everywhere here. With
+ * `ahead`, the minutes that a clock is ahead of it, this is what that clock shows, without "UTC".
+ */
+export function moment(at: string, ahead = 0): string {
+  const day = iso(at, ahead);
   if (day === "") {
     return displayText(at);
   }
-  const time = `${day.slice(11, 16)}\u00a0UTC`;
-  if (day.slice(0, 10) === new Date().toISOString().slice(0, 10)) {
-    return `Today, ${time}`;
-  }
-  if (day.slice(0, 10) === new Date(Date.now() - dayMs).toISOString().slice(0, 10)) {
-    return `Yesterday, ${time}`;
-  }
-  return `${dayOf(at)}, ${time}`;
+  const time = ahead === 0 ? utcTime(at) : day.slice(11, 16);
+  const near = ["Yesterday", "Today", "Tomorrow"].find(
+    (_, index) => day.slice(0, 10) === new Date(Date.now() + ahead * 60_000 + (index - 1) * dayMs).toISOString().slice(0, 10),
+  );
+  return `${near ?? dayOf(day)}, ${time}`;
 }
 
 /** The same inside a sentence. */
-export function momentIn(at: string): string {
-  return moment(at).replace(/^(Today|Yesterday)/, (word) => word.toLowerCase());
+export function momentIn(at: string, ahead = 0): string {
+  return moment(at, ahead).replace(/^(Yesterday|Today|Tomorrow)/, (word) => word.toLowerCase());
 }
 
 /** "22 Dec", with the year when it is not this one. */
@@ -60,7 +65,7 @@ export function contentsOf({ databases, redis }: Pick<Backup, "databases" | "red
 }
 
 const origins: Record<string, string> = {
-  timer: "Nightly",
+  timer: "Automatic",
   owner: "Made by hand",
   file: "From your computer",
   "": "Made before 1.4.0, single databases only",
@@ -155,13 +160,6 @@ export function whyGone(database: string, { backup, backups }: Pick<Backups, "ba
 export function bestToTake(backups: Backup[]): Backup | undefined {
   const files = backups.filter(({ file_bytes }) => file_bytes !== null);
   return files.find(({ newest_good }) => newest_good) ?? files[0];
-}
-
-/** They run every night, so a healthy server never gets this far. */
-export const staleAfter = 36 * 3_600_000;
-
-export function isStale({ made_at }: Backup): boolean {
-  return sinceMs(made_at) > staleAfter;
 }
 
 /** The newest good one before this that holds the database. */
@@ -623,13 +621,16 @@ export function keptWords({ state }: Pick<Kept, "state">): string {
 
 /* ------------------------------------------------------------- Warnings */
 
-/** Whether it is true that all of this server is saved every night. `overdue`: it is old enough for a backup. */
-export function isAllSaved({ backup, backups }: Pick<Backups, "backup" | "backups">, overdue: boolean): boolean {
+/** Whether it is true that all of this server is saved. A new one may still wait for its first backup. */
+export function isAllSaved({ backup, backups, overdue }: Pick<Backups, "backup" | "backups" | "overdue">): boolean {
   const last = lastOwn(backups);
+  if (overdue) {
+    return false;
+  }
   if (backup && !backup.running && !backup.waiting && backupEnd(backup, backups).kind === "failed") {
     return false;
   }
-  return last ? !isStale(last) && last.missing.length === 0 && last.test !== "failed" : !overdue;
+  return !last || (last.missing.length === 0 && last.test !== "failed");
 }
 
 type Warning = { text: Phrase; way?: Way };
@@ -638,7 +639,7 @@ type Warning = { text: Phrase; way?: Way };
  * What the owner has to know, the most serious first. The page shows one. What just happened is
  * told by its own panel.
  */
-export function warningOf({ backup, backups, postgres, room }: Backups, told: boolean, overdue: boolean): Warning | null {
+export function warningOf({ backup, backups, overdue, postgres, room }: Backups, told: boolean): Warning | null {
   const last = lastOwn(backups);
   const running = backup !== null && (backup.running || backup.waiting);
   if (backup && !running && !told) {
@@ -658,8 +659,8 @@ export function warningOf({ backup, backups, postgres, room }: Backups, told: bo
       return { text: ["The last backup is without ", names, `${why}.${instead}`], way: "logs" };
     }
   }
-  if (!running && (last ? isStale(last) : overdue)) {
-    return { text: last ? `There is no backup from the last ${duration(sinceMs(last.made_at))}.` : "No backup was ever made, although one is due every night.", way: "logs" };
+  if (overdue && !running) {
+    return { text: last ? `There is no backup from the last ${duration(sinceMs(last.made_at))}.` : "No backup was ever made, although one was due.", way: "logs" };
   }
   if (last && !told) {
     const bad = notRestored(last);

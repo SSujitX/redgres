@@ -206,7 +206,6 @@ const STORAGE_BODY = {
     events: 12480,
     oldest_at: "2026-02-03T08:15:00Z",
   },
-  installed_at: "2026-02-03T08:14:00Z",
   request_id: "00000000000000000000000000000010",
 };
 
@@ -303,8 +302,8 @@ async function interceptShellAPIs(page: Page) {
   await page.route("**/api/v1/settings/changes", (route) => jsonRoute(route, "GET", CHANGE_SWITCHES_BODY));
 
   // Backups: none, as on an install of the application alone
-  await page.route("**/api/v1/backup", (route) => jsonRoute(route, "GET", { configured: false }));
-  await page.route(/\/api\/v1\/backups(\?.*)?$/, (route) => jsonRoute(route, "GET", { ...noBackups, available: false, problem: "app_only" }));
+  await page.route("**/api/v1/backup", (route) => jsonRoute(route, "GET", { configured: false, overdue: false }));
+  await page.route(/\/api\/v1\/backups(\?.*)?$/, (route) => jsonRoute(route, "GET", { ...noBackups, available: false, problem: "app_only", schedule: null }));
 
   // Disk space, logs and audit log
   await page.route("**/api/v1/storage", (route) => jsonRoute(route, "GET", STORAGE_BODY));

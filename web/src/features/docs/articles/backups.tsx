@@ -7,20 +7,48 @@ export function Backups() {
   return (
     <>
       <Lead>
-        Every night Redgres saves all databases, Redis and its own records on this server, and proves that they can be
-        restored. One thing is left for you: keep a backup on another computer as well.
+        Every day, or on the days that you choose, Redgres saves all databases, Redis and its own records on this server,
+        and proves that they can be restored. One thing is left for you: keep a backup on another computer as well.
       </Lead>
-      <H2>What happens every night</H2>
+      <H2>What happens at a backup</H2>
       <ol>
-        <li>Between 02:30 and 03:00, in the time zone of the server, a backup begins. Your applications go on.</li>
+        <li>
+          It begins by itself at 02:30 in the time zone of the server, unless you chose another time. Your applications go
+          on.
+        </li>
         <li>Every database is saved, then Redis and the records of the console.</li>
         <li>The backup is restored into a closed copy, and the rows are counted. This is the restore test.</li>
         <li>Backups that are old enough are deleted.</li>
       </ol>
       <p>
-        If the server was off at that time, the backup runs after the next start. A database that cannot be saved does
-        not stop the others, and the page <Ui>Backup and restore</Ui> names it. This belongs to the full installation; an
-        installation of the application alone has no backups.
+        If the server was off at that time, the backup begins within half an hour after the next start. A database that
+        cannot be saved does not stop the others, and the page <Ui>Backup and restore</Ui> names it. This belongs to the
+        full installation; an installation of the application alone has no backups.
+      </p>
+      <H2>Choose the days and the time</H2>
+      <p>
+        On the page <Ui>Backup and restore</Ui>, <Ui>Automatic backups</Ui> says when the next one comes. Choose{" "}
+        <Ui>Change</Ui> there for other days, another time, or how many days are kept. The time is the one of the server,
+        and the window says what that is for you. What you choose counts from the moment you save it.
+      </p>
+      <p>
+        <Ui>Off</Ui> ends the automatic backups. <Ui>Turn on</Ui> begins them again on the same days. While they
+        are off:
+      </p>
+      <ul>
+        <li>
+          <Ui>Back up now</Ui> works as before.
+        </li>
+        <li>The backups that are there stay. Old ones are deleted only when a new one is made.</li>
+        <li>
+          A database can still be deleted only with a backup from the last 24 hours. So make one first. The same holds
+          when you chose fewer days.
+        </li>
+        <li>There is no warning when the last backup gets old.</li>
+      </ul>
+      <p>
+        <Ui>Stopped on the server</Ui> means that somebody turned the timer off there. The console cannot turn it on again,
+        so it shows the command.
       </p>
       <H2>What is in a backup, and what is not</H2>
       <Terms>
@@ -56,9 +84,14 @@ export function Backups() {
         stays for 30 days.
       </p>
       <p>
-        <code>REDGRES_BACKUP_KEEP</code> is the number of days with a backup, from 1 to 365. See{" "}
-        <DocLink to="files-settings" at="Change a setting of Redgres">
-          Change a setting of Redgres
+        Choose another number under <Ui>Automatic backups</Ui>, from 3 to 365. Only days with a backup count, so with one
+        backup a week, 7 days are 7 weeks. If you choose fewer than before, the next backup deletes the older ones.
+      </p>
+      <p>
+        Until you save a choice there, the number is <code>REDGRES_BACKUP_KEEP</code> in the settings file. After that
+        this setting does nothing. See{" "}
+        <DocLink to="files-settings" at="Settings you may change">
+          Settings you may change
         </DocLink>
         .
       </p>
@@ -147,12 +180,11 @@ export function Backups() {
       </p>
       <H2>If something is wrong</H2>
       <p>
-        <Ui>Backup and restore</Ui> and <Ui>Overview</Ui> say so in words, also when there is no backup from the last 36 hours. The
-        older backups stay whole. In a shell you see codes:
+        <Ui>Backup and restore</Ui> and <Ui>Overview</Ui> say so in words, also when an automatic backup is 12 hours late.
+        The older backups stay whole. In a shell you see codes:
       </p>
       <Cmd id="backup-status" />
       <Cmd id="logs-backup" />
-      <Cmd id="backup-next" />
       <Terms>
         <Term name={<code>disk_full</code>}>
           There is not enough room for the backup or for its test, which needs about twice the largest database. Make
@@ -186,7 +218,10 @@ export function Backups() {
       </Terms>
       <H2>What a backup cannot do</H2>
       <ul>
-        <li>It brings back the time when it was made, not any minute. Up to a day of work can be missing.</li>
+        <li>
+          It brings back the time when it was made, not any minute. Up to a day of work can be missing, and more if you chose
+          fewer days.
+        </li>
         <li>The backups on this server are not locked. Whoever becomes root here has all your data.</li>
         <li>The restore test proves that the files are good, not that your application works with them.</li>
         <li>A complete removal of Redgres deletes the backups on this server as well. Download one first.</li>
@@ -424,8 +459,9 @@ export function MoveServer() {
           The databases with their users and passwords, Redis with its keys and users, your account and the audit list.
         </Term>
         <Term name="Stays behind">
-          The domain, API keys, what you chose in Settings, databases that were made without Redgres, and files that your
-          applications keep on the old server. Copy those files and databases yourself. The restore names the databases.
+          The domain, API keys, what you chose in Settings and under <Ui>Automatic backups</Ui>, databases that were made
+          without Redgres, and files that your applications keep on the old server. Copy those files and databases
+          yourself. The restore names the databases.
         </Term>
         <Term name="Comes only by hand">
           A database with hypertables of TimescaleDB. It is in the file, but the restore leaves it out and says so. Read{" "}
@@ -505,6 +541,10 @@ export function MoveServer() {
           if applications run there. One that uses the IP address of the old server needs the new one.
         </li>
         <li>Start your applications. Make new API keys if you used some.</li>
+        <li>
+          If you had chosen other days or another time for the backups, choose them again. Until then the new server makes
+          one every day at 02:30.
+        </li>
         <li>
           Change your password if you signed in at an address with port 8989. There it was not encrypted.
         </li>
@@ -812,7 +852,7 @@ export function RestoreByHand() {
           <Ui>Reveal</Ui> the password of one database. This proves that the vault key fits.
         </li>
         <li>
-          Make a new backup. While a copy that you put aside is there, this command and the nightly backup end with an
+          Make a new backup. While a copy that you put aside is there, this command and the automatic backups end with an
           error, because a closed database cannot be saved. All others are in the backup.
         </li>
       </ol>

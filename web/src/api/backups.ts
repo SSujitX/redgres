@@ -144,9 +144,33 @@ export type Kept = {
   keys: number;
 };
 
+/** A day of the week, as the server names it. */
+export type Day = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
+
+/** When this server backs itself up. */
+export type Schedule = {
+  enabled: boolean;
+  /** In the order of the week, and never empty, also when it is off. */
+  days: Day[];
+  /** "02:30", in half hours and in the time zone of the server. */
+  time: string;
+  /** The name of that time zone, or empty when nobody knows it. */
+  zone: string;
+  /** So much the clock of the server is ahead of UTC now. */
+  offset_minutes: number;
+  /** Null when no backup comes by itself. */
+  next_at: string | null;
+  /** Root turned the timer off on the server, and only root can turn it on. */
+  stopped: boolean;
+};
+
 export type Backups = {
   available: boolean;
   problem: "" | "app_only" | "off" | "job_missing";
+  /** Null where no backups are set up. */
+  schedule: Schedule | null;
+  /** A chosen time is 12 hours or more ago, and there is no backup since then. */
+  overdue: boolean;
   keep_days: number;
   backup: BackupRun | null;
   usual_seconds: number;
@@ -195,6 +219,17 @@ export function runBackup(csrf: string) {
 /** Ends the backup or the restore with this ID. */
 export function stopRun(id: string, csrf: string) {
   return post<Accepted>("stop", { id }, csrf);
+}
+
+export type ScheduleChoice = Pick<Schedule, "enabled" | "days" | "time"> & Pick<Backups, "keep_days">;
+export type ChosenSchedule = Pick<Backups, "schedule" | "keep_days">;
+
+export function setSchedule(choice: ScheduleChoice, ownerPassword: string, csrf: string) {
+  return apiRequest<ChosenSchedule & ApiErrorBody>("/api/v1/backups/schedule", {
+    method: "PUT",
+    csrf,
+    body: JSON.stringify({ ...choice, owner_password: ownerPassword }),
+  });
 }
 
 export type RestoreRequest =

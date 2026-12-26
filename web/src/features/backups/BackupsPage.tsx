@@ -18,16 +18,17 @@ import { sinceThen } from "../server/words";
 import BackupFacts, { FactsSkeleton, KeepingText } from "./BackupFacts";
 import BackupList from "./BackupList";
 import { Said, WayButton, type Go } from "./BackupParts";
-import { isAllSaved, isKnown, moment, warningOf } from "./backupText";
+import { isAllSaved, isKnown, momentIn, warningOf } from "./backupText";
 import DownloadDialog from "./DownloadDialog";
 import FilePanel from "./FilePanel";
 import { fileSender, useFileSender, type Sending } from "./fileSender";
 import { fileTaker, isOpen, useFileTaker } from "./fileTaker";
 import { DeletedList, KeptList } from "./LeftBehind";
 import OpenFileDialog from "./OpenFileDialog";
-import { useOverdue } from "./overdue";
 import RestoreDialog, { type RestoreStart } from "./RestoreDialog";
 import { BackupRunPanel, OpenedPanel, RestoreRunPanel, TakingPanel } from "./RunPanels";
+import ScheduleDialog from "./ScheduleDialog";
+import { nextText, offText } from "./scheduleText";
 import { DeleteBackupDialog, DeleteKeptDialog, ExchangeDialog } from "./SmallDialogs";
 import { isRecent, runs, useBackups, type Taken } from "./useBackups";
 import { useKeptFocus } from "./useKeptFocus";
@@ -40,7 +41,8 @@ type Open =
   | { kind: "delete"; backup: Backup }
   | { kind: "exchange"; kept: Kept }
   | { kind: "delete-kept"; kept: Kept }
-  | { kind: "file" };
+  | { kind: "file" }
+  | { kind: "schedule" };
 
 const notStarted = "The server did not take the request, so no backup was made.";
 const notStopped = "The server did not take the request. It goes on.";
@@ -69,7 +71,6 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
   const backing = runs(backup);
   const restoring = runs(restore);
   const copiedAt = useCopied(backup?.ended_at ?? null);
-  const overdue = useOverdue(server !== null && server.problem === "" && server.backup === null && server.backups.length === 0);
   useKeptFocus(pageRef);
 
   /** What happens on the server right now. A complaint about it is over when this changes. */
@@ -178,7 +179,7 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
   if (server === null) {
     return (
       <article ref={pageRef} className="backup-page" tabIndex={-1}>
-        <PageHead sentence={usual}>
+        <PageHead sentence={error ? unknown : usual}>
           <BackUpButton waits onPress={() => {}} />
         </PageHead>
         {error ? (
@@ -213,12 +214,15 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
   }
 
   const known = { ...server, backups: server.backups.filter(isKnown) };
-  const { backups, kept, deleted } = known;
+  const { backups, kept, deleted, schedule } = known;
   const helpless = server.problem === "job_missing";
   const told = backup !== null && (backing || isNews(backup));
-  const warning = helpless ? null : warningOf(known, told, overdue);
+  const timerMissing = !helpless && schedule === null;
+  const warning = helpless || timerMissing ? null : warningOf(known, told);
   const complaint = problem.during === during ? problem.text : "";
-  const lead = isAllSaved(known, overdue) ? usual : "What is saved on this server, and how to bring it back.";
+  const saved = schedule?.next_at ? usual : byHand;
+  const lead = isAllSaved(known) ? saved : unknown;
+  const firstOne = schedule?.next_at ? `The first one runs ${nextText(schedule)}, or make one now.` : `${offText(schedule)}, so make one now.`;
   const paused = tooEarly && server.nextFrom > Date.now();
   const opened = backups.find(({ by, until }) => by === "file" && until !== null && isRecent(Date.parse(until) - openedLife));
   const download = (one: Backup, from: HTMLElement) => ask({ kind: "download", backup: one }, from);
@@ -245,6 +249,12 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
       {helpless ? (
         <div className="form-warning">
           <p role="alert">The helper for backups is missing. Nothing is saved, and nothing can be restored.</p>
+          <Repair />
+        </div>
+      ) : null}
+      {timerMissing ? (
+        <div className="form-warning">
+          <p role="alert">The timer for automatic backups is missing. Nothing is backed up by itself.</p>
           <Repair />
         </div>
       ) : null}
@@ -297,9 +307,13 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
       <BackupFacts
         backups={backups}
         downloaded={server.downloaded}
+        overdue={server.overdue}
+        schedule={schedule}
         copiedAt={copiedAt}
+        helpless={helpless}
         waits={waitsForDownload}
         onDownload={download}
+        onSchedule={(from) => ask({ kind: "schedule" }, from)}
       />
 
       {kept.length > 0 ? (
@@ -336,7 +350,7 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
         ) : (
           <p className="empty-state">
             There is no backup yet.
-            {backing ? " The first one is being made." : helpless || overdue ? "" : " The first one runs tonight, or make one now."}
+            {backing ? " The first one is being made." : helpless || server.overdue ? "" : ` ${firstOne}`}
           </p>
         )}
         <div className="backup-notes">
@@ -422,11 +436,26 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
           }}
         />
       ) : null}
+      {open?.kind === "schedule" && schedule ? (
+        <ScheduleDialog
+          {...dialog}
+          schedule={schedule}
+          keepDays={server.keep_days}
+          onSaved={(chosen) => {
+            setOpen(null);
+            accept(chosen);
+            // Whether a backup is overdue goes by the schedule too.
+            look();
+          }}
+        />
+      ) : null}
     </article>
   );
 }
 
-const usual = "Redgres saves everything every night and proves that it can be restored.";
+const usual = "Redgres saves everything by itself and proves that it can be restored.";
+const unknown = "What is saved on this server, and how to bring it back.";
+const byHand = "Redgres saves everything when asked and proves that it can be restored.";
 
 function PageHead({ sentence, children }: { sentence: string; children?: ReactNode }) {
   return (
@@ -461,8 +490,8 @@ function Repair() {
 }
 
 function pauseText(nextFrom: number, last: BackupRun | null): string {
-  const next = moment(new Date(nextFrom).toISOString()).replace(/^Today, /, "");
-  return `You made one ${last?.ended_at ? sinceThen(last.ended_at) : "a moment ago"}. The next one can begin at ${next}.`;
+  const next = momentIn(new Date(nextFrom).toISOString()).replace(/^today, /, "at ");
+  return `You made one ${last?.ended_at ? sinceThen(last.ended_at) : "a moment ago"}. The next one can begin ${next}.`;
 }
 
 /** When the command of the owner last took a backup to another server. The page works without it. */

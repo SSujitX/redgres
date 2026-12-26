@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { backup, backupRun, backups, backupsNow, keptCopy, keptDatabase, keptRedis, longName, mockBackups, movedServer, nightRun, restored, restoreRun } from "./backups-data";
+import { backup, backupRun, backups, backupsNow, everyDay, keptCopy, keptDatabase, keptRedis, longName, mockBackups, movedServer, nightRun, restored, restoreRun } from "./backups-data";
 import { expect, interceptShellAPIs, openSetupAddress, test } from "./e2e-fixtures";
 
 const sizes = [
@@ -61,7 +61,8 @@ for (const theme of ["light", "dark"] as const) {
         expect(await places(page.locator(`.backup-act-${name}`), "left"), `${name} at ${label}`).toBe(1);
       }
       const facts = page.locator(".backup-facts > div");
-      expect(await places(facts, size.width < 768 ? "left" : "top"), label).toBe(1);
+      const [columns, lines] = size.width < 768 ? [1, 4] : size.width < 1600 ? [2, 2] : [4, 1];
+      expect([await places(facts, "left"), await places(facts, "top")], label).toEqual([columns, lines]);
       // What belongs to one backup stands on one line.
       if (size.width >= 768) {
         for (const item of await page.locator(".backup-list > li").all()) {
@@ -114,22 +115,54 @@ test("a warning and a panel are one kind of box, and their words begin on one li
   }
 });
 
-test("nothing moves when the answer of the server comes", async ({ shellPage: page }) => {
-  await mockBackups(page, {});
-  let go = () => {};
-  await page.route(/\/api\/v1\/backups(\?.*)?$/, async (route) => {
-    await new Promise<void>((resolve) => (go = resolve));
-    await route.fallback();
+const inBerlin = { ...everyDay, zone: "Europe/Berlin", offset_minutes: 60, next_at: "2026-12-26T01:30:00Z" };
+
+for (const [state, schedule] of Object.entries({ on: everyDay, "on in Berlin": inBerlin, off: { ...everyDay, enabled: false, next_at: null } })) {
+  test(`nothing moves when the answer of the server comes, automatic backups ${state}`, async ({ shellPage: page }) => {
+    await mockBackups(page, { schedule });
+    let go = () => {};
+    await page.route(/\/api\/v1\/backups(\?.*)?$/, async (route) => {
+      await new Promise<void>((resolve) => (go = resolve));
+      await route.fallback();
+    });
+    const facts = page.locator(".backup-facts");
+    for (const width of [360, 390, 768, 1280, 1600]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto("/backups");
+      await expect(page.locator(".backup-facts[aria-hidden]")).toBeVisible();
+      const before = await facts.boundingBox();
+      go();
+      await expect(page.locator(".backup-list")).toBeVisible();
+      expect(await facts.boundingBox(), `${width}`).toEqual(before);
+    }
   });
-  const facts = page.locator(".backup-facts");
-  for (const width of [360, 1280, 1600]) {
+}
+
+test("the longest words about the schedule stand on one line", async ({ shellPage: page }) => {
+  const server = await mockBackups(page);
+  const fact = page.locator(".backup-facts > div").last();
+  const days = everyDay.days.filter((day) => day !== "wed");
+  for (const schedule of [{ ...everyDay, days }, { ...inBerlin, days }, { ...everyDay, enabled: false, next_at: null }]) {
+    server.body.schedule = schedule;
+    for (const width of [360, 768, 1024, 1280, 1440, 1600]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto("/backups");
+      await expect(fact).toContainText(schedule.enabled ? "Every day except Wednesday at" : "Only when you choose Back up now.");
+      for (const words of [fact.locator("dd > span"), fact.locator(".backup-detail")]) {
+        const lines = await words.evaluate((node) => node.getBoundingClientRect().height / parseFloat(getComputedStyle(node).lineHeight));
+        expect(lines, `${width}: ${await words.textContent()}`).toBeLessThan(1.5);
+      }
+    }
+  }
+  // The command has more room to take, and stays inside its place.
+  server.body.schedule = { ...everyDay, stopped: true, next_at: null };
+  for (const width of [360, 768, 1024, 1600]) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto("/backups");
-    await expect(page.locator(".backup-facts[aria-hidden]")).toBeVisible();
-    const before = await facts.boundingBox();
-    go();
-    await expect(page.locator(".backup-list")).toBeVisible();
-    expect(await facts.boundingBox(), `${width}`).toEqual(before);
+    await expect(fact.getByRole("button", { name: "Copy the command that turns automatic backups on" })).toBeVisible();
+    expect(await pageWidth(page), `${width}`).toBeLessThanOrEqual(width);
+    const [place, command] = [await fact.boundingBox(), await fact.locator(".command-line").boundingBox()];
+    expect(command!.x + command!.width, `${width}`).toBeLessThanOrEqual(place!.x + place!.width + 0.5);
   }
 });
 
@@ -333,6 +366,110 @@ test("a database is restored with the keyboard alone", async ({ shellPage: page 
   await expect(page.getByRole("dialog", { name: "Undo this restore?" })).toBeVisible();
 });
 
+test("the days of the backups are chosen with the keyboard alone, and the page shows them at once", async ({ shellPage: page }) => {
+  const server = await mockBackups(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/backups");
+  const opener = page.getByRole("button", { name: "Change automatic backups" });
+  await opener.focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Automatic backups" });
+  await expect(dialog.getByRole("radio", { name: "On" })).toBeFocused();
+  // Seven of the same size in one row, and none too small for a thumb.
+  const days = dialog.locator(".backup-days label");
+  await expect(days).toHaveText(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]);
+  expect([await places(days, "top"), await places(days, "bottom"), await places(days, "left")]).toEqual([1, 1, 7]);
+  for (const { left, right, top, bottom } of await boxes(days)) {
+    expect(Math.min(right - left, bottom - top)).toBeGreaterThanOrEqual(40);
+  }
+
+  await page.keyboard.press("Tab");
+  await expect(dialog.getByRole("checkbox", { name: "Monday" })).toBeFocused();
+  await expect(days.first()).toHaveCSS("outline-style", "solid");
+  for (const name of ["Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]) {
+    await page.keyboard.press("Tab");
+    await expect(dialog.getByRole("checkbox", { name })).toBeFocused();
+    if (name !== "Wednesday" && name !== "Friday") {
+      await page.keyboard.press("Space");
+      await expect(dialog.getByRole("checkbox", { name })).not.toBeChecked();
+    }
+  }
+  await expect(dialog.getByText("Mon, Wed, Fri", { exact: true })).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(dialog.getByLabel("Time")).toBeFocused();
+  await page.keyboard.type("14:00");
+  await page.keyboard.press("Tab");
+  await expect(dialog.getByLabel("Keep backups for")).toBeFocused();
+  await page.keyboard.type("30");
+  await page.keyboard.press("Tab");
+  await expect(dialog.getByLabel("Your Redgres password")).toBeFocused();
+  await page.keyboard.type(password);
+
+  const schedule = { ...everyDay, days: ["mon", "wed", "fri"] as typeof everyDay.days, time: "14:00", next_at: "2026-12-28T14:00:00Z" };
+  server.answer = () => {
+    Object.assign(server.body, { schedule, keep_days: 30 });
+    return { json: { schedule, keep_days: 30 } };
+  };
+  await page.keyboard.press("Enter");
+  await expect(dialog).toHaveCount(0);
+  await expect(opener).toBeFocused();
+  expect(server.sent).toEqual([
+    { method: "PUT", path: "/schedule", body: { enabled: true, days: ["mon", "wed", "fri"], time: "14:00", keep_days: 30, owner_password: password } },
+  ]);
+  await expect(page.locator(".backup-facts > div").last()).toContainText(/Mon, Wed, Fri at\s14:00Next: 28 Dec, 14:00\sUTC\. Change/);
+  await expect(page.getByText(/The newest of each of the last 30 days/)).toBeVisible();
+});
+
+test("a chosen day is told from the others when the system draws the colours", async ({ shellPage: page }) => {
+  await page.emulateMedia({ forcedColors: "active" });
+  await mockBackups(page, { schedule: { ...everyDay, days: ["mon"] } });
+  await page.goto("/backups");
+  await page.getByRole("button", { name: "Change automatic backups" }).click();
+  const look = (name: string) =>
+    page.locator(".backup-days label", { hasText: name }).evaluate((node) => {
+      const { backgroundColor, color } = getComputedStyle(node);
+      return [backgroundColor, color].join(" on ");
+    });
+  expect(await look("Mon")).not.toBe(await look("Tue"));
+  // The ring around what has the focus, also when that is chosen.
+  const dialog = page.getByRole("dialog", { name: "Automatic backups" });
+  const ground = await dialog.evaluate((node) => getComputedStyle(node).backgroundColor);
+  await page.keyboard.press("Tab");
+  await expect(dialog.getByRole("checkbox", { name: "Monday" })).toBeFocused();
+  for (const label of [dialog.locator(".backup-days label").first(), dialog.locator(".backup-switch label").first()]) {
+    await label.locator("input").focus();
+    await expect(label).toHaveCSS("outline-style", "solid");
+    await expect(label).not.toHaveCSS("outline-color", ground);
+  }
+});
+
+test("off changes no place in the window, and the keyboard goes round to what is chosen", async ({ shellPage: page }) => {
+  // Without the movement with which a window opens.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await mockBackups(page);
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/backups");
+    await page.getByRole("button", { name: "Change automatic backups" }).click();
+    const dialog = page.getByRole("dialog", { name: "Automatic backups" });
+    const places = () => boxes(dialog.locator("label, select, button, p, input[type=password]"));
+    const before = await places();
+    await dialog.getByText("Off", { exact: true }).click();
+    await expect(dialog.getByText("Nothing is backed up by itself. What is there stays.")).toBeVisible();
+    await dialog.getByLabel("Keep backups for").selectOption("3");
+    await expect(dialog.getByText("Older backups are deleted with the next one.")).toBeVisible();
+    // "Turn off" is longer than "Save", so the last button may begin elsewhere on its line.
+    const lines = (all: typeof before) => all.map(({ top, bottom }) => [top, bottom].map(Math.round).join(" "));
+    expect(lines(await places()), `${width}`).toEqual(lines(before));
+
+    await dialog.getByRole("button", { name: "Cancel" }).focus();
+    await page.keyboard.press("Tab");
+    await expect(dialog.getByRole("radio", { name: "Off" })).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+  }
+});
+
 for (const size of sizes) {
   test(`every window fits ${size.width} by ${size.height}, with its button in reach`, async ({ shellPage: page }) => {
     await mockBackups(page, { kept: all, backup: backupRun });
@@ -344,6 +481,7 @@ for (const size of sizes) {
       ["Download this backup?", () => page.getByRole("button", { name: /^Download the backup of today/ }).click()],
       ["Upload a backup", () => page.getByRole("button", { name: "Upload a backup" }).click()],
       ["Undo this restore?", () => page.getByRole("button", { name: "Undo the restore of storefront" }).click()],
+      ["Automatic backups", () => page.getByRole("button", { name: "Change automatic backups" }).click()],
       ["Delete the kept database?", () => page.getByRole("button", { name: `Delete ${keptDatabase.name}` }).click()],
     ];
     await page.setViewportSize(size);
@@ -353,7 +491,7 @@ for (const size of sizes) {
       const dialog = page.getByRole("dialog", { name: title });
       await expect(dialog, title).toBeVisible();
       expect(await dialog.evaluate((box) => box.scrollWidth - box.clientWidth), title).toBeLessThanOrEqual(0);
-      const fields = dialog.locator("input:not([type=radio], [type=file]), select");
+      const fields = dialog.locator("input:not([type=radio], [type=checkbox], [type=file]), select");
       // Every field begins and ends where the others do.
       expect([await places(fields, "left"), await places(fields, "right")], title).toEqual([1, 1]);
       await dialog.getByLabel("Your Redgres password").fill(password);
@@ -484,7 +622,7 @@ test("the databases lead to what can come back", async ({ shellPage: page }) => 
 });
 
 test("Overview speaks of backups only when something is wrong, and the health mark leads to it", async ({ shellPage: page }) => {
-  let status: object = { configured: true, last_run: { outcome: "succeeded" }, last_backup: { completed_at: "2026-12-25T02:41:07Z", failed_databases: [] } };
+  let status: object = { configured: true, overdue: false, last_run: { outcome: "succeeded" }, last_backup: { completed_at: "2026-12-25T02:41:07Z", failed_databases: [] } };
   await mockBackups(page);
   await page.route("**/api/v1/backup", (route) => route.fulfill({ json: status }));
   await page.goto("/system");
@@ -493,7 +631,7 @@ test("Overview speaks of backups only when something is wrong, and the health ma
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Overview");
   await expect(page.getByLabel("Redis: Reachable")).toBeVisible();
   await expect(page.getByRole("main").getByText(/backup/i)).toHaveCount(0);
-  status = { ...status, last_backup: { completed_at: "2026-12-22T14:00:00Z", failed_databases: [] } };
+  status = { ...status, overdue: true, last_backup: { completed_at: "2026-12-22T14:00:00Z", failed_databases: [] } };
   await page.getByRole("button", { name: "Refresh" }).click();
   await expect(page.getByText(/^No backup for 3 days\./)).toBeVisible();
   await page.getByRole("main").getByRole("button", { name: "Backup and restore" }).click();

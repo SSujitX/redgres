@@ -5,7 +5,7 @@
  * Everything is fixed, so that a second run gives the same pictures.
  */
 import type { Page, WebSocketRoute } from "@playwright/test";
-import { backup as oneBackup, calmBackups, nightRun } from "../backups-data";
+import { backup as oneBackup, calmBackups, everyDay, nightRun } from "../backups-data";
 import { calmHistory, calmStats, serverNow, waitingState } from "../server-data";
 
 const KIB = 1024;
@@ -299,10 +299,11 @@ const keyGroups = {
 
 const backup = {
   configured: true,
-  last_run: { finished_at: ago(7.6 * HOUR), outcome: "succeeded", failure_code: "" },
-  last_backup: { completed_at: ago(7.7 * HOUR), database_count: 6, size_bytes: Math.round(1.38 * GIB), failed_databases: [] },
-  last_restore_test: { completed_at: ago(7.6 * HOUR), outcome: "succeeded" },
-  off_host: { configured: true, completed: true, copied_at: ago(7.5 * HOUR) },
+  overdue: false,
+  last_run: { finished_at: ago(8.08 * HOUR), outcome: "succeeded", failure_code: "" },
+  last_backup: { completed_at: ago(8.1 * HOUR), database_count: 6, size_bytes: Math.round(1.38 * GIB), failed_databases: [] },
+  last_restore_test: { completed_at: ago(8.08 * HOUR), outcome: "succeeded" },
+  off_host: { configured: true, completed: true, copied_at: ago(8.07 * HOUR) },
   request_id: requestId,
 };
 
@@ -315,25 +316,28 @@ const saved = [
   ["wiki", 126 * MIB],
 ].map(([name, size]) => ({ name: String(name), size_bytes: Math.round(Number(size)), test: "passed" as const, restore: "" }));
 
-/** The nights before, each a few minutes and a few megabytes apart, and one by hand. */
+/** One of each night, some seconds and a few megabytes apart, and one by hand. */
 const backupList = [
-  { at: 7.7 * HOUR, size: 1.38, newest_good: true },
+  { at: 8.1 * HOUR, size: 1.38, newest_good: true },
   { at: 18.8 * HOUR, size: 1.37, by: "owner" as const },
-  { at: DAY + 7.72 * HOUR, size: 1.37 },
-  { at: 2 * DAY + 7.69 * HOUR, size: 1.36 },
-  { at: 3 * DAY + 7.73 * HOUR, size: 1.36 },
-  { at: 4 * DAY + 7.7 * HOUR, size: 1.35 },
-  { at: 5 * DAY + 7.71 * HOUR, size: 1.41, last_of: ["newsletter"] },
-  { at: 6 * DAY + 7.68 * HOUR, size: 1.41 },
+  { at: DAY + 8.12 * HOUR, size: 1.37 },
+  { at: 2 * DAY + 8.09 * HOUR, size: 1.36 },
+  { at: 3 * DAY + 8.11 * HOUR, size: 1.36 },
+  { at: 4 * DAY + 8.1 * HOUR, size: 1.35 },
+  { at: 5 * DAY + 8.12 * HOUR, size: 1.41, last_of: ["newsletter"] },
+  { at: 6 * DAY + 8.08 * HOUR, size: 1.41 },
 ].map(({ at, size, ...more }, index) => {
   const gone = index > 5 ? [{ name: "newsletter", size_bytes: 61 * MIB, test: "passed" as const, restore: "" }] : [];
   const bytes = Math.round(size * GIB);
   return oneBackup(index + 1, ago(at), { size_bytes: bytes, file_bytes: bytes + 2_048, databases: [...saved, ...gone], redis: { keys: 18_412 - index * 97, users: 4 }, ...more });
 });
 
+const nextBackup = ago(-(15 * HOUR + 47 * MINUTE + 52_000));
+
 const allBackups = {
   ...calmBackups,
-  backup: { ...nightRun, started_at: ago(7.8 * HOUR), ended_at: ago(7.6 * HOUR), backup_id: backupList[0].id },
+  schedule: { ...everyDay, next_at: nextBackup },
+  backup: { ...nightRun, started_at: ago(8.2 * HOUR), ended_at: ago(8.08 * HOUR), backup_id: backupList[0].id },
   usual_seconds: 412,
   backups: backupList,
   deleted: [{ name: "newsletter", backup_id: backupList[6].id, at: backupList[6].made_at, until: ago(-24.7 * DAY) }],
@@ -431,7 +435,8 @@ const shellText = [
   `${prompt}pg_isready -h 127.0.0.1`,
   "127.0.0.1:5432 - accepting connections",
   `${prompt}/opt/redgres/current/redgres backup status`,
-  `last run:          succeeded, started ${ago(7.8 * HOUR)}`,
+  `automatic:         every day at 02:30, next ${nextBackup}`,
+  `last run:          succeeded, started ${ago(8.2 * HOUR)}`,
   `last backup:       ${backup.last_backup.completed_at}, 6 databases, ${backup.last_backup.size_bytes} bytes`,
   `last restore test: succeeded, ${backup.last_restore_test.completed_at}`,
   `off-host copy:     completed, ${backup.off_host.copied_at}`,
