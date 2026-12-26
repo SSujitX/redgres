@@ -114,7 +114,29 @@ t 'an image is loaded only when it fits' '
   FREE=0; redgres_images_fit "${insight}"; redgres_images_fit redis/other:1; FREE=; redgres_images_fit "${admin}"
   # Without an answer of Docker it is the folder that everything of it is in.
   : >"${W}/no-docker"; [[ "$(redgres_image_folder)" == /var/lib ]]; rm "${W}/no-docker"
-  DRIVER=io.containerd.snapshotter.v1; [[ "$(redgres_image_folder)" == "$([[ -d /var/lib/containerd ]] && echo /var/lib/containerd || echo /srv/docker)" ]]'
+  DRIVER=io.containerd.snapshotter.v1; [[ "$(redgres_image_folder)" == "$([[ -d /var/lib/containerd ]] && echo /var/lib/containerd || echo /srv/docker)" ]]
+  # The owner may have moved the folder of containerd. A line behind a section is another setting.
+  for line in "root = \"${W}/moved here\"" "  root=\x27${W}/moved here\x27 # larger disk"; do
+    printf "version = 2\n#root = \"/no\"\n${line}\n[grpc]\n  root = \"/no\"\n" >"${W}/config.toml"
+    [[ "$(redgres_containerd_folder "${W}/config.toml")" == "${W}/moved here" ]]
+  done
+  printf "#root = \"/no\"\n[plugins]\nroot = \"/no\"\n" >"${W}/config.toml"
+  [[ "$(redgres_containerd_folder "${W}/config.toml")" == /var/lib/containerd && "$(redgres_containerd_folder "${W}/none")" == /var/lib/containerd ]]
+  redgres_containerd_folder() { mkdir -p "${W}/moved here"; printf "%s" "${W}/moved here"; }; [[ "$(redgres_image_folder)" == "${W}/moved here" ]]'
+t 'an installation that goes on never starts an older Redis on newer data' '
+  export REDGRES_REDIS_COMPOSE_FILE="${W}/redis-compose.yml"
+  for now in 8.2 8.8 8.12; do for want in 8.2 8.8 8.12; do
+    redgres_redis_compose_yaml "$(redgres_redis_image_pin "${now}")" >"${W}/redis-compose.yml"
+    newest="$(printf "%s\n" "${now}" "${want}" | sort -V | tail -n 1)"
+    [[ "$(redgres_newer_redis_image "$(redgres_redis_image_pin "${want}")")" == "$(redgres_redis_image_pin "${newest}")" ]] || { echo "${now} and ${want}"; exit 1; }
+  done; done
+  # Within a series the newer patch counts, and what is no image of Redgres does not.
+  pin="$(redgres_redis_image_pin 8.12)"; other="@sha256:$(printf "a%.0s" {1..64})"
+  for case in "redis:8.12.1${other} ${pin}" "redis:8.12.99${other} redis:8.12.99${other}" "redis:9 ${pin}" "valkey/valkey:9.0.0${other} ${pin}"; do
+    printf "services:\n  redis:\n    image: %s\n" "${case% *}" >"${W}/redis-compose.yml"
+    [[ "$(redgres_newer_redis_image "${pin}")" == "${case#* }" ]] || { echo "${case}"; exit 1; }
+  done
+  rm "${W}/redis-compose.yml"; [[ "$(redgres_newer_redis_image "${pin}")" == "${pin}" ]]'
 t 'a download that does not fit does not begin' '
   redgres_images_fit() { REDGRES_ROOM="/x has 7 MB free, and 1400 MB are needed"; return 1; }
   redgres_live() { :; }; redgres_pull_image() { : >"${W}/pulled"; }

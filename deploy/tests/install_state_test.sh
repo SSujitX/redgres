@@ -765,6 +765,9 @@ t 'an app without its databases is no finished installation' '
   for word in "does NOT run yet" "master/install.sh | sudo bash" REDGRES_POSTGRES_HOST= REDGRES_REDIS_ADMIN_URL_FILE= "systemctl enable --now redgres" "redgres create-owner" "--createrole redgres_admin" REDGRES_POSTGRES_USER=redgres_admin; do
     [[ "${out}" == *"${word}"* ]] || { echo "not said: ${word}"; exit 1; }
   done
+  # An older release does not take the newest versions.
+  for version in 1.0.0 1.4.0; do [[ "$(redgres_needed_servers "${version}")" == "a PostgreSQL 17 or 18 and a Redis 8.2 or 8.8" ]]; done
+  for version in 1.4.1 1.5.0 1.5.0-dev.8401892c 1.10.0; do [[ "$(redgres_needed_servers "${version}")" == *"17, 18 or 19 and"*"or 8.12" ]]; done
   # Port 8989 is only named when somebody may use it.
   redgres_public_ipv4() { echo 203.0.113.9; }
   for from in 198.51.100.20 127.0.0.1; do

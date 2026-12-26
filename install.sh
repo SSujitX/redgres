@@ -1380,11 +1380,20 @@ redgres_missing_connections() {
   printf '%s' "${missing# }"
 }
 
+# What an application alone needs beside it. ARG: VERSION
+redgres_needed_servers() {
+  if [[ "$(printf '%s\n' "$1" 1.4.0 | sort -V | tail -n 1)" == 1.4.0 ]]; then
+    printf 'a PostgreSQL 17 or 18 and a Redis 8.2 or 8.8'
+  else
+    printf 'a PostgreSQL 17, 18 or 19 and a Redis 8.2, 8.8 or 8.12'
+  fi
+}
+
 # ARGS: VERSION [ENV_FILE]. In place of the summary: nothing here is finished yet.
 redgres_print_missing_connections() {
   local env_file="${2:-/etc/redgres/redgres.env}" server allow_from limit closes
   printf '\n  \033[0;33m\033[1mRedgres %s is installed, but it does NOT run yet.\033[0m\n' "$1"
-  printf '  It needs a PostgreSQL 17, 18 or 19 and a Redis 8.2, 8.8 or 8.12, and this installer brings neither.\n'
+  printf '  It needs %s, and this installer brings neither.\n' "$(redgres_needed_servers "$1")"
   printf '  Not set in %s: %s\n\n' "${env_file}" "$(redgres_missing_connections "${env_file}")"
   cat <<EOF
   You have no PostgreSQL and Redis for it? Install everything. That takes over what is here:
@@ -2523,7 +2532,7 @@ redgres_fetch_release() {
 
 # An installation that was stopped goes on with the release it began with.
 redgres_continue_release() {
-  local stopped_at
+  local stopped_at installed
   VERSION="$(redgres_journal_value release)"
   # The installers up to 1.3.0 did not write it down.
   grep -q '^release=' "${JOURNAL}" || VERSION=1.3.0
@@ -2532,6 +2541,11 @@ redgres_continue_release() {
   if [[ ! "${VERSION}" =~ ${VERSION_PATTERN} ]]; then
     redgres_stop 'An installation of code that is not released yet was stopped here.' 'Continue it with the script that began it:' '' \
       "  $(redgres_public_command install-dev.sh)" '' 'Or remove what is there, and start again:' '' "  $(redgres_public_command uninstall.sh)"
+  fi
+  # Updated since, so what is missing would come from an older installer.
+  installed="$(redgres_installed_version)"
+  if [[ "${installed}" =~ ${VERSION_PATTERN} && "${installed}" != "${VERSION}" ]] && redgres_at_least "${installed}" "${VERSION}"; then
+    redgres_stop "Redgres ${installed} is installed already. Nothing was changed." 'To update it:' '' "  $(redgres_public_command upgrade.sh)"
   fi
   [[ -z "${WANTED}" || "${WANTED}" == "${VERSION}" ]] ||
     redgres_stop "The installation of Redgres ${VERSION} was stopped here." "So ${WANTED} cannot begin." \
@@ -2577,9 +2591,9 @@ redgres_install_alone() {
     redgres_line "Version ${installed} is replaced, and comes back if the new one is not healthy."
   else
     [[ ! -e "${OPT_ROOT}/releases" ]] || redgres_line 'An installation was stopped here. It goes on.'
-    redgres_line 'It needs a PostgreSQL 17, 18 or 19 and a Redis 8.2, 8.8 or 8.12 that you have.'
   fi
   redgres_choose_release
+  [[ -n "${installed}" ]] || redgres_line "It needs $(redgres_needed_servers "${VERSION}") that you have."
   redgres_fetch_release
   [[ -z "${installed}" ]] || redgres_replace_application "${VERSION}" "${ARCHIVE}" stable
   redgres_install_application "${VERSION}" "${ARCHIVE}" stable

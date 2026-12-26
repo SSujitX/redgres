@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -119,7 +120,7 @@ func (j *Job) roomForRedis(ctx context.Context, version string) error {
 	}
 	folder, driver, _ := strings.Cut(strings.TrimSpace(info), " ")
 	if strings.Contains(driver, "containerd.snapshotter") {
-		folder = "/var/lib/containerd"
+		folder = containerdFolder()
 	}
 	_, free, err := j.sys.Free(folder)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -129,6 +130,28 @@ func (j *Job) roomForRedis(ctx context.Context, version string) error {
 		return fail(servercare.FailedNoSpace, fmt.Errorf("Redis needs %d MB, %d MB are free", (redisRoom+spareSpace)>>20, free>>20))
 	}
 	return nil
+}
+
+// containerdConfig is another file in tests.
+var containerdConfig = "/etc/containerd/config.toml"
+
+// movedRoot is where containerd keeps everything, when that was set. It has to stand before
+// the first section.
+var movedRoot = regexp.MustCompile(`^\s*root\s*=\s*["']([^"']+)["']`)
+
+// containerdFolder is where containerd keeps its images: the owner may have moved them to a
+// larger disk.
+func containerdFolder() string {
+	config, _ := os.ReadFile(containerdConfig)
+	for line := range strings.Lines(string(config)) {
+		if strings.HasPrefix(strings.TrimSpace(line), "[") {
+			break
+		}
+		if root := movedRoot.FindStringSubmatch(line); root != nil {
+			return root[1]
+		}
+	}
+	return "/var/lib/containerd"
 }
 
 func (j *Job) replaceRedis(ctx context.Context, patch servercare.Package) error {

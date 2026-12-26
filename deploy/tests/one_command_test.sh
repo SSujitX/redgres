@@ -854,6 +854,13 @@ mkdir -p "${R}/etc/postgresql/18/main"
 : >"${R}/etc/postgresql/18/main/postgresql.conf"
 install --yes
 check 'also when most of it is there' all '[[ "${rc}" -eq 0 ]]' 'printed "that stopped at the application."' 'started_with "--yes --release-tarball WORK/redgres_1.4.0_linux_amd64.tar.gz"'
+new_server continue-updated
+installed 1.5.0
+connected
+journal state=incomplete release=1.4.0 stage=application
+install --yes
+check 'but never over a newer release that was put there since' all '[[ "${rc}" -eq 1 ]]' unchanged not_started 'printed "Redgres 1.5.0 is installed already."' \
+  'printed "upgrade.sh | sudo bash"'
 new_server continue-old
 journal state=incomplete mode=fresh-postgres postgres_version=17 redis_mode=fresh redis_version=8.8 pgbouncer_mode=disabled stage=packages
 install --yes
@@ -979,7 +986,8 @@ cp "${R}/install.sh" "${work}/alone.sh"
 mkdir -p "${R}/etc/postgresql/16/main"
 : >"${R}/etc/postgresql/16/main/postgresql.conf"
 install --app-only --yes
-check '--app-only takes the newest release next to a PostgreSQL' all '[[ "${rc}" -eq 1 ]]' unchanged not_started 'printed "alone 1.4.1 stable"'
+check '--app-only takes the newest release next to a PostgreSQL' all '[[ "${rc}" -eq 1 ]]' unchanged not_started 'printed "alone 1.4.1 stable"' \
+  'printed "It needs a PostgreSQL 17, 18 or 19 and a Redis 8.2, 8.8 or 8.12 that you have."'
 new_server alone-named fedora 41 ''
 cp "${work}/alone.sh" "${R}/install.sh"
 sed -i "s#${work}/alone/#${R}/#g" "${R}/install.sh"

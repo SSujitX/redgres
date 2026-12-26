@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -337,6 +339,30 @@ func TestRoomForRedisIsWhereTheImagesAre(t *testing.T) {
 		}
 		if err := New(sys, nil, nil).roomForRedis(t.Context(), "8.2.13"); err != nil || sys.asked != want {
 			t.Errorf("%s: %v, %s", info, err, sys.asked)
+		}
+	}
+}
+
+func TestTheFolderOfContainerdIsTheOneOfItsSettings(t *testing.T) {
+	before := containerdConfig
+	t.Cleanup(func() { containerdConfig = before })
+	containerdConfig = filepath.Join(t.TempDir(), "config.toml")
+	const usual = "/var/lib/containerd"
+	if got := containerdFolder(); got != usual {
+		t.Errorf("without a file: %s", got)
+	}
+	for config, want := range map[string]string{
+		"#root = \"/no\"\n": usual,
+		"version = 2\nroot = \"/data/containerd\"\n[grpc]\n": "/data/containerd",
+		"  root='/data/c d' # larger disk\n":                 "/data/c d",
+		"[plugins]\nroot = \"/no\"\n":                        usual,
+		"root_x = \"/no\"\n":                                 usual,
+	} {
+		if err := os.WriteFile(containerdConfig, []byte(config), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := containerdFolder(); got != want {
+			t.Errorf("%q: %s, want %s", config, got, want)
 		}
 	}
 }

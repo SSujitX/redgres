@@ -1063,13 +1063,23 @@ redgres_free_mb() {
   /usr/bin/df -Pm -- "$1" 2>/dev/null | /usr/bin/awk 'NR == 2 { print $4 }' || true
 }
 
+# Where containerd keeps its images: the owner may have moved them to a larger disk.
+# ARG: [CONFIG_FILE]
+redgres_containerd_folder() {
+  local folder
+  folder="$(/usr/bin/sed -nE "/^[[:space:]]*\[/q; s/^[[:space:]]*root[[:space:]]*=[[:space:]]*[\"']([^\"']+)[\"'].*/\1/p" \
+    "${1:-/etc/containerd/config.toml}" 2>/dev/null)" || folder=''
+  printf '%s' "${folder:-/var/lib/containerd}"
+}
+
 # The folder that images go to. Docker 29 leaves them to containerd, except on a server
 # that an older one had put images on.
 redgres_image_folder() {
-  local docker
+  local docker folder
   docker="$(redgres_docker info --format '{{.DockerRootDir}} {{.DriverStatus}}' 2>/dev/null)" || docker=''
-  if [[ "${docker}" == *containerd.snapshotter* && -d /var/lib/containerd ]]; then
-    printf /var/lib/containerd
+  folder="$(redgres_containerd_folder)"
+  if [[ "${docker}" == *containerd.snapshotter* && -d "${folder}" ]]; then
+    printf '%s' "${folder}"
   else
     docker="${docker%% *}"
     printf '%s' "${docker:-/var/lib}"
@@ -1833,13 +1843,25 @@ redgres_live_packages() {
   redgres_ensure_identity
 }
 
+# The image for an installation that goes on. A restore of everything may have moved Redis to
+# a newer series meanwhile, and an older Redis cannot read its files. ARG: IMAGE
+redgres_newer_redis_image() {
+  local here pattern='^redis:[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}$'
+  here="$(redgres_compose_images "${REDGRES_REDIS_COMPOSE_FILE:-/etc/redgres/redis-compose.yml}")"
+  if [[ "${here}" =~ ${pattern} && "$(printf '%s\n' "${here%@*}" "${1%@*}" | /usr/bin/sort -V | /usr/bin/tail -n 1)" == "${here%@*}" ]]; then
+    printf '%s' "${here}"
+  else
+    printf '%s' "$1"
+  fi
+}
+
 redgres_live_redis() {
   local image
   redgres_step redis
   redgres_journal_stage redis
   redgres_manifest_set redis_container redgres-redis
   redgres_write_redis_conf
-  image="$(redgres_redis_image_pin "${redis_version}")"
+  image="$(redgres_newer_redis_image "$(redgres_redis_image_pin "${redis_version}")")"
   redgres_write_redis_compose "${image}"
   redgres_part 5 'starting Docker'
   redgres_run_quiet 'docker enable' /usr/bin/systemctl enable docker || redgres_die 'docker enable failed'
