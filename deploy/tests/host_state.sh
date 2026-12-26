@@ -116,8 +116,14 @@ save_kernel() {
   find /var/log/journal /run/log/journal -mindepth 1 -maxdepth 1 -name '*.*' -printf 'journal %f\n' 2>/dev/null
 }
 
+# A UDP port from the range for outgoing questions belongs to somebody who asks for a name or the
+# time at this moment, and is gone a second later. TCP lists only who really listens.
 save_ports() {
-  ss -Hlntu 2>/dev/null | awk '{ print $1, $5 }'
+  local first last
+  read -r first last </proc/sys/net/ipv4/ip_local_port_range
+  ss -Hlntu 2>/dev/null | awk -v first="${first:-32768}" -v last="${last:-60999}" '
+    { port = $5; sub(/.*:/, "", port) }
+    $1 != "udp" || port + 0 < first + 0 || port + 0 > last + 0 { print $1, $5 }'
 }
 
 save() {
