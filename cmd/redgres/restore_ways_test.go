@@ -528,6 +528,26 @@ func TestARestoreThatStopsSaysWhyAndHowToGoOn(t *testing.T) {
 		})
 	}
 
+	// The first name of the list decides why it ended, but not whether another try helps.
+	for failed, says := range map[string]string{
+		"extension_missing postgis": empty + " Full log",
+		backupwork.FailedOldStrings: "What it had made was removed, and this server is empty again. Full log",
+	} {
+		t.Run("old strings, and "+failed, func(t *testing.T) {
+			s, o := order(t)
+			s.over(o.ID, func(run *backupwork.RestoreRun) {
+				run.Failed, run.Databases = backupwork.FailedOldStrings, noneOf(failed)
+				for i := range run.Databases {
+					if run.Databases[i].Failed == backupwork.FailedRows {
+						run.Databases[i].Failed = backupwork.FailedOldStrings
+					}
+				}
+			})
+			s.end(1)
+			said(t, s.terminal.All(), "they have the old setting standard_conforming_strings = off", says)
+		})
+	}
+
 	t.Run("and the same command", func(t *testing.T) {
 		s, o := order(t)
 		s.over(o.ID, func(run *backupwork.RestoreRun) {

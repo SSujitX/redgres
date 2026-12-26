@@ -287,7 +287,7 @@ func (g absent) why() string {
 		}
 		return "the backup of " + g.pick("it", "them") + " is damaged"
 	case backupwork.FailedOldStrings:
-		return g.pick("it has", "they have") + " the old setting standard_conforming_strings = off, which PostgreSQL 19 does not have any more. Turn it on on the old server, see whether your application still works, and make a new backup there. If that server is gone, install Redgres here again with PostgreSQL 18"
+		return g.pick("it has", "they have") + " the old setting standard_conforming_strings = off, which PostgreSQL 19 does not have any more. Turn it on on the old server and make a new backup there. The documentation in the console has the commands, under Move to another server. If the old server is gone, restore the file on another empty server with PostgreSQL 18 and do it there"
 	case backupwork.FailedNotAllowed:
 		if g.detail != "" {
 			return "the login " + g.detail + " cannot be one of a project here"

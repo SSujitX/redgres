@@ -786,7 +786,15 @@ const debianCommands: readonly ServerCommand[] = [
     title: "Let a database read a backslash as PostgreSQL 19 does",
     text: `runuser -u postgres -- psql -v name=DATABASE <<<'ALTER DATABASE :"name" SET standard_conforming_strings = on'`,
     effect: "changes",
-    note: "DATABASE is its name. The setting counts for new connections. With off instead of on it is as before.",
+    note: "DATABASE is its name, in quotes when it has a space. New connections have the setting, on port 6432 after PgBouncer was restarted. With off instead of on it is as before.",
+  },
+  {
+    id: "strings-user",
+    group: "restore",
+    title: "Take the same setting away from a user",
+    text: `runuser -u postgres -- psql -v name=DATABASE -v user=USER <<<'ALTER ROLE :"user" RESET standard_conforming_strings; ALTER ROLE :"user" IN DATABASE :"name" RESET standard_conforming_strings'`,
+    effect: "changes",
+    note: "Only when the user still has it off after the command before. DATABASE is the same name as there, and USER is the one your application signs in with.",
   },
   {
     id: "restore-subscription-drop",

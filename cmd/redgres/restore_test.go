@@ -589,7 +589,7 @@ func TestWhyADatabaseStaysAway(t *testing.T) {
 	}
 	// The same file ends the same way every time, so another one is needed.
 	old := absent{backupwork.FailedOldStrings, "", []string{"shop", "crm"}}
-	if want := "they have the old setting standard_conforming_strings = off, which PostgreSQL 19 does not have any more. Turn it on on the old server, see whether your application still works, and make a new backup there. If that server is gone, install Redgres here again with PostgreSQL 18"; old.why() != want || old.canCome() {
+	if want := "they have the old setting standard_conforming_strings = off, which PostgreSQL 19 does not have any more. Turn it on on the old server and make a new backup there. The documentation in the console has the commands, under Move to another server. If the old server is gone, restore the file on another empty server with PostgreSQL 18 and do it there"; old.why() != want || old.canCome() {
 		t.Errorf("%q, another try %t", old.why(), old.canCome())
 	}
 }

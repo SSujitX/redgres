@@ -521,6 +521,9 @@ export function MoveServer() {
         server is still connected to this domain, the old one still runs somewhere. Turn it off first.
       </p>
       <H2>If the file is refused</H2>
+      <p>
+        Remove Redgres only from a server that nobody uses yet. All databases on it are deleted.
+      </p>
       <Terms>
         <Term name="This server is in use">
           Everything can be restored only on an empty server. On one that you use already, open the file under{" "}
@@ -543,19 +546,31 @@ export function MoveServer() {
         not change it by itself, because functions in the database could then give other results.
       </p>
       <ol>
-        <li>Turn it on, on the old server:</li>
+        <li>Turn it on, on the old server. PgBouncer keeps the old value until it is restarted:</li>
       </ol>
       <Cmd id="strings-on" />
+      <Cmd id="pgbouncer-restart" />
       <ol start={2}>
-        <li>Restart your application and look whether it still works. You can go back with the same command and off.</li>
+        <li>Look at it the way your application connects. It has to say on:</li>
+      </ol>
+      <Example title="With the user of your application, asks for its password">
+        {'psql "host=127.0.0.1 port=6432 dbname=DATABASE user=PROJECT_USER sslmode=require" -c "SHOW standard_conforming_strings"'}
+      </Example>
+      <p>If it still says off, the user has this setting too. Take it away, then restart PgBouncer once more:</p>
+      <Cmd id="strings-user" />
+      <ol start={3}>
+        <li>
+          Restart your application and look whether it still works. To go back, use the first command with off, and restart
+          PgBouncer.
+        </li>
         <li>
           Choose <Ui>Back up now</Ui> there, download the new backup and restore it. If the other databases are on the new
           server already, open the file there under <Ui>Backups</Ui> and restore only this one.
         </li>
       </ol>
       <p>
-        If the old server is gone, remove Redgres from the new one and install it with PostgreSQL 18. There the file comes
-        back as it is.
+        If the old server is gone, install Redgres with PostgreSQL 18 on another empty server and restore the file there. It
+        comes back as it is. Then follow these steps on that server.
       </p>
     </>
   );
@@ -632,8 +647,8 @@ export function RestoreByHand() {
       </Lead>
       <p>
         As long as the console runs, use the page Backups. It is safer, because it gives a backup no rights:{" "}
-        <DocLink to="restore" />. If the page says that a backup holds something that a project cannot have, these commands
-        bring the database back all the same.
+        <DocLink to="restore" />. If the page says that a backup holds something that a project cannot have, or that only an
+        administrator can add an extension, these commands bring the database back all the same.
       </p>
       <H2>Before you begin</H2>
       <ul>
@@ -669,6 +684,11 @@ export function RestoreByHand() {
       <p>If it says that a role does not exist, the user was deleted as well. Bring it back, then restore again:</p>
       <Cmd id="restore-role" />
       <Cmd id="restore-role-opened" />
+      <p>
+        If it says <code>unrecognized configuration parameter</code>, this PostgreSQL does not have a setting of the
+        database any more. Take the setting away where the backup comes from, with <code>ALTER DATABASE … RESET</code>, and
+        make a new backup there.
+      </p>
       <p>
         Start your application and look at the data. Only when everything is right, delete the old copy. If the project had
         been deleted in Redgres, its saved password is gone too: choose <Ui>Rotate</Ui> on the database.

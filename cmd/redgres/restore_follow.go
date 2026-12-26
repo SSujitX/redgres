@@ -588,13 +588,18 @@ func (c *restoreCommand) afterwards(run *backupwork.RestoreRun, shown shownResto
 	if later {
 		text = "What it had made was removed."
 	}
+	// The same file ends the same way when nothing of it can come after a change here.
+	same := run.Failed == backupwork.FailedDamaged || run.Failed == backupwork.FailedMajor || run.Failed == backupwork.FailedOldStrings
+	if none {
+		same = !slices.ContainsFunc(finallyAbsent(run.Databases), absent.canCome)
+	}
 	switch {
 	case run.Failed == backupwork.FailedNotEmpty:
 		return "Nothing was changed.", ""
 	case run.Failed == backupwork.FailedNotAllowed && run.Detail != "":
 		return "Nothing was changed. The same command shows that account and asks:", restoreAgain
-	case !none && (run.Failed == backupwork.FailedDamaged || run.Failed == backupwork.FailedMajor), run.Failed == backupwork.FailedOldStrings:
-		return text, "" // the same file ends the same way
+	case same:
+		return text, ""
 	case run.Failed == backupwork.FailedMissing:
 		file := ""
 		if shown.File.Path != "" {

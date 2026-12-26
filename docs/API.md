@@ -414,7 +414,7 @@ Lists are always there and never `null`; an object that does not exist is `null`
 | `postgres_too_old` | PostgreSQL has to be updated first, see `postgres.needed` |
 | `postgres_differs` | The backup comes from a newer major version of PostgreSQL than the one here; `detail` is its version. It comes back only on a server with that major version or a newer one |
 | `redis_too_old` | The keys come from a newer Redis than the one here can read; `detail` is its version. An update stays in the series of Redis and does not help: only a restore of everything changes the series of an empty Redis |
-| `old_strings` | The database has `standard_conforming_strings` off, and PostgreSQL 19 and newer do not have that any more. It has to be turned on where the backup comes from, and a new backup made there |
+| `old_strings` | The database has `standard_conforming_strings` off, and PostgreSQL 19 and newer do not have that any more. It has to be turned on where the backup comes from (then PgBouncer restarted there, because it keeps the old value), and a new backup made there |
 | `backup_missing` | The backup, or this part of it, is gone |
 | `backup_damaged` | Without `detail` the backup has changed or cannot be read. With `detail` its files are whole, but PostgreSQL did not accept what `detail` names, such as `TABLE DATA orders`; a dump that did not pass its restore test ends like this |
 | `not_allowed` | The database was not made with Redgres |
@@ -423,7 +423,7 @@ Lists are always there and never `null`; an object that does not exist is `null`
 | `old_backup` | A deleted database should come back from a backup from before 1.4.0. Only POST restore says it |
 | `name_taken` | A deleted database should come back, and there is one with this name |
 | `too_many_kept` | Three earlier states of this database, or of Redis, are still kept |
-| `extension_missing` | `detail` names the extension that has to be installed first |
+| `extension_missing` | `detail` names the extension. It has to be installed first, or only a superuser can make it, and then a restore from the page cannot |
 | `dump_refused` | The dump holds something that a project cannot have; `detail` names the kind and the name, for a hypertable of TimescaleDB `TABLE _hyper_1_1_chunk in _timescaledb_internal` |
 | `rows_differ` | The restored tables do not have the rows of the backup |
 | `server_in_use`, `redgres_too_old` | A restore of everything: the server is not empty, and `detail` is the number of its databases or `redis`; or the file comes from a newer Redgres |

@@ -126,7 +126,10 @@ it("has words for every code of the contract", () => {
   ].flatMap((line) => line.split(" "))) {
     expect(restoreReason(code).text, code).not.toBe(unknown.text);
   }
-  expect(restoreReason("extension_missing", { detail: "postgis" }).text).toBe("It needs the extension postgis, which is not installed on this server.");
+  expect(restoreReason("extension_missing", { detail: "postgis" })).toEqual({
+    text: "It needs the extension postgis. Either it is not installed on this server, or only an administrator can add it.",
+    way: "by-hand",
+  });
   expect(plain(restoreReason("redis_memory", { need_bytes: 3 * 1024 ** 3, free_bytes: 2 * 1024 ** 3 }).text)).toBe(
     "The keys need at least 3 GB of memory, and Redis may use 2 GB here.",
   );
