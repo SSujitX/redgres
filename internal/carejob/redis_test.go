@@ -198,13 +198,17 @@ func TestUpdateOfRedisThatFails(t *testing.T) {
 			s.image.fetch = docker(`failed to authorize: failed to fetch oauth token: Post "https://auth.docker.io/token": net/http: TLS handshake timeout`)
 		}, servercare.FailedOffline, onlyFetch, 0},
 		"Docker Hub has a fault": {func(s *server) { s.image.fetch = docker("error from registry: unknown error") }, servercare.FailedOffline, onlyFetch, 0},
-		"too many downloads":     {func(s *server) { s.image.fetch = docker("toomanyrequests: You have reached your pull rate limit") }, servercare.FailedOffline, onlyFetch, 0},
-		"Docker fails":           {func(s *server) { s.image.fetch = docker("not found") }, servercare.FailedRedis, onlyFetch, 0},
-		"the packages fail":      {func(s *server) { s.pkgs.install = fail(servercare.FailedPackages, errors.New("exit 100")) }, servercare.FailedPackages, onlyFetch, 3},
-		"not all packages":       {func(s *server) { s.pkgs.done = 2 }, servercare.FailedPackages, onlyFetch, 2},
-		"the old one is back":    {func(s *server) { s.image.replace = errors.New("Redis 8.2.13 does not work here, so 8.2.9 runs again") }, servercare.FailedRedis, both, 3},
-		"a restore is waiting":   {func(s *server) { s.image.replace = fmt.Errorf("%w: restore", backupops.ErrRedisBusy) }, servercare.FailedRedisBusy, both, 3},
-		"neither works":          {func(s *server) { s.image.replace = fmt.Errorf("%w: 8.2.9 does not answer", backupops.ErrRedisDown) }, servercare.FailedRedisDown, both, 3},
+		"Docker of Debian": {func(s *server) {
+			s.image.fetch = docker("error pulling image configuration: download failed after attempts=6: net/http: TLS handshake timeout")
+		}, servercare.FailedOffline, onlyFetch, 0},
+		"the download stands still": {func(s *server) { s.image.fetch = errors.New("download Redis 8.2.13: Docker Hub is too slow") }, servercare.FailedOffline, onlyFetch, 0},
+		"too many downloads":        {func(s *server) { s.image.fetch = docker("toomanyrequests: You have reached your pull rate limit") }, servercare.FailedOffline, onlyFetch, 0},
+		"Docker fails":              {func(s *server) { s.image.fetch = docker("not found") }, servercare.FailedRedis, onlyFetch, 0},
+		"the packages fail":         {func(s *server) { s.pkgs.install = fail(servercare.FailedPackages, errors.New("exit 100")) }, servercare.FailedPackages, onlyFetch, 3},
+		"not all packages":          {func(s *server) { s.pkgs.done = 2 }, servercare.FailedPackages, onlyFetch, 2},
+		"the old one is back":       {func(s *server) { s.image.replace = errors.New("Redis 8.2.13 does not work here, so 8.2.9 runs again") }, servercare.FailedRedis, both, 3},
+		"a restore is waiting":      {func(s *server) { s.image.replace = fmt.Errorf("%w: restore", backupops.ErrRedisBusy) }, servercare.FailedRedisBusy, both, 3},
+		"neither works":             {func(s *server) { s.image.replace = fmt.Errorf("%w: 8.2.9 does not answer", backupops.ErrRedisDown) }, servercare.FailedRedisDown, both, 3},
 		"neither runs": {func(s *server) {
 			s.image.replace = fmt.Errorf("%w: 8.2.9 ends at its start", backupops.ErrRedisDown)
 			s.image.onReplace = func() { s.down = []string{redisContainer} }

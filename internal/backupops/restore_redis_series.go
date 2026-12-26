@@ -260,9 +260,12 @@ func (r *redisRestorer) running(ctx context.Context) (version, series string, er
 	return version, series, nil
 }
 
+// errSlowPull is the end of a download that stands still: Docker itself waits for ever.
+var errSlowPull = errors.New("Docker Hub is too slow")
+
 // pullImage takes an image by its digest, unless it is here.
 func pullImage(ctx context.Context, image string) error {
-	ctx, cancel := context.WithTimeout(ctx, redisSaveTimeout)
+	ctx, cancel := context.WithTimeoutCause(ctx, redisSaveTimeout, errSlowPull)
 	defer cancel()
 	if _, err := docker(ctx, nil, "image", "inspect", image); err == nil {
 		return nil
@@ -273,14 +276,22 @@ func pullImage(ctx context.Context, image string) error {
 	return nil
 }
 
-// useless is what Docker says when another try soon after cannot help.
-var useless = regexp.MustCompile(`(?i)no space left on device|toomanyrequests`)
+// useless is what Docker says when another try soon after cannot help. The code
+// "toomanyrequests" comes only from its older store of images.
+var useless = regexp.MustCompile(`(?i)no space left on device|too ?many ?requests|pull rate limit`)
 
-// threeTries is for a download, because a registry fails now and then. What one try has
-// loaded, Docker keeps for the next one. The second break is twice as long as the first.
-func threeTries(ctx context.Context, pause time.Duration, do func() error) error {
+// threeTries is for a download, because a registry fails now and then. Each try begins
+// from the start. The second break is twice as long as the first. When ctx ends a try,
+// the fault before it says more, and otherwise the cause.
+func threeTries(ctx context.Context, pause time.Duration, do func() error) (err error) {
 	for try := 1; ; try++ {
-		err := do()
+		before := err
+		if err = do(); err != nil && ctx.Err() != nil {
+			if before != nil {
+				return before
+			}
+			return context.Cause(ctx)
+		}
 		if err == nil || try == 3 || useless.MatchString(err.Error()) {
 			return err
 		}

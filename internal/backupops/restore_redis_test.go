@@ -244,16 +244,18 @@ func TestAFullRedisFitsWhereItWas(t *testing.T) {
 
 func TestADownloadIsTriedThreeTimes(t *testing.T) {
 	hiccup, full := errors.New("error from registry: unknown error"), errors.New("write /var/lib/x: No space left on device")
+	busy := errors.New("error from registry: You have reached your unauthenticated pull rate limit. https://www.docker.com/increase-rate-limit")
 	for name, c := range map[string]struct {
 		says  []error // of each try; the last one counts for all that follow
 		tries int
 		want  error
 	}{
-		"at once":            {[]error{nil}, 1, nil},
-		"the third works":    {[]error{hiccup, hiccup, nil}, 3, nil},
-		"none works":         {[]error{hiccup}, 3, hiccup},
-		"the disk is full":   {[]error{full}, 1, full},
-		"full after a fault": {[]error{hiccup, full}, 2, full},
+		"at once":             {[]error{nil}, 1, nil},
+		"the third works":     {[]error{hiccup, hiccup, nil}, 3, nil},
+		"none works":          {[]error{hiccup}, 3, hiccup},
+		"too many, Docker 29": {[]error{busy}, 1, busy},
+		"the disk is full":    {[]error{full}, 1, full},
+		"full after a fault":  {[]error{hiccup, full}, 2, full},
 	} {
 		tries := 0
 		err := threeTries(t.Context(), time.Microsecond, func() error {
@@ -264,10 +266,31 @@ func TestADownloadIsTriedThreeTimes(t *testing.T) {
 			t.Errorf("%s: %v after %d tries", name, err, tries)
 		}
 	}
+	// When the time is over in the middle of a try, the fault before it says more.
+	slow := errors.New("too slow")
+	for name, c := range map[string]struct{ during, want error }{
+		"in the first try":  {nil, slow},
+		"in the second try": {hiccup, hiccup},
+	} {
+		ctx, cancel := context.WithCancelCause(t.Context())
+		tries := 0
+		err := threeTries(ctx, time.Microsecond, func() error {
+			if tries++; tries == 1 && c.during != nil {
+				return c.during
+			}
+			cancel(slow)
+			return ctx.Err()
+		})
+		if err != c.want {
+			t.Errorf("%s: %v after %d tries", name, err, tries)
+		}
+	}
 	// Somebody who stops it does not wait for the break.
 	ctx, cancel := context.WithCancel(t.Context())
 	tries, began := 0, time.Now()
-	if err := threeTries(ctx, time.Hour, func() error { tries++; cancel(); return hiccup }); err != hiccup || tries != 1 || time.Since(began) > time.Minute {
+	stop := time.AfterFunc(20*time.Millisecond, cancel)
+	defer stop.Stop()
+	if err := threeTries(ctx, time.Hour, func() error { tries++; return hiccup }); err != hiccup || tries != 1 || time.Since(began) > time.Minute {
 		t.Errorf("stopped: %v after %d tries", err, tries)
 	}
 }
