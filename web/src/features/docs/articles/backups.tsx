@@ -687,9 +687,9 @@ export function RestoreByHand() {
       <Cmd id="backup-sets" />
       <H2>Restore one database</H2>
       <p>
-        Name the database and its file, and look whether this server has all extensions that it needs. Then put the damaged
-        one aside, and restore. Go on only when a command ended without an error. When the restore stops with an error, it
-        deletes what it had begun, so you can put the error right and restore again.
+        Name the file, and the shell says which database it holds. Look whether this server has all extensions that it
+        needs. Then put the damaged database aside, and restore. Go on only when a command ended without an error. When the
+        restore stops with an error, it deletes what it had begun, so you can put the error right and restore again.
       </p>
       <Cmd id="restore-name" />
       <Cmd id="restore-extensions" />
@@ -701,7 +701,15 @@ export function RestoreByHand() {
       <p>Now restore:</p>
       <Cmd id="restore-move-aside" />
       <Cmd id="restore-database" />
-      <p>If it says that a role does not exist, the user was deleted as well. Bring it back, then restore again:</p>
+      <p>
+        If the first one says that a prepared transaction is using the database, end that transaction and put the database
+        aside again.{" "}
+        <DocLink to="restore" at="If a kept database cannot be deleted">
+          A transaction that waits for its second half
+        </DocLink>{" "}
+        shows how.
+      </p>
+      <p>If the restore says that a role does not exist, the user was deleted as well. Bring it back, then restore again:</p>
       <Cmd id="restore-role" />
       <Cmd id="restore-role-opened" />
       <p>
@@ -723,16 +731,22 @@ export function RestoreByHand() {
       <Cmd id="restore-put-back" />
       <p>
         If your connection was cut while it restored, the new database is only half restored. Open a new shell, and run{" "}
-        <Ui>Choose the newest backup</Ui> and <Ui>Name the database and its file</Ui> again. Then use these two commands,
-        or put the half one aside as well and restore again.
+        <Ui>Choose the newest backup</Ui> and <Ui>Name the file of the database</Ui> again. Take the same backup and the
+        same file as before, because a backup that was made since may hold the half restored database. Then use these two
+        commands, or put the half one aside as well and restore again.
       </p>
       <H2>Delete what was put aside</H2>
       <p>
-        Do this only when everything is right: there is no way back. The time in a name says when that database was put
-        aside, so after several tries what you had before has the oldest time. If you are not sure, look into it first.
+        Do this only when everything is right: there is no way back. After several tries there are several copies, and some
+        of them may be only half restored. So look into each one before you delete it.
       </p>
       <Cmd id="restore-look" />
       <Cmd id="restore-delete-old" />
+      <p>
+        If it says that a subscription is using the copy, look into the copy again. Type{" "}
+        <code>SET default_transaction_read_only = off;</code> there, then <code>DROP SUBSCRIPTION NAME;</code> with the name
+        that <code>\dRs</code> shows.
+      </p>
       <H2>A database with TimescaleDB</H2>
       <p>
         Hypertables come back neither with the page Backups nor with the commands above. TimescaleDB describes its own

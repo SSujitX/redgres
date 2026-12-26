@@ -344,8 +344,7 @@ describe("Restore by hand", () => {
     const files = await vi.importActual<{ readFileSync(path: string, encoding: "utf8"): string }>("node:fs");
     const guide = files.readFileSync("../docs/BACKUP_RECOVERY.md", "utf8").replaceAll("\r", "");
     const text = lookupCommand(id, "debian")!
-      .text.replace("DB=DATABASE", "DB=shop")
-      .replace("$SET/FILE", "$$SET/postgres-0003.dump")
+      .text.replace("$SET/FILE", "$$SET/postgres-0003.dump")
       .replace("PROJECT_USER", "app_shop");
     expect(guide).toContain(text);
   });

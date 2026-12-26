@@ -218,12 +218,20 @@ The page **Backups** does this without the commands below, through a root job (`
 
 By hand, when Redgres does not run or PostgreSQL has an older patch than these, but never with a backup of a newer major version:
 
-This keeps the damaged database under another name until you are satisfied. Replace `shop` and the file name with the values from 8.1.
+This keeps the damaged database under another name until you are satisfied. Replace the file name with the one from 8.1. The file says which database it holds:
 
 ```bash
-DB=shop
 DUMP=$SET/postgres-0003.dump
+DB=$("$PG/pg_restore" --list "$DUMP" | sed -n 's/^; *dbname: //p')
+export PG
 sql() { runuser -u postgres -- "$PG/psql" -X -v ON_ERROR_STOP=1 "$@"; }
+alone() {
+  sql -qAt -v db="$DB" "$@" -c 'DO $do$ BEGIN
+    PERFORM pg_terminate_backend(pid) FROM pg_locks
+    WHERE locktype = $$advisory$$ AND objid = 8989 AND pid <> pg_backend_pid();
+    PERFORM pg_advisory_lock(8989);
+  END $do$' -f -
+}
 reopen() {
   sql -qAt -v db="$DB" <<'SQL' && echo "Nothing was changed."
 SELECT format('ALTER DATABASE %I ALLOW_CONNECTIONS true', datname) FROM pg_database
@@ -232,13 +240,16 @@ SQL
   false
 }
 cd /
+echo "The database is called: $DB"
 ```
 
 Put it aside, and restore:
 
 ```bash
-sql -qAt -v db="$DB" <<'SQL' || reopen
-SELECT pg_advisory_lock(8989) \gset
+alone <<'SQL' || reopen
+-- What an interrupted DROP DATABASE left behind. PostgreSQL allows nothing else with it.
+SELECT format('DROP DATABASE %I', datname) FROM pg_database
+WHERE datname = :'db'::name AND datconnlimit = -2 \gexec
 SELECT count(*) = 1 AS here,
   substr((repeat('x', 23) || :'db')::name::text, 24) || to_char(now(), '"_before_"YYYYMMDD_HH24MISS') AS aside
 FROM pg_database WHERE datname = :'db'::name \gset
@@ -252,25 +263,28 @@ ALTER DATABASE :"db" RENAME TO :"aside";
 \endif
 SQL
 
-KNOWN=$(sql -At <<<'SELECT array_agg(oid) FROM pg_database')
-HERE=$(sql -At -v db="$DB" <<<"SELECT count(*) FROM pg_database WHERE datname = :'db'::name")
-case "$KNOWN $HERE" in
-"{"*"} 0") runuser -u postgres -- "$PG/pg_restore" --create --exit-on-error --dbname=template1 <"$DUMP" || {
-  sql -qAt -v db="$DB" -v known="$KNOWN" <<'SQL' && echo "Nothing was restored." ||
+alone 3<"$DUMP" <<'SQL' || echo "If $DB is there now, put it aside before you restore again."
+SELECT count(*) = 1 AS here FROM pg_database WHERE datname = :'db'::name \gset
+\if :here
+\echo :db is still there. Put it aside first. Nothing was changed.
+\else
+\! "$PG/pg_restore" --create --exit-on-error --dbname=template1 <&3
+\if :SHELL_ERROR
 SET client_min_messages = warning;
-SELECT pg_advisory_lock(8989) \gset
-SELECT format('DROP DATABASE %I WITH (FORCE)', datname) FROM pg_database
-WHERE datname = :'db'::name AND oid <> ALL (:'known') \gexec
+DROP DATABASE IF EXISTS :"db" WITH (FORCE);
+\echo Nothing was restored.
+\else
+\echo :db is restored.
+\endif
+\endif
 SQL
-    echo "$DB is only half restored. Put it aside, then restore again."
-  false
-} ;;
-"{"*"} 1") echo "$DB is still there. Put it aside first. Nothing was changed."; false ;;
-*) false ;;
-esac
 ```
 
-The damaged database gets a name with the date and time, such as `shop_before_20261226_143205`, and is closed for everybody. After an error the restore deletes what it had begun, by its OID and under the same lock as the commands below: a shell that lost its connection and still restores can never delete the database that has the name by then. If the database is there already, it says so and changes nothing. If `pg_restore` reports that a role does not exist, the role was deleted too. Restore that role from the globals, and run the restore again:
+The damaged database gets a name with the date and time, such as `shop_before_20261226_143205`, and is closed for everybody. If the database is there already, the restore says so and changes nothing. After an error it deletes what it had begun.
+
+Only one of these commands works at a time. Each one that changes a name first ends the session of the one before it, and the restore deletes only through its own session. So a shell that lost its connection and still restores cannot delete what a newer shell made.
+
+If `pg_restore` reports that a role does not exist, the role was deleted too. Restore that role from the globals, and run the restore again:
 
 ```bash
 ROLE=app_shop
@@ -281,18 +295,21 @@ This lists what was put aside, and gives one of them the name of the database ag
 
 ```bash
 sql <<'SQL'
-SELECT datname AS name, pg_size_pretty(pg_database_size(oid)) AS size, NOT datallowconn AS closed
-FROM pg_database WHERE datname LIKE '%\_before\_%' ORDER BY datname;
+SELECT datname AS name, pg_size_pretty(pg_database_size(oid)) AS size,
+  (pg_stat_file('base/' || oid || '/PG_VERSION', true)).modification::timestamp(0) AS made
+FROM pg_database WHERE datname ~ '_before_[0-9]{8}_[0-9]{6}$' ORDER BY datname;
 SQL
 
 OLD=NAME
-sql -qAt -v db="$DB" -v old="$OLD" <<'SQL' || reopen
-SELECT pg_advisory_lock(8989) \gset
-SELECT count(*) = 1 AS found FROM pg_database
-WHERE datname = :'old'::name AND datname LIKE '%\_before\_%' \gset
-SELECT count(*) = 1 AS here,
-  substr((repeat('x', 23) || :'db')::name::text, 24) || to_char(now(), '"_before_"YYYYMMDD_HH24MISS') AS aside
-FROM pg_database WHERE datname = :'db'::name \gset
+alone -v old="$OLD" <<'SQL' || reopen
+SELECT format('DROP DATABASE %I', datname) FROM pg_database
+WHERE datname = :'db'::name AND datconnlimit = -2 \gexec
+SELECT substr((repeat('x', 23) || :'db')::name::text, 24) || '_before_' AS begins \gset
+SELECT count(*) FILTER (WHERE datname = :'db'::name) = 1 AS here,
+  count(*) FILTER (WHERE datname = :'old'::name AND starts_with(datname, :'begins')
+    AND datname ~ '_before_[0-9]{8}_[0-9]{6}$') = 1 AS found,
+  :'begins' || to_char(now(), 'YYYYMMDD_HH24MISS') AS aside
+FROM pg_database \gset
 \if :found
 ALTER DATABASE :"old" ALLOW_CONNECTIONS false;
 \if :here
@@ -312,32 +329,36 @@ COMMIT;
 \echo What had this name until now is called :aside
 \endif
 \else
-\echo :old is not in the list, so nothing was changed.
+\echo :old is no copy of :db that is in the list, so nothing was changed.
 \endif
 SQL
 ```
 
-After a restore that was cut off, the new database is only half restored. In a new shell, run the commands of 8.1 and the first block of 8.2 again. Then use these two commands, or put the half one aside as well and restore again.
+After a restore that was cut off, the new database is only half restored. In a new shell, run the commands of 8.1 and the first block of 8.2 again, with the same set and the same file as before: a set that was made since then may hold the half restored database. Then use these two commands, or put the half one aside as well and restore again.
 
-Check the data, then remove the old copy. The first command opens a copy so that you can look into it, and closes it again after `\q`. The second one deletes it, and nothing that is not in the list:
+Look into each copy before you delete it. The first command opens it, and closes it again after `\q`. The second one deletes it, and nothing that is not in the list:
 
 ```bash
 COPY=NAME
-look() { PGOPTIONS="$PGOPTIONS -c default_transaction_read_only=on" sql -d "$COPY"; }
-case "$(sql -At -v db="$COPY" <<<"SELECT datallowconn FROM pg_database WHERE datname = :'db'::name")" in
-f)
+look() { PGDATABASE="$COPY" PGOPTIONS="$PGOPTIONS -c default_transaction_read_only=on" sql; }
+ASK="SELECT coalesce((SELECT datallowconn::text FROM pg_database WHERE datname = :'db'::name), 'none')"
+case "$(sql -At -v db="$COPY" <<<"$ASK")" in
+false)
   sql -q -v db="$COPY" <<<'ALTER DATABASE :"db" ALLOW_CONNECTIONS true'
   look
   sql -q -v db="$COPY" <<<'ALTER DATABASE :"db" ALLOW_CONNECTIONS false' ;;
-t) look ;;
-*) echo "There is no database $COPY."; false ;;
+true) look ;;
+none) echo "There is no database $COPY."; false ;;
+*) false ;;
 esac
 
 COPY=NAME
 sql -qAt -v db="$COPY" <<'SQL'
 SELECT count(*) = 1 AS found FROM pg_database
-WHERE datname = :'db'::name AND datname LIKE '%\_before\_%' \gset
+WHERE datname = :'db'::name AND datname ~ '_before_[0-9]{8}_[0-9]{6}$' \gset
 \if :found
+SELECT format('ALTER DATABASE %I IS_TEMPLATE false', datname) FROM pg_database
+WHERE datname = :'db'::name AND datistemplate \gexec
 DROP DATABASE :"db";
 \echo :db is deleted.
 \else

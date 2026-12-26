@@ -830,10 +830,18 @@ const debianCommands: readonly ServerCommand[] = [
   {
     id: "restore-name",
     group: "by-hand",
-    title: "Name the database and its file",
-    text: `DB=DATABASE
-DUMP=$SET/FILE
+    title: "Name the file of the database",
+    text: `DUMP=$SET/FILE
+DB=$("$PG/pg_restore" --list "$DUMP" | sed -n 's/^; *dbname: //p')
+export PG
 sql() { runuser -u postgres -- "$PG/psql" -X -v ON_ERROR_STOP=1 "$@"; }
+alone() {
+  sql -qAt -v db="$DB" "$@" -c 'DO $do$ BEGIN
+    PERFORM pg_terminate_backend(pid) FROM pg_locks
+    WHERE locktype = $$advisory$$ AND objid = 8989 AND pid <> pg_backend_pid();
+    PERFORM pg_advisory_lock(8989);
+  END $do$' -f -
+}
 reopen() {
   sql -qAt -v db="$DB" <<'SQL' && echo "Nothing was changed."
 SELECT format('ALTER DATABASE %I ALLOW_CONNECTIONS true', datname) FROM pg_database
@@ -841,8 +849,9 @@ WHERE datname = :'db'::name AND NOT datallowconn \\gexec
 SQL
   false
 }
-cd /`,
-    note: "DATABASE is the name of the database, in quotes when it has a space. FILE is its file from the list before, such as postgres-0003.dump. The commands that follow need all of this in the same shell.",
+cd /
+echo "The database is called: $DB"`,
+    note: "FILE is the file from the list before, such as postgres-0003.dump. The last line says which database it holds. The commands that follow need all of this in the same shell.",
   },
   {
     id: "restore-extensions",
@@ -862,8 +871,10 @@ cd /`,
     id: "restore-move-aside",
     group: "by-hand",
     title: "Put the damaged database aside",
-    text: `sql -qAt -v db="$DB" <<'SQL' || reopen
-SELECT pg_advisory_lock(8989) \\gset
+    text: `alone <<'SQL' || reopen
+-- What an interrupted DROP DATABASE left behind. PostgreSQL allows nothing else with it.
+SELECT format('DROP DATABASE %I', datname) FROM pg_database
+WHERE datname = :'db'::name AND datconnlimit = -2 \\gexec
 SELECT count(*) = 1 AS here,
   substr((repeat('x', 23) || :'db')::name::text, 24) || to_char(now(), '"_before_"YYYYMMDD_HH24MISS') AS aside
 FROM pg_database WHERE datname = :'db'::name \\gset
@@ -883,22 +894,21 @@ SQL`,
     id: "restore-database",
     group: "by-hand",
     title: "Restore the database",
-    text: `KNOWN=$(sql -At <<<'SELECT array_agg(oid) FROM pg_database')
-HERE=$(sql -At -v db="$DB" <<<"SELECT count(*) FROM pg_database WHERE datname = :'db'::name")
-case "$KNOWN $HERE" in
-"{"*"} 0") runuser -u postgres -- "$PG/pg_restore" --create --exit-on-error --dbname=template1 <"$DUMP" || {
-  sql -qAt -v db="$DB" -v known="$KNOWN" <<'SQL' && echo "Nothing was restored." ||
+    text: `alone 3<"$DUMP" <<'SQL' || echo "If $DB is there now, put it aside before you restore again."
+SELECT count(*) = 1 AS here FROM pg_database WHERE datname = :'db'::name \\gset
+\\if :here
+\\echo :db is still there. Put it aside first. Nothing was changed.
+\\else
+\\! "$PG/pg_restore" --create --exit-on-error --dbname=template1 <&3
+\\if :SHELL_ERROR
 SET client_min_messages = warning;
-SELECT pg_advisory_lock(8989) \\gset
-SELECT format('DROP DATABASE %I WITH (FORCE)', datname) FROM pg_database
-WHERE datname = :'db'::name AND oid <> ALL (:'known') \\gexec
-SQL
-    echo "$DB is only half restored. Put it aside, then restore again."
-  false
-} ;;
-"{"*"} 1") echo "$DB is still there. Put it aside first. Nothing was changed."; false ;;
-*) false ;;
-esac`,
+DROP DATABASE IF EXISTS :"db" WITH (FORCE);
+\\echo Nothing was restored.
+\\else
+\\echo :db is restored.
+\\endif
+\\endif
+SQL`,
     effect: "changes",
     note: "Creates the database again with its data, its owner and its rights. After an error it deletes what it had begun, and nothing else.",
   },
@@ -923,23 +933,26 @@ esac`,
     group: "by-hand",
     title: "List what was put aside",
     text: `sql <<'SQL'
-SELECT datname AS name, pg_size_pretty(pg_database_size(oid)) AS size, NOT datallowconn AS closed
-FROM pg_database WHERE datname LIKE '%\\_before\\_%' ORDER BY datname;
+SELECT datname AS name, pg_size_pretty(pg_database_size(oid)) AS size,
+  (pg_stat_file('base/' || oid || '/PG_VERSION', true)).modification::timestamp(0) AS made
+FROM pg_database WHERE datname ~ '_before_[0-9]{8}_[0-9]{6}$' ORDER BY datname;
 SQL`,
-    note: "The date and time in a name say when it was put aside. The page Backups gives its copies such names, too.",
+    note: "The name says when a database was put aside, and “made” when it was created. The copies of the page Backups are on that page.",
   },
   {
     id: "restore-put-back",
     group: "by-hand",
     title: "Put the database from before back",
     text: `OLD=NAME
-sql -qAt -v db="$DB" -v old="$OLD" <<'SQL' || reopen
-SELECT pg_advisory_lock(8989) \\gset
-SELECT count(*) = 1 AS found FROM pg_database
-WHERE datname = :'old'::name AND datname LIKE '%\\_before\\_%' \\gset
-SELECT count(*) = 1 AS here,
-  substr((repeat('x', 23) || :'db')::name::text, 24) || to_char(now(), '"_before_"YYYYMMDD_HH24MISS') AS aside
-FROM pg_database WHERE datname = :'db'::name \\gset
+alone -v old="$OLD" <<'SQL' || reopen
+SELECT format('DROP DATABASE %I', datname) FROM pg_database
+WHERE datname = :'db'::name AND datconnlimit = -2 \\gexec
+SELECT substr((repeat('x', 23) || :'db')::name::text, 24) || '_before_' AS begins \\gset
+SELECT count(*) FILTER (WHERE datname = :'db'::name) = 1 AS here,
+  count(*) FILTER (WHERE datname = :'old'::name AND starts_with(datname, :'begins')
+    AND datname ~ '_before_[0-9]{8}_[0-9]{6}$') = 1 AS found,
+  :'begins' || to_char(now(), 'YYYYMMDD_HH24MISS') AS aside
+FROM pg_database \\gset
 \\if :found
 ALTER DATABASE :"old" ALLOW_CONNECTIONS false;
 \\if :here
@@ -959,25 +972,27 @@ COMMIT;
 \\echo What had this name until now is called :aside
 \\endif
 \\else
-\\echo :old is not in the list, so nothing was changed.
+\\echo :old is no copy of :db that is in the list, so nothing was changed.
 \\endif
 SQL`,
     effect: "stops",
-    note: "NAME is the one from the list, in quotes when it has a space. It gets the name DATABASE again, and applications can use it. What has that name now is put aside. Nothing is deleted.",
+    note: "NAME is the one from the list, in quotes when it has a space. It gets the name of the database again, and applications can use it. What has that name now is put aside. Nothing is deleted.",
   },
   {
     id: "restore-look",
     group: "by-hand",
     title: "Look into a copy",
     text: `COPY=NAME
-look() { PGOPTIONS="$PGOPTIONS -c default_transaction_read_only=on" sql -d "$COPY"; }
-case "$(sql -At -v db="$COPY" <<<"SELECT datallowconn FROM pg_database WHERE datname = :'db'::name")" in
-f)
+look() { PGDATABASE="$COPY" PGOPTIONS="$PGOPTIONS -c default_transaction_read_only=on" sql; }
+ASK="SELECT coalesce((SELECT datallowconn::text FROM pg_database WHERE datname = :'db'::name), 'none')"
+case "$(sql -At -v db="$COPY" <<<"$ASK")" in
+false)
   sql -q -v db="$COPY" <<<'ALTER DATABASE :"db" ALLOW_CONNECTIONS true'
   look
   sql -q -v db="$COPY" <<<'ALTER DATABASE :"db" ALLOW_CONNECTIONS false' ;;
-t) look ;;
-*) echo "There is no database $COPY."; false ;;
+true) look ;;
+none) echo "There is no database $COPY."; false ;;
+*) false ;;
 esac`,
     note: "NAME is the one from the list. It opens the copy and starts psql in it, where nothing can be changed. Leave with \\q.",
   },
@@ -988,8 +1003,10 @@ esac`,
     text: `COPY=NAME
 sql -qAt -v db="$COPY" <<'SQL'
 SELECT count(*) = 1 AS found FROM pg_database
-WHERE datname = :'db'::name AND datname LIKE '%\\_before\\_%' \\gset
+WHERE datname = :'db'::name AND datname ~ '_before_[0-9]{8}_[0-9]{6}$' \\gset
 \\if :found
+SELECT format('ALTER DATABASE %I IS_TEMPLATE false', datname) FROM pg_database
+WHERE datname = :'db'::name AND datistemplate \\gexec
 DROP DATABASE :"db";
 \\echo :db is deleted.
 \\else
