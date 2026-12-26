@@ -436,6 +436,9 @@ func (o obstacle) why() *refused {
 	case backupwork.FailedPostgres:
 		return &refused{text: "PostgreSQL does not answer on this server."}
 	case backupwork.FailedRedis:
+		if o.detail == backupwork.DetailDownload {
+			return &refused{text: "The file needs a newer Redis, and it could not be downloaded from Docker Hub. Try it again later."}
+		}
 		return &refused{text: "Redis does not take the data on this server."}
 	case backupwork.FailedBusy:
 		return &refused{text: "Other work on this server did not end in time."}

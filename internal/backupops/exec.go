@@ -91,7 +91,7 @@ func (t tool) result(ctx context.Context, cmd *exec.Cmd, err error, stderr *tail
 		return nil
 	}
 	name := filepath.Base(t.path)
-	if bytes.Contains(stderr.data, []byte("No space left on device")) {
+	if bytes.Contains(bytes.ToLower(stderr.data), []byte("no space left on device")) { // Docker writes it small
 		return fmt.Errorf("%s: %w", name, syscall.ENOSPC)
 	}
 	var exit *exec.ExitError

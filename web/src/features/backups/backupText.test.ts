@@ -130,6 +130,11 @@ it("has words for every code of the contract", () => {
     text: "It needs the extension postgis. Install it on this server and restore again. If it is installed already, only an administrator can add it, and the database comes back only by hand.",
     way: "by-hand",
   });
+  // Redis did nothing wrong when Docker Hub did not deliver the newer one.
+  expect(restoreReason("redis_failed")).toEqual({ text: "Redis did not take the data.", way: "logs" });
+  expect(restoreReason("redis_failed", { detail: "download" })).toEqual({
+    text: "It needs a newer Redis, which could not be downloaded from Docker Hub. Try it again later.",
+  });
   expect(plain(restoreReason("redis_memory", { need_bytes: 3 * 1024 ** 3, free_bytes: 2 * 1024 ** 3 }).text)).toBe(
     "The keys need at least 3 GB of memory, and Redis may use 2 GB here.",
   );

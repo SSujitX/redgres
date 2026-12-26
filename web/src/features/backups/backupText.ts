@@ -466,7 +466,9 @@ export function restoreReason(code: string, { detail = "", need_bytes = 0, free_
     case "rows_differ":
       return { text: "The restored tables did not have the rows of the backup." };
     case "redis_failed":
-      return { text: "Redis did not take the data.", way: "logs" };
+      return detail === "download"
+        ? { text: "It needs a newer Redis, which could not be downloaded from Docker Hub. Try it again later." }
+        : { text: "Redis did not take the data.", way: "logs" };
     case "redis_memory":
       return {
         text:

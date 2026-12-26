@@ -428,7 +428,7 @@ Lists are always there and never `null`; an object that does not exist is `null`
 | `rows_differ` | The restored tables do not have the rows of the backup |
 | `server_in_use`, `redgres_too_old` | A restore of everything: the server is not empty, and `detail` is the number of its databases or `redis`; or the file comes from a newer Redgres |
 | `in_use`, `prepared` | The names could not be exchanged; the copy is kept, when it was a restore. For `delete`: the kept database is still there, and what holds it is no connection that the job could end. `detail` is `SUBSCRIPTION NAME` for a subscription in it |
-| `redis_failed` | Redis did not take the data |
+| `redis_failed` | Redis did not take the data. With the `detail` `download` it did nothing wrong: a restore of everything needs a newer Redis, and Docker Hub did not deliver it in three tries |
 | `redis_memory` | Redis may not hold as much. `need_bytes` is what the data needs at least, `free_bytes` what Redis may use here (`maxmemory`) |
 | `kept_missing` | The kept one is gone |
 | `postgres_unavailable`, `interrupted`, `not_started`, `not_supported`, `invalid_request`, `internal` | As the name says |

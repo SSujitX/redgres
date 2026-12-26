@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -271,9 +272,17 @@ func pullImage(ctx context.Context, image string) error {
 		return nil
 	}
 	if err := threeTries(ctx, 5*time.Second, func() error { return dockerDo(ctx, "pull", "--quiet", image) }); err != nil {
-		return failedf(backupwork.FailedRedis, "download Redis %s: %w", release.RedisImageVersion(image), err)
+		return notLoaded(image, err)
 	}
 	return nil
+}
+
+func notLoaded(image string, err error) error {
+	err = fmt.Errorf("download Redis %s: %w", release.RedisImageVersion(image), err)
+	if errors.Is(err, syscall.ENOSPC) {
+		return failed(backupwork.FailedNoSpace, err)
+	}
+	return &restoreError{code: backupwork.FailedRedis, detail: backupwork.DetailDownload, err: err}
 }
 
 // useless is what Docker says when another try soon after cannot help. The code

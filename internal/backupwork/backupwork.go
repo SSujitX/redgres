@@ -264,6 +264,10 @@ const (
 	FailedInternal    = "internal"
 )
 
+// DetailDownload is the Detail of FailedRedis when Docker Hub did not deliver the newer
+// Redis that a restore of everything needs. Redis itself did nothing wrong then.
+const DetailDownload = "download"
+
 // BackupRun is the last backup or the one under way. How it ended stands in
 // status.json of the catalog too, which older versions read.
 type BackupRun struct {

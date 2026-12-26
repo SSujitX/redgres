@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -239,6 +240,19 @@ func TestAFullRedisFitsWhereItWas(t *testing.T) {
 	}
 	if err := holds(map[string]string{"used_memory": "5"}); err == nil {
 		t.Error("nothing is known about the limit")
+	}
+}
+
+func TestAFailedDownloadIsNoFaultOfRedis(t *testing.T) {
+	image := release.RedisImage(release.NewestRedis)
+	for want, err := range map[restoreError]error{
+		{code: backupwork.FailedRedis, detail: "download"}: errSlowPull,
+		{code: backupwork.FailedNoSpace}:                   fmt.Errorf("docker: %w", syscall.ENOSPC),
+	} {
+		why := reasonOf(notLoaded(image, err))
+		if why.code != want.code || why.detail != want.detail || !errors.Is(why, err) || !strings.Contains(why.Error(), "download Redis "+release.RedisImageVersion(image)) {
+			t.Errorf("%+v, want %+v", why, want)
+		}
 	}
 }
 

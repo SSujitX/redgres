@@ -107,9 +107,10 @@ func TestToolErrorsHideStderr(t *testing.T) {
 	if err == nil || strings.Contains(err.Error(), "secret") || !strings.Contains(err.Error(), "exit status 3") {
 		t.Fatalf("error = %v", err)
 	}
-	err = tool{path: script(t, "echo 'could not write: No space left on device' >&2; exit 1")}.run(context.Background())
-	if !errors.Is(err, syscall.ENOSPC) {
-		t.Fatalf("disk full error = %v", err)
+	for _, words := range []string{"could not write: No space left on device", "write /var/lib/docker/tmp/x: no space left on device"} { // the second is from Docker
+		if err = (tool{path: script(t, "echo '"+words+"' >&2; exit 1")}).run(context.Background()); !errors.Is(err, syscall.ENOSPC) {
+			t.Fatalf("disk full error = %v", err)
+		}
 	}
 	err = tool{path: script(t, `printf 'no\033[2Jthing' >&2; exit 1`), clean: true}.run(context.Background())
 	if err == nil || !strings.HasSuffix(err.Error(), `exit status 1: "no\x1b[2Jthing"`) {

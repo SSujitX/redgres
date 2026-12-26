@@ -318,6 +318,7 @@ func TestAServerThatCannotTakeTheFile(t *testing.T) {
 		"a damaged backup": {backupwork.FailedDamaged, "", nil, "The backup in this file is damaged. Take another one from the old server."},
 		"no PostgreSQL":    {backupwork.FailedPostgres, "", nil, "PostgreSQL does not answer on this server."},
 		"no Redis":         {backupwork.FailedRedis, "", nil, "Redis does not take the data on this server."},
+		"no Docker Hub":    {backupwork.FailedRedis, "download", nil, "The file needs a newer Redis, and it could not be downloaded from Docker Hub. Try it again later."},
 		"something else":   {"something_new", "", nil, "The log says why (something_new). journalctl -u redgres-restore.service"},
 	} {
 		t.Run(name, func(t *testing.T) {
