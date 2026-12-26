@@ -221,7 +221,7 @@ export function backupStep(run: BackupRun): string {
 }
 
 /** Where to go for a problem. */
-export type Way = "room" | "updates" | "logs" | "memory" | "by-hand" | "hypertables";
+export type Way = "room" | "updates" | "logs" | "memory" | "move" | "strings" | "by-hand" | "hypertables";
 export type Reason = { text: string; way?: Way };
 
 function backupReason({ failed, need_bytes, free_bytes }: BackupRun): Reason {
@@ -358,6 +358,8 @@ export function thingOf({ kind, name }: Pick<Left, "kind" | "name">): Thing {
 }
 
 const needsAdmin = "This needs an administrator of PostgreSQL.";
+/** What a database or a user could set until PostgreSQL 18. */
+const goneSettings = ["standard_conforming_strings", "escape_string_warning"];
 const aboutUser = "This is about a user who is not on this server, or does not belong to the project.";
 
 /** Why a restore left something out. The article has what to do for each of these. */
@@ -370,6 +372,9 @@ export function whyLeft({ kind, name }: Pick<Left, "kind" | "name">): string {
     case "DEFAULT ACL":
       return /^DEFAULT PRIVILEGES FOR | for /.test(name) ? aboutUser : needsAdmin;
     case "SETTING":
+      if (goneSettings.includes(name)) {
+        return "PostgreSQL 19 does not have this any more. A backslash in quotes is always a plain character now.";
+      }
       return name.startsWith("of ") ? aboutUser : needsAdmin;
     case "ROLE":
       return "Such a user cannot belong to a project here.";
@@ -394,7 +399,13 @@ function thingIn(detail: string): string {
 
 /* ------------------------------------------------------ A restore that runs */
 
-type Refused = { detail?: string; need_bytes?: number; free_bytes?: number };
+type Refused = {
+  detail?: string;
+  need_bytes?: number;
+  free_bytes?: number;
+  /** The version of PostgreSQL on this server. */
+  here?: string;
+};
 
 /** Whether it is one of the tables in which TimescaleDB keeps the rows of a hypertable. */
 function isHypertable(detail: string): boolean {
@@ -402,7 +413,7 @@ function isHypertable(detail: string): boolean {
 }
 
 /** Why a restore cannot be done or did not work, by the codes of the contract. */
-export function restoreReason(code: string, { detail = "", need_bytes = 0, free_bytes = 0 }: Refused = {}): Reason {
+export function restoreReason(code: string, { detail = "", need_bytes = 0, free_bytes = 0, here = "" }: Refused = {}): Reason {
   switch (code) {
     case "busy":
       return { text: "A backup or an update did not end in time. Try it again." };
@@ -410,8 +421,22 @@ export function restoreReason(code: string, { detail = "", need_bytes = 0, free_
       return { text: `There is not enough room${need_bytes > 0 ? `: ${roomText(need_bytes, free_bytes)}` : "."}`, way: "room" };
     case "postgres_too_old":
       return { text: "PostgreSQL has to be updated first.", way: "updates" };
+    case "postgres_differs":
+      return {
+        text: `This backup comes from ${detail ? `PostgreSQL ${displayText(detail)}` : "a newer PostgreSQL"}, and this server has ${here ? displayText(here) : "an older one"}. It only comes back on a server with ${detail ? `PostgreSQL ${displayText(detail.split(".")[0])}` : "that version"} or newer.`,
+        way: "move",
+      };
     case "redis_too_old":
-      return { text: "Redis has to be updated first.", way: "updates" };
+      // An update of Redis on this server stays in its series, so it does not help.
+      return {
+        text: `This backup comes from ${detail ? `Redis ${displayText(detail)}` : "a newer Redis"}, which the Redis of this server cannot read. Redgres changes Redis to a newer series only when it restores everything on a new server, and there this backup comes back.`,
+        way: "move",
+      };
+    case "old_strings":
+      return {
+        text: "This database has the old setting standard_conforming_strings off, which PostgreSQL 19 does not have any more. Turn it on where the backup comes from, and make a new backup there.",
+        way: "strings",
+      };
     case "backup_missing":
       return { text: "This backup is gone. Choose another one." };
     case "backup_damaged":
@@ -538,7 +563,7 @@ export function whyAway({ failed, detail }: Pick<RestoredDatabase, "failed" | "d
   }
 }
 
-const neverComes = ["backup_damaged", "backup_missing", "outside", "not_allowed", "dump_refused", "rows_differ", "name_taken"];
+const neverComes = ["backup_damaged", "backup_missing", "outside", "not_allowed", "dump_refused", "old_strings", "postgres_differs", "rows_differ", "name_taken"];
 
 /** Whether another try can end better when something on the server has changed. */
 export function canStillCome({ failed }: Pick<RestoredDatabase, "failed">): boolean {

@@ -31,10 +31,6 @@ const (
 	projectsWait = 3 * time.Second
 )
 
-// restoreVersions are the first ones that are safe with a prepared archive
-// (CVE-2026-116314), by major.
-var restoreVersions = map[int]int{17: 170012, 18: 180007}
-
 type backupsBody struct {
 	Available    bool            `json:"available"`
 	Problem      string          `json:"problem"`
@@ -148,6 +144,7 @@ type backupItem struct {
 	MadeAt     time.Time              `json:"made_at"`
 	By         backupwork.By          `json:"by"`
 	Server     string                 `json:"server"`
+	Postgres   string                 `json:"postgres"`
 	Until      *time.Time             `json:"until"`
 	SizeBytes  int64                  `json:"size_bytes"`
 	FileBytes  *int64                 `json:"file_bytes"`
@@ -280,7 +277,7 @@ func (s *Server) handleBackups(w http.ResponseWriter, r *http.Request) {
 	live, policy, copies := s.liveProjects(r.Context()), postgresadmin.NewPolicy(s.cfg), copiesOf(list)
 	body.Moved = s.movedHere(live)
 	if live != nil {
-		needed := restoreVersions[live.Version/10000]
+		needed := backupwork.SafePostgres[live.Version/10000]
 		body.Postgres = &backupPostgres{Version: versionText(live.Version), Ready: needed != 0 && live.Version >= needed, Needed: versionText(needed)}
 		missed := s.deletedSince()
 		for name, from := range copies.back {
@@ -298,7 +295,7 @@ func (s *Server) handleBackups(w http.ResponseWriter, r *http.Request) {
 	key := s.vaultKeySize()
 	for _, one := range list {
 		total += one.bytes
-		item := backupItem{ID: one.id, MadeAt: one.madeAt, By: one.by, SizeBytes: one.bytes, FileBytes: s.downloadSize(one, key), Test: one.test,
+		item := backupItem{ID: one.id, MadeAt: one.madeAt, By: one.by, Postgres: versionText(one.postgres), SizeBytes: one.bytes, FileBytes: s.downloadSize(one, key), Test: one.test,
 			NewestGood: one == copies.newestGood, LastOf: []string{}, Databases: []backupDatabase{}, Missing: orEmpty(one.missing), Outside: orEmpty(one.outside)}
 		if one.fromFile() {
 			item.Server, item.Until = one.server, &one.until
@@ -495,6 +492,8 @@ func whyNotRestored(b *storedBackup, name string, live postgresadmin.Projects, k
 		return notOnThisServer
 	case !there && !b.described():
 		return oldBackup
+	case b.postgres/10000 > live.Version/10000:
+		return backupwork.FailedMajor
 	case b.database(name) != nil && b.isShut(b.database(name).file):
 		return backupwork.FailedDamaged
 	case there && keptOf(kept, backupwork.WhatDatabase, name) >= backupwork.MaxKept:

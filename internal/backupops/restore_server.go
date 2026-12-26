@@ -40,10 +40,6 @@ const (
 	statementTime = 10 * time.Second // how long a statement waits for a lock
 )
 
-// patched is the first version of each major whose programs do not run what a
-// prepared archive tells them to (CVE-2026-116314). Tests on older images lower it.
-var patched = map[int]int{18: 180007, 17: 170012}
-
 // server is the PostgreSQL cluster of this install. The job signs in as its superuser
 // over the socket, and only where no code of a project can run: a dump is restored by
 // a login without rights, and the vault is written as the role of the console.
@@ -106,7 +102,7 @@ func (s *server) safeEnough(ctx context.Context) error {
 	if err := s.source.tool("pg_restore", nil, &said, "--version").run(ctx); err != nil {
 		return failed(backupwork.FailedUnsupported, err)
 	}
-	least := patched[s.major]
+	least := backupwork.SafePostgres[s.major]
 	program := 0
 	if m := programVersion.FindStringSubmatch(said.String()); m != nil {
 		major, _ := strconv.Atoi(m[1])
@@ -118,6 +114,18 @@ func (s *server) safeEnough(ctx context.Context) error {
 	}
 	return nil
 }
+
+// reads refuses what comes from a newer PostgreSQL. A view or a function in it can be
+// written in a way that this one does not know, and would be missing or stop the restore.
+func (s *server) reads(from string) error {
+	major, _ := strconv.Atoi(leadingDigits.FindString(from))
+	if major <= s.major {
+		return nil
+	}
+	return &restoreError{code: backupwork.FailedMajor, detail: plain(from), err: fmt.Errorf("the backup is from PostgreSQL %q, and this one is %d", from, s.major)}
+}
+
+var leadingDigits = regexp.MustCompile(`^\d+`)
 
 // sessionDefaults win over what the owner of a database set for it. The verifier of a
 // password must not get into the log of PostgreSQL.

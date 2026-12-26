@@ -34,7 +34,7 @@ var longKinds = []string{
 	tablesOfSchema, "TEXT SEARCH CONFIGURATION", "TEXT SEARCH DICTIONARY", "TEXT SEARCH TEMPLATE", "TEXT SEARCH PARSER",
 	"MATERIALIZED VIEW DATA", "MATERIALIZED VIEW", "FOREIGN DATA WRAPPER", "FOREIGN TABLE", "DATABASE PROPERTIES", "PROCEDURAL LANGUAGE",
 	"SUBSCRIPTION TABLE", "PUBLICATION TABLE", "OPERATOR FAMILY", "OPERATOR CLASS", "CHECK CONSTRAINT", "SEQUENCE OWNED BY", "FK CONSTRAINT",
-	"STATISTICS DATA", "SECURITY LABEL", "EVENT TRIGGER", "ACCESS METHOD", "BLOB METADATA", "BLOB COMMENTS", "SEQUENCE SET", "USER MAPPING",
+	"EXTENDED STATISTICS DATA", "STATISTICS DATA", "SECURITY LABEL", "EVENT TRIGGER", "ACCESS METHOD", "BLOB METADATA", "BLOB COMMENTS", "SEQUENCE SET", "USER MAPPING",
 	"INDEX ATTACH", "TABLE ATTACH", "ROW SECURITY", "DEFAULT ACL", "SHELL TYPE", "TABLE DATA",
 }
 
@@ -42,7 +42,7 @@ var longKinds = []string{
 // has, while the rest of the database still works.
 var maybeMissing = []string{
 	"COMMENT", "SECURITY LABEL", "EVENT TRIGGER", "SUBSCRIPTION", "SUBSCRIPTION TABLE", "PUBLICATION", "PUBLICATION TABLE", tablesOfSchema,
-	"FUNCTION", "PROCEDURE", "AGGREGATE", "CAST", "ACL", "DEFAULT ACL", "POLICY", "MATERIALIZED VIEW DATA", "STATISTICS DATA",
+	"FUNCTION", "PROCEDURE", "AGGREGATE", "CAST", "ACL", "DEFAULT ACL", "POLICY", "MATERIALIZED VIEW DATA", "STATISTICS DATA", "EXTENDED STATISTICS DATA",
 }
 
 // tablesOfSchema is an entry whose tag names the publication and then the schema.
@@ -50,14 +50,20 @@ const tablesOfSchema = "PUBLICATION TABLES IN SCHEMA"
 
 var entryLine = regexp.MustCompile(`^([0-9]{1,9}); [0-9]+ [0-9]+ (.+)$`)
 
-func readList(r io.Reader) ([]entry, error) {
-	var list []entry
+// madeBy begins the remark with the version of the server that a dump comes from.
+const madeBy = ";     Dumped from database version: "
+
+// readList also returns that version, or nothing when the dump does not say it.
+func readList(r io.Reader) (list []entry, from string, err error) {
 	lines := bufio.NewScanner(r)
 	lines.Buffer(nil, maxLine)
 	for lines.Scan() {
 		m := entryLine.FindStringSubmatch(lines.Text())
-		if m == nil {
-			continue // a remark
+		if m == nil { // a remark
+			if version, ok := strings.CutPrefix(lines.Text(), madeBy); ok && from == "" {
+				from, _, _ = strings.Cut(version, " ") // without the name of its package
+			}
+			continue
 		}
 		id, _ := strconv.Atoi(m[1])
 		kind, rest, _ := strings.Cut(m[2], " ")
@@ -68,13 +74,13 @@ func readList(r io.Reader) ([]entry, error) {
 			}
 		}
 		if list = append(list, entry{id: id, kind: kind, rest: rest}); len(list) > maxEntries {
-			return nil, failedf(backupwork.FailedRefused, "the dump lists more than %d things", maxEntries)
+			return nil, "", failedf(backupwork.FailedRefused, "the dump lists more than %d things", maxEntries)
 		}
 	}
 	if err := lines.Err(); err != nil {
-		return nil, failedf(backupwork.FailedDamaged, "the list of the dump: %w", err)
+		return nil, "", failedf(backupwork.FailedDamaged, "the list of the dump: %w", err)
 	}
-	return list, nil // empty for a database without anything in it
+	return list, from, nil // empty for a database without anything in it
 }
 
 // extensionsIn are the names of the extensions in the dump.
@@ -219,16 +225,22 @@ func (b *beginning) hasRows() bool {
 // When the session ends, pg_restore goes on, and all entries after that fail as well. So
 // cut says that the numbers mean nothing. Code in the dump can write that too, or end its
 // own session: then the restore fails after the same number of tries.
+//
+// old says that the dump begins with a setting that PostgreSQL 19 refuses, because its
+// database has it. pg_restore goes on after that as well, and would read every backslash
+// in the dump wrongly.
 type refusals struct {
 	tailBuffer
 	line []byte
 	ids  map[int]bool
 	cut  bool
+	old  bool
 }
 
 const (
 	refusedLine = "pg_restore: from TOC entry "
 	errorLine   = "pg_restore: error: "
+	oldLine     = "Command was: SET standard_conforming_strings = off;"
 	maxSaid     = 300 // of a line, enough for the name of a table and what follows it
 )
 
@@ -253,6 +265,7 @@ func (r *refusals) Write(p []byte) (int, error) {
 				r.ids[id] = true
 			}
 		}
+		r.old = r.old || string(r.line) == oldLine
 		for _, words := range noSession {
 			if line, ok := bytes.CutSuffix(r.line, []byte(words)); ok && (len(line) == 0 || bytes.HasPrefix(line, []byte(errorLine))) {
 				r.cut = true

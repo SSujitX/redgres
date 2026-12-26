@@ -166,9 +166,9 @@ type PlannedDatabase struct {
 }
 
 // Why a restore of everything is refused before the first change, beside the codes
-// that every restore has.
+// that every restore has. A restore of one database has FailedMajor too.
 const (
 	FailedNotEmpty     = "server_in_use"    // Detail: how many databases, or redis
 	FailedNewerRedgres = "redgres_too_old"  // the file comes from a newer one
-	FailedMajor        = "postgres_differs" // the file comes from a newer PostgreSQL
+	FailedMajor        = "postgres_differs" // the file comes from a newer PostgreSQL; Detail: its version
 )

@@ -428,7 +428,11 @@ func (j *restoreJob) takeBack(ctx context.Context, e *everything) error {
 // the number of the folder shows whether that has happened.
 func (j *restoreJob) redisBack(ctx context.Context, e *everything) error {
 	if e.Redis == nil {
-		return nil
+		if !e.Series {
+			return nil
+		}
+		_, _, _, err := j.redis.agree(ctx) // the change of the series may have been cut off
+		return err
 	}
 	if err := j.redis.recover(ctx); err != nil {
 		return err

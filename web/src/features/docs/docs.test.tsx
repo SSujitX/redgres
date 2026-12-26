@@ -146,6 +146,34 @@ describe("the server's own system", () => {
   });
 });
 
+describe("the versions", () => {
+  // The same as in internal/release/release.go. The first one is what a new server gets.
+  const majors = ["19", "18", "17"];
+  const series = ["8.12", "8.8", "8.2"];
+
+  it("are those of this release", () => {
+    const text = show("what-redgres-does").text();
+    const rows = within(text).getAllByRole("rowheader").map((cell) => cell.textContent ?? "");
+    expect(rows.filter((row) => /^(PostgreSQL|Redis) /.test(row))).toEqual([
+      ...majors.map((major) => `PostgreSQL ${major}`),
+      ...series.map((name) => `Redis ${name}`),
+    ]);
+    expect(text).toHaveTextContent(`A new server gets PostgreSQL ${majors[0]} and Redis ${series[0]},`);
+  });
+
+  it("open the keys of a backup with the newest Redis, which reads the files of the others", () => {
+    expect(command("backup-file-redis").text).toMatch(new RegExp(`:/data redis:${series[0]}\\.\\d+ &&`));
+  });
+
+  it("are all named where a command needs one", () => {
+    for (const { id, note = "" } of systems.flatMap(commandsFor)) {
+      if (note.includes("MAJOR is ")) {
+        expect(note, id).toContain("MAJOR is 17, 18 or 19, ");
+      }
+    }
+  });
+});
+
 describe("the articles", () => {
   it("each belong to a group and stand in the order of the contents", () => {
     expect(docArticles.map((article) => article.id).sort()).toEqual([...docArticleIds].sort());

@@ -262,4 +262,15 @@ func TestPinsAreTheSameEverywhere(t *testing.T) {
 			t.Errorf("%s tests what is not supported: %v", name, found)
 		}
 	}
+	policy := read("docs", "COMPATIBILITY.md")
+	for _, pin := range pins() {
+		if !strings.Contains(policy, "\n"+pin+"\n") {
+			t.Errorf("docs/COMPATIBILITY.md does not name %s", pin)
+		}
+	}
+	for _, m := range regexp.MustCompile(`\bredis:(\d+\.\d+\.\d+)`).FindAllStringSubmatch(read("web", "src", "features", "docs", "commands.ts"), -1) {
+		if newest := RedisImageVersion(RedisImage(NewestRedis)); m[1] != newest {
+			t.Errorf("a command in the documentation uses Redis %s, and %s is the newest", m[1], newest)
+		}
+	}
 }

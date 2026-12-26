@@ -3,11 +3,16 @@ package backupops
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/SSujitX/redgres/internal/backupwork"
 	"github.com/SSujitX/redgres/internal/config"
@@ -16,33 +21,24 @@ import (
 )
 
 var (
-	// redis88Image is the one that the installer takes (deploy/lib/pins.sh).
-	redis88Image = "redis:8.8.2@sha256:c514823c0ec1a40764df434efc2dc4ab5ec669c71c1cb00e4f7b1a694cee9fc3"
-
 	// The folder belongs to root, and only root can make files in it.
 	redisComposeFile = "/etc/redgres/redis-compose.yml"
 	redisSettings    = config.DefaultEnvFile
 
-	redisImage     = regexp.MustCompile(`^redis:8\.[28]\.[0-9]+(@sha256:[0-9a-f]{64})?$`)
-	redisImageLine = regexp.MustCompile(`(?m)^    image: redis:8\.[28]\.[0-9]+(@sha256:[0-9a-f]{64})?$`)
+	// imageOf is another function in tests.
+	imageOf = release.RedisImage
+
+	redisImage     = regexp.MustCompile(`^redis:[0-9]+\.[0-9]+\.[0-9]+(@sha256:[0-9a-f]{64})?$`)
+	redisImageLine = regexp.MustCompile(`(?m)^    image: redis:[0-9]+\.[0-9]+\.[0-9]+(@sha256:[0-9a-f]{64})?$`)
 )
 
-// changeSeries makes an empty Redis 8.2 a Redis 8.8, for a backup that only 8.8 can
-// read (ADR-025, point 24). The users stay. When it fails, Redis 8.2 runs as before.
-// After a power cut it is called again and goes on from there.
+// changeSeries makes an empty Redis one of the newest series, for a backup that its own
+// series cannot read (ADR-025, point 24). The users stay. When it fails, Redis runs as
+// before. After a power cut it is called again and goes on from there.
 func (r *redisRestorer) changeSeries(ctx context.Context) error {
-	if err := r.recover(ctx); err != nil {
+	file, present, series, err := r.agree(ctx)
+	if err != nil || series == release.NewestRedis {
 		return err
-	}
-	series, err := r.series(ctx)
-	if err != nil {
-		return err
-	}
-	if series == "8.8" { // a change that was cut off may not have come to the settings
-		if err := config.PersistRedisSeries(redisSettings, series); err != nil {
-			return failedf(backupwork.FailedInternal, "write the settings of Redis: %w", err)
-		}
-		return nil
 	}
 	keys, err := r.countKeys(ctx)
 	if err != nil {
@@ -55,49 +51,106 @@ func (r *redisRestorer) changeSeries(ctx context.Context) error {
 	if keys > 0 || strings.TrimSpace(functions) != "" {
 		return failedf(backupwork.FailedNotAllowed, "Redis is not empty, so its version stays")
 	}
-	raw, present, err := r.compose(ctx)
-	if err != nil {
+	image := imageOf(release.NewestRedis)
+	if err := pullImage(ctx, image); err != nil {
 		return err
 	}
-	if err := pullImage(ctx, redis88Image); err != nil {
+	if err := r.saveUsers(ctx); err != nil {
 		return err
-	}
-	if answer, err := r.ask(ctx, "ACL SAVE"); err != nil || answer != "OK" {
-		return errors.Join(failedf(backupwork.FailedRedis, "Redis did not write its user file"), err)
 	}
 	ctx = context.WithoutCancel(ctx)
-	if err := r.runImage(ctx, raw, redis88Image, "8.8"); err != nil {
-		return errors.Join(err, r.runImage(ctx, raw, present, "8.2"))
+	if err := r.runSeries(ctx, file, image, release.NewestRedis); err != nil {
+		return errors.Join(r.withLog(ctx, err), r.runSeries(ctx, file, present, series))
+	}
+	return nil
+}
+
+// agree has Redis run, and the compose file and the console expect the one that is there.
+// A change that was cut off may have left them at another one.
+func (r *redisRestorer) agree(ctx context.Context) (file []byte, image, series string, err error) {
+	if err = r.recover(ctx); err != nil {
+		return nil, "", "", err
+	}
+	if file, image, err = r.compose(ctx); err != nil {
+		return nil, "", "", err
+	}
+	series, _ = release.RedisSeriesFromVersion(release.RedisImageVersion(image))
+	if err = writeImage(file, image); err == nil {
+		err = expectSeries(series)
+	}
+	return file, image, series, err
+}
+
+// runSeries runs an image of another series. The console has to expect it first: it does
+// not start with another one.
+func (r *redisRestorer) runSeries(ctx context.Context, compose []byte, image, series string) error {
+	if err := expectSeries(series); err != nil {
+		return err
+	}
+	return r.runImage(ctx, compose, image)
+}
+
+func expectSeries(series string) error {
+	if err := config.PersistRedisSeries(redisSettings, series); err != nil {
+		return failedf(backupwork.FailedInternal, "write the settings of Redis: %w", err)
 	}
 	return nil
 }
 
 // compose returns the compose file and the image that Redis runs with. It refuses a file
-// in which the image cannot be changed.
+// from which another container would come.
 func (r *redisRestorer) compose(ctx context.Context) (file []byte, image string, err error) {
-	file, err = securefile.ReadRegular(redisComposeFile, nil)
+	file, _, err = composeFile()
 	if err != nil {
-		return nil, "", failedf(backupwork.FailedUnsupported, "read the compose file of Redis: %w", err)
+		return nil, "", err
 	}
-	image, err = docker(ctx, nil, "inspect", "--type=container", "--format={{.Config.Image}}", r.container)
+	answer, err := docker(ctx, nil, "inspect", "--type=container", `--format={{.Config.Image}} {{range .Mounts}}{{if eq .Destination "/data"}}{{or .Name .Source}}{{end}}{{end}}`, r.container)
 	if err != nil {
 		return nil, "", failedf(backupwork.FailedRedis, "look for the image of Redis: %w", err)
 	}
-	image = strings.TrimSpace(image)
-	if len(redisImageLine.FindAll(file, -1)) != 1 || !redisImage.MatchString(image) {
-		return nil, "", failedf(backupwork.FailedUnsupported, "%s is not as the installer made it", redisComposeFile)
+	image, data, _ := strings.Cut(strings.TrimSpace(answer), " ")
+	if !hasLine(file, "    container_name: "+r.container) || !hasLine(file, "      - "+data+":/data") ||
+		!redisImage.MatchString(image) || release.RedisImageVersion(image) == "" {
+		return nil, "", errComposeFile()
 	}
 	return file, image, nil
 }
 
-// runImage makes the container again with image, whose version the console has to
-// expect: it does not start with another one.
-func (r *redisRestorer) runImage(ctx context.Context, compose []byte, image, series string) error {
+// composeFile returns the compose file and the image that stands in it. It refuses one in
+// which the image cannot be changed.
+func composeFile() (file []byte, image string, err error) {
+	file, err = securefile.ReadRegular(redisComposeFile, nil)
+	if err != nil {
+		return nil, "", failedf(backupwork.FailedUnsupported, "read the compose file of Redis: %w", err)
+	}
+	lines := redisImageLine.FindAll(file, -1)
+	if len(lines) != 1 {
+		return nil, "", errComposeFile()
+	}
+	return file, strings.TrimPrefix(string(lines[0]), "    image: "), nil
+}
+
+func errComposeFile() error {
+	return failedf(backupwork.FailedUnsupported, "%s is not as the installer made it", redisComposeFile)
+}
+
+func hasLine(file []byte, line string) bool {
+	return slices.Contains(strings.Split(string(file), "\n"), line)
+}
+
+func writeImage(compose []byte, image string) error {
+	if err := replaceFile(redisComposeFile, redisImageLine.ReplaceAllLiteral(compose, []byte("    image: "+image))); err != nil {
+		return failedf(backupwork.FailedInternal, "write the compose file of Redis: %w", err)
+	}
+	return nil
+}
+
+// runImage makes the container again with image, and waits until Redis has loaded its data.
+func (r *redisRestorer) runImage(ctx context.Context, compose []byte, image string) error {
 	ctx, cancel := context.WithTimeout(ctx, redisLoadTimeout)
 	defer cancel()
-	if err := errors.Join(config.PersistRedisSeries(redisSettings, series),
-		replaceFile(redisComposeFile, redisImageLine.ReplaceAllLiteral(compose, []byte("    image: "+image)))); err != nil {
-		return failedf(backupwork.FailedInternal, "write the settings of Redis: %w", err)
+	if err := writeImage(compose, image); err != nil {
+		return err
 	}
 	// Docker Compose makes a container again under another name first. Cut off there, it
 	// keeps that name for ever, and nothing finds Redis any more. So the old one goes
@@ -111,17 +164,54 @@ func (r *redisRestorer) runImage(ctx context.Context, compose []byte, image, ser
 	if _, err := r.start(ctx, nil); err != nil {
 		return err
 	}
-	if got, err := r.series(ctx); err != nil || got != series {
-		return errors.Join(failedf(backupwork.FailedRedis, "Redis has version %s instead of %s", got, series), err)
+	version, _, err := r.running(ctx)
+	if want := release.RedisImageVersion(image); err != nil || version != want {
+		return errors.Join(failedf(backupwork.FailedRedis, "Redis has version %q instead of %s", version, want), err)
 	}
 	return nil
 }
 
+// foreignText is what a line of the log can have from the settings or the data of Redis:
+// it stands in quotes, or is the memory after a crash.
+var foreignText = regexp.MustCompile(`(^|\s)["'].*["']|[0-9A-Fa-f]{16,}`)
+
+// withLog adds the last lines of the log of Redis to an error. The next image takes the
+// place of this container, and then nobody could learn any more why it did not work.
+func (r *redisRestorer) withLog(ctx context.Context, err error) error {
+	const most = 8 << 10 // less than a tailBuffer keeps, so a line that it cut goes as a whole
+	ctx, cancel := context.WithTimeout(ctx, redisAnswer)
+	defer cancel()
+	var out tailBuffer
+	if runDocker(tool{path: dockerBinary, both: true, stdout: &out, args: []string{"logs", "--tail=50", r.container}}, ctx) != nil {
+		return err
+	}
+	log := string(out.data)
+	if len(log) > most {
+		_, log, _ = strings.Cut(log[len(log)-most:], "\n")
+	}
+	var lines []string
+	for line := range strings.Lines(log) {
+		line = strings.Map(func(c rune) rune {
+			if c == utf8.RuneError || !unicode.IsPrint(c) {
+				return -1
+			}
+			return c
+		}, line)
+		if line != "" {
+			lines = append(lines, "\n  "+foreignText.ReplaceAllString(line, "${1}[hidden]"))
+		}
+	}
+	if lines == nil {
+		return err
+	}
+	return fmt.Errorf("%w\nThe last lines of the log of Redis:%s", err, strings.Join(lines, ""))
+}
+
 // makeAgain makes the container of Redis from its compose file when it is not there.
 func (r *redisRestorer) makeAgain(ctx context.Context) error {
-	there, err := docker(ctx, nil, "container", "ls", "--all", "--quiet", "--filter=name=^/"+r.container+"$")
-	if err == nil && there == "" {
-		err = tool{path: dockerBinary, clean: true, stdout: io.Discard, args: []string{"compose", "-f", redisComposeFile, "up", "-d", "redis"}}.run(ctx)
+	there, err := r.exists(ctx)
+	if err == nil && !there {
+		err = dockerDo(ctx, "compose", "-f", redisComposeFile, "up", "-d", "redis")
 	}
 	if err != nil {
 		return failedf(backupwork.FailedRedis, "make the container of Redis again: %w", err)
@@ -129,16 +219,45 @@ func (r *redisRestorer) makeAgain(ctx context.Context) error {
 	return nil
 }
 
-func (r *redisRestorer) series(ctx context.Context) (string, error) {
+func (r *redisRestorer) exists(ctx context.Context) (bool, error) {
+	status, _, err := r.found(ctx)
+	return status != "", err
+}
+
+// found returns the status and the image of the container, both empty without one. A job
+// that was killed may have told Docker to remove it, so it waits for one that goes. The
+// list of Docker is not enough for that: it says so too late.
+func (r *redisRestorer) found(ctx context.Context) (status, image string, err error) {
+	ctx, cancel := context.WithTimeout(ctx, dockerTimeout)
+	defer cancel()
+	for {
+		there, err := docker(ctx, nil, "container", "ls", "--all", "--quiet", "--filter=name=^/"+r.container+"$")
+		if err != nil || strings.TrimSpace(there) == "" {
+			return "", "", err
+		}
+		answer, err := docker(ctx, nil, "inspect", "--type=container", "--format={{.State.Status}} {{.Config.Image}}", r.container)
+		if status, image, _ = strings.Cut(strings.TrimSpace(answer), " "); err == nil && status != "removing" {
+			return status, image, nil
+		}
+		select {
+		case <-ctx.Done():
+			return "", "", errors.New("the container of Redis goes and does not end")
+		case <-time.After(redisPoll):
+		}
+	}
+}
+
+// running returns the version and the series of the Redis that answers.
+func (r *redisRestorer) running(ctx context.Context) (version, series string, err error) {
 	info, err := r.info(ctx, "server")
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	series, err := release.RedisSeriesFromVersion(info["redis_version"])
-	if err != nil {
-		return "", failedf(backupwork.FailedUnsupported, "Redis %q is not supported", info["redis_version"])
+	version = info["redis_version"]
+	if series, err = release.RedisSeriesFromVersion(version); err != nil {
+		return "", "", failedf(backupwork.FailedUnsupported, "Redis %q is not supported", version)
 	}
-	return series, nil
+	return version, series, nil
 }
 
 // pullImage takes an image by its digest, unless it is here.
@@ -148,10 +267,15 @@ func pullImage(ctx context.Context, image string) error {
 	if _, err := docker(ctx, nil, "image", "inspect", image); err == nil {
 		return nil
 	}
-	if err := (tool{path: dockerBinary, clean: true, stdout: io.Discard, args: []string{"pull", "--quiet", image}}).run(ctx); err != nil {
-		return failedf(backupwork.FailedRedis, "download Redis 8.8: %w", err)
+	if err := dockerDo(ctx, "pull", "--quiet", image); err != nil {
+		return failedf(backupwork.FailedRedis, "download Redis %s: %w", release.RedisImageVersion(image), err)
 	}
 	return nil
+}
+
+// dockerDo is for what sees no data, so the error may say what Docker said.
+func dockerDo(ctx context.Context, args ...string) error {
+	return runDocker(tool{path: dockerBinary, clean: true, stdout: io.Discard, args: args}, ctx)
 }
 
 // replaceFile gives a file of root another content in one step. It keeps its owner,

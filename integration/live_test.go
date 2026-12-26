@@ -117,7 +117,7 @@ func livePostgresExpectedMajor(t *testing.T) int {
 	}
 	major, err := release.ParseExpectedPostgreSQLMajor(raw)
 	if err != nil {
-		t.Fatalf("REDGRES_TEST_POSTGRES_EXPECTED_MAJOR %q is not 17 or 18", raw)
+		t.Fatalf("REDGRES_TEST_POSTGRES_EXPECTED_MAJOR %q is not a supported major", raw)
 	}
 	return major
 }
@@ -148,7 +148,7 @@ func liveRedisExpectedSeries(t *testing.T) string {
 	}
 	series, err := release.ParseExpectedRedisSeries(raw)
 	if err != nil {
-		t.Fatalf("REDGRES_TEST_REDIS_EXPECTED_SERIES %q is not 8.2 or 8.8", raw)
+		t.Fatalf("REDGRES_TEST_REDIS_EXPECTED_SERIES %q is not a supported series", raw)
 	}
 	return series
 }

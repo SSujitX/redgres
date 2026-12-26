@@ -121,7 +121,7 @@ export default function RestoreDialog({ now, start, csrf, go, onStarted, onStopB
       return { text: `The backup of ${displayText(database.name)} from ${momentIn(backup?.made_at ?? "")} did not pass its test. Choose another one.` };
     }
     if (database.restore) {
-      return restoreReason(database.restore);
+      return restoreReason(database.restore, database.restore === "postgres_differs" ? { detail: backup?.postgres, here: postgres.version } : {});
     }
     if (room && database.size_bytes !== null && database.size_bytes > room.free_bytes) {
       return { text: `There is not enough room${way === "back" ? "" : " for a second copy"}: ${roomText(database.size_bytes, room.free_bytes)}`, way: "room" };

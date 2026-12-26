@@ -429,7 +429,7 @@ func TestEverythingComesBackInOneScreen(t *testing.T) {
   From              db1, 25 Dec 2026, 14:05 UTC
   Contains          5 databases, 14 users, Redis with 48,210 keys and 3 users
   PostgreSQL        18.7 in the file, 18.7 here
-  Redis             8.8.2 in the file, 8.2.9 here, is changed to 8.8
+  Redis             8.8.2 in the file, 8.2.9 here, is changed to 8.12
   Room              9 GB are needed, 71 GB are free
 
   ! geo cannot come back yet: it needs the extension
@@ -472,7 +472,7 @@ func TestEverythingComesBackInOneScreen(t *testing.T) {
                     48,210 keys and 3 users
   PostgreSQL        18.7 in the file, 18.7 here
   Redis             8.8.2 in the file, 8.2.9 here, is
-                    changed to 8.8
+                    changed to 8.12
   Room              9 GB are needed, 71 GB are free
 
   ! geo cannot come back yet: it needs the extension
@@ -586,5 +586,10 @@ func TestWhyADatabaseStaysAway(t *testing.T) {
 		if got := one.why(); got != want {
 			t.Errorf("%q, want %q", got, want)
 		}
+	}
+	// The same file ends the same way every time, so another one is needed.
+	old := absent{backupwork.FailedOldStrings, "", []string{"shop", "crm"}}
+	if want := "they have the old setting standard_conforming_strings = off, which PostgreSQL 19 does not have any more. Turn it on on the old server, see whether your application still works, and make a new backup there. If that server is gone, install Redgres here again with PostgreSQL 18"; old.why() != want || old.canCome() {
+		t.Errorf("%q, another try %t", old.why(), old.canCome())
 	}
 }

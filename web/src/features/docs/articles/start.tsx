@@ -79,6 +79,52 @@ export function WhatRedgresDoes() {
         console: <DocLink to="postgres-connect" /> explains it. Redis stays on this server, and an application elsewhere
         reaches it through an SSH tunnel.
       </p>
+      <H2>The versions</H2>
+      <p>
+        <Ui>Overview</Ui> shows which PostgreSQL and Redis you have. Updates correct them, but never move PostgreSQL to
+        another major version, such as from 18 to 19, or Redis to another series, such as from 8.2 to 8.12. Their makers
+        correct each one only for a time:
+      </p>
+      <div className="doc-table-wrap">
+        <table className="doc-table">
+          <thead>
+            <tr>
+              <th scope="col">Version</th>
+              <th scope="col">Gets corrections until</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">PostgreSQL 19</th>
+              <td>November 2031</td>
+            </tr>
+            <tr>
+              <th scope="row">PostgreSQL 18</th>
+              <td>November 2030</td>
+            </tr>
+            <tr>
+              <th scope="row">PostgreSQL 17</th>
+              <td>November 2029</td>
+            </tr>
+            <tr>
+              <th scope="row">Redis 8.12</th>
+              <td>No day is named yet. Normally six months after the next series comes out</td>
+            </tr>
+            <tr>
+              <th scope="row">Redis 8.8</th>
+              <td>29 January 2027. New servers are not offered it any more</td>
+            </tr>
+            <tr>
+              <th scope="row">Redis 8.2</th>
+              <td>1 September 2030</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        The way to a newer one is a new server, on which you restore a backup of this one: <DocLink to="move-server" />.
+        A new server gets PostgreSQL 19 and Redis 8.12, unless you choose an older one during the installation.
+      </p>
       <H2>What Redgres does not do</H2>
       <ul>
         <li>It does not run SQL you type. Use pgAdmin or psql for that.</li>

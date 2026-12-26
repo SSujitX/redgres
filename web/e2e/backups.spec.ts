@@ -214,7 +214,7 @@ test("the page stands and says what is missing when PostgreSQL and the disk do n
   const dialog = page.getByRole("dialog", { name: "Restore from a backup" });
   await dialog.getByLabel("What", { exact: true }).selectOption("database storefront");
   await expect(dialog.getByLabel("Your Redgres password")).toHaveCount(0);
-  server.body.postgres = { version: "18.7", ready: true, needed: "18.7" };
+  server.body.postgres = { version: "19.0", ready: true, needed: "19.0" };
   await page.clock.runFor(11_000);
   await expect(dialog.getByLabel("Your Redgres password")).toBeVisible();
   expect(problems).toEqual([]);

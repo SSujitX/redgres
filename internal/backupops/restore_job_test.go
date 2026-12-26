@@ -46,6 +46,40 @@ func TestEveryErrorOfARestoreHasAReason(t *testing.T) {
 	}
 }
 
+func TestABackupOfANewerPostgreSQLIsRefused(t *testing.T) {
+	for _, tc := range []struct {
+		here         int
+		from, detail string // no detail when it may come
+	}{
+		{18, "19.0", "19.0"}, {18, "19beta2", "19beta2"}, {17, "18.6", "18.6"}, {18, "20.1", "20.1"},
+		{18, "18.99", ""}, {19, "18.6", ""}, {19, "17.11", ""}, {18, "", ""}, {18, "0.0", ""},
+	} {
+		err := (&server{major: tc.here}).reads(tc.from)
+		if tc.detail == "" {
+			if err != nil {
+				t.Errorf("%q on %d: %v", tc.from, tc.here, err)
+			}
+			continue
+		}
+		if err == nil {
+			t.Errorf("%q on %d was not refused", tc.from, tc.here)
+		} else if why := reasonOf(err); why.code != backupwork.FailedMajor || why.detail != tc.detail {
+			t.Errorf("%q on %d: %s %q", tc.from, tc.here, why.code, why.detail)
+		}
+	}
+
+	// It is said before anything is looked up or made: this job has no PostgreSQL at all.
+	backup := &chosen{inventory: &backupwork.Inventory{PostgreSQL: 190000, Databases: []backupwork.Database{{Name: "shop"}}},
+		files: []chosenFile{{File: backupwork.File{Database: "shop"}}}}
+	for _, way := range []backupwork.Way{backupwork.Beside, backupwork.Replace, backupwork.Back} {
+		j := &restoreJob{server: &server{major: 18}}
+		err := j.restoreFrom(t.Context(), backupwork.Request{Database: "shop", Way: way}, backup, nil)
+		if err == nil || reasonOf(err).code != backupwork.FailedMajor || reasonOf(err).detail != "19.0" {
+			t.Errorf("%s: %v", way, err)
+		}
+	}
+}
+
 func TestASessionThatEndsWithoutAWordIsAnOutage(t *testing.T) {
 	listener, err := net.Listen("tcp", loopback+":0")
 	if err != nil {

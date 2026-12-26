@@ -31,6 +31,8 @@ type tool struct {
 	stdout io.Writer
 	// clean marks a tool that never sees data, so its stderr is safe to show.
 	clean bool
+	// both gives stdout what the tool says on stderr as well.
+	both bool
 }
 
 // sandbox runs a tool as an account that owns nothing on this host, without
@@ -70,6 +72,9 @@ func (t tool) run(ctx context.Context) error {
 	var stderr tailBuffer
 	cmd := t.command(ctx)
 	cmd.Stderr = &stderr
+	if t.both {
+		cmd.Stderr = cmd.Stdout
+	}
 	err := selinux.Start(cmd)
 	if err == nil {
 		err = cmd.Wait()

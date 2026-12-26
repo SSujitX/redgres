@@ -593,8 +593,8 @@ func (c *restoreCommand) afterwards(run *backupwork.RestoreRun, shown shownResto
 		return "Nothing was changed.", ""
 	case run.Failed == backupwork.FailedNotAllowed && run.Detail != "":
 		return "Nothing was changed. The same command shows that account and asks:", restoreAgain
-	case !none && (run.Failed == backupwork.FailedDamaged || run.Failed == backupwork.FailedMajor):
-		return text, ""
+	case !none && (run.Failed == backupwork.FailedDamaged || run.Failed == backupwork.FailedMajor), run.Failed == backupwork.FailedOldStrings:
+		return text, "" // the same file ends the same way
 	case run.Failed == backupwork.FailedMissing:
 		file := ""
 		if shown.File.Path != "" {

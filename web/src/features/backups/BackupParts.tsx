@@ -63,6 +63,8 @@ export function WayButton({ way, go }: { way: Way | undefined; go: Omit<Go, "onS
     updates: ["Updates and clean-up", () => go.onNavigate("updates")],
     logs: ["Open the logs", () => go.onNavigate("logs")],
     memory: ["Give Redis more", () => go.onSelectArticle("redis-keys", headingPlace("If Redis is full"))],
+    move: ["How to move to a new server", () => go.onSelectArticle("move-server")],
+    strings: ["How to do that", () => go.onSelectArticle("move-server", headingPlace("If a database has the old strings"))],
     "by-hand": ["Restore by hand", () => go.onSelectArticle("restore-by-hand")],
     hypertables: ["How to do that", () => go.onSelectArticle("restore-by-hand", headingPlace("A database with TimescaleDB"))],
   };

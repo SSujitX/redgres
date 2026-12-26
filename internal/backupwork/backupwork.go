@@ -77,6 +77,11 @@ const (
 	RestoreDatabasePrefix = "redgres_restore_"
 )
 
+// SafePostgres has the first version of each major whose programs do not run what a
+// prepared archive tells them to (CVE-2026-116314). Older ones restore nothing. Tests on
+// older images lower it.
+var SafePostgres = map[int]int{19: 190000, 18: 180007, 17: 170012}
+
 // What a restore brings back.
 type What string
 
@@ -242,6 +247,7 @@ const (
 	FailedNoOwner     = "owner_missing"     // the role in Detail, to which a kept one belonged, is gone
 	FailedName        = "name_taken"        // Back, and a database has this name again
 	FailedTooMany     = "too_many_kept"     // MaxKept
+	FailedOldStrings  = "old_strings"       // the database has a setting that PostgreSQL 19 does not know any more
 	FailedExtension   = "extension_missing" // Detail names it
 	FailedRefused     = "dump_refused"      // it holds something that a project cannot have; Detail
 	FailedRows        = "rows_differ"

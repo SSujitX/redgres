@@ -313,7 +313,7 @@ const debianCommands: readonly ServerCommand[] = [
     group: "postgres",
     title: "Which PostgreSQL runs here, and is it online?",
     text: "pg_lsclusters",
-    note: "Shows the version (17 or 18), the port, the state and the log file.",
+    note: "Shows the version (17, 18 or 19), the port, the state and the log file.",
   },
   {
     id: "postgres-ready",
@@ -341,7 +341,7 @@ const debianCommands: readonly ServerCommand[] = [
     title: "Start PostgreSQL",
     text: "systemctl start postgresql@MAJOR-main",
     effect: "changes",
-    note: "Starts PostgreSQL after it was stopped or failed. MAJOR is 17 or 18, as pg_lsclusters shows it.",
+    note: "Starts PostgreSQL after it was stopped or failed. MAJOR is 17, 18 or 19, as pg_lsclusters shows it.",
   },
   {
     id: "postgres-reload",
@@ -705,7 +705,7 @@ const debianCommands: readonly ServerCommand[] = [
     id: "backup-file-redis",
     group: "backups",
     title: "Look at the keys in a backup file",
-    text: "cd /root/backup && install -d redis && cp redis.rdb redis/dump.rdb &&\n  docker run -d --rm --name redgres-backup-redis --network none -v /root/backup/redis:/data redis:8.8.2 &&\n  sleep 3 && docker exec -it redgres-backup-redis redis-cli",
+    text: "cd /root/backup && install -d redis && cp redis.rdb redis/dump.rdb &&\n  docker run -d --rm --name redgres-backup-redis --network none -v /root/backup/redis:/data redis:8.12.2 &&\n  sleep 3 && docker exec -it redgres-backup-redis redis-cli",
     effect: "changes",
     note: "SCAN 0 lists the first keys, and exit leaves. Then “docker stop redgres-backup-redis” ends this second Redis and removes it.",
   },
@@ -779,6 +779,14 @@ const debianCommands: readonly ServerCommand[] = [
     title: "Show the settings of a database in the backup",
     text: `"$PG/pg_restore" --create --use-list=<("$PG/pg_restore" --create --list "$DUMP" | grep -iE ' (acl|comment) - database ') --file=- "$DUMP"`,
     note: "Shows the database itself, with its settings, its comment, and the rights on it. Copy only the lines that you need, and run them in psql as administrator.",
+  },
+  {
+    id: "strings-on",
+    group: "restore",
+    title: "Let a database read a backslash as PostgreSQL 19 does",
+    text: `runuser -u postgres -- psql -v name=DATABASE <<<'ALTER DATABASE :"name" SET standard_conforming_strings = on'`,
+    effect: "changes",
+    note: "DATABASE is its name. The setting counts for new connections. With off instead of on it is as before.",
   },
   {
     id: "restore-subscription-drop",

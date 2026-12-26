@@ -59,8 +59,17 @@ var redisAsInstalled = map[string]string{"dir": "/data", "appendonly": "yes", "a
 // but not while it runs a function library from them, for which it has no time limit.
 var redisSilence = 5 * time.Minute
 
+// redisPoll is how often a start is looked at.
+var redisPoll = 200 * time.Millisecond
+
 // dumpVersions is the newest form of a dump that each series reads.
-var dumpVersions = map[string]int{"8.2": 12, "8.8": 14}
+var dumpVersions = map[string]int{"8.2": 12, "8.8": 14, "8.12": 17}
+
+// newestHelps says that this series cannot read a dump of that form and the newest one can.
+func newestHelps(series string, form int) bool {
+	newest, known := dumpVersions[series]
+	return known && form > newest && form <= dumpVersions[release.NewestRedis]
+}
 
 // redisRestorer exchanges the data in the Redis container of this server. Only one of
 // its calls may run at a time.
@@ -134,21 +143,29 @@ var (
 	rdbExpired = regexp.MustCompile(`(?m)^\[info\] ([0-9]+) already expired$`)
 )
 
+// aboutRedis is a script that prints the version of Redis and its settings file.
+const aboutRedis = `redis-server --version
+[ ! -e "$1" ] || cat "$1"`
+
 // settings returns the version of Redis and what its settings file says. It asks no
 // running Redis, and after a restart nothing else counts.
 func (r *redisRestorer) settings(ctx context.Context) (version string, settings map[string]string, err error) {
-	answer, err := r.box(ctx, `redis-server --version
-cat "$1"`, redisConf)
+	answer, err := r.box(ctx, aboutRedis, redisConf)
 	if err != nil {
 		return "", nil, err
 	}
+	version, settings = readAbout(answer)
+	return version, settings, nil
+}
+
+func readAbout(answer string) (version string, settings map[string]string) {
 	first, file, _ := strings.Cut(answer, "\n")
 	for _, word := range strings.Fields(first) {
 		if v, ok := strings.CutPrefix(word, "v="); ok {
 			version = v
 		}
 	}
-	return version, redisSettingsIn(file), nil
+	return version, redisSettingsIn(file)
 }
 
 // redisSettingsIn reads the settings that have one value. Of two lines the last counts.
@@ -373,12 +390,8 @@ func (r *redisRestorer) prepare(ctx context.Context, keep string, size int64) er
 			return err
 		}
 	}
-	_, settings, err := r.settings(ctx)
-	if err != nil {
+	if err := r.afterRestart(ctx); err != nil {
 		return err
-	}
-	if err := asInstalled(settings); err != nil {
-		return fmt.Errorf("after a restart: %w", err)
 	}
 	answer, err := r.box(ctx, `[ -z "$1" ] || [ ! -e "$1" ] || { echo "$1 is there already" >&2; exit 1; }
 df -B1 --output=avail . | tail -n 1`, keep)
@@ -396,6 +409,18 @@ df -B1 --output=avail . | tail -n 1`, keep)
 	if free < need {
 		return &restoreError{code: backupwork.FailedNoSpace, need: need, free: free,
 			err: fmt.Errorf("not enough free disk space for Redis: %d MiB needed, %d MiB free", need>>20, free>>20)}
+	}
+	return nil
+}
+
+// afterRestart looks at the settings that Redis gets with its next start.
+func (r *redisRestorer) afterRestart(ctx context.Context) error {
+	_, settings, err := r.settings(ctx)
+	if err != nil {
+		return err
+	}
+	if err := asInstalled(settings); err != nil {
+		return fmt.Errorf("after a restart: %w", err)
 	}
 	return nil
 }
@@ -424,7 +449,12 @@ func (r *redisRestorer) save(ctx context.Context) error {
 	if err := asInstalled(settings); err != nil {
 		return err
 	}
-	// Users that are only in memory would be gone after the restart.
+	return r.saveUsers(ctx)
+}
+
+// saveUsers writes the users into their file. Those that are only in memory would be gone
+// after the restart.
+func (r *redisRestorer) saveUsers(ctx context.Context) error {
 	if answer, err := r.ask(ctx, "ACL SAVE"); err != nil || answer != "OK" {
 		return errors.Join(failedf(backupwork.FailedRedis, "Redis did not write its user file"), err)
 	}
@@ -631,7 +661,7 @@ func (r *redisRestorer) start(ctx context.Context, fits func(map[string]string) 
 		select {
 		case <-ctx.Done():
 			return nil, failedf(backupwork.FailedRedis, "wait for Redis: %w", ctx.Err())
-		case <-time.After(200 * time.Millisecond):
+		case <-time.After(redisPoll):
 		}
 	}
 }
@@ -690,7 +720,7 @@ func (r *redisRestorer) run(ctx context.Context, stdin func() io.Reader, stdout 
 		}
 		// 125 is from Docker, and nothing was started: it may still have been making
 		// the container that a killed job had asked for.
-		err := command.run(ctx)
+		err := runDocker(command, ctx)
 		if r.look && ctx.Err() != nil { // nobody has to come back for it
 			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 			_, _ = docker(ctx, nil, "rm", "--force", "--volumes", name)
@@ -738,6 +768,9 @@ func (r *redisRestorer) ask(ctx context.Context, command string) (string, error)
 	}
 	if signedIn != "OK" {
 		return "", failedf(backupwork.FailedRedis, "Redis does not answer")
+	}
+	if strings.HasPrefix(answer, "BUSY ") { // an application has a script that does not end
+		return "", failedf(backupwork.FailedRedis, "Redis does nothing but run a script")
 	}
 	return strings.TrimSuffix(answer, "\n"), nil
 }

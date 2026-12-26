@@ -25,6 +25,7 @@ import (
 	"github.com/SSujitX/redgres/internal/backupfile"
 	"github.com/SSujitX/redgres/internal/backupops"
 	"github.com/SSujitX/redgres/internal/backupwork"
+	"github.com/SSujitX/redgres/internal/release"
 	"github.com/SSujitX/redgres/internal/termui"
 )
 
@@ -686,7 +687,7 @@ func (c *restoreCommand) facts(plan backupwork.Plan, later bool) {
 	c.screen.Fact("PostgreSQL", plan.Postgres.File+" in the file, "+plan.Postgres.Here+" here")
 	change := ""
 	if plan.RedisChanges {
-		change = ", is changed to 8.8"
+		change = ", is changed to " + release.NewestRedis
 	}
 	c.screen.Fact("Redis", plan.Redis.File+" in the file, "+plan.Redis.Here+" here"+change)
 	c.screen.Fact("Room", roomText(plan.NeedBytes, plan.FreeBytes))

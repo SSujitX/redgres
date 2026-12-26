@@ -578,6 +578,14 @@ it.each<[string, () => void, string]>([
   ["there is no room", () => (body.room = { free_bytes: 200 * 1024 ** 2, backups_bytes: 0 }), "There is not enough room for a second copy: 320 MB are needed, 200 MB are free."],
   ["PostgreSQL is too old", () => (body.postgres = { version: "18.6", ready: false, needed: "18.7" }), "PostgreSQL 18.6 cannot restore safely. Update it to 18.7 first."],
   [
+    "it comes from a newer PostgreSQL",
+    () => {
+      body.postgres = { version: "18.7", ready: true, needed: "18.7" };
+      body.backups = [{ ...backups[0], databases: backups[0].databases.map((one) => ({ ...one, restore: "postgres_differs" })) }];
+    },
+    "This backup comes from PostgreSQL 19.0, and this server has 18.7. It only comes back on a server with PostgreSQL 19 or newer. How to move to a new server",
+  ],
+  [
     "three are kept",
     () => (body.backups = [{ ...backups[0], databases: backups[0].databases.map((one) => ({ ...one, restore: "too_many_kept" })) }]),
     "Three earlier states are still kept. Delete one of them first.",
@@ -692,6 +700,16 @@ it.each<[string, object, string]>([
     "The restore of storefront did not work. Nothing was changed, and your application still uses the same data.The restored tables did not have the rows of the backup.",
   ],
   [
+    "a backup of a newer PostgreSQL",
+    { failed: "postgres_differs", detail: "20.1" },
+    "This backup comes from PostgreSQL 20.1, and this server has 19.0. It only comes back on a server with PostgreSQL 20 or newer. How to move to a new server",
+  ],
+  [
+    "a backup of a newer Redis",
+    { ...ofRedis, way: "replace", failed: "redis_too_old", detail: "8.12.2" },
+    "The restore of Redis did not work. Nothing was changed, and your application still uses the same data.This backup comes from Redis 8.12.2, which the Redis of this server cannot read. Redgres changes Redis to a newer series only when it restores everything on a new server, and there this backup comes back. How to move to a new server",
+  ],
+  [
     "a database that was deleted meanwhile",
     { failed: "database_missing" },
     "The restore of storefront did not work. Nothing was changed.This database is not on this server any more. Choose Restore again, and it comes back under its name.",
@@ -730,6 +748,7 @@ it.each<[string, object, string, string, string]>([
   ["what did not come back", { left_out: [{ kind: "CAST", name: "CAST (text AS box)" }], left_count: 1 }, "How to add it", "restore", "What does not come back"],
   ["what holds a kept database", { action: "delete", failed: "in_use" }, "What to do", "restore", "If a kept database cannot be deleted"],
   ["hypertables", { failed: "dump_refused", detail: "TABLE _hyper_1_1_chunk in _timescaledb_internal" }, "How to do that", "restore-by-hand", "A database with TimescaleDB"],
+  ["the old strings", { failed: "old_strings" }, "How to do that", "move-server", "If a database has the old strings"],
   ["the memory of Redis", { what: "redis", failed: "redis_memory", need_bytes: 3 * 1024 ** 3, free_bytes: 1024 ** 3 }, "Give Redis more", "redis-keys", "If Redis is full"],
 ])("leads to the heading that has the way on: %s", async (_, more, button, article, heading) => {
   body.restore = { ...restored, ...more };

@@ -14,6 +14,8 @@ import (
 const shopList = `;
 ; Archive created at 2026-12-25 02:41:00 UTC
 ;     dbname: shop
+;     Dumped from database version: 18.6 (Debian 18.6-1.pgdg13+2)
+;     Dumped by pg_dump version: 19.0 (Debian 19.0-2.pgdg13+1)
 ; Selected TOC Entries:
 ;
 6; 2615 16400 SCHEMA - ext app_shop
@@ -35,9 +37,12 @@ const shopList = `;
 `
 
 func TestListIsRead(t *testing.T) {
-	list, err := readList(strings.NewReader(shopList))
+	list, from, err := readList(strings.NewReader(shopList))
 	if err != nil {
 		t.Fatal(err)
+	}
+	if from != "18.6" {
+		t.Errorf("it comes from %q", from)
 	}
 	got := map[int]string{}
 	for _, e := range list {
@@ -51,11 +56,16 @@ func TestListIsRead(t *testing.T) {
 			t.Errorf("entry %d is %q, want %q", id, got[id], want)
 		}
 	}
+	// PostgreSQL 19 has these.
+	statistics, _, err := readList(strings.NewReader("3476; 0 0 STATISTICS DATA public v \n3479; 0 0 EXTENDED STATISTICS DATA public st app_shop\n"))
+	if err != nil || len(statistics) != 2 || statistics[0].kind != "STATISTICS DATA" || statistics[1].kind != "EXTENDED STATISTICS DATA" || statistics[1].name() != "st" {
+		t.Errorf("statistics: %+v, %v", statistics, err)
+	}
 	if names := extensionsIn(list); len(names) != 1 || !names["pageinspect"] {
 		t.Errorf("extensions %v", names)
 	}
-	if list, err := readList(strings.NewReader(";\n; nothing\n")); err != nil || len(list) != 0 {
-		t.Errorf("an empty database: %v %v", list, err)
+	if list, from, err := readList(strings.NewReader(";\n; nothing\n")); err != nil || len(list) != 0 || from != "" {
+		t.Errorf("an empty database: %v from %q, %v", list, from, err)
 	}
 }
 
@@ -68,7 +78,7 @@ func ids(list ...int) map[int]bool {
 }
 
 func TestOnlySomeThingsMayBeMissing(t *testing.T) {
-	list, _ := readList(strings.NewReader(shopList))
+	list, _, _ := readList(strings.NewReader(shopList))
 	use, left, err := choose(list, ids(6, 4100, 245, 3880, 3502, 3895, 2200, 2201, 3700), map[string]bool{"ext": true}, "app_shop")
 	if err != nil {
 		t.Fatal(err)
@@ -107,7 +117,7 @@ func TestOnlySomeThingsMayBeMissing(t *testing.T) {
 }
 
 func TestRowsOfAnExtensionAreFound(t *testing.T) {
-	list, err := readList(strings.NewReader(`4000; 0 17000 TABLE DATA public spatial_ref_sys postgres
+	list, _, err := readList(strings.NewReader(`4000; 0 17000 TABLE DATA public spatial_ref_sys postgres
 4001; 0 17001 TABLE DATA public spatial_ref_sys old app_shop
 4002; 0 17002 TABLE DATA public spatial_ref_sysx app_shop
 4003; 0 17003 TABLE DATA topology layer the superuser
@@ -200,6 +210,32 @@ func TestTheEndOfASessionIsNoRefusal(t *testing.T) {
 			}
 			if r.cut != tc.cut {
 				t.Fatalf("%s, in pieces of %d: %t", name, size, r.cut)
+			}
+		}
+	}
+}
+
+// PostgreSQL 19 refuses the first statement of the dump of a database that has
+// standard_conforming_strings = off. These are the words of pg_restore 19.0.
+func TestADumpWithOldStringsIsRecognised(t *testing.T) {
+	const refused = "pg_restore: error: could not execute query: ERROR:  non-standard string literals are not supported\nCommand was: SET standard_conforming_strings = off;\n"
+	for name, tc := range map[string]struct {
+		said string
+		old  bool
+	}{
+		"the rehearsal goes on":    {"pg_restore: while INITIALIZING:\n" + refused + "pg_restore: creating EXTENSION \"citext\"\npg_restore: from TOC entry 2; 3079 16402 EXTENSION citext \npg_restore: error: could not execute query: ERROR:  extension \"citext\" already exists\nCommand was: CREATE EXTENSION citext;\n", true},
+		"the restore ends there":   {"pg_restore: connecting to database for restore\n" + refused, true},
+		"in another language":      {"pg_restore: error: could not execute query: FEHLER:  etwas anderes\nCommand was: SET standard_conforming_strings = off;\n", true},
+		"another setting":          {"pg_restore: error: could not execute query: ERROR:  unrecognized configuration parameter \"transaction_timeout\"\nCommand was: SET transaction_timeout = 0;\n", false},
+		"a function that names it": {"pg_restore: error: could not execute query: ERROR:  permission denied\nCommand was: CREATE FUNCTION f() AS 'SET standard_conforming_strings = off;';\n", false},
+	} {
+		for size := 1; size < len(tc.said); size += 7 {
+			var r refusals
+			for part := range slices.Chunk([]byte(tc.said), size) {
+				_, _ = r.Write(part)
+			}
+			if r.old != tc.old {
+				t.Fatalf("%s, in pieces of %d: %t", name, size, r.old)
 			}
 		}
 	}

@@ -17,6 +17,7 @@ import (
 
 	"github.com/SSujitX/redgres/internal/backup"
 	"github.com/SSujitX/redgres/internal/config"
+	"github.com/SSujitX/redgres/internal/release"
 )
 
 const (
@@ -28,15 +29,12 @@ const (
 
 func pgImageDigest(t *testing.T) string {
 	t.Helper()
-	switch livePostgresExpectedMajor(t) {
-	case 18:
-		return "postgres:18.6@sha256:1957b2ff3137e4ef7f3bc813e74fff50b1e1ffddc85c8b9d6f14ade972be8687"
-	case 17:
-		return "postgres:17.11@sha256:0b657ff48d7f76a1e907f381b1693eb4f2bf54c1d2df4feb6743d7dc601768dd"
-	default:
-		t.Fatalf("unsupported expected major %d", livePostgresExpectedMajor(t))
-		return ""
+	major := livePostgresExpectedMajor(t)
+	image := release.LiveTestPostgres[major]
+	if image == "" {
+		t.Fatalf("unsupported expected major %d", major)
 	}
+	return image
 }
 
 func dockerRun(t *testing.T, args ...string) string {

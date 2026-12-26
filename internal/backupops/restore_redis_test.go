@@ -3,13 +3,13 @@ package backupops
 import (
 	"errors"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/SSujitX/redgres/internal/backupwork"
 	"github.com/SSujitX/redgres/internal/redisadmin"
+	"github.com/SSujitX/redgres/internal/release"
 )
 
 func TestReadDumpHead(t *testing.T) {
@@ -137,13 +137,49 @@ func TestNamesOfKeptData(t *testing.T) {
 	}
 }
 
-func TestRedis88IsTheOneOfTheInstaller(t *testing.T) {
-	pins, err := os.ReadFile("../../deploy/lib/pins.sh")
-	if err != nil {
-		t.Fatal(err)
+func TestEverySeriesOfRedisIsKnown(t *testing.T) {
+	for series, form := range dumpVersions {
+		image := imageOf(series)
+		if !release.SupportedRedisSeries(series) || !redisImage.MatchString(image) || !redisImageLine.MatchString("services:\n    image: "+image+"\n") {
+			t.Errorf("%s has %q", series, image)
+		}
+		if form > dumpVersions[release.NewestRedis] {
+			t.Errorf("the newest series does not read what %s writes", series)
+		}
 	}
-	if !strings.Contains(string(pins), "'"+redis88Image+"'") || !redisImage.MatchString(redis88Image) {
-		t.Errorf("%s is not in pins.sh", redis88Image)
+	for _, series := range []string{"8.2", "8.8", "8.12"} {
+		if release.SupportedRedisSeries(series) != (dumpVersions[series] > 0) {
+			t.Errorf("nobody knows what %s reads", series)
+		}
+	}
+	for _, image := range []string{"redis:8.12", "redis:8", "redis:latest", "redis:8.12.2-alpine", "myredis:8.12.2", "redis:8.12.2@sha256:12", "redis:8.12.2\n"} {
+		if redisImage.MatchString(image) {
+			t.Errorf("%q is taken", image)
+		}
+	}
+}
+
+func TestTheNewestRedisHelpsWithADump(t *testing.T) {
+	for _, test := range []struct {
+		series string
+		form   int
+		helps  bool
+	}{
+		{"8.2", 12, false}, {"8.2", 14, true}, {"8.2", 15, true}, {"8.2", 17, true}, {"8.2", 18, false},
+		{"8.8", 14, false}, {"8.8", 15, true}, {"8.8", 17, true}, {"8.8", 18, false},
+		{"8.12", 17, false}, {"8.12", 18, false}, {"8.1", 14, false}, {"", 14, false},
+	} {
+		if newestHelps(test.series, test.form) != test.helps {
+			t.Errorf("Redis %s and form %d: %v", test.series, test.form, !test.helps)
+		}
+	}
+}
+
+func TestEveryPostgreSQLHasASafeVersion(t *testing.T) {
+	for _, major := range release.PostgreSQLMajors {
+		if safe := backupwork.SafePostgres[major]; safe/10000 != major {
+			t.Errorf("PostgreSQL %d: %d", major, safe)
+		}
 	}
 }
 

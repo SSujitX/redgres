@@ -258,7 +258,7 @@ func namesOf(groups []absent) (names []string) {
 // canCome reports whether another try can end better when something here has changed.
 func (g absent) canCome() bool {
 	return !slices.Contains([]string{backupwork.FailedDamaged, backupwork.FailedMissing, backupwork.FailedOutside, backupwork.FailedNotAllowed, backupwork.FailedRefused,
-		backupwork.FailedRows, backupwork.FailedName}, g.failed)
+		backupwork.FailedRows, backupwork.FailedName, backupwork.FailedOldStrings}, g.failed)
 }
 
 func (g absent) pick(one, several string) string {
@@ -286,6 +286,8 @@ func (g absent) why() string {
 			return "PostgreSQL did not accept " + detailText(g.detail) + " from " + g.pick("its backup", "their backups")
 		}
 		return "the backup of " + g.pick("it", "them") + " is damaged"
+	case backupwork.FailedOldStrings:
+		return g.pick("it has", "they have") + " the old setting standard_conforming_strings = off, which PostgreSQL 19 does not have any more. Turn it on on the old server, see whether your application still works, and make a new backup there. If that server is gone, install Redgres here again with PostgreSQL 18"
 	case backupwork.FailedNotAllowed:
 		if g.detail != "" {
 			return "the login " + g.detail + " cannot be one of a project here"
@@ -423,6 +425,10 @@ func (o obstacle) why() *refused {
 		return &refused{"PostgreSQL on this server cannot restore safely. Update it first, then run the same command again.", []string{o.update}}
 	case backupwork.FailedRedisOld:
 		return &refused{"The file comes from Redis " + cmp.Or(o.detail, "in a newer version") + ", which this Redgres cannot take. Update Redgres here first, then run the same command again.", []string{upgradeRedgres}}
+	case backupwork.FailedUnsupported:
+		if o.detail != "" {
+			return &refused{text: "The file needs a newer Redis, and Redgres cannot change the one here: " + o.detail + " is not as the installer made it. When this server is still empty, remove Redgres here and install it again."}
+		}
 	case backupwork.FailedDamaged:
 		return &refused{text: "The backup in this file is damaged. Take another one from the old server."}
 	case backupwork.FailedMissing:

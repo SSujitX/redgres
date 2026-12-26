@@ -83,7 +83,7 @@ WHERE d.datname = current_database();`
 
 // extensionRights is SQL for the rights on objects of the extension e that differ
 // from what it gives itself.
-const extensionRights = `(SELECT COALESCE(json_agg(json_build_object('kind', o.kind, 'name', o.name, 'to', COALESCE(r.rolname, ''), 'right', g.priv, 'grantable', g.again)), '[]')
+const extensionRights = `(SELECT COALESCE(json_agg(json_build_object('kind', o.kind, 'name', o.name, 'to', COALESCE(r.rolname, ''), 'right', g.priv, 'grantable', g.again) ORDER BY o.kind, o.name, r.rolname, g.priv), '[]')
   FROM pg_depend m CROSS JOIN LATERAL (
    SELECT 'FUNCTION' AS kind, m.objid::regprocedure::text AS name, proacl AS acl, acldefault('f', proowner) AS usual, proowner AS owner
     FROM pg_proc WHERE m.classid = 'pg_proc'::regclass AND oid = m.objid AND prokind <> 'p'

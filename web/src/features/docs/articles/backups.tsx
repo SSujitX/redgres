@@ -301,6 +301,11 @@ export function Restore() {
           Event triggers, subscriptions, functions in C, some settings, and rows that somebody added to a table of an
           extension. The commands below add them.
         </Term>
+        <Term name="PostgreSQL 19 does not have it any more">
+          The settings <code>standard_conforming_strings</code> and <code>escape_string_warning</code>. No command brings
+          them back. Look whether your application writes a backslash into its SQL: in quotes it is always a plain
+          character now.
+        </Term>
         <Term name="It is about another user">
           Rights, rules for rows, and memberships of a user who was deleted, who is on another server, or who does not
           belong to the project. If you still need that user, make it first. Then the commands below add the rights. A
@@ -371,6 +376,17 @@ export function Restore() {
           Older versions have a fault that a bad backup could use. The update is on the page{" "}
           <Ui>Updates and clean-up</Ui>.
         </Term>
+        <Term name="It comes from a newer PostgreSQL or Redis">
+          An older version cannot read what a newer one wrote, and an update of this server does not change that. Such a
+          backup comes back on a new server. <DocLink to="move-server" /> shows how.
+        </Term>
+        <Term name="It has an old setting that PostgreSQL 19 does not have">
+          This is about how a database reads a backslash.{" "}
+          <DocLink to="move-server" at="If a database has the old strings">
+            What to do then
+          </DocLink>
+          .
+        </Term>
         <Term name="Its test failed">Choose another backup. One of a day before is often good.</Term>
         <Term name="PostgreSQL did not accept something">
           The files are whole, but rows in them break a rule of their own table, for example. Choose another backup. The
@@ -427,7 +443,11 @@ export function MoveServer() {
         <Ui>Download</Ui>. You need the password of the file on the new server.
       </p>
       <H2>3. Restore it on the new server</H2>
-      <p>Install Redgres with the same version of PostgreSQL or a newer one. The new server must be empty.</p>
+      <p>
+        Install Redgres with the same version of PostgreSQL or a newer one. If a database uses an extension that does not
+        come with PostgreSQL, such as TimescaleDB, choose the version of the old server: not every extension is ready for
+        the newest one. The new server must be empty.
+      </p>
       <Cmd id="install" />
       <ol>
         <li>
@@ -511,9 +531,32 @@ export function MoveServer() {
           server and install it with that version.
         </Term>
         <Term name="A database needs an extension">
-          The screen shows the command that installs it. The other databases do not wait for it.
+          The screen shows the command that installs it. If it shows none, there is no package for this PostgreSQL:
+          remove Redgres from the new server and install it with the version of the old one. The other databases do not
+          wait for it.
         </Term>
       </Terms>
+      <H2>If a database has the old strings</H2>
+      <p>
+        In old databases a backslash in quotes can have a special meaning. The setting{" "}
+        <code>standard_conforming_strings</code> is off there, and PostgreSQL 19 does not have that any more. Redgres does
+        not change it by itself, because functions in the database could then give other results.
+      </p>
+      <ol>
+        <li>Turn it on, on the old server:</li>
+      </ol>
+      <Cmd id="strings-on" />
+      <ol start={2}>
+        <li>Restart your application and look whether it still works. You can go back with the same command and off.</li>
+        <li>
+          Choose <Ui>Back up now</Ui> there, download the new backup and restore it. If the other databases are on the new
+          server already, open the file there under <Ui>Backups</Ui> and restore only this one.
+        </li>
+      </ol>
+      <p>
+        If the old server is gone, remove Redgres from the new one and install it with PostgreSQL 18. There the file comes
+        back as it is.
+      </p>
     </>
   );
 }
@@ -562,8 +605,8 @@ export function OpenBackupFile() {
       <ul>
         <li>
           The program must be at least as new as the PostgreSQL of the backup.{" "}
-          <On system="debian">It is in the package <code>postgresql-client-18</code> of the PostgreSQL project.</On>
-          <On system="rhel">It is in the package <code>postgresql18</code> of the PostgreSQL project.</On>
+          <On system="debian">It is in the package <code>postgresql-client-19</code> of the PostgreSQL project.</On>
+          <On system="rhel">It is in the package <code>postgresql19</code> of the PostgreSQL project.</On>
         </li>
         <li>
           Never do this as the administrator of that PostgreSQL. A database can hold code that runs while it is

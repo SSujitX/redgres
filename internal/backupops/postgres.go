@@ -145,7 +145,9 @@ ORDER BY n.nspname COLLATE "C", c.relname COLLATE "C" \gexec`
 
 // sessionOptions win over the settings of a database. Its owner can choose those,
 // and could otherwise make the session of the superuser end, wait, name tables
-// differently, give up its rights or read the values of a dump differently.
+// differently, give up its rights or read the values of a dump differently. Only
+// standard_conforming_strings stays as the database has it: functions in it can depend
+// on it, and would silently compute something else while the dump is restored.
 const sessionOptions = "-c role=none -c local_preload_libraries= -c quote_all_identifiers=off" +
 	" -c default_transaction_read_only=off -c statement_timeout=0 -c lock_timeout=0 -c transaction_timeout=0" +
 	" -c idle_session_timeout=0 -c idle_in_transaction_session_timeout=0" +
@@ -157,15 +159,15 @@ const sessionSQL = `SET restrict_nonsystem_relation_kind = 'view, foreign-table'
 SET lock_timeout = '` + lockWait + `';`
 
 func (p *postgresSource) prepare(ctx context.Context) (space, error) {
-	for _, major := range []string{"18", "17"} {
-		bin := p.family.PostgresBin(major)
+	for _, major := range release.PostgreSQLMajors {
+		bin := p.family.PostgresBin(strconv.Itoa(major))
 		if info, err := os.Stat(filepath.Join(bin, "psql")); err == nil && !info.IsDir() {
 			p.bin = bin
 			break
 		}
 	}
 	if p.bin == "" {
-		return space{}, failuref(backup.FailureNotSupported, "PostgreSQL 17 or 18 server tools are not installed on this host; %s", scopeNote)
+		return space{}, failuref(backup.FailureNotSupported, "no server tools of a supported PostgreSQL are installed on this host; %s", scopeNote)
 	}
 	if err := p.checkPort(ctx); err != nil {
 		return space{}, err

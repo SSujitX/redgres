@@ -19,17 +19,20 @@ import (
 
 	"github.com/SSujitX/redgres/internal/backupwork"
 	"github.com/SSujitX/redgres/internal/config"
+	"github.com/SSujitX/redgres/internal/release"
 )
 
-// These tests make containers of their own with the images redis:8.2.9 and
-// redis:8.8.2. They need root, /usr/bin/docker and an engine that nobody else needs
-// (docs/TESTING.md).
+// These tests make containers of their own with redis:8.2.9 and redis:8.8.2, which are
+// older than what this release brings, and with the images of this release. They need
+// root, /usr/bin/docker and an engine that nobody else needs (docs/TESTING.md).
 const (
 	redis82 = "redis:8.2.9"
 	redis88 = "redis:8.8.2"
 
 	livePassword = "p\"w \\ü 'x"
 )
+
+var redis812 = release.RedisImage(release.NewestRedis)
 
 type liveRedis struct {
 	*redisRestorer
@@ -160,7 +163,7 @@ func wantCode(t *testing.T, err error, code string) *restoreError {
 }
 
 func TestLiveRedisComesBackAndForth(t *testing.T) {
-	for _, way := range [][2]string{{redis82, redis82}, {redis82, redis88}, {redis88, redis88}} {
+	for _, way := range [][2]string{{redis82, redis82}, {redis82, redis88}, {redis82, redis812}, {redis88, redis812}, {redis812, redis812}} {
 		t.Run(way[0]+" to "+way[1], func(t *testing.T) {
 			ctx := t.Context()
 			source := newLiveRedis(t, way[0])
@@ -238,7 +241,7 @@ func TestLiveRedisComesBackAndForth(t *testing.T) {
 
 func TestLiveRedisRefusesBeforeItStops(t *testing.T) {
 	ctx, dir := t.Context(), t.TempDir()
-	newer := newLiveRedis(t, redis88)
+	newer := newLiveRedis(t, redis812)
 	newer.fillAll()
 	fromNewer := newer.dumpTo(filepath.Join(dir, "newer.rdb"))
 
@@ -277,7 +280,7 @@ func TestLiveRedisRefusesBeforeItStops(t *testing.T) {
 		var known *restoreError
 		if !errors.As(err, &known) || known.code != test.code {
 			t.Errorf("%s: %v", what, err)
-		} else if known.code == backupwork.FailedRedisOld && known.detail != "8.8.2" {
+		} else if known.code == backupwork.FailedRedisOld && known.detail != release.RedisImageVersion(redis812) {
 			t.Errorf("%s: detail %q", what, known.detail)
 		}
 	}
@@ -330,7 +333,7 @@ func TestLiveRedisUsersOfABackup(t *testing.T) {
 	want := source.digest()
 	source.do("ACL SETUSER shop on >secret ~shop:* resetchannels -@all +GET +SET +XGROUP", "ACL SETUSER root on >secret ~* &* +@all", "ACL SETUSER default >old")
 	users := source.do("ACL LIST")
-	live := newLiveRedis(t, redis88)
+	live := newLiveRedis(t, redis812)
 	live.do("ACL SETUSER gone on >secret ~gone:* +get")
 	keys, err := live.replace(ctx, source.dumpTo(filepath.Join(t.TempDir(), "redis.rdb")), strings.NewReader(users), "")
 	if err != nil || keys != 11 || live.digest() != want {
@@ -595,7 +598,7 @@ func TestLiveRedisStoppedWhileItCopies(t *testing.T) {
 // The time of some keys runs out between the backup and the restore.
 func TestLiveRedisCountsOnlyKeysThatLive(t *testing.T) {
 	ctx := t.Context()
-	for _, image := range []string{redis82, redis88} {
+	for _, image := range []string{redis82, redis88, redis812} {
 		live := newLiveRedis(t, image)
 		live.do("DEBUG SET-ACTIVE-EXPIRE 0", "SET a 1", "SET later 1 EX 86400", "SET gone 1 PX 1", "HSET hash f 1 g 2", "HPEXPIRE hash 1 FIELDS 1 f", "SELECT 3", "SET gone 1 PX 1")
 		dump := live.dumpTo(filepath.Join(t.TempDir(), "redis.rdb"))
@@ -666,16 +669,16 @@ func TestLiveRedisSurvivesAPowerCut(t *testing.T) {
 	}
 }
 
-// newComposedRedis starts an empty Redis 8.2 from a compose file, with one user.
-func newComposedRedis(t *testing.T) *liveRedis {
+// newComposedRedis starts an empty Redis from a compose file, with one user.
+func newComposedRedis(t *testing.T, image string) *liveRedis {
 	t.Helper()
-	live := newLiveRedis(t, redis82)
+	live := newLiveRedis(t, image)
 	live.do("ACL SETUSER shop on >secret ~shop:* +get +set", "ACL SAVE")
-	oldImage, oldCompose, oldSettings := redis88Image, redisComposeFile, redisSettings
-	t.Cleanup(func() { redis88Image, redisComposeFile, redisSettings = oldImage, oldCompose, oldSettings })
-	dir := t.TempDir()
-	redis88Image, redisComposeFile, redisSettings = redis88, filepath.Join(dir, "redis-compose.yml"), filepath.Join(dir, "redgres.env")
-	if err := errors.Join(os.WriteFile(redisComposeFile, []byte(live.compose(redis82)), 0o644), os.WriteFile(redisSettings, []byte("REDGRES_REDIS_EXPECTED_SERIES=8.2\n"), 0o660)); err != nil {
+	oldCompose, oldSettings := redisComposeFile, redisSettings
+	t.Cleanup(func() { redisComposeFile, redisSettings = oldCompose, oldSettings })
+	useRedisFiles(t.TempDir())
+	_, series, err := live.running(t.Context())
+	if err := errors.Join(err, os.WriteFile(redisComposeFile, []byte(live.compose(image)), 0o644), os.WriteFile(redisSettings, []byte(live.console(series)), 0o660)); err != nil {
 		t.Fatal(err)
 	}
 	live.docker(nil, "rm", "-f", live.container)
@@ -684,6 +687,16 @@ func newComposedRedis(t *testing.T) *liveRedis {
 		t.Fatal(err)
 	}
 	return live
+}
+
+// useRedisFiles has this process work on the Redis whose files are in dir.
+func useRedisFiles(dir string) {
+	redisComposeFile, redisSettings = filepath.Join(dir, "redis-compose.yml"), filepath.Join(dir, "redgres.env")
+}
+
+// console is what the settings of the console say about Redis.
+func (l *liveRedis) console(series string) string {
+	return "REDGRES_REDIS_ADMIN_URL_FILE=" + l.cfg.RedisAdminURLFile + "\nREDGRES_REDIS_EXPECTED_SERIES=" + series + "\n"
 }
 
 // compose has a name, because docker takes that of the folder otherwise, and two tests at
@@ -700,9 +713,9 @@ func (l *liveRedis) is(when, image, series string) {
 	l.t.Helper()
 	compose, err1 := os.ReadFile(redisComposeFile)
 	settings, err2 := os.ReadFile(redisSettings)
-	got, err3 := l.series(l.t.Context())
-	if err := errors.Join(err1, err2, err3); err != nil || got != series || string(compose) != l.compose(image) || string(settings) != "REDGRES_REDIS_EXPECTED_SERIES="+series+"\n" {
-		l.t.Fatalf("%s: series %s, %v\n%s%s", when, got, err, settings, compose)
+	version, got, err3 := l.running(l.t.Context())
+	if err := errors.Join(err1, err2, err3); err != nil || version != release.RedisImageVersion(image) || got != series || string(compose) != l.compose(image) || string(settings) != l.console(series) {
+		l.t.Fatalf("%s: version %s, %v\n%s%s", when, version, err, settings, compose)
 	}
 	if got := l.do("AUTH shop secret"); got != "OK" {
 		l.t.Errorf("%s: shop: %s", when, got)
@@ -712,37 +725,44 @@ func (l *liveRedis) is(when, image, series string) {
 	}
 }
 
-// A restore of everything on a new server, from a backup that Redis 8.8 made.
+// A restore of everything on a new server, from a backup that a newer Redis made.
 func TestLiveRedisChangesItsSeries(t *testing.T) {
-	ctx := t.Context()
-	source := newLiveRedis(t, redis88)
-	source.fillAll()
-	want := source.digest()
-	dump := source.dumpTo(filepath.Join(t.TempDir(), "redis.rdb"))
+	for _, way := range [][3]string{{redis88, redis82, "8.2"}, {redis812, redis82, "8.2"}, {redis812, redis88, "8.8"}} {
+		t.Run(way[0]+" to "+way[1], func(t *testing.T) {
+			ctx := t.Context()
+			source := newLiveRedis(t, way[0])
+			source.fillAll()
+			want := source.digest()
+			dump := source.dumpTo(filepath.Join(t.TempDir(), "redis.rdb"))
 
-	live := newComposedRedis(t)
-	_, _, err := live.check(ctx, dump)
-	wantCode(t, err, backupwork.FailedRedisOld)
+			live := newComposedRedis(t, way[1])
+			_, _, err := live.check(ctx, dump)
+			wantCode(t, err, backupwork.FailedRedisOld)
 
-	live.do("SELECT 7", "SET present 1")
-	wantCode(t, live.changeSeries(ctx), backupwork.FailedNotAllowed)
-	live.do("FLUSHALL")
-	// An image that is no Redis 8.8 does not stay.
-	live.docker(nil, "tag", redis82, "redis:8.8.99999")
-	t.Cleanup(func() { _, _ = docker(context.Background(), nil, "rmi", "redis:8.8.99999") })
-	redis88Image = "redis:8.8.99999"
-	wantCode(t, live.changeSeries(ctx), backupwork.FailedRedis)
-	live.is("after another image", redis82, "8.2")
+			live.do("SELECT 7", "SET present 1")
+			wantCode(t, live.changeSeries(ctx), backupwork.FailedNotAllowed)
+			live.do("FLUSHALL")
+			// An image that has another version than its name says does not stay.
+			live.docker(nil, "tag", redis82, "redis:8.12.99999")
+			t.Cleanup(func() {
+				imageOf = release.RedisImage
+				_, _ = docker(context.Background(), nil, "rmi", "redis:8.12.99999")
+			})
+			imageOf = func(string) string { return "redis:8.12.99999" }
+			wantCode(t, live.changeSeries(ctx), backupwork.FailedRedis)
+			live.is("after another image", way[1], way[2])
 
-	redis88Image = redis88
-	for range 2 {
-		if err := live.changeSeries(ctx); err != nil {
-			t.Fatal(err)
-		}
-		live.is("after the change", redis88, "8.8")
-	}
-	if keys, err := live.replace(ctx, dump, nil, ""); err != nil || keys != 11 || live.digest() != want {
-		t.Fatalf("%d, %v", keys, err)
+			imageOf = release.RedisImage
+			for range 2 {
+				if err := live.changeSeries(ctx); err != nil {
+					t.Fatal(err)
+				}
+				live.is("after the change", redis812, release.NewestRedis)
+			}
+			if keys, err := live.replace(ctx, dump, nil, ""); err != nil || keys != 11 || live.digest() != want {
+				t.Fatalf("%d, %v", keys, err)
+			}
+		})
 	}
 }
 
@@ -858,7 +878,7 @@ func TestLiveRedisSurvivesAKill(t *testing.T) {
 // end under that name wherever it was cut off.
 func TestLiveRedisSurvivesAKillInAnotherSeries(t *testing.T) {
 	ctx := t.Context()
-	live := newComposedRedis(t)
+	live := newComposedRedis(t, redis82)
 	killable(t)
 	job := []string{"series", live.container, live.cfg.RedisAdminURLFile, filepath.Dir(redisComposeFile)}
 	calls, ended := killAt(t, 0, "never", job...)
@@ -866,10 +886,10 @@ func TestLiveRedisSurvivesAKillInAnotherSeries(t *testing.T) {
 	if !ended || first < 10 {
 		t.Fatalf("the calls were %v", calls)
 	}
-	live.is("without a kill", redis88, "8.8")
+	live.is("without a kill", redis812, release.NewestRedis)
 	for at := first; at <= len(calls); at++ {
 		for _, mode := range []string{"before", "during", "later"} {
-			if err := live.runImage(ctx, []byte(live.compose(redis82)), redis82, "8.2"); err != nil {
+			if err := live.runSeries(ctx, []byte(live.compose(redis82)), redis82, "8.2"); err != nil {
 				t.Fatal(err)
 			}
 			if _, ended := killAt(t, at, mode, job...); ended && at < len(calls)-2 {
@@ -879,7 +899,7 @@ func TestLiveRedisSurvivesAKillInAnotherSeries(t *testing.T) {
 			if err := live.changeSeries(ctx); err != nil {
 				t.Fatalf("%s: %v", where, err)
 			}
-			live.is(where, redis88, "8.8")
+			live.is(where, redis812, release.NewestRedis)
 		}
 	}
 }
@@ -919,8 +939,17 @@ func TestLiveRedisChild(t *testing.T) {
 	case "exchange":
 		_, err = r.exchange(t.Context(), "kept")
 	case "series":
-		redis88Image, redisComposeFile, redisSettings = redis88, filepath.Join(job[3], "redis-compose.yml"), filepath.Join(job[3], "redgres.env")
+		useRedisFiles(job[3])
 		err = r.changeSeries(t.Context())
+	case "patch":
+		useRedisFiles(job[3])
+		err = (&liveRedis{r, t}).patches().Replace(t.Context())
+	case "back":
+		useRedisFiles(job[3])
+		imageOf = func(string) string { return patchBroken }
+		if err = (&liveRedis{r, t}).patches().Replace(t.Context()); err != nil && strings.Contains(err.Error(), "so 8.2.9 runs again") {
+			err = nil
+		}
 	}
 	if err != nil {
 		t.Fatal(err)

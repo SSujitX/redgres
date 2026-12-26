@@ -109,6 +109,8 @@ export type Backup = {
   by: "timer" | "owner" | "file" | "";
   /** Where it was made, when it came from a file. */
   server: string;
+  /** The version that it comes from. Empty for one from before 1.4.0. */
+  postgres: string;
   /** When one from a file is removed. */
   until: string | null;
   size_bytes: number;

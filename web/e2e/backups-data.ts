@@ -35,6 +35,7 @@ export function backup(n: number, made_at: string, more: Partial<Backup> = {}): 
     made_at,
     by: "timer",
     server: "",
+    postgres: "19.0",
     until: null,
     size_bytes: 1.2 * GIB,
     file_bytes: 1.2 * GIB + 2_048,
@@ -62,7 +63,7 @@ export const backups = [
   backup(4, "2026-12-23T02:41:55Z"),
   backup(5, "2026-12-22T02:44:01Z", { databases: [...databases, shopOld], last_of: ["shop_old"], size_bytes: 1.3 * GIB }),
   backup(6, "2026-12-14T14:05:00Z", { by: "file", server: "db1", until: "2026-12-30T09:12:00Z", file_bytes: null, databases: databases.slice(0, 4), size_bytes: 612 * MIB }),
-  backup(7, "2026-12-11T02:40:10Z", { by: "", file_bytes: null, redis: null, test: "not_tested", size_bytes: 940 * MIB, databases: databases.slice(0, 11).map((one) => ({ ...one, size_bytes: null, test: "not_tested" as const })) }),
+  backup(7, "2026-12-11T02:40:10Z", { by: "", postgres: "", file_bytes: null, redis: null, test: "not_tested", size_bytes: 940 * MIB, databases: databases.slice(0, 11).map((one) => ({ ...one, size_bytes: null, test: "not_tested" as const })) }),
 ];
 
 export const keptDatabase: Kept = {
@@ -214,7 +215,7 @@ export const calmBackups = {
   deleted: [{ name: "shop_old", backup_id: id(5), at: "2026-12-22T02:44:01Z", until: "2027-01-21T02:44:01Z" }],
   kept: [] as Kept[],
   room: { free_bytes: 71 * GIB, backups_bytes: 8.4 * GIB } as Backups["room"],
-  postgres: { version: "18.7", ready: true, needed: "18.7" } as Backups["postgres"],
+  postgres: { version: "19.0", ready: true, needed: "19.0" } as Backups["postgres"],
   downloaded: { backup_id: id(9), at: "2026-12-16T09:12:00Z" } as { backup_id: string; at: string } | null,
   request_id: "00000000000000000000000000000011",
 };

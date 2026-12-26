@@ -449,16 +449,27 @@ func TestBackupsWithThreeKeptDatabasesAndAnOldPostgreSQL(t *testing.T) {
 	f := newBackupsFixture(t)
 	f.add(testSet{id: setA, at: daysAgo(1)})
 	f.threeKept()
-	f.cat.VersionNum = 170011
-	body := f.list()
-	if got := body.Backups[0].Databases[0].Restore; got != "too_many_kept" {
-		t.Errorf("restore = %q", got)
-	}
-	if *body.Postgres != (backupPostgres{Version: "17.11", Needed: "17.12"}) {
-		t.Errorf("postgres = %+v", body.Postgres)
+	for version, want := range map[int]backupPostgres{
+		170011: {Version: "17.11", Needed: "17.12"},
+		170012: {Version: "17.12", Ready: true, Needed: "17.12"},
+		180006: {Version: "18.6", Needed: "18.7"},
+		190000: {Version: "19.0", Ready: true, Needed: "19.0"},
+		200000: {Version: "20.0"},
+	} {
+		f.cat.VersionNum = version
+		body, reason := f.list(), "too_many_kept"
+		if version < 180000 { // the backup is from 18, and no other way to get room helps
+			reason = "postgres_differs"
+		}
+		if body.Postgres == nil || *body.Postgres != want {
+			t.Errorf("PostgreSQL %d: %+v", version, body.Postgres)
+		}
+		if got := body.Backups[0]; got.Postgres != "18.7" || got.Databases[0].Restore != reason {
+			t.Errorf("a backup of %s on %d: restore = %q", got.Postgres, version, got.Databases[0].Restore)
+		}
 	}
 	f.cat.Err = errors.New("gone")
-	body = f.list()
+	body := f.list()
 	if body.Postgres != nil || len(body.Deleted) != 0 || len(body.Backups) != 1 {
 		t.Errorf("without PostgreSQL: %+v", body)
 	}
@@ -1002,6 +1013,8 @@ func TestRestoreRefusesWhatCannotWork(t *testing.T) {
 	f.refused(f.post("/restore", restoreFields(setA, "database", "storefront", "beside")), http.StatusConflict, CodeConflict, "too_many_kept")
 	f.cat.VersionNum = 180006
 	f.refused(f.post("/restore", restoreFields(setA, "database", "storefront", "beside")), http.StatusConflict, CodeConflict, "postgres_too_old")
+	f.cat.VersionNum = 170012
+	f.refused(f.post("/restore", restoreFields(setA, "database", "storefront", "beside")), http.StatusConflict, CodeConflict, "postgres_differs")
 	f.cat.Err = errors.New("gone")
 	f.refused(f.post("/restore", restoreFields(setA, "database", "storefront", "beside")), http.StatusConflict, CodeConflict, "postgres_unavailable")
 	f.gone(f.srv.backups.host.restoreRequest)

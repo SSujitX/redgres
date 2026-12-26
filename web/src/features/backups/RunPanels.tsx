@@ -92,8 +92,8 @@ export function RestoreRunPanel({
   go,
 }: Common & {
   run: RestoreRun;
-  /** What the server says about the backup that a restore may wait for. */
-  now: Pick<Backups, "backup">;
+  /** What the server says about the backup that a restore may wait for, and about its PostgreSQL. */
+  now: Pick<Backups, "backup" | "postgres">;
 }) {
   if (run.what === "everything") {
     return <EverythingPanel run={run} silentSince={silentSince} go={go} />;
@@ -116,7 +116,7 @@ export function RestoreRunPanel({
   }
   const ended = { startedAt: run.started_at, endedAt: run.ended_at };
   if (run.failed) {
-    return <FailedRestore run={run} go={go} />;
+    return <FailedRestore run={run} here={now.postgres?.version} go={go} />;
   }
   if (run.action === "delete") {
     return <Ended kind="done" title={<>{subjectOf(run, true)} is deleted.</>} {...ended} />;
@@ -239,7 +239,7 @@ function EverythingPanel({ run, silentSince, go }: { run: RestoreRun; silentSinc
   );
 }
 
-function FailedRestore({ run, go }: { run: RestoreRun; go: Go }) {
+function FailedRestore({ run, here, go }: { run: RestoreRun; here: string | undefined; go: Go }) {
   const ended = { startedAt: run.failed === "not_started" ? null : run.started_at, endedAt: run.ended_at };
   const subject = subjectOf(run);
   const about = (
@@ -280,7 +280,7 @@ function FailedRestore({ run, go }: { run: RestoreRun; go: Go }) {
       </Ended>
     );
   }
-  const { text, way } = restoreReason(run.failed, run);
+  const { text, way } = restoreReason(run.failed, { ...run, here });
   const inUse = (run.action === "exchange" || run.way === "replace") && run.failed !== "database_missing";
   return (
     <Ended

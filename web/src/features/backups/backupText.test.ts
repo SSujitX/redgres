@@ -5,6 +5,7 @@ import {
   backupEnd,
   backupStep,
   bestToTake,
+  canStillCome,
   contentsOf,
   dayOf,
   freeName,
@@ -120,7 +121,7 @@ it("says before a deletion when no restore can bring it back", () => {
 it("has words for every code of the contract", () => {
   const unknown = restoreReason("something new");
   for (const code of [
-    "busy no_space postgres_too_old redis_too_old backup_missing backup_damaged not_allowed database_missing owner_missing old_backup name_taken too_many_kept",
+    "busy no_space postgres_too_old postgres_differs redis_too_old old_strings backup_missing backup_damaged not_allowed database_missing owner_missing old_backup name_taken too_many_kept",
     "extension_missing dump_refused rows_differ redis_failed redis_memory kept_missing postgres_unavailable interrupted not_started",
   ].flatMap((line) => line.split(" "))) {
     expect(restoreReason(code).text, code).not.toBe(unknown.text);
@@ -130,6 +131,24 @@ it("has words for every code of the contract", () => {
     "The keys need at least 3 GB of memory, and Redis may use 2 GB here.",
   );
   expect(plain(roomText(1024 ** 3, 2.5 * 1024 ** 3))).toBe("1 GB is needed, 2.5 GB are free.");
+});
+
+it("says which versions a backup needs, and never that an update of this server helps", () => {
+  expect(restoreReason("postgres_differs", { detail: "19.0", here: "18.7" })).toEqual({
+    text: "This backup comes from PostgreSQL 19.0, and this server has 18.7. It only comes back on a server with PostgreSQL 19 or newer.",
+    way: "move",
+  });
+  expect(restoreReason("postgres_differs").text).toBe(
+    "This backup comes from a newer PostgreSQL, and this server has an older one. It only comes back on a server with that version or newer.",
+  );
+  // Updates and clean-up stays in the series of Redis, so whoever goes there reads this again.
+  expect(restoreReason("redis_too_old", { detail: "8.12.2" })).toEqual({
+    text: "This backup comes from Redis 8.12.2, which the Redis of this server cannot read. Redgres changes Redis to a newer series only when it restores everything on a new server, and there this backup comes back.",
+    way: "move",
+  });
+  expect(restoreReason("redis_too_old").text).toContain("This backup comes from a newer Redis, which");
+  // The same file ends the same way, whatever changes on this server.
+  expect(["postgres_differs", "old_strings"].some((failed) => canStillCome({ failed }))).toBe(false);
 });
 
 it("tells a damaged backup from one that PostgreSQL did not accept", () => {
@@ -185,6 +204,7 @@ it.each([
   ["SETTING", "of reporting", "settings of reporting", user],
   ["ACL", "TABLE orders", "rights on table orders", user],
   ["ACL", "DATABASE for reporting", "rights on the database for reporting", user],
+  ["SETTING", "standard_conforming_strings", "setting standard_conforming_strings", "PostgreSQL 19 does not have this any more. A backslash in quotes is always a plain character now."],
   ["DEFAULT ACL", "DEFAULT PRIVILEGES FOR TABLES in app", "default rights on tables in app", user],
   ["DEFAULT ACL", "DEFAULT PRIVILEGES FOR TABLES", "default rights on tables", user],
   ["DEFAULT ACL", "SEQUENCES for reporting", "default rights on sequences for reporting", user],

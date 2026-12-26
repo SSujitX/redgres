@@ -63,7 +63,7 @@ var backupAt = time.Date(2026, 12, 20, 2, 41, 0, 0, time.UTC)
 
 // tuneLive makes the job fit into a small server with an older PostgreSQL.
 func tuneLive() {
-	patched = map[int]int{18: 180006, 17: 170011}
+	backupwork.SafePostgres = map[int]int{19: 190000, 18: 180006, 17: 170011}
 	restoreReserve, restoreFloor = 64<<20, 32<<20
 	settleTime = 100 * time.Millisecond
 }
@@ -424,7 +424,7 @@ func (h *liveHost) console(command, column, value, want string) (found []string)
 // content is one line for each table, sequence and large object, with a checksum.
 func (h *liveHost) content(database string) string {
 	h.t.Helper()
-	return h.sql(database, `SET search_path = pg_catalog; SET extra_float_digits = 3; SET timezone = 'UTC';
+	return h.sql(database, `SET search_path = pg_catalog; SET standard_conforming_strings = on; SET extra_float_digits = 3; SET timezone = 'UTC';
 SELECT format('SELECT %L, count(*), md5(string_agg(t::text, E''\n'' ORDER BY t::text COLLATE "C")) FROM ONLY %I.%I t', nspname||'.'||relname, nspname, relname)
  FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace WHERE relkind IN ('r', 'm') AND relispopulated AND nspname !~ '^pg_|^information' ORDER BY nspname COLLATE "C", relname COLLATE "C" \gexec
 SELECT format('SELECT %L, last_value, is_called FROM %I.%I', relname, nspname, relname) FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace WHERE relkind = 'S' ORDER BY relname COLLATE "C" \gexec
@@ -999,10 +999,65 @@ func TestLiveRestoreRefusesAndSurvivesTheUnusual(t *testing.T) {
 		}
 	})
 	t.Run("an old PostgreSQL", func(t *testing.T) {
-		was := patched
-		patched = map[int]int{18: 180099, 17: 170099}
-		defer func() { patched = was }()
+		was := backupwork.SafePostgres
+		backupwork.SafePostgres = map[int]int{19: 190099, 18: 180099, 17: 170099}
+		defer func() { backupwork.SafePostgres = was }()
 		wantRun(t, h.do(restoreOf(id, "shop", backupwork.Beside)), backupwork.FailedOldServer)
+	})
+	major, _ := strconv.Atoi(h.sql("postgres", `SELECT current_setting('server_version_num')::int / 10000`))
+	t.Run("a backup of a newer PostgreSQL", func(t *testing.T) {
+		newer := h.backup(true)
+		path := filepath.Join(liveCatalog, setsName, newer, backupwork.InventoryName)
+		in, err := backupwork.ReadInventory(bytes.NewReader(readFile(t, path)))
+		noError(t, err)
+		in.PostgreSQL = (major + 1) * 10000
+		raw, err := json.Marshal(in)
+		noError(t, err)
+		noError(t, os.WriteFile(path, raw, 0o600))
+		bare := h.backup(false) // only its dump says it
+		h.alter(bare, "shop", func(raw []byte) []byte {
+			version := []byte(h.sql("postgres", `SHOW server_version`))
+			return bytes.Replace(raw, version, append([]byte("9"), version[1:]...), 1)
+		})
+		for id, detail := range map[string]string{newer: fmt.Sprintf("%d.0", major+1), bare: "9"} {
+			for _, way := range []backupwork.Way{backupwork.Beside, backupwork.Replace} {
+				run := h.do(restoreOf(id, "shop", way))
+				wantRun(t, run, backupwork.FailedMajor)
+				if !strings.HasPrefix(run.Detail, detail) || len(h.kept()) != 0 {
+					t.Errorf("%s: %+v", way, run)
+				}
+			}
+		}
+	})
+	t.Run("a database with old strings", func(t *testing.T) {
+		if major >= 19 { // which has them no more, so only a dump of an older one can
+			old := h.backup(true)
+			h.alter(old, "shop", func(raw []byte) []byte {
+				changed := bytes.Replace(raw, []byte("SET standard_conforming_strings = 'on';"), []byte("SET standard_conforming_strings ='off';"), 1)
+				if bytes.Equal(changed, raw) {
+					t.Fatal("the dump does not say how its strings are written")
+				}
+				return changed
+			})
+			wantRun(t, h.do(restoreOf(old, "shop", backupwork.Beside)), backupwork.FailedOldStrings)
+			if len(h.kept()) != 0 {
+				t.Errorf("kept %+v", h.kept())
+			}
+			return
+		}
+		// PostgreSQL computes a stored column again while its rows come back. It has to
+		// read the function as it was read before.
+		h.project("strings", "app_strings", "strings-pass")
+		h.sql("postgres", `ALTER DATABASE strings SET standard_conforming_strings = off; ALTER DATABASE strings SET escape_string_warning = off`)
+		h.sql("strings", `SET ROLE app_strings; CREATE FUNCTION slashes(text) RETURNS text IMMUTABLE LANGUAGE plpgsql AS $$ BEGIN RETURN replace($1, '\\', '/'); END $$;
+			CREATE TABLE files (path text, url text GENERATED ALWAYS AS (slashes(path)) STORED); INSERT INTO files VALUES (E'c:\\files\\a.txt')`)
+		if url := h.sql("strings", `SELECT url FROM files`); url != "c:/files/a.txt" {
+			t.Fatalf("the function gives %q", url)
+		}
+		run := h.do(restoreOf(h.backup(true), "strings", backupwork.Beside))
+		wantRun(t, run, "")
+		same(t, "content", h.content(run.Name), h.content("strings"))
+		wantRun(t, h.do(request(backupwork.Forget, func(r *backupwork.Request) { r.Kept = h.kept()[0].ID })), "")
 	})
 	t.Run("a link in the place of a dump", func(t *testing.T) {
 		linked := h.backup(true)

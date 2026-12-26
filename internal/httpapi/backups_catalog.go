@@ -53,9 +53,12 @@ type storedBackup struct {
 	madeAt time.Time
 	until  time.Time // when one from a file goes
 	server string
-	test   string // failed also when only one of its databases did
-	good   bool   // the restore test ended well, which is what the job goes by
-	bytes  int64
+	// postgres is the server_version_num of the PostgreSQL that it comes from, and 0
+	// without an inventory.
+	postgres int
+	test     string // failed also when only one of its databases did
+	good     bool   // the restore test ended well, which is what the job goes by
+	bytes    int64
 
 	databases []storedDatabase
 	missing   []backupwork.Forgotten
@@ -451,7 +454,7 @@ func openInventory(dir string) (*os.File, error) {
 // of it, because no job goes by these.
 func (b *storedBackup) describe(in *backupwork.Inventory, size int64) {
 	b.inventoryBytes = size
-	b.server = plainText(in.Server, 253)
+	b.server, b.postgres = plainText(in.Server, 253), max(0, in.PostgreSQL)
 	b.redis = &backupwork.RedisData{Keys: max(0, in.RedisData.Keys), Users: max(0, in.RedisData.Users)}
 	for _, one := range in.Missing {
 		switch one.Reason {

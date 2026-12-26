@@ -379,7 +379,7 @@ export function Services() {
             </tr>
             <tr>
               <th scope="row">Redis</th>
-              <td>Redis for some seconds. The data stays</td>
+              <td>Redis for some seconds, or longer when it holds many GB. The data stays</td>
             </tr>
             <tr>
               <th scope="row">Docker</th>
@@ -441,9 +441,9 @@ export function Updates() {
       </Lead>
       <H2>What is waiting</H2>
       <p>
-        Redgres looks once a day. <Ui>Look again</Ui> asks at once. The list shows each package with the version it has and
-        the one it would get. Exactly these versions are installed. If something changed since you looked, nothing is
-        installed and you see the new list.
+        Redgres looks once a day and after an upgrade. <Ui>Look again</Ui> asks at once. The list shows each package with the
+        version it has and the one it would get. Exactly these versions are installed. If something changed since you looked,
+        nothing is installed and you see the new list.
       </p>
       <H2>Update Redgres</H2>
       <ol>
@@ -477,14 +477,23 @@ export function Updates() {
         updates are for security, so those are never marked. Install them soon as well.
       </p>
       <p>
-        Updates of PostgreSQL, PgBouncer and Docker restart what they update. They stand apart and are not chosen, so that a
-        database never goes down by surprise. Choose them in a quiet hour, after a backup. PostgreSQL stays within its
-        version: it never goes from 17 to 18.
+        Updates of PostgreSQL, PgBouncer, Docker and Redis restart what they update. They stand apart and are not chosen, so
+        that a database never goes down by surprise. Tick the box in a quiet hour, after a backup. PostgreSQL stays within
+        its version: it never goes from 18 to 19.
+      </p>
+      <p>
+        Redis runs in a container and is in the list all the same. It gets the patch that your version of Redgres was tested
+        with, so upgrade Redgres first. Its keys and users stay. It is away while it starts again and loads its data: some
+        seconds, or longer when it holds many GB. If a backup is running, Redis is updated when it is done. It stays in its
+        series: 8.2 never becomes 8.12.
+      </p>
+      <p>
+        pgAdmin and Redis Insight are not in the list, because they change with Redgres. Do not change the images of these
+        three yourself: Redgres is tested with the ones it installs.
       </p>
       <p>
         <Ui>Held back</Ui> means that the system does not install a package now, for example because somebody fixed its
-        version. Redgres leaves it alone. Redis, pgAdmin and Redis Insight are not in the list, because they change with
-        Redgres. Do not change their images yourself: Redgres is tested with the ones it installed.
+        version. Redgres leaves it alone.
       </p>
       <H2>Clean up</H2>
       <Terms>
@@ -518,6 +527,37 @@ export function Updates() {
       </Terms>
       <Cmd id="health-packages-repair" />
       <Terms>
+        <Term name="Redis could not be updated">
+          The version from before runs again, with all keys and users. The output says why. If Docker Hub did not answer,
+          nothing was installed: try again later, or leave out Redis for now.
+        </Term>
+        <Term name="The version from before did not come back either">
+          Applications may get no answer from Redis, but its data is still on the disk. Read the output first. If it says
+          that the disk is full, make room. Then choose <Ui>Look again</Ui>: the server tries once more to bring Redis back.
+        </Term>
+        <Term name="Whether Redis needs an update is not known">
+          Redis was too slow to answer, or it does not run, or no look has worked since the upgrade of Redgres. Choose{" "}
+          <Ui>Look again</Ui>. If the page still says it, restart Redis on the same page. If Redis is not in that list, start
+          it:
+        </Term>
+      </Terms>
+      <Cmd id="redis-start" />
+      <Terms>
+        <Term name="Redis has a newer version, which has to wait">
+          A Redgres before 1.3.0 installed this Redis. It keeps its users only in memory, so a restart deletes all of them
+          except <code>default</code>. Do not restart Redis, and do not make its container again, before you have used this
+          command once. It puts the users into a file and checks each of them before and after. Then choose{" "}
+          <Ui>Look again</Ui>, and the update is in the list.
+        </Term>
+      </Terms>
+      <Cmd id="redis-acl-persist" />
+      <Terms>
+        <Term name="Redis has a newer version, which Redgres does not install">
+          Somebody changed its container, its settings or the file <code>/etc/redgres/redis-compose.yml</code>. Take that back
+          and choose <Ui>Look again</Ui>. If you need the change, make a backup and write the newest version of your series
+          into the line <code>image:</code> of that file, such as <code>redis:8.2.x</code> without the part after{" "}
+          <code>@</code>. Then use the command <Ui>Start Redis</Ui> from above.
+        </Term>
         <Term name="The helper is missing or does not begin">
           A small program on the server does the work. Look whether it is there, and start it. If it is missing, install the
           same version of Redgres again.
@@ -531,7 +571,7 @@ export function Updates() {
       <H2>The same with commands</H2>
       <p>
         These work in the terminal and over SSH, also when the console is away. They do not hold back what restarts a
-        database.
+        database. The patch of Redis comes only with the page.
       </p>
       <Cmd id="redgres-version" />
       <Cmd id="backup-run" />

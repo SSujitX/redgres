@@ -17,7 +17,7 @@ func liveRedisJob(t *testing.T) (*liveHost, *liveRedis) {
 	requireDocker(t)
 	requireRestoreHost(t)
 	tuneLive()
-	live := newLiveRedis(t, redis88)
+	live := newLiveRedis(t, redis812)
 	h := &liveHost{t: t, cfg: live.cfg, redis: live.container}
 	h.cfg.BackupCatalogDir = liveCatalog
 	var err error

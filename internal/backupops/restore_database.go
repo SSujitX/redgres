@@ -135,6 +135,11 @@ func (j *restoreJob) restoreFrom(ctx context.Context, req backupwork.Request, ba
 	if err != nil {
 		return err
 	}
+	if backup.inventory != nil { // without one the dump itself says it, see list
+		if err := j.server.reads(versionText(backup.inventory.PostgreSQL)); err != nil {
+			return err
+		}
+	}
 	live, err := j.project(ctx, req.Database)
 	if err != nil {
 		return err

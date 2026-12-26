@@ -288,8 +288,11 @@ func dockerTool(stdin io.Reader, stdout io.Writer, args ...string) tool {
 	return tool{path: dockerBinary, args: args, stdin: stdin, stdout: stdout}
 }
 
+// runDocker is another function in tests.
+var runDocker = tool.run
+
 func docker(ctx context.Context, stdin io.Reader, args ...string) (string, error) {
 	var out bytes.Buffer
-	err := dockerTool(stdin, &out, args...).run(ctx)
+	err := runDocker(dockerTool(stdin, &out, args...), ctx)
 	return out.String(), err
 }

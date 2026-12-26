@@ -310,9 +310,7 @@ func (j *restoreJob) planPostgres(ctx context.Context, p *planned) error {
 	}
 	present = slices.DeleteFunc(present, func(name string) bool { return slices.Contains(emptyCluster, name) })
 	p.present = len(present)
-	if p.files.inventory.PostgreSQL/10000 > j.server.major {
-		p.refuse(failedf(backupwork.FailedMajor, "the file is from PostgreSQL %s", p.Postgres.File))
-	}
+	p.refuse(j.server.reads(p.Postgres.File))
 	p.refuse(j.server.safeEnough(ctx))
 
 	can, err := j.able(ctx)
@@ -491,12 +489,16 @@ func (j *restoreJob) planRedis(ctx context.Context, p *planned) error {
 		return failed(backupwork.FailedDamaged, err)
 	}
 	series, _ := release.RedisSeriesFromVersion(version)
-	if head.version <= dumpVersions[series] || series != "8.2" || head.version > dumpVersions["8.8"] {
+	if !newestHelps(series, head.version) {
 		_, _, err := j.redis.check(ctx, dump)
 		return err
 	}
 	if _, _, err := j.redis.compose(ctx); err != nil {
-		return &restoreError{code: backupwork.FailedRedisOld, detail: head.redis, err: err}
+		why := reasonOf(err)
+		if why.code == backupwork.FailedUnsupported {
+			why.detail = redisComposeFile
+		}
+		return why
 	}
 	p.RedisChanges = true
 	limit, _ := redisBytes(settings["maxmemory"])

@@ -112,22 +112,24 @@ func (e *engine) bring(ctx context.Context, p *piece, step func(backupwork.Step)
 	return a.temporary, append(left, more...), err
 }
 
-// list asks pg_restore what is in the dump.
+// list asks pg_restore what is in the dump, and refuses one of a newer PostgreSQL.
 func (e *engine) list(ctx context.Context, dump *os.File) (list []entry, err error) {
 	out, in := io.Pipe()
 	read := make(chan error, 1)
+	var from string
 	go func() {
 		var err error
-		list, err = readList(out)
+		list, from, err = readList(out)
 		_ = out.CloseWithError(errors.Join(err, io.ErrClosedPipe))
 		read <- err
 	}()
 	err = e.inside(ctx, &attempt{}, "pg_restore", dump, in, &refusals{}, "--list")
 	_ = in.Close()
-	if readErr := <-read; err == nil {
-		return list, readErr
+	readErr := <-read
+	if err != nil {
+		return nil, failed(backupwork.FailedDamaged, err)
 	}
-	return nil, failed(backupwork.FailedDamaged, err)
+	return list, cmp.Or(readErr, e.reads(from))
 }
 
 // write puts a list for pg_restore where the sandbox can read it.
@@ -153,7 +155,7 @@ func (e *engine) rehearse(ctx context.Context, p *piece, list []entry) (use []in
 		if lost := e.lost(ctx, err); lost != nil {
 			return nil, nil, lost
 		}
-		if len(said.ids) == 0 {
+		if said.old || len(said.ids) == 0 {
 			return nil, nil, err
 		}
 	}
@@ -236,6 +238,9 @@ func (e *engine) fill(ctx context.Context, a *attempt, p *piece, list []entry) e
 		if lost := e.lost(ctx, err); lost != nil {
 			return lost
 		}
+		if said.old {
+			return err
+		}
 		detail := ""
 		for _, entry := range list {
 			if said.ids[entry.id] {
@@ -254,6 +259,9 @@ func (e *engine) restore(ctx context.Context, a *attempt, dump *os.File, said *r
 		append(args, "--no-password", "--no-owner", "--no-tablespaces", "--verbose", "--dbname="+a.conninfo())...)
 	if err != nil && said.cut {
 		return failedf(backupwork.FailedPostgres, "PostgreSQL ended the session: %w", err)
+	}
+	if err != nil && said.old {
+		return failedf(backupwork.FailedOldStrings, "PostgreSQL does not know standard_conforming_strings = off any more: %w", err)
 	}
 	return err
 }

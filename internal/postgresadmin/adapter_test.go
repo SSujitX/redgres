@@ -194,6 +194,8 @@ func TestCheckServerVersionNumConsumesRelease(t *testing.T) {
 		{raw: "180006", expected: 0},
 		{raw: "170011", expected: 17},
 		{raw: "180006", expected: 18},
+		{raw: "190000", expected: 0},
+		{raw: "190000", expected: 19},
 	}
 	for _, tc := range ok {
 		if err := checkServerVersionNum(tc.raw, tc.expected); err != nil {
@@ -207,7 +209,8 @@ func TestCheckServerVersionNumConsumesRelease(t *testing.T) {
 	}{
 		{raw: "garbage", expected: 0},
 		{raw: "160000", expected: 0},
-		{raw: "190000", expected: 0},
+		{raw: "200000", expected: 0},
+		{raw: "190000", expected: 18},
 		{raw: "180006", expected: 17},
 		{raw: "170011", expected: 18},
 		{raw: "180006", expected: 19},

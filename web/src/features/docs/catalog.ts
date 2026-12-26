@@ -68,9 +68,9 @@ export const docArticles: readonly DocArticle[] = [
     id: "what-redgres-does",
     group: "start",
     title: "What Redgres does",
-    summary: "The parts of this server, how they are connected, and their ports.",
-    keywords: ["overview", "parts", "ports", "architecture", "introduction"],
-    headings: ["The parts of the server", "How they are connected", "The ports", "What Redgres does not do"],
+    summary: "The parts of this server, how they are connected, their ports and versions.",
+    keywords: ["overview", "parts", "ports", "architecture", "introduction", "version", "major", "series", "end of support"],
+    headings: ["The parts of the server", "How they are connected", "The ports", "The versions", "What Redgres does not do"],
   },
   {
     id: "first-steps",
@@ -402,6 +402,7 @@ export const docArticles: readonly DocArticle[] = [
       "5. Move the domain",
       "If the old server is lost",
       "If the file is refused",
+      "If a database has the old strings",
     ],
   },
   {

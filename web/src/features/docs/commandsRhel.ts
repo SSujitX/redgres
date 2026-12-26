@@ -30,11 +30,11 @@ export const rhelCommands: Readonly<Record<string, Partial<Pick<ServerCommand, "
   },
   "postgres-clusters": {
     text: "systemctl list-units --all --no-pager 'postgresql-*.service'",
-    note: "The number in the name is the version, 17 or 18. “active” is good.",
+    note: "The number in the name is the version, 17, 18 or 19. “active” is good.",
   },
   "postgres-ready": {
     text: "/usr/pgsql-MAJOR/bin/pg_isready -h 127.0.0.1 -p 5432",
-    note: "MAJOR is 17 or 18, the version that you installed.",
+    note: "MAJOR is 17, 18 or 19, the version that you installed.",
   },
   "postgres-status": {
     text: "systemctl status 'postgresql-*.service' --no-pager",
@@ -44,7 +44,7 @@ export const rhelCommands: Readonly<Record<string, Partial<Pick<ServerCommand, "
   },
   "postgres-start": {
     text: "systemctl start postgresql-MAJOR",
-    note: "Starts PostgreSQL after it was stopped or failed. MAJOR is 17 or 18, the version that you installed.",
+    note: "Starts PostgreSQL after it was stopped or failed. MAJOR is 17, 18 or 19, the version that you installed.",
   },
   "postgres-reload": {
     text: "systemctl reload 'postgresql-*.service'",

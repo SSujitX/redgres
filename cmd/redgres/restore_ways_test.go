@@ -80,7 +80,7 @@ func TestARestoreInAScript(t *testing.T) {
   From              db1, 25 Dec 2026, 14:05 UTC
   Contains          5 databases, 14 users, Redis with 48,210 keys and 3 users
   PostgreSQL        18.7 in the file, 18.7 here
-  Redis             8.8.2 in the file, 8.2.9 here, is changed to 8.8
+  Redis             8.8.2 in the file, 8.2.9 here, is changed to 8.12
   Room              9 GB are needed, 71 GB are free
 
   ! The databases need extensions whose code can do anything
@@ -312,10 +312,13 @@ func TestAServerThatCannotTakeTheFile(t *testing.T) {
 		"too little memory": {backupwork.FailedMemory, "", func(p *backupwork.Plan) { p.NeedBytes, p.FreeBytes = 900<<20, 500<<20 }, "Redis may hold 500 MB on this server, and the file needs 900 MB."},
 		"an old PostgreSQL": {backupwork.FailedOldServer, "", nil, "PostgreSQL on this server cannot restore safely. Update it first, then run the same command again. sudo apt-get update && sudo apt-get upgrade"},
 		"a newer Redis":     {backupwork.FailedRedisOld, "9.0.1", nil, "The file comes from Redis 9.0.1, which this Redgres cannot take."},
-		"a damaged backup":  {backupwork.FailedDamaged, "", nil, "The backup in this file is damaged. Take another one from the old server."},
-		"no PostgreSQL":     {backupwork.FailedPostgres, "", nil, "PostgreSQL does not answer on this server."},
-		"no Redis":          {backupwork.FailedRedis, "", nil, "Redis does not take the data on this server."},
-		"something else":    {"something_new", "", nil, "The log says why (something_new). journalctl -u redgres-restore.service"},
+		"a Redis of their own": {backupwork.FailedUnsupported, "/etc/redgres/redis-compose.yml", nil,
+			"The file needs a newer Redis, and Redgres cannot change the one here: /etc/redgres/redis-compose.yml is not as the installer made it. When this server is still empty, remove Redgres here and install it again."},
+		"another setting":  {backupwork.FailedUnsupported, "", nil, "The log says why (not_supported)."},
+		"a damaged backup": {backupwork.FailedDamaged, "", nil, "The backup in this file is damaged. Take another one from the old server."},
+		"no PostgreSQL":    {backupwork.FailedPostgres, "", nil, "PostgreSQL does not answer on this server."},
+		"no Redis":         {backupwork.FailedRedis, "", nil, "Redis does not take the data on this server."},
+		"something else":   {"something_new", "", nil, "The log says why (something_new). journalctl -u redgres-restore.service"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := newTestServer(t, 80)
@@ -400,7 +403,7 @@ func TestTheRestoreGoesOnWithoutTheWindow(t *testing.T) {
   From              db1, 25 Dec 2026, 14:05 UTC
   Contains          5 databases, 14 users, Redis with 48,210 keys and 3 users
   PostgreSQL        18.7 in the file, 18.7 here
-  Redis             8.8.2 in the file, 8.2.9 here, is changed to 8.8
+  Redis             8.8.2 in the file, 8.2.9 here, is changed to 8.12
   Room              9 GB are needed, 71 GB are free
 
   ✓ Prepared

@@ -60,6 +60,7 @@ var whyRefused = map[string]string{
 	backupwork.FailedName:       "There is a database with this name",
 	backupwork.FailedTooMany:    "Three earlier states are still kept. Delete one of them first.",
 	backupwork.FailedOldServer:  "PostgreSQL has to be updated before anything is restored",
+	backupwork.FailedMajor:      "This backup comes from a newer PostgreSQL than the one on this server",
 	backupwork.FailedPostgres:   "PostgreSQL does not answer. Try again later.",
 	backupwork.FailedKept:       "This is not there any more",
 	oldBackup:                   "This backup is from before 1.4.0 and cannot bring back a deleted database",
@@ -325,7 +326,7 @@ func (s *Server) whyNoRestore(ctx context.Context, from *storedBackup, request b
 	if live == nil {
 		return backupwork.FailedPostgres
 	}
-	if needed := restoreVersions[live.Version/10000]; needed == 0 || live.Version < needed {
+	if needed := backupwork.SafePostgres[live.Version/10000]; needed == 0 || live.Version < needed {
 		return backupwork.FailedOldServer
 	}
 	_, there := live.Databases[request.Database]

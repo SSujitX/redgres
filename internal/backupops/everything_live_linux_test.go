@@ -2,6 +2,7 @@ package backupops
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -73,10 +74,7 @@ func noError(t *testing.T, err error) {
 
 func TestLiveOldServerMakesFiles(t *testing.T) {
 	folder := everythingFolder(t)
-	image := os.Getenv("REDGRES_TEST_OLD_REDIS")
-	if image == "" {
-		image = redis82
-	}
+	image := cmp.Or(os.Getenv("REDGRES_TEST_OLD_REDIS"), redis82)
 	noError(t, os.MkdirAll(folder, 0o755))
 	h := liveRestore(t)
 	h.sql(vaultDatabase, `DROP TABLE IF EXISTS public.redis_credentials; SET ROLE redgres_admin; CREATE TABLE public.redis_credentials (username text PRIMARY KEY, encrypted_password text NOT NULL, updated_at timestamptz NOT NULL)`)
@@ -216,7 +214,7 @@ const noteOfStarts = "/run/redgres-test-starts"
 
 // useNewServer has this process work on the Redis whose files are in dir.
 func useNewServer(dir string) {
-	redis88Image, redisComposeFile, redisSettings = redis88, filepath.Join(dir, "redis-compose.yml"), filepath.Join(dir, "redgres.env")
+	useRedisFiles(dir)
 	againWait = 100 * time.Millisecond
 	restartConsole = func(context.Context) error {
 		key, err := os.ReadFile(vaultKeyFile)
@@ -272,10 +270,7 @@ func liveNewServer(t *testing.T, name, image string) *newServer {
 
 func (n *newServer) newRedis() {
 	n.t.Helper()
-	n.live = newComposedRedis(n.t)
-	if n.image == redis88 {
-		noError(n.t, n.live.changeSeries(n.t.Context()))
-	}
+	n.live = newComposedRedis(n.t, n.image)
 	n.redis, n.cfg.RedisAdminURLFile = n.live.container, n.live.cfg.RedisAdminURLFile
 	n.t.Setenv("REDGRES_TEST_NEW_SERVER", filepath.Dir(redisComposeFile)) // for process
 	useNewServer(filepath.Dir(redisComposeFile))
@@ -293,7 +288,7 @@ func (n *newServer) begin() {
 	n.clean()
 	n.sql(vaultDatabase, `DROP TABLE IF EXISTS public.redis_credentials; SET ROLE redgres_admin; CREATE TABLE public.project_credentials (role_name text PRIMARY KEY, encrypted_password text NOT NULL, updated_at timestamptz NOT NULL)`)
 	noError(n.t, os.WriteFile(vaultKeyFile, []byte(newVaultKey), 0o600))
-	if series, err := n.live.series(n.t.Context()); err != nil || !strings.HasPrefix(n.image, "redis:"+series+".") {
+	if _, series, err := n.live.running(n.t.Context()); err != nil || !strings.HasPrefix(n.image, "redis:"+series+".") {
 		n.live.docker(nil, "rm", "-f", n.live.container) // the one before became newer
 		n.newRedis()
 	}
@@ -683,10 +678,7 @@ func (n *newServer) emptyAgain(where string) {
 }
 
 func imageOfNew() string {
-	if os.Getenv("REDGRES_TEST_NEW_REDIS") == redis88 {
-		return redis88
-	}
-	return redis82
+	return cmp.Or(os.Getenv("REDGRES_TEST_NEW_REDIS"), redis82)
 }
 
 func TestLiveNewServerTakesEverything(t *testing.T) {
