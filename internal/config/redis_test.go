@@ -283,7 +283,7 @@ func TestLoadAcceptsEmptyRedisExpectedSeries(t *testing.T) {
 }
 
 func TestLoadAcceptsRedisExpectedSeriesWithURL(t *testing.T) {
-	for _, series := range []string{"8.2", "8.8"} {
+	for _, series := range []string{"8.2", "8.8", "8.12"} {
 		t.Run(series, func(t *testing.T) {
 			isolateConfig(t)
 			path := writeRedisURLFile(t, "redis://127.0.0.1:6379/0\n", 0o600)
@@ -302,7 +302,7 @@ func TestLoadAcceptsRedisExpectedSeriesWithURL(t *testing.T) {
 }
 
 func TestLoadRejectsInvalidRedisExpectedSeries(t *testing.T) {
-	denied := []string{"latest", "latest-tested", "8.8.2", "8.2.9", "8.10", "8.10.1", "8.0", "7.2"}
+	denied := []string{"latest", "latest-tested", "8.8.6", "8.12.2", "8.1", "8.10", "8.10.1", "8.0", "7.2"}
 	for _, series := range denied {
 		t.Run(series, func(t *testing.T) {
 			isolateConfig(t)

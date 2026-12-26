@@ -1,6 +1,7 @@
 package config
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -210,7 +211,7 @@ func TestLoadProductionDoesNotRequireLegacyVaultSecretFile(t *testing.T) {
 }
 
 func TestLoadAcceptsPostgresExpectedMajor(t *testing.T) {
-	for _, major := range []string{"17", "18"} {
+	for _, major := range []string{"17", "18", "19"} {
 		t.Run(major, func(t *testing.T) {
 			isolateConfig(t)
 			setCompletePostgres(t)
@@ -220,10 +221,7 @@ func TestLoadAcceptsPostgresExpectedMajor(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Load: %v", err)
 			}
-			if major == "17" && cfg.PostgresExpectedMajor != 17 {
-				t.Fatalf("PostgresExpectedMajor = %d", cfg.PostgresExpectedMajor)
-			}
-			if major == "18" && cfg.PostgresExpectedMajor != 18 {
+			if strconv.Itoa(cfg.PostgresExpectedMajor) != major {
 				t.Fatalf("PostgresExpectedMajor = %d", cfg.PostgresExpectedMajor)
 			}
 		})
@@ -231,7 +229,7 @@ func TestLoadAcceptsPostgresExpectedMajor(t *testing.T) {
 }
 
 func TestLoadRejectsInvalidPostgresExpectedMajor(t *testing.T) {
-	denied := []string{"latest", "latest-tested", "18.6", "17.11", "16", "19"}
+	denied := []string{"latest", "latest-tested", "18.7", "19.0", "16", "20"}
 	for _, major := range denied {
 		t.Run(major, func(t *testing.T) {
 			isolateConfig(t)
@@ -242,7 +240,7 @@ func TestLoadRejectsInvalidPostgresExpectedMajor(t *testing.T) {
 			if err == nil {
 				t.Fatal("expected invalid major to fail")
 			}
-			if err.Error() != "REDGRES_POSTGRES_EXPECTED_MAJOR: must be 17 or 18" {
+			if err.Error() != "REDGRES_POSTGRES_EXPECTED_MAJOR: must be 17, 18 or 19" {
 				t.Fatalf("error = %q", err.Error())
 			}
 		})

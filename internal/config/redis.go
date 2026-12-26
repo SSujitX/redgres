@@ -67,7 +67,7 @@ func parseExpectedSeries(raw string, dest *string) error {
 	}
 	series, err := release.ParseExpectedRedisSeries(raw)
 	if err != nil {
-		return errors.New("REDGRES_REDIS_EXPECTED_SERIES: must be 8.2 or 8.8")
+		return errors.New("REDGRES_REDIS_EXPECTED_SERIES: must be 8.2, 8.8 or 8.12")
 	}
 	*dest = series
 	return nil

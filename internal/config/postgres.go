@@ -151,7 +151,7 @@ func parseExpectedMajor(raw string, dest *int) error {
 	}
 	n, err := release.ParseExpectedPostgreSQLMajor(raw)
 	if err != nil {
-		return errors.New("REDGRES_POSTGRES_EXPECTED_MAJOR: must be 17 or 18")
+		return errors.New("REDGRES_POSTGRES_EXPECTED_MAJOR: must be 17, 18 or 19")
 	}
 	*dest = n
 	return nil

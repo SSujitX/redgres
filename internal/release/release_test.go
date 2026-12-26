@@ -3,12 +3,13 @@ package release
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
 
-func TestCompatibilityPolicyRevisionStartsAtOne(t *testing.T) {
-	if CompatibilityPolicyRevision != "1" {
+func TestCompatibilityPolicyRevision(t *testing.T) {
+	if CompatibilityPolicyRevision != "2" {
 		t.Fatalf("CompatibilityPolicyRevision = %q", CompatibilityPolicyRevision)
 	}
 }
@@ -21,6 +22,7 @@ func TestParseExpectedPostgreSQLMajor(t *testing.T) {
 	}{
 		{in: "17", want: 17},
 		{in: "18", want: 18},
+		{in: "19", want: 19},
 	}
 	for _, tc := range ok {
 		got, err := ParseExpectedPostgreSQLMajor(tc.in)
@@ -36,8 +38,8 @@ func TestParseExpectedPostgreSQLMajor(t *testing.T) {
 	}
 
 	denied := []string{
-		"", "latest", "latest-tested", "18.6", "17.11", "16", "19", "8.8",
-		"18.0", "017", "18-rc1", "18rc1", "v18",
+		"", "latest", "latest-tested", "18.7", "17.12", "19.0", "16", "20", "8.8",
+		"18.0", "017", "+19", "19-rc1", "19rc1", "v19", " 19",
 	}
 	for _, in := range denied {
 		got, err := ParseExpectedPostgreSQLMajor(in)
@@ -52,7 +54,7 @@ func TestParseExpectedPostgreSQLMajor(t *testing.T) {
 
 func TestParseExpectedRedisSeries(t *testing.T) {
 	t.Parallel()
-	ok := []string{"8.2", "8.8"}
+	ok := []string{"8.2", "8.8", "8.12"}
 	for _, in := range ok {
 		got, err := ParseExpectedRedisSeries(in)
 		if err != nil {
@@ -67,8 +69,8 @@ func TestParseExpectedRedisSeries(t *testing.T) {
 	}
 
 	denied := []string{
-		"", "latest", "latest-tested", "8.8.2", "8.2.9", "8.10", "8.10.1",
-		"8.0", "7.2", "8", "8.8.0", "8.2-rc1", "8.8-pre", "v8.8", "08.8",
+		"", "latest", "latest-tested", "8.8.6", "8.12.2", "8.1", "8.10", "8.10.1", "8.14",
+		"8.0", "7.2", "8", "8.8.0", "8.2-rc1", "8.12-pre", "v8.8", "08.8", "8.012",
 	}
 	for _, in := range denied {
 		got, err := ParseExpectedRedisSeries(in)
@@ -83,14 +85,14 @@ func TestParseExpectedRedisSeries(t *testing.T) {
 
 func TestExpectedValuesCannotWidenSupport(t *testing.T) {
 	t.Parallel()
-	if SupportedPostgreSQLMajor(16) || SupportedPostgreSQLMajor(19) || SupportedPostgreSQLMajor(0) {
+	if SupportedPostgreSQLMajor(16) || SupportedPostgreSQLMajor(20) || SupportedPostgreSQLMajor(0) {
 		t.Fatal("unsupported PostgreSQL majors must stay unsupported")
 	}
 	if SupportedRedisSeries("8.10") || SupportedRedisSeries("8.10.1") || SupportedRedisSeries("latest") || SupportedRedisSeries("") {
 		t.Fatal("unsupported Redis series must stay unsupported")
 	}
-	if _, err := ParseExpectedPostgreSQLMajor("19"); err == nil {
-		t.Fatal("expected major 19 must not widen support")
+	if _, err := ParseExpectedPostgreSQLMajor("20"); err == nil {
+		t.Fatal("expected major 20 must not widen support")
 	}
 	if _, err := ParseExpectedRedisSeries("8.10"); err == nil {
 		t.Fatal("expected series 8.10 must not widen support")
@@ -128,6 +130,7 @@ func TestRedisSeriesFromVersion(t *testing.T) {
 		{in: "8.2.9", want: "8.2"},
 		{in: "8.10.1", want: "8.10"},
 		{in: "8.2.0", want: "8.2"},
+		{in: "8.12.2", want: "8.12"},
 	}
 	for _, tc := range ok {
 		got, err := RedisSeriesFromVersion(tc.in)
@@ -154,56 +157,109 @@ func TestRedisSeriesFromVersion(t *testing.T) {
 	}
 }
 
-func TestLiveTestPinsAreDigestsNotLatest(t *testing.T) {
+func pins() []string {
+	var all []string
+	for _, series := range redisSeries {
+		all = append(all, RedisImage(series))
+	}
+	for _, major := range PostgreSQLMajors {
+		all = append(all, LiveTestPostgres[major])
+	}
+	return all
+}
+
+func TestPinsAreDigestsOfTheirVersion(t *testing.T) {
 	t.Parallel()
-	pins := []string{LiveTestPostgres186, LiveTestRedis882, LiveTestPostgres1711, LiveTestRedis829}
-	for _, pin := range pins {
-		if pin == "" {
-			t.Fatal("empty pin")
-		}
-		if strings.Contains(pin, "latest") {
-			t.Fatalf("floating latest in %q", pin)
-		}
-		if !strings.Contains(pin, "@sha256:") {
-			t.Fatalf("missing digest in %q", pin)
-		}
-		if strings.Contains(strings.ToLower(pin), "pgbouncer") {
-			t.Fatalf("PgBouncer image pin is forbidden: %q", pin)
+	exact := regexp.MustCompile(`^(redis:[0-9]+\.[0-9]+\.[0-9]+|postgres:[0-9]+\.[0-9]+)@sha256:[0-9a-f]{64}$`)
+	for _, pin := range pins() {
+		if !exact.MatchString(pin) {
+			t.Errorf("not an exact version with its digest: %q", pin)
 		}
 	}
+	for _, series := range redisSeries {
+		if version := RedisImageVersion(RedisImage(series)); !strings.HasPrefix(version, series+".") {
+			t.Errorf("the image of %s has version %q", series, version)
+		}
+	}
+	if NewestRedis != redisSeries[0] || len(redisImages) != len(redisSeries) || len(LiveTestPostgres) != len(PostgreSQLMajors) {
+		t.Error("the lists do not fit together")
+	}
 	if PgBouncerProbeSQL != "SHOW VERSION" {
-		t.Fatalf("PgBouncerProbeSQL = %q", PgBouncerProbeSQL)
+		t.Errorf("PgBouncerProbeSQL = %q", PgBouncerProbeSQL)
 	}
 }
 
-func TestDisposableGHAContainsLiveTestPins(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "ci.yml"))
-	if err != nil {
-		t.Fatalf("read ci.yml: %v", err)
-	}
-	text := string(raw)
-	job := text
-	if i := strings.Index(text, "  integration:"); i >= 0 {
-		job = text[i:]
-		if j := strings.Index(job[len("  integration:"):], "\n  playwright:"); j >= 0 {
-			job = job[:len("  integration:")+j]
+func TestRedisImageVersion(t *testing.T) {
+	t.Parallel()
+	for image, want := range map[string]string{
+		"redis:8.2.9": "8.2.9", "redis:8.12.2@sha256:abc": "8.12.2",
+		"redis:8.10.5": "", "redis:latest": "", "redis:8.12": "", "redis:8.12.2-alpine": "", "mine/redis:8.12.2": "", "8.12.2": "", "": "",
+	} {
+		if got := RedisImageVersion(image); got != want {
+			t.Errorf("%q: %q", image, got)
 		}
 	}
-	for _, pin := range []string{LiveTestPostgres186, LiveTestRedis882, LiveTestPostgres1711, LiveTestRedis829} {
-		if !strings.Contains(job, pin) {
-			t.Fatalf("disposable integration job missing pin %q", pin)
+}
+
+func TestNewerRedis(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{
+		{"8.12.0", "8.8.6", true}, {"8.8.6", "8.12.0", false}, {"8.2.13", "8.2.9", true}, {"8.2.9", "8.2.13", false},
+		{"8.2.13", "8.2.13", false}, {"latest", "8.2.9", false}, {"8.2.13", "", false}, {"8.12", "8.2.9", false},
+	} {
+		if NewerRedis(c.a, c.b) != c.want {
+			t.Errorf("%q newer than %q: %v", c.a, c.b, !c.want)
 		}
 	}
-	if strings.Contains(strings.ToLower(job), "pgbouncer") {
-		t.Fatal("disposable integration job must not pin a PgBouncer image")
+}
+
+func TestRedisHasHoles(t *testing.T) {
+	t.Parallel()
+	for version, want := range map[string]bool{"8.2.9": true, "8.8.2": true, "8.12.1": true, "8.2.13": false, "8.8.6": false, "8.12.2": false, "8.12.10": false, "8.10.1": false, "": false} {
+		if RedisHasHoles(version) != want {
+			t.Errorf("%q: %v", version, !want)
+		}
 	}
-	if strings.Contains(job, "postgres:latest") || strings.Contains(job, "redis:latest") {
-		t.Fatal("disposable integration job must not use latest")
+	for _, series := range redisSeries {
+		if RedisHasHoles(RedisImageVersion(RedisImage(series))) {
+			t.Errorf("the image of %s has a known hole", series)
+		}
 	}
-	if strings.Contains(job, "8.10") {
-		t.Fatal("disposable integration job must not add Redis 8.10")
+}
+
+// The installer, the console and the tests on GitHub have to mean the same images.
+func TestPinsAreTheSameEverywhere(t *testing.T) {
+	t.Parallel()
+	read := func(parts ...string) string {
+		raw, err := os.ReadFile(filepath.Join(append([]string{"..", ".."}, parts...)...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
 	}
-	if strings.Contains(job, "compatibility-") {
-		t.Fatal("disposable integration job must not use compatibility-* names")
+	installer := read("deploy", "lib", "pins.sh")
+	for _, series := range redisSeries {
+		if !strings.Contains(installer, "    "+series+")\n      printf '%s\\n' '"+RedisImage(series)+"'\n") {
+			t.Errorf("pins.sh has another image for Redis %s", series)
+		}
+	}
+	image := regexp.MustCompile(`(?m)_image: "([^"]+)"$`)
+	for _, name := range []string{"ci.yml", "release.yml"} {
+		found := map[string]bool{}
+		for _, m := range image.FindAllStringSubmatch(read(".github", "workflows", name), -1) {
+			found[m[1]] = true
+		}
+		for _, pin := range pins() {
+			if !found[pin] {
+				t.Errorf("%s does not test %s", name, pin)
+			}
+			delete(found, pin)
+		}
+		if len(found) > 0 {
+			t.Errorf("%s tests what is not supported: %v", name, found)
+		}
 	}
 }

@@ -26,9 +26,9 @@ jobs:
             --non-interactive \
             --dry-run \
             --mode fresh-postgres \
-            --postgres-version 18 \
+            --postgres-version 19 \
             --redis-mode fresh \
-            --redis-version 8.8 \
+            --redis-version 8.12 \
             --pgbouncer-mode disabled
       - name: install summary embed drift
         run: |

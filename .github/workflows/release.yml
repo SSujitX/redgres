@@ -6,7 +6,7 @@
 # Starts from root VERSION (1.0.0). No free-typed semver.
 # It runs from the default branch only. The gate and integration jobs (read-only
 # token) must pass first: Go, web, and installer tests, and the live tests against
-# PostgreSQL 17/18 and Redis 8.2/8.8, on the exact commit being released. The publish
+# PostgreSQL 17 to 19 and Redis 8.2, 8.8 and 8.12, on the exact commit being released. The publish
 # job, where no npm package may run an install script, then:
 #   1. Computes next X.Y.Z from VERSION + bump
 #   2. Writes VERSION, syncs web/package*.json, and turns "Unreleased" in CHANGELOG.md
@@ -112,22 +112,30 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - pg_major: "19"
+            redis_series: "8.12"
+            postgres_image: "postgres:19.0@sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8"
+            redis_image: "redis:8.12.2@sha256:1a83f8503a70bf0197c8a1dbf96a12ade5954714e9170955cc6e9159431b7a71"
+          - pg_major: "19"
+            redis_series: "8.2"
+            postgres_image: "postgres:19.0@sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8"
+            redis_image: "redis:8.2.13@sha256:af882a19a8c1a631440473ac3442aa399d0c3440a8f2634e74f3e8926d8038a8"
+          - pg_major: "18"
+            redis_series: "8.12"
+            postgres_image: "postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579"
+            redis_image: "redis:8.12.2@sha256:1a83f8503a70bf0197c8a1dbf96a12ade5954714e9170955cc6e9159431b7a71"
           - pg_major: "18"
             redis_series: "8.8"
-            postgres_image: "postgres:18.6@sha256:1957b2ff3137e4ef7f3bc813e74fff50b1e1ffddc85c8b9d6f14ade972be8687"
-            redis_image: "redis:8.8.2@sha256:c514823c0ec1a40764df434efc2dc4ab5ec669c71c1cb00e4f7b1a694cee9fc3"
-          - pg_major: "18"
-            redis_series: "8.2"
-            postgres_image: "postgres:18.6@sha256:1957b2ff3137e4ef7f3bc813e74fff50b1e1ffddc85c8b9d6f14ade972be8687"
-            redis_image: "redis:8.2.9@sha256:7d1e4ce8b9395088377ab382d1f6cfdbd13b3690795198a0399ab8d683064d6d"
+            postgres_image: "postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579"
+            redis_image: "redis:8.8.6@sha256:ef1f11f58200523aa62f1838b1e8021d13f3a451dfaafc18623e9ba21008bbf4"
           - pg_major: "17"
             redis_series: "8.8"
-            postgres_image: "postgres:17.11@sha256:0b657ff48d7f76a1e907f381b1693eb4f2bf54c1d2df4feb6743d7dc601768dd"
-            redis_image: "redis:8.8.2@sha256:c514823c0ec1a40764df434efc2dc4ab5ec669c71c1cb00e4f7b1a694cee9fc3"
+            postgres_image: "postgres:17.12@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57"
+            redis_image: "redis:8.8.6@sha256:ef1f11f58200523aa62f1838b1e8021d13f3a451dfaafc18623e9ba21008bbf4"
           - pg_major: "17"
             redis_series: "8.2"
-            postgres_image: "postgres:17.11@sha256:0b657ff48d7f76a1e907f381b1693eb4f2bf54c1d2df4feb6743d7dc601768dd"
-            redis_image: "redis:8.2.9@sha256:7d1e4ce8b9395088377ab382d1f6cfdbd13b3690795198a0399ab8d683064d6d"
+            postgres_image: "postgres:17.12@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57"
+            redis_image: "redis:8.2.13@sha256:af882a19a8c1a631440473ac3442aa399d0c3440a8f2634e74f3e8926d8038a8"
     services:
       postgres:
         image: ${{ matrix.postgres_image }}

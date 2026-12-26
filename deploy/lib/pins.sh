@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
-# Digest-pinned Redis images (same artifacts as ci.yml integration).
+# Digest-pinned Redis images (same artifacts as ci.yml integration and internal/release/release.go).
 # PostgreSQL, Docker and PgBouncer are packages; platform.sh says from where.
 set -euo pipefail
 
 redgres_redis_image_pin() {
   case "$1" in
-    8.2)
-      printf '%s\n' 'redis:8.2.9@sha256:7d1e4ce8b9395088377ab382d1f6cfdbd13b3690795198a0399ab8d683064d6d'
+    8.12)
+      printf '%s\n' 'redis:8.12.2@sha256:1a83f8503a70bf0197c8a1dbf96a12ade5954714e9170955cc6e9159431b7a71'
       ;;
     8.8)
-      printf '%s\n' 'redis:8.8.2@sha256:c514823c0ec1a40764df434efc2dc4ab5ec669c71c1cb00e4f7b1a694cee9fc3'
+      printf '%s\n' 'redis:8.8.6@sha256:ef1f11f58200523aa62f1838b1e8021d13f3a451dfaafc18623e9ba21008bbf4'
+      ;;
+    8.2)
+      printf '%s\n' 'redis:8.2.13@sha256:af882a19a8c1a631440473ac3442aa399d0c3440a8f2634e74f3e8926d8038a8'
       ;;
     *)
       redgres_die "unsupported redis series pin ${1}"
@@ -18,23 +21,24 @@ redgres_redis_image_pin() {
 }
 
 # Installer-owned expert-tool images. Not COMPATIBILITY.md §6.
-# Digests from docker pull on 2026-08-30 (manifest, not a Hub index snapshot).
+# The digests of the tags on 2026-12-26, as Docker Hub gives them to docker pull.
 redgres_pgadmin_image_pin() {
-  printf '%s\n' 'dpage/pgadmin4:9.17@sha256:2f4ce946ddf8360680d7eff4eaba1d91859eb6b4003e6623bad5c63a322c2f4d'
+  printf '%s\n' 'dpage/pgadmin4:9.20@sha256:be5b963a2c81bef2aef121e88d0258842b9594f096d83eb95ab6b11f071e1077'
 }
 
 redgres_redisinsight_image_pin() {
-  printf '%s\n' 'redis/redisinsight:3.8.0@sha256:b5e19ee240abef6edb435871b90ff8a210995422e8e018ab61c0339d318a1f84'
+  printf '%s\n' 'redis/redisinsight:3.12.0@sha256:5a3015f1e220c8e3ffe9c4cab0677e118880a885ca584244fcc8c90a74b0e13f'
 }
 
 # What an amd64 server downloads for a pin: the layers of its manifest, in bytes. For the
 # progress on the screen only; change it with the digest. ARGS: IMAGE
 redgres_image_bytes() {
   case "$1" in
-    *@sha256:7d1e4ce8b9395088377ab382d1f6cfdbd13b3690795198a0399ab8d683064d6d) printf 52828287 ;;
-    *@sha256:c514823c0ec1a40764df434efc2dc4ab5ec669c71c1cb00e4f7b1a694cee9fc3) printf 54282237 ;;
-    *@sha256:2f4ce946ddf8360680d7eff4eaba1d91859eb6b4003e6623bad5c63a322c2f4d) printf 181545948 ;;
-    *@sha256:b5e19ee240abef6edb435871b90ff8a210995422e8e018ab61c0339d318a1f84) printf 110610577 ;;
+    *@sha256:1a83f8503a70bf0197c8a1dbf96a12ade5954714e9170955cc6e9159431b7a71) printf 58965420 ;;
+    *@sha256:ef1f11f58200523aa62f1838b1e8021d13f3a451dfaafc18623e9ba21008bbf4) printf 54661930 ;;
+    *@sha256:af882a19a8c1a631440473ac3442aa399d0c3440a8f2634e74f3e8926d8038a8) printf 52859241 ;;
+    *@sha256:be5b963a2c81bef2aef121e88d0258842b9594f096d83eb95ab6b11f071e1077) printf 165847760 ;;
+    *@sha256:5a3015f1e220c8e3ffe9c4cab0677e118880a885ca584244fcc8c90a74b0e13f) printf 406008320 ;;
     *) printf 0 ;;
   esac
 }
