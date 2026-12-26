@@ -4,7 +4,7 @@
 #   Actions → release → Run workflow → bump = current | patch | minor | major
 #
 # Starts from root VERSION (1.0.0). No free-typed semver.
-# It runs from the default branch only. The gate and integration jobs (read-only
+# It runs from the default branch only. The gate, installer and integration jobs (read-only
 # token) must pass first: Go, web, and installer tests, and the live tests against
 # PostgreSQL 17 to 19 and Redis 8.2, 8.8 and 8.12, on the exact commit being released. The publish
 # job, where no npm package may run an install script, then:
@@ -100,14 +100,26 @@ jobs:
           go mod verify
           go vet ./...
           go test ./...
-      - name: installer tests
-        run: |
-          bash deploy/tests/run.sh
-          bash deploy/tests/interactive_logic_test.sh
       - name: embedded installer code is in sync
         run: |
           bash scripts/sync-install-summary-embed.sh
           git diff --exit-code install.sh upgrade.sh install-dev.sh uninstall.sh scripts/install-summary.sh deploy/systemd
+
+  installer:
+    name: installer (${{ matrix.part }}/4)
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash deploy/tests/run.sh ${{ matrix.part }}/4
+      - if: matrix.part == 1
+        run: bash deploy/tests/interactive_logic_test.sh
 
   # Same matrix, images, and REDGRES_TEST_* wiring as the integration job in
   # ci.yml; deploy/tests/run.sh compares the image digests.
@@ -192,7 +204,7 @@ jobs:
           done
 
   linux-amd64:
-    needs: [gate, integration]
+    needs: [gate, installer, integration]
     if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     permissions:

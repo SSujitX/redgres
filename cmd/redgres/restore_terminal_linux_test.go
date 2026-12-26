@@ -228,6 +228,12 @@ func TestCtrlZDoesNotShowAPassword(t *testing.T) {
 	}
 	w.types("\x03")
 	w.wait("Nothing was changed.")
+	// What is typed before the command has ended is thrown away.
+	for end := time.Now().Add(20 * time.Second); strings.Count(w.shown.String(), "PROMPT# ") < 2; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("the shell does not come back. The terminal got\n%q", w.shown.String())
+		}
+	}
 	w.types("exit\r")
 	w.end(130)
 	nothingLeft(t, dir)

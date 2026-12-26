@@ -936,7 +936,7 @@ func TestRedisWaitsForABackupAndNotForARestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.status = "exited"
-	if _, _, err := r.Versions(t.Context()); err != nil || f.status != "exited" {
+	if _, _, err := r.Versions(t.Context()); !errors.Is(err, ErrRedisDown) || f.status != "exited" {
 		t.Errorf("a look while a restore works: %v, %s", err, f.status)
 	}
 	free()

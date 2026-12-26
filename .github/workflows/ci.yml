@@ -32,8 +32,18 @@ jobs:
           fi
       - run: go vet ./...
       - run: go test ./...
-      - run: go test -race ./...
       - run: go build ./cmd/redgres
+
+  race:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          check-latest: false
+          cache: true
+      - run: go test -race ./...
 
   cross-compile:
     runs-on: ubuntu-latest
@@ -134,11 +144,17 @@ jobs:
 
   # Disposable CI only. Not production, not COMPATIBILITY.md §6.
   installer:
+    name: installer (${{ matrix.part }}/4)
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: bash deploy/tests/run.sh
-      - run: bash deploy/tests/interactive_logic_test.sh
+      - run: bash deploy/tests/run.sh ${{ matrix.part }}/4
+      - if: matrix.part == 1
+        run: bash deploy/tests/interactive_logic_test.sh
 
   # Disposable CI only. Not production, not COMPATIBILITY.md §6.
   integration:
@@ -214,7 +230,12 @@ jobs:
           go test -count=1 ./integration
 
   playwright:
+    name: playwright (${{ matrix.part }}/3)
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     defaults:
       run:
         working-directory: web
@@ -227,4 +248,4 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e
+      - run: npm run test:e2e -- --shard=${{ matrix.part }}/3

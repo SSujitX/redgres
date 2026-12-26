@@ -2,7 +2,18 @@
 # POSIX installer dispatcher tests (OPS-001 / OPS-002 / OPS-003 / OPS-004 / OPS-005 / OPS-006 / OPS-007 Partial).
 # Prepends failing mutation stubs so a real host call fails the test.
 # Detection stubs print fixture --version stdout and must not append to stub_log.
+#   bash deploy/tests/run.sh        everything
+#   bash deploy/tests/run.sh 2/4    the second of four parts, for several machines at once
+# Each suite is in exactly one part, and the checks of this file are in the first.
 set -euo pipefail
+part=1 parts=1
+if [[ "$#" -gt 0 ]]; then
+  [[ "$#" -eq 1 && "$1" =~ ^([1-9])/([1-9])$ && "${BASH_REMATCH[1]}" -le "${BASH_REMATCH[2]}" ]] || {
+    printf 'use: run.sh [PART/PARTS]\n' >&2
+    exit 2
+  }
+  part="${BASH_REMATCH[1]}" parts="${BASH_REMATCH[2]}"
+fi
 
 tests_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 deploy_dir="$(cd "${tests_dir}/.." && pwd)"
@@ -20,6 +31,39 @@ pass() {
 fail() {
   printf 'not ok - %s\n' "$1"
   failures=$((failures + 1))
+}
+
+# Independent suites; each uses its own temporary directory. The slow ones are first, so
+# that they are in different parts.
+all_suites=(uninstall_scope_test.sh one_command_test.sh install_state_test.sh ufw_helper_test.sh
+  release_retry_test.sh upgrade_screen_test.sh progress_test.sh uninstall_question_test.sh uninstall_cloudflare_test.sh)
+run_suites() {
+  local index suite suite_rc
+  local -a suites=()
+  for index in "${!all_suites[@]}"; do
+    # The first is in the last part, away from the checks of this file.
+    [[ "$((index % parts))" -ne "$((parts - part))" ]] || suites+=("${all_suites[index]}")
+  done
+  for suite in "${suites[@]}"; do
+    PATH="${original_path}" bash "${tests_dir}/${suite}" >"${tmpdir}/${suite}.out" 2>&1 &
+    printf '%s\n' "$!" >"${tmpdir}/${suite}.pid"
+  done
+  for suite in "${suites[@]}"; do
+    suite_rc=0
+    wait "$(cat "${tmpdir}/${suite}.pid")" || suite_rc=$?
+    cat "${tmpdir}/${suite}.out"
+    if [[ "${suite_rc}" -eq 0 ]]; then
+      pass "${suite}"
+    else
+      fail "${suite} (rc=${suite_rc})"
+    fi
+  done
+}
+
+finish() {
+  printf '\n%s passed, %s failed\n' "${passes}" "${failures}"
+  [[ "${failures}" -eq 0 ]] || exit 1
+  exit 0
 }
 
 # "! command" never ends a shell with set -e, this does.
@@ -72,6 +116,10 @@ cleanup() {
   esac
 }
 trap cleanup EXIT
+if [[ "${part}" -gt 1 ]]; then
+  run_suites
+  finish
+fi
 
 # Canary must never appear in installer output (env is not a log dump).
 export REDGRES_INSTALLER_CANARY='rg-canary-do-not-print-7f2c'
@@ -2005,22 +2053,7 @@ else
   printf '%s\n' "${uninstall_checkout_err}" >&2
 fi
 
-# Independent suites; each uses its own temporary directory.
-suites='ufw_helper_test.sh release_retry_test.sh install_state_test.sh uninstall_scope_test.sh uninstall_question_test.sh uninstall_cloudflare_test.sh one_command_test.sh progress_test.sh upgrade_screen_test.sh'
-for suite in ${suites}; do
-  PATH="${original_path}" bash "${tests_dir}/${suite}" >"${tmpdir}/${suite}.out" 2>&1 &
-  printf '%s\n' "$!" >"${tmpdir}/${suite}.pid"
-done
-for suite in ${suites}; do
-  suite_rc=0
-  wait "$(cat "${tmpdir}/${suite}.pid")" || suite_rc=$?
-  cat "${tmpdir}/${suite}.out"
-  if [[ "${suite_rc}" -eq 0 ]]; then
-    pass "${suite}"
-  else
-    fail "${suite} (rc=${suite_rc})"
-  fi
-done
+run_suites
 
 uninstall_cloudflare_output=""
 if uninstall_cloudflare_output="$(bash "${tests_dir}/uninstall_cloudflare_test.sh" 2>&1)" && \
@@ -2546,8 +2579,13 @@ release_gate_err="$(
     /usr/bin/grep -Fxq "$(redgres_redis_image_pin "${series}")" <<<"$(images "${workflows}/release.yml")" || exit 1
   done
   [[ "$(images "${workflows}/release.yml")" == "$(images "${workflows}/ci.yml")" ]] || exit 1
+  # Every part of this file runs, on GitHub and before a release.
+  for name in ci release; do
+    /usr/bin/grep -Fxq '        part: [1, 2, 3, 4]' "${workflows}/${name}.yml" || exit 1
+    /usr/bin/grep -Fxq '      - run: bash deploy/tests/run.sh ${{ matrix.part }}/4' "${workflows}/${name}.yml" || exit 1
+  done
   publish="$(/usr/bin/awk '/^  linux-amd64:/ { on = 1 } on' "${workflows}/release.yml")"
-  /usr/bin/grep -Fq 'needs: [gate, integration]' <<<"${publish}" || exit 1
+  /usr/bin/grep -Fq 'needs: [gate, installer, integration]' <<<"${publish}" || exit 1
   /usr/bin/grep -Fq "if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)" <<<"${publish}" || exit 1
   # Everything npm runs in the job with the write token.
   for file in "${deploy_dir}/build-release.sh" "${deploy_dir%/*}/scripts/sync-version.sh"; do
@@ -3834,8 +3872,4 @@ run_install \
   --pgbouncer-mode existing
 expect_status_keyword 'pgbouncer existing missing binary exits 1' 1 'pgbouncer not found'
 
-printf '\n%s passed, %s failed\n' "${passes}" "${failures}"
-if [[ "${failures}" -ne 0 ]]; then
-  exit 1
-fi
-exit 0
+finish
