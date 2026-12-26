@@ -1,0 +1,29 @@
+# Asks the makers of PostgreSQL and Redis every Monday whether Redgres still uses their newest
+# versions (scripts/check-versions.py). It changes nothing: when one is behind, the run fails,
+# and GitHub sends a mail to whoever wrote or last changed the time below, or turned the
+# workflow on again. pgAdmin and Redis Insight are only a notice on the page of the run.
+#
+# GitHub turns a schedule off after 60 days without activity in the repository.
+name: versions
+
+on:
+  schedule:
+    # Not on the hour, when GitHub is late. PostgreSQL publishes on Thursdays.
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  versions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Redgres uses the newest versions
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/check-versions.py

@@ -21,6 +21,8 @@
 #
 # The gate stops at once when "Unreleased" has no notes. Before a release, write them:
 # .cursor/commands/release-redgres.md
+# It stops, too, when PostgreSQL or Redis has a newer patch than the one here, or when their
+# makers do not answer (scripts/check-versions.py).
 #
 # Actions are pinned to commit SHAs. The first three match ci.yml; softprops is
 # tag v3.1.0, resolved with: git ls-remote https://github.com/softprops/action-gh-release 'v3*'
@@ -72,6 +74,11 @@ jobs:
           # "current" releases the version of the file, whose notes can have their heading already.
           if [[ "$BUMP" == current ]] && grep -q "^## $(cat VERSION) (" CHANGELOG.md; then exit 0; fi
           python3 scripts/changelog.py check
+      - name: PostgreSQL and Redis have their newest patches
+        timeout-minutes: 15
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/check-versions.py --release
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod

@@ -42,7 +42,7 @@
 
 ### Integration tests
 
-Run the complete ephemeral service matrix from [COMPATIBILITY.md](COMPATIBILITY.md) in CI: PostgreSQL 17 and 18 crossed with Redis 8.2 and 8.8. PgBouncer behavior is exercised against each supported PostgreSQL major.
+Run the complete ephemeral service matrix from [COMPATIBILITY.md](COMPATIBILITY.md) in CI: PostgreSQL 17, 18 and 19 crossed with Redis 8.2, 8.8 and 8.12. PgBouncer behavior is exercised against each supported PostgreSQL major.
 
 - PostgreSQL restricted role/database ACLs, direct URL, catalog inspection, rotate, duplicate ownership isolation, protected-drop rejection, terminate-self exclusion, cleanup behavior.
 - PgBouncer direct-vs-pooled compatibility and authentication.
@@ -84,7 +84,7 @@ Matrix jobs must report detected full versions and immutable container digests. 
 
 The installer accepts a system only after this cycle passed on a host with systemd ([ADR-021](decisions/ADR-021-systems-redgres-runs-on.md)). Every release repeats it on every system.
 
-1. Fresh install with PostgreSQL 18, Redis 8.2, and PgBouncer.
+1. Fresh install with the defaults, PostgreSQL 19 and Redis 8.12, and PgBouncer.
 2. A second install refuses because Redgres is there; an update to the same version changes nothing. Files, rights, units, and the cluster identifier stay the same.
 3. Update to a newer release.
 4. Update to a release whose program does not start: the version before comes back by itself and is healthy.
@@ -113,17 +113,18 @@ The `Makefile` has a target for each. A build with the embedded page is `npm run
 | [`install.yml`](../.github/workflows/install.yml) | push to `master` and pull request | a dry run of the installer, the check that the embedded copies in the scripts are the same, the test of the questions and of the changelog |
 | [`ci.yml`](../.github/workflows/ci.yml) | by hand | `backend`, `cross-compile` (`linux/amd64`, `linux/arm64`), `frontend` with `npm audit`, `embedded-build`, `secret-scan` (gitleaks), `vulnerability` (`govulncheck`), `installer`, `integration`, `playwright` |
 | [`systems.yml`](../.github/workflows/systems.yml) | by hand, before a release | the [rehearsal](#rehearsal-of-a-system) on seven virtual machines, one for each system, with two releases built from the commit |
-| [`release.yml`](../.github/workflows/release.yml) | by hand, from the default branch only | before anything is published, with a read-only token: `gate` (the notes in `CHANGELOG.md` are written, web tests and build, `go vet`, `go test ./...`, all installer tests, embedded copies) and `integration`, which fails when the live tests were skipped |
+| [`release.yml`](../.github/workflows/release.yml) | by hand, from the default branch only | before anything is published, with a read-only token: `gate` (the notes in `CHANGELOG.md` are written, [PostgreSQL and Redis have their newest patches](#newest-versions), web tests and build, `go vet`, `go test ./...`, all installer tests, embedded copies) and `integration`, which fails when the live tests were skipped |
+| [`versions.yml`](../.github/workflows/versions.yml) | every Monday, and by hand | `scripts/check-versions.py`: [the newest versions](#newest-versions) |
 
 After the tests, `release.yml` dates the notes in `CHANGELOG.md`, tags and builds, publishes the GitHub release with the notes and every commit folded away, and calls [`pages.yml`](../.github/workflows/pages.yml), which fills <https://redgres.com/changelog/> from the same file. `scripts/changelog.py` makes all of it, `deploy/tests/changelog_test.py` tests it.
 
-`integration` runs four cells, PostgreSQL 17 and 18 with Redis 8.2 and 8.8, on the images that [COMPATIBILITY.md](COMPATIBILITY.md) section 8 pins. `deploy/tests/run.sh` checks that both files name the same digests, and that npm runs with `--ignore-scripts` in the job that can write. The cells have no PgBouncer and no TLS, so they are not the whole matrix of section 6.
+`integration` runs six of the nine pairs, 19 with 8.12 and 8.2, 18 with 8.12 and 8.8, and 17 with 8.8 and 8.2, on the images that [COMPATIBILITY.md](COMPATIBILITY.md) section 8 pins. `deploy/tests/run.sh` checks that both files name the same digests, and that npm runs with `--ignore-scripts` in the job that can write. The cells have no PgBouncer and no TLS, so they are not the whole matrix of section 6.
 
 The live tests in `./integration` skip without their variables, and accept addresses of this computer only:
 
 | Variables | Tests |
 |---|---|
-| `REDGRES_TEST_POSTGRES_HOST`, `_PORT`, `_PASSWORD_FILE`, `_EXPECTED_MAJOR`; `REDGRES_TEST_REDIS_URL_FILE`, `_EXPECTED_SERIES` | the four cells |
+| `REDGRES_TEST_POSTGRES_HOST`, `_PORT`, `_PASSWORD_FILE`, `_EXPECTED_MAJOR`; `REDGRES_TEST_REDIS_URL_FILE`, `_EXPECTED_SERIES` | the six cells |
 | `REDGRES_TEST_PGBOUNCER_PORT` | the admin console of PgBouncer and its line in `/status` |
 | `REDGRES_TEST_TLS_POSTGRES_PORT`, `_CA`; `REDGRES_TEST_TLS_REDIS_URL_FILE` | TLS with a known and an unknown certificate |
 | `REDGRES_TEST_BACKUP_HOST=disposable` | `TestLiveBackupOfAHostileDatabase` in `internal/backupops`: a real backup with its restore test, after the owner of a database changed every default that could stop it. `TestLiveInventory`: what the backup says about databases, roles, rights, extensions and the vault, against what was set up. `TestLiveFloodOfRights`: one project gives 36 MB of rights on an extension, which costs the others nothing. Root on a throwaway Ubuntu with PostgreSQL from apt.postgresql.org in the cluster of `/etc/redgres/tls-targets`, and the users `redgres` and `redgres-restore` |
@@ -144,6 +145,27 @@ Dependency/toolchain update changes additionally record old/new exact versions, 
 
 Use browser-level automation for the responsive shell, search palette, login/session transitions, keyboard focus, and critical credential/destructive workflows. Component tests alone are insufficient for viewport overflow, drawer focus, sticky shell behavior, or zoom. Visual snapshots may detect drift but never replace semantic and interaction assertions.
 
+### Newest versions
+
+`scripts/check-versions.py` compares what Redgres uses (`deploy/lib/pins.sh` and `internal/release/release.go`) with what the makers have published: [postgresql.org](https://www.postgresql.org/versions.json), the releases of `redis/redis` on GitHub, [redis.io](https://redis.io/docs/latest/operate/oss_and_stack/install/version-mgmt/) for the end of the support, and Docker Hub for pgAdmin and Redis Insight. `deploy/tests/check_versions_test.py` tests it with recorded answers. It is there because 1.4.0 came out with Redis 8.2.9 and 8.8.2, more than two weeks after 8.2.13 and 8.8.6 had closed security holes.
+
+| What it finds | Every week | `--release` |
+|---|---|---|
+| The image of a series of Redis, or the test image of a major of PostgreSQL, is not the newest patch | error | error |
+| `redisSafe` is older than a version of Redis that closes a hole | error | error |
+| A newer major of PostgreSQL or series of Redis is final | error | warning |
+| The support of a major or a series has ended | error | warning |
+| The support of Redis 8.8 has ended, which only servers have that had it before (`KEPT` in the script) | warning | warning |
+| pgAdmin or Redis Insight is newer | notice | notice |
+| postgresql.org or GitHub does not answer | ends with 2 | ends with 2 |
+| redis.io or Docker Hub does not answer | ends with 2 | warning |
+
+It ends with 1 for an error, and with 2 when a maker did not answer three times or gave an answer that it cannot read. Then start the run again: that is no "all good". On your own computer that can be the limit of GitHub, 60 questions an hour for one address (`HTTP 403`); `GITHUB_TOKEN="$(gh auth token)"` in front of the command raises it.
+
+- A new image can come to Docker Hub some days after the version. A release waits for it.
+- After a new patch change the images in `deploy/lib/pins.sh`, `internal/release/release.go`, `ci.yml` and `release.yml` together, and `redisSafe` when the notes speak of security. Tests compare them.
+- GitHub sends the mail about a failed weekly run to whoever last changed its time, if the settings of that person allow it. It turns the schedule off after 60 days without activity in the repository: then turn it on again under Actions.
+
 ## Test data safety
 
 - Integration tests default to ephemeral local containers and refuse hostnames outside an explicit allow-list.
@@ -156,7 +178,7 @@ Use browser-level automation for the responsive shell, search palette, login/ses
 | Gate | Required evidence |
 |---|---|
 | Pull request | Unit + HTTP + frontend, static checks, docs/traceability |
-| Merge to default branch | The complete commands above. When the change touches the PostgreSQL or Redis adapter or the installer, also the four cells of `integration`, and for a claimed extension its own job |
+| Merge to default branch | The complete commands above. When the change touches the PostgreSQL or Redis adapter or the installer, also the six cells of `integration`, and for a claimed extension its own job |
 | Release candidate | The jobs of `release.yml` and the [rehearsal](#rehearsal-of-a-system) on every system |
 | Production cutover | Live preflight, current backup, external TLS/Access tests, operator approval |
 | Legacy retirement | Observation window, parity signoff, restore test, rollback rehearsal |
