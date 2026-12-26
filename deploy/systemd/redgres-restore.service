@@ -3,7 +3,7 @@ Description=Bring back what is in a backup, when the Redgres console or root ask
 Documentation=https://github.com/SSujitX/redgres
 # Not redgres.service: a restore of everything starts it again, also when it is told
 # to stop, and systemd would let that start wait until this unit has stopped.
-After=network-online.target postgresql.service postgresql-17.service postgresql-18.service pgbouncer.service docker.service
+After=network-online.target postgresql.service postgresql-17.service postgresql-18.service postgresql-19.service pgbouncer.service docker.service
 Wants=network-online.target
 # As in redgres-backup.service, also why there is no Condition.
 StartLimitIntervalSec=0

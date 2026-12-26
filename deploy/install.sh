@@ -199,16 +199,16 @@ usage() {
   cat <<'EOF'
 Usage:
   deploy/install.sh --help
-  deploy/install.sh [--yes] [--postgres-version 17|18] [--redis-version 8.2|8.8]
+  deploy/install.sh [--yes] [--postgres-version 19|18|17] [--redis-version 8.12|8.2]
       [--pgbouncer-mode fresh|disabled] [--terminal yes|no] [--system-update yes|no]
       [--release-tarball PATH] [--verbose]
-  deploy/install.sh --non-interactive --mode fresh-postgres --postgres-version 17|18
-      --redis-mode fresh --redis-version 8.2|8.8 --pgbouncer-mode fresh|disabled
+  deploy/install.sh --non-interactive --mode fresh-postgres --postgres-version 19|18|17
+      --redis-mode fresh --redis-version 8.12|8.2 --pgbouncer-mode fresh|disabled
       [--terminal yes|no] [--system-update yes|no] [--release-tarball PATH] [--verbose]
   deploy/install.sh --non-interactive --dry-run --mode existing-postgres|fresh-postgres
       --redis-mode existing|fresh --pgbouncer-mode existing|fresh|disabled
-      [--postgres-version 17|18] [--expect-postgres-major 17|18]
-      [--redis-version 8.2|8.8] [--expect-redis-series 8.2|8.8]
+      [--postgres-version 19|18|17] [--expect-postgres-major 19|18|17]
+      [--redis-version 8.12|8.2] [--expect-redis-series 8.12|8.8|8.2]
       [--config PATH] [--extension-plan PATH] [--approve-postgres-restart]
       [--release-tarball PATH]
   deploy/install.sh verify --non-interactive --dry-run --config PATH
@@ -221,12 +221,13 @@ Usage:
 
 The first form installs Redgres on this server. In a terminal it asks for what no option
 says, with the arrow keys, and then shows one screen with the progress. --yes asks nothing
-and takes the recommended answers: PostgreSQL 18, Redis 8.2, PgBouncer, the updates of the
+and takes the recommended answers: PostgreSQL 19, Redis 8.12, PgBouncer, the updates of the
 system, and no terminal in the console. Everything the commands write goes to
 /var/lib/redgres-install/install.log (root, 0600; the former one is kept as .1). --verbose shows it
 as plain lines instead of the screen. --non-interactive asks nothing either and needs
 every choice as an option; it leaves the system alone unless --system-update yes is there.
 
+--redis-version 8.8 still works, but the makers of Redis end 8.8 on 29 January 2027.
 --system-update yes installs the waiting updates first (apt-get upgrade --with-new-pkgs, or
 dnf upgrade). It keeps changed configuration files, removes nothing, never restarts the
 server and never moves it to another release of its system.
@@ -819,6 +820,10 @@ if [[ -n "${expect_postgres_major}" ]]; then
 fi
 if [[ -n "${redis_version}" ]]; then
   redgres_log "redis-version=${redis_version}"
+fi
+redis_warning="$(redgres_redis_warning)"
+if [[ -n "${redis_warning}" ]]; then
+  redgres_log "${redis_warning}"
 fi
 if [[ -n "${expect_redis_series}" ]]; then
   redgres_log "expect-redis-series=${expect_redis_series}"

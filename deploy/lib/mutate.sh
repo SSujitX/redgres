@@ -218,8 +218,8 @@ redgres_refuse_foreign_postgres() {
     [[ "${cluster}" == "${own}" && -n "${created}" ]] ||
       redgres_die "refusing fresh-postgres: this host already has PostgreSQL cluster ${cluster}, which this installer did not create"
   done < <(redgres_postgres_clusters)
-  # Before the owner was asked it can become either of them.
-  for version in ${postgres_version:-18 17}; do
+  # Before the owner was asked it can become any of them.
+  for version in ${postgres_version:-19 18 17}; do
     if [[ -z "${created}" ]] && redgres_postgres_datadir_used "${version}"; then
       redgres_die "refusing fresh-postgres: $(redgres_postgres_datadir "${version}") already exists"
     fi
@@ -1048,8 +1048,69 @@ redgres_compose_images() {
   /usr/bin/awk '$1 == "image:" { print $2 }' "$1"
 }
 
+# How many MB an image takes: the download, which Docker 29 keeps, and what it becomes.
+# Rounded up. Look again when a pin moves to a much newer version.
+redgres_image_room() {
+  case "$1" in
+    redis:*) printf 240 ;;
+    dpage/pgadmin4:*) printf 700 ;;
+    redis/redisinsight:*) printf 900 ;;
+    *) printf 0 ;;
+  esac
+}
+
+redgres_free_mb() {
+  /usr/bin/df -Pm -- "$1" 2>/dev/null | /usr/bin/awk 'NR == 2 { print $4 }' || true
+}
+
+# The folder that images go to. Docker 29 leaves them to containerd, except on a server
+# that an older one had put images on.
+redgres_image_folder() {
+  local docker
+  docker="$(redgres_docker info --format '{{.DockerRootDir}} {{.DriverStatus}}' 2>/dev/null)" || docker=''
+  if [[ "${docker}" == *containerd.snapshotter* && -d /var/lib/containerd ]]; then
+    printf /var/lib/containerd
+  else
+    docker="${docker%% *}"
+    printf '%s' "${docker:-/var/lib}"
+  fi
+}
+
+# PostgreSQL stops when the disk is full, so this comes before a download and leaves some
+# room for it. Sets REDGRES_ROOM to what is missing. ARGS: IMAGE...
+REDGRES_SPARE_DISK_MB=500
+redgres_images_fit() {
+  local image folder free need=0
+  for image in "$@"; do
+    redgres_docker image inspect "${image}" >/dev/null 2>&1 || need=$((need + $(redgres_image_room "${image}")))
+  done
+  ((need > 0)) || return 0
+  need=$((need + REDGRES_SPARE_DISK_MB))
+  folder="$(redgres_image_folder)"
+  free="$(redgres_free_mb "${folder}")"
+  [[ "${free}" =~ ^[0-9]+$ ]] && ((free < need)) || return 0
+  REDGRES_ROOM="${folder} has ${free} MB free, and ${need} MB are needed"
+  return 1
+}
+
+# ARGS: NAME IMAGE...
+redgres_need_room() {
+  redgres_images_fit "${@:2}" || redgres_die "The disk is too full for $1: ${REDGRES_ROOM}. Make room first"
+}
+
 redgres_ensure_expert_tools() {
   local file='/etc/redgres/expert-tools-compose.yml' before
+  # No reason to stop an update: what runs now goes on running.
+  if ! redgres_images_fit "$(redgres_pgadmin_image_pin)" "$(redgres_redisinsight_image_pin)"; then
+    cat <<EOF
+
+NOTICE: pgAdmin and Redis Insight were not updated, because the new ones do not fit
+on the disk: ${REDGRES_ROOM}.
+What runs now stays. Make room, then run the same command with --repair.
+
+EOF
+    return 0
+  fi
   before="$(redgres_compose_images "${file}")"
   redgres_prepare_expert_tools_files || return 1
   redgres_expert_tools_compose_up || return 1
@@ -1568,17 +1629,21 @@ redgres_live_title() {
 }
 
 # What the packages, the images and two empty databases take, with room to start with.
-# An installation takes 2.4 GB, and the logs may have 1 GB.
+# An installation takes 2.6 GB, and the logs may have 1 GB. The images ask for 2340 MB of it
+# before they come, so the packages and updates may take 1600. With a new kernel they take 900.
 REDGRES_MIN_DISK_MB=4000
 REDGRES_MIN_MEMORY_MB=900
 
 redgres_refuse_small_server() {
   local dir free memory
   for dir in /usr /var/lib; do
-    free="$(/usr/bin/df -Pm -- "${dir}" 2>/dev/null | /usr/bin/awk 'NR == 2 { print $4 }')" || free=''
+    free="$(redgres_free_mb "${dir}")"
     [[ ! "${free}" =~ ^[0-9]+$ ]] || ((free >= REDGRES_MIN_DISK_MB)) ||
       redgres_die "The disk is too full: ${dir} has ${free} MB free, and Redgres needs $((REDGRES_MIN_DISK_MB / 1000)) GB. Nothing was changed"
   done
+  # A Docker that was here first can have its images on a disk of their own.
+  redgres_images_fit "$(redgres_redis_image_pin "${redis_version:-8.12}")" "$(redgres_redisinsight_image_pin)" "$(redgres_pgadmin_image_pin)" ||
+    redgres_die "The disk is too full for the images of Docker: ${REDGRES_ROOM}. Nothing was changed"
   memory="$(/usr/bin/awk '/^MemTotal:/ { print int($2 / 1024) }' /proc/meminfo)" || memory=''
   [[ ! "${memory}" =~ ^[0-9]+$ ]] || ((memory >= REDGRES_MIN_MEMORY_MB)) ||
     redgres_die "This server has ${memory} MB of memory, and PostgreSQL, Redis and the console need 1 GB. Nothing was changed"
@@ -1612,7 +1677,8 @@ redgres_look_at_server() {
 
 # The steps that are shown, each with about the seconds it takes on a small server. The
 # percentage comes from them.
-# The weights are the seconds that each step took on Ubuntu 24.04 with fast downloads.
+# The weights are the seconds that each step took on Ubuntu 24.04 with fast downloads. The
+# one of the database tools is reckoned: Redis Insight 3.12 loads 406 MB, and 3.8 loaded 111.
 redgres_live_steps() {
   local -a steps=()
   if [[ "${system_update}" == yes ]] && ! redgres_journal_started packages; then
@@ -1622,7 +1688,7 @@ redgres_live_steps() {
     "redis|Redis ${redis_version}|Redis ${redis_version}|12"
     "postgres|PostgreSQL ${postgres_version}|PostgreSQL ${postgres_version}|15")
   [[ "${pgbouncer_mode}" != fresh ]] || steps+=('pgbouncer|PgBouncer|PgBouncer|2')
-  steps+=('tools|Database tools|Database tools|55'
+  steps+=('tools|Database tools|Database tools|95'
     'network|Network tools|Network tools|25'
     'application|Console|Console|10')
   redgres_steps "${steps[@]}"
@@ -1633,6 +1699,7 @@ redgres_live_steps() {
 # far that is. ARGS: IMAGE PART NAME. Goes on to PART, where the container starts.
 redgres_live_pull() {
   local attempt
+  redgres_need_room "${3:-Redis}" "$1"
   if redgres_live; then
     for attempt in 1 2; do
       ((attempt == 1)) || /usr/bin/sleep "${REDGRES_PULL_RETRY_SLEEP:-5}"
@@ -1669,6 +1736,7 @@ redgres_live_install() {
   redgres_name_release
   redgres_live_title
   redgres_look_at_server
+  redgres_show_redis_warning
   if redgres_may_ask; then
     redgres_ask_selection
   fi
@@ -1760,6 +1828,8 @@ redgres_live_packages() {
     redgres_manifest_set pgbouncer 1
     redgres_package_install pgbouncer || redgres_die "${tool}"
   fi
+  # A new kernel leaves nearly 1 GB of them behind, and the images need that room.
+  redgres_package_clean || redgres_log 'the downloaded package files were not removed'
   redgres_ensure_identity
 }
 
@@ -1810,13 +1880,17 @@ redgres_live_pgbouncer() {
 }
 
 redgres_live_tools() {
+  local insight pgadmin
+  insight="$(redgres_redisinsight_image_pin)" pgadmin="$(redgres_pgadmin_image_pin)"
   redgres_step tools
   redgres_journal_stage tools
-  redgres_part 42 'Redis Insight'
-  redgres_live_pull "$(redgres_redisinsight_image_pin)" 46 'Redis Insight'
+  # Both at once, so that nobody makes room for one and is then stopped by the other.
+  redgres_need_room 'Redis Insight and pgAdmin' "${insight}" "${pgadmin}"
+  redgres_part 68 'Redis Insight'
+  redgres_live_pull "${insight}" 71 'Redis Insight'
   redgres_ensure_redisinsight
-  redgres_part 97 'pgAdmin'
-  redgres_live_pull "$(redgres_pgadmin_image_pin)" 100 'pgAdmin'
+  redgres_part 98 'pgAdmin'
+  redgres_live_pull "${pgadmin}" 100 'pgAdmin'
   redgres_ensure_pgadmin
 }
 

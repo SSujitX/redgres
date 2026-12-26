@@ -88,10 +88,39 @@ t 'a download is measured against the size after the last redirection' '
   head -c 2000000 /dev/zero >"${W}/file"; sleep 1 & redgres_file_progress $! "${W}/file" "${W}/headers"; noted "250 downloading 2 of 8 MB"
   : >"${W}/work"; rm "${W}/headers"; sleep 0.5 & redgres_file_progress $! "${W}/file" "${W}/headers"; [[ ! -s "${W}/work" ]]'
 t 'every pinned image has its size' '
-  for image in "$(redgres_redis_image_pin 8.2)" "$(redgres_redis_image_pin 8.8)" "$(redgres_pgadmin_image_pin)" "$(redgres_redisinsight_image_pin)"; do
-    [[ "$(redgres_image_bytes "${image}")" -gt 10000000 ]] || { echo "${image}"; exit 1; }
+  for image in "$(redgres_redis_image_pin 8.2)" "$(redgres_redis_image_pin 8.8)" "$(redgres_redis_image_pin 8.12)" "$(redgres_pgadmin_image_pin)" "$(redgres_redisinsight_image_pin)"; do
+    bytes="$(redgres_image_bytes "${image}")"
+    [[ "${bytes}" -gt 10000000 ]] || { echo "${image}"; exit 1; }
+    # Docker keeps what it loaded and what that becomes, which is never less.
+    [[ "$(redgres_image_room "${image}")" -gt "$((bytes * 2 / 1000000))" ]] || { echo "${image} takes more room"; exit 1; }
   done
   [[ "$(redgres_image_bytes redis:9@sha256:0)" == 0 ]]'
+t 'an image is loaded only when it fits' '
+  insight="$(redgres_redisinsight_image_pin)" admin="$(redgres_pgadmin_image_pin)"
+  redgres_docker() {
+    case "$1" in
+      info) [[ ! -e "${W}/no-docker" ]] && echo "/srv/docker [[driver-type ${DRIVER}]]" ;;
+      image) [[ -n "${HERE_NOW}" && "$3" == "${HERE_NOW}" ]] ;;
+    esac
+  }
+  redgres_free_mb() { echo "$1" >>"${W}/folders"; printf "%s" "${FREE}"; }
+  DRIVER=overlay2 HERE_NOW= FREE=1400; redgres_images_fit "${insight}"; [[ "$(cat "${W}/folders")" == /srv/docker ]]
+  FREE=1399; fails redgres_images_fit "${insight}"
+  redgres_images_fit "${insight}" || [[ "${REDGRES_ROOM}" == "/srv/docker has 1399 MB free, and 1400 MB are needed" ]]
+  # Both together, unless one is there.
+  FREE=2099; fails redgres_images_fit "${admin}" "${insight}"; FREE=2100; redgres_images_fit "${admin}" "${insight}"
+  FREE=1200; HERE_NOW="${insight}"; redgres_images_fit "${admin}" "${insight}"
+  # What is there needs nothing, and what nobody can say stops nobody.
+  FREE=0; redgres_images_fit "${insight}"; redgres_images_fit redis/other:1; FREE=; redgres_images_fit "${admin}"
+  # Without an answer of Docker it is the folder that everything of it is in.
+  : >"${W}/no-docker"; [[ "$(redgres_image_folder)" == /var/lib ]]; rm "${W}/no-docker"
+  DRIVER=io.containerd.snapshotter.v1; [[ "$(redgres_image_folder)" == "$([[ -d /var/lib/containerd ]] && echo /var/lib/containerd || echo /srv/docker)" ]]'
+t 'a download that does not fit does not begin' '
+  redgres_images_fit() { REDGRES_ROOM="/x has 7 MB free, and 1400 MB are needed"; return 1; }
+  redgres_live() { :; }; redgres_pull_image() { : >"${W}/pulled"; }
+  fails redgres_live_pull "$(redgres_redisinsight_image_pin)" 71 "Redis Insight"
+  grep -Fq "The disk is too full for Redis Insight: /x has 7 MB free, and 1400 MB are needed. Make room first" "${W}/fails.out"; [[ ! -e "${W}/pulled" ]]
+  fails redgres_live_pull "$(redgres_redis_image_pin 8.12)" 100; grep -Fq "too full for Redis: " "${W}/fails.out"'
 
 # Answers like the engine, with what it once answered. FILE holds the lines of a stream.
 engine='
@@ -126,7 +155,7 @@ t 'an error of the engine is one' "${engine}"'
   rm "${W}/docker.sock"; echo "{\"message\":\"no such image\"}" >"${W}/in"; serve 404 "${W}/in"; rc=0; redgres_pull_image "$(redgres_redis_image_pin 8.2)" >"${W}/out" 2>&1 || rc=$?
   [[ "${rc}" -ne 0 ]]; grep -q "answered 404.*no such image" "${W}/out"'
 t 'an image that did not come is tried again before Docker Compose gets it' '
-  redgres_live() { :; }; REDGRES_PULL_RETRY_SLEEP=0; redgres_part() { echo "part $1 $2" >>"${W}/parts"; }
+  redgres_live() { :; }; redgres_images_fit() { :; }; REDGRES_PULL_RETRY_SLEEP=0; redgres_part() { echo "part $1 $2" >>"${W}/parts"; }
   redgres_pull_image() { echo x >>"${W}/tries"; [[ "$(wc -l <"${W}/tries")" -ge "${good}" ]]; }
   one() { good="$1"; rm -f "${W}/tries" "${W}/parts"; redgres_live_pull redis:8.2@sha256:x 46 "Redis Insight" >"${W}/out"; echo "$(wc -l <"${W}/tries") $(cat "${W}/parts")"; }
   [[ "$(one 1)" == "1 part 46 starting Redis Insight" && "$(one 2)" == "2 part 46 starting Redis Insight" ]]

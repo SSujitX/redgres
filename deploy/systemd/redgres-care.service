@@ -5,7 +5,7 @@ Documentation=https://github.com/SSujitX/redgres
 # under way still find them while the server goes down.
 # PostgreSQL is postgresql.service on Ubuntu and Debian, and one per version on
 # AlmaLinux.
-After=network-online.target docker.service postgresql.service postgresql-17.service postgresql-18.service
+After=network-online.target docker.service postgresql.service postgresql-17.service postgresql-18.service postgresql-19.service
 # The console could put something into its directory that ends the path unit. The
 # timer brings it back.
 Wants=redgres-care.path

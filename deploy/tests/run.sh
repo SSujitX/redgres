@@ -599,9 +599,9 @@ run_install \
   --non-interactive \
   --dry-run \
   --mode fresh-postgres \
-  --postgres-version 18 \
+  --postgres-version 19 \
   --redis-mode fresh \
-  --redis-version 8.8 \
+  --redis-version 8.12 \
   --pgbouncer-mode disabled \
   --extension-plan "${plan_file}" \
   --approve-postgres-restart
@@ -779,6 +779,20 @@ expect_status 'main dry-run --config missing path exits 1' 1
 run_install --non-interactive --dry-run --mode existing-postgres --redis-mode existing --pgbouncer-mode existing --unknown-flag
 expect_status 'unknown flag exits 1' 1
 
+# --- the makers of Redis end 8.8, and only that one is spoken against ---
+eight_eight='The makers of Redis end 8.8 on 29 January 2027. The better choice is 8.12 or 8.2.'
+run_install --non-interactive --dry-run --mode fresh-postgres --postgres-version 18 --redis-mode fresh --redis-version 8.8 --pgbouncer-mode fresh
+expect_status_keyword 'redis-version 8.8 is accepted, with what speaks against it' 0 "${eight_eight}"
+for series in 8.12 8.2; do
+  run_install --non-interactive --dry-run --mode fresh-postgres --postgres-version 19 --redis-mode fresh --redis-version "${series}" --pgbouncer-mode fresh
+  expect_status_keyword "redis-version ${series} is accepted" 0 "redis-version=${series}"
+  if [[ "${output}" == *'29 January 2027'* ]]; then
+    fail "redis-version ${series} has nothing that speaks against it"
+  else
+    pass "redis-version ${series} has nothing that speaks against it"
+  fi
+done
+
 # --- fail-closed: latest / latest-tested / tags / other majors / prerelease ---
 run_install --non-interactive --dry-run --mode fresh-postgres --postgres-version latest --redis-mode fresh --redis-version 8.2 --pgbouncer-mode fresh
 expect_status 'postgres-version latest exits 1' 1
@@ -791,6 +805,9 @@ expect_status 'postgres-version 18.6 tag form exits 1' 1
 
 run_install --non-interactive --dry-run --mode fresh-postgres --postgres-version 16 --redis-mode fresh --redis-version 8.2 --pgbouncer-mode fresh
 expect_status 'postgres-version 16 exits 1' 1
+
+run_install --non-interactive --dry-run --mode fresh-postgres --postgres-version 20 --redis-mode fresh --redis-version 8.2 --pgbouncer-mode fresh
+expect_status_keyword 'postgres-version 20 exits 1' 1 'unsupported --postgres-version 20'
 
 run_install --non-interactive --dry-run --mode fresh-postgres --postgres-version 18rc1 --redis-mode fresh --redis-version 8.2 --pgbouncer-mode fresh
 expect_status 'postgres-version prerelease exits 1' 1
@@ -806,6 +823,12 @@ expect_status 'redis-version 8.8.2 tag form exits 1' 1
 
 run_install --non-interactive --dry-run --mode fresh-postgres --postgres-version 18 --redis-mode fresh --redis-version 8.10 --pgbouncer-mode fresh
 expect_status 'redis-version 8.10 exits 1' 1
+
+# Not a short way to say 8.12, and not the tag of it.
+for series in 8.1 8.12.2 8.122 8; do
+  run_install --non-interactive --dry-run --mode fresh-postgres --postgres-version 18 --redis-mode fresh --redis-version "${series}" --pgbouncer-mode fresh
+  expect_status_keyword "redis-version ${series} exits 1" 1 "unsupported --redis-version ${series}"
+done
 
 run_install --non-interactive --dry-run --mode existing-postgres --expect-postgres-major 7 --redis-mode existing --pgbouncer-mode existing
 expect_status 'expect-postgres-major 7 exits 1' 1
@@ -2144,8 +2167,11 @@ os_gate_err="$(
   done
   pin82="$(redgres_redis_image_pin 8.2)"
   pin88="$(redgres_redis_image_pin 8.8)"
-  [[ "${pin82}" == 'redis:8.2.9@sha256:7d1e4ce8b9395088377ab382d1f6cfdbd13b3690795198a0399ab8d683064d6d' ]]
-  [[ "${pin88}" == 'redis:8.8.2@sha256:c514823c0ec1a40764df434efc2dc4ab5ec669c71c1cb00e4f7b1a694cee9fc3' ]]
+  pin812="$(redgres_redis_image_pin 8.12)"
+  [[ "${pin82}" == 'redis:8.2.13@sha256:af882a19a8c1a631440473ac3442aa399d0c3440a8f2634e74f3e8926d8038a8' ]]
+  [[ "${pin88}" == 'redis:8.8.6@sha256:ef1f11f58200523aa62f1838b1e8021d13f3a451dfaafc18623e9ba21008bbf4' ]]
+  [[ "${pin812}" == 'redis:8.12.2@sha256:1a83f8503a70bf0197c8a1dbf96a12ade5954714e9170955cc6e9159431b7a71' ]]
+  ! (redgres_redis_image_pin 8.1) || exit 1
 ) 2>&1"
 os_gate_rc=$?
 set -e
@@ -2339,10 +2365,10 @@ set +e
 compose_yaml_err="$(
   set -e
   s2_lib_src
-  yaml="$(redgres_redis_compose_yaml "$(redgres_redis_image_pin 8.8)")"
+  yaml="$(redgres_redis_compose_yaml "$(redgres_redis_image_pin 8.12)")"
   /usr/bin/grep -q 'SKIP_FIX_PERMS: "1"' <<<"${yaml}"
   /usr/bin/grep -q 'redis.conf:/usr/local/etc/redis/redis.conf:ro' <<<"${yaml}"
-  /usr/bin/grep -q 'redis:8.8.2@sha256:c514823c0ec1a40764df434efc2dc4ab5ec669c71c1cb00e4f7b1a694cee9fc3' <<<"${yaml}"
+  /usr/bin/grep -q 'redis:8.12.2@sha256:1a83f8503a70bf0197c8a1dbf96a12ade5954714e9170955cc6e9159431b7a71' <<<"${yaml}"
 )" 2>&1
 compose_yaml_rc=$?
 set -e
@@ -2352,8 +2378,8 @@ set +e
 expert_pin_err="$(
   set -e
   s2_lib_src || exit 1
-  printf '%s\n' "$(redgres_pgadmin_image_pin)" | /usr/bin/grep -q 'dpage/pgadmin4:9.17@sha256:2f4ce946ddf8360680d7eff4eaba1d91859eb6b4003e6623bad5c63a322c2f4d' || exit 1
-  printf '%s\n' "$(redgres_redisinsight_image_pin)" | /usr/bin/grep -q 'redis/redisinsight:3.8.0@sha256:b5e19ee240abef6edb435871b90ff8a210995422e8e018ab61c0339d318a1f84' || exit 1
+  printf '%s\n' "$(redgres_pgadmin_image_pin)" | /usr/bin/grep -q 'dpage/pgadmin4:9.20@sha256:be5b963a2c81bef2aef121e88d0258842b9594f096d83eb95ab6b11f071e1077' || exit 1
+  printf '%s\n' "$(redgres_redisinsight_image_pin)" | /usr/bin/grep -q 'redis/redisinsight:3.12.0@sha256:5a3015f1e220c8e3ffe9c4cab0677e118880a885ca584244fcc8c90a74b0e13f' || exit 1
   yaml="$(redgres_expert_tools_compose_yaml)" || exit 1
   # pgAdmin reaches PostgreSQL on the loopback address of the server, and is reached there only.
   pgadmin_yaml="$(/usr/bin/sed -n '/^  pgadmin:/,/^  redisinsight:/p' <<<"${yaml}")" || exit 1
@@ -2497,6 +2523,15 @@ else
   printf '%s\n' "${release_notes_err}" >&2
 fi
 
+check_versions_rc=0
+check_versions_err="$(/usr/bin/python3 "${deploy_dir}/tests/check_versions_test.py" 2>&1)" || check_versions_rc=$?
+if [[ "${check_versions_rc}" -eq 0 ]]; then
+  pass 'a release stops when PostgreSQL or Redis has a newer patch, or when nobody answers'
+else
+  fail "check-versions (rc=${check_versions_rc})"
+  printf '%s\n' "${check_versions_err}" >&2
+fi
+
 release_gate_rc=0
 set +e
 release_gate_err="$(
@@ -2504,7 +2539,12 @@ release_gate_err="$(
   set -x
   workflows="${deploy_dir%/*}/.github/workflows"
   images() { /usr/bin/grep -oE '(postgres|redis):[0-9.]+@sha256:[0-9a-f]{64}' "$1" | LC_ALL=C sort; }
-  [[ "$(images "${workflows}/release.yml" | /usr/bin/uniq | /usr/bin/wc -l)" -eq 4 ]] || exit 1
+  # Three of PostgreSQL, and the three of Redis that a server gets.
+  [[ "$(images "${workflows}/release.yml" | /usr/bin/uniq | /usr/bin/wc -l)" -eq 6 ]] || exit 1
+  s2_lib_src
+  for series in 8.2 8.8 8.12; do
+    /usr/bin/grep -Fxq "$(redgres_redis_image_pin "${series}")" <<<"$(images "${workflows}/release.yml")" || exit 1
+  done
   [[ "$(images "${workflows}/release.yml")" == "$(images "${workflows}/ci.yml")" ]] || exit 1
   publish="$(/usr/bin/awk '/^  linux-amd64:/ { on = 1 } on' "${workflows}/release.yml")"
   /usr/bin/grep -Fq 'needs: [gate, integration]' <<<"${publish}" || exit 1
@@ -3724,6 +3764,30 @@ run_install \
   --redis-mode existing \
   --pgbouncer-mode existing
 expect_status_keyword 'unsupported redis 8.10 exits 1' 1 'unsupported'
+
+# --- every version that a server can have is known ---
+for pair in 19.0:8.12.2 18.6:8.8.2 17.11:8.2.0; do
+  major="${pair%%.*}" series="${pair#*:}"
+  series="${series%.*}"
+  DETECT_POSTGRES="${fixtures_dir}/postgres-${pair%:*}.version"
+  DETECT_REDIS="${fixtures_dir}/redis-${pair#*:}.version"
+  run_install \
+    --non-interactive \
+    --dry-run \
+    --mode existing-postgres \
+    --expect-postgres-major "${major}" \
+    --redis-mode existing \
+    --expect-redis-series "${series}" \
+    --pgbouncer-mode disabled
+  expect_status_and_stages "PostgreSQL ${major} and Redis ${series} that are here are accepted" \
+    "major=${major} expect=${major} result=ok" "series=${series} expect=${series} result=ok"
+done
+run_install --non-interactive --dry-run --mode existing-postgres --redis-mode existing --expect-redis-series 8.1 --pgbouncer-mode disabled
+expect_status_keyword 'expect-redis-series 8.1 is not 8.12' 1 'unsupported --expect-redis-series 8.1'
+DETECT_POSTGRES="${fixtures_dir}/postgres-19.0.version"
+DETECT_REDIS="${fixtures_dir}/redis-8.12.2.version"
+run_install --non-interactive --dry-run --mode existing-postgres --redis-mode existing --expect-redis-series 8.2 --pgbouncer-mode disabled
+expect_status_keyword 'expect-redis-series 8.2 does not match an 8.12' 1 'mismatch'
 
 DETECT_POSTGRES="${fixtures_dir}/postgres-unparseable.version"
 DETECT_REDIS="${fixtures_dir}/redis-8.2.0.version"

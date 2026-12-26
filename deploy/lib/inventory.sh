@@ -154,10 +154,7 @@ redgres_inventory_postgres() {
   if ! redgres_parse_postgres_version "${raw}"; then
     redgres_die "postgres --version unparseable"
   fi
-  case "${redgres_unit}" in
-    17|18) ;;
-    *) redgres_die "postgres major ${redgres_unit} is unsupported" ;;
-  esac
+  is_pg_major "${redgres_unit}" || redgres_die "postgres major ${redgres_unit} is unsupported"
   expect_label="${expect_postgres_major:-unset}"
   if [[ -n "${expect_postgres_major}" && "${redgres_unit}" != "${expect_postgres_major}" ]]; then
     redgres_die "postgres major ${redgres_unit} does not match expect ${expect_postgres_major} (mismatch)"
@@ -175,10 +172,7 @@ redgres_inventory_redis() {
   if ! redgres_parse_redis_version "${raw}"; then
     redgres_die "redis-server --version unparseable"
   fi
-  case "${redgres_unit}" in
-    8.2|8.8) ;;
-    *) redgres_die "redis series ${redgres_unit} is unsupported" ;;
-  esac
+  is_redis_series "${redgres_unit}" || redgres_die "redis series ${redgres_unit} is unsupported"
   expect_label="${expect_redis_series:-unset}"
   if [[ -n "${expect_redis_series}" && "${redgres_unit}" != "${expect_redis_series}" ]]; then
     redgres_die "redis series ${redgres_unit} does not match expect ${expect_redis_series} (mismatch)"

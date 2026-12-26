@@ -1361,7 +1361,7 @@ redgres_missing_connections() {
 redgres_print_missing_connections() {
   local env_file="${2:-/etc/redgres/redgres.env}" server allow_from limit closes
   printf '\n  \033[0;33m\033[1mRedgres %s is installed, but it does NOT run yet.\033[0m\n' "$1"
-  printf '  It needs a PostgreSQL 17 or 18 and a Redis 8.2 or 8.8, and this installer brings neither.\n'
+  printf '  It needs a PostgreSQL 17, 18 or 19 and a Redis 8.2, 8.8 or 8.12, and this installer brings neither.\n'
   printf '  Not set in %s: %s\n\n' "${env_file}" "$(redgres_missing_connections "${env_file}")"
   cat <<EOF
   You have no PostgreSQL and Redis for it? Install everything. That takes over what is here:

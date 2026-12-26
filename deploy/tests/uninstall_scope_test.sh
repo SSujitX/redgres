@@ -43,14 +43,16 @@ check 'and it says what to add' printed 'sudo bash -s -- -y'
 check 'and fails' test "${rc}" -eq 1
 check 'and the files stay' kept /etc/redgres/redgres.env /var/lib/redgres/redgres.db
 
-new_host manifest-only-cluster
-full_stack_files 18
-manifest postgres_cluster=18/main postgres_packages=installed pgbouncer=1
-cluster 18 main 5432
-echo pgbouncer >>"${R}/packages"
-uninstall -y
-check 'sole Redgres cluster: dropped and packages purged' called '^apt-get .*purge.*postgresql-18'
-check 'sole Redgres cluster: data directories and records are gone' gone /var/lib/postgresql /etc/postgresql /var/lib/redgres-install
+for version in 19 18; do
+  new_host "manifest-only-cluster-${version}"
+  full_stack_files "${version}"
+  manifest "postgres_cluster=${version}/main" postgres_packages=installed pgbouncer=1
+  cluster "${version}" main 5432
+  echo pgbouncer >>"${R}/packages"
+  uninstall -y
+  check "sole Redgres cluster: dropped and packages purged (${version})" called "^apt-get .*purge.*postgresql-${version}"
+  check "sole Redgres cluster: data directories and records are gone (${version})" gone /var/lib/postgresql /etc/postgresql /var/lib/redgres-install
+done
 
 new_host packages-were-here
 full_stack_files 18
@@ -743,25 +745,27 @@ alma_cluster() { # VERSION
   : >"${R}/etc/postgresql/$1/main/postgresql.conf"
   printf 'postgresql%s\n' "$1" "$1-server" "$1-libs" >>"${R}/packages"
 }
-alma_files() {
-  mkdir -p "${R}"/etc/{yum.repos.d,pki/rpm-gpg,logrotate.d,pgbouncer} "${R}/var/log/pgbouncer" "${R}"/var/cache/dnf/{redgres-postgresql-18-0a1b,baseos-0a1b}
+alma_files() { # [VERSION]
+  mkdir -p "${R}"/etc/{yum.repos.d,pki/rpm-gpg,logrotate.d,pgbouncer} "${R}/var/log/pgbouncer" "${R}"/var/cache/dnf/{"redgres-postgresql-${1:-18}-0a1b",baseos-0a1b}
   touch "${R}"/etc/yum.repos.d/{redgres-postgresql,docker-ce,almalinux}.repo "${R}/etc/pki/rpm-gpg/redgres-pgdg.asc" "${R}/etc/logrotate.d/redgres-postgresql" "${R}/var/log/pgbouncer/x.log"
   echo 'auth_user = redgres_admin' >"${R}/etc/pgbouncer/pgbouncer.ini.rpmsave"
   echo pgbouncer >>"${R}/packages"
 }
 
-new_host alma-full
-full_stack_files 18
-manifest postgres_cluster=18/main postgres_packages=installed pgbouncer=1
-alma_cluster 18
-alma_files
-uninstall -y
-check 'AlmaLinux: the packages of Redgres go, and nothing that came with them' called '^dnf -y --setopt=clean_requirements_on_remove=False remove .*postgresql18-server'
-check 'AlmaLinux: apt removes nothing' not_called '^(apt-get .*(purge|remove)|pg_dropcluster|pg_ctlcluster)'
-check 'AlmaLinux: cluster, settings and PgBouncer are gone' gone /var/lib/pgsql /etc/postgresql /etc/pgbouncer /var/log/postgresql /var/log/pgbouncer /var/lib/redgres-install
-check 'AlmaLinux: so are the files that no package owns' gone /etc/yum.repos.d/redgres-postgresql.repo /etc/pki/rpm-gpg/redgres-pgdg.asc /etc/logrotate.d/redgres-postgresql
-check 'AlmaLinux: and what dnf kept of that repository' gone /var/cache/dnf/redgres-postgresql-18-0a1b
-check 'AlmaLinux: the other repositories stay' kept /etc/yum.repos.d/docker-ce.repo /etc/yum.repos.d/almalinux.repo /var/cache/dnf/baseos-0a1b
+for version in 19 18; do
+  new_host "alma-full-${version}"
+  full_stack_files "${version}"
+  manifest "postgres_cluster=${version}/main" postgres_packages=installed pgbouncer=1
+  alma_cluster "${version}"
+  alma_files "${version}"
+  uninstall -y
+  check "AlmaLinux: the packages of Redgres go, and nothing that came with them (${version})" called "^dnf -y --setopt=clean_requirements_on_remove=False remove .*postgresql${version}-server"
+  check "AlmaLinux: apt removes nothing (${version})" not_called '^(apt-get .*(purge|remove)|pg_dropcluster|pg_ctlcluster)'
+  check "AlmaLinux: cluster, settings and PgBouncer are gone (${version})" gone /var/lib/pgsql /etc/postgresql /etc/pgbouncer /var/log/postgresql /var/log/pgbouncer /var/lib/redgres-install
+  check "AlmaLinux: so are the files that no package owns (${version})" gone /etc/yum.repos.d/redgres-postgresql.repo /etc/pki/rpm-gpg/redgres-pgdg.asc /etc/logrotate.d/redgres-postgresql
+  check "AlmaLinux: and what dnf kept of that repository (${version})" gone "/var/cache/dnf/redgres-postgresql-${version}-0a1b"
+  check "AlmaLinux: the other repositories stay (${version})" kept /etc/yum.repos.d/docker-ce.repo /etc/yum.repos.d/almalinux.repo /var/cache/dnf/baseos-0a1b
+done
 
 new_host alma-with-foreign
 full_stack_files 18

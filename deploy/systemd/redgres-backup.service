@@ -1,7 +1,7 @@
 [Unit]
 Description=Back up PostgreSQL, Redis and Redgres state
 Documentation=https://github.com/SSujitX/redgres
-After=network-online.target postgresql.service postgresql-17.service postgresql-18.service docker.service
+After=network-online.target postgresql.service postgresql-17.service postgresql-18.service postgresql-19.service docker.service
 Wants=network-online.target
 # The path unit gives up for good when a start is refused. No Condition here either:
 # a start that is skipped leaves the request, and the path unit tries without end.

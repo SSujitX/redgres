@@ -6,8 +6,8 @@ OPS-001 / OPS-002 / OPS-003 / OPS-004 / OPS-005 / OPS-006 / OPS-007 Partial: `in
 bash deploy/tests/run.sh
 ./deploy/install.sh --help
 ./deploy/install.sh --non-interactive --dry-run \
-  --mode existing-postgres --expect-postgres-major 17 \
-  --redis-mode existing --expect-redis-series 8.2 \
+  --mode existing-postgres --expect-postgres-major 19 \
+  --redis-mode existing --expect-redis-series 8.12 \
   --pgbouncer-mode existing
 ./deploy/install.sh verify --non-interactive --dry-run --config /absolute/PATH
 ./deploy/install.sh update --non-interactive --dry-run --release /absolute/PATH

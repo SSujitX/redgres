@@ -81,10 +81,17 @@ t 'command output drops password lines in any letter case' '
   [[ "${out}" == "keep this" ]]'
 t 'a failed expert-tools compose is reported to an update, not fatal to it' '
   redgres_prepare_expert_tools_files() { :; }
-  redgres_docker() { return 1; }
+  redgres_docker() { return 1; }; redgres_free_mb() { printf 9000; }
   REDGRES_COMPOSE_RETRY_SLEEP=0
   redgres_ensure_expert_tools >/dev/null 2>&1 || survived=1
   [[ "${survived}" -eq 1 ]]'
+t 'an update loads no expert tools that do not fit, and says so at its end' '
+  redgres_docker() { return 1; }; redgres_free_mb() { printf 2099; }; redgres_prepare_expert_tools_files() { : >"${W}/written"; }
+  redgres_update_expert_tools "${W}/opt/releases/1.4.0" >"${W}/out" 2>&1; [[ ! -e "${W}/written" ]]
+  source <(sed -n "/^redgres_upgrade_notes() {/,/^}/p" "${REPO}/upgrade.sh"); redgres_upgrade_notes "${W}/out" >"${W}/notes"
+  [[ "$(<"${W}/notes")" == "pgAdmin and Redis Insight were not updated, because the new ones do not fit on the disk: /var/lib has 2099 MB free, and 2100 MB are needed. What runs now stays. Make room, then run the same command with --repair." ]] || { cat "${W}/notes"; exit 1; }
+  redgres_free_mb() { printf 2100; }; redgres_expert_tools_compose_up() { :; }
+  redgres_update_expert_tools "${W}/opt/releases/1.4.0" >"${W}/out"; [[ -e "${W}/written" && ! -s "${W}/out" ]]'
 
 # --- journal and resume ---
 t 'a first run records its selections and is not a resume' '
@@ -111,6 +118,13 @@ t 'an unregistered data directory counts as a foreign cluster' '
   mkdir -p "${W}/pg/var/lib/postgresql/16/old"; : >"${W}/pg/var/lib/postgresql/16/old/PG_VERSION"
   redgres_journal_begin
   fails redgres_refuse_foreign_postgres; said "16/old"'
+t 'the data folder of every version to choose is refused before the question' '
+  redgres_pg_lsclusters() { :; }; redgres_journal_begin; postgres_version=; redgres_refuse_foreign_postgres
+  for version in 19 18 17; do
+    mkdir -p "${W}/pg/var/lib/postgresql/${version}/main"
+    fails redgres_refuse_foreign_postgres; said "postgresql/${version}/main already exists"
+    rm -r "${W}/pg/var/lib/postgresql/${version}"
+  done'
 t 'an existing 18/main without journal evidence is refused, even on resume' '
   redgres_pg_lsclusters() { echo "18 main 5432 online postgres /x /y"; }
   redgres_journal_begin; redgres_journal_start; redgres_journal_begin
@@ -177,12 +191,25 @@ t 'lists of packages that cannot be loaded stop it before the first change' '
   fails redgres_live_install; said "apt-get update failed, so nothing can be installed"
   [[ ! -e "${W}/state" ]]; ! grep -q "continue where it stopped" "${W}/fails.out"'
 t 'a server that is too small is refused with the numbers' '
-  eval "$(declare -f redgres_refuse_small_server | sed "s#/usr/bin/df#fake_df#; s#/proc/meminfo#${W}/meminfo#")"
+  eval "$(declare -f redgres_refuse_small_server | sed "s#/proc/meminfo#${W}/meminfo#")"
+  eval "$(declare -f redgres_free_mb | sed "s#/usr/bin/df#fake_df#")"
   fake_df() { printf "%s\n" "Filesystem 1048576-blocks Used Available Capacity Mounted" "/dev/vda1 25000 1000 ${FREE} 5% /"; }
+  redgres_docker() { return 1; }
   echo "MemTotal: 2000000 kB" >"${W}/meminfo"
-  FREE=20000; redgres_refuse_small_server
-  FREE=900; fails redgres_refuse_small_server; said "/usr has 900 MB free"; said "Nothing was changed"
+  FREE=4000; redgres_refuse_small_server
+  FREE=3999; fails redgres_refuse_small_server; said "/usr has 3999 MB free, and Redgres needs 4 GB"; said "Nothing was changed"
   FREE=20000; echo "MemTotal: 480000 kB" >"${W}/meminfo"; fails redgres_refuse_small_server; said "468 MB of memory"'
+t 'a disk that Docker has for itself needs room for the images' '
+  redgres_docker() { [[ "$1" == info ]] && echo "/srv/docker [[driver-type overlay2]]"; }
+  redgres_free_mb() { if [[ "$1" == /srv/docker ]]; then printf "${FREE}"; else printf 4000; fi; }
+  FREE=2340; redgres_refuse_small_server
+  FREE=2339; fails redgres_refuse_small_server
+  said "The disk is too full for the images of Docker: /srv/docker has 2339 MB free, and 2340 MB are needed. Nothing was changed"'
+t 'who passes the first look has room for every image, after 1600 MB of packages and updates' '
+  redgres_docker() { return 1; }; redgres_free_mb() { printf "$((REDGRES_MIN_DISK_MB - 1600))"; }
+  for series in 8.12 8.8 8.2; do
+    redgres_images_fit "$(redgres_redis_image_pin "${series}")" "$(redgres_redisinsight_image_pin)" "$(redgres_pgadmin_image_pin)"
+  done'
 t 'a refused host is not journaled and gets no resume command' '
   redgres_require_root() { :; }; redgres_assert_fresh_vault_env_path() { :; }; redgres_require_amd64() { :; }; redgres_read_os() { :; }
   redgres_name_release() { :; }; redgres_pg_lsclusters() { echo "17 main 5432 online"; }
@@ -453,7 +480,8 @@ t 'AlmaLinux gets the packages of the PostgreSQL project and of Docker' "${docke
   ( redgres_live_install ) >"${W}/out"
   [[ "$(grep -v "^dnf" "${W}/log" | tr "\n" ";")" == "install python3;pgdg;install postgresql18;install postgresql18-contrib;install postgresql18-server;docker;install iptables-nft;install docker-ce;install docker-ce-cli;install containerd.io;docker;install docker-compose-plugin;install pgbouncer;" ]]
   [[ "$(redgres_manifest_get postgres_packages)" == installed && "$(redgres_manifest_get docker_engine)" == installed ]]
-  if grep apt "${W}/log"; then exit 1; fi'
+  if grep apt "${W}/log"; then exit 1; fi
+  [[ "$(redgres_postgres_packages 19 | tr "\n" " ")" == "postgresql19-server postgresql19-contrib postgresql19 " ]]'
 t 'an update brings the extensions of PostgreSQL to AlmaLinux, in the version of the server' "${alma}"'
   printf "postgres_cluster=18/main\npgbouncer=1\n" >"${W}/etc/tls-targets"
   mkdir "${W}/state"; echo "package bash" >"${W}/state/before"; INSTALLED=" postgresql18-server "
@@ -481,6 +509,8 @@ t 'a repository of AlmaLinux is written only with the right key, and packages ar
     if grep "^baseurl=" "${W}/yum/${file}.repo" | grep -v "=https://"; then exit 1; fi
   done
   grep -Fq "yum/18/redhat/rhel-\$releasever-\$basearch" "${W}/yum/redgres-postgresql.repo"
+  rm "${W}/yum/redgres-postgresql.repo"; postgres_version=19 redgres_rhel_enable_pgdg
+  grep -Fq "yum/19/redhat/rhel-\$releasever-\$basearch" "${W}/yum/redgres-postgresql.repo"
   rm -r "${W}/yum"; mkdir "${W}/yum"; : >"${W}/log"; : >"${W}/wrong-key"; REDGRES_OS_VERSION_ID=10.3
   fails redgres_rhel_enable_pgdg; fails redgres_rhel_enable_docker
   [[ -z "$(ls -A "${W}/yum")" ]]

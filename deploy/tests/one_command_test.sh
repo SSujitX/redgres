@@ -662,16 +662,23 @@ check '--help needs no root and does nothing' all '[[ "${rc}" -eq 0 ]]' unchange
 for option in --version --yes --postgres --redis --pgbouncer --terminal --system-update --verbose --app-only --force; do
   check "--help names ${option}" printed "${option}"
 done
+check '--help names the versions of a new server, the newest first' all 'printed "--postgres 19|18|17 "' 'printed "--redis 8.12|8.2 "' 'not_printed 8.8'
 check '--help fits into 80 columns' test "$(grep -v 'curl -fsSL' "${R}/out" | wc -L)" -le 80
 new_server unknown-option
 install --yes --postgress 18
 check 'an unknown option stops before anything, and names --help' all '[[ "${rc}" -eq 1 ]]' unchanged 'printed "does not know --postgress"' 'printed "-- --help"' '[[ ! -s "${R}/calls" ]]'
-for words in '--postgres 16' '--postgres' '--redis 7' '--pgbouncer fresh' '--terminal on' '--system-update later' '--version 1.4' '--version' 'v=../../x' 'v=1.4.0;id' '--app-only --postgres 18'; do
+for words in '--postgres 16' '--postgres 20' '--postgres' '--redis 7' '--redis 8.10' '--redis 8.1' '--redis' '--pgbouncer fresh' '--terminal on' '--system-update later' '--version 1.4' '--version' 'v=../../x' 'v=1.4.0;id' '--app-only --postgres 18'; do
   new_server "option-${words//[^a-z0-9]/-}"
   # shellcheck disable=SC2086
   install --yes ${words}
   check "'${words}' stops before anything" all '[[ "${rc}" -eq 1 ]]' unchanged not_started '[[ ! -s "${R}/calls" ]]'
 done
+
+new_server option-words
+install --yes --postgres 16
+check 'every version that it takes is named' printed '--postgres takes 19, 18 or 17.'
+install --yes --redis 8.1
+check 'and of Redis the ones to choose from' printed '--redis takes 8.12 or 8.2.'
 
 # --- what is refused before the first change ---
 new_server no-root
@@ -796,6 +803,12 @@ check 'every option reaches the installer' started_with \
 check 'and is in the command that continues' test "$(cat "${R}/started/again")" == \
   "curl -fsSL ${raw}/install.sh | sudo REDGRES_BOOTSTRAP_ALLOW_FROM=203.0.113.7 bash -s -- --yes --version 1.4.0 --postgres 17 --redis 8.8 --pgbouncer no --terminal yes --system-update no --verbose"
 check 'a named version needs no list' test -z "$(grep api.github.com "${R}/calls")"
+for words in '--postgres 19' '--postgres 18' '--redis 8.12' '--redis 8.2' '--redis 8.8'; do
+  new_server "versions-${words//[^a-z0-9]/-}"
+  # shellcheck disable=SC2086
+  install --yes ${words}
+  check "'${words}' reaches the installer" started_with "--yes ${words/ /-version } --release-tarball WORK/redgres_1.4.1_linux_amd64.tar.gz"
+done
 new_server fails
 echo 7 >"${R}/installer-ends"
 install --yes

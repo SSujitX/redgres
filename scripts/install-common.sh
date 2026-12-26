@@ -77,8 +77,8 @@ redgres_day() {
 redgres_shared_usage() {
   cat <<'EOF'
   --yes, -y                 take the recommended answers, ask nothing
-  --postgres 17|18          the version of PostgreSQL
-  --redis 8.2|8.8           the version of Redis
+  --postgres 19|18|17       the version of PostgreSQL
+  --redis 8.12|8.2          the version of Redis
   --pgbouncer yes|no        many programs share a few connections
   --terminal yes|no         a root shell in the console
   --system-update yes|no    first install the waiting updates of the system
@@ -97,7 +97,9 @@ redgres_take() {
       return 0
     fi
   done
-  die "$2 takes ${4} or ${5}." 'Nothing was changed.'
+  printf -v allowed ', %s' "${@:4}"
+  allowed="${allowed#, }"
+  die "$2 takes ${allowed%, *} or ${allowed##*, }." 'Nothing was changed.'
 }
 
 # Sets one variable for each option. WANTED is what --version or --commit names.
@@ -109,8 +111,9 @@ redgres_options() {
     [[ "$1" != --?*=* ]] || set -- "${1%%=*}" "${1#*=}" "${@:2}"
     taken=2
     case "$1" in
-      --postgres) redgres_take POSTGRES "$1" "${2:-}" 17 18 ;;
-      --redis) redgres_take REDIS "$1" "${2:-}" 8.2 8.8 ;;
+      --postgres) redgres_take POSTGRES "$1" "${2:-}" 19 18 17 ;;
+      # 8.8 still works, for whoever names it. The installer says what speaks against it.
+      --redis) if [[ "${2:-}" == 8.8 ]]; then REDIS=8.8; else redgres_take REDIS "$1" "${2:-}" 8.12 8.2; fi ;;
       --pgbouncer) redgres_take PGBOUNCER "$1" "${2:-}" yes no ;;
       --terminal) redgres_take TERMINAL "$1" "${2:-}" yes no ;;
       --system-update) redgres_take SYSTEM_UPDATE "$1" "${2:-}" yes no ;;

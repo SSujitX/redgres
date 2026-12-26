@@ -9,14 +9,15 @@ set -euo pipefail
 
 is_pg_major() {
   case "$1" in
-    17|18) return 0 ;;
+    17|18|19) return 0 ;;
     *) return 1 ;;
   esac
 }
 
+# 8.8 is for servers that have it and for whoever names it. No question offers it.
 is_redis_series() {
   case "$1" in
-    8.2|8.8) return 0 ;;
+    8.2|8.8|8.12) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -94,14 +95,35 @@ redgres_assume_fresh() {
 }
 
 redgres_recommended_answers() {
-  [[ "${mode}" != fresh-postgres ]] || postgres_version="${postgres_version:-18}"
-  [[ "${redis_mode}" != fresh ]] || redis_version="${redis_version:-8.2}"
+  [[ "${mode}" != fresh-postgres ]] || postgres_version="${postgres_version:-19}"
+  [[ "${redis_mode}" != fresh ]] || redis_version="${redis_version:-8.12}"
   pgbouncer_mode="${pgbouncer_mode:-fresh}"
   terminal_choice="${terminal_choice:-no}"
   # A run that names every choice keeps its hands off the rest of the system.
   if [[ -z "${system_update:-}" ]]; then
     system_update=no
     [[ "${assume_yes:-0}" -ne 1 || "${REDGRES_INSTALL_RESUME:-0}" -eq 1 ]] || system_update=yes
+  fi
+}
+
+# Prints what speaks against the Redis that an option names, or nothing. A run that goes
+# on cannot choose again.
+redgres_redis_warning() {
+  [[ "${redis_mode} ${redis_version} ${REDGRES_INSTALL_RESUME:-0}" != 'fresh 8.8 0' ]] ||
+    printf 'The makers of Redis end 8.8 on 29 January 2027. The better choice is 8.12 or 8.2.'
+}
+
+# Below the title, before the first question.
+redgres_show_redis_warning() {
+  local text
+  text="$(redgres_redis_warning)"
+  [[ -n "${text}" ]] || return 0
+  redgres_to_log "${text}"
+  if [[ "${UI_OPEN}" -eq 1 ]]; then
+    redgres_paragraph "${text}"
+    printf '\n' >&"${UI_OUT}"
+  else
+    printf '\n  %s\n' "${text}"
   fi
 }
 
@@ -121,10 +143,11 @@ redgres_ask_selection() {
   local waiting note
   REDGRES_ASKED=0
   if [[ "${mode}" == fresh-postgres ]]; then
-    redgres_choose postgres_version PostgreSQL 18 '18|18|recommended, the newest' '17|17|the one before it'
+    redgres_choose postgres_version PostgreSQL 19 '19|19|recommended, the newest' '18|18|the one before it' \
+      '17|17|with fixes until 2029'
   fi
   if [[ "${redis_mode}" == fresh ]]; then
-    redgres_choose redis_version Redis 8.2 '8.2|8.2|recommended, with long support' '8.8|8.8|the newest'
+    redgres_choose redis_version Redis 8.12 '8.12|8.12|recommended, the newest' '8.2|8.2|with long support, until 2030'
   fi
   redgres_choose pgbouncer_mode PgBouncer fresh 'fresh|Yes|recommended, shares connections among many clients' \
     'disabled|No|clients connect to PostgreSQL directly'

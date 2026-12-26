@@ -6,6 +6,7 @@
 #   PRETEND_FAIL   the step whose command fails, once
 #   PRETEND_OLD    1 for a release that does not know setup-link
 #   PRETEND_NEWS   how many updates wait: some (default) or none
+#   PRETEND_FREE   how many MB of the disk are free
 # shellcheck disable=SC2034,SC2154
 
 pretend() { # TEXT [PERMILLE NOTE]
@@ -46,6 +47,9 @@ done
 redgres_refuse_small_server() {
   [[ "${PRETEND_FAIL:-}" != look ]] || redgres_die 'The disk is too full: /var/lib has 900 MB free, and Redgres needs 4 GB. Nothing was changed'
 }
+
+redgres_free_mb() { printf '%s' "${PRETEND_FREE:-50000}"; }
+redgres_docker() { return 1; }
 
 # The real functions for apt-get, with a program that writes what the real one wrote.
 REDGRES_APT_GET="${PRETEND}/apt-get"

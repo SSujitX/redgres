@@ -7,7 +7,13 @@ set -uo pipefail
 cd /root/vm || exit 1
 # shellcheck disable=SC1091
 . /etc/os-release
-pg=18
+# The oldest system of each kind begins with the versions of before, and the new server that
+# gets its backup has the newest. So both are installed for real, and the way between them.
+[[ "${1:-}" != move ]] || touch newest
+pg=19 redis=8.12
+case "${ID}-${VERSION_ID}" in
+  ubuntu-22.04 | debian-12 | almalinux-9.*) [[ -e newest ]] || pg=18 redis=8.2 ;;
+esac
 if [[ "${ID}" == almalinux ]]; then
   pg_unit="postgresql-${pg}" pg_boot="postgresql-${pg}" firewall=firewalld
 else
@@ -99,7 +105,7 @@ install_it() {
   # On a terminal, because the installer shows the link for the account only there. A release
   # from before the link has its password there.
   script -qec "cd /root/redgres && ./deploy/install.sh --non-interactive --mode fresh-postgres --postgres-version ${pg} \
-    --redis-mode fresh --redis-version 8.2 --pgbouncer-mode fresh --release-tarball $(release "$1")" typescript >/dev/null </dev/null
+    --redis-mode fresh --redis-version ${redis} --pgbouncer-mode fresh --release-tarball $(release "$1")" typescript >/dev/null </dev/null
   local rc=$?
   tr -d '\r' <typescript | sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g' >install.log
   (umask 077 && sed -n 's/^  Password  *\([^ ]*\)$/\1/p' install.log | head -n 1 >owner.pass)
@@ -115,6 +121,12 @@ install_it() {
   [[ -s owner.pass ]] || sed -n 's/^  http:.*\/setup#//p' install.log | ./console.py account || return 1
   /opt/redgres/current/redgres terminal on --password-stdin <owner.pass >last.log 2>&1
   is 'turn on the terminal' 0 "$?"
+}
+
+# Nothing but an owner moves the databases to another version.
+versions() {
+  is "PostgreSQL ${pg} and Redis ${redis} run" "${pg} ${redis}" \
+    "$(runuser -u postgres -- psql -XAtc 'show server_version' 2>/dev/null | cut -d. -f1) $(docker exec redgres-redis redis-server --version | sed -E 's/.* v=([0-9]+\.[0-9]+).*/\1/')"
 }
 
 # The state that a finished installation promises, also after a restart.
@@ -137,6 +149,7 @@ host() {
     [[ "$(systemctl is-active "${unit}")" == "${found}" ]] || bad+="${unit} $(systemctl is-active "${unit}"), "
   done
   is 'every unit is active' '' "${bad}"
+  versions
   is 'the firewall is on' on "$(firewall_is_on)"
   is 'they start with the system' enabled "$(systemctl is-enabled redgres docker "${pg_boot}" pgbouncer "${firewall}" 2>&1 | sort -u)"
   is 'no failed unit' '' "$(systemctl --failed --no-legend --plain | awk '{ print $1 }')"
@@ -185,11 +198,13 @@ selinux() {
 update() {
   try "update to $1" bash -c "cd /root/redgres && ./deploy/install.sh update --non-interactive --release '$(release "$1")'"
   is 'the new version runs' "$1" "$(basename "$(readlink /opt/redgres/current)")"
+  versions
 }
 
 rollback() {
   try "back to $1" "$(readlink -f /opt/redgres/current)/installer/install.sh" rollback --non-interactive --to "$1"
   is 'the old version runs' "$1" "$(basename "$(readlink /opt/redgres/current)")"
+  versions
 }
 
 # The whole uninstall as the guide has it, then a look for anything that is left.

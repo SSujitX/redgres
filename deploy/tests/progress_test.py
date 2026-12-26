@@ -171,11 +171,13 @@ def questions_progress_and_end(server):
     # The long path of the program here breaks two lines, which are whole on a server with its 24.
     screen = server.start(rows=26)
     screen.wait("Looking at this server")
-    screen.wait("the one before it")
-    lines_with(screen, "Redgres 1.4.0", "Ubuntu 24.04", "› 18   recommended, the newest", "  17   the one before it")
+    screen.wait("with fixes until 2029")
+    lines_with(screen, "Redgres 1.4.0", "Ubuntu 24.04", "› 19   recommended, the newest", "  18   the one before it", "  17   with fixes")
     assert "Looking at" not in screen.text()
     screen.type(DOWN + ENTER)
-    screen.wait("  Redis\n")
+    screen.wait("with long support, until 2030")
+    lines_with(screen, "› 8.12   recommended, the newest\n", "\n    8.2    with long support, until 2030")
+    assert "8.8" not in screen.text(), screen.text()
     screen.type(DOWN + UP + ENTER)
     screen.wait("clients connect to PostgreSQL directly")
     server.save(screen, "questions")
@@ -189,9 +191,9 @@ def questions_progress_and_end(server):
     screen.type(ENTER)
     screen.wait("installing")
     screen.wait("System updated")
-    screen.wait("Redis 8.2       downloading 38 of 53 MB")
+    screen.wait("Redis 8.12      downloading 38 of 53 MB")
     server.save(screen, "running")
-    lines_with(screen, "  PostgreSQL        17\n", "  Redis             8.2\n", "✓ System updated", "    Console\n", "%")
+    lines_with(screen, "  PostgreSQL        18\n", "  Redis             8.12\n", "✓ System updated", "    Console\n", "%")
     assert "Ready" not in screen.text()
     status = screen.finish()
     server.save(screen, "end")
@@ -202,11 +204,12 @@ def questions_progress_and_end(server):
     assert len(screen.text().split("\n")) <= 26 and not screen.scrolled, "more than one screen"
     assert "100%" in screen.raw
     journal = server.journal()
-    assert journal["state"] == "complete" and journal["postgres_version"] == "17", journal
+    assert journal["state"] == "complete" and journal["postgres_version"] == "18" and journal["redis_version"] == "8.12", journal
     assert (journal["terminal"], journal["system_update"], journal["release"]) == ("no", "yes", "1.4.0"), journal
-    assert (server.box / "cleaned").exists(), "the package files were kept"
+    # Once before the images, which need the room, and once at the end.
+    assert (server.box / "cleaned").read_text() == "clean\nclean\n", "the package files were kept"
     log = server.log.read_text()
-    for wanted in ("== PostgreSQL 17", "what apt-get says", "PgBouncer      1.0  127.0.0.1:6432", "is ready after"):
+    for wanted in ("== PostgreSQL 18", "what apt-get says", "PgBouncer      1.0  127.0.0.1:6432", "is ready after"):
         assert wanted in log, f"{wanted!r} is not in the log:\n{log}"
     assert "upgrade --with-new-pkgs -y" in (server.box / "apt.log").read_text()
     server.check(screen)
@@ -254,7 +257,7 @@ def another_size_while_it_runs(server):
     screen.resize(50, 24)
     screen.wait("38 of 53")
     lines = screen.text().split("\n")
-    assert sum("Redis 8.2" in line for line in lines) == 1, screen.text()
+    assert sum("Redis 8.12" in line for line in lines) == 1, screen.text()
     assert max(map(len, lines)) <= 50 and "Redgres 1.4.0" in lines[1], screen.text()
     assert screen.finish() == 0
     server.check(screen)
@@ -292,7 +295,7 @@ def the_command_of_the_script_that_started_it(server):
     screen = server.start("--yes", PRETEND_FAIL="redis", REDGRES_INSTALL_AGAIN="curl -fsSL https://example.org/install.sh | sudo bash")
     assert screen.finish() == 1
     server.save(screen, "failure-docker")
-    lines_with(screen, "✗ Redis 8.2", "\n  curl -fsSL https://example.org/install.sh | sudo bash\n")
+    lines_with(screen, "✗ Redis 8.12", "\n  curl -fsSL https://example.org/install.sh | sudo bash\n")
     # Of a long message the end is there, because that is the cause, and in four rows at most.
     shown = screen.text().split("failed.\n\n")[1].split("\n\n")[0].split("\n")
     assert "lookup registry-1.docker.io: no such host" in " ".join(row.strip() for row in shown), screen.text()
@@ -322,7 +325,7 @@ def started_as_the_root_script_does(server):
     screen.wait("38 of 53")
     screen.type(CTRL_C)
     status = screen.finish()
-    lines_with(screen, "✗ Redis 8.2", "Stopped with Ctrl+C.", "\n  curl -fsSL https://example.org/install.sh | sudo bash\n")
+    lines_with(screen, "✗ Redis 8.12", "Stopped with Ctrl+C.", "\n  curl -fsSL https://example.org/install.sh | sudo bash\n")
     assert status == 130, status
     again = server.start(starter=starter)
     # The whole installation lies before it, which takes a while on a busy computer.
@@ -356,7 +359,7 @@ def ctrl_c_and_going_on(server):
     screen.type(CTRL_C)
     assert screen.finish() == 130
     server.save(screen, "ctrl-c")
-    lines_with(screen, "✗ Redis 8.2", "Stopped with Ctrl+C.", "This command goes on from here:")
+    lines_with(screen, "✗ Redis 8.12", "Stopped with Ctrl+C.", "This command goes on from here:")
     server.env["PRETEND_NAP"] = "0.05"
     again = server.start()
     assert again.finish() == 0, again.text()
@@ -369,7 +372,7 @@ def ctrl_c_at_a_question(server):
     screen = server.start()
     screen.wait("  PostgreSQL\n")
     screen.type(ENTER)
-    screen.wait("8.8   the newest")
+    screen.wait("with long support")
     screen.type(CTRL_C)
     assert screen.finish() == 130
     assert not server.journal() and "goes on from here" not in screen.text(), screen.text()
@@ -434,13 +437,48 @@ def a_server_that_will_not_do(server):
 
 
 @case
+def no_room_for_the_images(server):
+    """An installation that finds the disk full stops before the first download, says what both need, and goes on when there is room."""
+    screen = server.start("--yes", PRETEND_FREE="2099")
+    assert screen.finish() == 1
+    server.save(screen, "no-room")
+    lines_with(screen, "✓ Redis 8.12", "✗ Database tools", "The disk is too full for Redis Insight and pgAdmin:\n  /var/lib has 2099 MB free, and 2100 MB are needed. Make\n  room first.\n",
+               "This command goes on from here:")
+    assert server.journal()["stage"] == "tools"
+    again = server.start("--yes", PRETEND_FREE="2100")
+    assert again.finish() == 0, again.text()
+    server.check(screen, again)
+
+
+@case
 def nothing_to_update(server):
     screen = server.start("--postgres-version", "18", "--redis-version", "8.8", "--pgbouncer-mode", "disabled",
                           "--terminal", "no", PRETEND_NEWS="none")
     # Every question has its answer, so there is none to start, either.
     assert screen.finish() == 0, screen.text()
+    assert server.journal()["redis_version"] == "8.8"
     assert "Ready" not in screen.raw and "PgBouncer" not in screen.raw and "System upd" not in screen.raw
     server.check(screen)
+
+
+@case
+def redis_that_its_makers_end(server):
+    """8.8 is no choice any more. Who names it hears why, and the installation can go on with it."""
+    said = "The makers of Redis end 8.8 on 29 January 2027. The better\n  choice is 8.12 or 8.2.\n"
+    screen = server.start("--redis-version", "8.8", PRETEND_FAIL="tools")
+    screen.wait("  PostgreSQL\n")
+    server.save(screen, "redis-8.8")
+    lines_with(screen, f"\n\n  {said}\n  PostgreSQL\n")
+    for question in ("PostgreSQL", "PgBouncer", "Terminal", "System updates", "Ready"):
+        screen.wait(f"  {question}\n  ")
+        screen.type(ENTER)
+    assert screen.finish() == 1
+    lines_with(screen, "✓ Redis 8.8")
+    assert server.log.read_text().count("29 January 2027") == 1
+    again = server.start("--yes")
+    assert again.finish() == 0, again.text()
+    assert server.journal()["redis_version"] == "8.8" and "29 January" not in again.raw, again.text()
+    server.check(screen, again)
 
 
 @case
@@ -469,7 +507,7 @@ def without_a_terminal(server):
     assert run.returncode == 0, run.stdout + run.stderr
     assert "setup#" not in run.stdout + run.stderr and "\x1b" not in run.stdout, run.stdout
     assert "This command shows the link that creates your account:" in run.stdout and "redgres setup-link" in run.stdout, run.stdout
-    assert "[3/8] Redis 8.2" in run.stdout, run.stdout
+    assert "[3/8] Redis 8.12" in run.stdout and "[4/8] PostgreSQL 19" in run.stdout, run.stdout
     server.check()
     run = subprocess.run(["setsid", "-w", "/bin/bash", "-p", server.script], stdin=subprocess.DEVNULL, capture_output=True, text=True,
                          env={name: value for name, value in {**os.environ, **server.env, "REDGRES_INSTALL_STATE_DIR": str(server.dir / "other")}.items()
