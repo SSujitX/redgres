@@ -106,7 +106,7 @@ func TestARejectedDumpIsHandedOverAndProvesNothing(t *testing.T) {
 func TestRetentionKeepsTheLastGoodDumpOfAFailingDatabase(t *testing.T) {
 	src := &fakeSource{others: []string{"mine"}}
 	r := testRunner(t, src)
-	r.keep, r.offHost = 2, copyNothing
+	r.keep, r.offHost = days(2), copyNothing
 	good := mustRun(t, r)
 	fails := func() {
 		t.Helper()
@@ -143,7 +143,7 @@ func TestRetentionKeepsTheLastGoodDumpOfAFailingDatabase(t *testing.T) {
 func TestRetentionKeepsTheOnlyDumpOfADatabase(t *testing.T) {
 	src := &fakeSource{others: []string{"mine"}, broken: []string{"mine"}}
 	r := testRunner(t, src)
-	r.keep = 1
+	r.keep = days(1)
 	if err := r.run(context.Background()); err == nil {
 		t.Fatal("run succeeded")
 	}

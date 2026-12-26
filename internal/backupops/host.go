@@ -40,17 +40,28 @@ func Run(ctx context.Context, settings func() (config.Config, error), version st
 	if err != nil {
 		return err
 	}
+	logf := func(format string, args ...any) { fmt.Fprintf(out, format+"\n", args...) }
 	j := &backupJob{
 		console: app, requestFile: backupwork.BackupRequestFile, stopFile: backupwork.StopFile, runFile: backupwork.BackupRunFile,
-		privateDir: backupwork.PrivateDir, timerStamp: timerStamp, dailyWait: dailyWait, ownerWait: ownerWait, stuckWait: stuckWait,
-		logf: func(format string, args ...any) { fmt.Fprintf(out, format+"\n", args...) },
+		privateDir: backupwork.PrivateDir, schedule: installedSchedule(app, logf), dailyWait: dailyWait, ownerWait: ownerWait, stuckWait: stuckWait,
+		logf: logf,
 	}
 	j.load = func() (*runner, error) {
 		cfg, err := settings()
 		if err != nil {
 			return nil, err
 		}
-		return newRunner(cfg, app, version, out)
+		r, err := newRunner(cfg, app, version, out)
+		if err != nil {
+			return nil, err
+		}
+		r.keep = func() int {
+			if days := j.schedule.chosen().KeepDays; days > 0 {
+				return days
+			}
+			return cfg.BackupKeep
+		}
+		return r, nil
 	}
 	if err := sweepFiles(time.Now()); err != nil {
 		j.logf("the unlocked files of a restore stay: %v", err)
@@ -67,7 +78,7 @@ func newRunner(cfg config.Config, app *account, version string, out io.Writer) (
 		return nil, errors.New("cannot locate the redgres executable")
 	}
 	r := &runner{
-		catalogDir: cfg.BackupCatalogDir, keep: cfg.BackupKeep, restoreTest: cfg.BackupRestoreTest,
+		catalogDir: cfg.BackupCatalogDir, keep: func() int { return cfg.BackupKeep }, restoreTest: cfg.BackupRestoreTest,
 		version: version, owner: app, scratchRoot: scratchRoot, deletedFile: backupwork.DeletedFile, free: diskFree, out: out,
 	}
 	if command := cfg.BackupOffHostCommand; command != "" {

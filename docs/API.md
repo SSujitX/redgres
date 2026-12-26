@@ -45,7 +45,7 @@ Core error codes: `unauthorized`, `forbidden`, `csrf_invalid`, `rate_limited`, `
 | GET | `/api/v1/session` | Return owner identity, rotated CSRF, enabled capabilities/tool links |
 | GET | `/api/v1/healthz` | Liveness/state DB health, no auth secrets |
 | GET | `/api/v1/status` | Authenticated component status |
-| GET | `/api/v1/backup` | Last backup run, last backup, last restore test and off-host copy (`platform.read`) |
+| GET | `/api/v1/backup` | Last backup run, last backup, last restore test, off-host copy, and whether a backup is overdue (`platform.read`) |
 | GET | `/api/v1/search?q=&limit=` | Authenticated bounded search over manageable resource metadata/navigation; no secrets or destructive execution |
 | GET | `/api/v1/audit?cursor=&limit=` | Paginated redacted audit history |
 | GET | `/api/v1/operations/{id}` | Long-operation state/result summary (`platform.read`; ADR-010; no CSRF) |
@@ -278,7 +278,7 @@ The cursor is exclusive: a page returns events strictly older than it. A well-fo
 
 **GET `/api/v1/backup`** requires a session cookie and the `platform.read` capability, and does not require CSRF. It is read-only; what the owner does with backups is under Backup and restore page. There are no query parameters. `Cache-Control: no-store`. Other methods are `405` `method_not_allowed`.
 
-The answer comes from the status file that `redgres backup run` writes. It names the databases that have no good backup. It never contains a path, command, set ID, credential, or tool output. Success `200`:
+The answer comes from the status file that `redgres backup run` writes, and `overdue` from the backups that are there and the schedule that the owner chose. It names the databases that have no good backup. It never contains a path, command, set ID, credential, or tool output. Success `200`:
 
 ```json
 {
@@ -287,6 +287,7 @@ The answer comes from the status file that `redgres backup run` writes. It names
   "last_backup": {"completed_at": "2026-12-22T02:35:12.1Z", "database_count": 3, "size_bytes": 10485760, "failed_databases": []},
   "last_restore_test": {"completed_at": "2026-12-22T02:40:44.9Z", "outcome": "succeeded"},
   "off_host": {"configured": true, "completed": true, "copied_at": "2026-12-22T02:41:07.4Z"},
+  "overdue": false,
   "request_id": "<32 lowercase hex>"
 }
 ```
@@ -295,8 +296,8 @@ Every key is always present. Times are RFC 3339 UTC with optional fractional sec
 
 | Field | Meaning |
 |---|---|
-| `configured` | `REDGRES_BACKUP_CATALOG` is set. When `false`, every object below is `null` and all three `off_host` fields are `false`, `false`, `null`. |
-| `last_run` | `null` until the first run starts. The most recent daily run, successful or not, or a later one that the console asked for and that succeeded. |
+| `configured` | `REDGRES_BACKUP_CATALOG` is set. When `false`, every object below is `null`, the three `off_host` fields are `false`, `false`, `null`, and `overdue` is `false`. |
+| `last_run` | `null` until the first run starts. The most recent automatic run, successful or not, or a later one that the console asked for and that succeeded. |
 | `last_run.outcome` | `running`, `succeeded`, or `failed`. |
 | `last_run.finished_at` | `null` while `running`, and for a run that was cut off (`interrupted`). |
 | `last_run.failure_code` | One of the codes below when `outcome` is `failed`, otherwise `null`. |
@@ -305,6 +306,7 @@ Every key is always present. Times are RFC 3339 UTC with optional fractional sec
 | `last_restore_test` | `null` until a restore test has finished. `outcome` is `succeeded` or `failed`; one database that did not restore makes it `failed`, although the others passed. When the test is turned off or a run is cancelled, this keeps the older result, so compare `completed_at` with `last_backup.completed_at`: an earlier time means the newest backup has not been tested. |
 | `off_host.configured` | `REDGRES_BACKUP_OFFHOST_COMMAND` is set. |
 | `off_host.completed`, `off_host.copied_at` | Describe `last_backup`. `true` and a time only after the owner's command exited 0 for that set; otherwise `false` and `null`. |
+| `overdue` | A moment of the schedule is 12 hours or more ago, and there is no backup since then. With a backup every day at 02:30 that is a backup older than 36 hours. Always `false` while automatic backups are off or stopped on the server. While a backup is made or tested it stays `true`, until that one is complete. |
 
 | `reason` | Meaning |
 |---|---|
@@ -327,20 +329,21 @@ Every key is always present. Times are RFC 3339 UTC with optional fractional sec
 | `off_host_failed` | The set is good locally, but the off-host command failed or was refused |
 | `retention_failed` | The backup succeeded, but old sets could not be removed |
 | `cancelled` | The run was stopped |
-| `timed_out` | A step took longer than its limit, or the daily run waited too long for a restore |
+| `timed_out` | A step took longer than its limit, or an automatic run waited too long for a restore |
 | `interrupted` | The run never finished, for example after a power loss |
 
 An unreadable or invalid status file is `503` `dependency_unavailable`, copy **Backup status is unavailable**.
 
 ### Backup and restore page ([ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md))
 
-Everything here is for the signed-in owner only; an API key gets `403` `console_only`. `GET /api/v1/backup` above stays what keys can read.
+Everything here is for the signed-in owner only; an API key gets `403` `console_only`. `GET /api/v1/backup` above stays what keys can read. Of the schedule it says only whether a backup is overdue.
 
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/api/v1/backups` | All that the page shows. `?live=1` from an open page |
 | POST | `/api/v1/backups/run` | Back up now (CSRF, no password) |
 | POST | `/api/v1/backups/stop` | End the backup or the restore under way (CSRF, no password) |
+| PUT | `/api/v1/backups/schedule` | When automatic backups run, and for how many days they are kept (CSRF, owner password) |
 | POST | `/api/v1/backups/restore` | Restore a database or Redis (CSRF, owner password) |
 | POST | `/api/v1/backups/kept/{id}/exchange` | The kept one and the present one change places (the same) |
 | POST | `/api/v1/backups/kept/{id}/delete` | Delete a kept one (the same, and its name) |
@@ -358,6 +361,11 @@ Everything here is for the signed-in owner only; an API key gets `403` `console_
 {
   "available": true, "problem": "",
   "keep_days": 7,
+  "schedule": {
+    "enabled": true, "days": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], "time": "02:30",
+    "zone": "UTC", "offset_minutes": 0, "next_at": "2026-12-26T02:30:00Z", "stopped": false
+  },
+  "overdue": false,
   "backup": {
     "id": "…", "by": "owner", "running": true, "waiting": false, "step": "databases", "done": 3, "total": 12,
     "started_at": "2026-12-25T14:05:00Z", "ended_at": null, "failed": "", "backup_id": "", "need_bytes": 0, "free_bytes": 0
@@ -396,11 +404,14 @@ Everything here is for the signed-in owner only; an API key gets `403` `console_
 Lists are always there and never `null`; an object that does not exist is `null`. Times are RFC 3339 UTC.
 
 - `available` is false when there is nothing to show, and `problem` says why: `app_only` (PostgreSQL and Redis are not on this server), `off` (`REDGRES_BACKUP_CATALOG` is not set) or `job_missing` (the units are not installed; the rest is still filled in, as far as it can be read).
+- `keep_days` is for how many days backups are kept: what the owner chose here, or `REDGRES_BACKUP_KEEP` until then.
+- `schedule` is when automatic backups run ([ADR-027](decisions/ADR-027-the-owner-chooses-when-backups-run.md)), `null` for the problems `app_only` and `off`. `days` are in the order of the week and never empty, also when `enabled` is false, so that the owner can turn it on again as it was. `time` is a full or a half hour in the time zone of the server. `zone` is its IANA name, such as `Europe/Berlin`, `UTC` also for `Etc/UTC`, empty when it is not known, and `offset_minutes` is how far the clock of the server is ahead of UTC now. `next_at` is `null` when automatic backups are off or stopped. `stopped` is true when `redgres-backup.timer` was disabled on the server, which the console cannot change.
+- `overdue` is the same as in `GET /backup`.
 - `backup` is the last run or the one under way, `null` before the first. `step` is `waiting`, `preparing`, `databases`, `redis`, `records`, `testing`, `copying` or `removing`, and `done` of `total` counts databases. `failed` is a `failure_code` of `GET /backup`, or `not_started`. `need_bytes` and `free_bytes` are set for `disk_full`. `backup_id` is there as soon as the backup is complete. `usual_seconds` is how long the last good run took, 0 when unknown. `wait_seconds` is how long the next one by hand has to wait.
 - `restore` is the last action of the restore job. `action` is `restore`, `exchange` or `delete`; `what` and `database` say what it is about, also for something that was kept. `step` is `waiting`, `checking`, `restoring`, `counting`, `exchanging`, `redis` or `cleaning`. `name` is the database that has the data of the backup, `kept_name` the one that was left beside it. For an exchange or a deletion `kept_state` is the `state` that the kept one had: after an exchange with `before` the present one is again what it was before a restore, after one with `copy` it is the state from a backup. It is empty when another console asked for it. `failed` is one of the codes below. `left_out` names at most 50 things that did not come back, `left_count` all of them. `kind` and `name` are those of `pg_restore`, or one of these: `SETTING` (its name, or `of ROLE`), `DATABASE` (`comment` or `default rights`, too long for Redgres to copy), `MEMBERSHIP`, `ROLE` and `REDIS USER`. A restore names what needs more rights than a project has, the rows (`TABLE DATA`) and the number (`SEQUENCE SET`) of a table of an extension that only the superuser can write, and rights (`ACL`, `DEFAULT ACL`, `POLICY`) of a role that is not here. An exchange names `ACL` `DATABASE for ROLE` when the role that had this right is gone. In a restore of everything `what` is `everything`, `step` can also be `redis`, `passwords`, `users`, `databases`, `records` or `account`, and `databases` says how each came back: `{"name":"shop","failed":"","detail":"","new_password":false}`. A `failed` there is one of the codes below, `not_started` when root left it out, `backup_missing` when the old server had the database and could not save it in this backup, `outside` when somebody made it there without Redgres or it could not be described: it is only on the old server and not in the file. `parts` names what else did not come along, `{"name":"account","failed":"not_started","detail":""}`: `account` is the account of the old server, `records` its audit log. There `failed` is `not_started` when its password was not typed or did not fit, `backup_missing` when the file has no account that this server can use, `not_allowed` when another account was made here meanwhile (`detail` is its name), `backup_damaged` when it cannot be read from the file, or another code below. An empty list says that both are here. In every other restore `databases` and `parts` are empty.
 - `moved` is there when everything of another server came here from a file, and stays the same whatever is restored later: `{"backup_id":"…","backup_at":"…","ended_at":"…","files_until":"…","databases":[…],"parts":[…],"left_out":[…],"left_count":0}`. `ended_at` is the end of the restore of everything. Until `files_until` the opened file is on the server, and `redgres restore --only` can add single databases from it. The lists are as in `restore`, over all restores from that file. `failed` is also empty for a database that is here by now, and `new_password` also says so for one that is still missing.
 - `file` is the file that the browser sends or that is being opened: `state` is `sending`, `complete`, `opening` or `failed`. `failed` is `wrong_password`, `not_a_backup`, `damaged`, `no_space`, `newer` (made by a newer form of the file), `differs` or `interrupted`. An opened file is a backup in the list and no longer here. When this server still has the same backup with every byte, nothing is added; when something of that one is damaged or missing, the one from the file takes its place in the list. `differs` is a file that has the ID of a backup in the list and holds something else than is recorded here: it is refused, and what is in the list stays.
-- `backups` are newest first; one with a date in the future is among the last. What a file says about itself (`made_at`, `server`, `test`) nobody has checked: for `by` `file`, `test` is the word of the server that made it, and this one did not test it. `by` is `timer`, `owner`, `file` or empty for one from before 1.4.0. `postgres` is the version of PostgreSQL that it comes from, empty for one from before 1.4.0. `until` is when one from a file goes. `test` is `passed`, `failed`, `not_tested` or `running`. That of a backup is `failed` also when only one of its databases did not restore; the others in it are `passed` and count as good copies. A database that the test did not come to is `not_tested`, and so is all of a backup whose test did not end. `file_bytes` is the exact size of the download, or `null` when it cannot be downloaded: from before 1.4.0, it came from a file, or a part of it cannot be read. `newest_good` cannot be deleted. `last_of` names deleted databases of which it is the last good backup. In `databases`, `restore` is empty when it can be restored; else it says why not: `not_allowed` (made without Redgres), `backup_damaged` (its dump cannot be read, as one that did not pass its test in backups from before 1.4.0), `old_backup` (from before 1.4.0, and the database does not exist any more), `postgres_differs` (from a newer major version of PostgreSQL than the one here, see `postgres`) or `too_many_kept`. `size_bytes` of a database is its size on the disk, `null` when unknown.
+- `backups` are newest first; one with a date in the future is among the last. What a file says about itself (`made_at`, `server`, `test`) nobody has checked: for `by` `file`, `test` is the word of the server that made it, and this one did not test it. `by` is `timer` (an automatic one), `owner`, `file` or empty for one from before 1.4.0. `postgres` is the version of PostgreSQL that it comes from, empty for one from before 1.4.0. `until` is when one from a file goes. `test` is `passed`, `failed`, `not_tested` or `running`. That of a backup is `failed` also when only one of its databases did not restore; the others in it are `passed` and count as good copies. A database that the test did not come to is `not_tested`, and so is all of a backup whose test did not end. `file_bytes` is the exact size of the download, or `null` when it cannot be downloaded: from before 1.4.0, it came from a file, or a part of it cannot be read. `newest_good` cannot be deleted. `last_of` names deleted databases of which it is the last good backup. In `databases`, `restore` is empty when it can be restored; else it says why not: `not_allowed` (made without Redgres), `backup_damaged` (its dump cannot be read, as one that did not pass its test in backups from before 1.4.0), `old_backup` (from before 1.4.0, and the database does not exist any more), `postgres_differs` (from a newer major version of PostgreSQL than the one here, see `postgres`) or `too_many_kept`. `size_bytes` of a database is its size on the disk, `null` when unknown.
 - `missing` are databases that this backup should hold and does not, `outside` those that somebody made without Redgres or that could not be described.
 - `deleted` are databases that do not exist any more and can come back, each with its newest good backup and until when that is kept: 30 days after the first backup that missed the database, or 30 days from now when none did yet.
 - `kept` is what restores left behind. `state` is `before` (what was there until a restore) or `copy` (what came from a backup and is not in use). `state_at` is the time of its content, `present_at` that of the backup from which the present one came, or `null`.
@@ -435,6 +446,8 @@ Lists are always there and never `null`; an object that does not exist is `null`
 
 **POST run** takes `{}` and answers `202` `{"id":"…","request_id":"…"}`; during the pause `409` `conflict` with `wait_seconds` in `fields`, while a run or a restore is under way `409` `operation_in_progress`. **POST stop** takes `{"id":"…"}` of the run and answers `202`; `409` `conflict` when it is over or cannot be stopped any more.
 
+**PUT schedule** takes `{"enabled":true,"days":["mon","wed","fri"],"time":"14:00","keep_days":30,"owner_password":"…"}` and answers `200` `{"schedule":{…as above…},"keep_days":30,"request_id":"…"}`. `days` are one to seven of `mon`, `tue`, `wed`, `thu`, `fri`, `sat` and `sun`, `time` is a full or a half hour from `00:00` to `23:30`, and `keep_days` is 1 to 365; anything else is `400` `validation_error` with `fields.days`, `fields.time` or `fields.keep_days` `invalid`. The password is needed for every change: wrong `403` `reauth_required`, too many attempts `429`. New days or a new time count from the moment they are saved, so a time that is over for today starts nothing. Fewer days delete older backups with the next backup. `503` `dependency_unavailable` means that nothing was changed: the file could not be written on the server, or backups are not set up here (`fields.reason` is then the `problem` of GET).
+
 **POST restore** takes `{"backup_id":"…","what":"database","database":"storefront","way":"beside","owner_password":"…"}`; `way` is `beside`, `replace` or `back` (for a deleted database), and for `"what":"redis"` always `replace`, without `database`. **POST exchange** takes `{"owner_password":"…"}`, **POST kept delete** `{"name_confirmation":"…","owner_password":"…"}`; the name of kept Redis data is `redis`. All three answer `202` `{"id":"…","request_id":"…"}`. What cannot work is refused at once with `409` `conflict` and the code of the table above in `fields.reason`.
 
 **POST backup delete** takes `{"owner_password":"…","last_of":["shop_old"]}` and answers `200`. `last_of` repeats what the list said; when it differs, `409` `conflict` with `fields.reason` `changed`. The newest good one is `409` with `fields.reason` `newest_good`, and any while a backup or restore runs `409` `operation_in_progress`.
@@ -455,7 +468,7 @@ Lists are always there and never `null`; an object that does not exist is `null`
 
 The key is 256 random bits, comes in the header `X-Redgres-Upload` of the other two, and is good for a day, also when the link is over or used up. It allows nothing else. Only its hash is stored, and a new one ends the one before. A wrong key counts like a wrong setup link (five in 15 minutes for each address, then `429`); a request without the header gets the same `403` and does not count. One that did not come from an address of the console is `403` `csrf_invalid` before the key is looked at, as on POST; for GET, where a browser names no origin, the `Host` decides. GET answers `{"state":"sending","received_bytes":…,"size_bytes":…,"step":"","done":0,"total":0,"failed":"","databases":[],"parts":[],"left_count":0,"account":false,"request_id":"…"}`; `state` is `sending`, `complete` (root has not typed the password yet), `restoring`, `done` or `failed`, and `account` says whether this server has an owner. It is that of the old server only when `parts` does not name `account`; `parts` is as in `restore`, always without `detail`, because this answer needs no sign-in, and `left_count` too. When `state` is `done`, `databases`, `parts` and `left_count` are over all restores from that file, as in `moved`. Where there are no backups, POST is `503` with `app_only` or `off` in `fields.reason`. While a restore of everything runs or was cut off, `POST /api/v1/setup`, `/setup/check` and these routes, except GET, answer `409` `operation_in_progress`.
 
-Audit events: `backup.run`, `backup.stop`, `backup.restore`, `backup.exchange`, `backup.kept.delete`, `backup.delete`, `backup.download`, `backup.file.open`, each with its outcome, the ones that a job does when they begin and when they end. A restore of everything writes `backup.restore.everything` into the log of the new server.
+Audit events: `backup.schedule`, `backup.run`, `backup.stop`, `backup.restore`, `backup.exchange`, `backup.kept.delete`, `backup.delete`, `backup.download`, `backup.file.open`, each with its outcome, the ones that a job does when they begin and when they end. The target of `backup.schedule` is the choice in words, such as `Mon, Wed, Fri at 14:00, kept for 30 days` or `off, kept for 7 days`. A restore of everything writes `backup.restore.everything` into the log of the new server.
 
 ### Change switches ([ADR-015](decisions/ADR-015-data-changes-from-the-console.md))
 
@@ -669,7 +682,7 @@ Reasons: `exit` (the shell ended, with its `code`), `ended` (the owner ended it,
 | `id` | What it holds | From |
 |---|---|---|
 | `redgres` | The console and its API | unit `redgres.service`, in its own journal and that of the system |
-| `backup` | Backups, restore tests and restores | units `redgres-backup.service`, `redgres-restore.service` |
+| `backup` | Backups, restore tests and restores | units `redgres-backup.service`, `redgres-backup-due.service`, `redgres-restore.service` |
 | `terminal` | Openings of the terminal | unit `redgres-terminal.service` |
 | `tunnel` | Cloudflare Tunnel | unit `cloudflared-redgres.service` |
 | `certificates` | Issue and renewal of certificates | units `redgres-tls-issue.service`, `certbot.service` (AlmaLinux: `certbot-renew.service`) |

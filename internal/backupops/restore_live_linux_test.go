@@ -221,7 +221,7 @@ func (h *liveHost) backup(inventory bool) string {
 		}
 	}
 	out := testWriter{h.t}
-	r := &runner{catalogDir: liveCatalog, keep: 7, version: "test", by: backupwork.ByTimer, owner: h.app, scratchRoot: scratchRoot, free: diskFree, out: out}
+	r := &runner{catalogDir: liveCatalog, keep: days(7), version: "test", by: backupwork.ByTimer, owner: h.app, scratchRoot: scratchRoot, free: diskFree, out: out}
 	r.sources = []source{&postgresSource{as: h.postgres, restoreAs: restoreAccount, port: "5432", family: hostsystem.Read(""), adminDB: "postgres",
 		vaultKey: vaultKeyFile, kept: r.kept, logf: r.logf}}
 	catalog, err := openCatalog(liveCatalog, h.app)

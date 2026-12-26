@@ -51,15 +51,15 @@ func TestBackupStates(t *testing.T) {
 		code    int
 		want    string
 	}{
-		"not configured": {code: 200, want: `{"configured":false,"last_run":null,"last_backup":null,"last_restore_test":null,"off_host":{"configured":false,"completed":false,"copied_at":null}`},
-		"never run":      {catalog: true, code: 200, want: `{"configured":true,"last_run":null,"last_backup":null,"last_restore_test":null,"off_host":{"configured":false,"completed":false,"copied_at":null}`},
+		"not configured": {code: 200, want: `{"configured":false,"last_run":null,"last_backup":null,"last_restore_test":null,"off_host":{"configured":false,"completed":false,"copied_at":null},"overdue":false`},
+		"never run":      {catalog: true, code: 200, want: `{"configured":true,"last_run":null,"last_backup":null,"last_restore_test":null,"off_host":{"configured":false,"completed":false,"copied_at":null},"overdue":false`},
 		"succeeded": {catalog: true, command: "/etc/redgres/off-host", status: succeeded, code: 200,
 			want: `{"configured":true,"last_run":{"finished_at":"2026-12-22T02:41:00Z","outcome":"succeeded","failure_code":null},` +
 				`"last_backup":{"completed_at":"2026-12-22T02:35:00Z","database_count":3,"size_bytes":12345,"failed_databases":[]},` +
 				`"last_restore_test":{"completed_at":"2026-12-22T02:40:00Z","outcome":"succeeded"},` +
-				`"off_host":{"configured":true,"completed":true,"copied_at":"2026-12-22T02:41:00Z"}`},
+				`"off_host":{"configured":true,"completed":true,"copied_at":"2026-12-22T02:41:00Z"},"overdue":false`},
 		"cut off by a crash": {catalog: true, status: `{"last_run":{"started_at":"2020-01-01T00:00:00Z","finished_at":null,"outcome":"running","failure_code":null},"off_host":{"completed":false,"copied_at":null}}`,
-			code: 200, want: `{"configured":true,"last_run":{"finished_at":null,"outcome":"failed","failure_code":"interrupted"},"last_backup":null,"last_restore_test":null,"off_host":{"configured":false,"completed":false,"copied_at":null}`},
+			code: 200, want: `{"configured":true,"last_run":{"finished_at":null,"outcome":"failed","failure_code":"interrupted"},"last_backup":null,"last_restore_test":null,"off_host":{"configured":false,"completed":false,"copied_at":null},"overdue":false`},
 		"unknown code": {catalog: true, status: `{"last_run":{"started_at":"2026-12-22T02:30:00Z","finished_at":"2026-12-22T02:41:00Z","outcome":"failed","failure_code":"/etc/secret"}}`, code: 503},
 		"not JSON":     {catalog: true, status: `oops`, code: 503},
 		"oversized":    {catalog: true, status: succeeded + strings.Repeat(" ", 1<<20), code: 503},
@@ -67,7 +67,7 @@ func TestBackupStates(t *testing.T) {
 			`{"name":"shop","reason":"restore_failed","last_good_at":"2026-12-20T02:35:00Z"},{"name":"closed","reason":"no_connections","last_good_at":null}]}}`,
 			code: 200, want: `{"configured":true,"last_run":null,"last_backup":{"completed_at":"2026-12-22T02:35:00Z","database_count":1,"size_bytes":5,"failed_databases":[` +
 				`{"name":"shop","reason":"restore_failed","last_good_at":"2026-12-20T02:35:00Z"},{"name":"closed","reason":"no_connections","last_good_at":null}]},` +
-				`"last_restore_test":null,"off_host":{"configured":false,"completed":false,"copied_at":null}`},
+				`"last_restore_test":null,"off_host":{"configured":false,"completed":false,"copied_at":null},"overdue":false`},
 		"unknown reason":    {catalog: true, status: `{"last_backup":{"completed_at":"2026-12-22T02:35:00Z","failed_databases":[{"name":"shop","reason":"FATAL: /etc/secret"}]}}`, code: 503},
 		"copy without time": {catalog: true, status: `{"off_host":{"completed":true,"copied_at":null}}`, code: 503},
 	}

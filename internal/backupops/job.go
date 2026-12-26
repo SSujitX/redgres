@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"time"
 
@@ -24,9 +23,6 @@ const (
 	stuckWait = time.Minute
 	// maxPause bounds a pause that was written while the clock was wrong.
 	maxPause = 24 * time.Hour
-	// timerStamp is touched by systemd whenever the timer is due, because the timer
-	// is Persistent.
-	timerStamp = "/var/lib/systemd/timers/stamp-redgres-backup.timer"
 
 	backupCommand = "backup run"
 )
@@ -39,7 +35,7 @@ type backupJob struct {
 	stopFile    string
 	runFile     string
 	privateDir  string
-	timerStamp  string
+	schedule    schedule
 	dailyWait   time.Duration
 	ownerWait   time.Duration
 	stuckWait   time.Duration
@@ -66,8 +62,8 @@ func (j *backupJob) run(ctx context.Context) error {
 		}
 	}
 	// When the server goes down, this one ends at once too, and the status says so.
-	if j.dailyDue(started) {
-		j.logf("not made: %v. The daily backup is due as well and begins", err)
+	if j.schedule.due(time.Now(), j.last().DailyAt) {
+		j.logf("not made: %v. An automatic backup is due as well and begins", err)
 		return j.backUp(ctx, backupwork.ByTimer, randomID())
 	}
 	if !refused {
@@ -98,47 +94,30 @@ func (j *backupJob) mayBegin(asked backupwork.BackupRequest, now time.Time) erro
 	return nil
 }
 
-// last is what this file said about the run before. Without it nothing is known.
-func (j *backupJob) last() (run backupwork.BackupRun) {
-	if err := readRecord(j.runFile, &run); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		j.logf("the last run is not known: %v", err)
-		return backupwork.BackupRun{}
-	}
-	return run
-}
-
-// dailyDue reports whether the timer was due since the last daily backup. While the job
-// runs, systemd does not start it a second time, so the backup of that day would
-// otherwise be missing without a word.
-//
-// status.json cannot answer this. It belongs to the application user, who could get a
-// daily backup for every request that is refused.
-func (j *backupJob) dailyDue(started time.Time) bool {
-	info, err := os.Lstat(j.timerStamp)
-	if err != nil {
-		return false
-	}
-	served := j.last().DailyAt
-	if served.IsZero() { // the first ones after an update from 1.3
-		served = started.Add(-time.Minute)
-	}
-	due := info.ModTime()
-	return due.After(served) && !due.After(time.Now())
-}
+func (j *backupJob) last() backupwork.BackupRun { return lastRun(j.runFile, j.logf) }
 
 // backUp makes one backup under the lock and tells the console about it. id is what
 // the console stops it with.
 func (j *backupJob) backUp(ctx context.Context, by backupwork.By, id string) error {
+	last := j.last()
 	r, err := j.load()
 	if err != nil {
+		if by == backupwork.ByTimer {
+			// Otherwise it would be due again every half hour, until somebody has put
+			// the settings right.
+			last.DailyAt = time.Now().UTC()
+			if unwritten := writeRecord(j.runFile, last); unwritten != nil {
+				err = errors.Join(err, unwritten, j.schedule.seen(last.DailyAt))
+			}
+		}
 		return err
 	}
-	last := j.last()
 	boot, _ := hoststats.Boot()
 	p := &progress{path: j.runFile, logf: j.logf, run: backupwork.BackupRun{
 		ID: id, By: by, StartedAt: time.Now().UTC(), Seconds: last.Seconds, PauseUntil: last.PauseUntil, DailyAt: last.DailyAt, BootID: boot,
 	}}
 	r.by, r.progress = by, p
+	service := ctx // ends when systemd wants it to, and ctx also when the owner does
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	go watchStop(ctx, j.stopFile, j.console, id, stop)
@@ -155,15 +134,20 @@ func (j *backupJob) backUp(ctx context.Context, by backupwork.By, id string) err
 		} else {
 			p.run.DailyAt = p.run.StartedAt
 		}
-		if p.at(backupwork.StepPreparing, 0, 0); by == backupwork.ByOwner && p.lost {
-			// The pause stands there alone. Without it the console gets one after another.
-			err = failuref(backup.FailureStorage, "%s cannot be written", filepath.Base(j.runFile))
-		} else {
+		if p.at(backupwork.StepPreparing, 0, 0); p.lost {
+			err = j.unwritten(by, p.run.StartedAt)
+		}
+		if err == nil {
 			err = r.run(ctx)
+		} else if by == backupwork.ByTimer {
+			err = r.missed(p.run.StartedAt, err)
 		}
 		release()
 	} else if by == backupwork.ByTimer {
-		p.run.DailyAt = p.run.StartedAt
+		// It did not begin, so it is still due, unless the owner has ended the wait.
+		if ctx.Err() != nil && service.Err() == nil {
+			p.run.DailyAt = p.run.StartedAt
+		}
 		err = r.missed(p.run.StartedAt, err)
 	}
 
@@ -190,6 +174,21 @@ func (j *backupJob) backUp(ctx context.Context, by backupwork.By, id string) err
 		j.logf("backup succeeded")
 	}
 	return err
+}
+
+// unwritten decides about a backup whose record cannot be written. The pause after one by
+// hand stands there alone, and without it the console gets one after another. When an
+// automatic one began can be noted elsewhere. Where that fails too, there is one every
+// half hour, so none is made.
+func (j *backupJob) unwritten(by backupwork.By, began time.Time) error {
+	if by == backupwork.ByTimer {
+		err := j.schedule.seen(began)
+		if err == nil {
+			return nil
+		}
+		return failuref(backup.FailureStorage, "nothing can be noted on this server: %w", err)
+	}
+	return failuref(backup.FailureStorage, "%s cannot be written", filepath.Base(j.runFile))
 }
 
 func pause(from time.Time, took time.Duration) *time.Time {

@@ -3,7 +3,9 @@ package backupops
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -27,9 +29,14 @@ func testJob(t *testing.T, src *fakeSource) (*backupJob, *runner) {
 	consoles, state := t.TempDir(), filepath.Join(t.TempDir(), "redgres-backup")
 	j := &backupJob{
 		requestFile: filepath.Join(consoles, "backup.request"), stopFile: filepath.Join(consoles, "backup.stop"),
-		runFile: filepath.Join(state, "backup.json"), privateDir: filepath.Join(state, "private"), timerStamp: filepath.Join(consoles, "stamp"),
+		runFile: filepath.Join(state, "backup.json"), privateDir: filepath.Join(state, "private"),
 		dailyWait: 5 * time.Second, ownerWait: time.Second, stuckWait: time.Millisecond,
-		logf: func(format string, args ...any) { t.Logf(format, args...) },
+		logf: t.Logf,
+	}
+	j.schedule = schedule{file: filepath.Join(consoles, "backup-schedule.json"), timer: filepath.Join(consoles, "redgres-backup.timer"),
+		stamp: filepath.Join(j.privateDir, "daily"), logf: t.Logf}
+	if err := os.WriteFile(j.schedule.timer, nil, 0o644); err != nil { // set up just now
+		t.Fatal(err)
 	}
 	j.load = func() (*runner, error) {
 		r := *first
@@ -43,10 +50,34 @@ func (j *backupJob) ask(t *testing.T, at time.Time) {
 	writeRequest(t, j.requestFile, backupwork.BackupRequest{ID: askedID, At: at})
 }
 
-// isDue lets the timer be due, as systemd does with its own clock.
-func (j *backupJob) isDue(t *testing.T, at time.Time) {
+// chooses writes a schedule as the console does. Its time is the last half hour, so that
+// its last moment was on this day.
+func (j *backupJob) chooses(t *testing.T, change func(*backupwork.Schedule)) {
 	t.Helper()
-	if err := errors.Join(os.WriteFile(j.timerStamp, nil, 0o644), os.Chtimes(j.timerStamp, at, at)); err != nil {
+	chosen := backupwork.DefaultSchedule()
+	now := time.Now()
+	chosen.Time = fmt.Sprintf("%02d:%02d", now.Hour(), now.Minute()/30*30)
+	if change != nil {
+		change(&chosen)
+	}
+	raw, err := json.Marshal(chosen)
+	if err == nil {
+		err = os.WriteFile(j.schedule.file, raw, 0o600)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// isDue lets the last automatic backup be the one of the day before.
+func (j *backupJob) isDue(t *testing.T) {
+	t.Helper()
+	if _, err := os.Lstat(j.schedule.file); errors.Is(err, fs.ErrNotExist) {
+		j.chooses(t, nil)
+	}
+	run := j.last()
+	run.DailyAt = time.Now().Add(-24 * time.Hour)
+	if err := errors.Join(os.MkdirAll(filepath.Dir(j.runFile), 0o755), writeRecord(j.runFile, run)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -182,6 +213,26 @@ func TestARequestGoesBeforeBrokenSettingsAreRead(t *testing.T) {
 	}
 }
 
+// The timer asks every half hour. An answer that nobody noted would be a failure each time.
+func TestBrokenSettingsFailOnceForEachMoment(t *testing.T) {
+	j, _ := testJob(t, &fakeSource{})
+	broken := errors.New("REDGRES_BACKUP_KEEP is not a number")
+	j.load = func() (*runner, error) { return nil, broken }
+	j.isDue(t)
+	if !j.schedule.due(time.Now(), j.last().DailyAt) {
+		t.Fatal("nothing is due")
+	}
+	if err := j.run(t.Context()); !errors.Is(err, broken) {
+		t.Fatalf("run: %v", err)
+	}
+	if j.schedule.due(time.Now(), j.last().DailyAt) {
+		t.Error("it is due again")
+	}
+	if last := j.last(); last.ID != "" || !last.StartedAt.IsZero() {
+		t.Errorf("the console would show a run that never was: %+v", last)
+	}
+}
+
 func TestTheDailyBackupIsNotLostToARequest(t *testing.T) {
 	made := 0
 	src := &fakeSource{onCapture: func() { made++ }}
@@ -199,49 +250,47 @@ func TestTheDailyBackupIsNotLostToARequest(t *testing.T) {
 		j.rest(t, time.Now())
 		j.ask(t, time.Now())
 	}
-	j.isDue(t, time.Now().Add(-time.Hour))
+	j.chooses(t, nil)
 	refused()
-	run("an update from 1.4 long after the timer", 0, "")
-	j.isDue(t, time.Now())
+	run("backups were set up after the moment of this day", 0, "")
+	j.isDue(t)
 	refused()
 	run("a refused request at the same time", 1, backupwork.ByTimer)
 	refused()
 	run("another one right after it", 0, backupwork.ByTimer)
 
-	j.isDue(t, time.Now())
+	j.isDue(t)
 	good()
 	run("a good one by hand at the same time", 1, backupwork.ByOwner)
 	refused()
 	run("a refused one after the good one", 0, backupwork.ByOwner)
 
-	j.isDue(t, time.Now())
+	j.isDue(t)
 	good()
 	src.captureErr = failuref(backup.FailurePostgresBackup, "pg_dump failed")
 	run("one by hand that failed", 2, backupwork.ByTimer)
 	good()
-	run("one by hand that failed after a daily one that failed", 1, backupwork.ByOwner)
+	run("one by hand that failed after an automatic one that failed", 1, backupwork.ByOwner)
 
-	// The server starts, and the unit waits for PostgreSQL and Docker first.
 	src.captureErr = nil
-	past := j.last()
-	past.DailyAt = time.Now().Add(-24 * time.Hour)
-	if err := writeRecord(j.runFile, past); err != nil {
-		t.Fatal(err)
-	}
-	j.isDue(t, time.Now().Add(-10*time.Minute))
+	j.isDue(t)
+	j.chooses(t, func(chosen *backupwork.Schedule) { chosen.Enabled = false })
 	refused()
-	run("a refused request ten minutes after the timer", 1, backupwork.ByTimer)
+	run("automatic backups are off", 0, backupwork.ByOwner)
+	good()
+	run("one by hand while they are off", 1, backupwork.ByOwner)
 
-	j.isDue(t, time.Now().Add(time.Hour))
+	j.isDue(t)
+	j.chooses(t, func(chosen *backupwork.Schedule) { chosen.Since = time.Now() })
 	refused()
-	run("a timer from the future", 0, backupwork.ByTimer)
+	run("the time was chosen after it had passed", 0, backupwork.ByOwner)
 }
 
 // status.json belongs to the application user.
 func TestTheConsoleGetsNoDailyBackupByChangingTheStatus(t *testing.T) {
 	src := &fakeSource{}
 	j, r := testJob(t, src)
-	j.isDue(t, time.Now())
+	j.isDue(t)
 	if err := j.run(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -262,10 +311,8 @@ func TestADailyBackupThatTheEndOfTheServerPreventsIsInTheStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx, shutdown := context.WithCancel(t.Context())
-	src.onCapture = func() {
-		j.isDue(t, time.Now())
-		shutdown()
-	}
+	src.onCapture = shutdown
+	j.isDue(t)
 	j.ask(t, time.Now())
 	if err := j.run(ctx); !errors.Is(err, context.Canceled) {
 		t.Fatalf("run: %v", err)
@@ -291,6 +338,50 @@ func TestWithoutItsRecordThereIsNoBackupByHand(t *testing.T) {
 	}
 	if err := j.run(t.Context()); err != nil || made != 1 {
 		t.Fatalf("the daily one: %d backups, %v", made, err)
+	}
+}
+
+// The timer asks every half hour, also on a server whose disk is broken.
+func TestWithoutItsRecordThereIsStillOneBackupForEachMoment(t *testing.T) {
+	made := 0
+	j, r := testJob(t, &fakeSource{onCapture: func() { made++ }})
+	j.chooses(t, nil)
+	if err := os.MkdirAll(j.runFile, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	due := func(ago time.Duration) bool {
+		t.Helper()
+		at := time.Now().Add(-ago)
+		if err := os.Chtimes(j.schedule.timer, at, at); err != nil {
+			t.Fatal(err)
+		}
+		return j.schedule.due(time.Now(), j.last().DailyAt)
+	}
+	if !due(24 * time.Hour) {
+		t.Fatal("nothing is due")
+	}
+	if err := j.run(t.Context()); err != nil || made != 1 {
+		t.Fatalf("%d backups, %v", made, err)
+	}
+	if due(24 * time.Hour) {
+		t.Error("the next one begins half an hour later")
+	}
+	// A wrong clock does not end the backups.
+	ahead := time.Now().AddDate(3, 0, 0)
+	if err := os.Chtimes(j.schedule.stamp, ahead, ahead); err != nil {
+		t.Fatal(err)
+	}
+	if !due(24 * time.Hour) {
+		t.Error("one from the future counts")
+	}
+	if err := errors.Join(os.Remove(j.schedule.stamp), os.Mkdir(j.schedule.stamp, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	if err := j.run(t.Context()); err == nil || made != 1 {
+		t.Errorf("nothing can be noted: %d backups, %v", made, err)
+	}
+	if last := loadStatus(t, r).LastRun; last.Outcome != backup.OutcomeFailed || *last.FailureCode != backup.FailureStorage {
+		t.Errorf("status = %+v", last)
 	}
 }
 
@@ -430,7 +521,7 @@ func TestARunWaitsForARestore(t *testing.T) {
 
 	// What does not come to its turn is not lost without a word.
 	j.dailyWait = 100 * time.Millisecond
-	j.isDue(t, time.Now())
+	j.isDue(t)
 	release = restore()
 	src.onCapture = func() { t.Error("a backup was made beside the restore") }
 	if err := j.run(t.Context()); err == nil || !strings.Contains(err.Error(), "restore-job") {
@@ -442,9 +533,28 @@ func TestARunWaitsForARestore(t *testing.T) {
 	if run := j.last(); run.Failed != backup.FailureTimedOut || run.EndedAt == nil {
 		t.Errorf("run = %+v", run)
 	}
+	if !j.schedule.due(time.Now(), j.last().DailyAt) {
+		t.Error("the backup is given up, because a restore took too long")
+	}
+
+	// The server goes down while it waits.
+	j.dailyWait = time.Hour
+	down, shutDown := context.WithCancel(t.Context())
+	time.AfterFunc(100*time.Millisecond, shutDown)
+	if err := j.run(down); !errors.Is(err, context.Canceled) {
+		t.Errorf("run: %v", err)
+	}
+	if !j.schedule.due(time.Now(), j.last().DailyAt) {
+		t.Error("the backup is given up, because the server went down while it waited")
+	}
 
 	// Whoever sits in front of it is told soon. That one did not begin, so there is no
-	// pause after it, and the state of the night stays. The daily one does not wait again.
+	// pause after it, and the state of the night stays.
+	served := j.last()
+	served.DailyAt = time.Now()
+	if err := writeRecord(j.runFile, served); err != nil {
+		t.Fatal(err)
+	}
 	night := readStatus(t, r)
 	j.ownerWait = 100 * time.Millisecond
 	j.ask(t, time.Now())
@@ -473,6 +583,9 @@ func TestARunWaitsForARestore(t *testing.T) {
 	}
 	if last := loadStatus(t, r).LastRun; *last.FailureCode != backup.FailureCancelled {
 		t.Errorf("status = %+v", last)
+	}
+	if j.schedule.due(time.Now(), j.last().DailyAt) {
+		t.Error("the owner ended it, and it begins again")
 	}
 	release()
 }
@@ -601,7 +714,7 @@ func TestWhichBackupsAreKept(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := testRunner(t, &fakeSource{closed: []string{"shut"}})
-			r.keep = 3
+			r.keep = days(3)
 			var want []string
 			for _, s := range sets {
 				if id := placeSet(t, r, day(s.days, s.hour), s.tested, strings.Fields(s.databases)...); s.kept {
@@ -622,7 +735,7 @@ func TestWhichBackupsAreKept(t *testing.T) {
 				}
 				return since
 			}
-			removed, _, err := c.prune(t.Context(), r.keep, set, asked)
+			removed, _, err := c.prune(t.Context(), r.keep(), set, asked)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -640,7 +753,7 @@ func TestWhichBackupsAreKept(t *testing.T) {
 func TestTheLastGoodBackupStaysForAMonthAfterTheDatabaseIsGone(t *testing.T) {
 	src := &fakeSource{closed: []string{"shut"}}
 	r := testRunner(t, src)
-	r.keep = 1
+	r.keep = days(1)
 	last := placeSet(t, r, day(40, 1), true, "app", "shut")
 	there := func() bool { return slices.Contains(setNames(t, r), last) }
 	if err := r.run(t.Context()); err == nil || !there() {
@@ -693,7 +806,7 @@ func TestTheLastGoodBackupStaysForAMonthAfterTheDatabaseIsGone(t *testing.T) {
 // has no room.
 func TestWhatIsTooOldGoesBeforeTheRoomIsMeasured(t *testing.T) {
 	r := testRunner(t, &fakeSource{})
-	r.keep = 1
+	r.keep = days(1)
 	oldest := placeSet(t, r, day(2, 1), true, "app")
 	placeSet(t, r, day(1, 1), true, "app")
 	placeSet(t, r, day(0, 1), false, "app")

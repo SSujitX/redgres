@@ -178,6 +178,7 @@ rehearse() {
   step 'backup' ./vm/console.py backup || true
   step 'restore a database and Redis' ./vm/console.py restores || true
   step 'the data after the restores' ./vm/console.py data || true
+  step 'backups on chosen days' ./vm/console.py schedule || true
   step 'logs' ./vm/console.py logs || true
   step 'memory' ./vm/console.py memory || true
   step 'updates of the system' ./vm/console.py updates || true

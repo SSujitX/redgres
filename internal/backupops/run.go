@@ -119,7 +119,7 @@ func within(ctx context.Context, limit time.Duration, step func(context.Context)
 
 type runner struct {
 	catalogDir  string
-	keep        int
+	keep        func() int // read when old backups go, for the owner can change it meanwhile
 	restoreTest bool
 	offHost     func(ctx context.Context, setDir string) error // nil when not configured
 	version     string
@@ -237,7 +237,7 @@ func (r *runner) produce(ctx context.Context, catalog *catalog, status *backup.S
 	}
 	// A run that was cut off could not remove what is too old, and that room may be what
 	// this one lacks.
-	if _, _, err := catalog.prune(ctx, r.keep, nil, nil); err != nil {
+	if _, _, err := catalog.prune(ctx, r.keep(), nil, nil); err != nil {
 		r.logf("old backups cannot be removed: %v", err)
 	}
 	need, err := r.prepare(ctx)
@@ -310,7 +310,7 @@ func (r *runner) produce(ctx context.Context, catalog *catalog, status *backup.S
 		defer cancel()
 	}
 	r.progress.at(backupwork.StepRemoving, 0, 0)
-	removed, lastGood, pruneErr := catalog.prune(ctx, r.keep, set, r.deletedSince)
+	removed, lastGood, pruneErr := catalog.prune(ctx, r.keep(), set, r.deletedSince)
 	recordSet(status, set, lastGood)
 	if len(removed) > 0 {
 		r.logf("retention removed %d old sets", len(removed))

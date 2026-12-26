@@ -61,6 +61,7 @@ var allowedMetadataKeys = map[string]map[string]struct{}{
 	"server.reboot":               keySet("failed"),
 	"server.upgrade":              keySet("failed"),
 	"backup.run":                  keySet("backup", "failed"),
+	"backup.schedule":             keySet("from", "keep_days_from"),
 	"backup.stop":                 keySet(),
 	"backup.restore":              keySet("backup", "made_at", "way", "name", "kept", "failed"),
 	"backup.restore.everything":   keySet("backup", "made_at", "databases", "failed"),

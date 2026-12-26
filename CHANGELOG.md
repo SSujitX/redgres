@@ -16,12 +16,14 @@ New servers get PostgreSQL 19 and Redis 8.12, unless you choose older ones. A se
 - The makers of Redis end 8.8 on 29 January 2027. A server that has it goes on working and gets the patches until then. The way to 8.12 is a new server on which you restore a backup of the old one ("Move to another server" in the documentation of the console).
 - If one of your databases has the old setting `standard_conforming_strings` off: PostgreSQL 19 does not have it any more. Before such a database can move to a server with 19, you have to turn it on. "Move to another server" in the documentation says how. On 18 and 17 nothing changes.
 - The upgrade also loads new versions of pgAdmin and Redis Insight. Redis Insight is a bigger download than before, 406 MB instead of 111 MB. When less than about 2 GB of the disk are free, both stay as they are, and the upgrade says so.
+- Automatic backups now begin at 02:30 in the time zone of the server, and no longer up to half an hour later. Nothing else about them changes until you choose something on the page **Backup and restore**. From then on the number of days that you choose there counts, and `REDGRES_BACKUP_KEEP` does not. If you changed `redgres-backup.timer` on the server with a file of your own, remove that with `sudo systemctl revert redgres-backup.timer` and choose the days and the time on the page.
 - For scripts: `install.sh --yes` now installs PostgreSQL 19 and Redis 8.12. `--postgres 18 --redis 8.2` brings what it brought before. `--redis 8.8` still works, with a warning.
 
 ### Added
 
 - PostgreSQL 19 and Redis 8.12, for new servers and for the application alone (`--app-only`).
 - Patches of Redis on the page **Updates and clean-up**. Before, Redis stayed at the version that was installed first.
+- You choose when backups are made: on which days of the week, at what time, and for how many days they are kept. You can also turn automatic backups off. It is on the page **Backup and restore**, under **Automatic backups**.
 - The documentation in the console says until when each version of PostgreSQL and Redis gets corrections ("What Redgres does").
 
 ### Changed

@@ -79,10 +79,12 @@ func (f *fakeSource) restoreTest(ctx context.Context, set *backupSet, _ string, 
 	return f.testErr
 }
 
+func days(n int) func() int { return func() int { return n } }
+
 func testRunner(t *testing.T, src *fakeSource) *runner {
 	t.Helper()
 	return &runner{
-		catalogDir: filepath.Join(secureStagingRoot(t), "backups"), keep: 7, restoreTest: true, version: "test",
+		catalogDir: filepath.Join(secureStagingRoot(t), "backups"), keep: days(7), restoreTest: true, version: "test",
 		sources: []source{src}, scratchRoot: t.TempDir(), deletedFile: filepath.Join(t.TempDir(), "deleted.json"), out: &bytes.Buffer{},
 		free: func(string) (int64, uint64, error) { return 1 << 40, 1, nil },
 	}
@@ -331,7 +333,7 @@ func TestDisabledRestoreTestGivesNoEvidence(t *testing.T) {
 func TestRetentionKeepsNewestVerifiedSet(t *testing.T) {
 	src := &fakeSource{}
 	r := testRunner(t, src)
-	r.keep = 2
+	r.keep = days(2)
 	verified := mustRun(t, r).BackupSetID
 	src.testErr = errors.New("restore failed")
 	for range 4 {
@@ -435,7 +437,7 @@ func TestSymlinksAreNotFollowed(t *testing.T) {
 	})
 	t.Run("files and old sets", func(t *testing.T) {
 		r := testRunner(t, &fakeSource{})
-		r.keep = 1
+		r.keep = days(1)
 		mustRun(t, r)
 		for _, name := range []string{currentName, backup.StatusName} {
 			path := filepath.Join(r.catalogDir, name)

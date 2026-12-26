@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/SSujitX/redgres/internal/backup"
+	"github.com/SSujitX/redgres/internal/backupwork"
 )
 
 const backupStatusUnavailable = "Backup status is unavailable"
@@ -15,6 +16,7 @@ type backupBody struct {
 	LastBackup      *backup.BackupStatus  `json:"last_backup"`
 	LastRestoreTest *backup.RestoreStatus `json:"last_restore_test"`
 	OffHost         backupOffHostBody     `json:"off_host"`
+	Overdue         bool                  `json:"overdue"`
 	RequestID       string                `json:"request_id"`
 }
 
@@ -32,7 +34,8 @@ type backupOffHostBody struct {
 func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
 	body := backupBody{RequestID: requestID(r)}
 	if s.cfg.BackupCatalogDir != "" {
-		status, err := backup.LoadStatus(s.cfg.BackupCatalogDir, time.Now())
+		now := time.Now()
+		status, err := backup.LoadStatus(s.cfg.BackupCatalogDir, now)
 		if err != nil {
 			s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, backupStatusUnavailable)
 			return
@@ -42,6 +45,9 @@ func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
 			body.LastRun = &backupRunBody{FinishedAt: run.FinishedAt, Outcome: run.Outcome, FailureCode: run.FailureCode}
 		}
 		body.LastBackup, body.LastRestoreTest = status.LastBackup, status.LastRestoreTest
+		run, _, err := readCareFile[backupwork.BackupRun](s.backups.host.backupRun, maxRunFile)
+		testing := err == nil && run != nil && run.EndedAt == nil
+		body.Overdue = s.backupOverdue(r.Context(), newestOwn(s.storedBackups(run, testing, now), now), now)
 		body.OffHost = backupOffHostBody{Configured: s.cfg.BackupOffHostCommand != "", OffHostStatus: status.OffHost}
 	}
 	s.writeJSON(w, r, http.StatusOK, body)

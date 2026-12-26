@@ -958,20 +958,20 @@ t 'the web process cannot exchange the folders of the containers' '
   redgres_set_state_folder "${W}/old"; [[ "$(stat -c %a "${W}/var")" == 750 ]]
   redgres_set_state_folder "${W}/new" 2>/dev/null; [[ "$(stat -c %a "${W}/var")" == 1770 ]]'
 
-# --- the daily backup follows the installed version ---
-t 'the daily backup is set up only next to PostgreSQL and the Redgres Redis' '
+# --- backups follow the installed version ---
+t 'automatic backups are set up only next to PostgreSQL and the Redgres Redis' '
   export REDGRES_SYSTEMD_UNIT_DIR="${W}/units" REDGRES_REDIS_COMPOSE_FILE="${W}/etc/redis-compose.yml" REDGRES_POSTGRES_BIN_ROOT="${W}/pg"
   mkdir -p "${W}/units"; : >"${W}/etc/redgres.env"
   redgres_ensure_restore_account() { :; }
   systemctl() { printf "%s\n" "$*" >>"${W}/systemctl.log"; }
-  redgres_install_backup_units >/dev/null
+  redgres_install_backup_units "backup run | backup due" >/dev/null
   [[ -z "$(ls "${W}/units")" && ! -e "${W}/systemctl.log" ]]
   fails redgres_ensure_backup_env "${W}/etc/redgres.env"
   : >"${W}/etc/redis-compose.yml"
   redgres_ensure_backup_env "${W}/etc/redgres.env"
   fails redgres_ensure_backup_env "${W}/etc/redgres.env"
   [[ "$(grep -c "^REDGRES_BACKUP_CATALOG=/var/lib/redgres/backups$" "${W}/etc/redgres.env")" -eq 1 ]]
-  redgres_install_backup_units >/dev/null
+  redgres_install_backup_units "backup run | backup due" >/dev/null
   [[ -f "${W}/units/redgres-backup.service" && -f "${W}/units/redgres-backup.timer" ]]
   grep -qx "enable redgres-backup.timer" "${W}/systemctl.log"
   grep -qx "start redgres-backup.timer" "${W}/systemctl.log"'
@@ -998,14 +998,14 @@ t 'an owner setting for the backup folder is kept' '
   : >"${W}/etc/redis-compose.yml"; printf "REDGRES_BACKUP_CATALOG=/srv/sets\n" >"${W}/etc/redgres.env"
   fails redgres_ensure_backup_env "${W}/etc/redgres.env"
   [[ "$(cat "${W}/etc/redgres.env")" == "REDGRES_BACKUP_CATALOG=/srv/sets" ]]'
-t 'the daily backup follows the installed version, and stays off when the owner disabled it' '
+t 'the automatic backups follow the installed version, and stay off when the owner disabled it' '
   export REDGRES_SYSTEMD_UNIT_DIR="${W}/units" REDGRES_REDIS_COMPOSE_FILE="${W}/etc/redis-compose.yml" REDGRES_POSTGRES_BIN_ROOT="${W}/pg"
   mkdir -p "${W}/units"; : >"${W}/etc/redis-compose.yml"
   redgres_ensure_restore_account() { :; }
   systemctl() { case "$1" in is-enabled) [[ -e "${W}/on" ]] ;; enable) : >"${W}/on" ;; disable) rm -f "${W}/on" ;; esac; }
   printf "#!/bin/sh\necho usage: redgres [serve, backup run] >&2; exit 2\n" >"${W}/new"
   printf "#!/bin/sh\necho usage: redgres [serve, backup] >&2; exit 2\n" >"${W}/old"; chmod +x "${W}/new" "${W}/old"
-  prints "daily backup: OFF" redgres_sync_backup_units "${W}/old"
+  prints "automatic backups: OFF" redgres_sync_backup_units "${W}/old"
   [[ -z "$(ls "${W}/units")" && ! -e "${W}/on" ]]
   redgres_sync_backup_units "${W}/new" >/dev/null
   [[ -e "${W}/on" && -f "${W}/units/redgres-backup.timer" ]]
@@ -1028,13 +1028,14 @@ t 'backups and restores that the console asks for follow the installed version' 
       start) [[ ! -e "${W}/broken" || "$2" != redgres-restore.path ]] ;;
     esac
   }
-  printf "#!/bin/sh\necho usage: redgres [serve, backup run, backup restore-job] >&2; exit 2\n" >"${W}/new"
+  printf "#!/bin/sh\necho usage: redgres [serve, backup run, backup due, backup restore-job] >&2; exit 2\n" >"${W}/new"
   printf "#!/bin/sh\necho usage: redgres [serve, backup run] >&2; exit 2\n" >"${W}/old"; chmod +x "${W}/new" "${W}/old"
   # Without PostgreSQL and Redis there is nothing to back up.
   redgres_sync_backup_units "${W}/new" >/dev/null; [[ -z "$(ls "${W}/units")" && ! -e "${W}/calls" ]]
   : >"${W}/etc/redis-compose.yml"
   redgres_sync_backup_units "${W}/new" >"${W}/out"; grep -q "in the console: on" "${W}/out"
-  [[ "$(ls "${W}/units" | tr "\n" " ")" == "redgres-backup.path redgres-backup.service redgres-backup.timer redgres-restore.path redgres-restore.service " ]]
+  [[ "$(ls "${W}/units" | tr "\n" " ")" == "redgres-backup-due.service redgres-backup.path redgres-backup.service redgres-backup.timer redgres-restore.path redgres-restore.service " ]]
+  grep -qx "Unit=redgres-backup-due.service" "${W}/units/redgres-backup.timer"
   [[ "$(ls "${W}/on" | tr "\n" " ")" == "redgres-backup.path redgres-backup.timer redgres-restore.path redgres-restore.service " ]]
   # What was cut off is finished with the new version, and nobody waits for that.
   [[ "$(grep -n "^start redgres-restore.path$" "${W}/calls" | cut -d: -f1)" -lt "$(grep -n "^start --no-block redgres-restore.service$" "${W}/calls" | cut -d: -f1)" ]]
@@ -1049,11 +1050,53 @@ t 'backups and restores that the console asks for follow the installed version' 
   # An older version keeps its nightly backup, and nothing that would start it for a request.
   : >"${W}/calls"; prints "OFF, because this version does not have them" redgres_sync_backup_units "${W}/old"
   [[ "$(ls "${W}/units" | tr "\n" " ")" == "redgres-backup.service redgres-backup.timer " && "$(ls "${W}/on")" == redgres-backup.timer ]]
+  [[ "$(grep "=" "${W}/units/redgres-backup.timer" | grep -v "^Doc" | tr "\n" " ")" == "Description=Daily Redgres backup OnCalendar=*-*-* 02:30:00 RandomizedDelaySec=30min Persistent=true Unit=redgres-backup.service WantedBy=timers.target " ]]
+  grep -qx "reset-failed redgres-backup-due.service" "${W}/calls"; ! grep "every night" "${W}/out" || exit 1
   grep -qx "disable --now redgres-backup.path redgres-restore.path" "${W}/calls"; grep -qx "disable --now redgres-restore.service" "${W}/calls"
   [[ "$(cat "${W}/var/backup/kept.json")" == kept ]]
   # systemd would list one that failed for ever.
   [[ "$(sed -n "/^daemon-reload$/,\$p" "${W}/calls" | grep -c "^reset-failed .*redgres-restore.service$")" -eq 1 ]]
-  : >"${W}/calls"; redgres_sync_backup_units "${W}/old" >"${W}/out"; ! grep "restore" "${W}/calls" "${W}/out"'
+  : >"${W}/calls"; redgres_sync_backup_units "${W}/old" >"${W}/out"; ! grep "restore" "${W}/calls" "${W}/out" || exit 1
+  # The choice of the owner stays there and holds again with the next version that knows it.
+  export REDGRES_VAR_DIR="${W}/var"; : >"${W}/var/backup-schedule.json"
+  prints "every night at 02:30, whatever was chosen" redgres_sync_backup_units "${W}/old"
+  prints "automatic backups: on" redgres_sync_backup_units "${W}/new"
+  # 1.4.0 deletes by its own number of days.
+  printf "#!/bin/sh\necho usage: redgres [serve, backup run, backup restore-job] >&2; exit 2\n" >"${W}/1.4"; chmod +x "${W}/1.4"
+  export REDGRES_ENV_FILE="${W}/etc/redgres.env"; : >"${REDGRES_ENV_FILE}"
+  chosen="${W}/var/backup-schedule.json"
+  echo "{\"enabled\":true,\"days\":[\"sun\"],\"time\":\"14:00\",\"keep_days\":30,\"since\":\"2026-12-27T10:00:00Z\"}" >"${chosen}"
+  redgres_sync_backup_units "${W}/1.4" >"${W}/out"; grep -q "keeps 7 days with a backup, and not the 30 that were chosen" "${W}/out"; grep -q "write REDGRES_BACKUP_KEEP=30 into" "${W}/out"
+  # Not with 1.3, which has a line of its own, nor when nothing is lost.
+  redgres_sync_backup_units "${W}/old" >"${W}/out"; ! grep "^old backups" "${W}/out" || exit 1
+  echo "REDGRES_BACKUP_KEEP=30" >"${REDGRES_ENV_FILE}"; redgres_sync_backup_units "${W}/1.4" >"${W}/out"; ! grep "^old backups" "${W}/out" || exit 1
+  : >"${REDGRES_ENV_FILE}"; echo "{\"keep_days\":08}" >"${chosen}"; redgres_sync_backup_units "${W}/1.4" >"${W}/out"; grep -q "^old backups" "${W}/out"
+  # What is in this file is of the web process.
+  rm "${chosen}"; ln -s "${W}/new" "${chosen}"; redgres_sync_backup_units "${W}/1.4" >"${W}/out"; ! grep "^old backups" "${W}/out" || exit 1
+  rm "${chosen}"; echo "{\"keep_days\":7}" >"${chosen}"; redgres_sync_backup_units "${W}/new" >/dev/null
+  [[ -f "${W}/units/redgres-backup-due.service" && -e "${W}/var/backup-schedule.json" ]]
+  # Turned off on the server, it stays off, and still gets what the version needs.
+  rm "${W}/on/redgres-backup.timer"; prints "automatic backups: left OFF" redgres_sync_backup_units "${W}/new"
+  [[ ! -e "${W}/on/redgres-backup.timer" && -f "${W}/units/redgres-backup-due.service" ]]
+  redgres_sync_backup_units "${W}/1.4" >"${W}/out"; grep -q "automatic backups: left OFF" "${W}/out"; ! grep "every night" "${W}/out" || exit 1'
+t 'a change of version that is cut off leaves a timer that works' '
+  export REDGRES_SYSTEMD_UNIT_DIR="${W}/units"; mkdir "${W}/units"; timer="${W}/units/redgres-backup.timer"
+  printf "#!/bin/sh\necho usage: redgres [backup run, backup due, backup restore-job] >&2; exit 2\n" >"${W}/new"
+  printf "#!/bin/sh\necho usage: redgres [backup run, backup restore-job] >&2; exit 2\n" >"${W}/1.4"
+  printf "#!/bin/sh\necho usage: redgres [serve] >&2; exit 2\n" >"${W}/1.0"; chmod +x "${W}/new" "${W}/1.4" "${W}/1.0"
+  starts() { [[ "$(sed -n "s/^Unit=//p" "${timer}")" == "$1" && "$(ls -A "${W}/units" | grep -c "timer")" -eq 1 ]]; }
+  # A server without backups gets none by this.
+  redgres_fit_backup_timer "${W}/new"; redgres_fit_older_backup_timer "${W}/1.4"; [[ -z "$(ls -A "${W}/units")" ]]
+  redgres_write_backup_timer "$("${W}/new" help 2>&1 || true)"; starts redgres-backup-due.service; [[ -f "${W}/units/redgres-backup-due.service" ]]
+  # To an older version: its timer first, and the unit of the other one stays until that version runs.
+  redgres_fit_older_backup_timer "${W}/1.4"; starts redgres-backup.service; [[ -f "${W}/units/redgres-backup-due.service" ]]
+  # The newer one comes back.
+  redgres_fit_backup_timer "${W}/new"; starts redgres-backup-due.service
+  # To a newer one: the nightly timer stays until that version runs.
+  redgres_fit_backup_timer "${W}/1.4"; redgres_fit_older_backup_timer "${W}/new"; starts redgres-backup.service
+  # The unit comes before the timer that starts it.
+  redgres_install_unit() { return 1; }; fails redgres_write_backup_timer "backup run, backup due"; starts redgres-backup.service
+  redgres_fit_older_backup_timer "${W}/1.0"; starts redgres-backup.service'
 restore_state='
   export REDGRES_BACKUP_STATE_DIR="${W}/var" REDGRES_RESTORE_WAIT_TRIES=1; run="${W}/var/restore.json"
   systemctl() {
@@ -1101,7 +1144,7 @@ steps='
   redgres_extract_release_staging() { cp -r "${W}/from/." "$2/"; }
   redgres_locate_extracted_binary() { printf "%s/redgres" "$1"; }; redgres_locate_extracted_version() { printf "%s/VERSION" "$1"; }
   for step in lock_releases refuse_while_restoring env_sane recover_unfinished update_verify_checksum adopt_legacy_vault_secret chmod_opt_layout \
-    finish_restore snapshot_rollback_runtime restore_rollback_runtime clear_requests drop_backup_requests note_unfinished forget_unfinished \
+    finish_restore snapshot_rollback_runtime restore_rollback_runtime clear_requests drop_backup_requests fit_older_backup_timer note_unfinished forget_unfinished \
     write_unit_file release_state_folder ensure_domain_secret_env update_expert_tools install_domain_runtime install_bootstrap_ufw_helper \
     ensure_backup_env answers start_triggers sync_backup_units ensure_postgres_extensions sync_helper_units prune_releases prune_release_downloads \
     redis_acl_notice redis_log_limit; do
@@ -1111,7 +1154,7 @@ steps='
   at() { local line; line="$(grep -nx "$1" "${W}/calls" | head -n1)"; [[ -n "${line}" ]] || { echo "not there: $1" >&2; return 1; }; echo "${line%%:*}"; }
   # The restore is finished while the console still runs, and its requests go when it cannot
   # write another one, both while the version that knows them is the current one.
-  put_in_order() { [[ "$(at "finish_restore 1.5.0")" -lt "$(at "stop redgres.service")" && "$(at "stop redgres.service")" -lt "$(at "drop_backup_requests 1.5.0")" ]]; }
+  put_in_order() { [[ "$(at "finish_restore 1.5.0")" -lt "$(at "stop redgres.service")" && "$(at "stop redgres.service")" -lt "$(at "drop_backup_requests 1.5.0")" ]]; at "fit_older_backup_timer 1.5.0" >/dev/null; }
   REDGRES_OPT_ROOT=/opt/redgres REDGRES_UNFINISHED=0
 '
 t 'an update to a version without restores finishes the last one, and leaves no request' "${steps}"'
@@ -1345,7 +1388,7 @@ t 'only where SELinux is, a unit does not ask to hide the files that nobody may 
     [[ "$(diff "${unit}" "${W}/unit" | grep -c "^[<>]")" -eq 1 ]]
     grep -q "^InaccessiblePaths=.*/etc/ssl/private" "${W}/unit"
   done
-  [[ "${units}" -eq 4 ]]'
+  [[ "${units}" -eq 5 ]]'
 t 'a new release has its SELinux labels before anything uses it' '
   export REDGRES_OPT_ROOT="${W}/opt"; mkdir -p "${W}/opt/releases" "${W}/new/installer/lib"
   for file in redgres VERSION installer/install.sh installer/lib/common.sh; do echo x >"${W}/new/${file}"; done

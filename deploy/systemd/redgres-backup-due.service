@@ -1,0 +1,50 @@
+[Unit]
+Description=Start a Redgres backup when the owner wants one now
+Documentation=https://github.com/SSujitX/redgres
+
+[Service]
+Type=oneshot
+# Runs as root. Do not write User=root, for the reason in redgres-backup.service.
+UMask=0077
+# Reads what the owner chose and when the last automatic backup began, and starts
+# redgres-backup.service.
+ExecStart=/opt/redgres/current/redgres backup due
+TimeoutStartSec=30s
+# Nothing about every look, only what goes wrong.
+SyslogLevel=notice
+LogLevelMax=notice
+
+TasksMax=32
+MemoryMax=128M
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+TemporaryFileSystem=/etc/redgres:ro
+InaccessiblePaths=-/etc/ssl/private -/etc/pki/tls/private -/etc/letsencrypt -/etc/ssh -/etc/cloudflared
+# SELinux lets nobody mount over these two, so redgres_install_unit leaves this line out there.
+InaccessiblePaths=-/etc/shadow -/etc/gshadow
+# Nothing below /var/lib/redgres, for the reason in redgres-access-again.service.
+InaccessiblePaths=-/var/lib/postgresql -/var/lib/pgsql -/var/lib/docker -/var/backups -/boot
+PrivateTmp=true
+PrivateDevices=true
+PrivateNetwork=true
+PrivateIPC=true
+ProtectClock=true
+ProtectControlGroups=true
+ProtectHostname=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectProc=invisible
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM

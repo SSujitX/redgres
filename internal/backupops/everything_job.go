@@ -31,7 +31,7 @@ var againWait = 30 * time.Second
 // restartConsole has the console read the key of the vault and the settings of Redis
 // again. It reads both only when it starts.
 var restartConsole = func(ctx context.Context) error {
-	return tool{path: "/usr/bin/systemctl", args: []string{"restart", "redgres.service"}, clean: true}.run(ctx)
+	return tool{path: systemctl, args: []string{"restart", "redgres.service"}, clean: true}.run(ctx)
 }
 
 // everything is the record of a restore of everything. It is on the disk before each

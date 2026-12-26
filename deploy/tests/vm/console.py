@@ -2,7 +2,7 @@
 """The owner at the console of this virtual machine, over its API. Called by run.sh, as root.
 
 usage: console.py account | seed | data | redis present|missing | url direct|pooled | open ADDRESS SOURCE | close | terminal |
-                  backup | restores | download FILE | logs | updates | memory | reboot | rebooted | hide
+                  backup | restores | schedule | download FILE | logs | updates | memory | reboot | rebooted | hide
 
 Prints one line "ok ..." or "not ok ..." for each check. The logs of the workflow are public,
 so an answer of the API is never printed: only its status and the code of its error.
@@ -285,6 +285,52 @@ def restores():
     ok("nothing is kept any more", backups()["kept"] == [])
 
 
+def schedule():
+    """The owner chooses when; the timer asks, and the backup is made. The hour is not waited for:
+    root makes the choice and the last automatic backup two days older."""
+    before = backups()["schedule"]
+    ok("automatic backups are on", before["enabled"] and before["days"] and not before["stopped"] and before["next_at"], before)
+    on = {"enabled": True, "days": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], "time": time.strftime("%H:00"), "keep_days": 30}
+    choose = lambda **new: call("PUT", "/backups/schedule", {**on, "owner_password": owner(), **new})
+    status, data, _ = choose(owner_password="not the password")
+    ok("a wrong password changes nothing", status == 403 and backups()["schedule"] == before, why(status, data))
+    file, record = "/var/lib/redgres/backup-schedule.json", "/var/lib/redgres-backup/backup.json"
+
+    def ask():
+        """The timer, two days later."""
+        old = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 2 * 86400))
+        for path, key in ((file, "since"), (record, "daily_at")):
+            with open(path, "r+", encoding="utf-8") as f:
+                value = json.load(f)
+                f.seek(0)
+                f.truncate()
+                json.dump({**value, key: old}, f)
+        had = backups()["backups"][0]["id"]
+        r = subprocess.run(["systemctl", "start", "redgres-backup-due.service"], capture_output=True, text=True)
+        for _ in range(240):
+            time.sleep(0.5)
+            now = backups()
+            if now["backup"] and now["backup"]["running"]:
+                continue
+            if now["backups"][0]["id"] != had:
+                return r.returncode, now["backups"][0]["by"]
+            if _ > 10:
+                break
+        return r.returncode, "none"
+
+    status, data, _ = choose(enabled=False)
+    ok("turned off", status == 200 and not data["schedule"]["enabled"] and data["schedule"]["next_at"] is None, why(status, data))
+    ok("then nothing is made", ask() == (0, "none"))
+    status, data, _ = choose()
+    ok("every day at %s, kept for 30 days" % on["time"], status == 200 and data["keep_days"] == backups()["keep_days"] == 30, why(status, data))
+    got = ask()
+    ok("then the timer leads to a backup", got == (0, "timer"), got)
+    r = subprocess.run(["/opt/redgres/current/redgres", "backup", "status"], capture_output=True, text=True)
+    ok("the terminal says when", "every day at %s, next " % on["time"] in r.stdout.split("\n")[0], r.stdout.split("\n")[0])
+    status, data, _ = choose(**{k: before[k] for k in ("enabled", "days", "time")}, keep_days=7)
+    ok("and back", status == 200, why(status, data))
+
+
 def download(path):
     """The newest backup as one locked file, with a password of its own beside it."""
     password = base64.urlsafe_b64encode(os.urandom(18)).decode()
@@ -456,5 +502,5 @@ elif command == "redis":
 elif command == "download":
     download(rest[0])
 else:
-    {"seed": seed, "data": data, "terminal": terminal, "backup": backup, "restores": restores, "logs": logs,
+    {"seed": seed, "data": data, "terminal": terminal, "backup": backup, "restores": restores, "schedule": schedule, "logs": logs,
      "updates": updates, "memory": memory, "reboot": reboot, "rebooted": rebooted}[command]()

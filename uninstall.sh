@@ -432,7 +432,7 @@ redgres_uninstall_local_footprint_present() {
   fi
   if command -v ufw >/dev/null 2>&1; then
     ufw_rows="$(ufw status 2>/dev/null)" || return 0
-    if printf '%s\n' "${ufw_rows}" | grep -E '(^|[[:space:]])8989(/tcp)?([[:space:]]|$)' | grep -Fvq 'redgres-bootstrap'; then
+    if grep -Fvq 'redgres-bootstrap' < <(grep -E '(^|[[:space:]])8989(/tcp)?([[:space:]]|$)' <<<"${ufw_rows}"); then
       return 0
     fi
   fi
@@ -728,7 +728,7 @@ redgres_uninstall_plan() {
     UNINSTALL_KEEP_LIBPQ=1
   fi
   # The unit is gone when an earlier run was cut short after it.
-  if { [[ -f "${root}/etc/systemd/system/cloudflared-redgres.service" ]] || redgres_uninstall_brought "${root}" | grep -qx cloudflared; } &&
+  if { [[ -f "${root}/etc/systemd/system/cloudflared-redgres.service" ]] || grep -qx cloudflared < <(redgres_uninstall_brought "${root}"); } &&
     [[ "$(redgres_uninstall_record_value "${manifest}" cloudflared_package)" != 'preexisting' ]] &&
     ! redgres_uninstall_other_tunnel_exists "${root}"; then
     UNINSTALL_PURGE_CLOUDFLARED=1
@@ -1384,8 +1384,8 @@ redgres_uninstall_plan_packages() {
   names="$(grep -Ev "${held}" <<<"${names}" | grep -Fxv -f <(printf '%s\n' "${more}"))"
   # epel-release is where AlmaLinux finds certbot. Other packages of it need their updates.
   if [[ $'\n'"${names}"$'\n' == *$'\nepel-release\n'* ]] &&
-    rpm -qa --qf '%{VENDOR}\t%{NAME}\n' 2>/dev/null | sed -n 's/^Fedora Project\t//p' | grep -v '^epel-release$' |
-    grep -Fxvq -f <(printf '%s\n' "${names}"); then
+    grep -Fxvq -f <(printf '%s\nepel-release\n' "${names}") \
+      < <(rpm -qa --qf '%{VENDOR}\t%{NAME}\n' 2>/dev/null | sed -n 's/^Fedora Project\t//p'); then
     names="$(grep -v '^epel-release$' <<<"${names}")"
   fi
   while [[ -n "${names}" ]]; do
@@ -1521,7 +1521,7 @@ redgres_uninstall_plan_docker() {
     return 0
   fi
   UNINSTALL_DOCKER=foreign
-  redgres_uninstall_brought "${1:-}" | grep -Eq '^docker(\.io|-ce)$' || return 0
+  grep -Eq '^docker(\.io|-ce)$' < <(redgres_uninstall_brought "${1:-}") || return 0
   UNINSTALL_DOCKER=remove
   if ! others="$(redgres_uninstall_docker_others | redgres_uninstall_plain)"; then
     redgres_uninstall_docker_was_going "${1:-}" || UNINSTALL_DOCKER=silent
@@ -1693,7 +1693,7 @@ redgres_uninstall_stop_docker() {
       done
     done
   done
-  if ufw status 2>/dev/null | grep -q '^Status: active'; then
+  if grep -q '^Status: active' < <(ufw status 2>/dev/null); then
     ufw=1
     settings+=(/etc/ufw/sysctl.conf)
   fi
@@ -2355,6 +2355,7 @@ UNINSTALL_LOCAL_PATHS=(
   /etc/systemd/system/redgres-access.service
   /etc/systemd/system/redgres-access-again.service
   /etc/systemd/system/redgres-backup.service
+  /etc/systemd/system/redgres-backup-due.service
   /etc/systemd/system/redgres-backup.timer
   /etc/systemd/system/redgres-backup.path
   /etc/systemd/system/redgres-restore.path
@@ -3612,6 +3613,7 @@ step_services() {
   if command -v systemctl >/dev/null 2>&1; then
     # The backup needs the binary, and must not run while the databases go away.
     stop_systemd_unit redgres-backup.timer
+    stop_systemd_unit redgres-backup-due.service
     stop_systemd_unit redgres-backup.path
     stop_systemd_unit redgres-backup.service
     # So does the restore, which would leave half of it in a database that stays.
@@ -3691,14 +3693,14 @@ step_postgresql() {
   redgres_uninstall_repair_dpkg
   purge_postgresql
   # One retry after repair when a prior interrupted dpkg blocked the first purge.
-  if redgres_uninstall_pending_packages 2>/dev/null | grep -q '^postgresql'; then
+  if grep -q '^postgresql' < <(redgres_uninstall_pending_packages 2>/dev/null); then
     redgres_uninstall_repair_dpkg
     purge_postgresql
   fi
   [[ "${UNINSTALL_DROP_FAILED}" -eq 0 ]] || return 1
   # Final leftover wipe only when postgresql packages are actually gone.
   if [[ "${UNINSTALL_PURGE_POSTGRES}" -eq 1 ]]; then
-    if redgres_uninstall_postgres_packages_present && redgres_uninstall_pending_packages | grep -q '^postgresql'; then
+    if redgres_uninstall_postgres_packages_present && grep -q '^postgresql' < <(redgres_uninstall_pending_packages); then
       return 1
     fi
     redgres_uninstall_remove_postgres_leftovers
@@ -3759,6 +3761,7 @@ step_files() {
     /etc/systemd/system/redgres-access.service \
     /etc/systemd/system/redgres-access-again.service \
     /etc/systemd/system/redgres-backup.service \
+    /etc/systemd/system/redgres-backup-due.service \
     /etc/systemd/system/redgres-backup.timer \
     /etc/systemd/system/redgres-backup.path \
     /etc/systemd/system/redgres-restore.path \
@@ -3921,7 +3924,7 @@ elif ! ui_open; then
     exit 1
   fi
 fi
-[[ "${UI_OPEN}" -eq 0 ]] || UNINSTALL_OUT="${UI_OUT}"
+[[ "${UI_OPEN}" -eq 0 ]] || UNINSTALL_IN="${UI_IN}" UNINSTALL_OUT="${UI_OUT}"
 
 NOTHING_HERE=0
 if [[ "${APP_ONLY}" -eq 0 ]] && ! redgres_uninstall_local_footprint_present "${UNINSTALL_LOCAL_PATHS[@]}"; then

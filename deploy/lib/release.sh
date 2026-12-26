@@ -663,6 +663,9 @@ redgres_restore_previous_release() {
   /usr/bin/ln -sfn "${previous}" "${current_link}"
   redgres_write_unit_file "${current_link}/redgres"
   redgres_release_state_folder "${current_link}/redgres"
+  if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_fit_backup_timer >/dev/null 2>&1; then
+    redgres_fit_backup_timer "${current_link}/redgres" || true
+  fi
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && command -v systemctl >/dev/null 2>&1; then
     systemctl daemon-reload || true
     systemctl restart redgres.service || return 1
@@ -956,6 +959,7 @@ UNCHANGED
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]]; then
     redgres_clear_requests
     [[ "${restores}" -eq 1 ]] || redgres_drop_backup_requests
+    ! declare -F redgres_fit_older_backup_timer >/dev/null 2>&1 || redgres_fit_older_backup_timer "${dest}/redgres" || true
   fi
   REDGRES_UPDATE_PREVIOUS="${previous}"
   REDGRES_UPDATE_CURRENT_LINK="${current_link}"
@@ -1019,7 +1023,7 @@ UNCHANGED
   redgres_update_release_traps
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_sync_backup_units >/dev/null 2>&1; then
     redgres_sync_backup_units "${REDGRES_OPT_ROOT}/current/redgres" ||
-      redgres_log 'daily backup: NOT set up. The application itself is updated; run the same command with --repair to try again'
+      redgres_log 'automatic backups: NOT set up. The application itself is updated; run the same command with --repair to try again'
     redgres_ensure_postgres_extensions || true
     redgres_sync_helper_units "${REDGRES_OPT_ROOT}/current/redgres" ||
       redgres_log 'Terminal, Logs, Updates and database access of the console: NOT set up. The application itself is updated; run the same command with --repair to try again'
@@ -1082,6 +1086,7 @@ redgres_rollback_apply() {
     redgres_env_sane
     redgres_clear_requests
     redgres_has_restore_job "${dest}/redgres" || redgres_drop_backup_requests
+    ! declare -F redgres_fit_older_backup_timer >/dev/null 2>&1 || redgres_fit_older_backup_timer "${dest}/redgres" || true
     redgres_note_unfinished "${current_previous}"
     REDGRES_ROLLBACK_GUARD=1
     REDGRES_ROLLBACK_PREVIOUS="${current_previous}"
@@ -1103,7 +1108,7 @@ redgres_rollback_apply() {
   REDGRES_ROLLBACK_GUARD=0
   trap - EXIT
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_sync_backup_units >/dev/null 2>&1; then
-    redgres_sync_backup_units "${dest}/redgres" || redgres_log 'daily backup: NOT set up'
+    redgres_sync_backup_units "${dest}/redgres" || redgres_log 'automatic backups: NOT set up'
     redgres_sync_helper_units "${dest}/redgres" || redgres_log 'Terminal, Logs, Updates and database access of the console: NOT set up'
   fi
   redgres_forget_unfinished

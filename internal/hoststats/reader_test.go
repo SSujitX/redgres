@@ -1,6 +1,7 @@
 package hoststats
 
 import (
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -90,6 +91,27 @@ func TestPostgresOnAlmaLinux(t *testing.T) {
 	stats := f.after(func() {})
 	if got := stats.Services[0]; got.ID != PostgreSQL || !got.Running || got.Processes != 2 || got.MemoryBytes == nil || *got.MemoryBytes != 50_000 {
 		t.Errorf("PostgreSQL: %+v", got)
+	}
+}
+
+// The console runs for months, and Go reads the time zone only once.
+func TestTheTimeZoneOfTheServerCanChange(t *testing.T) {
+	t.Parallel()
+	f := newFakeServer(t)
+	if got := f.r.location(); got != time.Local {
+		t.Errorf("without a file: %s", got)
+	}
+	for hours, name := range map[int]string{1: "CET", 6: "+06"} {
+		seconds := binary.BigEndian.AppendUint32(nil, uint32(hours*3600))
+		// Version 1 of RFC 9636: 15 unused bytes, 6 counts, one type, its name.
+		f.write("etc/localtime", "TZif"+strings.Repeat("\x00", 16)+strings.Repeat("\x00", 16)+"\x00\x00\x00\x01"+"\x00\x00\x00\x04"+string(seconds)+"\x00\x00"+name+"\x00")
+		if zone, offset := time.Now().In(f.r.location()).Zone(); zone != name || offset != hours*3600 {
+			t.Errorf("the zone is %s with %d seconds, want %s", zone, offset, name)
+		}
+	}
+	f.write("etc/localtime", "no time zone")
+	if got := f.r.location(); got != time.Local {
+		t.Errorf("with a broken file: %s", got)
 	}
 }
 

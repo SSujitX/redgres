@@ -96,12 +96,16 @@ func newBackupsFixture(t *testing.T) *backupsFixture {
 	f.free.Store(100 << 30)
 	unitFile := filepath.Join(root, "unit.path")
 	f.write(unitFile, "[Path]\n")
+	timer, timerOn := filepath.Join(root, "redgres-backup.timer"), filepath.Join(root, "timer.on")
+	f.write(timer, "[Timer]\n")
+	f.write(timerOn, "")
 	srv.backups.host = backupHost{
 		unitFiles:     []string{unitFile},
 		backupRequest: filepath.Join(state, "backup.request"), restoreRequest: filepath.Join(state, "restore.request"), stop: filepath.Join(state, "backup.stop"),
 		backupRun: filepath.Join(root, "backup.json"), restoreRun: filepath.Join(root, "restore.json"), kept: filepath.Join(root, "kept.json"), deleted: filepath.Join(root, "deleted.json"),
 		moved:  filepath.Join(root, "moved.json"),
 		opened: filepath.Join(state, "opened"), incoming: filepath.Join(state, "incoming"),
+		schedule: filepath.Join(state, "backup-schedule.json"), timer: timer, timerOn: timerOn,
 		boot: func() (string, time.Time) { return thisBoot, time.Now().Add(-24 * time.Hour) },
 		job:  func(unit string) (bool, bool) { return f.runs[unit].Load(), true },
 		free: func(string) *int64 { free := f.free.Load(); return &free },

@@ -20,12 +20,13 @@ import (
 	"github.com/SSujitX/redgres/internal/database"
 )
 
-// runBackup dispatches the backup command. `run` makes a complete set and
-// `status` prints the last result; the flag form below captures only the SQLite
-// state and is what `run` starts as the application user.
+// runBackup dispatches the backup command. `run` makes a complete set, `due` starts one
+// when the owner wants it now, and `status` prints the schedule and the last result; the
+// flag form below captures only the SQLite state and is what `run` starts as the
+// application user.
 func runBackup(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: redgres backup run | redgres backup status")
+		return errors.New("usage: redgres backup run | redgres backup due | redgres backup status")
 	}
 	if args[0] == "sandbox" {
 		return backupops.RunSandbox(args[1:])
@@ -36,7 +37,7 @@ func runBackup(args []string) error {
 	if args[0] == "restore-job" {
 		return runRestoreJob(args[1:])
 	}
-	if args[0] != "run" && args[0] != "status" {
+	if args[0] != "run" && args[0] != "due" && args[0] != "status" {
 		return captureSQLite(args)
 	}
 	if len(args) > 1 {
@@ -49,12 +50,15 @@ func runBackup(args []string) error {
 		}
 		return printBackupStatus(cfg)
 	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if args[0] == "due" {
+		return backupops.Due(ctx, os.Stdout)
+	}
 	// Only the full-stack install is supported, so its path rules always apply.
 	if err := os.Setenv("REDGRES_ENVIRONMENT", config.EnvironmentProduction); err != nil {
 		return err
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	if err := backupops.Run(ctx, installedConfig, buildinfo.Version, os.Stdout); err != nil {
 		return fmt.Errorf("backup failed: %w", err)
 	}
@@ -74,10 +78,16 @@ func printBackupStatus(cfg config.Config) error {
 		fmt.Println("backups: not configured (REDGRES_BACKUP_CATALOG is empty)")
 		return nil
 	}
-	status, err := backup.LoadStatus(cfg.BackupCatalogDir, time.Now())
+	now := time.Now()
+	status, err := backup.LoadStatus(cfg.BackupCatalogDir, now)
 	if err != nil {
 		return err
 	}
+	automatic, err := backupops.DescribeSchedule(now)
+	if err != nil {
+		automatic = "not known: " + err.Error()
+	}
+	fmt.Printf("automatic:         %s\n", automatic)
 	printStatus(os.Stdout, status, cfg.BackupOffHostCommand != "")
 	return nil
 }

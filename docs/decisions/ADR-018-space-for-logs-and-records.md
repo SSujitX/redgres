@@ -38,7 +38,7 @@ A full disk stops PostgreSQL. On an installed server these grew without a size l
 - Whoever takes over the web process can lower the limit to 256 MB and the audit log to 30 days in the state file it owns anyway. By writing it can push out its own journal, and the logs of PostgreSQL with statements that fail. The record of the terminal is in the journal of the system. The web process cannot write there, but like every program on the server it can make other services write, for example by connecting to SSH again and again. Who needs traces that nobody on the server can remove must send them to another computer.
 - On a server that keeps its journal only in memory, the journal of Redgres creates `/var/log/journal`. From the next start on the journal of the system is then kept on the disk too, within the same limit.
 - What the web process logs is no longer in `/var/log/syslog` (AlmaLinux: `/var/log/messages`).
-- Backups keep their own rule ([BACKUP_RECOVERY.md](../BACKUP_RECOVERY.md)), `REDGRES_BACKUP_KEEP`.
+- Backups keep their own rule ([BACKUP_RECOVERY.md](../BACKUP_RECOVERY.md)): `REDGRES_BACKUP_KEEP`, or the number of days that the owner chose in the console ([ADR-027](ADR-027-the-owner-chooses-when-backups-run.md)).
 
 ## Alternatives
 

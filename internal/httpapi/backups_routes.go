@@ -35,6 +35,8 @@ type backupsBody struct {
 	Available    bool            `json:"available"`
 	Problem      string          `json:"problem"`
 	KeepDays     int             `json:"keep_days"`
+	Schedule     *scheduleBody   `json:"schedule"`
+	Overdue      bool            `json:"overdue"`
 	Backup       *backupJobBody  `json:"backup"`
 	UsualSeconds int             `json:"usual_seconds"`
 	WaitSeconds  int             `json:"wait_seconds"`
@@ -252,6 +254,8 @@ func (s *Server) handleBackups(w http.ResponseWriter, r *http.Request) {
 		s.writeJSON(w, r, http.StatusOK, body)
 		return
 	}
+	schedule := s.backupSchedule()
+	body.Schedule, body.KeepDays = s.scheduleOf(schedule, now), s.keepDays(schedule)
 	asked, err := loadJobAsked(s.db, backupJob)
 	var restoreAsked *jobAsked
 	if err == nil {
@@ -273,6 +277,7 @@ func (s *Server) handleBackups(w http.ResponseWriter, r *http.Request) {
 	body.File = s.incomingView()
 
 	list := s.storedBackups(run.backup, run.last.busy(), now)
+	body.Overdue = s.backupOverdue(r.Context(), newestOwn(list, now), now)
 	kept := s.keptList()
 	live, policy, copies := s.liveProjects(r.Context()), postgresadmin.NewPolicy(s.cfg), copiesOf(list)
 	body.Moved = s.movedHere(live)
@@ -330,6 +335,18 @@ func (s *Server) handleBackups(w http.ResponseWriter, r *http.Request) {
 		body.Room = &backupRoom{FreeBytes: *free, BackupsBytes: total}
 	}
 	s.writeJSON(w, r, http.StatusOK, body)
+}
+
+// newestOwn is when the newest backup of this server was made, or the zero time. One from
+// the future was made while the clock was wrong and says nothing. One that is still tested
+// does not count yet, so that both routes say the same.
+func newestOwn(list []*storedBackup, now time.Time) (at time.Time) {
+	for _, one := range list {
+		if !one.fromFile() && one.test != testRunning && one.madeAt.After(at) && !one.madeAt.After(now) {
+			at = one.madeAt
+		}
+	}
+	return at
 }
 
 func versionText(number int) string {

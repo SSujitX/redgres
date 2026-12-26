@@ -39,16 +39,18 @@ What the owner does on a server that `deploy/install.sh` set up, with the comman
 
 ## Backups
 
-Full-stack hosts back up once a day (`redgres-backup.timer`). What a set holds, its limits and the restore runbook are in [BACKUP_RECOVERY.md](BACKUP_RECOVERY.md).
+Full-stack hosts back themselves up, every day at 02:30 unless the owner chose something else on the page **Backup and restore**: other days, another time, how many days are kept, or off ([ADR-027](decisions/ADR-027-the-owner-chooses-when-backups-run.md)). `redgres-backup.timer` looks every half hour whether one is due. What a set holds, its limits and the restore runbook are in [BACKUP_RECOVERY.md](BACKUP_RECOVERY.md).
 
 ```bash
-/opt/redgres/current/redgres backup status          # last run, set, restore test, off-host copy, databases without a good backup
-systemctl list-timers redgres-backup.timer          # next run
-systemctl start redgres-backup.service              # run now; waits and fails when the backup fails
+/opt/redgres/current/redgres backup status          # when they run and the next one, last run, set, restore test, off-host copy, databases without a good backup
+systemctl start redgres-backup.service              # run now, also when automatic ones are off; waits and fails when the backup fails
 cat /var/lib/redgres-backup/backup.json             # what it does right now, or how it ended
 journalctl -u redgres-backup.service --no-pager     # steps and the reason for a failure
 systemctl stop redgres-backup.service               # cancel; earlier sets stay as they are
+systemctl disable --now redgres-backup.timer        # no automatic backups, whatever the console says; updates respect that
 ```
+
+`systemctl list-timers redgres-backup.timer` shows the next look, not the next backup. The line `automatic:` of `redgres backup status` has that. If you changed the timer with a file of your own, `systemctl revert redgres-backup.timer` removes it; choose the days and the time on the page instead. When the status says that the choice cannot be read, `/var/lib/redgres/backup-schedule.json` is damaged: backups run every day at 02:30 and nothing is deleted because of its age, until you save a choice on the page.
 
 The page **Backup and restore** of the console asks for a backup or a restore, and root jobs do the work ([ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md)): `redgres-backup.path` and `redgres-restore.path` start them. `redgres-restore.service` also starts with the server and finishes or takes back a restore that was cut off.
 
@@ -61,12 +63,12 @@ systemctl disable --now redgres-backup.path redgres-restore.path   # the console
 
 While a restore runs, nothing installs, updates or restarts anything here: `upgrade.sh`, a rollback and the page **Updates and clean-up** say that a restore is running and change nothing. Wait until it is done, or end it on the page **Backup and restore**.
 
-The settings are `REDGRES_BACKUP_*` in `/etc/redgres/redgres.env` ([CONFIGURATION.md](CONFIGURATION.md)). The next run reads changes by itself; restart `redgres` so that the console sees them too.
+The other settings are `REDGRES_BACKUP_*` in `/etc/redgres/redgres.env` ([CONFIGURATION.md](CONFIGURATION.md)). The next run reads changes by itself; restart `redgres` so that the console sees them too.
 
 | Failure code | Meaning and first step |
 |---|---|
 | `not_supported` | PostgreSQL or the `redgres-redis` container is not on this host, or `REDGRES_POSTGRES_PORT` is not the port of the installed cluster. The log says which. Back up a remote service there. |
-| `disk_full` | Too little space for the set or the restore test. The log names the place and the amount. Free space or lower `REDGRES_BACKUP_KEEP`; the two newest backups always stay. A restore test that would fill the disk is stopped; the set is then marked as failed. |
+| `disk_full` | Too little space for the set or the restore test. The log names the place and the amount. Free space, or keep fewer days on the page **Backup and restore**; the two newest backups always stay. A restore test that would fill the disk is stopped; the set is then marked as failed. |
 | `postgres_unavailable`, `redis_unavailable` | The service did not answer. Check it, then run again. |
 | `postgres_backup_failed`, `redis_backup_failed`, `sqlite_backup_failed` | A tool failed; the log names the step and database. Tool messages are withheld because they can quote data. Run the same tool by hand as `postgres` to see them. `postgres_backup_failed` with names under **WITHOUT A GOOD BACKUP** in `redgres backup status` concerns only these databases; all others are in the new set. Accepts no connections: `ALTER DATABASE … ALLOW_CONNECTIONS true`. An interrupted `DROP DATABASE`: drop it again. A failed dump: look for a session that holds a lock on a table for long, and for a database with many thousands of tables, which needs a larger `max_locks_per_transaction`. |
 | `storage_failed` | The catalog directory is missing rights or has the wrong owner. It must belong to `redgres` with mode 0700. |
@@ -114,7 +116,7 @@ The command ends with 0 when everything is back that it announced, also when it 
 | Logs of PostgreSQL and PgBouncer | `/var/log/postgresql` | a quarter of that limit | same setting |
 | Logs of the containers | Docker, `docker logs redgres-redis` | 30 MB for each container | not adjustable |
 | Audit log | `/var/lib/redgres/redgres.db` | 365 days, at most 100,000 events | console, **Settings**: 30 to 365 days |
-| Backups | `/var/lib/redgres/backups` | the newest set of each of the last `REDGRES_BACKUP_KEEP` days that have one, and the two newest of all | `/etc/redgres/redgres.env` |
+| Backups | `/var/lib/redgres/backups` | the newest set of each of the last 7 days that have one, or of as many as you chose, and the two newest of all | console, **Backup and restore**: 1 to 365 days |
 | Releases | `/opt/redgres/releases` | the running one and two before it | not adjustable |
 
 `redgres-logs-tidy.timer` shortens the logs every hour, oldest entries first, and a new limit works at once. Between two runs they can be larger. While `logrotate` works, the files are left for the next run.
@@ -147,7 +149,7 @@ journalctl --vacuum-size=100M                                # the journal furth
 apt-get clean                                                # downloaded packages; AlmaLinux: dnf clean packages
 ```
 
-If the backups are the largest part, make sure that they are also off this server, then lower `REDGRES_BACKUP_KEEP`; the next backup removes the older sets ([BACKUP_RECOVERY.md](BACKUP_RECOVERY.md)). If it is a database, delete data there or enlarge the disk. Never delete files in `/var/lib/postgresql` (AlmaLinux: `/var/lib/pgsql`), also not in `pg_wal`, nor in `/var/lib/redgres/redis`: that destroys the database. Afterwards check the services:
+If the backups are the largest part, make sure that they are also off this server, then keep fewer days (**Change** under **Automatic backups** on the page **Backup and restore**); the next backup removes the older sets ([BACKUP_RECOVERY.md](BACKUP_RECOVERY.md)). If it is a database, delete data there or enlarge the disk. Never delete files in `/var/lib/postgresql` (AlmaLinux: `/var/lib/pgsql`), also not in `pg_wal`, nor in `/var/lib/redgres/redis`: that destroys the database. Afterwards check the services:
 
 ```bash
 systemctl restart redgres
@@ -170,7 +172,7 @@ It does not fail either because a trigger or a timer does not start: one line in
 
 An update or rollback that was cut off, by a power failure or a killed process, leaves `/opt/redgres/.unfinished`. The next `upgrade.sh`, `update` or `rollback` sees it: when Redgres does not run, the release before comes back first, then the command goes on. When the new release runs, the update is finished. Nothing happens by itself at the start of the server, so run `upgrade.sh` again when the console does not come back.
 
-A rollback to a version without the page **Backup and restore** turns off its two path units and the restore job, and the next update turns them on again. The daily backup goes on, by the rule of the older version: it keeps the newest `REDGRES_BACKUP_KEEP` sets by number, also when several are of one day, and does not keep the last one of a deleted database for 30 days. Download what you need or raise the number before the next night. Databases that a restore kept stay in PostgreSQL, and `/var/lib/redgres-backup` stays as well, so the newer version knows them again. When the last restore was cut off, the rollback first has the job finish it. "The last restore was cut off and could not be finished" means that this did not work: the journal of `redgres-restore` has the reason, and after `systemctl start redgres-restore.service` the rollback can be tried again.
+A rollback to a version without the page **Backup and restore** turns off its two path units and the restore job, and the next update turns them on again. The older version backs up every night by its own rule, also when automatic backups were off: it keeps the newest `REDGRES_BACKUP_KEEP` sets by number, also when several are of one day, and does not keep the last one of a deleted database for 30 days. Download what you need or raise the number before the next night. Version 1.4.0 has the page but not the choice: after a rollback to it there is a backup every night at 02:30, kept for `REDGRES_BACKUP_KEEP` days (7 when nobody changed it). If you chose more days in the console, its next backup deletes the older ones. The rollback says so: write the number that it names into `/etc/redgres/redgres.env` before that night. What you chose stays in its file and counts again after the next update. Databases that a restore kept stay in PostgreSQL, and `/var/lib/redgres-backup` stays as well, so the newer version knows them again. When the last restore was cut off, the rollback first has the job finish it. "The last restore was cut off and could not be finished" means that this did not work: the journal of `redgres-restore` has the reason, and after `systemctl start redgres-restore.service` the rollback can be tried again.
 
 PostgreSQL/PgBouncer/extension packages are not part of an ordinary Redgres application update. The one exception is on AlmaLinux: an update installs `postgresql17-contrib`, `postgresql18-contrib` or `postgresql19-contrib` when it is missing, in the version of the server that is there, because a backup whose databases use `pg_trgm` or another of these extensions could not come back without it. Apply those only through a separately approved plan from [POSTGRESQL_PROVISIONING.md](POSTGRESQL_PROVISIONING.md), with exact package and extension release notes, database backups, preload/config diff, capacity review, maintenance window and restore evidence.
 
@@ -291,6 +293,8 @@ It verifies every user before and after, and puts the old configuration and user
    ```bash
    sudo "$(readlink -f /opt/redgres/current)/installer/install.sh" rollback --non-interactive --to VERSION
    ```
+
+   Before that, look for how many days backups are kept on the page **Backup and restore**. Version 1.4.0 and older ones do not know that number and [delete by their own](#releaseupdate-procedure).
 
    When the release is not there any more, this fetches it first and does the same:
 

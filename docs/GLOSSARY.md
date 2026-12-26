@@ -29,7 +29,8 @@
 - **System updates** — updates of the packages of the operating system, PostgreSQL, PgBouncer and Docker included. An **upgrade** is always the one of Redgres itself.
 - **Look** — finding out what could be updated or removed. It changes nothing on the server but its lists of packages.
 - **Plan** — the exact versions and files that the last look found. An update or a clean-up names it; if the server has changed since, nothing happens.
-- **Backup** — everything Redgres needs to bring the databases with their users and passwords, Redis and its own records back, saved at one moment on this server. Redgres makes one every night and tests that it can be restored.
+- **Backup** — everything Redgres needs to bring the databases with their users and passwords, Redis and its own records back, saved at one moment on this server. Redgres makes one every day, or on the days that the owner chose, and tests that it can be restored.
+- **Automatic backup** — one that Redgres makes by itself, on the days and at the time that the owner chose; one every day at 02:30 without a choice ([ADR-027](decisions/ADR-027-the-owner-chooses-when-backups-run.md)). Not one that the owner started with **Back up now**.
 - **Backup file** — a backup to take away: one file, locked with a password of its own that Redgres does not keep, and openable without Redgres ([ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md)).
 - **Restore test** — restoring a backup into a closed copy of PostgreSQL and counting what is there. It touches nothing that runs.
 - **Restore beside, in place** — make a copy of one database that no application uses, or let it take the place of the present one. The present one is then kept.

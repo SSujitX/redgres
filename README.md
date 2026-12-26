@@ -69,7 +69,7 @@
     <td width="50%" valign="top"><a href="docs/images/stats-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/stats-dark.webp"><img src="docs/images/stats-light.webp" alt="Live stats: charts of the last hour for processor, memory, network and disk, and the services with what each of them uses" width="1440"></picture></a><br><strong>Live stats</strong><br>The server and each service, now and over the last hour</td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><a href="docs/images/backups-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/backups-dark.webp"><img src="docs/images/backups-light.webp" alt="The page Backup and restore: the last backup, its restore test and the copy outside the server, and a list of earlier backups, each with Restore, Download and Delete" width="1440"></picture></a><br><strong>Backups</strong><br>Made every night, and each one is restored once as a test</td>
+    <td width="50%" valign="top"><a href="docs/images/backups-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/backups-dark.webp"><img src="docs/images/backups-light.webp" alt="The page Backup and restore: the last backup, its restore test and the copy outside the server, and a list of earlier backups, each with Restore, Download and Delete" width="1440"></picture></a><br><strong>Backups</strong><br>Made every night or on the days you choose, and each one is restored once as a test</td>
     <td width="50%" valign="top"><a href="docs/images/restore-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/restore-dark.webp"><img src="docs/images/restore-light.webp" alt="A window that restores the database shop from a backup of today, beside the present database or in its place" width="1440"></picture></a><br><strong>Bringing one back</strong><br>Beside the present database, or in its place with an undo</td>
   </tr>
   <tr>
@@ -102,7 +102,7 @@ Give each application its own user, which reaches the keys with its prefix and r
 
 - **Live stats:** processor, memory, disks and network, now and over the last hour, and what PostgreSQL, Redis and the busiest processes use.
 - **Updates and clean-up:** which updates of the system and of Redis wait and which of them restart a database. The console installs what you choose, frees disk space and memory, restarts a service or the server, and updates Redgres.
-- **Backups:** every night all databases, Redis and the state of Redgres, each restored into a throwaway copy before it counts as good. Bring back one database, beside the present one or in its place, and undo it if you like. Download a backup as one locked file, and [a new server gets everything back from it](#backups-and-another-server).
+- **Backups:** every night, or on the days and at the time you choose, all databases, Redis and the state of Redgres, each restored into a throwaway copy before it counts as good. Bring back one database, beside the present one or in its place, and undo it if you like. Download a backup as one locked file, and [a new server gets everything back from it](#backups-and-another-server).
 - **Logs:** PostgreSQL, PgBouncer, Redis, the tunnel, sign-ins, the kernel and more, live, with filters. Together they stay below the size you choose.
 - **Terminal:** a root shell in the browser. It is off until you turn it on.
 - **Audit log:** every change with who, what, when and from where, for up to a year.
@@ -113,7 +113,7 @@ Scripts and AI assistants can do much of this through an [API and an MCP server]
 
 - **No service for others.** It has one owner, no teams, and no customers who sign up.
 - **No replication, failover or cluster.** It is one server. If that is down, so are the databases.
-- **No recovery to a chosen minute.** You can go back to a backup: one is made every night, and one when you ask for it.
+- **No recovery to a chosen minute.** You can go back to a backup: one is made every night, or on the days you choose, and one when you ask for it.
 - **No SQL editor of its own.** The full installation brings pgAdmin and Redis Insight for that, and opens them from the menu.
 - **No adoption of an existing cluster by the installer**, and no upgrade to another major version of PostgreSQL, such as from 18 to 19. The way there is a new server and [a backup file](#backups-and-another-server).
 

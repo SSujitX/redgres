@@ -287,8 +287,9 @@ type BackupRun struct {
 	Seconds int `json:"seconds,omitempty"`
 	// PauseUntil is when the next one by hand can begin.
 	PauseUntil *time.Time `json:"pause_until,omitempty"`
-	// DailyAt is until when the job knows what became of the daily backups: when the
-	// last one began, or when one by hand was good that took the place of one.
+	// DailyAt is until when the job knows what became of the automatic backups: when the
+	// last one began, or when one by hand was good that took the place of one. One that
+	// only waited for a restore did not begin, unless the owner ended it.
 	DailyAt time.Time `json:"daily_at,omitzero"`
 	BootID  string    `json:"boot_id"`
 }

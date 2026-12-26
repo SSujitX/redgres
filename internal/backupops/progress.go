@@ -31,7 +31,8 @@ func (p *progress) complete(id string) {
 	p.save()
 }
 
-// save does not end a daily backup when the disk is full: the file only tells about it.
+// save does not end an automatic backup when the disk is full. When one began, the file
+// tells that too, but then there is schedule.seen.
 func (p *progress) save() {
 	err := writeRecord(p.path, p.run)
 	if err != nil && !p.lost {

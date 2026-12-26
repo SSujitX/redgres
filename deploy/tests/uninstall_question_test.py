@@ -32,10 +32,10 @@ def check(name, good, screen=None):
             print("\n".join("   | " + line for line in screen.everything().splitlines()))
 
 
-def run(server, *options, cols=80, rows=24, **env):
+def run(server, *options, cols=80, rows=24, command='exec bash "$0" "$@"', **env):
     root = os.path.join(servers, server)
     environment = {"R": root, "HOME": root + "/home", "SUDO_USER": "", "REDGRES_UNINSTALL_FROM_FILE": "1", "NO_COLOR": None, **env}
-    return root, Screen(["bash", root + "/uninstall.sh", *options], cols=cols, rows=rows, env=environment)
+    return root, Screen(["bash", "-c", command, root + "/uninstall.sh", *options], cols=cols, rows=rows, env=environment)
 
 
 def save(screen, name):
@@ -99,6 +99,16 @@ screen.type("o")
 screen.wait("› Only the console")
 screen.type("c" + ENTER)
 check("a letter chooses the answer that begins with it", screen.finish() == 1 and untouched(root), screen)
+
+# The question asks on the terminal, also when the input of the script is something else.
+root, screen = run("early", command='exec bash "$0" "$@" </dev/null')
+screen.wait("Looking at this server")
+screen.type("2" + ENTER)
+screen.wait("you type the name of this server")
+time.sleep(0.5)
+check("nor when the input is not the terminal", "› Cancel" in screen.text() and untouched(root), screen)
+screen.type(ENTER)
+check("where Enter alone is Cancel too", screen.finish() == 1 and untouched(root), screen)
 
 root, screen = run("early", TERM="dumb", rows=70, cols=300)
 screen.wait("Remove Redgres")

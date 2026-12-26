@@ -45,15 +45,15 @@ func readFromConsole(path string, console *account) ([]byte, error) {
 	owner := ownerOf(info)
 	switch {
 	case !info.Mode().IsRegular():
-		return nil, errors.New("the request is not a regular file")
+		return nil, errors.New("it is not a regular file")
 	case owner != os.Geteuid() && (console == nil || owner != console.uid):
-		return nil, errors.New("the request belongs to another account")
+		return nil, errors.New("it belongs to another account")
 	case linksOf(info) != 1:
-		return nil, errors.New("the request has another name too")
+		return nil, errors.New("it has another name too")
 	}
 	raw, err := io.ReadAll(io.LimitReader(file, maxRequest+1))
 	if err == nil && len(raw) > maxRequest {
-		err = errors.New("the request is too large")
+		err = errors.New("it is too large")
 	}
 	return raw, err
 }
@@ -72,7 +72,7 @@ func takeRequest(path string, console *account, request any) error {
 		return fmt.Errorf("%w: %w", errStuck, removeErr)
 	}
 	if err != nil {
-		return err
+		return fmt.Errorf("the request cannot be used: %w", err)
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()

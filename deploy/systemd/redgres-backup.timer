@@ -1,12 +1,14 @@
 [Unit]
-Description=Daily Redgres backup
+Description=Look every half hour whether a Redgres backup is due
 Documentation=https://github.com/SSujitX/redgres
 
 [Timer]
-OnCalendar=*-*-* 02:30:00
-RandomizedDelaySec=30min
-Persistent=true
-Unit=redgres-backup.service
+# The owner chooses the days and the time in the console, in half hours (ADR-027). What
+# was missed while the server was off is made up for at the first look, not in the middle
+# of its start, so this timer is not Persistent.
+# deploy/lib/backup_units.sh writes another time for a version that cannot look.
+OnCalendar=*:00/30
+Unit=redgres-backup-due.service
 
 [Install]
 WantedBy=timers.target

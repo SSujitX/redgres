@@ -495,6 +495,29 @@ func arch() string {
 	return runtime.GOARCH
 }
 
+// Zone returns the name of the time zone of this server, such as Europe/Berlin, or ""
+// when nobody knows it.
+func Zone() string {
+	r := reader{root: "/"}
+	return strings.TrimPrefix(strings.TrimSpace(r.timezone()), "Etc/")
+}
+
+// Location is the time zone of this server as it is now. A process that runs for months
+// would otherwise keep the one that it was started in.
+func Location() *time.Location {
+	r := reader{root: "/"}
+	return r.location()
+}
+
+func (r *reader) location() *time.Location {
+	if raw, err := os.ReadFile(r.file("etc/localtime")); err == nil {
+		if here, err := time.LoadLocationFromTZData(r.timezone(), raw); err == nil {
+			return here
+		}
+	}
+	return time.Local
+}
+
 func (r *reader) timezone() string {
 	if target, err := os.Readlink(r.file("etc/localtime")); err == nil {
 		if _, zone, ok := strings.Cut(filepath.ToSlash(target), "zoneinfo/"); ok {

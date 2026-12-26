@@ -310,6 +310,7 @@ func (s *Server) endpoints() []endpoint {
 	}{
 		{"POST", "/run", "Back up now", effectAdd, s.handleBackupRun},
 		{"POST", "/stop", "End the backup or the restore under way", effectChange, s.handleBackupStop},
+		{"PUT", "/schedule", "Choose when backups run by themselves, and for how long they stay", effectChange, s.handleBackupSchedule},
 		{"POST", "/restore", "Restore a database or Redis", effectChange, s.handleBackupRestore},
 		{"POST", "/kept/{id}/exchange", "Let what a restore left behind and the present one change places", effectChange, s.handleKeptExchange},
 		{"POST", "/kept/{id}/delete", "Delete what a restore left behind", effectDestroy, s.handleKeptDelete},
