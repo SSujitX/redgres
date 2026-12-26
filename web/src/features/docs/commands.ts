@@ -786,7 +786,7 @@ const debianCommands: readonly ServerCommand[] = [
     title: "Let a database read a backslash as PostgreSQL 19 does",
     text: `runuser -u postgres -- psql -v name=DATABASE <<<'ALTER DATABASE :"name" SET standard_conforming_strings = on'`,
     effect: "changes",
-    note: "DATABASE is its name, in quotes when it has a space. New connections have the setting, on port 6432 after PgBouncer was restarted. With off instead of on it is as before.",
+    note: "DATABASE is its name, in single quotes when it has a space. New connections have the setting, on port 6432 after PgBouncer was restarted. With off instead of on it is as before.",
   },
   {
     id: "strings-user",
@@ -835,6 +835,13 @@ const debianCommands: readonly ServerCommand[] = [
     note: "DATABASE is the name of the database. FILE is its file from the list before, such as postgres-0003.dump.",
   },
   {
+    id: "restore-extensions",
+    group: "by-hand",
+    title: "Look which extensions are missing here",
+    text: `"$PG/pg_restore" --list "$DUMP" | sed -nE 's/^[0-9]+; [0-9]+ [0-9]+ EXTENSION - (.*[^ ]) *$/\\1/p' | while read -r NAME; do\n  sql -At -v name="$NAME" <<<"SELECT 'missing: ' || :'name' WHERE NOT EXISTS (SELECT FROM pg_available_extensions WHERE name = :'name')"\ndone`,
+    note: "No line means that all are here. Install the package of a missing one first, then restore on the page Backups. Go on by hand only if the page still refuses.",
+  },
+  {
     id: "restore-move-aside",
     group: "by-hand",
     title: "Put the damaged database aside",
@@ -865,6 +872,14 @@ const debianCommands: readonly ServerCommand[] = [
     text: 'ROLE=PROJECT_USER\nsql -v role="$ROLE" <<\'SQL\'\nCREATE ROLE :"role" LOGIN CONNECTION LIMIT 20;\nGRANT :"role" TO redgres_admin WITH ADMIN TRUE, INHERIT TRUE, SET TRUE;\nSQL\nsql -v db="$DB" <<<\'DROP DATABASE IF EXISTS :"db";\'',
     effect: "changes",
     note: "The same for a file that you opened on the page Backups, because such a file does not hold the list that the command before reads. PROJECT_USER is the missing role. It has no password until you choose Rotate on the database.",
+  },
+  {
+    id: "restore-half",
+    group: "by-hand",
+    title: "Delete a half-restored database",
+    text: `sql -v db="$DB" <<<'DROP DATABASE IF EXISTS :"db";'`,
+    effect: "changes",
+    note: "Only after “Restore the database” ended with an error in the middle. The damaged database stays as DATABASE_before_restore.",
   },
   {
     id: "restore-delete-old",

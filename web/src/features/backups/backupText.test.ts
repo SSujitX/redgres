@@ -127,7 +127,7 @@ it("has words for every code of the contract", () => {
     expect(restoreReason(code).text, code).not.toBe(unknown.text);
   }
   expect(restoreReason("extension_missing", { detail: "postgis" })).toEqual({
-    text: "It needs the extension postgis. Either it is not installed on this server, or only an administrator can add it.",
+    text: "It needs the extension postgis. Install it on this server and restore again. If it is installed already, only an administrator can add it, and the database comes back only by hand.",
     way: "by-hand",
   });
   expect(plain(restoreReason("redis_memory", { need_bytes: 3 * 1024 ** 3, free_bytes: 2 * 1024 ** 3 }).text)).toBe(

@@ -588,18 +588,16 @@ func (c *restoreCommand) afterwards(run *backupwork.RestoreRun, shown shownResto
 	if later {
 		text = "What it had made was removed."
 	}
-	// The same file ends the same way when nothing of it can come after a change here.
-	same := run.Failed == backupwork.FailedDamaged || run.Failed == backupwork.FailedMajor || run.Failed == backupwork.FailedOldStrings
-	if none {
-		same = !slices.ContainsFunc(finallyAbsent(run.Databases), absent.canCome)
-	}
 	switch {
 	case run.Failed == backupwork.FailedNotEmpty:
 		return "Nothing was changed.", ""
 	case run.Failed == backupwork.FailedNotAllowed && run.Detail != "":
 		return "Nothing was changed. The same command shows that account and asks:", restoreAgain
-	case same:
-		return text, ""
+	case none && !later && !slices.ContainsFunc(finallyAbsent(run.Databases), absent.canCome):
+		// Nothing that changes here brings them back, but Redis, the users and the account can come.
+		return text + " The same command can bring back the rest without " + absent{names: namesOf(finallyAbsent(run.Databases))}.pick("this database", "these databases") + ":", restoreAgain
+	case !none && (run.Failed == backupwork.FailedDamaged || run.Failed == backupwork.FailedMajor):
+		return text, "" // the same file ends the same way
 	case run.Failed == backupwork.FailedMissing:
 		file := ""
 		if shown.File.Path != "" {

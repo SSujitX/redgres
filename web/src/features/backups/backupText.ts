@@ -457,8 +457,8 @@ export function restoreReason(code: string, { detail = "", need_bytes = 0, free_
     case "too_many_kept":
       return { text: "Three earlier states are still kept. Delete one of them first." };
     case "extension_missing":
-      // The job does not tell apart whether it is missing or needs an administrator.
-      return { text: `It needs the extension${detail ? ` ${displayText(detail)}` : ""}. Either it is not installed on this server, or only an administrator can add it.`, way: "by-hand" };
+      // The job does not say which of both it is.
+      return { text: `It needs the extension${detail ? ` ${displayText(detail)}` : ""}. Install it on this server and restore again. If it is installed already, only an administrator can add it, and the database comes back only by hand.`, way: "by-hand" };
     case "dump_refused":
       return isHypertable(detail)
         ? { text: "It has hypertables of TimescaleDB, which come back only by hand.", way: "hypertables" }

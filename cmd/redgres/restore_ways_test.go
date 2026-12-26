@@ -531,7 +531,7 @@ func TestARestoreThatStopsSaysWhyAndHowToGoOn(t *testing.T) {
 	// The first name of the list decides why it ended, but not whether another try helps.
 	for failed, says := range map[string]string{
 		"extension_missing postgis": empty + " Full log",
-		backupwork.FailedOldStrings: "What it had made was removed, and this server is empty again. Full log",
+		backupwork.FailedOldStrings: "What it had made was removed, and this server is empty again. The same command can bring back the rest without these databases: sudo /opt/redgres/current/redgres restore Full log",
 	} {
 		t.Run("old strings, and "+failed, func(t *testing.T) {
 			s, o := order(t)

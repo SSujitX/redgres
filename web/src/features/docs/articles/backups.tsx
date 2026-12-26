@@ -522,7 +522,9 @@ export function MoveServer() {
       </p>
       <H2>If the file is refused</H2>
       <p>
-        Remove Redgres only from a server that nobody uses yet. All databases on it are deleted.
+        Sometimes the file needs an empty server with another PostgreSQL. If nobody uses the new server yet, remove Redgres
+        there and install it with that version. If somebody does, take another server, because removing Redgres deletes all
+        databases on it.
       </p>
       <Terms>
         <Term name="This server is in use">
@@ -530,13 +532,12 @@ export function MoveServer() {
           <Ui>Backups</Ui> and restore single databases.
         </Term>
         <Term name="The file comes from a newer version">
-          Of Redgres: update the new server, then run the command again. Of PostgreSQL: remove Redgres from the new
-          server and install it with that version.
+          Of Redgres: update the new server, then run the command again. Of PostgreSQL: the new server needs that version
+          too.
         </Term>
         <Term name="A database needs an extension">
-          The screen shows the command that installs it. If it shows none, there is no package for this PostgreSQL:
-          remove Redgres from the new server and install it with the version of the old one. The other databases do not
-          wait for it.
+          The screen shows the command that installs it. If it shows none, there is no package for this PostgreSQL, and
+          the database needs a server with the version of the old one. The other databases do not wait for it.
         </Term>
       </Terms>
       <H2>If a database has the old strings</H2>
@@ -554,7 +555,7 @@ export function MoveServer() {
         <li>Look at it the way your application connects. It has to say on:</li>
       </ol>
       <Example title="With the user of your application, asks for its password">
-        {'psql "host=127.0.0.1 port=6432 dbname=DATABASE user=PROJECT_USER sslmode=require" -c "SHOW standard_conforming_strings"'}
+        {`psql "host=127.0.0.1 port=6432 dbname='DATABASE' user=PROJECT_USER sslmode=require" -c "SHOW standard_conforming_strings"`}
       </Example>
       <p>If it still says off, the user has this setting too. Take it away, then restart PgBouncer once more:</p>
       <Cmd id="strings-user" />
@@ -569,8 +570,9 @@ export function MoveServer() {
         </li>
       </ol>
       <p>
-        If the old server is gone, install Redgres with PostgreSQL 18 on another empty server and restore the file there. It
-        comes back as it is. Then follow these steps on that server.
+        If the old server is gone, you need an empty server with PostgreSQL 18. Restore the file there, then follow these
+        steps on it. If nobody uses the new server yet, remove Redgres there and install it with 18. Otherwise take another
+        one.
       </p>
     </>
   );
@@ -648,7 +650,7 @@ export function RestoreByHand() {
       <p>
         As long as the console runs, use the page Backups. It is safer, because it gives a backup no rights:{" "}
         <DocLink to="restore" />. If the page says that a backup holds something that a project cannot have, or that only an
-        administrator can add an extension, these commands bring the database back all the same.
+        administrator can add an extension, these commands bring the database back.
       </p>
       <H2>Before you begin</H2>
       <ul>
@@ -675,10 +677,11 @@ export function RestoreByHand() {
       <Cmd id="backup-sets" />
       <H2>Restore one database</H2>
       <p>
-        Name the database and its file, put the damaged one aside, and restore. Go on only when a command ended without an
-        error.
+        Name the database and its file, and look whether this server has all extensions that it needs. Then put the damaged
+        one aside, and restore. Go on only when a command ended without an error.
       </p>
       <Cmd id="restore-name" />
+      <Cmd id="restore-extensions" />
       <Cmd id="restore-move-aside" />
       <Cmd id="restore-database" />
       <p>If it says that a role does not exist, the user was deleted as well. Bring it back, then restore again:</p>
@@ -687,8 +690,13 @@ export function RestoreByHand() {
       <p>
         If it says <code>unrecognized configuration parameter</code>, this PostgreSQL does not have a setting of the
         database any more. Take the setting away where the backup comes from, with <code>ALTER DATABASE … RESET</code>, and
-        make a new backup there.
+        make a new backup there. Name its folder and file as above.
       </p>
+      <p>
+        After this error, and after any other in the middle, delete the half-restored database before you restore again. If
+        it says at once that the database <code>already exists</code>, put that one aside instead.
+      </p>
+      <Cmd id="restore-half" />
       <p>
         Start your application and look at the data. Only when everything is right, delete the old copy. If the project had
         been deleted in Redgres, its saved password is gone too: choose <Ui>Rotate</Ui> on the database.
