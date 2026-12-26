@@ -172,14 +172,17 @@ An update or rollback that was cut off, by a power failure or a killed process, 
 
 A rollback to a version without the page **Backups** turns off its two path units and the restore job, and the next update turns them on again. The daily backup goes on, by the rule of the older version: it keeps the newest `REDGRES_BACKUP_KEEP` sets by number, also when several are of one day, and does not keep the last one of a deleted database for 30 days. Download what you need or raise the number before the next night. Databases that a restore kept stay in PostgreSQL, and `/var/lib/redgres-backup` stays as well, so the newer version knows them again. When the last restore was cut off, the rollback first has the job finish it. "The last restore was cut off and could not be finished" means that this did not work: the journal of `redgres-restore` has the reason, and after `systemctl start redgres-restore.service` the rollback can be tried again.
 
-PostgreSQL/PgBouncer/extension packages are not part of an ordinary Redgres application update. The one exception is on AlmaLinux: an update installs `postgresql17-contrib` or `postgresql18-contrib` when it is missing, in the version of the server that is there, because a backup whose databases use `pg_trgm` or another of these extensions could not come back without it. Apply those only through a separately approved plan from [POSTGRESQL_PROVISIONING.md](POSTGRESQL_PROVISIONING.md), with exact package and extension release notes, database backups, preload/config diff, capacity review, maintenance window and restore evidence.
+PostgreSQL/PgBouncer/extension packages are not part of an ordinary Redgres application update. The one exception is on AlmaLinux: an update installs `postgresql17-contrib`, `postgresql18-contrib` or `postgresql19-contrib` when it is missing, in the version of the server that is there, because a backup whose databases use `pg_trgm` or another of these extensions could not come back without it. Apply those only through a separately approved plan from [POSTGRESQL_PROVISIONING.md](POSTGRESQL_PROVISIONING.md), with exact package and extension release notes, database backups, preload/config diff, capacity review, maintenance window and restore evidence.
 
 ## Updates and restarts of the server
 
-The page **Updates and clean-up** of the console installs the updates of the system, removes what nothing needs any more, restarts one service or the whole server, and installs a new release of Redgres. The root job `redgres-care` does the work ([ADR-020](decisions/ADR-020-live-stats-and-server-care.md)). It looks once a day, and it changes nothing that nobody asked for.
+The page **Updates and clean-up** of the console installs the updates of the system and of Redis, removes what nothing needs any more, restarts one service or the whole server, and installs a new release of Redgres. The root job `redgres-care` does the work ([ADR-020](decisions/ADR-020-live-stats-and-server-care.md)). It looks once a day, and it changes nothing that nobody asked for.
 
 - **An update installs exactly the versions of the list.** When the package servers offer something else by then, nothing is changed and the page shows the new list. Changed settings files are kept as they are.
 - **What restarts PostgreSQL, PgBouncer or Redis is a choice of its own.** Those packages come last, so the databases are down for their installation only. When the packages do not restart their service themselves (`/usr/sbin/policy-rc.d`), the job does. Not offered here: a new major version of PostgreSQL, packages that are held (`apt-mark hold`, on AlmaLinux `dnf versionlock`), updates that would remove other packages, and updates that the system still rolls out in steps.
+- **The patch of Redis is one line of the list.** It is the image that the installed release of Redgres was tested with, so upgrade Redgres first. The page then looks again by itself. Redis stays in its series: 8.2 gets patches of 8.2 only. The image is loaded while Redis goes on. After the packages the container is made again with it: Redis is away while it starts and loads its data, some seconds, or longer when it holds many GB, and its keys and users stay. When it does not come back with all of them, the version from before runs again. A backup that runs is waited for, for 30 minutes at most, and the page says so; while a restore runs, nothing is updated.
+- **A look also brings Redis back** when the power went in the middle of its patch. It does that before it asks the package servers, so it needs no network for it.
+- pgAdmin and Redis Insight are not in the list. They come with the upgrade of Redgres.
 - **Free up space** on **Live stats** does the same clean-up and can also give back the memory that holds copies of files. Nothing is lost by that, but databases read from the disk until the copies are back, so do not make a habit of it; a second time within ten minutes it is left out, and the rest is done all the same. Memory that programs use is not freed this way.
 - **No service is restarted because of a library.** The page names the services that still run the old version, and whether the server itself needs a restart.
 - **A restart of the server is refused in the first ten minutes after its start**, while packages are being installed, while Redgres is being updated, and while a restore runs.
@@ -197,9 +200,16 @@ When an action failed:
 | The page says | Look at |
 |---|---|
 | Another program installs packages | `unattended-upgrades` or `dnf-automatic` is usually done after some minutes: `ps -ef \| grep -E 'apt\|dpkg\|dnf'` |
-| The package servers do not answer | `apt-get update`; a dead address in `/etc/apt/sources.list.d/` that is not of the system or of PostgreSQL does not stop an update. AlmaLinux: `dnf makecache --refresh` and `/etc/yum.repos.d/` |
+| The package servers or Docker Hub do not answer | `apt-get update`; a dead address in `/etc/apt/sources.list.d/` that is not of the system or of PostgreSQL does not stop an update. AlmaLinux: `dnf makecache --refresh` and `/etc/yum.repos.d/`. Docker Hub: `curl -sI https://registry-1.docker.io/v2/` answers 401 when it can be reached. It lets one address load only so many images in some hours. Without the box for what restarts Redis, the rest can be installed meanwhile |
 | Installing failed | the end of `run.log`; then `dpkg --audit`. An installation that was cut short appears in the list again, and the next update finishes it. AlmaLinux: `dnf check`; if it names packages that are there twice, `dnf history redo last` finishes the installation |
+| Redis could not be updated | the end of `run.log`. When the new version did not work, the last 50 lines that it wrote to its own log stand there: its container is gone, so `docker logs redgres-redis` shows only the version from before, which runs again with all keys and users. The next action, also **Look again**, replaces `run.log`; `journalctl -u redgres-care.service` keeps the same lines |
+| Redis could not be updated, and the version from before did not come back as it should | the end of `run.log`, then `df -h /var/lib/docker /var/lib/redgres` and `docker logs redgres-redis --tail 100`. The data is still in `/var/lib/redgres/redis/data`. **Look again** tries once more to bring Redis back, and so does the look once a day |
+| Whether Redis needs an update is not known | `docker ps --all --filter name=redgres-redis`, then `docker logs redgres-redis --tail 100`. It did not answer within ten seconds, or it does not run, or no look has worked since the upgrade of Redgres. Start it, or wait until it has loaded its data, and look again |
+| Redis has a newer version, which has to wait | [Redis users after a restart](#redis-users-after-a-restart). Run that command before Redis restarts for any reason, then look again |
+| A backup or a restore was running | `systemctl status redgres-backup redgres-restore`, then try again when it is done |
 | A service did not come back | `systemctl --failed`, then `journalctl -u UNIT -n 50` |
+
+**"Redis has a newer version, which Redgres does not install."** The container, `/etc/redgres/redis-compose.yml` or one of the settings `dir`, `appendonly`, `appenddirname`, `appendfilename` and `aclfile` is not as the installer made it. A container that is made again could then come back without its data or its users, so the job leaves it alone. Take the change back and look again. If you need it, make a backup, write the image of your series from [COMPATIBILITY.md](COMPATIBILITY.md) into the line `image:` of that file, and run `docker compose -f /etc/redgres/redis-compose.yml up --detach`. Never go to another series this way: there is no way back.
 
 On a system without `apt` or `dnf` the page can look, restart and upgrade Redgres, but it neither installs updates nor cleans up.
 
@@ -354,15 +364,15 @@ sudo /opt/redgres/current/redgres access close
 
 It closes the firewall rules, PostgreSQL and PgBouncer, and prints `Closed` only after both answer on `127.0.0.1` and on no other address.
 
-**Close it by hand**, when the application is not installed any more or an older release runs. As root, with `18` as the version of PostgreSQL. On AlmaLinux the service is `postgresql-18` instead of `postgresql@18-main`:
+**Close it by hand**, when the application is not installed any more or an older release runs. As root, with `19` as the version of PostgreSQL. On AlmaLinux the service is `postgresql-19` instead of `postgresql@19-main`:
 
 ```bash
-echo "listen_addresses = '127.0.0.1'" >/etc/postgresql/18/main/conf.d/redgres-listen.conf
+echo "listen_addresses = '127.0.0.1'" >/etc/postgresql/19/main/conf.d/redgres-listen.conf
 sed -i -e 's/^listen_addr = .*/listen_addr = 127.0.0.1/' -e 's/^auth_type = .*/auth_type = scram-sha-256/' -e '/^auth_hba_file = /d' /etc/pgbouncer/pgbouncer.ini
-systemctl restart postgresql@18-main pgbouncer
-sed -i '/^# BEGIN redgres-access/,/^# END redgres-access/d' /etc/postgresql/18/main/pg_hba.conf
+systemctl restart postgresql@19-main pgbouncer
+sed -i '/^# BEGIN redgres-access/,/^# END redgres-access/d' /etc/postgresql/19/main/pg_hba.conf
 rm -f /etc/pgbouncer/redgres-hba.conf
-systemctl reload postgresql@18-main
+systemctl reload postgresql@19-main
 ss -Hlnt | grep -E ':(5432|6432) '    # only 127.0.0.1
 ufw status numbered                   # delete the rules with the comment redgres-database
 ```
@@ -387,7 +397,7 @@ The console shows one of these reasons:
 | Reason | Look at |
 |---|---|
 | `not_managed` | Somebody changed one of the settings in [DEPLOYMENT.md](DEPLOYMENT.md#3-services-and-bindings), or Redgres did not install this PostgreSQL. The journal of `redgres-access` names the setting. |
-| `postgres_failed` | `journalctl -u postgresql@18-main` (AlmaLinux: `postgresql-18`) and `/var/log/postgresql`. Often another program already uses port 5432 on one address, or `pg_hba.conf` has a line that PostgreSQL does not accept (`SELECT * FROM pg_hba_file_rules WHERE error IS NOT NULL`). |
+| `postgres_failed` | `journalctl -u postgresql@19-main` (AlmaLinux: `postgresql-19`) and `/var/log/postgresql`. Often another program already uses port 5432 on one address, or `pg_hba.conf` has a line that PostgreSQL does not accept (`SELECT * FROM pg_hba_file_rules WHERE error IS NOT NULL`). |
 | `pgbouncer_failed` | `journalctl -u pgbouncer` and `/var/log/postgresql/pgbouncer.log` |
 | `firewall_failed` | `ufw status`, on AlmaLinux `firewall-cmd --state` and `journalctl -u firewalld`. After closing, PostgreSQL is closed all the same; only a rule stayed behind. |
 | `too_late` | The job saw the request to open only after four minutes and did nothing. `systemctl status redgres-access.path` shows whether the trigger runs; `systemctl start redgres-access` starts it again. |

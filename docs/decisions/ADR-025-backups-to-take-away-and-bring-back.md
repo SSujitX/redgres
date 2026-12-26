@@ -13,7 +13,7 @@ What makes this hard:
 - A project's password is with an application, so a project can put code into its database. Whoever restores a dump runs that code. The runbook restores as the PostgreSQL superuser.
 - After a run the folder of a backup belongs to the account `redgres`, so the web process can exchange a backup together with its checksums.
 - A file with everything is worth as much as the server.
-- PostgreSQL's own programs had faults that let a prepared archive run code as the account that reads it (CVE-2026-116314, fixed in 18.7 and 17.12).
+- PostgreSQL's own programs had faults that let a prepared archive run code as the account that reads it (CVE-2026-116314, fixed in 18.7 and 17.12; 19.0 is not on the list of affected versions).
 
 The first draft was tried out on real servers and attacked from three sides (security, operation, owner). What follows is the result.
 
@@ -45,7 +45,7 @@ The first draft was tried out on real servers and attacked from three sides (sec
 ### Restore a database
 
 12. **Two ways, the harmless one first.** *Beside the present database* makes a copy, `NAME_from_YYYYMMDD`; the application notices nothing, and the owner can look and take back single rows. *In place of the present database* then also exchanges the names; the present one stays as `NAME_before_YYYYMMDD`. A copy can be put in place later, and an exchange can be undone. A database that was deleted comes back under its name with its user and password.
-13. **A root job does it.** The web process checks the owner password and writes a request: which backup, which database, which way. The job checks everything again. It needs PostgreSQL 18.7 or 17.12, room for the restored database with its real size and a reserve, and a database whose owner `redgres_admin` belongs to. The page says these things before the password is asked.
+13. **A root job does it.** The web process checks the owner password and writes a request: which backup, which database, which way. The job checks everything again. It needs PostgreSQL 19.0, 18.7 or 17.12, or a newer patch of these, room for the restored database with its real size and a reserve, and a database whose owner `redgres_admin` belongs to. The page says these things before the password is asked.
 14. **`pg_restore` runs as a login that has rights in the copy only**, not even those of the project. The login `redgres_restore_<hex>` is made for this one restore, owns the empty copy and is a member of nothing. The program runs in the sandbox of the restore test, as the account `redgres-restore`, without a network. Its only way out is a socket file; the job behind it lets only this login into this database and nowhere else. Afterwards the job ends the login's sessions, hands everything over to the project role, and removes the login.
 15. **What needs more rights is left out and named.** A rehearsal without data shows which entries of the dump a login without rights cannot restore: event triggers, subscriptions, functions in C and a few more. Only these kinds may be missing. If anything else fails, nothing is restored. Extensions that need the superuser are made by the job, by name only: the ones that the live database has, or, when it was deleted, the ones that the installed PostgreSQL calls trusted.
 16. **The exchange** pauses the pool in PgBouncer, renames both databases in one transaction while sessions are ended, and lets the pool go on. Either both names change or none. Both names and OIDs are written down before, so that after a power cut the job sees from PostgreSQL what happened, and goes on or cleans up. The clean-up drops a database only if name and OID are the ones it wrote down, and never one with a live name.
@@ -59,11 +59,11 @@ The first draft was tried out on real servers and attacked from three sides (sec
 21. **Only root starts it, and only on an empty server:** no project database, no key in Redis. An account that was already made is replaced after a question. The account of the old server comes along when its password, typed on the terminal, fits; otherwise root gets a new setup link. So the rule of ADR-022 holds: the first account comes from something that only root can do.
 22. The command opens and checks the whole file, shows what is in it, what does not fit and why, and asks. From then on a unit of systemd does the work; the terminal only shows it and can be closed. After a restart of the server it goes on by itself, because the opened files lie in a folder of root. **One database that cannot come back does not stop the others.**
 23. It uses the inventory only through a closed list of things: logins with fixed attributes and no membership outside the file, databases as in points 14 and 15, extensions by name after they were shown to root, the Redis dump and users except `default`, the vault key, the audit log. API keys, sessions, switches, open work and the domain do not come along. The new server keeps its own administrator passwords, addresses and settings, and PostgreSQL stays closed to other computers.
-24. An empty Redis is changed from 8.2 to 8.8 when the file needs it. A newer PostgreSQL or a newer Redgres in the file is refused before the first change.
+24. An empty Redis is changed to the newest series, today 8.12, when its own cannot read the file. This is the only way in which Redgres changes the series of a Redis ([ADR-026](ADR-026-newest-versions-by-default.md)). A newer PostgreSQL or a newer Redgres in the file is refused before the first change.
 
 ### Order among the jobs
 
-25. Backup and restore share one lock in a folder of root. The nightly run waits for it and goes first over one by hand; a restore waits for a backup and says so, and the backup can be stopped. While a restore runs, updates, restarts and a rollback of Redgres are refused by name, and it does not begin while one of them runs.
+25. Backup and restore share one lock in a folder of root. The nightly run waits for it and goes first over one by hand; a restore waits for a backup and says so, and the backup can be stopped. While a restore runs, updates, restarts and a rollback of Redgres are refused by name, and it does not begin while one of them runs. A patch of Redis takes the lock as well: it waits for a backup, and is refused while a restore works.
 
 ### Who may do it
 

@@ -15,7 +15,7 @@ Do not claim PITR or near-zero RPO unless WAL/AOF handling and restore drills pr
 
 ## 2. What the daily backup does
 
-`redgres-backup.timer` starts `redgres-backup.service` every day at 02:30 plus up to 30 minutes. The service runs `redgres backup run` as root. It covers the full-stack install only: PostgreSQL 17 or 18 and the `redgres-redis` container on the same host. On any other install the command says so, records `not_supported`, exits non-zero and creates no set. Install and update turn the timer on. To keep it off, run `systemctl disable --now redgres-backup.timer`; updates respect that.
+`redgres-backup.timer` starts `redgres-backup.service` every day at 02:30 plus up to 30 minutes. The service runs `redgres backup run` as root. It covers the full-stack install only: PostgreSQL 17, 18 or 19 and the `redgres-redis` container on the same host. On any other install the command says so, records `not_supported`, exits non-zero and creates no set. Install and update turn the timer on. To keep it off, run `systemctl disable --now redgres-backup.timer`; updates respect that.
 
 One run:
 
@@ -105,7 +105,7 @@ Restoring a database runs functions that its owner stored in it, for example in 
 
 The Redis copy gets no host directory, network or capabilities either.
 
-The owner of a database can also give it defaults (`ALTER DATABASE … SET`) that end a session, make it read only, take the rights of the superuser away or choose an encoding that cannot hold the data. Every connection of a backup and of its restore test overrides the defaults that could stop it or change what is read: `role`, `local_preload_libraries`, `quote_all_identifiers`, `default_transaction_read_only`, the lock, statement, transaction and idle limits, `array_nulls`, `restrict_nonsystem_relation_kind`, `client_encoding` and `search_path`. `pg_dump` and `pg_restore` set the others that matter themselves.
+The owner of a database can also give it defaults (`ALTER DATABASE … SET`) that end a session, make it read only, take the rights of the superuser away or choose an encoding that cannot hold the data. Every connection of a backup and of its restore test overrides the defaults that could stop it or change what is read: `role`, `local_preload_libraries`, `quote_all_identifiers`, `default_transaction_read_only`, the lock, statement, transaction and idle limits, `array_nulls`, `restrict_nonsystem_relation_kind`, `client_encoding` and `search_path`. `pg_dump` and `pg_restore` set the others that matter themselves. `standard_conforming_strings` stays as the database has it, because functions in it can depend on it, also those that compute a stored column while its rows come back. PostgreSQL 19 does not know the setting off any more and refuses such a dump. The restore then ends with `old_strings`, and the owner has to turn it on in the old database first.
 
 What such code can still do:
 
@@ -170,7 +170,7 @@ Then set `REDGRES_BACKUP_OFFHOST_COMMAND=/etc/redgres-offhost/copy` in `/etc/red
 
 ## 8. Restore runbook
 
-Run everything as root in one `bash` shell. The commands use PostgreSQL 18; change the path for 17. On AlmaLinux it is `/usr/pgsql-18/bin`. Try a restore on an isolated host before you replace production data.
+Run everything as root in one `bash` shell. The commands use PostgreSQL 19; change the path for 18 or 17. On AlmaLinux it is `/usr/pgsql-19/bin`. Try a restore on an isolated host before you replace production data.
 
 **Warning:** the commands restore as the PostgreSQL superuser, so functions stored in the dump run with full control of the cluster and of the `postgres` OS account. That is how `pg_restore` works. If you suspect that somebody misused a project's password, do not restore its dump this way. Read it first with `pg_restore --file=- "$DUMP" | less`, looking at functions, triggers and CHECK constraints, or restore it on a throwaway machine.
 
@@ -182,7 +182,7 @@ Run everything as root in one `bash` shell. The commands use PostgreSQL 18; chan
 BACKUPS=/var/lib/redgres/backups
 ID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["backup_set_id"])' "$BACKUPS/current.json")
 SET=$BACKUPS/sets/$ID
-PG=/usr/lib/postgresql/18/bin
+PG=/usr/lib/postgresql/19/bin
 # The defaults that a project gave its database must not stop the restore.
 export PGOPTIONS='-c role=none -c local_preload_libraries= -c quote_all_identifiers=off -c default_transaction_read_only=off -c statement_timeout=0 -c lock_timeout=0 -c transaction_timeout=0 -c idle_session_timeout=0 -c idle_in_transaction_session_timeout=0 -c array_nulls=on -c restrict_nonsystem_relation_kind='
 
@@ -203,7 +203,8 @@ A database that is missing here, or has the kind `postgres.database.unverified`,
 
 The page **Backups** does this without the commands below, through a root job (`internal/backupops/restore_*.go`, [ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md) points 12 to 17). The warning above does not hold for it: no code from the dump gets the rights of the superuser, or those of the project.
 
-- It needs PostgreSQL 18.7 or 17.12, and on the disk of the data directory the size of the database, `max_wal_size` and 2 GiB. When less than 1 GiB is left while it works, it ends and takes back what it made.
+- It needs PostgreSQL 19.0, 18.7 or 17.12, or a newer patch of these. A backup of a newer major version than the one here is refused before anything is made: by its inventory, or by what `pg_restore --list` says when it has none.
+- It needs on the disk of the data directory the size of the database, `max_wal_size` and 2 GiB. When less than 1 GiB is left while it works, it ends and takes back what it made.
 - `pg_restore` runs in the sandbox of section 4. It signs in as `redgres_restore_<8 hex digits>`, a login that is a member of nothing and owns an empty database of the same name. A first run without rows shows what such a login cannot restore. That is left out and named: event triggers, subscriptions, functions in C and a few more kinds. When anything else fails, nothing is restored.
 - Rows in a table of an extension come back only when the project may write there itself. Extensions such as `timescaledb` do what stands in their tables with the rights of the superuser. With PostGIS that means the systems of coordinates that somebody added to `spatial_ref_sys`; when there are none, nothing is named. The database from before still has them.
 - A database with hypertables of `timescaledb` does not come back this way, because a login without rights cannot make their chunks. The restore says so and changes nothing. A superuser can restore it by hand, with [the steps that TimescaleDB describes](https://www.tigerdata.com/docs/self-hosted/latest/backup-and-restore/logical-backup): the extension in the version of the backup (`inventory.json` names it), `timescaledb_pre_restore()`, `pg_restore`, `timescaledb_post_restore()`.
@@ -215,7 +216,7 @@ The page **Backups** does this without the commands below, through a root job (`
 
 `/var/lib/redgres-backup/kept.json` lists the databases that restores left beside a project. One that you drop or rename by hand leaves the list with the next restore. The console cannot drop one that has a subscription, a slot of logical replication in use or a prepared transaction: `DROP SUBSCRIPTION`, the program that reads the slot, or `ROLLBACK PREPARED` has to end that first.
 
-By hand, when Redgres does not run or PostgreSQL is older:
+By hand, when Redgres does not run or PostgreSQL has an older patch than these, but never with a backup of a newer major version:
 
 This keeps the damaged database under another name until you are satisfied. Replace `shop` and the file name with the values from 8.1.
 
@@ -277,6 +278,10 @@ systemctl start redgres
 
 The restore job does this itself (`internal/backupops/restore_redis.go`). It has the `redis-check-rdb` of the installed image read the dump, stops Redis, makes the dump the first part of the append-only file and starts Redis again. What was there stays in a folder of its own in `/var/lib/redgres/redis/data` until the owner deletes it. It comes back when Redis cannot load the dump, says nothing for 5 minutes, or needs more than a tenth above its `maxmemory`. Redis need not run before: that it cannot read its own files any more is a reason to restore. A copy needs its size and 256 MiB of free disk space, going back 16 MiB.
 
+A Redis reads the dumps of its own series and of older ones: 8.2 up to form 12, 8.8 up to 14, 8.12 up to 17. The page **Backups** refuses a dump that is too new for the Redis here. Only a restore of everything changes the series, and only of an empty Redis (section 8.7).
+
+The same code makes the container again when the page **Updates and clean-up** brings a patch of Redis (`internal/backupops/redis_image.go`, [ADR-020](decisions/ADR-020-live-stats-and-server-care.md)). It takes the lock of the jobs, so no backup and no restore works meanwhile. It writes the users into their file, holds back the writes of the applications for as long as it counts what is there, and starts the new version with the same data. When that does not start, or users, functions or keys are missing, the version of before runs again. The output of the job then ends with the last 50 lines that the new one wrote; what stands there in quotes is hidden, because it can be a setting or data. When the version of before does not run either, the job says that Redis may not work now. `/var/lib/redgres-backup/private/redis-image.json` holds both images and what was counted, from before Redis is stopped until it works again. After a power cut the next look for updates goes by it: Redis runs again with all it had, and the patch is offered once more when it was not finished. A Redis whose compose file was changed, or which keeps its users in another place, is not touched.
+
 The commands below do it by hand, on a server where Redgres does not run. The two ways do not mix: when `/var/lib/redgres/redis/data` has a folder `swap.*`, the job was cut off and ends its work at the next start of the server.
 
 Redis ignores an RDB file when it starts with `appendonly yes`, so the file is loaded once without it. The users come from the set, except `default`, whose password belongs to this host. If `/etc/redgres/redis.conf` has no `aclfile` line, run `sudo ./deploy/install.sh redis-acl-persist` first.
@@ -337,7 +342,7 @@ For each drill record the date, backup set ID, target host, tool versions, durat
 The order of the work, and why:
 
 1. It looks at the file and at the server once more, now under the lock of the jobs. Until here nothing is changed.
-2. An empty Redis 8.2 becomes 8.8 when the file needs it.
+2. An empty Redis of an older series becomes 8.12 when only that can read the file.
 3. The vault key of the old server takes the place of the present one, passwords that are saved here are encrypted with it, and `redgres.service` starts again, because it reads the key only at its start. All saved passwords arrive after that.
 4. Redis: data, users and their saved passwords. It comes before the databases because it takes minutes and ends everything when it fails.
 5. All logins, then their memberships among each other. A login that is here already stays as it is.
@@ -347,7 +352,7 @@ The order of the work, and why:
 
 Nothing else comes out of the old control state. It is read by a program that runs as `redgres`, because the file is foreign and the reader is large.
 
-**When it cannot go on,** because the disk is full, Redis cannot take the data, no database came back, or root ends it with the ID of the order in `private/everything/stop`, it removes what it made, puts the vault key back and leaves an empty server. A Redis that became 8.8 stays 8.8, because 8.2 cannot read its files any more. A PostgreSQL that does not answer, also one that crashed and is back after seconds, or a job that holds the lock is tried again five times first. What such a try left of a database, by `journal.json` of 8.2, is removed before the next one begins. From step 7 on nothing is taken back: a step that fails five times is left out.
+**When it cannot go on,** because the disk is full, Redis cannot take the data, no database came back, or root ends it with the ID of the order in `private/everything/stop`, it removes what it made, puts the vault key back and leaves an empty server. A Redis that became 8.12 stays 8.12, because an older one cannot read its files any more. A PostgreSQL that does not answer, also one that crashed and is back after seconds, or a job that holds the lock is tried again five times first. What such a try left of a database, by `journal.json` of 8.2, is removed before the next one begins. From step 7 on nothing is taken back: a step that fails five times is left out.
 
 The job does not end while an order is open, because nothing else would start it again. When it can neither go on nor clean up, for example because it cannot write `record.json` on a full disk, it tries again once a minute, and `journalctl -u redgres-restore` says why. The same goes for settings in `/etc/redgres/redgres.env` that are wrong: it reads them again each time. When one of the two holds it up and nothing has moved for a minute, the window of `redgres restore` says which. On a full disk make room first, because the order to end the restore has to be written there.
 
@@ -359,7 +364,7 @@ The job does not end while an order is open, because nothing else would start it
 
 `redgres backup run` writes this catalog. This section freezes the filesystem manifest types used by `backup.EvaluateDropGate` ([ADR-011](decisions/ADR-011-drop-backup-gate.md)). There is no SQLite backup table. The catalog jail is `REDGRES_BACKUP_CATALOG`. The only manifest the gate reads is jail-root **`current.json`**; artifact files referenced by that manifest also live below the jail. `status.json` next to it records the last run for `GET /api/v1/backup` and has no influence on the gate. Clients never supply a path.
 
-Required identity: `schema_version` = 1; `backup_set_id` 32 lowercase hex; `completed_at` RFC3339Nano; `cluster.system_identifier` decimal string of `SELECT system_identifier FROM pg_control_system()` ([17](https://www.postgresql.org/docs/17/functions-info.html), [18](https://www.postgresql.org/docs/18/functions-info.html)).
+Required identity: `schema_version` = 1; `backup_set_id` 32 lowercase hex; `completed_at` RFC3339Nano; `cluster.system_identifier` decimal string of `SELECT system_identifier FROM pg_control_system()` ([17](https://www.postgresql.org/docs/17/functions-info.html), [18](https://www.postgresql.org/docs/18/functions-info.html), [19](https://www.postgresql.org/docs/19/functions-info.html)).
 
 Required PostgreSQL artifact for DROP of database `D`: `kind=postgres.database`, `name=D`, `sha256` 64 lowercase hex, `size_bytes` ≥ 0, `path` relative and jail-local via `internal/securefile`. `restore` speaks for the artifacts of this kind only.
 

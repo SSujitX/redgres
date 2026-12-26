@@ -48,7 +48,7 @@ Every variable that Redgres reads is listed here. `internal/config` loads and ch
 | `REDGRES_POSTGRES_PASSWORD_FILE` | Only password source. Symlinks and non-regular files are rejected. Production also rejects missing, empty, or group/world-readable files. |
 | `REDGRES_POSTGRES_SSLMODE` | Development default `prefer`. Production requires `require`, `verify-ca`, or `verify-full`. |
 | `REDGRES_POSTGRES_SSLROOTCERT` | Trusted CA path when verifying |
-| `REDGRES_POSTGRES_EXPECTED_MAJOR` | Optional identity assertion (`17` or `18`); detected `server_version_num` remains authoritative |
+| `REDGRES_POSTGRES_EXPECTED_MAJOR` | Optional identity assertion (`17`, `18` or `19`); detected `server_version_num` remains authoritative |
 | `REDGRES_POSTGRES_PROTECTED_DATABASES` | Additional comma-separated deny set (plus hard-coded `postgres`, `template0`, `template1`, `database_console_vault`, and the admin catalog database) |
 | `REDGRES_POSTGRES_PROTECTED_ROLES` | Additional owner deny set (plus hard-coded admin/builtin roles and `pg_*`) |
 | `REDGRES_POSTGRES_PUBLIC_HOST` | Optional host for project `postgresql://` URLs, for a cluster that Redgres did not install or that sits behind another address. It overrides what the console knows about the address ([API.md](API.md#connection-addresses)) and opens nothing by itself. No whitespace, `@`, `/`, or URI scheme. Without it, URLs name where PostgreSQL answers now ([ADR-019](decisions/ADR-019-database-access-from-other-computers.md)). Does not mark PostgreSQL configured. |
@@ -89,7 +89,7 @@ These are application connection settings, not authority to install PostgreSQL o
 | `REDGRES_REDIS_ALLOW_PLAINTEXT` | Default false. `redis://` to non-loopback requires true. Loopback `redis://` is allowed without it. `rediss://` is always accepted. |
 | `REDGRES_REDIS_PUBLIC_HOST` | Optional host for the `rediss://` URLs of Redis ACL users, together with the next key. Without both, URLs name where Redgres itself reaches Redis. No whitespace, `@`, `/`, or URI scheme. |
 | `REDGRES_REDIS_PUBLIC_PORT` | Optional TCP port (1–65535) for the same URLs. No silent default. |
-| `REDGRES_REDIS_EXPECTED_SERIES` | Optional identity assertion (`8.2` or `8.8`); detected `INFO server` `redis_version` remains authoritative. Empty is allowed. Any other value fails `Load` and names this env var (never echoes the value). Setting it without `REDGRES_REDIS_ADMIN_URL_FILE` fails closed (same partial-key pattern as `REDGRES_POSTGRES_EXPECTED_MAJOR`). It cannot widen the release-owned matrix in [COMPATIBILITY.md](COMPATIBILITY.md). |
+| `REDGRES_REDIS_EXPECTED_SERIES` | Optional identity assertion (`8.2`, `8.8` or `8.12`); detected `INFO server` `redis_version` remains authoritative. Empty is allowed. Any other value fails `Load` and names this env var (never echoes the value). Setting it without `REDGRES_REDIS_ADMIN_URL_FILE` fails closed (same partial-key pattern as `REDGRES_POSTGRES_EXPECTED_MAJOR`). It cannot widen the release-owned matrix in [COMPATIBILITY.md](COMPATIBILITY.md). |
 
 Plain `redis://` to non-loopback is rejected unless the explicit private-path override is true. Public generated URLs use `rediss://`. Validation errors name the environment variable and never echo the URL, userinfo, or host from the secret file.
 

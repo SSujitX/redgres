@@ -5,8 +5,8 @@ Where the installer puts what, and who may reach it. What passed on a real host 
 ## 1. Supported production profile
 
 - Ubuntu Server 24.04 LTS (production profile). The installer also accepts Ubuntu 22.04 and 26.04, Debian 12 and 13 and AlmaLinux 9 and 10; which of them passed the rehearsal is in [COMPATIBILITY.md](COMPATIBILITY.md#operating-systems); none of these is production-supported until §6 there.
-- systemd for Redgres, a selected supported PostgreSQL 17/18 release, PgBouncer, cloudflared, timers, and log lifecycle.
-- Docker Engine + Compose plugin for a selected supported Redis 8.2/8.8 release and optional Redis Insight.
+- systemd for Redgres, a selected supported PostgreSQL release (17, 18 or 19), PgBouncer, cloudflared, timers, and log lifecycle.
+- Docker Engine + Compose plugin for a selected supported Redis release (8.12 or 8.2; 8.8 on servers that have it) and optional Redis Insight.
 - PostgreSQL and PgBouncer host-native to preserve existing cluster integration and simplify direct backup/recovery.
 - Cloudflare Tunnel + Access for browser consoles.
 - Certbot with the DNS challenge for the certificates of the databases.
@@ -14,7 +14,7 @@ Where the installer puts what, and who may reach it. What passed on a real host 
 
 Kubernetes and an installation in containers only are out of scope: one path that is tested, not two that are half tested.
 
-The authoritative choices, defaults, detection rules, and required test combinations are in [COMPATIBILITY.md](COMPATIBILITY.md). Exact patch versions, package repositories, image tags, and image digests are pinned by each Redgres release; deployment never follows an upstream `latest` tag. The live installer path installs **named** packages: `postgresql-17|18` (AlmaLinux: `postgresql17|18-server`) from PGDG and the Docker packages of the system or, on Debian 12 and AlmaLinux, of Docker itself ([the table](COMPATIBILITY.md#operating-systems)). It records the resolved versions. A working Docker engine that is already on the host is used, and no Docker package is installed ([INSTALLER_SPEC.md](INSTALLER_SPEC.md)). That is not a COMPATIBILITY.md §6 widening of production support.
+The authoritative choices, defaults, detection rules, and required test combinations are in [COMPATIBILITY.md](COMPATIBILITY.md). Exact patch versions, package repositories, image tags, and image digests are pinned by each Redgres release; deployment never follows an upstream `latest` tag. The live installer path installs **named** packages: `postgresql-17|18|19` (AlmaLinux: `postgresql17|18|19-server`) from PGDG and the Docker packages of the system or, on Debian 12 and AlmaLinux, of Docker itself ([the table](COMPATIBILITY.md#operating-systems)). It records the resolved versions. A working Docker engine that is already on the host is used, and no Docker package is installed ([INSTALLER_SPEC.md](INSTALLER_SPEC.md)). That is not a COMPATIBILITY.md §6 widening of production support.
 
 PostgreSQL may be safely adopted when already installed or provisioned fresh on this host. PostgreSQL packages, optional extension packages, per-database extension state, preload/restart changes and PgBouncer are separate lifecycles governed by [POSTGRESQL_PROVISIONING.md](POSTGRESQL_PROVISIONING.md); no production profile installs every optional capability.
 
@@ -77,15 +77,15 @@ Redis data ownership follows the container UID/GID and must be explicitly valida
 
 ### AlmaLinux
 
-The files of Redgres are where they are on Ubuntu and Debian. This differs:
+The files of Redgres are where they are on Ubuntu and Debian. This differs, here with PostgreSQL 19:
 
 | What | Where |
 |---|---|
-| Data of PostgreSQL | `/var/lib/pgsql/18/data` |
-| Settings of PostgreSQL | `/etc/postgresql/18/main/`: `postgresql.conf`, `pg_hba.conf`, `pg_ident.conf`, `conf.d/`. The `postgresql.conf` in the data folder ends with four lines that point there. The `pg_hba.conf` in the data folder is not read. |
-| Programs of PostgreSQL | `/usr/pgsql-18/bin`; `psql` and `pg_dump` also in `/usr/bin` |
-| Services | `postgresql-18.service`, `pgbouncer.service` |
-| Logs of the databases | `/var/log/postgresql/postgresql-18-main.log` and `pgbouncer.log`, kept short by `/etc/logrotate.d/redgres-postgresql` |
+| Data of PostgreSQL | `/var/lib/pgsql/19/data` |
+| Settings of PostgreSQL | `/etc/postgresql/19/main/`: `postgresql.conf`, `pg_hba.conf`, `pg_ident.conf`, `conf.d/`. The `postgresql.conf` in the data folder ends with four lines that point there. The `pg_hba.conf` in the data folder is not read. |
+| Programs of PostgreSQL | `/usr/pgsql-19/bin`; `psql` and `pg_dump` also in `/usr/bin` |
+| Services | `postgresql-19.service`, `pgbouncer.service` |
+| Logs of the databases | `/var/log/postgresql/postgresql-19-main.log` and `pgbouncer.log`, kept short by `/etc/logrotate.d/redgres-postgresql` |
 | PgBouncer | runs as `pgbouncer`, its socket is in `/run/pgbouncer` |
 | First certificate of the databases | `/etc/pki/tls/private/ssl-cert-snakeoil.pem` and `.key`, made by the installer |
 | Package sources | `/etc/yum.repos.d/redgres-postgresql.repo`, `docker-ce.repo`, `cloudflared.repo`; EPEL for certbot. Packages are checked against their key; those of PostgreSQL and Docker are pinned by fingerprint. |
@@ -106,9 +106,9 @@ SELinux stays enforcing. Redgres sets no rule and no exception: its files have t
 | Backups (`redgres-backup`) | systemd timer, and a path unit for the page Backups, as root | none |
 | Restores (`redgres-restore`) | systemd path unit, and at every start of the server, as root | none |
 | Certificates (`redgres-tls-issue`), removing the firewall rule of port 8989 (`redgres-bootstrap-ufw-remove`) | systemd path units, as root | none |
-| PostgreSQL 17 or 18 | systemd | `127.0.0.1:5432` |
+| PostgreSQL 17, 18 or 19 | systemd | `127.0.0.1:5432` |
 | PgBouncer | systemd | `127.0.0.1:6432` |
-| Redis 8.2 or 8.8, without TLS | Docker | `127.0.0.1:6380` |
+| Redis 8.2, 8.8 or 8.12, without TLS | Docker | `127.0.0.1:6380` |
 | pgAdmin | Docker | `127.0.0.1:5052` |
 | Redis Insight | Docker | `127.0.0.1:5542` |
 | cloudflared | systemd | outbound tunnel, no listener |

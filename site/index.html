@@ -348,7 +348,7 @@
               </tr>
               <tr>
                 <th scope="row">
-                  <strong>PostgreSQL 17 or 18</strong>
+                  <strong>PostgreSQL 19, 18 or 17</strong>
                   <span>From the packages of the PostgreSQL project</span>
                 </th>
                 <td data-name="Port"><code>5432</code></td>
@@ -364,7 +364,7 @@
               </tr>
               <tr>
                 <th scope="row">
-                  <strong>Redis 8.2 or 8.8</strong>
+                  <strong>Redis 8.12 or 8.2</strong>
                   <span>In a Docker container</span>
                 </th>
                 <td data-name="Port"><code>6380</code></td>
@@ -416,7 +416,7 @@
             <li>No replication, no failover, no cluster. If the server is down, so are the databases.</li>
             <li>No recovery to a chosen minute. You can go back to a backup: one every night, and one when you ask.</li>
             <li>No SQL editor of its own. For queries it installs pgAdmin, and <code>psql</code> works in the terminal.</li>
-            <li>No upgrade from PostgreSQL 17 to 18, and no adoption of a cluster that is on the server already.</li>
+            <li>No upgrade to another major version of PostgreSQL, and no adoption of a cluster that is on the server already.</li>
             <li>No sign-in, file storage or generated API for your application. <a href="compare/">Supabase and Neon have those</a>.</li>
           </ul>
         </div>
@@ -430,8 +430,8 @@
         <div class="about">
           <ul>
             <li>
-              The console, the API and the installer have automated tests. PostgreSQL 17 and 18 are tested with Redis 8.2 and
-              8.8.
+              The console, the API and the installer have automated tests. Each release is tested with PostgreSQL 17, 18 and
+              19 and Redis 8.2, 8.8 and 8.12, in six pairs.
             </li>
             <li>The installation is tested on all seven systems in containers with systemd.</li>
             <li>
@@ -457,14 +457,14 @@
             <dt>I have PostgreSQL already. Can I use the console with it?</dt>
             <dd>
               The installer does not take over an existing cluster.
-              <a href="install/#app-only">The application alone</a> works with a PostgreSQL 17 or 18 that accepts TLS and a
-              Redis 8.2 or 8.8. It shows your databases, but cannot create one or show its password.
+              <a href="install/#app-only">The application alone</a> works with a PostgreSQL 17, 18 or 19 that accepts TLS and
+              a Redis 8.2, 8.8 or 8.12. It shows your databases, but cannot create one or show its password.
             </dd>
             <dt>Does it send anything home?</dt>
             <dd>
-              No. The server asks the package servers and GitHub for updates, and Cloudflare and Let&rsquo;s Encrypt if you
-              connect a domain at Cloudflare. A server that does not know its own public address asks api.ipify.org for it when
-              Redgres is installed or updated. The console loads nothing from other sites.
+              No. The server asks the package servers, Docker Hub and GitHub for updates, and Cloudflare and Let&rsquo;s
+              Encrypt if you connect a domain at Cloudflare. A server that does not know its own public address asks
+              api.ipify.org for it when Redgres is installed or updated. The console loads nothing from other sites.
             </dd>
           </dl>
         </div>

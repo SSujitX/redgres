@@ -1,6 +1,6 @@
 # ADR-008: Tested service-version matrix and operator selection
 
-Status: Accepted
+Status: Accepted, the matrix and the defaults amended by [ADR-026](ADR-026-newest-versions-by-default.md) on 2026-12-26
 Date: 2026-08-23
 
 ## Context
@@ -10,7 +10,7 @@ The original Redgres specification fixed the deployment and test language to Pos
 ## Decision
 
 - Each Redgres release owns an explicit, tested compatibility matrix documented in [../COMPATIBILITY.md](../COMPATIBILITY.md).
-- The initial target matrix is PostgreSQL 17 and 18 crossed with Redis 8.2 and 8.8. PostgreSQL 18 is the fresh/local default. Redis 8.2 is the conservative production default and Redis 8.8 is the local latest-tested default.
+- The initial target matrix is PostgreSQL 17 and 18 crossed with Redis 8.2 and 8.8. PostgreSQL 18 is the fresh/local default. Redis 8.2 is the conservative production default and Redis 8.8 is the local latest-tested default. *(Replaced by [ADR-026](ADR-026-newest-versions-by-default.md): the newest tested version is the default.)*
 - Fresh installation allows selection only from the release matrix. Existing mode detects the actual server versions and optionally compares them with operator-provided expected versions.
 - Supported versions are release metadata/code, not an environment-variable allow-list that an operator can widen.
 - Exact package versions and container digests are pinned in release metadata. `latest` and prerelease service versions are not production inputs.

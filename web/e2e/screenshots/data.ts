@@ -47,8 +47,8 @@ const status = {
 const redisStatus = {
   state: "ok",
   metrics: {
-    version: "8.2.9",
-    uptime_seconds: 41 * 86_400 + 7 * 3600,
+    version: "8.12.2",
+    uptime_seconds: 14 * 86_400 + 7 * 3600,
     connected_clients: 14,
     used_memory_bytes: 183.4 * MIB,
     max_memory_bytes: 1 * GIB,
@@ -104,8 +104,8 @@ const databases = [
 const postgresStatus = {
   state: "ok",
   metrics: {
-    version: "18.7",
-    uptime_seconds: 41 * 86_400 + 7 * 3600,
+    version: "19.0",
+    uptime_seconds: 14 * 86_400 + 7 * 3600,
     connections: 23,
     max_connections: 100,
     latency_ms: 0.38,
@@ -369,7 +369,7 @@ const logSources = [
   ["terminal", "redgres-terminal.service"],
   ["tunnel", "cloudflared.service"],
   ["certificates", "certbot.service"],
-  ["postgres", "/var/log/postgresql/postgresql-18-main.log"],
+  ["postgres", "/var/log/postgresql/postgresql-19-main.log"],
   ["pgbouncer", "/var/log/postgresql/pgbouncer.log"],
   ["redis", "redgres-redis"],
   ["pgadmin", "redgres-pgadmin"],
@@ -384,7 +384,7 @@ const logSources = [
 
 type Line = [seconds: number, level: "error" | "warning" | "info", origin: string, text: string];
 
-/** What PostgreSQL 18 writes on an ordinary morning, with one mistake in a query. */
+/** What PostgreSQL 19 writes on an ordinary morning, with one mistake in a query. */
 const written: Line[] = [
   [3241, "info", "", "checkpoint starting: time"],
   [3204, "info", "", "checkpoint complete: wrote 362 buffers (2.2%), wrote 1 SLRU buffers; 0 WAL file(s) added, 0 removed, 0 recycled; write=36.204 s, sync=0.018 s, total=36.241 s; sync files=64, longest=0.005 s, average=0.001 s; distance=5402 kB, estimate=8470 kB"],

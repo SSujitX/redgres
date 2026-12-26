@@ -20,7 +20,7 @@ Roadmap items are not implementation claims. Each milestone exits only through t
 
 - Explicit command allow-list and versioned presets.
 - No-store credential handling; the passwords are saved in the vault since 1.4 ([ADR-023](decisions/ADR-023-saved-redis-passwords.md)).
-- ACL management and the Redis 8.2/8.8 TLS integration matrix defined in [COMPATIBILITY.md](COMPATIBILITY.md).
+- ACL management and the TLS integration matrix with every series of Redis in [COMPATIBILITY.md](COMPATIBILITY.md).
 - Migration from legacy Redact without importing runtime SQLite blindly.
 
 ## M3 — PostgreSQL read-only parity
@@ -28,7 +28,7 @@ Roadmap items are not implementation claims. Each milestone exits only through t
 - pgx adapter, inventory/details/security/tables/rows.
 - Direct/PgBouncer health and URL metadata.
 - Protected target policy.
-- PostgreSQL 17/18 catalog and capability compatibility matrix.
+- Catalog and capability compatibility matrix with every PostgreSQL in [COMPATIBILITY.md](COMPATIBILITY.md).
 
 ## M4 — vault and PostgreSQL provisioning
 

@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Install Redgres: PostgreSQL and Redis on Ubuntu, Debian or AlmaLinux</title>
-    <meta name="description" content="Install PostgreSQL 17 or 18, Redis 8.2 or 8.8 and the Redgres console on Ubuntu, Debian or AlmaLinux with one command. Then sign in, update, go back or remove it." />
+    <meta name="description" content="Install PostgreSQL 19, 18 or 17, Redis 8.12 or 8.2 and the Redgres console on Ubuntu, Debian or AlmaLinux with one command. Then sign in, update, go back or remove it." />
     <link rel="canonical" href="https://redgres.com/install/" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Redgres" />
@@ -92,11 +92,11 @@
               </tr>
               <tr>
                 <th scope="row">PostgreSQL</th>
-                <td>17 or 18, a new cluster. The server must not have one yet</td>
+                <td>19, 18 or 17, a new cluster. The server must not have one yet</td>
               </tr>
               <tr>
                 <th scope="row">Redis</th>
-                <td>8.2 or 8.8, a new one in a container</td>
+                <td>8.12 or 8.2, a new one in a container</td>
               </tr>
               <tr>
                 <th scope="row">Domain</th>
@@ -154,11 +154,11 @@
               </tr>
               <tr>
                 <th scope="row">PostgreSQL</th>
-                <td>18, or 17</td>
+                <td>19, or 18 or 17</td>
               </tr>
               <tr>
                 <th scope="row">Redis</th>
-                <td>8.2, or 8.8</td>
+                <td>8.12, or 8.2. Its makers support 8.2 until 1 September 2030</td>
               </tr>
               <tr>
                 <th scope="row">PgBouncer</th>
@@ -250,10 +250,10 @@
         <div class="about">
           <div class="command">
             <div class="command-head">
-              <span id="pin-name">With PostgreSQL 17 and everything else as recommended</span>
+              <span id="pin-name">With PostgreSQL 18 and everything else as recommended</span>
               <button type="button" class="copy" data-copy="pin" aria-describedby="pin-name" hidden>Copy</button>
             </div>
-            <pre><code id="pin">curl <span>-fsSL</span> https://raw.githubusercontent.com/<wbr />SSujitX/<wbr />redgres/<wbr />master/<wbr />install.sh | sudo bash <span>-s</span> <span>--</span> <span>--yes</span> <span>--postgres</span> 17</code></pre>
+            <pre><code id="pin">curl <span>-fsSL</span> https://raw.githubusercontent.com/<wbr />SSujitX/<wbr />redgres/<wbr />master/<wbr />install.sh | sudo bash <span>-s</span> <span>--</span> <span>--yes</span> <span>--postgres</span> 18</code></pre>
           </div>
           <table class="versions">
             <thead>
@@ -269,15 +269,15 @@
               </tr>
               <tr>
                 <th scope="row"><code>--version 1.4.0</code></th>
-                <td>This release instead of the newest</td>
+                <td>This release instead of the newest, with the PostgreSQL and Redis that it knows</td>
               </tr>
               <tr>
-                <th scope="row"><code>--postgres 17</code></th>
-                <td>PostgreSQL 17 or 18</td>
+                <th scope="row"><code>--postgres 18</code></th>
+                <td>PostgreSQL 19, 18 or 17</td>
               </tr>
               <tr>
-                <th scope="row"><code>--redis 8.8</code></th>
-                <td>Redis 8.2 or 8.8</td>
+                <th scope="row"><code>--redis 8.2</code></th>
+                <td>Redis 8.12 or 8.2</td>
               </tr>
               <tr>
                 <th scope="row"><code>--pgbouncer no</code></th>
@@ -308,8 +308,8 @@
             PostgreSQL user for the console, which is not a superuser, the settings for both connections, and the start.
           </p>
           <p>
-            It needs a PostgreSQL 17 or 18 that accepts TLS and a Redis 8.2 or 8.8. The console then shows your databases, but
-            cannot create or copy one, nor show or change its password. That needs the full installation.
+            It needs a PostgreSQL 17, 18 or 19 that accepts TLS and a Redis 8.2, 8.8 or 8.12. The console then shows your
+            databases, but cannot create or copy one, nor show or change its password. That needs the full installation.
           </p>
           <p>
             The full installation has the application in it. After one, run this only if you removed the console alone: it
@@ -333,6 +333,10 @@
           <p>
             In the console, under Updates and clean-up, or with this command. Databases, passwords and settings stay. If the
             new version does not start, the one before comes back by itself.
+          </p>
+          <p>
+            PostgreSQL and Redis keep the version they have. Their patches wait on the same page in the console, and you
+            install them there, because they restart a database.
           </p>
         </div>
         <div class="about">

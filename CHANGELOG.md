@@ -6,6 +6,41 @@ What is not released yet stands under "Unreleased": one to three sentences about
 
 ## Unreleased
 
+New servers get PostgreSQL 19 and Redis 8.12, unless you choose older ones. A server that you have keeps the versions it runs. Its Redis has security holes that a patch closes: upgrade Redgres first, then install the update of Redis in the console (see below).
+
+### Upgrade notes
+
+- **Redis needs an update for its security.** The upgrade of Redgres does not install it, because Redis restarts for it. After the upgrade, open **Updates and clean-up**, tick the box **Also the one that restarts Redis**, and install. When updates of PostgreSQL wait too, one box is for all of them, such as **Also the 3 that restart PostgreSQL and Redis**. Redis 8.2 becomes 8.2.13, and 8.8 becomes 8.8.6. Its keys and users stay. It is away until it has read them again: some seconds, or longer when there are many GB. This is for the Redis that Redgres installed. If you installed the application alone (`--app-only`), update your Redis yourself. If the page says "Redis has a newer version, which Redgres does not install", its files were changed, and Redgres leaves it alone.
+- **A server that was first installed with 1.2.3 or older** keeps the users of Redis only in memory, unless you have used the command `redis-acl-persist` since: every restart of Redis or of the server deletes them. The update of Redis waits there until its users are in a file. The page **Updates and clean-up** says so, and **What to do** has the one command for it. Use it before you restart anything.
+- Nothing moves your server to another major version of PostgreSQL or another series of Redis. PostgreSQL 18 stays 18, and Redis 8.2 stays 8.2.
+- The makers of Redis end 8.8 on 29 January 2027. A server that has it goes on working and gets the patches until then. The way to 8.12 is a new server on which you restore a backup of the old one ("Move to another server" in the documentation of the console).
+- If one of your databases has the old setting `standard_conforming_strings` off: PostgreSQL 19 does not have it any more. Before such a database can move to a server with 19, you have to turn it on. "Move to another server" in the documentation says how. On 18 and 17 nothing changes.
+- The upgrade also loads new versions of pgAdmin and Redis Insight. Redis Insight is a bigger download than before, 406 MB instead of 111 MB. When less than about 2 GB of the disk are free, both stay as they are, and the upgrade says so.
+- For scripts: `install.sh --yes` now installs PostgreSQL 19 and Redis 8.12. `--postgres 18 --redis 8.2` brings what it brought before. `--redis 8.8` still works, with a warning.
+
+### Added
+
+- PostgreSQL 19 and Redis 8.12, for new servers and for the application alone (`--app-only`).
+- Patches of Redis on the page **Updates and clean-up**. Before, Redis stayed at the version that was installed first.
+- The documentation in the console says until when each version of PostgreSQL and Redis gets corrections ("What Redgres does").
+
+### Changed
+
+- A new server gets the newest versions that were tested: PostgreSQL 19 instead of 18, and Redis 8.12 instead of 8.2. Both came out in November 2026, and some extensions, such as TimescaleDB, have no package for PostgreSQL 19 yet. If you need one of them or like it calmer, choose 18. Redis 8.2 is there as well, and its makers support it until 1 September 2030.
+- Redis 8.8 is not offered to new servers any more.
+- pgAdmin 9.20, which knows PostgreSQL 19, and Redis Insight 3.12.0.
+- When you restore a backup file on a new server whose Redis is too old for it, the empty Redis becomes 8.12. Before, it became 8.8.
+
+### Fixed
+
+- A backup file from a server with a newer PostgreSQL is refused before anything begins when you restore one database from it. Before, the restore began, and then it gave a wrong reason or could leave out a function.
+- When a backup comes from a newer Redis than the server has, the page **Backups** says so and shows how to move to a new server. Before, it sent you to **Updates and clean-up**, which does not help.
+
+### Security
+
+- Redis 8.2.13, 8.8.6 and 8.12.2. In older ones, commands that a Redis user had begun could run as the user `default`, who may do everything, after you had deleted that user.
+- A release of Redgres is no longer published while a patch of PostgreSQL or Redis is missing in it, and every week a check looks for new versions.
+
 ## 1.4.0 (2026-12-26)
 
 Backups you can download and bring back: one database with a click, or everything on a new server. One command installs Redgres, and you create your account in the browser. After a crash Redgres no longer loses its own records.

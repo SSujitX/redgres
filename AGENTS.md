@@ -37,7 +37,7 @@ Read-only parity sources are `D:\code\github\database-app` (PostgreSQL) and `D:\
 | Migration/cutover | `docs/MIGRATION.md`; `docs/ROADMAP.md`; `docs/TESTING.md`; affected ADRs |
 | Tests/release evidence | `docs/TESTING.md`; `docs/ACCEPTANCE_CHECKLIST.md`; `docs/TRACEABILITY.md` |
 | Documentation in the console | `web/src/features/docs/`; `docs/UX.md` |
-| Release notes; proposing a release | `CHANGELOG.md`, "Unreleased"; `scripts/changelog.py`; `.cursor/commands/release-redgres.md` |
+| Release notes; proposing a release | `CHANGELOG.md`, "Unreleased"; `scripts/changelog.py`; `scripts/check-versions.py`; `.cursor/commands/release-redgres.md` |
 | Public GitHub Pages | `site/` only; never publish `docs/` |
 
 ## Invariants
@@ -52,7 +52,7 @@ Read-only parity sources are `D:\code\github\database-app` (PostgreSQL) and `D:\
 8. Rollback changes only application binaries/config—not data, migrations, rotations, Redis state, or backups.
 9. Installer runs are idempotent; only explicit fresh-install mode with validated preconditions may overwrite, reinitialize, or remove a PostgreSQL cluster.
 10. Backup acceptance requires checksums and an isolated restore; same-server copies are not disaster recovery.
-11. `docs/COMPATIBILITY.md` owns support: exact immutable artifacts only, with no floating tags, implicit majors, or config-based widening.
+11. `docs/COMPATIBILITY.md` owns support: the newest tested final release is the fresh default (ADR-026), exact immutable artifacts only, no floating tags, implicit majors, or config-based widening.
 12. PostgreSQL adoption, packages/extensions, preload/restart, and PgBouncer are separate lifecycles. Existing mode preserves by default; no blanket extension enabling, `template1` changes, or unapproved restart.
 13. The web process never gains rights. Root work belongs to a helper with a fixed list of actions, which checks each request again and follows no link in folders that `redgres` or `postgres` can write.
 14. Changes of stored data start off. Overwriting or deleting needs the owner password or a key's capability, and is refused when the value changed since it was read (ADR-015).

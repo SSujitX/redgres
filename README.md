@@ -23,8 +23,8 @@
 </p>
 
 <p>
-  <img src="https://img.shields.io/badge/PostgreSQL-17%20%7C%2018-4169E1?style=for-the-badge&logo=postgresql&logoColor=white" alt="PostgreSQL 17 and 18" height="28">
-  <img src="https://img.shields.io/badge/Redis-8.2%20%7C%208.8-DC382D?style=for-the-badge&logo=redis&logoColor=white" alt="Redis 8.2 and 8.8" height="28">
+  <img src="https://img.shields.io/badge/PostgreSQL-17%20%7C%2018%20%7C%2019-4169E1?style=for-the-badge&logo=postgresql&logoColor=white" alt="PostgreSQL 17, 18 and 19" height="28">
+  <img src="https://img.shields.io/badge/Redis-8.2%20%7C%208.12-DC382D?style=for-the-badge&logo=redis&logoColor=white" alt="Redis 8.2 and 8.12" height="28">
   <img src="https://img.shields.io/badge/Go-1.27-00ADD8?style=for-the-badge&logo=go&logoColor=white" alt="Go 1.27" height="28">
   <img src="https://img.shields.io/badge/React-19.2-20232A?style=for-the-badge&logo=react&logoColor=61DAFB" alt="React 19.2" height="28">
   <img src="https://img.shields.io/badge/TypeScript-7.0-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript 7.0" height="28">
@@ -101,7 +101,7 @@ Give each application its own user, which reaches the keys with its prefix and r
 ### The server
 
 - **Live stats:** processor, memory, disks and network, now and over the last hour, and what PostgreSQL, Redis and the busiest processes use.
-- **Updates and clean-up:** which updates of the system wait and which of them restart a database. The console installs what you choose, frees disk space and memory, restarts a service or the server, and updates Redgres.
+- **Updates and clean-up:** which updates of the system and of Redis wait and which of them restart a database. The console installs what you choose, frees disk space and memory, restarts a service or the server, and updates Redgres.
 - **Backups:** every night all databases, Redis and the state of Redgres, each restored into a throwaway copy before it counts as good. Bring back one database, beside the present one or in its place, and undo it if you like. Download a backup as one locked file, and [a new server gets everything back from it](#backups-and-another-server).
 - **Logs:** PostgreSQL, PgBouncer, Redis, the tunnel, sign-ins, the kernel and more, live, with filters. Together they stay below the size you choose.
 - **Terminal:** a root shell in the browser. It is off until you turn it on.
@@ -115,7 +115,7 @@ Scripts and AI assistants can do much of this through an [API and an MCP server]
 - **No replication, failover or cluster.** It is one server. If that is down, so are the databases.
 - **No recovery to a chosen minute.** You can go back to a backup: one is made every night, and one when you ask for it.
 - **No SQL editor of its own.** The full installation brings pgAdmin and Redis Insight for that, and opens them from the menu.
-- **No adoption of an existing cluster by the installer**, and no upgrade from PostgreSQL 17 to 18.
+- **No adoption of an existing cluster by the installer**, and no upgrade to another major version of PostgreSQL, such as from 18 to 19. The way there is a new server and [a backup file](#backups-and-another-server).
 
 ### Beside Supabase, Neon, Prisma and Drizzle
 
@@ -134,15 +134,17 @@ Prisma and Drizzle work with a database from Redgres like with any other. Prisma
 | | Versions |
 |---|---|
 | System | Ubuntu 22.04, 24.04, 26.04 · Debian 12, 13 · AlmaLinux 9, 10, on amd64 |
-| PostgreSQL | 17 or 18 (default), from the packages of the PostgreSQL project |
-| Redis | 8.2 (default) or 8.8, in a Docker container |
+| PostgreSQL | 19 (default), 18 or 17, from the packages of the PostgreSQL project |
+| Redis | 8.12 (default) or 8.2, in a Docker container |
 | PgBouncer | Optional, from the same packages as PostgreSQL |
 
 The full installation refuses every other system before anything is changed, relatives of these included. `latest` is never installed: each release names its versions, and the images are pinned by digest. [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) has the details.
 
+The default is the newest final version that the release was tested with. If you like it calmer, or need an extension that is not ready for 19 yet, such as TimescaleDB, take PostgreSQL 18. Redis 8.2 has the support of its makers until 1 September 2030. For 8.12 they have not named a day; normally a series ends six months after the next one comes out. They end Redis 8.8 on 29 January 2027, so the installer does not offer it any more; a server that has it goes on working and gets its patches until then. An update never moves a server to another major version of PostgreSQL or another series of Redis, such as from 8.2 to 8.12.
+
 ### What is tested
 
-The console, the API and the installer have automated tests, and PostgreSQL 17 and 18 are tested with Redis 8.2 and 8.8. The installation is tested on all seven systems in containers with systemd. It is also tested on virtual machines on GitHub, not on a rented server: with a restart of the machine, and on AlmaLinux with SELinux enforcing. Few production servers have run Redgres so far: try it on a server that you could lose, and keep a copy of your data elsewhere.
+The console, the API and the installer have automated tests. Each release is tested with six pairs of versions: PostgreSQL 19 and 18 with Redis 8.12, 19 and 17 with 8.2, 18 and 17 with 8.8. The installation is tested on all seven systems in containers with systemd. It is also tested on virtual machines on GitHub, not on a rented server: with a restart of the machine, and on AlmaLinux with SELinux enforcing. Few production servers have run Redgres so far: try it on a server that you could lose, and keep a copy of your data elsewhere.
 
 ## Install
 
@@ -163,8 +165,8 @@ If a step fails, you see the reason. Correct it and run the same command again: 
 | Question | Choices |
 |---|---|
 | Version | The newest release of Redgres, or an older one from 1.3.0 on |
-| PostgreSQL | **18** or 17 |
-| Redis | **8.2** or 8.8 |
+| PostgreSQL | **19**, 18 or 17 |
+| Redis | **8.12** or 8.2 |
 | PgBouncer | **Yes** or no. It lets many programs share a few connections |
 | Terminal in the console | Yes or **no**. A root shell in the browser. You can turn it on later |
 | System updates that wait | **Install them first** or not now. It never restarts the server |
@@ -176,14 +178,14 @@ Only versions that were tested are in the list. The recommended answer is chosen
 `--yes` takes the recommended answers. Each of them can be changed:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install.sh | sudo bash -s -- --yes --postgres 17 --redis 8.8
+curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install.sh | sudo bash -s -- --yes --postgres 18 --redis 8.2
 ```
 
 | Option | |
 |---|---|
-| `--version 1.4.0` | This release instead of the newest |
-| `--postgres 17` | PostgreSQL 17 or 18 |
-| `--redis 8.8` | Redis 8.2 or 8.8 |
+| `--version 1.4.0` | This release instead of the newest, with the PostgreSQL and Redis that it knows |
+| `--postgres 18` | PostgreSQL 19, 18 or 17 |
+| `--redis 8.2` | Redis 8.12 or 8.2 |
 | `--pgbouncer no` | Without PgBouncer |
 | `--terminal yes` | Turn on the terminal of the console |
 | `--system-update no` | Leave the waiting updates of the system |
@@ -191,7 +193,7 @@ curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install.sh |
 
 ### The application alone
 
-For a server that has its own PostgreSQL 17 or 18, which accepts TLS, and a Redis 8.2 or 8.8. It installs no databases:
+For a server that has its own PostgreSQL 17, 18 or 19, which accepts TLS, and a Redis 8.2, 8.8 or 8.12. It installs no databases:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install.sh | sudo bash -s -- --app-only
@@ -222,7 +224,7 @@ umask 022; git clone https://github.com/SSujitX/redgres.git /root/redgres
 ```
 
 ```bash
-/root/redgres/deploy/install.sh --non-interactive --dry-run --mode fresh-postgres --postgres-version 18 --redis-mode fresh --redis-version 8.2 --pgbouncer-mode fresh
+/root/redgres/deploy/install.sh --non-interactive --dry-run --mode fresh-postgres --postgres-version 19 --redis-mode fresh --redis-version 8.12 --pgbouncer-mode fresh
 ```
 
 Without any option, `/root/redgres/deploy/install.sh` asks and installs like the one command.
@@ -251,7 +253,7 @@ To reach the console on a domain of your own, open **Domain & Network**. With a 
 
 ## Update and roll back
 
-In the console, under **Updates and clean-up**, or on the server from any folder. It updates the application and keeps `/etc/redgres`, `/var/lib/redgres` and the databases.
+In the console, under **Updates and clean-up**, or on the server from any folder. It updates the application and keeps `/etc/redgres`, `/var/lib/redgres` and the databases. PostgreSQL and Redis go on with the version they have; their patches are on the same page, separate, because they restart a database.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/upgrade.sh | sudo bash
@@ -425,11 +427,11 @@ systemctl status 'postgresql@*-main.service' --no-pager
 sudo tail -n 100 /var/log/postgresql/postgresql-*-main.log
 ```
 
-On AlmaLinux there is no `pg_lsclusters`, and the next two are different, here for PostgreSQL 18:
+On AlmaLinux there is no `pg_lsclusters`, and the next two are different, here for PostgreSQL 19:
 
 ```bash
-/usr/pgsql-18/bin/pg_isready -h 127.0.0.1 -p 5432
-systemctl status postgresql-18 --no-pager
+/usr/pgsql-19/bin/pg_isready -h 127.0.0.1 -p 5432
+systemctl status postgresql-19 --no-pager
 ```
 
 Redis is the container `redgres-redis` on `127.0.0.1:6380`. Do not put its password on a command line.

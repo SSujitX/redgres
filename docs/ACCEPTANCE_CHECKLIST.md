@@ -41,7 +41,7 @@ This is a sign-off record, not a substitute for automated evidence. Every checke
 - [ ] Selected and detected PostgreSQL/Redis/PgBouncer versions match the release compatibility matrix and exact artifacts/digests are recorded.
 - [ ] PostgreSQL and PgBouncer existing/fresh modes pass independently; existing PostgreSQL preserve mode proves zero unapproved package/config/restart/extension changes.
 - [ ] Every claimed optional PostgreSQL capability has exact package/extension versions, named-database scope, preload/restart result and restore evidence; unrequested databases and `template1` are unchanged.
-- [ ] PostgreSQL 17/18 × Redis 8.2/8.8 release matrix and required PgBouncer checks pass.
+- [ ] The release matrix of PostgreSQL 17/18/19 and Redis 8.2/8.8/8.12 ([COMPATIBILITY.md](COMPATIBILITY.md) section 6) and required PgBouncer checks pass.
 - [ ] Second-run idempotency and interrupted-run recovery pass.
 - [ ] Application update and schema-compatible rollback pass.
 - [ ] DNS, TLS, renewal hooks, tunnel routes, Access policies, listeners, and firewall observed live.

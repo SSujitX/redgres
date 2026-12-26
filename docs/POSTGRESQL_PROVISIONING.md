@@ -104,7 +104,7 @@ Rules:
 The target command surface is:
 
 ```bash
-sudo ./deploy/install.sh --mode fresh-postgres --postgres-version 18 --pgbouncer-mode fresh --extension-plan /root/redgres/postgres-extensions.json --approve-postgres-restart --redis-mode fresh --redis-version 8.2 --config /root/redgres/install.env
+sudo ./deploy/install.sh --mode fresh-postgres --postgres-version 19 --pgbouncer-mode fresh --extension-plan /root/redgres/postgres-extensions.json --approve-postgres-restart --redis-mode fresh --redis-version 8.12 --config /root/redgres/install.env
 sudo ./deploy/install.sh postgres-plan --config /root/redgres/install.env --extension-plan /root/redgres/postgres-extensions.json
 sudo ./deploy/install.sh postgres-extensions apply --config /root/redgres/install.env --extension-plan /root/redgres/postgres-extensions.json
 sudo ./deploy/install.sh postgres-extensions apply --config /root/redgres/install.env --extension-plan /root/redgres/postgres-extensions.json --approve-postgres-restart
@@ -122,7 +122,7 @@ The names below are candidate capabilities, not a promise that every combination
 |---|---|---|---|---|
 | `pg_stat_statements` | PostgreSQL contrib | `pg_stat_statements` | `pg_stat_statements`; restart | Tracks cluster-wide statements after preload; views/functions are enabled in each named database. Query text is sensitive operational data and requires restricted access/retention. |
 | `pg_repack` | Third-party package + matching client | `pg_repack` | None normally | Enable in each database to be maintained. Client and server extension versions must match. Running repack is a separate high-impact maintenance action requiring target locks, capacity checks and roughly table/index-scale temporary disk headroom; installer never runs it automatically. |
-| `pg_buffercache` | PostgreSQL contrib | `pg_buffercache` | None | Diagnostic extension enabled only in named administrative databases. PostgreSQL 18 includes cache-eviction functions, so grants remain tightly restricted and Redgres exposes no eviction action. |
+| `pg_buffercache` | PostgreSQL contrib | `pg_buffercache` | None | Diagnostic extension enabled only in named administrative databases. PostgreSQL 17 and newer include functions that evict the cache, so grants remain tightly restricted and Redgres exposes no eviction action. |
 | `vector` | pgvector third-party package | `vector` | None | Enable once in every database that stores vector columns/indexes. Package must match the PostgreSQL major; index/resource tuning belongs to the application/database design. |
 | `pg_trgm` | PostgreSQL contrib, trusted | `pg_trgm` | None | Enable in each named database needing trigram similarity or GiST/GIN operator classes. Redgres still performs extension creation with its controlled administrator and records ownership/schema. |
 | `postgis` | PostGIS third-party packages | `postgis` | None normally | Enable only in spatial databases. Raster, topology, SFCGAL, geocoder and address-standardizer components are separate explicit capabilities; core `postgis` never implies all companions. |
