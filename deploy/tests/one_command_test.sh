@@ -66,6 +66,7 @@ size="$(stat -c %s "${file}")"
 # For the source of a commit it does not say how much it is.
 [[ -z "${headers}" || "${url}" != *codeload* ]] || printf 'HTTP/2 200\r\n\r\n' >"${headers}"
 if [[ -z "${out}" ]]; then
+  [[ ! -e "${R}/slow-list" ]] || sleep 1
   cat "${file}"
 elif [[ -e "${R}/slow" && "${url}" == *tar.gz* ]]; then
   echo "$$" >"${R}/downloading"
@@ -430,6 +431,19 @@ for keys, version in ((DOWN + ENTER, "1.4.0"), (UP + ENTER, "1.3.0"), (DOWN + DO
             time.sleep(0.12)
         is_(t.finish(), 0)
         assert f"redgres_{version}_linux" in started(root), started(root)
+
+@test("what was typed before the question is no answer to it")
+def _():
+    root = server("early", slow_list="")
+    t = start(root)
+    t.wait("Ubuntu 24.04")
+    t.type(DOWN + ENTER)
+    t.wait("1.3.0")
+    time.sleep(0.5)
+    assert "› 1.4.1" in t.text() and "Download" not in t.text(), t.text()
+    t.type(CTRL_C)
+    is_(t.finish(), 0)
+    is_(left(root), NOTHING)
 
 @test("many releases: six at most")
 def _():
@@ -862,6 +876,12 @@ journal state=incomplete release=1.4.0 stage=application
 install --yes
 check 'but never over a newer release that was put there since' all '[[ "${rc}" -eq 1 ]]' unchanged not_started 'printed "Redgres 1.5.0 is installed already."' \
   'printed "upgrade.sh | sudo bash"'
+new_server continue-alone
+installed 1.5.0
+journal state=incomplete release=1.4.0 stage=redis
+install --yes
+check 'one that was put there alone, and waits for its databases: they come, with its release' all '[[ "${rc}" -eq 0 ]]' \
+  'printed "Continuing the installation of Redgres 1.5.0"' 'started_with "--yes --release-tarball WORK/redgres_1.5.0_linux_amd64.tar.gz"'
 new_server continue-old
 journal state=incomplete mode=fresh-postgres postgres_version=17 redis_mode=fresh redis_version=8.8 pgbouncer_mode=disabled stage=packages
 install --yes

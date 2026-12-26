@@ -30,10 +30,11 @@ server() {
   done
   prepare
 }
-for name in cancel wrong-name no-name interrupt-list interrupt-name everything console cut fails plain; do
+for name in cancel wrong-name no-name interrupt-list interrupt-name everything console cut fails plain early; do
   server "${name}"
 done
 : >"${work}/cut/slow"
+: >"${work}/early/slow-look"
 # A clone of the repository in the home of whoever runs it.
 for name in everything console; do
   mkdir -p "${work}/${name}/home/redgres/.git" "${work}/${name}/home/redgres/deploy"

@@ -412,6 +412,45 @@ def killed(server):
 
 
 @case
+def typed_before_the_question(server):
+    # Whoever presses Enter while the server is looked at has seen none of the questions.
+    server.env["PRETEND_NAP"] = "1"
+    screen = server.start()
+    screen.wait("Looking at this server")
+    screen.type(DOWN + ENTER * 6)
+    screen.wait("  PostgreSQL\n")
+    time.sleep(0.5)
+    screen.type("1")
+    screen.wait("PostgreSQL   1\n")
+    lines_with(screen, "› 19   recommended")
+    assert "  Redis" not in screen.text() and not server.journal(), screen.text()
+    screen.type(CTRL_C)
+    assert screen.finish() == 130
+    server.check(screen)
+
+
+@case
+def typed_letters(server):
+    screen = server.start("--postgres-version", "18", "--redis-version", "8.2")
+    screen.wait("› Yes")
+    screen.type("n")
+    screen.wait("› No")
+    screen.type("x" + "y")
+    screen.wait("› Yes")
+    screen.type("N" + ENTER)
+    for question in ("Terminal", "System updates"):
+        screen.wait(f"  {question}\n")
+        screen.type(ENTER)
+    screen.wait("  Ready\n")
+    lines_with(screen, "  PgBouncer         No\n")
+    screen.type("c")
+    screen.wait("› Cancel")
+    screen.type(ENTER)
+    assert screen.finish() == 1
+    server.check(screen)
+
+
+@case
 def typed_versions(server):
     # What is typed is the version, not the row, and only Enter answers.
     screen = server.start()

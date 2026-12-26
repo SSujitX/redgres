@@ -1692,6 +1692,7 @@ redgres_look_at_server() {
     redgres_log "updates of the system: ${REDGRES_UPDATES} waiting, ${REDGRES_UPDATES_SECURITY} for security"
   fi
   redgres_screen_end 'done'
+  ui_forget
 }
 
 # The steps that are shown, each with about the seconds it takes on a small server. The

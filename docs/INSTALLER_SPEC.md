@@ -66,7 +66,7 @@ The installer does not guess zones, delete records, generate publicly trusted cr
 
 **Looking first.** Before any question the installer looks at the server behind one line, and refuses it there if it has to: the system, amd64, PostgreSQL, PgBouncer or a foreign Docker, ports in use, less than 900 MB of memory, less than 4 GB of free disk (an installation takes about 2.6 GB, and the logs may grow to 1 GB). A Docker that is there and keeps its images on a disk of its own needs 2340 MB free on that one. It reads the package lists in the same step and counts the updates that wait, and how many of them are for security.
 
-**Questions.** Arrow keys and Enter, one line for each answer afterwards. A version can also be typed: the mark goes to it, and Enter does nothing while the typed one is not in the list. In other lists a digit moves the mark to that row. Only Enter answers.
+**Questions.** Arrow keys and Enter, one line for each answer afterwards. A version can also be typed: the mark goes to it, and Enter does nothing while the typed one is not in the list. In other lists a digit moves the mark to that row, and a letter to the one answer that begins with it, such as n for No. Only Enter answers, and what was typed before the first question showed is no answer to it.
 
 | Question | Recommended | Other answers | Option |
 |---|---|---|---|

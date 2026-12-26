@@ -34,7 +34,10 @@ cat >"${fake}/fake" <<'FAKE'
 me="$(basename "$0")"
 echo "${me} $*" >>"${R}/calls"
 case "${me}" in
-  pg_lsclusters) cat "${R}/clusters" ;;
+  pg_lsclusters)
+    [[ ! -e "${R}/slow-look" ]] || sleep 1
+    cat "${R}/clusters"
+    ;;
   pg_dropcluster)
     [[ ! -e "${R}/drop-fails" ]] || exit 1
     [[ ! -e "${R}/slow" ]] || sleep 30

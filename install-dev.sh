@@ -1538,6 +1538,7 @@ redgres_print_install_summary() {
 #   ui_ask VAR LABEL DEFAULT [CHECK]     a line to type; CHECK VALUE says whether it will do
 #   ui_answer LABEL TEXT                 the line that stays when a question is answered
 #   ui_line TEXT                         a line of plain text
+#   ui_forget                            before the first question after some work
 #   ui_close                             gives the terminal back; safe to call at any time.
 #                                        Whoever calls ui_open calls it in a trap, too
 #
@@ -1589,10 +1590,15 @@ ui_open() {
   # Without the lines of the terminal itself: it would take a backspace that comes while no
   # read is waiting.
   ui_stty -echo -icanon || true
-  # What was typed before the first question is no answer to it.
-  local key
-  while IFS= read -rsn1 -t 0.01 key <&"${UI_IN}"; do :; done
+  ui_forget
   ui_size
+}
+
+# What was typed while nothing was asked is no answer to the next question.
+ui_forget() {
+  local key
+  [[ "${UI_OPEN}" -eq 1 ]] || return 0
+  while IFS= read -rsn1 -t 0.01 key <&"${UI_IN}"; do :; done
 }
 
 # Behind `curl … | sudo` this script is a background job of its terminal, and a job
@@ -1650,7 +1656,8 @@ ui_read() {
   done
 }
 
-# Sets UI_KEY to up, down, enter, back, escape, a digit or a point, or nothing for every other key.
+# Sets UI_KEY to up, down, enter, back, escape, a digit, a point or a small letter, or nothing
+# for every other key.
 ui_key() {
   local key='' rest=''
   UI_KEY=''
@@ -1669,7 +1676,7 @@ ui_key() {
     k) UI_KEY=up ;;
     j) UI_KEY=down ;;
     $'\177' | $'\b') UI_KEY=back ;;
-    [0-9.]) UI_KEY="${key}" ;;
+    [0-9.a-zA-Z]) UI_KEY="${key,,}" ;;
   esac
 }
 
@@ -1681,11 +1688,12 @@ ui_select_rows() {
     text="${text%%|*}"
     ((${#text} <= width)) || width="${#text}"
   done
+  ((width <= UI_COLS - 8)) || width=$((UI_COLS - 8))
   for i in "${!ui_rows[@]}"; do
     text="${ui_rows[i]#*|}"
     note="${text#*|}"
     text="${text%%|*}"
-    ui_cut "${text}" "$((UI_COLS - 6))"
+    ui_cut "${text}" "${width}"
     text="${UI_CUT}"
     ui_cut "${note}" "$((UI_COLS - 9 - width))"
     if [[ "${i}" -eq "${at}" ]]; then
@@ -1704,7 +1712,8 @@ ui_select_label() {
 }
 
 # Only Enter answers. Where the rows are numbers themselves, such as versions, the mark goes
-# to the one that is typed; elsewhere a digit counts the rows.
+# to the one that is typed; elsewhere a digit counts the rows, and a letter is the first one of
+# a row, such as n of No.
 ui_select() {
   local ui_name="$1" label="$2" default="$3" at=0 i count text note typed='' found numbers=0
   shift 3
@@ -1736,6 +1745,16 @@ ui_select() {
         elif [[ "${UI_KEY}" == [1-9] ]] && ((UI_KEY <= count)); then
           at=$((UI_KEY - 1))
         fi
+        ;;
+      [a-z])
+        [[ "${numbers}" -eq 0 ]] || continue
+        found=-1
+        for i in "${!ui_choices[@]}"; do
+          text="${ui_choices[i]#*|}"
+          [[ "${text,,}" == "${UI_KEY}"* ]] || continue
+          if ((found == -1)); then found="${i}"; else found=-2; fi
+        done
+        ((found < 0)) || at="${found}"
         ;;
       *) continue ;;
     esac
@@ -2756,6 +2775,7 @@ redgres_build() {
 redgres_agree() {
   local GO=yes
   [[ "${YES}" -eq 0 ]] || return 0
+  ui_forget
   ui_select GO 'Build it here and install it?' yes "yes|Continue|$1" 'no|Cancel|nothing is changed' || exit 1
   printf '\033[1A\r\033[J' >&"${UI_OUT}"
   [[ "${GO}" == yes ]] || redgres_stop 'Cancelled. Nothing was changed.'
