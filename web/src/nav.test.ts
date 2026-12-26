@@ -19,7 +19,7 @@ describe("visibleNavEntries", () => {
       ["Overview", ["Overview"]],
       ["PostgreSQL", ["Databases", "Security overview", "pgAdmin"]],
       ["Redis", ["Keys", "ACL users", "Permission presets", "Redis Insight"]],
-      ["Server", ["Live stats", "Backups", "Updates and clean-up", "Logs", "Audit", "Terminal", "Domain & Network"]],
+      ["Server", ["Live stats", "Backup and restore", "Updates and clean-up", "Logs", "Audit", "Terminal", "Domain & Network"]],
       ["API and MCP", ["API and MCP"]],
       ["Settings", ["Settings"]],
       ["Documentation", ["Documentation"]],

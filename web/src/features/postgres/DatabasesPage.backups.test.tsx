@@ -124,7 +124,7 @@ it("does not speak of backups when it knows nothing about them", async () => {
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-const notDownloaded = { message: "Off-host copy is incomplete. Download the newest backup on the page Backups, and then confirm that you have the file.", fields: { reason: "not_downloaded", backup_id: backups[0].id } };
+const notDownloaded = { message: "Off-host copy is incomplete. Download the newest backup on the page Backup and restore, and then confirm that you have the file.", fields: { reason: "not_downloaded", backup_id: backups[0].id } };
 const confirmFile = { message: "Off-host copy is incomplete. The newest backup was downloaded. Confirm that you have the file.", fields: { reason: "confirm_file", backup_id: backups[0].id } };
 const remove = (dialog: HTMLElement) => fireEvent.click(within(dialog).getByRole("button", { name: "Delete database" }));
 
@@ -165,7 +165,7 @@ it("leads to the backups when the file has to be downloaded first, and takes no 
   remove(dialog);
   expect(await within(dialog).findByRole("alert")).toHaveTextContent("The last backup has not left this server yet. Download it first.");
   await waitFor(() => expect(within(dialog).queryByRole("checkbox")).toBeNull());
-  fireEvent.click(within(dialog).getByRole("button", { name: "Backups" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Backup and restore" }));
   expect(go.onNavigate).toHaveBeenCalledExactlyOnceWith("backups");
 });
 
@@ -177,7 +177,7 @@ it("knows on the first day after an upgrade that the last backup can neither be 
   expect(dialog).not.toHaveTextContent("For 30");
   expect(screen.getByRole("region", { name: "Database details" })).not.toHaveTextContent("For 30");
   remove(dialog);
-  expect(await within(dialog).findByRole("alert")).toHaveTextContent("The last backup cannot be downloaded. Make a new one first. Backups");
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent("The last backup cannot be downloaded. Make a new one first. Backup and restore");
 });
 
 const withMetrics = [{ ...backups[0], outside: [{ kind: "database", name: "metrics" }] }, ...backups.slice(1)];
@@ -195,7 +195,7 @@ it("says why a refusal without a reason of its own forbids it", async () => {
   refusal = { message: "Backup is older than 24 hours." };
   const dialog = await askToDelete("storefront");
   remove(dialog);
-  expect(await within(dialog).findByRole("alert")).toHaveTextContent("The last backup is older than 24 hours. Make a new one first. Backups");
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent("The last backup is older than 24 hours. Make a new one first. Backup and restore");
 });
 
 it.each<[string, object[], string]>([
@@ -221,8 +221,8 @@ it("restores nothing while PostgreSQL does not answer", async () => {
 it("leads to the page of the backups for what a restore left behind, in place of a button that is refused", async () => {
   known = { ...calmBackups, kept: [keptDatabase] };
   const details = await open(keptDatabase.name);
-  await within(details).findByText("It is deleted on the page Backups, under Kept from a restore.", { exact: false });
+  await within(details).findByText("It is deleted on the page Backup and restore, under Kept from a restore.", { exact: false });
   expect(within(details).queryByRole("button", { name: "Delete database" })).toBeNull();
-  fireEvent.click(within(details).getByRole("button", { name: "Open Backups" }));
+  fireEvent.click(within(details).getByRole("button", { name: "Open Backup and restore" }));
   expect(go.onNavigate).toHaveBeenCalledExactlyOnceWith("backups");
 });

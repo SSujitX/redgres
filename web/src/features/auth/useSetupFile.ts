@@ -213,7 +213,7 @@ export function useSetupFile(token: string, onRefused: (why: "refused" | "restor
           setProblem("");
           setStage("over");
         } else if (result?.status === 200 && result.body.account) {
-          setProblem("There is an account on this server by now. Sign in, and open the file under Backups.");
+          setProblem("There is an account on this server by now. Sign in, and upload the file under Backup and restore.");
         }
       });
   }, [sending, upload.error, stage]);

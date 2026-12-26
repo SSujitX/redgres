@@ -36,7 +36,7 @@ export default function DropDatabaseDialog({
       intro={
         <>
           This deletes <span className="identifier bidi-isolate">{displayText(database)}</span> and everything in it.{" "}
-          {gone === "" ? "For 30\u00a0days you can bring it back on the page Backups, without what was written since the last backup." : gone}
+          {gone === "" ? "For 30\u00a0days you can bring it back on the page Backup and restore, without what was written since the last backup." : gone}
         </>
       }
       nameLabel="Confirm database name"
@@ -51,7 +51,7 @@ export default function DropDatabaseDialog({
             <>
               {" "}
               <button type="button" className="link-button" onClick={onOpenBackups}>
-                Backups
+                Backup and restore
               </button>
             </>
           ) : null}

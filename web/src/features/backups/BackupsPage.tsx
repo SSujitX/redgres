@@ -320,7 +320,7 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
           </h2>
           {helpless ? null : (
             <button type="button" className="text-button" aria-disabled={upload.sending !== null || undefined} onClick={(event) => upload.sending || chooseFile(event.currentTarget)}>
-              Open a file
+              Upload a backup
             </button>
           )}
         </div>
@@ -433,7 +433,7 @@ function PageHead({ sentence, children }: { sentence: string; children?: ReactNo
     <header className="page-header">
       <div className="page-header-row">
         <div className="page-header-copy">
-          <h1>Backups</h1>
+          <h1>Backup and restore</h1>
           <p role="status">{sentence}</p>
         </div>
         {children}

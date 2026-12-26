@@ -751,7 +751,7 @@ async function goToDatabases() {
 
 function goToBackups() {
   fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
-  fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Backups" }));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Backup and restore" }));
 }
 
 function goToTool(name: "pgAdmin" | "Redis Insight") {
@@ -5496,12 +5496,12 @@ describe("App session and login", () => {
     expect(dialog).toHaveTextContent("Its user is removed too, unless it owns another database.");
     // Whether there is a way back comes before everything else.
     expect(dialog).toHaveTextContent(
-      /This deletes project_a and everything in it\. For 30\sdays you can bring it back on the page Backups, without what was written since the last backup\.\s*Open connections/,
+      /This deletes project_a and everything in it\. For 30\sdays you can bring it back on the page Backup and restore, without what was written since the last backup\.\s*Open connections/,
     );
     expect(dialog).not.toHaveTextContent(/cannot be undone/i);
     // The requirement is known before the dialog opens, not from a refusal.
     expect(details).toHaveTextContent(
-      "For 30 days you can bring it back on the page Backups. Needs a backup from the last 24 hours that passed its restore test, and a copy of it outside this server. A download counts.",
+      "For 30 days you can bring it back on the page Backup and restore. Needs a backup from the last 24 hours that passed its restore test, and a copy of it outside this server. A download counts.",
     );
     expect(within(dialog).queryByRole("checkbox")).not.toBeInTheDocument();
     const confirmDatabase = within(dialog).getByLabelText("Confirm database name");

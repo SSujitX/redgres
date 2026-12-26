@@ -442,9 +442,9 @@ export function TakingPanel({ taking: { state, name, size }, onAgain, onHide, on
       return (
         <Ended kind="done" title="The file was sent completely.">
           <p className="care-run-step">
-            Open it once here to be sure of its password.{" "}
+            Upload it here once to be sure of its password.{" "}
             <button type="button" className="link-button" onClick={(event) => onOpenFile(event.currentTarget)}>
-              Open a file
+              Upload a backup
             </button>
           </p>
         </Ended>

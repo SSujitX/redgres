@@ -55,11 +55,11 @@ export default function OpenFileDialog({ file, csrf, go, onStarted, ...rest }: O
   return (
     <BackupDialog<FilePlace>
       {...rest}
-      title={goesOn ? "Go on with this file" : "Open a backup file"}
+      title={here ? "Open this backup" : goesOn ? "Go on with this file" : "Upload a backup"}
       intro={
         here ? (
           <>
-            <span className="identifier">{displayText(here.name)}</span> is on the server already and does not have to be sent again.
+            <span className="identifier">{displayText(here.name)}</span> is on the server already and does not have to be uploaded again.
           </>
         ) : goesOn ? (
           <>
@@ -69,7 +69,7 @@ export default function OpenFileDialog({ file, csrf, go, onStarted, ...rest }: O
           "A file that you downloaded here or on another server. It then stands in the list for a week, and you can restore from it."
         )
       }
-      confirm="Open file"
+      confirm={here ? "Open" : "Upload"}
       incomplete={password === "" || (!here && chosen === null)}
       refusal={open ? undefined : <NotEncrypted go={go} />}
       send={send}
@@ -100,7 +100,7 @@ export default function OpenFileDialog({ file, csrf, go, onStarted, ...rest }: O
                 </p>
                 {other ? (
                   <p id={otherId} className="field-hint" role="status">
-                    This is another file, so it is sent from the beginning.
+                    This is another file, so it is uploaded from the beginning.
                   </p>
                 ) : null}
               </div>

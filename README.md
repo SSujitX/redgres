@@ -69,7 +69,7 @@
     <td width="50%" valign="top"><a href="docs/images/stats-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/stats-dark.webp"><img src="docs/images/stats-light.webp" alt="Live stats: charts of the last hour for processor, memory, network and disk, and the services with what each of them uses" width="1440"></picture></a><br><strong>Live stats</strong><br>The server and each service, now and over the last hour</td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><a href="docs/images/backups-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/backups-dark.webp"><img src="docs/images/backups-light.webp" alt="The page Backups: the last backup, its restore test and the copy outside the server, and a list of earlier backups, each with Restore, Download and Delete" width="1440"></picture></a><br><strong>Backups</strong><br>Made every night, and each one is restored once as a test</td>
+    <td width="50%" valign="top"><a href="docs/images/backups-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/backups-dark.webp"><img src="docs/images/backups-light.webp" alt="The page Backup and restore: the last backup, its restore test and the copy outside the server, and a list of earlier backups, each with Restore, Download and Delete" width="1440"></picture></a><br><strong>Backups</strong><br>Made every night, and each one is restored once as a test</td>
     <td width="50%" valign="top"><a href="docs/images/restore-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/restore-dark.webp"><img src="docs/images/restore-light.webp" alt="A window that restores the database shop from a backup of today, beside the present database or in its place" width="1440"></picture></a><br><strong>Bringing one back</strong><br>Beside the present database, or in its place with an undo</td>
   </tr>
   <tr>
@@ -275,11 +275,11 @@ A rollback changes the application only. It does not undo anything in PostgreSQL
 
 ## Backups and another server
 
-The page **Backups** shows what is saved and whether its restore test passed. Three things you do there:
+The page **Backup and restore** shows what is saved and whether its restore test passed. Three things you do there:
 
 - **Restore** brings back one database. Beside the present one, you can take back a few rows. In its place, the present one is kept, and **Undo** puts it back. A deleted database can come back for 30 days, with its user and password.
 - **Download** makes one file, locked with a password you choose. Do this now and then: the backups lie on the same disk as the databases.
-- **Open a file** takes such a file back into the console, also one from another server.
+- **Upload a backup** takes such a file back into the console, also one from another server.
 
 To move to another server, or after the old one is lost, install Redgres there. On its first page choose **Restore from a backup file** instead of creating an account; it then shows the command that asks for the password of the file. Or copy the file to the server yourself and run:
 

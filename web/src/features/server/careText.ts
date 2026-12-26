@@ -335,7 +335,7 @@ export function runFailure(run: CareRun, place: RunPlace = "updates"): { text: s
       };
     case "redis_busy":
       return {
-        text: `${others}Redis was not updated, because a backup or a restore was running. Try again when it is done. Backups shows how far it is.`,
+        text: `${others}Redis was not updated, because a backup or a restore was running. Try again when it is done. Backup and restore shows how far it is.`,
         next: null,
       };
     case "upgrade_failed":
@@ -349,7 +349,7 @@ export function runFailure(run: CareRun, place: RunPlace = "updates"): { text: s
       }
       return { text: "The server started less than ten minutes ago, so it was not restarted again. Wait a little.", next: null };
     case "restore_running":
-      return { text: `A restore is running, so nothing was ${what}. Try again when it is done. Backups shows how far it is.`, next: null };
+      return { text: `A restore is running, so nothing was ${what}. Try again when it is done. Backup and restore shows how far it is.`, next: null };
     case "interrupted":
       return {
         text: `It was cut off before its end, because the server or its helper stopped.${freedToo} Look again to see where things stand.`,

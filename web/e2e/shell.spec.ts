@@ -19,7 +19,7 @@ const pages = [
   "Overview",
   "Databases", "Security overview", "pgAdmin",
   "Keys", "ACL users", "Permission presets", "Redis Insight",
-  "Live stats", "Backups", "Updates and clean-up", "Logs", "Audit", "Terminal", "Domain & Network",
+  "Live stats", "Backup and restore", "Updates and clean-up", "Logs", "Audit", "Terminal", "Domain & Network",
   "API and MCP", "Settings", "Documentation",
 ];
 
@@ -594,9 +594,9 @@ test.describe("page navigation", () => {
     await nav.getByRole("link", { name: "Audit" }).click();
     await expect(context).toHaveText("Audit");
 
-    // Navigate to Backups. The browser tab has the names of the menu.
-    await nav.getByRole("link", { name: "Backups" }).click();
-    await expect(shellPage).toHaveTitle("Server \u00b7 Backups \u2014 Redgres");
+    // Navigate to the backups. The browser tab has the names of the menu.
+    await nav.getByRole("link", { name: "Backup and restore" }).click();
+    await expect(shellPage).toHaveTitle("Server \u00b7 Backup and restore \u2014 Redgres");
 
     // Navigate to the tools
     await nav.getByRole("link", { name: "pgAdmin" }).click();

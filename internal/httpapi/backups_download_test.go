@@ -529,7 +529,7 @@ func TestADownloadedBackupLetsTheOwnerDeleteADatabase(t *testing.T) {
 	}
 	current(nil)
 	got := f.refused(drop(`"have_file":true,`), http.StatusForbidden, CodeForbidden, "not_downloaded")
-	if got.Fields["backup_id"] != setA || !strings.Contains(got.Message, "page Backups") {
+	if got.Fields["backup_id"] != setA || !strings.Contains(got.Message, "page Backup and restore") {
 		t.Fatalf("%+v", got)
 	}
 	// Half a file is not a copy.

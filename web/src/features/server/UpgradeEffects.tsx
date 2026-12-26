@@ -96,7 +96,7 @@ function LastBackup({ onNavigate }: { onNavigate: (id: SectionId) => void }) {
           </span>
         )}
         <button type="button" className="link-button" onClick={() => onNavigate("backups")}>
-          Backups
+          Backup and restore
         </button>
       </dd>
     </div>

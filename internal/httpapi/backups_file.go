@@ -31,7 +31,7 @@ import (
 
 // A file that comes back (ADR-025, points 19 and 20). The browser sends it locked
 // and in pieces, so that it gets through a proxy and goes on after a break. There
-// is one at a time, for the page Backups and for the first page together.
+// is one at a time, for the page Backup and restore and for the first page together.
 
 const (
 	fileSending  = "sending"

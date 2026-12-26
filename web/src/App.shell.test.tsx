@@ -155,7 +155,7 @@ describe("leaving a one-time password", () => {
     await waitFor(() => expect(document.body.textContent).not.toContain(secret));
   };
   const exits: [string, () => void | Promise<void>, () => Promise<unknown>][] = [
-    ["a sidebar page", () => open("Backups"), () => titled("Server · Backups")],
+    ["a sidebar page", () => open("Backup and restore"), () => titled("Server · Backup and restore")],
     ["a page of the other engine", () => open("Databases"), () => page("Databases")],
     ["the brand link", () => fireEvent.click(screen.getByRole("link", { name: "Redgres home" })), () => page("Overview")],
     ["Help", () => fireEvent.click(button("Help")), () => page("Documentation")],
@@ -258,8 +258,8 @@ describe("leaving a one-time password", () => {
     await page("Overview");
     open("ACL users");
     await page("ACL users");
-    open("Backups");
-    await titled("Server · Backups");
+    open("Backup and restore");
+    await titled("Server · Backup and restore");
     act(() => window.history.back());
     fireEvent.click(await screen.findByRole("button", { name: "Create ACL user" }));
     fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "mailer" } });
@@ -267,7 +267,7 @@ describe("leaving a one-time password", () => {
     await screen.findByText(secret);
     act(() => window.history.forward());
     fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
-    await titled("Server · Backups");
+    await titled("Server · Backup and restore");
     expect(window.location.pathname).toBe("/backups");
   });
 
@@ -277,8 +277,8 @@ describe("leaving a one-time password", () => {
     await openTicket();
     fireEvent.click(button(copy));
     await screen.findByText(/copied\.$/);
-    open("Backups");
-    await titled("Server · Backups");
+    open("Backup and restore");
+    await titled("Server · Backup and restore");
     await gone();
   });
 
@@ -288,7 +288,7 @@ describe("leaving a one-time password", () => {
     await openTicket();
     fireEvent.click(button("Copy username"));
     await screen.findByText(/copied\.$/);
-    open("Backups");
+    open("Backup and restore");
     expect(await screen.findByText(question)).toBeInTheDocument();
   });
 
@@ -297,8 +297,8 @@ describe("leaving a one-time password", () => {
     await openTicket();
     fireEvent.click(button("I have copied it"));
     await gone();
-    open("Backups");
-    await titled("Server · Backups");
+    open("Backup and restore");
+    await titled("Server · Backup and restore");
   });
 
   it("ignores the search shortcut while the ticket is open", async () => {
@@ -335,7 +335,7 @@ describe("leaving a one-time password", () => {
     const buttons = within(dialog).getAllByRole("button");
     fireEvent.click(buttons.find((item) => /rotate/i.test(item.textContent ?? "")) ?? buttons[0]);
     await screen.findByText(secret);
-    open("Backups");
+    open("Backup and restore");
     await screen.findByText(question);
     live = false;
     fireEvent.click(within(details).getByRole("button", { name: "Disable" }));
@@ -526,7 +526,7 @@ describe("trees in the menu", () => {
     expect(names.map(pagesOf)).toEqual([
       ["Databases", "Security overview", "pgAdmin"],
       ["Keys", "ACL users", "Permission presets", "Redis Insight"],
-      ["Live stats", "Backups", "Updates and clean-up", "Logs", "Audit", "Terminal", "Domain & Network"],
+      ["Live stats", "Backup and restore", "Updates and clean-up", "Logs", "Audit", "Terminal", "Domain & Network"],
     ]);
     fireEvent.click(tree("Redis"));
     expect(unfolded()).toEqual(["PostgreSQL", "Server"]);
@@ -621,7 +621,7 @@ describe("trees in the menu", () => {
     const file = vi.spyOn(fileSender, "snapshot").mockReturnValue(upload);
     render(<App />);
     await page("Overview");
-    expect(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("link", { name: /^Backups/ })).toHaveAccessibleName(`Backups, ${words}`);
+    expect(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("link", { name: /^Backup and restore/ })).toHaveAccessibleName(`Backup and restore, ${words}`);
     fireEvent.click(tree("Server"));
     expect(tree(`Server, ${words}`)).toHaveAttribute("aria-expanded", "false");
     file.mockRestore();
@@ -690,7 +690,7 @@ describe("the title in the browser tab", () => {
     ["/postgres/pgadmin", "PostgreSQL · pgAdmin", "pgAdmin"],
     ["/redis/insight", "Redis · Redis Insight", "Redis Insight"],
     ["/stats", "Server · Live stats", "Live stats"],
-    ["/backups", "Server · Backups", "Backups"],
+    ["/backups", "Server · Backup and restore", "Backup and restore"],
     ["/updates", "Server · Updates and clean-up", "Updates and clean-up"],
     ["/settings", "Settings", "Settings"],
   ])("follows the menu: %s", async (path, title, name) => {

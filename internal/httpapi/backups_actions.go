@@ -21,7 +21,7 @@ import (
 	"github.com/SSujitX/redgres/internal/securefile"
 )
 
-// What the owner can do on the page Backups. The jobs check all of it again; the
+// What the owner can do on the page Backup and restore. The jobs check all of it again; the
 // console only keeps mistakes away from them.
 
 const (

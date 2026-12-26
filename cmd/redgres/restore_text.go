@@ -401,7 +401,7 @@ func (o obstacle) why() *refused {
 		if n, err := strconv.ParseInt(o.detail, 10, 64); err == nil {
 			has = "it has " + countText(n, "database")
 		}
-		return &refused{text: "This server is in use: " + has + ". Everything can be restored only on an empty server. To bring back single databases, open the file in the console under Backups."}
+		return &refused{text: "This server is in use: " + has + ". Everything can be restored only on an empty server. To bring back single databases, upload the file in the console under Backup and restore."}
 	case backupwork.FailedNewerRedgres:
 		from := "a newer Redgres"
 		if o.redgres.File != "" && o.redgres.File != o.redgres.Here {

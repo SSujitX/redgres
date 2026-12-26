@@ -136,7 +136,7 @@ test("nothing moves when the answer of the server comes", async ({ shellPage: pa
 test("the parts of a box about a connection that is not encrypted stand equally far apart", async ({ shellPage: page }) => {
   await mockBackups(page, {});
   await openSetupAddress(page, "/backups");
-  await page.getByRole("button", { name: "Open a file" }).click();
+  await page.getByRole("button", { name: "Upload a backup" }).click();
   const parts = await boxes(page.locator(".backup-refusal > *"));
   expect(parts.length).toBeGreaterThan(3);
   const gaps = parts.slice(1).map((part, index) => Math.round(part.top - parts[index].bottom));
@@ -342,7 +342,7 @@ for (const size of sizes) {
         await page.getByRole("dialog").getByLabel("What", { exact: true }).selectOption("database storefront");
       }],
       ["Download this backup?", () => page.getByRole("button", { name: /^Download the backup of today/ }).click()],
-      ["Open a backup file", () => page.getByRole("button", { name: "Open a file" }).click()],
+      ["Upload a backup", () => page.getByRole("button", { name: "Upload a backup" }).click()],
       ["Undo this restore?", () => page.getByRole("button", { name: "Undo the restore of storefront" }).click()],
       ["Delete the kept database?", () => page.getByRole("button", { name: `Delete ${keptDatabase.name}` }).click()],
     ];
@@ -426,7 +426,7 @@ test("a file comes back in pieces, through a lost connection and a reload", asyn
     await page.keyboard.press("Enter");
     await expect(dialog).toHaveCount(0);
   };
-  await page.getByRole("button", { name: "Open a file" }).click();
+  await page.getByRole("button", { name: "Upload a backup" }).click();
   await choose();
   await expect(page.getByText("The connection was lost. This goes on by itself when it is back.")).toBeVisible();
   expect(server.sent.map(({ method, path, body }) => [method, path.split("offset=")[1], body])).toEqual([
@@ -477,7 +477,7 @@ test("the databases lead to what can come back", async ({ shellPage: page }) => 
   await dialog.getByLabel("Your Redgres password").fill(password);
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/backups$/);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Backups");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Backup and restore");
   expect(server.sent).toEqual([
     { method: "POST", path: "/restore", body: { backup_id: backups[4].id, what: "database", database: "shop_old", way: "back", owner_password: password } },
   ]);
@@ -496,7 +496,7 @@ test("Overview speaks of backups only when something is wrong, and the health ma
   status = { ...status, last_backup: { completed_at: "2026-12-22T14:00:00Z", failed_databases: [] } };
   await page.getByRole("button", { name: "Refresh" }).click();
   await expect(page.getByText(/^No backup for 3 days\./)).toBeVisible();
-  await page.getByRole("main").getByRole("button", { name: "Backups" }).click();
+  await page.getByRole("main").getByRole("button", { name: "Backup and restore" }).click();
   await expect(page).toHaveURL(/\/backups$/);
 });
 

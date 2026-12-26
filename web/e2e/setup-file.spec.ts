@@ -218,7 +218,7 @@ test("the heading stands still on every page of the link, and no button is offer
     expect((await page.locator(".brand-logo-login .brand-logo-image:visible").boundingBox())!.width, `${width}`).toBe(132);
     await button.focus();
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("region", { name: "Choose your file" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Upload your backup" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Choose file" })).toHaveCount(0);
     const top = () => heading.evaluate((node) => node.getBoundingClientRect().top + window.scrollY);
     expect(await top(), `steps at ${width}`).toBeCloseTo(y, 0);

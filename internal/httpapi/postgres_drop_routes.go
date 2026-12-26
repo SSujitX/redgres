@@ -19,9 +19,9 @@ const postgresDropVerifyTimeoutMessage = "The backup could not be verified in ti
 const (
 	postgresDropNoCopy = "Off-host copy is incomplete."
 	// A downloaded file is a copy outside this server too (ADR-025).
-	postgresDropDownload = postgresDropNoCopy + " Download the newest backup on the page Backups, and then confirm that you have the file."
+	postgresDropDownload = postgresDropNoCopy + " Download the newest backup on the page Backup and restore, and then confirm that you have the file."
 	postgresDropConfirm  = postgresDropNoCopy + " The newest backup was downloaded. Confirm that you have the file."
-	postgresDropNoFile   = postgresDropNoCopy + " The newest backup cannot be downloaded. Make a new one on the page Backups first."
+	postgresDropNoFile   = postgresDropNoCopy + " The newest backup cannot be downloaded. Make a new one on the page Backup and restore first."
 	postgresDropByKey    = postgresDropNoCopy + " Only the owner can confirm a download, so delete this database in the console."
 )
 

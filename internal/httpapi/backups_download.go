@@ -45,7 +45,7 @@ const (
 	backupNotEncrypted  = "Others can read along on this address. Open the console over HTTPS, or through an SSH tunnel, for this."
 	backupNoFile        = "This backup cannot be downloaded"
 	backupUnreadable    = "The files of this backup cannot be read"
-	downloadGone        = "This download is over. Start it again on the page Backups."
+	downloadGone        = "This download is over. Start it again on the page Backup and restore."
 )
 
 // downloads is the one download that may be asked for or under way.

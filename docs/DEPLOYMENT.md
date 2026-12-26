@@ -103,7 +103,7 @@ SELinux stays enforcing. Redgres sets no rule and no exception: its files have t
 | Limit for the server logs (`redgres-logs-tidy`) | systemd timer and path unit, as root | none |
 | Updates, clean-up and restarts from the console (`redgres-care`) | systemd path unit, timer and start of the server, as root | none; asks the package servers and `api.github.com` |
 | Access job (`redgres-access`) | systemd, root, started by a request of the console, every hour by a timer, and at every start of the server | none |
-| Backups (`redgres-backup`) | systemd timer, and a path unit for the page Backups, as root | none |
+| Backups (`redgres-backup`) | systemd timer, and a path unit for the page Backup and restore, as root | none |
 | Restores (`redgres-restore`) | systemd path unit, and at every start of the server, as root | none |
 | Certificates (`redgres-tls-issue`), removing the firewall rule of port 8989 (`redgres-bootstrap-ufw-remove`) | systemd path units, as root | none |
 | PostgreSQL 17, 18 or 19 | systemd | `127.0.0.1:5432` |

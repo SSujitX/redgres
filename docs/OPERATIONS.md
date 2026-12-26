@@ -50,7 +50,7 @@ journalctl -u redgres-backup.service --no-pager     # steps and the reason for a
 systemctl stop redgres-backup.service               # cancel; earlier sets stay as they are
 ```
 
-The page **Backups** of the console asks for a backup or a restore, and root jobs do the work ([ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md)): `redgres-backup.path` and `redgres-restore.path` start them. `redgres-restore.service` also starts with the server and finishes or takes back a restore that was cut off.
+The page **Backup and restore** of the console asks for a backup or a restore, and root jobs do the work ([ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md)): `redgres-backup.path` and `redgres-restore.path` start them. `redgres-restore.service` also starts with the server and finishes or takes back a restore that was cut off.
 
 ```bash
 journalctl -u redgres-restore.service -n 50 --no-pager   # what the last restore did
@@ -59,7 +59,7 @@ systemctl start redgres-restore.service                  # finish or take back a
 systemctl disable --now redgres-backup.path redgres-restore.path   # the console cannot start one any more; updates respect that
 ```
 
-While a restore runs, nothing installs, updates or restarts anything here: `upgrade.sh`, a rollback and the page **Updates and clean-up** say that a restore is running and change nothing. Wait until it is done, or end it on the page **Backups**.
+While a restore runs, nothing installs, updates or restarts anything here: `upgrade.sh`, a rollback and the page **Updates and clean-up** say that a restore is running and change nothing. Wait until it is done, or end it on the page **Backup and restore**.
 
 The settings are `REDGRES_BACKUP_*` in `/etc/redgres/redgres.env` ([CONFIGURATION.md](CONFIGURATION.md)). The next run reads changes by itself; restart `redgres` so that the console sees them too.
 
@@ -170,7 +170,7 @@ It does not fail either because a trigger or a timer does not start: one line in
 
 An update or rollback that was cut off, by a power failure or a killed process, leaves `/opt/redgres/.unfinished`. The next `upgrade.sh`, `update` or `rollback` sees it: when Redgres does not run, the release before comes back first, then the command goes on. When the new release runs, the update is finished. Nothing happens by itself at the start of the server, so run `upgrade.sh` again when the console does not come back.
 
-A rollback to a version without the page **Backups** turns off its two path units and the restore job, and the next update turns them on again. The daily backup goes on, by the rule of the older version: it keeps the newest `REDGRES_BACKUP_KEEP` sets by number, also when several are of one day, and does not keep the last one of a deleted database for 30 days. Download what you need or raise the number before the next night. Databases that a restore kept stay in PostgreSQL, and `/var/lib/redgres-backup` stays as well, so the newer version knows them again. When the last restore was cut off, the rollback first has the job finish it. "The last restore was cut off and could not be finished" means that this did not work: the journal of `redgres-restore` has the reason, and after `systemctl start redgres-restore.service` the rollback can be tried again.
+A rollback to a version without the page **Backup and restore** turns off its two path units and the restore job, and the next update turns them on again. The daily backup goes on, by the rule of the older version: it keeps the newest `REDGRES_BACKUP_KEEP` sets by number, also when several are of one day, and does not keep the last one of a deleted database for 30 days. Download what you need or raise the number before the next night. Databases that a restore kept stay in PostgreSQL, and `/var/lib/redgres-backup` stays as well, so the newer version knows them again. When the last restore was cut off, the rollback first has the job finish it. "The last restore was cut off and could not be finished" means that this did not work: the journal of `redgres-restore` has the reason, and after `systemctl start redgres-restore.service` the rollback can be tried again.
 
 PostgreSQL/PgBouncer/extension packages are not part of an ordinary Redgres application update. The one exception is on AlmaLinux: an update installs `postgresql17-contrib`, `postgresql18-contrib` or `postgresql19-contrib` when it is missing, in the version of the server that is there, because a backup whose databases use `pg_trgm` or another of these extensions could not come back without it. Apply those only through a separately approved plan from [POSTGRESQL_PROVISIONING.md](POSTGRESQL_PROVISIONING.md), with exact package and extension release notes, database backups, preload/config diff, capacity review, maintenance window and restore evidence.
 

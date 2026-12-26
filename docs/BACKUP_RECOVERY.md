@@ -158,7 +158,7 @@ Then set `REDGRES_BACKUP_OFFHOST_COMMAND=/etc/redgres-offhost/copy` in `/etc/red
 - Only directories below `sets/` with a 32-hex name and a readable manifest of their own are pruned. Anything else is left alone. Symlinks are never followed.
 - Plan disk space for `REDGRES_BACKUP_KEEP` + 2 sets, plus the one that is being made, plus one for each database that keeps failing or was deleted in the last 30 days, plus the restore test in `/var/tmp`.
 - The catalog directory must belong to `redgres` with mode 0700. The run creates it when missing and refuses it otherwise.
-- A full `uninstall.sh` removes `/var/lib/redgres` including all sets. Download them in the console under **Backups**, or copy them away first.
+- A full `uninstall.sh` removes `/var/lib/redgres` including all sets. Download them in the console under **Backup and restore**, or copy them away first.
 
 ## 7. SQLite capture
 
@@ -201,7 +201,7 @@ A database that is missing here, or has the kind `postgres.database.unverified`,
 
 ### 8.2 Restore one PostgreSQL database
 
-The page **Backups** does this without the commands below, through a root job (`internal/backupops/restore_*.go`, [ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md) points 12 to 17). The warning above does not hold for it: no code from the dump gets the rights of the superuser, or those of the project.
+The page **Backup and restore** does this without the commands below, through a root job (`internal/backupops/restore_*.go`, [ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md) points 12 to 17). The warning above does not hold for it: no code from the dump gets the rights of the superuser, or those of the project.
 
 - It needs PostgreSQL 19.0, 18.7 or 17.12, or a newer patch of these. A backup of a newer major version than the one here is refused before anything is made: by its inventory, or by what `pg_restore --list` says when it has none.
 - It needs on the disk of the data directory the size of the database, `max_wal_size` and 2 GiB. When less than 1 GiB is left while it works, it ends and takes back what it made.
@@ -287,8 +287,12 @@ Only one of these commands works at a time. Each one that changes a name first e
 If `pg_restore` reports that a role does not exist, the role was deleted too. Restore that role from the globals, and run the restore again:
 
 ```bash
+unset ROLE
 ROLE=app_shop
-grep -E "^((CREATE|ALTER) ROLE $ROLE[ ;]|GRANT ($ROLE TO |[^ ]+ TO $ROLE[ ;]))" "$SET/postgres-globals.sql" | sql -q
+{
+  grep -E "^((CREATE|ALTER) ROLE \"?$ROLE\"?[ ;]|GRANT (\"?$ROLE\"? TO |[^ ]+ TO \"?$ROLE\"?[ ;]))" "$SET/postgres-globals.sql" ||
+    echo '\echo This backup does not have this user.'
+} | sql -q
 ```
 
 This lists what was put aside, and gives one of them the name of the database again. What has that name until then is put aside in the same way, so nothing is deleted:
@@ -300,6 +304,7 @@ SELECT datname AS name, pg_size_pretty(pg_database_size(oid)) AS size,
 FROM pg_database WHERE datname ~ '_before_[0-9]{8}_[0-9]{6}$' ORDER BY datname;
 SQL
 
+unset OLD
 OLD=NAME
 alone -v old="$OLD" <<'SQL' || reopen
 SELECT format('DROP DATABASE %I', datname) FROM pg_database
@@ -336,9 +341,10 @@ SQL
 
 After a restore that was cut off, the new database is only half restored. In a new shell, run the commands of 8.1 and the first block of 8.2 again, with the same set and the same file as before: a set that was made since then may hold the half restored database. Then use these two commands, or put the half one aside as well and restore again.
 
-Look into each copy before you delete it. The first command opens it, and closes it again after `\q`. The second one deletes it, and nothing that is not in the list:
+Look into each copy before you delete it. The first command opens it, and closes it again after `\q`. The second one deletes it, and nothing that is not in the list. In a new shell, run the commands of 8.1 and the first block of 8.2 first:
 
 ```bash
+unset COPY
 COPY=NAME
 look() { PGDATABASE="$COPY" PGOPTIONS="$PGOPTIONS -c default_transaction_read_only=on" sql; }
 ASK="SELECT coalesce((SELECT datallowconn::text FROM pg_database WHERE datname = :'db'::name), 'none')"
@@ -352,6 +358,7 @@ none) echo "There is no database $COPY."; false ;;
 *) false ;;
 esac
 
+unset COPY
 COPY=NAME
 sql -qAt -v db="$COPY" <<'SQL'
 SELECT count(*) = 1 AS found FROM pg_database
@@ -359,7 +366,7 @@ WHERE datname = :'db'::name AND datname ~ '_before_[0-9]{8}_[0-9]{6}$' \gset
 \if :found
 SELECT format('ALTER DATABASE %I IS_TEMPLATE false', datname) FROM pg_database
 WHERE datname = :'db'::name AND datistemplate \gexec
-DROP DATABASE :"db";
+DROP DATABASE :"db" WITH (FORCE);
 \echo :db is deleted.
 \else
 \echo :db is not in the list, so nothing was deleted.
@@ -400,7 +407,7 @@ systemctl start redgres
 
 The restore job does this itself (`internal/backupops/restore_redis.go`). It has the `redis-check-rdb` of the installed image read the dump, stops Redis, makes the dump the first part of the append-only file and starts Redis again. What was there stays in a folder of its own in `/var/lib/redgres/redis/data` until the owner deletes it. It comes back when Redis cannot load the dump, says nothing for 5 minutes, or needs more than a tenth above its `maxmemory`. Redis need not run before: that it cannot read its own files any more is a reason to restore. A copy needs its size and 256 MiB of free disk space, going back 16 MiB.
 
-A Redis reads the dumps of its own series and of older ones: 8.2 up to form 12, 8.8 up to 14, 8.12 up to 17. The page **Backups** refuses a dump that is too new for the Redis here. Only a restore of everything changes the series, and only of an empty Redis (section 8.7).
+A Redis reads the dumps of its own series and of older ones: 8.2 up to form 12, 8.8 up to 14, 8.12 up to 17. The page **Backup and restore** refuses a dump that is too new for the Redis here. Only a restore of everything changes the series, and only of an empty Redis (section 8.7).
 
 The same code makes the container again when the page **Updates and clean-up** brings a patch of Redis (`internal/backupops/redis_image.go`, [ADR-020](decisions/ADR-020-live-stats-and-server-care.md)). It takes the lock of the jobs, so no backup and no restore works meanwhile. It writes the users into their file, holds back the writes of the applications for as long as it counts what is there, and starts the new version with the same data. When that does not start, or users, functions or keys are missing, the version of before runs again. The output of the job then ends with the last 50 lines that the new one wrote; what stands there in quotes is hidden, because it can be a setting or data. When the version of before does not run either, the job says that Redis may not work now. `/var/lib/redgres-backup/private/redis-image.json` holds both images and what was counted, from before Redis is stopped until it works again. After a power cut the next look for updates goes by it: Redis runs again with all it had, and the patch is offered once more when it was not finished. A Redis whose compose file was changed, or which keeps its users in another place, is not touched.
 
@@ -453,7 +460,7 @@ Sign in, and check the audit log. API keys that were deleted after the backup wo
 
 ### 8.6 After a restore
 
-Check that applications can connect, reveal one project password (this proves the vault key), and run `systemctl start redgres-backup.service` so that a set of the restored state exists. Change DNS or firewall rules only after that.
+Check that applications can connect, reveal one project password (this proves the vault key), and run `systemctl start redgres-backup.service` so that a set of the restored state exists. While a database that was put aside by hand is there, that service and the daily run end with an error, because a closed database cannot be saved. All others are in the set, and `redgres backup status` names the one that is not. Change DNS or firewall rules only after that.
 
 For each drill record the date, backup set ID, target host, tool versions, duration, checksum result, database and table counts, Redis key and user counts, the vault reveal, the Redgres sign-in, failures, and who approved it.
 
@@ -498,4 +505,4 @@ Restore evidence: `restore.isolated=true`, `restore.outcome=succeeded`, `restore
 
 `completed_at` must not be in the future and must be ≤24h old at evaluation time. `ParseManifest` reads at most 8 MiB, accepts at most 1024 artifacts before typed allocation, requires valid UTF-8 and well-formed JSON surrogate pairs, requires exact case-sensitive root/nested schema keys, rejects duplicate keys, and bounds JSON depth/tokens plus artifact kind/name/path, system identifier, restore evidence, and Redgres identity text. Fail closed on missing fields, extra JSON, case aliases, traversal (`..`, absolute, NUL, `?`, `#`, `%`), oversized input, or identity mismatch. Truncate and row-delete stay ungated. Optional empty `redgres.version` / `redgres.compatibility_policy_revision` do not fail DROP evaluation. Redis/SQLite artifacts are optional for this predicate. `EvaluateDropGate` remains a pure manifest predicate and does not read artifact bytes. After that predicate allows HTTP DROP, `backup.VerifyPostgresDatabaseArtifact` requires exactly one matching `postgres.database` artifact, opens the existing regular file without creating paths or following symlinks, streams its bytes with request cancellation, rechecks file identity, and verifies exact size plus lowercase SHA-256 before terminate/`DROP DATABASE`. Missing, replaced, non-regular, wrong-size, or wrong-hash artifacts fail closed as a secret-safe `503`.
 
-A set is valid for DROP for 24 hours. The daily start varies by up to 30 minutes and a run takes time, so the gate can be closed for a while around the daily run; `systemctl start redgres-backup.service` opens it again when an off-host command is set. Without one, the owner downloads the newest backup on the page **Backups** and confirms that they have the file ([ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md)).
+A set is valid for DROP for 24 hours. The daily start varies by up to 30 minutes and a run takes time, so the gate can be closed for a while around the daily run; `systemctl start redgres-backup.service` opens it again when an off-host command is set. Without one, the owner downloads the newest backup on the page **Backup and restore** and confirms that they have the file ([ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md)).

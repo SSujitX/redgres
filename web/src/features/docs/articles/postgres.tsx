@@ -52,7 +52,7 @@ export function PostgresDatabases() {
       <p>
         <Ui>Delete database</Ui> stands in the same place. It deletes the database with everything in it. PostgreSQL calls
         this DROP DATABASE. Redgres allows it only if the last backup is from the last 24 hours, passed its restore test,
-        and has left this server. So choose <Ui>Back up now</Ui> on the page <Ui>Backups</Ui>, download the new backup,
+        and has left this server. So choose <Ui>Back up now</Ui> on the page <Ui>Backup and restore</Ui>, download the new backup,
         then delete the database.
       </p>
       <p>

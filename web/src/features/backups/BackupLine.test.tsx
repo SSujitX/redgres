@@ -51,15 +51,15 @@ it.each<[string, object]>([
   ["The last backup has no good copy of 2 databases.", { ...good, last_backup: { ...good.last_backup, failed_databases: [{ name: "a" }, { name: "b" }] } }],
 ])("says it in one line, with the way there: %s", async (words, body) => {
   const onNavigate = await show(body);
-  expect(screen.getByRole("status")).toHaveTextContent(`${words} Backups`);
-  fireEvent.click(screen.getByRole("button", { name: "Backups" }));
+  expect(screen.getByRole("status")).toHaveTextContent(`${words} Backup and restore`);
+  fireEvent.click(screen.getByRole("button", { name: "Backup and restore" }));
   expect(onNavigate).toHaveBeenCalledExactlyOnceWith("backups");
 });
 
 it("says that there is none when the server is old enough for one", async () => {
   installed = "2026-12-20T09:00:00Z";
   await show({ configured: true, last_run: null, last_backup: null });
-  expect(screen.getByRole("status")).toHaveTextContent("There is no backup yet. Backups");
+  expect(screen.getByRole("status")).toHaveTextContent("There is no backup yet. Backup and restore");
 });
 
 it("stands there from the first moment at the next visit, and is gone when all is well again", async () => {

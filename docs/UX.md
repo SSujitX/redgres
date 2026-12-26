@@ -17,7 +17,7 @@ The user is the owner of one server. The main tasks: see whether everything is r
 | | **Permission presets** | `/redis/presets` |
 | | **Redis Insight** | `/redis/insight` |
 | **Server** | **Live stats** | `/stats` |
-| | **Backups** | `/backups` |
+| | **Backup and restore** | `/backups` |
 | | **Updates and clean-up** | `/updates` |
 | | **Logs** | `/logs` |
 | | **Audit** | `/audit` |
@@ -39,7 +39,7 @@ A dash marks a page that stands alone in the menu. `/setup` is outside the conso
 
 - The sidebar, 1024px and wider, holds the wordmark (opens Overview) and the navigation, and nothing below it. Its ground reaches the end of every page.
 - PostgreSQL, Redis and Server hold their pages like the branches of a tree. Pressing the name folds the pages away and brings them back. All three start open, and one opens by itself when one of its pages is opened from anywhere: Overview, Search, Back. Folded around the open page, its name takes the place of that page in the menu and is marked as current. A fold lasts until the next reload and is stored nowhere.
-- A green dot at **Terminal** says that a shell is open, and one at **Backups** that a file is on its way to the server. A dot in the color of the text at **Updates and clean-up** says that a newer Redgres is out, and at **Backups** that a file waits for the owner, because it did not arrive completely or was not opened. While the page is folded away, its dot stands at **Server**. A screen reader hears it with the name.
+- A green dot at **Terminal** says that a shell is open, and one at **Backup and restore** that a file is on its way to the server. A dot in the color of the text at **Updates and clean-up** says that a newer Redgres is out, and at **Backup and restore** that a file waits for the owner, because it did not arrive completely or was not opened. While the page is folded away, its dot stands at **Server**. A screen reader hears it with the name.
 - The title in the browser tab is the group and the page as the menu names them, or the title of the open article.
 - Navigation entries are links. Ctrl/Cmd-click or a middle click opens the page in a new tab; a plain click stays in the console.
 - The rail, 768 to 1023px, holds icons only and always shows every page. A label appears on hover and on keyboard focus. In a window too low for all icons the rail scrolls, and the labels are left to screen readers.
@@ -113,7 +113,7 @@ A dash marks a page that stands alone in the menu. `/setup` is outside the conso
 
 ### Restoring everything on a new server
 
-**Restore from a backup file** puts three steps in the place of the form, as in **Domain & Network**: **Choose your file**, **Restore it on the server**, **Sign in** ([ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md) points 20 to 22). The first address of a server is not encrypted, so this page never asks for the password of the file. The file is locked on its way. The heading of this page and of the others of the setup link stands at one height, whatever takes the place of the form.
+**Restore from a backup file** puts three steps in the place of the form, as in **Domain & Network**: **Upload your backup**, **Restore it on the server**, **Sign in** ([ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md) points 20 to 22). The first address of a server is not encrypted, so this page never asks for the password of the file. The file is locked on its way. The heading of this page and of the others of the setup link stands at one height, whatever takes the place of the form.
 
 - The first step sends the file in pieces, with a bar and the numbers beside it. After a lost connection it goes on by itself, and when the server is busy it keeps trying. What ends it stands there with its reason: no room, with both numbers, a name or a file that cannot be one of a backup. **Choose file** is there as soon as the server has said that it can take one, and its place is kept until then. When that takes longer than half a second, the step says that it asks.
 - The second step shows the command for the server and waits. It names the key that ends the installer's wait for the account, because the installer may still stand in that window. When the command has the password, the step says what is being restored, with a bar and the same number beside it: "Restoring the databases, 2 of 12." The console starts again meanwhile and can be away for minutes. A calm line says so; it is never an error. Before that the line does not speak of a restore.
@@ -202,7 +202,7 @@ It answers one question: is everything on this server reachable?
 - On an address that is not encrypted, one quiet note below the title says so and leads to **Domain & Network**. Over HTTPS and through SSH it is not there.
 - **Recent audit** lists the eight newest events. Its failure leaves the rest of the page alone.
 - **Quick create** offers **Create database** only while PostgreSQL direct is reachable. Until that is known its place stays empty.
-- **Backups** is one line below the title, and only when something is wrong: none for more than 36 hours, one that did not work, or a database without a good one. A new server without a backup is fine; one that was installed more than 36 hours ago is not. The audit log does not count, because it can come from an older server. It leads to [Backups](#backups).
+- **Backup and restore** is one line below the title, and only when something is wrong: none for more than 36 hours, one that did not work, or a database without a good one. A new server without a backup is fine; one that was installed more than 36 hours ago is not. The audit log does not count, because it can come from an older server. It leads to [Backup and restore](#backup-and-restore).
 - After everything of another server came here from a file, one panel says **Restored from the backup of today, 02:41 UTC**: which databases did not come back, each with its reason and, for a day, the command that adds those that still can; the account or the audit log of the old server when they did not come along, and why; which databases have a new password; what did not come back with them, and why; and what only the owner can do, with the ways there: applications, the files they keep on the old server and what else stays behind, domain, other computers, API keys. A reason leads to what helps, as on Backups. On an address that is not encrypted the step of the domain says to change the password afterwards. It is about all restores from that file together: adding one database, a try that failed, or any other restore takes nothing from it, and a database that is there by now is no longer called missing. **Done** closes it on this browser. After 30 days it goes by itself. The panel and the line about backups stand there from the first moment when Overview is opened again, so nothing moves down.
 - **This server** is one line below the services: processor, memory, the fullest disk, how many updates wait, and the way to **Live stats**. Its place is there from the start. What cannot be read is left out without a message, because the page behind the link says why.
 - **Refresh** reads the services, their figures, the server and the recent audit again.
@@ -395,7 +395,7 @@ A ticket shows a real password. It opens after a create, a reveal or a rotation.
 - The source address is that of the browser or the program (`CF-Connecting-IP` behind the tunnel), and 127.0.0.1 through SSH. The page says so. An actor `key NAME` reads as API key NAME.
 - Below the list the page says that old entries are deleted, and leads to how long they stay in **Settings**.
 
-## Backups
+## Backup and restore
 
 It answers whether there is a backup, whether it can be restored, and whether there is one outside this server, and it is the place to bring something back. Path `/backups`, [ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md); `/system`, the address of the page before it, leads here.
 
@@ -424,11 +424,11 @@ It answers whether there is a backup, whether it can be restored, and whether th
 - Where present data goes out of use, one line says what to do after a break-in: take a backup from before that day.
 - What the server would refuse stands in place of the password: no room, with both numbers; a failed restore test; a PostgreSQL that is too old or does not answer; a backup from a newer major version of PostgreSQL, with both versions and the way to the article about moving; three earlier states of the database, or of Redis, kept already. For a database without any backup the window says why: it is new, it could not be saved, or it was made without Redgres. A backup that was never tested can be restored, and the window says so.
 
-### Download and open a file
+### Download and upload
 
 - **Download** says what is in the file, what its restore test said against it, and what is not in it, by name where a database could not be saved or was made outside Redgres. It asks for a password for the file, with a button that shows it, and then for the Redgres password. Redgres keeps neither.
 - The browser saves the file. That it arrived is said only when the server says so. Signing out ends a download that runs; a download that was cut off starts again from the beginning. The page knows its download also after the owner looked at another one, and meanwhile offers no second, which would end the first. When the server has seen no beginning after two minutes, the page says so, and the owner can start it again. Only then does the window say that the download that runs now ends.
-- **Open a file** sends a backup file in pieces and goes on by itself after a lost connection, and when the server is only busy. The page shows the name of the file, a bar and the amounts, as on the first page of a new server, and the same while the server checks the file. What ends it stands on the page with its reason and the way to what helps. **Stop sending** keeps what has arrived for a day. **Delete what was sent** deletes it, and asks first when that was more than 100 MB. After a reload the owner chooses the same file again, and it goes on where it stopped; another file starts at the beginning. A wrong password for the file does not send it again. What was opened stands in the list as any other backup, with the day until which it stays; when this server has the same backup already, the page says that the file is good.
+- **Upload a backup** sends a backup file in pieces and goes on by itself after a lost connection, and when the server is only busy. The page shows the name of the file, a bar and the amounts, as on the first page of a new server, and the same while the server checks the file. What ends it stands on the page with its reason and the way to what helps. **Stop uploading** keeps what has arrived for a day. **Delete what was uploaded** deletes it, and asks first when that was more than 100 MB. After a reload the owner chooses the same file again, and it goes on where it stopped; another file starts at the beginning. A wrong password for the file does not send it again. What was opened stands in the list as any other backup, with the day until which it stays; when this server has the same backup already, the page says that the file is good.
 - On an address that is not encrypted neither window takes a password. Each has the command for a tunnel through SSH and the way to **Domain & Network** instead.
 
 ### Where else backups show
@@ -629,7 +629,7 @@ Who may connect, what this console may change, and how much it keeps, on one pag
 - A command opened from Search has a quiet ground until the next press, so that it can be found in the list.
 - **All commands** lists every command on one page, by subject, with the field **Filter commands** at the top. While something is typed there, the list of subjects is hidden. The contents have no filter: five groups are quick to read, and Search finds the rest.
 - An article with four headings or more lists them under **In this article**, from 1540px beside the text. **Previous** and **Next** at the end follow the order of the contents.
-- Five articles belong to backups: **Backups**, **Restore a database**, **Move to another server**, **Open a backup file without Redgres** and **Restore by hand**, which is for the day the console does not run. The page Backups leads to the third one, and after a copy was made to **Take back only some rows** in the second.
+- Five articles belong to backups: **Backups**, **Restore a database**, **Move to another server**, **Open a backup file without Redgres** and **Restore by hand**, which is for the day the console does not run. The page Backup and restore leads to the third one, and after a copy was made to **Take back only some rows** in the second.
 - Articles name buttons, pages and logs exactly as the console does, and commands exactly as the installed release does.
 - From 1280px the article stands beside the contents, which stay in view and scroll on their own. Below, it replaces them and **Back to documentation** returns.
 - An article is a step in the browser history: Back returns to the list, on the article it came from, and a reload keeps the article open.

@@ -157,12 +157,12 @@ it("names the language that is missing as the command does", async () => {
   expect(words()).toContain("crm. This server does not have the language de_DE.UTF-8.");
 });
 
-it("leads to the page Backups when the opened files are gone", async () => {
+it("leads to the page Backup and restore when the opened files are gone", async () => {
   await show(without({ crm: { failed: "extension_missing", detail: "postgis" } }, { files_until: "2026-12-25T14:10:00Z" }));
   expect(words()).toContain("One database did not come back:");
-  expect(words()).toContain("crm can still come back when nothing is in the way any more. Open the backup file under Backups and restore from there.");
+  expect(words()).toContain("crm can still come back when nothing is in the way any more. Upload the backup file under Backup and restore and restore from there.");
   expect(words()).not.toContain("sudo");
-  fireEvent.click(screen.getByRole("button", { name: "Backups" }));
+  fireEvent.click(screen.getByRole("button", { name: "Backup and restore" }));
   expect(go.onNavigate).toHaveBeenCalledWith("backups");
 });
 

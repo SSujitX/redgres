@@ -123,7 +123,7 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `RestoredServer` (`features/backups`) | The panel on Overview after everything came from another server: `.care-run` in its quiet form, with `.restored-partly` when a database is missing. What is missing comes first, then what is left to do as a numbered list, and one button that closes it |
 | `useKeptFocus` (`features/backups`) | For a page whose panels come and go by themselves. When the element with the focus is taken away, the focus goes to the `.care-run` in its place, or else to the page |
 | `Said` (`features/backups`) | A sentence from `backupText.ts`. Names of databases in it are apart from the words, so they wrap where a name may and cannot hide what they say |
-| `BackupDialog` | Every window of the page Backups: what happens, the fields, the Redgres password last, the button named after the action. What the server would refuse stands in place of the password, and **Close** in place of the button |
+| `BackupDialog` | Every window of the page Backup and restore: what happens, the fields, the Redgres password last, the button named after the action. What the server would refuse stands in place of the password, and **Close** in place of the button |
 | `Choice` in `.choice-list` | One of two or three ways, as a card that is a radio button: its name and what it means. The harmless one comes first |
 | `.browse` and `.browse-row` | A full-width list of things to open, for databases and ACL users |
 | `ItemStrip` | Stands above an opened thing: the way back, and its neighbours in the list. One Tab stop, arrow keys between the neighbours. The open one stands in the middle; a name longer than the strip begins at its start |

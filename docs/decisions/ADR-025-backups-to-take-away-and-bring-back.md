@@ -25,7 +25,7 @@ The first draft was tried out on real servers and attacked from three sides (sec
 
 ### What the owner gets
 
-2. **A page "Backups"** (`/backups`) takes the place of "Health and backups". The state of the services is on Overview, and the disk space moves to Live stats. The page lists the backups on this server, says what is wrong if something is, and has **Back up now**, **Restore**, **Download**, **Delete** and **Open a file**.
+2. **A page "Backup and restore"** (`/backups`, called "Backups" in 1.4.0) takes the place of "Health and backups". The state of the services is on Overview, and the disk space moves to Live stats. The page lists the backups on this server, says what is wrong if something is, and has **Back up now**, **Restore**, **Download**, **Delete** and **Upload a backup**.
 3. In the console it is always "a backup", never "a set".
 
 ### Making and keeping
@@ -54,7 +54,7 @@ The first draft was tried out on real servers and attacked from three sides (sec
 
 ### A file that comes back
 
-19. **"Open a file"** takes a downloaded file into the console, in pieces of at most 8 MiB, so that it also works through a proxy and goes on after a break. With the file's password it is opened in the web process, checked to its end and put into a folder beside the backups. It stands in the list for a week and can be used like the others.
+19. **"Upload a backup"** (called "Open a file" in 1.4.0) takes a downloaded file into the console, in pieces of at most 8 MiB, so that it also works through a proxy and goes on after a break. With the file's password it is opened in the web process, checked to its end and put into a folder beside the backups. It stands in the list for a week and can be used like the others.
 20. **Restore everything on a new server.** The first page offers "Restore from a backup file" beside "Create account". The browser sends the locked file. Its password is typed on the server, because the first address is not encrypted: `sudo /opt/redgres/current/redgres restore`. The command also takes the name of a file, for those who copy it with `scp`.
 21. **Only root starts it, and only on an empty server:** no project database, no key in Redis. An account that was already made is replaced after a question. The account of the old server comes along when its password, typed on the terminal, fits; otherwise root gets a new setup link. So the rule of ADR-022 holds: the first account comes from something that only root can do.
 22. The command opens and checks the whole file, shows what is in it, what does not fit and why, and asks. From then on a unit of systemd does the work; the terminal only shows it and can be closed. After a restart of the server it goes on by itself, because the opened files lie in a folder of root. **One database that cannot come back does not stop the others.**

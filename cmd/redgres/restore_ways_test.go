@@ -301,7 +301,7 @@ func TestAServerThatCannotTakeTheFile(t *testing.T) {
 		change         func(*backupwork.Plan)
 		says           string
 	}{
-		"databases": {backupwork.FailedNotEmpty, "3", nil, "This server is in use: it has 3 databases. Everything can be restored only on an empty server. To bring back single databases, open the file in the console under Backups."},
+		"databases": {backupwork.FailedNotEmpty, "3", nil, "This server is in use: it has 3 databases. Everything can be restored only on an empty server. To bring back single databases, upload the file in the console under Backup and restore."},
 		"Redis":     {backupwork.FailedNotEmpty, "redis", nil, "This server is in use: its Redis holds data."},
 		"a newer Redgres": {backupwork.FailedNewerRedgres, "", func(p *backupwork.Plan) { p.Redgres.File = "1.6.0" },
 			"The file comes from Redgres 1.6.0, and this server has 1.5.0. Update Redgres here first, then run the same command again. curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/upgrade.sh | sudo bash"},

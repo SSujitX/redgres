@@ -139,7 +139,7 @@ export function Troubleshooting() {
       <Case see="A database is not deleted because of its backup">
         <p>
           The last backup must be from the last 24 hours, have passed its restore test, and have left this server. Make one
-          on the page <Ui>Backups</Ui>, wait for its test, and download it. See{" "}
+          on the page <Ui>Backup and restore</Ui>, wait for its test, and download it. See{" "}
           <DocLink to="postgres-databases" at="Delete a database">
             Delete a database
           </DocLink>
@@ -208,7 +208,7 @@ export function Troubleshooting() {
       <H2>Backups and disk</H2>
       <Case see="“The last backup did not work.” or “There is no backup from the last … hours.”">
         <p>
-          The page <Ui>Backups</Ui> says why, and the log names the step.{" "}
+          The page <Ui>Backup and restore</Ui> says why, and the log names the step.{" "}
           <DocLink to="backups" at="If something is wrong">
             If something is wrong
           </DocLink>{" "}
@@ -222,7 +222,7 @@ export function Troubleshooting() {
           <li>Find out what takes the space.</li>
           <li>Shorten the logs. That is always safe.</li>
           <li>
-            Delete old backups on the page <Ui>Backups</Ui>, or keep them for fewer days with{" "}
+            Delete old backups on the page <Ui>Backup and restore</Ui>, or keep them for fewer days with{" "}
             <code>REDGRES_BACKUP_KEEP</code>.
           </li>
           <li>Get a bigger disk if the databases themselves have grown.</li>

@@ -543,7 +543,7 @@ describe("a backup file on the first page of a new server", () => {
     server.put = noKey;
     server.restore = { account: true };
     await choose(backupFile());
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("There is an account on this server by now. Sign in, and open the file under Backups."));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("There is an account on this server by now. Sign in, and upload the file under Backup and restore."));
   });
 
   it("leads back to the form after a question, and finds the file again", async () => {

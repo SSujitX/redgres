@@ -142,7 +142,7 @@ export function isForeign(database: string, backups: Backup[]): boolean {
 /** Why a database that is deleted now does not come back, or empty when it does. */
 export function whyGone(database: string, { backup, backups }: Pick<Backups, "backup" | "backups">): string {
   if (isForeign(database, backups)) {
-    return "It was made without Redgres, so the page Backups cannot bring it back.";
+    return "It was made without Redgres, so the page Backup and restore cannot bring it back.";
   }
   if (lastThrough(backups)?.by !== "") {
     return "";

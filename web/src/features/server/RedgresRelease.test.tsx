@@ -228,7 +228,7 @@ it("says when the last good backup was, and warns only when there is none or it 
   await open();
   expect(fact()).toHaveTextContent("Not known, the result could not be read.");
   expect(fact().querySelector(".care-needed")).toBeNull();
-  fireEvent.click(within(section()).getByRole("button", { name: "Backups" }));
+  fireEvent.click(within(section()).getByRole("button", { name: "Backup and restore" }));
   expect(onNavigate).toHaveBeenCalledWith("backups");
   fireEvent.click(within(section()).getByRole("button", { name: "go back by hand" }));
   expect(onSelectArticle).toHaveBeenCalledWith("updates", "doc-go-back-to-an-earlier-version");

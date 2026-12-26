@@ -177,7 +177,7 @@ it("says on a new server when the first one comes", async () => {
   // Once is enough.
   expect(fact("Last backup")).toBe("Last backupNone yet");
   expect(screen.getByText("There is no backup yet. The first one runs tonight, or make one now.")).toBeInTheDocument();
-  expect(button("Open a file")).toBeInTheDocument();
+  expect(button("Upload a backup")).toBeInTheDocument();
 });
 
 it("says where the databases are when only the application is here", async () => {
@@ -197,7 +197,7 @@ it.each([
   expect(document.body).toHaveTextContent("sudo bash -s -- --repair");
   expect(screen.queryByRole("button", { name: "Back up now" })).toBeNull();
   expect(screen.queryByRole("button", { name: /^Restore/ })).toBeNull();
-  expect(screen.queryByRole("button", { name: "Open a file" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Upload a backup" })).toBeNull();
   // What is there can still be taken away.
   expect(screen.queryAllByRole("button", { name: /^Download the backup/ }).length > 0).toBe(problem === "job_missing");
 });
@@ -1011,7 +1011,7 @@ it("names what is not in the file", async () => {
 it("asks for no password on an address that others can read along", async () => {
   vi.stubGlobal("location", { ...window.location, protocol: "http:", hostname: "203.0.113.7" });
   await open();
-  for (const name of ["Download the backup of today, 02:41 UTC", "Open a file"]) {
+  for (const name of ["Download the backup of today, 02:41 UTC", "Upload a backup"]) {
     press(name);
     expect(dialog()).toHaveTextContent("This connection is not encrypted, and the passwords could be read on their way.");
     expect(dialog()).toHaveTextContent("ssh -L 8790:127.0.0.1:8790 root@203.0.113.7");
@@ -1030,12 +1030,12 @@ it("sends a file in pieces and opens it with its password", async () => {
   answer = ({ method, path }) =>
     method === "PUT" ? Response.json({ received_bytes: 20 }) : path === "/file" ? Response.json({ id, received_bytes: 0, piece_bytes: 20 }) : Response.json({}, { status: 202 });
   await open();
-  press("Open a file");
+  press("Upload a backup");
   fireEvent.change(within(dialog()).getByLabelText("File"), { target: { files: [file] } });
   type("Password of the file", "the password of the file");
   type("Your Redgres password", "owner pw");
   body.file = { id, name: file.name, size_bytes: 20, received_bytes: 20, state: "opening", done_bytes: 0, failed: "", need_bytes: 0, free_bytes: 0 };
-  await confirm("Open file");
+  await confirm("Upload");
   await settle(500);
   expect(sent.map(({ method, path }) => `${method} ${path}`)).toEqual(["POST /file", `PUT /file/${id}?offset=0`, `POST /file/${id}/open`]);
   expect(sent[0].body).toEqual({ name: file.name, size_bytes: 20 });
@@ -1055,11 +1055,11 @@ it("goes on with a file after the page was loaded again", async () => {
   press("Choose the file");
   expect(dialog()).toHaveAccessibleName("Go on with this file");
   fireEvent.change(within(dialog()).getByLabelText("File"), { target: { files: [new File(["x"], "other.age")] } });
-  expect(dialog()).toHaveTextContent("This is another file, so it is sent from the beginning.");
+  expect(dialog()).toHaveTextContent("This is another file, so it is uploaded from the beginning.");
   await confirm("Cancel");
   await settle(200);
   // So little is sent again in a moment.
-  press("Delete what was sent");
+  press("Delete what was uploaded");
   await settle();
   expect(sent).toMatchObject([{ method: "DELETE", path: `/file/${id}` }]);
 });
@@ -1067,13 +1067,13 @@ it("goes on with a file after the page was loaded again", async () => {
 it("asks before hours of sending are deleted, and says how much that was", async () => {
   body.file = { id, name: file.name, size_bytes: 40 * 1024 ** 3, received_bytes: 12 * 1024 ** 3, state: "sending", done_bytes: 0, failed: "", need_bytes: 0, free_bytes: 0 };
   await open();
-  press("Delete what was sent");
-  expect(dialog()).toHaveAccessibleName("Delete what was sent?");
-  expect(text(dialog())).toContain("The server has 12 GB of redgres-db1-2026-12-14.age. To open it later you would have to send that again.");
+  press("Delete what was uploaded");
+  expect(dialog()).toHaveAccessibleName("Delete what was uploaded?");
+  expect(text(dialog())).toContain("The server has 12 GB of redgres-db1-2026-12-14.age. To open it later you would have to upload that again.");
   await confirm("Cancel");
   await settle(200);
   expect(sent).toEqual([]);
-  press("Delete what was sent");
+  press("Delete what was uploaded");
   body.file = null;
   await confirm("Delete");
   expect(sent).toMatchObject([{ method: "DELETE", path: `/file/${id}` }]);
@@ -1083,7 +1083,7 @@ it("asks before hours of sending are deleted, and says how much that was", async
 it("deletes a file that nothing can be done with without a question", async () => {
   body.file = { id, name: file.name, size_bytes: 12 * 1024 ** 3, received_bytes: 12 * 1024 ** 3, state: "failed", done_bytes: 0, failed: "damaged", need_bytes: 0, free_bytes: 0 };
   await open();
-  press("Delete what was sent");
+  press("Delete what was uploaded");
   await settle();
   expect(sent).toMatchObject([{ method: "DELETE", path: `/file/${id}` }]);
 });
@@ -1098,7 +1098,7 @@ it("shows how much of a file the server has checked", async () => {
 
 it("has a button of its own for the file, and says beside it which one was chosen", async () => {
   await open();
-  press("Open a file");
+  press("Upload a backup");
   const opened = vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => {});
   expect(within(dialog()).getByLabelText("File")).not.toBeVisible();
   expect(within(dialog()).getByRole("button", { name: "Choose file" })).toHaveAttribute("data-autofocus");
@@ -1116,7 +1116,7 @@ it("asks only for the passwords when the whole file is here", async () => {
   expect(within(dialog()).queryByLabelText("File")).toBeNull();
   type("Password of the file", "the password of the file");
   type("Your Redgres password", "owner pw");
-  await confirm("Open file");
+  await confirm("Open");
   expect(sent).toMatchObject([{ method: "POST", path: `/file/${id}/open` }]);
   expect(nowDoing()).toMatch(/^Checking redgres-db1-2026-12-14\.age/);
 });
@@ -1139,12 +1139,12 @@ it.each([
 async function send(put: () => Response) {
   answer = ({ method, path }) => (method === "PUT" ? put() : path === "/file" ? Response.json({ id, received_bytes: 0, piece_bytes: 10 }) : Response.json({}, { status: 202 }));
   await open();
-  press("Open a file");
+  press("Upload a backup");
   fireEvent.change(within(dialog()).getByLabelText("File"), { target: { files: [file] } });
   type("Password of the file", "the password of the file");
   type("Your Redgres password", "owner pw");
   body.file = { id, name: file.name, size_bytes: 20, received_bytes: 10, state: "sending", done_bytes: 0, failed: "", need_bytes: 0, free_bytes: 0 };
-  await confirm("Open file");
+  await confirm("Upload");
 }
 
 it("stops sending without losing what is here, and offers no second file meanwhile", async () => {
@@ -1152,13 +1152,13 @@ it("stops sending without losing what is here, and offers no second file meanwhi
     throw new TypeError("Failed to fetch");
   });
   expect(screen.getByText("The connection was lost. This goes on by itself when it is back.")).toBeInTheDocument();
-  expect(screen.getByRole("progressbar", { name: "Sent" })).toHaveAttribute("aria-valuetext", "0 of 20\u00a0B");
-  expect(nowDoing()).toMatch(/^Sending redgres-db1-2026-12-14\.age0 of 20 B/);
-  press("Open a file");
-  expect(button("Open a file")).toHaveAttribute("aria-disabled", "true");
+  expect(screen.getByRole("progressbar", { name: "Uploaded" })).toHaveAttribute("aria-valuetext", "0 of 20\u00a0B");
+  expect(nowDoing()).toMatch(/^Uploading redgres-db1-2026-12-14\.age0 of 20 B/);
+  press("Upload a backup");
+  expect(button("Upload a backup")).toHaveAttribute("aria-disabled", "true");
   expect(screen.queryByRole("dialog")).toBeNull();
-  button("Stop sending").focus();
-  press("Stop sending");
+  button("Stop uploading").focus();
+  press("Stop uploading");
   await settle();
   await settle();
   expect(sent.map(({ method }) => method)).not.toContain("DELETE");
@@ -1169,7 +1169,7 @@ it("stops sending without losing what is here, and offers no second file meanwhi
 it("says why a file was not sent completely, with the way to what helps", async () => {
   await send(refusal({ code: "conflict", message: "x", fields: { reason: "no_space", need_bytes: String(3 * 1024 ** 3), free_bytes: String(1024 ** 3) } }));
   await settle();
-  expect(screen.getByRole("alert")).toHaveTextContent("The file was not sent completely.");
+  expect(screen.getByRole("alert")).toHaveTextContent("The file was not uploaded completely.");
   const panel = text(screen.getByRole("region", { name: "A file that is not complete" }));
   expect(panel).toContain("There is not enough room: 3 GB are needed, 1 GB is free. Make room");
   expect(panel).toContain("10 of 20 B of redgres-db1-2026-12-14.age are here. Choose the same file again, and it goes on where it stopped.");
@@ -1206,7 +1206,7 @@ it("does not ask for a file again that is on the server and only had no room", a
   await open();
   press("Open it");
   expect(within(dialog()).queryByLabelText("File")).toBeNull();
-  expect(dialog()).toHaveTextContent("is on the server already and does not have to be sent again.");
+  expect(dialog()).toHaveTextContent("is on the server already and does not have to be uploaded again.");
 });
 
 /* --------------------------------------- A server that came out of a file */

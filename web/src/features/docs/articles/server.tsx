@@ -922,7 +922,7 @@ export function ServerHealth() {
       <H2>Once a month</H2>
       <ol>
         <li>
-          Look at <Ui>Overview</Ui> for the services, and at <Ui>Backups</Ui> for the last backup, its restore test and the copy outside
+          Look at <Ui>Overview</Ui> for the services, and at <Ui>Backup and restore</Ui> for the last backup, its restore test and the copy outside
           this server.
         </li>
         <li>Look at the disk and install the updates.</li>
@@ -973,7 +973,7 @@ export function DiskSpace() {
           for good, so it asks for your Redgres password.
         </Term>
         <Term name="Backups">
-          Delete single ones on the page <Ui>Backups</Ui>. To keep fewer in general, set{" "}
+          Delete single ones on the page <Ui>Backup and restore</Ui>. To keep fewer in general, set{" "}
           <code>REDGRES_BACKUP_KEEP</code> to the number of days. The next backup deletes the older ones. See{" "}
           <DocLink to="files-settings" at="Change a setting of Redgres">
             Change a setting of Redgres

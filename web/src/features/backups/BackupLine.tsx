@@ -44,7 +44,7 @@ export default function BackupLine({ asked, onNavigate }: { asked: number; onNav
     <p className="form-warning" role="status">
       {problem}{" "}
       <button type="button" className="link-button" onClick={() => onNavigate("backups")}>
-        Backups
+        Backup and restore
       </button>
     </p>
   ) : null;

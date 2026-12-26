@@ -96,9 +96,9 @@ export default function RestoredServer({ asked, onNavigate, onOpenSettings, onOp
                 `This command works until ${momentIn(moved.files_until)}:`
               ) : (
                 <>
-                  Open the backup file under{" "}
+                  Upload the backup file under{" "}
                   <button type="button" className="doc-link" onClick={() => onNavigate("backups")}>
-                    Backups
+                    Backup and restore
                   </button>{" "}
                   and restore from there.
                 </>

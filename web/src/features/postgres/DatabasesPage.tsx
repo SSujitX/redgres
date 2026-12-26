@@ -1452,17 +1452,17 @@ export default function DatabasesPage({
                           <div className="danger-zone-row">
                             <div>
                               <h4>Delete this database</h4>
-                              <p>A restore left it behind. It is deleted on the page Backups, under Kept from a restore.</p>
+                              <p>A restore left it behind. It is deleted on the page Backup and restore, under Kept from a restore.</p>
                             </div>
                             <button type="button" className="text-button" onClick={() => onNavigate("backups")}>
-                              Open Backups
+                              Open Backup and restore
                             </button>
                           </div>
                         ) : showDrop ? (
                           <DangerRow
                             title="Delete this database"
                             text={[
-                              noReturn === "" ? "For 30 days you can bring it back on the page Backups." : noReturn,
+                              noReturn === "" ? "For 30 days you can bring it back on the page Backup and restore." : noReturn,
                               "Needs a backup from the last 24 hours that passed its restore test, and a copy of it outside this server. A download counts.",
                             ]
                               .filter(Boolean)

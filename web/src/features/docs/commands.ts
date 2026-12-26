@@ -605,7 +605,7 @@ const debianCommands: readonly ServerCommand[] = [
     title: "Make a backup now",
     text: "systemctl start redgres-backup.service",
     effect: "changes",
-    note: "The same as “Back up now” on the page Backups. The command returns when the backup is done and tested, and shows an error if it failed. Your applications go on.",
+    note: "The same as “Back up now” on the page Backup and restore. The command returns when the backup is done and tested, and shows an error if it failed. Your applications go on.",
   },
   {
     id: "backup-stop",
@@ -769,9 +769,11 @@ const debianCommands: readonly ServerCommand[] = [
     id: "restore-part-add",
     group: "restore",
     title: "Add one thing from the backup to the database",
-    text: `part | sql --single-transaction -d "$DB"`,
+    text: `unset INTO
+INTO=DATABASE
+part | PGDATABASE="\${INTO:?}" sql --single-transaction`,
     effect: "changes",
-    note: "Runs the SQL that you have just read in the database that you named, with every right. After an error nothing is changed.",
+    note: "DATABASE is where it goes: the database in use, or the copy that you restored beside it. Put the name in quotes when it has a space. The SQL that you have just read runs there with every right. After an error nothing is changed.",
   },
   {
     id: "restore-part-own",
@@ -858,7 +860,7 @@ echo "The database is called: $DB"`,
     group: "by-hand",
     title: "Look which extensions are missing here",
     text: `"$PG/pg_restore" --list "$DUMP" | sed -nE 's/^[0-9]+; [0-9]+ [0-9]+ EXTENSION - (.*[^ ]) *$/\\1/p' | while read -r NAME; do\n  sql -At -v name="$NAME" <<<"SELECT 'missing: ' || :'name' WHERE NOT EXISTS (SELECT FROM pg_available_extensions WHERE name = :'name')"\ndone`,
-    note: "No line means that all are here. When you have installed the missing ones and the console runs, try the page Backups again first.",
+    note: "No line means that all are here. When you have installed the missing ones and the console runs, try the page Backup and restore again first.",
   },
   {
     id: "extension-package",
@@ -916,7 +918,12 @@ SQL`,
     id: "restore-role",
     group: "by-hand",
     title: "Bring back a missing user",
-    text: 'ROLE=PROJECT_USER\ngrep -E "^((CREATE|ALTER) ROLE $ROLE[ ;]|GRANT ($ROLE TO |[^ ]+ TO $ROLE[ ;]))" "$SET/postgres-globals.sql" | sql -q',
+    text: `unset ROLE
+ROLE=PROJECT_USER
+{
+  grep -E "^((CREATE|ALTER) ROLE \\"?$ROLE\\"?[ ;]|GRANT (\\"?$ROLE\\"? TO |[^ ]+ TO \\"?$ROLE\\"?[ ;]))" "$SET/postgres-globals.sql" ||
+    echo '\\echo This backup does not have this user.'
+} | sql -q`,
     effect: "changes",
     note: "Only if the restore said that a role does not exist. PROJECT_USER is that role.",
   },
@@ -924,9 +931,9 @@ SQL`,
     id: "restore-role-opened",
     group: "by-hand",
     title: "Bring back a missing user, from an opened file",
-    text: 'ROLE=PROJECT_USER\nsql -v role="$ROLE" <<\'SQL\'\nCREATE ROLE :"role" LOGIN CONNECTION LIMIT 20;\nGRANT :"role" TO redgres_admin WITH ADMIN TRUE, INHERIT TRUE, SET TRUE;\nSQL',
+    text: 'unset ROLE\nROLE=PROJECT_USER\nsql -v role="$ROLE" <<\'SQL\'\nCREATE ROLE :"role" LOGIN CONNECTION LIMIT 20;\nGRANT :"role" TO redgres_admin WITH ADMIN TRUE, INHERIT TRUE, SET TRUE;\nSQL',
     effect: "changes",
-    note: "The same for a file that you opened on the page Backups, because such a file does not hold the list that the command before reads. PROJECT_USER is the missing role. It has no password until you choose Rotate on the database.",
+    note: "The same for a file that you opened on the page Backup and restore, because such a file does not hold the list that the command before reads. PROJECT_USER is the missing role. It has no password until you choose Rotate on the database.",
   },
   {
     id: "restore-copies",
@@ -937,13 +944,14 @@ SELECT datname AS name, pg_size_pretty(pg_database_size(oid)) AS size,
   (pg_stat_file('base/' || oid || '/PG_VERSION', true)).modification::timestamp(0) AS made
 FROM pg_database WHERE datname ~ '_before_[0-9]{8}_[0-9]{6}$' ORDER BY datname;
 SQL`,
-    note: "The name says when a database was put aside, and “made” when it was created. The copies of the page Backups are on that page.",
+    note: "The name says when a database was put aside, and “made” when it was created. The copies of the page Backup and restore are on that page.",
   },
   {
     id: "restore-put-back",
     group: "by-hand",
     title: "Put the database from before back",
-    text: `OLD=NAME
+    text: `unset OLD
+OLD=NAME
 alone -v old="$OLD" <<'SQL' || reopen
 SELECT format('DROP DATABASE %I', datname) FROM pg_database
 WHERE datname = :'db'::name AND datconnlimit = -2 \\gexec
@@ -982,7 +990,8 @@ SQL`,
     id: "restore-look",
     group: "by-hand",
     title: "Look into a copy",
-    text: `COPY=NAME
+    text: `unset COPY
+COPY=NAME
 look() { PGDATABASE="$COPY" PGOPTIONS="$PGOPTIONS -c default_transaction_read_only=on" sql; }
 ASK="SELECT coalesce((SELECT datallowconn::text FROM pg_database WHERE datname = :'db'::name), 'none')"
 case "$(sql -At -v db="$COPY" <<<"$ASK")" in
@@ -994,27 +1003,28 @@ true) look ;;
 none) echo "There is no database $COPY."; false ;;
 *) false ;;
 esac`,
-    note: "NAME is the one from the list. It opens the copy and starts psql in it, where nothing can be changed. Leave with \\q.",
+    note: "NAME is the one from the list, in quotes when it has a space. It opens the copy and starts psql in it, where nothing can be changed. Leave with \\q.",
   },
   {
     id: "restore-delete-old",
     group: "by-hand",
     title: "Delete a copy",
-    text: `COPY=NAME
+    text: `unset COPY
+COPY=NAME
 sql -qAt -v db="$COPY" <<'SQL'
 SELECT count(*) = 1 AS found FROM pg_database
 WHERE datname = :'db'::name AND datname ~ '_before_[0-9]{8}_[0-9]{6}$' \\gset
 \\if :found
 SELECT format('ALTER DATABASE %I IS_TEMPLATE false', datname) FROM pg_database
 WHERE datname = :'db'::name AND datistemplate \\gexec
-DROP DATABASE :"db";
+DROP DATABASE :"db" WITH (FORCE);
 \\echo :db is deleted.
 \\else
 \\echo :db is not in the list, so nothing was deleted.
 \\endif
 SQL`,
     effect: "changes",
-    note: "NAME is the one from the list. Deletes it for good, and nothing that is not in the list.",
+    note: "NAME is the one from the list, in quotes when it has a space. Deletes it for good, and nothing that is not in the list.",
   },
   {
     id: "restore-redis-prepare",

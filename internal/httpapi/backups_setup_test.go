@@ -161,7 +161,7 @@ func TestWhoMaySendAFileBeforeThereIsAnOwner(t *testing.T) {
 	req := f.request(http.MethodGet, backupsPath, "")
 	req.Header.Del("Cookie")
 	req.Header.Set(uploadKeyHeader, key)
-	setup.answers("the page Backups", setup.send(req), http.StatusUnauthorized, CodeUnauthorized)
+	setup.answers("the page Backup and restore", setup.send(req), http.StatusUnauthorized, CodeUnauthorized)
 
 	for _, body := range []any{map[string]any{"token": token, "name": fileName}, map[string]any{"token": token, "name": "", "size_bytes": 5}, `{"token":`} {
 		setup.expect("a bad file", setup.send(setupHTTP(setupFilePath, body)), http.StatusBadRequest, CodeValidationError)
@@ -175,7 +175,7 @@ func TestWhoMaySendAFileBeforeThereIsAnOwner(t *testing.T) {
 	f.refused(setup.send(setupHTTP(setupFilePath, setupFileBody(token, 8))), http.StatusServiceUnavailable, CodeDependencyUnavailable, problemOff)
 	f.srv.cfg.BackupCatalogDir = catalog
 
-	// With an owner the page Backups is the way.
+	// With an owner the page Backup and restore is the way.
 	seedOwner(t, f.srv)
 	setup.answers("a piece with an owner", setup.send(withUploadKey(http.MethodPut, "?offset=0", key, "0123")), http.StatusForbidden, CodeSetupLinkInvalid)
 	setup.expect("begin with an owner", setup.send(setupHTTP(setupFilePath, setupFileBody(token, 8))), http.StatusForbidden, CodeSetupLinkInvalid)

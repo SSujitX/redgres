@@ -40,17 +40,17 @@ export default function FilePanel({ upload: { sending, error }, file, silentSinc
       <RunningPanel
         title={
           <>
-            Sending <FileName name={name} />
+            Uploading <FileName name={name} />
           </>
         }
         step={sendingSteps[trouble]}
         startedAt={null}
-        share={{ label: "Sent", value: received, of: size, text: sizeOf(received, size) }}
+        share={{ label: "Uploaded", value: received, of: size, text: sizeOf(received, size) }}
         silentSince={0}
       >
         <Buttons>
           <button type="button" className="link-button" onClick={onStop}>
-            Stop sending
+            Stop uploading
           </button>
         </Buttons>
       </RunningPanel>
@@ -84,7 +84,7 @@ export default function FilePanel({ upload: { sending, error }, file, silentSinc
       <section className={error ? "care-run care-run-failed" : "care-run"} aria-label="A file that is not complete">
         <p className="care-run-title" role={error ? "alert" : undefined}>
           <Icon name={error ? "error" : "info"} size={18} />
-          <span>{error ? "The file was not sent completely." : here}</span>
+          <span>{error ? "The file was not uploaded completely." : here}</span>
         </p>
         {error ? <Why reason={error} go={go} /> : null}
         <p className="care-run-step">
@@ -106,7 +106,7 @@ export default function FilePanel({ upload: { sending, error }, file, silentSinc
         <span>{wrong || "The file is here and needs its password"}</span>
       </p>
       <p className="care-run-step">
-        {name}, {plainSize(file.size_bytes)}. It does not have to be sent again.
+        {name}, {plainSize(file.size_bytes)}. It does not have to be uploaded again.
       </p>
       <Buttons>
         <ChooseButton words={wrong ? "Type it again" : "Open it"} busy={busy} onChoose={onChoose} />
@@ -192,14 +192,14 @@ function ForgetButton({ file, onForget }: { file: BackupFile | null; onForget: (
   return (
     <>
       <button type="button" className="link-button" onClick={() => (costly ? setAsking(true) : onForget())}>
-        {file ? "Delete what was sent" : "Hide this"}
+        {file ? "Delete what was uploaded" : "Hide this"}
       </button>
       {asking && file ? (
         <Dialog
-          title="Delete what was sent?"
+          title="Delete what was uploaded?"
           intro={
             <>
-              The server has {plainSize(file.received_bytes)} of <FileName name={file.name} />. To open it later you would have to send
+              The server has {plainSize(file.received_bytes)} of <FileName name={file.name} />. To open it later you would have to upload
               that again.
             </>
           }

@@ -19,7 +19,7 @@ export function Backups() {
       </ol>
       <p>
         If the server was off at that time, the backup runs after the next start. A database that cannot be saved does
-        not stop the others, and the page <Ui>Backups</Ui> names it. This belongs to the full installation; an
+        not stop the others, and the page <Ui>Backup and restore</Ui> names it. This belongs to the full installation; an
         installation of the application alone has no backups.
       </p>
       <H2>What is in a backup, and what is not</H2>
@@ -70,7 +70,7 @@ export function Backups() {
       </p>
       <ol>
         <li>
-          Open <Ui>Backups</Ui> and choose <Ui>Download</Ui> on one whose restore test passed.
+          Open <Ui>Backup and restore</Ui> and choose <Ui>Download</Ui> on one whose restore test passed.
         </li>
         <li>
           Choose a password for the file and let your password manager save it. Redgres does not keep it, and without it
@@ -81,7 +81,7 @@ export function Backups() {
           completely.
         </li>
         <li>
-          Choose <Ui>Open a file</Ui> and open it once. Now you know that the file and its password are right.
+          Choose <Ui>Upload a backup</Ui> and open it once. Now you know that the file and its password are right.
         </li>
       </ol>
       <p>
@@ -147,7 +147,7 @@ export function Backups() {
       </p>
       <H2>If something is wrong</H2>
       <p>
-        <Ui>Backups</Ui> and <Ui>Overview</Ui> say so in words, also when there is no backup from the last 36 hours. The
+        <Ui>Backup and restore</Ui> and <Ui>Overview</Ui> say so in words, also when there is no backup from the last 36 hours. The
         older backups stay whole. In a shell you see codes:
       </p>
       <Cmd id="backup-status" />
@@ -202,12 +202,12 @@ export function Restore() {
   return (
     <>
       <Lead>
-        The page Backups brings a database back. What you have now is never deleted on the way, so you can always go back.
+        The page Backup and restore brings a database back. What you have now is never deleted on the way, so you can always go back.
       </Lead>
       <H2>Choose where it goes</H2>
       <ol>
         <li>
-          Open <Ui>Backups</Ui> and choose <Ui>Restore</Ui> on a backup that still has what you need.
+          Open <Ui>Backup and restore</Ui> and choose <Ui>Restore</Ui> on a backup that still has what you need.
         </li>
         <li>
           Choose the database, then one of two ways:
@@ -262,7 +262,7 @@ export function Restore() {
       </ul>
       <p>
         Then count again. If the number of the database did not grow, no row came back. Look at your application as well. At
-        the end type <code>unset PGPASSWORD</code>, and delete the copy on the page <Ui>Backups</Ui>.
+        the end type <code>unset PGPASSWORD</code>, and delete the copy on the page <Ui>Backup and restore</Ui>.
       </p>
       <H2>Undo a restore</H2>
       <p>
@@ -288,7 +288,7 @@ export function Restore() {
       </p>
       <H2>From a file that you downloaded</H2>
       <p>
-        Choose <Ui>Open a file</Ui> and enter its password. The backup then stands in the list for a week, and you can
+        Choose <Ui>Upload a backup</Ui> and enter its password. The backup then stands in the list for a week, and you can
         restore from it like from the others. This also works with a file from another server.
       </p>
       <H2>What does not come back</H2>
@@ -439,7 +439,7 @@ export function MoveServer() {
       <p>What they write from now on would stay on the old server.</p>
       <H2>2. Download a backup</H2>
       <p>
-        On the old server open <Ui>Backups</Ui> and choose <Ui>Back up now</Ui>. When its restore test is done, choose{" "}
+        On the old server open <Ui>Backup and restore</Ui> and choose <Ui>Back up now</Ui>. When its restore test is done, choose{" "}
         <Ui>Download</Ui>. You need the password of the file on the new server.
       </p>
       <H2>3. Restore it on the new server</H2>
@@ -532,7 +532,7 @@ export function MoveServer() {
       <Terms>
         <Term name="This server is in use">
           Everything can be restored only on an empty server. On one that you use already, open the file under{" "}
-          <Ui>Backups</Ui> and restore single databases.
+          <Ui>Backup and restore</Ui> and restore single databases.
         </Term>
         <Term name="The file comes from a newer version">
           Of Redgres: update the new server, then run the command again. Of PostgreSQL: the new server needs that version
@@ -577,7 +577,7 @@ export function MoveServer() {
         </li>
         <li>
           Choose <Ui>Back up now</Ui> there, download the new backup and restore it. If the other databases are on the new
-          server already, open the file there under <Ui>Backups</Ui> and restore only this one.
+          server already, upload the file there under <Ui>Backup and restore</Ui> and restore only this one.
         </li>
       </ol>
       <p>
@@ -658,7 +658,7 @@ export function RestoreByHand() {
         Do it over SSH, in one shell from the first to the last command.
       </Lead>
       <p>
-        As long as the console runs, use the page Backups. It is safer, because it gives a backup no rights:{" "}
+        As long as the console runs, use the page Backup and restore. It is safer, because it gives a backup no rights:{" "}
         <DocLink to="restore" />. If the page says that a backup holds something that a project cannot have, or that only an
         administrator can add an extension, these commands bring the database back.
       </p>
@@ -680,7 +680,7 @@ export function RestoreByHand() {
       <p>
         For an older one, list the folders, then type <code>SET=/var/lib/redgres/backups/sets/NAME</code>. For a copy from
         another server, fetch its folder first and name that. One from a file that you opened on the page{" "}
-        <Ui>Backups</Ui> has its folder in <code>/var/lib/redgres/opened</code>, and its <code>README.txt</code> says which
+        <Ui>Backup and restore</Ui> has its folder in <code>/var/lib/redgres/opened</code>, and its <code>README.txt</code> says which
         file is which database. It was checked when you opened it: leave out the two commands that check the files and list
         them.
       </p>
@@ -738,7 +738,8 @@ export function RestoreByHand() {
       <H2>Delete what was put aside</H2>
       <p>
         Do this only when everything is right: there is no way back. After several tries there are several copies, and some
-        of them may be only half restored. So look into each one before you delete it.
+        of them may be only half restored. So look into each one before you delete it. In a new shell, first run{" "}
+        <Ui>Choose the newest backup</Ui> and <Ui>Name the file of the database</Ui>.
       </p>
       <Cmd id="restore-look" />
       <Cmd id="restore-delete-old" />
@@ -749,7 +750,7 @@ export function RestoreByHand() {
       </p>
       <H2>A database with TimescaleDB</H2>
       <p>
-        Hypertables come back neither with the page Backups nor with the commands above. TimescaleDB describes its own
+        Hypertables come back neither with the page Backup and restore nor with the commands above. TimescaleDB describes its own
         steps:{" "}
         <a href={timescaleGuide} target="_blank" rel="noreferrer">
           Logical backup with pg_dump and pg_restore
@@ -810,7 +811,10 @@ export function RestoreByHand() {
         <li>
           <Ui>Reveal</Ui> the password of one database. This proves that the vault key fits.
         </li>
-        <li>Make a new backup.</li>
+        <li>
+          Make a new backup. While a copy that you put aside is there, this command and the nightly backup end with an
+          error, because a closed database cannot be saved. All others are in the backup.
+        </li>
       </ol>
       <Cmd id="backup-run" />
     </>

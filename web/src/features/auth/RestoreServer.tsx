@@ -69,7 +69,7 @@ export default function RestoreServer({ upload, onBack }: RestoreServerProps) {
   return (
     <AuthFrame steady heading="Restore your server" headingRef={headingRef} sentence="Bring everything from another server to this one.">
       <div ref={stepsRef} className="restore-steps">
-        <Step number={1} title="Choose your file" heading="h3" state={stateOf(1)}>
+        <Step number={1} title="Upload your backup" heading="h3" state={stateOf(1)}>
           {stage === "over" ? <Over onAsk={upload.ask} /> : <ChooseFile upload={upload} locked={locked} />}
         </Step>
         <Step number={2} title="Restore it on the server" heading="h3" state={stateOf(2)}>
@@ -138,8 +138,8 @@ function ChooseFile({ upload: { stage, here, arrived, sending, problem, offering
         </p>
       ) : sending ? (
         <>
-          <p>Sending {name}</p>
-          <ProgressBar label="Sent" value={sending.received} of={sending.size} text={sizeOf(sending.received, sending.size)} />
+          <p>Uploading {name}</p>
+          <ProgressBar label="Uploaded" value={sending.received} of={sending.size} text={sizeOf(sending.received, sending.size)} />
           {/* The size changes all the time, so only what follows is read out. */}
           <p>
             {sizeOf(sending.received, sending.size)}. <span role="status">{sendingWords[sending.trouble]}</span>
@@ -150,7 +150,7 @@ function ChooseFile({ upload: { stage, here, arrived, sending, problem, offering
           {sizeOf(arrived, here.size)} of {name} are here. Choose the same file again, and it goes on where it stopped.
         </p>
       ) : (
-        <p>The file you downloaded under Backups. It stays locked on its way.</p>
+        <p>The file you downloaded under Backup and restore. It stays locked on its way.</p>
       )}
       {problem && !locked ? (
         <p id={errorId} className="form-error" role="alert">

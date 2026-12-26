@@ -101,7 +101,7 @@ type backupTimes struct {
 
 var defaultBackupTimes = backupTimes{start: 30 * time.Second, again: time.Minute, any: 2 * backup.MaxRunDuration, poll: time.Second, clean: time.Hour}
 
-// backups is all that stands behind the page Backups.
+// backups is all that stands behind the page Backup and restore.
 type backups struct {
 	host  backupHost
 	times backupTimes

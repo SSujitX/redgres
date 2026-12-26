@@ -17,7 +17,7 @@ import (
 	"github.com/SSujitX/redgres/internal/postgresadmin"
 )
 
-// The page Backups (ADR-025).
+// The page Backup and restore (ADR-025).
 
 const (
 	problemAppOnly    = "app_only"
