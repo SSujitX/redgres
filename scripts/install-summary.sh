@@ -1357,9 +1357,24 @@ redgres_missing_connections() {
   printf '%s' "${missing# }"
 }
 
+# Succeeds for a release from before PostgreSQL 19 and Redis 8.12. ARG: VERSION
+redgres_knows_no_19() {
+  [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$(printf '%s\n' "$1" 1.4.0 | sort -V | tail -n 1)" == 1.4.0 ]]
+}
+
+# Says why a release cannot work with these versions, or nothing. It would only find out at
+# the end, when they are installed. ARGS: VERSION POSTGRES REDIS
+redgres_does_not_know() {
+  local what=''
+  redgres_knows_no_19 "$1" || return 0
+  [[ "$2" != 19 ]] || what='PostgreSQL 19'
+  [[ "$3" != 8.12 ]] || what+="${what:+ and }Redis 8.12"
+  [[ -z "${what}" ]] || printf 'Redgres %s does not know %s. It takes PostgreSQL 18 or 17, and Redis 8.2.' "$1" "${what}"
+}
+
 # What an application alone needs beside it. ARG: VERSION
 redgres_needed_servers() {
-  if [[ "$(printf '%s\n' "$1" 1.4.0 | sort -V | tail -n 1)" == 1.4.0 ]]; then
+  if redgres_knows_no_19 "$1"; then
     printf 'a PostgreSQL 17 or 18 and a Redis 8.2 or 8.8'
   else
     printf 'a PostgreSQL 17, 18 or 19 and a Redis 8.2, 8.8 or 8.12'

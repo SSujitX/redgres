@@ -123,6 +123,14 @@ t 'an image is loaded only when it fits' '
   printf "#root = \"/no\"\n[plugins]\nroot = \"/no\"\n" >"${W}/config.toml"
   [[ "$(redgres_containerd_folder "${W}/config.toml")" == /var/lib/containerd && "$(redgres_containerd_folder "${W}/none")" == /var/lib/containerd ]]
   redgres_containerd_folder() { mkdir -p "${W}/moved here"; printf "%s" "${W}/moved here"; }; [[ "$(redgres_image_folder)" == "${W}/moved here" ]]'
+t 'a clone never installs versions that the newest release does not know' '
+  while read -r REDGRES_RELEASE postgres_version redis_version; do
+    fails redgres_refuse_unknown_versions || { echo "${REDGRES_RELEASE} ${postgres_version} ${redis_version}"; exit 1; }
+    said "Redgres ${REDGRES_RELEASE} does not know PostgreSQL 19 and Redis 8.12. Choose PostgreSQL 18 and Redis 8.2"
+  done <<<$'"'"'1.4.0 19 8.12\n1.4.0 19 8.2\n1.3.0 18 8.12'"'"'
+  while read -r REDGRES_RELEASE postgres_version redis_version; do redgres_refuse_unknown_versions; done \
+    <<<$'"'"'1.4.0 18 8.2\n1.4.1 19 8.12\n1.10.0 19 8.12\n0.0.0-dev.8401892c 19 8.12'"'"'
+  REDGRES_RELEASE= postgres_version=19 redis_version=8.12; redgres_refuse_unknown_versions'
 t 'an installation that goes on never starts an older Redis on newer data' '
   export REDGRES_REDIS_COMPOSE_FILE="${W}/redis-compose.yml"
   for now in 8.2 8.8 8.12; do for want in 8.2 8.8 8.12; do

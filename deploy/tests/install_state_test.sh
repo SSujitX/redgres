@@ -767,7 +767,9 @@ t 'an app without its databases is no finished installation' '
   done
   # An older release does not take the newest versions.
   for version in 1.0.0 1.4.0; do [[ "$(redgres_needed_servers "${version}")" == "a PostgreSQL 17 or 18 and a Redis 8.2 or 8.8" ]]; done
-  for version in 1.4.1 1.5.0 1.5.0-dev.8401892c 1.10.0; do [[ "$(redgres_needed_servers "${version}")" == *"17, 18 or 19 and"*"or 8.12" ]]; done
+  for version in 1.4.1 1.5.0 1.10.0 0.0.0-dev.8401892c; do [[ "$(redgres_needed_servers "${version}")" == *"17, 18 or 19 and"*"or 8.12" && -z "$(redgres_does_not_know "${version}" 19 8.12)" ]]; done
+  [[ "$(redgres_does_not_know 1.4.0 19 "")" == "Redgres 1.4.0 does not know PostgreSQL 19. It takes PostgreSQL 18 or 17, and Redis 8.2." && "$(redgres_does_not_know 1.4.0 18 8.12)" == *"not know Redis 8.12."* ]]
+  [[ "$(redgres_does_not_know 1.3.0 19 8.12)" == *"not know PostgreSQL 19 and Redis 8.12."* && -z "$(redgres_does_not_know 1.4.0 18 8.2)$(redgres_does_not_know 1.4.0 "" "")" ]]
   # Port 8989 is only named when somebody may use it.
   redgres_public_ipv4() { echo 203.0.113.9; }
   for from in 198.51.100.20 127.0.0.1; do

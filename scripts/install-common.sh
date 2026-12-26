@@ -529,7 +529,7 @@ redgres_run_program() {
 
 # ARGS: VERSION ARCHIVE. Runs it with the answers that were given, and ends as it ends.
 redgres_run_installer() {
-  local installer="${WORKDIR}/extract/installer/install.sh" rc=0 old=0 again ignored=''
+  local installer="${WORKDIR}/extract/installer/install.sh" rc=0 old=0 again ignored='' refused
   local -a flags=()
   grep -q -e '--release-tarball' "${installer}" 2>/dev/null || die "Redgres $1 brings no installer that this script can start." 'Nothing was changed.'
   again="$(redgres_command)"
@@ -561,6 +561,8 @@ redgres_run_installer() {
     [[ -z "${SYSTEM_UPDATE}" ]] || flags+=(--system-update "${SYSTEM_UPDATE}")
     [[ "${VERBOSE}" -eq 0 ]] || flags+=(--verbose)
   fi
+  refused="$(redgres_does_not_know "$1" "${POSTGRES}" "${REDIS}")"
+  [[ -z "${refused}" ]] || die "${refused}" 'Nothing was changed.'
   [[ -z "${POSTGRES}" ]] || flags+=(--postgres-version "${POSTGRES}")
   [[ -z "${REDIS}" ]] || flags+=(--redis-version "${REDIS}")
   case "${PGBOUNCER}" in

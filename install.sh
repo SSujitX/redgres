@@ -1380,9 +1380,24 @@ redgres_missing_connections() {
   printf '%s' "${missing# }"
 }
 
+# Succeeds for a release from before PostgreSQL 19 and Redis 8.12. ARG: VERSION
+redgres_knows_no_19() {
+  [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$(printf '%s\n' "$1" 1.4.0 | sort -V | tail -n 1)" == 1.4.0 ]]
+}
+
+# Says why a release cannot work with these versions, or nothing. It would only find out at
+# the end, when they are installed. ARGS: VERSION POSTGRES REDIS
+redgres_does_not_know() {
+  local what=''
+  redgres_knows_no_19 "$1" || return 0
+  [[ "$2" != 19 ]] || what='PostgreSQL 19'
+  [[ "$3" != 8.12 ]] || what+="${what:+ and }Redis 8.12"
+  [[ -z "${what}" ]] || printf 'Redgres %s does not know %s. It takes PostgreSQL 18 or 17, and Redis 8.2.' "$1" "${what}"
+}
+
 # What an application alone needs beside it. ARG: VERSION
 redgres_needed_servers() {
-  if [[ "$(printf '%s\n' "$1" 1.4.0 | sort -V | tail -n 1)" == 1.4.0 ]]; then
+  if redgres_knows_no_19 "$1"; then
     printf 'a PostgreSQL 17 or 18 and a Redis 8.2 or 8.8'
   else
     printf 'a PostgreSQL 17, 18 or 19 and a Redis 8.2, 8.8 or 8.12'
@@ -1512,7 +1527,7 @@ redgres_print_install_summary() {
 #
 #   ui_open                              finds the terminal; fails when there is none
 #   ui_title TEXT NOTE                   the first line of a screen
-#   ui_select VAR LABEL DEFAULT ROW...   ROW is VALUE|TEXT|NOTE; arrows, a number, Enter
+#   ui_select VAR LABEL DEFAULT ROW...   ROW is VALUE|TEXT|NOTE; arrows or a number, and Enter
 #   ui_ask VAR LABEL DEFAULT [CHECK]     a line to type; CHECK VALUE says whether it will do
 #   ui_answer LABEL TEXT                 the line that stays when a question is answered
 #   ui_line TEXT                         a line of plain text
@@ -1564,7 +1579,9 @@ ui_open() {
     UI_SPIN=('-' "\\" '|' '/')
   fi
   UI_SETTINGS="$(ui_stty -g || true)"
-  ui_stty -echo || true
+  # Without the lines of the terminal itself: it would take a backspace that comes while no
+  # read is waiting.
+  ui_stty -echo -icanon || true
   # What was typed before the first question is no answer to it.
   local key
   while IFS= read -rsn1 -t 0.01 key <&"${UI_IN}"; do :; done
@@ -1626,7 +1643,7 @@ ui_read() {
   done
 }
 
-# Sets UI_KEY to up, down, enter, a digit, or nothing for every other key.
+# Sets UI_KEY to up, down, enter, back, escape, a digit or a point, or nothing for every other key.
 ui_key() {
   local key='' rest=''
   UI_KEY=''
@@ -1639,11 +1656,13 @@ ui_key() {
       case "${rest}" in
         '[A' | 'OA') UI_KEY=up ;;
         '[B' | 'OB') UI_KEY=down ;;
+        '') UI_KEY=escape ;;
       esac
       ;;
     k) UI_KEY=up ;;
     j) UI_KEY=down ;;
-    [1-9]) UI_KEY="${key}" ;;
+    $'\177' | $'\b') UI_KEY=back ;;
+    [0-9.]) UI_KEY="${key}" ;;
   esac
 }
 
@@ -1671,30 +1690,61 @@ ui_select_rows() {
   done
 }
 
+# ARGS: LABEL NOTE
+ui_select_label() {
+  ui_cut "$2" "$((UI_COLS - ${#1} - 6))"
+  printf '  %s%s%s   %s%s%s\033[K\n' "${UI_BOLD}" "$1" "${UI_OFF}" "${UI_DIM}" "${UI_CUT}" "${UI_OFF}" >&"${UI_OUT}"
+}
+
+# Only Enter answers. Where the rows are numbers themselves, such as versions, the mark goes
+# to the one that is typed; elsewhere a digit counts the rows.
 ui_select() {
-  local ui_name="$1" label="$2" default="$3" at=0 i count text
+  local ui_name="$1" label="$2" default="$3" at=0 i count text note typed='' found numbers=0
   shift 3
   # shellcheck disable=SC2034
   local -a ui_choices=("$@")
   count="$#"
   for i in "${!ui_choices[@]}"; do
     [[ "${ui_choices[i]%%|*}" != "${default}" ]] || at="${i}"
+    [[ "${ui_choices[i]#*|}" != [0-9]* ]] || numbers=1
   done
   ui_size
-  printf '\033[?25l  %s%s%s\033[K\n' "${UI_BOLD}" "${label}" "${UI_OFF}" >&"${UI_OUT}"
+  printf '\033[?25l' >&"${UI_OUT}"
+  ui_select_label "${label}" ''
   ui_select_rows ui_choices "${at}"
   while :; do
     ui_key || { ui_close && return 1; }
     case "${UI_KEY}" in
-      up) at=$(((at + count - 1) % count)) ;;
-      down) at=$(((at + 1) % count)) ;;
-      enter) break ;;
-      [1-9]) ((UI_KEY <= count)) || continue && at=$((UI_KEY - 1)) ;;
+      up) typed='' at=$(((at + count - 1) % count)) ;;
+      down) typed='' at=$(((at + 1) % count)) ;;
+      enter)
+        [[ -n "${typed}" && "${found}" -lt 0 ]] || break
+        continue
+        ;;
+      escape) typed='' ;;
+      back) typed="${typed%?}" ;;
+      [0-9.])
+        if [[ "${numbers}" -eq 1 ]]; then
+          ((${#typed} == 12)) || typed+="${UI_KEY}"
+        elif [[ "${UI_KEY}" == [1-9] ]] && ((UI_KEY <= count)); then
+          at=$((UI_KEY - 1))
+        fi
+        ;;
       *) continue ;;
     esac
-    printf '\033[%dA' "${count}" >&"${UI_OUT}"
+    found=-1 note="${typed}"
+    if [[ -n "${typed}" ]]; then
+      for i in "${!ui_choices[@]}"; do
+        text="${ui_choices[i]#*|}"
+        text="${text%%|*}"
+        [[ "${text}" != "${typed}" ]] || { found="${i}" && break; }
+        [[ "${found}" -ge 0 || "${text}" != "${typed}"* ]] || found="${i}"
+      done
+      if ((found >= 0)); then at="${found}"; else note="${typed} is not one of these"; fi
+    fi
+    printf '\033[%dA' "$((count + 1))" >&"${UI_OUT}"
+    ui_select_label "${label}" "${note}"
     ui_select_rows ui_choices "${at}"
-    [[ "${UI_KEY}" != [1-9] ]] || break
   done
   printf '\033[%dA\033[J\033[?25h' "$((count + 1))" >&"${UI_OUT}"
   text="${ui_choices[at]#*|}"
@@ -2264,7 +2314,7 @@ redgres_run_program() {
 
 # ARGS: VERSION ARCHIVE. Runs it with the answers that were given, and ends as it ends.
 redgres_run_installer() {
-  local installer="${WORKDIR}/extract/installer/install.sh" rc=0 old=0 again ignored=''
+  local installer="${WORKDIR}/extract/installer/install.sh" rc=0 old=0 again ignored='' refused
   local -a flags=()
   grep -q -e '--release-tarball' "${installer}" 2>/dev/null || die "Redgres $1 brings no installer that this script can start." 'Nothing was changed.'
   again="$(redgres_command)"
@@ -2296,6 +2346,8 @@ redgres_run_installer() {
     [[ -z "${SYSTEM_UPDATE}" ]] || flags+=(--system-update "${SYSTEM_UPDATE}")
     [[ "${VERBOSE}" -eq 0 ]] || flags+=(--verbose)
   fi
+  refused="$(redgres_does_not_know "$1" "${POSTGRES}" "${REDIS}")"
+  [[ -z "${refused}" ]] || die "${refused}" 'Nothing was changed.'
   [[ -z "${POSTGRES}" ]] || flags+=(--postgres-version "${POSTGRES}")
   [[ -z "${REDIS}" ]] || flags+=(--redis-version "${REDIS}")
   case "${PGBOUNCER}" in

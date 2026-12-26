@@ -33,6 +33,7 @@ New servers get PostgreSQL 19 and Redis 8.12, unless you choose older ones. A se
 
 ### Fixed
 
+- Typing a version at a question of the installer now chooses that version, and only Enter answers. Before, the first digit chose a row at once: 17 gave PostgreSQL 18.
 - A backup file from a server with a newer PostgreSQL is refused before anything begins when you restore one database from it. Before, the restore began, and then it gave a wrong reason or could leave out a function.
 - When a backup comes from a newer Redis than the server has, the page **Backups** says so and shows how to move to a new server. Before, it sent you to **Updates and clean-up**, which does not help.
 

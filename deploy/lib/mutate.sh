@@ -1625,6 +1625,15 @@ redgres_name_release() {
   [[ "${REDGRES_RELEASE:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-dev\.[0-9a-f]{8})?$ ]] || REDGRES_RELEASE=''
 }
 
+# The console of an older release would refuse these versions at the very end, and they cannot
+# be changed then. A clone can be ahead of the newest release.
+redgres_refuse_unknown_versions() {
+  [[ "${postgres_version}" == 19 || "${redis_version}" == 8.12 ]] || return 0
+  [[ "${REDGRES_RELEASE:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ &&
+    "$(printf '%s\n' "${REDGRES_RELEASE}" 1.4.0 | /usr/bin/sort -V | /usr/bin/tail -n 1)" == 1.4.0 ]] || return 0
+  redgres_die "Redgres ${REDGRES_RELEASE} does not know PostgreSQL 19 and Redis 8.12. Choose PostgreSQL 18 and Redis 8.2, or install a newer release. Nothing was changed"
+}
+
 redgres_live_title() {
   REDGRES_TITLE="Redgres${REDGRES_RELEASE:+ ${REDGRES_RELEASE}}"
   REDGRES_TITLE_NOTE="$(redgres_system_title)"
@@ -1752,6 +1761,7 @@ redgres_live_install() {
   fi
   redgres_recommended_answers
   redgres_check_selection 1
+  redgres_refuse_unknown_versions
   redgres_remember_bootstrap_source
   if redgres_may_ask; then
     redgres_ask_to_start

@@ -418,7 +418,8 @@ def _():
     is_(started(root, "again"), "curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install.sh | sudo bash")
     is_(left(root), NOTHING)
 
-for keys, version in ((DOWN + ENTER, "1.4.0"), (UP + ENTER, "1.3.0"), (DOWN + DOWN + DOWN + ENTER, "1.4.1"), ("2", "1.4.0"), ("j" + ENTER, "1.4.0"), ("9x \x1b" + ENTER, "1.4.1")):
+for keys, version in ((DOWN + ENTER, "1.4.0"), (UP + ENTER, "1.3.0"), (DOWN + DOWN + DOWN + ENTER, "1.4.1"), ("j" + ENTER, "1.4.0"), ("9x \x1b" + ENTER, "1.4.1"),
+                      ("1.4.0" + ENTER, "1.4.0"), ("1.3" + ENTER, "1.3.0"), ("1.2" + ENTER + "\x7f3" + ENTER, "1.3.0"), ("1.3" + UP + ENTER, "1.4.0")):
     @test(f"the keys {keys!r} choose {version}", keys, version)
     def _(keys, version):
         root = server("k" + str(abs(hash(keys))))

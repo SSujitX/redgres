@@ -26,7 +26,7 @@ _uninstall_flags="$-"
 #
 #   ui_open                              finds the terminal; fails when there is none
 #   ui_title TEXT NOTE                   the first line of a screen
-#   ui_select VAR LABEL DEFAULT ROW...   ROW is VALUE|TEXT|NOTE; arrows, a number, Enter
+#   ui_select VAR LABEL DEFAULT ROW...   ROW is VALUE|TEXT|NOTE; arrows or a number, and Enter
 #   ui_ask VAR LABEL DEFAULT [CHECK]     a line to type; CHECK VALUE says whether it will do
 #   ui_answer LABEL TEXT                 the line that stays when a question is answered
 #   ui_line TEXT                         a line of plain text
@@ -78,7 +78,9 @@ ui_open() {
     UI_SPIN=('-' "\\" '|' '/')
   fi
   UI_SETTINGS="$(ui_stty -g || true)"
-  ui_stty -echo || true
+  # Without the lines of the terminal itself: it would take a backspace that comes while no
+  # read is waiting.
+  ui_stty -echo -icanon || true
   # What was typed before the first question is no answer to it.
   local key
   while IFS= read -rsn1 -t 0.01 key <&"${UI_IN}"; do :; done
@@ -140,7 +142,7 @@ ui_read() {
   done
 }
 
-# Sets UI_KEY to up, down, enter, a digit, or nothing for every other key.
+# Sets UI_KEY to up, down, enter, back, escape, a digit or a point, or nothing for every other key.
 ui_key() {
   local key='' rest=''
   UI_KEY=''
@@ -153,11 +155,13 @@ ui_key() {
       case "${rest}" in
         '[A' | 'OA') UI_KEY=up ;;
         '[B' | 'OB') UI_KEY=down ;;
+        '') UI_KEY=escape ;;
       esac
       ;;
     k) UI_KEY=up ;;
     j) UI_KEY=down ;;
-    [1-9]) UI_KEY="${key}" ;;
+    $'\177' | $'\b') UI_KEY=back ;;
+    [0-9.]) UI_KEY="${key}" ;;
   esac
 }
 
@@ -185,30 +189,61 @@ ui_select_rows() {
   done
 }
 
+# ARGS: LABEL NOTE
+ui_select_label() {
+  ui_cut "$2" "$((UI_COLS - ${#1} - 6))"
+  printf '  %s%s%s   %s%s%s\033[K\n' "${UI_BOLD}" "$1" "${UI_OFF}" "${UI_DIM}" "${UI_CUT}" "${UI_OFF}" >&"${UI_OUT}"
+}
+
+# Only Enter answers. Where the rows are numbers themselves, such as versions, the mark goes
+# to the one that is typed; elsewhere a digit counts the rows.
 ui_select() {
-  local ui_name="$1" label="$2" default="$3" at=0 i count text
+  local ui_name="$1" label="$2" default="$3" at=0 i count text note typed='' found numbers=0
   shift 3
   # shellcheck disable=SC2034
   local -a ui_choices=("$@")
   count="$#"
   for i in "${!ui_choices[@]}"; do
     [[ "${ui_choices[i]%%|*}" != "${default}" ]] || at="${i}"
+    [[ "${ui_choices[i]#*|}" != [0-9]* ]] || numbers=1
   done
   ui_size
-  printf '\033[?25l  %s%s%s\033[K\n' "${UI_BOLD}" "${label}" "${UI_OFF}" >&"${UI_OUT}"
+  printf '\033[?25l' >&"${UI_OUT}"
+  ui_select_label "${label}" ''
   ui_select_rows ui_choices "${at}"
   while :; do
     ui_key || { ui_close && return 1; }
     case "${UI_KEY}" in
-      up) at=$(((at + count - 1) % count)) ;;
-      down) at=$(((at + 1) % count)) ;;
-      enter) break ;;
-      [1-9]) ((UI_KEY <= count)) || continue && at=$((UI_KEY - 1)) ;;
+      up) typed='' at=$(((at + count - 1) % count)) ;;
+      down) typed='' at=$(((at + 1) % count)) ;;
+      enter)
+        [[ -n "${typed}" && "${found}" -lt 0 ]] || break
+        continue
+        ;;
+      escape) typed='' ;;
+      back) typed="${typed%?}" ;;
+      [0-9.])
+        if [[ "${numbers}" -eq 1 ]]; then
+          ((${#typed} == 12)) || typed+="${UI_KEY}"
+        elif [[ "${UI_KEY}" == [1-9] ]] && ((UI_KEY <= count)); then
+          at=$((UI_KEY - 1))
+        fi
+        ;;
       *) continue ;;
     esac
-    printf '\033[%dA' "${count}" >&"${UI_OUT}"
+    found=-1 note="${typed}"
+    if [[ -n "${typed}" ]]; then
+      for i in "${!ui_choices[@]}"; do
+        text="${ui_choices[i]#*|}"
+        text="${text%%|*}"
+        [[ "${text}" != "${typed}" ]] || { found="${i}" && break; }
+        [[ "${found}" -ge 0 || "${text}" != "${typed}"* ]] || found="${i}"
+      done
+      if ((found >= 0)); then at="${found}"; else note="${typed} is not one of these"; fi
+    fi
+    printf '\033[%dA' "$((count + 1))" >&"${UI_OUT}"
+    ui_select_label "${label}" "${note}"
     ui_select_rows ui_choices "${at}"
-    [[ "${UI_KEY}" != [1-9] ]] || break
   done
   printf '\033[%dA\033[J\033[?25h' "$((count + 1))" >&"${UI_OUT}"
   text="${ui_choices[at]#*|}"

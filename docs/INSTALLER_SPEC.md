@@ -66,7 +66,7 @@ The installer does not guess zones, delete records, generate publicly trusted cr
 
 **Looking first.** Before any question the installer looks at the server behind one line, and refuses it there if it has to: the system, amd64, PostgreSQL, PgBouncer or a foreign Docker, ports in use, less than 900 MB of memory, less than 4 GB of free disk (an installation takes about 2.6 GB, and the logs may grow to 1 GB). A Docker that is there and keeps its images on a disk of its own needs 2340 MB free on that one. It reads the package lists in the same step and counts the updates that wait, and how many of them are for security.
 
-**Questions.** Arrow keys and Enter, one line for each answer afterwards:
+**Questions.** Arrow keys and Enter, one line for each answer afterwards. A version can also be typed: the mark goes to it, and Enter does nothing while the typed one is not in the list. In other lists a digit moves the mark to that row. Only Enter answers.
 
 | Question | Recommended | Other answers | Option |
 |---|---|---|---|
@@ -77,6 +77,8 @@ The installer does not guess zones, delete records, generate publicly trusted cr
 | Terminal of the console | no | yes | `--terminal yes\|no` |
 | Updates of the system, only when some wait | install first | not now | `--system-update yes\|no` |
 | Your address, only when the connection does not show it | | empty: the console opens through SSH only | `REDGRES_BOOTSTRAP_ALLOW_FROM` |
+
+A release that does not know the chosen PostgreSQL or Redis is refused before the first change, for example 1.4.0 with PostgreSQL 19. That happens in a clone that is ahead of the newest release, and with `--version`.
 
 A last line starts or cancels. Until then nothing was changed except the package lists. PostgreSQL and Redis are always fresh here; `--mode` and `--redis-mode` stay for `--non-interactive`.
 

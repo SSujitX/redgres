@@ -172,7 +172,7 @@ def questions_progress_and_end(server):
     screen = server.start(rows=26)
     screen.wait("Looking at this server")
     screen.wait("with fixes until 2029")
-    lines_with(screen, "Redgres 1.4.0", "Ubuntu 24.04", "› 19   recommended, the newest", "  18   the one before it", "  17   with fixes")
+    lines_with(screen, "Redgres 1.5.0", "Ubuntu 24.04", "› 19   recommended, the newest", "  18   the one before it", "  17   with fixes")
     assert "Looking at" not in screen.text()
     screen.type(DOWN + ENTER)
     screen.wait("with long support, until 2030")
@@ -198,14 +198,14 @@ def questions_progress_and_end(server):
     status = screen.finish()
     server.save(screen, "end")
     assert status == 0, screen.text()
-    lines_with(screen, "✓ Redgres 1.4.0 is ready", f"\n  {LINK}\n", "The link works once, for ", "198.51.100.24.",
+    lines_with(screen, "✓ Redgres 1.5.0 is ready", f"\n  {LINK}\n", "The link works once, for ", "198.51.100.24.",
                "Another link", " setup-link\n", "\n  From a backup", " restore FILE\n", "ssh -L 8790:127.0.0.1:8790 root@203.0.113.10", f"  {server.log}")
     assert "%" not in screen.text() and "password" not in screen.text().lower()
     assert len(screen.text().split("\n")) <= 26 and not screen.scrolled, "more than one screen"
     assert "100%" in screen.raw
     journal = server.journal()
     assert journal["state"] == "complete" and journal["postgres_version"] == "18" and journal["redis_version"] == "8.12", journal
-    assert (journal["terminal"], journal["system_update"], journal["release"]) == ("no", "yes", "1.4.0"), journal
+    assert (journal["terminal"], journal["system_update"], journal["release"]) == ("no", "yes", "1.5.0"), journal
     # Once before the images, which need the room, and once at the end.
     assert (server.box / "cleaned").read_text() == "clean\nclean\n", "the package files were kept"
     log = server.log.read_text()
@@ -246,7 +246,7 @@ def ascii_without_colour(server):
     screen = small_screen(server, 80, 24, LC_ALL="C", LANG=None, NO_COLOR="1")
     assert screen.raw.isascii(), "marks that this terminal does not know"
     assert not re.search(r"\x1b\[3\dm", screen.raw), "colours in spite of NO_COLOR"
-    lines_with(screen, "+ Redgres 1.4.0 is ready")
+    lines_with(screen, "+ Redgres 1.5.0 is ready")
 
 
 @case
@@ -258,7 +258,7 @@ def another_size_while_it_runs(server):
     screen.wait("38 of 53")
     lines = screen.text().split("\n")
     assert sum("Redis 8.12" in line for line in lines) == 1, screen.text()
-    assert max(map(len, lines)) <= 50 and "Redgres 1.4.0" in lines[1], screen.text()
+    assert max(map(len, lines)) <= 50 and "Redgres 1.5.0" in lines[1], screen.text()
     assert screen.finish() == 0
     server.check(screen)
 
@@ -412,6 +412,46 @@ def killed(server):
 
 
 @case
+def typed_versions(server):
+    # What is typed is the version, not the row, and only Enter answers.
+    screen = server.start()
+    screen.wait("with fixes until 2029")
+    screen.type("16" + ENTER)
+    screen.wait("PostgreSQL   16 is not one of these\n")
+    screen.type("\x7f" + "7")
+    screen.wait("› 17   with fixes")
+    lines_with(screen, "  PostgreSQL   17\n")
+    server.save(screen, "typed")
+    screen.type("\x7f" + "8" + ENTER)
+    screen.wait("  Redis\n")
+    screen.type("8.12" + ENTER)
+    screen.wait("  PgBouncer\n")
+    screen.type("2")
+    screen.wait("› No")
+    screen.type("1" + ENTER)
+    for question in ("Terminal", "System updates"):
+        screen.wait(f"  {question}\n")
+        screen.type(ENTER)
+    screen.wait("  Ready\n")
+    lines_with(screen, "  PostgreSQL        18\n", "  Redis             8.12\n", "  PgBouncer         Yes\n")
+    screen.type(DOWN + ENTER)
+    assert screen.finish() == 1
+    server.check(screen)
+
+
+@case
+def a_release_that_does_not_know_them(server):
+    # A clone can be ahead of the newest release.
+    screen = server.start("--yes", PRETEND_RELEASE="1.4.0")
+    assert screen.finish() == 1
+    assert "Redgres 1.4.0 does not know PostgreSQL 19 and Redis 8.12. Choose PostgreSQL 18 and Redis 8.2" in " ".join(screen.text().split()), screen.text()
+    assert not server.journal()
+    screen = server.start("--yes", "--postgres-version", "18", "--redis-version", "8.2", PRETEND_RELEASE="1.4.0")
+    assert screen.finish() == 0, screen.text()
+    server.check(screen)
+
+
+@case
 def cancelled(server):
     screen = server.start()
     for question in ("PostgreSQL", "Redis", "PgBouncer", "Terminal", "System updates"):
@@ -420,6 +460,8 @@ def cancelled(server):
     screen.wait("nothing is changed")
     server.save(screen, "ready")
     screen.type("2")
+    screen.wait("› Cancel")
+    screen.type(ENTER)
     assert screen.finish() == 1
     lines_with(screen, "Nothing was installed.")
     assert not server.journal()
@@ -523,7 +565,7 @@ def output_into_a_file(server):
     assert screen.finish() == 0, screen.text() + file.read_text()
     lines_with(screen, LINK)
     text = file.read_text()
-    assert "setup#" not in text and "\x1b" not in text and "Redgres 1.4.0 is ready" in text, text
+    assert "setup#" not in text and "\x1b" not in text and "Redgres 1.5.0 is ready" in text, text
     server.check(screen)
 
 
@@ -531,7 +573,7 @@ def output_into_a_file(server):
 def everything_visible(server):
     screen = server.start("--yes", "--verbose", rows=400, cols=200)
     assert screen.finish() == 0, screen.text()
-    lines_with(screen, "[1/8] System updates", "what apt-get says", "Redgres 1.4.0 is ready", LINK)
+    lines_with(screen, "[1/8] System updates", "what apt-get says", "Redgres 1.5.0 is ready", LINK)
     assert "%" not in screen.text()
     server.check(screen)
 

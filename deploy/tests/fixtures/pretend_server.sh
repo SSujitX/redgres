@@ -87,12 +87,12 @@ redgres_ensure_redisinsight() { pretend_step 'Redis Insight'; }
 redgres_ensure_pgadmin() { pretend 'pgAdmin'; }
 redgres_install_bootstrap_firewall() { pretend 'the firewall'; }
 redgres_install_domain_runtime() { redgres_apt_get install -y certbot; }
-redgres_latest_release_version() { printf '1.4.0'; }
+redgres_latest_release_version() { printf '%s' "${PRETEND_RELEASE:-1.5.0}"; }
 redgres_download_release() { pretend "the release $1" 500 'downloading 6 of 12 MB' && REDGRES_RELEASE_ARCHIVE="${PRETEND}/release"; }
 redgres_update_apply() { pretend_step 'the update'; }
 
 redgres_finish_app_binary() { printf '%s/redgres' "${PRETEND}"; }
-redgres_installed_app_version() { printf '1.4.0'; }
+redgres_installed_app_version() { redgres_latest_release_version; }
 redgres_service_started_at() { /usr/bin/date; }
 redgres_port_used() { :; }
 redgres_app_checks_bootstrap_source() { return 0; }
