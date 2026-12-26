@@ -648,7 +648,7 @@ complete record-second-run
 : >"${R}/drop-fails"
 uninstall -y
 check 'when PostgreSQL cannot be deleted the records stay' eval 'kept /var/lib/redgres-install/brought && [[ "${rc}" -eq 1 ]] && ! grep -qx libfoo "${R}/packages"'
-check 'and their list names only what is still here' test "$(LC_ALL=C sort -u "${R}/var/lib/redgres-install/packages-go" | tr '\n' ' ')" == 'postgresql-18 postgresql-common '
+check 'and no list, for nothing of it is left to finish' gone /var/lib/redgres-install/packages-go
 rm "${R}/drop-fails"
 echo libfoo | tee -a "${R}/packages" >"${R}/by-hand"
 uninstall -y
@@ -659,6 +659,12 @@ echo shop >>"${R}/packages"
 printf 'shop\tlibbar, other | libfoo (>= 2), more\n' >"${R}/recommends"
 uninstall -y
 check 'a package that something newer recommends stays' left bash libfoo shop
+
+complete record-recommended-foreign
+echo libfoo >"${R}/foreign"
+printf 'libfoo:i386\tpython3\n' >"${R}/recommends"
+uninstall -y
+check 'also when that is a package of another architecture with a name of ours' left bash python3
 
 complete record-more-would-go
 echo shop >>"${R}/packages"
@@ -675,6 +681,7 @@ check 'a purge that fails is no success' test "${rc}" -eq 1
 check 'and not called one' not_printed 'is gone from this server'
 check 'the end of the log is there' printed 'returned an error code (1)'
 check 'and all of it, for root only' eval '[[ -f "${log}" && "$(stat -c %a "${log%/*}")" == 700 ]]'
+check 'and the list, with only what is still here' eval '[[ -s "${R}/var/lib/redgres-install/packages-go" && -z "$(grep -Fxv -f "${R}/packages" "${R}/var/lib/redgres-install/packages-go")" ]]'
 check 'and the records, for the next run' kept /var/lib/redgres-install/before /var/lib/redgres-install/brought
 mv "${R}/purge-fails" "${R}/purge-works"
 uninstall -y
@@ -996,6 +1003,22 @@ echo 'shop python3' >"${R}/needs"
 : >"${R}/containers"
 uninstall -y
 check 'AlmaLinux: a package that something newer needs stays' eval 'grep -qx python3 "${R}/packages" && ! grep -qx docker-ce "${R}/packages"'
+alma_host alma-record-needed-by-rule
+record "$(printf 'package bash')" docker-ce containerd.io python3 'asked docker-ce'
+printf '%s\n' bash docker-ce containerd.io python3 rich-shop >>"${R}/packages"
+echo 'rich-shop python3' >"${R}/needs"
+: >"${R}/containers"
+uninstall -y
+check 'AlmaLinux: also when rpm names it in a rule with brackets' \
+  eval 'grep -qx python3 "${R}/packages" && ! grep -qx docker-ce "${R}/packages" && [[ "${rc}" -eq 0 ]]'
+alma_host alma-record-32-bit
+record "$(printf 'package bash')" docker-ce containerd.io python3 libfoo 'asked docker-ce'
+printf '%s\n' bash docker-ce containerd.io python3 libfoo >>"${R}/packages"
+echo libfoo >"${R}/foreign"
+: >"${R}/containers"
+uninstall -y
+check 'AlmaLinux: a package that is here with 32 bit as well stays, for rpm takes both' \
+  eval 'grep -qx libfoo "${R}/packages" && ! grep -qxE "docker-ce|python3" "${R}/packages" && not_called "^dnf .*remove.* libfoo"'
 alma_host alma-record-came-later
 record "$(printf 'package bash')" docker-ce containerd.io python3 'asked docker-ce'
 printf '%s\n' bash docker-ce containerd.io python3 newlib shared shop >>"${R}/packages"
@@ -1019,6 +1042,13 @@ echo 'c9|shop|' >"${R}/containers"
 uninstall -y
 check 'AlmaLinux: Docker that stays keeps what it cannot start without' \
   eval '[[ "$(grep -cxE "docker-ce|containerd.io|iptables-nft|kernel-modules-extra(-matched)?" "${R}/packages")" -eq 5 ]] && ! grep -qx python3 "${R}/packages"'
+alma_host alma-record-no-docker
+record "$(printf 'package bash')" iptables-nft kernel-modules-extra python3 'asked iptables-nft' 'asked kernel-modules-extra'
+printf '%s\n' bash iptables-nft kernel-modules-extra python3 >>"${R}/packages"
+rm "${fake}/docker"
+uninstall -y
+ln -s fake "${fake}/docker"
+check 'AlmaLinux: without Docker that goes, too' eval '! grep -qxE "iptables-nft|kernel-modules-extra|python3" "${R}/packages"'
 alma_host alma-interrupted
 record "$(printf 'package bash')"
 printf 'bash\nhtop\n' >"${R}/var/lib/redgres-install/coming"

@@ -61,7 +61,10 @@ case "${me}" in
         awk 'FILENAME ~ /needs$/ { needs[$1] = needs[$1] ", " $2 ":any | other"; next } FILENAME ~ /provides$/ { gives[$1] = $2 " (= 1.0)"; next }
           { print $1 "\t, libc6 (>= 2.36)" needs[$1] "\t" gives[$1] }' "${R}/needs" "${R}/provides" "${R}/packages"
         ;;
-      *'${Recommends}'*) awk -F '\t' 'NR == FNR { likes[$1] = $2; next } { print $1 "\tinstall ok installed\t" likes[$1] }' "${R}/recommends" "${R}/packages" ;;
+      *'${Recommends}'*)
+        awk -F '\t' 'NR == FNR { likes[$1] = $2; next } { print $1 "\tinstall ok installed\t" likes[$1] "\tamd64" }' "${R}/recommends" "${R}/packages"
+        awk -F '\t' 'NR == FNR { likes[$1] = $2; next } { print $1 "\tinstall ok installed\t" likes[$1 ":i386"] "\ti386" }' "${R}/recommends" "${R}/foreign" 2>/dev/null
+        ;;
       *'${Architecture}\t${binary:Package}'*) awk 'NR == FNR { twice[$1] = 1; next } { print $1 "\tamd64\t" $1 (($1 in twice) ? ":amd64" : "") }' "${R}/foreign" "${R}/packages" 2>/dev/null ;;
       *'${Package}'*)
         awk '{ print $1 "\tinstall ok installed" }' "${R}/packages"
@@ -106,13 +109,18 @@ case "${me}" in
       *RECOMMENDNAME*) awk -F '\t' '{ print $1 "\tlib-of-" $2 }' "${R}/recommends" ;;
       *REQUIRENAME*) for word in "${@:4}"; do sed -n "s/^${word} /lib-of-/p" "${R}/needs"; done ;;
       '-qf '*) exit 1 ;;
-      '-qa --qf %{NAME} %{VERSION}'*) sed 's/$/ 1.0-1/' "${R}/packages" ;;
+      '-qa --qf %{NAME} %{VERSION}'*)
+        sed 's/$/ 1.0-1 x86_64/' "${R}/packages"
+        sed 's/$/ 1.0-1 i686/' "${R}/foreign" 2>/dev/null
+        ;;
       '-e --test --allmatches '*)
         rc=0
         while read -r who what; do
           [[ " $* " != *" ${what} "* || " $* " == *" ${who} "* ]] || ! grep -Fxq -- "${who}" "${R}/packages" || {
             [[ "${rc}" -ne 0 ]] || echo 'error: Failed dependencies:' >&2
-            printf '\tlib-of-%s >= 1 is needed by (installed) %s-1.0-1.x86_64\n' "${what}" "${who}" >&2
+            # A rule in brackets, as rpm has them for Python.
+            [[ "${who}" != rich* ]] || printf '\t(lib-of-%s(x) < 4~~ with lib-of-%s(x) >= 2.5) is needed by (installed) %s-1.0-1.noarch\n' "${what}" "${what}" "${who}" >&2
+            [[ "${who}" == rich* ]] || printf '\tlib-of-%s >= 1 is needed by (installed) %s-1.0-1.x86_64\n' "${what}" "${who}" >&2
             rc=1
           }
         done <"${R}/needs"
@@ -120,7 +128,7 @@ case "${me}" in
         ;;
       *--whatprovides*)
         rc=0
-        for word in "${@:5}"; do [[ "${word}" == lib-of-* && "${word}" != *' '* ]] && echo "${word#lib-of-}" || rc=1; done
+        for word in "${@:5}"; do [[ "${word}" == lib-of-* && "${word}" != *' '* ]] && { word="${word%(x)}"; echo "${word#lib-of-}"; } || rc=1; done
         exit "${rc}"
         ;;
       -qa*)
