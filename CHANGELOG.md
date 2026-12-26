@@ -6,6 +6,8 @@ What is not released yet stands under "Unreleased": one to three sentences about
 
 ## Unreleased
 
+## 1.4.0 (2026-12-26)
+
 Backups you can download and bring back: one database with a click, or everything on a new server. One command installs Redgres, and you create your account in the browser. After a crash Redgres no longer loses its own records.
 
 ### Upgrade notes
