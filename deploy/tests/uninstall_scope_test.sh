@@ -30,7 +30,7 @@ check 'before-manifest install: PostgreSQL packages stay while a foreign cluster
 check 'before-manifest install: its PgBouncer is purged' called '^apt-get .*purge.*pgbouncer'
 check 'a Redis installed on the host by someone else stays' not_called '^apt-get .*purge.*redis'
 check 'the databases are named before anything is deleted' printed '1 database, 16 MB: orders'
-check 'without a backup it says where to make one' printed 'make one in the console first, under Backups.'
+check 'without a backup it says where to make one' printed 'make one in the console first.'
 check "an operator's own redisinsight container stays" not_called '^docker (rm|stop).* c1'
 check 'the Redgres Redis container is removed' called '^docker rm .*c2'
 

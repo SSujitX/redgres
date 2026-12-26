@@ -2163,12 +2163,12 @@ redgres_uninstall_show_everything() {
   # fit a screen of 24 lines, so this is one line each.
   [[ ! -f /etc/systemd/system/redgres-restore.service ]] || page=1
   if [[ -z "${UNINSTALL_HAS_BACKUPS}" ]]; then
-    redgres_uninstall_say "There is no backup. To keep the data, make one in the console first${page:+, under Backups}."
+    redgres_uninstall_say "There is no backup. To keep the data, make one in the console first."
   elif redgres_uninstall_backup_is_elsewhere "${VAR_ROOT}/backups"; then
     redgres_uninstall_say 'The backups go too. A copy of the last one is outside this server.'
   else
     text='The backups go too. To keep them, copy:'
-    [[ -z "${page}" ]] || text='Backups go too. Download them first in the console, under Backups, or copy:'
+    [[ -z "${page}" ]] || text='Backups go too. Download them first in the console, or copy:'
     redgres_uninstall_say "${text}"
     redgres_uninstall_say_command "${VAR_ROOT}/backups"
   fi

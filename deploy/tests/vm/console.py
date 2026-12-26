@@ -228,7 +228,7 @@ def backup():
 def backups():
     status, data, _ = call("GET", "/backups")
     if status != 200:
-        ok("the page Backups", False, why(status, data))
+        ok("the page Backup and restore", False, why(status, data))
         sys.exit(1)
     return data
 
