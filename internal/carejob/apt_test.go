@@ -107,7 +107,7 @@ func TestParse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fmt.Sprint(list) != "[{a 1 2 false []} {half 3 3 false []}]" || fmt.Sprint(removed) != "[{gone 4 0} {old 1:0.9 0}]" {
+	if fmt.Sprint(list) != "[{a 1 2 false [] false} {half 3 3 false [] false}]" || fmt.Sprint(removed) != "[{gone 4 0} {old 1:0.9 0}]" {
 		t.Errorf("%v %v", list, removed)
 	}
 	for _, line := range []string{

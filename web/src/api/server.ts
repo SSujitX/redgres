@@ -105,6 +105,8 @@ export type CarePackage = {
   to: string;
   security: boolean;
   restarts?: CareService[] | null;
+  /** The container of Redis, which is no package of the system. */
+  image?: boolean;
 };
 
 /** A piece of text with one look. A link leads to the repository or the website of Redgres, and nowhere else. */
@@ -139,11 +141,17 @@ export type Release = {
 export type CareState = {
   at: string;
   failed?: string;
+  /** Another version of Redgres looked, so a new look can find more. */
+  outdated?: boolean;
   plan: string;
   packages: CarePackage[];
   package_count: number;
   security_count: number;
   held_back: string[];
+  /** Redis did not answer, or does not run, so nobody knows whether it needs an update. */
+  redis_unknown?: boolean;
+  /** An installer before 1.3.0 wrote no file for the users of Redis. Its update waits until there is one. */
+  redis_users_in_memory?: boolean;
   automatic: boolean;
   reboot_needed: boolean;
   reboot_for: string[];

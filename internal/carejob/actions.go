@@ -37,7 +37,7 @@ func (j *Job) update(ctx context.Context, boot Boot) error {
 	}
 	j.step(servercare.StepLooking)
 	agreed := j.details()
-	found, err := j.packages.Updates(ctx)
+	found, err := j.updates(ctx, false)
 	if err != nil {
 		return err
 	}
@@ -47,19 +47,28 @@ func (j *Job) update(ctx context.Context, boot Boot) error {
 	// What restarts nothing comes first, so that the databases are down for their
 	// own packages only.
 	var calm, databases []servercare.Package
+	var redis *servercare.Package
 	for _, p := range found.Packages {
 		switch {
 		case j.run.Scope == servercare.SecurityOnly && !p.Security:
 		case len(p.Restarts) == 0:
 			calm = append(calm, p)
-		case j.run.Databases:
+		case !j.run.Databases:
+		case p.Image:
+			redis = &p
+		default:
 			databases = append(databases, p)
 		}
 	}
 	want := append(slices.Clone(calm), databases...)
-	all, err := j.resolve(ctx, found.Packages, want, j.run.Databases)
-	if err != nil || len(all) == 0 {
-		return err
+	var all []servercare.Package
+	if len(want) > 0 {
+		if all, err = j.resolve(ctx, found.Packages, want, j.run.Databases); err != nil {
+			return err
+		}
+	}
+	if len(all) == 0 && redis == nil {
+		return nil
 	}
 	groups := [][]servercare.Package{want}
 	if len(calm) > 0 && len(databases) > 0 {
@@ -67,12 +76,52 @@ func (j *Job) update(ctx context.Context, boot Boot) error {
 			groups = [][]servercare.Package{calm, databases}
 		}
 	}
-	if err := j.packages.Fits(ctx, all); err != nil {
-		return err
-	}
 	running := j.runningServices(ctx)
 
 	j.step(servercare.StepDownloading)
+	if redis != nil {
+		if err := j.fetchRedis(ctx, *redis); err != nil {
+			return err
+		}
+	}
+	if len(all) > 0 {
+		if err := j.download(ctx, boot, found.Packages, want, all); err != nil {
+			return err
+		}
+	}
+	j.forget()
+	j.step(servercare.StepInstalling)
+	critical := context.WithoutCancel(ctx)
+	if len(all) > 0 {
+		if err = j.install(critical, found.Packages, groups); err == nil {
+			err = j.renew(critical, databases, running)
+		}
+		j.packages.Tidy()
+		err = errors.Join(err, j.count(critical, all))
+	}
+	switch {
+	case redis == nil:
+	case err != nil:
+		fmt.Fprintf(j.out, "Redis stays at %s, because the packages did not work.\n", redis.From)
+	default:
+		err = j.replaceRedis(critical, *redis)
+	}
+	j.step(servercare.StepChecking)
+	down := j.wait(critical, running)
+	j.lookAgain(critical, boot)
+	// A service that is down is the worse news. About Redis the error says more than that.
+	if reasonOf(err) == servercare.FailedRedisDown {
+		return errors.Join(err, down)
+	}
+	return errors.Join(down, err)
+}
+
+// download fetches all, and makes sure that installing want still means the same.
+func (j *Job) download(ctx context.Context, boot Boot, plan, want, all []servercare.Package) error {
+	// The image of Redis has taken its room by now.
+	if err := j.packages.Fits(ctx, all); err != nil {
+		return err
+	}
 	if err := j.packages.Download(ctx, all); err != nil {
 		j.packages.Tidy()
 		if reasonOf(err) != servercare.FailedOffline || ctx.Err() != nil {
@@ -80,13 +129,14 @@ func (j *Job) update(ctx context.Context, boot Boot) error {
 		}
 		// Package servers drop old versions. New lists tell that from a server that
 		// does not answer.
-		if j.look(ctx, boot, true) == nil && j.details().Updates != agreed.Updates {
+		agreed := j.details().Updates
+		if j.look(ctx, boot, true) == nil && j.details().Updates != agreed {
 			return errChanged
 		}
 		return err
 	}
 	// The lists may be new ones by now.
-	now, err := j.resolve(ctx, found.Packages, want, j.run.Databases)
+	now, err := j.resolve(ctx, plan, want, j.run.Databases)
 	if ctx.Err() != nil {
 		j.packages.Tidy()
 		return ctx.Err()
@@ -95,31 +145,30 @@ func (j *Job) update(ctx context.Context, boot Boot) error {
 		j.packages.Tidy()
 		return errors.Join(j.changed(ctx, boot), err)
 	}
-	j.forget()
-	j.step(servercare.StepInstalling)
-	critical := context.WithoutCancel(ctx)
+	return nil
+}
+
+func (j *Job) install(ctx context.Context, plan []servercare.Package, groups [][]servercare.Package) error {
 	for i, group := range groups {
-		if now, err = j.resolve(critical, found.Packages, group, i > 0 || j.run.Databases && len(groups) == 1); err == nil {
-			err = j.packages.Install(critical, now)
+		now, err := j.resolve(ctx, plan, group, i > 0 || j.run.Databases && len(groups) == 1)
+		if err == nil {
+			err = j.packages.Install(ctx, now)
 		}
 		if err != nil {
-			break
+			return err
 		}
 	}
-	if err == nil {
-		err = j.renew(critical, databases, running)
-	}
-	j.packages.Tidy()
-	j.step(servercare.StepChecking)
-	down := j.wait(critical, running)
-	done, countErr := j.packages.Done(critical, all)
+	return nil
+}
+
+// count says how many of all are installed, and fails when some are missing.
+func (j *Job) count(ctx context.Context, all []servercare.Package) error {
+	done, err := j.packages.Done(ctx, all)
 	j.run.Updated = done
-	if err == nil && countErr == nil && done < len(all) {
+	if err == nil && done < len(all) {
 		err = fail(servercare.FailedPackages, fmt.Errorf("%d of %d packages are installed", done, len(all)))
 	}
-	j.lookAgain(critical, boot)
-	// A service that is down is the worse news.
-	return errors.Join(down, err, countErr)
+	return err
 }
 
 // resolve says what installing these packages would do in all, and fails when

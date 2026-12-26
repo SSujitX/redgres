@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { careRun, calmStats, foreignState, quietState, running, serverNow, unseenState, waitingPackages, waitingState } from "../../../e2e/server-data";
+import { careRun, calmStats, foreignState, quietState, redisAndMoreState, redisState, redisUnknownState, redisUsersState, running, serverNow, unseenState, waitingPackages, waitingState } from "../../../e2e/server-data";
 import type { UpdatesPart } from "../../nav";
 import UpdatesPage from "./UpdatesPage";
 
@@ -126,6 +126,135 @@ it("says of one database that goes down what that means", async () => {
   expect(screen.getByRole("dialog")).toHaveTextContent("All databases are away for some seconds, also through PgBouncer.");
 });
 
+it("offers the patch of Redis on its own, and says that its keys and users stay", async () => {
+  care.state = redisState;
+  await open();
+  expect(screen.getAllByRole("status")[0]).toHaveTextContent("1 security update is waiting.");
+  const updates = section(/^System updates/);
+  expect(updates).toHaveTextContent("The system also installs security updates by itself, but not the one of Redis.");
+  expect(within(updates).queryByRole("radio")).toBeNull();
+  expect(within(updates).getByRole("list", { name: "Updates that restart Redis" })).toHaveTextContent("Redis8.2.9 to →8.2.13Security");
+  expect(within(updates).getByRole("button", { name: "Install updates" })).toBeDisabled();
+  fireEvent.click(
+    within(updates).getByRole("checkbox", {
+      name: /^Also the one that restarts Redis ?It is the patch that this Redgres was tested with\. Redis is away while it starts again and loads its data: some seconds, or longer when it holds many GB\. Its keys and users stay/,
+    }),
+  );
+  press("Install 1 update");
+  expect(screen.getByRole("dialog")).toHaveTextContent(
+    "Exactly the versions on this page are installed. Redis is away while it starts again and loads its data: some seconds, or longer when it holds many GB. Its keys and users stay, and applications have to connect again.",
+  );
+  await agree("Install 1 update");
+  expect(sent[0].body).toMatchObject({ plan: redisState.plan, scope: "all", databases: true });
+});
+
+it("puts the patch of Redis among the others that restart a database", async () => {
+  care.state = redisAndMoreState;
+  await open();
+  const box = screen.getByRole("checkbox", { name: /the 4 that restart PostgreSQL and Redis/ });
+  expect(box.parentElement).toHaveTextContent(
+    "They are away for up to a minute while the packages are installed. Applications have to connect again. Redis gets the patch that this Redgres was tested with. Redis takes longer when it holds many GB, because it loads its data. Its keys and users stay.",
+  );
+  fireEvent.click(box);
+  press("Install 15 updates");
+  expect(screen.getByRole("dialog")).toHaveTextContent("PostgreSQL and Redis are away for up to a minute.");
+  expect(screen.getByRole("dialog")).toHaveTextContent("Redis takes longer when it holds many GB, because it loads its data. Its keys and users stay.");
+  press("Cancel");
+  // It says what it is for, unlike PostgreSQL.
+  fireEvent.click(screen.getByRole("radio", { name: "Security only" }));
+  expect(screen.getByRole("checkbox", { name: /the one that restarts Redis/ })).toBeChecked();
+  expect(screen.getByRole("button", { name: "Install 8 updates" })).toBeInTheDocument();
+});
+
+it("tells why a Redis that somebody has changed is left alone, apart from the packages", async () => {
+  care.state = { ...waitingState, held_back: ["Redis", "ubuntu-pro-client"] };
+  const { unmount } = await open();
+  const said = /Redis has a newer version, which Redgres does not install: the container is not as the installer made it/;
+  expect(screen.getByText(said)).toBeInTheDocument();
+  expect(section(/^System updates/)).toHaveTextContent("One package is held back and stays as it is: ubuntu-pro-client.");
+  unmount();
+  care.state = { ...quietState, held_back: ["Redis"] };
+  await open();
+  expect(screen.getByText(said)).toBeInTheDocument();
+  expect(section(/^System updates/)).not.toHaveTextContent("held back");
+  expect(screen.getAllByRole("status")[0]).toHaveTextContent("The system is up to date, but Redis is not.");
+  press("What to do");
+  expect(onSelectArticle).toHaveBeenCalledWith("updates", "doc-if-something-does-not-work");
+});
+
+it("never says that all is up to date when Redis did not answer", async () => {
+  care.state = redisUnknownState;
+  const { unmount } = await open();
+  expect(screen.getAllByRole("status")[0]).toHaveTextContent("The system is up to date. Whether Redis needs an update is not known. Looked");
+  const updates = section(/^System updates/);
+  expect(updates).toHaveTextContent("Every package is up to date.");
+  expect(updates).toHaveTextContent("Whether Redis needs an update is not known: it did not answer, or it does not run. Look again in a moment.");
+  expect(updates).not.toHaveTextContent("newer version");
+  press("What to do");
+  expect(onSelectArticle).toHaveBeenCalledWith("updates", "doc-if-something-does-not-work");
+  unmount();
+  // Also below other updates, where the first line counts only those.
+  care.state = { ...waitingState, redis_unknown: true };
+  await open();
+  expect(section(/^System updates/)).toHaveTextContent("Whether Redis needs an update is not known");
+});
+
+it("says what a restart does to a Redis that keeps its users in memory, whatever restarts it", async () => {
+  care.state = redisUsersState;
+  await open();
+  const updates = section(/^System updates/);
+  expect(updates).toHaveTextContent("Redis has a newer version, which has to wait: this Redis keeps its users only in memory, and a restart deletes them.");
+  expect(updates).not.toHaveTextContent("not as the installer made it");
+  const warned = async (opener: string, confirm = opener) => {
+    press(opener);
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("A restart deletes all of them except default");
+    expect(dialog).not.toHaveTextContent("users stay");
+    fireEvent.change(within(dialog).getByLabelText(/password/i), { target: { value: "owner pw" } });
+    expect(within(dialog).getByRole("button", { name: confirm })).toBeDisabled();
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: "Restart Redis without its users" }));
+    expect(within(dialog).getByRole("button", { name: confirm })).toBeEnabled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await settle();
+  };
+  await warned("Restart Redis");
+  await warned("Restart the server");
+  fireEvent.click(screen.getByRole("checkbox", { name: /Also the one that restarts Redis/ }));
+  await warned("Install 1 update");
+  expect(sent).toEqual([]);
+});
+
+it("looks once by itself after an upgrade, and goes on telling how that went", async () => {
+  const upgraded = careRun({ action: "upgrade", version: "1.4.0" });
+  care = { available: true, state: { ...quietState, outdated: true }, run: upgraded };
+  await open();
+  expect(sent).toEqual([{ action: "check", csrf: "csrf", body: null }]);
+  expect(screen.getByText(/Looking for updates/)).toBeInTheDocument();
+  expect(section("Last action")).toHaveTextContent("Redgres 1.4.0 is installed.");
+  care = { available: true, state: { ...redisState, release: quietState.release }, run: careRun({ id: "8".repeat(32), action: "check" }) };
+  await settle(2500);
+  expect(screen.getAllByRole("status")[0]).toHaveTextContent("1 security update is waiting.");
+  expect(section("Last action")).toHaveTextContent("Redgres 1.4.0 is installed.");
+  // Whoever looks again has seen it.
+  press("Look again");
+  await settle();
+  expect(sent).toHaveLength(2);
+  expect(screen.queryByRole("region", { name: "Last action" })).toBeNull();
+});
+
+it("does not ask for ever when the look by itself does not work", async () => {
+  care.state = { ...quietState, outdated: true };
+  answer = () => Response.json({ error: { code: "operation_in_progress", message: "No." } }, { status: 409 });
+  await open();
+  await settle(60_000);
+  expect(sent).toHaveLength(1);
+  expect(screen.getAllByRole("status")[0]).toHaveTextContent("The system is up to date. Whether Redis needs an update is not known.");
+  expect(section(/^System updates/)).toHaveTextContent("Whether Redis needs an update is not known: no look has worked since Redgres was upgraded.");
+  // Nobody has pressed anything, so there is nothing to answer.
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByRole("button", { name: "Look again" })).not.toHaveAttribute("aria-disabled");
+});
+
 it("shows a long list in part, all of it when asked, and folds it again", async () => {
   await open();
   const list = () => within(screen.getByRole("list", { name: "Updates" })).getAllByRole("listitem");
@@ -204,7 +333,7 @@ it("follows an action to its end, with the output, and offers nothing else meanw
   await open();
   const now = section("What the server does now");
   expect(now).toHaveTextContent("Installing updates1:24");
-  expect(within(now).getByRole("status")).toHaveTextContent("Loading the packages.");
+  expect(within(now).getByRole("status")).toHaveTextContent("Loading the updates.");
   expect(screen.getByRole("button", { name: "Install 11 updates" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "Restart the server" })).toBeDisabled();
   press("Show the output");
@@ -255,9 +384,11 @@ it("loads the new console after an upgrade that worked, and stays after one that
 
   care.run = running({ action: "upgrade", version: "1.4.0" });
   await open();
-  care.run = careRun({ action: "upgrade", version: "1.4.0" });
+  care = { ...care, state: { ...quietState, outdated: true }, run: careRun({ action: "upgrade", version: "1.4.0" }) };
   await settle(2000);
   expect(reload).toHaveBeenCalledTimes(1);
+  // The page that loads now looks again, not this one.
+  expect(sent).toEqual([]);
 });
 
 it("leads on from a failure", async () => {

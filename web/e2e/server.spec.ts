@@ -212,7 +212,7 @@ test.describe("terminal", () => {
 });
 
 const sources = ["redgres", "backup", "terminal", "tunnel", "certificates", "postgres", "pgbouncer", "redis", "pgadmin"]
-  .map((id) => ({ id, available: true, origin: id === "postgres" ? "/var/log/postgresql/postgresql-18-main.log" : `${id}.service` }))
+  .map((id) => ({ id, available: true, origin: id === "postgres" ? "/var/log/postgresql/postgresql-19-main.log" : `${id}.service` }))
   .concat({ id: "firewall", available: false, origin: "journal" });
 
 /** A log of `total` lines, a second apart. Its position is the number of the line. */

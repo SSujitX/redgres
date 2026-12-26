@@ -51,7 +51,7 @@ const STATUS_BODY = {
 const POSTGRES_STATUS_BODY = {
   state: "ok",
   metrics: {
-    version: "18.7",
+    version: "19.0",
     uptime_seconds: 3600,
     connections: 4,
     max_connections: 100,
@@ -65,7 +65,7 @@ const POSTGRES_STATUS_BODY = {
 const REDIS_STATUS_BODY = {
   state: "ok",
   metrics: {
-    version: "8.8.2",
+    version: "8.12.2",
     uptime_seconds: 3600,
     connected_clients: 3,
     used_memory_bytes: 2097152,

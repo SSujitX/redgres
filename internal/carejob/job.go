@@ -39,24 +39,27 @@ const (
 )
 
 type Job struct {
-	sys      System
-	log      *slog.Logger
-	packages packages // nil on a system whose package manager the job does not know
+	sys        System
+	log        *slog.Logger
+	packages   packages // nil on a system whose package manager the job does not know
+	redisImage RedisImage
 
-	boot   Boot
-	stuck  bool // the request cannot be removed
-	out    *output
-	run    servercare.Run // the action under way; without a number while the job looks by itself
-	before string         // the step to go back to after StepWaiting
+	release string // the version of Redgres that this job came with
+	boot    Boot
+	stuck   bool // the request cannot be removed
+	out     *output
+	run     servercare.Run // the action under way; without a number while the job looks by itself
+	before  string         // the step to go back to after StepWaiting
 
 	poll     time.Duration
 	comeBack time.Duration // how long a service may need to answer again
 	goDown   time.Duration // how long the server may need to go down
 	pause    time.Duration // before systemd may start the job again for the same request
+	patience time.Duration // how long Redis waits for a backup
 }
 
-func New(sys System, log *slog.Logger) *Job {
-	j := &Job{sys: sys, log: log, out: &output{}, poll: time.Second, goDown: 5 * time.Minute, pause: time.Minute}
+func New(sys System, redis RedisImage, log *slog.Logger) *Job {
+	j := &Job{sys: sys, redisImage: redis, log: log, out: &output{}, poll: time.Second, goDown: 5 * time.Minute, pause: time.Minute, patience: 30 * time.Minute}
 	// PostgreSQL that was not shut down cleanly reads its log first.
 	j.comeBack = 2 * time.Minute
 	// By the system and not by the program: there is an apt for AlmaLinux too.
@@ -122,7 +125,7 @@ func (j *Job) serve(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	j.boot = boot
+	j.boot, j.release = boot, j.installedRelease()
 	last := j.lastRun()
 	if last.EndedAt == nil && !last.StartedAt.IsZero() {
 		j.settle(&last, boot)
@@ -140,7 +143,7 @@ func (j *Job) serve(ctx context.Context) error {
 			continue
 		}
 		switch state := j.lastState(); {
-		case !looked && (time.Since(state.At).Abs() > lookEvery || j.behind(state.Release)):
+		case !looked && (time.Since(state.At).Abs() > lookEvery || j.behind(state)):
 			looked = j.lookUnasked(ctx, boot, last.ID, true)
 		case !looked && j.details().Boot != boot.Mark:
 			looked = j.lookUnasked(ctx, boot, last.ID, false)
@@ -151,10 +154,10 @@ func (j *Job) serve(ctx context.Context) error {
 	return nil
 }
 
-// behind says that Redgres was updated without this job, or by one that did not ask
-// for the notes of the releases yet.
-func (j *Job) behind(r servercare.Release) bool {
-	return r.Installed != j.installedRelease() || r.Notes == nil && r.Latest != ""
+// behind says that Redgres was updated since the last look, or that the job of another
+// version made it: that one had another image of Redis.
+func (j *Job) behind(state servercare.State) bool {
+	return state.Release.Installed != j.installedRelease() || state.By != j.release
 }
 
 // settle ends the record of a run that did not do it itself.

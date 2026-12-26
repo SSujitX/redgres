@@ -58,6 +58,18 @@ it("counts the updates in one sentence", () => {
   expect(updatesSentence({ package_count: 0, security_count: 0, release: { newer: true, latest: "1.4.0" } } as CareState)).toBe(
     "The system is up to date. Redgres 1.4.0 is out.",
   );
+  // Nobody may take the patch of Redis as done when Redis did not answer.
+  const unknown = { package_count: 0, security_count: 0, redis_unknown: true } as CareState;
+  expect(updatesSentence({ ...unknown, release: { newer: false } } as CareState)).toBe(
+    "The system is up to date. Whether Redis needs an update is not known.",
+  );
+  expect(updatesSentence({ ...unknown, release: { newer: true, latest: "1.4.0" } } as CareState)).toBe(
+    "The system is up to date. Whether Redis needs an update is not known. Redgres 1.4.0 is out.",
+  );
+  // Nor when the last look was made by the Redgres from before an upgrade.
+  const old = { package_count: 0, security_count: 0, outdated: true, services: ["redis"], release: { newer: false } } as unknown as CareState;
+  expect(updatesSentence(old)).toBe("The system is up to date. Whether Redis needs an update is not known.");
+  expect(updatesSentence({ ...old, services: ["postgresql"] })).toBe("Everything is up to date.");
   expect(say(1, 1)).toBe("1 security update is waiting.");
   expect(say(1, 0)).toBe("1 update is waiting. It is not about security.");
   expect(say(3, 0)).toBe("3 updates are waiting, none of them for security.");
@@ -94,6 +106,7 @@ it("tells how an action went", () => {
   expect(runResult(run({ action: "reboot" }), false)).toBe("The server was restarted and is back.");
   expect(runResult(run({ action: "upgrade", version: "1.4.0" }), false)).toBe("Redgres 1.4.0 is installed.");
   expect(runStep(run({ waiting: true }))).toBe("The server begins within some seconds.");
+  expect(runStep(run({ running: true, step: "backup" }))).toBe("A backup is running. Redis is updated when it is done.");
   expect(runStep(run({ running: true, step: "a step of tomorrow" }))).toBe("The server is at work.");
   expect(runTitle(run({ action: "a thing of tomorrow" as CareAction }))).toBe("Working");
 });
@@ -106,6 +119,9 @@ const reasons = [
   "no_space",
   "packages_failed",
   "service_failed",
+  "redis_failed",
+  "redis_down",
+  "redis_busy",
   "upgrade_failed",
   "too_soon",
   "restore_running",
@@ -162,6 +178,27 @@ describe("a clean-up that did not do all of it", () => {
     expect(runResult(left, false)).toBe("412\u00a0MB freed.");
     expect(runNote(left)).toBe("The memory was left out, because it had been freed less than ten minutes before.");
   });
+});
+
+it("says what was installed all the same when Redis was not", () => {
+  const tell = (failed: string, updated: number) => runFailure(run({ failed, updated, databases: true }));
+  expect(tell("redis_failed", 3)).toEqual({
+    text: "3 updates are installed, but Redis could not be updated. It goes on with the version from before, and its keys and users are as they were. The output says why.",
+    next: "output",
+  });
+  expect(tell("redis_failed", 0).text).toMatch(/^Redis could not be updated, so nothing was installed\. It goes on with the version from before/);
+  // Then the version from before is no help, and nobody may read that it is.
+  for (const [updated, begin] of [[3, "3 updates are installed, but Redis could"], [0, "Redis could"]] as const) {
+    expect(tell("redis_down", updated)).toEqual({
+      text: `${begin} not be updated, and the version from before did not come back as it should. Applications may get no answer from Redis. Its data is still on the disk. The output says why. Read it first, then choose Look again: the server tries once more to bring Redis back.`,
+      next: "output",
+    });
+  }
+  expect(tell("redis_busy", 1).text).toMatch(/^1 update is installed, but Redis was not updated, because a backup or a restore was running\. Try again when it is done\./);
+  expect(tell("redis_busy", 0).text).toMatch(/^Redis was not updated, because/);
+  expect(runFailureTitle(run({ failed: "redis_busy", updated: 1 }))).toBe("Installing updates worked only in part");
+  expect(runFailureTitle(run({ failed: "redis_busy" }))).toBe("Installing updates did not work");
+  expect(tell("offline", 0).text).toMatch(/^The package servers or Docker Hub did not answer, or a package source/);
 });
 
 it("counts the pause of the memory in minutes that make up the whole of it", () => {

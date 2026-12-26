@@ -1,7 +1,7 @@
 import type { CareService, CareState } from "../../api/server";
 import ServiceLead, { type ServiceMark } from "../../components/ServiceRow";
 import { displayText } from "../../text/displayText";
-import { downWith } from "./careText";
+import { downWith, losesUsers } from "./careText";
 import type { CareQuestion } from "./CareDialog";
 import type { Ask } from "./UpdatesPage";
 import { serviceNames, someOf } from "./words";
@@ -9,7 +9,7 @@ import { serviceNames, someOf } from "./words";
 const about: Record<CareService, string> = {
   postgresql: "All databases are away for some seconds",
   pgbouncer: "Pooled connections are away for some seconds",
-  redis: "Redis is away for some seconds, its keys stay",
+  redis: "Redis is away while it loads its data, its keys stay",
   tunnel: "Your domain is away for some seconds",
   redgres: "This console is away for some seconds",
 };
@@ -21,6 +21,7 @@ export default function Restarts({ state, busy, onAsk }: { state: CareState | nu
   // Before the first look only this console is known to be here.
   const here = state ? order.filter((service) => state.services.includes(service)) : (["redgres"] as const);
   const waitsFor = state?.reboot_for.map(displayText) ?? [];
+  const forgets = state?.redis_users_in_memory ?? false;
   return (
     <section className="care-section" aria-labelledby="care-restart">
       <div className="care-head">
@@ -34,12 +35,13 @@ export default function Restarts({ state, busy, onAsk }: { state: CareState | nu
             key={service}
             mark={serviceNames[service].mark}
             name={serviceNames[service].name}
-            about={about[service]}
+            about={forgets && service === "redis" ? "Redis loses its users" : about[service]}
             needed={state?.restart_needed.includes(service) ? "It still runs the version from before an update." : ""}
             busy={busy}
             question={{
               title: `Restart ${serviceNames[service].name}?`,
-              intro: downWith[service],
+              intro: forgets && service === "redis" ? losesUsers.warning : downWith[service],
+              agree: forgets && service === "redis" ? losesUsers.agree : undefined,
               confirm: `Restart ${serviceNames[service].name}`,
               request: { action: "restart", service },
             }}
@@ -58,8 +60,10 @@ export default function Restarts({ state, busy, onAsk }: { state: CareState | nu
           busy={busy}
           question={{
             title: "Restart the server?",
-            intro:
-              "Everything on this server is away for a minute or two: databases, Redis, this console and whatever else runs here. All of it starts again by itself. This page waits and comes back.",
+            intro: `Everything on this server is away for a minute or two: databases, Redis, this console and whatever else runs here. All of it starts again by itself. This page waits and comes back.${
+              forgets ? ` ${losesUsers.warning}` : ""
+            }`,
+            agree: forgets ? losesUsers.agree : undefined,
             confirm: "Restart the server",
             request: { action: "reboot" },
           }}

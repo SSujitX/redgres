@@ -318,11 +318,11 @@ func TestDnfReboot(t *testing.T) {
 func TestJobKnowsTheSystem(t *testing.T) {
 	sys := newFakeSystem()
 	sys.files[aptGet], sys.files[dnfProgram], sys.files[dnfPython] = "", "", ""
-	if _, ok := New(sys, nil).packages.(*apt); !ok {
+	if _, ok := New(sys, nil, nil).packages.(*apt); !ok {
 		t.Error("no apt on Debian")
 	}
 	sys.family = hostsystem.RHEL
-	job := New(sys, nil)
+	job := New(sys, nil, nil)
 	if _, ok := job.packages.(*dnf); !ok {
 		t.Error("no dnf on AlmaLinux")
 	}
@@ -330,7 +330,7 @@ func TestJobKnowsTheSystem(t *testing.T) {
 		t.Error(unit)
 	}
 	delete(sys.files, dnfProgram)
-	if New(sys, nil).packages != nil {
+	if New(sys, nil, nil).packages != nil {
 		t.Error("a package manager of another system")
 	}
 }

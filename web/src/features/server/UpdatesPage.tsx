@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { errorMessage, fetchStats, startCare } from "../../api/server";
+import { errorMessage, fetchStats, startCare, type CareRun } from "../../api/server";
 import Icon from "../../components/icons";
 import { showPart, useShownPart } from "../../components/useShownPart";
 import type { SectionId, UpdatesPart } from "../../nav";
@@ -34,16 +34,21 @@ const notLooked = "The server did not take the request, so it did not look.";
 
 /** What waits on this server, what each action would do, and what happens now. */
 export default function UpdatesPage({ csrf, part = null, focusNonce = 0, onServicesChanged, onNavigate, onSelectArticle }: UpdatesPageProps) {
+  /** The page looks by itself once at most, so that a look that fails does not go on for ever. */
+  const looked = useRef(false);
   const { care, error, silentSince, news, look, accept } = useCare((run) => {
     onServicesChanged?.();
     if (run.action === "upgrade" && !run.failed) {
       // This page still belongs to the version from before.
+      looked.current = true;
       window.location.reload();
     }
   });
   const [question, setQuestion] = useState<CareQuestion | null>(null);
   const [lookError, setLookError] = useState("");
   const [asking, setAsking] = useState(false);
+  /** How the upgrade went, while the look after it is the last action. */
+  const [before, setBefore] = useState<CareRun | null>(null);
   const opener = useRef<HTMLElement | null>(null);
   const pageRef = useRef<HTMLElement>(null);
   const os = useSystemName();
@@ -60,22 +65,31 @@ export default function UpdatesPage({ csrf, part = null, focusNonce = 0, onServi
     setQuestion(next);
   }
 
-  async function lookAgain() {
+  // The version from before did not know the patch of Redis that came with this one.
+  useEffect(() => {
+    if (state?.outdated && !busy && !looked.current) {
+      looked.current = true;
+      void lookAgain(true);
+    }
+  });
+
+  async function lookAgain(byItself = false) {
     if (busy || care === null) {
       return;
     }
     setAsking(true);
     setLookError("");
+    setBefore(byItself && news && run?.action === "upgrade" ? run : null);
     try {
       const result = await startCare({ action: "check" }, "", csrf);
       if (result.status === 202 && typeof result.body.id === "string") {
         accept(result.body.id, { action: "check" });
       } else {
-        setLookError(errorMessage(result.body, notLooked));
+        setLookError(byItself ? "" : errorMessage(result.body, notLooked));
         look();
       }
     } catch {
-      setLookError(notLooked);
+      setLookError(byItself ? "" : notLooked);
     }
     setAsking(false);
   }
@@ -94,7 +108,9 @@ export default function UpdatesPage({ csrf, part = null, focusNonce = 0, onServi
   const lookFailed = care?.lookFailed ?? "";
   const unsupported = lookFailed === "not_supported";
   // The result of a look is the page itself, and why one failed is mostly told beside it.
-  const shownRun = run && (run.action !== "check" || (run.failed && !lookFailed && news)) ? run : null;
+  const last = before && run?.action === "check" ? before : run;
+  const fresh = news || last !== run;
+  const shownRun = last && (last.action !== "check" || (last.failed && !lookFailed && news)) ? last : null;
 
   return (
     <article ref={pageRef} className="care-page" tabIndex={-1}>
@@ -147,7 +163,7 @@ export default function UpdatesPage({ csrf, part = null, focusNonce = 0, onServi
         <MissingHelper onSelectArticle={onSelectArticle} />
       ) : (
         <>
-          {shownRun && (news || isBusy(shownRun)) ? (
+          {shownRun && (fresh || isBusy(shownRun)) ? (
             <RunPanel
               key={shownRun.id}
               run={shownRun}
@@ -165,16 +181,16 @@ export default function UpdatesPage({ csrf, part = null, focusNonce = 0, onServi
               key={state.release.installed}
               release={state.release}
               busy={busy}
-              upgraded={news && run?.action === "upgrade" && !isBusy(run) && !run.failed && run.version === state.release.installed}
+              upgraded={fresh && last?.action === "upgrade" && !isBusy(last) && !last.failed && last.version === state.release.installed}
               onAsk={ask}
               onNavigate={onNavigate}
               onSelectArticle={onSelectArticle}
             />
           ) : null}
-          {state ? <SystemUpdates key={state.plan} state={state} os={os} busy={busy} onAsk={ask} /> : null}
+          {state ? <SystemUpdates key={state.plan} state={state} os={os} busy={busy} onAsk={ask} onSelectArticle={onSelectArticle} /> : null}
           {state && !unsupported ? <CleanUp key={`clean ${state.plan}`} state={state} busy={busy} onAsk={ask} /> : null}
           <Restarts state={state} busy={busy} onAsk={ask} />
-          {shownRun && !news && !isBusy(shownRun) ? (
+          {shownRun && !fresh && !isBusy(shownRun) ? (
             <RunPanel
               run={shownRun}
               silentSince={0}
@@ -195,6 +211,7 @@ export default function UpdatesPage({ csrf, part = null, focusNonce = 0, onServi
           returnFocusRef={opener}
           onStarted={(id, request) => {
             setQuestion(null);
+            setBefore(null);
             accept(id, request);
             // The buttons wait now, and what happens is told at the top.
             opener.current = pageRef.current;

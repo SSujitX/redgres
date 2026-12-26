@@ -12,12 +12,16 @@ import (
 	"strings"
 )
 
-const pinnedImages = currentDir + "/installer/lib/pins.sh"
+const (
+	pinnedImages = currentDir + "/installer/lib/pins.sh"
+	// redisFile is there when the installer brought Redis to this server.
+	redisFile = "/etc/redgres/redis-compose.yml"
+)
 
 var (
 	// ownRepositories are what the installer fetches images from.
 	ownRepositories = []string{"redis", "dpage/pgadmin4", "redis/redisinsight"}
-	composeFiles    = []string{"/etc/redgres/redis-compose.yml", "/etc/redgres/expert-tools-compose.yml"}
+	composeFiles    = []string{redisFile, "/etc/redgres/expert-tools-compose.yml"}
 
 	imageID  = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 	imageRef = regexp.MustCompile(`^([a-z0-9][a-z0-9./_-]{0,200})(?::([A-Za-z0-9_][A-Za-z0-9_.-]{0,127})|@(sha256:[0-9a-f]{64}))$`)

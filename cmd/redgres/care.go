@@ -8,6 +8,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/SSujitX/redgres/internal/backupops"
 	"github.com/SSujitX/redgres/internal/carejob"
 )
 
@@ -22,5 +23,5 @@ func runCare(args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return carejob.New(carejob.Host{}, slog.New(slog.NewTextHandler(os.Stderr, nil))).Run(ctx)
+	return carejob.New(carejob.Host{}, backupops.NewRedisImage(), slog.New(slog.NewTextHandler(os.Stderr, nil))).Run(ctx)
 }

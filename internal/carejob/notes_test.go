@@ -386,8 +386,8 @@ func TestNotesAfterAnUpgrade(t *testing.T) {
 	s, _ := looked(t)
 	before := s.sys.files[servercare.StateFile]
 
-	// A state of 1.3.0, whose job knew nothing of notes.
-	s.sys.files[servercare.StateFile] = strings.Replace(before, `"notes":`, `"no_notes":`, 1)
+	// A state of 1.3.0, whose job knew nothing of notes and did not name itself.
+	s.sys.files[servercare.StateFile] = strings.NewReplacer(`"by":"1.4.0",`, "", `"notes":`, `"no_notes":`).Replace(before)
 	if s.lastState().Release.Notes != nil {
 		t.Fatal("the old state has notes")
 	}

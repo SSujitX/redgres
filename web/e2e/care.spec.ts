@@ -13,6 +13,10 @@ import {
   mockCare,
   mockStats,
   quietState,
+  redisAndMoreState,
+  redisState,
+  redisUnknownState,
+  redisUsersState,
   running,
   serverNow,
   smallHistory,
@@ -420,6 +424,11 @@ test.describe("live stats", () => {
 test.describe("updates and clean-up", () => {
   const states: [string, object | null, object | null, boolean][] = [
     ["waiting", waitingState, null, true],
+    ["redis", redisState, null, true],
+    ["redis and more", redisAndMoreState, null, true],
+    ["redis held", { ...quietState, held_back: ["Redis"] }, null, true],
+    ["redis unknown", redisUnknownState, careRun({ databases: true, failed: "redis_down" }), true],
+    ["redis users", redisUsersState, null, true],
     ["quiet", quietState, careRun({ action: "clean", freed: 5e8 }), true],
     ["never", null, null, true],
     ["unseen", unseenState, null, true],
@@ -508,6 +517,42 @@ test.describe("updates and clean-up", () => {
     expect(kept).toBe(false);
   });
 
+  test("install the patch of Redis, which lines up with the packages", async ({ shellPage: page }) => {
+    const mock = await mockCare(page, redisAndMoreState);
+    for (const size of sizes) {
+      const label = `${size.width}`;
+      await page.setViewportSize(size);
+      await page.goto("/updates");
+      const rows = page.getByRole("list", { name: "Updates that restart PostgreSQL and Redis" }).getByRole("listitem");
+      await expect(rows.first(), label).toHaveText("Redis8.2.9 to →8.2.13Security");
+      // Name, version and mark each begin where those of the packages below begin.
+      const columns = await rows.evaluateAll((all) => all.map((row) => [...row.children].slice(0, 2).map((cell) => Math.round(cell.getBoundingClientRect().left))));
+      expect(same(columns), label).toBe(1);
+      const text = page.getByText(/Redis gets the patch that this Redgres was tested with/);
+      const [box, list] = [await text.boundingBox(), await rows.first().boundingBox()];
+      expect(box!.y + box!.height, label).toBeLessThanOrEqual(list!.y);
+    }
+    mock.care.state = redisState;
+    await page.setViewportSize(sizes[0]);
+    await page.goto("/updates");
+    await page.getByText(/^Also the one that restarts Redis/).click();
+    await page.getByRole("button", { name: "Install 1 update" }).click();
+    const dialog = page.getByRole("dialog", { name: "Install 1 update?" });
+    await expect(dialog).toContainText("Its keys and users stay");
+    await dialog.getByLabel("Your Redgres password").fill(password);
+    await dialog.getByRole("button", { name: "Install 1 update" }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(mock.sent.at(-1)?.body).toMatchObject({ plan: redisState.plan, databases: true });
+    mock.care.run = running({ databases: true, step: "backup" });
+    await expect(page.getByRole("region", { name: "What the server does now" })).toContainText("A backup is running. Redis is updated when it is done.");
+    mock.care = {
+      available: true,
+      state: redisState,
+      run: careRun({ databases: true, failed: "redis_busy", ended_at: new Date().toISOString() }),
+    };
+    await expect(page.getByRole("region", { name: "Last action" })).toContainText("a backup or a restore was running");
+  });
+
   test("go to the clean-up from an update that found the disk full, new or old", async ({ shellPage: page }) => {
     for (const ended_at of [new Date().toISOString(), "2026-01-02T10:00:00Z"]) {
       await mockCare(page, waitingState, careRun({ failed: "no_space", ended_at }));
@@ -587,6 +632,18 @@ test.describe("updates and clean-up", () => {
     await expect.poll(() => page.evaluate(() => "before" in window).catch(() => true)).toBe(false);
     await expect(page.getByRole("region", { name: "Last action" })).toContainText("Redgres 1.4.0 is installed.");
     await expect(page.getByText("1.4.0 is installed, the newest version.")).toBeVisible();
+    expect(mock.sent).toEqual([]);
+  });
+
+  test("look by themselves after an upgrade for the patch of Redis that came with it", async ({ shellPage: page }) => {
+    const upgraded = careRun({ action: "upgrade", version: "1.4.0", ended_at: new Date().toISOString() });
+    const mock = await mockCare(page, { ...quietState, outdated: true }, upgraded);
+    await page.goto("/updates");
+    await expect(page.locator(".page-header")).toContainText("Looking for updates.");
+    expect(mock.sent).toEqual([{ action: "check", body: null }]);
+    mock.care = { available: true, state: { ...redisState, release: quietState.release }, run: careRun({ id: "8".repeat(32), action: "check" }) };
+    await expect(page.locator(".page-header")).toContainText("1 security update is waiting.");
+    await expect(page.getByRole("region", { name: "Last action" })).toContainText("Redgres 1.4.0 is installed.");
   });
 
   test("say the exact article for the commands", async ({ shellPage: page }) => {

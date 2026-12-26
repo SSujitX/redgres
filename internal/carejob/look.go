@@ -76,17 +76,12 @@ func (j *Job) look(ctx context.Context, boot Boot, refresh bool) error {
 }
 
 func (j *Job) see(ctx context.Context, boot Boot, old servercare.State, refresh bool) (servercare.State, details, error) {
-	state := servercare.State{At: old.At, Release: old.Release}
+	state := servercare.State{At: old.At, By: j.release, Release: old.Release}
 	d := details{Boot: boot.Mark, Clean: map[servercare.Part]string{}}
 	var found updates
 	if j.packages != nil {
-		if refresh {
-			if err := j.packages.Refresh(ctx); err != nil {
-				return state, d, err
-			}
-		}
 		var err error
-		if found, err = j.packages.Updates(ctx); err != nil {
+		if found, err = j.updates(ctx, refresh); err != nil {
 			return state, d, err
 		}
 		state.Automatic = j.packages.Automatic(ctx)
@@ -105,7 +100,7 @@ func (j *Job) see(ctx context.Context, boot Boot, old servercare.State, refresh 
 	}
 
 	state.Packages, state.HeldBack = cut(found.Packages, servercare.MaxPackages), cut(found.HeldBack, servercare.MaxPackages)
-	state.PackageCount = len(found.Packages)
+	state.PackageCount, state.RedisUnknown, state.RedisUsers = len(found.Packages), found.RedisUnknown, found.RedisUsers
 	for _, p := range found.Packages {
 		if p.Security {
 			state.SecurityCount++

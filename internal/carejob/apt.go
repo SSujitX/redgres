@@ -242,7 +242,7 @@ func (a *apt) Updates(ctx context.Context) (updates, error) {
 }
 
 func same(a, b servercare.Package) bool {
-	return a.Name == b.Name && a.From == b.From && a.To == b.To
+	return a.Name == b.Name && a.From == b.From && a.To == b.To && a.Image == b.Image
 }
 
 func pin(name, version string, priority int) string {

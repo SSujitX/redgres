@@ -7,7 +7,8 @@ export const downWith: Record<CareService, string> = {
   postgresql:
     "All databases are away for some seconds, also through PgBouncer. Open connections break, and applications have to connect again.",
   pgbouncer: "Pooled connections, on port 6432, are away for some seconds. Direct ones go on.",
-  redis: "Redis is away for some seconds. Its keys stay, and applications have to connect again.",
+  redis:
+    "Redis is away while it starts again and loads its data: some seconds, or longer when it holds many GB. Its keys and users stay, and applications have to connect again.",
   tunnel: "The console and the tools are away on your domain for some seconds. Databases go on. This page waits and comes back by itself.",
   redgres: "This console is away for some seconds, and this page waits for it. Databases go on.",
 };
@@ -101,9 +102,44 @@ export function namesOf(services: readonly string[]): string {
 
 /* ------------------------------------------------------- The page in words */
 
-export function updatesSentence({ package_count, security_count, packages, release }: CareState): string {
+/** What stands for the container of Redis among what is held back. A package has no capital letters. */
+export const heldRedis = "Redis";
+
+/** What a restart of a Redis without a file for its users does, whatever restarts it. */
+export const losesUsers = {
+  warning:
+    "This Redis keeps its users only in memory. A restart deletes all of them except default, and their applications cannot sign in any more. One command saves them first: see “What to do” at the system updates.",
+  agree: "Restart Redis without its users",
+};
+
+/** The last look was made by the Redgres from before an upgrade, which did not know the patch that came with it. */
+function redisUnseen({ outdated, services, packages }: CareState): boolean {
+  return Boolean(outdated && services?.includes("redis") && !packages?.some((item) => item.image));
+}
+
+/** Why the list has no update of Redis, when that needs a word. */
+export function redisNote(state: CareState, busy: boolean): string | null {
+  if (state.redis_unknown) {
+    return "Whether Redis needs an update is not known: it did not answer, or it does not run. Look again in a moment.";
+  }
+  if (state.redis_users_in_memory) {
+    return "Redis has a newer version, which has to wait: this Redis keeps its users only in memory, and a restart deletes them. One command puts them into a file first.";
+  }
+  if (state.held_back.includes(heldRedis)) {
+    return "Redis has a newer version, which Redgres does not install: the container is not as the installer made it, and could come back without its data or its users.";
+  }
+  return redisUnseen(state) && !busy ? "Whether Redis needs an update is not known: no look has worked since Redgres was upgraded." : null;
+}
+
+export function updatesSentence(state: CareState): string {
+  const { package_count, security_count, packages, held_back, redis_unknown, release } = state;
   if (package_count === 0) {
-    return release.newer && release.latest ? `The system is up to date. Redgres ${release.latest} is out.` : "Everything is up to date.";
+    if (held_back?.includes(heldRedis)) {
+      return "The system is up to date, but Redis is not.";
+    }
+    const redis = redis_unknown || redisUnseen(state) ? " Whether Redis needs an update is not known." : "";
+    const redgres = release.newer && release.latest ? ` Redgres ${release.latest} is out.` : "";
+    return redis || redgres ? `The system is up to date.${redis}${redgres}` : "Everything is up to date.";
   }
   const unknown = unmarkedNames(packages ?? []).length > 0;
   if (package_count === 1) {
@@ -145,8 +181,9 @@ export function runTitle(run: CareRun): string {
 const steps: Record<string, string> = {
   waiting: "Another program installs packages right now. This goes on when it is done.",
   looking: "Looking at what there is now.",
-  downloading: "Loading the packages.",
-  installing: "The packages are being set up. Leave the server on.",
+  downloading: "Loading the updates.",
+  installing: "The updates are being set up. Leave the server on.",
+  backup: "A backup is running. Redis is updated when it is done.",
   removing: "What nothing needs is being removed.",
   restarting: "Restarting what has to start again.",
   checking: "Checking that everything answers again.",
@@ -210,21 +247,22 @@ function freedAnyway({ action, freed, freed_memory }: CareRun): string {
   return action === "clean" && what.length > 0 ? `${listOf(what)} were freed` : "";
 }
 
-/** A clean-up goes on after an error, so it can have done a part of its work. */
-function inPart({ action, removed, freed, freed_memory }: CareRun): boolean {
-  return action === "clean" && Boolean(removed || freed || freed_memory);
+/** A clean-up goes on after an error, and Redis comes after the packages, so a part of the work can be done. */
+function inPart({ action, removed, freed, freed_memory, updated }: CareRun): boolean {
+  return (action === "clean" && Boolean(removed || freed || freed_memory)) || (action === "update" && Boolean(updated));
 }
 
 export function runFailureTitle(run: CareRun): string {
   return `${runTitle(run)} ${inPart(run) ? "worked only in part" : "did not work"}`;
 }
 
-/** The server cannot tell these two apart, but its programs print which source it was. */
-const noSource = "The package servers did not answer, or a package source of this server is broken";
+/** The server cannot tell these apart, but its programs print which source it was. */
+const noSource = (redis = false) =>
+  `The package servers${redis ? " or Docker Hub" : ""} did not answer, or a package source of this server is broken`;
 
 /** What went wrong, what that means for the server, and what to do. */
 export function runFailure(run: CareRun, place: RunPlace = "updates"): { text: string; next: NextStep } {
-  const { action, failed, service, freed, freed_memory } = run;
+  const { action, failed, service, freed, freed_memory, updated } = run;
   const got = freedAnyway(run);
   const freedToo = got ? ` ${got}.` : "";
   /** Live stats has the window for a second try at the message itself. */
@@ -232,7 +270,8 @@ export function runFailure(run: CareRun, place: RunPlace = "updates"): { text: s
   const what = { update: "installed", upgrade: "installed", clean: "removed", check: "changed", restart: "restarted", reboot: "restarted" }[
     action
   ];
-  const so = inPart(run) ? "not everything was removed" : `nothing was ${what}`;
+  const so = `${inPart(run) ? "not everything" : "nothing"} was ${what}`;
+  const others = updated ? `${countOf(updated, "update")} ${updated === 1 ? "is" : "are"} installed, but ` : "";
   switch (failed) {
     case "invalid_request":
       return { text: `The server did not accept the request, and nothing was ${what}. Load this page again and try once more.`, next: null };
@@ -255,7 +294,7 @@ export function runFailure(run: CareRun, place: RunPlace = "updates"): { text: s
     case "offline":
       return action === "upgrade"
         ? { text: `GitHub did not answer, so nothing was ${what}. Check the internet connection of this server and try again.`, next: null }
-        : { text: `${noSource}, so nothing was ${what}. The output names it.`, next: "output" };
+        : { text: `${noSource(run.databases)}, so nothing was ${what}. The output names it.`, next: "output" };
     case "no_space":
       if (action === "clean") {
         // Files go first, because removing packages needs some room itself.
@@ -283,6 +322,21 @@ export function runFailure(run: CareRun, place: RunPlace = "updates"): { text: s
       return {
         text: `${got ? `${got}, but a service` : service ? serviceName(service) : "A service"} did not come back. Its log says why.`,
         next: "logs",
+      };
+    case "redis_failed":
+      return {
+        text: `${others}Redis could not be updated${others ? "" : ", so nothing was installed"}. It goes on with the version from before, and its keys and users are as they were. The output says why.`,
+        next: "output",
+      };
+    case "redis_down":
+      return {
+        text: `${others}Redis could not be updated, and the version from before did not come back as it should. Applications may get no answer from Redis. Its data is still on the disk. The output says why. Read it first, then choose Look again: the server tries once more to bring Redis back.`,
+        next: "output",
+      };
+    case "redis_busy":
+      return {
+        text: `${others}Redis was not updated, because a backup or a restore was running. Try again when it is done. Backups shows how far it is.`,
+        next: null,
       };
     case "upgrade_failed":
       return {

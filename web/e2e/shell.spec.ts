@@ -258,7 +258,7 @@ test("the figures of the services stand below each other and inside the page, al
       route.fulfill({
         json: {
           state: "ok",
-          metrics: { version: "18.7", uptime_seconds: pick(3_600, 86_400 * 2_000), connections: pick(23, 10_086), max_connections: pick(100, 20_000), latency_ms: pick(0.4, 12_845.523), cache_hit_percent: 99.42 },
+          metrics: { version: "19.0", uptime_seconds: pick(3_600, 86_400 * 2_000), connections: pick(23, 10_086), max_connections: pick(100, 20_000), latency_ms: pick(0.4, 12_845.523), cache_hit_percent: 99.42 },
           pooled: {
             state: "ok",
             metrics: { version: "1.26.2", pool_mode: "transaction", clients: pick(86, 11_086), max_clients: pick(200, 20_000), server_connections: pick(11, 11_000), waiting_clients: pick(0, 10_000), queries_per_second: pick(412, 1_284_412), latency_ms: 0.12 },
@@ -268,13 +268,13 @@ test("the figures of the services stand below each other and inside the page, al
     );
     await page.route("**/api/v1/redis/status", (route) =>
       route.fulfill({
-        json: { state: "ok", metrics: { version: "8.8.2", uptime_seconds: 3_600, connected_clients: 14, used_memory_bytes: pick(2 ** 21, 1.0234 * TB), max_memory_bytes: pick(2 ** 30, 1.9234 * TB), ops_per_sec: 42, db_size: pick(128, 1_234_567_890), latency_ms: 0.85 } },
+        json: { state: "ok", metrics: { version: "8.12.2", uptime_seconds: 3_600, connected_clients: 14, used_memory_bytes: pick(2 ** 21, 1.0234 * TB), max_memory_bytes: pick(2 ** 30, 1.9234 * TB), ops_per_sec: 42, db_size: pick(128, 1_234_567_890), latency_ms: 0.85 } },
       }),
     );
     for (const width of [360, 600, 768, 1024, 1050, 1120, 1229, 1280, 1440, 1920]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/");
-      await expect(page.locator(".service-facts").last().getByText("8.8.2")).toBeVisible();
+      await expect(page.locator(".service-facts").last().getByText("8.12.2")).toBeVisible();
       await expect(page.locator(".service-facts .loading-line")).toHaveCount(0);
       const found = await page.evaluate(() => {
         const lists = [...document.querySelectorAll(".service-facts")];

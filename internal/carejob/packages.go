@@ -56,6 +56,8 @@ type packages interface {
 type updates struct {
 	Packages []servercare.Package // sorted by name
 	HeldBack []string
+	// These are never set by a package manager.
+	RedisUnknown, RedisUsers bool
 }
 
 type unused struct {

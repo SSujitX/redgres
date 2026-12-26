@@ -110,6 +110,8 @@ func (s *Server) readCareState() *servercare.State {
 		if servercare.IsVersion(buildinfo.Version) {
 			state.Release.Settle(buildinfo.Version)
 		}
+		// A look of the version before knows only the image of Redis that came with it.
+		state.Outdated, state.By = state.By != state.Release.Installed, ""
 		state.Release.Notes = orEmpty(state.Release.Notes)
 		for i := range state.Clean {
 			state.Clean[i].Items = orEmpty(state.Clean[i].Items)

@@ -230,7 +230,7 @@ func (f *fakeSystem) did(part string) bool {
 type fakePackages struct {
 	sys System
 
-	refresh, download, install, removal, idle error
+	refresh, updates, download, install, removal, idle error
 
 	offered   []servercare.Package
 	next      []servercare.Package // what a refresh brings
@@ -253,7 +253,7 @@ func (p *fakePackages) Refresh(context.Context) error {
 	return p.refresh
 }
 func (p *fakePackages) Updates(context.Context) (updates, error) {
-	return updates{Packages: slices.Clone(p.offered), HeldBack: []string{"held"}}, nil
+	return updates{Packages: slices.Clone(p.offered), HeldBack: []string{"held"}}, p.updates
 }
 func (p *fakePackages) Unused(context.Context) ([]unused, error) { return slices.Clone(p.unused), nil }
 func (p *fakePackages) Automatic(context.Context) bool           { return true }
@@ -261,6 +261,9 @@ func (p *fakePackages) Reboot(ctx context.Context) (bool, []string) {
 	return (&apt{sys: p.sys}).Reboot(ctx)
 }
 func (p *fakePackages) Resolve(_ context.Context, want []servercare.Package) ([]servercare.Package, error) {
+	if slices.ContainsFunc(want, func(p servercare.Package) bool { return p.Image }) {
+		panic("a package manager got an image")
+	}
 	all := append(slices.Clone(want), p.extra...)
 	for i := range all {
 		all[i].Restarts = nil // a simulation does not say it
@@ -313,15 +316,53 @@ func (p *fakePackages) RemoveDownloads(_ context.Context, files []File) (n int, 
 }
 func (p *fakePackages) Idle(context.Context) error { return p.idle }
 
+// fakeRedis is a container of Redis that has a patch when to is set.
+type fakeRedis struct {
+	from, to            string
+	ask, fetch, replace error
+	onFetch, onReplace  func()
+	here                bool // the image was loaded before
+	idle                bool // Replace finds nothing to do
+	did                 string
+	asked               int
+}
+
+func (r *fakeRedis) Versions(context.Context) (string, string, error) {
+	r.asked++
+	return r.from, r.to, r.ask
+}
+
+func (r *fakeRedis) Fetch(context.Context) error {
+	r.did += "fetch "
+	if r.onFetch != nil {
+		r.onFetch()
+	}
+	return r.fetch
+}
+
+func (r *fakeRedis) Replace(context.Context) error {
+	r.did += "replace "
+	if r.onReplace != nil {
+		r.onReplace()
+	}
+	if r.replace == nil && !r.idle {
+		r.from, r.to = r.to, ""
+	}
+	return r.replace
+}
+
 // server is a job on a fake server where every service runs.
 type server struct {
 	*Job
-	sys  *fakeSystem
-	pkgs *fakePackages
-	down []string // units and containers that do not run
-	gone []string // units that are not here
-	t    *testing.T
-	n    int
+	sys   *fakeSystem
+	pkgs  *fakePackages
+	image *fakeRedis
+	down  []string // units and containers that do not run
+	gone  []string // units that are not here
+	t     *testing.T
+	n     int
+	// backup is how often systemd still says that a backup is at work.
+	backup int
 }
 
 var (
@@ -331,7 +372,7 @@ var (
 )
 
 func newServer(t *testing.T) *server {
-	s := &server{sys: newFakeSystem(), t: t}
+	s := &server{sys: newFakeSystem(), image: &fakeRedis{}, t: t}
 	s.pkgs = &fakePackages{
 		sys:       s.sys,
 		done:      -1,
@@ -340,9 +381,10 @@ func newServer(t *testing.T) *server {
 		downloads: []File{{Name: "nano_7.1_amd64.deb", Bytes: 50}},
 	}
 	s.sys.program = s.answerProgram
-	s.Job = New(s.sys, slog.New(slog.DiscardHandler))
+	s.Job = New(s.sys, s.image, slog.New(slog.DiscardHandler))
 	s.packages = s.pkgs
 	s.poll, s.comeBack, s.goDown, s.pause = time.Microsecond, 5*time.Millisecond, time.Millisecond, time.Millisecond
+	s.patience = time.Minute
 	return s
 }
 
@@ -359,12 +401,23 @@ func (s *server) answerProgram(_ context.Context, out io.Writer, line string) er
 		if slices.Contains(s.down, last) {
 			active = "failed"
 		}
+		if last == backupUnit && s.backup > 0 {
+			s.backup, active = s.backup-1, "activating"
+		}
 		fmt.Fprintf(out, "LoadState=%s\nActiveState=%s\nControlGroup=/system.slice/%s\n", load, active, last)
 	case strings.HasPrefix(line, "docker container inspect") && last == redisContainer:
 		if slices.Contains(s.gone, last) {
 			return errors.New("exit status 1")
 		}
-		fmt.Fprintln(out, !slices.Contains(s.down, last), "false")
+		status := "running"
+		if slices.Contains(s.down, last) {
+			status = "paused"
+		}
+		fmt.Fprintln(out, status)
+	case strings.HasPrefix(line, "docker info"):
+		fmt.Fprintln(out, "/var/lib/docker [[Backing Filesystem extfs]]")
+	case strings.HasPrefix(line, "docker image inspect --format {{.Id}} redis:") && !s.image.here:
+		return errors.New("exit status 1")
 	case strings.HasPrefix(line, "docker image ls"):
 		fmt.Fprintln(out, strings.Repeat("x", 64))
 	case strings.HasPrefix(line, "docker image inspect"):

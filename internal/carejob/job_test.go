@@ -487,11 +487,11 @@ func TestWaitingIsAStepOfItsOwn(t *testing.T) {
 
 func TestNewKnowsApt(t *testing.T) {
 	sys := newFakeSystem()
-	if j := New(sys, slog.New(slog.NewTextHandler(io.Discard, nil))); j.packages != nil {
+	if j := New(sys, nil, slog.New(slog.NewTextHandler(io.Discard, nil))); j.packages != nil {
 		t.Error("a package manager on a system without one")
 	}
 	sys.files[aptGet] = ""
-	if j := New(sys, slog.New(slog.NewTextHandler(io.Discard, nil))); j.packages == nil {
+	if j := New(sys, nil, slog.New(slog.NewTextHandler(io.Discard, nil))); j.packages == nil {
 		t.Error("apt was not found")
 	}
 }

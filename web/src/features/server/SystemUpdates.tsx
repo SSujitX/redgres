@@ -2,18 +2,29 @@ import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { CarePackage, CareScope, CareState } from "../../api/server";
 import { displayText } from "../../text/displayText";
 import { countOf } from "../../text/formatCount";
-import { chosenPackages, downWith, namesOf, restartedBy, restartsSomething, sameStart, unmarkedNames } from "./careText";
+import { headingPlace } from "../docs/places";
+import { chosenPackages, downWith, heldRedis, losesUsers, namesOf, redisNote, restartedBy, restartsSomething, sameStart, unmarkedNames } from "./careText";
 import type { Ask } from "./UpdatesPage";
 import { listOf, someOf } from "./words";
 
 /** So many packages show before the rest is asked for. */
 const shownPackages = 8;
 
-type SystemUpdatesProps = { state: CareState; os: string; busy: boolean; onAsk: Ask };
+/** Beside other services that are away for up to a minute. */
+const redisLoads = "Redis takes longer when it holds many GB, because it loads its data. Its keys and users stay.";
 
-/** The updates of the system. The list is what would be installed, with nothing beside it. */
-export default function SystemUpdates({ state, os, busy, onAsk }: SystemUpdatesProps) {
+type SystemUpdatesProps = {
+  state: CareState;
+  os: string;
+  busy: boolean;
+  onAsk: Ask;
+  onSelectArticle: (id: string, place?: string) => void;
+};
+
+/** The updates of the system and of Redis. The list is what would be installed, with nothing beside it. */
+export default function SystemUpdates({ state, os, busy, onAsk, onSelectArticle }: SystemUpdatesProps) {
   const { packages, package_count, held_back } = state;
+  const note = redisNote(state, busy);
   const security = packages.filter((item) => item.security).length;
   const [scope, setScope] = useState<CareScope>("all");
   const [databases, setDatabases] = useState(false);
@@ -23,6 +34,10 @@ export default function SystemUpdates({ state, os, busy, onAsk }: SystemUpdatesP
   const chosen = chosenPackages(packages, scope, databases);
   const down = restartedBy(restarting);
   const downNow = databases ? down : [];
+  // An update of Docker restarts Redis as well.
+  const forgets = Boolean(state.redis_users_in_memory && downNow.includes("redis"));
+  const redis = packages.some((item) => item.image);
+  const heldPackages = held_back.filter((item) => item !== heldRedis);
   // Beyond what the list holds nobody can count here.
   const cut = package_count > packages.length;
   const canChoose = security > 0 && security < packages.length;
@@ -44,7 +59,8 @@ export default function SystemUpdates({ state, os, busy, onAsk }: SystemUpdatesP
               onAsk(
                 {
                   title: `${name}?`,
-                  intro: installIntro(chosen, downNow, scope === "security" ? unmarked : []),
+                  intro: installIntro(chosen, downNow, scope === "security" ? unmarked : [], forgets),
+                  agree: forgets ? losesUsers.agree : undefined,
                   confirm: name,
                   request: { action: "update", plan: state.plan, scope, databases },
                 },
@@ -103,10 +119,7 @@ export default function SystemUpdates({ state, os, busy, onAsk }: SystemUpdatesP
                 />
                 <span>
                   Also {restarting.length === 1 ? "the one that restarts" : `the ${restarting.length} that restart`} {namesOf(down)}
-                  <small>
-                    {down.length === 1 ? "It is" : "They are"} away for up to a minute while the packages are installed.
-                    Applications have to connect again.
-                  </small>
+                  <small>{away(restarting, down)}</small>
                 </span>
               </label>
               <Packages key={scope} packages={restarting} label={`Updates that restart ${namesOf(down)}`} waiting={!databases} />
@@ -116,24 +129,48 @@ export default function SystemUpdates({ state, os, busy, onAsk }: SystemUpdatesP
       )}
       {state.failed === "not_supported" ? null : (
         <p className="care-note">
-          {state.automatic ? "The system also installs security updates by itself." : "The system does not install security updates by itself."}
-          {held_back.length > 0
-            ? ` ${held_back.length === 1 ? "One package is held back and stays as it is" : `${held_back.length} packages are held back and stay as they are`}: ${someOf(held_back.map(displayText))}.`
+          {state.automatic
+            ? `The system also installs security updates by itself${redis ? ", but not the one of Redis" : ""}.`
+            : "The system does not install security updates by itself."}
+          {heldPackages.length > 0
+            ? ` ${heldPackages.length === 1 ? "One package is held back and stays as it is" : `${heldPackages.length} packages are held back and stay as they are`}: ${someOf(heldPackages.map(displayText))}.`
             : ""}
         </p>
       )}
+      {note ? (
+        <p className="care-note">
+          {note}{" "}
+          <button type="button" className="link-button" onClick={() => onSelectArticle("updates", headingPlace("If something does not work"))}>
+            What to do
+          </button>
+        </p>
+      ) : null}
     </section>
   );
 }
 
+/** What the box brings with it. A new image of Redis is quicker than packages, and people fear for their keys. */
+function away(restarting: CarePackage[], down: ReturnType<typeof restartedBy>): string {
+  if (restarting.every((item) => item.image)) {
+    return `It is the patch that this Redgres was tested with. ${downWith.redis}`;
+  }
+  return `${down.length === 1 ? "It is" : "They are"} away for up to a minute while the packages are installed. Applications have to connect again.${
+    restarting.some((item) => item.image) ? ` Redis gets the patch that this Redgres was tested with. ${redisLoads}` : ""
+  }`;
+}
+
 /** `leftOut` are those whose updates wait too, and who do not say whether they are for security. */
-function installIntro(chosen: CarePackage[], down: ReturnType<typeof restartedBy>, leftOut: string[]): string {
+function installIntro(chosen: CarePackage[], down: ReturnType<typeof restartedBy>, leftOut: string[], forgets: boolean): string {
   const what = chosen.some((item) => item.from === "") ? "Exactly the versions on this page are installed, with what they need." : "Exactly the versions on this page are installed.";
   const without = leftOut.length === 0 ? "" : ` ${listOf(leftOut)} ${leftOut.length === 1 ? "is" : "are"} not part of it.`;
   if (down.length === 0) {
     return `${what}${without} No database goes down, and applications notice nothing.`;
   }
-  return `${what} ${down.length === 1 ? downWith[down[0]] : `${namesOf(down)} are away for up to a minute. Open connections break, and applications have to connect again.`}`;
+  if (down.length === 1 && !forgets) {
+    return `${what} ${downWith[down[0]]}`;
+  }
+  const after = forgets ? ` ${losesUsers.warning}` : chosen.some((item) => item.image) ? ` ${redisLoads}` : "";
+  return `${what} ${namesOf(down)} ${down.length === 1 ? "is" : "are"} away for up to a minute. Open connections break, and applications have to connect again.${after}`;
 }
 
 /** Each package with the version it has and the one it gets. What differs stands out. */

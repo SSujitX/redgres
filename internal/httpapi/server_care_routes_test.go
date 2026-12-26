@@ -399,7 +399,7 @@ func TestServerCareShowsWhatTheJobWrote(t *testing.T) {
 	f := newCareFixture(t)
 	f.write(f.srv.care.state, `{"at":"2026-12-24T10:00:00Z","plan":"`+carePlan+`","clean":[{"part":"images","bytes":7,"count":1}],"release":{"installed":"1.0.0"}}`)
 	f.write(f.srv.care.run, `{"id":"`+carePlan+`","at":"2026-12-24T09:59:00Z","action":"clean","parts":["images"],"started_at":"2026-12-24T09:59:01Z","ended_at":"2026-12-24T09:59:30+00:00","failed":"no_space","boot_id":"`+thisBoot+`","removed":2,"freed":5}`)
-	want := `{"available":true,"state":{"at":"2026-12-24T10:00:00Z","plan":"` + carePlan + `","packages":[],"package_count":0,"security_count":0,"held_back":[],"automatic":false,"reboot_needed":false,"reboot_for":[],"restart_needed":[],"services":[],` +
+	want := `{"available":true,"state":{"at":"2026-12-24T10:00:00Z","outdated":true,"plan":"` + carePlan + `","packages":[],"package_count":0,"security_count":0,"held_back":[],"automatic":false,"reboot_needed":false,"reboot_for":[],"restart_needed":[],"services":[],` +
 		`"clean":[{"part":"images","bytes":7,"count":1,"items":[]}],"release":{"installed":"1.0.0","newer":false,"notes":[]}},` +
 		`"run":{"id":"` + carePlan + `","action":"clean","running":false,"waiting":false,"step":"","failed":"no_space","started_at":"2026-12-24T09:59:01Z","ended_at":"2026-12-24T09:59:30Z","scope":"","databases":false,"parts":["images"],"service":"","version":"","updated":0,"removed":2,"freed":5,"freed_memory":0,"left_out":null},"request_id":"`
 	if rec := f.call(http.MethodGet, carePath, ""); rec.Code != http.StatusOK || !strings.HasPrefix(rec.Body.String(), want) {
@@ -493,6 +493,64 @@ func TestServerCareSaysHowLongTheMemoryWaits(t *testing.T) {
 	f.write(f.srv.care.run, `{"id":"`+carePlan+`","at":"2026-12-24T09:59:00Z","action":"clean","parts":["images","memory"],"started_at":"2026-12-24T09:59:01Z","ended_at":"2026-12-24T09:59:30Z","boot_id":"`+thisBoot+`","removed":2,"left_out":["memory"]}`)
 	if rec := f.call(http.MethodGet, carePath, ""); !strings.Contains(rec.Body.String(), `"left_out":["memory"]`) {
 		t.Error(rec.Body)
+	}
+}
+
+// Only the job of the release that runs knows the image of Redis that belongs to it.
+func TestServerCareSaysWhoLooked(t *testing.T) {
+	f := newCareFixture(t)
+	old := buildinfo.Version
+	t.Cleanup(func() { buildinfo.Version = old })
+	for _, tc := range []struct {
+		runs, by string
+		outdated bool
+	}{
+		{"dev", "1.0.0", false}, {"1.0.0", "1.0.0", false}, {"1.1.0", "1.0.0", true},
+		{"1.0.0", "", true}, // by a job from before there was this field
+	} {
+		buildinfo.Version = tc.runs
+		f.say(f.srv.care.state, servercare.State{At: time.Now(), By: tc.by, Plan: carePlan, Release: servercare.Release{Installed: "1.0.0"}})
+		body := f.call(http.MethodGet, carePath, "").Body.String()
+		if strings.Contains(body, `"outdated":true`) != tc.outdated || strings.Contains(body, `"by"`) {
+			t.Errorf("%+v: %s", tc, body)
+		}
+	}
+}
+
+// Redis is one of the updates, though it is no package of the system.
+func TestServerCareUpdatesRedis(t *testing.T) {
+	f := newCareFixture(t)
+	f.say(f.srv.care.state, servercare.State{At: time.Now(), By: "1.0.0", Plan: carePlan, PackageCount: 2, SecurityCount: 1, HeldBack: []string{},
+		Packages: []servercare.Package{
+			{Name: servercare.RedisName, From: "8.2.9", To: "8.2.13", Security: true, Restarts: []servercare.Service{servercare.ServiceRedis}, Image: true},
+			{Name: "curl", From: "8.5.0-1", To: "8.5.0-2"},
+		},
+		Release: servercare.Release{Installed: "1.0.0"}})
+	body := f.call(http.MethodGet, carePath, "").Body.String()
+	if want := `"packages":[{"name":"Redis","from":"8.2.9","to":"8.2.13","security":true,"restarts":["redis"],"image":true},{"name":"curl","from":"8.5.0-1","to":"8.5.0-2","security":false}]`; !strings.Contains(body, want) {
+		t.Fatalf("%s\nwant %s", body, want)
+	}
+	// Without an answer of Redis the console has to know that, and only then.
+	if strings.Contains(body, "redis_unknown") {
+		t.Errorf("%s", body)
+	}
+	f.say(f.srv.care.state, servercare.State{At: time.Now(), By: "1.0.0", Plan: carePlan, RedisUnknown: true, Release: servercare.Release{Installed: "1.0.0"}})
+	if body := f.call(http.MethodGet, carePath, "").Body.String(); !strings.Contains(body, `"package_count":0,"security_count":0,"held_back":[],"redis_unknown":true`) {
+		t.Errorf("%s", body)
+	}
+	asked := f.accepted(f.ask("update", `"plan":"`+carePlan+`","scope":"security","databases":true`))
+	for _, failed := range []string{servercare.FailedRedis, servercare.FailedRedisDown, servercare.FailedRedisBusy} {
+		ended := time.Now()
+		f.say(f.srv.care.run, servercare.Run{Request: asked, StartedAt: ended, EndedAt: &ended, BootID: thisBoot, Failed: failed, Updated: 3})
+		if got := f.read().Run; got.Failed != failed || got.Updated != 3 {
+			t.Errorf("%+v", got)
+		}
+	}
+	if _, open, err := f.srv.settleCare(time.Now()); open || err != nil {
+		t.Fatal(open, err)
+	}
+	if got := f.audited(); got[len(got)-1] != `admin server.update [security] failure {"databases":true,"failed":"redis_busy","updated":3}` {
+		t.Errorf("audit = %q", got)
 	}
 }
 

@@ -336,6 +336,28 @@ export const changedState = {
   ],
 };
 
+/** The patch of Redis is the only thing that waits. */
+export const redisState = {
+  ...waitingState,
+  plan: "5".repeat(32),
+  packages: [{ ...pack("Redis", "8.2.9", "8.2.13", true, ["redis"]), image: true }],
+  package_count: 1,
+  security_count: 1,
+  held_back: null,
+  reboot_needed: false,
+  reboot_for: null,
+  restart_needed: null,
+};
+
+/** It waits together with the updates of the system. */
+export const redisAndMoreState = {
+  ...waitingState,
+  plan: "6".repeat(32),
+  packages: [...redisState.packages, ...waitingPackages],
+  package_count: waitingState.package_count + 1,
+  security_count: waitingState.security_count + 1,
+};
+
 /** Nothing waits, nothing to remove. A list without anything is null, as Go writes it. */
 export const quietState = {
   ...waitingState,
@@ -350,6 +372,19 @@ export const quietState = {
   restart_needed: null,
   clean: ["downloads", "packages", "images", "crashes", "memory"].map((part) => ({ part, bytes: 0, count: 0, items: null })),
   release: { installed: "1.4.0", latest: "1.4.0", newer: false, from: "1.3.0", notes: [notes140] },
+};
+
+/** Redis did not answer the last look, or it does not run. */
+export const redisUnknownState = { ...quietState, plan: "8".repeat(32), redis_unknown: true };
+
+/** An installer before 1.3.0 wrote no file for the users of Redis. An update of Docker restarts it as well. */
+export const redisUsersState = {
+  ...quietState,
+  plan: "9".repeat(32),
+  packages: [{ name: "docker-ce", from: "5:29.7.2-1~ubuntu.24.04~noble", to: "5:29.7.3-1~ubuntu.24.04~noble", security: false, restarts: ["redis"] }],
+  package_count: 1,
+  held_back: ["Redis"],
+  redis_users_in_memory: true,
 };
 
 /** The first look at the server failed, so nothing is known. Go writes no time as the year 1. */

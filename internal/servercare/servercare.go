@@ -31,6 +31,10 @@ const (
 	// takes over the console could otherwise keep the databases slow: they read from
 	// the disk until the copies are back in memory.
 	MemoryPause = 10 * time.Minute
+
+	// RedisName is the name of Redis in the lists of packages. No package of apt or dnf
+	// is called this: there it would be redis or redis-server.
+	RedisName = "Redis"
 )
 
 // Action is all the job can do. It takes no command and no package name.
@@ -38,7 +42,7 @@ type Action string
 
 const (
 	Check   Action = "check"   // look for updates and for what can go
-	Update  Action = "update"  // install the updates of the system that the last look found
+	Update  Action = "update"  // install the updates of the system and of Redis that the last look found
 	Clean   Action = "clean"   // remove what the last look found unused
 	Restart Action = "restart" // restart one service
 	Reboot  Action = "reboot"  // restart the server
@@ -85,10 +89,13 @@ const (
 	FailedInvalid     = "invalid_request"
 	FailedBusy        = "packages_busy"   // another program installs packages right now
 	FailedChanged     = "changed"         // not what the owner saw any more; the state is new
-	FailedOffline     = "offline"         // the package servers or GitHub do not answer
+	FailedOffline     = "offline"         // the package servers, Docker Hub or GitHub do not answer
 	FailedNoSpace     = "no_space"        // not enough room on the disk
 	FailedPackages    = "packages_failed" // apt or dnf reported an error
 	FailedService     = "service_failed"  // a service did not come back
+	FailedRedis       = "redis_failed"    // Redis runs with the version from before
+	FailedRedisDown   = "redis_down"      // neither the new version of Redis nor the one from before works
+	FailedRedisBusy   = "redis_busy"      // a backup or a restore needed Redis as it is
 	FailedUpgrade     = "upgrade_failed"  // the release was not installed; the old one runs
 	FailedTooSoon     = "too_soon"        // the server started, or the memory was freed, a moment ago
 	FailedRestore     = "restore_running" // a backup is being brought back right now
@@ -155,6 +162,11 @@ func (r Request) Validate() error {
 // State is what the last look at the server found.
 type State struct {
 	At time.Time `json:"at"`
+	// By is the version of Redgres whose job looked. An upgrade on the page is still the
+	// work of the job from before, and that one does not know the newer image of Redis.
+	By string `json:"by,omitempty"`
+	// Outdated is what the console makes of By: a look would find more.
+	Outdated bool `json:"outdated,omitempty"`
 	// Failed is a Failed constant when the look did not end; the rest is then from
 	// the look before.
 	Failed string `json:"failed,omitempty"`
@@ -166,8 +178,15 @@ type State struct {
 	PackageCount  int       `json:"package_count"`
 	SecurityCount int       `json:"security_count"`
 	// HeldBack are packages that could only be updated by removing others, or that
-	// somebody holds. The job never touches them.
+	// somebody holds. The job never touches them. RedisName is there when the installer
+	// did not make the container of Redis as it is, and with RedisUsers.
 	HeldBack []string `json:"held_back"`
+	// RedisUsers says that Redis keeps its users only in memory, as before release 1.3.0.
+	// Its patch waits until the owner has put them into a file with the installer.
+	RedisUsers bool `json:"redis_users_in_memory,omitempty"`
+	// RedisUnknown says that this server has a Redis of the installer that did not answer
+	// or does not run, so nobody knows whether it needs an update.
+	RedisUnknown bool `json:"redis_unknown,omitempty"`
 	// Automatic says whether the system installs security updates by itself.
 	Automatic bool `json:"automatic"`
 
@@ -192,6 +211,9 @@ type Package struct {
 	Security bool   `json:"security"`
 	// Restarts names the services that go down while this package is installed.
 	Restarts []Service `json:"restarts,omitempty"`
+	// Image tells the container of Redis from the packages: its update is an image, and no
+	// package manager may ever get it.
+	Image bool `json:"image,omitempty"`
 }
 
 // Unused is what one part of a clean-up would remove.
@@ -220,7 +242,7 @@ type Run struct {
 	// end from another start was cut off, except a reboot, which then worked.
 	BootID string `json:"boot_id"`
 
-	Updated int   `json:"updated,omitempty"` // packages installed
+	Updated int   `json:"updated,omitempty"` // packages installed, and Redis
 	Removed int   `json:"removed,omitempty"` // things removed
 	Freed   int64 `json:"freed,omitempty"`   // bytes on the disk
 	// FreedMemory is what a clean-up of the memory gave back, in bytes.
@@ -234,6 +256,7 @@ const (
 	StepLooking     = "looking" // refreshing the lists
 	StepDownloading = "downloading"
 	StepInstalling  = "installing"
+	StepBackup      = "backup" // waiting for a backup, which needs the Redis that is to be replaced
 	StepRemoving    = "removing"
 	StepRestarting  = "restarting"
 	StepChecking    = "checking" // whether everything answers again

@@ -28,6 +28,7 @@ const (
 	// redgres_lock_releases in deploy/lib/release.sh. Missing until the first one.
 	releaseLock = "/run/redgres-release/lock"
 	restoreUnit = "redgres-restore.service"
+	backupUnit  = "redgres-backup.service"
 	// restoreJournal is there for as long as a restore has something to finish or to
 	// take back, see internal/backupops.
 	restoreJournal = backupwork.PrivateDir + "/journal.json"
@@ -101,8 +102,8 @@ func (j *Job) redis(ctx context.Context) (here, running bool) {
 	if !j.dockerRuns(ctx) {
 		return false, false
 	}
-	text, err := j.ask(ctx, docker, "container", "inspect", "--format", "{{.State.Running}} {{.State.Restarting}}", redisContainer)
-	return err == nil, strings.TrimSpace(text) == "true false"
+	text, err := j.ask(ctx, docker, "container", "inspect", "--format", "{{.State.Status}}", redisContainer)
+	return err == nil, strings.TrimSpace(text) == "running"
 }
 
 // services lists what this server has.
