@@ -3139,6 +3139,34 @@ else
   fail "bootstrap resolve TTY prompt (rc=${prompt_ip_rc})"
 fi
 
+# The help says that --non-interactive asks nothing.
+unasked_ip_rc=0
+set +e
+(
+  set -e
+  s2_lib_src
+  redgres_bootstrap_allow_from() { return 1; }
+  redgres_resolve_bootstrap_allow_from() { printf 'asked\n' >>"${tmpdir}/address-asked"; }
+  for flag in non_interactive assume_yes REDGRES_INSTALL_RESUME; do
+    REDGRES_BOOTSTRAP_ALLOW_FROM='' REDGRES_BOOTSTRAP_SOURCE_RESOLVED='' REDGRES_BOOTSTRAP_NOBODY=''
+    non_interactive=0 assume_yes=0 REDGRES_INSTALL_RESUME=0
+    printf -v "${flag}" 1
+    redgres_remember_bootstrap_source
+    [[ -z "${REDGRES_BOOTSTRAP_ALLOW_FROM}" && "${REDGRES_BOOTSTRAP_NOBODY}" == 127.0.0.1 ]]
+  done
+  [[ ! -e "${tmpdir}/address-asked" ]]
+  REDGRES_BOOTSTRAP_SOURCE_RESOLVED='' REDGRES_INSTALL_RESUME=0
+  redgres_remember_bootstrap_source
+  [[ -s "${tmpdir}/address-asked" ]]
+) >/dev/null 2>&1
+unasked_ip_rc=$?
+set -e
+if [[ "${unasked_ip_rc}" -eq 0 ]]; then
+  pass 'the address is not asked for with --non-interactive or --yes, nor when an installation goes on'
+else
+  fail "the address is asked for although nothing may be asked (rc=${unasked_ip_rc})"
+fi
+
 closed_ip_rc=0
 set +e
 (

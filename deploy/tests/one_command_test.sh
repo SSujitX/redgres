@@ -340,7 +340,7 @@ terminal_tests() {
   python3 - <<'PY'
 import concurrent.futures, os, re, signal, subprocess, sys, time
 sys.path.insert(0, os.environ["repo"] + "/deploy/tests")
-from terminal import CTRL_C, DOWN, ENTER, UP, Terminal
+from terminal import CTRL_C, CTRL_D, DOWN, ENTER, UP, Terminal
 
 work = os.environ["work"]
 failed = 0
@@ -456,6 +456,16 @@ def _():
     t.type("203.0.113.50" + ENTER)
     is_(t.finish(), 0)
     assert "[203.0.113.50]" in t.text(), t.text()
+
+@test("which does not wait when nobody can answer")
+def _():
+    # The terminal of a cloud's first start: its input ends at once, while something is done.
+    root = server("ended-address")
+    t = Terminal(["bash", "-c", 'eval "$(sed \\$d "$R/install.sh")"; echo working; sleep 1; echo "[$(redgres_prompt_bootstrap_allow_ip)]"'], env={"R": root})
+    t.wait("working")
+    t.type(CTRL_D)
+    is_(t.finish(10), 0)
+    assert "[]" in t.text() and "browse with" not in t.text(), t.text()
 
 @test("many releases: six at most")
 def _():

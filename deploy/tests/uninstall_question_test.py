@@ -9,7 +9,7 @@ import sys
 import time
 
 sys.path.insert(0, sys.argv[2])
-from terminal import CTRL_C, DOWN, ENTER, ESCAPE, UP, Terminal  # noqa: E402
+from terminal import CTRL_C, CTRL_D, DOWN, ENTER, ESCAPE, UP, Terminal  # noqa: E402
 
 servers, screens = sys.argv[1], sys.argv[3] if len(sys.argv) > 3 else None
 failures = 0
@@ -119,6 +119,12 @@ time.sleep(0.5)
 check("nor in a plain terminal", untouched(root), screen)
 screen.type(ENTER)
 check("which then takes the answer", screen.finish() == 1 and untouched(root), screen)
+
+root, screen = run("early", TERM="dumb", rows=70, cols=300)
+screen.wait("Remove Redgres")
+time.sleep(0.3)
+screen.type(CTRL_D)
+check("and does not wait when nobody can answer", screen.finish(30) == 1 and untouched(root), screen)
 
 for case, keys in (("interrupt-list", ""), ("interrupt-name", UP + ENTER)):
     root, screen = run(case)

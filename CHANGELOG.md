@@ -38,10 +38,12 @@ New servers get PostgreSQL 19 and Redis 8.12, unless you choose older ones. A se
 
 - Typing a version at a question of the installer now chooses that version, and only Enter answers. Before, the first digit chose a row at once: 17 gave PostgreSQL 18.
 - What you type while the installer or the uninstaller still works answers no question any more. Before, pressing Enter a few times answered all of them before you saw them.
+- `./deploy/install.sh --non-interactive` asks nothing any more, as its help says. Before, it asked for the address of your computer when it could not tell it. Now the first page opens through SSH only then.
 - An installation that was stopped, and then got a newer Redgres with `--app-only`, goes on with the newer one. Before, the older one replaced it.
 - The commands in "Restore by hand" read the name of the database from its file, and delete after an error only what they made themselves. Every copy now has the date and time in its name, and there are commands to list the copies, to look into one, and to put it back.
 - A backup file from a server with a newer PostgreSQL is refused before anything begins when you restore one database from it. Before, the restore began, and then it gave a wrong reason or could leave out a function.
 - When a backup comes from a newer Redis than the server has, the page **Backup and restore** says so and shows how to move to a new server. Before, it sent you to **Updates and clean-up**, which does not help.
+- With the high contrast of Windows, a chosen button in a row of buttons shows that it has the focus of the keyboard.
 
 ### Security
 

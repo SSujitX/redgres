@@ -66,11 +66,14 @@ ui_open() {
 }
 
 # What was typed while nothing was asked is no answer to the next question.
-# ARGS: [DESCRIPTOR], for a question without ui_open.
+# ARGS: [DESCRIPTOR], for a question without ui_open. That one fails when the input has ended,
+# which shows as an empty byte, once: who takes it and reads on waits for ever.
 ui_forget() {
   local from="${1:-${UI_IN:-}}" key
   [[ -n "${from}" && -t "${from}" ]] || return 0
-  while IFS= read -rsn1 -t 0.01 key <&"${from}"; do :; done
+  while IFS= read -rsn1 -d '' -t 0.01 key <&"${from}"; do
+    [[ -n "${key}" || $# -eq 0 ]] || return 1
+  done
 }
 
 # Behind `curl … | sudo` this script is a background job of its terminal, and a job

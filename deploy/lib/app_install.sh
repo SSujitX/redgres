@@ -401,8 +401,13 @@ redgres_prompt_say() {
 redgres_prompt_bootstrap_allow_ip() {
   local input="${REDGRES_BOOTSTRAP_ALLOW_TTY:-/dev/tty}" answer i
   [[ -r "${input}" ]] || return 1
-  # What was typed before is no answer to this.
-  { [[ ! -t 0 ]] || while IFS= read -rsn1 -t 0.01 answer; do :; done; } <"${input}"
+  # What was typed before is no answer to this. Without a person the input has ended, which
+  # shows as an empty byte, once: who takes it and reads on waits for ever.
+  if [[ -t 0 ]]; then
+    while IFS= read -rsn1 -d '' -t 0.01 answer; do
+      [[ -n "${answer}" ]] || return 1
+    done
+  fi <"${input}"
   for i in 1 2 3; do
     redgres_prompt_say 'The first page of the console opens on port 8989 for one address only.'
     redgres_prompt_say 'Leave it empty, and it opens through SSH only.'
@@ -450,7 +455,7 @@ redgres_remember_bootstrap_source() {
     from='' requested=''
   elif from="$(redgres_bootstrap_allow_from)"; then
     :
-  elif [[ "${assume_yes:-0}" -eq 1 || "${REDGRES_INSTALL_RESUME:-0}" -eq 1 ]]; then
+  elif [[ "${assume_yes:-0}" -eq 1 || "${non_interactive:-0}" -eq 1 || "${REDGRES_INSTALL_RESUME:-0}" -eq 1 ]]; then
     from=''
   elif [[ "${UI_OPEN:-0}" -eq 1 ]] && from="$(redgres_ask_address)"; then
     REDGRES_ASKED=1
