@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -103,9 +104,46 @@ func TestCreateOwnerFindsTheStateOfTheInstalledService(t *testing.T) {
 
 	// Without an installed service it is the state of the development checkout.
 	t.Setenv("REDGRES_SQLITE_PATH", "")
-	installedSettings = filepath.Join(t.TempDir(), "none")
+	notInstalled(t)
 	if path, err := ownerState(); err != nil || path != config.DefaultSQLitePath {
 		t.Errorf("the state is %q, %v", path, err)
+	}
+}
+
+// notInstalled is a machine without the service.
+func notInstalled(t *testing.T) {
+	t.Helper()
+	settings, state := installedSettings, installedState
+	none := filepath.Join(t.TempDir(), "none")
+	installedSettings, installedState = none, none
+	t.Cleanup(func() { installedSettings, installedState = settings, state })
+}
+
+func TestCreateOwnerSaysWhatItReplaced(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "redgres.db")
+	hash, err := auth.Hash("a long enough password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []struct {
+		replace  string
+		replaced bool
+		err      error
+	}{
+		{"create", false, nil},
+		{"create", true, auth.ErrOwnerExists},
+		{"replace", true, nil},
+	} {
+		_, replaced, err := writeOwner(path, "admin", hash, want.replace == storeOwnerReplace)
+		if !errors.Is(err, want.err) || replaced != want.replaced {
+			t.Errorf("%+v: %v, %v", want, replaced, err)
+		}
+	}
+	for _, c := range []struct{ mode, want string }{{storeOwnerReplace, "replaced admin\n"}, {"create", "exists\n"}} {
+		var out strings.Builder
+		if err := storeOwnerFromInput(path, "", c.mode == storeOwnerReplace, strings.NewReader(hash), &out); err != nil || out.String() != c.want {
+			t.Errorf("%s: %q, %v", c.mode, out.String(), err)
+		}
 	}
 }
 
@@ -139,11 +177,18 @@ func TestCreateOwnerReadsNoDotEnvOnAServer(t *testing.T) {
 		}
 	}
 
+	// Only the settings are lost.
+	notInstalled(t)
+	installedState = ".env"
+	if path, err := ownerState(); err != nil || path != "/var/lib/redgres/redgres.db" {
+		t.Errorf("the state is %q, %v", path, err)
+	}
+
 	// Without an installed service it is a development checkout.
 	if err := os.WriteFile(".env", []byte(own), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	installedSettings = filepath.Join(t.TempDir(), "none")
+	notInstalled(t)
 	notSet()
 	if err := createOwner([]string{"--generate"}); err != nil {
 		t.Fatal(err)

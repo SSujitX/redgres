@@ -91,7 +91,7 @@ func createOwner(args []string) error {
 	if err != nil {
 		return err
 	}
-	stored, err := storeOwner(context.Background(), *sqlitePath, *username, hash, *replace)
+	stored, replaced, err := storeOwner(context.Background(), *sqlitePath, *username, hash, *replace)
 	if errors.Is(err, auth.ErrOwnerExists) {
 		return fmt.Errorf("%w and was not changed. To give it a new password, add --replace", err)
 	} else if err != nil {
@@ -107,8 +107,10 @@ func createOwner(args []string) error {
 		}
 	}
 	fmt.Fprintf(os.Stderr, "The user name is %q.\n", stored)
-	if *replace {
+	if replaced {
 		fmt.Fprintln(os.Stderr, "Every session has ended, and every API key is deleted.")
+	} else if *replace {
+		fmt.Fprintf(os.Stderr, "There was no account in %s before. This is a new one.\n", *sqlitePath)
 	}
 	return terminalFollows(*sqlitePath, password)
 }
@@ -130,10 +132,19 @@ func ownerState() (string, error) {
 	return path, nil
 }
 
-// serviceInstalled also says yes to somebody who may not look into the folder.
+// installedState is where the service keeps its state unless the settings say otherwise.
+// Tests replace it.
+var installedState = config.ProductionStateDirectory + "/redgres.db"
+
+// serviceInstalled also says yes when only the settings are lost, and to somebody who may
+// not look into the folder.
 func serviceInstalled() bool {
-	_, err := os.Stat(installedSettings)
-	return !errors.Is(err, os.ErrNotExist)
+	for _, path := range []string{installedSettings, installedState} {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			return true
+		}
+	}
+	return false
 }
 
 // terminalFollows keeps the password of the terminal the same as the owner

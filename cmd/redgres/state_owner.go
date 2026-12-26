@@ -27,8 +27,9 @@ const (
 	storeOwnerCommand = "store"
 	storeOwnerReplace = "replace"
 
-	ownerStored = "stored"
-	ownerExists = "exists"
+	ownerStored   = "stored"
+	ownerReplaced = "replaced"
+	ownerExists   = "exists"
 
 	maxOwnerHash = 1 << 10
 )
@@ -81,14 +82,14 @@ func installedOwnerHash(ctx context.Context, path string) (string, error) {
 // folder of the database, root must not open it: SQLite opens its journal files by
 // path, and the content is the service's too. The service gets the hash, which it
 // can read there anyway, and never the password.
-func storeOwner(ctx context.Context, path, username, hash string, replace bool) (string, error) {
-	path, err := filepath.Abs(path)
+func storeOwner(ctx context.Context, path, username, hash string, replace bool) (name string, replaced bool, err error) {
+	path, err = filepath.Abs(path)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	controlled, err := serviceControls(path)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	if !controlled {
 		return writeOwner(path, username, hash, replace)
@@ -99,20 +100,20 @@ func storeOwner(ctx context.Context, path, username, hash string, replace bool) 
 	}
 	out, err := runAsService(ctx, strings.NewReader(hash), "create-owner", storeOwnerCommand, path, username, mode)
 	if err != nil {
-		return "", serviceStateError("the owner was not stored", path, err)
+		return "", false, serviceStateError("the owner was not stored", path, err)
 	}
 	result, name, _ := strings.Cut(strings.TrimSpace(string(out)), " ")
 	switch result {
-	case ownerStored:
+	case ownerStored, ownerReplaced:
 		// It is shown on the terminal of root.
 		if err := auth.ValidateUsername(name); err != nil {
-			return "", err
+			return "", false, err
 		}
-		return name, nil
+		return name, result == ownerReplaced, nil
 	case ownerExists:
-		return "", auth.ErrOwnerExists
+		return "", false, auth.ErrOwnerExists
 	}
-	return "", fmt.Errorf("the owner was not stored in %s", path)
+	return "", false, fmt.Errorf("the owner was not stored in %s", path)
 }
 
 // serviceStateError says how to give the service its state back.
@@ -128,8 +129,11 @@ func storeOwnerFromInput(path, username string, replace bool, in io.Reader, out 
 	if len(hash) == 0 {
 		return errors.New("no password hash was given")
 	}
-	name, err := writeOwner(path, username, string(hash), replace)
+	name, replaced, err := writeOwner(path, username, string(hash), replace)
 	result := ownerStored + " " + name
+	if replaced {
+		result = ownerReplaced + " " + name
+	}
 	if errors.Is(err, auth.ErrOwnerExists) {
 		result = ownerExists
 	} else if err != nil {
@@ -139,16 +143,18 @@ func storeOwnerFromInput(path, username string, replace bool, in io.Reader, out 
 	return err
 }
 
-// writeOwner returns the user name that the owner has now.
-func writeOwner(path, username, hash string, replace bool) (string, error) {
+// writeOwner returns the user name that the owner has now, and whether there was one before.
+func writeOwner(path, username, hash string, replace bool) (string, bool, error) {
 	db, err := database.Open(path)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	defer db.Close()
 	if err := database.Migrate(db, migrations.FS); err != nil {
-		return "", err
+		return "", false, err
 	}
+	_, err = auth.GetOwner(db)
+	replaced := err == nil
 	owner, err := auth.StoreOwner(db, username, hash, replace)
-	return owner.Username, err
+	return owner.Username, replaced, err
 }
