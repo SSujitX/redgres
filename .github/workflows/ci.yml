@@ -35,6 +35,12 @@ jobs:
       - run: go build ./cmd/redgres
 
   race:
+    # The tests of the routes take as long as all the others together.
+    name: race (${{ matrix.part }})
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [routes, others]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -43,7 +49,10 @@ jobs:
           go-version-file: go.mod
           check-latest: false
           cache: true
-      - run: go test -race ./...
+      - if: matrix.part == 'routes'
+        run: go test -race ./internal/httpapi
+      - if: matrix.part == 'others'
+        run: go list ./... | grep -vx '.*/internal/httpapi' | xargs go test -race
 
   cross-compile:
     runs-on: ubuntu-latest
