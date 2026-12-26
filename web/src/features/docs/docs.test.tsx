@@ -329,6 +329,28 @@ describe("All commands", () => {
   });
 });
 
+describe("Restore by hand", () => {
+  // Whoever has only the guide on GitHub must not get older commands than the console shows.
+  it.each([
+    "restore-name",
+    "restore-move-aside",
+    "restore-database",
+    "restore-role",
+    "restore-copies",
+    "restore-put-back",
+    "restore-look",
+    "restore-delete-old",
+  ])("%s is the same in the guide", async (id) => {
+    const files = await vi.importActual<{ readFileSync(path: string, encoding: "utf8"): string }>("node:fs");
+    const guide = files.readFileSync("../docs/BACKUP_RECOVERY.md", "utf8").replaceAll("\r", "");
+    const text = lookupCommand(id, "debian")!
+      .text.replace("DB=DATABASE", "DB=shop")
+      .replace("$SET/FILE", "$$SET/postgres-0003.dump")
+      .replace("PROJECT_USER", "app_shop");
+    expect(guide).toContain(text);
+  });
+});
+
 describe("CommandLine", () => {
   it("copies exactly what is typed, with every line", async () => {
     const lines = command("logs-debug-on");

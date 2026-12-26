@@ -429,6 +429,8 @@ export const docArticles: readonly DocArticle[] = [
       "Before you begin",
       "Choose the backup",
       "Restore one database",
+      "Go back to what you had",
+      "Delete what was put aside",
       "A database with TimescaleDB",
       "Restore Redis",
       "Restore the records of the console",

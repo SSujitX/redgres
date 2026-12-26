@@ -831,8 +831,18 @@ const debianCommands: readonly ServerCommand[] = [
     id: "restore-name",
     group: "by-hand",
     title: "Name the database and its file",
-    text: "DB=DATABASE\nDUMP=$SET/FILE\nsql() { runuser -u postgres -- \"$PG/psql\" -X -v ON_ERROR_STOP=1 \"$@\"; }\nthere() { sql -At -v name=\"$1\" <<<\"SELECT count(*) FROM pg_database WHERE datname = :'name'::name\"; }\ncd /",
-    note: "DATABASE is the name of the database. FILE is its file from the list before, such as postgres-0003.dump.",
+    text: `DB=DATABASE
+DUMP=$SET/FILE
+sql() { runuser -u postgres -- "$PG/psql" -X -v ON_ERROR_STOP=1 "$@"; }
+reopen() {
+  sql -qAt -v db="$DB" <<'SQL' && echo "Nothing was changed."
+SELECT format('ALTER DATABASE %I ALLOW_CONNECTIONS true', datname) FROM pg_database
+WHERE datname = :'db'::name AND NOT datallowconn \\gexec
+SQL
+  false
+}
+cd /`,
+    note: "DATABASE is the name of the database, in quotes when it has a space. FILE is its file from the list before, such as postgres-0003.dump. The commands that follow need all of this in the same shell.",
   },
   {
     id: "restore-extensions",
@@ -852,31 +862,41 @@ const debianCommands: readonly ServerCommand[] = [
     id: "restore-move-aside",
     group: "by-hand",
     title: "Put the damaged database aside",
-    text: `case "$(there "$DB") $(there "\${DB}_before_restore")" in
-"0 "*) echo "$DB is not there, so nothing has to be put aside." ;;
-"1 1") echo "\${DB}_before_restore is there already. Nothing was changed."; false ;;
-"1 0") sql -v db="$DB" <<'SQL'
+    text: `sql -qAt -v db="$DB" <<'SQL' || reopen
+SELECT pg_advisory_lock(8989) \\gset
+SELECT count(*) = 1 AS here,
+  substr((repeat('x', 23) || :'db')::name::text, 24) || to_char(now(), '"_before_"YYYYMMDD_HH24MISS') AS aside
+FROM pg_database WHERE datname = :'db'::name \\gset
+\\if :here
 ALTER DATABASE :"db" ALLOW_CONNECTIONS false;
-SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = :'db';
-SELECT :'db' || '_before_restore' AS old \\gset
-ALTER DATABASE :"db" RENAME TO :"old";
-SQL
-;;
-*) false ;;
-esac`,
+SELECT count(pg_terminate_backend(pid)) AS ended FROM pg_stat_activity WHERE datname = :'db'::name \\gset
+ALTER DATABASE :"db" RENAME TO :"aside";
+\\echo :db is now called :aside
+\\else
+\\echo :db is not there, so nothing has to be put aside.
+\\endif
+SQL`,
     effect: "stops",
-    note: "Ends all connections to this database and renames it to DATABASE_before_restore.",
+    note: "Ends all connections to this database, closes it and gives it a name with the date and time, such as shop_before_20261226_143205. A long name is shortened. If that does not work, the database stays as it was.",
   },
   {
     id: "restore-database",
     group: "by-hand",
     title: "Restore the database",
-    text: `case "$(there "$DB")" in
-0) runuser -u postgres -- "$PG/pg_restore" --create --exit-on-error --dbname=template1 <"$DUMP" || {
-  sql -q -v db="$DB" <<<'SET client_min_messages = warning; DROP DATABASE IF EXISTS :"db";'
-  echo "Nothing was restored."; false
+    text: `KNOWN=$(sql -At <<<'SELECT array_agg(oid) FROM pg_database')
+HERE=$(sql -At -v db="$DB" <<<"SELECT count(*) FROM pg_database WHERE datname = :'db'::name")
+case "$KNOWN $HERE" in
+"{"*"} 0") runuser -u postgres -- "$PG/pg_restore" --create --exit-on-error --dbname=template1 <"$DUMP" || {
+  sql -qAt -v db="$DB" -v known="$KNOWN" <<'SQL' && echo "Nothing was restored." ||
+SET client_min_messages = warning;
+SELECT pg_advisory_lock(8989) \\gset
+SELECT format('DROP DATABASE %I WITH (FORCE)', datname) FROM pg_database
+WHERE datname = :'db'::name AND oid <> ALL (:'known') \\gexec
+SQL
+    echo "$DB is only half restored. Put it aside, then restore again."
+  false
 } ;;
-1) echo "$DB is still there. Put it aside first. Nothing was changed."; false ;;
+"{"*"} 1") echo "$DB is still there. Put it aside first. Nothing was changed."; false ;;
 *) false ;;
 esac`,
     effect: "changes",
@@ -899,34 +919,85 @@ esac`,
     note: "The same for a file that you opened on the page Backups, because such a file does not hold the list that the command before reads. PROJECT_USER is the missing role. It has no password until you choose Rotate on the database.",
   },
   {
+    id: "restore-copies",
+    group: "by-hand",
+    title: "List what was put aside",
+    text: `sql <<'SQL'
+SELECT datname AS name, pg_size_pretty(pg_database_size(oid)) AS size, NOT datallowconn AS closed
+FROM pg_database WHERE datname LIKE '%\\_before\\_%' ORDER BY datname;
+SQL`,
+    note: "The date and time in a name say when it was put aside. The page Backups gives its copies such names, too.",
+  },
+  {
     id: "restore-put-back",
     group: "by-hand",
     title: "Put the database from before back",
-    text: `case "$(there "\${DB}_before_restore") $(there "$DB") $(there "\${DB}_from_backup")" in
-"1 0 "*) ;;
-"1 1 0") sql -v db="$DB" <<'SQL'
+    text: `OLD=NAME
+sql -qAt -v db="$DB" -v old="$OLD" <<'SQL' || reopen
+SELECT pg_advisory_lock(8989) \\gset
+SELECT count(*) = 1 AS found FROM pg_database
+WHERE datname = :'old'::name AND datname LIKE '%\\_before\\_%' \\gset
+SELECT count(*) = 1 AS here,
+  substr((repeat('x', 23) || :'db')::name::text, 24) || to_char(now(), '"_before_"YYYYMMDD_HH24MISS') AS aside
+FROM pg_database WHERE datname = :'db'::name \\gset
+\\if :found
+ALTER DATABASE :"old" ALLOW_CONNECTIONS false;
+\\if :here
 ALTER DATABASE :"db" ALLOW_CONNECTIONS false;
-SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = :'db';
-SELECT :'db' || '_from_backup' AS restored \\gset
-ALTER DATABASE :"db" RENAME TO :"restored";
-SQL
-;;
-*) echo "Nothing was changed. It needs \${DB}_before_restore, and there must be no \${DB}_from_backup."; false ;;
-esac && sql -v db="$DB" <<'SQL'
-SELECT :'db' || '_before_restore' AS old \\gset
+\\endif
+SELECT count(pg_terminate_backend(pid)) AS ended FROM pg_stat_activity
+WHERE datname IN (:'db'::name, :'old'::name) \\gset
+BEGIN;
+\\if :here
+ALTER DATABASE :"db" RENAME TO :"aside";
+\\endif
 ALTER DATABASE :"old" RENAME TO :"db";
 ALTER DATABASE :"db" ALLOW_CONNECTIONS true;
+COMMIT;
+\\echo :old is called :db again.
+\\if :here
+\\echo What had this name until now is called :aside
+\\endif
+\\else
+\\echo :old is not in the list, so nothing was changed.
+\\endif
 SQL`,
     effect: "stops",
-    note: "Gives DATABASE_before_restore its name back and lets applications in again. If something was restored, it stays as DATABASE_from_backup. Nothing is deleted.",
+    note: "NAME is the one from the list, in quotes when it has a space. It gets the name DATABASE again, and applications can use it. What has that name now is put aside. Nothing is deleted.",
+  },
+  {
+    id: "restore-look",
+    group: "by-hand",
+    title: "Look into a copy",
+    text: `COPY=NAME
+look() { PGOPTIONS="$PGOPTIONS -c default_transaction_read_only=on" sql -d "$COPY"; }
+case "$(sql -At -v db="$COPY" <<<"SELECT datallowconn FROM pg_database WHERE datname = :'db'::name")" in
+f)
+  sql -q -v db="$COPY" <<<'ALTER DATABASE :"db" ALLOW_CONNECTIONS true'
+  look
+  sql -q -v db="$COPY" <<<'ALTER DATABASE :"db" ALLOW_CONNECTIONS false' ;;
+t) look ;;
+*) echo "There is no database $COPY."; false ;;
+esac`,
+    note: "NAME is the one from the list. It opens the copy and starts psql in it, where nothing can be changed. Leave with \\q.",
   },
   {
     id: "restore-delete-old",
     group: "by-hand",
-    title: "Delete the copy",
-    text: "COPY=${DB}_before_restore\nsql -v db=\"$COPY\" <<<'DROP DATABASE :\"db\";'",
+    title: "Delete a copy",
+    text: `COPY=NAME
+sql -qAt -v db="$COPY" <<'SQL'
+SELECT count(*) = 1 AS found FROM pg_database
+WHERE datname = :'db'::name AND datname LIKE '%\\_before\\_%' \\gset
+\\if :found
+DROP DATABASE :"db";
+\\echo :db is deleted.
+\\else
+\\echo :db is not in the list, so nothing was deleted.
+\\endif
+SQL`,
     effect: "changes",
-    note: "Deletes the damaged database that was put aside, for good. Look at the restored data first.",
+    note: "NAME is the one from the list. Deletes it for good, and nothing that is not in the list.",
   },
   {
     id: "restore-redis-prepare",

@@ -224,60 +224,129 @@ This keeps the damaged database under another name until you are satisfied. Repl
 DB=shop
 DUMP=$SET/postgres-0003.dump
 sql() { runuser -u postgres -- "$PG/psql" -X -v ON_ERROR_STOP=1 "$@"; }
-there() { sql -At -v name="$1" <<<"SELECT count(*) FROM pg_database WHERE datname = :'name'::name"; }
-cd /
-
-case "$(there "$DB") $(there "${DB}_before_restore")" in
-"0 "*) echo "$DB is not there, so nothing has to be put aside." ;;
-"1 1") echo "${DB}_before_restore is there already. Nothing was changed."; false ;;
-"1 0") sql -v db="$DB" <<'SQL'
-ALTER DATABASE :"db" ALLOW_CONNECTIONS false;
-SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = :'db';
-SELECT :'db' || '_before_restore' AS old \gset
-ALTER DATABASE :"db" RENAME TO :"old";
+reopen() {
+  sql -qAt -v db="$DB" <<'SQL' && echo "Nothing was changed."
+SELECT format('ALTER DATABASE %I ALLOW_CONNECTIONS true', datname) FROM pg_database
+WHERE datname = :'db'::name AND NOT datallowconn \gexec
 SQL
-;;
-*) false ;;
-esac
+  false
+}
+cd /
+```
 
-case "$(there "$DB")" in
-0) runuser -u postgres -- "$PG/pg_restore" --create --exit-on-error --dbname=template1 <"$DUMP" || {
-  sql -q -v db="$DB" <<<'SET client_min_messages = warning; DROP DATABASE IF EXISTS :"db";'
-  echo "Nothing was restored."; false
+Put it aside, and restore:
+
+```bash
+sql -qAt -v db="$DB" <<'SQL' || reopen
+SELECT pg_advisory_lock(8989) \gset
+SELECT count(*) = 1 AS here,
+  substr((repeat('x', 23) || :'db')::name::text, 24) || to_char(now(), '"_before_"YYYYMMDD_HH24MISS') AS aside
+FROM pg_database WHERE datname = :'db'::name \gset
+\if :here
+ALTER DATABASE :"db" ALLOW_CONNECTIONS false;
+SELECT count(pg_terminate_backend(pid)) AS ended FROM pg_stat_activity WHERE datname = :'db'::name \gset
+ALTER DATABASE :"db" RENAME TO :"aside";
+\echo :db is now called :aside
+\else
+\echo :db is not there, so nothing has to be put aside.
+\endif
+SQL
+
+KNOWN=$(sql -At <<<'SELECT array_agg(oid) FROM pg_database')
+HERE=$(sql -At -v db="$DB" <<<"SELECT count(*) FROM pg_database WHERE datname = :'db'::name")
+case "$KNOWN $HERE" in
+"{"*"} 0") runuser -u postgres -- "$PG/pg_restore" --create --exit-on-error --dbname=template1 <"$DUMP" || {
+  sql -qAt -v db="$DB" -v known="$KNOWN" <<'SQL' && echo "Nothing was restored." ||
+SET client_min_messages = warning;
+SELECT pg_advisory_lock(8989) \gset
+SELECT format('DROP DATABASE %I WITH (FORCE)', datname) FROM pg_database
+WHERE datname = :'db'::name AND oid <> ALL (:'known') \gexec
+SQL
+    echo "$DB is only half restored. Put it aside, then restore again."
+  false
 } ;;
-1) echo "$DB is still there. Put it aside first. Nothing was changed."; false ;;
+"{"*"} 1") echo "$DB is still there. Put it aside first. Nothing was changed."; false ;;
 *) false ;;
 esac
 ```
 
-After an error it deletes what it had begun, and nothing else. If a copy from an earlier restore is there already, or the database itself, it says so and changes nothing. If `pg_restore` reports that a role does not exist, the role was deleted too. Restore that role from the globals, and run the restore again:
+The damaged database gets a name with the date and time, such as `shop_before_20261226_143205`, and is closed for everybody. After an error the restore deletes what it had begun, by its OID and under the same lock as the commands below: a shell that lost its connection and still restores can never delete the database that has the name by then. If the database is there already, it says so and changes nothing. If `pg_restore` reports that a role does not exist, the role was deleted too. Restore that role from the globals, and run the restore again:
 
 ```bash
 ROLE=app_shop
 grep -E "^((CREATE|ALTER) ROLE $ROLE[ ;]|GRANT ($ROLE TO |[^ ]+ TO $ROLE[ ;]))" "$SET/postgres-globals.sql" | sql -q
 ```
 
-This brings back what was there before. What was restored stays as `shop_from_backup`:
+This lists what was put aside, and gives one of them the name of the database again. What has that name until then is put aside in the same way, so nothing is deleted:
 
 ```bash
-case "$(there "${DB}_before_restore") $(there "$DB") $(there "${DB}_from_backup")" in
-"1 0 "*) ;;
-"1 1 0") sql -v db="$DB" <<'SQL'
-ALTER DATABASE :"db" ALLOW_CONNECTIONS false;
-SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = :'db';
-SELECT :'db' || '_from_backup' AS restored \gset
-ALTER DATABASE :"db" RENAME TO :"restored";
+sql <<'SQL'
+SELECT datname AS name, pg_size_pretty(pg_database_size(oid)) AS size, NOT datallowconn AS closed
+FROM pg_database WHERE datname LIKE '%\_before\_%' ORDER BY datname;
 SQL
-;;
-*) echo "Nothing was changed. It needs ${DB}_before_restore, and there must be no ${DB}_from_backup."; false ;;
-esac && sql -v db="$DB" <<'SQL'
-SELECT :'db' || '_before_restore' AS old \gset
+
+OLD=NAME
+sql -qAt -v db="$DB" -v old="$OLD" <<'SQL' || reopen
+SELECT pg_advisory_lock(8989) \gset
+SELECT count(*) = 1 AS found FROM pg_database
+WHERE datname = :'old'::name AND datname LIKE '%\_before\_%' \gset
+SELECT count(*) = 1 AS here,
+  substr((repeat('x', 23) || :'db')::name::text, 24) || to_char(now(), '"_before_"YYYYMMDD_HH24MISS') AS aside
+FROM pg_database WHERE datname = :'db'::name \gset
+\if :found
+ALTER DATABASE :"old" ALLOW_CONNECTIONS false;
+\if :here
+ALTER DATABASE :"db" ALLOW_CONNECTIONS false;
+\endif
+SELECT count(pg_terminate_backend(pid)) AS ended FROM pg_stat_activity
+WHERE datname IN (:'db'::name, :'old'::name) \gset
+BEGIN;
+\if :here
+ALTER DATABASE :"db" RENAME TO :"aside";
+\endif
 ALTER DATABASE :"old" RENAME TO :"db";
 ALTER DATABASE :"db" ALLOW_CONNECTIONS true;
+COMMIT;
+\echo :old is called :db again.
+\if :here
+\echo What had this name until now is called :aside
+\endif
+\else
+\echo :old is not in the list, so nothing was changed.
+\endif
 SQL
 ```
 
-Check the data, then remove the old copy: `sql -v db="${DB}_before_restore" <<<'DROP DATABASE :"db";'`. If the project was deleted through Redgres, its stored password is gone from the vault as well: rotate the password of the project role in Redgres to create a new one.
+After a restore that was cut off, the new database is only half restored. In a new shell, run the commands of 8.1 and the first block of 8.2 again. Then use these two commands, or put the half one aside as well and restore again.
+
+Check the data, then remove the old copy. The first command opens a copy so that you can look into it, and closes it again after `\q`. The second one deletes it, and nothing that is not in the list:
+
+```bash
+COPY=NAME
+look() { PGOPTIONS="$PGOPTIONS -c default_transaction_read_only=on" sql -d "$COPY"; }
+case "$(sql -At -v db="$COPY" <<<"SELECT datallowconn FROM pg_database WHERE datname = :'db'::name")" in
+f)
+  sql -q -v db="$COPY" <<<'ALTER DATABASE :"db" ALLOW_CONNECTIONS true'
+  look
+  sql -q -v db="$COPY" <<<'ALTER DATABASE :"db" ALLOW_CONNECTIONS false' ;;
+t) look ;;
+*) echo "There is no database $COPY."; false ;;
+esac
+
+COPY=NAME
+sql -qAt -v db="$COPY" <<'SQL'
+SELECT count(*) = 1 AS found FROM pg_database
+WHERE datname = :'db'::name AND datname LIKE '%\_before\_%' \gset
+\if :found
+DROP DATABASE :"db";
+\echo :db is deleted.
+\else
+\echo :db is not in the list, so nothing was deleted.
+\endif
+SQL
+```
+
+If the project was deleted through Redgres, its stored password is gone from the vault as well: rotate the password of the project role in Redgres to create a new one.
 
 ### 8.3 Restore the whole PostgreSQL cluster on a new host
 
