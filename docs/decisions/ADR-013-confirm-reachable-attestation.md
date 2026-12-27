@@ -23,6 +23,10 @@ Reviewers asked whether v1 should add a server-side reachability check before cl
 - A future slice may add an **optional** probe (loopback tunnel health, cloudflared metrics, or Access-aware check) behind explicit config; that is out of scope for OPS-009 Complete.
 - Security reviewers must treat confirm-reachable as irreversible operator action, not as automated health validation.
 
+## 2026-12-28: a question once a day
+
+The console now asks its own public name, once a day and when **Domain & Network** opens ([ADR-003](ADR-003-network-boundaries.md#2026-12-28-the-domain-is-looked-after)). That is not the probe of this decision: it closes nothing and opens nothing. It only warns when Redgres itself answers a stranger there, which is certain: the answer carries the number of the request in its header and its text. What this ADR says against a probe before closing still holds, and the proof for that stays the owner's sign-in or word.
+
 ## Related
 
 - [API.md](../API.md) — `POST /api/v1/domain/confirm-reachable`
