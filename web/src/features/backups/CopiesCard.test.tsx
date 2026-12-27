@@ -128,6 +128,7 @@ it("follows a copy to its end, and sees the one that comes after a backup", asyn
   body.copies = copiesToStorage;
   await settle(2_000);
   expect(within(card()).queryByRole("progressbar")).toBeNull();
+  await settle(1_000); // it looks once more when something has ended
   const before = asked;
   await settle(60_000);
   expect(asked).toBe(before);
