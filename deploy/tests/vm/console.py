@@ -3,7 +3,7 @@
 
 usage: console.py account | seed | data | redis present|missing | url direct|pooled | open ADDRESS SOURCE | close | terminal |
                   extensions | extended [restore] | packages | backup | restores | schedule | download FILE | logs |
-                  updates | memory | reboot | rebooted | hide
+                  updates | memory | activity on|off | reboot | rebooted | hide
 
 Prints one line "ok ..." or "not ok ..." for each check. The logs of the workflow are public,
 so an answer of the API is never printed: only its status and the code of its error.
@@ -491,6 +491,7 @@ def extensions():
         if ok("turn on PostGIS, and the project uses it", r["failed"] == "" and out == "157", (r["failed"], out)):
             save({**saved(), "maps": {**saved()["maps"], "postgis": True}})
 
+    activity("off")
     before = started()
     r = turn("on", "pg_stat_statements", DB)
     ok("one that PostgreSQL has not loaded yet is not turned on", r["failed"] == "not_loaded", r["failed"])
@@ -502,11 +503,46 @@ def extensions():
     r = turn("on", "pg_stat_statements", DB)
     out = shop("select count(*) > 0 from pg_stat_statements")
     ok("and the project reads its numbers", r["failed"] == "" and out == "t", (r["failed"], out))
+    activity("on")
 
     out = run(["runuser", "-u", "postgres", "--", "psql", "-XAtq", "-d", MAPS, "-c", "create extension pageinspect"])
     page = listed()
     others = next((d["others"] for d in page["databases"] if d["name"] == MAPS), None)
     ok("one that the administrator added by hand is shown, and not offered", out == "" and others == ["pageinspect"], (out, others))
+
+
+def activity(counters):
+    """The page Activity, with a query of the project that takes long and one of an administrator."""
+    if call("GET", "/postgres/activity")[0] == 404:
+        note("this release has no page Activity")
+        return
+    slow = "select pg_sleep(60), 'canary-of-the-website'"
+    theirs = subprocess.Popen(["sh", "-c", 'exec psql -w -XAtq "$TARGET" -c "$SQL"'], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+                              env={**os.environ, "TARGET": saved()["urls"]["direct"], "SQL": slow, "PGCONNECT_TIMEOUT": "10"})
+    root = subprocess.Popen(["runuser", "-u", "postgres", "--", "psql", "-XAtq", "-d", "postgres", "-c", slow], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(3)
+    status, page, _ = call("GET", "/postgres/activity")
+    sessions = {s["user"]: s for s in page.get("sessions", []) if "pg_sleep" in s["query"]}
+    mine, admin = sessions.get(ROLE, {}), sessions.get("postgres", {})
+    ok("the page Activity sees the sessions of all roles", status == 200 and page["sees_all"] and page["connections"]["used"] > 1 and mine.get("may_end") is True,
+       (status, page.get("sees_all"), list(sessions)))
+    ok("the text in quotes of a query stays in PostgreSQL", "canary" not in json.dumps(page) and mine.get("query") == "select pg_sleep(60), '\u2026'", mine.get("query"))
+    status, data, _ = call("POST", "/postgres/activity/end", {"id": admin.get("id", "")})
+    ok("a connection of an administrator is not ended", admin.get("who") == "administrator" and status == 403, why(status, data))
+    status, data, _ = call("POST", "/postgres/activity/cancel", {"id": mine.get("id", "")})
+    said = theirs.communicate(timeout=20)[1] if status == 200 else ""
+    ok("a query of the project is canceled", status == 200 and data["stopped"] and "cancel" in said, why(status, data))
+    status, data, _ = call("POST", "/postgres/activity/cancel", {"id": mine.get("id", "")})
+    ok("and not a second time", status == 409, why(status, data))
+    for left in (theirs, root):
+        left.kill()
+        left.wait()
+    run(["runuser", "-u", "postgres", "--", "psql", "-XAtq", "-d", "postgres", "-c",
+         "select pg_cancel_backend(pid) from pg_stat_activity where usename = 'postgres' and query like '%canary-of-the-website%' and pid <> pg_backend_pid()"])
+    status, page, _ = call("GET", "/postgres/activity/queries")
+    ok("the slowest queries are " + counters, status == 200 and page["state"] == counters, (status, page.get("state")))
+    status, page, _ = call("GET", "/postgres/activity/tables")
+    ok("the largest tables have the one of the project", status == 200 and page["unknown"] == [] and any(t["database"] == DB and t["name"] == "items" for t in page["tables"]), status)
 
 
 def extended(restore=""):
@@ -681,6 +717,8 @@ elif command == "download":
     download(rest[0])
 elif command == "extended":
     extended(*rest)
+elif command == "activity":
+    activity(*rest)
 else:
     {"seed": seed, "data": data, "terminal": terminal, "extensions": extensions, "packages": packages, "backup": backup, "restores": restores,
      "schedule": schedule, "logs": logs, "updates": updates, "memory": memory, "reboot": reboot, "rebooted": rebooted}[command]()

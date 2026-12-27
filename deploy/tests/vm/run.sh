@@ -189,6 +189,7 @@ rehearse() {
   restart || return 1
   step 'update' ./vm/inside.sh update "${versions[1]}" || true
   step 'the data after the update' ./vm/console.py data || true
+  step 'the page Activity after the update' ./vm/console.py activity on || true
   step 'rollback' ./vm/inside.sh rollback "${versions[0]}" || true
   step 'after the rollback' ./vm/inside.sh host || true
   step 'the data after the rollback' ./vm/console.py data || true
