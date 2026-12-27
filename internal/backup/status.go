@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/SSujitX/redgres/internal/securefile"
@@ -141,8 +142,13 @@ func LoadStatus(catalogDir string, now time.Time) (Status, error) {
 		code := FailureInterrupted
 		run.Outcome, run.FailureCode = OutcomeFailed, &code
 	}
-	if b := status.LastBackup; b != nil && b.FailedDatabases == nil { // written by an older release
-		b.FailedDatabases = []FailedDatabase{}
+	if b := status.LastBackup; b != nil {
+		if b.FailedDatabases == nil { // written by an older release
+			b.FailedDatabases = []FailedDatabase{}
+		}
+		// A newer release can know more words.
+		b.Without = slices.DeleteFunc(b.Without, func(g Gap) bool { return !g.IsWithout() })
+		b.Untested = slices.DeleteFunc(b.Untested, func(g Gap) bool { return !g.IsUntested() })
 	}
 	return status, nil
 }

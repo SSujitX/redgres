@@ -489,8 +489,8 @@ func spareOf(t *testing.T, r *runner) (ids []string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, one := range plan.spare {
-		ids = append(ids, one.id)
+	for _, one := range plan.Spare {
+		ids = append(ids, one.ID)
 	}
 	return ids
 }

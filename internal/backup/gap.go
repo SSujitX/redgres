@@ -37,6 +37,19 @@ func (g Gap) IsWithout() bool {
 	return (g.Part == PartRedis || g.Part == PartRecords) && g.Name == "" && failureCodes[g.Reason]
 }
 
+// Why says why a part was not saved, to stand behind its name and a colon.
+func (g Gap) Why() string {
+	switch {
+	case g.Reason == FailureDiskFull:
+		return "there was not enough room"
+	case g.Part == PartRecords:
+		return "they could not be read"
+	case g.Reason == FailureRedisUnavailable:
+		return "it did not run or did not answer"
+	}
+	return "it could not be saved"
+}
+
 // IsUntested reports whether g can say what a restore test left out.
 func (g Gap) IsUntested() bool {
 	switch g.Part {

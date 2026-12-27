@@ -5,6 +5,8 @@ import (
 	"io"
 	"slices"
 	"time"
+
+	"github.com/SSujitX/redgres/internal/backup"
 )
 
 // A restore of everything brings a downloaded file back on an empty server
@@ -126,6 +128,10 @@ type Plan struct {
 	OldOwner     string `json:"old_owner,omitempty"`
 	PresentOwner string `json:"present_owner,omitempty"`
 
+	// Without names the parts that the old server could not save, as in Inventory. They do
+	// not come back, and the rest does.
+	Without []backup.Gap `json:"without,omitempty"`
+
 	// NeedBytes and FreeBytes are on the disk, and with FailedMemory in Redis.
 	NeedBytes int64 `json:"need_bytes"`
 	FreeBytes int64 `json:"free_bytes"`
@@ -162,8 +168,10 @@ type PlannedDatabase struct {
 	// root is asked about each name. Without a yes in Order.Extensions the database does
 	// not come back. One that the console offers is made without a question (ADR-028).
 	Approve []string `json:"approve,omitempty"`
-	// Untested says that its dump did not pass the restore test on the old server.
+	// Untested says that its dump did not pass the restore test on the old server, and
+	// Untried that there was no room for one.
 	Untested bool `json:"untested,omitempty"`
+	Untried  bool `json:"untried,omitempty"`
 }
 
 // Why a restore of everything is refused before the first change, beside the codes

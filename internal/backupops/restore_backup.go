@@ -184,6 +184,19 @@ func (c *chosen) dumpOf(database string) (chosenFile, *backupwork.Database, erro
 	return chosenFile{}, nil, failedf(backupwork.FailedNotAllowed, "%q was not made with Redgres", database)
 }
 
+// lacks reports whether the backup says itself that a part is not in it (ADR-034). A file
+// that is only gone is damage.
+func (c *chosen) lacks(part string) bool {
+	return c.inventory != nil && slices.ContainsFunc(c.inventory.Without, func(g backup.Gap) bool { return g.IsWithout() && g.Part == part })
+}
+
+// untried reports whether there was no room for the restore test of a database.
+func (c *chosen) untried(database string) bool {
+	return c.inventory != nil && slices.ContainsFunc(c.inventory.Untested, func(g backup.Gap) bool {
+		return g.IsUntested() && g.Part == backup.PartDatabase && g.Name == database
+	})
+}
+
 func (c *chosen) redisDump() (chosenFile, error) {
 	i := slices.IndexFunc(c.files, func(f chosenFile) bool { return f.redis })
 	if i < 0 {

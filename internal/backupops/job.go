@@ -117,7 +117,7 @@ func (j *backupJob) backUp(ctx context.Context, by backupwork.By, id string, rem
 	boot, _ := hoststats.Boot()
 	p := &progress{path: j.runFile, logf: j.logf, run: backupwork.BackupRun{
 		ID: id, By: by, StartedAt: time.Now().UTC(), Seconds: last.Seconds, PauseUntil: last.PauseUntil, DailyAt: last.DailyAt,
-		TestedAt: last.TestedAt, WantBytes: last.WantBytes, BootID: boot,
+		TestedAt: last.TestedAt, LeastBytes: last.LeastBytes, WantBytes: last.WantBytes, BootID: boot,
 	}}
 	r.by, r.progress = by, p
 	if by == backupwork.ByOwner {
@@ -168,7 +168,7 @@ func (j *backupJob) backUp(ctx context.Context, by backupwork.By, id string, rem
 		p.run.NeedBytes, p.run.FreeBytes = r.room(err)
 	}
 	if r.want > 0 {
-		p.run.WantBytes = r.want
+		p.run.LeastBytes, p.run.WantBytes = r.need, r.want
 	}
 	if r.tested {
 		p.run.TestedAt = p.run.StartedAt

@@ -1,7 +1,6 @@
 package backupops
 
 import (
-	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -16,7 +15,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/SSujitX/redgres/internal/backup"
@@ -638,53 +636,16 @@ func (r contextReader) Read(p []byte) (int, error) {
 	return r.r.Read(p)
 }
 
-// retention says which placed sets stay (ADR-025, point 6, and ADR-034). These do:
-//
-// Every set of the last two days. The two newest of all, and one for each of the last keep
-// days that have any: the newest that the timer made, or without one the newest that the
-// owner made. So one by hand never takes the place of the one of the night. A day without a
-// backup does not count: a server that was off, or a timer that runs once a week, must not
-// lose what it has.
-//
-// The published set, the newest set with a successful restore test, the newest with Redis
-// and the newest with the records of Redgres. For each database the newest set with a
-// verified dump of it: a database can fail for longer than all of that. When it has none,
-// the newest dump of any kind counts. For a database that does not exist any more this ends
-// when it is gone for backupwork.DeletedLife. since says from when each of names is missing.
-//
-// Sets dated in the future, written while the clock was wrong, count as older than all
-// others, or they would hold their place for good.
-//
-// Without a new set nobody knows which databases exist, so all count as if they did.
-type retention struct {
-	old []string // these go
-	// spare are the sets that stay only because they are of the last two days, the oldest
-	// first. They go when there is no room for a new one.
-	spare []spareSet
-	// lastGood is when each database of the new set was last in a verified one.
-	lastGood map[string]time.Time
-}
-
-type spareSet struct {
-	id    string
-	bytes int64
-}
-
-func (c *catalog) retention(keep int, set *backupSet, since func(names []string) map[string]time.Time, now time.Time) (retention, error) {
+// retention asks backupwork.Retain about the placed sets. The published one stays, and so
+// does set, the new one. since says from when each of the databases is missing that set does
+// not know any more. Without a new set nobody knows which exist, so all count as if they did.
+func (c *catalog) retention(keep int, set *backupSet, since func(names []string) map[string]time.Time, now time.Time) (backupwork.Retention, error) {
 	entries, err := fs.ReadDir(c.sets.FS(), ".")
 	if err != nil {
-		return retention{}, err
+		return backupwork.Retention{}, err
 	}
-	completed, bytes := map[string]time.Time{}, map[string]int64{}
-	newest := func(kept, id string) string {
-		if kept == "" || completed[id].After(completed[kept]) {
-			return id
-		}
-		return kept
-	}
-	var verified string
-	parts := map[string]string{}                             // kind of artifact to set
-	good, dumped := map[string]string{}, map[string]string{} // database to set
+	var sets []backupwork.StoredSet
+	missing := map[string]bool{}
 	for _, entry := range entries {
 		id := entry.Name()
 		if !setName.MatchString(id) || !entry.IsDir() {
@@ -694,87 +655,37 @@ func (c *catalog) retention(keep int, set *backupSet, since func(names []string)
 		if err != nil || manifest.BackupSetID != id {
 			continue // not provably a set this command wrote, or deleted meanwhile
 		}
-		completed[id] = manifest.CompletedAt
-		if manifest.CompletedAt.After(now) {
-			completed[id] = manifest.CompletedAt.AddDate(-10000, 0, 0) // keeps their order
-		}
-		tested := manifest.Restore.Outcome == backup.RestoreOutcomeSucceeded
-		if tested {
-			verified = newest(verified, id)
-		}
+		one := backupwork.StoredSet{ID: id, At: manifest.CompletedAt, By: c.madeBy(id), Tested: manifest.Restore.Outcome == backup.RestoreOutcomeSucceeded}
 		for _, artifact := range manifest.Artifacts {
-			bytes[id] += artifact.SizeBytes
+			one.Bytes += artifact.SizeBytes
 			switch artifact.Kind {
 			case backup.ArtifactKindPostgresDatabase:
-				if tested {
-					good[artifact.Name] = newest(good[artifact.Name], id)
-				}
+				one.Verified = append(one.Verified, artifact.Name)
 				fallthrough
 			case backup.ArtifactKindPostgresUnverified:
-				dumped[artifact.Name] = newest(dumped[artifact.Name], id)
-			case backup.ArtifactKindRedisRDB, backup.ArtifactKindRedgresSQLite:
-				parts[artifact.Kind] = newest(parts[artifact.Kind], id)
+				one.Dumped = append(one.Dumped, artifact.Name)
+				missing[artifact.Name] = true
+			case backup.ArtifactKindRedisRDB:
+				one.Redis = true
+			case backup.ArtifactKindRedgresSQLite:
+				one.Records = true
 			}
 		}
+		sets = append(sets, one)
 	}
-
-	ids := slices.SortedFunc(maps.Keys(completed), func(a, b string) int {
-		return cmp.Or(completed[b].Compare(completed[a]), strings.Compare(a, b))
-	})
-	kept := map[string]bool{verified: true}
+	var always []string
 	if current, err := backup.LoadCurrent(c.dir); err == nil {
-		kept[current.BackupSetID] = true
+		always = append(always, current.BackupSetID)
 	}
-	for _, id := range parts {
-		kept[id] = true
-	}
-	ofDay, byTimer := map[string]string{}, map[string]bool{}
-	for i, id := range ids {
-		kept[id] = kept[id] || i < 2
-		day := completed[id].Local().Format(time.DateOnly)
-		first := ofDay[day]
-		if first == "" && len(ofDay) >= keep {
-			continue
-		}
-		if first == "" || !byTimer[day] && c.madeBy(id) != backupwork.ByOwner {
-			ofDay[day] = id
-			byTimer[day] = c.madeBy(id) != backupwork.ByOwner
-		}
-	}
-	for _, id := range ofDay {
-		kept[id] = true
-	}
-	plan := retention{lastGood: map[string]time.Time{}}
 	var gone map[string]time.Time
 	if set != nil {
-		kept[set.id] = true
-		missing := maps.Clone(dumped)
+		always = append(always, set.id)
 		for _, name := range set.databases() {
 			delete(missing, name)
-			if at := completed[good[name]]; at.After(time.Time{}) { // else there is none, or its date is wrong
-				plan.lastGood[name] = at
-			}
 		}
 		gone = since(slices.Collect(maps.Keys(missing)))
 	}
-	for name, id := range dumped {
-		if good[name] != "" {
-			id = good[name]
-		}
-		if at, deleted := gone[name]; !deleted || now.Sub(at) < backupwork.DeletedLife {
-			kept[id] = true
-		}
-	}
-	for _, id := range slices.Backward(ids) {
-		switch {
-		case kept[id]:
-		case now.Sub(completed[id]) < backupwork.RecentLife:
-			plan.spare = append(plan.spare, spareSet{id, bytes[id]})
-		default:
-			plan.old = append(plan.old, id)
-		}
-	}
-	return plan, nil
+	return backupwork.Retain(sets, keep, now, gone, always...), nil
 }
 
 // madeBy says who asked for a set. One without an inventory was made before 1.4, when
@@ -788,14 +699,15 @@ func (c *catalog) madeBy(id string) backupwork.By {
 	return backupwork.MadeBy(file)
 }
 
-// prune removes what the rule of retention does not keep.
+// prune removes what the rule does not keep. It also returns when each database of the new
+// set was last in a verified one.
 func (c *catalog) prune(ctx context.Context, keep int, set *backupSet, since func(names []string) map[string]time.Time) (removed []string, lastGood map[string]time.Time, err error) {
-	plan, err := c.retention(keep, set, since, time.Now())
+	rule, err := c.retention(keep, set, since, time.Now())
 	if err != nil {
 		return nil, nil, err
 	}
-	removed, err = removeDirs(ctx, c.sets, nil, plan.old)
-	return removed, plan.lastGood, err
+	removed, err = removeDirs(ctx, c.sets, nil, rule.Old)
+	return removed, rule.Good, err
 }
 
 // databases names every database this run knows of, with a dump or without.

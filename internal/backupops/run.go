@@ -425,36 +425,21 @@ func (r *runner) makeRoom(ctx context.Context, catalog *catalog, need space, scr
 		r.want += need.scratch
 	}
 	if free < r.want {
-		plan, err := catalog.retention(r.keep(), nil, nil, time.Now())
+		rule, err := catalog.retention(r.keep(), nil, nil, time.Now())
 		if err != nil {
 			r.logf("old backups cannot be looked at: %v", err)
 		}
-		spare := plan.spare
 		if r.remove != nil {
-			spare = slices.DeleteFunc(spare, func(set spareSet) bool { return !r.remove(set.id) })
+			rule.Spare = slices.DeleteFunc(rule.Spare, func(set backupwork.StoredSet) bool { return !r.remove(set.ID) })
 		}
-		most := free
-		for _, set := range spare {
-			most += set.bytes
-		}
-		goal := r.want
-		if most < goal {
-			goal = r.need
-		}
-		for _, set := range spare {
-			if most < goal || free >= goal {
-				break
-			}
-			removed, err := removeDirs(ctx, catalog.sets, nil, []string{set.id})
-			if err != nil {
+		for _, set := range backupwork.ForRoom(rule.Spare, free, r.need, r.want) {
+			if _, err := removeDirs(ctx, catalog.sets, nil, []string{set.ID}); err != nil {
 				return failure(backup.FailureRetention, err)
 			}
-			if len(removed) > 0 {
-				r.logf("removed the backup %s of the last two days to make room", set.id)
-			}
-			if free, _, err = r.free(r.catalogDir); err != nil {
-				return failure(backup.FailureStorage, err)
-			}
+			r.logf("the backup %s of the last two days makes room for the new one", set.ID)
+		}
+		if free, _, err = r.free(r.catalogDir); err != nil {
+			return failure(backup.FailureStorage, err)
 		}
 	}
 	if free < r.need {

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/SSujitX/redgres/internal/backup"
 	"github.com/SSujitX/redgres/internal/backupwork"
 	"github.com/SSujitX/redgres/internal/secrets"
 )
@@ -190,6 +191,31 @@ func TestTheOldServerHasDatabasesThatTheFileHasNot(t *testing.T) {
 	want := []backupwork.Outcome{{Name: "wiki", Failed: backupwork.FailedMissing}, {Name: "legacy", Failed: backupwork.FailedOutside}}
 	if got := c.unsaved(); !slices.Equal(got, want) {
 		t.Errorf("%+v", got)
+	}
+}
+
+// A part that the old server could not save does not end the restore. One that only is gone
+// does.
+func TestAPartThatTheBackupLacks(t *testing.T) {
+	c := &chosen{inventory: &backupwork.Inventory{
+		Without:  []backup.Gap{{Part: backup.PartRedis, Reason: backup.FailureRedisUnavailable}, {Part: backup.PartRecords, Reason: "made up"}},
+		Untested: []backup.Gap{{Part: backup.PartDatabase, Name: "shop", Reason: backup.UntestedNoRoom}, {Part: backup.PartDatabase, Name: "wiki", Reason: "made up"}}}}
+	if !c.lacks(backup.PartRedis) || c.lacks(backup.PartRecords) || (&chosen{}).lacks(backup.PartRedis) {
+		t.Error("what it lacks")
+	}
+	if !c.untried("shop") || c.untried("wiki") || c.untried("other") {
+		t.Error("what nobody tried")
+	}
+	if err := c.complete(); err == nil {
+		t.Error("the records are gone, and nothing says why")
+	}
+	c.inventory.Without[1].Reason = backup.FailureDiskFull
+	if err := c.complete(); err != nil {
+		t.Error(err)
+	}
+	j := &restoreJob{log: slog.New(slog.DiscardHandler)}
+	if err := j.bringRedis(t.Context(), &everything{}, c); err != nil || !slices.Equal(j.run.Parts, []backupwork.Outcome{{Name: string(backupwork.StepRedis), Failed: backupwork.FailedMissing}}) {
+		t.Errorf("%v, %+v", err, j.run.Parts)
 	}
 }
 

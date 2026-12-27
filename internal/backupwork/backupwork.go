@@ -301,10 +301,12 @@ type BackupRun struct {
 	// TestedAt is when the last run began whose restore test came to a result. With several
 	// backups a day only one of them is tested.
 	TestedAt time.Time `json:"tested_at,omitzero"`
-	// WantBytes is what the last run wanted to be free on the disk of the backups, with the
-	// room for its restore test when that uses the same disk.
-	WantBytes int64  `json:"want_bytes,omitempty"`
-	BootID    string `json:"boot_id"`
+	// LeastBytes is what the last run needed to be free on the disk of the backups before it
+	// began, and WantBytes the same with the room for its restore test, when that uses the
+	// same disk. The next one needs about as much.
+	LeastBytes int64  `json:"least_bytes,omitempty"`
+	WantBytes  int64  `json:"want_bytes,omitempty"`
+	BootID     string `json:"boot_id"`
 }
 
 // RestoreRun is the last action of the restore job or the one under way.
@@ -337,8 +339,9 @@ type RestoreRun struct {
 	// Databases says how each came back, for WhatEverything.
 	Databases []Outcome `json:"databases,omitempty"`
 	// Parts names what else of the old server did not come along, for WhatEverything:
-	// StepRecords is its audit log, and StepAccount the account of the console. Detail is
-	// the name of the account that is here in its place.
+	// StepRecords is its audit log, StepAccount the account of the console, and StepRedis
+	// the data and the users of Redis, when they are not in the backup. Detail is the name of
+	// the account that is here in its place.
 	Parts  []Outcome `json:"parts,omitempty"`
 	BootID string    `json:"boot_id"`
 }
