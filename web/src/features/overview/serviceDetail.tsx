@@ -141,19 +141,14 @@ export function redisDetail(payload: RedisStatusPayload): ServiceDetail {
   return { ...detail, warning: warnings.filter(Boolean).join(" ") || undefined };
 }
 
-/** What happens next to a Redis that is nearly full, or null. */
+/** What a Redis does next that is nearly full, or null. One that refuses to store more needs the owner, so that is a finding. */
 function fullRedis(metrics: RedisStatusPayload["metrics"]): string | null {
-  if (!metrics || metrics.max_memory_bytes <= 0 || metrics.used_memory_bytes < metrics.max_memory_bytes * 0.9) {
+  const policy = metrics?.max_memory_policy;
+  if (!metrics || !policy || policy === "noeviction" || metrics.max_memory_bytes <= 0 || metrics.used_memory_bytes < metrics.max_memory_bytes * 0.9) {
     return null;
   }
   const percent = Math.min(100, Math.floor((metrics.used_memory_bytes / metrics.max_memory_bytes) * 100));
-  const next =
-    metrics.max_memory_policy === "noeviction"
-      ? "When it is full, it refuses to store more."
-      : metrics.max_memory_policy
-        ? "When it is full, it deletes keys to make room."
-        : "";
-  return `Redis is ${percent}% full. ${next}`.trim();
+  return `Redis is ${percent}% full. When it is full, it deletes keys to make room.`;
 }
 
 /** An answer that is not complete is no answer: a missing number is never a zero. */

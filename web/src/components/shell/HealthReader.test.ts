@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { apiRequest } from "../../api/client";
 import * as leaveGuard from "../leaveGuard";
-import { HealthReader } from "./HealthReader";
+import { HealthReader, toLookAt } from "./HealthReader";
 
-const server = { redis: "ok" as "ok" | "unavailable", away: "" as "" | "refused" | "tunnel" | "silent", failing: false };
+const server = { redis: "ok" as "ok" | "unavailable", findings: [] as object[], away: "" as "" | "refused" | "tunnel" | "silent", failing: false };
 let asked: string[] = [];
 let reader: HealthReader;
 
@@ -32,6 +32,7 @@ function answer(url: string, init?: RequestInit): Response | Promise<Response> {
       redis,
       { id: "tool_links", state: "not_configured" },
     ],
+    findings: server.findings,
     request_id: "a".repeat(32),
   });
 }
@@ -46,7 +47,7 @@ function show(visible: boolean) {
 
 beforeEach(() => {
   vi.useFakeTimers();
-  Object.assign(server, { redis: "ok", away: "", failing: false });
+  Object.assign(server, { redis: "ok", findings: [], away: "", failing: false });
   asked = [];
   vi.stubGlobal(
     "fetch",
@@ -178,4 +179,26 @@ it("lets the answer to the owner come first, and stops with the console", async 
   reader.stop();
   await seconds(3600);
   expect(asked).toHaveLength(2);
+});
+
+it("is green only when nothing needs a look, and then asks once a minute whether that is over", async () => {
+  const finding = { level: "look", since: "2026-12-28T09:00:00Z", params: {} };
+  server.findings = [
+    { ...finding, id: "backup" },
+    { ...finding, id: "new_address", level: "note" },
+  ];
+  reader.look();
+  await seconds(0);
+  expect(state()).toBe("degraded");
+  expect(toLookAt(reader.snapshot().findings)).toBe(1);
+
+  const before = asked.length;
+  await seconds(59);
+  expect(asked).toHaveLength(before);
+  // What only happened is no fault, so the mark is green beside it.
+  server.findings = [{ ...finding, id: "new_address", level: "note" }];
+  await seconds(2);
+  expect(asked).toHaveLength(before + 1);
+  expect(state()).toBe("healthy");
+  expect(reader.snapshot().findings).toHaveLength(1);
 });

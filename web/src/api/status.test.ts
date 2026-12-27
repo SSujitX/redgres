@@ -23,6 +23,23 @@ describe("isStatusPayload", () => {
     expect(isStatusPayload(validPayload())).toBe(true);
   });
 
+  it("knows a tool that cannot be asked, and one that does not answer", () => {
+    for (const tool of [{ state: "set_up" }, { state: "unavailable", reason: "unreachable" }]) {
+      const components = [...validComponents().slice(0, 4), { id: "tool_links", ...tool }];
+      expect(isStatusPayload({ ...validPayload(), components })).toBe(true);
+    }
+  });
+
+  it("takes findings, also one that this version of the page does not know", () => {
+    const finding = { id: "something_new", level: "look", since: "2026-12-28T12:00:00Z", params: {} };
+    expect(isStatusPayload({ ...validPayload(), findings: [] })).toBe(true);
+    expect(isStatusPayload({ ...validPayload(), findings: [finding] })).toBe(true);
+    for (const wrong of [{ level: "loud" }, { since: "yesterday" }, { params: null }, { id: 7 }]) {
+      expect(isStatusPayload({ ...validPayload(), findings: [{ ...finding, ...wrong }] })).toBe(false);
+    }
+    expect(isStatusPayload({ ...validPayload(), findings: null })).toBe(false);
+  });
+
   it.each([
     ["empty component list", { ...validPayload(), components: [] }],
     ["missing component", { ...validPayload(), components: validComponents().slice(0, 4) }],
@@ -31,7 +48,6 @@ describe("isStatusPayload", () => {
     ["unknown state", { ...validPayload(), components: validComponents().map((item, index) => (index === 0 ? { id: "redgres_state", state: "mystery" } : item)) }],
     ["redgres not configured", { ...validPayload(), components: validComponents().map((item, index) => (index === 0 ? { id: "redgres_state", state: "not_configured" } : item)) }],
     ["PgBouncer not implemented", { ...validPayload(), components: validComponents().map((item, index) => (index === 2 ? { id: "pgbouncer", state: "not_implemented" } : item)) }],
-    ["tool links unavailable", { ...validPayload(), components: validComponents().map((item, index) => (index === 4 ? { id: "tool_links", state: "unavailable", reason: "unreachable" } : item)) }],
     [
       "missing unavailable reason",
       { ...validPayload(), components: validComponents().map((item, index) => (index === 1 ? { id: "postgres_direct", state: "unavailable" } : item)) },

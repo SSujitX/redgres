@@ -7250,8 +7250,8 @@ describe("App session and login", () => {
       return unknownApi(url);
     });
     render(<App />);
-    const aggregate = await screen.findByLabelText("Health: Degraded. Open Overview");
-    expect(aggregate).toHaveTextContent("Degraded");
+    const aggregate = await screen.findByLabelText("Health: Needs a look. Open Overview");
+    expect(aggregate).toHaveTextContent("Needs a look");
     expect(aggregate).toHaveClass("aggregate-health-degraded");
     expect(aggregate).not.toHaveTextContent(/host|dsn|url/i);
   });
@@ -7398,7 +7398,7 @@ describe("App session and login", () => {
     expect(screen.queryByLabelText(/^Redgres state:/)).not.toBeInTheDocument();
     release();
     expect(await screen.findByLabelText("Redgres state: Reachable")).toBeInTheDocument();
-    expect(screen.getByLabelText("Health: Degraded. Open Overview")).toBeInTheDocument();
+    expect(screen.getByLabelText("Health: Needs a look. Open Overview")).toBeInTheDocument();
     expect(screen.queryByText("Loading component status.")).not.toBeInTheDocument();
   });
 

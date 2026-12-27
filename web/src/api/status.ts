@@ -2,12 +2,36 @@ import { apiRequest, errorMessage, type ApiErrorBody } from "./client";
 
 export type StatusComponent = {
   id: "redgres_state" | "postgres_direct" | "pgbouncer" | "redis" | "tool_links";
-  state: "ok" | "unavailable" | "not_configured";
+  /** `set_up` is about tools that this server cannot ask, so nobody knows whether they answer. */
+  state: "ok" | "unavailable" | "not_configured" | "set_up";
   reason?: string;
+};
+
+/** One thing that needs the owner. A field of `params` that says nothing is not there. */
+export type Finding = {
+  id: string;
+  /** `note` is something that happened and is no fault. */
+  level: "serious" | "look" | "note";
+  since: string;
+  params: {
+    percent?: number;
+    bytes?: number;
+    holds?: string[];
+    used?: number;
+    most?: number;
+    count?: number;
+    security?: number;
+    reason?: string;
+    address?: string;
+    at?: string;
+    ways?: string[];
+  };
 };
 
 export type StatusPayload = {
   components: StatusComponent[];
+  /** The most important first. A server before 1.6.0 says nothing about them. */
+  findings?: Finding[];
   request_id: string;
 };
 
@@ -22,10 +46,10 @@ const componentStates = {
   postgres_direct: new Set(["ok", "unavailable", "not_configured"]),
   pgbouncer: new Set(["ok", "unavailable", "not_configured"]),
   redis: new Set(["ok", "unavailable", "not_configured"]),
-  tool_links: new Set(["ok", "not_configured"]),
+  tool_links: new Set(["ok", "unavailable", "not_configured", "set_up"]),
 } as const;
 const componentKeys = new Set(["id", "state", "reason"]);
-const payloadKeys = new Set(["components", "request_id"]);
+const payloadKeys = new Set(["components", "findings", "request_id"]);
 const requestIDPattern = /^[0-9a-f]{32}$/;
 
 function isStatusComponents(value: unknown): value is StatusComponent[] {
@@ -52,6 +76,25 @@ function isStatusComponents(value: unknown): value is StatusComponent[] {
   });
 }
 
+const levels = new Set(["serious", "look", "note"]);
+
+/** One that this version of the page does not know is no reason to say nothing about the rest. */
+function isFindings(value: unknown): value is Finding[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (finding) =>
+        finding !== null &&
+        typeof finding === "object" &&
+        typeof finding.id === "string" &&
+        levels.has(finding.level) &&
+        !Number.isNaN(Date.parse(finding.since)) &&
+        finding.params !== null &&
+        typeof finding.params === "object",
+    )
+  );
+}
+
 export function isStatusPayload(value: unknown): value is StatusPayload {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     return false;
@@ -63,7 +106,8 @@ export function isStatusPayload(value: unknown): value is StatusPayload {
   return (
     typeof record.request_id === "string" &&
     requestIDPattern.test(record.request_id) &&
-    isStatusComponents(record.components)
+    isStatusComponents(record.components) &&
+    (record.findings === undefined || isFindings(record.findings))
   );
 }
 

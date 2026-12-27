@@ -18,6 +18,7 @@
       .form-warning,
       .form-error
     )::before,
+  .finding-serious > .finding-mark,
   .log-line .log-level::before,
   .nav-item .nav-item-open,
   .topbar-health:is(.aggregate-health-healthy, .aggregate-health-unavailable) .health-mark {
@@ -40,7 +41,7 @@
   }
 
   /* Its shapes are the same in color. */
-  .topbar-health .health-mark {
+  :is(.topbar-health .health-mark, .finding-mark) {
     border-color: CanvasText;
   }
 

@@ -117,7 +117,7 @@ export function Ended({ kind, title, startedAt = null, endedAt = null, children 
 }
 
 /** Said in place of the fields for a password, where somebody could read it on its way. */
-export function NotEncrypted({ go }: { go: Go }) {
+export function NotEncrypted({ go }: { go: Pick<Go, "onNavigate"> }) {
   return (
     <div className="backup-refusal">
       <p>

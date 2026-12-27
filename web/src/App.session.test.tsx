@@ -401,7 +401,7 @@ describe("health and persistence notices", () => {
     await waitFor(() => expect(screen.getAllByLabelText("Health: Healthy. Open Overview").length).toBeGreaterThan(0));
     postgres = "unavailable";
     fireEvent.click(await screen.findByRole("button", { name: "Refresh" }));
-    await waitFor(() => expect(screen.getAllByLabelText("Health: Degraded. Open Overview").length).toBeGreaterThan(0));
+    await waitFor(() => expect(screen.getAllByLabelText("Health: Needs a look. Open Overview").length).toBeGreaterThan(0));
     expect(screen.queryByLabelText("Health: Healthy. Open Overview")).not.toBeInTheDocument();
   });
 

@@ -321,7 +321,7 @@ test("the word of the health fits beside everything in the bar, and each state h
     });
     await page.goto("/audit");
     const button = page.getByRole("button", { name: /Open Overview$/ });
-    await expect(button).toHaveText({ ok: "Healthy", unavailable: "Degraded", silent: "No answer", asked: "Checking" }[state]!);
+    await expect(button).toHaveText({ ok: "Healthy", unavailable: "Needs a look", silent: "No answer", asked: "Checking" }[state]!);
     shapes.push(
       await button.locator(".health-mark").evaluate((mark) => {
         const { borderRadius, transform, backgroundColor } = getComputedStyle(mark);
@@ -386,7 +386,7 @@ test("the mark follows what Live stats sees, and is not green when the server is
   await expect(mark).toHaveText("Healthy");
   server.redis = false;
   await expect(page.getByText("Redis is not running.")).toBeVisible();
-  await expect(mark).toHaveText("Degraded");
+  await expect(mark).toHaveText("Needs a look");
   server.redis = true;
   await expect(mark).toHaveText("Healthy");
   server.away = true;

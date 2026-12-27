@@ -107,13 +107,13 @@ export const navEntries: NavEntry[] = [
     service: null,
     icon: "settings",
     nested: false,
-    also: "switches, changes, remote access from other computers, ip addresses, firewall, log limit, keep audit, change password",
+    also: "switches, changes, remote access from other computers, ip addresses, firewall, log limit, keep audit, change password, alerts, notifications, messages, e-mail, telegram, discord, slack, ntfy, webhook, monitoring",
   },
   { id: "docs", label: "Documentation", group: "Documentation", service: null, icon: "docs", nested: false },
 ];
 
 /** A part of the Settings page. Others lead straight to it. */
-export type SettingsPart = "postgres" | "redis" | "records" | "account";
+export type SettingsPart = "postgres" | "redis" | "records" | "alerts" | "account";
 
 /** A part of Updates and clean-up. Live stats leads straight to it. */
 export type UpdatesPart = "clean" | "restart";

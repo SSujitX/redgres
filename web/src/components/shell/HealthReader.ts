@@ -1,5 +1,5 @@
 import { isAnswer, loadMessage, subscribeAnswers } from "../../api/client";
-import { fetchStatus, isStatusPayload, type StatusComponent } from "../../api/status";
+import { fetchStatus, isStatusPayload, type Finding, type StatusComponent } from "../../api/status";
 import { leaveNeedsAnswer } from "../leaveGuard";
 
 export type HealthState = "loading" | "healthy" | "degraded" | "unavailable";
@@ -7,12 +7,12 @@ export type HealthState = "loading" | "healthy" | "degraded" | "unavailable";
 export type HealthView = {
   /** Null until there is an answer, and when the last question got none. */
   components: StatusComponent[] | null;
+  /** What needs the owner. The mark in the top bar and Overview say the same. */
+  findings: Finding[];
   error: string;
   loading: boolean;
   state: HealthState;
 };
-
-const parts: StatusComponent["id"][] = ["redgres_state", "postgres_direct", "pgbouncer", "redis"];
 
 const answerWithin = 10_000;
 /** When the window comes back into view, an answer from just before still counts. */
@@ -20,14 +20,15 @@ const stillGood = 60_000;
 /** The mark stands on every page, and on most of them nothing else would notice a stop. */
 const againWhenHealthy = 5 * 60_000;
 /** A service needs some seconds to start, and nobody should have to ask for the green mark. */
-const againWhenNot = 15_000;
+const againWhenDown = 15_000;
+/** The server looks after everything else once a minute. */
+const againWhenNot = 60_000;
 
-function stateOf(components: StatusComponent[]): HealthState {
-  // A service nobody set up is not a fault, as on the overview.
-  const fine = ["ok", "not_configured"];
-  const states = new Map(components.map(({ id, state }) => [id, state]));
-  return parts.every((id) => fine.includes(states.get(id) ?? "")) ? "healthy" : "degraded";
-}
+// A service nobody set up is not a fault, as on the overview.
+const allAnswer = (components: StatusComponent[] | null) => components?.every(({ state }) => state !== "unavailable") === true;
+
+/** How many things need a look. What only happened is none of them. */
+export const toLookAt = (findings: Finding[]) => findings.filter(({ level }) => level !== "note").length;
 
 /**
  * The only place that reads the health of the server: for the mark in the top bar and for the pages that
@@ -35,7 +36,7 @@ function stateOf(components: StatusComponent[]): HealthState {
  * back, when the server falls silent or answers again, and when the window comes back into view.
  */
 export class HealthReader {
-  private view: HealthView = { components: null, error: "", loading: true, state: "loading" };
+  private view: HealthView = { components: null, findings: [], error: "", loading: true, state: "loading" };
   private readonly listeners = new Set<() => void>();
   private request: { controller: AbortController; byOwner: boolean } | null = null;
   private timer = 0;
@@ -114,7 +115,7 @@ export class HealthReader {
           this.look();
         }
       },
-      this.view.state === "healthy" ? againWhenHealthy : againWhenNot,
+      this.view.state === "healthy" ? againWhenHealthy : allAnswer(this.view.components) ? againWhenNot : againWhenDown,
     );
   }
 
@@ -136,11 +137,12 @@ export class HealthReader {
     this.answeredAt = Date.now();
     this.reached = result !== null && isAnswer(result);
     if (result?.status === 200 && isStatusPayload(result.body)) {
-      const { components } = result.body;
-      this.set({ loading: false, components, error: "", state: stateOf(components) });
+      const { components, findings = [] } = result.body;
+      const healthy = allAnswer(components) && toLookAt(findings) === 0;
+      this.set({ loading: false, components, findings, error: "", state: healthy ? "healthy" : "degraded" });
     } else {
       const error = loadMessage(result, "it is not known what is running");
-      this.set({ loading: false, components: null, error, state: "unavailable" });
+      this.set({ loading: false, components: null, findings: [], error, state: "unavailable" });
     }
     this.askAgainLater();
   }

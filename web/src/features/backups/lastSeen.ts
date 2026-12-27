@@ -6,9 +6,7 @@ import type { Moved } from "../../api/backups";
  */
 export const lastSeen = {
   moved: null as Moved | null,
-  problem: "",
   forget() {
     this.moved = null;
-    this.problem = "";
   },
 };

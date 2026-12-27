@@ -150,6 +150,13 @@ export default function RestoredServer({ asked, onNavigate, onOpenSettings, onOp
           </button>
           , make new ones. The old ones stay behind.
         </li>
+        <li>
+          If the old server wrote to you when something was wrong, set up the{" "}
+          <button type="button" className="doc-link" onClick={() => onOpenSettings("alerts")}>
+            alerts
+          </button>{" "}
+          here too.
+        </li>
       </ol>
       <button
         type="button"
