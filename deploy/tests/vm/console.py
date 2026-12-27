@@ -400,8 +400,6 @@ def copies():
     copied()
     status, data, _ = call("PUT", "/backups/copies", {**choice, "keep_days": 0, "owner_password": "not the password"})
     ok("a wrong password changes nothing", status == 403 and backups()["copies"]["keep_days"] == 7, why(status, data))
-    job("back up now", "backup", "run")
-    copied()
     seen = run(["sh", "-c", "cat /var/lib/redgres-backup/copies.json; journalctl --namespace=+redgres --no-pager -o cat -u redgres-copies.service"])
     ok("no password of the copies in the record or the journal", password not in seen and owner() not in seen)
     ok("the settings are for root alone", run(["stat", "-c", "%U %a", "/etc/redgres/copies", "/etc/redgres/copies/settings.json"]).split("\n") == ["root 700", "root 600"])

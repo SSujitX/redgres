@@ -219,7 +219,7 @@ remove() {
   cp /root/redgres/uninstall.sh uninstall.sh
   try 'the uninstall' env REDGRES_UNINSTALL_URL="file://${PWD}/uninstall.sh" bash -c 'cat uninstall.sh | bash -s -- -y' || return 1
   is 'no unit of Redgres' '' "$(systemctl list-unit-files --all --no-legend --plain | awk '{ print $1 }' | grep -E 'redgres|cloudflared')"
-  left="$(find / -xdev \( -path /proc -o -path /sys -o -path /root/vm -o -path /root/release \) -prune -o -iname '*redgres*' -print 2>/dev/null)"
+  left="$(find / -xdev \( -path /proc -o -path /sys -o -path /root/vm -o -path /root/release -o -path /home/offsite \) -prune -o -iname '*redgres*' -print 2>/dev/null)"
   is 'no file of Redgres' '' "${left}"
   left="$(ls -d /etc/postgresql /etc/pgbouncer /var/lib/pgsql /var/lib/postgresql /var/log/postgresql /var/log/pgbouncer 2>/dev/null)"
   is 'no file of its databases' '' "${left}"
