@@ -125,13 +125,19 @@ func TestActivityAnswer(t *testing.T) {
 			f.Program, f.SinceTransaction = "caf\xe9", nil
 		}),
 	)
-	catalog.Facts.Connections = ConnectionsInUse{Max: 100, Kept: 3, Databases: []ConnectionsOfBase{{"shop", 60, 3, 2}, {"blog", 5, 0, 0}}}
+	catalog.Facts.Connections = ConnectionsInUse{Max: 100, Kept: 3, Databases: []ConnectionsOfBase{
+		{Database: "shop", Used: 60, Running: 3, Open: 2, Owner: "shop_app"}, {Database: "postgres", Used: 3, Owner: "postgres"}, {Database: "by_hand", Used: 2, Owner: "postgres"},
+	}}
 	got, err := activityService(catalog).Activity(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Connections.Used != 65 || got.Connections.Max != 100 || got.Connections.Kept != 3 || len(got.Connections.Databases) != 2 {
+	if got.Connections.Used != 65 || got.Connections.Max != 100 || got.Connections.Kept != 3 || len(got.Connections.Databases) != 3 {
 		t.Fatalf("connections = %+v", got.Connections)
+	}
+	// Only these have a page in the console.
+	if bases := got.Connections.Databases; !bases[0].Project || bases[1].Project || bases[2].Project {
+		t.Fatalf("databases = %+v", bases)
 	}
 	first, second := got.Sessions[0], got.Sessions[1]
 	if first.ID != "4211-1700000000000001-1700000100000002" || !first.Blocks || first.Query != "SELECT * FROM orders WHERE mail = '…'" || *first.TransactionSeconds != 95 {

@@ -96,6 +96,9 @@ type ConnectionsOfBase struct {
 	Used     int    `json:"used"`
 	Running  int    `json:"running"`
 	Open     int    `json:"open"`
+	Owner    string `json:"-"`
+	// Project says that it is one of the databases that the console manages.
+	Project bool `json:"project" db:"-"`
 }
 
 // ActivitySession is one session that runs a query for longer than a second, forgot its
@@ -370,12 +373,13 @@ SELECT
 	COALESCE(datname::pg_catalog.text, ''),
 	pg_catalog.count(*)::pg_catalog.int4,
 	(pg_catalog.count(*) FILTER (WHERE state = 'active'))::pg_catalog.int4,
-	(pg_catalog.count(*) FILTER (WHERE state LIKE 'idle in transaction%'))::pg_catalog.int4
+	(pg_catalog.count(*) FILTER (WHERE state LIKE 'idle in transaction%'))::pg_catalog.int4,
+	COALESCE((SELECT pg_catalog.pg_get_userbyid(d.datdba)::pg_catalog.text FROM pg_catalog.pg_database d WHERE d.oid = datid), '')
 FROM pg_catalog.pg_stat_activity
 WHERE datid IS NOT NULL
   AND usesysid IS NOT NULL
   AND (backend_type IS NULL OR backend_type = 'client backend')
-GROUP BY datname
+GROUP BY datid, datname
 ORDER BY 2 DESC, 1
 LIMIT 500
 `
@@ -662,6 +666,8 @@ func (s *Service) Activity(ctx context.Context) (Activity, error) {
 	}
 	out.Connections.Databases = []ConnectionsOfBase{}
 	for _, base := range facts.Connections.Databases {
+		// Somebody is connected, so it is open for connections.
+		base.Project = s.policy.Manageable(CatalogRow{Name: base.Database, Owner: base.Owner, AllowConn: true})
 		base.Database = readable(base.Database)
 		out.Connections.Used += base.Used
 		out.Connections.Databases = append(out.Connections.Databases, base)

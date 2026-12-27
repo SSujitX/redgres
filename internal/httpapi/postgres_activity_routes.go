@@ -138,7 +138,7 @@ func (s *Server) writeActivityError(w http.ResponseWriter, r *http.Request, err 
 	case errors.Is(err, postgresadmin.ErrConflict):
 		s.writeError(w, r, http.StatusConflict, CodeConflict, err.Error())
 	case errors.As(err, &full):
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, full.Message)
+		s.writeErrorFields(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, full.Message, map[string]string{"reason": "too_many_connections"})
 	default:
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "PostgreSQL is unavailable")
 	}

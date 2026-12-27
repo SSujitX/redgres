@@ -1758,7 +1758,7 @@ What PostgreSQL does right now, what takes the most time and room, and the two w
   "sees_all": true,
   "connections": {
     "used": 34, "max": 100, "kept": 3,
-    "databases": [ { "database": "shop", "used": 21, "running": 2, "open": 1 } ]
+    "databases": [ { "database": "shop", "used": 21, "running": 2, "open": 1, "project": true } ]
   },
   "sessions": [
     {
@@ -1777,7 +1777,7 @@ What PostgreSQL does right now, what takes the most time and room, and the two w
 | Field | Meaning |
 |---|---|
 | `sees_all` | False when PostgreSQL hides the sessions of the roles that `redgres_admin` is no member of. It has not been given `pg_read_all_stats` then |
-| `connections` | `used` counts the connections of programs. Of `max`, `kept` are for administrators. `databases` has the ones of each database: all, those that run a query, and those with an open transaction in which nothing runs |
+| `connections` | `used` counts the connections of programs. Of `max`, `kept` are for administrators. `databases` has the ones of each database: all, those that run a query, and those with an open transaction in which nothing runs. `project` says that the console manages it |
 | `sessions` | At most 200. Those that keep others waiting come first. `more` says that there are more |
 | `sessions[].id` | Names this query of this connection. The two actions take it |
 | `sessions[].who` | `project`, or what it is instead: `redgres` (the console itself), `administrator`, `vacuum`, `restore` (a backup or a restore), `replication`, `system` or `other` |
@@ -1824,7 +1824,7 @@ What PostgreSQL does right now, what takes the most time and room, and the two w
 | `400 validation_error` | The ID has another form |
 | `403 protected_resource` | The session does not belong to a project |
 | `409 conflict` | It is over, or the connection works on another query by now. With `cancel` also when no query runs in it. Nothing was stopped |
-| `503 dependency_unavailable` | PostgreSQL did not answer. When all its connections are in use, the message says so |
+| `503 dependency_unavailable` | PostgreSQL did not answer. When all its connections are in use, the message says so, and `fields.reason` is `too_many_connections`. That is so for the three reads, too |
 
 Each of the two is an audit event, also when it was refused: the database, the user, for how many seconds, and whether it stopped. The text of the query is in none.
 

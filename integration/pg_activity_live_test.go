@@ -151,7 +151,7 @@ func TestLiveActivity(t *testing.T) {
 	if at < 0 || all.Connections.Max < 10 || all.Connections.Kept < 1 || all.Connections.Used < all.Connections.Databases[at].Used {
 		t.Fatalf("connections = %+v", all.Connections)
 	}
-	if use := all.Connections.Databases[at]; use.Used != 6 || use.Running != 4 || use.Open != 2 {
+	if use := all.Connections.Databases[at]; use.Used != 6 || use.Running != 4 || use.Open != 2 || !use.Project {
 		t.Fatalf("connections of %s = %+v", shop, use)
 	}
 
@@ -367,7 +367,7 @@ func TestLiveActivityWithoutFreeConnections(t *testing.T) {
 		}
 	}
 	use := l.activity(t).Connections
-	if use.Used < use.Max-use.Kept || len(use.Databases) == 0 || use.Databases[0].Database != "postgres" {
+	if use.Used < use.Max-use.Kept || len(use.Databases) == 0 || use.Databases[0].Database != "postgres" || use.Databases[0].Project {
 		t.Fatalf("connections = %+v", use)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)

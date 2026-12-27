@@ -35,7 +35,7 @@ What makes this more than a list:
 
 - PostgreSQL has one more connection from the console all the time.
 - Whoever takes over the web process sees the start of the queries of all roles, also of those that somebody made by hand. It could read the rows of every project before. It could end the sessions of projects before as well: deleting a database does that.
-- With the counters in the database `postgres`, that database has one extension and one schema more. A backup leaves both out, since they hold no data of the owner.
+- With the counters in the database `postgres`, that database has one extension and one schema more. They hold no data of the owner: a backup does not count that database as one that somebody made something in, and on a new server the installer makes both again.
 - **After a rollback** to 1.5.1 the right and the schema stay and do nothing: that version asks for neither. It ends the sessions of a database before it deletes or copies it, and that is the one place where it sees more now. While an administrator is connected to that database, this fails there as it did before, only with another message.
 - A PostgreSQL that the installer did not set up gets the page without the right. The article "PostgreSQL is slow" has the command.
 - The page shows the present and the sum since the counters began, and no history. What was slow last night is only in the sum.

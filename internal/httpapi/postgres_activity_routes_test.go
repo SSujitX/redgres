@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/SSujitX/redgres/internal/apikeys"
 	"github.com/SSujitX/redgres/internal/config"
 	"github.com/SSujitX/redgres/internal/postgresadmin"
 )
@@ -27,7 +28,7 @@ func activityFixture(t *testing.T, changeIt func(*postgresadmin.MemoryCatalog)) 
 	bytes := int64(5000)
 	catalog := &postgresadmin.MemoryCatalog{MemoryActivity: postgresadmin.MemoryActivity{
 		Facts: postgresadmin.ActivityFacts{SeesAll: true,
-			Connections: postgresadmin.ConnectionsInUse{Max: 100, Kept: 3, Databases: []postgresadmin.ConnectionsOfBase{{Database: "shop", Used: 9, Running: 1}}},
+			Connections: postgresadmin.ConnectionsInUse{Max: 100, Kept: 3, Databases: []postgresadmin.ConnectionsOfBase{{Database: "shop", Used: 9, Running: 1, Owner: "shop_app"}}},
 			Sessions: []postgresadmin.SessionFacts{{PID: 4211, Backend: "client backend", Database: "shop", User: "app_shop", Member: true, State: "active",
 				BackendStart: 1_700_000_000_000_001, QueryStart: 1_700_000_100_000_002, SinceQuery: 90,
 				Query: []byte("SELECT 1 WHERE pass = '" + activitySecret + "'")}}},
@@ -63,6 +64,7 @@ func TestActivityAnswers(t *testing.T) {
 	cookie, csrf := login(t, f.h)
 	for path, want := range map[string][]string{
 		"?live=1":  {`"id":"` + websiteID + `"`, `"who":"project"`, `"may_end":true`, `"query":"SELECT 1 WHERE pass = '…'"`, `"used":9`, `"max":100`, `"kept":3`, `"sees_all":true`},
+		"":         {`{"database":"shop","used":9,"running":1,"open":0,"project":true}`},
 		"/queries": {`"state":"on"`, `"calls":2`, `"mean_ms":5`, `"query":"ALTER ROLE x PASSWORD '…'"`},
 		"/tables":  {`"name":"orders"`, `"size_bytes":4000`, `"unknown":[]`},
 	} {
@@ -88,7 +90,8 @@ func TestActivityNeedsTheOwner(t *testing.T) {
 	for _, path := range []string{"", "/queries", "/tables"} {
 		f.expect(f.send(httptest.NewRequest(http.MethodGet, activityPath+path, nil)), http.StatusUnauthorized, CodeUnauthorized)
 	}
-	reader := f.key("reader", "postgres.read", "postgres.destructive", "platform.settings")
+	// It has every right a key can have.
+	key := f.key("everything", apikeys.Grantable...)
 	for _, what := range []string{"cancel", "end"} {
 		body := `{"id":"` + websiteID + `"}`
 		if rec := f.send(httptest.NewRequest(http.MethodPost, activityPath+"/"+what, strings.NewReader(body))); rec.Code != http.StatusUnauthorized {
@@ -98,7 +101,7 @@ func TestActivityNeedsTheOwner(t *testing.T) {
 			t.Errorf("%s without the token of the page: %d", what, rec.Code)
 		}
 		req := httptest.NewRequest(http.MethodPost, activityPath+"/"+what, strings.NewReader(body))
-		req.Header.Set("Authorization", "Bearer "+reader)
+		req.Header.Set("Authorization", "Bearer "+key)
 		req.Header.Set("Content-Type", "application/json")
 		if rec := f.send(req); rec.Code != http.StatusForbidden {
 			t.Errorf("%s with a key: %d %s", what, rec.Code, rec.Body)
@@ -199,7 +202,7 @@ func TestActivityWithoutPostgres(t *testing.T) {
 	})
 	cookie, csrf = login(t, full.h)
 	var body errorBody
-	if err := json.Unmarshal(full.send(authed(http.MethodGet, activityPath, cookie, csrf, "")).Body.Bytes(), &body); err != nil || body.Error.Message != "All are in use." {
+	if err := json.Unmarshal(full.send(authed(http.MethodGet, activityPath, cookie, csrf, "")).Body.Bytes(), &body); err != nil || body.Error.Message != "All are in use." || body.Error.Fields["reason"] != "too_many_connections" {
 		t.Fatalf("%+v %v", body, err)
 	}
 }
