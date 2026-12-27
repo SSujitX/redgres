@@ -197,7 +197,7 @@ func TestLiveRedisPatchKeepsPasswordAndRotateInvalidates(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), behaviorTimeout)
 	defer cancel()
 
-	u, err := svc.UpdatePermissions(ctx, name, "redgres:new", redisadmin.PresetCacheReadWrite, "", nil)
+	u, err := svc.UpdatePermissions(ctx, name, "redgres:new", redisadmin.PresetCacheReadWrite, "", nil, nil)
 	if err != nil {
 		t.Fatalf("UpdatePermissions: %v", err)
 	}
@@ -221,7 +221,7 @@ func TestLiveRedisPatchKeepsPasswordAndRotateInvalidates(t *testing.T) {
 		t.Fatal("old prefix still writable after PATCH")
 	}
 
-	rot, err := svc.RotateUser(ctx, name)
+	rot, err := svc.RotateUser(ctx, name, false)
 	if err != nil {
 		t.Fatalf("RotateUser: %v", err)
 	}
@@ -458,7 +458,7 @@ func TestLiveRedisACLSurvivesReload(t *testing.T) {
 	if !res.Persisted {
 		t.Fatal("create was not saved")
 	}
-	rotated, err := svc.RotateUser(ctx, name)
+	rotated, err := svc.RotateUser(ctx, name, false)
 	if err != nil || !rotated.Persisted {
 		t.Fatalf("RotateUser: persisted=%v err=%v", rotated.Persisted, err)
 	}
@@ -499,7 +499,12 @@ func TestLiveRedisUpdateClearsSelectors(t *testing.T) {
 	if err := user.Get(ctx, "outside:k").Err(); !errors.Is(err, redis.Nil) {
 		t.Fatalf("selector did not grant access before update: %v", err)
 	}
-	if _, err := svc.UpdatePermissions(ctx, name, "redgres:sel", redisadmin.PresetReadOnly, "", nil); err != nil {
+	// Redis writes a selector in its own way, and the owner agrees to what it wrote.
+	var byHand *redisadmin.ByHandError
+	if _, err := svc.UpdatePermissions(ctx, name, "redgres:sel", redisadmin.PresetReadOnly, "", nil, nil); !errors.As(err, &byHand) || len(byHand.Rules) != 1 || !strings.Contains(byHand.Rules[0], "~outside:*") {
+		t.Fatalf("a rule by hand goes without a question: %v", err)
+	}
+	if _, err := svc.UpdatePermissions(ctx, name, "redgres:sel", redisadmin.PresetReadOnly, "", nil, byHand.Rules); err != nil {
 		t.Fatalf("UpdatePermissions: %v", err)
 	}
 	if err := user.Get(ctx, "outside:k").Err(); err == nil || !strings.Contains(err.Error(), "NOPERM") {

@@ -114,7 +114,30 @@ func (r *redisRestorer) compose(ctx context.Context) (file []byte, image string,
 		!redisImage.MatchString(image) || release.RedisImageVersion(image) == "" {
 		return nil, "", errComposeFile()
 	}
+	if err := networkIsOurs(ctx, file); err != nil {
+		return nil, "", err
+	}
 	return file, image, nil
+}
+
+// networkIsOurs looks at the network for containers (ADR-029), which Docker Compose makes with
+// the container when it is not there. It refuses one of somebody else with the same name, and
+// then there would be no Redis any more.
+func networkIsOurs(ctx context.Context, compose []byte) error {
+	const network = "redgres"
+	if !hasLine(compose, "    name: "+network) {
+		return nil
+	}
+	answer, err := docker(ctx, nil, "network", "ls", `--format={{.Name}} {{.Label "com.docker.compose.project"}} {{.Label "com.docker.compose.network"}}`)
+	if err != nil {
+		return failedf(backupwork.FailedRedis, "look for the network of Redis: %w", err)
+	}
+	for line := range strings.Lines(answer) {
+		if name, by, _ := strings.Cut(strings.TrimSpace(line), " "); name == network && by != network+" "+network {
+			return failedf(backupwork.FailedUnsupported, "somebody else has made the Docker network %q", network)
+		}
+	}
+	return nil
 }
 
 // composeFile returns the compose file and the image that stands in it. It refuses one in

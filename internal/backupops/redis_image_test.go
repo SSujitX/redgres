@@ -41,6 +41,7 @@ type fakeDocker struct {
 	password                    string            // when it is not the one that the console knows
 	versions                    map[string]string // of images whose name does not say it
 	started                     func()            // after every start
+	networks                    string            // as Docker lists them
 
 	calls []string
 	// The power goes at this call, or right after it when late is set.
@@ -215,6 +216,8 @@ func (f *fakeDocker) do(args []string, words string) (string, error) {
 			return "", none
 		}
 		return f.log, nil
+	case "network":
+		return f.networks, nil
 	case "run":
 		if slices.Contains(args, aboutRedis) {
 			return f.about(cmp.Or(f.next, f.conf)), nil
@@ -503,6 +506,29 @@ func TestARedisWithItsUsersInMemory(t *testing.T) {
 	}
 }
 
+// withNetwork is what the installer adds for the containers of the owner.
+func withNetwork(compose string) string {
+	return strings.Replace(compose, "    restart:", "    networks:\n      default: {}\n      redgres:\n        aliases:\n          - redgres-redis\n    restart:", 1) +
+		"networks:\n  redgres:\n    name: redgres\n    internal: true\n"
+}
+
+func TestAPatchKeepsTheNetworkForContainers(t *testing.T) {
+	for _, networks := range []string{"", "bridge  \nredgres redgres redgres\nredgres_default redgres default\n"} { // Compose makes one that is gone
+		f, r := newFakeRedis(t, "8.2.9")
+		f.networks = networks
+		if err := os.WriteFile(redisComposeFile, []byte(withNetwork(composeWith(f.image))), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.Replace(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		f.is("with a network", release.RedisImage("8.2"))
+		if raw, err := os.ReadFile(redisComposeFile); err != nil || string(raw) != withNetwork(composeWith(release.RedisImage("8.2"))) {
+			t.Fatalf("%s, %v", raw, err)
+		}
+	}
+}
+
 func TestAForeignRedisStaysAsItIs(t *testing.T) {
 	mine := composeWith(oldImage("8.2.9"))
 	for what, change := range map[string]func(f *fakeDocker) (compose string){
@@ -518,6 +544,8 @@ func TestAForeignRedisStaysAsItIs(t *testing.T) {
 		"no append-only file":   func(f *fakeDocker) string { f.conf = "dir /data\naclfile /data/users.acl\n"; return mine },
 		"an image of their own": func(f *fakeDocker) string { f.versions = map[string]string{f.image: "8.2.7"}; return mine },
 		"no compose file":       func(f *fakeDocker) string { return "" },
+		"another network":       func(f *fakeDocker) string { f.networks = "redgres  \n"; return withNetwork(mine) },
+		"a network of a shop":   func(f *fakeDocker) string { f.networks = "redgres shop redgres\n"; return withNetwork(mine) },
 	} {
 		f, r := newFakeRedis(t, "8.2.9")
 		err := os.WriteFile(redisComposeFile, []byte(change(f)), 0o644)
