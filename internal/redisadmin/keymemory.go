@@ -95,7 +95,8 @@ func (k *MemoryKeys) ScanKeys(ctx context.Context, cursor uint64, pattern, keyTy
 		return nil, 0, err
 	}
 	// Sorted once for a scan: with many keys a busy machine would else use up the time that a scan may take.
-	if cursor == 0 || len(k.sorted) != len(k.Keys) {
+	// What goes meanwhile moves nothing: as in Redis, a key that is there all the time is seen.
+	if cursor == 0 || len(k.sorted) < len(k.Keys) {
 		k.sorted = slices.Sorted(maps.Keys(k.Keys))
 	}
 	names := k.sorted
@@ -358,4 +359,17 @@ func (k *MemoryKeys) UnlinkKeys(ctx context.Context, names []string) (int64, err
 		}
 	}
 	return deleted, nil
+}
+
+func (k *MemoryKeys) KeySizes(ctx context.Context, names []string) ([]int64, error) {
+	if err := k.ready(ctx); err != nil {
+		return nil, err
+	}
+	out := []int64{}
+	for _, name := range names {
+		if key := k.Keys[name]; key != nil {
+			out = append(out, key.Size)
+		}
+	}
+	return out, nil
 }

@@ -15,4 +15,6 @@ var (
 	ErrInvalidCommands  = errors.New("invalid commands")
 	ErrProtectedUser    = errors.New("protected resource")
 	ErrConflict         = errors.New("conflict")
+	// ErrNoPrefix means that a user may use keys that are not below one prefix.
+	ErrNoPrefix = errors.New("no single prefix")
 )

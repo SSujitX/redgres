@@ -104,6 +104,7 @@ func TestRedisPresetsCatalogEqualsCreateGrants(t *testing.T) {
 	creates := []struct {
 		body string
 	}{
+		{`{"username":"cat_app","key_pattern":"cat_app","preset":"app"}`},
 		{`{"username":"cat_crw","key_pattern":"cat_crw","preset":"cache-read-write"}`},
 		{`{"username":"cat_ro","key_pattern":"cat_ro","preset":"read-only"}`},
 		{`{"username":"cat_ql","key_pattern":"cat_ql","preset":"queue-worker","queue_kind":"lists"}`},
@@ -153,7 +154,7 @@ func TestRedisPresetsNilAdapterOK(t *testing.T) {
 		t.Fatal(err)
 	}
 	presets, ok := raw["presets"].([]any)
-	if !ok || len(presets) != 5 {
+	if !ok || len(presets) != 6 {
 		t.Fatalf("presets = %#v", raw["presets"])
 	}
 	if _, ok := raw["state"]; ok {

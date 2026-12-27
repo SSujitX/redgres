@@ -251,6 +251,20 @@ func TestLoadOptionalRedisPublicHostPort(t *testing.T) {
 	}
 }
 
+func TestLoadRedisContainerAddress(t *testing.T) {
+	isolateConfig(t)
+	t.Setenv("REDGRES_REDIS_CONTAINER_ADDRESS", "redgres-redis:6379")
+	if cfg, err := Load(nil); err != nil || cfg.RedisContainerAddress != "redgres-redis:6379" || cfg.RedisConfigured() {
+		t.Fatalf("%q, %v", cfg.RedisContainerAddress, err)
+	}
+	for _, wrong := range []string{"redgres-redis", "redis://redgres-redis:6379", "redgres-redis:6379/0", "a b:6379", "x@redgres-redis:6379", ":6379", "redgres-redis:0"} {
+		t.Setenv("REDGRES_REDIS_CONTAINER_ADDRESS", wrong)
+		if _, err := Load(nil); err == nil || strings.Contains(err.Error(), wrong) {
+			t.Errorf("%q: %v", wrong, err)
+		}
+	}
+}
+
 func TestLoadProductionDoesNotRequireRedisPublicHostPort(t *testing.T) {
 	isolateConfig(t)
 	t.Setenv("REDGRES_ENVIRONMENT", "production")

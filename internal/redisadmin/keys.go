@@ -302,8 +302,12 @@ func (s *Service) KeyGroups(ctx context.Context, prefix string) (KeyGroups, erro
 // so a step that does not fit is asked again in a smaller size. It returns the
 // size that did fit.
 func (s *Service) scanNames(ctx context.Context, cursor uint64, filter KeyFilter, step int64) ([]string, uint64, int64, error) {
+	return scanNames(ctx, s.client, cursor, filter, step)
+}
+
+func scanNames(ctx context.Context, keys KeyClient, cursor uint64, filter KeyFilter, step int64) ([]string, uint64, int64, error) {
 	for {
-		names, next, err := s.client.ScanKeys(ctx, cursor, filter.pattern(), filter.Type, step)
+		names, next, err := keys.ScanKeys(ctx, cursor, filter.pattern(), filter.Type, step)
 		if err == nil {
 			return names, next, step, nil
 		}

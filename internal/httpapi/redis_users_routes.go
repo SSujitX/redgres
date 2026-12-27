@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -38,6 +39,8 @@ type redisUserDetail struct {
 	RuleFidelity string   `json:"rule_fidelity"`
 	Commands     []string `json:"commands"`
 	Categories   []string `json:"categories"`
+	Channels     []string `json:"channels" jsonschema:"The channels it may send to and listen on"`
+	ByHand       []string `json:"by_hand" jsonschema:"Rules that somebody added outside of Redgres. A change of the permissions takes them away"`
 }
 
 type redisUsersListBody struct {
@@ -68,6 +71,12 @@ type redisPatchRequest struct {
 	Preset     string   `json:"preset" jsonschema:"What it may do. custom takes the list in commands"`
 	QueueKind  string   `json:"queue_kind,omitempty" jsonschema:"Only with the preset queue-worker"`
 	Commands   []string `json:"commands,omitempty" jsonschema:"Only with the preset custom: commands from the allowed list"`
+	DropRules  []string `json:"drop_rules,omitempty" jsonschema:"The rules of by_hand that may go. Without them the call is refused when the user has some"`
+}
+
+// The body of a rotation is optional: it had none before 1.6.0.
+type redisRotateRequest struct {
+	EndConnections bool `json:"end_connections,omitempty" jsonschema:"Also end the connections that this user has open now. Without it they go on with the old password until they close"`
 }
 
 type redisDeleteRequest struct {
@@ -88,8 +97,9 @@ type redisPresetsBody struct {
 }
 
 type redisCommandsBody struct {
-	Commands  []string `json:"commands"`
-	RequestID string   `json:"request_id"`
+	Commands  []string                  `json:"commands"`
+	Groups    []redisadmin.CommandGroup `json:"groups" jsonschema:"The same commands in parts that belong together"`
+	RequestID string                    `json:"request_id"`
 }
 
 type redisCreateResource struct {
@@ -100,6 +110,8 @@ type redisCreateResource struct {
 type redisCreateURLs struct {
 	Primary string `json:"primary"`
 	Reach   reach  `json:"reach" jsonschema:"server when the address works for programs on this server only, network when other computers can use it"`
+	// Containers is empty where Redis is in no network for them.
+	Containers string `json:"containers,omitempty" jsonschema:"For containers on this server that were joined to the Docker network redgres"`
 }
 
 type redisCreateCredential struct {
@@ -120,7 +132,8 @@ type redisUserCreateResponse struct {
 type redisUserEnableResponse struct {
 	User         redisUserDetail `json:"user"`
 	ACLPersisted bool            `json:"acl_persisted"`
-	RequestID    string          `json:"request_id"`
+	ended
+	RequestID string `json:"request_id"`
 }
 
 type redisUserRotateResponse struct {
@@ -128,7 +141,12 @@ type redisUserRotateResponse struct {
 	User         redisUserDetail       `json:"user"`
 	Credential   redisCreateCredential `json:"credential"`
 	ACLPersisted bool                  `json:"acl_persisted"`
-	RequestID    string                `json:"request_id"`
+	ended
+	RequestID string `json:"request_id"`
+}
+
+type ended struct {
+	ConnectionsEnded *int64 `json:"connections_ended,omitempty" jsonschema:"How many open connections were ended. It is missing when none had to end, or when Redis did not do it"`
 }
 
 func (s *Server) handleRedisUsers(w http.ResponseWriter, r *http.Request) {
@@ -182,12 +200,9 @@ func (s *Server) handleRedisPresets(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleRedisCommands(w http.ResponseWriter, r *http.Request) {
-	commands := redisadmin.AllowedCommands()
-	if commands == nil {
-		commands = []string{}
-	}
 	s.writeJSON(w, r, http.StatusOK, redisCommandsBody{
-		Commands:  commands,
+		Commands:  redisadmin.AllowedCommands(),
+		Groups:    redisadmin.CommandGroups(),
 		RequestID: requestID(r),
 	})
 }
@@ -262,7 +277,7 @@ func (s *Server) handleRedisUserPatch(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, redisUnavailableMessage)
 		return
 	}
-	user, err := s.redis.UpdatePermissions(ctx, username, body.KeyPattern, body.Preset, body.QueueKind, body.Commands)
+	user, err := s.redis.UpdatePermissions(ctx, username, body.KeyPattern, body.Preset, body.QueueKind, body.Commands, body.DropRules)
 	if err != nil {
 		_ = s.audit.Record(actor, "redis.user.update", username, "failure", requestID(r), requestClientIP(r), meta)
 		s.writeRedisUpdateError(w, r, err)
@@ -293,6 +308,11 @@ func (s *Server) handleRedisUserRotate(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Invalid username")
 		return
 	}
+	var body redisRotateRequest
+	if err := decodeJSON(r, &body); err != nil && !errors.Is(err, io.EOF) {
+		s.writeDecodeError(w, r, err)
+		return
+	}
 	s.redisPasswords.Lock()
 	defer s.redisPasswords.Unlock()
 	ctx, cancel := context.WithTimeout(r.Context(), redisUsersTimeout)
@@ -304,7 +324,7 @@ func (s *Server) handleRedisUserRotate(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, redisUnavailableMessage)
 		return
 	}
-	rotated, err := s.redis.RotateUser(ctx, username)
+	rotated, err := s.redis.RotateUser(ctx, username, body.EndConnections)
 	if err != nil {
 		_ = s.audit.Record(actor, "redis.user.rotate", username, "failure", requestID(r), requestClientIP(r), meta)
 		s.writeRedisEnableError(w, r, err)
@@ -317,6 +337,9 @@ func (s *Server) handleRedisUserRotate(w http.ResponseWriter, r *http.Request) {
 		OneTime:  !s.saveRedisPassword(r, rotated.User.Username, rotated.Password),
 	}
 	meta["persisted"] = rotated.Persisted
+	if rotated.Ended != nil {
+		meta["connections_ended"] = *rotated.Ended
+	}
 	if err := s.audit.Record(actor, "redis.user.rotate", rotated.User.Username, "success", requestID(r), requestClientIP(r), meta); err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
@@ -326,6 +349,7 @@ func (s *Server) handleRedisUserRotate(w http.ResponseWriter, r *http.Request) {
 		User:         toRedisUserDetail(rotated.User),
 		Credential:   cred,
 		ACLPersisted: rotated.Persisted,
+		ended:        ended{rotated.Ended},
 		RequestID:    requestID(r),
 	})
 }
@@ -408,6 +432,9 @@ func (s *Server) setRedisUserEnabled(w http.ResponseWriter, r *http.Request, ena
 		return
 	}
 	meta["persisted"] = user.Persisted
+	if user.Ended != nil {
+		meta["connections_ended"] = *user.Ended
+	}
 	if err := s.audit.Record(actor, action, username, "success", requestID(r), requestClientIP(r), meta); err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
@@ -415,6 +442,7 @@ func (s *Server) setRedisUserEnabled(w http.ResponseWriter, r *http.Request, ena
 	s.writeJSON(w, r, http.StatusOK, redisUserEnableResponse{
 		User:         toRedisUserDetail(user.User),
 		ACLPersisted: user.Persisted,
+		ended:        ended{user.Ended},
 		RequestID:    requestID(r),
 	})
 }
@@ -433,7 +461,11 @@ func (s *Server) writeRedisEnableError(w http.ResponseWriter, r *http.Request, e
 }
 
 func (s *Server) writeRedisUpdateError(w http.ResponseWriter, r *http.Request, err error) {
+	var byHand *redisadmin.ByHandError
 	switch {
+	case errors.As(err, &byHand):
+		s.writeErrorFields(w, r, http.StatusConflict, CodeConflict, "Somebody gave this user rules by hand, and saving takes them away: "+
+			strings.Join(byHand.Rules, " ")+". Nothing was changed. Load the user again to see them", map[string]string{"drop_rules": "required"})
 	case errors.Is(err, redisadmin.ErrInvalidPrefix):
 		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, "Invalid key pattern", map[string]string{"key_pattern": "invalid"})
 	case errors.Is(err, redisadmin.ErrInvalidPreset):
@@ -459,7 +491,7 @@ func redisUpdateAuditMeta(username, keyPattern, preset, queueKind string) map[st
 		meta["key_pattern"] = keyPattern
 	}
 	switch preset {
-	case redisadmin.PresetCacheReadWrite, redisadmin.PresetReadOnly, redisadmin.PresetCustom:
+	case redisadmin.PresetApp, redisadmin.PresetCacheReadWrite, redisadmin.PresetReadOnly, redisadmin.PresetCustom:
 		if queueKind == "" {
 			meta["preset"] = preset
 		}
@@ -503,7 +535,7 @@ func redisCreateAuditMeta(username, keyPattern, preset, queueKind string) map[st
 		preset = redisadmin.PresetCacheReadWrite
 	}
 	switch preset {
-	case redisadmin.PresetCacheReadWrite, redisadmin.PresetReadOnly, redisadmin.PresetCustom:
+	case redisadmin.PresetApp, redisadmin.PresetCacheReadWrite, redisadmin.PresetReadOnly, redisadmin.PresetCustom:
 		if queueKind == "" {
 			meta["preset"] = preset
 		}
@@ -580,14 +612,6 @@ func toRedisUserSummary(u redisadmin.User) redisUserSummary {
 }
 
 func toRedisUserDetail(u redisadmin.User) redisUserDetail {
-	commands := u.Commands
-	if commands == nil {
-		commands = []string{}
-	}
-	categories := u.Categories
-	if categories == nil {
-		categories = []string{}
-	}
 	out := redisUserDetail{
 		Username:     u.Username,
 		Enabled:      u.Enabled,
@@ -595,8 +619,10 @@ func toRedisUserDetail(u redisadmin.User) redisUserDetail {
 		Preset:       u.Preset,
 		Protected:    u.Protected,
 		RuleFidelity: u.RuleFidelity,
-		Commands:     commands,
-		Categories:   categories,
+		Commands:     orEmpty(u.Commands),
+		Categories:   orEmpty(u.Categories),
+		Channels:     orEmpty(u.Channels),
+		ByHand:       orEmpty(u.ByHand),
 	}
 	if u.Preset == redisadmin.PresetQueueWorker {
 		out.QueueKind = u.QueueKind

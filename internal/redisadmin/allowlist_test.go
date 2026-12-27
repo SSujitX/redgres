@@ -53,9 +53,14 @@ var frozenQueueSortedSetsExtra = []string{
 	"zremrangebyrank", "zremrangebyscore", "zscan", "bzmpop", "zmpop",
 }
 
+// What stays refused, for the reasons in ADR-029.
 var allowListDangerousFixture = []string{
-	"acl", "config", "debug", "module", "shutdown", "flushall", "flushdb",
-	"eval", "evalsha", "script", "keys", "@all",
+	"acl", "config", "debug", "module", "shutdown", "flushall", "flushdb", "keys", "@all",
+	"monitor", "replicaof", "slaveof", "failover", "psync", "sync", "cluster", "save", "bgsave", "bgrewriteaof",
+	"swapdb", "move", "migrate", "dump", "restore", "restore-asking", "randomkey", "dbsize", "object", "sort", "sort_ro",
+	"script", "script|flush", "script|kill", "script|debug", "function", "function|load", "fcall", "fcall_ro",
+	"client", "client|list", "client|kill", "client|pause", "client|unblock", "client|tracking", "client|no-evict",
+	"pubsub", "pubsub|channels", "pubsub|shardchannels", "slowlog", "latency", "memory", "command", "role", "wait", "waitaof", "reset",
 }
 
 func TestInspectSetsEqual74e41a2(t *testing.T) {
@@ -105,6 +110,56 @@ func TestAllowedCommandsIsUniqueSortedUnionOfNamedPresets(t *testing.T) {
 	}
 }
 
+// Frozen as 1.6.0 releases it. A user is known by its list, so this one stays: more commands
+// need a preset of their own, and a line in ADR-029.
+var frozenApp = strings.Fields(`
+	ping echo hello quit select client|getname client|id client|info client|setinfo client|setname info time
+	del unlink exists type scan touch copy rename renamenx
+	expire pexpire expireat pexpireat expiretime pexpiretime ttl pttl persist
+	get set mget mset msetnx getdel getex getset setex psetex setnx strlen getrange setrange append lcs
+	incr incrby incrbyfloat decr decrby
+	getbit setbit bitcount bitpos bitop bitfield bitfield_ro pfadd pfcount pfmerge
+	hget hset hmget hmset hgetall hdel hexists hkeys hvals hlen hstrlen hincrby hincrbyfloat hsetnx hscan hrandfield
+	hgetdel hgetex hsetex hexpire hpexpire hexpireat hpexpireat hexpiretime hpexpiretime httl hpttl hpersist
+	lpush rpush lpushx rpushx lpop rpop lrange llen lindex lset lrem ltrim linsert lpos lmove lmpop rpoplpush
+	blpop brpop blmove blmpop brpoplpush
+	sadd srem sismember smismember smembers scard sscan spop srandmember smove
+	sdiff sdiffstore sinter sintercard sinterstore sunion sunionstore
+	zadd zrem zrange zrevrange zrangebyscore zrevrangebyscore zrangebylex zrevrangebylex zrangestore zcard zscore zmscore
+	zrank zrevrank zcount zlexcount zincrby zscan zrandmember zpopmin zpopmax zmpop bzpopmin bzpopmax bzmpop
+	zremrangebyrank zremrangebyscore zremrangebylex zdiff zdiffstore zinter zintercard zinterstore zunion zunionstore
+	geoadd geodist geohash geopos geosearch geosearchstore
+	xadd xread xreadgroup xgroup xack xackdel xpending xclaim xautoclaim xlen xrange xrevrange xdel xdelex xtrim xinfo xsetid
+	multi exec discard watch unwatch eval evalsha eval_ro evalsha_ro script|load script|exists
+	publish subscribe unsubscribe psubscribe punsubscribe spublish ssubscribe sunsubscribe
+	pubsub|numsub pubsub|numpat pubsub|shardnumsub`)
+
+func TestTheListForApplicationsIsFrozen(t *testing.T) {
+	if !equalSet(inspectApp, frozenApp) {
+		t.Fatal("the list for applications is not the one that was released")
+	}
+	if len(inspectApp) > maxACLCommands {
+		t.Fatalf("%d commands do not fit into one user", len(inspectApp))
+	}
+	seen, ids := map[string]bool{}, map[string]bool{}
+	for _, group := range CommandGroups() {
+		if group.ID == "" || ids[group.ID] || len(group.Commands) == 0 {
+			t.Fatalf("group %#v", group)
+		}
+		ids[group.ID] = true
+		for _, command := range group.Commands {
+			if seen[command] || !allowedCommandNameRe.MatchString(command) {
+				t.Fatalf("%q is there twice, or no name", command)
+			}
+			seen[command] = true
+		}
+	}
+	// "Custom" with every tick is the same user.
+	if got := inferPreset(AllowedCommands()); got.preset != PresetApp {
+		t.Fatalf("every command = %#v", got)
+	}
+}
+
 func TestAllowedCommandsDisjointFromDangerousFixture(t *testing.T) {
 	allowed := map[string]struct{}{}
 	for _, cmd := range AllowedCommands() {
@@ -131,7 +186,7 @@ func TestUpdatePermissionsCustomGrantVectors(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			mem := &MemoryClient{ACLLines: []string{updateACLLine}}
 			svc := NewService(mem)
-			got, err := svc.UpdatePermissions(context.Background(), "project_a", "other_app", PresetCustom, "", tc.commands)
+			got, err := svc.UpdatePermissions(context.Background(), "project_a", "other_app", PresetCustom, "", tc.commands, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -159,7 +214,7 @@ func TestUpdatePermissionsCustomGrantVectors(t *testing.T) {
 func TestUpdatePermissionsCustomMatchingNamedSetInfersNamedPreset(t *testing.T) {
 	mem := &MemoryClient{ACLLines: []string{updateACLLine}}
 	svc := NewService(mem)
-	got, err := svc.UpdatePermissions(context.Background(), "project_a", "project_a", PresetCustom, "", inspectReadOnly)
+	got, err := svc.UpdatePermissions(context.Background(), "project_a", "project_a", PresetCustom, "", inspectReadOnly, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +234,9 @@ func TestUpdatePermissionsCustomRejectsBeforeRedis(t *testing.T) {
 		{name: "flushall", commands: []string{"flushall"}},
 		{name: "acl", commands: []string{"acl"}},
 		{name: "config", commands: []string{"config"}},
-		{name: "eval", commands: []string{"eval"}},
+		{name: "keys", commands: []string{"keys"}},
+		{name: "whole container", commands: []string{"client"}},
+		{name: "part of a container", commands: []string{"script|flush"}},
 		{name: "at-all", commands: []string{"@all"}},
 		{name: "plus", commands: []string{"+get"}},
 		{name: "minus", commands: []string{"-@all"}},
@@ -199,7 +256,7 @@ func TestUpdatePermissionsCustomRejectsBeforeRedis(t *testing.T) {
 				ACLListErr: errors.New("acl list should not run"),
 			}
 			svc := NewService(mem)
-			_, err := svc.UpdatePermissions(context.Background(), "project_a", "project_a", PresetCustom, "", tc.commands)
+			_, err := svc.UpdatePermissions(context.Background(), "project_a", "project_a", PresetCustom, "", tc.commands, nil)
 			if !errors.Is(err, ErrInvalidCommands) {
 				t.Fatalf("err = %v", err)
 			}
@@ -216,7 +273,7 @@ func TestUpdatePermissionsNamedRejectsCommandsBeforeRedis(t *testing.T) {
 		ACLListErr: errors.New("acl list should not run"),
 	}
 	svc := NewService(mem)
-	_, err := svc.UpdatePermissions(context.Background(), "project_a", "project_a", PresetReadOnly, "", []string{"get"})
+	_, err := svc.UpdatePermissions(context.Background(), "project_a", "project_a", PresetReadOnly, "", []string{"get"}, nil)
 	if !errors.Is(err, ErrInvalidCommands) {
 		t.Fatalf("err = %v", err)
 	}
@@ -232,7 +289,7 @@ func TestUpdatePermissionsCustomTooManyCommands(t *testing.T) {
 	for i := range cmds {
 		cmds[i] = "ping"
 	}
-	_, err := svc.UpdatePermissions(context.Background(), "project_a", "project_a", PresetCustom, "", cmds)
+	_, err := svc.UpdatePermissions(context.Background(), "project_a", "project_a", PresetCustom, "", cmds, nil)
 	if !errors.Is(err, ErrInvalidCommands) {
 		t.Fatalf("err = %v", err)
 	}
@@ -284,7 +341,9 @@ func TestCreateUserCustomRejectsBeforeRedis(t *testing.T) {
 		{name: "flushall", commands: []string{"flushall"}},
 		{name: "acl", commands: []string{"acl"}},
 		{name: "config", commands: []string{"config"}},
-		{name: "eval", commands: []string{"eval"}},
+		{name: "keys", commands: []string{"keys"}},
+		{name: "whole container", commands: []string{"client"}},
+		{name: "part of a container", commands: []string{"script|flush"}},
 		{name: "at-all", commands: []string{"@all"}},
 		{name: "plus", commands: []string{"+get"}},
 		{name: "minus", commands: []string{"-@all"}},

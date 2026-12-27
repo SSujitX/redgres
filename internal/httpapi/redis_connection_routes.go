@@ -24,6 +24,7 @@ type redisConnectionBody struct {
 	SavedCredential postgresadmin.SavedCredential `json:"saved_credential" jsonschema:"present when a password was saved, and the reveal call checks whether Redis still takes it. missing when only a new password helps"`
 	MaskedURL       string                        `json:"masked_url,omitempty"`
 	Reach           reach                         `json:"reach,omitempty"`
+	ContainersURL   string                        `json:"masked_containers_url,omitempty" jsonschema:"The address for containers on this server that were joined to the Docker network redgres. It is missing without that network"`
 	RequestID       string                        `json:"request_id"`
 }
 
@@ -98,6 +99,9 @@ func (s *Server) handleRedisUserConnection(w http.ResponseWriter, r *http.Reques
 	if place, from, ok := s.redisPlace(); ok {
 		body.MaskedURL = redisadmin.MaskedProjectConnectionURL(place.TLS, net.JoinHostPort(place.Host, place.Port), username)
 		body.Reach = from
+	}
+	if address := s.liveConfig().RedisContainerAddress; address != "" {
+		body.ContainersURL = redisadmin.MaskedProjectConnectionURL(false, address, username)
 	}
 	s.writeJSON(w, r, http.StatusOK, body)
 }

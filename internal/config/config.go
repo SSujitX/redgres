@@ -92,6 +92,8 @@ type Config struct {
 	RedisPublicHost     string
 	RedisPublicPort     string
 	RedisExpectedSeries string
+	// RedisContainerAddress is where containers of the Docker network "redgres" find Redis.
+	RedisContainerAddress string
 
 	PgAdminURL                string
 	RedisInsightURL           string

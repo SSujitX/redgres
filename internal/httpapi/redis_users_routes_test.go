@@ -1432,7 +1432,7 @@ func TestRedisUserRotateRequiresCSRF(t *testing.T) {
 	}
 }
 
-func TestRedisUserRotate200EnvelopeIgnoresBody(t *testing.T) {
+func TestRedisUserRotate200Envelope(t *testing.T) {
 	mem := &redisadmin.MemoryClient{ACLLines: []string{enableUserACLLine}}
 	srv := testServerWithRedis(t, redisadmin.NewService(mem))
 	seedOwner(t, srv)
@@ -1440,8 +1440,14 @@ func TestRedisUserRotate200EnvelopeIgnoresBody(t *testing.T) {
 	cookie, csrf := login(t, h)
 	before := countAuditEvents(t, srv)
 
+	// Nobody chooses the password.
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, authed(http.MethodPost, rotatePath, cookie, csrf, `{"password":"canary-secret"}`))
+	if rec.Code != http.StatusBadRequest || len(mem.ACLSetUserCalls) != 0 || strings.Contains(rec.Body.String(), "canary-secret") {
+		t.Fatalf("a password of its own: %d %s", rec.Code, rec.Body.Bytes())
+	}
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, authed(http.MethodPost, rotatePath, cookie, csrf, ""))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d body = %s", rec.Code, rec.Body.Bytes())
 	}
@@ -1453,9 +1459,6 @@ func TestRedisUserRotate200EnvelopeIgnoresBody(t *testing.T) {
 	}
 	password := assertRotateSuccessBody(t, rec, false)
 	assertNoRedisUsersCanary(t, rec.Body.String())
-	if password == "canary-secret" {
-		t.Fatal("used client password")
-	}
 	if len(mem.ACLSetUserCalls) != 1 {
 		t.Fatalf("SETUSER calls = %d", len(mem.ACLSetUserCalls))
 	}
@@ -1474,7 +1477,7 @@ func TestRedisUserRotate200EnvelopeIgnoresBody(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET after rotate status = %d body = %s", rec.Code, rec.Body.Bytes())
 	}
-	if strings.Contains(rec.Body.String(), password) || strings.Contains(rec.Body.String(), `"credential"`) || strings.Contains(rec.Body.String(), "canary-secret") {
+	if strings.Contains(rec.Body.String(), password) || strings.Contains(rec.Body.String(), `"credential"`) {
 		t.Fatalf("GET leaked credential: %s", rec.Body.Bytes())
 	}
 	var raw map[string]any

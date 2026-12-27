@@ -13,7 +13,7 @@ func TestRotateUserResetpassPasswordOnlyPreservesGrants(t *testing.T) {
 	mem := &MemoryClient{ACLLines: []string{rotateACLLine}}
 	svc := NewService(mem)
 
-	got, err := svc.RotateUser(context.Background(), "project_a")
+	got, err := svc.RotateUser(context.Background(), "project_a", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func TestRotateUserStripsPasswordTokensKeepsChannels(t *testing.T) {
 		"user project_a on nopass >canary-secret #9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 !deadbeef ~project_a:* &* -@all +echo +get +ping",
 	}}
 	svc := NewService(mem)
-	got, err := svc.RotateUser(context.Background(), "project_a")
+	got, err := svc.RotateUser(context.Background(), "project_a", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestRotateUserRejectsProtectedWithoutSetUser(t *testing.T) {
 	}}
 	svc := NewServiceAdmin(mem, "ops_admin")
 	for _, name := range []string{"default", "admin", "redact_admin", "ops_admin", "OPS_ADMIN"} {
-		if _, err := svc.RotateUser(context.Background(), name); !errors.Is(err, ErrProtectedUser) {
+		if _, err := svc.RotateUser(context.Background(), name, false); !errors.Is(err, ErrProtectedUser) {
 			t.Fatalf("%s err = %v", name, err)
 		}
 	}
@@ -88,7 +88,7 @@ func TestRotateUserRejectsProtectedWithoutSetUser(t *testing.T) {
 func TestRotateUserMissingUserDoesNotSetUser(t *testing.T) {
 	mem := &MemoryClient{ACLLines: []string{"user project_a on ~project_a:* -@all +ping"}}
 	svc := NewService(mem)
-	if _, err := svc.RotateUser(context.Background(), "missing"); !errors.Is(err, ErrNotFound) {
+	if _, err := svc.RotateUser(context.Background(), "missing", false); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("err = %v", err)
 	}
 	if len(mem.ACLSetUserCalls) != 0 {
@@ -111,7 +111,7 @@ func TestRotateUserRotatesLimitedCustomAndDisabled(t *testing.T) {
 	if limitedBefore.Preset != PresetCustom || limitedBefore.RuleFidelity != RuleLimited {
 		t.Fatalf("limited inspect = %#v", limitedBefore)
 	}
-	limited, err := svc.RotateUser(context.Background(), "limited")
+	limited, err := svc.RotateUser(context.Background(), "limited", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestRotateUserRotatesLimitedCustomAndDisabled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	custom, err := svc.RotateUser(context.Background(), "custom")
+	custom, err := svc.RotateUser(context.Background(), "custom", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func TestRotateUserRotatesLimitedCustomAndDisabled(t *testing.T) {
 		t.Fatalf("custom commands changed: %#v → %#v", customBefore.Commands, custom.User.Commands)
 	}
 
-	disabled, err := svc.RotateUser(context.Background(), "disabled")
+	disabled, err := svc.RotateUser(context.Background(), "disabled", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +163,7 @@ func TestRotateUserInspectOmitsCanaryPassword(t *testing.T) {
 		"user project_a on >canary-secret ~project_a:* -@all +echo +get +ping",
 	}}
 	svc := NewService(mem)
-	got, err := svc.RotateUser(context.Background(), "project_a")
+	got, err := svc.RotateUser(context.Background(), "project_a", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +188,7 @@ func TestRotateUserMapsSetUserModifierErrorWithoutCanary(t *testing.T) {
 		ACLSetUserErr: errors.New("ERR Error in ACL SETUSER modifier '>canary-secret': Syntax error"),
 	}
 	svc := NewService(mem)
-	_, err := svc.RotateUser(context.Background(), "project_a")
+	_, err := svc.RotateUser(context.Background(), "project_a", false)
 	if !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("err = %v", err)
 	}
@@ -199,7 +199,7 @@ func TestRotateUserMapsSetUserModifierErrorWithoutCanary(t *testing.T) {
 
 func TestRotateUserNilClientIsNotConfigured(t *testing.T) {
 	svc := NewService(nil)
-	if _, err := svc.RotateUser(context.Background(), "project_a"); !errors.Is(err, ErrNotConfigured) {
+	if _, err := svc.RotateUser(context.Background(), "project_a", false); !errors.Is(err, ErrNotConfigured) {
 		t.Fatalf("err = %v", err)
 	}
 }

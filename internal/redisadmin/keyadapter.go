@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/redis/go-redis/v9"
 )
@@ -409,4 +411,55 @@ func (c goRedisClient) UnlinkKeys(ctx context.Context, names []string) (int64, e
 		return 0, changeError(cmds, err)
 	}
 	return deleted.Val(), nil
+}
+
+func (c goRedisClient) KeySizes(ctx context.Context, names []string) ([]int64, error) {
+	if c.inner == nil {
+		return nil, ErrUnavailable
+	}
+	sizes := make([]*redis.IntCmd, len(names))
+	if err := pipelined(ctx, c.inner, func(pipe redis.Pipeliner) {
+		for i, name := range names {
+			sizes[i] = pipe.MemoryUsage(ctx, name)
+		}
+	}); err != nil {
+		return nil, err
+	}
+	out := make([]int64, 0, len(names))
+	for _, size := range sizes {
+		if size.Err() == nil {
+			out = append(out, size.Val())
+		}
+	}
+	return out, nil
+}
+
+// Databases reads INFO keyspace: "db0:keys=2,expires=0,avg_ttl=0".
+func (c goRedisClient) Databases(ctx context.Context) ([]int, error) {
+	if c.inner == nil {
+		return nil, ErrUnavailable
+	}
+	info, err := c.inner.Info(ctx, "keyspace").Result()
+	if err != nil {
+		return nil, err
+	}
+	out := []int{}
+	for name := range parseInfo(info) {
+		if number, err := strconv.Atoi(strings.TrimPrefix(name, "db")); err == nil && strings.HasPrefix(name, "db") {
+			out = append(out, number)
+		}
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+// InDatabase has connections of its own, because SELECT counts for a whole connection.
+func (c goRedisClient) InDatabase(number int) (KeyClient, func()) {
+	if c.inner == nil || number == c.inner.Options().DB {
+		return c, func() {}
+	}
+	opts := *c.inner.Options()
+	opts.DB, opts.PoolSize, opts.MinIdleConns = number, 2, 0
+	other := redis.NewClient(&opts)
+	return goRedisClient{inner: other}, func() { _ = other.Close() }
 }
