@@ -81,7 +81,7 @@ Generic failure is `401` `unauthorized` with message `Invalid username or passwo
 
 **POST `/api/v1/auth/logout`** requires session + origin + CSRF. Success `200`: `{"ok":true,"request_id":"…"}` and clears the cookie (`MaxAge=-1`).
 
-**POST `/api/v1/auth/password`** requires session + origin + CSRF and is credential-bearing (`Cache-Control: no-store, max-age=0`, `Pragma: no-cache`). Body: `{"current_password":"…","new_password":"…"}`; unknown fields are rejected. It verifies the current password through the same reauthentication path as destructive actions (rate-limited, `reauthIPPrefix` stream), rejects a new password equal to the current one (`422` `same_as_current`), validates the new password against the owner strength policy (≥15 runes, ≤1024 bytes, not equal to the username), stores the new Argon2id hash, deletes every owner session, and records the `owner.password_change` success audit in the same SQLite transaction (an audit failure rolls the hash update and session deletion back). Success `200`: `{"ok":true,"terminal":"changed","request_id":"…"}` and clears the cookie (`MaxAge=-1`). `terminal` says what became of the terminal, which opens with the same password: `changed` (it asks for the new one), `off` (it is off or not installed, nothing to do), `unchanged` (its helper refused, so it still asks for the old one), or `unknown` (its helper did not answer). The owner password is changed in every case; after `unchanged` and `unknown`, `redgres terminal on` on the server gives the terminal the new one. Unless the terminal is `off`, this is audited as `terminal.password`. Wrong current password is `403` `reauth_required` `Current password is incorrect.` and records a `failure` audit. A weak or too-long new password is `422` `validation_error` with `fields.new_password` (`too_weak`/`too_long`) and records a `failure` audit. Throttled reauthentication is `429` `rate_limited` plus `Retry-After` and records a `rate_limited` audit. The new password is never logged, audited, or returned.
+**POST `/api/v1/auth/password`** requires session + origin + CSRF and is credential-bearing (`Cache-Control: no-store, max-age=0`, `Pragma: no-cache`). Body: `{"current_password":"…","new_password":"…"}`; unknown fields are rejected. It verifies the current password through the same reauthentication path as destructive actions (rate-limited, `reauthIPPrefix` stream), rejects a new password equal to the current one (`422` `same_as_current`), validates the new password against the owner strength policy (≥15 runes, ≤1024 bytes, not equal to the username), stores the new Argon2id hash, deletes every owner session, and records the `owner.password_change` success audit in the same SQLite transaction (an audit failure rolls the hash update and session deletion back). Success `200`: `{"ok":true,"terminal":"changed","copies":"off","request_id":"…"}` and clears the cookie (`MaxAge=-1`). `terminal` says what became of the terminal, which opens with the same password: `changed` (it asks for the new one), `off` (it is off or not installed, nothing to do), `unchanged` (its helper refused, so it still asks for the old one), or `unknown` (its helper did not answer). The owner password is changed in every case; after `unchanged` and `unknown`, `redgres terminal on` on the server gives the terminal the new one. Unless the terminal is `off`, this is audited as `terminal.password`. `copies` says the same in the same words about the helper for the copies away from the server, which checks the password itself ([ADR-030](decisions/ADR-030-copies-away-from-the-server.md)): `redgres backup copies password` gives it the new one, and the audit entry is `backup.copies.password`. Wrong current password is `403` `reauth_required` `Current password is incorrect.` and records a `failure` audit. A weak or too-long new password is `422` `validation_error` with `fields.new_password` (`too_weak`/`too_long`) and records a `failure` audit. Throttled reauthentication is `429` `rate_limited` plus `Retry-After` and records a `rate_limited` audit. The new password is never logged, audited, or returned.
 
 **GET `/api/v1/session`** requires a session cookie and does not require CSRF. It rotates the CSRF token. Success `200`:
 
@@ -286,8 +286,9 @@ The answer comes from the status file that `redgres backup run` writes, and `ove
   "last_run": {"finished_at": "2026-12-22T02:41:07.5Z", "outcome": "succeeded", "failure_code": null},
   "last_backup": {"completed_at": "2026-12-22T02:35:12.1Z", "database_count": 3, "size_bytes": 10485760, "failed_databases": []},
   "last_restore_test": {"completed_at": "2026-12-22T02:40:44.9Z", "outcome": "succeeded"},
-  "off_host": {"configured": true, "completed": true, "copied_at": "2026-12-22T02:41:07.4Z"},
+  "off_host": {"configured": true, "completed": true, "copied_at": "2026-12-22T02:41:07.4Z", "last_good_at": "2026-12-22T02:41:07.4Z", "failed": ""},
   "overdue": false,
+  "copy_late": false,
   "request_id": "<32 lowercase hex>"
 }
 ```
@@ -296,7 +297,7 @@ Every key is always present. Times are RFC 3339 UTC with optional fractional sec
 
 | Field | Meaning |
 |---|---|
-| `configured` | `REDGRES_BACKUP_CATALOG` is set. When `false`, every object below is `null`, the three `off_host` fields are `false`, `false`, `null`, and `overdue` is `false`. |
+| `configured` | `REDGRES_BACKUP_CATALOG` is set. When `false`, every object below is `null`, the `off_host` fields are `false`, `false`, `null`, `null` and `""`, and `overdue` and `copy_late` are `false`. |
 | `last_run` | `null` until the first run starts. The most recent automatic run, successful or not, or a later one that the console asked for and that succeeded. |
 | `last_run.outcome` | `running`, `succeeded`, or `failed`. |
 | `last_run.finished_at` | `null` while `running`, and for a run that was cut off (`interrupted`). |
@@ -304,8 +305,11 @@ Every key is always present. Times are RFC 3339 UTC with optional fractional sec
 | `last_backup` | `null` until a complete set exists. The newest complete set, which a later failed run does not change. `database_count` counts the databases with a dump that counts as a backup, including `postgres` and `database_console_vault`. `size_bytes` is the sum of all artifacts. |
 | `last_backup.failed_databases` | `[{"name","reason","last_good_at"}]`, `[]` when every database is in the set. These databases have no good dump in it, and the DROP gate is closed for them. `last_good_at` is the completion time of the newest kept set with a good dump, or `null`. |
 | `last_restore_test` | `null` until a restore test has finished. `outcome` is `succeeded` or `failed`; one database that did not restore makes it `failed`, although the others passed. When the test is turned off or a run is cancelled, this keeps the older result, so compare `completed_at` with `last_backup.completed_at`: an earlier time means the newest backup has not been tested. |
-| `off_host.configured` | `REDGRES_BACKUP_OFFHOST_COMMAND` is set. |
-| `off_host.completed`, `off_host.copied_at` | Describe `last_backup`. `true` and a time only after the owner's command exited 0 for that set; otherwise `false` and `null`. |
+| `off_host.configured` | `REDGRES_BACKUP_OFFHOST_COMMAND` is set, or Redgres sends copies itself ([ADR-030](decisions/ADR-030-copies-away-from-the-server.md)). |
+| `off_host.completed`, `off_host.copied_at` | Describe `last_backup`. `true` and a time only after the owner's command exited 0 for that set, or its copy arrived; otherwise `false` and `null`. |
+| `off_host.last_good_at` | When a backup last arrived at another place, whichever it was, or `null`. A failed copy does not change it. |
+| `off_host.failed` | Why the last copy did not work, one of the codes of a copy below, `command_failed` for the command of the owner, or `""`. |
+| `copy_late` | The newest backup outside this server is older than 7 days, or than a day more than the longest pause of the schedule. A download counts as well. Without any, the time counts from the installation. `false` while there is no backup at all. |
 | `overdue` | A moment of the schedule is 12 hours or more ago, and there is no backup since then. With a backup every day at 02:30 that is a backup older than 36 hours. Always `false` while automatic backups are off or stopped on the server. While a backup is made or tested it stays `true`, until that one is complete. |
 
 | `reason` | Meaning |
@@ -344,6 +348,11 @@ Everything here is for the signed-in owner only; an API key gets `403` `console_
 | POST | `/api/v1/backups/run` | Back up now (CSRF, no password) |
 | POST | `/api/v1/backups/stop` | End the backup or the restore under way (CSRF, no password) |
 | PUT | `/api/v1/backups/schedule` | When automatic backups run, and for how many days they are kept (CSRF, owner password) |
+| PUT | `/api/v1/backups/copies` | Where copies go, their password, and how long they stay (CSRF, owner password) |
+| POST | `/api/v1/backups/copies/test` | Write, read and delete a small file at such a place (CSRF) |
+| POST | `/api/v1/backups/copies/key` | The public key with which Redgres signs in to a server with SFTP (CSRF) |
+| POST | `/api/v1/backups/copies/send` | Send the newest backup now (CSRF, no password) |
+| POST | `/api/v1/backups/copies/off` | Send none any more and forget the place (CSRF, owner password) |
 | POST | `/api/v1/backups/restore` | Restore a database or Redis (CSRF, owner password) |
 | POST | `/api/v1/backups/kept/{id}/exchange` | The kept one and the present one change places (the same) |
 | POST | `/api/v1/backups/kept/{id}/delete` | Delete a kept one (the same, and its name) |
@@ -397,6 +406,13 @@ Everything here is for the signed-in owner only; an API key gets `403` `console_
   "room": { "free_bytes": 76235669504, "backups_bytes": 9019431321 },
   "postgres": { "version": "19.0", "ready": true, "needed": "19.0" },
   "downloaded": { "backup_id": "…", "at": "2026-12-16T09:12:00Z" },
+  "copies": {
+    "available": true, "on": true,
+    "place": { "kind": "s3", "address": "s3.eu-central-1.amazonaws.com", "folder": "db1", "region": "eu-central-1", "bucket": "shop-backups", "user": "", "sign_in": "", "host_key": "", "fingerprint": "" },
+    "keep_days": 30, "after_own": false,
+    "last": { "backup_id": "…", "backup_at": "2026-12-25T02:41:00Z", "name": "redgres-db1-2026-12-25-024100-1f2e3d4c.age", "running": false, "started_at": "…", "ended_at": "…", "bytes": 1289000000, "sent": 1289000000, "failed": "", "detail": "", "again": null },
+    "good": { "…": "as last" }, "not_deleted": ""
+  },
   "request_id": "…"
 }
 ```
@@ -416,6 +432,7 @@ Lists are always there and never `null`; an object that does not exist is `null`
 - `deleted` are databases that do not exist any more and can come back, each with its newest good backup and until when that is kept: 30 days after the first backup that missed the database, or 30 days from now when none did yet.
 - `kept` is what restores left behind. `state` is `before` (what was there until a restore) or `copy` (what came from a backup and is not in use). `state_at` is the time of its content, `present_at` that of the backup from which the present one came, or `null`.
 - `postgres.ready` is false when PostgreSQL is too old to restore safely; `needed` is the version of this major.
+- `copies` are the copies that the server sends to another place itself ([ADR-030](decisions/ADR-030-copies-away-from-the-server.md)). `available` is false when their helper is not installed. `place` is where they go, without the ID of a key or anything that opens it, and `null` while `on` is false. For SFTP `sign_in` is `key` or `password`, and `host_key` with its `fingerprint` is the key that the owner accepted. `keep_days` 0 means that nothing is deleted there. `last` is the copy under way or the last one, `good` the last complete one. `failed` is a code of the table below, `detail` belongs to it, and `again` is when the server tries it once more by itself. `not_deleted` is the code for why old copies could not be deleted the last time.
 
 | `restore.failed` | Meaning |
 |---|---|
@@ -447,6 +464,30 @@ Lists are always there and never `null`; an object that does not exist is `null`
 **POST run** takes `{}` and answers `202` `{"id":"…","request_id":"…"}`; during the pause `409` `conflict` with `wait_seconds` in `fields`, while a run or a restore is under way `409` `operation_in_progress`. **POST stop** takes `{"id":"…"}` of the run and answers `202`; `409` `conflict` when it is over or cannot be stopped any more.
 
 **PUT schedule** takes `{"enabled":true,"days":["mon","wed","fri"],"time":"14:00","keep_days":30,"owner_password":"…"}` and answers `200` `{"schedule":{…as above…},"keep_days":30,"request_id":"…"}`. `days` are one to seven of `mon`, `tue`, `wed`, `thu`, `fri`, `sat` and `sun`, `time` is a full or a half hour from `00:00` to `23:30`, and `keep_days` is 1 to 365; anything else is `400` `validation_error` with `fields.days`, `fields.time` or `fields.keep_days` `invalid`. The password is needed for every change: wrong `403` `reauth_required`, too many attempts `429`. New days or a new time count from the moment they are saved, so a time that is over for today starts nothing. Fewer days delete older backups with the next backup. `503` `dependency_unavailable` means that nothing was changed: the file could not be written on the server, or backups are not set up here (`fields.reason` is then the `problem` of GET).
+
+**PUT copies** takes `{"place":{"kind":"s3","address":"…","folder":"","region":"","bucket":"…","key_id":"…","secret":"…"},"file_password":"…","keep_days":30,"after_own":false,"owner_password":"…"}`; for `"kind":"sftp"` the place has `address`, `folder`, `user`, `sign_in`, `host_key` and, with a password, `secret`. An address can have a port, and `https://` or `sftp://` in front of it is taken off. `keep_days` is 0 to 3650. An empty `secret`, `key_id` or `file_password` means the one from before; for a secret only as long as kind, address, bucket, user, way to sign in and key of the server are the same. The helper checks the owner password against its own hash, tests the place, keeps the choice and sends the newest backup, if it is not there or the password is new. `200` answers `{"copies":{…as above…},"request_id":"…"}`. **POST copies/test** takes the same without `owner_password`, changes nothing here, and answers `{"ok":true}`. **POST copies/key** answers `{"key":"ssh-ed25519 …"}`, the public half of the key for SFTP, which the helper makes the first time. **POST copies/send** answers `202`. **POST copies/off** takes `{"owner_password":"…"}` and answers like PUT.
+
+- `400` `validation_error` names the field: `fields.bucket` `invalid`, and so on. `403` `forbidden` with `fields.reason` `not_encrypted`: secrets are taken only over HTTPS or loopback.
+- `403` `reauth_required`: the password is wrong. With `fields.password` `older` it is the one of the console, but the helper has not learned it yet. `429` with `Retry-After` after too many.
+- `409` `conflict` with `fields.place`, a code of the table, and `fields.detail`. For `host_key_new` and `host_key_changed` `fields.host_key` and `fields.fingerprint` say what the server showed; the same request with this `host_key` in the place accepts it.
+- `409` `conflict` with `fields.reason`: `off` (there is no place), `there` (the newest backup is there already), `running` (it is on its way) or `no_backup`.
+- `503` `dependency_unavailable`: the helper does not answer. Nothing was changed.
+
+| Code of a copy | Meaning |
+|---|---|
+| `address_unknown`, `no_connection` | There is no such name; nobody answers, or the line broke |
+| `address_refused`, `allowed_list` | The address is inside this server or its network and not in `allowed-addresses`; that file has a line which is no address |
+| `certificate`, `certificate_date`, `clock` | The certificate is not one for this address; it is not valid now; the storage refuses the time of this server |
+| `key_refused` | The key or password is not accepted |
+| `bucket_missing`, `region`, `folder_missing` | There is no such bucket; it is in another region, which `detail` names; the folder is not there and cannot be made |
+| `no_storage` | Something answers, but no S3 and no SFTP |
+| `write_refused`, `read_refused`, `list_refused`, `delete_refused` | The key is right and may not do this. The last two do not matter with `keep_days` 0 |
+| `no_room`, `storage_failed` | No room there; the other side reported a fault of its own |
+| `host_key_new`, `host_key_changed` | The key of the server was not accepted yet, or is another one |
+| `not_there` | The file is not at the place |
+| `backup_unreadable`, `interrupted`, `internal` | The backup on this server cannot be read; the server or the helper stopped meanwhile; everything else, with the reason in the journal |
+
+The audit log has `backup.copies` (`kind`, `keep_days`, `after_own`, `new_lock`, or `off`), `backup.copies.test` and `backup.copies.send`, with the place as the target and the code as `reason`.
 
 **POST restore** takes `{"backup_id":"…","what":"database","database":"storefront","way":"beside","owner_password":"…"}`; `way` is `beside`, `replace` or `back` (for a deleted database), and for `"what":"redis"` always `replace`, without `database`. **POST exchange** takes `{"owner_password":"…"}`, **POST kept delete** `{"name_confirmation":"…","owner_password":"…"}`; the name of kept Redis data is `redis`. All three answer `202` `{"id":"…","request_id":"…"}`. What cannot work is refused at once with `409` `conflict` and the code of the table above in `fields.reason`.
 
@@ -699,7 +740,7 @@ Reasons: `exit` (the shell ended, with its `code`), `ended` (the owner ended it,
 | `id` | What it holds | From |
 |---|---|---|
 | `redgres` | The console and its API | unit `redgres.service`, in its own journal and that of the system |
-| `backup` | Backups, restore tests and restores | units `redgres-backup.service`, `redgres-backup-due.service`, `redgres-restore.service` |
+| `backup` | Backups, restore tests and restores | units `redgres-backup.service`, `redgres-backup-due.service`, `redgres-restore.service`, `redgres-copies.service` |
 | `terminal` | Openings of the terminal | unit `redgres-terminal.service` |
 | `tunnel` | Cloudflare Tunnel | unit `cloudflared-redgres.service` |
 | `certificates` | Issue and renewal of certificates | units `redgres-tls-issue.service`, `certbot.service` (AlmaLinux: `certbot-renew.service`) |
@@ -1158,7 +1199,7 @@ Body **only**:
 }
 ```
 
-`have_file` can be left out. It is how the owner confirms having the downloaded file of the newest backup ([ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md)). The copy that the owner's off-host command made is not needed then; every other condition stays. It counts when a download of exactly the backup in `current.json` was finished from the page Backup and restore and that file holds this database; the server keeps and checks that itself. An API key cannot say it: `400` `validation_error` with `fields.have_file` `not_with_key`.
+`have_file` can be left out. It is how the owner confirms having the downloaded file of the newest backup ([ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md)). A copy at another place, by Redgres itself or by the owner's command, is not needed then; every other condition stays. It counts when a download of exactly the backup in `current.json` was finished from the page Backup and restore and that file holds this database; the server keeps and checks that itself. An API key cannot say it: `400` `validation_error` with `fields.have_file` `not_with_key`.
 
 `database_confirmation` is the path `{db}`. `DisallowUnknownFields`. Unknown fields (including `confirmation`, `backup_confirmed`, `drop_role`, `force`, `cascade`, `password`) → `400` `validation_error` (`Unknown field`), no audit, no PostgreSQL.
 

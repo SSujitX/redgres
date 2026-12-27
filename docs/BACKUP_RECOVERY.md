@@ -1,6 +1,6 @@
 # Backup and recovery specification
 
-A successful dump is not proof of recoverability. Redgres makes backup sets by itself, every day unless the owner chooses other days, restores each one into throwaway copies, and hands it to an off-host command that the owner supplies. This document describes what exists, its limits, and how to restore.
+A successful dump is not proof of recoverability. Redgres makes backup sets by itself, every day unless the owner chooses other days, restores each one into throwaway copies, sends a locked copy to a storage or another server when the owner has named one, and hands it to a command of the owner when there is one. This document describes what exists, its limits, and how to restore.
 
 ## 1. Recovery objectives
 
@@ -126,9 +126,33 @@ What such code can still do:
 
 The restore job of 8.2 uses the same sandbox. The commands of section 8 do not: they restore into the real cluster as the superuser, so read the warning there.
 
-## 5. Off-host copy
+## 5. Copies away from this server
 
-Redgres has no built-in destination. Set `REDGRES_BACKUP_OFFHOST_COMMAND` to the absolute path of your own executable. It runs as root after the restore test, with the set directory as its only argument, for at most six hours, plus 1 second for each 2 MiB. A set that failed its test is copied as well, because it may be all that is left if this server is lost; its manifest says `failed`. Exit status 0 means that the copy is complete, and only then does the manifest say so. Copying to another disk of the same server is not an off-host copy, and Redgres cannot tell the difference. Somebody who already controls the `redgres` account can also swap the directory while your command reads it, so treat a copy made after a break-in as untrusted.
+### 5.1 By Redgres itself
+
+The owner names one place on the page **Backup and restore**: a storage with S3 or a server with SFTP ([ADR-030](decisions/ADR-030-copies-away-from-the-server.md)). After each automatic backup, and after one by hand if the owner wants that, `redgres-copies.service` sends it there.
+
+- **What goes** is the same locked file as a download, `redgres-SERVER-DATE-TIME-SENDER.age`: the databases, Redis, the records of Redgres and the key of the vault, locked with the password of the copies. It is made while it is sent, so it needs no room on the disk. A set that failed its test goes as well, because it may be all that is left; the file says so.
+- **What it needs there:** a bucket and a key that may write, read, list and delete in it, or a user with SFTP. A key that may not delete or list is enough when nothing is to be deleted. A provider that asks for a region says so in the test.
+- **When it fails** the backup still counts. It is tried again after 5 minutes, half an hour and 2 hours, and then with the next backup, with its newest set. A restart of the server or of the helper does not lose it. What was sent of a file that broke off is removed there, and a half one never has the name of a whole one.
+- **Which ones stay there:** for as many days as the owner chose, all of the last 48 hours and the newest of each day before. Never deleted are the last complete one, the last whose set passed its restore test, and whatever is not from this server.
+- **A copy counts for the DROP gate** (section 9) like one of the command below, when it holds the database that is to be deleted.
+- **What is kept on this server** for it, and who can read it, is in [DATA_AND_SECRETS.md](DATA_AND_SECRETS.md). Without the password of the copies nobody can open them, so keep it elsewhere.
+- **An address in the own network** is refused until root allows it: one address or network in a line of `/etc/redgres/copies/allowed-addresses`.
+
+```bash
+R=/opt/redgres/current/redgres
+$R backup copies              # how it stands, and the copies that are there
+$R backup copies password     # give the helper the present owner password, when the page says that it has an older one
+$R backup copies off          # without the console: forget the place with its secrets
+$R backup export FILE         # the locked file of the newest set on a disk; "-" writes it to a pipe
+$R backup fetch               # bring one back into this folder; on another server it asks for the place first
+journalctl -u redgres-copies.service --no-pager
+```
+
+### 5.2 By a command of the owner
+
+This is independent of 5.1, and both can run. Set `REDGRES_BACKUP_OFFHOST_COMMAND` to the absolute path of your own executable. It runs as root after the restore test, with the set directory as its only argument, for at most six hours, plus 1 second for each 2 MiB. A set that failed its test is copied as well, because it may be all that is left if this server is lost; its manifest says `failed`. Exit status 0 means that the copy is complete, and only then does the manifest say so. Copying to another disk of the same server is not an off-host copy, and Redgres cannot tell the difference. Somebody who already controls the `redgres` account can also swap the directory while your command reads it, so treat a copy made after a break-in as untrusted.
 
 The file must be in `/etc/redgres-offhost`, a regular file owned by `root` with mode `0700`, below directories that only root can write. Its output is discarded because it may contain credentials; let it write its own log if you need one. The unit hides `/home` and `/root`, makes everything except `/var/lib/redgres` read-only, and gives the run its own empty `/tmp` and `/var/tmp`, which are deleted afterwards. So the command has to send the set over the network; it cannot copy it to a mounted disk.
 
@@ -187,7 +211,9 @@ Run everything as root in one `bash` shell. The commands use PostgreSQL 19; chan
 
 ### 8.1 Choose and check a set
 
-`redgres backup status` shows the last results. `current.json` names the current set in `backup_set_id`. For a remote copy, fetch the set directory first and set `SET` to it.
+`redgres backup status` shows the last results. `current.json` names the current set in `backup_set_id`. For a copy that your own command made, fetch the set directory first and set `SET` to it.
+
+A copy that Redgres sent is a locked file and not a set. `redgres backup fetch` brings it to a server, also to a new one. There `redgres restore FILE` brings everything back (section 8.7), and on a server in use **Upload a backup** opens it. Without Redgres: `age -d -o backup.tar FILE`, then `tar -xf backup.tar`; its `README.txt` says which file is which database.
 
 ```bash
 BACKUPS=/var/lib/redgres/backups
@@ -511,10 +537,10 @@ Required PostgreSQL artifact for DROP of database `D`: `kind=postgres.database`,
 
 A dump that did not pass its restore test has the kind `postgres.database.unverified` with the same fields. The gate matches the exact kind, so such a dump never opens it, in this release or an older one. Schema v1 is unchanged: `kind` always was free text, and manifests written before this kind existed are read as before.
 
-Off-host: `off_host.completed=true` and `completed_at` ≤ `copied_at` ≤ evaluation `Now` for this set. Off-host age is not a second 24h window. No transport credentials on the manifest.
+Off-host: `off_host.completed=true` and `completed_at` ≤ `copied_at` ≤ evaluation `Now` for this set. A copy that Redgres sent stands in its own record, not in the manifest: it counts when it is complete, is of exactly this set, and its file holds the database. Off-host age is not a second 24h window. No transport credentials on the manifest.
 
 Restore evidence: `restore.isolated=true`, `restore.outcome=succeeded`, `restore.backup_set_id` equal, and `completed_at` ≤ `restore.completed_at` ≤ evaluation `Now`; restore evidence must also be ≤30d old. Evaluation `Now` must be non-zero (fail closed).
 
 `completed_at` must not be in the future and must be ≤24h old at evaluation time. `ParseManifest` reads at most 8 MiB, accepts at most 1024 artifacts before typed allocation, requires valid UTF-8 and well-formed JSON surrogate pairs, requires exact case-sensitive root/nested schema keys, rejects duplicate keys, and bounds JSON depth/tokens plus artifact kind/name/path, system identifier, restore evidence, and Redgres identity text. Fail closed on missing fields, extra JSON, case aliases, traversal (`..`, absolute, NUL, `?`, `#`, `%`), oversized input, or identity mismatch. Truncate and row-delete stay ungated. Optional empty `redgres.version` / `redgres.compatibility_policy_revision` do not fail DROP evaluation. Redis/SQLite artifacts are optional for this predicate. `EvaluateDropGate` remains a pure manifest predicate and does not read artifact bytes. After that predicate allows HTTP DROP, `backup.VerifyPostgresDatabaseArtifact` requires exactly one matching `postgres.database` artifact, opens the existing regular file without creating paths or following symlinks, streams its bytes with request cancellation, rechecks file identity, and verifies exact size plus lowercase SHA-256 before terminate/`DROP DATABASE`. Missing, replaced, non-regular, wrong-size, or wrong-hash artifacts fail closed as a secret-safe `503`.
 
-A set is valid for DROP for 24 hours. A run takes time, so also with one every day the gate can be closed for a while around it, and with fewer days, or with automatic backups off, it is closed most of the time. **Back up now** or `systemctl start redgres-backup.service` opens it again when an off-host command is set. Without one, the owner downloads the newest backup on the page **Backup and restore** and confirms that they have the file ([ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md)).
+A set is valid for DROP for 24 hours. A run takes time, so also with one every day the gate can be closed for a while around it, and with fewer days, or with automatic backups off, it is closed most of the time. **Back up now** or `systemctl start redgres-backup.service` opens it again when copies go to another place (section 5). Without that, the owner downloads the newest backup on the page **Backup and restore** and confirms that they have the file ([ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md)).

@@ -106,6 +106,7 @@ SELinux stays enforcing. Redgres sets no rule and no exception: its files have t
 | Access job (`redgres-access`) | systemd, root, started by a request of the console, every hour by a timer, and at every start of the server | none |
 | Backups (`redgres-backup`) | systemd timer that looks every half hour whether one is due (`redgres-backup-due`), and a path unit for the page Backup and restore, as root | none |
 | Restores (`redgres-restore`) | systemd path unit, and at every start of the server, as root | none |
+| Copies of the backups (`redgres-copies`) | systemd socket, as root, started by a backup or by the console | none; sends to the one place that the owner chose |
 | Certificates (`redgres-tls-issue`), removing the firewall rule of port 8989 (`redgres-bootstrap-ufw-remove`) | systemd path units, as root | none |
 | PostgreSQL 17, 18 or 19 | systemd | `127.0.0.1:5432` |
 | PgBouncer | systemd | `127.0.0.1:6432` |
