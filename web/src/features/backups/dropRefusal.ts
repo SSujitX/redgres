@@ -22,7 +22,7 @@ const refusals: Partial<Record<string, string>> = {
 
 /**
  * Why a database is not deleted because of its backup, in words that say what to do. Null for every other reason.
- * One that is `foreign` was made without Redgres, and the file of a backup never has it.
+ * One that is `foreign` was not managed by Redgres when the last backup was made, and its file does not have it.
  */
 export function dropRefusal(error: ApiErrorBody["error"], foreign: boolean): DropRefusal | null {
   const { message = "", fields } = error ?? {};
@@ -30,7 +30,7 @@ export function dropRefusal(error: ApiErrorBody["error"], foreign: boolean): Dro
     return { text: "The last backup was downloaded. Say below that you have its file.", leads: false, fileOf: fields.backup_id ?? "" };
   }
   if (foreign && fields?.reason) {
-    return { text: "This database was made without Redgres, so no download has it. Delete it on the server itself.", leads: false, fileOf: "" };
+    return { text: "The last backup is from before Redgres managed this database, so no download has it. Make a new one first.", leads: true, fileOf: "" };
   }
   if (fields?.reason === "not_downloaded") {
     return { text: "The last backup has not left this server yet. Download it first.", leads: true, fileOf: "" };

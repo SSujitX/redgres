@@ -200,3 +200,26 @@ it("shows no figures for a PgBouncer that is not set up", async () => {
   expect(within(pgbouncer).queryByRole("term")).not.toBeInTheDocument();
   expect(within(pgbouncer).queryByText("Metrics unavailable")).not.toBeInTheDocument();
 });
+
+it("says that all connections are in use, and does not call PostgreSQL silent", async () => {
+  answer(200, { state: "unavailable", reason: "too_many_connections", limit: 100, pooled: { state: "unavailable", reason: "starting" } });
+  const refused: StatusComponent[] = [
+    ...components.filter((item) => item.id !== "postgres_direct"),
+    { id: "postgres_direct", state: "unavailable", reason: "too_many_connections" },
+    { id: "tool_links", state: "not_configured" },
+  ];
+  render(<OverviewPage statusComponents={refused} statusLoading={false} />);
+  const postgres = screen.getByLabelText("PostgreSQL direct: Unavailable");
+  expect(await within(postgres).findByText("All 100 connections are in use. Stop a program that holds too many, then refresh.")).toBeInTheDocument();
+  expect(within(postgres).queryByText("Metrics unavailable")).toBeNull();
+  expect(screen.getByText("PostgreSQL direct refused the last check. The rest keeps working.")).toBeInTheDocument();
+  expect(screen.getByText("It is starting or stopping. This takes a moment.")).toBeInTheDocument();
+});
+
+it("adds up the sizes it knows when one database is closed to Redgres", async () => {
+  const closed = { databases: [...databaseList.databases, { name: "site1", size: "", size_bytes: null }], truncated: false };
+  answer(200, { state: "ok", metrics: postgresMetrics, pooled: { state: "ok", metrics: poolerMetrics } }, () => Response.json(closed));
+  render(<OverviewPage statusComponents={components} statusLoading={false} />);
+  expect(await screen.findByText("24.0 MB+")).toBeInTheDocument();
+  expect(facts("PostgreSQL direct: Reachable")).toMatchObject({ Databases: "3", Size: "24.0\u00a0MB+" });
+});

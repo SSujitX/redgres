@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { UrlReach } from "../../api/postgresAccess";
 import { displayText } from "../../text/displayText";
 import { copyRefused, copyText } from "../../text/copyText";
@@ -29,6 +29,10 @@ type CredentialTicketProps = {
   onLeave?: () => void;
   /** Goes to where other computers can be let in. */
   onElsewhere?: () => void;
+  /** Goes to what a program in a container needs. */
+  onContainer?: () => void;
+  /** Chooses for which programs the URLs are written. */
+  urlChoice?: ReactNode;
   kind?: "redis" | "postgres" | "pgadmin";
   rotateWarning?: boolean;
   /** Why an action that opened the ticket did not finish, such as a blocked copy. */
@@ -40,6 +44,8 @@ export default function CredentialTicket({
   onDismiss,
   onLeave = onDismiss,
   onElsewhere = () => {},
+  onContainer,
+  urlChoice,
   kind = "redis",
   rotateWarning = false,
   notice = "",
@@ -54,6 +60,9 @@ export default function CredentialTicket({
   useEffect(() => {
     titleRef.current?.focus();
   }, []);
+
+  // The clipboard has the other form.
+  useEffect(() => setCopyNotice(null), [credential.directUrl]);
 
   async function copy(label: string, value: string) {
     const ok = await copyText(value);
@@ -161,11 +170,13 @@ export default function CredentialTicket({
               </div>
             ))}
           </dl>
+          {urlChoice}
           <UrlReachNote
             engine={postgres ? "postgres" : "redis"}
             count={urls.length}
             reach={credential.reach}
             onElsewhere={onElsewhere}
+            onContainer={onContainer}
           />
         </>
       ) : null}

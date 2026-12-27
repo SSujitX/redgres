@@ -36,6 +36,7 @@ const recorded = [
   "postgres.database.create",
   "postgres.credential.reveal",
   "postgres.credential.rotate",
+  "postgres.role.limit",
   "postgres.database.duplicate",
   "postgres.rows.insert",
   "postgres.rows.update",

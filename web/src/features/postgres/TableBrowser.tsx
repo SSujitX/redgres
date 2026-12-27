@@ -6,6 +6,8 @@ import { confirmLeave } from "../../components/leaveGuard";
 import NameText from "../../components/NameText";
 import IndexList from "../data/IndexList";
 import type { ChangePermissions } from "../data/useChangeSwitches";
+import { displayText } from "../../text/displayText";
+import { headingPlace } from "../docs/places";
 import Missing from "../settings/Missing";
 import RowSheet, { type ChosenTable } from "./RowSheet";
 
@@ -13,6 +15,12 @@ const missing = "the tables cannot be shown";
 
 function keyOf(table: ChosenTable): string {
   return JSON.stringify([table.schema, table.name]);
+}
+
+function ownersOf(tables: TableItem[]): string {
+  const owners = new Set(tables.map((table) => table.owner));
+  const [first = ""] = owners;
+  return owners.size === 1 && first ? `the user ${displayText(first)}` : "other users";
 }
 
 /** The tables of one database, and below them the rows of the chosen one. */
@@ -23,6 +31,8 @@ export default function TableBrowser({
   refreshKey,
   toldAbove = false,
   permissions,
+  owner = "",
+  onSelectArticle = () => {},
 }: {
   csrf: string;
   db: string;
@@ -32,6 +42,9 @@ export default function TableBrowser({
   /** The page already says above that this database did not load, with the button for all of it. */
   toldAbove?: boolean;
   permissions: ChangePermissions;
+  /** The user of the database, or empty while that is not known. */
+  owner?: string;
+  onSelectArticle?: (id: string, place?: string) => void;
 }) {
   const [tables, setTables] = useState<TableItem[] | null>(null);
   const [truncated, setTruncated] = useState(false);
@@ -73,6 +86,7 @@ export default function TableBrowser({
   const known = (tables ?? []).map((table) => ({ ...table, schema: table.schema ?? "", name: table.name ?? "" }));
   // The usual schema goes without saying.
   const oneSchema = known.every((table) => table.schema === "public");
+  const closed = known.filter((table) => table.readable === false);
 
   return (
     <div className="data-browser">
@@ -105,11 +119,18 @@ export default function TableBrowser({
                           </span>
                         )}
                         <NameText value={table.name} />
+                        {table.owner && owner && table.owner !== owner ? (
+                          <span className="table-owner">
+                            {" "}
+                            <NameText value={table.owner} />
+                          </span>
+                        ) : null}
                       </>
                     ),
                     // In full, so that the lengths can be compared down the column.
                     count: table.estimated_rows == null ? null : table.estimated_rows.toLocaleString("en-US"),
                     current: chosen !== null && keyOf(chosen) === keyOf(table),
+                    fixed: table.readable === false,
                   }))
             }
             onSelect={(key) => {
@@ -120,8 +141,28 @@ export default function TableBrowser({
             }}
           />
           {truncated ? <p className="form-warning">Only the first 500 tables are listed.</p> : null}
+          {closed.length > 0 ? (
+            <p className="form-warning">
+              {closed.length === 1 ? "1 table belongs" : `${closed.length} tables belong`} to {ownersOf(closed)}, and the
+              user of this database has no rights on {closed.length === 1 ? "it" : "them"}. So your application cannot use{" "}
+              {closed.length === 1 ? "it" : "them"}.{" "}
+              <button
+                type="button"
+                className="doc-link"
+                onClick={() => onSelectArticle("postgres-databases", headingPlace("Tables of another user"))}
+              >
+                How to repair that
+              </button>
+            </p>
+          ) : null}
           {tables?.length === 0 ? (
-            <p className="muted-copy">This database has no tables yet. Your app or its migrations create them.</p>
+            <p className="muted-copy">
+              This database has no tables yet. Your app or its migrations create them, or you{" "}
+              <button type="button" className="doc-link" onClick={() => onSelectArticle("postgres-move-in")}>
+                bring them from another server
+              </button>
+              .
+            </p>
           ) : null}
         </>
       )}

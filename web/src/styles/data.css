@@ -240,6 +240,11 @@
   content: ".";
 }
 
+.table-owner {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
 .data-index-more {
   margin: var(--space-2) 0 0 -11px;
   padding-inline: 10px;

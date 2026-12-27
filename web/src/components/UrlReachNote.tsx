@@ -7,10 +7,12 @@ type UrlReachNoteProps = {
   reach: UrlReach | undefined;
   /** Goes to where other computers can be let in. */
   onElsewhere: () => void;
+  /** Goes to what a program in a container needs. */
+  onContainer?: () => void;
 };
 
 /** Says that connection URLs work on this server only. Where they work everywhere there is nothing to say. */
-export default function UrlReachNote({ engine, count, reach, onElsewhere }: UrlReachNoteProps) {
+export default function UrlReachNote({ engine, count, reach, onElsewhere, onContainer }: UrlReachNoteProps) {
   if (reach !== "server" || count === 0) {
     return null;
   }
@@ -23,6 +25,16 @@ export default function UrlReachNote({ engine, count, reach, onElsewhere }: UrlR
         {engine === "postgres" ? "open access" : "use an SSH tunnel"}
       </button>
       .
+      {onContainer ? (
+        <>
+          {" "}
+          A program in a container{" "}
+          <button type="button" className="doc-link" onClick={onContainer}>
+            needs another address
+          </button>
+          .
+        </>
+      ) : null}
     </p>
   );
 }

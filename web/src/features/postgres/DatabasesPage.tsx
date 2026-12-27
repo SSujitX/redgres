@@ -11,6 +11,7 @@ import {
   fetchPostgresDatabases,
   revealPostgresConnection,
   rotatePostgresCredentials,
+  setPostgresConnectionLimit,
   truncatePostgresDatabase,
   type DatabaseDetails,
   type DatabaseListItem,
@@ -26,19 +27,24 @@ import NameText from "../../components/NameText";
 import UrlReachNote from "../../components/UrlReachNote";
 import { useInspectorFocus } from "../../components/useInspectorFocus";
 import type { SectionId, SettingsPart, UpdatesPart } from "../../nav";
+import { headingPlace } from "../docs/places";
 import { isForeign, keptWords, takenWith, whyGone } from "../backups/backupText";
 import { dropRefusal, type DropRefusal } from "../backups/dropRefusal";
 import RestoreDialog, { type RestoreStart } from "../backups/RestoreDialog";
 import { useBackupsBeside } from "../backups/useBackupsBeside";
 import CredentialTicket, { type ShownCredential } from "../redis/CredentialTicket";
 import { useChangeSwitches } from "../data/useChangeSwitches";
+import ConnectionLimitDialog from "./ConnectionLimitDialog";
 import CreateDatabaseForm from "./CreateDatabaseForm";
 import DatabaseExtensions from "./DatabaseExtensions";
 import DropDatabaseDialog from "./DropDatabaseDialog";
 import DuplicateDatabaseForm from "./DuplicateDatabaseForm";
+import MadeByHand from "./MadeByHand";
 import RotatePasswordDialog from "./RotatePasswordDialog";
 import TableBrowser from "./TableBrowser";
 import TruncateProjectDataDialog from "./TruncateProjectDataDialog";
+import { inForm, type UrlForm } from "./urlForm";
+import UrlFormChoice from "./UrlFormChoice";
 import { returnFocus } from "../../hooks/useFocusTrap";
 import { displayText } from "../../text/displayText";
 import { formatPostgresSize } from "../../text/formatBytes";
@@ -49,6 +55,9 @@ const passwordGone = "This database or its saved password no longer exists.";
 const listMissing = "the databases cannot be listed";
 const detailsMissing = "this database cannot be shown";
 const urlsMissing = "the connection URLs cannot be shown";
+const sizeUnknown = "Size unknown";
+const noRights = "Redgres has no rights on the user of this database, see above.";
+const moveInArticle = "postgres-move-in";
 const copyBlocked = `${copyRefused} Use the copy buttons below.`;
 const vaultOutOfSyncCopy =
   "The PostgreSQL password was changed but the vault could not be saved. Rotate again.";
@@ -107,7 +116,7 @@ function rotationEligible(details: DatabaseDetails | null): boolean {
     return false;
   }
   const owner = details.owner ?? "";
-  if (owner === "") {
+  if (owner === "" || details.managed === false) {
     return false;
   }
   return details.security?.owner_can_login === true && details.security?.owner_is_superuser === false;
@@ -184,6 +193,11 @@ export default function DatabasesPage({
   const [copying, setCopying] = useState(false);
   /** The URL that is in the clipboard now, so its button can say so. Never the value. */
   const [copiedUrl, setCopiedUrl] = useState<UrlKind | null>(null);
+  /** For which kind of program the URLs are written, while this page is open. */
+  const [urlForm, setUrlForm] = useState<UrlForm>("most");
+  const [limitOpen, setLimitOpen] = useState(false);
+  const [limitError, setLimitError] = useState("");
+  const [limiting, setLimiting] = useState(false);
   const [rotateOpen, setRotateOpen] = useState(false);
   const [rotating, setRotating] = useState(false);
   const [rotateError, setRotateError] = useState("");
@@ -415,6 +429,8 @@ export default function DatabasesPage({
     clearTicket();
     clearTruncateSecrets();
     clearDropSecrets();
+    setLimitOpen(false);
+    setLimitError("");
     void loadDetails(name, controller);
     void loadConnection(name, controller);
   }
@@ -540,7 +556,7 @@ export default function DatabasesPage({
     setCopiedUrl(null);
     setRevealError("");
     if (ticket) {
-      const copied = await copyText((kind === "direct" ? ticket.directUrl : ticket.pooledUrl) ?? "");
+      const copied = await copyText(inForm((kind === "direct" ? ticket.directUrl : ticket.pooledUrl) ?? "", urlForm));
       setCopiedUrl(copied ? kind : null);
       setRevealError(copied ? "" : copyBlocked);
       return;
@@ -557,7 +573,7 @@ export default function DatabasesPage({
         if (!url) {
           throw new Error("no url to copy");
         }
-        return url;
+        return inForm(url, urlForm);
       });
       if (controller.signal.aborted) {
         return;
@@ -583,6 +599,44 @@ export default function DatabasesPage({
       if (revealAbort.current === controller) {
         setCopying(false);
       }
+    }
+  }
+
+  /** What was copied before was written for the other kind of program. */
+  function chooseUrlForm(form: UrlForm) {
+    if (copying) {
+      revealAbort.current?.abort();
+      setCopying(false);
+    }
+    setCopiedUrl(null);
+    setUrlForm(form);
+  }
+
+  async function handleLimit(limit: number | null) {
+    const controller = selectionAbort.current;
+    if (!selected || !controller || limiting) {
+      return;
+    }
+    setLimiting(true);
+    setLimitError("");
+    try {
+      const result = await setPostgresConnectionLimit(selected, limit, csrf, { signal: controller.signal });
+      if (controller.signal.aborted) {
+        return;
+      }
+      if (result.status === 200) {
+        setLimitOpen(false);
+        void loadDetails(selected, controller);
+        return;
+      }
+      setLimitError(result.status === 401 ? sessionExpired : result.status === 404 ? gone : errorMessage(result.body, noAnswer));
+    } catch {
+      if (!controller.signal.aborted) {
+        setLimitError(noAnswer);
+      }
+    } finally {
+      // An answer that is not wanted any more must not lock the dialog of the next database.
+      setLimiting(false);
     }
   }
 
@@ -1079,7 +1133,8 @@ export default function DatabasesPage({
   const noReturn = backups?.problem === "" ? whyGone(selected ?? "", backups) : null;
   /** The name of what a restore left behind says where it came from, but not that no application uses it. */
   const keptAs = new Map((backups?.kept ?? []).filter(({ what }) => what === "database").map((one) => [one.name, keptWords(one)]));
-  const showRestore = !loadingDetails && details !== null && backups?.problem === "" && !keptAs.has(selected ?? "");
+  const byHand = details?.managed === false;
+  const showRestore = !loadingDetails && details !== null && !byHand && backups?.problem === "" && !keptAs.has(selected ?? "");
   /** The backup whose file the owner may have, which is enough to delete the database. */
   const fileOf = dropRefused?.fileOf || ((backups && takenWith(selected ?? "", backups)?.id) ?? "");
   const haveFile = fileOf !== "" && ownFile === fileOf;
@@ -1119,6 +1174,12 @@ export default function DatabasesPage({
   // One sentence and one button for the open database, whatever part of it did not load.
   const openError = detailsError || connectionError;
 
+  function openLimit(opener: HTMLElement) {
+    openerRef.current = opener;
+    setLimitError("");
+    setLimitOpen(true);
+  }
+
   const createButton = (
     <button
       ref={createButtonRef}
@@ -1135,11 +1196,13 @@ export default function DatabasesPage({
     <div className="browse-ticket">
       <CredentialTicket
         kind="postgres"
-        credential={ticket}
+        credential={{ ...ticket, directUrl: ticket.directUrl && inForm(ticket.directUrl, urlForm), pooledUrl: ticket.pooledUrl && inForm(ticket.pooledUrl, urlForm) }}
+        urlChoice={<UrlFormChoice value={urlForm} onChange={chooseUrlForm} onSelectArticle={onSelectArticle} />}
         rotateWarning={ticketRotateWarning}
         notice={revealError}
         onDismiss={dismissTicket}
         onElsewhere={() => onOpenSettings("postgres")}
+        onContainer={() => onSelectArticle("postgres-connect", headingPlace("Where does the application run?"))}
       />
     </div>
   ) : null;
@@ -1232,6 +1295,21 @@ export default function DatabasesPage({
           onSubmit={(database, owner) => void handleDuplicate(database, owner)}
         />
       ) : null}
+      {limitOpen && details ? (
+        <ConnectionLimitDialog
+          user={details.owner ?? ""}
+          limit={details.connection_limit ?? null}
+          used={details.owner_connections ?? 0}
+          error={limitError}
+          submitting={limiting}
+          returnFocusRef={openerRef}
+          onCancel={() => {
+            setLimitOpen(false);
+            setLimitError("");
+          }}
+          onSubmit={(limit) => void handleLimit(limit)}
+        />
+      ) : null}
       {truncateOpen && selected ? (
         <TruncateProjectDataDialog
           database={selected}
@@ -1311,12 +1389,8 @@ export default function DatabasesPage({
                 {details ? (
                   <>
                     {keptAs.has(selected) ? <span>{keptAs.get(selected)}</span> : null}
-                    {details.size ? <span>{formatPostgresSize(details.size)}</span> : null}
-                    {details.connection_count == null ? null : (
-                      <span>
-                        {details.connection_count} open {details.connection_count === 1 ? "connection" : "connections"}
-                      </span>
-                    )}
+                    <span>{details.size ? formatPostgresSize(details.size) : sizeUnknown}</span>
+                    <OpenConnections details={details} />
                   </>
                 ) : loadingDetails ? (
                   "Loading details."
@@ -1383,6 +1457,23 @@ export default function DatabasesPage({
             ) : null}
           </header>
           {openError ? <LoadProblem text={openError} onRetry={() => loadOpenAgain(selected)} /> : null}
+          {details && byHand ? (
+            <MadeByHand
+              details={details}
+              busy={loadingDetails}
+              onCheck={() => loadOpenAgain(selected)}
+              onSelectArticle={onSelectArticle}
+            />
+          ) : null}
+          {details && allInUse(details) && !byHand ? (
+            <p className="form-warning">
+              All {details.connection_limit} connections of the user {displayText(details.owner ?? "")} are in use, so
+              PostgreSQL refuses new ones.{" "}
+              <button type="button" className="doc-link" disabled={mutationBusy} onClick={(event) => openLimit(event.currentTarget)}>
+                Change the limit
+              </button>
+            </p>
+          ) : null}
           {ticketCard}
           {loadingConnection ? (
             <p className="visually-hidden" role="status">
@@ -1396,6 +1487,9 @@ export default function DatabasesPage({
               copyBusy={copying || revealing}
               copied={copiedUrl}
               rotatable={showRotate}
+              form={urlForm}
+              onForm={chooseUrlForm}
+              onSelectArticle={onSelectArticle}
               onElsewhere={() => onOpenSettings("postgres")}
               onCopy={(kind, button) => {
                 openerRef.current = button;
@@ -1428,7 +1522,7 @@ export default function DatabasesPage({
                 <div>
                   <section aria-label="Settings">
                     <h3>Settings</h3>
-                    <DetailsFacts details={details} />
+                    <DetailsFacts details={details} onLimit={mutationBusy || byHand ? undefined : openLimit} />
                   </section>
                   <section aria-label="Extensions">
                     <h3>Extensions</h3>
@@ -1441,6 +1535,7 @@ export default function DatabasesPage({
                         {showTruncate ? (
                           <DangerRow
                             title="Empty every table"
+                            refused={byHand ? noRights : ""}
                             text="The tables stay; all their rows are gone."
                             label="Empty tables"
                             allowed={permissions.state("postgres_truncate") !== "server-off"}
@@ -1466,6 +1561,7 @@ export default function DatabasesPage({
                         ) : showDrop ? (
                           <DangerRow
                             title="Delete this database"
+                            refused={byHand ? noRights : ""}
                             text={[
                               noReturn === "" ? "For 30 days you can bring it back on the page Backup and restore." : noReturn,
                               "Needs a backup from the last 24 hours that passed its restore test, and a copy of it outside this server. A download counts.",
@@ -1499,6 +1595,8 @@ export default function DatabasesPage({
             refreshKey={dataVersion}
             toldAbove={openError !== ""}
             permissions={permissions}
+            owner={details?.owner ?? ""}
+            onSelectArticle={onSelectArticle}
           />
         </section>
       ) : (
@@ -1519,6 +1617,9 @@ export default function DatabasesPage({
                 <p className="muted-copy">
                   Create one and Redgres sets up its user, its password and the connection URL for your app.
                 </p>
+                <button type="button" className="doc-link" onClick={() => onSelectArticle(moveInArticle)}>
+                  Bring a database from another server
+                </button>
               </div>
             ) : (
               <>
@@ -1568,13 +1669,17 @@ function DatabaseRow({ item, kept, onOpen }: DatabaseRowProps) {
           <span className="identifier">
             <NameText value={name} />
           </span>
-          {kept ? <span className="browse-row-kept"> {kept}</span> : null}
+          {kept ? (
+            <span className="browse-row-kept"> {kept}</span>
+          ) : item.managed === false ? (
+            <span className="browse-row-kept"> Made by hand{item.size ? "" : ", closed to Redgres"}</span>
+          ) : null}
         </span>{" "}
         <span className="browse-row-about">
           <span className="identifier">
             <NameText value={item.owner ?? ""} />
           </span>{" "}
-          <span className="browse-number metric">{item.size ? formatPostgresSize(item.size) : ""}</span>{" "}
+          <span className="browse-number metric">{item.size ? formatPostgresSize(item.size) : sizeUnknown}</span>{" "}
           <span className="browse-number metric">
             {item.connection_count ?? ""}
             {item.connection_count == null ? null : (
@@ -1590,6 +1695,7 @@ function DatabaseRow({ item, kept, onOpen }: DatabaseRowProps) {
 function DangerRow({
   title,
   text,
+  refused = "",
   label,
   allowed,
   disabled,
@@ -1597,6 +1703,8 @@ function DangerRow({
 }: {
   title: string;
   text: string;
+  /** Why it does not work with this database. */
+  refused?: string;
   label: string;
   /** False when an environment variable on the server forbids it. */
   allowed: boolean;
@@ -1607,12 +1715,12 @@ function DangerRow({
     <div className="danger-zone-row">
       <div>
         <h4>{title}</h4>
-        <p>{allowed ? text : "This server does not allow it."}</p>
+        <p>{refused || (allowed ? text : "This server does not allow it.")}</p>
       </div>
       <button
         type="button"
         className="danger-button"
-        disabled={disabled || !allowed}
+        disabled={disabled || !allowed || refused !== ""}
         onClick={(event) => onClick(event.currentTarget)}
       >
         {label}
@@ -1642,6 +1750,9 @@ function ConnectionFacts({
   copyBusy,
   copied,
   rotatable,
+  form,
+  onForm,
+  onSelectArticle,
   onElsewhere,
   onCopy,
 }: {
@@ -1651,6 +1762,9 @@ function ConnectionFacts({
   copied: UrlKind | null;
   /** A new password can be made, and saved this time. */
   rotatable: boolean;
+  form: UrlForm;
+  onForm: (form: UrlForm) => void;
+  onSelectArticle: (id: string, place?: string) => void;
   onElsewhere: () => void;
   onCopy: (kind: UrlKind, button: HTMLButtonElement) => void;
 }) {
@@ -1671,7 +1785,7 @@ function ConnectionFacts({
           <ConnectionRow
             label="Direct URL"
             about="For migrations and long sessions"
-            url={directUrl}
+            url={inForm(directUrl, form)}
             copy={{
               disabled: copyDisabled,
               busy: copyBusy,
@@ -1684,7 +1798,7 @@ function ConnectionFacts({
           <ConnectionRow
             label="Pooled URL"
             about="For short web app requests"
-            url={pooledUrl}
+            url={inForm(pooledUrl, form)}
             copy={{
               disabled: copyDisabled,
               busy: copyBusy,
@@ -1694,12 +1808,13 @@ function ConnectionFacts({
           />
         ) : null}
       </dl>
-      <p className="muted-copy">The copied URL contains the real password.</p>
+      <UrlFormChoice value={form} onChange={onForm} onSelectArticle={onSelectArticle} />
       <UrlReachNote
         engine="postgres"
         count={directUrl && pooledUrl ? 2 : 1}
         reach={urls.reach}
         onElsewhere={onElsewhere}
+        onContainer={() => onSelectArticle("postgres-connect", headingPlace("Where does the application run?"))}
       />
       {copied ? (
         <p className="visually-hidden" role="status">
@@ -1710,10 +1825,44 @@ function ConnectionFacts({
   );
 }
 
-function DetailsFacts({ details }: { details: DatabaseDetails }) {
+/** With a limit it says how near the user is to it, over all its databases. */
+function OpenConnections({ details }: { details: DatabaseDetails }) {
+  const { connection_count: open, connection_limit: limit, owner_connections: used } = details;
+  if (limit != null && used != null) {
+    return (
+      <span>
+        {used} of {limit} connections in use
+      </span>
+    );
+  }
+  return open == null ? null : (
+    <span>
+      {open} open {open === 1 ? "connection" : "connections"}
+    </span>
+  );
+}
+
+function allInUse({ connection_limit: limit, owner_connections: used }: DatabaseDetails): boolean {
+  return limit != null && used != null && used >= limit;
+}
+
+function DetailsFacts({ details, onLimit }: { details: DatabaseDetails; onLimit: ((opener: HTMLElement) => void) | undefined }) {
   return (
     <dl className="fact-list">
       <Fact label="Owner" value={details.owner ?? "—"} kind="identifier" />
+      {details.connection_limit === undefined ? null : (
+        <div>
+          <dt>Connections at most</dt>
+          <dd className="db-limit">
+            <span className={details.connection_limit === null ? undefined : "metric"}>{details.connection_limit ?? "No limit"}</span>{" "}
+            {onLimit ? (
+              <button type="button" className="link-button" aria-label="Change the connection limit" onClick={(event) => onLimit(event.currentTarget)}>
+                Change
+              </button>
+            ) : null}
+          </dd>
+        </div>
+      )}
       <Fact label="Saved credential" value={savedCredentialCopy(details.saved_credential?.status)} />
       <Fact label="Collation" value={details.collation ?? "—"} kind="identifier" />
       <Fact label="Character type" value={details.ctype ?? "—"} kind="identifier" />

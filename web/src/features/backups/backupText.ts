@@ -139,7 +139,7 @@ export function takenWith(database: string, { backups, downloaded }: Backups): B
   return last?.id === downloaded?.backup_id && last?.databases.some(({ name }) => name === database) ? last : undefined;
 }
 
-/** Made without Redgres: the backup has it for root only, and neither a restore nor a download knows it. */
+/** Not managed by Redgres at the time: the backup has it for root only, and neither a restore nor a download knows it. */
 export function isForeign(database: string, backups: Backup[]): boolean {
   return lastThrough(backups)?.outside.some(({ kind, name }) => kind === "database" && name === database) ?? false;
 }
@@ -147,7 +147,7 @@ export function isForeign(database: string, backups: Backup[]): boolean {
 /** Why a database that is deleted now does not come back, or empty when it does. */
 export function whyGone(database: string, { backup, backups }: Pick<Backups, "backup" | "backups">): string {
   if (isForeign(database, backups)) {
-    return "It was made without Redgres, so the page Backup and restore cannot bring it back.";
+    return "The last backup is from before Redgres managed this database, so the page Backup and restore cannot bring it back. Make a new one first.";
   }
   if (lastThrough(backups)?.by !== "") {
     return "";
@@ -443,7 +443,7 @@ export function restoreReason(code: string, { detail = "", need_bytes = 0, free_
         ? { text: `PostgreSQL did not accept this from the backup: ${thingIn(detail)}. Choose another backup.`, way: "logs" }
         : { text: "This backup is damaged. Choose another one." };
     case "not_allowed":
-      return { text: "This database was not made with Redgres, so Redgres does not restore it." };
+      return { text: "This backup is from before Redgres managed this database, so Redgres cannot restore it. Choose a newer one, or make one." };
     case "database_missing":
       return { text: "This database is not on this server any more. Choose Restore again, and it comes back under its name." };
     case "owner_missing":

@@ -24,6 +24,8 @@ const componentStates = {
   redis: new Set(["ok", "unavailable", "not_configured"]),
   tool_links: new Set(["ok", "not_configured"]),
 } as const;
+/** Why a part is unavailable. Only the first says that nobody answered. */
+const unavailableReasons = new Set(["unreachable", "too_many_connections", "starting", "auth_failed", "permission_denied"]);
 const componentKeys = new Set(["id", "state", "reason"]);
 const payloadKeys = new Set(["components", "request_id"]);
 const requestIDPattern = /^[0-9a-f]{32}$/;
@@ -48,7 +50,9 @@ function isStatusComponents(value: unknown): value is StatusComponent[] {
     ) {
       return false;
     }
-    return record.state === "unavailable" ? record.reason === "unreachable" : record.reason === undefined;
+    return record.state === "unavailable"
+      ? typeof record.reason === "string" && unavailableReasons.has(record.reason)
+      : record.reason === undefined;
   });
 }
 

@@ -18,8 +18,9 @@ export default function DuplicateDatabaseForm({ source, connectionCount, ...stat
       hint="Redgres generates the password and saves it in the encrypted vault."
       warning={
         <>
-          Copying closes {closedConnections(connectionCount)} to {name}. The copy gets its own user, who owns the
-          project&rsquo;s tables in it. {name} itself does not change.
+          Copying closes {closedConnections(connectionCount)} to {name}. Until the copy is complete, applications cannot
+          use {name}. The copy gets its own user, who owns the project&rsquo;s tables in it. {name} itself does not
+          change.
         </>
       }
     />

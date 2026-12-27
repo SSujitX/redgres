@@ -326,7 +326,9 @@ function summary(byId: Map<string, StatusComponent>): string {
   }
   const names = down.map((item) => item.title);
   const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-  return `${list} did not answer the last check. The rest keeps working.`;
+  // One that is full or starting does answer, but with a refusal.
+  const silent = down.some((item) => byId.get(item.id)?.reason === "unreachable" || byId.get(item.id)?.reason === undefined);
+  return `${list} ${silent ? "did not answer" : "refused"} the last check. The rest keeps working.`;
 }
 
 function StateLoading() {
