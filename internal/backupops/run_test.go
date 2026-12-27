@@ -270,6 +270,24 @@ func TestOffHostFailureIsNotClaimed(t *testing.T) {
 	if got := gate(manifest); got.Allowed {
 		t.Fatal("gate opened without an off-host copy")
 	}
+
+	// What failed today does not hide that the copy of yesterday is good.
+	r.offHost = copyNothing
+	mustRun(t, r)
+	good := loadStatus(t, r).OffHost
+	if good.LastGoodAt == nil || !good.LastGoodAt.Equal(*good.CopiedAt) || good.Failed != "" {
+		t.Fatalf("after a good one: %+v", good)
+	}
+	r.offHost = func(context.Context, string) error { return errors.New("exit status 1") }
+	wantFailure(t, r, r.run(context.Background()), backup.FailureOffHost)
+	if after := loadStatus(t, r).OffHost; after.Completed || after.CopiedAt != nil || after.LastGoodAt == nil || !after.LastGoodAt.Equal(*good.LastGoodAt) || after.Failed != backup.OffHostCommandFailed {
+		t.Fatalf("after a failed one: %+v", after)
+	}
+	r.offHost = nil // the owner has turned the command off
+	mustRun(t, r)
+	if after := loadStatus(t, r).OffHost; after.Completed || after.LastGoodAt == nil || after.Failed != "" {
+		t.Fatalf("without the command: %+v", after)
+	}
 }
 
 func TestFailedRestoreTestIsStillCopiedOffHost(t *testing.T) {

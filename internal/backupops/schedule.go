@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/SSujitX/redgres/internal/backupwork"
+	"github.com/SSujitX/redgres/internal/copies"
 )
 
 const systemctl = "/usr/bin/systemctl"
@@ -78,6 +79,10 @@ func Due(ctx context.Context, out io.Writer) error {
 		return err
 	}
 	logf := func(format string, args ...any) { fmt.Fprintf(out, format+"\n", args...) }
+	// A copy that a restart of the server has cut off begins again.
+	if err := copies.Resume(ctx, backupwork.CopiesFile, copies.Client{Path: copies.DefaultSocket}); err != nil {
+		logf("a copy that was cut off does not go on: %v", err)
+	}
 	if !installedSchedule(app, logf).due(time.Now(), lastRun(backupwork.BackupRunFile, logf).DailyAt) {
 		return nil
 	}

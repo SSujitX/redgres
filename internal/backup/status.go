@@ -110,10 +110,21 @@ type RestoreStatus struct {
 	Outcome     string    `json:"outcome"`
 }
 
+// OffHostStatus describes the copy of the last backup at another place.
 type OffHostStatus struct {
 	Completed bool       `json:"completed"`
 	CopiedAt  *time.Time `json:"copied_at"`
+	// LastGoodAt is when the last copy of any backup was complete. A copy that failed
+	// leaves it alone.
+	LastGoodAt *time.Time `json:"last_good_at"`
+	// Failed is why the last copy did not work, or empty: OffHostCommandFailed, or one of
+	// the codes of a copy that Redgres sends itself (ADR-030). It is never text of another
+	// server.
+	Failed string `json:"failed"`
 }
+
+// OffHostCommandFailed says that the command of the owner did not end well.
+const OffHostCommandFailed = "command_failed"
 
 // LoadStatus returns an empty Status when no run has been recorded yet.
 func LoadStatus(catalogDir string, now time.Time) (Status, error) {
@@ -139,6 +150,9 @@ func LoadStatus(catalogDir string, now time.Time) (Status, error) {
 	}
 	if b := status.LastBackup; b != nil && b.FailedDatabases == nil { // written by an older release
 		b.FailedDatabases = []FailedDatabase{}
+	}
+	if off := &status.OffHost; off.LastGoodAt == nil { // the same
+		off.LastGoodAt = off.CopiedAt
 	}
 	return status, nil
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/SSujitX/redgres/internal/backup"
 	"github.com/SSujitX/redgres/internal/backupwork"
 	"github.com/SSujitX/redgres/internal/config"
+	"github.com/SSujitX/redgres/internal/copies"
 	"github.com/SSujitX/redgres/internal/hostsystem"
 )
 
@@ -44,7 +45,9 @@ func Run(ctx context.Context, settings func() (config.Config, error), version st
 	j := &backupJob{
 		console: app, requestFile: backupwork.BackupRequestFile, stopFile: backupwork.StopFile, runFile: backupwork.BackupRunFile,
 		privateDir: backupwork.PrivateDir, schedule: installedSchedule(app, logf), dailyWait: dailyWait, ownerWait: ownerWait, stuckWait: stuckWait,
-		logf: logf,
+		logf: logf, sendAway: func(ctx context.Context, id string) {
+			sendAway(ctx, copies.Client{Path: copies.DefaultSocket}, id, logf)
+		},
 	}
 	j.load = func() (*runner, error) {
 		cfg, err := settings()
@@ -67,6 +70,18 @@ func Run(ctx context.Context, settings func() (config.Config, error), version st
 		j.logf("the unlocked files of a restore stay: %v", err)
 	}
 	return j.run(ctx)
+}
+
+// sendAway gives a backup to the helper for the copies away from this server.
+func sendAway(ctx context.Context, helper copies.Client, id string, logf func(format string, args ...any)) {
+	err := helper.Send(ctx, copies.Caller{Actor: "the backup job", Client: "this server"}, id)
+	switch {
+	case err == nil:
+		logf("a copy of backup set %s goes to the other place", id)
+	case errors.Is(err, copies.ErrOff), errors.Is(err, copies.ErrThere), errors.Is(err, copies.ErrRunning), errors.Is(err, fs.ErrNotExist): // the last one: no helper is installed
+	default:
+		logf("no copy of backup set %s was begun: %v", id, err)
+	}
 }
 
 func newRunner(cfg config.Config, app *account, version string, out io.Writer) (*runner, error) {

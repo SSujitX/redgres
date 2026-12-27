@@ -38,3 +38,29 @@ func TestARunIsOnlyInterruptedAfterItsOwnLimit(t *testing.T) {
 		})
 	}
 }
+
+// 1.5.1 did not write when the last good copy was made.
+func TestTheLastGoodCopyOfAnOlderRelease(t *testing.T) {
+	for text, want := range map[string]string{
+		`{"off_host": {"completed": true, "copied_at": "2026-12-22T02:41:00Z"}}`:                                                                     "2026-12-22T02:41:00Z",
+		`{"off_host": {"completed": false, "copied_at": null}}`:                                                                                      "",
+		`{"off_host": {"completed": false, "copied_at": null, "last_good_at": "2026-12-20T02:41:00Z", "failed": "command_failed"}}`:                  "2026-12-20T02:41:00Z",
+		`{"off_host": {"completed": true, "copied_at": "2026-12-22T02:41:00Z", "last_good_at": "2026-12-22T02:41:00Z", "failed": ""}, "more": true}`: "2026-12-22T02:41:00Z",
+	} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, StatusName), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		status, err := LoadStatus(dir, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := ""
+		if at := status.OffHost.LastGoodAt; at != nil {
+			got = at.Format(time.RFC3339)
+		}
+		if got != want {
+			t.Errorf("%s: %q, want %q", text, got, want)
+		}
+	}
+}
