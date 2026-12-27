@@ -31,6 +31,7 @@ import {
   Logs,
   ServerHealth,
   Services,
+  SshKeys,
   Terminal,
   Updates,
 } from "./server";
@@ -70,6 +71,7 @@ export const articleBodies: Record<DocArticleId, ComponentType> = {
   updates: Updates,
   "files-settings": FilesSettings,
   "firewall-ports": FirewallPorts,
+  "ssh-keys": SshKeys,
   "server-health": ServerHealth,
   "disk-space": DiskSpace,
   "expert-tools": ExpertTools,

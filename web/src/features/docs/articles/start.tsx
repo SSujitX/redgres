@@ -262,7 +262,15 @@ export function ConnectDomain() {
       </Lead>
       <H2>What you need</H2>
       <ul>
-        <li>A domain. The easy way needs its DNS at Cloudflare; a free Cloudflare account is enough.</li>
+        <li>
+          A domain. The easy way needs its DNS at Cloudflare; a free Cloudflare account is enough. If the domain is new
+          there, add it at Cloudflare first and enter the name servers that it shows you where you bought the domain.
+          Cloudflare sends a mail when the domain is ready, mostly after some hours. Redgres cannot connect it before.
+        </li>
+        <li>
+          Zero Trust in the same account, for the sign-in in front of the console. Open <code>one.dash.cloudflare.com</code>{" "}
+          once, choose a team name and the Free plan. Cloudflare may ask for a way to pay, and this plan costs nothing.
+        </li>
         <li>The full installation. An installation of the application alone has no tunnel and no certificates.</li>
       </ul>
       <H2>With Cloudflare</H2>
@@ -272,7 +280,8 @@ export function ConnectDomain() {
         </li>
         <li>
           Create an API token at Cloudflare with these rights: Account, Cloudflare Tunnel, Edit. Account, Access: Apps
-          and Policies, Edit. Zone, Zone, Read. Zone, DNS, Edit. Paste it and choose <Ui>Store token</Ui>.
+          and Policies, Edit. Zone, Zone, Read. Zone, DNS, Edit. Under Zone Resources choose your domain. Paste it and
+          choose <Ui>Store token</Ui>. Redgres asks Cloudflare whether it works.
         </li>
         <li>
           Name the addresses. Enter your domain as the zone and check the address of this server. Redgres suggests five
@@ -283,7 +292,8 @@ export function ConnectDomain() {
           Cloudflare lets in nobody.
         </li>
         <li>
-          Choose <Ui>Issue TLS certificates</Ui>. It can take some minutes.
+          Choose <Ui>Issue TLS certificates</Ui>. It can take some minutes. From then on Redgres renews the certificate by
+          itself.
         </li>
         <li>
           Open the new address of the console in another tab and sign in there. The setup address on port 8989 then
@@ -322,6 +332,31 @@ export function ConnectDomain() {
         and confirm with <Ui>Access configured manually</Ui>. If this way is not a Cloudflare tunnel, the setup address
         does not close by itself. Choose <Ui>Close it now</Ui> once you have signed in at the new address.
       </p>
+      <H2>What Redgres looks after</H2>
+      <p>
+        The page shows how long the certificate is valid that the databases really use, whether Cloudflare still takes the
+        token, and whether the sign-in of Cloudflare is still in front of the console. It checks this when you open it and
+        once a day. When something is wrong, the page says what to do.
+      </p>
+      <Terms>
+        <Term name="Get it again">
+          Renews the certificate and brings it to PostgreSQL and PgBouncer. Connections that are open stay open.
+        </Term>
+        <Term name="Replace the token">
+          For a token that has run out, or that somebody else may have seen. Redgres checks the new one at Cloudflare
+          before the old one goes, then tries a renewal with it, without changing the certificate in use.
+        </Term>
+        <Term name="Everybody can reach the sign-in page">
+          Cloudflare lets everybody through to the console, and only your Redgres password protects it. In Zero Trust look
+          under Access at the application with the name of the console. It needs a rule that allows your e-mail address and
+          nobody else. If the application is gone, disconnect the domain here and connect it again. A rule that lets in
+          everybody after a sign-in at Cloudflare cannot be seen from here, so look there yourself after every change.
+        </Term>
+      </Terms>
+      <p>
+        When the tunnel goes down the console cannot tell you, because you reach it through the tunnel. Cloudflare can send
+        you a mail: in its dashboard open <b>Notifications</b> and add a <b>Tunnel Health Alert</b>.
+      </p>
       <H2>Check it</H2>
       <Cmd id="tunnel-status" />
       <Cmd id="domain-console-answer" />
@@ -332,18 +367,26 @@ export function ConnectDomain() {
           One of the names is in use already. Redgres lists them and changes nothing until you choose{" "}
           <Ui>Replace and apply</Ui>. What it replaces is gone, so look first what it was.
         </Term>
-        <Term name="Let's Encrypt temporarily rate-limited the certificate">
+        <Term name="The domain does not use Cloudflare yet">
+          Its name servers still belong to somebody else. Enter those that Redgres names where you bought the domain, and
+          wait for the mail of Cloudflare.
+        </Term>
+        <Term name="This Cloudflare account has no Zero Trust yet">
+          Open <code>one.dash.cloudflare.com</code>, choose a team name and the Free plan, then try again.
+        </Term>
+        <Term name="Let's Encrypt gives out no more certificates for now">
           Too many certificates were asked for these names. Wait until the time the button shows. Trying again earlier
           does not help.
         </Term>
-        <Term name="The DNS challenge did not become ready">
-          The DNS record was not visible in time. Wait some minutes and choose the button again.
+        <Term name="Let's Encrypt did not find the DNS record">
+          The record was not visible in time. Wait some minutes and choose the button again.
         </Term>
-        <Term name="Cloudflare rejected the DNS credentials">
-          The token is wrong, deleted or lacks a right. Make a new one with the four rights above and store it.
+        <Term name="Cloudflare refused the token">
+          It is wrong, deleted, has run out or lacks a right. Make a new one with the four rights above and choose{" "}
+          <Ui>Replace the token</Ui>.
         </Term>
-        <Term name="The certificate service did not complete the request">
-          Read the log of the certificates for the reason.
+        <Term name="PostgreSQL or PgBouncer did not take the certificate">
+          The old one stays in use. Redgres tries again every hour, and the log below says why it went wrong.
         </Term>
       </Terms>
       <Cmd id="logs-certificates" />

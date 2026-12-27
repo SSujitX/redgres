@@ -826,6 +826,9 @@ export function FirewallPorts() {
       </p>
       <Cmd id="ports-list" />
       <Cmd id="firewall-status" />
+      <p>
+        SSH is open to everybody who tries. <DocLink to="ssh-keys" /> shows how to let in only who has your key.
+      </p>
       <H2>Turn the firewall on</H2>
       <p>
         <On system="rhel">It may be on already. </On>
@@ -866,6 +869,91 @@ export function FirewallPorts() {
         left:
       </p>
       <Cmd id="firewall-close-setup" />
+    </>
+  );
+}
+
+export function SshKeys() {
+  return (
+    <>
+      <Lead>
+        On the internet programs try passwords on SSH all day. With a key there is nothing left to guess. Redgres itself
+        does not use SSH, so nothing in this console changes. Go in this order, and keep the SSH window that you have now
+        open until the end.
+      </Lead>
+      <H2>What you need</H2>
+      <ul>
+        <li>Your own computer with the program ssh. Windows, macOS and Linux have it.</li>
+        <li>
+          A second way in, for the day something goes wrong: the console of your server in the control panel of the
+          hosting company. It works without SSH and asks for the password of the server. Open it once now and look whether
+          it lets you in.
+        </li>
+        <li>If you sign in with another name than root, write that name in place of root below.</li>
+      </ul>
+      <H2>Make a key and bring it to the server</H2>
+      <p>
+        If SSH already lets you in without asking for the password of the server, you have a key. Go on with the next
+        step.
+      </p>
+      <Example title="On your own computer: make a key">ssh-keygen -t ed25519</Example>
+      <p>
+        Press Enter when it asks for a place. If it says that the file exists, you have a key already: answer n and go on.
+        The password it asks for protects the key on your computer. <code>id_ed25519</code> never leaves your computer,
+        and <code>id_ed25519.pub</code> is the part for the server.
+      </p>
+      <Example title="On your own computer: bring it to the server">
+        {
+          'cat ~/.ssh/id_ed25519.pub | ssh root@SERVER "umask 077; mkdir -p ~/.ssh; echo >> ~/.ssh/authorized_keys; cat >> ~/.ssh/authorized_keys"'
+        }
+      </Example>
+      <p>
+        On Windows type both in PowerShell. SERVER is the address of your server. This asks for its password for the last
+        time. The key then stands in this list:
+      </p>
+      <Cmd id="ssh-keys-list" />
+      <H2>Try the key</H2>
+      <p>Leave the first window open and open a second one.</p>
+      <Example title="On your own computer: sign in with the key only">
+        ssh -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no root@SERVER
+      </Example>
+      <p>
+        It has to let you in. If it answers <code>Permission denied</code>, stop here: the server does not know your key
+        yet, and without passwords you would be locked out.
+      </p>
+      <H2>Close SSH to passwords</H2>
+      <Cmd id="ssh-passwords-close" />
+      <p>
+        The first line writes a file of its own. SSH takes the first answer that it reads, so the name begins with 00:
+        many hosting companies leave a file <code>50-cloud-init.conf</code> that allows passwords, and that one would win
+        over a later one. The second line looks for mistakes and loads the file only when there are none. Connections that
+        are open stay open.
+      </p>
+      <H2>Check it</H2>
+      <Cmd id="ssh-passwords-now" />
+      <p>
+        <code>passwordauthentication</code> and <code>kbdinteractiveauthentication</code> have to say no. If one says yes,
+        see which file decides it:
+      </p>
+      <Cmd id="ssh-passwords-who" />
+      <p>
+        The line <code>Include</code> has to be there and above the others. If it is missing, write{" "}
+        <code>Include /etc/ssh/sshd_config.d/*.conf</code> as the first line of <code>/etc/ssh/sshd_config</code> and load
+        it again. Then try from your own computer what a stranger would try:
+      </p>
+      <Example title="On your own computer: sign in without the key">
+        ssh -o PubkeyAuthentication=no root@SERVER
+      </Example>
+      <p>
+        It has to answer <code>Permission denied</code> and must not ask for a password. Sign in with the key in a new
+        window once more, and only then close the first one.
+      </p>
+      <H2>If you locked yourself out</H2>
+      <p>
+        Open the console of your server in the control panel of the hosting company and sign in there with the password.
+        If the page <Ui>Terminal</Ui> is turned on, it works too. This allows passwords again:
+      </p>
+      <Cmd id="ssh-passwords-open" />
     </>
   );
 }
