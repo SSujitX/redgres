@@ -959,6 +959,8 @@ install --yes
 check 'an odd step in it is not printed' all '[[ "${rc}" -eq 0 ]]' 'printed "Continuing the installation of Redgres 1.4.0."'
 
 # --- GitHub ---
+newest_tag() { sed -n '/^redgres_newest_tag() {/,/^}/p' "${repo}/$1"; }
+check 'both public scripts read the newest release in the same way' all '[[ -n "$(newest_tag install.sh)" ]]' '[[ "$(newest_tag install.sh)" == "$(newest_tag upgrade.sh)" ]]'
 new_server limit
 echo 403 >"${R}/api-answer"
 install --yes

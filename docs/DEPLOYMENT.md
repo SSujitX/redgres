@@ -102,7 +102,7 @@ SELinux stays enforcing. Redgres sets no rule and no exception: its files have t
 | Doors to the expert tools | inside Redgres | `127.0.0.1:5050` (pgAdmin), `127.0.0.1:5540` (Redis Insight) |
 | Terminal and Logs helpers | systemd, started on demand as root | Unix sockets in `/run`, no network port |
 | Limit for the server logs (`redgres-logs-tidy`) | systemd timer and path unit, as root | none |
-| Updates, clean-up, restarts and extensions of PostgreSQL from the console (`redgres-care`) | systemd path unit, timer and start of the server, as root | none; asks the package servers and `api.github.com` |
+| Updates, clean-up, restarts and extensions of PostgreSQL from the console (`redgres-care`) | systemd path unit, timer and start of the server, as root | none; asks the package servers and `github.com` with `api.github.com` |
 | Access job (`redgres-access`) | systemd, root, started by a request of the console, every hour by a timer, and at every start of the server | none |
 | Backups (`redgres-backup`) | systemd timer that looks every half hour whether one is due (`redgres-backup-due`), and a path unit for the page Backup and restore, as root | none |
 | Restores (`redgres-restore`) | systemd path unit, and at every start of the server, as root | none |

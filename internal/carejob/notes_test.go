@@ -298,7 +298,7 @@ func releases(t *testing.T, list ...published) string {
 func TestReleasesBetween(t *testing.T) {
 	day := "2027-01-20T08:00:00Z"
 	s := newServer(t)
-	s.sys.latest = `{"tag_name":"v1.10.0"}`
+	s.sys.latest = releasePage + "1.10.0"
 	s.sys.releases = releases(t,
 		published{Tag: "v1.9.0", Published: day, Body: "### Upgrade notes\n- Nine"},
 		published{Tag: "v1.11.0", Published: day, Body: "### Upgrade notes\n- Not the newest for GitHub"},
@@ -330,7 +330,7 @@ func TestMoreReleasesThanAreRead(t *testing.T) {
 		list = append(list, published{Tag: fmt.Sprintf("v2.%d.0", releasesAsked-i), Body: body})
 	}
 	s := newServer(t)
-	s.sys.latest, s.sys.releases = `{"tag_name":"v2.30.0"}`, releases(t, list...)
+	s.sys.latest, s.sys.releases = releasePage+"2.30.0", releases(t, list...)
 	s.do(servercare.Request{Action: servercare.Check})
 	r := s.lastState().Release
 	if len(r.Notes) != releasesAsked || !r.NotesCut || jsonSize(r.Notes) > maxNotesOfAll+1024 {

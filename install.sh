@@ -2584,23 +2584,30 @@ redgres_read_releases() {
 # Prints the tag of the newest release, such as v1.5.1. GitHub names it in the address that its
 # page leads to. Its API says it too, but answers one address only 60 times an hour.
 redgres_newest_tag() {
-  local page
-  page="$(curl -fsS --proto '=https' --retry 2 --retry-connrefused --retry-max-time 30 --connect-timeout 20 --max-time 60 \
-    -o /dev/null -w '%{redirect_url}' "https://github.com/${REPO}/releases/latest" 2>/dev/null)" || return 1
-  [[ "${page}" =~ ^https://github\.com/[^/]+/[^/]+/releases/tag/(v[0-9]+\.[0-9]+\.[0-9]+)$ ]] || return 1
-  printf '%s' "${BASH_REMATCH[1]}"
+  local tag
+  # --no-location: the owner's .curlrc may follow, and then nothing says where to.
+  tag="$(curl -fsS --no-location --proto '=https' --retry 2 --retry-connrefused --retry-max-time 30 --connect-timeout 20 --max-time 60 \
+    -o /dev/null -w '%{redirect_url}' "https://github.com/${REPO}/releases/latest")" || return 1
+  tag="${tag#"https://github.com/${REPO}/releases/tag/"}"
+  [[ "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 1
+  printf '%s' "${tag}"
 }
 
 # Sets VERSION: the one that was named, the newest, or the one the owner chooses.
 redgres_choose_release() {
   local version day note newest
   local -a rows=()
+  if [[ -z "${WANTED}" ]]; then
+    redgres_waiting 'Asking GitHub'
+    newest="$(redgres_newest_tag 2>/dev/null)" || newest=''
+    newest="${newest#v}"
+    redgres_waited
+  fi
   if [[ -n "${WANTED}" ]]; then
     VERSION="${WANTED}"
-  elif newest="$(redgres_newest_tag)" && [[ "${YES}" -eq 1 ]]; then
-    VERSION="${newest#v}"
+  elif [[ "${YES}" -eq 1 && -n "${newest}" ]]; then
+    VERSION="${newest}"
   else
-    newest="${newest#v}"
     redgres_ask_github "${API}/releases" "Wait an hour, or look at https://github.com/${REPO}/releases" \
       'and name the version, which needs no question to GitHub:' '' "  $(WANTED="${newest:-VERSION}" redgres_command)" '' || ANSWER=''
     while read -r version day; do

@@ -397,7 +397,13 @@ var client = &http.Client{
 	},
 }
 
-func (Host) Get(ctx context.Context, url string) ([]byte, error) {
+// stays goes nowhere: where a page leads to is its answer.
+var stays = &http.Client{
+	Timeout:       20 * time.Second,
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+func ask(ctx context.Context, url string) (*http.Request, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
@@ -405,6 +411,31 @@ func (Host) Get(ctx context.Context, url string) ([]byte, error) {
 	// GitHub refuses requests without a name. This one says nothing about the
 	// server or its owner.
 	req.Header.Set("User-Agent", "redgres")
+	return req, nil
+}
+
+func (Host) LeadsTo(ctx context.Context, url string) (string, error) {
+	req, err := ask(ctx, url)
+	if err != nil {
+		return "", err
+	}
+	res, err := stays.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer res.Body.Close()
+	to, err := res.Location()
+	if err != nil || res.StatusCode/100 != 3 {
+		return "", fmt.Errorf("the answer is %s and leads nowhere", res.Status)
+	}
+	return to.String(), nil
+}
+
+func (Host) Get(ctx context.Context, url string) ([]byte, error) {
+	req, err := ask(ctx, url)
+	if err != nil {
+		return nil, err
+	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	res, err := client.Do(req)
 	if err != nil {

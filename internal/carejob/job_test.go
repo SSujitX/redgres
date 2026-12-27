@@ -136,7 +136,8 @@ func TestFailedLookKeepsTheOneBefore(t *testing.T) {
 }
 
 func TestGitHubDoesNotStopTheLook(t *testing.T) {
-	for _, answer := range []string{"", "<html>", `{"tag_name":"v1.5.0; reboot"}`, `{"tag_name":"nightly"}`} {
+	for _, answer := range []string{"", "https://github.com/login", "https://github.com/SSujitX/redgres/releases", releasePage + "1.5.0; reboot", releasePage + "1.5.0-rc1",
+		"https://github.com/SSujitX/redgres/releases/tag/nightly", "https://evil.example/SSujitX/redgres/releases/tag/v1.5.0"} {
 		s := newServer(t)
 		s.sys.latest, s.sys.online = answer, answer != ""
 		run := s.do(servercare.Request{Action: servercare.Check})

@@ -72,7 +72,7 @@ func newFakeSystem() *fakeSystem {
 		boot:   Boot{ID: "kernel-1", Since: time.Now().Add(-time.Hour), Mark: "kernel-1/1"},
 		free:   10 << 30,
 		cache:  3000,
-		latest: `{"tag_name":"v1.5.0"}`,
+		latest: releasePage + "1.5.0",
 		releases: `[{"tag_name":"v1.5.0","published_at":"2027-01-20T08:00:00Z","body":"### Upgrade notes\n- Read this.\n### Fixed\n- A mistake."},
 			{"tag_name":"v1.4.0","published_at":"2027-01-10T08:00:00Z","body":"### Added\n- A page."},
 			{"tag_name":"v1.3.0","published_at":"2026-12-24T03:24:25Z","body":"### Added\n- Something old."}]`,
@@ -227,13 +227,17 @@ func (f *fakeSystem) Family() hostsystem.Family { return cmp.Or(f.family, hostsy
 func (f *fakeSystem) Outdated(cgroup string) bool { return slices.Contains(f.old, cgroup) }
 
 func (f *fakeSystem) Get(_ context.Context, url string) ([]byte, error) {
-	if !f.online || url == releaseList && f.releases == "" {
+	if !f.online || url != releaseList || f.releases == "" {
 		return nil, errors.New("no route to host")
 	}
-	if url == releaseList {
-		return []byte(f.releases), nil
+	return []byte(f.releases), nil
+}
+
+func (f *fakeSystem) LeadsTo(_ context.Context, url string) (string, error) {
+	if !f.online || url != latestRelease {
+		return "", errors.New("no route to host")
 	}
-	return []byte(f.latest), nil
+	return f.latest, nil
 }
 
 func (f *fakeSystem) did(part string) bool {

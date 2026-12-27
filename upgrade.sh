@@ -1610,11 +1610,13 @@ redgres_leave_upgrade() {
 # Prints the tag of the newest release, such as v1.5.1. GitHub names it in the address that its
 # page leads to. Its API says it too, but answers one address only 60 times an hour.
 redgres_newest_tag() {
-  local page
-  page="$(curl -fsS --proto '=https' --retry 2 --retry-connrefused --retry-max-time 30 --connect-timeout 20 --max-time 60 \
-    -o /dev/null -w '%{redirect_url}' "https://github.com/${REPO}/releases/latest" 2>/dev/null)" || return 1
-  [[ "${page}" =~ ^https://github\.com/[^/]+/[^/]+/releases/tag/(v[0-9]+\.[0-9]+\.[0-9]+)$ ]] || return 1
-  printf '%s' "${BASH_REMATCH[1]}"
+  local tag
+  # --no-location: the owner's .curlrc may follow, and then nothing says where to.
+  tag="$(curl -fsS --no-location --proto '=https' --retry 2 --retry-connrefused --retry-max-time 30 --connect-timeout 20 --max-time 60 \
+    -o /dev/null -w '%{redirect_url}' "https://github.com/${REPO}/releases/latest")" || return 1
+  tag="${tag#"https://github.com/${REPO}/releases/tag/"}"
+  [[ "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 1
+  printf '%s' "${tag}"
 }
 
 # What of the output the owner has to know: the notices, and what was not set up. Each line is
@@ -1685,7 +1687,7 @@ printf '\n%s\n\n' "$(redgres_look_line '' '' 'Redgres upgrade' "${SYSTEM}")"
 TITLED=1
 
 redgres_spin 'Asking GitHub'
-TAG="$(redgres_newest_tag)" || { redgres_stop_if_asked; die "GitHub did not name the newest release. Look at the network of this server, then run the same command again. Nothing was changed"; }
+TAG="$(redgres_newest_tag)" || { redgres_stop_if_asked; die "GitHub did not name the newest release. Look at https://github.com/${REPO}/releases and at the network of this server, then run the same command again. Nothing was changed"; }
 redgres_spin_end
 VERSION="${TAG#v}"
 [[ -z "${EXPECT}" || "${EXPECT}" == "${VERSION}" ]] || die "the newest release is ${VERSION}, not ${EXPECT}. Nothing was changed"

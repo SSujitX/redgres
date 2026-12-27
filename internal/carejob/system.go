@@ -65,6 +65,8 @@ type System interface {
 	Outdated(cgroup string) bool
 	// Get fetches a small public document.
 	Get(ctx context.Context, url string) ([]byte, error)
+	// LeadsTo returns the address that a public page leads to, and does not go there.
+	LeadsTo(ctx context.Context, url string) (string, error)
 }
 
 // Boot is one start of the server.

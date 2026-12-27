@@ -2,7 +2,6 @@ package carejob
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -13,7 +12,10 @@ import (
 )
 
 const (
-	latestRelease = "https://api.github.com/repos/SSujitX/redgres/releases/latest"
+	// This page leads to the one of the newest release. The API of GitHub says it too, but
+	// answers one address only 60 times an hour, which servers that share one soon reach.
+	latestRelease = "https://github.com/SSujitX/redgres/releases/latest"
+	releasePage   = "https://github.com/SSujitX/redgres/releases/tag/v"
 	currentDir    = "/opt/redgres/current"
 	upgradeScript = currentDir + "/installer/upgrade.sh"
 	// The update replaces the release that the script came with.
@@ -35,17 +37,11 @@ func (j *Job) newest(ctx context.Context, known servercare.Release) servercare.R
 }
 
 func (j *Job) latest(ctx context.Context) (string, error) {
-	body, err := j.sys.Get(ctx, latestRelease)
+	page, err := j.sys.LeadsTo(ctx, latestRelease)
 	if err != nil {
 		return "", fail(servercare.FailedOffline, err)
 	}
-	var release struct {
-		Tag string `json:"tag_name"`
-	}
-	if err := json.Unmarshal(body, &release); err != nil {
-		return "", fail(servercare.FailedOffline, err)
-	}
-	version := strings.TrimPrefix(release.Tag, "v")
+	version := strings.TrimPrefix(page, releasePage)
 	if !plainVersion.MatchString(version) {
 		return "", fail(servercare.FailedOffline, errors.New("GitHub named no version"))
 	}

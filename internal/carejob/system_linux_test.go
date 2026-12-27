@@ -6,6 +6,8 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -311,6 +313,31 @@ func TestRunsDeleted(t *testing.T) {
 	} {
 		if runsDeleted([]byte(line+"\n")) != want {
 			t.Errorf("%q: %v", line, !want)
+		}
+	}
+}
+
+func TestWhereAPageLeadsTo(t *testing.T) {
+	answer := func(status int, to string) *httptest.Server {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/latest" {
+				t.Errorf("it went to %s", r.URL.Path)
+			}
+			if to != "" {
+				w.Header().Set("Location", to)
+			}
+			w.WriteHeader(status)
+		}))
+		t.Cleanup(server.Close)
+		return server
+	}
+	server := answer(http.StatusFound, "/tag/v1.5.0")
+	if to, err := (Host{}).LeadsTo(t.Context(), server.URL+"/latest"); err != nil || to != server.URL+"/tag/v1.5.0" {
+		t.Errorf("%q %v", to, err)
+	}
+	for _, server := range []*httptest.Server{answer(http.StatusOK, ""), answer(http.StatusOK, "/tag/v1.5.0"), answer(http.StatusFound, ""), answer(http.StatusForbidden, "")} {
+		if to, err := (Host{}).LeadsTo(t.Context(), server.URL+"/latest"); err == nil {
+			t.Errorf("%q", to)
 		}
 	}
 }

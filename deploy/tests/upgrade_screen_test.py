@@ -231,6 +231,17 @@ def ctrl_c_while_it_downloads(server):
     same(os.listdir(server.root + "/var/lib/redgres-release"), [])
 
 
+def an_answer_that_names_no_release(server):
+    at = "https://github.com/SSujitX/redgres/releases"
+    for page in ("", at, at + "/tag/v1.4.1-rc1", at + "/tag/v1.4.1/../v9", at + "/tag/v1.4\x1b]0;x\x07.1", "https://github.com/login",
+                 "https://evil.example/SSujitX/redgres/releases/tag/v1.4.1", "https://github.com/Somebody/redgres/releases/tag/v1.4.1"):
+        server.write("web/latest", page)
+        t = server.start()
+        assert t.finish() == 1 and "GitHub did not name the newest release" in t.everything() and "Newest" not in t.everything(), (page, t.everything())
+        assert "\x1b]0" not in t.raw, page
+    assert "download" not in server.read("calls"), server.read("calls")
+
+
 def no_network(server):
     server.write("no-network", "")
     t = server.start()
@@ -309,7 +320,7 @@ def the_folder_of_the_log_is_a_link(server):
 CASES = [
     (an_upgrade, {}), (what_the_owner_has_to_do, {}), (while_it_works, {}), (nothing_new, {"installed": "1.4.1"}), (a_newer_one_is_here, {"installed": "1.5.0"}),
     (an_older_clone_installed_it, {"installed": "1.4.1"}), (the_last_one_was_cut_off, {"installed": "1.4.1"}),
-    (it_does_not_start, {}), (ctrl_c_while_it_installs, {}), (ctrl_c_while_it_downloads, {}), (no_network, {}), (another_download, {}),
+    (it_does_not_start, {}), (ctrl_c_while_it_installs, {}), (ctrl_c_while_it_downloads, {}), (an_answer_that_names_no_release, {}), (no_network, {}), (another_download, {}),
     (read_by_a_program, {}), (all_of_it, {}), (narrow_and_without_colours, {}), (the_log_is_no_link, {}),
     (the_last_steps_fail, {}), (the_last_steps_fail_and_it_does_not_answer, {}), (the_folder_of_the_log_is_a_link, {}),
 ]
