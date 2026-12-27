@@ -11,6 +11,8 @@ import Missing from "./Missing";
 import RecordLimits from "./RecordLimits";
 import SettingRow from "./SettingRow";
 import SwitchRows from "./SwitchRows";
+import TwoStepRow from "./TwoStepRow";
+import { useTwoStep } from "./useTwoStep";
 
 type SettingsPageProps = {
   csrf: string;
@@ -36,20 +38,25 @@ export default function SettingsPage({
   const access = useServerAccess(changes.switches === null);
   const accessIsStill = access.state ? !access.state.applying : access.silent;
   const storage = useStorage();
+  const twoStep = useTwoStep();
   const pageRef = useRef<HTMLElement | null>(null);
-  const arrived = [access.state, changes.switches, storage.storage].filter((answer) => answer !== null).length;
+  const arrived = [access.state, changes.switches, storage.storage, twoStep.state].filter((answer) => answer !== null).length;
   useShownPart(pageRef, part && partId(part), focusNonce, arrived);
   // The message at the top would push away what can be used, so it stands there only when the switches are missing
   // too. Then it speaks for every part. Otherwise a part speaks for itself, at its place.
   const missing = {
     records: changes.failure !== null && storage.storage === null && storage.error !== "",
     access: changes.failure !== null && access.state === null && (access.silent || storage.error !== ""),
+    twoStep: changes.failure !== null && twoStep.state === null && twoStep.error !== "",
   };
 
   function loadMissing() {
     changes.retry();
     if (missing.records) {
       storage.readAgain();
+    }
+    if (missing.twoStep) {
+      twoStep.readAgain();
     }
     if (access.state === null) {
       access.askAgain();
@@ -112,11 +119,12 @@ export default function SettingsPage({
           <RecordLimits csrf={csrf} answer={storage} />
         )}
       </Part>
-      <Part id="account" title="Your password">
+      <Part id="account" title="Your sign-in">
         <ul className="setting-rows">
           <li>
             <SettingRow
               id="setting-password"
+              name="Password"
               about="Opens this console and, if it is turned on, the terminal. After a change you sign in again, and all API keys stop working."
               wide
             >
@@ -129,6 +137,13 @@ export default function SettingsPage({
                 Change password
               </button>
             </SettingRow>
+          </li>
+          <li>
+            {missing.twoStep ? (
+              <Missing>Whether the second step is on is not loaded.</Missing>
+            ) : (
+              <TwoStepRow csrf={csrf} answer={twoStep} onSelectArticle={onSelectArticle} />
+            )}
           </li>
         </ul>
       </Part>

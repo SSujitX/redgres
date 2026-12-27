@@ -150,6 +150,13 @@ export default function RestoredServer({ asked, onNavigate, onOpenSettings, onOp
           </button>
           , make new ones. The old ones stay behind.
         </li>
+        <li>
+          If the old server asked for a code at sign-in, turn that on again under{" "}
+          <button type="button" className="doc-link" onClick={() => onOpenSettings("account")}>
+            Your sign-in
+          </button>
+          . Its key stayed there too.
+        </li>
       </ol>
       <button
         type="button"

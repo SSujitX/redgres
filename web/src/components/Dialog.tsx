@@ -43,6 +43,8 @@ type DialogProps = {
   errorId?: string;
   /** What closing would lose, as a sentence. Closing and leaving the page then ask first. */
   unsaved?: string;
+  /** What the two answers to that are called, when nothing is edited here. */
+  unsavedAnswers?: { stay: string; leave: string };
   /** Asks about leaving, so it lies above every other dialog. */
   question?: boolean;
   returnFocusRef?: RefObject<HTMLElement | null>;
@@ -167,6 +169,7 @@ export default function Dialog({
   errorWait = "",
   errorId,
   unsaved = "",
+  unsavedAnswers = { stay: "Keep editing", leave: "Discard" },
   question = false,
   returnFocusRef,
   onCancel,
@@ -300,8 +303,8 @@ export default function Dialog({
           question
           title={exit.question ? "Leave without keeping it?" : "Close without keeping it?"}
           intro={exit.question ?? unsaved}
-          cancelLabel="Keep editing"
-          confirmLabel="Discard"
+          cancelLabel={unsavedAnswers.stay}
+          confirmLabel={unsavedAnswers.leave}
           danger
           submitting={false}
           onCancel={() => {
