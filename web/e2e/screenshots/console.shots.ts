@@ -51,8 +51,17 @@ const pictures: Picture[] = [
     name: "extensions",
     open: async (page) => {
       await page.goto("/postgres/extensions");
-      await expect(page.getByText("7 extensions are on in your databases.")).toBeVisible();
+      await expect(page.getByText("8 extensions are on in your databases.")).toBeVisible();
       await expect(page.getByText(/^Not installed\. 38 packages, 54\.2\sMB to download\.$/)).toBeVisible();
+    },
+  },
+  {
+    name: "activity",
+    open: async (page) => {
+      await page.goto("/postgres/activity");
+      await expect(page.getByText("1 connection keeps 1 other waiting.")).toBeVisible();
+      await expect(page.getByText("page_views", { exact: true })).toBeVisible();
+      await expect(page.getByText(/^SELECT p\.id, p\.name, p\.price/)).toBeVisible();
     },
   },
   {
@@ -61,6 +70,18 @@ const pictures: Picture[] = [
       await page.goto("/redis/keys");
       await expect(page.getByText("mailing:queue")).toBeVisible();
       await expect(page.getByText("9,377")).toBeVisible();
+    },
+  },
+  {
+    name: "redis-user",
+    open: async (page) => {
+      await page.goto("/redis");
+      await page.getByRole("button", { name: /^mailing_queue/ }).click();
+      const details = page.getByRole("region", { name: "ACL user details" });
+      await expect(details.getByText("redgres-redis:6379")).toBeVisible();
+      await expect(details.getByText("1,508 keys")).toBeVisible();
+      await expect(details.getByRole("button", { name: "Allow zadd" })).toBeVisible();
+      await page.evaluate(() => window.scrollTo(0, 0));
     },
   },
   {
@@ -74,7 +95,7 @@ const pictures: Picture[] = [
     name: "backups",
     open: async (page) => {
       await page.goto("/backups");
-      await expect(page.locator(".backup-list > li")).toHaveCount(8);
+      await expect(page.locator(".backup-list > li")).toHaveCount(9);
     },
   },
   {
@@ -129,6 +150,16 @@ const pictures: Picture[] = [
     open: async (page) => {
       await page.goto("/settings");
       await expect(page.getByText("198.51.100.24").first()).toBeVisible();
+    },
+  },
+  {
+    name: "alerts",
+    open: async (page) => {
+      await page.goto("/settings");
+      const title = page.getByRole("heading", { name: "Alerts", exact: true });
+      await expect(page.getByText("E-mail to admin@example.com")).toBeVisible();
+      await expect(page.getByText("https://hc-ping.com/…9c1e")).toBeVisible();
+      await title.evaluate((heading) => heading.scrollIntoView({ block: "start" }));
     },
   },
 ];

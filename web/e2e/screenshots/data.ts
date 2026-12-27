@@ -3,11 +3,19 @@
  * addresses are made up. Names end in example.com, and addresses come from the ranges kept for documentation
  * (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24). Nothing here is a person, a password or a real server.
  * Everything is fixed, so that a second run gives the same pictures.
+ *
+ * The story behind it, which all pages have to agree on: Wednesday morning, 30 December 2026. On Monday at noon the
+ * owner made a backup, upgraded to 1.6.0, restarted PostgreSQL once for its new limits, and turned on what came with
+ * it: the second step, the messages, two backups a day and their copies to a storage outside. All is well since then.
  */
 import type { Page, WebSocketRoute } from "@playwright/test";
+import type { Activity, LargeTables, SlowQueries } from "../../src/api/activity";
+import type { Alerts } from "../../src/api/alerts";
+import type { Copies, SentCopy } from "../../src/api/copies";
+import type { PostgresAccess } from "../../src/api/postgresAccess";
 import { backup as oneBackup, calmBackups, everyDay, nightRun } from "../backups-data";
-import { extensionsAnswer, installed, onIn } from "../extensions-data";
-import { calmHistory, calmStats, serverNow, waitingState } from "../server-data";
+import { extensionsAnswer, installed, onIn, packages } from "../extensions-data";
+import { calmHistory, calmStats, quietState, serverNow } from "../server-data";
 
 const KIB = 1024;
 const MIB = 1024 ** 2;
@@ -16,13 +24,18 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-export const now = serverNow;
+export const now = Date.parse("2026-12-30T10:42:08Z");
 const ago = (ms: number) => new Date(now - ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+/** The same moment for what the tests see at another time. */
+const later = (at: string) => new Date(Date.parse(at) + now - serverNow).toISOString();
+/** The restart of PostgreSQL on Monday. */
+const postgresStarted = "2026-12-28T13:06:20Z";
 const requestId = "0".repeat(32);
 
 const session = {
   owner: { username: "admin" },
   csrf_token: "0".repeat(64),
+  sign_in: { at: ago(2.2 * HOUR), address: "198.51.100.24", failed: 0, had_password: 0 },
   capabilities: [
     "platform.read",
     "platform.network",
@@ -30,18 +43,20 @@ const session = {
     "platform.terminal",
     "platform.logs",
     "platform.care",
+    "platform.keys",
     "audit.read",
     ...["postgres", "redis"].flatMap((engine) => ["read", "provision", "credentials", "destructive"].map((right) => `${engine}.${right}`)),
   ],
   tool_links: { pgadmin: "https://pgadmin.example.com", redisinsight: "https://redisinsight.example.com" },
   expert_tools: { pgadmin_login: true },
-  version: "1.4.0",
+  version: "1.6.0",
   system: "debian",
   request_id: requestId,
 };
 
 const status = {
   components: ["redgres_state", "postgres_direct", "pgbouncer", "redis", "tool_links"].map((id) => ({ id, state: "ok" })),
+  findings: [],
   request_id: requestId,
 };
 
@@ -53,6 +68,7 @@ const redisStatus = {
     connected_clients: 14,
     used_memory_bytes: 183.4 * MIB,
     max_memory_bytes: 1 * GIB,
+    max_memory_policy: "noeviction",
     ops_per_sec: 1284,
     db_size: 18_412,
     latency_ms: 0.31,
@@ -76,34 +92,40 @@ const event = (id: number, before: number, action: string, target: string, actor
 
 const events = [
   event(4218, 3 * MINUTE + 12_000, "owner.login", "admin"),
-  event(4217, 21 * MINUTE, "postgres.database.create", "bookings", "key deploy pipeline"),
+  event(4217, 21 * MINUTE, "postgres.credential.reveal", "bookings", "key deploy pipeline"),
   event(4216, 1.4 * HOUR, "postgres.rows.update", "shop.public.orders"),
   event(4215, 2.1 * HOUR, "redis.user.create", "mailing_queue"),
-  event(4214, 18.6 * HOUR, "postgres.credential.rotate", "analytics"),
-  event(4213, 19.2 * HOUR, "postgres.access", "2 addresses"),
-  event(4212, 22.9 * HOUR, "server.update", "14 packages"),
-  event(4211, 23.4 * HOUR, "terminal.open", "root"),
+  event(4214, 2.2 * HOUR, "owner.login", "admin"),
+  event(4213, 18.6 * HOUR, "postgres.credential.rotate", "analytics"),
+  event(4212, 19.2 * HOUR, "postgres.access", "2 addresses"),
+  event(4211, 22.9 * HOUR, "server.update", "all"),
 ];
 
 /* ----------------------------------------------------------- PostgreSQL */
 
+/** `size` is that of its tables and of what PostgreSQL adds. The connections are the same on every page. */
 const databases = [
   { name: "accounting", size: 88.2 * MIB, connections: 3 },
   { name: "analytics", size: 3.71 * GIB, connections: 9 },
   { name: "bookings", size: 9.4 * MIB, connections: 2 },
   { name: "mailing", size: 41.7 * MIB, connections: 4 },
-  { name: "shop", size: 1.24 * GIB, connections: 18 },
+  { name: "shop", size: 471 * MIB, connections: 18 },
   { name: "wiki", size: 126 * MIB, connections: 1 },
 ].map(({ name, size, connections }) => ({
   name,
   owner: `app_${name}`,
+  managed: true,
   size: `${Math.round(size / MIB)} MB`,
   size_bytes: Math.round(size),
   connection_count: connections,
 }));
 
-/** pgvector was installed for the shop, PostGIS is offered with what it brings, and pg_stat_statements waits for a restart. */
-const extensions = extensionsAnswer(
+/** With those of Redgres itself, which stand under `postgres` and in no project. */
+const connectionsInUse = databases.reduce((sum, { connection_count }) => sum + connection_count, 3);
+const mostConnections = 200;
+
+/** pgvector was installed for the shop, PostGIS is offered with what it brings, and PostgreSQL counts its queries. */
+const extensionList = extensionsAnswer(
   {
     vector: installed(["shop"]),
     pg_trgm: onIn("shop", "wiki"),
@@ -111,18 +133,26 @@ const extensions = extensionsAnswer(
     citext: onIn("accounting", "mailing", "shop"),
     "uuid-ossp": onIn("bookings"),
     btree_gist: onIn("bookings"),
+    pg_stat_statements: { ...onIn("analytics", "shop"), loaded: true },
     pgcrypto: onIn("accounting", "shop"),
   },
-  { databases: databases.map(({ name }) => name), request_id: "0".repeat(32) },
+  { databases: databases.map(({ name }) => name), major: 19, preload: "redgres", looked_at: ago(3.2 * HOUR), request_id: requestId },
 );
+/** The examples of the tests have the packages of PostgreSQL 18. */
+const extensions = {
+  ...extensionList,
+  extensions: extensionList.extensions.map((row) =>
+    row.package && packages[row.name] ? { ...row, package: { ...row.package, name: row.package.name.replace("postgresql-18-", "postgresql-19-") } } : row,
+  ),
+};
 
 const postgresStatus = {
   state: "ok",
   metrics: {
     version: "19.0",
-    uptime_seconds: 14 * 86_400 + 7 * 3600,
-    connections: 23,
-    max_connections: 100,
+    uptime_seconds: Math.round((now - Date.parse(postgresStarted)) / 1000),
+    connections: connectionsInUse,
+    max_connections: mostConnections,
     latency_ms: 0.38,
     cache_hit_percent: 99.42,
   },
@@ -132,8 +162,8 @@ const postgresStatus = {
       version: "1.26.2",
       pool_mode: "transaction",
       clients: 86,
-      max_clients: 200,
-      server_connections: 11,
+      max_clients: 1000,
+      server_connections: 21,
       waiting_clients: 0,
       queries_per_second: 412,
       latency_ms: 0.12,
@@ -144,7 +174,7 @@ const postgresStatus = {
 
 const database = {
   ...databases.find(({ name }) => name === "shop"),
-  managed: true,
+  can_take_over: false,
   connection_limit: 40,
   owner_connections: 18,
   collation: "en_US.UTF-8",
@@ -187,7 +217,7 @@ const tables = (
     ["suppliers", 37, 48 * KIB],
     ["warehouses", 3, 32 * KIB],
   ] as const
-).map(([name, rows, size]) => ({ schema: "public", name, estimated_rows: rows, size_bytes: Math.round(size) }));
+).map(([name, rows, size]) => ({ schema: "public", name, owner: "app_shop", readable: true, estimated_rows: rows, size_bytes: Math.round(size) }));
 
 const column = (name: string, type: string, nullable = false, primary_key = false) => ({
   name,
@@ -247,13 +277,15 @@ const rows = {
   request_id: requestId,
 };
 
-const access = {
+const access: { access: PostgresAccess; request_id: string } = {
   access: {
     available: true,
     open: true,
     applying: false,
     asked: "open",
     failed: "",
+    closed_because: "",
+    not_renewed_since: "",
     address: "db.example.com",
     suggested_address: "db.example.com",
     sources: ["198.51.100.24/32", "192.0.2.0/26"],
@@ -263,6 +295,148 @@ const access = {
     certificate: "trusted",
     your_address: "198.51.100.24",
   },
+  request_id: requestId,
+};
+
+/* ------------------------------------------------------------- Activity */
+
+const project = { who: "project", waits: "", blocked_by: [], blocks: false, cut: false, may_end: true } as const;
+
+/** The owner moves the stock of one warehouse to another in a program of his own, and one order has to wait for that. */
+const activity: Activity & { request_id: string } = {
+  at: ago(0),
+  sees_all: true,
+  connections: {
+    used: connectionsInUse,
+    max: mostConnections,
+    kept: 13,
+    databases: [
+      { database: "shop", used: 18, running: 2, open: 0, project: true },
+      { database: "analytics", used: 9, running: 1, open: 0, project: true },
+      { database: "mailing", used: 4, running: 0, open: 0, project: true },
+      { database: "accounting", used: 3, running: 0, open: 0, project: true },
+      { database: "postgres", used: 3, running: 0, open: 0, project: false },
+      { database: "bookings", used: 2, running: 0, open: 0, project: true },
+      { database: "wiki", used: 1, running: 0, open: 0, project: true },
+    ],
+  },
+  sessions: [
+    {
+      ...project,
+      id: "81277-1767090872114208-1767091314402117",
+      pid: 81277,
+      database: "shop",
+      user: "app_shop",
+      program: "DBeaver 25.3.1",
+      client: "198.51.100.24",
+      state: "running",
+      seconds: 14,
+      transaction_seconds: 14,
+      blocks: true,
+      query: "UPDATE stock_moves SET warehouse_id = 3 WHERE warehouse_id = 2",
+    },
+    {
+      ...project,
+      id: "81264-1767090015530871-1767091319007730",
+      pid: 81264,
+      database: "shop",
+      user: "app_shop",
+      program: "shop-web",
+      client: "127.0.0.1",
+      state: "running",
+      seconds: 9,
+      transaction_seconds: 9,
+      waits: "lock",
+      blocked_by: [81277],
+      query: "UPDATE stock_moves SET quantity = quantity - 1 WHERE id = 288305 RETURNING quantity",
+    },
+    {
+      ...project,
+      id: "81301-1767091206618023-1767091302250946",
+      pid: 81301,
+      database: "analytics",
+      user: "app_analytics",
+      program: "Metabase",
+      client: "192.0.2.14",
+      state: "running",
+      seconds: 26,
+      transaction_seconds: 26,
+      query:
+        "SELECT date_trunc('…', v.at) AS day, v.page, count(*) AS views, count(DISTINCT v.visitor_id) AS visitors FROM page_views v WHERE v.at >= now() - interval '…' GROUP BY 1, 2 ORDER BY 1 DESC, 3 DESC",
+    },
+  ],
+  more: false,
+  request_id: requestId,
+};
+
+/** All queries together took this long since PostgreSQL started. */
+const allQueriesMs = 4_812_000;
+
+const slowQueries: SlowQueries & { request_id: string } = {
+  state: "on",
+  since: postgresStarted,
+  sees_all: true,
+  queries: (
+    [
+      ["analytics", 384, 4_212.6, 34_560, "SELECT date_trunc($1, v.at) AS day, v.page, count(*) AS views, count(DISTINCT v.visitor_id) AS visitors FROM page_views v WHERE v.at >= now() - $2::interval GROUP BY 1, 2 ORDER BY 1 DESC, 3 DESC"],
+      ["shop", 73_682, 14.2, 1_325_804, "SELECT p.id, p.name, p.price, p.stock FROM products p WHERE p.name ILIKE $1 AND p.active ORDER BY p.sold DESC LIMIT $2"],
+      ["shop", 3_497_761, 0.19, 3_497_761, "SELECT id, name, price, stock FROM products WHERE id = $1"],
+      ["shop", 547, 731.4, 10_940, "SELECT p.id, p.name, sum(i.quantity) FROM order_items i JOIN products p ON p.id = i.product_id WHERE i.placed_at > now() - $1::interval GROUP BY 1, 2 ORDER BY 3 DESC LIMIT $2"],
+      ["shop", 547, 502.8, 13_449, "UPDATE stock_moves SET settled = $1 WHERE settled = $2 AND created_at < now() - $3::interval"],
+      ["mailing", 4_688, 38.6, 2_343_277, "SELECT id, email_hash, list FROM subscriptions WHERE list = $1 AND confirmed ORDER BY id LIMIT $2 OFFSET $3"],
+      ["analytics", 1_450_129, 0.09, 1_450_129, "INSERT INTO page_views (visitor_id, page, at) VALUES ($1, $2, now())"],
+      ["shop", 57_737, 1.3, 412_806, "SELECT id, number, status, total FROM orders WHERE customer_id = $1 ORDER BY placed_at DESC LIMIT $2"],
+      ["wiki", 2_335, 22.8, 19_614, "SELECT id, title, ts_rank(search, q) FROM pages, websearch_to_tsquery($1) q WHERE search @@ q ORDER BY 3 DESC LIMIT $2"],
+      ["bookings", 10_476, 3.1, 94_284, "SELECT room_id, during FROM bookings WHERE during && tstzrange($1, $2) ORDER BY room_id"],
+      ["accounting", 115, 184.0, 7_130, "SELECT account, sum(debit) - sum(credit) AS balance FROM entries WHERE booked_on <= $1 GROUP BY 1 ORDER BY 1"],
+      ["accounting", 1_445, 0.62, 1_445, "INSERT INTO entries (account, debit, credit, booked_on, text) VALUES ($1, $2, $3, $4, $5)"],
+    ] as const
+  ).map(([name, calls, mean, count, query]) => ({
+    database: name,
+    user: `app_${name}`,
+    calls,
+    mean_ms: mean,
+    total_ms: calls * mean,
+    share_percent: ((calls * mean) / allQueriesMs) * 100,
+    rows: count,
+    query,
+    cut: false,
+  })),
+  request_id: requestId,
+};
+
+/** Those of the shop have the sizes of its own page. */
+const largeTables: LargeTables & { request_id: string } = {
+  at: ago(0),
+  tables: (
+    [
+      ["analytics", "page_views", 2_703, 1_044, 11_804_312],
+      ["analytics", "visitors", 741, 262, 1_926_410],
+      ["analytics", "daily_pages", 268, 96, 842_118],
+      ["shop", "stock_moves", 142, 41.2, 288_340],
+      ["shop", "order_items", 118, 34, 194_207],
+      ["wiki", "revisions", 84.1, 6.2, 18_204],
+      ["shop", "orders", 74.3, 17.6, 63_418],
+      ["shop", "invoices", 48.1, 9.3, 61_830],
+      ["accounting", "entries", 47.2, 15.1, 214_806],
+      ["shop", "payments", 39.6, 11.2, 62_977],
+      ["shop", "shipments", 31.8, 8.4, 60_115],
+      ["mailing", "subscriptions", 24.6, 9.8, 96_532],
+      ["accounting", "documents", 21.4, 1.9, 8_117],
+      ["wiki", "pages", 18.9, 5.5, 1_306],
+    ] as const
+  ).map(([name, table, size, indexes, count]) => ({
+    database: name,
+    schema: "public",
+    name: table,
+    size_bytes: Math.round(size * MIB),
+    index_bytes: Math.round(indexes * MIB),
+    estimated_rows: count,
+    dead_rows: Math.round(count / 240),
+    vacuum_late: false,
+  })),
+  unknown: [],
+  more: false,
   request_id: requestId,
 };
 
@@ -280,12 +454,12 @@ const key = (name: string, type: string, length: number, size: number, ttl: numb
 });
 
 const keys = [
-  key("analytics:daily:2026-12-23", "hash", 18, 1.1 * KIB, 13 * DAY),
+  key("analytics:daily:2026-12-29", "hash", 18, 1.1 * KIB, 13 * DAY),
   key("analytics:popular-pages", "zset", 340, 21.7 * KIB, null),
-  key("bookings:free:2026-12-28", "set", 9, 608, 4.2 * HOUR),
+  key("bookings:free:2027-01-02", "set", 9, 608, 4.2 * HOUR),
   key("bookings:reminders", "zset", 63, 4.9 * KIB, null),
   key("mailing:queue", "list", 1_208, 164 * KIB, null),
-  key("mailing:sent:2026-12-24", "string", 4, 72, 30 * DAY, "1304"),
+  key("mailing:sent:2026-12-30", "string", 4, 72, 30 * DAY, "1304"),
   key("sessions:1c7e40", "hash", 5, 392, 18 * MINUTE),
   key("sessions:39fa02", "hash", 5, 392, 26 * MINUTE),
   key("shop:cart:1f0c94", "hash", 3, 296, 5.2 * HOUR),
@@ -294,7 +468,7 @@ const keys = [
   key("shop:rates:eur", "hash", 31, 1.4 * KIB, 41 * MINUTE),
   key("shop:recent-orders", "stream", 1_000, 88.4 * KIB, null),
   key("shop:search:popular", "zset", 200, 9.6 * KIB, 12 * HOUR),
-  key("shop:visits:2026-12-24", "string", 6, 72, 30 * DAY, "184392"),
+  key("shop:visits:2026-12-30", "string", 6, 72, 30 * DAY, "184392"),
 ];
 
 const keyGroups = {
@@ -313,55 +487,148 @@ const keyGroups = {
   request_id: requestId,
 };
 
+/** The worker takes the jobs of the newsletter and nothing else. It is new, and its program asked for more at first. */
+const queueUser = "mailing_queue";
+
+const redisUsers = {
+  state: "ok",
+  users: [
+    { username: "analytics", key_pattern: "analytics:*", preset: "cache-read-write" },
+    { username: "bookings", key_pattern: "bookings:*", preset: "cache-read-write" },
+    { username: "default", key_pattern: "*", preset: "custom", protected: true, rule_fidelity: "limited" },
+    { username: "mailing", key_pattern: "mailing:*", preset: "app" },
+    { username: queueUser, key_pattern: "mailing:*", preset: "queue-worker", queue_kind: "lists" },
+    { username: "sessions", key_pattern: "sessions:*", preset: "cache-read-write" },
+    { username: "shop", key_pattern: "shop:*", preset: "app" },
+  ].map((user) => ({ enabled: true, protected: false, rule_fidelity: "exact", ...user })),
+  truncated: false,
+  request_id: requestId,
+};
+
+/** The commands of the preset for lists, in internal/redisadmin/presets.go. */
+const listCommands = [
+  ...["blmove", "blmpop", "blpop", "brpop", "brpoplpush", "echo", "hello", "lindex", "linsert", "llen", "lmove", "lmpop"],
+  ...["lpop", "lpos", "lpush", "lrange", "ltrim", "ping", "quit", "rpop", "rpoplpush", "rpush"],
+];
+
+const redisUser = {
+  state: "ok",
+  user: { ...redisUsers.users.find(({ username }) => username === queueUser), commands: listCommands, categories: [], channels: [], by_hand: [] },
+  request_id: requestId,
+};
+
+const redisConnection = {
+  username: queueUser,
+  saved_credential: { status: "present" },
+  masked_url: `redis://${queueUser}:********@127.0.0.1:6380/0`,
+  masked_containers_url: `redis://${queueUser}:********@redgres-redis:6379/0`,
+  reach: "server",
+  request_id: requestId,
+};
+
+const redisRefused = {
+  refused: [
+    { reason: "command", command: "zadd", printable: true, in_script: false, count: 4, first_at: ago(2.05 * HOUR), last_at: ago(1.9 * HOUR), can_allow: true },
+    { reason: "key", command: "lpush", name_start: "newsletter:…", printable: true, in_script: false, count: 2, first_at: ago(2.08 * HOUR), last_at: ago(2.06 * HOUR), can_allow: false },
+  ],
+  request_id: requestId,
+};
+
+const redisUserKeys = { prefix: "mailing:", keys: 1_508, bytes: 391 * KIB, complete: true, databases: [0], others: ["mailing"], request_id: requestId };
+
 /* -------------------------------------------- Backups, disk, and switches */
+
+/** What each dump takes. Together with Redis and the records of Redgres that is a backup. */
+const saved = [
+  { name: "accounting", size: 21.4 },
+  { name: "analytics", size: 1_180 },
+  { name: "bookings", size: 2.6 },
+  { name: "mailing", size: 14.2 },
+  { name: "shop", size: 141 },
+  { name: "wiki", size: 38.8 },
+].map(({ name, size }) => ({ name, size_bytes: Math.round(size * MIB), test: "passed" as "passed" | "not_tested", restore: "" }));
+
+/** The one of the night is tested. That of the day is saved only. */
+const savedOnly = {
+  test: "not_tested" as const,
+  databases: saved.map((one) => ({ ...one, test: "not_tested" as const })),
+  untested: [
+    { part: "databases" as const, reason: "once_a_day" as const },
+    { part: "redis" as const, reason: "once_a_day" as const },
+  ],
+};
+
+/** All of the last 48 hours, among them the one by hand before the upgrade, and then one of each day, as it was before. */
+const backupList = [
+  { at: "2026-12-30T02:36:58Z", size: 1.38, newest_good: true },
+  { at: "2026-12-29T14:36:41Z", size: 1.38, ...savedOnly },
+  { at: "2026-12-29T02:36:49Z", size: 1.37 },
+  { at: "2026-12-28T14:36:37Z", size: 1.37, ...savedOnly },
+  { at: "2026-12-28T12:50:12Z", size: 1.37, by: "owner" as const },
+  { at: "2026-12-27T02:36:52Z", size: 1.36 },
+  { at: "2026-12-26T02:36:44Z", size: 1.36 },
+  { at: "2026-12-25T02:37:03Z", size: 1.35 },
+  { at: "2026-12-24T02:36:40Z", size: 1.41, last_of: ["newsletter"] },
+].map(({ at, size, databases: dumps = saved, ...more }, index) => {
+  const gone = "last_of" in more ? [{ name: "newsletter", size_bytes: 61 * MIB, test: "passed" as const, restore: "" }] : [];
+  const bytes = Math.round(size * GIB);
+  return oneBackup(index + 1, at, { size_bytes: bytes, file_bytes: bytes + 2_048, databases: [...dumps, ...gone], redis: { keys: 18_412 - index * 97, users: 5 }, ...more });
+});
+const [lastBackup] = backupList;
+const beforeUpgrade = backupList.find(({ by }) => by === "owner");
+
+const lastRun = { started: "2026-12-30T02:30:04Z", ended: "2026-12-30T02:41:20Z" };
+const nextBackup = "2026-12-30T14:30:00Z";
+
+const lastCopy: SentCopy = {
+  backup_id: lastBackup.id,
+  backup_at: lastBackup.made_at,
+  name: "redgres-db-1-2026-12-30-023658-1f2e3d4c.age",
+  running: false,
+  started_at: "2026-12-30T02:41:22Z",
+  ended_at: "2026-12-30T02:46:05Z",
+  bytes: lastBackup.file_bytes ?? 0,
+  sent: lastBackup.file_bytes ?? 0,
+  failed: "",
+  detail: "",
+  again: null,
+};
+
+/** Redgres sends them itself, locked with a password, to a storage with S3. */
+const copies: Copies = {
+  available: true,
+  on: true,
+  place: { kind: "s3", address: "s3.example.com", folder: "db-1", region: "eu-central-1", bucket: "shop-backups", user: "", sign_in: "", host_key: "", fingerprint: "" },
+  keep_days: 30,
+  after_own: false,
+  last: lastCopy,
+  good: lastCopy,
+  not_deleted: "",
+};
 
 const backup = {
   configured: true,
   overdue: false,
-  last_run: { finished_at: ago(8.08 * HOUR), outcome: "succeeded", failure_code: "" },
-  last_backup: { completed_at: ago(8.1 * HOUR), database_count: 6, size_bytes: Math.round(1.38 * GIB), failed_databases: [] },
-  last_restore_test: { completed_at: ago(8.08 * HOUR), outcome: "succeeded" },
-  off_host: { configured: true, completed: true, copied_at: ago(8.07 * HOUR), last_good_at: ago(8.07 * HOUR), failed: "" },
+  last_run: { finished_at: lastRun.ended, outcome: "succeeded", failure_code: null },
+  last_backup: { completed_at: lastBackup.made_at, database_count: 6, size_bytes: lastBackup.size_bytes, failed_databases: [], without: [], untested: [] },
+  last_restore_test: { completed_at: lastRun.ended, outcome: "succeeded" },
+  off_host: { configured: true, completed: true, copied_at: lastCopy.ended_at, last_good_at: lastCopy.ended_at, failed: "" },
+  outside: [],
   copy_late: false,
   request_id: requestId,
 };
 
-const saved = [
-  ["accounting", 88.2 * MIB],
-  ["analytics", 3.71 * GIB],
-  ["bookings", 9.4 * MIB],
-  ["mailing", 41.7 * MIB],
-  ["shop", 1.24 * GIB],
-  ["wiki", 126 * MIB],
-].map(([name, size]) => ({ name: String(name), size_bytes: Math.round(Number(size)), test: "passed" as const, restore: "" }));
-
-/** One of each night, some seconds and a few megabytes apart, and one by hand. */
-const backupList = [
-  { at: 8.1 * HOUR, size: 1.38, newest_good: true },
-  { at: 18.8 * HOUR, size: 1.37, by: "owner" as const },
-  { at: DAY + 8.12 * HOUR, size: 1.37 },
-  { at: 2 * DAY + 8.09 * HOUR, size: 1.36 },
-  { at: 3 * DAY + 8.11 * HOUR, size: 1.36 },
-  { at: 4 * DAY + 8.1 * HOUR, size: 1.35 },
-  { at: 5 * DAY + 8.12 * HOUR, size: 1.41, last_of: ["newsletter"] },
-  { at: 6 * DAY + 8.08 * HOUR, size: 1.41 },
-].map(({ at, size, ...more }, index) => {
-  const gone = index > 5 ? [{ name: "newsletter", size_bytes: 61 * MIB, test: "passed" as const, restore: "" }] : [];
-  const bytes = Math.round(size * GIB);
-  return oneBackup(index + 1, ago(at), { size_bytes: bytes, file_bytes: bytes + 2_048, databases: [...saved, ...gone], redis: { keys: 18_412 - index * 97, users: 4 }, ...more });
-});
-
-const nextBackup = ago(-(15 * HOUR + 47 * MINUTE + 52_000));
-
 const allBackups = {
   ...calmBackups,
-  schedule: { ...everyDay, next_at: nextBackup },
-  backup: { ...nightRun, started_at: ago(8.2 * HOUR), ended_at: ago(8.08 * HOUR), backup_id: backupList[0].id },
-  usual_seconds: 412,
+  schedule: { ...everyDay, every: 12, times: ["02:30", "14:30"], next_at: nextBackup },
+  backup: { ...nightRun, started_at: lastRun.started, ended_at: lastRun.ended, backup_id: lastBackup.id },
+  usual_seconds: 676,
   backups: backupList,
-  deleted: [{ name: "newsletter", backup_id: backupList[6].id, at: backupList[6].made_at, until: ago(-24.7 * DAY) }],
-  room: { ...calmBackups.room, free_bytes: 41.3 * GIB, backups_bytes: 11 * GIB },
-  downloaded: { backup_id: backupList[1].id, at: ago(18.5 * HOUR) },
+  deleted: [{ name: "newsletter", backup_id: backupList[8].id, at: backupList[8].made_at, until: "2027-01-23T02:36:40Z" }],
+  room: { ...calmBackups.room, free_bytes: 41.3 * GIB, backups_bytes: backupList.reduce((sum, { size_bytes }) => sum + size_bytes, 0), least_bytes: 1.6 * GIB, want_bytes: 3.2 * GIB },
+  downloaded: { backup_id: beforeUpgrade?.id ?? "", at: "2026-12-28T12:58:30Z" },
+  drop_backup_id: lastBackup.id,
+  copies,
   request_id: requestId,
 };
 
@@ -384,13 +651,44 @@ const switches = {
   request_id: requestId,
 };
 
+/* --------------------------------------------------------------- Alerts */
+
+const testedAt = { last_at: "2026-12-28T13:31:44Z", failed_at: null, failed: "" };
+
+/** Three ways, all tested when they were set up. Nothing has gone wrong since, so nothing was sent. */
+const alerts: Alerts & { request_id: string } = {
+  server_name: "db-1",
+  server_name_default: "db-1",
+  sign_ins: true,
+  ways: [
+    { ...testedAt, id: "0f3c5a7e91b2d468", kind: "email", host: "smtp.example.com", port: 587, user: "server@example.com", from: "server@example.com", to: "admin@example.com" },
+    { ...testedAt, id: "3b7d1f5a8c2e4960", kind: "telegram", token: "…q3Xw", chat: "100200300", last_at: "2026-12-28T13:36:09Z" },
+    { ...testedAt, id: "77a1c3e5092b4d6f", kind: "ntfy", address: "https://ntfy.sh/…w7dc", own_network: false, last_at: "2026-12-28T13:38:52Z" },
+  ],
+  most_ways: 5,
+  life: { address: "https://hc-ping.com/…9c1e", own_network: false, tells_trouble: true, last_at: ago(2 * MINUTE + 8_000), failed_at: null, failed: "" },
+  unreadable: false,
+  request_id: requestId,
+};
+
+/* ---------------------------------------------------------------- Stats */
+
+/** One process of PostgreSQL for each connection, and nine of its own. */
+const stats = {
+  ...calmStats,
+  at: ago(0),
+  system: { ...calmStats.system, started_at: later(calmStats.system.started_at) },
+  services: calmStats.services.map((service) => (service.id === "postgresql" ? { ...service, processes: connectionsInUse + 9 } : service)),
+};
+const history = { ...calmHistory, points: calmHistory.points.map((point) => ({ ...point, at: later(point.at) })) };
+
 /* ----------------------------------------------------------------- Logs */
 
 const logSources = [
   ["redgres", "redgres.service"],
   ["backup", "redgres-backup.service"],
   ["terminal", "redgres-terminal.service"],
-  ["tunnel", "cloudflared.service"],
+  ["tunnel", "cloudflared-redgres.service"],
   ["certificates", "certbot.service"],
   ["postgres", "/var/log/postgresql/postgresql-19-main.log"],
   ["pgbouncer", "/var/log/postgresql/pgbouncer.log"],
@@ -454,11 +752,11 @@ const shellText = [
   `${prompt}pg_isready -h 127.0.0.1`,
   "127.0.0.1:5432 - accepting connections",
   `${prompt}/opt/redgres/current/redgres backup status`,
-  `automatic:         every day at 02:30, next ${nextBackup}`,
-  `last run:          succeeded, started ${ago(8.2 * HOUR)}`,
-  `last backup:       ${backup.last_backup.completed_at}, 6 databases, ${backup.last_backup.size_bytes} bytes`,
-  `last restore test: succeeded, ${backup.last_restore_test.completed_at}`,
-  `off-host copy:     completed, ${backup.off_host.copied_at}`,
+  `automatic:         every day every 12 hours, counted from 02:30, next ${nextBackup}`,
+  `last run:          succeeded, started ${lastRun.started}`,
+  `last backup:       ${lastBackup.made_at}, 6 databases, ${lastBackup.size_bytes} bytes`,
+  `last restore test: succeeded, ${lastRun.ended}`,
+  `off-host copy:     completed, ${lastCopy.ended_at}`,
   `${prompt}df -h /`,
   "Filesystem      Size  Used Avail Use% Mounted on",
   "/dev/sda1        79G   37G   42G  48% /",
@@ -472,9 +770,9 @@ const shortShellText = [
   `${prompt}systemctl is-active redgres`,
   "active",
   `${prompt}ls /opt/redgres/releases`,
-  "1.3.0  1.4.0",
+  "1.5.1  1.6.0",
   `${prompt}date`,
-  "Thu Dec 24 10:42:08 UTC 2026",
+  "Wed Dec 30 10:42:08 UTC 2026",
   prompt,
 ].join("\r\n");
 
@@ -515,7 +813,12 @@ const apiKeys = {
 
 /* ------------------------------------------------------------- Answers */
 
-const care = { available: true, state: { ...waitingState, release: { installed: "1.4.0", latest: "1.4.0", newer: false } }, run: null, request_id: requestId };
+const care = {
+  available: true,
+  state: { ...quietState, at: ago(3.2 * HOUR), release: { installed: "1.6.0", latest: "1.6.0", newer: false, from: "1.5.1", notes: [] } },
+  run: null,
+  request_id: requestId,
+};
 
 /** The last one that fits answers. What is not listed here is refused, so that a new question of the console is noticed. */
 const answers: [RegExp, unknown][] = [
@@ -526,20 +829,29 @@ const answers: [RegExp, unknown][] = [
   [/^\/backups$/, allBackups],
   [/^\/storage$/, storage],
   [/^\/settings\/changes$/, switches],
-  [/^\/auth\/two-step$/, { on: true, since: ago(40 * DAY), recovery_codes_left: 9 }],
+  [/^\/alerts$/, alerts],
+  [/^\/auth\/two-step$/, { on: true, since: "2026-12-28T13:22:40Z", recovery_codes_left: 10 }],
   [/^\/postgres\/databases$/, { databases, truncated: false, request_id: requestId }],
   [/^\/postgres\/databases\/shop$/, { database, request_id: requestId }],
   [/^\/postgres\/databases\/shop\/connection$/, connection],
   [/^\/postgres\/databases\/shop\/tables$/, { tables, truncated: false, request_id: requestId }],
   [/^\/postgres\/databases\/shop\/tables\/public\/orders\/rows$/, rows],
+  [/^\/postgres\/activity$/, activity],
+  [/^\/postgres\/activity\/queries$/, slowQueries],
+  [/^\/postgres\/activity\/tables$/, largeTables],
   [/^\/postgres\/access$/, access],
   [/^\/postgres\/extensions$/, extensions],
   [/^\/postgres\/status$/, postgresStatus],
   [/^\/redis\/status$/, redisStatus],
   [/^\/redis\/keys$/, { keys, cursor: "", request_id: requestId }],
   [/^\/redis\/keys\/groups$/, keyGroups],
-  [/^\/server\/stats$/, calmStats],
-  [/^\/server\/stats\/history$/, calmHistory],
+  [/^\/redis\/users$/, redisUsers],
+  [/^\/redis\/users\/mailing_queue$/, redisUser],
+  [/^\/redis\/users\/mailing_queue\/connection$/, redisConnection],
+  [/^\/redis\/users\/mailing_queue\/refused$/, redisRefused],
+  [/^\/redis\/users\/mailing_queue\/keys$/, redisUserKeys],
+  [/^\/server\/stats$/, stats],
+  [/^\/server\/stats\/history$/, history],
   [/^\/server\/care$/, care],
   [/^\/logs$/, { sources: logSources, request_id: requestId }],
   // The first log of the list opens before another one is chosen.
