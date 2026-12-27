@@ -2,13 +2,13 @@
 """The owner at the console of this virtual machine, over its API. Called by run.sh, as root.
 
 usage: console.py account | seed | data | redis present|missing | url direct|pooled | open ADDRESS SOURCE | close | terminal |
-                  extensions | extended [restore] | packages | backup | restores | schedule | download FILE | logs |
-                  updates | memory | reboot | rebooted | hide
+                  extensions | extended [restore] | packages | backup | restores | schedule | download FILE |
+                  copies | copied | fetch FILE | logs | updates | memory | reboot | rebooted | hide
 
 Prints one line "ok ..." or "not ok ..." for each check. The logs of the workflow are public,
 so an answer of the API is never printed: only its status and the code of its error.
 """
-import base64, http.client, json, os, re, socket, subprocess, sys, time, urllib.parse
+import base64, http.client, json, os, pty, re, socket, subprocess, sys, time, urllib.parse
 
 HOST = "127.0.0.1:8790"
 ORIGIN = "http://" + HOST
@@ -353,6 +353,100 @@ def download(path):
     ok("the file came whole, and it is locked", r.status == 200 and os.path.getsize(path) == data["size_bytes"] and head == b"age-encryption.org/v1", (r.status, os.path.getsize(path), data["size_bytes"]))
 
 
+# The account for copies, which inside.sh makes: this machine is the other server, too.
+OTHER = "offsite"
+
+
+def know(key):
+    """The owner adds the key of Redgres on the other server."""
+    folder = "/home/%s/.ssh" % OTHER
+    with open(folder + "/authorized_keys", "w") as f:
+        f.write(key + "\n")
+    subprocess.run("chown -R %s: %s; restorecon -R %s 2>/dev/null" % (OTHER, folder, folder), shell=True)
+
+
+def copies():
+    """Each backup goes to a server with SFTP, once its key is known on both sides."""
+    ok("no copies leave a new installation", backups()["copies"]["available"] and not backups()["copies"]["on"], backups()["copies"])
+    status, data, _ = call("POST", "/backups/copies/key", {})
+    if not ok("Redgres has a key for SFTP", data.get("key", "").startswith("ssh-ed25519 "), why(status, data)):
+        return
+    password = base64.urlsafe_b64encode(os.urandom(18)).decode()
+    with open(os.open(HERE + "/copies.pass", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+        f.write(password + "\n")
+    place = {"kind": "sftp", "address": "127.0.0.1", "folder": "from-redgres", "user": OTHER, "sign_in": "key", "host_key": ""}
+    choice = {"place": place, "file_password": password, "keep_days": 7, "after_own": True}
+
+    def test(want):
+        status, data, _ = call("POST", "/backups/copies/test", choice)
+        fields = (data.get("error") or {}).get("fields") or {}
+        ok("the test of the place says %s" % want, fields.get("place") == want, why(status, data))
+        return fields
+
+    test("address_refused")
+    with open("/etc/redgres/copies/allowed-addresses", "w") as f:
+        f.write("127.0.0.1 # the other server of this test\n")
+    shown = test("host_key_new")
+    known = run(["sh", "-c", "for one in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf $one; done"])
+    ok("it shows the key that this server has", shown.get("fingerprint", "none") in known, shown.get("fingerprint"))
+    place["host_key"] = shown.get("host_key", "")
+    test("key_refused")
+    know(data["key"])
+    status, data, _ = call("PUT", "/backups/copies", {**choice, "owner_password": "not the password"})
+    ok("the first time the console checks the password", status == 403, why(status, data))
+    status, data, _ = call("PUT", "/backups/copies", {**choice, "owner_password": owner()})
+    if not ok("copies are on", status == 200 and data["copies"]["on"], why(status, data)):
+        return
+    copied()
+    status, data, _ = call("PUT", "/backups/copies", {**choice, "keep_days": 0, "owner_password": "not the password"})
+    ok("a wrong password changes nothing", status == 403 and backups()["copies"]["keep_days"] == 7, why(status, data))
+    job("back up now", "backup", "run")
+    copied()
+    seen = run(["sh", "-c", "cat /var/lib/redgres-backup/copies.json; journalctl --namespace=+redgres --no-pager -o cat -u redgres-copies.service"])
+    ok("no password of the copies in the record or the journal", password not in seen and owner() not in seen)
+    ok("the settings are for root alone", run(["stat", "-c", "%U %a", "/etc/redgres/copies", "/etc/redgres/copies/settings.json"]).split("\n") == ["root 700", "root 600"])
+
+
+def copied():
+    """The newest backup is at the other place, or on its way."""
+    newest, start, now = backups()["backups"][0]["id"], time.time(), {}
+    while time.time() - start < 300:
+        now = backups()["copies"]
+        if (now["good"] or {}).get("backup_id") == newest:
+            break
+        time.sleep(0.5)
+    good = now["good"] or {}
+    path = "/home/%s/from-redgres/%s" % (OTHER, good.get("name"))
+    ok("the newest backup is at the other server, %d s" % (time.time() - start), good.get("backup_id") == newest and os.path.getsize(path) == good["bytes"], now["last"])
+
+
+def fetch(path):
+    """A new server brings the newest copy back, with a new key. Nobody has signed in there yet."""
+    pid, terminal = pty.fork()
+    if pid == 0:
+        os.execv("/opt/redgres/current/redgres", ["redgres", "backup", "fetch", "--to", path])
+    answers = [("Which one? [1] ", "2"), ("backup.example.com:23: ", "127.0.0.1"), ("User: ", OTHER), ("Folder, or nothing: ", "from-redgres"), ("sign in with a key: ", ""),
+               ("when it is there. ", ""), ("Is it the right one? [y/N] ", "y"), ("Which one? [1] ", "")]
+    text, start = "", time.time()
+    while time.time() - start < 300:
+        try:
+            more = os.read(terminal, 4096)
+        except OSError:
+            break
+        if not more:
+            break
+        text += more.decode(errors="replace")
+        for i, (question, answer) in enumerate(answers):
+            if text.endswith(question):
+                if "when it is there" in question:
+                    know(re.search(r"^(ssh-ed25519 \S+ redgres)\r?$", text, re.M).group(1))
+                os.write(terminal, (answer + "\n").encode())
+                text, answers = "", answers[i + 1:]
+                break
+    code = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+    ok("the copy is back, %d s" % (time.time() - start), code == 0 and os.path.getsize(path) > 0, (code, text[-300:]))
+
+
 def logs():
     must = {"redgres", "backup", "terminal", "postgres", "pgbouncer", "redis", "pgadmin", "redisinsight", "system", "kernel", "sign-ins", "packages", "docker"}
     status, data, _ = call("GET", "/logs")
@@ -647,7 +741,7 @@ def rebooted():
 def hide():
     """Takes what is secret out of the lines it reads, before they go into a public log."""
     secrets = []
-    for path in (HERE + "/owner.pass", HERE + "/file.pass", "/etc/redgres/postgres.pass", "/etc/redgres/redis.pass"):
+    for path in (HERE + "/owner.pass", HERE + "/file.pass", HERE + "/copies.pass", "/etc/redgres/postgres.pass", "/etc/redgres/redis.pass"):
         if os.path.exists(path):
             secrets.append(read(path))
     if os.path.exists(SAVED):
@@ -667,6 +761,9 @@ if command == "hide":
 if command == "account":
     account()
     sys.exit()
+if command == "fetch":
+    fetch(rest[0])
+    sys.exit()
 if command == "url":
     print(saved()["urls"][rest[0]])
     sys.exit()
@@ -683,4 +780,4 @@ elif command == "extended":
     extended(*rest)
 else:
     {"seed": seed, "data": data, "terminal": terminal, "extensions": extensions, "packages": packages, "backup": backup, "restores": restores,
-     "schedule": schedule, "logs": logs, "updates": updates, "memory": memory, "reboot": reboot, "rebooted": rebooted}[command]()
+     "schedule": schedule, "copies": copies, "copied": copied, "logs": logs, "updates": updates, "memory": memory, "reboot": reboot, "rebooted": rebooted}[command]()
