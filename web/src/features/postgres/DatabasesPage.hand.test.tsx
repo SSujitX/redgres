@@ -151,6 +151,8 @@ describe("a database that was made by hand", () => {
     fireEvent.click(within(note).getByRole("button", { name: "a user of its own" }));
     expect(onSelectArticle).toHaveBeenLastCalledWith("postgres-databases", headingPlace("A database that was made by hand"));
     expect(words(region)).toContain("Size unknown");
+    // Said once, above.
+    expect(words(note)).toContain("The database is also closed to Redgres, so its size and tables are not shown.");
   });
 });
 

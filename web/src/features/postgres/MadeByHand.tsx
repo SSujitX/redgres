@@ -27,13 +27,13 @@ export default function MadeByHand({
     <section className="made-by-hand" aria-label="Made by hand">
       <p>
         This database was made by hand, and Redgres has no rights on its user {user}. So it cannot change the password,
-        copy, restore or delete this database, and a download leaves it out. The backups on this server have it.
+        copy, restore or delete this database, and a download leaves it out.
+        {details.size ? "" : " The database is also closed to Redgres, so its size and tables are not shown."} The backups
+        on this server have it.
       </p>
       {details.can_take_over ? (
         <>
-          <p>
-            Run this on the server, and Redgres manages the user. Your application notices nothing.
-          </p>
+          <p>Run this as root on the server, and Redgres manages the user. Your application notices nothing.</p>
           <CopyCommand text={takeOverCommand(owner)} label="Copy the command that hands the user over" />
           <div className="made-by-hand-foot">
             <button type="button" className="text-button" disabled={busy} onClick={onCheck}>

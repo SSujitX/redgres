@@ -1593,7 +1593,7 @@ export default function DatabasesPage({
             db={selected}
             busy={mutationBusy}
             refreshKey={dataVersion}
-            toldAbove={openError !== ""}
+            toldAbove={openError !== "" || (byHand && !details?.size)}
             permissions={permissions}
             owner={details?.owner ?? ""}
             onSelectArticle={onSelectArticle}

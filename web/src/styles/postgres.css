@@ -77,6 +77,8 @@
 .url-form > .segmented {
   flex: none;
   width: 240px;
+  margin: 0;
+  border: 0;
   font-size: var(--text-sm);
 }
 
@@ -122,7 +124,7 @@
   text-wrap: pretty;
 }
 
-.db-connect > .url-reach {
+:is(.db-connect > .url-reach, .url-form + .url-reach) {
   margin-top: var(--space-2);
 }
 
