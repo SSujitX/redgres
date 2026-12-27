@@ -120,8 +120,8 @@
           <h2 id="rows">Its tables, and the rows in them</h2>
           <p>Open a table to search, sort and page through its rows.</p>
           <p>
-            Changing them is off until you turn it on. Then you see every old value beside the new one before anything is
-            saved, and confirm with your password. A row that changed in the meantime is not overwritten.
+            Changing them is off until you turn it on. Then you see every old value beside the new one, and confirm with
+            your password before anything is overwritten or deleted. A row that changed in the meantime is not overwritten.
           </p>
         </div>
         <a class="shot shot-rows" href="assets/screens/rows-light.webp">
@@ -146,7 +146,8 @@
             single databases. One of them, for finding slow queries, needs a restart first, and the page says so before.
           </p>
           <p>
-            After an update of the server, the page names the databases that still have an older version, and updates them.
+            After an update of the server, some databases may still use the older version of an extension. The page names
+            them, and you update them with one button.
           </p>
         </div>
         <a class="shot shot-extensions" href="assets/screens/extensions-light.webp">
@@ -164,8 +165,8 @@
           <h2 id="redis">Redis users that reach only their own keys</h2>
           <p>
             Each application gets its own Redis user, which reaches the keys with its prefix and runs the commands you
-            allow. One choice fits most applications: BullMQ, Laravel, Celery and Socket.IO work with it. There are smaller
-            ones for a cache, for reading and for a queue.
+            allow. The choice "App with cache and jobs" fits most applications: BullMQ, Laravel, Celery and Socket.IO work
+            with it. There are smaller ones for a cache, for reading and for a queue, or you pick the commands yourself.
           </p>
           <p>
             Containers on the same server reach Redis over a Docker network. The console has the lines for your Compose
@@ -194,8 +195,8 @@
             busiest processes use.
           </p>
           <p>
-            When a website is slow, the page Activity shows which connection keeps others waiting and which queries run for
-            long. You end them there.
+            When a website is slow, the page Activity shows which connection keeps others waiting and which queries take
+            long. You can end them there.
           </p>
           <p>
             The console also lists the updates that wait and says which of them restart a database. It installs what you
@@ -214,16 +215,16 @@
 
       <section class="row page" aria-labelledby="alerts">
         <div class="words">
-          <h2 id="alerts">It writes to you when something is wrong</h2>
+          <h2 id="alerts">Alerts when something is wrong</h2>
           <p>
-            By e-mail, Telegram, Discord, Slack, ntfy or to a web address: when it begins, once a day while it lasts, and when
-            it is over. Each message says what is wrong and what to do.
+            Redgres writes to you by e-mail, Telegram, Discord, Slack, ntfy or to a web address: when something goes wrong,
+            once a day while it lasts, and when it is over. Each message says what is wrong and what to do.
           </p>
           <p>
             A server that is down cannot write. So Redgres can also call a watch service every five minutes, such as
-            healthchecks.io or Uptime Kuma, and that one writes to you when the calls stop.
+            healthchecks.io or Uptime Kuma. When the calls stop, that service writes to you.
           </p>
-          <p>You set both up in Settings. Until then nobody is told anything.</p>
+          <p>You set up both in Settings. Until then you get no messages.</p>
         </div>
         <div class="about">
           <table class="versions">
@@ -248,7 +249,7 @@
               </tr>
               <tr>
                 <th scope="row">Backups</th>
-                <td>The last one failed or is late, or its copy did not get away from the server</td>
+                <td>The last one failed or is late, or its copy did not reach the other place</td>
               </tr>
               <tr>
                 <th scope="row">Domain</th>
@@ -274,7 +275,10 @@
             PostgreSQL, PgBouncer, Redis, the tunnel, backups, sign-ins, the kernel and more, live, with filters for level,
             time and text. Passwords and tokens in known forms are hidden.
           </p>
-          <p>Together the logs stay below the size you choose, 1 GB at first, so they cannot fill the disk.</p>
+          <p>
+            Once an hour the logs are shortened to the size you choose, 1&nbsp;GB at first. Those of the containers have a
+            limit of their own.
+          </p>
         </div>
         <a class="shot shot-logs" href="assets/screens/logs-light.webp">
           <picture>
@@ -311,12 +315,12 @@
         <div class="words">
           <h2 id="backups">Backups that come back</h2>
           <p>
-            A backup counts as good only after it was restored once, and Redgres does that with one of each day. You bring
-            back one database in the console, and what you have now is kept, so you can undo it.
+            Once a day Redgres restores a backup into a throwaway copy, to see whether it works. In the console you bring back
+            a single database. What you have now is kept, so you can undo it.
           </p>
           <p>
-            Set up a place away from the server, and a copy of each goes there by itself. It is a single locked file, and a
-            new server gets the databases, users, passwords and Redis back from it.
+            Name a place away from the server, and Redgres sends a copy of each automatic backup there. It is one locked
+            file, and a new server gets the databases, users, passwords and Redis back from it.
           </p>
         </div>
         <div class="about">
@@ -338,11 +342,11 @@
             <tbody>
               <tr>
                 <th scope="row">Every night, or when you choose</th>
-                <td>All databases, Redis with its users, and the state of Redgres are saved. You set the days, the time and how often, up to every hour, and can ask for one at any moment</td>
+                <td>All databases, Redis with its users, and the state of Redgres are saved. You set the days, the time and how often, at most once an hour, and can ask for one at any moment</td>
               </tr>
               <tr>
                 <th scope="row">Then the test</th>
-                <td>One backup of each day is restored into a throwaway PostgreSQL and a throwaway Redis on the same server</td>
+                <td>One backup a day is restored into a throwaway PostgreSQL and a throwaway Redis on the same server</td>
               </tr>
               <tr>
                 <th scope="row">A copy elsewhere</th>
@@ -353,8 +357,8 @@
                 <td>Beside the present one, to look first, or in its place, with an undo</td>
               </tr>
               <tr>
-                <th scope="row">Everything back</th>
-                <td>A new server takes the file on its first page</td>
+                <th scope="row">Another server</th>
+                <td>It gets the databases, users, passwords, Redis and your account back from the file. You begin on its first page</td>
               </tr>
               <tr>
                 <th scope="row">Kept</th>
@@ -420,7 +424,7 @@
             PostgreSQL and Redis directly, with any driver or ORM. If Redgres stops, they notice nothing.
           </p>
           <p>
-            One server has room for 10 to 20 small websites.
+            A server with 8&nbsp;GB of memory has room for 10 to 20 small websites, one with 4&nbsp;GB for about ten.
             <a href="install/#need">How large it should be</a>
           </p>
         </div>
@@ -468,7 +472,7 @@
                   <span>In a Docker container</span>
                 </th>
                 <td data-name="Port"><code>6380</code></td>
-                <td>The server and its containers. Elsewhere, use an SSH tunnel</td>
+                <td>The server. Containers that you add to its Docker network use <code>redgres-redis:6379</code>. From another computer you need an SSH tunnel</td>
               </tr>
               <tr>
                 <th scope="row">
@@ -514,8 +518,8 @@
           <ul>
             <li>No service for others: it has one owner, no teams, and no customers who sign up.</li>
             <li>No replication, no failover, no cluster. If the server is down, so are the databases.</li>
-            <li>No recovery to a chosen minute. You can go back to a backup: one every night, or up to every hour, and one when you ask.</li>
-            <li>No Redis for other computers. It answers on its own server only, and from elsewhere it takes an SSH tunnel.</li>
+            <li>No recovery to a chosen minute. You can go back to a backup: one is made every night, or as often as every hour, and one when you ask.</li>
+            <li>No Redis for other computers. It answers on its own server only. From another computer you need an SSH tunnel.</li>
             <li>No SQL editor of its own. For queries it installs pgAdmin, and <code>psql</code> works in the terminal.</li>
             <li>No upgrade to another major version of PostgreSQL, and no adoption of a cluster that is on the server already.</li>
             <li>No sign-in, file storage or generated API for your application. <a href="compare/">Supabase and Neon have those</a>.</li>
@@ -559,7 +563,8 @@
             <dd>
               The installer does not take over an existing cluster.
               <a href="install/#app-only">The application alone</a> works with a PostgreSQL 17, 18 or 19 that accepts TLS and
-              a Redis 8.2, 8.8 or 8.12. It shows your databases, but cannot create one or show its password.
+              a Redis 8.2, 8.8 or 8.12. It shows your databases, but it cannot create one or show its password, and it makes
+              no backups.
             </dd>
             <dt>Does it send anything home?</dt>
             <dd>

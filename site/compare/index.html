@@ -116,7 +116,7 @@
               </tr>
               <tr>
                 <th scope="row">Backups</th>
-                <td>Every night, or up to every hour. One of each day is restored as a test. Copies go to a storage with S3 or a server with SFTP that you name. Not to a chosen moment</td>
+                <td>Every night, or as often as every hour. One a day is restored as a test. Copies go to a storage with S3 or a server with SFTP, if you name one. You go back to a backup, not to a chosen moment</td>
                 <td>Daily on paid plans, to a chosen moment as an extra. On your own server they are your task</td>
                 <td>Back to any moment in the history window: 6 hours on the free plan, up to 30 days on others</td>
                 <td>Prisma Postgres: daily on paid plans, on days with activity</td>
@@ -124,7 +124,7 @@
               </tr>
               <tr>
                 <th scope="row">Who looks after it</th>
-                <td>You. Redgres writes to you when something is wrong</td>
+                <td>You. Redgres can write to you when something is wrong, once you set that up</td>
                 <td>They do, or you on your own server</td>
                 <td>They do</td>
                 <td>You for the library, they for Prisma Postgres</td>
@@ -159,7 +159,7 @@
             <li>The database has to survive the loss of a machine without a break: you need replication, which Redgres does not have.</li>
             <li>You need the database as it was at an exact minute: Neon can do that, and Supabase as an extra. Redgres goes back to a backup.</li>
             <li>Several people need accounts with different rights: Redgres has one owner.</li>
-            <li>Applications on several servers need the same Redis: that of Redgres answers on its own server only, and from elsewhere through an SSH tunnel.</li>
+            <li>Applications on several servers need the same Redis: Redgres does not open its Redis to other servers. Each of them would need an SSH tunnel.</li>
             <li>You want a copy of the database for every branch of your code: Neon makes these from its storage at once. Redgres can only duplicate a database in full.</li>
           </ul>
         </div>
