@@ -13,6 +13,7 @@ export type CommandGroupId =
   | "logs"
   | "postgres"
   | "pgbouncer"
+  | "move-in"
   | "redis"
   | "backups"
   | "restore"
@@ -43,6 +44,7 @@ export const commandGroups: readonly { id: CommandGroupId; title: string }[] = [
   { id: "logs", title: "Logs" },
   { id: "postgres", title: "PostgreSQL" },
   { id: "pgbouncer", title: "PgBouncer" },
+  { id: "move-in", title: "From another server" },
   { id: "redis", title: "Redis" },
   { id: "backups", title: "Backups" },
   { id: "restore", title: "Restore" },
@@ -61,6 +63,12 @@ const redisCli = 'REDISCLI_AUTH="$(cat /etc/redgres/redis.pass)" docker exec -e 
 const poolerSql =
   'PGPASSWORD="$(cat /etc/redgres/postgres.pass)" psql -h 127.0.0.1 -p 6432 -U redgres_admin -d pgbouncer -P pager=off -c';
 const raw = "https://raw.githubusercontent.com/SSujitX/redgres/master";
+
+/** Also for the old server, where the article on moving asks the same. */
+export const countRowsSql = `SELECT format('SELECT %L, count(*) FROM %I.%I', nspname || '.' || relname, nspname, relname)
+FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace
+WHERE relkind IN ('r', 'p') AND NOT relispartition AND nspname !~ '^(pg_|information_schema$)'
+ORDER BY nspname, relname \\gexec`;
 
 /** As they are typed on Ubuntu and Debian. */
 const debianCommands: readonly ServerCommand[] = [
@@ -410,6 +418,98 @@ const debianCommands: readonly ServerCommand[] = [
     note: "Ends the connections and rolls back their work. PROJECT_USER is the name of the user. The answer is the number of connections.",
   },
   {
+    id: "postgres-take-over",
+    group: "postgres",
+    title: "Hand a user over to Redgres",
+    text: `unset ROLE
+ROLE=PROJECT_USER
+runuser -u postgres -- psql -X -q -v ON_ERROR_STOP=1 -v role="$ROLE" <<'SQL'
+SELECT EXISTS (SELECT FROM pg_roles WHERE rolname = :'role') AS here, NOT EXISTS (
+  SELECT FROM pg_roles r JOIN pg_roles g ON pg_has_role(r.oid, g.oid, 'MEMBER')
+  WHERE r.rolname = :'role' AND (g.rolsuper OR g.rolcreatedb OR g.rolcreaterole
+    OR g.rolreplication OR g.rolbypassrls OR g.rolname LIKE 'pg\\_%')
+) AS safe \\gset
+\\if :here
+\\if :safe
+GRANT :"role" TO redgres_admin WITH ADMIN TRUE, INHERIT TRUE, SET TRUE;
+\\echo Redgres manages :role now.
+\\else
+\\echo :role has rights of an administrator. Nothing was changed.
+\\endif
+\\else
+\\echo There is no user :role here.
+\\endif
+SQL`,
+    effect: "changes",
+    note: "PROJECT_USER is the user that somebody made by hand, and the owner of its database. Redgres may then give it a new password, copy, restore and delete its databases. The user, its password and its rights stay as they are. A user with rights of an administrator is refused.",
+  },
+  {
+    id: "postgres-own-user",
+    group: "postgres",
+    title: "Give a database a new user of its own",
+    text: `unset DB ROLE
+DB=DATABASE
+ROLE=PROJECT_USER
+runuser -u postgres -- psql -X -q -v ON_ERROR_STOP=1 -v db="$DB" -v role="$ROLE" --single-transaction <<'SQL'
+CREATE ROLE :"role" LOGIN CONNECTION LIMIT 20;
+GRANT :"role" TO redgres_admin WITH ADMIN TRUE, INHERIT TRUE, SET TRUE;
+ALTER DATABASE :"db" OWNER TO :"role";
+SQL`,
+    effect: "changes",
+    note: "For a database that belongs to an administrator, such as postgres. DATABASE is the database, and PROJECT_USER is a name that no user has yet, such as app_shop. The database belongs to that user afterwards, and the page Databases lists it. The user has no password until you choose Rotate on the database.",
+  },
+  {
+    id: "postgres-give-owner",
+    group: "postgres",
+    title: "Give everything in a database to its user",
+    text: `unset DB
+DB=DATABASE
+PGOPTIONS='-c role=none -c local_preload_libraries= -c search_path=pg_catalog -c lock_timeout=10s' \\
+  runuser -u postgres -- psql -X -q -v ON_ERROR_STOP=1 -d "$DB" <<'SQL'
+SELECT r.rolname AS owner, r.rolsuper AS super
+FROM pg_database d JOIN pg_roles r ON r.oid = d.datdba WHERE d.datname = current_database() \\gset
+\\if :super
+\\echo The database itself belongs to :owner, an administrator. Nothing was changed.
+\\else
+CREATE TEMPORARY TABLE thing AS
+SELECT t.kind, t.class::oid AS class, t.id, t.owner FROM (
+  SELECT CASE relkind WHEN 'v' THEN 'VIEW' WHEN 'm' THEN 'MATERIALIZED VIEW' WHEN 'S' THEN 'SEQUENCE'
+    WHEN 'c' THEN 'TYPE' ELSE 'TABLE' END, 'pg_class'::regclass, oid, relowner
+  FROM pg_class c WHERE relkind IN ('r', 'p', 'v', 'm', 'S', 'c') AND relpersistence <> 't'
+    -- The sequence of a column goes with its table.
+    AND NOT (relkind = 'S' AND EXISTS (SELECT FROM pg_depend d
+      WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype IN ('a', 'i')))
+  UNION ALL SELECT 'TYPE', 'pg_type', oid, typowner FROM pg_type t WHERE typrelid = 0 AND typtype <> 'm'
+    AND NOT EXISTS (SELECT FROM pg_type e WHERE e.typarray = t.oid)
+  UNION ALL SELECT 'ROUTINE', 'pg_proc', oid, proowner FROM pg_proc
+  UNION ALL SELECT 'SCHEMA', 'pg_namespace', oid, nspowner FROM pg_namespace WHERE nspname !~ '^pg_'
+  UNION ALL SELECT 'COLLATION', 'pg_collation', oid, collowner FROM pg_collation
+  UNION ALL SELECT 'CONVERSION', 'pg_conversion', oid, conowner FROM pg_conversion
+  UNION ALL SELECT 'OPERATOR', 'pg_operator', oid, oprowner FROM pg_operator
+  UNION ALL SELECT 'OPERATOR CLASS', 'pg_opclass', oid, opcowner FROM pg_opclass
+  UNION ALL SELECT 'OPERATOR FAMILY', 'pg_opfamily', oid, opfowner FROM pg_opfamily
+  UNION ALL SELECT 'STATISTICS', 'pg_statistic_ext', oid, stxowner FROM pg_statistic_ext
+  UNION ALL SELECT 'TEXT SEARCH CONFIGURATION', 'pg_ts_config', oid, cfgowner FROM pg_ts_config
+  UNION ALL SELECT 'TEXT SEARCH DICTIONARY', 'pg_ts_dict', oid, dictowner FROM pg_ts_dict
+  UNION ALL SELECT 'LARGE OBJECT', 'pg_largeobject', oid, lomowner FROM pg_largeobject_metadata
+) t (kind, class, id, owner)
+WHERE t.id >= 16384 AND t.owner <> (SELECT oid FROM pg_roles WHERE rolname = :'owner')
+  -- What belongs to an extension stays with it.
+  AND NOT EXISTS (SELECT FROM pg_depend d WHERE d.classid = t.class AND d.objid = t.id AND d.deptype = 'e');
+SELECT format('GRANT USAGE ON SCHEMA %I TO %I', n.nspname, :'owner')
+FROM thing t JOIN pg_namespace n ON t.kind = 'SCHEMA' AND n.oid = t.id
+WHERE n.oid IN (SELECT extnamespace FROM pg_extension) \\gexec
+DELETE FROM thing WHERE kind = 'SCHEMA' AND id IN (SELECT extnamespace FROM pg_extension);
+SELECT format('ALTER %s %s OWNER TO %I', kind, i.identity, :'owner')
+FROM thing, pg_identify_object(class, id, 0) i ORDER BY kind = 'ROUTINE', id \\gexec
+SELECT count(*) AS changed FROM thing \\gset
+\\echo :changed things in :DBNAME belong to :owner now.
+\\endif
+SQL`,
+    effect: "changes",
+    note: "DATABASE is the database. Its tables, views, sequences, types, functions and schemas belong to the user of the database afterwards. What belongs to an extension stays with it. No row is touched, and it can run again. If a program holds a table for longer than ten seconds, it stops there; then run it again.",
+  },
+  {
     id: "postgres-settings",
     group: "postgres",
     title: "Which settings are in force, and from which file?",
@@ -628,6 +728,73 @@ SQL`,
     note: "Needed once, on a server that says it has no ACL file. Redis restarts and the console stops for some seconds.",
   },
 
+  /* ----------------------------------------------- From another server */
+  {
+    id: "move-in-get",
+    group: "move-in",
+    title: "Get the dump from the other server",
+    text: `(umask 077; pg_dump -W --format=custom --no-owner --no-privileges --schema=public --file=/root/shop.dump \\
+  "host=HOSTNAME port=5432 dbname=NAME user=USER sslmode=require")`,
+    effect: "changes",
+    note: "HOSTNAME is the name of the other server, NAME the database there, and USER a user who may read all of it. It asks for the password of that user and writes the file /root/shop.dump, which only root can read. It changes nothing on the other server.",
+  },
+  {
+    id: "move-in-name",
+    group: "move-in",
+    title: "Name the dump, the new database and its user",
+    text: `DUMP=/root/shop.dump
+DB=DATABASE
+ROLE=PROJECT_USER
+read -rsp 'Password of this user: ' PGPASSWORD; export PGPASSWORD; echo`,
+    note: "The first line is the file. DATABASE and PROJECT_USER are the database that you created here and its user. Only remembers this for the commands that follow, so run them all in the same shell.",
+  },
+  {
+    id: "move-in-extensions",
+    group: "move-in",
+    title: "Which extensions does the dump need?",
+    text: `pg_restore --list "$DUMP" | sed -n 's/^[0-9; ]* EXTENSION - //p'`,
+    note: "One name on each line. No line means none. A dump of only one schema never names them.",
+  },
+  {
+    id: "move-in-restore",
+    group: "move-in",
+    title: "Fill the new database from the dump",
+    text: `pg_restore -h 127.0.0.1 -U "$ROLE" -d "$DB" --no-owner --no-privileges --single-transaction \\
+  --use-list=<(pg_restore --list "$DUMP" |
+    grep -vE '^[0-9; ]* (EXTENSION -|COMMENT - EXTENSION|SCHEMA - public|PUBLICATION|SUBSCRIPTION|EVENT TRIGGER) ') \\
+  "$DUMP" && echo "$DB has the data now." || echo 'Nothing was changed.'`,
+    effect: "changes",
+    note: "Works as the user of the project, so everything belongs to that user. Either all of it comes in or nothing: after an error the database is as before, and you can run it again.",
+  },
+  {
+    id: "move-in-sql",
+    group: "move-in",
+    title: "Fill the new database from a .sql file",
+    text: `awk 'rows { print; if ($0 == "\\\\.") rows = 0; next }
+  /^-- ([A-Z][a-z]+ for )?Name: / {
+    skip = /; Type: (ACL|DEFAULT ACL|EXTENSION|EVENT TRIGGER|PUBLICATION.*|SUBSCRIPTION.*);/ ||
+      /^-- Name: (EXTENSION .*; Type: COMMENT|public; Type: SCHEMA);/ }
+  /^-- PostgreSQL database dump complete/ { skip = 0 }
+  skip || (before == "" && /^ALTER .* OWNER TO .*;$/) { next }
+  /^BEGIN;$/ { large = 1; next }
+  /^COMMIT;$/ && large { large = 0; next }
+  /^COPY .* FROM stdin;$/ { rows = 1 }
+  { before = $0; print }' "$DUMP" |
+  HOME=/ runuser -u nobody -- psql -X -q -o /dev/null -h 127.0.0.1 -U "$ROLE" -d "$DB" -v ON_ERROR_STOP=1 --single-transaction &&
+  echo "$DB has the data now." || echo 'Nothing was changed.'`,
+    effect: "changes",
+    note: "For a file of pg_dump that you can read as text. Leaves out who owns what and who may do what, because those users do not exist here. Either all of it comes in or nothing.",
+  },
+  {
+    id: "move-in-count",
+    group: "move-in",
+    title: "Count the rows of every table",
+    text: `psql -X -At -h 127.0.0.1 -U "$ROLE" -d "$DB" <<'SQL'
+${countRowsSql}
+SQL`,
+    note: "One line for each table, with the number of its rows. A large table takes a while.",
+  },
+
   /* ----------------------------------------------------------- Backups */
   {
     id: "backup-status",
@@ -786,6 +953,49 @@ SQL`,
     text: 'pg_dump -h 127.0.0.1 -U "$ROLE" --data-only --rows-per-insert=500 --on-conflict-do-nothing --table-and-children="$TABLE" "$FROM" |\n  grep -v \'^SELECT pg_catalog.setval(\' |\n  psql -X -q -o /dev/null -h 127.0.0.1 -U "$ROLE" -d "$TO" -v ON_ERROR_STOP=1 --single-transaction',
     effect: "changes",
     note: "Adds the rows of the copy whose key the database does not have. What is there stays as it is, so it can run again after an error. It says nothing at the end, also when it added nothing. So count the rows again.",
+  },
+  {
+    id: "table-back",
+    group: "restore",
+    title: "Bring one table back from the copy",
+    text: `TABLE=NAME
+pg_dump -h 127.0.0.1 -U "$ROLE" --format=custom --table-and-children="$TABLE" "$FROM" |
+  pg_restore -h 127.0.0.1 -U "$ROLE" -d "$TO" --single-transaction &&
+  echo "$TABLE is back." || echo 'Nothing was changed.'`,
+    effect: "changes",
+    note: "NAME is the name of the table, such as public.orders. A name with capitals or spaces needs both kinds of quotes: 'public.\"Order\"'. Brings the table with its rows, indexes, rules and triggers. If a table with this name is still there, nothing is changed.",
+  },
+  {
+    id: "table-links",
+    group: "restore",
+    title: "What went with the table?",
+    text: `links() {
+  psql -X -q -At -h 127.0.0.1 -U "$ROLE" -d "$FROM" -v name="$TABLE" <<'SQL'
+SELECT :'name'::regclass::oid AS id \\gset
+SET search_path = '';
+SELECT format('ALTER TABLE %s ADD CONSTRAINT %I %s;', conrelid::regclass, conname, pg_get_constraintdef(oid))
+FROM pg_constraint WHERE contype = 'f' AND confrelid = :id AND conrelid <> confrelid AND conparentid = 0;
+WITH RECURSIVE above (id) AS (
+  SELECT :id::oid
+  UNION
+  SELECT r.ev_class FROM above JOIN pg_depend d ON d.refclassid = 'pg_class'::regclass AND d.refobjid = above.id
+    AND d.classid = 'pg_rewrite'::regclass JOIN pg_rewrite r ON r.oid = d.objid
+)
+SELECT format('CREATE %s %s AS%s', CASE relkind WHEN 'm' THEN 'MATERIALIZED VIEW' ELSE 'VIEW' END, oid::regclass, pg_get_viewdef(oid))
+FROM pg_class WHERE oid IN (SELECT id FROM above) AND relkind IN ('v', 'm') ORDER BY oid;
+SQL
+}
+links`,
+    note: "Shows the SQL of the foreign keys of other tables that point to it, and of the views that read it. DROP TABLE with CASCADE removes them too. No line means that there is nothing. It changes nothing.",
+  },
+  {
+    id: "table-links-add",
+    group: "restore",
+    title: "Bring back what went with the table",
+    text: `links | psql -X -q -h 127.0.0.1 -U "$ROLE" -d "$TO" -v ON_ERROR_STOP=1 --single-transaction &&
+  echo 'They are back.' || echo 'Nothing was changed.'`,
+    effect: "changes",
+    note: "Runs exactly the SQL that the command before showed. If a row points to one that is not in the table any more, the message names it and nothing is changed.",
   },
 
   {

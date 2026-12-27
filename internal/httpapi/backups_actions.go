@@ -55,7 +55,7 @@ const (
 var whyRefused = map[string]string{
 	backupwork.FailedMissing:    "This backup, or this part of it, is not there any more",
 	backupwork.FailedDamaged:    "This backup cannot be read. Choose another one.",
-	backupwork.FailedNotAllowed: "This was not made with Redgres, so Redgres does not restore it",
+	backupwork.FailedNotAllowed: "This backup is from before Redgres managed this database, so Redgres cannot restore it",
 	backupwork.FailedNoDatabase: "This database is not here any more. Look at the list again first.",
 	backupwork.FailedName:       "There is a database with this name",
 	backupwork.FailedTooMany:    "Three earlier states are still kept. Delete one of them first.",

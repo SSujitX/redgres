@@ -28,6 +28,7 @@ const (
 	mutationTruncate
 	mutationDrop
 	mutationDuplicate
+	mutationLimit
 )
 
 func (m mutation) inProgress() error {

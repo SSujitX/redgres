@@ -127,7 +127,7 @@ func (c PoolCatalog) ListRows(ctx context.Context, login ProjectLogin, schema, t
 	for data.Next() {
 		row, ref, cut, err := scanRow(data, columns, func(text string) (string, bool) { return cutCharacters(text, limit) })
 		if err != nil {
-			return RowPage{}, ErrUnavailable
+			return RowPage{}, unavailable(err)
 		}
 		page.Rows = append(page.Rows, row)
 		page.Refs = append(page.Refs, ref)
@@ -160,7 +160,7 @@ func (c PoolCatalog) GetRow(ctx context.Context, login ProjectLogin, schema, tab
 	}
 	row, found, cut, err := scanRow(data, columns, func(text string) (string, bool) { return cutBytes(text, limit) })
 	if err != nil {
-		return RowDetail{}, ErrUnavailable
+		return RowDetail{}, unavailable(err)
 	}
 	return RowDetail{ColumnDetails: columns, Row: row, Ref: found, Cut: cut}, nil
 }
@@ -331,18 +331,14 @@ func rowSearchClause(columns []ColumnDetail, query RowQuery) (string, []any, err
 }
 
 const primaryKeySQL = `
-SELECT kcu.column_name
-FROM information_schema.table_constraints AS tc
-JOIN information_schema.key_column_usage AS kcu
-  ON tc.constraint_catalog = kcu.constraint_catalog
- AND tc.constraint_schema = kcu.constraint_schema
- AND tc.constraint_name = kcu.constraint_name
- AND tc.table_schema = kcu.table_schema
- AND tc.table_name = kcu.table_name
-WHERE tc.constraint_type = 'PRIMARY KEY'
-  AND tc.table_schema = $1
-  AND tc.table_name = $2
-ORDER BY kcu.ordinal_position
+SELECT a.attname
+FROM pg_catalog.pg_index i
+CROSS JOIN LATERAL unnest(i.indkey::pg_catalog.int2[]) WITH ORDINALITY AS key(attnum, place)
+JOIN pg_catalog.pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = key.attnum
+WHERE i.indisprimary
+  AND key.place <= i.indnkeyatts
+  AND i.indrelid = (SELECT c.oid ` + oneTableSQL + `)
+ORDER BY key.place
 `
 
 const missingSingleColumnPKMessage = "This table does not have a single-column primary key."
@@ -374,22 +370,22 @@ func (c PoolCatalog) PrimaryKey(ctx context.Context, database, schema, table str
 	}
 	rows, err := conn.Query(ctx, primaryKeySQL, schema, table)
 	if err != nil {
-		return nil, ErrUnavailable
+		return nil, unavailable(err)
 	}
 	defer rows.Close()
 	out := make([]string, 0)
 	for rows.Next() {
 		var name string
 		if err := rows.Scan(&name); err != nil {
-			return nil, ErrUnavailable
+			return nil, unavailable(err)
 		}
 		if _, err := QuoteCatalogIdentifier(name); err != nil {
-			return nil, ErrUnavailable
+			return nil, unavailable(err)
 		}
 		out = append(out, name)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, ErrUnavailable
+		return nil, unavailable(err)
 	}
 	return out, nil
 }
@@ -416,7 +412,7 @@ func (c PoolCatalog) DeleteRows(ctx context.Context, login ProjectLogin, schema,
 	var equals string
 	var composite bool
 	if err := conn.QueryRow(ctx, keyOperatorSQL, schema, table).Scan(&equals, &composite); err != nil {
-		return 0, ErrUnavailable
+		return 0, unavailable(err)
 	}
 	if composite {
 		return 0, FieldError{Field: "primary_key", Message: compositeKeyMessage}
@@ -483,7 +479,7 @@ func formatDeleteRowsSQL(schema, table, pkColumn, equals string, n int) (string,
 	}
 	quotedPK, err := QuoteCatalogIdentifier(pkColumn)
 	if err != nil {
-		return "", ErrUnavailable
+		return "", unavailable(err)
 	}
 	matches := make([]string, n)
 	for i := range matches {

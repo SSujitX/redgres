@@ -52,7 +52,7 @@ func serverRejected(err error) bool {
 func (c PoolCatalog) runTx(ctx context.Context, conn *pgx.Conn, statements func(tx pgx.Tx) error) error {
 	tx, err := conn.Begin(ctx)
 	if err != nil {
-		return ErrUnavailable
+		return unavailable(err)
 	}
 	defer func() {
 		rctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
@@ -61,7 +61,7 @@ func (c PoolCatalog) runTx(ctx context.Context, conn *pgx.Conn, statements func(
 	}()
 	var xid string
 	if err := tx.QueryRow(ctx, currentTransactionSQL).Scan(&xid); err != nil {
-		return ErrUnavailable
+		return unavailable(err)
 	}
 	if err := statements(tx); err != nil {
 		return err
@@ -130,7 +130,7 @@ func (c PoolCatalog) adminTx(ctx context.Context, statements ...string) error {
 	}
 	conn, err := c.pool.Acquire(ctx)
 	if err != nil {
-		return ErrUnavailable
+		return unavailable(err)
 	}
 	defer conn.Release()
 	err = c.runTx(ctx, conn.Conn(), func(tx pgx.Tx) error {
@@ -175,7 +175,7 @@ func (c PoolCatalog) execDatabaseCommand(ctx context.Context, command databaseCo
 	}
 	conn, err := c.pool.Acquire(ctx)
 	if err != nil {
-		return ErrUnavailable
+		return unavailable(err)
 	}
 	pid := conn.Conn().PgConn().PID()
 	_, err = conn.Conn().PgConn().Exec(ctx, command.sql).ReadAll()
@@ -221,7 +221,7 @@ func (c PoolCatalog) execUninterrupted(ctx context.Context, sql string) (uint32,
 	}
 	if _, err := conn.Exec(ctx, uninterruptedSessionSQL); err != nil {
 		closeConn(conn)
-		return 0, ErrUnavailable
+		return 0, unavailable(err)
 	}
 	raw, err := conn.PgConn().Hijack()
 	if err != nil {

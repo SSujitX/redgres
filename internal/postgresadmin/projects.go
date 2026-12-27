@@ -31,7 +31,7 @@ func (c PoolCatalog) Projects(ctx context.Context) ([]CatalogRow, int, error) {
 	}
 	rows, err := c.pool.Query(ctx, projectsSQL)
 	if err != nil {
-		return nil, 0, ErrUnavailable
+		return nil, 0, unavailable(err)
 	}
 	defer rows.Close()
 	var out []CatalogRow
@@ -40,10 +40,10 @@ func (c PoolCatalog) Projects(ctx context.Context) ([]CatalogRow, int, error) {
 		var row CatalogRow
 		var number string
 		if err := rows.Scan(&row.Name, &row.Owner, &row.AllowConn, &row.IsTemplate, &row.OwnerIsSuperuser, &number); err != nil {
-			return nil, 0, ErrUnavailable
+			return nil, 0, unavailable(err)
 		}
 		if version, err = strconv.Atoi(number); err != nil {
-			return nil, 0, ErrUnavailable
+			return nil, 0, unavailable(err)
 		}
 		out = append(out, row)
 	}

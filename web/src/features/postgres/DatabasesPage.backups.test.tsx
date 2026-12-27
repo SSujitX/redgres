@@ -188,7 +188,7 @@ it("does not send the owner in a circle for a database that no download holds", 
   const dialog = await askToDelete("metrics");
   expect(within(dialog).queryByRole("checkbox")).toBeNull();
   remove(dialog);
-  expect(await within(dialog).findByRole("alert")).toHaveTextContent(/^This database was made without Redgres, so no download has it\. Delete it on the server itself\.$/);
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent(/^The last backup is from before Redgres managed this database, so no download has it\. Make a new one first\. Backup and restore$/);
 });
 
 it("says why a refusal without a reason of its own forbids it", async () => {
@@ -199,7 +199,7 @@ it("says why a refusal without a reason of its own forbids it", async () => {
 });
 
 it.each<[string, object[], string]>([
-  ["it was made without Redgres", withMetrics, "This database was not made with Redgres, so Redgres does not restore it."],
+  ["Redgres did not manage it then", withMetrics, "This backup is from before Redgres managed this database, so Redgres cannot restore it. Choose a newer one, or make one."],
   ["it could not be saved", [{ ...backups[0], missing: [{ name: "metrics", reason: "no_connections" }] }], "There is no backup of this database. It accepts no connections. Open the logs"],
   ["it is new", backups, "There is no backup of this database yet. The next one runs tomorrow, 02:30 UTC."],
 ])("says why a database cannot be restored when %s", async (_, list, words) => {

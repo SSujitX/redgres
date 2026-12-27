@@ -52,8 +52,12 @@ func loginNotAllowed(role string) LoginRefused {
 	return LoginRefused{Message: "PostgreSQL does not let " + role + " sign in to this database from Redgres."}
 }
 
-const connectionsUsedMessage = "All PostgreSQL connections for this role are in use. Try again in a moment."
+func connectionsUsed(role string) LoginRefused {
+	return LoginRefused{Message: "All connections that " + role + " may hold are in use. Allow more on the page of the database, or try again in a moment."}
+}
 
+// mapLoginError tells the limit of the role from that of the whole server: only the
+// first one can be changed on the page of the database.
 func mapLoginError(err error, role string) error {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) {
@@ -63,10 +67,12 @@ func mapLoginError(err error, role string) error {
 		case "28000", "42501":
 			return loginNotAllowed(role)
 		case "53300":
-			return LoginRefused{Message: connectionsUsedMessage}
+			if pgErr.Routine == roleLimitRoutine {
+				return connectionsUsed(role)
+			}
 		}
 	}
-	return ErrUnavailable
+	return unavailable(err)
 }
 
 // projectLogin reads the saved password of the role that owns a database.
@@ -78,11 +84,15 @@ func (s *Service) projectLogin(ctx context.Context, row CatalogRow) (ProjectLogi
 		return ProjectLogin{}, passwordMissing(row.Owner)
 	}
 	token, err := s.catalog.EncryptedPassword(ctx, row.Owner)
+	if errors.Is(err, ErrNotFound) && !row.Managed() {
+		// It cannot be rotated either.
+		return ProjectLogin{}, NotManaged{Role: row.Owner}
+	}
 	if errors.Is(err, ErrNotFound) {
 		return ProjectLogin{}, passwordMissing(row.Owner)
 	}
 	if err != nil {
-		return ProjectLogin{}, ErrUnavailable
+		return ProjectLogin{}, unavailable(err)
 	}
 	plain, err := secrets.Decrypt(s.vaultKey, token)
 	if err != nil || len(plain) == 0 {
@@ -183,7 +193,7 @@ func (c PoolCatalog) connectProject(ctx context.Context, login ProjectLogin) (*p
 	project := &projectConn{Conn: conn, catalog: c, login: login}
 	if err := conn.QueryRow(connectCtx, takeSearchPathSQL).Scan(&project.searchPath); err != nil {
 		project.close()
-		return nil, ErrUnavailable
+		return nil, unavailable(err)
 	}
 	return project, nil
 }

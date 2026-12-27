@@ -300,6 +300,61 @@ func (s *Server) handlePostgresCredentialsRotate(w http.ResponseWriter, r *http.
 	})
 }
 
+const postgresLimitTimeout = 20 * time.Second
+
+type postgresConnectionLimitRequest struct {
+	ConnectionLimit numberOrNull `json:"connection_limit" jsonschema:"From 2 to 500, or null for no limit"`
+}
+
+// numberOrNull knows a null that was sent from a field that is missing: one removes the
+// limit, the other is a mistake.
+type numberOrNull struct {
+	sent  bool
+	value *int
+}
+
+func (n *numberOrNull) UnmarshalJSON(raw []byte) error {
+	n.sent = true
+	return json.Unmarshal(raw, &n.value)
+}
+
+type postgresConnectionLimitResponse struct {
+	Database        string `json:"database"`
+	Owner           string `json:"owner"`
+	ConnectionLimit *int   `json:"connection_limit"`
+	RequestID       string `json:"request_id"`
+}
+
+func (s *Server) handlePostgresConnectionLimit(w http.ResponseWriter, r *http.Request) {
+	name, err := decodePathIdentifier(chi.URLParam(r, "db"))
+	if err != nil {
+		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Invalid database name")
+		return
+	}
+	var body postgresConnectionLimitRequest
+	if err := decodeJSON(r, &body); err != nil {
+		s.writeDecodeError(w, r, err)
+		return
+	}
+	if !body.ConnectionLimit.sent {
+		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, "Send connection_limit: a number, or null for no limit.", map[string]string{"connection_limit": "required"})
+		return
+	}
+	limit := body.ConnectionLimit.value
+	answer := postgresConnectionLimitResponse{Database: name, ConnectionLimit: limit, RequestID: requestID(r)}
+	meta := map[string]any{"database": name, "limit": "none"}
+	if limit != nil {
+		meta["limit"] = *limit
+	}
+	if s.changeTable(w, r, "postgres.role.limit", name, meta, postgresLimitTimeout, func(ctx context.Context) (map[string]any, error) {
+		var err error
+		answer.Owner, err = s.postgres.SetConnectionLimit(ctx, name, limit)
+		return map[string]any{"owner": answer.Owner}, err
+	}) {
+		s.writeJSON(w, r, http.StatusOK, answer)
+	}
+}
+
 type postgresTablesBody struct {
 	postgresadmin.TableListResult
 	RequestID string `json:"request_id"`
@@ -585,6 +640,16 @@ func (s *Server) writePostgresError(w http.ResponseWriter, r *http.Request, err 
 	var login postgresadmin.LoginRefused
 	if errors.As(err, &login) {
 		s.writeError(w, r, http.StatusConflict, CodeConflict, login.Error())
+		return
+	}
+	var foreign postgresadmin.NotManaged
+	if errors.As(err, &foreign) {
+		s.writeError(w, r, http.StatusConflict, CodeConflict, foreign.Error())
+		return
+	}
+	var refusal postgresadmin.Unavailable
+	if errors.As(err, &refusal) {
+		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, refusal.Message)
 		return
 	}
 	var roleDropFailed postgresadmin.RoleDropFailed

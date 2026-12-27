@@ -18,6 +18,14 @@ Redgres must work both when PostgreSQL/PgBouncer already exist on the server and
 - PostgreSQL administrative and extension operations always use the direct connection, not PgBouncer.
 - The complete operational contract and initial registry live in [../POSTGRESQL_PROVISIONING.md](../POSTGRESQL_PROVISIONING.md).
 
+### Databases that somebody made by hand (2026-12-28, 1.6.0)
+
+- **Redgres shows them and does not take them over.** A role that `postgres` made gives `redgres_admin` nothing: no new password, no copy, no restore. The list and the page say so, and each action that cannot work is not offered or says why, with `409` instead of "unavailable".
+- **Taking over is one `GRANT` that root runs** (`WITH ADMIN TRUE, INHERIT TRUE, SET TRUE`), the same that PostgreSQL gives the console on a role that it makes itself. A button would need a root job that gives the web process rights, which invariant 13 forbids. The page prints the command only for a role without rights of an administrator, its own or through another role; the command in the article checks the same.
+- **What the console cannot see is said, not left out.** The size is asked for only where PostgreSQL allows it, so that one closed database does not take the page down. Tables are read from `pg_catalog`, because `information_schema` hides those on which the reader has no rights, and gigabytes looked like "no tables yet".
+- **Changing the owner of everything in a database stays a command**, too: it needs a superuser, and it is a repair after a mistake at loading, not something to do every week. `REASSIGN OWNED` was rejected, because it takes the objects of extensions along and those of the whole server that belong to that role.
+- **The connection limit belongs to the owner.** Rotate had set it back to 20 each time. Now only a new role starts with 20, and the page changes it, from 2 (the console signs in as the role to show rows) to 500, or to none.
+
 ## Consequences
 
 - Existing production clusters remain the safest adoption path and can be connected without mutation.

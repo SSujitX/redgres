@@ -198,6 +198,7 @@ rehearse() {
   step 'twenty websites at once' ./vm/load.sh || true
   step 'PostgreSQL ends by itself' ./vm/inside.sh comes-back || true
   step 'the data after the update' ./vm/console.py data || true
+  step 'a database that was made by hand' ./vm/console.py by-hand || true
   step 'rollback' ./vm/inside.sh rollback "${versions[0]}" || true
   step 'after the rollback' ./vm/inside.sh host || true
   step 'the data after the rollback' ./vm/console.py data || true

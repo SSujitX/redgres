@@ -226,6 +226,8 @@ The page **Backup and restore** does this without the commands below, through a 
 - The file also stays when PgBouncer did not open the pool again. The job then tries it once a minute. By hand: `RESUME shop` in the console of PgBouncer, or `systemctl restart pgbouncer`. **Updates and clean-up** does not restart it meanwhile, because the restore is not over, and no other restore begins.
 - When PostgreSQL does not let the job remove something that it made, because somebody else's things depend on it, that is written into `left.json` in the same folder. Other restores go on, and each start of the job tries it again. `journalctl -u redgres-restore` says what it is.
 
+A database whose user was made by hand is in every set, but the console cannot download or restore it. Hand the user over as in [OPERATIONS.md](OPERATIONS.md#a-database-that-was-made-by-hand) and then make a new backup: whether Redgres manages a database stands in the inventory of a set, written while the set is made, so an older set keeps the old answer.
+
 `/var/lib/redgres-backup/kept.json` lists the databases that restores left beside a project. One that you drop or rename by hand leaves the list with the next restore. The console cannot drop one that has a subscription, a slot of logical replication in use or a prepared transaction: `DROP SUBSCRIPTION`, the program that reads the slot, or `ROLLBACK PREPARED` has to end that first.
 
 By hand, when Redgres does not run or PostgreSQL has an older patch than these, but never with a backup of a newer major version:

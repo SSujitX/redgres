@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5"
 )
 
 // ServerStatus is what PostgreSQL says about itself.
@@ -37,9 +37,6 @@ type PoolerStatus struct {
 	LatencyMS         float64 `json:"latency_ms"`
 }
 
-// The administrator is no superuser, so PostgreSQL hides from it what kind of
-// process a session of postgres is. It still shows the user, and only sessions of
-// a client have one next to a database.
 const serverStatusSQL = `
 SELECT
 	pg_catalog.current_setting('server_version'),
@@ -47,9 +44,7 @@ SELECT
 	(
 		SELECT count(*)::int
 		FROM pg_catalog.pg_stat_activity
-		WHERE datid IS NOT NULL
-		  AND usesysid IS NOT NULL
-		  AND (backend_type IS NULL OR backend_type = 'client backend')
+		WHERE ` + clientSessionSQL + `
 	),
 	pg_catalog.current_setting('max_connections')::int,
 	(
@@ -64,12 +59,12 @@ func (c PoolCatalog) ServerStatus(ctx context.Context) (ServerStatus, error) {
 	}
 	conn, err := c.pool.Acquire(ctx)
 	if err != nil {
-		return ServerStatus{}, ErrUnavailable
+		return ServerStatus{}, unavailable(err)
 	}
 	defer conn.Release()
 	start := time.Now()
 	if err := conn.Ping(ctx); err != nil {
-		return ServerStatus{}, ErrUnavailable
+		return ServerStatus{}, unavailable(err)
 	}
 	status := ServerStatus{LatencyMS: milliseconds(time.Since(start))}
 	var version string
@@ -78,6 +73,7 @@ func (c PoolCatalog) ServerStatus(ctx context.Context) (ServerStatus, error) {
 	); err != nil {
 		return ServerStatus{}, ErrUnavailable
 	}
+	maxConnectionsSeen.Store(int64(status.MaxConnections))
 	// "18.7 (Ubuntu 18.7-1.pgdg24.04+5)"
 	status.Version, _, _ = strings.Cut(version, " ")
 	return status, nil
@@ -97,6 +93,7 @@ func (s *Service) Status(ctx context.Context) (ServerStatus, error) {
 }
 
 const (
+	poolerListsSQL  = "SHOW LISTS"
 	poolerConfigSQL = "SHOW CONFIG"
 	poolerPoolsSQL  = "SHOW POOLS"
 	poolerStatsSQL  = "SHOW STATS"
@@ -110,30 +107,30 @@ func (c PoolCatalog) PoolerStatus(ctx context.Context) (PoolerStatus, error) {
 	}
 	conn, err := c.pooled.Acquire(ctx)
 	if err != nil {
-		return PoolerStatus{}, ErrUnavailable
+		return PoolerStatus{}, unavailable(err)
 	}
 	defer conn.Release()
 	start := time.Now()
 	version, err := poolerRows(ctx, conn, pooledShowVersionSQL)
 	if err != nil {
-		return PoolerStatus{}, ErrUnavailable
+		return PoolerStatus{}, unavailable(err)
 	}
 	latency := milliseconds(time.Since(start))
 	settings, err := poolerRows(ctx, conn, poolerConfigSQL)
 	if err != nil {
-		return PoolerStatus{}, ErrUnavailable
+		return PoolerStatus{}, unavailable(err)
 	}
 	pools, err := poolerRows(ctx, conn, poolerPoolsSQL)
 	if err != nil {
-		return PoolerStatus{}, ErrUnavailable
+		return PoolerStatus{}, unavailable(err)
 	}
 	stats, err := poolerRows(ctx, conn, poolerStatsSQL)
 	if err != nil {
-		return PoolerStatus{}, ErrUnavailable
+		return PoolerStatus{}, unavailable(err)
 	}
 	status, err := readPoolerStatus(version, settings, pools, stats)
 	if err != nil {
-		return PoolerStatus{}, ErrUnavailable
+		return PoolerStatus{}, unavailable(err)
 	}
 	status.LatencyMS = latency
 	return status, nil
@@ -150,10 +147,35 @@ func (s *Service) PoolerStatus(ctx context.Context) (PoolerStatus, error) {
 	return status, nil
 }
 
+type poolerQuerier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}
+
+// poolerRoom counts as PgBouncer does before it lets a client in: every client is one,
+// those of the console too. Without the numbers it stays with the answer that there was.
+func poolerRoom(lists, settings []map[string]string) error {
+	used, counted := poolerNumber(lists, "list", "used_clients", "items")
+	most, limited := poolerNumber(settings, "key", "max_client_conn", "value")
+	if counted && limited && used >= most {
+		return Unavailable{Reason: ReasonTooManyConnections, Message: poolerFullMessage, Limit: most}
+	}
+	return nil
+}
+
+func poolerNumber(rows []map[string]string, column, name, value string) (int, bool) {
+	for _, row := range rows {
+		if row[column] == name {
+			number, err := strconv.Atoi(row[value])
+			return number, err == nil
+		}
+	}
+	return 0, false
+}
+
 // poolerRows reads an answer of the console by the names of its columns, because
 // every version of PgBouncer adds some. The simple protocol sends all as text.
-func poolerRows(ctx context.Context, conn *pgxpool.Conn, sql string) ([]map[string]string, error) {
-	rows, err := conn.Query(ctx, sql)
+func poolerRows(ctx context.Context, console poolerQuerier, sql string) ([]map[string]string, error) {
+	rows, err := console.Query(ctx, sql)
 	if err != nil {
 		return nil, err
 	}
@@ -186,7 +208,7 @@ func readPoolerStatus(version, settings, pools, stats []map[string]string) (Pool
 			status.PoolMode = setting["value"]
 		case "max_client_conn":
 			if status.MaxClients, err = strconv.Atoi(setting["value"]); err != nil {
-				return PoolerStatus{}, ErrUnavailable
+				return PoolerStatus{}, unavailable(err)
 			}
 		}
 	}
@@ -231,7 +253,7 @@ func sumColumns(row map[string]string, names ...string) (int, error) {
 	for _, name := range names {
 		value, err := strconv.Atoi(row[name])
 		if err != nil {
-			return 0, ErrUnavailable
+			return 0, unavailable(err)
 		}
 		sum += value
 	}

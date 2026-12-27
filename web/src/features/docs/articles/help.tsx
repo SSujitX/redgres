@@ -114,7 +114,12 @@ export function Troubleshooting() {
       <Case see="An application says “too many connections” or “remaining connection slots”">
         <p>
           See who holds them. Let the application use port 6432, and make its own pool smaller. If connections stay in{" "}
-          <Ui>idle in transaction</Ui>, the application forgets to finish its transactions.
+          <Ui>idle in transaction</Ui>, the application forgets to finish its transactions. If the message names a role,
+          only the limit of that user is reached, and you can{" "}
+          <DocLink to="postgres-databases" at="How many connections it may use">
+            raise it
+          </DocLink>
+          .
         </p>
         <Cmd id="postgres-connection-limit" />
         <Cmd id="postgres-terminate" />
@@ -134,7 +139,21 @@ export function Troubleshooting() {
       <Case see="The connection URLs are missing on a database">
         <p>
           Redgres has no saved password for this database, because it was made elsewhere or its password was changed
-          there. Choose <Ui>Rotate</Ui> to make a new one, then put the new URL into your application.
+          there. Choose <Ui>Rotate</Ui> to make a new one, then put the new URL into your application. If there is no{" "}
+          <Ui>Rotate</Ui>, see{" "}
+          <DocLink to="postgres-databases" at="A database that was made by hand">
+            A database that was made by hand
+          </DocLink>
+          .
+        </p>
+      </Case>
+      <Case see="“permission denied for table …”, or tables that cannot be opened">
+        <p>
+          They belong to another user, often because a dump was restored as <code>postgres</code>. See{" "}
+          <DocLink to="postgres-databases" at="Tables of another user">
+            Tables of another user
+          </DocLink>
+          .
         </p>
       </Case>
       <Case see="An application on another computer cannot connect to PostgreSQL">
@@ -162,7 +181,8 @@ export function Troubleshooting() {
       <Case see="Rows or a whole database were deleted by mistake">
         <p>
           An earlier backup still has them. <DocLink to="restore" /> shows how to take back single rows, a
-          database, or one that is gone. What was written since then stays.
+          database, or one that is gone. For one table there is <DocLink to="table-deleted" />. What was written since then
+          stays.
         </p>
       </Case>
       <H2>PgBouncer</H2>

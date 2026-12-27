@@ -9,25 +9,14 @@ import (
 	"github.com/SSujitX/redgres/internal/config"
 )
 
-func TestPrimaryKeySQLUsesInformationSchema(t *testing.T) {
-	for _, need := range []string{
-		"information_schema.table_constraints",
-		"information_schema.key_column_usage",
-		"constraint_catalog",
-		"constraint_schema",
-		"constraint_name",
-		"table_schema",
-		"table_name",
-		"PRIMARY KEY",
-		"kcu.ordinal_position",
-		"$1",
-		"$2",
-	} {
+// information_schema would leave out the key of a table that the console has no rights on.
+func TestPrimaryKeySQLReadsTheCatalog(t *testing.T) {
+	for _, need := range []string{"pg_catalog.pg_index", "indisprimary", "indnkeyatts", "ORDER BY key.place", "$1", "$2"} {
 		if !strings.Contains(primaryKeySQL, need) {
 			t.Fatalf("primaryKeySQL missing %q", need)
 		}
 	}
-	for _, forbidden := range []string{"::regclass", "indisprimary", "LIMIT 1"} {
+	for _, forbidden := range []string{"information_schema.t", "information_schema.k", "::regclass", "LIMIT 1"} {
 		if strings.Contains(primaryKeySQL, forbidden) {
 			t.Fatalf("primaryKeySQL must not contain %q", forbidden)
 		}

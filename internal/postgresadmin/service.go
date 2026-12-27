@@ -76,11 +76,19 @@ func (s *Service) List(ctx context.Context) (ListResult, error) {
 			Name:            row.Name,
 			Owner:           row.Owner,
 			Size:            row.SizePretty,
-			SizeBytes:       row.SizeBytes,
+			SizeBytes:       knownSize(row),
 			ConnectionCount: row.ConnectionCount,
+			Managed:         row.Managed(),
 		})
 	}
 	return out, nil
+}
+
+func knownSize(row CatalogRow) *int64 {
+	if row.SizeUnknown {
+		return nil
+	}
+	return &row.SizeBytes
 }
 
 func (s *Service) Search(ctx context.Context, q string, limit int) (SearchResult, error) {
@@ -126,16 +134,28 @@ func (s *Service) Details(ctx context.Context, name string) (DatabaseDetails, er
 	if !s.policy.Manageable(row) {
 		return DatabaseDetails{}, ErrNotFound
 	}
+	facts, err := s.catalog.RoleFacts(ctx, row.Owner)
+	if err != nil {
+		return DatabaseDetails{}, mapCatalogError(err)
+	}
+	var limit *int
+	if row.OwnerConnectionLimit >= 0 {
+		limit = &row.OwnerConnectionLimit
+	}
 	return DatabaseDetails{
-		Name:            row.Name,
-		Owner:           row.Owner,
-		Size:            row.SizePretty,
-		SizeBytes:       row.SizeBytes,
-		Collation:       row.Collation,
-		CType:           row.CType,
-		LocaleProvider:  row.LocaleProvider,
-		Locale:          row.Locale,
-		ConnectionCount: row.ConnectionCount,
+		Name:             row.Name,
+		Owner:            row.Owner,
+		Size:             row.SizePretty,
+		SizeBytes:        knownSize(row),
+		Managed:          row.Managed(),
+		CanTakeOver:      !row.Managed() && facts.CanTakeOver,
+		ConnectionLimit:  limit,
+		OwnerConnections: facts.Connections,
+		Collation:        row.Collation,
+		CType:            row.CType,
+		LocaleProvider:   row.LocaleProvider,
+		Locale:           row.Locale,
+		ConnectionCount:  row.ConnectionCount,
 		Security: SecurityStatus{
 			PublicCanConnect: row.PublicCanConnect,
 			OwnerIsSuperuser: row.OwnerIsSuperuser,
@@ -483,7 +503,7 @@ func (s *Service) SecurityOverview(ctx context.Context) (SecurityOverview, error
 			OwnerCreaterole:   row.OwnerCreaterole,
 			OwnerReplication:  row.OwnerReplication,
 			ActiveConnections: row.ConnectionCount,
-			RotationEligible:  rotationEligible(row.Owner, protected, row.OwnerCanLogin, row.OwnerIsSuperuser),
+			RotationEligible:  rotationEligible(row, protected),
 		})
 	}
 	sort.Slice(databases, func(i, j int) bool { return databases[i].Name < databases[j].Name })

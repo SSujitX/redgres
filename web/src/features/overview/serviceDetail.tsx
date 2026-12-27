@@ -60,10 +60,12 @@ export function databaseTotals({ databases, truncated }: DatabaseListPayload): D
     return unknownTotals;
   }
   const more = truncated ? "+" : "";
-  const sizes = databases.map((database) => database.size_bytes);
+  const sizes = databases.map((database) => database.size_bytes).filter(finite);
+  // A database that the console may not open tells nobody its size. The others still count.
+  const atLeast = more !== "" || sizes.length < databases.length ? "+" : "";
   return {
     count: `${count(databases.length)}${more}`,
-    size: sizes.every(finite) ? `${size(sizes.reduce((sum, bytes) => sum + bytes, 0))}${more}` : "Unknown",
+    size: sizes.length > 0 || databases.length === 0 ? `${size(sizes.reduce((sum, bytes) => sum + bytes, 0))}${atLeast}` : "Unknown",
   };
 }
 
@@ -158,14 +160,14 @@ function fullRedis(metrics: RedisStatusPayload["metrics"]): string | null {
 
 /** An answer that is not complete is no answer: a missing number is never a zero. */
 function read(
-  payload: { state?: string; reason?: string; metrics?: unknown } | undefined,
+  payload: { state?: string; reason?: string; limit?: number; metrics?: unknown } | undefined,
   facts: (raw: Record<string, unknown>) => Fact[] | null,
 ): ServiceDetail {
   if (payload?.state === "not_configured") {
     return { kind: "not_configured" };
   }
   if (payload?.state === "unavailable") {
-    return { kind: "degraded", reasonCopy: reasonCopy(payload.reason) };
+    return { kind: "degraded", reasonCopy: reasonCopy(payload.reason, payload.limit) };
   }
   if (payload?.state === "ok" && payload.metrics !== null && typeof payload.metrics === "object") {
     const found = facts(payload.metrics as Record<string, unknown>);
@@ -178,8 +180,12 @@ function read(
 
 const unreachable = "Unreachable";
 
-function reasonCopy(reason: string | undefined): string | null {
+function reasonCopy(reason: string | undefined, limit: number | undefined): string | null {
   switch (reason) {
+    case "too_many_connections":
+      return `${finite(limit) ? `All ${count(limit)} connections` : "All connections"} are in use. Stop a program that holds too many, then refresh.`;
+    case "starting":
+      return "It is starting or stopping. This takes a moment.";
     case "auth_failed":
       return "Authentication failed";
     case "permission_denied":

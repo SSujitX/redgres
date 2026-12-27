@@ -81,6 +81,27 @@ func TestPoolerStatusRefusesAnswersItCannotRead(t *testing.T) {
 	}
 }
 
+// The console gets in where an application does not.
+func TestPoolerRoomCountsLikePgBouncer(t *testing.T) {
+	_, settings, _, _ := poolerAnswers()
+	lists := func(used string) []map[string]string {
+		return []map[string]string{{"list": "free_clients", "items": "250"}, {"list": "used_clients", "items": used}}
+	}
+	if err := poolerRoom(lists("199"), settings); err != nil {
+		t.Fatal(err)
+	}
+	for _, used := range []string{"200", "201"} {
+		full, ok := poolerRoom(lists(used), settings).(Unavailable)
+		if !ok || full.Reason != ReasonTooManyConnections || full.Limit != 200 || full.Message != poolerFullMessage {
+			t.Fatalf("%s: got %#v", used, full)
+		}
+	}
+	// It has answered, so it is not gone.
+	if err := errors.Join(poolerRoom(nil, settings), poolerRoom(lists("many"), settings), poolerRoom(lists("200"), nil)); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // A list of databases that hangs must not hold up the state.
 func TestStatusDoesNotAskForTheDatabases(t *testing.T) {
 	hit := 99.5

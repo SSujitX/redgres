@@ -108,6 +108,16 @@ func TestProjectDataNeedsAWorkingSavedPassword(t *testing.T) {
 			}
 		}
 	}
+	// Rotate does not help here: the page has the command that does.
+	for action, call := range projectDataCalls(memoryRowRef(0)) {
+		cat := projectDataCatalog()
+		for i := range cat.Rows {
+			cat.Rows[i].OwnerForeign = true
+		}
+		if err := call(NewServiceWithVaultKey(cat, policy, vaultKey)); err != (NotManaged{Role: "project_a_role"}) || !errors.Is(err, ErrConflict) {
+			t.Errorf("made by hand, %s: %v", action, err)
+		}
+	}
 	cat := projectDataCatalog()
 	vault := cat.SaveLogins()
 	cat.CiphertextErr = errors.New("postgresql://canary:secret@127.0.0.1/db")
@@ -169,16 +179,23 @@ func TestErrorsCountLikeNotices(t *testing.T) {
 }
 
 func TestMapLoginError(t *testing.T) {
-	for code, want := range map[string]error{
-		"28P01": passwordStale("app"),
-		"28000": loginNotAllowed("app"),
-		"42501": loginNotAllowed("app"),
-		"53300": LoginRefused{Message: connectionsUsedMessage},
-		"57P03": ErrUnavailable,
+	maxConnectionsSeen.Store(100)
+	t.Cleanup(func() { maxConnectionsSeen.Store(0) })
+	for _, test := range []struct {
+		code, routine string
+		want          error
+	}{
+		{"28P01", "", passwordStale("app")},
+		{"28000", "", loginNotAllowed("app")},
+		{"42501", "", loginNotAllowed("app")},
+		{"53300", "InitializeSessionUserId", connectionsUsed("app")},
+		{"53300", "InitProcess", Unavailable{Reason: ReasonTooManyConnections, Message: serverFullMessage(100), Limit: 100}},
+		{"53300", "InitPostgres", Unavailable{Reason: ReasonTooManyConnections, Message: serverFullMessage(100), Limit: 100}},
+		{"57P03", "ProcessStartupPacket", Unavailable{Reason: ReasonStarting, Message: startingMessage}},
 	} {
-		wrapped := fmt.Errorf("connect: %w", &pgconn.PgError{Code: code, Message: "canary"})
-		if got := mapLoginError(wrapped, "app"); got != want {
-			t.Errorf("%s = %v", code, got)
+		wrapped := fmt.Errorf("connect: %w", &pgconn.PgError{Code: test.code, Routine: test.routine, Message: "canary"})
+		if got := mapLoginError(wrapped, "app"); got != test.want {
+			t.Errorf("%s from %s = %v", test.code, test.routine, got)
 		}
 	}
 	if got := mapLoginError(errors.New("dial tcp canary"), "app"); got != ErrUnavailable {

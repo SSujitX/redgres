@@ -269,7 +269,7 @@ func (s *Service) clearLeftoverRole(ctx context.Context, owner string) error {
 	}
 	if vaultErr == nil && hasCredential {
 		if err := s.catalog.DeleteCredential(ctx, owner); err != nil {
-			return ErrUnavailable
+			return unavailable(err)
 		}
 	}
 	return nil
@@ -294,7 +294,7 @@ func (s *Service) removeCreated(ctx context.Context, database, owner, marker str
 	}
 	found, exists, err := s.catalog.RoleMarker(ctx, owner)
 	if err != nil {
-		return ErrUnavailable
+		return unavailable(err)
 	}
 	if !exists || marker == "" || found != marker {
 		return nil
@@ -302,17 +302,17 @@ func (s *Service) removeCreated(ctx context.Context, database, owner, marker str
 	if !s.policy.DatabaseDenied(database) {
 		databaseOwner, exists, err := s.catalog.DatabaseOwner(ctx, database)
 		if err != nil {
-			return ErrUnavailable
+			return unavailable(err)
 		}
 		if exists && databaseOwner == owner {
 			if err := s.catalog.TerminateAndDropDatabase(ctx, database); err != nil {
-				return ErrUnavailable
+				return unavailable(err)
 			}
 		}
 	}
 	n, err := s.catalog.OwnedDatabaseCount(ctx, owner)
 	if err != nil {
-		return ErrUnavailable
+		return unavailable(err)
 	}
 	if n > 0 {
 		return nil
@@ -320,16 +320,16 @@ func (s *Service) removeCreated(ctx context.Context, database, owner, marker str
 	if vaultTouched {
 		saved, err := s.catalog.SavedRoleNames(ctx, []string{owner})
 		if err != nil {
-			return ErrUnavailable
+			return unavailable(err)
 		}
 		if _, present := saved[owner]; present {
 			if err := s.catalog.DeleteCredential(ctx, owner); err != nil {
-				return ErrUnavailable
+				return unavailable(err)
 			}
 		}
 	}
 	if err := s.catalog.DropRole(ctx, owner); err != nil {
-		return ErrUnavailable
+		return unavailable(err)
 	}
 	return nil
 }
@@ -340,7 +340,7 @@ func (c PoolCatalog) execSimple(ctx context.Context, sql string) error {
 	}
 	conn, err := c.pool.Acquire(ctx)
 	if err != nil {
-		return ErrUnavailable
+		return unavailable(err)
 	}
 	defer conn.Release()
 	results := conn.Conn().PgConn().Exec(ctx, sql)
@@ -359,9 +359,11 @@ func mapCreateSQLError(err error) error {
 			return Conflict{Field: conflictFieldOwner}
 		case "42P04":
 			return Conflict{Field: conflictFieldDatabase}
+		case "55006": // CREATE DATABASE from a template, or DROP DATABASE
+			return MutationBlocked{Message: databaseInUseMessage}
 		}
 	}
-	return ErrUnavailable
+	return unavailable(err)
 }
 
 func (c PoolCatalog) existsQuery(ctx context.Context, sql, name string) (bool, error) {
@@ -374,7 +376,7 @@ func (c PoolCatalog) existsQuery(ctx context.Context, sql, name string) (bool, e
 		return false, nil
 	}
 	if err != nil {
-		return false, ErrUnavailable
+		return false, unavailable(err)
 	}
 	return true, nil
 }
@@ -406,7 +408,7 @@ func (c PoolCatalog) queryNamed(ctx context.Context, sql, name string) (string, 
 		return "", false, nil
 	}
 	if err != nil {
-		return "", false, ErrUnavailable
+		return "", false, unavailable(err)
 	}
 	return value, true, nil
 }
@@ -428,7 +430,7 @@ func (c PoolCatalog) RoleUnused(ctx context.Context, name, admin string) (bool, 
 	}
 	var unused bool
 	if err := c.pool.QueryRow(ctx, roleUnusedSQL, name, admin).Scan(&unused); err != nil {
-		return false, ErrUnavailable
+		return false, unavailable(err)
 	}
 	return unused, nil
 }
@@ -459,7 +461,7 @@ func (c PoolCatalog) CreateDatabase(ctx context.Context, database, owner string)
 	}
 	var withoutEncoding bool
 	if err := c.pool.QueryRow(ctx, withoutEncodingSQL).Scan(&withoutEncoding); err != nil {
-		return ErrUnavailable
+		return unavailable(err)
 	}
 	sql, err := formatCreateDatabase(database, owner, withoutEncoding)
 	if err != nil {
@@ -548,7 +550,7 @@ func (c PoolCatalog) OwnedDatabaseCount(ctx context.Context, owner string) (int,
 	}
 	var n int
 	if err := c.pool.QueryRow(ctx, ownedDatabaseCountSQL, owner).Scan(&n); err != nil {
-		return 0, ErrUnavailable
+		return 0, unavailable(err)
 	}
 	return n, nil
 }

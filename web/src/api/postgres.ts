@@ -4,9 +4,12 @@ import type { UrlReach } from "./postgresAccess";
 export type DatabaseListItem = {
   name?: string;
   owner?: string;
+  /** Empty for a database that the console may not open. */
   size?: string;
   size_bytes?: number | null;
   connection_count?: number;
+  /** False when its user was made by hand, so that Redgres has no rights on it. */
+  managed?: boolean;
 };
 
 export type DatabaseListPayload = {
@@ -24,6 +27,13 @@ export type DatabaseDetails = {
   locale_provider?: string;
   locale?: string | null;
   connection_count?: number;
+  managed?: boolean;
+  /** One command on the server hands the user over to Redgres. */
+  can_take_over?: boolean;
+  /** How many connections the user may hold. Null for no limit. */
+  connection_limit?: number | null;
+  /** How many it holds now, over all databases. */
+  owner_connections?: number;
   security?: {
     public_can_connect?: boolean;
     owner_is_superuser?: boolean;
@@ -119,6 +129,21 @@ export async function rotatePostgresCredentials(
   );
 }
 
+/** Null takes the limit away. */
+export async function setPostgresConnectionLimit(
+  name: string,
+  limit: number | null,
+  csrf: string,
+  init: RequestInit = {},
+) {
+  return apiRequest<ApiErrorBody>(`/api/v1/postgres/databases/${encodeURIComponent(name)}/connection-limit`, {
+    ...init,
+    method: "PUT",
+    csrf,
+    body: JSON.stringify({ connection_limit: limit }),
+  });
+}
+
 export async function createPostgresDatabase(
   database: string,
   owner: string,
@@ -163,6 +188,9 @@ export async function duplicatePostgresDatabase(
 export type TableItem = {
   schema?: string;
   name?: string;
+  owner?: string;
+  /** False when the user of the database has no rights on it. */
+  readable?: boolean;
   /** From PostgreSQL's statistics; null until it has gathered some. */
   estimated_rows?: number | null;
   size_bytes?: number | null;
@@ -466,8 +494,10 @@ export type PgBouncerMetrics = {
 export type PostgresStatusPayload = {
   state?: string;
   reason?: string;
+  /** With the reason too_many_connections: how many there are, when that is known. */
+  limit?: number;
   metrics?: PostgresServerMetrics;
-  pooled?: { state?: string; reason?: string; metrics?: PgBouncerMetrics };
+  pooled?: { state?: string; reason?: string; limit?: number; metrics?: PgBouncerMetrics };
   request_id?: string;
 };
 

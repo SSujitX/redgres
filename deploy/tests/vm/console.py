@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The owner at the console of this virtual machine, over its API. Called by run.sh, as root.
 
-usage: console.py account | seed | data | redis present|missing | url direct|pooled | open ADDRESS SOURCE | close | terminal | twostep |
+usage: console.py account | seed | data | by-hand | redis present|missing | url direct|pooled | open ADDRESS SOURCE | close | terminal | twostep |
                   extensions | extended [restore] | packages | backup | restores | schedule | download FILE | logs |
                   updates | memory | reboot | rebooted | pgadmin | waiting | reaches | hide
 
@@ -125,6 +125,40 @@ def data():
     ok("the key is there", out == "hello", out)
     out = redis("GET", "other:greeting")
     ok("a key of others is refused", "NOPERM" in out, out)
+
+
+def by_hand():
+    """A database that somebody made in psql and closed: what the console says, then the command of its page, then the same again."""
+    name, path = "by_hand", "/postgres/databases/by_hand"
+
+    def postgres(sql, database="postgres"):
+        return run(["runuser", "-u", "postgres", "--", "psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-d", database], sql)
+
+    def rotate():
+        return call("POST", path + "/credentials/rotate", {"confirmation": name})[:2]
+
+    out = postgres("create role by_hand login;\ncreate database by_hand owner by_hand;\nrevoke connect on database by_hand from public;\n")
+    ok("somebody makes a database by hand", out == "", out)
+    status, data, _ = call("GET", "/postgres/databases")
+    found = {d["name"]: d for d in data.get("databases") or []}
+    ok("it stands in the list as such, without a size", found.get(name, {}).get("managed") is False and found[name]["size_bytes"] is None, (status, sorted(found)))
+    ok("the others have theirs", found.get(DB, {}).get("managed") is True and found[DB]["size_bytes"], (status, sorted(found)))
+    status, data = rotate()
+    ok("Rotate says why it cannot", status == 409, why(status, data))
+    # The same as in web/src/features/postgres/takeOver.ts.
+    out = run(["bash", "-c", """runuser -u postgres -- psql -X -v role='by_hand' <<<'GRANT :"role" TO redgres_admin WITH ADMIN TRUE, INHERIT TRUE, SET TRUE'"""])
+    ok("the command of its page hands the user over", out == "GRANT ROLE", out)
+    status, data = rotate()
+    if ok("Rotate works now", status == 200, why(status, data)):
+        url = data["credential"]["urls"]["direct"]
+        status, data, _ = call("PUT", path + "/connection-limit", {"connection_limit": 30})
+        ok("the console changes how many connections it may use", status == 200, why(status, data))
+        out = psql(url, "select current_user, rolconnlimit from pg_roles where rolname = current_user")
+        ok("a program signs in with the new address", out == "by_hand|30", out)
+        status, data = rotate()
+        ok("one more Rotate leaves that number alone", status == 200 and postgres("select rolconnlimit from pg_roles where rolname = 'by_hand'\n") == "30", why(status, data))
+    out = postgres("drop database by_hand with (force);\ndrop role by_hand;\n") + postgres("delete from project_credentials where role_name = 'by_hand';\n", "database_console_vault")
+    ok("and it is gone again", out == "", out)
 
 
 def redis_url(was):
@@ -823,6 +857,6 @@ elif command == "download":
 elif command == "extended":
     extended(*rest)
 else:
-    {"seed": seed, "data": data, "terminal": terminal, "twostep": twostep, "extensions": extensions, "packages": packages, "backup": backup,
+    {"seed": seed, "data": data, "by-hand": by_hand, "terminal": terminal, "twostep": twostep, "extensions": extensions, "packages": packages, "backup": backup,
      "restores": restores, "schedule": schedule, "logs": logs, "updates": updates, "memory": memory, "reboot": reboot, "rebooted": rebooted,
      "pgadmin": pgadmin, "waiting": waiting, "reaches": reaches}[command]()

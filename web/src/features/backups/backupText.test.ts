@@ -115,8 +115,8 @@ it("says before a deletion when no restore can bring it back", () => {
   // While another one is being tested nobody knows what is in that, so the one before it counts.
   const withMetrics = { ...backups[0], outside: [{ kind: "database" as const, name: "metrics" }] };
   const inTest = { ...backups[0], id: "b".repeat(32), by: "" as const, test: "running" as const, databases: [], outside: [], redis: null };
-  expect(why("metrics", [withMetrics])).toContain("made without Redgres");
-  expect(why("metrics", [inTest, withMetrics])).toContain("made without Redgres");
+  expect(why("metrics", [withMetrics])).toContain("before Redgres managed this database");
+  expect(why("metrics", [inTest, withMetrics])).toContain("before Redgres managed this database");
   const now = { ...calm, backups: [inTest, ...backups], downloaded: { backup_id: backups[0].id, at: backups[0].made_at } };
   expect(takenWith(backups[0].databases[0].name, now)?.id).toBe(backups[0].id);
 });

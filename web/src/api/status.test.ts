@@ -23,6 +23,11 @@ describe("isStatusPayload", () => {
     expect(isStatusPayload(validPayload())).toBe(true);
   });
 
+  it.each(["too_many_connections", "starting", "auth_failed", "permission_denied"])("accepts the reason %s", (reason) => {
+    const refused = validComponents().map((item, index) => (index === 1 ? { id: "postgres_direct", state: "unavailable", reason } : item));
+    expect(isStatusPayload({ ...validPayload(), components: refused })).toBe(true);
+  });
+
   it.each([
     ["empty component list", { ...validPayload(), components: [] }],
     ["missing component", { ...validPayload(), components: validComponents().slice(0, 4) }],
@@ -35,6 +40,10 @@ describe("isStatusPayload", () => {
     [
       "missing unavailable reason",
       { ...validPayload(), components: validComponents().map((item, index) => (index === 1 ? { id: "postgres_direct", state: "unavailable" } : item)) },
+    ],
+    [
+      "unknown unavailable reason",
+      { ...validPayload(), components: validComponents().map((item, index) => (index === 1 ? { id: "postgres_direct", state: "unavailable", reason: "tired" } : item)) },
     ],
     [
       "extra component field",

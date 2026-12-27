@@ -20,7 +20,10 @@ export function PostgresDatabases() {
       </ol>
       <p>
         Only this user, and the administrator, can connect to the new database. The user may hold 20 connections at the
-        same time. The password is saved in the encrypted vault, so you can see it again.
+        same time, which you can change. The password is saved in the encrypted vault, so you can see it again.
+      </p>
+      <p>
+        If the data is on another server now: <DocLink to="postgres-move-in" />.
       </p>
       <H2>Open and connect</H2>
       <p>
@@ -32,17 +35,62 @@ export function PostgresDatabases() {
       <Terms>
         <Term name="Reveal">Shows the saved password. Nothing changes.</Term>
         <Term name="Rotate">
-          Makes a new password and saves it. The old one stops working for new connections, so change it in every
-          application that uses the database. You type the name of the database to confirm.
+          Makes a new password and saves it, and changes nothing else. The old one stops working for new connections, so
+          change it in every application that uses the database. You type the name of the database to confirm.
         </Term>
       </Terms>
       <H2>Duplicate a database</H2>
       <p>
         <Ui>Duplicate</Ui> makes a copy with another name and another user, for example to test a change. The connections
-        to the original are ended first, because PostgreSQL cannot copy a database in use. Your application connects
-        again by itself in most cases, but choose a quiet moment. Afterwards use <Ui>Reveal</Ui> on the copy to see its
-        password.
+        to the original are ended first, because PostgreSQL cannot copy a database in use. Until the copy is complete,
+        applications cannot use the original either. That takes seconds for a small database and minutes for a large one,
+        so choose a quiet moment. Afterwards use <Ui>Reveal</Ui> on the copy to see its password.
       </p>
+      <p>
+        An application that connects again at once can come in just before the copy begins. Then nothing is copied, and
+        Redgres says so. Stop the application and try again.
+      </p>
+      <H2>How many connections it may use</H2>
+      <p>
+        The page of a database says how many connections its user holds, for example 7 of 20. When all are in use,
+        PostgreSQL refuses the next one, and the application says <code>too many connections for role</code>. Open{" "}
+        <Ui>Settings, extensions and data removal</Ui> and choose <Ui>Change</Ui> beside <Ui>Connections at most</Ui>. You
+        can enter 2 to 500, or take the limit away.
+      </p>
+      <p>
+        All databases share the connections of PostgreSQL, 100 unless somebody changed it. So do not give one application
+        nearly all of them. The pooled URL is the better way for many short requests, because there 200 clients share a few
+        connections.
+      </p>
+      <Cmd id="postgres-connection-limit" />
+      <H2>A database that was made by hand</H2>
+      <p>
+        Somebody made it in psql or pgAdmin. The list says <Ui>Made by hand</Ui>. PostgreSQL lets nobody change a user
+        without a right on that user, and Redgres has it only for users that it made. So a new password, a copy, a restore,
+        a download and deleting do not work. The backups on this server have the database.
+      </p>
+      <p>
+        This command gives Redgres the right. It is the same one that it has on its own users.
+      </p>
+      <Cmd id="postgres-take-over" />
+      <p>
+        Then choose <Ui>Rotate</Ui>, because Redgres does not know the password yet, and put the new URL into your
+        application. The next backup can be downloaded and restored with this database in it, so choose{" "}
+        <Ui>Back up now</Ui> as well.
+      </p>
+      <p>
+        If the user has rights of an administrator, Redgres would get them too, so the command refuses it. A database that
+        belongs to <code>postgres</code> does not even stand in the list. Give such a database a user of its own, and then
+        everything in it with the command below. Your application has to sign in as the new user afterwards.
+      </p>
+      <Cmd id="postgres-own-user" />
+      <H2>Tables of another user</H2>
+      <p>
+        If you restored a dump as <code>postgres</code>, or made tables in pgAdmin, they belong to <code>postgres</code>.
+        The application then says <code>permission denied for table</code>, and the page of the database names the owner
+        beside each table. This gives them to the user of the database.
+      </p>
+      <Cmd id="postgres-give-owner" />
       <H2>Empty all tables</H2>
       <p>
         Open <Ui>Settings, extensions and data removal</Ui> and choose <Ui>Empty tables</Ui>. It removes every row of
@@ -139,9 +187,13 @@ export function PostgresRows() {
         <Term name="Another session has locked this table">
           Some work on the table is not finished. Try again in a moment. If it stays, find out who holds it.
         </Term>
-        <Term name="All PostgreSQL connections for this role are in use">
-          Your application uses all 20 connections of its user. Try again, and use the pooled connection for the
-          application.
+        <Term name="All connections that a user may hold are in use">
+          Your application uses every connection that its user may have. Try again, use the pooled connection for the
+          application, or{" "}
+          <DocLink to="postgres-databases" at="How many connections it may use">
+            allow it more
+          </DocLink>
+          .
         </Term>
       </Terms>
       <Cmd id="postgres-blocked" />
@@ -273,6 +325,32 @@ export function PostgresConnect() {
         The copied URL contains the real password. Put it into the settings of your application, not into its source
         code. If the URLs of a database are missing, Redgres has no saved password for it. <Ui>Rotate</Ui> makes a new
         one.
+      </p>
+      <H2>Node.js and Prisma</H2>
+      <p>
+        Everywhere else <code>sslmode=require</code> means: encrypt. The package <code>pg</code> of Node.js also checks the
+        certificate, and refuses the one that the server made for itself. So the page of a database has the URL in two
+        forms. The choice <Ui>Node.js</Ui> adds <code>uselibpqcompat=true</code>, which gives the word its usual meaning.
+      </p>
+      <Terms>
+        <Term name="pg from version 8.16 on">
+          Choose <Ui>Node.js</Ui>, also for Prisma 7 and for Drizzle with <code>pg</code>. Some other packages around{" "}
+          <code>pg</code> read the URL themselves. If one refuses it, or your <code>pg</code> is older, give it host, user
+          and <code>ssl</code> one by one, as in the examples below.
+        </Term>
+        <Term name="The package postgres">
+          Choose <Ui>Most programs</Ui>. It would send the additional word to PostgreSQL, which refuses it.
+        </Term>
+        <Term name="Prisma up to version 6">
+          Choose <Ui>Most programs</Ui>. It encrypts without a check of the certificate, as if{" "}
+          <code>sslaccept=accept_invalid_certs</code> stood there. If <Ui>Overview</Ui> shows a PgBouncer older than 1.24,
+          add <code>&amp;pgbouncer=true</code> to the pooled URL.
+        </Term>
+      </Terms>
+      <p>
+        Both forms encrypt, and neither proves that the server is yours. On this server and through a tunnel that does not
+        matter. With a domain you can have the check: use the name <code>db.example.com</code> and write{" "}
+        <code>sslmode=verify-full</code> in place of the two words.
       </p>
       <H2>Open access to other computers</H2>
       <ol>
@@ -429,7 +507,12 @@ const { rows } = await pool.query("SELECT now()");`}
       </Example>
       <p>
         <code>rejectUnauthorized: false</code> encrypts without checking the certificate. That is fine for{" "}
-        <code>127.0.0.1</code>. Under the name of your domain, write <code>ssl: true</code>, which checks it.
+        <code>127.0.0.1</code>. Under the name of your domain, write <code>ssl: true</code>, which checks it. The same with
+        one URL:{" "}
+        <DocLink to="postgres-connect" at="Node.js and Prisma">
+          Node.js and Prisma
+        </DocLink>
+        .
       </p>
       <Example title="Prisma 7, prisma.config.ts, for migrations">
         {`import "dotenv/config";
@@ -555,10 +638,27 @@ echo $pdo->query('SELECT now()')->fetchColumn();`}
           The user belongs to another database. Each user can open only its own.
         </Term>
         <Term name="Too many connections for role">
-          The user holds 20 connections already. Use the pooled port, and a smaller pool in the application.
+          The user holds as many connections as it may, 20 unless you changed that. Use the pooled port, and a smaller pool
+          in the application, or{" "}
+          <DocLink to="postgres-databases" at="How many connections it may use">
+            allow it more
+          </DocLink>
+          .
+        </Term>
+        <Term name="Permission denied for table">
+          The table belongs to another user. See{" "}
+          <DocLink to="postgres-databases" at="Tables of another user">
+            Tables of another user
+          </DocLink>
+          .
         </Term>
         <Term name="Self-signed certificate">
-          The program checks the certificate of the server, and there is no domain yet. See{" "}
+          The program checks the certificate of the server, and there is no domain yet. In Node.js take the other form of
+          the URL:{" "}
+          <DocLink to="postgres-connect" at="Node.js and Prisma">
+            Node.js and Prisma
+          </DocLink>
+          . For other programs see{" "}
           <DocLink to="postgres-connect" at="Encryption">
             Encryption
           </DocLink>
@@ -603,8 +703,12 @@ export function Credentials() {
       <Terms>
         <Term name="Saved">The vault has the password. Reveal works.</Term>
         <Term name="Not saved">
-          The database was not made with Redgres, or its password was never saved here. Rotate makes a new one and saves
-          it.
+          The database was made by hand, or its password was never saved here. Rotate makes a new one and saves it. For a
+          database that was made by hand,{" "}
+          <DocLink to="postgres-databases" at="A database that was made by hand">
+            hand it over
+          </DocLink>{" "}
+          first.
         </Term>
         <Term name="Not available">Redgres cannot read the vault just now. Look at Overview.</Term>
       </Terms>
