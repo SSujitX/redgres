@@ -58,7 +58,7 @@ for (const { width, height } of viewports) {
         return { left: Math.round(name.left), control: Math.round(control.right), row: Math.round(box.right) };
       }),
     );
-    expect(rows).toHaveLength(10);
+    expect(rows).toHaveLength(11);
     expect(new Set(rows.map((row) => row.left)).size).toBe(1);
     expect(new Set(rows.map((row) => row.row)).size).toBe(1);
     if (width >= 768) {
@@ -161,7 +161,7 @@ test("a part is chosen for one visit only", async ({ shellPage: page }) => {
 
 test("the password is changed from here, and the button has the focus again", async ({ shellPage: page }) => {
   await page.goto("/settings");
-  const change = page.getByRole("region", { name: "Your password" }).getByRole("button", { name: "Change password" });
+  const change = page.getByRole("region", { name: "Your sign-in" }).getByRole("button", { name: "Change password" });
   await change.press("Enter");
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.keyboard.press("Escape");
