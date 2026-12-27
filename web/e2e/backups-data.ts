@@ -1,6 +1,7 @@
 /** Answers of GET /api/v1/backups for the tests, as docs/API.md describes them. All of it is seen at one moment. */
 import type { Page } from "@playwright/test";
 import type { Backup, BackupRun, Backups, Kept, Moved, RestoreRun, Schedule } from "../src/api/backups";
+import type { Copies, SentCopy } from "../src/api/copies";
 
 export const backupsNow = "2026-12-25T14:11:00Z";
 
@@ -212,6 +213,56 @@ export const everyDay: Schedule = {
   stopped: false,
 };
 
+/** A server that sends no copies, as after the installation. */
+export const noCopies: Copies = {
+  available: true,
+  on: false,
+  place: null,
+  keep_days: 0,
+  after_own: false,
+  last: null,
+  good: null,
+  not_deleted: "",
+};
+
+/** The backup of last night, four minutes later at the other place. */
+export const sentLastNight: SentCopy = {
+  backup_id: lastNight.id,
+  backup_at: lastNight.made_at,
+  name: "redgres-db1-2026-12-25-024107-1f2e3d4c.age",
+  running: false,
+  started_at: "2026-12-25T02:41:09Z",
+  ended_at: "2026-12-25T02:45:30Z",
+  bytes: 1.2 * GIB + 2_048,
+  sent: 1.2 * GIB + 2_048,
+  failed: "",
+  detail: "",
+  again: null,
+};
+
+export const copiesToStorage: Copies = {
+  ...noCopies,
+  on: true,
+  place: { kind: "s3", address: "s3.eu-central-1.amazonaws.com", folder: "db1", region: "eu-central-1", bucket: "shop-backups", user: "", sign_in: "", host_key: "", fingerprint: "" },
+  keep_days: 30,
+  last: sentLastNight,
+  good: sentLastNight,
+};
+
+/** As an authorized_keys file has it, and as ssh-keygen shows it. */
+export const hostKey = {
+  line: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPo4p2ST7Q7L4jCOptF4BK72BPQPLSYjoyuYYpKTV8fN",
+  fingerprint: "SHA256:2pKDXQhO1mVVl3xk8t0ySg1vYxT0Wc6nC1mW1m3b4lA",
+};
+
+export const publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGv0pQ5kqk2v1nJcQ7l5Wm4n0Q0o1m3s5u7w9y1A3C5E redgres";
+
+export const copiesToServer: Copies = {
+  ...copiesToStorage,
+  place: { kind: "sftp", address: "u123456.your-storagebox.de:23", folder: "backups/db1", region: "", bucket: "", user: "u123456", sign_in: "key", host_key: hostKey.line, fingerprint: hostKey.fingerprint },
+  keep_days: 0,
+};
+
 export const calmBackups = {
   available: true,
   problem: "" as Backups["problem"],
@@ -230,6 +281,7 @@ export const calmBackups = {
   room: { free_bytes: 71 * GIB, backups_bytes: 8.4 * GIB } as Backups["room"],
   postgres: { version: "19.0", ready: true, needed: "19.0" } as Backups["postgres"],
   downloaded: { backup_id: id(9), at: "2026-12-16T09:12:00Z" } as { backup_id: string; at: string } | null,
+  copies: noCopies as Copies | null,
   request_id: "00000000000000000000000000000011",
 };
 

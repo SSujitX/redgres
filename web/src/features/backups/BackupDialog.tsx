@@ -26,6 +26,10 @@ type BackupDialogProps<T> = {
   onDone: (body: T) => void;
   /** The server knows more than this page. */
   onOutdated: () => void;
+  /** What only this dialog can say to a refusal, or empty. */
+  explain?: (problem: NonNullable<ApiErrorBody["error"]>) => string;
+  /** What closing would lose, as a sentence. */
+  unsaved?: string;
   onCancel: () => void;
 };
 
@@ -45,6 +49,8 @@ export default function BackupDialog<T>({
   send,
   onDone,
   onOutdated,
+  explain,
+  unsaved,
   onCancel,
 }: BackupDialogProps<T>) {
   const [password, setPassword] = useState("");
@@ -64,7 +70,10 @@ export default function BackupDialog<T>({
       return;
     }
     const problem = result?.body.error;
-    if (problem?.code === "reauth_required") {
+    const own = problem ? explain?.(problem) : "";
+    if (own) {
+      setError(own);
+    } else if (problem?.code === "reauth_required") {
       setError(wrongOwnerPassword);
     } else if (result?.status === 429) {
       lockout.start(result.retryAfter);
@@ -91,6 +100,7 @@ export default function BackupDialog<T>({
       submitting={submitting}
       error={lockout.locked ? lockoutMessage(error) : error}
       errorWait={lockout.locked ? lockout.text : ""}
+      unsaved={unsaved}
       returnFocusRef={returnFocusRef}
       onCancel={onCancel}
       onConfirm={() => void confirmed()}

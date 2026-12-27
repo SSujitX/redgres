@@ -9,7 +9,16 @@ export type BackupStatus = {
   last_run?: { finished_at?: string; outcome?: string; failure_code?: string };
   last_backup?: { completed_at?: string; database_count?: number; size_bytes?: number; failed_databases?: FailedDatabase[] };
   last_restore_test?: { completed_at?: string; outcome?: string };
-  off_host?: { configured?: boolean; completed?: boolean; copied_at?: string };
+  off_host?: {
+    configured?: boolean;
+    completed?: boolean;
+    copied_at?: string;
+    last_good_at?: string | null;
+    /** Why the last copy did not work: a code, or empty. */
+    failed?: string;
+  };
+  /** The newest backup outside of the server is too old. One that was downloaded counts, too. */
+  copy_late?: boolean;
   request_id?: string;
 };
 

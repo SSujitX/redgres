@@ -6,11 +6,12 @@ import {
   parseExpertTools,
   parseToolLinks,
   type ExpertToolsStatus,
-  type TerminalAfterChange,
+  type PasswordFollowers,
   type ToolLinks,
 } from "./api/auth";
 import { subscribeCsrf, subscribeSessionExpired } from "./api/client";
 import AppShell, { type OAuthResult } from "./components/shell/AppShell";
+import { copiesPassword } from "./features/backups/copiesPassword";
 import { turnTerminalOn } from "./features/terminal/commands";
 import LoginPage from "./features/auth/LoginPage";
 import SetupPage from "./features/auth/SetupPage";
@@ -21,13 +22,27 @@ import { parseServerSystem, ServerSystemContext, type ServerSystem } from "./ser
 const sessionExpired = "Your session has expired. Sign in again to continue.";
 const signedOutElsewhere = "You signed out in another tab.";
 
-/** For a terminal that did not take the new password over. It is the owner who has to act then. */
-const terminalNotices: Partial<Record<TerminalAfterChange, string>> = {
-  unchanged:
-    "Your password is changed, but the terminal still asks for the old one. This command on the server gives it the new one.",
-  unknown:
-    "Your password is changed, but the terminal did not answer. If you use it, it may still ask for the old password. This command on the server gives it the new one.",
-};
+const followers = [
+  { id: "terminal", name: "the terminal", command: turnTerminalOn },
+  { id: "copies", name: "the helper for your copies", command: copiesPassword },
+] as const;
+
+/** For what did not take the new password over. It is the owner who has to act then. */
+function noticeAfter(changed: PasswordFollowers): SignedOut | undefined {
+  const behind = followers.filter(({ id }) => changed[id] === "unchanged" || changed[id] === "unknown");
+  if (behind.length === 0) {
+    return undefined;
+  }
+  const names = behind.map(({ name }) => name).join(" and ");
+  const [ask, they, them, give] = behind.length > 1 ? ["ask", "they", "them", "These commands on the server give"] : ["asks", "it", "it", "This command on the server gives"];
+  const why = behind.some(({ id }) => changed[id] === "unknown")
+    ? `${names} did not answer. If you use ${them}, ${they} may still ask for the old password.`
+    : `${names} still ${ask} for the old one.`;
+  return { notice: `Your password is changed, but ${why} ${give} ${them} the new one.`, command: behind.map(({ command }) => command).join(" && ") };
+}
+
+/** Why somebody is signed out, and what to do on the server. */
+type SignedOut = { notice: string; command: string };
 
 type View =
   | { kind: "loading" }
@@ -146,11 +161,11 @@ export default function App() {
     return () => document.removeEventListener("visibilitychange", check);
   }, [inShell, leaveShell]);
 
-  function showSignedOut(notice?: string) {
+  function showSignedOut(said?: SignedOut) {
     tellOtherTabs();
     setOAuthResult(null);
     window.history.replaceState(window.history.state, "", "/");
-    setView(notice ? { kind: "login", notice, command: turnTerminalOn } : { kind: "login" });
+    setView({ kind: "login", ...said });
   }
 
   async function handleLogout() {
@@ -224,7 +239,7 @@ export default function App() {
           version={view.version}
           onLogout={() => void handleLogout()}
           oauthResult={oauthResult}
-          onPasswordChanged={(terminal) => showSignedOut(terminal && terminalNotices[terminal])}
+          onPasswordChanged={(changed) => showSignedOut(noticeAfter(changed))}
           loggingOut={loggingOut}
         />
       </ServerSystemContext.Provider>

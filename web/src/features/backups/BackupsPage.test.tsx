@@ -204,7 +204,7 @@ it.each([
 
 it("does not say that there is no copy elsewhere when the owner has his own command", async () => {
   body.downloaded = null;
-  offHost = { configured: true, completed: true, copied_at: "2026-12-25T02:44:00Z" };
+  offHost = { configured: true, completed: true, copied_at: "2026-12-25T02:44:00Z", last_good_at: "2026-12-25T02:44:00Z" };
   await open();
   expect(fact("Copy outside this server")).toContain("Copied 11 hours ago");
 });

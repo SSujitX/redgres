@@ -6,7 +6,7 @@ import { duration } from "../server/words";
 import { lastSeen } from "./lastSeen";
 
 /** Why the owner should look at the backups, or empty. */
-function problemOf({ configured, overdue, last_run: run, last_backup: backup }: BackupStatus): string {
+function problemOf({ configured, overdue, last_run: run, last_backup: backup, copy_late: copyLate }: BackupStatus): string {
   if (!configured) {
     return "";
   }
@@ -17,7 +17,10 @@ function problemOf({ configured, overdue, last_run: run, last_backup: backup }: 
   if (without > 0) {
     return `The last backup has no good copy of ${countOf(without, "database")}.`;
   }
-  return run?.outcome === "failed" ? "The last backup did not work." : "";
+  if (run?.outcome === "failed") {
+    return "The last backup did not work.";
+  }
+  return copyLate ? "No copy of a backup has left this server for a week or more. If the server is lost, so are they all." : "";
 }
 
 /** One line on Overview, and only when something is wrong. */

@@ -1,4 +1,5 @@
 import { apiRequest, loadMessage, type ApiErrorBody, type ApiResult } from "./client";
+import type { Copies } from "./copies";
 
 /** What the restore test said about a backup, or about one database in it. */
 export type BackupTest = "passed" | "failed" | "not_tested" | "running";
@@ -187,6 +188,8 @@ export type Backups = {
   /** Null when PostgreSQL does not answer. `needed` is empty when no version of its major is known to be safe. */
   postgres: { version: string; ready: boolean; needed: string } | null;
   downloaded: { backup_id: string; at: string } | null;
+  /** The copies that the server sends to another place by itself. */
+  copies: Copies | null;
 };
 
 export type BackupsAnswer = { backups: Backups } | { backups: null; error: string };

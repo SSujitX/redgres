@@ -318,7 +318,8 @@ const backup = {
   last_run: { finished_at: ago(8.08 * HOUR), outcome: "succeeded", failure_code: "" },
   last_backup: { completed_at: ago(8.1 * HOUR), database_count: 6, size_bytes: Math.round(1.38 * GIB), failed_databases: [] },
   last_restore_test: { completed_at: ago(8.08 * HOUR), outcome: "succeeded" },
-  off_host: { configured: true, completed: true, copied_at: ago(8.07 * HOUR) },
+  off_host: { configured: true, completed: true, copied_at: ago(8.07 * HOUR), last_good_at: ago(8.07 * HOUR), failed: "" },
+  copy_late: false,
   request_id: requestId,
 };
 
