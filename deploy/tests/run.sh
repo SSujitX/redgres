@@ -1791,6 +1791,8 @@ s2_lib_src() {
   source "${deploy_dir}/lib/platform_rhel.sh"
   # shellcheck disable=SC1091
   source "${deploy_dir}/lib/mutate.sh"
+  # shellcheck disable=SC1091
+  source "${deploy_dir}/lib/limits.sh"
   source "${deploy_dir}/lib/app_install.sh"
   # shellcheck disable=SC1091
   source "${deploy_dir}/lib/finish.sh"
