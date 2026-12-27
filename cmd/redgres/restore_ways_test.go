@@ -292,20 +292,25 @@ func TestAFileWithoutRedisOrTheRecords(t *testing.T) {
 	s.plan.Without = []backup.Gap{{Part: backup.PartRedis, Reason: backup.FailureRedisUnavailable}, {Part: backup.PartRecords, Reason: backup.FailureSQLiteBackup}, {Part: "later"}}
 	s.plan.Databases[0].Untried = true
 	s.begin()
-	order := s.goThrough()
+	s.answer("Password of the file", filePassword) // and none of an account, because there is none
+	s.wait("Cancel")
+	s.types("\r")
+	order := s.ordered()
 	said(t, s.terminal.All(), ", no Redis",
 		"! Redis is not in this file: it did not run or did not answer. The Redis on this server stays empty.",
 		"! The records of Redgres are not in this file: they could not be read. Your old account and the old audit log cannot come back.",
-		"! The old server had not enough room to test "+s.plan.Databases[0].Name+".")
+		"! The old server did not have enough room to test "+s.plan.Databases[0].Name+".")
 	if strings.Contains(s.terminal.All(), "in the file,  here") {
 		t.Errorf("an empty version:\n%s", s.terminal.All())
 	}
 	s.over(order.ID, func(run *backupwork.RestoreRun) {
 		run.Databases = outcomes(nil)
-		run.Parts = append(notHere(backupwork.StepRedis, backupwork.FailedMissing, ""), notHere(backupwork.StepRecords, backupwork.FailedMissing, "")...)
+		for _, step := range []backupwork.Step{backupwork.StepAccount, backupwork.StepRedis, backupwork.StepRecords} {
+			run.Parts = append(run.Parts, notHere(step, backupwork.FailedMissing, "")...)
+		}
 	})
 	s.end(0)
-	said(t, s.terminal.All(), "✓ Everything is back, except Redis and the old audit log",
+	said(t, s.terminal.All(), "✓ Everything is back, except your old account, Redis and the old audit log",
 		"! Redis did not come along: the old server could not save it in this backup.", "! The old audit log did not come along: the old server could not save it in this backup.")
 }
 

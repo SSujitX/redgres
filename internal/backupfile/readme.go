@@ -5,14 +5,14 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/SSujitX/redgres/internal/backup"
+	backupset "github.com/SSujitX/redgres/internal/backup"
 	"github.com/SSujitX/redgres/internal/backupwork"
 )
 
 // Readme is the text of README.txt for somebody who has the file and no Redgres. c
 // names the other files. without is what the server could not save, and untested what
 // nobody tried to restore there.
-func Readme(c backupwork.Contents, server string, without, untested []backup.Gap) string {
+func Readme(c backupwork.Contents, server string, without, untested []backupset.Gap) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, `A backup of Redgres (https://redgres.com)
 
@@ -72,32 +72,32 @@ rights in the new database only, not as the administrator.
 	return b.String()
 }
 
-func notes(c backupwork.Contents, without, untested []backup.Gap) (notes []string) {
+func notes(c backupwork.Contents, without, untested []backupset.Gap) (notes []string) {
 	for _, gap := range without {
 		switch gap.Part {
-		case backup.PartRedis:
+		case backupset.PartRedis:
 			notes = append(notes, "Without Redis: "+gap.Why())
-		case backup.PartRecords:
+		case backupset.PartRecords:
 			notes = append(notes, "Without the records of Redgres, its accounts and its audit log: "+gap.Why())
 		}
 	}
 	for _, f := range c.Files {
-		if f.Database != "" && c.Tested == "failed" && !f.Verified && !slices.ContainsFunc(untested, func(g backup.Gap) bool { return g.Name == f.Database }) {
+		if f.Database != "" && c.Tested == "failed" && !f.Verified && !slices.ContainsFunc(untested, func(g backupset.Gap) bool { return g.Name == f.Database }) {
 			notes = append(notes, fmt.Sprintf("The database %q did not pass its restore test", f.Database))
 		}
 	}
 	for _, gap := range untested {
-		what := map[string]string{backup.PartDatabase: fmt.Sprintf("The database %q", gap.Name), backup.PartDatabases: "The databases", backup.PartRedis: "Redis"}[gap.Part]
+		what := map[string]string{backupset.PartDatabase: fmt.Sprintf("The database %q", gap.Name), backupset.PartDatabases: "The databases", backupset.PartRedis: "Redis"}[gap.Part]
 		switch gap.Reason {
-		case backup.UntestedNoRoom:
+		case backupset.UntestedNoRoom:
 			notes = append(notes, what+": not tested, there was not enough room for the test")
-		case backup.UntestedNoMemory:
+		case backupset.UntestedNoMemory:
 			notes = append(notes, what+": not tested, there was not enough memory for the test")
-		case backup.UntestedOnceADay:
+		case backupset.UntestedOnceADay:
 			notes = append(notes, what+": not tested, one backup of each day is")
-		case backup.UntestedTurnedOff:
+		case backupset.UntestedTurnedOff:
 			notes = append(notes, what+": not tested, the restore test was turned off")
-		case backup.ReasonRestoreFailed:
+		case backupset.ReasonRestoreFailed:
 			notes = append(notes, what+": did not pass the restore test")
 		}
 	}

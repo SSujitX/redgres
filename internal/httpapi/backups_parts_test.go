@@ -84,7 +84,7 @@ func TestBackupsThatMakeRoom(t *testing.T) {
 	for i, id := range []string{setA, setB, setC, setD} {
 		f.add(testSet{id: id, at: ago(i + 1)})
 	}
-	f.say(f.srv.backups.host.schedule, backupwork.Schedule{Enabled: true, Days: backupwork.Weekdays, Time: "02:30", KeepDays: 1})
+	f.say(f.srv.backups.host.schedule, backupwork.Schedule{Enabled: true, Days: backupwork.WeekDays, Time: "02:30", KeepDays: 1})
 	size, ended := f.item(setD).SizeBytes, ago(1)
 	needs := func(least, want int64) *backupRoom {
 		t.Helper()

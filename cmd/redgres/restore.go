@@ -745,7 +745,7 @@ func (c *restoreCommand) warn(plan backupwork.Plan, only []string) {
 		c.screen.Note(termui.Warn, "The restore test on the old server failed for "+namesText(failed)+". It is tried here all the same.", "")
 	}
 	if len(untried) > 0 && !untested {
-		c.screen.Note(termui.Warn, "The old server had not enough room to test "+namesText(untried)+".", "")
+		c.screen.Note(termui.Warn, "The old server did not have enough room to test "+namesText(untried)+".", "")
 	}
 	if len(groups)+len(plan.Without)+len(failed)+len(untried) > 0 || untested {
 		c.screen.Blank()
