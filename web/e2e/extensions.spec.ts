@@ -5,6 +5,7 @@ import {
   foreignExtensions,
   helperlessExtensions,
   installed,
+  lateExtensions,
   mockExtensions,
   onIn,
   outdatedExtensions,
@@ -66,7 +67,7 @@ async function start(page: Page, name: string) {
 const standing = (page: Page) =>
   page
     .locator(".ext-page")
-    .locator(".page-header, .page-header button, .care-head, .ext-row > h3, .ext-row > .ext-act, .ext-for, .ext-state, .ext-databases > li, .ext-databases > li > .text-button")
+    .locator(".page-header, .page-header button, .care-head, .ext-row > h3, .ext-row > .ext-act, .ext-for, .ext-state, .ext-databases > li, .ext-do > .text-button:last-child")
     .evaluateAll((all) =>
       all.map((part) => {
         const { top, left } = part.getBoundingClientRect();
@@ -98,6 +99,21 @@ function moves(before: Standing, after: Standing): number[] {
   return after.map(({ top }, index) => top - before[index].top).filter((by, index, all) => index === 0 || by !== all[index - 1]);
 }
 
+/** An update of three databases that worked in one of them. */
+const inPart = careRun({
+  action: "extension-update",
+  extension: "vector",
+  version: "1.0.0",
+  targets: ["blog", "crm", "shop"],
+  refused: [
+    { database: "crm", failed: "still_used" },
+    { database: "shop", failed: "database_busy" },
+  ],
+  failed: "some_databases",
+  done: 3,
+  total: 3,
+});
+
 const states: [string, ExtensionsBody, object | null][] = [
   ["used", usedExtensions, null],
   ["nothing on", extensionsAnswer(), null],
@@ -125,6 +141,16 @@ const states: [string, ExtensionsBody, object | null][] = [
   ["installing", usedExtensions, running({ action: "extension-install", extension: "postgis", step: "downloading", done: 9, total: 76 })],
   ["turning on", usedExtensions, running({ action: "extension-on", extension: "vector", database: long, step: "database" })],
   ["refused", usedExtensions, careRun({ action: "extension-off", extension: "vector", database: "shop", failed: "in_use", ended_at: new Date().toISOString() })],
+  ["updating", lateExtensions, running({ action: "extension-update", extension: "vector", version: "1.0.0", targets: ["blog", "crm", "shop"], step: "database", done: 1, total: 3 })],
+  ["updated in part", lateExtensions, { ...inPart, ended_at: new Date().toISOString() }],
+  [
+    "late, long names",
+    extensionsAnswer(
+      { vector: installed([{ name: long, version: "0.7.4" }]), citext: onIn(...many.map((name) => ({ name, version: "1.4" }))), h3: { ...installed(["shop"]), update: { version: "4.3.0-1.pgdg24.04+1", held: false } } },
+      { databases: many },
+    ),
+    null,
+  ],
   ["long ago", usedExtensions, careRun({ action: "extension-on", extension: "vector", database: "shop", ended_at: "2026-12-20T08:00:00Z" })],
 ];
 
@@ -150,28 +176,33 @@ for (const theme of ["light", "dark"] as const) {
         const label = `${name} ${size.width}`;
         expect(await pageWidth(page), label).toBeLessThanOrEqual(size.width);
         const [main] = await edges(page.locator(".ext-page"));
-        for (const [left, right] of await edges(page.locator(".ext-page").locator(".page-header, .care-head, .service-list, .ext-row, .care-run, .ext-lead, .load-problem"))) {
+        for (const [left, right] of await edges(page.locator(".ext-page").locator(".page-header, .care-head, .service-list, .ext-row, .ext-late, .care-run, .ext-lead, .load-problem"))) {
           expect([left, right], label).toEqual(main);
         }
         // Every name and every sentence begins at the same edge, and every button ends at the other.
         for (const [left] of await edges(page.locator(".ext-row > h3, .ext-for, .ext-state, .ext-others > p"))) {
           expect(left, label).toBe(main[0]);
         }
-        for (const [, right] of await edges(page.locator(".ext-row > .ext-act, .ext-databases > li > .text-button, .ext-none > button"))) {
+        for (const [, right] of await edges(page.locator(".ext-row > .ext-act, .ext-do > .text-button:last-child, .ext-none > button"))) {
           expect(right, label).toBe(main[1]);
+        }
+        // An update has its button before the other one, or above it on a phone, and never outside of the line.
+        for (const [left, right] of await edges(page.locator(".ext-do, .ext-do > .text-button"))) {
+          expect(left, label).toBeGreaterThan(main[0]);
+          expect(right, label).toBeLessThanOrEqual(main[1]);
         }
         // Buttons with few letters are as wide as each other, so that they begin on one line too.
         const short = await edges(page.locator(".ext-row > .ext-act").filter({ hasText: /^(Install|Databases)$/ }));
         expect(new Set(short.map(([left]) => left)).size, label).toBeLessThanOrEqual(1);
-        const inRow = await edges(page.locator(".ext-databases > li > .text-button"));
+        const inRow = await edges(page.locator(".ext-do > .text-button:last-child"));
         expect(new Set(inRow.map(([left]) => left)).size, label).toBeLessThanOrEqual(1);
         // Letters are a little wider on other computers, and all of this holds there too: nothing just fits.
-        for (const room of await spare(page.locator(".ext-row > .ext-act, .ext-databases > li > .text-button").filter({ hasText: /^(Install|Databases|Turn on|Turn off)$/ }))) {
+        for (const room of await spare(page.locator(".ext-row > .ext-act, .ext-do > .text-button:last-child").filter({ hasText: /^(Install|Databases|Turn on|Turn off)$/ }))) {
           expect(room, label).toBeGreaterThanOrEqual(8);
         }
         // Nothing is cut off, and no name runs below its button.
         const cut = await page
-          .locator(".ext-row > h3, .ext-for, .ext-state, .ext-databases > li > span, .ext-others > p, .care-run-title, .care-run-step")
+          .locator(".ext-row > h3, .ext-for, .ext-state, .ext-late > p, .ext-databases > li > span, .ext-others > p, .care-run-title, .care-run-step, .care-refused > li")
           .evaluateAll((all) => all.filter((item) => item.scrollWidth > item.clientWidth + 1).map((item) => item.textContent));
         expect(cut, label).toEqual([]);
         const under = await page.locator(".ext-row").evaluateAll((all) =>
@@ -279,7 +310,7 @@ test("install an extension, choose a database and turn it on, with the keyboard,
   list.answer = extensionsAnswer({ vector: installed() });
   care.care.run = ended({ action: "extension-install", extension: "vector" });
   await expect(vector.getByRole("region", { name: "Last action" })).toHaveText("pgvector is installed. Choose the databases.");
-  await expect(vector.locator(".ext-state")).toHaveText("Off in every database.");
+  await expect(vector.locator(".ext-state")).toHaveText("Off in every database. Version 0.8.1, the newest for PostgreSQL 18.");
   // The page asked for the new list by itself, without keeping the session alive.
   expect(list.asked.at(-1)).toBe("extensions?live=1");
 
@@ -308,7 +339,7 @@ test("install an extension, choose a database and turn it on, with the keyboard,
   list.answer = extensionsAnswer({ vector: installed(["blog"]) });
   care.care.run = ended({ action: "extension-on", extension: "vector", database: "blog" });
   await expect(vector.getByRole("region", { name: "Last action" })).toHaveText("pgvector is on in blog.");
-  await expect(vector.locator(".ext-state")).toHaveText("On in blog.");
+  await expect(vector.locator(".ext-state")).toHaveText("On in blog. Version 0.8.1, the newest for PostgreSQL 18.");
   await expect(page.locator(".page-header")).toContainText("1 extension is on in your databases.");
   // The list of the row stayed open and shows the new answer, and the keyboard is still in the line of that database.
   await expect(choice.getByRole("listitem").first()).toHaveText("blogon, version 0.8.1Turn off");
@@ -753,12 +784,76 @@ test("lead to the documentation, to the updates and to a new database", async ({
     await expect(page.getByRole("heading", { name: heading })).toBeInViewport();
   }
 
-  list.answer = outdatedExtensions;
+  // Without the helper the page can only say how it is done.
+  list.answer = { ...outdatedExtensions, available: false, reason: "job_missing" };
   await page.goto("/postgres/extensions");
-  await page.getByRole("button", { name: "Databases of pgvector" }).click();
-  await page.getByRole("button", { name: "How to bring it up to date" }).click();
+  await page.getByRole("button", { name: "How to update by hand" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "PostgreSQL extensions" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "After an update" })).toBeInViewport();
+  await expect(page.getByRole("heading", { name: "Update by hand" })).toBeInViewport();
+
+  // A newer package waits where the other updates of the server are.
+  list.answer = extensionsAnswer({ hypopg: { ...installed(["blog"]), update: { version: "1.4.6-1.pgdg24.04+1", held: false } } });
+  await page.goto("/postgres/extensions");
+  await expect(row(page, /^HypoPG/).locator(".ext-state")).toHaveText("On in blog. Version 1.4.2. Version 1.4.6 waits in the updates of this server. Open updates");
+  await row(page, /^HypoPG/).getByRole("button", { name: "Open updates" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Updates and clean-up" })).toBeVisible();
+});
+
+test("update an extension in one database and in all of them, with the keyboard, and say which keep their version", async ({ shellPage: page }) => {
+  const care = await mockCare(page, quietState);
+  const list = await mockExtensions(page, lateExtensions);
+  await page.goto("/postgres/extensions");
+  const vector = row(page, /^pgvector/);
+  await expect(vector.locator(".ext-state")).toHaveText("On in blog, crm, shop and wiki. Version 1.0.0, the newest for PostgreSQL 18.");
+  await expect(vector.locator(".ext-late")).toHaveText("3 databases still have an older version.Update in all databases");
+
+  await vector.getByRole("button", { name: "Update in all databases: pgvector to 1.0.0" }).focus();
+  await page.keyboard.press("Enter");
+  const all = page.getByRole("dialog", { name: "Update pgvector in 3 databases to 1.0.0?" });
+  await expect(all).toContainText("Gives blog, crm and shop version 1.0.0, one after the other. Your data stays.");
+  await expect(all).toContainText("make sure there is a backup from the last day");
+  // The way to the backups stands before the field, and the password still comes first.
+  await expect(all.getByLabel("Your Redgres password")).toBeFocused();
+  await page.keyboard.type(password);
+  await page.keyboard.press("Enter");
+  await expect(all).toHaveCount(0);
+  expect(care.sent.at(-1)).toEqual({
+    action: "extension-update",
+    body: { extension: "vector", version: "1.0.0", targets: ["blog", "crm", "shop"], owner_password: password },
+  });
+  care.care.run = running({ action: "extension-update", extension: "vector", version: "1.0.0", targets: ["blog", "crm", "shop"], step: "database", done: 1, total: 3 });
+  await expect(now(page).getByRole("progressbar", { name: "Databases" })).toHaveAttribute("aria-valuetext", "Done with 1 of 3");
+  await expect(now(page)).toContainText("Updating pgvector in 3 databases");
+
+  list.answer = extensionsAnswer(
+    { vector: { ...installed(["blog", "crm", "shop", "wiki"].map((name) => ({ name, version: name === "crm" || name === "shop" ? "0.8.1" : "1.0.0" }))), version: "1.0.0" } },
+    { databases: ["blog", "crm", "shop", "wiki"] },
+  );
+  care.care.run = { ...inPart, ended_at: new Date().toISOString() };
+  await expect(last(page).getByRole("alert")).toHaveText("Updating pgvector in 3 databases worked only in part");
+  await expect(last(page)).toContainText("1 of 3 databases has version 1.0.0 now. The others keep the version they had, and work as before.");
+  await expect(last(page).getByRole("listitem")).toHaveText([
+    "crm: a view or a function uses a part that the update replaces.",
+    "shop: something else was at work in it.",
+  ]);
+  await expect(vector.locator(".ext-late")).toContainText("2 databases still have an older version.");
+  await expect(vector.getByRole("button", { name: "Update in all databases: pgvector to 1.0.0" })).toBeFocused();
+
+  // One of them, in the open list.
+  await vector.getByRole("button", { name: "Databases of pgvector" }).click();
+  await expect(vector.getByRole("listitem").filter({ hasText: /^crm(?!:)/ })).toHaveText("crmon, version 0.8.1Update to 1.0.0Turn off");
+  await start(page, "Update to 1.0.0: pgvector in shop");
+  expect(care.sent.at(-1)?.body).toMatchObject({ targets: ["shop"] });
+  await expect(now(page)).toContainText("Updating pgvector in shop");
+  list.answer = extensionsAnswer(
+    { vector: { ...installed(["blog", "crm", "shop", "wiki"].map((name) => ({ name, version: name === "crm" ? "0.8.1" : "1.0.0" }))), version: "1.0.0" } },
+    { databases: ["blog", "crm", "shop", "wiki"] },
+  );
+  care.care.run = ended({ action: "extension-update", extension: "vector", version: "1.0.0", targets: ["shop"], done: 1, total: 1 });
+  await expect(last(page)).toHaveText("pgvector has version 1.0.0 in shop now.");
+  // The button is gone, and the one beside it has the focus.
+  await expect(page.getByRole("button", { name: "Turn off pgvector in shop" })).toBeFocused();
+  await expect(vector.locator(".ext-late")).toHaveCount(0);
 });
 
 test.describe("on a phone", () => {

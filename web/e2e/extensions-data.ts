@@ -18,6 +18,8 @@ export type ExtensionRow = {
   bundled: boolean;
   installed: boolean;
   version: string;
+  /** A newer package that waits in the updates of the server. */
+  update: { version: string; held: boolean } | null;
   package: ExtensionPackage | null;
   why: "" | "sources" | "update";
   preload: string;
@@ -114,6 +116,7 @@ export function extensionsAnswer(rows: Rows = {}, top: Top = {}): ExtensionsBody
         bundled: !item,
         installed: !item,
         version: item ? "" : version,
+        update: null,
         // Only the helper of an installed server asks the package sources, and only a look says what they have.
         package: item && managed && rest.looked_at !== null ? item : null,
         why: "",
@@ -146,14 +149,26 @@ export const outdatedExtensions = extensionsAnswer({
   pg_trgm: onIn("blog", "shop"),
 });
 
+/** The packages of three were updated since, and most databases still have the version from before. */
+export const lateExtensions = extensionsAnswer(
+  {
+    vector: { ...installed(["blog", "crm", "shop", "wiki"].map((name) => ({ name, version: name === "wiki" ? "1.0.0" : "0.8.1" }))), version: "1.0.0" },
+    postgis: { ...installed([{ name: "crm", version: "3.5.3" }]), version: "3.7.1" },
+    hypopg: { ...installed(["shop"]), update: { version: "1.4.6-1.pgdg24.04+1", held: false } },
+    pg_trgm: onIn("blog", "shop"),
+    citext: onIn("shop"),
+  },
+  { databases: ["blog", { name: "crm", known: true, others: ["postgis_raster"] }, "shop", "wiki"] },
+);
+
 /** PostgreSQL has loaded the library, so pg_stat_statements can be turned on like any other. */
 export const loadedExtensions = extensionsAnswer({ pg_stat_statements: { loaded: true } }, { preload: "redgres" });
 
 /** An install of the application alone: PostgreSQL is not ours, so the page only shows. */
-export const foreignExtensions = extensionsAnswer({}, { available: false, reason: "not_managed", looked_at: null, preload: "" });
+export const foreignExtensions = extensionsAnswer({}, { available: false, reason: "not_managed", major: 0, looked_at: null, preload: "" });
 
 /** The installer set PostgreSQL up, but the helper that does the work is not there. */
-export const helperlessExtensions = extensionsAnswer({}, { available: false, reason: "job_missing", looked_at: null, preload: "" });
+export const helperlessExtensions = extensionsAnswer({}, { available: false, reason: "job_missing", major: 0, looked_at: null, preload: "" });
 
 /** PostgreSQL does not answer: what is installed is known from the files, where anything is on is not. */
 export const silentExtensions = extensionsAnswer({ vector: installed() }, { postgres: false, preload: "unknown", databases: [] });

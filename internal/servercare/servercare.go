@@ -25,6 +25,10 @@ const (
 	// restart the server when the job starts again.
 	RequestLife = 2 * time.Minute
 
+	// MaxRequest is how long the request may be, in bytes. An update of an extension
+	// names MaxTargets databases, each with up to 63 characters.
+	MaxRequest = 8 << 10
+
 	// MaxPackages and MaxItems are how many names a list holds. The counts beside
 	// the lists are complete.
 	MaxPackages = 500
@@ -56,10 +60,15 @@ const (
 	ExtensionOn      Action = "extension-on"      // turn it on in one project database
 	ExtensionOff     Action = "extension-off"     // turn it off there, when nothing uses it
 	ExtensionLoad    Action = "extension-load"    // let PostgreSQL load its library at the start, and restart PostgreSQL
+	ExtensionUpdate  Action = "extension-update"  // give it the installed version in project databases that have an older one
 )
 
-// ExtensionActions are the four of ADR-028.
-var ExtensionActions = []Action{ExtensionInstall, ExtensionOn, ExtensionOff, ExtensionLoad}
+// ExtensionActions are the five of ADR-028.
+var ExtensionActions = []Action{ExtensionInstall, ExtensionOn, ExtensionOff, ExtensionLoad, ExtensionUpdate}
+
+// MaxTargets is how many databases one extension-update names. A request stays small
+// enough for the job to read, and the record of the run for the console.
+const MaxTargets = 100
 
 // Scope is which updates are meant.
 type Scope string
@@ -127,6 +136,10 @@ const (
 	FailedPreloadRefused   = "preload_refused"   // the settings of PostgreSQL do not allow it as they are; nothing was changed or restarted
 	FailedPreload          = "preload_failed"    // PostgreSQL did not start with the library; it runs again as before
 	FailedBackupRunning    = "backup_running"    // a backup needed PostgreSQL as it is, for longer than the job waits
+	FailedRestartFirst     = "restart_first"     // PostgreSQL still runs the version from before its own update
+	FailedNoPath           = "no_update_path"    // the extension brings no script that leads from the old version to the new one
+	FailedStillUsed        = "still_used"        // something in the database uses a part that the new version replaces
+	FailedSome             = "some_databases"    // an update did not work in every database; Run.Refused says where and why
 )
 
 // Request asks for one action. Only the fields of that action may be set.
@@ -139,12 +152,16 @@ type Request struct {
 	Databases bool      `json:"databases,omitempty"` // update: also what restarts PostgreSQL, PgBouncer or Redis
 	Parts     []Part    `json:"parts,omitempty"`     // clean
 	Service   Service   `json:"service,omitempty"`   // restart
-	Version   string    `json:"version,omitempty"`   // upgrade: State.Release.Latest that the owner saw
-	// Extension is a name of pgextensions.All, for the four actions on extensions.
+	// Version is the one that the owner saw: State.Release.Latest for an upgrade, and for
+	// extension-update what PostgreSQL offers of the extension.
+	Version string `json:"version,omitempty"`
+	// Extension is a name of pgextensions.All, for the actions on extensions.
 	// extension-install also names in Plan the Extension.Plan that the owner saw.
 	Extension string `json:"extension,omitempty"`
 	// Database is the project database of extension-on and extension-off.
 	Database string `json:"database,omitempty"`
+	// Targets are the project databases of extension-update.
+	Targets []string `json:"targets,omitempty"`
 }
 
 var (
@@ -152,6 +169,10 @@ var (
 
 	hexID   = regexp.MustCompile(`^[0-9a-f]{32}$`)
 	version = regexp.MustCompile(`^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$`)
+	// extensionVersion is the shape of a version of an extension: 1.6, 0.8.1, 3.7.0rc1.
+	// PostgreSQL would take any word there, and some extensions use one for a step on
+	// the way, as ANY of PostGIS.
+	extensionVersion = regexp.MustCompile(`^[0-9][0-9A-Za-z.]{0,30}$`)
 	// DatabaseName is the shape of a name that the console gives a database. The job
 	// still asks PostgreSQL whether there is such a database and whose it is.
 	DatabaseName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,62}$`)
@@ -197,9 +218,16 @@ func (r Request) Validate() error {
 		extension, listed := pgextensions.Find(r.Extension)
 		ok = listed && extension.Preload != ""
 		rest.Extension = ""
+	case ExtensionUpdate:
+		_, listed := pgextensions.Find(r.Extension)
+		ok = listed && extensionVersion.MatchString(r.Version) && len(r.Targets) > 0 && len(r.Targets) <= MaxTargets
+		for i, database := range r.Targets {
+			ok = ok && DatabaseName.MatchString(database) && !slices.Contains(r.Targets[:i], database)
+		}
+		rest.Extension, rest.Version, rest.Targets = "", "", nil
 	}
 	if !ok || rest.Plan != "" || rest.Scope != "" || rest.Databases || rest.Parts != nil || rest.Service != "" || rest.Version != "" ||
-		rest.Extension != "" || rest.Database != "" {
+		rest.Extension != "" || rest.Database != "" || rest.Targets != nil {
 		return ErrInvalid
 	}
 	return nil
@@ -349,10 +377,18 @@ type Run struct {
 	LeftOut []Part `json:"left_out,omitempty"`
 
 	// Done and Total count the work of extension-install: every package is one part
-	// when it is downloaded and one more when it is installed. Total is 0 until the job
-	// knows it.
+	// when it is downloaded and one more when it is installed. For extension-update
+	// they count databases. Total is 0 until the job knows it.
 	Done  int `json:"done,omitempty"`
 	Total int `json:"total,omitempty"`
+	// Refused are the databases of extension-update that keep the version they had.
+	Refused []Refused `json:"refused,omitempty"`
+}
+
+// Refused is a database in which an update did not work. Nothing in it was changed.
+type Refused struct {
+	Database string `json:"database"`
+	Failed   string `json:"failed"` // a Failed constant
 }
 
 const (

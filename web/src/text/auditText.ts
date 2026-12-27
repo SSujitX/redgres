@@ -56,6 +56,7 @@ const actions: Record<string, string> = {
   "postgres.extension.on": "Turn on an extension",
   "postgres.extension.off": "Turn off an extension",
   "postgres.extension.load": "Load an extension at the start of PostgreSQL",
+  "postgres.extension.update": "Update an extension in its databases",
   "redis.user.create": "Create Redis user",
   "redis.user.update": "Edit permissions",
   "redis.user.enable": "Enable Redis user",

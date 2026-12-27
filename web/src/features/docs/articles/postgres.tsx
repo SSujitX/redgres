@@ -856,8 +856,8 @@ export function PostgresExtensions() {
       <Lead>
         An extension gives a database more kinds of values, functions and indexes: vectors for search by meaning, places
         on a map, text that ignores upper and lower case. The page <Ui>Extensions</Ui> has a fixed list of them. It
-        installs one on the server, and turns it on or off in each project database. Each of these steps asks for your
-        Redgres password.
+        installs one on the server, turns it on or off in each project database, and updates it there. Each of these
+        steps asks for your Redgres password.
       </Lead>
       <H2>What is on the list</H2>
       <p>The list has five groups. Every row says what the extension is for, and in which of your databases it is on.</p>
@@ -887,8 +887,14 @@ export function PostgresExtensions() {
         other 22 come with PostgreSQL itself: there is nothing to install, and you turn them on where you need them.
       </p>
       <p>
+        The row of an installed one also names its version. <Ui>The newest for PostgreSQL 19</Ui> means that the package
+        sources of this server had no newer one at the last look. A package is built for one version of PostgreSQL, and
+        the page takes the one for yours, so what it installs fits the PostgreSQL that runs. An extension that comes with
+        PostgreSQL has the version that belongs to it. If you built one yourself, the page knows nothing of newer ones.
+      </p>
+      <p>
         An API key that may read PostgreSQL sees the list and where each extension is on. No key can install one, turn
-        one on or off, or restart PostgreSQL.
+        one on or off, update one, or restart PostgreSQL.
       </p>
       <H2>Install one</H2>
       <ol>
@@ -1075,7 +1081,67 @@ export function PostgresExtensions() {
       <H2>After an update</H2>
       <p>
         An update of the server can bring a newer package of an extension. The databases go on with the version they
-        have, which the page shows beside each of them. A database takes the new version only when you say so in psql.
+        have. The row then says which of them still have an older one, and a database takes the new version only when you
+        say so. PostgreSQL calls this <code>ALTER EXTENSION</code>.
+      </p>
+      <ol>
+        <li>
+          Your tables can hold values of an extension such as pgvector or PostGIS. Make sure that there is a backup from
+          the last day on the page <Ui>Backup and restore</Ui>.
+        </li>
+        <li>
+          Choose <Ui>Update to</Ui> with the new version in its row, or <Ui>Update in all databases</Ui> when there are
+          several. Under <Ui>Databases</Ui> each has a button of its own.
+        </li>
+        <li>Enter your Redgres password. The page says how far it is and how it ended.</li>
+      </ol>
+      <p>
+        Each database is updated for itself, as a whole or not at all. Your tables and rows stay. If something is in the
+        way, that database keeps the version it has and goes on as before, and the page says why. An update mostly takes
+        less than a second, and some seconds for PostGIS. Statements that need the extension wait until then.
+      </p>
+      <p>
+        If the extension is a package of its own, such as pgvector, restart your application afterwards. A connection
+        that was open before can go on with the old version, and a function that is new does not work in it. PgBouncer
+        keeps such connections for up to an hour. To end them at once, restart PgBouncer on the page{" "}
+        <Ui>Updates and clean-up</Ui>.
+      </p>
+      <H2>When an update does not work</H2>
+      <Case see="A view or a function uses a part that the update replaces">
+        <p>
+          PostgreSQL refuses, because the view would break. This happens with a view over{" "}
+          <code>pg_stat_statements</code>, for example. The output of the run names it. In psql, <code>\d+ NAME</code>{" "}
+          shows how a view is made, and <code>\sf NAME</code> a function. Keep that text, remove the view, update the
+          extension, and make the view again.
+        </p>
+      </Case>
+      <Case see="PostgreSQL could run functions of the project with full rights">
+        <p>
+          The script of an update runs with every right, and looks for functions and types beside the extension. Most
+          extensions are taken to a safe place for that moment. PostGIS and a few more cannot be moved, so Redgres updates
+          them only while the project has no function, operator or domain of its own in the same schema. The same goes for a
+          table of the extension that belongs to the user of the database or has a trigger. If you know everything that is
+          there and trust it, update it by hand, as below.
+        </p>
+      </Case>
+      <Case see="No way leads from its version to the new one">
+        <p>
+          The new package has no script for a version that is very old. If no column, index or view uses the extension,
+          turn it off in this database and on again: it comes back with the new version. Otherwise make a backup of the
+          database and restore it. The restore makes the extension anew, and then your tables.
+        </p>
+      </Case>
+      <Case see="PostgreSQL has to restart first">
+        <p>
+          An update brought a new PostgreSQL, and the one from before still runs. The new version of an extension can need
+          the new PostgreSQL. Restart PostgreSQL on the page <Ui>Updates and clean-up</Ui> in a quiet moment, then update
+          the extension.
+        </p>
+      </Case>
+      <H2>Update by hand</H2>
+      <p>
+        This is for an extension that is not on the list, and for a database where the page says no although you trust
+        what is in it.
       </p>
       <Cmd id="postgres-shell" />
       <p>
@@ -1128,7 +1194,8 @@ SELECT name, installed_version, default_version FROM pg_available_extensions WHE
       <Cmd id="extension-by-hand" />
       <p>
         The page lists such an extension under <Ui>Added by hand</Ui>, with its database. Redgres never changes it:
-        turning it off and updating it stay work in psql. A restore on the page <Ui>Backup and restore</Ui> makes
+        turning it off and updating it stay work in psql. That is also true for the companions of PostGIS and H3, such as{" "}
+        <code>postgis_raster</code> and <code>h3_postgis</code>. A restore on the page <Ui>Backup and restore</Ui> makes
         it again as long as the database that is there now has it. Otherwise the restore names it and changes nothing,
         and the database comes back by hand only: see <DocLink to="restore-by-hand" />.
       </p>

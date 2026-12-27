@@ -8,18 +8,26 @@ import { plainText } from "../server/words";
 import {
   articleHeadings,
   articlePlace,
+  companionsIn,
   countSentence,
   extensionName,
   groupNames,
   installIntro,
   installLine,
+  isOlder,
   listed,
   offSentence,
+  outdatedSentence,
+  outdatedUses,
+  plainVersion,
   rowResult,
   rowState,
   turnOffIntro,
   turnOnIntro,
   unaskedSentence,
+  updateAdvice,
+  updateIntro,
+  versionLine,
 } from "./extensionText";
 
 const read = (...args: Parameters<typeof extensionsAnswer>): Extensions => parseExtensions(extensionsAnswer(...args))!;
@@ -112,12 +120,113 @@ describe("rowState", () => {
   });
 });
 
+describe("versions", () => {
+  it("tell which is older, number by number", () => {
+    const older: [string, string][] = [
+      ["0.8.1", "1.0.0"],
+      ["0.8.9", "0.8.10"],
+      ["1.9", "1.10"],
+      ["3.5", "3.5.1"],
+      ["3.7.0rc1", "3.7.0"],
+      ["3.7.0beta1", "3.7.0rc1"],
+    ];
+    for (const [one, other] of older) {
+      expect([isOlder(one, other), isOlder(other, one)], `${one} and ${other}`).toEqual([true, false]);
+    }
+    expect([isOlder("1.0", "1.0"), isOlder("1.0", "1.0.0"), isOlder("1.0.0", "1.0")]).toEqual([false, false, false]);
+    // Without an offer of the server, and with a version that is none, there is nothing to say.
+    expect([isOlder("1.0", ""), isOlder("", "1.0"), isOlder("unpackaged", "1.0")]).toEqual([false, false, false]);
+  });
+
+  it("are read from the name that a package has for them", () => {
+    expect(
+      ["1.4.6-1.pgdg24.04+1", "3.6.1+dfsg-1.pgdg13+1", "2:0.8.1-2PGDG.rhel9.7", "3.7.0~rc1-1", "", "none"].map(plainVersion),
+    ).toEqual(["1.4.6", "3.6.1", "0.8.1", "3.7.0", "", ""]);
+  });
+
+  const lineOf = (name: string, answer: Extensions) => versionLine(answer.extensions.find((item) => item.name === name)!, answer);
+
+  it("say whether one is the newest, and for which PostgreSQL", () => {
+    expect(lineOf("vector", read({ vector: installed() }))).toEqual({ text: "Version 0.8.1, the newest for PostgreSQL 18.", waits: false });
+    expect(lineOf("pg_trgm", read())).toEqual({ text: "Version 1.6, the newest for PostgreSQL 18.", waits: false });
+    expect(lineOf("pg_trgm", read({}, { major: 0 })).text).toBe("Version 1.6, the newest for this PostgreSQL.");
+    expect(lineOf("vector", read()).text).toBe("");
+  });
+
+  it("claim nothing about a newer one that nobody looked for, and name the one that waits", () => {
+    expect(lineOf("vector", read({ vector: installed() }, { looked_at: null })).text).toBe("Version 0.8.1, made for PostgreSQL 18.");
+    expect(lineOf("vector", read({ vector: installed() }, { available: false, reason: "job_missing", major: 0 })).text).toBe("Version 0.8.1, made for this PostgreSQL.");
+    const waits = (version: string, held = false) => lineOf("vector", read({ vector: { ...installed(), update: { version, held } } }));
+    expect(waits("1.0.0-1.pgdg24.04+1")).toEqual({ text: "Version 0.8.1. Version 1.0.0 waits in the updates of this server.", waits: true });
+    expect(waits("nightly")).toEqual({ text: "Version 0.8.1. A newer one waits in the updates of this server.", waits: true });
+    expect(waits("", true)).toEqual({ text: "Version 0.8.1. A newer one is held back on this server.", waits: false });
+    expect(waits("0.8.1-3.pgdg24.04+1")).toEqual({ text: "Version 0.8.1, the newest for PostgreSQL 18.", waits: false });
+  });
+});
+
+describe("an update", () => {
+  const blog = { name: "blog", version: "0.8.0" };
+  const shop = { name: "shop", version: "0.8.1" };
+
+  it("is there for the databases with an older version, and for no other", () => {
+    const vector = read({ vector: installed([blog, shop, { name: "wiki", version: "1.0.0" }]) }).extensions[0];
+    expect(outdatedUses(vector)).toEqual([blog]);
+    expect(outdatedUses({ ...vector, version: "" })).toEqual([]);
+    expect(outdatedUses({ ...vector, version: "1.0.0" })).toEqual([blog, shop]);
+  });
+
+  it("says in the row and in the window what it does", () => {
+    expect(plainText(outdatedSentence([blog]))).toBe("blog still has version 0.8.0.");
+    expect(outdatedSentence([blog, shop])).toBe("2 databases still have an older version.");
+    expect(plainText(updateIntro([blog], "1.0.0"))).toBe(
+      "Gives the database blog version 1.0.0 instead of 0.8.0. Your data stays. If something is in the way, nothing changes.",
+    );
+    expect(updateIntro([blog, shop], "1.0.0")).toContainEqual(["blog", "shop"]);
+  });
+
+  it("recommends a backup where a column can hold values of it, and a restart where the library is not of PostgreSQL", () => {
+    const advised = listed.filter(({ name }) => updateAdvice(name, true).before !== "").map(({ name }) => name);
+    expect(advised).toEqual(["vector", "postgis", "h3", "cube", "citext", "hstore", "ltree", "ip4r", "isn", "seg", "lo"]);
+    expect(updateAdvice("hypopg", false)).toEqual({
+      before: "",
+      after: "Restart your application afterwards, because connections that stay open can go on with the old version.",
+    });
+    expect(updateAdvice("pg_trgm", true)).toEqual({ before: "", after: "" });
+  });
+
+  it("names what belongs to it and was added by hand, in these databases only", () => {
+    const answer = read(
+      {},
+      {
+        databases: [
+          { name: "crm", known: true, others: ["pg_cron", "postgis_topology", "postgis_raster"] },
+          { name: "geo", known: true, others: ["postgis_raster", "h3_postgis"] },
+          { name: "wiki", known: true, others: ["address_standardizer"] },
+        ],
+      },
+    );
+    expect(companionsIn("postgis", ["crm", "geo"], answer)).toEqual(["postgis_raster", "postgis_topology"]);
+    expect(companionsIn("postgis", ["wiki"], answer)).toEqual(["address_standardizer"]);
+    expect(companionsIn("h3", ["crm", "geo", "wiki"], answer)).toEqual(["h3_postgis"]);
+    expect(companionsIn("vector", ["crm", "geo", "wiki"], answer)).toEqual([]);
+  });
+
+  it("tells in the row how it ended", () => {
+    const run = { action: "extension-update" as const, extension: "vector", version: "1.0.0" };
+    expect(plainText(rowResult({ ...run, targets: ["blog"] }, 3))).toBe("pgvector has version 1.0.0 in blog now.");
+    expect(plainText(rowResult({ ...run, targets: ["blog", "shop"] }, 3))).toBe("pgvector has version 1.0.0 in 2 databases now.");
+    expect(plainText(rowResult({ ...run, targets: ["blog"] }, 3, "list below"))).toBe("pgvector has version 1.0.0 in blog now. The list below is from before.");
+  });
+});
+
 describe("the sentences", () => {
   it("count the packages and what they download, as far as the package manager said it", () => {
-    expect(installLine(packages.vector)).toBe("Not installed. 1 package, 312\u00a0KB to download.");
-    expect(installLine(packages.postgis)).toBe("Not installed. 38 packages, 54.2\u00a0MB to download.");
-    expect(installLine({ ...packages.vector, bytes: 0 })).toBe("Not installed. 1 package.");
-    expect(installLine({ ...packages.vector, count: 0, bytes: 0 })).toBe("Not installed.");
+    expect(installLine(packages.vector, 18)).toBe("Not installed. Version 0.8.1 for PostgreSQL 18: 1 package, 312\u00a0KB to download.");
+    expect(installLine(packages.postgis, 18)).toBe("Not installed. Version 3.6.1 for PostgreSQL 18: 38 packages, 54.2\u00a0MB to download.");
+    expect(installLine({ ...packages.vector, bytes: 0 }, 0)).toBe("Not installed. Version 0.8.1: 1 package.");
+    expect(installLine({ ...packages.vector, count: 0, bytes: 0 }, 18)).toBe("Not installed. Version 0.8.1 for PostgreSQL 18.");
+    expect(installLine({ ...packages.vector, version: "" }, 18)).toBe("Not installed. 1 package, 312\u00a0KB to download.");
+    expect(installLine({ ...packages.vector, version: "", count: 0, bytes: 0 }, 18)).toBe("Not installed.");
   });
 
   it("say in the window what an installation does", () => {

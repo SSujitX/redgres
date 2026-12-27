@@ -376,7 +376,7 @@ func (j *Job) do(ctx context.Context, boot Boot) (err error) {
 		return j.reboot(ctx, boot)
 	case servercare.Upgrade:
 		return j.upgrade(ctx, boot)
-	case servercare.ExtensionInstall, servercare.ExtensionOn, servercare.ExtensionOff, servercare.ExtensionLoad:
+	case servercare.ExtensionInstall, servercare.ExtensionOn, servercare.ExtensionOff, servercare.ExtensionLoad, servercare.ExtensionUpdate:
 		return j.extension(ctx, boot)
 	}
 	return fail(servercare.FailedInvalid, servercare.ErrInvalid)

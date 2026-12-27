@@ -116,10 +116,16 @@ func TestExtensionsWithoutPostgreSQL(t *testing.T) {
 			t.Errorf("%s: %v, asked %q", name, err, catalog.ExtensionsInCalls)
 		}
 	}
+	if _, err := extensionService(&MemoryCatalog{Err: errors.New("refused")}).OfferedExtension(t.Context(), "vector"); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("err = %v", err)
+	}
 	if _, err := NewService(nil, Policy{}).Extensions(t.Context(), nil); !errors.Is(err, ErrNotConfigured) {
 		t.Fatalf("err = %v", err)
 	}
 	var none *Service
+	if _, err := none.OfferedExtension(t.Context(), "vector"); !errors.Is(err, ErrNotConfigured) {
+		t.Fatalf("err = %v", err)
+	}
 	if _, err := none.Extensions(t.Context(), nil); !errors.Is(err, ErrNotConfigured) {
 		t.Fatalf("err = %v", err)
 	}

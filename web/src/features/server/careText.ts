@@ -1,6 +1,7 @@
 import type { CareAction, CarePackage, CarePart, CareRun, CareService, CareState, ExtensionAction } from "../../api/server";
 import type { ProgressBarProps } from "../../components/ProgressBar";
-import { countOf } from "../../text/formatCount";
+import { displayText } from "../../text/displayText";
+import { countOf, formatCount } from "../../text/formatCount";
 import type { Phrase } from "../backups/backupText";
 import { extensionName } from "../postgres/extensionText";
 import { listOf, plainSize, serviceName } from "./words";
@@ -169,8 +170,8 @@ export function takesConsoleAway({ action, service }: CareRun): boolean {
   return action === "reboot" || action === "upgrade" || (action === "restart" && (service === "redgres" || service === "tunnel"));
 }
 
-/** The four that are about an extension of PostgreSQL. */
-export const extensionActions: readonly CareAction[] = ["extension-install", "extension-on", "extension-off", "extension-load"];
+/** The five that are about an extension of PostgreSQL. */
+export const extensionActions: readonly CareAction[] = ["extension-install", "extension-on", "extension-off", "extension-load", "extension-update"];
 
 export function isExtensionAction(action: CareAction): action is ExtensionAction {
   return extensionActions.includes(action);
@@ -186,9 +187,15 @@ function subject(run: CareRun): string {
   return extensionName(run.extension ?? "") || "The extension";
 }
 
-/** " in shop", or nothing when the run does not name a database. */
-function inDatabase({ database }: CareRun): Exclude<Phrase, string> {
-  return database ? [" in ", [database]] : [];
+/** The only database that the run is about, or empty. */
+function databaseOf({ database, targets }: CareRun): string {
+  return database || (targets?.length === 1 ? targets[0] : "");
+}
+
+/** " in shop" or " in 3 databases", or nothing when the run does not name one. */
+function inDatabase(run: CareRun): Exclude<Phrase, string> {
+  const database = databaseOf(run);
+  return database ? [" in ", [database]] : run.targets?.length ? [` in ${countOf(run.targets.length, "database")}`] : [];
 }
 
 export function runTitle(run: CareRun): Phrase {
@@ -204,6 +211,7 @@ export function runTitle(run: CareRun): Phrase {
     "extension-on": [`Turning on ${extension}`, ...inDatabase(run)],
     "extension-off": [`Turning off ${extension}`, ...inDatabase(run)],
     "extension-load": `Restarting PostgreSQL to load ${extension}`,
+    "extension-update": [`Updating ${extension}`, ...inDatabase(run)],
   };
   return titles[run.action] ?? "Working";
 }
@@ -243,6 +251,10 @@ const extensionSteps: Record<ExtensionAction, Record<string, string>> = {
     restarting: "PostgreSQL restarts. All databases are away for some seconds.",
     checking: "Asking PostgreSQL whether it has loaded the library.",
   },
+  "extension-update": {
+    database: "Bringing in the new version of its types and functions.",
+    checking: "Checking which version is there now.",
+  },
 };
 
 export function runStep(run: CareRun): string {
@@ -255,15 +267,22 @@ export function runStep(run: CareRun): string {
 
 /**
  * How far an installation is, where the server counts it: every package is one part when it is downloaded and
- * one more when it is installed. Nothing else that the server does can be counted, and gets no bar.
+ * one more when it is installed. An update of an extension counts its databases, where there are several. Nothing
+ * else that the server does can be counted, and gets no bar.
  */
 export function runShare(run: CareRun): ProgressBarProps | undefined {
   const total = run.total ?? 0;
-  if (run.action !== "extension-install" || run.waiting || total <= 0) {
+  if (run.waiting || total <= 0) {
+    return undefined;
+  }
+  const done = Math.min(total, Math.max(0, run.done ?? 0));
+  if (run.action === "extension-update" && total > 1) {
+    return { label: "Databases", value: done, of: total, text: `Done with ${done} of ${total}` };
+  }
+  if (run.action !== "extension-install") {
     return undefined;
   }
   const packages = Math.ceil(total / 2);
-  const done = Math.min(total, Math.max(0, run.done ?? 0));
   const installing = run.step === "installing" || done > packages;
   return {
     label: "Packages",
@@ -298,6 +317,8 @@ export function runResult(run: CareRun, rebootNeeded: boolean, place: RunPlace =
       return [`${subject(run)} is off`, ...inDatabase(run), "."];
     case "extension-load":
       return `PostgreSQL was restarted and has loaded ${extensionOf(run)}. It can be turned on in a database now.`;
+    case "extension-update":
+      return [`${subject(run)} has version ${displayText(run.version ?? "")}`, ...inDatabase(run), " now."];
     default:
       return "The server was looked at.";
   }
@@ -336,8 +357,44 @@ function freedAnyway({ action, freed, freed_memory }: CareRun): string {
 }
 
 /** A clean-up goes on after an error, and Redis comes after the packages, so a part of the work can be done. */
-function inPart({ action, removed, freed, freed_memory, updated }: CareRun): boolean {
-  return (action === "clean" && Boolean(removed || freed || freed_memory)) || (action === "update" && Boolean(updated));
+function inPart(run: CareRun): boolean {
+  const { action, removed, freed, freed_memory, updated } = run;
+  return (action === "clean" && Boolean(removed || freed || freed_memory)) || (action === "update" && Boolean(updated)) || updatedIn(run) > 0;
+}
+
+/** In how many databases an extension got its new version, although it did not work in all. */
+function updatedIn({ action, failed, targets, refused, done }: CareRun): number {
+  if (action !== "extension-update" || failed === "") {
+    return 0;
+  }
+  // Where it was cut off, only those count that it came to.
+  const reached = failed === "some_databases" ? (targets?.length ?? 0) : Math.min(done ?? 0, targets?.length ?? 0);
+  return Math.max(0, reached - (refused?.length ?? 0));
+}
+
+/** Why a database keeps the version it had, behind its name. */
+const keeps: Record<string, string> = {
+  changed: "something changed there since you looked",
+  invalid_request: "it is no project database any more",
+  still_used: "a view or a function uses a part that the update replaces",
+  own_functions: "PostgreSQL could run functions of the project with full rights",
+  database_busy: "something else was at work in it",
+  no_update_path: "no way leads from its version to the new one",
+  restart_first: "PostgreSQL has to restart first",
+  postgres_down: "PostgreSQL did not answer",
+};
+
+/** The databases that keep the version they had, by reason. Only where there is more than one reason, or a part worked. */
+export function refusedDatabases({ failed, refused }: CareRun): { databases: string[]; reason: string }[] {
+  if (failed !== "some_databases") {
+    return [];
+  }
+  const by = new Map<string, string[]>();
+  for (const one of refused ?? []) {
+    const reason = keeps[one.failed] ?? "PostgreSQL refused it";
+    by.set(reason, [...(by.get(reason) ?? []), one.database]);
+  }
+  return Array.from(by, ([reason, databases]) => ({ databases, reason }));
 }
 
 export function runFailureTitle(run: CareRun): Phrase {
@@ -368,9 +425,13 @@ export function runFailure(run: CareRun, place: RunPlace = "updates"): { text: P
     "extension-on": "changed",
     "extension-off": "changed",
     "extension-load": "changed",
+    "extension-update": "changed",
   }[action];
   const extension = extensionOf(run);
-  const ofDatabase: Exclude<Phrase, string> = run.database ? [" database ", [run.database]] : [" database"];
+  const updates = action === "extension-update";
+  const database = databaseOf(run);
+  const several = (run.targets?.length ?? 0) > 1;
+  const ofDatabase: Exclude<Phrase, string> = database ? [" database ", [database]] : [several ? " databases" : " database"];
   const so = `${inPart(run) ? "not everything" : "nothing"} was ${what}`;
   const others = updated ? `${countOf(updated, "update")} ${updated === 1 ? "is" : "are"} installed, but ` : "";
   switch (failed) {
@@ -454,6 +515,15 @@ export function runFailure(run: CareRun, place: RunPlace = "updates"): { text: P
     case "restore_running":
       return { text: `A restore is running, so nothing was ${what}. Try again when it is done. Backup and restore shows how far it is.`, next: null };
     case "interrupted":
+      if (updates) {
+        const ready = updatedIn(run);
+        return {
+          text: `It was cut off before its end, because the server or its helper stopped. ${
+            several && ready > 0 ? `${countOf(ready, "database")} had the new version by then. ` : ""
+          }No database is left in between. Look at the versions in the list and start the rest again.`,
+          next: "output",
+        };
+      }
       return {
         text: `It was cut off before its end, because the server or its helper stopped.${freedToo} Look again to see where things stand.`,
         next: again ?? "output",
@@ -484,6 +554,16 @@ export function runFailure(run: CareRun, place: RunPlace = "updates"): { text: P
         next: "output",
       };
     case "own_functions":
+      if (updates) {
+        return {
+          text: [
+            "The",
+            ...ofDatabase,
+            ` ${several ? "have" : "has"} functions or types of the project beside ${extension}, or a table of ${extension} belongs to the project. PostgreSQL could run them with full rights during the update, so nothing was changed. The documentation says how to update by hand.`,
+          ],
+          next: "by-hand",
+        };
+      }
       return {
         text: [
           "The",
@@ -492,6 +572,40 @@ export function runFailure(run: CareRun, place: RunPlace = "updates"): { text: P
         ],
         next: "by-hand",
       };
+    case "still_used":
+      return {
+        text: [
+          `A view or a function in the`,
+          ...ofDatabase,
+          ` uses a part of ${extension} that the update replaces, so nothing was changed. The output names it. Keep its definition, remove it, update ${extension}, and make it again.`,
+        ],
+        next: "output",
+      };
+    case "no_update_path":
+      return {
+        text: [
+          `${subject(run)} brings no way from the version in the`,
+          ...ofDatabase,
+          " to the new one, so nothing was changed. The documentation says what is left to do.",
+        ],
+        next: "by-hand",
+      };
+    case "restart_first":
+      return {
+        text: `PostgreSQL itself was updated and still runs the version from before. The new ${extension} may not fit that one, so nothing was changed. Restart PostgreSQL on Updates and clean-up first, then update ${extension} again.`,
+        next: "restart",
+      };
+    case "some_databases": {
+      const ready = updatedIn(run);
+      const all = run.targets?.length ?? 0;
+      return {
+        text:
+          ready > 0
+            ? `${formatCount(ready)} of ${countOf(all, "database")} ${ready === 1 ? "has" : "have"} version ${displayText(run.version ?? "")} now. The others keep the version they had, and work as before.`
+            : "Nothing was changed, for more than one reason.",
+        next: run.refused?.some((one) => one.failed === "own_functions" || one.failed === "no_update_path") ? "by-hand" : "output",
+      };
+    }
     case "database_busy":
       return {
         text: [

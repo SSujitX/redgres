@@ -120,6 +120,21 @@ func (c PoolCatalog) ExtensionsIn(ctx context.Context, database string) ([]Exten
 	return out, nil
 }
 
+// OfferedExtension is the version of one extension that PostgreSQL would turn on now,
+// and empty when its files are not on the server.
+func (s *Service) OfferedExtension(ctx context.Context, name string) (string, error) {
+	if s == nil || s.catalog == nil {
+		return "", ErrNotConfigured
+	}
+	ctx, cancel := context.WithTimeout(ctx, extensionsFirstWait)
+	defer cancel()
+	offered, err := s.catalog.OfferedExtensions(ctx, []string{name})
+	if err != nil {
+		return "", mapCatalogError(err)
+	}
+	return offered[name], nil
+}
+
 // Extensions asks PostgreSQL which of the named extensions it offers, and every
 // project database which extensions are on there and in which version. Each
 // database needs a connection of its own and the administrator has few, so they are

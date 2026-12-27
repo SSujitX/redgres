@@ -6,6 +6,7 @@ import {
   memoryWait,
   isBusy,
   isExtensionAction,
+  refusedDatabases,
   restartedBy,
   runFailure,
   runFailureTitle,
@@ -274,9 +275,94 @@ describe("the extensions of PostgreSQL", () => {
   const turnOff = (more: Partial<CareRun> = {}) => turnOn({ action: "extension-off", ...more });
   const load = (more: Partial<CareRun> = {}) => run({ action: "extension-load", extension: "pg_stat_statements", ...more });
 
-  it("are four actions of their own", () => {
-    const all: CareAction[] = ["check", "update", "clean", "restart", "reboot", "upgrade", "extension-install", "extension-on", "extension-off", "extension-load"];
-    expect(all.filter(isExtensionAction)).toEqual(["extension-install", "extension-on", "extension-off", "extension-load"]);
+  const update = (targets: string[], more: Partial<CareRun> = {}) =>
+    run({ action: "extension-update", extension: "vector", version: "1.0.0", targets, total: targets.length, ...more });
+
+  it("are five actions of their own", () => {
+    const own: CareAction[] = ["extension-install", "extension-on", "extension-off", "extension-load", "extension-update"];
+    const all: CareAction[] = ["check", "update", "clean", "restart", "reboot", "upgrade", ...own];
+    expect(all.filter(isExtensionAction)).toEqual(own);
+  });
+
+  it("name the databases of an update, or how many there are, and count them", () => {
+    expect(title(update(["shop"]))).toBe("Updating pgvector in shop");
+    expect(title(update(["blog", "crm", "shop"]))).toBe("Updating pgvector in 3 databases");
+    expect(result(update(["shop"]), false)).toBe("pgvector has version 1.0.0 in shop now.");
+    expect(result(update(["blog", "crm", "shop"]), false)).toBe("pgvector has version 1.0.0 in 3 databases now.");
+    // A record without names still reads as a sentence.
+    expect(title(run({ action: "extension-update" }))).toBe("Updating an extension");
+
+    expect(runShare(update(["blog", "crm", "shop"], { running: true, step: "database", done: 1 }))).toEqual({
+      label: "Databases",
+      value: 1,
+      of: 3,
+      text: "Done with 1 of 3",
+    });
+    // Of a single one there is nothing to count.
+    expect(runShare(update(["shop"], { running: true, step: "database" }))).toBeUndefined();
+    expect(runShare(update(["blog", "shop"], { waiting: true }))).toBeUndefined();
+    expect(runStep(update(["shop"], { running: true, step: "database" }))).toBe("Bringing in the new version of its types and functions.");
+  });
+
+  it("say why an update did not work, and what to do", () => {
+    expect(failure(update(["shop"], { failed: "still_used" }))).toEqual({
+      text: "A view or a function in the database shop uses a part of pgvector that the update replaces, so nothing was changed. The output names it. Keep its definition, remove it, update pgvector, and make it again.",
+      next: "output",
+    });
+    expect(failure(update(["shop"], { failed: "no_update_path" }))).toEqual({
+      text: "pgvector brings no way from the version in the database shop to the new one, so nothing was changed. The documentation says what is left to do.",
+      next: "by-hand",
+    });
+    expect(failure(update(["shop"], { failed: "restart_first" }))).toEqual({
+      text: "PostgreSQL itself was updated and still runs the version from before. The new pgvector may not fit that one, so nothing was changed. Restart PostgreSQL on Updates and clean-up first, then update pgvector again.",
+      next: "restart",
+    });
+    expect(failure(update(["shop"], { failed: "own_functions" }))).toEqual({
+      text: "The database shop has functions or types of the project beside pgvector, or a table of pgvector belongs to the project. PostgreSQL could run them with full rights during the update, so nothing was changed. The documentation says how to update by hand.",
+      next: "by-hand",
+    });
+    // One reason for all of them.
+    expect(failure(update(["blog", "shop"], { failed: "own_functions" })).text).toMatch(/^The databases have functions or types of the project beside pgvector,/);
+    expect(failure(update(["blog", "shop"], { failed: "database_busy" })).text).toMatch(/^Something else was still at work in the databases,/);
+    expect(refusedDatabases(update(["blog", "shop"], { failed: "database_busy", refused: ["blog", "shop"].map((database) => ({ database, failed: "database_busy" })) }))).toEqual([]);
+  });
+
+  it("say which databases keep their version when an update worked in some", () => {
+    const some = update(["blog", "crm", "geo", "shop", "wiki"], {
+      failed: "some_databases",
+      done: 5,
+      refused: [
+        { database: "crm", failed: "still_used" },
+        { database: "geo", failed: "database_busy" },
+        { database: "wiki", failed: "still_used" },
+      ],
+    });
+    expect(plainText(runFailureTitle(some))).toBe("Updating pgvector in 5 databases worked only in part");
+    expect(failure(some)).toEqual({
+      text: "2 of 5 databases have version 1.0.0 now. The others keep the version they had, and work as before.",
+      next: "output",
+    });
+    expect(refusedDatabases(some)).toEqual([
+      { databases: ["crm", "wiki"], reason: "a view or a function uses a part that the update replaces" },
+      { databases: ["geo"], reason: "something else was at work in it" },
+    ]);
+
+    const none = { ...some, targets: ["crm", "geo", "wiki"], refused: [...some.refused!.slice(0, 2), { database: "wiki", failed: "no_update_path" }] };
+    expect(plainText(runFailureTitle(none))).toBe("Updating pgvector in 3 databases did not work");
+    expect(failure(none)).toEqual({ text: "Nothing was changed, for more than one reason.", next: "by-hand" });
+    // A reason of tomorrow still gives a sentence.
+    expect(refusedDatabases({ ...some, refused: [{ database: "crm", failed: "else" }] })).toEqual([{ databases: ["crm"], reason: "PostgreSQL refused it" }]);
+  });
+
+  it("say how far an update came that was cut off", () => {
+    const cut = update(["blog", "crm", "shop"], { failed: "interrupted", done: 2, refused: [{ database: "crm", failed: "still_used" }] });
+    expect(plainText(runFailureTitle(cut))).toBe("Updating pgvector in 3 databases worked only in part");
+    expect(failure(cut).text).toBe(
+      "It was cut off before its end, because the server or its helper stopped. 1 database had the new version by then. No database is left in between. Look at the versions in the list and start the rest again.",
+    );
+    expect(failure(update(["shop"], { failed: "interrupted" })).text).toBe(
+      "It was cut off before its end, because the server or its helper stopped. No database is left in between. Look at the versions in the list and start the rest again.",
+    );
   });
 
   it("name the extension as people do, and the database as the server wrote it", () => {

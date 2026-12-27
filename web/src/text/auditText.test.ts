@@ -55,6 +55,7 @@ const recorded = [
   "postgres.extension.on",
   "postgres.extension.off",
   "postgres.extension.load",
+  "postgres.extension.update",
   "server.update",
   "server.clean",
   "server.restart",
@@ -96,6 +97,7 @@ describe("auditActionName", () => {
     expect(auditActionName("postgres.extension.on")).toBe("Turn on an extension");
     expect(auditActionName("postgres.extension.off")).toBe("Turn off an extension");
     expect(auditActionName("postgres.extension.load")).toBe("Load an extension at the start of PostgreSQL");
+    expect(auditActionName("postgres.extension.update")).toBe("Update an extension in its databases");
   });
 
   it("does not invent words for an unknown or inherited name", () => {

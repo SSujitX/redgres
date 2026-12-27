@@ -68,8 +68,9 @@ import (
 //
 //   - the role redgres_real_owner and its database redgres_real_shop, with settings
 //     of the database that are in the way of the administrator on purpose;
-//   - three extensions of its own as files where PostgreSQL keeps its extensions,
-//     and one file that is no library where it keeps its libraries;
+//   - extensions of its own as files where PostgreSQL keeps its extensions, two of
+//     them in two versions, and one file that is no library where it keeps its
+//     libraries;
 //   - redgres-preload.conf in conf.d, and four restarts of PostgreSQL, one of which
 //     fails on purpose. After the first one the job looks at the server as it does
 //     after every such action: where Redgres is installed, the console then shows
@@ -120,6 +121,9 @@ ALTER DATABASE :"shop" SET default_transaction_isolation = 'repeatable read';
 	t.Run("every extension of the list", r.everyExtension)
 	t.Run("a script that calls a function without its schema", r.outOfReach)
 	t.Run("an extension that cannot be moved", r.inPlace)
+	t.Run("every older version that a script leads on from", r.everyUpdate)
+	t.Run("an update", r.updates)
+	t.Run("an update of an extension that cannot be moved", r.updatesInPlace)
 	t.Run("other databases", r.otherDatabases)
 	t.Run("at the start of PostgreSQL", r.atTheStart)
 	// What is said from here on belongs to the whole test again.
@@ -221,6 +225,20 @@ func (r *realServer) act(action servercare.Action, entry pgextensions.Extension,
 		return r.job.extensionLoad(ctx, boot, r.pg, entry)
 	}
 	return errors.New("no action of this test")
+}
+
+// update gives an extension a version in the database of the test and in any others.
+func (r *realServer) update(entry pgextensions.Extension, version string, others ...string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	defer cancel()
+	r.job.run = servercare.Run{Request: servercare.Request{Action: servercare.ExtensionUpdate, Extension: entry.Name, Version: version, Targets: append([]string{realDatabase}, others...)}}
+	return r.job.extensionUpdate(ctx, r.pg, entry)
+}
+
+// version is the one that an extension has in the database of the test.
+func (r *realServer) version(extension string) string {
+	r.t.Helper()
+	return r.sql(realDatabase, "SELECT extversion FROM pg_extension WHERE extname = :'extension';\n", "extension="+extension)
 }
 
 func (r *realServer) on(entry pgextensions.Extension) error {
@@ -502,6 +520,204 @@ DROP FUNCTION public.lower(name);
 	r.sql(realDatabase, fmt.Sprintf(part, "DROP"), "extension="+canaryFixed)
 	if err := r.off(entry); err != nil || r.where(canaryFixed) != "" {
 		t.Errorf("the extension of the test was not turned off: %v", err)
+	}
+}
+
+// An extension of this server that brings scripts for older versions is made in the
+// oldest one that PostgreSQL can still make, and gets the version it offers.
+func (r *realServer) everyUpdate(t *testing.T) {
+	r.in(t)
+	worked := 0
+	for _, entry := range pgextensions.All() {
+		answer := r.sql(realDatabase, `SELECT v.version || ' ' || x.default_version FROM pg_available_extensions x
+ JOIN pg_available_extension_versions v ON v.name = x.name AND v.version <> x.default_version CROSS JOIN LATERAL pg_extension_update_paths(x.name) u
+ WHERE x.name = :'extension' AND v.version ~ '^[0-9]' AND u.source = v.version AND u.target = x.default_version AND u.path IS NOT NULL ORDER BY pg_catalog.string_to_array(v.version, '.');
+`, "extension="+entry.Name)
+		done := false
+		for line := range strings.SplitSeq(answer, "\n") {
+			from, to, ok := strings.Cut(line, " ")
+			if !ok || done {
+				continue
+			}
+			// Scripts from before PostgreSQL 17 can hold what PostgreSQL does not know any more.
+			if _, err := r.try(realDatabase, `CREATE EXTENSION :"extension" WITH SCHEMA public VERSION :'version';`+"\n", "extension="+entry.Name, "version="+from); err != nil {
+				continue
+			}
+			done = true
+			if err := r.update(entry, to); err != nil || r.version(entry.Name) != to || r.where(entry.Name) != "public postgres" || r.leftBehind() != "0" {
+				t.Errorf("%s from %s to %s: %v; it has the version %s and stands in and belongs to %q", entry.Name, from, to, err, r.version(entry.Name), r.where(entry.Name))
+			} else {
+				worked++
+				t.Logf("%s: from %s to %s", entry.Name, from, to)
+			}
+			r.sql(realDatabase, `DROP EXTENSION :"extension";`+"\n", "extension="+entry.Name)
+		}
+		if !done {
+			t.Logf("%s: no older version that could be made here", entry.Name)
+		}
+	}
+	if worked < 5 {
+		t.Errorf("only %d extensions were updated: the ones that come with PostgreSQL are not on this server", worked)
+	}
+}
+
+// next puts a script beside an extension of the test that leads from 1.0 to 2.0, and
+// makes 2.0 the version that PostgreSQL offers. It calls the same two functions
+// without a schema, and what more says.
+func (r *realServer) next(entry pgextensions.Extension, relocatable bool, more string) {
+	r.t.Helper()
+	control := entry.Control(r.host.Family(), r.pg.major)
+	r.file(control, fmt.Sprintf("comment = 'a test of Redgres'\ndefault_version = '2.0'\nrelocatable = %t\n", relocatable))
+	r.file(filepath.Join(filepath.Dir(control), entry.Name+"--1.0--2.0.sql"),
+		"CREATE FUNCTION "+entry.Name+"_two() RETURNS integer LANGUAGE sql AS 'SELECT 2';\nSELECT lower(datname) FROM pg_database;\nSELECT upper('a');\n"+more)
+}
+
+func (r *realServer) updates(t *testing.T) {
+	r.in(t)
+	entry := r.canary(canaryMoved, true)
+	r.sql(realDatabase, "DROP TABLE IF EXISTS public.redgres_real_marks;\n")
+	if err := r.on(entry); err != nil {
+		t.Fatal(err)
+	}
+	r.next(entry, true, "DROP FUNCTION "+canaryMoved+"();\nCREATE FUNCTION "+canaryMoved+"() RETURNS bigint LANGUAGE sql AS 'SELECT 3::bigint';\n")
+	r.plant()
+
+	// A view over what the new version replaces: PostgreSQL refuses, and all of it is as
+	// it was.
+	r.sql(realDatabase, `SET ROLE :"owner";
+CREATE VIEW public.redgres_real_view AS SELECT public.redgres_canary() AS n;
+`, "owner="+realOwner)
+	if err := r.update(entry, "2.0"); reasonOf(err) != servercare.FailedStillUsed || r.version(entry.Name) != "1.0" || r.where(entry.Name) != "public postgres" || r.leftBehind() != "0" {
+		t.Errorf("with a view over it: %v; it has the version %s and stands in and belongs to %q", err, r.version(entry.Name), r.where(entry.Name))
+	}
+	if got := r.sql(realDatabase, "SELECT n FROM public.redgres_real_view;"); got != "1" {
+		t.Errorf("the view of the project says %q", got)
+	}
+	r.sql(realDatabase, "DROP VIEW public.redgres_real_view;\n")
+
+	// A function of the project that is a part of the extension would come along.
+	const part = `ALTER EXTENSION :"extension" %s FUNCTION public.lower(name);`
+	r.sql(realDatabase, fmt.Sprintf(part, "ADD"), "extension="+entry.Name)
+	if err := r.update(entry, "2.0"); reasonOf(err) != servercare.FailedOwnFunctions || r.version(entry.Name) != "1.0" || r.marks() != "0" {
+		t.Errorf("with a function of the project in it: %v; the version is %s, and it ran %s times", err, r.version(entry.Name), r.marks())
+	}
+	r.sql(realDatabase, fmt.Sprintf(part, "DROP"), "extension="+entry.Name)
+
+	// Another version than the one that the owner saw, and one that no script leads to.
+	if err := r.update(entry, "3.0"); reasonOf(err) != servercare.FailedChanged || r.version(entry.Name) != "1.0" {
+		t.Errorf("to a version that PostgreSQL does not offer: %v", err)
+	}
+	r.sql(realDatabase, `UPDATE pg_extension SET extversion = '0.9' WHERE extname = :'extension';`+"\n", "extension="+entry.Name)
+	if err := r.update(entry, "2.0"); reasonOf(err) != servercare.FailedNoPath || r.version(entry.Name) != "0.9" {
+		t.Errorf("from a version that no script leads on from: %v", err)
+	}
+	r.sql(realDatabase, `UPDATE pg_extension SET extversion = '1.0' WHERE extname = :'extension';`+"\n", "extension="+entry.Name)
+
+	// Now for real: with the function of the project in public, an event trigger whose
+	// function is one of the project, in a schema that is not public, and beside a
+	// database that is not there.
+	r.sql(realDatabase, `SET ROLE :"owner";
+CREATE SCHEMA redgres_real_home;
+CREATE FUNCTION public.redgres_real_watch() RETURNS event_trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO public.redgres_real_marks VALUES (2); END $$;
+RESET ROLE;
+CREATE EVENT TRIGGER redgres_real_watch ON ddl_command_end EXECUTE FUNCTION public.redgres_real_watch();
+SET event_triggers = off;
+ALTER EXTENSION :"extension" SET SCHEMA redgres_real_home;
+`, "owner="+realOwner, "extension="+entry.Name)
+	err := r.update(entry, "2.0", "redgres_real_nothing")
+	want := []servercare.Refused{{Database: "redgres_real_nothing", Failed: servercare.FailedInvalid}}
+	if reasonOf(err) != servercare.FailedSome || !slices.Equal(r.job.run.Refused, want) || r.job.run.Done != 2 || r.version(entry.Name) != "2.0" || r.where(entry.Name) != "redgres_real_home postgres" || r.leftBehind() != "0" {
+		t.Errorf("%v; refused %v, %d done; it has the version %s and stands in and belongs to %q", err, r.job.run.Refused, r.job.run.Done, r.version(entry.Name), r.where(entry.Name))
+	}
+	if marks := r.marks(); marks != "0" {
+		t.Errorf("functions of the project ran %s times with the rights of the administrator", marks)
+	}
+	if got := r.sql(realDatabase, "SELECT redgres_real_home.redgres_canary() + redgres_real_home.redgres_canary_two();"); got != "5" {
+		t.Errorf("the functions of the new version say %q", got)
+	}
+	if err := r.update(entry, "2.0"); err != nil {
+		t.Errorf("a second time: %v", err)
+	}
+	if err := r.off(entry); err != nil {
+		t.Error(err)
+	}
+	if marks := r.marks(); marks != "0" {
+		t.Errorf("the event trigger ran %s times when the extension was turned off", marks)
+	}
+
+	// The other half of the proof: in public directly, the same script runs the function
+	// of the project, and so does the event trigger where the job does not keep it out.
+	r.sql(realDatabase, `SET event_triggers = off;
+CREATE EXTENSION :"extension" WITH SCHEMA public VERSION '1.0';
+ALTER EXTENSION :"extension" UPDATE TO '2.0';
+`, "extension="+entry.Name)
+	direct := r.marks()
+	r.sql(realDatabase, "CREATE TABLE public.redgres_real_seen ();\nDROP TABLE public.redgres_real_seen;\n")
+	if direct == "0" || r.marks() == direct {
+		t.Errorf("without what the job does, the functions of the project ran %s and then %s times: this part proves nothing on this PostgreSQL", direct, r.marks())
+	}
+	r.sql(realDatabase, `DROP EVENT TRIGGER redgres_real_watch;
+DROP FUNCTION public.redgres_real_watch();
+DROP SCHEMA redgres_real_home;
+DROP EXTENSION :"extension";
+DROP FUNCTION public.lower(name);
+`, "extension="+entry.Name)
+}
+
+func (r *realServer) updatesInPlace(t *testing.T) {
+	r.in(t)
+	poll := r.job.poll
+	r.job.poll = 50 * time.Millisecond
+	defer func() { r.job.poll = poll }()
+	entry := r.canary(canaryFixed, false)
+	// Of its table, the administrator gave the project every right, as the instructions
+	// for many a move of a database say. One of them is to put a trigger on it.
+	r.file(filepath.Join(filepath.Dir(entry.Control(r.host.Family(), r.pg.major)), entry.Name+"--1.0.sql"), "CREATE TABLE redgres_canary_rows (n integer);\n")
+	if err := r.on(entry); err != nil {
+		t.Fatal(err)
+	}
+	r.next(entry, false, "INSERT INTO redgres_canary_rows VALUES (1);\n")
+	r.plant()
+	refused := func(why string) {
+		t.Helper()
+		if err := r.update(entry, "2.0"); reasonOf(err) != servercare.FailedOwnFunctions || r.version(entry.Name) != "1.0" || r.marks() != "0" {
+			t.Errorf("%s: %v; the version is %s, and it ran %s times", why, err, r.version(entry.Name), r.marks())
+		}
+	}
+	refused("with a function of the project beside it")
+	r.sql(realDatabase, `GRANT ALL ON public.redgres_canary_rows TO :"owner";
+SET ROLE :"owner";
+DROP FUNCTION public.lower(name);
+CREATE SCHEMA IF NOT EXISTS redgres_real_aside;
+CREATE FUNCTION redgres_real_aside.mark() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO public.redgres_real_marks VALUES (3); RETURN NEW; END $$;
+CREATE TRIGGER mark BEFORE INSERT ON public.redgres_canary_rows FOR EACH ROW EXECUTE FUNCTION redgres_real_aside.mark();
+`, "owner="+realOwner)
+	refused("with a trigger of the project on its table")
+	r.sql(realDatabase, `DROP TRIGGER mark ON public.redgres_canary_rows;
+ALTER TABLE public.redgres_canary_rows OWNER TO :"owner";
+`, "owner="+realOwner)
+	refused("with a table that belongs to the project")
+	r.sql(realDatabase, `ALTER TABLE public.redgres_canary_rows OWNER TO postgres;
+GRANT ALL ON public.redgres_canary_rows TO :"owner";
+`, "owner="+realOwner)
+
+	// A trigger that a transaction made and has not committed.
+	end := r.session(`SET ROLE :"owner";
+BEGIN;
+CREATE TRIGGER mark BEFORE INSERT ON public.redgres_canary_rows FOR EACH ROW EXECUTE FUNCTION redgres_real_aside.mark();
+`)
+	if err := r.update(entry, "2.0"); reasonOf(err) != servercare.FailedDatabaseBusy || r.version(entry.Name) != "1.0" {
+		t.Errorf("beside an open transaction with a trigger: %v; the version is %s", err, r.version(entry.Name))
+	}
+	end("ROLLBACK;")
+	if err := r.update(entry, "2.0"); err != nil || r.version(entry.Name) != "2.0" || r.where(entry.Name) != "public postgres" || r.marks() != "0" {
+		t.Errorf("with nothing of the project beside it: %v; it has the version %s and stands in and belongs to %q", err, r.version(entry.Name), r.where(entry.Name))
+	}
+	if got := r.sql(realDatabase, "SELECT count(*) FROM public.redgres_canary_rows;"); got != "1" {
+		t.Errorf("its table has %s rows", got)
+	}
+	if err := r.off(entry); err != nil {
+		t.Error(err)
 	}
 }
 

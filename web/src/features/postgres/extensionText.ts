@@ -1,4 +1,4 @@
-import type { Extension, ExtensionGroup, ExtensionPackage, Extensions } from "../../api/extensions";
+import type { Extension, ExtensionGroup, ExtensionPackage, Extensions, ExtensionUse } from "../../api/extensions";
 import type { CareRun } from "../../api/server";
 import { displayText } from "../../text/displayText";
 import { countOf, formatCount } from "../../text/formatCount";
@@ -113,8 +113,11 @@ export const articleHeadings = {
   ownFunctions: "The database has functions or types of its own in the schema public",
   /** Somebody else decides what PostgreSQL loads when it starts. */
   preload: "shared_preload_libraries was set by hand on this server",
-  /** A database with an older version than the one that is installed. */
-  update: "After an update",
+  /** A database with an older version than the one that is installed, where the page does not update it. */
+  update: "Update by hand",
+  /** Why a database keeps the version it has, case by case. */
+  updateCases: "When an update does not work",
+  noWay: "No way leads from its version to the new one",
   /** The commands that do it without this page. */
   byHand: "What is not on the list",
 };
@@ -187,6 +190,91 @@ function unaskedIn({ databases }: Extensions): number {
   return databases.filter((database) => !database.known).length;
 }
 
+/** "1.4.6" of 1.4.6-1.pgdg24.04+1: what the package of an extension calls the version of the extension. */
+export function plainVersion(version: string): string {
+  return /^(?:\d+:)?(\d+(?:\.\d+)*)/.exec(version)?.[1] ?? "";
+}
+
+/** The first version is older than the second. False too where nobody can tell from the two. */
+export function isOlder(version: string, than: string): boolean {
+  const [one, other] = [version, than].map((text) => /^(\d+(?:\.\d+)*)(.*)$/.exec(text));
+  if (!one || !other) {
+    return false;
+  }
+  const [mine, theirs] = [one, other].map(([, numbers]) => numbers.split(".").map(Number));
+  for (let at = 0; at < Math.max(mine.length, theirs.length); at += 1) {
+    const [a, b] = [mine[at] ?? 0, theirs[at] ?? 0];
+    if (a !== b) {
+      return a < b;
+    }
+  }
+  // 3.7.0rc1 comes before 3.7.0.
+  return one[2] !== "" && (other[2] === "" || one[2] < other[2]);
+}
+
+/** The project databases that still have an older version than the one that is installed. */
+export function outdatedUses({ databases, version }: Extension): ExtensionUse[] {
+  return databases.filter((use) => isOlder(use.version, version));
+}
+
+/** The installed version in one sentence, and whether anything newer is there for this PostgreSQL. */
+export function versionLine({ installed, version, bundled, update }: Extension, { available, lookedAt, major }: Extensions): { text: string; waits: boolean } {
+  if (!installed || version === "") {
+    return { text: "", waits: false };
+  }
+  const is = `Version ${displayText(version)}`;
+  const postgres = major > 0 ? `PostgreSQL ${major}` : "this PostgreSQL";
+  if (update?.held) {
+    return { text: `${is}. A newer one is held back on this server.`, waits: false };
+  }
+  // A package that was only built anew brings no other version.
+  const newer = plainVersion(update?.version ?? "");
+  if (update && newer !== version) {
+    return { text: `${is}. ${newer ? `Version ${newer}` : "A newer one"} waits in the updates of this server.`, waits: true };
+  }
+  // Without a look at the package sources nobody knows whether they have a newer one.
+  return { text: bundled || (available && lookedAt !== null) ? `${is}, the newest for ${postgres}.` : `${is}, made for ${postgres}.`, waits: false };
+}
+
+/** The extensions of the list with a kind of value of their own, which a column of the project can hold. */
+const holdValues: ReadonlySet<string> = new Set(["vector", "postgis", "h3", "cube", "citext", "hstore", "ltree", "ip4r", "isn", "seg", "lo"]);
+
+/** Extensions that belong to one of the list and are not on it: postgis_raster, h3_postgis. */
+const companions: Record<string, RegExp> = { postgis: /^(postgis_|address_standardizer)/, h3: /^h3_/ };
+
+/** What of it was added by hand in these databases, and keeps its version. */
+export function companionsIn(extension: string, names: readonly string[], { databases }: Extensions): string[] {
+  const own = companions[extension];
+  const found = databases.filter(({ name }) => names.includes(name)).flatMap(({ others }) => others.filter((other) => own?.test(other)));
+  return Array.from(new Set(found)).sort();
+}
+
+/** What the window says that an update does in these databases. */
+export function updateIntro(uses: readonly ExtensionUse[], version: string): Phrase {
+  const names = uses.map(({ name }) => name);
+  const to = displayText(version);
+  return uses.length === 1
+    ? ["Gives the database ", names, ` version ${to} instead of ${displayText(uses[0].version)}. Your data stays. If something is in the way, nothing changes.`]
+    : ["Gives ", names, ` version ${to}, one after the other. Your data stays. A database where something is in the way keeps the version it has.`];
+}
+
+/** What to think of before an update, and after it. */
+export function updateAdvice(extension: string, bundled: boolean): { before: string; after: string } {
+  return {
+    before: holdValues.has(extension) ? "Your tables can hold values of its types, so make sure there is a backup from the last day." : "",
+    // What comes with PostgreSQL itself is new only after PostgreSQL has restarted, and every connection with it.
+    after: bundled ? "" : "Restart your application afterwards, because connections that stay open can go on with the old version.",
+  };
+}
+
+/** Which databases have an older version than the one that is installed. */
+export function outdatedSentence(uses: readonly ExtensionUse[]): Phrase {
+  const [first] = uses;
+  return uses.length === 1
+    ? [[first.name], ` still has version ${displayText(first.version)}.`]
+    : `${countOf(uses.length, "database")} still have an older version.`;
+}
+
 /** "1 database could not be asked.", or empty. */
 export function unaskedSentence(unasked: number): string {
   return unasked > 0 ? `${countOf(unasked, "database")} could not be asked.` : "";
@@ -205,10 +293,14 @@ export function packageSize({ count, bytes }: ExtensionPackage): string {
   return [count > 0 ? countOf(count, "package") : "", bytes > 0 ? `${plainSize(bytes)} to download` : ""].filter(Boolean).join(", ");
 }
 
-/** The line of an extension that can be installed. */
-export function installLine(item: ExtensionPackage): string {
+/** The line of an extension that can be installed: which version comes, for which PostgreSQL, and how much that is. */
+export function installLine(item: ExtensionPackage, major: number): string {
+  const version = plainVersion(item.version);
   const size = packageSize(item);
-  return `Not installed.${size ? ` ${size}.` : ""}`;
+  if (!version) {
+    return `Not installed.${size ? ` ${size}.` : ""}`;
+  }
+  return `Not installed. Version ${version}${major > 0 ? ` for PostgreSQL ${major}` : ""}${size ? `: ${size}` : ""}.`;
 }
 
 /** What the window says an installation does. */
@@ -265,7 +357,7 @@ export function countSentence(extensions: readonly Extension[], answer: Extensio
  * not come: the line above, or the list of databases below.
  */
 export function rowResult(
-  { action, extension, database }: Pick<CareRun, "action" | "extension" | "database">,
+  { action, extension, database, version, targets }: Pick<CareRun, "action" | "extension" | "database" | "version" | "targets">,
   choices: number,
   before: "" | "line above" | "list below" = "",
 ): Phrase {
@@ -277,6 +369,10 @@ export function rowResult(
       return `${name} is installed.${next}`;
     case "extension-load":
       return `PostgreSQL was restarted and has loaded ${name}.${next}`;
+    case "extension-update": {
+      const names = targets ?? [];
+      return [`${name} has version ${displayText(version ?? "")} in `, names.length === 1 ? names : countOf(names.length, "database"), ` now.${before ? next : ""}`];
+    }
     default:
       return [`${name} is ${action === "extension-off" ? "off" : "on"} in `, [database ?? ""], before ? `.${next}` : "."];
   }

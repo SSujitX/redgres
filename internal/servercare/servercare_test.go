@@ -1,9 +1,21 @@
 package servercare
 
 import (
+	"encoding/json"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
+
+// many are names of databases as long as PostgreSQL allows.
+func many(n int) []string {
+	list := make([]string, n)
+	for i := range list {
+		list[i] = "d" + strconv.Itoa(1000+i) + strings.Repeat("x", 58)
+	}
+	return list
+}
 
 func TestValidate(t *testing.T) {
 	const id = "0123456789abcdef0123456789abcdef"
@@ -20,11 +32,18 @@ func TestValidate(t *testing.T) {
 		{Action: ExtensionOn, Extension: "uuid-ossp", Database: "shop"},
 		{Action: ExtensionOff, Extension: "postgis", Database: "_a9"},
 		{Action: ExtensionLoad, Extension: "pg_stat_statements"},
+		{Action: ExtensionUpdate, Extension: "vector", Version: "1.0.0", Targets: []string{"shop"}},
+		{Action: ExtensionUpdate, Extension: "pg_trgm", Version: "1.6", Targets: []string{"shop", "_a9", "Shop"}},
+		{Action: ExtensionUpdate, Extension: "postgis", Version: "3.7.0rc1", Targets: many(MaxTargets)},
 	}
 	for _, r := range good {
 		r.ID, r.At = id, at
 		if err := r.Validate(); err != nil {
 			t.Errorf("%+v: %v", r, err)
+		}
+		// The job does not read a longer one.
+		if body, err := json.Marshal(r); err != nil || len(body) > MaxRequest {
+			t.Errorf("%s has %d bytes: %v", r.Action, len(body), err)
 		}
 	}
 	bad := []Request{
@@ -73,6 +92,26 @@ func TestValidate(t *testing.T) {
 		{Action: ExtensionLoad, Extension: "pg_stat_statements", Database: "shop"},
 		{Action: Restart, Service: ServiceRedis, Extension: "vector"},
 		{Action: Check, Database: "shop"},
+		{Action: Check, Targets: []string{}},
+		{Action: ExtensionUpdate, Extension: "vector", Version: "1.0.0"},
+		{Action: ExtensionUpdate, Extension: "vector", Version: "1.0.0", Targets: []string{}},
+		{Action: ExtensionUpdate, Extension: "vector", Version: "1.0.0", Targets: many(MaxTargets + 1)},
+		{Action: ExtensionUpdate, Extension: "vector", Version: "1.0.0", Targets: []string{"shop", "shop"}},
+		{Action: ExtensionUpdate, Extension: "vector", Version: "1.0.0", Targets: []string{"shop", ""}},
+		{Action: ExtensionUpdate, Extension: "vector", Version: "1.0.0", Targets: []string{"shop", "sh'op"}},
+		{Action: ExtensionUpdate, Extension: "vector", Version: "1.0.0", Database: "shop"},
+		{Action: ExtensionUpdate, Extension: "vector", Version: "1.0.0", Targets: []string{"shop"}, Database: "shop"},
+		{Action: ExtensionUpdate, Extension: "vector", Version: "1.0.0", Targets: []string{"shop"}, Databases: true},
+		{Action: ExtensionUpdate, Extension: "vector", Targets: []string{"shop"}},
+		{Action: ExtensionUpdate, Extension: "postgis_raster", Version: "3.7.1", Targets: []string{"shop"}},
+		{Action: ExtensionUpdate, Version: "1.0.0", Targets: []string{"shop"}},
+		// A step on the way of an update of PostGIS, and no version.
+		{Action: ExtensionUpdate, Extension: "postgis", Version: "ANY", Targets: []string{"shop"}},
+		{Action: ExtensionUpdate, Extension: "vector", Version: "1.0.0'; SELECT 1; --", Targets: []string{"shop"}},
+		{Action: ExtensionUpdate, Extension: "vector", Version: "1.0.0\n", Targets: []string{"shop"}},
+		{Action: ExtensionUpdate, Extension: "vector", Version: "1" + strings.Repeat(".0", 16), Targets: []string{"shop"}},
+		{Action: ExtensionOn, Extension: "vector", Database: "shop", Version: "1.0.0"},
+		{Action: ExtensionOn, Extension: "vector", Targets: []string{"shop"}},
 	}
 	for _, r := range bad {
 		r.ID, r.At = id, at

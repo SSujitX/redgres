@@ -58,7 +58,7 @@ function useClearOf(box: RefObject<HTMLDivElement | null>) {
  * of its own (its id is the key), because it keeps the height of its longest sentence.
  */
 export default function ExtensionRun({ run, silentSince, result, onNavigate, onSelectArticle, onOpenUpdates }: ExtensionRunProps) {
-  const inOneDatabase = run.action === "extension-on" || run.action === "extension-off";
+  const inOneDatabase = run.action === "extension-on" || run.action === "extension-off" || (run.action === "extension-update" && run.targets?.length === 1);
   const busy = isBusy(run);
   /** One sentence that another replaces in a moment. */
   const short = busy ? inOneDatabase : !run.failed;

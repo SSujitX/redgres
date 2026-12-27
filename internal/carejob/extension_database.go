@@ -35,12 +35,16 @@ var (
 // catalogue. Nothing in them reads a table or a view of the project or calls one
 // of its functions, and none has CASCADE. Names come in as variables of psql.
 const (
-	// databaseQuestion only reads. The owner of a database that vanished counts as an
-	// administrator, so that such a database is refused.
-	databaseQuestion = `SELECT json_build_object(
- 'database', (SELECT json_build_object('template', d.datistemplate, 'open', d.datallowconn AND d.datconnlimit <> -2, 'superuser', COALESCE(o.rolsuper, true))
+	// aboutTheDatabase is a part of the two questions to a project database. The owner
+	// of a database that vanished counts as an administrator, so that such a database is
+	// refused.
+	aboutTheDatabase = `'database', (SELECT json_build_object('template', d.datistemplate, 'open', d.datallowconn AND d.datconnlimit <> -2, 'superuser', COALESCE(o.rolsuper, true))
    FROM pg_database d LEFT JOIN pg_roles o ON o.oid = d.datdba
-   WHERE d.datname = current_database() AND d.datname = :'database'),
+   WHERE d.datname = current_database() AND d.datname = :'database')`
+
+	// databaseQuestion only reads.
+	databaseQuestion = `SELECT json_build_object(
+ ` + aboutTheDatabase + `,
  'offered', (SELECT json_build_object('trusted', v.trusted, 'relocatable', v.relocatable, 'schema', v.schema IS NOT NULL, 'requires', COALESCE(v.requires, '{}')::text[])
    FROM pg_available_extensions x JOIN pg_available_extension_versions v ON v.name = x.name AND v.version = x.default_version
    WHERE x.name = :'extension'),
@@ -89,19 +93,10 @@ COMMIT;
 	// this isolation level alone, and the owner of the database chooses the usual one.
 	//
 	// Whatever psql makes of an answer that is not yes ends without the extension.
-	turnOnInPlace = lockWait + `BEGIN ISOLATION LEVEL READ COMMITTED;
+	turnOnInPlace = lockWait + `\set place public
+BEGIN ISOLATION LEVEL READ COMMITTED;
 LOCK TABLE pg_catalog.pg_namespace, pg_catalog.pg_type, pg_catalog.pg_proc, pg_catalog.pg_operator IN SHARE ROW EXCLUSIVE MODE;
-SELECT NOT EXISTS (SELECT FROM pg_stat_activity a WHERE a.datname = current_database() AND a.pid <> pg_backend_pid() AND a.backend_xid IS NOT NULL)
- AND NOT EXISTS (SELECT FROM pg_prepared_xacts x WHERE x.database = current_database()) AS quiet \gset
-\if :quiet
-SELECT NOT EXISTS (SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace LEFT JOIN pg_roles r ON r.oid = p.proowner
-   WHERE n.nspname = 'public' AND r.rolsuper IS NOT TRUE)
- AND NOT EXISTS (SELECT FROM pg_operator o JOIN pg_namespace n ON n.oid = o.oprnamespace LEFT JOIN pg_roles r ON r.oid = o.oprowner
-   WHERE n.nspname = 'public' AND r.rolsuper IS NOT TRUE)
- AND NOT EXISTS (SELECT FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace LEFT JOIN pg_roles r ON r.oid = t.typowner
-   WHERE n.nspname = 'public' AND t.typtype IN ('d', 'r', 'm') AND r.rolsuper IS NOT TRUE) AS free \gset
-\if :free
-CREATE EXTENSION :"extension" WITH SCHEMA public;
+` + noWriters + noOwnCode + `CREATE EXTENSION :"extension" WITH SCHEMA public;
 COMMIT;
 \echo ` + madeInPlace + `
 \else
@@ -112,6 +107,24 @@ ROLLBACK;
 ROLLBACK;
 \echo ` + openWriters + `
 \endif
+`
+
+	// noWriters begins a block that runs only while no other transaction of this database
+	// has written something.
+	noWriters = `SELECT NOT EXISTS (SELECT FROM pg_stat_activity a WHERE a.datname = current_database() AND a.pid <> pg_backend_pid() AND a.backend_xid IS NOT NULL)
+ AND NOT EXISTS (SELECT FROM pg_prepared_xacts x WHERE x.database = current_database()) AS quiet \gset
+\if :quiet
+`
+
+	// noOwnCode begins a block that runs only when the schema :place holds nothing of the
+	// project that a script could call.
+	noOwnCode = `SELECT NOT EXISTS (SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace LEFT JOIN pg_roles r ON r.oid = p.proowner
+   WHERE n.nspname = :'place' AND r.rolsuper IS NOT TRUE)
+ AND NOT EXISTS (SELECT FROM pg_operator o JOIN pg_namespace n ON n.oid = o.oprnamespace LEFT JOIN pg_roles r ON r.oid = o.oprowner
+   WHERE n.nspname = :'place' AND r.rolsuper IS NOT TRUE)
+ AND NOT EXISTS (SELECT FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace LEFT JOIN pg_roles r ON r.oid = t.typowner
+   WHERE n.nspname = :'place' AND t.typtype IN ('d', 'r', 'm') AND r.rolsuper IS NOT TRUE) AS free \gset
+\if :free
 `
 	madeInPlace  = "made"
 	ownFunctions = "own_functions"
@@ -155,36 +168,63 @@ const listenFile = "redgres-listen.conf"
 // limitsFile has the numbers of connections that the installer or an update chose.
 const limitsFile = "redgres-limits.conf"
 
+// aDatabase is what PostgreSQL says about the database it was asked in. It is missing
+// when there is none of that name.
+type aDatabase struct {
+	Template  bool `json:"template"`
+	Open      bool `json:"open"`      // it takes connections
+	Superuser bool `json:"superuser"` // its owner is an administrator of PostgreSQL
+}
+
+// project fails when the database is not one of a project: there is none of that
+// name, it is a template, it takes no connections, or it belongs to an
+// administrator of PostgreSQL (point 7).
+func (d *aDatabase) project() error {
+	if d == nil || d.Template || !d.Open || d.Superuser {
+		return fail(servercare.FailedInvalid, errors.New("this is no database of a project"))
+	}
+	return nil
+}
+
+// anOffer is the version of an extension that PostgreSQL would turn on now. It is
+// missing when the files of the extension are not on this server.
+type anOffer struct {
+	Version     string   `json:"version"` // only an update asks for it
+	Trusted     bool     `json:"trusted"`
+	Relocatable bool     `json:"relocatable"`
+	Schema      bool     `json:"schema"` // its control file names the schema it has to be in
+	Requires    []string `json:"requires"`
+}
+
+// alone fails for an extension that needs another one or a schema of its own. None on
+// the list does. That would be one more thing made with all rights that nobody asked
+// for.
+func (o anOffer) alone() error {
+	if o.Schema || slices.ContainsFunc(o.Requires, func(other string) bool { return other != "plpgsql" }) {
+		return fail(servercare.FailedUnsupported, errors.New("the extension needs another extension or a schema of its own"))
+	}
+	return nil
+}
+
 // databaseFacts is what PostgreSQL says about one database and one extension.
 type databaseFacts struct {
-	// Database is missing when there is no database of that name.
-	Database *struct {
-		Template  bool `json:"template"`
-		Open      bool `json:"open"`      // it takes connections
-		Superuser bool `json:"superuser"` // its owner is an administrator of PostgreSQL
-	} `json:"database"`
-	// Offered is missing when the files of the extension are not on this server.
-	Offered *struct {
-		Trusted     bool     `json:"trusted"`
-		Relocatable bool     `json:"relocatable"`
-		Schema      bool     `json:"schema"` // its control file names the schema it has to be in
-		Requires    []string `json:"requires"`
-	} `json:"offered"`
-	On bool `json:"on"`
+	Database *aDatabase `json:"database"`
+	Offered  *anOffer   `json:"offered"`
+	On       bool       `json:"on"`
 	// Holds is a table, a view or a sequence of the project among the parts of the
 	// extension. Only its owner can have put it there, with ALTER EXTENSION ... ADD.
 	Holds  bool   `json:"holds"`
 	Loaded string `json:"loaded"` // shared_preload_libraries of the running PostgreSQL
 }
 
-// way is how an extension is made (ADR-028, point 8).
+// way is how an extension is made or updated (ADR-028, point 8).
 type way int
 
 const (
-	already   way = iota // it is on, and nothing is done
-	asTrusted            // in public directly
-	byMoving             // in a schema of its own, then moved to public
-	inPlace              // in public, while the project has no function there
+	already   way = iota // it is as it should be, and nothing is done
+	asTrusted            // where it stands, directly
+	byMoving             // in a schema of its own, then moved to where it belongs
+	inPlace              // where it stands, while the project has no function there
 )
 
 // answerOf reads what PostgreSQL answered to a question of this package.
@@ -211,20 +251,10 @@ func splitLibraries(setting string) []string {
 	return list
 }
 
-// project fails when the database is not one of a project: there is none of that
-// name, it is a template, it takes no connections, or it belongs to an
-// administrator of PostgreSQL (point 7).
-func (f databaseFacts) project() error {
-	if d := f.Database; d == nil || d.Template || !d.Open || d.Superuser {
-		return fail(servercare.FailedInvalid, errors.New("this is no database of a project"))
-	}
-	return nil
-}
-
 // on says how the extension is turned on, or why it is not. PostgreSQL itself
 // said whether it is trusted and whether it can be moved; the list never does.
 func (f databaseFacts) on(entry pgextensions.Extension) (way, error) {
-	if err := f.project(); err != nil {
+	if err := f.Database.project(); err != nil {
 		return already, err
 	}
 	offer := f.Offered
@@ -235,10 +265,11 @@ func (f databaseFacts) on(entry pgextensions.Extension) (way, error) {
 		return already, nil
 	case entry.Preload != "" && !slices.Contains(splitLibraries(f.Loaded), entry.Preload):
 		return already, fail(servercare.FailedNotLoaded, errors.New("PostgreSQL has not loaded the library of the extension at its start"))
-	case offer.Schema, slices.ContainsFunc(offer.Requires, func(other string) bool { return other != "plpgsql" }):
-		// None on the list does. A schema of its own, or an extension it brings along,
-		// would be one more thing made with all rights that nobody asked for.
-		return already, fail(servercare.FailedUnsupported, errors.New("the extension needs another extension or a schema of its own"))
+	}
+	if err := offer.alone(); err != nil {
+		return already, err
+	}
+	switch {
 	case offer.Trusted:
 		return asTrusted, nil
 	case offer.Relocatable:
@@ -247,36 +278,38 @@ func (f databaseFacts) on(entry pgextensions.Extension) (way, error) {
 	return inPlace, nil
 }
 
-// aboutDatabase asks one database about itself and about one extension, in one
-// question that only reads. It refuses the databases that are never a project's
-// before anything connects to them.
+// aboutDatabase asks the database of the request about itself and about one
+// extension.
 func (j *Job) aboutDatabase(ctx context.Context, pg cluster, entry pgextensions.Extension) (databaseFacts, error) {
 	var facts databaseFacts
-	database := j.run.Database
+	err := j.askDatabase(ctx, pg, entry, j.run.Database, databaseQuestion, &facts)
+	return facts, err
+}
+
+// askDatabase asks one database one question of this package, which only reads. It
+// refuses the databases that are never a project's before anything connects to them.
+func (j *Job) askDatabase(ctx context.Context, pg cluster, entry pgextensions.Extension, database, question string, facts any) error {
 	if j.pg == nil {
-		return facts, noPostgresHost()
+		return noPostgresHost()
 	}
 	// The console checked the names. The job does not take its word for it.
 	if !servercare.DatabaseName.MatchString(database) || slices.Contains(notProjects, database) || !pgextensions.Name.MatchString(entry.Name) {
-		return facts, fail(servercare.FailedInvalid, errors.New("this is no database of a project"))
+		return fail(servercare.FailedInvalid, errors.New("this is no database of a project"))
 	}
 	j.step(servercare.StepDatabase)
-	out, err := j.psql(ctx, pg, database, askTime, databaseQuestion, "database="+database, "extension="+entry.Name)
+	out, err := j.psql(ctx, pg, database, askTime, question, "database="+database, "extension="+entry.Name)
 	switch {
 	case errors.Is(err, errNoAnswer) && j.ready(ctx, pg):
 		// psql does not say why it could not connect, and what PostgreSQL says to that is
 		// in the language of the server. But PostgreSQL answers, so it is this database: it
 		// was deleted meanwhile, or it lets nobody in.
-		return facts, fail(servercare.FailedInvalid, errors.New("there is no such database, or it takes no connections"))
+		return fail(servercare.FailedInvalid, errors.New("there is no such database, or it takes no connections"))
 	case errors.Is(err, errSlow):
-		return facts, fail(servercare.FailedPostgres, err)
+		return fail(servercare.FailedPostgres, err)
 	case err != nil:
-		return facts, whyNot(err)
+		return whyNot(err)
 	}
-	if err := answerOf(out, &facts); err != nil {
-		return facts, fail(servercare.FailedInternal, err)
-	}
-	return facts, nil
+	return fail(servercare.FailedInternal, answerOf(out, facts))
 }
 
 // scratchSchema is a name that nobody can have made beforehand.
@@ -323,7 +356,7 @@ func (j *Job) extensionOn(ctx context.Context, pg cluster, entry pgextensions.Ex
 	case inPlace:
 		fmt.Fprintf(j.out, "Turning %s on in the database %s. It can only be made in the schema public itself, and that is done only while the project has no function or operator of its own there.\n", name, database)
 		var out string
-		if out, err = j.inPlace(ctx, pg, database, name); err == nil {
+		if out, err = j.inPlace(ctx, pg, database, turnOnInPlace, "extension="+name); err == nil {
 			switch out {
 			case madeInPlace:
 			case ownFunctions:
@@ -344,12 +377,12 @@ func (j *Job) extensionOn(ctx context.Context, pg cluster, entry pgextensions.Ex
 	return nil
 }
 
-// inPlace makes an extension that cannot be moved, and says what psql said. While
-// other transactions of the database write, it tries again: each try holds its
-// locks only for a moment, so that nobody waits for that.
-func (j *Job) inPlace(ctx context.Context, pg cluster, database, name string) (string, error) {
+// inPlace runs the script that makes or updates an extension where it stands, and
+// says what psql said. While other transactions of the database write, it tries
+// again: each try holds its locks only for a moment, so that nobody waits for that.
+func (j *Job) inPlace(ctx context.Context, pg cluster, database, script string, vars ...string) (string, error) {
 	for try := 1; ; try++ {
-		out, err := j.psql(ctx, pg, database, changeTime, turnOnInPlace, "extension="+name)
+		out, err := j.psql(ctx, pg, database, changeTime, script, vars...)
 		out = strings.TrimSpace(out)
 		if err != nil || out != openWriters || try == inPlaceTries {
 			return out, err
@@ -368,7 +401,7 @@ func (j *Job) inPlace(ctx context.Context, pg cluster, database, name string) (s
 func (j *Job) extensionOff(ctx context.Context, pg cluster, entry pgextensions.Extension) error {
 	facts, err := j.aboutDatabase(ctx, pg, entry)
 	if err == nil {
-		err = facts.project()
+		err = facts.Database.project()
 	}
 	if err != nil {
 		return err

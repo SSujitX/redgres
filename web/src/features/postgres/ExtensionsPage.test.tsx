@@ -5,6 +5,7 @@ import {
   foreignExtensions,
   helperlessExtensions,
   installed,
+  lateExtensions,
   loadedExtensions,
   onIn,
   outdatedExtensions,
@@ -89,7 +90,9 @@ const section = (name: string | RegExp) => screen.getByRole("region", { name });
 /** The row of one extension, by the name people know. */
 const row = (name: string | RegExp) => screen.getByRole("heading", { level: 3, name }).closest("li")!;
 /** How it stands on this server, as its row says it. */
-const state = (name: string | RegExp) => row(name).querySelector(".ext-state")!;
+const state = (name: string | RegExp) => row(name).querySelector<HTMLElement>(".ext-state")!;
+/** Which of its databases have an older version, and the button for them. */
+const late = (name: string | RegExp) => row(name).querySelector<HTMLElement>(".ext-late");
 const topStatus = () => screen.getAllByRole("status")[0];
 /** The list of the server with other words about some extensions. */
 const usedWith = (rows: Parameters<typeof extensionsAnswer>[0], top?: Parameters<typeof extensionsAnswer>[1]) =>
@@ -133,11 +136,11 @@ it("counts what is on, and says of every extension in one line how it stands", a
   ]);
 
   expect(row(/^pgvector/)).toHaveTextContent("Stores vectors and finds the nearest ones. For search by meaning, with embeddings from an AI model.");
-  expect(state(/^pgvector/)).toHaveTextContent(/^On in shop\.$/);
-  expect(state("pg_trgm")).toHaveTextContent(/^On in blog and shop\.$/);
-  expect(state("fuzzystrmatch")).toHaveTextContent(/^Off in every database\.$/);
-  expect(state(/^PostGIS/)).toHaveTextContent(/^Not installed\. 38 packages, 54\.2\sMB to download\.$/);
-  expect(state(/^HypoPG/)).toHaveTextContent(/^Not installed\. 1 package, 61\sKB to download\.$/);
+  expect(state(/^pgvector/)).toHaveTextContent(/^On in shop\. Version 0\.8\.1, the newest for PostgreSQL 18\.$/);
+  expect(state("pg_trgm")).toHaveTextContent(/^On in blog and shop\. Version 1\.6, the newest for PostgreSQL 18\.$/);
+  expect(state("fuzzystrmatch")).toHaveTextContent(/^Off in every database\. Version 1\.2, the newest for PostgreSQL 18\.$/);
+  expect(state(/^PostGIS/)).toHaveTextContent(/^Not installed\. Version 3\.6\.1 for PostgreSQL 18: 38 packages, 54\.2\sMB to download\.$/);
+  expect(state(/^HypoPG/)).toHaveTextContent(/^Not installed\. Version 1\.4\.2 for PostgreSQL 18: 1 package, 61\sKB to download\.$/);
   expect(state("pg_stat_statements")).toHaveTextContent(/^PostgreSQL has to load it when it starts\. That takes one restart\.$/);
   expect(state("pg_stat_statements")).toHaveClass("care-needed");
 
@@ -166,8 +169,8 @@ it("says so when none is on, and names the many databases of one in part", async
   list = extensionsAnswer({ pg_trgm: onIn(...six), citext: onIn(...six.slice(0, 4)) }, { databases: six });
   await open();
   expect(topStatus()).toHaveTextContent("2 extensions are on in your databases.");
-  expect(state("pg_trgm")).toHaveTextContent(/^On in accounting, analytics, bookings and 3 more\.$/);
-  expect(state("citext")).toHaveTextContent(/^On in accounting, analytics, bookings and mailing\.$/);
+  expect(state("pg_trgm")).toHaveTextContent(/^On in accounting, analytics, bookings and 3 more\. Version 1\.6, the newest for PostgreSQL 18\.$/);
+  expect(state("citext")).toHaveTextContent(/^On in accounting, analytics, bookings and mailing\. Version 1\.8, the newest for PostgreSQL 18\.$/);
 });
 
 it("installs what the owner agreed to, counts the packages, and offers the databases afterwards", async () => {
@@ -243,7 +246,7 @@ it("installs what the owner agreed to, counts the packages, and offers the datab
   // The page asked for the list again by itself, which keeps no session alive.
   expect(listed).toEqual(["extensions", "extensions?live=1"]);
   expect(onServicesChanged).toHaveBeenCalledTimes(1);
-  expect(state(/^PostGIS/)).toHaveTextContent(/^Off in every database\.$/);
+  expect(state(/^PostGIS/)).toHaveTextContent(/^Off in every database\. Version 3\.6\.1, the newest for PostgreSQL 18\.$/);
   expect(button("Databases of PostGIS")).not.toHaveAttribute("aria-disabled");
   expect(button("Look again")).not.toHaveAttribute("aria-disabled");
   expect(asked[0]).toBe("care");
@@ -301,7 +304,7 @@ it("opens the databases in the row, and turns an extension on and off there", as
   expect(section("Last action")).toHaveTextContent(/^pgvector is on in blog\.$/);
   expect(row(/^pgvector/)).toContainElement(section("Last action"));
   expect(button("Turn off pgvector in blog")).toHaveFocus();
-  expect(state(/^pgvector/)).toHaveTextContent(/^On in blog and shop\.$/);
+  expect(state(/^pgvector/)).toHaveTextContent(/^On in blog and shop\. Version 0\.8\.1, the newest for PostgreSQL 18\.$/);
   // The list of the row is still open, and shows the new answer.
   expect(within(screen.getByRole("list", { name: "Databases of pgvector" })).getAllByRole("listitem")[0]).toHaveTextContent("blogon, version 0.8.1Turn off");
 
@@ -378,7 +381,7 @@ it("restarts PostgreSQL to load a library only after the owner has read what goe
   expect(button("Databases of pg_stat_statements")).toHaveFocus();
   expect(screen.getByRole("list", { name: "Databases of pg_stat_statements" })).toBeInTheDocument();
   expect(window.scrollTo).not.toHaveBeenCalled();
-  expect(state("pg_stat_statements")).toHaveTextContent(/^Off in every database\.$/);
+  expect(state("pg_stat_statements")).toHaveTextContent(/^Off in every database\. Version 1\.12, the newest for PostgreSQL 18\.$/);
   expect(state("pg_stat_statements")).not.toHaveClass("care-needed");
   expect(button("Databases of pg_stat_statements")).toBeInTheDocument();
   expect(onServicesChanged).toHaveBeenCalledTimes(1);
@@ -417,8 +420,8 @@ it("says which databases could not be asked, and offers nothing for them", async
   );
   await open();
   expect(topStatus()).toHaveTextContent("1 extension is on in the databases that answered.");
-  expect(state("pg_trgm")).toHaveTextContent(/^On in shop\. 2 databases could not be asked\.$/);
-  expect(state("citext")).toHaveTextContent(/^Off in every database that answered\. 2 could not be asked\.$/);
+  expect(state("pg_trgm")).toHaveTextContent(/^On in shop\. 2 databases could not be asked\. Version 1\.6, the newest for PostgreSQL 18\.$/);
+  expect(state("citext")).toHaveTextContent(/^Off in every database that answered\. 2 could not be asked\. Version 1\.8, the newest for PostgreSQL 18\.$/);
   press("Databases of pg_trgm");
   const items = within(screen.getByRole("list", { name: "Databases of pg_trgm" })).getAllByRole("listitem");
   expect(items.map((item) => item.textContent)).toEqual([
@@ -432,24 +435,164 @@ it("says which databases could not be asked, and offers nothing for them", async
   expect(onSelectArticle).toHaveBeenCalledWith("postgres-extensions", articlePlace("byHand"));
 });
 
-it("shows the version in each database, and says where a newer one is installed", async () => {
+it("says in the line of each whether it is the newest for this PostgreSQL, or what waits", async () => {
+  list = extensionsAnswer({
+    vector: { ...installed(["shop"]), update: { version: "1.0.0-1.pgdg24.04+1", held: false } },
+    postgis: { ...installed(), update: { version: "", held: true } },
+    // Only the package was built anew. The extension in it is the same.
+    h3: { ...installed(["shop"]), update: { version: "4.2.3-2.pgdg24.04+1", held: false } },
+  });
+  const first = await open();
+  expect(state(/^pgvector/)).toHaveTextContent(/^On in shop\. Version 0\.8\.1\. Version 1\.0\.0 waits in the updates of this server\. Open updates$/);
+  fireEvent.click(within(state(/^pgvector/)).getByRole("button", { name: "Open updates" }));
+  expect(onNavigate).toHaveBeenCalledExactlyOnceWith("updates");
+  expect(state(/^PostGIS/)).toHaveTextContent(/^Off in every database\. Version 3\.6\.1\. A newer one is held back on this server\.$/);
+  expect(state(/^H3/)).toHaveTextContent(/^On in shop\. Version 4\.2\.3, the newest for PostgreSQL 18\.$/);
+  first.unmount();
+
+  // Nobody asked the package sources yet, so nothing is claimed about them.
+  list = extensionsAnswer({ vector: installed(["shop"]) }, { looked_at: null });
+  await open();
+  expect(state(/^pgvector/)).toHaveTextContent(/^On in shop\. Version 0\.8\.1, made for PostgreSQL 18\.$/);
+  expect(state("pg_trgm")).toHaveTextContent(/^Off in every database\. Version 1\.6, the newest for PostgreSQL 18\.$/);
+});
+
+it("updates an extension in the one database that has an older version", async () => {
   list = outdatedExtensions;
   await open();
-  expect(state(/^pgvector/)).toHaveTextContent(/^On in blog and shop\.$/);
+  expect(state(/^pgvector/)).toHaveTextContent(/^On in blog and shop\. Version 0\.8\.1, the newest for PostgreSQL 18\.$/);
+  // It stands in the row, so that nobody has to open the list to learn of it.
+  expect(late(/^pgvector/)).toHaveTextContent(/^blog still has version 0\.8\.0\.Update to 0\.8\.1$/);
+  press("Update to 0.8.1: pgvector in blog");
+  const dialog = screen.getByRole("dialog", { name: "Update pgvector in blog to 0.8.1?" });
+  expect(dialog).toHaveTextContent(
+    "Gives the database blog version 0.8.1 instead of 0.8.0. Your data stays. If something is in the way, nothing changes.",
+  );
+  expect(dialog).toHaveTextContent("Your tables can hold values of its types, so make sure there is a backup from the last day.");
+  expect(dialog).toHaveTextContent("Restart your application afterwards, because connections that stay open can go on with the old version.");
+  await agree("Update");
+  expect(sent).toEqual([
+    { action: "extension-update", csrf: "csrf", body: { extension: "vector", version: "0.8.1", targets: ["blog"], owner_password: secret } },
+  ]);
+  nothingKept();
+  expect(row(/^pgvector/)).toContainElement(section("What the server does now"));
+  expect(section("What the server does now")).toHaveTextContent("Updating pgvector in blog");
+  expect(button("Update to 0.8.1: pgvector in blog")).toHaveFocus();
+  expect(button("Update to 0.8.1: pgvector in blog")).toHaveAttribute("aria-disabled", "true");
+
+  care.run = careRun({ action: "extension-update", extension: "vector", version: "0.8.1", targets: ["blog"], done: 1, total: 1 });
+  list = usedWith({ vector: installed(["blog", "shop"]) });
+  await settle(2000);
+  await settle();
+  expect(section("Last action")).toHaveTextContent(/^pgvector has version 0\.8\.1 in blog now\.$/);
+  expect(late(/^pgvector/)).toBeNull();
+  // The button is gone, and the one of its row has the focus.
+  expect(button("Databases of pgvector")).toHaveFocus();
+});
+
+it("has the same button beside the database in the open list, and only there", async () => {
+  list = outdatedExtensions;
+  await open();
   press("Databases of pgvector");
-  const [blog, shop] = within(screen.getByRole("list", { name: "Databases of pgvector" })).getAllByRole("listitem");
-  expect(blog.querySelector(".ext-on")).toHaveTextContent(/^on, version 0\.8\.0$/);
-  expect(blog.querySelector(".ext-newer")).toHaveTextContent(/^The server has 0\.8\.1\. How to bring it up to date$/);
-  expect(shop).toHaveTextContent(/^shopon, version 0\.8\.1Turn off$/);
-  fireEvent.click(within(blog).getByRole("button", { name: "How to bring it up to date" }));
-  expect(onSelectArticle).toHaveBeenCalledWith("postgres-extensions", articlePlace("update"));
+  expect(late(/^pgvector/)).toBeNull();
+  const items = () => within(screen.getByRole("list", { name: "Databases of pgvector" })).getAllByRole("listitem");
+  expect(items().map((item) => item.textContent)).toEqual(["blogon, version 0.8.0Update to 0.8.1Turn off", "shopon, version 0.8.1Turn off"]);
+  press("Update to 0.8.1: pgvector in blog");
+  await agree("Update");
+  expect(sent[0].body).toMatchObject({ targets: ["blog"] });
+  care.run = careRun({ action: "extension-update", extension: "vector", version: "0.8.1", targets: ["blog"], failed: "still_used" });
+  await settle(2000);
+  await settle();
+  const last = section("Last action");
+  expect(within(last).getByRole("alert")).toHaveTextContent("Updating pgvector in blog did not work");
+  expect(last).toHaveTextContent("A view or a function in the database blog uses a part of pgvector that the update replaces, so nothing was changed.");
+  expect(button("Update to 0.8.1: pgvector in blog")).toHaveFocus();
+
+  await act(async () => press("Update to 0.8.1: pgvector in blog"));
+  await agree("Update");
+  care.run = careRun({ action: "extension-update", extension: "vector", version: "0.8.1", targets: ["blog"] });
+  list = usedWith({ vector: installed(["blog", "shop"]) });
+  await settle(2000);
+  await settle();
+  expect(items()[0]).toHaveTextContent(/^blogon, version 0\.8\.1Turn off$/);
+  expect(button("Turn off pgvector in blog")).toHaveFocus();
+});
+
+it("updates an extension in all databases that have an older version, and says which keep it", async () => {
+  list = lateExtensions;
+  await open();
+  expect(late(/^pgvector/)).toHaveTextContent(/^3 databases still have an older version\.Update in all databases$/);
+  press("Update in all databases: pgvector to 1.0.0");
+  const dialog = screen.getByRole("dialog", { name: "Update pgvector in 3 databases to 1.0.0?" });
+  expect(dialog).toHaveTextContent(
+    "Gives blog, crm and shop version 1.0.0, one after the other. Your data stays. A database where something is in the way keeps the version it has.",
+  );
+  await agree("Update");
+  expect(sent[0]).toMatchObject({ action: "extension-update", body: { extension: "vector", version: "1.0.0", targets: ["blog", "crm", "shop"] } });
+  care.run = running({ action: "extension-update", extension: "vector", version: "1.0.0", targets: ["blog", "crm", "shop"], step: "database", done: 1, total: 3 });
+  await settle(2000);
+  const now = section("What the server does now");
+  expect(now).toHaveTextContent("Updating pgvector in 3 databases");
+  expect(within(now).getByRole("progressbar", { name: "Databases" })).toHaveAttribute("aria-valuetext", "Done with 1 of 3");
+
+  care.run = careRun({
+    action: "extension-update",
+    extension: "vector",
+    version: "1.0.0",
+    targets: ["blog", "crm", "shop"],
+    refused: [{ database: "crm", failed: "database_busy" }],
+    failed: "some_databases",
+    done: 3,
+    total: 3,
+  });
+  list = extensionsAnswer({
+    vector: { ...installed(["blog", { name: "crm", version: "0.8.1" }, "shop"].map((one) => (typeof one === "string" ? { name: one, version: "1.0.0" } : one))), version: "1.0.0" },
+  }, { databases: ["blog", "crm", "shop", "wiki"] });
+  await settle(2000);
+  await settle();
+  const last = section("Last action");
+  expect(within(last).getByRole("alert")).toHaveTextContent("Updating pgvector in 3 databases worked only in part");
+  expect(last).toHaveTextContent("2 of 3 databases have version 1.0.0 now. The others keep the version they had, and work as before.");
+  expect(within(last).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["crm: something else was at work in it."]);
+  expect(late(/^pgvector/)).toHaveTextContent(/^crm still has version 0\.8\.1\.Update to 1\.0\.0$/);
+});
+
+it("names what of PostGIS keeps its version, and leads from the window to the backups and to the documentation", async () => {
+  list = lateExtensions;
+  await open();
+  press("Update to 3.7.1: PostGIS in crm");
+  const dialog = screen.getByRole("dialog", { name: "Update PostGIS in crm to 3.7.1?" });
+  expect(dialog).toHaveTextContent("postgis_raster keeps its version, because it was added by hand.");
+  fireEvent.click(within(dialog).getByRole("button", { name: "How to update by hand" }));
+  expect(onSelectArticle).toHaveBeenLastCalledWith("postgres-extensions", articlePlace("update"));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Open backups" }));
+  expect(onNavigate).toHaveBeenLastCalledWith("backups");
+});
+
+it("offers no update where it cannot be done, and none that leads back", async () => {
+  // Without the helper the page only shows.
+  list = { ...outdatedExtensions, available: false, reason: "job_missing" };
+  const first = await open();
+  expect(late(/^pgvector/)).toHaveTextContent(/^blog still has version 0\.8\.0\. How to update by hand$/);
+  fireEvent.click(within(late(/^pgvector/)!).getByRole("button", { name: "How to update by hand" }));
+  expect(onSelectArticle).toHaveBeenLastCalledWith("postgres-extensions", articlePlace("update"));
+  first.unmount();
+
+  // The database came from a server with a newer package.
+  list = extensionsAnswer({ vector: installed([{ name: "blog", version: "1.0.0" }]) });
+  await open();
+  expect(late(/^pgvector/)).toBeNull();
+  press("Databases of pgvector");
+  expect(within(screen.getByRole("list", { name: "Databases of pgvector" })).getAllByRole("listitem")[0]).toHaveTextContent(
+    /^blogon, version 1\.0\.0The server has an older one, 0\.8\.1\.Turn off$/,
+  );
 });
 
 it("leads to a new database where there is none yet", async () => {
   list = extensionsAnswer({}, { databases: [] });
   await open();
   expect(topStatus()).toHaveTextContent("No extension is on yet.");
-  expect(state("pg_trgm")).toHaveTextContent(/^There is no project database yet\.$/);
+  expect(state("pg_trgm")).toHaveTextContent(/^There is no project database yet\. Version 1\.6, the newest for PostgreSQL 18\.$/);
   press("Databases of pg_trgm");
   expect(row("pg_trgm")).toHaveTextContent("Create one first. Then pg_trgm can be turned on in it.");
   expect(screen.queryByRole("button", { name: /Turn on/ })).toBeNull();
@@ -484,7 +627,7 @@ it("only shows where PostgreSQL was not set up by the installer", async () => {
   await open();
   expect(topStatus()).toHaveTextContent(/^This PostgreSQL was not set up by the Redgres installer, so extensions are added by hand\. How to do that$/);
   expect(screen.getAllByRole("heading", { level: 3 })).toHaveLength(27);
-  expect(state("pg_trgm")).toHaveTextContent(/^On in shop\.$/);
+  expect(state("pg_trgm")).toHaveTextContent(/^On in shop\. Version 1\.6, the newest for this PostgreSQL\.$/);
   expect(state(/^pgvector/)).toHaveTextContent(/^Not installed\.$/);
   expect(state("pg_stat_statements")).toHaveTextContent(/^PostgreSQL has to load it when it starts\.$/);
   expect(screen.getAllByRole("button").map((item) => item.textContent)).toEqual(["How to do that"]);
@@ -518,7 +661,7 @@ it("keeps the list when PostgreSQL does not answer, and says what is not known",
   expect(state("pg_stat_statements")).toHaveTextContent(/^PostgreSQL did not answer\.$/);
   expect(screen.queryByRole("button", { name: /^Databases/ })).toBeNull();
   // What is on the disk is known all the same.
-  expect(state(/^PostGIS/)).toHaveTextContent(/^Not installed\. 38 packages/);
+  expect(state(/^PostGIS/)).toHaveTextContent(/^Not installed\. Version 3\.6\.1 for PostgreSQL 18: 38 packages/);
   expect(button("Install PostGIS")).toBeInTheDocument();
 
   list = usedExtensions;
@@ -526,7 +669,7 @@ it("keeps the list when PostgreSQL does not answer, and says what is not known",
   expect(screen.queryByRole("alert")).toBeNull();
   await settle();
   expect(listed).toEqual(["extensions", "extensions"]);
-  expect(state(/^pgvector/)).toHaveTextContent(/^On in shop\.$/);
+  expect(state(/^pgvector/)).toHaveTextContent(/^On in shop\. Version 0\.8\.1, the newest for PostgreSQL 18\.$/);
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
@@ -577,7 +720,7 @@ it("says why there is no list, with one way to try again", async () => {
   press("Try again");
   await settle();
   expect(screen.queryByRole("alert")).toBeNull();
-  expect(state(/^pgvector/)).toHaveTextContent(/^On in shop\.$/);
+  expect(state(/^pgvector/)).toHaveTextContent(/^On in shop\. Version 0\.8\.1, the newest for PostgreSQL 18\.$/);
   expect(listed).toEqual(["extensions", "extensions", "extensions"]);
 });
 
@@ -595,13 +738,13 @@ it("asks again when the owner comes back, and keeps what it knows when that gets
   await settle();
   expect(screen.getAllByRole("alert")).toHaveLength(1);
   expect(screen.getByRole("alert")).toHaveTextContent("Redgres did not answer, so this list may be out of date.");
-  expect(state("pg_trgm")).toHaveTextContent(/^On in shop\.$/);
+  expect(state("pg_trgm")).toHaveTextContent(/^On in shop\. Version 1\.6, the newest for PostgreSQL 18\.$/);
   expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(1);
   away = false;
   await settle(2000);
   await settle();
   expect(screen.queryByRole("alert")).toBeNull();
-  expect(state("pg_trgm")).toHaveTextContent(/^On in shop\.$/);
+  expect(state("pg_trgm")).toHaveTextContent(/^On in shop\. Version 1\.6, the newest for PostgreSQL 18\.$/);
 });
 
 it("keeps asking a server that does not answer, and reads the list when it is back", async () => {
@@ -613,7 +756,7 @@ it("keeps asking a server that does not answer, and reads the list when it is ba
   await settle(2000);
   await settle();
   expect(screen.queryByRole("alert")).toBeNull();
-  expect(state(/^pgvector/)).toHaveTextContent(/^On in shop\.$/);
+  expect(state(/^pgvector/)).toHaveTextContent(/^On in shop\. Version 0\.8\.1, the newest for PostgreSQL 18\.$/);
   expect(button("Look again")).not.toHaveAttribute("aria-disabled");
 });
 

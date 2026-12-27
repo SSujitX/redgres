@@ -94,7 +94,7 @@ export async function fetchStatsHistory(signal?: AbortSignal): Promise<{ every: 
 /* ------------------------------------------------- Updates and clean-up */
 
 /** The four about extensions of PostgreSQL each name one of the fixed list (ADR-028). */
-export type ExtensionAction = "extension-install" | "extension-on" | "extension-off" | "extension-load";
+export type ExtensionAction = "extension-install" | "extension-on" | "extension-off" | "extension-load" | "extension-update";
 export type CareAction = "check" | "update" | "clean" | "restart" | "reboot" | "upgrade" | ExtensionAction;
 export type CareScope = "security" | "all";
 export type CarePart = "downloads" | "packages" | "images" | "crashes" | "memory";
@@ -191,9 +191,13 @@ export type CareRun = {
   extension?: string;
   /** The project database in which it is turned on or off. */
   database?: string;
+  /** The project databases that are to get `version` of it. */
+  targets?: string[] | null;
+  /** Those of them that keep the version they had, and why. */
+  refused?: { database: string; failed: string }[] | null;
   /**
    * The work of an installation in parts: every package counts once when it is downloaded and once more when it
-   * is installed. `total` is 0 until the server knows it.
+   * is installed. Of an update of an extension the databases count. `total` is 0 until the server knows it.
    */
   done?: number;
   total?: number;
@@ -278,7 +282,9 @@ export type CareRequest =
   // `plan` is the installation that the owner saw. The server installs exactly that, or refuses.
   | { action: "extension-install"; extension: string; plan: string }
   | { action: "extension-on" | "extension-off"; extension: string; database: string }
-  | { action: "extension-load"; extension: string };
+  | { action: "extension-load"; extension: string }
+  // `version` is the one that the page showed. The server gives the databases exactly that, or refuses.
+  | { action: "extension-update"; extension: string; version: string; targets: string[] };
 
 export async function startCare({ action, ...what }: CareRequest, ownerPassword: string, csrf: string) {
   return apiRequest<{ id?: string } & ApiErrorBody>(`/api/v1/server/care/${action}`, {

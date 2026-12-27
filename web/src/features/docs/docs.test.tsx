@@ -429,6 +429,11 @@ describe("the article on extensions", () => {
       "The database has functions or types of its own in the schema public",
       "shared_preload_libraries was set by hand on this server",
       "This PostgreSQL was not set up by the Redgres installer",
+      // The words with which the page names why a database keeps the version it had.
+      "A view or a function uses a part that the update replaces",
+      "PostgreSQL could run functions of the project with full rights",
+      "No way leads from its version to the new one",
+      "PostgreSQL has to restart first",
     ]);
   });
 

@@ -307,17 +307,20 @@ It answers who can reach each database, and which project users can do more than
 It answers what can be added to PostgreSQL, what is there already, and in which project databases each extension is on. Path `/postgres/extensions`, [ADR-028](decisions/ADR-028-extensions-of-postgresql-from-the-console.md).
 
 - The sentence below the title says how many are on in the project databases, and how long ago Redgres looked for packages. **Look again** needs no password. When nobody has looked yet, the button says **Look now** and is the main one of the page, because nothing can be installed before that.
-- The list is fixed, in groups by what the extensions are for. Each row has its name, its name in SQL where that is another one, one sentence on what it is for, one sentence on how it stands here, and at most one button:
+- The list is fixed, in groups by what the extensions are for. Each row has its name, its name in SQL where that is another one, one sentence on what it is for, one sentence on how it stands here, and at most one button. A second one is there only for databases that have an older version.
 
 | How it stands | What the row offers |
 |---|---|
-| Not installed. The row says how many packages it takes and how large they are | **Install** |
-| Installed, or part of PostgreSQL. The row says where it is on | **Databases** opens the list of the project databases below the row |
+| Not installed. The row says which version comes, for which PostgreSQL, how many packages it takes and how large they are | **Install** |
+| Installed, or part of PostgreSQL. The row says where it is on and names the version | **Databases** opens the list of the project databases below the row |
+| Databases have an older version than the one that is installed. The row says which one, or how many | **Update to** the new version, or **Update in all databases** |
 | PostgreSQL has to load it at its start | **Restart PostgreSQL**, with a box to check that open connections break |
 | Installing it would also change packages that are here, mostly PostgreSQL itself | **Open updates** |
 | The package sources of this server do not offer it, or `shared_preload_libraries` was set by hand | A link to the passage of the documentation that helps |
 
-- In the list of databases each line says whether it is on, with its version, and has **Turn on** or **Turn off**. When PostgreSQL has a newer version than the database, the line says so and links to how to bring it up to date. The page does not do that itself.
+- **The version stands in the same sentence as the databases**, and answers whether it is the newest and fits: "Version 1.0.0, the newest for PostgreSQL 19." That is said only after a look at the package sources, and always of what comes with PostgreSQL. Before one it says "made for PostgreSQL 19". A newer package that waits is named, with the way to the updates, and so is that one is held back.
+- In the list of databases each line says whether it is on, with its version, and has **Turn on** or **Turn off**. A database with an older version than the one that is installed also has **Update to** the new one. When the list is open, a single one has its button only there. One with a newer version gets words and no button, because nothing leads back.
+- The window of an update says from which version to which, that the data stays, and that nothing changes when something is in the way. It recommends a backup from the last day for extensions with kinds of values of their own, with the way there, and to restart the application afterwards for those that are packages of their own. Several databases are counted while it runs. When it worked in some of them, the panel says in how many, and names the others by reason.
 - Every action asks in a dialog that says what happens, and takes the Redgres password. While one runs, the other buttons wait.
 - **What was started here is told in the row it was started in**, between its head and its databases. The page does not scroll, only what is below the panel makes room, and the focus goes back to the button that was pressed, or to the one that took its place.
   - An installation and a restart show the step, the time, and the output on demand. Turning on or off takes one line.

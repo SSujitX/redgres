@@ -2,7 +2,7 @@
 
 Status: Accepted
 Date: 2026-12-24, points 3, 5 and 9 changed on 2026-12-26 for the patch of Redis
-Changed by: [ADR-028](ADR-028-extensions-of-postgresql-from-the-console.md) (point 3: four more actions, for the extensions of PostgreSQL)
+Changed by: [ADR-028](ADR-028-extensions-of-postgresql-from-the-console.md) (point 3: five more actions, for the extensions of PostgreSQL)
 
 ## Context
 
