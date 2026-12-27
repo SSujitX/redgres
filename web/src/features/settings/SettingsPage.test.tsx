@@ -19,6 +19,7 @@ const answers: Record<string, unknown> = {
     logs: { limit_mb: 1024, choices_mb: [512, 1024], used: null },
     audit: { keep_days: 365, choices_days: [90, 365], max_events: 100000, events: 0, oldest_at: null },
   },
+  "/api/v1/alerts": { server_name: "db1", server_name_default: "db1", sign_ins: true, ways: [], most_ways: 5, life: null, unreadable: false },
 };
 
 function stubServer(away: string[]) {
@@ -50,7 +51,7 @@ it("says once that the server does not answer, and one button asks for everythin
   expect(screen.getByRole("alert")).toHaveTextContent(/^Redgres did not answer, so the settings cannot be shown\.$/);
   expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(1);
   // Every part says what is missing in it, and nothing looks as if it were turned off.
-  for (const name of ["PostgreSQL", "Redis", "Logs and records"]) {
+  for (const name of ["PostgreSQL", "Redis", "Logs and records", "Alerts"]) {
     expect(within(screen.getByRole("region", { name })).getAllByText(/not loaded\.$/).length).toBeGreaterThan(0);
   }
   expect(screen.queryByRole("switch")).not.toBeInTheDocument();
@@ -60,7 +61,7 @@ it("says once that the server does not answer, and one button asks for everythin
   asked.length = 0;
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(screen.getByRole("heading", { name: "Settings", level: 1 })).toHaveFocus();
-  expect(await screen.findAllByRole("switch")).toHaveLength(6);
+  await waitFor(() => expect(screen.getAllByRole("switch")).toHaveLength(7));
   expect(await screen.findAllByRole("combobox")).toHaveLength(2);
   expect(asked.filter((url) => url === "/api/v1/settings/changes")).toHaveLength(1);
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -92,7 +93,9 @@ it("says it at the part itself when only the records did not load, because a mes
 
 describe("a switch below who may connect", () => {
   const pass = (milliseconds: number) => act(() => vi.advanceTimersByTimeAsync(milliseconds));
-  const usable = () => screen.getAllByRole("switch").filter((item) => !item.hasAttribute("disabled")).length;
+  /** That of the alerts only opens a question, so it waits for nothing. */
+  const switches = () => screen.getAllByRole("switch").filter((item) => item.closest('[aria-labelledby="settings-alerts"]') === null);
+  const usable = () => switches().filter((item) => !item.hasAttribute("disabled")).length;
 
   /** The switches have their answer from the start; `state` answers who may connect. */
   function stubAccess(state: { access: () => Promise<Response> }) {
@@ -120,7 +123,7 @@ describe("a switch below who may connect", () => {
     stubAccess({ access: () => new Promise((done) => (arrive = done)) });
     open();
     expect(await screen.findByRole("combobox", { name: "Server logs" })).toBeInTheDocument();
-    expect(screen.getAllByRole("switch")).toHaveLength(6);
+    expect(switches()).toHaveLength(6);
     expect(usable()).toBe(0);
     arrive(answer({ open: true }));
     await waitFor(() => expect(usable()).toBe(6));
@@ -161,7 +164,7 @@ describe("a switch below who may connect", () => {
     stubAccess({ access: async () => answer({ applying, open: !applying }) });
     open();
     await pass(0);
-    expect(screen.getAllByRole("switch")).toHaveLength(6);
+    expect(switches()).toHaveLength(6);
     expect(usable()).toBe(0);
     applying = false;
     await pass(2_000);
