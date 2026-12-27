@@ -102,6 +102,10 @@ redgres_postgres_comes_back() {
 [Service]
 Restart=on-failure
 RestartSec=30s
+# The unit of the package does not count how PostgreSQL itself ended as a failure, but it does
+# count that nothing was left to stop. So the two are told apart by how PostgreSQL ended.
+RestartForceExitStatus=1 2 3 SIGABRT SIGBUS SIGFPE SIGILL SIGKILL SIGSEGV
+RestartPreventExitStatus=0
 OOMPolicy=continue
 EOF
 }
@@ -148,9 +152,8 @@ redgres_pgbouncer_fit() {
           if (clients != "") add("max_db_client_connections", clients)
         } else if (!done && line[i] == "default_pool_size = 20") {
           print "default_pool_size = " pool
-          add("reserve_pool_size", pool)
-          add("reserve_pool_timeout", 1)
-          add("max_db_connections", 2 * pool)
+          # One more, for a second user of the same database.
+          add("max_db_connections", pool + 1)
         } else print line[i]
         # PgBouncer asks for passwords here as the console. Without a limit of its own it
         # could use up the connections that are kept free for the console.

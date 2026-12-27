@@ -183,19 +183,20 @@ A server for 10 to 20 websites has to share its connections, and one of them mus
 | What | Below 4 GB of memory | 4 GB and more | File |
 |---|---|---|---|
 | Clients of PgBouncer, of all and of one database | 1000 and 400 | 1000 and 400 | `/etc/pgbouncer/pgbouncer.ini` |
-| Connections of one database behind it | 5, up to 10 | 8, up to 16 | the same |
+| Connections of one database behind it | 5, one more with a second user | 8, one more with a second user | the same |
 | Connections of PostgreSQL, and of these for the console | 100 and 10 | 200 and 10 | `conf.d/redgres-limits.conf` |
 | A transaction that does nothing | ends after 10 minutes | the same | the same |
 | Temporary files of one query | a tenth of the disk, at least 1 GB | the same | the same |
 
-- The folder is `/etc/postgresql/<version>/main/conf.d`. PgBouncer before 1.24 does not know the limit for one user and gets none.
+- The folder is `/etc/postgresql/<version>/main/conf.d`. PgBouncer before 1.24 does not know the limit for one database and gets none.
 - **What you changed stays.** Neither an update nor another installation writes `redgres-limits.conf` a second time, and in `pgbouncer.ini` an update changes only the lines that are as the installer of 1.5.1 wrote them. To have none of the limits of PostgreSQL, empty the file and leave it there.
 - **The two numbers of connections of PostgreSQL count from its next restart.** The end of the update says so, and the page **Updates and clean-up** says it at PostgreSQL until you restarted it there. Everything else counts at once, and nothing is restarted for it.
 - After a change of yours: `systemctl reload pgbouncer`, or a restart of PostgreSQL.
+- One website that needs more gets a line of its own under `[databases]` in `pgbouncer.ini`, for example `shop = host=127.0.0.1 port=5432 pool_size=16 max_db_connections=16`. Its user can hold 20 connections in all.
 - More than about 20 websites, or programs that need more connections: raise `max_connections` first and the pools after it. The pools of all databases together have to stay below it, by 13 at least. Each connection that works takes memory.
 
 ```bash
-grep -E '^(max|default_pool|reserve)' /etc/pgbouncer/pgbouncer.ini
+grep -E '^(max|default_pool)' /etc/pgbouncer/pgbouncer.ini
 sudo -u postgres psql -c "SELECT name, setting, unit, sourcefile FROM pg_settings WHERE name IN ('max_connections', 'reserved_connections', 'idle_in_transaction_session_timeout', 'temp_file_limit')"
 sudo -u postgres psql -c 'SELECT name FROM pg_settings WHERE pending_restart'
 sudo -u postgres psql -c "ALTER ROLE shop_owner SET temp_file_limit = '50GB'"   # more for one user

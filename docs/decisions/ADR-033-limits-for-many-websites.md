@@ -21,21 +21,20 @@ Servers that run already need this as much as new ones. But a restart of Postgre
    | of these for root, `superuser_reserved_connections` | 3 (its default) | 3 |
    | **left for websites** | **87** | **187** |
    | PgBouncer: connections of a database and user, `default_pool_size` | 5 | 8 |
-   | more when a request has waited for 1 second, `reserve_pool_size` | 5 | 8 |
-   | at most for one database, `max_db_connections` | 10 | 16 |
+   | at most for one database, `max_db_connections` | 6 | 9 |
    | clients of all, `max_client_conn` | 1000 | 1000 |
    | clients of one database, `max_db_client_connections` | 400 | 400 |
 
-2. **All pools together fit into PostgreSQL.** PgBouncer has no limit for the sum. And when PostgreSQL refuses a connection, a pool that has none yet sends all its waiting clients away, so the sum has to fit from the start:
-   - 4 GB and more: 20 websites × 8 = 160, and 160 + 3 × 8 for three of them that are busy = 184, of 187. With pools of 10 it would be 200, which does not fit.
-   - below 4 GB: 10 websites × 5 = 50, and 50 + 7 × 5 for seven that are busy = 85, of 87. Seventeen quiet ones also fit.
+2. **The pools of all websites fit into PostgreSQL, also when all of them are busy.** PgBouncer has no limit for the sum. And when PostgreSQL refuses a connection, a pool that has none yet sends all its waiting clients away. So a pool does not grow for a busy website:
+   - 4 GB and more: 20 websites × 8 = 160, and 2 with which PgBouncer asks for passwords (point 4) = 162, of 187. The other 25 are for programs on port 5432, and for a second user of a database: with one in each of the 20 it is 182.
+   - below 4 GB: 17 websites × 5 = 85, and 2 = 87, of 87.
 
    Eight connections carry far more than eight clients, because a request holds one only while its transaction runs. More of them than the server has processors for do not make it faster.
-3. **200 connections cost little memory while they are idle.** A connection that nobody uses takes no process: PgBouncer closes one after 10 minutes. PostgreSQL itself needs a few MB more for the places. What a query takes comes on top, with `work_mem` at its default of 4 MB for each sort: 184 × 4 MB = 736 MB if all of them sort at once, which a server with 4 GB survives. With 1 or 2 GB it would not, so those keep 100.
+3. **200 connections cost little memory while they are idle.** A connection that nobody uses takes no process: PgBouncer closes one after 10 minutes. PostgreSQL itself needs 7 MB more for the 100 places. Under load a connection took 1.7 MB of its own. What a query takes comes on top, with `work_mem` at its default of 4 MB for each sort: 162 of them that all sort at once are 920 MB, which a server with 4 GB survives. With 1 or 2 GB it would not, so those keep 100. PgBouncer took 50 MB with 800 clients.
 4. **The console always gets in.** `redgres_admin` is a member of `pg_use_reserved_connections` and gets the 10 connections that nobody else does. PgBouncer asks for the password of a client as `redgres_admin` too, so it gets a pool of its own for the database `postgres` with two connections: it could use up the reserved ones otherwise.
 5. **A forgotten transaction ends after 10 minutes** (`idle_in_transaction_session_timeout`). It counts only while a transaction does nothing, not while a query runs, so a migration that works for an hour is not touched. Backups, restores and the job for extensions turned it off for themselves already, and so do `pg_dump` and `pg_restore`. A project can change it for its user.
 6. **One query may take a tenth of the disk for temporary files**, at least 1 GB (`temp_file_limit`). A project cannot lift this one. A restore sorts the indexes of whole tables in such files, so the login that the job makes for a restore has no such limit. The restore test of a backup runs in a cluster of its own. A project that builds an index of more than a tenth of the disk needs help from root: `ALTER ROLE … SET temp_file_limit`.
-7. **Files that are open.** systemd gives a service 1024 of them, and PgBouncer needs one for every connection on both sides: 1000 + 160. Its unit gets `LimitNOFILE=8192` in a file beside it, on every system, because none of the packages sets it. In PostgreSQL each connection is a process with its own 1024, and it stays below that by itself, so nothing is set there.
+7. **Files that are open.** systemd gives a service 1024 of them, and PgBouncer needs one for every connection on both sides: 1000 + 162. Its unit gets `LimitNOFILE=8192` in a file beside it, on every system, because none of the packages sets it. In PostgreSQL each connection is a process with its own 1024, and it stays below that by itself, so nothing is set there.
 8. **PostgreSQL comes back.** Its package for Debian and Ubuntu leaves it down when it ended by itself, for example after a full disk. `Restart=on-failure` with a pause of 30 seconds goes into a file beside the unit of the cluster. The comment in the unit says that a restart by systemd would keep `pg_ctlcluster stop` from working. That is so for `Restart=always`. A stop that was asked for ends without a failure and stays, by `systemctl`, `pg_ctlcluster` or as the user `postgres`. `OOMPolicy=continue` belongs to it: when the kernel ends one process of PostgreSQL for lack of memory, the others recover by themselves, while systemd would stop them all. The package for AlmaLinux restarts it already, so there is no such file.
 9. **An update brings all of this without a restart.**
    - PgBouncer: a line of `pgbouncer.ini` is changed only when it is exactly the one that Redgres wrote up to 1.5.1. A comment marks what was changed, and with it no update and no installation changes the numbers again. Then `systemctl reload`. The room for open files goes to the running process as well.
@@ -51,14 +50,15 @@ Servers that run already need this as much as new ones. But a restart of Postgre
 ## Consequences
 
 - With 20 websites of 40 clients each every request is answered, and the console signs in while PostgreSQL has no connection left for websites. `deploy/tests/vm/load.sh` tries it on every system in the rehearsal, after an update and its restart.
-- A website whose requests each hold a transaction for long gets slower at 16 connections, where it could take 20 before. It was those that slowed the others.
+- A website whose requests each hold a transaction for long gets slower at 8 connections, where it could take 20 before. It was those that slowed the others. One that needs more gets a line of its own under `[databases]`, and `docs/OPERATIONS.md` shows it.
 - Programs on port 5432 are not in the sum. A role holds at most 20 there, so ten such programs can use up what the pools need. The documentation sends applications to port 6432.
-- More than 23 websites that all have work in the same second are more than the sum allows at 4 GB. Who has them raises `max_connections`, which needs memory.
+- More than 23 websites that all have work in the same 10 minutes are more than the sum allows at 4 GB, and more than 17 below it: the last of them gets errors. Who has them raises `max_connections`, which needs memory.
 - **After a rollback** to 1.5.1 all files stay and work: 1.5.1 reads none of them and writes none of them in an update. The file of PgBouncer has only settings that the installed PgBouncer knows. Only a repeated installation with 1.5.1 writes `pgbouncer.ini` as it did.
 - The uninstall removes both files beside the units.
 
 ## Alternatives
 
+- **A reserve for the busy ones**, so that a pool of 8 grows to 16 when a request has waited for a second. This was built first. With 20 busy websites the first ones took all 187 connections, and four websites got nothing but errors.
 - **Ten connections for each website.** 20 × 10 = 200 are more than 187. With 250 connections in PostgreSQL it would fit, for more memory and nothing that a website would notice.
 - **Numbers in more steps**, for 8 and 16 GB. More connections do not make more memory useful: the copies of data do, and they follow the memory already (`redgres-memory.conf`). An owner with such a server and more websites changes two lines.
 - **`max_user_connections` instead of `max_db_connections`.** The same for a project with one user. With a second user of the same database it would count twice.

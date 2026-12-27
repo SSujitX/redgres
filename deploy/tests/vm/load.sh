@@ -53,8 +53,10 @@ SELECT pg_sleep(0.005);
 UPDATE visits SET count = count + 1 WHERE id = :id;
 COMMIT;
 SQL
+# One thread for each client: pgbench waits with the whole thread while it prepares a statement,
+# so the clients of one thread would wait for a connection that another of them holds.
 for i in $(seq "${sites}"); do
-  pgbench -n -h 127.0.0.1 -p 6432 -U "$(name "${i}")" -c "${clients}" -j 1 -T "${seconds}" -M prepared -f "${work}/page.sql" "$(name "${i}")" >"${work}/out.${i}" 2>&1 &
+  pgbench -n -h 127.0.0.1 -p 6432 -U "$(name "${i}")" -c "${clients}" -j "${clients}" -T "${seconds}" -M prepared -f "${work}/page.sql" "$(name "${i}")" >"${work}/out.${i}" 2>&1 &
 done
 sleep $((seconds / 2))
 late="$(psql -XAtq -h 127.0.0.1 -p 6432 -U "$(name 21)" -d "$(name 21)" -c 'SELECT sum(count) FROM visits' 2>&1)"

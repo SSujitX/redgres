@@ -226,8 +226,8 @@ export function PostgresConnect() {
             </tr>
             <tr>
               <th scope="row">One database, pooled</th>
-              <td>5, and up to 10 when requests wait</td>
-              <td>8, and up to 16 when requests wait</td>
+              <td>5</td>
+              <td>8</td>
             </tr>
           </tbody>
         </table>
@@ -246,8 +246,10 @@ export function PostgresConnect() {
       <p>
         You can change all of these numbers: those of PostgreSQL in <code>redgres-limits.conf</code>, in the folder{" "}
         <code>conf.d</code> of its settings, and those of PgBouncer in <code>/etc/pgbouncer/pgbouncer.ini</code>. An
-        update leaves what you changed as it is. The numbers of connections of PostgreSQL count after its next restart,
-        and <Ui>Updates and clean-up</Ui> says when one waits for it. PgBouncer reads its file again without one:
+        update leaves what you changed as it is. One website that needs more gets a line of its own there, below{" "}
+        <code>[databases]</code>: <code>shop = host=127.0.0.1 port=5432 pool_size=16 max_db_connections=16</code>. The
+        numbers of connections of PostgreSQL count after its next restart, and <Ui>Updates and clean-up</Ui> says when
+        one waits for it. PgBouncer reads its file again without one:
       </p>
       <Cmd id="pgbouncer-reload" />
       <H2>Encryption</H2>
