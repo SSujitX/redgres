@@ -119,7 +119,7 @@ const (
 	FailedNotInstalled     = "not_installed"     // the files of the extension are not on this server
 	FailedNotLoaded        = "not_loaded"        // PostgreSQL has to load its library at the start first
 	FailedInUse            = "in_use"            // something in the database still needs the extension
-	FailedOwnFunctions     = "own_functions"     // the database has functions of its own where the extension goes, and the administrator would run them
+	FailedOwnFunctions     = "own_functions"     // the database has functions or types of its own where the extension goes, and the administrator could run them
 	FailedDatabaseBusy     = "database_busy"     // the database did not let go of a lock in time
 	FailedDatabase         = "database_refused"  // PostgreSQL refused it; the output says why
 	FailedPostgres         = "postgres_down"     // PostgreSQL does not answer

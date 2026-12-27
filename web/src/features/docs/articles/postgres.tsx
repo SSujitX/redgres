@@ -847,20 +847,21 @@ export function PostgresExtensions() {
           restart as always. Then the row offers <Ui>Install</Ui>. See <DocLink to="updates" />.
         </p>
       </Case>
-      <Case see="The database has functions of its own in the schema public">
+      <Case see="The database has functions or types of its own in the schema public">
         <p>
           This can happen with PostGIS only. PostgreSQL runs the script of an extension with every right, and while it
           does, it looks for functions and operators in the schema that the extension goes into. PostGIS can only go into{" "}
           <code>public</code>, where the user of the database may write. A function planted there under the right name
-          would run with every right over all databases of this server. So Redgres refuses as soon as that schema holds a
-          function, a procedure, an aggregate or an operator that belongs to a user without full rights, and changes
-          nothing.
+          would run with every right over all databases of this server. A domain there can do the same, because its checks
+          call functions. So Redgres refuses as soon as that schema holds a function, a procedure, an aggregate, an
+          operator, a domain or a range type that belongs to a user without full rights, and changes nothing.
         </p>
         <p>
-          In a new database turn PostGIS on before the application creates its functions, and the page does it. In this
-          one, look at what is there. In psql, <code>\df public.*</code> lists the functions and{" "}
-          <code>\do public.*</code> the operators. If you know every one of them and trust who wrote it, turn PostGIS on
-          by hand. The page shows it as on afterwards.
+          In a new database turn PostGIS on before the application creates its functions and types, and the page does it.
+          In this one, look at what is there. In psql, <code>\df public.*</code> lists the functions,{" "}
+          <code>\do public.*</code> the operators, <code>\dD public.*</code> the domains with their checks, and{" "}
+          <code>\dT public.*</code> all types. If you know every one of them and trust who wrote it, turn PostGIS on by
+          hand. The page shows it as on afterwards.
         </p>
         <Cmd id="extension-by-hand" />
       </Case>
@@ -907,9 +908,9 @@ SELECT name, installed_version, default_version FROM pg_available_extensions WHE
 ALTER EXTENSION vector UPDATE;`}
       </Example>
       <p>
-        The script of the update runs with every right and also looks for functions in the schema <code>public</code>. So
-        stop the application, look first at what is there with <code>\df public.*</code> and{" "}
-        <code>\do public.*</code>, and go on only where you trust all of it.
+        The script of the update runs with every right and also looks for functions and types in the schema{" "}
+        <code>public</code>. So stop the application, look first at what is there with <code>\df public.*</code>,{" "}
+        <code>\do public.*</code> and <code>\dD public.*</code>, and go on only where you trust all of it.
       </p>
       <p>
         Replace DATABASE. The second line lists what has a newer version waiting in this database, by the name SQL has

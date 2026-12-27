@@ -73,28 +73,33 @@ COMMIT;
 
 	// An extension that cannot be moved has to be made in public itself. That is done
 	// only while public holds no function, procedure, aggregate or operator of a role
-	// without the rights of an administrator: the script could call it. The locks keep
-	// the project from making one, moving one there or putting another schema in the
-	// place of public while the script runs; they let everybody read and call what
-	// there is.
+	// without the rights of an administrator: the script could call it. The same goes
+	// for a domain and a range: name('text') is a conversion where a type has that name,
+	// and it runs the checks of a domain, which can call any function of the project. The
+	// locks keep the project from making one, moving one there or putting another schema
+	// in the place of public while the script runs; they let everybody read and call
+	// what there is.
 	//
 	// They do not keep out what a transaction made before and has not committed yet:
 	// PostgreSQL holds its own locks on the catalogue only for the length of a
 	// statement. Nobody sees such a function, and it is there as soon as that
 	// transaction ends. So nothing is made while another transaction of this database
 	// has written something. That is asked ahead of the functions and in a statement of
-	// its own, so that what has ended by then is seen by the next one.
+	// its own, so that what has ended by then is seen by the next one. That holds with
+	// this isolation level alone, and the owner of the database chooses the usual one.
 	//
 	// Whatever psql makes of an answer that is not yes ends without the extension.
-	turnOnInPlace = lockWait + `BEGIN;
-LOCK TABLE pg_catalog.pg_namespace, pg_catalog.pg_proc, pg_catalog.pg_operator IN SHARE ROW EXCLUSIVE MODE;
+	turnOnInPlace = lockWait + `BEGIN ISOLATION LEVEL READ COMMITTED;
+LOCK TABLE pg_catalog.pg_namespace, pg_catalog.pg_type, pg_catalog.pg_proc, pg_catalog.pg_operator IN SHARE ROW EXCLUSIVE MODE;
 SELECT NOT EXISTS (SELECT FROM pg_stat_activity a WHERE a.datname = current_database() AND a.pid <> pg_backend_pid() AND a.backend_xid IS NOT NULL)
  AND NOT EXISTS (SELECT FROM pg_prepared_xacts x WHERE x.database = current_database()) AS quiet \gset
 \if :quiet
 SELECT NOT EXISTS (SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace LEFT JOIN pg_roles r ON r.oid = p.proowner
    WHERE n.nspname = 'public' AND r.rolsuper IS NOT TRUE)
  AND NOT EXISTS (SELECT FROM pg_operator o JOIN pg_namespace n ON n.oid = o.oprnamespace LEFT JOIN pg_roles r ON r.oid = o.oprowner
-   WHERE n.nspname = 'public' AND r.rolsuper IS NOT TRUE) AS free \gset
+   WHERE n.nspname = 'public' AND r.rolsuper IS NOT TRUE)
+ AND NOT EXISTS (SELECT FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace LEFT JOIN pg_roles r ON r.oid = t.typowner
+   WHERE n.nspname = 'public' AND t.typtype IN ('d', 'r', 'm') AND r.rolsuper IS NOT TRUE) AS free \gset
 \if :free
 CREATE EXTENSION :"extension" WITH SCHEMA public;
 COMMIT;

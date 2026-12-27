@@ -426,7 +426,7 @@ describe("the article on extensions", () => {
     expect(within(text).getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent)).toEqual([
       "The package sources of this server do not offer it",
       "It needs the updates of this server first",
-      "The database has functions of its own in the schema public",
+      "The database has functions or types of its own in the schema public",
       "shared_preload_libraries was set by hand on this server",
       "This PostgreSQL was not set up by the Redgres installer",
     ]);

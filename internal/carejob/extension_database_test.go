@@ -319,7 +319,7 @@ func TestExtensionScriptsHoldNoNames(t *testing.T) {
 	// Each question is a statement of its own, in this order: what the one before let
 	// through has to be seen by the next.
 	at := 0
-	for _, part := range []string{"LOCK TABLE", "pg_stat_activity", "pg_prepared_xacts", "\\if :quiet\nSELECT", "pg_proc p", "pg_operator o", "\\if :free"} {
+	for _, part := range []string{"BEGIN ISOLATION LEVEL READ COMMITTED;", "LOCK TABLE", "pg_type", "pg_stat_activity", "pg_prepared_xacts", "\\if :quiet\nSELECT", "pg_proc p", "pg_operator o", "pg_type t", "\\if :free"} {
 		next := strings.Index(turnOnInPlace[at:], part)
 		if next < 0 {
 			t.Fatalf("%q does not come next:\n%s", part, turnOnInPlace)
@@ -598,6 +598,7 @@ func TestExtensionPsql(t *testing.T) {
 	// The settings of the session are the ones that a project could turn against the
 	// administrator, and they come before the session begins.
 	for _, option := range []string{"role=none", "search_path=pg_catalog", "local_preload_libraries=", "default_transaction_read_only=off",
+		`default_transaction_isolation=read\\ committed`, "default_transaction_deferrable=off",
 		"statement_timeout=0", "idle_session_timeout=0", "idle_in_transaction_session_timeout=0", "transaction_timeout=0", "lc_messages=C", "client_min_messages=error"} {
 		if !strings.Contains(sessionOptions+" ", "-c "+option+" ") {
 			t.Errorf("the session does not set %s", option)

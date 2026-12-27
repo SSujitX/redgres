@@ -478,7 +478,7 @@ export function runFailure(run: CareRun, place: RunPlace = "updates"): { text: s
       };
     case "own_functions":
       return {
-        text: `${sentenceStart(where)} has functions of its own in the schema public, and PostgreSQL could run them with full rights while it adds ${extension}. So nothing was changed. The documentation says how to add it by hand.`,
+        text: `${sentenceStart(where)} has functions or types of its own in the schema public, and PostgreSQL could run them with full rights while it adds ${extension}. So nothing was changed. The documentation says how to add it by hand.`,
         next: "by-hand",
       };
     case "database_busy":

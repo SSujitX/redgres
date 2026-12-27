@@ -59,10 +59,13 @@ const (
 // sessionOptions win over the settings of a database and of a role in it. The owner
 // of a project database chooses those, and could otherwise make the session of the
 // administrator give up its rights, look for names in a schema of the project, read
-// only, end early, or read the text of a script of an extension in another way.
+// only, not see what others committed since a transaction began, end early, or read
+// the text of a script of an extension in another way. In a value, the backslashes
+// keep the space: one is for the connection string, the other for PostgreSQL.
 // Messages come in English and only for errors, so that nothing but a refusal is
 // ever said.
 const sessionOptions = "-c role=none -c search_path=pg_catalog -c local_preload_libraries=" +
+	" -c default_transaction_isolation=read\\\\ committed -c default_transaction_deferrable=off" +
 	" -c default_transaction_read_only=off -c statement_timeout=0 -c lock_timeout=0 -c transaction_timeout=0" +
 	" -c idle_session_timeout=0 -c idle_in_transaction_session_timeout=0" +
 	" -c standard_conforming_strings=on -c quote_all_identifiers=off -c array_nulls=on -c restrict_nonsystem_relation_kind=" +

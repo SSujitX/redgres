@@ -395,7 +395,7 @@ describe("the extensions of PostgreSQL", () => {
       next: "output",
     });
     expect(runFailure(run({ action: "extension-on", extension: "postgis", database: "shop", failed: "own_functions" }))).toEqual({
-      text: "The database shop has functions of its own in the schema public, and PostgreSQL could run them with full rights while it adds PostGIS. So nothing was changed. The documentation says how to add it by hand.",
+      text: "The database shop has functions or types of its own in the schema public, and PostgreSQL could run them with full rights while it adds PostGIS. So nothing was changed. The documentation says how to add it by hand.",
       next: "by-hand",
     });
     expect(runFailure(turnOn({ failed: "database_busy" }))).toEqual({

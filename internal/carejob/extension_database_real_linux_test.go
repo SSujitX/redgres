@@ -106,12 +106,15 @@ func TestRealExtensions(t *testing.T) {
 		t.Fatalf("what an earlier run left cannot be removed: %v", err)
 	}
 	// What the owner of a database can set for everybody who connects to it. With any
-	// of the three, the administrator would change nothing in this database.
+	// of the first three, the administrator would change nothing in this database. With
+	// the last one a transaction does not see what others committed since it began,
+	// while PostgreSQL itself finds it.
 	r.sql(adminDatabase, `CREATE ROLE :"owner" NOLOGIN;
 CREATE DATABASE :"shop" OWNER :"owner";
 ALTER DATABASE :"shop" SET default_transaction_read_only = on;
 ALTER DATABASE :"shop" SET statement_timeout = '1ms';
 ALTER DATABASE :"shop" SET search_path = public, pg_catalog;
+ALTER DATABASE :"shop" SET default_transaction_isolation = 'repeatable read';
 `, "owner="+realOwner, "shop="+realDatabase)
 
 	t.Run("every extension of the list", r.everyExtension)
@@ -128,7 +131,8 @@ const (
 	realDatabase = "redgres_real_shop"
 	// Extensions of the test. The script of each calls lower() for a value of the type
 	// name without saying where lower is: PostgreSQL then prefers a function
-	// lower(name) of the schema it makes the extension in over its own lower(text).
+	// lower(name) of the schema it makes the extension in over its own lower(text). And
+	// upper('a') is a conversion there as soon as that schema has a type named upper.
 	canaryMoved  = "redgres_canary"
 	canaryFixed  = "redgres_canary_fixed"
 	canaryBroken = "redgres_canary_broken" // its library is a file that is none
@@ -313,7 +317,7 @@ func (r *realServer) canary(name string, relocatable bool) pgextensions.Extensio
 	control := entry.Control(r.host.Family(), r.pg.major)
 	r.file(control, fmt.Sprintf("comment = 'a test of Redgres'\ndefault_version = '1.0'\nrelocatable = %t\n", relocatable))
 	r.file(filepath.Join(filepath.Dir(control), name+"--1.0.sql"),
-		"CREATE FUNCTION "+name+"() RETURNS integer LANGUAGE sql AS 'SELECT 1';\nSELECT lower(datname) FROM pg_database;\n")
+		"CREATE FUNCTION "+name+"() RETURNS integer LANGUAGE sql AS 'SELECT 1';\nSELECT lower(datname) FROM pg_database;\nSELECT upper('a');\n")
 	return entry
 }
 
@@ -429,10 +433,36 @@ CREATE OPERATOR public.=== (LEFTARG = integer, RIGHTARG = integer, FUNCTION = pg
 	if err := r.on(entry); reasonOf(err) != servercare.FailedOwnFunctions || r.where(canaryFixed) != "" {
 		t.Errorf("with an operator of the project in public: %v, the extension is in %q", err, r.where(canaryFixed))
 	}
-	// A table is neither, and the one of the marks stays.
+	// A domain is no function. Its check runs one, which can be in any schema.
 	r.sql(realDatabase, `SET ROLE :"owner";
 DROP OPERATOR public.=== (integer, integer);
+CREATE SCHEMA redgres_real_aside;
+CREATE FUNCTION redgres_real_aside.marks(text) RETURNS boolean LANGUAGE plpgsql AS $$ BEGIN
+  INSERT INTO public.redgres_real_marks VALUES (1);
+  RETURN true;
+END $$;
+CREATE DOMAIN public.upper AS text CHECK (redgres_real_aside.marks(VALUE));
 `, "owner="+realOwner)
+	if err := r.on(entry); reasonOf(err) != servercare.FailedOwnFunctions || r.where(canaryFixed) != "" || r.marks() != "0" {
+		t.Errorf("with a domain of the project in public: %v, the extension is in %q, and its check ran %s times", err, r.where(canaryFixed), r.marks())
+	}
+	r.sql(realDatabase, `SET ROLE :"owner";
+DROP DOMAIN public.upper;
+CREATE TYPE public.upper AS RANGE (subtype = integer);
+`, "owner="+realOwner)
+	if err := r.on(entry); reasonOf(err) != servercare.FailedOwnFunctions || r.where(canaryFixed) != "" {
+		t.Errorf("with a range of the project in public: %v, the extension is in %q", err, r.where(canaryFixed))
+	}
+	// A table and an enum run nothing. They stay, and so does the one of the marks.
+	r.sql(realDatabase, `SET ROLE :"owner";
+DROP TYPE public.upper;
+CREATE TYPE public.redgres_real_state AS ENUM ('open', 'paid');
+`, "owner="+realOwner)
+
+	// The owner of the database chose another isolation level for it.
+	if out, err := r.job.psql(t.Context(), r.pg, realDatabase, askTime, "SHOW transaction_isolation;\n"); err != nil || strings.TrimSpace(out) != "read committed" {
+		t.Errorf("the administrator works with the isolation level %q: %v", strings.TrimSpace(out), err)
+	}
 
 	// A function that a transaction made and has not committed: no look at the
 	// catalogue finds it, and it is there as soon as the transaction ends.

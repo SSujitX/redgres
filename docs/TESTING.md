@@ -99,7 +99,7 @@ The installer accepts a system only after this cycle passed on a host with syste
    The extensions of PostgreSQL go through the same cycle, on the page **Extensions** and with a second project database, `maps`:
 
    - On and off in one database: `pg_trgm` and `citext`, which come with PostgreSQL, then pgvector and PostGIS from their packages, with a column that uses each. On AlmaLinux 9 PostGIS has to show that the sources do not offer it. `pg_stat_statements` makes PostgreSQL restart once, and the data is still there.
-   - Refused, with nothing changed: a wrong owner password, a plan that was not shown, the database `postgres`, an extension that is not on the list, turning off what a column uses, PostGIS beside functions of the project in `public`, and `pg_stat_statements` before the restart.
+   - Refused, with nothing changed: a wrong owner password, a plan that was not shown, the database `postgres`, an extension that is not on the list, turning off what a column uses, PostGIS beside functions, operators or domains of the project in `public`, and `pg_stat_statements` before the restart.
    - `maps` comes back from a backup in place of itself, and everything still works after the update and the rollback of Redgres. The uninstaller takes the packages along.
    - On the new server `redgres restore` names the package that `maps` needs, brings the rest and ends with 0. The page installs it, `redgres restore --only maps` brings the database, and it works as before.
 

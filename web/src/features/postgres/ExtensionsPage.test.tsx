@@ -744,7 +744,7 @@ it("tells every refusal of the job in a sentence, and leads on from it", async (
   const second = await open();
   last = section("Last action");
   expect(last).toHaveTextContent("Turning on PostGIS in shop did not work");
-  expect(last).toHaveTextContent("The database shop has functions of its own in the schema public");
+  expect(last).toHaveTextContent("The database shop has functions or types of its own in the schema public");
   fireEvent.click(within(last).getByRole("button", { name: "How to do it by hand" }));
   expect(onSelectArticle).toHaveBeenLastCalledWith("postgres-extensions", articlePlace("refused"));
   second.unmount();

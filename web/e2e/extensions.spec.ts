@@ -524,7 +524,7 @@ test("lead to the documentation, to the updates and to a new database", async ({
   await page.keyboard.press("Escape");
 
   await page.goto("/postgres/extensions");
-  await expect(row(page, /^PostGIS/).locator(".ext-state")).toHaveText("Its package needs the newest PostgreSQL first.");
+  await expect(row(page, /^PostGIS/).locator(".ext-state")).toHaveText("It needs the updates of this server first.");
   await row(page, /^PostGIS/).getByRole("button", { name: "Open updates" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Updates and clean-up" })).toBeVisible();
 

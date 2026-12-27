@@ -457,7 +457,7 @@ const debianCommands: readonly ServerCommand[] = [
     title: "Turn an extension on by hand in one database",
     text: `${psql} -v name=NAME DATABASE <<<'SET search_path = public; CREATE EXTENSION :"name"'`,
     effect: "changes",
-    note: "NAME is the extension as SQL calls it, such as postgis, and DATABASE the database. Its package has to be installed first. PostgreSQL runs the script of the extension with every right and looks for functions in the schema public while it does, so do this only where you trust every function in that schema. The extension then belongs to the administrator of PostgreSQL.",
+    note: "NAME is the extension as SQL calls it, such as postgis, and DATABASE the database. Its package has to be installed first. PostgreSQL runs the script of the extension with every right and looks for functions and types in the schema public while it does, so do this only where you trust everything in that schema. The extension then belongs to the administrator of PostgreSQL.",
   },
   {
     id: "extension-uses",
