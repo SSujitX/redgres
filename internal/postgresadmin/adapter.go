@@ -405,25 +405,32 @@ const tableSearchPath = "pg_catalog,information_schema,pg_temp"
 
 // listTablesSQL reads the catalog. information_schema.tables leaves out every table that
 // the console has no rights on, and a database with only such tables looks empty. The
-// owner of the database is the user that the application signs in as.
+// owner of the database is the user that the application signs in as. What an extension
+// keeps for itself is no table of the project.
 const listTablesSQL = `
 SELECT
 	n.nspname,
 	c.relname,
 	pg_catalog.pg_get_userbyid(c.relowner),
-	pg_catalog.has_schema_privilege(d.datdba, n.oid, 'USAGE') AND pg_catalog.has_table_privilege(d.datdba, c.oid, 'SELECT'),
-	EXISTS (
-		SELECT 1
-		FROM pg_catalog.pg_depend e
-		WHERE e.classid = 'pg_catalog.pg_class'::pg_catalog.regclass
-		  AND e.objid = c.oid
-		  AND e.deptype = 'e'
-	)
+	t.readable,
+	t.extension
 FROM pg_catalog.pg_class c
 JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
 JOIN pg_catalog.pg_database d ON d.datname = pg_catalog.current_database()
+CROSS JOIN LATERAL (
+	SELECT
+		pg_catalog.has_schema_privilege(d.datdba, n.oid, 'USAGE') AND pg_catalog.has_table_privilege(d.datdba, c.oid, 'SELECT') AS readable,
+		EXISTS (
+			SELECT 1
+			FROM pg_catalog.pg_depend e
+			WHERE e.classid = 'pg_catalog.pg_class'::pg_catalog.regclass
+			  AND e.objid = c.oid
+			  AND e.deptype = 'e'
+		) AS extension
+) t
 WHERE c.relkind IN ('r', 'p')
   AND c.relpersistence <> 't'
+  AND (t.readable OR NOT t.extension)
   AND n.nspname NOT IN ('pg_catalog', 'information_schema')
 ORDER BY n.nspname, c.relname
 LIMIT 501

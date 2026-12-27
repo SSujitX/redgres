@@ -1426,7 +1426,7 @@ Rotate in the interface: [UX.md, Reveal and rotate](UX.md#reveal-and-rotate).
 
 `GET /api/v1/postgres/databases/{db}` has `connection_limit` (`null` for none) and `owner_connections`, the client connections that the user holds now over all its databases. It also has `managed` as in the list, and `can_take_over`: the user was made by hand, and neither it nor a role it belongs to has a right of an administrator, so the one `GRANT` that the page shows is enough for Redgres to manage it.
 
-**When PostgreSQL refuses.** An error of the connection keeps its reason on every route of PostgreSQL: `503` `dependency_unavailable` with **All 100 connections of PostgreSQL are in use. Stop a program that holds too many, then try again.** (or that those of the user or of the database are), **PostgreSQL is starting or stopping. Try again in a moment.**, or that it refused the password or the rights of Redgres. Only when nobody answers it is **PostgreSQL is unavailable**.
+**When PostgreSQL refuses.** An error of the connection keeps its reason on every route of PostgreSQL: `503` `dependency_unavailable` with **All 100 connections of PostgreSQL are in use. Stop a program that holds too many, then try again.** (or that those of the user or of the database are), **PostgreSQL is starting or stopping. Try again in a moment.**, **This database is closed to Redgres.** where only that database refuses, or that PostgreSQL refused the password or the rights of Redgres. Only when nobody answers it is **PostgreSQL is unavailable**.
 
 **POST `/api/v1/postgres/databases/{db}/duplicate` (PG-010).** Session cookie, `postgres.provision` (not `postgres.read`, not `postgres.credentials`, not `postgres.destructive`), and CSRF (`requireMutation`).
 
@@ -1671,10 +1671,10 @@ An unknown or unsortable `sort`, an unknown or `bytea` `column` and another `dir
 
 **Project role.** Rows are read and changed, and tables emptied, signed in as the role that owns the database, with its saved password. A row the role may not see is not shown. When the role cannot be used, reading and changing are `409` `conflict` with one of:
 
-- **Redgres opens tables as {role} and has no saved password for that role. Rotate the password to save a new one.**
+- **Redgres opens tables as {role} and has no saved password for that role. Rotate the password to save a new one.** For a role that was made by hand it is the sentence about that instead, because Redgres cannot rotate it.
 - **The saved password of {role} no longer works. Rotate the password to save a new one.**
 - **PostgreSQL does not let {role} sign in to this database from Redgres.**
-- **All PostgreSQL connections for this role are in use. Try again in a moment.**
+- **All connections that {role} may hold are in use. Allow more on the page of the database, or try again in a moment.** When all connections of the server are in use, the answer is `503` with that reason instead.
 
 A table the role has no right to read or change is `409` too: **The role of this database may not read this table.** (or **may not change**, **may not delete from**). So is a change while the database or its role has `default_transaction_read_only`: **This database or its role is set to read only. Nothing was saved.** Listing tables does not need the role.
 

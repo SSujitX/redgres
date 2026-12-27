@@ -141,6 +141,7 @@ func TestLiveTablesOfAnotherUser(t *testing.T) {
 	inside := livePGConn(t, l.host, l.port, name, "postgres", l.superPassword(t))
 	mustExec(t, inside, `CREATE TABLE theirs (a int, b int, PRIMARY KEY (b, a)); INSERT INTO theirs SELECT n, n FROM generate_series(1, 500) n;
 CREATE TABLE shared (id int); GRANT SELECT ON shared TO `+name+`; CREATE TEMPORARY TABLE gone (id int);
+CREATE TABLE of_extension (id int); ALTER EXTENSION plpgsql ADD TABLE of_extension;
 CREATE SCHEMA hidden; CREATE TABLE hidden.deep (id int); GRANT SELECT ON hidden.deep TO `+name+`;
 CREATE TABLE parts (id int) PARTITION BY RANGE (id); CREATE TABLE parts_1 PARTITION OF parts FOR VALUES FROM (0) TO (9); ALTER TABLE parts_1 OWNER TO `+name)
 	result, err := l.svc.Tables(ctx, name)

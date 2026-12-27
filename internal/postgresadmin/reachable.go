@@ -41,9 +41,12 @@ const (
 	permissionDeniedMessage = "PostgreSQL does not allow the console to do this."
 	adminLimitMessage       = "The user of the console holds all connections that PostgreSQL gives it. Try again in a moment."
 	databaseLimitMessage    = "All connections that this database may have are in use. Try again in a moment."
-	databaseClosedMessage   = "The user of the console may not open this database."
+	databaseClosedMessage   = "This database is closed to Redgres."
 	poolerFullMessage       = "All connections of PgBouncer are in use. Stop a program that holds too many, then try again."
 )
+
+// roleLimitRoutine is where PostgreSQL finds that a role has reached its own limit.
+const roleLimitRoutine = "InitializeSessionUserId"
 
 // maxConnectionsSeen is the limit of the one PostgreSQL that this process manages. It
 // cannot be asked when it is needed most: while every connection is in use.
@@ -70,7 +73,7 @@ func unavailable(err error) error {
 	switch pgErr.Code {
 	case "53300":
 		switch pgErr.Routine {
-		case "InitializeSessionUserId":
+		case roleLimitRoutine:
 			return Unavailable{Reason: ReasonTooManyConnections, Message: adminLimitMessage}
 		case "CheckMyDatabase":
 			return Unavailable{Reason: ReasonTooManyConnections, Message: databaseLimitMessage}
