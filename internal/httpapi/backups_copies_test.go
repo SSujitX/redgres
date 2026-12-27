@@ -172,7 +172,7 @@ func TestChoosingThePlaceForCopies(t *testing.T) {
 	if place["address"] != "s3.example.com" || place["secret"] != storageSecret || choice["file_password"] != filePassword || choice["keep_days"] != 14.0 || choice["after_own"] != true {
 		t.Fatalf("%v", choice)
 	}
-	const meta = ` {"after_own":true,"keep_days":14,"kind":"s3","new_file_password":true}`
+	const meta = ` {"after_own":true,"keep_days":14,"kind":"s3","new_lock":true}`
 	const at = "admin backup.copies [shop-backups at s3.example.com] "
 	f.waitForAudit(at+"started"+meta, at+"success"+meta)
 
@@ -269,7 +269,7 @@ func TestWhatTheHelperForTheCopiesRefuses(t *testing.T) {
 			t.Errorf("%s: Retry-After = %q", c.answer, wait)
 		}
 	}
-	if log := strings.Join(f.audited(), "\n"); !strings.Contains(log, `failure {"after_own":true,"keep_days":14,"kind":"s3","new_file_password":true,"reason":"clock"}`) || !strings.Contains(log, "rate_limited") {
+	if log := strings.Join(f.audited(), "\n"); !strings.Contains(log, `failure {"after_own":true,"keep_days":14,"kind":"s3","new_lock":true,"reason":"clock"}`) || !strings.Contains(log, "rate_limited") {
 		t.Errorf("audit = %s", log)
 	}
 	f.noSecrets(storageSecret, filePassword, ownerPassword)

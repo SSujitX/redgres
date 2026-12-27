@@ -326,7 +326,7 @@ func (s *Server) handleCopiesSave(w http.ResponseWriter, r *http.Request) {
 	}
 	wanted := choice.forHelper()
 	target := placeText(wanted.Place)
-	meta := map[string]any{"kind": wanted.Place.Kind, "keep_days": wanted.KeepDays, "after_own": wanted.AfterOwn, "new_file_password": wanted.FilePassword != ""}
+	meta := map[string]any{"kind": wanted.Place.Kind, "keep_days": wanted.KeepDays, "after_own": wanted.AfterOwn, "new_lock": wanted.FilePassword != ""}
 	if !s.reauthenticate(w, r, choice.OwnerPassword, auditCopies, target, meta) {
 		return
 	}

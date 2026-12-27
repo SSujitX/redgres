@@ -118,10 +118,11 @@ func OpenSet(dir, id string, vaultKey []byte, allowed func(fs.FileInfo) error) (
 
 	contents := backupwork.Contents{Kind: backupwork.ContentsKind, Version: 1, Backup: id, MadeAt: s.MadeAt, Tested: testedNone,
 		Files: []backupwork.File{described(backupwork.InventoryName, raw)}}
+	good := false // of the databases that were restored as a test
 	if manifest.Restore.BackupSetID == id {
 		switch manifest.Restore.Outcome {
 		case backupset.RestoreOutcomeSucceeded:
-			contents.Tested, s.Passed = testedPassed, true
+			contents.Tested, good = testedPassed, true
 		case backupset.RestoreOutcomeFailed:
 			contents.Tested = testedFailed
 		}
@@ -140,9 +141,13 @@ func OpenSet(dir, id string, vaultKey []byte, allowed func(fs.FileInfo) error) (
 		if !ok || dump.Name != db.Name {
 			return nil, errors.New("a database has no dump in the manifest")
 		}
+		if dump.Kind == backupset.ArtifactKindPostgresUnverified {
+			contents.Tested = testedFailed // one database is enough for that
+		}
 		contents.Files = append(contents.Files, backupwork.File{Name: db.File, Bytes: dump.SizeBytes, SHA256: dump.SHA256, Database: db.Name,
-			Verified: s.Passed && dump.Kind == backupset.ArtifactKindPostgresDatabase})
+			Verified: good && dump.Kind == backupset.ArtifactKindPostgresDatabase})
 	}
+	s.Passed = contents.Tested == testedPassed
 	// A backup can be without Redis or without the records (ADR-034). What it lacks
 	// stands in its inventory.
 	for _, name := range []string{"redis.rdb", "redis-users.acl", "redgres.sqlite"} {

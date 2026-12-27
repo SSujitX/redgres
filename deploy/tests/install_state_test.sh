@@ -1470,7 +1470,7 @@ t 'only where SELinux is, a unit does not ask to hide the files that nobody may 
     [[ "$(diff "${unit}" "${W}/unit" | grep -c "^[<>]")" -eq 1 ]]
     grep -q "^InaccessiblePaths=.*/etc/ssl/private" "${W}/unit"
   done
-  [[ "${units}" -eq 5 ]]'
+  [[ "${units}" -eq 6 ]]'
 t 'a new release has its SELinux labels before anything uses it' '
   export REDGRES_OPT_ROOT="${W}/opt"; mkdir -p "${W}/opt/releases" "${W}/new/installer/lib"
   for file in redgres VERSION installer/install.sh installer/lib/common.sh; do echo x >"${W}/new/${file}"; done
