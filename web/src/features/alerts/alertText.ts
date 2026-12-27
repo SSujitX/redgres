@@ -40,8 +40,8 @@ const failures: Record<string, string | ((part: Part, way?: AlertWay) => string)
     part === "email" ? `There is no mail server ${displayText(way?.host ?? "")}. Check its name.` : "No server has this name. Check the address.",
   address_refused: (part) =>
     part === "email"
-      ? "This mail server is on this server or in its own network. Redgres sends only through one in the internet."
-      : "This address leads to this server or into its own network, so Redgres does not call it.",
+      ? "This name leads to this server itself. Enter the mail server of your provider."
+      : "This address leads to this server itself or to a place where nobody receives messages.",
   no_connection: (part, way) =>
     part === "email" ? `The mail server takes no connection on port ${way?.port ?? ""}. ${otherPort}` : "The other side takes no connection.",
   timed_out: (part, way) =>
