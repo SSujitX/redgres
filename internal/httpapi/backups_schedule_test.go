@@ -52,7 +52,7 @@ func TestTheOwnerChoosesWhenBackupsRun(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &answer); err != nil || rec.Code != http.StatusOK {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
-	if s := answer.Schedule; !s.Enabled || !slices.Equal(s.Days, []string{"mon", "fri"}) || s.Time != "14:00" || answer.KeepDays != 30 || s.NextAt == nil || s.NextAt.In(time.Local).Format("15:04") != "14:00" {
+	if s := answer.Schedule; !s.Enabled || !slices.Equal(s.Days, []string{"mon", "fri"}) || s.Time != "14:00" || s.Every != 0 || !slices.Equal(s.Times, []string{"14:00"}) || answer.KeepDays != 30 || s.NextAt == nil || s.NextAt.In(time.Local).Format("15:04") != "14:00" {
 		t.Errorf("answer = %+v, %d", s, answer.KeepDays)
 	}
 	first := f.chosen()
@@ -79,10 +79,19 @@ func TestTheOwnerChoosesWhenBackupsRun(t *testing.T) {
 	if now := f.chosen(); now.Enabled || !slices.Equal(now.Days, []string{"mon", "fri"}) || now.Since.Equal(first.Since) {
 		t.Errorf("off: %+v", now)
 	}
+	// Several on a chosen day, counted from the time.
+	rec = f.choose(`"enabled":true,"days":["mon","fri"],"time":"14:00","every":6,"keep_days":7`)
+	if err := json.Unmarshal(rec.Body.Bytes(), &answer); err != nil || rec.Code != http.StatusOK || answer.Schedule.Every != 6 || !slices.Equal(answer.Schedule.Times, []string{"02:00", "08:00", "14:00", "20:00"}) {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if now := f.chosen(); now.Every != 6 || f.list().Schedule.Every != 6 {
+		t.Errorf("every 6 hours: %+v", now)
+	}
 	want := []string{
 		`admin backup.schedule [Mon, Fri at 14:00, kept for 30 days] success {"from":"every day at 02:30","keep_days_from":7}`,
 		`admin backup.schedule [Mon, Fri at 14:00, kept for 1 day] success {"from":"Mon, Fri at 14:00","keep_days_from":30}`,
 		`admin backup.schedule [off, kept for 7 days] success {"from":"Mon, Fri at 14:00","keep_days_from":1}`,
+		`admin backup.schedule [Mon, Fri every 6 hours, counted from 14:00, kept for 7 days] success {"from":"off","keep_days_from":7}`,
 	}
 	if got := f.audited(); !slices.Equal(got, want) {
 		t.Errorf("audit = %q", got)
@@ -100,6 +109,7 @@ func TestAScheduleThatIsRefusedChangesNothing(t *testing.T) {
 		"no such day":           {`"enabled":true,"days":["Monday"],"time":"02:30","keep_days":7`, "days"},
 		"between the half hour": {`"enabled":true,` + everyDay + `,"time":"02:31","keep_days":7`, "time"},
 		"no time":               {`"enabled":true,` + everyDay + `,"keep_days":7`, "time"},
+		"every 5 hours":         {`"enabled":true,` + everyDay + `,"time":"02:30","every":5,"keep_days":7`, "every"},
 		"nothing to keep":       {`"enabled":true,` + everyDay + `,"time":"02:30","keep_days":0`, "keep_days"},
 		"too much to keep":      {`"enabled":true,` + everyDay + `,"time":"02:30","keep_days":366`, "keep_days"},
 	} {

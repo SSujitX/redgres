@@ -2,14 +2,17 @@ package backupfile
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
+	backupset "github.com/SSujitX/redgres/internal/backup"
 	"github.com/SSujitX/redgres/internal/backupwork"
 )
 
 // Readme is the text of README.txt for somebody who has the file and no Redgres. c
-// names the other files.
-func Readme(c backupwork.Contents, server string) string {
+// names the other files. without is what the server could not save, and untested what
+// nobody tried to restore there.
+func Readme(c backupwork.Contents, server string, without, untested []backupset.Gap) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, `A backup of Redgres (https://redgres.com)
 
@@ -50,6 +53,12 @@ WHAT IS IN IT
 			entry(f.Name, files[f.Name])
 		}
 	}
+	if notes := notes(c, without, untested); len(notes) > 0 {
+		b.WriteString("\nWHAT IS NOT IN IT, OR NOT TESTED\n\n")
+		for _, note := range notes {
+			b.WriteString("  " + note + "\n")
+		}
+	}
 	if dump != "" {
 		fmt.Fprintf(&b, `
 A database goes into a new, empty one with a program of PostgreSQL:
@@ -61,6 +70,38 @@ rights in the new database only, not as the administrator.
 `, dump)
 	}
 	return b.String()
+}
+
+func notes(c backupwork.Contents, without, untested []backupset.Gap) (notes []string) {
+	for _, gap := range without {
+		switch gap.Part {
+		case backupset.PartRedis:
+			notes = append(notes, "Without Redis: "+gap.Why())
+		case backupset.PartRecords:
+			notes = append(notes, "Without the records of Redgres, its accounts and its audit log: "+gap.Why())
+		}
+	}
+	for _, f := range c.Files {
+		if f.Database != "" && c.Tested == "failed" && !f.Verified && !slices.ContainsFunc(untested, func(g backupset.Gap) bool { return g.Name == f.Database }) {
+			notes = append(notes, fmt.Sprintf("The database %q did not pass its restore test", f.Database))
+		}
+	}
+	for _, gap := range untested {
+		what := map[string]string{backupset.PartDatabase: fmt.Sprintf("The database %q", gap.Name), backupset.PartDatabases: "The databases", backupset.PartRedis: "Redis"}[gap.Part]
+		switch gap.Reason {
+		case backupset.UntestedNoRoom:
+			notes = append(notes, what+": not tested, there was not enough room for the test")
+		case backupset.UntestedNoMemory:
+			notes = append(notes, what+": not tested, there was not enough memory for the test")
+		case backupset.UntestedOnceADay:
+			notes = append(notes, what+": not tested, one backup of each day is")
+		case backupset.UntestedTurnedOff:
+			notes = append(notes, what+": not tested, the restore test was turned off")
+		case backupset.ReasonRestoreFailed:
+			notes = append(notes, what+": did not pass the restore test")
+		}
+	}
+	return notes
 }
 
 var files = map[string]string{

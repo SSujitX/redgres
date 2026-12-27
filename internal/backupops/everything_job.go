@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SSujitX/redgres/internal/backup"
 	"github.com/SSujitX/redgres/internal/backupwork"
 )
 
@@ -447,7 +448,11 @@ func (j *restoreJob) bringRecords(ctx context.Context, e *everything, files *cho
 		_, err := j.state(ctx, work, nil)
 		return err
 	}
-	old, unread := files.state(ctx)
+	var old *os.File
+	unread := failedf(backupwork.FailedMissing, "the old server could not save its records")
+	if !files.lacks(backup.PartRecords) {
+		old, unread = files.state(ctx)
+	}
 	if unread == nil {
 		defer old.Close()
 	}

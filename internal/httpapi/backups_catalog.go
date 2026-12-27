@@ -46,6 +46,8 @@ const (
 	brokenLife = time.Minute
 )
 
+var partOfFile = map[string]string{redisDataFile: backup.PartRedis, redisUsersFile: backup.PartRedis, recordsFile: backup.PartRecords}
+
 // storedBackup is what the page and a download need to know of a backup.
 type storedBackup struct {
 	id     string
@@ -63,8 +65,12 @@ type storedBackup struct {
 	databases []storedDatabase
 	missing   []backupwork.Forgotten
 	outside   []backupwork.Outside
-	redis     *backupwork.RedisData // nil when nobody knows what it holds
+	redis     *backupwork.RedisData // nil when it has none, or nobody knows what it holds
 	redisFile string                // empty without one
+	// without and untested are what the backup says about itself (ADR-034).
+	without, untested []backup.Gap
+	// rule is what the rule about old backups looks at. One from a file has none.
+	rule backupwork.StoredSet
 
 	// shut are the files that still belong to root. The console cannot send them, and
 	// the restore job does not take them.
@@ -90,6 +96,15 @@ type storedDatabase struct {
 func (b *storedBackup) fromFile() bool { return b.by == backupwork.ByFile }
 
 func (b *storedBackup) described() bool { return b.inventoryBytes > 0 }
+
+func (b *storedBackup) isWithout(part string) bool {
+	return slices.ContainsFunc(b.without, func(g backup.Gap) bool { return g.Part == part })
+}
+
+// untried reports whether there was no room for the restore test of a database.
+func (b *storedBackup) untried(database string) bool {
+	return slices.ContainsFunc(b.untested, func(g backup.Gap) bool { return g.Part == backup.PartDatabase && g.Name == database })
+}
 
 func (b *storedBackup) isShut(file string) bool { return slices.Contains(b.shut, file) }
 
@@ -289,6 +304,8 @@ func readStoredSet(dir, id string) (*storedBackup, error) {
 	}
 	testOf := func(dump backup.Artifact) string {
 		switch {
+		case out.untried(dump.Name):
+			return testNone
 		case dump.Kind == backup.ArtifactKindPostgresUnverified:
 			return testFailed
 		case out.good:
@@ -297,11 +314,16 @@ func readStoredSet(dir, id string) (*storedBackup, error) {
 		return testNone // also when the test ended before it came to this one
 	}
 	dumps, others := map[string]backup.Artifact{}, map[string]backup.Artifact{}
+	out.rule = backupwork.StoredSet{ID: id, At: manifest.CompletedAt, Tested: manifest.Restore.Outcome == backup.RestoreOutcomeSucceeded}
 	for _, artifact := range manifest.Artifacts {
 		out.bytes += artifact.SizeBytes
 		switch artifact.Kind {
 		case backup.ArtifactKindPostgresDatabase, backup.ArtifactKindPostgresUnverified:
 			dumps[artifact.Path] = artifact
+			out.rule.Dumped = append(out.rule.Dumped, artifact.Name)
+			if artifact.Kind == backup.ArtifactKindPostgresDatabase {
+				out.rule.Verified = append(out.rule.Verified, artifact.Name)
+			}
 		case backup.ArtifactKindRedisRDB:
 			others[redisDataFile], out.redisFile = artifact, artifact.Path
 		case backup.ArtifactKindRedisACL:
@@ -310,6 +332,9 @@ func readStoredSet(dir, id string) (*storedBackup, error) {
 			others[recordsFile] = artifact
 		}
 	}
+	_, out.rule.Redis = others[redisDataFile]
+	_, out.rule.Records = others[recordsFile]
+	out.rule.Bytes = out.bytes
 	inventory, size, err := readInventoryIn(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		for _, artifact := range manifest.Artifacts {
@@ -328,6 +353,7 @@ func readStoredSet(dir, id string) (*storedBackup, error) {
 	if !slices.Contains([]backupwork.By{backupwork.ByTimer, backupwork.ByOwner}, out.by) {
 		out.by = backupwork.ByUnknown
 	}
+	out.rule.By = out.by
 	// Not all dumps: the others belong to the server.
 	for _, db := range inventory.Databases {
 		dump, ok := dumps[db.File]
@@ -339,6 +365,9 @@ func readStoredSet(dir, id string) (*storedBackup, error) {
 		out.contents = append(out.contents, backupwork.File{Name: db.File, Bytes: dump.SizeBytes, SHA256: dump.SHA256, Database: db.Name, Verified: test == testPassed})
 	}
 	for _, name := range []string{redisDataFile, redisUsersFile, recordsFile} {
+		if out.isWithout(partOfFile[name]) {
+			continue
+		}
 		artifact, ok := others[name]
 		if !ok || artifact.Path != name {
 			return nil, fmt.Errorf("%s is not in the manifest", name)
@@ -411,7 +440,7 @@ func readOpenedBackup(dir, id string) (*storedBackup, error) {
 		}
 		test := testFailed
 		switch {
-		case out.test == testNone:
+		case out.test == testNone || out.untried(db.Name):
 			test = testNone
 		case dump.Verified:
 			test = testPassed
@@ -455,7 +484,19 @@ func openInventory(dir string) (*os.File, error) {
 func (b *storedBackup) describe(in *backupwork.Inventory, size int64) {
 	b.inventoryBytes = size
 	b.server, b.postgres = plainText(in.Server, 253), max(0, in.PostgreSQL)
-	b.redis = &backupwork.RedisData{Keys: max(0, in.RedisData.Keys), Users: max(0, in.RedisData.Users)}
+	for _, one := range in.Without {
+		if one.IsWithout() && !b.isWithout(one.Part) {
+			b.without = append(b.without, one)
+		}
+	}
+	for _, one := range in.Untested {
+		if one.IsUntested() && (one.Name == "" || backupwork.ValidName(one.Name)) && len(b.untested) < maxNamed {
+			b.untested = append(b.untested, one)
+		}
+	}
+	if b.redis = nil; !b.isWithout(backup.PartRedis) {
+		b.redis = &backupwork.RedisData{Keys: max(0, in.RedisData.Keys), Users: max(0, in.RedisData.Users)}
+	}
 	for _, one := range in.Missing {
 		switch one.Reason {
 		case backup.ReasonNoConnections, backup.ReasonInterruptedDrop, backup.ReasonDumpFailed, backup.ReasonRestoreFailed:

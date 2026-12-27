@@ -18,6 +18,9 @@ const postgresDropVerifyTimeoutMessage = "The backup could not be verified in ti
 
 const (
 	postgresDropNoCopy = "Off-host copy is incomplete."
+	// And these two for a database that is in the backup and that nobody tried to restore.
+	postgresDropUntested   = "Restore evidence is missing or stale."
+	postgresDropNoArtifact = "Backup has no matching PostgreSQL artifact."
 	// A downloaded file is a copy outside this server too (ADR-025).
 	postgresDropDownload = postgresDropNoCopy + " Download the newest backup on the page Backup and restore, and then confirm that you have the file."
 	postgresDropConfirm  = postgresDropNoCopy + " The newest backup was downloaded. Confirm that you have the file."
@@ -61,9 +64,9 @@ func dropGateDenied(reason string) bool {
 	case "Backup manifest is invalid.",
 		"Backup is older than 24 hours.",
 		"Backup cluster identity does not match.",
-		"Backup has no matching PostgreSQL artifact.",
+		postgresDropNoArtifact,
 		postgresDropNoCopy,
-		"Restore evidence is missing or stale.":
+		postgresDropUntested:
 		return true
 	default:
 		return false
@@ -139,6 +142,10 @@ func (s *Server) handlePostgresDatabaseDrop(w http.ResponseWriter, r *http.Reque
 			Manifest:         manifest,
 		})
 		if !gate.Allowed {
+			// Before the question about a copy, or the owner downloads a file for nothing.
+			if why := s.whyUntested(manifest.BackupSetID, database); why != "" && (gate.Reason == postgresDropNoCopy || gate.Reason == postgresDropUntested || gate.Reason == postgresDropNoArtifact) {
+				return postgresDropGateError{status: http.StatusForbidden, code: CodeForbidden, message: postgresDropUntested, fields: map[string]string{"reason": "not_tested", "why": why}}
+			}
 			if gate.Reason == postgresDropNoCopy {
 				refused := postgresDropGateError{status: http.StatusForbidden, code: CodeForbidden, message: postgresDropDownload,
 					fields: map[string]string{"reason": "not_downloaded", "backup_id": manifest.BackupSetID}}

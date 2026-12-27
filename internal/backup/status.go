@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/SSujitX/redgres/internal/securefile"
@@ -95,6 +96,10 @@ type BackupStatus struct {
 	DatabaseCount   int              `json:"database_count"`
 	SizeBytes       int64            `json:"size_bytes"`
 	FailedDatabases []FailedDatabase `json:"failed_databases"`
+	// Without and Untested came with 1.6. Older versions do not look at them, so what they
+	// mean for a run also has a failure code that those know.
+	Without  []Gap `json:"without,omitempty"`
+	Untested []Gap `json:"untested,omitempty"`
 }
 
 // FailedDatabase has no verified dump in the set. LastGoodAt is the time of the
@@ -137,8 +142,13 @@ func LoadStatus(catalogDir string, now time.Time) (Status, error) {
 		code := FailureInterrupted
 		run.Outcome, run.FailureCode = OutcomeFailed, &code
 	}
-	if b := status.LastBackup; b != nil && b.FailedDatabases == nil { // written by an older release
-		b.FailedDatabases = []FailedDatabase{}
+	if b := status.LastBackup; b != nil {
+		if b.FailedDatabases == nil { // written by an older release
+			b.FailedDatabases = []FailedDatabase{}
+		}
+		// A newer release can know more words.
+		b.Without = slices.DeleteFunc(b.Without, func(g Gap) bool { return !g.IsWithout() })
+		b.Untested = slices.DeleteFunc(b.Untested, func(g Gap) bool { return !g.IsUntested() })
 	}
 	return status, nil
 }

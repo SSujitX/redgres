@@ -1,10 +1,10 @@
 import { useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import { restoreBackup, type Accepted, type Backup, type Backups, type RestoreRequest, type RestoreWay } from "../../api/backups";
+import { restoreBackup, type Accepted, type Backup, type Backups, type BackupTest, type RestoreRequest, type RestoreWay } from "../../api/backups";
 import Choice from "../../components/Choice";
 import { displayText } from "../../text/displayText";
 import BackupDialog from "./BackupDialog";
 import { Name, WayButton, type Go } from "./BackupParts";
-import { choiceOf, freeName, isForeign, isToCome, lastThrough, momentIn, restoreReason, roomText, sentence, versionReason, whyMissing, type Reason } from "./backupText";
+import { choiceOf, freeName, isForeign, isToCome, lastThrough, momentIn, restoreReason, roomText, sentence, testOfRedis, versionReason, whyMissing, type Reason } from "./backupText";
 import { nextText, offText } from "./scheduleText";
 import { runs } from "./useBackups";
 import { usePresent } from "./usePresent";
@@ -37,12 +37,19 @@ function holds(backup: Backup, subject: string): boolean {
   return subject === redis ? backup.redis !== null : backup.databases.some(({ name }) => keyOf(name) === subject);
 }
 
+/** What the restore test said about it. */
+function testIn(backup: Backup, subject: string): BackupTest {
+  return subject === redis ? testOfRedis(backup) : (backup.databases.find(({ name }) => keyOf(name) === subject)?.test ?? "passed");
+}
+
 /** The newest that is good for it, or else the newest that has it. One from a file only when this server made none with it. */
 function bestFor(backups: Backup[], subject: string): Backup | undefined {
   const all = backups.filter((backup) => holds(backup, subject));
   const own = all.filter(({ by }) => by !== "file");
   const having = own.length > 0 ? own : all;
-  const good = having.find((backup) => backup.databases.some(({ name, test, restore }) => keyOf(name) === subject && test === "passed" && restore === ""));
+  const good = having.find(
+    (backup) => testIn(backup, subject) === "passed" && (subject === redis || backup.databases.some(({ name, restore }) => keyOf(name) === subject && restore === "")),
+  );
   return good ?? having[0];
 }
 
@@ -108,7 +115,12 @@ export default function RestoreDialog({ now, start, csrf, go, onStarted, onStopB
       return whyNone(chosen.name, now);
     }
     if (subject === redis) {
-      return kept.filter(({ what }) => what === "redis").length >= mostKept ? restoreReason("too_many_kept") : null;
+      if (kept.filter(({ what }) => what === "redis").length >= mostKept) {
+        return restoreReason("too_many_kept");
+      }
+      return backup && testOfRedis(backup) === "failed"
+        ? { text: `The copy of Redis from ${momentIn(backup.made_at)} did not pass its test. Choose another one.` }
+        : null;
     }
     if (!database) {
       return null;
@@ -171,7 +183,7 @@ export default function RestoreDialog({ now, start, csrf, go, onStarted, onStopB
                 <select id={`${id}-from`} value={backupId} disabled={submitting} onChange={(event) => chooseBackup(event.target.value)}>
                   {choices.map((one) => (
                     <option key={one.id} value={one.id}>
-                      {choiceOf(one, one.databases.find(({ name }) => keyOf(name) === subject)?.test ?? "passed")}
+                      {choiceOf(one, testIn(one, subject))}
                     </option>
                   ))}
                 </select>
@@ -201,7 +213,7 @@ export default function RestoreDialog({ now, start, csrf, go, onStarted, onStopB
                   onChoose={setChosenWay}
                 />
               )}
-              {database && database.test !== "passed" ? (
+              {testIn(backup, subject) !== "passed" ? (
                 <p className="field-hint">
                   Nobody has tested yet whether this backup can be restored. If it cannot, nothing changes.
                 </p>

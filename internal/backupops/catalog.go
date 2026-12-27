@@ -1,7 +1,6 @@
 package backupops
 
 import (
-	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -16,7 +15,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/SSujitX/redgres/internal/backup"
@@ -186,11 +184,15 @@ const tempPrefix = ".tmp-"
 //
 // The mode is set on the open file, whose umask may be narrower. root.Chmod would use
 // a system call that the unit forbids on AlmaLinux 9.
-func writeJSON(root *os.Root, name string, value any, mode fs.FileMode, owner *account, check func(temp string) error) (err error) {
+func writeJSON(root *os.Root, name string, value any, mode fs.FileMode, owner *account, check func(temp string) error) error {
 	raw, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
 		return err
 	}
+	return replaceIn(root, name, append(raw, '\n'), mode, owner, check)
+}
+
+func replaceIn(root *os.Root, name string, raw []byte, mode fs.FileMode, owner *account, check func(temp string) error) (err error) {
 	temp := tempPrefix + randomID()
 	file, err := root.OpenFile(temp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
@@ -201,7 +203,7 @@ func writeJSON(root *os.Root, name string, value any, mode fs.FileMode, owner *a
 			_ = root.Remove(temp)
 		}
 	}()
-	if _, err = file.Write(append(raw, '\n')); err == nil {
+	if _, err = file.Write(raw); err == nil {
 		err = file.Chmod(mode)
 	}
 	if err == nil && owner != nil {
@@ -299,6 +301,18 @@ func (c *catalog) saveStatus(status backup.Status) error {
 	return writeJSON(c.root, backup.StatusName, status, 0o600, c.owner, nil)
 }
 
+// opensGate reports whether the backup that the DROP gate reads now can still open it
+// for a database of the same cluster, and is there.
+func (c *catalog) opensGate(systemIdentifier string, now time.Time) bool {
+	current, err := backup.LoadCurrent(c.dir)
+	if err != nil || current.Restore.Outcome != backup.RestoreOutcomeSucceeded || current.Cluster.SystemIdentifier != systemIdentifier ||
+		current.CompletedAt.After(now) || now.Sub(current.CompletedAt) > backup.BackupMaxAge {
+		return false
+	}
+	info, err := c.sets.Lstat(current.BackupSetID)
+	return err == nil && info.IsDir()
+}
+
 // publish makes set the manifest the DROP gate reads.
 func (c *catalog) publish(s *backupSet) error {
 	manifest := s.manifest
@@ -323,7 +337,12 @@ type backupSet struct {
 	shared   []string // dumps and the inventory, when the application user may read them
 	progress *progress
 	failed   []failedDatabase
-	manifest backup.Manifest // artifact paths are relative to the set
+	without  []backup.Gap // parts beside the databases that are not in it
+	untested []backup.Gap // what the restore test left out
+	partErrs []error      // what went wrong with Redis and the records
+	// inventory is what describe wrote, or nil.
+	inventory *backupwork.Inventory
+	manifest  backup.Manifest // artifact paths are relative to the set
 }
 
 // failedDatabase has no verified dump in the set. One database must not keep the
@@ -341,17 +360,66 @@ func (s *backupSet) fail(name, reason string, err error) {
 // the set, but not as proof of a backup. The one of a project is still handed over:
 // the file that the owner downloads holds every database that the inventory names.
 func (s *backupSet) reject(name string, err error) {
+	s.unverify(name)
+	s.fail(name, backup.ReasonRestoreFailed, err)
+}
+
+func (s *backupSet) unverify(name string) {
 	for i := range s.manifest.Artifacts {
 		artifact := &s.manifest.Artifacts[i]
 		if artifact.Kind == backup.ArtifactKindPostgresDatabase && artifact.Name == name {
 			artifact.Kind = backup.ArtifactKindPostgresUnverified
 		}
 	}
-	s.fail(name, backup.ReasonRestoreFailed, err)
 }
 
-// failedErr names every database without a verified dump, or is nil.
+// leaveUntested records that there was no room for the restore test of a database. That
+// is no failure, but the manifest must not call its dump verified, for others were tested.
+func (s *backupSet) leaveUntested(name string) {
+	s.unverify(name)
+	s.untested = append(s.untested, backup.Gap{Part: backup.PartDatabase, Name: name, Reason: backup.UntestedNoRoom})
+}
+
+// leaveAllUntested records why the restore test did not look at any database.
+func (s *backupSet) leaveAllUntested(reason string) {
+	s.untested = append(s.untested, backup.Gap{Part: backup.PartDatabases, Reason: reason})
+}
+
+// noneTested says why nothing proves that the databases in the set restore, or is empty.
+func (s *backupSet) noneTested() string {
+	for _, gap := range s.untested {
+		if gap.Part == backup.PartDatabases {
+			return gap.Reason
+		}
+	}
+	return ""
+}
+
+// leaveOut records that a part beside the databases is not in the set, and takes out what
+// it has of that part: everything that came after the first artifacts of others.
+func (s *backupSet) leaveOut(part, reason string, others int, cause error) {
+	for _, artifact := range s.manifest.Artifacts[others:] {
+		_ = s.root.Remove(artifact.Path)
+	}
+	s.manifest.Artifacts = s.manifest.Artifacts[:others]
+	s.without = append(s.without, backup.Gap{Part: part, Reason: reason})
+	// Its text only: a time limit or a full disk of this part is not one of the run.
+	s.partErrs = append(s.partErrs, failuref(reason, "this backup is without %s: %v", partNames[part], cause))
+}
+
+var partNames = map[string]string{backup.PartRedis: "Redis", backup.PartRecords: "the records of Redgres"}
+
+func (s *backupSet) isWithout(part string) bool {
+	return slices.ContainsFunc(s.without, func(gap backup.Gap) bool { return gap.Part == part })
+}
+
+// failedErr names every database without a verified dump and every part that is missing
+// or did not pass its test, or is nil.
 func (s *backupSet) failedErr() error {
+	return errors.Join(append([]error{s.databasesErr()}, s.partErrs...)...)
+}
+
+func (s *backupSet) databasesErr() error {
 	if len(s.failed) == 0 {
 		return nil
 	}
@@ -438,17 +506,30 @@ func (s *backupSet) add(ctx context.Context, kind, name, fileName string, write 
 
 // describe writes the inventory beside the manifest. It is not an artifact in there:
 // with as many databases as a manifest can hold, one more would make it unreadable.
-func (s *backupSet) describe(inventory []byte) error {
-	file, err := s.root.OpenFile(backupwork.InventoryName, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+func (s *backupSet) describe(inventory *backupwork.Inventory) error {
+	raw, err := json.Marshal(inventory)
 	if err != nil {
 		return err
 	}
-	_, err = file.Write(inventory)
-	if err == nil {
-		err = file.Sync()
+	if err := replaceIn(s.root, backupwork.InventoryName, raw, 0o600, nil, nil); err != nil {
+		return err
 	}
-	s.shared = append(s.shared, backupwork.InventoryName)
-	return errors.Join(err, file.Close())
+	if s.inventory == nil {
+		s.shared = append(s.shared, backupwork.InventoryName)
+	}
+	s.inventory = inventory
+	return nil
+}
+
+// describeTest adds to the inventory what the restore test left out. The file from before
+// the test stays when that does not work.
+func (s *backupSet) describeTest() error {
+	if s.inventory == nil || len(s.untested) == 0 {
+		return nil
+	}
+	described := *s.inventory
+	described.Untested = s.untested
+	return s.describe(&described)
 }
 
 // open returns an artifact for reading after checking it still matches its
@@ -555,37 +636,16 @@ func (r contextReader) Read(p []byte) (int, error) {
 	return r.r.Read(p)
 }
 
-// prune applies retention to placed sets (ADR-025, point 6). Kept are the newest of
-// each of the last keep days that have one, and the two newest of all. A day without
-// a backup does not count: a server that was off, or a timer that runs once a week,
-// must not lose what it has.
-//
-// Kept as well are the published set and the newest set with a successful restore
-// test, and for each database the newest set with a verified dump of it: a database can
-// fail for longer than all of that. When it has none, the newest dump of any kind
-// counts. For a database that does not exist any more this ends when it is gone for
-// backupwork.DeletedLife. since says from when each of names is missing.
-//
-// Sets dated in the future, written while the clock was wrong, count as older than all
-// others, or they would hold their place for good.
-//
-// It also returns when each database of the new set was last in a verified one. Without
-// a new set nobody knows which databases exist, so all count as if they did.
-func (c *catalog) prune(ctx context.Context, keep int, set *backupSet, since func(names []string) map[string]time.Time) (removed []string, lastGood map[string]time.Time, err error) {
+// retention asks backupwork.Retain about the placed sets. The published one stays, and so
+// does set, the new one. since says from when each of the databases is missing that set does
+// not know any more. Without a new set nobody knows which exist, so all count as if they did.
+func (c *catalog) retention(keep int, set *backupSet, since func(names []string) map[string]time.Time, now time.Time) (backupwork.Retention, error) {
 	entries, err := fs.ReadDir(c.sets.FS(), ".")
 	if err != nil {
-		return nil, nil, err
+		return backupwork.Retention{}, err
 	}
-	now := time.Now()
-	completed := map[string]time.Time{}
-	newest := func(kept, id string) string {
-		if kept == "" || completed[id].After(completed[kept]) {
-			return id
-		}
-		return kept
-	}
-	var verified string
-	good, dumped := map[string]string{}, map[string]string{} // database to set
+	var sets []backupwork.StoredSet
+	missing := map[string]bool{}
 	for _, entry := range entries {
 		id := entry.Name()
 		if !setName.MatchString(id) || !entry.IsDir() {
@@ -595,66 +655,59 @@ func (c *catalog) prune(ctx context.Context, keep int, set *backupSet, since fun
 		if err != nil || manifest.BackupSetID != id {
 			continue // not provably a set this command wrote, or deleted meanwhile
 		}
-		completed[id] = manifest.CompletedAt
-		if manifest.CompletedAt.After(now) {
-			completed[id] = manifest.CompletedAt.AddDate(-10000, 0, 0) // keeps their order
-		}
-		tested := manifest.Restore.Outcome == backup.RestoreOutcomeSucceeded
-		if tested {
-			verified = newest(verified, id)
-		}
+		one := backupwork.StoredSet{ID: id, At: manifest.CompletedAt, By: c.madeBy(id), Tested: manifest.Restore.Outcome == backup.RestoreOutcomeSucceeded}
 		for _, artifact := range manifest.Artifacts {
+			one.Bytes += artifact.SizeBytes
 			switch artifact.Kind {
 			case backup.ArtifactKindPostgresDatabase:
-				if tested {
-					good[artifact.Name] = newest(good[artifact.Name], id)
-				}
+				one.Verified = append(one.Verified, artifact.Name)
 				fallthrough
 			case backup.ArtifactKindPostgresUnverified:
-				dumped[artifact.Name] = newest(dumped[artifact.Name], id)
+				one.Dumped = append(one.Dumped, artifact.Name)
+				missing[artifact.Name] = true
+			case backup.ArtifactKindRedisRDB:
+				one.Redis = true
+			case backup.ArtifactKindRedgresSQLite:
+				one.Records = true
 			}
 		}
+		sets = append(sets, one)
 	}
-
-	ids := slices.SortedFunc(maps.Keys(completed), func(a, b string) int {
-		return cmp.Or(completed[b].Compare(completed[a]), strings.Compare(a, b))
-	})
-	kept := map[string]bool{verified: true}
+	var always []string
 	if current, err := backup.LoadCurrent(c.dir); err == nil {
-		kept[current.BackupSetID] = true
+		always = append(always, current.BackupSetID)
 	}
-	days := map[string]bool{}
-	for i, id := range ids {
-		day := completed[id].Local().Format(time.DateOnly)
-		if i < 2 || !days[day] && len(days) < keep {
-			kept[id] = true
-		}
-		days[day] = true
-	}
-	lastGood = map[string]time.Time{}
 	var gone map[string]time.Time
 	if set != nil {
-		kept[set.id] = true
-		missing := maps.Clone(dumped)
+		always = append(always, set.id)
 		for _, name := range set.databases() {
 			delete(missing, name)
-			if at := completed[good[name]]; at.After(time.Time{}) { // else there is none, or its date is wrong
-				lastGood[name] = at
-			}
 		}
 		gone = since(slices.Collect(maps.Keys(missing)))
 	}
-	for name, id := range dumped {
-		if good[name] != "" {
-			id = good[name]
-		}
-		if at, deleted := gone[name]; !deleted || now.Sub(at) < backupwork.DeletedLife {
-			kept[id] = true
-		}
+	return backupwork.Retain(sets, keep, now, gone, always...), nil
+}
+
+// madeBy says who asked for a set. One without an inventory was made before 1.4, when
+// there was only the timer.
+func (c *catalog) madeBy(id string) backupwork.By {
+	file, err := securefile.OpenRegular(filepath.Join(c.dir, setsName, id, backupwork.InventoryName), os.O_RDONLY, 0)
+	if err != nil {
+		return backupwork.ByUnknown
 	}
-	old := slices.DeleteFunc(ids, func(id string) bool { return kept[id] })
-	removed, err = removeDirs(ctx, c.sets, nil, old)
-	return removed, lastGood, err
+	defer file.Close()
+	return backupwork.MadeBy(file)
+}
+
+// prune removes what the rule does not keep. It also returns when each database of the new
+// set was last in a verified one.
+func (c *catalog) prune(ctx context.Context, keep int, set *backupSet, since func(names []string) map[string]time.Time) (removed []string, lastGood map[string]time.Time, err error) {
+	rule, err := c.retention(keep, set, since, time.Now())
+	if err != nil {
+		return nil, nil, err
+	}
+	removed, err = removeDirs(ctx, c.sets, nil, rule.Old)
+	return removed, rule.Good, err
 }
 
 // databases names every database this run knows of, with a dump or without.

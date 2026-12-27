@@ -46,6 +46,8 @@ export function backup(n: number, made_at: string, more: Partial<Backup> = {}): 
     missing: [],
     outside: [],
     redis: { keys: 48_210, users: 4 },
+    without: [],
+    untested: [],
     ...more,
   };
 }
@@ -64,6 +66,35 @@ export const backups = [
   backup(5, "2026-12-22T02:44:01Z", { databases: [...databases, shopOld], last_of: ["shop_old"], size_bytes: 1.3 * GIB }),
   backup(6, "2026-12-14T14:05:00Z", { by: "file", server: "db1", until: "2026-12-30T09:12:00Z", file_bytes: null, databases: databases.slice(0, 4), size_bytes: 612 * MIB }),
   backup(7, "2026-12-11T02:40:10Z", { by: "", postgres: "", file_bytes: null, redis: null, test: "not_tested", size_bytes: 940 * MIB, databases: databases.slice(0, 11).map((one) => ({ ...one, size_bytes: null, test: "not_tested" as const })) }),
+];
+
+const savedOnly = databases.map((one) => ({ ...one, test: "not_tested" as const }));
+const testedOnceADay: Backup["untested"] = [{ part: "databases", reason: "once_a_day" }, { part: "redis", reason: "once_a_day" }];
+
+/** One every 6 hours from 02:00, and that one is tested. Redis did not run at 14:00, and there was no room for a test yesterday. */
+export const severalADay = [
+  backup(11, "2026-12-25T14:06:12Z", {
+    test: "not_tested",
+    redis: null,
+    without: [{ part: "redis", reason: "redis_unavailable" }],
+    untested: [testedOnceADay[0]],
+    databases: savedOnly,
+    outside: [{ kind: "database", name: "legacy_shop" }],
+    size_bytes: 1.1 * GIB,
+  }),
+  backup(12, "2026-12-25T08:05:40Z", { test: "not_tested", untested: testedOnceADay, databases: savedOnly }),
+  backup(1, "2026-12-25T02:07:31Z", { newest_good: true }),
+  backup(13, "2026-12-24T20:05:12Z", { test: "not_tested", untested: testedOnceADay, databases: savedOnly }),
+  backup(2, "2026-12-24T16:20:12Z", {
+    by: "owner",
+    test: "not_tested",
+    untested: [{ part: "databases", reason: "no_room" }, { part: "redis", reason: "no_room" }],
+    databases: savedOnly,
+  }),
+  backup(14, "2026-12-24T02:08:02Z", {
+    untested: [{ part: "database", name: "storefront", reason: "no_room" }],
+    databases: databases.map((one) => (one.name === "storefront" ? { ...one, test: "not_tested" as const } : one)),
+  }),
 ];
 
 export const keptDatabase: Kept = {
@@ -206,11 +237,18 @@ export const everyDay: Schedule = {
   enabled: true,
   days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
   time: "02:30",
+  every: 0,
+  times: ["02:30"],
   zone: "UTC",
   offset_minutes: 0,
   next_at: "2026-12-26T02:30:00Z",
   stopped: false,
 };
+
+export const everySixHours: Schedule = { ...everyDay, time: "02:00", every: 6, times: ["02:00", "08:00", "14:00", "20:00"], next_at: "2026-12-25T20:00:00Z" };
+
+/** How the last one of them ended, five minutes ago. */
+export const withoutRedisRun: BackupRun = { ...nightRun, id: id(32), started_at: "2026-12-25T14:00:02Z", ended_at: "2026-12-25T14:06:12Z", failed: "redis_unavailable", backup_id: id(11) };
 
 export const calmBackups = {
   available: true,
@@ -227,14 +265,15 @@ export const calmBackups = {
   backups,
   deleted: [{ name: "shop_old", backup_id: id(5), at: "2026-12-22T02:44:01Z", until: "2027-01-21T02:44:01Z" }],
   kept: [] as Kept[],
-  room: { free_bytes: 71 * GIB, backups_bytes: 8.4 * GIB } as Backups["room"],
+  room: { free_bytes: 71 * GIB, backups_bytes: 8.4 * GIB, least_bytes: 1.5 * GIB, want_bytes: 2.8 * GIB, goes: [] } as Backups["room"],
   postgres: { version: "19.0", ready: true, needed: "19.0" } as Backups["postgres"],
   downloaded: { backup_id: id(9), at: "2026-12-16T09:12:00Z" } as { backup_id: string; at: string } | null,
+  drop_backup_id: lastNight.id,
   request_id: "00000000000000000000000000000011",
 };
 
 /** A new server: nothing was saved yet. */
-export const noBackups = { ...calmBackups, backup: null, usual_seconds: 0, backups: [], deleted: [], downloaded: null, room: { free_bytes: 71 * GIB, backups_bytes: 0 } };
+export const noBackups = { ...calmBackups, backup: null, usual_seconds: 0, backups: [], deleted: [], downloaded: null, drop_backup_id: "", room: { free_bytes: 71 * GIB, backups_bytes: 0, least_bytes: 0, want_bytes: 0, goes: [] } };
 
 export const databaseList = Object.keys(sizes).map((name, index) => ({
   name,

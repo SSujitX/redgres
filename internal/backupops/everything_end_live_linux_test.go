@@ -2,6 +2,7 @@ package backupops
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/SSujitX/redgres/internal/auth"
+	"github.com/SSujitX/redgres/internal/backup"
 	"github.com/SSujitX/redgres/internal/backupwork"
 	"github.com/SSujitX/redgres/internal/database"
 )
@@ -161,6 +163,82 @@ func TestLiveNewServerNamesAPartThatDidNotCome(t *testing.T) {
 			t.Errorf("the log is %q", events)
 		}
 	})
+}
+
+// lacking makes the unlocked files those of a backup without a part (ADR-034).
+func (n *newServer) lacking(part, reason string, names ...string) {
+	n.t.Helper()
+	n.changeInventory(func(in *backupwork.Inventory) {
+		in.Without = append(in.Without, backup.Gap{Part: part, Reason: reason})
+	})
+	path := filepath.Join(backupwork.FilesDir, backupwork.ContentsName)
+	var c backupwork.Contents
+	noError(n.t, json.Unmarshal(readFile(n.t, path), &c))
+	c.Files = slices.DeleteFunc(c.Files, func(f backupwork.File) bool { return slices.Contains(names, f.Name) })
+	raw, err := json.Marshal(c)
+	noError(n.t, errors.Join(err, os.WriteFile(path, raw, 0o600)))
+	for _, name := range names {
+		noError(n.t, os.Remove(filepath.Join(backupwork.FilesDir, name)))
+	}
+}
+
+// Redis did not run on the old server, or its records could not be read. The databases come
+// back all the same, and what is here of the lacking part stays.
+func TestLiveNewServerGoesOnWithoutAPart(t *testing.T) {
+	n := liveNewServer(t, "small", imageOfNew())
+	redis := func(n *newServer) {
+		n.lacking(backup.PartRedis, backup.FailureRedisUnavailable, redisDumpName, redisUsersName)
+	}
+	records := func(n *newServer) { n.lacking(backup.PartRecords, backup.FailureSQLiteBackup, stateName) }
+	noRedis := backupwork.Outcome{Name: string(backupwork.StepRedis), Failed: backupwork.FailedMissing}
+	noAccount := backupwork.Outcome{Name: string(backupwork.StepAccount), Failed: backupwork.FailedMissing}
+	noLog := backupwork.Outcome{Name: string(backupwork.StepRecords), Failed: backupwork.FailedMissing}
+	for _, tc := range []struct {
+		name     string
+		lacks    []func(*newServer)
+		parts    []backupwork.Outcome
+		redis    string // its keys and users afterwards
+		account  string
+		withLogs bool
+	}{
+		{"without Redis", []func(*newServer){redis}, []backupwork.Outcome{noRedis}, "0default", oldOwnerName, true},
+		{"without the records", []func(*newServer){records}, []backupwork.Outcome{noAccount, noLog}, "", "", false},
+		{"without both", []func(*newServer){redis, records}, []backupwork.Outcome{noAccount, noRedis, noLog}, "0default", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			n := *n
+			n.liveHost = n.liveHost.in(t)
+			n.begin()
+			for _, lack := range tc.lacks {
+				lack(&n)
+			}
+			if p := n.plan(); p.Refused != "" || len(p.Without) != len(tc.lacks) || len(p.Databases) != 3 {
+				t.Fatalf("the plan says %s", asText(p))
+			}
+			run := n.run(nil)
+			wantRun(t, run, "")
+			same(t, "what did not come", asText(run.Parts), asText(tc.parts))
+			for _, name := range []string{"crm", "crm_archive", `Café "x"`} {
+				same(t, "content of "+name, n.content(name), n.old.Content[name])
+			}
+			if tc.redis == "" {
+				same(t, "Redis", n.live.digest(), n.old.Digest)
+			} else {
+				same(t, "Redis", n.live.do("DBSIZE")+n.live.do("ACL USERS"), tc.redis)
+			}
+			n.accountIs(tc.account)
+			if events := eventsOf(t, liveState); (len(events) > len(n.old.Events)) != tc.withLogs {
+				t.Errorf("the log is %q", events)
+			}
+			n.movedSays(run, run, run.Databases)
+			n.noFilesLeft()
+		})
+	}
+
+	// A part that is gone without a word is damage.
+	n.begin()
+	n.lacking(backup.PartRecords, "made up", redisDumpName, redisUsersName)
+	n.refuses("Redis is gone", backupwork.FailedDamaged, "")
 }
 
 // accountIs checks the name of the account of this server, which is empty without one.

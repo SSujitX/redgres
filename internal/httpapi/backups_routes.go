@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/SSujitX/redgres/internal/backup"
 	"github.com/SSujitX/redgres/internal/backupwork"
 	"github.com/SSujitX/redgres/internal/postgresadmin"
 )
@@ -49,7 +50,10 @@ type backupsBody struct {
 	Room         *backupRoom     `json:"room"`
 	Postgres     *backupPostgres `json:"postgres"`
 	Downloaded   *downloadedItem `json:"downloaded"`
-	RequestID    string          `json:"request_id"`
+	// DropBackupID is the backup that the deletion of a database asks for: the newest that
+	// was tested, or the newest of all when none can open the way.
+	DropBackupID string `json:"drop_backup_id"`
+	RequestID    string `json:"request_id"`
 }
 
 type backupJobBody struct {
@@ -157,6 +161,10 @@ type backupItem struct {
 	Missing    []backupwork.Forgotten `json:"missing"`
 	Outside    []backupwork.Outside   `json:"outside"`
 	Redis      *backupRedis           `json:"redis"`
+	// Without are the parts beside the databases that it lacks, Untested what its restore
+	// test left out, each with the reason.
+	Without  []backup.Gap `json:"without"`
+	Untested []backup.Gap `json:"untested"`
 }
 
 type backupDatabase struct {
@@ -194,6 +202,12 @@ type keptItem struct {
 type backupRoom struct {
 	FreeBytes    int64 `json:"free_bytes"`
 	BackupsBytes int64 `json:"backups_bytes"`
+	// LeastBytes is what the last backup needed to be free before it began, and WantBytes
+	// the same with the room for its restore test. Both are 0 until one was made.
+	LeastBytes int64 `json:"least_bytes"`
+	WantBytes  int64 `json:"want_bytes"`
+	// Goes names the backups of the last two days that have to go for the next one.
+	Goes []string `json:"goes"`
 }
 
 type backupPostgres struct {
@@ -301,7 +315,8 @@ func (s *Server) handleBackups(w http.ResponseWriter, r *http.Request) {
 	for _, one := range list {
 		total += one.bytes
 		item := backupItem{ID: one.id, MadeAt: one.madeAt, By: one.by, Postgres: versionText(one.postgres), SizeBytes: one.bytes, FileBytes: s.downloadSize(one, key), Test: one.test,
-			NewestGood: one == copies.newestGood, LastOf: []string{}, Databases: []backupDatabase{}, Missing: orEmpty(one.missing), Outside: orEmpty(one.outside)}
+			NewestGood: one == copies.newestGood, LastOf: []string{}, Databases: []backupDatabase{}, Missing: orEmpty(one.missing), Outside: orEmpty(one.outside),
+			Without: orEmpty(one.without), Untested: orEmpty(one.untested)}
 		if one.fromFile() {
 			item.Server, item.Until = one.server, &one.until
 		}
@@ -331,10 +346,39 @@ func (s *Server) handleBackups(w http.ResponseWriter, r *http.Request) {
 		}
 		body.Kept = append(body.Kept, item)
 	}
+	if current, err := backup.LoadCurrent(s.cfg.BackupCatalogDir); err == nil {
+		body.DropBackupID = current.BackupSetID
+	}
 	if free := s.backups.host.free(s.cfg.BackupCatalogDir); free != nil {
-		body.Room = &backupRoom{FreeBytes: *free, BackupsBytes: total}
+		body.Room = &backupRoom{FreeBytes: *free, BackupsBytes: total, Goes: s.goesForRoom(list, run.backup, *free, body.DropBackupID, now)}
+		if last := run.backup; last != nil {
+			body.Room.LeastBytes, body.Room.WantBytes = max(0, last.LeastBytes), max(0, last.WantBytes)
+		}
 	}
 	s.writeJSON(w, r, http.StatusOK, body)
+}
+
+// goesForRoom names the backups of the last two days that have to go before the next one
+// begins, by the rule of the job. What it needs is what the last one needed. Nobody knows
+// that before the first one of this version, and then the job says what is missing.
+func (s *Server) goesForRoom(list []*storedBackup, last *backupwork.BackupRun, free int64, current string, now time.Time) []string {
+	goes := []string{}
+	if last == nil || last.LeastBytes <= 0 {
+		return goes
+	}
+	var sets []backupwork.StoredSet
+	for _, one := range list {
+		if !one.fromFile() && one.test != testRunning {
+			sets = append(sets, one.rule)
+		}
+	}
+	rule := backupwork.Retain(sets, s.keepDays(s.backupSchedule()), now, nil, current)
+	for _, one := range backupwork.ForRoom(rule.Spare, free, last.LeastBytes, max(last.LeastBytes, last.WantBytes)) {
+		if len(goes) < backupwork.MaxRemove {
+			goes = append(goes, one.ID)
+		}
+	}
+	return goes
 }
 
 // newestOwn is when the newest backup of this server was made, or the zero time. One from
@@ -544,6 +588,21 @@ func (s *Server) downloadOf(id, database string) (_ time.Time, can bool, _ error
 		return time.Time{}, can, nil
 	}
 	return time.Unix(at, 0), can, err
+}
+
+// whyUntested says why nobody tried to restore a database of this backup. It is empty when
+// somebody did, or when the backup says nothing about it.
+func (s *Server) whyUntested(id, database string) string {
+	one := findBackup(s.storedBackups(nil, false, time.Now()), id)
+	if one == nil {
+		return ""
+	}
+	for _, gap := range one.untested {
+		if gap.Part == backup.PartDatabases || gap.Part == backup.PartDatabase && gap.Name == database {
+			return gap.Reason
+		}
+	}
+	return ""
 }
 
 func lastDownload(db *sql.DB) (*downloadedItem, error) {

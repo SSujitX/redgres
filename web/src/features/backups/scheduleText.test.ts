@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { backupsNow, everyDay } from "../../../e2e/backups-data";
 import type { Day } from "../../api/backups";
-import { daysText, halfHours, hereText, nextText, offText, scheduleText } from "./scheduleText";
+import { daysText, halfHours, hereText, nextText, offText, often, scheduleText, timesOf } from "./scheduleText";
 
 it.each<[string, string]>([
   ["mon tue wed thu fri sat sun", "Every day"],
@@ -21,7 +21,26 @@ it.each<[string, string]>([
 });
 
 it("says the days and the time together", () => {
-  expect(scheduleText({ days: ["mon", "tue", "wed", "thu", "fri"], time: "02:30" })).toBe("Monday to Friday at\u00a002:30");
+  const workdays: Day[] = ["mon", "tue", "wed", "thu", "fri"];
+  expect(scheduleText({ days: workdays, time: "02:30", every: 0 })).toBe("Monday to Friday at\u00a002:30");
+  expect(scheduleText({ days: workdays, time: "02:30", every: 6 })).toBe("Monday to Friday, every\u00a06\u00a0hours");
+  expect(scheduleText({ days: everyDay.days, time: "02:30", every: 6 })).toBe("Every\u00a06\u00a0hours");
+  expect(scheduleText({ days: everyDay.days, time: "02:30", every: 1 })).toBe("Every hour");
+});
+
+// The same as Clocks in internal/backupwork/schedule.go.
+it.each([
+  ["02:30", 0, "02:30"],
+  ["02:30", 12, "02:30 14:30"],
+  ["14:00", 6, "02:00 08:00 14:00 20:00"],
+  ["23:30", 4, "03:30 07:30 11:30 15:30 19:30 23:30"],
+])("counts the times of a day from the chosen one in both directions: %s, %i", (time, every, times) => {
+  expect(timesOf(time, every).join(" ")).toBe(times);
+});
+
+it("offers only what divides a day", () => {
+  expect(often.map(({ every }) => every)).toEqual([0, 12, 6, 4, 3, 2, 1]);
+  expect(timesOf("02:30", 1)).toHaveLength(24);
 });
 
 it("offers every half hour of a day", () => {

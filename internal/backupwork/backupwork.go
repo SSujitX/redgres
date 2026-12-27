@@ -60,6 +60,10 @@ const (
 	IncomingLife = 24 * time.Hour
 	// DeletedLife is how long the last good backup of a deleted database is kept.
 	DeletedLife = 30 * 24 * time.Hour
+	// RecentLife is how long every backup stays, however many there are on one day.
+	RecentLife = 48 * time.Hour
+	// MaxRemove is how many backups one request may name. A request is a small file.
+	MaxRemove = 100
 
 	// MaxRecord is how large a file of a root job can be. The console reads as much.
 	MaxRecord = 8 << 20
@@ -134,6 +138,9 @@ type Request struct {
 type BackupRequest struct {
 	ID string    `json:"id"`
 	At time.Time `json:"at"`
+	// Remove are the backups that the owner agreed to lose when there is no room for the
+	// new one. The job takes only those that its own rule can spare.
+	Remove []string `json:"remove,omitempty"`
 }
 
 var (
@@ -159,7 +166,7 @@ func ValidTime(at time.Time) bool {
 }
 
 func (r BackupRequest) Validate() error {
-	if !ValidID(r.ID) || r.At.IsZero() {
+	if !ValidID(r.ID) || r.At.IsZero() || len(r.Remove) > MaxRemove || slices.ContainsFunc(r.Remove, func(id string) bool { return !ValidID(id) }) {
 		return ErrInvalid
 	}
 	return nil
@@ -291,7 +298,15 @@ type BackupRun struct {
 	// last one began, or when one by hand was good that took the place of one. One that
 	// only waited for a restore did not begin, unless the owner ended it.
 	DailyAt time.Time `json:"daily_at,omitzero"`
-	BootID  string    `json:"boot_id"`
+	// TestedAt is when the last run began whose restore test came to a result. With several
+	// backups a day only one of them is tested.
+	TestedAt time.Time `json:"tested_at,omitzero"`
+	// LeastBytes is what the last run needed to be free on the disk of the backups before it
+	// began, and WantBytes the same with the room for its restore test, when that uses the
+	// same disk. The next one needs about as much.
+	LeastBytes int64  `json:"least_bytes,omitempty"`
+	WantBytes  int64  `json:"want_bytes,omitempty"`
+	BootID     string `json:"boot_id"`
 }
 
 // RestoreRun is the last action of the restore job or the one under way.
@@ -324,8 +339,9 @@ type RestoreRun struct {
 	// Databases says how each came back, for WhatEverything.
 	Databases []Outcome `json:"databases,omitempty"`
 	// Parts names what else of the old server did not come along, for WhatEverything:
-	// StepRecords is its audit log, and StepAccount the account of the console. Detail is
-	// the name of the account that is here in its place.
+	// StepRecords is its audit log, StepAccount the account of the console, and StepRedis
+	// the data and the users of Redis, when they are not in the backup. Detail is the name of
+	// the account that is here in its place.
 	Parts  []Outcome `json:"parts,omitempty"`
 	BootID string    `json:"boot_id"`
 }

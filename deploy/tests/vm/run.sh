@@ -180,6 +180,7 @@ rehearse() {
   step 'extensions of PostgreSQL' ./vm/console.py extensions || true
   step 'the data after PostgreSQL restarted for one' ./vm/console.py data || true
   step 'backup' ./vm/console.py backup || true
+  step 'a backup without Redis' ./vm/console.py without || true
   step 'restore a database and Redis' ./vm/console.py restores || true
   step 'the data after the restores' ./vm/console.py data || true
   step 'restore the database with extensions' ./vm/console.py extended restore || true

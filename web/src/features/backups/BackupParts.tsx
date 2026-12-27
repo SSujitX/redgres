@@ -35,7 +35,23 @@ export function Names({ values }: { values: readonly string[] }) {
   ));
 }
 
-/** The account or the audit log of the old server, when they did not come along. */
+/** Where the documentation has the command that makes such a database one of Redgres. */
+const handOver = ["postgres-databases", headingPlace("A database that was made by hand")] as const;
+
+/** Databases that nobody made with Redgres. `lacking` says in what they are missing. */
+export function BroughtIn({ names, lacking, go }: { names: readonly string[]; lacking: string; go: Pick<Go, "onSelectArticle"> }) {
+  const one = names.length === 1;
+  return (
+    <>
+      <Names values={names} /> {one ? "was" : "were"} made by hand. {lacking} without {one ? "it, so it does" : "them, so they do"} not come to a new server.{" "}
+      <button type="button" className="link-button" onClick={() => go.onSelectArticle(...handOver)}>
+        How to hand {one ? "it" : "them"} over
+      </button>
+    </>
+  );
+}
+
+/** Redis, the account or the audit log of the old server, when they did not come along. */
 export function MissingParts({ parts, go }: { parts: readonly MissingPart[]; go: Omit<Go, "onSelectDatabase"> }) {
   return parts.map((part) => {
     const { text, way } = whyPart(part);

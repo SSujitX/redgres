@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/SSujitX/redgres/internal/auth"
+	"github.com/SSujitX/redgres/internal/backup"
 	"github.com/SSujitX/redgres/internal/backupfile"
 	"github.com/SSujitX/redgres/internal/backupops"
 	"github.com/SSujitX/redgres/internal/backupwork"
@@ -683,13 +684,18 @@ func (c *restoreCommand) facts(plan backupwork.Plan, later bool) {
 	if plan.RedisUsers > 0 {
 		redis += " and " + countText(int64(plan.RedisUsers), "user")
 	}
+	if lacks(plan, backup.PartRedis) {
+		redis = "no Redis"
+	}
 	c.screen.Fact("Contains", countText(int64(databases), "database")+", "+countText(int64(plan.Users), "user")+", "+redis)
 	c.screen.Fact("PostgreSQL", plan.Postgres.File+" in the file, "+plan.Postgres.Here+" here")
 	change := ""
 	if plan.RedisChanges {
 		change = ", is changed to " + release.NewestRedis
 	}
-	c.screen.Fact("Redis", plan.Redis.File+" in the file, "+plan.Redis.Here+" here"+change)
+	if !lacks(plan, backup.PartRedis) {
+		c.screen.Fact("Redis", plan.Redis.File+" in the file, "+plan.Redis.Here+" here"+change)
+	}
 	c.screen.Fact("Room", roomText(plan.NeedBytes, plan.FreeBytes))
 }
 
@@ -716,19 +722,32 @@ func (c *restoreCommand) warn(plan backupwork.Plan, only []string) {
 		}
 		c.screen.Note(termui.Warn, text, "")
 	}
-	var untested []string
-	for _, d := range plan.Databases {
-		if d.Untested && d.Failed == "" {
-			untested = append(untested, d.Name)
+	for _, gap := range plan.Without {
+		if text := withoutPart(gap); text != "" {
+			c.screen.Note(termui.Warn, text, "")
 		}
 	}
-	switch {
-	case plan.Tested == "not_tested":
-		c.screen.Note(termui.Warn, "The old server did not test whether this backup can be restored.", "")
-	case len(untested) > 0:
-		c.screen.Note(termui.Warn, "The restore test on the old server failed for "+namesText(untested)+". It is tried here all the same.", "")
+	var failed, untried []string
+	for _, d := range plan.Databases {
+		switch {
+		case d.Failed != "":
+		case d.Untested:
+			failed = append(failed, d.Name)
+		case d.Untried:
+			untried = append(untried, d.Name)
+		}
 	}
-	if len(groups) > 0 || plan.Tested == "not_tested" || len(untested) > 0 {
+	untested := plan.Tested == "not_tested"
+	if untested {
+		c.screen.Note(termui.Warn, "The old server did not test whether this backup can be restored.", "")
+	}
+	if len(failed) > 0 && !untested {
+		c.screen.Note(termui.Warn, "The restore test on the old server failed for "+namesText(failed)+". It is tried here all the same.", "")
+	}
+	if len(untried) > 0 && !untested {
+		c.screen.Note(termui.Warn, "The old server did not have enough room to test "+namesText(untried)+".", "")
+	}
+	if len(groups)+len(plan.Without)+len(failed)+len(untried) > 0 || untested {
 		c.screen.Blank()
 	}
 }

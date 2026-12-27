@@ -7,8 +7,10 @@ import type { Moved } from "../../api/backups";
 export const lastSeen = {
   moved: null as Moved | null,
   problem: "",
+  outside: [] as string[],
   forget() {
     this.moved = null;
     this.problem = "";
+    this.outside = [];
   },
 };

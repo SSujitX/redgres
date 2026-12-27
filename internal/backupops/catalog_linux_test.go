@@ -2,7 +2,6 @@ package backupops
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -36,9 +35,8 @@ func fullSet(t *testing.T, r *runner, c *catalog, inventory bool) *backupSet {
 	}
 	if inventory {
 		set.shared = []string{"postgres-0001.dump"}
-		in := backupwork.Inventory{Kind: backupwork.InventoryKind, Version: 1, Databases: []backupwork.Database{aProject("app", "postgres-0001.dump")}, Roles: []backupwork.Role{{Name: "app_app"}}}
-		raw, err := json.Marshal(in)
-		if err := errors.Join(err, set.describe(raw)); err != nil {
+		in := &backupwork.Inventory{Kind: backupwork.InventoryKind, Version: 1, Databases: []backupwork.Database{aProject("app", "postgres-0001.dump")}, Roles: []backupwork.Role{{Name: "app_app"}}}
+		if err := set.describe(in); err != nil {
 			t.Fatal(err)
 		}
 	}

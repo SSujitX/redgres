@@ -19,6 +19,7 @@ import (
 
 	"filippo.io/age"
 
+	backupset "github.com/SSujitX/redgres/internal/backup"
 	"github.com/SSujitX/redgres/internal/backupwork"
 )
 
@@ -419,7 +420,7 @@ func TestReadmeNamesWhatIsThere(t *testing.T) {
 	c, _ := backup(1, 2)
 	c.Files[1].Database = "a\nb"
 	c.Files = append(c.Files, backupwork.File{Name: "redis.rdb"})
-	text := Readme(c, "atlanta")
+	text := Readme(c, "atlanta", nil, nil)
 	for _, want := range []string{"Server:   atlanta\n", "2026-12-25 02:31 UTC", "\n  age -d -o backup.tar FILE\n  tar -xf backup.tar\n",
 		"postgres-0001.dump  the database \"shop1\"\n", `the database "a\nb"`, "  redis.rdb           all keys", " NEW_DATABASE postgres-0001.dump\n"} {
 		if !strings.Contains(text, want) {
@@ -432,7 +433,32 @@ func TestReadmeNamesWhatIsThere(t *testing.T) {
 		}
 	}
 	c.Files = c.Files[2:]
-	if text := Readme(c, "atlanta"); strings.Contains(text, "pg_restore") {
+	if text := Readme(c, "atlanta", nil, nil); strings.Contains(text, "pg_restore") {
 		t.Error("it explains dumps that are not there")
+	}
+}
+
+// Whoever has nothing but the file must not find out late that a part is not in it.
+func TestReadmeSaysWhatIsNotThere(t *testing.T) {
+	c, _ := backup(1, 2)
+	if text := Readme(c, "atlanta", nil, nil); strings.Contains(text, "NOT TESTED") {
+		t.Errorf("a whole backup:\n%s", text)
+	}
+	without := []backupset.Gap{{Part: backupset.PartRedis, Reason: backupset.FailureRedisUnavailable}, {Part: backupset.PartRecords, Reason: backupset.FailureDiskFull}, {Part: "later"}}
+	untested := []backupset.Gap{{Part: backupset.PartDatabase, Name: "shop1", Reason: backupset.UntestedNoRoom},
+		{Part: backupset.PartRedis, Reason: backupset.UntestedNoMemory}, {Part: backupset.PartDatabases, Reason: backupset.UntestedOnceADay}, {Part: backupset.PartDatabase, Name: "x", Reason: "later"}}
+	text := Readme(c, "atlanta", without, untested)
+	for _, want := range []string{"WHAT IS NOT IN IT, OR NOT TESTED\n\n",
+		"  Without Redis: it did not run or did not answer\n",
+		"  Without the records of Redgres, its accounts and its audit log: there was not enough room\n",
+		"  The database \"shop1\": not tested, there was not enough room for the test\n",
+		"  Redis: not tested, there was not enough memory for the test\n",
+		"  The databases: not tested, one backup of each day is\n"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("%q is not in\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "later") || strings.Contains(text, `"x"`) {
+		t.Errorf("words that nobody knows:\n%s", text)
 	}
 }

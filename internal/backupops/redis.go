@@ -33,6 +33,9 @@ const (
 	redisLoadTimeout = time.Hour
 )
 
+// errNoMemory says that a second copy of Redis does not fit into the memory now.
+var errNoMemory = errors.New("not enough free memory")
+
 type redisSource struct {
 	cfg      config.Config
 	image    string
@@ -44,18 +47,20 @@ type redisSource struct {
 func (r *redisSource) saveLimit() time.Duration { return growing(redisSaveTimeout, r.memory) }
 func (r *redisSource) loadLimit() time.Duration { return growing(redisLoadTimeout, r.memory) }
 
+func (r *redisSource) part() string { return backup.PartRedis }
+
 func (r *redisSource) prepare(ctx context.Context) (space, error) {
 	ctx, cancel := context.WithTimeout(ctx, dockerTimeout)
 	defer cancel()
 	if _, err := os.Stat(dockerBinary); err != nil {
-		return space{}, failuref(backup.FailureNotSupported, "Docker is not installed on this host; %s", scopeNote)
+		return space{}, failuref(backup.FailureRedisUnavailable, "Docker is not installed on this host; %s", scopeNote)
 	}
 	answer, err := docker(ctx, nil, "inspect", "--type=container", "--format={{.State.Running}} {{.Image}}", redisContainer)
 	if err != nil {
 		if ctx.Err() != nil {
 			return space{}, ctx.Err()
 		}
-		return space{}, failuref(backup.FailureNotSupported, "the %s container was not found; %s", redisContainer, scopeNote)
+		return space{}, failuref(backup.FailureRedisUnavailable, "the %s container was not found; %s", redisContainer, scopeNote)
 	}
 	running, image, _ := strings.Cut(strings.TrimSpace(answer), " ")
 	if running != "true" || image == "" {
@@ -65,7 +70,7 @@ func (r *redisSource) prepare(ctx context.Context) (space, error) {
 	client, err := redisadmin.OpenBackup(ctx, r.cfg)
 	if err != nil {
 		if errors.Is(err, redisadmin.ErrNotConfigured) {
-			return space{}, failuref(backup.FailureNotSupported, "Redis is not configured on this host; %s", scopeNote)
+			return space{}, failuref(backup.FailureRedisUnavailable, "Redis is not configured on this host; %s", scopeNote)
 		}
 		return space{}, failuref(backup.FailureRedisUnavailable, "connect to Redis: %w", err)
 	}
@@ -136,7 +141,7 @@ func (r *redisSource) copyRDB(ctx context.Context, file *os.File) error {
 }
 
 func (r *redisSource) restoreTest(ctx context.Context, set *backupSet, _ string, guarded guard) error {
-	return guarded(ctx, func(ctx context.Context) error { return r.testCopy(ctx, set) })
+	return guarded(ctx, r.memory, func(ctx context.Context) error { return r.testCopy(ctx, set) })
 }
 
 func (r *redisSource) testCopy(ctx context.Context, set *backupSet) (err error) {
@@ -145,7 +150,7 @@ func (r *redisSource) testCopy(ctx context.Context, set *backupSet) (err error) 
 		return err
 	}
 	if free < r.memory {
-		return fmt.Errorf("not enough free memory to load a second copy of Redis: %d MiB needed, %d MiB available", r.memory>>20, free>>20)
+		return fmt.Errorf("%w to load a second copy of Redis: %d MiB needed, %d MiB available", errNoMemory, r.memory>>20, free>>20)
 	}
 	ctx, cancel := context.WithTimeout(ctx, r.loadLimit())
 	defer cancel()

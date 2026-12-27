@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"time"
+
+	"github.com/SSujitX/redgres/internal/backup"
 )
 
 const (
@@ -50,6 +53,11 @@ type Inventory struct {
 	RedisData RedisData   `json:"redis_data"`
 	Outside   []Outside   `json:"outside"` // what is not in here, and why
 	Missing   []Forgotten `json:"missing"` // databases without a dump in this backup
+
+	// Without names the parts beside the databases that are not in this backup, Untested
+	// what its restore test left out. Both came with 1.6, and older versions pass over them.
+	Without  []backup.Gap `json:"without,omitempty"`
+	Untested []backup.Gap `json:"untested,omitempty"`
 }
 
 // Database is a project database as it was.
@@ -211,6 +219,31 @@ func ReadContents(r io.Reader) (*Contents, error) {
 		seen[f.Name] = true
 	}
 	return &c, nil
+}
+
+// MadeBy reads from an inventory only who asked for the backup. That stands near its
+// beginning, and all of it can be many megabytes. Anything unexpected is ByUnknown.
+func MadeBy(r io.Reader) By {
+	dec := json.NewDecoder(io.LimitReader(r, 4<<10))
+	if start, err := dec.Token(); err != nil || start != json.Delim('{') {
+		return ByUnknown
+	}
+	for {
+		name, err := dec.Token()
+		if err != nil || !dec.More() {
+			return ByUnknown
+		}
+		value, err := dec.Token()
+		if _, inner := value.(json.Delim); err != nil || inner {
+			return ByUnknown
+		}
+		if name == "by" {
+			if by := By(fmt.Sprint(value)); by == ByTimer || by == ByOwner {
+				return by
+			}
+			return ByUnknown
+		}
+	}
 }
 
 func decode(r io.Reader, limit int64, dest any) error {

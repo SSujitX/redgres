@@ -33,6 +33,8 @@ type fakeSource struct {
 	hang       bool // the restore test runs until it is stopped
 }
 
+func (f *fakeSource) part() string { return "" }
+
 func (f *fakeSource) prepare(context.Context) (space, error) { return f.need, f.prepareErr }
 
 func (f *fakeSource) capture(ctx context.Context, set *backupSet, _ string) error {
@@ -68,10 +70,15 @@ func (f *fakeSource) restoreTest(ctx context.Context, set *backupSet, _ string, 
 		f.onTest()
 	}
 	if f.hang {
-		return guarded(ctx, func(ctx context.Context) error {
+		err := guarded(ctx, 0, func(ctx context.Context) error {
 			<-ctx.Done()
 			return ctx.Err()
 		})
+		if ctx.Err() == nil && errors.Is(err, syscall.ENOSPC) {
+			set.leaveAllUntested(backup.UntestedNoRoom)
+			return nil
+		}
+		return err
 	}
 	for _, name := range f.broken {
 		set.reject(name, errors.New("pg_restore failed"))
@@ -302,21 +309,28 @@ func TestFailedRestoreTestIsStillCopiedOffHost(t *testing.T) {
 	wantFailure(t, r, r.run(context.Background()), backup.FailureOffHost)
 }
 
+// The databases on the same disk need the last of its room, and the backup is there.
 func TestRestoreTestStopsBeforeTheDiskIsFull(t *testing.T) {
 	src := &fakeSource{}
 	r := testRunner(t, src)
-	mustRun(t, r)
+	before := mustRun(t, r)
 	src.hang = true
 	calls := atomic.Int32{}
 	r.free = func(string) (int64, uint64, error) {
-		if calls.Add(1) > 2 { // the check before the run asks twice
+		if calls.Add(1) > 3 { // twice before the run, and once before the test
 			return spareBytes - 1, 1, nil
 		}
 		return 1 << 40, 1, nil
 	}
-	wantFailure(t, r, r.run(context.Background()), backup.FailureDiskFull)
-	if status := loadStatus(t, r); status.LastRestoreTest.Outcome != backup.OutcomeFailed {
-		t.Fatalf("status = %+v", status.LastRestoreTest)
+	if current := mustRun(t, r); current.BackupSetID != before.BackupSetID {
+		t.Error("a backup that nobody tested took the place of the one that was tested today")
+	}
+	status := loadStatus(t, r)
+	if status.LastRun.Outcome != backup.OutcomeSucceeded || !status.LastRestoreTest.CompletedAt.Equal(before.Restore.CompletedAt) {
+		t.Errorf("status = %+v, %+v", status.LastRun, status.LastRestoreTest)
+	}
+	if got := status.LastBackup.Untested; len(got) != 1 || got[0] != (backup.Gap{Part: backup.PartDatabases, Reason: backup.UntestedNoRoom}) {
+		t.Errorf("not tested = %+v", got)
 	}
 }
 
@@ -341,6 +355,13 @@ func TestRetentionKeepsNewestVerifiedSet(t *testing.T) {
 			t.Fatal("run succeeded")
 		}
 	}
+	if names := setNames(t, r); len(names) != 5 {
+		t.Fatalf("sets = %v, want all of the last two days", names)
+	}
+	ageSets(t, r, 3)
+	if err := r.run(context.Background()); err == nil {
+		t.Fatal("run succeeded")
+	}
 	names := setNames(t, r)
 	if len(names) != 3 || !strings.Contains(strings.Join(names, " "), verified) {
 		t.Fatalf("sets = %v, want the two newest and verified %s", names, verified)
@@ -350,15 +371,35 @@ func TestRetentionKeepsNewestVerifiedSet(t *testing.T) {
 		t.Fatal(err)
 	}
 	src.testErr = nil
-	for range 3 {
-		mustRun(t, r)
-	}
+	mustRun(t, r)
+	ageSets(t, r, 3)
+	mustRun(t, r)
 	names = setNames(t, r)
 	if len(names) != 3 || strings.Contains(strings.Join(names, " "), verified) {
 		t.Fatalf("sets = %v, want two newest plus the foreign directory", names)
 	}
 	if _, err := os.Stat(foreign); err != nil {
 		t.Fatalf("directory without a manifest was pruned: %v", err)
+	}
+}
+
+// ageSets lets the time pass for all backups that are there.
+func ageSets(t *testing.T, r *runner, days int) {
+	t.Helper()
+	for _, id := range setNames(t, r) {
+		dir := filepath.Join(r.catalogDir, setsName, id)
+		manifest, err := backup.ParseManifest(dir, manifestName)
+		if err != nil {
+			continue // a foreign one
+		}
+		manifest.CompletedAt = manifest.CompletedAt.AddDate(0, 0, -days)
+		root, err := os.OpenRoot(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := errors.Join(writeJSON(root, manifestName, manifest, 0o600, nil, nil), root.Close()); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

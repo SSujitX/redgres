@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/SSujitX/redgres/internal/backup"
 	"github.com/SSujitX/redgres/internal/backupwork"
 	"github.com/SSujitX/redgres/internal/buildinfo"
 	"github.com/SSujitX/redgres/internal/config"
@@ -173,8 +174,11 @@ func (c *chosen) complete() error {
 			return fmt.Errorf("%q has %d bytes instead of %d", f.Name, info.Size(), f.Bytes)
 		}
 	}
-	for _, name := range []string{redisDumpName, redisUsersName, stateName} {
-		if _, err := c.named(name); err != nil {
+	for _, one := range []struct{ name, part string }{{redisDumpName, backup.PartRedis}, {redisUsersName, backup.PartRedis}, {stateName, backup.PartRecords}} {
+		if c.lacks(one.part) {
+			continue
+		}
+		if _, err := c.named(one.name); err != nil {
 			return err
 		}
 	}
@@ -207,6 +211,11 @@ func (j *restoreJob) plan(ctx context.Context, single bool) (*planned, error) {
 	p.Host, p.Redgres.File = plain(in.Server), plain(in.Redgres)
 	p.Postgres.File, p.Redis.File = versionText(in.PostgreSQL), plain(in.Redis)
 	p.Users, p.RedisKeys = len(in.Roles), in.RedisData.Keys
+	for _, part := range []string{backup.PartRedis, backup.PartRecords} {
+		if i := slices.IndexFunc(in.Without, func(g backup.Gap) bool { return g.IsWithout() && g.Part == part }); i >= 0 {
+			p.Without = append(p.Without, in.Without[i])
+		}
+	}
 	if olderVersion(p.Redgres.Here, p.Redgres.File) {
 		p.refuse(failedf(backupwork.FailedNewerRedgres, "the file is from Redgres %s", p.Redgres.File))
 	}
@@ -271,6 +280,9 @@ func (p *planned) withoutAccount(order backupwork.Order) string {
 
 // lookAtState asks both control states and changes neither.
 func (j *restoreJob) lookAtState(ctx context.Context, files *chosen) (stateSaid, error) {
+	if files.lacks(backup.PartRecords) {
+		return j.state(ctx, stateWork{}, nil)
+	}
 	old, err := files.state(ctx)
 	if err != nil {
 		return stateSaid{}, err
@@ -321,7 +333,8 @@ func (j *restoreJob) planPostgres(ctx context.Context, p *planned) error {
 	for _, d := range p.files.inventory.Databases {
 		one := backupwork.PlannedDatabase{Name: d.Name, Bytes: d.Bytes}
 		file, _, err := p.files.dumpOf(d.Name)
-		one.Untested = err == nil && !file.Verified
+		one.Untried = err == nil && p.files.untried(d.Name)
+		one.Untested = err == nil && !file.Verified && !one.Untried
 		if err == nil && slices.Contains(present, d.Name) {
 			err = failedf(backupwork.FailedName, "%q exists", d.Name)
 		}
@@ -449,11 +462,14 @@ func (j *restoreJob) mayOwn(ctx context.Context, role string) error {
 }
 
 func (j *restoreJob) planRedis(ctx context.Context, p *planned) error {
-	users, err := p.files.users(ctx)
-	if err != nil {
-		return err
+	without := p.files.lacks(backup.PartRedis)
+	if !without {
+		users, err := p.files.users(ctx)
+		if err != nil {
+			return err
+		}
+		p.RedisUsers = len(users.names)
 	}
-	p.RedisUsers = len(users.names)
 	version, settings, err := j.redis.settings(ctx)
 	if err != nil {
 		return err
@@ -485,6 +501,9 @@ func (j *restoreJob) planRedis(ctx context.Context, p *planned) error {
 			detail = strconv.Itoa(p.present)
 		}
 		p.refuse(&restoreError{code: backupwork.FailedNotEmpty, detail: detail, err: fmt.Errorf("%d databases and %d keys are here", p.present, keys)})
+	}
+	if without {
+		return nil // the Redis here stays as it is
 	}
 	f, err := p.files.redisDump()
 	if err != nil {

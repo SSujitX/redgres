@@ -36,12 +36,38 @@ export function daysText(days: readonly Day[]): string {
   return chosen.map(({ short }) => short).join(", ");
 }
 
-/** "Monday to Friday at 02:30". The time is that of the server. */
-export function scheduleText({ days, time }: Pick<Schedule, "days" | "time">): string {
-  return `${daysText(days)} at\u00a0${time}`;
+const dayMinutes = 24 * 60;
+
+/** How many hours can lie between two backups of a day, and how that is called. 0 is one a day. */
+export const often: readonly { every: number; words: string }[] = [
+  { every: 0, words: "Once" },
+  { every: 12, words: "Every 12 hours" },
+  { every: 6, words: "Every 6 hours" },
+  { every: 4, words: "Every 4 hours" },
+  { every: 3, words: "Every 3 hours" },
+  { every: 2, words: "Every 2 hours" },
+  { every: 1, words: "Every hour" },
+];
+
+/** All times of a chosen day, counted from `time` in both directions, as the server counts them. */
+export function timesOf(time: string, every: number): string[] {
+  if (every === 0) {
+    return [time];
+  }
+  const [hours, minutes] = time.split(":").map(Number);
+  const step = every * 60;
+  const first = (hours * 60 + minutes) % step;
+  return Array.from({ length: dayMinutes / step }, (_, index) => clock(first + index * step));
 }
 
-const dayMinutes = 24 * 60;
+/** "Monday to Friday at 02:30", or "Monday to Friday, every 6 hours". The time is that of the server. */
+export function scheduleText({ days, time, every }: Pick<Schedule, "days" | "time" | "every">): string {
+  if (every === 0) {
+    return `${daysText(days)} at\u00a0${time}`;
+  }
+  const words = every === 1 ? "every hour" : `every\u00a0${every}\u00a0hours`;
+  return days.length === week.length ? `E${words.slice(1)}` : `${daysText(days)}, ${words}`;
+}
 
 /**
  * What a time of the server is for the owner: "08:30", or "22:30 on the day before". Empty when both have the same

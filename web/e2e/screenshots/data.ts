@@ -356,7 +356,7 @@ const allBackups = {
   usual_seconds: 412,
   backups: backupList,
   deleted: [{ name: "newsletter", backup_id: backupList[6].id, at: backupList[6].made_at, until: ago(-24.7 * DAY) }],
-  room: { free_bytes: 41.3 * GIB, backups_bytes: 11 * GIB },
+  room: { ...calmBackups.room, free_bytes: 41.3 * GIB, backups_bytes: 11 * GIB },
   downloaded: { backup_id: backupList[1].id, at: ago(18.5 * HOUR) },
   request_id: requestId,
 };

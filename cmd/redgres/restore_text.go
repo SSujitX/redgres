@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SSujitX/redgres/internal/backup"
 	"github.com/SSujitX/redgres/internal/backupwork"
 )
 
@@ -348,13 +349,31 @@ func partText(one backupwork.Outcome) string {
 		return "your old account"
 	case string(backupwork.StepRecords):
 		return "the old audit log"
+	case string(backupwork.StepRedis):
+		return "Redis"
 	}
 	return one.Name
 }
 
+// lacks reports whether the old server could not save a part.
+func lacks(plan backupwork.Plan, part string) bool {
+	return slices.ContainsFunc(plan.Without, func(g backup.Gap) bool { return g.Part == part })
+}
+
+// withoutPart says before the restore that a part is not in the file.
+func withoutPart(gap backup.Gap) string {
+	switch gap.Part {
+	case backup.PartRedis:
+		return "Redis is not in this file: " + gap.Why() + ". The Redis on this server stays empty."
+	case backup.PartRecords:
+		return "The records of Redgres are not in this file: " + gap.Why() + ". Your old account and the old audit log cannot come back."
+	}
+	return ""
+}
+
 // announced reports whether root knew before the restore that this stays behind.
 func announced(one backupwork.Outcome) bool {
-	return one.Name == string(backupwork.StepAccount) && (one.Failed == backupwork.FailedNotStarted || one.Failed == backupwork.FailedMissing)
+	return one.Failed == backupwork.FailedMissing || one.Name == string(backupwork.StepAccount) && one.Failed == backupwork.FailedNotStarted
 }
 
 // whyPart stands behind partText and a colon.
@@ -363,6 +382,9 @@ func whyPart(one backupwork.Outcome) string {
 	case backupwork.FailedNotStarted:
 		return "its password was not typed, or did not fit"
 	case backupwork.FailedMissing:
+		if one.Name == string(backupwork.StepRedis) || one.Name == string(backupwork.StepRecords) {
+			return "the old server could not save it in this backup"
+		}
 		return "the file has none that this server can use"
 	case backupwork.FailedNotAllowed:
 		return "the account " + cmp.Or(one.Detail, "of somebody else") + " was made on this server meanwhile"

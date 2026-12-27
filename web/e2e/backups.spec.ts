@@ -1,5 +1,23 @@
 import type { Locator, Page } from "@playwright/test";
-import { backup, backupRun, backups, backupsNow, everyDay, keptCopy, keptDatabase, keptRedis, longName, mockBackups, movedServer, nightRun, restored, restoreRun } from "./backups-data";
+import {
+  backup,
+  backupRun,
+  backups,
+  backupsNow,
+  everyDay,
+  everySixHours,
+  keptCopy,
+  keptDatabase,
+  keptRedis,
+  longName,
+  mockBackups,
+  movedServer,
+  nightRun,
+  restored,
+  restoreRun,
+  severalADay,
+  withoutRedisRun,
+} from "./backups-data";
 import { expect, interceptShellAPIs, openSetupAddress, test } from "./e2e-fixtures";
 
 const sizes = [
@@ -14,6 +32,9 @@ const sizes = [
 
 const password = "a password only for the server";
 const all = [keptDatabase, keptCopy, keptRedis];
+const severalChange = { backups: severalADay, schedule: everySixHours, backup: withoutRedisRun, drop_backup_id: severalADay[2].id };
+/** What a disk looks like on which two of them have to go for the next one. */
+const tight = { free_bytes: 0.9 * 1024 ** 3, backups_bytes: 7.1 * 1024 ** 3, least_bytes: 1.5 * 1024 ** 3, want_bytes: 2.8 * 1024 ** 3, goes: [severalADay[4].id, severalADay[3].id] };
 const pageWidth = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth);
 const boxes = (items: Locator) =>
   items.evaluateAll((list) =>
@@ -95,6 +116,32 @@ for (const theme of ["light", "dark"] as const) {
     }
   });
 }
+
+test("a server with several backups a day says what each one lacks, and still lines up", async ({ shellPage: page }) => {
+  await mockBackups(page, severalChange);
+  for (const size of sizes) {
+    const label = `${size.width}`;
+    await page.setViewportSize(size);
+    await page.goto("/backups");
+    await expect(page.locator(".backup-list > li")).toHaveCount(severalADay.length);
+    expect(await pageWidth(page), label).toBeLessThanOrEqual(size.width);
+    for (const name of ["restore", "download", "delete"]) {
+      expect(await places(page.locator(`.backup-act-${name}`), "left"), `${name} at ${label}`).toBe(1);
+    }
+    // The note under a value takes nothing from its neighbours.
+    const rows = await boxes(page.locator(".backup-list > li"));
+    expect(rows.slice(1).every((one, index) => one.top >= rows[index].bottom - 0.5), label).toBe(true);
+  }
+  const last = page.getByRole("region", { name: "What happened last" });
+  await expect(last).toContainText("The backup is done, but without Redis.");
+  await expect(last).toContainText("It did not run or did not answer.");
+  await expect(row(page, "Today, 14:06")).toContainText("12 databases");
+  await expect(row(page, "Today, 14:06")).toContainText("Without Redis");
+  await expect(row(page, "Yesterday, 16:20")).toContainText("Not enough room for the test");
+  await expect(row(page, "Yesterday, 02:08")).toContainText("Not tested for 1 database");
+  await expect(page.locator(".backup-facts > div").last()).toContainText("Every 6\u00a0hours");
+  await expect(page.locator(".backup-outside")).toContainText("legacy_shop was made by hand. A download is without it, so it does not come to a new server.");
+});
 
 test("a warning and a panel are one kind of box, and their words begin on one line", async ({ shellPage: page }) => {
   await mockBackups(page, { postgres: null, backup: backupRun });
@@ -396,6 +443,8 @@ test("the days of the backups are chosen with the keyboard alone, and the page s
   }
   await expect(dialog.getByText("Mon, Wed, Fri", { exact: true })).toBeVisible();
   await page.keyboard.press("Tab");
+  await expect(dialog.getByLabel("How often on such a day")).toBeFocused();
+  await page.keyboard.press("Tab");
   await expect(dialog.getByLabel("Time")).toBeFocused();
   await page.keyboard.type("14:00");
   await page.keyboard.press("Tab");
@@ -414,10 +463,76 @@ test("the days of the backups are chosen with the keyboard alone, and the page s
   await expect(dialog).toHaveCount(0);
   await expect(opener).toBeFocused();
   expect(server.sent).toEqual([
-    { method: "PUT", path: "/schedule", body: { enabled: true, days: ["mon", "wed", "fri"], time: "14:00", keep_days: 30, owner_password: password } },
+    { method: "PUT", path: "/schedule", body: { enabled: true, days: ["mon", "wed", "fri"], time: "14:00", every: 0, keep_days: 30, owner_password: password } },
   ]);
   await expect(page.locator(".backup-facts > div").last()).toContainText(/Mon, Wed, Fri at\s14:00Next: 28 Dec, 14:00\sUTC\. Change/);
-  await expect(page.getByText(/The newest of each of the last 30 days/)).toBeVisible();
+  await expect(page.getByText(/one for each of the last 30 days/)).toBeVisible();
+});
+
+test("several backups a day are chosen with their times in sight", async ({ shellPage: page }) => {
+  const server = await mockBackups(page);
+  server.answer = () => ({ json: { schedule: everySixHours, keep_days: 7 } });
+  for (const size of sizes) {
+    await page.setViewportSize(size);
+    await page.goto("/backups");
+    await page.getByRole("button", { name: "Change automatic backups" }).click();
+    const dialog = page.getByRole("dialog", { name: "Automatic backups" });
+    await dialog.getByLabel("How often on such a day").selectOption({ label: "Every 6 hours" });
+    await dialog.getByLabel("Counted from").selectOption("02:00");
+    await expect(dialog).toContainText("At 02:00, 08:00, 14:00 and 20:00. The one at 02:00 is also restored as a test.");
+    await dialog.getByLabel("How often on such a day").selectOption({ label: "Every hour" });
+    await expect(dialog).toContainText("24 a day, the first at 00:00.");
+    await dialog.getByLabel("How often on such a day").selectOption({ label: "Every 6 hours" });
+    expect(await dialog.evaluate((box) => box.scrollWidth - box.clientWidth), `${size.width}`).toBeLessThanOrEqual(0);
+    await dialog.getByLabel("Your Redgres password").fill(password);
+    const save = dialog.getByRole("button", { name: "Save" });
+    await save.scrollIntoViewIfNeeded();
+    await expect(save, `${size.width}`).toBeInViewport({ ratio: 1 });
+  }
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(server.sent).toEqual([
+    { method: "PUT", path: "/schedule", body: { enabled: true, days: everyDay.days, time: "02:00", every: 6, keep_days: 7, owner_password: password } },
+  ]);
+  await expect(page.locator(".backup-facts > div").last()).toContainText("Every 6\u00a0hours");
+});
+
+test("what goes to make room is read before anything is deleted", async ({ shellPage: page }) => {
+  const server = await mockBackups(page, { ...severalChange, room: tight });
+  for (const size of sizes) {
+    await page.setViewportSize(size);
+    await page.goto("/backups");
+    await page.getByRole("button", { name: "Back up now" }).click();
+    const dialog = page.getByRole("dialog", { name: "Delete backups to make room?" });
+    await expect(dialog.getByRole("listitem")).toHaveText([/^Yesterday, 20:05/, /^Yesterday, 16:20/]);
+    await expect(dialog).toContainText("The newest one that passed its test stays, and the last good one of each database.");
+    expect(await dialog.evaluate((box) => box.scrollWidth - box.clientWidth), `${size.width}`).toBeLessThanOrEqual(0);
+    await dialog.getByLabel("Your Redgres password").fill(password);
+    const button = dialog.getByRole("button", { name: "Delete and back up" });
+    await button.scrollIntoViewIfNeeded();
+    await expect(button, `${size.width}`).toBeInViewport({ ratio: 1 });
+    // Not even the backup saves without them, so there is no second way.
+    await expect(dialog.getByRole("button", { name: "Delete nothing and skip the test" })).toHaveCount(0);
+  }
+  // Nothing was asked of the server until now.
+  expect(server.sent).toEqual([]);
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(server.sent).toEqual([{ method: "POST", path: "/run", body: { remove: [severalADay[3].id, severalADay[4].id], owner_password: password } }]);
+});
+
+test("with room for the backup alone, the owner may keep all of them and go without the test", async ({ shellPage: page }) => {
+  const server = await mockBackups(page, { ...severalChange, room: { ...tight, free_bytes: 1.9 * 1024 ** 3, goes: [severalADay[4].id] } });
+  await page.goto("/backups");
+  await page.getByRole("button", { name: "Back up now" }).focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Delete a backup to make room?" });
+  await expect(dialog.getByRole("listitem")).toHaveCount(1);
+  await dialog.getByRole("button", { name: "Delete nothing and skip the test" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(dialog).toHaveCount(0);
+  expect(server.sent.map(({ method, path }) => `${method} ${path}`)).toEqual(["POST /run"]);
+  expect(JSON.stringify(server.sent[0].body ?? {})).not.toContain("remove");
 });
 
 test("a chosen day is told from the others when the system draws the colours", async ({ shellPage: page }) => {

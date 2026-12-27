@@ -149,6 +149,7 @@ func lookupAccount(name string) (*account, error) {
 // unsupported records why an app-only install cannot be backed up from here.
 type unsupported struct{}
 
+func (unsupported) part() string { return "" }
 func (unsupported) prepare(context.Context) (space, error) {
 	return space{}, failure(backup.FailureNotSupported, errors.New(scopeNote))
 }

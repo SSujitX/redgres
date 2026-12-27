@@ -3,6 +3,7 @@ package backupwork
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"regexp"
 	"slices"
@@ -21,9 +22,15 @@ const (
 	// MaxKeepDays is the most that the owner can choose.
 	MaxKeepDays = 365
 	// scheduleGrace is how long a backup may take from its moment until it is there. It
-	// can wait hours for a restore.
+	// can wait hours for a restore. shortGrace is the same for a schedule that has another
+	// one before that.
 	scheduleGrace = 12 * time.Hour
+	shortGrace    = 6 * time.Hour
 )
+
+// everyHours are the steps in which a day can have several backups. A day is a multiple of
+// each, so that the chosen time is one of them on every day.
+var everyHours = []int{1, 2, 3, 4, 6, 12}
 
 // WeekDays are the days of a schedule, in their order.
 var WeekDays = []string{"mon", "tue", "wed", "thu", "fri", "sat", "sun"}
@@ -37,6 +44,10 @@ type Schedule struct {
 	Enabled bool     `json:"enabled"`
 	Days    []string `json:"days"`
 	Time    string   `json:"time"`
+	// Every is how many hours lie between two backups on a chosen day, counted from Time in
+	// both directions, or 0 for the one at Time alone (ADR-034). Versions before 1.6 pass
+	// over it and make that one.
+	Every int `json:"every,omitempty"`
 	// KeepDays is how many days with a backup stay. 0 leaves that to the settings file.
 	KeepDays int `json:"keep_days"`
 	// Since is when the days or the time were chosen. Nothing before it is made up for.
@@ -81,6 +92,8 @@ func (s Schedule) Invalid() string {
 		return "days"
 	case !halfHours.MatchString(s.Time):
 		return "time"
+	case s.Every != 0 && !slices.Contains(everyHours, s.Every):
+		return "every"
 	case s.KeepDays < 0 || s.KeepDays > MaxKeepDays:
 		return "keep_days"
 	}
@@ -101,27 +114,52 @@ func InOrder(days []string) []string {
 	return ordered
 }
 
-// on returns the moment of the schedule on the date of t, moved by some days. Where the
-// clock jumps over that time, it is an hour before or after: every date has one moment.
-func (s Schedule) on(t time.Time, days int) (at time.Time, chosen bool) {
+// on returns the moments of the schedule on the date of t, moved by some days, in their
+// order. Where the clock jumps over one, it is an hour before or after, or the same as its
+// neighbour: every chosen date has at least one.
+func (s Schedule) on(t time.Time, days int) (moments []time.Time) {
 	clock, err := time.Parse("15:04", s.Time)
-	if err != nil || !s.Enabled {
-		return time.Time{}, false
-	}
-	at = time.Date(t.Year(), t.Month(), t.Day()+days, clock.Hour(), clock.Minute(), 0, 0, t.Location())
 	date := time.Date(t.Year(), t.Month(), t.Day()+days, 12, 0, 0, 0, t.Location())
-	if at.Day() != date.Day() { // the clock jumps at midnight, and this is the other side of it
-		at = at.Add(time.Hour * time.Duration(date.Compare(at)))
+	if err != nil || !s.Enabled || !slices.Contains(s.Days, WeekDays[(date.Weekday()+6)%7]) {
+		return nil
 	}
-	return at, slices.Contains(s.Days, WeekDays[(date.Weekday()+6)%7])
+	first, step := clock.Hour(), 24
+	if s.Every > 0 {
+		first, step = first%s.Every, s.Every
+	}
+	for hour := first; hour < 24; hour += step {
+		at := time.Date(t.Year(), t.Month(), t.Day()+days, hour, clock.Minute(), 0, 0, t.Location())
+		if at.Day() != date.Day() { // the clock jumps at midnight, and this is the other side of it
+			at = at.Add(time.Hour * time.Duration(date.Compare(at)))
+		}
+		moments = append(moments, at)
+	}
+	slices.SortFunc(moments, time.Time.Compare)
+	return slices.CompactFunc(moments, time.Time.Equal)
+}
+
+// Clocks returns the times of day at which the schedule makes a backup, such as 08:30.
+func (s Schedule) Clocks() (clocks []string) {
+	// A week in winter: no clock is put forward or back in it.
+	for days := range 7 {
+		if moments := s.on(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC), days); len(moments) > 0 {
+			for _, at := range moments {
+				clocks = append(clocks, at.Format("15:04"))
+			}
+			return clocks
+		}
+	}
+	return nil
 }
 
 // Next returns the first moment after t, or the zero time when there is none. The dates
 // are those of the time zone of t.
 func (s Schedule) Next(t time.Time) time.Time {
 	for days := 0; days <= 7; days++ {
-		if at, chosen := s.on(t, days); chosen && at.After(t) {
-			return at
+		for _, at := range s.on(t, days) {
+			if at.After(t) {
+				return at
+			}
 		}
 	}
 	return time.Time{}
@@ -130,8 +168,10 @@ func (s Schedule) Next(t time.Time) time.Time {
 // last returns the last moment that is not after t, or the zero time.
 func (s Schedule) last(t time.Time) time.Time {
 	for days := 0; days <= 7; days++ {
-		if at, chosen := s.on(t, -days); chosen && !at.After(t) {
-			return at
+		for _, at := range slices.Backward(s.on(t, -days)) {
+			if !at.After(t) {
+				return at
+			}
 		}
 	}
 	return time.Time{}
@@ -146,7 +186,23 @@ func (s Schedule) Due(now, served time.Time) bool {
 // Overdue reports whether there should be a newer backup than the one of newest. Without
 // any, newest is since when there could be one.
 func (s Schedule) Overdue(now, newest time.Time) bool {
-	return s.missed(s.last(now.Add(-scheduleGrace)), newest, now)
+	grace := scheduleGrace
+	if s.Every != 0 && s.Every < 12 {
+		grace = shortGrace
+	}
+	return s.missed(s.last(now.Add(-grace)), newest, now)
+}
+
+// TestDue reports whether an automatic backup that begins now has to run the restore test.
+// It can take much longer than the backup, so with several a day only the first one from
+// the chosen time on does it. tested is when the last run with a result of it began.
+func (s Schedule) TestDue(now, tested time.Time) bool {
+	if !s.Enabled || s.Every == 0 {
+		return true
+	}
+	daily := s
+	daily.Every, daily.Since = 0, time.Time{}
+	return daily.missed(daily.last(now), tested, now)
 }
 
 func (s Schedule) missed(at, served, now time.Time) bool {
@@ -162,7 +218,7 @@ func (s Schedule) missed(at, served, now time.Time) bool {
 
 // SameMoments reports whether both begin their backups at the same times.
 func (s Schedule) SameMoments(other Schedule) bool {
-	return s.Enabled == other.Enabled && s.Time == other.Time && slices.Equal(s.Days, other.Days)
+	return s.Enabled == other.Enabled && s.Time == other.Time && s.Every == other.Every && slices.Equal(s.Days, other.Days)
 }
 
 // String says it in words, for the audit log and the terminal.
@@ -178,5 +234,11 @@ func (s Schedule) String() string {
 	if len(s.Days) == len(WeekDays) {
 		days = "every day"
 	}
-	return days + " at " + s.Time
+	switch s.Every {
+	case 0:
+		return days + " at " + s.Time
+	case 1:
+		return days + " every hour, counted from " + s.Time
+	}
+	return fmt.Sprintf("%s every %d hours, counted from %s", days, s.Every, s.Time)
 }

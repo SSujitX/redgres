@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/SSujitX/redgres/internal/backup"
 	"github.com/SSujitX/redgres/internal/backupwork"
 	"github.com/jackc/pgx/v5"
 )
@@ -24,6 +25,10 @@ func (j *restoreJob) bringSeries(ctx context.Context, e *everything, _ *chosen) 
 }
 
 func (j *restoreJob) bringRedis(ctx context.Context, e *everything, files *chosen) error {
+	if files.lacks(backup.PartRedis) {
+		j.stayBehind(backupwork.StepRedis, backupwork.FailedMissing, "")
+		return nil
+	}
 	users, err := files.users(ctx)
 	if err != nil {
 		return err

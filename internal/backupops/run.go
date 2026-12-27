@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"slices"
 	"syscall"
 	"time"
 
@@ -95,15 +96,19 @@ func (e *roomError) Unwrap() error { return syscall.ENOSPC }
 // scratch is a private directory removed at the end of the run.
 //
 // An error of capture or restoreTest is about the whole set. A single database
-// that fails is recorded in the set instead.
+// that fails is recorded in the set instead. So is a source that part names: the databases
+// are saved without it (ADR-034). For PostgreSQL part is empty.
 type source interface {
+	part() string
 	prepare(ctx context.Context) (space, error)
 	capture(ctx context.Context, set *backupSet, scratch string) error
 	restoreTest(ctx context.Context, set *backupSet, scratch string, guarded guard) error
 }
 
-// guard runs one step of a restore test and stops it before the disk is full.
-type guard func(ctx context.Context, step func(context.Context) error) error
+// guard runs one step of a restore test when there is room for need, and stops it before
+// the disk is full. Its error is syscall.ENOSPC then, and the step says nothing about the
+// backup.
+type guard func(ctx context.Context, need int64, step func(context.Context) error) error
 
 // within gives a step a time limit of its own. A step that reaches it failed
 // like any other; only the limit of the whole run ends the run.
@@ -121,6 +126,8 @@ type runner struct {
 	catalogDir  string
 	keep        func() int // read when old backups go, for the owner can change it meanwhile
 	restoreTest bool
+	testLater   bool                                           // the test of this day belongs to another run
+	remove      func(string) bool                              // which backup may go when there is no room; nil for any that the rule can spare
 	offHost     func(ctx context.Context, setDir string) error // nil when not configured
 	version     string
 	by          backupwork.By
@@ -128,8 +135,11 @@ type runner struct {
 	sources     []source
 	scratchRoot string
 	free        func(path string) (int64, uint64, error)
-	deletedFile string // backupwork.DeletedFile
-	need        int64  // on the disk of the catalog, as estimated before the start
+	deletedFile string  // backupwork.DeletedFile
+	need        int64   // on the disk of the catalog, as estimated before the start
+	want        int64   // the same with the room for the restore test
+	tested      bool    // the restore test came to a result
+	unready     []error // of each source, what prepare said
 	progress    *progress
 	out         io.Writer
 }
@@ -159,8 +169,8 @@ func (r *runner) run(ctx context.Context) error {
 			return fmt.Errorf("write backup status: %w", err)
 		}
 	}
-	current, err := r.produce(ctx, catalog, &status)
-	if byHand && !current {
+	good, err := r.produce(ctx, catalog, &status)
+	if byHand && !good {
 		return withCode(err)
 	}
 	if endRun(status.LastRun, err); byHand && err != nil {
@@ -226,9 +236,9 @@ func (r *runner) room(err error) (need, free int64) {
 	return max(r.need, free+spareBytes), free
 }
 
-// produce makes the backup. current says whether it has become the one that the DROP
-// gate reads.
-func (r *runner) produce(ctx context.Context, catalog *catalog, status *backup.Status) (current bool, err error) {
+// produce makes the backup. good says whether it is there and its restore test did not
+// speak against all of it.
+func (r *runner) produce(ctx context.Context, catalog *catalog, status *backup.Status) (good bool, err error) {
 	if err := catalog.removeLeftovers(); err != nil {
 		return false, failure(backup.FailureStorage, err)
 	}
@@ -266,7 +276,7 @@ func (r *runner) produce(ctx context.Context, catalog *catalog, status *backup.S
 	if err := os.Chmod(scratch, 0o711); err != nil {
 		return false, failure(backup.FailureStorage, err)
 	}
-	if err := r.checkSpace(need, scratch); err != nil {
+	if err := r.makeRoom(ctx, catalog, need, scratch); err != nil {
 		return false, err
 	}
 
@@ -281,8 +291,11 @@ func (r *runner) produce(ctx context.Context, catalog *catalog, status *backup.S
 
 	// The set is complete from here on. It is kept even when the restore test
 	// fails, but only a set without a failed test becomes current. That a single
-	// database failed does not count: the set does not claim to hold it.
+	// database or a part failed does not count: the set does not claim to hold it.
 	testErr := r.testRestore(ctx, set, scratch, status)
+	if err := set.describeTest(); err != nil {
+		r.logf("what was not tested is not in the inventory: %v", err)
+	}
 	recordSet(status, set, nil)
 	if err := set.writeManifest(); err != nil {
 		return false, failure(backup.FailureStorage, err)
@@ -297,11 +310,15 @@ func (r *runner) produce(ctx context.Context, catalog *catalog, status *backup.S
 	if err := set.handOver(); err != nil {
 		return false, failure(backup.FailureStorage, err)
 	}
-	if testErr == nil {
-		if err := catalog.publish(set); err != nil {
-			return false, failure(backup.FailureStorage, err)
+	if good = testErr == nil; good {
+		// One that nothing has proved must not take the place of one from today that was
+		// tested: the gate would close although nothing got worse.
+		proved := set.manifest.Restore.Outcome == backup.RestoreOutcomeSucceeded
+		if proved || !catalog.opensGate(set.manifest.Cluster.SystemIdentifier, time.Now()) {
+			if err := catalog.publish(set); err != nil {
+				return false, failure(backup.FailureStorage, err)
+			}
 		}
-		current = true
 	}
 	// Also after a run that was ended: each one leaves a complete backup.
 	ended := ctx.Err()
@@ -318,7 +335,7 @@ func (r *runner) produce(ctx context.Context, catalog *catalog, status *backup.S
 	if pruneErr != nil {
 		pruneErr = failure(backup.FailureRetention, pruneErr)
 	}
-	return current, errors.Join(testErr, set.failedErr(), offHostErr, pruneErr, ended)
+	return good, errors.Join(testErr, set.failedErr(), offHostErr, pruneErr, ended)
 }
 
 // deletedSince notes when a run first misses a database that has a backup. The age of
@@ -347,13 +364,21 @@ func (r *runner) deletedSince(names []string) map[string]time.Time {
 func (r *runner) prepare(ctx context.Context) (need space, err error) {
 	ctx, cancel := context.WithTimeout(ctx, prepareTimeout)
 	defer cancel()
-	for _, src := range r.sources {
+	r.unready = make([]error, len(r.sources))
+	for i, src := range r.sources {
 		n, err := src.prepare(ctx)
 		if err != nil {
-			return space{}, err
+			if src.part() == "" || ctx.Err() != nil {
+				return space{}, err
+			}
+			r.unready[i] = err
+			continue
 		}
 		need.set += n.set
 		need.scratch += n.scratch
+	}
+	if !r.restoreTest {
+		need.scratch = 0
 	}
 	return need, nil
 }
@@ -363,7 +388,12 @@ func recordSet(status *backup.Status, set *backupSet, lastGood map[string]time.T
 	last := backup.BackupStatus{
 		CompletedAt: set.manifest.CompletedAt, SizeBytes: set.sizeBytes(),
 		DatabaseCount:   len(set.artifacts(backup.ArtifactKindPostgresDatabase)),
-		FailedDatabases: []backup.FailedDatabase{},
+		FailedDatabases: []backup.FailedDatabase{}, Without: set.without, Untested: set.untested,
+	}
+	for _, gap := range set.untested {
+		if gap.Part == backup.PartDatabase { // its dump is there, and nothing is wrong with it
+			last.DatabaseCount++
+		}
 	}
 	for _, database := range set.failed {
 		entry := backup.FailedDatabase{Name: database.name, Reason: database.reason}
@@ -375,28 +405,45 @@ func recordSet(status *backup.Status, set *backupSet, lastGood map[string]time.T
 	status.LastBackup = &last
 }
 
-// checkSpace compares worst-case estimates with free space before any write.
-func (r *runner) checkSpace(need space, scratch string) error {
-	if !r.restoreTest {
-		need.scratch = 0
-	}
-	setFree, setDevice, err := r.free(r.catalogDir)
+// makeRoom compares worst-case estimates with free space before any write. Only the room
+// for the backup itself is demanded: a backup that nobody could test is worth more than
+// none. When it lacks, or the one for a restore test, the backups that stay only because
+// they are of the last two days go first, the oldest at the head. When all of them would
+// not be enough, none goes. So they never take the room of the next test, nor of the real
+// databases that share the disk.
+func (r *runner) makeRoom(ctx context.Context, catalog *catalog, need space, scratch string) error {
+	free, device, err := r.free(r.catalogDir)
 	if err != nil {
 		return failure(backup.FailureStorage, err)
 	}
-	scratchFree, scratchDevice, err := r.free(scratch)
+	_, scratchDevice, err := r.free(scratch)
 	if err != nil {
 		return failure(backup.FailureStorage, err)
-	}
-	if setDevice == scratchDevice {
-		need.set += need.scratch
-		need.scratch = 0
 	}
 	r.need = need.set + spareBytes
-	for _, check := range []*roomError{{"backup catalog", r.need, setFree}, {"restore test in /var/tmp", need.scratch + spareBytes, scratchFree}} {
-		if check.free < check.need {
-			return failure(backup.FailureDiskFull, check)
+	if r.want = r.need; device == scratchDevice {
+		r.want += need.scratch
+	}
+	if free < r.want {
+		rule, err := catalog.retention(r.keep(), nil, nil, time.Now())
+		if err != nil {
+			r.logf("old backups cannot be looked at: %v", err)
 		}
+		if r.remove != nil {
+			rule.Spare = slices.DeleteFunc(rule.Spare, func(set backupwork.StoredSet) bool { return !r.remove(set.ID) })
+		}
+		for _, set := range backupwork.ForRoom(rule.Spare, free, r.need, r.want) {
+			if _, err := removeDirs(ctx, catalog.sets, nil, []string{set.ID}); err != nil {
+				return failure(backup.FailureRetention, err)
+			}
+			r.logf("the backup %s of the last two days makes room for the new one", set.ID)
+		}
+		if free, _, err = r.free(r.catalogDir); err != nil {
+			return failure(backup.FailureStorage, err)
+		}
+	}
+	if free < r.need {
+		return failure(backup.FailureDiskFull, &roomError{"backup catalog", r.need, free})
 	}
 	return nil
 }
@@ -415,10 +462,17 @@ func (r *runner) capture(ctx context.Context, catalog *catalog, scratch string) 
 	set.manifest.Redgres = backup.RedgresIdentity{
 		Version: r.version, CompatibilityPolicyRevision: release.CompatibilityPolicyRevision,
 	}
-	for _, src := range r.sources {
-		if err := src.capture(ctx, set, scratch); err != nil {
+	for i, src := range r.sources {
+		others, err := len(set.manifest.Artifacts), r.unready[i]
+		if err == nil {
+			err = src.capture(ctx, set, scratch)
+		}
+		if err != nil && (src.part() == "" || ctx.Err() != nil) {
 			// The set is given up. The databases that failed are still named.
 			return nil, errors.Join(err, set.failedErr())
+		}
+		if err != nil {
+			set.leaveOut(src.part(), partReason(src.part(), err), others, err)
 		}
 	}
 	if err := ctx.Err(); err != nil {
@@ -440,12 +494,37 @@ func (r *runner) capture(ctx context.Context, catalog *catalog, scratch string) 
 	return set, nil
 }
 
+// partReason is the failure code for a part that is not in the set.
+func partReason(part string, err error) string {
+	var known *failureError
+	switch {
+	case errors.Is(err, syscall.ENOSPC):
+		return backup.FailureDiskFull
+	case part == backup.PartRecords:
+		return backup.FailureSQLiteBackup
+	case errors.As(err, &known) && known.code == backup.FailureRedisUnavailable:
+		return known.code
+	}
+	return backup.FailureRedisBackup
+}
+
 func (r *runner) testRestore(ctx context.Context, set *backupSet, scratch string, status *backup.Status) error {
-	if !r.restoreTest {
+	switch {
+	case !r.restoreTest:
 		r.logf("restore test is turned off; this set does not open the DROP gate")
+		set.leaveAllUntested(backup.UntestedTurnedOff)
+		return nil
+	case r.testLater:
+		r.logf("saved without a restore test, which runs once a day")
+		set.leaveAllUntested(backup.UntestedOnceADay)
 		return nil
 	}
-	guarded := func(ctx context.Context, step func(context.Context) error) error {
+	guarded := func(ctx context.Context, need int64, step func(context.Context) error) error {
+		if free, _, err := r.free(scratch); err != nil {
+			return err
+		} else if free < need+spareBytes {
+			return &roomError{"restore test in " + r.scratchRoot, need + spareBytes, free}
+		}
 		ctx, stop := context.WithCancelCause(ctx)
 		defer stop(nil)
 		go r.watchSpace(ctx, scratch, stop)
@@ -457,13 +536,28 @@ func (r *runner) testRestore(ctx context.Context, set *backupSet, scratch string
 	}
 	var testErr error
 	for _, src := range r.sources {
-		if testErr = src.restoreTest(ctx, set, scratch, guarded); testErr != nil {
+		if src.part() != "" && set.isWithout(src.part()) {
+			continue
+		}
+		err := src.restoreTest(ctx, set, scratch, guarded)
+		if ctx.Err() != nil {
+			testErr = errors.Join(testErr, err)
 			break
+		}
+		if src.part() == "" {
+			testErr = err
+		} else if err != nil {
+			r.partUntested(set, src.part(), err)
 		}
 	}
 	if errors.Is(ctx.Err(), context.Canceled) {
 		return ctx.Err() // no evidence either way
 	}
+	if testErr == nil && set.noneTested() != "" {
+		r.logf("isolated restore test left out: %s", set.noneTested())
+		return nil
+	}
+	r.tested = true
 	outcome := backup.RestoreOutcomeSucceeded
 	if testErr != nil {
 		outcome = backup.RestoreOutcomeFailed
@@ -482,8 +576,24 @@ func (r *runner) testRestore(ctx context.Context, set *backupSet, scratch string
 	return testErr
 }
 
+// partUntested records why nothing proves that a part restores. The databases keep the
+// result of their own test.
+func (r *runner) partUntested(set *backupSet, part string, err error) {
+	gap := backup.Gap{Part: part, Reason: backup.ReasonRestoreFailed}
+	switch {
+	case errors.Is(err, syscall.ENOSPC):
+		gap.Reason = backup.UntestedNoRoom
+	case errors.Is(err, errNoMemory):
+		gap.Reason = backup.UntestedNoMemory
+	default:
+		set.partErrs = append(set.partErrs, failuref(backup.FailureRestoreTest, "isolated restore test of %s: %v", partNames[part], err))
+	}
+	r.logf("%s is saved but not proved by a restore: %v", partNames[part], err)
+	set.untested = append(set.untested, gap)
+}
+
 // watchSpace stops the restore test when less than spareBytes is left. The space
-// check before the run is an estimate, code in a dump can write as much as it
+// check before a step is an estimate, code in a dump can write as much as it
 // likes, and the real databases usually share this disk.
 func (r *runner) watchSpace(ctx context.Context, scratch string, stop context.CancelCauseFunc) {
 	ticker := time.NewTicker(spaceCheckInterval)

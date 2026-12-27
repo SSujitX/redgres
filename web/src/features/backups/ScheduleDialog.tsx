@@ -3,12 +3,15 @@ import { setSchedule, type ChosenSchedule, type Day, type Schedule } from "../..
 import { displayText } from "../../text/displayText";
 import { countOf } from "../../text/formatCount";
 import BackupDialog from "./BackupDialog";
-import { daysText, halfHours, hereText, week } from "./scheduleText";
+import { listOf, plainSize } from "../server/words";
+import { daysText, halfHours, hereText, often, timesOf, week } from "./scheduleText";
 
 type ScheduleDialogProps = {
   schedule: Schedule;
   /** For how many days backups are kept now. */
   keepDays: number;
+  /** How large the last backup is, or 0. */
+  size: number;
   csrf: string;
   returnFocusRef: RefObject<HTMLElement | null>;
   onSaved: (chosen: ChosenSchedule) => void;
@@ -22,11 +25,12 @@ const keepChoices = [3, 7, 14, 30, 60, 90, 365];
  * When backups are made by themselves, and for how long they stay. It begins with what is in force and then belongs to
  * the owner: what the server says meanwhile changes nothing here. Who turns them on finds "on" chosen already.
  */
-export default function ScheduleDialog({ schedule, keepDays, csrf, onSaved, ...rest }: ScheduleDialogProps) {
+export default function ScheduleDialog({ schedule, keepDays, size, csrf, onSaved, ...rest }: ScheduleDialogProps) {
   const id = useId();
   const [enabled, setEnabled] = useState(true);
   const [days, setDays] = useState<readonly Day[]>(schedule.days);
   const [time, setTime] = useState(schedule.time);
+  const [every, setEvery] = useState(schedule.every);
   const [keep, setKeep] = useState(keepDays);
   /** So that the present value stays in the list. */
   const [before] = useState(keepDays);
@@ -34,6 +38,7 @@ export default function ScheduleDialog({ schedule, keepDays, csrf, onSaved, ...r
   const here = hereText(time, offset);
   const none = enabled && days.length === 0;
   const fewer = keep < keepDays;
+  const times = timesOf(time, every);
 
   function choose(day: Day, chosen: boolean) {
     setDays(week.map((one) => one.day).filter((one) => (one === day ? chosen : days.includes(one))));
@@ -46,7 +51,7 @@ export default function ScheduleDialog({ schedule, keepDays, csrf, onSaved, ...r
       confirm={enabled === schedule.enabled ? "Save" : enabled ? "Turn on" : "Turn off"}
       incomplete={none}
       // Turned off without a day it keeps those that it had, because the server takes no schedule without one.
-      send={(password) => setSchedule({ enabled, days: days.length > 0 ? [...days] : schedule.days, time, keep_days: keep }, password, csrf)}
+      send={(password) => setSchedule({ enabled, days: days.length > 0 ? [...days] : schedule.days, time, every, keep_days: keep }, password, csrf)}
       onDone={onSaved}
     >
       {(submitting) => (
@@ -75,7 +80,28 @@ export default function ScheduleDialog({ schedule, keepDays, csrf, onSaved, ...r
             </p>
           </fieldset>
           <div className="field-stack">
-            <label htmlFor={`${id}-time`}>Time</label>
+            <label htmlFor={`${id}-often`}>How often on such a day</label>
+            <select
+              id={`${id}-often`}
+              value={every}
+              disabled={submitting || !enabled}
+              aria-describedby={every > 0 ? `${id}-times` : undefined}
+              onChange={(event) => setEvery(Number(event.target.value))}
+            >
+              {often.map(({ every: one, words }) => (
+                <option key={one} value={one}>
+                  {words}
+                </option>
+              ))}
+            </select>
+            {every > 0 ? (
+              <p id={`${id}-times`} className="field-hint" role="status">
+                {times.length > 6 ? `${times.length} a day, the first at ${times[0]}` : `At ${listOf(times)}`}. The one at {time} is also restored as a test. Those of the last 2
+                days all stay, so there are about {times.length * 2}
+                {size > 0 ? ` of ${plainSize(size)} each` : ""}.
+              </p>
+            ) : null}
+            <label htmlFor={`${id}-time`}>{every > 0 ? "Counted from" : "Time"}</label>
             <select
               id={`${id}-time`}
               value={time}
@@ -107,7 +133,7 @@ export default function ScheduleDialog({ schedule, keepDays, csrf, onSaved, ...r
                 ))}
             </select>
             <p id={`${id}-kept`} className={fewer ? "field-hint backup-lacks" : "field-hint"} role="status">
-              {fewer ? "Older backups are deleted with the next one." : "Days without a backup do not count."}
+              {fewer ? "Older backups are deleted with the next one." : `${every > 0 ? "After 2 days one of each day stays. " : ""}Days without a backup do not count.`}
             </p>
           </div>
         </>

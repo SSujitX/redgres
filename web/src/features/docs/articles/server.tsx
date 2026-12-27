@@ -687,8 +687,8 @@ export function FilesSettings() {
           How much the console logs: <code>debug</code>, <code>info</code>, <code>warn</code> or <code>error</code>.
         </Term>
         <Term name={<code>REDGRES_BACKUP_KEEP</code>}>
-          For how many days with a backup the newest one stays, 1 to 365, usually 7. It counts only until you save a choice
-          under <Ui>Automatic backups</Ui> on the page <Ui>Backup and restore</Ui>.
+          For how many days with a backup one stays, 1 to 365, usually 7. It counts only until you save a choice under{" "}
+          <Ui>Automatic backups</Ui> on the page <Ui>Backup and restore</Ui>.
         </Term>
         <Term name={<code>REDGRES_BACKUP_RESTORE_TEST</code>}>
           <code>false</code> turns the restore test off. Databases can then no longer be deleted in the console.

@@ -122,18 +122,20 @@ func TestRetentionKeepsTheLastGoodDumpOfAFailingDatabase(t *testing.T) {
 	for range 4 {
 		fails()
 	}
+	ageSets(t, r, 3)
+	fails()
 	if names := setNames(t, r); len(names) != 3 || !slices.Contains(names, good.BackupSetID) {
 		t.Fatalf("sets = %v, want the two newest and %s", names, good.BackupSetID)
 	}
-	last := loadStatus(t, r).LastBackup.FailedDatabases
-	if len(last) != 1 || last[0].LastGoodAt == nil || !last[0].LastGoodAt.Equal(good.CompletedAt) {
-		t.Fatalf("failed = %+v, want the last good time %s", last, good.CompletedAt)
+	last, at := loadStatus(t, r).LastBackup.FailedDatabases, good.CompletedAt.AddDate(0, 0, -3)
+	if len(last) != 1 || last[0].LastGoodAt == nil || !last[0].LastGoodAt.Equal(at) {
+		t.Fatalf("failed = %+v, want the last good time %s", last, at)
 	}
 
 	src.closed = nil // it was dropped
-	for range 2 {
-		mustRun(t, r)
-	}
+	mustRun(t, r)
+	ageSets(t, r, 3)
+	mustRun(t, r)
 	if names := setNames(t, r); len(names) != 3 || !slices.Contains(names, good.BackupSetID) {
 		t.Fatalf("sets = %v, want the two newest and for a while %s", names, good.BackupSetID)
 	}
@@ -153,6 +155,10 @@ func TestRetentionKeepsTheOnlyDumpOfADatabase(t *testing.T) {
 		if err := r.run(context.Background()); err == nil {
 			t.Fatal("run succeeded")
 		}
+		ageSets(t, r, 3)
+	}
+	if err := r.run(context.Background()); err == nil {
+		t.Fatal("run succeeded")
 	}
 	if names := setNames(t, r); len(names) != 3 || !slices.Contains(names, only) {
 		t.Fatalf("sets = %v, want the two newest and %s", names, only)
