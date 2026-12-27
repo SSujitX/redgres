@@ -2,6 +2,7 @@
 
 Status: Accepted
 Date: 2026-08-23
+Changed by: [ADR-029](ADR-029-redis-for-applications-and-containers.md) (2026-12-28): the list now also holds scripts, transactions, messages and the figures of Redis, each command held to the prefix of its user. What stays refused, and why, is there.
 
 ## Context
 
