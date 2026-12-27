@@ -322,6 +322,20 @@ export function ConnectDomain() {
         and confirm with <Ui>Access configured manually</Ui>. If this way is not a Cloudflare tunnel, the setup address
         does not close by itself. Choose <Ui>Close it now</Ui> once you have signed in at the new address.
       </p>
+      <p>
+        To Redgres everybody who comes through a proxy of your own is one visitor. A stranger who guesses your password
+        then makes you wait too. So let the proxy say who comes, and name the account it runs as in the settings file.
+        For nginx these are two lines:
+      </p>
+      <Example title="In the settings of nginx, beside proxy_pass">proxy_set_header CF-Connecting-IP $remote_addr;</Example>
+      <On system="debian">
+        <Example title="In the settings of Redgres">REDGRES_PROXY_ACCOUNT=www-data</Example>
+      </On>
+      <On system="rhel">
+        <Example title="In the settings of Redgres">REDGRES_PROXY_ACCOUNT=nginx</Example>
+      </On>
+      <Cmd id="files-env-edit" />
+      <Cmd id="redgres-restart" />
       <H2>Check it</H2>
       <Cmd id="tunnel-status" />
       <Cmd id="domain-console-answer" />
@@ -402,18 +416,60 @@ export function YourAccount() {
       </Lead>
       <H2>Sign in</H2>
       <p>
-        On your domain Cloudflare asks first for your e-mail address, then Redgres asks for user name and password. A
-        session ends after 12 hours without use, and after 24 hours in any case.
+        On your domain Cloudflare asks first for your e-mail address, then Redgres asks for user name and password, and
+        for a code if you turned on the second step. A session ends after 12 hours without use, and after 24 hours in any
+        case.
       </p>
       <p>
-        There is one session at a time. If you sign in on a second computer, the first one is signed out. If you are
-        signed out and did not sign in elsewhere, change your password and read <DocLink to="audit" />.
+        There is one session at a time. If you sign in on a second computer, the first one is signed out and says
+        when that was and from which address. <Ui>Overview</Ui> names the last sign-in and how many attempts failed since.
+        If one of these was not you, change your password and read <DocLink to="audit" />.
       </p>
+      <p>
+        When you typed your password more than 30 minutes ago, Redgres asks for it again before it shows or replaces a
+        saved one. So nobody can copy your passwords who sits down at your open console.
+      </p>
+      <H2>The second step</H2>
+      <p>
+        With it the sign-in asks for a code from an app on your phone after your password. Somebody who learns your
+        password cannot get in with it alone. It is off until you turn it on.
+      </p>
+      <ol>
+        <li>
+          Open <Ui>Settings</Ui> and choose <Ui>Turn on</Ui> beside <Ui>Second step at sign-in</Ui>. This works on your
+          domain and through SSH, not on port 8989, where the key could be read on its way.
+        </li>
+        <li>
+          Scan the picture with an authenticator app, such as Google Authenticator, Microsoft Authenticator or 2FAS. Most
+          password managers can do it too. Then type the code that the app shows.
+        </li>
+        <li>
+          Keep the ten recovery codes where you find them without your phone, on paper or in a password manager. They are
+          shown only this once.
+        </li>
+      </ol>
+      <p>
+        API keys and assistants need no code. If you move to a new server, turn the second step on again there, because
+        its key stays on the old one.
+      </p>
+      <H2>If your phone is gone</H2>
+      <p>
+        Type your password as always, then choose <Ui>Phone gone? Use a recovery code</Ui>. Each of the ten codes works
+        once. In <Ui>Settings</Ui> turn the second step off with another one of them, and on again with your new phone.
+      </p>
+      <p>If the codes are gone too, root on the server turns the second step off. Your password stays the same.</p>
+      <Cmd id="two-step-off" />
+      <H2>If a code does not fit</H2>
+      <p>
+        A code works for about a minute and only once, so wait for the next one. If none fits, the clock of the phone or
+        of the server is wrong. Let your phone set its time by itself, and look at the clock of the server.
+      </p>
+      <Cmd id="health-time" />
       <H2>Change the password</H2>
       <ol>
         <li>
           Open the menu with your name at the top right and choose <Ui>Change password</Ui>. The same button is on the
-          page <Ui>Settings</Ui>, under <Ui>Your password</Ui>.
+          page <Ui>Settings</Ui>, under <Ui>Your sign-in</Ui>.
         </li>
         <li>
           Enter the present password and a new one. It needs at least 15 characters and must not be your user name. A
@@ -436,7 +492,7 @@ export function YourAccount() {
       <Cmd id="owner-reset" />
       <Cmd id="owner-set" />
       <p>
-        Your user name stays, and the command prints it. Your databases, users and settings stay as they are. The terminal, if it is on, gets the new password too.
+        Your user name stays, and the command prints it. The second step stays on if you use it, so you need a code too. Your databases, users and settings stay as they are. The terminal, if it is on, gets the new password too.
       </p>
       <H2>If sign-in is locked</H2>
       <p>

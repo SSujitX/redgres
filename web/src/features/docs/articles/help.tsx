@@ -73,9 +73,22 @@ export function Troubleshooting() {
           .
         </p>
       </Case>
+      <Case see="“This code does not fit.”">
+        <p>
+          Wait for the next code of your app. If none fits, the clock of your phone or of the server is wrong:{" "}
+          <DocLink to="your-account" at="If a code does not fit">
+            If a code does not fit
+          </DocLink>
+          . Without your phone, take a recovery code:{" "}
+          <DocLink to="your-account" at="If your phone is gone">
+            If your phone is gone
+          </DocLink>
+          .
+        </p>
+      </Case>
       <Case see="I am signed out again and again">
         <p>
-          Only one session exists at a time, so signing in elsewhere ends this one. In Safari the sign-in does not hold on{" "}
+          Only one session exists at a time, so signing in elsewhere ends this one, and the sign-in page then says from where. In Safari the sign-in does not hold on{" "}
           <code>http://127.0.0.1:8790</code>; take Chrome, Edge or Firefox. If neither fits, change your password.
         </p>
       </Case>
@@ -376,11 +389,13 @@ export function Words() {
           The line ending in <code>#</code> where the shell waits for a command.
         </Term>
         <Term name="Protected">Belongs to PostgreSQL, Redis or Redgres and cannot be changed here.</Term>
+        <Term name="Recovery code">Signs you in once, in place of the code from your phone.</Term>
         <Term name="Redis Insight">A complete tool for Redis, for commands of your own and special types of values.</Term>
         <Term name="Restore test">Redgres restores each new backup into a closed copy, to prove that it works.</Term>
         <Term name="Role">The word of PostgreSQL for a user.</Term>
         <Term name="Root">The administrator of Linux, who may do everything on this server.</Term>
         <Term name="Rotate">Replace a password with a new one.</Term>
+        <Term name="Second step">A code from an app on your phone, which the sign-in asks for after your password.</Term>
         <Term name="Service">A program that runs all the time. systemctl starts and stops it.</Term>
         <Term name="Service token">
           A pair of values from Cloudflare that lets a program through Cloudflare Access.
