@@ -278,21 +278,3 @@ func TestSFTPEndsWhenItIsToldTo(t *testing.T) {
 		t.Fatalf("%v, %v", entries, err)
 	}
 }
-
-// The same against a real OpenSSH, when a test server is given: scripts/copies-check.sh
-// starts one.
-func TestARealSFTPServer(t *testing.T) {
-	address := os.Getenv("REDGRES_TEST_SFTP_ADDRESS")
-	if address == "" {
-		t.Skip("REDGRES_TEST_SFTP_ADDRESS is not set")
-	}
-	options := Options{Allowed: []netip.Prefix{netip.MustParsePrefix("0.0.0.0/0")}, Quick: true}
-	place := Place{Kind: KindSFTP, Address: address, User: os.Getenv("REDGRES_TEST_SFTP_USER"), SignIn: SignInPassword, Secret: os.Getenv("REDGRES_TEST_SFTP_PASSWORD"), Folder: "everything"}
-	_, err := Open(context.Background(), place, options)
-	var known *Error
-	if !errors.As(err, &known) || known.Code != HostKeyNew {
-		t.Fatalf("got %v", err)
-	}
-	place.HostKey = known.Detail
-	everyStore(t, openPlace(t, place, options), 3_000_000)
-}

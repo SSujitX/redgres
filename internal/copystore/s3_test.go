@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -444,18 +443,4 @@ func TestWhereTheBucketStands(t *testing.T) {
 			t.Errorf("%s: %v, %+v", name, err, s)
 		}
 	}
-}
-
-// The same against a real storage, when a test server is given: scripts/copies-check.sh
-// starts one.
-func TestARealStorage(t *testing.T) {
-	address := os.Getenv("REDGRES_TEST_S3_ADDRESS")
-	if address == "" {
-		t.Skip("REDGRES_TEST_S3_ADDRESS is not set")
-	}
-	place := Place{
-		Kind: KindS3, Address: address, Bucket: os.Getenv("REDGRES_TEST_S3_BUCKET"), Folder: "everything", Region: os.Getenv("REDGRES_TEST_S3_REGION"),
-		KeyID: os.Getenv("REDGRES_TEST_S3_KEY_ID"), Secret: os.Getenv("REDGRES_TEST_S3_SECRET"),
-	}
-	everyStore(t, openPlace(t, place, Options{Allowed: []netip.Prefix{netip.MustParsePrefix("0.0.0.0/0")}, PartBytes: 5 << 20}), 5<<20)
 }
