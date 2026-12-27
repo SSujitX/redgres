@@ -172,6 +172,14 @@ describe("reading a table", () => {
     expect(screen.getByRole("button", { name: /^audit\s*events/ })).toBeInTheDocument();
   });
 
+  it("shows the size beside the rows, where the server says it", async () => {
+    stubApi(undefined, [{ ...twoTables[0], size_bytes: 2_254_857_830 }, twoTables[1]]);
+    render(<Page />);
+    expect(await screen.findByRole("button", { name: /^customers/ })).toHaveTextContent(/^customers 32\.1\u00a0GB$/);
+    expect(screen.getByRole("button", { name: /^orders/ })).toHaveTextContent(/^orders 12,873$/);
+    expect(screen.getByText(/rows are estimates, sizes are with indexes/)).toBeInTheDocument();
+  });
+
   it("searches, sorts and turns pages", async () => {
     stubApi((call) =>
       call.url.pathname === rowsPath && call.method === "GET"

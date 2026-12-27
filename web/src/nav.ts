@@ -23,6 +23,7 @@ export type SectionId =
   | "postgres"
   | "postgres-create"
   | "postgres-security"
+  | "postgres-activity"
   | "postgres-extensions"
   | "redis-keys"
   | "redis"
@@ -49,6 +50,7 @@ export type TreeId = ServiceId | "server";
 export type NavIconId =
   | "overview"
   | "database"
+  | "activity"
   | "plus"
   | "shield"
   | "puzzle"
@@ -84,6 +86,7 @@ export const navEntries: NavEntry[] = [
   { id: "overview", label: "Overview", group: "Overview", service: null, icon: "overview", nested: false, also: "health, status, services" },
   { id: "postgres", label: "Databases", group: "PostgreSQL", service: "postgres", icon: "database", nested: false, also: "tables, rows, connection urls" },
   { id: "postgres-create", label: "Create database", group: "PostgreSQL", service: "postgres", icon: "plus", nested: true },
+  { id: "postgres-activity", label: "Activity", group: "PostgreSQL", service: "postgres", icon: "activity", nested: false, also: "slow, queries, locks, blocked, stuck, waiting, connections, transactions, sessions, cancel, kill, largest tables, size, vacuum, performance" },
   { id: "postgres-security", label: "Security overview", group: "PostgreSQL", service: "postgres", icon: "shield", nested: false },
   { id: "postgres-extensions", label: "Extensions", group: "PostgreSQL", service: "postgres", icon: "puzzle", nested: false, also: "pgvector, postgis, vector, modules, plugins, add-ons" },
   { id: "pgadmin", label: "pgAdmin", group: "PostgreSQL", service: "postgres", icon: "table", nested: false, also: "expert tools, queries, sql" },

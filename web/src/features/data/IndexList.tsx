@@ -9,6 +9,8 @@ export type IndexItem = {
   content: ReactNode;
   /** Null when nobody has counted. */
   count: string | null;
+  /** How much room it takes, where that is known. */
+  size?: string | null;
   current?: boolean;
   /** Cannot be opened. */
   fixed?: boolean;
@@ -95,7 +97,7 @@ export default function IndexList({
           ))}
         </div>
       ) : shown.length > 0 ? (
-        <ul ref={listRef} className="data-index-list">
+        <ul ref={listRef} className="data-index-list" data-sizes={shown.some((item) => item.size) || undefined}>
           {shown.map((item) => (
             <li key={item.key}>
               <button
@@ -110,6 +112,7 @@ export default function IndexList({
                 <span className="metric" aria-hidden={item.count === null || undefined}>
                   {item.count ?? "–"}
                 </span>
+                {item.size ? <span className="metric data-index-size">{item.size}</span> : null}
               </button>
             </li>
           ))}

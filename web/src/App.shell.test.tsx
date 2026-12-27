@@ -524,7 +524,7 @@ describe("trees in the menu", () => {
     await page("Overview");
     expect(unfolded()).toEqual(names);
     expect(names.map(pagesOf)).toEqual([
-      ["Databases", "Security overview", "Extensions", "pgAdmin"],
+      ["Databases", "Activity", "Security overview", "Extensions", "pgAdmin"],
       ["Keys", "ACL users", "Permission presets", "Redis Insight"],
       ["Live stats", "Backup and restore", "Updates and clean-up", "Logs", "Audit", "Terminal", "Domain & Network"],
     ]);

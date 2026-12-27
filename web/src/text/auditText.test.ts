@@ -43,6 +43,8 @@ const recorded = [
   "postgres.table.truncate",
   "postgres.database.truncate",
   "postgres.database.drop",
+  "postgres.activity.cancel",
+  "postgres.activity.end",
   "postgres.extension.install",
   "postgres.extension.on",
   "postgres.extension.off",

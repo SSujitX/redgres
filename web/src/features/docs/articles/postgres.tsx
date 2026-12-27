@@ -137,7 +137,8 @@ export function PostgresRows() {
           An application was faster. Nothing was saved. Choose <Ui>Refresh rows</Ui>, look again, and repeat your change.
         </Term>
         <Term name="Another session has locked this table">
-          Some work on the table is not finished. Try again in a moment. If it stays, find out who holds it.
+          Some work on the table is not finished. Try again in a moment. If it stays, the page <Ui>Activity</Ui> shows
+          who holds it. See <DocLink to="postgres-slow" />.
         </Term>
         <Term name="All PostgreSQL connections for this role are in use">
           Your application uses all 20 connections of its user. Try again, and use the pooled connection for the
@@ -700,7 +701,7 @@ export function PostgresExtensions() {
         </Term>
         <Term name="Indexes and speed">
           Indexes over several kinds of columns, HypoPG to try an index without building it, and pg_stat_statements,
-          which shows what makes a database slow.
+          which counts what the page <Ui>Activity</Ui> shows as the slowest queries.
         </Term>
         <Term name="Tools for SQL">
           Functions for the SQL of an application: hashing and encrypting, rows turned into columns, random rows of a
@@ -957,6 +958,146 @@ SELECT name, installed_version, default_version FROM pg_available_extensions WHE
         it again as long as the database that is there now has it. Otherwise the restore names it and changes nothing,
         and the database comes back by hand only: see <DocLink to="restore-by-hand" />.
       </p>
+    </>
+  );
+}
+
+export function PostgresSlow() {
+  return (
+    <>
+      <Lead>
+        When every page of a website suddenly takes long, one connection to PostgreSQL is often to blame. The page{" "}
+        <Ui>Activity</Ui> shows which one, and stops it.
+      </Lead>
+      <p>
+        Open <Ui>Activity</Ui> under PostgreSQL. The list <Ui>Right now</Ui> has what is wrong at this moment, the worst
+        first. It renews itself every three seconds. As long as the pointer is on it, nothing in it moves.
+      </p>
+      <H2>One keeps the others waiting</H2>
+      <p>
+        A connection that changes a row or a table holds it until its transaction ends. Whoever wants to change the same
+        waits, and so does everybody behind them. The first line of the list then says <b>Keeps 3 others waiting</b>, and
+        those that wait stand below it.
+      </p>
+      <p>
+        Look at the user, the program and the address, and you know who it is. If it is a person with a program such as
+        DBeaver or psql, ask them to finish with COMMIT or ROLLBACK. If nobody answers, choose <Ui>End connection</Ui>. The
+        others go on at once.
+      </p>
+      <Terms>
+        <Term name="Cancel query">
+          The program gets an error for this one query and stays connected. What the query has changed so far is undone.
+        </Term>
+        <Term name="End connection">
+          The program loses its connection. Everything that its open transaction has changed is undone. What was saved
+          before stays. Most websites connect again by themselves.
+        </Term>
+      </Terms>
+      <p>
+        Undoing takes time. After a query that has changed millions of rows it can take as long as the query did. Leave it
+        alone then: a restart of PostgreSQL does not make it faster.
+      </p>
+      <p>
+        The buttons are only there for connections of your projects. Those of an administrator, of a backup and of
+        PostgreSQL itself have none. If an administrator is in the way, look up the process ID on the page and end it in a
+        shell:
+      </p>
+      <Cmd id="postgres-terminate" />
+      <p>
+        A prepared transaction that nobody finished has no connection. List them, then type{" "}
+        <code>ROLLBACK PREPARED</code> with its gid in the database that the list names.
+      </p>
+      <Cmd id="postgres-prepared" />
+      <H2>A transaction was left open</H2>
+      <p>
+        <b>Transaction left open</b> means that a program began a transaction and does nothing in it. PostgreSQL calls this{" "}
+        <code>idle in transaction</code>. It holds a connection, and everything it has changed, for as long as it is there. It also
+        keeps PostgreSQL from clearing deleted rows in the whole database.
+      </p>
+      <p>
+        End the connection. When it comes back, the program has a fault: it opens a transaction, then waits for something
+        else, such as another website, or forgets to end it after an error. You can let PostgreSQL end such transactions by
+        itself. This sets ten minutes for one user, from its next connection on:
+      </p>
+      <Cmd id="postgres-shell" />
+      <Example title="In psql">{"ALTER ROLE app_shop SET idle_in_transaction_session_timeout = '10min';"}</Example>
+      <H2>One query takes long</H2>
+      <p>
+        A report or an export may take minutes, and that is fine as long as nobody waits for it. If the same query stands
+        there again and again, it mostly lacks an index: PostgreSQL reads the whole table to find a few rows.
+      </p>
+      <p>
+        Ask PostgreSQL how it finds the rows. Put <code>EXPLAIN</code> before the query in psql or in pgAdmin. That does
+        not run the query. <code>Seq Scan</code> on a large table means that it reads all of it. An index on the
+        columns after <code>WHERE</code> helps then:
+      </p>
+      <Example title="In psql, while the website goes on">{"CREATE INDEX CONCURRENTLY ON orders (customer_id);"}</Example>
+      <p>
+        Text in quotes is missing in the queries of the page, because it can be a password or an address. The page shows{" "}
+        <code>'…'</code> in its place. Put a value of your own there before you try the query.
+      </p>
+      <H2>All connections are used</H2>
+      <p>
+        PostgreSQL has a fixed number of connections. When they are used up, a website gets the error “too many
+        connections” or “remaining connection slots are reserved”. <Ui>Connections</Ui> on the page shows which database has
+        how many. Redgres keeps one for itself, so the page still works then.
+      </p>
+      <ol>
+        <li>
+          If many of them wait for the same one, end that one. The crowd goes away by itself.
+        </li>
+        <li>
+          Let the application connect through port 6432. PgBouncer shares a few connections among many clients. See{" "}
+          <DocLink to="postgres-connect" />.
+        </li>
+        <li>
+          Make the pool of the application smaller. Every process of an application has a pool of its own, so ten
+          processes with ten connections are a hundred.
+        </li>
+      </ol>
+      <p>In a hurry this ends all connections of one user. Its application connects again:</p>
+      <Cmd id="postgres-terminate-user" />
+      <H2>What takes the most time</H2>
+      <p>
+        A query that takes a hundredth of a second and runs a million times costs more than one slow report.{" "}
+        <Ui>Queries that took the most time</Ui> adds that up. PostgreSQL counts only with pg_stat_statements, which you turn on
+        on the page <Ui>Extensions</Ui>: see{" "}
+        <DocLink to="postgres-extensions" at="One that PostgreSQL loads when it starts">
+          One that PostgreSQL loads when it starts
+        </DocLink>
+        .
+      </p>
+      <p>
+        Begin with the first line. With many runs, the application asks too often, and a cache helps: see{" "}
+        <DocLink to="redis-connect" />. With a high average, look for an index.
+      </p>
+      <H2>Deleted rows take room</H2>
+      <p>
+        PostgreSQL does not remove a row at once when it is deleted or changed. It clears them later by itself, and calls
+        that vacuum. <Ui>Largest tables</Ui> says so when that has not happened for long: the table grows, and reading it
+        takes longer.
+      </p>
+      <p>
+        Mostly something keeps PostgreSQL from it. Look for a transaction that was left open and end it, then wait a few
+        minutes. If the number does not fall, clear the table yourself:
+      </p>
+      <Cmd id="postgres-vacuum" />
+      <p>
+        The room is used again for new rows. The disk does not get it back.
+      </p>
+      <H2>The page does not show everything</H2>
+      <p>
+        PostgreSQL shows what others do only to users with a right for it. The installer and every update give it to
+        Redgres. If the page says that something is missing, install the same version once more. Your data and settings
+        stay, and PostgreSQL does not restart:
+      </p>
+      <Cmd id="update-repair" />
+      <p>
+        If you installed Redgres alone, beside a PostgreSQL that was there before, give it the right yourself:
+      </p>
+      <Cmd id="postgres-activity-rights" />
+      <p>The second command is for the list of the slowest queries. It needs pg_stat_statements to be loaded already:</p>
+      <Cmd id="postgres-activity-counters" />
     </>
   );
 }

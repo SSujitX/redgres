@@ -46,6 +46,8 @@ const actions: Record<string, string> = {
   "postgres.credential.reveal": "Reveal password",
   "postgres.credential.rotate": "Rotate password",
   "postgres.access": "Change who may connect",
+  "postgres.activity.cancel": "Cancel a query",
+  "postgres.activity.end": "End a connection",
   "postgres.extension.install": "Install an extension",
   "postgres.extension.on": "Turn on an extension",
   "postgres.extension.off": "Turn off an extension",

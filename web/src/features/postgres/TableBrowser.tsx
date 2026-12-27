@@ -6,6 +6,7 @@ import { confirmLeave } from "../../components/leaveGuard";
 import NameText from "../../components/NameText";
 import IndexList from "../data/IndexList";
 import type { ChangePermissions } from "../data/useChangeSwitches";
+import { plainSize } from "../server/words";
 import Missing from "../settings/Missing";
 import RowSheet, { type ChosenTable } from "./RowSheet";
 
@@ -90,7 +91,7 @@ export default function TableBrowser({
           <IndexList
             title="Tables"
             of={db}
-            about="row counts are estimates"
+            about={known.some((table) => table.size_bytes != null) ? "rows are estimates, sizes are with indexes" : "row counts are estimates"}
             items={
               tables === null
                 ? null
@@ -109,6 +110,7 @@ export default function TableBrowser({
                     ),
                     // In full, so that the lengths can be compared down the column.
                     count: table.estimated_rows == null ? null : table.estimated_rows.toLocaleString("en-US"),
+                    size: table.size_bytes == null ? null : plainSize(table.size_bytes),
                     current: chosen !== null && keyOf(chosen) === keyOf(table),
                   }))
             }
