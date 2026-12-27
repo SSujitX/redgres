@@ -613,3 +613,19 @@ func TestLogsSocket(t *testing.T) {
 		t.Fatalf("relative path: %v", err)
 	}
 }
+
+func TestProxyAccount(t *testing.T) {
+	for value, right := range map[string]bool{
+		"": true, "www-data": true, "nginx": true, "33": true, "_proxy.1": true,
+		"-r": false, "www data": false, "a/b": false, "root;id": false, strings.Repeat("a", 33): false, "\u00fc": false,
+	} {
+		t.Setenv("REDGRES_PROXY_ACCOUNT", value)
+		cfg, err := Load(nil)
+		if right && (err != nil || cfg.ProxyAccount != value) {
+			t.Errorf("%q: %q, %v", value, cfg.ProxyAccount, err)
+		}
+		if !right && (err == nil || !strings.Contains(err.Error(), "REDGRES_PROXY_ACCOUNT")) {
+			t.Errorf("%q is taken: %v", value, err)
+		}
+	}
+}

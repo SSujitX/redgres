@@ -50,6 +50,13 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(0)
 	}
+	if len(os.Args) > 2 && os.Args[1] == "two-step" && os.Args[2] == twoStepDoCommand {
+		if err := runTwoStep(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
 	os.Exit(m.Run())
 }
 
@@ -153,6 +160,19 @@ func TestInstalledOwnerIsReadAsTheService(t *testing.T) {
 	if _, err := installedOwnerHash(context.Background(), secret); err == nil {
 		t.Fatal("the child has the rights of root")
 	}
+}
+
+func TestRootTurnsTheSecondStepOffAsTheService(t *testing.T) {
+	path, uid, _ := serviceState(t)
+	turnedOn(t, path)
+	for _, step := range []struct{ what, want string }{
+		{"status", twoStepOnText}, {"off", twoStepEndedText}, {"off", twoStepWasOffText}, {"status", twoStepOffText},
+	} {
+		if said, err := twoStepOf(context.Background(), path, step.what); err != nil || said != step.want {
+			t.Fatalf("%s says %q, %v", step.what, said, err)
+		}
+	}
+	nothingOfRoot(t, path, uid)
 }
 
 // A journal that points at a file of root is what the service would leave for
