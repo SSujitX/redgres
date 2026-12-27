@@ -198,7 +198,7 @@ It answers one question: is everything on this server reachable?
 - The drawing is hidden from screen readers. The list beside it says the same in words.
 - The five services are Redgres state, PostgreSQL direct, PgBouncer, Redis and Tool links. Tool links says whether an address is configured, not whether the tool answers.
 - If the service state cannot be read, the page says so with **Try again** for all of it, and shows no wiring, no recent audit and no quick create.
-- PostgreSQL, PgBouncer and Redis show seven figures each, the version first and the latency last, in the same columns. PostgreSQL and PgBouncer come from one request, Redis from another. If one fails, **Metrics unavailable** and the reason stand in its place, never zeros. The number of databases and their size come from the list of the Databases page, may arrive later than the rest, and say **Unknown** when it fails. From 90% of its memory limit on, Redis says so, and what it does when it is full: refuse to store more, or delete keys.
+- PostgreSQL, PgBouncer and Redis show seven figures each, the version first and the latency last, in the same columns. PostgreSQL and PgBouncer come from one request, Redis from another. If one fails, **Metrics unavailable** and the reason stand in its place, never zeros. The number of databases and their size come from the list of the Databases page, may arrive later than the rest, and say **Unknown** when it fails. When the size of one database is not known, a plus follows the sum of the others: "24.0 MB+". When all connections of PostgreSQL are in use, or it is starting, the line of the service says that instead of "did not answer". From 90% of its memory limit on, Redis says so, and what it does when it is full: refuse to store more, or delete keys.
 - If Redis has no ACL file, the page warns that users created here are lost when Redis restarts.
 - On an address that is not encrypted, one quiet note below the title says so and leads to **Domain & Network**. Over HTTPS and through SSH it is not there.
 - **Recent audit** lists the eight newest events. Its failure leaves the rest of the page alone.
@@ -212,7 +212,10 @@ It answers one question: is everything on this server reachable?
 
 ### List and open database
 
-- The list shows each manageable project database with its user, size and open connections. System, state and other protected databases do not appear.
+- The list shows each project database with its user, size and open connections. System, state and other protected databases do not appear.
+- A database that is closed to Redgres says **Size unknown**. It takes nothing away from the others.
+- A database whose user was made by hand says **Made by hand** in the list. Its page begins with what does not work with it, why, and the one command that hands the user over, with **Check again**. A user with rights of an administrator gets no command: the page leads to the article about giving the database a user of its own. **Rotate**, **Duplicate** and **Restore** are not offered until then; deleting and emptying are closed and say why.
+- The line below the title says how many connections the user holds and may hold: "7 of 20 connections in use". When all are in use, a sentence says so and offers **Change the limit**. **Change** beside **Connections at most** in the settings of the database opens the same dialog: 2 to 500, or **No limit**, without a password.
 - An open database is one page, read from top to bottom: its URLs, its tables and the rows of the chosen table. **Settings, extensions and data removal** stands closed above the tables, so that a long table never pushes it out of reach.
 - Details, connection URLs and tables load separately, and each can fail alone.
 - Choosing another database, leaving the page, sign-out and session expiry clear the ticket, dialogs, rows, row search and row selection.
@@ -225,6 +228,8 @@ It answers one question: is everything on this server reachable?
 - The password in the URL on screen is masked.
 - **Copy** fetches the real URL and puts it in the clipboard without showing it. The button then says **Copied**.
 - If the browser refuses the clipboard, a credential ticket opens so that the owner can copy there.
+- One small choice below the URLs says for which program they are written: **Most programs**, or **Node.js** for the package `pg`, which takes `sslmode=require` for a full check. It changes the URL on screen, what Copy copies, and the ticket. It is kept while the page is open and nowhere else. **Which one do I need?** leads to the article, where Prisma stands too.
+- A program in a container needs another address. One link below the URLs says so and leads to the article.
 - Copy and **Reveal** need a saved credential. Without one there are no URLs: the page says that Redgres has no saved password, and that **Rotate** makes one if the project user may be rotated.
 
 ### Create
@@ -239,11 +244,12 @@ It answers one question: is everything on this server reachable?
 - **Reveal** opens a ticket with the saved password. It changes nothing.
 - **Rotate** asks for the database name, then **Rotate now**. The ticket warns that the previous password stops working and that every application must be updated.
 - If PostgreSQL took the new password and the vault did not, the dialog says so and asks to rotate again.
-- **Rotate** and **Duplicate** show only when the project user can log in and is not a superuser.
+- Rotate changes the password and nothing else. The connection limit stays.
+- **Rotate** and **Duplicate** show only when the project user can log in, is not a superuser and was not made by hand.
 
 ### Duplicate
 
-- **Duplicate** asks for a **New database name** and a **Project user**. It warns first that open connections to the source are closed, with their number.
+- **Duplicate** asks for a **New database name** and a **Project user**. It warns first that open connections to the source are closed, with their number, and that applications cannot use the source until the copy is complete. When an application comes back in between and stops the copy, the message says that, not that the copy failed for an unknown reason.
 - The copy runs on the server. The page shows "Duplicating database." with the operation ID and follows it.
 - Creating, everything about passwords, emptying and deleting are closed meanwhile.
 - Success opens the new database. No ticket opens; **Reveal** shows the password.
@@ -252,6 +258,7 @@ It answers one question: is everything on this server reachable?
 ### Tables and rows
 
 - **Tables** is an index in columns: each name with its estimated number of rows, or a dash if PostgreSQL knows none. From 13 names it can be filtered; a long one starts with 60 and **Show … more**.
+- Tables of another user are in the index with the name of that user. One that the user of the database may not read cannot be opened. A sentence says how many there are, that the application cannot use them, and leads to the command that repairs it. An empty database with nothing hidden leads to the article about bringing a database from another server.
 - Choosing a table opens its rows below the index. The index stays, and the table's own name is a menu that leads to the other tables.
 - Rows come 50 at a time, or 25, 100 or 200, with the range and the total. A total that was not counted to the end reads "about".
 - **Refresh rows** reads the page of rows again and keeps what was typed.

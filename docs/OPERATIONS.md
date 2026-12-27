@@ -304,6 +304,31 @@ To move the database `shop` of the user `app_shop`:
   WHERE NOT pg_temp.is_utf8(name);
   ```
 
+## A database that was made by hand
+
+A user that somebody made as `postgres` belongs to `postgres`. Redgres sees its databases, and marks them **Made by hand**, but PostgreSQL does not let it change the password, copy, restore, delete, empty or download them. The page of the database shows the command that hands the user over. It is the grant that PostgreSQL gives `redgres_admin` on each user that the console makes:
+
+```bash
+runuser -u postgres -- psql -X -v role=app_shop <<<'GRANT :"role" TO redgres_admin WITH ADMIN TRUE, INHERIT TRUE, SET TRUE'
+```
+
+- The user, its password, its rights and its open connections stay. Take it back with `REVOKE app_shop FROM redgres_admin`.
+- Not for a user that is a superuser, may create roles or databases, or belongs to one of these: the web process would gain that right. Give the database a user of its own instead, as the article **PostgreSQL databases** of the console shows.
+- Make a backup afterwards. Only sets from then on can be downloaded and restored in the console.
+- A database that belongs to `postgres` itself is not listed at all.
+
+**Tables of another user.** Tables that were loaded as `postgres` belong to `postgres`, and the application gets `permission denied for table`. The page of the database lists them with their owner. The article has the command that gives everything in the database to its user. It leaves what belongs to an extension alone, and says how many things it changed; a second run changes none.
+
+## All connections are in use
+
+Overview and the messages of the console say "All 100 connections are in use" when PostgreSQL answers with SQLSTATE 53300, and "PostgreSQL is starting or stopping" with 57P03. Neither means that it is down.
+
+1. As root, who holds them: `runuser -u postgres -- psql -Xc "SELECT datname, usename, state, count(*) FROM pg_stat_activity WHERE backend_type = 'client backend' GROUP BY 1, 2, 3 ORDER BY 4 DESC"`. PostgreSQL keeps `superuser_reserved_connections` for `postgres`, so this works when nothing else does.
+2. Restart or repair the program that holds too many. Let web applications use the pooled URL.
+3. The limit of one user is on the page of its database: 20 for a new one, 2 to 500 or none. It protects the other projects, so raise it only as far as the program needs.
+
+A user that has reached its own limit gets the same SQLSTATE. The page of its database then says that all of them are in use, and PostgreSQL is fine for everybody else.
+
 ## Redis users after a restart
 
 Hosts installed before Redis users were kept in a file lose every ACL user when Redis or the server restarts. An update prints a notice on such hosts. Run once, in a quiet moment (Redis restarts for a few seconds and the console is stopped meanwhile):
