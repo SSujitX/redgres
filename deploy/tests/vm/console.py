@@ -399,6 +399,15 @@ def where(name):
     return [d["name"] for d in extension(name)["databases"]]
 
 
+def by_admin(database, sql):
+    return run(["runuser", "-u", "postgres", "--", "psql", "-XAtq", "-d", database, "-c", sql])
+
+
+def versions_in(name):
+    """Which version of an extension each project database has."""
+    return {d["name"]: d["version"] for d in extension(name)["databases"]}
+
+
 def turn(way, name, database):
     return act("extension-" + way, {"extension": name, "database": database, "owner_password": owner()}, 300)
 
@@ -432,6 +441,47 @@ def install(name):
     ok("its progress was counted to the end", r.get("total") == 2 * package["count"] and r.get("done") == r.get("total"), (r.get("done"), r.get("total")))
     ok("PostgreSQL kept running", started() == before, "it restarted")
     return good
+
+
+def bring_up(name, databases, version):
+    return act("extension-update", {"extension": name, "version": version, "targets": databases, "owner_password": owner()}, 300)
+
+
+def older():
+    """Databases that still have the version from before an update of a package. The installer
+    brings the newest, so the administrator makes the older ones here, from the scripts that
+    the packages of PostgreSQL still have."""
+    for database in (DB, MAPS):
+        by_admin(database, "create extension citext version '1.4' schema public")
+    shop("create table people (mail citext); insert into people values ('Ada@example.org')")
+    now, before = extension("citext")["version"], started()
+    ok("the page shows which databases have an older version", versions_in("citext") == {DB: "1.4", MAPS: "1.4"} and now != "1.4", (versions_in("citext"), now))
+    body = {"extension": "citext", "version": now, "targets": [DB, MAPS], "owner_password": owner()}
+    status, data, _ = call("POST", "/server/care/extension-update", {**body, "version": "1.4"})
+    ok("another version than the one that PostgreSQL offers is refused", status == 409, why(status, data))
+    status, data, _ = call("POST", "/server/care/extension-update", {**body, "targets": [DB, "postgres"]})
+    ok("the database of the administrator is refused there too", status == 403 and set(versions_in("citext").values()) == {"1.4"}, why(status, data))
+    r = bring_up("citext", [DB, MAPS], now)
+    found = shop("select count(*) from people where mail = 'ada@EXAMPLE.org'")
+    ok("update one from 1.4 to %s in two databases" % now, r["failed"] == "" and r.get("done") == 2 and versions_in("citext") == {DB: now, MAPS: now} and found == "1",
+       (r["failed"], r.get("refused"), versions_in("citext"), found))
+    ok("PostgreSQL kept running for that", started() == before, "it restarted")
+    shop("drop table people")
+    off = [turn("off", "citext", database)["failed"] for database in (DB, MAPS)]
+    ok("and it can be turned off as before", off == ["", ""] and not where("citext"), off)
+
+    # The script of this one makes its view anew, so a view of the project over it is in the way.
+    turn("off", "pg_stat_statements", DB)
+    by_admin(DB, "create extension pg_stat_statements version '1.10' schema public")
+    shop("create view slow as select query from pg_stat_statements")
+    now = extension("pg_stat_statements")["version"]
+    r = bring_up("pg_stat_statements", [DB], now)
+    ok("an update that would break a view changes nothing", r["failed"] == "still_used" and versions_in("pg_stat_statements") == {DB: "1.10"} and shop("select count(*) >= 0 from slow") == "t",
+       (r["failed"], versions_in("pg_stat_statements")))
+    shop("drop view slow")
+    r = bring_up("pg_stat_statements", [DB], now)
+    out = by_admin(DB, "select n.nspname from pg_extension e join pg_namespace n on n.oid = e.extnamespace where e.extname = 'pg_stat_statements'")
+    ok("without the view it works, and it stands where it was", r["failed"] == "" and versions_in("pg_stat_statements") == {DB: now} and out == "public", (r["failed"], out))
 
 
 def extensions():
@@ -502,6 +552,8 @@ def extensions():
     r = turn("on", "pg_stat_statements", DB)
     out = shop("select count(*) > 0 from pg_stat_statements")
     ok("and the project reads its numbers", r["failed"] == "" and out == "t", (r["failed"], out))
+
+    older()
 
     out = run(["runuser", "-u", "postgres", "--", "psql", "-XAtq", "-d", MAPS, "-c", "create extension pageinspect"])
     page = listed()
