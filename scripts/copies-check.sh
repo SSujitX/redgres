@@ -94,8 +94,8 @@ docker exec "${name}-s3" versitygw --version | head -n 1
 failed=0
 for one in copystore copies redgres; do
   echo "== ${one}"
-  here bash -c "cp /work/${one}.test /tmp/ && cd /tmp && ./${one}.test -test.v -test.timeout 10m -test.run '${only}'" >"${work}/${one}.log" 2>&1 || failed=1
-  grep -E '^ *--- |_test.go:[0-9]+|^panic|^ok|^PASS|^FAIL' "${work}/${one}.log" | cut -c1-400 || true
+  here bash -c "cd /tmp && /work/${one}.test -test.v -test.timeout 10m -test.run '${only}'" >"${work}/${one}.log" 2>&1 || failed=1
+  grep -E '^ *--- |_test.go:[0-9]+|^panic|^ok|^PASS|^FAIL' "${work}/${one}.log" | cut -c1-400 || tail -n 20 "${work}/${one}.log"
   # A check that skips proves nothing.
   if grep -q -- '--- SKIP' "${work}/${one}.log"; then failed=1; fi
 done
