@@ -304,6 +304,10 @@ func TestExtensionScriptsHoldNoNames(t *testing.T) {
 			}
 		}
 		for _, entry := range pgextensions.All() {
+			// This one is only for the library that counts queries.
+			if script == readCounters && entry.Name == "pg_stat_statements" {
+				continue
+			}
 			if regexp.MustCompile(`\b` + regexp.QuoteMeta(entry.Name) + `\b`).MatchString(script) {
 				t.Errorf("a script holds the name %s:\n%s", entry.Name, script)
 			}
@@ -426,8 +430,10 @@ func TestExtensionOn(t *testing.T) {
 				continue
 			}
 			vars := call.variables()
-			want := map[string]string{"extension": c.extension}
+			want, where := map[string]string{"extension": c.extension}, shop
 			switch call.script {
+			case readCounters:
+				want, where = nil, adminDatabase
 			case databaseQuestion:
 				want["database"] = shop
 			case turnOnMoved:
@@ -436,7 +442,7 @@ func TestExtensionOn(t *testing.T) {
 				}
 				want["scratch"] = vars["scratch"]
 			}
-			if call.database() != shop || fmt.Sprint(vars) != fmt.Sprint(want) {
+			if call.database() != where || fmt.Sprint(vars) != fmt.Sprint(want) {
 				t.Errorf("%s: psql in %q with %v", name, call.database(), vars)
 			}
 		}
