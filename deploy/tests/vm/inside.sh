@@ -148,6 +148,10 @@ host() {
   for unit in redgres-backup.path redgres-restore.path; do
     [[ "$(systemctl is-active "${unit}")" == "${found}" ]] || bad+="${unit} $(systemctl is-active "${unit}"), "
   done
+  # It comes and goes with its path unit, from the version on that has it.
+  found=inactive
+  ! systemctl cat redgres-tls-issue.path | grep -qx 'Wants=redgres-tls-issue.timer' || found=active
+  [[ "$(systemctl is-active redgres-tls-issue.timer)" == "${found}" ]] || bad+="redgres-tls-issue.timer $(systemctl is-active redgres-tls-issue.timer), "
   is 'every unit is active' '' "${bad}"
   versions
   is 'the firewall is on' on "$(firewall_is_on)"

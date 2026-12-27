@@ -1,6 +1,15 @@
 #!/bin/bash
-# Privileged Let's Encrypt DNS-01 for grey-cloud db/rs (OPS-009).
-# Reads hostnames from the request file. Never prints credential file contents.
+# The root side of the certificate for db and rs (OPS-009): gets it from Let's Encrypt with
+# DNS-01, brings it to PostgreSQL and PgBouncer, and looks after it. Never prints
+# credential file contents.
+#
+# The console asks in one file, REQUEST:
+#   HOST HOST                      a certificate for a domain that has none yet
+#   renew, ID, HOST HOST           renew it now and bring it to both services again
+#   new_token, ID                  take over the new Cloudflare token and try it
+#   cleanup_domain_tls             forget the Cloudflare token
+# Without a request, which is what the timer and certbot's hook do, it looks after the
+# certificate that is there. What it finds is in RENEWAL, for the console to show.
 set -euo pipefail
 umask 077
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
@@ -9,6 +18,10 @@ REQUEST="${REDGRES_TLS_ISSUE_REQUEST_FILE:-/var/lib/redgres/tls-issue.request}"
 RESULT="${REDGRES_TLS_ISSUE_RESULT_FILE:-/var/lib/redgres-tls/issue.result}"
 ACTIVE_REQUEST="${REDGRES_TLS_ACTIVE_REQUEST_FILE:-$(/usr/bin/dirname -- "${RESULT}")/active.request}"
 CLEANUP_RESULT="${REDGRES_TLS_CLEANUP_RESULT_FILE:-$(/usr/bin/dirname -- "${RESULT}")/cleanup.result}"
+RENEWAL="${REDGRES_TLS_RENEWAL_FILE:-$(/usr/bin/dirname -- "${RESULT}")/renewal.result}"
+# There while certbot works without a request, so the console waits instead of thinking
+# that nobody is here to take its next one.
+RUNNING="${RENEWAL%/*}/renewal.running"
 CREDS="${REDGRES_CERTBOT_DNS_TOKEN_FILE:-/var/lib/redgres/secrets/certbot-dns.ini}"
 LIVE_ROOT="${REDGRES_CERT_LIVE_DIR:-/etc/letsencrypt/live}"
 # postgres/pgbouncer are not in group redgres; /etc/redgres is 0750 and unreadable to them.
@@ -27,9 +40,16 @@ hosts=()
 CERTBOT_CREDS="${CREDS}"
 CERTBOT_CREDS_SNAPSHOT=""
 certbot_output=""
+# Which request of the console this run answers, and what it asks for beside the first
+# certificate: renew or new_token.
+ANSWER=""
+action=""
 
 redgres_tls_cleanup() {
   [[ -z "${certbot_output}" ]] || rm -f -- "${certbot_output}"
+  rm -f -- "${RUNNING}"
+  # Stopped in the middle of a copy.
+  [[ -z "${TLS_TXN_DIR:-}" ]] || redgres_tls_copy_undo
 }
 trap redgres_tls_cleanup EXIT
 
@@ -238,7 +258,7 @@ redgres_tls_cleanup_domain() {
   # lineage and renewal configuration remain intact for exact-set reuse after a
   # reconnect; without the credential snapshot, unattended renewal cannot place
   # a DNS challenge. Full uninstall owns destructive lineage deletion.
-  rm -f -- "${state_dir}/certbot-dns.ini" "${ACTIVE_REQUEST}"
+  rm -f -- "${state_dir}/certbot-dns.ini" "${RENEWAL}" "${ACTIVE_REQUEST}"
 }
 
 redgres_tls_active_trusted() {
@@ -386,22 +406,44 @@ redgres_tls_pair_matches() {
   [[ -n "${cert_hash}" && "${cert_hash}" == "${key_hash}" ]]
 }
 
-redgres_tls_verify_served_pair() {
-  local port="$1" expected_chain="$2" served expected_fp served_fp
-  # Test-only path overrides do not touch live services. Production must prove
-  # that the reloaded endpoint actually presents the selected leaf certificate.
-  [[ "${RESULT}" == "/var/lib/redgres-tls/issue.result" ]] || return 0
-  served="$(/usr/bin/mktemp "$(/usr/bin/dirname -- "${RESULT}")/.served-cert.XXXXXX")" || return 1
-  if ! /usr/bin/timeout 15 "${OPENSSL}" s_client -starttls postgres -connect "127.0.0.1:${port}" -showcerts </dev/null 2>/dev/null |
-      /usr/bin/awk '/-----BEGIN CERTIFICATE-----/ {capture=1} capture {print} /-----END CERTIFICATE-----/ {exit}' >"${served}"; then
-    rm -f -- "${served}"
-    return 1
+# Tests have no live services. They can say in a folder what the ports show.
+redgres_tls_live() {
+  [[ "${RESULT}" == "/var/lib/redgres-tls/issue.result" ]]
+}
+
+# ARGS: PORT. Whether a service answers there. One that is stopped takes its files at
+# its next start, and must not keep the certificate from the other one.
+redgres_tls_runs() {
+  if ! redgres_tls_live; then
+    [[ -z "${REDGRES_TLS_SERVED_DIR:-}" || -f "${REDGRES_TLS_SERVED_DIR}/$1.pem" ]]
+    return
   fi
-  [[ -s "${served}" ]] || { rm -f -- "${served}"; return 1; }
-  expected_fp="$("${OPENSSL}" x509 -in "${expected_chain}" -noout -sha256 -fingerprint 2>/dev/null)" || { rm -f -- "${served}"; return 1; }
-  served_fp="$("${OPENSSL}" x509 -in "${served}" -noout -sha256 -fingerprint 2>/dev/null)" || { rm -f -- "${served}"; return 1; }
-  rm -f -- "${served}"
-  [[ -n "${expected_fp}" && "${expected_fp}" == "${served_fp}" ]]
+  /usr/bin/timeout 5 /bin/bash -c ': <"/dev/tcp/127.0.0.1/$1"' redgres-runs "$1" 2>/dev/null
+}
+
+# ARGS: PORT. Prints the certificate that the port shows.
+redgres_tls_served() {
+  if ! redgres_tls_live; then
+    /usr/bin/cat -- "${REDGRES_TLS_SERVED_DIR}/$1.pem"
+    return
+  fi
+  /usr/bin/timeout 15 "${OPENSSL}" s_client -starttls postgres -connect "127.0.0.1:$1" -showcerts </dev/null 2>/dev/null |
+    /usr/bin/awk '/-----BEGIN CERTIFICATE-----/ {capture=1} capture {print} /-----END CERTIFICATE-----/ {exit}'
+}
+
+# Reads a certificate, prints what cannot be the same for two of them.
+redgres_tls_fingerprint() {
+  local print
+  print="$("${OPENSSL}" x509 -noout -sha256 -fingerprint 2>/dev/null)" && [[ -n "${print}" ]] && printf '%s' "${print}"
+}
+
+# ARGS: PORT CHAIN. The proof that a service took the new certificate: it shows it.
+redgres_tls_verify_served_pair() {
+  local expected served
+  redgres_tls_live || [[ -n "${REDGRES_TLS_SERVED_DIR:-}" ]] || return 0
+  expected="$(redgres_tls_fingerprint <"$2")" || return 1
+  served="$(redgres_tls_served "$1" | redgres_tls_fingerprint)" || return 1
+  [[ "${expected}" == "${served}" ]]
 }
 
 redgres_tls_install_pair() {
@@ -478,8 +520,11 @@ redgres_tls_exact_sans() {
   done
 }
 
+# Which service did not take the certificate: files, pgbouncer or postgres.
+COPY_FAILED=""
 redgres_tls_copy_certs_inner() {
-  local live="$1" dest_chain dest_key
+  local live="$1" dest_chain dest_key runs
+  COPY_FAILED=files
   [[ -f "${live}/fullchain.pem" && -f "${live}/privkey.pem" ]] || return 1
   redgres_tls_pair_matches "${live}/fullchain.pem" "${live}/privkey.pem" || return 1
   redgres_tls_prepare_dest "${CERT_DIR}"
@@ -488,6 +533,8 @@ redgres_tls_copy_certs_inner() {
   redgres_tls_install_pair "${live}/fullchain.pem" "${live}/privkey.pem" "${dest_chain}" "${dest_key}" 0644 0640 || return 1
   local pgb_chain="${dest_chain}" pgb_key="${dest_key}"
   if [[ "${TLS_PGBOUNCER}" == "1" ]]; then
+    COPY_FAILED=pgbouncer runs=0
+    ! redgres_tls_runs 6432 || runs=1
     if [[ -d /etc/pgbouncer ]]; then
       local pgb_user="${TLS_PGBOUNCER_USER}"
       if /usr/bin/getent passwd "${pgb_user}" >/dev/null 2>&1; then
@@ -497,11 +544,14 @@ redgres_tls_copy_certs_inner() {
       fi
     fi
     redgres_tls_apply_pgbouncer "${pgb_chain}" "${pgb_key}" || return 1
-    redgres_tls_verify_served_pair 6432 "${dest_chain}" || return 1
+    [[ "${runs}" -eq 0 ]] || redgres_tls_verify_served_pair 6432 "${dest_chain}" || return 1
   fi
   if [[ -z "${TLS_POSTGRES_CLUSTER}" ]]; then
+    COPY_FAILED=""
     return 0
   fi
+  COPY_FAILED=postgres runs=0
+  ! redgres_tls_runs 5432 || runs=1
   local version cluster maindir snippet pg_chain pg_key
   version="${TLS_POSTGRES_CLUSTER%%/*}"
   cluster="${TLS_POSTGRES_CLUSTER#*/}"
@@ -514,8 +564,11 @@ redgres_tls_copy_certs_inner() {
   redgres_tls_txn_backup "${snippet}" || return 1
   printf '%s\n' "ssl = on" "ssl_cert_file = '${pg_chain}'" "ssl_key_file = '${pg_key}'" |
     redgres_tls_replace "$((${#TLS_TXN_DESTS[@]} - 1))" || return 1
-  redgres_tls_reload_postgres "${version}" "${cluster}" || return 1
-  redgres_tls_verify_served_pair 5432 "${dest_chain}" || return 1
+  if [[ "${runs}" -eq 1 ]]; then
+    redgres_tls_reload_postgres "${version}" "${cluster}" || return 1
+    redgres_tls_verify_served_pair 5432 "${dest_chain}" || return 1
+  fi
+  COPY_FAILED=""
 }
 
 # redgres access apply changes the same files and holds this lock meanwhile.
@@ -536,27 +589,30 @@ redgres_tls_reload_postgres() {
   fi
 }
 
+# Both services get back what they had.
+redgres_tls_copy_undo() {
+  redgres_tls_txn_restore
+  if [[ "${TLS_PGBOUNCER}" == "1" ]] && command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet pgbouncer; then
+    systemctl reload pgbouncer >/dev/null 2>&1 || true
+  fi
+  if [[ -n "${TLS_POSTGRES_CLUSTER}" ]]; then
+    redgres_tls_reload_postgres "${TLS_POSTGRES_CLUSTER%%/*}" "${TLS_POSTGRES_CLUSTER#*/}" || true
+  fi
+  redgres_tls_txn_finish
+}
+
 redgres_tls_copy_certs() {
-  local live="$1" rc=0 version cluster
+  local live="$1" rc=0
   redgres_tls_lock || return 1
   redgres_tls_txn_begin || return 1
   redgres_tls_copy_certs_inner "${live}" || rc=$?
   if [[ "${rc}" -ne 0 ]]; then
-    redgres_tls_txn_restore
-    if [[ "${TLS_PGBOUNCER}" == "1" ]] && command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet pgbouncer; then
-      systemctl reload pgbouncer >/dev/null 2>&1 || true
-    fi
-    if [[ -n "${TLS_POSTGRES_CLUSTER}" ]]; then
-      version="${TLS_POSTGRES_CLUSTER%%/*}"
-      cluster="${TLS_POSTGRES_CLUSTER#*/}"
-      redgres_tls_reload_postgres "${version}" "${cluster}" || true
-    fi
+    redgres_tls_copy_undo
+  else
     redgres_tls_txn_finish
-    exec 9>&-
-    return "${rc}"
   fi
-  redgres_tls_txn_finish
   exec 9>&-
+  return "${rc}"
 }
 
 MATCHED_LIVE=""
@@ -608,7 +664,10 @@ redgres_tls_classify_certbot_failure() {
     fi
   elif grep -Eqi 'another instance of certbot|lock file.*certbot' "${output}"; then
     FAIL_REASON=busy
-  elif grep -Eqi 'unauthorized|invalid credentials|api token|zone_id' "${output}"; then
+  # Let's Encrypt calls it "unauthorized", too, when it does not find the record.
+  elif grep -Eqi '(no|incorrect) txt record|failed to verify the dns txt records' "${output}"; then
+    FAIL_REASON=dns
+  elif grep -Eqi 'unauthorized|invalid credentials|api token|access token|authentication error|zone_id' "${output}"; then
     FAIL_REASON=credentials
   elif grep -Eqi 'dns problem|nxdomain|txt record|dns challenge|propagation' "${output}"; then
     FAIL_REASON=dns
@@ -642,11 +701,18 @@ redgres_tls_rate_limit_active() {
 }
 
 redgres_tls_publish_result() {
-  local tmp result_dir
-  result_dir="$(/usr/bin/dirname -- "${RESULT}")"
-  [[ -d "${result_dir}" ]] || return 1
-  tmp="$(/usr/bin/mktemp "${result_dir}/.tls-issue.result.XXXXXX")" || return 1
-  if ! printf '%s\n' "$@" >"${tmp}" || ! /usr/bin/chmod 0644 "${tmp}" || ! /usr/bin/mv -fT -- "${tmp}" "${RESULT}"; then
+  redgres_tls_publish "${RESULT}" "$@"
+}
+
+# ARGS: FILE LINE.... The console reads these files, so they never hold more than words
+# of this script, names of the certificate and times.
+redgres_tls_publish() {
+  local file="$1" tmp dir
+  shift
+  dir="$(/usr/bin/dirname -- "${file}")"
+  [[ -d "${dir}" ]] || return 1
+  tmp="$(/usr/bin/mktemp "${dir}/.tls-issue.result.XXXXXX")" || return 1
+  if ! printf '%s\n' "$@" >"${tmp}" || ! /usr/bin/chmod 0644 "${tmp}" || ! /usr/bin/mv -fT -- "${tmp}" "${file}"; then
     rm -f -- "${tmp}"
     return 1
   fi
@@ -669,6 +735,179 @@ redgres_tls_publish_issued() {
   redgres_tls_publish_result 'issued' "${hosts[@]}" "db_status=${db_status}" 'rs_status=certificate_prepared'
 }
 
+# What RENEWAL says, without the time of the look, which every look writes anew.
+declare -A TRACE=()
+TRACE_KEYS=(until copy_failed renewal_at renewal_failed renewal_retry_after trial_at trial_failed trial_retry_after)
+redgres_tls_trace_read() {
+  local key value known
+  TRACE=()
+  [[ -f "${RENEWAL}" && ! -L "${RENEWAL}" ]] || return 0
+  while IFS='=' read -r key value; do
+    for known in "${TRACE_KEYS[@]}"; do
+      [[ "${key}" != "${known}" || ! "${value}" =~ ^[A-Za-z0-9:_-]+$ ]] || TRACE["${key}"]="${value}"
+    done
+  done <"${RENEWAL}"
+}
+
+redgres_tls_trace_write() {
+  local key lines=("looked_at=$(redgres_tls_now)")
+  [[ -z "${ANSWER}" ]] || lines+=("answer=${ANSWER}")
+  for key in "${TRACE_KEYS[@]}"; do
+    [[ -z "${TRACE[${key}]:-}" ]] || lines+=("${key}=${TRACE[${key}]}")
+  done
+  redgres_tls_publish "${RENEWAL}" "${lines[@]}"
+}
+
+# ARGS: renewal|trial [REASON RETRY_AFTER]. How a try ended, without a reason well.
+redgres_tls_trace_try() {
+  TRACE["$1_at"]="$(redgres_tls_now)"
+  TRACE["$1_failed"]="${2:-}"
+  TRACE["$1_retry_after"]="${3:-}"
+}
+
+redgres_tls_now() { /usr/bin/date -u '+%Y-%m-%dT%H:%M:%SZ'; }
+
+# ARGS: TIME. Seconds since 1970, or 0 when there is none.
+redgres_tls_epoch() {
+  [[ -n "${1:-}" ]] && /usr/bin/date -u -d "$1" '+%s' 2>/dev/null || printf '0'
+}
+
+# Reads a certificate and prints its first and its last second.
+redgres_tls_life() {
+  local text from until
+  text="$("${OPENSSL}" x509 -noout -startdate -enddate 2>/dev/null)" || return 1
+  from="$(redgres_tls_epoch "$(/usr/bin/sed -n 's/^notBefore=//p' <<<"${text}")")"
+  until="$(redgres_tls_epoch "$(/usr/bin/sed -n 's/^notAfter=//p' <<<"${text}")")"
+  [[ "${from}" -gt 0 && "${until}" -gt "${from}" ]] || return 1
+  printf '%s %s' "${from}" "${until}"
+}
+
+# Prints the folder of the certificate that this script brought to the services last.
+redgres_tls_recorded_lineage() {
+  local lineage
+  [[ -f "${LINEAGE_STATE}" && ! -L "${LINEAGE_STATE}" ]] || return 1
+  if [[ "${LINEAGE_STATE}" == "/etc/redgres/tls-lineage" ]]; then
+    [[ "$(/usr/bin/stat -c '%U:%G:%a' "${LINEAGE_STATE}")" == "root:root:600" ]] || return 1
+  fi
+  lineage="$(/usr/bin/head -n1 "${LINEAGE_STATE}")"
+  [[ "${lineage%/*}" == "${LIVE_ROOT}" && "${lineage##*/}" =~ ^[a-z0-9][a-z0-9.-]*$ ]] || return 1
+  [[ -f "${lineage}/fullchain.pem" && -f "${lineage}/privkey.pem" ]] || return 1
+  printf '%s' "${lineage}"
+}
+
+# ARGS: renewal|trial NAME [OPTION...]. Lets certbot renew one certificate and keeps how it ended.
+redgres_tls_certbot_renew() {
+  local what="$1" name="$2" rc=0
+  shift 2
+  [[ -n "${certbot_output}" ]] || certbot_output="$(/usr/bin/mktemp)" || return 1
+  redgres_tls_publish "${RUNNING}" "$(redgres_tls_now)" || return 1
+  # Its answer can take minutes, but one that never ends would hold up every later one.
+  /usr/bin/timeout -k 30 900 "${CERTBOT}" renew --cert-name "${name}" --non-interactive \
+    --no-random-sleep-on-renew "$@" >"${certbot_output}" 2>&1 || rc=$?
+  rm -f -- "${RUNNING}"
+  if [[ "${rc}" -eq 0 ]]; then
+    redgres_tls_trace_try "${what}"
+    return 0
+  fi
+  redgres_tls_classify_certbot_failure "${certbot_output}"
+  redgres_tls_trace_try "${what}" "${FAIL_REASON}" "${RETRY_AFTER}"
+  printf 'The %s of the certificate failed (%s). See /var/log/letsencrypt/letsencrypt.log.\n' "${what}" "${FAIL_REASON}" >&2
+  return 1
+}
+
+# ARGS: PORT CHAIN. Whether the port shows an older certificate for the same name. One
+# that the owner put there himself is left alone.
+redgres_tls_shows_older() {
+  local served life new fits
+  redgres_tls_live || [[ -n "${REDGRES_TLS_SERVED_DIR:-}" ]] || return 1
+  redgres_tls_runs "$1" || return 1
+  served="$(redgres_tls_served "$1")"
+  [[ -n "${served}" ]] || return 1
+  fits="$("${OPENSSL}" x509 -noout -checkhost "$(redgres_tls_first_name "$2")" <<<"${served}" 2>/dev/null)" || true
+  [[ "${fits}" == *'does match'* ]] || return 1
+  life="$(redgres_tls_life <<<"${served}")" && new="$(redgres_tls_life <"$2")" || return 1
+  [[ "${life#* }" -lt "${new#* }" ]]
+}
+
+redgres_tls_first_name() {
+  "${OPENSSL}" x509 -in "$1" -noout -ext subjectAltName 2>/dev/null | /usr/bin/sed -n 's/^[^:]*DNS:\([a-z0-9.-]*\).*/\1/p' | /usr/bin/head -n1
+}
+
+# ARGS: [again]. Looks after the certificate that is there: renews it when certbot's own
+# timer did not, and brings it to both services when they do not show it. With "again"
+# it does both now, whatever it did before.
+redgres_tls_look_after() {
+  local how="${1:-}" lineage name life from until now force=() copy=0
+  # Without a certificate or, after a disconnect, without a token there is nothing to do.
+  if ! lineage="$(redgres_tls_recorded_lineage)" || { redgres_tls_live && [[ ! -f "${RESULT%/*}/certbot-dns.ini" ]]; }; then
+    rm -f -- "${RENEWAL}"
+    return 0
+  fi
+  name="${lineage##*/}"
+  redgres_tls_trace_read
+  life="$(redgres_tls_life <"${lineage}/fullchain.pem")" || return 1
+  from="${life% *}" until="${life#* }" now="$(/usr/bin/date -u '+%s')"
+  # certbot renews when 30 days are left, or a third of the lifetime. After 5 more days it
+  # is time to help: 25 of 90 days. The console warns from 21 of 90 on.
+  if [[ $(((until - now) * 18)) -lt $(((until - from) * 5)) ]]; then
+    force=(--force-renewal)
+  elif [[ "${how}" != again ]]; then
+    TRACE[renewal_failed]="" TRACE[renewal_retry_after]=""
+  fi
+  if [[ "${how}" == again ]] ||
+    [[ "${#force[@]}" -gt 0 && $((now - $(redgres_tls_epoch "${TRACE[renewal_at]:-}"))) -ge 72000 ]]; then
+    if [[ "$(redgres_tls_epoch "${TRACE[renewal_retry_after]:-}")" -gt "${now}" ]]; then
+      : # Let's Encrypt said how long to wait.
+    elif redgres_tls_certbot_renew renewal "${name}" "${force[@]}"; then
+      life="$(redgres_tls_life <"${lineage}/fullchain.pem")" || return 1
+      until="${life#* }"
+      printf 'The certificate is valid until %s.\n' "$(/usr/bin/date -u -d "@${until}" '+%Y-%m-%d')"
+    fi
+  fi
+  if [[ "${how}" == again ]] || ! /usr/bin/cmp -s "${lineage}/fullchain.pem" "${CERT_DIR}/fullchain.pem" ||
+    { [[ "${TLS_PGBOUNCER}" == "1" ]] && redgres_tls_shows_older 6432 "${lineage}/fullchain.pem"; } ||
+    { [[ -n "${TLS_POSTGRES_CLUSTER}" ]] && redgres_tls_shows_older 5432 "${lineage}/fullchain.pem"; }; then
+    copy=1
+  fi
+  TRACE[copy_failed]=""
+  if [[ "${copy}" -eq 1 ]]; then
+    if redgres_tls_copy_certs "${lineage}"; then
+      printf 'The certificate is in use in PostgreSQL and PgBouncer.\n'
+    else
+      TRACE[copy_failed]="${COPY_FAILED:-files}"
+      printf 'The certificate could not be brought to the services (%s). The next look tries again.\n' "${TRACE[copy_failed]}" >&2
+    fi
+  fi
+  TRACE[until]="$(/usr/bin/date -u -d "@${until}" '+%Y-%m-%dT%H:%M:%SZ')"
+  redgres_tls_trace_write
+}
+
+# The console has stored a new Cloudflare token and waits for how it goes. A trial at
+# the test server of Let's Encrypt does everything that a renewal does, and changes nothing.
+redgres_tls_new_token() {
+  local lineage
+  redgres_tls_snapshot_credentials || fail credentials
+  if lineage="$(redgres_tls_recorded_lineage)"; then
+    redgres_tls_trace_read
+    redgres_tls_certbot_renew trial "${lineage##*/}" --dry-run || true
+    # What kept a renewal waiting was perhaps the old token.
+    TRACE[renewal_at]=""
+  else
+    TRACE=()
+  fi
+  redgres_tls_trace_write || fail dependency
+  redgres_tls_look_after || true
+  [[ -f "${RENEWAL}" ]] || redgres_tls_trace_write
+}
+
+# A certificate was made or found: what the last look said about another one is over, and
+# the console can wait for the answer.
+redgres_tls_answer() {
+  rm -f -- "${RENEWAL}"
+  redgres_tls_look_after || true
+  [[ -z "${ANSWER}" || -f "${RENEWAL}" ]] || redgres_tls_trace_write || true
+}
+
 fail() {
   local reason="${1:-dependency}" retry_after="${2:-}" failed_host
   local lines=('failed' "reason=${reason}")
@@ -678,12 +917,24 @@ fail() {
   if [[ -n "${retry_after}" ]]; then
     lines+=("retry_after=${retry_after}")
   fi
-  redgres_tls_publish_result "${lines[@]}" || true
+  if [[ -n "${ANSWER}" ]]; then
+    # The certificate of before is still there and in use, so only the try failed.
+    redgres_tls_trace_read
+    if [[ "${action}" == new_token ]]; then
+      redgres_tls_trace_try trial "${reason}"
+    else
+      redgres_tls_trace_try renewal "${reason}" "${retry_after}"
+    fi
+    redgres_tls_trace_write || true
+  else
+    redgres_tls_publish_result "${lines[@]}" || true
+  fi
   rm -f "${ACTIVE_REQUEST}"
   exit 1
 }
 
-# Missing request is a PathChanged-on-delete race; do not write failed.
+# Without a request, the timer or certbot started this. PathChanged does it, too, when a
+# request goes away.
 if redgres_tls_active_trusted; then
   : # Resume a root-owned claim left by a killed/interrupted previous run.
 elif [[ -f "${REQUEST}" && ! -L "${REQUEST}" ]]; then
@@ -692,7 +943,12 @@ elif [[ -f "${REQUEST}" && ! -L "${REQUEST}" ]]; then
     exit 0
   fi
 else
-  exit 0
+  if ! redgres_tls_load_targets; then
+    printf '%s\n' "${TARGETS_FILE} is not what the installer wrote, so the certificate was left alone." >&2
+    exit 1
+  fi
+  redgres_tls_look_after
+  exit
 fi
 redgres_tls_active_trusted || fail dependency
 [[ "$(/usr/bin/stat -c '%s' "${ACTIVE_REQUEST}")" -le 1024 ]] || fail dependency
@@ -704,9 +960,21 @@ if [[ "$(/usr/bin/cat "${ACTIVE_REQUEST}")" == "cleanup_domain_tls" ]]; then
   rm -f -- "${ACTIVE_REQUEST}"
   exit 1
 fi
-redgres_tls_load_targets || fail dependency
 
 mapfile -t hosts < <(/usr/bin/tr -d '\r' <"${ACTIVE_REQUEST}" | /usr/bin/awk 'NF && $0 !~ /^#/')
+if [[ "${hosts[0]:-}" == renew || "${hosts[0]:-}" == new_token ]]; then
+  action="${hosts[0]}"
+  [[ "${hosts[1]:-}" =~ ^[0-9a-f]{32}$ ]] || { hosts=(); fail dependency; }
+  ANSWER="${hosts[1]}"
+  hosts=("${hosts[@]:2}")
+fi
+redgres_tls_load_targets || fail dependency
+if [[ "${action}" == new_token ]]; then
+  [[ "${#hosts[@]}" -eq 0 ]] || fail dependency
+  redgres_tls_new_token
+  rm -f "${ACTIVE_REQUEST}"
+  exit 0
+fi
 [[ "${#hosts[@]}" -eq 2 ]] || fail dependency
 primary=""
 args=()
@@ -723,11 +991,20 @@ done
 [[ -f "${CREDS}" && ! -L "${CREDS}" ]] || fail credentials
 redgres_tls_snapshot_credentials || fail credentials
 
+# The certificate that is in use, renewed under its own name.
+if [[ "${action}" == renew ]] && lineage="$(redgres_tls_recorded_lineage)" &&
+  redgres_tls_exact_sans "${lineage}/fullchain.pem" "${hosts[@]}"; then
+  redgres_tls_look_after again || fail dependency
+  rm -f "${ACTIVE_REQUEST}"
+  exit 0
+fi
+
 if redgres_tls_find_existing "${primary}" "${hosts[@]}"; then
   redgres_tls_copy_certs "${MATCHED_LIVE}" || fail dependency
   redgres_tls_record_lineage "${MATCHED_LIVE}" || fail dependency
   printf 'TLS certificate already valid for %s hostname(s); copied without a new ACME order.\n' "${#hosts[@]}"
   redgres_tls_publish_issued || fail dependency
+  redgres_tls_answer
   rm -f "${ACTIVE_REQUEST}"
   exit 0
 fi
@@ -762,5 +1039,6 @@ redgres_tls_find_existing "${primary}" "${hosts[@]}" || fail dependency
 redgres_tls_copy_certs "${MATCHED_LIVE}" || fail dependency
 redgres_tls_record_lineage "${MATCHED_LIVE}" || fail dependency
 redgres_tls_publish_issued || fail dependency
+redgres_tls_answer
 rm -f "${ACTIVE_REQUEST}"
 exit 0

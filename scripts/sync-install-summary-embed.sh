@@ -84,7 +84,7 @@ embed_foreign() {
   awk -v b="${FOREIGN_BEGIN}" -v e="${FOREIGN_END}" '$0 == b { on = 1 } on { print } $0 == e { exit }' "${ROOT}/deploy/lib/common.sh"
 }
 
-for name in scripts/install-summary.sh deploy/systemd/issue-tls.sh deploy/systemd/redgres-copy-certs.sh; do
+for name in scripts/install-summary.sh deploy/systemd/issue-tls.sh; do
   sync_file "${ROOT}/${name}" "${FOREIGN_BEGIN}" "${FOREIGN_END}" embed_foreign
 done
 sync_file "${SRC}" "${HELPER_BEGIN}" "${HELPER_END}" embed_helper

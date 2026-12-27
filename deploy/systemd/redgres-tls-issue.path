@@ -1,5 +1,8 @@
 [Unit]
 Description=Issue Redgres TLS when a hostname request is written
+# The hourly look goes with this unit, so an update, a rollback and the owner stop and
+# start both at once.
+Wants=redgres-tls-issue.timer
 
 [Path]
 PathChanged=/var/lib/redgres/tls-issue.request

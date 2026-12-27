@@ -2357,6 +2357,7 @@ UNINSTALL_LOCAL_PATHS=(
   /etc/systemd/system/cloudflared-redgres-restart.service
   /etc/systemd/system/redgres-tls-issue.service
   /etc/systemd/system/redgres-tls-issue.path
+  /etc/systemd/system/redgres-tls-issue.timer
   /etc/systemd/system/redgres-access.path
   /etc/systemd/system/redgres-access.timer
   /etc/systemd/system/redgres-access.service
@@ -3652,6 +3653,7 @@ step_services() {
       stop_systemd_unit cloudflared-redgres.service
       stop_systemd_unit cloudflared-redgres.path
       stop_systemd_unit cloudflared-redgres-restart.service
+      stop_systemd_unit redgres-tls-issue.timer
       stop_systemd_unit redgres-tls-issue.path
       stop_systemd_unit redgres-tls-issue.service
     fi
@@ -3792,6 +3794,7 @@ step_files() {
       /etc/systemd/system/cloudflared-redgres-restart.service \
       /etc/systemd/system/redgres-tls-issue.service \
       /etc/systemd/system/redgres-tls-issue.path \
+      /etc/systemd/system/redgres-tls-issue.timer \
       2>/dev/null || true
     rm -rf "${LIBEXEC_ROOT}" 2>/dev/null || true
   fi

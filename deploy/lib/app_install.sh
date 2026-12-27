@@ -797,6 +797,8 @@ redgres_install_tls_issue_helper() {
   /usr/bin/mkdir -p "${dest_lib}" "${dest_sys}"
   redgres_install_file "${src}/issue-tls.sh" "${dest_lib}/issue-tls.sh" 0755
   redgres_install_file "${src}/redgres-tls-issue.service" "${dest_sys}/redgres-tls-issue.service" 0644
+  # The path unit starts and stops the timer with itself.
+  redgres_install_file "${src}/redgres-tls-issue.timer" "${dest_sys}/redgres-tls-issue.timer" 0644
   redgres_install_file "${src}/redgres-tls-issue.path" "${dest_sys}/redgres-tls-issue.path" 0644
   if [[ "${REDGRES_SKIP_CERTBOT_HOOK:-}" != "1" ]]; then
     /usr/bin/mkdir -p "${hook}"
