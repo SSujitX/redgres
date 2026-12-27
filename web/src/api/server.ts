@@ -158,6 +158,8 @@ export type CareState = {
   reboot_needed: boolean;
   reboot_for: string[];
   restart_needed: CareService[];
+  /** PostgreSQL has settings that count from its next restart. */
+  settings_wait?: boolean;
   services: CareService[];
   /** `wait_seconds` is only there while a part has to wait. That is the memory, after it was freed. */
   clean: { part: CarePart; bytes: number; count: number; items: string[]; wait_seconds?: number }[];

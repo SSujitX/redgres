@@ -11,7 +11,6 @@ import (
 
 	"github.com/SSujitX/redgres/internal/backupwork"
 	"github.com/SSujitX/redgres/internal/hostsystem"
-	"github.com/SSujitX/redgres/internal/pgextensions"
 	"github.com/SSujitX/redgres/internal/servercare"
 )
 
@@ -57,6 +56,35 @@ func loaded(t *testing.T, s *server, name string) bool {
 	return state.Extensions[i].Loaded
 }
 
+// An update of Redgres leaves numbers of connections for the next restart (ADR-033).
+func TestLookSaysThatSettingsWait(t *testing.T) {
+	s, pg := loadable(t)
+	look := servercare.Request{Action: servercare.Check}
+	if s.do(look); s.lastState().SettingsWait {
+		t.Error("nothing waits, and the state says that something does")
+	}
+	pg.waits = true
+	s.do(look)
+	waiting := s.lastState()
+	if !waiting.SettingsWait || len(waiting.RestartNeeded) > 0 {
+		t.Errorf("settings wait: %t, restart needed: %v", waiting.SettingsWait, waiting.RestartNeeded)
+	}
+	// Another service does not settle it, PostgreSQL does. The plan stays what the owner sees.
+	s.do(servercare.Request{Action: servercare.Restart, Service: servercare.ServicePgBouncer})
+	if !s.lastState().SettingsWait {
+		t.Error("a restart of PgBouncer settled it")
+	}
+	pg.waits = false
+	s.do(servercare.Request{Action: servercare.Restart, Service: servercare.ServicePostgreSQL})
+	if after := s.lastState(); after.SettingsWait || after.Plan != waiting.Plan {
+		t.Errorf("after the restart: %t, plan %q and %q", after.SettingsWait, after.Plan, waiting.Plan)
+	}
+	pg.waits, pg.down = true, true
+	if s.do(look); s.lastState().SettingsWait {
+		t.Error("nobody answered, and the state says that something waits")
+	}
+}
+
 func TestPreloaded(t *testing.T) {
 	pg18 := cluster{major: 18, version: "18", name: "main"}
 	for name, c := range map[string]struct {
@@ -97,7 +125,7 @@ func TestPreloaded(t *testing.T) {
 		}
 		// One question, to the database that is no project's, and the file as a variable.
 		if len(pg.calls) != 1 || pg.calls[0].script != preloadQuestion || pg.calls[0].database() != adminDatabase ||
-			fmt.Sprint(pg.calls[0].variables()) != "map[file:"+ourFile+"]" || len(pg.changes) > 0 {
+			fmt.Sprint(pg.calls[0].variables()) != ourVariables || len(pg.changes) > 0 {
 			t.Errorf("%s: %+v", name, pg.calls)
 		}
 	}
@@ -112,10 +140,13 @@ func TestPreloaded(t *testing.T) {
 	if state := s.lastState(); state.Preload != servercare.PreloadOurs || !loaded(t, s, "pg_stat_statements") || loaded(t, s, "vector") {
 		t.Errorf("after a look: %q", state.Preload)
 	}
-	if !slices.Equal(pg.asked(), []string{preloadQuestion}) || len(pg.changes) > 0 || len(pg.restarts) > 0 {
+	if !slices.Equal(pg.asked(), []string{preloadQuestion, waitingQuestion}) || len(pg.changes) > 0 || len(pg.restarts) > 0 {
 		t.Errorf("a look asked %d times, wrote %v and restarted %v", len(pg.asked()), pg.changes, pg.restarts)
 	}
 }
+
+// ourVariables are what the job hands to psql when it asks who loads a library.
+const ourVariables = "map[file:" + ourFile + " limits:" + ourLimits + "]"
 
 func TestExtensionLoad(t *testing.T) {
 	s, pg := loadable(t)
@@ -135,11 +166,15 @@ func TestExtensionLoad(t *testing.T) {
 	}
 	// Before, after the write, after the restart, and for the look that the console
 	// reads next.
-	if want := []string{preloadQuestion, preloadQuestion, preloadQuestion, preloadQuestion}; !slices.Equal(pg.asked(), want) {
+	if want := []string{preloadQuestion, preloadQuestion, preloadQuestion, preloadQuestion, waitingQuestion}; !slices.Equal(pg.asked(), want) {
 		t.Errorf("%d scripts", len(pg.asked()))
 	}
 	for _, call := range pg.calls {
-		if strings.HasSuffix(call.program, "/psql") && (call.database() != adminDatabase || fmt.Sprint(call.variables()) != "map[file:"+ourFile+"]") {
+		variables := ourVariables
+		if call.script == waitingQuestion {
+			variables = "map[]"
+		}
+		if strings.HasSuffix(call.program, "/psql") && (call.database() != adminDatabase || fmt.Sprint(call.variables()) != variables) {
 			t.Errorf("psql in %q with %v", call.database(), call.variables())
 		}
 	}

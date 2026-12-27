@@ -23,6 +23,7 @@ const (
 	shop      = "shop_7f" // the project database of these tests; no script may hold its name
 	ourFile   = "/etc/postgresql/18/main/conf.d/" + pgextensions.PreloadFile
 	neighbour = "/etc/postgresql/18/main/conf.d/redgres-listen.conf"
+	ourLimits = "/etc/postgresql/18/main/conf.d/" + limitsFile
 	library   = "/usr/lib/postgresql/18/lib/pg_stat_statements.so"
 
 	// What psql says can name things of the project. It may reach the output of the run
@@ -32,7 +33,7 @@ const (
 
 // The scripts are constants, so this list is complete: a text with a name in it
 // would be another text.
-var scripts = []string{databaseQuestion, turnOnTrusted, turnOnMoved, turnOnInPlace, turnOff, preloadQuestion}
+var scripts = []string{databaseQuestion, turnOnTrusted, turnOnMoved, turnOnInPlace, turnOff, preloadQuestion, waitingQuestion}
 
 // postgresCall is one start of a program as the account postgres.
 type postgresCall struct {
@@ -85,6 +86,7 @@ type fakePostgres struct {
 	source  string   // where that came from
 	others  []string // other files that set it now
 	broken  int      // other lines that PostgreSQL cannot use
+	waits   bool     // a file has a setting that counts from the next restart
 	unread  bool     // conf.d is not read
 	deaf    bool     // a start does not look at the file
 	without string   // PostgreSQL does not start when it is to load this
@@ -169,7 +171,18 @@ func (f *fakePostgres) AsPostgres(ctx context.Context, input, program string, ar
 		if database != adminDatabase {
 			f.t.Errorf("asked the database %q about the start of PostgreSQL", database)
 		}
+		if got := call.variables()["limits"]; got != "/etc/postgresql/18/main/conf.d/redgres-limits.conf" {
+			f.t.Errorf("the file of the limits is %q", got)
+		}
 		return f.settings(call.variables()["file"]), "", 0, nil
+	case waitingQuestion:
+		if database != adminDatabase {
+			f.t.Errorf("asked the database %q about the settings", database)
+		}
+		if f.waits {
+			return "t\n", "", 0, nil
+		}
+		return "f\n", "", 0, nil
 	case turnOnInPlace:
 		if f.writers > 0 {
 			f.writers--
@@ -289,7 +302,7 @@ func withPostgres(t *testing.T) (*server, *fakePostgres) {
 
 func TestExtensionScriptsHoldNoNames(t *testing.T) {
 	variable := regexp.MustCompile(`:["']?[A-Za-z_]+["']?`)
-	allowed := []string{`:"extension"`, `:'extension'`, `:"scratch"`, `:'database'`, `:'file'`, `:free`, `:quiet`}
+	allowed := []string{`:"extension"`, `:'extension'`, `:"scratch"`, `:'database'`, `:'file'`, `:'limits'`, `:free`, `:quiet`}
 	for _, script := range scripts {
 		if strings.Contains(strings.ToUpper(script), "CASCADE") {
 			t.Errorf("a script removes more than it names:\n%s", script)

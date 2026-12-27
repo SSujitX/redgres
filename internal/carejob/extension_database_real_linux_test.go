@@ -589,6 +589,38 @@ func (r *realServer) atTheStart(t *testing.T) {
 		t.Fatalf("this part needs a PostgreSQL where nobody set shared_preload_libraries: here it is %q, with %q loaded", who, loaded)
 	}
 
+	// Numbers of connections that an update of Redgres left for the next restart are no
+	// reason to refuse, and one that somebody wrote there by hand is (ADR-033).
+	limits := confDir(r.pg) + "/" + limitsFile
+	if _, err := r.host.ReadSetting(limits); errors.Is(err, fs.ErrNotExist) {
+		write := func(text string) {
+			t.Helper()
+			if err := r.host.WriteSetting(limits, []byte(text), confDir(r.pg)+"/"+listenFile); err != nil {
+				t.Fatal(err)
+			}
+			r.sql(adminDatabase, "SELECT pg_reload_conf();")
+			time.Sleep(time.Second)
+		}
+		t.Cleanup(func() {
+			if err := r.host.RemoveSetting(limits); err != nil {
+				t.Error(err)
+			}
+		})
+		write("max_connections = 300\nreserved_connections = 10\n")
+		if facts, err := r.job.preload(ctx, r.pg); err != nil || facts.Refused != 1 || !r.job.settingsWait(ctx) {
+			t.Errorf("with a number of the owner: %d lines refused, settings wait %t, %v", facts.Refused, r.job.settingsWait(ctx), err)
+		}
+		write("max_connections = 200\nreserved_connections = 10\n")
+		if !r.job.settingsWait(ctx) {
+			t.Error("settings wait for a restart, and the job does not say so")
+		}
+		defer func() {
+			if got := r.sql(adminDatabase, "SHOW max_connections;"); got != "200" || r.job.settingsWait(ctx) {
+				t.Errorf("after the restarts PostgreSQL takes %s connections, settings wait %t", got, r.job.settingsWait(ctx))
+			}
+		}()
+	}
+
 	// The library that the list knows.
 	first := started()
 	if err := r.act(servercare.ExtensionLoad, entry, ""); err != nil {

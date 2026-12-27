@@ -255,6 +255,7 @@ func (j *Job) lookAtServices(ctx context.Context) {
 	}
 	state.Services = j.services(ctx)
 	state.RestartNeeded = j.outdated(ctx, state.Services)
+	state.SettingsWait = j.settingsWait(ctx)
 	if err := j.write(servercare.StateFile, filled(state)); err != nil {
 		j.log.Warn("the services could not be written", "error", err)
 	}

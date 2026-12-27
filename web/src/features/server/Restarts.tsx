@@ -36,7 +36,13 @@ export default function Restarts({ state, busy, onAsk }: { state: CareState | nu
             mark={serviceNames[service].mark}
             name={serviceNames[service].name}
             about={forgets && service === "redis" ? "Redis loses its users" : about[service]}
-            needed={state?.restart_needed.includes(service) ? "It still runs the version from before an update." : ""}
+            needed={
+              state?.restart_needed.includes(service)
+                ? "It still runs the version from before an update."
+                : state?.settings_wait && service === "postgresql"
+                  ? "Some of its settings wait for a restart."
+                  : ""
+            }
             busy={busy}
             question={{
               title: `Restart ${serviceNames[service].name}?`,
