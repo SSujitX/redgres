@@ -232,6 +232,7 @@ A server for 10 to 20 websites has to share its connections, and one of them mus
 - After a change of yours: `systemctl reload pgbouncer`, or a restart of PostgreSQL.
 - One website that needs more gets a line of its own under `[databases]` in `pgbouncer.ini`, for example `shop = host=127.0.0.1 port=5432 pool_size=16 max_db_connections=16`. Its user can hold 20 connections in all.
 - More than about 20 websites, or programs that need more connections: raise `max_connections` first and the pools after it. The pools of all databases together have to stay below it, by 13 at least. Each connection that works takes memory.
+- **After going back to 1.5.1**, put a `#` in front of the line `temp_file_limit` in `redgres-limits.conf` before you restore a large database, and run `sudo -u postgres psql -c "SELECT pg_reload_conf()"`. 1.5.1 keeps to that limit in a restore and then says that the backup is damaged, although it is not. Take the `#` away again after the next upgrade and run the same command, because no update writes this file a second time.
 
 ```bash
 grep -E '^(max|default_pool)' /etc/pgbouncer/pgbouncer.ini
