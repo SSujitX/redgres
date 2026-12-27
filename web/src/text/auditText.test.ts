@@ -16,7 +16,13 @@ describe("formatUtc", () => {
 
 // The keys of allowedMetadataKeys in internal/audit/audit.go.
 const recorded = [
+  "owner.create",
   "owner.login",
+  "owner.login.code",
+  "owner.confirm",
+  "owner.two_step.on",
+  "owner.two_step.off",
+  "owner.recovery_codes.new",
   "owner.logout",
   "owner.replace",
   "owner.password_change",

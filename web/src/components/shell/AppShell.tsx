@@ -9,7 +9,7 @@ import {
 import { lookupDoc, navEntries, treeOf, type PagePart, type SectionId, type SettingsPart, type TreeId, type UpdatesPart } from "../../nav";
 import { pageFromPath, pagePath, type PageId } from "../../route";
 import { openBeside, useFocusTrap } from "../../hooks/useFocusTrap";
-import type { ExpertToolsStatus, TerminalAfterChange, ToolLinks } from "../../api/auth";
+import type { ExpertToolsStatus, SignInBefore, TerminalAfterChange, ToolLinks } from "../../api/auth";
 import Icon from "../icons";
 import BrandLogo from "../BrandLogo";
 import { confirmLeave, leaveNeedsAnswer, oneTimeTicketOpen } from "../leaveGuard";
@@ -24,6 +24,7 @@ import DatabasesPage from "../../features/postgres/DatabasesPage";
 import { SectionPage } from "../../features/pages/Placeholders";
 import { allKeys, type KeysPlace } from "../../features/redis/keysPlace";
 import ChangePasswordDialog from "../../features/auth/ChangePasswordDialog";
+import PasswordQuestion from "../../features/auth/PasswordQuestion";
 import { displayText } from "../../text/displayText";
 import ThemeToggle from "../ThemeToggle";
 import { HealthReader, type HealthState } from "./HealthReader";
@@ -39,6 +40,7 @@ type AppShellProps = {
   toolLinks: ToolLinks;
   expertTools?: ExpertToolsStatus;
   version?: string;
+  signInBefore?: SignInBefore | null;
   oauthResult?: OAuthResult | null;
   onLogout: () => void;
   onPasswordChanged: (terminal?: TerminalAfterChange) => void;
@@ -65,7 +67,7 @@ type Opened = { database?: string; username?: string; keys?: KeysPlace };
 /** Pages that show a list and what was opened from it. Their own entry leads back to the list. */
 const listPages: SectionId[] = ["postgres", "redis", "redis-keys"];
 
-export default function AppShell({ username, csrf, toolLinks, expertTools = emptyExpertTools, version, oauthResult = null, onLogout, onPasswordChanged, loggingOut }: AppShellProps) {
+export default function AppShell({ username, csrf, toolLinks, expertTools = emptyExpertTools, version, signInBefore = null, oauthResult = null, onLogout, onPasswordChanged, loggingOut }: AppShellProps) {
   const [section, setSection] = useState<PageId>(() =>
     oauthResult ? "domain" : pageFromPath(window.location.pathname),
   );
@@ -583,6 +585,8 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
               <OverviewPage
                 csrf={csrf}
                 toolLinks={toolLinks}
+                signInBefore={signInBefore}
+                onChangePassword={() => setPasswordOpen("page")}
                 onNavigate={go}
                 onOpenSettings={openSettings}
                 onOpenUpdates={openUpdates}
@@ -685,6 +689,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
           onSuccess={onPasswordChanged}
         />
       ) : null}
+      <PasswordQuestion csrf={csrf} />
     </div>
   );
 }

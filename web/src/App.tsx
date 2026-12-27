@@ -4,21 +4,23 @@ import {
   fetchSession,
   logout,
   parseExpertTools,
+  parseSignInBefore,
   parseToolLinks,
   type ExpertToolsStatus,
+  type SignInBefore,
   type TerminalAfterChange,
   type ToolLinks,
 } from "./api/auth";
-import { subscribeCsrf, subscribeSessionExpired } from "./api/client";
+import { sessionEnd, subscribeCsrf, subscribeSessionExpired, type SessionEnd } from "./api/client";
 import AppShell, { type OAuthResult } from "./components/shell/AppShell";
 import { turnTerminalOn } from "./features/terminal/commands";
 import LoginPage from "./features/auth/LoginPage";
+import { sessionNotice } from "./features/auth/sessionNotice";
 import SetupPage from "./features/auth/SetupPage";
 import { useSetupLink } from "./features/auth/useSetupLink";
 import { useSignOutEverywhere } from "./hooks/useSignOutEverywhere";
 import { parseServerSystem, ServerSystemContext, type ServerSystem } from "./serverSystem";
 
-const sessionExpired = "Your session has expired. Sign in again to continue.";
 const signedOutElsewhere = "You signed out in another tab.";
 
 /** For a terminal that did not take the new password over. It is the owner who has to act then. */
@@ -32,7 +34,7 @@ const terminalNotices: Partial<Record<TerminalAfterChange, string>> = {
 type View =
   | { kind: "loading" }
   | { kind: "login"; notice?: string; command?: string }
-  | { kind: "shell"; username: string; csrf: string; toolLinks: ToolLinks; expertTools: ExpertToolsStatus; version?: string; system: ServerSystem };
+  | { kind: "shell"; username: string; csrf: string; toolLinks: ToolLinks; expertTools: ExpertToolsStatus; version?: string; system: ServerSystem; signInBefore: SignInBefore | null };
 
 function shellFromSession(body: {
   owner?: { username?: string };
@@ -41,6 +43,7 @@ function shellFromSession(body: {
   expert_tools?: unknown;
   version?: unknown;
   system?: unknown;
+  sign_in?: unknown;
 }): View | null {
   if (!body.owner?.username || !body.csrf_token) {
     return null;
@@ -53,6 +56,7 @@ function shellFromSession(body: {
     expertTools: parseExpertTools(body.expert_tools),
     version: typeof body.version === "string" && body.version !== "" ? body.version : undefined,
     system: parseServerSystem(body.system),
+    signInBefore: parseSignInBefore(body.sign_in),
   };
 }
 
@@ -85,7 +89,8 @@ export default function App() {
             return;
           }
         }
-        setView({ kind: "login" });
+        const end = sessionEnd(result.body);
+        setView(end ? { kind: "login", notice: sessionNotice(end) } : { kind: "login" });
       })
       .catch(() => {
         if (!controller.signal.aborted) {
@@ -113,7 +118,7 @@ export default function App() {
     });
     // Leaving the shell unmounts every page, which clears tickets and other
     // sensitive state before the sign-in form appears.
-    const stopExpired = subscribeSessionExpired(() => leaveShell(sessionExpired));
+    const stopExpired = subscribeSessionExpired((end: SessionEnd | null) => leaveShell(sessionNotice(end)));
     return () => {
       stopCsrf();
       stopExpired();
@@ -131,7 +136,7 @@ export default function App() {
         fetchSession().then(
           ({ status, body }) => {
             if (status === 401) {
-              leaveShell(sessionExpired);
+              leaveShell(sessionNotice(sessionEnd(body)));
             } else if (status === 200 && body.csrf_token) {
               // Every answer carries a new token, and the one before it no longer counts.
               const csrf = body.csrf_token;
@@ -222,6 +227,7 @@ export default function App() {
           toolLinks={view.toolLinks}
           expertTools={view.expertTools}
           version={view.version}
+          signInBefore={view.signInBefore}
           onLogout={() => void handleLogout()}
           oauthResult={oauthResult}
           onPasswordChanged={(terminal) => showSignedOut(terminal && terminalNotices[terminal])}

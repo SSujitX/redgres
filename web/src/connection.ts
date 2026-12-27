@@ -12,3 +12,8 @@ export function tunnelCommand(): string {
 
 /** Where the console answers while the tunnel is open. */
 export const tunnelAddress = "http://127.0.0.1:8790";
+
+/** Whether an address of the audit log is this server itself. A browser that comes through SSH looks like that. */
+export function isThisServer(address: string): boolean {
+  return address === "::1" || address.startsWith("127.");
+}

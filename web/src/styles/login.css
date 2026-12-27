@@ -96,6 +96,12 @@ html:has(.login-page) {
   translate: 0 -50%;
 }
 
+/* The two ways to a code are one field, so the way to the other one stands close to it. */
+.code-other {
+  align-self: flex-start;
+  font-size: var(--text-sm);
+}
+
 .login-form > :is(.primary-button, .text-button) {
   min-height: 44px;
   margin-top: 6px;
