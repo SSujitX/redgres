@@ -277,6 +277,9 @@ var keyRoutes = map[string]string{
 	"GET /api/v1/postgres/security":                                           "postgres.read",
 	"GET /api/v1/postgres/access":                                             "postgres.read",
 	"GET /api/v1/postgres/extensions":                                         "postgres.read",
+	"GET /api/v1/postgres/activity":                                           "postgres.read",
+	"GET /api/v1/postgres/activity/queries":                                   "postgres.read",
+	"GET /api/v1/postgres/activity/tables":                                    "postgres.read",
 
 	"GET /api/v1/redis/status":                               "redis.read",
 	"GET /api/v1/redis/presets":                              "redis.read",
