@@ -68,7 +68,6 @@ func (s *Server) handleDomainTokenSet(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, tokenStorageMessage)
 		return
 	}
-	s.domainWatch.forget()
 	meta["configured"] = true
 	if err := s.auditDomain(r, "domain.token.set", host, "success", meta); err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
@@ -169,7 +168,6 @@ func (t *tokenTrial) run(id string) {
 	defer cancel()
 	ok := false
 	defer t.lease.release(func() {
-		t.s.domainWatch.forget()
 		if ok {
 			t.s.domainActivity.Succeed()
 		} else {

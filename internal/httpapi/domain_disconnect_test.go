@@ -75,7 +75,7 @@ func TestDomainDisconnectCanRecoverWithANewToken(t *testing.T) {
 		return 0
 	}
 	rec := serve(handler, authed(http.MethodDelete, "/api/v1/domain", cookie, csrf, ""))
-	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "Cloudflare token is unauthorized") {
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "Cloudflare refuses the token") {
 		t.Fatalf("disconnect with revoked token = %d %s", rec.Code, rec.Body.String())
 	}
 	if err := os.Remove(srv.cfg.CloudflareTokenFile); err != nil {

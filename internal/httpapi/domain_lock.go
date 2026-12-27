@@ -21,11 +21,13 @@ type domainLease struct {
 }
 
 // release runs finish and frees the lock in one step, so a client that sees the
-// finished activity can immediately start the next mutation.
+// finished activity can immediately start the next mutation. What was found before
+// about the domain may not be true any more.
 func (l *domainLease) release(finish func()) {
 	l.s.domainMutationMu.Lock()
 	defer l.s.domainMutationMu.Unlock()
 	defer func() { l.s.domainMutationActive = false }()
+	l.s.domainWatch.forget()
 	if finish != nil {
 		finish()
 	}

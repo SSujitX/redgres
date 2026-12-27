@@ -98,7 +98,7 @@ func TestDomainApplyReportsLeftoversWhenCompensationFails(t *testing.T) {
 	}
 	rec := serve(handler, authed(http.MethodPost, "/api/v1/domain/apply", cookie, csrf, domainApplyBody))
 	code, message, _ := errorFields(t, rec.Body.Bytes())
-	if rec.Code != http.StatusForbidden || code != CodeForbidden || !strings.Contains(message, "may remain") {
+	if rec.Code != http.StatusForbidden || code != CodeForbidden || !strings.Contains(message, "can still be at Cloudflare") {
 		t.Fatalf("apply = %d %s", rec.Code, rec.Body.String())
 	}
 	if got := api.counts(); got != "tunnels=1 records=0 apps=0 policies=0" {

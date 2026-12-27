@@ -78,7 +78,7 @@ func askDoor(ctx context.Context, client *http.Client, host string) string {
 		return doorSilent
 	case atCloudflareAccess(answer):
 		return doorClosed
-	case answer.StatusCode == http.StatusOK && answer.Header.Get(requestIDHeader) != "":
+	case answer.Header.Get(requestIDHeader) != "": // whatever Redgres says there, it was asked
 		return doorOpen
 	}
 	return doorUnknown

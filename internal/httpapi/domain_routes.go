@@ -742,6 +742,7 @@ func (s *Server) handleDomainDisconnect(w http.ResponseWriter, r *http.Request) 
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
 	}
+	s.domainWatch.gone()
 	if s.cfg.TunnelTokenFile != "" {
 		_ = os.Remove(s.cfg.TunnelTokenFile)
 	}

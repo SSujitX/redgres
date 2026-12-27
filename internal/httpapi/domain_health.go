@@ -75,6 +75,12 @@ type tokenLook struct {
 	Right string `json:"right,omitempty"`
 }
 
+// endsRenewal reports whether no certificate can be renewed with this token. A right that
+// is missing for something else is for the page alone.
+func (t *tokenLook) endsRenewal() bool {
+	return t.State == tokenRefused || t.State == tokenWrongZone || t.State == tokenLacksRight && t.Right == cloudflare.RightDNS
+}
+
 type doorLook struct {
 	State string `json:"state"`
 }
@@ -126,6 +132,14 @@ func (d *domainWatch) forget() {
 	d.good = false
 }
 
+// gone is forget for a domain that is not connected any more: nothing is wrong with it.
+func (d *domainWatch) gone() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.round++
+	d.good, d.trouble = false, DomainTrouble{}
+}
+
 // DomainTrouble answers from the last look and asks nobody.
 func (s *Server) DomainTrouble() DomainTrouble {
 	s.domainWatch.mu.Lock()
@@ -171,11 +185,14 @@ func (s *Server) handleDomainHealth(w http.ResponseWriter, r *http.Request) {
 // lookAtDomain returns a look that is not older than a minute. It belongs to nobody who
 // waits for it: the next one gets the same, also when the first one went away.
 func (s *Server) lookAtDomain(ctx context.Context) (domainLook, error) {
+	d := &s.domainWatch
 	dep, err := (domainStore{s.db}).Get(ctx)
+	if errors.Is(err, errNoDeployment) {
+		d.gone()
+	}
 	if err != nil {
 		return domainLook{}, err
 	}
-	d := &s.domainWatch
 	for {
 		d.mu.Lock()
 		if d.good && time.Since(d.last.CheckedAt) < domainLookFresh {
@@ -243,9 +260,9 @@ func (s *Server) noteDomainTrouble(look domainLook) {
 		s.log.Error("domain.door", slog.String("reason", "the console answers over its domain without the sign-in of Cloudflare"),
 			slog.String("action", "see Domain & Network in the console"))
 	}
-	if look.Token == nil || look.Token.State == tokenWorks || look.Token.State == tokenAbsent {
+	if look.Token == nil || look.Token.State != tokenUnknown && !look.Token.endsRenewal() {
 		now.TokenRefusedSince = time.Time{}
-	} else if look.Token.State != tokenUnknown && now.TokenRefusedSince.IsZero() {
+	} else if look.Token.endsRenewal() && now.TokenRefusedSince.IsZero() {
 		now.TokenRefusedSince = look.CheckedAt
 		s.log.Warn("domain.token", slog.String("reason", "Cloudflare does not take the token any more"), slog.String("state", look.Token.State),
 			slog.String("action", "replace it on Domain & Network, or the certificate is not renewed"))

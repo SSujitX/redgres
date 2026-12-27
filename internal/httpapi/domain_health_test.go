@@ -297,15 +297,16 @@ func writeRenewal(t *testing.T, srv *Server, body string) {
 }
 
 func TestDomainHealth(t *testing.T) {
-	srv, handler, cookie, _, _ := newHealthServer(t, days(80))
+	until := days(80)
+	srv, handler, cookie, _, _ := newHealthServer(t, until)
 	got := getHealth(t, handler, cookie)
-	if got.Certificate == nil || got.Certificate.State != certificateValid || !got.Certificate.NotAfter.Equal(days(80)) || got.Certificate.Problem != nil {
+	if got.Certificate == nil || got.Certificate.State != certificateValid || !got.Certificate.NotAfter.Equal(until) || got.Certificate.Problem != nil {
 		t.Fatalf("certificate = %+v", got.Certificate)
 	}
 	if got.Token == nil || got.Token.State != tokenWorks || got.Door == nil || got.Door.State != doorClosed {
 		t.Fatalf("token = %+v, door = %+v", got.Token, got.Door)
 	}
-	if trouble := srv.DomainTrouble(); !trouble.CertificateUntil.Equal(days(80)) || trouble.CertificateEnding || !trouble.OpenSince.IsZero() || !trouble.TokenRefusedSince.IsZero() {
+	if trouble := srv.DomainTrouble(); !trouble.CertificateUntil.Equal(until) || trouble.CertificateEnding || !trouble.OpenSince.IsZero() || !trouble.TokenRefusedSince.IsZero() {
 		t.Fatalf("trouble = %+v", trouble)
 	}
 }
@@ -354,7 +355,7 @@ func TestDomainHealthFindsWhatIsWrong(t *testing.T) {
 }
 
 func TestDomainHealthNamesTheRightThatIsMissing(t *testing.T) {
-	_, handler, cookie, _, api := newHealthServer(t, days(80))
+	srv, handler, cookie, _, api := newHealthServer(t, days(80))
 	api.before = func(r *http.Request) int {
 		if strings.Contains(r.URL.Path, "/dns_records/") {
 			return http.StatusForbidden
@@ -363,6 +364,23 @@ func TestDomainHealthNamesTheRightThatIsMissing(t *testing.T) {
 	}
 	if got := getHealth(t, handler, cookie); got.Token.State != tokenLacksRight || got.Token.Right != cloudflare.RightDNS {
 		t.Fatalf("token = %+v", got.Token)
+	}
+	if srv.DomainTrouble().TokenRefusedSince.IsZero() {
+		t.Fatal("without this right nothing is renewed")
+	}
+
+	api.before = func(r *http.Request) int {
+		if strings.Contains(r.URL.Path, "/access/apps/") {
+			return http.StatusForbidden
+		}
+		return 0
+	}
+	srv.domainWatch.forget()
+	if got := getHealth(t, handler, cookie); got.Token.State != tokenLacksRight || got.Token.Right != cloudflare.RightAccess {
+		t.Fatalf("token = %+v", got.Token)
+	}
+	if !srv.DomainTrouble().TokenRefusedSince.IsZero() {
+		t.Fatal("the certificate needs no right for Access")
 	}
 }
 
@@ -424,6 +442,28 @@ func TestDomainHealthForgetsALookThatAChangeOvertook(t *testing.T) {
 	close(goOn)
 	if got := <-done; got.Token.State != tokenWorks {
 		t.Fatalf("token = %+v", got.Token)
+	}
+}
+
+// The next domain has nothing to do with what was wrong with the last one.
+func TestDomainHealthForgetsADomainThatIsGone(t *testing.T) {
+	srv, handler, cookie, csrf, api := newHealthServer(t, days(80))
+	srv.door = doorTo(t, srv.Handler())
+	getHealth(t, handler, cookie)
+	if srv.DomainTrouble().OpenSince.IsZero() {
+		t.Fatal("the open door was not found")
+	}
+	api.before = nil
+	srv.cfg.TLSIssueRequestFile = "" // no root job to wait for
+	rec := serve(handler, authed(http.MethodDelete, "/api/v1/domain", cookie, csrf, ""))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("disconnect: %d %s", rec.Code, rec.Body.String())
+	}
+	if trouble := srv.DomainTrouble(); trouble != (DomainTrouble{}) {
+		t.Fatalf("trouble = %+v", trouble)
+	}
+	if srv.domainWatch.good {
+		t.Fatal("the look at the last domain would be shown for the next one")
 	}
 }
 
