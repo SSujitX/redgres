@@ -34,7 +34,7 @@ PostgreSQL may be safely adopted when already installed or provisioned fresh on 
 /var/lib/redgres/
 ├── redgres.db                   # SQLite state
 ├── redis/, pgadmin/, redisinsight/  # data of the containers
-├── secrets/                     # Cloudflare tokens and the pgAdmin login
+├── secrets/                     # Cloudflare tokens, the pgAdmin login, where alerts go
 └── backups/                     # backup sets, see BACKUP_RECOVERY.md
     └── sets/<id>/
 ```
