@@ -144,6 +144,9 @@ const postgresStatus = {
 
 const database = {
   ...databases.find(({ name }) => name === "shop"),
+  managed: true,
+  connection_limit: 40,
+  owner_connections: 18,
   collation: "en_US.UTF-8",
   ctype: "en_US.UTF-8",
   locale_provider: "libc",
