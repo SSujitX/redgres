@@ -1,4 +1,4 @@
-import { Fragment, useId, useState, type ReactNode } from "react";
+import { Fragment, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Extension, ExtensionDatabase, Extensions, ExtensionUse } from "../../api/extensions";
 import type { CareRun } from "../../api/server";
 import { IsolatedText } from "../../components/AuditText";
@@ -7,8 +7,10 @@ import NameText from "../../components/NameText";
 import type { SectionId, UpdatesPart } from "../../nav";
 import { displayText } from "../../text/displayText";
 import { countOf } from "../../text/formatCount";
+import { Said } from "../backups/BackupParts";
 import type { CareQuestion } from "../server/CareDialog";
 import { downWith, isBusy } from "../server/careText";
+import { plainText } from "../server/words";
 import ExtensionRun from "./ExtensionRun";
 import {
   articlePlace,
@@ -18,6 +20,7 @@ import {
   offSentence,
   rowResult,
   rowState,
+  turnOffIntro,
   turnOnIntro,
   unaskedSentence,
   type articleHeadings,
@@ -26,6 +29,12 @@ import {
 
 /** A link to a place of the documentation, behind a sentence. */
 type ToArticle = (words: string, at: keyof typeof articleHeadings) => ReactNode;
+
+/** With more databases than this the list can be folded at its end too. */
+const longList = 10;
+
+/** What a button is for, where its own word says only half: the question without its mark. */
+const nameOf = (question: CareQuestion) => plainText(question.title).replace(/\?$/, "");
 
 /** What a row gets to ask for something. The button that was pressed gets the focus back. */
 export type Ask = (question: CareQuestion, opener: HTMLElement) => void;
@@ -41,15 +50,17 @@ type ExtensionRowProps = {
   run: CareRun | null;
   /** Since when the server has not answered while it runs, or 0. */
   silentSince: number;
+  /** That run worked, and the server did not say since then how things stand. */
+  outdated: boolean;
   onAsk: Ask;
   onNavigate: (id: SectionId) => void;
   onOpenUpdates: (part: UpdatesPart) => void;
   onSelectArticle: (id: string, place?: string) => void;
 };
 
-/** The first of many names, each where a name may wrap. */
-export function Names({ values }: { values: readonly string[] }) {
-  const shown = values.length > 4 ? values.slice(0, 3) : values;
+/** Names in a sentence, each where a name may wrap. Of many only the first, except where nothing else tells the rest. */
+export function Names({ values, all = false }: { values: readonly string[]; all?: boolean }) {
+  const shown = values.length > 4 && !all ? values.slice(0, 3) : values;
   const more = values.length - shown.length;
   return shown.map((value, index) => (
     <Fragment key={value}>
@@ -68,6 +79,7 @@ export default function ExtensionRow({
   waits,
   run,
   silentSince,
+  outdated,
   onAsk,
   onNavigate,
   onOpenUpdates,
@@ -77,6 +89,17 @@ export default function ExtensionRow({
   /** The run after which the databases opened by themselves. */
   const [openedFor, setOpenedFor] = useState("");
   const listId = useId();
+  const opener = useRef<HTMLButtonElement>(null);
+  /** The list was folded at its end. */
+  const folded = useRef(false);
+  // The end of a long list is far below its row, so the focus goes back to where it was opened, and the page with it.
+  useLayoutEffect(() => {
+    if (folded.current) {
+      folded.current = false;
+      opener.current?.focus({ preventScroll: true });
+      opener.current?.scrollIntoView?.({ block: "nearest" });
+    }
+  }, [open]);
   const name = entry.display ?? entry.name;
   const state = extension && answer ? rowState(extension, answer) : null;
   /** Without the helper, or with a PostgreSQL that is not ours, the page only shows. */
@@ -94,7 +117,7 @@ export default function ExtensionRow({
     <button
       type="button"
       className="text-button ext-act"
-      aria-label={question.title.replace(/\?$/, "")}
+      aria-label={nameOf(question)}
       aria-disabled={waits || undefined}
       onClick={(event) => waits || onAsk(question, event.currentTarget)}
     >
@@ -120,6 +143,14 @@ export default function ExtensionRow({
       line = offSentence(state.unasked, state.first);
       databases = changes;
       break;
+    case "none":
+      line = "There is no project database yet.";
+      databases = changes;
+      break;
+    case "unasked":
+      line = "No database could be asked.";
+      databases = changes;
+      break;
     case "install":
       line = installLine(state.package);
       act = changes
@@ -141,7 +172,7 @@ export default function ExtensionRow({
       ) : null;
       break;
     case "sources":
-      line = <>The package sources of this server do not offer it.{toArticle("What to do", "refused")}</>;
+      line = <>The package sources of this server do not offer it.{toArticle("What to do", "sources")}</>;
       break;
     case "absent":
       line = "Not installed.";
@@ -164,7 +195,7 @@ export default function ExtensionRow({
       line = (
         <>
           <code>shared_preload_libraries</code> was set by hand on this server. Add <code>{displayText(state.library)}</code> there.
-          {toArticle("How to do that", "refused")}
+          {toArticle("How to do that", "preload")}
         </>
       );
       break;
@@ -180,6 +211,7 @@ export default function ExtensionRow({
   if (databases) {
     act = (
       <button
+        ref={opener}
         type="button"
         className="text-button ext-act"
         aria-label={`Databases of ${name}`}
@@ -211,25 +243,43 @@ export default function ExtensionRow({
         <div className="ext-below">
           {run ? (
             <ExtensionRun
+              key={run.id}
               run={run}
               silentSince={silentSince}
-              result={rowResult(run, databases ? (answer?.databases.length ?? 0) : 0)}
+              result={rowResult(run, databases ? (answer?.databases.length ?? 0) : 0, !outdated ? "" : databases && open ? "list below" : "line above")}
               onNavigate={onNavigate}
               onSelectArticle={onSelectArticle}
               onOpenUpdates={onOpenUpdates}
             />
           ) : null}
           {databases && open && extension && answer ? (
-            <DatabaseList
-              id={listId}
-              entry={entry}
-              extension={extension}
-              answer={answer}
-              waits={waits}
-              toArticle={toArticle}
-              onAsk={onAsk}
-              onNavigate={onNavigate}
-            />
+            <>
+              <DatabaseList
+                id={listId}
+                entry={entry}
+                extension={extension}
+                answer={answer}
+                waits={waits}
+                toArticle={toArticle}
+                onAsk={onAsk}
+                onNavigate={onNavigate}
+              />
+              {answer.databases.length > longList ? (
+                <p className="care-more care-more-open ext-fold">
+                  <button
+                    type="button"
+                    className="link-button"
+                    aria-label={`Close this list, databases of ${name}`}
+                    onClick={() => {
+                      folded.current = true;
+                      setOpen(false);
+                    }}
+                  >
+                    Close this list
+                  </button>
+                </p>
+              ) : null}
+            </>
           ) : null}
         </div>
       ) : null}
@@ -254,7 +304,8 @@ function DatabaseList({ id, entry, extension, answer, waits, toArticle, onAsk, o
   if (answer.databases.length === 0) {
     return (
       <div id={id} className="ext-none">
-        <p>There is no project database yet.</p>
+        {/* That there is none stands in the line above. */}
+        <p>Create one first. Then {name} can be turned on in it.</p>
         <button type="button" className="text-button" onClick={() => onNavigate("postgres-create")}>
           Create database
         </button>
@@ -301,17 +352,16 @@ type DatabaseRowProps = {
 };
 
 function DatabaseRow({ name, sql, database, use, offered, waits, toArticle, onAsk }: DatabaseRowProps) {
-  const shown = displayText(database.name);
   const question: CareQuestion = use
     ? {
-        title: `Turn off ${name} in ${shown}?`,
-        intro: `Takes its types and functions out of the database ${shown}. While a column, an index or a view still uses it, PostgreSQL refuses and nothing changes.`,
+        title: [`Turn off ${name} in `, [database.name], "?"],
+        intro: <Said text={turnOffIntro(sql, database.name)} />,
         confirm: "Turn off",
         request: { action: "extension-off", extension: sql, database: database.name },
       }
     : {
-        title: `Turn on ${name} in ${shown}?`,
-        intro: turnOnIntro(sql, shown),
+        title: [`Turn on ${name} in `, [database.name], "?"],
+        intro: <Said text={turnOnIntro(sql, database.name)} />,
         confirm: "Turn on",
         request: { action: "extension-on", extension: sql, database: database.name },
       };
@@ -325,14 +375,14 @@ function DatabaseRow({ name, sql, database, use, offered, waits, toArticle, onAs
             {/* Its package was updated since, and a database keeps the version it has. */}
             {use?.version && offered && use.version !== offered ? (
               <span className="ext-newer">
-                {displayText(offered)} is installed.{toArticle("How to bring it up to date", "update")}
+                The server has {displayText(offered)}.{toArticle("How to bring it up to date", "update")}
               </span>
             ) : null}
           </span>
           <button
             type="button"
             className="text-button"
-            aria-label={question.title.replace(/\?$/, "")}
+            aria-label={nameOf(question)}
             aria-disabled={waits || undefined}
             onClick={(event) => waits || onAsk(question, event.currentTarget)}
           >

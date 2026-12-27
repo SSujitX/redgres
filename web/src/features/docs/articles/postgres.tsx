@@ -45,8 +45,9 @@ export function PostgresDatabases() {
       </p>
       <H2>Empty all tables</H2>
       <p>
-        Open <Ui>Settings and data removal</Ui> and choose <Ui>Empty tables</Ui>. It removes every row of every table. The
-        tables, the user and the password stay. PostgreSQL calls this TRUNCATE. You type the name of the database and your Redgres password.
+        Open <Ui>Settings, extensions and data removal</Ui> and choose <Ui>Empty tables</Ui>. It removes every row of
+        every table. The tables, the user and the password stay. PostgreSQL calls this TRUNCATE. You type the name of the
+        database and your Redgres password.
       </p>
       <H2>Delete a database</H2>
       <p>
@@ -755,7 +756,7 @@ export function PostgresExtensions() {
       <p>
         Only this one database gets it. A database that you create later starts without extensions. A copy made with{" "}
         <Ui>Duplicate</Ui> keeps those of the original, and a backup holds them. A database that is open on the page{" "}
-        <Ui>Databases</Ui> lists what is on in it, under <Ui>Settings and data removal</Ui>.
+        <Ui>Databases</Ui> lists what is on in it, under <Ui>Settings, extensions and data removal</Ui>.
       </p>
       <H2>Turn it off</H2>
       <p>
@@ -902,21 +903,22 @@ export function PostgresExtensions() {
         have, which the page shows beside each of them. A database takes the new version only when you say so in psql.
       </p>
       <Cmd id="postgres-shell" />
+      <p>
+        This lists what has a newer version waiting in one database, by the name SQL has for it: pgvector is{" "}
+        <code>vector</code> there. Replace DATABASE.
+      </p>
       <Example title="In psql">
         {`\\c DATABASE
-SELECT name, installed_version, default_version FROM pg_available_extensions WHERE installed_version <> default_version;
-ALTER EXTENSION vector UPDATE;`}
+SELECT name, installed_version, default_version FROM pg_available_extensions WHERE installed_version <> default_version;`}
       </Example>
       <p>
-        The script of the update runs with every right and also looks for functions and types in the schema{" "}
+        The script of an update runs with every right and also looks for functions and types in the schema{" "}
         <code>public</code>. So stop the application, look first at what is there with <code>\df public.*</code>,{" "}
-        <code>\do public.*</code> and <code>\dD public.*</code>, and go on only where you trust all of it.
+        <code>\do public.*</code> and <code>\dD public.*</code>, and go on only where you trust all of it. Then name the
+        extension:
       </p>
-      <p>
-        Replace DATABASE. The second line lists what has a newer version waiting in this database, by the name SQL has
-        for it: pgvector is <code>vector</code> there. Put that name into the third line. PostGIS has a function of its
-        own instead:
-      </p>
+      <Example title="In psql, where you trust what is in public">{"ALTER EXTENSION vector UPDATE;"}</Example>
+      <p>PostGIS has a function of its own instead:</p>
       <Example title="In psql, for PostGIS">{"SELECT postgis_extensions_upgrade();"}</Example>
       <p>
         Do this in every database that has the extension on. <code>\q</code> leaves psql.

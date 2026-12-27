@@ -2,6 +2,7 @@ import type { Stats } from "../../api/server";
 import type { ServiceMark } from "../../components/ServiceRow";
 import { displayText } from "../../text/displayText";
 import { formatBytes } from "../../text/formatBytes";
+import type { Phrase } from "../backups/backupText";
 import { lately, type Point } from "./series";
 
 export const notMeasured = "Not measured";
@@ -30,6 +31,11 @@ export function listOf(words: readonly string[]): string {
 /** The first few of many names. */
 export function someOf(words: readonly string[], total = words.length, most = 3): string {
   return total > most + 1 ? `${words.slice(0, most).join(", ")} and ${total - most} more` : listOf(words);
+}
+
+/** A sentence with names in it as text alone, where no element fits: the name of a button, or a part of another text. */
+export function plainText(text: Phrase): string {
+  return typeof text === "string" ? text : text.map((part) => (typeof part === "string" ? part : listOf(part.map(displayText)))).join("");
 }
 
 /* --------------------------------------------------------------- Numbers */

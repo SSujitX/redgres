@@ -959,7 +959,7 @@ test("settings and removal lie above the rows, which take the wheel", async ({ s
   await stubData(page);
   await page.setViewportSize({ width: 1280, height: 800 });
   await openRows(page);
-  const more = page.getByText("Settings and data removal");
+  const more = page.getByText("Settings, extensions and data removal");
   await expect(page.getByRole("button", { name: "Delete database" })).toBeHidden();
   await more.click();
   await expect(page.getByRole("button", { name: "Delete database" })).toBeVisible();

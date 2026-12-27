@@ -19,6 +19,7 @@ import {
   unmarkedNames,
   updatesSentence,
 } from "./careText";
+import { plainText } from "./words";
 
 const run = (more: Partial<CareRun>): CareRun => ({
   id: "1",
@@ -264,6 +265,10 @@ it("has its own words and a next step for every reason, whatever the action was"
 });
 
 describe("the extensions of PostgreSQL", () => {
+  /** As text: the name of a database is apart in them. */
+  const title = (run: CareRun) => plainText(runTitle(run));
+  const result = (...args: Parameters<typeof runResult>) => plainText(runResult(...args));
+  const failure = (...args: Parameters<typeof runFailure>) => ({ ...runFailure(...args), text: plainText(runFailure(...args).text) });
   const install = (more: Partial<CareRun> = {}) => run({ action: "extension-install", extension: "vector", ...more });
   const turnOn = (more: Partial<CareRun> = {}) => run({ action: "extension-on", extension: "vector", database: "shop", ...more });
   const turnOff = (more: Partial<CareRun> = {}) => turnOn({ action: "extension-off", ...more });
@@ -275,16 +280,26 @@ describe("the extensions of PostgreSQL", () => {
   });
 
   it("name the extension as people do, and the database as the server wrote it", () => {
-    expect(runTitle(install())).toBe("Installing pgvector");
-    expect(runTitle(turnOn())).toBe("Turning on pgvector in shop");
-    expect(runTitle(turnOff())).toBe("Turning off pgvector in shop");
-    expect(runTitle(load())).toBe("Restarting PostgreSQL to load pg_stat_statements");
-    expect(runTitle(run({ action: "extension-install", extension: "postgis" }))).toBe("Installing PostGIS");
+    expect(title(install())).toBe("Installing pgvector");
+    expect(title(turnOn())).toBe("Turning on pgvector in shop");
+    expect(title(turnOff())).toBe("Turning off pgvector in shop");
+    expect(title(load())).toBe("Restarting PostgreSQL to load pg_stat_statements");
+    expect(title(run({ action: "extension-install", extension: "postgis" }))).toBe("Installing PostGIS");
     // A name that could turn the line around is shown without that power.
-    expect(runTitle(turnOn({ database: "sh\u202eop" }))).toBe("Turning on pgvector in sh\ufffdop");
+    expect(title(turnOn({ database: "sh\u202eop" }))).toBe("Turning on pgvector in sh\ufffdop");
     // A record without names still reads as a sentence.
-    expect(runTitle(run({ action: "extension-on" }))).toBe("Turning on an extension");
-    expect(runResult(run({ action: "extension-off" }), false)).toBe("The extension is off.");
+    expect(title(run({ action: "extension-on" }))).toBe("Turning on an extension");
+    expect(result(run({ action: "extension-off" }), false)).toBe("The extension is off.");
+  });
+
+  it("keep the name of the database apart from the words, so that it wraps where a name may", () => {
+    const long = "customer_relationship_management_and_billing_of_the_year_2026";
+    expect(runTitle(turnOn({ database: long }))).toEqual(["Turning on pgvector", " in ", [long]]);
+    expect(runResult(turnOff({ database: long }), false)).toEqual(["pgvector is off", " in ", [long], "."]);
+    for (const failed of ["in_use", "own_functions", "database_busy", "database_refused"]) {
+      expect(runFailure(turnOff({ database: long, failed })).text, failed).toContainEqual([long]);
+      expect(runFailureTitle(turnOff({ database: long, failed })), failed).toContainEqual([long]);
+    }
   });
 
   it("say at every step what happens to PostgreSQL, and never speak of updates", () => {
@@ -316,16 +331,16 @@ describe("the extensions of PostgreSQL", () => {
   });
 
   it("tell how each went, and what comes next", () => {
-    expect(runResult(install(), false)).toBe("pgvector is installed. Choose Databases in its row on the page Extensions to turn it on.");
-    expect(runResult(turnOn(), false)).toBe("pgvector is on in shop.");
-    expect(runResult(turnOff(), false)).toBe("pgvector is off in shop.");
-    expect(runResult(load(), true)).toBe("PostgreSQL was restarted and has loaded pg_stat_statements. It can be turned on in a database now.");
+    expect(result(install(), false)).toBe("pgvector is installed. Choose Databases in its row on the page Extensions to turn it on.");
+    expect(result(turnOn(), false)).toBe("pgvector is on in shop.");
+    expect(result(turnOff(), false)).toBe("pgvector is off in shop.");
+    expect(result(load(), true)).toBe("PostgreSQL was restarted and has loaded pg_stat_statements. It can be turned on in a database now.");
     // On the page Extensions itself nobody has to be told where the rows are.
-    expect(runResult(install(), false, "extensions")).toBe("pgvector is installed. Choose Databases in its row to turn it on.");
-    expect(runFailure(turnOn({ failed: "not_installed" }), "extensions").text).toBe(
+    expect(result(install(), false, "extensions")).toBe("pgvector is installed. Choose Databases in its row to turn it on.");
+    expect(failure(turnOn({ failed: "not_installed" }), "extensions").text).toBe(
       "The files of pgvector are not on this server, so nothing was changed. Install it first.",
     );
-    expect(runFailure(run({ action: "extension-on", extension: "pg_stat_statements", failed: "not_loaded" }), "extensions").text).toBe(
+    expect(failure(run({ action: "extension-on", extension: "pg_stat_statements", failed: "not_loaded" }), "extensions").text).toBe(
       "PostgreSQL has not loaded the library of pg_stat_statements, so it was not turned on. Choose Restart PostgreSQL in its row first.",
     );
   });
@@ -369,7 +384,7 @@ describe("the extensions of PostgreSQL", () => {
   it("have a sentence for every reason of their own and for every reason of the job", () => {
     for (const base of [install(), turnOn(), turnOff(), load()]) {
       const all = [...reasons, ...ownReasons];
-      const texts = all.map((failed) => runFailure({ ...base, failed }).text);
+      const texts = all.map((failed) => failure({ ...base, failed }).text);
       expect(new Set(texts).size, base.action).toBe(all.length);
       for (const text of texts) {
         // The one setting of PostgreSQL that is named has underscores of its own.
@@ -377,67 +392,67 @@ describe("the extensions of PostgreSQL", () => {
         expect(text).toMatch(/[.:]$/);
         expect(text).not.toMatch(/is unavailable|\bDrop\b|\bTruncate\b/);
       }
-      expect(runFailureTitle({ ...base, failed: "internal" })).toBe(`${runTitle(base)} did not work`);
+      expect(plainText(runFailureTitle({ ...base, failed: "internal" }))).toBe(`${title(base)} did not work`);
     }
   });
 
   it("say after every refusal that nothing was changed, and lead to what helps", () => {
-    expect(runFailure(turnOn({ failed: "not_installed" }))).toEqual({
+    expect(failure(turnOn({ failed: "not_installed" }))).toEqual({
       text: "The files of pgvector are not on this server, so nothing was changed. Install it on the page Extensions first.",
       next: null,
     });
-    expect(runFailure(run({ action: "extension-on", extension: "pg_stat_statements", database: "shop", failed: "not_loaded" }))).toEqual({
+    expect(failure(run({ action: "extension-on", extension: "pg_stat_statements", database: "shop", failed: "not_loaded" }))).toEqual({
       text: "PostgreSQL has not loaded the library of pg_stat_statements, so it was not turned on. Choose Restart PostgreSQL in its row on the page Extensions first.",
       next: null,
     });
-    expect(runFailure(turnOff({ failed: "in_use" }))).toEqual({
-      text: "Something in the database shop still uses pgvector, so nothing was changed. The output names what it is. See to that first, then turn it off again.",
+    expect(failure(turnOff({ failed: "in_use" }))).toEqual({
+      text: "Something in the database shop still uses pgvector, so nothing was changed. The output names what it is. If you need what is in it, leave pgvector on. If not, change or remove it first, then turn pgvector off again.",
       next: "output",
     });
-    expect(runFailure(run({ action: "extension-on", extension: "postgis", database: "shop", failed: "own_functions" }))).toEqual({
+    expect(failure(run({ action: "extension-on", extension: "postgis", database: "shop", failed: "own_functions" }))).toEqual({
       text: "The database shop has functions or types of its own in the schema public, and PostgreSQL could run them with full rights while it adds PostGIS. So nothing was changed. The documentation says how to add it by hand.",
       next: "by-hand",
     });
-    expect(runFailure(turnOn({ failed: "database_busy" }))).toEqual({
+    expect(failure(turnOn({ failed: "database_busy" }))).toEqual({
       text: "Something else was still at work in the database shop, for example a long query or a migration, so nothing was changed. Try again when it is done.",
       next: null,
     });
-    expect(runFailure(turnOn({ failed: "database_refused" }))).toEqual({
+    expect(failure(turnOn({ failed: "database_refused" }))).toEqual({
       text: "PostgreSQL refused it, so nothing was changed in the database shop. The output says why.",
       next: "output",
     });
-    expect(runFailure(turnOn({ failed: "postgres_down" }))).toEqual({ text: "PostgreSQL does not answer, so nothing was changed. Its log says why.", next: "logs" });
-    expect(runFailure(load({ failed: "preload_elsewhere" }))).toEqual({
+    expect(failure(turnOn({ failed: "postgres_down" }))).toEqual({ text: "PostgreSQL does not answer, so nothing was changed. Its log says why.", next: "logs" });
+    expect(failure(load({ failed: "preload_elsewhere" }))).toEqual({
       text: "shared_preload_libraries was set by hand on this server, and Redgres leaves it alone. So nothing was changed, and PostgreSQL was not restarted. Add pg_stat_statements there yourself: the documentation says how.",
       next: "by-hand",
     });
     // The settings of others are in the way: nothing was tried, and PostgreSQL never stopped.
-    expect(runFailure(load({ failed: "preload_refused" }))).toEqual({
+    expect(failure(load({ failed: "preload_refused" }))).toEqual({
       text: "PostgreSQL did not restart, and nothing was changed. The output says why: other lines of its settings are wrong or wait for a restart, or the settings file could not be written. Correct a wrong line first. Then restart PostgreSQL by itself on Updates and clean-up, and load pg_stat_statements again.",
       next: "restart",
     });
-    expect(runFailure(load({ failed: "preload_failed" }))).toEqual({
+    expect(failure(load({ failed: "preload_failed" }))).toEqual({
       text: "PostgreSQL did not start with pg_stat_statements, so the setting was taken back. PostgreSQL runs again as before, without it. The output says why.",
       next: "output",
     });
-    expect(runFailure(load({ failed: "backup_running" }))).toEqual({
+    expect(failure(load({ failed: "backup_running" }))).toEqual({
       text: "A backup was running and needs PostgreSQL as it is, so PostgreSQL was not restarted and nothing was changed. Try again when the backup is done. Backup and restore shows how far it is.",
       next: null,
     });
   });
 
   it("use the words of the job where the reason is one of the job", () => {
-    expect(runFailure(install({ failed: "no_space" }))).toEqual({
+    expect(failure(install({ failed: "no_space" }))).toEqual({
       text: "The disk has too little room, so nothing was installed. Clean up first, then try again.",
       next: "clean",
     });
-    expect(runFailure(install({ failed: "offline" })).text).toBe(
+    expect(failure(install({ failed: "offline" })).text).toBe(
       "The package servers did not answer, or a package source of this server is broken, so nothing was installed. The output names it.",
     );
-    expect(runFailure(turnOn({ failed: "restore_running" })).text).toMatch(/^A restore is running, so nothing was changed\./);
-    expect(runFailure(load({ failed: "service_failed" }))).toEqual({ text: "PostgreSQL did not come back. Its log says why.", next: "logs" });
-    expect(runFailure(turnOn({ failed: "not_supported" })).text).toBe("This server cannot do that, so nothing was changed.");
+    expect(failure(turnOn({ failed: "restore_running" })).text).toMatch(/^A restore is running, so nothing was changed\./);
+    expect(failure(load({ failed: "service_failed" }))).toEqual({ text: "PostgreSQL did not come back. Its log says why.", next: "logs" });
+    expect(failure(turnOn({ failed: "not_supported" })).text).toBe("This server cannot do that, so nothing was changed.");
     // A database without a name still gives a sentence.
-    expect(runFailure(run({ action: "extension-off", extension: "vector", failed: "in_use" })).text).toMatch(/^Something in the database still uses pgvector,/);
+    expect(failure(run({ action: "extension-off", extension: "vector", failed: "in_use" })).text).toMatch(/^Something in the database still uses pgvector,/);
   });
 });

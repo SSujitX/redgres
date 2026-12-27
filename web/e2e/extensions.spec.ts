@@ -37,6 +37,13 @@ const many = ["accounting", "analytics", "bookings", long, "mailing", "shop", "w
 const longest = "z".repeat(63);
 const sixty = [...Array.from({ length: 59 }, (_, index) => `project_${String(index + 1).padStart(2, "0")}`), longest];
 
+/** Something else lies over the middle of it, or it is out of sight. */
+const covered = (item: Locator) =>
+  item.evaluate((one) => {
+    const { left, top, width, height } = one.getBoundingClientRect();
+    return !one.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+  });
+
 const now = (page: Page) => page.getByRole("region", { name: "What the server does now" });
 const last = (page: Page) => page.getByRole("region", { name: "Last action" });
 const ended = (more: object) => careRun({ ended_at: new Date().toISOString(), ...more });
@@ -69,6 +76,20 @@ const standing = (page: Page) =>
       }),
     );
 type Standing = Awaited<ReturnType<typeof standing>>;
+
+/** How many pixels a button is wider than its words, its mark and its padding need. */
+const spare = (buttons: Locator) =>
+  buttons.evaluateAll((all) =>
+    (all as HTMLElement[]).map((button) => {
+      const { width } = button.getBoundingClientRect();
+      const { style } = button;
+      const was = style.cssText;
+      style.cssText = "min-width: 0; width: max-content; justify-self: start";
+      const needs = button.getBoundingClientRect().width;
+      style.cssText = was;
+      return width - needs;
+    }),
+  );
 
 /** By how much the parts of the page have moved: one entry for each distance, in the order of the page. */
 function moves(before: Standing, after: Standing): number[] {
@@ -144,6 +165,10 @@ for (const theme of ["light", "dark"] as const) {
         expect(new Set(short.map(([left]) => left)).size, label).toBeLessThanOrEqual(1);
         const inRow = await edges(page.locator(".ext-databases > li > .text-button"));
         expect(new Set(inRow.map(([left]) => left)).size, label).toBeLessThanOrEqual(1);
+        // Letters are a little wider on other computers, and all of this holds there too: nothing just fits.
+        for (const room of await spare(page.locator(".ext-row > .ext-act, .ext-databases > li > .text-button").filter({ hasText: /^(Install|Databases|Turn on|Turn off)$/ }))) {
+          expect(room, label).toBeGreaterThanOrEqual(8);
+        }
         // Nothing is cut off, and no name runs below its button.
         const cut = await page
           .locator(".ext-row > h3, .ext-for, .ext-state, .ext-databases > li > span, .ext-others > p, .care-run-title, .care-run-step")
@@ -212,7 +237,7 @@ test("install an extension, choose a database and turn it on, with the keyboard,
   const care = await mockCare(page, quietState);
   const list = await mockExtensions(page, extensionsAnswer());
   await page.goto("/postgres/extensions");
-  await expect(page.locator(".page-header")).toContainText("None is on in a database yet.");
+  await expect(page.locator(".page-header")).toContainText("No extension is on yet.");
   const install = page.getByRole("button", { name: "Install pgvector" });
   await install.focus();
   await page.keyboard.press("Enter");
@@ -254,7 +279,7 @@ test("install an extension, choose a database and turn it on, with the keyboard,
   list.answer = extensionsAnswer({ vector: installed() });
   care.care.run = ended({ action: "extension-install", extension: "vector" });
   await expect(vector.getByRole("region", { name: "Last action" })).toHaveText("pgvector is installed. Choose the databases.");
-  await expect(vector.locator(".ext-state")).toHaveText("Not on in a database.");
+  await expect(vector.locator(".ext-state")).toHaveText("Off in every database.");
   // The page asked for the new list by itself, without keeping the session alive.
   expect(list.asked.at(-1)).toBe("extensions?live=1");
 
@@ -284,7 +309,7 @@ test("install an extension, choose a database and turn it on, with the keyboard,
   care.care.run = ended({ action: "extension-on", extension: "vector", database: "blog" });
   await expect(vector.getByRole("region", { name: "Last action" })).toHaveText("pgvector is on in blog.");
   await expect(vector.locator(".ext-state")).toHaveText("On in blog.");
-  await expect(page.locator(".page-header")).toContainText("1 is on in your databases.");
+  await expect(page.locator(".page-header")).toContainText("1 extension is on in your databases.");
   // The list of the row stayed open and shows the new answer, and the keyboard is still in the line of that database.
   await expect(choice.getByRole("listitem").first()).toHaveText("blogon, version 0.8.1Turn off");
   await expect(page.getByRole("button", { name: "Turn off pgvector in blog" })).toBeFocused();
@@ -399,12 +424,146 @@ for (const size of [{ width: 1280, height: 800 }, { width: 360, height: 800 }]) 
     expect(moves(before, after)).toEqual([0]);
     await expect(page.getByRole("button", { name: `Turn off pg_trgm in ${archive}` })).toBeFocused();
 
-    // The next one replaces it, and again nothing moves.
+    // The next one replaces it, and has the height of its own sentence. Nothing above it moves. Every run has its own id.
+    const id = "8".repeat(32);
+    await page.route("**/api/v1/server/care/extension-off", (route) => {
+      care.care.run = running({ id, action: "extension-off", extension: "pg_trgm", database: "blog", step: "database" });
+      return route.fulfill({ status: 202, json: { id } });
+    });
     await start(page, "Turn off pg_trgm in blog");
-    expect(moves(after, await standing(page))).toEqual([0]);
     await expect(last(page)).toHaveCount(0);
+    expect(moves(after, await standing(page))[0]).toBe(0);
+    const line = await now(page).evaluate((item) => {
+      const { paddingTop, paddingBottom } = getComputedStyle(item);
+      return item.getBoundingClientRect().height - parseFloat(paddingTop) - parseFloat(paddingBottom);
+    });
+    expect(line).toBeLessThan(30);
   });
 }
+
+test("keep a name as long as PostgreSQL allows it within the dialog", async ({ shellPage: page }) => {
+  const names = [longest, `${long}_x`];
+  await mockCare(page, quietState);
+  await mockExtensions(page, extensionsAnswer({ postgis: installed([longest]) }, { databases: names }));
+  await page.goto("/postgres/extensions");
+  await page.getByRole("button", { name: "Databases of PostGIS" }).click();
+  for (const width of [320, 360, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const [name, label] of [
+      [longest, "Turn off PostGIS in"],
+      [`${long}_x`, "Turn on PostGIS in"],
+    ]) {
+      expect(name).toHaveLength(63);
+      await page.getByRole("button", { name: `${label} ${name}`, exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: `${label} ${name}?`, exact: true });
+      await expect(dialog).toBeVisible();
+      const wide = await dialog.evaluate((item) => [item.scrollWidth - item.clientWidth, ...Array.from(item.querySelectorAll("h2, p"), (part) => part.scrollWidth - part.clientWidth)]);
+      expect(Math.max(...wide), `${width} ${name}`).toBe(0);
+      // Where a name has places to wrap, no word of it is cut in two.
+      if (name !== longest && width === 1280) {
+        const lines = await dialog.getByRole("heading").evaluate((title) => {
+          const parts = Array.from(title.querySelector(".identifier")!.childNodes).filter((part) => part.nodeType === Node.TEXT_NODE);
+          return parts.map((part) => {
+            const range = document.createRange();
+            range.selectNodeContents(part);
+            return range.getClientRects().length;
+          });
+        });
+        expect(new Set(lines)).toEqual(new Set([1]));
+      }
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+    }
+  }
+});
+
+test("close a long list where the reader is, and go back to where it was opened", async ({ shellPage: page }) => {
+  await mockCare(page, quietState);
+  await mockExtensions(page, extensionsAnswer({}, { databases: sixty }));
+  await page.goto("/postgres/extensions");
+  for (const size of sizes) {
+    await page.setViewportSize(size);
+    const label = `${size.width}`;
+    const opener = page.getByRole("button", { name: "Databases of citext" });
+    await opener.click();
+    const list = page.getByRole("list", { name: "Databases of citext" });
+    const close = page.getByRole("button", { name: "Close this list, databases of citext" });
+    // In the middle of the list it stands at the lower edge of the window, as wide as the list.
+    await page.getByRole("button", { name: "Turn on citext in project_30" }).evaluate((item) => item.scrollIntoView({ block: "center" }));
+    await expect(close).toBeInViewport({ ratio: 1 });
+    const foot = page.locator(".ext-fold");
+    expect(await edges(foot), label).toEqual(await edges(list));
+    expect(await foot.evaluate((item) => Math.round(window.innerHeight - item.getBoundingClientRect().bottom)), label).toBe(0);
+    // The keyboard never stands behind it.
+    await page.getByRole("button", { name: "Turn on citext in project_30" }).focus();
+    for (let press = 0; press < 12; press++) {
+      await page.keyboard.press("Tab");
+      expect(await covered(page.locator(":focus")), `${label}, ${press + 1} on`).toBe(false);
+    }
+    await close.click();
+    await expect(list).toHaveCount(0);
+    await expect(opener).toBeFocused();
+    await expect(opener).toBeInViewport({ ratio: 1 });
+    expect(await covered(opener), label).toBe(false);
+    expect(await covered(row(page, "citext").getByRole("heading")), label).toBe(false);
+  }
+});
+
+for (const theme of ["light", "dark"] as const) {
+  test(`keep the ring of the keyboard strong around a button that waits, ${theme}`, async ({ shellPage: page }) => {
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+    await mockCare(page, quietState);
+    await mockExtensions(page, extensionsAnswer({ vector: installed(["shop"]) }));
+    await page.goto("/postgres/extensions");
+    await page.getByRole("button", { name: "Databases of pgvector" }).click();
+    await start(page, "Turn off pgvector in shop");
+    // The colors as they are seen: the opacity of the button is in them, on the ground that the list has.
+    const looks = (item: Locator) =>
+      item.evaluate((one) => {
+        const probe = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+        const ground = getComputedStyle(document.documentElement).getPropertyValue("--surface");
+        const { opacity, color, borderTopColor, outlineColor, outlineStyle } = getComputedStyle(one);
+        const seen = (layer: string, strength = Number(opacity)) => {
+          for (const [fill, alpha] of [[ground, 1], [layer, strength]] as const) {
+            probe.globalAlpha = alpha;
+            probe.fillStyle = fill;
+            probe.fillRect(0, 0, 1, 1);
+          }
+          return [...probe.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+        };
+        return { words: seen(color), edge: seen(borderTopColor), ring: outlineStyle === "none" ? null : { seen: seen(outlineColor), full: seen(outlineColor, 1) } };
+      });
+    const far = (one: number[], other: number[]) => Math.max(...one.map((part, index) => Math.abs(part - other[index])));
+    const pressed = page.getByRole("button", { name: "Turn off pgvector in shop" });
+    await expect(pressed).toBeFocused();
+    await expect(pressed).toHaveAttribute("aria-disabled", "true");
+    const [focused, other] = [await looks(pressed), await looks(page.getByRole("button", { name: "Turn on pgvector in blog" }))];
+    expect(focused.ring!.seen).toEqual(focused.ring!.full);
+    // Without the ring it looks as the others that wait.
+    expect(other.ring).toBeNull();
+    expect(far(focused.words, other.words)).toBeLessThanOrEqual(2);
+    expect(far(focused.edge, other.edge)).toBeLessThanOrEqual(2);
+  });
+}
+
+test("end no line within the word e-mail, at any width", async ({ shellPage: page }) => {
+  await mockCare(page, quietState);
+  await mockExtensions(page, usedExtensions);
+  await page.goto("/postgres/extensions");
+  const about = row(page, "citext").locator(".ext-for");
+  for (let width = 320; width <= 420; width += 4) {
+    await page.setViewportSize({ width, height: 800 });
+    const lines = await about.evaluate((item) => {
+      const text = item.firstChild!;
+      const start = text.textContent!.indexOf("e-");
+      const range = document.createRange();
+      range.setStart(text, start);
+      range.setEnd(text, text.textContent!.indexOf("mail") + 4);
+      return new Set(Array.from(range.getClientRects(), ({ top }) => Math.round(top))).size;
+    });
+    expect(lines, `${width}`).toBe(1);
+  }
+});
 
 test("keep what happens in view in a long list of databases, and the button where it was", async ({ shellPage: page }) => {
   for (const size of sizes) {
@@ -448,16 +607,61 @@ test("keep what happens in view in a long list of databases, and the button wher
     // Back to the first database with the keyboard: a line is never hidden behind a panel.
     await start(page, `Turn off pgvector in ${longest}`);
     care.care.run = ended({ action: "extension-off", extension: "vector", database: longest, failed: "in_use" });
-    await expect(row(page, /^pgvector/).getByRole("alert")).toBeVisible();
+    // A refusal is in view as well, below the bar at the top.
+    await expect(row(page, /^pgvector/).getByRole("alert")).toBeInViewport();
+    expect(await top(last(page)), label).toBe(bar + 8);
     await expect(off).toBeFocused();
+    if (size.height < 600) {
+      // It is short in a low window: the button that was pressed is not behind it, and the rest of it scrolls.
+      const { height, clientHeight, scrollHeight } = await last(page).evaluate((item) => ({
+        height: item.getBoundingClientRect().height,
+        clientHeight: item.clientHeight,
+        scrollHeight: item.scrollHeight,
+      }));
+      expect(height).toBeLessThanOrEqual(88);
+      expect(scrollHeight).toBeGreaterThan(clientHeight);
+      expect(await covered(off)).toBe(false);
+      await last(page).getByRole("button", { name: "Show the output" }).click();
+      await expect(last(page).getByLabel("Output")).toBeInViewport();
+      expect(await top(last(page))).toBe(bar + 8);
+      await off.focus();
+      expect(await covered(off)).toBe(false);
+    }
     for (let press = 0; press < 20; press++) {
       await page.keyboard.press("Shift+Tab");
-      const covered = await page.evaluate(() => {
-        const { left, top, width, height } = document.activeElement!.getBoundingClientRect();
-        return !document.activeElement!.contains(document.elementFromPoint(left + width / 2, top + height / 2));
-      });
-      expect(covered, `${label}, ${press + 1} back`).toBe(false);
+      expect(await covered(page.locator(":focus")), `${label}, ${press + 1} back`).toBe(false);
     }
+  }
+});
+
+test("never cover the button that was pressed, however near to the top it is", async ({ shellPage: page }) => {
+  for (const size of sizes) {
+    await page.setViewportSize(size);
+    const label = `${size.width}`;
+    const care = await mockCare(page, quietState);
+    await mockExtensions(page, extensionsAnswer({ vector: installed(sixty) }, { databases: sixty }));
+    await page.goto("/postgres/extensions");
+    await page.getByRole("button", { name: "Databases of pgvector" }).click();
+    const button = page.getByRole("button", { name: "Turn off pgvector in project_30" });
+    // Its line begins right below the bar at the top, where the panel comes.
+    await button.evaluate((item) => {
+      const { top } = item.closest("li")!.getBoundingClientRect();
+      window.scrollBy(0, top - document.querySelector(".topbar")!.getBoundingClientRect().bottom);
+    });
+    expect(await covered(button), label).toBe(false);
+    await start(page, "Turn off pgvector in project_30");
+    await expect.poll(() => covered(button), label).toBe(false);
+    await expect(button).toBeInViewport({ ratio: 1 });
+    care.care.run = ended({ action: "extension-off", extension: "vector", database: "project_30", failed: "in_use" });
+    await expect(row(page, /^pgvector/).getByRole("alert")).toBeInViewport();
+    await expect.poll(() => covered(button), label).toBe(false);
+    await expect(button).toBeInViewport({ ratio: 1 });
+    await expect(button).toBeFocused();
+    // Somebody who reads on is not taken back.
+    await page.getByRole("button", { name: "Turn off pgvector in project_50" }).evaluate((item) => item.scrollIntoView({ block: "center" }));
+    await last(page).getByRole("button", { name: "Show the output" }).evaluate((item: HTMLElement) => item.click());
+    await expect(last(page).getByLabel("Output")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Turn off pgvector in project_50" })).toBeInViewport();
   }
 });
 
@@ -533,7 +737,21 @@ test("lead to the documentation, to the updates and to a new database", async ({
   await expect(page.locator(".page-header")).toContainText("This PostgreSQL was not set up by the Redgres installer, so extensions are added by hand.");
   await expect(page.locator(".ext-page").getByRole("button")).toHaveText(["How to do that"]);
   await page.getByRole("button", { name: "How to do that" }).click();
-  await expect(page.getByRole("heading", { name: "When the page says no" })).toBeInViewport();
+  await expect(page.getByRole("heading", { name: "What is not on the list" })).toBeInViewport();
+
+  // Each refusal leads to its own case, not to the first of them.
+  const cases: [ExtensionsBody, string, string][] = [
+    [extensionsAnswer({ h3: { package: null, why: "sources" } }), "What to do", "The package sources of this server do not offer it"],
+    [extensionsAnswer({}, { preload: "elsewhere" }), "How to do that", "shared_preload_libraries was set by hand on this server"],
+    [extensionsAnswer(), "How to add it by hand", "What is not on the list"],
+  ];
+  for (const [answer, link, heading] of cases) {
+    list.answer = answer;
+    await page.goto("/postgres/extensions");
+    await page.getByRole("button", { name: link }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "PostgreSQL extensions" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: heading })).toBeInViewport();
+  }
 
   list.answer = outdatedExtensions;
   await page.goto("/postgres/extensions");
@@ -571,7 +789,7 @@ test.describe("on a phone", () => {
     expect(reach.every((height) => height >= 44)).toBe(true);
     await page.getByRole("button", { name: "Turn off pgvector in shop" }).tap();
     await expect(page.getByRole("dialog", { name: "Turn off pgvector in shop?" })).toBeInViewport();
-    await expect(page.getByRole("dialog")).toContainText("While a column, an index or a view still uses it, PostgreSQL refuses and nothing changes.");
+    await expect(page.getByRole("dialog")).toContainText("While a column, an index, a view or a function still uses it, PostgreSQL refuses and nothing changes.");
     await page.getByRole("dialog").getByLabel("Your Redgres password").fill(password);
     await page.keyboard.press("Enter");
     await expect(page.getByRole("dialog")).toHaveCount(0);

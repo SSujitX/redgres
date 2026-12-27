@@ -332,11 +332,11 @@ test.describe("logs", () => {
   });
 });
 
-// The sidebar holds them all from 636px of height, the rail from 704px. Below, both scroll. The rows get lower in
+// The sidebar holds them all from 614px of height, the rail from 718px. Below, both scroll. The rows get lower in
 // steps: just above such a limit the fade once lay on the last page, which then looked turned off.
 for (const [part, width, holds, heights] of [
-  ["sidebar", 1280, 636, [480, 635, 636, 685, 686, 727, 728, 743, 744, 793, 794, 877, 878]],
-  ["rail", 900, 704, [480, 703, 704, 792, 793, 842, 843, 926, 927, 1015, 1016]],
+  ["sidebar", 1280, 614, [480, 613, 614, 665, 666, 717, 718, 761, 762, 777, 778, 829, 830, 917, 918]],
+  ["rail", 900, 718, [480, 717, 718, 725, 726, 784, 785, 834, 835, 918, 919, 1021, 1022, 1053, 1054]],
 ] as const) {
   test(`every page of the ${part} stays within reach in a low window`, async ({ shellPage: page }) => {
     for (const height of heights) {

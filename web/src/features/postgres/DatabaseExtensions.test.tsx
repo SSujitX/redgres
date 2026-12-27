@@ -30,7 +30,7 @@ const settle = () => act(async () => void (await new Promise((done) => setTimeou
 function show(db: string) {
   return render(
     <details>
-      <summary>Settings and data removal</summary>
+      <summary>Settings, extensions and data removal</summary>
       <DatabaseExtensions db={db} onNavigate={onNavigate} />
     </details>,
   );

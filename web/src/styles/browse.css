@@ -305,7 +305,12 @@
 
 @media (min-width: 1100px) {
   .open-more > div {
-    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    grid-template: auto 1fr / minmax(0, 1.25fr) minmax(0, 1fr);
+  }
+
+  /* What removes data stands beside the rest, and comes after it with the keyboard. */
+  .open-more > div > section:last-child:nth-child(3) {
+    grid-area: 1 / 2 / span 2;
   }
 }
 

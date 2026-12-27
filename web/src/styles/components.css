@@ -392,6 +392,62 @@ button:disabled {
   opacity: 0.45;
 }
 
+/* A button that waits can have the focus. Then its ground, its edge and its words fade by as much, and not the whole of
+   it, so that the ring around it stays as strong as anywhere. */
+:is(.primary-button, .text-button, .danger-button, .icon-button, .link-button)[aria-disabled="true"]:focus-visible {
+  --faded-words: var(--ink);
+  --faded-edge: transparent;
+  --faded-ground: transparent;
+  opacity: 1;
+  border-color: color-mix(in srgb, var(--faded-edge) 45%, transparent);
+  background-color: color-mix(in srgb, var(--faded-ground) 45%, transparent);
+  box-shadow: none;
+  color: color-mix(in srgb, var(--faded-words) 45%, transparent);
+}
+
+.text-button[aria-disabled="true"]:focus-visible {
+  --faded-edge: var(--line-strong);
+  --faded-ground: var(--surface);
+}
+
+.text-button.quiet-button[aria-disabled="true"]:focus-visible {
+  --faded-words: var(--ink-soft);
+  --faded-edge: transparent;
+  --faded-ground: transparent;
+}
+
+.icon-button[aria-disabled="true"]:focus-visible {
+  --faded-words: var(--muted);
+}
+
+:is(.danger-button-quiet, .danger-zone .danger-button)[aria-disabled="true"]:focus-visible {
+  --faded-words: var(--danger);
+  --faded-edge: color-mix(in srgb, var(--danger) 34%, transparent);
+}
+
+/* The words on a full ground have the color of the page, so they are faded already. */
+.primary-button[aria-disabled="true"]:focus-visible {
+  --faded-ground: var(--accent);
+  color: var(--accent-fg);
+}
+
+.danger-button:not(.danger-button-quiet, .danger-zone *)[aria-disabled="true"]:focus-visible {
+  --faded-ground: var(--danger);
+  color: var(--surface);
+}
+
+/* A mark with a color of its own takes that of the words. */
+:is(.primary-button, .text-button, .danger-button, .icon-button, .link-button)[aria-disabled="true"]:focus-visible > .ui-icon {
+  color: inherit;
+}
+
+@media (forced-colors: active) {
+  :is(.primary-button, .text-button, .danger-button, .icon-button, .link-button)[aria-disabled="true"]:focus-visible {
+    border-color: GrayText;
+    color: GrayText;
+  }
+}
+
 [aria-disabled="true"] {
   cursor: not-allowed;
 }
@@ -1194,6 +1250,11 @@ label {
   }
 }
 
+/* The name of a database can be longer than the dialog is wide, and in one word. */
+.search-dialog > :is(h2, h2 + p) {
+  overflow-wrap: anywhere;
+}
+
 .search-dialog > h2 + p {
   margin-top: calc(var(--space-2) * -1);
   color: var(--muted);
@@ -1341,7 +1402,8 @@ label {
 :is(.search-dialog, .browse-page) button[aria-disabled="true"] {
   cursor: default;
   opacity: 0.45;
-  transition: opacity var(--motion-fast) ease 120ms;
+  transition: var(--motion-fast) ease 120ms;
+  transition-property: opacity, color, background-color, border-color;
 }
 
 /* A question over a dialog stands in the middle of it. */

@@ -5,10 +5,13 @@ import { wrongOwnerPassword } from "../../components/DestructiveDialog";
 import PasswordField from "../../components/PasswordField";
 import { lockoutMessage } from "../auth/LockoutText";
 import { useLockout } from "../auth/useLockout";
+import { Said } from "../backups/BackupParts";
+import type { Phrase } from "../backups/backupText";
 
 /** What is asked before an action: what happens, what goes down, and the button named after it. */
 export type CareQuestion = {
-  title: string;
+  /** With the name of a database apart, which can be longer than the window is wide. */
+  title: Phrase;
   intro: ReactNode;
   confirm: string;
   /** Null when there is nothing to ask for. The window then only says why. A look takes no password. */
@@ -104,7 +107,7 @@ export default function CareDialog({ csrf, question, follows = false, returnFocu
 
   return (
     <Dialog
-      title={question.title}
+      title={<Said text={question.title} />}
       intro={question.intro}
       confirmLabel={request || question.onAgain ? question.confirm : undefined}
       cancelLabel={asksPassword ? "Cancel" : "Close"}

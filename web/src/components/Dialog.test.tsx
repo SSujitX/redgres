@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import Dialog from "./Dialog";
 import { confirmLeave } from "./leaveGuard";
+import NameText from "./NameText";
 import PasswordField from "./PasswordField";
 
 /** A page with one button that opens a dialog. */
@@ -38,6 +39,22 @@ function open(props: Parameters<typeof Page>[0] = {}) {
 }
 
 describe("Dialog", () => {
+  it("has the text of its title as its name, also when a name in it wraps", () => {
+    render(
+      <Dialog
+        title={
+          <>
+            Turn on pgvector in <NameText value="customer_relationship_management" />?
+          </>
+        }
+        submitting={false}
+        onCancel={() => {}}
+      />,
+    );
+    expect(screen.getByRole("dialog", { name: "Turn on pgvector in customer_relationship_management?" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2 }).querySelectorAll("wbr")).toHaveLength(2);
+  });
+
   it("closes with Escape and gives focus back to what opened it", () => {
     open();
     expect(screen.getByLabelText("Name")).toHaveFocus();

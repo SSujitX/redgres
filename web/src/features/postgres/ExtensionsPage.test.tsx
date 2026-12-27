@@ -115,7 +115,7 @@ const refuse = (status: number, code: string, headers?: Record<string, string>) 
 it("counts what is on, and says of every extension in one line how it stands", async () => {
   await open();
   expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Extensions");
-  expect(topStatus()).toHaveTextContent("5 are on in your databases. Looked for packages 3 hours ago.");
+  expect(topStatus()).toHaveTextContent("5 extensions are on in your databases. Looked for packages 3 hours ago.");
   expect(screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual([
     "Search",
     "Maps and places",
@@ -135,7 +135,7 @@ it("counts what is on, and says of every extension in one line how it stands", a
   expect(row(/^pgvector/)).toHaveTextContent("Stores vectors and finds the nearest ones. For search by meaning, with embeddings from an AI model.");
   expect(state(/^pgvector/)).toHaveTextContent(/^On in shop\.$/);
   expect(state("pg_trgm")).toHaveTextContent(/^On in blog and shop\.$/);
-  expect(state("fuzzystrmatch")).toHaveTextContent(/^Not on in a database\.$/);
+  expect(state("fuzzystrmatch")).toHaveTextContent(/^Off in every database\.$/);
   expect(state(/^PostGIS/)).toHaveTextContent(/^Not installed\. 38 packages, 54\.2\sMB to download\.$/);
   expect(state(/^HypoPG/)).toHaveTextContent(/^Not installed\. 1 package, 61\sKB to download\.$/);
   expect(state("pg_stat_statements")).toHaveTextContent(/^PostgreSQL has to load it when it starts\. That takes one restart\.$/);
@@ -159,13 +159,13 @@ it("counts what is on, and says of every extension in one line how it stands", a
 it("says so when none is on, and names the many databases of one in part", async () => {
   list = extensionsAnswer();
   const { unmount } = await open();
-  expect(topStatus()).toHaveTextContent("None is on in a database yet. Looked for packages 3 hours ago.");
+  expect(topStatus()).toHaveTextContent("No extension is on yet. Looked for packages 3 hours ago.");
   unmount();
 
   const six = ["accounting", "analytics", "bookings", "mailing", "shop", "wiki"];
   list = extensionsAnswer({ pg_trgm: onIn(...six), citext: onIn(...six.slice(0, 4)) }, { databases: six });
   await open();
-  expect(topStatus()).toHaveTextContent("2 are on in your databases.");
+  expect(topStatus()).toHaveTextContent("2 extensions are on in your databases.");
   expect(state("pg_trgm")).toHaveTextContent(/^On in accounting, analytics, bookings and 3 more\.$/);
   expect(state("citext")).toHaveTextContent(/^On in accounting, analytics, bookings and mailing\.$/);
 });
@@ -243,7 +243,7 @@ it("installs what the owner agreed to, counts the packages, and offers the datab
   // The page asked for the list again by itself, which keeps no session alive.
   expect(listed).toEqual(["extensions", "extensions?live=1"]);
   expect(onServicesChanged).toHaveBeenCalledTimes(1);
-  expect(state(/^PostGIS/)).toHaveTextContent(/^Not on in a database\.$/);
+  expect(state(/^PostGIS/)).toHaveTextContent(/^Off in every database\.$/);
   expect(button("Databases of PostGIS")).not.toHaveAttribute("aria-disabled");
   expect(button("Look again")).not.toHaveAttribute("aria-disabled");
   expect(asked[0]).toBe("care");
@@ -308,7 +308,7 @@ it("opens the databases in the row, and turns an extension on and off there", as
   press("Turn off pgvector in shop");
   const turnOff = screen.getByRole("dialog", { name: "Turn off pgvector in shop?" });
   expect(turnOff).toHaveTextContent(
-    "Takes its types and functions out of the database shop. While a column, an index or a view still uses it, PostgreSQL refuses and nothing changes.",
+    "Takes out of the database shop what it brought: types and functions. While a column, an index, a view or a function still uses it, PostgreSQL refuses and nothing changes.",
   );
   await agree("Turn off");
   expect(sent[1]).toEqual({ action: "extension-off", csrf: "csrf", body: { extension: "vector", database: "shop", owner_password: secret } });
@@ -378,7 +378,7 @@ it("restarts PostgreSQL to load a library only after the owner has read what goe
   expect(button("Databases of pg_stat_statements")).toHaveFocus();
   expect(screen.getByRole("list", { name: "Databases of pg_stat_statements" })).toBeInTheDocument();
   expect(window.scrollTo).not.toHaveBeenCalled();
-  expect(state("pg_stat_statements")).toHaveTextContent(/^Not on in a database\.$/);
+  expect(state("pg_stat_statements")).toHaveTextContent(/^Off in every database\.$/);
   expect(state("pg_stat_statements")).not.toHaveClass("care-needed");
   expect(button("Databases of pg_stat_statements")).toBeInTheDocument();
   expect(onServicesChanged).toHaveBeenCalledTimes(1);
@@ -396,7 +396,7 @@ it("leads on where an extension cannot be installed from here", async () => {
   expect(state("ip4r")).toHaveTextContent(/^The package sources of this server do not offer it\. What to do$/);
   expect(within(row(/^H3/)).queryByRole("button", { name: /Install/ })).toBeNull();
   fireEvent.click(within(row(/^H3/)).getByRole("button", { name: "What to do" }));
-  expect(onSelectArticle).toHaveBeenCalledWith("postgres-extensions", articlePlace("refused"));
+  expect(onSelectArticle).toHaveBeenCalledWith("postgres-extensions", articlePlace("sources"));
 });
 
 it("leaves a setting alone that somebody made by hand, and says where to add the library", async () => {
@@ -407,7 +407,7 @@ it("leaves a setting alone that somebody made by hand, and says where to add the
   );
   expect(screen.queryByRole("button", { name: /Restart PostgreSQL/ })).toBeNull();
   fireEvent.click(within(row("pg_stat_statements")).getByRole("button", { name: "How to do that" }));
-  expect(onSelectArticle).toHaveBeenCalledWith("postgres-extensions", articlePlace("refused"));
+  expect(onSelectArticle).toHaveBeenCalledWith("postgres-extensions", articlePlace("preload"));
 });
 
 it("says which databases could not be asked, and offers nothing for them", async () => {
@@ -416,9 +416,9 @@ it("says which databases could not be asked, and offers nothing for them", async
     { databases: ["shop", { name: "wiki", known: false, others: [] }, { name: "old", known: false, others: [] }], databases_cut: true },
   );
   await open();
-  expect(topStatus()).toHaveTextContent("1 is on in the databases that answered.");
+  expect(topStatus()).toHaveTextContent("1 extension is on in the databases that answered.");
   expect(state("pg_trgm")).toHaveTextContent(/^On in shop\. 2 databases could not be asked\.$/);
-  expect(state("citext")).toHaveTextContent(/^Not on in a database that answered\. 2 databases could not be asked\.$/);
+  expect(state("citext")).toHaveTextContent(/^Off in every database that answered\. 2 could not be asked\.$/);
   press("Databases of pg_trgm");
   const items = within(screen.getByRole("list", { name: "Databases of pg_trgm" })).getAllByRole("listitem");
   expect(items.map((item) => item.textContent)).toEqual([
@@ -439,7 +439,7 @@ it("shows the version in each database, and says where a newer one is installed"
   press("Databases of pgvector");
   const [blog, shop] = within(screen.getByRole("list", { name: "Databases of pgvector" })).getAllByRole("listitem");
   expect(blog.querySelector(".ext-on")).toHaveTextContent(/^on, version 0\.8\.0$/);
-  expect(blog.querySelector(".ext-newer")).toHaveTextContent(/^0\.8\.1 is installed\. How to bring it up to date$/);
+  expect(blog.querySelector(".ext-newer")).toHaveTextContent(/^The server has 0\.8\.1\. How to bring it up to date$/);
   expect(shop).toHaveTextContent(/^shopon, version 0\.8\.1Turn off$/);
   fireEvent.click(within(blog).getByRole("button", { name: "How to bring it up to date" }));
   expect(onSelectArticle).toHaveBeenCalledWith("postgres-extensions", articlePlace("update"));
@@ -448,9 +448,10 @@ it("shows the version in each database, and says where a newer one is installed"
 it("leads to a new database where there is none yet", async () => {
   list = extensionsAnswer({}, { databases: [] });
   await open();
-  expect(topStatus()).toHaveTextContent("None is on in a database yet.");
+  expect(topStatus()).toHaveTextContent("No extension is on yet.");
+  expect(state("pg_trgm")).toHaveTextContent(/^There is no project database yet\.$/);
   press("Databases of pg_trgm");
-  expect(row("pg_trgm")).toHaveTextContent("There is no project database yet.");
+  expect(row("pg_trgm")).toHaveTextContent("Create one first. Then pg_trgm can be turned on in it.");
   expect(screen.queryByRole("button", { name: /Turn on/ })).toBeNull();
   fireEvent.click(within(row("pg_trgm")).getByRole("button", { name: "Create database" }));
   expect(onNavigate).toHaveBeenCalledWith("postgres-create");
@@ -475,7 +476,7 @@ it("shows at the end what somebody added by hand, and offers nothing for it", as
   expect(within(byHand).queryByRole("button")).toBeNull();
   expect(screen.getByRole("article").lastElementChild).toBe(byHand);
   // What is not on the list does not count as one of its own.
-  expect(topStatus()).toHaveTextContent("None is on in a database yet.");
+  expect(topStatus()).toHaveTextContent("No extension is on yet.");
 });
 
 it("only shows where PostgreSQL was not set up by the installer", async () => {
@@ -488,13 +489,13 @@ it("only shows where PostgreSQL was not set up by the installer", async () => {
   expect(state("pg_stat_statements")).toHaveTextContent(/^PostgreSQL has to load it when it starts\.$/);
   expect(screen.getAllByRole("button").map((item) => item.textContent)).toEqual(["How to do that"]);
   press("How to do that");
-  expect(onSelectArticle).toHaveBeenCalledWith("postgres-extensions", articlePlace("refused"));
+  expect(onSelectArticle).toHaveBeenCalledWith("postgres-extensions", articlePlace("byHand"));
 });
 
 it("says how to add the helper where it is missing, and offers nothing that cannot work", async () => {
   list = helperlessExtensions;
   await open();
-  expect(topStatus()).toHaveTextContent("None is on in a database yet. To change that, this page needs a small helper on the server.");
+  expect(topStatus()).toHaveTextContent("No extension is on yet. To change that, this page needs a small helper on the server.");
   expect(screen.getByText(/upgrade\.sh/).closest("code")).toHaveTextContent("--repair");
   expect(screen.getByText(/^The helper/)).toHaveTextContent(
     "The helper installs extensions and turns them on and off in your databases. Installing the same version of Redgres again adds it. Your data and settings stay.",
@@ -512,7 +513,7 @@ it("keeps the list when PostgreSQL does not answer, and says what is not known",
   expect(screen.getByRole("alert")).toHaveTextContent("PostgreSQL did not answer, so nobody knows in which databases the extensions are on.");
   expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(1);
   expect(topStatus()).toHaveTextContent("What can be added to PostgreSQL, and in which databases it is on.");
-  expect(topStatus()).not.toHaveTextContent(/None|are on/);
+  expect(topStatus()).not.toHaveTextContent(/No extension|are on/);
   expect(state(/^pgvector/)).toHaveTextContent(/^PostgreSQL did not answer\.$/);
   expect(state("pg_stat_statements")).toHaveTextContent(/^PostgreSQL did not answer\.$/);
   expect(screen.queryByRole("button", { name: /^Databases/ })).toBeNull();
@@ -587,7 +588,7 @@ it("asks again when the owner comes back, and keeps what it knows when that gets
   await settle();
   expect(listed).toEqual(["extensions", "extensions"]);
   expect(asked).toEqual(["care", "care"]);
-  expect(topStatus()).toHaveTextContent("1 is on in your databases.");
+  expect(topStatus()).toHaveTextContent("1 extension is on in your databases.");
 
   away = true;
   fireEvent(document, new Event("visibilitychange"));
@@ -619,7 +620,7 @@ it("keeps asking a server that does not answer, and reads the list when it is ba
 it("looks again at what can be installed, without a password", async () => {
   list = extensionsAnswer({}, { looked_at: null });
   await open();
-  expect(topStatus()).toHaveTextContent("None is on in a database yet. Nobody has looked for packages yet.");
+  expect(topStatus()).toHaveTextContent("No extension is on yet. Choose Look now to see what can be installed.");
   expect(state(/^pgvector/)).toHaveTextContent(/^Not installed\.$/);
   expect(screen.queryByRole("button", { name: /^Install/ })).toBeNull();
   // Nothing was looked at yet, so the button does not say "again", and it is what comes first here.
@@ -638,7 +639,7 @@ it("looks again at what can be installed, without a password", async () => {
   list = usedExtensions;
   await settle(2500);
   await settle();
-  expect(topStatus()).toHaveTextContent("5 are on in your databases. Looked for packages 3 hours ago.");
+  expect(topStatus()).toHaveTextContent("5 extensions are on in your databases. Looked for packages 3 hours ago.");
   expect(button("Look again")).not.toHaveAttribute("aria-disabled");
   expect(screen.queryByRole("region", { name: "Last action" })).toBeNull();
   expect(listed).toEqual(["extensions", "extensions?live=1"]);
@@ -731,7 +732,7 @@ it("tells every refusal of the job in a sentence, and leads on from it", async (
   expect(last.compareDocumentPosition(section("Search"))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   expect(within(last).getByRole("alert")).toHaveTextContent("Turning off pgvector in shop did not work");
   expect(last).toHaveTextContent(
-    "Something in the database shop still uses pgvector, so nothing was changed. The output names what it is. See to that first, then turn it off again.",
+    "Something in the database shop still uses pgvector, so nothing was changed. The output names what it is. If you need what is in it, leave pgvector on. If not, change or remove it first, then turn pgvector off again.",
   );
   fireEvent.click(within(last).getByRole("button", { name: "Show the output" }));
   await settle();
@@ -746,13 +747,13 @@ it("tells every refusal of the job in a sentence, and leads on from it", async (
   expect(last).toHaveTextContent("Turning on PostGIS in shop did not work");
   expect(last).toHaveTextContent("The database shop has functions or types of its own in the schema public");
   fireEvent.click(within(last).getByRole("button", { name: "How to do it by hand" }));
-  expect(onSelectArticle).toHaveBeenLastCalledWith("postgres-extensions", articlePlace("refused"));
+  expect(onSelectArticle).toHaveBeenLastCalledWith("postgres-extensions", articlePlace("ownFunctions"));
   second.unmount();
 
   care.run = careRun({ action: "extension-load", extension: "pg_stat_statements", failed: "preload_elsewhere" });
   const byHand = await open();
   fireEvent.click(within(section("Last action")).getByRole("button", { name: "How to do it by hand" }));
-  expect(onSelectArticle).toHaveBeenLastCalledWith("postgres-extensions", articlePlace("refused"));
+  expect(onSelectArticle).toHaveBeenLastCalledWith("postgres-extensions", articlePlace("preload"));
   byHand.unmount();
 
   care.run = careRun({ action: "extension-load", extension: "pg_stat_statements", failed: "preload_refused" });
@@ -891,7 +892,7 @@ it("asks for nothing that is not there: no database yet, one, or a list that did
   listAnswer = () => Promise.reject(new TypeError("Failed to fetch"));
   await settle(2000);
   await settle();
-  expect(section("Last action")).toHaveTextContent(/^PostGIS is installed\.$/);
+  expect(section("Last action")).toHaveTextContent(/^PostGIS is installed\. The line above is from before\.$/);
   expect(screen.getByRole("alert")).toHaveTextContent("Redgres did not answer, so this list may be out of date.");
   // Without the rows the run has no row to stand in, and it is not lost either.
   press("Try again");
@@ -918,4 +919,111 @@ it("does not take the focus from somebody who has gone on", async () => {
   await settle();
   expect(button("Databases of pg_stat_statements")).toHaveAttribute("aria-expanded", "true");
   expect(elsewhere).toHaveFocus();
+});
+
+it("says that the list is from before, when an extension was turned on and the new list did not come", async () => {
+  await open();
+  press("Databases of pgvector");
+  press("Turn on pgvector in blog");
+  await agree("Turn on");
+  care.run = careRun({ action: "extension-on", extension: "vector", database: "blog" });
+  listAnswer = () => Promise.reject(new TypeError("Failed to fetch"));
+  await settle(2000);
+  await settle();
+  const databases = () => screen.getByRole("list", { name: "Databases of pgvector" });
+  expect(within(databases()).getAllByRole("listitem")[0]).toHaveTextContent("blogoffTurn on");
+  expect(section("Last action")).toHaveTextContent(/^pgvector is on in blog\. The list below is from before\.$/);
+  // With the list closed, the line of the row is what does not know of it.
+  press("Databases of pgvector");
+  expect(section("Last action")).toHaveTextContent(/^pgvector is on in blog\. The line above is from before\.$/);
+
+  // The new list came after all, and one that fails later is not from before.
+  press("Databases of pgvector");
+  listAnswer = null;
+  list = usedWith({ vector: installed(["blog", "shop"]) });
+  fireEvent(document, new Event("visibilitychange"));
+  await settle(500);
+  await settle();
+  expect(within(databases()).getAllByRole("listitem")[0]).toHaveTextContent("blogon, version 0.8.1Turn off");
+  expect(section("Last action")).toHaveTextContent(/^pgvector is on in blog\.$/);
+  listAnswer = () => Promise.reject(new TypeError("Failed to fetch"));
+  fireEvent(document, new Event("visibilitychange"));
+  await settle(500);
+  await settle();
+  expect(screen.getByRole("alert")).toHaveTextContent("Redgres did not answer, so this list may be out of date.");
+  expect(section("Last action")).toHaveTextContent(/^pgvector is on in blog\.$/);
+});
+
+it("lets a long name of a database wrap where a name may, everywhere it stands in a sentence", async () => {
+  const long = "customer_relationship_management_and_billing_of_the_year_2026";
+  const wraps = (part: Element | null) => {
+    const name = Array.from(part?.querySelectorAll(".identifier") ?? []).find((one) => one.textContent === long);
+    return name?.querySelectorAll("wbr").length;
+  };
+  list = extensionsAnswer({ vector: installed([long]) }, { databases: ["blog", long] });
+  await open();
+  press("Databases of pgvector");
+  // The name of the button, and that of the dialog, are the text alone.
+  press(`Turn off pgvector in ${long}`);
+  const dialog = screen.getByRole("dialog", { name: `Turn off pgvector in ${long}?` });
+  expect(wraps(within(dialog).getByRole("heading", { level: 2 }))).toBe(8);
+  expect(wraps(within(dialog).getByText(/^Takes out of the database/))).toBe(8);
+  await agree("Turn off");
+  expect(wraps(section("What the server does now").querySelector(".care-run-title"))).toBe(8);
+  care.run = careRun({ action: "extension-off", extension: "vector", database: long, failed: "in_use" });
+  await settle(2000);
+  await settle();
+  expect(wraps(screen.getByRole("alert"))).toBe(8);
+  expect(wraps(section("Last action").querySelector(".care-run-step"))).toBe(8);
+  await act(async () => press(`Turn off pgvector in ${long}`));
+  await agree("Turn off");
+  care.run = careRun({ action: "extension-off", extension: "vector", database: long });
+  list = extensionsAnswer({ vector: installed() }, { databases: ["blog", long] });
+  await settle(2000);
+  await settle();
+  expect(section("Last action")).toHaveTextContent(`pgvector is off in ${long}.`);
+  expect(wraps(section("Last action"))).toBe(8);
+});
+
+it("names everything that somebody added by hand, and says how to add another", async () => {
+  const others = ["age", "pg_cron", "pg_partman", "pgaudit", "plpython3u", "timescaledb"];
+  list = extensionsAnswer({}, { databases: [{ name: "blog", known: true, others }] });
+  const first = await open();
+  expect(section("Added by hand")).toHaveTextContent(
+    "blog has age, pg_cron, pg_partman, pgaudit, plpython3u and timescaledb. Redgres leaves them as they are.",
+  );
+  // One quiet line right below the last group.
+  const more = screen.getByText(/^Another extension\?/);
+  expect(more).toHaveTextContent(/^Another extension\? How to add it by hand$/);
+  expect(more.previousElementSibling).toBe(section("Tools for SQL"));
+  press("How to add it by hand");
+  expect(onSelectArticle).toHaveBeenLastCalledWith("postgres-extensions", articlePlace("byHand"));
+  first.unmount();
+
+  // Where that is said below the title, it is not said twice.
+  list = foreignExtensions;
+  await open();
+  expect(screen.queryByText(/^Another extension\?/)).toBeNull();
+});
+
+it("closes a long list of databases at its end too, and gives the focus back to where it was opened", async () => {
+  const databases = Array.from({ length: 11 }, (_, index) => `project_${index + 1}`);
+  list = extensionsAnswer({}, { databases: databases.slice(0, 10) });
+  const ten = await open();
+  press("Databases of pg_trgm");
+  expect(within(screen.getByRole("list", { name: "Databases of pg_trgm" })).getAllByRole("listitem")).toHaveLength(10);
+  expect(screen.queryByRole("button", { name: /^Close this list/ })).toBeNull();
+  ten.unmount();
+
+  list = extensionsAnswer({}, { databases });
+  await open();
+  press("Databases of pg_trgm");
+  const close = button("Close this list, databases of pg_trgm");
+  expect(close).toHaveTextContent(/^Close this list$/);
+  expect(screen.getByRole("list", { name: "Databases of pg_trgm" }).compareDocumentPosition(close)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  act(() => close.focus());
+  fireEvent.click(close);
+  expect(screen.queryByRole("list", { name: "Databases of pg_trgm" })).toBeNull();
+  expect(button("Databases of pg_trgm")).toHaveAttribute("aria-expanded", "false");
+  expect(button("Databases of pg_trgm")).toHaveFocus();
 });

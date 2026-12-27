@@ -213,7 +213,7 @@ It answers one question: is everything on this server reachable?
 ### List and open database
 
 - The list shows each manageable project database with its user, size and open connections. System, state and other protected databases do not appear.
-- An open database is one page, read from top to bottom: its URLs, its tables and the rows of the chosen table. **Settings and data removal** stands closed above the tables, so that a long table never pushes it out of reach.
+- An open database is one page, read from top to bottom: its URLs, its tables and the rows of the chosen table. **Settings, extensions and data removal** stands closed above the tables, so that a long table never pushes it out of reach.
 - Details, connection URLs and tables load separately, and each can fail alone.
 - Choosing another database, leaving the page, sign-out and session expiry clear the ticket, dialogs, rows, row search and row selection.
 - A cut-off list says so: 500 databases, 500 tables.
@@ -313,14 +313,17 @@ It answers what can be added to PostgreSQL, what is there already, and in which 
 - **What was started here is told in the row it was started in**, between its head and its databases. The page does not scroll, only what is below the panel makes room, and the focus goes back to the button that was pressed, or to the one that took its place.
   - An installation and a restart show the step, the time, and the output on demand. Turning on or off takes one line.
   - What worked leaves one quiet sentence, together with the changed line, until the next action. After an installation the list of databases opens by itself, because choosing them comes next.
-  - A failure says why, that nothing was changed when that is so, when it was, and what to do next. **Show the output** has what the server printed.
-  - In a long list of databases the panel stays below the top bar as long as there is something to read.
+  - A failure says why, that nothing was changed when that is so, when it was, and what to do next. **Show the output** has what the server printed. When the way on is in the documentation, the link leads to the passage about that reason.
+  - In a long list of databases the panel stays below the top bar as long as there is something to read. It never covers the button that has the focus. In a window below 600 px it is short, and the rest of its text scrolls.
+  - When it worked and the new list did not come, the sentence says that what is shown is from before.
+- With more than ten databases, **Close this list** stands at the lower edge of the window as long as the list is in view. It leads back to the row.
 - What was started elsewhere (in another tab, before a reload, on another page) stands at the top, as on Updates and clean-up. Nothing is told in both places.
 - A database that did not answer says so in its line, and the sentences above count only those that did. With more databases than the list holds, its last line says how many it shows.
 - When PostgreSQL does not answer, no row claims anything about it. When only a refresh failed, the last answer stays with a warning that it may be out of date.
 - Extensions that somebody added by hand stand at the end, below each other by database. The page shows them and never changes them.
+- After the list, **How to add it by hand** is for whoever did not find an extension there.
 - Where the helper is missing, the page has the command that adds it. A PostgreSQL that the installer did not set up gets the list without buttons.
-- An open database names its extensions under **Settings and data removal**, and leads here.
+- An open database names its extensions under **Settings, extensions and data removal**, and leads here.
 - Nothing moves when the first answer arrives.
 
 ## Redis keys

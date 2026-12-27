@@ -1,7 +1,8 @@
 import type { Extension, ExtensionGroup, ExtensionPackage, Extensions } from "../../api/extensions";
 import type { CareRun } from "../../api/server";
 import { displayText } from "../../text/displayText";
-import { countOf } from "../../text/formatCount";
+import { countOf, formatCount } from "../../text/formatCount";
+import type { Phrase } from "../backups/backupText";
 import { headingPlace } from "../docs/places";
 import { plainSize } from "../server/words";
 
@@ -57,7 +58,12 @@ export const listed: readonly ListedExtension[] = [
   },
   { name: "cube", group: "places", about: "Points and boxes with several dimensions, and the distance between them." },
 
-  { name: "citext", group: "types", about: "Text that ignores upper and lower case when it is compared. For e-mail addresses and user names." },
+  {
+    name: "citext",
+    group: "types",
+    // The sign after the hyphen has no width, and no line ends there.
+    about: "Text that ignores upper and lower case when it is compared. For user names and e-\u2060mail addresses.",
+  },
   { name: "hstore", group: "types", about: "Pairs of key and value in one column." },
   { name: "ltree", group: "types", about: "Paths in a tree, such as top.science.physics, with search for everything below a branch." },
   { name: "intarray", group: "types", about: "Fast search in arrays of whole numbers." },
@@ -99,10 +105,14 @@ export const listed: readonly ListedExtension[] = [
 /** The article that says how to do by hand what the page does not do. */
 export const extensionsArticle = "postgres-extensions";
 
-/** The headings of that article that the console leads to. */
+/** The headings of that article that the console leads to, word for word. */
 export const articleHeadings = {
-  /** Why something is refused, one case for each reason. */
-  refused: "When the page says no",
+  /** No package source has it. */
+  sources: "The package sources of this server do not offer it",
+  /** PostgreSQL could run what a project wrote with full rights. */
+  ownFunctions: "The database has functions or types of its own in the schema public",
+  /** Somebody else decides what PostgreSQL loads when it starts. */
+  preload: "shared_preload_libraries was set by hand on this server",
   /** A database with an older version than the one that is installed. */
   update: "After an update",
   /** The commands that do it without this page. */
@@ -125,6 +135,10 @@ export type RowState =
   | { kind: "on"; databases: string[]; unasked: number }
   /** In none that answered. `first` is how many the server asked, where there are more, and otherwise 0. */
   | { kind: "off"; unasked: number; first: number }
+  /** There is no project database in which it could be on. */
+  | { kind: "none" }
+  /** There are some, and PostgreSQL could be asked about none of them. */
+  | { kind: "unasked" }
   /** Not here, and the package sources have it. */
   | { kind: "install"; package: ExtensionPackage }
   /** Its package needs a newer PostgreSQL than the one that runs. */
@@ -160,9 +174,13 @@ export function rowState(extension: Extension, answer: Extensions): RowState {
     return answer.preload === "unknown" ? { kind: "silent" } : { kind: "load" };
   }
   const unasked = unaskedIn(answer);
-  return extension.databases.length > 0
-    ? { kind: "on", databases: extension.databases.map(({ name }) => name), unasked }
-    : { kind: "off", unasked, first: answer.databasesCut ? answer.databases.length : 0 };
+  if (extension.databases.length > 0) {
+    return { kind: "on", databases: extension.databases.map(({ name }) => name), unasked };
+  }
+  if (answer.databases.length === 0) {
+    return { kind: "none" };
+  }
+  return unasked === answer.databases.length ? { kind: "unasked" } : { kind: "off", unasked, first: answer.databasesCut ? answer.databases.length : 0 };
 }
 
 function unaskedIn({ databases }: Extensions): number {
@@ -174,12 +192,12 @@ export function unaskedSentence(unasked: number): string {
   return unasked > 0 ? `${countOf(unasked, "database")} could not be asked.` : "";
 }
 
-/** Where it is not on, and no more than PostgreSQL said. */
+/** Where it is off, and no more than PostgreSQL said. */
 export function offSentence(unasked: number, first: number): string {
   if (unasked > 0) {
-    return `Not on in a database that answered. ${unaskedSentence(unasked)}`;
+    return `Off in every database that answered. ${formatCount(unasked)} could not be asked.`;
   }
-  return first > 0 ? `Not on in the first ${countOf(first, "database")}.` : "Not on in a database.";
+  return first > 0 ? `Off in the first ${countOf(first, "database")}.` : "Off in every database.";
 }
 
 /** "1 package, 312 KB to download", as far as the package manager said it. */
@@ -204,44 +222,62 @@ export function installIntro({ count, bytes }: ExtensionPackage): string {
 }
 
 /** What the window says that turning one on does in this database. */
-export function turnOnIntro(extension: string, database: string): string {
-  const intro = `Adds its types and functions to the database ${database}. Nothing that is there changes.`;
+export function turnOnIntro(extension: string, database: string): Phrase {
   // PostgreSQL counts for the whole server, and shows a user the text of its own statements only.
-  return extension === "pg_stat_statements"
-    ? `${intro} Its user then also sees how often the statements of other databases ran and how long they took, but not what they say.`
-    : intro;
+  const others =
+    extension === "pg_stat_statements"
+      ? " Its user then also sees how often the statements of other databases ran and how long they took, but not what they say."
+      : "";
+  return ["Adds its types and functions to the database ", [database], `. Nothing that is there changes.${others}`];
+}
+
+/** What the window says that turning one off takes away, and what keeps it on. */
+export function turnOffIntro(extension: string, database: string): Phrase {
+  // The only one of the list with a table of its own. PostgreSQL removes it with every row that somebody added.
+  const what =
+    extension === "postgis"
+      ? "types, functions and its table spatial_ref_sys. Coordinate systems that somebody added to that table go with it."
+      : "types and functions.";
+  return [
+    "Takes out of the database ",
+    [database],
+    ` what it brought: ${what} While a column, an index, a view or a function still uses it, PostgreSQL refuses and nothing changes.`,
+  ];
 }
 
 /** How many of these are on, in one sentence. Only what PostgreSQL said counts. */
 export function countSentence(extensions: readonly Extension[], answer: Extensions): string {
   const on = extensions.filter((extension) => extension.databases.length > 0).length;
-  const many = `${on} ${on === 1 ? "is" : "are"} on in`;
-  if (unaskedIn(answer) > 0) {
-    return on === 0 ? "None is on in a database that answered." : `${many} the databases that answered.`;
+  const many = `${on === 0 ? "No extension" : countOf(on, "extension")} ${on < 2 ? "is" : "are"} on`;
+  const unasked = unaskedIn(answer);
+  if (unasked > 0) {
+    return unasked === answer.databases.length ? "No database could be asked which extensions are on." : `${many} in the databases that answered.`;
   }
   if (answer.databasesCut) {
-    return `${on === 0 ? "None is on in" : many} the first ${countOf(answer.databases.length, "database")}.`;
+    return `${many} in the first ${countOf(answer.databases.length, "database")}.`;
   }
-  return on === 0 ? "None is on in a database yet." : `${many} your databases.`;
+  return on === 0 ? `${many} yet.` : `${many} in your databases.`;
 }
 
 /**
  * How something ended that was started in the row of its extension, and what comes next there. `choices` is how many
- * databases stand below it.
+ * databases there are to choose from. `before` names what the row still shows from before it, when the new list did
+ * not come: the line above, or the list of databases below.
  */
-export function rowResult({ action, extension, database }: Pick<CareRun, "action" | "extension" | "database">, choices: number): string {
+export function rowResult(
+  { action, extension, database }: Pick<CareRun, "action" | "extension" | "database">,
+  choices: number,
+  before: "" | "line above" | "list below" = "",
+): Phrase {
   const name = extensionName(extension ?? "");
-  // A list of one leaves nothing to choose.
-  const next = choices === 0 ? "" : choices === 1 ? " It can be turned on now." : " Choose the databases.";
-  const where = ` in ${displayText(database ?? "")}.`;
+  // A list of one leaves nothing to choose, and an old one has nothing to choose from.
+  const next = before ? ` The ${before} is from before.` : choices === 0 ? "" : choices === 1 ? " It can be turned on now." : " Choose the databases.";
   switch (action) {
     case "extension-install":
       return `${name} is installed.${next}`;
     case "extension-load":
       return `PostgreSQL was restarted and has loaded ${name}.${next}`;
-    case "extension-off":
-      return `${name} is off${where}`;
     default:
-      return `${name} is on${where}`;
+      return [`${name} is ${action === "extension-off" ? "off" : "on"} in `, [database ?? ""], before ? `.${next}` : "."];
   }
 }

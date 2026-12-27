@@ -7,7 +7,7 @@ import { failedLook, isBusy, lookFailure, memoryWait, partOrder, parts, runFailu
 import { PartRow } from "./CleanUp";
 import MissingHelper from "./MissingHelper";
 import { noAnswer, type ServerCare } from "./useCare";
-import { plainSize, sinceThen } from "./words";
+import { plainSize, plainText, sinceThen } from "./words";
 
 type Unused = CareState["clean"][number];
 
@@ -181,7 +181,7 @@ function whyNothing(
     return say(
       run.action === "check"
         ? "Looking at the server. This can take a minute."
-        : `The server is at work already: ${lower(runTitle(run))}. Wait until that is done.`,
+        : `The server is at work already: ${lower(plainText(runTitle(run)))}. Wait until that is done.`,
     );
   }
   if (lookFailed === "not_supported") {
@@ -193,7 +193,7 @@ function whyNothing(
   const failed = run?.action === "check" && run.failed && news && !lookFailed ? runFailure(run) : null;
   if (failed) {
     return say(
-      failed.text,
+      plainText(failed.text),
       failed.next === "helper" ? "" : "Look again",
       failed.next === "helper" ? <CopyCommand text={startHelper} label="Copy the command that starts the helper" /> : null,
     );

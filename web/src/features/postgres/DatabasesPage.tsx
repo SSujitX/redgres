@@ -1422,13 +1422,17 @@ export default function DatabasesPage({
             <details className="open-more">
               <summary>
                 <Icon name="chevron-right" size={16} />
-                Settings and data removal
+                Settings, extensions and data removal
               </summary>
               {details ? (
                 <div>
                   <section aria-label="Settings">
                     <h3>Settings</h3>
                     <DetailsFacts details={details} />
+                  </section>
+                  <section aria-label="Extensions">
+                    <h3>Extensions</h3>
+                    <DatabaseExtensions key={selected} db={selected} onNavigate={onNavigate} />
                   </section>
                   <section aria-label="Remove data">
                     <h3>Remove data</h3>
@@ -1482,10 +1486,6 @@ export default function DatabasesPage({
                         ) : null}
                       </div>
                     ) : null}
-                  </section>
-                  <section aria-label="Extensions">
-                    <h3>Extensions</h3>
-                    <DatabaseExtensions key={selected} db={selected} onNavigate={onNavigate} />
                   </section>
                 </div>
               ) : null}

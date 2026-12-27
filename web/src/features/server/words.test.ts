@@ -1,12 +1,18 @@
 import { expect, it } from "vitest";
 import type { Stats } from "../../api/server";
 import type { Point } from "./series";
-import { clock, duration, fineShare, listOf, plainSize, problemsOf, rate, roundRate, serviceName, share, size, sizeOf, someOf, stopwatch } from "./words";
+import { clock, duration, fineShare, listOf, plainSize, plainText, problemsOf, rate, roundRate, serviceName, share, size, sizeOf, someOf, stopwatch } from "./words";
 
 const KIB = 1024;
 const MIB = 1024 ** 2;
 const GIB = 1024 ** 3;
 const plain = (text: string) => text.replaceAll("\u00a0", " ");
+
+it("reads a sentence with names in it as text, without what could hide in a name", () => {
+  expect(plainText("Cleaning up")).toBe("Cleaning up");
+  expect(plainText(["Turn on pgvector in ", ["sh\u202eop"], "?"])).toBe("Turn on pgvector in sh\ufffdop?");
+  expect(plainText([["blog", "shop", "wiki"], " are here."])).toBe("blog, shop and wiki are here.");
+});
 
 it("writes sizes so that they stay with their unit and hold no useless digit", () => {
   expect(size(3.1 * GIB)).toBe("3.1\u00a0GB");

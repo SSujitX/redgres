@@ -400,6 +400,11 @@ main {
   --tall-phone: 679;
 }
 
+.row .shot-extensions {
+  --tall: 683;
+  --tall-phone: 680;
+}
+
 .row .shot-keys {
   --tall: 806;
   --tall-phone: 680;

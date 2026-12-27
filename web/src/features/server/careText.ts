@@ -1,7 +1,7 @@
 import type { CareAction, CarePackage, CarePart, CareRun, CareService, CareState, ExtensionAction } from "../../api/server";
 import type { ProgressBarProps } from "../../components/ProgressBar";
-import { displayText } from "../../text/displayText";
 import { countOf } from "../../text/formatCount";
+import type { Phrase } from "../backups/backupText";
 import { extensionName } from "../postgres/extensionText";
 import { listOf, plainSize, serviceName } from "./words";
 
@@ -176,9 +176,9 @@ export function isExtensionAction(action: CareAction): action is ExtensionAction
   return extensionActions.includes(action);
 }
 
-/** The extension of a run by the name people know, and the database as the server wrote it. */
-function about(run: CareRun): { extension: string; database: string } {
-  return { extension: extensionName(run.extension ?? "") || "an extension", database: displayText(run.database ?? "") };
+/** The extension of a run by the name people know. */
+function extensionOf(run: CareRun): string {
+  return extensionName(run.extension ?? "") || "an extension";
 }
 
 /** The same where a sentence begins with it. */
@@ -187,13 +187,13 @@ function subject(run: CareRun): string {
 }
 
 /** " in shop", or nothing when the run does not name a database. */
-function inDatabase(database: string): string {
-  return database ? ` in ${database}` : "";
+function inDatabase({ database }: CareRun): Exclude<Phrase, string> {
+  return database ? [" in ", [database]] : [];
 }
 
-export function runTitle(run: CareRun): string {
-  const { extension, database } = about(run);
-  const titles: Record<CareAction, string> = {
+export function runTitle(run: CareRun): Phrase {
+  const extension = extensionOf(run);
+  const titles: Record<CareAction, Phrase> = {
     check: "Looking for updates",
     update: "Installing updates",
     clean: "Cleaning up",
@@ -201,8 +201,8 @@ export function runTitle(run: CareRun): string {
     reboot: "Restarting the server",
     upgrade: `Upgrading Redgres${run.version ? ` to ${run.version}` : ""}`,
     "extension-install": `Installing ${extension}`,
-    "extension-on": `Turning on ${extension}${inDatabase(database)}`,
-    "extension-off": `Turning off ${extension}${inDatabase(database)}`,
+    "extension-on": [`Turning on ${extension}`, ...inDatabase(run)],
+    "extension-off": [`Turning off ${extension}`, ...inDatabase(run)],
     "extension-load": `Restarting PostgreSQL to load ${extension}`,
   };
   return titles[run.action] ?? "Working";
@@ -273,7 +273,7 @@ export function runShare(run: CareRun): ProgressBarProps | undefined {
   };
 }
 
-export function runResult(run: CareRun, rebootNeeded: boolean, place: RunPlace = "updates"): string {
+export function runResult(run: CareRun, rebootNeeded: boolean, place: RunPlace = "updates"): Phrase {
   switch (run.action) {
     case "update":
       return `${run.updated ? `${countOf(run.updated, "update")} installed.` : "There was nothing left to install."}${
@@ -293,11 +293,11 @@ export function runResult(run: CareRun, rebootNeeded: boolean, place: RunPlace =
     case "extension-install":
       return `${subject(run)} is installed. Choose Databases in its row${place === "extensions" ? "" : " on the page Extensions"} to turn it on.`;
     case "extension-on":
-      return `${subject(run)} is on${inDatabase(about(run).database)}.`;
+      return [`${subject(run)} is on`, ...inDatabase(run), "."];
     case "extension-off":
-      return `${subject(run)} is off${inDatabase(about(run).database)}.`;
+      return [`${subject(run)} is off`, ...inDatabase(run), "."];
     case "extension-load":
-      return `PostgreSQL was restarted and has loaded ${about(run).extension}. It can be turned on in a database now.`;
+      return `PostgreSQL was restarted and has loaded ${extensionOf(run)}. It can be turned on in a database now.`;
     default:
       return "The server was looked at.";
   }
@@ -340,8 +340,10 @@ function inPart({ action, removed, freed, freed_memory, updated }: CareRun): boo
   return (action === "clean" && Boolean(removed || freed || freed_memory)) || (action === "update" && Boolean(updated));
 }
 
-export function runFailureTitle(run: CareRun): string {
-  return `${runTitle(run)} ${inPart(run) ? "worked only in part" : "did not work"}`;
+export function runFailureTitle(run: CareRun): Phrase {
+  const title = runTitle(run);
+  const end = inPart(run) ? " worked only in part" : " did not work";
+  return typeof title === "string" ? `${title}${end}` : [...title, end];
 }
 
 /** The server cannot tell these apart, but its programs print which source it was. */
@@ -349,7 +351,7 @@ const noSource = (redis = false) =>
   `The package servers${redis ? " or Docker Hub" : ""} did not answer, or a package source of this server is broken`;
 
 /** What went wrong, what that means for the server, and what to do. */
-export function runFailure(run: CareRun, place: RunPlace = "updates"): { text: string; next: NextStep } {
+export function runFailure(run: CareRun, place: RunPlace = "updates"): { text: Phrase; next: NextStep } {
   const { action, failed, service, freed, freed_memory, updated } = run;
   const got = freedAnyway(run);
   const freedToo = got ? ` ${got}.` : "";
@@ -367,8 +369,8 @@ export function runFailure(run: CareRun, place: RunPlace = "updates"): { text: s
     "extension-off": "changed",
     "extension-load": "changed",
   }[action];
-  const { extension, database } = about(run);
-  const where = database ? `the database ${database}` : "the database";
+  const extension = extensionOf(run);
+  const ofDatabase: Exclude<Phrase, string> = run.database ? [" database ", [run.database]] : [" database"];
   const so = `${inPart(run) ? "not everything" : "nothing"} was ${what}`;
   const others = updated ? `${countOf(updated, "update")} ${updated === 1 ? "is" : "are"} installed, but ` : "";
   switch (failed) {
@@ -473,21 +475,34 @@ export function runFailure(run: CareRun, place: RunPlace = "updates"): { text: s
       };
     case "in_use":
       return {
-        text: `Something in ${where} still uses ${extension}, so nothing was changed. The output names what it is. See to that first, then turn it off again.`,
+        // What uses it can hold data of the project: a column of its type, or a table that somebody put into the extension.
+        text: [
+          "Something in the",
+          ...ofDatabase,
+          ` still uses ${extension}, so nothing was changed. The output names what it is. If you need what is in it, leave ${extension} on. If not, change or remove it first, then turn ${extension} off again.`,
+        ],
         next: "output",
       };
     case "own_functions":
       return {
-        text: `${sentenceStart(where)} has functions or types of its own in the schema public, and PostgreSQL could run them with full rights while it adds ${extension}. So nothing was changed. The documentation says how to add it by hand.`,
+        text: [
+          "The",
+          ...ofDatabase,
+          ` has functions or types of its own in the schema public, and PostgreSQL could run them with full rights while it adds ${extension}. So nothing was changed. The documentation says how to add it by hand.`,
+        ],
         next: "by-hand",
       };
     case "database_busy":
       return {
-        text: `Something else was still at work in ${where}, for example a long query or a migration, so nothing was changed. Try again when it is done.`,
+        text: [
+          "Something else was still at work in the",
+          ...ofDatabase,
+          ", for example a long query or a migration, so nothing was changed. Try again when it is done.",
+        ],
         next: null,
       };
     case "database_refused":
-      return { text: `PostgreSQL refused it, so nothing was changed in ${where}. The output says why.`, next: "output" };
+      return { text: ["PostgreSQL refused it, so nothing was changed in the", ...ofDatabase, ". The output says why."], next: "output" };
     case "postgres_down":
       return { text: "PostgreSQL does not answer, so nothing was changed. Its log says why.", next: "logs" };
     case "preload_elsewhere":
@@ -517,10 +532,6 @@ export function runFailure(run: CareRun, place: RunPlace = "updates"): { text: s
         next: again ?? "output",
       };
   }
-}
-
-function sentenceStart(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 /** The last action is the look that failed, so there is an output that says why. */

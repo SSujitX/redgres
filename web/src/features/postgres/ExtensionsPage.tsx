@@ -38,10 +38,13 @@ export function ExtensionsPage({ csrf, onServicesChanged, onNavigate, onOpenUpda
   const { answer, problem, read, retry } = useExtensions();
   /** The run that ended last, until the list that belongs to it is here. */
   const [unread, setUnread] = useState("");
+  /** The list that was here when that run ended. As long as it is shown, it does not know of it. */
+  const [before, setBefore] = useState<Extensions | null>(null);
   const { care, error, silentSince, news, look, accept } = useCare((ended) => {
     onServicesChanged?.();
     // What is installed, loaded or on can be different now.
     setUnread(ended.id);
+    setBefore(answer);
     read(false, () => setUnread(""));
   });
   const [question, setQuestion] = useState<CareQuestion | null>(null);
@@ -119,7 +122,7 @@ export function ExtensionsPage({ csrf, onServicesChanged, onNavigate, onOpenUpda
               ) : answer.reason === "not_managed" ? (
                 <>
                   This PostgreSQL was not set up by the Redgres installer, so extensions are added by hand.{" "}
-                  <button type="button" className="doc-link" onClick={() => onSelectArticle(extensionsArticle, articlePlace("refused"))}>
+                  <button type="button" className="doc-link" onClick={() => onSelectArticle(extensionsArticle, articlePlace("byHand"))}>
                     How to do that
                   </button>
                 </>
@@ -129,7 +132,7 @@ export function ExtensionsPage({ csrf, onServicesChanged, onNavigate, onOpenUpda
                   {answer.reason === "job_missing" ? (
                     "To change that, this page needs a small helper on the server."
                   ) : !answer.available ? null : answer.lookedAt === null ? (
-                    "Nobody has looked for packages yet."
+                    "Choose Look now to see what can be installed."
                   ) : (
                     <span title={`${formatMinute(answer.lookedAt)} UTC`}>Looked for packages {sinceThen(answer.lookedAt)}.</span>
                   )}
@@ -216,6 +219,7 @@ export function ExtensionsPage({ csrf, onServicesChanged, onNavigate, onOpenUpda
                       waits={busy || care === null}
                       run={inRow?.extension === entry.name ? inRow : null}
                       silentSince={silentSince}
+                      outdated={answer !== null && answer === before}
                       onAsk={ask}
                       onNavigate={onNavigate}
                       onOpenUpdates={onOpenUpdates}
@@ -225,6 +229,15 @@ export function ExtensionsPage({ csrf, onServicesChanged, onNavigate, onOpenUpda
               </ul>
             </section>
           ))}
+          {/* Where everything is added by hand, the line below the title leads there already. */}
+          {answer && answer.reason !== "not_managed" ? (
+            <p className="ext-more">
+              Another extension?{" "}
+              <button type="button" className="doc-link" onClick={() => onSelectArticle(extensionsArticle, articlePlace("byHand"))}>
+                How to add it by hand
+              </button>
+            </p>
+          ) : null}
         </>
       )}
       {answer ? <AddedByHand answer={answer} /> : null}
@@ -285,7 +298,7 @@ function AddedByHand({ answer }: { answer: Extensions }) {
       </div>
       {databases.map((database) => (
         <p key={database.name}>
-          <IsolatedText value={database.name} identifier /> has <Names values={database.others} />. Redgres leaves{" "}
+          <IsolatedText value={database.name} identifier /> has <Names values={database.others} all />. Redgres leaves{" "}
           {database.others.length === 1 ? "it as it is" : "them as they are"}.
         </p>
       ))}

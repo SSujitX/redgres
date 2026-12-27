@@ -16,7 +16,8 @@ import { ownsKeys, useFocusTrap } from "../hooks/useFocusTrap";
 import { useUnsavedGuard } from "./leaveGuard";
 
 type DialogProps = {
-  title: string;
+  /** Its text is the name of the dialog. */
+  title: ReactNode;
   intro?: ReactNode;
   children?: ReactNode;
   /** Without one the dialog only shows something. */

@@ -4,6 +4,7 @@ import CopyCommand from "../../components/CopyCommand";
 import Icon from "../../components/icons";
 import type { SectionId } from "../../nav";
 import { formatMinute } from "../../text/auditText";
+import { Said } from "../backups/BackupParts";
 import { headingPlace } from "../docs/places";
 import { articlePlace, extensionsArticle } from "../postgres/extensionText";
 import {
@@ -62,7 +63,9 @@ export default function RunPanel({
         {news ? null : <h2>Last action</h2>}
         <p className="care-run-title" role={news ? "status" : undefined}>
           {news ? <Icon name="ok" size={18} /> : null}
-          {runResult(run, rebootNeeded, place)}
+          <span>
+            <Said text={runResult(run, rebootNeeded, place)} />
+          </span>
         </p>
         {news && runNote(run) ? <p className="care-run-step">{runNote(run)}</p> : null}
         <p className="care-run-step">{when}</p>
@@ -76,10 +79,12 @@ export default function RunPanel({
       {news ? null : <h2>Last action</h2>}
       <p className="care-run-title" role={news ? "alert" : undefined}>
         {news ? <Icon name="error" size={18} /> : null}
-        {runFailureTitle(run)}
+        <span>
+          <Said text={runFailureTitle(run)} />
+        </span>
       </p>
       <p className="care-run-step">
-        {text}
+        <Said text={text} />
         {next === "logs" ? (
           <>
             {" "}
@@ -114,7 +119,7 @@ export default function RunPanel({
             <button
               type="button"
               className="link-button"
-              onClick={() => onSelectArticle(extensionsArticle, articlePlace("refused"))}
+              onClick={() => onSelectArticle(extensionsArticle, articlePlace(run.failed === "own_functions" ? "ownFunctions" : "preload"))}
             >
               How to do it by hand
             </button>
@@ -149,7 +154,7 @@ export function RunningRun({ run, silentSince, short = false }: RunningRunProps)
   return (
     <RunningPanel
       short={short}
-      title={runTitle(run)}
+      title={<Said text={runTitle(run)} />}
       step={runStep(run)}
       startedAt={run.started_at}
       share={runShare(run)}

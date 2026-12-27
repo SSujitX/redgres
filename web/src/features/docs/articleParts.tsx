@@ -125,7 +125,9 @@ export function Term({ name, children }: { name: ReactNode; children: ReactNode 
 export function Case({ see, children }: { see: string; children: ReactNode }) {
   return (
     <section className="doc-case">
-      <h3>{see}</h3>
+      <h3 id={headingPlace(see)} tabIndex={-1}>
+        {see}
+      </h3>
       {children}
     </section>
   );

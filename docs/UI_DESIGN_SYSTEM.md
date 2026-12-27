@@ -234,7 +234,8 @@ One title, at most one sentence that helps the owner, at most one primary action
 - Labels above fields, hints below, 6px and 10px apart. An example belongs in the hint, not in a placeholder. A rule that can be checked in the page is said before sending. In a `NameField` it stands below the field from the start and turns into the problem, so nothing moves. Dialog actions: confirm on the right, Cancel left of it; on phones both share the width.
 - Command allow-lists use `.command-checklist`: labeled checkboxes in columns.
 - A button that is disabled or waiting does not answer the pointer.
-- While a request runs the button keeps its place and width, and focus stays where it was: use `aria-disabled`/`readOnly`, or restore focus when the request ends.
+- While a request runs the button keeps its place and width, and focus stays where it was: use `aria-disabled`/`readOnly`, or restore focus when the request ends. A waiting button that has the focus fades its words, its edge and its ground, and not its ring.
+- Buttons below each other have one width, at least 8 px more than the longest of them needs: letters are not equally wide on every computer.
 
 ### High contrast
 

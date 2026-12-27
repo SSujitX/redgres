@@ -818,11 +818,12 @@
   margin-bottom: var(--space-7);
 }
 
-/* One extension. Its button has a column of its own, as wide as the longest of them, so that the words keep their
-   place and their lines when it comes. */
+/* One extension. Its button has a column of its own, wider than the longest of them, so that the words keep their
+   place and their lines when it comes. Letters are not equally wide on every computer: this and the widths below leave
+   a button at least 8px more than its words need here. */
 .ext-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(10.5rem, auto);
+  grid-template-columns: minmax(0, 1fr) minmax(11.5rem, auto);
   align-items: center;
   column-gap: var(--space-5);
   padding: 14px 0;
@@ -840,7 +841,9 @@
 .ext-row > .ext-act {
   grid-area: 1 / 2 / span 3;
   justify-self: end;
-  min-width: 7.5rem;
+  min-width: 8.5rem;
+  /* With the focus it stands below the top bar, and its name with it. */
+  scroll-margin-top: calc(var(--topbar-height) + var(--space-5));
 }
 
 /* The name in SQL, where people call it something else. */
@@ -859,9 +862,10 @@
   color: var(--ink-soft);
 }
 
+/* Its letters are smaller, so that this is about the measure of the line above. */
 .ext-state {
   grid-area: 3 / 1;
-  max-width: 76ch;
+  max-width: 96ch;
   min-height: 1lh;
   margin-top: 2px;
   color: var(--muted);
@@ -935,18 +939,13 @@
   max-height: min(320px, 30vh);
 }
 
-/* The keyboard never goes to a button that is hidden behind it: this is how high the panel can be. */
+/* The keyboard never goes to a button that is hidden behind the bar, or behind the panel. ExtensionRun measures that. */
+.ext-databases button {
+  scroll-margin-top: calc(var(--topbar-height) + var(--space-3));
+}
+
 .ext-told-stays + .ext-databases button {
-  --told: 5rem;
-  scroll-margin-top: calc(var(--topbar-height) + var(--told));
-}
-
-.ext-told-stays:has(> .care-run-failed) + .ext-databases button {
-  --told: 14rem;
-}
-
-.ext-told-stays:has(.care-output > pre) + .ext-databases button {
-  --told: calc(14rem + 30vh);
+  scroll-margin-top: calc(var(--topbar-height) + var(--told, 5rem) + var(--space-5));
 }
 
 /* It worked, so nothing has to be read. The line of the database says the same. */
@@ -972,7 +971,7 @@
 .ext-databases > li {
   display: grid;
   /* How it stands begins on one line in every row, near the name it belongs to. */
-  grid-template-columns: minmax(0, 18rem) minmax(0, 1fr) minmax(5.75rem, auto);
+  grid-template-columns: minmax(0, 18rem) minmax(0, 1fr) minmax(6.5rem, auto);
   /* The name, the state and the words of the button stand on one line, also where a name takes two. */
   align-content: center;
   align-items: baseline;
@@ -999,6 +998,16 @@
   font-size: var(--text-sm);
 }
 
+/* The way to close a long list stays at the lower edge of the window as long as the list is in view, as wide as it. */
+.ext-below > .ext-fold {
+  margin: 0 0 0 var(--space-5);
+}
+
+/* The keyboard does not go behind it either. */
+.ext-databases:has(+ .ext-fold) button {
+  scroll-margin-bottom: 3.75rem;
+}
+
 .ext-none {
   display: flex;
   flex-wrap: wrap;
@@ -1008,6 +1017,13 @@
   padding-top: var(--space-3);
   border-top: 1px solid var(--line);
   color: var(--ink-soft);
+}
+
+/* After the list, for whoever did not find it there. */
+.ext-more {
+  margin-top: var(--space-5);
+  color: var(--muted);
+  font-size: var(--text-sm);
 }
 
 /* What somebody added by hand: words only, because nothing can be done with it here. */
@@ -1062,7 +1078,7 @@
     margin-top: 0;
   }
 
-  :is(.ext-databases, .ext-none) {
+  :is(.ext-databases, .ext-none, .ext-below > .ext-fold) {
     margin-left: var(--space-4);
   }
 }
@@ -1082,13 +1098,9 @@
     padding: var(--space-2) 0 10px;
   }
 
-  .ext-told-stays:has(> .care-run-failed) + .ext-databases button {
-    --told: 24rem;
-  }
-
   /* The name above how it stands, the button beside both. */
   .ext-databases > li {
-    grid-template-columns: minmax(0, 1fr) minmax(5.75rem, auto);
+    grid-template-columns: minmax(0, 1fr) minmax(6.5rem, auto);
   }
 
   .ext-databases > li > .identifier {
@@ -1105,10 +1117,19 @@
   }
 }
 
-/* In a low window a long reason would cover the list, so it goes by with the page. */
+/* In a low window a whole reason would cover the list. So it is short beside one, and the rest of it scrolls. */
 @media (max-height: 599px) {
-  .ext-told-stays:has(> .care-run-failed) {
-    position: relative;
-    top: auto;
+  .ext-told-stays:has(+ .ext-databases) > .care-run-failed {
+    max-height: 5.5rem;
+    overflow: auto;
+  }
+
+  /* Whoever reads the output gets more of it, and scrolls one thing. */
+  .ext-told-stays:has(+ .ext-databases) > .care-run-failed:has(.care-output > pre) {
+    max-height: 45vh;
+  }
+
+  .ext-told-stays:has(+ .ext-databases) > .care-run-failed .care-output > pre {
+    max-height: none;
   }
 }

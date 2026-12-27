@@ -243,10 +243,10 @@ describe("the extensions of the open database", () => {
     render(<DatabasesPage csrf="c" onNavigate={onNavigate} />);
     fireEvent.click(await screen.findByRole("button", { name: /^shop/ }));
     const details = await screen.findByRole("region", { name: "Database details" });
-    const part = (await within(details).findByText("Settings and data removal")).closest("details")!;
+    const part = (await within(details).findByText("Settings, extensions and data removal")).closest("details")!;
     const extensions = within(part).getByRole("region", { name: "Extensions" });
-    // The third of the three, after what removes data.
-    expect(Array.from(part.querySelectorAll("section"), (section) => section.getAttribute("aria-label"))).toEqual(["Settings", "Remove data", "Extensions"]);
+    // What removes data comes last.
+    expect(Array.from(part.querySelectorAll("section"), (section) => section.getAttribute("aria-label"))).toEqual(["Settings", "Extensions", "Remove data"]);
     expect(asked).toEqual([]);
     expect(within(extensions).queryByRole("status")).toBeNull();
 
