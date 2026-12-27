@@ -438,10 +438,22 @@ func TestDomainHealthForgetsALookThatAChangeOvertook(t *testing.T) {
 	done := make(chan healthView, 1)
 	go func() { done <- getHealth(t, handler, cookie) }()
 	<-began
+	dep, err := (domainStore{srv.db}).Get(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep.DisconnectPending = true
+	if err := (domainStore{srv.db}).Save(t.Context(), dep); err != nil {
+		t.Fatal(err)
+	}
 	srv.domainWatch.forget()
 	close(goOn)
-	if got := <-done; got.Token.State != tokenWorks {
+	got := <-done
+	if got.Token.State != tokenWorks {
 		t.Fatalf("token = %+v", got.Token)
+	}
+	if got.Certificate != nil || got.Door != nil {
+		t.Fatalf("the new look is about the domain of before: %+v", got)
 	}
 }
 

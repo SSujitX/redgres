@@ -186,22 +186,30 @@ func (s *Server) handleDomainHealth(w http.ResponseWriter, r *http.Request) {
 // waits for it: the next one gets the same, also when the first one went away.
 func (s *Server) lookAtDomain(ctx context.Context) (domainLook, error) {
 	d := &s.domainWatch
-	dep, err := (domainStore{s.db}).Get(ctx)
-	if errors.Is(err, errNoDeployment) {
-		d.gone()
-	}
-	if err != nil {
-		return domainLook{}, err
-	}
 	for {
 		d.mu.Lock()
+		round := d.round
+		d.mu.Unlock()
+		// Read in every round: a look that was dropped belongs to the domain of before.
+		dep, err := (domainStore{s.db}).Get(ctx)
+		if errors.Is(err, errNoDeployment) {
+			d.gone()
+		}
+		if err != nil {
+			return domainLook{}, err
+		}
+		d.mu.Lock()
+		if round != d.round {
+			d.mu.Unlock()
+			continue
+		}
 		if d.good && time.Since(d.last.CheckedAt) < domainLookFresh {
 			defer d.mu.Unlock()
 			return d.last, nil
 		}
 		if d.busy == nil {
 			d.busy = make(chan struct{})
-			go s.runDomainLook(dep, d.round, d.busy)
+			go s.runDomainLook(dep, round, d.busy)
 		}
 		busy := d.busy
 		d.mu.Unlock()
