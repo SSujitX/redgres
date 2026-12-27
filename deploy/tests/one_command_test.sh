@@ -46,6 +46,8 @@ cat >"${work}/bin/curl" <<'FAKE'
 url="${!#}" out='' headers='' format=''
 echo "curl ${url}" >>"${R}/calls"
 [[ " $* " == *" --proto =https "* && "${url}" == https://* ]] || { echo "not only https: $*" >>"${R}/wrong"; exit 1; }
+# GitHub refuses a connection now and then, and curl takes that for final by itself.
+[[ " $* " == *" --retry-connrefused "* ]] || { echo "a refused connection is not tried again: $*" >>"${R}/wrong"; exit 1; }
 while (($# > 0)); do
   case "$1" in -o) out="$2" ;; -D) headers="$2" ;; -w) format="$2" ;; esac
   shift

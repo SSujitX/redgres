@@ -1676,7 +1676,8 @@ printf '\n%s\n\n' "$(redgres_look_line '' '' 'Redgres upgrade' "${SYSTEM}")"
 TITLED=1
 
 redgres_spin 'Asking GitHub'
-JSON="$(curl -fsSL -H 'Accept: application/vnd.github+json' "${API}/releases/latest")" || { redgres_stop_if_asked; die "GitHub did not name the latest release. It may be limiting requests from this address: wait an hour and try again"; }
+JSON="$(curl -fsSL --retry 2 --retry-connrefused --retry-max-time 30 --connect-timeout 20 --max-time 60 \
+  -H 'Accept: application/vnd.github+json' "${API}/releases/latest")" || { redgres_stop_if_asked; die "GitHub did not name the latest release. It may be limiting requests from this address: wait an hour and try again"; }
 redgres_spin_end
 TAG="$(printf '%s' "${JSON}" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)"
 VERSION="${TAG#v}"
@@ -1728,8 +1729,8 @@ redgres_assert_github_download_url "${SUMS_URL}" "SHA256SUMS" "${TAG}" || die "t
 WORKDIR="$(redgres_new_release_workdir)"
 cd "${WORKDIR}"
 redgres_spin 'Downloading'
-curl -fsSL --retry 3 --connect-timeout 20 --speed-limit 1 --speed-time 60 -o "${ASSET}" "${TARBALL_URL}" &&
-  curl -fsSL --retry 3 --connect-timeout 20 -o SHA256SUMS "${SUMS_URL}" || { redgres_stop_if_asked; die "the release could not be downloaded. Nothing was changed"; }
+curl -fsSL --retry 3 --retry-connrefused --connect-timeout 20 --speed-limit 1 --speed-time 60 -o "${ASSET}" "${TARBALL_URL}" &&
+  curl -fsSL --retry 3 --retry-connrefused --connect-timeout 20 -o SHA256SUMS "${SUMS_URL}" || { redgres_stop_if_asked; die "the release could not be downloaded. Nothing was changed"; }
 redgres_spin_end
 redgres_stop_if_asked
 expected="$(awk -v f="${ASSET}" '$2==f {print $1}' SHA256SUMS)"

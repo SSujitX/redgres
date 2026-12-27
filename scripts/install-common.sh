@@ -377,7 +377,7 @@ redgres_new_workdir() {
   redgres_traps
 }
 
-CURL=(curl -fsSL --proto '=https' --retry 3 --retry-max-time 120 --connect-timeout 20 --speed-limit 1 --speed-time 60)
+CURL=(curl -fsSL --proto '=https' --retry 3 --retry-connrefused --retry-max-time 120 --connect-timeout 20 --speed-limit 1 --speed-time 60)
 
 # ARGS: URL FILE. The headers stay in FILE.headers: they hold the size and the answer.
 redgres_get() {
@@ -400,7 +400,7 @@ redgres_megabytes() {
 redgres_ask_github() {
   local status rc=0
   redgres_waiting 'Asking GitHub'
-  ANSWER="$(curl -fsSL --proto '=https' --retry 2 --retry-max-time 30 --connect-timeout 20 --max-time 60 \
+  ANSWER="$(curl -fsSL --proto '=https' --retry 2 --retry-connrefused --retry-max-time 30 --connect-timeout 20 --max-time 60 \
     -H 'Accept: application/vnd.github+json' -w '\n%{http_code}' "$1" 2>/dev/null)" || rc="$?"
   redgres_waited
   status="${ANSWER##*$'\n'}"

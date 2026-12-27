@@ -6,6 +6,13 @@ What is not released yet stands under "Unreleased": one to three sentences about
 
 ## Unreleased
 
+The upgrade no longer keeps the console away while it downloads.
+
+### Fixed
+
+- An upgrade downloads new versions of pgAdmin and Redis Insight before it stops the console. Until now the console was away for the whole download, on a slow line for many minutes. PostgreSQL and Redis always ran on.
+- When GitHub refuses a connection, the installation and the upgrade try it again. Until now one refusal ended them, with nothing changed.
+
 ## 1.5.0 (2026-12-27)
 
 New servers get PostgreSQL 19 and Redis 8.12, unless you choose older ones, and a server that you have keeps the versions it runs. A new page, **Extensions**, installs extensions of PostgreSQL such as pgvector and PostGIS and turns them on for each database. The Redis of a server that you have has security holes that a patch closes: upgrade Redgres first, then install the update of Redis in the console (see below).
