@@ -33,6 +33,13 @@ func main() {
 		}
 		return
 	}
+	if len(args) > 0 && args[0] == "two-step" {
+		if err := runTwoStep(args[1:]); err != nil {
+			os.Stderr.WriteString(err.Error() + "\n")
+			os.Exit(1)
+		}
+		return
+	}
 	if len(args) > 0 && args[0] == "setup-link" {
 		if err := setupLink(args[1:]); err != nil {
 			os.Stderr.WriteString(err.Error() + "\n")
@@ -84,7 +91,7 @@ func main() {
 	}
 	if len(args) > 0 && (args[0] == "serve" || args[0] == "help" || args[0] == "-h" || args[0] == "--help") {
 		if args[0] != "serve" {
-			os.Stderr.WriteString("usage: redgres [serve | setup-link | create-owner | backup run | backup due | backup status | backup restore-job | restore [FILE] | terminal on | terminal off | terminal status | logs serve | logs tidy | care run | access apply | access close | version] [flags]\n")
+			os.Stderr.WriteString("usage: redgres [serve | setup-link | create-owner | two-step off | two-step status | backup run | backup due | backup status | backup restore-job | restore [FILE] | terminal on | terminal off | terminal status | logs serve | logs tidy | care run | access apply | access close | version] [flags]\n")
 			os.Exit(2)
 		}
 		args = args[1:]
@@ -207,6 +214,7 @@ func run(args []string) error {
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    16 << 10,
+		ConnContext:       api.ConnContext,
 	}
 
 	if cfg.BootstrapAddress != "" && !bootstrap.MarkerPresent(cfg.SQLitePath) {

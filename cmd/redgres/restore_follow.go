@@ -383,7 +383,7 @@ func (c *restoreCommand) end(ctx context.Context, run *backupwork.RestoreRun, sh
 		c.screen.Blank()
 	}
 	if len(shown.Only) == 0 {
-		c.screen.Fact("Still to do", "domain, access from other computers, API keys")
+		c.screen.Fact("Still to do", "domain, access from other computers, API keys, second step")
 	}
 	c.screen.Copy("Full log", restoreJournal)
 	if slices.ContainsFunc(names, func(name string) bool { return !slices.Contains(shown.Skip, name) }) ||

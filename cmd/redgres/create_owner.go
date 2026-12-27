@@ -109,6 +109,7 @@ func createOwner(args []string) error {
 	fmt.Fprintf(os.Stderr, "The user name is %q.\n", stored)
 	if replaced {
 		fmt.Fprintln(os.Stderr, "Every session has ended, and every API key is deleted.")
+		twoStepStays(*sqlitePath, os.Stderr)
 	} else if *replace {
 		fmt.Fprintf(os.Stderr, "There was no account in %s before. This is a new one.\n", *sqlitePath)
 	}
