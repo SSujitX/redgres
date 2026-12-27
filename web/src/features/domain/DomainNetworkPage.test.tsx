@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import DomainNetworkPage, { CLOUDFLARE_TOKEN_PERMISSIONS } from "./DomainNetworkPage";
+import DomainNetworkPage from "./DomainNetworkPage";
+import { CLOUDFLARE_TOKEN_PERMISSIONS } from "./TokenDialog";
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -85,7 +86,7 @@ describe("DomainNetworkPage", () => {
       ),
     );
     render(<DomainNetworkPage csrf={"csrf".padEnd(64, "0")} />);
-    expect(await screen.findByText(/Disconnect cleanup is pending on the server/i)).toBeInTheDocument();
+    expect(await screen.findByText(/The domain is not disconnected yet/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Disconnect domain" })).toBeEnabled();
     expect(screen.queryByRole("button", { name: "Issue TLS certificates" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Close it now" })).not.toBeInTheDocument();
@@ -111,7 +112,7 @@ describe("DomainNetworkPage", () => {
     render(<DomainNetworkPage csrf={"csrf".padEnd(64, "0")} />);
     expect(
       await screen.findAllByText((_, element) =>
-        element?.tagName === "P" && element.textContent === "TLS: Certificate ready, not in use yet"),
+        element?.tagName === "P" && element.textContent === "Certificate ready, not in use yet"),
     ).toHaveLength(2);
     expect(screen.queryByRole("button", { name: "Issue TLS certificates" })).not.toBeInTheDocument();
   });
@@ -146,7 +147,7 @@ describe("DomainNetworkPage", () => {
     await act(async () => {
       render(<DomainNetworkPage csrf={"csrf".padEnd(64, "0")} />);
     });
-    expect(screen.getByRole("button", { name: /retry after/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /try again after/i })).toBeDisabled();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1_100);
     });
@@ -183,10 +184,10 @@ describe("DomainNetworkPage", () => {
     );
 
     render(<DomainNetworkPage csrf={"csrf".padEnd(64, "0")} />);
-    expect(await screen.findByRole("heading", { name: "Issuing certificates" })).toBeInTheDocument();
-    expect(screen.getByText(/temporarily rate-limited certificate requests/i)).toBeInTheDocument();
-    expect(screen.getAllByText(/31 Aug 2099/i)).toHaveLength(2);
-    expect(screen.getByRole("button", { name: /retry after 31 Aug 2099/i })).toBeDisabled();
+    expect(await screen.findByRole("heading", { name: "Getting the certificate" })).toBeInTheDocument();
+    expect(screen.getByText(/gives out no more certificates for these names/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/31 August 2099/i)).toHaveLength(2);
+    expect(screen.getByRole("button", { name: /try again after 31 August 2099/i })).toBeDisabled();
     expect(document.body.textContent).not.toContain("canary raw Certbot error");
     expect(document.body.textContent).not.toContain("token=secret");
   });
@@ -250,7 +251,7 @@ describe("DomainNetworkPage", () => {
     fireEvent.change(input, { target: { value: canary } });
     fireEvent.click(screen.getByRole("button", { name: "Store token" }));
 
-    expect(await screen.findByText(/Token stored on the server/)).toBeInTheDocument();
+    expect(await screen.findByText(/It is stored on the server and not shown again/)).toBeInTheDocument();
     expect((input as HTMLInputElement).value).toBe("");
     expect(document.body.textContent).not.toContain(canary);
     for (const store of [window.localStorage, window.sessionStorage]) {
@@ -298,7 +299,7 @@ describe("DomainNetworkPage", () => {
     fireEvent.change(input, { target: { value: canary } });
     fireEvent.click(screen.getByRole("button", { name: "Store token" }));
 
-    expect(await screen.findByText(/Token stored on the server/)).toBeInTheDocument();
+    expect(await screen.findByText(/It is stored on the server and not shown again/)).toBeInTheDocument();
     expect((input as HTMLInputElement).value).toBe("");
     expect(document.body.textContent).not.toContain(canary);
   });
@@ -325,7 +326,7 @@ describe("DomainNetworkPage", () => {
     fireEvent.change(input, { target: { value: canary } });
     fireEvent.click(screen.getByRole("button", { name: "Store token" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(/could not be stored|not configured/i);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/not configured/i);
     expect((input as HTMLInputElement).value).toBe("");
     expect(document.body.textContent).not.toContain(canary);
   });
@@ -496,7 +497,7 @@ describe("DomainNetworkPage", () => {
     const dialog = await screen.findByRole("dialog", { name: "Disconnect this domain?" });
     fireEvent.change(within(dialog).getByLabelText("Confirm hostname"), { target: { value: "console.example.com" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Disconnect" }));
-    expect(await screen.findByText(/Disconnect cleanup is pending on the server/i)).toBeInTheDocument();
+    expect(await screen.findByText(/The domain is not disconnected yet/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Issue TLS certificates" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Close it now" })).not.toBeInTheDocument();
   });

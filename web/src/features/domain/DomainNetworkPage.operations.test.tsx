@@ -47,13 +47,13 @@ describe("DomainNetworkPage long operations", () => {
     vi.stubGlobal("fetch", fetchMock);
     render(<DomainNetworkPage csrf={csrf} />);
     fireEvent.click(await screen.findByRole("button", { name: "Issue TLS certificates" }));
-    expect(await screen.findByRole("heading", { name: "Issuing certificates" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Getting the certificate" })).toBeInTheDocument();
     const issue = screen.getByRole("button", { name: "Issue TLS certificates" });
     await waitFor(() => expect(issue).toHaveAttribute("aria-disabled", "true"));
     const posts = () => fetchMock.mock.calls.filter((call) => call[1]?.method === "POST").length;
     fireEvent.click(issue);
     expect(posts()).toBe(1);
-    expect(screen.queryByText(/TLS issuance failed/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/could not be asked for/)).not.toBeInTheDocument();
   });
 
   it("lets a slow status answer finish instead of restarting it", async () => {
@@ -63,7 +63,10 @@ describe("DomainNetworkPage long operations", () => {
     let calls = 0;
     vi.stubGlobal(
       "fetch",
-      vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input) !== "/api/v1/domain") {
+          return Promise.resolve(json(200, {}));
+        }
         calls += 1;
         if (calls === 1) {
           return Promise.resolve(json(200, tlsRunning));
