@@ -405,8 +405,8 @@ func TestPostgresListItemsCarrySizes(t *testing.T) {
 	cat := &postgresadmin.MemoryCatalog{
 		Rows: []postgresadmin.CatalogRow{{Name: "project_a", Owner: "project_a_role", AllowConn: true, SizePretty: "7 MB", SizeBytes: 7340032, ConnectionCount: 2}},
 		Tables: map[string][]postgresadmin.TableItem{"project_a": {
-			{Schema: "public", Name: "items", SizeBytes: &size, EstimatedRows: &rows},
-			{Schema: "public", Name: "fresh"},
+			{Schema: "public", Name: "items", Owner: "project_a_role", Readable: true, SizeBytes: &size, EstimatedRows: &rows},
+			{Schema: "public", Name: "fresh", Owner: "postgres"},
 		}},
 	}
 	srv := testServerWithPostgres(t, postgresadmin.NewService(cat, postgresadmin.NewPolicy(config.Config{})))
@@ -414,11 +414,11 @@ func TestPostgresListItemsCarrySizes(t *testing.T) {
 	h := srv.Handler()
 	cookie, _ := login(t, h)
 	databases := call(h, http.MethodGet, "/api/v1/postgres/databases", cookie, "", "").Body.String()
-	if !strings.Contains(databases, `"size":"7 MB","size_bytes":7340032,"connection_count":2`) {
+	if !strings.Contains(databases, `"size":"7 MB","size_bytes":7340032,"connection_count":2,"managed":true`) {
 		t.Fatalf("databases = %s", databases)
 	}
 	tables := call(h, http.MethodGet, "/api/v1/postgres/databases/project_a/tables", cookie, "", "").Body.String()
-	if !strings.Contains(tables, `"name":"items","estimated_rows":3,"size_bytes":16384`) || !strings.Contains(tables, `"name":"fresh","estimated_rows":null,"size_bytes":null`) {
+	if !strings.Contains(tables, `"name":"items","owner":"project_a_role","readable":true,"estimated_rows":3,"size_bytes":16384`) || !strings.Contains(tables, `"name":"fresh","owner":"postgres","readable":false,"estimated_rows":null,"size_bytes":null`) {
 		t.Fatalf("tables = %s", tables)
 	}
 }

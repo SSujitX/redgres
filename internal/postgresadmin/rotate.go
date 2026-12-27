@@ -3,7 +3,6 @@ package postgresadmin
 import (
 	"context"
 	"errors"
-	"strconv"
 	"time"
 
 	"github.com/SSujitX/redgres/internal/secrets"
@@ -25,7 +24,7 @@ func formatAlterRolePassword(owner, password string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return "ALTER ROLE " + quotedOwner + " WITH PASSWORD " + quoteStringLiteral(verifier) + " CONNECTION LIMIT " + strconv.Itoa(projectRoleConnectionLimit), nil
+	return "ALTER ROLE " + quotedOwner + " WITH PASSWORD " + quoteStringLiteral(verifier), nil
 }
 
 // lookupRotateTarget returns the database whose owner may get a new password.
@@ -46,7 +45,32 @@ func (s *Service) lookupRotateTarget(ctx context.Context, name string) (CatalogR
 	if !row.OwnerCanLogin || row.OwnerIsSuperuser {
 		return CatalogRow{}, ErrProtected
 	}
+	if !row.Managed() {
+		return CatalogRow{}, NotManaged{Role: row.Owner}
+	}
 	return row, nil
+}
+
+// lockOwner holds the user of a database for one change of that user, and then looks
+// again: a drop can finish between the first look and the lock.
+func (s *Service) lockOwner(ctx context.Context, by mutation, name string) (CatalogRow, func(), error) {
+	row, err := s.lookupRotateTarget(ctx, name)
+	if err != nil {
+		return CatalogRow{}, nil, err
+	}
+	unlock, err := s.lock(ctx, by, roleResource(row.Owner), sharedDatabaseResource(row.Name))
+	if err != nil {
+		return CatalogRow{}, nil, err
+	}
+	locked, err := s.lookupRotateTarget(ctx, name)
+	if err == nil && locked.Owner != row.Owner {
+		err = ErrNotFound
+	}
+	if err != nil {
+		unlock()
+		return CatalogRow{}, nil, err
+	}
+	return locked, unlock, nil
 }
 
 func (s *Service) Rotate(ctx context.Context, name string) (CreatedDatabase, error) {
@@ -56,13 +80,14 @@ func (s *Service) Rotate(ctx context.Context, name string) (CreatedDatabase, err
 	if s == nil || s.catalog == nil {
 		return CreatedDatabase{}, ErrUnavailable
 	}
-	row, err := s.lookupRotateTarget(ctx, name)
-	if err != nil {
-		return CreatedDatabase{}, err
-	}
 	if s.vaultKey == "" {
 		return CreatedDatabase{}, ErrUnavailable
 	}
+	row, unlock, err := s.lockOwner(ctx, mutationRotate, name)
+	if err != nil {
+		return CreatedDatabase{}, err
+	}
+	defer unlock()
 	if _, err := s.catalog.SavedRoleNames(ctx, []string{row.Owner}); err != nil {
 		return CreatedDatabase{}, ErrUnavailable
 	}
@@ -75,20 +100,6 @@ func (s *Service) Rotate(ctx context.Context, name string) (CreatedDatabase, err
 	if err != nil {
 		return CreatedDatabase{}, ErrUnavailable
 	}
-	unlock, err := s.lock(ctx, mutationRotate, roleResource(row.Owner), sharedDatabaseResource(row.Name))
-	if err != nil {
-		return CreatedDatabase{}, err
-	}
-	defer unlock()
-	// A drop can finish between the first lookup and the lock.
-	locked, err := s.lookupRotateTarget(ctx, name)
-	if err != nil {
-		return CreatedDatabase{}, err
-	}
-	if locked.Owner != row.Owner {
-		return CreatedDatabase{}, ErrNotFound
-	}
-
 	if err := s.catalog.AlterRolePassword(ctx, row.Owner, password); err != nil {
 		if errors.Is(err, errOutcomeUnknown) {
 			return CreatedDatabase{}, VaultUnsynced{Database: row.Name, Owner: row.Owner}

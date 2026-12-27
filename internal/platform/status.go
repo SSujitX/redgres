@@ -18,6 +18,21 @@ type Component struct {
 
 type PingFunc func(ctx context.Context) error
 
+// Refusal is an error of something that runs and has answered, but let nobody in. Its
+// reason goes to the page and to the alerts instead of "unreachable".
+type Refusal interface {
+	error
+	StatusReason() string
+}
+
+func reasonOf(err error) string {
+	var refusal Refusal
+	if errors.As(err, &refusal) {
+		return refusal.StatusReason()
+	}
+	return "unreachable"
+}
+
 func Collect(ctx context.Context, statePing, postgresPing, pgbouncerPing, redisPing PingFunc, toolLinksConfigured bool) []Component {
 	toolLinks := Component{ID: "tool_links", State: "not_configured"}
 	if toolLinksConfigured {
@@ -45,7 +60,7 @@ func optionalPingResult(ctx context.Context, id string, ping PingFunc) Component
 	if errors.Is(err, ErrNotConfigured) {
 		return Component{ID: id, State: "not_configured"}
 	}
-	return Component{ID: id, State: "unavailable", Reason: "unreachable"}
+	return Component{ID: id, State: "unavailable", Reason: reasonOf(err)}
 }
 
 func pingResult(ctx context.Context, id string, ping PingFunc) Component {

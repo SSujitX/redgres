@@ -1,5 +1,5 @@
 package postgresadmin
 
-func rotationEligible(owner string, protected, ownerCanLogin, ownerIsSuperuser bool) bool {
-	return owner != "" && !protected && ownerCanLogin && !ownerIsSuperuser
+func rotationEligible(row CatalogRow, protected bool) bool {
+	return row.Owner != "" && !protected && row.OwnerCanLogin && row.Managed()
 }

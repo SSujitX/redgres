@@ -37,9 +37,6 @@ type PoolerStatus struct {
 	LatencyMS         float64 `json:"latency_ms"`
 }
 
-// The administrator is no superuser, so PostgreSQL hides from it what kind of
-// process a session of postgres is. It still shows the user, and only sessions of
-// a client have one next to a database.
 const serverStatusSQL = `
 SELECT
 	pg_catalog.current_setting('server_version'),
@@ -47,9 +44,7 @@ SELECT
 	(
 		SELECT count(*)::int
 		FROM pg_catalog.pg_stat_activity
-		WHERE datid IS NOT NULL
-		  AND usesysid IS NOT NULL
-		  AND (backend_type IS NULL OR backend_type = 'client backend')
+		WHERE ` + clientSessionSQL + `
 	),
 	pg_catalog.current_setting('max_connections')::int,
 	(
@@ -64,12 +59,12 @@ func (c PoolCatalog) ServerStatus(ctx context.Context) (ServerStatus, error) {
 	}
 	conn, err := c.pool.Acquire(ctx)
 	if err != nil {
-		return ServerStatus{}, ErrUnavailable
+		return ServerStatus{}, unavailable(err)
 	}
 	defer conn.Release()
 	start := time.Now()
 	if err := conn.Ping(ctx); err != nil {
-		return ServerStatus{}, ErrUnavailable
+		return ServerStatus{}, unavailable(err)
 	}
 	status := ServerStatus{LatencyMS: milliseconds(time.Since(start))}
 	var version string
@@ -78,6 +73,7 @@ func (c PoolCatalog) ServerStatus(ctx context.Context) (ServerStatus, error) {
 	); err != nil {
 		return ServerStatus{}, ErrUnavailable
 	}
+	maxConnectionsSeen.Store(int64(status.MaxConnections))
 	// "18.7 (Ubuntu 18.7-1.pgdg24.04+5)"
 	status.Version, _, _ = strings.Cut(version, " ")
 	return status, nil
@@ -110,30 +106,30 @@ func (c PoolCatalog) PoolerStatus(ctx context.Context) (PoolerStatus, error) {
 	}
 	conn, err := c.pooled.Acquire(ctx)
 	if err != nil {
-		return PoolerStatus{}, ErrUnavailable
+		return PoolerStatus{}, unavailable(err)
 	}
 	defer conn.Release()
 	start := time.Now()
 	version, err := poolerRows(ctx, conn, pooledShowVersionSQL)
 	if err != nil {
-		return PoolerStatus{}, ErrUnavailable
+		return PoolerStatus{}, unavailable(err)
 	}
 	latency := milliseconds(time.Since(start))
 	settings, err := poolerRows(ctx, conn, poolerConfigSQL)
 	if err != nil {
-		return PoolerStatus{}, ErrUnavailable
+		return PoolerStatus{}, unavailable(err)
 	}
 	pools, err := poolerRows(ctx, conn, poolerPoolsSQL)
 	if err != nil {
-		return PoolerStatus{}, ErrUnavailable
+		return PoolerStatus{}, unavailable(err)
 	}
 	stats, err := poolerRows(ctx, conn, poolerStatsSQL)
 	if err != nil {
-		return PoolerStatus{}, ErrUnavailable
+		return PoolerStatus{}, unavailable(err)
 	}
 	status, err := readPoolerStatus(version, settings, pools, stats)
 	if err != nil {
-		return PoolerStatus{}, ErrUnavailable
+		return PoolerStatus{}, unavailable(err)
 	}
 	status.LatencyMS = latency
 	return status, nil
@@ -186,7 +182,7 @@ func readPoolerStatus(version, settings, pools, stats []map[string]string) (Pool
 			status.PoolMode = setting["value"]
 		case "max_client_conn":
 			if status.MaxClients, err = strconv.Atoi(setting["value"]); err != nil {
-				return PoolerStatus{}, ErrUnavailable
+				return PoolerStatus{}, unavailable(err)
 			}
 		}
 	}
@@ -231,7 +227,7 @@ func sumColumns(row map[string]string, names ...string) (int, error) {
 	for _, name := range names {
 		value, err := strconv.Atoi(row[name])
 		if err != nil {
-			return 0, ErrUnavailable
+			return 0, unavailable(err)
 		}
 		sum += value
 	}

@@ -402,7 +402,7 @@ func (m *cloneMembershipManager) ensure(ctx context.Context, owner string) error
 		return err
 	}
 	if err := m.exec.Exec(ctx, grant); err != nil {
-		return ErrUnavailable
+		return unavailable(err)
 	}
 	m.resolved[owner] = struct{}{}
 	m.temporary = append(m.temporary, owner)
@@ -469,6 +469,9 @@ func (s *Service) PrepareDuplicate(ctx context.Context, source, database, owner 
 	if row.OwnerIsSuperuser || !row.OwnerCanLogin || s.policy.OwnerDenied(row.Owner) {
 		return ErrProtected
 	}
+	if !row.Managed() {
+		return NotManaged{Role: row.Owner}
+	}
 	if owner == row.Owner {
 		return FieldError{Field: conflictFieldOwner, Message: duplicateSameOwnerMessage}
 	}
@@ -492,7 +495,7 @@ func (s *Service) PrepareDuplicate(ctx context.Context, source, database, owner 
 	}
 	saved, err := s.catalog.SavedRoleNames(ctx, []string{owner})
 	if err != nil {
-		return ErrUnavailable
+		return unavailable(err)
 	}
 	if _, present := saved[owner]; present {
 		return Conflict{Field: conflictFieldOwner}
@@ -562,6 +565,10 @@ func (s *Service) cloneDatabase(ctx context.Context, source, database, owner, ma
 		return CreatedDatabase{}, mapCatalogError(err)
 	}
 	if err := s.catalog.CreateDatabaseTemplate(ctx, database, source, owner); err != nil {
+		var blocked MutationBlocked
+		if errors.As(err, &blocked) {
+			return CreatedDatabase{}, MutationBlocked{Message: sourceInUseMessage}
+		}
 		return CreatedDatabase{}, mapCatalogError(err)
 	}
 	if err := s.catalog.LockConnect(ctx, database, owner); err != nil {
@@ -629,7 +636,7 @@ func (c PoolCatalog) TerminateSessions(ctx context.Context, database string) err
 		return ErrUnavailable
 	}
 	if _, err := c.pool.Exec(ctx, terminateDatabaseSQL, database); err != nil {
-		return ErrUnavailable
+		return unavailable(err)
 	}
 	return nil
 }
@@ -654,7 +661,7 @@ func (c PoolCatalog) TransferCloneOwnership(ctx context.Context, database, newOw
 	}
 	conn, err := c.connectTarget(ctx, database)
 	if err != nil {
-		return ErrUnavailable
+		return unavailable(err)
 	}
 	defer closeConn(conn)
 	return c.runTx(ctx, conn, func(tx pgx.Tx) error {
@@ -687,7 +694,7 @@ func (c PoolCatalog) alterCloneOwner(ctx context.Context, tx pgx.Tx, currentOwne
 		return err
 	}
 	if _, err := tx.Exec(ctx, statement); err != nil {
-		return ErrUnavailable
+		return unavailable(err)
 	}
 	return nil
 }
@@ -701,20 +708,20 @@ type cloneNamespace struct {
 func (c PoolCatalog) transferCloneNamespaces(ctx context.Context, tx pgx.Tx, newOwner string, memberships *cloneMembershipManager, skipOwner func(string) bool) error {
 	rows, err := tx.Query(ctx, cloneNamespaceSQL, newOwner)
 	if err != nil {
-		return ErrUnavailable
+		return unavailable(err)
 	}
 	var objects []cloneNamespace
 	for rows.Next() {
 		var object cloneNamespace
 		if err := rows.Scan(&object.schema, &object.owner, &object.ownerIsSuperuser); err != nil {
 			rows.Close()
-			return ErrUnavailable
+			return unavailable(err)
 		}
 		objects = append(objects, object)
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
-		return ErrUnavailable
+		return unavailable(err)
 	}
 	rows.Close()
 	for _, object := range objects {
@@ -743,20 +750,20 @@ type cloneRelation struct {
 func (c PoolCatalog) transferCloneRelations(ctx context.Context, tx pgx.Tx, newOwner string, memberships *cloneMembershipManager, skipOwner func(string) bool) error {
 	rows, err := tx.Query(ctx, cloneRelationSQL, newOwner)
 	if err != nil {
-		return ErrUnavailable
+		return unavailable(err)
 	}
 	var objects []cloneRelation
 	for rows.Next() {
 		var object cloneRelation
 		if err := rows.Scan(&object.schema, &object.name, &object.kind, &object.owner, &object.ownerIsSuperuser); err != nil {
 			rows.Close()
-			return ErrUnavailable
+			return unavailable(err)
 		}
 		objects = append(objects, object)
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
-		return ErrUnavailable
+		return unavailable(err)
 	}
 	rows.Close()
 	for _, object := range objects {
@@ -787,20 +794,20 @@ type cloneType struct {
 func (c PoolCatalog) transferCloneTypes(ctx context.Context, tx pgx.Tx, newOwner string, memberships *cloneMembershipManager, skipOwner func(string) bool) error {
 	rows, err := tx.Query(ctx, cloneTypeSQL, newOwner)
 	if err != nil {
-		return ErrUnavailable
+		return unavailable(err)
 	}
 	var objects []cloneType
 	for rows.Next() {
 		var object cloneType
 		if err := rows.Scan(&object.schema, &object.name, &object.owner, &object.ownerIsSuperuser); err != nil {
 			rows.Close()
-			return ErrUnavailable
+			return unavailable(err)
 		}
 		objects = append(objects, object)
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
-		return ErrUnavailable
+		return unavailable(err)
 	}
 	rows.Close()
 	for _, object := range objects {
@@ -830,7 +837,7 @@ type cloneRoutine struct {
 func (c PoolCatalog) transferCloneRoutines(ctx context.Context, tx pgx.Tx, newOwner string, memberships *cloneMembershipManager, skipOwner func(string) bool) error {
 	rows, err := tx.Query(ctx, cloneProcSQL, newOwner)
 	if err != nil {
-		return ErrUnavailable
+		return unavailable(err)
 	}
 	var objects []cloneRoutine
 	for rows.Next() {
@@ -850,7 +857,7 @@ func (c PoolCatalog) transferCloneRoutines(ctx context.Context, tx pgx.Tx, newOw
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
-		return ErrUnavailable
+		return unavailable(err)
 	}
 	rows.Close()
 	for _, object := range objects {
@@ -885,20 +892,20 @@ func (c PoolCatalog) transferCloneOthers(ctx context.Context, tx pgx.Tx, newOwne
 	}
 	rows, err := tx.Query(ctx, cloneOtherSQL, newOwner, kinds)
 	if err != nil {
-		return ErrUnavailable
+		return unavailable(err)
 	}
 	var objects []cloneOther
 	for rows.Next() {
 		var object cloneOther
 		if err := rows.Scan(&object.kind, &object.identity, &object.owner, &object.ownerIsSuperuser); err != nil {
 			rows.Close()
-			return ErrUnavailable
+			return unavailable(err)
 		}
 		objects = append(objects, object)
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
-		return ErrUnavailable
+		return unavailable(err)
 	}
 	rows.Close()
 	for _, object := range objects {

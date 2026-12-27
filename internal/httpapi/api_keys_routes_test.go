@@ -265,6 +265,7 @@ var keyRoutes = map[string]string{
 	"GET /api/v1/postgres/databases/{db}/connection":                          "postgres.read",
 	"POST /api/v1/postgres/databases/{db}/connection/reveal":                  "postgres.credentials",
 	"POST /api/v1/postgres/databases/{db}/credentials/rotate":                 "postgres.credentials",
+	"PUT /api/v1/postgres/databases/{db}/connection-limit":                    "postgres.provision",
 	"GET /api/v1/postgres/databases/{db}/tables":                              "postgres.read",
 	"GET /api/v1/postgres/databases/{db}/tables/{schema}/{table}/primary-key": "postgres.read",
 	"GET /api/v1/postgres/databases/{db}/tables/{schema}/{table}/rows":        "postgres.read",

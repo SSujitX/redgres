@@ -5,8 +5,11 @@ import "context"
 const listCap = 500
 
 type CatalogRow struct {
-	Name             string
-	Owner            string
+	Name  string
+	Owner string
+	// SizeUnknown is true for a database that the console may not open: PostgreSQL
+	// tells its size to nobody else.
+	SizeUnknown      bool
 	SizeBytes        int64
 	SizePretty       string
 	Collation        string
@@ -22,6 +25,22 @@ type CatalogRow struct {
 	OwnerCreatedb    bool
 	OwnerCreaterole  bool
 	OwnerReplication bool
+	// OwnerForeign is true when the console may not act as the owner or change it,
+	// which is so for every role that was made by hand.
+	OwnerForeign bool
+	// OwnerConnectionLimit is -1 for a role without a limit.
+	OwnerConnectionLimit int
+}
+
+// Managed says whether the owner of the database belongs to Redgres. Without that,
+// PostgreSQL refuses a new password, a copy, a deletion and a download.
+func (r CatalogRow) Managed() bool { return !r.OwnerForeign && !r.OwnerIsSuperuser }
+
+// RoleFacts is what the page of a database shows about its user.
+type RoleFacts struct {
+	Connections int
+	// CanTakeOver is false for a role whose rights would come to the console with it.
+	CanTakeOver bool
 }
 
 type Catalog interface {
@@ -58,6 +77,9 @@ type Catalog interface {
 	DatabaseOwner(ctx context.Context, name string) (string, bool, error)
 	// RoleMarker returns the comment CreateRole stored, or false when the role is missing.
 	RoleMarker(ctx context.Context, name string) (string, bool, error)
+	RoleFacts(ctx context.Context, name string) (RoleFacts, error)
+	// SetConnectionLimit takes -1 for no limit.
+	SetConnectionLimit(ctx context.Context, role string, limit int) error
 	// RoleUnused reports an ordinary login role without databases, sessions, or
 	// memberships other than the one of admin.
 	RoleUnused(ctx context.Context, name, admin string) (bool, error)
@@ -108,6 +130,9 @@ type Inventory interface {
 	Reveal(ctx context.Context, name string) (RevealedConnection, error)
 	Create(ctx context.Context, database, owner string) (CreatedDatabase, error)
 	Rotate(ctx context.Context, name string) (CreatedDatabase, error)
+	// SetConnectionLimit changes how many connections the user of a database may
+	// hold. nil removes the limit. It returns the user.
+	SetConnectionLimit(ctx context.Context, name string, limit *int) (string, error)
 	Duplicate(ctx context.Context, source, database, owner string) (CreatedDatabase, error)
 	Ping(ctx context.Context) error
 	PingPooled(ctx context.Context) error
@@ -135,11 +160,14 @@ type SearchResult struct {
 }
 
 type ListItem struct {
-	Name            string `json:"name"`
-	Owner           string `json:"owner"`
+	Name  string `json:"name"`
+	Owner string `json:"owner"`
+	// Size is empty and SizeBytes null for a database that the console may not open.
 	Size            string `json:"size"`
-	SizeBytes       int64  `json:"size_bytes"`
+	SizeBytes       *int64 `json:"size_bytes"`
 	ConnectionCount int    `json:"connection_count"`
+	// Managed is false for a database whose user was made by hand.
+	Managed bool `json:"managed"`
 }
 
 type ListResult struct {
@@ -174,22 +202,33 @@ type RevealedConnection struct {
 }
 
 type DatabaseDetails struct {
-	Name            string          `json:"name"`
-	Owner           string          `json:"owner"`
-	Size            string          `json:"size"`
-	SizeBytes       int64           `json:"size_bytes"`
-	Collation       string          `json:"collation"`
-	CType           string          `json:"ctype"`
-	LocaleProvider  string          `json:"locale_provider"`
-	Locale          *string         `json:"locale"`
-	ConnectionCount int             `json:"connection_count"`
-	Security        SecurityStatus  `json:"security"`
-	SavedCredential SavedCredential `json:"saved_credential"`
+	Name            string  `json:"name"`
+	Owner           string  `json:"owner"`
+	Size            string  `json:"size"`
+	SizeBytes       *int64  `json:"size_bytes"`
+	Collation       string  `json:"collation"`
+	CType           string  `json:"ctype"`
+	LocaleProvider  string  `json:"locale_provider"`
+	Locale          *string `json:"locale"`
+	ConnectionCount int     `json:"connection_count"`
+	Managed         bool    `json:"managed"`
+	// CanTakeOver says that the owner of the server can hand the user of this
+	// database over to Redgres with one command.
+	CanTakeOver bool `json:"can_take_over"`
+	// ConnectionLimit is null for a user without a limit. OwnerConnections are the
+	// connections it holds now, over all databases.
+	ConnectionLimit  *int            `json:"connection_limit"`
+	OwnerConnections int             `json:"owner_connections"`
+	Security         SecurityStatus  `json:"security"`
+	SavedCredential  SavedCredential `json:"saved_credential"`
 }
 
 type TableItem struct {
 	Schema string `json:"schema"`
 	Name   string `json:"name"`
+	Owner  string `json:"owner"`
+	// Readable is false when the user of the database has no rights on the table.
+	Readable bool `json:"readable"`
 	// EstimatedRows is null when PostgreSQL has neither an estimate nor a count.
 	EstimatedRows *int64 `json:"estimated_rows"`
 	// SizeBytes includes indexes. It is null while the table is locked.

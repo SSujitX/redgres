@@ -155,14 +155,18 @@ func (s *Service) lookupDropTarget(ctx context.Context, database string) (Catalo
 	if row.OwnerIsSuperuser {
 		return CatalogRow{}, ErrProtected
 	}
+	if !row.Managed() {
+		return CatalogRow{}, NotManaged{Role: row.Owner}
+	}
 	return row, nil
 }
 
 func dropExecError(err error) error {
-	if errors.Is(err, ErrInvalidIdentifier) {
+	var blocked MutationBlocked
+	if errors.Is(err, ErrInvalidIdentifier) || errors.As(err, &blocked) {
 		return err
 	}
-	return ErrUnavailable
+	return unavailable(err)
 }
 
 func (s *Service) dropOwnerIfUnowned(ctx context.Context, owner string) (string, error) {
@@ -196,14 +200,14 @@ func (c PoolCatalog) clearTemplateMark(ctx context.Context, database string) err
 		return nil // DROP DATABASE says what is wrong
 	}
 	if err != nil {
-		return ErrUnavailable
+		return unavailable(err)
 	}
 	quoted, err := QuoteIdentifier(database)
 	if err != nil {
 		return err
 	}
 	if _, err := c.pool.Exec(ctx, "ALTER DATABASE "+quoted+" IS_TEMPLATE false"); err != nil {
-		return ErrUnavailable
+		return unavailable(err)
 	}
 	return nil
 }

@@ -17,12 +17,19 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// catalogSQL asks nothing that PostgreSQL refuses to a role without rights on a
+// database: one refusal would fail the whole list. That is why the size is asked only
+// where the console may connect, and why a session whose kind is hidden counts too.
+//
+// The console may act for an owner when it has the rights of that role, may become it
+// and may change it. Create and a restore see to that.
 const catalogSQL = `
 SELECT
 	d.datname,
 	pg_catalog.pg_get_userbyid(d.datdba),
-	pg_catalog.pg_database_size(d.oid),
-	pg_catalog.pg_size_pretty(pg_catalog.pg_database_size(d.oid)),
+	size.bytes IS NULL,
+	COALESCE(size.bytes, 0),
+	COALESCE(pg_catalog.pg_size_pretty(size.bytes), ''),
 	d.datcollate,
 	d.datctype,
 	d.datlocprovider::text,
@@ -40,17 +47,34 @@ SELECT
 	r.rolcanlogin,
 	r.rolcreatedb,
 	r.rolcreaterole,
-	r.rolreplication
+	r.rolreplication,
+	NOT (
+		pg_catalog.pg_has_role(r.oid, 'USAGE')
+		AND pg_catalog.pg_has_role(r.oid, 'SET')
+		AND pg_catalog.pg_has_role(r.oid, 'MEMBER WITH ADMIN OPTION')
+	),
+	r.rolconnlimit
 FROM pg_database d
 JOIN pg_roles r ON r.oid = d.datdba
+CROSS JOIN LATERAL (
+	SELECT CASE
+		WHEN pg_catalog.has_database_privilege(d.oid, 'CONNECT') OR pg_catalog.pg_has_role('pg_read_all_stats', 'USAGE')
+		THEN pg_catalog.pg_database_size(d.oid)
+	END AS bytes
+) size
 LEFT JOIN (
 	SELECT datname, count(*)::int AS n
 	FROM pg_stat_activity
-	WHERE backend_type = 'client backend'
+	WHERE ` + clientSessionSQL + `
 	  AND pid <> pg_backend_pid()
 	GROUP BY datname
 ) c ON c.datname = d.datname
 `
+
+// clientSessionSQL is true for a session of a client in pg_stat_activity. PostgreSQL
+// hides the kind of a session from a role that has no rights on its user, but still
+// shows that there is a user, and only sessions of clients have one next to a database.
+const clientSessionSQL = `datid IS NOT NULL AND usesysid IS NOT NULL AND (backend_type IS NULL OR backend_type = 'client backend')`
 
 const listConnectionGroupsSQL = `
 SELECT
@@ -61,7 +85,7 @@ SELECT
 	state,
 	count(*)::int
 FROM pg_stat_activity
-WHERE backend_type = 'client backend'
+WHERE ` + clientSessionSQL + `
   AND pid <> pg_backend_pid()
 GROUP BY datname, usename, client_addr, application_name, state
 ORDER BY datname, usename, client_addr
@@ -143,7 +167,7 @@ func connectPool(ctx context.Context, cfg config.Config, password string) (*pgxp
 	defer cancel()
 	if err := pool.Ping(pingCtx); err != nil {
 		pool.Close()
-		return nil, ErrUnavailable
+		return nil, unavailable(err)
 	}
 	return pool, nil
 }
@@ -306,9 +330,11 @@ func loadVaultKey(cfg config.Config) (string, error) {
 
 func checkServerMajor(ctx context.Context, pool *pgxpool.Pool, expected int) error {
 	var raw string
-	if err := pool.QueryRow(ctx, "SELECT current_setting('server_version_num')").Scan(&raw); err != nil {
-		return ErrUnavailable
+	var maxConnections int64
+	if err := pool.QueryRow(ctx, "SELECT current_setting('server_version_num'), current_setting('max_connections')::bigint").Scan(&raw, &maxConnections); err != nil {
+		return unavailable(err)
 	}
+	maxConnectionsSeen.Store(maxConnections)
 	return checkServerVersionNum(raw, expected)
 }
 
@@ -332,7 +358,7 @@ func (c PoolCatalog) Ping(ctx context.Context) error {
 		return ErrUnavailable
 	}
 	if err := c.pool.Ping(ctx); err != nil {
-		return ErrUnavailable
+		return unavailable(err)
 	}
 	return nil
 }
@@ -350,7 +376,7 @@ func (c PoolCatalog) PingPooled(ctx context.Context) error {
 	// check one before it lends it out.
 	c.pooled.Reset()
 	if _, err := c.pooled.Exec(ctx, pooledShowVersionSQL); err != nil {
-		return ErrUnavailable
+		return unavailable(err)
 	}
 	return nil
 }
@@ -358,46 +384,50 @@ func (c PoolCatalog) PingPooled(ctx context.Context) error {
 func (c PoolCatalog) List(ctx context.Context) ([]CatalogRow, error) {
 	rows, err := c.pool.Query(ctx, catalogSQL+" ORDER BY d.datname")
 	if err != nil {
-		return nil, ErrUnavailable
+		return nil, unavailable(err)
 	}
 	defer rows.Close()
 	var out []CatalogRow
 	for rows.Next() {
 		row, err := scanCatalogRow(rows)
 		if err != nil {
-			return nil, ErrUnavailable
+			return nil, unavailable(err)
 		}
 		out = append(out, row)
 	}
 	if rows.Err() != nil {
-		return nil, ErrUnavailable
+		return nil, unavailable(rows.Err())
 	}
 	return out, nil
 }
 
 const tableSearchPath = "pg_catalog,information_schema,pg_temp"
 
+// listTablesSQL reads the catalog. information_schema.tables leaves out every table that
+// the console has no rights on, and a database with only such tables looks empty. The
+// owner of the database is the user that the application signs in as.
 const listTablesSQL = `
-SELECT table_schema, table_name, ` + extensionMemberSQL + `
-FROM information_schema.tables t
-WHERE table_type = 'BASE TABLE'
-  AND table_schema NOT IN ('pg_catalog', 'information_schema')
-ORDER BY table_schema, table_name
+SELECT
+	n.nspname,
+	c.relname,
+	pg_catalog.pg_get_userbyid(c.relowner),
+	pg_catalog.has_schema_privilege(d.datdba, n.oid, 'USAGE') AND pg_catalog.has_table_privilege(d.datdba, c.oid, 'SELECT'),
+	EXISTS (
+		SELECT 1
+		FROM pg_catalog.pg_depend e
+		WHERE e.classid = 'pg_catalog.pg_class'::pg_catalog.regclass
+		  AND e.objid = c.oid
+		  AND e.deptype = 'e'
+	)
+FROM pg_catalog.pg_class c
+JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+JOIN pg_catalog.pg_database d ON d.datname = pg_catalog.current_database()
+WHERE c.relkind IN ('r', 'p')
+  AND c.relpersistence <> 't'
+  AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+ORDER BY n.nspname, c.relname
 LIMIT 501
 `
-
-// extensionMemberSQL is true for a row t of information_schema.tables that an
-// extension created. Its rows are extension configuration, not project data.
-const extensionMemberSQL = `EXISTS (
-	SELECT 1
-	FROM pg_catalog.pg_depend d
-	JOIN pg_catalog.pg_class c ON c.oid = d.objid
-	JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-	WHERE d.classid = 'pg_catalog.pg_class'::pg_catalog.regclass
-	  AND d.deptype = 'e'
-	  AND n.nspname = t.table_schema
-	  AND c.relname = t.table_name
-)`
 
 func (c PoolCatalog) targetConfig(database string) *pgx.ConnConfig {
 	connCfg := c.pool.Config().ConnConfig.Copy()
@@ -446,13 +476,24 @@ func (c PoolCatalog) connectTarget(ctx context.Context, database string) (*pgx.C
 	defer cancel()
 	conn, err := pgx.ConnectConfig(connectCtx, c.administratorConfig(database))
 	if err != nil {
-		return nil, ErrUnavailable
+		return nil, targetError(err)
 	}
 	if _, err := conn.Exec(connectCtx, "SELECT pg_catalog.set_config('search_path', $1, false)", tableSearchPath); err != nil {
 		closeConn(conn)
-		return nil, ErrUnavailable
+		return nil, unavailable(err)
 	}
 	return conn, nil
+}
+
+// targetError knows that PostgreSQL refuses a sign-in with 42501 only when the user has
+// no CONNECT right on the database.
+func targetError(err error) error {
+	reason := unavailable(err)
+	if refused, ok := reason.(Unavailable); ok && refused.Reason == ReasonPermissionDenied {
+		refused.Message = databaseClosedMessage
+		return refused
+	}
+	return reason
 }
 
 // connectVault bounds connect plus statements, because every vault operation
@@ -462,7 +503,7 @@ func (c PoolCatalog) connectVault(ctx context.Context) (*pgx.Conn, context.Conte
 	conn, err := c.connectTarget(vctx, vaultDatabase)
 	if err != nil {
 		cancel()
-		return nil, nil, func() {}, ErrUnavailable
+		return nil, nil, func() {}, unavailable(err)
 	}
 	return conn, vctx, func() {
 		closeConn(conn)
@@ -481,7 +522,7 @@ func (c PoolCatalog) ListTables(ctx context.Context, database string) ([]TableIt
 	defer closeConn(conn)
 	rows, err := conn.Query(ctx, listTablesSQL)
 	if err != nil {
-		return nil, ErrUnavailable
+		return nil, unavailable(err)
 	}
 	defer rows.Close()
 	var out []TableItem
@@ -490,13 +531,13 @@ func (c PoolCatalog) ListTables(ctx context.Context, database string) ([]TableIt
 			break
 		}
 		var item TableItem
-		if err := rows.Scan(&item.Schema, &item.Name, &item.Extension); err != nil {
-			return nil, ErrUnavailable
+		if err := rows.Scan(&item.Schema, &item.Name, &item.Owner, &item.Readable, &item.Extension); err != nil {
+			return nil, unavailable(err)
 		}
 		out = append(out, item)
 	}
 	if rows.Err() != nil {
-		return nil, ErrUnavailable
+		return nil, unavailable(rows.Err())
 	}
 	return out, nil
 }
@@ -542,7 +583,7 @@ func (c PoolCatalog) TableSizes(ctx context.Context, database string, tables []T
 	// Reading a size waits for a table that a migration holds. The list must
 	// not wait with it, so it shows no sizes then.
 	if _, err := conn.Exec(ctx, "SELECT pg_catalog.set_config('lock_timeout', '1s', false), pg_catalog.set_config('statement_timeout', '5s', false)"); err != nil {
-		return ErrUnavailable
+		return unavailable(err)
 	}
 	schemas, names := make([]string, len(tables)), make([]string, len(tables))
 	for i, item := range tables {
@@ -557,7 +598,7 @@ func (c PoolCatalog) TableSizes(ctx context.Context, database string, tables []T
 		var place int64
 		var estimate, size *int64
 		if err := rows.Scan(&place, &estimate, &size); err != nil {
-			return ErrUnavailable
+			return unavailable(err)
 		}
 		tables[place-1].EstimatedRows, tables[place-1].SizeBytes = estimate, size
 	}
@@ -590,7 +631,7 @@ func (c PoolCatalog) ListConnectionGroups(ctx context.Context) ([]ConnectionGrou
 	}
 	rows, err := c.pool.Query(ctx, listConnectionGroupsSQL)
 	if err != nil {
-		return nil, ErrUnavailable
+		return nil, unavailable(err)
 	}
 	defer rows.Close()
 	out := make([]ConnectionGroup, 0)
@@ -604,7 +645,7 @@ func (c PoolCatalog) ListConnectionGroups(ctx context.Context) ([]ConnectionGrou
 			count       int
 		)
 		if err := rows.Scan(&database, &user, &client, &application, &state, &count); err != nil {
-			return nil, ErrUnavailable
+			return nil, unavailable(err)
 		}
 		group := ConnectionGroup{Client: client, Count: count}
 		if database != nil {
@@ -622,7 +663,7 @@ func (c PoolCatalog) ListConnectionGroups(ctx context.Context) ([]ConnectionGrou
 		out = append(out, displayConnectionGroup(group))
 	}
 	if rows.Err() != nil {
-		return nil, ErrUnavailable
+		return nil, unavailable(rows.Err())
 	}
 	return out, nil
 }
@@ -707,7 +748,7 @@ func (c PoolCatalog) SystemIdentifier(ctx context.Context) (string, error) {
 	}
 	var id int64
 	if err := c.pool.QueryRow(ctx, systemIdentifierSQL).Scan(&id); err != nil {
-		return "", ErrUnavailable
+		return "", unavailable(err)
 	}
 	return formatSystemIdentifier(id), nil
 }
@@ -720,7 +761,7 @@ func (c PoolCatalog) EncryptedPassword(ctx context.Context, role string) (string
 	}
 	conn, vctx, closeVault, err := c.connectVault(ctx)
 	if err != nil {
-		return "", ErrUnavailable
+		return "", unavailable(err)
 	}
 	defer closeVault()
 	var token string
@@ -745,6 +786,7 @@ func scanCatalogRow(scanner rowScanner) (CatalogRow, error) {
 	if err := scanner.Scan(
 		&row.Name,
 		&row.Owner,
+		&row.SizeUnknown,
 		&row.SizeBytes,
 		&row.SizePretty,
 		&row.Collation,
@@ -760,6 +802,8 @@ func scanCatalogRow(scanner rowScanner) (CatalogRow, error) {
 		&row.OwnerCreatedb,
 		&row.OwnerCreaterole,
 		&row.OwnerReplication,
+		&row.OwnerForeign,
+		&row.OwnerConnectionLimit,
 	); err != nil {
 		return CatalogRow{}, err
 	}

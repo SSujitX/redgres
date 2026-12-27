@@ -14,6 +14,7 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 
 	"github.com/SSujitX/redgres/internal/buildinfo"
+	"github.com/SSujitX/redgres/internal/postgresadmin"
 	"github.com/SSujitX/redgres/internal/redisadmin"
 )
 
@@ -45,6 +46,7 @@ var (
 
 	bodyTypes = map[reflect.Type]*jsonschema.Schema{
 		reflect.TypeFor[rowKeyValue]():     {Types: []string{"string", "number", "boolean"}},
+		reflect.TypeFor[numberOrNull]():    {Types: []string{"integer", "null"}, Minimum: jsonschema.Ptr(float64(postgresadmin.MinConnectionLimit)), Maximum: jsonschema.Ptr(float64(postgresadmin.MaxConnectionLimit))},
 		reflect.TypeFor[json.RawMessage](): {Types: []string{"integer", "null"}, Minimum: jsonschema.Ptr(1.0), Maximum: jsonschema.Ptr(float64(redisadmin.MaxKeyTTL))},
 	}
 )

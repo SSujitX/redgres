@@ -3,6 +3,7 @@ package platform
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -292,5 +293,20 @@ func TestCollectToolLinksIndependentOfRedis(t *testing.T) {
 	}
 	if got[4].ID != "tool_links" || got[4].State != "ok" || got[4].Reason != "" {
 		t.Fatalf("tool_links = %#v", got[4])
+	}
+}
+
+type refusal struct{ reason string }
+
+func (r refusal) Error() string        { return "canary" }
+func (r refusal) StatusReason() string { return r.reason }
+
+func TestCollectKeepsTheReasonOfARefusal(t *testing.T) {
+	refuse := func(context.Context) error { return fmt.Errorf("ping: %w", refusal{"too_many_connections"}) }
+	got := Collect(context.Background(), func(context.Context) error { return nil }, refuse, refuse, nil, false)
+	for _, component := range got[1:3] {
+		if component.State != "unavailable" || component.Reason != "too_many_connections" {
+			t.Fatalf("got %#v", component)
+		}
 	}
 }

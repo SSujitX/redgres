@@ -96,6 +96,12 @@ const tableListTruncatedMessage = "This database has more tables than Redgres ca
 
 const isolationChangedMessage = "The source database ownership or CONNECT ACL changed during duplicate. The clone was rolled back."
 
+const databaseInUseMessage = "A program connected to the database again, so nothing was changed. Stop the programs that use it, then try again."
+
+const sourceInUseMessage = "An application connected to the original again before the copy began, so nothing was copied. Stop the application, then try again."
+
+const truncateForeignMessage = "Some tables belong to another user, so they cannot be emptied from here. No rows were removed."
+
 const duplicateSameOwnerMessage = "Choose a different project user than the source database owner."
 
 // DuplicateInProgress is a 409 distinct from rotate's in-progress copy.

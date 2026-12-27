@@ -82,7 +82,7 @@ func (s *Service) projectLogin(ctx context.Context, row CatalogRow) (ProjectLogi
 		return ProjectLogin{}, passwordMissing(row.Owner)
 	}
 	if err != nil {
-		return ProjectLogin{}, ErrUnavailable
+		return ProjectLogin{}, unavailable(err)
 	}
 	plain, err := secrets.Decrypt(s.vaultKey, token)
 	if err != nil || len(plain) == 0 {
@@ -183,7 +183,7 @@ func (c PoolCatalog) connectProject(ctx context.Context, login ProjectLogin) (*p
 	project := &projectConn{Conn: conn, catalog: c, login: login}
 	if err := conn.QueryRow(connectCtx, takeSearchPathSQL).Scan(&project.searchPath); err != nil {
 		project.close()
-		return nil, ErrUnavailable
+		return nil, unavailable(err)
 	}
 	return project, nil
 }

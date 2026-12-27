@@ -106,6 +106,11 @@ type MemoryCatalog struct {
 	RoleMarkers            map[string]string
 	RoleMarkerErr          error
 	RoleInUse              bool
+	// Facts are the facts of the roles by name, and Limits what SetConnectionLimit
+	// was last asked for.
+	Facts    map[string]RoleFacts
+	Limits   map[string]int
+	LimitErr error
 	// CreateRoleLost and CreateDatabaseLost apply the change and then fail, like
 	// a lost reply whose outcome could not be established.
 	CreateRoleLost                bool
@@ -225,6 +230,21 @@ func (m *MemoryCatalog) Lookup(_ context.Context, name string) (CatalogRow, erro
 		}
 	}
 	return CatalogRow{}, ErrNotFound
+}
+
+func (m *MemoryCatalog) RoleFacts(_ context.Context, name string) (RoleFacts, error) {
+	return m.Facts[name], m.Err
+}
+
+func (m *MemoryCatalog) SetConnectionLimit(_ context.Context, role string, limit int) error {
+	if m.LimitErr != nil {
+		return m.LimitErr
+	}
+	if m.Limits == nil {
+		m.Limits = map[string]int{}
+	}
+	m.Limits[role] = limit
+	return nil
 }
 
 func (m *MemoryCatalog) ListTables(_ context.Context, database string) ([]TableItem, error) {

@@ -26,12 +26,12 @@ func TestAlterRolePasswordSQLQuoted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := regexp.MustCompile(`^ALTER ROLE "app_project_a" WITH PASSWORD '` + verifierPattern + `' CONNECTION LIMIT 20$`)
+	want := regexp.MustCompile(`^ALTER ROLE "app_project_a" WITH PASSWORD '` + verifierPattern + `'$`)
 	if !want.MatchString(got) || strings.Contains(got, "secret") {
 		t.Fatalf("sql = %s", got)
 	}
-	if strings.Contains(got, "CONNECTION LIMIT 5") {
-		t.Fatal("connection limit must be constant 20")
+	if strings.Contains(got, "CONNECTION LIMIT") {
+		t.Fatal("a new password must leave the connection limit of the owner alone")
 	}
 }
 
@@ -66,6 +66,7 @@ func TestServiceRotateEligibilityRejectsWithoutAlter(t *testing.T) {
 		{name: "superuser", row: CatalogRow{Name: "project_a", Owner: "app_project_a", AllowConn: true, OwnerCanLogin: true, OwnerIsSuperuser: true}, want: ErrProtected},
 		{name: "non-login", row: CatalogRow{Name: "project_a", Owner: "app_project_a", AllowConn: true, OwnerCanLogin: false}, want: ErrProtected},
 		{name: "owner-denied", row: eligibleRotateRow("project_a", "postgres"), want: ErrProtected},
+		{name: "made-by-hand", row: CatalogRow{Name: "project_a", Owner: "app_project_a", AllowConn: true, OwnerCanLogin: true, OwnerForeign: true}, want: NotManaged{Role: "app_project_a"}},
 		{name: "pg-prefix", row: eligibleRotateRow("project_a", "pg_signal_backend"), want: ErrProtected},
 	}
 	for _, tc := range cases {

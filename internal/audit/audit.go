@@ -36,6 +36,7 @@ var allowedMetadataKeys = map[string]map[string]struct{}{
 	"postgres.database.create":    keySet("database", "owner"),
 	"postgres.credential.reveal":  keySet("database", "owner"),
 	"postgres.credential.rotate":  keySet("database", "owner"),
+	"postgres.role.limit":         keySet("database", "owner", "limit"),
 	"postgres.database.duplicate": keySet("database", "owner", "source", "operation_id"),
 	"postgres.rows.delete":        keySet("database", "schema", "table", "deleted"),
 	"postgres.rows.update":        keySet("database", "schema", "table", "updated", "columns"),

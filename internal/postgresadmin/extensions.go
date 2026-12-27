@@ -74,19 +74,19 @@ func (c PoolCatalog) OfferedExtensions(ctx context.Context, names []string) (map
 	}
 	rows, err := c.pool.Query(ctx, offeredExtensionsSQL, names)
 	if err != nil {
-		return nil, ErrUnavailable
+		return nil, unavailable(err)
 	}
 	defer rows.Close()
 	out := make(map[string]string, len(names))
 	for rows.Next() {
 		var name, version string
 		if err := rows.Scan(&name, &version); err != nil {
-			return nil, ErrUnavailable
+			return nil, unavailable(err)
 		}
 		out[name] = version
 	}
 	if rows.Err() != nil {
-		return nil, ErrUnavailable
+		return nil, unavailable(rows.Err())
 	}
 	return out, nil
 }
@@ -103,19 +103,19 @@ func (c PoolCatalog) ExtensionsIn(ctx context.Context, database string) ([]Exten
 	defer closeConn(conn)
 	rows, err := conn.Query(ctx, extensionsInSQL)
 	if err != nil {
-		return nil, ErrUnavailable
+		return nil, unavailable(err)
 	}
 	defer rows.Close()
 	out := []ExtensionOn{}
 	for rows.Next() {
 		var on ExtensionOn
 		if err := rows.Scan(&on.Name, &on.Version); err != nil {
-			return nil, ErrUnavailable
+			return nil, unavailable(err)
 		}
 		out = append(out, on)
 	}
 	if rows.Err() != nil {
-		return nil, ErrUnavailable
+		return nil, unavailable(rows.Err())
 	}
 	return out, nil
 }

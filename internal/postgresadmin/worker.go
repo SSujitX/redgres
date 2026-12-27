@@ -191,6 +191,15 @@ func duplicateOperationError(err error) *operations.OperationError {
 		}
 		return &operations.OperationError{Code: "conflict", Message: conflict.Error(), Fields: map[string]string{key: "exists"}}
 	}
+	var blocked MutationBlocked
+	var foreign NotManaged
+	if errors.As(err, &blocked) || errors.As(err, &foreign) {
+		return &operations.OperationError{Code: "conflict", Message: err.Error()}
+	}
+	var refused Unavailable
+	if errors.As(err, &refused) {
+		return &operations.OperationError{Code: "dependency_unavailable", Message: refused.Message}
+	}
 	switch {
 	case errors.Is(err, ErrProtected):
 		return &operations.OperationError{Code: "protected_resource", Message: "This PostgreSQL name is protected"}

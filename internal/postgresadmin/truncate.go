@@ -96,7 +96,7 @@ func mapTruncateError(err error) error {
 		case "55P03", "40P01":
 			return MutationBlocked{Message: truncateBusyMessage}
 		case "42501":
-			return MutationBlocked{Message: truncateNotAllowedMessage}
+			return MutationBlocked{Message: truncateForeignMessage}
 		case "57014":
 			return MutationBlocked{Message: truncateTooSlowMessage}
 		case "25006":

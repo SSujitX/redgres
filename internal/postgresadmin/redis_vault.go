@@ -46,7 +46,7 @@ func tableMissing(err error) bool {
 func (c PoolCatalog) RedisPasswordSaved(ctx context.Context, username string) (bool, error) {
 	conn, vctx, closeVault, err := c.connectVault(ctx)
 	if err != nil {
-		return false, ErrUnavailable
+		return false, unavailable(err)
 	}
 	defer closeVault()
 	var saved bool
@@ -62,7 +62,7 @@ func (c PoolCatalog) RedisPasswordSaved(ctx context.Context, username string) (b
 func (c PoolCatalog) EncryptedRedisPassword(ctx context.Context, username string) (string, error) {
 	conn, vctx, closeVault, err := c.connectVault(ctx)
 	if err != nil {
-		return "", ErrUnavailable
+		return "", unavailable(err)
 	}
 	defer closeVault()
 	var token string
@@ -81,7 +81,7 @@ func (c PoolCatalog) EncryptedRedisPassword(ctx context.Context, username string
 func (c PoolCatalog) SaveRedisPassword(ctx context.Context, username, encrypted string) error {
 	conn, vctx, closeVault, err := c.connectVault(ctx)
 	if err != nil {
-		return ErrUnavailable
+		return unavailable(err)
 	}
 	defer closeVault()
 	_, err = conn.Exec(vctx, saveRedisPasswordSQL, username, encrypted)
@@ -91,7 +91,7 @@ func (c PoolCatalog) SaveRedisPassword(ctx context.Context, username, encrypted 
 		}
 	}
 	if err != nil {
-		return ErrUnavailable
+		return unavailable(err)
 	}
 	return nil
 }
@@ -99,7 +99,7 @@ func (c PoolCatalog) SaveRedisPassword(ctx context.Context, username, encrypted 
 func (c PoolCatalog) DeleteRedisPassword(ctx context.Context, username string) error {
 	conn, vctx, closeVault, err := c.connectVault(ctx)
 	if err != nil {
-		return ErrUnavailable
+		return unavailable(err)
 	}
 	defer closeVault()
 	if _, err := conn.Exec(vctx, deleteRedisPasswordSQL, username); err != nil && !tableMissing(err) {
@@ -155,7 +155,7 @@ func (s *Service) SaveRedisPassword(ctx context.Context, username, password stri
 	}
 	token, err := secrets.Encrypt(s.vaultKey, []byte(password))
 	if err != nil {
-		return ErrUnavailable
+		return unavailable(err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
