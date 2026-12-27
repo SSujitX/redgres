@@ -110,6 +110,8 @@ test("each kind has its fields in a dialog that fits, also on a phone", async ({
     await part(page).getByRole("button", { name: "Add a way" }).click();
     const dialog = page.getByRole("dialog", { name: "Where Redgres writes to" });
     await expect(dialog.getByLabel("Way", { exact: true })).toBeFocused();
+    // On a phone it slides in from below the edge.
+    await dialog.evaluate((node) => Promise.all(node.getAnimations().map((animation) => animation.finished)));
     for (const [kind, field] of [
       ["E-mail", "Mail server"],
       ["Telegram", "Token of the bot"],
