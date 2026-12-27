@@ -4,12 +4,12 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Redgres: one console for PostgreSQL and Redis on your own server</title>
-    <meta name="description" content="Redgres installs PostgreSQL and Redis on your own Linux server and gives you a console for both: databases, rows, keys, backups, logs, updates and a terminal." />
+    <meta name="description" content="Redgres installs PostgreSQL and Redis on your own Linux server and gives you a console for both: databases, keys, backups, alerts, logs, updates and a terminal." />
     <link rel="canonical" href="https://redgres.com/" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Redgres" />
     <meta property="og:title" content="PostgreSQL and Redis on your own server, with one console for both" />
-    <meta property="og:description" content="Databases, rows, Redis users and keys, tested backups, logs, updates and a terminal, on one Linux server you control. Open source." />
+    <meta property="og:description" content="Databases, rows, Redis users and keys, tested backups, alerts, logs, updates and a terminal, on one Linux server you control. Open source." />
     <meta property="og:url" content="https://redgres.com/" />
     <meta property="og:image" content="https://redgres.com/assets/og.png" />
     <meta property="og:image:width" content="1200" />
@@ -69,7 +69,7 @@
         <div class="lead-words">
           <p>
             Redgres installs one PostgreSQL and one Redis on a Linux server you control, and gives you a console in the
-            browser to run them: databases and rows, Redis users and keys, backups, logs, updates and a terminal.
+            browser to run them: databases and rows, Redis users and keys, backups, alerts, logs, updates and a terminal.
           </p>
           <div class="actions">
             <a class="button button-first" href="install/">Install Redgres</a>
@@ -100,6 +100,10 @@
             through PgBouncer.
           </p>
           <p>Show or renew the password later, duplicate the database, or see who may connect to it.</p>
+          <p>
+            If your data is on another server now, the documentation in the console has each command to bring it here, also
+            from Supabase, Neon and Amazon RDS.
+          </p>
         </div>
         <a class="shot shot-database" href="assets/screens/database-light.webp">
           <picture>
@@ -116,8 +120,8 @@
           <h2 id="rows">Its tables, and the rows in them</h2>
           <p>Open a table to search, sort and page through its rows.</p>
           <p>
-            Changing them is off until you turn it on. Then you see every old value beside the new one before anything is
-            saved, and confirm with your password. A row that changed in the meantime is not overwritten.
+            Changing them is off until you turn it on. Then you see every old value beside the new one, and confirm with
+            your password before anything is overwritten or deleted. A row that changed in the meantime is not overwritten.
           </p>
         </div>
         <a class="shot shot-rows" href="assets/screens/rows-light.webp">
@@ -141,6 +145,10 @@
             Installing one shows what is downloaded and how far it is, and PostgreSQL keeps running. Then you turn it on for
             single databases. One of them, for finding slow queries, needs a restart first, and the page says so before.
           </p>
+          <p>
+            After an update of the server, some databases may still use the older version of an extension. The page names
+            them, and you update them with one button.
+          </p>
         </div>
         <a class="shot shot-extensions" href="assets/screens/extensions-light.webp">
           <picture>
@@ -157,7 +165,12 @@
           <h2 id="redis">Redis users that reach only their own keys</h2>
           <p>
             Each application gets its own Redis user, which reaches the keys with its prefix and runs the commands you
-            allow: those for a cache, for reading, for a queue, or a list you choose.
+            allow. The choice "App with cache and jobs" fits most applications: BullMQ, Laravel, Celery and Socket.IO work
+            with it. There are smaller ones for a cache, for reading and for a queue, or you pick the commands yourself.
+          </p>
+          <p>
+            Containers on the same server reach Redis over a Docker network. The console has the lines for your Compose
+            file, and shows which commands Redis refused.
           </p>
           <p>
             Keys are listed in groups. Open a key to read its value, whatever its type, and to change it with the same review
@@ -182,6 +195,10 @@
             busiest processes use.
           </p>
           <p>
+            When a website is slow, the page Activity shows which connection keeps others waiting and which queries take
+            long. You can end them there.
+          </p>
+          <p>
             The console also lists the updates that wait and says which of them restart a database. It installs what you
             choose, removes what is no longer needed, and updates Redgres.
           </p>
@@ -196,6 +213,61 @@
         </a>
       </section>
 
+      <section class="row page" aria-labelledby="alerts">
+        <div class="words">
+          <h2 id="alerts">Alerts when something is wrong</h2>
+          <p>
+            Redgres writes to you by e-mail, Telegram, Discord, Slack, ntfy or to a web address: when something goes wrong,
+            once a day while it lasts, and when it is over. Each message says what is wrong and what to do.
+          </p>
+          <p>
+            A server that is down cannot write. So Redgres can also call a watch service every five minutes, such as
+            healthchecks.io or Uptime Kuma. When the calls stop, that service writes to you.
+          </p>
+          <p>You set up both in Settings. Until then you get no messages.</p>
+        </div>
+        <div class="about">
+          <table class="versions">
+            <thead>
+              <tr>
+                <th scope="col">What it looks at</th>
+                <th scope="col">When it writes</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Services</th>
+                <td>PostgreSQL, PgBouncer, Redis, pgAdmin or Redis Insight does not answer three times in a row</td>
+              </tr>
+              <tr>
+                <th scope="row">Disk and memory</th>
+                <td>A disk has less than 10% or less than 2 GB free, or more than 90% of the memory was in use for ten minutes</td>
+              </tr>
+              <tr>
+                <th scope="row">Connections and Redis</th>
+                <td>PostgreSQL has few connections left, or Redis is nearly full or cannot save its data</td>
+              </tr>
+              <tr>
+                <th scope="row">Backups</th>
+                <td>The last one failed or is late, or its copy did not reach the other place</td>
+              </tr>
+              <tr>
+                <th scope="row">Domain</th>
+                <td>The certificate ends soon, Cloudflare refuses the token, or everybody can reach the sign-in page</td>
+              </tr>
+              <tr>
+                <th scope="row">Updates</th>
+                <td>They have waited for 14 days, or the server has needed a restart for three days</td>
+              </tr>
+              <tr>
+                <th scope="row">Sign-ins</th>
+                <td>Ten were refused within an hour, or somebody signed in from a new address</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
       <section class="row page" aria-labelledby="logs">
         <div class="words">
           <h2 id="logs">Every log in one place</h2>
@@ -203,7 +275,10 @@
             PostgreSQL, PgBouncer, Redis, the tunnel, backups, sign-ins, the kernel and more, live, with filters for level,
             time and text. Passwords and tokens in known forms are hidden.
           </p>
-          <p>Together the logs stay below the size you choose, 1 GB at first, so they cannot fill the disk.</p>
+          <p>
+            Once an hour the logs are shortened to the size you choose, 1&nbsp;GB at first. Those of the containers have a
+            limit of their own.
+          </p>
         </div>
         <a class="shot shot-logs" href="assets/screens/logs-light.webp">
           <picture>
@@ -240,12 +315,12 @@
         <div class="words">
           <h2 id="backups">Backups that come back</h2>
           <p>
-            A backup counts as good only after it was restored once. You bring back one database in the console, and
-            what you have now is kept, so you can undo it.
+            Once a day Redgres restores a backup into a throwaway copy, to see whether it works. In the console you bring back
+            a single database. What you have now is kept, so you can undo it.
           </p>
           <p>
-            Download one now and then. It is a single locked file, and a new server gets the databases, users, passwords
-            and Redis back from it.
+            Name a place away from the server, and Redgres sends a copy of each automatic backup there. It is one locked
+            file, and a new server gets the databases, users, passwords and Redis back from it.
           </p>
         </div>
         <div class="about">
@@ -267,27 +342,27 @@
             <tbody>
               <tr>
                 <th scope="row">Every night, or when you choose</th>
-                <td>All databases, Redis with its users, and the state of Redgres are saved. You set the days and the time, and can ask for one at any moment</td>
+                <td>All databases, Redis with its users, and the state of Redgres are saved. You set the days, the time and how often, at most once an hour, and can ask for one at any moment</td>
               </tr>
               <tr>
                 <th scope="row">Then the test</th>
-                <td>The backup is restored into a throwaway PostgreSQL and a throwaway Redis on the same server</td>
+                <td>One backup a day is restored into a throwaway PostgreSQL and a throwaway Redis on the same server</td>
               </tr>
               <tr>
                 <th scope="row">A copy elsewhere</th>
-                <td>You download it, locked with a password you choose, or a command of yours takes it away</td>
+                <td>It goes to a storage with S3 or a server with SFTP, locked with a password you choose. Or you download it, or a command of yours takes it away</td>
               </tr>
               <tr>
                 <th scope="row">One database back</th>
                 <td>Beside the present one, to look first, or in its place, with an undo</td>
               </tr>
               <tr>
-                <th scope="row">Everything back</th>
-                <td>A new server takes the file on its first page</td>
+                <th scope="row">Another server</th>
+                <td>It gets the databases, users, passwords, Redis and your account back from the file. You begin on its first page</td>
               </tr>
               <tr>
                 <th scope="row">Kept</th>
-                <td>The newest of each of the last 7 days, or as many as you choose, and always the two newest. A deleted database for 30 days</td>
+                <td>All of the last two days while there is room, then the newest of each day, for 7 days or as many as you choose. A deleted database for 30 days</td>
               </tr>
             </tbody>
           </table>
@@ -327,6 +402,9 @@
             The console listens on the server only, too. You reach it through a Cloudflare Tunnel on your own domain, or
             through SSH. On a new server it also answers the address you installed from, until your domain works.
           </p>
+          <p>
+            If you want it, the sign-in asks for a code from an app on your phone after the password.
+          </p>
         </div>
         <a class="shot shot-settings" href="assets/screens/settings-light.webp">
           <picture>
@@ -344,6 +422,10 @@
           <p>
             Ordinary packages of the PostgreSQL project, Redis in a container, and one program. Your applications connect to
             PostgreSQL and Redis directly, with any driver or ORM. If Redgres stops, they notice nothing.
+          </p>
+          <p>
+            A server with 8&nbsp;GB of memory has room for 10 to 20 small websites, one with 4&nbsp;GB for about ten.
+            <a href="install/#need">How large it should be</a>
           </p>
         </div>
         <div class="about">
@@ -379,7 +461,7 @@
               <tr>
                 <th scope="row">
                   <strong>PgBouncer</strong>
-                  <span>Pooled connections. You can leave it out</span>
+                  <span>Pooled connections, up to 1000 at once. You can leave it out</span>
                 </th>
                 <td data-name="Port"><code>6432</code></td>
                 <td>The server, and the addresses you let in</td>
@@ -390,7 +472,7 @@
                   <span>In a Docker container</span>
                 </th>
                 <td data-name="Port"><code>6380</code></td>
-                <td>The server only. Elsewhere, use an SSH tunnel</td>
+                <td>The server. Containers that you add to its Docker network use <code>redgres-redis:6379</code>. From another computer you need an SSH tunnel</td>
               </tr>
               <tr>
                 <th scope="row">
@@ -436,7 +518,8 @@
           <ul>
             <li>No service for others: it has one owner, no teams, and no customers who sign up.</li>
             <li>No replication, no failover, no cluster. If the server is down, so are the databases.</li>
-            <li>No recovery to a chosen minute. You can go back to a backup: one every night, or on the days you choose, and one when you ask.</li>
+            <li>No recovery to a chosen minute. You can go back to a backup: one is made every night, or as often as every hour, and one when you ask.</li>
+            <li>No Redis for other computers. It answers on its own server only. From another computer you need an SSH tunnel.</li>
             <li>No SQL editor of its own. For queries it installs pgAdmin, and <code>psql</code> works in the terminal.</li>
             <li>No upgrade to another major version of PostgreSQL, and no adoption of a cluster that is on the server already.</li>
             <li>No sign-in, file storage or generated API for your application. <a href="compare/">Supabase and Neon have those</a>.</li>
@@ -480,13 +563,15 @@
             <dd>
               The installer does not take over an existing cluster.
               <a href="install/#app-only">The application alone</a> works with a PostgreSQL 17, 18 or 19 that accepts TLS and
-              a Redis 8.2, 8.8 or 8.12. It shows your databases, but cannot create one or show its password.
+              a Redis 8.2, 8.8 or 8.12. It shows your databases, but it cannot create one or show its password, and it makes
+              no backups.
             </dd>
             <dt>Does it send anything home?</dt>
             <dd>
               No. The server asks the package servers, Docker Hub and GitHub for updates, and Cloudflare and Let&rsquo;s
-              Encrypt if you connect a domain at Cloudflare. A server that does not know its own public address asks
-              api.ipify.org for it when Redgres is installed or updated. The console loads nothing from other sites.
+              Encrypt if you connect a domain at Cloudflare. Alerts, the calls to a watch service and copies of your backups
+              go only where you say. A server that does not know its own public address asks api.ipify.org for it when Redgres
+              is installed or updated. The console loads nothing from other sites.
             </dd>
           </dl>
         </div>

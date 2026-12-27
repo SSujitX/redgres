@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Install Redgres: PostgreSQL and Redis on Ubuntu, Debian or AlmaLinux</title>
-    <meta name="description" content="Install PostgreSQL 19, 18 or 17, Redis 8.12 or 8.2 and the Redgres console on Ubuntu, Debian or AlmaLinux with one command. Then sign in, update, go back or remove it." />
+    <meta name="description" content="Install PostgreSQL 19, 18 or 17, Redis 8.12 or 8.2 and the Redgres console on Ubuntu, Debian or AlmaLinux with one command. Then sign in, update or remove it." />
     <link rel="canonical" href="https://redgres.com/install/" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Redgres" />
@@ -65,8 +65,8 @@
             before anything is changed, relatives of these included.
           </p>
           <p>
-            Everything runs on this one server. With both databases and the tools on it, start with 4 processors and
-            8&nbsp;GB of memory.
+            Everything runs on this one server. Take a disk of 40&nbsp;GB or more, because the backups of a week lie on it,
+            too. At the beginning 4&nbsp;GB of it must be free.
           </p>
         </div>
         <div class="about">
@@ -104,6 +104,35 @@
               </tr>
             </tbody>
           </table>
+          <table class="versions">
+            <thead>
+              <tr>
+                <th scope="col">Size of the server</th>
+                <th scope="col">Enough for</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">1&nbsp;GB of memory, 1 processor</th>
+                <td>Trying Redgres. With less than 900&nbsp;MB the installer stops before it changes anything</td>
+              </tr>
+              <tr>
+                <th scope="row">2&nbsp;GB, 1 processor</th>
+                <td>One to three small websites</td>
+              </tr>
+              <tr>
+                <th scope="row">4&nbsp;GB, 2 processors</th>
+                <td>About ten small websites. Recommended</td>
+              </tr>
+              <tr>
+                <th scope="row">8&nbsp;GB or more, 4 processors</th>
+                <td>10 to 20 small websites</td>
+              </tr>
+            </tbody>
+          </table>
+          <p>
+            The numbers of websites are a starting point and no promise. What decides is your data and your queries.
+          </p>
         </div>
       </section>
 
@@ -231,9 +260,18 @@
             </li>
             <li><strong>Create a database</strong> and copy its connection URL.</li>
             <li>
-              <strong>Take a backup away.</strong> They are made every night, or on the days you choose, but stay on this
-              server until you download one on the page Backup and restore or
-              <a href="https://github.com/SSujitX/redgres/blob/master/docs/BACKUP_RECOVERY.md#5-off-host-copy">name a command that copies them</a>.
+              <strong>Say where Redgres writes to you</strong> when something is wrong, in Settings under Alerts: by e-mail,
+              Telegram, Discord, Slack, ntfy or to a web address.
+            </li>
+            <li>
+              <strong>Send your backups away.</strong> They are made every night, or when you choose, but stay on this
+              server. On the page Backup and restore, set up a storage with S3 or a server with SFTP, and Redgres sends
+              each automatic backup there. You can also download one, or
+              <a href="https://github.com/SSujitX/redgres/blob/master/docs/BACKUP_RECOVERY.md#52-by-a-command-of-the-owner">name a command that copies them</a>.
+            </li>
+            <li>
+              <strong>Turn on the second step at sign-in,</strong> if you want it, in Settings: a code from an app on your
+              phone after the password.
             </li>
           </ol>
         </div>
@@ -309,7 +347,8 @@
           </p>
           <p>
             It needs a PostgreSQL 17, 18 or 19 that accepts TLS and a Redis 8.2, 8.8 or 8.12. The console then shows your
-            databases, but cannot create or copy one, nor show or change its password. That needs the full installation.
+            databases, but cannot create or copy one, nor show or change its password, and makes no backups. That needs the
+            full installation.
           </p>
           <p>
             The full installation has the application in it. After one, run this only if you removed the console alone: it
@@ -363,7 +402,8 @@
           </div>
           <p>
             Going back changes the program and nothing else. It does not check whether the older version can read what the
-            newer one has written.
+            newer one has written. A version before 1.6.0 writes no alerts, sends no copies of backups, and asks for the
+            password alone, also when the second step was on.
           </p>
         </div>
       </section>

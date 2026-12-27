@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Redgres compared with Supabase, Neon, Prisma and Drizzle</title>
-    <meta name="description" content="What Redgres, Supabase, Neon, Prisma and Drizzle each do, where they run and who looks after them, from the documentation of each project, with links and the date." />
+    <meta name="description" content="What Redgres, Supabase, Neon, Prisma and Drizzle each do, where they run and who looks after them, from the documentation of each project, with links and dates." />
     <link rel="canonical" href="https://redgres.com/compare/" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Redgres" />
@@ -60,7 +60,7 @@
 
       <section class="page" aria-labelledby="table">
         <h2 id="table">Side by side</h2>
-        <p class="note" id="table-note">From the documentation of each project, read on 24 December 2026. The pages are listed below.</p>
+        <p class="note" id="table-note">Redgres as in version 1.6.0. The others from their own documentation, read on 24 December 2026. The pages are listed below.</p>
         <div class="table compare" tabindex="0" role="region" aria-labelledby="table" aria-describedby="table-note">
           <table>
             <thead>
@@ -92,7 +92,7 @@
               </tr>
               <tr>
                 <th scope="row">Redis</th>
-                <td>One, with users limited to their keys</td>
+                <td>One, for programs and containers on the same server, with users limited to their keys</td>
                 <td>Not among its parts</td>
                 <td>Not among its parts</td>
                 <td>No</td>
@@ -116,7 +116,7 @@
               </tr>
               <tr>
                 <th scope="row">Backups</th>
-                <td>Every night or on the days you choose, each restored once as a test. You download it, or arrange a copy elsewhere</td>
+                <td>Every night, or as often as every hour. One a day is restored as a test. Copies go to a storage with S3 or a server with SFTP, if you name one. You go back to a backup, not to a chosen moment</td>
                 <td>Daily on paid plans, to a chosen moment as an extra. On your own server they are your task</td>
                 <td>Back to any moment in the history window: 6 hours on the free plan, up to 30 days on others</td>
                 <td>Prisma Postgres: daily on paid plans, on days with activity</td>
@@ -124,7 +124,7 @@
               </tr>
               <tr>
                 <th scope="row">Who looks after it</th>
-                <td>You</td>
+                <td>You. Redgres can write to you when something is wrong, once you set that up</td>
                 <td>They do, or you on your own server</td>
                 <td>They do</td>
                 <td>You for the library, they for Prisma Postgres</td>
@@ -141,7 +141,7 @@
         </div>
         <div class="about">
           <ul>
-            <li>You have one server, or want one, and several small or middle-sized applications on it.</li>
+            <li>You have one server, or want one, and up to about 20 small websites or applications on it.</li>
             <li>You want plain PostgreSQL and Redis, with the data and the passwords on your own machine.</li>
             <li>You want to see and do the daily work in a browser, and still have the shell when you need it.</li>
           </ul>
@@ -157,7 +157,9 @@
             <li>You want sign-in, storage and an API for your application: take Supabase or Neon.</li>
             <li>You do not want to look after a server: take a managed database.</li>
             <li>The database has to survive the loss of a machine without a break: you need replication, which Redgres does not have.</li>
+            <li>You need the database as it was at an exact minute: Neon can do that, and Supabase as an extra. Redgres goes back to a backup.</li>
             <li>Several people need accounts with different rights: Redgres has one owner.</li>
+            <li>Applications on several servers need the same Redis: Redgres does not open its Redis to other servers. Each of them would need an SSH tunnel.</li>
             <li>You want a copy of the database for every branch of your code: Neon makes these from its storage at once. Redgres can only duplicate a database in full.</li>
           </ul>
         </div>
@@ -170,8 +172,8 @@
         <div class="about">
           <p>
             Redgres installs both and opens them from its menu. The console covers the daily work: databases, users, rows,
-            keys, backups and the server. For SQL queries, query plans and everything else that PostgreSQL can do, pgAdmin is the
-            better tool, and Redis Insight for typing Redis commands.
+            keys, backups, what PostgreSQL is busy with, and the server. For SQL queries, query plans and everything else
+            that PostgreSQL can do, pgAdmin is the better tool, and Redis Insight for typing Redis commands.
           </p>
         </div>
       </section>

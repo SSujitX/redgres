@@ -72,7 +72,7 @@
     <td width="50%" valign="top"><a href="docs/images/stats-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/stats-dark.webp"><img src="docs/images/stats-light.webp" alt="Live stats: charts of the last hour for processor, memory, network and disk, and the services with what each of them uses" width="1440"></picture></a><br><strong>Live stats</strong><br>The server and each service, now and over the last hour</td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><a href="docs/images/backups-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/backups-dark.webp"><img src="docs/images/backups-light.webp" alt="The page Backup and restore: the last backup, its restore test and the copy outside the server, and a list of earlier backups, each with Restore, Download and Delete" width="1440"></picture></a><br><strong>Backups</strong><br>Made every night or on the days you choose, and each one is restored once as a test</td>
+    <td width="50%" valign="top"><a href="docs/images/backups-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/backups-dark.webp"><img src="docs/images/backups-light.webp" alt="The page Backup and restore: the last backup, its restore test and the copy outside the server, and a list of earlier backups, each with Restore, Download and Delete" width="1440"></picture></a><br><strong>Backups</strong><br>Made every night or when you choose. One a day is restored as a test</td>
     <td width="50%" valign="top"><a href="docs/images/restore-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/restore-dark.webp"><img src="docs/images/restore-light.webp" alt="A window that restores the database shop from a backup of today, beside the present database or in its place" width="1440"></picture></a><br><strong>Bringing one back</strong><br>Beside the present database, or in its place with an undo</td>
   </tr>
   <tr>
@@ -91,24 +91,35 @@ The names and numbers in them are invented. Click a picture to see it in full si
 
 ### PostgreSQL
 
-Create a database, and it comes with its own user, a strong password and its connection URLs, direct and through PgBouncer. Duplicate it, renew its password, see who may connect. Open it to look at its tables, and search, sort and change the rows.
+Create a database, and it comes with its own user, a strong password and its connection URLs, direct and through PgBouncer. Duplicate it, renew its password, see who may connect and how many connections it may hold. Open it to look at its tables, and search, sort and change the rows.
 
-Add extensions from a page that says what each one is for: pgvector for search by meaning, PostGIS for maps, `pg_trgm` for search in text, `pg_stat_statements` to find slow queries, and 23 more. **Install** shows what is downloaded and how far it is, and PostgreSQL keeps running. Then you turn it on for the databases that need it, and off again.
+A database from another server moves in with `pg_dump`. The documentation in the console has each command ready to copy, also for Supabase, Neon and Amazon RDS. One that you made here by hand, with an ordinary user of its own, is marked **Made by hand**, and its page has the command that hands it over to Redgres. One that belongs to `postgres` needs such a user first; the documentation shows how.
 
-Changing data is off until you turn it on in Settings, one kind at a time. You see every old value beside the new one and confirm with your password before anything is saved.
+Add extensions from a page that says what each one is for: pgvector for search by meaning, PostGIS for maps, `pg_trgm` for search in text, `pg_stat_statements` to find slow queries, and 23 more. **Install** shows what is downloaded and how far it is, and PostgreSQL keeps running. Then you turn it on for the databases that need it, and off again. When an update of the server brings a newer version of one, the page names the databases that still have the older one, and you update them with one button.
+
+When a website is slow, the page **Activity** shows which connection keeps others waiting, which transactions were left open and which queries take long. You can cancel the query or end the connection there. The page also has the largest tables and, once `pg_stat_statements` is on, the queries that took the most time.
+
+A server with 8 GB of memory has room for [10 to 20 small websites](#how-large-the-server-should-be), one with 4 GB for about ten. PgBouncer takes up to 1000 connections from applications and shares the connections of PostgreSQL between the databases, so that one busy website does not take them all. PostgreSQL keeps ten connections for the console, so you get in even when all others are in use.
+
+Changing data is off until you turn it on in Settings, one kind at a time. You see every old value beside the new one and confirm with your password before anything is overwritten or deleted.
 
 PostgreSQL answers on the server only. In Settings you open it to the addresses you name, over TLS, and close it again.
 
 ### Redis
 
-Give each application its own user, which reaches the keys with its prefix and runs the commands you allow: those for a cache, for reading, for a queue, or a list you choose. Browse the keys in groups, read values of every type, and change them, their expiry, or delete them.
+Give each application its own user, which reaches the keys with its prefix and runs the commands you allow. **App with cache and jobs** fits most applications: BullMQ, Laravel with Horizon, Celery, Socket.IO and django-redis work with it, and the documentation says where each one sets its prefix. There are smaller choices for a cache, for reading and for a queue, or you pick the commands yourself. Sidekiq does not work, because it has no setting for a prefix.
+
+Containers on the same server reach Redis as `redgres-redis:6379`, once you add them to the Docker network `redgres`. The page of a user has the lines for your Compose file. It also shows which commands Redis refused to that user, and how many keys it has stored.
+
+Browse the keys in groups and read values of every type. You can change a value or its expiry, and delete keys.
 
 ### The server
 
 - **Live stats:** processor, memory, disks and network, now and over the last hour, and what PostgreSQL, Redis and the busiest processes use.
+- **Alerts:** Redgres writes to you by e-mail, Telegram, Discord, Slack, ntfy or to a web address: when something goes wrong, once a day while it lasts, and when it is over. It watches the services, the disks, the memory, the connections, the backups, the domain, waiting updates and refused sign-ins. A server that is down cannot write, so Redgres can also call a watch service such as healthchecks.io, which writes to you when the calls stop.
 - **Updates and clean-up:** which updates of the system and of Redis wait and which of them restart a database. The console installs what you choose, frees disk space and memory, restarts a service or the server, and updates Redgres.
-- **Backups:** every night, or on the days and at the time you choose, all databases, Redis and the state of Redgres, each restored into a throwaway copy before it counts as good. Bring back one database, beside the present one or in its place, and undo it if you like. Download a backup as one locked file, and [a new server gets everything back from it](#backups-and-another-server).
-- **Logs:** PostgreSQL, PgBouncer, Redis, the tunnel, sign-ins, the kernel and more, live, with filters. Together they stay below the size you choose.
+- **Backups:** all databases, Redis and the state of Redgres, every night or when you choose, as often as every hour. One backup a day is restored into a throwaway copy as a test. Bring back one database, beside the present one or in its place, and undo it if you like. Redgres can send a copy of each automatic backup to a storage with S3 or to a server with SFTP. It is one locked file, and [a new server gets the databases, their users and passwords, Redis and your account back from it](#backups-and-another-server).
+- **Logs:** PostgreSQL, PgBouncer, Redis, the tunnel, sign-ins, the kernel and more, live, with filters. Once an hour they are shortened to the size you choose. Those of the containers have a limit of their own.
 - **Terminal:** a root shell in the browser. It is off until you turn it on.
 - **Audit log:** every change with who, what, when and from where, for up to a year.
 
@@ -118,7 +129,8 @@ Scripts and AI assistants can do much of this through an [API and an MCP server]
 
 - **No service for others.** It has one owner, no teams, and no customers who sign up.
 - **No replication, failover or cluster.** It is one server. If that is down, so are the databases.
-- **No recovery to a chosen minute.** You can go back to a backup: one is made every night, or on the days you choose, and one when you ask for it.
+- **No recovery to a chosen minute.** You can go back to a backup: one is made every night, or as often as every hour if you choose that, and one when you ask for it.
+- **No Redis for other computers.** It answers programs and containers on its own server only. From another computer you need an SSH tunnel.
 - **No SQL editor of its own.** The full installation brings pgAdmin and Redis Insight for that, and opens them from the menu.
 - **No adoption of an existing cluster by the installer**, and no upgrade to another major version of PostgreSQL, such as from 18 to 19. The way there is a new server and [a backup file](#backups-and-another-server).
 
@@ -146,6 +158,17 @@ Prisma and Drizzle work with a database from Redgres like with any other. Prisma
 The full installation refuses every other system before anything is changed, relatives of these included. `latest` is never installed: each release names its versions, and the images are pinned by digest. [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) has the details.
 
 The default is the newest final version that the release was tested with. If you like it calmer, or need an extension that is not ready for 19 yet, such as TimescaleDB, take PostgreSQL 18. Redis 8.2 has the support of its makers until 1 September 2030. For 8.12 they have not named a day; normally a series ends six months after the next one comes out. They end Redis 8.8 on 29 January 2027, so the installer does not offer it any more; a server that has it goes on working and gets its patches until then. An update never moves a server to another major version of PostgreSQL or another series of Redis, such as from 8.2 to 8.12.
+
+### How large the server should be
+
+| Memory | Processors | Enough for |
+|---|---|---|
+| 1 GB | 1 | Trying Redgres |
+| 2 GB | 1 | One to three small websites |
+| **4 GB** | 2 | About ten small websites. Recommended |
+| 8 GB or more | 4 | 10 to 20 small websites |
+
+Take a disk of 40 GB or more, because the backups of a week lie on it, too. The installer refuses a server with less than 900 MB of memory or less than 4 GB of free disk. The numbers of websites are a starting point and no promise: what decides is your data and your queries.
 
 ### What is tested
 
@@ -206,7 +229,7 @@ curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install.sh |
 
 **Redgres does not run right after this.** It does not know your databases yet, so the installer ends with an error code and prints what to do: create a PostgreSQL user for it, put the two passwords into files, name both connections in `/etc/redgres/redgres.env`, create the owner, and start it with `sudo systemctl enable --now redgres`.
 
-This way also sets up no password vault. The console shows your databases, but it cannot create or copy one, nor show or change its password. The password of a Redis user is shown once there, when you create or rotate it. Only the full installation can save passwords.
+This way also sets up no password vault and no backups. The console shows your databases, but it cannot create or copy one, nor show or change its password. The password of a Redis user is shown once there, when you create or rotate it. Only the full installation can save passwords.
 
 It also installs no `cloudflared` and no certificate helper. **Domain & Network** can then create the DNS records, tunnel, and Access apps at Cloudflare, but the hostnames do not reach this server and it cannot issue certificates. Use the full installation for a working domain, or the way in through SSH that [First sign-in](#first-sign-in) describes.
 
@@ -252,7 +275,13 @@ ssh -L 8790:127.0.0.1:8790 root@SERVER
 
 Keep that session open and go to `http://127.0.0.1:8790` in Chrome, Edge or Firefox. Safari does not keep you signed in there. If you have no account yet, put `/setup#` and the rest of your link behind that address. If SSH says `cannot listen to port: 8790` or `bind [127.0.0.1]:8790`, your own computer uses that port already: write `-L 18790:127.0.0.1:8790` and open `http://127.0.0.1:18790`.
 
-To reach the console on a domain of your own, open **Domain & Network**. With a domain at Cloudflare it sets up the tunnel, the DNS records, the certificates and who may enter. For DNS elsewhere it lists what to enter.
+To reach the console on a domain of your own, open **Domain & Network**. With a domain at Cloudflare it sets up the tunnel, the DNS records, the certificates and who may enter. For DNS elsewhere it lists what to enter. Later the page says until when the certificate is valid and whether Cloudflare still takes your token, and lets you replace the token.
+
+Three things are left to do then. They hold secrets, so they work on your domain or through SSH, and not on port 8989:
+
+- **Settings, Alerts:** where Redgres writes to you when something is wrong. Until you set it up, nobody is told anything.
+- **Backup and restore, Copies away from this server:** where your backups go. Until then they stay on this server.
+- **Settings, Your sign-in:** a second step, if you want it. After the password the console then asks for a code from an app on your phone.
 
 [The setup address](docs/DOMAIN_AND_NETWORK.md#the-setup-address) says how to let another IP address in, and how to give port 8989 a time limit.
 
@@ -276,15 +305,20 @@ ls /opt/redgres/releases
 "$(readlink -f /opt/redgres/current)/installer/install.sh" rollback --non-interactive --to VERSION
 ```
 
-A rollback changes the application only. It does not undo anything in PostgreSQL, Redis or the stored passwords, and does not check whether the older release can read a newer SQLite schema. It works without a clone, because every release carries its installer; in a clone, `./deploy/install.sh rollback` does the same.
+A rollback changes the application only. It does not undo anything in PostgreSQL, Redis or the stored passwords, and does not check whether the older release can read a newer SQLite schema. A release before 1.6.0 writes no alerts, sends no copies, and asks for the password alone, also when the second step was on. It works without a clone, because every release carries its installer; in a clone, `./deploy/install.sh rollback` does the same.
 
 ## Backups and another server
 
-The page **Backup and restore** shows what is saved and whether its restore test passed. Three things you do there:
+The page **Backup and restore** shows what is saved and whether its restore test passed. Four things you do there:
 
 - **Restore** brings back one database. Beside the present one, you can take back a few rows. In its place, the present one is kept, and **Undo** puts it back. A deleted database can come back for 30 days, with its user and password.
-- **Download** makes one file, locked with a password you choose. Do this now and then: the backups lie on the same disk as the databases.
+- **Copies away from this server** sends each automatic backup to a storage with S3 or to a server with SFTP. Set this up, because the backups lie on the same disk as the databases. The copies are locked with a password you choose, and you say how long they stay. **Test** tells you whether your place works: Redgres was tried with one S3 server and with OpenSSH, not with accounts at providers.
+- **Download** makes the same kind of file for your own computer, with a password of its own.
 - **Upload a backup** takes such a file back into the console, also one from another server.
+
+In a shell `sudo /opt/redgres/current/redgres backup fetch` brings a copy back, also on a new server. There it asks for the place first.
+
+Somebody who breaks into this server could delete the copies at the other place, too. A storage with S3 can prevent that: choose **Always, delete nothing**, give Redgres an access key that may not delete, and let the storage keep old versions, because such a key can still overwrite a file.
 
 To move to another server, or after the old one is lost, install Redgres there. On its first page choose **Restore from a backup file** instead of creating an account; it then shows the command that asks for the password of the file. Or copy the file to the server yourself and run:
 
@@ -292,7 +326,7 @@ To move to another server, or after the old one is lost, install Redgres there. 
 sudo /opt/redgres/current/redgres restore FILE
 ```
 
-The databases, their users and passwords, Redis and your account come back. The domain, API keys and the files of your applications do not. The console explains each step under **Documentation**, "Move to another server".
+The databases, their users and passwords, Redis and your account come back. The domain, API keys, what you chose in Settings, the place for the copies and the files of your applications do not. A database that somebody made without Redgres is in the backup on the server, but not in the file, until you hand it over to Redgres. The console explains each step under **Documentation**, "Move to another server".
 
 ## Uninstall
 
@@ -328,12 +362,15 @@ The first removes everything, the second only the console. To delete **every** P
 
 - **The console listens on the server only.** You reach it through a Cloudflare Tunnel with Cloudflare Access, or through SSH. The one exception is port 8989: until your domain works, it is open for your own IP address, without encryption.
 - **The databases are closed.** PostgreSQL and PgBouncer let in only the addresses you name, only over TLS, and never an administrator. When Redgres can no longer renew these rules, it closes them to other computers by itself. Redis stays on the server.
-- **Passwords of databases and Redis users are stored encrypted**, and shown when you ask. They never go into logs, the audit log or the address of a page.
-- **Your own password is asked for** before data is changed, a database is dropped, the terminal opens or the server is updated. After repeated wrong passwords the sign-in is locked for a while.
-- **Dropping a database** also needs a backup from the last 24 hours that passed its restore test and that you have outside the server, too: downloaded, or copied by a command of yours. For 30 days the database can come back.
+- **A second step at sign-in**, if you turn it on: after the password a code from an app on your phone. There are ten recovery codes for the day the phone is gone. **Overview** says when and from where somebody signed in last.
+- **Passwords of databases and Redis users are stored encrypted.** They never go into logs, the audit log or the address of a page. The console shows them when you ask, and wants your own password again if you last typed it more than 30 minutes ago.
+- **Your own password is asked for** before data is overwritten or deleted, a database is dropped, the terminal opens or the server is updated. After repeated wrong passwords the sign-in is locked for a while.
+- **Dropping a database** also needs a backup from the last 24 hours that passed its restore test and that you have outside the server, too: downloaded, sent there by Redgres, or copied by a command of yours. For 30 days the database can come back.
 - **Every change is in the audit log**, without the values.
 
-What it cannot do: protect a server on which somebody else is root. Whoever knows your password and reaches the console can do everything you can, and with the terminal turned on that is root. The backups on the server are not encrypted, so treat each copy as a secret. The file that you download is locked with a password of its own. Redgres does not keep that password, and without it nobody can open the file.
+What it cannot do: protect a server on which somebody else is root. Without the second step at sign-in, whoever knows your password and reaches the console can do everything you can, and with the terminal turned on that is root. The backups on the server are not encrypted, and a command of yours copies them as they are, so treat both as a secret.
+
+The file that you download is locked with a password of its own. Redgres does not keep that password, and without it nobody can open the file. The copies that Redgres sends away are locked, too. Their password is on the server, in a file that only root can read, so that they can go at night. Save it somewhere else as well: when the server is lost, nobody can open a copy without it.
 
 [docs/SECURITY.md](docs/SECURITY.md) has the whole model. Do not report a weakness in a public issue; see [SECURITY.md](SECURITY.md).
 
@@ -345,7 +382,7 @@ What the console does with PostgreSQL, Redis and logs is also an HTTP API, descr
 claude mcp add --transport http redgres https://CONSOLE/mcp --header "Authorization: Bearer rgk_…"
 ```
 
-A key only reads unless you tick more, ends after the time you choose, and can never open the terminal, make keys or turn on data changes. It can see whether the last backup is good; only you can make, download, restore or delete one, in the console. Through a domain it also needs a service token of Cloudflare Access; through `ssh -L 8790:127.0.0.1:8790` it does not. What an assistant reads goes to the company that runs it.
+A key only reads unless you tick more, ends after the time you choose, and can never open the terminal, make keys or turn on data changes. It can see what needs a look on the server, what PostgreSQL is doing, and whether the last backup is good; only you can make, download, restore or delete one, in the console. Through a domain it also needs a service token of Cloudflare Access; through `ssh -L 8790:127.0.0.1:8790` it does not. What an assistant reads goes to the company that runs it.
 
 ## If something goes wrong
 
@@ -357,6 +394,7 @@ The console has this help, with every command, under **Documentation**. These ar
 | `healthz` is refused | `ss -lntp \| grep 8790`, then the same journal |
 | Port 8989 does not open | Normal after you signed in at your domain, and on a server installed with 1.3.0 or older, where it closed after 30 minutes. Otherwise your IP address has changed. In each case use [SSH](#first-sign-in) |
 | You forgot your password | [Set a new one](#a-lost-password) |
+| Your phone and the recovery codes are gone | [Turn off the second step](#a-lost-password) |
 | PostgreSQL does not answer | [Look at its state and its log](#postgresql-redis-and-pgbouncer) |
 | The Redis container has exited | `docker logs redgres-redis --tail 100` |
 
@@ -409,6 +447,12 @@ This makes a new password for the owner and prints it with your user name, to th
 
 ```bash
 sudo /opt/redgres/current/redgres create-owner --generate --replace --sqlite-path /var/lib/redgres/redgres.db
+```
+
+The second step at sign-in stays on, if you use it. Without your phone, sign in with a recovery code. If those are gone, too, this turns it off, and the password alone signs in:
+
+```bash
+sudo /opt/redgres/current/redgres two-step off
 ```
 
 ### The terminal of the console
@@ -464,7 +508,7 @@ sudo ufw status verbose
 ## Documentation
 
 - In the console, under **Documentation**: every page, task and server command, searchable.
-- [docs/OPERATIONS.md](docs/OPERATIONS.md): daily work, disk space, updates, incidents.
+- [docs/OPERATIONS.md](docs/OPERATIONS.md): daily work, alerts, limits for connections, disk space, updates, incidents.
 - [docs/BACKUP_RECOVERY.md](docs/BACKUP_RECOVERY.md): what a backup holds, the copy to another server, how to restore, also by hand.
 - [docs/DOMAIN_AND_NETWORK.md](docs/DOMAIN_AND_NETWORK.md) and [docs/CLOUDFLARED.md](docs/CLOUDFLARED.md): names, ports, tunnel.
 - [docs/CONFIGURATION.md](docs/CONFIGURATION.md): every setting.

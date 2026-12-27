@@ -2,7 +2,16 @@
 
 > A self-hosted console for one PostgreSQL cluster and one Redis on a Linux server you control, with the installer for both. Free and open source, Apache License 2.0.
 
-Redgres is a Go program with a React console in it. It creates PostgreSQL databases with their own role and connection URLs, creates Redis users limited to a key prefix, shows and changes rows and keys, installs extensions of PostgreSQL from a fixed list (pgvector, PostGIS, pg_trgm, pg_stat_statements and 23 more) and turns them on for single databases, makes a tested backup every night, or on the days the owner chooses, that can be downloaded as one locked file and restored, one database or everything on a new server, shows live stats and logs, installs updates of the system, and has a browser terminal that is off by default. Scripts use its HTTP API, and AI assistants its MCP server at `/mcp`, both with keys that have limited rights.
+Redgres is a Go program with a React console in it. What it does:
+
+- PostgreSQL: creates databases with their own role and connection URLs, direct and through PgBouncer, and shows and changes rows. It installs extensions from a fixed list (pgvector, PostGIS, pg_trgm, pg_stat_statements and 23 more), turns them on for single databases and updates them. The page Activity shows which connections block others and which queries take long, and the owner can end them there. The documentation has the commands to bring a database from Supabase, Neon, Amazon RDS or another server.
+- Redis: creates users limited to a key prefix, and shows and changes keys. BullMQ, Laravel, Celery, Socket.IO and django-redis work with such a user. Containers on the same server reach Redis over a Docker network.
+- Backups: every night or on chosen days, as often as every hour. One a day is restored as a test. One database can be restored alone. Redgres can send a copy of each automatic backup to a storage with S3 or a server with SFTP, as one locked file, from which a new server gets the databases, users, passwords, Redis and the account of the owner back.
+- Alerts: writes to the owner by e-mail, Telegram, Discord, Slack, ntfy or to a web address when something is wrong, and can call a watch service such as healthchecks.io for the case that the server is down. The owner sets both up.
+- Server: shows live stats and logs, installs updates of the system, and has a browser terminal that is off by default.
+- Sign-in: one owner with a password and, if the owner wants it, a second step with an authenticator app.
+
+Scripts use its HTTP API, and AI assistants its MCP server at `/mcp`, both with keys that have limited rights.
 
 Applications connect to PostgreSQL and Redis directly, with any driver or ORM, Prisma and Drizzle included. They do not go through Redgres.
 
@@ -15,11 +24,13 @@ Applications connect to PostgreSQL and Redis directly, with any driver or ORM, P
 
 - System: Ubuntu 22.04, 24.04 or 26.04, Debian 12 or 13, AlmaLinux 9 or 10, on amd64. The full installation refuses every other system.
 - PostgreSQL 19 (default), 18 or 17, Redis 8.12 (default) or 8.2, PgBouncer as an option. The application alone also works with Redis 8.8.
+- Memory: 1 GB to try it, 4 GB for about ten small websites (recommended), 8 GB for 10 to 20. These are starting points and no promise.
 
 ## What it is not
 
 - Not a hosted database service and not a backend platform like Supabase or Neon. It has one owner and no accounts for others.
-- No replication, failover or cluster, and no recovery to a chosen minute.
+- One server only: no replication, failover or cluster. No recovery to a chosen minute, only back to a backup.
+- Redis cannot be reached from other computers, except through an SSH tunnel.
 - Not accepted for production yet. The installation is tested in containers with systemd; few production servers have run it.
 
 ## Pages
