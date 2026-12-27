@@ -4910,7 +4910,7 @@ describe("App session and login", () => {
     expect(await screen.findByText("Loading tables.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /project_b/ }));
     expect(screen.queryByText("stale_items")).not.toBeInTheDocument();
-    const table = await screen.findByRole("button", { name: `${longSchema}${longTable}` });
+    const table = await screen.findByRole("button", { name: `${longSchema}.${longTable}` });
     expect(within(table).getByText(longTable, { exact: false })).toHaveClass("identifier");
     releaseA();
     await waitFor(() => {

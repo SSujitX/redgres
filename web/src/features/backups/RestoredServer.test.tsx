@@ -52,7 +52,7 @@ const without = (failures: Record<string, Partial<Moved["databases"][number]>>, 
 it("says from which backup the server came, and what only the owner can do", async () => {
   await show(movedServer);
   expect(words()).toMatch(/^Restored from the backup of today, 13:05 UTC/);
-  expect(screen.getAllByRole("listitem")).toHaveLength(6);
+  expect(screen.getAllByRole("listitem")).toHaveLength(7);
   expect(words()).toContain("Users and passwords are the same as on the old server.");
   // Looking at Overview keeps no session alive.
   expect(asked).toEqual(["/api/v1/backups?live=1"]);

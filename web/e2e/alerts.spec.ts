@@ -49,7 +49,7 @@ test("Overview says first what needs the owner, and each line leads to the page 
   }
   await list.getByRole("button", { name: "Settings" }).click();
   await expect(page).toHaveURL(/\/settings$/);
-  await expect(page.getByRole("heading", { level: 2, name: "Your password" })).toBeFocused();
+  await expect(page.getByRole("heading", { level: 2, name: "Your sign-in" })).toBeFocused();
 });
 
 test("Overview has no list when all is well, and a green mark when something only happened", async ({ shellPage: page }) => {

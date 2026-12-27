@@ -111,7 +111,7 @@ describe("filterNav", () => {
 describe("filterDocs", () => {
   it("returns catalog hits by title or keyword and fail-closes unknown ids", () => {
     expect(filterDocs("palette").map((hit) => hit.id)).toEqual(["using-search"]);
-    expect(filterDocs("inspect").map((hit) => hit.id)).toEqual(["postgres-databases"]);
+    expect(filterDocs("inspect").map((hit) => hit.id)).toEqual(["postgres-databases", "commands"]);
     // Who knows SQL looks for its words, which no button has.
     expect(filterDocs("drop").map((hit) => hit.id)).toContain("postgres-databases");
     expect(filterDocs("truncate").map((hit) => hit.id)).toEqual(["postgres-databases", "postgres-rows"]);
@@ -126,7 +126,7 @@ describe("filterDocs", () => {
   it("puts the way through the console before the one by hand", () => {
     const articles = (query: string) => filterDocs(query).filter((hit) => hit.within === "Documentation").map((hit) => hit.id);
     expect(articles("restore").slice(0, 2)).toEqual(["restore", "restore-by-hand"]);
-    expect(articles("bring back")).toEqual(["restore"]);
+    expect(articles("bring back")).toEqual(["restore", "table-deleted"]);
   });
 
   it("finds a heading, and leads to its place in the article", () => {
