@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """The owner at the console of this virtual machine, over its API. Called by run.sh, as root.
 
-usage: console.py account | seed | data | redis present|missing | url direct|pooled | open ADDRESS SOURCE | close | terminal |
+usage: console.py account | seed | data | redis present|missing | url direct|pooled | open ADDRESS SOURCE | close | terminal | twostep |
                   extensions | extended [restore] | packages | backup | restores | schedule | download FILE | logs |
                   updates | memory | reboot | rebooted | hide
 
 Prints one line "ok ..." or "not ok ..." for each check. The logs of the workflow are public,
 so an answer of the API is never printed: only its status and the code of its error.
 """
-import base64, http.client, json, os, re, socket, subprocess, sys, time, urllib.parse
+import base64, hmac, http.client, json, os, re, socket, subprocess, sys, time, urllib.parse
 
 HOST = "127.0.0.1:8790"
 ORIGIN = "http://" + HOST
@@ -172,6 +172,72 @@ def access(want, body):
        a.get("open") is want and not a.get("failed"), {k: a.get(k) for k in ("open", "applying", "failed", "closed_because")})
     ok("the firewall backs it", a.get("firewall") == "on", a.get("firewall"))
     reveal()
+
+
+# --- the second step at sign-in ---
+
+def app_code(key, steps=0):
+    """What the app on the phone shows, some half minutes from now (RFC 6238)."""
+    mac = hmac.digest(base64.b32decode(key), int(time.time() // 30 + steps).to_bytes(8, "big"), "sha1")
+    at = mac[-1] & 15
+    return "%06d" % ((int.from_bytes(mac[at:at + 4], "big") & 0x7FFFFFFF) % 1000000)
+
+
+def with_code(code):
+    """The password and then a code. Returns the answer to the code."""
+    global cookie, csrf
+    cookie = csrf = None
+    status, data, new = call("POST", "/auth/login", {"username": "admin", "password": owner()})
+    if status != 200 or data.get("step") != "code":
+        return status, data
+    cookie, csrf = new.split(";")[0], ""
+    status, data, new = call("POST", "/auth/login/code", {"code": code})
+    if status == 200:
+        cookie, csrf = re.search("redgres_session=[^;]+", new).group(0), data["csrf_token"]
+    return status, data
+
+
+def seen_from(*command):
+    """The address in the audit log after a wrong sign-in with the header of the tunnel, sent by this program."""
+    out = run([*command, "curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "-H", "Origin: " + ORIGIN, "-H", "Content-Type: application/json",
+               "-H", "CF-Connecting-IP: 203.0.113.50", "-d", '{"username":"admin","password":"wrong"}', ORIGIN + "/api/v1/auth/login"])
+    status, data, _ = call("GET", "/audit?limit=20")
+    last = next((e for e in data.get("events") or [] if e["action"] == "owner.login" and e["outcome"] != "success"), {})
+    return "%s %s" % (out, last.get("client_ip"))
+
+
+def twostep():
+    """Turns it on as Settings does, signs in with it, and turns it off as root. Then who may say where a visitor comes from."""
+    binary = "/opt/redgres/current/redgres"
+    status, data, _ = call("POST", "/auth/two-step/start", {"owner_password": owner()})
+    if not ok("the console makes a key for the app", status == 200 and len(data.get("qr") or []) > 20, why(status, data)):
+        return
+    key, code = data["key"], app_code(data["key"])
+    status, data, _ = call("POST", "/auth/two-step/on", {"code": code})
+    recovery = data.get("recovery_codes") or []
+    ok("a code turns the second step on", status == 200 and len(recovery) == 10, why(status, data))
+    ok("what opens the key belongs to the service alone", run(["stat", "-c", "%U:%G %a", "/var/lib/redgres/secrets/two-step.key"]) == "redgres:redgres 600")
+    status, data = with_code(code)
+    ok("the same code does not open the console", status == 401 and (data.get("error") or {}).get("code") == "code_wrong", why(status, data))
+    status, data = with_code(app_code(key, 1))
+    ok("the password and the next code do", status == 200, why(status, data))
+    status, data = with_code(recovery[0])
+    ok("so does a recovery code", status == 200, why(status, data))
+    status, data = with_code(recovery[0])
+    ok("but only once", status == 401, why(status, data))
+    log = run(["journalctl", "--namespace=+redgres", "--no-pager", "-o", "cat"])
+    ok("neither the key nor a recovery code is in a log", not any(s in log for s in [key, *recovery]))
+    out = [run([binary, "two-step", what]).split(":")[0].split(".")[0] for what in ("status", "off", "off", "status")]
+    ok("root turns it off", out == ["The second step is on", "The second step is off now", "The second step was off already", "The second step is off"], out)
+    sign_in()
+
+    got = seen_from("runuser", "-u", "nobody", "--")
+    ok("another program cannot say where a visitor comes from", got == "401 127.0.0.1", got)
+    got = seen_from()
+    ok("nor can root, while the tunnel is that of Redgres", got == "401 127.0.0.1", got)
+    # The unit of the tunnel has such an account, and there is no tunnel here.
+    got = seen_from("systemd-run", "--quiet", "--wait", "--pipe", "-p", "DynamicUser=yes", "-p", "User=cloudflared-redgres", "--")
+    ok("the tunnel can", got == "401 203.0.113.50", got)
 
 
 # --- terminal ---
@@ -682,5 +748,5 @@ elif command == "download":
 elif command == "extended":
     extended(*rest)
 else:
-    {"seed": seed, "data": data, "terminal": terminal, "extensions": extensions, "packages": packages, "backup": backup, "restores": restores,
+    {"seed": seed, "data": data, "terminal": terminal, "twostep": twostep, "extensions": extensions, "packages": packages, "backup": backup, "restores": restores,
      "schedule": schedule, "logs": logs, "updates": updates, "memory": memory, "reboot": reboot, "rebooted": rebooted}[command]()

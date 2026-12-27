@@ -175,6 +175,7 @@ rehearse() {
   step 'the URL of its Redis user' ./vm/console.py redis present || true
   other_computers || true
   step 'terminal' ./vm/console.py terminal || true
+  step 'the second step at sign-in' ./vm/console.py twostep || true
   step 'extensions of PostgreSQL' ./vm/console.py extensions || true
   step 'the data after PostgreSQL restarted for one' ./vm/console.py data || true
   step 'backup' ./vm/console.py backup || true
