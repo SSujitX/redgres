@@ -37,6 +37,17 @@ New work replaces **one** current-slice block. Do not re-copy older slices.
 
 ## Current slice
 
+### After 1.5.0, not released: an upgrade downloads before it stops the console (2026-12-27)
+
+OPS stays Partial. OPS-005, and Installer Specification, "Live update".
+
+- `redgres_update_apply` loads the images of pgAdmin and Redis Insight that are missing before it stops the console, each one three times at most. What does not come leaves both as they are, with a notice at the end.
+- **Measured** on virtual machines of GitHub with a line of 200 Mbit/s, where something asked the console five times a second, from the published 1.4.0 (run 52097960630): away for 197.9 seconds on the way to the published 1.5.0, and for 8.0 seconds on the way to the corrected build.
+- The public scripts and the downloads inside the installer try a refused connection again (`--retry-connrefused`): curl does not do that by itself.
+- **Review** by an agent that had not written it: a download that failed was tried again while the console was stopped, and the test of the order passed without the change. Both are corrected, and the tests fail with the code of 1.5.0.
+
+Known and left: with the console stopped, an update still asks for the lists of packages, for `cloudflared` and `certbot`; when something else has the lock of `apt`, that can take up to ten minutes.
+
 ### 1.5.0: PostgreSQL 19 and Redis 8.12 as the default, extensions of PostgreSQL, patches of Redis from the console, backups on chosen days (2026-12-27)
 
 AUTH, PLAT, PG, REDIS and OPS stay Partial. ADR-026, ADR-020 for the patches of Redis, ADR-027 for when backups run, and ADR-028 for the page Extensions. It ran on the operator's PC (Windows, Docker, containers with systemd and a firewall that is on, a stand-in for GitHub) and on GitHub's machines.
