@@ -52,7 +52,7 @@ Version 1.5.1 has to live with every file that is written now, because the owner
 - A backup without Redis is not "all of this server". The page stops saying that everything is saved until there is one again.
 - A Redis that is stopped on purpose, for good, leaves a backup that fails each night and still holds everything else. Overview says so each day.
 - For up to a day the newest backup can be one that opens no deletion of a database, while an older one does. The page offers that one for the download.
-- The databases that somebody brought in by hand are still not in the file for a new server (ADR-025, point 9). They are now named in the list, in the window of the download and on Overview, with the way to take them over.
+- The databases that somebody made by hand are still not in the file for a new server (ADR-025, point 9). They are now named in the list, in the window of the download and on Overview, with the way to hand them over to Redgres.
 - **A download still starts again from the beginning after a break** (ADR-025, point 11). The file is locked while it is sent, with a new random key for each download. Going on in the middle needs that key and the state of the cipher kept in the memory of the web process for as long as a download can take, and a link that works more than once. The library for the format has no way to begin in the middle, so the encryption would have to be written here. The other way, a finished file on the disk, needs the room of a second backup.
 
 ## Alternatives
