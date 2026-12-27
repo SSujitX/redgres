@@ -1,4 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
+import { statusWith } from "./alerts-data";
 import { backup, backupRun, backups, backupsNow, everyDay, keptCopy, keptDatabase, keptRedis, longName, mockBackups, movedServer, nightRun, restored, restoreRun } from "./backups-data";
 import { expect, interceptShellAPIs, openSetupAddress, test } from "./e2e-fixtures";
 
@@ -622,18 +623,19 @@ test("the databases lead to what can come back", async ({ shellPage: page }) => 
 });
 
 test("Overview speaks of backups only when something is wrong, and the health mark leads to it", async ({ shellPage: page }) => {
-  let status: object = { configured: true, overdue: false, last_run: { outcome: "succeeded" }, last_backup: { completed_at: "2026-12-25T02:41:07Z", failed_databases: [] } };
+  let status = statusWith([]);
   await mockBackups(page);
-  await page.route("**/api/v1/backup", (route) => route.fulfill({ json: status }));
+  await page.route(/\/api\/v1\/status(\?.*)?$/, (route) => route.fulfill({ json: status }));
   await page.goto("/system");
   await expect(page).toHaveURL(/\/backups$/);
   await page.getByRole("button", { name: "Health: Healthy. Open Overview" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Overview");
   await expect(page.getByLabel("Redis: Reachable")).toBeVisible();
   await expect(page.getByRole("main").getByText(/backup/i)).toHaveCount(0);
-  status = { ...status, overdue: true, last_backup: { completed_at: "2026-12-22T14:00:00Z", failed_databases: [] } };
+  status = statusWith([{ id: "backup", level: "look", since: "2026-12-24T02:30:00Z", params: { reason: "late", at: "2026-12-22T14:00:00Z" } }]);
   await page.getByRole("button", { name: "Refresh" }).click();
-  await expect(page.getByText(/^No backup for 3 days\./)).toBeVisible();
+  await expect(page.getByText(/^There has been no backup for 3 days\./)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Health: Needs a look (1). Open Overview" })).toBeVisible();
   await page.getByRole("main").getByRole("button", { name: "Backup and restore" }).click();
   await expect(page).toHaveURL(/\/backups$/);
 });

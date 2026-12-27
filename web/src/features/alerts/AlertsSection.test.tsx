@@ -60,7 +60,7 @@ it("adds a mailbox, sends a test at once, and says how it went", async () => {
   type("Mail server", "smtp.example.com");
   type("User name", "you@example.com");
   expect(screen.getByLabelText("Sender")).toHaveValue("you@example.com");
-  type("Password of the mailbox", "an app password");
+  type("Password of the mailbox", "abcd efgh ijkl");
   expect(save).toBeDisabled();
   type("Your Redgres password", "owner");
   fireEvent.click(save);
@@ -72,13 +72,13 @@ it("adds a mailbox, sends a test at once, and says how it went", async () => {
       method: "POST",
       path: "/ways",
       body: {
-        kind: "email", host: "smtp.example.com", port: 587, user: "you@example.com", password: "an app password",
+        kind: "email", host: "smtp.example.com", port: 587, user: "you@example.com", password: "abcd efgh ijkl",
         from: "you@example.com", to: "me@example.com", owner_password: "owner",
       },
     },
     { method: "POST", path: `/ways/${mail.id}/test`, body: {} },
   ]);
-  expect(document.body.textContent).not.toContain("an app password");
+  expect(document.body.textContent).not.toContain("abcd efgh ijkl");
 });
 
 it("says at the field what the server found wrong, and keeps the password for the next attempt", async () => {

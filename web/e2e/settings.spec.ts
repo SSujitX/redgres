@@ -1,4 +1,4 @@
-/** Settings: four parts on one page, and the ways that lead to each of them. */
+/** Settings: five parts on one page, and the ways that lead to each of them. */
 import type { Page } from "@playwright/test";
 import { test, expect } from "./e2e-fixtures";
 
@@ -47,6 +47,7 @@ for (const { width, height } of viewports) {
     await page.goto("/settings");
     await expect(page.getByRole("button", { name: "Close access" })).toBeVisible();
     await expect(page.getByRole("combobox", { name: "Server logs" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Add a way" })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 
     const page_ = page.locator(".settings-page");
@@ -58,7 +59,7 @@ for (const { width, height } of viewports) {
         return { left: Math.round(name.left), control: Math.round(control.right), row: Math.round(box.right) };
       }),
     );
-    expect(rows).toHaveLength(10);
+    expect(rows).toHaveLength(14);
     expect(new Set(rows.map((row) => row.left)).size).toBe(1);
     expect(new Set(rows.map((row) => row.row)).size).toBe(1);
     if (width >= 768) {
@@ -66,7 +67,7 @@ for (const { width, height } of viewports) {
     }
     // Every part has one heading, and they stand in one line.
     const heads = await page_.locator("h2").evaluateAll((items) => items.map((item) => Math.round(item.getBoundingClientRect().left)));
-    expect(heads).toHaveLength(4);
+    expect(heads).toHaveLength(5);
     expect(new Set(heads).size).toBe(1);
   });
 }
@@ -88,7 +89,7 @@ test("a part that another page leads to stays below the top bar while the parts 
 });
 
 for (const viewport of viewports) {
-  for (const last of ["postgres/access", "storage", "settings/changes"]) {
+  for (const last of ["postgres/access", "storage", "settings/changes", "alerts"]) {
     test(`a part comes as far up as the page allows at ${viewport.width}x${viewport.height} with ${last} last`, async ({
       shellPage: page,
     }) => {
@@ -105,6 +106,7 @@ for (const viewport of viewports) {
       await expect(page.getByRole("button", { name: "Close access" })).toBeAttached();
       await expect(page.getByRole("combobox", { name: "Server logs" })).toBeAttached();
       await expect(page.getByRole("switch", { name: "Delete Redis keys" })).toBeEnabled();
+      await expect(page.getByRole("button", { name: "Add a way" })).toBeAttached();
       await expect
         .poll(() =>
           page.evaluate(() => {
@@ -180,7 +182,9 @@ for (const viewport of viewports) {
     });
     await page.goto("/settings");
     await expect(page.getByRole("combobox", { name: "Server logs" })).toBeAttached();
-    const switches = page.getByRole("switch");
+    // The one among the alerts opens a question first, so it waits for nothing.
+    const parts = page.locator(".settings-part:not([aria-labelledby='settings-alerts'])");
+    const switches = parts.getByRole("switch");
     await expect(switches).toHaveCount(6);
     // The switches have their answer. What stands above them does not, and it can still push them down.
     for (const item of await switches.all()) {
@@ -192,7 +196,7 @@ for (const viewport of viewports) {
         new Promise<number[][]>((done) => {
           const seen: number[][] = [];
           const look = () => {
-            const items = [...document.querySelectorAll<HTMLButtonElement>('[role="switch"]')];
+            const items = [...document.querySelectorAll<HTMLButtonElement>('[role="switch"]:not([aria-labelledby="setting-sign-ins-name"])')];
             if (items.some((item) => !item.disabled)) {
               seen.push(items.map((item) => Math.round(item.getBoundingClientRect().top + window.scrollY)));
             }

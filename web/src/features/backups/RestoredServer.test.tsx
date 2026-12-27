@@ -52,7 +52,7 @@ const without = (failures: Record<string, Partial<Moved["databases"][number]>>, 
 it("says from which backup the server came, and what only the owner can do", async () => {
   await show(movedServer);
   expect(words()).toMatch(/^Restored from the backup of today, 13:05 UTC/);
-  expect(screen.getAllByRole("listitem")).toHaveLength(5);
+  expect(screen.getAllByRole("listitem")).toHaveLength(6);
   expect(words()).toContain("Users and passwords are the same as on the old server.");
   // Looking at Overview keeps no session alive.
   expect(asked).toEqual(["/api/v1/backups?live=1"]);
@@ -60,7 +60,9 @@ it("says from which backup the server came, and what only the owner can do", asy
   fireEvent.click(screen.getByRole("button", { name: "API keys" }));
   expect(go.onNavigate.mock.calls).toEqual([["domain"], ["api-keys"]]);
   fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-  expect(go.onOpenSettings).toHaveBeenCalledWith("postgres");
+  // Where the messages went is in no backup, so the owner has to do it again.
+  fireEvent.click(screen.getByRole("button", { name: "alerts" }));
+  expect(go.onOpenSettings.mock.calls).toEqual([["postgres"], ["alerts"]]);
 });
 
 it("names what is lost with the old server before it says to turn that off", async () => {

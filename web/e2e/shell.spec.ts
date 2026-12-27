@@ -7,6 +7,7 @@
  */
 import type { Locator, Page } from "@playwright/test";
 import { CSRF_CANARY, linesOf, test, expect } from "./e2e-fixtures";
+import { statusWith } from "./alerts-data";
 import { backup, calmBackups } from "./backups-data";
 import { calmHistory, calmStats } from "./server-data";
 
@@ -303,10 +304,15 @@ test("the word of the health fits beside everything in the bar, and each state h
     route.fulfill({ json: { owner: { username: "owner-of-the-whole-console" }, csrf_token: CSRF_CANARY, request_id: "a".repeat(32), tool_links: {} } }),
   );
   const shapes: string[] = [];
-  for (const state of ["ok", "unavailable", "silent", "asked"]) {
+  // As many as there can be: every check at once.
+  const all = Array.from({ length: 20 }, (_, index) => ({ id: `check_${index}`, level: "look" as const, since: "2026-12-28T12:00:00Z", params: {} }));
+  for (const state of ["ok", "unavailable", "counted", "silent", "asked"]) {
     await page.route(/\/api\/v1\/status(\?.*)?$/, (route) => {
       if (state === "asked") {
         return;
+      }
+      if (state === "counted") {
+        return route.fulfill({ json: statusWith(all) });
       }
       return state === "silent"
         ? route.abort("connectionrefused")
@@ -321,7 +327,7 @@ test("the word of the health fits beside everything in the bar, and each state h
     });
     await page.goto("/audit");
     const button = page.getByRole("button", { name: /Open Overview$/ });
-    await expect(button).toHaveText({ ok: "Healthy", unavailable: "Needs a look", silent: "No answer", asked: "Checking" }[state]!);
+    await expect(button).toHaveText({ ok: "Healthy", unavailable: "Needs a look", counted: "Needs a look (20)", silent: "No answer", asked: "Checking" }[state]!);
     shapes.push(
       await button.locator(".health-mark").evaluate((mark) => {
         const { borderRadius, transform, backgroundColor } = getComputedStyle(mark);

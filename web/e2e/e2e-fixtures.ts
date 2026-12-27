@@ -5,6 +5,7 @@
  * session/status/audit mocked and the authenticated shell rendered.
  */
 import { test as base, expect, type Locator, type Page, type Route } from "@playwright/test";
+import { noAlerts } from "./alerts-data";
 import { noBackups } from "./backups-data";
 import { foreignExtensions } from "./extensions-data";
 import { calmHistory, calmStats, quietState } from "./server-data";
@@ -46,6 +47,7 @@ const STATUS_BODY = {
     { id: "redis", state: "ok" },
     { id: "tool_links", state: "not_configured" },
   ],
+  findings: [],
   request_id: "00000000000000000000000000000002",
 };
 
@@ -304,6 +306,9 @@ async function interceptShellAPIs(page: Page) {
 
   // Changes to data: everything turned off, as on a new install
   await page.route("**/api/v1/settings/changes", (route) => jsonRoute(route, "GET", CHANGE_SWITCHES_BODY));
+
+  // Alerts: nobody is told anything, as on a new install
+  await page.route("**/api/v1/alerts", (route) => jsonRoute(route, "GET", noAlerts));
 
   // Backups: none, as on an install of the application alone
   await page.route("**/api/v1/backup", (route) => jsonRoute(route, "GET", { configured: false, overdue: false }));
