@@ -198,17 +198,17 @@ test.describe("access from other computers", () => {
         const [entry, bar] = [await field.boundingBox(), await actions.boundingBox()];
         return entry!.y + entry!.height - bar!.y;
       };
-      // In a low window the dialog opens at its top, with its first field.
+      // In a low window the dialog opens at its top, with its first field. It scrolls one frame after what it follows.
       await dialog.getByLabel("Addresses, one per line").fill("198.51.100.4");
       await page.keyboard.press("Tab");
       await page.keyboard.press("Tab");
       await expect(field).toBeFocused();
-      expect(await covered()).toBeLessThanOrEqual(0);
+      await expect.poll(covered).toBeLessThanOrEqual(0);
       await page.keyboard.type("wrong");
       await page.keyboard.press("Enter");
       await expect(dialog.getByRole("alert")).toHaveText("Your Redgres password is incorrect.");
       await expect(field).toBeFocused();
-      expect(await covered()).toBeLessThanOrEqual(0);
+      await expect.poll(covered).toBeLessThanOrEqual(0);
       const tops = await actions.getByRole("button").evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().top));
       expect(new Set(tops).size).toBe(1);
     });

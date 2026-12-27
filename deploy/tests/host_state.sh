@@ -181,6 +181,7 @@ units (motd-news|apt-news|esm-cache|ua-|fwupd|man-db|logrotate|fstrim|e2scrub|up
 units (ldconfig|ufw|sssd-kcm|systemd-(fsck-root|fsckd|hwdb-update|journal-catalog-update|machine-id-commit|sysusers|update-done))\.service active	jobs of the system that a start needs or not
 settings net\.(bridge|netfilter)\..*	a kernel module that stays loaded until the server restarts
 settings net\.ipv4\.(tcp_fastopen_key|tcp_mem|udp_mem) .*	a value that the kernel chooses at every start
+settings (fs\.(file-max|(epoll|inotify)\.max_user_watches)|kernel\.threads-max|user\.max_[a-z]+_namespaces) .*	a value that the kernel chooses at every start
 settings net\.ipv4\.conf\.(en|eth)[^.]*\.accept_redirects .*	UFW decides it for a network card, but only at a start
 EOF
 }
