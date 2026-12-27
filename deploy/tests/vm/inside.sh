@@ -152,6 +152,8 @@ host() {
   found=inactive
   ! systemctl cat redgres-tls-issue.path | grep -qx 'Wants=redgres-tls-issue.timer' || found=active
   [[ "$(systemctl is-active redgres-tls-issue.timer)" == "${found}" ]] || bad+="redgres-tls-issue.timer $(systemctl is-active redgres-tls-issue.timer), "
+  # What the timer starts every hour. Without a domain it has nothing to do, and that is no failure.
+  systemctl start redgres-tls-issue.service || bad+="redgres-tls-issue.service failed, "
   is 'every unit is active' '' "${bad}"
   versions
   is 'the firewall is on' on "$(firewall_is_on)"
