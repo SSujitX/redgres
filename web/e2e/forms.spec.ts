@@ -243,7 +243,7 @@ test("lists answer the pointer, and a button that waits does not", async ({ shel
   await list.hover();
   await expect.poll(border).not.toBe(calm);
 
-  const waiting = page.getByRole("button", { name: "Change", exact: true });
+  const waiting = page.locator(".setting-row").filter({ hasText: "Access from other computers" }).getByRole("button", { name: "Change", exact: true });
   await expect(waiting).toHaveAttribute("aria-disabled", "true");
   const ground = () => waiting.evaluate((node) => getComputedStyle(node).backgroundColor);
   const before = await ground();

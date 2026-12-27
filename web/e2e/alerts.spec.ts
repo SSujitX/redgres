@@ -27,9 +27,9 @@ test("Overview says first what needs the owner, and each line leads to the page 
   await page.goto("/");
   const list = page.getByRole("region", { name: "Needs a look" });
   await expect(list.getByRole("listitem")).toHaveText([
-    "Only 4% of the disk with the databases and the backups is free, 3.2 GB. PostgreSQL stops when its disk is full. For 40 minutes.Updates and clean-up",
+    "Only 4% of the disk with the databases and the backups is free, 3.2\u00a0GB. PostgreSQL stops when its disk is full. For 40 minutes.Updates and clean-up",
     "The last backup has no good copy of 2 databases. For 9 hours.Backup and restore",
-    "Somebody signed in to the console from 2001:db8:85a3:8d3:1319:8a2e:370:7348, which was not seen in the last 90 days. 89 minutes ago.Settings",
+    "Somebody signed in to the console from 2001:db8:85a3:8d3:1319:8a2e:370:7348, which was not seen in the last 90 days. 1 hour ago.Settings",
   ]);
   // What only happened is no fault, so the mark does not count it.
   await expect(page.getByRole("button", { name: "Health: Needs a look (2). Open Overview" })).toBeVisible();

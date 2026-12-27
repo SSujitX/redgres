@@ -54,8 +54,11 @@ export function AlertsArticle() {
       </ol>
       <p>
         There can be five ways at once, and every message goes to all of them. Then set up a watch service as well: a
-        server that is down cannot write to anybody. <DocLink to="alerts" at="When the whole server is down" /> has the
-        steps.
+        server that is down cannot write to anybody. The steps are below, under{" "}
+        <DocLink to="alerts" at="When the whole server is down">
+          When the whole server is down
+        </DocLink>
+        .
       </p>
       <H2>What Redgres looks after</H2>
       <Terms>

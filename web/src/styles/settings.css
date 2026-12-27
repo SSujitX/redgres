@@ -188,7 +188,15 @@
   margin-bottom: var(--space-4);
 }
 
-/* The steps at the other side, then what they lead to. */
+.way-form {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.way-form > .way-steps {
+  margin: 0;
+}
+
 .way-steps {
   display: grid;
   gap: var(--space-1);
