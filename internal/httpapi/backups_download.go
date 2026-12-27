@@ -14,7 +14,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -277,19 +276,9 @@ func (s *Server) prepareDownload(b *storedBackup, password string) (_ *download,
 		send: func(ctx context.Context, w io.Writer) error { return backupfile.Write(ctx, w, password, source) }}, nil
 }
 
-var notInName = regexp.MustCompile(`[^a-z0-9-]+`)
-
-// downloadName is redgres-db1-2026-12-25.age. The name of the server is foreign.
+// downloadName is redgres-db1-2026-12-25.age.
 func downloadName(b *storedBackup) string {
-	server, _, _ := strings.Cut(strings.ToLower(b.server), ".")
-	server = strings.Trim(notInName.ReplaceAllString(server, "-"), "-")
-	if len(server) > 40 {
-		server = strings.Trim(server[:40], "-")
-	}
-	if server == "" {
-		server = "server"
-	}
-	return "redgres-" + server + "-" + b.madeAt.Format(time.DateOnly) + ".age"
+	return "redgres-" + backupfile.ServerInName(b.server) + "-" + b.madeAt.Format(time.DateOnly) + ".age"
 }
 
 // readableByOthers answers the request on an address where the password of the file
