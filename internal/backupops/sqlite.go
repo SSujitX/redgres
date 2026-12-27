@@ -27,6 +27,8 @@ type sqliteSource struct {
 	database   string
 }
 
+func (s *sqliteSource) part() string { return backup.PartRecords }
+
 func (s *sqliteSource) prepare(context.Context) (space, error) {
 	info, err := os.Lstat(s.database)
 	if err != nil || !info.Mode().IsRegular() {

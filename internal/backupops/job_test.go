@@ -438,7 +438,7 @@ func TestMissingRoomIsSaidInNumbers(t *testing.T) {
 	if err := j.run(t.Context()); err == nil {
 		t.Fatal("run succeeded")
 	}
-	if run := j.last(); run.Failed != backup.FailureDiskFull || run.NeedBytes != 6<<30+spareBytes || run.FreeBytes != 2<<30 {
+	if run := j.last(); run.Failed != backup.FailureDiskFull || run.NeedBytes != 5<<30+spareBytes || run.WantBytes != 6<<30+spareBytes || run.FreeBytes != 2<<30 {
 		t.Errorf("before the start: %+v", run)
 	}
 	src.need, src.captureErr = space{set: 1 << 30}, failure(backup.FailurePostgresBackup, &fs.PathError{Op: "write", Err: syscall.ENOSPC})
@@ -449,6 +449,75 @@ func TestMissingRoomIsSaidInNumbers(t *testing.T) {
 	if run := j.last(); run.Failed != backup.FailureDiskFull || run.NeedBytes != 2<<30+spareBytes || run.FreeBytes != 2<<30 {
 		t.Errorf("in the middle: %+v", run)
 	}
+}
+
+// The owner reads what would go, and nothing went before. So he need not wait to agree.
+func TestTheOwnerAgreesToWhatGoes(t *testing.T) {
+	const unit = spareBytes
+	src := &fakeSource{need: space{set: unit}}
+	j, r := testJob(t, src)
+	var hourly []string
+	for hour := 12; hour > 5; hour-- {
+		id := placeSetBy(t, r, backupwork.ByTimer, hoursAgo(hour), true, "app")
+		resizeSet(t, r, id, unit)
+		hourly = append(hourly, id)
+	}
+	spare := spareOf(t, r)
+	roomFor(t, r, unit, 1)
+	j.ask(t, time.Now())
+	if err := j.run(t.Context()); err == nil {
+		t.Fatal("run succeeded")
+	}
+	run := j.last()
+	if run.Failed != backup.FailureDiskFull || run.WantBytes != 2*unit || run.PauseUntil == nil || run.PauseUntil.After(time.Now()) || len(setNames(t, r)) != len(hourly) {
+		t.Fatalf("run = %+v, %d backups", run, len(setNames(t, r)))
+	}
+	// The last two are not among those that can be spared, whoever names them.
+	writeRequest(t, j.requestFile, backupwork.BackupRequest{ID: askedID, At: time.Now(), Remove: append([]string{hourly[6], hourly[5]}, spare...)})
+	if err := j.run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	left := setNames(t, r)
+	if len(left) != len(hourly) || slices.Contains(left, spare[0]) || !slices.Contains(left, spare[1]) || !slices.Contains(left, hourly[6]) {
+		t.Errorf("left are %v, want them without %s", left, spare[0])
+	}
+}
+
+func TestOnlyOneBackupOfADayIsTested(t *testing.T) {
+	src := &fakeSource{}
+	j, _ := testJob(t, src)
+	tests := 0
+	src.onTest = func() { tests++ }
+	j.chooses(t, func(s *backupwork.Schedule) { s.Every = 1 })
+	run := func(want int, why string) backupwork.BackupRun {
+		t.Helper()
+		if err := j.run(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if tests != want {
+			t.Errorf("%s: %d tests, want %d", why, tests, want)
+		}
+		return j.last()
+	}
+	first := run(1, "the first one")
+	if first.TestedAt.IsZero() || !first.TestedAt.Equal(first.StartedAt) {
+		t.Errorf("first = %+v", first)
+	}
+	if second := run(1, "the next one"); !second.TestedAt.Equal(first.TestedAt) || second.Seconds != first.Seconds {
+		t.Errorf("second = %+v", second)
+	}
+	j.rest(t, time.Now())
+	j.ask(t, time.Now())
+	run(2, "one by hand")
+	last := j.last()
+	last.TestedAt = time.Now().AddDate(0, 0, -1)
+	if err := writeRecord(j.runFile, last); err != nil {
+		t.Fatal(err)
+	}
+	run(3, "the day after")
+	j.chooses(t, nil)
+	run(4, "one a day")
+	run(5, "one a day, started by root")
 }
 
 func TestTheOwnerEndsARun(t *testing.T) {
@@ -477,7 +546,10 @@ func TestTheOwnerEndsARun(t *testing.T) {
 	}
 
 	// Ending every one of them does not fill the disk.
-	for range 3 {
+	for i := range 4 {
+		if i == 3 {
+			ageSets(t, r, 3)
+		}
 		j.rest(t, time.Now())
 		j.ask(t, time.Now())
 		if err := j.run(t.Context()); !errors.Is(err, context.Canceled) {
@@ -638,16 +710,21 @@ func TestTheConsoleIsNotToldTwiceThatItCannotBeTold(t *testing.T) {
 	}
 }
 
-// day is an hour of yesterday or of a day before it. Today every hour could still be
-// to come.
+// day is an hour of three days ago or of a day before that. All younger ones stay.
 func day(before, hour int) time.Time {
 	now := time.Now()
-	return time.Date(now.Year(), now.Month(), now.Day()-1-before, hour, 0, 0, 0, time.Local)
+	return time.Date(now.Year(), now.Month(), now.Day()-3-before, hour, 0, 0, 0, time.Local)
 }
 
 // placeSet puts a backup from another time into the catalog. A name with a minus is a
 // database whose dump did not restore.
 func placeSet(t *testing.T, r *runner, at time.Time, tested bool, databases ...string) string {
+	t.Helper()
+	return placeSetBy(t, r, backupwork.ByUnknown, at, tested, databases...)
+}
+
+// placeSetBy adds an inventory, unless nobody knows who asked for the backup.
+func placeSetBy(t *testing.T, r *runner, by backupwork.By, at time.Time, tested bool, databases ...string) string {
 	t.Helper()
 	c, err := openCatalog(r.catalogDir, r.owner)
 	if err != nil {
@@ -670,7 +747,10 @@ func placeSet(t *testing.T, r *runner, at time.Time, tested bool, databases ...s
 	if tested {
 		set.manifest.Restore = backup.RestoreEvidence{Isolated: true, Outcome: backup.RestoreOutcomeSucceeded, BackupSetID: set.id, CompletedAt: at.UTC()}
 	}
-	if err := errors.Join(set.writeManifest(), set.place()); err != nil {
+	if by != backupwork.ByUnknown {
+		err = set.describe(&backupwork.Inventory{Kind: backupwork.InventoryKind, Version: 1, MadeAt: at.UTC(), By: by})
+	}
+	if err := errors.Join(err, set.writeManifest(), set.place()); err != nil {
 		t.Fatal(err)
 	}
 	return set.id
@@ -728,7 +808,7 @@ func TestWhichBackupsAreKept(t *testing.T) {
 			defer c.close()
 			set := &backupSet{id: want[0], failed: []failedDatabase{{name: "shut"}}}
 			set.manifest.Artifacts = []backup.Artifact{{Kind: backup.ArtifactKindPostgresDatabase, Name: "app"}}
-			since := map[string]time.Time{"gone": day(28, 1), "longgone": day(30, 1)}
+			since := map[string]time.Time{"gone": time.Now().AddDate(0, 0, -29), "longgone": time.Now().AddDate(0, 0, -31)}
 			asked := func(names []string) map[string]time.Time {
 				if slices.Contains(names, "app") || slices.Contains(names, "shut") {
 					t.Errorf("%q are not deleted", names)

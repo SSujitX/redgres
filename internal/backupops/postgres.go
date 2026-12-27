@@ -3,6 +3,7 @@ package backupops
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/SSujitX/redgres/internal/backup"
@@ -73,6 +75,7 @@ type postgresSource struct {
 // dumpedDatabase is what the restore test needs to know about a dump.
 type dumpedDatabase struct {
 	rowCounts string
+	bytes     int64 // on the disk, not of the dump
 	timeout   time.Duration
 }
 
@@ -158,6 +161,9 @@ const sessionOptions = "-c role=none -c local_preload_libraries= -c quote_all_id
 const sessionSQL = `SET restrict_nonsystem_relation_kind = 'view, foreign-table'; SET client_encoding = 'UTF8'; SET search_path = pg_catalog;
 SET lock_timeout = '` + lockWait + `';`
 
+// part is empty: without PostgreSQL there is no backup.
+func (p *postgresSource) part() string { return "" }
+
 func (p *postgresSource) prepare(ctx context.Context) (space, error) {
 	for _, major := range release.PostgreSQLMajors {
 		bin := p.family.PostgresBin(strconv.Itoa(major))
@@ -198,7 +204,7 @@ func (p *postgresSource) prepare(ctx context.Context) (space, error) {
 		largest = max(largest, database.Bytes)
 	}
 	// The restore test holds one database at a time.
-	return space{set: total, scratch: 2*largest + throwawayOverhead}, nil
+	return space{set: total, scratch: testSpace(largest)}, nil
 }
 
 // readCluster takes over the answer of clusterSQL without what restores left behind.
@@ -392,7 +398,7 @@ func (p *postgresSource) dump(ctx context.Context, set *backupSet, target cluste
 	if err != nil {
 		return err
 	}
-	p.dumped[database] = dumpedDatabase{rowCounts: counts, timeout: target.timeout()}
+	p.dumped[database] = dumpedDatabase{rowCounts: counts, bytes: target.Bytes, timeout: target.timeout()}
 	// The dump is good. What goes wrong here only misses in the inventory.
 	switch {
 	case database == vaultDatabase:
@@ -423,29 +429,59 @@ func (p *postgresSource) restoreTest(ctx context.Context, set *backupSet, scratc
 	if len(globals) != 1 {
 		return errors.New("PostgreSQL globals are missing from the set")
 	}
+	return p.testEach(ctx, set, guarded, func(ctx context.Context, artifact backup.Artifact) (failed, err error) {
+		return p.testDatabase(ctx, set, globals[0], artifact)
+	})
+}
+
+// testEach goes through the dumps, the smallest first: when the time runs out, or the owner
+// ends it, most are tested. One that has no room keeps the others from nothing.
+func (p *postgresSource) testEach(ctx context.Context, set *backupSet, guarded guard, test func(context.Context, backup.Artifact) (failed, err error)) error {
 	var last error
+	var noRoom []string
 	databases := set.artifacts(backup.ArtifactKindPostgresDatabase)
+	slices.SortStableFunc(databases, func(a, b backup.Artifact) int { return cmp.Compare(p.dumped[a.Name].bytes, p.dumped[b.Name].bytes) })
 	for i, artifact := range databases {
 		set.progress.at(backupwork.StepTesting, i, len(databases))
-		failed, err := p.testDatabase(ctx, set, globals[0], artifact, guarded)
-		if err != nil {
+		var failed error
+		err := guarded(ctx, testSpace(p.dumped[artifact.Name].bytes), func(ctx context.Context) (err error) {
+			failed, err = test(ctx, artifact)
 			return err
-		}
-		if failed != nil {
+		})
+		switch {
+		case ctx.Err() != nil:
+			return ctx.Err()
+		case errors.Is(err, syscall.ENOSPC):
+			p.logf("%q is saved but not tested: %v", artifact.Name, err)
+			noRoom = append(noRoom, artifact.Name)
+		case err != nil:
+			return err
+		case failed != nil:
 			last = fmt.Errorf("restore: %w", failed)
 			set.reject(artifact.Name, last)
 		}
 	}
 	set.progress.at(backupwork.StepTesting, len(databases), len(databases)) // Redis follows
+	if len(noRoom) == len(databases) {
+		set.leaveAllUntested(backup.UntestedNoRoom)
+		return nil
+	}
+	for _, name := range noRoom {
+		set.leaveUntested(name)
+	}
 	if len(set.artifacts(backup.ArtifactKindPostgresDatabase)) == 0 {
 		return fmt.Errorf("no database could be restored, at last %w", last)
 	}
 	return nil
 }
 
+// testSpace is what the restore test of a database of this size may need: its data, its
+// indexes and what it takes to build them, and a new cluster.
+func testSpace(bytes int64) int64 { return 2*bytes + throwawayOverhead }
+
 // testDatabase restores one database. failed is about its dump alone, err about
 // anything the others need as well.
-func (p *postgresSource) testDatabase(ctx context.Context, set *backupSet, globals, artifact backup.Artifact, guarded guard) (failed, err error) {
+func (p *postgresSource) testDatabase(ctx context.Context, set *backupSet, globals, artifact backup.Artifact) (failed, err error) {
 	if err := os.Mkdir(p.box.work, 0o700); err != nil {
 		return nil, err
 	}
@@ -468,10 +504,8 @@ func (p *postgresSource) testDatabase(ctx context.Context, set *backupSet, globa
 	if err := p.restoreGlobals(ctx, set, globals); err != nil {
 		return nil, fmt.Errorf("restore roles and other globals: %w", err)
 	}
-	failed = guarded(ctx, func(ctx context.Context) error {
-		return within(ctx, p.dumped[artifact.Name].timeout, func(ctx context.Context) error {
-			return p.restoreDatabase(ctx, set, artifact, p.dumped[artifact.Name].rowCounts)
-		})
+	failed = within(ctx, p.dumped[artifact.Name].timeout, func(ctx context.Context) error {
+		return p.restoreDatabase(ctx, set, artifact, p.dumped[artifact.Name].rowCounts)
 	})
 	if ctx.Err() != nil {
 		return nil, ctx.Err()

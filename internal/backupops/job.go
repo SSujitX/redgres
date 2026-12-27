@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/SSujitX/redgres/internal/backup"
@@ -57,7 +58,7 @@ func (j *backupJob) run(ctx context.Context) error {
 	}
 	refused := err != nil
 	if !refused {
-		if err = j.backUp(ctx, backupwork.ByOwner, asked.ID); err == nil {
+		if err = j.backUp(ctx, backupwork.ByOwner, asked.ID, asked.Remove...); err == nil {
 			return nil
 		}
 	}
@@ -97,8 +98,9 @@ func (j *backupJob) mayBegin(asked backupwork.BackupRequest, now time.Time) erro
 func (j *backupJob) last() backupwork.BackupRun { return lastRun(j.runFile, j.logf) }
 
 // backUp makes one backup under the lock and tells the console about it. id is what
-// the console stops it with.
-func (j *backupJob) backUp(ctx context.Context, by backupwork.By, id string) error {
+// the console stops it with. One by hand removes no backup of the last two days to make
+// room, except those in remove, which the owner has seen.
+func (j *backupJob) backUp(ctx context.Context, by backupwork.By, id string, remove ...string) error {
 	last := j.last()
 	r, err := j.load()
 	if err != nil {
@@ -114,9 +116,13 @@ func (j *backupJob) backUp(ctx context.Context, by backupwork.By, id string) err
 	}
 	boot, _ := hoststats.Boot()
 	p := &progress{path: j.runFile, logf: j.logf, run: backupwork.BackupRun{
-		ID: id, By: by, StartedAt: time.Now().UTC(), Seconds: last.Seconds, PauseUntil: last.PauseUntil, DailyAt: last.DailyAt, BootID: boot,
+		ID: id, By: by, StartedAt: time.Now().UTC(), Seconds: last.Seconds, PauseUntil: last.PauseUntil, DailyAt: last.DailyAt,
+		TestedAt: last.TestedAt, WantBytes: last.WantBytes, BootID: boot,
 	}}
 	r.by, r.progress = by, p
+	if by == backupwork.ByOwner {
+		r.remove = func(id string) bool { return slices.Contains(remove, id) }
+	}
 	service := ctx // ends when systemd wants it to, and ctx also when the owner does
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
@@ -133,6 +139,7 @@ func (j *backupJob) backUp(ctx context.Context, by backupwork.By, id string) err
 			p.run.PauseUntil = pause(p.run.StartedAt, 0)
 		} else {
 			p.run.DailyAt = p.run.StartedAt
+			r.testLater = !j.schedule.chosen().TestDue(p.run.StartedAt, last.TestedAt)
 		}
 		if p.at(backupwork.StepPreparing, 0, 0); p.lost {
 			err = j.unwritten(by, p.run.StartedAt)
@@ -160,11 +167,22 @@ func (j *backupJob) backUp(ctx context.Context, by backupwork.By, id string) err
 	if p.run.Failed == backup.FailureDiskFull {
 		p.run.NeedBytes, p.run.FreeBytes = r.room(err)
 	}
-	if p.run.Backup != "" && ctx.Err() == nil {
+	if r.want > 0 {
+		p.run.WantBytes = r.want
+	}
+	if r.tested {
+		p.run.TestedAt = p.run.StartedAt
+	}
+	if p.run.Backup != "" && ctx.Err() == nil && !r.testLater { // as long as the next one by hand
 		p.run.Seconds = max(1, int(took.Seconds()))
 	}
 	if begun && by == backupwork.ByOwner {
 		p.run.PauseUntil = pause(end, took)
+		var room *roomError
+		if errors.As(err, &room) && p.run.Backup == "" {
+			// Nothing was written, and the owner may now say what can go.
+			p.run.PauseUntil = &end
+		}
 		if err == nil { // as good as a daily one
 			p.run.DailyAt = end
 		}

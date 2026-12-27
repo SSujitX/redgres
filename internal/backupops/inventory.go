@@ -315,15 +315,19 @@ func quotedLength(text string) int {
 }
 
 // inventory is the content of backupwork.InventoryName for a set that is complete.
-func (r *runner) inventory(set *backupSet) ([]byte, error) {
+func (r *runner) inventory(set *backupSet) (*backupwork.Inventory, error) {
 	in := backupwork.Inventory{
 		Kind: backupwork.InventoryKind, Version: 1, MadeAt: set.manifest.CompletedAt, By: r.by, Redgres: r.version,
 		Databases: []backupwork.Database{}, Roles: []backupwork.Role{}, Vault: []backupwork.Saved{},
 		Outside: []backupwork.Outside{}, Missing: []backupwork.Forgotten{},
 	}
 	in.System, in.Server = hoststats.Names()
+	in.Without = set.without
 	var redisUsers []string
 	for _, src := range r.sources {
+		if set.isWithout(src.part()) {
+			continue
+		}
 		if d, ok := src.(describer); ok {
 			if err := d.describe(&in); err != nil {
 				return nil, err
@@ -341,7 +345,7 @@ func (r *runner) inventory(set *backupSet) ([]byte, error) {
 	if err == nil {
 		_, err = backupwork.ReadInventory(bytes.NewReader(raw))
 	}
-	return raw, err
+	return &in, err
 }
 
 // soundInventory leaves out what a reader would refuse. One project, or one row of

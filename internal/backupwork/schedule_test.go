@@ -28,6 +28,12 @@ func on(at string, days ...string) Schedule {
 	return Schedule{Enabled: true, Days: days, Time: at, KeepDays: 7}
 }
 
+func every(hours int, at string, days ...string) Schedule {
+	schedule := on(at, days...)
+	schedule.Every = hours
+	return schedule
+}
+
 // 27 December 2026 is a Sunday.
 func TestAScheduleHasItsMoments(t *testing.T) {
 	daily := on("02:30", WeekDays...)
@@ -42,6 +48,10 @@ func TestAScheduleHasItsMoments(t *testing.T) {
 		{"one day, today and before it", on("23:30", "sun"), "2026-12-27 12:00:00", "2026-12-20 23:30:00", "2026-12-27 23:30:00"},
 		{"one day, today and after it", on("00:00", "sun"), "2026-12-27 12:00:00", "2026-12-27 00:00:00", "2027-01-03 00:00:00"},
 		{"some days", on("14:00", "mon", "wed", "fri"), "2026-12-27 12:00:00", "2026-12-25 14:00:00", "2026-12-28 14:00:00"},
+		{"every six hours, before the first", every(6, "14:30", "sun"), "2026-12-27 02:00:00", "2026-12-20 20:30:00", "2026-12-27 02:30:00"},
+		{"every six hours, in between", every(6, "14:30", "sun"), "2026-12-27 12:00:00", "2026-12-27 08:30:00", "2026-12-27 14:30:00"},
+		{"every six hours, after the last", every(6, "14:30", "sun"), "2026-12-27 21:00:00", "2026-12-27 20:30:00", "2027-01-03 02:30:00"},
+		{"every hour, over midnight", every(1, "02:30", WeekDays...), "2026-12-27 00:10:00", "2026-12-26 23:30:00", "2026-12-27 00:30:00"},
 		{"over the end of a year", on("14:00", "fri"), "2026-12-31 12:00:00", "2026-12-25 14:00:00", "2027-01-01 14:00:00"},
 	} {
 		now := in(t, "Asia/Dhaka", c.now)
@@ -94,6 +104,123 @@ func TestEveryDateHasOneBackupAlsoWhenTheClockChanges(t *testing.T) {
 			if days != 365 {
 				t.Errorf("%s at %s: %d backups in a year", zone, at, days)
 			}
+		}
+	}
+}
+
+// With several a day a date can lose or gain one when the clock changes. No two begin at
+// once, and nothing longer than one step more is left out.
+func TestSeveralADayGoOnWhenTheClockChanges(t *testing.T) {
+	for _, zone := range []string{"Europe/Berlin", "Australia/Lord_Howe", "America/Havana", "America/Nuuk"} {
+		for _, hours := range []int{1, 4} {
+			for _, at := range []string{"00:00", "02:30"} {
+				schedule := every(hours, at, WeekDays...)
+				now := in(t, zone, "2026-01-01 12:00:00")
+				served, made := now, 0
+				for end := now.AddDate(1, 0, 0); now.Before(end); now = now.Add(30 * time.Minute) {
+					if !schedule.Due(now, served) {
+						continue
+					}
+					if gap := now.Sub(served); made > 0 && (gap < time.Duration(hours-1)*time.Hour || gap > time.Duration(hours+1)*time.Hour) {
+						t.Errorf("%s, every %d hours from %s: %s between two before %s", zone, hours, at, gap, now)
+					}
+					if next := schedule.Next(now); !next.After(now) || next.Sub(now) > time.Duration(hours+1)*time.Hour {
+						t.Errorf("%s, every %d hours from %s: the next one after %s is at %s", zone, hours, at, now, next)
+					}
+					served = now
+					made++
+				}
+				if want := 365 * 24 / hours; made < want-2 || made > want+2 {
+					t.Errorf("%s, every %d hours from %s: %d backups in a year, want about %d", zone, hours, at, made, want)
+				}
+			}
+		}
+	}
+}
+
+// The test can take hours, so it belongs to the time that the owner chose.
+func TestTheRestoreTestRunsOnceADay(t *testing.T) {
+	six := every(6, "14:30", "sat", "sun")
+	for _, c := range []struct {
+		name        string
+		schedule    Schedule
+		now, tested string
+		want        bool
+	}{
+		{"the chosen time", six, "2026-12-27 14:30:05", "2026-12-26 14:30:05", true},
+		{"later on that day", six, "2026-12-27 20:30:05", "2026-12-27 14:30:05", false},
+		{"before the chosen time", six, "2026-12-27 08:30:05", "2026-12-26 14:30:05", false},
+		{"the chosen one was missed", six, "2026-12-27 20:30:05", "2026-12-26 14:30:05", true},
+		{"by hand in the morning", six, "2026-12-27 14:30:05", "2026-12-27 10:00:00", true},
+		{"by hand after it", six, "2026-12-27 20:30:05", "2026-12-27 15:00:00", false},
+		{"never", six, "2026-12-27 08:30:05", "0001-01-01 00:00:00", true},
+		{"tested while the clock was wrong", six, "2026-12-27 20:30:05", "2030-01-01 00:00:00", true},
+		{"one a day", on("14:30", "sat"), "2026-12-27 08:30:05", "2026-12-27 07:00:00", true},
+	} {
+		tested := time.Time{}
+		if !strings.HasPrefix(c.tested, "0001") {
+			tested = in(t, "UTC", c.tested)
+		}
+		if got := c.schedule.TestDue(in(t, "UTC", c.now), tested); got != c.want {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+	six.Since = in(t, "UTC", "2026-12-27 15:00:00")
+	if six.TestDue(in(t, "UTC", "2026-12-27 20:30:05"), in(t, "UTC", "2026-12-27 14:30:05")) {
+		t.Error("another schedule makes a second test on one day")
+	}
+	six.Enabled = false
+	if !six.TestDue(in(t, "UTC", "2026-12-27 20:30:05"), in(t, "UTC", "2026-12-27 14:30:05")) {
+		t.Error("root starts one by hand, and it is not tested")
+	}
+}
+
+func TestWhenSeveralADayAreOverdue(t *testing.T) {
+	newest := in(t, "UTC", "2026-12-27 02:31:00")
+	for hours, from := range map[int]string{1: "2026-12-27 09:30:00", 6: "2026-12-27 14:30:00", 12: "2026-12-28 02:30:00"} {
+		at, schedule := in(t, "UTC", from), every(hours, "02:30", WeekDays...)
+		if schedule.Overdue(at.Add(-time.Second), newest) || !schedule.Overdue(at, newest) {
+			t.Errorf("every %d hours: it is not from %s on that one is overdue", hours, from)
+		}
+	}
+}
+
+func TestTheTimesOfADay(t *testing.T) {
+	for want, schedule := range map[string]Schedule{
+		"02:30": on("02:30", "sun"), "02:30 14:30": every(12, "14:30", "sun"), "01:00 05:00 09:00 13:00 17:00 21:00": every(4, "13:00", "wed"),
+	} {
+		if got := strings.Join(schedule.Clocks(), " "); got != want {
+			t.Errorf("got %s, want %s", got, want)
+		}
+	}
+	if got := every(1, "02:30", "mon").Clocks(); len(got) != 24 || got[0] != "00:30" || got[23] != "23:30" {
+		t.Errorf("every hour: %v", got)
+	}
+}
+
+// 1.5.1 decodes the file into the fields that it knows, and a file without the new one is
+// what it wrote itself.
+func TestAnOlderVersionReadsItsPartOfTheSchedule(t *testing.T) {
+	raw, err := json.Marshal(every(6, "14:30", "mon", "sun"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var old struct {
+		Enabled  bool      `json:"enabled"`
+		Days     []string  `json:"days"`
+		Time     string    `json:"time"`
+		KeepDays int       `json:"keep_days"`
+		Since    time.Time `json:"since"`
+	}
+	if err := json.Unmarshal(raw, &old); err != nil || !old.Enabled || old.Time != "14:30" || len(old.Days) != 2 || old.KeepDays != 7 {
+		t.Errorf("1.5.1 reads %+v, %v from %s", old, err, raw)
+	}
+	if once, err := json.Marshal(on("14:30", "mon")); err != nil || strings.Contains(string(once), "every") {
+		t.Errorf("once a day is written as %s, %v", once, err)
+	}
+	for _, text := range []string{`5`, `-1`, `24`} {
+		if got, err := ReadSchedule([]byte(`{"enabled":true,"days":["mon"],"time":"02:30","every":`+text+`}`), nil); err == nil || got.KeepDays != MaxKeepDays {
+			t.Errorf("every %s hours: %+v, %v", text, got, err)
 		}
 	}
 }
@@ -205,6 +332,7 @@ func TestAScheduleInWords(t *testing.T) {
 	off.Enabled = false
 	for want, schedule := range map[string]Schedule{
 		"every day at 02:30": DefaultSchedule(), "Mon, Wed, Fri at 14:00": on("14:00", "mon", "wed", "fri"), "Sun at 00:00": on("00:00", "sun"), "off": off,
+		"every day every 6 hours, counted from 02:30": every(6, "02:30", WeekDays...), "Mon, Tue every hour, counted from 14:00": every(1, "14:00", "mon", "tue"),
 	} {
 		if got := schedule.String(); got != want {
 			t.Errorf("got %q, want %q", got, want)
