@@ -1,0 +1,391 @@
+package watch
+
+import (
+	"context"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/SSujitX/redgres/internal/notify"
+)
+
+const (
+	// lifeEvery is how often the watch service outside hears that this server lives.
+	lifeEvery = 5 * time.Minute
+	remind    = 24 * time.Hour
+	// longestPause is between two attempts to bring a message to where it does not arrive.
+	longestPause = time.Hour
+)
+
+// told is what one place knows about a check.
+type told struct {
+	Level Level  `json:"level"`
+	Mark  string `json:"mark,omitempty"`
+}
+
+// delivery is how far one place is. Each has its own, so that one which does not answer
+// gets what it missed later, as things are then, and nobody else gets it twice.
+type delivery struct {
+	Told     map[ID]told `json:"told,omitempty"`
+	ListedAt time.Time   `json:"listed_at"` // when everything that is wrong was named last
+	Kind     notify.Kind `json:"kind,omitempty"`
+
+	LastAt   *time.Time `json:"last_at,omitempty"`   // the last one that arrived
+	FailedAt *time.Time `json:"failed_at,omitempty"` // the last one, when it did not
+	Failed   string     `json:"failed,omitempty"`    // a code of notify
+	Tries    int        `json:"tries,omitempty"`
+	Next     time.Time  `json:"next"`
+}
+
+// Delivery is what the page shows of it.
+type Delivery struct {
+	LastAt   *time.Time `json:"last_at"`
+	FailedAt *time.Time `json:"failed_at"`
+	Failed   string     `json:"failed"`
+}
+
+// Sender brings messages out. notify.Sender is the one that is used.
+type Sender interface {
+	Send(ctx context.Context, w notify.Way, m notify.Message) error
+	Alive(ctx context.Context, l notify.Life, trouble bool) error
+}
+
+// Settings are what the owner chose.
+type Settings struct {
+	Server  string // the name of this server in the messages
+	SignIns bool   // tell about sign-ins from a new address
+	Ways    []notify.Way
+	Life    *notify.Life
+}
+
+func (d *delivery) arrived(now time.Time) {
+	d.LastAt, d.FailedAt, d.Failed, d.Tries, d.Next = &now, nil, "", 0, time.Time{}
+}
+
+func (d *delivery) missed(now time.Time, code string) {
+	d.FailedAt, d.Failed = &now, code
+	d.Tries = min(d.Tries+1, 100)
+	d.Next = now.Add(min(longestPause, Every<<min(d.Tries-1, 6)))
+}
+
+// undelivered says that messages do not arrive somewhere. The other places are told, and
+// Overview says it in any case.
+func (s *state) undelivered() answer {
+	a := answer{id: MessagesFail, is: good}
+	var ways []string
+	for _, d := range s.Ways {
+		if d.Tries >= undeliveredTries && !slices.Contains(ways, string(d.Kind)) {
+			ways = append(ways, string(d.Kind))
+		}
+	}
+	if s.Life.Tries >= undeliveredTries {
+		ways = append(ways, "life")
+	}
+	if len(ways) > 0 {
+		slices.Sort(ways)
+		a.is, a.level, a.params = bad, Look, Params{Ways: ways}
+	}
+	return a
+}
+
+// Tell sends what each place does not know yet, and the sign of life. It comes back when
+// all of them answered or their time is over.
+func (w *Watcher) Tell(ctx context.Context, now time.Time, settings Settings, sender Sender) {
+	type task struct {
+		way     notify.Way
+		message notify.Message
+		after   *delivery // what the place knows once this has arrived
+	}
+	var tasks []task
+	here := time.UTC
+	if w.Here != nil {
+		here = w.Here()
+	}
+	w.mu.Lock()
+	for id := range w.state.Ways {
+		if !slices.ContainsFunc(settings.Ways, func(way notify.Way) bool { return way.ID == id }) {
+			delete(w.state.Ways, id)
+		}
+	}
+	for _, way := range settings.Ways {
+		d := w.state.Ways[way.ID]
+		if d == nil {
+			d = &delivery{}
+			w.state.Ways[way.ID] = d
+		}
+		d.Kind = way.Kind
+		if d.Next.After(now) && d.Next.Sub(now) <= longestPause { // a clock that was put back does not hold it for days
+			continue
+		}
+		if message, after, some := w.state.message(d, settings, now, here); some {
+			tasks = append(tasks, task{way, message, after})
+		} else {
+			d.Told, d.ListedAt = after.Told, after.ListedAt
+		}
+	}
+	trouble := w.serious()
+	life := settings.Life
+	if life == nil {
+		w.state.Life, w.lifed = delivery{}, time.Time{}
+	} else if trouble && !life.TellsTrouble() {
+		life = nil // the call stays away, and that is the alarm
+	} else if since := now.Sub(w.lifed); since >= 0 && since < lifeEvery-Every/2 && trouble == w.lifeS {
+		life = nil
+	}
+	w.keep()
+	w.mu.Unlock()
+
+	var wait sync.WaitGroup
+	for _, one := range tasks {
+		wait.Go(func() {
+			err := sender.Send(ctx, one.way, one.message)
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			d := w.state.Ways[one.way.ID]
+			if d == nil || ctx.Err() != nil {
+				return // the console ends, and the next run tells it
+			}
+			if err != nil {
+				d.missed(now, notify.CodeOf(err))
+				return
+			}
+			d.Told, d.ListedAt = one.after.Told, one.after.ListedAt
+			d.arrived(now)
+		})
+	}
+	if life != nil {
+		wait.Go(func() {
+			err := sender.Alive(ctx, *life, trouble)
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			if ctx.Err() != nil {
+				return
+			}
+			w.lifed, w.lifeS = now, trouble
+			if err != nil {
+				w.state.Life.missed(now, notify.CodeOf(err))
+			} else {
+				w.state.Life.arrived(now)
+			}
+		})
+	}
+	wait.Wait()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.keep()
+}
+
+// serious reports whether something does not work. The caller holds the lock.
+func (w *Watcher) serious() bool {
+	for _, e := range w.state.Entries {
+		if e.Counts && e.GoodSince == nil && e.Level == Serious {
+			return true
+		}
+	}
+	return false
+}
+
+// Deliveries is how the last message to each place went, by the ID of the place, and the
+// last sign of life.
+func (w *Watcher) Deliveries() (ways map[string]Delivery, life Delivery) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	ways = map[string]Delivery{}
+	for id, d := range w.state.Ways {
+		ways[id] = Delivery{d.LastAt, d.FailedAt, d.Failed}
+	}
+	return ways, Delivery{w.state.Life.LastAt, w.state.Life.FailedAt, w.state.Life.Failed}
+}
+
+// Tested remembers how a test went. way is the ID of a place, or empty for the sign of
+// life. A place that works again gets at the next look what it missed.
+func (w *Watcher) Tested(way string, kind notify.Kind, now time.Time, failed string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	d := &w.state.Life
+	if way != "" {
+		if d = w.state.Ways[way]; d == nil {
+			d = &delivery{Kind: kind}
+			w.state.Ways[way] = d
+		}
+	}
+	if failed == "" {
+		d.arrived(now)
+	} else {
+		d.FailedAt, d.Failed = &now, failed
+	}
+	w.keep()
+}
+
+// Changed forgets the failures of a place whose settings are new.
+func (w *Watcher) Changed(way string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	d := &w.state.Life
+	if way != "" {
+		d = w.state.Ways[way]
+	} else {
+		w.lifed = time.Time{}
+	}
+	if d != nil {
+		d.FailedAt, d.Failed, d.Tries, d.Next, d.LastAt = nil, "", 0, time.Time{}, nil
+	}
+	w.keep()
+}
+
+// message puts together what a place does not know yet. after is what it knows then; it
+// holds also without a message, for what needs none.
+func (s *state) message(d *delivery, settings Settings, now time.Time, here *time.Location) (m notify.Message, after *delivery, some bool) {
+	after = &delivery{Told: map[ID]told{}, ListedAt: d.ListedAt}
+	var news, still, over []Finding
+	notes := 0
+	for _, r := range rules {
+		e := s.Entries[r.id]
+		before, knows := d.Told[r.id]
+		if e == nil {
+			if knows && before.Level != Note {
+				over = append(over, Finding{ID: r.id})
+			}
+			continue
+		}
+		if !e.Counts {
+			if knows { // it was over, and begins again before anybody could be told
+				after.Told[r.id] = before
+			}
+			continue
+		}
+		state := told{e.Level, e.Mark}
+		if before.Level == Serious {
+			state.Level = Serious // it was told already how bad it can get
+		}
+		finding := Finding{r.id, e.Level, e.Since, e.Params}
+		switch {
+		case r.id == NewAddress && !settings.SignIns:
+			after.Told[r.id] = state
+		case !knows && e.GoodSince != nil:
+			// It came and went while this place could not be reached.
+		case r.id == MessagesFail && d.Tries > 0:
+			// This is the place that could not be reached. A message that arrives there mends it.
+		case !knows || before.Mark != state.Mark || before.Level != state.Level:
+			after.Told[r.id] = state
+			news = append(news, finding)
+			if e.Level == Note {
+				notes++
+			}
+		default:
+			after.Told[r.id] = state
+			if e.Level != Note && e.GoodSince == nil {
+				still = append(still, finding)
+			}
+		}
+	}
+	nothingBefore := true
+	for _, one := range d.Told {
+		nothingBefore = nothingBefore && one.Level == Note
+	}
+	if nothingBefore || d.ListedAt.After(now) {
+		after.ListedAt = now
+	}
+	due := len(still) > 0 && !nothingBefore && now.Sub(d.ListedAt) >= remind
+	if len(news)+len(over) == 0 && !due {
+		return notify.Message{}, after, false
+	}
+	if due {
+		after.ListedAt = now
+	}
+
+	m = notify.Message{Kind: notify.Trouble, Server: settings.Server, At: now.In(here)}
+	var paragraphs []string
+	add := func(f Finding, isOver bool) {
+		item := notify.Item{ID: string(f.ID), Level: string(f.Level), Since: f.Since.UTC(), Over: isOver}
+		if isOver {
+			item.Level, item.Since = string(d.Told[f.ID].Level), now.UTC()
+			item.Text = wordsOf[f.ID].over
+			paragraphs = append(paragraphs, item.Text)
+		} else {
+			item.Text, item.Help = Sentence(f, now), wordsOf[f.ID].help
+			paragraph := item.Text
+			if f.Level != Note {
+				paragraph += "\nSince " + moment(f.Since, here) + "."
+			} else if f.Params.At != nil {
+				paragraph += "\nIt was on " + moment(*f.Params.At, here) + "."
+			}
+			paragraphs = append(paragraphs, paragraph+"\n"+item.Help)
+			m.Serious = m.Serious || f.Level == Serious
+		}
+		m.Items = append(m.Items, item)
+	}
+	for _, f := range news {
+		add(f, false)
+	}
+	if due {
+		for _, f := range still {
+			add(f, false)
+		}
+	}
+	for _, f := range over {
+		add(f, true)
+	}
+	if n := len(still); n > 0 && !due {
+		paragraphs = append(paragraphs, things(n, "other thing")+" still "+needs(n)+" a look. The page Overview of Redgres says what.")
+	}
+	m.Text = strings.Join(paragraphs, "\n\n")
+
+	title := ""
+	troubles := len(news) - notes
+	switch {
+	case len(news) == 1 && !due:
+		title = short(news[0])
+	case len(news) > 0 && troubles == 0:
+		title = things(len(news), "thing") + " to know"
+	case len(news) > 0:
+		n := len(news)
+		if due {
+			n += len(still)
+		}
+		title = things(n, "thing") + " " + needs(n) + " a look"
+	case due:
+		m.Kind = notify.Reminder
+		if len(still) == 1 {
+			title = "still: " + short(still[0])
+		} else {
+			title = things(len(still), "thing") + " still need a look"
+		}
+	case len(over) == 1:
+		m.Kind, title = notify.Over, strings.TrimSuffix(wordsOf[over[0].ID].over, ".")
+	default:
+		m.Kind, title = notify.Over, things(len(over), "thing")+" are fine again"
+	}
+	m.Title = settings.Server + ": " + title
+	return m, after, true
+}
+
+func things(n int, one string) string { return counted(n, one, one+"s") }
+
+func counted(n int, one, many string) string {
+	if n == 1 {
+		many = one
+	}
+	return strconv.Itoa(n) + " " + many
+}
+
+func needs(n int) string {
+	if n == 1 {
+		return "needs"
+	}
+	return "need"
+}
+
+func moment(at time.Time, here *time.Location) string {
+	return at.In(here).Format("2 January 2006, 15:04 MST")
+}
+
+// TestMessage is what the button sends.
+func TestMessage(server string, now time.Time) notify.Message {
+	return notify.Message{
+		Kind: notify.Test, Server: server, At: now, Title: server + ": this is a test",
+		Text: "This way works. When something is wrong with " + server + ", Redgres writes here.",
+	}
+}

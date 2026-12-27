@@ -1,0 +1,577 @@
+package watch
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/SSujitX/redgres/internal/notify"
+)
+
+var begin = time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
+
+// outside keeps what was sent, and can refuse it.
+type outside struct {
+	mu     sync.Mutex
+	sent   []string // "way: title"
+	whole  []notify.Message
+	life   []bool
+	refuse map[string]error
+}
+
+func (o *outside) Send(_ context.Context, w notify.Way, m notify.Message) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if err := o.refuse[w.ID]; err != nil {
+		return err
+	}
+	o.sent = append(o.sent, w.ID+": "+m.Title)
+	o.whole = append(o.whole, m)
+	return nil
+}
+
+func (o *outside) Alive(_ context.Context, _ notify.Life, trouble bool) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.life = append(o.life, trouble)
+	return o.refuse["life"]
+}
+
+func (o *outside) take() []string {
+	slices.Sort(o.sent)
+	sent := o.sent
+	o.sent, o.whole = nil, nil
+	return sent
+}
+
+// server is one that the tests break.
+type server struct {
+	t        *testing.T
+	w        *Watcher
+	now      time.Time
+	out      *outside
+	settings Settings
+	saved    []byte
+	down     map[ID]bool
+	disks    []Disk
+}
+
+func newServer(t *testing.T) *server {
+	s := &server{
+		t: t, now: begin, out: &outside{refuse: map[string]error{}}, down: map[ID]bool{},
+		settings: Settings{Server: "web-1", SignIns: true, Ways: []notify.Way{{ID: "a", Kind: notify.Email}}},
+		disks:    []Disk{{Holds: []string{HoldsDatabases, HoldsBackups, HoldsSystem}, FreeBytes: 50 << 30, Total: 100 << 30}},
+	}
+	s.restart()
+	return s
+}
+
+// restart is what the console does after an update: only the file is left.
+func (s *server) restart() {
+	w, err := New(s.saved)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	ping := func(id ID) func(context.Context) error {
+		return func(context.Context) error {
+			if s.down[id] {
+				return errors.New("canary")
+			}
+			return nil
+		}
+	}
+	w.Facts = Facts{
+		Postgres: ping(PostgresDown), PgBouncer: ping(PgBouncerDown), Redis: ping(RedisDown), PgAdmin: ping(PgAdminDown),
+		Disks: func(context.Context) ([]Disk, error) { return s.disks, nil },
+	}
+	w.Save = func(raw []byte) error { s.saved = raw; return nil }
+	s.w = w
+}
+
+func (s *server) minutes(n int) {
+	for range n {
+		s.w.Look(s.t.Context(), s.now)
+		s.w.Tell(s.t.Context(), s.now, s.settings, s.out)
+		s.now = s.now.Add(Every)
+	}
+}
+
+func (s *server) told(want ...string) {
+	s.t.Helper()
+	if got := s.out.take(); fmt.Sprint(got) != fmt.Sprint(want) {
+		s.t.Errorf("at %s told %q, want %q", s.now.Sub(begin), got, want)
+	}
+}
+
+func (s *server) open(want ...ID) {
+	s.t.Helper()
+	got := []ID{}
+	for _, f := range s.w.Findings(s.now, nil) {
+		got = append(got, f.ID)
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		s.t.Errorf("open %v, want %v", got, want)
+	}
+}
+
+func TestOnceAtTheStartOnceADayOnceAtTheEnd(t *testing.T) {
+	s := newServer(t)
+	s.minutes(5)
+	s.told()
+
+	// A restart of Redis is no alarm.
+	s.down[RedisDown] = true
+	s.minutes(2)
+	s.down[RedisDown] = false
+	s.minutes(10)
+	s.told()
+	s.open()
+
+	s.down[RedisDown] = true
+	since := s.now
+	s.minutes(2)
+	s.told()
+	s.minutes(1)
+	text := s.out.whole[0]
+	s.told("a: web-1: Redis does not answer")
+	s.open(RedisDown)
+	want := "Redis does not answer, so caches, sessions and queues do not work.\nSince 28 December 2026, 12:17 UTC.\n" + restartHelp
+	if text.Text != want || !text.Serious || text.Kind != notify.Trouble {
+		t.Errorf("said %q", text.Text)
+	}
+	if found := s.w.Findings(s.now, nil)[0]; !found.Since.Equal(since) || found.Level != Serious {
+		t.Errorf("found %+v", found)
+	}
+
+	// The console restarts in between, again and again, and nothing is told twice.
+	for range 23 {
+		s.minutes(60)
+		s.restart()
+	}
+	s.told()
+	s.minutes(60)
+	kind := s.out.whole[0].Kind
+	s.told("a: web-1: still: Redis does not answer")
+	if kind != notify.Reminder {
+		t.Errorf("a reminder is a %q", kind)
+	}
+	s.minutes(24 * 60)
+	s.told("a: web-1: still: Redis does not answer")
+
+	s.down[RedisDown] = false
+	s.minutes(1)
+	s.open() // the page says at once that it is over
+	s.minutes(3)
+	s.restart()
+	s.told()
+	s.minutes(3)
+	over := s.out.whole[0]
+	s.told("a: web-1: Redis answers again")
+	if over.Kind != notify.Over || over.Serious || !over.Items[0].Over || over.Items[0].ID != "redis_down" {
+		t.Errorf("said %+v", over)
+	}
+	s.minutes(48 * 60)
+	s.told()
+}
+
+func TestSeveralAtOnceArePutTogether(t *testing.T) {
+	s := newServer(t)
+	s.down[PostgresDown], s.down[PgBouncerDown] = true, true
+	s.disks[0].FreeBytes = 1 << 30
+	s.minutes(3)
+	message := s.out.whole[0]
+	s.told("a: web-1: 3 things need a look")
+	if n := strings.Count(message.Text, "Since "); n != 3 || len(message.Items) != 3 {
+		t.Errorf("%d things in %q", n, message.Text)
+	}
+	s.down[PgBouncerDown] = false
+	s.minutes(10)
+	message = s.out.whole[0]
+	s.told("a: web-1: PgBouncer answers again")
+	if !strings.HasSuffix(message.Text, "2 other things still need a look. The page Overview of Redgres says what.") {
+		t.Errorf("said %q", message.Text)
+	}
+	s.down[PostgresDown], s.disks[0].FreeBytes = false, 50<<30
+	s.minutes(10)
+	s.told("a: web-1: 2 things are fine again")
+}
+
+// A service that comes and goes all day is told at most twice over.
+func TestNothingFlaps(t *testing.T) {
+	s := newServer(t)
+	for range 20 * 60 / 11 {
+		s.down[RedisDown] = true
+		s.minutes(4)
+		s.down[RedisDown] = false
+		s.minutes(7)
+	}
+	s.told("a: web-1: Redis answers again", "a: web-1: Redis does not answer", "a: web-1: Redis does not answer")
+	s.minutes(61)
+	s.told("a: web-1: Redis answers again")
+}
+
+func TestWorseIsToldOnce(t *testing.T) {
+	s := newServer(t)
+	s.disks[0].FreeBytes = 8 << 30
+	s.minutes(3)
+	s.told("a: web-1: the disk with the databases is nearly full")
+	s.disks[0].FreeBytes = 4 << 30
+	s.minutes(2)
+	s.told("a: web-1: the disk with the databases is nearly full")
+	for _, free := range []int64{8, 4, 8, 3} {
+		s.disks[0].FreeBytes = free << 30
+		s.minutes(5)
+	}
+	s.told()
+}
+
+func TestAPlaceThatDoesNotAnswer(t *testing.T) {
+	s := newServer(t)
+	s.settings.Ways = append(s.settings.Ways, notify.Way{ID: "b", Kind: notify.Slack})
+	s.out.refuse["b"] = notify.NotFound
+	s.down[RedisDown] = true
+	s.minutes(10)
+	s.told("a: web-1: Redis does not answer", "a: web-1: messages do not arrive")
+	s.open(RedisDown, MessagesFail)
+	ways, _ := s.w.Deliveries()
+	if b := ways["b"]; b.Failed != string(notify.NotFound) || b.FailedAt == nil || b.LastAt != nil {
+		t.Errorf("b went %+v", b)
+	}
+	if a := ways["a"]; a.Failed != "" || a.LastAt == nil {
+		t.Errorf("a went %+v", a)
+	}
+
+	// It hears how things are when it answers again, and nobody hears it twice.
+	s.down[RedisDown], s.down[PostgresDown] = false, true
+	s.minutes(30)
+	s.out.take()
+	delete(s.out.refuse, "b")
+	s.minutes(70)
+	s.told("a: web-1: Messages arrive again", "b: web-1: PostgreSQL does not answer")
+
+	// One that is taken away and one that is new.
+	s.settings.Ways = []notify.Way{{ID: "a", Kind: notify.Email}, {ID: "c", Kind: notify.Ntfy}}
+	s.minutes(1)
+	s.told("c: web-1: PostgreSQL does not answer")
+	if ways, _ := s.w.Deliveries(); len(ways) != 2 {
+		t.Errorf("remembered %v", ways)
+	}
+}
+
+// With a full disk the state cannot be written. The owner hears it all the same, once.
+func TestStateThatCannotBeWritten(t *testing.T) {
+	s := newServer(t)
+	s.w.Save = func([]byte) error { return errors.New("no space left on device") }
+	s.disks[0].FreeBytes = 0
+	s.minutes(60)
+	s.told("a: web-1: the disk with the databases is nearly full")
+}
+
+func TestAQuestionThatHangs(t *testing.T) {
+	s := newServer(t)
+	asked := 0
+	never := make(chan struct{})
+	defer close(never)
+	s.w.Facts.Connections = func(context.Context) (int, int, error) { asked++; <-never; return 0, 0, nil }
+	s.w.Facts.Memory = func(context.Context) ([]Sample, error) { panic("canary") }
+	s.down[RedisDown] = true
+	for range 3 {
+		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+		s.w.Look(ctx, s.now)
+		cancel()
+		s.now = s.now.Add(Every)
+	}
+	s.open(RedisDown)
+	if asked != 1 {
+		t.Errorf("asked %d times while the first answer was still missing", asked)
+	}
+}
+
+func TestLiveGoesFirst(t *testing.T) {
+	s := newServer(t)
+	s.down[PostgresDown] = true
+	s.minutes(3)
+	ids := func(live map[ID]bool) (got []string) {
+		for _, f := range s.w.Findings(s.now, live) {
+			got = append(got, string(f.ID)+" "+string(f.Level))
+		}
+		return got
+	}
+	if got := ids(map[ID]bool{PostgresDown: true, RedisDown: false, PgAdminDown: false}); fmt.Sprint(got) != "[redis_down serious pgadmin_down look]" {
+		t.Errorf("got %v", got)
+	}
+	if got := ids(map[ID]bool{PostgresDown: false}); fmt.Sprint(got) != "[postgres_down serious]" {
+		t.Errorf("got %v", got)
+	}
+}
+
+func TestSignOfLife(t *testing.T) {
+	s := newServer(t)
+	s.settings.Ways, s.settings.Life = nil, &notify.Life{Address: "https://hc-ping.com/x"}
+	s.minutes(11)
+	if fmt.Sprint(s.out.life) != "[false false false]" {
+		t.Errorf("called %v in 11 minutes", s.out.life)
+	}
+	s.out.life = nil
+	s.disks[0].FreeBytes = 8 << 30 // a look is no failure
+	s.minutes(5)
+	s.down[PostgresDown] = true
+	s.minutes(3)
+	if n := len(s.out.life); !s.out.life[n-1] || slices.Contains(s.out.life[:n-1], true) {
+		t.Errorf("trouble was called %v", s.out.life)
+	}
+	s.down[PostgresDown], s.out.life = false, nil
+	s.minutes(1)
+	if fmt.Sprint(s.out.life) != "[false]" {
+		t.Errorf("after the trouble called %v", s.out.life)
+	}
+
+	// A service without a word for trouble misses the call.
+	s.settings.Life = &notify.Life{Address: "https://watch.example.com/x"}
+	s.minutes(10)
+	s.down[PostgresDown] = true
+	s.minutes(3)
+	s.out.life = nil
+	s.minutes(20)
+	if len(s.out.life) != 0 {
+		t.Errorf("called %v", s.out.life)
+	}
+	s.down[PostgresDown] = false
+	s.minutes(1)
+	if fmt.Sprint(s.out.life) != "[false]" {
+		t.Errorf("after the trouble called %v", s.out.life)
+	}
+	s.out.refuse["life"] = notify.TimedOut
+	s.minutes(20)
+	if _, life := s.w.Deliveries(); life.Failed != string(notify.TimedOut) || life.LastAt == nil {
+		t.Errorf("life went %+v", life)
+	}
+	s.open(DiskDatabases, MessagesFail)
+}
+
+func judged(answers []answer) string {
+	var out []string
+	for _, a := range answers {
+		word := map[verdict]string{unknown: "unknown", good: "good", bad: string(a.level), absent: "absent"}[a.is]
+		if a.params.Reason != "" {
+			word += " " + a.params.Reason
+		}
+		out = append(out, string(a.id)+"="+word)
+	}
+	return strings.Join(out, " ")
+}
+
+func TestLimits(t *testing.T) {
+	at := func(d time.Duration) *time.Time { moment := begin.Add(d); return &moment }
+	disk := func(free, total int64, holds ...string) Disk {
+		return Disk{Holds: holds, FreeBytes: free, Total: total}
+	}
+	samples := func(from time.Duration, percent ...float64) (list []Sample) {
+		for i, p := range percent {
+			list = append(list, Sample{begin.Add(from + time.Duration(i)*time.Minute), p})
+		}
+		return list
+	}
+	full := []float64{95, 95, 95, 95, 95, 95, 95, 95, 95, 90, 95}
+	peak := append(slices.Clone(full[:9]), 40, 95)
+	for _, test := range []struct {
+		name string
+		got  []answer
+		want string
+	}{
+		{"connections", judgeConnections([2]int{84, 100}, begin), "connections=good"},
+		{"many connections", judgeConnections([2]int{85, 100}, begin), "connections=look"},
+		{"nearly all connections", judgeConnections([2]int{97, 100}, begin), "connections=serious"},
+		{"no limit known", judgeConnections([2]int{97, 0}, begin), ""},
+
+		{"redis", judgeRedis(RedisState{Used: 89, Most: 100, Policy: "noeviction"}, begin), "redis_full=good redis_save=good"},
+		{"full redis", judgeRedis(RedisState{Used: 90, Most: 100, Policy: "noeviction", CannotSave: true}, begin), "redis_full=look redis_save=serious"},
+		{"full cache", judgeRedis(RedisState{Used: 100, Most: 100, Policy: "allkeys-lru"}, begin), "redis_full=good redis_save=good"},
+		{"no limit", judgeRedis(RedisState{Used: 100}, begin), "redis_full=good redis_save=good"},
+
+		{"one disk", judgeDisks([]Disk{disk(10<<30, 100<<30, HoldsSystem, HoldsBackups, HoldsDatabases)}, begin), "disk_databases=good disk_backups=absent disk_system=absent"},
+		{"under a tenth", judgeDisks([]Disk{disk(99<<30, 1000<<30, HoldsDatabases)}, begin), "disk_databases=look disk_backups=absent disk_system=absent"},
+		{"under a twentieth", judgeDisks([]Disk{disk(49<<30, 1000<<30, HoldsDatabases)}, begin), "disk_databases=serious disk_backups=absent disk_system=absent"},
+		{"under 2 GB of 10", judgeDisks([]Disk{disk(2<<30-1, 10<<30, HoldsSystem)}, begin), "disk_databases=absent disk_backups=absent disk_system=look"},
+		{"three disks", judgeDisks([]Disk{disk(50<<30, 100<<30, HoldsSystem), disk(1<<30, 100<<30, HoldsDatabases), disk(8<<30, 100<<30, HoldsBackups)}, begin), "disk_databases=serious disk_backups=look disk_system=good"},
+		{"no disk is known", judgeDisks(nil, begin), "disk_databases=absent disk_backups=absent disk_system=absent"},
+
+		{"memory", judgeMemory(samples(-10*time.Minute, full...), begin), "memory=look"},
+		{"memory with a pause", judgeMemory(samples(-10*time.Minute, peak...), begin), "memory=good"},
+		{"memory not long enough", judgeMemory(samples(-6*time.Minute, full[:7]...), begin), ""},
+		{"no memory known", judgeMemory(nil, begin), ""},
+
+		{"backup", judgeBackup(BackupState{NewestAt: at(-time.Hour)}, begin), "backup=good"},
+		{"failed", judgeBackup(BackupState{Failed: "disk_full"}, begin), "backup=look failed"},
+		{"incomplete", judgeBackup(BackupState{Incomplete: 1, Failed: "disk_full"}, begin), "backup=look incomplete"},
+		{"one is made", judgeBackup(BackupState{Running: true}, begin), ""},
+		{"late, and one is made", judgeBackup(BackupState{Running: true, Overdue: true, NewestAt: at(-40 * time.Hour)}, begin), "backup=look late"},
+		{"none", judgeBackup(BackupState{Overdue: true}, begin), "backup=look none"},
+
+		{"copy", judgeCopy(CopyState{BackupAt: at(-30 * time.Hour), GoodAt: at(-29 * time.Hour)}, begin), "copy=good"},
+		{"copy on its way", judgeCopy(CopyState{BackupAt: at(-time.Hour), GoodAt: at(-25 * time.Hour)}, begin), "copy=good"},
+		{"weekly", judgeCopy(CopyState{BackupAt: at(-6 * day), GoodAt: at(-6*day + time.Hour)}, begin), "copy=good"},
+		{"no copy", judgeCopy(CopyState{BackupAt: at(-25 * time.Hour), GoodAt: at(-49 * time.Hour)}, begin), "copy=look late"},
+		{"never a copy", judgeCopy(CopyState{BackupAt: at(-25 * time.Hour)}, begin), "copy=look late"},
+		{"failed copy", judgeCopy(CopyState{Failed: "sign_in", BackupAt: at(-time.Hour), GoodAt: at(-49 * time.Hour)}, begin), "copy=look failed"},
+
+		{"certificate", judgeCertificate(begin.Add(22*day), begin), "certificate=good"},
+		{"21 days", judgeCertificate(begin.Add(21*day), begin), "certificate=look"},
+		{"3 days", judgeCertificate(begin.Add(3*day), begin), "certificate=serious"},
+		{"over", judgeCertificate(begin.Add(-day), begin), "certificate=serious"},
+
+		{"updates", judgeUpdates(UpdateState{At: begin, Waiting: 2, Restart: true}, begin), "restart=look updates=look"},
+		{"nothing waits", judgeUpdates(UpdateState{At: begin}, begin), "restart=good updates=good"},
+		{"nobody looked for days", judgeUpdates(UpdateState{At: begin.Add(-4 * day), Waiting: 2}, begin), ""},
+	} {
+		if got := judged(test.got); got != test.want {
+			t.Errorf("%s: %q, want %q", test.name, got, test.want)
+		}
+	}
+}
+
+func TestUpdatesWaitTwoWeeks(t *testing.T) {
+	s := newServer(t)
+	waiting := UpdateState{Waiting: 5, Security: 1, Restart: true}
+	s.w.Facts.Updates = func(context.Context) (UpdateState, error) { waiting.At = s.now; return waiting, nil }
+	hours := func(n int) {
+		for range n {
+			s.minutes(1)
+			s.now = s.now.Add(time.Hour - Every)
+		}
+	}
+	hours(3 * 24)
+	s.told()
+	hours(1)
+	s.told("a: web-1: the server needs a restart")
+	waiting.Restart = false
+	hours(1)
+	s.told("a: web-1: The server has restarted, and the updates are in use")
+	hours(11*24 - 2)
+	s.told()
+	hours(1)
+	s.told("a: web-1: updates are waiting")
+	waiting.Waiting = 0
+	hours(1)
+	s.told("a: web-1: The updates are installed")
+	waiting.Waiting = 1
+	hours(13 * 24)
+	s.told()
+}
+
+func TestSignIns(t *testing.T) {
+	s := newServer(t)
+	log := []SignIn{{ID: 7, At: begin.Add(-time.Hour), Address: "192.0.2.1", OK: true, New: true}}
+	s.w.Facts.SignIns = func(_ context.Context, after int64) (list []SignIn, newest int64, err error) {
+		for _, one := range log {
+			if one.ID > after {
+				list = append(list, one)
+			}
+			newest = one.ID
+		}
+		return list, newest, nil
+	}
+	add := func(address string, ok, isNew bool) {
+		log = append(log, SignIn{ID: log[len(log)-1].ID + 1, At: s.now, Address: address, OK: ok, New: isNew})
+	}
+	s.minutes(2)
+	s.told() // what was before the first look is no news
+
+	add("192.0.2.1", true, false)
+	add("203.0.113.9", true, true)
+	s.minutes(1)
+	text := s.out.whole[0]
+	s.told("a: web-1: a sign-in from a new address")
+	if want := "Somebody signed in to the console from 203.0.113.9, which was not seen in the last 90 days.\nIt was on 28 December 2026, 12:02 UTC.\n" + wordsOf[NewAddress].help; text.Text != want || text.Serious {
+		t.Errorf("said %q", text.Text)
+	}
+	if found := s.w.Findings(s.now, nil); len(found) != 1 || found[0].Level != Note {
+		t.Errorf("found %+v", found)
+	}
+	s.minutes(5)
+	add("2001:db8::1", true, true)
+	s.minutes(1)
+	s.told("a: web-1: a sign-in from a new address")
+	s.minutes(25 * 60) // no reminder, and no word when it is long ago
+	s.told()
+	s.open()
+
+	for range 9 {
+		add("198.51.100.1", false, false)
+	}
+	s.minutes(1)
+	s.told()
+	add("198.51.100.1", false, false)
+	s.minutes(1)
+	s.told("a: web-1: many refused sign-ins")
+	s.minutes(12 * 60)
+	s.open(SignInsRefused)
+	s.minutes(14 * 60)
+	s.told("a: web-1: No more sign-ins were refused for a day")
+
+	s.settings.SignIns = false
+	add("203.0.113.77", true, true)
+	s.minutes(3)
+	s.told()
+	s.settings.SignIns = true
+	s.minutes(3)
+	s.told()
+}
+
+func TestStateOfAnotherVersion(t *testing.T) {
+	w, err := New([]byte(`{"entries":{"from_the_future":{"counts":true},"redis_down":{"counts":true,"looks":3,"level":"serious"},"postgres_down":null},"ways":{"a":{"told":{"from_the_future":{"level":"look"}}},"b":null}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if found := w.Findings(begin, nil); len(found) != 1 || found[0].ID != RedisDown {
+		t.Errorf("found %+v", found)
+	}
+	if w, err := New([]byte(`{"entries":7}`)); err == nil || len(w.Findings(begin, nil)) != 0 {
+		t.Errorf("a broken state: %v", err)
+	}
+}
+
+func TestSentences(t *testing.T) {
+	raw, err := os.ReadFile("testdata/sentences.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file struct {
+		Now       time.Time
+		Sentences []struct {
+			ID     ID
+			Params Params
+			Text   string
+		}
+	}
+	if err := json.Unmarshal(raw, &file); err != nil {
+		t.Fatal(err)
+	}
+	shown := map[ID]bool{}
+	for _, one := range file.Sentences {
+		shown[one.ID] = true
+		finding := Finding{ID: one.ID, Params: one.Params}
+		if got := Sentence(finding, file.Now); got != one.Text {
+			t.Errorf("%s: %q, want %q", one.ID, got, one.Text)
+		}
+		if short(finding) == "" {
+			t.Errorf("%s has no title", one.ID)
+		}
+	}
+	for _, id := range IDs() {
+		w, known := wordsOf[id]
+		if !known || !shown[id] || w.help == "" || (w.over == "") != (id == NewAddress) {
+			t.Errorf("%s lacks words", id)
+		}
+	}
+	if len(wordsOf) != len(rules) {
+		t.Errorf("%d words for %d checks", len(wordsOf), len(rules))
+	}
+}

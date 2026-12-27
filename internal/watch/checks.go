@@ -1,0 +1,394 @@
+package watch
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strconv"
+	"time"
+)
+
+// lookTime bounds one look. The questions are asked at the same time.
+const lookTime = 20 * time.Second
+
+// The limits. The owner sets none of them.
+const (
+	lowDiskPercent   = 10
+	lowDiskBytes     = 2 << 30
+	fullDiskPercent  = 5
+	manyConnections  = 85 // percent
+	allConnections   = 97
+	fullMemory       = 90 // percent
+	memoryTime       = 10 * time.Minute
+	fullRedis        = 90 // percent
+	copyTime         = day
+	certificateDays  = 21
+	certificateSoon  = 3
+	careStateLife    = 3 * day // the job looks once a day
+	refusedSignIns   = 10
+	refusedWithin    = time.Hour
+	newAddressLife   = day
+	askCertificate   = time.Hour
+	maxRefused       = 200
+	maxNewAddresses  = 20
+	undeliveredTries = 3
+	BackupLate       = "late"
+	BackupNone       = "none"
+	BackupIncomplete = "incomplete"
+	BackupFailed     = "failed"
+	CopyFailed       = "failed"
+	CopyLate         = "late"
+	policyNoEviction = "noeviction"
+	HoldsDatabases   = "databases"
+	HoldsBackups     = "backups"
+	HoldsSystem      = "system"
+	markNewAddress   = "sign-in "
+)
+
+// Facts are the questions. One that is nil has no answer here, and an error means that
+// nobody can tell now, except for the services: they do not answer then.
+type Facts struct {
+	Records, Postgres, PgBouncer, Redis, PgAdmin, RedisInsight func(ctx context.Context) error
+
+	Connections func(ctx context.Context) (used, most int, err error)
+	RedisState  func(ctx context.Context) (RedisState, error)
+	Disks       func(ctx context.Context) ([]Disk, error)
+	Memory      func(ctx context.Context) ([]Sample, error)
+	Backup      func(ctx context.Context) (BackupState, error)
+	Copy        func(ctx context.Context) (CopyState, error)
+	// Certificate is when the one that clients of the databases see runs out.
+	Certificate func(ctx context.Context) (time.Time, error)
+	Updates     func(ctx context.Context) (UpdateState, error)
+	// SignIns are the ones after an entry of the audit log, oldest first, and the newest
+	// entry there is. Without an entry yet, after is 0 and only the newest one counts.
+	SignIns func(ctx context.Context, after int64) (list []SignIn, newest int64, err error)
+}
+
+type RedisState struct {
+	Used, Most int64 // bytes; Most is 0 without a limit
+	Policy     string
+	CannotSave bool
+}
+
+// Disk is one that holds something the server cannot do without.
+type Disk struct {
+	Holds            []string
+	FreeBytes, Total int64
+}
+
+// Sample is the used memory of one moment, in percent.
+type Sample struct {
+	At      time.Time
+	Percent float64
+}
+
+type BackupState struct {
+	Running    bool
+	Overdue    bool
+	NewestAt   *time.Time
+	Incomplete int    // databases without a good dump in the newest one
+	Failed     string // code of the last run
+}
+
+type CopyState struct {
+	Failed   string
+	BackupAt *time.Time // the newest backup that should have a copy
+	GoodAt   *time.Time // the last copy that arrived
+}
+
+type UpdateState struct {
+	At                time.Time // when somebody looked for them
+	Waiting, Security int
+	Restart           bool
+}
+
+type SignIn struct {
+	ID      int64
+	At      time.Time
+	Address string
+	OK      bool
+	// New says that nobody signed in from there in the last 90 days.
+	New bool
+}
+
+// signIns is what is remembered of them between two looks.
+type signIns struct {
+	Last    int64       `json:"last"`
+	Begun   bool        `json:"begun"`
+	Refused []time.Time `json:"refused,omitempty"`
+	New     []newSignIn `json:"new,omitempty"`
+}
+
+type newSignIn struct {
+	ID      int64     `json:"id"`
+	At      time.Time `json:"at"`
+	Address string    `json:"address"`
+}
+
+// question asks for one fact, which can answer several checks. The function that it
+// returns runs under the lock. Nil means that nobody can tell.
+type question struct {
+	name  string
+	every time.Duration // 0 is at each look
+	ask   func(ctx context.Context, f *Facts, now time.Time, after int64) func(*state, time.Time) []answer
+}
+
+var questions = []question{
+	service("records", RecordsDown, func(f *Facts) func(context.Context) error { return f.Records }),
+	service("postgres", PostgresDown, func(f *Facts) func(context.Context) error { return f.Postgres }),
+	service("pgbouncer", PgBouncerDown, func(f *Facts) func(context.Context) error { return f.PgBouncer }),
+	service("redis", RedisDown, func(f *Facts) func(context.Context) error { return f.Redis }),
+	service("pgadmin", PgAdminDown, func(f *Facts) func(context.Context) error { return f.PgAdmin }),
+	service("redis_insight", RedisInsightDown, func(f *Facts) func(context.Context) error { return f.RedisInsight }),
+	fact("connections", 0, func(f *Facts) func(context.Context) ([2]int, error) {
+		if f.Connections == nil {
+			return nil
+		}
+		return func(ctx context.Context) ([2]int, error) {
+			used, most, err := f.Connections(ctx)
+			return [2]int{used, most}, err
+		}
+	}, judgeConnections, Connections),
+	fact("redis_state", 0, func(f *Facts) func(context.Context) (RedisState, error) { return f.RedisState }, judgeRedis, RedisFull, RedisSave),
+	fact("disks", 0, func(f *Facts) func(context.Context) ([]Disk, error) { return f.Disks }, judgeDisks, DiskDatabases, DiskBackups, DiskSystem),
+	fact("memory", 0, func(f *Facts) func(context.Context) ([]Sample, error) { return f.Memory }, judgeMemory, Memory),
+	fact("backup", 0, func(f *Facts) func(context.Context) (BackupState, error) { return f.Backup }, judgeBackup, Backup),
+	fact("copy", 0, func(f *Facts) func(context.Context) (CopyState, error) { return f.Copy }, judgeCopy, Copy),
+	fact("certificate", askCertificate, func(f *Facts) func(context.Context) (time.Time, error) { return f.Certificate }, judgeCertificate, CertificateEnds),
+	fact("updates", 0, func(f *Facts) func(context.Context) (UpdateState, error) { return f.Updates }, judgeUpdates, RestartNeeded, UpdatesWait),
+	{name: "sign_ins", ask: askSignIns},
+}
+
+// service asks whether something answers.
+func service(name string, id ID, of func(*Facts) func(context.Context) error) question {
+	return question{name: name, ask: func(ctx context.Context, f *Facts, _ time.Time, _ int64) func(*state, time.Time) []answer {
+		ping := of(f)
+		if ping == nil {
+			return nil
+		}
+		a := answer{id: id, is: good}
+		if err := ping(ctx); errors.Is(err, ErrNotSetUp) {
+			a.is = absent
+		} else if err != nil {
+			a.is, a.level = bad, levelOf(id)
+		}
+		return func(*state, time.Time) []answer { return []answer{a} }
+	}}
+}
+
+// fact asks for a number or a state and lets judge say what it means. ids are the checks
+// that go away when this server does not have it.
+func fact[T any](name string, every time.Duration, of func(*Facts) func(context.Context) (T, error), judge func(T, time.Time) []answer, ids ...ID) question {
+	return question{name: name, every: every, ask: func(ctx context.Context, f *Facts, now time.Time, _ int64) func(*state, time.Time) []answer {
+		read := of(f)
+		if read == nil {
+			return nil
+		}
+		value, err := read(ctx)
+		var answers []answer
+		switch {
+		case errors.Is(err, ErrNotSetUp):
+			for _, id := range ids {
+				answers = append(answers, answer{id: id, is: absent})
+			}
+		case err != nil:
+			return nil
+		default:
+			answers = judge(value, now)
+		}
+		return func(*state, time.Time) []answer { return answers }
+	}}
+}
+
+func judgeConnections(n [2]int, _ time.Time) []answer {
+	used, most := n[0], n[1]
+	if most <= 0 {
+		return nil
+	}
+	percent := used * 100 / most
+	a := answer{id: Connections, is: good}
+	if percent >= manyConnections {
+		a.is, a.level, a.params = bad, Look, Params{Percent: percent, Used: used, Most: most}
+		if percent >= allConnections {
+			a.level = Serious
+		}
+	}
+	return []answer{a}
+}
+
+// judgeRedis does not mind a full Redis that makes room by itself: a cache is meant to be
+// full. One that refuses to store more is a fault.
+func judgeRedis(r RedisState, _ time.Time) []answer {
+	full, save := answer{id: RedisFull, is: good}, answer{id: RedisSave, is: good}
+	if r.Most > 0 && (r.Policy == policyNoEviction || r.Policy == "") {
+		if percent := int(r.Used * 100 / r.Most); percent >= fullRedis {
+			full.is, full.level, full.params = bad, Look, Params{Percent: min(percent, 100)}
+		}
+	}
+	if r.CannotSave {
+		save.is, save.level = bad, Serious
+	}
+	return []answer{full, save}
+}
+
+// judgeDisks says something about each disk once, under the name of the most important
+// thing on it.
+func judgeDisks(disks []Disk, _ time.Time) []answer {
+	named := []struct {
+		id    ID
+		holds string
+	}{{DiskDatabases, HoldsDatabases}, {DiskBackups, HoldsBackups}, {DiskSystem, HoldsSystem}}
+	answers := make([]answer, 0, len(named))
+	done := map[int]bool{}
+	for _, name := range named {
+		at := slices.IndexFunc(disks, func(d Disk) bool { return slices.Contains(d.Holds, name.holds) })
+		a := answer{id: name.id, is: good}
+		if at < 0 || done[at] || disks[at].Total <= 0 {
+			// Not here, or a part of the disk above.
+			a.is = absent
+			answers = append(answers, a)
+			continue
+		}
+		done[at] = true
+		d := disks[at]
+		free := max(0, d.FreeBytes)
+		percent := float64(free) * 100 / float64(d.Total)
+		if percent < lowDiskPercent || free < lowDiskBytes {
+			a.is, a.level, a.params = bad, Look, Params{Percent: int(percent), Bytes: free, Holds: d.Holds}
+			if percent < fullDiskPercent {
+				a.level = Serious
+			}
+		}
+		answers = append(answers, a)
+	}
+	return answers
+}
+
+// judgeMemory wants ten minutes without a break. A restart of the console forgets the
+// minutes before it.
+func judgeMemory(samples []Sample, now time.Time) []answer {
+	from := now.Add(-memoryTime)
+	oldest, least, seen := now, 100.0, 0
+	for _, s := range samples {
+		if s.At.Before(from) || s.At.After(now) {
+			continue
+		}
+		seen++
+		least = min(least, s.Percent)
+		if s.At.Before(oldest) {
+			oldest = s.At
+		}
+	}
+	switch {
+	case seen == 0:
+		return nil
+	case least < fullMemory:
+		return []answer{{id: Memory, is: good}}
+	case oldest.Sub(from) > Every:
+		return nil
+	}
+	return []answer{{id: Memory, is: bad, level: Look, params: Params{Percent: int(least)}}}
+}
+
+func judgeBackup(b BackupState, _ time.Time) []answer {
+	a := answer{id: Backup, is: bad, level: Look}
+	switch {
+	case b.Overdue && b.NewestAt == nil:
+		a.params.Reason = BackupNone
+	case b.Overdue:
+		a.params.Reason, a.params.At = BackupLate, b.NewestAt
+	case b.Running:
+		return nil // it says more when it has ended
+	case b.Incomplete > 0:
+		a.params.Reason, a.params.Count = BackupIncomplete, b.Incomplete
+	case b.Failed != "":
+		a.params.Reason = BackupFailed
+	default:
+		a = answer{id: Backup, is: good}
+	}
+	return []answer{a}
+}
+
+// judgeCopy leaves a copy a day to arrive. Whether there are copies at all is a choice of
+// the owner, and no copies set up means ErrNotSetUp.
+func judgeCopy(c CopyState, now time.Time) []answer {
+	a := answer{id: Copy, is: good}
+	switch {
+	case c.Failed != "":
+		a.is, a.level, a.params = bad, Look, Params{Reason: CopyFailed, At: c.GoodAt}
+	case c.BackupAt != nil && now.Sub(*c.BackupAt) > copyTime && (c.GoodAt == nil || c.GoodAt.Before(*c.BackupAt)):
+		a.is, a.level, a.params = bad, Look, Params{Reason: CopyLate, At: c.GoodAt}
+	}
+	return []answer{a}
+}
+
+func judgeCertificate(until, now time.Time) []answer {
+	left := until.Sub(now)
+	a := answer{id: CertificateEnds, is: good}
+	if left <= certificateDays*day {
+		a.is, a.level, a.params = bad, Look, Params{Count: max(0, int(left/day)), At: &until}
+		if left <= certificateSoon*day {
+			a.level = Serious
+		}
+	}
+	return []answer{a}
+}
+
+func judgeUpdates(u UpdateState, now time.Time) []answer {
+	if now.Sub(u.At) > careStateLife {
+		return nil
+	}
+	restart, updates := answer{id: RestartNeeded, is: good}, answer{id: UpdatesWait, is: good}
+	if u.Restart {
+		restart.is, restart.level = bad, Look
+	}
+	if u.Waiting > 0 {
+		updates.is, updates.level, updates.params = bad, Look, Params{Count: u.Waiting, Security: u.Security}
+	}
+	return []answer{restart, updates}
+}
+
+func askSignIns(ctx context.Context, f *Facts, _ time.Time, after int64) func(*state, time.Time) []answer {
+	if f.SignIns == nil {
+		return nil
+	}
+	list, newest, err := f.SignIns(ctx, after)
+	if err != nil {
+		return nil
+	}
+	return func(s *state, now time.Time) []answer { return s.SignIns.take(list, newest, now) }
+}
+
+func (s *signIns) take(list []SignIn, newest int64, now time.Time) []answer {
+	// What happened before the first look is no news, and neither is what comes with the
+	// records of another server.
+	if s.Begun {
+		for _, one := range list {
+			switch {
+			case now.Sub(one.At) > newAddressLife || one.At.Sub(now) > newAddressLife:
+			case !one.OK:
+				s.Refused = append(s.Refused, one.At)
+			case one.New && !slices.ContainsFunc(s.New, func(n newSignIn) bool { return n.Address == one.Address }):
+				s.New = append(s.New, newSignIn{ID: one.ID, At: one.At, Address: one.Address})
+			}
+		}
+	}
+	s.Begun, s.Last = true, newest
+	s.Refused = slices.DeleteFunc(s.Refused, func(at time.Time) bool { return now.Sub(at) > refusedWithin })
+	s.Refused = s.Refused[max(0, len(s.Refused)-maxRefused):]
+	s.New = slices.DeleteFunc(s.New, func(n newSignIn) bool { return now.Sub(n.At) > newAddressLife })
+	s.New = s.New[max(0, len(s.New)-maxNewAddresses):]
+
+	refused, address := answer{id: SignInsRefused, is: good}, answer{id: NewAddress, is: good}
+	if n := len(s.Refused); n >= refusedSignIns {
+		last := s.Refused[n-1].UTC()
+		refused.is, refused.level, refused.params = bad, Look, Params{Count: n, At: &last}
+	}
+	if n := len(s.New); n > 0 {
+		last := s.New[n-1]
+		at := last.At.UTC()
+		address.is, address.level, address.mark = bad, Note, markNewAddress+strconv.FormatInt(last.ID, 10)
+		address.params = Params{Address: last.Address, At: &at, Count: n}
+	}
+	return []answer{refused, address}
+}
