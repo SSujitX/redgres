@@ -15,6 +15,7 @@
 - **Preset** — versioned explicit Redis command list for a supported workload.
 - **Protected resource** — database, role, or Redis user Redgres must never mutate through ordinary workflows.
 - **Listed extension** — an extension of PostgreSQL that the page **Extensions** offers; the list is fixed in `internal/pgextensions` ([ADR-028](decisions/ADR-028-extensions-of-postgresql-from-the-console.md)). **Installed** means its files are on the server; **on** means one database has it (`CREATE EXTENSION`); **loaded** means PostgreSQL read its library at its start (`shared_preload_libraries`). An extension that is on in a database and not on the list is **added by hand**, and Redgres never changes it.
+- **Session** (PostgreSQL) — one open connection to PostgreSQL and its process. The page **Activity** calls it a connection ([ADR-035](decisions/ADR-035-what-postgresql-does-now.md)). **Left open** means that a transaction has begun and nothing has run in it for more than a minute; `idle in transaction` in PostgreSQL. **Keeps others waiting** means that it holds a lock that they need.
 - **Vault** — legacy `database_console_vault` PostgreSQL database holding Fernet-encrypted passwords: those of project roles and, since 1.4, those of the Redis ACL users that Redgres made or rotated ([ADR-023](decisions/ADR-023-saved-redis-passwords.md)).
 - **Legacy secret** — Python `SESSION_SECRET` used to derive the vault Fernet key.
 - **Control-state DB** — Redgres SQLite database containing auth/session/audit/operation state, never project credentials.
