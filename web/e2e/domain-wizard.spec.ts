@@ -191,7 +191,7 @@ test.describe("Domain & Network wizard", () => {
 
     await page.getByRole("textbox", { name: "API token" }).fill("e2e-test-token-not-real");
     await page.getByRole("button", { name: "Store token" }).click();
-    await expect(page.getByText("Token stored on the server")).toBeVisible();
+    await expect(page.getByText("It is stored on the server")).toBeVisible();
 
     await page.getByLabel("Zone").fill(ZONE);
     await page.getByLabel(/^Origin IP/).fill(ORIGIN);
