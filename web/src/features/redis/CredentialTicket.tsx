@@ -116,13 +116,19 @@ export default function CredentialTicket({
   }
   if (!postgres && credential.url && credential.containersUrl) {
     urls.push(
-      { label: "Programs on this server", copyName: "Copy URL for programs", said: "URL for programs", value: credential.url },
+      {
+        label: "Programs on this server",
+        copyName: "Copy URL for programs",
+        said: "URL for programs",
+        value: credential.url,
+        about: "Everything outside Docker",
+      },
       {
         label: "Containers on this server",
         copyName: "Copy URL for containers",
         said: "URL for containers",
         value: credential.containersUrl,
-        about: "Once they are on the network redgres",
+        about: "On the network redgres",
       },
     );
   }
@@ -186,6 +192,7 @@ export default function CredentialTicket({
           <UrlReachNote
             engine={postgres ? "postgres" : "redis"}
             count={urls.length}
+            containers={!postgres && urls.length > 1}
             reach={credential.reach}
             onElsewhere={onElsewhere}
           />

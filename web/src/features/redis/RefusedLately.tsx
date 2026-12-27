@@ -102,7 +102,7 @@ export default function RefusedLately({ username, onAllow, onPrefixHelp }: Refus
           }}
         />
       ) : null}
-      {view.kind === "ok" && refused.length === 0 ? <p className="muted-copy">Redis refused this user nothing.</p> : null}
+      {view.kind === "ok" && refused.length === 0 ? <p className="muted-copy">Nothing was refused.</p> : null}
       {refused.length > 0 ? (
         <ul className="refused-list">
           {refused.map((refusal, index) => (

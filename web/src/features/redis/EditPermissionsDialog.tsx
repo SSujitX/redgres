@@ -90,6 +90,21 @@ export default function EditPermissionsDialog({
           {initialPreset === "app" ? `comes with “${presetLabel("app")}”` : "is ticked below"}. Save to allow it.
         </p>
       ) : null}
+      {byHand.length > 0 ? (
+        <div className="by-hand">
+          <p>Somebody added these rules outside Redgres. Saving takes them away:</p>
+          <CommandList values={byHand} />
+          <label className="care-agree">
+            <input
+              type="checkbox"
+              checked={agreed === rules}
+              aria-disabled={submitting || undefined}
+              onChange={(event) => submitting || setAgreed(event.target.checked ? rules : "")}
+            />
+            Take these rules away
+          </label>
+        </div>
+      ) : null}
       <div className="field-stack">
         <NameField
           label="Key prefix"
@@ -112,21 +127,6 @@ export default function EditPermissionsDialog({
         onPresetChange={setPreset}
         onQueueKindChange={setQueueKind}
       />
-      {byHand.length > 0 ? (
-        <div className="by-hand">
-          <p>Somebody added these rules outside Redgres. Saving takes them away:</p>
-          <CommandList values={byHand} />
-          <label className="care-agree">
-            <input
-              type="checkbox"
-              checked={agreed === rules}
-              aria-disabled={submitting || undefined}
-              onChange={(event) => submitting || setAgreed(event.target.checked ? rules : "")}
-            />
-            Take these rules away
-          </label>
-        </div>
-      ) : null}
     </Dialog>
   );
 }

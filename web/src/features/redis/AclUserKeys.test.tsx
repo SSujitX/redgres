@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RedisRefusal, RedisUserKeysPayload } from "../../api/redis";
 import AclUsersPage from "./AclUsersPage";
+import { Commands } from "./permissions";
 
 const password = "canary-password-32-characters-xx";
 const minute = 60_000;
@@ -157,14 +158,14 @@ describe("what Redis refused", () => {
     const onSelectArticle = vi.fn();
     await openUser({ onSelectArticle });
     const list = within(await refusedList());
-    expect(list.getByText(/^get for a key outside its prefix$/, { selector: "p" })).toBeInTheDocument();
+    expect(await list.findByRole("listitem")).toHaveTextContent(/^get for a key outside its prefix1 time/);
     fireEvent.click(list.getByRole("button", { name: "Where to set it" }));
     expect(onSelectArticle).toHaveBeenCalledWith("redis-connect", expect.stringContaining("set-the-prefix"));
   });
 
   it("says when there was nothing", async () => {
     await openUser();
-    expect(await screen.findByText("Redis refused this user nothing.")).toBeInTheDocument();
+    expect(await screen.findByText("Nothing was refused.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Where to set it" })).not.toBeInTheDocument();
   });
 
@@ -184,11 +185,11 @@ describe("what Redis refused", () => {
     fireEvent.click(await details.findByRole("button", { name: "Allow subscribe" }));
     const dialog = within(screen.getByRole("dialog", { name: "Edit permissions" }));
     expect(dialog.getByRole("radio", { name: "App with cache and jobs" })).toBeChecked();
-    expect(dialog.getByText(/^subscribe comes with/, { selector: "p" })).toHaveTextContent("subscribe comes with “App with cache and jobs”. Save to allow it.");
+    expect(dialog.getByText(/comes with/, { selector: "p" })).toHaveTextContent("subscribe comes with “App with cache and jobs”. Save to allow it.");
     server.refused = [];
     fireEvent.click(dialog.getByRole("button", { name: "Save" }));
     // The list is asked for again, because what is allowed now is no longer in it.
-    expect(await screen.findByText("Redis refused this user nothing.")).toBeInTheDocument();
+    expect(await screen.findByText("Nothing was refused.")).toBeInTheDocument();
     expect(sent).toEqual([{ path: "PATCH /api/v1/redis/users/shop", body: { key_pattern: "shop:*", preset: "app" } }]);
   });
 
@@ -283,6 +284,19 @@ describe("rules that somebody added by hand", () => {
     expect(await dialog.findByText("+keys")).toBeInTheDocument();
     expect(dialog.getByRole("checkbox", { name: "Take these rules away" })).not.toBeChecked();
     expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+});
+
+describe("a long list of commands", () => {
+  it("stands behind a click, and a short one does not", () => {
+    const many = Array.from({ length: 41 }, (_, index) => `command-${index}`);
+    const { rerender } = render(<Commands values={many} />);
+    const list = screen.getByText("Show all commands").closest("details")!;
+    expect(list).not.toHaveAttribute("open");
+    expect(within(list).getAllByRole("listitem", { hidden: true })).toHaveLength(41);
+    rerender(<Commands values={many.slice(1)} />);
+    expect(screen.queryByText("Show all commands")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("listitem")).toHaveLength(40);
   });
 });
 
@@ -410,6 +424,13 @@ describe("the keys of a user", () => {
     expect(await screen.findByRole("dialog", { name: "Delete all keys of this user?" })).toBeInTheDocument();
   });
 
+  it("cannot be deleted when there are none", async () => {
+    server.keys = { prefix: "shop:", keys: 0, bytes: 0, complete: true, databases: [], others: [] };
+    const details = await openUser();
+    expect(await details.findByText("This user has no keys.")).toBeInTheDocument();
+    expect(details.getByRole("button", { name: "Delete keys" })).toBeDisabled();
+  });
+
   it("cannot be deleted where the server forbids it", async () => {
     server.switchOn = false;
     server.setByServer = true;
@@ -450,6 +471,21 @@ describe("the two addresses", () => {
     const ticket = within(await screen.findByRole("alertdialog"));
     expect(ticket.getByRole("group", { name: "Programs on this server" })).toHaveTextContent("@127.0.0.1:6380/0");
     expect(ticket.getByRole("group", { name: "Containers on this server" })).toHaveTextContent("@redgres-redis:6379/0");
+  });
+
+  it("say where each of them works", async () => {
+    server.containers = true;
+    const details = await openUser();
+    expect(await details.findByText(/^These URLs work on this server only\. To use the one for programs elsewhere, use an SSH tunnel\.$/, { selector: "p" })).toBeInTheDocument();
+    expect(details.getByText("On the network redgres")).toBeInTheDocument();
+  });
+
+  it("are both refused while the user is disabled", async () => {
+    server.containers = true;
+    server.user = { ...server.user, enabled: false };
+    const details = await openUser();
+    expect(await details.findAllByText("Refused until you enable this user")).toHaveLength(2);
+    expect(details.queryByText(/work on this server only/)).not.toBeInTheDocument();
   });
 
   it("are one where Redis is in no network for containers", async () => {

@@ -115,7 +115,7 @@ test("a command that was refused is allowed with the same password, and rules by
   await dialog.getByRole("checkbox", { name: "Take these rules away" }).check();
   await save.click();
   await expect(dialog).toHaveCount(0);
-  await expect(details.getByText("Redis refused this user nothing.")).toBeVisible();
+  await expect(details.getByText("Nothing was refused.")).toBeVisible();
   expect(sent).toEqual([
     {
       key_pattern: "storefront:*",

@@ -361,7 +361,7 @@ It answers what the applications store in Redis, and lets the owner correct it.
 
 It answers how a program connects as this user. The reasons are in [ADR-023](decisions/ADR-023-saved-redis-passwords.md).
 
-- One row, **URL**, with stars for the password. When Redis is on the network for containers ([ADR-029](decisions/ADR-029-redis-for-applications-and-containers.md)) there are two, **Programs on this server** and **Containers on this server**, with one address each and nothing between them to choose. Below them **Connect a container** opens the lines for a Compose file and the command that joins a container that runs.
+- One row, **URL**, with stars for the password. When Redis is on the network for containers ([ADR-029](decisions/ADR-029-redis-for-applications-and-containers.md)) there are two, **Programs on this server** and **Containers on this server**, with one address each. Below them **Connect a container** opens the lines for a Compose file and the command that joins a container that runs.
 - **Copy** fetches the real URL and puts it in the clipboard without showing it. The button then says **Copied**. If the browser refuses the clipboard, the credential ticket opens so that the owner can copy there.
 - Below it: "The copied URL contains the real password." A URL that works on this server only says so and leads to the documentation about SSH tunnels, because the port of Redis stays closed.
 - For a disabled user the row says that Redis refuses the URL until the user is enabled, and nothing says that it works.
@@ -374,7 +374,7 @@ It answers how a program connects as this user. The reasons are in [ADR-023](dec
 
 ### Presets and custom permissions
 
-- **Permission presets** lists the named sets and their commands. It is read only.
+- **Permission presets** lists the named sets and their commands. It is read only. A list of more than 40 commands stands behind **Show all commands**, there and on the page of a user.
 - **App with cache and jobs** comes first and is chosen when a user is made. Each other preset says what it is not for, so that nobody gives an application with a job library the preset for a cache.
 - **Custom** offers the commands Redgres has tested in groups with a name and a sentence each, such as "Scripts". A group is ticked as a whole or opened for its single commands; its line says how many of them are chosen. There is no free-text rule field.
 - If these lists cannot be read, the page says so.
@@ -384,7 +384,7 @@ It answers how a program connects as this user. The reasons are in [ADR-023](dec
 - **Create ACL user** asks for a user name, a key prefix (suggested from the name) and a permission preset. The queue preset also asks for a queue type.
 - It is closed while a credential ticket is open, so a password that is shown only once cannot be replaced.
 - Success opens a ticket. Dismissing it opens the new user.
-- **Edit permissions** starts from the user's current settings and leaves the password alone. Rules that somebody added by hand are named there, and they go only with the tick **Take these rules away**; without it nothing is saved.
+- **Edit permissions** starts from the user's current settings and leaves the password alone. Rules that somebody added by hand are named at its top, and they go only with the tick **Take these rules away**; without it nothing is saved.
 
 ### Enable, disable, rotate, delete
 

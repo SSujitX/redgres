@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { loadMessage } from "../../api/client";
 import { fetchRedisCommands, type RedisAclPreset, type RedisAclQueueKind } from "../../api/redis";
+import Icon from "../../components/icons";
 import LoadProblem from "../../components/LoadProblem";
 import { displayText } from "../../text/displayText";
 import CommandGroups, { type CommandGroup } from "./CommandGroups";
@@ -300,6 +301,28 @@ export function PermissionFields({
         </div>
       ) : null}
     </>
+  );
+}
+
+/** More of them than this stand behind a click, so that what is below them stays near. */
+const fewCommands = 40;
+
+/** What a user or a preset may run. */
+export function Commands({ values }: { values: string[] }) {
+  if (values.length === 0) {
+    return <p className="muted-copy">No commands.</p>;
+  }
+  if (values.length <= fewCommands) {
+    return <CommandList values={values} />;
+  }
+  return (
+    <details className="open-more all-commands">
+      <summary>
+        <Icon name="chevron-right" size={16} />
+        Show all commands
+      </summary>
+      <CommandList values={values} />
+    </details>
   );
 }
 

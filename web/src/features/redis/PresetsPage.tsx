@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { loadMessage } from "../../api/client";
 import { fetchRedisPresets, type RedisAclPreset, type RedisAclQueueKind } from "../../api/redis";
 import LoadProblem from "../../components/LoadProblem";
-import { commandCount, CommandList, presetLabel, presetPurpose, QUEUE_KINDS } from "./permissions";
+import { commandCount, Commands, presetLabel, presetPurpose, QUEUE_KINDS } from "./permissions";
 
 const missing = "the presets cannot be shown";
 
@@ -70,10 +70,6 @@ function parseCatalog(raw: unknown): CatalogRow[] | null {
     });
   }
   return rows;
-}
-
-function Commands({ values }: { values: string[] }) {
-  return values.length === 0 ? <p className="muted-copy">No commands.</p> : <CommandList values={values} />;
 }
 
 function Purpose({ text, count }: { text?: string; count?: number }) {

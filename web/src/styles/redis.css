@@ -126,7 +126,11 @@
   margin: 5px 0;
 }
 
-.acl-rules .open-more .rule-list {
+.all-commands[open] {
+  margin-bottom: 0;
+}
+
+.all-commands .rule-list {
   padding-top: var(--space-2);
 }
 
@@ -408,6 +412,10 @@
   margin: 6px 0 4px;
   padding: 0 0 0 28px;
   border: 0;
+}
+
+.acl-rules .rule-list + .acl-limited {
+  margin-top: var(--space-3);
 }
 
 /* Rules that Redgres did not make, before they go. */

@@ -33,7 +33,7 @@ import CredentialTicket, { type ShownCredential } from "./CredentialTicket";
 import DeleteAclUserDialog from "./DeleteAclUserDialog";
 import EditPermissionsDialog, { type PermissionChange } from "./EditPermissionsDialog";
 import HowToConnect, { ConnectSkeleton, type Connection, type CopiedUrl } from "./HowToConnect";
-import { CommandList, KeyReach, presetLabel, presetPurpose, PRESETS, QUEUE_KINDS } from "./permissions";
+import { CommandList, Commands, KeyReach, presetLabel, presetPurpose, PRESETS, QUEUE_KINDS } from "./permissions";
 import RefusedLately from "./RefusedLately";
 import RotatePasswordDialog from "./RotatePasswordDialog";
 import { DeleteKeysRow, StoredKeys, useUserKeys } from "./UserKeys";
@@ -1576,18 +1576,12 @@ function Access({
   );
 }
 
-/** More of them than this stand behind a click, so that what is below them stays near. */
-const fewCommands = 40;
-
 function Rules({ user }: { user: DetailUser }) {
   const listed = user.commands.length > 0;
+  const limited = user.limited ? <p className="acl-limited">{limitedCopy}</p> : null;
   return (
     <>
-      {user.limited ? (
-        <p className="acl-limited">
-          {limitedCopy}
-        </p>
-      ) : null}
+      {user.byHand.length > 0 ? null : limited}
       {user.byHand.length > 0 ? (
         <div className="acl-rules">
           <div className="acl-rules-head">
@@ -1595,6 +1589,7 @@ function Rules({ user }: { user: DetailUser }) {
             <span className="muted-copy">Outside Redgres. New permissions take them away, after a question</span>
           </div>
           <CommandList values={user.byHand} />
+          {limited}
         </div>
       ) : null}
       {listed || !user.limited ? (
@@ -1603,19 +1598,7 @@ function Rules({ user }: { user: DetailUser }) {
             <h3>Commands</h3>
             {listed ? <span className="muted-copy metric">{user.commands.length}</span> : null}
           </div>
-          {!listed ? (
-            <p className="muted-copy">No commands.</p>
-          ) : user.commands.length > fewCommands ? (
-            <details className="open-more">
-              <summary>
-                <Icon name="chevron-right" size={16} />
-                Show all commands
-              </summary>
-              <CommandList values={user.commands} />
-            </details>
-          ) : (
-            <CommandList values={user.commands} />
-          )}
+          <Commands values={user.commands} />
         </div>
       ) : null}
       {user.categories.length > 0 ? (

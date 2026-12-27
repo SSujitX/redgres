@@ -206,6 +206,7 @@ export function DeleteKeysRow({ csrf, username, found, disabled, onDeleted }: De
   }
 
   const closed = permissions.state("redis_key_delete") === "server-off";
+  const nothing = found.keys === 0 && found.complete;
   return (
     <div className="danger-zone-row">
       <div>
@@ -213,7 +214,9 @@ export function DeleteKeysRow({ csrf, username, found, disabled, onDeleted }: De
         <p>
           {closed
             ? "This server does not allow it."
-            : "Everything this user stored. The user and its password stay."}
+            : nothing && !done
+              ? "This user has no keys."
+              : "Everything this user stored. The user and its password stay."}
         </p>
         {done ? <p role="status">{done}</p> : null}
       </div>
@@ -221,7 +224,7 @@ export function DeleteKeysRow({ csrf, username, found, disabled, onDeleted }: De
         ref={buttonRef}
         type="button"
         className="danger-button"
-        disabled={disabled || closed || (found.keys === 0 && found.complete)}
+        disabled={disabled || closed || nothing}
         onClick={() =>
           permissions.withPermission("redis_key_delete", buttonRef.current, () => {
             setDone("");

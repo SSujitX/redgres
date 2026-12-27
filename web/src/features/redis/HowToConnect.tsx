@@ -23,24 +23,35 @@ export type Connection = {
 /** Which of the two URLs somebody copies. */
 export type CopiedUrl = "programs" | "containers";
 
-const disabledUrl = "This user is disabled. Redis refuses this URL until you enable it.";
-
-/** With a second URL for containers each says who it is for. Alone it is only the URL. */
-function programsRow(enabled: boolean, two: boolean) {
-  return two
-    ? {
-        label: "Programs on this server",
-        copyName: "Copy URL for programs",
-        about: enabled ? "All that do not run in Docker" : disabledUrl,
-      }
-    : { label: "URL", about: enabled ? "Signs in as this user" : disabledUrl };
+/** Alone it is only the URL. */
+function onlyRow(enabled: boolean) {
+  return {
+    label: "URL",
+    about: enabled ? "Signs in as this user" : "This user is disabled. Redis refuses this URL until you enable it.",
+  };
 }
 
-const containersRow = {
-  label: "Containers on this server",
-  copyName: "Copy URL for containers",
-  about: "Once they are on the network redgres",
-};
+/** With a second URL for containers each says who it is for. */
+function twoRows(enabled: boolean) {
+  const refused = "Refused until you enable this user";
+  return {
+    programs: {
+      label: "Programs on this server",
+      copyName: "Copy URL for programs",
+      about: enabled ? "Everything outside Docker" : refused,
+    },
+    containers: {
+      label: "Containers on this server",
+      copyName: "Copy URL for containers",
+      about: enabled ? "On the network redgres" : refused,
+    },
+  };
+}
+
+/** The longer names have a line of their own where the two stand side by side. */
+function connectClass(two: boolean) {
+  return two ? "db-connect db-connect-named" : "db-connect";
+}
 
 /** What makes the second URL work. Closed, because it is done once for each application. */
 function JoinContainers({ onMore }: { onMore: () => void }) {
@@ -77,15 +88,15 @@ export function ConnectSkeleton({ username, enabled, containers }: { username: s
       <p className="visually-hidden" role="status">
         Loading connection.
       </p>
-      <div className="db-connect db-connect-loading" aria-hidden="true">
+      <div className={`${connectClass(containers)} db-connect-loading`} aria-hidden="true">
         <dl>
-          <ConnectionRow {...programsRow(enabled, containers)} url={`redis://${username}:********@127.0.0.1:6380/0`} copy={copy} />
+          <ConnectionRow {...(containers ? twoRows(enabled).programs : onlyRow(enabled))} url={`redis://${username}:********@127.0.0.1:6380/0`} copy={copy} />
           {containers ? (
-            <ConnectionRow {...containersRow} url={`redis://${username}:********@redgres-redis:6379/0`} copy={copy} />
+            <ConnectionRow {...twoRows(enabled).containers} url={`redis://${username}:********@redgres-redis:6379/0`} copy={copy} />
           ) : null}
         </dl>
         <p className="muted-copy">{containers ? "A copied URL contains the real password." : "The copied URL contains the real password."}</p>
-        {enabled ? <UrlReachNote engine="redis" count={containers ? 2 : 1} reach="server" onElsewhere={() => {}} /> : null}
+        {enabled ? <UrlReachNote engine="redis" count={1} containers={containers} reach="server" onElsewhere={() => {}} /> : null}
         {containers ? <JoinContainers onMore={() => {}} /> : null}
       </div>
     </>
@@ -138,10 +149,20 @@ export default function HowToConnect({
       : undefined;
 
   return (
-    <div className="db-connect">
+    <div className={connectClass(two)}>
       <dl>
-        <ConnectionRow {...programsRow(enabled, two)} url={connection.maskedUrl} copy={copyOf("programs")} />
-        {two ? <ConnectionRow {...containersRow} url={connection.maskedContainersUrl} copy={copyOf("containers")} /> : null}
+        <ConnectionRow
+          {...(two ? twoRows(enabled).programs : onlyRow(enabled))}
+          url={connection.maskedUrl}
+          copy={copyOf("programs")}
+        />
+        {two ? (
+          <ConnectionRow
+            {...twoRows(enabled).containers}
+            url={connection.maskedContainersUrl}
+            copy={copyOf("containers")}
+          />
+        ) : null}
       </dl>
       {present ? (
         <p className="muted-copy">{two ? "A copied URL contains the real password." : "The copied URL contains the real password."}</p>
@@ -170,7 +191,7 @@ export default function HowToConnect({
         </p>
       )}
       {present && enabled ? (
-        <UrlReachNote engine="redis" count={two ? 2 : 1} reach={connection.reach} onElsewhere={onElsewhere} />
+        <UrlReachNote engine="redis" count={1} containers={two} reach={connection.reach} onElsewhere={onElsewhere} />
       ) : null}
       {two ? <JoinContainers onMore={onContainers} /> : null}
       {copied ? (

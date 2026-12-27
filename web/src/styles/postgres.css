@@ -290,6 +290,28 @@
     align-self: start;
   }
 
+  /* Longer names than Direct and Pooled: what the URL is for stands below them. */
+  .db-connect-named dl {
+    grid-template-rows: auto auto auto;
+  }
+
+  .db-connect-named .db-connect-row {
+    grid-row: span 3;
+  }
+
+  .db-connect-named .db-connect-about {
+    grid-area: 2 / 1 / auto / span 2;
+  }
+
+  .db-connect-named .masked-connection-url {
+    grid-area: 3 / 1 / auto / -1;
+  }
+
+  .db-connect-named .db-connect-copy {
+    grid-area: 1 / 3 / span 2;
+    align-self: center;
+  }
+
   /* Alone it has the room for its button beside both lines. */
   .db-connect-row:only-child .masked-connection-url {
     grid-area: 2 / 1 / auto / span 2;
