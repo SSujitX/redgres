@@ -45,7 +45,7 @@ describe("ChangePasswordDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Change password" }));
 
     await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
-    expect(onSuccess).toHaveBeenCalledWith("unchanged");
+    expect(onSuccess).toHaveBeenCalledWith(expect.objectContaining({ terminal: "unchanged" }));
   });
 
   it("shows current-password error on reauth_required", async () => {

@@ -13,6 +13,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -27,6 +29,13 @@ type sftpServer struct {
 	keys   []string
 	config *ssh.ServerConfig
 	files  func(channel io.ReadWriteCloser) // instead of the usual files
+	mu     sync.Mutex                       // for a test that changes one of these while it answers
+}
+
+func (s *sftpServer) change(change func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	change()
 }
 
 func newSFTPServer(t *testing.T) (*sftpServer, Place, Options) {
@@ -40,6 +49,8 @@ func newSFTPServer(t *testing.T) (*sftpServer, Place, Options) {
 			return nil, errors.New("no")
 		},
 		PublicKeyCallback: func(who ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+			server.mu.Lock()
+			defer server.mu.Unlock()
 			for _, one := range server.keys {
 				if known, err := parseHostKey(one); err == nil && who.User() == "backup" && bytes.Equal(known.Marshal(), key.Marshal()) {
 					return nil, nil
@@ -88,7 +99,10 @@ func newSFTPServer(t *testing.T) (*sftpServer, Place, Options) {
 
 func (s *sftpServer) serve(raw net.Conn) {
 	defer raw.Close()
-	conn, channels, requests, err := ssh.NewServerConn(raw, s.config)
+	s.mu.Lock()
+	config, instead := *s.config, s.files
+	s.mu.Unlock()
+	conn, channels, requests, err := ssh.NewServerConn(raw, &config)
 	if err != nil {
 		return
 	}
@@ -108,8 +122,8 @@ func (s *sftpServer) serve(raw net.Conn) {
 				_ = request.Reply(request.Type == "subsystem" && strings.HasSuffix(string(request.Payload), "sftp"), nil)
 			}
 		}()
-		if s.files != nil {
-			s.files(channel)
+		if instead != nil {
+			instead(channel)
 			continue
 		}
 		files, err := sftp.NewServer(channel, sftp.WithServerWorkingDirectory(s.folder))
@@ -150,7 +164,7 @@ func TestSFTPWithAKey(t *testing.T) {
 	if again, err := PublicKey(private, "redgres"); err != nil || again != public {
 		t.Fatalf("%q, %v", again, err)
 	}
-	server.keys = []string{public}
+	server.change(func() { server.keys = []string{public} })
 	if err := openPlace(t, place, options).Put(context.Background(), "a.age", 3, strings.NewReader("abc")); err != nil {
 		t.Fatal(err)
 	}
@@ -160,8 +174,10 @@ func TestSFTPWithAKey(t *testing.T) {
 func TestTheKeyOfTheServer(t *testing.T) {
 	t.Parallel()
 	server, place, options := newSFTPServer(t)
-	signedIn := false
-	server.config.PasswordCallback = func(ssh.ConnMetadata, []byte) (*ssh.Permissions, error) { signedIn = true; return nil, nil }
+	var signedIn atomic.Bool
+	server.change(func() {
+		server.config.PasswordCallback = func(ssh.ConnMetadata, []byte) (*ssh.Permissions, error) { signedIn.Store(true); return nil, nil }
+	})
 	right := place.HostKey
 
 	place.HostKey = ""
@@ -174,11 +190,11 @@ func TestTheKeyOfTheServer(t *testing.T) {
 	if _, err = Open(context.Background(), place, options); !errors.As(err, &known) || known.Code != HostKeyChanged || known.Detail != right {
 		t.Fatalf("got %v", err)
 	}
-	if signedIn {
+	if signedIn.Load() {
 		t.Fatal("the password went to a server that nobody has accepted")
 	}
 	place.HostKey = right
-	if store := openPlace(t, place, options); store == nil || !signedIn {
+	if store := openPlace(t, place, options); store == nil || !signedIn.Load() {
 		t.Fatal("the right one was not taken")
 	}
 }
@@ -196,7 +212,7 @@ func TestWhatSFTPRefuses(t *testing.T) {
 	t.Run("no files behind it", func(t *testing.T) {
 		t.Parallel()
 		server, place, options := newSFTPServer(t)
-		server.files = func(channel io.ReadWriteCloser) { _ = channel.Close() }
+		server.change(func() { server.files = func(channel io.ReadWriteCloser) { _ = channel.Close() } })
 		if _, err := Open(context.Background(), place, options); CodeOf(err) != NotAStorage {
 			t.Fatal(err)
 		}
