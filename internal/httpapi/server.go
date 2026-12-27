@@ -96,6 +96,7 @@ type Server struct {
 	careWake             chan struct{}
 	extensions           extensionLooks
 	backups              *backups
+	alerts               *alerts
 	retentionMu          sync.Mutex
 	pruneNow             chan struct{}
 	openAPI              object
@@ -138,6 +139,7 @@ func New(cfg config.Config, db *sql.DB, assets fs.FS, logger *slog.Logger, postg
 	s.careFailures = map[string]*logsFailure{"state": {}, "run": {}, "output": {}, "request": {}}
 	s.extensions = extensionLooks{slot: make(chan struct{}, 1), fresh: extensionsFresh}
 	s.backups = newBackups()
+	s.alerts = s.newAlerts()
 	s.pruneNow = make(chan struct{}, 1)
 	s.tools = toolgate.NewMemory(func(console string) bool {
 		live, err := auth.SessionActive(db, []byte(console), time.Now())

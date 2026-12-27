@@ -246,7 +246,7 @@ func (s *state) take(r rule, a answer, now time.Time) {
 			e = &entry{Since: now}
 			s.Entries[r.id] = e
 		}
-		e.Looks = min(e.Looks+1, 1000)
+		e.Looks = min(e.Looks+1, threeLooks)
 		e.GoodSince, e.Level, e.Params, e.Mark = nil, a.level, a.params, a.mark
 		if e.Looks >= r.looks && now.Sub(e.Since) >= r.patience {
 			e.Counts = true

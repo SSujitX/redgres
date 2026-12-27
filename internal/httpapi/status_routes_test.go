@@ -305,7 +305,7 @@ func decodeStatus(t *testing.T, rec *httptest.ResponseRecorder) map[string]statu
 	return out
 }
 
-func TestStatusToolLinksOKWhenConfigured(t *testing.T) {
+func TestStatusToolLinksSetUp(t *testing.T) {
 	srv, _ := testServer(t, nil)
 	srv.cfg.PgAdminURL = "https://pgadmin-canary.example.test/browser"
 	seedOwner(t, srv)
@@ -317,7 +317,7 @@ func TestStatusToolLinksOKWhenConfigured(t *testing.T) {
 		t.Fatalf("status = %d body = %s", rec.Code, rec.Body.Bytes())
 	}
 	got := decodeStatus(t, rec)
-	if got["tool_links"].state != "ok" || got["tool_links"].reason != "" {
+	if got["tool_links"].state != "set_up" || got["tool_links"].reason != "" {
 		t.Fatalf("tool_links = %#v", got["tool_links"])
 	}
 	if got["tool_links"].state == "unavailable" || got["tool_links"].state == "not_implemented" {
@@ -329,7 +329,7 @@ func TestStatusToolLinksOKWhenConfigured(t *testing.T) {
 	}
 }
 
-func TestStatusToolLinksOKWhenRedisInsightAlone(t *testing.T) {
+func TestStatusToolLinksSetUpWithRedisInsightAlone(t *testing.T) {
 	srv, _ := testServer(t, nil)
 	srv.cfg.RedisInsightURL = "https://redis-insight-canary.example.test"
 	seedOwner(t, srv)
@@ -341,7 +341,7 @@ func TestStatusToolLinksOKWhenRedisInsightAlone(t *testing.T) {
 		t.Fatalf("status = %d body = %s", rec.Code, rec.Body.Bytes())
 	}
 	got := decodeStatus(t, rec)
-	if got["tool_links"].state != "ok" {
+	if got["tool_links"].state != "set_up" {
 		t.Fatalf("tool_links = %#v", got["tool_links"])
 	}
 	if strings.Contains(rec.Body.String(), "redis-insight-canary.example.test") {
@@ -349,7 +349,7 @@ func TestStatusToolLinksOKWhenRedisInsightAlone(t *testing.T) {
 	}
 }
 
-func TestStatusPostgresUnavailableKeepsToolLinksOK(t *testing.T) {
+func TestStatusPostgresUnavailableKeepsToolLinks(t *testing.T) {
 	svc := postgresadmin.NewService(&postgresadmin.MemoryCatalog{PingErr: postgresadmin.ErrUnavailable}, postgresadmin.NewPolicy(config.Config{}))
 	srv := testServerWithPostgres(t, svc)
 	srv.cfg.PgAdminURL = "https://pgadmin.example.com"
@@ -366,7 +366,7 @@ func TestStatusPostgresUnavailableKeepsToolLinksOK(t *testing.T) {
 	if got["postgres_direct"].state != "unavailable" {
 		t.Fatalf("postgres = %#v", got["postgres_direct"])
 	}
-	if got["tool_links"].state != "ok" || got["tool_links"].reason != "" {
+	if got["tool_links"].state != "set_up" || got["tool_links"].reason != "" {
 		t.Fatalf("tool_links = %#v", got["tool_links"])
 	}
 	raw := rec.Body.String()

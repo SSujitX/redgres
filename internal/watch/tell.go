@@ -205,11 +205,11 @@ func (w *Watcher) Tested(way string, kind notify.Kind, now time.Time, failed str
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	d := &w.state.Life
-	if way != "" {
-		if d = w.state.Ways[way]; d == nil {
-			d = &delivery{Kind: kind}
-			w.state.Ways[way] = d
-		}
+	if way == "" {
+		w.lifed = time.Time{} // the test said that all is well, so the next look says what is true
+	} else if d = w.state.Ways[way]; d == nil {
+		d = &delivery{Kind: kind}
+		w.state.Ways[way] = d
 	}
 	if failed == "" {
 		d.arrived(now)

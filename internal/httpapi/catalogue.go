@@ -79,6 +79,7 @@ const (
 	consoleTerminal = "The terminal is a root shell. It opens only for the owner, who types the owner password for it."
 	consoleDomain   = "The domain and its access rules are the door to this console. A mistake there locks the owner out."
 	consoleBackups  = "A backup holds every password of this server. Only the owner takes one away or puts one back."
+	consoleAlerts   = "It says who hears when something is wrong with this server, and holds the sign-ins for that. Only the owner sets it."
 	consoleTools    = "It opens pgAdmin or Redis Insight in the owner's browser. They have no limits of their own."
 
 	tablePathPrefix = "/api/v1/postgres/databases/{db}/tables/{schema}/{table}"
@@ -92,7 +93,7 @@ func (s *Server) endpoints() []endpoint {
 			summary: "This description of the API"},
 
 		{method: "GET", path: "/api/v1/status", handler: s.handleStatus, keys: true, tool: "redgres_status", effect: effectRead, capabilities: []string{"platform.read"}, isUse: notLive,
-			summary: "Health of PostgreSQL, PgBouncer, Redis and Redgres", answer: answers[statusBody]()},
+			summary: "Health of PostgreSQL, PgBouncer, Redis and Redgres, and what needs a look on this server", detail: "findings is what the owner is told about too, the most important first. level is serious for something that does not work or soon will not, look for the rest, and note for something that only happened. since is when it began. params holds the numbers of a finding.", answer: answers[statusBody]()},
 		{method: "GET", path: "/api/v1/backup", handler: s.handleBackup, keys: true, tool: "redgres_backup_status", effect: effectRead, capabilities: []string{"platform.read"},
 			summary: "Last backup, restore test and copy on another machine", answer: answers[backupBody]()},
 		{method: "GET", path: "/api/v1/settings/changes", handler: s.handleChangeSwitches, keys: true, tool: "redgres_change_switches", effect: effectRead, capabilities: []string{"platform.read"},
@@ -330,6 +331,27 @@ func (s *Server) endpoints() []endpoint {
 	} {
 		list = append(list, endpoint{method: one.method, path: "/api/v1/backups" + one.path, handler: one.handler, summary: one.summary,
 			console: consoleBackups, effect: one.effect, capabilities: []string{"platform.settings"}, long: one.path == "/{id}/download"})
+	}
+	for _, one := range []struct {
+		method, path, summary string
+		effect                effect
+		handler               http.HandlerFunc
+	}{
+		{"GET", "", "Who is told when something is wrong with this server", effectRead, s.handleAlerts},
+		{"PUT", "", "Name this server in the messages, and choose what they are about", effectChange, s.handleAlertsSet},
+		{"POST", "/ways", "Add a way for the messages", effectAdd, s.handleAlertWayAdd},
+		{"PUT", "/ways/{id}", "Change a way for the messages", effectChange, s.handleAlertWaySet},
+		{"DELETE", "/ways/{id}", "Remove a way for the messages", effectDestroy, s.handleAlertWayRemove},
+		{"POST", "/ways/{id}/test", "Send a test message", effectChange, s.handleAlertWayTest},
+		{"PUT", "/life", "Set the watch service that hears that this server lives", effectChange, s.handleAlertsLifeSet},
+		{"POST", "/life/test", "Call the watch service now", effectChange, s.handleAlertsLifeTest},
+	} {
+		e := endpoint{method: one.method, path: "/api/v1/alerts" + one.path, handler: one.handler, summary: one.summary,
+			console: consoleAlerts, effect: one.effect, capabilities: []string{"platform.settings"}}
+		if one.effect == effectAdd {
+			e.created = http.StatusCreated
+		}
+		list = append(list, e)
 	}
 	for _, change := range []struct {
 		method, path, summary string

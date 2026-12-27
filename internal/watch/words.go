@@ -56,7 +56,7 @@ var wordsOf = map[ID]words{
 	DiskSystem:    {short: "the disk of the system is nearly full", text: diskText, help: diskHelp, over: "The disk of the system has room again."},
 	RedisSave: {
 		short: "Redis cannot save its data",
-		text:  says("Redis could not save its data to the disk. Until it can, it refuses to store anything new."),
+		text:  says("Redis could not save its data to the disk. Until that works, it can refuse to store anything new."),
 		help:  "What to do: see whether the disk is full. The log of Redis on the page Logs says what went wrong.",
 		over:  "Redis saves its data again.",
 	},
@@ -102,13 +102,13 @@ var wordsOf = map[ID]words{
 	Copy: {
 		text: func(p Params, _ time.Time) string {
 			if p.Reason == CopyFailed {
-				return "The last copy of the backups to another place did not work."
+				return "The last copy of the backups to a place outside of this server did not work."
 			}
-			return "The newest backup is more than a day old and has no copy in another place."
+			return "The newest backups have no copy outside of this server."
 		},
-		short: "the backups have no copy in another place",
-		help:  "What to do: open the page Backup and restore. If this server is lost, only a copy in another place is left.",
-		over:  "The newest backup has a copy in another place again.",
+		short: "the backups have no copy outside of this server",
+		help:  "What to do: open the page Backup and restore. If this server is lost, only a copy somewhere else is left.",
+		over:  "The newest backup has a copy outside of this server again.",
 	},
 	CertificateEnds: {
 		text: func(p Params, now time.Time) string {
