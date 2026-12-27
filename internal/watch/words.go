@@ -182,7 +182,7 @@ var wordsOf = map[ID]words{
 			}
 			return "Somebody signed in to the console from " + p.Address + ", which was not seen in the last 90 days."
 		},
-		help: "If it was you, there is nothing to do. If not, change your password at once: Settings, Your password.",
+		help: "If it was you, there is nothing to do. If not, change your password at once, in Settings.",
 	},
 }
 

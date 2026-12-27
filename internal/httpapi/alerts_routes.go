@@ -256,6 +256,9 @@ func (s *Server) handleAlertWaySet(w http.ResponseWriter, r *http.Request) {
 
 // setAlertWay adds a way, or changes the one with this ID.
 func (s *Server) setAlertWay(w http.ResponseWriter, r *http.Request, id string) {
+	if s.readableByOthers(w, r) { // the password of a mailbox, a token
+		return
+	}
 	var body alertWayRequest
 	if err := decodeJSON(r, &body); err != nil {
 		s.writeDecodeError(w, r, err)
@@ -441,6 +444,9 @@ func (s *Server) handleAlertsLifeSet(w http.ResponseWriter, r *http.Request) {
 	var life *notify.Life
 	target := lifeTarget + " off"
 	if address := strings.TrimSpace(body.Address); address != "" {
+		if s.readableByOthers(w, r) {
+			return
+		}
 		life = &notify.Life{Address: address, OwnNetwork: body.OwnNetwork}
 		if s.refuseField(w, r, life.Check()) {
 			return

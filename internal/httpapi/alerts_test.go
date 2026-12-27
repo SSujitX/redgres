@@ -92,7 +92,9 @@ func newAlertsTest(t *testing.T) *alertsTest {
 func (a *alertsTest) call(method, path, body string, want int) map[string]any {
 	a.Helper()
 	rec := httptest.NewRecorder()
-	a.h.ServeHTTP(rec, authed(method, "/api/v1/alerts"+path, a.cookie, a.csrf, body))
+	r := authed(method, "/api/v1/alerts"+path, a.cookie, a.csrf, body)
+	r.Host, r.RemoteAddr = "127.0.0.1:8790", "127.0.0.1:4711"
+	a.h.ServeHTTP(rec, r)
 	if rec.Code != want {
 		a.Fatalf("%s %s: %d %s", method, path, rec.Code, rec.Body)
 	}
@@ -273,6 +275,26 @@ func TestAlertsRefuse(t *testing.T) {
 	}
 	if _, err := os.Stat(a.srv.alertsSettingsFile()); err == nil {
 		t.Error("something was stored")
+	}
+}
+
+// The first address of a server, port 8989, is plain HTTP.
+func TestAlertsTakeNoSecretThatOthersCanRead(t *testing.T) {
+	a := newAlertsTest(t)
+	for _, call := range [][4]string{
+		{"POST", "/ways", mailFields, "403"}, {"PUT", "/ways/ffffffffffffffff", mailFields, "403"}, {"PUT", "/life", `"address":"https://hc-ping.com/canary"`, "403"},
+		{"PUT", "/life", `"address":""`, "200"}, {"PUT", "", `"server_name":"x","sign_ins":false`, "200"},
+	} {
+		r := authed(call[0], "/api/v1/alerts"+call[1], a.cookie, a.csrf, with(call[2]))
+		r.Host, r.RemoteAddr = "203.0.113.5:8989", "198.51.100.7:4711"
+		rec := httptest.NewRecorder()
+		a.h.ServeHTTP(rec, r)
+		if fmt.Sprint(rec.Code) != call[3] || rec.Code == 403 && !strings.Contains(rec.Body.String(), `"not_encrypted"`) {
+			t.Errorf("%s %s: %d %s", call[0], call[1], rec.Code, rec.Body)
+		}
+	}
+	if got := a.call("GET", "", "", 200); fmt.Sprint(got["ways"], got["life"]) != "[] <nil>" {
+		t.Errorf("stored %v", got)
 	}
 }
 
