@@ -228,6 +228,9 @@ export function FirstSteps() {
           .
         </li>
         <li>
+          Let Redgres write to you when something goes wrong: <DocLink to="alerts" />.
+        </li>
+        <li>
           Change your password, now that your domain encrypts what you type.
         </li>
         <li>
