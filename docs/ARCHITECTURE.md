@@ -19,7 +19,7 @@ Programs of the projects ── TLS, only from allowed addresses ──► Postg
 
 Until the domain works, `internal/bootstrap` also serves the console on port 8989, unencrypted and for the owner's address only ([the setup address](DOMAIN_AND_NETWORK.md#the-setup-address)).
 
-The tunnel carries the console and the expert tools only. PostgreSQL stays closed to other computers until the owner opens it ([ADR-019](decisions/ADR-019-database-access-from-other-computers.md)); Redis stays inside the server.
+The tunnel carries the console and the expert tools only. PostgreSQL stays closed to other computers until the owner opens it ([ADR-019](decisions/ADR-019-database-access-from-other-computers.md)); Redis stays inside the server, for its programs and for the containers that the owner joins to its network ([ADR-029](decisions/ADR-029-redis-for-applications-and-containers.md)).
 
 ## 2. Parts
 
@@ -42,6 +42,7 @@ HTTP transport (one catalogue of routes; the console signs in with a session, a 
   ├── redis users endpoints ► redisadmin.ListUsers/GetUser/CreateUser/UpdatePermissions/SetEnabled/RotateUser/DeleteUser ──► ACL LIST + ACL SETUSER + ACL DELUSER + ACL SAVE
   │                              └──────────────► postgresadmin, for the saved password (vault; section 9)
   ├── redis keys endpoints ► redisadmin.KeyGroups/ListKeys/ReadKey ──► SCAN + pipelined reads; EditKey/SetKeyExpiry/DeleteKeys ──► WATCH + MULTI/EXEC
+  ├── redis refused, user keys ► redisadmin.Refused ──► ACL LOG; UserKeys ──► SCAN + MEMORY USAGE of a sample; ClearUserKeys ──► SCAN + UNLINK
   ├── redis presets endpoint ► redisadmin.NamedPresets (static catalog; no Redis)
   ├── redis commands endpoint ► redisadmin.AllowedCommands (static allow-list; no Redis)
   ├── search endpoint ────► platform.ResourceGroups ► postgresadmin.Search names + redisadmin.Search names
@@ -167,7 +168,7 @@ Keys and values ([ADR-015](decisions/ADR-015-data-changes-from-the-console.md)) 
 
 An edit runs in `WATCH`/`MULTI`/`EXEC`: the type and every expected value are compared after `WATCH`, and a key that changed, ran out or is gone refuses everything. Entries are set before others are removed, because Redis deletes a key with its last entry and would create it again without its expiry. Strings use `SET … KEEPTTL XX`, hash fields with an expiry `HSETEX … FXX KEEPTTL`. The client sends a transaction in one go, so the adapter first runs a read-only one: were only `MULTI` denied, Redis would run the commands after it one by one. Changes are not repeated after a lost answer. All commands exist in both supported series, 8.2 and 8.8.
 
-Preset command sets are versioned in code and tested against every supported Redis series. Externally managed ACL users with unsupported patterns/categories are read-only or require an explicit adoption workflow; Redgres must not rewrite an ACL it cannot faithfully understand.
+Preset command sets are versioned in code and tested against every supported Redis series; `commands.go` holds the allow-list in its groups, and [ADR-029](decisions/ADR-029-redis-for-applications-and-containers.md) says why each part is on it or not. Externally managed ACL users with unsupported patterns/categories are read-only or require an explicit adoption workflow; Redgres must not rewrite an ACL it cannot faithfully understand.
 
 ## 9. Credential lifecycle
 

@@ -29,6 +29,7 @@ Read-only parity sources are `D:\code\github\database-app` (PostgreSQL) and `D:\
 | Go/data flow | `docs/ARCHITECTURE.md`; `docs/COMPATIBILITY.md`; `docs/SOURCE_SYSTEMS.md` only for parity; ADR for durable decisions |
 | Auth/secrets/destructive actions | `docs/SECURITY.md`; `docs/DATA_AND_SECRETS.md`; ADR-004 and ADR-023 vault; governing ADR |
 | Rows, Redis keys, switches | ADR-015; `docs/API.md` |
+| Redis ACL users, allow-list, Redis for containers | ADR-029 (with ADR-006, ADR-023); `docs/API.md`; `internal/redisadmin/commands.go` |
 | Server features and root helpers | ADR-016 terminal, logs; ADR-018 space for logs; ADR-019 PostgreSQL for other computers; ADR-020 live stats, updates; `docs/SECURITY.md` section 8; `docs/OPERATIONS.md` |
 | React/UI | `.agents/skills/redgres-ui-design/SKILL.md`; `docs/UX.md`; `docs/UI_DESIGN_SYSTEM.md`; affected API |
 | Installer/runtime/network/systems | ADR-021; ADR-022 one command, first account; ADR-012 and ADR-024 setup address; `docs/INSTALLER_SPEC.md`; `docs/DEPLOYMENT.md`; `docs/CONFIGURATION.md`; `docs/DOMAIN_AND_NETWORK.md`; `docs/COMPATIBILITY.md`; `docs/CLOUDFLARED.md` for tunnel units |
@@ -48,7 +49,7 @@ Read-only parity sources are `D:\code\github\database-app` (PostgreSQL) and `D:\
 4. Credential responses are `Cache-Control: no-store`; UI clears them on dismiss, navigation, and selection change.
 5. Preserve Fernet-vault and `SESSION_SECRET` compatibility until copied-record tests prove migration safety.
 6. PostgreSQL destructive actions default off and protect system/state/admin databases, roles, and the configured deny-list.
-7. Redis custom permissions use an explicit tested allow-list; arbitrary commands remain unavailable.
+7. Redis custom permissions use an explicit tested allow-list; arbitrary commands remain unavailable. Keys and channels stay below one prefix; rules added by hand go only when the owner agrees (ADR-029).
 8. Rollback changes only application binaries/config—not data, migrations, rotations, Redis state, or backups.
 9. Installer runs are idempotent; only explicit fresh-install mode with validated preconditions may overwrite, reinitialize, or remove a PostgreSQL cluster.
 10. Backup acceptance requires checksums and an isolated restore; same-server copies are not disaster recovery.
@@ -59,7 +60,7 @@ Read-only parity sources are `D:\code\github\database-app` (PostgreSQL) and `D:\
 15. The terminal is off until root turns it on; its helper checks the owner password at every connect; HTTPS or loopback only; input and output are never recorded (ADR-016).
 16. A route is closed to API keys until the catalogue opens it. Terminal, keys, owner password, switches, settings, domain, tools, and server actions never open (ADR-017).
 17. Logs come from a fixed list with secrets blanked. Only the root job shortens them; the system's `journald`, `logrotate`, and Docker settings stay untouched (ADR-018).
-18. PostgreSQL is closed to other computers until the owner opens it, then TLS, SCRAM, project roles, and listed addresses only. Closing never goes back. Redis stays on loopback (ADR-019).
+18. PostgreSQL is closed to other computers until the owner opens it, then TLS, SCRAM, project roles, and listed addresses only. Closing never goes back. Redis stays on loopback (ADR-019) and an internal Docker network of the server (ADR-029).
 19. Updates and clean-up do exactly the plan the owner saw, never touching databases, backups, logs, or settings (ADR-020).
 20. Differences between the seven systems belong in `deploy/lib/platform*.sh` and `internal/hostsystem`. Other systems are refused; no firewall is turned on, no SELinux off (ADR-021).
 21. The first account is created only with a link that root made: 256 random bits, once, 30 minutes, and only while there is no owner. The installer shows the link on the terminal, never in a log (ADR-022).
