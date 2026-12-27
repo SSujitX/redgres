@@ -1168,6 +1168,10 @@ Missing/invalid token or tunnel-token file config → `400` `validation_error`. 
 | GET | `/api/v1/postgres/access` | Whether other computers may connect to PostgreSQL, and which (`postgres.read`) |
 | PUT | `/api/v1/postgres/access` | Open it to chosen addresses or close it (`platform.network`, owner password, console only) |
 | GET | `/api/v1/postgres/extensions` | The extensions that PostgreSQL can get here, and the project databases each is on in (`postgres.read`) |
+| GET | `/api/v1/postgres/activity` | What runs, waits or was forgotten right now, and the connections in use (`postgres.read`) |
+| GET | `/api/v1/postgres/activity/queries` | The queries that took the most time (`postgres.read`) |
+| GET | `/api/v1/postgres/activity/tables` | The largest tables of all project databases (`postgres.read`) |
+| POST | `/api/v1/postgres/activity/cancel`, `/end` | Cancel a query or end a connection of a project (`postgres.destructive` + CSRF, console only) |
 
 Database/role names in URL segments are decoded then validated. Transport validation never replaces PostgreSQL identifier quoting.
 
@@ -1940,6 +1944,88 @@ Audit metadata: `database`, `schema` and `table`; on success also `updated` or `
 
 PostgreSQL is asked for what it offers (`pg_available_extensions`) over the connection of the administrator, and each project database for its `pg_extension` over a connection of its own, one after the other, each for at most 1.5 seconds and all together for at most 6. Nothing but these two catalogue reads runs there, and no name of an extension or of a database is part of a statement. One such look also answers the requests of the next 2 seconds, unless the root job began or ended something in between; so a change that the console made shows at once, and one made by hand a moment later.
 
+### Activity ([ADR-035](decisions/ADR-035-what-postgresql-does-now.md))
+
+What PostgreSQL does right now, what takes the most time and room, and the two ways to stop something. The three reads need a session or a key with `postgres.read` and no CSRF, have the MCP tools `redgres_postgres_activity`, `redgres_postgres_slow_queries` and `redgres_postgres_largest_tables`, answer with `Cache-Control: no-store` and write no audit event. The two actions are for the console only.
+
+**GET `/api/v1/postgres/activity`** has every query that runs for longer than a second, every transaction in which nothing has run for longer than a minute, and every session that keeps another one waiting. A page that stays open adds `?live=1`.
+
+```json
+{
+  "at": "2026-12-28T10:30:10Z",
+  "sees_all": true,
+  "connections": {
+    "used": 34, "max": 100, "kept": 3,
+    "databases": [ { "database": "shop", "used": 21, "running": 2, "open": 1, "project": true } ]
+  },
+  "sessions": [
+    {
+      "id": "4242-1766916600000000-1766917810000000", "pid": 4242, "who": "project",
+      "database": "shop", "user": "shop_app", "program": "psql", "client": "10.20.0.7",
+      "state": "open", "seconds": 742, "transaction_seconds": 771, "waits": "",
+      "blocked_by": [], "blocks": true,
+      "query": "UPDATE products SET label = '…' WHERE id = 1207", "cut": false, "may_end": true
+    }
+  ],
+  "more": false,
+  "request_id": "…"
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `sees_all` | False when PostgreSQL hides the sessions of the roles that `redgres_admin` is no member of. It has not been given `pg_read_all_stats` then |
+| `connections` | `used` counts the connections of programs. Of `max`, `kept` are for administrators. `databases` has the ones of each database: all, those that run a query, and those with an open transaction in which nothing runs. `project` says that the console manages it |
+| `sessions` | At most 200. Those that keep others waiting come first. `more` says that there are more |
+| `sessions[].id` | Names this query of this connection. The two actions take it |
+| `sessions[].who` | `project`, or what it is instead: `redgres` (the console itself), `administrator`, `vacuum`, `restore` (a backup or a restore), `replication`, `system` or `other` |
+| `sessions[].client` | An address, or `local` |
+| `sessions[].state` | `running`, `open` (a transaction in which nothing runs), `idle` or `unknown` |
+| `sessions[].seconds` | For how long that has been so. `transaction_seconds` is for how long its transaction has been open, `null` without one |
+| `sessions[].waits` | `lock` (another session), `disk`, `client` (its program does not take the answer), `timer` (`pg_sleep`), `internal`, or empty |
+| `sessions[].blocked_by` | The process IDs it waits for. 0 is a prepared transaction that nobody finished |
+| `sessions[].query` | The start of the query that runs, or of the last one, in one line of at most 600 characters. Everything in quotes is `'…'`, and comments are left out. `cut` says that it goes on |
+| `sessions[].may_end` | It belongs to a project, so the owner can stop it |
+
+**GET `/api/v1/postgres/activity/queries`** has the 20 kinds of query of the project databases that took the most time since the counters of `pg_stat_statements` began.
+
+```json
+{
+  "state": "on", "since": "2026-12-21T04:12:55Z", "sees_all": true,
+  "queries": [
+    { "database": "shop", "user": "shop_app", "calls": 88214, "mean_ms": 18.7, "total_ms": 1649601.8, "share_percent": 5.9, "rows": 882140, "query": "SELECT * FROM products WHERE name ILIKE $1", "cut": false }
+  ],
+  "request_id": "…"
+}
+```
+
+`state` is `on`, `off` (PostgreSQL has not loaded `pg_stat_statements`; the page **Extensions** does that, with a restart) or `hidden` (it counts, and `redgres_admin` has no way to read it yet). `share_percent` is the part of the time of all queries of the projects.
+
+**GET `/api/v1/postgres/activity/tables`** has the 20 largest tables of all project databases. It takes up to 12 seconds.
+
+```json
+{
+  "at": "2026-12-28T10:30:11Z",
+  "tables": [
+    { "database": "shop", "schema": "public", "name": "orders", "size_bytes": 2254857830, "index_bytes": 966367641, "estimated_rows": 9120334, "dead_rows": 1204, "vacuum_late": false }
+  ],
+  "unknown": [], "more": false, "request_id": "…"
+}
+```
+
+`size_bytes` holds the indexes and what PostgreSQL keeps of long values. The partitions of a table count for it. `estimated_rows` is `null` when nobody counted. `dead_rows` were deleted or replaced and still take room; `vacuum_late` says that there are at least 10,000 of them and more than twice as many as PostgreSQL normally leaves. `unknown` names the databases that did not answer in time. `more` says that there are more than 100 databases, and only the largest were asked.
+
+**POST `/api/v1/postgres/activity/cancel`** cancels a query and leaves its connection. **POST `/api/v1/postgres/activity/end`** ends a connection with everything it does. Both need `postgres.destructive` and CSRF, take `{"id": "…"}` from the list, and no owner password. The answer is `{"stopped": true, "request_id": "…"}`. `stopped` is false when it was still there after three seconds; PostgreSQL was asked all the same.
+
+| Answer | When |
+|---|---|
+| `400 validation_error` | The ID has another form |
+| `403 protected_resource` | The session does not belong to a project |
+| `409 conflict` | It is over, or the connection works on another query by now. With `cancel` also when no query runs in it. Nothing was stopped |
+| `503 dependency_unavailable` | PostgreSQL did not answer. When all its connections are in use, the message says so, and `fields.reason` is `too_many_connections`. That is so for the three reads, too |
+
+Each of the two is an audit event, also when it was refused: the database, the user, for how many seconds, and whether it stopped. The text of the query is in none.
+
 ## Redis endpoints
 
 | Method | Path | Notes |
@@ -2391,6 +2477,7 @@ postgres.rows.insert, postgres.rows.update, postgres.rows.delete
 postgres.credential.reveal, postgres.credential.rotate, postgres.role.limit
 postgres.access
 postgres.extension.install, postgres.extension.on, postgres.extension.off, postgres.extension.load
+postgres.activity.cancel, postgres.activity.end
 redis.user.create, redis.user.update, redis.user.enable, redis.user.disable
 redis.user.reveal, redis.user.rotate, redis.user.delete
 redis.keys.update, redis.keys.expire, redis.keys.delete, redis.keys.clear

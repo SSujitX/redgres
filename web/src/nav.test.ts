@@ -17,7 +17,7 @@ describe("visibleNavEntries", () => {
     }
     expect(groups).toEqual([
       ["Overview", ["Overview"]],
-      ["PostgreSQL", ["Databases", "Security overview", "Extensions", "pgAdmin"]],
+      ["PostgreSQL", ["Databases", "Activity", "Security overview", "Extensions", "pgAdmin"]],
       ["Redis", ["Keys", "ACL users", "Permission presets", "Redis Insight"]],
       ["Server", ["Live stats", "Backup and restore", "Updates and clean-up", "Logs", "Audit", "Terminal", "Domain & Network"]],
       ["API and MCP", ["API and MCP"]],

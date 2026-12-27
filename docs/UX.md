@@ -10,6 +10,7 @@ The user is the owner of one server. The main tasks: see whether everything is r
 |---|---|---|
 | – | **Overview** | `/` |
 | **PostgreSQL** | **Databases** | `/postgres` |
+| | **Activity** | `/postgres/activity` |
 | | **Security overview** | `/postgres/security` |
 | | **Extensions** | `/postgres/extensions` |
 | | **pgAdmin** | `/postgres/pgadmin` |
@@ -298,7 +299,7 @@ It answers who can reach each database, and which project users can do more than
 - Protected databases carry a lock, and the badge **Protected** on phones. They are never marked as a risk.
 - A risk mark points at public connect access, or a privileged owner, on a project database.
 - **Rotation eligible** only informs. The action is in the database details.
-- Connections are grouped by database, role, client address, application and state. SQL text is not shown.
+- Connections are grouped by database, role, client address, application and state. SQL text is not shown; the page **Activity** has it.
 - An address is never cut and breaks only after a colon. The connection groups fit every width; the databases scroll sideways on tablets, with their names in view.
 - Nothing moves when the two answers arrive. On phones the state of access and the way to change it have a line each for that reason.
 
@@ -337,6 +338,25 @@ It answers what can be added to PostgreSQL, what is there already, and in which 
 - Where the helper is missing, the page has the command that adds it. A PostgreSQL that the installer did not set up gets the list without buttons.
 - An open database names its extensions under **Settings, extensions and data removal**, and leads here.
 - Nothing moves when the first answer arrives.
+
+## Activity
+
+It answers: everything is slow, who is to blame, and how do I stop it? Path `/postgres/activity`, [ADR-035](decisions/ADR-035-what-postgresql-does-now.md).
+
+- The sentence below the title says how things stand: who keeps others waiting comes before what was left open, and that before what only takes long.
+- **Right now** has one list. Whoever keeps others waiting stands first, with those that wait for it below, on a line that leads down from it. Then come transactions that were left open for more than a minute, then queries that run for longer than a second, the longest first. The first line of each row says in words what is the matter. Below it are the database, the user, the program, the address and the process ID, and the start of the query, in which text in quotes is left out. One line below the list says why.
+- **Cancel query** and **End connection** stand only at the connections of projects. At all others stands what they are instead: "PostgreSQL tidies up", "An administrator", "Redgres itself". A transaction in which nothing runs has no query to cancel.
+- Each asks in a dialog that says what the program gets and what is undone, with the database, the user, the time and the query. It takes no password. What became of it stands above the list. When it was over by itself in the meantime, the page says that and stopped nothing.
+- The page asks every three seconds, and only while its tab is shown. **Live** pauses it, as on Live stats. What is over stays for one more look and says "Has ended". While the pointer or the keyboard is in the list, nothing in it moves: new rows come below, and what is over keeps its place.
+- A long list starts with twelve rows, and with three of those that wait for the same connection.
+- **Connections** says how many are in use of those that websites can get, with a table for each database. From 90% on, a warning at the top leads to what to do.
+- **Queries that took the most time** counts since the counters began, which it says. Without `pg_stat_statements` one sentence leads to the page **Extensions**.
+- **Largest tables** are those of all project databases. A database that did not answer in time is named. A table in which deleted rows pile up says so and leads to the documentation.
+- The last two are read when the page opens and with **Look again**, because they cost PostgreSQL more.
+- When PostgreSQL has no connection left or is away, the page says which of the two, keeps what it had with the time it is from, and goes on asking.
+- Without the right to see all sessions the page works for those of the projects, and leads to the passage about it.
+
+An open database shows the size of each table beside its rows.
 
 ## Redis keys
 

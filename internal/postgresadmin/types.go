@@ -45,6 +45,7 @@ type RoleFacts struct {
 
 type Catalog interface {
 	RedisVault
+	ActivitySource
 	List(ctx context.Context) ([]CatalogRow, error)
 	Lookup(ctx context.Context, name string) (CatalogRow, error)
 	// Projects returns every database without its size, and server_version_num.
@@ -111,6 +112,7 @@ type OwnershipSnapshot struct {
 }
 
 type Inventory interface {
+	ActivityInventory
 	List(ctx context.Context) (ListResult, error)
 	Search(ctx context.Context, q string, limit int) (SearchResult, error)
 	Details(ctx context.Context, name string) (DatabaseDetails, error)

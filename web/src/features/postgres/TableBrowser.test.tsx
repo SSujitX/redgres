@@ -169,7 +169,15 @@ describe("reading a table", () => {
     stubApi(undefined, [...twoTables, { schema: "audit", name: "events", estimated_rows: null }]);
     render(<Page />);
     expect(await screen.findByRole("button", { name: /^public\s*customers/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^audit\s*events/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^audit\.events/ })).toBeInTheDocument();
+  });
+
+  it("shows the size beside the rows, where the server says it", async () => {
+    stubApi(undefined, [{ ...twoTables[0], size_bytes: 2_254_857_830 }, twoTables[1]]);
+    render(<Page />);
+    expect(await screen.findByRole("button", { name: /^customers/ })).toHaveTextContent(/^customers 3 2\.1 GB$/);
+    expect(screen.getByRole("button", { name: /^orders/ })).toHaveTextContent(/^orders 12,873 –$/);
+    expect(screen.getByText(/rows are estimates, sizes are with indexes/)).toBeInTheDocument();
   });
 
   it("searches, sorts and turns pages", async () => {

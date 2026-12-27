@@ -257,9 +257,9 @@ export function LiveStats() {
         row, look at <Ui>Busiest processes</Ui> below. It names each program and the account it runs as.
       </p>
       <p>
-        If PostgreSQL is busy, one slow query is often the reason. This shows what it is doing:
+        If PostgreSQL is busy, one slow query is often the reason. The page <Ui>Activity</Ui> shows what it is doing, and
+        can stop it. See <DocLink to="postgres-slow" />.
       </p>
-      <Cmd id="postgres-running" />
       <H2>Memory</H2>
       <p>
         Up to about 90% is normal for a server that is well used. When nothing is left, Linux ends a program, and often

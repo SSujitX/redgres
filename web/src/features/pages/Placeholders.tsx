@@ -8,6 +8,7 @@ import BackupsPage from "../backups/BackupsPage";
 import DocsPage from "../docs/DocsPage";
 import DomainNetworkPage from "../domain/DomainNetworkPage";
 import LogsPage from "../logs/LogsPage";
+import ActivityPage from "../postgres/ActivityPage";
 import { ExtensionsPage } from "../postgres/ExtensionsPage";
 import SecurityOverview from "../postgres/SecurityOverview";
 import AclUsersPage from "../redis/AclUsersPage";
@@ -77,6 +78,10 @@ export function SectionPage({
   onChangePassword = () => {},
   onTryCommand,
 }: PageProps) {
+  if (section === "postgres-activity") {
+    return <ActivityPage csrf={csrf} onNavigate={onNavigate} onSelectArticle={onSelectArticle} onSelectDatabase={onSelectDatabase} />;
+  }
+
   if (section === "postgres-security") {
     return <SecurityOverview onOpenSettings={onOpenSettings} onSelectArticle={onSelectArticle} />;
   }

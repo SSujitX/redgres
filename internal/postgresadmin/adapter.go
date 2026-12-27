@@ -101,6 +101,10 @@ const (
 type PoolCatalog struct {
 	pool   *pgxpool.Pool
 	pooled *pgxpool.Pool
+	// watch is the one connection of the page Activity, and own the connections of the
+	// console as the role of a project: see activity.go.
+	watch *pgxpool.Pool
+	own   *ownSessions
 }
 
 func Open(ctx context.Context, cfg config.Config) (*Service, func(), error) {
@@ -143,14 +147,23 @@ func Open(ctx context.Context, cfg config.Config) (*Service, func(), error) {
 			return nil, noop, err
 		}
 	}
+	watch, err := connectWatchPool(ctx, cfg, password)
 	password = ""
+	if err != nil {
+		if pooled != nil {
+			pooled.Close()
+		}
+		pool.Close()
+		return nil, noop, err
+	}
 	closer := func() {
+		watch.Close()
 		if pooled != nil {
 			pooled.Close()
 		}
 		pool.Close()
 	}
-	svc := NewServiceWithVaultKey(PoolCatalog{pool: pool, pooled: pooled}, policy, vaultKey)
+	svc := NewServiceWithVaultKey(PoolCatalog{pool: pool, pooled: pooled, watch: watch, own: &ownSessions{}}, policy, vaultKey)
 	return svc, closer, nil
 }
 

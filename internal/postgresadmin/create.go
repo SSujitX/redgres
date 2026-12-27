@@ -53,10 +53,21 @@ FROM pg_catalog.pg_roles r
 WHERE r.rolname = $1
 `
 
-// terminateDatabaseSQL leaves server processes alone: the restricted
-// administrator may not signal autovacuum workers, and one refusal would fail
-// the whole statement. CREATE and DROP DATABASE stop those workers themselves.
-const terminateDatabaseSQL = `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid() AND backend_type = 'client backend'`
+// terminateDatabaseSQL ends only what PostgreSQL lets the restricted administrator end,
+// because one refusal would fail the whole statement and leave all sessions. Workers of
+// the server are left alone: CREATE and DROP DATABASE stop them themselves. A session of
+// a superuser, or of a role made by hand, stays. PostgreSQL then says that the database
+// is in use.
+const terminateDatabaseSQL = `
+SELECT pg_catalog.pg_terminate_backend(a.pid)
+FROM pg_catalog.pg_stat_activity a
+JOIN pg_catalog.pg_roles r ON r.oid = a.usesysid
+WHERE a.datname = $1
+  AND a.pid <> pg_catalog.pg_backend_pid()
+  AND a.backend_type = 'client backend'
+  AND pg_catalog.pg_has_role(a.usesysid, 'USAGE')
+  AND (NOT r.rolsuper OR (SELECT me.rolsuper FROM pg_catalog.pg_roles me WHERE me.rolname = CURRENT_USER))
+`
 
 const ownedDatabaseCountSQL = `SELECT COUNT(*)::int FROM pg_database WHERE pg_catalog.pg_get_userbyid(datdba) = $1`
 

@@ -224,6 +224,16 @@
   font-size: var(--text-sm);
 }
 
+/* The rows and the size each end below each other, so the columns are wider for them. */
+.data-index-list[data-sizes] {
+  columns: 304px;
+}
+
+.data-index-size {
+  min-width: 62px;
+  text-align: right;
+}
+
 .data-index-item[aria-current="true"] {
   background: var(--surface-active);
 }
@@ -234,10 +244,6 @@
 
 .table-schema {
   color: var(--muted);
-}
-
-.table-schema::after {
-  content: ".";
 }
 
 .table-owner {

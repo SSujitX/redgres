@@ -55,6 +55,8 @@ var allowedMetadataKeys = map[string]map[string]struct{}{
 	"postgres.extension.off":      keySet("extension", "database", "failed"),
 	"postgres.extension.load":     keySet("extension", "failed"),
 	"postgres.extension.update":   keySet("extension", "version", "databases", "database_count", "refused", "failed"),
+	"postgres.activity.cancel":    keySet("user", "seconds", "stopped"),
+	"postgres.activity.end":       keySet("user", "seconds", "stopped"),
 	"domain.token.set":            keySet("configured", "replaced"),
 	"domain.apply":                keySet("zone", "hostname_count", "replaced_count", "leftover_count"),
 	"domain.access.allow":         keySet("email_count", "leftover_count"),

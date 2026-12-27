@@ -16,6 +16,7 @@ import {
   PostgresExtensions,
   PostgresRows,
   PostgresSecurity,
+  PostgresSlow,
 } from "./postgres";
 import {
   RedisAclUsers,
@@ -58,6 +59,7 @@ export const articleBodies: Record<DocArticleId, ComponentType> = {
   credentials: Credentials,
   "postgres-security": PostgresSecurity,
   "postgres-extensions": PostgresExtensions,
+  "postgres-slow": PostgresSlow,
   "redis-keys": RedisKeys,
   "redis-acl-users": RedisAclUsers,
   "redis-connect": RedisConnect,

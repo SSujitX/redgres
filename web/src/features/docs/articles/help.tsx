@@ -113,9 +113,12 @@ export function Troubleshooting() {
       </Case>
       <Case see="An application says “too many connections” or “remaining connection slots”">
         <p>
-          See who holds them. Let the application use port 6432, and make its own pool smaller. If connections stay in{" "}
-          <Ui>idle in transaction</Ui>, the application forgets to finish its transactions. If the message names a role,
-          only the limit of that user is reached, and you can{" "}
+          The page <Ui>Activity</Ui> shows who holds them, and works also then. Let the application use port 6432, and make
+          its own pool smaller. See{" "}
+          <DocLink to="postgres-slow" at="All connections are used">
+            All connections are used
+          </DocLink>
+          . If the message names a role, only the limit of that user is reached, and you can{" "}
           <DocLink to="postgres-databases" at="How many connections it may use">
             raise it
           </DocLink>
@@ -125,7 +128,10 @@ export function Troubleshooting() {
         <Cmd id="postgres-terminate" />
       </Case>
       <Case see="Everything that uses the database is slow">
-        <p>Look at what runs now and at what waits. Cancel a query only when you know what it does.</p>
+        <p>
+          The page <Ui>Activity</Ui> shows what runs, who keeps others waiting, and stops it. See{" "}
+          <DocLink to="postgres-slow" />. The same in a shell:
+        </p>
         <Cmd id="postgres-running" />
         <Cmd id="postgres-cancel" />
         <Cmd id="health-load" />

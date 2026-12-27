@@ -18,7 +18,7 @@ import { calmHistory, calmStats } from "./server-data";
 /** Everything the menu shows, from top to bottom. */
 const pages = [
   "Overview",
-  "Databases", "Security overview", "Extensions", "pgAdmin",
+  "Databases", "Activity", "Security overview", "Extensions", "pgAdmin",
   "Keys", "ACL users", "Permission presets", "Redis Insight",
   "Live stats", "Backup and restore", "Updates and clean-up", "Logs", "Audit", "Terminal", "Domain & Network",
   "API and MCP", "Settings", "Documentation",
@@ -677,7 +677,7 @@ test.describe("page navigation", () => {
       return box!.x + box!.width / 2;
     };
     // One height for each height of the rows.
-    for (const [width, height] of [[1280, 1000], [1280, 880], [1280, 800], [1280, 740], [1280, 700], [1280, 640], [360, 800]]) {
+    for (const [width, height] of [[1280, 1000], [1280, 900], [1280, 800], [1280, 760], [1280, 720], [1280, 640], [360, 800]]) {
       await shellPage.setViewportSize({ width, height });
       await shellPage.goto("/postgres");
       if (width < 768) {
@@ -704,7 +704,7 @@ test.describe("page navigation", () => {
     await shellPage.keyboard.press("Space");
     await expect(server).toHaveAttribute("aria-expanded", "false");
     await expect(server).toHaveAttribute("aria-current", "true");
-    for (const name of pages.slice(9, 16)) {
+    for (const name of pages.slice(10, 17)) {
       await expect(nav.getByRole("link", { name, exact: true })).toBeHidden();
     }
     await expect(shellPage.locator("main h1")).toHaveText("Logs");
@@ -724,12 +724,12 @@ test.describe("page navigation", () => {
 
   test("the whole menu stands in the window, every row on one line", async ({ shellPage }) => {
     const nav = shellPage.getByRole("navigation", { name: "Primary" });
-    for (const [width, height, row] of [[1600, 1000, 34], [1440, 860, 30], [1280, 800, 28], [1280, 740, 26], [1280, 700, 24], [1280, 640, 22]]) {
+    for (const [width, height, row] of [[1600, 1000, 34], [1440, 900, 30], [1280, 800, 28], [1280, 760, 26], [1280, 720, 24], [1280, 640, 22]]) {
       await shellPage.setViewportSize({ width, height });
       expect(await overflowing(shellPage), `${width}x${height}`).toBe(0);
       const rows = await nav.locator("a, .nav-tree-name").evaluateAll((all) => all.map((one) => (one as HTMLElement).offsetHeight));
       expect(new Set(rows), `${width}x${height}`).toEqual(new Set([row]));
-      expect(rows).toHaveLength(22);
+      expect(rows).toHaveLength(23);
     }
     // The name of the open page is bold, and the longest one still fits.
     await nav.getByRole("link", { name: "Updates and clean-up" }).click();
@@ -754,9 +754,9 @@ test.describe("page navigation", () => {
   test("the menu begins at the top and ends at the lower edge of every window", async ({ shellPage }) => {
     for (const [width, height] of [
       // The lowest window of every step, where nothing is to spare, and the highest one before it.
-      [1280, 622], [1280, 640], [1280, 665], [1280, 666], [1280, 717], [1280, 718], [1280, 761], [1280, 762], [1280, 777], [1280, 778], [1280, 800],
-      [1024, 768], [1280, 829], [1280, 830], [1280, 917], [1280, 918], [1600, 1000], [1920, 1080], [2560, 1440],
-      [900, 726], [900, 784], [900, 800], [900, 834], [900, 918], [768, 1022], [768, 1024], [768, 1053], [768, 1054], [820, 1180],
+      [1280, 638], [1280, 645], [1280, 646], [1280, 691], [1280, 692], [1280, 745], [1280, 746], [1280, 791], [1280, 792], [1280, 800], [1280, 807], [1280, 808],
+      [1024, 768], [1280, 861], [1280, 862], [1280, 953], [1280, 954], [1600, 1000], [1920, 1080], [2560, 1440],
+      [900, 756], [900, 784], [900, 800], [900, 834], [900, 918], [768, 1023], [768, 1024], [768, 1067], [768, 1068], [768, 1099], [768, 1100], [820, 1180],
     ]) {
       await shellPage.setViewportSize({ width, height });
       const at = await rowsOf(shellPage, ".app-sidebar");
@@ -766,8 +766,9 @@ test.describe("page navigation", () => {
       // As far from the lower edge as from the left one.
       expect(at.below, size).toBeCloseTo(12, 1);
       expect(at.beside, size).toBe(12);
-      expect(at.close, size).toBe(2);
-      expect(at.room, size).toBeGreaterThanOrEqual(6);
+      // On a tablet of 768x1024 the squares touch, so that all of them fit.
+      expect(at.close, size).toBe(width < 1024 && height >= 1024 && height < 1068 ? 0 : 2);
+      expect(at.room, size).toBeGreaterThanOrEqual(4);
     }
   });
 

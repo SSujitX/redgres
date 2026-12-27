@@ -521,6 +521,16 @@ t 'an update brings the extensions of PostgreSQL to AlmaLinux, in the version of
   INSTALLED=" postgresql18-server "; rm "${W}/etc/tls-targets"; redgres_ensure_postgres_extensions
   echo "postgres_cluster=18/main" >"${W}/etc/tls-targets"; REDGRES_OS_FAMILY=debian; redgres_ensure_postgres_extensions
   [[ "$(wc -l <"${W}/log")" -eq 1 ]]'
+t 'the console may see all sessions, in the PostgreSQL of the installer and nowhere else' '
+  redgres_activity_exec() { echo "major $1" >>"${W}/log"; redgres_activity_sql >>"${W}/log"; [[ ! -e "${W}/refuses" ]] || { echo "ERROR: canary"; return 3; }; }
+  redgres_ensure_activity_rights; [[ ! -e "${W}/log" ]]
+  mkdir -p "${W}/etc"; printf "postgres_cluster=18/main\npgbouncer=1\n" >"${W}/etc/tls-targets"
+  prints "" redgres_ensure_activity_rights
+  [[ "$(head -n1 "${W}/log")" == "major 18" && "$(grep -c "^major" "${W}/log")" -eq 1 ]]
+  # Reading, and no more: nothing that ends a session, writes or makes a superuser.
+  [[ "$(grep -o "GRANT pg_[a-z_]* TO [a-z_]*" "${W}/log")" == "GRANT pg_read_all_stats TO redgres_admin" ]]
+  if grep -Ei "signal|superuser|pg_write|pg_monitor|ADMIN OPTION|shared_preload" "${W}/log"; then exit 1; fi
+  : >"${W}/refuses"; fails redgres_ensure_activity_rights; said "run the same command with --repair"'
 t 'a repository of AlmaLinux is written only with the right key, and packages are checked' "${alma}"'
   redgres_install_signing_key() { echo "key $2 $3" >>"${W}/log"; [[ ! -e "${W}/wrong-key" ]]; }
   redgres_rhel_enable_pgdg; redgres_rhel_enable_docker
@@ -1171,7 +1181,7 @@ steps='
   for step in lock_releases refuse_while_restoring env_sane recover_unfinished update_verify_checksum adopt_legacy_vault_secret chmod_opt_layout \
     finish_restore snapshot_rollback_runtime restore_rollback_runtime clear_requests drop_backup_requests fit_older_backup_timer note_unfinished forget_unfinished \
     write_unit_file release_state_folder ensure_domain_secret_env fetch_expert_tools update_expert_tools install_domain_runtime install_bootstrap_ufw_helper \
-    ensure_backup_env answers start_triggers sync_backup_units ensure_postgres_extensions sync_helper_units prune_releases prune_release_downloads \
+    ensure_backup_env answers start_triggers sync_backup_units ensure_postgres_extensions sync_helper_units ensure_activity_rights prune_releases prune_release_downloads \
     redis_acl_notice redis_log_limit update_limits limits_notice redis_network redis_network_notice; do
     eval "redgres_${step}() { echo ${step} \"\$(basename \"\$(readlink \"\${link}\")\")\" >>\"\${W}/calls\"; }"
   done
@@ -1192,7 +1202,7 @@ t 'an update to a version without restores finishes the last one, and leaves no 
   ( redgres_update_apply "${W}/any.tar.gz" ) >"${W}/out"; [[ "$(readlink "${link}")" == "${releases}/1.5.1" ]]
   ! grep -E "^(finish_restore|drop_backup_requests)" "${W}/calls" || exit 1
   # After it runs, and before the units that a restore could begin by.
-  before "answers 1.5.1" "ensure_postgres_extensions 1.5.1"'
+  before "answers 1.5.1" "ensure_postgres_extensions 1.5.1"; before "answers 1.5.1" "ensure_activity_rights 1.5.1"'
 t 'an update that is ended leaves no file of its last command' '
   mkdir "${W}/staging"; echo half >"${W}/said"; REDGRES_UPDATE_STAGING="${W}/staging" REDGRES_COMMAND_OUTPUT="${W}/said" rc=0
   ( redgres_update_on_exit 130 ) || rc=$?; [[ "${rc}" -eq 130 && ! -e "${W}/staging" && ! -e "${W}/said" ]]'

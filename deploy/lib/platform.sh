@@ -228,6 +228,54 @@ redgres_ensure_postgres_extensions() {
   [[ -z "${major}" ]] || redgres_rhel_add_contrib "${major}"
 }
 
+# What the page Activity of the console reads (ADR-035). pg_read_all_stats shows
+# redgres_admin what every session does and changes nothing: without it, PostgreSQL hides
+# those of other roles. Where PostgreSQL counts its queries, the counters are made
+# readable in its own database, which no project can write. internal/carejob does the
+# same when the owner turns that on later.
+redgres_activity_sql() {
+  cat <<'EOSQL'
+SET lock_timeout = '10s';
+SET statement_timeout = '60s';
+SELECT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'redgres_admin')
+  AND pg_catalog.current_setting('server_version_num')::int / 10000 = :major AS ours \gset
+\if :ours
+GRANT pg_read_all_stats TO redgres_admin;
+SELECT EXISTS (SELECT FROM pg_catalog.pg_settings WHERE name = 'pg_stat_statements.max') AS counts \gset
+\if :counts
+BEGIN;
+SELECT NOT EXISTS (SELECT FROM pg_catalog.pg_extension WHERE extname = 'pg_stat_statements') AS missing \gset
+\if :missing
+CREATE SCHEMA IF NOT EXISTS redgres_stats AUTHORIZATION postgres;
+REVOKE ALL ON SCHEMA redgres_stats FROM PUBLIC;
+CREATE EXTENSION pg_stat_statements WITH SCHEMA redgres_stats;
+\endif
+SELECT pg_catalog.format('GRANT USAGE ON SCHEMA %I TO redgres_admin', n.nspname)
+  FROM pg_catalog.pg_extension e JOIN pg_catalog.pg_namespace n ON n.oid = e.extnamespace
+  WHERE e.extname = 'pg_stat_statements' \gexec
+COMMIT;
+\endif
+\endif
+EOSQL
+}
+
+# ARGS: MAJOR
+redgres_activity_exec() {
+  redgres_activity_sql |
+    /usr/bin/timeout 90 /usr/sbin/runuser -u postgres -- /usr/bin/env PGCONNECT_TIMEOUT=10 PGOPTIONS='-c client_min_messages=warning' \
+      /usr/bin/psql -X -q -d postgres -v ON_ERROR_STOP=1 -v "major=$1"
+}
+
+# For an installation and for an update. Only in the cluster that the installer made.
+redgres_ensure_activity_rights() {
+  local major
+  major="$(/usr/bin/sed -n 's#^postgres_cluster=\([0-9]*\)/main$#\1#p' "${REDGRES_ETC_DIR:-/etc/redgres}/tls-targets" 2>/dev/null || true)"
+  [[ -n "${major}" ]] || return 0
+  redgres_run_quiet 'rights for the page Activity' redgres_activity_exec "${major}" && return 0
+  redgres_log 'the page Activity: PostgreSQL did not give the console the right to see all sessions. Everything else works; run the same command with --repair to try again'
+  return 1
+}
+
 # The repository of the PostgreSQL project. No package may start a cluster of its own.
 redgres_enable_postgres_repository() {
   if redgres_is_rhel; then

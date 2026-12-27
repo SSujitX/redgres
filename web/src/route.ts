@@ -7,6 +7,7 @@ export type PageId = Exclude<SectionId, "postgres-create">;
 const PAGE_PATHS: Record<PageId, string> = {
   overview: "/",
   postgres: "/postgres",
+  "postgres-activity": "/postgres/activity",
   "postgres-security": "/postgres/security",
   "postgres-extensions": "/postgres/extensions",
   pgadmin: "/postgres/pgadmin",

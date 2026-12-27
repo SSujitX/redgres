@@ -92,7 +92,7 @@ export const listed: readonly ListedExtension[] = [
   {
     name: "pg_stat_statements",
     group: "speed",
-    about: "Counts every kind of query: how often it ran and how long it took. Shows what makes a database slow.",
+    about: "Counts every kind of query: how often it ran and how long it took. The page Activity shows which ones take the most time.",
   },
 
   { name: "pgcrypto", group: "tools", about: "Hashes and encrypts inside SQL, for example crypt() for passwords." },

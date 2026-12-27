@@ -9,6 +9,8 @@ export type IndexItem = {
   content: ReactNode;
   /** Null when nobody has counted. */
   count: string | null;
+  /** How much room it takes, where that is known. */
+  size?: string | null;
   current?: boolean;
   /** Cannot be opened. */
   fixed?: boolean;
@@ -61,6 +63,7 @@ export default function IndexList({
   const shown =
     whole || wanted !== "" ? found : found.filter((item, index) => index < collapsedLength || item.current === true);
   const hidden = found.length - shown.length;
+  const sized = shown.some((item) => item.size);
 
   return (
     <section ref={regionRef} className="data-index" aria-label={title} tabIndex={-1}>
@@ -95,7 +98,7 @@ export default function IndexList({
           ))}
         </div>
       ) : shown.length > 0 ? (
-        <ul ref={listRef} className="data-index-list">
+        <ul ref={listRef} className="data-index-list" data-sizes={sized || undefined}>
           {shown.map((item) => (
             <li key={item.key}>
               <button
@@ -110,6 +113,14 @@ export default function IndexList({
                 <span className="metric" aria-hidden={item.count === null || undefined}>
                   {item.count ?? "–"}
                 </span>
+                {sized ? (
+                  <>
+                    {" "}
+                    <span className="metric data-index-size" aria-hidden={!item.size || undefined}>
+                      {item.size || "–"}
+                    </span>
+                  </>
+                ) : null}
               </button>
             </li>
           ))}

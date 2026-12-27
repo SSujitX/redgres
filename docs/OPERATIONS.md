@@ -285,7 +285,7 @@ An update of a package changes no database: each one stays at the version that i
 This stays work by hand, as root:
 
 - **The newer version of an extension that is not on the list**, also of the companions of PostGIS and H3 such as `postgis_raster` and `h3_postgis`, and where the page refuses because of what the project has beside the extension. In every database that has it on, as `postgres`: `ALTER EXTENSION vector UPDATE`, and for PostGIS with its companions `SELECT postgis_extensions_upgrade()`. The script of the update runs with full rights and also looks for functions and types in the schema `public`, so look first at what the project has there (`\df public.*`, `\do public.*` and `\dD public.*` in `psql`), and do it while the application is stopped: a transaction that is still open can hold a function that nobody sees yet.
-- **Taking `pg_stat_statements` out of the start.** Turn it off in every database, delete `redgres-preload.conf` (below) and restart PostgreSQL. Then choose **Look again** on the page. Do this before you remove `postgresqlNN-contrib` on AlmaLinux: the library is in it, and without it PostgreSQL does not start.
+- **Taking `pg_stat_statements` out of the start.** Turn it off in every database, delete `redgres-preload.conf` (below) and restart PostgreSQL. What Redgres made in the database `postgres` to read the counters can stay. Then choose **Look again** on the page. Do this before you remove `postgresqlNN-contrib` on AlmaLinux: the library is in it, and without it PostgreSQL does not start.
 - **Removing a package.** Turn the extension off in every database first: one that still has it cannot be restored without the package, and its backups fail their restore test. Then, for example, `apt-get remove postgresql-19-pgvector`, on AlmaLinux `dnf remove pgvector_19`.
 - **PostGIS on AlmaLinux 9** needs a library from the repository CRB, which is off there. Redgres turns no repository on. These commands do, for later updates too; then choose **Look again** on the page:
 
@@ -305,6 +305,18 @@ runuser -u postgres -- psql -Xc "SELECT sourcefile, sourceline, name, setting, e
 The last command shows every line that sets it for the next start, the last one counts, and every line that PostgreSQL cannot use as it is. While there is such a line, the page restarts nothing, because PostgreSQL might not start again. Some of them only wait for a restart: restart PostgreSQL by itself on the page **Updates and clean-up**, then try again. Repair the others first. When PostgreSQL does not start with the library, the job puts the setting back to what ran before and starts it again; `journalctl -u 'postgresql*' -n 50` has the reason.
 
 A rollback to a version without this page leaves the packages, the extensions and that file as they are.
+
+## PostgreSQL is slow
+
+The page **Activity** shows who keeps others waiting, what runs for long, the connections, the queries that took the most time and the largest tables, and can stop a query or a connection of a project ([ADR-035](decisions/ADR-035-what-postgresql-does-now.md)). In a shell, for what the page may not end, as `postgres`:
+
+```sql
+SELECT pid, usename, datname, state, now() - query_start AS since, pg_blocking_pids(pid) AS waits_for, left(query, 80)
+  FROM pg_stat_activity WHERE backend_type = 'client backend' AND state <> 'idle' ORDER BY query_start;
+SELECT pg_terminate_backend(4242);
+```
+
+A `0` in `waits_for` is a prepared transaction: `SELECT gid, prepared, owner, database FROM pg_prepared_xacts`, then `ROLLBACK PREPARED 'gid'` in that database.
 
 ## PostgreSQL capability change
 

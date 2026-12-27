@@ -1,0 +1,314 @@
+/* Activity of PostgreSQL: what runs now, and what takes the most time and room. */
+
+.activity-page > :is(.form-warning, .load-problem) {
+  margin-bottom: var(--space-4);
+}
+
+.activity-page h2 {
+  scroll-margin-top: calc(var(--topbar-height) + var(--space-5));
+}
+
+.activity-page section:focus {
+  outline: none;
+}
+
+.activity-loading > .loading-line {
+  display: block;
+  width: min(62%, 420px);
+  margin-top: 14px;
+}
+
+/* ----------------------------------------------------------- Right now */
+
+.activity-sessions > h2 + p {
+  margin-top: 6px;
+}
+
+.activity-sessions > p {
+  max-width: 76ch;
+}
+
+.activity-sessions > ul {
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+  list-style: none;
+}
+
+.activity-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-2) var(--space-5);
+  padding: var(--space-4) 0;
+  border-bottom: 1px solid var(--line);
+}
+
+/* Who waits stands under the one that keeps it waiting, and the line leads down to it. */
+.activity-row[data-under] {
+  position: relative;
+  margin-left: var(--space-5);
+}
+
+.activity-row[data-under]::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: -1px;
+  left: calc(-1 * var(--space-4));
+  border-left: 1px solid var(--line-strong);
+}
+
+.activity-row[data-ended] > .activity-copy {
+  opacity: 0.55;
+}
+
+.activity-copy {
+  min-width: 0;
+}
+
+.activity-copy > h3 {
+  font-family: var(--font-ui);
+  font-size: var(--text-base);
+  font-weight: 600;
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+}
+
+.activity-who {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.activity-who > span + span::before {
+  content: "·";
+  padding: 0 6px;
+}
+
+.activity-detail {
+  margin-top: 2px;
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+}
+
+.activity-query {
+  display: -webkit-box;
+  max-width: 110ch;
+  margin-top: 6px;
+  overflow: hidden;
+  font-size: var(--text-sm);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.activity-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.activity-more {
+  margin: var(--space-2) 0 0 -10px;
+  padding-inline: 10px;
+  color: var(--muted);
+}
+
+.activity-aside {
+  margin-top: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+/* What the question is about. The whole start of the query can be read there. */
+.activity-asked {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-6);
+  margin: 0;
+}
+
+.activity-asked dt {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.activity-asked dd {
+  margin: 0;
+}
+
+.activity-asked + .activity-query {
+  display: block;
+  max-height: 9.5em;
+  margin-top: var(--space-4);
+  overflow: auto;
+}
+
+/* ------------------------------------------ Connections, queries, tables */
+
+.activity-part {
+  margin-top: var(--space-8);
+}
+
+.activity-connections > p {
+  margin-top: 6px;
+}
+
+.activity-connections > p > b {
+  font-weight: 600;
+}
+
+.activity-connections > .share-bar {
+  max-width: 420px;
+  height: 6px;
+  margin-top: var(--space-2);
+  border-radius: 3px;
+}
+
+.activity-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-5);
+}
+
+.activity-head > button {
+  flex: none;
+}
+
+.activity-head p {
+  max-width: 68ch;
+  margin-top: 4px;
+  font-size: var(--text-sm);
+}
+
+.activity-part > :is(.muted-copy, .form-warning, .load-problem) {
+  margin-top: var(--space-3);
+}
+
+.activity-part > .loading-line {
+  display: block;
+  width: min(62%, 420px);
+  margin-top: 14px;
+}
+
+.activity-table {
+  width: 100%;
+  margin-top: var(--space-3);
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.activity-table :is(th, td) {
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+  font-weight: 400;
+  text-align: right;
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.activity-table :is(th, td) + :is(th, td) {
+  padding-left: var(--space-5);
+}
+
+.activity-table thead th {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.activity-table :is(th, td):first-child {
+  width: 100%;
+  text-align: left;
+  white-space: normal;
+}
+
+.activity-table small {
+  display: block;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.activity-text {
+  display: -webkit-box;
+  max-width: 110ch;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.activity-late {
+  display: block;
+  color: var(--warning);
+  font-size: var(--text-sm);
+}
+
+@media (max-width: 767px) {
+  .activity-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .activity-row[data-under] {
+    margin-left: var(--space-4);
+  }
+
+  .activity-row[data-under]::before {
+    left: calc(-1 * var(--space-3));
+  }
+
+  .activity-acts {
+    justify-content: flex-start;
+  }
+
+  .activity-table :is(th, td) + :is(th, td) {
+    padding-left: var(--space-3);
+  }
+
+  .activity-table thead th {
+    vertical-align: bottom;
+    white-space: normal;
+  }
+
+  /* The long name or text on lines of its own, and below it its numbers, each with its name. */
+  :is(.activity-queries, .activity-tables),
+  :is(.activity-queries, .activity-tables) :is(tbody, tr, th, td) {
+    display: block;
+  }
+
+  :is(.activity-queries, .activity-tables) thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  :is(.activity-queries, .activity-tables) tr {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
+    gap: 6px var(--space-3);
+    padding: var(--space-3) 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  :is(.activity-queries, .activity-tables) tbody :is(th, td) {
+    padding: 0;
+    border: 0;
+    text-align: left;
+  }
+
+  :is(.activity-queries, .activity-tables) tbody th {
+    grid-column: 1 / -1;
+  }
+
+  :is(.activity-queries, .activity-tables) td::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--muted);
+    font-size: var(--text-xs);
+  }
+}

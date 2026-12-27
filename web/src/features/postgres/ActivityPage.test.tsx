@@ -1,0 +1,107 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { lookupDoc } from "../docs/catalog";
+import { headingPlace } from "../docs/places";
+import ActivityPage from "./ActivityPage";
+import { slowArticle, slowHeadings } from "./activityText";
+
+const session = {
+  id: "7-1-1", pid: 7, who: "project", database: "shop", user: "shop_app", program: "node", client: "local", state: "running", seconds: 8,
+  transaction_seconds: 8, waits: "", blocked_by: null, blocks: false, query: "SELECT '…'\u202e FROM users", cut: true, may_end: true,
+};
+const now = { at: "2026-12-28T10:30:10Z", sees_all: true, connections: { used: 5, max: 100, kept: 3, databases: [{ database: "shop", used: 5, running: 1, open: 0, project: true }, { database: "postgres", used: 1, running: 0, open: 0, project: false }] }, sessions: [session], more: false };
+const table = { database: "shop", schema: "public", name: "orders", size_bytes: 1 << 30, index_bytes: 1 << 20, estimated_rows: null, dead_rows: 0, vacuum_late: false };
+
+type Answers = { now: object; queries: object; tables: object; stop: () => Response };
+let answers: Answers;
+let sent: { path: string; body: unknown }[];
+const went = { article: vi.fn(), section: vi.fn(), database: vi.fn() };
+
+function show() {
+  render(<ActivityPage csrf="token" onNavigate={went.section} onSelectArticle={went.article} onSelectDatabase={went.database} />);
+}
+
+beforeEach(() => {
+  sent = [];
+  answers = {
+    now,
+    queries: { state: "on", since: null, sees_all: true, queries: null },
+    tables: { at: now.at, tables: [table], unknown: null, more: false },
+    stop: () => Response.json({ stopped: true }),
+  };
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = String(input).replace("/api/v1/postgres/activity", "").replace(/\?.*/, "");
+    if (init?.method === "POST") {
+      sent.push({ path, body: JSON.parse(String(init.body)) });
+      return answers.stop();
+    }
+    return Response.json(path === "/queries" ? answers.queries : path === "/tables" ? answers.tables : answers.now);
+  });
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+it("shows what runs, without letting its text turn around what stands beside it", async () => {
+  show();
+  const row = (await screen.findByRole("heading", { level: 3, name: "Has been running for 8 seconds" })).closest("li")!;
+  expect(row).toHaveTextContent("SELECT '…'\ufffd FROM users …");
+  expect(screen.getByText(/because it can be a password/)).toBeInTheDocument();
+  expect(await screen.findByText("None of your projects has asked anything yet.")).toBeInTheDocument();
+  expect(await screen.findByRole("rowheader", { name: /^orders/ })).toBeInTheDocument();
+  fireEvent.click(within(screen.getByRole("region", { name: "Connections" })).getByRole("button", { name: "shop" }));
+  expect(went.database).toHaveBeenCalledWith("shop");
+  // The page Databases does not have this one.
+  expect(screen.getByRole("rowheader", { name: "postgres" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "postgres" })).not.toBeInTheDocument();
+});
+
+it("sends exactly the query that was shown, once, and says when it still runs", async () => {
+  answers.stop = () => Response.json({ stopped: false });
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "Cancel query of shop_app in shop, process 7" }));
+  const dialog = screen.getByRole("dialog", { name: "Cancel this query?" });
+  expect(dialog).toHaveTextContent("shop_app");
+  const confirm = within(dialog).getByRole("button", { name: "Cancel query" });
+  fireEvent.click(confirm);
+  fireEvent.click(confirm);
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(sent).toEqual([{ path: "/cancel", body: { id: "7-1-1" } }]);
+  expect(screen.getByText(/^PostgreSQL was asked to cancel the query of shop_app in shop, and it still runs\./)).toBeInTheDocument();
+});
+
+it("says what it cannot see, and leads to how to change that", async () => {
+  answers.now = { ...now, sees_all: false };
+  answers.queries = { state: "hidden", since: null, sees_all: false, queries: [] };
+  answers.tables = { at: now.at, tables: [], unknown: ["shop", "blog"], more: false };
+  show();
+  expect(await screen.findByText(/only the connections of your projects/)).toBeInTheDocument();
+  expect(await screen.findByText(/Redgres may not read the numbers yet/)).toBeInTheDocument();
+  expect(await screen.findByText("shop and blog did not answer in time, so a large table of them can be missing here.")).toBeInTheDocument();
+  for (const button of screen.getAllByRole("button", { name: "How to change that" })) {
+    fireEvent.click(button);
+  }
+  expect(went.article.mock.calls).toEqual(Array(2).fill([slowArticle, headingPlace(slowHeadings.rights)]));
+});
+
+it("says what to do when not even this page gets a connection", async () => {
+  const refuse = (fields?: object) => vi.fn(async () => Response.json({ error: { code: "dependency_unavailable", message: "All of them are in use.", fields } }, { status: 503 }));
+  vi.stubGlobal("fetch", refuse({ reason: "too_many_connections" }));
+  show();
+  expect(await screen.findByRole("alert")).toHaveTextContent("All of them are in use. What to do");
+  fireEvent.click(screen.getByRole("button", { name: "What to do" }));
+  expect(went.article).toHaveBeenCalledWith(slowArticle, headingPlace(slowHeadings.connections));
+  cleanup();
+
+  // With another reason this would lead to the wrong passage.
+  vi.stubGlobal("fetch", refuse());
+  show();
+  await screen.findByRole("alert");
+  expect(screen.queryByRole("button", { name: "What to do" })).not.toBeInTheDocument();
+});
+
+it("leads only to passages that there are", () => {
+  expect(lookupDoc(slowArticle)?.headings).toEqual(expect.arrayContaining(Object.values(slowHeadings)));
+});

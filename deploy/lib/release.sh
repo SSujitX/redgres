@@ -1043,6 +1043,7 @@ UNCHANGED
       redgres_log 'limits for many websites: NOT set, or not all of them. Everything runs as before; run the same command with --repair to try again'
     redgres_sync_helper_units "${REDGRES_OPT_ROOT}/current/redgres" ||
       redgres_log 'Terminal, Logs, Updates and database access of the console: NOT set up. The application itself is updated; run the same command with --repair to try again'
+    redgres_ensure_activity_rights || true
   fi
   redgres_forget_unfinished
   # A subshell, because the update is done: nothing in here may end the run.

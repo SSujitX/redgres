@@ -9,6 +9,7 @@
 @import "./overview.css";
 @import "./tools.css";
 @import "./postgres.css";
+@import "./activity.css";
 @import "./redis.css";
 @import "./audit.css";
 @import "./settings.css";
