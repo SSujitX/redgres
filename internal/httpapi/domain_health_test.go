@@ -305,7 +305,7 @@ func TestDomainHealth(t *testing.T) {
 	if got.Token == nil || got.Token.State != tokenWorks || got.Door == nil || got.Door.State != doorClosed {
 		t.Fatalf("token = %+v, door = %+v", got.Token, got.Door)
 	}
-	if trouble := srv.DomainTrouble(); !trouble.CertificateUntil.Equal(days(80)) || trouble.CertificateEnding || !trouble.OpenSince.IsZero() || !trouble.TokenRefusedSince.IsZero() {
+	if trouble, looked := srv.domainTrouble(); !looked || !trouble.CertificateUntil.Equal(days(80)) || trouble.CertificateEnding || !trouble.OpenSince.IsZero() || !trouble.TokenRefusedSince.IsZero() {
 		t.Fatalf("trouble = %+v", trouble)
 	}
 }
@@ -324,9 +324,12 @@ func TestDomainHealthFindsWhatIsWrong(t *testing.T) {
 	if got.Token.State != tokenRefused || got.Door.State != doorOpen {
 		t.Fatalf("token = %+v, door = %+v", got.Token, got.Door)
 	}
-	first := srv.DomainTrouble()
+	first, _ := srv.domainTrouble()
 	if first.OpenSince.IsZero() || first.TokenRefusedSince.IsZero() {
 		t.Fatalf("trouble = %+v", first)
+	}
+	if told, err := srv.watchDomain(t.Context()); err != nil || !told.Open || !told.TokenRefused {
+		t.Fatalf("the alerts hear %+v, %v", told, err)
 	}
 
 	// Later nobody answers. That is no news about the door or the token.
@@ -337,7 +340,7 @@ func TestDomainHealthFindsWhatIsWrong(t *testing.T) {
 	if got.Token.State != tokenUnknown || got.Door.State != doorSilent {
 		t.Fatalf("token = %+v, door = %+v", got.Token, got.Door)
 	}
-	if again := srv.DomainTrouble(); again != first {
+	if again, _ := srv.domainTrouble(); again != first {
 		t.Fatalf("trouble = %+v, was %+v", again, first)
 	}
 	if n := strings.Count(logged.String(), "domain.door"); n != 1 {
@@ -348,7 +351,7 @@ func TestDomainHealthFindsWhatIsWrong(t *testing.T) {
 	api.before = nil
 	srv.domainWatch.forget()
 	getHealth(t, handler, cookie)
-	if after := srv.DomainTrouble(); !after.OpenSince.IsZero() || !after.TokenRefusedSince.IsZero() {
+	if after, _ := srv.domainTrouble(); !after.OpenSince.IsZero() || !after.TokenRefusedSince.IsZero() {
 		t.Fatalf("trouble = %+v", after)
 	}
 }

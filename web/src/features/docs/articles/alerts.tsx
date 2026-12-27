@@ -70,10 +70,14 @@ export function AlertsArticle() {
           It is more than 90% full and refuses to store more when it is full, or it cannot save its data to the disk.
         </Term>
         <Term name="Backups">
-          The last one did not work, or there is no new one. If you have a place for copies outside of this server: the
-          last copy did not work, or the newest backups have none.
+          The last one did not work or lacks something, or there is no new one. If you have a place for copies outside
+          of this server: the last copy did not work, or the newest one is too old.
         </Term>
-        <Term name="Certificate">The one of the databases runs out in 21 days or less and was not renewed.</Term>
+        <Term name="Domain">
+          The certificate of the databases runs out in three weeks or less and was not renewed. Cloudflare does not take
+          the token any more. Or everybody can reach the sign-in page, because the sign-in of Cloudflare is not in front
+          of it.
+        </Term>
         <Term name="Updates">
           They have been waiting for more than 14 days, or the server has needed a restart for more than three days.
         </Term>
@@ -85,6 +89,10 @@ export function AlertsArticle() {
       <p>
         <Ui>Overview</Ui> shows the same sentences at the top, each with the page that helps. The mark in the top bar
         counts them: <Ui>Needs a look (2)</Ui>. It is <Ui>Healthy</Ui> only when there is none.
+      </p>
+      <p>
+        Some things are only good to know, for example that no copy of your backups has left this server. You hear of
+        them once, and the mark does not count them.
       </p>
       <H2>When a message comes</H2>
       <p>
@@ -192,8 +200,8 @@ export function AlertsArticle() {
           when something works again, and <code>test</code>.
         </Term>
         <Term name={<code>level</code>}>
-          <code>serious</code>, <code>look</code> for what can wait a day, and <code>note</code> for a sign-in from a new
-          address.
+          <code>serious</code>, <code>look</code> for what can wait a day, and <code>note</code> for what is only good to
+          know.
         </Term>
       </Terms>
       <H2>When the whole server is down</H2>

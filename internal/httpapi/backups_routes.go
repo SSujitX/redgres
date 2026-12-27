@@ -394,6 +394,21 @@ func newestOwn(list []*storedBackup, now time.Time) (at time.Time) {
 	return at
 }
 
+// outsideOf names the databases that nobody made with Redgres, as the newest backup of this
+// server found them. It is without them as a file for a new server.
+func outsideOf(list []*storedBackup) (names []string) {
+	i := slices.IndexFunc(list, func(one *storedBackup) bool { return !one.fromFile() && one.test != testRunning })
+	if i < 0 {
+		return nil
+	}
+	for _, one := range list[i].outside {
+		if one.Kind == "database" {
+			names = append(names, one.Name)
+		}
+	}
+	return names
+}
+
 func versionText(number int) string {
 	if number == 0 {
 		return ""

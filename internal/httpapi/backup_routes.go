@@ -65,13 +65,7 @@ func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
 		testing := err == nil && run != nil && run.EndedAt == nil
 		list := s.storedBackups(run, testing, now)
 		body.Overdue = s.backupOverdue(r.Context(), newestOwn(list, now), now)
-		if i := slices.IndexFunc(list, func(one *storedBackup) bool { return !one.fromFile() && one.test != testRunning }); i >= 0 {
-			for _, one := range list[i].outside {
-				if one.Kind == "database" {
-					body.Outside = append(body.Outside, one.Name)
-				}
-			}
-		}
+		body.Outside = append(body.Outside, outsideOf(list)...)
 		body.OffHost = s.offHost(status, s.copiesRecord())
 		body.CopyLate = s.copyLate(r.Context(), status, body.OffHost, now)
 	}

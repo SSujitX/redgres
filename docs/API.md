@@ -193,10 +193,10 @@ Independent checks, all at the same time, each with a limit of 2s:
 
 | Field | Meaning |
 |---|---|
-| `id` | `records_down`, `postgres_down`, `pgbouncer_down`, `redis_down`, `disk_databases`, `disk_backups`, `disk_system`, `redis_save`, `redis_full`, `connections`, `memory`, `backup`, `copy`, `certificate`, `restart`, `updates`, `pgadmin_down`, `redis_insight_down`, `messages`, `sign_ins_refused` or `new_address`. There can be more in a later version |
-| `level` | `serious` does not work or stops soon, `look` can wait a day, `note` happened and is no fault |
+| `id` | `records_down`, `postgres_down`, `pgbouncer_down`, `redis_down`, `disk_databases`, `disk_backups`, `disk_system`, `redis_save`, `redis_full`, `connections`, `memory`, `backup`, `backup_outside`, `copy`, `certificate`, `domain_token`, `console_open`, `restart`, `updates`, `pgadmin_down`, `redis_insight_down`, `messages`, `sign_ins_refused` or `new_address`. There can be more in a later version |
+| `level` | `serious` does not work or stops soon, `look` can wait a day, `note` is good to know and no fault: a sign-in from a new address, or what the owner may have chosen |
 | `since` | When it began |
-| `params` | Only what the check has: `percent` (free on a disk, used of the rest), `bytes` (free), `holds` (what is on the disk), `used` and `most` (connections), `count`, `security`, `reason` (of a backup `none`, `late`, `failed`, `incomplete`; of a copy `failed`, `late`), `address` (of a sign-in), `at`, `ways` (the kinds of ways that messages do not arrive on) |
+| `params` | Only what the check has: `percent` (free on a disk, used of the rest), `bytes` (free), `holds` (what is on the disk; of a backup that is incomplete `redis` and `records`, which it lacks), `used` and `most` (connections), `count`, `security`, `reason` (of a backup `none`, `late`, `failed`, `incomplete`, `untested`; of a copy `failed`, `late`, `none`), `address` (of a sign-in), `at`, `ways` (the kinds of ways that messages do not arrive on) |
 
 This GET is not a mutation and does not write an audit event.
 

@@ -24,9 +24,14 @@ Redgres does most of them itself, every minute, and writes to the owner ([next s
 | `redis_full` | More than 90% of `maxmemory` with the policy `noeviction` | look |
 | `connections` | More than 85% of `max_connections`; from 97% it is worse | look, serious |
 | `memory` | More than 90% used in every sample of ten minutes | look |
-| `backup` | There is none, a chosen moment is 12 hours or more ago, the last one failed, or a database is without a good one. Not when automatic backups are off | look |
-| `copy` | Only with a place for copies: the last copy failed, or the newest backup has had none for a day | look |
-| `certificate` | The one of the databases ends in 21 days or less; from 3 days it is worse | look, serious |
+| `console_open` | The console answers over its domain without the sign-in of Cloudflare in front of it, looked at once a day, and every hour while something is wrong | serious |
+| `backup` | There is none, a chosen moment is 12 hours or more ago, the last one failed, or it has no good copy of a database, Redis or the records of Redgres. Not when automatic backups are off | look |
+| `backup` with `untested` | The last one was not tested, because the server had too little room or memory | note |
+| `backup_outside` | Databases that somebody made by hand are not in the file for a new server | note |
+| `copy` | With a place for copies: the last copy failed, or the newest one outside of this server is too old: a week, or a day more than the longest gap between two backups | look |
+| `copy` with `none` | The same without a place for copies. A download counts as a copy | note |
+| `certificate` | The one that the databases show ends in 21 days or less (sooner when it was made for less than 90) and was not renewed; from 3 days it is worse | look, serious |
+| `domain_token` | Cloudflare refuses the token, so the next renewal fails | look |
 | `restart` | The server has needed a restart for 3 days | look |
 | `updates` | Updates have been waiting for 14 days | look |
 | `messages` | A way or the watch service failed three times in a row | look |

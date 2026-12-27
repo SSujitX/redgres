@@ -526,6 +526,9 @@ func TestWhatIsWatched(t *testing.T) {
 	if _, err := srv.watchCopy(t.Context()); !errors.Is(err, watch.ErrNotSetUp) {
 		t.Errorf("copies: %v", err)
 	}
+	if _, err := srv.watchDomain(t.Context()); !errors.Is(err, watch.ErrNotSetUp) {
+		t.Errorf("the domain: %v", err)
+	}
 	if _, err := srv.watchRedis(t.Context()); !errors.Is(err, watch.ErrNotSetUp) {
 		t.Errorf("Redis: %v", err)
 	}
@@ -546,17 +549,21 @@ func TestWhatIsWatched(t *testing.T) {
 	run := func(outcome, code string) string {
 		return `"last_run":{"started_at":"2026-12-22T02:30:00Z","finished_at":"2026-12-22T02:41:00Z","outcome":"` + outcome + `","failure_code":` + code + `}`
 	}
-	const made = `"last_backup":{"completed_at":"2026-12-22T02:35:00Z","database_count":3,"size_bytes":1,"failed_databases":[{"name":"shop","reason":"dump_failed","last_good_at":null}]}`
+	const made = `"last_backup":{"completed_at":"2026-12-22T02:35:00Z","database_count":3,"size_bytes":1,"failed_databases":[{"name":"shop","reason":"dump_failed","last_good_at":null}],` +
+		`"without":[{"part":"redis","reason":"redis_unavailable"}],"untested":[{"part":"database","name":"blog","reason":"no_room"}]}`
+	const loaded = `"last_backup":{"completed_at":"2026-12-22T02:35:00Z","database_count":3,"size_bytes":1,"failed_databases":[],` +
+		`"untested":[{"part":"redis","reason":"restore_failed"},{"part":"databases","reason":"once_a_day"}]}`
 	for text, want := range map[string]string{
-		`{` + run("failed", `"disk_full"`) + `,` + made + `}`: "disk_full 1 | ",
-		`{` + run("failed", `"off_host_failed"`) + `}`:        " 0 | off_host_failed",
-		`{` + run("failed", `"cancelled"`) + `}`:              " 0 | ",
-		`{` + run("succeeded", `null`) + `,"off_host":{"completed":false,"copied_at":null,"last_good_at":"2026-12-01T02:35:00Z","failed":"command_failed"}}`: " 0 | command_failed",
+		`{` + run("failed", `"disk_full"`) + `,` + made + `}`: "disk_full 1 [redis] true | ",
+		`{` + run("succeeded", `null`) + `,` + loaded + `}`:   " 0 [redis] false | ",
+		`{` + run("failed", `"off_host_failed"`) + `}`:        " 0 [] false | off_host_failed",
+		`{` + run("failed", `"cancelled"`) + `}`:              " 0 [] false | ",
+		`{` + run("succeeded", `null`) + `,"off_host":{"completed":false,"copied_at":null,"last_good_at":"2026-12-01T02:35:00Z","failed":"command_failed"}}`: " 0 [] false | command_failed",
 	} {
 		status(text)
 		made, err := srv.watchBackup(t.Context())
 		copied, copyErr := srv.watchCopy(t.Context())
-		if got := fmt.Sprintf("%s %d | %s", made.Failed, made.Incomplete, copied.Failed); err != nil || copyErr != nil || got != want {
+		if got := fmt.Sprintf("%s %d %v %v | %s", made.Failed, made.Incomplete, made.Without, made.Untested, copied.Failed); err != nil || copyErr != nil || got != want {
 			t.Errorf("%s: %q, %v %v", text, got, err, copyErr)
 		}
 	}

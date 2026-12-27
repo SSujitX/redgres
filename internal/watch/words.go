@@ -17,6 +17,16 @@ type words struct {
 	over  string
 }
 
+// lackOf is what a backup can be without, beside databases.
+var lackOf = map[string]string{"redis": "Redis", "records": "the records of Redgres"}
+
+func listOf(words []string) string {
+	if len(words) < 2 {
+		return strings.Join(words, "")
+	}
+	return strings.Join(words[:len(words)-1], ", ") + " and " + words[len(words)-1]
+}
+
 func says(text string) func(Params, time.Time) string {
 	return func(Params, time.Time) string { return text }
 }
@@ -73,7 +83,7 @@ var wordsOf = map[ID]words{
 		text: func(p Params, _ time.Time) string {
 			return strconv.Itoa(p.Used) + " of " + strconv.Itoa(p.Most) + " connections of PostgreSQL are in use. When all are taken, websites get an error."
 		},
-		help: "What to do: the page Security overview shows which database has how many. An application that opens too many should use the pooled connection.",
+		help: "What to do: the page Activity shows who has how many, and works also when all are taken. An application that opens too many should use the pooled connection.",
 		over: "PostgreSQL has free connections again.",
 	},
 	Memory: {
@@ -92,7 +102,16 @@ var wordsOf = map[ID]words{
 					return "There has been no backup for " + span(now.Sub(*p.At)) + "."
 				}
 			case BackupIncomplete:
-				return "The last backup has no good copy of " + things(p.Count, "database") + "."
+				var lacks []string
+				if p.Count > 0 {
+					lacks = append(lacks, things(p.Count, "database"))
+				}
+				for _, one := range p.Holds {
+					lacks = append(lacks, lackOf[one])
+				}
+				return "The last backup has no good copy of " + listOf(lacks) + "."
+			case BackupUntested:
+				return "The last backup was not tested, because the server had too little room or memory for the test."
 			}
 			return "The last backup did not work."
 		},
@@ -101,8 +120,11 @@ var wordsOf = map[ID]words{
 	},
 	Copy: {
 		text: func(p Params, _ time.Time) string {
-			if p.Reason == CopyFailed {
+			switch p.Reason {
+			case CopyFailed:
 				return "The last copy of the backups to a place outside of this server did not work."
+			case CopyNone:
+				return "No copy of a backup has left this server for a week or more. If the server is lost, so are they all."
 			}
 			return "The newest backups have no copy outside of this server."
 		},
@@ -120,6 +142,18 @@ var wordsOf = map[ID]words{
 		short: "the certificate of the databases was not renewed",
 		help:  "What to do: open the page Domain & Network and get a new certificate there.",
 		over:  "The certificate of the databases is renewed.",
+	},
+	DomainToken: {
+		short: "Cloudflare refuses the token",
+		text:  says("Cloudflare does not take the token any more, so the certificate of the databases will not be renewed."),
+		help:  "What to do: open the page Domain & Network and choose Replace the token.",
+		over:  "Cloudflare takes the token again.",
+	},
+	ConsoleOpen: {
+		short: "everybody can reach the sign-in page",
+		text:  says("Everybody can reach the sign-in page of the console. The sign-in of Cloudflare is not in front of it any more."),
+		help:  "What to do: open the page Domain & Network. It says what to look for at Cloudflare.",
+		over:  "The sign-in of Cloudflare is in front of the console again.",
 	},
 	RestartNeeded: {
 		short: "the server needs a restart",
@@ -173,6 +207,17 @@ var wordsOf = map[ID]words{
 		},
 		help: "What to do: if it was not you, somebody is guessing the password. The page Audit shows the addresses. A long password and Cloudflare Access keep them out.",
 		over: "No more sign-ins were refused for a day.",
+	},
+	BackupOutside: {
+		short: "databases that are not in the file for a new server",
+		text: func(p Params, _ time.Time) string {
+			if p.Count == 1 {
+				return "1 database that somebody made by hand is not in the file for a new server."
+			}
+			return strconv.Itoa(p.Count) + " databases that somebody made by hand are not in the file for a new server."
+		},
+		help: "What to do: the page Backup and restore names them, and says how to hand them over to Redgres.",
+		over: "The file for a new server has every database again.",
 	},
 	NewAddress: {
 		short: "a sign-in from a new address",

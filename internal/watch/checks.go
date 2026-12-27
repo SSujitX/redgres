@@ -21,23 +21,22 @@ const (
 	fullMemory       = 90 // percent
 	memoryTime       = 10 * time.Minute
 	fullRedis        = 90 // percent
-	copyTime         = day
-	certificateDays  = 21
 	certificateSoon  = 3
 	careStateLife    = 3 * day // the job looks once a day
 	refusedSignIns   = 10
 	refusedWithin    = time.Hour
 	newAddressLife   = day
-	askCertificate   = time.Hour
 	maxRefused       = 200
 	maxNewAddresses  = 20
 	undeliveredTries = 3
 	BackupLate       = "late"
 	BackupNone       = "none"
 	BackupIncomplete = "incomplete"
+	BackupUntested   = "untested"
 	BackupFailed     = "failed"
 	CopyFailed       = "failed"
 	CopyLate         = "late"
+	CopyNone         = "none"
 	policyNoEviction = "noeviction"
 	HoldsDatabases   = "databases"
 	HoldsBackups     = "backups"
@@ -56,8 +55,7 @@ type Facts struct {
 	Memory      func(ctx context.Context) ([]Sample, error)
 	Backup      func(ctx context.Context) (BackupState, error)
 	Copy        func(ctx context.Context) (CopyState, error)
-	// Certificate is when the one that clients of the databases see runs out.
-	Certificate func(ctx context.Context) (time.Time, error)
+	Domain      func(ctx context.Context) (DomainState, error)
 	Updates     func(ctx context.Context) (UpdateState, error)
 	// SignIns are the ones after an entry of the audit log, oldest first, and the newest
 	// entry there is. Without an entry yet, after is 0 and only the newest one counts.
@@ -86,14 +84,26 @@ type BackupState struct {
 	Running    bool
 	Overdue    bool
 	NewestAt   *time.Time
-	Incomplete int    // databases without a good dump in the newest one
-	Failed     string // code of the last run
+	Incomplete int      // databases without a good dump in the newest one
+	Without    []string // what else it has no good copy of: redis, records
+	Untested   bool     // there was too little room or memory for its test
+	Failed     string   // code of the last run
+	Outside    int      // databases that somebody made by hand, which its file is without
 }
 
 type CopyState struct {
-	Failed   string
-	BackupAt *time.Time // the newest backup that should have a copy
-	GoodAt   *time.Time // the last copy that arrived
+	Place  bool // there is one where copies go
+	Failed string
+	Late   bool       // the newest backup outside of this server is too old
+	GoodAt *time.Time // the last copy that arrived
+}
+
+// DomainState is what the last look at the domain found.
+type DomainState struct {
+	Open              bool      // the console answers without the sign-in of Cloudflare
+	TokenRefused      bool      // so the next renewal fails
+	CertificateUntil  time.Time // of the one that the databases show, or zero
+	CertificateEnding bool      // it should have been renewed long ago
 }
 
 type UpdateState struct {
@@ -152,9 +162,9 @@ var questions = []question{
 	fact("redis_state", 0, func(f *Facts) func(context.Context) (RedisState, error) { return f.RedisState }, judgeRedis, RedisFull, RedisSave),
 	fact("disks", 0, func(f *Facts) func(context.Context) ([]Disk, error) { return f.Disks }, judgeDisks, DiskDatabases, DiskBackups, DiskSystem),
 	fact("memory", 0, func(f *Facts) func(context.Context) ([]Sample, error) { return f.Memory }, judgeMemory, Memory),
-	fact("backup", 0, func(f *Facts) func(context.Context) (BackupState, error) { return f.Backup }, judgeBackup, Backup),
+	fact("backup", 0, func(f *Facts) func(context.Context) (BackupState, error) { return f.Backup }, judgeBackup, Backup, BackupOutside),
 	fact("copy", 0, func(f *Facts) func(context.Context) (CopyState, error) { return f.Copy }, judgeCopy, Copy),
-	fact("certificate", askCertificate, func(f *Facts) func(context.Context) (time.Time, error) { return f.Certificate }, judgeCertificate, CertificateEnds),
+	fact("domain", 0, func(f *Facts) func(context.Context) (DomainState, error) { return f.Domain }, judgeDomain, ConsoleOpen, CertificateEnds, DomainToken),
 	fact("updates", 0, func(f *Facts) func(context.Context) (UpdateState, error) { return f.Updates }, judgeUpdates, RestartNeeded, UpdatesWait),
 	{name: "sign_ins", ask: askSignIns},
 }
@@ -299,39 +309,56 @@ func judgeBackup(b BackupState, _ time.Time) []answer {
 		a.params.Reason, a.params.At = BackupLate, b.NewestAt
 	case b.Running:
 		return nil // it says more when it has ended
-	case b.Incomplete > 0:
-		a.params.Reason, a.params.Count = BackupIncomplete, b.Incomplete
+	case b.Incomplete > 0 || len(b.Without) > 0:
+		a.params.Reason, a.params.Count, a.params.Holds = BackupIncomplete, b.Incomplete, b.Without
 	case b.Failed != "":
 		a.params.Reason = BackupFailed
+	case b.Untested: // on a small server that never changes, and the backup is there
+		a.level, a.params.Reason = Note, BackupUntested
 	default:
 		a = answer{id: Backup, is: good}
 	}
-	return []answer{a}
+	outside := answer{id: BackupOutside, is: good}
+	if b.Outside > 0 {
+		outside.is, outside.level, outside.params = bad, Note, Params{Count: b.Outside}
+	}
+	return []answer{a, outside}
 }
 
-// judgeCopy leaves a copy a day to arrive. Whether there are copies at all is a choice of
-// the owner, and no copies set up means ErrNotSetUp.
-func judgeCopy(c CopyState, now time.Time) []answer {
+// judgeCopy does not call it a fault that no copy is made: that is a choice of the owner,
+// who hears of it once.
+func judgeCopy(c CopyState, _ time.Time) []answer {
 	a := answer{id: Copy, is: good}
 	switch {
 	case c.Failed != "":
 		a.is, a.level, a.params = bad, Look, Params{Reason: CopyFailed, At: c.GoodAt}
-	case c.BackupAt != nil && now.Sub(*c.BackupAt) > copyTime && (c.GoodAt == nil || c.GoodAt.Before(*c.BackupAt)):
+	case c.Late && c.Place:
 		a.is, a.level, a.params = bad, Look, Params{Reason: CopyLate, At: c.GoodAt}
+	case c.Late:
+		a.is, a.level, a.params = bad, Note, Params{Reason: CopyNone}
 	}
 	return []answer{a}
 }
 
-func judgeCertificate(until, now time.Time) []answer {
-	left := until.Sub(now)
-	a := answer{id: CertificateEnds, is: good}
-	if left <= certificateDays*day {
-		a.is, a.level, a.params = bad, Look, Params{Count: max(0, int(left/day)), At: &until}
+func judgeDomain(d DomainState, now time.Time) []answer {
+	open, ends, token := answer{id: ConsoleOpen, is: good}, answer{id: CertificateEnds, is: good}, answer{id: DomainToken, is: good}
+	if d.Open {
+		open.is, open.level = bad, Serious
+	}
+	if d.TokenRefused {
+		token.is, token.level = bad, Look
+	}
+	switch until := d.CertificateUntil; {
+	case until.IsZero():
+		ends.is = absent
+	case d.CertificateEnding:
+		left := until.Sub(now)
+		ends.is, ends.level, ends.params = bad, Look, Params{Count: max(0, int(left/day)), At: &until}
 		if left <= certificateSoon*day {
-			a.level = Serious
+			ends.level = Serious
 		}
 	}
-	return []answer{a}
+	return []answer{open, ends, token}
 }
 
 func judgeUpdates(u UpdateState, now time.Time) []answer {

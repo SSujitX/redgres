@@ -112,16 +112,11 @@ func (s *Server) newAlerts() *alerts {
 		Memory:       s.watchMemory,
 		Backup:       s.watchBackup,
 		Copy:         s.watchCopy,
+		Domain:       s.watchDomain,
 		Updates:      s.watchUpdates,
 		SignIns:      s.watchSignIns,
 	}
 	return a
-}
-
-// SetCertificateEnd wires when the certificate runs out that clients of the databases
-// see. Call it before anything is served. watch.ErrNotSetUp says that there is none.
-func (s *Server) SetCertificateEnd(ends func(context.Context) (time.Time, error)) {
-	s.alerts.watcher.Facts.Certificate = ends
 }
 
 func (s *Server) noteAlertsFailure(what string, err error) {
@@ -322,7 +317,7 @@ func (s *Server) watchMemory(context.Context) ([]watch.Sample, error) {
 	return samples, nil
 }
 
-// watchBackup judges the backups as the line on Overview and the page of the backups do.
+// watchBackup judges the backups as the page of the backups does.
 func (s *Server) watchBackup(ctx context.Context) (watch.BackupState, error) {
 	if s.cfg.BackupCatalogDir == "" {
 		return watch.BackupState{}, watch.ErrNotSetUp
@@ -332,9 +327,23 @@ func (s *Server) watchBackup(ctx context.Context) (watch.BackupState, error) {
 	if err != nil {
 		return watch.BackupState{}, err
 	}
-	state := watch.BackupState{Overdue: s.newestIsLate(ctx, now)}
+	run, _, err := readCareFile[backupwork.BackupRun](s.backups.host.backupRun, maxRunFile)
+	list := s.storedBackups(run, err == nil && run != nil && run.EndedAt == nil, now)
+	state := watch.BackupState{Overdue: s.backupOverdue(ctx, newestOwn(list, now), now), Outside: len(outsideOf(list))}
 	if last := status.LastBackup; last != nil {
 		state.NewestAt, state.Incomplete = &last.CompletedAt, len(last.FailedDatabases)
+		lacks := func(part string) bool {
+			return slices.ContainsFunc(last.Without, func(gap backup.Gap) bool { return gap.Part == part }) ||
+				slices.ContainsFunc(last.Untested, func(gap backup.Gap) bool { return gap.Part == part && gap.Reason == backup.ReasonRestoreFailed })
+		}
+		for _, part := range []string{backup.PartRedis, backup.PartRecords} {
+			if lacks(part) {
+				state.Without = append(state.Without, part)
+			}
+		}
+		state.Untested = slices.ContainsFunc(last.Untested, func(gap backup.Gap) bool {
+			return gap.Reason == backup.UntestedNoRoom || gap.Reason == backup.UntestedNoMemory
+		})
 	}
 	if run := status.LastRun; run != nil {
 		state.Running = run.Outcome == backup.OutcomeRunning
@@ -347,29 +356,40 @@ func (s *Server) watchBackup(ctx context.Context) (watch.BackupState, error) {
 	return state, nil
 }
 
-// newestIsLate reports whether there should be a newer backup by now.
-func (s *Server) newestIsLate(ctx context.Context, now time.Time) bool {
-	run, _, err := readCareFile[backupwork.BackupRun](s.backups.host.backupRun, maxRunFile)
-	testing := err == nil && run != nil && run.EndedAt == nil
-	return s.backupOverdue(ctx, newestOwn(s.storedBackups(run, testing, now), now), now)
-}
-
-func (s *Server) watchCopy(context.Context) (watch.CopyState, error) {
-	if s.cfg.BackupCatalogDir == "" || s.cfg.BackupOffHostCommand == "" {
+func (s *Server) watchCopy(ctx context.Context) (watch.CopyState, error) {
+	if s.cfg.BackupCatalogDir == "" {
 		return watch.CopyState{}, watch.ErrNotSetUp
 	}
-	status, err := backup.LoadStatus(s.cfg.BackupCatalogDir, time.Now())
+	now := time.Now()
+	status, err := backup.LoadStatus(s.cfg.BackupCatalogDir, now)
 	if err != nil {
 		return watch.CopyState{}, err
 	}
-	state := watch.CopyState{Failed: status.OffHost.Failed, GoodAt: status.OffHost.LastGoodAt}
-	if run := status.LastRun; state.Failed == "" && run != nil && run.FailureCode != nil && *run.FailureCode == backup.FailureOffHost {
-		state.Failed = backup.FailureOffHost
-	}
-	if last := status.LastBackup; last != nil {
-		state.BackupAt = &last.CompletedAt
+	off := s.offHost(status, s.copiesRecord())
+	state := watch.CopyState{Place: off.Configured, Late: s.copyLate(ctx, status, off, now), GoodAt: off.LastGoodAt}
+	if off.Configured {
+		state.Failed = off.Failed
+		if run := status.LastRun; state.Failed == "" && run != nil && run.FailureCode != nil && *run.FailureCode == backup.FailureOffHost {
+			state.Failed = backup.FailureOffHost
+		}
 	}
 	return state, nil
+}
+
+// watchDomain tells what the last look at the domain found. It asks nobody.
+func (s *Server) watchDomain(ctx context.Context) (watch.DomainState, error) {
+	switch _, err := (domainStore{s.db}).Get(ctx); {
+	case errors.Is(err, errNoDeployment):
+		return watch.DomainState{}, watch.ErrNotSetUp
+	case err != nil:
+		return watch.DomainState{}, err
+	}
+	trouble, looked := s.domainTrouble()
+	if !looked {
+		return watch.DomainState{}, errors.New("nobody has looked at the domain yet")
+	}
+	return watch.DomainState{Open: !trouble.OpenSince.IsZero(), TokenRefused: !trouble.TokenRefusedSince.IsZero(),
+		CertificateUntil: trouble.CertificateUntil, CertificateEnding: trouble.CertificateEnding}, nil
 }
 
 func (s *Server) watchUpdates(context.Context) (watch.UpdateState, error) {

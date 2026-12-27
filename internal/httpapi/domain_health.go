@@ -25,7 +25,7 @@ const (
 	domainLookLimit = 20 * time.Second // for everything together; the parts run side by side
 	domainLookFirst = 2 * time.Minute  // after the start, when the tunnel is up
 	domainLookEvery = 24 * time.Hour
-	domainLookAgain = time.Hour // when somebody did not answer
+	domainLookAgain = time.Hour // when somebody did not answer, or something is wrong
 )
 
 // How the certificate stands that a database shows for the domain.
@@ -94,8 +94,8 @@ func (l domainLook) complete() bool {
 		(l.Certificate == nil || l.Certificate.State != certificateNoAnswer)
 }
 
-// DomainTrouble is what is wrong with the domain, for whoever tells the owner.
-type DomainTrouble struct {
+// domainTrouble is what is wrong with the domain, for the alerts.
+type domainTrouble struct {
 	// OpenSince is set while everybody can reach the sign-in page of the console.
 	OpenSince time.Time
 	// TokenRefusedSince is set while Cloudflare does not take the token, so the next
@@ -115,7 +115,7 @@ type domainWatch struct {
 	round   int           // counts what makes a look outdated
 	last    domainLook
 	good    bool // last is one
-	trouble DomainTrouble
+	trouble domainTrouble
 }
 
 // forget makes the next visitor of the page wait for a new look.
@@ -126,15 +126,20 @@ func (d *domainWatch) forget() {
 	d.good = false
 }
 
-// DomainTrouble answers from the last look and asks nobody.
-func (s *Server) DomainTrouble() DomainTrouble {
+func (t domainTrouble) any() bool {
+	return !t.OpenSince.IsZero() || !t.TokenRefusedSince.IsZero() || t.CertificateEnding
+}
+
+// domainTrouble answers from the last look and asks nobody. looked is false when there was
+// none since the start.
+func (s *Server) domainTrouble() (trouble domainTrouble, looked bool) {
 	s.domainWatch.mu.Lock()
 	defer s.domainWatch.mu.Unlock()
-	return s.domainWatch.trouble
+	return s.domainWatch.trouble, !s.domainWatch.last.CheckedAt.IsZero()
 }
 
 // WatchDomain looks at the domain once a day until ctx ends, and again after an hour
-// when somebody did not answer.
+// when somebody did not answer or something is wrong.
 func (s *Server) WatchDomain(ctx context.Context) {
 	wait := domainLookFirst
 	for {
@@ -147,7 +152,8 @@ func (s *Server) WatchDomain(ctx context.Context) {
 		}
 		wait = domainLookEvery
 		look, err := s.lookAtDomain(ctx)
-		if err != nil && !errors.Is(err, errNoDeployment) || err == nil && !look.complete() {
+		trouble, _ := s.domainTrouble()
+		if err != nil && !errors.Is(err, errNoDeployment) || err == nil && (!look.complete() || trouble.any()) {
 			wait = domainLookAgain
 		}
 	}
@@ -234,7 +240,7 @@ func (s *Server) examineDomain(ctx context.Context, dep deployment) domainLook {
 func (s *Server) noteDomainTrouble(look domainLook) {
 	d := &s.domainWatch
 	before := d.trouble
-	now := DomainTrouble{OpenSince: before.OpenSince, TokenRefusedSince: before.TokenRefusedSince}
+	now := domainTrouble{OpenSince: before.OpenSince, TokenRefusedSince: before.TokenRefusedSince}
 	// Somebody who did not answer changes nothing about what was found before.
 	if look.Door == nil || look.Door.State == doorClosed || look.Door.State == doorUnknown {
 		now.OpenSince = time.Time{}

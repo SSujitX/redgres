@@ -34,12 +34,15 @@ const (
 	Backup           ID = "backup"
 	Copy             ID = "copy"
 	CertificateEnds  ID = "certificate"
+	DomainToken      ID = "domain_token"
+	ConsoleOpen      ID = "console_open"
 	RestartNeeded    ID = "restart"
 	UpdatesWait      ID = "updates"
 	PgAdminDown      ID = "pgadmin_down"
 	RedisInsightDown ID = "redis_insight_down"
 	MessagesFail     ID = "messages"
 	SignInsRefused   ID = "sign_ins_refused"
+	BackupOutside    ID = "backup_outside"
 	NewAddress       ID = "new_address"
 )
 
@@ -50,8 +53,8 @@ const (
 	// service outside hears of it too.
 	Serious Level = "serious"
 	Look    Level = "look"
-	// Note is something that happened. It is told once and is no fault, so the mark at
-	// the top of the console does not count it.
+	// Note is something that happened, or that the owner may have chosen. It is told once
+	// and is no fault, so the mark at the top of the console does not count it.
 	Note Level = "note"
 )
 
@@ -59,7 +62,7 @@ const (
 type Params struct {
 	Percent  int        `json:"percent,omitempty"` // free on a disk, or used of the rest
 	Bytes    int64      `json:"bytes,omitempty"`   // free on a disk
-	Holds    []string   `json:"holds,omitempty"`   // what is on the disk: databases, backups, system
+	Holds    []string   `json:"holds,omitempty"`   // what is on the disk: databases, backups, system; or what a backup lacks: redis, records
 	Used     int        `json:"used,omitempty"`
 	Most     int        `json:"most,omitempty"`
 	Count    int        `json:"count,omitempty"`
@@ -107,6 +110,7 @@ var rules = []rule{
 	{id: PostgresDown, looks: threeLooks, calm: settled},
 	{id: PgBouncerDown, looks: threeLooks, calm: settled},
 	{id: RedisDown, looks: threeLooks, calm: settled},
+	{id: ConsoleOpen},
 	{id: DiskDatabases, looks: threeLooks, calm: settled},
 	{id: DiskBackups, looks: threeLooks, calm: settled},
 	{id: DiskSystem, looks: threeLooks, calm: settled},
@@ -117,12 +121,14 @@ var rules = []rule{
 	{id: Backup},
 	{id: Copy},
 	{id: CertificateEnds},
+	{id: DomainToken},
 	{id: RestartNeeded, patience: 3 * day},
 	{id: UpdatesWait, patience: 14 * day},
 	{id: PgAdminDown, looks: threeLooks, calm: settled},
 	{id: RedisInsightDown, looks: threeLooks, calm: settled},
 	{id: MessagesFail},
 	{id: SignInsRefused, calm: day, stays: true},
+	{id: BackupOutside},
 	{id: NewAddress},
 }
 

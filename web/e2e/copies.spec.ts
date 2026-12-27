@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { Copies, SentCopy } from "../src/api/copies";
 import { backups, backupsNow, copiesToServer, copiesToStorage, hostKey, longName, mockBackups, noCopies, publicKey, sentLastNight } from "./backups-data";
+import { statusWith } from "./alerts-data";
 import { expect, openSetupAddress, test } from "./e2e-fixtures";
 
 const sizes = [

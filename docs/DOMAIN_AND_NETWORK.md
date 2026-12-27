@@ -95,7 +95,7 @@ Redgres closes the setup address on no test of its own ([ADR-013](decisions/ADR-
 
 ### Once the domain is connected
 
-The page asks what is true now, when it opens, and the server asks for itself once a day ([API.md](API.md#domain-health)):
+The page asks what is true now, when it opens, and the server asks for itself once a day, and every hour while something is wrong ([API.md](API.md#domain-health)):
 
 - **The certificate.** The server connects to PostgreSQL and PgBouncer as a program does and reads the certificate they show. The page warns when 21 of 90 days are left, when it has run out, when it is not the one on the disk, and when the last renewal failed, with the reason and **Get it again**.
 - **The token.** Cloudflare is asked whether it still takes the token and the token still has its rights. Before **Replace the token** stores another one, Cloudflare is asked the same about it; then the root job tries a renewal with it at the test server of Let's Encrypt.

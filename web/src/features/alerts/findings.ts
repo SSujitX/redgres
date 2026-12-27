@@ -22,14 +22,27 @@ function disk({ percent = 0, bytes = 0, holds = [] }: Params): string {
   return `${percent < 1 ? "Less than 1%" : `Only ${percent}%`} of ${which} is free, ${formatSize(bytes)}. ${what}`;
 }
 
-function backup({ reason, at, count = 0 }: Params, now: number): string {
+const lackOf: Record<string, string> = { redis: "Redis", records: "the records of Redgres" };
+
+function lacking({ count = 0, holds = [] }: Params): string {
+  const lacks = [...(count > 0 ? [countOf(count, "database")] : []), ...holds.map((one) => lackOf[one])];
+  return lacks.length < 2 ? lacks.join("") : `${lacks.slice(0, -1).join(", ")} and ${lacks.at(-1)}`;
+}
+
+function backup(params: Params, now: number): string {
+  const { reason, at } = params;
   if (reason === "none") {
     return "There is no backup yet.";
   }
   if (reason === "late" && at) {
     return `There has been no backup for ${duration(now - Date.parse(at))}.`;
   }
-  return reason === "incomplete" ? `The last backup has no good copy of ${countOf(count, "database")}.` : "The last backup did not work.";
+  if (reason === "incomplete") {
+    return `The last backup has no good copy of ${lacking(params)}.`;
+  }
+  return reason === "untested"
+    ? "The last backup was not tested, because the server had too little room or memory for the test."
+    : "The last backup did not work.";
 }
 
 function certificate({ at, count = 0 }: Params, now: number): string {
@@ -51,6 +64,11 @@ function newAddress({ address = "", count = 1 }: Params): string {
   return `Somebody signed in to the console from ${displayText(address)}${others}, which ${count > 1 ? "were" : "was"} not seen in the last 90 days.`;
 }
 
+const copies: Record<string, string> = {
+  failed: "The last copy of the backups to a place outside of this server did not work.",
+  none: "No copy of a backup has left this server for a week or more. If the server is lost, so are they all.",
+};
+
 /**
  * The sentences of `internal/watch/words.go`, which the messages use. `internal/watch/testdata/sentences.json` holds
  * both to each other.
@@ -70,11 +88,11 @@ const sentences: Record<string, string | ((params: Params, now: number) => strin
   memory:
     "The memory has been almost full for ten minutes. When it is used up, Linux ends a program, and often that is PostgreSQL.",
   backup,
-  copy: ({ reason }) =>
-    reason === "failed"
-      ? "The last copy of the backups to a place outside of this server did not work."
-      : "The newest backups have no copy outside of this server.",
+  copy: ({ reason = "" }) => copies[reason] ?? "The newest backups have no copy outside of this server.",
   certificate,
+  domain_token: "Cloudflare does not take the token any more, so the certificate of the databases will not be renewed.",
+  console_open:
+    "Everybody can reach the sign-in page of the console. The sign-in of Cloudflare is not in front of it any more.",
   restart: "Updates are installed that work only after a restart of the server.",
   updates,
   pgadmin_down: "pgAdmin does not answer. The databases are not affected.",
@@ -84,6 +102,8 @@ const sentences: Record<string, string | ((params: Params, now: number) => strin
       ? "The watch service does not get the sign of life."
       : "Messages about this server do not arrive everywhere.",
   sign_ins_refused: ({ count = 0 }) => `${count} sign-ins to the console were refused within one hour.`,
+  backup_outside: ({ count = 0 }) =>
+    `${countOf(count, "database")} that somebody made by hand ${count === 1 ? "is" : "are"} not in the file for a new server.`,
   new_address: newAddress,
 };
 
@@ -98,6 +118,9 @@ export type Place = { label: string; to: { page: SectionId } | PagePart };
 const restart: Place = { label: "Updates and clean-up", to: { page: "updates", part: "restart" } };
 const clean: Place = { label: "Updates and clean-up", to: { page: "updates", part: "clean" } };
 
+const backups: Place = { label: "Backup and restore", to: { page: "backups" } };
+const domain: Place = { label: "Domain & Network", to: { page: "domain" } };
+
 const places: Record<string, Place> = {
   records_down: { label: "Logs", to: { page: "logs" } },
   postgres_down: restart,
@@ -108,11 +131,14 @@ const places: Record<string, Place> = {
   disk_system: clean,
   redis_save: { label: "Logs", to: { page: "logs" } },
   redis_full: { label: "Keys", to: { page: "redis-keys" } },
-  connections: { label: "Security overview", to: { page: "postgres-security" } },
+  connections: { label: "Activity", to: { page: "postgres-activity" } },
   memory: { label: "Live stats", to: { page: "stats" } },
-  backup: { label: "Backup and restore", to: { page: "backups" } },
-  copy: { label: "Backup and restore", to: { page: "backups" } },
-  certificate: { label: "Domain & Network", to: { page: "domain" } },
+  backup: backups,
+  backup_outside: backups,
+  copy: backups,
+  certificate: domain,
+  domain_token: domain,
+  console_open: domain,
   restart,
   updates: { label: "Updates and clean-up", to: { page: "updates" } },
   pgadmin_down: restart,

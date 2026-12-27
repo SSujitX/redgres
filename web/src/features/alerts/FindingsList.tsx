@@ -12,12 +12,16 @@ type FindingsListProps = {
 };
 
 /** Without a time of day, which would be one of the server and not of the reader. */
-function sinceText({ level, since, params }: Finding, now: number): string {
-  const ago = now - Date.parse(level === "note" ? (params.at ?? since) : since);
+function sinceText({ id, level, since, params }: Finding, now: number): string {
+  const happened = id === "new_address";
+  if (level === "note" && !happened) {
+    return ""; // it says itself what is good to know, and since when is none of it
+  }
+  const ago = now - Date.parse(happened ? (params.at ?? since) : since);
   if (ago < 60_000) {
     return "Just now.";
   }
-  return level === "note" ? `${duration(ago)} ago.` : `For ${duration(ago)}.`;
+  return happened ? `${duration(ago)} ago.` : `For ${duration(ago)}.`;
 }
 
 /** What needs the owner, first on Overview, each with the page that helps. Without any there is nothing here. */
@@ -43,14 +47,20 @@ export default function FindingsList({ findings, onNavigate, onOpenSettings, onO
       <ul>
         {findings.map((finding) => {
           const place = placeOf(finding.id);
+          const since = sinceText(finding, now);
           return (
             <li key={finding.id} className={`finding-${finding.level}`}>
               <span className="finding-mark" aria-hidden="true" />
               <p>
-                {sentenceOf(finding, now)}{" "}
-                <span className="finding-since" title={`${formatMinute(finding.since)} UTC`}>
-                  {sinceText(finding, now)}
-                </span>
+                {sentenceOf(finding, now)}
+                {since ? (
+                  <>
+                    {" "}
+                    <span className="finding-since" title={`${formatMinute(finding.since)} UTC`}>
+                      {since}
+                    </span>
+                  </>
+                ) : null}
               </p>
               {place ? (
                 <button type="button" className="link-button" onClick={() => open(place)}>
