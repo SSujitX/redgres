@@ -16,6 +16,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/SSujitX/redgres/internal/backup"
 	"github.com/SSujitX/redgres/internal/backupwork"
 	"github.com/SSujitX/redgres/internal/postgresadmin"
 	"github.com/SSujitX/redgres/internal/securefile"
@@ -146,11 +147,20 @@ func (a *jobAsked) restoreRequest() backupwork.Request {
 	return request
 }
 
-// handleBackupRun needs no password: a backup only adds something.
+// handleBackupRun needs no password as long as the backup only adds something. When others
+// have to make room, the owner names those that he was shown.
 func (s *Server) handleBackupRun(w http.ResponseWriter, r *http.Request) {
-	var body struct{}
+	var body struct {
+		Remove        []string `json:"remove"`
+		OwnerPassword string   `json:"owner_password"`
+	}
 	if err := decodeJSON(r, &body); err != nil {
 		s.writeDecodeError(w, r, err)
+		return
+	}
+	request := backupwork.BackupRequest{ID: newBackupID(), At: time.Now().UTC(), Remove: body.Remove}
+	if request.Validate() != nil {
+		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, "Say which backups may go", map[string]string{"remove": "invalid"})
 		return
 	}
 	if !s.backupsReady(w, r, true) {
@@ -173,8 +183,32 @@ func (s *Server) handleBackupRun(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	request := backupwork.BackupRequest{ID: newBackupID(), At: now}
-	s.askJob(w, r, backupJob, request.ID, request.At, request, auditBackupRun, "server", map[string]any{})
+	meta := map[string]any{}
+	if len(request.Remove) > 0 {
+		if !s.mayGo(request.Remove, run, now) {
+			s.writeErrorFields(w, r, http.StatusConflict, CodeConflict, backupChanged, map[string]string{"reason": "changed"})
+			return
+		}
+		meta["remove"] = len(request.Remove)
+		if !s.reauthenticate(w, r, body.OwnerPassword, auditBackupRun, "server", meta) {
+			return
+		}
+	}
+	request.At = time.Now().UTC() // the password took a moment
+	s.askJob(w, r, backupJob, request.ID, request.At, request, auditBackupRun, "server", meta)
+}
+
+// mayGo reports whether the page would name all of these now.
+func (s *Server) mayGo(ids []string, run jobView, now time.Time) bool {
+	free, current := s.backups.host.free(s.cfg.BackupCatalogDir), ""
+	if free == nil {
+		return false
+	}
+	if manifest, err := backup.LoadCurrent(s.cfg.BackupCatalogDir); err == nil {
+		current = manifest.BackupSetID
+	}
+	goes := s.goesForRoom(s.storedBackups(run.backup, false, now), run.backup, *free, current, now)
+	return !slices.ContainsFunc(ids, func(id string) bool { return !slices.Contains(goes, id) })
 }
 
 // handleBackupStop tells the job which run the owner wants to end. The job looks at

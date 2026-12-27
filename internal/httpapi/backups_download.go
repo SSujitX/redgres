@@ -168,7 +168,7 @@ func (b *storedBackup) fileContents(inventory backupwork.File, vaultKey *backupw
 	if vaultKey != nil {
 		contents.Files = append(contents.Files, *vaultKey)
 	}
-	readme := []byte(backupfile.Readme(contents, b.server))
+	readme := []byte(backupfile.Readme(contents, b.server, b.without, b.untested))
 	contents.Files = append(contents.Files, describedFile(backupwork.ReadmeName, readme))
 	return contents, readme
 }

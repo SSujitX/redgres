@@ -25,9 +25,13 @@ const (
 // scheduleBody is when this server backs itself up (ADR-027). The time is one of the
 // server, so the page has to know how far its clock is from that of the browser.
 type scheduleBody struct {
-	Enabled       bool       `json:"enabled"`
-	Days          []string   `json:"days"`
-	Time          string     `json:"time"`
+	Enabled bool     `json:"enabled"`
+	Days    []string `json:"days"`
+	Time    string   `json:"time"`
+	// Every is how many hours lie between two backups on a chosen day, or 0 for one a day.
+	// Times are all of that day.
+	Every         int        `json:"every"`
+	Times         []string   `json:"times"`
 	Zone          string     `json:"zone"`
 	OffsetMinutes int        `json:"offset_minutes"`
 	NextAt        *time.Time `json:"next_at"`
@@ -58,7 +62,7 @@ func (s *Server) scheduleOf(schedule backupwork.Schedule, now time.Time) *schedu
 	}
 	now = now.In(hoststats.Location())
 	_, seconds := now.Zone()
-	body := &scheduleBody{Enabled: schedule.Enabled, Days: schedule.Days, Time: schedule.Time, Zone: hoststats.Zone(), OffsetMinutes: seconds / 60, Stopped: s.backupsStopped()}
+	body := &scheduleBody{Enabled: schedule.Enabled, Days: schedule.Days, Time: schedule.Time, Every: schedule.Every, Times: schedule.Clocks(), Zone: hoststats.Zone(), OffsetMinutes: seconds / 60, Stopped: s.backupsStopped()}
 	if next := schedule.Next(now); !next.IsZero() && !body.Stopped {
 		next = next.UTC()
 		body.NextAt = &next
@@ -101,6 +105,7 @@ func (s *Server) handleBackupSchedule(w http.ResponseWriter, r *http.Request) {
 		Enabled       bool     `json:"enabled"`
 		Days          []string `json:"days"`
 		Time          string   `json:"time"`
+		Every         int      `json:"every"`
 		KeepDays      int      `json:"keep_days"`
 		OwnerPassword string   `json:"owner_password"`
 	}
@@ -109,7 +114,7 @@ func (s *Server) handleBackupSchedule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := time.Now()
-	chosen := backupwork.Schedule{Enabled: body.Enabled, Days: backupwork.InOrder(body.Days), Time: body.Time, KeepDays: body.KeepDays, Since: now.UTC()}
+	chosen := backupwork.Schedule{Enabled: body.Enabled, Days: backupwork.InOrder(body.Days), Time: body.Time, Every: body.Every, KeepDays: body.KeepDays, Since: now.UTC()}
 	field := chosen.Invalid()
 	if field == "" && chosen.KeepDays == 0 {
 		field = "keep_days"

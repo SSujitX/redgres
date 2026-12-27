@@ -151,7 +151,8 @@ type testSet struct {
 	failed    []string          // these did not pass their test, and the others did
 	broken    bool              // the test itself did not work
 	untested  bool
-	old       bool // from before 1.4.0
+	old       bool     // from before 1.4.0
+	without   []string // parts that were not saved
 	change    func(*backupwork.Inventory)
 }
 
@@ -194,9 +195,16 @@ func (f *backupsFixture) add(set testSet) string {
 		inventory.Databases = append(inventory.Databases, testDatabase(name, file))
 	}
 	artifact(backup.ArtifactKindPostgresGlobals, "globals", "postgres-globals.sql", "passwords of the administrator")
-	artifact(backup.ArtifactKindRedisRDB, "rdb", redisDataFile, "all keys")
-	artifact(backup.ArtifactKindRedisACL, "acl", redisUsersFile, "all users")
-	artifact(backup.ArtifactKindRedgresSQLite, "state", recordsFile, "the records")
+	if !slices.Contains(set.without, backup.PartRedis) {
+		artifact(backup.ArtifactKindRedisRDB, "rdb", redisDataFile, "all keys")
+		artifact(backup.ArtifactKindRedisACL, "acl", redisUsersFile, "all users")
+	}
+	if !slices.Contains(set.without, backup.PartRecords) {
+		artifact(backup.ArtifactKindRedgresSQLite, "state", recordsFile, "the records")
+	}
+	for _, part := range set.without {
+		inventory.Without = append(inventory.Without, backup.Gap{Part: part, Reason: backup.FailureRedisUnavailable})
+	}
 	if set.change != nil {
 		set.change(inventory)
 	}

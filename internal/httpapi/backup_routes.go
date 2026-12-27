@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/SSujitX/redgres/internal/backup"
@@ -13,11 +14,21 @@ const backupStatusUnavailable = "Backup status is unavailable"
 type backupBody struct {
 	Configured      bool                  `json:"configured"`
 	LastRun         *backupRunBody        `json:"last_run"`
-	LastBackup      *backup.BackupStatus  `json:"last_backup"`
+	LastBackup      *lastBackupBody       `json:"last_backup"`
 	LastRestoreTest *backup.RestoreStatus `json:"last_restore_test"`
 	OffHost         backupOffHostBody     `json:"off_host"`
 	Overdue         bool                  `json:"overdue"`
-	RequestID       string                `json:"request_id"`
+	// Outside are the databases that nobody made with Redgres. The last backup has them for
+	// root only, so its file for a new server is without them.
+	Outside   []string `json:"outside"`
+	RequestID string   `json:"request_id"`
+}
+
+// lastBackupBody always has both lists, which the file has only when they are not empty.
+type lastBackupBody struct {
+	*backup.BackupStatus
+	Without  []backup.Gap `json:"without"`
+	Untested []backup.Gap `json:"untested"`
 }
 
 type backupRunBody struct {
@@ -32,7 +43,7 @@ type backupOffHostBody struct {
 }
 
 func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
-	body := backupBody{RequestID: requestID(r)}
+	body := backupBody{Outside: []string{}, RequestID: requestID(r)}
 	if s.cfg.BackupCatalogDir != "" {
 		now := time.Now()
 		status, err := backup.LoadStatus(s.cfg.BackupCatalogDir, now)
@@ -44,10 +55,21 @@ func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
 		if run := status.LastRun; run != nil {
 			body.LastRun = &backupRunBody{FinishedAt: run.FinishedAt, Outcome: run.Outcome, FailureCode: run.FailureCode}
 		}
-		body.LastBackup, body.LastRestoreTest = status.LastBackup, status.LastRestoreTest
+		if last := status.LastBackup; last != nil {
+			body.LastBackup = &lastBackupBody{last, orEmpty(last.Without), orEmpty(last.Untested)}
+		}
+		body.LastRestoreTest = status.LastRestoreTest
 		run, _, err := readCareFile[backupwork.BackupRun](s.backups.host.backupRun, maxRunFile)
 		testing := err == nil && run != nil && run.EndedAt == nil
-		body.Overdue = s.backupOverdue(r.Context(), newestOwn(s.storedBackups(run, testing, now), now), now)
+		list := s.storedBackups(run, testing, now)
+		body.Overdue = s.backupOverdue(r.Context(), newestOwn(list, now), now)
+		if i := slices.IndexFunc(list, func(one *storedBackup) bool { return !one.fromFile() && one.test != testRunning }); i >= 0 {
+			for _, one := range list[i].outside {
+				if one.Kind == "database" {
+					body.Outside = append(body.Outside, one.Name)
+				}
+			}
+		}
 		body.OffHost = backupOffHostBody{Configured: s.cfg.BackupOffHostCommand != "", OffHostStatus: status.OffHost}
 	}
 	s.writeJSON(w, r, http.StatusOK, body)
