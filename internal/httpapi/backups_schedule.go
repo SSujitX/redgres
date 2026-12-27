@@ -82,16 +82,21 @@ func (s *Server) backupOverdue(ctx context.Context, newest, now time.Time) bool 
 		return false
 	}
 	if newest.IsZero() {
-		var installed string
-		err := s.db.QueryRowContext(ctx, `SELECT min(applied_at) FROM schema_migrations`).Scan(&installed)
-		if err == nil {
-			newest, err = time.Parse(time.RFC3339Nano, installed)
-		}
-		if err != nil {
+		var err error
+		if newest, err = s.installedAt(ctx); err != nil {
 			return false // nobody can tell
 		}
 	}
 	return schedule.Overdue(now.In(hoststats.Location()), newest)
+}
+
+// installedAt is when Redgres came onto this server.
+func (s *Server) installedAt(ctx context.Context) (time.Time, error) {
+	var installed string
+	if err := s.db.QueryRowContext(ctx, `SELECT min(applied_at) FROM schema_migrations`).Scan(&installed); err != nil {
+		return time.Time{}, err
+	}
+	return time.Parse(time.RFC3339Nano, installed)
 }
 
 // handleBackupSchedule asks for the owner password for every change: off, fewer days and

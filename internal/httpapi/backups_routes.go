@@ -49,6 +49,7 @@ type backupsBody struct {
 	Room         *backupRoom     `json:"room"`
 	Postgres     *backupPostgres `json:"postgres"`
 	Downloaded   *downloadedItem `json:"downloaded"`
+	Copies       *copiesBody     `json:"copies"`
 	RequestID    string          `json:"request_id"`
 }
 
@@ -274,7 +275,7 @@ func (s *Server) handleBackups(w http.ResponseWriter, r *http.Request) {
 	if last := run.backup; last != nil {
 		body.UsualSeconds, body.WaitSeconds = max(0, last.Seconds), pauseSeconds(last, now)
 	}
-	body.File = s.incomingView()
+	body.File, body.Copies = s.incomingView(), s.copiesView()
 
 	list := s.storedBackups(run.backup, run.last.busy(), now)
 	body.Overdue = s.backupOverdue(r.Context(), newestOwn(list, now), now)

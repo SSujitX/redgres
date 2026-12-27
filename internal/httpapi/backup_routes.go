@@ -17,7 +17,9 @@ type backupBody struct {
 	LastRestoreTest *backup.RestoreStatus `json:"last_restore_test"`
 	OffHost         backupOffHostBody     `json:"off_host"`
 	Overdue         bool                  `json:"overdue"`
-	RequestID       string                `json:"request_id"`
+	// CopyLate says that no copy of the backups outside of this server is young enough.
+	CopyLate  bool   `json:"copy_late"`
+	RequestID string `json:"request_id"`
 }
 
 type backupRunBody struct {
@@ -48,7 +50,8 @@ func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
 		run, _, err := readCareFile[backupwork.BackupRun](s.backups.host.backupRun, maxRunFile)
 		testing := err == nil && run != nil && run.EndedAt == nil
 		body.Overdue = s.backupOverdue(r.Context(), newestOwn(s.storedBackups(run, testing, now), now), now)
-		body.OffHost = backupOffHostBody{Configured: s.cfg.BackupOffHostCommand != "", OffHostStatus: status.OffHost}
+		body.OffHost = s.offHost(status, s.copiesRecord())
+		body.CopyLate = s.copyLate(r.Context(), status, body.OffHost, now)
 	}
 	s.writeJSON(w, r, http.StatusOK, body)
 }

@@ -311,7 +311,8 @@ func (s *Server) handleOwnerChangePassword(w http.ResponseWriter, r *http.Reques
 	// and session deletion, so clear the cookie only after that commit succeeded.
 	s.clearSessionCookie(w, r)
 	terminal := s.changeTerminalPassword(r, body.CurrentPassword, body.NewPassword)
-	s.writeJSON(w, r, http.StatusOK, map[string]any{"ok": true, "terminal": terminal, "request_id": reqID})
+	copies := s.changeCopiesPassword(r, body.CurrentPassword, body.NewPassword)
+	s.writeJSON(w, r, http.StatusOK, map[string]any{"ok": true, "terminal": terminal, "copies": copies, "request_id": reqID})
 }
 
 func (s *Server) sessionToolLinks() map[string]string {
