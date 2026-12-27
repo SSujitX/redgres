@@ -114,7 +114,8 @@ const inPart = careRun({
   total: 3,
 });
 
-const states: [string, ExtensionsBody, object | null][] = [
+type State = [string, ExtensionsBody, object | null];
+const quiet: State[] = [
   ["used", usedExtensions, null],
   ["nothing on", extensionsAnswer(), null],
   ["another version", outdatedExtensions, null],
@@ -138,11 +139,6 @@ const states: [string, ExtensionsBody, object | null][] = [
     ),
     null,
   ],
-  ["installing", usedExtensions, running({ action: "extension-install", extension: "postgis", step: "downloading", done: 9, total: 76 })],
-  ["turning on", usedExtensions, running({ action: "extension-on", extension: "vector", database: long, step: "database" })],
-  ["refused", usedExtensions, careRun({ action: "extension-off", extension: "vector", database: "shop", failed: "in_use", ended_at: new Date().toISOString() })],
-  ["updating", lateExtensions, running({ action: "extension-update", extension: "vector", version: "1.0.0", targets: ["blog", "crm", "shop"], step: "database", done: 1, total: 3 })],
-  ["updated in part", lateExtensions, { ...inPart, ended_at: new Date().toISOString() }],
   [
     "late, long names",
     extensionsAnswer(
@@ -151,11 +147,23 @@ const states: [string, ExtensionsBody, object | null][] = [
     ),
     null,
   ],
+];
+const runs: State[] = [
+  ["installing", usedExtensions, running({ action: "extension-install", extension: "postgis", step: "downloading", done: 9, total: 76 })],
+  ["turning on", usedExtensions, running({ action: "extension-on", extension: "vector", database: long, step: "database" })],
+  ["refused", usedExtensions, careRun({ action: "extension-off", extension: "vector", database: "shop", failed: "in_use", ended_at: new Date().toISOString() })],
+  ["updating", lateExtensions, running({ action: "extension-update", extension: "vector", version: "1.0.0", targets: ["blog", "crm", "shop"], step: "database", done: 1, total: 3 })],
+  ["updated in part", lateExtensions, { ...inPart, ended_at: new Date().toISOString() }],
   ["long ago", usedExtensions, careRun({ action: "extension-on", extension: "vector", database: "shop", ended_at: "2026-12-20T08:00:00Z" })],
 ];
 
-for (const theme of ["light", "dark"] as const) {
-  test(`line up and never scroll sideways, ${theme}`, async ({ shellPage: page }) => {
+for (const [theme, when, states] of [
+  ["light", "with nothing to do", quiet],
+  ["light", "around a run", runs],
+  ["dark", "with nothing to do", quiet],
+  ["dark", "around a run", runs],
+] as const) {
+  test(`line up and never scroll sideways ${when}, ${theme}`, async ({ shellPage: page }) => {
     test.slow();
     await page.emulateMedia({ colorScheme: theme });
     for (const [name, answer, run] of states) {

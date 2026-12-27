@@ -727,8 +727,8 @@ export function PostgresExtensions() {
           Open <Ui>Extensions</Ui> in the menu, under PostgreSQL.
         </li>
         <li>
-          A row that says <Ui>Not installed.</Ui> also says how many packages it takes and how much there is to download.
-          Choose <Ui>Install</Ui>.
+          A row that says <Ui>Not installed.</Ui> also says which version comes, for which PostgreSQL, how many
+          packages it takes and how large they are. Choose <Ui>Install</Ui>.
         </li>
         <li>Enter your Redgres password. The page shows each step and what the server writes.</li>
       </ol>

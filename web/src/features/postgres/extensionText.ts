@@ -288,19 +288,16 @@ export function offSentence(unasked: number, first: number): string {
   return first > 0 ? `Off in the first ${countOf(first, "database")}.` : "Off in every database.";
 }
 
-/** "1 package, 312 KB to download", as far as the package manager said it. */
+/** "1 package, 312 KB", as far as the package manager said it. */
 export function packageSize({ count, bytes }: ExtensionPackage): string {
-  return [count > 0 ? countOf(count, "package") : "", bytes > 0 ? `${plainSize(bytes)} to download` : ""].filter(Boolean).join(", ");
+  return [count > 0 ? countOf(count, "package") : "", bytes > 0 ? plainSize(bytes) : ""].filter(Boolean).join(", ");
 }
 
 /** The line of an extension that can be installed: which version comes, for which PostgreSQL, and how much that is. */
 export function installLine(item: ExtensionPackage, major: number): string {
   const version = plainVersion(item.version);
-  const size = packageSize(item);
-  if (!version) {
-    return `Not installed.${size ? ` ${size}.` : ""}`;
-  }
-  return `Not installed. Version ${version}${major > 0 ? ` for PostgreSQL ${major}` : ""}${size ? `: ${size}` : ""}.`;
+  const what = [version ? `Version ${version}${major > 0 ? ` for PostgreSQL ${major}` : ""}` : "", packageSize(item)].filter(Boolean).join(", ");
+  return `Not installed.${what ? ` ${what}.` : ""}`;
 }
 
 /** What the window says an installation does. */
