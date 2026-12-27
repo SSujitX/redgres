@@ -1,10 +1,11 @@
-/** The connection URL on the page of a Redis user, in a real browser. */
+/** The connection URLs on the page of a Redis user, in a real browser. */
 import type { Page, Route } from "@playwright/test";
 import { expect, test } from "./e2e-fixtures";
 
 const username = "billing-queue-of-the-second-warehouse";
 const password = "canary-password-32-characters-xx";
 const url = `redis://${username}:${password}@127.0.0.1:6380/0`;
+const containersUrl = `redis://${username}:${password}@redgres-redis:6379/0`;
 
 const json = (route: Route, body: unknown, status = 200) =>
   route.fulfill({ status, contentType: "application/json", headers: { "Cache-Control": "no-store" }, body: JSON.stringify(body) });
@@ -23,7 +24,7 @@ async function mockRedisUser(page: Page, state: { saved: string; enabled?: boole
     categories: [],
   };
   const base = "**/api/v1/redis/users";
-  const credential = { username, password, one_time: false, urls: { primary: url, reach: state.reach ?? "server" } };
+  const credential = { username, password, one_time: false, urls: { primary: url, containers: containersUrl, reach: state.reach ?? "server" } };
   await page.route(base, (route) => json(route, { state: "ok", users: [user], truncated: false }));
   await page.route(`${base}/${username}`, (route) => json(route, { state: "ok", user }));
   await page.route(`${base}/${username}/connection`, async (route) => {
@@ -32,6 +33,7 @@ async function mockRedisUser(page: Page, state: { saved: string; enabled?: boole
       username,
       saved_credential: { status: state.saved },
       masked_url: url.replace(password, "********"),
+      masked_containers_url: containersUrl.replace(password, "********"),
       reach: state.reach ?? "server",
     });
   });
@@ -89,7 +91,7 @@ for (const [width, height, enabled] of [[1440, 900, true], [1440, 900, false], [
     const places = async () => [await rotate.boundingBox(), await details.getByRole("button", { name: "Show these keys" }).boundingBox()];
     const before = await places();
     arrive();
-    await expect(details.getByRole("button", { name: "Copy URL" })).toBeEnabled();
+    await expect(details.getByRole("button", { name: "Copy URL for programs" })).toBeEnabled();
     await expect(details).toHaveAttribute("aria-busy", "false");
     expect(await places()).toEqual(before);
   });
@@ -107,26 +109,29 @@ test("the ticket stands below the name, and closing it goes back to Reveal", asy
   await expect(reveal).toBeFocused();
 });
 
-test("copies the URL with the password, and shows it nowhere", async ({ shellPage: page, context }) => {
+test("copies the URLs with the password, and shows it nowhere", async ({ shellPage: page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await mockRedisUser(page, { saved: "present" });
   const details = await openRedisUser(page);
-  await details.getByRole("button", { name: "Copy URL" }).click();
-  await expect(details.getByRole("button", { name: "Copy URL" })).toHaveText("Copied");
+  await details.getByRole("button", { name: "Copy URL for programs" }).click();
+  await expect(details.getByRole("button", { name: "Copy URL for programs" })).toHaveText("Copied");
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(url);
+  await details.getByRole("button", { name: "Copy URL for containers" }).click();
+  await expect(details.getByRole("button", { name: "Copy URL for containers" })).toHaveText("Copied");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(containersUrl);
   expect(await page.content()).not.toContain(password);
 });
 
 test("a user without a saved password gets one with Rotate, and the URL can be copied then", async ({ shellPage: page }) => {
   await mockRedisUser(page, { saved: "missing" });
   const details = await openRedisUser(page);
-  await expect(details.getByRole("button", { name: "Copy URL" })).toHaveCount(0);
+  await expect(details.getByRole("button", { name: "Copy URL for programs" })).toHaveCount(0);
   await details.locator(".db-connect").getByRole("button", { name: "Rotate" }).click();
   await page.getByLabel("Confirm username").fill(username);
   await page.getByRole("button", { name: "Rotate now" }).click();
   const ticket = page.getByRole("alertdialog", { name: /^Connect as/ });
   await expect(ticket).toContainText(password);
   await ticket.getByRole("button", { name: "Done" }).click();
-  await expect(details.getByRole("button", { name: "Copy URL" })).toBeEnabled();
+  await expect(details.getByRole("button", { name: "Copy URL for programs" })).toBeEnabled();
   expect(await page.content()).not.toContain(password);
 });
