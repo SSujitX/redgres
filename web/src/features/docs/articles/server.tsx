@@ -644,6 +644,10 @@ export function FilesSettings() {
         <Term name={<code>/etc/redgres/secrets/legacy-vault-secret</code>}>
           The key of the vault. Secret, and not to be replaced.
         </Term>
+        <Term name={<code>/etc/redgres/copies</code>}>
+          Where the copies of the backups go, with the key of that place and the password of the copies. Secret, and only
+          root can look into it.
+        </Term>
         <Term name={<code>/etc/redgres/redis.conf</code>}>The settings of Redis.</Term>
         <Term name={<code>/etc/postgresql</code>}>
           The settings of PostgreSQL, by version. Redgres wrote the files <code>conf.d/redgres-*.conf</code>.
