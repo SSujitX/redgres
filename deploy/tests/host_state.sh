@@ -159,12 +159,13 @@ files /var/cache/(debconf|man|ldconfig|fontconfig|app-info|swcatalog|PackageKit|
 files /usr/lib/python3[^/]*/(.*/)?__pycache__(/.*)?	caches that the system makes again
 files /usr/share/info/dir(\.old)?	caches that the system makes again
 files /usr/lib/fontconfig(/cache(/.*)?)?	caches that the system makes again
+files /etc/xml(/catalog\.rpmsave)?	list of other packages, which rpm keeps because they had written into it
 files /etc/ld\.so\.cache	caches that the system makes again
 files (/etc/(passwd|shadow|group|gshadow|subuid|subgid)-|/var/lib/sgml-base/supercatalog\.old)	copy that the system keeps of the list before its last change
 files /etc/selinux/[a-z]+/policy/policy\.[0-9]+	policy that SELinux builds again from its modules, which are compared by name
 files /etc/\.(pwd\.lock|updated)	lock of the list of accounts
 files /var/\.updated	lock of the list of accounts
-files /var/lib/(systemd/(timers(/stamp-(apt|dpkg|man|fstrim|e2scrub|motd|update|logrotate|dnf|unbound|raid|plocate|systemd|fwupd|snapd|sysstat|ua|esm|mdadm|xfs|apport)[^/]*)?|random-seed|credential\.secret|catalog/database|coredump|linger|rfkill|timesync(/clock)?|network(/.*)?)|logrotate(/.*)?|private/systemd(/.*)?|plocate(/.*)?|chrony(/.*)?|NetworkManager(/.*)?|cloud(/.*)?|dhcp(/.*)?|dhclient(/.*)?|selinux(/.*)?|rsyslog(/.*)?|authselect(/.*)?|fwupd(/.*)?|snapd(/.*)?|sss(/.*)?|landscape(/.*)?|ubuntu-advantage(/.*)?|amazon(/.*)?|misc(/.*)?|initramfs-tools(/.*)?|shim-signed(/.*)?|grub(/.*)?|os-prober(/.*)?)	what the system notes for itself
+files /var/lib/(systemd/(timers(/stamp-(apt|dpkg|man|fstrim|e2scrub|motd|update|logrotate|dnf|unbound|raid|plocate|systemd|fwupd|snapd|sysstat|ua|esm|mdadm|xfs|apport)[^/]*)?|random-seed|credential\.secret|catalog/database|coredump|linger|rfkill|timesync(/clock)?|network(/.*)?)|logrotate(/.*)?|private/systemd(/.*)?|plocate(/.*)?|chrony(/.*)?|NetworkManager(/.*)?|cloud(/.*)?|dhcp(/.*)?|dhclient(/.*)?|selinux(/.*)?|rsyslog(/.*)?|authselect(/.*)?|fwupd(/.*)?|snapd(/.*)?|sss(/.*)?|landscape(/.*)?|ubuntu-advantage(/.*)?|amazon(/.*)?|misc(/.*)?|initramfs-tools(/.*)?|shim-signed(/.*)?|grub(/.*)?|os-prober(/.*)?|xfsprogs(/.*)?)	what the system notes for itself
 files /(usr/share/man/man[0-9]|etc/apparmor\.d/disable)	empty folder of the image, which the package manager removes
 files /usr/share/(locale/[^/]+(/LC_MESSAGES)?|man/[^/]+(/man[0-9][^/]*)?)	empty folders for languages, which rpm leaves
 empty /(etc|usr)/.*	empty folders, which rpm leaves when a package did not say that they are its own
@@ -284,7 +285,8 @@ compare() {
     {
       # Every kernel has settings of its own. Those that Docker or an installer changes count.
       if (newer && $1 == "settings" && $2 !~ /forward|all\.accept_redirects|overcommit|somaxconn/) { print "a newer kernel of the system" >known; next }
-      for (i = 1; i <= n; i++) if (($1 " " $2) ~ pattern[i]) { print reason[i] >known; next }
+      # A folder with nothing in it is a file like others, and has one more reason.
+      for (i = 1; i <= n; i++) if (($1 " " $2) ~ pattern[i] || ($1 == "empty" && ("files " $2) ~ pattern[i])) { print reason[i] >known; next }
       print >left
     }' "${work}/all"
   touch "${work}/left" "${work}/known"
