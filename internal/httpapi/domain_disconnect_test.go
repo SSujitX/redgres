@@ -81,10 +81,10 @@ func TestDomainDisconnectCanRecoverWithANewToken(t *testing.T) {
 	if err := os.Remove(srv.cfg.CloudflareTokenFile); err != nil {
 		t.Fatal(err)
 	}
-	if rec := serve(handler, authed(http.MethodPost, "/api/v1/domain/token", cookie, csrf, `{"token":"new-token"}`)); rec.Code != http.StatusOK {
+	revoked = false
+	if rec := serve(handler, authed(http.MethodPost, "/api/v1/domain/token", cookie, csrf, replaceBody(ownerPassword))); rec.Code != http.StatusOK {
 		t.Fatalf("token while disconnect pending = %d %s", rec.Code, rec.Body.String())
 	}
-	revoked = false
 	if rec := serve(handler, authed(http.MethodDelete, "/api/v1/domain", cookie, csrf, "")); rec.Code != http.StatusOK {
 		t.Fatalf("disconnect retry = %d %s", rec.Code, rec.Body.String())
 	}
