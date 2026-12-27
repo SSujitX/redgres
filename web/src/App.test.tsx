@@ -551,6 +551,7 @@ function postgresSecurityOk(extra: Record<string, unknown> = {}) {
 function redisAclCommandsOk(commands: string[] = ["echo", "get", "ping", "set"]) {
   return jsonResponse(200, {
     commands,
+    groups: [{ id: "keys", commands }],
     request_id: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
   });
 }
@@ -705,6 +706,11 @@ function goToPermissionPresets() {
 }
 
 /** The checked option of a named radio group. */
+/** Custom shows its commands in groups that are closed at first. */
+async function openCommands(dialog: HTMLElement) {
+  fireEvent.click(await within(dialog).findByRole("button", { name: /^Keys: \d+ of \d+ commands$/ }));
+}
+
 function chosen(dialog: HTMLElement, group: string) {
   return within(within(dialog).getByRole("radiogroup", { name: group })).getByRole("radio", { checked: true });
 }
@@ -1086,6 +1092,13 @@ function unknownApi(url: string) {
   const redisUser = /^\/api\/v1\/redis\/users\/([^/]+)\/connection$/.exec(url)?.[1];
   if (redisUser) {
     return jsonResponse(200, { username: redisUser, saved_credential: { status: "not_available" } });
+  }
+  // So it does for these two. Their own tests are in AclUserKeys.test.tsx.
+  if (/^\/api\/v1\/redis\/users\/[^/]+\/refused$/.test(url)) {
+    return jsonResponse(200, { refused: [] });
+  }
+  if (/^\/api\/v1\/redis\/users\/[^/]+\/keys$/.test(url)) {
+    return jsonResponse(200, { prefix: "project_a:", keys: 0, bytes: 0, complete: true, databases: [], others: [] });
   }
   if (url === "/api/v1/settings/changes") {
     return jsonResponse(200, { switches: [] });
@@ -9020,8 +9033,8 @@ describe("App session and login", () => {
     const dialog = await screen.findByRole("dialog", { name: "Create ACL user" });
     fireEvent.change(within(dialog).getByLabelText("Username"), { target: { value: "project_a" } });
     expect(within(dialog).getByLabelText("Key prefix")).toHaveValue("project_a:*");
-    expect(chosen(dialog, "Permission preset")).toHaveAccessibleName("Cache read/write");
-    expect(chosen(dialog, "Permission preset")).toHaveAttribute("value", "cache-read-write");
+    expect(chosen(dialog, "Permission preset")).toHaveAccessibleName("App with cache and jobs");
+    expect(chosen(dialog, "Permission preset")).toHaveAttribute("value", "app");
     expect(within(dialog).queryByRole("radiogroup", { name: "Queue type" })).not.toBeInTheDocument();
     expect(within(dialog).getByRole("radio", { name: "Custom" })).not.toBeChecked();
     expect(within(dialog).queryByRole("group", { name: "Commands" })).not.toBeInTheDocument();
@@ -9035,7 +9048,7 @@ describe("App session and login", () => {
     expect(createCall?.[0]).toBe("/api/v1/redis/users");
     expect(new Headers(createCall?.[1]?.headers).get("X-CSRF-Token")).toBe("acl-create".padEnd(64, "0"));
     const body = JSON.parse(String(createCall?.[1]?.body));
-    expect(body).toEqual({ username: "project_a", key_pattern: "project_a:*", preset: "cache-read-write" });
+    expect(body).toEqual({ username: "project_a", key_pattern: "project_a:*", preset: "app" });
     expect(body).not.toHaveProperty("password");
     expect(body).not.toHaveProperty("commands");
     expect(body).not.toHaveProperty("categories");
@@ -9143,8 +9156,9 @@ describe("App session and login", () => {
     fireEvent.change(within(dialog).getByLabelText("Username"), { target: { value: "project_a" } });
     choose(dialog, "Permission preset", "Custom");
     expect(within(dialog).queryByRole("radiogroup", { name: "Queue type" })).not.toBeInTheDocument();
+    await openCommands(dialog);
     expect(await within(dialog).findByRole("checkbox", { name: "echo" })).not.toBeChecked();
-    expect(within(dialog).getByRole("group", { name: "Commands" })).toHaveClass("command-checklist");
+    expect(within(dialog).getByRole("group", { name: "Commands" })).toBeInTheDocument();
     expect(within(dialog).getByRole("checkbox", { name: "get" })).not.toBeChecked();
     expect(within(dialog).getByRole("checkbox", { name: "ping" })).not.toBeChecked();
     expect(within(dialog).getByRole("checkbox", { name: "set" })).not.toBeChecked();
@@ -9189,6 +9203,7 @@ describe("App session and login", () => {
     const dialog = await screen.findByRole("dialog", { name: "Create ACL user" });
     fireEvent.change(within(dialog).getByLabelText("Username"), { target: { value: "project_a" } });
     choose(dialog, "Permission preset", "Custom");
+    await openCommands(dialog);
     fireEvent.click(await within(dialog).findByRole("checkbox", { name: "echo" }));
     fireEvent.click(within(dialog).getByRole("checkbox", { name: "get" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
@@ -9237,6 +9252,7 @@ describe("App session and login", () => {
     const dialog = await screen.findByRole("dialog", { name: "Create ACL user" });
     fireEvent.change(within(dialog).getByLabelText("Username"), { target: { value: "project_a" } });
     choose(dialog, "Permission preset", "Custom");
+    await openCommands(dialog);
     fireEvent.click(await within(dialog).findByRole("checkbox", { name: "get" }));
     choose(dialog, "Permission preset", "Read only");
     expect(within(dialog).queryByRole("group", { name: "Commands" })).not.toBeInTheDocument();
@@ -10724,8 +10740,9 @@ describe("App session and login", () => {
     expect(chosen(dialog, "Permission preset")).toHaveAccessibleName("Custom");
     expect(chosen(dialog, "Permission preset")).toHaveAttribute("value", "custom");
     expect(within(dialog).queryByRole("radiogroup", { name: "Queue type" })).not.toBeInTheDocument();
+    await openCommands(dialog);
     expect(await within(dialog).findByRole("checkbox", { name: "get" })).toBeChecked();
-    expect(within(dialog).getByRole("group", { name: "Commands" })).toHaveClass("command-checklist");
+    expect(within(dialog).getByRole("group", { name: "Commands" })).toBeInTheDocument();
     expect(within(dialog).getByRole("checkbox", { name: "ping" })).toBeChecked();
     expect(within(dialog).getByRole("checkbox", { name: "echo" })).not.toBeChecked();
     expect(within(dialog).getByRole("checkbox", { name: "set" })).not.toBeChecked();
@@ -10760,6 +10777,7 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Edit permissions" }));
     const dialog = await screen.findByRole("dialog", { name: "Edit permissions" });
+    await openCommands(dialog);
     fireEvent.click(await within(dialog).findByRole("checkbox", { name: "get" }));
     fireEvent.click(within(dialog).getByRole("checkbox", { name: "ping" }));
     expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled();
@@ -11229,6 +11247,7 @@ describe("App session and login", () => {
     expect(chosen(dialog, "Permission preset")).toHaveAttribute("value", "cache-read-write");
     expect(fetch.mock.calls.every((call) => !isRedisCommandsUrl(String(call[0])))).toBe(true);
     choose(dialog, "Permission preset", "Custom");
+    await openCommands(dialog);
     expect(await within(dialog).findByRole("checkbox", { name: "get" })).toBeChecked();
     expect(within(dialog).getByRole("checkbox", { name: "set" })).toBeChecked();
     expect(within(dialog).getByRole("checkbox", { name: "echo" })).not.toBeChecked();
@@ -11266,6 +11285,7 @@ describe("App session and login", () => {
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Edit permissions" }));
     const dialog = await screen.findByRole("dialog", { name: "Edit permissions" });
+    await openCommands(dialog);
     fireEvent.click(await within(dialog).findByRole("checkbox", { name: "echo" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() => {

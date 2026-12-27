@@ -120,6 +120,74 @@
   width: 64%;
 }
 
+.acl-count-loading {
+  display: block;
+  width: 7rem;
+  margin: 5px 0;
+}
+
+.acl-rules .open-more .rule-list {
+  padding-top: var(--space-2);
+}
+
+/* What Redis refused: a sentence, how often and when, and the one step that allows it. */
+.refused-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.refused-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 1px var(--space-4);
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.refused-list li:last-child {
+  border-bottom: 1px solid var(--line);
+}
+
+.refused-list p {
+  grid-column: 1;
+  overflow-wrap: anywhere;
+}
+
+.refused-list button {
+  grid-area: 1 / 2 / span 2;
+}
+
+.refused-when {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.refused-help {
+  margin-top: var(--space-3);
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+}
+
+/* Closed it is one line of the block above it. */
+.join-containers {
+  margin-block: var(--space-1) calc(var(--space-2) * -1);
+}
+
+.join-containers > div {
+  gap: var(--space-5);
+}
+
+.join-containers .copy-command {
+  align-items: flex-start;
+  margin-top: var(--space-2);
+}
+
+.join-containers .command-line {
+  background: var(--surface);
+}
+
 /* ------------------------------------------------------------- Dialogs */
 
 .field-label {
@@ -255,6 +323,101 @@
 
 .preset-field > .field-hint {
   margin-top: 6px;
+}
+
+/* A group is one tick with what it is for. Its commands open below it. */
+.command-groups {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.command-groups > legend {
+  margin-bottom: 6px;
+  padding: 0;
+  font-weight: 550;
+}
+
+.command-group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 var(--space-3);
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.command-group:last-child {
+  border-bottom: 1px solid var(--line);
+}
+
+.command-group-all {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: center;
+  gap: 1px var(--space-3);
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.command-group-name {
+  font-weight: 550;
+}
+
+.command-group-about {
+  grid-column: 2;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  text-wrap: pretty;
+}
+
+.command-group-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--control);
+  padding: 0 6px 0 10px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.command-group-open > .ui-icon {
+  color: var(--muted);
+  transition: transform var(--motion-base) var(--ease-out);
+}
+
+.command-group-open[aria-expanded="true"] > .ui-icon {
+  transform: rotate(90deg);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .command-group-open:hover {
+    background: var(--surface-hover);
+    color: var(--ink);
+  }
+}
+
+.command-group > .command-checklist {
+  grid-column: 1 / -1;
+  max-height: none;
+  margin: 6px 0 4px;
+  padding: 0 0 0 28px;
+  border: 0;
+}
+
+/* Rules that Redgres did not make, before they go. */
+.by-hand .rule-list {
+  grid-template-columns: repeat(auto-fill, minmax(min(11rem, 100%), 1fr));
+  margin: var(--space-2) 0 var(--space-3);
+}
+
+.rotate-connections .field-hint {
+  margin-top: 4px;
 }
 
 /* ------------------------------------------------------------- Presets */

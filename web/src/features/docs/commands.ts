@@ -1,4 +1,5 @@
 import type { ServerSystem } from "../../serverSystem";
+import { joinCommand } from "../redis/containers";
 import { extensionSource, firewallLog, rhelCommands } from "./commandsRhel";
 
 /**
@@ -570,6 +571,29 @@ SQL`,
     title: "Did Redis throw keys away?",
     text: `${redisCli} INFO stats`,
     note: "evicted_keys counts keys removed because the memory was full, expired_keys those whose time was over.",
+  },
+  {
+    id: "redis-join-container",
+    group: "redis",
+    title: "Let a container reach Redis",
+    text: joinCommand,
+    effect: "changes",
+    note: "CONTAINER is its name, as docker ps shows it. Neither it nor Redis restarts. From then on it reaches Redis as redgres-redis:6379.",
+  },
+  {
+    id: "redis-network",
+    group: "redis",
+    title: "Which containers reach Redis over its network?",
+    text: "docker network inspect redgres --format '{{range .Containers}}{{println .Name}}{{end}}'",
+    note: "redgres-redis has to be one of them.",
+  },
+  {
+    id: "redis-script-kill",
+    group: "redis",
+    title: "End a script that blocks Redis",
+    text: `${redisCli} SCRIPT KILL`,
+    effect: "changes",
+    note: "NOTBUSY means that no script runs. UNKILLABLE means that it has changed keys already: then only a restart of Redis ends it.",
   },
   {
     id: "redis-clients",

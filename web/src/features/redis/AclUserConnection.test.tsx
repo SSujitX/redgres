@@ -47,6 +47,15 @@ function stubApi({ saved = "present", reason = "", reveal, connection, oneTime =
           ? Response.json({ error: { code: "forbidden", message: "This Redis user is protected" } }, { status: 403 })
           : Response.json({ username, saved_credential: { status: has, reason }, masked_url: masked.replace("app_a", username), reach: "server" });
       }
+      if (path.endsWith("/refused")) {
+        return Response.json({ refused: [] });
+      }
+      if (path.endsWith("/keys")) {
+        return Response.json({ prefix: `${username}:`, keys: 0, bytes: 0, complete: true, databases: [], others: [] });
+      }
+      if (path === "/api/v1/settings/changes") {
+        return Response.json({ switches: [] });
+      }
       if (path.endsWith("/credentials/rotate")) {
         has = oneTime ? has : "present";
         return Response.json({ credential, acl_persisted: true });

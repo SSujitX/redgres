@@ -12,6 +12,8 @@ export type ShownCredential = {
   password: string;
   masterPassword?: string;
   url?: string;
+  /** For containers that were joined to the network of Redis. */
+  containersUrl?: string;
   directUrl?: string;
   pooledUrl?: string;
   /** From where the URLs work. */
@@ -20,7 +22,14 @@ export type ShownCredential = {
   oneTime?: boolean;
 };
 
-type Row = { label: string; copyName: string; value: string; about?: string };
+type Row = {
+  label: string;
+  copyName: string;
+  value: string;
+  about?: string;
+  /** What it is in a sentence, where the label says who it is for. */
+  said?: string;
+};
 
 type CredentialTicketProps = {
   credential: ShownCredential;
@@ -102,8 +111,20 @@ export default function CredentialTicket({
       about: "For short web app requests",
     });
   }
-  if (!postgres && credential.url) {
+  if (!postgres && credential.url && !credential.containersUrl) {
     urls.push({ label: "URL", copyName: "Copy URL", value: credential.url });
+  }
+  if (!postgres && credential.url && credential.containersUrl) {
+    urls.push(
+      { label: "Programs on this server", copyName: "Copy URL for programs", said: "URL for programs", value: credential.url },
+      {
+        label: "Containers on this server",
+        copyName: "Copy URL for containers",
+        said: "URL for containers",
+        value: credential.containersUrl,
+        about: "Once they are on the network redgres",
+      },
+    );
   }
   const parts: Row[] = [
     { label: identityLabel, copyName: identityCopy, value: credential.username },
@@ -114,12 +135,13 @@ export default function CredentialTicket({
   }
 
   function copyButton(row: Row) {
+    const said = row.said ?? row.label;
     return (
       <dd className="ticket-copy">
         <CopyButton
           label={row.copyName}
-          copied={copyNotice?.ok === true && copyNotice.label === row.label}
-          onClick={() => void copy(row.label, row.value)}
+          copied={copyNotice?.ok === true && copyNotice.label === said}
+          onClick={() => void copy(said, row.value)}
         />
       </dd>
     );

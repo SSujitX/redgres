@@ -29,7 +29,7 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 }
 
 function namedPreset(value: unknown): Exclude<RedisAclPreset, "custom"> | null {
-  if (value === "cache-read-write" || value === "read-only" || value === "queue-worker") {
+  if (value === "app" || value === "cache-read-write" || value === "read-only" || value === "queue-worker") {
     return value;
   }
   return null;

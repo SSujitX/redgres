@@ -60,6 +60,7 @@ const actions: Record<string, string> = {
   "redis.keys.update": "Change a Redis value",
   "redis.keys.expire": "Change a Redis expiry",
   "redis.keys.delete": "Delete Redis keys",
+  "redis.keys.clear": "Delete all keys of a Redis user",
   "settings.change": "Change what the console may do",
   "settings.storage": "Change how much is kept",
   "backup.schedule": "Change automatic backups",

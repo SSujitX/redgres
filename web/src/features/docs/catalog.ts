@@ -288,7 +288,7 @@ export const docArticles: readonly DocArticle[] = [
     group: "redis",
     title: "Redis ACL users",
     summary: "Give each application its own Redis user and its own keys.",
-    keywords: ["ACL", "username", "preset", "prefix", "url", "reveal", "rotate", "NOPERM", "WRONGPASS"],
+    keywords: ["ACL", "username", "preset", "prefix", "url", "reveal", "rotate", "NOPERM", "WRONGPASS", "refused", "EVAL", "scripts"],
     headings: [
       "Create a user",
       "Open and connect",
@@ -302,12 +302,17 @@ export const docArticles: readonly DocArticle[] = [
     id: "redis-connect",
     group: "redis",
     title: "Connect an application to Redis",
-    summary: "URL, prefix and SSH tunnel, with examples for each language.",
-    keywords: ["connection", "url", "ioredis", "6380", "cache", "queue", "tunnel"],
+    summary: "URL, prefix of each library, containers and SSH tunnel, with examples.",
+    keywords: [
+      "connection", "url", "ioredis", "6380", "cache", "queue", "tunnel", "docker", "compose", "container", "BullMQ", "Laravel",
+      "Celery", "Django", "Socket.IO", "Sidekiq", "WordPress",
+    ],
     headings: [
       "In four steps",
       "What is reachable from where",
+      "From a container on this server",
       "From another machine",
+      "Set the prefix",
       "Examples",
       "If it does not connect",
     ],

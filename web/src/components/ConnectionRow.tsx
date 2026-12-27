@@ -3,6 +3,8 @@ import UrlText from "./UrlText";
 
 type ConnectionRowProps = {
   label: string;
+  /** What Copy is called for a screen reader, where the label is not the name of the URL. */
+  copyName?: string;
   /** What this URL is for. */
   about: string;
   /** With stars in the place of the password. */
@@ -17,7 +19,7 @@ type ConnectionRowProps = {
 };
 
 /** One way to connect: its URL without the password, and a button that copies the real one. */
-export default function ConnectionRow({ label, about, url, copy }: ConnectionRowProps) {
+export default function ConnectionRow({ label, copyName = `Copy ${label}`, about, url, copy }: ConnectionRowProps) {
   return (
     <div className="db-connect-row">
       <dt>{label}</dt>
@@ -28,7 +30,7 @@ export default function ConnectionRow({ label, about, url, copy }: ConnectionRow
       {copy ? (
         <dd className="db-connect-copy">
           <CopyButton
-            label={`Copy ${label}`}
+            label={copyName}
             copied={copy.copied}
             disabled={copy.disabled}
             aria-disabled={copy.busy || undefined}
