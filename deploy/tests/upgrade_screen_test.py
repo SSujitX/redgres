@@ -5,7 +5,6 @@ ARGS: FOLDER REPOSITORY [SCREENS] (where .html goes)
 """
 import concurrent.futures
 import hashlib
-import json
 import os
 import re
 import subprocess
@@ -39,7 +38,8 @@ echo "curl $url" >>"$R/calls"
 [[ "$url" != https://* || " $args " == *" --retry-connrefused "* ]] || { echo "a refused connection is not tried again: $args" >&2; exit 1; }
 case "$url" in
   */healthz) [[ ! -e "$R/down" ]]; exit ;;
-  */releases/latest) file="$R/web/latest" ;;
+  # Where that page leads to. The API has a limit, so nothing asks it.
+  */releases/latest) [[ " $args " == *redirect_url* && ! -e "$R/no-network" ]] || exit 6; cat "$R/web/latest"; exit ;;
   *) file="$R/web/${url##*/}" ;;
 esac
 [[ ! -e "$R/no-network" ]] || exit 6
@@ -70,8 +70,7 @@ class Server:
         subprocess.run(["tar", "-C", r + "/build", "-czf", f"{r}/web/{asset}", "."], check=True)
         with open(f"{r}/web/{asset}", "rb") as file:
             self.write("web/SHA256SUMS", f"{hashlib.sha256(file.read()).hexdigest()}  {asset}\n")
-        at = f"https://github.com/SSujitX/redgres/releases/download/v{newest}/"
-        self.write("web/latest", json.dumps({"tag_name": "v" + newest, "assets": [{"browser_download_url": at + name} for name in (asset, "SHA256SUMS")]}, indent=2))
+        self.write("web/latest", "https://github.com/SSujitX/redgres/releases/tag/v" + newest)
         script = open(repo + "/upgrade.sh", encoding="utf-8").read()
         script = re.sub(r"(^|[^A-Za-z0-9._}/])/(opt|etc|var|run)/", lambda m: f"{m[1]}{r}/{m[2]}/", script, flags=re.M)
         self.write("upgrade.sh", script.replace('[[ "${EUID}" -eq 0 ]]', "true"))
@@ -235,7 +234,7 @@ def ctrl_c_while_it_downloads(server):
 def no_network(server):
     server.write("no-network", "")
     t = server.start()
-    assert t.finish() == 1 and "24.04\n\n  ✗ GitHub did not name the latest release. It may" in t.everything() and t.cursor, t.everything()
+    assert t.finish() == 1 and "24.04\n\n  ✗ GitHub did not name the newest release. Look" in t.everything() and t.cursor, t.everything()
     save(t, "no-network")
 
 

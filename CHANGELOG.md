@@ -6,6 +6,13 @@ What is not released yet stands under "Unreleased": one to three sentences about
 
 ## Unreleased
 
+The commands for the installation and the upgrade no longer meet the limit of GitHub.
+
+### Fixed
+
+- `install.sh --yes` and `upgrade.sh` find the newest version without the API of GitHub, which answers one internet address only 60 times an hour. A server that shares its address with others could be told to wait an hour.
+- When the list of older versions cannot be loaded, the message names the command with the newest version. Before, it named 1.3.0.
+
 ## 1.5.1 (2026-12-27)
 
 The upgrade no longer keeps the console away while it downloads pgAdmin and Redis Insight.

@@ -12,7 +12,6 @@ BOLD='\033[1m'; DIM='\033[2m'; NC='\033[0m'
 REPO="SSujitX/redgres"
 OPT_ROOT="/opt/redgres"
 UNIT_PATH="/etc/systemd/system/redgres.service"
-API="https://api.github.com/repos/${REPO}"
 HEALTHZ="http://127.0.0.1:8790/api/v1/healthz"
 
 die() { printf '%b\n' "${RED}Error: $*${NC}" >&2; exit 1; }
@@ -1608,6 +1607,16 @@ redgres_leave_upgrade() {
   exit "${rc}"
 }
 
+# Prints the tag of the newest release, such as v1.5.1. GitHub names it in the address that its
+# page leads to. Its API says it too, but answers one address only 60 times an hour.
+redgres_newest_tag() {
+  local page
+  page="$(curl -fsS --proto '=https' --retry 2 --retry-connrefused --retry-max-time 30 --connect-timeout 20 --max-time 60 \
+    -o /dev/null -w '%{redirect_url}' "https://github.com/${REPO}/releases/latest" 2>/dev/null)" || return 1
+  [[ "${page}" =~ ^https://github\.com/[^/]+/[^/]+/releases/tag/(v[0-9]+\.[0-9]+\.[0-9]+)$ ]] || return 1
+  printf '%s' "${BASH_REMATCH[1]}"
+}
+
 # What of the output the owner has to know: the notices, and what was not set up. Each line is
 # a text of its own, or a command with two spaces in front.
 redgres_upgrade_notes() {
@@ -1676,12 +1685,9 @@ printf '\n%s\n\n' "$(redgres_look_line '' '' 'Redgres upgrade' "${SYSTEM}")"
 TITLED=1
 
 redgres_spin 'Asking GitHub'
-JSON="$(curl -fsSL --retry 2 --retry-connrefused --retry-max-time 30 --connect-timeout 20 --max-time 60 \
-  -H 'Accept: application/vnd.github+json' "${API}/releases/latest")" || { redgres_stop_if_asked; die "GitHub did not name the latest release. It may be limiting requests from this address: wait an hour and try again"; }
+TAG="$(redgres_newest_tag)" || { redgres_stop_if_asked; die "GitHub did not name the newest release. Look at the network of this server, then run the same command again. Nothing was changed"; }
 redgres_spin_end
-TAG="$(printf '%s' "${JSON}" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)"
 VERSION="${TAG#v}"
-[[ "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "GitHub named no version"
 [[ -z "${EXPECT}" || "${EXPECT}" == "${VERSION}" ]] || die "the newest release is ${VERSION}, not ${EXPECT}. Nothing was changed"
 TITLED=0
 redgres_look_row 'Installed' "$(redgres_plain "${INSTALLED:-unknown}")"
@@ -1720,11 +1726,8 @@ if [[ "${INSTALLED}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "${INSTALLED}" != "${VERSION
   exit 0
 fi
 ASSET="redgres_${VERSION}_linux_amd64.tar.gz"
-TARBALL_URL="$(printf '%s' "${JSON}" | tr ',' '\n' | sed -n "s/.*\"browser_download_url\"[[:space:]]*:[[:space:]]*\"\\([^\"]*${ASSET}\\)\".*/\\1/p" | head -n1)"
-SUMS_URL="$(printf '%s' "${JSON}" | tr ',' '\n' | sed -n 's/.*"browser_download_url"[[:space:]]*:[[:space:]]*"\([^"]*SHA256SUMS\)".*/\1/p' | head -n1)"
-[[ -n "${TARBALL_URL}" && -n "${SUMS_URL}" ]] || die "the files of the latest release are missing (${ASSET}, SHA256SUMS). Nothing was changed"
-redgres_assert_github_download_url "${TARBALL_URL}" "${ASSET}" "${TAG}" || die "the address of the release is not the expected one at GitHub. Nothing was changed"
-redgres_assert_github_download_url "${SUMS_URL}" "SHA256SUMS" "${TAG}" || die "the address of SHA256SUMS is not the expected one at GitHub. Nothing was changed"
+TARBALL_URL="https://github.com/${REPO}/releases/download/${TAG}/${ASSET}"
+SUMS_URL="https://github.com/${REPO}/releases/download/${TAG}/SHA256SUMS"
 
 WORKDIR="$(redgres_new_release_workdir)"
 cd "${WORKDIR}"

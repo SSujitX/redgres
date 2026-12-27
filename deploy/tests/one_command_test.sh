@@ -42,7 +42,8 @@ all() {
 mkdir -p "${work}/bin" "${work}/web"
 cat >"${work}/bin/curl" <<'FAKE'
 #!/usr/bin/env bash
-# Serves ${work}/web/ADDRESS. ${R}/answer: a status for everything; ${R}/no-network: none.
+# Serves ${work}/web/ADDRESS. ${R}/answer: a status for everything, ${R}/api-answer: for the API;
+# ${R}/no-network: none. The page of the newest release is a file with the address it leads to.
 url="${!#}" out='' headers='' format=''
 echo "curl ${url}" >>"${R}/calls"
 [[ " $* " == *" --proto =https "* && "${url}" == https://* ]] || { echo "not only https: $*" >>"${R}/wrong"; exit 1; }
@@ -56,6 +57,12 @@ status=200 file="${work}/web/${url#https://}"
 [[ ! -e "${R}/web/${url##*/}" ]] || file="${R}/web/${url##*/}"
 [[ -f "${file}" ]] || status=404
 [[ ! -e "${R}/answer" ]] || status="$(cat "${R}/answer")"
+[[ ! -e "${R}/api-answer" || "${url}" != https://api.* ]] || status="$(cat "${R}/api-answer")"
+if [[ "${format}" == *redirect_url* && ! -e "${R}/no-network" ]]; then
+  [[ "${status}" == 200 ]] || exit 22
+  cat "${file}"
+  exit
+fi
 [[ ! -e "${R}/no-network" ]] || { [[ -z "${format}" ]] || printf '\n000'; exit 6; }
 if [[ "${status}" != 200 ]]; then
   [[ -z "${headers}" ]] || printf 'HTTP/2 %s\r\n\r\n' "${status}" >"${headers}"
@@ -176,6 +183,7 @@ make_release() { # VERSION
 for version in 1.3.0 1.4.0 1.4.1 1.5.0; do make_release "${version}"; done
 mkdir -p "${work}/web/api.github.com/repos/SSujitX/redgres"
 releases="${work}/web/api.github.com/repos/SSujitX/redgres/releases"
+printf https://github.com/SSujitX/redgres/releases/tag/v1.4.1 >"${work}/web/github.com/SSujitX/redgres/releases/latest"
 # ARGS: FILE WORD... WORD is VERSION, or VERSION:draft, :prerelease, :elsewhere, :nosums.
 python3 - "${releases}" "${work}/releases-many" "${work}/releases-one" "${work}/releases-none" <<'PY'
 import json, sys
@@ -478,6 +486,14 @@ def _():
     is_(re.findall(r"\d+\.\d+\.\d+", t.text()), ["1.10.0", "1.9.0", "1.8.0", "1.7.0", "1.6.0", "1.3.1"])
     t.type(CTRL_C)
     t.finish()
+
+@test("the limit of GitHub names the newest version, which needs no list")
+def _():
+    root = server("limit-shown")
+    open(f"{root}/api-answer", "w").write("403")
+    t = start(root, cols=130)
+    is_(t.finish(), 1)
+    assert "Wait an hour" in t.text() and "-- --version 1.4.1\n" in t.text(), t.text()
 
 @test("one release: no question")
 def _():
@@ -943,9 +959,22 @@ check 'an odd step in it is not printed' all '[[ "${rc}" -eq 0 ]]' 'printed "Con
 
 # --- GitHub ---
 new_server limit
+echo 403 >"${R}/api-answer"
+install --yes
+check 'the newest release needs no question to the API of GitHub, which has a limit' all '[[ "${rc}" -eq 0 ]]' 'started_with "--yes --release-tarball WORK/redgres_1.4.1_linux_amd64.tar.gz"' \
+  '[[ -z "$(grep api.github.com "${R}/calls")" ]]'
+new_server limit-everywhere
 echo 403 >"${R}/answer"
 install --yes
-check 'the limit of GitHub: says so, and what needs no list' all '[[ "${rc}" -eq 1 ]]' unchanged 'printed "Wait an hour"' 'printed "-- --yes --version 1.3.0"'
+check 'the limit of GitHub: says so, and what needs no list' all '[[ "${rc}" -eq 1 ]]' unchanged 'printed "Wait an hour"' 'printed "-- --yes --version VERSION"'
+for page in https://github.com/SSujitX/redgres/releases https://github.com/login https://evil.example/SSujitX/redgres/releases/tag/v9.9.9 \
+  https://github.com/SSujitX/redgres/releases/tag/v1.4.1-rc1 'https://github.com/SSujitX/redgres/releases/tag/v1.4.1/../v9' ''; do
+  new_server odd-page
+  printf '%s' "${page}" >"${R}/web/latest"
+  install --yes
+  check "a page that names no release, so the list is asked: ${page:-nothing}" all '[[ "${rc}" -eq 0 ]]' 'started_with "--yes --release-tarball WORK/redgres_1.4.1_linux_amd64.tar.gz"' \
+    'grep -q api.github.com "${R}/calls"'
+done
 new_server broken-api
 echo 503 >"${R}/answer"
 install --yes
@@ -963,10 +992,11 @@ install --yes --version 1.99.0
 check 'a version that does not exist' all '[[ "${rc}" -eq 1 ]]' unchanged 'printed "There is no Redgres 1.99.0 to download."'
 new_server nothing-to-offer
 cp "${work}/releases-none" "${R}/web/releases"
+printf https://github.com/SSujitX/redgres/releases >"${R}/web/latest"
 install --yes
 check 'no release that can be installed' all '[[ "${rc}" -eq 1 ]]' unchanged 'printed "names no release"'
 new_server not-json
-echo '<html>a login page</html>' >"${R}/web/releases"
+echo '<html>a login page</html>' | tee "${R}/web/latest" >"${R}/web/releases"
 install --yes
 check 'an answer that is no list' all '[[ "${rc}" -eq 1 ]]' unchanged 'printed "names no release"'
 from="${work}/web/github.com/SSujitX/redgres/releases/download/v1.4.1"

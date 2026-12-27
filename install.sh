@@ -2581,15 +2581,28 @@ redgres_read_releases() {
   done | sort -rV
 }
 
+# Prints the tag of the newest release, such as v1.5.1. GitHub names it in the address that its
+# page leads to. Its API says it too, but answers one address only 60 times an hour.
+redgres_newest_tag() {
+  local page
+  page="$(curl -fsS --proto '=https' --retry 2 --retry-connrefused --retry-max-time 30 --connect-timeout 20 --max-time 60 \
+    -o /dev/null -w '%{redirect_url}' "https://github.com/${REPO}/releases/latest" 2>/dev/null)" || return 1
+  [[ "${page}" =~ ^https://github\.com/[^/]+/[^/]+/releases/tag/(v[0-9]+\.[0-9]+\.[0-9]+)$ ]] || return 1
+  printf '%s' "${BASH_REMATCH[1]}"
+}
+
 # Sets VERSION: the one that was named, the newest, or the one the owner chooses.
 redgres_choose_release() {
-  local version day note
+  local version day note newest
   local -a rows=()
   if [[ -n "${WANTED}" ]]; then
     VERSION="${WANTED}"
+  elif newest="$(redgres_newest_tag)" && [[ "${YES}" -eq 1 ]]; then
+    VERSION="${newest#v}"
   else
+    newest="${newest#v}"
     redgres_ask_github "${API}/releases" "Wait an hour, or look at https://github.com/${REPO}/releases" \
-      'and name the version, which needs no question to GitHub:' '' "  $(WANTED="${LOWEST_RELEASE}" redgres_command)" '' || ANSWER=''
+      'and name the version, which needs no question to GitHub:' '' "  $(WANTED="${newest:-VERSION}" redgres_command)" '' || ANSWER=''
     while read -r version day; do
       [[ -n "${version}" && "${#rows[@]}" -lt 6 ]] || break
       note="$(redgres_day "${day}")"
