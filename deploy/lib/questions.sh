@@ -113,18 +113,28 @@ redgres_redis_warning() {
     printf 'The makers of Redis end 8.8 on 29 January 2027. The better choice is 8.12 or 8.2.'
 }
 
+# Prints what a server with little memory is good for, or nothing. One that is sold with
+# 2 GB shows some less. The sizes are in docs/DEPLOYMENT.md, section 8.
+redgres_memory_warning() {
+  local memory
+  memory="$(/usr/bin/awk '/^MemTotal:/ { print int($2 / 1024) }' "${REDGRES_MEMINFO:-/proc/meminfo}")" || return 0
+  [[ "${memory}" =~ ^[0-9]+$ ]] && ((memory < 1700 && ${REDGRES_INSTALL_RESUME:-0} != 1)) || return 0
+  printf 'This server has %d MB of memory, which is enough to try Redgres. For websites take 2 GB at least, better 4 GB.' "${memory}"
+}
+
 # Below the title, before the first question.
-redgres_show_redis_warning() {
+redgres_show_warnings() {
   local text
-  text="$(redgres_redis_warning)"
-  [[ -n "${text}" ]] || return 0
-  redgres_to_log "${text}"
-  if [[ "${UI_OPEN}" -eq 1 ]]; then
-    redgres_paragraph "${text}"
-    printf '\n' >&"${UI_OUT}"
-  else
-    printf '\n  %s\n' "${text}"
-  fi
+  for text in "$(redgres_memory_warning)" "$(redgres_redis_warning)"; do
+    [[ -n "${text}" ]] || continue
+    redgres_to_log "${text}"
+    if [[ "${UI_OPEN}" -eq 1 ]]; then
+      redgres_paragraph "${text}"
+      printf '\n' >&"${UI_OUT}"
+    else
+      printf '\n  %s\n' "${text}"
+    fi
+  done
 }
 
 redgres_need_terminal() {
@@ -147,7 +157,8 @@ redgres_ask_selection() {
       '17|17|with fixes until 2029'
   fi
   if [[ "${redis_mode}" == fresh ]]; then
-    redgres_choose redis_version Redis 8.12 '8.12|8.12|recommended, the newest' '8.2|8.2|with long support, until 2030'
+    redgres_choose redis_version Redis 8.12 '8.12|8.12|recommended, the newest, end of support not set yet' \
+      '8.2|8.2|with long support, until September 2030'
   fi
   redgres_choose pgbouncer_mode PgBouncer fresh 'fresh|Yes|recommended, shares connections among many clients' \
     'disabled|No|clients connect to PostgreSQL directly'

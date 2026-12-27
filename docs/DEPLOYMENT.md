@@ -169,7 +169,16 @@ Until the domain works, port 8989 is open for the address of the owner only ([th
 
 ## 8. Host resource guidance
 
-Redis UI is not the deciding resource cost; PostgreSQL, Redis data, backup jobs, and cache policy are. Establish sizing from live inventory. As a conservative starting point for both databases and admin tools on one host, use at least 4 vCPU, 8 GB RAM, adequate SSD/NVMe, and separate/off-host backup capacity; production data size/workload may require much more. A fresh installation gives PostgreSQL and Redis a quarter of the memory each and Redis no right to delete keys ([INSTALLER_SPEC.md](INSTALLER_SPEC.md)); a cache may want another limit and an eviction policy. Avoid memory overcommit between PostgreSQL, Redis, Docker, and backup compression.
+| Memory | Processors | Good for |
+|---|---|---|
+| 1 GB | 1 | Trying Redgres. The installer refuses less than 900 MB. Hardly anything is left for databases |
+| 2 GB | 1 | The smallest server for websites: one to three small ones |
+| **4 GB** | 2 | **Recommended.** About ten small websites. From here on PostgreSQL takes 200 connections instead of 100 |
+| 8 GB or more | 4 | 10 to 20 websites |
+
+The disk needs 4 GB free for the installation. Recommended are 40 GB or more on an SSD: the data, the backups of a week on the same disk, and 1 GB of logs. The system with all of Redgres, the expert tools and two nearly empty databases used 0.6 to 1.7 GB of memory on the virtual machines of the rehearsal, which have 6 GB. These sizes are for small websites whose data fits into memory; they are a starting point and no promise, because what decides is the data and the queries. How many connections the websites get, and how that was reckoned, is in [ADR-033](decisions/ADR-033-limits-for-many-websites.md).
+
+A fresh installation gives PostgreSQL and Redis a quarter of the memory each and Redis no right to delete keys ([INSTALLER_SPEC.md](INSTALLER_SPEC.md)); a cache may want another limit and an eviction policy. Avoid memory overcommit between PostgreSQL, Redis, Docker, and backup compression.
 
 ## 9. Pre-production evidence
 
