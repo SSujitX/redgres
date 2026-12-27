@@ -87,9 +87,9 @@ for bucket in client-check helper-check; do
     "Action":["s3:PutObject","s3:GetObject","s3:ListBucket","s3:ListBucketMultipartUploads","s3:AbortMultipartUpload","s3:ListMultipartUploadParts"],
     "Resource":["arn:aws:s3:::'"${bucket}"'","arn:aws:s3:::'"${bucket}"'/*"]}]}'
 done
-/usr/sbin/sshd -V 2>&1 | head -n 1
+/usr/sbin/sshd -V 2>&1 | sed -n 1p
 EOF
-docker exec "${name}-s3" versitygw --version | head -n 1
+docker exec "${name}-s3" versitygw --version | sed -n 1p
 
 failed=0
 for one in copystore copies redgres; do
