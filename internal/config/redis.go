@@ -21,7 +21,7 @@ func (c *Config) loadRedis() error {
 	c.RedisPublicPort = strings.TrimSpace(os.Getenv("REDGRES_REDIS_PUBLIC_PORT"))
 	c.RedisContainerAddress = strings.TrimSpace(os.Getenv("REDGRES_REDIS_CONTAINER_ADDRESS"))
 	if c.RedisContainerAddress != "" && !containerAddress.MatchString(c.RedisContainerAddress) {
-		return errors.New("REDGRES_REDIS_CONTAINER_ADDRESS: must be a name and a port, as redgres-redis:6379")
+		return errors.New("REDGRES_REDIS_CONTAINER_ADDRESS: must be a name in small letters and a port")
 	}
 	if v, err := envBool("REDGRES_REDIS_ALLOW_PLAINTEXT"); err != nil {
 		return err

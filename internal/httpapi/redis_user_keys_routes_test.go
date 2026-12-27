@@ -18,7 +18,7 @@ func callUser(t *testing.T, h http.Handler, method, path, cookie, csrf, body str
 	t.Helper()
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, authed(method, "/api/v1/redis/users/"+path, cookie, csrf, body))
-	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+	if got := rec.Header().Get("Cache-Control"); !strings.HasPrefix(got, "no-store") {
 		t.Fatalf("%s %s: Cache-Control = %q", method, path, got)
 	}
 	var out map[string]any

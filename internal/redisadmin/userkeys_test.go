@@ -99,6 +99,7 @@ func TestRefused(t *testing.T) {
 		{Count: 1, Reason: RefusedKey, Object: strings.Repeat("k", 100), Username: "shop", Command: "get", First: at(9), Last: at(9)},
 		{Count: 1, Reason: RefusedChannel, Object: "news", Username: "shop", Command: "subscribe", First: at(10), Last: at(10)},
 		{Count: 4, Reason: RefusedSignIn, Object: "AUTH", Username: "shop", Command: "auth", First: at(11), Last: at(11)},
+		{Count: 800, Reason: RefusedCommand, Object: "client|setinfo", Username: "shop", Command: "client", First: at(90), Last: at(1)},
 		{Count: 9, Reason: RefusedCommand, Object: "keys", Username: "blog", Command: "keys", First: at(1), Last: at(1)},
 	}}
 	got, err := NewService(mem).Refused(context.Background(), "shop")

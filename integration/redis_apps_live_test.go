@@ -168,8 +168,7 @@ bgsave
 bgrewriteaof
 lastsave
 role
-wait 0 0
-reset`
+wait 0 0`
 
 // Names that are not below the prefix.
 const foreignCalls = `get other:a

@@ -69,7 +69,7 @@ func (s *Service) Refused(ctx context.Context, username string) ([]Refusal, erro
 	}
 	found := map[kind]*Refusal{}
 	for _, entry := range entries {
-		if entry.Username != username || user.allows(entry) {
+		if entry.Username != username || user.allows(entry) || isIntroduction(entry) {
 			continue
 		}
 		k := kind{reason: entry.Reason, printable: true, script: entry.InScript}
@@ -105,6 +105,13 @@ func (s *Service) Refused(ctx context.Context, username string) ([]Refusal, erro
 		return cmp.Or(b.Last.Compare(a.Last), cmp.Compare(b.Count, a.Count), strings.Compare(a.Command, b.Command), strings.Compare(a.NameStart, b.NameStart))
 	})
 	return out[:min(len(out), maxRefusals)], nil
+}
+
+// isIntroduction is true for the command with which a library tells Redis its own name at every
+// connection. It does not wait for a yes, so this is never why an application fails, and it
+// would stand above what is.
+func isIntroduction(entry ACLLogEntry) bool {
+	return entry.Reason == RefusedCommand && strings.EqualFold(entry.Object, "client|setinfo")
 }
 
 // allows says whether the present rules of the user would let this through. It knows only

@@ -12,7 +12,7 @@
 - `X-Request-ID` is a server-generated 128-bit value (32 lowercase hex characters) echoed as `request_id`. An inbound `X-Request-ID` is not trusted or copied (log-injection defense; intentional divergence from the Redis source).
 - All `/api/v1/*` responses set `Cache-Control: no-store`. Credential-bearing routes (including login/session CSRF responses and every project credential issue/reveal/rotate route) strengthen this to `Cache-Control: no-store, max-age=0` plus `Pragma: no-cache` on success and error paths.
 - Body limit: 64 KiB by default; lower endpoint limits are allowed.
-- Request bodies that are decoded as JSON reject unknown fields and trailing JSON values. Empty-body and ignore-body routes stay as already frozen: they do not decode a password, and extra JSON is ignored (PG-005 and REDIS-011 reveal; REDIS-007 rotate). Do not force those routes through `decodeJSON`.
+- Request bodies that are decoded as JSON reject unknown fields and trailing JSON values. Empty-body and ignore-body routes stay as already frozen: they do not decode a password, and extra JSON is ignored (PG-005 and REDIS-011 reveal). Do not force those routes through `decodeJSON`. The body of a Redis rotation is optional; when there is one, it is decoded.
 - List endpoints use cursor pagination where records can grow; row browsing uses bounded offset/keyset semantics documented per endpoint.
 - Credentials never appear in GET responses.
 
@@ -1969,7 +1969,7 @@ Actions are `redis.user.enable` / `redis.user.disable`; target is the username; 
 }
 ```
 
-At most 20, the latest first, with everything that is alike as one. `reason` is `command`, `key`, `channel`, or `auth` for a sign-in with a wrong password or while the user was off. `can_allow` is `true` for a command of the allow-list. What the present rules allow is left out. `name_start` is the name of the key or channel up to its first colon and 40 characters at most, never the whole of a longer one, because the rest can be a session token. Redis keeps at most 128 entries of all users together, and none from before its last start. Without the right to `ACL LOG` the answer is `403` `forbidden`.
+At most 20, the latest first, with everything that is alike as one. `reason` is `command`, `key`, `channel`, or `auth` for a sign-in with a wrong password or while the user was off. `can_allow` is `true` for a command of the allow-list. What the present rules allow is left out, and so is `client|setinfo`, with which a library tells its own name at every connection and does not wait for a yes. `name_start` is the name of the key or channel up to its first colon and 40 characters at most, never the whole of a longer one, because the rest can be a session token. Redis keeps at most 128 entries of all users together, and none from before its last start. Without the right to `ACL LOG` the answer is `403` `forbidden`.
 
 **GET `/api/v1/redis/users/{username}/keys` (REDIS-013).** Session cookie and `redis.read`. It goes through the names of all databases with `SCAN`, for 2 seconds or 2,000,000 names at most, and asks for the size of up to 2,000 of the keys it found.
 

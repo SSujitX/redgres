@@ -26,7 +26,7 @@ Containers on the same server could not reach Redis at all: it listens on `127.0
 6. **What an application with this preset can still see or do to others.** `SCAN` shows the names of all keys, not their values. All presets with `SCAN` always did. `INFO` shows figures of the whole Redis and no secret. A script that never ends stops Redis for everybody, until somebody with full rights runs `SCRIPT KILL`; the documentation has the command. Projects that must not know of each other at all need a Redis of their own.
 7. **Patterns of messages are compared letter by letter.** Redis lets a user `PSUBSCRIBE` only to a pattern that stands in its rules as it is. So the rules also name the patterns of the libraries we know, each below the prefix: the older adapter of Socket.IO, and the remote control and the events of Celery. They give nothing that `&shop:*` does not.
 8. **The owner sees what Redis refused, and what the keys take.**
-   - The page of a user shows from `ACL LOG` which command, key or channel was refused, how often and when, and one step allows a command that is on the list. Of a key it shows the name up to the first colon, 40 letters at most, because the rest can be a session token, and never a value.
+   - The page of a user shows from `ACL LOG` which command, key or channel was refused, how often and when, and one step allows a command that is on the list. Of a key it shows the name up to the first colon, 40 letters at most, because the rest can be a session token, and never a value. `CLIENT SETINFO` is left out: libraries tell Redis their name with it and go on when it is refused, so it is never the reason that an application fails.
    - It counts the keys below the prefix in all databases, for two seconds at most, and reckons their memory from a sample.
    - It can delete all of them. This needs the switch **Delete Redis keys** (ADR-015), the typed prefix and the owner password, goes with `UNLINK` in steps of 500 for one minute at most, says when some are left, and is audited with the number and without a name. An API key needs `redis.destructive` for it.
 9. **Nothing that somebody added by hand goes away in silence.** Redgres names every rule that it would not have made. A change of the permissions is refused until the request names those rules as well, and the console asks for that with a tick.
@@ -52,7 +52,7 @@ Tried with the real library against a user of the preset `app` on 8.2.13, or rea
 | BullMQ | `prefix: "shop:bull"` for every `Queue`, `Worker` and `QueueEvents`. Not `keyPrefix` of ioredis, which BullMQ refuses |
 | Bull 4 | `prefix: "shop:bull"` |
 | ioredis | `keyPrefix: "shop:"`. It does not reach the channels of `publish` and `subscribe` |
-| Socket.IO, `@socket.io/redis-adapter` | `key: "shop:socket.io"`; the sharded adapter: `channelPrefix: "shop:socket.io"` |
+| Socket.IO, `@socket.io/redis-adapter` | `key: "shop:socket.io"`; the sharded adapter: `channelPrefix: "shop:socket.io"`; `@socket.io/redis-streams-adapter`: `streamName: "shop:socket.io"`, `sessionKeyPrefix: "shop:socket.io:session:"` and `channelPrefix: "shop:socket.io"` |
 | Celery | `global_keyprefix: "shop:"` in `broker_transport_options` and in `result_backend_transport_options` |
 | RQ | None. Its keys begin with `rq:`, so its user gets the prefix `rq` |
 | django-redis | `KEY_PREFIX: "shop"`. `cache.clear()` needs `FLUSHDB` and is refused; `delete_pattern` works |

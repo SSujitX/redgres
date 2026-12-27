@@ -522,9 +522,12 @@ func TestAPatchKeepsTheNetworkForContainers(t *testing.T) {
 		if err := r.Replace(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		f.is("with a network", release.RedisImage("8.2"))
-		if raw, err := os.ReadFile(redisComposeFile); err != nil || string(raw) != withNetwork(composeWith(release.RedisImage("8.2"))) {
+		raw, err := os.ReadFile(redisComposeFile)
+		if err != nil || string(raw) != withNetwork(composeWith(release.RedisImage("8.2"))) {
 			t.Fatalf("%s, %v", raw, err)
+		}
+		if f.image != release.RedisImage("8.2") || f.status != "running" || f.keys != 1000 {
+			t.Fatalf("the container is %s and has %s with %d keys", f.status, f.image, f.keys)
 		}
 	}
 }
