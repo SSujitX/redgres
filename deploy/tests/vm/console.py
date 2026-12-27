@@ -2,7 +2,7 @@
 """The owner at the console of this virtual machine, over its API. Called by run.sh, as root.
 
 usage: console.py account | seed | data | redis present|missing | url direct|pooled | open ADDRESS SOURCE | close | terminal |
-                  extensions | extended [restore] | packages | backup | restores | schedule | download FILE | logs |
+                  extensions | extended [restore] | packages | backup | without | restores | schedule | download FILE | logs |
                   updates | memory | reboot | rebooted | hide
 
 Prints one line "ok ..." or "not ok ..." for each check. The logs of the workflow are public,
@@ -228,6 +228,31 @@ def backup():
     ok("a backup and its restore test, %d s" % (time.time() - start), got == ["succeeded", "succeeded"], (status, got))
 
 
+def without():
+    """Somebody stopped Redis: every database is saved and tested all the same, and it says what is missing."""
+    subprocess.run(["docker", "stop", "redgres-redis"], capture_output=True)
+    r = subprocess.run(["systemctl", "start", "redgres-backup.service"], capture_output=True)
+    subprocess.run(["docker", "start", "redgres-redis"], capture_output=True)
+    status, data, _ = call("GET", "/backup")
+    last, run, test = (data.get(k) or {} for k in ("last_backup", "last_run", "last_restore_test"))
+    gap = [{"part": "redis", "reason": "redis_unavailable"}]
+    ok("a backup while Redis is stopped fails for Redis only", r.returncode != 0 and run.get("failure_code") == "redis_unavailable" and last.get("without") == gap, (status, run, last.get("without")))
+    ok("its databases passed the restore test", test.get("outcome") == "succeeded" and last.get("failed_databases") == [] and last.get("untested") == [], (test, last.get("failed_databases")))
+    page = backups()
+    one = page["backups"][0]
+    ok("the page has it, and a database can be deleted with it", one["without"] == gap and one["redis"] is None and one["test"] == "passed" and
+       DB in [d["name"] for d in one["databases"] if d["test"] == "passed"] and page["drop_backup_id"] == one["id"], {k: one[k] for k in ("without", "redis", "test")})
+    r = subprocess.run(["/opt/redgres/current/redgres", "backup", "status"], capture_output=True, text=True)
+    ok("the terminal says it, too", "WITHOUT REDIS" in r.stdout, "it does not")
+    for _ in range(60):
+        parts = {c["id"]: c["state"] for c in call("GET", "/status")[1].get("components", [])}
+        if parts.get("redis") == "ok":
+            break
+        time.sleep(1)
+    backup()
+    ok("the next one has Redis again", backups()["backups"][0]["without"] == [], backups()["backups"][0]["without"])
+
+
 def backups():
     status, data, _ = call("GET", "/backups")
     if status != 200:
@@ -330,7 +355,16 @@ def schedule():
     ok("then the timer leads to a backup", got == (0, "timer"), got)
     r = subprocess.run(["/opt/redgres/current/redgres", "backup", "status"], capture_output=True, text=True)
     ok("the terminal says when", "every day at %s, next " % on["time"] in r.stdout.split("\n")[0], r.stdout.split("\n")[0])
-    status, data, _ = choose(**{k: before[k] for k in ("enabled", "days", "time")}, keep_days=7)
+    status, data, _ = choose(every=5)
+    ok("every 5 hours is no choice", status == 400, why(status, data))
+    status, data, _ = choose(every=6)
+    ok("four a day", status == 200 and len(data["schedule"]["times"]) == 4 and on["time"] in data["schedule"]["times"], why(status, data))
+    tested = backups()["drop_backup_id"]
+    got, page = ask(), backups()
+    ok("another one of this day is made, and only saved", got == (0, "timer") and page["backups"][0]["test"] == "not_tested" and
+       page["backups"][0]["untested"] == [{"part": "databases", "reason": "once_a_day"}], (got, page["backups"][0]["test"], page["backups"][0]["untested"]))
+    ok("the tested one stays the one for a deletion", page["drop_backup_id"] == tested, page["drop_backup_id"] == page["backups"][0]["id"])
+    status, data, _ = choose(**{k: before[k] for k in ("enabled", "days", "time", "every")}, keep_days=7)
     ok("and back", status == 200, why(status, data))
 
 
@@ -682,5 +716,5 @@ elif command == "download":
 elif command == "extended":
     extended(*rest)
 else:
-    {"seed": seed, "data": data, "terminal": terminal, "extensions": extensions, "packages": packages, "backup": backup, "restores": restores,
+    {"seed": seed, "data": data, "terminal": terminal, "extensions": extensions, "packages": packages, "backup": backup, "without": without, "restores": restores,
      "schedule": schedule, "logs": logs, "updates": updates, "memory": memory, "reboot": reboot, "rebooted": rebooted}[command]()
