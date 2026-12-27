@@ -12,7 +12,7 @@ import (
 
 // The page Extensions of PostgreSQL (ADR-028). The list is fixed. What an
 // installation would bring comes from the last look of the root job, and what is
-// installed and where it is on from PostgreSQL itself. Changes are four actions of
+// installed and where it is on from PostgreSQL itself. Changes are five actions of
 // the job, see handleServerCareAction.
 
 const (
@@ -50,7 +50,10 @@ type postgresExtension struct {
 	// what the last look found.
 	Installed bool `json:"installed"`
 	// Version is the one that PostgreSQL would turn on now.
-	Version   string                    `json:"version"`
+	Version string `json:"version"`
+	// Update is a newer package of it, as the last look found it. It is null when the
+	// newest one is installed, and for what comes with PostgreSQL itself.
+	Update    *postgresExtensionUpdate  `json:"update"`
 	Package   *postgresExtensionPackage `json:"package"`
 	Why       string                    `json:"why"`
 	Preload   string                    `json:"preload"`
@@ -75,12 +78,25 @@ type postgresExtensionPackage struct {
 	Plan    string `json:"plan"`
 }
 
+// postgresExtensionUpdate is a newer package of an extension that is installed. It
+// comes with the updates of this server. Of one that somebody holds back, or that
+// could come only when others go, the version is not known.
+type postgresExtensionUpdate struct {
+	Version string `json:"version"`
+	Held    bool   `json:"held"`
+}
+
 type postgresExtensionDatabase struct {
 	Name  string `json:"name"`
 	Known bool   `json:"known"`
 	// Others are extensions that somebody added by hand. The console never changes
 	// them.
 	Others []string `json:"others"`
+}
+
+// extensionOffer is the part of PostgreSQL that an update needs to know beforehand.
+type extensionOffer interface {
+	OfferedExtension(ctx context.Context, name string) (string, error)
 }
 
 // extensionCatalog is the part of PostgreSQL that the page needs.
@@ -166,7 +182,7 @@ func (s *Server) handlePostgresExtensions(w http.ResponseWriter, r *http.Request
 	if state != nil && state.PostgresMajor == 0 && state.Outdated {
 		state = nil
 	}
-	looked := map[string]servercare.Extension{}
+	looked, waiting := map[string]servercare.Extension{}, map[string]*postgresExtensionUpdate{}
 	if state != nil {
 		body.Major, body.Preload = state.PostgresMajor, state.Preload
 		if at := state.At.UTC(); !at.IsZero() {
@@ -177,6 +193,12 @@ func (s *Server) handlePostgresExtensions(w http.ResponseWriter, r *http.Request
 		}
 		for _, found := range state.Extensions {
 			looked[found.Name] = found
+		}
+		for _, held := range state.HeldBack {
+			waiting[held] = &postgresExtensionUpdate{Held: true}
+		}
+		for _, one := range state.Packages {
+			waiting[one.Name] = &postgresExtensionUpdate{Version: one.To}
 		}
 	}
 
@@ -203,6 +225,10 @@ func (s *Server) handlePostgresExtensions(w http.ResponseWriter, r *http.Request
 		if live != nil {
 			// What is there counts, whoever put it there (ADR-028, point 12).
 			entry.Version, entry.Installed = live.Offered[extension.Name]
+		}
+		if packages := extension.Packages(s.system, body.Major); entry.Installed && len(packages) > 0 {
+			// The first one holds the library.
+			entry.Update = waiting[packages[0]]
 		}
 		if !entry.Installed {
 			entry.Why = found.Why

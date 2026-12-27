@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/SSujitX/redgres/internal/apikeys"
 	"github.com/SSujitX/redgres/internal/config"
+	"github.com/SSujitX/redgres/internal/hostsystem"
 	"github.com/SSujitX/redgres/internal/pgextensions"
 	"github.com/SSujitX/redgres/internal/postgresadmin"
 	"github.com/SSujitX/redgres/internal/servercare"
@@ -93,7 +95,7 @@ func (f *careFixture) extensions() (body postgresExtensionsBody, raw string) {
 	}
 	// Whatever is known, the list is the fixed one, in its order, and no list is null.
 	all := pgextensions.All()
-	rest := strings.NewReplacer(`"package":null`, "", `"looked_at":null`, "").Replace(rec.Body.String())
+	rest := strings.NewReplacer(`"package":null`, "", `"update":null`, "", `"looked_at":null`, "").Replace(rec.Body.String())
 	if len(body.Extensions) != len(all) || body.Databases == nil || strings.Contains(rest, "null") {
 		f.Fatalf("%s", rec.Body)
 	}
@@ -129,12 +131,12 @@ func TestPostgresExtensionsShowsTheLookAndWhatPostgreSQLSays(t *testing.T) {
 	}
 	for _, want := range []string{
 		`{"available":true,"reason":"","major":19,"looked_at":"2026-12-27T10:00:00Z","preload":"free","postgres":true,"extensions":[` +
-			`{"name":"vector","group":"search","bundled":false,"installed":false,"version":"","package":{"name":"postgresql-19-pgvector","version":"0.8.1-1.pgdg24.04+1","count":1,"bytes":337000,"plan":"` + vectorPlan + `"},"why":"","preload":"","loaded":false,"databases":[]},` +
-			`{"name":"pg_trgm","group":"search","bundled":true,"installed":true,"version":"1.6","package":null,"why":"","preload":"","loaded":false,"databases":[{"name":"blog","version":"1.5"},{"name":"shop","version":"1.6"}]},`,
-		`{"name":"postgis","group":"places","bundled":false,"installed":false,"version":"","package":null,"why":"sources","preload":"","loaded":false,"databases":[]}`,
-		`{"name":"h3","group":"places","bundled":false,"installed":false,"version":"","package":null,"why":"update","preload":"","loaded":false,"databases":[]}`,
-		`{"name":"hypopg","group":"speed","bundled":false,"installed":true,"version":"1.4.2","package":null,"why":"","preload":"","loaded":false,"databases":[{"name":"shop","version":"1.4.1"}]}`,
-		`{"name":"pg_stat_statements","group":"speed","bundled":true,"installed":true,"version":"1.6","package":null,"why":"","preload":"pg_stat_statements","loaded":false,"databases":[]}`,
+			`{"name":"vector","group":"search","bundled":false,"installed":false,"version":"","update":null,"package":{"name":"postgresql-19-pgvector","version":"0.8.1-1.pgdg24.04+1","count":1,"bytes":337000,"plan":"` + vectorPlan + `"},"why":"","preload":"","loaded":false,"databases":[]},` +
+			`{"name":"pg_trgm","group":"search","bundled":true,"installed":true,"version":"1.6","update":null,"package":null,"why":"","preload":"","loaded":false,"databases":[{"name":"blog","version":"1.5"},{"name":"shop","version":"1.6"}]},`,
+		`{"name":"postgis","group":"places","bundled":false,"installed":false,"version":"","update":null,"package":null,"why":"sources","preload":"","loaded":false,"databases":[]}`,
+		`{"name":"h3","group":"places","bundled":false,"installed":false,"version":"","update":null,"package":null,"why":"update","preload":"","loaded":false,"databases":[]}`,
+		`{"name":"hypopg","group":"speed","bundled":false,"installed":true,"version":"1.4.2","update":null,"package":null,"why":"","preload":"","loaded":false,"databases":[{"name":"shop","version":"1.4.1"}]}`,
+		`{"name":"pg_stat_statements","group":"speed","bundled":true,"installed":true,"version":"1.6","update":null,"package":null,"why":"","preload":"pg_stat_statements","loaded":false,"databases":[]}`,
 		// Every project database, and nothing of the databases of the server. What is not on the list was added by hand.
 		`"databases":[{"name":"blog","known":true,"others":[]},{"name":"shop","known":true,"others":["dblink","timescaledb"]}],"databases_cut":false,"request_id":"`,
 	} {
@@ -344,13 +346,14 @@ func TestPostgresExtensionsIsForKeysThatMayRead(t *testing.T) {
 	if rec := keys.send(keyRequest(http.MethodGet, extensionsPath, "", "")); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("without a key: %d %s", rec.Code, rec.Body)
 	}
-	// No key installs an extension, turns one on or off, or restarts PostgreSQL.
+	// No key installs an extension, turns one on or off, updates one, or restarts PostgreSQL.
 	all := keys.key("all", apikeys.Grantable...)
 	for action, body := range map[string]string{
 		"extension-install": `{"extension":"vector","plan":"` + vectorPlan + `"}`,
 		"extension-on":      `{"extension":"vector","database":"shop"}`,
 		"extension-off":     `{"extension":"vector","database":"shop"}`,
 		"extension-load":    `{"extension":"pg_stat_statements"}`,
+		"extension-update":  `{"extension":"hypopg","version":"1.4.2","targets":["shop"]}`,
 	} {
 		keys.expect(keys.send(keyRequest(http.MethodPost, carePath+"/"+action, all, body)), http.StatusForbidden, CodeConsoleOnly)
 	}
@@ -366,7 +369,7 @@ func TestPostgresExtensionsIsForKeysThatMayRead(t *testing.T) {
 	}
 }
 
-// Each of the four actions becomes the request that the job knows, with the name
+// Each of the five actions becomes the request that the job knows, with the name
 // of an extension and of a database and nothing else, and an entry in the audit
 // log for its start and its end.
 func TestExtensionActionsBecomeRequests(t *testing.T) {
@@ -376,6 +379,10 @@ func TestExtensionActionsBecomeRequests(t *testing.T) {
 		{"extension-on", `"extension":"vector","database":"shop"`, "postgres.extension.on", "vector in shop", `"database":"shop","extension":"vector"`},
 		{"extension-off", `"extension":"uuid-ossp","database":"blog"`, "postgres.extension.off", "uuid-ossp in blog", `"database":"blog","extension":"uuid-ossp"`},
 		{"extension-load", `"extension":"pg_stat_statements"`, "postgres.extension.load", "pg_stat_statements", `"extension":"pg_stat_statements"`},
+		{"extension-update", `"extension":"hypopg","version":"1.4.2","targets":["shop"]`, "postgres.extension.update", "hypopg in shop",
+			`"database_count":1,"databases":"shop","extension":"hypopg","version":"1.4.2"`},
+		{"extension-update", `"extension":"pg_trgm","version":"1.6","targets":["shop","blog"]`, "postgres.extension.update", "pg_trgm in 2 databases",
+			`"database_count":2,"databases":"shop, blog","extension":"pg_trgm","version":"1.6"`},
 	} {
 		event := "admin " + tc.audited + " [" + tc.target + "] "
 		before := f.audited()
@@ -384,14 +391,18 @@ func TestExtensionActionsBecomeRequests(t *testing.T) {
 
 		raw := f.ask(tc.action, tc.fields)
 		asked := f.accepted(raw)
-		var sent struct{ Extension, Database, Plan string }
+		var sent struct {
+			Extension, Database, Plan, Version string
+			Targets                            []string
+		}
 		if err := json.Unmarshal([]byte("{"+tc.fields+"}"), &sent); err != nil {
 			t.Fatal(err)
 		}
-		if string(asked.Action) != tc.action || asked.Extension != sent.Extension || asked.Database != sent.Database || asked.Plan != sent.Plan {
+		if string(asked.Action) != tc.action || asked.Extension != sent.Extension || asked.Database != sent.Database || asked.Plan != sent.Plan ||
+			asked.Version != sent.Version || !slices.Equal(asked.Targets, sent.Targets) {
 			t.Fatalf("%s asks for %+v", tc.action, asked)
 		}
-		if run := f.read().Run; run == nil || !run.Waiting || run.Extension != sent.Extension || run.Database != sent.Database {
+		if run := f.read().Run; run == nil || !run.Waiting || run.Extension != sent.Extension || run.Database != sent.Database || !slices.Equal(run.Targets, sent.Targets) {
 			t.Fatalf("%s waiting: %+v", tc.action, run)
 		}
 		f.refused(f.ask("extension-load", `"extension":"pg_stat_statements"`), http.StatusConflict, CodeOperationInProgress)
@@ -418,7 +429,7 @@ func TestExtensionActionsBecomeRequests(t *testing.T) {
 			t.Fatalf("%s: audit = %q, want %q", tc.action, got, want)
 		}
 	}
-	if body := f.call(http.MethodGet, carePath, "").Body.String(); !strings.Contains(body, `"version":"","extension":"pg_stat_statements","database":"",`) || !strings.Contains(body, `"left_out":null,"done":8,"total":8}`) {
+	if body := f.call(http.MethodGet, carePath, "").Body.String(); !strings.Contains(body, `"version":"1.6","extension":"pg_trgm","database":"","targets":["shop","blog"],"refused":null,`) || !strings.Contains(body, `"left_out":null,"done":8,"total":8}`) {
 		t.Fatalf("%s", body)
 	}
 
@@ -435,9 +446,74 @@ func TestExtensionActionsBecomeRequests(t *testing.T) {
 	if got := f.audited(); got[len(got)-1] != `admin postgres.extension.off [vector in shop] failure {"database":"shop","extension":"vector","failed":"in_use"}` {
 		t.Fatalf("audit = %q", got)
 	}
+
+	// An update that did not work everywhere says where.
+	asked = f.accepted(f.ask("extension-update", `"extension":"pg_trgm","version":"1.6","targets":["shop","blog"]`))
+	ended = time.Now()
+	f.say(f.srv.care.run, servercare.Run{Request: asked, StartedAt: ended, EndedAt: &ended, BootID: thisBoot, Failed: servercare.FailedSome, Done: 2, Total: 2,
+		Refused: []servercare.Refused{{Database: "blog", Failed: servercare.FailedStillUsed}}})
+	if got := f.read().Run; got.Failed != servercare.FailedSome || !slices.Equal(got.Refused, []servercare.Refused{{Database: "blog", Failed: servercare.FailedStillUsed}}) {
+		t.Fatalf("%+v", got)
+	}
+	if _, open, err := f.srv.settleCare(time.Now()); open || err != nil {
+		t.Fatal(open, err)
+	}
+	if got := f.audited(); got[len(got)-1] != `admin postgres.extension.update [pg_trgm in 2 databases] failure {"database_count":2,"databases":"shop, blog","extension":"pg_trgm","failed":"some_databases","refused":"blog","version":"1.6"}` {
+		t.Fatalf("audit = %q", got[len(got)-1])
+	}
 	if strings.Contains(strings.Join(f.audited(), "\n"), ownerPassword) {
 		t.Fatal("the audit log holds the owner password")
 	}
+}
+
+// The audit log takes only so much text, and an event that does not fit would be lost.
+func TestExtensionUpdateNamesOnlyAsManyDatabasesAsFit(t *testing.T) {
+	names := []string{}
+	for i := range servercare.MaxTargets {
+		names = append(names, fmt.Sprintf("d%03d%s", i, strings.Repeat("x", 59)))
+	}
+	if got := listedNames(names); len(got) > 1024 || !strings.HasPrefix(got, names[0]+", "+names[1]+", ") || !strings.HasSuffix(got, ", …") {
+		t.Errorf("%d characters: %s", len(got), got)
+	}
+	if got := listedNames(names[:3]); got != strings.Join(names[:3], ", ") || listedNames(nil) != "" {
+		t.Errorf("%s", got)
+	}
+}
+
+// The version of the package that waits is what tells the owner whether an extension is
+// the newest one for this PostgreSQL.
+func TestPostgresExtensionsShowsTheUpdateThatWaits(t *testing.T) {
+	f, catalog := newExtensionFixture(t)
+	state := extensionState()
+	state.Packages = []servercare.Package{{Name: "postgresql-19", From: "19.0-1", To: "19.1-1"}, {Name: "postgresql-19-hypopg", From: "1.4.2-1", To: "1.4.6-1"},
+		{Name: "postgresql-19-pgvector", From: "", To: "0.8.2-1"}, {Name: "postgresql-18-ip4r", From: "2.4-1", To: "2.5-1"}, {Name: "ip4r_19", From: "2.4-1", To: "2.5-1"}}
+	state.HeldBack = []string{"Redis", "postgresql-19-postgis-3"}
+	catalog.Offered["postgis"] = "3.7.0"
+	f.say(f.srv.care.state, state)
+	want := func(name, update string) {
+		t.Helper()
+		body, _ := f.extensions()
+		got := ""
+		if found := extensionOf(body, name).Update; found != nil && found.Held {
+			got = "held"
+		} else if found != nil {
+			got = found.Version
+		}
+		if got != update {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+	want("hypopg", "1.4.6-1")
+	want("pg_trgm", "") // it comes with PostgreSQL
+	want("vector", "")  // it is not installed, and package says what would be
+	want("ip4r", "")    // a package for another PostgreSQL, and one of another system
+	want("postgis", "held")
+	f.srv.system = hostsystem.RHEL
+	want("ip4r", "2.5-1")
+	// Without an answer of PostgreSQL, the look knows whether it is installed.
+	f.srv.system = hostsystem.Debian
+	catalog.Err = errors.New("connection refused")
+	want("hypopg", "1.4.6-1")
 }
 
 // What the console knows itself, it refuses before it asks for the password.
@@ -464,6 +540,11 @@ func TestExtensionActionsTheConsoleRefuses(t *testing.T) {
 		{"extension-off", `"extension":"vector","database":"of_root"`, 409, CodeConflict, extensionNoProject},
 		{"extension-on", `"extension":"vector","database":"postgres"`, 403, CodeProtectedResource, "This PostgreSQL name is protected"},
 		{"extension-off", `"extension":"vector","database":"database_console_vault"`, 403, CodeProtectedResource, "This PostgreSQL name is protected"},
+		{"extension-update", `"extension":"hypopg","version":"1.4.2","targets":["shop","database_console_vault"]`, 403, CodeProtectedResource, "This PostgreSQL name is protected"},
+		{"extension-update", `"extension":"hypopg","version":"1.4.2","targets":["shop","of_root"]`, 409, CodeConflict, extensionNoProject},
+		// Another version than the one that the owner saw, and one whose files are gone.
+		{"extension-update", `"extension":"hypopg","version":"1.4.1","targets":["shop"]`, 409, CodeConflict, extensionVersion},
+		{"extension-update", `"extension":"postgis","version":"3.7.1","targets":["shop"]`, 409, CodeConflict, extensionVersion},
 	} {
 		rec := f.ask(tc.action, tc.fields)
 		if got := errorOf(t, rec); rec.Code != tc.status || got.Code != tc.code || got.Message != tc.message {
@@ -495,7 +576,15 @@ func TestExtensionActionsTheConsoleRefuses(t *testing.T) {
 	if got := wrong("extension-off", on); got.Code != CodeDependencyUnavailable {
 		t.Errorf("it asked for the password first: %+v", got)
 	}
-	catalog.Err = nil
+	const update = `"extension":"hypopg","version":"1.4.2","targets":["shop"]`
+	if got := wrong("extension-update", update); got.Code != CodeDependencyUnavailable {
+		t.Errorf("it asked for the password first: %+v", got)
+	}
+	catalog.Err, catalog.OfferedErr = nil, errors.New("canceling statement")
+	if got := wrong("extension-update", update); got.Code != CodeDependencyUnavailable {
+		t.Errorf("nobody knows what PostgreSQL offers: %+v", got)
+	}
+	catalog.OfferedErr = nil
 
 	// Without the job nothing can be asked for.
 	if err := os.Remove(f.srv.care.unitFile); err != nil {

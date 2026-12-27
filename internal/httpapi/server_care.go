@@ -12,6 +12,7 @@ import (
 	"math"
 	"os"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/SSujitX/redgres/internal/audit"
@@ -193,9 +194,13 @@ type careRun struct {
 	Parts     []servercare.Part  `json:"parts"`
 	Service   servercare.Service `json:"service"`
 	Version   string             `json:"version"`
-	// Extension and Database are what the four actions on extensions name (ADR-028).
+	// Extension and Database are what the actions on extensions name (ADR-028).
 	Extension string `json:"extension"`
 	Database  string `json:"database"`
+	// Targets are the databases of extension-update, and Refused those of them that keep
+	// the version they had.
+	Targets []string             `json:"targets"`
+	Refused []servercare.Refused `json:"refused"`
 
 	Updated int   `json:"updated"`
 	Removed int   `json:"removed"`
@@ -204,8 +209,8 @@ type careRun struct {
 	FreedMemory int64 `json:"freed_memory"`
 	// LeftOut are the parts that were asked for and still had to wait.
 	LeftOut []servercare.Part `json:"left_out"`
-	// Done and Total count the work of extension-install. Total is 0 until the job
-	// knows it.
+	// Done and Total count the work of extension-install, and the databases of
+	// extension-update. Total is 0 until the job knows it.
 	Done  int `json:"done"`
 	Total int `json:"total"`
 }
@@ -214,7 +219,7 @@ func (r *careRun) busy() bool { return r != nil && (r.Running || r.Waiting) }
 
 func careRunOf(q servercare.Request) *careRun {
 	return &careRun{ID: q.ID, Action: q.Action, StartedAt: q.At.UTC(), Scope: q.Scope, Databases: q.Databases, Parts: q.Parts, Service: q.Service, Version: q.Version,
-		Extension: q.Extension, Database: q.Database}
+		Extension: q.Extension, Database: q.Database, Targets: q.Targets}
 }
 
 // careAsked is the last request of the console.
@@ -243,7 +248,7 @@ func (s *Server) careNow(ask *careAsked, now time.Time) (asked, last *careRun) {
 		last.StartedAt, last.Step = run.StartedAt.UTC(), run.Step
 		last.Failed, last.Updated, last.Removed, last.Freed, last.FreedMemory = run.Failed, run.Updated, run.Removed, run.Freed, run.FreedMemory
 		last.LeftOut, last.EndedAt = run.LeftOut, run.EndedAt
-		last.Done, last.Total = run.Done, run.Total
+		last.Done, last.Total, last.Refused = run.Done, run.Total, run.Refused
 		restarted := run.BootID != "" && bootID != "" && run.BootID != bootID
 		age := careAge(now, run.StartedAt)
 		end := func(at time.Time, failed string) { last.EndedAt, last.Failed = &at, failed }
@@ -378,6 +383,11 @@ func careTarget(q servercare.Request) string {
 	case servercare.ExtensionOn, servercare.ExtensionOff:
 		// The list of the audit log shows no metadata, so the database stands here.
 		return q.Extension + " in " + q.Database
+	case servercare.ExtensionUpdate:
+		if len(q.Targets) == 1 {
+			return q.Extension + " in " + q.Targets[0]
+		}
+		return q.Extension + " in " + strconv.Itoa(len(q.Targets)) + " databases"
 	}
 	return "server"
 }
@@ -394,6 +404,8 @@ func careAction(q servercare.Request) string {
 		return "postgres.extension.off"
 	case servercare.ExtensionLoad:
 		return "postgres.extension.load"
+	case servercare.ExtensionUpdate:
+		return "postgres.extension.update"
 	}
 	return "server." + string(q.Action)
 }
@@ -406,8 +418,27 @@ func careMeta(q servercare.Request) map[string]any {
 		return map[string]any{"extension": q.Extension}
 	case servercare.ExtensionOn, servercare.ExtensionOff:
 		return map[string]any{"extension": q.Extension, "database": q.Database}
+	case servercare.ExtensionUpdate:
+		return map[string]any{"extension": q.Extension, "version": q.Version, "database_count": len(q.Targets), "databases": listedNames(q.Targets)}
 	}
 	return map[string]any{}
+}
+
+// listedNames puts names of databases into one text for the audit log. Only as many as
+// there is room for are written out; their number stands beside them.
+func listedNames(names []string) string {
+	const room = 1000 // the log takes 1024 characters
+	text := ""
+	for _, name := range names {
+		if len(text)+len(name)+len(", …") > room {
+			return text + ", …"
+		}
+		if text != "" {
+			text += ", "
+		}
+		text += name
+	}
+	return text
 }
 
 func (a *careAsked) record(tx *sql.Tx, outcome string, meta map[string]any) error {
@@ -460,6 +491,14 @@ func (a *careAsked) end(db *sql.DB, run *careRun) error {
 		meta["removed"], meta["freed"] = run.Removed, run.Freed
 		if slices.Contains(a.request.Parts, servercare.PartMemory) {
 			meta["freed_memory"] = run.FreedMemory
+		}
+	case servercare.ExtensionUpdate:
+		if len(run.Refused) > 0 {
+			refused := []string{}
+			for _, one := range run.Refused {
+				refused = append(refused, one.Database)
+			}
+			meta["refused"] = listedNames(refused)
 		}
 	}
 	if err := a.record(tx, outcome, meta); err != nil {

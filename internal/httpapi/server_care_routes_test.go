@@ -357,6 +357,17 @@ func TestServerCareRefusals(t *testing.T) {
 		{"extension-load", `"extension":"vector"`, 400, CodeValidationError, "extension"}, // it needs no library at the start
 		{"extension-load", `"extension":"pg_stat_statements","database":"shop"`, 400, CodeValidationError, "extension"},
 		{"extension-load", `"extension":"pg_stat_statements","service":"postgresql"`, 400, CodeValidationError, "extension"},
+		{"extension-update", `"version":"1.0.0","targets":["shop"]`, 400, CodeValidationError, "extension"},
+		{"extension-update", `"extension":"dblink","version":"1.2","targets":["shop"]`, 400, CodeValidationError, "extension"},
+		{"extension-update", `"extension":"vector","targets":["shop"]`, 400, CodeValidationError, "version"},
+		{"extension-update", `"extension":"postgis","version":"ANY","targets":["shop"]`, 400, CodeValidationError, "version"},
+		{"extension-update", `"extension":"vector","version":"1.0.0"`, 400, CodeValidationError, "targets"},
+		{"extension-update", `"extension":"vector","version":"1.0.0","targets":[]`, 400, CodeValidationError, "targets"},
+		{"extension-update", `"extension":"vector","version":"1.0.0","targets":["shop","shop"]`, 400, CodeValidationError, "targets"},
+		{"extension-update", `"extension":"vector","version":"1.0.0","targets":["shop; DROP DATABASE shop"]`, 400, CodeValidationError, "targets"},
+		{"extension-update", `"extension":"vector","version":"1.0.0","targets":"shop"`, 400, CodeValidationError, ""},
+		{"extension-update", `"extension":"vector","version":"1.0.0","targets":["shop","redgres_restore_0a1b2c3d"]`, 403, CodeProtectedResource, ""},
+		{"extension-update", `"extension":"vector","version":"1.0.0","targets":["shop"]`, 503, CodeDependencyUnavailable, ""}, // this server has no PostgreSQL
 	} {
 		rec := f.ask(tc.action, tc.fields)
 		got := errorOf(t, rec)
@@ -364,7 +375,7 @@ func TestServerCareRefusals(t *testing.T) {
 			t.Errorf("%s {%s}: %d %s, want %d %s %s", tc.action, tc.fields, rec.Code, rec.Body, tc.status, tc.code, tc.field)
 		}
 	}
-	for _, action := range []string{"update", "clean", "restart", "reboot", "upgrade", "extension-install", "extension-on", "extension-off", "extension-load"} {
+	for _, action := range []string{"update", "clean", "restart", "reboot", "upgrade", "extension-install", "extension-on", "extension-off", "extension-load", "extension-update"} {
 		if rec := f.call(http.MethodPost, carePath+"/"+action, ""); rec.Code != http.StatusBadRequest {
 			t.Errorf("%s without a body: %d %s", action, rec.Code, rec.Body)
 		}
@@ -389,7 +400,7 @@ func TestServerCareIsForTheOwner(t *testing.T) {
 		f.h.ServeHTTP(rec, authed(method, path, cookie, csrf, `{"service":"redis","owner_password":"`+ownerPassword+`"}`))
 		return rec
 	}
-	for _, path := range []string{"/check", "/update", "/clean", "/restart", "/reboot", "/upgrade", "/extension-install", "/extension-on", "/extension-off", "/extension-load"} {
+	for _, path := range []string{"/check", "/update", "/clean", "/restart", "/reboot", "/upgrade", "/extension-install", "/extension-on", "/extension-off", "/extension-load", "/extension-update"} {
 		if rec := send(http.MethodPost, carePath+path, "", ""); rec.Code != http.StatusUnauthorized {
 			t.Errorf("%s without a session: %d", path, rec.Code)
 		}
@@ -428,7 +439,7 @@ func TestServerCareShowsWhatTheJobWrote(t *testing.T) {
 	f.write(f.srv.care.run, `{"id":"`+carePlan+`","at":"2026-12-24T09:59:00Z","action":"clean","parts":["images"],"started_at":"2026-12-24T09:59:01Z","ended_at":"2026-12-24T09:59:30+00:00","failed":"no_space","boot_id":"`+thisBoot+`","removed":2,"freed":5}`)
 	want := `{"available":true,"state":{"at":"2026-12-24T10:00:00Z","outdated":true,"plan":"` + carePlan + `","packages":[],"package_count":0,"security_count":0,"held_back":[],"automatic":false,"reboot_needed":false,"reboot_for":[],"restart_needed":[],"services":[],` +
 		`"clean":[{"part":"images","bytes":7,"count":1,"items":[]}],"release":{"installed":"1.0.0","newer":false,"notes":[]},"extensions":[]},` +
-		`"run":{"id":"` + carePlan + `","action":"clean","running":false,"waiting":false,"step":"","failed":"no_space","started_at":"2026-12-24T09:59:01Z","ended_at":"2026-12-24T09:59:30Z","scope":"","databases":false,"parts":["images"],"service":"","version":"","extension":"","database":"",` +
+		`"run":{"id":"` + carePlan + `","action":"clean","running":false,"waiting":false,"step":"","failed":"no_space","started_at":"2026-12-24T09:59:01Z","ended_at":"2026-12-24T09:59:30Z","scope":"","databases":false,"parts":["images"],"service":"","version":"","extension":"","database":"","targets":null,"refused":null,` +
 		`"updated":0,"removed":2,"freed":5,"freed_memory":0,"left_out":null,"done":0,"total":0},"request_id":"`
 	if rec := f.call(http.MethodGet, carePath, ""); rec.Code != http.StatusOK || !strings.HasPrefix(rec.Body.String(), want) {
 		t.Fatalf("%d %s\nwant %s", rec.Code, rec.Body, want)

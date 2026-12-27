@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,6 +25,7 @@ const (
 
 	extensionChanged   = "This is not what the installation would bring any more. Look at the new list first."
 	extensionNoProject = "There is no project database with this name"
+	extensionVersion   = "PostgreSQL offers another version of this extension now. Look at the page again first."
 	extensionElsewhere = "Somebody set by hand which libraries PostgreSQL loads at its start. Redgres leaves that alone."
 )
 
@@ -70,7 +72,7 @@ func (s *Server) handleServerCareOutput(w http.ResponseWriter, r *http.Request) 
 
 // careField is the field that makes the request of an action, for the errors.
 var careField = map[servercare.Action]string{servercare.Update: "scope", servercare.Clean: "parts", servercare.Restart: "service", servercare.Upgrade: "version",
-	servercare.ExtensionInstall: "extension", servercare.ExtensionOn: "extension", servercare.ExtensionOff: "extension", servercare.ExtensionLoad: "extension"}
+	servercare.ExtensionInstall: "extension", servercare.ExtensionOn: "extension", servercare.ExtensionOff: "extension", servercare.ExtensionLoad: "extension", servercare.ExtensionUpdate: "extension"}
 
 // handleServerCareAction asks the root job for one action. The job checks all of
 // it again; the console only keeps mistakes and old plans away from it.
@@ -85,6 +87,7 @@ func (s *Server) handleServerCareAction(action servercare.Action) http.HandlerFu
 			Version       string             `json:"version"`
 			Extension     string             `json:"extension"`
 			Database      string             `json:"database"`
+			Targets       []string           `json:"targets"`
 			OwnerPassword string             `json:"owner_password"`
 		}
 		if err := decodeJSON(r, &body); err != nil && !(action == servercare.Check && errors.Is(err, io.EOF)) {
@@ -95,12 +98,12 @@ func (s *Server) handleServerCareAction(action servercare.Action) http.HandlerFu
 		_, _ = rand.Read(id) // never fails
 		request := servercare.Request{ID: hex.EncodeToString(id), At: time.Now().UTC(), Action: action,
 			Plan: body.Plan, Scope: body.Scope, Databases: body.Databases, Parts: body.Parts, Service: body.Service, Version: body.Version,
-			Extension: body.Extension, Database: body.Database}
+			Extension: body.Extension, Database: body.Database, Targets: body.Targets}
 		if request.Validate() != nil {
 			s.writeCareInvalid(w, r, request)
 			return
 		}
-		if request.Database != "" && postgresadmin.NewPolicy(s.liveConfig()).DatabaseDenied(request.Database) {
+		if named := databasesOf(request); len(named) > 0 && slices.ContainsFunc(named, postgresadmin.NewPolicy(s.liveConfig()).DatabaseDenied) {
 			s.writeError(w, r, http.StatusForbidden, CodeProtectedResource, "This PostgreSQL name is protected")
 			return
 		}
@@ -160,6 +163,14 @@ func (s *Server) handleServerCareAction(action servercare.Action) http.HandlerFu
 	}
 }
 
+// databasesOf are the project databases that a request names.
+func databasesOf(request servercare.Request) []string {
+	if request.Database != "" {
+		return []string{request.Database}
+	}
+	return request.Targets
+}
+
 // careUpToDate compares what the owner saw with what the last look found.
 func (s *Server) careUpToDate(request servercare.Request) bool {
 	switch request.Action {
@@ -184,7 +195,7 @@ func (s *Server) careUpToDate(request servercare.Request) bool {
 }
 
 // extensionRefused answers what the console knows itself against turning an
-// extension on or off, or loading one at the start, and says whether it did. It
+// extension on or off, updating it, or loading one at the start, and says whether it did. It
 // does not ask whether the extension is installed: what PostgreSQL offers counts,
 // and the job sees that better than the last look (ADR-028, point 12).
 func (s *Server) extensionRefused(w http.ResponseWriter, r *http.Request, request servercare.Request) bool {
@@ -194,7 +205,7 @@ func (s *Server) extensionRefused(w http.ResponseWriter, r *http.Request, reques
 			s.writeError(w, r, http.StatusConflict, CodeConflict, extensionElsewhere)
 			return true
 		}
-	case servercare.ExtensionOn, servercare.ExtensionOff:
+	case servercare.ExtensionOn, servercare.ExtensionOff, servercare.ExtensionUpdate:
 		var live *postgresadmin.Projects
 		if catalog, ok := s.postgres.(projectCatalog); ok {
 			ctx, cancel := context.WithTimeout(r.Context(), projectsWait)
@@ -207,8 +218,24 @@ func (s *Server) extensionRefused(w http.ResponseWriter, r *http.Request, reques
 			s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "PostgreSQL is unavailable")
 			return true
 		}
-		if !live.Databases[request.Database] {
+		if slices.ContainsFunc(databasesOf(request), func(name string) bool { return !live.Databases[name] }) {
 			s.writeError(w, r, http.StatusConflict, CodeConflict, extensionNoProject)
+			return true
+		}
+		if request.Action != servercare.ExtensionUpdate {
+			return false
+		}
+		// What the owner saw is what PostgreSQL still offers. The job asks that again.
+		offered, err := "", postgresadmin.ErrNotConfigured
+		if catalog, ok := s.postgres.(extensionOffer); ok {
+			offered, err = catalog.OfferedExtension(r.Context(), request.Extension)
+		}
+		switch {
+		case err != nil:
+			s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "PostgreSQL is unavailable")
+			return true
+		case offered != request.Version:
+			s.writeError(w, r, http.StatusConflict, CodeConflict, extensionVersion)
 			return true
 		}
 	}
@@ -229,6 +256,15 @@ func (s *Server) writeCareInvalid(w http.ResponseWriter, r *http.Request, reques
 		withDatabase.Database = "a"
 		if withDatabase.Validate() == nil {
 			field = "database"
+		}
+	}
+	if request.Action == servercare.ExtensionUpdate {
+		withTargets, withVersion := request, request
+		withTargets.Targets, withVersion.Version = []string{"a"}, "1"
+		if withTargets.Validate() == nil {
+			field = "targets"
+		} else if withVersion.Validate() == nil {
+			field = "version"
 		}
 	}
 	var fields map[string]string
