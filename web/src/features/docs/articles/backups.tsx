@@ -61,7 +61,11 @@ export function Backups() {
         </Term>
         <Term name="Not in a download">
           Databases that somebody made without Redgres. The backup on this server has them, and the page names them
-          before you download.
+          before you download. One command{" "}
+          <DocLink to="postgres-databases" at="A database that was made by hand">
+            hands them over
+          </DocLink>
+          , and the next backup has them for a download too.
         </Term>
         <Term name="In neither">
           Files that your applications keep on this server, the domain with its certificates, and the settings below{" "}

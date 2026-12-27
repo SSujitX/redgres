@@ -7,6 +7,7 @@ import {
   Troubleshooting,
   Words,
 } from "./help";
+import { PostgresMoveIn, TableDeleted } from "./moving";
 import {
   Credentials,
   PostgresConnect,
@@ -51,6 +52,7 @@ export const articleBodies: Record<DocArticleId, ComponentType> = {
   "postgres-databases": PostgresDatabases,
   "postgres-rows": PostgresRows,
   "postgres-connect": PostgresConnect,
+  "postgres-move-in": PostgresMoveIn,
   credentials: Credentials,
   "postgres-security": PostgresSecurity,
   "postgres-extensions": PostgresExtensions,
@@ -64,6 +66,7 @@ export const articleBodies: Record<DocArticleId, ComponentType> = {
   services: Services,
   backups: Backups,
   restore: Restore,
+  "table-deleted": TableDeleted,
   "move-server": MoveServer,
   "open-backup-file": OpenBackupFile,
   "restore-by-hand": RestoreByHand,
