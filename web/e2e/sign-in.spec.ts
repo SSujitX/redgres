@@ -127,8 +127,12 @@ for (const viewport of viewports) {
     const picture = dialog.getByRole("img", { name: "QR code with the key for your app" });
     await expect(picture).toBeVisible();
     await expect(dialog.getByLabel("Code from your app")).toBeFocused();
-    const sizes = await picture.evaluate((node) => [node.getBoundingClientRect().width, node.getBoundingClientRect().height, getComputedStyle(node.querySelector("rect")!).fill]);
-    expect(sizes).toEqual([sizes[0], sizes[0], "rgb(255, 255, 255)"]);
+    // A square on white, also in the dark theme: an app reads dark on light only. The dialog may still open.
+    const [wide, high, ground] = await picture.evaluate((node) => {
+      const box = node.getBoundingClientRect();
+      return [Math.round(box.width), Math.round(box.height), getComputedStyle(node.querySelector("rect")!).fill];
+    });
+    expect([high, ground]).toEqual([wide, "rgb(255, 255, 255)"]);
     await fits(page);
     await page.keyboard.type("123456");
     await page.keyboard.press("Enter");
