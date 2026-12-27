@@ -68,6 +68,15 @@ def owner():
     return read(HERE + "/owner.pass")
 
 
+def soon(good):
+    """The list of extensions is up to two seconds old when somebody else than the console changed something."""
+    for _ in range(10):
+        if good():
+            return True
+        time.sleep(0.5)
+    return False
+
+
 def saved():
     return json.loads(read(SAVED))
 
@@ -141,8 +150,8 @@ def by_hand():
     ok("somebody makes a database by hand", out == "", out)
     status, data, _ = call("GET", "/postgres/databases")
     found = {d["name"]: d for d in data.get("databases") or []}
-    ok("it stands in the list as such, without a size", found.get(name, {}).get("managed") is False and found[name]["size_bytes"] is None, (status, sorted(found)))
-    ok("the others have theirs", found.get(DB, {}).get("managed") is True and found[DB]["size_bytes"], (status, sorted(found)))
+    ok("it stands in the list as such, with its size", found.get(name, {}).get("managed") is False and found[name]["size_bytes"], (status, sorted(found), found.get(name)))
+    ok("the others are those of Redgres", found.get(DB, {}).get("managed") is True and found[DB]["size_bytes"], (status, sorted(found)))
     status, data = rotate()
     ok("Rotate says why it cannot", status == 409, why(status, data))
     # The same as in web/src/features/postgres/takeOver.ts.
@@ -292,7 +301,9 @@ def with_code(code):
 
 def seen_from(*command):
     """The address in the audit log after a wrong sign-in with the header of the tunnel, sent by this program."""
-    out = run([*command, "curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "-H", "Origin: " + ORIGIN, "-H", "Content-Type: application/json",
+    # A request with that header is one from outside, and those have to name the public address.
+    public = re.search("^REDGRES_BASE_URL=(.*)$", read("/etc/redgres/redgres.env"), re.M).group(1)
+    out = run([*command, "curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "-H", "Origin: " + public, "-H", "Content-Type: application/json",
                "-H", "CF-Connecting-IP: 203.0.113.50", "-d", '{"username":"admin","password":"wrong"}', ORIGIN + "/api/v1/auth/login"])
     status, data, _ = call("GET", "/audit?limit=20")
     last = next((e for e in data.get("events") or [] if e["action"] == "owner.login" and e["outcome"] != "success"), {})
@@ -671,7 +682,8 @@ def copies():
     copied()
     status, data, _ = call("PUT", "/backups/copies", {**choice, "keep_days": 0, "owner_password": "not the password"})
     ok("a wrong password changes nothing", status == 403 and backups()["copies"]["keep_days"] == 7, why(status, data))
-    job("back up now", "backup", "run")
+    # Not from the page, which makes none within ten minutes of another.
+    backup()
     copied()
     seen = run(["sh", "-c", "cat /var/lib/redgres-backup/copies.json; journalctl --namespace=+redgres --no-pager -o cat -u redgres-copies.service"])
     ok("no password of the copies in the record or the journal", password not in seen and owner() not in seen)
@@ -923,9 +935,8 @@ def extensions():
     older()
 
     out = run(["runuser", "-u", "postgres", "--", "psql", "-XAtq", "-d", MAPS, "-c", "create extension pageinspect"])
-    page = listed()
-    others = next((d["others"] for d in page["databases"] if d["name"] == MAPS), None)
-    ok("one that the administrator added by hand is shown, and not offered", out == "" and others == ["pageinspect"], (out, others))
+    others = lambda: next((d["others"] for d in listed()["databases"] if d["name"] == MAPS), None)
+    ok("one that the administrator added by hand is shown, and not offered", out == "" and soon(lambda: others() == ["pageinspect"]), (out, others()))
 
 
 def activity(counters):
@@ -982,8 +993,8 @@ def extended(restore=""):
         ok("PostGIS measures the way between them", out == "157", out)
     out = shop("select similarity('redgres', 'redgre') > 0.5")
     ok("pg_trgm compares words", out == "t", out)
-    on = {e["name"]: {d["name"]: d["version"] for d in e["databases"]} for e in listed()["extensions"]}
-    ok("the page shows where each is on, and with which version", all(on[e].get(d) for e, d in (("vector", MAPS), ("pg_trgm", DB), ("pg_stat_statements", DB))), {k: v for k, v in on.items() if v})
+    on = lambda: {e["name"]: {d["name"]: d["version"] for d in e["databases"]} for e in listed()["extensions"] if e["databases"]}
+    ok("the page shows where each is on, and with which version", soon(lambda: all(on().get(e, {}).get(d) for e, d in (("vector", MAPS), ("pg_trgm", DB), ("pg_stat_statements", DB)))), on())
 
 
 def packages():

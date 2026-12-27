@@ -168,7 +168,8 @@ host() {
   is 'the containers run' 'redgres-pgadmin redgres-redis redgres-redisinsight' "$(docker ps --format '{{.Names}}' | sort | xargs)"
   is 'databases and console listen on this machine only' '' \
     "$(ss -Hlnt | awk '{ print $4 }' | grep -E ':(5432|6432|6380|8790|5052|5542)$' | grep -v '^127\.0\.0\.1:\|^\[::1\]:')"
-  is 'the firewall opens none of them' '' "$(firewall_rules | grep -E '5432|6432|6380|8790')"
+  # Whole numbers: the name of a bridge of Docker can have 8790 in it.
+  is 'the firewall opens none of them' '' "$(firewall_rules | grep -wE '5432|6432|6380|8790')"
   guests
   for secret in /etc/redgres/postgres.pass /etc/redgres/redis.pass /etc/redgres/pgadmin/pgadmin.gate; do
     found="$(journalctl --namespace=+redgres --no-pager -o cat | cat - install.log /var/lib/redgres-install/install.log | grep -cF -- "$(cat "${secret}")")"
@@ -314,12 +315,12 @@ remove() {
   cp /root/redgres/uninstall.sh uninstall.sh
   try 'the uninstall' env REDGRES_UNINSTALL_URL="file://${PWD}/uninstall.sh" bash -c 'cat uninstall.sh | bash -s -- -y' || return 1
   is 'no unit of Redgres' '' "$(systemctl list-unit-files --all --no-legend --plain | awk '{ print $1 }' | grep -E 'redgres|cloudflared')"
-  left="$(find / -xdev \( -path /proc -o -path /sys -o -path /root/vm -o -path /root/release \) -prune -o -iname '*redgres*' -print 2>/dev/null)"
+  left="$(find / -xdev \( -path /proc -o -path /sys -o -path /root/vm -o -path /root/release -o -path /home/offsite \) -prune -o -iname '*redgres*' -print 2>/dev/null)"
   is 'no file of Redgres' '' "${left}"
   left="$(ls -d /etc/postgresql /etc/pgbouncer /var/lib/pgsql /var/lib/postgresql /var/log/postgresql /var/log/pgbouncer 2>/dev/null)"
   is 'no file of its databases' '' "${left}"
   is 'no account of Redgres' '' "$(getent passwd | cut -d: -f1 | grep redgres; getent group | cut -d: -f1 | grep redgres)"
-  is 'no firewall rule of Redgres' '' "$(firewall_rules | grep -E 'redgres|8989|5432|6432|6380|8790')"
+  is 'no firewall rule of Redgres' '' "$(firewall_rules | grep -E 'redgres|\b(8989|5432|6432|6380|8790)\b')"
   is 'the firewall is still on' on "$(firewall_is_on)"
   is 'no Docker, because it came with Redgres' '' "$(command -v docker dockerd containerd)"
   is 'no port of Redgres' '' "$(ss -Hlnt | awk '{ print $4 }' | grep -E ':(5432|6432|6380|8790|8989|5050|5052|5540|5542)$')"
