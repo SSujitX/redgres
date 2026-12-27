@@ -1088,3 +1088,14 @@
     border-radius: 0;
   }
 }
+
+/* Room for a count of two digits behind the longest word. */
+@media (max-width: 340px) {
+  .topbar {
+    padding: 0;
+  }
+
+  .topbar-health {
+    padding: 0 3px;
+  }
+}

@@ -1,0 +1,250 @@
+package watch
+
+import (
+	"strconv"
+	"strings"
+	"time"
+)
+
+// The sentences of the messages. The console has the same ones for Overview, in
+// web/src/features/alerts/findings.ts, and testdata/sentences.json holds both to each
+// other. The help stands only here: on Overview a button leads to the page.
+
+type words struct {
+	short string // for the title; sentence without its end when empty
+	text  func(p Params, now time.Time) string
+	help  string
+	over  string
+}
+
+func says(text string) func(Params, time.Time) string {
+	return func(Params, time.Time) string { return text }
+}
+
+const (
+	restartHelp = "What to do: open Redgres, go to Updates and clean-up and restart it there. The page Logs says why it stopped."
+	diskHelp    = "What to do: make room on the page Updates and clean-up, delete backups that you do not need, or get a larger disk."
+	backupHelp  = "What to do: open the page Backup and restore. It says what is wrong, and Back up now makes a new one."
+)
+
+var wordsOf = map[ID]words{
+	RecordsDown: {
+		text: says("Redgres cannot read its own records, so nobody can sign in to the console."),
+		help: "What to do: sign in to the server as root and look at the log with: journalctl --namespace redgres -u redgres",
+		over: "Redgres can read its own records again.",
+	},
+	PostgresDown: {
+		short: "PostgreSQL does not answer",
+		text:  says("PostgreSQL does not answer, so no website can reach its database."),
+		help:  restartHelp,
+		over:  "PostgreSQL answers again.",
+	},
+	PgBouncerDown: {
+		short: "PgBouncer does not answer",
+		text:  says("PgBouncer does not answer, so applications with a pooled connection cannot reach their databases."),
+		help:  restartHelp,
+		over:  "PgBouncer answers again.",
+	},
+	RedisDown: {
+		short: "Redis does not answer",
+		text:  says("Redis does not answer, so caches, sessions and queues do not work."),
+		help:  restartHelp,
+		over:  "Redis answers again.",
+	},
+	DiskDatabases: {short: "the disk with the databases is nearly full", text: diskText, help: diskHelp, over: "The disk with the databases has room again."},
+	DiskBackups:   {short: "the disk with the backups is nearly full", text: diskText, help: diskHelp, over: "The disk with the backups has room again."},
+	DiskSystem:    {short: "the disk of the system is nearly full", text: diskText, help: diskHelp, over: "The disk of the system has room again."},
+	RedisSave: {
+		short: "Redis cannot save its data",
+		text:  says("Redis could not save its data to the disk. Until that works, it can refuse to store anything new."),
+		help:  "What to do: see whether the disk is full. The log of Redis on the page Logs says what went wrong.",
+		over:  "Redis saves its data again.",
+	},
+	RedisFull: {
+		short: "Redis is nearly full",
+		text: func(p Params, _ time.Time) string {
+			return "Redis is " + strconv.Itoa(p.Percent) + "% full. When it is full, it refuses to store more."
+		},
+		help: "What to do: delete keys that nobody needs on the page Keys, or give Redis more memory.",
+		over: "Redis has room again.",
+	},
+	Connections: {
+		short: "the connections of PostgreSQL are nearly used up",
+		text: func(p Params, _ time.Time) string {
+			return strconv.Itoa(p.Used) + " of " + strconv.Itoa(p.Most) + " connections of PostgreSQL are in use. When all are taken, websites get an error."
+		},
+		help: "What to do: the page Security overview shows which database has how many. An application that opens too many should use the pooled connection.",
+		over: "PostgreSQL has free connections again.",
+	},
+	Memory: {
+		short: "the memory is almost used up",
+		text:  says("The memory has been almost full for ten minutes. When it is used up, Linux ends a program, and often that is PostgreSQL."),
+		help:  "What to do: the page Live stats shows which program takes the most.",
+		over:  "There is free memory again.",
+	},
+	Backup: {
+		text: func(p Params, now time.Time) string {
+			switch p.Reason {
+			case BackupNone:
+				return "There is no backup yet."
+			case BackupLate:
+				if p.At != nil {
+					return "There has been no backup for " + span(now.Sub(*p.At)) + "."
+				}
+			case BackupIncomplete:
+				return "The last backup has no good copy of " + things(p.Count, "database") + "."
+			}
+			return "The last backup did not work."
+		},
+		help: backupHelp,
+		over: "The backups work again.",
+	},
+	Copy: {
+		text: func(p Params, _ time.Time) string {
+			if p.Reason == CopyFailed {
+				return "The last copy of the backups to a place outside of this server did not work."
+			}
+			return "The newest backups have no copy outside of this server."
+		},
+		short: "the backups have no copy outside of this server",
+		help:  "What to do: open the page Backup and restore. If this server is lost, only a copy somewhere else is left.",
+		over:  "The newest backup has a copy outside of this server again.",
+	},
+	CertificateEnds: {
+		text: func(p Params, now time.Time) string {
+			if p.At != nil && !p.At.After(now) {
+				return "The certificate of the databases has run out. Programs that check it refuse to connect."
+			}
+			return "The certificate of the databases runs out in " + things(p.Count, "day") + " and was not renewed. Programs that check it then refuse to connect."
+		},
+		short: "the certificate of the databases was not renewed",
+		help:  "What to do: open the page Domain & Network and get a new certificate there.",
+		over:  "The certificate of the databases is renewed.",
+	},
+	RestartNeeded: {
+		short: "the server needs a restart",
+		text:  says("Updates are installed that work only after a restart of the server."),
+		help:  "What to do: choose a quiet hour and restart the server on the page Updates and clean-up. It is away for a minute or two.",
+		over:  "The server has restarted, and the updates are in use.",
+	},
+	UpdatesWait: {
+		short: "updates are waiting",
+		text: func(p Params, _ time.Time) string {
+			switch {
+			case p.Count == 1 && p.Security > 0:
+				return "1 security update has been waiting for more than two weeks."
+			case p.Count == 1:
+				return "1 update has been waiting for more than two weeks."
+			case p.Security > 0:
+				return strconv.Itoa(p.Count) + " updates have been waiting for more than two weeks, " + strconv.Itoa(p.Security) + " of them for security."
+			}
+			return strconv.Itoa(p.Count) + " updates have been waiting for more than two weeks."
+		},
+		help: "What to do: install them on the page Updates and clean-up.",
+		over: "The updates are installed.",
+	},
+	PgAdminDown: {
+		short: "pgAdmin does not answer",
+		text:  says("pgAdmin does not answer. The databases are not affected."),
+		help:  "What to do: open Redgres, go to Updates and clean-up and restart it there.",
+		over:  "pgAdmin answers again.",
+	},
+	RedisInsightDown: {
+		short: "Redis Insight does not answer",
+		text:  says("Redis Insight does not answer. Redis itself is not affected."),
+		help:  "What to do: open Redgres, go to Updates and clean-up and restart it there.",
+		over:  "Redis Insight answers again.",
+	},
+	MessagesFail: {
+		short: "messages do not arrive",
+		text: func(p Params, _ time.Time) string {
+			if len(p.Ways) == 1 && p.Ways[0] == "life" {
+				return "The watch service does not get the sign of life."
+			}
+			return "Messages about this server do not arrive everywhere."
+		},
+		help: "What to do: open Settings, Alerts. It says what went wrong, and there is a test for each way.",
+		over: "Messages arrive again.",
+	},
+	SignInsRefused: {
+		short: "many refused sign-ins",
+		text: func(p Params, _ time.Time) string {
+			return strconv.Itoa(p.Count) + " sign-ins to the console were refused within one hour."
+		},
+		help: "What to do: if it was not you, somebody is guessing the password. The page Audit shows the addresses. A long password and Cloudflare Access keep them out.",
+		over: "No more sign-ins were refused for a day.",
+	},
+	NewAddress: {
+		short: "a sign-in from a new address",
+		text: func(p Params, _ time.Time) string {
+			if p.Count > 1 {
+				return "Somebody signed in to the console from " + p.Address + " and " + counted(p.Count-1, "other address", "other addresses") + ", which were not seen in the last 90 days."
+			}
+			return "Somebody signed in to the console from " + p.Address + ", which was not seen in the last 90 days."
+		},
+		help: "If it was you, there is nothing to do. If not, change your password at once, in Settings.",
+	},
+}
+
+// diskText names what is on the disk, because that says what stops when it is full.
+func diskText(p Params, _ time.Time) string {
+	holds := strings.Join(p.Holds, " ")
+	which, what := "the disk of the system", "When it is full, programs on the server fail."
+	switch {
+	case strings.Contains(holds, HoldsDatabases) && strings.Contains(holds, HoldsBackups):
+		which, what = "the disk with the databases and the backups", "PostgreSQL stops when its disk is full."
+	case strings.Contains(holds, HoldsDatabases):
+		which, what = "the disk with the databases", "PostgreSQL stops when its disk is full."
+	case strings.Contains(holds, HoldsBackups):
+		which, what = "the disk with the backups", "When it is full, no new backup can be made."
+	}
+	share := "Only " + strconv.Itoa(p.Percent) + "%"
+	if p.Percent < 1 {
+		share = "Less than 1%"
+	}
+	return share + " of " + which + " is free, " + size(p.Bytes) + ". " + what
+}
+
+// size is a number of bytes as the console shows it.
+func size(bytes int64) string {
+	units := []string{"B", "KB", "MB", "GB", "TB", "PB"}
+	value, unit := float64(bytes), 0
+	for value >= 1024 && unit < len(units)-1 {
+		value /= 1024
+		unit++
+	}
+	return strings.TrimSuffix(strconv.FormatFloat(value, 'f', 1, 64), ".0") + " " + units[unit]
+}
+
+// span is "3 hours" or "9 days".
+func span(d time.Duration) string {
+	if hours := int(d / time.Hour); hours < 48 {
+		return things(max(hours, 1), "hour")
+	}
+	return things(int(d/day), "day")
+}
+
+// Sentence says what is wrong.
+func Sentence(f Finding, now time.Time) string {
+	if one, known := wordsOf[f.ID]; known {
+		return one.text(f.Params, now)
+	}
+	return "Something needs a look."
+}
+
+func short(f Finding) string {
+	if one := wordsOf[f.ID]; one.short != "" {
+		return one.short
+	}
+	switch f.Params.Reason {
+	case BackupNone:
+		return "there is no backup yet"
+	case BackupLate:
+		return "there is no new backup"
+	case BackupIncomplete:
+		return "the last backup is not complete"
+	case BackupFailed:
+		return "the last backup did not work"
+	}
+	return "Redgres cannot read its own records"
+}

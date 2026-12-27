@@ -470,12 +470,32 @@ describe("refresh", () => {
 it("says the health in words, where its button leads, and every change by itself", async () => {
   stubServer((url) => (url === "/api/v1/status" ? json(200, statusBody("unavailable")) : undefined));
   render(<App />);
-  const mark = await screen.findByRole("button", { name: "Health: Degraded. Open Overview" });
-  expect(mark).toHaveTextContent(/^Degraded$/);
+  const mark = await screen.findByRole("button", { name: "Health: Needs a look. Open Overview" });
+  expect(mark).toHaveTextContent(/^Needs a look$/);
   // Outside the button: inside, it would be a part of its name.
   const spoken = mark.parentElement!.querySelector("[aria-live]");
-  expect(spoken).toHaveTextContent(/^Health: Degraded$/);
+  expect(spoken).toHaveTextContent(/^Health: Needs a look$/);
   expect(mark).not.toContainElement(spoken as HTMLElement);
+});
+
+it("counts in the mark what needs a look, and says the same at the top of Overview", async () => {
+  const since = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString();
+  const findings = [
+    { id: "redis_down", level: "serious", since, params: {} },
+    { id: "backup", level: "look", since, params: { reason: "failed" } },
+    { id: "new_address", level: "note", since, params: { address: "203.0.113.9", count: 1, at: since } },
+  ];
+  stubServer((url) => (url === "/api/v1/status" ? json(200, { ...statusBody("ok"), findings }) : undefined));
+  render(<App />);
+  expect(await screen.findByRole("button", { name: "Health: Needs a look (2). Open Overview" })).toHaveTextContent(/^Needs a look \(2\)$/);
+  const list = screen.getByRole("region", { name: "Needs a look" });
+  expect(within(list).getAllByRole("listitem").map((item) => item.querySelector("p")!.textContent)).toEqual([
+    "Redis does not answer, so caches, sessions and queues do not work. For 3 hours.",
+    "The last backup did not work. For 3 hours.",
+    "Somebody signed in to the console from 203.0.113.9, which was not seen in the last 90 days. 3 hours ago.",
+  ]);
+  fireEvent.click(within(list).getByRole("button", { name: "Backup and restore" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Backup and restore" })).toBeInTheDocument();
 });
 
 describe("the menu of the owner", () => {

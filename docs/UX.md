@@ -53,12 +53,12 @@ A dash marks a page that stands alone in the menu. `/setup` is outside the conso
 
 ### Health mark
 
-- The words are **Healthy**, **Degraded**, **No answer** and **Checking**.
+- The words are **Healthy**, **Needs a look**, **No answer** and **Checking**. A number behind **Needs a look** says how many things on Overview it is about.
 - It is never green when nobody knows. Without an answer of the server the word is **No answer**, on every page.
-- Healthy means that Redgres state, PostgreSQL direct, PgBouncer and Redis each report reachable or are not set up. Tool links do not count.
+- Healthy means that nothing needs the owner: every service, pgAdmin and Redis Insight included, answers or is not set up, and the server has no finding ([ADR-031](decisions/ADR-031-messages-when-something-is-wrong.md)), such as a backup that failed or a disk that is nearly full. What only happened, such as a sign-in from a new address, stands on Overview and leaves the mark green.
 - It stands in the top bar on every page, and pressing it asks again and opens Overview, where the services stand. The word stands beside the mark at every width, and each word has a mark of its own shape. A screen reader hears "Health: Healthy. Open Overview", and every change by itself.
 - One part of the shell reads the state, and every page shows that same answer. It reads when the console opens, when Overview asks, when Live stats sees a service stop or come back, when the server falls silent or answers again, after every run on Updates and clean-up, and when the window comes back into view after a minute or more.
-- Between these it asks by itself, only in a window that is in view: every 5 minutes while all is well, because on most pages nothing else would notice a stop, and every 15 seconds while it is not, because a service that starts needs seconds.
+- Between these it asks by itself, only in a window that is in view: every 5 minutes while all is well, because on most pages nothing else would notice a stop; every 15 seconds while a service does not answer, because one that starts needs seconds; and every minute while something else needs a look, because the server looks that often.
 - What it asks by itself does not count as use of the session, and it waits while something typed or a password shown once would be lost.
 
 ### Owner menu
@@ -193,20 +193,20 @@ Rows and Redis values share one way of working. ADR-015 has the reasons, [API.md
 
 ## Overview
 
-It answers one question: is everything on this server reachable?
+It answers one question: does anything on this server need the owner?
 
 - **Wiring**: one wire for each service leaves Redgres. Solid is reachable, broken is unavailable, dotted is not set up.
 - The drawing is hidden from screen readers. The list beside it says the same in words.
-- The five services are Redgres state, PostgreSQL direct, PgBouncer, Redis and Tool links. Tool links says whether an address is configured, not whether the tool answers.
+- The five services are Redgres state, PostgreSQL direct, PgBouncer, Redis and Tool links. Tool links is pgAdmin and Redis Insight, which the server asks on their loopback address. **Set up** stands there when it cannot ask one, because then nobody knows more.
 - If the service state cannot be read, the page says so with **Try again** for all of it, and shows no wiring, no recent audit and no quick create.
-- PostgreSQL, PgBouncer and Redis show seven figures each, the version first and the latency last, in the same columns. PostgreSQL and PgBouncer come from one request, Redis from another. If one fails, **Metrics unavailable** and the reason stand in its place, never zeros. The number of databases and their size come from the list of the Databases page, may arrive later than the rest, and say **Unknown** when it fails. When the size of one database is not known, a plus follows the sum of the others: "24.0 MB+". When all connections of PostgreSQL are in use, or it is starting, the line of the service says that instead of "did not answer". From 90% of its memory limit on, Redis says so, and what it does when it is full: refuse to store more, or delete keys.
+- PostgreSQL, PgBouncer and Redis show seven figures each, the version first and the latency last, in the same columns. PostgreSQL and PgBouncer come from one request, Redis from another. If one fails, **Metrics unavailable** and the reason stand in its place, never zeros. The number of databases and their size come from the list of the Databases page, may arrive later than the rest, and say **Unknown** when it fails. When the size of one database is not known, a plus follows the sum of the others: "24.0 MB+". When all connections of PostgreSQL are in use, or it is starting, the line of the service says that instead of "did not answer". From 90% of its memory limit on, a Redis that deletes keys when it is full says so. One that refuses to store more is a finding.
 - If Redis has no ACL file, the page warns that users created here are lost when Redis restarts.
 - On an address that is not encrypted, one quiet note below the title says so and leads to **Domain & Network**. Over HTTPS and through SSH it is not there.
 - **Recent audit** lists the eight newest events. Its failure leaves the rest of the page alone. One quiet line below its heading says when and from where the owner signed in before, and how many sign-ins failed since, and leads to **Audit**. The very first sign-in has none.
 - When somebody typed the right password and did not get past the code of the second step, a warning below the title says so, with the way to **Change password**.
 - **Quick create** offers **Create database** only while PostgreSQL direct is reachable. Until that is known its place stays empty.
-- **Backup and restore** is one line below the title, and only when something is wrong: a backup is overdue, the last one did not work, or a database is without a good one. The server says what is overdue: a chosen moment is 12 hours or more ago, or 6 with more than two a day, and there is no backup since. With one every day that is the case after 36 hours, and on a new server 12 hours after its first moment. Automatic backups that are off are a choice of the owner, so Overview says nothing about them. It leads to [Backup and restore](#backup-and-restore).
-- After everything of another server came here from a file, one panel says **Restored from the backup of today, 02:41 UTC**: which databases did not come back, each with its reason and, for a day, the command that adds those that still can; the account or the audit log of the old server when they did not come along, and why; which databases have a new password; what did not come back with them, and why; and what only the owner can do, with the ways there: applications, the files they keep on the old server and what else stays behind, domain, other computers, API keys, the second step at sign-in. A reason leads to what helps, as on Backups. On an address that is not encrypted the step of the domain says to change the password afterwards. It is about all restores from that file together: adding one database, a try that failed, or any other restore takes nothing from it, and a database that is there by now is no longer called missing. **Done** closes it on this browser. After 30 days it goes by itself. The panel and the line about backups stand there from the first moment when Overview is opened again, so nothing moves down.
+- **What needs the owner** is a list below the title, and only when there is something: the heading **Needs a look**, or **Good to know** when nothing is wrong, and for each finding one sentence, for how long, and the page that helps, by its name in the menu. The most important comes first, and each level has a mark of its own shape. They are the sentences of the messages. The mark in the top bar counts the same list. About backups the server says what is overdue: a chosen moment is 12 hours or more ago, or 6 with more than two a day, and there is no backup since. With one every day that is the case after 36 hours, and on a new server 12 hours after its first moment. Automatic backups that are off are a choice of the owner, so Overview says nothing about them. That no backup has left the server for a week, and that databases made by hand are not in the file for a new server, is **Good to know** and no fault, so the mark does not count it.
+- After everything of another server came here from a file, one panel says **Restored from the backup of today, 02:41 UTC**: which databases did not come back, each with its reason and, for a day, the command that adds those that still can; the account or the audit log of the old server when they did not come along, and why; which databases have a new password; what did not come back with them, and why; and what only the owner can do, with the ways there: applications, the files they keep on the old server and what else stays behind, domain, other computers, API keys, the second step at sign-in. A reason leads to what helps, as on Backups. On an address that is not encrypted the step of the domain says to change the password afterwards. It is about all restores from that file together: adding one database, a try that failed, or any other restore takes nothing from it, and a database that is there by now is no longer called missing. **Done** closes it on this browser. After 30 days it goes by itself. The panel and the list stand there from the first moment when Overview is opened again, so nothing moves down.
 - **This server** is one line below the services: processor, memory, the fullest disk, how many updates wait, and the way to **Live stats**. Its place is there from the start. What cannot be read is left out without a message, because the page behind the link says why.
 - **Refresh** reads the services, their figures, the server and the recent audit again.
 
@@ -513,7 +513,7 @@ It answers whether there is a backup, whether it can be restored, and whether th
 - In the list of databases a kept one reads "kept from before the restore" or "copy from a backup". Opened, it has the way to this page in place of **Delete database**.
 - Below that list **Deleted one by mistake?** opens the same window with the deleted database chosen, or with none when there are several. It is there only when one can come back.
 - When the newest backup was downloaded and has the database, the window that deletes it offers **I have the file from today, 02:41 UTC**, and also when only the server knows of the download. A word for one backup does not count for the next. When the server still refuses because of the backup, the window says what to do, and leads to this page where that helps.
-- Overview has one line, and only when something is wrong, and the panel after a restore of everything ([Overview](#overview)). While that restore runs, this page shows its steps too, without a button to stop it: root started it, and root stops it. The menu has a dot only while a file is on its way or waits. No page has a badge or a number for backups that is always there.
+- Overview has a sentence only when something is wrong, and the panel after a restore of everything ([Overview](#overview)). While that restore runs, this page shows its steps too, without a button to stop it: root started it, and root stops it. The menu has a dot only while a file is on its way or waits. No page has a badge or a number for backups that is always there.
 
 ## Live stats
 
@@ -660,10 +660,10 @@ The settings were compared with these pages on 23 December 2026. Compare again b
 
 ## Settings
 
-Who may connect, what this console may change, and how much it keeps, on one page to scroll. The pages that show one of these lead here to change it.
+Who may connect, what this console may change, how much it keeps, and where it writes to the owner, on one page to scroll. The pages that show one of these lead here to change it.
 
-- Four parts with one heading each: **PostgreSQL**, **Redis**, **Logs and records**, **Your sign-in**. A setting is a row: its name and what it means on the left, what changes it at the right edge. From 1280px the heading of a part stands beside its rows.
-- What lets more in or deletes something asks for the Redgres password. The way back does not.
+- Five parts with one heading each: **PostgreSQL**, **Redis**, **Logs and records**, **Alerts**, **Your sign-in**. A setting is a row: its name and what it means on the left, what changes it at the right edge. From 1280px the heading of a part stands beside its rows.
+- What lets more in or deletes something asks for the Redgres password. The way back does not. Under **Alerts** every change asks, because each could silence a warning.
 - Security overview and the connection URLs lead to PostgreSQL, Logs, Audit and **Disk space** on Live stats to Logs and records. The page then opens at that part: its heading stands below the top bar and has the focus, and what loads above it does not push it away. It jumps there and does not glide. From the menu the page opens at its top.
 - Each part loads on its own, and what has loaded is usable, with one exception: a switch cannot be used before the row about access from other computers above it has its answer, because that row grows with it. So a switch never moves once it can be used. After ten seconds without an answer the row says so with **Try again**, the switches can be used, and a later answer waits until the owner asks for it. While access is being changed they wait as well.
 - If the switches could not be loaded, one message at the top with one **Try again** speaks for all that is missing, and each part names it, for example "The switches are not loaded." If the switches are there, a part that did not load says so at its own place, where the message moves none of them.
@@ -696,6 +696,19 @@ Who may connect, what this console may change, and how much it keeps, on one pag
 - More is saved at once. Less deletes records, so a dialog says what goes and asks for the Redgres password; **Cancel** puts the old choice back. While one choice is being saved, that field takes no other.
 - The logs are checked every hour and can pass the limit in between, so the page does not promise a hard limit.
 - If the size of the logs cannot be read, the page says so and the choice still works. If counting again fails, the last answer stays below the message.
+
+### Alerts
+
+[ADR-031](decisions/ADR-031-messages-when-something-is-wrong.md). For somebody who has never heard of a webhook: the words are "a way", "a message" and "a watch service", and each kind says in the dialog what to do at the other side.
+
+- **Messages** says when one comes, and has **Add a way**. While there is no way, that is the one primary button of the part. At five ways it cannot be used, and the row says why.
+- Each way is a row of its own, named after where it goes ("E-mail to you@example.com", "ntfy at ntfy.sh"). Below the name stands when the last message arrived, or in red why it did not and what to do. **Test**, **Change** and **Remove** stand at the right edge.
+- **Watch service** says why one is needed at all: a server that is down cannot write to anybody.
+- **Sign-ins from a new address** is a switch, and **Name of this server** says what stands in every message.
+- One dialog adds a way: the kind first, what to do at the other side in at most three steps, the fields, the Redgres password last. What the server finds wrong stands at the field, which gets the focus, and the Redgres password stays. After **Save and send a test** the dialog closes, and how the test went stands in the row.
+- A secret is never shown again. The field is empty, and says "Leave it empty to keep" with the last four letters. On an address that is not encrypted the dialog only says why it takes no secret there, as the download of a backup does.
+- A test needs no password. A message that was sent is not said to have arrived, because only the owner can see that.
+- One line at the end says that these settings are in no backup and not in the file for a new server. If the file with them is damaged, a warning at the top of the part says that nobody is told anything.
 
 ### Your sign-in
 

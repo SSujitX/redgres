@@ -3,12 +3,20 @@ package platform
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 )
 
 // ErrNotConfigured is returned by a PingFunc when the probe target is absent.
 // Collect maps it to state not_configured rather than unavailable.
 var ErrNotConfigured = errors.New("not configured")
+
+// ErrNotAsked is returned by a PingFunc for something that is set up and that this
+// server cannot ask. Collect maps it to set_up, because nobody knows more.
+var ErrNotAsked = errors.New("set up, but it cannot be asked from here")
+
+// pingTime bounds one question.
+const pingTime = 2 * time.Second
 
 type Component struct {
 	ID     string `json:"id"`
@@ -33,41 +41,33 @@ func reasonOf(err error) string {
 	return "unreachable"
 }
 
-func Collect(ctx context.Context, statePing, postgresPing, pgbouncerPing, redisPing PingFunc, toolLinksConfigured bool) []Component {
-	toolLinks := Component{ID: "tool_links", State: "not_configured"}
-	if toolLinksConfigured {
-		toolLinks.State = "ok"
+// Collect asks everything at the same time, so that a page waits for the slowest answer
+// and not for the sum of them.
+func Collect(ctx context.Context, statePing, postgresPing, pgbouncerPing, redisPing, toolsPing PingFunc) []Component {
+	components := []Component{
+		{ID: "redgres_state"}, {ID: "postgres_direct"}, {ID: "pgbouncer"}, {ID: "redis"}, {ID: "tool_links"},
 	}
-	return []Component{
-		pingResult(ctx, "redgres_state", statePing),
-		optionalPingResult(ctx, "postgres_direct", postgresPing),
-		optionalPingResult(ctx, "pgbouncer", pgbouncerPing),
-		optionalPingResult(ctx, "redis", redisPing),
-		toolLinks,
+	var wait sync.WaitGroup
+	for i, ping := range []PingFunc{statePing, postgresPing, pgbouncerPing, redisPing, toolsPing} {
+		wait.Go(func() { components[i].State, components[i].Reason = stateOf(ctx, ping) })
 	}
+	wait.Wait()
+	return components
 }
 
-func optionalPingResult(ctx context.Context, id string, ping PingFunc) Component {
+func stateOf(ctx context.Context, ping PingFunc) (state, reason string) {
 	if ping == nil {
-		return Component{ID: id, State: "not_configured"}
+		return "not_configured", ""
 	}
-	pingCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, pingTime)
 	defer cancel()
-	err := ping(pingCtx)
-	if err == nil {
-		return Component{ID: id, State: "ok"}
+	switch err := ping(ctx); {
+	case err == nil:
+		return "ok", ""
+	case errors.Is(err, ErrNotConfigured):
+		return "not_configured", ""
+	case errors.Is(err, ErrNotAsked):
+		return "set_up", ""
 	}
-	if errors.Is(err, ErrNotConfigured) {
-		return Component{ID: id, State: "not_configured"}
-	}
-	return Component{ID: id, State: "unavailable", Reason: reasonOf(err)}
-}
-
-func pingResult(ctx context.Context, id string, ping PingFunc) Component {
-	pingCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	if err := ping(pingCtx); err != nil {
-		return Component{ID: id, State: "unavailable", Reason: "unreachable"}
-	}
-	return Component{ID: id, State: "ok"}
+	return "unavailable", reasonOf(err)
 }

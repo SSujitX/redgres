@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 import type { DocArticleId } from "../catalog";
+import { AlertsArticle } from "./alerts";
 import { ApiAssistants, ApiKeys, ApiScripts } from "./api";
 import { Backups, MoveServer, OpenBackupFile, Restore, RestoreByHand } from "./backups";
 import {
@@ -75,6 +76,7 @@ export const articleBodies: Record<DocArticleId, ComponentType> = {
   "files-settings": FilesSettings,
   "firewall-ports": FirewallPorts,
   "ssh-keys": SshKeys,
+  alerts: AlertsArticle,
   "server-health": ServerHealth,
   "disk-space": DiskSpace,
   "expert-tools": ExpertTools,

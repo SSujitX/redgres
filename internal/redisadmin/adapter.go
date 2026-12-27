@@ -40,7 +40,7 @@ func (c goRedisClient) Info(ctx context.Context) (string, error) {
 	if c.inner == nil {
 		return "", ErrUnavailable
 	}
-	return c.inner.Info(ctx, "server", "clients", "memory", "stats").Result()
+	return c.inner.Info(ctx, "server", "clients", "memory", "stats", "persistence").Result()
 }
 
 func (c goRedisClient) DBSize(ctx context.Context) (int64, error) {

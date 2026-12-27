@@ -30,6 +30,8 @@ type BackupDialogProps<T> = {
   explain?: (problem: NonNullable<ApiErrorBody["error"]>) => string;
   /** What closing would lose, as a sentence. */
   unsaved?: string;
+  /** Says at its field what is wrong with what was entered, and answers whether it could. The password then stays. */
+  onFields?: (fields: Record<string, string>) => boolean;
   onCancel: () => void;
 };
 
@@ -51,6 +53,7 @@ export default function BackupDialog<T>({
   onOutdated,
   explain,
   unsaved,
+  onFields,
   onCancel,
 }: BackupDialogProps<T>) {
   const [password, setPassword] = useState("");
@@ -63,8 +66,11 @@ export default function BackupDialog<T>({
     setError("");
     lockout.clear();
     const result = await send(password).catch(() => null);
-    setPassword("");
     setSubmitting(false);
+    if (result?.body.error?.fields && onFields?.(result.body.error.fields)) {
+      return;
+    }
+    setPassword("");
     if (result && result.status >= 200 && result.status < 300) {
       onDone(result.body);
       return;

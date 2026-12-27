@@ -1,4 +1,4 @@
-/* Settings: four parts on one page, one setting in a row. */
+/* Settings: a few parts on one page, one setting in a row. */
 
 .settings-part + .settings-part {
   margin-top: var(--space-8);
@@ -257,4 +257,26 @@
     column-gap: var(--space-4);
     font-size: var(--text-xs);
   }
+}
+
+/* ------------------------------------------------------------- Alerts */
+
+.alerts-lost {
+  margin-bottom: var(--space-4);
+}
+
+.way-form {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.way-form > .way-steps {
+  margin: 0;
+}
+
+.way-steps {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-4);
+  padding-left: 1.4em;
 }

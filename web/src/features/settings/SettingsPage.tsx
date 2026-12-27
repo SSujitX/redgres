@@ -3,6 +3,8 @@ import { loadMessage } from "../../api/client";
 import LoadProblem from "../../components/LoadProblem";
 import { useShownPart } from "../../components/useShownPart";
 import type { SectionId, SettingsPart } from "../../nav";
+import AlertsSection from "../alerts/AlertsSection";
+import { useAlerts } from "../alerts/useAlerts";
 import { useChangeSwitches } from "../data/useChangeSwitches";
 import AccessSection from "../postgres/AccessSection";
 import { useServerAccess } from "../postgres/useServerAccess";
@@ -39,8 +41,9 @@ export default function SettingsPage({
   const accessIsStill = access.state ? !access.state.applying : access.silent;
   const storage = useStorage();
   const twoStep = useTwoStep();
+  const alerts = useAlerts();
   const pageRef = useRef<HTMLElement | null>(null);
-  const arrived = [access.state, changes.switches, storage.storage, twoStep.state].filter((answer) => answer !== null).length;
+  const arrived = [access.state, changes.switches, storage.storage, twoStep.state, alerts.alerts].filter((answer) => answer !== null).length;
   useShownPart(pageRef, part && partId(part), focusNonce, arrived);
   // The message at the top would push away what can be used, so it stands there only when the switches are missing
   // too. Then it speaks for every part. Otherwise a part speaks for itself, at its place.
@@ -48,6 +51,7 @@ export default function SettingsPage({
     records: changes.failure !== null && storage.storage === null && storage.error !== "",
     access: changes.failure !== null && access.state === null && (access.silent || storage.error !== ""),
     twoStep: changes.failure !== null && twoStep.state === null && twoStep.error !== "",
+    alerts: changes.failure !== null && alerts.alerts === null && alerts.error !== "",
   };
 
   function loadMissing() {
@@ -57,6 +61,9 @@ export default function SettingsPage({
     }
     if (missing.twoStep) {
       twoStep.readAgain();
+    }
+    if (missing.alerts) {
+      alerts.readAgain();
     }
     if (access.state === null) {
       access.askAgain();
@@ -76,8 +83,8 @@ export default function SettingsPage({
       <header className="page-header">
         <h1 tabIndex={-1}>Settings</h1>
         <p>
-          Who may connect, what this console may change, and how much it keeps. Allowing more or keeping less takes your
-          password.
+          Who may connect, what this console may change, how much it keeps, and where it writes to you. Most changes take
+          your password.
         </p>
       </header>
       {changes.dialog}
@@ -117,6 +124,17 @@ export default function SettingsPage({
           </ul>
         ) : (
           <RecordLimits csrf={csrf} answer={storage} />
+        )}
+      </Part>
+      <Part id="alerts" title="Alerts">
+        {missing.alerts ? (
+          <ul className="setting-rows">
+            <li>
+              <Missing>Who is told when something goes wrong is not loaded.</Missing>
+            </li>
+          </ul>
+        ) : (
+          <AlertsSection csrf={csrf} answer={alerts} onNavigate={onNavigate} onSelectArticle={onSelectArticle} />
         )}
       </Part>
       <Part id="account" title="Your sign-in">

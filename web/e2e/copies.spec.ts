@@ -245,19 +245,20 @@ test.describe("on a phone", () => {
   });
 });
 
-test("Overview has one line when no copy is outside, and it leads to the page", async ({ shellPage: page }) => {
-  let status: object = { configured: true, overdue: false, copy_late: true, last_run: { outcome: "succeeded" }, last_backup: { completed_at: "2026-12-25T02:41:07Z", failed_databases: [] } };
+test("Overview says that no copy is outside, and leads to the page", async ({ shellPage: page }) => {
+  let status = statusWith([{ id: "copy", level: "note", since: "2026-12-24T02:30:00Z", params: { reason: "none" } }]);
   await mockBackups(page);
-  await page.route("**/api/v1/backup", (route) => route.fulfill({ json: status }));
+  await page.route(/\/api\/v1\/status(\?.*)?$/, (route) => route.fulfill({ json: status }));
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto("/");
   const line = page.getByRole("main").getByText(/^No copy of a backup has left this server for a week or more\./);
   await expect(line).toBeVisible();
+  await expect(page.getByRole("button", { name: "Health: Healthy. Open Overview" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
-  await line.getByRole("button", { name: "Backup and restore" }).click();
+  await page.getByRole("main").getByRole("button", { name: "Backup and restore" }).click();
   await expect(page).toHaveURL(/\/backups$/);
   await expect(card(page)).toBeVisible();
-  status = { ...status, copy_late: false };
+  status = statusWith([]);
   await page.goto("/");
   await expect(page.getByLabel("Redis: Reachable")).toBeVisible();
   await expect(line).toHaveCount(0);

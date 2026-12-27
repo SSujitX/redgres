@@ -2,7 +2,7 @@
 """The owner at the console of this virtual machine, over its API. Called by run.sh, as root.
 
 usage: console.py account | seed | data | by-hand | redis present|missing | url direct|pooled | open ADDRESS SOURCE | close | terminal | twostep |
-                  extensions | extended [restore] | packages | backup | without | restores | schedule | download FILE |
+                  alerts | calm | extensions | extended [restore] | packages | backup | without | restores | schedule | download FILE |
                   copies | copied | fetch FILE | logs | updates | memory | reboot | rebooted | pgadmin | waiting | reaches | hide
 
 Prints one line "ok ..." or "not ok ..." for each check. The logs of the workflow are public,
@@ -375,6 +375,84 @@ def terminal():
     s.close()
     status, data, _ = call("POST", "/terminal/end")
     ok("the terminal ends", status == 200, why(status, data))
+
+
+# --- messages when something is wrong ---
+
+TOLD = HERE + "/told.log"
+# Somebody in the own network who gets the messages. It keeps which finding began or ended, and never the text.
+LISTENER = """
+import http.server, json, sys
+class Listener(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        with open(sys.argv[2], "a") as told:
+            told.write("".join(("over " if f["over"] else "trouble ") + f["id"] + "\\n" for f in body["findings"]) or body["kind"] + "\\n")
+        self.send_response(204)
+        self.end_headers()
+    def log_message(self, *_):
+        pass
+http.server.HTTPServer((sys.argv[1], 8999), Listener).serve_forever()
+"""
+
+
+def told():
+    return read(TOLD).splitlines()
+
+
+def findings():
+    status, data, _ = call("GET", "/status")
+    return [f["id"] for f in data.get("findings", [])] if status == 200 else [why(status, data)]
+
+
+def wait_for(line, limit):
+    start = time.time()
+    while line not in told() and time.time() - start < limit:
+        time.sleep(3)
+    return time.time() - start
+
+
+def alerts():
+    """Redis stops for some minutes, and the owner is told."""
+    found = findings()
+    ok("every service answers, pgAdmin and Redis Insight too", not [f for f in found if f.endswith("_down")], found)
+    note("what needs a look: " + (" ".join(found) or "nothing"))
+    own = re.search(r"inet ([0-9.]+)", run(["ip", "-4", "-o", "address", "show", "docker0"])).group(1)
+    open(os.open(TOLD, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w").close()
+    listener = subprocess.Popen([sys.executable, "-c", LISTENER, own, TOLD], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    way = {"kind": "web", "address": "http://%s:8999/told" % own, "own_network": True}
+    status, data, _ = call("POST", "/alerts/ways", {**way, "owner_password": "not the password"})
+    ok("a wrong password adds no way", status == 403, why(status, data))
+    status, data, _ = call("POST", "/alerts/ways", {**way, "owner_password": owner()})
+    if not ok("a way for the messages", status == 201, why(status, data)):
+        listener.kill()
+        return
+    save({**saved(), "alerts": {"way": data["added"], "listener": listener.pid}})
+    ok("its file is only for the console", run(["stat", "-c", "%U %a", "/var/lib/redgres/secrets/alerts.json"]) == "redgres 600")
+    status, data, _ = call("POST", "/alerts/ways/%s/test" % data["added"])
+    ok("the test arrives", status == 200 and told() == ["test"], (why(status, data), told()))
+    run(["docker", "stop", "redgres-redis"])
+    took = wait_for("trouble redis_down", 420)
+    ok("the message about Redis comes, %d s" % took, told().count("trouble redis_down") == 1, told())
+    ok("the console says the same", "redis_down" in findings(), findings())
+    run(["docker", "start", "redgres-redis"])
+    for _ in range(30):
+        if redis("PING") == "PONG":
+            return
+        time.sleep(1)
+    ok("Redis is back", False)
+
+
+def calm():
+    """Minutes after alerts, because a service has to answer for a while before it counts as well again."""
+    took = wait_for("over redis_down", 600)
+    seen = [line for line in told() if line.endswith("redis_down")]
+    ok("one message at the start and one at the end, %d s more" % took, seen == ["trouble redis_down", "over redis_down"], told())
+    ok("the console says the same", "redis_down" not in findings(), findings())
+    way = saved()["alerts"]["way"]
+    status, data, _ = call("DELETE", "/alerts/ways/" + way, {"owner_password": owner()})
+    ok("the way is removed", status == 200 and way not in [w["id"] for w in data["ways"]], why(status, data))
+    os.kill(saved()["alerts"]["listener"], 9)
 
 
 # --- backup and logs ---
@@ -988,6 +1066,6 @@ elif command == "download":
 elif command == "extended":
     extended(*rest)
 else:
-    {"seed": seed, "data": data, "by-hand": by_hand, "terminal": terminal, "twostep": twostep, "extensions": extensions, "packages": packages, "backup": backup,
-     "without": without, "restores": restores, "schedule": schedule, "copies": copies, "copied": copied, "logs": logs, "updates": updates, "memory": memory, "reboot": reboot, "rebooted": rebooted,
-     "pgadmin": pgadmin, "waiting": waiting, "reaches": reaches}[command]()
+    {"seed": seed, "data": data, "by-hand": by_hand, "terminal": terminal, "twostep": twostep, "alerts": alerts, "calm": calm, "extensions": extensions,
+     "packages": packages, "backup": backup, "without": without, "restores": restores, "schedule": schedule, "copies": copies, "copied": copied, "logs": logs,
+     "updates": updates, "memory": memory, "reboot": reboot, "rebooted": rebooted, "pgadmin": pgadmin, "waiting": waiting, "reaches": reaches}[command]()

@@ -129,6 +129,7 @@ func TestRedisStatusOKAllMetricKeys(t *testing.T) {
 		"used_memory_bytes": float64(1048576),
 		"max_memory_bytes":  float64(0),
 		"max_memory_policy": "allkeys-lru",
+		"cannot_save":       false,
 		"ops_per_sec":       float64(12),
 		"db_size":           float64(50),
 	}

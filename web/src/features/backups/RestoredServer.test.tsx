@@ -63,6 +63,9 @@ it("says from which backup the server came, and what only the owner can do", asy
   expect(go.onOpenSettings).toHaveBeenLastCalledWith("postgres");
   fireEvent.click(screen.getByRole("button", { name: "Your sign-in" }));
   expect(go.onOpenSettings).toHaveBeenLastCalledWith("account");
+  // Where the messages went is in no backup, so the owner has to do it again.
+  fireEvent.click(screen.getByRole("button", { name: "alerts" }));
+  expect(go.onOpenSettings).toHaveBeenLastCalledWith("alerts");
 });
 
 it("names what is lost with the old server before it says to turn that off", async () => {

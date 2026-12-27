@@ -663,7 +663,9 @@ export function FilesSettings() {
           The state of the console: owner account, sessions, domain and audit list. It holds no project passwords.
         </Term>
         <Term name={<code>/var/lib/redgres/backups</code>}>The backups, one folder for each.</Term>
-        <Term name={<code>/var/lib/redgres/secrets</code>}>The tokens for Cloudflare and the login of pgAdmin. Secret.</Term>
+        <Term name={<code>/var/lib/redgres/secrets</code>}>
+          The tokens for Cloudflare, the login of pgAdmin, and where the alerts go. Secret.
+        </Term>
         <Term name={<code>/var/log/postgresql</code>}>The logs of PostgreSQL and PgBouncer.</Term>
       </Terms>
       <Cmd id="files-state-size" />
@@ -972,7 +974,7 @@ export function ServerHealth() {
       </Lead>
       <p>
         <Ui>Live stats</Ui> shows most of this without a command, and says at the top when something runs out.{" "}
-        <DocLink to="live-stats" /> explains the numbers.
+        <DocLink to="live-stats" /> explains the numbers. Redgres can also write to you: <DocLink to="alerts" />.
       </p>
       <H2>Disk</H2>
       <Cmd id="health-disk" />

@@ -648,6 +648,10 @@ export function MoveServer() {
         </li>
         <li>Start your applications. Make new API keys if you used some.</li>
         <li>
+          Set up the <DocLink to="alerts">alerts</DocLink> again, so that the new server writes to you when something is
+          wrong.
+        </li>
+        <li>
           If you had chosen other days or another time for the backups, choose them again. Until then the new server makes
           one every day at 02:30. The same holds for the copies away from the server.
         </li>

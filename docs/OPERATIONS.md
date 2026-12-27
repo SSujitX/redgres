@@ -4,13 +4,42 @@ What the owner does on a server that `deploy/install.sh` set up, with the comman
 
 ## Daily automated checks
 
-- Redgres, PostgreSQL, PgBouncer, Redis, cloudflared service health (`cloudflared-redgres.service` — see [CLOUDFLARED.md](CLOUDFLARED.md)).
+Redgres does most of them itself, every minute, and writes to the owner ([next section](#messages-when-something-is-wrong)). What it does not look at:
+
+- The tunnel: `cloudflared-redgres.service`, see [CLOUDFLARED.md](CLOUDFLARED.md). When it is down, the console cannot be reached from outside, but messages still go out.
 - Loopback/public listener conformance.
-- Backup result (`redgres backup status`, see below) and disk capacity.
-- Certificate remaining lifetime.
-- PostgreSQL connection saturation and storage growth.
-- Redis memory, eviction, persistence errors, fragmentation, and rejected connections.
-- Failed Redgres logins and destructive/credential audit events.
+- Redis fragmentation and rejected connections, and how fast the storage of PostgreSQL grows.
+- Destructive and credential events in the audit log.
+
+## Messages when something is wrong
+
+[ADR-031](decisions/ADR-031-messages-when-something-is-wrong.md). The owner sets up in **Settings**, part **Alerts**, where messages go: e-mail, Telegram, Discord, Slack, ntfy or another web address, at most five. The article **Be told when something is wrong** in the documentation of the console has the steps for each.
+
+| Check (`id`) | When it counts | Level |
+|---|---|---|
+| `records_down`, `postgres_down`, `pgbouncer_down`, `redis_down` | No answer three times in a row, a minute apart | serious |
+| `pgadmin_down`, `redis_insight_down` | The same, asked on the loopback address | look |
+| `disk_databases`, `disk_backups`, `disk_system` | Less than 10% or less than 2 GB free; less than 5% is worse | look, serious |
+| `redis_save` | The last snapshot or the last write of the append-only file failed | serious |
+| `redis_full` | More than 90% of `maxmemory` with the policy `noeviction` | look |
+| `connections` | More than 85% of `max_connections`; from 97% it is worse | look, serious |
+| `memory` | More than 90% used in every sample of ten minutes | look |
+| `backup` | There is none, a chosen moment is 12 hours or more ago, the last one failed, or a database is without a good one. Not when automatic backups are off | look |
+| `copy` | Only with a place for copies: the last copy failed, or the newest backup has had none for a day | look |
+| `certificate` | The one of the databases ends in 21 days or less; from 3 days it is worse | look, serious |
+| `restart` | The server has needed a restart for 3 days | look |
+| `updates` | Updates have been waiting for 14 days | look |
+| `messages` | A way or the watch service failed three times in a row | look |
+| `sign_ins_refused` | Ten refused sign-ins within an hour | look |
+| `new_address` | A sign-in from an address not seen in 90 days (IPv6 by /64). Not on the first day of a server, and not when the owner turned it off | note |
+
+A service is over after five minutes in which it answered, or after an hour when it was down before within six hours. One message at the start, one a day while it lasts, one at the end.
+
+- **The whole server down** is what no message can say. Set up a watch service there too: Redgres calls its address every five minutes. healthchecks.io, Better Stack and Uptime Kuma also get the call for "something is wrong" while a serious check fails; another service gets no call then. Give it 15 minutes of grace, because an update or a restart takes a minute or two.
+- **Before planned work** nothing has to be done for less than three minutes. For longer, pause the check at the watch service.
+- **Nothing arrives:** the row of the way in **Settings** says why, and **Test** tries it again. Most often the hosting company blocks the port for mail: `nc -vz smtp.example.com 587` on the server shows it. The log has a line `alerts` when a file cannot be read or written: `journalctl --namespace redgres -u redgres`.
+- **Files:** `/var/lib/redgres/secrets/alerts.json` (what was set up, with secrets) and `/var/lib/redgres/alerts-state.json` (what was told). Both are in no backup and in no file for a new server. Without the first nobody is told anything; without the second everything that is wrong now is told once more. To begin anew: `rm` the first one, then open **Settings**. No restart is needed.
+- **On another monitoring system:** read `GET /api/v1/status` with an API key that has `platform.read`, and alarm when `findings` holds one with a `level` other than `note` ([API.md](API.md#authenticationplatform-endpoints)).
 
 ## First setup of the domain
 
@@ -21,7 +50,7 @@ What the owner does on a server that `deploy/install.sh` set up, with the comman
 
 ## Weekly operator checks
 
-- Review failed audit events and unexpected source IPs.
+- Review failed audit events and unexpected source IPs. When a message says that sign-ins were refused or that an address is new, this is where the addresses stand.
 - Verify Cloudflare Access membership and tunnel health.
 - Test direct and pooled PostgreSQL using a non-production test role.
 - Test a Redis ACL user made for that, including denied commands and key prefixes.

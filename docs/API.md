@@ -48,7 +48,7 @@ Core error codes: `unauthorized`, `forbidden`, `csrf_invalid`, `rate_limited`, `
 | POST | `/api/v1/auth/password` | Change owner password (verify current, invalidate all sessions) |
 | GET | `/api/v1/session` | Return owner identity, rotated CSRF, enabled capabilities/tool links |
 | GET | `/api/v1/healthz` | Liveness/state DB health, no auth secrets |
-| GET | `/api/v1/status` | Authenticated component status |
+| GET | `/api/v1/status` | Which services answer, and what needs the owner (`platform.read`) |
 | GET | `/api/v1/backup` | Last backup run, last backup, last restore test, off-host copy, and whether a backup is overdue (`platform.read`) |
 | GET | `/api/v1/search?q=&limit=` | Authenticated bounded search over manageable resource metadata/navigation; no secrets or destructive execution |
 | GET | `/api/v1/audit?cursor=&limit=` | Paginated redacted audit history |
@@ -168,21 +168,35 @@ Success `200`:
     { "id": "redis", "state": "not_configured" },
     { "id": "tool_links", "state": "not_configured" }
   ],
+  "findings": [
+    { "id": "redis_down", "level": "serious", "since": "2026-12-28T09:12:00Z", "params": {} },
+    { "id": "disk_databases", "level": "look", "since": "2026-12-28T08:40:00Z",
+      "params": { "percent": 8, "bytes": 3435973837, "holds": ["databases", "backups", "system"] } }
+  ],
   "request_id": "<32 lowercase hex>"
 }
 ```
 
-`components` is always an array of length 5 in this fixed order, never `null`. `state` is one of `ok`, `unavailable`, `not_configured`. `reason` is omitted except when `state` is `unavailable`, in which case it is `"unreachable"`, or for the two of PostgreSQL also `"too_many_connections"` (SQLSTATE 53300, or PgBouncer has no place left), `"starting"` (57P03, starting or stopping), `"auth_failed"` or `"permission_denied"`. The payload never includes host, port, DSN, password, token, SQL, driver text, `err.Error()`, version, uptime, or URLs.
+`components` is always an array of length 5 in this fixed order, never `null`. `state` is one of `ok`, `unavailable`, `not_configured`, and for `tool_links` also `set_up`. `reason` is omitted except when `state` is `unavailable`, in which case it is `"unreachable"`, or for the two of PostgreSQL also `"too_many_connections"` (SQLSTATE 53300, or PgBouncer has no place left), `"starting"` (57P03, starting or stopping), `"auth_failed"` or `"permission_denied"`. The payload never includes host, port, DSN, password, token, SQL, driver text, `err.Error()`, version, uptime, or URLs.
 
-Independent checks, sequential. Ping probes use a 2s timeout; `tool_links` is config presence only (no timeout, no network):
+Independent checks, all at the same time, each with a limit of 2s:
 
 | `id` | Probe |
 |---|---|
-| `redgres_state` | SQLite `PingContext`. `ok` or `unavailable` + `unreachable`. |
+| `redgres_state` | Reads a small table of SQLite, because a file that cannot be read still opens. `ok` or `unavailable` + `unreachable`. |
 | `postgres_direct` | Absent adapter → `not_configured`. Else `Inventory.Ping`: `ErrNotConfigured` → `not_configured`; success → `ok`; any other error → `unavailable` with its reason. Ping uses `pgxpool.Ping` on the admin pool. List/details are not used as health. |
 | `pgbouncer` | Absent/empty `REDGRES_POSTGRES_POOLED_PORT` or nil ping → `not_configured`. Else `Inventory.PingPooled`: `ErrNotConfigured` → `not_configured`; success → `ok`; any other error → `unavailable` with its reason. Probe connects to virtual database `pgbouncer` on the pooled port (same host/user/password/sslmode as the admin PostgreSQL connection) with pooled `ConnConfig.DefaultQueryExecMode = QueryExecModeSimpleProtocol` (not `QueryExecModeExec`) and issues `SHOW LISTS` and `SHOW CONFIG` (do not use `pgxpool.Ping`, whose `-- ping` is invalid console syntax). PgBouncer lets its own console in even when it is full, so `too_many_connections` is counted: `used_clients` has reached `max_client_conn`. Independent of `postgres_direct`. List/details/security/tables/rows/DDL stay on 5432. |
 | `redis` | Absent adapter → `not_configured`. Else `Service.Ping`: `ErrNotConfigured` → `not_configured`; success → `ok`; any other error → `unavailable` + `unreachable`. Ping uses go-redis `Ping` only. INFO, DBSIZE, latency, and ACL are not used as health. |
-| `tool_links` | Not a probe. Both optional URLs empty/unset → `not_configured`. One or both set → `ok`. Never `unavailable` (no fetch/ping). Independent of `postgres_direct` / `pgbouncer` / `redis`. Status JSON never includes the URLs; hrefs are GET `/session` only. |
+| `tool_links` | pgAdmin and Redis Insight. Both optional URLs empty/unset → `not_configured`. The server asks each at its loopback address (`REDGRES_TOOL_GATE_*_UPSTREAM`): `GET /misc/ping` and `GET /api/health/`, no redirect followed. Any answer below 500 counts. One that does not answer → `unavailable` + `unreachable`. One that is set but has no loopback address here → `set_up`: nobody knows whether it answers. Otherwise `ok`. Status JSON never includes the URLs; hrefs are GET `/session` only. |
+
+`findings` ([ADR-031](decisions/ADR-031-messages-when-something-is-wrong.md)) is what needs the owner, the most important first, and `[]` when there is nothing. The console looks once a minute, so a finding is at most that old; whether the services answer is what this request found out. The messages and the console use the same findings.
+
+| Field | Meaning |
+|---|---|
+| `id` | `records_down`, `postgres_down`, `pgbouncer_down`, `redis_down`, `disk_databases`, `disk_backups`, `disk_system`, `redis_save`, `redis_full`, `connections`, `memory`, `backup`, `copy`, `certificate`, `restart`, `updates`, `pgadmin_down`, `redis_insight_down`, `messages`, `sign_ins_refused` or `new_address`. There can be more in a later version |
+| `level` | `serious` does not work or stops soon, `look` can wait a day, `note` happened and is no fault |
+| `since` | When it began |
+| `params` | Only what the check has: `percent` (free on a disk, used of the rest), `bytes` (free), `holds` (what is on the disk), `used` and `most` (connections), `count`, `security`, `reason` (of a backup `none`, `late`, `failed`, `incomplete`; of a copy `failed`, `late`), `address` (of a sign-in), `at`, `ways` (the kinds of ways that messages do not arrive on) |
 
 This GET is not a mutation and does not write an audit event.
 
@@ -597,6 +611,59 @@ GET answers:
 PUT logs takes `{"limit_mb":512,"owner_password":"…"}` and answers `{"limit_mb":512,"request_id":"…"}`. PUT audit takes `{"keep_days":90,"owner_password":"…"}` and answers `{"keep_days":90,"request_id":"…"}`. The password is needed only for a lower value than the current one, because that deletes records. Fewer days take effect at once, in the background.
 
 Errors: a value that is not in the list `400` `validation_error` with `fields.limit_mb` or `fields.keep_days` `invalid`; wrong or missing password `403` `reauth_required`; too many attempts `429`; an API key `403` `console_only`, whatever its capabilities. `503` `dependency_unavailable` means that nothing was changed, also when the limit could not be handed to the job that shortens the logs. Audit event `settings.storage` with the old and the new value in the target, such as `logs, 1024 to 256 MB` or `audit log, 365 to 90 days`, and as `from` and `to`, in the same transaction as the change; a refused password and a limit that could not be handed over are recorded as `failure`.
+
+### Alerts ([ADR-031](decisions/ADR-031-messages-when-something-is-wrong.md))
+
+Whom Redgres tells when something is wrong. Everything here is `platform.settings` and closed to API keys and MCP. What is wrong is in [`findings` of GET status](#authenticationplatform-endpoints), which keys can read.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/v1/alerts` | The ways that messages go, and how the last one went |
+| PUT | `/api/v1/alerts` | The name of the server in the messages, and whether sign-ins from a new address are told (CSRF, owner password) |
+| POST | `/api/v1/alerts/ways` | Add a way (CSRF, owner password) |
+| PUT | `/api/v1/alerts/ways/{id}` | Change it (CSRF, owner password) |
+| DELETE | `/api/v1/alerts/ways/{id}` | Remove it (CSRF, owner password) |
+| POST | `/api/v1/alerts/ways/{id}/test` | Send a message now (CSRF) |
+| PUT | `/api/v1/alerts/life` | The address of a watch service, or `""` for none (CSRF, owner password) |
+| POST | `/api/v1/alerts/life/test` | Call it now (CSRF) |
+
+All of them answer with the whole state:
+
+```json
+{
+  "server_name": "db1", "server_name_default": "db1", "sign_ins": true,
+  "ways": [
+    { "id": "0f3c…", "kind": "email", "host": "smtp.example.com", "port": 587, "user": "you@example.com",
+      "from": "you@example.com", "to": "you@example.com", "last_at": "2026-12-28T09:15:00Z", "failed_at": null, "failed": "" },
+    { "id": "77a1…", "kind": "ntfy", "address": "https://ntfy.sh/…k3f9", "last_at": null, "failed_at": "2026-12-28T09:15:00Z", "failed": "timed_out" }
+  ],
+  "most_ways": 5,
+  "life": { "address": "https://hc-ping.com/…9f3a", "own_network": false, "tells_trouble": true, "last_at": "…", "failed_at": null, "failed": "" },
+  "unreadable": false,
+  "request_id": "…"
+}
+```
+
+- Of a password nothing is shown, of a token and of an address only the last four letters. `unreadable` is `true` when the file on the server is damaged: then nobody is told anything, and the next change begins a new one. POST ways answers `201` and has the new `id` in `added`.
+- `kind` decides the fields of a way: `email` takes `host`, `port` (587, 465 or 2525), `user`, `password`, `from`, `to`; `telegram` takes `token` and `chat`; `discord` and `slack` take `address`; `ntfy` takes `address` with the topic, `token` and `own_network`; `web` takes `address` and `own_network`. Without `chat` Redgres asks Telegram who wrote to the bot last. With `own_network` the address may be `http`, and must then lead into a private network.
+- A `password`, `token` or `address` that is empty in PUT stays as it was. A `password` or `token` stays only while the way goes to the same server and the same user.
+- `failed` is one of `host_unknown`, `address_refused`, `no_connection`, `timed_out`, `certificate`, `no_tls`, `sign_in_refused`, `sender_refused`, `recipient_refused`, `not_allowed`, `not_found`, `chat_unknown`, `bot_blocked`, `too_many`, `redirected`, `refused`, `server_error`. What the other side answered is never shown. A test that failed is still `200`: how it went stands in the way.
+- `400` `validation_error` names the field, with `missing`, `invalid`, `not_https`, `not_private` or `own` (this server, or an address no message goes to); for `chat` also `nobody_wrote` and `bot_taken`, for `token` a code of `failed`. `403` `reauth_required` for the password, and `403` `forbidden` with `fields.reason` `not_encrypted`: secrets are taken only over HTTPS or loopback. `404` when the way is gone, `409` `conflict` at five ways, `429` after ten tests in a minute, `503` when the file could not be written.
+- Audit events `alerts.way.add`, `alerts.way.change`, `alerts.way.remove`, `alerts.settings`, `alerts.life` and `alerts.test` name the kind of way and the server it goes to, never the address.
+
+What is sent to a `web` address, with POST and `Content-Type: application/json`. Any answer from 200 to 299 means that it arrived:
+
+```json
+{
+  "from": "redgres", "server": "db1", "kind": "trouble", "serious": true, "at": "2026-12-28T09:15:00Z",
+  "title": "db1: Redis does not answer", "text": "…",
+  "findings": [
+    { "id": "redis_down", "level": "serious", "since": "2026-12-28T09:12:00Z", "over": false, "text": "…", "help": "…" }
+  ]
+}
+```
+
+`kind` is `trouble`, `reminder` (once a day while it lasts), `over` or `test`. `findings` holds what the message is about, and what is over has `"over": true`.
 
 ### Live stats and server care ([ADR-020](decisions/ADR-020-live-stats-and-server-care.md), [ADR-028](decisions/ADR-028-extensions-of-postgresql-from-the-console.md))
 
@@ -1931,9 +1998,9 @@ Success `200` when Redis is reachable:
 | `unavailable` | `state`, `reason`, `request_id`. No `metrics`. |
 | `ok` | `state`, `metrics` (`max_memory_policy` only when Redis names one, the other eight keys always), `acl_persistence`, `request_id`. No `reason`. |
 
-`reason` is present only when `state` is `unavailable`, and is exactly `unreachable`, `auth_failed`, or `permission_denied`. Metrics mapping: `version` ← `redis_version`; `uptime_seconds` ← `uptime_in_seconds`; `connected_clients` ← `connected_clients`; `used_memory_bytes` ← `used_memory`; `max_memory_bytes` ← `maxmemory` (`0` means unlimited and is still present); `max_memory_policy` ← `maxmemory_policy`, what a full Redis does: `noeviction` refuses to store more, every other one deletes keys; `ops_per_sec` ← `instantaneous_ops_per_sec`; `db_size` ← `DBSIZE` of the URL-selected database; `latency_ms` ← Ping wall-clock RTT as float64 microseconds/1000 (not the Redis `LATENCY` command). Ping OK but `INFO` or `DBSIZE` failing is `unavailable` with no metrics; missing or unparseable required INFO keys are `unreachable` with no zero-filled `version`. Redis errors are classified on tokens `NOAUTH`, `WRONGPASS`, and `NOPERM`; responses never include `err.Error()`. The payload never includes host, port, DSN, password, token, URL, or `skip_verify`. This GET is not a mutation and does not write an audit event.
+`reason` is present only when `state` is `unavailable`, and is exactly `unreachable`, `auth_failed`, or `permission_denied`. Metrics mapping: `version` ← `redis_version`; `uptime_seconds` ← `uptime_in_seconds`; `connected_clients` ← `connected_clients`; `used_memory_bytes` ← `used_memory`; `max_memory_bytes` ← `maxmemory` (`0` means unlimited and is still present); `max_memory_policy` ← `maxmemory_policy`, what a full Redis does: `noeviction` refuses to store more, every other one deletes keys; `cannot_save` is `true` when the last snapshot or the last write of the append-only file failed; `ops_per_sec` ← `instantaneous_ops_per_sec`; `db_size` ← `DBSIZE` of the URL-selected database; `latency_ms` ← Ping wall-clock RTT as float64 microseconds/1000 (not the Redis `LATENCY` command). Ping OK but `INFO` or `DBSIZE` failing is `unavailable` with no metrics; missing or unparseable required INFO keys are `unreachable` with no zero-filled `version`. Redis errors are classified on tokens `NOAUTH`, `WRONGPASS`, and `NOPERM`; responses never include `err.Error()`. The payload never includes host, port, DSN, password, token, URL, or `skip_verify`. This GET is not a mutation and does not write an audit event.
 
-GET `/api/v1/status` is unchanged: Redis there remains Ping-only, with `reason` only `unreachable`, and no version/uptime/metrics.
+In GET `/api/v1/status`, Redis is Ping-only, with `reason` only `unreachable`, and no version/uptime/metrics.
 
 **GET `/api/v1/redis/users`** and **GET `/api/v1/redis/users/{username}`** require a session cookie and the `redis.read` capability, and do not require CSRF. Paths are exact. The probe uses a 2s timeout. Responses are `Cache-Control: no-store`. These GETs are not mutations and do not write an audit event. `PUT`, `PATCH`, and `DELETE` on `/api/v1/redis/users` are `405` `method_not_allowed`. `POST` and `PUT` on `/api/v1/redis/users/{username}` are `405` `method_not_allowed`. `PATCH` on `/api/v1/redis/users/{username}` is the named-preset or custom allow-list permissions update. `DELETE` on `/api/v1/redis/users/{username}` is ACL delete (below). Missing session is `401` `unauthorized` with no `state`, `users`, `user`, `reason`, or `credential` keys. The GET adapter issues Redis `ACL LIST` only (go-redis `ACLList`). It does not call `ACL GETUSER` or `ACL USERS`.
 
@@ -2313,6 +2380,7 @@ owner.create, owner.login, owner.login.code, owner.logout, owner.password_change
 owner.confirm, owner.two_step.on, owner.two_step.off, owner.recovery_codes.new
 apikey.create, apikey.delete, apikey.use, apikey.many_addresses, apikey.refused
 settings.change, settings.storage
+alerts.way.add, alerts.way.change, alerts.way.remove, alerts.settings, alerts.life, alerts.test
 postgres.database.create, postgres.database.duplicate, postgres.database.drop
 postgres.database.truncate, postgres.table.truncate
 postgres.rows.insert, postgres.rows.update, postgres.rows.delete

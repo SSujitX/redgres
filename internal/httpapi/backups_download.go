@@ -281,8 +281,8 @@ func downloadName(b *storedBackup) string {
 	return "redgres-" + backupfile.ServerInName(b.server) + "-" + b.madeAt.Format(time.DateOnly) + ".age"
 }
 
-// readableByOthers answers the request on an address where the password of the file
-// or the file itself could be read on the way. The page does not offer it there,
+// readableByOthers answers the request on an address where a secret, such as the password
+// of the file or the file itself, could be read on the way. The page does not offer it there,
 // but the page is not what decides.
 func (s *Server) readableByOthers(w http.ResponseWriter, r *http.Request) bool {
 	if s.waySecure(r) {

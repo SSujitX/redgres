@@ -9,7 +9,7 @@
 | Redis data volume | Application Redis data, RDB/AOF state | Redgres owner password or Cloudflare credentials |
 | Redis ACL file (`users.acl` in the data volume) | Redis ACL users with password hashes (SHA-256) and rules | Plaintext issued project passwords |
 | `/etc/redgres` | Settings, the passwords with which Redgres signs in to PostgreSQL and Redis, the originals of the pgAdmin login, the key of the vault | Passwords of projects |
-| `/var/lib/redgres/secrets` | Cloudflare tokens and OAuth app, token of the tunnel, copies of the pgAdmin login, what opens the key of the second step | Passwords of projects or of the owner |
+| `/var/lib/redgres/secrets` | Cloudflare tokens and OAuth app, token of the tunnel, copies of the pgAdmin login, what opens the key of the second step, where the alerts go with the passwords and tokens for it | Passwords of projects or of the owner |
 | `/var/lib/redgres/backups` | Backup sets: all application data, PostgreSQL and Redis password hashes, encrypted vault rows, SQLite control state, manifests, inventories with SCRAM verifiers and encrypted vault rows (0700/0600; `redgres` owns what the download is made of, `root` the globals, the vault dump and databases made without Redgres) | The vault key, configuration, off-host credentials, plaintext passwords |
 | `/var/lib/redgres/server-care.request` | The one action that the owner asked the root job for: action, plan, scope, parts, service, version, extension or database (0600, gone when the job took it) | The owner password, commands, package names, paths |
 | `/var/lib/redgres-care` | What that job found and did: packages and versions, the extension and the project database of the last action (`state.json`, `run.json`, 0644), and what its commands printed (`run.log`, 0640, `root:redgres`), which can name tables, views and functions of a project that use an extension. Only root writes | Passwords, tokens and keys: the job blanks their known shapes in the output |
@@ -17,6 +17,7 @@
 | `/var/lib/redgres/backup-schedule.json` | What the owner chose for automatic backups: on or off, days, time, for how many days they are kept, and since when this counts (0600, `redgres`). Only there: not in SQLite and not in a backup | Anything that is secret |
 | `/etc/redgres/copies` | Where the copies of the backups go, the key or password of that place, the password that locks the copies, the private key for SFTP, the helper's own Argon2id hash of the owner password with the count of wrong ones, and the addresses in the own network that root allowed (0700, files 0600, only root). It is in no backup, in no file for another server and not in SQLite: a new server is told the place again | The owner password |
 | `/var/lib/redgres-backup/copies.json` | The place without what opens it, and what became of the last copy and the last good one (0644, only root writes) | Keys, their IDs, passwords |
+| `/var/lib/redgres/alerts-state.json` | What the last look of the console found, what each way was told and when the last message arrived, addresses of refused sign-ins of the last hour (0600, `redgres`). In no backup | Passwords, tokens, the addresses that messages go to |
 | `/var/lib/redgres/incoming`, `/var/lib/redgres/opened` | Backups that came from a file: locked for at most a day, then opened for a week, with everything that a backup holds and the vault key of the server it came from (0700/0600, `redgres`) | The password of the file |
 | `/var/lib/redgres-backup` | What the jobs for backups do and did, and the databases that a restore kept (0755, files 0644, only root writes); in `private` (0700) their lock, what a restore has to finish or take back, and the opened files of a restore of everything. While that restore runs, its `everything/record.json` (0600) also holds the vault key and the saved passwords from before, for the way back, and the hash of the account that comes; its end removes them | The password of a file; outside `private` also other passwords and data |
 | Memory of the Redgres process | The last hour of the server: processor, memory, network and disk activity; the names, accounts and use of the busiest processes of the last look | Command lines and environments of processes, which are never read |
@@ -45,6 +46,7 @@
 17. Password of a backup file: the owner chooses it for each download and types it again to open the file. It is in the memory of the web process while the file is made or opened, and Redgres keeps it nowhere: without it nobody can open the file, not even the owner. Never logged, audited, stored or returned. On a new server root types it in the terminal.
 18. Download ticket and upload key of a backup: 256 random bits each. The ticket is in the address of the download, works once, for 60 seconds and in the session that asked for it; memory holds its SHA-256. The upload key is in a header, allows sending one locked file to a server without an owner, and is good for a day; SQLite holds its SHA-256.
 19. Key of the second step ([ADR-032](decisions/ADR-032-second-step-at-sign-in.md)): 160 random bits that the owner's app and Redgres share. The browser gets it once, over HTTPS or a loopback origin, as text and as rows of a QR code. SQLite holds it as a Fernet token; what opens that is `two-step.key` below, which no backup has, so a copy of the control state gives no codes. The ten recovery codes have 80 random bits each, are shown once and stored as SHA-256. Neither they nor a typed code are ever logged or audited.
+20. Alerts ([ADR-031](decisions/ADR-031-messages-when-something-is-wrong.md)): the password of a mailbox, the token of a bot or of ntfy, and the addresses of webhooks and of the watch service, which are secrets themselves. All in `/var/lib/redgres/secrets/alerts.json` (0600), read by the web process, in no backup and not in the file for a new server. Never in SQLite, a log, the audit log or an answer, which has the last four letters at most.
 
 ## Credential response policy
 
@@ -135,6 +137,7 @@ Owners and modes of every folder are in [DEPLOYMENT.md](DEPLOYMENT.md#2-filesyst
 /var/lib/redgres/secrets/cloudflare-oauth-token.json  redgres:redgres 0600
 /var/lib/redgres/secrets/certbot-dns.ini          redgres:redgres 0600
 /var/lib/redgres/secrets/two-step.key             redgres:redgres 0600
+/var/lib/redgres/secrets/alerts.json              redgres:redgres 0600
 /var/lib/redgres-tls/certbot-dns.ini              root:root       0600
 ```
 

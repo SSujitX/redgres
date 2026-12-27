@@ -27,7 +27,7 @@ import ChangePasswordDialog from "../../features/auth/ChangePasswordDialog";
 import PasswordQuestion from "../../features/auth/PasswordQuestion";
 import { displayText } from "../../text/displayText";
 import ThemeToggle from "../ThemeToggle";
-import { HealthReader, type HealthState } from "./HealthReader";
+import { HealthReader, toLookAt, type HealthState } from "./HealthReader";
 import { useNewRelease } from "./useNewRelease";
 import PageLink from "./PageLink";
 import PrimaryNav from "./PrimaryNav";
@@ -500,6 +500,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
             <div className="topbar-end">
               <HealthButton
                 state={health.state}
+                count={toLookAt(health.findings)}
                 onOpen={() => {
                   // Whoever presses it wants to know how it is now.
                   healthReader.refresh();
@@ -592,6 +593,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
                 onOpenUpdates={openUpdates}
                 onSelectArticle={selectArticle}
                 statusComponents={health.components}
+                findings={health.findings}
                 statusError={health.error}
                 statusLoading={health.loading}
                 onRefreshStatus={healthReader.refresh}
@@ -697,13 +699,13 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
 const healthWords: Record<HealthState, string> = {
   loading: "Checking",
   healthy: "Healthy",
-  degraded: "Degraded",
+  degraded: "Needs a look",
   unavailable: "No answer",
 };
 
 /** Its word is always there, because a finger gets no tooltip. */
-function HealthButton({ state, onOpen }: { state: HealthState; onOpen: () => void }) {
-  const word = healthWords[state];
+function HealthButton({ state, count, onOpen }: { state: HealthState; count: number; onOpen: () => void }) {
+  const word = state === "degraded" && count > 0 ? `${healthWords.degraded} (${count})` : healthWords[state];
   const spoken = state === "loading" ? "Checking health" : `Health: ${word}`;
   return (
     <>

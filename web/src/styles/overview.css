@@ -2,6 +2,74 @@
   margin-bottom: var(--space-5);
 }
 
+/* What needs the owner, above everything else. */
+
+.findings {
+  margin-bottom: var(--space-6);
+}
+
+.findings > h2 {
+  margin-bottom: var(--space-3);
+}
+
+.findings > ul {
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+  list-style: none;
+}
+
+.findings li {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  padding: 11px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.findings p {
+  max-width: 84ch;
+  overflow-wrap: anywhere;
+}
+
+.finding-since {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* The shapes of the mark in the top bar: a full diamond, an open one, a ring. */
+.finding-mark {
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--faint);
+  border-radius: 50%;
+}
+
+.finding-look > .finding-mark {
+  border-color: var(--warning-mark);
+  border-radius: 2px;
+  transform: rotate(45deg);
+}
+
+.finding-serious > .finding-mark {
+  border-color: var(--danger);
+  border-radius: 2px;
+  background: var(--danger);
+  transform: rotate(45deg);
+}
+
+@media (max-width: 767px) {
+  .findings li {
+    grid-template-columns: 8px minmax(0, 1fr);
+  }
+
+  .findings li > .link-button {
+    grid-column: 2;
+    justify-self: start;
+  }
+}
+
 /* After a restore of another server, until the owner closes it. */
 
 .restored-server > h2 {

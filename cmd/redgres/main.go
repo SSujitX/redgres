@@ -203,6 +203,7 @@ func run(args []string) error {
 	go api.KeepServerHistory(ctx)
 	go api.WatchServerCare(ctx)
 	go api.WatchDomain(ctx)
+	go api.WatchAlerts(ctx)
 	watched := make(chan struct{})
 	go func() { api.WatchBackups(ctx); close(watched) }()
 	startToolGates(cfg, api.ToolStore(), api.ConsoleOrigin(), log)

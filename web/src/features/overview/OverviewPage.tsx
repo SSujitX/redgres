@@ -3,7 +3,7 @@ import { fetchAuditEvents, type AuditEvent } from "../../api/audit";
 import { fetchPostgresDatabases, fetchPostgresStatus } from "../../api/postgres";
 import { fetchRedisStatus } from "../../api/redis";
 import { loadMessage } from "../../api/client";
-import type { StatusComponent } from "../../api/status";
+import type { Finding, StatusComponent } from "../../api/status";
 import type { SignInBefore, ToolLinks } from "../../api/auth";
 import { isPrivateConnection } from "../../connection";
 import type { SectionId, SettingsPart, UpdatesPart } from "../../nav";
@@ -13,7 +13,7 @@ import LoadProblem from "../../components/LoadProblem";
 import RecentAudit, { RecentAuditSkeleton } from "../../components/RecentAudit";
 import { ServiceMarkIcon } from "../../components/ServiceRow";
 import { indexById, presentation, SERVICES, StateText, type Tone } from "../../components/serviceStatus";
-import BackupLine from "../backups/BackupLine";
+import FindingsList from "../alerts/FindingsList";
 import RestoredServer from "../backups/RestoredServer";
 import ServerLine from "../server/ServerLine";
 import ExpertToolsSection from "../system/ExpertToolsSection";
@@ -52,6 +52,7 @@ export default function OverviewPage({
   onOpenUpdates = () => {},
   onSelectArticle = () => {},
   statusComponents = null,
+  findings = [],
   statusError = "",
   statusLoading = true,
   onRefreshStatus,
@@ -65,6 +66,8 @@ export default function OverviewPage({
   onOpenUpdates?: (part: UpdatesPart) => void;
   onSelectArticle?: (id: string, place?: string) => void;
   statusComponents?: StatusComponent[] | null;
+  /** What needs the owner, from the same answer. */
+  findings?: Finding[];
   statusError?: string;
   statusLoading?: boolean;
   onRefreshStatus?: () => void;
@@ -231,7 +234,9 @@ export default function OverviewPage({
           onSelectArticle={onSelectArticle}
         />
       ) : null}
-      {onNavigate ? <BackupLine asked={serverAsked} onNavigate={onNavigate} onSelectArticle={onSelectArticle} /> : null}
+      {onNavigate ? (
+        <FindingsList findings={findings} onNavigate={onNavigate} onOpenSettings={onOpenSettings} onOpenUpdates={onOpenUpdates} />
+      ) : null}
       {waiting ? (
         <p className="visually-hidden" role="status">
           Loading component status.

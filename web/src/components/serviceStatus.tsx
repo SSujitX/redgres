@@ -24,6 +24,8 @@ export function presentation(state: string | undefined): { text: string; tone: T
   switch (state) {
     case "ok":
       return { text: "Reachable", tone: "ok" };
+    case "set_up":
+      return { text: "Set up", tone: "warning" };
     case "not_configured":
       return { text: "Not set up", tone: "warning" };
     case "not_implemented":

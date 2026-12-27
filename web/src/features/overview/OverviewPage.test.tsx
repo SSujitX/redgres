@@ -167,9 +167,10 @@ it("does not let the other figures wait for the size of the databases", async ()
 });
 
 it.each([
-  ["noeviction", 950, "Redis is 95% full. When it is full, it refuses to store more."],
+  // It refuses to store more then, which is a finding and stands above the services.
+  ["noeviction", 950, null],
   ["allkeys-lru", 1003, "Redis is 100% full. When it is full, it deletes keys to make room."],
-  ["noeviction", 899, null],
+  ["allkeys-lru", 899, null],
 ])("says what a nearly full Redis does next: %s at %d of 1000", async (policy, used, warning) => {
   const metrics = { version: "8.2.9", uptime_seconds: 60, connected_clients: 1, used_memory_bytes: used, max_memory_bytes: 1000, max_memory_policy: policy, ops_per_sec: 0, db_size: 1, latency_ms: 0.2 };
   vi.stubGlobal("fetch", vi.fn(async (url: string) =>
