@@ -1007,6 +1007,10 @@ UNCHANGED
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" && -e "$(redgres_libexec_dir)/bootstrap-ufw-remove.sh" ]]; then
     redgres_install_bootstrap_ufw_helper || redgres_log 'the helper that closes port 8989 was not refreshed'
   fi
+  # Before the restart, so the console shows the address for containers.
+  if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_redis_network >/dev/null 2>&1; then
+    redgres_redis_network /etc/redgres/redgres.env || true
+  fi
   # Before the restart, so the console knows where the backup sets are.
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_ensure_backup_env >/dev/null 2>&1; then
     redgres_ensure_backup_env || true
@@ -1061,6 +1065,7 @@ EOF
   fi
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_redis_log_limit >/dev/null 2>&1; then
     redgres_redis_log_limit
+    redgres_redis_network_notice
   fi
 }
 

@@ -552,6 +552,24 @@ for case in container image volume network; do
   check "and forwarding stays on for it (${case})" test "$(cat "${R}/proc/sys/net/ipv4/ip_forward")" -eq 1
 done
 
+# The network in which containers of the owner reach Redis goes, and they stay.
+complete redis-guests
+echo 'redgres|com.docker.compose.network=redgres,com.docker.compose.project=redgres' >"${R}/networks"
+printf 'redgres-redis|redgres\nshop-web-1|shop\nworker|\n' >"${R}/guests"
+printf 'c8|shop-web-1|shop\nc9|worker|\n' >>"${R}/containers"
+uninstall -y
+check 'the containers of the owner that lose Redis are named' printed 'redgres. Your containers go on without it: shop-web-1, worker'
+check 'they leave the network of Redgres' called '^docker network disconnect -f redgres shop-web-1$'
+check 'also one that stands still' called '^docker network disconnect -f redgres worker$'
+check 'the container of Redis does not count' not_called '^docker network disconnect -f redgres redgres-redis'
+check 'then the network goes' called '^docker network rm redgres$'
+check 'and nothing of theirs is removed' not_called '^docker (rm|stop) .*(c8|c9)'
+complete redis-foreign-network
+echo 'redgres|' >"${R}/networks"
+echo 'shop-web-1|shop' >"${R}/guests"
+uninstall -y
+check 'a network of somebody else with this name stays' not_called '^docker network (rm|disconnect)'
+
 # Images can ask for a volume that nobody named. Theirs go, and those of others keep Docker.
 unnamed="$(printf 'ab%.0s' {1..32})"
 for case in ours others; do

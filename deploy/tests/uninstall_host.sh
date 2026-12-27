@@ -155,6 +155,7 @@ case "${me}" in
     case "$*" in
       'ps -a --format {{.ID}}'*) cat "${R}/containers" ;;
       'ps -a --format {{.Names}}|'*) cut -d'|' -f2- "${R}/containers" ;;
+      'ps -a --filter network=redgres '*) cat "${R}/guests" 2>/dev/null ;;
       'ps -a --format {{.Names}}') cut -d'|' -f2 "${R}/containers" ;;
       'images --format {{.ID}}'*) tr '|' ' ' <"${R}/images" ;;
       'images --format'*) cut -d'|' -f2- "${R}/images" ;;

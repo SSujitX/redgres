@@ -772,19 +772,23 @@ redgres_write_redis_compose() {
   local image="$1"
   redgres_redis_compose_yaml "${image}" >'/etc/redgres/redis-compose.yml'
   /usr/bin/chmod 644 /etc/redgres/redis-compose.yml
+  # Without this network everything else works. The end of the installation tries it again and
+  # says why it does not go.
+  ! redgres_redis_network_is_free || redgres_redis_compose_add_network || true
 }
 
-# The Redis file is written once, by the install. An update adds the limit to one
-# from before it and keeps the rest, which the owner may have changed.
-redgres_redis_compose_add_log_limit() {
+# The Redis file is written once, by the install. An update adds what is new and keeps the
+# rest, which the owner may have changed.
+# ARGS: BLOCK for below container_name, END for the end of the file
+redgres_redis_compose_insert() {
   local file tmp
   file="$(redgres_etc_dir)/redis-compose.yml"
-  ! /usr/bin/grep -Eq '^[[:space:]]*logging:' "${file}" || return 0
   [[ ! -L "${file}" && "$(/usr/bin/grep -Fxc '    container_name: redgres-redis' "${file}")" == 1 ]] || return 1
   tmp="$(/usr/bin/mktemp "${file}.XXXXXX")" || return 1
-  if ! /usr/bin/awk -v block="$(redgres_compose_log_limit)" '
+  if ! /usr/bin/awk -v block="$1" -v end="${2:-}" '
       { print }
-      $0 == "    container_name: redgres-redis" { print block }' "${file}" >"${tmp}" ||
+      $0 == "    container_name: redgres-redis" { print block }
+      END { if (end != "") print end }' "${file}" >"${tmp}" ||
     ! redgres_docker compose -f "${tmp}" config -q >/dev/null 2>&1 ||
     ! /usr/bin/chmod --reference="${file}" "${tmp}" ||
     ! /usr/bin/chown --reference="${file}" "${tmp}" ||
@@ -792,6 +796,106 @@ redgres_redis_compose_add_log_limit() {
     /usr/bin/rm -f -- "${tmp}"
     return 1
   fi
+}
+
+redgres_redis_compose_add_log_limit() {
+  ! /usr/bin/grep -Eq '^[[:space:]]*logging:' "$(redgres_etc_dir)/redis-compose.yml" || return 0
+  redgres_redis_compose_insert "$(redgres_compose_log_limit)"
+}
+
+# In the network "redgres" Redis answers the containers that the owner joins to it, as
+# redgres-redis:6379 (ADR-029). It is internal, which means without a way out of the server. So
+# Docker leaves the port on 127.0.0.1 and its open connections alone when Redis joins it.
+redgres_redis_compose_add_network() {
+  local file
+  file="$(redgres_etc_dir)/redis-compose.yml"
+  ! /usr/bin/grep -Fxq '    name: redgres' "${file}" || return 0
+  # The owner has made networks for it. Nobody can tell what they are for.
+  ! /usr/bin/grep -Eq '^[[:space:]]*(networks|network_mode):' "${file}" || return 1
+  redgres_redis_compose_insert '    networks:
+      default: {}
+      redgres:
+        aliases:
+          - redgres-redis' 'networks:
+  redgres:
+    name: redgres
+    internal: true'
+}
+
+# True when nobody else has a network with this name. The labels are those of Docker Compose.
+redgres_redis_network_is_free() {
+  local found
+  found="$(redgres_docker network ls --format '{{.Name}} {{.Label "com.docker.compose.project"}} {{.Label "com.docker.compose.network"}}' 2>/dev/null)" || return 1
+  /usr/bin/awk '$1 == "redgres" && $0 != "redgres redgres redgres" { bad = 1 } END { exit bad }' <<<"${found}"
+}
+
+redgres_redis_on_network() {
+  [[ " $(redgres_docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}' redgres-redis 2>/dev/null || true) " == *' redgres '* ]]
+}
+
+# On 127.0.0.1 only programs of this server reach Redis. A user without a password, which only
+# somebody can have made by hand, would be open to every container that joins the network.
+redgres_redis_users_have_passwords() {
+  local users
+  if ! users="$(redgres_redis_live_users redgres-redis)"; then
+    REDGRES_REDIS_NETWORK_NOTE='Redis does not answer'
+    return 1
+  fi
+  users="$(/usr/bin/awk '{
+    on = open = 0
+    for (i = 3; i <= NF; i++) { on += $i == "on"; open += $i == "nopass" }
+    if (on && open && ++count <= 5) print $2 }' <<<"${users}" | /usr/bin/tr -cd 'A-Za-z0-9_.:\n-' | /usr/bin/paste -sd ' ')"
+  [[ -z "${users}" ]] || REDGRES_REDIS_NETWORK_NOTE="these users of Redis need no password: ${users}"
+  [[ -z "${users}" ]]
+}
+
+# Joins a Redis that runs to the network. It does not restart. After an error
+# REDGRES_REDIS_NETWORK_NOTE says why.
+redgres_redis_join_network() {
+  local joined=0
+  ! redgres_redis_on_network || joined=1
+  [[ "${joined}" -eq 1 ]] || redgres_redis_users_have_passwords || return 1
+  if ! redgres_redis_network_is_free; then
+    REDGRES_REDIS_NETWORK_NOTE='a network with this name is there already, and it is not from Redgres'
+    return 1
+  fi
+  # The file first: from it the container is made again after a change of the version.
+  if ! redgres_redis_compose_add_network; then
+    REDGRES_REDIS_NETWORK_NOTE="$(redgres_etc_dir)/redis-compose.yml is not the way Redgres wrote it"
+    return 1
+  fi
+  [[ "${joined}" -eq 0 ]] || return 0
+  if ! { redgres_docker network inspect redgres >/dev/null 2>&1 ||
+    redgres_run_quiet 'network for containers' redgres_docker network create --internal \
+      --label com.docker.compose.project=redgres --label com.docker.compose.network=redgres redgres; } ||
+    ! redgres_run_quiet 'network for containers' redgres_docker network connect --alias redgres-redis redgres redgres-redis; then
+    REDGRES_REDIS_NETWORK_NOTE='Docker did not make it'
+    return 1
+  fi
+}
+
+# With this line the console shows the address for containers, so it is there only while that works.
+redgres_redis_network() {
+  local env_file="$1" line='REDGRES_REDIS_CONTAINER_ADDRESS=redgres-redis:6379'
+  REDGRES_REDIS_NETWORK_NOTE=''
+  [[ -f "$(redgres_etc_dir)/redis-compose.yml" && -f "${env_file}" && ! -L "${env_file}" ]] || return 0
+  if redgres_redis_join_network; then
+    printf '%s\n' "${line}" | redgres_env_ensure_lines "${env_file}" || true
+  elif /usr/bin/grep -aFxq "${line}" "${env_file}"; then
+    /usr/bin/sed -i "\|^${line}\$|d" "${env_file}"
+  fi
+}
+
+redgres_redis_network_notice() {
+  [[ -n "${REDGRES_REDIS_NETWORK_NOTE:-}" ]] || return 0
+  cat <<EOF
+
+NOTICE: other containers on this server cannot reach Redis by the Docker network
+"redgres": ${REDGRES_REDIS_NETWORK_NOTE}.
+Everything else works. When that is solved, run this:
+  ${REDGRES_REPAIR_COMMAND}
+
+EOF
 }
 
 # After an app update. Docker reads the limit only when it makes the container
@@ -1908,12 +2012,12 @@ redgres_live_redis() {
   redgres_journal_stage redis
   redgres_manifest_set redis_container redgres-redis
   redgres_write_redis_conf
-  image="$(redgres_newer_redis_image "$(redgres_redis_image_pin "${redis_version}")")"
-  redgres_write_redis_compose "${image}"
   redgres_part 5 'starting Docker'
   redgres_run_quiet 'docker enable' /usr/bin/systemctl enable docker || redgres_die 'docker enable failed'
   redgres_run_quiet 'docker start' /usr/bin/systemctl start docker || redgres_die 'docker did not start'
   redgres_wait_docker
+  image="$(redgres_newer_redis_image "$(redgres_redis_image_pin "${redis_version}")")"
+  redgres_write_redis_compose "${image}"
   redgres_part 85
   redgres_live_pull "${image}" 100
   redgres_compose_up 'redis compose' /etc/redgres/redis-compose.yml || redgres_die 'The container of Redis could not be started'

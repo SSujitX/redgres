@@ -1678,6 +1678,13 @@ redgres_docker_networks() {
       '$1 ~ n || $2 ~ /com\.docker\.compose\.project=redgres(,|$)/ {print $1}'
 }
 
+# Containers of the owner in the network by which they reach Redis, also those that stand still.
+redgres_uninstall_redis_guests() {
+  grep -Fxq redgres < <(redgres_docker_networks) || return 0
+  docker ps -a --filter network=redgres --format '{{.Names}}|{{.Label "com.docker.compose.project"}}' 2>/dev/null </dev/null |
+    awk -F'|' -v n="${DOCKER_NAME_RE}" -v p="${DOCKER_PROJECT_RE}" '$1 !~ n && $2 !~ p { print $1 }'
+}
+
 # --- after the packages: what they leave behind ---
 
 # Stops Docker and takes back what it changed in the network, while iptables is still here.
@@ -2102,6 +2109,8 @@ redgres_uninstall_look() {
   [[ ! $'\n'"${names}"$'\n' =~ $'\n'(redgres-pgadmin|pgadmin-redgres)$'\n' ]] || text='pgAdmin'
   [[ $'\n'"${names}"$'\n' != *$'\nredgres-redisinsight\n'* ]] || text+="${text:+, }Redis Insight"
   [[ -z "${text}" ]] || UNINSTALL_ROWS+=("Containers|${text}")
+  text="$(redgres_uninstall_redis_guests | redgres_uninstall_plain)"
+  [[ -z "${text}" ]] || UNINSTALL_ROWS+=("Network|redgres. Your containers go on without it: $(redgres_uninstall_some_lines "${text}")")
   text="$(redgres_uninstall_snapshot_value console)"
   UNINSTALL_DOMAIN="${text:-$(redgres_uninstall_snapshot_value zone)}"
   if [[ -n "${UNINSTALL_DOMAIN}" && "${KEEP_REMOTE}" -eq 0 ]]; then
@@ -3668,7 +3677,7 @@ step_services() {
 }
 
 step_containers() {
-  local compose containers images volumes networks
+  local compose containers images volumes networks guest
   command -v docker >/dev/null 2>&1 || return 0
   images="$(redgres_docker_images || true)"
   # The containers first, and each with its unnamed volumes: compose would leave those of the
@@ -3680,6 +3689,10 @@ step_containers() {
       docker stop ${containers} >/dev/null 2>&1 || true
       docker rm -f -v ${containers} >/dev/null 2>&1 || true
     fi
+    # Docker keeps a network that a container is in.
+    while IFS= read -r guest; do
+      docker network disconnect -f redgres "${guest}" >/dev/null 2>&1 </dev/null || true
+    done < <(redgres_uninstall_redis_guests)
     for compose in redis-compose.yml expert-tools-compose.yml; do
       [[ ! -f "${ETC_ROOT}/${compose}" ]] ||
         docker compose -f "${ETC_ROOT}/${compose}" down --volumes 2>/dev/null || true
