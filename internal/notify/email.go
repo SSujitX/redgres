@@ -43,15 +43,15 @@ func (t *talk) Read(p []byte) (int, error) {
 // email hands a message to the mail server of the owner's provider. Nothing is said
 // before the connection is encrypted and the certificate is checked.
 func (s *Sender) email(ctx context.Context, w Way, m Message) error {
-	conn, err := s.dial(ctx, net.JoinHostPort(w.Host, strconv.Itoa(w.Port)), false)
+	line, err := s.dial(ctx, net.JoinHostPort(w.Host, strconv.Itoa(w.Port)), false)
 	if err != nil {
 		return why(err)
 	}
-	defer conn.Close()
+	defer line.Close()
 	// The client of the standard library knows no context.
-	defer context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Unix(1, 0)) })()
+	defer context.AfterFunc(ctx, func() { _ = line.SetDeadline(time.Unix(1, 0)) })()
 
-	conn = &talk{Conn: conn, left: maxTalk}
+	var conn net.Conn = &talk{Conn: line, left: maxTalk}
 	if w.Port == PortTLS {
 		secure := tls.Client(conn, s.tls(w.Host))
 		if err := secure.HandshakeContext(ctx); err != nil {

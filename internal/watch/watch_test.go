@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -276,10 +277,10 @@ func TestStateThatCannotBeWritten(t *testing.T) {
 
 func TestAQuestionThatHangs(t *testing.T) {
 	s := newServer(t)
-	asked := 0
+	var asked atomic.Int32
 	never := make(chan struct{})
 	defer close(never)
-	s.w.Facts.Connections = func(context.Context) (int, int, error) { asked++; <-never; return 0, 0, nil }
+	s.w.Facts.Connections = func(context.Context) (int, int, error) { asked.Add(1); <-never; return 0, 0, nil }
 	s.w.Facts.Memory = func(context.Context) ([]Sample, error) { panic("canary") }
 	s.down[RedisDown] = true
 	for range 3 {
@@ -289,8 +290,8 @@ func TestAQuestionThatHangs(t *testing.T) {
 		s.now = s.now.Add(Every)
 	}
 	s.open(RedisDown)
-	if asked != 1 {
-		t.Errorf("asked %d times while the first answer was still missing", asked)
+	if n := asked.Load(); n != 1 {
+		t.Errorf("asked %d times while the first answer was still missing", n)
 	}
 }
 

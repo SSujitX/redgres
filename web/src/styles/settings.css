@@ -32,6 +32,11 @@
   max-width: 72ch;
 }
 
+/* A mail address is one long word. */
+.setting-row h3 {
+  overflow-wrap: anywhere;
+}
+
 .setting-row p {
   font-size: var(--text-sm);
 }
