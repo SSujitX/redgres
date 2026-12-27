@@ -3,7 +3,7 @@
 
 usage: console.py account | seed | data | redis present|missing | url direct|pooled | open ADDRESS SOURCE | close | terminal |
                   extensions | extended [restore] | packages | backup | restores | schedule | download FILE | logs |
-                  updates | memory | reboot | rebooted | pgadmin | hide
+                  updates | memory | reboot | rebooted | pgadmin | waiting | reaches | hide
 
 Prints one line "ok ..." or "not ok ..." for each check. The logs of the workflow are public,
 so an answer of the API is never printed: only its status and the code of its error.
@@ -631,6 +631,22 @@ def act(what, body=None, limit=1200):
     return {"failed": "no end after %d s" % limit}
 
 
+def waiting():
+    """After an update: the page says that settings of PostgreSQL wait, and restarts it."""
+    r = act("check")
+    ok("the page says that settings of PostgreSQL wait for a restart", r["failed"] == "" and care()["state"].get("settings_wait") is True, r["failed"])
+    before = started()
+    r = act("restart", {"service": "postgresql", "owner_password": owner()})
+    ok("restart PostgreSQL from the page, %d s" % r.get("took", 0), r["failed"] == "" and started() != before, r["failed"])
+    r = act("check")
+    ok("and nothing waits any more", r["failed"] == "" and "settings_wait" not in care()["state"], r["failed"])
+
+
+def reaches():
+    status, data, _ = call("GET", "/postgres/databases")
+    ok("the console shows the databases", status == 200, why(status, data))
+
+
 def versions():
     if os.path.exists("/usr/bin/rpm"):
         out = run(["rpm", "-qa", "--qf", r"%{NAME} %|EPOCH?{%{EPOCH}:}|%{VERSION}-%{RELEASE}\n"])
@@ -743,4 +759,4 @@ elif command == "extended":
 else:
     {"seed": seed, "data": data, "terminal": terminal, "extensions": extensions, "packages": packages, "backup": backup, "restores": restores,
      "schedule": schedule, "logs": logs, "updates": updates, "memory": memory, "reboot": reboot, "rebooted": rebooted,
-     "pgadmin": pgadmin}[command]()
+     "pgadmin": pgadmin, "waiting": waiting, "reaches": reaches}[command]()

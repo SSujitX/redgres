@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The part of run.sh that runs on the virtual machine, as root, from /root/vm.
 # usage: inside.sh prepare REPOSITORY COMMIT | install VERSION | host | kernel | selinux |
-#                  older | update VERSION | rollback VERSION | remove | move VERSION FILE | later DATABASE | trouble
+#                  limits [updated] | comes-back | older | update VERSION | rollback VERSION | remove | move VERSION FILE | later DATABASE | trouble
 # Prints one line "ok ..." or "not ok ..." for each check, and never a password.
 set -uo pipefail
 cd /root/vm || exit 1
@@ -19,6 +19,7 @@ if [[ "${ID}" == almalinux ]]; then
 else
   pg_unit="postgresql@${pg}-main" pg_boot=postgresql firewall=ufw
 fi
+limits_file="/etc/postgresql/${pg}/main/conf.d/redgres-limits.conf"
 
 # is NAME WANT GOT
 is() {
@@ -203,6 +204,57 @@ older() {
   sed -i '/^REDGRES_PGADMIN_GATE_SECRET_FILE=/d' /etc/redgres/redgres.env
   rm -f /etc/redgres/pgadmin/pgadmin.gate /var/lib/redgres/secrets/pgadmin.gate
   try 'pgAdmin as 1.5.1 started it' docker compose -f "${file}" up -d
+  rm -f "${limits_file}" /etc/systemd/system/{pgbouncer,"${pg_unit}"}.service.d/redgres.conf
+  sed -i -E '/^; (Redgres chose|update nor)/d; /^(max_db_client_connections|reserve_pool_(size|timeout)|max_db_connections|postgres) = /d
+    s/^max_client_conn = .*/max_client_conn = 200/; s/^default_pool_size = .*/default_pool_size = 20/' /etc/pgbouncer/pgbouncer.ini
+  root_sql 'REVOKE pg_use_reserved_connections FROM redgres_admin'
+  systemctl daemon-reload
+  try 'PostgreSQL and PgBouncer with the limits of 1.5.1' systemctl restart "${pg_unit}" pgbouncer
+  is 'which are 100 connections, and none for the console' '100 0' "$(root_sql "SELECT current_setting('max_connections'), current_setting('reserved_connections')")"
+  runs >runs.before
+}
+
+root_sql() {
+  runuser -u postgres -- psql -XAtq -F ' ' -d postgres -c "$1" 2>&1
+}
+
+# Which PostgreSQL and which PgBouncer run.
+runs() {
+  systemctl show -p MainPID,ExecMainStartTimestamp "${pg_unit}" pgbouncer
+}
+
+# The limits for many websites (ADR-033), on this machine with 6 GB. With "updated": before
+# the owner restarted PostgreSQL.
+limits() {
+  local pid
+  is 'PgBouncer has the limits for many websites' 'default_pool_size = 8 max_client_conn = 1000 max_db_client_connections = 400 max_db_connections = 16 reserve_pool_size = 8' \
+    "$(grep -E '^(default_pool_size|max_client_conn|max_db_client_connections|max_db_connections|reserve_pool_size) =' /etc/pgbouncer/pgbouncer.ini | sort | xargs)"
+  is 'and the one that runs has them, too' '1000 8' "$(PGPASSWORD="$(cat /etc/redgres/postgres.pass)" psql -XAtq -F ' ' -h 127.0.0.1 -p 6432 -U redgres_admin -d pgbouncer -c 'SHOW CONFIG' 2>&1 |
+    awk '$1 == "max_client_conn" { clients = $2 } $1 == "default_pool_size" { pool = $2 } END { print clients, pool }')"
+  pid="$(systemctl show -p MainPID --value pgbouncer)"
+  is 'and a place for each connection' 8192 "$(awk '/^Max open files/ { print $4 }' "/proc/${pid}/limits")"
+  is 'the console can use the connections that are kept for it' t "$(root_sql "SELECT pg_has_role('redgres_admin', 'pg_use_reserved_connections', 'usage')")"
+  is 'an end for forgotten transactions, and a limit for temporary files' '10min t' "$(root_sql "SELECT current_setting('idle_in_transaction_session_timeout'), current_setting('temp_file_limit') ~ '^[1-9][0-9]*GB$'")"
+  if [[ "${1:-}" == updated ]]; then
+    is 'the update restarted neither PostgreSQL nor PgBouncer' "$(<runs.before)" "$(runs)"
+    is 'its end names what waits for a restart' 1 "$(grep -c 'from its next restart: max_connections, reserved_connections' last.log)"
+    is 'the numbers of connections wait' 'max_connections reserved_connections' "$(root_sql 'SELECT name FROM pg_settings WHERE pending_restart ORDER BY 1' | xargs)"
+  else
+    is 'PostgreSQL takes 200 connections, 10 of them for the console' '200 10' "$(root_sql "SELECT current_setting('max_connections'), current_setting('reserved_connections')")"
+    is 'and nothing waits for a restart' 0 "$(root_sql 'SELECT count(*) FROM pg_settings WHERE pending_restart')"
+  fi
+}
+
+# PostgreSQL ends by itself, and comes back. Who stops it finds it stopped.
+comes_back() {
+  local start="${SECONDS}"
+  kill -9 "$(systemctl show -p MainPID --value "${pg_unit}")"
+  while ((SECONDS - start < 90)) && [[ "$(root_sql 'SELECT 1')" != 1 ]]; do sleep 1; done
+  is "PostgreSQL comes back after it was killed, $((SECONDS - start)) s" 1 "$(root_sql 'SELECT 1')"
+  try 'stop PostgreSQL' systemctl stop "${pg_unit}"
+  sleep 35
+  is 'it stays stopped' inactive "$(systemctl is-active "${pg_unit}")"
+  try 'start it' systemctl start "${pg_unit}"
 }
 
 update() {
@@ -288,6 +340,7 @@ command="$1"
 shift
 case "${command}" in
   install) install_it "$@" ;;
-  prepare | host | kernel | selinux | older | update | rollback | remove | move | later | trouble) "${command}" "$@" ;;
+  comes-back) comes_back ;;
+  prepare | host | kernel | selinux | limits | older | update | rollback | remove | move | later | trouble) "${command}" "$@" ;;
   *) exit 2 ;;
 esac
