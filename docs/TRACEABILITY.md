@@ -44,7 +44,7 @@ OPS stays Partial. OPS-005, and Installer Specification, "Live update".
 - `redgres_update_apply` loads the images of pgAdmin and Redis Insight that are missing before it stops the console, each one three times at most. What does not come leaves both as they are, with a notice at the end.
 - **Measured** on virtual machines of GitHub with a line of 200 Mbit/s, where something asked the console five times a second, from the published 1.4.0 (run 52097960630): away for 197.9 seconds on the way to the published 1.5.0, and for 8.0 seconds on the way to the corrected build.
 - The public scripts and the downloads inside the installer try a refused connection again (`--retry-connrefused`): curl does not do that by itself.
-- **Review** by an agent that had not written it: a download that failed was tried again while the console was stopped, and the test of the order passed without the change. Both are corrected, and the tests fail with the code of 1.5.0.
+- **Review** by an agent that had not written it: a download that failed was tried again while the console was stopped, and the test of the order passed without the change. Both are corrected, and the tests fail with the code of 1.5.0. Then the full tests found that the new function had the name of the one that loads Redis with its progress, and replaced it. A test now refuses two functions with one name, and a suite that hangs ends after 20 minutes.
 
 Known and left: with the console stopped, an update still asks for the lists of packages, for `cloudflared` and `certbot`; when something else has the lock of `apt`, that can take up to ten minutes.
 

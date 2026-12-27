@@ -1127,7 +1127,7 @@ EOF
   redgres_remove_replaced_images "${before}" "$(redgres_compose_images "${file}")"
 }
 
-redgres_pull_image() {
+redgres_fetch_image() {
   local attempt
   ! redgres_docker image inspect "$1" >/dev/null 2>&1 || return 0
   redgres_log "downloading ${1%%@*}, before the console is stopped"
@@ -1146,7 +1146,7 @@ redgres_fetch_expert_tools() {
   # redgres_ensure_expert_tools says that they do not fit.
   redgres_images_fit "$(redgres_pgadmin_image_pin)" "$(redgres_redisinsight_image_pin)" || return 0
   for image in "$(redgres_pgadmin_image_pin)" "$(redgres_redisinsight_image_pin)"; do
-    redgres_pull_image "${image}" && continue
+    redgres_fetch_image "${image}" && continue
     cat <<EOF
 
 NOTICE: pgAdmin and Redis Insight were not updated, because ${image%%@*}

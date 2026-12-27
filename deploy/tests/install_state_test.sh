@@ -52,6 +52,10 @@ t() {
 }
 
 # --- failures must reach the caller ---
+t 'no two functions of the installer have the same name' '
+  # The later one would replace the other without a word.
+  twice="$(cat "${REPO}"/deploy/install.sh "${REPO}"/deploy/lib/*.sh | sed -nE "s/^([a-z_][a-z0-9_]*)\(\) .*/\1/p" | sort | uniq -d)"
+  [[ -z "${twice}" ]] || { echo "${twice}"; exit 1; }'
 t 'redgres_run_quiet returns the exit status of the failed command' '
   rc=0; redgres_run_quiet demo bash -c "exit 7" >/dev/null 2>&1 || rc=$?
   [[ "${rc}" -eq 7 ]]'
