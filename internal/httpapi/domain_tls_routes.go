@@ -165,7 +165,6 @@ func (j *tlsIssueJob) run() {
 	ok := false
 	// Whatever happens below, the activity ends and the lock is freed.
 	defer j.lease.release(func() {
-		j.s.domainWatch.forget()
 		if ok {
 			j.s.domainActivity.Succeed()
 		} else {

@@ -54,14 +54,26 @@ export type Trouble = {
   todo: string;
 };
 
+const rightDNS = "Zone, DNS, Edit";
+
 /** The rights by the names that Cloudflare shows where a token is made. */
 const rights: Record<string, string> = {
-  "Zone, DNS, Edit": "Zone · DNS · Edit",
+  [rightDNS]: "Zone · DNS · Edit",
   "Account, Cloudflare Tunnel, Edit": "Account · Cloudflare Tunnel · Edit",
   "Account, Access: Apps and Policies, Edit": "Account · Access: Apps and Policies · Edit",
 };
 
 const services: Record<string, string> = { postgres: "PostgreSQL", pgbouncer: "PgBouncer" };
+
+/** Beside the kind of access that Redgres has at Cloudflare. */
+export const tokenWords: Record<NonNullable<DomainHealth["token"]>["state"], { text: string; bad?: boolean }> = {
+  works: { text: "accepted" },
+  refused: { text: "not accepted", bad: true },
+  wrong_zone: { text: "for another domain", bad: true },
+  lacks_right: { text: "lacks a right", bad: true },
+  none: { text: "missing", bad: true },
+  unknown: { text: "not checked" },
+};
 
 export type CertificateLine = { text: string; mark?: "warn" | "bad" };
 
@@ -90,7 +102,8 @@ export function certificateLine(health: DomainHealth | null): CertificateLine | 
 }
 
 function problemText({ what, code, at, retry_after: retryAfter }: DomainProblem): string {
-  const reason = reasonOf(code, retryAfter) ?? reasonOf("dependency") ?? "";
+  // Until when to wait stands on the button beside it.
+  const reason = (code === "rate_limited" && moment(retryAfter) ? reasons.rate_limited : reasonOf(code)) ?? reasons.dependency;
   if (what === "copy") {
     return reason;
   }
@@ -156,7 +169,7 @@ function tokenTrouble(health: DomainHealth, zone: string, leaving: boolean): Tro
       const right = rights[look.right ?? ""];
       return trouble(
         `The token lacks a right at Cloudflare${right ? `: ${right}.` : "."}`,
-        `${need} Add the right to the token there, or store a new token here.`,
+        `${leaving || look.right === rightDNS ? need : "Without it Redgres cannot change or remove what it made there."} Add the right to the token there, or store a new token here.`,
       );
     }
     case "none":

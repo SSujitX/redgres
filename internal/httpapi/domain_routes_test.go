@@ -556,7 +556,7 @@ func TestDomainDisconnectPendingBlocksChangesAndRetriesAfterLateCleanup(t *testi
 	srv.domainTimeouts.disconnect = 1500 * time.Millisecond
 	rec := serve(handler, authed(http.MethodDelete, "/api/v1/domain", cookie, csrf, ""))
 	srv.domainTimeouts = defaultDomainTimeouts
-	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "TLS credential cleanup did not complete") {
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "The job that removes the token of the certificate did not finish") {
 		t.Fatalf("timed-out disconnect = %d %s", rec.Code, rec.Body.String())
 	}
 	get := serve(handler, authed(http.MethodGet, "/api/v1/domain", cookie, csrf, ""))
