@@ -32,3 +32,33 @@ func TestAccountOfThisProcess(t *testing.T) {
 		}
 	}
 }
+
+// A program can send its request and close at once. The kernel still has the connection then, and says that it is of
+// root, because nobody holds it any more. A website on this server must not become root that way.
+func TestAProgramThatClosedIsNobody(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	out, err := net.Dial("tcp", listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, err := listener.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	if _, err := out.Write([]byte("GET")); err != nil {
+		t.Fatal(err)
+	}
+	out.Close()
+	if _, err := in.Read(make([]byte, 3)); err != nil {
+		t.Fatal(err)
+	}
+	peer, here := netip.MustParseAddrPort(in.RemoteAddr().String()), netip.MustParseAddrPort(in.LocalAddr().String())
+	if uid, ok := Account(peer, here); ok {
+		t.Fatalf("the closed connection belongs to %d", uid)
+	}
+}

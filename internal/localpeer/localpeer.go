@@ -60,9 +60,9 @@ func find(table io.Reader, peer, here netip.AddrPort) (uint32, bool) {
 	lines := bufio.NewScanner(table)
 	lines.Buffer(make([]byte, 0, maxLine), maxLine)
 	for lines.Scan() {
-		//   sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid
+		//   sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
 		fields := strings.Fields(lines.Text())
-		if len(fields) < 8 {
+		if len(fields) < 10 {
 			continue
 		}
 		local, ok1 := address(fields[1])
@@ -72,8 +72,10 @@ func find(table io.Reader, peer, here netip.AddrPort) (uint32, bool) {
 		if far, ok2 := address(fields[2]); !ok2 || far != plain(here) {
 			continue
 		}
-		if fields[3] == "06" {
-			return 0, false // it closed the connection, and the kernel names no account any more
+		// It closed the connection already. The kernel then says 0, which is no answer: a website
+		// that sends a request and closes at once would be root.
+		if fields[9] == "0" {
+			return 0, false
 		}
 		uid, err := strconv.ParseUint(fields[7], 10, 32)
 		return uint32(uid), err == nil
