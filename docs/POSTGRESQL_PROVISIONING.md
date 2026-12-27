@@ -53,7 +53,7 @@ Fresh mode performs these stages:
 2. configure a reviewed package source and key only when needed;
 3. resolve the selected supported major to exact release-pinned PostgreSQL server, client, and contrib packages;
 4. create one named cluster with explicit data/config paths, encoding UTF-8 and locale `C.UTF-8` (never the language of the shell that runs the installer), and record its system identifier;
-5. apply the TLS, SCRAM, protected-role, listener and backup baseline before opening public firewall rules;
+5. apply the TLS, SCRAM, protected-role, listener and backup baseline before opening public firewall rules, and the memory and the limits for many websites ([ADR-033](decisions/ADR-033-limits-for-many-websites.md));
 6. install only extension packages selected by the operator and supported by the release manifest;
 7. merge selected preload libraries, validate configuration, restart once if required and approved;
 8. enable selected extensions only in explicitly named databases;

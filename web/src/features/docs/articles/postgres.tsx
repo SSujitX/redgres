@@ -187,7 +187,7 @@ export function PostgresConnect() {
       <Terms>
         <Term name="Pooled, port 6432">
           For web applications with many short requests. PgBouncer gives a request a connection only while its
-          transaction runs, so 200 clients can share a few connections. Start with this one.
+          transaction runs, so many clients can share a few connections. Start with this one.
         </Term>
         <Term name="Direct, port 5432">
           For migrations, for psql and pgAdmin, for backups, and for long sessions. Also for what lasts longer than one
@@ -198,6 +198,58 @@ export function PostgresConnect() {
         A usual setup is pooled for the running application and direct for its migrations. If you installed without
         PgBouncer, use 5432 for everything.
       </p>
+      <H2>Many websites on one server</H2>
+      <p>
+        The pooled port takes 1000 clients, 400 of them from one user. Behind it each database gets a few connections to
+        PostgreSQL, and its requests take turns. So 10 to 20 websites can share one server, and none of them takes
+        everything.
+      </p>
+      <div className="doc-table-wrap">
+        <table className="doc-table">
+          <thead>
+            <tr>
+              <th scope="col">Connections to PostgreSQL</th>
+              <th scope="col">Memory below 4 GB</th>
+              <th scope="col">4 GB and more</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Together</th>
+              <td>100</td>
+              <td>200</td>
+            </tr>
+            <tr>
+              <th scope="row">Kept free for this console</th>
+              <td>10</td>
+              <td>10</td>
+            </tr>
+            <tr>
+              <th scope="row">One database, pooled</th>
+              <td>5, and up to 10 when requests wait</td>
+              <td>8, and up to 16 when requests wait</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        On port 5432 a user can hold 20 connections, and nothing shares them. A few programs that use it all the time
+        leave less for the others.
+      </p>
+      <p>
+        Two more limits protect the websites from each other. A transaction that was opened and then does nothing for 10
+        minutes is ended, because it holds its connection and its locks. And the temporary files of one query may take a
+        tenth of the disk. A project can lift the first one for its user, with{" "}
+        <code>ALTER ROLE CURRENT_USER SET idle_in_transaction_session_timeout = 0</code>. Backups and restores have
+        neither.
+      </p>
+      <p>
+        You can change all of these numbers: those of PostgreSQL in <code>redgres-limits.conf</code>, in the folder{" "}
+        <code>conf.d</code> of its settings, and those of PgBouncer in <code>/etc/pgbouncer/pgbouncer.ini</code>. An
+        update leaves what you changed as it is. The numbers of connections of PostgreSQL count after its next restart,
+        and <Ui>Updates and clean-up</Ui> says when one waits for it. PgBouncer reads its file again without one:
+      </p>
+      <Cmd id="pgbouncer-reload" />
       <H2>Encryption</H2>
       <p>
         PgBouncer accepts encrypted connections only, and PostgreSQL offers encryption. Use{" "}
@@ -511,8 +563,20 @@ echo $pdo->query('SELECT now()')->fetchColumn();`}
           .
         </Term>
         <Term name="Prepared statement does not exist">
-          The program uses prepared statements in a way the pooler does not support. Turn them off as in the examples,
-          or use port 5432.
+          The pooler knows the prepared statements that the driver of a program makes. It does not know those that a
+          program writes as SQL, with <code>PREPARE</code> and <code>EXECUTE</code>. Turn them off as in the examples, or
+          use port 5432.
+        </Term>
+        <Term name="Remaining connection slots are reserved, or too many clients already">
+          Programs on port 5432 hold all connections. Let them use the pooled port. This console still gets in.
+        </Term>
+        <Term name="Idle-in-transaction timeout">
+          The program opened a transaction and did nothing for 10 minutes. It should commit before it waits for
+          something else.
+        </Term>
+        <Term name="Temporary file size exceeds temp_file_limit">
+          One query wanted to sort or join more than fits into a tenth of the disk. Mostly it needs an index or a
+          condition.
         </Term>
       </Terms>
       <Cmd id="postgres-ready" />

@@ -176,6 +176,33 @@ A rollback to a version without the page **Backup and restore** turns off its tw
 
 PostgreSQL/PgBouncer/extension packages are not part of an ordinary Redgres application update. The one exception is on AlmaLinux: an update installs `postgresql17-contrib`, `postgresql18-contrib` or `postgresql19-contrib` when it is missing, in the version of the server that is there, because a backup whose databases use `pg_trgm` or another of these extensions could not come back without it. Updates of these packages are on the page **Updates and clean-up**, and the extensions of a fixed list are installed on the page **Extensions** ([below](#extensions-of-postgresql)). Everything else goes only through a separately approved plan from [POSTGRESQL_PROVISIONING.md](POSTGRESQL_PROVISIONING.md), with exact package and extension release notes, database backups, preload/config diff, capacity review, maintenance window and restore evidence.
 
+## Limits for many websites
+
+A server for 10 to 20 websites has to share its connections, and one of them must not take everything ([ADR-033](decisions/ADR-033-limits-for-many-websites.md) has the sums). A new installation sets this up, and the update from 1.5.1 or older brings it.
+
+| What | Below 4 GB of memory | 4 GB and more | File |
+|---|---|---|---|
+| Clients of PgBouncer, of all and of one user | 1000 and 400 | 1000 and 400 | `/etc/pgbouncer/pgbouncer.ini` |
+| Connections of one database behind it | 5, up to 10 | 8, up to 16 | the same |
+| Connections of PostgreSQL, and of these for the console | 100 and 10 | 200 and 10 | `conf.d/redgres-limits.conf` |
+| A transaction that does nothing | ends after 10 minutes | the same | the same |
+| Temporary files of one query | a tenth of the disk, at least 1 GB | the same | the same |
+
+- The folder is `/etc/postgresql/<version>/main/conf.d`. PgBouncer before 1.24 does not know the limit for one user and gets none.
+- **What you changed stays.** Neither an update nor another installation writes `redgres-limits.conf` a second time, and in `pgbouncer.ini` an update changes only the lines that are as the installer of 1.5.1 wrote them. To have none of the limits of PostgreSQL, empty the file and leave it there.
+- **The two numbers of connections of PostgreSQL count from its next restart.** The end of the update says so, and the page **Updates and clean-up** says it at PostgreSQL until you restarted it there. Everything else counts at once, and nothing is restarted for it.
+- After a change of yours: `systemctl reload pgbouncer`, or a restart of PostgreSQL.
+- More than about 20 websites, or programs that need more connections: raise `max_connections` first and the pools after it. The pools of all databases together have to stay below it, by 13 at least. Each connection that works takes memory.
+
+```bash
+grep -E '^(max|default_pool|reserve)' /etc/pgbouncer/pgbouncer.ini
+sudo -u postgres psql -c "SELECT name, setting, unit, sourcefile FROM pg_settings WHERE name IN ('max_connections', 'reserved_connections', 'idle_in_transaction_session_timeout', 'temp_file_limit')"
+sudo -u postgres psql -c 'SELECT name FROM pg_settings WHERE pending_restart'
+sudo -u postgres psql -c "ALTER ROLE shop_owner SET temp_file_limit = '50GB'"   # more for one user
+```
+
+**PostgreSQL that ended by itself comes back** after 30 seconds, also on Ubuntu and Debian, whose package leaves it down. One that you stopped stays stopped. While the reason is still there, for example a full disk, it is tried again every 30 seconds: `journalctl -u 'postgresql@*'` says why. The file for it is `/etc/systemd/system/postgresql@<version>-main.service.d/redgres.conf`.
+
 ## Updates and restarts of the server
 
 The page **Updates and clean-up** of the console installs the updates of the system and of Redis, removes what nothing needs any more, restarts one service or the whole server, and installs a new release of Redgres. The root job `redgres-care` does the work ([ADR-020](decisions/ADR-020-live-stats-and-server-care.md)). It looks once a day, and it changes nothing that nobody asked for.
