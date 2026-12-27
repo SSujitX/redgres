@@ -9,7 +9,7 @@ const session = {
   id: "7-1-1", pid: 7, who: "project", database: "shop", user: "shop_app", program: "node", client: "local", state: "running", seconds: 8,
   transaction_seconds: 8, waits: "", blocked_by: null, blocks: false, query: "SELECT '…'\u202e FROM users", cut: true, may_end: true,
 };
-const now = { at: "2026-12-28T10:30:10Z", sees_all: true, connections: { used: 5, max: 100, kept: 3, databases: [{ database: "shop", used: 5, running: 1, open: 0 }] }, sessions: [session], more: false };
+const now = { at: "2026-12-28T10:30:10Z", sees_all: true, connections: { used: 5, max: 100, kept: 3, databases: [{ database: "shop", used: 5, running: 1, open: 0, project: true }, { database: "postgres", used: 1, running: 0, open: 0, project: false }] }, sessions: [session], more: false };
 const table = { database: "shop", schema: "public", name: "orders", size_bytes: 1 << 30, index_bytes: 1 << 20, estimated_rows: null, dead_rows: 0, vacuum_late: false };
 
 type Answers = { now: object; queries: object; tables: object; stop: () => Response };
@@ -53,6 +53,9 @@ it("shows what runs, without letting its text turn around what stands beside it"
   expect(await screen.findByRole("rowheader", { name: /^orders/ })).toBeInTheDocument();
   fireEvent.click(within(screen.getByRole("region", { name: "Connections" })).getByRole("button", { name: "shop" }));
   expect(went.database).toHaveBeenCalledWith("shop");
+  // The page Databases does not have this one.
+  expect(screen.getByRole("rowheader", { name: "postgres" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "postgres" })).not.toBeInTheDocument();
 });
 
 it("sends exactly the query that was shown, once, and says when it still runs", async () => {
@@ -81,6 +84,22 @@ it("says what it cannot see, and leads to how to change that", async () => {
     fireEvent.click(button);
   }
   expect(went.article.mock.calls).toEqual(Array(2).fill([slowArticle, headingPlace(slowHeadings.rights)]));
+});
+
+it("says what to do when not even this page gets a connection", async () => {
+  const refuse = (fields?: object) => vi.fn(async () => Response.json({ error: { code: "dependency_unavailable", message: "All of them are in use.", fields } }, { status: 503 }));
+  vi.stubGlobal("fetch", refuse({ reason: "too_many_connections" }));
+  show();
+  expect(await screen.findByRole("alert")).toHaveTextContent("All of them are in use. What to do");
+  fireEvent.click(screen.getByRole("button", { name: "What to do" }));
+  expect(went.article).toHaveBeenCalledWith(slowArticle, headingPlace(slowHeadings.connections));
+  cleanup();
+
+  // With another reason this would lead to the wrong passage.
+  vi.stubGlobal("fetch", refuse());
+  show();
+  await screen.findByRole("alert");
+  expect(screen.queryByRole("button", { name: "What to do" })).not.toBeInTheDocument();
 });
 
 it("leads only to passages that there are", () => {

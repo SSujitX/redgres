@@ -101,9 +101,12 @@ export default function TableBrowser({
                     content: (
                       <>
                         {oneSchema ? null : (
-                          <span className="table-schema">
-                            <NameText value={table.schema} />
-                          </span>
+                          <>
+                            <span className="table-schema">
+                              <NameText value={`${table.schema}.`} />
+                            </span>
+                            <wbr />
+                          </>
                         )}
                         <NameText value={table.name} />
                       </>

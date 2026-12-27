@@ -268,6 +268,11 @@
     padding-left: var(--space-3);
   }
 
+  .activity-table thead th {
+    vertical-align: bottom;
+    white-space: normal;
+  }
+
   /* The long name or text on lines of its own, and below it its numbers, each with its name. */
   :is(.activity-queries, .activity-tables),
   :is(.activity-queries, .activity-tables) :is(tbody, tr, th, td) {

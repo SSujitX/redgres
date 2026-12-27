@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { calmActivity, largeTables, mockActivity, refused, session, slowQueries, stuckActivity, type ActivityAnswers } from "./activity-data";
+import { calmActivity, largeTables, mockActivity, noneLeft, refused, session, slowQueries, stuckActivity, type ActivityAnswers } from "./activity-data";
 import { CSRF_CANARY, expect, test } from "./e2e-fixtures";
 
 const sizes = [
@@ -68,7 +68,10 @@ test("ends the connection that is to blame after a question, and tells what beca
   await expect(dialog).toBeHidden();
   await expect(part(page, "Right now").getByRole("status")).toHaveText("The connection of shop_app in shop has ended.");
   expect(sent).toEqual([{ body: { id: stuckActivity.sessions[0].id }, csrf: CSRF_CANARY }]);
-  await expect(page.locator(".activity-row h3").first()).toHaveText("Transaction left open for 1 hour");
+  // The pointer is still where the button of the question was, over the list: so the row says it in its place first.
+  await expect(row(page, 4242)).toContainText("Has ended");
+  await page.mouse.move(5, 5);
+  await expect(page.locator(".activity-row h3").first()).toHaveText("Transaction left open for 1 hour", { timeout: 10_000 });
 });
 
 test("a query that is over by itself is told, and a failure stays in the question", async ({ shellPage: page }) => {
@@ -104,8 +107,8 @@ test("rows keep their place under the pointer, and what is over says so", async 
 });
 
 test("stays useful when PostgreSQL has no connection left or is away", async ({ shellPage: page }) => {
-  const answers = await open(page, { status: 503, now: refused("All connections of PostgreSQL are in use, so Redgres gets none either. It keeps trying.") });
-  await expect(page.getByRole("alert")).toHaveText("All connections of PostgreSQL are in use, so Redgres gets none either. It keeps trying.");
+  const answers = await open(page, { status: 503, now: noneLeft });
+  await expect(page.getByRole("alert")).toHaveText("All connections of PostgreSQL are in use, so Redgres gets none either. It keeps trying. What to do");
   await expect(page.getByRole("region")).toHaveCount(0);
   answers.status = 200;
   answers.now = stuckActivity;

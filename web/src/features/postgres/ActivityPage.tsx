@@ -24,7 +24,7 @@ const notStopped = "The server did not take the request, so nothing was stopped.
 /** What PostgreSQL does right now, who keeps others waiting, and what takes the most time and room (ADR-035). */
 export default function ActivityPage({ csrf, onNavigate, onSelectArticle, onSelectDatabase }: ActivityPageProps) {
   const [reader] = useState(() => new ActivityReader());
-  const { now, problem, live } = useSyncExternalStore(reader.subscribe, reader.snapshot);
+  const { now, problem, full, live } = useSyncExternalStore(reader.subscribe, reader.snapshot);
   const [rows, setRows] = useState<ActivityRow[]>([]);
   const listRef = useRef<HTMLUListElement | null>(null);
 
@@ -73,6 +73,11 @@ export default function ActivityPage({ csrf, onNavigate, onSelectArticle, onSele
   }
 
   const lost = live === "retrying";
+  const whatToDo = (
+    <button type="button" className="link-button" onClick={() => onSelectArticle(slowArticle, slowPlace("connections"))}>
+      What to do
+    </button>
+  );
   return (
     <article className="activity-page">
       <header className="page-header">
@@ -92,15 +97,14 @@ export default function ActivityPage({ csrf, onNavigate, onSelectArticle, onSele
       </header>
       {problem ? (
         <p className="form-warning" role="alert">
-          {problem}
+          {problem}{" "}
+          {full ? whatToDo : null}
         </p>
       ) : null}
       {now && !lost && almostFull(now) ? (
         <p className="form-warning" role="status">
           Almost all connections are in use. When none is left, websites get an error instead of an answer.{" "}
-          <button type="button" className="link-button" onClick={() => onSelectArticle(slowArticle, slowPlace("connections"))}>
-            What to do
-          </button>
+          {whatToDo}
         </p>
       ) : null}
       {now && !now.sees_all ? (

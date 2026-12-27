@@ -34,9 +34,9 @@ export const calmActivity: Activity = {
     max: 100,
     kept: 3,
     databases: [
-      { database: "shop", used: 6, running: 1, open: 0 },
-      { database: "blog", used: 3, running: 0, open: 0 },
-      { database: "postgres", used: 2, running: 0, open: 0 },
+      { database: "shop", used: 6, running: 1, open: 0, project: true },
+      { database: "blog", used: 3, running: 0, open: 0, project: true },
+      { database: "postgres", used: 2, running: 0, open: 0, project: false },
     ],
   },
   sessions: [],
@@ -53,11 +53,11 @@ export const stuckActivity: Activity = {
     max: 100,
     kept: 3,
     databases: [
-      { database: "shop", used: 71, running: 5, open: 2 },
-      { database: "blog", used: 9, running: 1, open: 0 },
-      { database: "customer_relationship_management_and_billing_of_the_year_2026", used: 6, running: 1, open: 1 },
-      { database: "analytics", used: 4, running: 1, open: 0 },
-      { database: "postgres", used: 2, running: 0, open: 0 },
+      { database: "shop", used: 71, running: 5, open: 2, project: true },
+      { database: "blog", used: 9, running: 1, open: 0, project: true },
+      { database: "customer_relationship_management_and_billing_of_the_year_2026", used: 6, running: 1, open: 1, project: true },
+      { database: "analytics", used: 4, running: 1, open: 0, project: true },
+      { database: "postgres", used: 2, running: 0, open: 0, project: false },
     ],
   },
   sessions: [
@@ -136,3 +136,12 @@ export async function mockActivity(page: Page, answers: ActivityAnswers = {}) {
 }
 
 export const refused = (message: string) => ({ error: { code: "dependency_unavailable", message } });
+
+/** What the server says when not even the console gets a connection. */
+export const noneLeft = {
+  error: {
+    code: "dependency_unavailable",
+    message: "All connections of PostgreSQL are in use, so Redgres gets none either. It keeps trying.",
+    fields: { reason: "too_many_connections" },
+  },
+};

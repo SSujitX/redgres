@@ -33,7 +33,14 @@ export type ActivitySession = {
   may_end: boolean;
 };
 
-export type ConnectionsOfDatabase = { database: string; used: number; running: number; open: number };
+export type ConnectionsOfDatabase = {
+  database: string;
+  used: number;
+  running: number;
+  open: number;
+  /** One of the projects, so the page Databases has it. */
+  project: boolean;
+};
 
 export type Activity = {
   at: string;
@@ -84,8 +91,8 @@ export type LargeTables = {
   more: boolean;
 };
 
-/** An answer, or why there is none. */
-export type Read<Value> = { value: Value; problem: "" } | { value: null; problem: string };
+/** An answer, or why there is none. `full`: PostgreSQL has no connection left. */
+export type Read<Value> = { value: Value; problem: ""; full: false } | { value: null; problem: string; full: boolean };
 
 type Raw = Record<string, unknown>;
 
@@ -139,7 +146,7 @@ function parseActivity(raw: unknown): Activity | null {
       databases: list(connections.databases)
         .map(record)
         .filter((one) => text(one.database) !== "")
-        .map((one) => ({ database: text(one.database), used: number(one.used), running: number(one.running), open: number(one.open) })),
+        .map((one) => ({ database: text(one.database), used: number(one.used), running: number(one.running), open: number(one.open), project: one.project === true })),
     },
     sessions: list(from.sessions).flatMap((one) => parseSession(one) ?? []),
     more: from.more === true,
@@ -201,7 +208,11 @@ function parseLargeTables(raw: unknown): LargeTables | null {
 async function read<Value>(path: string, parse: (raw: unknown) => Value | null, missing: string, signal: AbortSignal): Promise<Read<Value>> {
   const result = await apiRequest<ApiErrorBody>(path, { signal }).catch(() => null);
   const value = result?.status === 200 ? parse(result.body) : null;
-  return value ? { value, problem: "" } : { value: null, problem: loadMessage(result?.status === 200 ? null : result, missing) };
+  if (value) {
+    return { value, problem: "", full: false };
+  }
+  const full = result?.body?.error?.fields?.reason === "too_many_connections";
+  return { value: null, problem: loadMessage(result?.status === 200 ? null : result, missing), full };
 }
 
 /** A page that stays open asks with `live`. Such a question does not keep the session alive. */

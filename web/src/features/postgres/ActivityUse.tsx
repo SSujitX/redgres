@@ -45,10 +45,16 @@ export function Connections({ now, onSelectDatabase }: { now: Activity; onSelect
             </tr>
           </thead>
           <tbody>
-            {shown.map(({ database, used, running, open }) => (
+            {shown.map(({ database, used, running, open, project }) => (
               <tr key={database}>
                 <th scope="row">
-                  <DatabaseLink name={database} onSelect={onSelectDatabase} />
+                  {project ? (
+                    <DatabaseLink name={database} onSelect={onSelectDatabase} />
+                  ) : (
+                    <span className="identifier">
+                      <NameText value={database} />
+                    </span>
+                  )}
                 </th>
                 <td>{used}</td>
                 <td>{running}</td>
@@ -220,7 +226,7 @@ export function SlowQueries({ onNavigate, onSelectArticle }: { onNavigate: (sect
                       {query.cut ? " …" : ""}
                     </span>
                     <small>
-                      {displayText(query.database)} · {displayText(query.user)}
+                      <NameText value={query.database} /> · <NameText value={query.user} />
                     </small>
                   </th>
                   <td data-label="Runs">{formatCount(query.calls)}</td>

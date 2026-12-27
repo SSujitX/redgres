@@ -42,7 +42,7 @@ describe("the order", () => {
   });
 
   it("loses nobody: not two that wait for each other, nor one whose holder is not there", () => {
-    expect(pids(arrange([waiting(1, [2], { blocks: true }), waiting(2, [1], { blocks: true }), waiting(3, [99]), waiting(4, [0])], [], false)).sort()).toEqual([">2", "1", "3", "4"]);
+    expect(pids(arrange([waiting(1, [2], { blocks: true }), waiting(2, [1], { blocks: true }), waiting(3, [99]), waiting(4, [0])], [], false)).sort()).toEqual(["1", "3", "4", ">2"]);
     const [gone, prepared] = [waiting(3, [99, 98]), waiting(4, [0])].map((one) => arrange([one], [], false)[0]);
     expect(matter(gone, () => undefined)).toBe("Waits for process 99 and 1 other");
     expect(matter(prepared, () => undefined)).toBe("Waits for a prepared transaction that nobody finished");

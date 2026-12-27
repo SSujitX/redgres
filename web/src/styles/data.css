@@ -246,10 +246,6 @@
   color: var(--muted);
 }
 
-.table-schema::after {
-  content: ".";
-}
-
 .data-index-more {
   margin: var(--space-2) 0 0 -11px;
   padding-inline: 10px;
