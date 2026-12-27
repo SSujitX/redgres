@@ -211,6 +211,6 @@ test("a damaged file is said at the top of the part, and a link leads to the art
   await mockAlerts(page, { unreadable: true });
   await page.goto("/settings");
   await expect(part(page).getByRole("alert")).toHaveText("The file with these settings is damaged, so nobody is told anything. Set them up again.");
-  await part(page).getByRole("button", { name: "What it looks after" }).click();
+  await part(page).getByRole("button", { name: "What it checks" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Be told when something is wrong" })).toBeVisible();
 });

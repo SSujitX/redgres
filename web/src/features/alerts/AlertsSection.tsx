@@ -139,7 +139,7 @@ export default function AlertsSection({ csrf, answer, onNavigate, onSelectArticl
                 When something goes wrong on this server, Redgres writes to you: once when it starts, once a day while it lasts,
                 and once when it is over.{full ? ` There can be ${alerts.most_ways} ways at once. ` : " "}
                 <button type="button" className="doc-link" onClick={() => onSelectArticle("alerts")}>
-                  What it looks after
+                  What it checks
                 </button>
               </>
             }

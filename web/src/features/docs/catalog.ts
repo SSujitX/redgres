@@ -652,7 +652,7 @@ export const docArticles: readonly DocArticle[] = [
     keywords: ["alerts", "notifications", "messages", "email", "mail", "smtp", "telegram", "discord", "slack", "ntfy", "webhook", "json", "monitoring", "uptime", "healthchecks", "uptime kuma", "better stack", "heartbeat", "needs a look", "healthy"],
     headings: [
       "Set it up",
-      "What Redgres looks after",
+      "What Redgres checks",
       "When a message comes",
       "E-mail",
       "Telegram",

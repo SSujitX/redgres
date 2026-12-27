@@ -32,7 +32,7 @@ export function AlertsArticle() {
   return (
     <>
       <Lead>
-        Redgres looks after this server every minute. When something goes wrong, it writes to you, so you do not have to
+        Redgres checks this server every minute. When something goes wrong, it writes to you, so you do not have to
         open the console to find out. You choose where the message goes: e-mail, Telegram, Discord, Slack, ntfy or any
         web address.
       </Lead>
@@ -60,7 +60,7 @@ export function AlertsArticle() {
         </DocLink>
         .
       </p>
-      <H2>What Redgres looks after</H2>
+      <H2>What Redgres checks</H2>
       <Terms>
         <Term name="Services">PostgreSQL, PgBouncer, Redis, pgAdmin or Redis Insight does not answer three times in a row.</Term>
         <Term name="Disk">Less than 10% or less than 2 GB is free where the databases, the backups or the system lie.</Term>
