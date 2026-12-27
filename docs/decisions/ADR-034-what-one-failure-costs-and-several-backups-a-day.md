@@ -1,0 +1,66 @@
+# ADR-034: What one failure costs a backup, and several backups a day
+
+Status: Accepted
+Date: 2026-12-28
+Changes: [ADR-025](ADR-025-backups-to-take-away-and-bring-back.md) (points 4, 6 and 9), [ADR-027](ADR-027-the-owner-chooses-when-backups-run.md) (points 1, 9 and 12, and the alternative "Several times a day"), OPS-004
+
+## Context
+
+A backup was all or nothing. A Redis that somebody had stopped, or one that ended while it wrote its file, cost the backup of every database, night after night. So did a disk that had room for the backup, but not for its restore test. And the rule about old backups kept only the newest of a day: two by hand before an experiment deleted the good one of the night.
+
+The owner also asked for more than one backup a day. ADR-027 had left that out because nobody had asked.
+
+Version 1.5.1 has to live with every file that is written now, because the owner can go back to it. Its manifest is read strictly: a field that it does not know makes the whole backup unreadable for it. Its other files are read with unknown fields left out.
+
+## Decision
+
+### What one failure costs
+
+1. **A failure costs its own part.** When Redis or the records of Redgres cannot be saved, for whatever reason, the databases are saved, tested, copied off the server and used all the same. Only PostgreSQL itself, a disk without room for the backup, or somebody who stops it ends a run. What was half written is removed.
+2. **The backup says what it is without, and why**: `without` in its `inventory.json` and in `status.json`, with the part (`redis`, `records`) and the reason in the words that a run had before. The list, the last backup on the page, Overview, the download and its `README.txt`, a server that opens the file, `redgres restore` and `redgres backup status` all repeat it. The manifest stays as it is.
+3. **The run counts as failed**, with the reason that it had before, so systemd, the page and Overview say that something is wrong. The restore test of the databases keeps its own result, and the deletion of a database asks only for that ([ADR-011](ADR-011-drop-backup-gate.md) names nothing else).
+4. **A restore of everything goes on without the part.** The command says before the first question that Redis, or the old account and its log, is not in the file. The Redis of the new server stays as it is, and there is a new account. A part that is only gone, without a word in the inventory, is still damage, and the file is refused.
+5. **A Redis whose copy does not load in the test** makes the run fail as before, and the databases keep their good result. Too little memory for the test copy of Redis is no failure: the test of Redis is left out, and the backup says so.
+
+### Room
+
+6. **A backup asks for its own room, and not for that of its test.** When only the test does not fit, the backup is made, and it says "Not enough room for the test". The databases are tested one after the other, the smallest first, and each copy goes before the next one comes. So everything that fits is tested, and only what does not is left out, by name (`untested`).
+7. **What was not tested is no evidence.** It opens no deletion of a database, it does not count as the last good one, and it takes the place of none that does. `current.json`, which the deletion of a database asks, stays on the newest backup that was tested while that is younger than 24 hours. A refusal says that nobody tested the backup, and not that it failed.
+
+### Which ones stay
+
+8. **Everything of the last 48 hours stays.** After that one for each of the chosen number of days, as before, but it is **the newest that the timer made**, and one by hand only on a day without one. What stayed in any case stays: the two newest, the newest that was tested, the newest with Redis and the newest with the records, the last good one of each database, that of a deleted database for 30 days, and the one in `current.json`.
+9. **When there is no room, the ones that stay only because of these 48 hours go first**, the oldest first, and only as many as are needed. None goes when all of them together would not be enough.
+10. **By hand nothing is deleted that the owner has not read.** The page names the backups that would go and asks for the password. The request carries their names, the server compares them with the rule at that moment, and the job deletes only those of them that its own rule can spare. Where only the test has no room, the owner can keep them all and leave the test out.
+11. **The rule stands in one place** (`internal/backupwork/retention.go`), and the job and the console both ask it.
+
+### Several a day
+
+12. **"How often on such a day": once, or every 12, 6, 4, 3 or 2 hours, or every hour**, counted from the chosen time in both directions within the day. The chosen days, the time in half hours and the timer that looks every half hour stay as they are. On the day when summer time begins or ends each time on the clock that exists comes once.
+13. **The full restore test runs once a day**, with the first backup at or after the chosen time. The others are saved and say "Not tested", without a warning. One by hand is always tested. A test that failed is the one of the day too, and stays in view until another one passed. One that had no room for anything does not count, so the next backup tries it again.
+14. **A backup is overdue** 12 hours after a chosen moment with one or two a day, and 6 hours after it with more. One that was missed is made up for once, not once for each moment.
+15. **The choice is one more field, `every`, in `backup-schedule.json`.** Without it there is one a day, so the file of 1.5.1 means what it meant.
+
+### After a rollback to 1.5.1
+
+16. It leaves out `every` and makes one backup a day at the chosen time, on the chosen days, and keeps as many days as were chosen. Its rule keeps the newest of each day, so of several on one day it deletes all but one. It never deletes the newest that was tested or the last good one of a database. The next update brings `every` back into force.
+17. A backup without Redis or without the records is not in the list of 1.5.1, because that version takes it for damaged. It is not deleted for that, it still opens the deletion of a database, and it is in the list again after the next update. A file of such a backup opens on a server with 1.6.0 or later.
+
+## Consequences
+
+- **Several backups a day need room.** All of two days stay: with one every hour these are 48. The window says so with the size of the last one. When the disk is full, the oldest of them make room, so the owner has fewer steps back, and never no backup.
+- A backup without Redis is not "all of this server". The page stops saying that everything is saved until there is one again.
+- A Redis that is stopped on purpose, for good, leaves a backup that fails each night and still holds everything else. Overview says so each day.
+- For up to a day the newest backup can be one that opens no deletion of a database, while an older one does. The page offers that one for the download.
+- The databases that somebody brought in by hand are still not in the file for a new server (ADR-025, point 9). They are now named in the list, in the window of the download and on Overview, with the way to take them over.
+- **A download still starts again from the beginning after a break** (ADR-025, point 11). The file is locked while it is sent, with a new random key for each download. Going on in the middle needs that key and the state of the cipher kept in the memory of the web process for as long as a download can take, and a link that works more than once. The library for the format has no way to begin in the middle, so the encryption would have to be written here. The other way, a finished file on the disk, needs the room of a second backup.
+
+## Alternatives
+
+- **A new manifest version with these fields.** 1.5.1 could not read one backup of 1.6.0, and after a rollback it would refuse the deletion of every database and delete by a list with holes.
+- **The run counts as good without Redis.** Nobody would look, and one day the old Redis dump is gone.
+- **A test of the largest database first.** When it does not fit, everything after it would still have to be tried, and the failure costs the time.
+- **A test for each of several backups a day.** It restores all databases each time, for hours on a large server, and the backups of one day differ little.
+- **A second timer for the hours.** Two answers to the question whether a backup is due.
+- **Fewer hours of "everything stays" as a setting.** One more number that the owner has to understand. The room decides it by itself.
+- **To write the log of PostgreSQL continuously** (recovery to a chosen minute). It is another thing, and not part of this.

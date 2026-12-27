@@ -3,6 +3,7 @@
 Status: Accepted
 Date: 2026-12-27
 Changes: [ADR-025](ADR-025-backups-to-take-away-and-bring-back.md) (a backup every night, points 4 to 6, and for how long it is kept), OPS-004
+Changed by: [ADR-034](ADR-034-what-one-failure-costs-and-several-backups-a-day.md) (several backups a day: points 1, 9 and 12, the alternative "Several times a day", and what a rollback does with that choice)
 
 ## Context
 

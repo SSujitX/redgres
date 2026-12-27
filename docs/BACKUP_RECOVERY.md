@@ -6,7 +6,7 @@ A successful dump is not proof of recoverability. Redgres makes backup sets by i
 
 Initial targets, to be adjusted after business review:
 
-- PostgreSQL RPO: 24 hours for logical backups with one every day, which is the default; fewer days in the schedule make it longer. Lower RPO requires WAL archiving/PITR as a separate design.
+- PostgreSQL RPO: 24 hours for logical backups with one every day, which is the default; fewer days in the schedule make it longer, and several a day bring it down to 1 hour. Lower RPO requires WAL archiving/PITR as a separate design.
 - Redis RPO: persistence-policy dependent; target at most 24 hours for backup copies with one every day, with AOF/RDB durability documented.
 - Redgres SQLite RPO: 24 hours with one every day, plus audit-loss acceptance; consider more frequent snapshots.
 - RTO: 4 hours for a single-server rebuild after infrastructure is available.
@@ -17,27 +17,29 @@ Do not claim PITR or near-zero RPO unless WAL/AOF handling and restore drills pr
 
 `redgres-backup.service` runs `redgres backup run` as root. It covers the full-stack install only: PostgreSQL 17, 18 or 19 and the `redgres-redis` container on the same host. On any other install the command says so, records `not_supported`, exits non-zero and creates no set.
 
-**When.** The owner chooses it on the page **Backup and restore**, with the owner password ([ADR-027](decisions/ADR-027-the-owner-chooses-when-backups-run.md)): automatic backups on or off, one to seven days of the week, a time in half hours, and for how many days they are kept (section 6). Without a choice there is one every day at 02:30. The time is that of the server's time zone. `redgres backup status` says the schedule and the next one in its first line.
+**When.** The owner chooses it on the page **Backup and restore**, with the owner password ([ADR-027](decisions/ADR-027-the-owner-chooses-when-backups-run.md)): automatic backups on or off, one to seven days of the week, a time in half hours, how often on such a day (once, or every 12, 6, 4, 3 or 2 hours, or every hour, [ADR-034](decisions/ADR-034-what-one-failure-costs-and-several-backups-a-day.md)), and for how many days they are kept (section 6). Without a choice there is one every day at 02:30. The time is that of the server's time zone. `redgres backup status` says the schedule and the next one in its first line.
 
 - The choice stands in `/var/lib/redgres/backup-schedule.json` (`redgres`, 0600) and nowhere else, also not in a backup. When the file is missing, the default counts. When it is broken, the default schedule counts as well, and nothing is deleted because of its age until it is right again; a new choice on the page writes it anew.
 - `redgres-backup.timer` fires at every full and every half hour and starts `redgres-backup-due.service`, which runs `redgres backup due`. That starts `redgres-backup.service` only when a chosen moment has passed that no automatic backup has served yet. So a backup begins about a minute after its time at the latest.
+- **Several a day** are counted from the chosen time in both directions within the day: 02:30 every 6 hours is 02:30, 08:30, 14:30 and 20:30. The full restore test (section 4) runs once a day, with the first one at or after the chosen time. The others are saved and say that they were not tested. The day has its test also when that failed; it has none yet when there was no room for any database, and then the next one tries it.
 - One that was missed because the server was off is made up for at the next look, at most half an hour after the start. However many were missed, it is one. An automatic backup waits for a restore (below). One that failed is not tried again before the next chosen moment. One that never began, because the restore took longer than the wait or the server went down, begins at the next look, unless the owner ended it.
 - New days or a new time count from the moment they are saved: 14:00, saved at 15:00, begins on the next chosen day. A backup by hand that worked counts for the chosen moment before it.
 - When a backup began stands in `/var/lib/redgres-backup/backup.json`, and in the date of `private/daily` when that file cannot be written. When neither can, no automatic backup is made: there would be one every half hour. It counts as failed.
-- On the days when the clock changes there is exactly one as well. When it jumps over the chosen time, that one begins an hour earlier or later.
+- On the days when the clock changes there is exactly one as well. When it jumps over the chosen time, that one begins an hour earlier or later. With several a day, each time of the clock comes once.
+- A backup is overdue 12 hours after a chosen moment, and 6 hours after it with more than two a day.
 - Install and update turn the timer on. `systemctl disable --now redgres-backup.timer` turns automatic backups off from the server: updates respect that, and the console cannot turn them on again. The page then says that they are stopped on the server, and has the command for that.
 
 One run:
 
 1. Takes the lock that backups and restores share, `/var/lib/redgres-backup/private/lock`. An automatic run waits up to 6 hours for a restore, one by hand 1 minute; a second backup stops at once. Then clears up after a run that a crash or a power cut ended: half a set is removed, a complete one goes to the console as not tested, and old sets go (section 6), because their room may be what this run needs.
-2. Checks that PostgreSQL, Redis and enough free disk space are there: about the size of all databases plus Redis memory for the set, twice the largest database plus 512 MiB and Redis memory for the restore test in `/var/tmp`, and 256 MiB that must stay free. The log and the console name what is needed and what is free. The PostgreSQL cluster is the one that the installer recorded in `/etc/redgres/tls-targets` (hosts installed before 1.1.6 get that file with their next update); a `REDGRES_POSTGRES_PORT` that points elsewhere stops the run.
+2. Checks that PostgreSQL and enough free disk space are there: about the size of all databases plus Redis memory, and 256 MiB that must stay free. The log and the console name what is needed and what is free. A run asks for this room only. When there is less, or less than what the restore test in `/var/tmp` needs besides (twice the largest database plus 512 MiB and Redis memory), older sets go first (section 6, "When the disk is nearly full"). When only the test does not fit after that, the set is made and says so (section 4). The PostgreSQL cluster is the one that the installer recorded in `/etc/redgres/tls-targets` (hosts installed before 1.1.6 get that file with their next update); a `REDGRES_POSTGRES_PORT` that points elsewhere stops the run.
 3. Writes every artifact into a hidden directory, with a SHA-256 checksum and size for each file, and the inventory (section 3). The directory is flushed to disk and renamed into place only when it is complete.
 4. Restores every part of the set into throwaway copies (section 4).
 5. Runs the optional off-host command (section 5), publishes `current.json` and prunes old sets (section 6). A run that was stopped does the last as well, for at most a minute.
 
 A failed or cancelled run never damages an older set and leaves no partial files. If the restore test as a whole fails, the new set stays on disk, marked as failed, for inspection, and is still copied off the host; `current.json` stays on the previous set. If only the off-host command fails, the local set is published without off-host evidence and the run still exits non-zero.
 
-**A backup by hand.** `systemctl start redgres-backup.service` makes one at once, also when automatic backups are off. **Back up now** in the console puts `/var/lib/redgres/backup.request` there, and a systemd path unit starts the same service. The job removes the request before it does anything else, and refuses one that is older than 2 minutes, is not one, or comes before the pause is over: 10 minutes after the end of the last one that the console asked for, or as long as that one took when this is more. The pause stands in a file that only root can write. While `backup.json` cannot be written, there is no backup from the console, because the pause would not stand anywhere.
+**A backup by hand.** It is always tested. `systemctl start redgres-backup.service` makes one at once, also when automatic backups are off. **Back up now** in the console puts `/var/lib/redgres/backup.request` there, and a systemd path unit starts the same service. The job removes the request before it does anything else, and refuses one that is older than 2 minutes, is not one, or comes before the pause is over: 10 minutes after the end of the last one that the console asked for, or as long as that one took when this is more. There is no pause after one that wrote nothing because the disk was too full. The pause stands in a file that only root can write. While `backup.json` cannot be written, there is no backup from the console, because the pause would not stand anywhere.
 
 An automatic run that was due while such a backup was made or refused is not lost. The job compares the last chosen moment with when the last automatic run began, or a good one by hand ended, and makes it at once. When the server goes down meanwhile, `status.json` names the automatic run as cancelled.
 
@@ -56,7 +58,16 @@ An automatic run that was due while such a backup was made or refused is not los
 | `dump_failed` | The dump failed. Usual causes: a session holds a lock on a table for more than a minute, the database has more tables than `max_locks_per_transaction` allows to lock at once, or its time was up |
 | `restore_failed` | The dump did not restore, or not to the same tables and row counts. The dump stays in the set under the kind `postgres.database.unverified` (section 9), so that it can be looked at |
 
-Only when no database at all could be dumped or restored does the whole run count as failed, as it does when the roles, Redis or the SQLite state fail.
+Only when no database at all could be dumped or restored does the whole run count as failed, as it does when the roles fail.
+
+**Redis and the records of Redgres do not stop the databases** ([ADR-034](decisions/ADR-034-what-one-failure-costs-and-several-backups-a-day.md)). When one of them cannot be saved, because it does not run, ends in the middle, is damaged or has no room, the run leaves it out and removes what was half written. It exits non-zero with the reason, and the set with the databases is tested, copied off the host and published like any other. `inventory.json` and `status.json` name what is not in it in `without`, and the list, Overview, the download with its `README.txt`, `redgres restore` and `redgres backup status` say it.
+
+| Part | Reason | What happened |
+|---|---|---|
+| `redis` | `redis_unavailable` | Redis did not run or did not answer |
+| `redis` | `redis_backup_failed` | It ended or failed while it was saved, or its dump could not be read |
+| `records` | `sqlite_backup_failed` | The state database of Redgres could not be copied, or is damaged |
+| either | `disk_full` | It did not fit |
 
 **Time limits.** A dump waits at most 1 minute for a lock. One database may take 30 minutes plus 1 second for each 2 MiB for its dump and the same again for its restore, without an upper limit: 100 GB get 14 hours. Saving, loading and copying Redis and the off-host copy get more time in the same way. A whole run ends after 12 hours, or, from about 25 GB on, after 2 hours plus 3 seconds for each 2 MiB. Many databases that each use up their time can therefore still fill a run; the status then names the run as `timed_out`. The limit of a run that may last longer than 12 hours stands as `limit_seconds` in `status.json` while it is under way.
 
@@ -97,12 +108,23 @@ PostgreSQL tools have the major version of the running server and run as the `po
 `REDGRES_BACKUP_RESTORE_TEST` (default `true`) controls it. When it is off, sets get no restore evidence and the DROP gate closes.
 
 - **PostgreSQL:** for every database a new cluster of the same major in a private directory under `/var/tmp`, reachable only over a socket there, inside the sandbox described below. The globals and the one dump are restored; any error fails the test of that database. Table counts and row counts (up to 100,000 rows per table) must equal those taken in the dump's own snapshot. Background workers are off, so `pg_cron` jobs do not run.
-- **Redis:** a container named `redgres-restore-test` from the running image, without network. It loads the RDB and the ACL. The key count and the user names must match.
+- **Redis:** a container named `redgres-restore-test` from the running image, without network. It loads the RDB and the ACL. The key count and the user names must match. When they do not, the run fails, and the databases keep the result of their own test.
 - **SQLite:** `database.VerifySQLiteSnapshotRestore` (section 7).
 
-All copies are removed afterwards. Every artifact is checked against its checksum while it is read. The test proves that the files restore on this host; it does not prove that applications work with the data.
+The databases are tested one after the other, the smallest first, and each copy is removed before the next one is made. All copies are removed afterwards.
 
-Limits: the Redis test needs as much free memory as Redis uses and fails without it. When memory runs out anyway, the kernel ends the copy first. The test also stops when less than 256 MiB of disk space is left. That is a check four times a second, not a quota: a dump written to do harm can fill the disk faster. The Redis copy lives in Docker's own directory, which the check does not cover when that is another file system. Databases with extensions that need special restore steps, such as TimescaleDB, can fail the test although the dump is usable.
+**Saved, but not tested** ([ADR-034](decisions/ADR-034-what-one-failure-costs-and-several-backups-a-day.md)). `untested` in `inventory.json` and in `status.json` says which part nobody tested and why. Such a set is good to restore from. It is no evidence: it opens no deletion, it does not count as the last good one, and `current.json` stays on the newest tested set while that is younger than 24 hours.
+
+| Reason | What happened |
+|---|---|
+| `no_room` | There was not enough free disk space for this database, or for the test of Redis. What fits is tested |
+| `no_memory` | Not enough free memory for a second copy of Redis |
+| `once_a_day` | Another run of this day has the test |
+| `turned_off` | `REDGRES_BACKUP_RESTORE_TEST` is off |
+
+Every artifact is checked against its checksum while it is read. The test proves that the files restore on this host; it does not prove that applications work with the data.
+
+Limits: the Redis test needs as much free memory as Redis uses, and is left out without it. When memory runs out anyway, the kernel ends the copy first. The test of a database also stops when less than 256 MiB of disk space is left, and that database counts as not tested. That is a check four times a second, not a quota: a dump written to do harm can fill the disk faster. The Redis copy lives in Docker's own directory, which the check does not cover when that is another file system. Databases with extensions that need special restore steps, such as TimescaleDB, can fail the test although the dump is usable.
 
 ### Code inside a dump
 
@@ -162,12 +184,13 @@ Then set `REDGRES_BACKUP_OFFHOST_COMMAND=/etc/redgres-offhost/copy` in `/etc/red
 ## 6. Storage and retention
 
 - The owner chooses on the page **Backup and restore** for how many days backups are kept, 1 to 365. Until then `REDGRES_BACKUP_KEEP` counts (default 7). Fewer days delete older sets with the next backup, not at once.
-- Kept are the newest set of each of that many days and the two newest of all, so that several backups by hand on one day do not push out the days before. Days are those of the server's time zone. A day without a backup does not count: a server that was off for a week keeps what it has, and with a backup on Sundays only, 7 days are the last seven Sundays. The current set and the newest set that passed its restore test are always kept as well.
+- Kept are all sets of the last 48 hours, the two newest of all, and one for each of that many days: the newest that the timer made, and one by hand only on a day without one. So several backups by hand on one day push out neither the days before nor the one of the night. Days are those of the server's time zone. A day without a backup does not count: a server that was off for a week keeps what it has, and with a backup on Sundays only, 7 days are the last seven Sundays. The current set, the newest set that passed its restore test, the newest one with Redis and the newest one with the records of Redgres are always kept as well.
 - For every database that still exists, the newest set with a good dump of it is kept too, however long the database has failed since. When there is none, the newest set with any dump of it is kept. Several failing databases can keep several old sets. Make its backup work again, and the next run removes them.
 - For a database that does not exist any more, that same set is kept for 30 days from the first run that missed the database, however old the set is. `/var/lib/redgres-backup/deleted.json` holds these dates; only root can write it. When it is lost, the 30 days begin again.
 - A set dated in the future, written while the clock was wrong, counts as the oldest.
 - Only directories below `sets/` with a 32-hex name and a readable manifest of their own are pruned. Anything else is left alone. Symlinks are never followed.
-- Plan disk space for one set for each day that is kept and 2 more, plus the one that is being made, plus one for each database that keeps failing or was deleted in the last 30 days, plus the restore test in `/var/tmp`.
+- **When the disk is nearly full**, the sets that stay only because they are from the last 48 hours go first, the oldest at the head, and only as many as are needed: for the set and its test, or for the set alone. None goes when all of them together would not be enough. An automatic run does that by itself. By hand the page names them first and asks for the owner password; the job removes only those of the named ones that its own rule can spare. The rule is `internal/backupwork/retention.go`, for the job and the console.
+- Plan disk space for one set for each day that is kept and 2 more, with several a day for all sets of two days, plus the one that is being made, plus one for each database that keeps failing or was deleted in the last 30 days, plus the restore test in `/var/tmp`.
 - The catalog directory must belong to `redgres` with mode 0700. The run creates it when missing and refuses it otherwise.
 - A full `uninstall.sh` removes `/var/lib/redgres` including all sets. Download them in the console under **Backup and restore**, or copy them away first.
 
@@ -187,7 +210,7 @@ Run everything as root in one `bash` shell. The commands use PostgreSQL 19; chan
 
 ### 8.1 Choose and check a set
 
-`redgres backup status` shows the last results. `current.json` names the current set in `backup_set_id`. For a remote copy, fetch the set directory first and set `SET` to it.
+`redgres backup status` shows the last results. `current.json` names the current set in `backup_set_id`. That is the newest tested one; a newer one that was only saved can stand beside it in `sets/`, for example with several backups a day. For a remote copy, fetch the set directory first and set `SET` to it.
 
 ```bash
 BACKUPS=/var/lib/redgres/backups
@@ -490,6 +513,8 @@ The order of the work, and why:
 6. The databases, one after the other. One that fails is named and does not stop the others. The same goes for one that the old server had and that is not in the file: it could not be saved (`missing` in the inventory), or somebody made it without Redgres or it could not be described (`outside`). The plan names both already, each with its own reason (`backup_missing`, `outside`). Extensions come back as in 8.2, except that there is no present database to compare with: those that the page **Extensions** does not list are made only when root agreed. An extension whose package is missing keeps its databases away, and the plan names it. What PostgreSQL loads at its start does not come along: `pg_stat_statements` is on again, but its views give an error until **Restart PostgreSQL** on the page **Extensions**.
 7. The audit log of the old server, before that of this one and at most as long as a log can be. When its newest event is here already, because the same backup was brought before, it does not come twice. Then `backup.restore.everything`.
 8. The account. Sessions, API keys and the setup link of this server end with it.
+
+A file can be **without Redis or without the records** of the old server, because they could not be saved ([ADR-034](decisions/ADR-034-what-one-failure-costs-and-several-backups-a-day.md)). The plan says so with the reason before anything begins. Then step 4, or steps 7 and 8, are left out: the Redis of this server stays as it is, and `redgres setup-link` makes a new account. The end names the part with `backup_missing`, and the command ends with 0. A file that lacks a part and does not say so in its inventory is damaged and is refused.
 
 Nothing else comes out of the old control state. It is read by a program that runs as `redgres`, because the file is foreign and the reader is large.
 
