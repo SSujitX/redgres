@@ -1,0 +1,457 @@
+package httpapi
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"errors"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/SSujitX/redgres/internal/auth"
+)
+
+const (
+	// signInCookieName is of the browser that sent the right password and owes the code.
+	signInCookieName = "redgres_sign_in"
+	signInPath       = "/api/v1/auth/login"
+
+	pendingLife       = 5 * time.Minute
+	pendingWrongCodes = 5
+	maxPending        = 64
+
+	// While many wrong passwords come from everywhere, one attempt every two seconds is
+	// looked at from where the owner never signed in, and five may wait for that.
+	turnEvery = 2 * time.Second
+	longWait  = 10 * time.Second
+
+	codeWrongMessage       = "This code does not fit. Each code works once, and for about a minute."
+	codeLimitedMessage     = "Too many wrong codes. Try again later."
+	signInExpiredMessage   = "That took too long. Enter your user name and password again."
+	signInBusyMessage      = "Somebody is trying many passwords here. Try again in a few seconds."
+	twoStepKeyLostMessage  = "Redgres cannot check the codes of your app, because the file with its key is gone. Use a recovery code."
+	passwordNeededMessage  = "Type your owner password again to see passwords."
+	endedBySignInReason    = "signed_in_elsewhere"
+	endedByPasswordReason  = "password_changed"
+	secondStepApp          = "app"
+	secondStepRecoveryCode = "recovery_code"
+)
+
+// signIns is what the sign-in keeps in memory only. A restart of Redgres forgets it, and
+// the owner begins again with the password.
+type signIns struct {
+	mu       sync.Mutex
+	pending  map[[sha256.Size]byte]*pendingSignIn
+	starting *startingTwoStep
+	turn     time.Time
+}
+
+// pendingSignIn is a sign-in with the right password and without a code yet.
+type pendingSignIn struct {
+	username string
+	password [sha256.Size]byte // of the stored hash: a new password ends it
+	until    time.Time
+	wrong    int
+}
+
+func (p *signIns) begin(owner auth.Owner, now time.Time) (string, error) {
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return "", err
+	}
+	token := hex.EncodeToString(raw)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.pending == nil {
+		p.pending = map[[sha256.Size]byte]*pendingSignIn{}
+	}
+	var oldest [sha256.Size]byte
+	for key, one := range p.pending {
+		if !now.Before(one.until) {
+			delete(p.pending, key)
+		} else if first, ok := p.pending[oldest]; !ok || one.until.Before(first.until) {
+			oldest = key
+		}
+	}
+	if len(p.pending) >= maxPending {
+		delete(p.pending, oldest)
+	}
+	p.pending[sha256.Sum256([]byte(token))] = &pendingSignIn{
+		username: owner.Username, password: sha256.Sum256([]byte(owner.PasswordHash)), until: now.Add(pendingLife)}
+	return token, nil
+}
+
+func (p *signIns) find(token string, now time.Time) (pendingSignIn, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	one, ok := p.pending[sha256.Sum256([]byte(token))]
+	if !ok || !now.Before(one.until) {
+		return pendingSignIn{}, false
+	}
+	return *one, true
+}
+
+// wrongCode counts one, and says whether another may follow.
+func (p *signIns) wrongCode(token string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	key := sha256.Sum256([]byte(token))
+	one, ok := p.pending[key]
+	if !ok {
+		return false
+	}
+	if one.wrong++; one.wrong >= pendingWrongCodes {
+		delete(p.pending, key)
+		return false
+	}
+	return true
+}
+
+func (p *signIns) end(token string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	delete(p.pending, sha256.Sum256([]byte(token)))
+}
+
+// waitTurn lets one attempt through every two seconds. It returns how long the visitor has
+// to stay away when too many wait already.
+func (p *signIns) waitTurn(ctx context.Context, now time.Time) time.Duration {
+	p.mu.Lock()
+	if p.turn.Before(now) {
+		p.turn = now
+	}
+	wait := p.turn.Sub(now)
+	if wait >= longWait {
+		p.mu.Unlock()
+		return wait
+	}
+	p.turn = p.turn.Add(turnEvery)
+	p.mu.Unlock()
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+	case <-ctx.Done():
+	}
+	return 0
+}
+
+// refuseSignIn answers an attempt that comes too early. It audits a lockout once, not once
+// per refused request. scope is empty when the whole address is locked out: a client can
+// invent a new username per request, so usernames must not multiply the rows.
+func (s *Server) refuseSignIn(w http.ResponseWriter, r *http.Request, remaining time.Duration, action, scope, username, message string) {
+	writeRetryAfter(w, remaining)
+	ip := requestClientIP(r)
+	if s.lockouts.first(action+"|"+scope+"|"+visitorFrom(r).counted(), time.Now(), remaining) {
+		_ = s.audit.Record(username, action, username, "rate_limited", requestID(r), ip, map[string]any{"username": username})
+	}
+	s.writeError(w, r, http.StatusTooManyRequests, CodeRateLimited, message)
+}
+
+func (s *Server) writeStorageError(w http.ResponseWriter, r *http.Request) {
+	s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
+}
+
+// knownVisitor reports whether the owner signed in from there before, or whether it is root
+// on this server, who comes through SSH. The brake for everybody else never holds them.
+func (s *Server) knownVisitor(r *http.Request, now time.Time) (bool, error) {
+	if visitorFrom(r).root() {
+		return true, nil
+	}
+	return auth.AttemptStore{DB: s.db}.Known(visitorFrom(r).counted(), now)
+}
+
+// waitWhileGuessed is the brake over all addresses. Whoever changes the address with every
+// attempt is not held by the count for one address.
+func (s *Server) waitWhileGuessed(w http.ResponseWriter, r *http.Request, username string, now time.Time) bool {
+	failures, err := auth.AttemptStore{DB: s.db}.Failures(now)
+	if err != nil {
+		s.writeStorageError(w, r)
+		return false
+	}
+	if failures < auth.ManyFailures {
+		return true
+	}
+	known, err := s.knownVisitor(r, now)
+	if err != nil {
+		s.writeStorageError(w, r)
+		return false
+	}
+	if known {
+		return true
+	}
+	if stay := s.signIns.waitTurn(r.Context(), now); stay > 0 {
+		s.refuseSignIn(w, r, stay, auth.SignInRefused, "", username, signInBusyMessage)
+		return false
+	}
+	return r.Context().Err() == nil
+}
+
+func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	if !s.originAllowed(r) {
+		s.writeError(w, r, http.StatusForbidden, CodeCSRFInvalid, originFailedMessage)
+		return
+	}
+	var body struct {
+		Username string `json:"username"`
+		Password string `json:"password"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		s.writeDecodeError(w, r, err)
+		return
+	}
+	username := auth.NormalizeUsername(body.Username)
+	if auth.ValidateUsername(username) != nil {
+		username = "invalid_username" // nobody has it, and it is what the counts and the audit log say
+	}
+	ip := requestClientIP(r)
+	store := auth.AttemptStore{DB: s.db}
+	ipRemaining, err := store.IPLockoutRemaining(ip, time.Now().UTC())
+	if err != nil {
+		s.writeStorageError(w, r)
+		return
+	}
+	if ipRemaining > 0 {
+		s.refuseSignIn(w, r, ipRemaining, auth.SignInRefused, "", username, rateLimitedMessage)
+		return
+	}
+	if !s.waitWhileGuessed(w, r, username, time.Now().UTC()) {
+		return
+	}
+	now := time.Now().UTC()
+	owner, lookupErr := auth.LookupOwnerByUsername(s.db, username)
+	if lookupErr != nil && !errors.Is(lookupErr, sql.ErrNoRows) {
+		s.writeStorageError(w, r)
+		return
+	}
+	attempt, err := store.Reserve(username, visitorFrom(r).counted(), now)
+	if errors.Is(err, auth.ErrRateLimited) {
+		s.refuseSignIn(w, r, auth.RateLimitRemaining(err), auth.SignInRefused, username, username, rateLimitedMessage)
+		return
+	}
+	if err != nil {
+		s.writeStorageError(w, r)
+		return
+	}
+	wrong := lookupErr
+	if wrong != nil {
+		auth.VerifyUnknown(body.Password)
+	} else {
+		wrong = auth.Verify(owner.PasswordHash, body.Password)
+	}
+	if wrong != nil {
+		_ = s.audit.Record(username, auth.SignInRefused, username, "failure", requestID(r), ip, map[string]any{"username": username})
+		s.writeError(w, r, http.StatusUnauthorized, CodeUnauthorized, loginGenericMessage)
+		return
+	}
+
+	status, err := s.twoStep().Status()
+	if err != nil {
+		s.writeStorageError(w, r)
+		return
+	}
+	if !status.On {
+		s.finishSignIn(w, r, owner, "")
+		return
+	}
+	// The right password alone is no sign-in, so what was counted before stays.
+	if err := store.Release(attempt); err != nil {
+		s.writeStorageError(w, r)
+		return
+	}
+	token, err := s.signIns.begin(owner, now)
+	if err != nil {
+		s.writeError(w, r, http.StatusInternalServerError, CodeInternal, "Internal server error")
+		return
+	}
+	s.setSignInCookie(w, r, token, int(pendingLife.Seconds()))
+	s.writeJSON(w, r, http.StatusOK, map[string]any{"step": "code", "request_id": requestID(r)})
+}
+
+type codeRequest struct {
+	Code string `json:"code"`
+}
+
+// handleLoginCode is the second step: a code of the app, or a recovery code. Only the
+// browser that sent the right password can ask, for five minutes and with five tries.
+func (s *Server) handleLoginCode(w http.ResponseWriter, r *http.Request) {
+	if !s.originAllowed(r) {
+		s.writeError(w, r, http.StatusForbidden, CodeCSRFInvalid, originFailedMessage)
+		return
+	}
+	var body codeRequest
+	if err := decodeJSON(r, &body); err != nil {
+		s.writeDecodeError(w, r, err)
+		return
+	}
+	now := time.Now().UTC()
+	token := ""
+	if cookie, err := r.Cookie(signInCookieName); err == nil {
+		token = cookie.Value
+	}
+	pending, ok := s.signIns.find(token, now)
+	var owner auth.Owner
+	if ok {
+		var err error
+		owner, err = auth.LookupOwnerByUsername(s.db, pending.username)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			s.writeStorageError(w, r)
+			return
+		}
+		sum := sha256.Sum256([]byte(owner.PasswordHash))
+		ok = err == nil && bytes.Equal(sum[:], pending.password[:])
+	}
+	if !ok {
+		s.signInExpired(w, r, token)
+		return
+	}
+	recovery, err := s.useCode(r, owner.Username, body.Code, now)
+	switch {
+	case err == nil:
+		with := secondStepApp
+		if recovery {
+			with = secondStepRecoveryCode
+		}
+		s.signIns.end(token)
+		s.setSignInCookie(w, r, "", -1)
+		s.finishSignIn(w, r, owner, with)
+	case errors.Is(err, auth.ErrTwoStepOff):
+		// Root turned it off since the password was right.
+		s.signIns.end(token)
+		s.setSignInCookie(w, r, "", -1)
+		s.finishSignIn(w, r, owner, "")
+	case errors.Is(err, auth.ErrCodeWrong):
+		_ = s.audit.Record(owner.Username, auth.CodeRefused, owner.Username, "failure", requestID(r), requestClientIP(r), map[string]any{"username": owner.Username})
+		if !s.signIns.wrongCode(token) {
+			s.signInExpired(w, r, token)
+			return
+		}
+		s.writeCodeWrong(w, r, http.StatusUnauthorized)
+	case errors.Is(err, auth.ErrRateLimited):
+		s.refuseSignIn(w, r, auth.RateLimitRemaining(err), auth.CodeRefused, "", owner.Username, codeLimitedMessage)
+	case errors.Is(err, auth.ErrTwoStepKey):
+		s.writeError(w, r, http.StatusConflict, CodeConflict, twoStepKeyLostMessage)
+	default:
+		s.writeStorageError(w, r)
+	}
+}
+
+// useCode uses a code up, and counts the wrong ones: for the visitor, and over everybody.
+func (s *Server) useCode(r *http.Request, username, code string, now time.Time) (recovery bool, err error) {
+	known, err := s.knownVisitor(r, now)
+	if err != nil {
+		return false, err
+	}
+	store, counted := auth.AttemptStore{DB: s.db}, visitorFrom(r).counted()
+	attempt, err := store.ReserveCode(username, counted, now)
+	if err != nil {
+		return false, err
+	}
+	recovery, err = s.twoStep().Use(code, known, now)
+	if err == nil {
+		return recovery, store.RecordCodeSuccess(username, counted, now)
+	}
+	if !errors.Is(err, auth.ErrCodeWrong) {
+		err = errors.Join(err, store.Release(attempt)) // nobody looked at the code
+	}
+	return false, err
+}
+
+// writeCodeWrong says the time of the server too: a code fits only while the clocks of the
+// phone and the server agree, and that is the usual reason when it never does.
+func (s *Server) writeCodeWrong(w http.ResponseWriter, r *http.Request, status int) {
+	s.writeErrorFields(w, r, status, CodeCodeWrong, codeWrongMessage, map[string]string{"server_time": time.Now().UTC().Format(time.RFC3339)})
+}
+
+func (s *Server) signInExpired(w http.ResponseWriter, r *http.Request, token string) {
+	s.signIns.end(token)
+	s.setSignInCookie(w, r, "", -1)
+	s.writeError(w, r, http.StatusUnauthorized, CodeSignInExpired, signInExpiredMessage)
+}
+
+// finishSignIn makes the session of an owner who passed every step.
+func (s *Server) finishSignIn(w http.ResponseWriter, r *http.Request, owner auth.Owner, secondStep string) {
+	from, now := visitorFrom(r), time.Now().UTC()
+	if err := (auth.AttemptStore{DB: s.db}).RecordSuccess(owner.Username, from.counted(), now); err != nil {
+		s.writeStorageError(w, r)
+		return
+	}
+	issued, err := auth.SignIn(s.db, auth.SignedIn{Owner: owner, ClientIP: from.ip(), Counted: from.counted(), SecondStep: secondStep, RequestID: requestID(r)},
+		s.cfg.SessionTTL, s.cfg.AbsoluteSessionTTL, now)
+	if err != nil {
+		s.writeStorageError(w, r)
+		return
+	}
+	// Before the cookie is set, so that it is Secure already.
+	if s.closeSetupAddressAfterSignIn(r, owner.Username) {
+		defer s.stopSetupListener()
+	}
+	s.writeSignedIn(w, r, issued)
+}
+
+func (s *Server) setSignInCookie(w http.ResponseWriter, r *http.Request, token string, seconds int) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     signInCookieName,
+		Value:    token,
+		Path:     signInPath,
+		HttpOnly: true,
+		Secure:   s.secureCookie(r),
+		SameSite: http.SameSiteStrictMode,
+		MaxAge:   seconds,
+	})
+}
+
+// writeSessionGone answers a browser whose session is over. When another sign-in or root
+// ended it, the answer says so. Only the browser that had the session has this token.
+func (s *Server) writeSessionGone(w http.ResponseWriter, r *http.Request, token string) {
+	ended, ok, err := auth.EndedSession(s.db, token, time.Now())
+	if err != nil || !ok {
+		s.writeError(w, r, http.StatusUnauthorized, CodeUnauthorized, authRequiredMessage)
+		return
+	}
+	fields := map[string]string{"reason": endedBySignInReason, "at": ended.At, "address": ended.ClientIP}
+	if ended.By == auth.EndedByPassword {
+		fields = map[string]string{"reason": endedByPasswordReason, "at": ended.At}
+	}
+	s.writeErrorFields(w, r, http.StatusUnauthorized, CodeUnauthorized, authRequiredMessage, fields)
+}
+
+type confirmRequest struct {
+	OwnerPassword string `json:"owner_password"`
+}
+
+// handleConfirm takes the owner password for what requireProof asks for.
+func (s *Server) handleConfirm(w http.ResponseWriter, r *http.Request) {
+	var body confirmRequest
+	if err := decodeJSON(r, &body); err != nil {
+		s.writeDecodeError(w, r, err)
+		return
+	}
+	if s.reauthenticate(w, r, body.OwnerPassword, "owner.confirm", sessionFrom(r).Username, nil) {
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// requireProof stops a request for a saved password when the owner password was typed too
+// long ago in this session. A console that somebody left open does not give them away. An
+// API key passes: its owner chose what it may see.
+func (s *Server) requireProof(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, byKey := keyFrom(r); !byKey {
+			proved, err := auth.Proved(s.db, sessionFrom(r), time.Now())
+			if err != nil {
+				s.writeStorageError(w, r)
+				return
+			}
+			if !proved {
+				s.writeError(w, r, http.StatusForbidden, CodePasswordNeeded, passwordNeededMessage)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}

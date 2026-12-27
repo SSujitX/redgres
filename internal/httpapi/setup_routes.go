@@ -53,7 +53,7 @@ func (s *Server) checkSetupLink(w http.ResponseWriter, r *http.Request, token st
 	}
 	err := auth.CheckSetupLink(s.db, token, now)
 	if err == nil {
-		err = auth.AttemptStore{DB: s.db}.RecordSetupSuccess(requestClientIP(r), now)
+		err = auth.AttemptStore{DB: s.db}.RecordSetupSuccess(visitorFrom(r).counted(), now)
 	}
 	if err != nil {
 		s.writeSetupError(w, r, err)
@@ -65,7 +65,7 @@ func (s *Server) checkSetupLink(w http.ResponseWriter, r *http.Request, token st
 // and returns false when there were too many.
 func (s *Server) reserveSetupAttempt(w http.ResponseWriter, r *http.Request, now time.Time) bool {
 	ip := requestClientIP(r)
-	err := auth.AttemptStore{DB: s.db}.ReserveSetupFailure(ip, now)
+	err := auth.AttemptStore{DB: s.db}.ReserveSetupFailure(visitorFrom(r).counted(), now)
 	if err == nil {
 		return true
 	}

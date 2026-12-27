@@ -31,8 +31,8 @@ func UsableHash(encoded string) bool {
 }
 
 // BringOwner makes the account and ends whatever let somebody in before: sessions, API
-// keys and the setup link. It is one transaction, and does nothing when this request
-// has done it already.
+// keys, the setup link and the second step at sign-in, whose key stays with the old server.
+// It is one transaction, and does nothing when this request has done it already.
 func BringOwner(db *sql.DB, owner RestoredOwner) error {
 	if err := ValidateUsername(owner.Username); err != nil {
 		return err
@@ -40,7 +40,7 @@ func BringOwner(db *sql.DB, owner RestoredOwner) error {
 	if owner.Username != NormalizeUsername(owner.Username) || !UsableHash(owner.PasswordHash) || owner.RequestID == "" {
 		return ErrInvalidHash
 	}
-	if err := EnsureSetupLink(db); err != nil {
+	if err := errors.Join(EnsureSetupLink(db), EnsureSignIn(db)); err != nil {
 		return err
 	}
 	tx, err := db.Begin()
@@ -81,7 +81,7 @@ func BringOwner(db *sql.DB, owner RestoredOwner) error {
 			return err
 		}
 	}
-	for _, statement := range []string{`DELETE FROM sessions`, `DELETE FROM login_attempts`} {
+	for _, statement := range []string{`DELETE FROM sessions`, `DELETE FROM session_facts`, `DELETE FROM login_attempts`, `DELETE FROM known_addresses`, `DELETE FROM two_step`, `DELETE FROM recovery_codes`} {
 		if _, err := tx.Exec(statement); err != nil {
 			return err
 		}

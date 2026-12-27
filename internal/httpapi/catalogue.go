@@ -69,6 +69,7 @@ func answers[T any]() reflect.Type { return reflect.TypeFor[T]() }
 
 const (
 	consoleSession  = "It belongs to the signed-in browser."
+	consoleTwoStep  = "It protects the owner's own sign-in. A key needs no second step and cannot turn it."
 	consoleSetup    = "It makes the owner of a new server, with a link that root made."
 	consoleKeys     = "A key that could make keys could give itself more rights and a longer life."
 	consoleSwitches = "The switches are the owner's second lock. A key works within them and cannot turn them."
@@ -239,6 +240,20 @@ func (s *Server) endpoints() []endpoint {
 
 		{method: "POST", path: "/api/v1/auth/login", handler: s.handleLogin, public: true, console: consoleSession, effect: effectChange,
 			summary: "Sign in to the console"},
+		{method: "POST", path: "/api/v1/auth/login/code", handler: s.handleLoginCode, public: true, console: consoleSession, effect: effectChange,
+			summary: "Second step of the sign-in: a code of the app, or a recovery code"},
+		{method: "POST", path: "/api/v1/auth/confirm", handler: s.handleConfirm, console: consoleSession, effect: effectChange, created: http.StatusNoContent,
+			summary: "Type the owner password again, to see saved passwords for 30 minutes"},
+		{method: "GET", path: "/api/v1/auth/two-step", handler: s.handleTwoStep, console: consoleTwoStep, effect: effectRead,
+			summary: "Whether the sign-in asks for a code"},
+		{method: "POST", path: "/api/v1/auth/two-step/start", handler: s.handleTwoStepStart, console: consoleTwoStep, effect: effectChange,
+			summary: "Make the key for the authenticator app"},
+		{method: "POST", path: "/api/v1/auth/two-step/on", handler: s.handleTwoStepOn, console: consoleTwoStep, effect: effectChange,
+			summary: "Turn the second step on with a code of the app"},
+		{method: "POST", path: "/api/v1/auth/two-step/off", handler: s.handleTwoStepOff, console: consoleTwoStep, effect: effectChange, created: http.StatusNoContent,
+			summary: "Turn the second step off"},
+		{method: "POST", path: "/api/v1/auth/two-step/recovery-codes", handler: s.handleRecoveryCodes, console: consoleTwoStep, effect: effectChange,
+			summary: "Make ten new recovery codes"},
 		{method: "POST", path: "/api/v1/setup/check", handler: s.handleSetupCheck, public: true, console: consoleSetup, effect: effectChange, created: http.StatusNoContent,
 			summary: "Check that a setup link still works"},
 		{method: "POST", path: "/api/v1/setup", handler: s.handleSetup, public: true, console: consoleSetup, effect: effectChange,
@@ -353,7 +368,8 @@ func (s *Server) endpoints() []endpoint {
 }
 
 // chain puts the checks of an endpoint in front of its handler, in one order for
-// all of them: who, then whether a browser was tricked, then the domain lock.
+// all of them: who, then whether a browser was tricked, then whether the owner typed the
+// password lately where one is shown, then the domain lock.
 func (s *Server) chain(e endpoint) []func(http.Handler) http.Handler {
 	var chain []func(http.Handler) http.Handler
 	if e.long {
@@ -365,6 +381,10 @@ func (s *Server) chain(e endpoint) []func(http.Handler) http.Handler {
 	chain = append(chain, s.admit(e))
 	if e.method != http.MethodGet {
 		chain = append(chain, s.requireMutation)
+	}
+	// Something new gets a new password, which opens nothing that was there before.
+	if e.secret && e.effect != effectAdd {
+		chain = append(chain, s.requireProof)
 	}
 	if e.domain {
 		chain = append(chain, s.serializeDomainMutation)
