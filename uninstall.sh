@@ -2367,6 +2367,8 @@ UNINSTALL_LOCAL_PATHS=(
   /etc/systemd/system/redgres-backup.path
   /etc/systemd/system/redgres-restore.path
   /etc/systemd/system/redgres-restore.service
+  /etc/systemd/system/redgres-copies.socket
+  /etc/systemd/system/redgres-copies.service
   /etc/systemd/system/redgres-terminal.socket
   /etc/systemd/system/redgres-terminal.service
   /etc/systemd/system/redgres-logs.socket
@@ -3633,6 +3635,8 @@ step_services() {
     stop_systemd_unit redgres-access-again.service
     stop_systemd_unit redgres-access.service
     # The sockets first: a call would start their helper again.
+    stop_systemd_unit redgres-copies.socket
+    stop_systemd_unit redgres-copies.service
     stop_systemd_unit redgres-terminal.socket
     stop_systemd_unit redgres-terminal.service
     stop_systemd_unit redgres-logs.socket
@@ -3773,6 +3777,8 @@ step_files() {
     /etc/systemd/system/redgres-backup.path \
     /etc/systemd/system/redgres-restore.path \
     /etc/systemd/system/redgres-restore.service \
+    /etc/systemd/system/redgres-copies.socket \
+    /etc/systemd/system/redgres-copies.service \
     /etc/systemd/system/redgres-terminal.socket \
     /etc/systemd/system/redgres-terminal.service \
     /etc/systemd/system/redgres-logs.socket \

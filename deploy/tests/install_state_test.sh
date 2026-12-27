@@ -1285,6 +1285,53 @@ t 'the root helpers of the console follow the installed version' '
   prints "over SSH: systemctl stop redgres-terminal.service; systemctl start redgres-terminal.socket" redgres_sync_helper_units "${W}/new"
   [[ -e "${W}/old-helper" && -e "${W}/units/redgres-terminal.socket" ]]
   ! grep -q "^stop" "${W}/calls"'
+t 'the helper for copies away from the server follows the version and needs backups' '
+  export REDGRES_SYSTEMD_UNIT_DIR="${W}/units" REDGRES_DOMAIN_UNIT_SRC="${W}/src" REDGRES_REDIS_COMPOSE_FILE="${W}/compose.yml" REDGRES_POSTGRES_BIN_ROOT="${W}/pg"
+  export REDGRES_SELINUX_ENABLED="${W}/none"
+  mkdir -p "${W}/units" "${W}/src" "${W}/on" "${W}/pg/18/bin"
+  cp "${REPO}/deploy/systemd"/redgres-copies.{socket,service} "${W}/src/"
+  redgres_postgres_programs_present() { :; }
+  systemctl() {
+    printf "%s\n" "$*" >>"${W}/calls"
+    case "$1" in
+      is-enabled) [[ -e "${W}/on/$3" ]] ;;
+      enable) : >"${W}/on/$2" ;;
+      start) [[ ! -e "${W}/broken" && ! -e "${W}/sending" ]] ;;
+      stop) rm -f "${W}/sending" ;;
+      is-active) [[ -e "${W}/sending" && "$3" == redgres-copies.service ]] ;;
+      disable) rm -f "${W}/on/$3" ;;
+    esac
+  }
+  export REDGRES_SELF_CGROUP="${W}/cgroup"; echo "0::/user.slice/session-1.scope" >"${W}/cgroup"
+  usage="usage: redgres [backup run, backup copies, backup fetch]"
+  redgres_sync_copies_units "${usage}"; [[ -z "$(ls "${W}/units")" ]]   # this server makes no backups
+  : >"${W}/compose.yml"
+  : >"${W}/broken"; fails redgres_sync_copies_units "${usage}"; rm "${W}/broken"
+  [[ ! -e "${W}/units/redgres-copies.socket" ]]
+  redgres_sync_copies_units "${usage}"
+  [[ "$(ls "${W}/units" | tr "\n" " ")" == "redgres-copies.service redgres-copies.socket " && -e "${W}/on/redgres-copies.socket" ]]
+  # Back to a version without copies: one that is on its way may end, and the next update
+  # has to stop it, because systemd listens on no socket whose service runs.
+  prints "redgres-copies: removed" redgres_sync_copies_units "usage: redgres [backup run]"
+  [[ -z "$(ls "${W}/units")" ]]; ! grep -q "^stop" "${W}/calls" || exit 1
+  : >"${W}/sending"
+  prints "A copy that was under way begins again" redgres_sync_copies_units "${usage}"
+  [[ ! -e "${W}/sending" && -e "${W}/units/redgres-copies.socket" ]]
+  rm "${W}/on/redgres-copies.socket"
+  prints "redgres-copies: left OFF" redgres_sync_copies_units "${usage}"'
+t 'the units of the copies say what the helper relies on' '
+  units="${REPO}/deploy/systemd"
+  for line in ListenStream=/run/redgres-copies.sock SocketUser=root SocketGroup=redgres SocketMode=0660 RemoveOnStop=true; do
+    grep -qx "${line}" "${units}/redgres-copies.socket" || { echo "${line}"; exit 1; }
+  done
+  for line in "ExecStart=/opt/redgres/current/redgres backup copies serve" ConfigurationDirectory=redgres/copies ConfigurationDirectoryMode=0700 \
+    StateDirectory=redgres-backup StateDirectoryMode=0755 CapabilityBoundingSet=CAP_DAC_READ_SEARCH ProtectSystem=strict NoNewPrivileges=true Restart=on-failure; do
+    grep -qx "${line}" "${units}/redgres-copies.service" || { echo "${line}"; exit 1; }
+  done
+  # The backup job itself has not more to do with the network than before.
+  ! grep -q "copies" "${units}/redgres-backup.service" || exit 1
+  # No User=root and no Requires=, for the reasons in the units beside it.
+  ! grep -E "^(User|Requires)=" "${units}/redgres-copies.service"'
 t 'the job that opens PostgreSQL runs once after every install, and follows the version' '
   export REDGRES_SYSTEMD_UNIT_DIR="${W}/units" REDGRES_DOMAIN_UNIT_SRC="${REPO}/deploy/systemd" REDGRES_ACCESS_RESULT="${W}/result"
   export REDGRES_SELINUX_ENABLED="${W}/none"

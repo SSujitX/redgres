@@ -148,6 +148,9 @@ host() {
   for unit in redgres-backup.path redgres-restore.path; do
     [[ "$(systemctl is-active "${unit}")" == "${found}" ]] || bad+="${unit} $(systemctl is-active "${unit}"), "
   done
+  found=inactive
+  [[ "$(/opt/redgres/current/redgres help 2>&1)" != *'backup copies'* ]] || found=active
+  [[ "$(systemctl is-active redgres-copies.socket)" == "${found}" ]] || bad+="redgres-copies.socket $(systemctl is-active redgres-copies.socket), "
   is 'every unit is active' '' "${bad}"
   versions
   is 'the firewall is on' on "$(firewall_is_on)"
