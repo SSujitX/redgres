@@ -33,7 +33,7 @@ import SettingRow from "../settings/SettingRow";
 import { DomainEndpointField, Step, type StepState } from "./DomainParts";
 import DomainTroubles from "./DomainTroubles";
 import { DOMAIN_ENDPOINTS, type DomainEndpointDef } from "./endpoints";
-import { certificateLine, moment, reasonOf, troublesOf, type Trouble } from "./health";
+import { certificateLine, moment, reasonOf, tokenWords, troublesOf, type Trouble } from "./health";
 import TokenDialog, { maxTokenLength, TokenHelp } from "./TokenDialog";
 import { displayText } from "../../text/displayText";
 import type { OAuthResult } from "../../components/shell/AppShell";
@@ -796,9 +796,10 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
   });
   const dbCertificate = certificateLine(health);
   const doorOpen = health?.door?.state === "open";
-  const doorUnasked = health !== null && health.door?.state !== "closed" && !doorOpen;
-  const tokenState = health?.token?.state;
-  const tokenBad = tokenState !== undefined && tokenState !== "works" && tokenState !== "unknown";
+  // Without an answer of now nothing here says more than what Redgres did once.
+  const silent = healthState === "silent";
+  const doorUnasked = silent || (health !== null && health.door?.state !== "closed");
+  const tokenSaid = silent ? tokenWords.unknown : health?.token ? tokenWords[health.token.state] : undefined;
 
   function openTokenDialog(opener: HTMLElement) {
     tokenOpenerRef.current = opener;
@@ -849,20 +850,22 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
   const overview = status && !statusError && configured ? (
       <section className="domain-status" aria-labelledby="domain-status-heading">
         <h2 id="domain-status-heading">Status</h2>
-        <p className="muted-copy domain-checked">
-          {healthState === "asking" ? (
-            <>
-              <Icon name="spinner" size={14} className="spinner" />
-              Checking the certificate, the address and Cloudflare
-            </>
-          ) : healthState === "there" && health ? (
-            <span>
-              Checked <WhenStamp value={health.checked_at} brief />
-            </span>
-          ) : (
-            "What is true now could not be checked. Choose Refresh to look once more."
-          )}
-        </p>
+        {!askHealth && health === null ? null : (
+          <p className="muted-copy domain-checked">
+            {askHealth && healthState === "asking" ? (
+              <>
+                <Icon name="spinner" size={14} className="spinner" />
+                Checking the certificate, the address and Cloudflare
+              </>
+            ) : healthState !== "silent" && health ? (
+              <span>
+                Checked <WhenStamp value={health.checked_at} brief />
+              </span>
+            ) : (
+              "What is true now could not be checked. Choose Refresh to look once more."
+            )}
+          </p>
+        )}
         {disconnectPending ? (
           <p className="form-error" role="status">
             The domain is not disconnected yet. Choose Disconnect domain again to finish it. Until then nothing else can
@@ -921,15 +924,9 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
           ) : null}
           <div>
             <dt>Cloudflare access</dt>
-            <dd className={tokenBad ? "address-tls-warn" : undefined}>
+            <dd className={tokenSaid?.bad ? "address-tls-warn" : undefined}>
               {credential === "oauth" ? "Cloudflare OAuth" : credential === "api_token" ? "API token" : "None"}
-              {credential === "none" || tokenState === undefined
-                ? null
-                : tokenBad
-                  ? ", not accepted"
-                  : tokenState === "works"
-                    ? ", accepted"
-                    : ", not checked"}
+              {credential === "none" || !tokenSaid ? null : `, ${tokenSaid.text}`}
             </dd>
           </div>
           <div>

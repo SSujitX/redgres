@@ -103,6 +103,9 @@ describe("troublesOf", () => {
   it("names the right that a token lacks as Cloudflare does", () => {
     const [token] = troublesOf({ ...checked, token: { state: "lacks_right", right: "Zone, DNS, Edit" } }, names);
     expect(token.what).toBe("The token lacks a right at Cloudflare: Zone · DNS · Edit.");
+    expect(token.todo).toContain("the certificate of your databases is not renewed");
+    const [tunnel] = troublesOf({ ...checked, token: { state: "lacks_right", right: "Account, Cloudflare Tunnel, Edit" } }, names);
+    expect(tunnel.todo).not.toContain("certificate");
     const [unknown] = troublesOf({ ...checked, token: { state: "lacks_right", right: "<b>x</b>" } }, names);
     expect(unknown.what).toBe("The token lacks a right at Cloudflare.");
   });

@@ -39,9 +39,10 @@
   margin-bottom: var(--space-4);
 }
 
-.domain-trouble {
+.domain-troubles > .domain-trouble {
   display: flex;
   align-items: center;
+  margin: 0;
   justify-content: space-between;
   gap: var(--space-3) var(--space-5);
 }
@@ -57,7 +58,7 @@
 /* What keeps the domain going stands apart from what it is. */
 .domain-token {
   margin-top: var(--space-5);
-  border-block: 1px solid var(--line);
+  border-top: 1px solid var(--line);
 }
 
 /* ----------------------------------------------------------- Addresses */
@@ -359,7 +360,7 @@
 }
 
 @media (max-width: 767px) {
-  .domain-trouble {
+  .domain-troubles > .domain-trouble {
     flex-direction: column;
     align-items: flex-start;
   }

@@ -134,10 +134,22 @@ describe("what is true now", () => {
     render(<DomainNetworkPage csrf={csrf} />);
     expect(await screen.findByText(/could not be checked/)).toBeInTheDocument();
     expect(screen.getByText("Certificate in use")).toBeInTheDocument();
+    expect(screen.getByText("API token, not checked")).toBeInTheDocument();
+    expect(screen.getByText("Only allowed emails, not checked")).toBeInTheDocument();
     now.health = well;
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
     expect(await screen.findByText("Certificate valid until 3 April 2027")).toBeInTheDocument();
     expect(now.looks).toBe(2);
+  });
+
+  it("claims no check while the server is busy with something else", async () => {
+    const now = server({
+      status: { activity: { operation: "tls", in_progress: true, steps: [{ id: "issue_tls", state: "running" }] } },
+    });
+    render(<DomainNetworkPage csrf={csrf} />);
+    await status();
+    expect(screen.queryByText(/^Check/)).not.toBeInTheDocument();
+    expect(now.looks).toBe(0);
   });
 
   it("does not ask before a domain is connected", async () => {
