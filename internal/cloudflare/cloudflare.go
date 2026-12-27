@@ -38,7 +38,13 @@ type Zone struct {
 	ID        string
 	Name      string
 	AccountID string
+	// Status is "active" once the domain points to the name servers of Cloudflare.
+	Status      string
+	NameServers []string
 }
+
+// Active reports whether the internet asks Cloudflare about this domain.
+func (z Zone) Active() bool { return z.Status == "" || z.Status == "active" }
 
 // Tunnel is a created Cloudflare tunnel. Token is the one-time connector
 // credential Cloudflare returns at creation (not retrievable later).
@@ -71,6 +77,7 @@ type AccessPolicy struct {
 // Client is the Cloudflare operations the wizard needs. A fake implements this
 // for tests; HTTPClient implements it against the live API.
 type Client interface {
+	Zones(ctx context.Context) ([]Zone, error)
 	DiscoverZone(ctx context.Context, name string) (Zone, error)
 	CreateTunnel(ctx context.Context, accountID, name string) (Tunnel, error)
 	ConfigureIngress(ctx context.Context, accountID, tunnelID, hostname, originHTTP string) error
@@ -86,6 +93,7 @@ type Client interface {
 	DeleteAccessPolicy(ctx context.Context, accountID, appID, policyID string) error
 	VerifyTunnel(ctx context.Context, accountID, tunnelID string) error
 	VerifyRecord(ctx context.Context, zoneID, recordID string) error
+	RewriteRecord(ctx context.Context, zoneID, recordID string) error
 	VerifyAccessApp(ctx context.Context, accountID, appID string) error
 	VerifyAccessPolicy(ctx context.Context, accountID, appID, policyID string) error
 }
@@ -236,24 +244,44 @@ func listAll[T any](ctx context.Context, c *HTTPClient, path string) ([]T, error
 	return nil, errors.New("cloudflare list has too many pages")
 }
 
-// DiscoverZone resolves a zone by name and returns its ID and account ID.
+// DiscoverZone resolves a zone by name.
 func (c *HTTPClient) DiscoverZone(ctx context.Context, name string) (Zone, error) {
-	var result []struct {
-		ID   string `json:"id"`
-		Name string `json:"name"`
-		Acct struct {
-			ID string `json:"id"`
-		} `json:"account"`
-	}
-	if err := c.call(ctx, http.MethodGet, "/zones?name="+url.QueryEscape(name), nil, &result); err != nil {
+	zones, err := c.zones(ctx, "name="+url.QueryEscape(name))
+	if err != nil {
 		return Zone{}, err
 	}
-	for _, z := range result {
+	for _, z := range zones {
 		if strings.EqualFold(z.Name, name) {
-			return Zone{ID: z.ID, Name: z.Name, AccountID: z.Acct.ID}, nil
+			return z, nil
 		}
 	}
 	return Zone{}, ErrNotFound
+}
+
+// Zones returns domains that the token reaches, a page of them. None is no error: that
+// is what Cloudflare answers to a token without a right to any domain.
+func (c *HTTPClient) Zones(ctx context.Context) ([]Zone, error) {
+	return c.zones(ctx, "per_page=50")
+}
+
+func (c *HTTPClient) zones(ctx context.Context, query string) ([]Zone, error) {
+	var result []struct {
+		ID          string   `json:"id"`
+		Name        string   `json:"name"`
+		Status      string   `json:"status"`
+		NameServers []string `json:"name_servers"`
+		Acct        struct {
+			ID string `json:"id"`
+		} `json:"account"`
+	}
+	if err := c.call(ctx, http.MethodGet, "/zones?"+query, nil, &result); err != nil {
+		return nil, err
+	}
+	zones := make([]Zone, 0, len(result))
+	for _, z := range result {
+		zones = append(zones, Zone{ID: z.ID, Name: z.Name, AccountID: z.Acct.ID, Status: strings.ToLower(z.Status), NameServers: z.NameServers})
+	}
+	return zones, nil
 }
 
 // CreateTunnel creates a remotely managed tunnel (config_src=cloudflare).
@@ -475,6 +503,19 @@ func (c *HTTPClient) VerifyRecord(ctx context.Context, zoneID, recordID string) 
 		ID string `json:"id"`
 	}
 	return c.call(ctx, http.MethodGet, "/zones/"+zoneID+"/dns_records/"+recordID, nil, &result)
+}
+
+// RewriteRecord writes the comment of a DNS record again, as it is. Nothing changes, and
+// Cloudflare refuses it to a token that may only read.
+func (c *HTTPClient) RewriteRecord(ctx context.Context, zoneID, recordID string) error {
+	path := "/zones/" + zoneID + "/dns_records/" + recordID
+	var found struct {
+		Comment string `json:"comment"`
+	}
+	if err := c.call(ctx, http.MethodGet, path, nil, &found); err != nil {
+		return err
+	}
+	return c.call(ctx, http.MethodPatch, path, map[string]string{"comment": found.Comment}, nil)
 }
 
 // CreateAccessApp creates a self-hosted Access application (deny-by-default

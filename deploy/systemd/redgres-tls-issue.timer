@@ -1,0 +1,11 @@
+[Unit]
+Description=Hourly look whether the certificate for db and rs is in use and renewed
+Documentation=https://github.com/SSujitX/redgres
+PartOf=redgres-tls-issue.path
+
+[Timer]
+OnCalendar=hourly
+# Not all servers at the same moment, but this one always at the same minute.
+RandomizedDelaySec=1h
+FixedRandomDelay=true
+Unit=redgres-tls-issue.service

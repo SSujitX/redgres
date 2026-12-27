@@ -62,11 +62,12 @@ Run gates in this order on the **Cloudflare API token path**. OAuth callback use
 | 4 | G4 | OAuth connect (after G3) |
 | 5 | G5 | certbot DNS-01 (Cloudflare path only) |
 | 6 | G6 | Setup address closed, UFW rule gone |
-| 7 | G7 | Playwright (agents/CI) |
-| 8 | G8 | Security sign-off |
-| 9 | G9 | Disconnect teardown + TRACEABILITY Complete |
+| 7 | G10 | Renewal, a new token, and the outer door |
+| 8 | G7 | Playwright (agents/CI) |
+| 9 | G8 | Security sign-off |
+| 10 | G9 | Disconnect teardown + TRACEABILITY Complete |
 
-Full **G1 disconnect proof** is step 9, not during the journey.
+Full **G1 disconnect proof** is the last step, not during the journey.
 
 ---
 
@@ -230,6 +231,28 @@ Follow [CLOUDFLARED.md](../CLOUDFLARED.md):
 
 ---
 
+## Gate G10 — Looked after: renewal, a new token, the outer door
+
+**Proves:** what only a real domain can show of the look after the domain ([DOMAIN_AND_NETWORK.md](../DOMAIN_AND_NETWORK.md), "Once the domain is connected"). Runs after G6 and before G9. Each step ends on **Domain & Network** with **Refresh**, and with GET `/domain/health` in the evidence.
+
+### Steps
+
+1. **The date.** The databases say "Certificate valid until" and the same day that `openssl s_client -starttls postgres -connect db.<zone>:5432 </dev/null 2>/dev/null | openssl x509 -noout -enddate` shows. Repeat with port 6432.
+2. **Get it again.** `sudo systemctl start redgres-tls-issue.service`, then `cat /var/lib/redgres-tls/renewal.result`. It must not ask Let's Encrypt, because the certificate is young: `/var/log/letsencrypt` gets no new file.
+3. **A copy that failed.** Stop PgBouncer, run `sudo certbot renew --force-renewal --cert-name db.<zone>` once (it counts at Let's Encrypt), start PgBouncer again. The page says which service still has the old certificate. Within the hour the timer puts the new one in place, and the message goes.
+4. **A new token.** Make a second token with the four rights. **Replace the token**, with a wrong owner password first (refused), with a token of another zone (refused, and the old one still works), with the right one. The trial takes some minutes and must end with "The new token works". `sudo ls -l /var/lib/redgres-tls/certbot-dns.ini` is new, `root`, 0600.
+5. **A token that ends.** Delete the token at Cloudflare that Redgres uses now. **Refresh** says "Cloudflare does not take the token any more". Store a new one: the message goes.
+6. **A right too few.** Take "Account · Access: Apps and Policies · Edit" from the token, **Refresh**: the page names this right. Give it back.
+7. **The outer door.** `sudo journalctl -u redgres` shows nothing about the door, and GET `/domain/health` says `door.state: closed`. Delete the Access application of the console at Cloudflare. After **Refresh** the page says "Everybody can reach the sign-in page". A private window shows the sign-in page of Redgres without the one of Cloudflare. Then disconnect the domain and connect it again.
+8. **Zero Trust not set up.** With a second Cloudflare account that never opened Zero Trust: **Apply domain** must say that Zero Trust needs a team name first. Write down the status and the error code of Cloudflare if it says something else.
+
+### Evidence
+
+- `G10-health-redacted.txt` (one answer of GET `/domain/health` for each step)
+- `G10-error-codes.txt` (status and code of Cloudflare for steps 5, 6 and 8)
+
+---
+
 ## Gate G7 — Playwright wizard e2e
 
 You run:
@@ -265,7 +288,7 @@ cd web && npm run test:e2e
 1. UI → **Disconnect domain** (hostname confirmation) or `DELETE /api/v1/domain`.
 2. Dashboard: tunnel, DNS records, Access app/policy **gone**.
 3. Stop/disable cloudflared; revoke OAuth in dashboard; remove secret files (see Teardown).
-4. When G1–G8 evidence exists, append [TRACEABILITY.md](../TRACEABILITY.md) block marking OPS-009 Complete (or stay Partial with explicit remaining deferrals).
+4. When the evidence of G1–G8 and G10 exists, append [TRACEABILITY.md](../TRACEABILITY.md) block marking OPS-009 Complete (or stay Partial with explicit remaining deferrals).
 
 ### Evidence
 
@@ -303,6 +326,6 @@ After acceptance or abort:
 2. Parent agent: `redgres-planner` → bounded fix packet → `go test` / vitest → `redgres-security-reviewer`.
 3. No production/DNS changes by agents.
 4. Operator re-runs failed gate only.
-5. Repeat until G1–G8 pass; then G9 + TRACEABILITY.
+5. Repeat until G1–G8 and G10 pass; then G9 + TRACEABILITY.
 
 Multi-agent roles: [AGENTS.md](../../AGENTS.md) and `.cursor/rules/50-multi-agent-orchestration.mdc`.

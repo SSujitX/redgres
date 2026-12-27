@@ -26,7 +26,7 @@ export const rhelCommands: Readonly<Record<string, Partial<Pick<ServerCommand, "
     text: "systemctl list-units --all --no-pager 'redgres*' 'cloudflared-redgres*' 'postgresql-*' 'pgbouncer*' 'docker.service'",
   },
   "timers-list": {
-    note: "redgres-backup.timer looks every half hour whether a backup is due. The renewal of certificates is certbot-renew.timer.",
+    note: "redgres-backup.timer looks every half hour whether a backup is due, and redgres-tls-issue.timer every hour after the certificate of your domain. certbot-renew.timer renews certificates too.",
   },
   "logs-certificates": {
     text: "journalctl -u redgres-tls-issue.service -u certbot-renew.service -n 100 --no-pager",
@@ -75,7 +75,7 @@ export const rhelCommands: Readonly<Record<string, Partial<Pick<ServerCommand, "
     note: "NAME is the extension, such as postgis. Install what fits, such as dnf install postgis37_19. If nothing appears, try a part of the name.",
   },
   "certificate-timer": {
-    text: "systemctl list-timers certbot-renew.timer --no-pager",
+    text: "systemctl list-timers redgres-tls-issue.timer certbot-renew.timer --no-pager",
   },
   "firewall-status": {
     text: "firewall-cmd --state && firewall-cmd --list-all",
@@ -112,6 +112,12 @@ export const rhelCommands: Readonly<Record<string, Partial<Pick<ServerCommand, "
   "health-updates-security": {
     text: "dnf upgrade --security",
     note: "It lists the packages and asks first. Services that use an updated library can restart, PostgreSQL too. PostgreSQL itself comes from another place and is not among them.",
+  },
+  "ssh-passwords-close": {
+    text: "printf '%s\\n' 'PasswordAuthentication no' 'KbdInteractiveAuthentication no' >/etc/ssh/sshd_config.d/00-keys-only.conf\nsshd -t && systemctl try-reload-or-restart sshd",
+  },
+  "ssh-passwords-open": {
+    text: "rm /etc/ssh/sshd_config.d/00-keys-only.conf\nsystemctl try-reload-or-restart sshd",
   },
   "health-packages-clean": {
     text: "dnf clean packages",

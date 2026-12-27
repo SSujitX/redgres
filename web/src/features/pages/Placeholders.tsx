@@ -157,7 +157,7 @@ export function SectionPage({
   }
 
   if (section === "domain") {
-    return <DomainNetworkPage csrf={csrf} oauthResult={oauthResult} />;
+    return <DomainNetworkPage csrf={csrf} oauthResult={oauthResult} onSelectArticle={onSelectArticle} />;
   }
 
   if (section === "logs") {

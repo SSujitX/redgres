@@ -911,7 +911,7 @@ t 'a link in place of the secrets folder is refused, in every installer' '
   rm "${W}/var/secrets"; redgres_ensure_secrets_dir; [[ "$(stat -c %a "${W}/var/secrets")" == 700 ]]'
 
 t 'a file is written whole, and never through a link, in every script' '
-  for part in common.sh ../systemd/issue-tls.sh ../systemd/redgres-copy-certs.sh ../../scripts/install-summary.sh; do
+  for part in common.sh ../systemd/issue-tls.sh ../../scripts/install-summary.sh; do
     sed -n "/^# REDGRES_FOREIGN_FOLDER_BEGIN/,/^# REDGRES_FOREIGN_FOLDER_END/p" "${REPO}/deploy/lib/${part}" >"${W}/${part##*/}.part"
     cmp "${W}/common.sh.part" "${W}/${part##*/}.part"
   done
@@ -1516,14 +1516,12 @@ t 'the job for extensions knows the numbers that wait for a restart' '
     done
     grep -qx "const limitsFile = \"redgres-limits.conf\"" "${job}"
   fi'
-t 'the certificate scripts and the access job share one lock' '
+t 'the certificate job and the access job share one lock' '
   lock=/run/redgres-access/lock job="${REPO}/internal/accessjob/system_linux.go"
   # A copy of the installer alone has no Go files.
   [[ ! -d "${REPO}/internal" ]] || grep -Fqx "const lockFile = \"${lock}\"" "${job}"
-  for script in issue-tls.sh redgres-copy-certs.sh; do
-    grep -Fq "exec 9>${lock}" "${REPO}/deploy/systemd/${script}"
-    grep -Eq "flock -w [0-9]+ 9$" "${REPO}/deploy/systemd/${script}"
-  done'
+  grep -Fq "exec 9>${lock}" "${REPO}/deploy/systemd/issue-tls.sh"
+  grep -Eq "flock -w [0-9]+ 9$" "${REPO}/deploy/systemd/issue-tls.sh"'
 t 'the log limit follows the installed version, and what the owner disabled stays off' '
   export REDGRES_SYSTEMD_UNIT_DIR="${W}/units" REDGRES_DOMAIN_UNIT_SRC="${W}/src"
   mkdir -p "${W}/units" "${W}/src" "${W}/on"

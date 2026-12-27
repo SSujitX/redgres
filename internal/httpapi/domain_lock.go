@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-const domainBusyMessage = "A domain operation is already in progress"
+const domainBusyMessage = "Another change of the domain is still under way. Wait until it is done, then try again"
 
 type ctxDomainLeaseKey struct{}
 
@@ -41,7 +41,7 @@ func (s *Server) acquireDomainMutation(ctx context.Context, disconnecting, allow
 	if !disconnecting {
 		if !allowPendingDisconnect && s.db != nil {
 			if dep, err := (domainStore{s.db}).Get(ctx); err == nil && dep.DisconnectPending {
-				return nil, "Domain disconnect cleanup is pending"
+				return nil, "The disconnect is not finished yet. Finish it first"
 			}
 		}
 		for _, path := range s.hostTLSRequestFiles() {

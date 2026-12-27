@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"sync"
 	"time"
@@ -20,7 +21,11 @@ func (s *Server) oauthEndpoints() cloudflare.OAuthEndpoints {
 	}
 }
 
+// resolveCloudflareBearer renews an OAuth token that has ended. Cloudflare takes the token
+// for that only once, so two at the same time must not try it.
 func (s *Server) resolveCloudflareBearer(ctx context.Context) (string, error) {
+	s.oauthRefresh.Lock()
+	defer s.oauthRefresh.Unlock()
 	if s.cfg.CloudflareOAuthTokenFile != "" && s.cfg.CloudflareOAuthClientFile != "" {
 		tok, err := cloudflare.ReadOAuthToken(s.cfg.CloudflareOAuthTokenFile)
 		if err == nil {
@@ -32,7 +37,7 @@ func (s *Server) resolveCloudflareBearer(ctx context.Context) (string, error) {
 				return "", err
 			}
 			if tok.RefreshToken == "" {
-				return "", errors.New("oauth token expired without refresh token")
+				return "", fmt.Errorf("oauth token expired without refresh token: %w", cloudflare.ErrTokenRefused)
 			}
 			refreshed, err := cloudflare.RefreshOAuthToken(ctx, s.oauthEndpoints(), client.ClientID, client.ClientSecret, tok.RefreshToken)
 			if err != nil {
@@ -170,8 +175,5 @@ func (s *Server) cloudflareClientFromConfig(ctx context.Context) (cloudflare.Cli
 	if err != nil {
 		return nil, err
 	}
-	if s.cloudflare != nil {
-		return s.cloudflare, nil
-	}
-	return &cloudflare.HTTPClient{Token: token}, nil
+	return s.cloudflareClient(token), nil
 }

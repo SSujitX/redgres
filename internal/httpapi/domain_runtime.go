@@ -136,8 +136,3 @@ func transientCF(err error) bool {
 func createOutcomeUnknown(err error) bool {
 	return !errors.Is(err, cloudflare.ErrNotFound) && transientCF(err)
 }
-
-func unauthorizedCF(err error) bool {
-	var apiErr *cloudflare.APIError
-	return errors.As(err, &apiErr) && (apiErr.StatusCode == http.StatusUnauthorized || apiErr.StatusCode == http.StatusForbidden)
-}

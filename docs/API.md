@@ -877,22 +877,55 @@ Password comes from `REDGRES_PGADMIN_PASSWORD_FILE`. `master_password` comes fro
 
 The **Domain & Network** page uses these endpoints: [UX.md, Domain & Network](UX.md#domain--network).
 
-All require a session cookie and the `platform.network` capability; mutations also require `X-CSRF-Token` (origin + CSRF). The OAuth callback is the one exception: it is reached by a cross-site redirect, so it needs no session cookie and is authorized as described below. The per-zone Cloudflare API token is pasted once for bootstrap apply and reused for Access and certbot DNS-01; OAuth is optional after the live console hostname. Neither token nor OAuth secrets are ever returned by the API. Responses are `Cache-Control: no-store`.
+All require a session cookie and the `platform.network` capability; mutations also require `X-CSRF-Token` (origin + CSRF). The OAuth callback is the one exception: it is reached by a cross-site redirect, so it needs no session cookie and is authorized as described below. The per-zone Cloudflare API token is pasted for bootstrap apply, reused for Access and certbot DNS-01, and can be replaced at any time; OAuth is optional after the live console hostname. Neither token nor OAuth secrets are ever returned by the API. Responses are `Cache-Control: no-store`.
 
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/api/v1/domain` | Status: `hostnames`, `origin_ip`, `access`, `tls`, `credential`, `dns_provider`, `instructions` (manual), `bootstrap_still_open`, `tunnel_id` (Cloudflare resource id, not the connector token), optional `activity` |
-| POST | `/api/v1/domain/token` | Paste Cloudflare API token → server-side 0600 file |
+| GET | `/api/v1/domain/health` | What is true now: the certificate that the databases show, the token at Cloudflare, and whether the sign-in of Cloudflare is in front of the console |
+| POST | `/api/v1/domain/token` | `{token, owner_password?}` → checked at Cloudflare, then a server-side 0600 file. Also replaces the token of a connected domain |
 | POST | `/api/v1/domain/apply` | `{zone, origin_ip, hostnames:{console,db,rs,pgadmin,redis}, replace_existing?}` or `dns_provider:manual` → tunnel + proxied CNAMEs + grey-cloud db/rs A or AAAA + Access apps (Cloudflare) or manual instructions. `rs` is the raw Redis endpoint; `redis` is Redis Insight |
 | POST | `/api/v1/domain/access-policy` | `{emails:[…]}` (max 8) → Access allow policy |
 | POST | `/api/v1/domain/oauth-client` | Store OAuth `{client_id, client_secret}` |
 | POST | `/api/v1/domain/oauth/start` | PKCE start → `{authorize_url, redirect_uri, scopes}` |
 | GET | `/api/v1/domain/oauth/callback` | OAuth callback (no session cookie); redirects to `/?oauth=connected` or `/?oauth=failed` |
-| POST | `/api/v1/domain/tls/issue` | Start certbot DNS-01 for db + rs hostnames; `202`, result through GET |
+| POST | `/api/v1/domain/tls/issue` | Start certbot DNS-01 for db + rs hostnames, or renew the certificate that is there; `202`, result through GET |
 | POST | `/api/v1/domain/manual/verify` | Public DNS check for manual mode db/rs |
 | POST | `/api/v1/domain/manual/confirm-access` | Operator attests manual Access configured (manual DNS only) |
 | POST | `/api/v1/domain/confirm-reachable` | Close the setup address by hand; waits for the root UFW helper |
 | DELETE | `/api/v1/domain` | Delete persisted resources; revoke OAuth if present |
+
+<a id="domain-health"></a>**GET `/api/v1/domain/health`** asks others and so can take some seconds, at most 20. `404` `not_found` without a domain. An answer is good for a minute; whoever asks meanwhile gets the same one. The console asks for itself once a day as well, and again after an hour when somebody did not answer.
+
+```json
+{
+  "checked_at": "2027-01-10T08:00:00Z",
+  "certificate": {
+    "state": "ending",
+    "service": "postgres",
+    "not_after": "2027-01-24T09:12:00Z",
+    "problem": { "what": "renewal", "code": "dns", "at": "2027-01-09T02:00:00Z" }
+  },
+  "token": { "state": "lacks_right", "right": "Zone, DNS, Edit" },
+  "door": { "state": "closed" },
+  "request_id": "…"
+}
+```
+
+A part that does not apply is absent.
+
+| Field | Meaning |
+|---|---|
+| `certificate.state` | What PostgreSQL and PgBouncer show for the name of `db`, the worse of the two: `valid`; `ending`, less than 21 of 90 parts of its time are left; `old`, a newer one is on the server; `expired`; `other`, it is made for another name; `no_tls`; `no_answer` |
+| `certificate.service` | Which one it is about, `postgres` or `pgbouncer` |
+| `certificate.not_after`, `renewed_until` | The end of the one that is shown, and of the newer one that is not |
+| `certificate.problem` | What the root job could not do last. `what` is `renewal`, `copy` (into one of the services) or `trial` (with a new token). `code` is one of the codes of `issue_tls` below, for `copy` it is `files`, `pgbouncer` or `postgres`. `retry_after` only with `rate_limited` |
+| `token.state` | `works`, `refused`, `wrong_zone` (it does not reach the domain), `lacks_right` with `right`, `none`, `unknown` (Cloudflare did not answer) |
+| `door.state` | Who answers a stranger at the address of the console: `closed`, Cloudflare Access asks who it is; `open`, Redgres itself; `no_answer`; `unknown`, something that is neither |
+
+`open` is a statement about this moment, from this server. A rule of Access that lets in everybody **after** a sign-in at Cloudflare still answers `closed`.
+
+**POST `/api/v1/domain/token`** body `{"token":"…"}`, and `owner_password` once a domain is connected (`403` `reauth_required`, `429` after too many attempts). Cloudflare is asked before anything is stored. Without a domain it has to know the token and show it a zone. With one the token has to reach the same zone and account and to have the rights for its records, tunnel and application; for the right to write, one of the records is written as it is. What Cloudflare refuses is `400` with `fields.token` `refused`, `wrong_zone` or `lacks_right`, and the old token stays. When Cloudflare does not answer it is `503`, and the old token stays as well. Then the token is stored, an OAuth grant is revoked and removed, and with a connected domain the root job takes the token over and tries a renewal at the test server of Let's Encrypt, which changes no certificate and does not count for its limits. That answers `202` `{"ok":true,"status":"in_progress"}` and is followed through GET `/api/v1/domain`: `activity.operation` is `token`, with the step `try_renewal`. A failed trial does not take the token back; it stays in `certificate.problem` until a trial or a renewal works. Otherwise `200` `{"ok":true}`. `409` for a domain that was set up by hand.
 
 **POST `/api/v1/domain/apply`** body (Cloudflare):
 
@@ -939,7 +972,7 @@ GET `/api/v1/domain` may include `activity` while a Domain mutation is running a
 }
 ```
 
-`operation`, `id`, `label`, and `state` are allow-listed (`pending` / `running` / `done` / `failed`). A failed `issue_tls` step may also contain allow-listed `failure_code` (`rate_limited`, `busy`, `dns`, `credentials`, or `dependency`) and an RFC 3339 UTC `retry_after` only for `rate_limited`. Activity never includes tokens, emails, hostnames, zone names, request IDs, or raw Cloudflare/certbot errors. Unconfigured GET still returns `activity` when apply is in flight. This is a compact safe operation log, not journald or an automated reachability probe.
+`operation`, `id`, `label`, and `state` are allow-listed (`pending` / `running` / `done` / `failed`). A failed `issue_tls` or `try_renewal` step may also contain allow-listed `failure_code` (`rate_limited`, `busy`, `dns`, `credentials`, or `dependency`, and for a certificate that a service did not take `copy_files`, `copy_pgbouncer` or `copy_postgres`) and an RFC 3339 UTC `retry_after` only for `rate_limited`. Activity never includes tokens, emails, hostnames, zone names, request IDs, or raw Cloudflare/certbot errors. Unconfigured GET still returns `activity` when apply is in flight. This is a compact safe operation log, not journald or an automated reachability probe.
 
 Apply, TLS issue, and disconnect reserve a durable secret-safe audit event with outcome `started` before external mutation. Terminal `success` or `failure` events use the same request ID; if the initial audit insert fails, mutation does not start. Operator diagnostics remain in `journalctl --namespace=+redgres -u redgres`, `journalctl -u redgres-tls-issue.service`, and `/var/log/letsencrypt/letsencrypt.log`; raw server diagnostics are never copied into API activity.
 
@@ -950,6 +983,8 @@ Manual mode: `"dns_provider":"manual"` with the same hostname map returns `{inst
 **POST `/api/v1/domain/oauth/start`** returns `{authorize_url, redirect_uri, scopes}`. Callback redirect URI: `https://{console_hostname}/api/v1/domain/oauth/callback`. Start also sets the `redgres_oauth` cookie (random, `HttpOnly`, `SameSite=Lax`, `Secure` like the session cookie, path limited to the callback, 10 minutes). The callback requires that cookie, the state, PKCE, and that the session that started the flow is still valid; the `SameSite=Strict` session cookie is not sent on this redirect and is not required. A flow is single-use and is consumed before the token exchange; a new start replaces the previous flow. Success redirects to `/?oauth=connected`; every failure, including a Cloudflare `error` reply, redirects to `/?oauth=failed` without detail. On success the API token file is removed and `credential` becomes `oauth`; storing an API token again revokes and removes the OAuth grant.
 
 **POST `/api/v1/domain/tls/issue`** validates synchronously (existing `4xx`/`503` codes, including `429`), queues the work and returns `202` `{"ok":true,"status":"in_progress","tls":{…},"request_id":"…"}`. The issue then runs up to 5 minutes independently of the request. Poll GET `/api/v1/domain`: `activity.operation` is `tls`, step `issue_tls` ends `done` or `failed` with `failure_code`/`retry_after`, and `tls` has the endpoint states. GET derives the same state from the helper's files, so it stays correct after an application restart or when the helper finishes after the 5 minutes; a request nobody answered for 15 minutes is reported as failed, and the next domain mutation removes it from the queue instead of answering `409`. The certbot DNS credentials are rewritten from the stored API token when there is one. The privileged helper snapshots that credential into root-only renewal state, then scans canonical and suffixed lineages for an existing matching certificate with at least seven days remaining; an expiring suffixed exact-set lineage is renewed by its own Certbot name. It validates the cert/key pair, atomically updates selected targets, rolls all copies/config back on reload failure, and verifies the served leaf. A host-bound future rate-limit retry time rejects without queuing (`429 rate_limited`) and survives disconnect/reapply. Full-stack success is `tls:{db:"issued",rs:"certificate_prepared"}`; app-only/no-PostgreSQL-target success reports both as `certificate_prepared` and never implies TLS was applied. Redis itself gets no TLS. GET activity carries only the safe failure class/retry time.
+
+When the certificate for these names was issued already, the same call renews it now and brings it to PostgreSQL and PgBouncer again. It asks Cloudflare for nothing first, so a certificate that only has to be copied arrives also while the token does not work. A renewal that fails changes no state of `tls`: the certificate of before stays in use. The audit entry carries `renewed: true`.
 
 **POST `/api/v1/domain/manual/confirm-access`** operator attests Access was configured manually (manual DNS mode only). Success `{ok:true, access:"allow"}`.
 
@@ -981,9 +1016,9 @@ Manual mode: `"dns_provider":"manual"` with the same hostname map returns `{inst
 
 Emails are never returned. Empty/invalid email → `400` `validation_error`. No deployment → `404`. Policy already set → `409` `conflict`. If any app fails or the result cannot be saved, the allow policy is removed again from every app; if that fails, the error message says that a policy may remain active. The failure is audited.
 
-**DELETE `/api/v1/domain`** success `200` `{"ok":true,"request_id":"…"}`. No deployment → `404` `not_found`. A durable `disconnect_pending` record keeps partial failures retryable. The handler deletes Access policy/app, DNS records, and tunnel, queues root credential cleanup, waits for a fresh `cleanup.result` acknowledgement, then clears the deployment and app credentials. When no root helper takes the request within 10 seconds (it is not installed or not running, and is not busy with an earlier request), the request is withdrawn and the disconnect finishes. If the helper's own copy `/var/lib/redgres-tls/certbot-dns.ini` could still exist then, the response and the success audit carry `"root_copy_removed": false`, and the server log names the file to delete (`domain.disconnect.root_copy_unconfirmed`); revoking the Cloudflare API token makes the copy useless too. The field is absent otherwise. Resources already missing at Cloudflare count as deleted, transient failures are retried, and the work continues when the browser disconnects. A rejected token is `403`: store a new one and retry. Disconnect removes the root DNS-token snapshot but preserves the Certbot lineage, renewal configuration, and unexpired host-bound cooldown for safe reconnect/reuse. Full uninstall owns destructive lineage removal.
+**DELETE `/api/v1/domain`** success `200` `{"ok":true,"request_id":"…"}`. No deployment → `404` `not_found`. A durable `disconnect_pending` record keeps partial failures retryable. The handler deletes Access policy/app, DNS records, and tunnel, queues root credential cleanup, waits for a fresh `cleanup.result` acknowledgement, then clears the deployment and app credentials. When no root helper takes the request within 10 seconds (it is not installed or not running, and is not busy with an earlier request), the request is withdrawn and the disconnect finishes. If the helper's own copy `/var/lib/redgres-tls/certbot-dns.ini` could still exist then, the response and the success audit carry `"root_copy_removed": false`, and the server log names the file to delete (`domain.disconnect.root_copy_unconfirmed`); revoking the Cloudflare API token makes the copy useless too. The field is absent otherwise. Resources already missing at Cloudflare count as deleted, transient failures are retried, and the work continues when the browser disconnects. A rejected token is `403`: replace it and retry. Disconnect removes the root DNS-token snapshot but preserves the Certbot lineage, renewal configuration, and unexpired host-bound cooldown for safe reconnect/reuse. Full uninstall owns destructive lineage removal.
 
-Missing/invalid token or tunnel-token file config → `400` `validation_error`. Cloudflare auth failure → `403` `forbidden` (`Cloudflare token is unauthorized`). Cloudflare not-found → `404` `not_found`. An existing **healthy** or connected tunnel already named `redgres-{console hostname}` → `409` `conflict` (`Another server is still connected to this domain. Disconnect the domain there, or turn that server off, then try again.`). Apply replaces leftover tunnels with that name when Cloudflare reports `inactive` or `down` and no connections. Other Cloudflare failures → `503` `dependency_unavailable`. No response contains the token, the tunnel token, or a raw Cloudflare error body. Cloudflare API status/code may be logged without the error body.
+Missing/invalid token or tunnel-token file config → `400` `validation_error`. Cloudflare auth failure → `403` `forbidden`. An account that has no Zero Trust yet → `409` `conflict` before anything is created. A zone that the token does not see → `404`, and one that does not use the name servers of Cloudflare yet → `409` with the name servers to enter. Every message says what to do. Cloudflare not-found → `404` `not_found`. An existing **healthy** or connected tunnel already named `redgres-{console hostname}` → `409` `conflict` (`Another server is still connected to this domain. Disconnect the domain there, or turn that server off, then try again.`). Apply replaces leftover tunnels with that name when Cloudflare reports `inactive` or `down` and no connections. Other Cloudflare failures → `503` `dependency_unavailable`. No response contains the token, the tunnel token, or a raw Cloudflare error body. Cloudflare API status/code may be logged without the error body.
 
 ## PostgreSQL endpoints
 

@@ -36,7 +36,8 @@ fail() {
 # Independent suites; each uses its own temporary directory. The slow ones are first, so
 # that they are in different parts.
 all_suites=(uninstall_scope_test.sh one_command_test.sh install_state_test.sh ufw_helper_test.sh
-  release_retry_test.sh upgrade_screen_test.sh progress_test.sh uninstall_question_test.sh uninstall_cloudflare_test.sh)
+  release_retry_test.sh upgrade_screen_test.sh progress_test.sh uninstall_question_test.sh uninstall_cloudflare_test.sh
+  certificate_job_test.sh)
 run_suites() {
   local index suite suite_rc
   local -a suites=()
@@ -3345,7 +3346,10 @@ domain_runtime_err="$(
   grep -q 'PathExists=/var/lib/redgres-tls/active.request' "${sysd}/redgres-tls-issue.path"
   grep -q '^ExecStart=/usr/libexec/redgres/issue-tls.sh$' "${sysd}/redgres-tls-issue.service"
   [[ -x "${hook}/redgres-copy-certs.sh" ]]
-  grep -q '/etc/ssl/redgres' "${hook}/redgres-copy-certs.sh"
+  grep -q '^exec systemctl start --no-block redgres-tls-issue.service$' "${hook}/redgres-copy-certs.sh"
+  grep -qx 'Wants=redgres-tls-issue.timer' "${sysd}/redgres-tls-issue.path"
+  grep -qx 'PartOf=redgres-tls-issue.path' "${sysd}/redgres-tls-issue.timer"
+  grep -qx 'Unit=redgres-tls-issue.service' "${sysd}/redgres-tls-issue.timer"
   fails grep -Eiq 'eyJ|BEGIN PRIVATE|canary-must-not-appear' "${libexec}/issue-tls.sh"
 ) 2>&1"
 domain_runtime_rc=$?
@@ -3363,10 +3367,9 @@ set +e
   set -e
   # A host may have PostgreSQL. This test writes no file of its account and reloads no cluster.
   mkdir -p "${tmpdir}/tls-helpers/systemd"
-  for helper in issue-tls.sh redgres-copy-certs.sh; do
-    grep -q '/usr/bin/getent passwd' "${deploy_dir}/systemd/${helper}" && grep -q 'command -v pg_ctlcluster' "${deploy_dir}/systemd/${helper}" || exit 1
-    sed -e 's#/usr/bin/getent passwd#/usr/bin/false#' -e 's#command -v pg_ctlcluster#false#' "${deploy_dir}/systemd/${helper}" >"${tmpdir}/tls-helpers/systemd/${helper}"
-  done
+  helper="${deploy_dir}/systemd/issue-tls.sh"
+  grep -q '/usr/bin/getent passwd' "${helper}" && grep -q 'command -v pg_ctlcluster' "${helper}" || exit 1
+  sed -e 's#/usr/bin/getent passwd#/usr/bin/false#' -e 's#command -v pg_ctlcluster#false#' "${helper}" >"${tmpdir}/tls-helpers/systemd/issue-tls.sh"
   deploy_dir="${tmpdir}/tls-helpers"
   req="${tmpdir}/tls-issue.request"
   result="${tmpdir}/tls-issue.result"
@@ -3449,36 +3452,13 @@ set +e
   export REDGRES_OPENSSL_BIN="${fake_openssl}"
   export REDGRES_CERTBOT_BIN="${fake_certbot_guard}"
 
-  # The global renewal hook ignores unrelated Certbot lineages.
-  unrelated="${tmpdir}/le-live/unrelated.example.com"
-  mkdir -p "${unrelated}"
-  printf '%s\n' 'unrelated-chain' >"${unrelated}/fullchain.pem"
-  printf '%s\n' 'unrelated-key' >"${unrelated}/privkey.pem"
-  printf '%s\n' 'expected-chain' >"${certdir}/fullchain.pem"
-  RENEWED_LINEAGE="${unrelated}" bash "${deploy_dir}/systemd/redgres-copy-certs.sh"
-  grep -q '^expected-chain$' "${certdir}/fullchain.pem" || exit 1
-
-  # A matching lineage updates only the explicitly selected PostgreSQL target.
-  pgroot="${tmpdir}/postgresql"
-  mkdir -p "${pgroot}/18/main/conf.d"
-  printf '%s\n' "ssl = on" "ssl_cert_file = '/old/cert'" "ssl_key_file = '/old/key'" >"${pgroot}/18/main/conf.d/redgres-ssl.conf"
-  printf '%s\n' 'postgres_cluster=18/main' 'pgbouncer=0' 'pgbouncer_user=postgres' >"${targets}"
-  export REDGRES_POSTGRES_CONFIG_ROOT="${pgroot}"
-  RENEWED_LINEAGE="${tmpdir}/le-live/db.example.com-0001" bash "${deploy_dir}/systemd/redgres-copy-certs.sh"
-  grep -q "ssl_cert_file = '${certdir}/fullchain.pem'" "${pgroot}/18/main/conf.d/redgres-ssl.conf" || exit 1
-
   # A backup failure after earlier certificate writes restores every prior
-  # destination. This exercises both the issue helper and the renewal hook.
+  # destination.
   printf '%s\n' 'old-chain' >"${certdir}/fullchain.pem"
   printf '%s\n' 'old-key' >"${certdir}/privkey.pem"
   printf '%s\n' 'db.example.com' 'rs.example.com' >"${req}"
   export REDGRES_TLS_TXN_BACKUP_FAIL_AFTER=2
   if bash "${deploy_dir}/systemd/issue-tls.sh" >/dev/null 2>&1; then
-    exit 1
-  fi
-  grep -qx 'old-chain' "${certdir}/fullchain.pem" || exit 1
-  grep -qx 'old-key' "${certdir}/privkey.pem" || exit 1
-  if RENEWED_LINEAGE="${tmpdir}/le-live/db.example.com-0001" bash "${deploy_dir}/systemd/redgres-copy-certs.sh" >/dev/null 2>&1; then
     exit 1
   fi
   grep -qx 'old-chain' "${certdir}/fullchain.pem" || exit 1
@@ -3551,16 +3531,6 @@ set +e
     export REDGRES_CERTBOT_BIN="${fake_certbot_guard}"
     export REDGRES_TLS_TARGETS_FILE="${targets}"
   fi
-
-  # The real-OpenSSL block above recorded its own lineage.
-  printf '%s\n' "${tmpdir}/le-live/db.example.com-0001" >"${lineage_state}"
-
-  # Malformed root state fails closed on the matching renewal path.
-  printf '%s\n' 'pgbouncer=maybe' >"${targets}"
-  if RENEWED_LINEAGE="${tmpdir}/le-live/db.example.com-0001" bash "${deploy_dir}/systemd/redgres-copy-certs.sh" 2>/dev/null; then
-    exit 1
-  fi
-  printf '%s\n' 'pgbouncer=1' 'pgbouncer_user=postgres' >"${targets}"
 
   # Atomic result publication replaces a hostile symlink instead of following it.
   canary="${tmpdir}/result-canary"

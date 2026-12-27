@@ -69,6 +69,10 @@ type Server struct {
 	redis                redisHealth
 	redisPasswords       sync.Mutex // a password in Redis and the same in the vault
 	cloudflare           cloudflare.Client
+	cloudflareAPI        string // another address in tests
+	oauthRefresh         sync.Mutex
+	domainWatch          domainWatch
+	door                 *http.Client // asks the own public address
 	bootstrapCloser      bootstrapCloser
 	setupMu              sync.Mutex // the settings file, and whether the setup address closes
 	tools                *toolgate.Memory
@@ -143,6 +147,7 @@ func New(cfg config.Config, db *sql.DB, assets fs.FS, logger *slog.Logger, postg
 	s.careFailures = map[string]*logsFailure{"state": {}, "run": {}, "output": {}, "request": {}}
 	s.extensions = extensionLooks{slot: make(chan struct{}, 1), fresh: extensionsFresh}
 	s.backups = newBackups()
+	s.door = newDoorClient()
 	s.pruneNow = make(chan struct{}, 1)
 	s.forwards = s.forwardsOthers
 	s.tools = toolgate.NewMemory(func(console string) bool {

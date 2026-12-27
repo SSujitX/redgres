@@ -147,6 +147,9 @@ func postToken(ctx context.Context, endpoints OAuthEndpoints, clientID, clientSe
 		return OAuthTokenSet{}, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		if resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusUnauthorized {
+			return OAuthTokenSet{}, fmt.Errorf("oauth token exchange failed: %d: %w", resp.StatusCode, ErrTokenRefused)
+		}
 		return OAuthTokenSet{}, fmt.Errorf("oauth token exchange failed: %d", resp.StatusCode)
 	}
 	var raw struct {

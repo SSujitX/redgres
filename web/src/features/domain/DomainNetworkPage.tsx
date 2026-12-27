@@ -1,4 +1,5 @@
 import { Fragment, FormEvent, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import { WhenStamp } from "../../components/AuditText";
 import {
   applyDomain,
   confirmDomainManualAccess,
@@ -6,7 +7,9 @@ import {
   disconnectDomain,
   errorMessage,
   fetchDomain,
+  fetchDomainHealth,
   issueDomainTLS,
+  parseDomainHealth,
   setDomainAccessPolicy,
   setDomainOAuthClient,
   setDomainToken,
@@ -15,6 +18,7 @@ import {
   type DomainActivity,
   type DomainActivityStep,
   type DomainApplyPayload,
+  type DomainHealth,
   type DomainStatusPayload,
 } from "../../api/domain";
 import { loadMessage } from "../../api/client";
@@ -25,35 +29,29 @@ import LoadProblem from "../../components/LoadProblem";
 import NameField from "../../components/NameField";
 import ServiceLead from "../../components/ServiceRow";
 import { isPrivateConnection } from "../../connection";
+import SettingRow from "../settings/SettingRow";
 import { DomainEndpointField, Step, type StepState } from "./DomainParts";
+import DomainTroubles from "./DomainTroubles";
 import { DOMAIN_ENDPOINTS, type DomainEndpointDef } from "./endpoints";
+import { certificateLine, moment, reasonOf, troublesOf, type Trouble } from "./health";
+import TokenDialog, { maxTokenLength, TokenHelp } from "./TokenDialog";
 import { displayText } from "../../text/displayText";
 import type { OAuthResult } from "../../components/shell/AppShell";
 
 type DomainNetworkPageProps = {
   csrf: string;
   oauthResult?: OAuthResult | null;
+  onSelectArticle?: (id: string) => void;
 };
 
 const sessionExpired = "Your session has expired. Sign in again to continue.";
 const statusMissing = "it is not known which addresses this server has";
-const maxTokenLength = 512;
 const pollEvery = 1500;
 const pollTimeout = 15_000;
+// The server asks others for this and gives up after 20 seconds.
+const healthTimeout = 30_000;
 
-/** Dashboard permission labels for the per-zone token (OPS-009 token-first apply). */
-export const CLOUDFLARE_TOKEN_PERMISSIONS = [
-  "Account · Cloudflare Tunnel · Edit",
-  "Account · Access: Apps and Policies · Edit",
-  "Zone · Zone · Read",
-  "Zone · DNS · Edit",
-] as const;
-
-export const CLOUDFLARE_DASHBOARD_LINKS = {
-  createToken: "https://dash.cloudflare.com/profile/api-tokens",
-  accessApps: "https://one.dash.cloudflare.com/?to=/:account/access/apps",
-  tunnels: "https://one.dash.cloudflare.com/?to=/:account/cfd_tunnel",
-} as const;
+const accessAppsLink = "https://one.dash.cloudflare.com/?to=/:account/access/apps";
 
 function isAbortError(err: unknown): boolean {
   return err instanceof DOMException && err.name === "AbortError";
@@ -84,9 +82,10 @@ const ACTIVITY_TITLES: Record<string, string> = {
   manual_apply: "Saving the DNS plan",
   access_policy: "Updating Access",
   confirm_access: "Updating Access",
-  tls: "Issuing certificates",
+  tls: "Getting the certificate",
   confirm: "Closing the setup address",
   disconnect: "Disconnecting the domain",
+  token: "Replacing the token",
 };
 
 const ACTIVITY_STATES: Record<string, string> = {
@@ -110,64 +109,30 @@ const ACTIVITY_LABELS: Record<string, string> = {
   issue_tls: "Asking Let’s Encrypt for db and rs",
   close_bootstrap: "Closing the setup address",
   disconnect: "Removing domain resources",
+  try_renewal: "Trying a renewal with the new token",
 };
 
-const TLS_FAILURE_MESSAGES: Record<string, string> = {
-  rate_limited: "Let’s Encrypt temporarily rate-limited certificate requests.",
-  busy: "Another certificate operation is already running. Wait a moment, then retry.",
-  dns: "The DNS challenge did not become ready. Check the DNS-only records, then retry.",
-  credentials: "Cloudflare rejected the DNS credentials. Replace the API token before retrying.",
-  dependency: "The certificate service did not complete the request. Check the server journal before retrying.",
-};
-
+/** What Redgres did with the certificate. What the databases show now is asked apart from this (`certificateLine`). */
 function tlsStatusLabel(endpoint: DomainEndpointDef, status: string): string {
-  if (status === "failed") return "Failed";
-  if (status === "not_issued") return "Not issued";
-  if (endpoint.key === "rs") {
-    return status === "issued" || status === "certificate_prepared"
-      ? "Certificate ready, not in use yet"
-      : "Unknown";
+  if (status === "failed") return "No certificate, the last try failed";
+  if (status === "not_issued") return "No certificate yet";
+  if (status === "certificate_prepared" || (endpoint.key === "rs" && status === "issued")) {
+    return "Certificate ready, not in use yet";
   }
-  if (endpoint.key === "db") {
-    return status === "issued"
-      ? "Issued and applied"
-      : status === "certificate_prepared"
-        ? "Certificate ready, not in use yet"
-        : "Unknown";
-  }
-  return "Unknown";
+  return status === "issued" ? "Certificate in use" : "Certificate not known";
 }
 
+/** Only a whole moment in UTC. Anything else that a server sends is not shown. */
 function safeRetryAfter(value: string | undefined): string | null {
-  if (!value || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(value)) {
-    return null;
-  }
-  const date = new Date(value);
-  if (!Number.isFinite(date.getTime())) {
-    return null;
-  }
-  return new Intl.DateTimeFormat("en-GB", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-    timeZone: "UTC",
-    timeZoneName: "short",
-  }).format(date);
+  return value && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(value) ? moment(value) : null;
 }
 
 function safeActivityFailure(step: DomainActivityStep): string | null {
   if (step.state !== "failed" || typeof step.failure_code !== "string") {
     return null;
   }
-  const message = TLS_FAILURE_MESSAGES[step.failure_code];
-  if (!message) {
-    return null;
-  }
-  const retryAfter = step.failure_code === "rate_limited" ? safeRetryAfter(step.retry_after) : null;
-  return retryAfter ? `${message} Retry after ${retryAfter}.` : message;
+  const code = step.failure_code.replace(/^copy_/, "");
+  return reasonOf(code, safeRetryAfter(step.retry_after) ? step.retry_after : undefined);
 }
 
 function safeActivityLabel(step: DomainActivityStep): string | null {
@@ -189,10 +154,16 @@ function existingEndpoints(fields: Record<string, string> | undefined): string[]
   }).map((endpoint) => endpoint.title);
 }
 
-export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNetworkPageProps) {
+export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectArticle }: DomainNetworkPageProps) {
   const [status, setStatus] = useState<DomainStatusPayload | null>(null);
   const [statusError, setStatusError] = useState("");
   const [loading, setLoading] = useState(true);
+
+  const [health, setHealth] = useState<DomainHealth | null>(null);
+  const [healthState, setHealthState] = useState<"asking" | "there" | "silent">("asking");
+  const [healthRound, setHealthRound] = useState(0);
+  const [tokenDialog, setTokenDialog] = useState(false);
+  const [tokenReplaced, setTokenReplaced] = useState<"" | "stored" | "trying">("");
 
   const [token, setToken] = useState("");
   const [tokenError, setTokenError] = useState("");
@@ -259,6 +230,8 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
   const headingRef = useRef<HTMLHeadingElement | null>(null);
   const confirmButtonRef = useRef<HTMLButtonElement | null>(null);
   const applyButtonRef = useRef<HTMLButtonElement | null>(null);
+  const tokenOpenerRef = useRef<HTMLElement | null>(null);
+  const tokenButtonRef = useRef<HTMLButtonElement | null>(null);
 
   function clearTokenField() {
     setToken("");
@@ -312,6 +285,38 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
     };
   }, [applyBusy, allowBusy, tlsBusy, confirmBusy, disconnectBusy, status?.activity?.in_progress]);
 
+  // What is true now is asked apart, because it takes some seconds, and again when something here has ended.
+  const askHealth = status?.configured === true && status.activity?.in_progress !== true && !disconnectBusy;
+  useEffect(() => {
+    if (!askHealth) {
+      return;
+    }
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => {
+      controller.abort();
+      setHealthState("silent");
+    }, healthTimeout);
+    setHealthState("asking");
+    fetchDomainHealth({ signal: controller.signal })
+      .then((result) => {
+        const answer = result.status === 200 ? parseDomainHealth(result.body) : null;
+        if (!controller.signal.aborted) {
+          setHealth(answer);
+          setHealthState(answer ? "there" : "silent");
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setHealthState("silent");
+        }
+      })
+      .finally(() => window.clearTimeout(timeout));
+    return () => {
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [askHealth, healthRound]);
+
   async function loadStatus(controller: AbortController, opts?: { quiet?: boolean }) {
     if (!opts?.quiet) {
       setLoading(true);
@@ -360,6 +365,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
     const controller = new AbortController();
     abortRef.current = controller;
     void loadStatus(controller);
+    setHealthRound((round) => round + 1);
   }
 
   function handleZoneChange(value: string) {
@@ -385,7 +391,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
     event.preventDefault();
     const trimmed = token.trim();
     if (trimmed === "" || trimmed.length > maxTokenLength || /\s/.test(trimmed) || tokenBusy) {
-      setTokenError("Enter a single Cloudflare API token (no spaces, max 512 characters).");
+      setTokenError("That is not a token. Copy the whole line that Cloudflare shows after the token is made.");
       return;
     }
     setTokenBusy(true);
@@ -402,10 +408,10 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
         setTokenError(sessionExpired);
         return;
       }
-      setTokenError(errorMessage(result.body, "Cloudflare token could not be stored."));
+      setTokenError(errorMessage(result.body, "The token was not stored. Try again in a few minutes."));
     } catch {
       clearTokenField();
-      setTokenError("Cloudflare token could not be stored.");
+      setTokenError("Redgres did not answer, so it is not known whether the token was stored. Enter it again.");
     } finally {
       setTokenBusy(false);
     }
@@ -429,7 +435,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
       origin === "" ||
       applyBusy
     ) {
-      setApplyError("Enter zone, all endpoint hostnames, and origin IP.");
+      setApplyError("Fill in the zone, every address and the origin IP.");
       return;
     }
     setApplyBusy(true);
@@ -479,9 +485,9 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
         setReplaceTitles(existing);
         return;
       }
-      setApplyError(errorMessage(result.body, "Domain apply failed."));
+      setApplyError(errorMessage(result.body, "The domain was not connected. Try again in a few minutes."));
     } catch {
-      setApplyError("Domain apply failed.");
+      setApplyError("Redgres did not answer, so it is not known how far it came. Choose Refresh, then go on from there.");
     } finally {
       if (replaceExisting) {
         setReplaceTitles([]);
@@ -515,6 +521,8 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
         // The button leaves with the domain, so focus goes to the page.
         disconnectReturnRef.current = headingRef.current;
         setTokenCopyLeft(result.body.root_copy_removed === false);
+        setTokenReplaced("");
+        setHealth(null);
         setDisconnectOpen(false);
         setDisconnectConfirm("");
         setApplyResult(null);
@@ -538,10 +546,10 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
         setDisconnectError(sessionExpired);
         return;
       }
-      setDisconnectError(errorMessage(result.body, "Disconnect failed."));
+      setDisconnectError(errorMessage(result.body, "The domain is not disconnected yet. Choose Disconnect again."));
       refresh();
     } catch {
-      setDisconnectError("Disconnect failed.");
+      setDisconnectError("Redgres did not answer, so it is not known how far it came. Choose Disconnect again.");
       refresh();
     } finally {
       setDisconnectBusy(false);
@@ -552,11 +560,11 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
     event.preventDefault();
     const emails = allowEmails.map((e) => e.trim()).filter((e) => e !== "");
     if (emails.length === 0 || allowBusy) {
-      setAllowError("Enter at least one email allowed by Cloudflare Access.");
+      setAllowError("Enter at least one email address.");
       return;
     }
     if (emails.length > 8) {
-      setAllowError("At most 8 emails are allowed.");
+      setAllowError("Eight addresses are the most.");
       return;
     }
     setAllowBusy(true);
@@ -572,10 +580,10 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
         setAllowError(sessionExpired);
         return;
       }
-      setAllowError(errorMessage(result.body, "Access allow policy could not be created."));
+      setAllowError(errorMessage(result.body, "Nobody was allowed yet. Try again in a few minutes."));
     } catch {
       setAllowEmails([""]);
-      setAllowError("Access allow policy could not be created.");
+      setAllowError("Redgres did not answer, so it is not known who may sign in now. Choose Refresh.");
     } finally {
       setAllowBusy(false);
     }
@@ -586,7 +594,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
     const clientID = oauthClientID.trim();
     const clientSecret = oauthClientSecret.trim();
     if (clientID === "" || clientSecret === "" || oauthBusy) {
-      setOauthError("Enter OAuth client ID and secret.");
+      setOauthError("Enter the client ID and the client secret.");
       return;
     }
     setOauthBusy(true);
@@ -595,7 +603,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
       const storeResult = await setDomainOAuthClient(clientID, clientSecret, csrf);
       setOauthClientSecret("");
       if (storeResult.status !== 200) {
-        setOauthError(errorMessage(storeResult.body, "OAuth client could not be stored."));
+        setOauthError(errorMessage(storeResult.body, "The OAuth client was not stored. Try again in a few minutes."));
         return;
       }
       const startResult = await startDomainOAuth(csrf);
@@ -603,10 +611,10 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
         window.location.assign(startResult.body.authorize_url);
         return;
       }
-      setOauthError(errorMessage(startResult.body, "OAuth connect could not start."));
+      setOauthError(errorMessage(startResult.body, "The sign-in at Cloudflare could not begin. Try again in a few minutes."));
     } catch {
       setOauthClientSecret("");
-      setOauthError("OAuth connect could not start.");
+      setOauthError("Redgres did not answer. Enter the secret again and try once more.");
     } finally {
       setOauthBusy(false);
     }
@@ -625,10 +633,10 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
         refresh();
         return;
       }
-      setTlsError(errorMessage(result.body, "TLS issuance failed."));
+      setTlsError(errorMessage(result.body, "The certificate could not be asked for. Try again in a few minutes."));
       refresh();
     } catch {
-      setTlsError("TLS issuance failed.");
+      setTlsError("Redgres did not answer, so it is not known whether it asks for the certificate. Choose Refresh.");
       refresh();
     } finally {
       setTlsBusy(false);
@@ -647,9 +655,9 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
         setManualVerifyResults(result.body.results);
         return;
       }
-      setManualVerifyError(errorMessage(result.body, "Manual DNS verification failed."));
+      setManualVerifyError(errorMessage(result.body, "The records could not be looked up. Try again in a few minutes."));
     } catch {
-      setManualVerifyError("Manual DNS verification failed.");
+      setManualVerifyError("Redgres did not answer. Try again in a few minutes.");
     } finally {
       setManualVerifyBusy(false);
     }
@@ -667,9 +675,9 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
         refresh();
         return;
       }
-      setManualAccessError(errorMessage(result.body, "Could not confirm manual Access."));
+      setManualAccessError(errorMessage(result.body, "That was not saved. Try again in a few minutes."));
     } catch {
-      setManualAccessError("Could not confirm manual Access.");
+      setManualAccessError("Redgres did not answer, so it is not known whether that was saved. Choose Refresh.");
     } finally {
       setManualAccessBusy(false);
     }
@@ -703,9 +711,9 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
         setConfirmError(sessionExpired);
         return;
       }
-      setConfirmError(errorMessage(result.body, "The setup address could not be closed."));
+      setConfirmError(errorMessage(result.body, "The setup address is still open. Try again in a few minutes."));
     } catch {
-      setConfirmError("Redgres did not answer, so it is not known whether the setup address has closed.");
+      setConfirmError("Redgres did not answer, so it is not known whether the setup address has closed. Open the console at its own address.");
     } finally {
       setConfirmBusy(false);
     }
@@ -739,13 +747,13 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
   const tlsRS = status?.tls?.rs ?? status?.tls?.redis ?? "not_issued";
   const tlsDBReady = tlsDb === "issued" || tlsDb === "certificate_prepared";
   const tlsRSReady = tlsRS === "issued" || tlsRS === "certificate_prepared";
-  const tlsRateLimitStep = status?.activity?.steps?.find(
-    (step) => step.state === "failed" && step.failure_code === "rate_limited" && safeRetryAfter(step.retry_after),
-  );
-  const tlsRetryAfter = safeRetryAfter(tlsRateLimitStep?.retry_after);
-  const tlsRetryAt = tlsRateLimitStep?.retry_after ? new Date(tlsRateLimitStep.retry_after).getTime() : 0;
-  const tlsCooldownActive =
-    tlsRateLimitStep?.retry_after !== undefined && tlsRetryAt > cooldownNow;
+  const problem = health?.certificate?.problem;
+  const tlsRetryAfter =
+    status?.activity?.steps?.find(
+      (step) => step.state === "failed" && step.failure_code === "rate_limited" && safeRetryAfter(step.retry_after),
+    )?.retry_after ?? (problem?.what === "renewal" && problem.code === "rate_limited" ? problem.retry_after : undefined);
+  const tlsRetryAt = tlsRetryAfter && safeRetryAfter(tlsRetryAfter) ? Date.parse(tlsRetryAfter) : 0;
+  const tlsCooldownActive = tlsRetryAt > cooldownNow;
 
   useEffect(() => {
     if (!tlsCooldownActive) {
@@ -773,17 +781,98 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
   const oauthConfirmed = oauthResult === "connected" && credential === "oauth";
   const oauthUnconfirmed = oauthResult === "failed" || (oauthResult === "connected" && status !== null && !oauthConfirmed);
 
-  // A finished setup needs no log; a running or failed operation always does.
+  // A finished setup needs no log. A running or failed operation always does, unless the status says it below.
   const activitySteps = Array.isArray(status?.activity?.steps) ? status.activity.steps : [];
-  const showActivity = !setupDone || operationRunning || activitySteps.some((step) => step.state === "failed");
+  const activityFailed = activitySteps.some((step) => step.state === "failed");
+  const toldBelow = problem !== undefined && ["tls", "token"].includes(status?.activity?.operation ?? "");
+  const showActivity = !setupDone || operationRunning || (activityFailed && !toldBelow);
+
+  const troubles = troublesOf(health, {
+    console: status?.hostname ?? "",
+    db: status?.hostnames?.db ?? "",
+    zone: status?.zone ?? "",
+    manual: status?.dns_provider === "manual",
+    leaving: disconnectPending,
+  });
+  const dbCertificate = certificateLine(health);
+  const doorOpen = health?.door?.state === "open";
+  const doorUnasked = health !== null && health.door?.state !== "closed" && !doorOpen;
+  const tokenState = health?.token?.state;
+  const tokenBad = tokenState !== undefined && tokenState !== "works" && tokenState !== "unknown";
+
+  function openTokenDialog(opener: HTMLElement) {
+    tokenOpenerRef.current = opener;
+    setTokenReplaced("");
+    setTokenDialog(true);
+  }
+
+  const renewLabel = tlsCooldownActive ? `Try again after ${moment(tlsRetryAfter) ?? ""}` : null;
+
+  function actionOf(trouble: Trouble): ReactNode {
+    if (trouble.id === "token") {
+      return (
+        <button type="button" className="text-button" onClick={(event) => openTokenDialog(event.currentTarget)}>
+          Replace the token
+        </button>
+      );
+    }
+    if (trouble.id === "certificate") {
+      return (
+        <button
+          type="button"
+          className="text-button"
+          disabled={tlsCooldownActive}
+          aria-disabled={tlsBusy || operationRunning || undefined}
+          onClick={() => void handleTLSIssue()}
+        >
+          {renewLabel ?? "Get it again"}
+        </button>
+      );
+    }
+    return status?.dns_provider === "manual" ? null : (
+      <a className="text-button" href={accessAppsLink} target="_blank" rel="noreferrer">
+        Open Access at Cloudflare
+        <Icon name="external" size={14} />
+      </a>
+    );
+  }
+
+  const tokenNote =
+    tokenReplaced === ""
+      ? null
+      : tokenReplaced === "stored" || certificatesPending || activityFailed
+        ? "Cloudflare accepts the new token, and it is stored on the server."
+        : operationRunning || status?.activity?.operation !== "token"
+          ? "Cloudflare accepts the new token, and it is stored on the server. Redgres now tries a renewal with it, which can take some minutes."
+          : "The new token works. A trial renewal of the certificate went well.";
 
   const overview = status && !statusError && configured ? (
       <section className="domain-status" aria-labelledby="domain-status-heading">
         <h2 id="domain-status-heading">Status</h2>
+        <p className="muted-copy domain-checked">
+          {healthState === "asking" ? (
+            <>
+              <Icon name="spinner" size={14} className="spinner" />
+              Checking the certificate, the address and Cloudflare
+            </>
+          ) : healthState === "there" && health ? (
+            <span>
+              Checked <WhenStamp value={health.checked_at} brief />
+            </span>
+          ) : (
+            "What is true now could not be checked. Choose Refresh to look once more."
+          )}
+        </p>
         {disconnectPending ? (
           <p className="form-error" role="status">
-            Disconnect cleanup is pending on the server. Choose Disconnect again to finish it; other domain changes
-            are paused.
+            The domain is not disconnected yet. Choose Disconnect domain again to finish it. Until then nothing else can
+            be changed here.
+          </p>
+        ) : null}
+        <DomainTroubles troubles={troubles} actionOf={actionOf} />
+        {tlsError && setupDone ? (
+          <p className="form-error" role="alert">
+            {tlsError}
           </p>
         ) : null}
         <ul className="address-list" aria-label="Configured endpoints">
@@ -793,6 +882,8 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
                 ? (status.hostname ?? status.hostnames?.console ?? "")
                 : (status.hostnames?.[endpoint.key] ?? "");
             const tlsStatus = endpoint.key === "db" ? tlsDb : endpoint.key === "rs" ? tlsRS : undefined;
+            const shown = endpoint.key === "db" ? dbCertificate : null;
+            const bad = shown ? shown.mark === "bad" : tlsStatus === "failed";
             return (
               <li key={endpoint.key} className="service-row address-row">
                 <ServiceLead mark={endpoint.service ?? "redgres"}>
@@ -802,8 +893,12 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
                 <div className="address-value">
                   <p className="bidi-isolate identifier">{host ? displayText(host) : "—"}</p>
                   {tlsStatus ? (
-                    <p className={tlsStatus === "failed" ? "address-tls address-tls-failed" : "address-tls"}>
-                      TLS: {tlsStatusLabel(endpoint, tlsStatus)}
+                    <p
+                      className={
+                        bad ? "address-tls address-tls-failed" : shown?.mark ? "address-tls address-tls-warn" : "address-tls"
+                      }
+                    >
+                      {shown?.text ?? tlsStatusLabel(endpoint, tlsStatus)}
                     </p>
                   ) : null}
                 </div>
@@ -826,11 +921,24 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
           ) : null}
           <div>
             <dt>Cloudflare access</dt>
-            <dd>{credential === "oauth" ? "Cloudflare OAuth" : credential === "api_token" ? "API token" : "None"}</dd>
+            <dd className={tokenBad ? "address-tls-warn" : undefined}>
+              {credential === "oauth" ? "Cloudflare OAuth" : credential === "api_token" ? "API token" : "None"}
+              {credential === "none" || tokenState === undefined
+                ? null
+                : tokenBad
+                  ? ", not accepted"
+                  : tokenState === "works"
+                    ? ", accepted"
+                    : ", not checked"}
+            </dd>
           </div>
           <div>
             <dt>Who may sign in</dt>
-            <dd>{accessAllow ? "Only allowed emails" : "Nobody yet"}</dd>
+            <dd className={doorOpen ? "address-tls-failed" : undefined}>
+              {doorOpen
+                ? "Everybody can reach the sign-in page"
+                : `${accessAllow ? "Only allowed emails" : "Nobody yet"}${doorUnasked ? ", not checked" : ""}`}
+            </dd>
           </div>
           <div>
             <dt>Setup address</dt>
@@ -843,6 +951,34 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
             </div>
           ) : null}
         </dl>
+        {status.dns_provider === "manual" ? null : (
+          <div className="domain-token">
+            <SettingRow
+              id="domain-token"
+              name="Cloudflare token"
+              about={
+                credential === "oauth"
+                  ? "Redgres uses OAuth at Cloudflare, and renews the certificate with the token you stored first. A new token replaces both."
+                  : "Redgres keeps your addresses going and renews the certificate with it. Replace it when it runs out, or when somebody else may have seen it."
+              }
+              wide
+            >
+              <button
+                ref={tokenButtonRef}
+                type="button"
+                className="text-button"
+                aria-disabled={operationRunning || undefined}
+                onClick={(event) => {
+                  if (!operationRunning) {
+                    openTokenDialog(event.currentTarget);
+                  }
+                }}
+              >
+                Replace the token
+              </button>
+            </SettingRow>
+          </div>
+        )}
       </section>
     ) : null;
 
@@ -925,20 +1061,20 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
                   </p>
                 ) : (
                   <>
-                    <div className="token-help">
-                      <p>
-                        <a href={CLOUDFLARE_DASHBOARD_LINKS.createToken} target="_blank" rel="noreferrer">
-                          Create a custom token in Cloudflare
-                          <Icon name="external" size={14} />
-                        </a>{" "}
-                        for your zone with these permissions:
-                      </p>
-                      <ul>
-                        {CLOUDFLARE_TOKEN_PERMISSIONS.map((item) => (
-                          <li key={item}>{item}</li>
-                        ))}
-                      </ul>
-                    </div>
+                    <p className="muted-copy">
+                      Two things come first at Cloudflare, both without charge: your domain uses its name servers, and your
+                      account has a Zero Trust team name.
+                      {onSelectArticle ? (
+                        <>
+                          {" "}
+                          <button type="button" className="doc-link" onClick={() => onSelectArticle("connect-domain")}>
+                            Connect a domain
+                          </button>{" "}
+                          shows how.
+                        </>
+                      ) : null}
+                    </p>
+                    <TokenHelp />
                     <form className="inline-form" onSubmit={handleTokenSubmit} autoComplete="off">
                       <div className="field-stack">
                         <label htmlFor="domain-cloudflare-token">API token</label>
@@ -971,7 +1107,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
                     {tokenSaved ? (
                       <p className="success-note" role="status">
                         <Icon name="ok" />
-                        Token stored on the server. It is not shown again.
+                        Cloudflare accepts the token. It is stored on the server and not shown again.
                       </p>
                     ) : null}
                   </>
@@ -1277,7 +1413,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
                     aria-disabled={tlsBusy || operationRunning || undefined}
                     onClick={() => void handleTLSIssue()}
                   >
-                    {tlsCooldownActive && tlsRetryAfter ? `Retry after ${tlsRetryAfter}` : "Issue TLS certificates"}
+                    {renewLabel ?? "Issue TLS certificates"}
                   </button>
                 </div>
               </>
@@ -1396,6 +1532,12 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
         </p>
       ) : null}
       {statusError && !closedHere ? <LoadProblem text={statusError} onRetry={refresh} /> : null}
+      {tokenNote && configured && !closedHere ? (
+        <p className="success-note" role="status">
+          <Icon name="ok" />
+          {tokenNote}
+        </p>
+      ) : null}
       {applyResult && !closedHere ? (
         <p className="success-note" role="status">
           <Icon name="ok" />
@@ -1471,6 +1613,22 @@ export default function DomainNetworkPage({ csrf, oauthResult = null }: DomainNe
             setReplaceTyped("");
           }}
           onConfirm={() => void submitApply(true)}
+        />
+      ) : null}
+
+      {tokenDialog && configured ? (
+        <TokenDialog
+          csrf={csrf}
+          zone={status?.zone ?? ""}
+          returnFocusRef={tokenOpenerRef}
+          onReplaced={(trying) => {
+            // The message that asked for a new token leaves with its button.
+            tokenOpenerRef.current = tokenButtonRef.current;
+            setTokenReplaced(trying ? "trying" : "stored");
+            setTokenDialog(false);
+            refresh();
+          }}
+          onCancel={() => setTokenDialog(false)}
         />
       ) : null}
 
