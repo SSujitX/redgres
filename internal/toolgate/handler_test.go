@@ -6,6 +6,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -151,6 +153,78 @@ func TestGateInjectsRemoteUserAfterCookie(t *testing.T) {
 	}
 	if gotUser != "admin@redgres.com" || gotSpoof != "admin@redgres.com" {
 		t.Fatalf("remote user = %q spoof=%q", gotUser, gotSpoof)
+	}
+}
+
+func TestGateProvesItselfToPgAdmin(t *testing.T) {
+	t.Parallel()
+	var got http.Header
+	calls := 0
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Clone()
+		calls++
+		_, _ = io.WriteString(w, "ok")
+	}))
+	t.Cleanup(upstream.Close)
+	secret := filepath.Join(t.TempDir(), "pgadmin.gate")
+	write := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(secret, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ask := func(gate *Gate) *httptest.ResponseRecorder {
+		t.Helper()
+		raw, err := gate.Store.Issue(gate.Tool, "console")
+		if err != nil {
+			t.Fatal(err)
+		}
+		launch := httptest.NewRecorder()
+		gate.ServeHTTP(launch, httptest.NewRequest(http.MethodGet, LaunchPath+"?ticket="+raw, nil))
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set("X-Pgadmin-Webserver-Secret", "guessed")
+		for _, c := range launch.Result().Cookies() {
+			req.AddCookie(c)
+		}
+		rec := httptest.NewRecorder()
+		gate.ServeHTTP(rec, req)
+		return rec
+	}
+	gate, err := NewGate(ToolPgAdmin, upstream.URL, NewMemory(signedIn), false, "https://console.example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate.RemoteUser = "admin@redgres.com"
+	gate.SecretFile = secret
+
+	write("first-canary\n")
+	if rec := ask(gate); rec.Code != http.StatusOK || got.Get("X-Pgadmin-Webserver-Secret") != "first-canary" || got.Get("X-Forwarded-User") != "admin@redgres.com" {
+		t.Fatalf("status = %d, headers named %d, right secret %t", rec.Code, len(got), got.Get("X-Pgadmin-Webserver-Secret") == "first-canary")
+	}
+	// --repair made a new one while the console runs.
+	write("second-canary\n")
+	if rec := ask(gate); rec.Code != http.StatusOK || got.Get("X-Pgadmin-Webserver-Secret") != "second-canary" {
+		t.Fatalf("after a new secret = %d", rec.Code)
+	}
+	before := calls
+	for _, text := range []string{"", " \n", strings.Repeat("x", maxSecretBytes+1)} {
+		write(text)
+		if rec := ask(gate); rec.Code != http.StatusServiceUnavailable || calls != before || rec.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("with a secret of %d bytes = %d, asked pgAdmin %t", len(text), rec.Code, calls != before)
+		}
+	}
+	gate.SecretFile = filepath.Join(filepath.Dir(secret), "missing")
+	if rec := ask(gate); rec.Code != http.StatusServiceUnavailable || calls != before || strings.Contains(rec.Body.String(), "missing") {
+		t.Fatalf("without the file = %d", rec.Code)
+	}
+
+	// Redis Insight has no secret, and never gets one that a browser sends.
+	other, err := NewGate(ToolRedisInsight, upstream.URL, NewMemory(signedIn), false, "https://console.example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec := ask(other); rec.Code != http.StatusOK || got.Get("X-Pgadmin-Webserver-Secret") != "" {
+		t.Fatalf("the other tool = %d", rec.Code)
 	}
 }
 

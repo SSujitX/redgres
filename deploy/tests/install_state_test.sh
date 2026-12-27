@@ -954,6 +954,16 @@ t 'what root and Docker read for pgAdmin never comes from the web process' '
   [[ "$(cat "${dir}/pgadmin-compose.env")" == "PGADMIN_DEFAULT_EMAIL=admin@redgres.com"$'"'\n'"'"PGADMIN_DEFAULT_PASSWORD=${pass}" ]]
   [[ "$(cat "${copies}/pgadmin.pass") $(cat "${copies}/pgadmin.master")" == "${pass} ${master}" && ! -e "${W}/victim" ]]
   ! redgres_expert_tools_compose_yaml | grep /var/lib/redgres/secrets'
+t 'the secret between the console and pgAdmin is in two files and nowhere else' '
+  redgres_write_pgadmin_files >"${W}/out"
+  secret="$(cat "${W}/etc/pgadmin/pgadmin.gate")"; [[ "${#secret}" -eq 32 ]]
+  [[ "$(cat "${W}/var/secrets/pgadmin.gate")" == "${secret}" ]]
+  [[ "$(stat -c %a "${W}/etc/pgadmin/pgadmin.gate") $(stat -c %a "${W}/var/secrets/pgadmin.gate")" == "400 600" ]]
+  [[ "${EUID}" -ne 0 || "$(stat -c %u "${W}/etc/pgadmin/pgadmin.gate")" == 5050 ]]; belongs redgres:redgres "${W}/var/secrets/pgadmin.gate"
+  [[ "$(grep -rlF "${secret}" "${W}" | sort | tr "\n" " ")" == "${W}/etc/pgadmin/pgadmin.gate ${W}/var/secrets/pgadmin.gate " ]]
+  ! redgres_expert_tools_compose_yaml | grep -F "${secret}"
+  echo changed >"${W}/var/secrets/pgadmin.gate"; redgres_write_pgadmin_files >"${W}/out"
+  [[ "$(cat "${W}/etc/pgadmin/pgadmin.gate") $(cat "${W}/var/secrets/pgadmin.gate")" == "${secret} ${secret}" ]]'
 t 'an older server keeps its pgAdmin passwords, unless they are not from the installer' '
   mkdir "${W}/var/secrets"; old=AAAABBBBCCCCDDDDEEEEFFFFGGGG+/12
   echo "${old}" >"${W}/var/secrets/pgadmin.master"; printf "%s\n" "\${HOME}\$(id)" >"${W}/var/secrets/pgadmin.pass"

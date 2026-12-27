@@ -903,9 +903,11 @@ redgres_write_pgadmin_files() {
   redgres_ensure_secrets_dir || return 1
   redgres_write_pgadmin_secret pgadmin.pass || return 1
   redgres_write_pgadmin_secret pgadmin.master || return 1
-  # The account of the container reads this one.
-  [[ "${EUID}" -ne 0 ]] || /usr/bin/chown 5050 "${dir}/pgadmin.master" || return 1
-  /usr/bin/chmod 400 "${dir}/pgadmin.master" || return 1
+  # The console shows it to pgAdmin with every request (ADR-033).
+  redgres_write_pgadmin_secret pgadmin.gate || return 1
+  # The account of the container reads these two.
+  [[ "${EUID}" -ne 0 ]] || /usr/bin/chown 5050 "${dir}/pgadmin.master" "${dir}/pgadmin.gate" || return 1
+  /usr/bin/chmod 400 "${dir}/pgadmin.master" "${dir}/pgadmin.gate" || return 1
   redgres_write_file "${dir}/pgadmin-master-hook" 755 root <<'EOF' || return 1
 #!/bin/sh
 set -eu
@@ -924,7 +926,10 @@ EOF
 }
 
 # PostgreSQL and PgBouncer listen on the loopback address of this server only, so pgAdmin
-# has to stand in the network of the server to reach them. It listens there on loopback too.
+# has to stand in the network of the server to reach them. It listens there on loopback too,
+# where every program of the server reaches it. So the name of the owner in a header signs in
+# only together with a secret that the console alone can read. pgAdmin reads it from the file
+# itself: in the settings of the container it would be shown by "docker inspect".
 redgres_expert_tools_compose_yaml() {
   local pg_image ri_image
   pg_image="$(redgres_pgadmin_image_pin)"
@@ -942,6 +947,9 @@ $(redgres_compose_log_limit)
       PGADMIN_CONFIG_AUTHENTICATION_SOURCES: "['webserver']"
       PGADMIN_CONFIG_WEBSERVER_AUTO_CREATE_USER: "True"
       PGADMIN_CONFIG_WEBSERVER_REMOTE_USER: "'X-Forwarded-User'"
+      PGADMIN_CONFIG_WEBSERVER_REMOTE_USER_FROM_HEADER: "True"
+      PGADMIN_CONFIG_WEBSERVER_TRUSTED_PROXIES: "['127.0.0.1']"
+      PGADMIN_CONFIG_WEBSERVER_SHARED_SECRET: "open('/run/redgres/pgadmin.gate').read().strip()"
       PGADMIN_CONFIG_MASTER_PASSWORD_HOOK: "'/pgadmin4/redgres-master-hook'"
       PGADMIN_LISTEN_ADDRESS: "127.0.0.1"
       PGADMIN_LISTEN_PORT: "5052"
@@ -950,6 +958,7 @@ $(redgres_compose_log_limit)
     volumes:
       - /var/lib/redgres/pgadmin:/var/lib/pgadmin
       - /etc/redgres/pgadmin/pgadmin.master:/run/redgres/pgadmin.master:ro
+      - /etc/redgres/pgadmin/pgadmin.gate:/run/redgres/pgadmin.gate:ro
       - /etc/redgres/pgadmin/pgadmin-master-hook:/pgadmin4/redgres-master-hook:ro
   redisinsight:
     image: ${ri_image}

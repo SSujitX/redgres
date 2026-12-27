@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The part of run.sh that runs on the virtual machine, as root, from /root/vm.
 # usage: inside.sh prepare REPOSITORY COMMIT | install VERSION | host | kernel | selinux |
-#                  update VERSION | rollback VERSION | remove | move VERSION FILE | later DATABASE | trouble
+#                  older | update VERSION | rollback VERSION | remove | move VERSION FILE | later DATABASE | trouble
 # Prints one line "ok ..." or "not ok ..." for each check, and never a password.
 set -uo pipefail
 cd /root/vm || exit 1
@@ -157,7 +157,7 @@ host() {
   is 'databases and console listen on this machine only' '' \
     "$(ss -Hlnt | awk '{ print $4 }' | grep -E ':(5432|6432|6380|8790|5052|5542)$' | grep -v '^127\.0\.0\.1:\|^\[::1\]:')"
   is 'the firewall opens none of them' '' "$(firewall_rules | grep -E '5432|6432|6380|8790')"
-  for secret in /etc/redgres/postgres.pass /etc/redgres/redis.pass; do
+  for secret in /etc/redgres/postgres.pass /etc/redgres/redis.pass /etc/redgres/pgadmin/pgadmin.gate; do
     found="$(journalctl --namespace=+redgres --no-pager -o cat | cat - install.log /var/lib/redgres-install/install.log | grep -cF -- "$(cat "${secret}")")"
     is "${secret##*/} is in no log" 0 "${found}"
   done
@@ -193,6 +193,16 @@ selinux() {
   echo '       what runs in which domain:'
   ps -eo label=,comm= | awk '{ split($1, l, ":"); print l[3], $2 }' |
     grep -E 'redgres|postgres|pgbouncer|dockerd|containerd|redis|cloudflared' | sort | uniq -c | sed 's/^/       /'
+}
+
+# What 1.5.1 left on a server. Both releases of this rehearsal are built from the same commit,
+# so without this the update would have nothing to bring.
+older() {
+  local file=/etc/redgres/expert-tools-compose.yml
+  sed -i -E '/WEBSERVER_(REMOTE_USER_FROM_HEADER|TRUSTED_PROXIES|SHARED_SECRET)|pgadmin\.gate/d' "${file}"
+  sed -i '/^REDGRES_PGADMIN_GATE_SECRET_FILE=/d' /etc/redgres/redgres.env
+  rm -f /etc/redgres/pgadmin/pgadmin.gate /var/lib/redgres/secrets/pgadmin.gate
+  try 'pgAdmin as 1.5.1 started it' docker compose -f "${file}" up -d
 }
 
 update() {
@@ -278,6 +288,6 @@ command="$1"
 shift
 case "${command}" in
   install) install_it "$@" ;;
-  prepare | host | kernel | selinux | update | rollback | remove | move | later | trouble) "${command}" "$@" ;;
+  prepare | host | kernel | selinux | older | update | rollback | remove | move | later | trouble) "${command}" "$@" ;;
   *) exit 2 ;;
 esac

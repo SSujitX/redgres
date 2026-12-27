@@ -174,6 +174,7 @@ rehearse() {
   step 'its data' ./vm/console.py data || true
   step 'the URL of its Redis user' ./vm/console.py redis present || true
   other_computers || true
+  step 'pgAdmin' ./vm/console.py pgadmin || true
   step 'terminal' ./vm/console.py terminal || true
   step 'extensions of PostgreSQL' ./vm/console.py extensions || true
   step 'the data after PostgreSQL restarted for one' ./vm/console.py data || true
@@ -187,7 +188,9 @@ rehearse() {
   step 'updates of the system' ./vm/console.py updates || true
   step 'SELinux' ./vm/inside.sh selinux || true
   restart || return 1
+  step 'what 1.5.1 left on a server' ./vm/inside.sh older || true
   step 'update' ./vm/inside.sh update "${versions[1]}" || true
+  step 'pgAdmin after the update' ./vm/console.py pgadmin || true
   step 'the data after the update' ./vm/console.py data || true
   step 'rollback' ./vm/inside.sh rollback "${versions[0]}" || true
   step 'after the rollback' ./vm/inside.sh host || true

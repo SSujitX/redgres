@@ -3,7 +3,7 @@
 
 usage: console.py account | seed | data | redis present|missing | url direct|pooled | open ADDRESS SOURCE | close | terminal |
                   extensions | extended [restore] | packages | backup | restores | schedule | download FILE | logs |
-                  updates | memory | reboot | rebooted | hide
+                  updates | memory | reboot | rebooted | pgadmin | hide
 
 Prints one line "ok ..." or "not ok ..." for each check. The logs of the workflow are public,
 so an answer of the API is never printed: only its status and the code of its error.
@@ -172,6 +172,65 @@ def access(want, body):
        a.get("open") is want and not a.get("failed"), {k: a.get(k) for k in ("open", "applying", "failed", "closed_because")})
     ok("the firewall backs it", a.get("firewall") == "on", a.get("firewall"))
     reveal()
+
+
+# --- pgAdmin ---
+
+def walk(port, path, head=None, jar=None):
+    """Follows redirects as a browser does, with its cookies: the last status and the last path."""
+    jar, status = {} if jar is None else jar, 0
+    for _ in range(10):
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
+        c.request("GET", path, headers={**(head or {}), "Cookie": "; ".join("%s=%s" % one for one in jar.items())})
+        r = c.getresponse()
+        r.read()
+        for line in r.headers.get_all("Set-Cookie") or []:
+            name, value = line.split(";")[0].split("=", 1)
+            jar[name] = value
+        status = r.status
+        if status not in (301, 302, 303, 307, 308):
+            break
+        path = urllib.parse.urljoin(path, r.getheader("Location"))
+        path = urllib.parse.urlunsplit(("", "") + urllib.parse.urlsplit(path)[2:4] + ("",))
+    return status, path.split("?")[0]
+
+
+def pgadmin():
+    """The owner comes in through the console, and nobody else on this server does."""
+    for _ in range(90):
+        try:
+            if walk(5052, "/misc/ping") == (200, "/misc/ping"):
+                break
+        except OSError:
+            pass
+        time.sleep(2)
+    # The console opens it over its domain only, and this machine has none.
+    unit = "/run/systemd/system/redgres.service.d"
+    os.makedirs(unit, exist_ok=True)
+    with open(unit + "/test.conf", "w") as f:
+        f.write("[Service]\nEnvironment=REDGRES_PGADMIN_URL=https://pgadmin.example.org\n")
+    try:
+        run(["sh", "-c", "systemctl daemon-reload && systemctl restart redgres"])
+        care()
+        status, data, _ = call("POST", "/tools/pgadmin/launch", {})
+        if ok("the console opens pgAdmin", status == 200, why(status, data)):
+            ticket, jar = urllib.parse.urlsplit(data["launch_url"]), {}
+            walk(5050, ticket.path + "?" + ticket.query, None, jar)
+            got = walk(5050, "/browser/", None, jar)
+            ok("the owner is signed in to it", got == (200, "/browser/"), got)
+    finally:
+        os.remove(unit + "/test.conf")
+        os.rmdir(unit)
+        run(["sh", "-c", "systemctl daemon-reload && systemctl restart redgres"])
+        care()
+    user = {"X-Forwarded-User": "admin@redgres.com", "Remote-User": "admin@redgres.com"}
+    secret = {"X-Pgadmin-Webserver-Secret": read("/etc/redgres/pgadmin/pgadmin.gate")}
+    ok("the secret of the console signs in", walk(5052, "/browser/", {**user, **secret})[0] == 200)
+    for name, head in (("the name of the owner alone", user), ("a wrong secret", {**user, "X-Pgadmin-Webserver-Secret": "x" * 32}), ("the secret without a name", secret)):
+        got = walk(5052, "/browser/", head)
+        ok(name + " does not", got != (200, "/browser/"), got)
+    shown = run(["docker", "inspect", "redgres-pgadmin"]) + run(["ps", "-eo", "args"]) + run(["docker", "logs", "redgres-pgadmin"])
+    ok("the secret is in no process list, setting or log of the container", secret["X-Pgadmin-Webserver-Secret"] not in shown)
 
 
 # --- terminal ---
@@ -647,7 +706,7 @@ def rebooted():
 def hide():
     """Takes what is secret out of the lines it reads, before they go into a public log."""
     secrets = []
-    for path in (HERE + "/owner.pass", HERE + "/file.pass", "/etc/redgres/postgres.pass", "/etc/redgres/redis.pass"):
+    for path in (HERE + "/owner.pass", HERE + "/file.pass", "/etc/redgres/postgres.pass", "/etc/redgres/redis.pass", "/etc/redgres/pgadmin/pgadmin.gate"):
         if os.path.exists(path):
             secrets.append(read(path))
     if os.path.exists(SAVED):
@@ -683,4 +742,5 @@ elif command == "extended":
     extended(*rest)
 else:
     {"seed": seed, "data": data, "terminal": terminal, "extensions": extensions, "packages": packages, "backup": backup, "restores": restores,
-     "schedule": schedule, "logs": logs, "updates": updates, "memory": memory, "reboot": reboot, "rebooted": rebooted}[command]()
+     "schedule": schedule, "logs": logs, "updates": updates, "memory": memory, "reboot": reboot, "rebooted": rebooted,
+     "pgadmin": pgadmin}[command]()
