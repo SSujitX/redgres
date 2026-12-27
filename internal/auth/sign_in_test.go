@@ -33,7 +33,7 @@ func TestSignInSaysWhatHappenedSinceTheLastOne(t *testing.T) {
 	}
 	about := map[string]any{"username": "admin"}
 	for _, event := range []struct{ action, outcome string }{
-		{SignInRefused, "failure"}, {SignInRefused, "failure"}, {SignInRefused, "rate_limited"}, {CodeRefused, "failure"}, {"owner.logout", "success"},
+		{SignInRefused, "failure"}, {SignInRefused, "failure"}, {SignInRefused, "rate_limited"}, {CodeRefused, "failure"}, {CodeRefused, audit.NoAnswer}, {"owner.logout", "success"},
 	} {
 		if err := log.Record("admin", event.action, "admin", event.outcome, "x", "198.51.100.1", about); err != nil {
 			t.Fatal(err)
@@ -41,8 +41,16 @@ func TestSignInSaysWhatHappenedSinceTheLastOne(t *testing.T) {
 	}
 	second := signInAt(t, SignedIn{Owner: owner, ClientIP: "198.51.100.9", RequestID: "b", SecondStep: "app"}, now.Add(time.Hour), store)
 	before, err := SignInBefore(db, second.Session)
-	if err != nil || before.ClientIP != "203.0.113.7" || before.Failed != 3 || before.WrongCodes != 1 || before.At == "" {
+	if err != nil || before.ClientIP != "203.0.113.7" || before.Failed != 4 || before.HadPassword != 2 || before.At == "" {
 		t.Fatalf("before %+v %v", before, err)
+	}
+	// A slip of the owner just before the sign-in is refused too, and no reason for a warning.
+	if err := log.Record("admin", CodeRefused, "admin", "failure", "x", "198.51.100.9", about); err != nil {
+		t.Fatal(err)
+	}
+	slip := signInAt(t, SignedIn{Owner: owner, ClientIP: "198.51.100.9", RequestID: "s", SecondStep: "app"}, time.Now().UTC(), store)
+	if before, err := SignInBefore(db, slip.Session); err != nil || before.Failed != 1 || before.HadPassword != 0 {
+		t.Fatalf("after a slip: %+v %v", before, err)
 	}
 	third := signInAt(t, SignedIn{Owner: owner, ClientIP: "198.51.100.9", RequestID: "c"}, now.Add(2*time.Hour), store)
 	if before, err := SignInBefore(db, third.Session); err != nil || before.ClientIP != "198.51.100.9" || before.Failed != 0 {

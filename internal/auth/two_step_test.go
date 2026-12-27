@@ -250,7 +250,7 @@ func TestANewPasswordKeepsTheSecondStep(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := BringOwner(step.DB, RestoredOwner{Username: "admin", PasswordHash: hash, RequestID: "restore-1"}); err != nil {
+	if err := BringOwner(step.DB, RestoredOwner{Username: "admin", PasswordHash: hash, Replaces: "admin", RequestID: "restore-1"}); err != nil {
 		t.Fatal(err)
 	}
 	if status, err := step.Status(); err != nil || status.On || rowsOf(t, step.DB, "recovery_codes") != 0 {

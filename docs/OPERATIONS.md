@@ -364,7 +364,7 @@ On a new server, `redgres setup-link` says that there is an account already. If 
 - **The recovery codes are gone too.** `sudo /opt/redgres/current/redgres two-step off` turns it off. The password stays. The audit log names root.
 - **Every code is refused.** The clock of the server or of the phone is wrong. The sign-in says so when they differ; `timedatectl` shows whether the server sets its clock by itself.
 - **The sign-in says that it cannot read the key.** `/var/lib/redgres/secrets/two-step.key` is gone or from another server. Recovery codes work; turn it off and on again.
-- **Overview says that somebody typed the right password and then a wrong code.** Somebody has the password. Change it at once.
+- **Overview says that somebody typed the right password and did not get past the code.** Unless it was you, somebody has the password. Change it at once.
 
 Update Redgres or go back to an earlier version as usual. Before 1.6.0 there is no second step, so after a rollback to 1.5.1 the password alone signs in, until the next upgrade.
 

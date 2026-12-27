@@ -120,7 +120,7 @@ Here a wrong code is `403` `code_wrong`, a wrong password `403` `reauth_required
 {
   "owner": {"username": "admin"},
   "csrf_token": "<rotated 64 hex>",
-  "sign_in": {"at": "2026-12-27T18:10:02Z", "address": "203.0.113.7", "failed": 3, "wrong_codes": 0},
+  "sign_in": {"at": "2026-12-27T18:10:02Z", "address": "203.0.113.7", "failed": 3, "had_password": 0},
   "capabilities": [
     "platform.read", "platform.network", "platform.settings", "platform.terminal", "platform.logs", "platform.keys", "audit.read",
     "postgres.read", "postgres.provision", "postgres.credentials", "postgres.destructive",
@@ -134,7 +134,7 @@ Here a wrong code is `403` `code_wrong`, a wrong password `403` `reauth_required
 }
 ```
 
-`sign_in` is the sign-in before this one: when, from where, how many were refused since, and how many of those had the right password. It is `null` for the first.
+`sign_in` is the sign-in before this one: when, from where, how many were refused since, and how many of those had the right password but no good code. Wrong codes of the last five minutes from the same address do not count there: the owner mistyped one and got in. It is `null` for the first.
 
 `system` is the family of the system on the server: `"debian"` (Ubuntu and Debian) or `"rhel"` (AlmaLinux). The documentation in the console shows the commands of that system.
 

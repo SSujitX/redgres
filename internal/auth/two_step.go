@@ -93,7 +93,7 @@ CREATE TABLE IF NOT EXISTS session_facts (
     before_at TEXT NOT NULL DEFAULT '',
     before_ip TEXT NOT NULL DEFAULT '',
     failed INTEGER NOT NULL DEFAULT 0,
-    wrong_codes INTEGER NOT NULL DEFAULT 0,
+    had_password INTEGER NOT NULL DEFAULT 0,
     ended_by TEXT NOT NULL DEFAULT '',
     ended_at TEXT NOT NULL DEFAULT '',
     ended_ip TEXT NOT NULL DEFAULT ''

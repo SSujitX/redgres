@@ -18,11 +18,14 @@ const (
 	EndedBySignIn   = "sign_in"
 	EndedByPassword = "password"
 
+	// CodeTime is how long the code may come after the password.
+	CodeTime = 5 * time.Minute
+
 	endedNoteLife = 24 * time.Hour
 	maxEndedNotes = 20
 
 	// SignInRefused and CodeRefused are the audit events of a refused sign-in. The second
-	// one means that somebody knew the password.
+	// one means that somebody had the password. Its outcome is audit.NoAnswer when no code came.
 	SignInRefused = "owner.login"
 	CodeRefused   = "owner.login.code"
 )
@@ -55,12 +58,12 @@ func SignIn(db *sql.DB, in SignedIn, idle, absolute time.Duration, now time.Time
 		return IssuedSession{}, err
 	}
 	issued.Username = in.Owner.Username
-	before, err := lastSignIn(tx)
+	before, err := lastSignIn(tx, in.ClientIP, now)
 	if err != nil {
 		return IssuedSession{}, err
 	}
-	if _, err := tx.Exec(`INSERT INTO session_facts (token_hash, proved_at, before_at, before_ip, failed, wrong_codes) VALUES (?, ?, ?, ?, ?, ?)`,
-		issued.TokenHash, now.UTC().Format(time.RFC3339Nano), before.At, before.ClientIP, before.Failed, before.WrongCodes); err != nil {
+	if _, err := tx.Exec(`INSERT INTO session_facts (token_hash, proved_at, before_at, before_ip, failed, had_password) VALUES (?, ?, ?, ?, ?, ?)`,
+		issued.TokenHash, now.UTC().Format(time.RFC3339Nano), before.At, before.ClientIP, before.Failed, before.HadPassword); err != nil {
 		return IssuedSession{}, err
 	}
 	if err := rememberAddress(tx, cmp.Or(in.Counted, in.ClientIP), now); err != nil {
@@ -80,11 +83,12 @@ func SignIn(db *sql.DB, in SignedIn, idle, absolute time.Duration, now time.Time
 type LastSignIn struct {
 	At, ClientIP string
 	Failed       int // refused sign-ins since then
-	WrongCodes   int // how many of them had the right password
+	HadPassword  int // how many of them had the right password
 }
 
-// lastSignIn reads the audit log before the present sign-in is in it.
-func lastSignIn(tx *sql.Tx) (LastSignIn, error) {
+// lastSignIn reads the audit log before the present sign-in is in it. A wrong code just
+// before it from the same address was a slip of the owner, who got in now.
+func lastSignIn(tx *sql.Tx, clientIP string, now time.Time) (LastSignIn, error) {
 	var last LastSignIn
 	var id int64
 	err := tx.QueryRow(`SELECT id, created_at, client_ip FROM audit_events
@@ -96,8 +100,10 @@ func lastSignIn(tx *sql.Tx) (LastSignIn, error) {
 	if err != nil {
 		return LastSignIn{}, err
 	}
-	err = tx.QueryRow(`SELECT COUNT(*), COUNT(*) FILTER (WHERE action = ?) FROM audit_events WHERE id > ? AND action IN (?, ?) AND outcome = 'failure'`,
-		CodeRefused, id, SignInRefused, CodeRefused).Scan(&last.Failed, &last.WrongCodes)
+	err = tx.QueryRow(`SELECT COUNT(*), COUNT(*) FILTER (WHERE action = ? AND NOT (client_ip = ? AND created_at >= ?))
+		FROM audit_events WHERE id > ? AND action IN (?, ?) AND outcome IN ('failure', ?)`,
+		CodeRefused, clientIP, now.Add(-CodeTime).UTC().Format(time.RFC3339Nano), id, SignInRefused, CodeRefused, audit.NoAnswer).
+		Scan(&last.Failed, &last.HadPassword)
 	return last, err
 }
 
@@ -105,8 +111,8 @@ func lastSignIn(tx *sql.Tx) (LastSignIn, error) {
 // session that a setup link made, it is empty.
 func SignInBefore(db *sql.DB, sess Session) (LastSignIn, error) {
 	var last LastSignIn
-	err := db.QueryRow(`SELECT before_at, before_ip, failed, wrong_codes FROM session_facts WHERE token_hash = ?`, sess.TokenHash).
-		Scan(&last.At, &last.ClientIP, &last.Failed, &last.WrongCodes)
+	err := db.QueryRow(`SELECT before_at, before_ip, failed, had_password FROM session_facts WHERE token_hash = ?`, sess.TokenHash).
+		Scan(&last.At, &last.ClientIP, &last.Failed, &last.HadPassword)
 	if errors.Is(err, sql.ErrNoRows) {
 		return LastSignIn{}, nil
 	}

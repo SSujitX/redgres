@@ -8,10 +8,12 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"net/http"
 	"sync"
 	"time"
 
+	"github.com/SSujitX/redgres/internal/audit"
 	"github.com/SSujitX/redgres/internal/auth"
 )
 
@@ -20,7 +22,7 @@ const (
 	signInCookieName = "redgres_sign_in"
 	signInPath       = "/api/v1/auth/login"
 
-	pendingLife       = 5 * time.Minute
+	pendingLife       = auth.CodeTime
 	pendingWrongCodes = 5
 	maxPending        = 64
 
@@ -56,9 +58,11 @@ type pendingSignIn struct {
 	password [sha256.Size]byte // of the stored hash: a new password ends it
 	until    time.Time
 	wrong    int
+	// Who sent the password, for the audit log when no code follows.
+	from, ip, requestID string
 }
 
-func (p *signIns) begin(owner auth.Owner, now time.Time) (string, error) {
+func (p *signIns) begin(owner auth.Owner, from, ip, requestID string, now time.Time) (string, error) {
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
 		return "", err
@@ -71,9 +75,7 @@ func (p *signIns) begin(owner auth.Owner, now time.Time) (string, error) {
 	}
 	var oldest [sha256.Size]byte
 	for key, one := range p.pending {
-		if !now.Before(one.until) {
-			delete(p.pending, key)
-		} else if first, ok := p.pending[oldest]; !ok || one.until.Before(first.until) {
+		if first, ok := p.pending[oldest]; !ok || one.until.Before(first.until) {
 			oldest = key
 		}
 	}
@@ -81,7 +83,8 @@ func (p *signIns) begin(owner auth.Owner, now time.Time) (string, error) {
 		delete(p.pending, oldest)
 	}
 	p.pending[sha256.Sum256([]byte(token))] = &pendingSignIn{
-		username: owner.Username, password: sha256.Sum256([]byte(owner.PasswordHash)), until: now.Add(pendingLife)}
+		username: owner.Username, password: sha256.Sum256([]byte(owner.PasswordHash)), until: now.Add(pendingLife),
+		from: from, ip: ip, requestID: requestID}
 	return token, nil
 }
 
@@ -111,10 +114,42 @@ func (p *signIns) wrongCode(token string) bool {
 	return true
 }
 
-func (p *signIns) end(token string) {
+// end forgets a sign-in that cannot go on. One whose time is over stays for givenUp: a code
+// that comes a moment too late must not hide that somebody had the password.
+func (p *signIns) end(token string, now time.Time) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	delete(p.pending, sha256.Sum256([]byte(token)))
+	key := sha256.Sum256([]byte(token))
+	if one, ok := p.pending[key]; ok && now.Before(one.until) {
+		delete(p.pending, key)
+	}
+}
+
+// passed forgets every sign-in that somebody began there: one of them is complete.
+func (p *signIns) passed(from string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for key, one := range p.pending {
+		if one.from == from {
+			delete(p.pending, key)
+		}
+	}
+}
+
+// givenUp forgets the sign-ins whose time is over, and returns those that no code followed.
+func (p *signIns) givenUp(now time.Time) (without []pendingSignIn) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for key, one := range p.pending {
+		if now.Before(one.until) {
+			continue
+		}
+		delete(p.pending, key)
+		if one.wrong == 0 {
+			without = append(without, *one)
+		}
+	}
+	return without
 }
 
 // waitTurn lets one attempt through every two seconds. It returns how long the visitor has
@@ -263,13 +298,24 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.writeStorageError(w, r)
 		return
 	}
-	token, err := s.signIns.begin(owner, now)
+	token, err := s.signIns.begin(owner, visitorFrom(r).counted(), ip, requestID(r), now)
 	if err != nil {
 		s.writeError(w, r, http.StatusInternalServerError, CodeInternal, "Internal server error")
 		return
 	}
+	time.AfterFunc(pendingLife+time.Second, func() { s.notePasswordOnly(time.Now().UTC()) })
 	s.setSignInCookie(w, r, token, int(pendingLife.Seconds()))
 	s.writeJSON(w, r, http.StatusOK, map[string]any{"step": "code", "request_id": requestID(r)})
+}
+
+// notePasswordOnly writes down who had the right password and never sent a code. Somebody who
+// has the password and stops at the code would otherwise leave no trace.
+func (s *Server) notePasswordOnly(now time.Time) {
+	for _, one := range s.signIns.givenUp(now) {
+		if err := s.audit.Record(one.username, auth.CodeRefused, one.username, audit.NoAnswer, one.requestID, one.ip, map[string]any{"username": one.username}); err != nil {
+			s.log.Error("sign-in without a code not recorded", slog.String("error", err.Error()))
+		}
+	}
 }
 
 type codeRequest struct {
@@ -316,12 +362,12 @@ func (s *Server) handleLoginCode(w http.ResponseWriter, r *http.Request) {
 		if recovery {
 			with = secondStepRecoveryCode
 		}
-		s.signIns.end(token)
+		s.signIns.passed(pending.from)
 		s.setSignInCookie(w, r, "", -1)
 		s.finishSignIn(w, r, owner, with)
 	case errors.Is(err, auth.ErrTwoStepOff):
 		// Root turned it off since the password was right.
-		s.signIns.end(token)
+		s.signIns.passed(pending.from)
 		s.setSignInCookie(w, r, "", -1)
 		s.finishSignIn(w, r, owner, "")
 	case errors.Is(err, auth.ErrCodeWrong):
@@ -368,7 +414,7 @@ func (s *Server) writeCodeWrong(w http.ResponseWriter, r *http.Request, status i
 }
 
 func (s *Server) signInExpired(w http.ResponseWriter, r *http.Request, token string) {
-	s.signIns.end(token)
+	s.signIns.end(token, time.Now().UTC())
 	s.setSignInCookie(w, r, "", -1)
 	s.writeError(w, r, http.StatusUnauthorized, CodeSignInExpired, signInExpiredMessage)
 }

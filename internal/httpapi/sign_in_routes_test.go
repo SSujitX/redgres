@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/SSujitX/redgres/internal/audit"
 	"github.com/SSujitX/redgres/internal/auth"
 )
 
@@ -197,7 +198,7 @@ func TestSignInWithTheSecondStep(t *testing.T) {
 	}
 	session := f.want(f.send("GET", "/api/v1/session", "", ""), 200, "")
 	before, _ := session.body["sign_in"].(map[string]any)
-	if before["failed"] != 1.0 || before["wrong_codes"] != 1.0 || before["address"] != "127.0.0.1" {
+	if before["failed"] != 1.0 || before["had_password"] != 0.0 || before["address"] != "127.0.0.1" {
 		t.Errorf("the sign-in before: %v", before)
 	}
 
@@ -254,16 +255,60 @@ func TestTheCodeIsAskedOnlyAfterThePassword(t *testing.T) {
 		},
 	} {
 		f.want(f.password(ownerPassword, ""), 200, "")
+		left := len(f.srv.signIns.pending)
+		if name == "a new password" {
+			left-- // the other one stays until it is noted that no code came in time
+		}
 		end()
 		f.want(f.code(f.appCode(0), ""), 401, CodeSignInExpired)
-		if len(f.srv.signIns.pending) != 0 && name == "a new password" {
-			t.Errorf("%s: %d still pending", name, len(f.srv.signIns.pending))
+		if got := len(f.srv.signIns.pending); got != left {
+			t.Errorf("%s: %d still pending, want %d", name, got, left)
 		}
 		if hash, err := ownerHash(); err != nil {
 			t.Fatal(err)
 		} else if _, err := auth.StoreOwner(f.srv.db, "", hash, true); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// Somebody who has the password and stops at the code leaves a trace, and the owner sees it.
+func TestThePasswordWithoutACodeIsNoted(t *testing.T) {
+	f := newSignInFixture(t)
+	f.turnOn()
+	stranger := &signInFixture{T: t, srv: f.srv, h: f.h, cookies: map[string]string{}}
+	stranger.want(stranger.password(ownerPassword, "198.51.100.7"), 200, "")
+	stranger.want(stranger.password(ownerPassword, "198.51.100.8"), 200, "")
+	stranger.want(stranger.code(f.wrongCode(), "198.51.100.8"), 401, CodeCodeWrong)
+	f.srv.notePasswordOnly(time.Now())
+	if got := f.audited(auth.CodeRefused, audit.NoAnswer); got != 0 {
+		t.Fatalf("%d noted while the code can still come", got)
+	}
+	// The owner begins twice and gets in. Neither is one that gave up.
+	f.cookies = map[string]string{}
+	f.password(ownerPassword, "203.0.113.9")
+	f.password(ownerPassword, "203.0.113.9")
+	f.want(f.code(f.appCode(1), "203.0.113.9"), 200, "")
+
+	f.srv.notePasswordOnly(time.Now().Add(pendingLife))
+	var address string
+	if err := f.srv.db.QueryRow(`SELECT client_ip FROM audit_events WHERE action = ? AND outcome = ?`, auth.CodeRefused, audit.NoAnswer).Scan(&address); err != nil || address != "198.51.100.7" {
+		t.Fatalf("noted %q, %v", address, err)
+	}
+	if got := f.audited(auth.CodeRefused, audit.NoAnswer); got != 1 {
+		t.Fatalf("noted %d times", got)
+	}
+	f.srv.notePasswordOnly(time.Now().Add(2 * pendingLife))
+	if got := f.audited(auth.CodeRefused, audit.NoAnswer); got != 1 {
+		t.Fatalf("noted again: %d", got)
+	}
+
+	f.exec(`UPDATE two_step SET last_step = 0`)
+	f.password(ownerPassword, "203.0.113.9")
+	f.want(f.code(f.appCode(0), "203.0.113.9"), 200, "")
+	before, _ := f.want(f.send("GET", "/api/v1/session", "", ""), 200, "").body["sign_in"].(map[string]any)
+	if before["had_password"] != 1.0 || before["address"] != "203.0.113.9" {
+		t.Fatalf("the owner sees %v", before)
 	}
 }
 
@@ -543,13 +588,13 @@ func TestATurnEndsWithItsRequest(t *testing.T) {
 func TestPendingSignInsStayFew(t *testing.T) {
 	var p signIns
 	now := time.Now()
-	first, err := p.begin(auth.Owner{Username: "admin"}, now)
+	first, err := p.begin(auth.Owner{Username: "admin"}, "a", "a", "1", now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	last := ""
 	for i := range maxPending {
-		if last, err = p.begin(auth.Owner{Username: "admin"}, now.Add(time.Duration(i+1)*time.Second)); err != nil {
+		if last, err = p.begin(auth.Owner{Username: "admin"}, "a", "a", "1", now.Add(time.Duration(i+1)*time.Second)); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -163,7 +163,7 @@ func signInBefore(last auth.LastSignIn) any {
 	if last.At == "" {
 		return nil
 	}
-	return map[string]any{"at": last.At, "address": last.ClientIP, "failed": last.Failed, "wrong_codes": last.WrongCodes}
+	return map[string]any{"at": last.At, "address": last.ClientIP, "failed": last.Failed, "had_password": last.HadPassword}
 }
 
 func (s *Server) handleOwnerChangePassword(w http.ResponseWriter, r *http.Request) {
