@@ -26,7 +26,7 @@ import (
 // application user.
 func runBackup(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: redgres backup run | redgres backup due | redgres backup status")
+		return errors.New("usage: redgres backup run | redgres backup due | redgres backup status | redgres backup export FILE | redgres backup copies | redgres backup fetch [NAME]")
 	}
 	if args[0] == "sandbox" {
 		return backupops.RunSandbox(args[1:])
@@ -36,6 +36,9 @@ func runBackup(args []string) error {
 	}
 	if args[0] == "restore-job" {
 		return runRestoreJob(args[1:])
+	}
+	if args[0] == "export" || args[0] == "copies" || args[0] == "fetch" {
+		return runCopies(args)
 	}
 	if args[0] != "run" && args[0] != "due" && args[0] != "status" {
 		return captureSQLite(args)

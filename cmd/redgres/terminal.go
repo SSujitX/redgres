@@ -9,7 +9,6 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strings"
@@ -213,17 +212,7 @@ func (c terminalCommand) off(ctx context.Context) error {
 
 const terminalService = "redgres-terminal.service"
 
-func stopTerminalService(ctx context.Context) (bool, error) {
-	var exit *exec.ExitError
-	err := exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", terminalService).Run()
-	if errors.As(err, &exit) || errors.Is(err, exec.ErrNotFound) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return true, exec.CommandContext(ctx, "systemctl", "stop", terminalService).Run()
-}
+func stopTerminalService(ctx context.Context) (bool, error) { return stopService(ctx, terminalService) }
 
 func (c terminalCommand) status(ctx context.Context) error {
 	since, err := c.passwords.On()

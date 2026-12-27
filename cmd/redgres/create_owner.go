@@ -112,7 +112,7 @@ func createOwner(args []string) error {
 	} else if *replace {
 		fmt.Fprintf(os.Stderr, "There was no account in %s before. This is a new one.\n", *sqlitePath)
 	}
-	return terminalFollows(*sqlitePath, password)
+	return errors.Join(terminalFollows(*sqlitePath, password), copiesFollow(*sqlitePath, password))
 }
 
 // ownerState is the control state for a command without --sqlite-path. On a server it is
@@ -162,6 +162,11 @@ var terminalFollows = func(database, password string) error {
 	}
 	command.out = os.Stderr
 	return command.follow(context.Background(), root, database, password)
+}
+
+// copiesFollow does the same for the copies away from this server. Tests replace it.
+var copiesFollow = func(database, password string) error {
+	return newCopiesCommand().follow(os.Geteuid() == 0, database, password)
 }
 
 // checkPipe refuses everything that is not a named pipe. name is the option that
