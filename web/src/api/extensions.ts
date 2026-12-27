@@ -18,6 +18,14 @@ export type ExtensionPackage = {
   plan: string;
 };
 
+/** A newer package of an extension that is installed. It comes with the updates of this server. */
+export type ExtensionNewer = {
+  /** As the package manager writes it. Empty when only `held` is known. */
+  version: string;
+  /** Somebody holds it back, or it could come only when other packages go. */
+  held: boolean;
+};
+
 /** A project database in which an extension is on, and the version that is on there. */
 export type ExtensionUse = { name: string; version: string };
 
@@ -31,6 +39,8 @@ export type Extension = {
   installed: boolean;
   /** The version that PostgreSQL would turn on now. A database can still have an older one. */
   version: string;
+  /** Null when the newest one that the package sources offer is installed, and for what comes with PostgreSQL. */
+  update: ExtensionNewer | null;
   /** Null when it is installed, or when it cannot be installed from here. */
   package: ExtensionPackage | null;
   /** Why it cannot be installed from here: the package sources do not offer it, or it needs a newer PostgreSQL. */
@@ -92,6 +102,11 @@ function parsePackage(raw: unknown): ExtensionPackage | null {
   return { name: text(from.name), version: text(from.version), count: count(from.count), bytes: count(from.bytes), plan: from.plan };
 }
 
+function parseNewer(raw: unknown): ExtensionNewer | null {
+  const from = record(raw);
+  return from ? { version: text(from.version), held: from.held === true } : null;
+}
+
 function parseUse(raw: unknown): ExtensionUse | null {
   const from = record(raw);
   return from && typeof from.name === "string" && from.name !== "" && typeof from.version === "string"
@@ -116,6 +131,7 @@ function parseExtension(raw: unknown): Extension | null {
     bundled: from.bundled === true,
     installed: from.installed,
     version: text(from.version),
+    update: parseNewer(from.update),
     package: parsePackage(from.package),
     why: oneOf(from.why, ["sources", "update"]),
     preload: text(from.preload),

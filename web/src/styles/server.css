@@ -1186,6 +1186,15 @@
   background: var(--surface);
 }
 
+/* The databases that keep the version they had: a line for each reason. */
+.care-refused {
+  max-width: 76ch;
+  margin-block: var(--space-2);
+  padding-left: 18px;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
 /* Long over: a section like the others, and quieter. */
 .care-run-past > h2 {
   margin-bottom: 6px;
@@ -1195,7 +1204,7 @@
   font-weight: 400;
 }
 
-.care-run-past > .care-run-step {
+:is(.care-run-past > .care-run-step, .care-run-past > .care-refused) {
   color: var(--muted);
   font-size: var(--text-sm);
 }

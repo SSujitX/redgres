@@ -893,6 +893,12 @@
   color: var(--muted);
 }
 
+/* It stands behind where the extension is on, and is not a part of that. */
+.ext-version {
+  color: var(--muted);
+  font-weight: 400;
+}
+
 .ext-act[aria-expanded] > .ui-icon {
   margin-right: -4px;
   color: var(--muted);
@@ -903,9 +909,31 @@
   transform: rotate(180deg);
 }
 
+/* Databases that still have an older version: what waits there, and its button below the one of the row. */
+.ext-late {
+  display: flex;
+  flex-wrap: wrap;
+  grid-area: 4 / 1 / auto / -1;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-5);
+  margin-top: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.ext-late > p {
+  flex: 1 1 16rem;
+  min-width: 0;
+  color: var(--warning);
+}
+
+.ext-late > button {
+  min-width: 8.5rem;
+}
+
 /* Below the head of a row: what was started in it, as wide as the row, and then its databases. */
 .ext-below {
-  grid-area: 4 / 1 / auto / -1;
+  grid-area: 5 / 1 / auto / -1;
   min-width: 0;
 }
 
@@ -985,7 +1013,18 @@
   font-size: var(--text-sm);
 }
 
-/* The version that waits has a line of its own, because two versions side by side read as one. */
+.ext-do {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.ext-do > button {
+  min-width: 6.5rem;
+}
+
+/* Another version has a line of its own, because two versions side by side read as one. */
 .ext-newer {
   display: block;
 }
@@ -1111,8 +1150,9 @@
     grid-area: 2 / 1;
   }
 
-  .ext-databases > li > button {
+  .ext-databases > li > .ext-do {
     grid-area: 1 / 2 / span 2;
+    flex-direction: column;
     align-self: center;
   }
 }

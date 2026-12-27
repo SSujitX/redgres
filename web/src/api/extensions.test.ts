@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { extensionsAnswer, outdatedExtensions, packages, usedExtensions } from "../../e2e/extensions-data";
+import { extensionsAnswer, installed, outdatedExtensions, packages, usedExtensions } from "../../e2e/extensions-data";
 import { fetchExtensions, parseExtensions } from "./extensions";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -27,6 +27,7 @@ describe("parseExtensions", () => {
       bundled: false,
       installed: true,
       version: "0.8.1",
+      update: null,
       package: null,
       why: "",
       preload: "",
@@ -43,6 +44,14 @@ describe("parseExtensions", () => {
     });
     expect(answer?.extensions.find(({ name }) => name === "postgis")?.package).toEqual(packages.postgis);
     expect(answer?.extensions.find(({ name }) => name === "pg_stat_statements")).toMatchObject({ preload: "pg_stat_statements", loaded: false });
+  });
+
+  it("reads which newer package waits", () => {
+    const newer = (update: unknown) => parseExtensions(extensionsAnswer({ vector: { ...installed(["shop"]), update: update as never } }))?.extensions[0].update;
+    expect(newer({ version: "1.0.0-1.pgdg24.04+1", held: false })).toEqual({ version: "1.0.0-1.pgdg24.04+1", held: false });
+    expect(newer({ version: "", held: true })).toEqual({ version: "", held: true });
+    // The console of 1.6 can still talk to a server that does not send it.
+    expect([newer(null), newer(undefined), newer("1.0.0")]).toEqual([null, null, null]);
   });
 
   it("takes the empty lists that Go writes as null", () => {

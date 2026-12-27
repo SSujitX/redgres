@@ -14,27 +14,41 @@ import { plainText } from "../server/words";
 import ExtensionRun from "./ExtensionRun";
 import {
   articlePlace,
+  companionsIn,
   extensionsArticle,
   installIntro,
   installLine,
+  isOlder,
   offSentence,
+  outdatedSentence,
+  outdatedUses,
   rowResult,
   rowState,
   turnOffIntro,
   turnOnIntro,
   unaskedSentence,
+  updateAdvice,
+  updateIntro,
+  versionLine,
   type articleHeadings,
   type ListedExtension,
+  type RowState,
 } from "./extensionText";
 
 /** A link to a place of the documentation, behind a sentence. */
 type ToArticle = (words: string, at: keyof typeof articleHeadings) => ReactNode;
+
+/** How a row stands when its files are here and PostgreSQL has said which version it offers. */
+const hasVersion: ReadonlySet<string> = new Set<RowState["kind"] | "">(["on", "off", "none", "unasked"]);
 
 /** With more databases than this the list can be folded at its end too. */
 const longList = 10;
 
 /** What a button is for, where its own word says only half: the question without its mark. */
 const nameOf = (question: CareQuestion) => plainText(question.title).replace(/\?$/, "");
+
+/** Asks for the installed version of an extension in databases that have an older one. */
+type AskUpdate = (uses: readonly ExtensionUse[]) => CareQuestion;
 
 /** What a row gets to ask for something. The button that was pressed gets the focus back. */
 export type Ask = (question: CareQuestion, opener: HTMLElement) => void;
@@ -125,6 +139,39 @@ export default function ExtensionRow({
     </button>
   );
 
+  /** The way back is told before the update, and what the application has to do after it. */
+  const askUpdate: AskUpdate = (uses) => {
+    const names = uses.map((use) => use.name);
+    const to = displayText(extension?.version ?? "");
+    const { before, after } = updateAdvice(entry.name, extension?.bundled === true);
+    const others = answer ? companionsIn(entry.name, names, answer) : [];
+    return {
+      title: names.length === 1 ? [`Update ${name} in `, names, ` to ${to}?`] : `Update ${name} in ${countOf(names.length, "database")} to ${to}?`,
+      intro: <Said text={updateIntro(uses, extension?.version ?? "")} />,
+      confirm: "Update",
+      request: { action: "extension-update", extension: entry.name, version: extension?.version ?? "", targets: names },
+      children: (
+        <>
+          {before ? (
+            <p>
+              {before}{" "}
+              <button type="button" className="doc-link" onClick={() => onNavigate("backups")}>
+                Open backups
+              </button>
+            </p>
+          ) : null}
+          {after ? <p>{after}</p> : null}
+          {others.length > 0 ? (
+            <p>
+              <Names values={others} /> {others.length === 1 ? "keeps its version, because it was" : "keep their versions, because they were"} added by hand.
+              {toArticle("How to update by hand", "update")}
+            </p>
+          ) : null}
+        </>
+      ),
+    };
+  };
+
   let line: ReactNode = <span className="loading-line" />;
   let look = "";
   let act: ReactNode = null;
@@ -152,7 +199,7 @@ export default function ExtensionRow({
       databases = changes;
       break;
     case "install":
-      line = installLine(state.package);
+      line = installLine(state.package, answer?.major ?? 0);
       act = changes
         ? starts("Install", {
             title: `Install ${name}?`,
@@ -203,6 +250,30 @@ export default function ExtensionRow({
       line = "PostgreSQL did not answer.";
       break;
   }
+  if (extension && answer && hasVersion.has(state?.kind ?? "")) {
+    const { text, waits: newer } = versionLine(extension, answer);
+    line = text ? (
+      <>
+        {line}{" "}
+        <span className="ext-version">
+          {text}
+          {newer ? (
+            <>
+              {" "}
+              <button type="button" className="doc-link" onClick={() => onNavigate("updates")}>
+                Open updates
+              </button>
+            </>
+          ) : null}
+        </span>
+      </>
+    ) : (
+      line
+    );
+  }
+  const late = extension && state?.kind === "on" ? outdatedUses(extension) : [];
+  // The open list has the button for a single one beside its name.
+  const tellsLate = late.length > 1 || (late.length === 1 && !(databases && open));
   // It can be turned on now, and choosing the databases is what comes next.
   if (run && databases && !isBusy(run) && !run.failed && openedFor !== run.id && (run.action === "extension-install" || run.action === "extension-load")) {
     setOpenedFor(run.id);
@@ -239,6 +310,23 @@ export default function ExtensionRow({
       {act}
       <p className="ext-for">{entry.about}</p>
       <p className={`ext-state ${look}`.trim()}>{line}</p>
+      {tellsLate ? (
+        <div className="ext-late">
+          <p>
+            <Said text={outdatedSentence(late)} />
+            {changes ? null : toArticle("How to update by hand", "update")}
+          </p>
+          {changes ? (
+            <UpdateButton
+              words={late.length === 1 ? `Update to ${displayText(extension?.version ?? "")}` : "Update in all databases"}
+              of={late.length === 1 ? `${name} in ${displayText(late[0].name)}` : `${name} to ${displayText(extension?.version ?? "")}`}
+              question={askUpdate(late)}
+              waits={waits}
+              onAsk={onAsk}
+            />
+          ) : null}
+        </div>
+      ) : null}
       {run || (databases && open) ? (
         <div className="ext-below">
           {run ? (
@@ -261,6 +349,7 @@ export default function ExtensionRow({
                 answer={answer}
                 waits={waits}
                 toArticle={toArticle}
+                askUpdate={askUpdate}
                 onAsk={onAsk}
                 onNavigate={onNavigate}
               />
@@ -287,6 +376,29 @@ export default function ExtensionRow({
   );
 }
 
+type UpdateButtonProps = {
+  words: string;
+  /** The rest of what it is for, which the eye has from the line it stands in. */
+  of: string;
+  question: CareQuestion;
+  waits: boolean;
+  onAsk: Ask;
+};
+
+function UpdateButton({ words, of, question, waits, onAsk }: UpdateButtonProps) {
+  return (
+    <button
+      type="button"
+      className="text-button"
+      aria-label={`${words}: ${of}`}
+      aria-disabled={waits || undefined}
+      onClick={(event) => waits || onAsk(question, event.currentTarget)}
+    >
+      {words}
+    </button>
+  );
+}
+
 type DatabaseListProps = {
   id: string;
   entry: ListedExtension;
@@ -294,12 +406,13 @@ type DatabaseListProps = {
   answer: Extensions;
   waits: boolean;
   toArticle: ToArticle;
+  askUpdate: AskUpdate;
   onAsk: Ask;
   onNavigate: (id: SectionId) => void;
 };
 
 /** The project databases with one extension on or off in each. */
-function DatabaseList({ id, entry, extension, answer, waits, toArticle, onAsk, onNavigate }: DatabaseListProps) {
+function DatabaseList({ id, entry, extension, answer, waits, toArticle, askUpdate, onAsk, onNavigate }: DatabaseListProps) {
   const name = entry.display ?? entry.name;
   if (answer.databases.length === 0) {
     return (
@@ -323,7 +436,7 @@ function DatabaseList({ id, entry, extension, answer, waits, toArticle, onAsk, o
           use={extension.databases.find((one) => one.name === database.name)}
           offered={extension.version}
           waits={waits}
-          toArticle={toArticle}
+          askUpdate={askUpdate}
           onAsk={onAsk}
         />
       ))}
@@ -347,11 +460,11 @@ type DatabaseRowProps = {
   /** The version that PostgreSQL would turn on now. */
   offered: string;
   waits: boolean;
-  toArticle: ToArticle;
+  askUpdate: AskUpdate;
   onAsk: Ask;
 };
 
-function DatabaseRow({ name, sql, database, use, offered, waits, toArticle, onAsk }: DatabaseRowProps) {
+function DatabaseRow({ name, sql, database, use, offered, waits, askUpdate, onAsk }: DatabaseRowProps) {
   const question: CareQuestion = use
     ? {
         title: [`Turn off ${name} in `, [database.name], "?"],
@@ -372,22 +485,26 @@ function DatabaseRow({ name, sql, database, use, offered, waits, toArticle, onAs
         <>
           <span className="ext-off">
             {use ? <span className="ext-on">on{use.version ? `, version ${displayText(use.version)}` : ""}</span> : "off"}
-            {/* Its package was updated since, and a database keeps the version it has. */}
-            {use?.version && offered && use.version !== offered ? (
-              <span className="ext-newer">
-                The server has {displayText(offered)}.{toArticle("How to bring it up to date", "update")}
-              </span>
+            {/* After an older package was installed, or with a copy from a newer server. No button leads back. */}
+            {use && offered && isOlder(offered, use.version) ? (
+              <span className="ext-newer">The server has an older one, {displayText(offered)}.</span>
             ) : null}
           </span>
-          <button
-            type="button"
-            className="text-button"
-            aria-label={nameOf(question)}
-            aria-disabled={waits || undefined}
-            onClick={(event) => waits || onAsk(question, event.currentTarget)}
-          >
-            {question.confirm}
-          </button>
+          <div className="ext-do">
+            {/* Its package was updated since, and a database keeps the version it has. */}
+            {use && isOlder(use.version, offered) ? (
+              <UpdateButton words={`Update to ${displayText(offered)}`} of={`${name} in ${displayText(database.name)}`} question={askUpdate([use])} waits={waits} onAsk={onAsk} />
+            ) : null}
+            <button
+              type="button"
+              className="text-button"
+              aria-label={nameOf(question)}
+              aria-disabled={waits || undefined}
+              onClick={(event) => waits || onAsk(question, event.currentTarget)}
+            >
+              {question.confirm}
+            </button>
+          </div>
         </>
       ) : (
         <span className="ext-off">could not be asked</span>

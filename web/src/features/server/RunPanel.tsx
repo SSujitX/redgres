@@ -6,9 +6,10 @@ import type { SectionId } from "../../nav";
 import { formatMinute } from "../../text/auditText";
 import { Said } from "../backups/BackupParts";
 import { headingPlace } from "../docs/places";
-import { articlePlace, extensionsArticle } from "../postgres/extensionText";
+import { articlePlace, extensionsArticle, type articleHeadings } from "../postgres/extensionText";
 import {
   isBusy,
+  refusedDatabases,
   runFailure,
   runFailureTitle,
   runNote,
@@ -37,6 +38,14 @@ type RunPanelProps = {
   /** Where a service is restarted by itself. */
   onRestart?: () => void;
 };
+
+/** Where the article about extensions says what to do when the page does not do it. */
+function byHand({ action, failed }: CareRun): { words: string; at: keyof typeof articleHeadings } {
+  if (action === "extension-update" && failed !== "own_functions") {
+    return { words: "What to do", at: failed === "no_update_path" ? "noWay" : "updateCases" };
+  }
+  return { words: "How to do it by hand", at: action === "extension-update" ? "update" : failed === "own_functions" ? "ownFunctions" : "preload" };
+}
 
 /** What the server does right now, or how the last action ended. */
 export default function RunPanel({
@@ -74,6 +83,7 @@ export default function RunPanel({
     );
   }
   const { text, next } = runFailure(run, place);
+  const refused = refusedDatabases(run);
   return (
     <section className={news ? "care-run care-run-failed" : "care-section care-run-past"} aria-label="Last action">
       {news ? null : <h2>Last action</h2>}
@@ -119,9 +129,9 @@ export default function RunPanel({
             <button
               type="button"
               className="link-button"
-              onClick={() => onSelectArticle(extensionsArticle, articlePlace(run.failed === "own_functions" ? "ownFunctions" : "preload"))}
+              onClick={() => onSelectArticle(extensionsArticle, articlePlace(byHand(run).at))}
             >
-              How to do it by hand
+              {byHand(run).words}
             </button>
           </>
         ) : null}
@@ -134,6 +144,15 @@ export default function RunPanel({
           </>
         ) : null}
       </p>
+      {refused.length > 0 ? (
+        <ul className="care-refused">
+          {refused.map(({ databases, reason }) => (
+            <li key={reason}>
+              <Said text={[databases, `: ${reason}.`]} />
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {next === "helper" ? <CopyCommand text={startHelper} label="Copy the command that starts the helper" /> : null}
       {news && runNote(run) ? <p className="care-run-step">{runNote(run)}</p> : null}
       <p className="care-run-step">{when}</p>
