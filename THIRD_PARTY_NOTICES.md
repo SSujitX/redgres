@@ -93,6 +93,13 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 - `github.com/yosida95/uritemplate/v3` 3.0.2: BSD-3-Clause, Copyright (C) 2016 Kohei YOSHIDA
 - `golang.org/x/oauth2` 0.35.0 and `golang.org/x/time` 0.15.0: BSD-3-Clause, Copyright 2009 The Go Authors
 
+## rsc.io/qr
+
+`rsc.io/qr` 0.2.0 is compiled into the binary and makes the QR code of the second step at sign-in.
+
+- Project: https://github.com/rsc/qr
+- License: BSD-3-Clause, Copyright (c) 2009 The Go Authors. All rights reserved. The text is the one below, with "Google Inc." instead of "the age project".
+
 ## age
 
 `filippo.io/age` 1.4.0 is compiled into the binary and locks the files of downloaded backups.

@@ -17,11 +17,13 @@ export type ApiRequestInit = RequestInit & {
 
 type InternalApiRequestInit = ApiRequestInit & {
   csrfRetried?: boolean;
+  passwordAsked?: boolean;
 };
 
 const csrfHashInvalidMessage = "CSRF token is invalid";
 const sessionPath = "/api/v1/session";
-const loginPath = "/api/v1/auth/login";
+/** Before a session there is none that could end. */
+const signInPaths = ["/api/v1/auth/login", "/api/v1/auth/login/code"];
 
 const csrfListeners = new Set<(csrf: string) => void>();
 
@@ -38,20 +40,43 @@ function publishCsrf(csrf: string): void {
   }
 }
 
-const sessionExpiredListeners = new Set<() => void>();
+/** Why the server ended a session before its time. Only the browser that had it is told. */
+export type SessionEnd = { reason: string; at: string; address: string };
+
+export function sessionEnd(body: unknown): SessionEnd | null {
+  const fields = (body as ApiErrorBody | null)?.error?.fields;
+  return fields?.reason && fields.at ? { reason: fields.reason, at: fields.at, address: fields.address ?? "" } : null;
+}
+
+const sessionExpiredListeners = new Set<(end: SessionEnd | null) => void>();
 
 /** Notified when the server no longer accepts this browser's session. */
-export function subscribeSessionExpired(listener: () => void): () => void {
+export function subscribeSessionExpired(listener: (end: SessionEnd | null) => void): () => void {
   sessionExpiredListeners.add(listener);
   return () => {
     sessionExpiredListeners.delete(listener);
   };
 }
 
-function publishSessionExpired(): void {
+function publishSessionExpired(body: unknown): void {
   for (const listener of sessionExpiredListeners) {
-    listener();
+    listener(sessionEnd(body));
   }
+}
+
+/** Asks for the owner password. Resolves to true once the server took it, and to false when the owner does not want to. */
+type AskPassword = (signal?: AbortSignal | null) => Promise<boolean>;
+
+let askPassword: AskPassword | null = null;
+
+/** The console has one dialog for this, whatever page wants to show a saved password. */
+export function setAskPassword(ask: AskPassword): () => void {
+  askPassword = ask;
+  return () => {
+    if (askPassword === ask) {
+      askPassword = null;
+    }
+  };
 }
 
 const answerListeners = new Set<(answered: boolean) => void>();
@@ -94,7 +119,7 @@ async function refreshSessionCsrf(): Promise<string | null> {
     headers: { Accept: "application/json" },
   });
   if (response.status === 401) {
-    publishSessionExpired();
+    publishSessionExpired(await response.json().catch(() => null));
   }
   if (response.status !== 200) {
     return null;
@@ -124,7 +149,7 @@ export async function apiRequest<T>(
   if (init.csrf) {
     headers.set("X-CSRF-Token", init.csrf);
   }
-  const { csrf: _csrf, csrfRetried, ...rest } = init;
+  const { csrf: _csrf, csrfRetried, passwordAsked, ...rest } = init;
   const response = await fetch(path, {
     ...rest,
     credentials: "same-origin",
@@ -148,13 +173,18 @@ export async function apiRequest<T>(
     retryAfter: headerGet(response.headers, "Retry-After"),
   };
   publishAnswer(isAnswer(result));
-  if (result.status === 401 && path !== sessionPath && path !== loginPath) {
-    publishSessionExpired();
+  if (result.status === 401 && path !== sessionPath && !signInPaths.includes(path)) {
+    publishSessionExpired(result.body);
   }
   if (!csrfRetried && path !== sessionPath && isCsrfHashInvalid(result.status, result.body)) {
     const nextCsrf = await refreshSessionCsrf();
     if (nextCsrf) {
       return apiRequest<T>(path, { ...init, csrf: nextCsrf, csrfRetried: true });
+    }
+  }
+  if (!passwordAsked && result.status === 403 && (result.body as ApiErrorBody | null)?.error?.code === "password_needed") {
+    if (await askPassword?.(init.signal)) {
+      return apiRequest<T>(path, { ...init, passwordAsked: true });
     }
   }
   return result;

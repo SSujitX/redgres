@@ -10,6 +10,7 @@ import (
 	"os"
 	pathpkg "path"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -118,7 +119,13 @@ type Config struct {
 	BackupRestoreTest    bool
 	BackupOffHostCommand string
 	TerminalSocket       string
+	// ProxyAccount is the account of the owner's own proxy on this server, whose header
+	// CF-Connecting-IP is believed. The tunnel that Redgres set up needs no entry.
+	ProxyAccount string
 }
+
+// accountName is the name of an account as useradd takes it, or its number.
+var accountName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}$`)
 
 func Load(args []string) (Config, error) {
 	dotenvApplied := false
@@ -154,6 +161,7 @@ func Load(args []string) (Config, error) {
 		CookieSecure:              envBoolDefaultFalse("REDGRES_COOKIE_SECURE"),
 		LogLevel:                  strings.ToLower(envOr("REDGRES_LOG_LEVEL", DefaultLogLevel)),
 		LogsSocket:                envOr("REDGRES_LOGS_SOCKET", DefaultLogsSocket),
+		ProxyAccount:              envOr("REDGRES_PROXY_ACCOUNT", ""),
 	}
 
 	var err error
@@ -424,6 +432,9 @@ func (c Config) validate() error {
 	}
 	if !pathpkg.IsAbs(c.LogsSocket) || strings.ContainsRune(c.LogsSocket, 0) {
 		return errors.New("REDGRES_LOGS_SOCKET: must be an absolute path")
+	}
+	if c.ProxyAccount != "" && !accountName.MatchString(c.ProxyAccount) {
+		return errors.New("REDGRES_PROXY_ACCOUNT: must be the name or number of one account, such as www-data")
 	}
 	if c.BootstrapUFWRemoveCmd != "" {
 		if err := validateOptionalScriptPath(c.BootstrapUFWRemoveCmd); err != nil {

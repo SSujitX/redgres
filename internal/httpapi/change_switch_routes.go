@@ -130,7 +130,10 @@ func (s *Server) reauthenticate(w http.ResponseWriter, r *http.Request, password
 	}
 	sess := sessionFrom(r)
 	clientIP := requestClientIP(r)
-	err := auth.Reauthenticate(s.db, sess.Username, password, clientIP, time.Now().UTC())
+	err := auth.Reauthenticate(s.db, sess.Username, password, visitorFrom(r).counted(), time.Now().UTC())
+	if err == nil {
+		err = auth.Prove(s.db, sess, time.Now().UTC())
+	}
 	switch {
 	case err == nil:
 		return true

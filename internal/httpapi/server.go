@@ -103,6 +103,8 @@ type Server struct {
 	keyFailures          countWindow
 	keyAddresses         keyAddressBook
 	keyNotices           lockoutNotices
+	forwards             func(*http.Request) bool // see forwardsOthers
+	signIns              signIns
 }
 
 // bootstrapCloser is the optional first-run public listener (OPS-008).
@@ -139,6 +141,7 @@ func New(cfg config.Config, db *sql.DB, assets fs.FS, logger *slog.Logger, postg
 	s.extensions = extensionLooks{slot: make(chan struct{}, 1), fresh: extensionsFresh}
 	s.backups = newBackups()
 	s.pruneNow = make(chan struct{}, 1)
+	s.forwards = s.forwardsOthers
 	s.tools = toolgate.NewMemory(func(console string) bool {
 		live, err := auth.SessionActive(db, []byte(console), time.Now())
 		return err == nil && live
@@ -153,6 +156,9 @@ func New(cfg config.Config, db *sql.DB, assets fs.FS, logger *slog.Logger, postg
 		}
 		if err := auth.EnsureSetupLink(db); err != nil {
 			logger.Error("setup_link.store", "error", err)
+		}
+		if err := auth.EnsureSignIn(db); err != nil {
+			logger.Error("sign_in.store", "error", err)
 		}
 		if err := (retention.Store{DB: db}).Ensure(); err != nil {
 			logger.Error("retention.store", "error", err)
@@ -194,6 +200,7 @@ func (s *Server) Handler() http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.CleanPath)
 	r.Use(s.withRequestID)
+	r.Use(s.withVisitor)
 	r.Use(s.securityHeaders)
 	r.Use(s.limitBody)
 	r.Use(s.recoverer)

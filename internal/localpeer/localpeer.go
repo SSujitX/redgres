@@ -1,0 +1,104 @@
+// Package localpeer says which account of this server the other end of a TCP connection
+// belongs to, when that end is on this server too. The kernel knows it and tells everybody;
+// what the program itself says, in a header for example, does not matter.
+package localpeer
+
+import (
+	"bufio"
+	"encoding/hex"
+	"io"
+	"net/netip"
+	"os"
+	"strconv"
+	"strings"
+)
+
+const (
+	// ConnectorAccount is the account that systemd makes for cloudflared-redgres.service
+	// (DynamicUser). Its number can change from start to start, and while the unit runs systemd
+	// gives it to nobody else.
+	ConnectorAccount = "cloudflared-redgres"
+
+	dynamicAccounts = "/run/systemd/dynamic-uid/direct:"
+	maxLine         = 1 << 10
+)
+
+// Account returns the number of the account whose program holds the other end, at peer, of a
+// connection to here. ok is false when that end is not on this server, or nobody can tell.
+func Account(peer, here netip.AddrPort) (uid uint32, ok bool) {
+	if !peer.Addr().Unmap().IsLoopback() && peer.Addr().Unmap() != here.Addr().Unmap() {
+		return 0, false
+	}
+	// A program that listens for IPv4 and IPv6 at once has its connections in the second table.
+	for _, table := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
+		file, err := os.Open(table)
+		if err != nil {
+			continue
+		}
+		uid, ok = find(file, peer, here)
+		_ = file.Close()
+		if ok {
+			return uid, true
+		}
+	}
+	return 0, false
+}
+
+// Connector returns the account of the tunnel that Redgres set up, while it runs.
+func Connector() (uint32, bool) {
+	text, err := os.Readlink(dynamicAccounts + ConnectorAccount)
+	if err != nil {
+		return 0, false
+	}
+	uid, err := strconv.ParseUint(text, 10, 32)
+	return uint32(uid), err == nil && uid != 0
+}
+
+// find looks for the socket that the program at peer holds: its own address is peer, and
+// the far one is here. The line with both the other way round is the socket of Redgres.
+func find(table io.Reader, peer, here netip.AddrPort) (uint32, bool) {
+	lines := bufio.NewScanner(table)
+	lines.Buffer(make([]byte, 0, maxLine), maxLine)
+	for lines.Scan() {
+		//   sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
+		fields := strings.Fields(lines.Text())
+		if len(fields) < 10 {
+			continue
+		}
+		local, ok1 := address(fields[1])
+		if !ok1 || local != plain(peer) {
+			continue
+		}
+		if far, ok2 := address(fields[2]); !ok2 || far != plain(here) {
+			continue
+		}
+		// It closed the connection already. The kernel then says 0, which is no answer: a website
+		// that sends a request and closes at once would be root.
+		if fields[9] == "0" {
+			return 0, false
+		}
+		uid, err := strconv.ParseUint(fields[7], 10, 32)
+		return uint32(uid), err == nil
+	}
+	return 0, false
+}
+
+func plain(at netip.AddrPort) netip.AddrPort {
+	return netip.AddrPortFrom(at.Addr().Unmap().WithZone(""), at.Port())
+}
+
+// address reads "0100007F:2256": the address in words of 32 bits as the processor keeps
+// them, which on every processor Redgres runs on is the lowest byte first, then the port.
+func address(text string) (netip.AddrPort, bool) {
+	host, port, found := strings.Cut(text, ":")
+	raw, err := hex.DecodeString(host)
+	number, err2 := strconv.ParseUint(port, 16, 16)
+	if !found || err != nil || err2 != nil || len(raw)%4 != 0 {
+		return netip.AddrPort{}, false
+	}
+	for i := 0; i < len(raw); i += 4 {
+		raw[i], raw[i+1], raw[i+2], raw[i+3] = raw[i+3], raw[i+2], raw[i+1], raw[i]
+	}
+	ip, ok := netip.AddrFromSlice(raw)
+	return netip.AddrPortFrom(ip.Unmap(), uint16(number)), ok
+}

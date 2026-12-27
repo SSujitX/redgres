@@ -4,6 +4,7 @@ import LockoutText from "./LockoutText";
 import { useLockout } from "./useLockout";
 import CopyCommand from "../../components/CopyCommand";
 import AuthFrame from "./AuthFrame";
+import CodePage from "./CodePage";
 import PasswordInput from "./PasswordInput";
 
 type LoginPageProps = {
@@ -20,6 +21,8 @@ export default function LoginPage({ onSuccess, notice, command }: LoginPageProps
   const [error, setError] = useState("");
   const lockout = useLockout(() => setError(""));
   const [submitting, setSubmitting] = useState(false);
+  /** The password was right, and the server wants a code too. */
+  const [codeAsked, setCodeAsked] = useState(false);
   const errorId = useId();
   const usernameRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
@@ -45,6 +48,12 @@ export default function LoginPage({ onSuccess, notice, command }: LoginPageProps
         onSuccess(result.body.owner.username, result.body.csrf_token);
         return;
       }
+      if (result.status === 200 && result.body.step === "code") {
+        setPassword("");
+        setShowPassword(false);
+        setCodeAsked(true);
+        return;
+      }
       setError(errorMessage(result.body, "Invalid username or password."));
       if (result.status === 429) {
         lockout.start(result.retryAfter);
@@ -57,6 +66,25 @@ export default function LoginPage({ onSuccess, notice, command }: LoginPageProps
     // Every way to get here is an attempt that failed: the next one starts with the password.
     passwordRef.current?.select();
     passwordRef.current?.focus();
+  }
+
+  // The browser can fill the password in again, so the next attempt starts there.
+  useEffect(() => {
+    if (!codeAsked && username !== "") {
+      passwordRef.current?.focus();
+    }
+  }, [codeAsked]);
+
+  if (codeAsked) {
+    return (
+      <CodePage
+        onSuccess={onSuccess}
+        onStartAgain={(why) => {
+          setCodeAsked(false);
+          setError(why);
+        }}
+      />
+    );
   }
 
   const describedBy = error || lockout.text ? errorId : undefined;

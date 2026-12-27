@@ -23,6 +23,8 @@
 - **DNS-only** — Cloudflare DNS record that resolves directly to the server; traffic is not HTTP-proxied by Cloudflare.
 - **One-time credential** — secret that Redgres shows once and cannot show again: an API key, or the password of a Redis ACL user that could not be saved in the vault (`one_time: true`).
 - **Revealable credential** — password of a project role or a Redis ACL user, intentionally encrypted in the vault and returned only by explicit reveal; for Redis only while it still works. pgAdmin login from the server password file uses the same UI pattern.
+- **Second step** — the code that the sign-in asks for after the owner password, when the owner turned that on. It comes from an authenticator app (TOTP). The console calls it by this name, not MFA or 2FA.
+- **Recovery code** — one of ten codes that stand in for the app, each once.
 - **Expert tool** — optional pgAdmin or Redis Insight instance. Opened from its own page in the console, **pgAdmin** or **Redis Insight**, via a one-time launch ticket; not a standalone Redgres session.
 - **Terminal** — a root shell on this server, shown in the console. It opens with the **owner password**, not with a Linux account password, after root turned it on with `redgres terminal on`.
 - **Root helper** — a process started by systemd as root for one job the web process may not do: `redgres-terminal` runs the shell, `redgres-logs` reads the logs, `redgres-logs-tidy` shortens them, `redgres-access` opens PostgreSQL to other computers and closes it again, `redgres-care` looks after the server, `redgres-backup` makes the backups, `redgres-restore` brings them back, `redgres-tls-issue` gets the certificates, `redgres-bootstrap-ufw-remove` removes the firewall rule of the setup address.

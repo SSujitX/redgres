@@ -14,6 +14,7 @@ const answers: Record<string, unknown> = {
       (name) => ({ name, allowed: false, set_by: "console" }),
     ),
   },
+  "/api/v1/auth/two-step": { on: false, since: null, recovery_codes_left: 0 },
   "/api/v1/storage": {
     disk: null,
     logs: { limit_mb: 1024, choices_mb: [512, 1024], used: null },
@@ -50,7 +51,7 @@ it("says once that the server does not answer, and one button asks for everythin
   expect(screen.getByRole("alert")).toHaveTextContent(/^Redgres did not answer, so the settings cannot be shown\.$/);
   expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(1);
   // Every part says what is missing in it, and nothing looks as if it were turned off.
-  for (const name of ["PostgreSQL", "Redis", "Logs and records"]) {
+  for (const name of ["PostgreSQL", "Redis", "Logs and records", "Your sign-in"]) {
     expect(within(screen.getByRole("region", { name })).getAllByText(/not loaded\.$/).length).toBeGreaterThan(0);
   }
   expect(screen.queryByRole("switch")).not.toBeInTheDocument();

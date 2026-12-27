@@ -43,7 +43,8 @@ func HashOwnerPassword(username, password string) (string, error) {
 	return Hash(password)
 }
 
-// StoreOwner creates or replaces the owner with a hash from HashOwnerPassword.
+// StoreOwner creates or replaces the owner with a hash from HashOwnerPassword. Replacing
+// ends the sessions and API keys and clears the counted attempts.
 // Without a username an owner keeps the present one, and a first one is called
 // DefaultOwnerName.
 func StoreOwner(db *sql.DB, username, hash string, replace bool) (Owner, error) {
@@ -57,6 +58,9 @@ func StoreOwner(db *sql.DB, username, hash string, replace bool) (Owner, error) 
 	username = NormalizeUsername(username)
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 
+	if err := EnsureSignIn(db); err != nil {
+		return Owner{}, err
+	}
 	tx, err := db.Begin()
 	if err != nil {
 		return Owner{}, err
@@ -92,7 +96,15 @@ func StoreOwner(db *sql.DB, username, hash string, replace bool) (Owner, error) 
 		if _, err := tx.Exec(`UPDATE owners SET username = ?, password_hash = ? WHERE id = ?`, username, []byte(hash), existing.ID); err != nil {
 			return Owner{}, err
 		}
+		if err := noteEnded(tx, existing.ID, EndedByPassword, "", time.Now()); err != nil {
+			return Owner{}, err
+		}
 		if _, err := tx.Exec(`DELETE FROM sessions WHERE owner_id = ?`, existing.ID); err != nil {
+			return Owner{}, err
+		}
+		// Whoever guessed before this must not keep the owner waiting now. The second step
+		// stays: a lost password is no lost phone.
+		if err := forgetFailures(tx); err != nil {
 			return Owner{}, err
 		}
 		if err := apikeys.DeleteAllTx(tx); err != nil {

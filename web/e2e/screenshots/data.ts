@@ -522,6 +522,7 @@ const answers: [RegExp, unknown][] = [
   [/^\/backups$/, allBackups],
   [/^\/storage$/, storage],
   [/^\/settings\/changes$/, switches],
+  [/^\/auth\/two-step$/, { on: true, since: ago(40 * DAY), recovery_codes_left: 9 }],
   [/^\/postgres\/databases$/, { databases, truncated: false, request_id: requestId }],
   [/^\/postgres\/databases\/shop$/, { database, request_id: requestId }],
   [/^\/postgres\/databases\/shop\/connection$/, connection],

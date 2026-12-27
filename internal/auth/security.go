@@ -7,6 +7,7 @@ import (
 	"errors"
 	"math"
 	"net"
+	"net/netip"
 	"strings"
 	"time"
 	"unicode"
@@ -20,6 +21,14 @@ const (
 	maxLockout        = 15 * time.Minute
 	maxStoredAttempts = 1000
 	reauthIPPrefix    = "\x00reauth:"
+	codeIPPrefix      = "\x00code:"
+
+	// ManyFailures is how many wrong passwords from new addresses make every further one
+	// from there wait for its turn.
+	ManyFailures = 50
+
+	knownAddressLife = 90 * 24 * time.Hour
+	maxKnown         = 50
 )
 
 var ErrRateLimited = errors.New("too many login attempts")
@@ -81,6 +90,32 @@ func IsLoopbackIP(ip string) bool {
 	return parsed != nil && parsed.IsLoopback()
 }
 
+// AddressOwner is what one customer of a provider has: an IPv4 address, or the first half
+// of an IPv6 address, whose second half anyone can change at will. Attempts are counted for
+// it. What is no address, such as a program on this server, stays as it is.
+func AddressOwner(address string) string {
+	ip, err := netip.ParseAddr(address)
+	if err != nil || ip.Is4() {
+		return address
+	}
+	if ip.Is4In6() {
+		return ip.Unmap().String()
+	}
+	network, err := ip.WithZone("").Prefix(64)
+	if err != nil || ip.IsLoopback() {
+		return address
+	}
+	return network.String()
+}
+
+// countedFor keeps the mark of a stream of its own, such as reauthIPPrefix, in front.
+func countedFor(ip string) string {
+	if stream, address, marked := strings.Cut(ip, ":"); marked && strings.HasPrefix(ip, "\x00") {
+		return stream + ":" + AddressOwner(address)
+	}
+	return AddressOwner(ip)
+}
+
 func parseSingleClientIP(value string) (string, bool) {
 	trimmed := strings.TrimSpace(value)
 	if trimmed == "" || strings.Contains(trimmed, ",") {
@@ -125,22 +160,76 @@ func (s AttemptStore) Record(username, ip string, succeeded bool, now time.Time)
 }
 
 func (s AttemptStore) ReserveFailure(username, ip string, now time.Time) error {
+	_, err := s.Reserve(username, ip, now)
+	return err
+}
+
+// Reserve is ReserveFailure for an attempt that can turn out to be none: the caller takes
+// it back with Release.
+func (s AttemptStore) Reserve(username, ip string, now time.Time) (id int64, err error) {
 	tx, err := s.DB.Begin()
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
 	remaining, err := lockoutRemaining(tx, username, ip, now)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if remaining > 0 {
-		return RateLimitError{Remaining: remaining}
+		return 0, RateLimitError{Remaining: remaining}
 	}
 	if err := insertAttempt(tx, username, ip, false, now); err != nil {
+		return 0, err
+	}
+	if err := tx.QueryRow(`SELECT MAX(id) FROM login_attempts`).Scan(&id); err != nil {
+		return 0, err
+	}
+	return id, tx.Commit()
+}
+
+// Release takes back one reserved attempt. The other failures of the address stay: a right
+// password is no reason to forget the wrong codes that came after it.
+func (s AttemptStore) Release(id int64) error {
+	_, err := s.DB.Exec(`DELETE FROM login_attempts WHERE id = ?`, id)
+	return err
+}
+
+// Failures counts the refused sign-ins of the last 15 minutes that came from addresses the
+// owner never signed in from. Every address counts here, so one that changes with each
+// attempt does not help.
+func (s AttemptStore) Failures(now time.Time) (int, error) {
+	var count int
+	err := s.DB.QueryRow(`SELECT COUNT(*) FROM login_attempts WHERE succeeded = 0 AND attempted_at >= ?
+		AND hex(client_ip) NOT LIKE '00%' AND client_ip NOT IN (SELECT address FROM known_addresses WHERE last_at >= ?)`,
+		now.Add(-lockoutWindow).UTC().Format(time.RFC3339Nano), now.Add(-knownAddressLife).UTC().Format(time.RFC3339Nano)).Scan(&count)
+	return count, err
+}
+
+// Known reports whether the owner signed in from this address in the last 90 days.
+func (s AttemptStore) Known(ip string, now time.Time) (known bool, err error) {
+	err = s.DB.QueryRow(`SELECT EXISTS (SELECT 1 FROM known_addresses WHERE address = ? AND last_at >= ?)`,
+		AddressOwner(ip), now.Add(-knownAddressLife).UTC().Format(time.RFC3339Nano)).Scan(&known)
+	return known, err
+}
+
+func rememberAddress(tx *sql.Tx, address string, now time.Time) error {
+	if address == "" {
+		return nil
+	}
+	if _, err := tx.Exec(`INSERT INTO known_addresses (address, last_at) VALUES (?, ?) ON CONFLICT (address) DO UPDATE SET last_at = excluded.last_at`,
+		AddressOwner(address), now.UTC().Format(time.RFC3339Nano)); err != nil {
 		return err
 	}
-	return tx.Commit()
+	_, err := tx.Exec(`DELETE FROM known_addresses WHERE last_at < ? OR address NOT IN (SELECT address FROM known_addresses ORDER BY last_at DESC LIMIT ?)`,
+		now.Add(-knownAddressLife).UTC().Format(time.RFC3339Nano), maxKnown)
+	return err
+}
+
+// forgetFailures takes away every counted attempt, for root who sets a new password.
+func forgetFailures(tx *sql.Tx) error {
+	_, err := tx.Exec(`DELETE FROM login_attempts`)
+	return err
 }
 
 func (s AttemptStore) RecordSuccess(username, ip string, now time.Time) error {
@@ -151,7 +240,7 @@ func (s AttemptStore) RecordSuccess(username, ip string, now time.Time) error {
 	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.Exec(
 		`DELETE FROM login_attempts WHERE username = ? AND client_ip = ? AND succeeded = 0`,
-		NormalizeUsername(username), ip,
+		NormalizeUsername(username), countedFor(ip),
 	); err != nil {
 		return err
 	}
@@ -168,7 +257,7 @@ func insertAttempt(tx *sql.Tx, username, ip string, succeeded bool, now time.Tim
 	}
 	if _, err := tx.Exec(
 		`INSERT INTO login_attempts (username, client_ip, succeeded, attempted_at) VALUES (?, ?, ?, ?)`,
-		NormalizeUsername(username), ip, boolToInt(succeeded), now.UTC().Format(time.RFC3339Nano),
+		NormalizeUsername(username), countedFor(ip), boolToInt(succeeded), now.UTC().Format(time.RFC3339Nano),
 	); err != nil {
 		return err
 	}
@@ -183,7 +272,7 @@ func insertAttempt(tx *sql.Tx, username, ip string, succeeded bool, now time.Tim
 func (s AttemptStore) ClearFailures(username, ip string) error {
 	_, err := s.DB.Exec(
 		`DELETE FROM login_attempts WHERE username = ? AND client_ip = ? AND succeeded = 0`,
-		NormalizeUsername(username), ip,
+		NormalizeUsername(username), countedFor(ip),
 	)
 	return err
 }
@@ -198,7 +287,7 @@ func lockoutRemaining(q attemptQuery, username, ip string, now time.Time) (time.
 		`SELECT succeeded, attempted_at FROM login_attempts
 		 WHERE username = ? AND client_ip = ? AND attempted_at >= ?
 		 ORDER BY attempted_at ASC`,
-		NormalizeUsername(username), ip, since,
+		NormalizeUsername(username), countedFor(ip), since,
 	)
 	if err != nil {
 		return 0, err
@@ -254,7 +343,7 @@ func (s AttemptStore) IPLockoutRemaining(ip string, now time.Time) (time.Duratio
 		`SELECT COUNT(*), COALESCE(MAX(attempted_at), '')
 		 FROM login_attempts
 		 WHERE client_ip = ? AND succeeded = 0 AND attempted_at >= ?`,
-		ip, since,
+		countedFor(ip), since,
 	).Scan(&failures, &last)
 	if err != nil {
 		return 0, err
@@ -291,6 +380,16 @@ func (s AttemptStore) ClearReauthFailures(username, ip string) error {
 
 func (s AttemptStore) ReauthLockoutRemaining(username, ip string, now time.Time) (time.Duration, error) {
 	return s.LockoutRemaining(username, reauthIPPrefix+ip, now)
+}
+
+// ReserveCode counts an attempt with a code of the second step. These have a count of their
+// own: the right password, which comes before each of them, must not clear it.
+func (s AttemptStore) ReserveCode(username, ip string, now time.Time) (int64, error) {
+	return s.Reserve(username, codeIPPrefix+ip, now)
+}
+
+func (s AttemptStore) RecordCodeSuccess(username, ip string, now time.Time) error {
+	return s.RecordSuccess(username, codeIPPrefix+ip, now)
 }
 
 func CSRFValid(storedHash []byte, raw string) bool {

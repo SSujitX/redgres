@@ -38,6 +38,9 @@ const SESSION_BODY = {
   request_id: "00000000000000000000000000000001",
 };
 
+/** The answer to who is signed in, with something else in it. */
+export const sessionWith = (more: object) => ({ ...SESSION_BODY, ...more });
+
 const STATUS_BODY = {
   components: [
     { id: "redgres_state", state: "ok" },
@@ -308,6 +311,9 @@ async function interceptShellAPIs(page: Page) {
   // Backups: none, as on an install of the application alone
   await page.route("**/api/v1/backup", (route) => jsonRoute(route, "GET", { configured: false, overdue: false }));
   await page.route(/\/api\/v1\/backups(\?.*)?$/, (route) => jsonRoute(route, "GET", { ...noBackups, available: false, problem: "app_only", schedule: null }));
+
+  // The second step at sign-in: off, as on a new install
+  await page.route("**/api/v1/auth/two-step", (route) => jsonRoute(route, "GET", { on: false, since: null, recovery_codes_left: 0 }));
 
   // Disk space, logs and audit log
   await page.route("**/api/v1/storage", (route) => jsonRoute(route, "GET", STORAGE_BODY));

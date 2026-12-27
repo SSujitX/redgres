@@ -21,6 +21,8 @@
 - Origin/Referer and CSRF matrix.
 - Cookie attributes and session rotation/expiry.
 - Which sign-in closes the setup address: a good one at the console's host name, through the tunnel, with Access allowed. Every other one leaves it open, and a failure to close leaves the sign-in good.
+- The second step at sign-in: the tables of RFC 4226 and RFC 6238, a code twice, five wrong ones, a browser that did not send the password, a key file that is gone, recovery codes, and root turning it off meanwhile.
+- Who may name the address of a visitor, on Linux with real connections of several accounts (`internal/localpeer`), and the brake over all addresses, which never holds an address that the owner uses.
 - Stable error codes and request IDs.
 - `Cache-Control: no-store` on every credential-bearing response and error path.
 - Protected/destructive confirmations and reauthentication.

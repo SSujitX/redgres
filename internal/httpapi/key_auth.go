@@ -5,13 +5,13 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/SSujitX/redgres/internal/apikeys"
+	"github.com/SSujitX/redgres/internal/auth"
 )
 
 const (
@@ -216,7 +216,7 @@ type keyAddressDay struct {
 }
 
 func (b *keyAddressBook) note(id, address string, now time.Time) addressNote {
-	address = addressOwner(address)
+	address = auth.AddressOwner(address)
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	day := b.keys[id]
@@ -241,20 +241,6 @@ func (b *keyAddressBook) note(id, address string, now time.Time) addressNote {
 	}
 	day.seen[address] = true
 	return addressNew
-}
-
-// addressOwner is what one customer of a provider has: an IPv4 address, or the
-// first half of an IPv6 address, whose second half anyone can change at will.
-func addressOwner(address string) string {
-	ip, err := netip.ParseAddr(address)
-	if err != nil || ip.Is4() || ip.Is4In6() {
-		return address
-	}
-	network, err := ip.Prefix(64)
-	if err != nil {
-		return address
-	}
-	return network.String()
 }
 
 // keyLimiter counts what each key does. A restart forgets it.

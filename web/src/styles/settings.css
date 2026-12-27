@@ -174,3 +174,87 @@
     width: 100%;
   }
 }
+
+/* ------------------------------------------- Second step at the sign-in */
+
+.setting-actions,
+.app-key-ways {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.app-key {
+  display: grid;
+  grid-template-columns: 172px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-4) var(--space-5);
+  margin: var(--space-4) 0;
+}
+
+.app-key .muted-copy {
+  font-size: var(--text-sm);
+}
+
+/* White in both themes, because an app reads dark on light only. */
+.qr-picture {
+  display: block;
+  width: 172px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+}
+
+.qr-picture > rect {
+  fill: var(--qr-light);
+}
+
+.qr-picture > path {
+  fill: var(--qr-dark);
+}
+
+.app-key-text {
+  margin: var(--space-2) 0 var(--space-3);
+}
+
+.app-key-link {
+  font-size: var(--text-sm);
+}
+
+/* Read from top to bottom and written down like that. */
+.recovery-codes {
+  columns: 2;
+  column-gap: var(--space-6);
+  margin: var(--space-4) 0;
+  padding: var(--space-3) 0;
+  border-block: 1px solid var(--line);
+  list-style: none;
+}
+
+.recovery-codes > li {
+  padding: 3px 0;
+  break-inside: avoid;
+  white-space: nowrap;
+}
+
+.recovery-ways {
+  margin-bottom: var(--space-4);
+}
+
+@media (max-width: 479px) {
+  .app-key {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+  }
+
+  .app-key > .qr-picture {
+    justify-self: center;
+  }
+
+  /* On the narrowest phone they stand in one column. */
+  .recovery-codes {
+    columns: 2 9rem;
+    column-gap: var(--space-4);
+    font-size: var(--text-xs);
+  }
+}

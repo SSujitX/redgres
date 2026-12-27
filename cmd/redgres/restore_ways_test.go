@@ -94,7 +94,7 @@ func TestARestoreInAScript(t *testing.T) {
   Sign in with the name and password of your old server:
   http://203.0.113.10:8989
 
-  Still to do       domain, access from other computers, API keys
+  Still to do       domain, access from other computers, API keys, second step
   Full log          journalctl -u redgres-restore.service
 
 `

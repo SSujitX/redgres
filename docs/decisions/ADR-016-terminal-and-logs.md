@@ -48,3 +48,7 @@ The first version of this decision gave the terminal a password of its own. The 
 - Whoever knows the owner password and has the way in has root. Before, a second secret stood between the console and the shell.
 
 What stays: the check by the root helper, its own hash, the lockout, a terminal that is off until root turns it on, and the password at every connect.
+
+## Note of 2026-12-28: the second step at sign-in
+
+With the second step on ([ADR-032](ADR-032-second-step-at-sign-in.md)), whoever has only the password does not get as far as the terminal. The terminal itself asks for no code: point 8 there says why.

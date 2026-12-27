@@ -64,7 +64,7 @@ Added to the first plan by [ADR-015](decisions/ADR-015-data-changes-from-the-con
 - Redis with TLS for other computers.
 - A live install next to PostgreSQL and Redis that are there already.
 - An SBOM for each release.
-- Multiple operator accounts and scoped RBAC/MFA integration.
+- Multiple operator accounts and scoped RBAC. The second step at sign-in came with 1.6.0 (ADR-032).
 - Multiple PostgreSQL/Redis targets with explicit trust boundaries.
 - WebAuthn/passkeys.
 - PostgreSQL PITR/WAL backup integration.

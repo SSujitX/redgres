@@ -46,13 +46,16 @@ func testServerFS(t *testing.T, assets fs.FS) (*Server, string) {
 	if err := database.Migrate(db, migrations.FS); err != nil {
 		t.Fatal(err)
 	}
-	return New(config.Config{
+	srv := New(config.Config{
 		Address:            "127.0.0.1:8790",
 		BaseURL:            "http://127.0.0.1:8790",
 		SessionTTL:         12 * time.Hour,
 		AbsoluteSessionTTL: 24 * time.Hour,
 		SQLitePath:         path,
-	}, db, assets, nil, nil, nil), path
+	}, db, assets, nil, nil, nil)
+	// Requests of a test have no connection. Those with CF-Connecting-IP stand for the tunnel.
+	srv.forwards = func(*http.Request) bool { return true }
+	return srv, path
 }
 
 func TestHealthzOK(t *testing.T) {

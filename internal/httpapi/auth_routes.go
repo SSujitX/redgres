@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"net/http"
 	"strconv"
@@ -46,7 +45,7 @@ func (s *Server) withSession(next http.Handler, isUse func(*http.Request) bool) 
 		sess, err := auth.LookupSession(s.db, c.Value, time.Now().UTC())
 		if err != nil {
 			if errors.Is(err, auth.ErrSessionNotFound) || errors.Is(err, auth.ErrSessionExpired) {
-				s.writeError(w, r, http.StatusUnauthorized, CodeUnauthorized, authRequiredMessage)
+				s.writeSessionGone(w, r, c.Value)
 				return
 			}
 			s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
@@ -109,118 +108,6 @@ func sessionFrom(r *http.Request) auth.Session {
 	return sess
 }
 
-func requestClientIP(r *http.Request) string {
-	cf := ""
-	if vals := r.Header.Values("CF-Connecting-IP"); len(vals) == 1 {
-		cf = vals[0]
-	}
-	return auth.EffectiveClientIP(r.RemoteAddr, cf)
-}
-
-// writeLoginRateLimited audits a lockout once, not once per refused request.
-// scope is empty when the whole IP is locked out: a client can invent a new
-// username per request, so usernames must not multiply the rows.
-func (s *Server) writeLoginRateLimited(w http.ResponseWriter, r *http.Request, remaining time.Duration, scope, username, ip string) {
-	w.Header().Set("Retry-After", strconv.Itoa(int(remaining.Seconds())+1))
-	if s.lockouts.first(scope+"|"+ip, time.Now(), remaining) {
-		_ = s.audit.Record(username, "owner.login", username, "rate_limited", requestID(r), ip, map[string]any{"username": username})
-	}
-	s.writeError(w, r, http.StatusTooManyRequests, CodeRateLimited, rateLimitedMessage)
-}
-
-func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
-	if !s.originAllowed(r) {
-		s.writeError(w, r, http.StatusForbidden, CodeCSRFInvalid, originFailedMessage)
-		return
-	}
-	var body struct {
-		Username string `json:"username"`
-		Password string `json:"password"`
-	}
-	if err := decodeJSON(r, &body); err != nil {
-		s.writeDecodeError(w, r, err)
-		return
-	}
-	username := auth.NormalizeUsername(body.Username)
-	ip := requestClientIP(r)
-	store := auth.AttemptStore{DB: s.db}
-	now := time.Now().UTC()
-
-	ipRemaining, err := store.IPLockoutRemaining(ip, now)
-	if err != nil {
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
-		return
-	}
-	if ipRemaining > 0 {
-		auditUsername := username
-		if auth.ValidateUsername(username) != nil {
-			auditUsername = "invalid_username"
-		}
-		s.writeLoginRateLimited(w, r, ipRemaining, "", auditUsername, ip)
-		return
-	}
-	if err := auth.ValidateUsername(username); err != nil {
-		if err := store.ReserveFailure("invalid_username", ip, now); err != nil {
-			if errors.Is(err, auth.ErrRateLimited) {
-				s.writeLoginRateLimited(w, r, auth.RateLimitRemaining(err), "invalid_username", "invalid_username", ip)
-				return
-			}
-			s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
-			return
-		}
-		auth.VerifyUnknown(body.Password)
-		_ = s.audit.Record("invalid_username", "owner.login", "invalid_username", "failure", requestID(r), ip, map[string]any{"username": "invalid_username"})
-		s.writeError(w, r, http.StatusUnauthorized, CodeUnauthorized, loginGenericMessage)
-		return
-	}
-
-	owner, lookupErr := auth.LookupOwnerByUsername(s.db, username)
-	if lookupErr != nil && !errors.Is(lookupErr, sql.ErrNoRows) {
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
-		return
-	}
-	if err := store.ReserveFailure(username, ip, now); err != nil {
-		if errors.Is(err, auth.ErrRateLimited) {
-			s.writeLoginRateLimited(w, r, auth.RateLimitRemaining(err), username, username, ip)
-			return
-		}
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
-		return
-	}
-	if errors.Is(lookupErr, sql.ErrNoRows) {
-		auth.VerifyUnknown(body.Password)
-		_ = s.audit.Record(username, "owner.login", username, "failure", requestID(r), ip, map[string]any{"username": username})
-		s.writeError(w, r, http.StatusUnauthorized, CodeUnauthorized, loginGenericMessage)
-		return
-	}
-	if err := auth.Verify(owner.PasswordHash, body.Password); err != nil {
-		_ = s.audit.Record(owner.Username, "owner.login", username, "failure", requestID(r), ip, map[string]any{"username": username})
-		s.writeError(w, r, http.StatusUnauthorized, CodeUnauthorized, loginGenericMessage)
-		return
-	}
-
-	if err := store.RecordSuccess(username, ip, now); err != nil {
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
-		return
-	}
-	issued, err := auth.CreateSession(s.db, owner.ID, s.cfg.SessionTTL, s.cfg.AbsoluteSessionTTL, now)
-	if err != nil {
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
-		return
-	}
-	if err := s.audit.Record(owner.Username, "owner.login", username, "success", requestID(r), ip, map[string]any{"username": username}); err != nil {
-		_ = auth.DeleteSession(s.db, issued.ID)
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
-		return
-	}
-	issued.Username = owner.Username
-	// Before the cookie is set, so that it is Secure already.
-	if s.closeSetupAddressAfterSignIn(r, owner.Username) {
-		defer s.stopSetupListener()
-	}
-	s.writeSignedIn(w, r, issued)
-}
-
 // writeSignedIn hands a new session to the browser.
 func (s *Server) writeSignedIn(w http.ResponseWriter, r *http.Request, issued auth.IssuedSession) {
 	s.setSessionCookie(w, r, issued.RawToken, issued.AbsoluteExpiresAt)
@@ -253,9 +140,15 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
 	}
+	before, err := auth.SignInBefore(s.db, sess)
+	if err != nil {
+		s.writeStorageError(w, r)
+		return
+	}
 	s.writeJSON(w, r, http.StatusOK, map[string]any{
 		"owner":        map[string]any{"username": sess.Username},
 		"csrf_token":   raw,
+		"sign_in":      signInBefore(before),
 		"capabilities": defaultCapabilities,
 		"tool_links":   s.sessionToolLinks(),
 		"expert_tools": s.sessionExpertTools(),
@@ -263,6 +156,14 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 		"system":       s.system,
 		"request_id":   requestID(r),
 	})
+}
+
+// signInBefore is null for the first one.
+func signInBefore(last auth.LastSignIn) any {
+	if last.At == "" {
+		return nil
+	}
+	return map[string]any{"at": last.At, "address": last.ClientIP, "failed": last.Failed, "had_password": last.HadPassword}
 }
 
 func (s *Server) handleOwnerChangePassword(w http.ResponseWriter, r *http.Request) {

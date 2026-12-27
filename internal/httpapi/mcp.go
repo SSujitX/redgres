@@ -184,9 +184,10 @@ func (t mcpTool) run(ctx context.Context, router http.Handler, outer *http.Reque
 	if err != nil {
 		return toolText(err.Error(), true)
 	}
-	// A fresh context: nothing of the outer request may leak in, not even its
-	// key. The router checks the header again.
-	inner, cancel := context.WithTimeout(context.WithValue(context.Background(), ctxInProcess{}, true), toolTimeout)
+	// A fresh context: nothing of the outer request may leak in but who sent it, not even
+	// its key. The router checks the header again.
+	from := context.WithValue(context.WithValue(context.Background(), ctxInProcess{}, true), ctxVisitor{}, visitorFrom(outer))
+	inner, cancel := context.WithTimeout(from, toolTimeout)
 	defer cancel()
 	defer context.AfterFunc(ctx, cancel)()
 	defer context.AfterFunc(outer.Context(), cancel)()

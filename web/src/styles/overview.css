@@ -315,6 +315,11 @@
   margin-bottom: var(--space-3);
 }
 
+.last-sign-in {
+  margin: calc(var(--space-2) * -1) 0 var(--space-3);
+  font-size: var(--text-sm);
+}
+
 .recent-audit {
   margin: 0;
   padding: 0;

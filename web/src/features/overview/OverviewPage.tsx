@@ -4,7 +4,7 @@ import { fetchPostgresDatabases, fetchPostgresStatus } from "../../api/postgres"
 import { fetchRedisStatus } from "../../api/redis";
 import { loadMessage } from "../../api/client";
 import type { StatusComponent } from "../../api/status";
-import type { ToolLinks } from "../../api/auth";
+import type { SignInBefore, ToolLinks } from "../../api/auth";
 import { isPrivateConnection } from "../../connection";
 import type { SectionId, SettingsPart, UpdatesPart } from "../../nav";
 import { RedgresMark } from "../../components/BrandLogo";
@@ -31,6 +31,7 @@ import {
   type DetailedService,
   type ServiceDetail,
 } from "./serviceDetail";
+import { LastSignIn, PasswordKnown } from "./LastSignIn";
 import Wiring, { type WireState } from "./Wiring";
 
 const [HUB, ...NODES] = SERVICES;
@@ -44,6 +45,8 @@ function isAbortError(err: unknown): boolean {
 export default function OverviewPage({
   csrf = "",
   toolLinks = {},
+  signInBefore = null,
+  onChangePassword = () => {},
   onNavigate,
   onOpenSettings = () => {},
   onOpenUpdates = () => {},
@@ -55,6 +58,8 @@ export default function OverviewPage({
 }: {
   csrf?: string;
   toolLinks?: ToolLinks;
+  signInBefore?: SignInBefore | null;
+  onChangePassword?: () => void;
   onNavigate?: (section: SectionId) => void;
   onOpenSettings?: (part: SettingsPart) => void;
   onOpenUpdates?: (part: UpdatesPart) => void;
@@ -215,6 +220,7 @@ export default function OverviewPage({
           instead.
         </p>
       ) : null}
+      {signInBefore && signInBefore.hadPassword > 0 ? <PasswordKnown last={signInBefore} onChangePassword={onChangePassword} /> : null}
       {statusError ? <LoadProblem text={statusError} onRetry={refresh} /> : null}
       {onNavigate ? (
         <RestoredServer
@@ -282,6 +288,7 @@ export default function OverviewPage({
         {showRecentAudit ? (
           <section className="overview-recent-audit">
             <h2>Recent audit</h2>
+            {signInBefore && onNavigate ? <LastSignIn last={signInBefore} onNavigate={onNavigate} /> : null}
             {auditError ? (
               <LoadProblem text={auditError} onRetry={() => void loadAudit(abortRef.current ?? new AbortController())} />
             ) : auditLoading && auditEvents === null ? (
