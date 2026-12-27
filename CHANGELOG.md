@@ -6,10 +6,67 @@ What is not released yet stands under "Unreleased": one to three sentences about
 
 ## Unreleased
 
-Upgrades no longer meet the limit of GitHub.
+Redgres now tells you when something is wrong, sends your backups away from the server by itself, and has room for 10 to 20 websites. It also repairs eight faults: pgAdmin opens again from the console, one closed database no longer takes the page **Databases** down, and a Redis that is stopped no longer costs you the backup.
+
+### Upgrade notes
+
+- **Three things to do once after the upgrade.** In **Settings**, under **Alerts**, say where Redgres should write to you. On **Backup and restore**, set up **Copies away from this server**. And look at **Domain & Network**, which now says whether your certificate and your token are still good. Until you do the first two, nobody is told anything and no backup leaves the server by itself.
+- **PostgreSQL gets new limits, which count from its next restart.** The upgrade restarts neither PostgreSQL nor Redis. When something waits, the page **Updates and clean-up** says "Some of its settings wait for a restart" at PostgreSQL. Restart it there when a pause of some seconds suits you. Until then everything runs as before.
+- **A transaction that is open and does nothing for 10 minutes is then ended**, because it holds a connection and locks that others need. A query that runs is not touched, however long it takes, and neither are backups and restores. "Connect an application to PostgreSQL" in the documentation of the console says how a project turns this off.
+- One query may use a tenth of the disk for temporary files, and at least 1 GB. Before, one could fill the whole disk.
+- Each database gets 8 connections behind the pooled port, or 5 on a server with less than 4 GB of memory. Before, one could take 20. Requests above that wait for their turn, mostly for milliseconds. If you changed numbers of PgBouncer or PostgreSQL yourself, yours stay.
+- The mark in the top bar may no longer be green. It now also counts a backup that failed, a disk that is nearly full, a server that has needed a restart for days, and more. **Overview** says what it is and which page helps.
+- Backups take more room than before: all of the last two days stay, and not only one of each day. When the disk is nearly full, the oldest of these make room. The last good one is never deleted for that.
+- Your Redis users keep exactly the permissions they have. To give an older one more, open it, choose **Edit permissions** and then **App with cache and jobs**. Its password stays.
+- **Disable** now ends the open connections of a Redis user at once. Before, a program that was connected went on.
+- A saved password is shown only when you typed your owner password during the last 30 minutes. The console asks by itself. API keys are not asked.
+- If a proxy of your own on the same server, such as nginx, passes `CF-Connecting-IP` on to Redgres, name the account it runs as: `REDGRES_PROXY_ACCOUNT=www-data` in `/etc/redgres/redgres.env`, then restart Redgres. Without it all visitors count as one address, so after the wrong passwords of a stranger you may have to wait. The tunnel and SSH need nothing.
+- The upgrade changes a few things on the server, without a restart: a Docker network with the name `redgres` for Redis, a small job that looks at the certificate every hour, and the right to read statistics (`pg_read_all_stats`) for the PostgreSQL user of Redgres.
+- If you go back to 1.5.1, all data stays. But nobody is told when something is wrong, no copies are sent, there is one backup a day, and the password alone signs in, also when you had turned the second step on. The next upgrade goes on where you were.
+- For scripts and assistants with an API key: a change of the permissions of a Redis user that has rules added by hand is refused until the request names them (`drop_rules`). Everything else answers as before.
+
+### Added
+
+- **Redgres writes to you when something is wrong**, by e-mail, Telegram, Discord, Slack, ntfy or to any web address: when it starts, once a day while it lasts, and when it is over. Every minute it looks after PostgreSQL, PgBouncer, Redis, pgAdmin and Redis Insight, the disks, the memory, the connections, the backups and their copies, the domain, waiting updates and refused sign-ins. **Test** tries each way and says in words what is wrong. For the case that the whole server is down, it calls a watch service every five minutes, such as healthchecks.io, Better Stack or Uptime Kuma, and that one writes to you.
+- **Your backups leave the server by themselves**, to a storage with S3 (Amazon, Hetzner, Cloudflare R2, Backblaze, Wasabi, MinIO and others) or to a server with SFTP, locked with a password of your own. The file is the same as a download, so a new server takes it on its first page. You choose how long copies stay. With "Always, delete nothing", whoever takes your server cannot delete them. `redgres backup fetch` brings a copy back, also on a new server.
+- **Several backups a day**, on **Backup and restore**, under **Automatic backups**: once a day, or every 12, 6, 4, 3 or 2 hours, or every hour. One of each day is restored as a test.
+- **Room for 10 to 20 websites on one server.** PgBouncer takes 1000 connections of applications instead of 200, and shares those of PostgreSQL between the databases, so that all of them get their answers when many websites are busy. From 4 GB of memory on, PostgreSQL takes 200 connections instead of 100. Ten of them are kept for the console, which always gets in. An upgrade brings this to your server, too.
+- **The page Activity**, under PostgreSQL in the menu, for the moment when everything is slow. It shows which connection keeps others waiting, transactions that a program left open, queries that run for long, and how many connections are left, with **Cancel query** and **End connection**. It also has the queries that took the most time and the largest tables. What stands in quotes in a query is not shown, because it can be a password.
+- **A second step at sign-in**, if you want it: after the password the console asks for a code from an app on your phone. Turn it on in **Settings**, under **Your sign-in**. There are ten recovery codes for the day your phone is gone, and without them `sudo /opt/redgres/current/redgres two-step off` on the server turns it off.
+- **Overview** says when and from where you signed in the last time, and how many tries failed since. When somebody had your right password and stopped at the code, it warns you.
+- **Redis for real applications: "App with cache and jobs".** BullMQ, Laravel with its queue and Horizon, Celery, Socket.IO, django-redis, the object cache of WordPress and most locks now work with a Redis user of Redgres. Everything stays below the prefix of the user. The documentation says for each library where its prefix is set, and that Sidekiq has none.
+- **Containers on the same server reach Redis** as `redgres-redis:6379`, once you let them into the network `redgres`. The page of a Redis user shows this URL and the lines for your Compose file.
+- **Refused lately**, on the page of a Redis user: which command, key or channel Redis refused, and how often. **Allow** adds a command in one step. The page also says how many keys the user has stored and about how much memory they take, and **Delete keys** removes all of them, when deleting is turned on in Settings.
+- **Databases that you made by hand or brought along** are marked **Made by hand**. Their page says what does not work with them, and shows the one command that hands them over to Redgres. "Bring a database from another server" in the documentation has the way from Supabase, Neon, RDS or a .sql file, with every command ready to copy.
+- The page of a database shows how many connections its user holds and may hold, and you can change that number. Below the connection URLs you choose **Most programs** or **Node.js**: the package `pg` refused the copied URL while the server had no domain.
+- **Update** for extensions of PostgreSQL. After an update of the server a database keeps the version of an extension that it was turned on with. The page **Extensions** now says which ones are older, and updates them, one or all.
+- **Domain & Network** says until when the certificate is valid that your databases really show, whether Cloudflare still takes your token, and whether everybody can reach the sign-in page, for example because the rule at Cloudflare was deleted. **Replace the token** is for a token that ran out or that somebody else saw. It tries the new one before it takes it.
+- API keys and AI assistants can read what needs a look (`GET /api/v1/status`) and the page Activity (`GET /api/v1/postgres/activity`, `/queries` and `/tables`), and set how many connections the user of a database may hold (`PUT /api/v1/postgres/databases/{db}/connection-limit`).
+- More documentation in the console: "Be told when something is wrong", "PostgreSQL is slow", "A table that was deleted", and "Close SSH to passwords", which shows for all seven systems how not to lock yourself out.
+
+### Changed
+
+- **Healthy** means that nothing needs you. Before, the mark was green as long as the services answered, also after a backup that failed.
+- After the first two days the newest automatic backup of each day stays, for as many days as you chose. Before, two backups by hand on one day deleted the good one of the night. When there is no room for another one, **Back up now** shows which older ones would go, and asks for your password.
+- Every message of **Domain & Network** about a step that failed says what to do.
+- **Rotate** can end the open connections of a Redis user as well, for a password that is in wrong hands. **Custom** shows the commands of Redis in groups with a sentence each.
+- PostgreSQL on Ubuntu and Debian comes back by itself when it ended by itself, for example after the disk was full. One that you stopped stays stopped.
+- The installer tells a server with 1 GB of memory what it is good for, and says until when the makers support each version of Redis.
 
 ### Fixed
 
+- **pgAdmin signs you in again from the console.** Since 1.5.0 it showed its own sign-in page. And only the console can sign you in now: another program on the server cannot open pgAdmin in your name.
+- **One database that was closed to other users** took the whole page **Databases**, the security overview, the search and the size on **Overview** down. Now only its size is unknown.
+- **A Redis that is stopped**, or that cannot save its data, no longer costs the backup of all your databases. They are saved and tested, and the backup says that it is without Redis, and why.
+- A server with a large database made no backup at all when there was no room for the restore test. Now the backup is made, and says what was not tested.
+- **The certificate of the databases** was called "Issued and applied" for ever, also when it had run out. One that was renewed but did not get into PostgreSQL or PgBouncer is now put there within the hour, and Redgres renews it itself when the system did not.
+- Other programs on the server could pretend to be any visitor, and so guess passwords without the brake. Redgres now asks the system which account a connection belongs to, and believes only the tunnel. Wrong passwords are counted over all addresses too, and slow down new places only.
+- A database whose tables belong to another user said "This database has no tables yet". Now they are listed with that user, and the page leads to the command that repairs it.
+- **Rotate** on a database set the connection limit of its user back to 20.
+- When all connections are in use, or PostgreSQL is starting, the console says so. Before, it was "PostgreSQL is unavailable".
+- **Duplicate** says before that applications cannot use the original until the copy is complete.
+- **Edit permissions** of a Redis user took away rules that somebody had added on the server, without a word. Now it names them and asks.
+- When another sign-in ends your session, the page says when that was and from which address. `create-owner --replace`, the command for a lost password, also clears the counted wrong attempts.
 - `upgrade.sh`, the page **Updates and clean-up** and `install.sh --yes` find the newest version without the API of GitHub, which answers one internet address only 60 times an hour. A server that shares its address with others could be told to wait an hour, or that it has no internet.
 - When GitHub refuses the list of older versions because of that limit, the message of `install.sh` names the command with the newest version. Before, it named 1.3.0.
 

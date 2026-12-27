@@ -39,7 +39,7 @@ func activityService(catalog *MemoryCatalog) *Service {
 }
 
 func withSessions(sessions ...SessionFacts) *MemoryCatalog {
-	return &MemoryCatalog{MemoryActivity: MemoryActivity{Facts: ActivityFacts{At: time.Unix(1_700_000_200, 0), SeesAll: true, Sessions: sessions}}}
+	return &MemoryCatalog{MemoryActivity: MemoryActivity{Activity: ActivityFacts{At: time.Unix(1_700_000_200, 0), SeesAll: true, Sessions: sessions}}}
 }
 
 func TestSessionIDReadsWhatItWrites(t *testing.T) {
@@ -125,7 +125,7 @@ func TestActivityAnswer(t *testing.T) {
 			f.Program, f.SinceTransaction = "caf\xe9", nil
 		}),
 	)
-	catalog.Facts.Connections = ConnectionsInUse{Max: 100, Kept: 3, Databases: []ConnectionsOfBase{
+	catalog.Activity.Connections = ConnectionsInUse{Max: 100, Kept: 3, Databases: []ConnectionsOfBase{
 		{Database: "shop", Used: 60, Running: 3, Open: 2, Owner: "shop_app"}, {Database: "postgres", Used: 3, Owner: "postgres"}, {Database: "by_hand", Used: 2, Owner: "postgres"},
 	}}
 	got, err := activityService(catalog).Activity(context.Background())
@@ -186,7 +186,7 @@ func TestStopASession(t *testing.T) {
 
 		// Between the look and the signal the query ended by itself.
 		catalog = withSessions(facts)
-		catalog.BeforeEnd = func() { catalog.Facts.Sessions = nil }
+		catalog.BeforeEnd = func() { catalog.Activity.Sessions = nil }
 		if _, err = call(activityService(catalog)); err != (SessionGone{}) || len(catalog.Signals) != 0 {
 			t.Errorf("%s, ended meanwhile: %v %v", name, err, catalog.Signals)
 		}

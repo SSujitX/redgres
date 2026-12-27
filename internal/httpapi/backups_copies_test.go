@@ -458,23 +458,42 @@ func TestOwnerPasswordChangeReachesTheCopies(t *testing.T) {
 
 // A copy holds what a download holds. Two pieces of code read the same folder for it.
 func TestACopyIsTheSameFileAsADownload(t *testing.T) {
-	f := newBackupsFixture(t)
-	f.add(testSet{id: setA, at: daysAgo(1), databases: map[string]string{"storefront": strings.Repeat("rows ", 4000), "shop_old": "bad"}, failed: []string{"shop_old"}})
-	size := *f.item(setA).FileBytes
-	rec := f.call(http.MethodGet, backupsPath+"/download/"+f.ticket(setA).Ticket, "")
-	reader, _ := openBackupFile(t, rec.Body.Bytes())
+	two := map[string]string{"storefront": strings.Repeat("rows ", 4000), "shop_old": "bad"}
+	for name, c := range map[string]struct {
+		testSet
+		tested string
+	}{
+		"one failed its test": {testSet{databases: two, failed: []string{"shop_old"}}, "failed"},
+		"one had no room for its test": {testSet{databases: two, failed: []string{"shop_old"}, change: func(in *backupwork.Inventory) {
+			in.Untested = []backup.Gap{{Part: backup.PartDatabase, Name: "shop_old", Reason: backup.UntestedNoRoom}, {Part: "made up"}}
+		}}, "passed"},
+		"nobody tested it":                   {testSet{databases: two, untested: true}, "not_tested"},
+		"without Redis and without the rest": {testSet{without: []string{backup.PartRedis, backup.PartRecords}}, "passed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newBackupsFixture(t)
+			c.id, c.at = setA, daysAgo(1)
+			f.add(c.testSet)
+			size := *f.item(setA).FileBytes
+			rec := f.call(http.MethodGet, backupsPath+"/download/"+f.ticket(setA).Ticket, "")
+			reader, _ := openBackupFile(t, rec.Body.Bytes())
 
-	set, err := copies.OpenSet(f.catalog, setA, func() ([]byte, error) { return []byte("the key of the vault\n"), nil }, func(fs.FileInfo) error { return nil })
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer set.Close()
-	if set.Size != size {
-		t.Errorf("%d bytes, a download has %d", set.Size, size)
-	}
-	one, _ := json.Marshal(set.Source.Contents)
-	other, _ := json.Marshal(reader.Contents())
-	if string(one) != string(other) {
-		t.Errorf("a copy says\n%s\na download says\n%s", one, other)
+			set, err := copies.OpenSet(f.catalog, setA, func() ([]byte, error) { return []byte("the key of the vault\n"), nil }, func(fs.FileInfo) error { return nil })
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer set.Close()
+			if set.Size != size {
+				t.Errorf("%d bytes, a download has %d", set.Size, size)
+			}
+			if got := set.Source.Contents.Tested; got != c.tested || set.Passed != (c.tested == "passed") {
+				t.Errorf("the test says %q, %v", got, set.Passed)
+			}
+			one, _ := json.Marshal(set.Source.Contents)
+			other, _ := json.Marshal(reader.Contents())
+			if string(one) != string(other) {
+				t.Errorf("a copy says\n%s\na download says\n%s", one, other)
+			}
+		})
 	}
 }

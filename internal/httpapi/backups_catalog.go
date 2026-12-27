@@ -484,16 +484,8 @@ func openInventory(dir string) (*os.File, error) {
 func (b *storedBackup) describe(in *backupwork.Inventory, size int64) {
 	b.inventoryBytes = size
 	b.server, b.postgres = plainText(in.Server, 253), max(0, in.PostgreSQL)
-	for _, one := range in.Without {
-		if one.IsWithout() && !b.isWithout(one.Part) {
-			b.without = append(b.without, one)
-		}
-	}
-	for _, one := range in.Untested {
-		if one.IsUntested() && (one.Name == "" || backupwork.ValidName(one.Name)) && len(b.untested) < maxNamed {
-			b.untested = append(b.untested, one)
-		}
-	}
+	b.without, b.untested = in.Gaps()
+	b.untested = b.untested[:min(len(b.untested), maxNamed)]
 	if b.redis = nil; !b.isWithout(backup.PartRedis) {
 		b.redis = &backupwork.RedisData{Keys: max(0, in.RedisData.Keys), Users: max(0, in.RedisData.Users)}
 	}

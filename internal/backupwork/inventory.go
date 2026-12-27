@@ -356,3 +356,19 @@ func grants(list []Grant, rights []string) bool {
 	}
 	return true
 }
+
+// Gaps are Without and Untested without what cannot be true: nobody checks an inventory
+// for them when it is read, because no job goes by them.
+func (in *Inventory) Gaps() (without, untested []backup.Gap) {
+	for _, one := range in.Without {
+		if one.IsWithout() && !slices.ContainsFunc(without, func(g backup.Gap) bool { return g.Part == one.Part }) {
+			without = append(without, one)
+		}
+	}
+	for _, one := range in.Untested {
+		if one.IsUntested() && (one.Name == "" || ValidName(one.Name)) {
+			untested = append(untested, one)
+		}
+	}
+	return without, untested
+}

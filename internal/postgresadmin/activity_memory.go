@@ -7,7 +7,7 @@ import (
 
 // MemoryActivity is the part of MemoryCatalog behind the page Activity.
 type MemoryActivity struct {
-	Facts       ActivityFacts
+	Activity    ActivityFacts
 	ActivityErr error
 	// Signals are the sessions that were asked to stop, "cancel" or "end" before the id.
 	Signals   []string
@@ -26,11 +26,11 @@ type MemoryActivity struct {
 }
 
 func (m *MemoryActivity) ActivityNow(context.Context) (ActivityFacts, error) {
-	return m.Facts, m.ActivityErr
+	return m.Activity, m.ActivityErr
 }
 
 func (m *MemoryActivity) find(id SessionID) int {
-	return slices.IndexFunc(m.Facts.Sessions, func(one SessionFacts) bool {
+	return slices.IndexFunc(m.Activity.Sessions, func(one SessionFacts) bool {
 		return one.PID == id.PID && one.BackendStart == id.BackendStart && one.QueryStart == id.QueryStart
 	})
 }
@@ -43,7 +43,7 @@ func (m *MemoryActivity) SessionNow(_ context.Context, id SessionID) (SessionFac
 	if at < 0 {
 		return SessionFacts{}, ErrNotFound
 	}
-	return m.Facts.Sessions[at], nil
+	return m.Activity.Sessions[at], nil
 }
 
 func (m *MemoryActivity) CancelQuery(_ context.Context, id SessionID) (bool, error) {
@@ -64,7 +64,7 @@ func (m *MemoryActivity) signal(what string, id SessionID) (bool, error) {
 	}
 	m.Signals = append(m.Signals, what+" "+id.String())
 	if !m.Unmoved {
-		m.Facts.Sessions = slices.Delete(slices.Clone(m.Facts.Sessions), at, at+1)
+		m.Activity.Sessions = slices.Delete(slices.Clone(m.Activity.Sessions), at, at+1)
 	}
 	return true, nil
 }

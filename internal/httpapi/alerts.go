@@ -430,12 +430,3 @@ func shownClient(address string) string {
 	}
 	return address
 }
-
-// installedAt is when the records of Redgres on this server began.
-func (s *Server) installedAt(ctx context.Context) (time.Time, error) {
-	var installed string
-	if err := s.db.QueryRowContext(ctx, `SELECT min(applied_at) FROM schema_migrations`).Scan(&installed); err != nil {
-		return time.Time{}, err
-	}
-	return time.Parse(time.RFC3339Nano, installed)
-}

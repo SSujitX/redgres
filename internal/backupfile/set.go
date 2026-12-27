@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -136,16 +137,19 @@ func OpenSet(dir, id string, vaultKey []byte, allowed func(fs.FileInfo) error) (
 			others[artifact.Path] = artifact
 		}
 	}
+	without, untested := inventory.Gaps()
 	for _, db := range inventory.Databases {
 		dump, ok := dumps[db.File]
 		if !ok || dump.Name != db.Name {
 			return nil, errors.New("a database has no dump in the manifest")
 		}
-		if dump.Kind == backupset.ArtifactKindPostgresUnverified {
+		// There was no room to try this one. That says nothing against it.
+		untried := slices.ContainsFunc(untested, func(g backupset.Gap) bool { return g.Part == backupset.PartDatabase && g.Name == db.Name })
+		if dump.Kind == backupset.ArtifactKindPostgresUnverified && !untried {
 			contents.Tested = testedFailed // one database is enough for that
 		}
 		contents.Files = append(contents.Files, backupwork.File{Name: db.File, Bytes: dump.SizeBytes, SHA256: dump.SHA256, Database: db.Name,
-			Verified: good && dump.Kind == backupset.ArtifactKindPostgresDatabase})
+			Verified: good && !untried && dump.Kind == backupset.ArtifactKindPostgresDatabase})
 	}
 	s.Passed = contents.Tested == testedPassed
 	// A backup can be without Redis or without the records (ADR-034). What it lacks
@@ -170,7 +174,7 @@ func OpenSet(dir, id string, vaultKey []byte, allowed func(fs.FileInfo) error) (
 	if len(vaultKey) > 0 {
 		made(backupwork.VaultKeyName, vaultKey)
 	}
-	made(backupwork.ReadmeName, []byte(Readme(contents, s.Server)))
+	made(backupwork.ReadmeName, []byte(Readme(contents, s.Server, without, untested)))
 
 	s.Source = Source{Contents: contents, Open: func(name string) (io.ReadCloser, error) {
 		one, ok := open[name]

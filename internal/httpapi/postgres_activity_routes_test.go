@@ -27,7 +27,7 @@ func activityFixture(t *testing.T, changeIt func(*postgresadmin.MemoryCatalog)) 
 	f := newKeyFixture(t)
 	bytes := int64(5000)
 	catalog := &postgresadmin.MemoryCatalog{MemoryActivity: postgresadmin.MemoryActivity{
-		Facts: postgresadmin.ActivityFacts{SeesAll: true,
+		Activity: postgresadmin.ActivityFacts{SeesAll: true,
 			Connections: postgresadmin.ConnectionsInUse{Max: 100, Kept: 3, Databases: []postgresadmin.ConnectionsOfBase{{Database: "shop", Used: 9, Running: 1, Owner: "shop_app"}}},
 			Sessions: []postgresadmin.SessionFacts{{PID: 4211, Backend: "client backend", Database: "shop", User: "app_shop", Member: true, State: "active",
 				BackendStart: 1_700_000_000_000_001, QueryStart: 1_700_000_100_000_002, SinceQuery: 90,
@@ -143,7 +143,7 @@ func TestActivityStops(t *testing.T) {
 
 func TestActivityRefusals(t *testing.T) {
 	first := func(change func(*postgresadmin.SessionFacts)) func(*postgresadmin.MemoryCatalog) {
-		return func(catalog *postgresadmin.MemoryCatalog) { change(&catalog.Facts.Sessions[0]) }
+		return func(catalog *postgresadmin.MemoryCatalog) { change(&catalog.Activity.Sessions[0]) }
 	}
 	for name, c := range map[string]struct {
 		change  func(*postgresadmin.MemoryCatalog)
@@ -163,7 +163,7 @@ func TestActivityRefusals(t *testing.T) {
 			c.ActivityErr = postgresadmin.NoConnectionLeft{Message: "All are in use."}
 		}, "end", http.StatusServiceUnavailable, CodeDependencyUnavailable, "All are in use.", "process 4211"},
 		"the signal fails":    {func(c *postgresadmin.MemoryCatalog) { c.SignalErr = errors.New(activitySecret) }, "cancel", http.StatusServiceUnavailable, CodeDependencyUnavailable, "PostgreSQL is unavailable", "shop"},
-		"gone at last moment": {func(c *postgresadmin.MemoryCatalog) { c.BeforeEnd = func() { c.Facts.Sessions = nil } }, "end", http.StatusConflict, CodeConflict, "Nothing was stopped", "shop"},
+		"gone at last moment": {func(c *postgresadmin.MemoryCatalog) { c.BeforeEnd = func() { c.Activity.Sessions = nil } }, "end", http.StatusConflict, CodeConflict, "Nothing was stopped", "shop"},
 	} {
 		f, catalog := activityFixture(t, c.change)
 		if got := f.expect(f.stop(c.what, websiteID), c.status, c.code); !strings.Contains(got.Message, c.message) || strings.Contains(got.Message, activitySecret) {

@@ -61,7 +61,8 @@ func stateOf(ctx context.Context, ping PingFunc) (state, reason string) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, pingTime)
 	defer cancel()
-	switch err := ping(ctx); {
+	err := ping(ctx)
+	switch {
 	case err == nil:
 		return "ok", ""
 	case errors.Is(err, ErrNotConfigured):
