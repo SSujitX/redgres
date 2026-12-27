@@ -32,7 +32,7 @@ const (
 
 // The scripts are constants, so this list is complete: a text with a name in it
 // would be another text.
-var scripts = []string{databaseQuestion, turnOnTrusted, turnOnMoved, turnOnInPlace, turnOff, preloadQuestion}
+var scripts = []string{databaseQuestion, turnOnTrusted, turnOnMoved, turnOnInPlace, turnOff, readCounters, preloadQuestion}
 
 // postgresCall is one start of a program as the account postgres.
 type postgresCall struct {
@@ -182,6 +182,10 @@ func (f *fakePostgres) AsPostgres(ctx context.Context, input, program string, ar
 		return madeInPlace + "\n", "", 0, nil
 	case turnOnTrusted, turnOnMoved:
 		f.on = true
+	case readCounters:
+		if database != adminDatabase || !strings.Contains(f.running, "pg_stat_statements") {
+			f.t.Errorf("made the counters readable in %q, with %q loaded", database, f.running)
+		}
 	case turnOff:
 		f.on = false
 	}
@@ -289,7 +293,7 @@ func withPostgres(t *testing.T) (*server, *fakePostgres) {
 
 func TestExtensionScriptsHoldNoNames(t *testing.T) {
 	variable := regexp.MustCompile(`:["']?[A-Za-z_]+["']?`)
-	allowed := []string{`:"extension"`, `:'extension'`, `:"scratch"`, `:'database'`, `:'file'`, `:free`, `:quiet`}
+	allowed := []string{`:"extension"`, `:'extension'`, `:"scratch"`, `:'database'`, `:'file'`, `:free`, `:quiet`, `:missing`}
 	for _, script := range scripts {
 		if strings.Contains(strings.ToUpper(script), "CASCADE") {
 			t.Errorf("a script removes more than it names:\n%s", script)
@@ -404,6 +408,9 @@ func TestExtensionOn(t *testing.T) {
 		want := []string{databaseQuestion}
 		if c.change != "" {
 			want = append(want, c.change)
+		}
+		if c.extension == "pg_stat_statements" && c.failed == "" {
+			want = append(want, readCounters)
 		}
 		if run.Failed != c.failed || run.EndedAt == nil || !slices.Equal(pg.asked(), want) || pg.on != c.on {
 			t.Errorf("%s: failed %q, %d scripts, on %t", name, run.Failed, len(pg.asked()), pg.on)

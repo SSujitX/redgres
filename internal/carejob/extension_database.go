@@ -127,6 +127,22 @@ DROP EXTENSION :"extension";
 COMMIT;
 `
 
+	// readCounters lets the console read what pg_stat_statements counts, for the page
+	// Activity (ADR-035). The counters are of the whole server, and the console only looks
+	// for them here: in the database of a project, its owner could put a function of his
+	// own in the place of this one. deploy/lib/platform.sh has the same for an update.
+	readCounters = lockWait + `BEGIN;
+SELECT NOT EXISTS (SELECT FROM pg_extension WHERE extname = 'pg_stat_statements') AS missing \gset
+\if :missing
+CREATE SCHEMA IF NOT EXISTS redgres_stats AUTHORIZATION postgres;
+REVOKE ALL ON SCHEMA redgres_stats FROM PUBLIC;
+CREATE EXTENSION pg_stat_statements WITH SCHEMA redgres_stats;
+\endif
+SELECT format('GRANT USAGE ON SCHEMA %I TO redgres_admin', n.nspname)
+ FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace WHERE e.extname = 'pg_stat_statements' \gexec
+COMMIT;
+`
+
 	// preloadQuestion asks what the running PostgreSQL loaded at its start, where that
 	// came from, which files set it now, and how many lines of the settings PostgreSQL
 	// cannot use as they are. The line of the job itself is left out of that number: until
@@ -295,6 +311,7 @@ func (j *Job) extensionOn(ctx context.Context, pg cluster, entry pgextensions.Ex
 	switch how {
 	case already:
 		fmt.Fprintf(j.out, "%s is on in the database %s already.\n", name, database)
+		j.countersFor(ctx, pg, entry)
 		return nil
 	case asTrusted:
 		fmt.Fprintf(j.out, "Turning %s on in the database %s. PostgreSQL trusts this extension, so it is made in the schema public.\n", name, database)
@@ -331,7 +348,19 @@ func (j *Job) extensionOn(ctx context.Context, pg cluster, entry pgextensions.Ex
 		return err
 	}
 	fmt.Fprintf(j.out, "%s is on.\n", name)
+	j.countersFor(ctx, pg, entry)
 	return nil
+}
+
+// countersFor makes the counters of pg_stat_statements readable for the page Activity.
+// The extension of the project works without it, so a failure is only written down.
+func (j *Job) countersFor(ctx context.Context, pg cluster, entry pgextensions.Extension) {
+	if entry.Preload != "pg_stat_statements" {
+		return
+	}
+	if _, err := j.psql(ctx, pg, adminDatabase, changeTime, readCounters); err != nil {
+		fmt.Fprintln(j.out, "The page Activity cannot show the slowest queries yet: PostgreSQL did not turn pg_stat_statements on in its own database, postgres.")
+	}
 }
 
 // inPlace makes an extension that cannot be moved, and says what psql said. While
@@ -514,6 +543,7 @@ func (j *Job) extensionLoad(ctx context.Context, boot Boot, pg cluster, entry pg
 	if slices.Contains(facts.libraries(), library) {
 		// What the console read can be older than the last start of PostgreSQL.
 		fmt.Fprintf(j.out, "PostgreSQL has loaded %s already.\n", library)
+		j.countersFor(ctx, pg, entry)
 		j.lookAgain(ctx, boot)
 		return nil
 	}
@@ -598,6 +628,7 @@ func (j *Job) extensionLoad(ctx context.Context, boot Boot, pg cluster, entry pg
 	switch {
 	case up && slices.Contains(after.libraries(), library):
 		fmt.Fprintf(j.out, "PostgreSQL runs again and has loaded %s.\n", library)
+		j.countersFor(critical, pg, entry)
 		j.lookAgain(critical, boot)
 		return nil
 	case up:

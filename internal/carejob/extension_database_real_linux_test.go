@@ -109,7 +109,9 @@ func TestRealExtensions(t *testing.T) {
 	// of the first three, the administrator would change nothing in this database. With
 	// the last one a transaction does not see what others committed since it began,
 	// while PostgreSQL itself finds it.
-	r.sql(adminDatabase, `CREATE ROLE :"owner" NOLOGIN;
+	// The role of the console is there in a container with Redgres, and otherwise made here.
+	r.sql(adminDatabase, `SELECT 'CREATE ROLE redgres_admin NOLOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'redgres_admin') \gexec
+CREATE ROLE :"owner" NOLOGIN;
 CREATE DATABASE :"shop" OWNER :"owner";
 ALTER DATABASE :"shop" SET default_transaction_read_only = on;
 ALTER DATABASE :"shop" SET statement_timeout = '1ms';
@@ -614,6 +616,12 @@ func (r *realServer) atTheStart(t *testing.T) {
 	}
 	if left, _ := filepath.Glob(confDir(r.pg) + "/.*.redgres"); len(left) > 0 {
 		t.Errorf("files of the writer are left: %v", left)
+	}
+	// The console can read the counters in the database postgres (ADR-035), and nobody
+	// else there.
+	if got := r.sql(adminDatabase, `SELECT e.extowner::regrole::text || ' ' || has_schema_privilege('redgres_admin', n.oid, 'USAGE') || ' ' || has_schema_privilege('pg_read_all_stats', n.oid, 'USAGE')
+ FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace WHERE e.extname = 'pg_stat_statements' AND n.nspname = 'redgres_stats';`); got != "postgres true false" {
+		t.Errorf("the counters for the page Activity: %q", got)
 	}
 	// Now the extension works, and it does not keep the password of a role.
 	if err := r.on(entry); err != nil || r.where(entry.Name) != "public postgres" {

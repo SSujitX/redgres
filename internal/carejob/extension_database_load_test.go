@@ -134,12 +134,16 @@ func TestExtensionLoad(t *testing.T) {
 		t.Errorf("wrote %v, restarted %v", pg.changes, pg.restarts)
 	}
 	// Before, after the write, after the restart, and for the look that the console
-	// reads next.
-	if want := []string{preloadQuestion, preloadQuestion, preloadQuestion, preloadQuestion}; !slices.Equal(pg.asked(), want) {
+	// reads next. The page Activity can read what it counts.
+	if want := []string{preloadQuestion, preloadQuestion, preloadQuestion, readCounters, preloadQuestion}; !slices.Equal(pg.asked(), want) {
 		t.Errorf("%d scripts", len(pg.asked()))
 	}
 	for _, call := range pg.calls {
-		if strings.HasSuffix(call.program, "/psql") && (call.database() != adminDatabase || fmt.Sprint(call.variables()) != "map[file:"+ourFile+"]") {
+		variables := "map[file:" + ourFile + "]"
+		if call.script == readCounters {
+			variables = "map[]"
+		}
+		if strings.HasSuffix(call.program, "/psql") && (call.database() != adminDatabase || fmt.Sprint(call.variables()) != variables) {
 			t.Errorf("psql in %q with %v", call.database(), call.variables())
 		}
 	}
@@ -175,6 +179,27 @@ func TestExtensionLoadFindsItLoaded(t *testing.T) {
 	}
 	if steps := strings.Join(s.sys.steps, " "); strings.Contains(steps, "restarting") {
 		t.Errorf("steps %s", steps)
+	}
+	if !slices.Contains(pg.asked(), readCounters) {
+		t.Error("the page Activity cannot read what was counted before this release")
+	}
+}
+
+// The page Activity is not what the owner asked for here, so what is in its way does not
+// fail the action. It is in the output.
+func TestExtensionLoadWithoutTheCounters(t *testing.T) {
+	s, pg := loadable(t)
+	pg.refuse[readCounters] = "42501"
+	if run := s.do(load); run.Failed != "" || pg.running != "pg_stat_statements" || !strings.Contains(s.sys.files[servercare.OutputFile], "The page Activity cannot show") {
+		t.Errorf("%+v\n%s", run, s.sys.files[servercare.OutputFile])
+	}
+
+	// Another library counts nothing.
+	s, pg = withPostgres(t)
+	pg.running = "auto_explain"
+	s.countersFor(t.Context(), cluster{major: 18, version: "18", name: "main"}, pgextensions.Extension{Name: "auto_explain", Preload: "auto_explain"})
+	if len(pg.asked()) != 0 {
+		t.Errorf("asked %q", pg.asked())
 	}
 }
 
