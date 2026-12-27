@@ -153,6 +153,7 @@ source_files=(
   "${script_dir}/lib/platform.sh"
   "${script_dir}/lib/platform_rhel.sh"
   "${script_dir}/lib/mutate.sh"
+  "${script_dir}/lib/limits.sh"
   "${script_dir}/lib/app_install.sh"
   "${script_dir}/lib/finish.sh"
   "${script_dir}/lib/backup_units.sh"

@@ -103,4 +103,17 @@ check_warning 'nor before the question' '' ''
 check_warning 'nor when the installation goes on, where it cannot be changed' 'redis_version=8.8 REDGRES_INSTALL_RESUME=1' ''
 check_warning 'nor about a Redis that is here' 'redis_mode=existing expect_redis_series=8.8' ''
 
+# ARGS: NAME KB EXPECTED
+check_memory() {
+  local got
+  got="$(REDGRES_INSTALL_RESUME="${4:-0}"; REDGRES_MEMINFO=/dev/stdin redgres_memory_warning <<<"MemTotal: $2 kB")"
+  [[ "${got}" == "$3" ]] || fail "$1: got '${got}', want '$3'"
+  echo "ok - $1"
+}
+check_memory 'a server with 1 GB is told what it is good for' 985088 \
+  'This server has 962 MB of memory, which is enough to try Redgres. For websites take 2 GB at least, better 4 GB.'
+check_memory 'one with 2 GB is not, although it shows some less' 1850000 ''
+check_memory 'nor one with 4 GB' 4005000 ''
+check_memory 'nor an installation that goes on' 985088 '' 1
+
 echo 'interactive logic passed'

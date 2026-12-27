@@ -163,7 +163,7 @@ rehearse() {
   say "${system}, Redgres ${versions[0]} and ${versions[1]}"
   download || { echo 'not ok the image'; return 1; }
   network && boot && wait_for_vm || return 1
-  tar -C "${here}" -cf - inside.sh console.py -C .. host_state.sh | vm 'mkdir -m 700 vm && tar --no-same-owner -xf - -C vm && chmod 755 vm/*' &&
+  tar -C "${here}" -cf - inside.sh console.py load.sh -C .. host_state.sh | vm 'mkdir -m 700 vm && tar --no-same-owner -xf - -C vm && chmod 755 vm/*' &&
     tar -C "${releases}" -cf - . | vm 'mkdir -m 700 release && tar --no-same-owner --no-overwrite-dir -xf - -C release && chmod 600 release/*' || return 1
 
   step 'the machine' ./vm/inside.sh prepare "https://github.com/${GITHUB_REPOSITORY}" "${GITHUB_SHA}" || return 1
@@ -174,6 +174,7 @@ rehearse() {
   step 'its data' ./vm/console.py data || true
   step 'the URL of its Redis user' ./vm/console.py redis present || true
   other_computers || true
+  step 'pgAdmin' ./vm/console.py pgadmin || true
   step 'terminal' ./vm/console.py terminal || true
   step 'extensions of PostgreSQL' ./vm/console.py extensions || true
   step 'the data after PostgreSQL restarted for one' ./vm/console.py data || true
@@ -187,7 +188,14 @@ rehearse() {
   step 'updates of the system' ./vm/console.py updates || true
   step 'SELinux' ./vm/inside.sh selinux || true
   restart || return 1
+  step 'what 1.5.1 left on a server' ./vm/inside.sh older || true
   step 'update' ./vm/inside.sh update "${versions[1]}" || true
+  step 'the limits after the update' ./vm/inside.sh limits updated || true
+  step 'pgAdmin after the update' ./vm/console.py pgadmin || true
+  step 'the settings that wait' ./vm/console.py waiting || true
+  step 'the limits after the restart' ./vm/inside.sh limits || true
+  step 'twenty websites at once' ./vm/load.sh || true
+  step 'PostgreSQL ends by itself' ./vm/inside.sh comes-back || true
   step 'the data after the update' ./vm/console.py data || true
   step 'rollback' ./vm/inside.sh rollback "${versions[0]}" || true
   step 'after the rollback' ./vm/inside.sh host || true
@@ -199,6 +207,7 @@ rehearse() {
   step 'uninstall' ./vm/inside.sh remove || true
   step 'a new server from that file' ./vm/inside.sh move "${versions[1]}" /root/vm/everything.age || true
   step 'what the new server promises' ./vm/inside.sh host || true
+  step 'its limits' ./vm/inside.sh limits || true
   step 'the data of the old server' ./vm/console.py data || true
   step 'the packages of its extensions, from the page' ./vm/console.py packages || true
   step 'the database that waited for them' ./vm/inside.sh later maps || true

@@ -283,6 +283,15 @@ redgres_postgres_ctl() {
   fi
 }
 
+# ARG: MAJOR
+redgres_postgres_unit() {
+  if redgres_is_rhel; then
+    printf 'postgresql-%s.service' "$1"
+  else
+    printf 'postgresql@%s-main.service' "$1"
+  fi
+}
+
 redgres_pg_isready() {
   if redgres_is_rhel; then
     "/usr/pgsql-${postgres_version}/bin/pg_isready" "$@"

@@ -20,7 +20,7 @@ t() {
   out="$(REPO="${repo}" W="${work}/case" bash -c '
     set -euo pipefail
     script_dir="${REPO}/deploy"
-    for lib in common ui progress pins state questions redis_acl platform platform_rhel mutate app_install finish backup_units helper_units release; do
+    for lib in common ui progress pins state questions redis_acl platform platform_rhel mutate limits app_install finish backup_units helper_units release; do
       [[ ! -f "${REPO}/deploy/lib/${lib}.sh" ]] || source "${REPO}/deploy/lib/${lib}.sh"
     done
     export REDGRES_INSTALL_STATE_DIR="${W}/state" REDGRES_ETC_DIR="${W}/etc" REDGRES_VAR_DIR="${W}/var" REDGRES_PG_ROOT="${W}/pg"
@@ -954,6 +954,16 @@ t 'what root and Docker read for pgAdmin never comes from the web process' '
   [[ "$(cat "${dir}/pgadmin-compose.env")" == "PGADMIN_DEFAULT_EMAIL=admin@redgres.com"$'"'\n'"'"PGADMIN_DEFAULT_PASSWORD=${pass}" ]]
   [[ "$(cat "${copies}/pgadmin.pass") $(cat "${copies}/pgadmin.master")" == "${pass} ${master}" && ! -e "${W}/victim" ]]
   ! redgres_expert_tools_compose_yaml | grep /var/lib/redgres/secrets'
+t 'the secret between the console and pgAdmin is in two files and nowhere else' '
+  redgres_write_pgadmin_files >"${W}/out"
+  secret="$(cat "${W}/etc/pgadmin/pgadmin.gate")"; [[ "${#secret}" -eq 32 ]]
+  [[ "$(cat "${W}/var/secrets/pgadmin.gate")" == "${secret}" ]]
+  [[ "$(stat -c %a "${W}/etc/pgadmin/pgadmin.gate") $(stat -c %a "${W}/var/secrets/pgadmin.gate")" == "400 600" ]]
+  [[ "${EUID}" -ne 0 || "$(stat -c %u "${W}/etc/pgadmin/pgadmin.gate")" == 5050 ]]; belongs redgres:redgres "${W}/var/secrets/pgadmin.gate"
+  [[ "$(grep -rlF "${secret}" "${W}" | sort | tr "\n" " ")" == "${W}/etc/pgadmin/pgadmin.gate ${W}/var/secrets/pgadmin.gate " ]]
+  ! redgres_expert_tools_compose_yaml | grep -F "${secret}"
+  echo changed >"${W}/var/secrets/pgadmin.gate"; redgres_write_pgadmin_files >"${W}/out"
+  [[ "$(cat "${W}/etc/pgadmin/pgadmin.gate") $(cat "${W}/var/secrets/pgadmin.gate")" == "${secret} ${secret}" ]]'
 t 'an older server keeps its pgAdmin passwords, unless they are not from the installer' '
   mkdir "${W}/var/secrets"; old=AAAABBBBCCCCDDDDEEEEFFFFGGGG+/12
   echo "${old}" >"${W}/var/secrets/pgadmin.master"; printf "%s\n" "\${HOME}\$(id)" >"${W}/var/secrets/pgadmin.pass"
@@ -1162,7 +1172,7 @@ steps='
     finish_restore snapshot_rollback_runtime restore_rollback_runtime clear_requests drop_backup_requests fit_older_backup_timer note_unfinished forget_unfinished \
     write_unit_file release_state_folder ensure_domain_secret_env fetch_expert_tools update_expert_tools install_domain_runtime install_bootstrap_ufw_helper \
     ensure_backup_env answers start_triggers sync_backup_units ensure_postgres_extensions sync_helper_units prune_releases prune_release_downloads \
-    redis_acl_notice redis_log_limit; do
+    redis_acl_notice redis_log_limit update_limits limits_notice; do
     eval "redgres_${step}() { echo ${step} \"\$(basename \"\$(readlink \"\${link}\")\")\" >>\"\${W}/calls\"; }"
   done
   docker() { :; }
@@ -1366,6 +1376,146 @@ t 'a repeated install leaves an open PostgreSQL open, and a closed one closed' '
   run
   [[ "$(cat "${W}/listen.conf")" == "listen_addresses = '"'*'"'" ]]
   cmp "${W}/pgbouncer.ini" "${W}/open.ini"'
+# --- the limits for many websites (ADR-033) ---
+t 'PgBouncer: a new server and an updated one get the same limits' '
+  redgres_pgbouncer_counts_clients() { :; }
+  has() { local line; for line in "$@"; do [[ "$(grep -cFx -- "${line}" <<<"${new}")" == 1 ]] || { echo "not once: ${line}"; return 1; }; done; }
+  old="$(redgres_pgbouncer_ini)"
+  new="$(redgres_pgbouncer_fit 200 <<<"${old}")"
+  has "max_client_conn = 1000" "max_db_client_connections = 400" "default_pool_size = 8" "max_db_connections = 9"
+  has "* = host=127.0.0.1 port=5432" "postgres = host=127.0.0.1 port=5432 pool_size=2 max_db_connections=2" "pool_mode = transaction"
+  # The own databases of the file come before the section of the settings.
+  [[ "$(grep -nE "^(postgres =|\[pgbouncer\]|max_client_conn)" <<<"${new}" | sed "s/^[0-9]*://; s/ .*//" | xargs)" == "postgres [pgbouncer] max_client_conn" ]]
+  # Nothing else changed, and never twice, also when PostgreSQL has another number by then.
+  [[ "$(diff <(echo "${old}") <(echo "${new}") | grep -c "^<")" == 2 ]]
+  [[ "$(redgres_pgbouncer_fit 200 <<<"${new}")" == "${new}" && "$(redgres_pgbouncer_fit 100 <<<"${new}")" == "${new}" ]]
+  new="$(redgres_pgbouncer_fit 100 <<<"${old}")"
+  has "max_client_conn = 1000" "default_pool_size = 5" "max_db_connections = 6"
+  # A PgBouncer before 1.24 does not start with a setting that it does not know.
+  redgres_pgbouncer_counts_clients() { return 1; }
+  new="$(redgres_pgbouncer_fit 200 <<<"${old}")"; has "max_client_conn = 1000" "max_db_connections = 9"
+  [[ "${new}" != *max_db_client_connections* ]]'
+t 'the pools of all websites fit into PostgreSQL' '
+  # Connections, kept for the console, for root, and websites that are all busy, some of them with
+  # a second user. PgBouncer has two of its own for the passwords.
+  for one in "200 10 3 20 20" "100 10 3 17 0"; do
+    read -r all console root sites second <<<"${one}"
+    ini="$(redgres_pgbouncer_ini | redgres_pgbouncer_fit "${all}")"
+    pool="$(sed -n "s/^default_pool_size = //p" <<<"${ini}")" most="$(sed -n "s/^max_db_connections = //p" <<<"${ini}")"
+    ((sites * pool + second * (most - pool) + 2 <= all - console - root)) || { echo "${one}: ${pool} ${most}"; exit 1; }
+  done'
+t 'what the owner changed in PgBouncer stays' '
+  redgres_pgbouncer_counts_clients() { :; }
+  ini="$(redgres_pgbouncer_ini)"
+  new="$(sed "s/^default_pool_size = 20/default_pool_size = 30/" <<<"${ini}" | redgres_pgbouncer_fit 200)"
+  grep -qx "default_pool_size = 30" <<<"${new}"; grep -qx "max_client_conn = 1000" <<<"${new}"; ! grep -q "^max_db_connections" <<<"${new}"
+  new="$(sed "s/^max_client_conn = 200/max_client_conn = 500/" <<<"${ini}" | redgres_pgbouncer_fit 200)"
+  grep -qx "max_client_conn = 500" <<<"${new}"; grep -qx "default_pool_size = 8" <<<"${new}"; ! grep -q "^max_db_client_connections" <<<"${new}"
+  own="$(sed "s/^max_client_conn = 200/max_client_conn=2000/; s/^default_pool_size = 20/default_pool_size = 21/" <<<"${ini}")"
+  [[ "$(redgres_pgbouncer_fit 200 <<<"${own}")" == "${own}" ]]
+  own="$(sed "s/^pool_mode = transaction/&\nmax_db_connections = 40/" <<<"${ini}")"
+  new="$(redgres_pgbouncer_fit 200 <<<"${own}")"
+  [[ "$(grep "^max_db_connections" <<<"${new}")" == "max_db_connections = 40" ]]'
+t 'a repeated install keeps the settings of the owner in PgBouncer, and adds what is missing' '
+  export REDGRES_PGBOUNCER_INI="${W}/pgbouncer.ini" REDGRES_PGBOUNCER_USERLIST="${W}/userlist.txt" REDGRES_POSTGRES_PASSFILE="${W}/pass" REDGRES_PGBOUNCER_SKIP_HOST=1
+  echo secret >"${W}/pass"
+  redgres_configure_fresh_pgbouncer >/dev/null; cp "${W}/pgbouncer.ini" "${W}/new.ini"
+  # The certificate of a domain, a number of the owner, and a setting that older versions did not have.
+  sed -i -e "s|^client_tls_cert_file = .*|client_tls_cert_file = /etc/redgres/tls/pg.pem|" -e "s/^default_pool_size = .*/default_pool_size = 12/" -e "/^server_login_retry/d" "${W}/pgbouncer.ini"
+  redgres_configure_fresh_pgbouncer >/dev/null
+  grep -qx "client_tls_cert_file = /etc/redgres/tls/pg.pem" "${W}/pgbouncer.ini"; grep -qx "default_pool_size = 12" "${W}/pgbouncer.ini"; grep -qx "server_login_retry = 1" "${W}/pgbouncer.ini"
+  [[ "$(cut -d= -f1 "${W}/pgbouncer.ini" | sort)" == "$(cut -d= -f1 "${W}/new.ini" | sort)" ]]
+  # A file that is not from Redgres is replaced, as before.
+  echo "[pgbouncer]" >"${W}/pgbouncer.ini"; redgres_configure_fresh_pgbouncer >/dev/null; cmp "${W}/pgbouncer.ini" "${W}/new.ini"'
+t 'the version of PgBouncer decides about a setting that came with 1.24' '
+  version() { printf "#!/bin/sh\necho PgBouncer %s\necho libevent 2.1\n" "$1" >"${W}/pgbouncer"; chmod +x "${W}/pgbouncer"; }
+  export REDGRES_PGBOUNCER_BIN="${W}/pgbouncer"
+  for one in 1.24.0 1.26.2 2.0.0; do version "${one}"; redgres_pgbouncer_counts_clients || { echo "${one}"; exit 1; }; done
+  for one in 1.16.1 1.23.1 0.99 unknown; do version "${one}"; fails redgres_pgbouncer_counts_clients || { echo "${one}"; exit 1; }; done'
+limits='
+  export REDGRES_POSTGRES_CONF_ROOT="${W}/pgconf" REDGRES_MEMINFO="${W}/meminfo" REDGRES_SYSTEMD_UNIT_DIR="${W}/units" REDGRES_ACCESS_LOCK_DIR="${W}/lock" REDGRES_PGBOUNCER_INI="${W}/pgbouncer.ini"
+  file="${W}/pgconf/18/main/conf.d/redgres-limits.conf"; mkdir -p "${file%/*}" "${W}/units" "${W}/pg"
+  [[ "${accounts}" -eq 0 || "${EUID}" -ne 0 ]] || chown -R postgres:postgres "${W}/pgconf"
+  memory() { echo "MemTotal: $1 kB" >"${W}/meminfo"; }
+  redgres_postgres_datadir() { echo "${W}"; }
+  redgres_pgbouncer_counts_clients() { :; }
+  redgres_run_as() { shift; "$@"; }
+  pg_free="max_connections reserved_connections idle_in_transaction_session_timeout temp_file_limit" pg_wrong=0 pg_waits="" pg_member=f pg_major=18
+  redgres_postgres_ask() {
+    case "$1" in
+      *server_version_num*) echo "${pg_major}" ;;
+      *"source = '"'default'"'"*) echo "${pg_free}" ;;
+      *"count(*) FILTER"*) [[ "$1" == *"${file}"* ]] || exit 9; echo "${pg_wrong}" ;;
+      *pg_has_role*) echo "${pg_member}" ;;
+      GRANT*) echo grant >>"${W}/calls" ;;
+      *"name = '"'max_connections'"'"*) sed -n "s/^max_connections = //p" "${file}" | grep . || echo 100 ;;
+      *pg_reload_conf*) echo reload >>"${W}/calls"; echo t ;;
+      *string_agg*) echo "${pg_waits}" ;;
+      *) echo "asked: $1"; exit 9 ;;
+    esac
+  }
+  memory 8000000
+'
+t 'PostgreSQL gets its limits by the memory of the server' "${limits}"'
+  conf() { redgres_memory_share; redgres_postgres_limits_conf 18 "${pg_free}" | grep -v "^#" | xargs; }
+  size="$(redgres_temp_file_limit 18)"; [[ "${size}" =~ ^[1-9][0-9]*$ ]]
+  rest="reserved_connections = 10 idle_in_transaction_session_timeout = 10min temp_file_limit = ${size}GB"
+  for kb in 3500000 4000000 16000000; do memory "${kb}"; [[ "$(conf)" == "max_connections = 200 ${rest}" ]] || { conf; exit 1; }; done
+  # What the kernel counts on servers with 1 and 2 GB.
+  for kb in 950000 2000000 3499999; do memory "${kb}"; [[ "$(conf)" == "${rest}" ]] || { conf; exit 1; }; done
+  # What the owner chose is not in the file.
+  memory 8000000; pg_free="reserved_connections"; [[ "$(conf)" == "reserved_connections = 10" ]]'
+t 'the limits of PostgreSQL are written once' "${limits}"'
+  redgres_postgres_limits 18 >/dev/null; belongs postgres:postgres "${file}"; [[ "$(stat -c %a "${file}")" == 644 ]]
+  echo "max_connections = 300" >"${file}"; redgres_postgres_limits 18; [[ "$(cat "${file}")" == "max_connections = 300" ]]
+  # Also an empty one, which is how somebody who wants none of them says so.
+  : >"${file}"; redgres_postgres_limits 18; [[ ! -s "${file}" ]]'
+t 'without a choice left, or with another PostgreSQL, there is no file' "${limits}"'
+  pg_free=""; redgres_postgres_limits 18; [[ ! -e "${file}" ]]
+  pg_free="temp_file_limit" pg_major=17; fails redgres_postgres_limits 18; [[ ! -e "${file}" ]]'
+t 'a file that PostgreSQL does not take is gone again' "${limits}"'
+  pg_wrong=1; fails redgres_postgres_limits 18; [[ ! -e "${file}" && -d "${file%/*}" ]]'
+t 'an update brings the limits, asks for no restart, and does nothing twice' "${limits}"'
+  printf "%s\n" postgres_cluster=18/main pgbouncer=1 >"${W}/etc/tls-targets"
+  redgres_pgbouncer_ini >"${W}/pgbouncer.ini"; chmod 640 "${W}/pgbouncer.ini"
+  systemctl() { echo "systemctl $*" >>"${W}/calls"; [[ "$1" != show ]] || echo 0; }
+  redgres_update_limits >/dev/null
+  grep -qx "max_connections = 200" "${file}"; grep -qx "default_pool_size = 8" "${W}/pgbouncer.ini"; [[ "$(stat -c %a "${W}/pgbouncer.ini")" == 640 ]]
+  [[ "$(grep -v "^systemctl show\|is-active" "${W}/calls" | xargs)" == "systemctl daemon-reload grant reload systemctl reload pgbouncer.service" ]] || { cat "${W}/calls"; exit 1; }
+  grep -qx "LimitNOFILE=8192" "${W}/units/pgbouncer.service.d/redgres.conf"
+  grep -qx "Restart=on-failure" "${W}/units/postgresql@18-main.service.d/redgres.conf"
+  cp "${file}" "${W}/one.conf"; cp "${W}/pgbouncer.ini" "${W}/one.ini"; rm "${W}/calls"; pg_member=t
+  redgres_update_limits >/dev/null; cmp "${file}" "${W}/one.conf"; cmp "${W}/pgbouncer.ini" "${W}/one.ini"
+  ! grep -q "grant\|reload pgbouncer\|restart" "${W}/calls"'
+t 'an update leaves alone what is not from Redgres' "${limits}"'
+  systemctl() { echo "systemctl $*" >>"${W}/calls"; [[ "$1" != show ]] || echo 0; }
+  # Without the databases of the installer.
+  redgres_update_limits; [[ ! -e "${W}/calls" && ! -e "${file}" ]]
+  # A PgBouncer that somebody else set up, and none.
+  echo postgres_cluster=18/main >"${W}/etc/tls-targets"; printf "[pgbouncer]\nmax_client_conn = 200\n" >"${W}/pgbouncer.ini"; cp "${W}/pgbouncer.ini" "${W}/one.ini"
+  redgres_update_limits >/dev/null; cmp "${W}/pgbouncer.ini" "${W}/one.ini"; [[ -e "${file}" && ! -e "${W}/units/pgbouncer.service.d" ]]
+  echo pgbouncer=1 >>"${W}/etc/tls-targets"; redgres_update_limits >/dev/null; cmp "${W}/pgbouncer.ini" "${W}/one.ini"'
+t 'PostgreSQL comes back on Debian and Ubuntu, where its package leaves it down' "${limits}"'
+  REDGRES_OS_FAMILY=rhel; redgres_postgres_comes_back 18; [[ -z "$(ls "${W}/units")" ]]
+  REDGRES_OS_FAMILY=debian; redgres_postgres_comes_back 18
+  [[ "$(grep -v "^#" "${W}/units/postgresql@18-main.service.d/redgres.conf" | xargs)" == "[Service] Restart=on-failure RestartSec=30s RestartForceExitStatus=1 2 3 SIGABRT SIGBUS SIGFPE SIGILL SIGKILL SIGSEGV RestartPreventExitStatus=0 OOMPolicy=continue" ]]'
+t 'the end of an update names the settings that wait for a restart' "${limits}"'
+  echo postgres_cluster=18/main >"${W}/etc/tls-targets"
+  [[ -z "$(redgres_limits_notice)" ]]
+  pg_waits="max_connections, reserved_connections"
+  text="$(redgres_limits_notice)"; [[ "${text}" == "NOTICE: some settings of PostgreSQL count from its next restart: ${pg_waits}."* && "${text}" == *"systemctl restart postgresql@18-main.service" ]]
+  rm "${W}/etc/tls-targets"; [[ -z "$(redgres_limits_notice)" ]]'
+t 'the job for extensions knows the numbers that wait for a restart' '
+  job="${REPO}/internal/carejob/extension_database.go"
+  if [[ -d "${REPO}/internal" ]]; then
+    REDGRES_MEMORY_KB=8000000
+    redgres_temp_file_limit() { echo 1; }
+    for name in max_connections reserved_connections; do
+      value="$(redgres_postgres_limits_conf 18 "${name}" | sed -n "s/^${name} = //p")"
+      grep -qF "('"'\${name}', '\${value}'"')" "${job}" || { echo "${name} ${value}"; exit 1; }
+    done
+    grep -qx "const limitsFile = \"redgres-limits.conf\"" "${job}"
+  fi'
 t 'the certificate scripts and the access job share one lock' '
   lock=/run/redgres-access/lock job="${REPO}/internal/accessjob/system_linux.go"
   # A copy of the installer alone has no Go files.

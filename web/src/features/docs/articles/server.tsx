@@ -508,9 +508,10 @@ export function Updates() {
       </p>
       <H2>Restart a service or the server</H2>
       <p>
-        A service that still runs the version from before an update says so. So does the server when a new kernel waits.
-        Restarting the server takes everything away for a minute or two. The page waits and shows the result. It refuses a
-        second restart within ten minutes, so that you can always get in.
+        A service that still runs the version from before an update says so, and PostgreSQL when it has settings that count
+        from its next start. So does the server when a new kernel waits. Restarting the server takes everything away for a
+        minute or two. The page waits and shows the result. It refuses a second restart within ten minutes, so that you
+        can always get in.
       </p>
       <H2>If something does not work</H2>
       <Terms>

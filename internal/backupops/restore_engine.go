@@ -319,6 +319,11 @@ func (e *engine) begin(ctx context.Context, p *piece, inDump map[string]bool) (*
 		literal(verifier)+" VALID UNTIL "+literal(time.Now().Add(e.limit+time.Hour).UTC().Format(time.RFC3339))); err != nil {
 		return a, err
 	}
+	// The index of a large table is sorted in files, and those can be more than one query
+	// may have (ADR-033). The login cannot change this limit itself.
+	if err := do(ctx, e.admin, "ALTER ROLE "+ident(a.Name)+" SET temp_file_limit = -1"); err != nil {
+		return a, err
+	}
 	if err := do(ctx, e.admin, createDatabase(a.temporary, p.Database)); err != nil {
 		if hasCode(err, "22023", "42704", "42809", "0A000") {
 			err = &restoreError{code: backupwork.FailedUnsupported, detail: plain(cmp.Or(p.Locale, p.Collate) + " " + p.Encoding), err: err}

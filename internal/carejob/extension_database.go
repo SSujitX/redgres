@@ -130,20 +130,30 @@ COMMIT;
 	// preloadQuestion asks what the running PostgreSQL loaded at its start, where that
 	// came from, which files set it now, and how many lines of the settings PostgreSQL
 	// cannot use as they are. The line of the job itself is left out of that number: until
-	// the restart PostgreSQL reports it as one that could not be applied.
+	// the restart PostgreSQL reports it as one that could not be applied. So are the two
+	// numbers that an update of Redgres left for the next restart, as it wrote them
+	// (deploy/lib/limits.sh, ADR-033). A number that the owner wrote there counts.
 	preloadQuestion = `SELECT json_build_object(
  'running', current_setting('shared_preload_libraries'),
  'source', (SELECT s.source FROM pg_settings s WHERE s.name = 'shared_preload_libraries'),
  'rows', (SELECT COALESCE(json_agg(json_build_object('file', f.sourcefile, 'setting', f.setting) ORDER BY f.seqno), '[]')
    FROM pg_file_settings f WHERE f.name = 'shared_preload_libraries'),
  'refused', (SELECT count(*) FROM pg_file_settings f
-   WHERE f.error IS NOT NULL AND (f.name IS DISTINCT FROM 'shared_preload_libraries' OR f.sourcefile IS DISTINCT FROM :'file')));
+   WHERE f.error IS NOT NULL AND (f.name IS DISTINCT FROM 'shared_preload_libraries' OR f.sourcefile IS DISTINCT FROM :'file')
+     AND NOT COALESCE(f.sourcefile = :'limits' AND (f.name, f.setting) IN (('max_connections', '200'), ('reserved_connections', '10')), false)));
+`
+
+	// waitingQuestion asks whether a file has a setting that counts from the next restart.
+	waitingQuestion = `SELECT EXISTS (SELECT FROM pg_settings WHERE pending_restart);
 `
 )
 
 // listenFile is a setting that the installer wrote into the same folder. A new file
 // beside it gets its owner and mode, so that PostgreSQL can read it.
 const listenFile = "redgres-listen.conf"
+
+// limitsFile has the numbers of connections that the installer or an update chose.
+const limitsFile = "redgres-limits.conf"
 
 // databaseFacts is what PostgreSQL says about one database and one extension.
 type databaseFacts struct {
@@ -472,11 +482,21 @@ func preloadText(list []string) string {
 // preload asks the database postgres about shared_preload_libraries.
 func (j *Job) preload(ctx context.Context, pg cluster) (preloadFacts, error) {
 	var facts preloadFacts
-	out, err := j.psql(ctx, pg, adminDatabase, askTime, preloadQuestion, "file="+preloadFile(pg))
+	out, err := j.psql(ctx, pg, adminDatabase, askTime, preloadQuestion, "file="+preloadFile(pg), "limits="+confDir(pg)+"/"+limitsFile)
 	if err == nil {
 		err = answerOf(out, &facts)
 	}
 	return facts, err
+}
+
+// settingsWait says that PostgreSQL has settings that it only takes at its next start.
+func (j *Job) settingsWait(ctx context.Context) bool {
+	pg, ours := j.cluster()
+	if !ours {
+		return false
+	}
+	out, err := j.psql(ctx, pg, adminDatabase, askTime, waitingQuestion)
+	return err == nil && strings.TrimSpace(out) == "t"
 }
 
 // preloaded asks the running PostgreSQL which libraries it loaded at its start, and

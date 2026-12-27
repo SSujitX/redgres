@@ -1060,6 +1060,22 @@ func TestLiveRestoreRefusesAndSurvivesTheUnusual(t *testing.T) {
 		same(t, "content", h.content(run.Name), h.content("strings"))
 		wantRun(t, h.do(request(backupwork.Forget, func(r *backupwork.Request) { r.Kept = h.kept()[0].ID })), "")
 	})
+	t.Run("an index that needs more files than one query may have", func(t *testing.T) {
+		h.project("sorted", "app_sorted", "sorted-pass")
+		h.sql("sorted", `SET ROLE app_sorted; CREATE TABLE words (w text); INSERT INTO words SELECT md5(i::text) FROM generate_series(1, 100000) i; CREATE INDEX words_w ON words (w)`)
+		sorted := h.backup(true)
+		h.sql("postgres", `ALTER SYSTEM SET temp_file_limit = '1MB'`)
+		h.sql("postgres", `ALTER SYSTEM SET maintenance_work_mem = '1MB'`)
+		h.sql("postgres", `SELECT pg_reload_conf(), pg_sleep(0.5)`)
+		defer h.sql("postgres", `SELECT pg_reload_conf()`)
+		defer h.sql("postgres", `ALTER SYSTEM RESET temp_file_limit`)
+		defer h.sql("postgres", `ALTER SYSTEM RESET maintenance_work_mem`)
+		if out, err := h.as("app_sorted", "sorted-pass", "sorted", "5432", `CREATE INDEX again ON words (w)`); err == nil || !strings.Contains(out, "temp_file_limit") {
+			t.Fatalf("the project itself has no limit: %v %s", err, out)
+		}
+		wantRun(t, h.do(restoreOf(sorted, "sorted", backupwork.Beside)), "")
+		wantRun(t, h.do(request(backupwork.Forget, func(r *backupwork.Request) { r.Kept = h.kept()[0].ID })), "")
+	})
 	t.Run("a link in the place of a dump", func(t *testing.T) {
 		linked := h.backup(true)
 		path := h.file(linked, "shop")

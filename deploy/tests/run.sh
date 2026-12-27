@@ -1791,6 +1791,8 @@ s2_lib_src() {
   source "${deploy_dir}/lib/platform_rhel.sh"
   # shellcheck disable=SC1091
   source "${deploy_dir}/lib/mutate.sh"
+  # shellcheck disable=SC1091
+  source "${deploy_dir}/lib/limits.sh"
   source "${deploy_dir}/lib/app_install.sh"
   # shellcheck disable=SC1091
   source "${deploy_dir}/lib/finish.sh"
@@ -2425,6 +2427,11 @@ expert_pin_err="$(
   /usr/bin/grep -q "PGADMIN_CONFIG_AUTHENTICATION_SOURCES" <<<"${yaml}" || exit 1
   /usr/bin/grep -q "PGADMIN_CONFIG_MASTER_PASSWORD_HOOK" <<<"${yaml}" || exit 1
   /usr/bin/grep -q 'pgadmin.master:/run/redgres/pgadmin.master:ro' <<<"${yaml}" || exit 1
+  # Without all four of them the console gets no sign-in, or every program of the server gets one.
+  /usr/bin/grep -Fxq '      PGADMIN_CONFIG_WEBSERVER_REMOTE_USER_FROM_HEADER: "True"' <<<"${pgadmin_yaml}" || exit 1
+  /usr/bin/grep -Fxq "      PGADMIN_CONFIG_WEBSERVER_TRUSTED_PROXIES: \"['127.0.0.1']\"" <<<"${pgadmin_yaml}" || exit 1
+  /usr/bin/grep -Fxq "      PGADMIN_CONFIG_WEBSERVER_SHARED_SECRET: \"open('/run/redgres/pgadmin.gate').read().strip()\"" <<<"${pgadmin_yaml}" || exit 1
+  /usr/bin/grep -Fxq '      - /etc/redgres/pgadmin/pgadmin.gate:/run/redgres/pgadmin.gate:ro' <<<"${pgadmin_yaml}" || exit 1
   /usr/bin/grep -q 'pgadmin-master-hook:/pgadmin4/redgres-master-hook:ro' <<<"${yaml}" || exit 1
   ! /usr/bin/grep -q 'MASTER_PASSWORD_REQUIRED' <<<"${yaml}" || exit 1
   ! /usr/bin/grep -qi 'DEFAULT_PASSWORD' <<<"${yaml}" || exit 1
@@ -3267,6 +3274,7 @@ expert_env_err="$(
   redgres_ensure_expert_tool_env "${env_file}"
   grep -q '^REDGRES_PGADMIN_EMAIL=admin@redgres.com$' "${env_file}"
   grep -q '^REDGRES_PGADMIN_MASTER_PASSWORD_FILE=/var/lib/redgres/secrets/pgadmin.master$' "${env_file}"
+  grep -q '^REDGRES_PGADMIN_GATE_SECRET_FILE=/var/lib/redgres/secrets/pgadmin.gate$' "${env_file}"
   grep -q '^REDGRES_TOOL_GATE_PGADMIN_LISTEN=127.0.0.1:5050$' "${env_file}"
   grep -q '^REDGRES_TOOL_GATE_REDISINSIGHT_UPSTREAM=http://127.0.0.1:5542$' "${env_file}"
   printf '%s\n' 'REDGRES_PGADMIN_EMAIL=custom@example.com' >"${env_file}.keep"

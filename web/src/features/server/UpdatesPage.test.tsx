@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { careRun, calmStats, foreignState, quietState, redisAndMoreState, redisState, redisUnknownState, redisUsersState, running, serverNow, unseenState, waitingPackages, waitingState } from "../../../e2e/server-data";
 import type { UpdatesPart } from "../../nav";
@@ -326,6 +326,22 @@ it("restarts one service or the server, and says which of them wait for it", asy
   press("Restart Redis");
   await agree("Restart Redis");
   expect(sent[0]).toMatchObject({ action: "restart", body: { service: "redis" } });
+});
+
+it("says at PostgreSQL that settings wait for its restart, and an update before that", async () => {
+  const about = () => within(section("Restart")).getByRole("heading", { name: "PostgreSQL" }).parentElement;
+  await open();
+  expect(about()).not.toHaveTextContent("wait");
+  cleanup();
+  care.state = { ...waitingState, settings_wait: true };
+  await open();
+  expect(about()).toHaveTextContent("Some of its settings wait for a restart.");
+  expect(section("Restart").textContent?.match(/settings wait/g)).toHaveLength(1);
+  cleanup();
+  care.state = { ...waitingState, settings_wait: true, restart_needed: ["postgresql"] };
+  await open();
+  expect(about()).toHaveTextContent("still runs the version from before an update");
+  expect(about()).not.toHaveTextContent("settings wait");
 });
 
 it("follows an action to its end, with the output, and offers nothing else meanwhile", async () => {

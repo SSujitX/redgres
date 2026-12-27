@@ -424,9 +424,9 @@ func TestServerCareWithoutTheJob(t *testing.T) {
 
 func TestServerCareShowsWhatTheJobWrote(t *testing.T) {
 	f := newCareFixture(t)
-	f.write(f.srv.care.state, `{"at":"2026-12-24T10:00:00Z","plan":"`+carePlan+`","clean":[{"part":"images","bytes":7,"count":1}],"release":{"installed":"1.0.0"}}`)
+	f.write(f.srv.care.state, `{"at":"2026-12-24T10:00:00Z","plan":"`+carePlan+`","settings_wait":true,"clean":[{"part":"images","bytes":7,"count":1}],"release":{"installed":"1.0.0"}}`)
 	f.write(f.srv.care.run, `{"id":"`+carePlan+`","at":"2026-12-24T09:59:00Z","action":"clean","parts":["images"],"started_at":"2026-12-24T09:59:01Z","ended_at":"2026-12-24T09:59:30+00:00","failed":"no_space","boot_id":"`+thisBoot+`","removed":2,"freed":5}`)
-	want := `{"available":true,"state":{"at":"2026-12-24T10:00:00Z","outdated":true,"plan":"` + carePlan + `","packages":[],"package_count":0,"security_count":0,"held_back":[],"automatic":false,"reboot_needed":false,"reboot_for":[],"restart_needed":[],"services":[],` +
+	want := `{"available":true,"state":{"at":"2026-12-24T10:00:00Z","outdated":true,"plan":"` + carePlan + `","packages":[],"package_count":0,"security_count":0,"held_back":[],"automatic":false,"reboot_needed":false,"reboot_for":[],"restart_needed":[],"settings_wait":true,"services":[],` +
 		`"clean":[{"part":"images","bytes":7,"count":1,"items":[]}],"release":{"installed":"1.0.0","newer":false,"notes":[]},"extensions":[]},` +
 		`"run":{"id":"` + carePlan + `","action":"clean","running":false,"waiting":false,"step":"","failed":"no_space","started_at":"2026-12-24T09:59:01Z","ended_at":"2026-12-24T09:59:30Z","scope":"","databases":false,"parts":["images"],"service":"","version":"","extension":"","database":"",` +
 		`"updated":0,"removed":2,"freed":5,"freed_memory":0,"left_out":null,"done":0,"total":0},"request_id":"`

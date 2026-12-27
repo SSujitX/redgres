@@ -49,7 +49,11 @@ for version in 19 18; do
   manifest "postgres_cluster=${version}/main" postgres_packages=installed pgbouncer=1
   cluster "${version}" main 5432
   echo pgbouncer >>"${R}/packages"
+  mkdir -p "${R}/etc/systemd/system/postgresql@${version}-main.service.d" "${R}/etc/systemd/system/pgbouncer.service.d"
+  touch "${R}/etc/systemd/system/postgresql@${version}-main.service.d/redgres.conf" "${R}/etc/systemd/system/pgbouncer.service.d"/{redgres,owner}.conf
   uninstall -y
+  check "sole Redgres cluster: what the installer put beside the units is gone (${version})" gone "/etc/systemd/system/postgresql@${version}-main.service.d" /etc/systemd/system/pgbouncer.service.d/redgres.conf
+  check "and what the owner put there stays (${version})" kept /etc/systemd/system/pgbouncer.service.d/owner.conf
   check "sole Redgres cluster: dropped and packages purged (${version})" called "^apt-get .*purge.*postgresql-${version}"
   check "sole Redgres cluster: data directories and records are gone (${version})" gone /var/lib/postgresql /etc/postgresql /var/lib/redgres-install
 done

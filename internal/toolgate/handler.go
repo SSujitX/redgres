@@ -2,16 +2,25 @@ package toolgate
 
 import (
 	"context"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"os"
 	"strings"
 	"time"
+
+	"github.com/SSujitX/redgres/internal/securefile"
 )
 
 // liveCheckInterval bounds how long an open WebSocket outlives its session.
 const liveCheckInterval = 15 * time.Second
+
+// secretHeader is the name pgAdmin 9.20 expects (WEBSERVER_SHARED_SECRET_HEADER).
+const secretHeader = "X-Pgadmin-Webserver-Secret"
+
+const maxSecretBytes = 4096
 
 // Gate reverse-proxies one expert tool after a valid launch cookie.
 type Gate struct {
@@ -21,6 +30,9 @@ type Gate struct {
 	Secure     bool
 	Origin     *Origin
 	RemoteUser string
+	// SecretFile holds what proves to pgAdmin that a request came through this gate. Any
+	// program of the server reaches pgAdmin on loopback and could name the owner itself.
+	SecretFile string
 	checkEvery time.Duration
 }
 
@@ -70,18 +82,44 @@ func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		go g.cancelWhenRevoked(ctx, cancel, cookie.Value)
 		r = r.WithContext(ctx)
 	}
+	secret := ""
+	if g.SecretFile != "" {
+		// Read for every request: --repair can write a new one while the console runs.
+		if secret = readSecret(g.SecretFile); secret == "" {
+			w.Header().Set("Cache-Control", "no-store")
+			http.Error(w, "Redgres cannot read its secret for this tool. Run the installer again with --repair.", http.StatusServiceUnavailable)
+			return
+		}
+	}
 	proxy := httputil.NewSingleHostReverseProxy(g.Upstream)
 	director := proxy.Director
 	proxy.Director = func(req *http.Request) {
 		director(req)
 		req.Header.Del("X-Forwarded-User")
 		req.Header.Del("Remote-User")
+		req.Header.Del(secretHeader)
 		if g.RemoteUser != "" {
 			req.Header.Set("X-Forwarded-User", g.RemoteUser)
 			req.Header.Set("Remote-User", g.RemoteUser)
 		}
+		if secret != "" {
+			req.Header.Set(secretHeader, secret)
+		}
 	}
 	proxy.ServeHTTP(w, r)
+}
+
+func readSecret(path string) string {
+	file, err := securefile.OpenRegular(path, os.O_RDONLY, 0)
+	if err != nil {
+		return ""
+	}
+	defer file.Close()
+	raw, err := io.ReadAll(io.LimitReader(file, maxSecretBytes+1))
+	if err != nil || len(raw) > maxSecretBytes {
+		return ""
+	}
+	return strings.TrimSpace(string(raw))
 }
 
 func (g *Gate) cancelWhenRevoked(ctx context.Context, cancel context.CancelFunc, token string) {

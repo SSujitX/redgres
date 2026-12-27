@@ -134,6 +134,7 @@ redgres_expert_tool_env_defaults() {
 REDGRES_PGADMIN_EMAIL=admin@redgres.com
 REDGRES_PGADMIN_PASSWORD_FILE=/var/lib/redgres/secrets/pgadmin.pass
 REDGRES_PGADMIN_MASTER_PASSWORD_FILE=/var/lib/redgres/secrets/pgadmin.master
+REDGRES_PGADMIN_GATE_SECRET_FILE=/var/lib/redgres/secrets/pgadmin.gate
 REDGRES_TOOL_GATE_PGADMIN_LISTEN=127.0.0.1:5050
 REDGRES_TOOL_GATE_PGADMIN_UPSTREAM=http://127.0.0.1:5052
 REDGRES_TOOL_GATE_REDISINSIGHT_LISTEN=127.0.0.1:5540

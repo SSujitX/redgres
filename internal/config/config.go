@@ -98,6 +98,7 @@ type Config struct {
 	PgAdminEmail              string
 	PgAdminPasswordFile       string
 	PgAdminMasterPasswordFile string
+	PgAdminGateSecretFile     string
 	ToolGatePgAdminListen     string
 	ToolGatePgAdminUpstream   string
 	ToolGateRedisListen       string

@@ -163,8 +163,9 @@ export function Troubleshooting() {
       </Case>
       <Case see="“prepared statement … does not exist”, or settings are forgotten between two queries">
         <p>
-          Behind the pooler, two transactions can run on different connections. Turn off prepared statements in the
-          program, or use port 5432. See{" "}
+          Behind the pooler, two transactions can run on different connections. The prepared statements of a driver
+          work, but not those that a program writes as SQL with <code>PREPARE</code>. Turn them off in the program, or use
+          port 5432. See{" "}
           <DocLink to="postgres-connect" at="Direct or pooled">
             Direct or pooled
           </DocLink>

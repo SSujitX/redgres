@@ -430,6 +430,7 @@ test.describe("updates and clean-up", () => {
     ["redis unknown", redisUnknownState, careRun({ databases: true, failed: "redis_down" }), true],
     ["redis users", redisUsersState, null, true],
     ["quiet", quietState, careRun({ action: "clean", freed: 5e8 }), true],
+    ["settings wait", { ...quietState, settings_wait: true }, null, true],
     ["never", null, null, true],
     ["unseen", unseenState, null, true],
     ["missing", null, null, false],

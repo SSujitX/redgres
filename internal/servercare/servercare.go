@@ -241,6 +241,8 @@ type State struct {
 	RebootFor    []string `json:"reboot_for"`
 	// RestartNeeded are services that still run the version from before an update.
 	RestartNeeded []Service `json:"restart_needed"`
+	// SettingsWait says that PostgreSQL has settings that it only takes at its next start.
+	SettingsWait bool `json:"settings_wait,omitempty"`
 	// Services are the ones that this server has.
 	Services []Service `json:"services"`
 
