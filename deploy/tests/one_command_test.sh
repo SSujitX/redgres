@@ -492,7 +492,8 @@ def _():
     root = server("limit-shown")
     open(f"{root}/api-answer", "w").write("403")
     t = start(root, cols=130)
-    is_(t.finish(), 1)
+    t.finish()
+    assert "ended with 1,echo" in t.text() and started(root) is None, t.text()
     assert "Wait an hour" in t.text() and "-- --version 1.4.1\n" in t.text(), t.text()
 
 @test("one release: no question")

@@ -37,7 +37,7 @@ New work replaces **one** current-slice block. Do not re-copy older slices.
 
 ## Current slice
 
-### After 1.5.0, not released: an upgrade downloads before it stops the console (2026-12-27)
+### 1.5.1: an upgrade downloads before it stops the console (2026-12-27)
 
 OPS stays Partial. OPS-005, and Installer Specification, "Live update".
 
@@ -45,6 +45,10 @@ OPS stays Partial. OPS-005, and Installer Specification, "Live update".
 - **Measured** on virtual machines of GitHub with a line of 200 Mbit/s, where something asked the console five times a second, from the published 1.4.0 (run 52097960630): away for 197.9 seconds on the way to the published 1.5.0, and for 8.0 seconds on the way to the corrected build.
 - The public scripts and the downloads inside the installer try a refused connection again (`--retry-connrefused`): curl does not do that by itself.
 - **Review** by an agent that had not written it: a download that failed was tried again while the console was stopped, and the test of the order passed without the change. Both are corrected, and the tests fail with the code of 1.5.0. Then the full tests found that the new function had the name of the one that loads Redis with its progress, and replaced it. A test now refuses two functions with one name, and a suite that hangs ends after 20 minutes.
+
+- **The commit that was released** (`db480015`): `ci.yml`, run 52105289204, all 21 jobs; `systems.yml`, run 52105289170, all seven systems.
+- **The published release** (`v1.5.1`, `release.yml` run 52107755340) with nothing but the public commands and the real GitHub (run 52109058556): new installations on Ubuntu 24.04 and 26.04, Debian 13 and AlmaLinux 10; the public upgrade from the published 1.4.0 on Ubuntu 22.04 and Debian 12, where the console was away for 9.7 and 11.3 seconds. All passed. AlmaLinux 9, from the published 1.5.0, met the limit of the API of GitHub, which machines that share an address reach soon: see the next point.
+- **After the release, not published**: `install.sh --yes` and `upgrade.sh` find the newest release by the address that its page leads to. The API of GitHub answers one address only 60 times an hour, and the pretended GitHub of the tests now refuses it to `upgrade.sh`.
 
 Known and left: with the console stopped, an update still asks for the lists of packages, for `cloudflared` and `certbot`; when something else has the lock of `apt`, that can take up to ten minutes.
 
