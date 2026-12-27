@@ -365,20 +365,27 @@ func (c PoolCatalog) Ping(ctx context.Context) error {
 
 const pooledShowVersionSQL = "SHOW VERSION"
 
+// PingPooled asks the console of PgBouncer. That is the one database that a full
+// PgBouncer still lets in, so whether an application gets in has to be counted.
 func (c PoolCatalog) PingPooled(ctx context.Context) error {
 	if c.pooled == nil {
 		return ErrNotConfigured
 	}
-	if _, err := c.pooled.Exec(ctx, pooledShowVersionSQL); err == nil {
-		return nil
+	lists, err := poolerRows(ctx, c.pooled, poolerListsSQL)
+	if err != nil {
+		// A restart of PgBouncer leaves dead connections behind, and this pool does not
+		// check one before it lends it out.
+		c.pooled.Reset()
+		lists, err = poolerRows(ctx, c.pooled, poolerListsSQL)
 	}
-	// A restart of PgBouncer leaves dead connections behind, and this pool does not
-	// check one before it lends it out.
-	c.pooled.Reset()
-	if _, err := c.pooled.Exec(ctx, pooledShowVersionSQL); err != nil {
+	if err != nil {
 		return unavailable(err)
 	}
-	return nil
+	settings, err := poolerRows(ctx, c.pooled, poolerConfigSQL)
+	if err != nil {
+		return unavailable(err)
+	}
+	return poolerRoom(lists, settings)
 }
 
 func (c PoolCatalog) List(ctx context.Context) ([]CatalogRow, error) {
@@ -483,7 +490,7 @@ func (c PoolCatalog) connectTarget(ctx context.Context, database string) (*pgx.C
 	defer cancel()
 	conn, err := pgx.ConnectConfig(connectCtx, c.administratorConfig(database))
 	if err != nil {
-		return nil, targetError(err)
+		return nil, targetError(err, databaseClosedMessage)
 	}
 	if _, err := conn.Exec(connectCtx, "SELECT pg_catalog.set_config('search_path', $1, false)", tableSearchPath); err != nil {
 		closeConn(conn)
@@ -494,10 +501,10 @@ func (c PoolCatalog) connectTarget(ctx context.Context, database string) (*pgx.C
 
 // targetError knows that PostgreSQL refuses a sign-in with 42501 only when the user has
 // no CONNECT right on the database.
-func targetError(err error) error {
+func targetError(err error, closed string) error {
 	reason := unavailable(err)
 	if refused, ok := reason.(Unavailable); ok && refused.Reason == ReasonPermissionDenied {
-		refused.Message = databaseClosedMessage
+		refused.Message = closed
 		return refused
 	}
 	return reason
@@ -510,7 +517,7 @@ func (c PoolCatalog) connectVault(ctx context.Context) (*pgx.Conn, context.Conte
 	conn, err := c.connectTarget(vctx, vaultDatabase)
 	if err != nil {
 		cancel()
-		return nil, nil, func() {}, unavailable(err)
+		return nil, nil, func() {}, targetError(err, vaultClosedMessage)
 	}
 	return conn, vctx, func() {
 		closeConn(conn)
@@ -701,12 +708,9 @@ func mapVaultError(err error) error {
 	if err == nil {
 		return nil
 	}
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) {
-		switch pgErr.Code {
-		case "3D000", "42P01":
-			return ErrVaultUnavailable
-		}
+	var known Unavailable
+	if errors.As(err, &known) {
+		return known
 	}
 	return ErrVaultUnavailable
 }

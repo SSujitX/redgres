@@ -3,7 +3,6 @@ package postgresadmin
 import (
 	"errors"
 	"fmt"
-	"strings"
 	"sync/atomic"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -23,8 +22,8 @@ const (
 type Unavailable struct {
 	Reason  string
 	Message string
-	// Limit is the number of connections that PostgreSQL takes, when it is known and
-	// all of them are in use.
+	// Limit is the number of connections that PostgreSQL or PgBouncer takes, when it is
+	// known and all of them are in use.
 	Limit int
 }
 
@@ -42,6 +41,7 @@ const (
 	adminLimitMessage       = "The user of the console holds all connections that PostgreSQL gives it. Try again in a moment."
 	databaseLimitMessage    = "All connections that this database may have are in use. Try again in a moment."
 	databaseClosedMessage   = "This database is closed to Redgres."
+	vaultClosedMessage      = "The database with the saved passwords is closed to Redgres."
 	poolerFullMessage       = "All connections of PgBouncer are in use. Stop a program that holds too many, then try again."
 )
 
@@ -86,10 +86,6 @@ func unavailable(err error) error {
 		return Unavailable{Reason: ReasonAuthFailed, Message: authFailedMessage}
 	case "42501":
 		return Unavailable{Reason: ReasonPermissionDenied, Message: permissionDeniedMessage}
-	}
-	// PgBouncer has no code of its own for its limit, and it speaks English only.
-	if strings.HasPrefix(pgErr.Message, "no more connections allowed") {
-		return Unavailable{Reason: ReasonTooManyConnections, Message: poolerFullMessage}
 	}
 	return ErrUnavailable
 }

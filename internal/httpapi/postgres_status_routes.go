@@ -26,6 +26,7 @@ type postgresStatusBody struct {
 type pooledStatus struct {
 	State   string                      `json:"state"`
 	Reason  string                      `json:"reason,omitempty"`
+	Limit   int                         `json:"limit,omitempty"`
 	Metrics *postgresadmin.PoolerStatus `json:"metrics,omitempty"`
 }
 
@@ -39,17 +40,24 @@ func (s *Server) handlePostgresStatus(w http.ResponseWriter, r *http.Request) {
 		both.Go(func() {
 			metrics, err := s.postgres.Status(ctx)
 			body.State, body.Reason, body.Metrics = statusOf(metrics, err)
-			var refused postgresadmin.Unavailable
-			if errors.As(err, &refused) {
-				body.Limit = refused.Limit
-			}
+			body.Limit = limitOf(err)
 		})
 		both.Go(func() {
-			body.Pooled.State, body.Pooled.Reason, body.Pooled.Metrics = statusOf(s.postgres.PoolerStatus(ctx))
+			metrics, err := s.postgres.PoolerStatus(ctx)
+			body.Pooled.State, body.Pooled.Reason, body.Pooled.Metrics = statusOf(metrics, err)
+			body.Pooled.Limit = limitOf(err)
 		})
 		both.Wait()
 	}
 	s.writeJSON(w, r, http.StatusOK, body)
+}
+
+func limitOf(err error) int {
+	var refused postgresadmin.Unavailable
+	if errors.As(err, &refused) {
+		return refused.Limit
+	}
+	return 0
 }
 
 func statusOf[T any](metrics T, err error) (state, reason string, _ *T) {

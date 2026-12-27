@@ -219,6 +219,10 @@ func TestLiveEveryConnectionIsInUse(t *testing.T) {
 	if _, err := l.svc.Tables(ctx, name); !errors.As(err, &refused) || refused.Reason != postgresadmin.ReasonTooManyConnections || refused.Limit != status.MaxConnections {
 		t.Fatalf("tables: %#v", err)
 	}
+	// So does the vault, and without it the password must stay as it is.
+	if _, err := l.svc.Rotate(ctx, name); !errors.As(err, &refused) || refused.Limit != status.MaxConnections {
+		t.Fatalf("rotate: %#v", err)
+	}
 	// The limit of a user is something else than the limit of the server.
 	for _, conn := range held {
 		_ = conn.Close(ctx)

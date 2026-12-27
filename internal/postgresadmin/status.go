@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5"
 )
 
 // ServerStatus is what PostgreSQL says about itself.
@@ -93,6 +93,7 @@ func (s *Service) Status(ctx context.Context) (ServerStatus, error) {
 }
 
 const (
+	poolerListsSQL  = "SHOW LISTS"
 	poolerConfigSQL = "SHOW CONFIG"
 	poolerPoolsSQL  = "SHOW POOLS"
 	poolerStatsSQL  = "SHOW STATS"
@@ -146,10 +147,35 @@ func (s *Service) PoolerStatus(ctx context.Context) (PoolerStatus, error) {
 	return status, nil
 }
 
+type poolerQuerier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}
+
+// poolerRoom counts as PgBouncer does before it lets a client in: every client is one,
+// those of the console too. Without the numbers it stays with the answer that there was.
+func poolerRoom(lists, settings []map[string]string) error {
+	used, counted := poolerNumber(lists, "list", "used_clients", "items")
+	most, limited := poolerNumber(settings, "key", "max_client_conn", "value")
+	if counted && limited && used >= most {
+		return Unavailable{Reason: ReasonTooManyConnections, Message: poolerFullMessage, Limit: most}
+	}
+	return nil
+}
+
+func poolerNumber(rows []map[string]string, column, name, value string) (int, bool) {
+	for _, row := range rows {
+		if row[column] == name {
+			number, err := strconv.Atoi(row[value])
+			return number, err == nil
+		}
+	}
+	return 0, false
+}
+
 // poolerRows reads an answer of the console by the names of its columns, because
 // every version of PgBouncer adds some. The simple protocol sends all as text.
-func poolerRows(ctx context.Context, conn *pgxpool.Conn, sql string) ([]map[string]string, error) {
-	rows, err := conn.Query(ctx, sql)
+func poolerRows(ctx context.Context, console poolerQuerier, sql string) ([]map[string]string, error) {
+	rows, err := console.Query(ctx, sql)
 	if err != nil {
 		return nil, err
 	}

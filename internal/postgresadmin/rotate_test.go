@@ -107,17 +107,20 @@ func TestServiceRotateMissingVaultKeyNoAlter(t *testing.T) {
 }
 
 func TestServiceRotateVaultProbeFailNoAlter(t *testing.T) {
-	cat := &MemoryCatalog{
-		Rows:     []CatalogRow{eligibleRotateRow("project_a", "app_project_a")},
-		VaultErr: ErrUnavailable,
-	}
-	svc := rotateService(t, cat, createVaultKey(t))
-	_, err := svc.Rotate(context.Background(), "project_a")
-	if !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("err = %v", err)
-	}
-	if cat.AlterRolePasswordCalls != 0 || cat.UpsertCalls != 0 {
-		t.Fatal("vault probe fail must not ALTER")
+	// The vault needs a new connection, so a full server is noticed here first.
+	full := Unavailable{Reason: ReasonTooManyConnections, Message: serverFullMessage(100), Limit: 100}
+	for given, want := range map[error]error{ErrVaultUnavailable: ErrUnavailable, mapVaultError(full): full} {
+		cat := &MemoryCatalog{
+			Rows:     []CatalogRow{eligibleRotateRow("project_a", "app_project_a")},
+			VaultErr: given,
+		}
+		svc := rotateService(t, cat, createVaultKey(t))
+		if _, err := svc.Rotate(context.Background(), "project_a"); err != want {
+			t.Fatalf("err = %v", err)
+		}
+		if cat.AlterRolePasswordCalls != 0 || cat.UpsertCalls != 0 {
+			t.Fatal("vault probe fail must not ALTER")
+		}
 	}
 }
 

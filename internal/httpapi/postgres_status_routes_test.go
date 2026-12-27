@@ -102,12 +102,12 @@ func TestPostgresStatusOneFailsAlone(t *testing.T) {
 // PostgreSQL runs and lets nobody in: that is something else than a server that is gone.
 func TestPostgresStatusSaysThatAllConnectionsAreUsed(t *testing.T) {
 	full := postgresadmin.Unavailable{Reason: postgresadmin.ReasonTooManyConnections, Message: "canary-secret", Limit: 100}
-	cat := &postgresadmin.MemoryCatalog{StatusErr: full, PingErr: full, Err: full, PooledConfigured: true, PingPooledErr: postgresadmin.Unavailable{Reason: postgresadmin.ReasonStarting}}
+	cat := &postgresadmin.MemoryCatalog{StatusErr: full, PingErr: full, Err: full, PooledConfigured: true, PingPooledErr: postgresadmin.Unavailable{Reason: postgresadmin.ReasonTooManyConnections, Limit: 200}}
 	srv := postgresStatusServer(t, cat)
 	got := getPostgresStatus(t, srv)
 	want := map[string]any{
 		"state": "unavailable", "reason": "too_many_connections", "limit": 100.0,
-		"pooled": map[string]any{"state": "unavailable", "reason": "starting"},
+		"pooled": map[string]any{"state": "unavailable", "reason": "too_many_connections", "limit": 200.0},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v", got)
@@ -115,7 +115,7 @@ func TestPostgresStatusSaysThatAllConnectionsAreUsed(t *testing.T) {
 	h := srv.Handler()
 	cookie, csrf := login(t, h)
 	health := call(h, http.MethodGet, "/api/v1/status", cookie, csrf, "").Body.String()
-	if !strings.Contains(health, `{"id":"postgres_direct","state":"unavailable","reason":"too_many_connections"}`) || !strings.Contains(health, `{"id":"pgbouncer","state":"unavailable","reason":"starting"}`) {
+	if !strings.Contains(health, `{"id":"postgres_direct","state":"unavailable","reason":"too_many_connections"}`) || !strings.Contains(health, `{"id":"pgbouncer","state":"unavailable","reason":"too_many_connections"}`) {
 		t.Fatal(health)
 	}
 	rec := call(h, http.MethodGet, "/api/v1/postgres/databases", cookie, csrf, "")

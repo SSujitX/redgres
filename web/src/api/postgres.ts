@@ -497,7 +497,7 @@ export type PostgresStatusPayload = {
   /** With the reason too_many_connections: how many there are, when that is known. */
   limit?: number;
   metrics?: PostgresServerMetrics;
-  pooled?: { state?: string; reason?: string; metrics?: PgBouncerMetrics };
+  pooled?: { state?: string; reason?: string; limit?: number; metrics?: PgBouncerMetrics };
   request_id?: string;
 };
 

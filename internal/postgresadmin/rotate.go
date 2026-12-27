@@ -89,7 +89,7 @@ func (s *Service) Rotate(ctx context.Context, name string) (CreatedDatabase, err
 	}
 	defer unlock()
 	if _, err := s.catalog.SavedRoleNames(ctx, []string{row.Owner}); err != nil {
-		return CreatedDatabase{}, ErrUnavailable
+		return CreatedDatabase{}, unavailable(err)
 	}
 
 	password, err := GeneratePassword()

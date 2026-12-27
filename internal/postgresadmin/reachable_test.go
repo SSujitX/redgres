@@ -25,7 +25,6 @@ func TestUnavailableKeepsTheReason(t *testing.T) {
 		{"starting", "57P03", "", canary, ReasonStarting, startingMessage},
 		{"password", "28P01", "", canary, ReasonAuthFailed, authFailedMessage},
 		{"rights", "42501", "", canary, ReasonPermissionDenied, permissionDeniedMessage},
-		{"PgBouncer", "08P01", "", "no more connections allowed (max_client_conn)", ReasonTooManyConnections, poolerFullMessage},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -58,12 +57,16 @@ func TestServerFullWithoutAKnownLimit(t *testing.T) {
 }
 
 func TestClosedDatabaseSaysSo(t *testing.T) {
-	err := targetError(&pgconn.PgError{Code: "42501"})
+	err := targetError(&pgconn.PgError{Code: "42501"}, databaseClosedMessage)
 	if err.Error() != databaseClosedMessage || !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("got %v", err)
 	}
-	if full := targetError(&pgconn.PgError{Code: "53300"}); full.Error() == databaseClosedMessage {
+	if full := targetError(&pgconn.PgError{Code: "53300"}, databaseClosedMessage); full.Error() == databaseClosedMessage {
 		t.Fatal("a full server is no closed database")
+	}
+	// Reached through the vault, it is the vault that is closed.
+	if got := targetError(err, vaultClosedMessage); got.Error() != vaultClosedMessage {
+		t.Fatalf("got %v", got)
 	}
 }
 

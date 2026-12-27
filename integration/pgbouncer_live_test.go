@@ -66,8 +66,8 @@ func TestLivePgBouncerConsole(t *testing.T) {
 	}
 }
 
-// PgBouncer refuses with its own words and a code that it uses for everything, so only a
-// real one shows whether the page can tell a full one from one that is down.
+// PgBouncer lets the console in even when it is full, so only a real one shows whether the
+// page tells what an application gets.
 func TestLivePgBouncerIsFull(t *testing.T) {
 	pooledPort := strings.TrimSpace(os.Getenv("REDGRES_TEST_PGBOUNCER_PORT"))
 	if pooledPort == "" {
@@ -114,8 +114,21 @@ func TestLivePgBouncerIsFull(t *testing.T) {
 	}
 	defer closer()
 	var refused postgresadmin.Unavailable
-	if err := svc.PingPooled(ctx); !errors.As(err, &refused) || refused.Reason != postgresadmin.ReasonTooManyConnections || !strings.Contains(refused.Message, "PgBouncer") {
+	if err := svc.PingPooled(ctx); !errors.As(err, &refused) || refused.Reason != postgresadmin.ReasonTooManyConnections || !strings.Contains(refused.Message, "PgBouncer") || refused.Limit < len(held) {
 		t.Fatalf("%d connections are open, and PgBouncer says %#v", len(held), err)
+	}
+	for _, conn := range held {
+		_ = conn.Close(ctx)
+	}
+	held = nil
+	for i := 0; ; i++ {
+		if err = svc.PingPooled(ctx); err == nil {
+			break
+		}
+		if i == 40 {
+			t.Fatalf("every connection is closed, and PgBouncer says %#v", err)
+		}
+		time.Sleep(250 * time.Millisecond)
 	}
 	if err := svc.Ping(ctx); err != nil {
 		t.Fatalf("PostgreSQL itself: %v", err)
