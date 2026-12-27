@@ -59,7 +59,7 @@ func (s *server) bringRole(ctx context.Context, in *backupwork.Inventory, made m
 	}
 	known, err := secrets.Decrypt(vaultKey, saved)
 	if role.Login && err == nil && role.Verifier == "" { // it was not kept as SCRAM
-		if role.Verifier, err = verifierOf(string(known)); err != nil {
+		if role.Verifier, err = postgresadmin.PasswordVerifier(string(known)); err != nil {
 			return false, nil, err
 		}
 	}
@@ -71,7 +71,7 @@ func (s *server) bringRole(ctx context.Context, in *backupwork.Inventory, made m
 		if saved, err = secrets.Encrypt(vaultKey, []byte(password)); err != nil {
 			return false, nil, fmt.Errorf("key of the saved passwords: %w", err)
 		}
-		if role.Verifier, err = verifierOf(password); err != nil {
+		if role.Verifier, err = postgresadmin.PasswordVerifier(password); err != nil {
 			return false, nil, err
 		}
 		newPassword = true

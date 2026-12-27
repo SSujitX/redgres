@@ -3,6 +3,7 @@ package postgresadmin
 import (
 	"context"
 	"errors"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -28,12 +29,13 @@ func createVaultKey(t *testing.T) string {
 }
 
 func TestCreateRoleSQLShape(t *testing.T) {
-	got, err := formatCreateRole("app_project_a", "secret'pass")
+	got, err := formatCreateRole("app_project_a", "secret-pass")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `CREATE ROLE "app_project_a" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION CONNECTION LIMIT 20 PASSWORD 'secret''pass'`
-	if got != want {
+	// The password itself never reaches a log or pg_stat_statements.
+	want := regexp.MustCompile(`^CREATE ROLE "app_project_a" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION CONNECTION LIMIT 20 PASSWORD '` + verifierPattern + `'$`)
+	if !want.MatchString(got) || strings.Contains(got, "secret") {
 		t.Fatalf("sql = %s", got)
 	}
 	lower := strings.ToLower(got)

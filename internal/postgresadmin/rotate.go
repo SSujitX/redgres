@@ -21,7 +21,11 @@ func formatAlterRolePassword(owner, password string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return "ALTER ROLE " + quotedOwner + " WITH PASSWORD " + quoteStringLiteral(password) + " CONNECTION LIMIT " + strconv.Itoa(projectRoleConnectionLimit), nil
+	verifier, err := PasswordVerifier(password)
+	if err != nil {
+		return "", err
+	}
+	return "ALTER ROLE " + quotedOwner + " WITH PASSWORD " + quoteStringLiteral(verifier) + " CONNECTION LIMIT " + strconv.Itoa(projectRoleConnectionLimit), nil
 }
 
 // lookupRotateTarget returns the database whose owner may get a new password.

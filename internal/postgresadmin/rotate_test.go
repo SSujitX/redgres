@@ -3,6 +3,7 @@ package postgresadmin
 import (
 	"context"
 	"errors"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -21,12 +22,12 @@ func rotateService(t *testing.T, cat *MemoryCatalog, vaultKey string) *Service {
 }
 
 func TestAlterRolePasswordSQLQuoted(t *testing.T) {
-	got, err := formatAlterRolePassword("app_project_a", "secret'pass")
+	got, err := formatAlterRolePassword("app_project_a", "secret-pass")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `ALTER ROLE "app_project_a" WITH PASSWORD 'secret''pass' CONNECTION LIMIT 20`
-	if got != want {
+	want := regexp.MustCompile(`^ALTER ROLE "app_project_a" WITH PASSWORD '` + verifierPattern + `' CONNECTION LIMIT 20$`)
+	if !want.MatchString(got) || strings.Contains(got, "secret") {
 		t.Fatalf("sql = %s", got)
 	}
 	if strings.Contains(got, "CONNECTION LIMIT 5") {

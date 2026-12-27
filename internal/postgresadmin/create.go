@@ -69,7 +69,11 @@ func formatCreateRole(owner, password string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return "CREATE ROLE " + quotedOwner + " LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION CONNECTION LIMIT " + strconv.Itoa(projectRoleConnectionLimit) + " PASSWORD " + quoteStringLiteral(password), nil
+	verifier, err := PasswordVerifier(password)
+	if err != nil {
+		return "", err
+	}
+	return "CREATE ROLE " + quotedOwner + " LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION CONNECTION LIMIT " + strconv.Itoa(projectRoleConnectionLimit) + " PASSWORD " + quoteStringLiteral(verifier), nil
 }
 
 func formatRoleMarker(owner, marker string) (string, error) {

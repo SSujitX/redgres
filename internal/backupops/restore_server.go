@@ -3,11 +3,7 @@ package backupops
 import (
 	"bytes"
 	"context"
-	"crypto/hmac"
-	"crypto/pbkdf2"
 	"crypto/rand"
-	"crypto/sha256"
-	"encoding/base64"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -295,26 +291,6 @@ func ident(name string) string { return pgx.Identifier{name}.Sanitize() }
 
 // literal needs standard_conforming_strings, which every session of the job sets.
 func literal(text string) string { return "'" + strings.ReplaceAll(text, "'", "''") + "'" }
-
-// verifierOf is what PostgreSQL keeps of a password, so that the password itself is
-// never sent.
-func verifierOf(password string) (string, error) {
-	const rounds = 4096
-	salt := make([]byte, 16)
-	_, _ = rand.Read(salt) // never fails
-	salted, err := pbkdf2.Key(sha256.New, password, salt, rounds, sha256.Size)
-	if err != nil {
-		return "", err
-	}
-	sign := func(key []byte, text string) []byte {
-		mac := hmac.New(sha256.New, key)
-		mac.Write([]byte(text))
-		return mac.Sum(nil)
-	}
-	stored := sha256.Sum256(sign(salted, "Client Key"))
-	encode := base64.StdEncoding.EncodeToString
-	return fmt.Sprintf("SCRAM-SHA-256$%d:%s$%s:%s", rounds, encode(salt), encode(stored[:]), encode(sign(salted, "Server Key"))), nil
-}
 
 // newNumber is an OID for a database that the job makes. PostgreSQL would choose one
 // itself, but then a power cut could come before the job knows it, and it drops
