@@ -20,10 +20,13 @@ type Metrics struct {
 	MaxMemoryBytes   int64  `json:"max_memory_bytes"`
 	// MaxMemoryPolicy is what a full Redis does: noeviction refuses to store more,
 	// every other one deletes keys. Empty when Redis does not say.
-	MaxMemoryPolicy string  `json:"max_memory_policy,omitempty"`
-	OpsPerSec       int64   `json:"ops_per_sec"`
-	DBSize          int64   `json:"db_size"`
-	LatencyMS       float64 `json:"latency_ms"`
+	MaxMemoryPolicy string `json:"max_memory_policy,omitempty"`
+	// CannotSave says that the last attempt to write the data to the disk failed. Until
+	// one works, Redis can refuse to store anything new.
+	CannotSave bool    `json:"cannot_save"`
+	OpsPerSec  int64   `json:"ops_per_sec"`
+	DBSize     int64   `json:"db_size"`
+	LatencyMS  float64 `json:"latency_ms"`
 }
 
 type Client interface {
@@ -519,6 +522,7 @@ func metricsFromInfo(info string) (Metrics, error) {
 		UsedMemoryBytes:  used,
 		MaxMemoryBytes:   maxMemory,
 		MaxMemoryPolicy:  fields["maxmemory_policy"],
+		CannotSave:       fields["rdb_last_bgsave_status"] == "err" || fields["aof_last_write_status"] == "err",
 		OpsPerSec:        ops,
 	}, nil
 }

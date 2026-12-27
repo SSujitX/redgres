@@ -5,6 +5,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 func TestCollectMixedStateOKPostgresUnavailable(t *testing.T) {
@@ -13,7 +15,7 @@ func TestCollectMixedStateOKPostgresUnavailable(t *testing.T) {
 		func(context.Context) error { return errors.New("boom") },
 		nil,
 		nil,
-		false,
+		nil,
 	)
 	if len(got) < 2 {
 		t.Fatalf("len = %d", len(got))
@@ -32,7 +34,7 @@ func TestCollectReverseMixedStateUnavailablePostgresOK(t *testing.T) {
 		func(context.Context) error { return nil },
 		nil,
 		nil,
-		false,
+		nil,
 	)
 	if got[0].ID != "redgres_state" || got[0].State != "unavailable" || got[0].Reason != "unreachable" {
 		t.Fatalf("state = %#v", got[0])
@@ -48,7 +50,7 @@ func TestCollectNilPostgresPingIsNotConfigured(t *testing.T) {
 		nil,
 		nil,
 		nil,
-		false,
+		nil,
 	)
 	if got[1].ID != "postgres_direct" || got[1].State != "not_configured" || got[1].Reason != "" {
 		t.Fatalf("postgres = %#v", got[1])
@@ -61,7 +63,7 @@ func TestCollectPostgresNotConfiguredError(t *testing.T) {
 		func(context.Context) error { return ErrNotConfigured },
 		nil,
 		nil,
-		false,
+		nil,
 	)
 	if got[1].ID != "postgres_direct" || got[1].State != "not_configured" || got[1].Reason != "" {
 		t.Fatalf("postgres = %#v", got[1])
@@ -74,7 +76,7 @@ func TestCollectNilRedisPingIsNotConfigured(t *testing.T) {
 		func(context.Context) error { return nil },
 		nil,
 		nil,
-		false,
+		nil,
 	)
 	if got[3].ID != "redis" || got[3].State != "not_configured" || got[3].Reason != "" {
 		t.Fatalf("redis = %#v", got[3])
@@ -87,7 +89,7 @@ func TestCollectRedisNotConfiguredError(t *testing.T) {
 		func(context.Context) error { return nil },
 		nil,
 		func(context.Context) error { return ErrNotConfigured },
-		false,
+		nil,
 	)
 	if got[3].ID != "redis" || got[3].State != "not_configured" || got[3].Reason != "" {
 		t.Fatalf("redis = %#v", got[3])
@@ -100,7 +102,7 @@ func TestCollectRedisUnavailable(t *testing.T) {
 		func(context.Context) error { return nil },
 		nil,
 		func(context.Context) error { return errors.New("boom") },
-		false,
+		nil,
 	)
 	if got[3].ID != "redis" || got[3].State != "unavailable" || got[3].Reason != "unreachable" {
 		t.Fatalf("redis = %#v", got[3])
@@ -113,7 +115,7 @@ func TestCollectRedisOK(t *testing.T) {
 		func(context.Context) error { return nil },
 		nil,
 		func(context.Context) error { return nil },
-		false,
+		nil,
 	)
 	if got[3].ID != "redis" || got[3].State != "ok" || got[3].Reason != "" {
 		t.Fatalf("redis = %#v", got[3])
@@ -126,7 +128,7 @@ func TestCollectPostgresAndRedisIndependent(t *testing.T) {
 		func(context.Context) error { return errors.New("pg-down") },
 		nil,
 		func(context.Context) error { return nil },
-		false,
+		nil,
 	)
 	if got[1].ID != "postgres_direct" || got[1].State != "unavailable" || got[1].Reason != "unreachable" {
 		t.Fatalf("postgres = %#v", got[1])
@@ -142,7 +144,7 @@ func TestCollectReturnsFixedFiveComponents(t *testing.T) {
 		func(context.Context) error { return nil },
 		nil,
 		nil,
-		false,
+		nil,
 	)
 	wantIDs := []string{"redgres_state", "postgres_direct", "pgbouncer", "redis", "tool_links"}
 	wantStates := []string{"ok", "ok", "not_configured", "not_configured", "not_configured"}
@@ -165,7 +167,7 @@ func TestCollectPostgresOKPgbouncerUnavailable(t *testing.T) {
 		func(context.Context) error { return nil },
 		func(context.Context) error { return errors.New("pgbouncer-down") },
 		nil,
-		false,
+		nil,
 	)
 	if got[1].ID != "postgres_direct" || got[1].State != "ok" || got[1].Reason != "" {
 		t.Fatalf("postgres = %#v", got[1])
@@ -181,7 +183,7 @@ func TestCollectPostgresUnavailablePgbouncerOK(t *testing.T) {
 		func(context.Context) error { return errors.New("pg-down") },
 		func(context.Context) error { return nil },
 		nil,
-		false,
+		nil,
 	)
 	if got[1].ID != "postgres_direct" || got[1].State != "unavailable" || got[1].Reason != "unreachable" {
 		t.Fatalf("postgres = %#v", got[1])
@@ -197,7 +199,7 @@ func TestCollectNilPgbouncerPingIsNotConfigured(t *testing.T) {
 		func(context.Context) error { return nil },
 		nil,
 		nil,
-		false,
+		nil,
 	)
 	if got[2].ID != "pgbouncer" || got[2].State != "not_configured" || got[2].Reason != "" {
 		t.Fatalf("pgbouncer = %#v", got[2])
@@ -210,7 +212,7 @@ func TestCollectPgbouncerNotConfiguredError(t *testing.T) {
 		func(context.Context) error { return nil },
 		func(context.Context) error { return ErrNotConfigured },
 		nil,
-		false,
+		nil,
 	)
 	if got[2].ID != "pgbouncer" || got[2].State != "not_configured" || got[2].Reason != "" {
 		t.Fatalf("pgbouncer = %#v", got[2])
@@ -224,7 +226,7 @@ func TestCollectOmitsCanaryHostAndPassword(t *testing.T) {
 		func(context.Context) error { return canary },
 		func(context.Context) error { return canary },
 		func(context.Context) error { return canary },
-		false,
+		nil,
 	)
 	for _, item := range got {
 		blob := item.ID + item.State + item.Reason
@@ -234,13 +236,13 @@ func TestCollectOmitsCanaryHostAndPassword(t *testing.T) {
 	}
 }
 
-func TestCollectToolLinksNotConfiguredWhenFalse(t *testing.T) {
+func TestCollectToolLinksNotConfigured(t *testing.T) {
 	got := Collect(context.Background(),
 		func(context.Context) error { return nil },
 		nil,
 		nil,
 		nil,
-		false,
+		nil,
 	)
 	if got[4].ID != "tool_links" || got[4].State != "not_configured" || got[4].Reason != "" {
 		t.Fatalf("tool_links = %#v", got[4])
@@ -250,13 +252,13 @@ func TestCollectToolLinksNotConfiguredWhenFalse(t *testing.T) {
 	}
 }
 
-func TestCollectToolLinksOKWhenTrue(t *testing.T) {
+func TestCollectToolLinksThatAnswer(t *testing.T) {
 	got := Collect(context.Background(),
 		func(context.Context) error { return nil },
 		nil,
 		nil,
 		nil,
-		true,
+		func(context.Context) error { return nil },
 	)
 	if got[4].ID != "tool_links" || got[4].State != "ok" || got[4].Reason != "" {
 		t.Fatalf("tool_links = %#v", got[4])
@@ -269,7 +271,7 @@ func TestCollectPostgresUnavailableKeepsToolLinksOK(t *testing.T) {
 		func(context.Context) error { return errors.New("pg-down") },
 		nil,
 		nil,
-		true,
+		func(context.Context) error { return nil },
 	)
 	if got[1].ID != "postgres_direct" || got[1].State != "unavailable" || got[1].Reason != "unreachable" {
 		t.Fatalf("postgres = %#v", got[1])
@@ -285,7 +287,7 @@ func TestCollectToolLinksIndependentOfRedis(t *testing.T) {
 		nil,
 		nil,
 		func(context.Context) error { return errors.New("redis-down") },
-		true,
+		func(context.Context) error { return nil },
 	)
 	if got[3].ID != "redis" || got[3].State != "unavailable" {
 		t.Fatalf("redis = %#v", got[3])
@@ -293,4 +295,36 @@ func TestCollectToolLinksIndependentOfRedis(t *testing.T) {
 	if got[4].ID != "tool_links" || got[4].State != "ok" || got[4].Reason != "" {
 		t.Fatalf("tool_links = %#v", got[4])
 	}
+}
+
+func TestCollectToolLinksThatDoNotAnswer(t *testing.T) {
+	for _, test := range []struct {
+		err           error
+		state, reason string
+	}{
+		{errors.New("canary"), "unavailable", "unreachable"},
+		{ErrNotAsked, "set_up", ""},
+		{ErrNotConfigured, "not_configured", ""},
+	} {
+		got := Collect(context.Background(), func(context.Context) error { return nil }, nil, nil, nil, func(context.Context) error { return test.err })
+		if got[4].ID != "tool_links" || got[4].State != test.state || got[4].Reason != test.reason {
+			t.Errorf("%v: %#v", test.err, got[4])
+		}
+	}
+}
+
+// Five things that do not answer take as long as one.
+func TestCollectAsksAtTheSameTime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		hangs := func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }
+		before := time.Now()
+		for _, item := range Collect(t.Context(), hangs, hangs, hangs, hangs, hangs) {
+			if item.State != "unavailable" {
+				t.Errorf("%#v", item)
+			}
+		}
+		if took := time.Since(before); took != pingTime {
+			t.Errorf("it took %s", took)
+		}
+	})
 }

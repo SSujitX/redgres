@@ -297,6 +297,20 @@ func TestServiceStatusSaysWhatAFullRedisDoes(t *testing.T) {
 	}
 }
 
+func TestServiceStatusSaysWhenRedisCannotSave(t *testing.T) {
+	for text, want := range map[string]bool{
+		"": false,
+		"rdb_last_bgsave_status:ok\r\naof_last_write_status:ok\r\n":  false,
+		"rdb_last_bgsave_status:err\r\naof_last_write_status:ok\r\n": true,
+		"rdb_last_bgsave_status:ok\r\naof_last_write_status:err\r\n": true,
+	} {
+		svc := NewService(&MemoryClient{InfoText: sampleRedisInfo + text, Size: 50})
+		if m, err := svc.Status(context.Background()); err != nil || m.CannotSave != want {
+			t.Errorf("%q: %#v %v", text, m, err)
+		}
+	}
+}
+
 func TestServiceStatusMissingInfoKeyIsUnreachable(t *testing.T) {
 	svc := NewService(&MemoryClient{
 		InfoText: "# Server\nuptime_in_seconds:123\nconnected_clients:4\nused_memory:1\nmaxmemory:0\ninstantaneous_ops_per_sec:1\n",
