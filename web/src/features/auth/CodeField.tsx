@@ -5,13 +5,15 @@ type CodeFieldProps = {
   onChange: (value: string) => void;
   /** A recovery code can stand in for the one of the app. */
   recovery?: boolean;
+  /** The other kind is asked for now, so what was said about the last one is over. */
+  onSwitch?: () => void;
   submitting?: boolean;
   first?: boolean;
   ref?: Ref<HTMLInputElement>;
 } & Pick<ComponentProps<"input">, "aria-invalid" | "aria-describedby">;
 
 /** A code of the app on the phone. The other kind has letters, so it gets another keyboard, and it is asked for by name. */
-export default function CodeField({ value, onChange, recovery = true, submitting = false, first = false, ref, ...about }: CodeFieldProps) {
+export default function CodeField({ value, onChange, recovery = true, onSwitch, submitting = false, first = false, ref, ...about }: CodeFieldProps) {
   const id = useId();
   const [byRecovery, setByRecovery] = useState(false);
   return (
@@ -44,6 +46,7 @@ export default function CodeField({ value, onChange, recovery = true, submitting
           onClick={() => {
             onChange("");
             setByRecovery(!byRecovery);
+            onSwitch?.();
           }}
         >
           {byRecovery ? "Use the app" : "Phone gone? Use a recovery code"}

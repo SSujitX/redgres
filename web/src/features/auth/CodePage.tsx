@@ -63,6 +63,11 @@ export default function CodePage({ onSuccess, onStartAgain }: CodePageProps) {
           ref={fieldRef}
           value={code}
           onChange={setCode}
+          onSwitch={() => {
+            if (!lockout.locked) {
+              setError("");
+            }
+          }}
           submitting={submitting}
           aria-invalid={error && !lockout.locked ? true : undefined}
           aria-describedby={error || lockout.text ? errorId : undefined}

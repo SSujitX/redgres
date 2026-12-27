@@ -72,6 +72,10 @@ it("says that a code was wrong and is ready for the next", async () => {
   const field = screen.getByLabelText("Code from your app");
   await waitFor(() => expect(field).toHaveFocus());
   expect(field).toHaveValue("");
+  // What was said about that code is over when the owner takes the other way.
+  fireEvent.click(screen.getByRole("button", { name: "Phone gone? Use a recovery code" }));
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Use the app" }));
   code("222222");
   await waitFor(() => expect(onSuccess).toHaveBeenCalled());
 });

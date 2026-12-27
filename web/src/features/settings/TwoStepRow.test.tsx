@@ -118,6 +118,7 @@ it("turns it off with the password and a code, and clears both after a refusal",
   expect(screen.getByLabelText("Code from your app")).toHaveValue("");
 
   fireEvent.click(screen.getByRole("button", { name: "Phone gone? Use a recovery code" }));
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   type("Recovery code", codes[0]);
   type("Your Redgres password", "secret");
   server.state = off;

@@ -50,6 +50,12 @@ function useRequest() {
 
   return {
     send,
+    /** Takes back what the last answer said. A wait stays. */
+    forget() {
+      if (!lockout.locked) {
+        setError("");
+      }
+    },
     locked: lockout.locked,
     dialog: {
       submitting,
@@ -249,7 +255,7 @@ function ChangeDialog({
         }
       }}
     >
-      <CodeField first value={code} submitting={request.dialog.submitting} onChange={setCode} />
+      <CodeField first value={code} submitting={request.dialog.submitting} onChange={setCode} onSwitch={request.forget} />
       <PasswordField value={password} submitting={request.dialog.submitting} onChange={setPassword} />
       {request.voice}
     </Dialog>

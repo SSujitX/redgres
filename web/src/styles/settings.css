@@ -251,7 +251,10 @@
     justify-self: center;
   }
 
+  /* On the narrowest phone they stand in one column. */
   .recovery-codes {
+    columns: 2 9rem;
     column-gap: var(--space-4);
+    font-size: var(--text-xs);
   }
 }
