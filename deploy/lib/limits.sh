@@ -16,14 +16,14 @@ redgres_postgres_ask() {
   /usr/sbin/runuser -u postgres -- /usr/bin/psql -XAtq -p 5432 -d postgres -v ON_ERROR_STOP=1 -c "$1" </dev/null 2>/dev/null
 }
 
-# What of the limits nobody chose yet. PostgreSQL has max_connections = 100 in a file from
-# the start, so that is what counts as not chosen. With more connections it asks for more
+# What of the limits nobody chose yet. PostgreSQL has max_connections = 100 in its main file
+# from the start, so that is what counts as not chosen. With more connections it asks for more
 # memory at its start: a little, unless one of the last three was changed.
 redgres_postgres_limits_sql() {
   cat <<'SQL'
 SELECT coalesce(string_agg(name, ' '), '') FROM pg_settings
-WHERE (name = 'max_connections' AND setting = '100' AND NOT pending_restart AND NOT EXISTS (SELECT FROM pg_settings
-    WHERE name IN ('huge_pages', 'max_locks_per_transaction', 'max_pred_locks_per_transaction') AND setting <> boot_val))
+WHERE (name = 'max_connections' AND setting = '100' AND NOT pending_restart AND coalesce(sourcefile, '/postgresql.conf') LIKE '%/postgresql.conf'
+    AND NOT EXISTS (SELECT FROM pg_settings WHERE name IN ('huge_pages', 'max_locks_per_transaction', 'max_pred_locks_per_transaction') AND setting <> boot_val))
   OR (name IN ('idle_in_transaction_session_timeout', 'temp_file_limit') AND source = 'default')
   OR (name = 'reserved_connections' AND source = 'default' AND current_setting('max_connections')::int >= 100)
 SQL
