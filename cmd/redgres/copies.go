@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -494,7 +495,16 @@ func (c copiesCommand) bring(ctx context.Context, store copystore.Store, reopen 
 	}
 	defer out.Close()
 	at, err := out.Seek(0, io.SeekEnd)
-	if err == nil && at > file.Size {
+	if err != nil {
+		return err
+	}
+	other := at > file.Size
+	if at > 0 && !other {
+		if other, err = beginsOtherwise(ctx, store, file.Name, out); err != nil {
+			return trouble(err)
+		}
+	}
+	if other {
 		if err = out.Truncate(0); err == nil {
 			at, err = out.Seek(0, io.SeekStart)
 		}
@@ -556,6 +566,24 @@ func (w diskWriter) Write(p []byte) (int, error) {
 		err = &writeError{err}
 	}
 	return n, err
+}
+
+// beginsOtherwise reports whether half a file is the rest of another copy. The first bytes
+// of each one are different, also of the same backup that was sent a second time.
+func beginsOtherwise(ctx context.Context, store copystore.Store, name string, half io.ReaderAt) (bool, error) {
+	from, err := store.Open(ctx, name, 0)
+	if err != nil {
+		return false, err
+	}
+	defer from.Close()
+	have := make([]byte, 512)
+	n, err := half.ReadAt(have, 0)
+	if err != nil && err != io.EOF {
+		return false, err
+	}
+	there := make([]byte, n)
+	_, err = io.ReadFull(from, there)
+	return !bytes.Equal(have[:n], there), err
 }
 
 func part(ctx context.Context, store copystore.Store, name string, at int64, out *os.File) (int64, error) {

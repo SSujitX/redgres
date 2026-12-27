@@ -259,10 +259,23 @@ func TestFetchGoesOnAfterABrokenLine(t *testing.T) {
 	next := c.in("next.age")
 	c.fails(c.fetch(t.Context(), []string{"--to", next, copyTwo}), "goes on from there")
 	c.place.breaks, c.place.starts = nil, nil
-	if err := c.fetch(t.Context(), []string{"--to", next, copyTwo}); err != nil || !slices.Equal(c.place.starts, []int64{300}) {
+	if err := c.fetch(t.Context(), []string{"--to", next, copyTwo}); err != nil || !slices.Equal(c.place.starts, []int64{0, 300}) {
 		t.Fatalf("%v, began at %v", err, c.place.starts)
 	}
 	if got, err := os.ReadFile(next); err != nil || !bytes.Equal(got, content) {
+		t.Fatalf("%d bytes, %v", len(got), err)
+	}
+
+	// What came of another copy is no beginning of this one.
+	third := c.in("third.age")
+	if err := os.WriteFile(third+halfFile, []byte("half of another one"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c.place.starts = nil
+	if err := c.fetch(t.Context(), []string{"--to", third, copyTwo}); err != nil || !slices.Equal(c.place.starts, []int64{0, 0}) {
+		t.Fatalf("%v, began at %v", err, c.place.starts)
+	}
+	if got, err := os.ReadFile(third); err != nil || !bytes.Equal(got, content) {
 		t.Fatalf("%d bytes, %v", len(got), err)
 	}
 
