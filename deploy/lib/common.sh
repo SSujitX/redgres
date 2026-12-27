@@ -2,6 +2,9 @@
 # Shared installer helpers (OPS-001/002 Partial). Do not source operator --config.
 set -euo pipefail
 
+# The output of the command that runs now. An interrupted run deletes it, so never one from outside.
+REDGRES_COMMAND_OUTPUT=''
+
 # While the live screen of an installation is on, this output is its log already.
 redgres_log() {
   printf '%s%s\n' "${REDGRES_LOG_PREFIX:-}" "$*"

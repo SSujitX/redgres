@@ -1108,6 +1108,9 @@ redgres_need_room() {
   redgres_images_fit "${@:2}" || redgres_die "The disk is too full for $1: ${REDGRES_ROOM}. Make room first"
 }
 
+# In full: who started the upgrade in the console typed no command that could be repeated.
+REDGRES_REPAIR_COMMAND='curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/upgrade.sh | sudo bash -s -- --repair'
+
 redgres_ensure_expert_tools() {
   local file='/etc/redgres/expert-tools-compose.yml' before
   # No reason to stop an update: what runs now goes on running.
@@ -1116,7 +1119,8 @@ redgres_ensure_expert_tools() {
 
 NOTICE: pgAdmin and Redis Insight were not updated, because the new ones do not fit
 on the disk: ${REDGRES_ROOM}.
-What runs now stays. Make room, then run the same command with --repair.
+What runs now stays. Make room, then run this on the server:
+  ${REDGRES_REPAIR_COMMAND}
 
 EOF
     return 0
@@ -1151,7 +1155,8 @@ redgres_fetch_expert_tools() {
 
 NOTICE: pgAdmin and Redis Insight were not updated, because ${image%%@*}
 could not be downloaded.
-What runs now stays. Try it again later: run the same command with --repair.
+What runs now stays. To try it again later, run this on the server:
+  ${REDGRES_REPAIR_COMMAND}
 
 EOF
     return 1

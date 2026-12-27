@@ -93,7 +93,7 @@ t 'an update loads no expert tools that do not fit, and says so at its end' '
   redgres_docker() { return 1; }; redgres_free_mb() { printf 2099; }; redgres_prepare_expert_tools_files() { : >"${W}/written"; }
   redgres_update_expert_tools "${W}/opt/releases/1.4.0" >"${W}/out" 2>&1; [[ ! -e "${W}/written" ]]
   source <(sed -n "/^redgres_upgrade_notes() {/,/^}/p" "${REPO}/upgrade.sh"); redgres_upgrade_notes "${W}/out" >"${W}/notes"
-  [[ "$(<"${W}/notes")" == "pgAdmin and Redis Insight were not updated, because the new ones do not fit on the disk: /var/lib has 2099 MB free, and 2100 MB are needed. What runs now stays. Make room, then run the same command with --repair." ]] || { cat "${W}/notes"; exit 1; }
+  [[ "$(<"${W}/notes")" == "pgAdmin and Redis Insight were not updated, because the new ones do not fit on the disk: /var/lib has 2099 MB free, and 2100 MB are needed. What runs now stays. Make room, then run this on the server:"$'"'\n'"'"  ${REDGRES_REPAIR_COMMAND}" ]] || { cat "${W}/notes"; exit 1; }
   redgres_free_mb() { printf 2100; }; redgres_expert_tools_compose_up() { :; }
   redgres_update_expert_tools "${W}/opt/releases/1.4.0" >"${W}/out"; [[ -e "${W}/written" && ! -s "${W}/out" ]]'
 t 'only what is not there is loaded before an update, and what does not come leaves both as they are' '
@@ -105,7 +105,7 @@ t 'only what is not there is loaded before an update, and what does not come lea
   rm "${W}/calls"; HAS="${pgadmin}"; redgres_fetch_expert_tools >"${W}/out"; [[ "$(grep "^pull" "${W}/calls")" == "pull --quiet ${insight}" ]]
   rm "${W}/calls"; PULL=1 REDGRES_COMPOSE_RETRY_SLEEP=0; HAS=""; fails redgres_fetch_expert_tools; [[ "$(grep -c "^pull" "${W}/calls")" -eq 3 ]]
   source <(sed -n "/^redgres_upgrade_notes() {/,/^}/p" "${REPO}/upgrade.sh"); redgres_upgrade_notes "${W}/fails.out" >"${W}/notes"
-  [[ "$(<"${W}/notes")" == "pgAdmin and Redis Insight were not updated, because ${pgadmin%%@*} could not be downloaded. What runs now stays. Try it again later: run the same command with --repair." ]] || { cat "${W}/notes"; exit 1; }
+  [[ "$(<"${W}/notes")" == "pgAdmin and Redis Insight were not updated, because ${pgadmin%%@*} could not be downloaded. What runs now stays. To try it again later, run this on the server:"$'"'\n'"'"  ${REDGRES_REPAIR_COMMAND}" ]] || { cat "${W}/notes"; exit 1; }
   rm "${W}/calls"; HAS=""; redgres_free_mb() { printf 2099; }; redgres_fetch_expert_tools >"${W}/out"; ! grep "^pull" "${W}/calls" || exit 1; [[ ! -s "${W}/out" ]]'
 
 # --- journal and resume ---
