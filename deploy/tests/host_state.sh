@@ -158,14 +158,16 @@ files /usr/lib/sysimage(/.*)?	lists of the package manager
 files /var/cache/(debconf|man|ldconfig|fontconfig|app-info|swcatalog|PackageKit|snapd|cracklib|apparmor|fwupd|fwupdmgr|private/fwupdmgr|motd-news)(/.*)?	caches that the system makes again
 files /usr/lib/python3[^/]*/(.*/)?__pycache__(/.*)?	caches that the system makes again
 files /usr/share/info/dir(\.old)?	caches that the system makes again
+files /usr/lib/fontconfig(/cache(/.*)?)?	caches that the system makes again
 files /etc/ld\.so\.cache	caches that the system makes again
-files /etc/(passwd|shadow|group|gshadow|subuid|subgid)-	copy that the system keeps of the list before its last change
+files (/etc/(passwd|shadow|group|gshadow|subuid|subgid)-|/var/lib/sgml-base/supercatalog\.old)	copy that the system keeps of the list before its last change
 files /etc/selinux/[a-z]+/policy/policy\.[0-9]+	policy that SELinux builds again from its modules, which are compared by name
 files /etc/\.(pwd\.lock|updated)	lock of the list of accounts
 files /var/\.updated	lock of the list of accounts
 files /var/lib/(systemd/(timers(/stamp-(apt|dpkg|man|fstrim|e2scrub|motd|update|logrotate|dnf|unbound|raid|plocate|systemd|fwupd|snapd|sysstat|ua|esm|mdadm|xfs|apport)[^/]*)?|random-seed|credential\.secret|catalog/database|coredump|linger|rfkill|timesync(/clock)?|network(/.*)?)|logrotate(/.*)?|private/systemd(/.*)?|plocate(/.*)?|chrony(/.*)?|NetworkManager(/.*)?|cloud(/.*)?|dhcp(/.*)?|dhclient(/.*)?|selinux(/.*)?|rsyslog(/.*)?|authselect(/.*)?|fwupd(/.*)?|snapd(/.*)?|sss(/.*)?|landscape(/.*)?|ubuntu-advantage(/.*)?|amazon(/.*)?|misc(/.*)?|initramfs-tools(/.*)?|shim-signed(/.*)?|grub(/.*)?|os-prober(/.*)?)	what the system notes for itself
 files /(usr/share/man/man[0-9]|etc/apparmor\.d/disable)	empty folder of the image, which the package manager removes
 files /usr/share/(locale/[^/]+(/LC_MESSAGES)?|man/[^/]+(/man[0-9][^/]*)?)	empty folders for languages, which rpm leaves
+empty /(etc|usr)/.*	empty folders, which rpm leaves when a package did not say that they are its own
 files /var/tmp/systemd-private-[^/]*(/.*)?	folder of a running service, with a new name at every start
 files /(root|home/[^/]*)/\.(bash_history|lesshst|viminfo|cache(/.*)?|local(/.*)?|ssh(/.*)?|wget-hsts|gnupg(/.*)?)	what whoever works on the server leaves
 files /etc/fwupd/fwupd\.conf	fwupd closes its own file at its first start
@@ -216,7 +218,9 @@ compare_files() {
     NR == FNR { updated[$1] = 1; next }
     { name = $2; sub(/:.*/, "", name) }
     name in updated { print $1 }' "${work}/updated" - >"${work}/updated-files"
-  awk -F '\t' -v updated="${work}/updated-files" '
+  # dpkg takes an empty folder away with the package. rpm does so only when the package says
+  # that the folder is its own, and those of PostgreSQL and its extensions often do not.
+  awk -F '\t' -v updated="${work}/updated-files" -v rpm="$(have dpkg-query || echo 1)" '
     BEGIN { while ((getline line < updated) > 0) skip[line] = 1 }
     # Python, for example, writes into a folder that came with a package.
     function in_new_folder(path) {
@@ -227,22 +231,31 @@ compare_files() {
     {
       now[$1] = 1
       if ($1 in skip) next
-      if (!($1 in meta)) { if (!in_new_folder($1)) print "files\t" $1 "\tis new"; next }
+      if (!($1 in meta)) {
+        if (in_new_folder($1)) next
+        fresh[$1] = 1
+        if ($2 !~ /^d/) for (path = $1; sub(/\/[^\/]*$/, "", path) && path != "";) holds[path] = 1
+        else folder[$1] = 1
+        next
+      }
       what = ""
       if (meta[$1] != $2) what = "was " meta[$1] ", is " $2
       if (body[$1] != $3) what = (what ? what ", and " : "") "has other content"
       if (what) print "files\t" $1 "\t" what
     }
-    END { for (path in meta) if (!(path in now) && !(path in skip)) print "files\t" path "\tis gone" }' "${before}/files" "${after}/files"
+    END {
+      for (path in fresh) print (rpm && path in folder && !(path in holds) ? "empty" : "files") "\t" path "\tis new"
+      for (path in meta) if (!(path in now) && !(path in skip)) print "files\t" path "\tis gone"
+    }' "${before}/files" "${after}/files"
 }
 
-# Of a folder that is new or gone as a whole, only the folder.
+# Of a folder that is new or gone as a whole, only the folder, and one name in it.
 shorten() {
   # A slash sorts first, so that a folder is right in front of what is in it.
   tr / '\001' | sort -t $'\t' -k1,1 -k3,3 -k2,2 | tr '\001' / | awk -F '\t' '
-    function flush() { if (line != "") print line (below ? " (with " below " in it)" : "") }
+    function flush() { if (line != "") print line (below ? " (with " below " in it, such as " inside ")" : "") }
     {
-      if ($1 == "files" && what == $3 && index($2, top "/") == 1 && ($3 == "is new" || $3 == "is gone")) { below++; next }
+      if ($1 == "files" && what == $3 && index($2, top "/") == 1 && ($3 == "is new" || $3 == "is gone")) { below++; inside = $2; next }
       flush()
       line = $0; top = $2; what = $3; below = 0
       if ($1 != "files") top = "\001"

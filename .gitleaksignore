@@ -13,3 +13,4 @@
 be89aab942152ff5d6b94f39249b8e560c6fdee7:deploy/tests/run.sh:generic-api-key:1861
 ebad5b180c3c9946d005c05b3d361ccb24445315:internal/hostlogs/redact_test.go:private-key:71
 f281ab1309c0630424b68631177db9463fc4cd93:internal/hostlogs/redact_test.go:private-key:218
+b6b449422cede9f233d0e93f693ea8e870bc627a:internal/postgresadmin/verifier_test.go:generic-api-key:18

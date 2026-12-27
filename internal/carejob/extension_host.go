@@ -124,7 +124,7 @@ func (j *Job) psql(ctx context.Context, pg cluster, database string, limit time.
 	call, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	out, said, status, err := j.pg.AsPostgres(call, script, j.sys.Family().PostgresBin(pg.version)+"/psql", args...)
-	j.say(said)
+	j.say(plainRefusal(said))
 	switch {
 	case ctx.Err() != nil:
 		return "", ctx.Err()
@@ -138,6 +138,21 @@ func (j *Job) psql(ctx context.Context, pg cluster, database string, limit time.
 		return "", refusal{state: sqlstateOf(said)}
 	}
 	return out, nil
+}
+
+// plainRefusal leaves out two things of what psql says about a refusal. When something
+// still needs an extension, PostgreSQL suggests to add CASCADE, which would delete the
+// columns with their data; the owner must not find that advice on the page. And the
+// place in the source of PostgreSQL tells nobody anything here.
+func plainRefusal(said string) string {
+	var kept strings.Builder
+	for line := range strings.Lines(said) {
+		if strings.HasPrefix(line, "LOCATION:") || strings.HasPrefix(line, "HINT:") && strings.Contains(line, "CASCADE") {
+			continue
+		}
+		kept.WriteString(line)
+	}
+	return kept.String()
 }
 
 // say passes on what a program said. The output hides what looks like a secret.

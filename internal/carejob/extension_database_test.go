@@ -640,6 +640,14 @@ func TestExtensionPsql(t *testing.T) {
 			t.Errorf("%q: SQLSTATE %q, not %q", text, got, want)
 		}
 	}
+	// The advice to delete everything that still needs an extension is not passed on.
+	const refused = "ERROR:  2BP01: cannot drop extension vector because other objects depend on it\nDETAIL:  column a of table b\n"
+	if got := plainRefusal(refused + "HINT:  Use DROP ... CASCADE to drop the dependent objects too.\nLOCATION:  reportDependentObjects, dependency.c:1\n"); got != refused {
+		t.Errorf("the output says %q", got)
+	}
+	if got, other := plainRefusal("HINT:  Install the newest version.\nNOTICE:  the end"), "HINT:  Install the newest version.\nNOTICE:  the end"; got != other {
+		t.Errorf("the output says %q", got)
+	}
 	for state, want := range map[string]string{"55P03": servercare.FailedDatabaseBusy, "2BP01": servercare.FailedInUse, "42710": servercare.FailedDatabase,
 		"57014": servercare.FailedDatabase, "": servercare.FailedDatabase} {
 		if got := reasonOf(whyNot(refusal{state})); got != want {

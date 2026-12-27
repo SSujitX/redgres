@@ -511,15 +511,16 @@ def extensions():
 
 def extended(restore=""):
     """What the extensions made is there and works. With "restore": the database with the ones
-    from packages comes back from a backup, in place of itself."""
+    from packages comes back from the newest backup, in place of itself."""
     if "maps" not in saved():
         ok("the second database was made", False, "the step extensions did not come that far")
         return
     if restore:
-        made = job("back up now", "backup", "run")
+        # The backup of the restores before this has the database too, and the console makes
+        # none within ten minutes of another.
         maps("delete from places")
         job("bring the database with pgvector back", "restore", "restore",
-            {"backup_id": made.get("backup_id"), "way": "replace", "what": "database", "database": MAPS, "owner_password": owner()})
+            {"backup_id": backups()["backups"][0]["id"], "way": "replace", "what": "database", "database": MAPS, "owner_password": owner()})
         for k in backups()["kept"]:
             job("delete what was kept of " + (k["of"] or "Redis"), "restore", "kept/%s/delete" % k["id"], {"name_confirmation": k["name"] or "redis", "owner_password": owner()})
     ok("pgvector finds the nearest row", maps(NEAR) == "2", maps(NEAR))
