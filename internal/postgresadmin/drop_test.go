@@ -63,8 +63,14 @@ func TestFormatDropRoleKeepsIfExists(t *testing.T) {
 }
 
 func TestTerminateSQLExcludesCurrentBackendAndHasNoForce(t *testing.T) {
-	if terminateDatabaseSQL != `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid() AND backend_type = 'client backend'` {
-		t.Fatalf("sql = %s", terminateDatabaseSQL)
+	for _, part := range []string{
+		"a.datname = $1", "a.pid <> pg_catalog.pg_backend_pid()", "a.backend_type = 'client backend'",
+		// Since the console sees all sessions, one that it may not end would fail them all.
+		"pg_catalog.pg_has_role(a.usesysid, 'USAGE')", "NOT r.rolsuper",
+	} {
+		if !strings.Contains(terminateDatabaseSQL, part) {
+			t.Fatalf("%q is not in %s", part, terminateDatabaseSQL)
+		}
 	}
 	upper := strings.ToUpper(terminateDatabaseSQL)
 	if strings.Contains(upper, "FORCE") {

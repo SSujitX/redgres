@@ -18,6 +18,7 @@ type MemoryTable struct {
 }
 
 type MemoryCatalog struct {
+	MemoryActivity
 	// LastLogin is the role project data was last read or changed as.
 	LastLogin          ProjectLogin
 	Rows               []CatalogRow

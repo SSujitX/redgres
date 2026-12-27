@@ -181,6 +181,7 @@ func (c PoolCatalog) connectProject(ctx context.Context, login ProjectLogin) (*p
 		return nil, mapLoginError(err, login.Role)
 	}
 	project := &projectConn{Conn: conn, catalog: c, login: login}
+	c.own.add(conn.PgConn().PID())
 	if err := conn.QueryRow(connectCtx, takeSearchPathSQL).Scan(&project.searchPath); err != nil {
 		project.close()
 		return nil, ErrUnavailable
@@ -225,6 +226,7 @@ var sessionLeftOnce sync.Once
 func (p *projectConn) close() {
 	abandoned := p.IsClosed()
 	pid := p.PgConn().PID()
+	defer p.catalog.own.remove(pid)
 	closeConn(p.Conn)
 	if !abandoned || pid == 0 {
 		return
