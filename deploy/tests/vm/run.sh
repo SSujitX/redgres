@@ -175,9 +175,11 @@ rehearse() {
   step 'the URL of its Redis user' ./vm/console.py redis present || true
   other_computers || true
   step 'terminal' ./vm/console.py terminal || true
+  step 'Redis stops, and the owner is told' ./vm/console.py alerts || true
   step 'extensions of PostgreSQL' ./vm/console.py extensions || true
   step 'the data after PostgreSQL restarted for one' ./vm/console.py data || true
   step 'backup' ./vm/console.py backup || true
+  step 'Redis is back, and the owner is told' ./vm/console.py calm || true
   step 'restore a database and Redis' ./vm/console.py restores || true
   step 'the data after the restores' ./vm/console.py data || true
   step 'restore the database with extensions' ./vm/console.py extended restore || true
