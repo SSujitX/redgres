@@ -1127,16 +1127,34 @@ EOF
   redgres_remove_replaced_images "${before}" "$(redgres_compose_images "${file}")"
 }
 
+redgres_pull_image() {
+  local attempt
+  ! redgres_docker image inspect "$1" >/dev/null 2>&1 || return 0
+  redgres_log "downloading ${1%%@*}, before the console is stopped"
+  for attempt in 1 2 3; do
+    ! redgres_run_quiet "download ${1%%@*}" redgres_docker pull --quiet "$1" || return 0
+    [[ "${attempt}" -eq 3 ]] || /usr/bin/sleep "$((attempt * ${REDGRES_COMPOSE_RETRY_SLEEP:-10}))"
+  done
+  return 1
+}
+
 # For an update, while the console still runs: the two images are some hundred MB, and on a
-# slow line the console would be away for as long as they take. An image that does not come
-# ends nothing here. redgres_ensure_expert_tools tries it again and says what is wrong.
+# slow line the console would be away for as long as they take. Fails when one did not come:
+# then the update leaves both as they are, because trying again would stop the console for it.
 redgres_fetch_expert_tools() {
   local image
+  # redgres_ensure_expert_tools says that they do not fit.
   redgres_images_fit "$(redgres_pgadmin_image_pin)" "$(redgres_redisinsight_image_pin)" || return 0
   for image in "$(redgres_pgadmin_image_pin)" "$(redgres_redisinsight_image_pin)"; do
-    ! redgres_docker image inspect "${image}" >/dev/null 2>&1 || continue
-    redgres_log "downloading ${image%%@*}; the console runs on until it is here"
-    redgres_run_quiet "download ${image%%@*}" redgres_docker pull --quiet "${image}" || true
+    redgres_pull_image "${image}" && continue
+    cat <<EOF
+
+NOTICE: pgAdmin and Redis Insight were not updated, because ${image%%@*}
+could not be downloaded.
+What runs now stays. Try it again later: run the same command with --repair.
+
+EOF
+    return 1
   done
 }
 

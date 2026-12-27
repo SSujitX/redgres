@@ -750,6 +750,8 @@ redgres_update_on_exit() {
   if declare -F redgres_live_install_on_exit >/dev/null 2>&1 && [[ "${REDGRES_LIVE_INSTALL_ACTIVE:-0}" == "1" ]]; then
     redgres_live_install_on_exit "${rc}"
   fi
+  # What a command had said until a Ctrl+C ended it, such as a long download.
+  [[ -z "${REDGRES_COMMAND_OUTPUT:-}" ]] || /usr/bin/rm -f -- "${REDGRES_COMMAND_OUTPUT}"
   exit "${rc}"
 }
 
@@ -942,8 +944,8 @@ UNCHANGED
   fi
 
   ! redgres_updates_expert_tools || expert_tools=1
-  # Everything that takes long comes before the console stops.
-  [[ "${expert_tools}" -eq 0 || -z "${previous}" ]] || redgres_fetch_expert_tools
+  # The longest part of an update, so it comes before the console stops.
+  [[ "${expert_tools}" -eq 0 || -z "${previous}" ]] || redgres_fetch_expert_tools || expert_tools=0
 
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" && -n "${previous}" ]]; then
     redgres_snapshot_rollback_runtime "${previous}" || redgres_die 'could not snapshot version-matched rollback runtime'

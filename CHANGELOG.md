@@ -6,12 +6,12 @@ What is not released yet stands under "Unreleased": one to three sentences about
 
 ## Unreleased
 
-The upgrade no longer keeps the console away while it downloads.
+The upgrade no longer keeps the console away while it downloads pgAdmin and Redis Insight.
 
 ### Fixed
 
-- An upgrade downloads new versions of pgAdmin and Redis Insight before it stops the console. Until now the console was away for the whole download, on a slow line for many minutes. PostgreSQL and Redis always ran on.
-- When GitHub refuses a connection, the installation and the upgrade try it again. Until now one refusal ended them, with nothing changed.
+- An upgrade downloads new versions of pgAdmin and Redis Insight before it stops the console. Until now the console was away for the whole download, on a slow line for many minutes. When a download fails, both stay as they are, and the upgrade says so. PostgreSQL and Redis always ran on.
+- When GitHub refuses a connection, the commands for the installation and the upgrade try it again. Until now one refusal ended them.
 
 ## 1.5.0 (2026-12-27)
 

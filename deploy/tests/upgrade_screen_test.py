@@ -33,9 +33,10 @@ cat "$root/says" 2>/dev/null
 echo "result=applied"
 """
 CURL = """#!/bin/bash
-url="${!#}" out=
+url="${!#}" out= args="$*"
 while (($# > 0)); do [[ "$1" != -o ]] || out="$2"; shift; done
 echo "curl $url" >>"$R/calls"
+[[ "$url" != https://* || " $args " == *" --retry-connrefused "* ]] || { echo "a refused connection is not tried again: $args" >&2; exit 1; }
 case "$url" in
   */healthz) [[ ! -e "$R/down" ]]; exit ;;
   */releases/latest) file="$R/web/latest" ;;

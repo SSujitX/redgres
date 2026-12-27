@@ -92,14 +92,16 @@ t 'an update loads no expert tools that do not fit, and says so at its end' '
   [[ "$(<"${W}/notes")" == "pgAdmin and Redis Insight were not updated, because the new ones do not fit on the disk: /var/lib has 2099 MB free, and 2100 MB are needed. What runs now stays. Make room, then run the same command with --repair." ]] || { cat "${W}/notes"; exit 1; }
   redgres_free_mb() { printf 2100; }; redgres_expert_tools_compose_up() { :; }
   redgres_update_expert_tools "${W}/opt/releases/1.4.0" >"${W}/out"; [[ -e "${W}/written" && ! -s "${W}/out" ]]'
-t 'only what is not there is loaded before an update, and no failure of it ends the update' '
+t 'only what is not there is loaded before an update, and what does not come leaves both as they are' '
   pgadmin="$(redgres_pgadmin_image_pin)"; insight="$(redgres_redisinsight_image_pin)"
   redgres_docker() { echo "$*" >>"${W}/calls"; case "$1 $2" in "image inspect") [[ "$3" == "${HAS:-}" ]] ;; pull*) return "${PULL:-0}" ;; esac; }
   redgres_free_mb() { printf 9000; }
   redgres_fetch_expert_tools >"${W}/out"; [[ "$(grep "^pull" "${W}/calls")" == "pull --quiet ${pgadmin}"$'"'\n'"'"pull --quiet ${insight}" ]]
-  [[ "$(grep -c "the console runs on" "${W}/out")" -eq 2 ]]; ! grep sha256 "${W}/out" || exit 1
+  [[ "$(grep -c "before the console is stopped" "${W}/out")" -eq 2 ]]; ! grep sha256 "${W}/out" || exit 1
   rm "${W}/calls"; HAS="${pgadmin}"; redgres_fetch_expert_tools >"${W}/out"; [[ "$(grep "^pull" "${W}/calls")" == "pull --quiet ${insight}" ]]
-  PULL=1; redgres_fetch_expert_tools >"${W}/out" 2>&1
+  rm "${W}/calls"; PULL=1 REDGRES_COMPOSE_RETRY_SLEEP=0; HAS=""; fails redgres_fetch_expert_tools; [[ "$(grep -c "^pull" "${W}/calls")" -eq 3 ]]
+  source <(sed -n "/^redgres_upgrade_notes() {/,/^}/p" "${REPO}/upgrade.sh"); redgres_upgrade_notes "${W}/fails.out" >"${W}/notes"
+  [[ "$(<"${W}/notes")" == "pgAdmin and Redis Insight were not updated, because ${pgadmin%%@*} could not be downloaded. What runs now stays. Try it again later: run the same command with --repair." ]] || { cat "${W}/notes"; exit 1; }
   rm "${W}/calls"; HAS=""; redgres_free_mb() { printf 2099; }; redgres_fetch_expert_tools >"${W}/out"; ! grep "^pull" "${W}/calls" || exit 1; [[ ! -s "${W}/out" ]]'
 
 # --- journal and resume ---
@@ -1162,9 +1164,10 @@ steps='
   docker() { :; }
   systemctl() { echo "$*" >>"${W}/calls"; [[ "$1" != is-active ]]; }
   at() { local line; line="$(grep -nx "$1" "${W}/calls" | head -n1)"; [[ -n "${line}" ]] || { echo "not there: $1" >&2; return 1; }; echo "${line%%:*}"; }
+  before() { local first second; first="$(at "$1")"; second="$(at "$2")"; [[ "${first}" -lt "${second}" ]]; }
   # The restore is finished while the console still runs, and its requests go when it cannot
   # write another one, both while the version that knows them is the current one.
-  put_in_order() { [[ "$(at "finish_restore 1.5.0")" -lt "$(at "stop redgres.service")" && "$(at "stop redgres.service")" -lt "$(at "drop_backup_requests 1.5.0")" ]]; at "fit_older_backup_timer 1.5.0" >/dev/null; }
+  put_in_order() { before "finish_restore 1.5.0" "stop redgres.service"; before "stop redgres.service" "drop_backup_requests 1.5.0"; at "fit_older_backup_timer 1.5.0" >/dev/null; }
   REDGRES_OPT_ROOT=/opt/redgres REDGRES_UNFINISHED=0
 '
 t 'an update to a version without restores finishes the last one, and leaves no request' "${steps}"'
@@ -1175,11 +1178,18 @@ t 'an update to a version without restores finishes the last one, and leaves no 
   ( redgres_update_apply "${W}/any.tar.gz" ) >"${W}/out"; [[ "$(readlink "${link}")" == "${releases}/1.5.1" ]]
   ! grep -E "^(finish_restore|drop_backup_requests)" "${W}/calls" || exit 1
   # After it runs, and before the units that a restore could begin by.
-  [[ "$(at "answers 1.5.1")" -lt "$(at "ensure_postgres_extensions 1.5.1")" ]]'
+  before "answers 1.5.1" "ensure_postgres_extensions 1.5.1"'
+t 'an update that is ended leaves no file of its last command' '
+  mkdir "${W}/staging"; echo half >"${W}/said"; REDGRES_UPDATE_STAGING="${W}/staging" REDGRES_COMMAND_OUTPUT="${W}/said" rc=0
+  ( redgres_update_on_exit 130 ) || rc=$?; [[ "${rc}" -eq 130 && ! -e "${W}/staging" && ! -e "${W}/said" ]]'
 t 'an update loads pgAdmin and Redis Insight before the console stops' "${steps}"'
   program "${W}/from" "backup run, backup restore-job"; echo 1.5.1 >"${W}/from/VERSION"
   ( redgres_update_apply "${W}/any.tar.gz" ) >"${W}/out"
-  [[ "$(at "fetch_expert_tools 1.5.0")" -lt "$(at "stop redgres.service")" && "$(at "stop redgres.service")" -lt "$(at "update_expert_tools 1.5.1")" ]]
+  before "fetch_expert_tools 1.5.0" "stop redgres.service"; before "stop redgres.service" "update_expert_tools 1.5.1"
+  # What did not come is not tried again while the console is away.
+  rm "${W}/calls"; echo 1.5.4 >"${W}/from/VERSION"
+  ( redgres_fetch_expert_tools() { return 1; }; redgres_update_apply "${W}/any.tar.gz" ) >"${W}/out"
+  [[ "$(readlink "${link}")" == "${releases}/1.5.4" ]]; ! grep "expert_tools" "${W}/calls" || exit 1
   # They are not the business of an update where the installer did not bring them, and a first
   # installation has no console that could wait.
   [[ -e /etc/redgres/expert-tools-compose.yml ]] || {
