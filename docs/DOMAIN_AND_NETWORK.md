@@ -24,7 +24,7 @@ Never publish Redis itself as `redis.example.com`: that name is for Redis Insigh
 - Publish through one remotely managed Cloudflare Tunnel with multiple hostname-to-service routes.
 - Require Cloudflare Access policies for every administration hostname.
 - Keep application authentication even behind Access; Cloudflare is an outer control, not the only login.
-- Trust `CF-Connecting-IP` only from a connection of this server itself ([SECURITY.md](SECURITY.md)); no other forwarding header counts.
+- Trust `CF-Connecting-IP` only from the tunnel, from the account in `REDGRES_PROXY_ACCOUNT`, or from root after a setup by hand ([SECURITY.md](SECURITY.md)); no other forwarding header counts.
 
 ### The setup address
 

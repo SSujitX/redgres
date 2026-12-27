@@ -108,6 +108,8 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `.terminal-frame`, `.terminal-bar` | The one frame of the terminal page. It holds the question for the password, the shell and every state between, so nothing jumps when the state changes |
 | `LockoutText` | What went wrong and, after too many attempts, the countdown, as one message. Sign-in, setup, Terminal and, through `Dialog`, Change password |
 | `AuthFrame`, `PasswordInput` (`features/auth`) | The page before the console, with its heading, sentence and drawing; and a password field with the button that shows it. Sign-in and setup share both |
+| `CodeField`, `PasswordQuestion` (`features/auth`) | The field for a code of the app, with the way to a recovery code; and the one question for the password before a saved password is shown. It is mounted once in the shell; `api/client.ts` opens it and repeats the request, so no page asks by itself |
+| `QrPicture`, `.app-key`, `.recovery-codes` (`features/settings`) | The key for an app as a picture, always dark on white (`--qr-dark`, `--qr-light`) in both themes because many apps cannot read it the other way round; and codes in two columns, on phones too |
 | `.steady-label` | The label of a button that changes while it works. `data-longest` holds the width |
 | `.log-lines` | Lines of a log in shared columns: time, level, origin, text. No zebra, no boxes; only a warning or an error has a mark, and its word, and only a line that is cut has a chevron |
 | `confirmLeave`, `useLeaveGuard` (`leaveGuard.ts`) | Everything that leaves a page asks here first, so a one-time password can stop it |

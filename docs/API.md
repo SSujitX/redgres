@@ -31,7 +31,7 @@ Success envelope may contain resource-specific keys. Error shape is stable:
 
 `fields` is present only for field-level validation errors.
 
-Core error codes: `unauthorized`, `forbidden`, `csrf_invalid`, `rate_limited`, `validation_error`, `protected_resource`, `conflict`, `not_found`, `method_not_allowed`, `reauth_required`, `dependency_unavailable`, `outcome_unknown`, `operation_in_progress`, `insecure_transport`, `console_only`, `setup_link_invalid`, `internal`. `insecure_transport` and `console_only` concern API keys, `setup_link_invalid` the link that creates the account. `outcome_unknown` is a `503` for a change of PostgreSQL rows whose answer was lost: it may have been saved, so load the data again instead of repeating the request.
+Core error codes: `unauthorized`, `forbidden`, `csrf_invalid`, `rate_limited`, `validation_error`, `protected_resource`, `conflict`, `not_found`, `method_not_allowed`, `reauth_required`, `password_needed`, `code_wrong`, `sign_in_expired`, `dependency_unavailable`, `outcome_unknown`, `operation_in_progress`, `insecure_transport`, `console_only`, `setup_link_invalid`, `internal`. `insecure_transport` and `console_only` concern API keys, `setup_link_invalid` the link that creates the account. `outcome_unknown` is a `503` for a change of PostgreSQL rows whose answer was lost: it may have been saved, so load the data again instead of repeating the request.
 
 ## Authentication/platform endpoints
 
@@ -39,7 +39,11 @@ Core error codes: `unauthorized`, `forbidden`, `csrf_invalid`, `rate_limited`, `
 |---|---|---|
 | POST | `/api/v1/setup/check` | Say whether a setup link still works; no session |
 | POST | `/api/v1/setup` | Create the owner with a setup link and issue session + CSRF; no session |
-| POST | `/api/v1/auth/login` | Authenticate owner and issue session + CSRF |
+| POST | `/api/v1/auth/login` | Authenticate owner and issue session + CSRF, or ask for the code of the second step |
+| POST | `/api/v1/auth/login/code` | Second step of the sign-in; issue session + CSRF |
+| POST | `/api/v1/auth/confirm` | Owner password again, to see saved passwords for 30 minutes |
+| GET | `/api/v1/auth/two-step` | Whether the second step is on |
+| POST | `/api/v1/auth/two-step/start`, `/on`, `/off`, `/recovery-codes` | Turn the second step on and off, new recovery codes |
 | POST | `/api/v1/auth/logout` | Delete session |
 | POST | `/api/v1/auth/password` | Change owner password (verify current, invalidate all sessions) |
 | GET | `/api/v1/session` | Return owner identity, rotated CSRF, enabled capabilities/tool links |
@@ -75,7 +79,34 @@ The message of `setup_link_invalid` is always `This link does not work. It was u
 {"owner":{"username":"admin"},"csrf_token":"<64 hex>","request_id":"<32 hex>"}
 ```
 
-Generic failure is `401` `unauthorized` with message `Invalid username or password.` Effective client IP for lockout and audit is `RemoteAddr` host; when that host is loopback and `CF-Connecting-IP` is exactly one `net.ParseIP`-valid IP (trim space; reject empty, ports, commas, multiple values, non-IP), that header IP is used. Non-loopback `RemoteAddr` ignores `CF-Connecting-IP`. `X-Forwarded-For`, `X-Real-IP`, and `True-Client-IP` are never trusted. Five recent failures for one normalized username + effective client IP use the existing exponential lockout (15-minute cap). A failure attempt is reserved in one SQLite transaction before Argon2id `Verify` / `VerifyUnknown`; if the reserved count would exceed the threshold, the response is `429` `rate_limited` without hashing. Concurrent password hashing is serialized in-process to one Argon2id. Twenty recent failed username attempts from one **non-loopback** effective client IP within 15 minutes trigger IP-wide spray lockout for 15 minutes, including syntactically invalid usernames without storing the raw invalid value. Loopback identity (missing or invalid `CF-Connecting-IP` on a loopback `RemoteAddr`) does not apply IP-wide spray. Lockout is `429` `rate_limited` plus `Retry-After`. Login-attempt read/write/retention failure is `503` `dependency_unavailable`; a failed password is never returned as `401` unless its attempt was persisted. Successful login clears failures and records success in one transaction for that username + IP stream only, not failures for other usernames at the same IP, and fails closed if that transaction fails. At most 1,000 recent login/reauth attempt rows are retained. Bad origin is `403` `csrf_invalid`.
+With the second step on ([below](#second-step)), the right password answers `200` `{"step":"code","request_id":"…"}` instead: no session, no user name, and a cookie `redgres_sign_in` for the next request.
+
+Generic failure is `401` `unauthorized` with message `Invalid username or password.` Effective client IP for lockout and audit is `RemoteAddr` host; when that host is loopback and `CF-Connecting-IP` is exactly one `net.ParseIP`-valid IP (trim space; reject empty, ports, commas, multiple values, non-IP), and the connection comes from the tunnel, from the account in `REDGRES_PROXY_ACCOUNT`, or from root after a domain setup by hand, that header IP is used. Non-loopback `RemoteAddr` ignores `CF-Connecting-IP`, and so does a connection of any other program on the server; its attempts count for its account. An IPv6 address counts as its /64. After 50 failures in 15 minutes from addresses where the owner did not sign in during the last 90 days, further attempts from such addresses are looked at one every two seconds; whoever would wait 10 seconds or longer gets `429` with `Somebody is trying many passwords here. Try again in a few seconds.` `X-Forwarded-For`, `X-Real-IP`, and `True-Client-IP` are never trusted. Five recent failures for one normalized username + effective client IP use the existing exponential lockout (15-minute cap). A failure attempt is reserved in one SQLite transaction before Argon2id `Verify` / `VerifyUnknown`; if the reserved count would exceed the threshold, the response is `429` `rate_limited` without hashing. Concurrent password hashing is serialized in-process to one Argon2id. Twenty recent failed username attempts from one **non-loopback** effective client IP within 15 minutes trigger IP-wide spray lockout for 15 minutes, including syntactically invalid usernames without storing the raw invalid value. Loopback identity (missing or invalid `CF-Connecting-IP` on a loopback `RemoteAddr`) does not apply IP-wide spray. Lockout is `429` `rate_limited` plus `Retry-After`. Login-attempt read/write/retention failure is `503` `dependency_unavailable`; a failed password is never returned as `401` unless its attempt was persisted. Successful login clears failures and records success in one transaction for that username + IP stream only, not failures for other usernames at the same IP, and fails closed if that transaction fails. At most 1,000 recent login/reauth attempt rows are retained. Bad origin is `403` `csrf_invalid`.
+
+<a id="second-step"></a>**Second step** ([ADR-032](decisions/ADR-032-second-step-at-sign-in.md)). **POST `/api/v1/auth/login/code`** has the origin rule of the login and takes `{"code":"123456"}`: a code of the app, or a recovery code such as `abcd-efgh-jkmn-pqrs`. Spaces and dashes do not matter. Success is that of the login.
+
+| Refusal | Answer |
+|---|---|
+| The code is wrong, too old or was used | `401` `code_wrong`, `fields.server_time` with the clock of the server |
+| No right password before it, 5 minutes over, 5 wrong codes, a new password, a restart of Redgres | `401` `sign_in_expired`: begin again with the password |
+| Too many wrong codes, from this address or from new addresses together | `429` `rate_limited` with `Retry-After` |
+| The file with the key of the app is gone or another one | `409` `conflict`; a recovery code works |
+
+The other routes need session + CSRF, are closed to API keys and are `no-store`:
+
+| Route | Body | Success |
+|---|---|---|
+| GET `/api/v1/auth/two-step` | | `{"on":true,"since":"…","recovery_codes_left":9,"request_id":"…"}`; `since` is `null` while it is off |
+| POST `…/start` | `{"owner_password":"…"}` | `{"key":"<base32>","address":"otpauth://totp/…","qr":["1110…",…],"request_id":"…"}`. `qr` has one string for each row of the picture, `1` is dark. Nothing is on yet; the key waits 10 minutes for this session |
+| POST `…/on` | `{"code":"123456"}` | `{"recovery_codes":["…",…],"request_id":"…"}`, ten codes, shown this once |
+| POST `…/recovery-codes` | `{"owner_password":"…","code":"…"}` | the same; the codes of before stop working |
+| POST `…/off` | `{"owner_password":"…","code":"…"}` | `204` |
+
+Here a wrong code is `403` `code_wrong`, a wrong password `403` `reauth_required`. `start` and `recovery-codes` answer `403` `insecure_transport` where the connection is not encrypted. `409` `conflict` says that it is on or off already, and `409` `sign_in_expired` on `on` that the key waited too long.
+
+<a id="confirm"></a>**POST `/api/v1/auth/confirm`** takes `{"owner_password":"…"}` and answers `204`. It has the throttle of every other check of the owner password. A route that shows or renews a saved password (`connection/reveal` and `credentials/rotate` of databases and Redis users, `tools/pgadmin/credentials/reveal`) answers a session `403` `password_needed` when the owner password was typed in it more than 30 minutes ago; after this route, or anything else that took the password, the same request works. An API key never gets this answer.
+
+**A session that is over** gets `401` `unauthorized` from every route. When another sign-in or a new password from root ended it, the answer to its own browser has `fields`: `reason` (`signed_in_elsewhere` or `password_changed`), `at`, and `address` for the first one, for 24 hours.
 
 <a id="sign-in-over-the-domain"></a>A sign-in over the domain also closes [the setup address](DOMAIN_AND_NETWORK.md#the-setup-address), port 8989, when it is still open ([ADR-024](decisions/ADR-024-setup-address-until-the-domain-works.md)). All of this has to be true: the login succeeded, its `Origin` is exactly `https://{console hostname}` of the stored deployment, it came from a loopback `RemoteAddr` with exactly one `CF-Connecting-IP` header, Access lets people in as `confirm-reachable` requires, and the deployment is not `disconnect_pending`. Then the same happens as after [`confirm-reachable`](#confirm-reachable), only that the login does not wait for the root helper. The audit log gets, besides `owner.login`, the event `domain.confirm_reachable` with `bootstrap_closed: true` and `how: sign-in`; the button records `how: button`. The answer of the login does not say so and never changes. A failure to close is audited as `failure` and logged on the server, the port stays open, and the next such sign-in tries again.
 
@@ -89,6 +120,7 @@ Generic failure is `401` `unauthorized` with message `Invalid username or passwo
 {
   "owner": {"username": "admin"},
   "csrf_token": "<rotated 64 hex>",
+  "sign_in": {"at": "2026-12-27T18:10:02Z", "address": "203.0.113.7", "failed": 3, "wrong_codes": 0},
   "capabilities": [
     "platform.read", "platform.network", "platform.settings", "platform.terminal", "platform.logs", "platform.keys", "audit.read",
     "postgres.read", "postgres.provision", "postgres.credentials", "postgres.destructive",
@@ -101,6 +133,8 @@ Generic failure is `401` `unauthorized` with message `Invalid username or passwo
   "request_id": "…"
 }
 ```
+
+`sign_in` is the sign-in before this one: when, from where, how many were refused since, and how many of those had the right password. It is `null` for the first.
 
 `system` is the family of the system on the server: `"debian"` (Ubuntu and Debian) or `"rhel"` (AlmaLinux). The documentation in the console shows the commands of that system.
 
@@ -2143,7 +2177,8 @@ Credential-bearing response shape:
 Every action there is. The metadata keys each may carry are in `internal/audit/audit.go`; anything else is refused.
 
 ```text
-owner.login, owner.logout, owner.password_change, owner.replace
+owner.create, owner.login, owner.login.code, owner.logout, owner.password_change, owner.replace
+owner.confirm, owner.two_step.on, owner.two_step.off, owner.recovery_codes.new
 apikey.create, apikey.delete, apikey.use, apikey.many_addresses, apikey.refused
 settings.change, settings.storage
 postgres.database.create, postgres.database.duplicate, postgres.database.drop

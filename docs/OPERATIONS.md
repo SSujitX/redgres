@@ -79,7 +79,7 @@ The other settings are `REDGRES_BACKUP_*` in `/etc/redgres/redgres.env` ([CONFIG
 
 ### Everything on a new server
 
-`redgres restore` brings a backup that was downloaded from another server back on an empty one: the databases, the PostgreSQL users with their passwords, Redis, the saved passwords, the audit log and the account ([ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md), points 20 to 24). Install Redgres on the new server first. The domain, access from other computers, settings, API keys and the packages of extensions do not come along.
+`redgres restore` brings a backup that was downloaded from another server back on an empty one: the databases, the PostgreSQL users with their passwords, Redis, the saved passwords, the audit log and the account ([ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md), points 20 to 24). Install Redgres on the new server first. The domain, access from other computers, settings, API keys, the second step at sign-in and the packages of extensions do not come along.
 
 ```bash
 sudo /opt/redgres/current/redgres restore redgres-db1-2026-12-25.age   # a file that you copied to the server
@@ -354,9 +354,19 @@ Set a new owner password on the server. The command asks for it twice; with `--g
 sudo /opt/redgres/current/redgres create-owner --replace --sqlite-path /var/lib/redgres/redgres.db
 ```
 
-It ends every session and every API key. Then review the audit log and the log of the tunnel, and rotate the administrator secrets below if somebody may have been inside the console.
+It ends every session and every API key, forgets the counted wrong attempts, and keeps the second step at sign-in. Then review the audit log and the log of the tunnel, and rotate the administrator secrets below if somebody may have been inside the console.
 
 On a new server, `redgres setup-link` says that there is an account already. If you did not make it, somebody else used the link: run the command above at once. The event "Create the account in the browser" in the audit log names the address it came from.
+
+### Second step at sign-in
+
+- **The phone is gone.** Sign in with a recovery code, then turn the second step off and on again in **Settings**, which gives the new phone a key of its own. Turning off takes a code as well, so keep a second recovery code at hand.
+- **The recovery codes are gone too.** `sudo /opt/redgres/current/redgres two-step off` turns it off. The password stays. The audit log names root.
+- **Every code is refused.** The clock of the server or of the phone is wrong. The sign-in says so when they differ; `timedatectl` shows whether the server sets its clock by itself.
+- **The sign-in says that it cannot read the key.** `/var/lib/redgres/secrets/two-step.key` is gone or from another server. Recovery codes work; turn it off and on again.
+- **Overview says that somebody typed the right password and then a wrong code.** Somebody has the password. Change it at once.
+
+Update Redgres or go back to an earlier version as usual. Before 1.6.0 there is no second step, so after a rollback to 1.5.1 the password alone signs in, until the next upgrade.
 
 ### Terminal of the console
 

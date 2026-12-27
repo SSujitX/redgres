@@ -4,12 +4,12 @@
 
 | Store | Contains | Must not contain |
 |---|---|---|
-| Redgres SQLite | Owner hash, the hash and the end of one setup link while there is no owner, hashed session and CSRF tokens, sign-in attempts, hashes of API keys, audit events without secrets, operations, change switches, how much is kept, the domain that is set up, the last requests to the jobs for backups, which backups were downloaded, the hash of the key for sending a backup file to a new server | Project passwords, credential URLs, admin URLs, TLS/private keys, Cloudflare tokens |
+| Redgres SQLite | Owner hash, the hash and the end of one setup link while there is no owner, hashed session and CSRF tokens, sign-in attempts, addresses from which the owner signed in during the last 90 days, the encrypted key of the second step and the hashes of its recovery codes, hashes of API keys, audit events without secrets, operations, change switches, how much is kept, the domain that is set up, the last requests to the jobs for backups, which backups were downloaded, the hash of the key for sending a backup file to a new server | Project passwords, credential URLs, admin URLs, TLS/private keys, Cloudflare tokens |
 | PostgreSQL cluster | Project databases/roles and `database_console_vault` with the encrypted passwords of project roles and Redis ACL users | Redgres browser sessions or Cloudflare credentials |
 | Redis data volume | Application Redis data, RDB/AOF state | Redgres owner password or Cloudflare credentials |
 | Redis ACL file (`users.acl` in the data volume) | Redis ACL users with password hashes (SHA-256) and rules | Plaintext issued project passwords |
 | `/etc/redgres` | Settings, the passwords with which Redgres signs in to PostgreSQL and Redis, the originals of the pgAdmin login, the key of the vault | Passwords of projects |
-| `/var/lib/redgres/secrets` | Cloudflare tokens and OAuth app, token of the tunnel, copies of the pgAdmin login | Passwords of projects or of the owner |
+| `/var/lib/redgres/secrets` | Cloudflare tokens and OAuth app, token of the tunnel, copies of the pgAdmin login, what opens the key of the second step | Passwords of projects or of the owner |
 | `/var/lib/redgres/backups` | Backup sets: all application data, PostgreSQL and Redis password hashes, encrypted vault rows, SQLite control state, manifests, inventories with SCRAM verifiers and encrypted vault rows (0700/0600; `redgres` owns what the download is made of, `root` the globals, the vault dump and databases made without Redgres) | The vault key, configuration, off-host credentials, plaintext passwords |
 | `/var/lib/redgres/server-care.request` | The one action that the owner asked the root job for: action, plan, scope, parts, service, version, extension or database (0600, gone when the job took it) | The owner password, commands, package names, paths |
 | `/var/lib/redgres-care` | What that job found and did: packages and versions, the extension and the project database of the last action (`state.json`, `run.json`, 0644), and what its commands printed (`run.log`, 0640, `root:redgres`), which can name tables, views and functions of a project that use an extension. Only root writes | Passwords, tokens and keys: the job blanks their known shapes in the output |
@@ -42,6 +42,7 @@
 16. Setup link: whoever has it and reaches the console creates the owner. It is shown once on the terminal of root, works once and for 30 minutes. SQLite stores the SHA-256 and the end, and the row goes when the owner is made. The browser keeps the token in the memory of the page only and takes it out of the address at once. Never logged, audited or returned.
 17. Password of a backup file: the owner chooses it for each download and types it again to open the file. It is in the memory of the web process while the file is made or opened, and Redgres keeps it nowhere: without it nobody can open the file, not even the owner. Never logged, audited, stored or returned. On a new server root types it in the terminal.
 18. Download ticket and upload key of a backup: 256 random bits each. The ticket is in the address of the download, works once, for 60 seconds and in the session that asked for it; memory holds its SHA-256. The upload key is in a header, allows sending one locked file to a server without an owner, and is good for a day; SQLite holds its SHA-256.
+19. Key of the second step ([ADR-032](decisions/ADR-032-second-step-at-sign-in.md)): 160 random bits that the owner's app and Redgres share. The browser gets it once, over HTTPS or a loopback origin, as text and as rows of a QR code. SQLite holds it as a Fernet token; what opens that is `two-step.key` below, which no backup has, so a copy of the control state gives no codes. The ten recovery codes have 80 random bits each, are shown once and stored as SHA-256. Neither they nor a typed code are ever logged or audited.
 
 ## Credential response policy
 
@@ -131,6 +132,7 @@ Owners and modes of every folder are in [DEPLOYMENT.md](DEPLOYMENT.md#2-filesyst
 /var/lib/redgres/secrets/cloudflare-oauth-client.json redgres:redgres 0600
 /var/lib/redgres/secrets/cloudflare-oauth-token.json  redgres:redgres 0600
 /var/lib/redgres/secrets/certbot-dns.ini          redgres:redgres 0600
+/var/lib/redgres/secrets/two-step.key             redgres:redgres 0600
 /var/lib/redgres-tls/certbot-dns.ini              root:root       0600
 ```
 

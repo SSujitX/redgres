@@ -34,7 +34,7 @@ PostgreSQL may be safely adopted when already installed or provisioned fresh on 
 /var/lib/redgres/
 ├── redgres.db                   # SQLite state
 ├── redis/, pgadmin/, redisinsight/  # data of the containers
-├── secrets/                     # Cloudflare tokens and the pgAdmin login
+├── secrets/                     # Cloudflare tokens, the pgAdmin login, the key of the second step
 └── backups/                     # backup sets, see BACKUP_RECOVERY.md
     └── sets/<id>/
 ```
@@ -58,7 +58,7 @@ What the installer sets:
 | `redgres.env` | `root:redgres 0660` | Mutable non-secret application settings only; never a trust source for privileged credential selection |
 | `/etc/redgres/pgadmin` | `root:root 0700` | What root and Docker read for pgAdmin: its two passwords, the hook that prints the master password, the environment file for Docker Compose |
 | `/var/lib/redgres` | `root:redgres 1770` next to containers, `redgres:redgres 0750` without | State of the console. The sticky bit keeps the web process from exchanging the folders of the containers |
-| `/var/lib/redgres/secrets` | `redgres:redgres 0700` | Cloudflare tokens, the token of the tunnel, copies of the pgAdmin login; files `0600` |
+| `/var/lib/redgres/secrets` | `redgres:redgres 0700` | Cloudflare tokens, the token of the tunnel, copies of the pgAdmin login, what opens the key of the second step at sign-in; files `0600` |
 | `/var/lib/redgres-tls` | `root:root 0755` | Results of the certificate job (`0644`) and its own copy of the DNS token (`0600`) |
 | `/var/lib/redgres/log-limit` | `redgres:redgres 0600` | Limit for the server logs in MB, written by Redgres. The root job accepts only the values of the console |
 | `/etc/systemd/journald@redgres.conf` | `root:root 0644` | Limit of 32 MB for the journal of `redgres.service`; every update writes it again |
