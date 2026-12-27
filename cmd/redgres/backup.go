@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -99,6 +100,19 @@ var databaseReasonText = map[string]string{
 	backup.ReasonRestoreFailed:   "its dump did not pass the restore test",
 }
 
+var withoutText = map[string]string{
+	backup.PartRedis:   "WITHOUT REDIS, its keys and its users",
+	backup.PartRecords: "WITHOUT THE RECORDS OF REDGRES, its accounts and its audit log",
+}
+
+var untestedReason = map[string]string{
+	backup.UntestedNoRoom:      "not tested: not enough room for the test",
+	backup.UntestedNoMemory:    "not tested: not enough memory for the test",
+	backup.UntestedOnceADay:    "not tested: one backup of each day is",
+	backup.UntestedTurnedOff:   "not tested: the restore test was turned off",
+	backup.ReasonRestoreFailed: "did not pass the restore test",
+}
+
 func printStatus(out io.Writer, status backup.Status, offHostConfigured bool) {
 	last, set, test, offHost := "never", "none", "none", "not configured"
 	if run := status.LastRun; run != nil {
@@ -119,6 +133,25 @@ func printStatus(out io.Writer, status backup.Status, offHostConfigured bool) {
 		offHost = "not completed"
 	}
 	fmt.Fprintf(out, "last run:          %s\nlast backup:       %s\nlast restore test: %s\noff-host copy:     %s\n", last, set, test, offHost)
+	if b := status.LastBackup; b != nil {
+		for _, gap := range b.Without {
+			if text := withoutText[gap.Part]; text != "" {
+				fmt.Fprintf(out, "\nThe last backup is %s: %s.\n", text, gap.Why())
+			}
+		}
+		for i, gap := range b.Untested {
+			if i == 0 {
+				fmt.Fprintln(out, "\nThe restore test of the last backup:")
+			}
+			name := map[string]string{backup.PartDatabases: "the databases", backup.PartRedis: "Redis"}[gap.Part]
+			if gap.Part == backup.PartDatabase {
+				name = strconv.Quote(gap.Name)
+			}
+			if text := untestedReason[gap.Reason]; name != "" && text != "" {
+				fmt.Fprintf(out, "  %s: %s\n", name, text)
+			}
+		}
+	}
 	if b := status.LastBackup; b != nil && len(b.FailedDatabases) > 0 {
 		fmt.Fprintln(out, "\nWITHOUT A GOOD BACKUP in the last backup:")
 		for _, database := range b.FailedDatabases {

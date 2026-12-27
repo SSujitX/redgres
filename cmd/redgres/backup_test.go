@@ -37,4 +37,21 @@ WITHOUT A GOOD BACKUP in the last backup:
 	if got := print(); !strings.HasSuffix(got, want) {
 		t.Fatalf("status:\n%s\nwant at the end:%s", got, want)
 	}
+
+	set.FailedDatabases = nil
+	set.Without = []backup.Gap{{Part: backup.PartRedis, Reason: backup.FailureRedisUnavailable}, {Part: backup.PartRecords, Reason: backup.FailureDiskFull}}
+	set.Untested = []backup.Gap{{Part: backup.PartDatabase, Name: "shop\x1b[2J", Reason: backup.UntestedNoRoom}, {Part: backup.PartDatabases, Reason: backup.UntestedOnceADay}, {Part: backup.PartRedis, Reason: backup.UntestedNoMemory}}
+	const gaps = `
+The last backup is WITHOUT REDIS, its keys and its users: it did not run or did not answer.
+
+The last backup is WITHOUT THE RECORDS OF REDGRES, its accounts and its audit log: there was not enough room.
+
+The restore test of the last backup:
+  "shop\x1b[2J": not tested: not enough room for the test
+  the databases: not tested: one backup of each day is
+  Redis: not tested: not enough memory for the test
+`
+	if got := print(); !strings.HasSuffix(got, gaps) {
+		t.Fatalf("status:\n%s\nwant at the end:%s", got, gaps)
+	}
 }
