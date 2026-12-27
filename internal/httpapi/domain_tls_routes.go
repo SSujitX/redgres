@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SSujitX/redgres/internal/cloudflare"
 	"github.com/SSujitX/redgres/internal/tlsops"
 )
 
@@ -19,44 +20,49 @@ func (s *Server) handleDomainTLSIssue(w http.ResponseWriter, r *http.Request) {
 	dep, err := store.Get(r.Context())
 	if err != nil {
 		if errors.Is(err, errNoDeployment) {
-			s.writeError(w, r, http.StatusNotFound, CodeNotFound, "No domain configured")
+			s.writeError(w, r, http.StatusNotFound, CodeNotFound, noDomainMessage)
 			return
 		}
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
 	}
 	if dep.DNSProvider == "manual" {
-		s.writeError(w, r, http.StatusConflict, CodeConflict, "TLS issue is not available for manual DNS mode")
+		s.writeError(w, r, http.StatusConflict, CodeConflict, manualDomainMessage+", and so are its certificates")
 		return
 	}
 	if dep.DBHostname == "" || dep.rsHostname() == "" {
-		s.writeError(w, r, http.StatusConflict, CodeConflict, "DB and RS hostnames are required")
+		s.writeError(w, r, http.StatusConflict, CodeConflict, "This domain has no addresses for the databases. Disconnect it, then connect it again")
 		return
 	}
 	creds := s.cfg.CertbotDNSCredentialsFile
 	if creds == "" {
-		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Certbot DNS credentials file is not configured")
+		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, missingSetting("REDGRES_CERTBOT_DNS_TOKEN_FILE"))
 		return
 	}
+	hostnames := []string{dep.DBHostname, dep.rsHostname()}
+	// A certificate that is there is renewed under its name and brought to the databases
+	// again. The root job can do that while Cloudflare is down or refuses the token.
+	renew := s.cfg.TLSIssueRequestFile != "" && tlsops.IssueResultCovers(s.cfg.TLSIssueResultFile, hostnames)
 	// A token pasted after apply must reach certbot. After an OAuth connect there
 	// is no API token any more and the existing file stays in use.
 	if err := s.syncCertbotDNSCredentialsFromAPIToken(); err != nil {
 		if _, statErr := os.Stat(creds); statErr != nil {
-			s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Certbot DNS credentials are not configured")
+			s.writeError(w, r, http.StatusBadRequest, CodeValidationError, noCloudflareTokenMessage)
 			return
 		}
 	}
 	ctx, cancel := detached(r, s.domainTimeouts.work)
 	defer cancel()
-	client, err := s.cloudflareClientFromConfig(ctx)
-	if err != nil {
-		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Cloudflare credentials are not configured")
-		return
+	var client cloudflare.Client
+	if !renew {
+		if client, err = s.cloudflareClientFromConfig(ctx); err != nil {
+			s.writeError(w, r, http.StatusBadRequest, CodeValidationError, noCloudflareTokenMessage)
+			return
+		}
 	}
 	job := &tlsIssueJob{
-		s: s, lease: domainLeaseFrom(r), dep: dep, credentials: creds,
-		hostnames: []string{dep.DBHostname, dep.rsHostname()},
-		actor:     sessionFrom(r).Username, requestID: requestID(r), clientIP: requestClientIP(r),
+		s: s, lease: domainLeaseFrom(r), dep: dep, credentials: creds, hostnames: hostnames, renew: renew,
+		actor: sessionFrom(r).Username, requestID: requestID(r), clientIP: requestClientIP(r),
 	}
 	queued := false
 	s.beginDomainActivity("tls", "issue_tls")
@@ -78,20 +84,22 @@ func (s *Server) handleDomainTLSIssue(w http.ResponseWriter, r *http.Request) {
 		failure := tlsops.ReadIssueFailure(s.cfg.TLSIssueResultFile)
 		if failure.Covers(job.hostnames) && failure.Code == tlsops.IssueFailureRateLimited && failure.RetryAfter.After(time.Now().UTC()) {
 			s.domainActivity.SetFailure("issue_tls", string(failure.Code), failure.RetryAfter.Format(time.RFC3339))
-			s.writeError(w, r, http.StatusTooManyRequests, CodeRateLimited, "TLS certificate requests are temporarily limited")
+			s.writeError(w, r, http.StatusTooManyRequests, CodeRateLimited, "Let's Encrypt gives out no more certificates for these addresses for now. Try again after "+failure.RetryAfter.Format("2 January 2006, 15:04")+" UTC")
 			return
 		}
 	}
-	for _, rec := range dep.Records {
-		if err := client.VerifyRecord(ctx, dep.ZoneID, rec.ID); err != nil {
-			s.writeCFError(w, r, err)
-			return
+	if !renew {
+		for _, rec := range dep.Records {
+			if err := client.VerifyRecord(ctx, dep.ZoneID, rec.ID); err != nil {
+				s.writeCFError(w, r, err)
+				return
+			}
 		}
 	}
 	if s.cfg.TLSIssueRequestFile != "" {
-		job.previous = statFile(s.cfg.TLSIssueResultFile)
-		if err := tlsops.WriteTLSIssueRequest(s.cfg.TLSIssueRequestFile, job.hostnames); err != nil {
-			s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "TLS issue could not be queued")
+		if err := job.queue(); err != nil {
+			s.log.Error("domain.tls.issue", slog.String("request_id", requestID(r)), slog.String("error", err.Error()))
+			s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "The certificate could not be asked for. "+diskAdvice)
 			return
 		}
 	}
@@ -116,13 +124,34 @@ type tlsIssueJob struct {
 	hostnames   []string
 	credentials string
 	previous    os.FileInfo // result file before the request was queued
+	renew       bool        // the certificate is there
+	renewID     string      // names the request of a renewal, and its answer
 	actor       string
 	requestID   string
 	clientIP    string
 }
 
 func (j *tlsIssueJob) audit(outcome string) error {
-	return j.s.audit.Record(j.actor, "domain.tls.issue", j.dep.consoleHostname(), outcome, j.requestID, j.clientIP, map[string]any{"hostname_count": len(j.hostnames)})
+	meta := map[string]any{"hostname_count": len(j.hostnames)}
+	if j.renew {
+		meta["renewed"] = true
+	}
+	return j.s.audit.Record(j.actor, "domain.tls.issue", j.dep.consoleHostname(), outcome, j.requestID, j.clientIP, meta)
+}
+
+// queue writes the request for the root job.
+func (j *tlsIssueJob) queue() error {
+	cfg := &j.s.cfg
+	if !j.renew {
+		j.previous = statFile(cfg.TLSIssueResultFile)
+		return tlsops.WriteTLSIssueRequest(cfg.TLSIssueRequestFile, j.hostnames)
+	}
+	id, err := newRequestID()
+	if err != nil {
+		return err
+	}
+	j.renewID = id
+	return tlsops.WriteRenewRequest(cfg.TLSIssueRequestFile, id, j.hostnames)
 }
 
 func (j *tlsIssueJob) save() error {
@@ -136,6 +165,7 @@ func (j *tlsIssueJob) run() {
 	ok := false
 	// Whatever happens below, the activity ends and the lock is freed.
 	defer j.lease.release(func() {
+		j.s.domainWatch.forget()
 		if ok {
 			j.s.domainActivity.Succeed()
 		} else {
@@ -162,6 +192,9 @@ func (j *tlsIssueJob) run() {
 		}
 		j.s.domainActivity.SetFailure("issue_tls", string(failure.Code), retryAfter)
 		j.s.log.Warn("domain.tls.issue", slog.String("request_id", j.requestID), slog.String("failure_code", string(failure.Code)))
+		if j.renew {
+			return // the certificate of before is still there and in use
+		}
 		j.dep.TLSStatus = "failed"
 		j.dep.TLSDBStatus = "failed"
 		j.dep.TLSRSStatus = "failed"
@@ -190,6 +223,9 @@ func (j *tlsIssueJob) run() {
 // configured, and stores the endpoint states in dep.
 func (j *tlsIssueJob) issue(ctx context.Context) (tlsops.IssueFailure, error) {
 	cfg := &j.s.cfg
+	if j.renew {
+		return j.waitRenewal(ctx)
+	}
 	if cfg.TLSIssueRequestFile == "" {
 		dependency := tlsops.IssueFailure{Code: tlsops.IssueFailureDependency}
 		issuer := tlsops.Issuer{Bin: cfg.CertbotBin, DNSCredentialsFile: j.credentials}
@@ -211,6 +247,19 @@ func (j *tlsIssueJob) issue(ctx context.Context) (tlsops.IssueFailure, error) {
 	statuses := tlsops.ReadIssueEndpointStatuses(cfg.TLSIssueResultFile)
 	j.dep.TLSDBStatus, j.dep.TLSRSStatus = statuses["db"], statuses["rs"]
 	return failure, nil
+}
+
+func (j *tlsIssueJob) waitRenewal(ctx context.Context) (tlsops.IssueFailure, error) {
+	renewal, err := j.s.waitRenewal(ctx, j.renewID)
+	switch {
+	case err != nil:
+		return tlsops.IssueFailure{Code: tlsops.IssueFailureDependency}, err
+	case renewal.Renewed.Failed != "":
+		return tlsops.IssueFailure{Code: renewal.Renewed.Failed, RetryAfter: renewal.Renewed.RetryAfter}, errors.New("tls renewal failed")
+	case renewal.CopyFailed != "":
+		return tlsops.IssueFailure{Code: tlsops.IssueFailureCode(copyFailedCode + renewal.CopyFailed)}, errors.New("the certificate did not reach the databases")
+	}
+	return tlsops.IssueFailure{}, nil
 }
 
 // statFile returns nil when the file does not exist.
@@ -271,15 +320,25 @@ func (s *Server) waitTLSCleanup(ctx context.Context, result string, previous os.
 		if !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
 			return err
 		}
-		active := statFile(filepath.Join(filepath.Dir(result), "active.request"))
-		if active != nil && time.Since(active.ModTime()) <= hostTLSMaxAge {
-			continue // busy with an earlier request
+		if s.hostTLSBusy() {
+			continue // with an earlier request, or with a renewal of its own
 		}
 		// Fails when the helper claimed the request meanwhile.
 		if os.Remove(s.cfg.TLSIssueRequestFile) == nil {
 			return errTLSHelperAbsent
 		}
 	}
+}
+
+// hostTLSBusy reports whether the root job works, so that it takes the next request later.
+func (s *Server) hostTLSBusy() bool {
+	_, running := tlsops.RenewalFiles(s.cfg.TLSIssueResultFile)
+	for _, path := range []string{filepath.Join(filepath.Dir(s.cfg.TLSIssueResultFile), "active.request"), running} {
+		if info := statFile(path); info != nil && time.Since(info.ModTime()) <= hostTLSMaxAge {
+			return true
+		}
+	}
+	return false
 }
 
 // rootDNSCredentialCopy returns the path of the helper's own copy of the DNS

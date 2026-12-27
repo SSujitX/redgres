@@ -285,6 +285,8 @@ func (s *Server) endpoints() []endpoint {
 			summary: "Show the sign-in of pgAdmin"},
 		{method: "GET", path: "/api/v1/domain", handler: s.handleDomainGet, console: consoleDomain, effect: effectRead, capabilities: []string{"platform.network"},
 			summary: "State of the domain"},
+		{method: "GET", path: "/api/v1/domain/health", handler: s.handleDomainHealth, console: consoleDomain, effect: effectRead, capabilities: []string{"platform.network"},
+			summary: "What the domain shows right now: the certificate, the Cloudflare token and the door"},
 		{method: "GET", path: "/api/v1/domain/oauth/callback", handler: s.handleDomainOAuthCallback, public: true, console: consoleDomain, effect: effectChange, long: true,
 			summary: "Return from the Cloudflare sign-in"},
 	}

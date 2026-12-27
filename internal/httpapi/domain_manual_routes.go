@@ -16,12 +16,12 @@ func (s *Server) handleDomainManualApplyBody(w http.ResponseWriter, r *http.Requ
 	zone := strings.ToLower(strings.TrimSpace(zoneRaw))
 	hosts, err := parseDomainHostnames(zone, hostnames["console"], hostnames)
 	if err != nil {
-		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Invalid zone or hostname")
+		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, badHostnamesMessage)
 		return
 	}
 	originIP := strings.TrimSpace(originIPRaw)
 	if net.ParseIP(originIP) == nil {
-		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Invalid origin IP")
+		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, badOriginMessage)
 		return
 	}
 	if !s.requireNoDeployment(w, r) {
@@ -29,7 +29,7 @@ func (s *Server) handleDomainManualApplyBody(w http.ResponseWriter, r *http.Requ
 	}
 	greySpecs, err := cloudflare.GreyCloudRecords(originIP)
 	if err != nil {
-		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Invalid origin IP")
+		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, badOriginMessage)
 		return
 	}
 	instructions := manualDNSInstructions(hosts, greySpecs)
@@ -85,18 +85,18 @@ func (s *Server) handleDomainManualConfirmAccess(w http.ResponseWriter, r *http.
 	dep, err := store.Get(r.Context())
 	if err != nil {
 		if errors.Is(err, errNoDeployment) {
-			s.writeError(w, r, http.StatusNotFound, CodeNotFound, "No domain configured")
+			s.writeError(w, r, http.StatusNotFound, CodeNotFound, noDomainMessage)
 			return
 		}
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
 	}
 	if dep.DNSProvider != "manual" {
-		s.writeError(w, r, http.StatusConflict, CodeConflict, "Manual Access confirmation is only for manual DNS mode")
+		s.writeError(w, r, http.StatusConflict, CodeConflict, "Redgres set this domain up itself. Enter the allowed emails instead")
 		return
 	}
 	if dep.AccessManualConfirmed {
-		s.writeError(w, r, http.StatusConflict, CodeConflict, "Manual Access is already confirmed")
+		s.writeError(w, r, http.StatusConflict, CodeConflict, "The rule for Cloudflare Access is confirmed already")
 		return
 	}
 	ok := false
@@ -132,14 +132,14 @@ func (s *Server) handleDomainManualVerify(w http.ResponseWriter, r *http.Request
 	dep, err := store.Get(r.Context())
 	if err != nil {
 		if errors.Is(err, errNoDeployment) {
-			s.writeError(w, r, http.StatusNotFound, CodeNotFound, "No domain configured")
+			s.writeError(w, r, http.StatusNotFound, CodeNotFound, noDomainMessage)
 			return
 		}
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
 	}
 	if dep.DNSProvider != "manual" {
-		s.writeError(w, r, http.StatusConflict, CodeConflict, "Manual verify is only for manual DNS mode")
+		s.writeError(w, r, http.StatusConflict, CodeConflict, "Redgres set this domain up itself, so there is nothing to check by hand")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)

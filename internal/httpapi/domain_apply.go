@@ -63,8 +63,14 @@ func (a *domainApply) unavailable(message string) *domainFailure {
 
 func (a *domainApply) create(ctx context.Context) *domainFailure {
 	z, err := a.client.DiscoverZone(ctx, a.zone)
+	if errors.Is(err, cloudflare.ErrNotFound) {
+		return &domainFailure{status: http.StatusNotFound, code: CodeNotFound, message: unknownZoneMessage(a.zone)}
+	}
 	if err != nil {
 		return a.fail(err)
+	}
+	if !z.Active() {
+		return &domainFailure{status: http.StatusConflict, code: CodeConflict, message: waitingZoneMessage(z.Name, z.NameServers)}
 	}
 	a.dep = deployment{
 		AccountID:            z.AccountID,
@@ -152,11 +158,11 @@ func (a *domainApply) create(ctx context.Context) *domainFailure {
 	a.s.domainActivity.Advance("store_connector")
 	a.tunnelToken = true
 	if err := writeTokenFile(a.s.cfg.TunnelTokenFile, tunnel.Token); err != nil {
-		return a.unavailable("Tunnel token could not be stored")
+		return a.unavailable("The connector of the tunnel could not be saved on this server. " + diskAdvice)
 	}
 	if a.s.cfg.CertbotDNSCredentialsFile != "" {
 		if err := a.s.syncCertbotDNSCredentialsFromAPIToken(); err != nil {
-			return a.unavailable("Certbot DNS credentials could not be stored")
+			return a.unavailable("The token for the certificate could not be saved on this server. " + diskAdvice)
 		}
 	}
 	a.s.domainActivity.Advance("save_config")
@@ -309,7 +315,7 @@ func (s *Server) deleteDeployment(ctx context.Context, client cloudflare.Client,
 	note := func(kind cloudflare.ExistingKind, id, hostname string, err error) {
 		if err != nil {
 			left = append(left, leftover{kind: string(kind), id: id, hostname: hostname})
-			unauthorized = unauthorized || unauthorizedCF(err)
+			unauthorized = unauthorized || cloudflare.TokenRefused(err)
 		}
 	}
 	for _, binding := range dep.accessAppsForDisconnect() {

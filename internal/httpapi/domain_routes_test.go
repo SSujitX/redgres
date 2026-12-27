@@ -64,6 +64,14 @@ func (f *fakeCF) DiscoverZone(_ context.Context, name string) (cloudflare.Zone, 
 	return f.zone, nil
 }
 
+func (f *fakeCF) Zones(context.Context) ([]cloudflare.Zone, error) {
+	return []cloudflare.Zone{f.zone}, nil
+}
+
+func (f *fakeCF) RewriteRecord(ctx context.Context, zoneID, id string) error {
+	return f.VerifyRecord(ctx, zoneID, id)
+}
+
 func (f *fakeCF) CreateTunnel(_ context.Context, accountID, name string) (cloudflare.Tunnel, error) {
 	if f.createTunnelErr != nil {
 		return cloudflare.Tunnel{}, f.createTunnelErr
@@ -220,6 +228,8 @@ func newDomainServer(t *testing.T) (*Server, http.Handler, string, string, strin
 	srv.cfg.CloudflareTokenFile = tokenPath
 	srv.cfg.TunnelTokenFile = filepath.Join(t.TempDir(), "tunnel-token")
 	srv.cfg.Address = "127.0.0.1:8790"
+	// Never the real one, whatever a test forgets.
+	srv.cloudflare, srv.cloudflareAPI = newFakeCF(), "http://127.0.0.1:1"
 	return srv, handler, cookie, csrf, tokenPath
 }
 

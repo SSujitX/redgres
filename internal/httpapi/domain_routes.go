@@ -204,43 +204,6 @@ func (s *Server) bootstrapOpen() bool {
 	return s.bootstrapCloser != nil && s.bootstrapCloser.Open()
 }
 
-func (s *Server) handleDomainTokenSet(w http.ResponseWriter, r *http.Request) {
-	if s.cfg.CloudflareTokenFile == "" {
-		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Cloudflare token file is not configured")
-		return
-	}
-	var body struct {
-		Token string `json:"token"`
-	}
-	if err := decodeJSON(r, &body); err != nil {
-		s.writeDecodeError(w, r, err)
-		return
-	}
-	token := strings.TrimSpace(body.Token)
-	if token == "" || len(token) > 512 || strings.ContainsAny(token, " \t\r\n") {
-		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Invalid token")
-		return
-	}
-	if err := writeTokenFile(s.cfg.CloudflareTokenFile, token); err != nil {
-		_ = s.auditDomain(r, "domain.token.set", "", "failure", map[string]any{"configured": false})
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "Cloudflare token could not be stored")
-		return
-	}
-	if err := s.auditDomain(r, "domain.token.set", "", "success", map[string]any{"configured": true}); err != nil {
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
-		return
-	}
-	// The stored OAuth grant would otherwise keep winning over the token the
-	// owner just pasted, which is how a revoked grant is replaced.
-	if s.cfg.CloudflareOAuthTokenFile != "" {
-		ctx, cancel := detached(r, 10*time.Second)
-		s.revokeOAuthIfPresent(ctx)
-		cancel()
-		_ = os.Remove(s.cfg.CloudflareOAuthTokenFile)
-	}
-	s.writeJSON(w, r, http.StatusOK, map[string]any{"ok": true, "request_id": requestID(r)})
-}
-
 func (s *Server) handleDomainApply(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Zone        string            `json:"zone"`
@@ -261,22 +224,22 @@ func (s *Server) handleDomainApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.cfg.CloudflareTokenFile == "" {
-		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Cloudflare token file is not configured")
+		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, missingSetting("REDGRES_CLOUDFLARE_TOKEN_FILE"))
 		return
 	}
 	if s.cfg.TunnelTokenFile == "" {
-		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Tunnel token file is not configured")
+		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, missingSetting("REDGRES_TUNNEL_TOKEN_FILE"))
 		return
 	}
 	zone := strings.ToLower(strings.TrimSpace(body.Zone))
 	hosts, err := parseDomainHostnames(zone, body.Hostname, body.Hostnames)
 	if err != nil {
-		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Invalid zone or hostname")
+		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, badHostnamesMessage)
 		return
 	}
 	originIP := strings.TrimSpace(body.OriginIP)
 	if net.ParseIP(originIP) == nil {
-		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Invalid origin IP")
+		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, badOriginMessage)
 		return
 	}
 	if !s.requireNoDeployment(w, r) {
@@ -285,7 +248,7 @@ func (s *Server) handleDomainApply(w http.ResponseWriter, r *http.Request) {
 
 	token, err := readTokenFile(s.cfg.CloudflareTokenFile)
 	if err != nil || token == "" {
-		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Cloudflare token is not configured")
+		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, noCloudflareTokenMessage)
 		return
 	}
 	origin, err := cloudflare.OriginHTTPService(s.cfg.Address)
@@ -295,7 +258,7 @@ func (s *Server) handleDomainApply(w http.ResponseWriter, r *http.Request) {
 	}
 	greySpecs, err := cloudflare.GreyCloudRecords(originIP)
 	if err != nil {
-		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Invalid origin IP")
+		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, badOriginMessage)
 		return
 	}
 
@@ -322,7 +285,7 @@ func (s *Server) handleDomainApply(w http.ResponseWriter, r *http.Request) {
 	if failure := run.create(ctx); failure != nil {
 		if run.compensate(); len(run.leftovers) > 0 {
 			s.logLeftovers(r, "domain.apply", run.leftovers)
-			failure.message += ". Some Cloudflare resources may remain; the next apply replaces them"
+			failure.message += ". Something of this try can still be at Cloudflare; the next one replaces it"
 		}
 		s.writeDomainFailure(w, r, failure)
 		return
@@ -338,7 +301,7 @@ func (s *Server) handleDomainApply(w http.ResponseWriter, r *http.Request) {
 	s.domainActivity.Advance("queue_tls")
 	if s.cfg.TLSIssueRequestFile != "" {
 		if err := tlsops.WriteTLSIssueRequest(s.cfg.TLSIssueRequestFile, []string{hosts.DB, hosts.RS}); err != nil {
-			s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "TLS issue could not be queued")
+			s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "The domain is connected, but its certificate could not be asked for. "+diskAdvice)
 			return
 		}
 	}
@@ -378,7 +341,7 @@ func (s *Server) requireNoDeployment(w http.ResponseWriter, r *http.Request) boo
 	case errors.Is(err, errNoDeployment):
 		return true
 	case err == nil:
-		s.writeError(w, r, http.StatusConflict, CodeConflict, "A domain is already configured; disconnect first")
+		s.writeError(w, r, http.StatusConflict, CodeConflict, "A domain is connected already. Disconnect it first")
 	default:
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 	}
@@ -390,22 +353,22 @@ func (s *Server) handleDomainAccessPolicy(w http.ResponseWriter, r *http.Request
 	dep, err := store.Get(r.Context())
 	if err != nil {
 		if errors.Is(err, errNoDeployment) {
-			s.writeError(w, r, http.StatusNotFound, CodeNotFound, "No domain configured")
+			s.writeError(w, r, http.StatusNotFound, CodeNotFound, noDomainMessage)
 			return
 		}
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
 	}
 	if dep.DNSProvider == "manual" {
-		s.writeError(w, r, http.StatusConflict, CodeConflict, "Manual DNS mode uses POST /api/v1/domain/manual/confirm-access")
+		s.writeError(w, r, http.StatusConflict, CodeConflict, manualDomainMessage+". Confirm its rule for Cloudflare Access instead")
 		return
 	}
 	if dep.AccessManualConfirmed {
-		s.writeError(w, r, http.StatusConflict, CodeConflict, "Manual Access is already confirmed")
+		s.writeError(w, r, http.StatusConflict, CodeConflict, "The rule for Cloudflare Access is confirmed already")
 		return
 	}
 	if dep.hasAccessAllowPolicy() {
-		s.writeError(w, r, http.StatusConflict, CodeConflict, "An Access allow policy is already configured")
+		s.writeError(w, r, http.StatusConflict, CodeConflict, "The allowed emails are set already. Change them at Cloudflare, in Zero Trust under Access")
 		return
 	}
 	var body struct {
@@ -424,7 +387,7 @@ func (s *Server) handleDomainAccessPolicy(w http.ResponseWriter, r *http.Request
 	defer cancel()
 	token, err := s.resolveCloudflareBearer(ctx)
 	if err != nil || token == "" {
-		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Cloudflare credentials are not configured")
+		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, noCloudflareTokenMessage)
 		return
 	}
 	client := s.cloudflareClient(token)
@@ -437,7 +400,7 @@ func (s *Server) handleDomainAccessPolicy(w http.ResponseWriter, r *http.Request
 		if len(left) > 0 {
 			s.logLeftovers(r, "domain.access.allow", left)
 			metadata["leftover_count"] = len(left)
-			failure.message += ". An Access allow policy may remain active in Cloudflare; retry or remove it there"
+			failure.message += ". A rule of this try can still be at Cloudflare; the next one replaces it"
 		}
 		_ = s.auditDomain(r, "domain.access.allow", dep.consoleHostname(), "failure", metadata)
 		s.writeDomainFailure(w, r, failure)
@@ -466,14 +429,14 @@ func (s *Server) handleDomainConfirmReachable(w http.ResponseWriter, r *http.Req
 	dep, err := store.Get(r.Context())
 	if err != nil {
 		if errors.Is(err, errNoDeployment) {
-			s.writeError(w, r, http.StatusNotFound, CodeNotFound, "No domain configured")
+			s.writeError(w, r, http.StatusNotFound, CodeNotFound, noDomainMessage)
 			return
 		}
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
 	}
 	if !dep.accessAllow() {
-		s.writeError(w, r, http.StatusConflict, CodeConflict, "Configure Access before you close the setup address")
+		s.writeError(w, r, http.StatusConflict, CodeConflict, "Choose first who may open the console, then close the setup address")
 		return
 	}
 	ok := false
@@ -530,7 +493,7 @@ func (s *Server) closeSetupAddress(ctx context.Context, r *http.Request, actor s
 		var err error
 		rewritten, err = config.PersistBootstrapClosed(s.cfg.EnvFile, origin)
 		if err != nil || !rewritten && s.liveConfig().Production() {
-			return false, "The settings could not be saved, so the setup address stays open"
+			return false, "The settings could not be saved, so the setup address stays open. " + diskAdvice
 		}
 	}
 	if err := record("success", closed); err != nil {
@@ -669,11 +632,11 @@ func normalizeAccessEmails(raw []string) ([]string, error) {
 	for _, item := range raw {
 		email := strings.TrimSpace(strings.ToLower(item))
 		if email == "" || len(email) > 254 || strings.ContainsAny(email, " \t\r\n") {
-			return nil, errors.New("Invalid email")
+			return nil, errors.New("One of these is not an email address")
 		}
 		at := strings.IndexByte(email, '@')
 		if at < 1 || at == len(email)-1 || strings.Count(email, "@") != 1 {
-			return nil, errors.New("Invalid email")
+			return nil, errors.New("One of these is not an email address")
 		}
 		if _, ok := seen[email]; ok {
 			continue
@@ -692,7 +655,7 @@ func (s *Server) handleDomainDisconnect(w http.ResponseWriter, r *http.Request) 
 	dep, err := store.Get(r.Context())
 	if err != nil {
 		if errors.Is(err, errNoDeployment) {
-			s.writeError(w, r, http.StatusNotFound, CodeNotFound, "No domain configured")
+			s.writeError(w, r, http.StatusNotFound, CodeNotFound, noDomainMessage)
 			return
 		}
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
@@ -726,17 +689,17 @@ func (s *Server) handleDomainDisconnect(w http.ResponseWriter, r *http.Request) 
 	if dep.DNSProvider != "manual" && !dep.DisconnectRemoteDone {
 		token, err := s.resolveCloudflareBearer(ctx)
 		if err != nil || token == "" {
-			s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Cloudflare credentials are not configured")
+			s.writeError(w, r, http.StatusBadRequest, CodeValidationError, noCloudflareTokenMessage)
 			return
 		}
 		client := s.cloudflareClient(token)
 		if left, unauthorized := s.deleteDeployment(ctx, client, dep); len(left) > 0 {
 			s.logLeftovers(r, "domain.disconnect", left)
 			if unauthorized {
-				s.writeError(w, r, http.StatusForbidden, CodeForbidden, "Cloudflare token is unauthorized")
+				s.writeError(w, r, http.StatusForbidden, CodeForbidden, refusedMessage)
 				return
 			}
-			s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "Cloudflare resources could not be fully removed")
+			s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "Not everything could be removed at Cloudflare. Try again in a few minutes")
 			return
 		}
 	}
@@ -754,7 +717,7 @@ func (s *Server) handleDomainDisconnect(w http.ResponseWriter, r *http.Request) 
 		cleanupResult := filepath.Join(filepath.Dir(s.cfg.TLSIssueResultFile), "cleanup.result")
 		previous := statFile(cleanupResult)
 		if err := tlsops.WriteTLSCredentialCleanupRequest(s.cfg.TLSIssueRequestFile); err != nil {
-			s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "TLS credentials could not be queued for cleanup")
+			s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "The token of the certificate could not be removed from this server. "+diskAdvice)
 			return
 		}
 		if s.cfg.TLSIssueResultFile != "" {
@@ -770,7 +733,7 @@ func (s *Server) handleDomainDisconnect(w http.ResponseWriter, r *http.Request) 
 					)
 				}
 			} else if err != nil {
-				s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "TLS credential cleanup did not complete")
+				s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "The job that removes the token of the certificate did not finish. Disconnect again in a few minutes")
 				return
 			}
 		}
@@ -873,7 +836,7 @@ func (s *Server) cloudflareClient(token string) cloudflare.Client {
 	if s.cloudflare != nil {
 		return s.cloudflare
 	}
-	return &cloudflare.HTTPClient{Token: token}
+	return &cloudflare.HTTPClient{Token: token, BaseURL: s.cloudflareAPI}
 }
 
 func (s *Server) writeCFError(w http.ResponseWriter, r *http.Request, err error) {
@@ -882,7 +845,7 @@ func (s *Server) writeCFError(w http.ResponseWriter, r *http.Request, err error)
 
 func (s *Server) cfFailure(r *http.Request, err error) *domainFailure {
 	if errors.Is(err, cloudflare.ErrNotFound) {
-		return &domainFailure{status: http.StatusNotFound, code: CodeNotFound, message: "Cloudflare resource not found"}
+		return &domainFailure{status: http.StatusNotFound, code: CodeNotFound, message: goneAtCloudflareMessage}
 	}
 	if errors.Is(err, cloudflare.ErrTunnelNameInUse) {
 		return &domainFailure{status: http.StatusConflict, code: CodeConflict, message: "Another server is still connected to this domain. Disconnect the domain there, or turn that server off, then try again."}
@@ -898,10 +861,13 @@ func (s *Server) cfFailure(r *http.Request, err error) *domainFailure {
 			slog.Int("code", apiErr.Code),
 		)
 	}
-	if unauthorizedCF(err) {
-		return &domainFailure{status: http.StatusForbidden, code: CodeForbidden, message: "Cloudflare token is unauthorized"}
+	if cloudflare.AccessNotSetUp(err) {
+		return &domainFailure{status: http.StatusConflict, code: CodeConflict, message: noZeroTrustMessage}
 	}
-	return &domainFailure{status: http.StatusServiceUnavailable, code: CodeDependencyUnavailable, message: "Cloudflare API error"}
+	if cloudflare.TokenRefused(err) {
+		return &domainFailure{status: http.StatusForbidden, code: CodeForbidden, message: refusedMessage}
+	}
+	return &domainFailure{status: http.StatusServiceUnavailable, code: CodeDependencyUnavailable, message: noAnswerMessage}
 }
 
 func writeTokenFile(path, token string) error {

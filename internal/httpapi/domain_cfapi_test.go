@@ -28,6 +28,8 @@ type cfAPI struct {
 	apps     map[string]map[string]any
 	policies map[string]map[string]any // value["app"] is the owning app
 	calls    []string
+	zones    []map[string]any
+	noAccess bool // the account never chose a team name
 
 	// before may answer instead of the API (non-zero status). after runs once the
 	// request took effect; returning true drops the connection without a reply.
@@ -42,6 +44,7 @@ func newCFAPI(t *testing.T) *cfAPI {
 		records:  map[string]map[string]any{},
 		apps:     map[string]map[string]any{},
 		policies: map[string]map[string]any{},
+		zones:    []map[string]any{{"id": "zone-1", "name": "example.com", "status": "active", "account": map[string]any{"id": "acct-1"}}},
 	}
 	api.srv = httptest.NewServer(http.HandlerFunc(api.serve))
 	t.Cleanup(api.srv.Close)
@@ -200,7 +203,10 @@ func (a *cfAPI) apply(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case r.URL.Path == "/zones":
-		cfReply(w, http.StatusOK, []map[string]any{{"id": "zone-1", "name": "example.com", "account": map[string]any{"id": "acct-1"}}}, nil)
+		cfReply(w, http.StatusOK, a.zones, nil)
+	case a.noAccess && strings.Contains(r.URL.Path, "/access/"):
+		w.WriteHeader(http.StatusForbidden)
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "errors": []map[string]any{{"code": 9999, "message": "access.api.error.not_enabled"}}})
 	case last == "cfd_tunnel" && r.Method == http.MethodGet:
 		var items []map[string]any
 		for _, t := range a.tunnels {

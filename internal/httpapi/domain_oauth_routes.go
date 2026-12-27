@@ -16,7 +16,7 @@ import (
 
 func (s *Server) handleDomainOAuthClient(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.CloudflareOAuthClientFile == "" {
-		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "OAuth client file is not configured")
+		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, missingSetting("REDGRES_CLOUDFLARE_OAUTH_CLIENT_FILE"))
 		return
 	}
 	var body struct {
@@ -30,14 +30,14 @@ func (s *Server) handleDomainOAuthClient(w http.ResponseWriter, r *http.Request)
 	clientID := strings.TrimSpace(body.ClientID)
 	clientSecret := strings.TrimSpace(body.ClientSecret)
 	if clientID == "" || clientSecret == "" || len(clientID) > 256 || len(clientSecret) > 512 {
-		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Invalid OAuth client credentials")
+		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Copy the client ID and the client secret again, as Cloudflare shows them")
 		return
 	}
 	if err := cloudflare.WriteOAuthClient(s.cfg.CloudflareOAuthClientFile, cloudflare.OAuthClientCredentials{
 		ClientID: clientID, ClientSecret: clientSecret,
 	}); err != nil {
 		_ = s.auditDomain(r, "domain.oauth.client", "", "failure", map[string]any{"configured": false})
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "OAuth client could not be stored")
+		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "The OAuth client could not be saved. "+diskAdvice)
 		return
 	}
 	if err := s.auditDomain(r, "domain.oauth.client", "", "success", map[string]any{"configured": true}); err != nil {
@@ -49,7 +49,7 @@ func (s *Server) handleDomainOAuthClient(w http.ResponseWriter, r *http.Request)
 
 func (s *Server) handleDomainOAuthStart(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.CloudflareOAuthClientFile == "" || s.cfg.CloudflareOAuthTokenFile == "" {
-		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "OAuth is not configured")
+		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, missingSetting("REDGRES_CLOUDFLARE_OAUTH_TOKEN_FILE"))
 		return
 	}
 	store := domainStore{s.db}
@@ -59,12 +59,12 @@ func (s *Server) handleDomainOAuthStart(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if err != nil {
-		s.writeError(w, r, http.StatusConflict, CodeConflict, "Configure domain hostnames before connecting OAuth")
+		s.writeError(w, r, http.StatusConflict, CodeConflict, "Connect the domain with a token first, then with OAuth")
 		return
 	}
 	client, err := cloudflare.ReadOAuthClient(s.cfg.CloudflareOAuthClientFile)
 	if err != nil {
-		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "OAuth client is not configured")
+		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Store the client ID and the client secret first")
 		return
 	}
 	console := dep.consoleHostname()

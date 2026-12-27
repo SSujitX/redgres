@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -23,6 +24,7 @@ var domainActivityOperations = map[string]struct{}{
 	"tls":            {},
 	"confirm":        {},
 	"disconnect":     {},
+	"token":          {},
 }
 
 var domainActivityLabels = map[string]string{
@@ -39,6 +41,7 @@ var domainActivityLabels = map[string]string{
 	"issue_tls":          "Issuing certificates",
 	"close_bootstrap":    "Closing the setup address",
 	"disconnect":         "Removing domain resources",
+	"try_renewal":        "Trying a renewal with the new token",
 }
 
 type domainActivityStep struct {
@@ -98,13 +101,25 @@ func (a *domainActivity) Advance(id string) {
 	}
 }
 
+// copyFailedCode begins the code of a certificate that a database did not take. What
+// follows is the word of the root job for it.
+const copyFailedCode = "copy_"
+
+func copyFailure(code string) bool {
+	switch strings.TrimPrefix(code, copyFailedCode) {
+	case tlsops.CopyFailedFiles, tlsops.CopyFailedPgBouncer, tlsops.CopyFailedPostgres:
+		return strings.HasPrefix(code, copyFailedCode)
+	}
+	return false
+}
+
 // SetFailure adds only stable TLS failure state. Raw dependency output never
 // enters activity snapshots.
 func (a *domainActivity) SetFailure(id, code, retryAfter string) {
 	if _, ok := domainActivityLabels[id]; !ok {
 		return
 	}
-	if !tlsops.IsIssueFailureCode(code) {
+	if !tlsops.IsIssueFailureCode(code) && !copyFailure(code) {
 		code = string(tlsops.IssueFailureDependency)
 		retryAfter = ""
 	}
@@ -238,8 +253,7 @@ func (s *Server) currentDomainActivity(dep deployment, snap map[string]any, ok b
 			step.RetryAfter = failure.RetryAfter.Format(time.RFC3339)
 		}
 	case tlsops.IssueResultCovers(resultFile, hosts):
-		info, err := os.Stat(resultFile)
-		if ok && (err != nil || !s.domainActivity.failedBefore("tls", info.ModTime())) {
+		if ok && !s.domainActivity.failedBefore("tls", s.certificateSettled()) {
 			return snap
 		}
 		step.State = domainActivityDone
@@ -251,4 +265,19 @@ func (s *Server) currentDomainActivity(dep deployment, snap map[string]any, ok b
 		"in_progress": step.State == domainActivityRunning,
 		"steps":       []domainActivityStep{step},
 	}
+}
+
+// certificateSettled is when the root job last left the certificate in order: when it
+// issued it, or later, when it looked after it and found or made everything well.
+func (s *Server) certificateSettled() time.Time {
+	var at time.Time
+	if info, err := os.Stat(s.cfg.TLSIssueResultFile); err == nil {
+		at = info.ModTime()
+	}
+	path, _ := tlsops.RenewalFiles(s.cfg.TLSIssueResultFile)
+	renewal, looked := tlsops.ReadRenewal(path)
+	if looked && renewal.Renewed.Failed == "" && renewal.CopyFailed == "" && renewal.LookedAt.After(at) {
+		at = renewal.LookedAt
+	}
+	return at
 }
