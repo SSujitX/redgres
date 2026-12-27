@@ -92,6 +92,15 @@ t 'an update loads no expert tools that do not fit, and says so at its end' '
   [[ "$(<"${W}/notes")" == "pgAdmin and Redis Insight were not updated, because the new ones do not fit on the disk: /var/lib has 2099 MB free, and 2100 MB are needed. What runs now stays. Make room, then run the same command with --repair." ]] || { cat "${W}/notes"; exit 1; }
   redgres_free_mb() { printf 2100; }; redgres_expert_tools_compose_up() { :; }
   redgres_update_expert_tools "${W}/opt/releases/1.4.0" >"${W}/out"; [[ -e "${W}/written" && ! -s "${W}/out" ]]'
+t 'only what is not there is loaded before an update, and no failure of it ends the update' '
+  pgadmin="$(redgres_pgadmin_image_pin)"; insight="$(redgres_redisinsight_image_pin)"
+  redgres_docker() { echo "$*" >>"${W}/calls"; case "$1 $2" in "image inspect") [[ "$3" == "${HAS:-}" ]] ;; pull*) return "${PULL:-0}" ;; esac; }
+  redgres_free_mb() { printf 9000; }
+  redgres_fetch_expert_tools >"${W}/out"; [[ "$(grep "^pull" "${W}/calls")" == "pull --quiet ${pgadmin}"$'"'\n'"'"pull --quiet ${insight}" ]]
+  [[ "$(grep -c "the console runs on" "${W}/out")" -eq 2 ]]; ! grep sha256 "${W}/out" || exit 1
+  rm "${W}/calls"; HAS="${pgadmin}"; redgres_fetch_expert_tools >"${W}/out"; [[ "$(grep "^pull" "${W}/calls")" == "pull --quiet ${insight}" ]]
+  PULL=1; redgres_fetch_expert_tools >"${W}/out" 2>&1
+  rm "${W}/calls"; HAS=""; redgres_free_mb() { printf 2099; }; redgres_fetch_expert_tools >"${W}/out"; ! grep "^pull" "${W}/calls" || exit 1; [[ ! -s "${W}/out" ]]'
 
 # --- journal and resume ---
 t 'a first run records its selections and is not a resume' '
@@ -1145,11 +1154,12 @@ steps='
   redgres_locate_extracted_binary() { printf "%s/redgres" "$1"; }; redgres_locate_extracted_version() { printf "%s/VERSION" "$1"; }
   for step in lock_releases refuse_while_restoring env_sane recover_unfinished update_verify_checksum adopt_legacy_vault_secret chmod_opt_layout \
     finish_restore snapshot_rollback_runtime restore_rollback_runtime clear_requests drop_backup_requests fit_older_backup_timer note_unfinished forget_unfinished \
-    write_unit_file release_state_folder ensure_domain_secret_env update_expert_tools install_domain_runtime install_bootstrap_ufw_helper \
+    write_unit_file release_state_folder ensure_domain_secret_env fetch_expert_tools update_expert_tools install_domain_runtime install_bootstrap_ufw_helper \
     ensure_backup_env answers start_triggers sync_backup_units ensure_postgres_extensions sync_helper_units prune_releases prune_release_downloads \
     redis_acl_notice redis_log_limit; do
     eval "redgres_${step}() { echo ${step} \"\$(basename \"\$(readlink \"\${link}\")\")\" >>\"\${W}/calls\"; }"
   done
+  docker() { :; }
   systemctl() { echo "$*" >>"${W}/calls"; [[ "$1" != is-active ]]; }
   at() { local line; line="$(grep -nx "$1" "${W}/calls" | head -n1)"; [[ -n "${line}" ]] || { echo "not there: $1" >&2; return 1; }; echo "${line%%:*}"; }
   # The restore is finished while the console still runs, and its requests go when it cannot
@@ -1166,6 +1176,17 @@ t 'an update to a version without restores finishes the last one, and leaves no 
   ! grep -E "^(finish_restore|drop_backup_requests)" "${W}/calls" || exit 1
   # After it runs, and before the units that a restore could begin by.
   [[ "$(at "answers 1.5.1")" -lt "$(at "ensure_postgres_extensions 1.5.1")" ]]'
+t 'an update loads pgAdmin and Redis Insight before the console stops' "${steps}"'
+  program "${W}/from" "backup run, backup restore-job"; echo 1.5.1 >"${W}/from/VERSION"
+  ( redgres_update_apply "${W}/any.tar.gz" ) >"${W}/out"
+  [[ "$(at "fetch_expert_tools 1.5.0")" -lt "$(at "stop redgres.service")" && "$(at "stop redgres.service")" -lt "$(at "update_expert_tools 1.5.1")" ]]
+  # They are not the business of an update where the installer did not bring them, and a first
+  # installation has no console that could wait.
+  [[ -e /etc/redgres/expert-tools-compose.yml ]] || {
+    rm "${W}/calls"; echo 1.5.2 >"${W}/from/VERSION"
+    ( REDGRES_EXPERT_TOOLS_IF_MANAGED=1 redgres_update_apply "${W}/any.tar.gz" ) >"${W}/out"; ! grep "expert_tools" "${W}/calls" || exit 1; }
+  rm "${W}/calls" "${link}"; echo 1.5.3 >"${W}/from/VERSION"
+  ( redgres_update_apply "${W}/any.tar.gz" ) >"${W}/out"; ! grep "^fetch_" "${W}/calls" || exit 1; at "update_expert_tools 1.5.3" >/dev/null'
 t 'a rollback to a version without restores does the same' "${steps}"'
   mkdir "${releases}/1.4.0"; program "${releases}/1.4.0" "backup run"
   ( redgres_rollback_apply 1.4.0 ) >"${W}/out"; [[ "$(readlink "${link}")" == "${releases}/1.4.0" ]]; put_in_order

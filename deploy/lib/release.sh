@@ -388,6 +388,17 @@ redgres_update_expert_tools() {
   fi
 }
 
+# Whether pgAdmin and Redis Insight of this server are the installer's to update.
+redgres_updates_expert_tools() {
+  [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] || return 1
+  declare -F redgres_ensure_expert_tools >/dev/null 2>&1 || return 1
+  command -v docker >/dev/null 2>&1 || return 1
+  if [[ "${REDGRES_EXPERT_TOOLS_IF_MANAGED:-}" == "1" && ! -f /etc/redgres/expert-tools-compose.yml ]]; then
+    redgres_log 'expert tools: not managed on this host; skipped'
+    return 1
+  fi
+}
+
 redgres_snapshot_rollback_runtime() {
   local release_dir="$1" snapshot tmp name path
   [[ -n "${release_dir}" && -d "${release_dir}" ]] || return 0
@@ -839,7 +850,7 @@ redgres_drop_backup_requests() {
 # REPAIR=1 to reinstall it through the same transaction.
 redgres_update_apply() {
   local release_path="$1" repair="${2:-0}"
-  local staging version dest binary_src version_src previous='' current_link releases_dir restores=1
+  local staging version dest binary_src version_src previous='' current_link releases_dir restores=1 expert_tools=0
 
   redgres_lock_releases
   redgres_refuse_while_restoring
@@ -930,6 +941,10 @@ UNCHANGED
     redgres_finish_restore
   fi
 
+  ! redgres_updates_expert_tools || expert_tools=1
+  # Everything that takes long comes before the console stops.
+  [[ "${expert_tools}" -eq 0 || -z "${previous}" ]] || redgres_fetch_expert_tools
+
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" && -n "${previous}" ]]; then
     redgres_snapshot_rollback_runtime "${previous}" || redgres_die 'could not snapshot version-matched rollback runtime'
   fi
@@ -982,15 +997,7 @@ UNCHANGED
       redgres_ensure_domain_secret_env /etc/redgres/redgres.env || true
     fi
   fi
-  if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_ensure_expert_tools >/dev/null 2>&1; then
-    if command -v docker >/dev/null 2>&1; then
-      if [[ "${REDGRES_EXPERT_TOOLS_IF_MANAGED:-}" == "1" && ! -f /etc/redgres/expert-tools-compose.yml ]]; then
-        redgres_log 'expert tools: not managed on this host; skipped'
-      else
-        redgres_update_expert_tools "${previous}"
-      fi
-    fi
-  fi
+  [[ "${expert_tools}" -eq 0 ]] || redgres_update_expert_tools "${previous}"
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_install_domain_runtime >/dev/null 2>&1; then
     redgres_install_domain_runtime || redgres_die 'domain runtime failed; previous binary, config, and TLS helper restored if available'
   fi

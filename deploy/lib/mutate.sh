@@ -1127,6 +1127,19 @@ EOF
   redgres_remove_replaced_images "${before}" "$(redgres_compose_images "${file}")"
 }
 
+# For an update, while the console still runs: the two images are some hundred MB, and on a
+# slow line the console would be away for as long as they take. An image that does not come
+# ends nothing here. redgres_ensure_expert_tools tries it again and says what is wrong.
+redgres_fetch_expert_tools() {
+  local image
+  redgres_images_fit "$(redgres_pgadmin_image_pin)" "$(redgres_redisinsight_image_pin)" || return 0
+  for image in "$(redgres_pgadmin_image_pin)" "$(redgres_redisinsight_image_pin)"; do
+    ! redgres_docker image inspect "${image}" >/dev/null 2>&1 || continue
+    redgres_log "downloading ${image%%@*}; the console runs on until it is here"
+    redgres_run_quiet "download ${image%%@*}" redgres_docker pull --quiet "${image}" || true
+  done
+}
+
 # Every new version of pgAdmin or Redis Insight would leave its former image of
 # some hundred MB. Never forced: Docker refuses while anything still uses it.
 # ARGS: BEFORE NOW, one image per line
