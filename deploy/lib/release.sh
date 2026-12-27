@@ -1034,6 +1034,9 @@ UNCHANGED
     redgres_sync_backup_units "${REDGRES_OPT_ROOT}/current/redgres" ||
       redgres_log 'automatic backups: NOT set up. The application itself is updated; run the same command with --repair to try again'
     redgres_ensure_postgres_extensions || true
+    # In a subshell, because it holds a lock and nothing in it may end the run.
+    ( redgres_update_limits ) ||
+      redgres_log 'limits for many websites: NOT set, or not all of them. Everything runs as before; run the same command with --repair to try again'
     redgres_sync_helper_units "${REDGRES_OPT_ROOT}/current/redgres" ||
       redgres_log 'Terminal, Logs, Updates and database access of the console: NOT set up. The application itself is updated; run the same command with --repair to try again'
   fi
@@ -1058,6 +1061,9 @@ result=applied
 EOF
   if declare -F redgres_redis_acl_notice >/dev/null 2>&1; then
     redgres_redis_acl_notice "${dest}/installer/install.sh"
+  fi
+  if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_limits_notice >/dev/null 2>&1; then
+    redgres_limits_notice
   fi
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_redis_log_limit >/dev/null 2>&1; then
     redgres_redis_log_limit

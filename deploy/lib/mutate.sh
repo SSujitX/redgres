@@ -57,6 +57,8 @@ redgres_live_preflight_ports() {
   fi
 }
 
+# As up to 1.5.1. redgres_pgbouncer_fit (limits.sh) brings the limits into it, here and on
+# a server that has this file.
 redgres_pgbouncer_ini() { # USERLIST [OPEN]
   local userlist="${1:-${REDGRES_PGBOUNCER_USERLIST:-/etc/pgbouncer/userlist.txt}}"
   local listen='127.0.0.1' auth='scram-sha-256'
@@ -147,7 +149,7 @@ redgres_pgbouncer_health() {
 }
 
 redgres_configure_fresh_pgbouncer() {
-  local ini userlist passfile pass account owner=root open=0
+  local ini userlist passfile pass account owner=root open=0 text
   [[ "${pgbouncer_mode}" == "fresh" ]] || return 0
   ini="${REDGRES_PGBOUNCER_INI:-/etc/pgbouncer/pgbouncer.ini}"
   userlist="${REDGRES_PGBOUNCER_USERLIST:-/etc/pgbouncer/userlist.txt}"
@@ -167,7 +169,12 @@ redgres_configure_fresh_pgbouncer() {
   if /usr/bin/getent passwd "${account}" >/dev/null; then
     owner="${account}:${account}"
   fi
-  redgres_pgbouncer_ini "${userlist}" "${open}" | redgres_write_file "${ini}" 644 "${owner}"
+  text="$(redgres_pgbouncer_ini "${userlist}" "${open}")"
+  # One from an earlier run can have settings of the owner in it, and the certificate of a domain.
+  if redgres_file_has_line "${ini}" 'auth_user = redgres_admin'; then
+    text="$(redgres_read_file "${ini}" | redgres_pgbouncer_complete "${text}")"
+  fi
+  redgres_pgbouncer_fit "$(redgres_postgres_connections)" <<<"${text}" | redgres_write_file "${ini}" 644 "${owner}"
   redgres_pgbouncer_userlist_line redgres_admin "${pass}" | redgres_write_file "${userlist}" 600 "${owner}"
   if [[ "${REDGRES_PGBOUNCER_SKIP_HOST:-}" != "1" ]]; then
     redgres_prepare_pgbouncer_log || redgres_die 'the log of PgBouncer could not be made'
@@ -175,6 +182,7 @@ redgres_configure_fresh_pgbouncer() {
     if /usr/bin/getent passwd pgbouncer >/dev/null; then
       /usr/sbin/usermod -aG ssl-cert pgbouncer
     fi
+    redgres_pgbouncer_room && /usr/bin/systemctl daemon-reload || redgres_die 'the limits of PgBouncer could not be set'
     redgres_run_quiet 'pgbouncer enable' /usr/bin/systemctl enable pgbouncer || redgres_die 'pgbouncer enable failed'
     redgres_run_quiet 'pgbouncer restart' /usr/bin/systemctl restart pgbouncer || redgres_die 'pgbouncer restart failed'
     redgres_pgbouncer_health
@@ -1543,6 +1551,7 @@ BEGIN
 END
 \$\$;
 GRANT CONNECT ON DATABASE postgres TO redgres_admin;
+GRANT pg_use_reserved_connections TO redgres_admin;
 SELECT 'CREATE DATABASE database_console_vault OWNER redgres_admin'
 WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'database_console_vault')\gexec
 ALTER DATABASE database_console_vault OWNER TO redgres_admin;
@@ -1710,7 +1719,7 @@ redgres_refuse_small_server() {
     redgres_die "The disk is too full for the images of Docker: ${REDGRES_ROOM}. Nothing was changed"
   memory="$(/usr/bin/awk '/^MemTotal:/ { print int($2 / 1024) }' /proc/meminfo)" || memory=''
   [[ ! "${memory}" =~ ^[0-9]+$ ]] || ((memory >= REDGRES_MIN_MEMORY_MB)) ||
-    redgres_die "This server has ${memory} MB of memory, and PostgreSQL, Redis and the console need 1 GB. Nothing was changed"
+    redgres_die "This server has ${memory} MB of memory. PostgreSQL, Redis and the console need 1 GB, and with websites 2 GB or more. Nothing was changed"
 }
 
 # Everything that can refuse this server comes before the first question, so nobody
@@ -1801,7 +1810,7 @@ redgres_live_install() {
   redgres_name_release
   redgres_live_title
   redgres_look_at_server
-  redgres_show_redis_warning
+  redgres_show_warnings
   if redgres_may_ask; then
     redgres_ask_selection
   fi
@@ -1937,6 +1946,7 @@ redgres_live_postgres() {
   redgres_part 65 'making the cluster'
   redgres_ensure_postgres_cluster
   redgres_postgres_memory
+  redgres_postgres_limits "${postgres_version}" || redgres_log 'PostgreSQL: the limits for many websites are NOT set'
   redgres_part 95 'starting with TLS'
   redgres_enable_postgres_loopback_ssl
   redgres_postgres_health

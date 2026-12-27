@@ -824,9 +824,17 @@ redgres_uninstall_drop_postgres_clusters() {
       redgres_uninstall_note "PostgreSQL ${cluster} could not be deleted."
       UNINSTALL_FAILED_CLUSTERS+=("${cluster}")
       rc=1
+    else
+      redgres_uninstall_remove_drop_in "postgresql@${ver}-${name}.service"
     fi
   done
   return "${rc}"
+}
+
+# What the installer put beside the unit of a package. What the owner put there stays.
+redgres_uninstall_remove_drop_in() {
+  rm -f "/etc/systemd/system/$1.d/redgres.conf" 2>/dev/null || true
+  rmdir "/etc/systemd/system/$1.d" 2>/dev/null || true
 }
 
 # Operator command output must never echo passwords, URLs-with-userinfo, or AUTH.
@@ -3532,6 +3540,7 @@ purge_pgbouncer() {
   [[ "${UNINSTALL_PURGE_PGBOUNCER}" -eq 1 ]] || return 0
   stop_systemd_unit pgbouncer.service
   redgres_uninstall_purge_installed pgbouncer || true
+  redgres_uninstall_remove_drop_in pgbouncer.service
   # The packages leave what they did not bring, and then the directory as well. rpm
   # also keeps a copy of each changed file, one of them with a password.
   rm -f /etc/pgbouncer/redgres-hba.conf 2>/dev/null || true
