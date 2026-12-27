@@ -109,7 +109,7 @@ SELinux stays enforcing. Redgres sets no rule and no exception: its files have t
 | Certificates (`redgres-tls-issue`), removing the firewall rule of port 8989 (`redgres-bootstrap-ufw-remove`) | systemd path units, as root | none |
 | PostgreSQL 17, 18 or 19 | systemd | `127.0.0.1:5432` |
 | PgBouncer | systemd | `127.0.0.1:6432` |
-| Redis 8.2, 8.8 or 8.12, without TLS | Docker | `127.0.0.1:6380` |
+| Redis 8.2, 8.8 or 8.12, without TLS | Docker | `127.0.0.1:6380`; for containers of this server `redgres-redis:6379` on the internal Docker network `redgres` |
 | pgAdmin | Docker | `127.0.0.1:5052` |
 | Redis Insight | Docker | `127.0.0.1:5542` |
 | cloudflared | systemd | outbound tunnel, no listener |

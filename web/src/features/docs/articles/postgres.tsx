@@ -215,11 +215,15 @@ export function PostgresConnect() {
           The host is <code>127.0.0.1</code>. Copy the URL, and nothing else is needed.
         </Term>
         <Term name="In a container on this server">
-          In a container, <code>127.0.0.1</code> is the container itself. Start it with <code>--network host</code>, or
-          with <code>network_mode: host</code> in a Compose file, and use <code>127.0.0.1</code>. Without the network of
-          the host it counts as another computer, see{" "}
+          In a container, <code>127.0.0.1</code> is the container itself. For PostgreSQL a container counts as another
+          computer:{" "}
           <DocLink to="postgres-connect" at="Open access to other computers">
-            Open access to other computers
+            open access
+          </DocLink>{" "}
+          for <code>172.16.0.0/12</code>, as it says there under “Containers on this server”. Redis has a Docker network
+          for them, see{" "}
+          <DocLink to="redis-connect" at="From a container on this server">
+            From a container on this server
           </DocLink>
           .
         </Term>
@@ -386,8 +390,9 @@ export function PostgresConnect() {
           out. The ones Redgres makes are long enough for that. One you set by hand may not be.
         </Term>
         <Term name="Containers on this server">
-          Without the network of the host they come from <code>172.16.0.0/12</code>. Add this network, and use the address
-          of the server as host.
+          They come from <code>172.16.0.0/12</code>. Add this network, and use the address of the server as host. A
+          container with <code>network_mode: host</code> is like a program on this server and uses{" "}
+          <code>127.0.0.1</code> without opening anything.
         </Term>
         <Term name="IPv4 and IPv6">
           A computer can have an address of each kind, and it uses the one that fits the address of the server. Your

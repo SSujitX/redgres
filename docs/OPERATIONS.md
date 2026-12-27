@@ -530,6 +530,42 @@ A list that cannot be renewed lets in every superuser who comes after it. When t
 
 When the reason can pass by itself, access stays open and the job tries again every hour: PostgreSQL or PgBouncer is down, the firewall does not answer, the disk is full. After two runs that failed, the console says since when the rules are old, also when the job was killed or its timer is off. `journalctl -u redgres-access` has the error. The same goes for a line in `pg_hba.conf` that PostgreSQL does not accept, because PostgreSQL would not come back from the restart that closing needs. Correct that line first.
 
+## Redis for containers
+
+Redis is in the Docker network `redgres` and answers there as `redgres-redis:6379` ([ADR-029](decisions/ADR-029-redis-for-applications-and-containers.md)). An installation makes the network, an update adds it to a Redis that runs, without a restart. To let a container in, name the network in its Compose file, or join a container that runs:
+
+```bash
+sudo docker network connect redgres CONTAINER
+```
+
+A container that was joined this way leaves the network when Compose makes it again, so write it into the file as well:
+
+```yaml
+services:
+  app:
+    networks: [default, redgres]
+networks:
+  redgres:
+    external: true
+```
+
+`default` has to stay in that list: `redgres` gives no way to the internet and none to the other services of the project.
+
+| Problem | Look at |
+|---|---|
+| The installer said that containers cannot reach Redis by the network | The notice gives the reason. A network `redgres` of somebody else: `docker network inspect redgres` shows what is on it. Give it another name in its Compose file and remove the old one. Afterwards run the command of the notice. A user without a password: `ACL LIST` shows `nopass`; give it a password or turn it off. A `redis-compose.yml` that was changed by hand and names networks of its own stays as it is |
+| The name `redgres-redis` is not found in the container | `docker network inspect redgres --format '{{range .Containers}}{{.Name}} {{end}}'` has to name both. Compose needs `external: true` for the network |
+| `NOAUTH` or `WRONGPASS` | The network works. The URL has no user or the wrong password; copy the one for containers from the page of the user |
+| `NOPERM` | The network and the password work. The page of the user shows under **Refused lately** what Redis did not allow |
+
+### A script that never ends
+
+Redis runs one script at a time, and everybody waits for it. After five seconds it answers `BUSY` to all others, also to the console. End it on the server:
+
+```bash
+sudo sh -c 'REDISCLI_AUTH="$(cat /etc/redgres/redis.pass)" docker exec -e REDISCLI_AUTH redgres-redis redis-cli SCRIPT KILL'
+```
+
 ## Database destructive action
 
 Before any database drop/truncate: identify owner/consumers, capture a fresh targeted backup, verify checksum/restore feasibility, record ticket/approval, confirm exact target and protection policy, execute through guarded workflow, verify post-state and dependent services. A same-host snapshot alone is insufficient.

@@ -1,14 +1,22 @@
 import { useEffect, useId, useState } from "react";
 import { loadMessage } from "../../api/client";
 import { fetchRedisCommands, type RedisAclPreset, type RedisAclQueueKind } from "../../api/redis";
+import Icon from "../../components/icons";
 import LoadProblem from "../../components/LoadProblem";
 import { displayText } from "../../text/displayText";
+import CommandGroups, { type CommandGroup } from "./CommandGroups";
+import { commandText } from "./commandText";
 
 export const PRESETS: { value: RedisAclPreset; label: string; purpose: string }[] = [
   {
+    value: "app",
+    label: "App with cache and jobs",
+    purpose: "Right for most applications: cache, sessions, background jobs, live messages and locks.",
+  },
+  {
     value: "cache-read-write",
     label: "Cache read/write",
-    purpose: "Reads, writes, expires and deletes values. Right for most applications.",
+    purpose: "For simple caches and sessions. No job libraries, no scripts and no messages.",
   },
   {
     value: "read-only",
@@ -18,7 +26,7 @@ export const PRESETS: { value: RedisAclPreset; label: string; purpose: string }[
   {
     value: "queue-worker",
     label: "Queue/worker",
-    purpose: "Adds and takes jobs, on one kind of queue.",
+    purpose: "Adds and takes jobs on one kind of queue, and nothing else. For a worker you wrote yourself.",
   },
   {
     value: "custom",
@@ -47,8 +55,8 @@ function KeyText({ value }: { value: string }) {
   return <span className="bidi-isolate identifier">{displayText(value)}</span>;
 }
 
-/** What a Redis key pattern reaches, in words. */
-export function KeyReach({ pattern }: { pattern: string }) {
+/** What a Redis key pattern reaches, in words. `messages` when its channels are held to the same prefix. */
+export function KeyReach({ pattern, messages = false }: { pattern: string; messages?: boolean }) {
   if (pattern === "") {
     return "No keys at all";
   }
@@ -64,7 +72,7 @@ export function KeyReach({ pattern }: { pattern: string }) {
   }
   return (
     <>
-      Keys that start with <KeyText value={start} />
+      {messages ? "Keys and channels" : "Keys"} that start with <KeyText value={start} />
     </>
   );
 }
@@ -87,27 +95,30 @@ function isAbortError(err: unknown): boolean {
   return err instanceof DOMException && err.name === "AbortError";
 }
 
-function parseCommandCatalog(value: unknown): string[] | null {
+function parseGroups(value: unknown): CommandGroup[] | null {
   if (!Array.isArray(value)) {
     return null;
   }
-  return value.filter((item): item is string => typeof item === "string" && item !== "");
+  return value.flatMap((item: { id?: unknown; commands?: unknown } | null) => {
+    const commands = Array.isArray(item?.commands) ? item.commands.filter((name) => typeof name === "string" && name !== "") : [];
+    return typeof item?.id === "string" && commands.length > 0 ? [{ id: item.id, commands }] : [];
+  });
 }
 
 export type CommandCatalog = {
-  commands: string[] | null;
+  groups: CommandGroup[] | null;
   chosen: string[];
   error: string;
   loading: boolean;
   /** False until the catalog is loaded and at least one command is chosen. */
   ready: boolean;
   retry: () => void;
-  toggle: (command: string, checked: boolean) => void;
+  choose: (commands: string[], checked: boolean) => void;
 };
 
 /** Loads the tested commands while `active`, with `initial` already chosen where the catalog has it. */
 export function useCommandCatalog(active: boolean, initial: string[] = nothingSelected): CommandCatalog {
-  const [commands, setCommands] = useState<string[] | null>(null);
+  const [groups, setGroups] = useState<CommandGroup[] | null>(null);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -118,7 +129,7 @@ export function useCommandCatalog(active: boolean, initial: string[] = nothingSe
       return;
     }
     const controller = new AbortController();
-    setCommands(null);
+    setGroups(null);
     setSelected(new Set());
     setError("");
     setLoading(true);
@@ -127,13 +138,13 @@ export function useCommandCatalog(active: boolean, initial: string[] = nothingSe
         if (controller.signal.aborted) {
           return;
         }
-        const parsed = result.status === 200 ? parseCommandCatalog(result.body.commands) : null;
+        const parsed = result.status === 200 ? parseGroups(result.body.groups) : null;
         if (!parsed) {
           setError(loadMessage(result, missing));
           return;
         }
-        const allowed = new Set(parsed);
-        setCommands(parsed);
+        const allowed = new Set(parsed.flatMap((group) => group.commands));
+        setGroups(parsed);
         setSelected(new Set(initial.filter((command) => allowed.has(command))));
       })
       .catch((err) => {
@@ -154,21 +165,23 @@ export function useCommandCatalog(active: boolean, initial: string[] = nothingSe
     };
   }, [active, initial, attempt]);
 
-  const chosen = commands ? commands.filter((command) => selected.has(command)) : [];
+  const chosen = groups ? groups.flatMap((group) => group.commands).filter((command) => selected.has(command)) : [];
   return {
-    commands,
+    groups,
     chosen,
     error,
     loading,
     ready: !loading && error === "" && chosen.length > 0,
     retry: () => setAttempt((count) => count + 1),
-    toggle(command, checked) {
+    choose(commands, checked) {
       setSelected((current) => {
         const next = new Set(current);
-        if (checked) {
-          next.add(command);
-        } else {
-          next.delete(command);
+        for (const command of commands) {
+          if (checked) {
+            next.add(command);
+          } else {
+            next.delete(command);
+          }
         }
         return next;
       });
@@ -180,6 +193,8 @@ type PermissionFieldsProps = {
   preset: RedisAclPreset;
   queueKind: RedisAclQueueKind;
   catalog: CommandCatalog;
+  /** Commands that Redis refused, so their groups stand open. */
+  wanted?: string[];
   submitting: boolean;
   onPresetChange: (preset: RedisAclPreset) => void;
   onQueueKindChange: (kind: RedisAclQueueKind) => void;
@@ -190,6 +205,7 @@ export function PermissionFields({
   preset,
   queueKind,
   catalog,
+  wanted,
   submitting,
   onPresetChange,
   onQueueKindChange,
@@ -268,36 +284,45 @@ export function PermissionFields({
         </p>
       ) : null}
       {preset === "custom" && catalog.error ? <LoadProblem text={catalog.error} onRetry={catalog.retry} /> : null}
-      {preset === "custom" && catalog.commands ? (
+      {preset === "custom" && catalog.groups ? (
         <div className="preset-field">
-          <fieldset className="command-checklist">
-            <legend>Commands</legend>
-            {catalog.commands.map((command) => (
-              <label key={command}>
-                <input
-                  type="checkbox"
-                  name="commands"
-                  value={command}
-                  checked={catalog.chosen.includes(command)}
-                  onChange={(event) => {
-                    if (!submitting) {
-                      catalog.toggle(command, event.target.checked);
-                    }
-                  }}
-                  aria-disabled={locked}
-                />
-                <span className="bidi-isolate identifier">{displayText(command)}</span>
-              </label>
-            ))}
-          </fieldset>
+          <CommandGroups
+            groups={catalog.groups}
+            chosen={new Set(catalog.chosen)}
+            open={wanted}
+            locked={submitting}
+            onChoose={catalog.choose}
+          />
           <p className="field-hint metric" aria-live="polite">
             {catalog.chosen.length === 0
               ? "Choose at least one command."
-              : `${catalog.chosen.length} of ${catalog.commands.length} commands chosen.`}
+              : `${catalog.chosen.length} of ${catalog.groups.reduce((sum, group) => sum + group.commands.length, 0)} commands chosen.`}
           </p>
         </div>
       ) : null}
     </>
+  );
+}
+
+/** More of them than this stand behind a click, so that what is below them stays near. */
+const fewCommands = 40;
+
+/** What a user or a preset may run. */
+export function Commands({ values }: { values: string[] }) {
+  if (values.length === 0) {
+    return <p className="muted-copy">No commands.</p>;
+  }
+  if (values.length <= fewCommands) {
+    return <CommandList values={values} />;
+  }
+  return (
+    <details className="open-more all-commands">
+      <summary>
+        <Icon name="chevron-right" size={16} />
+        Show all commands
+      </summary>
+      <CommandList values={values} />
+    </details>
   );
 }
 
@@ -306,7 +331,7 @@ export function CommandList({ values }: { values: string[] }) {
     <ul className="rule-list">
       {values.map((value, index) => (
         <li key={`${value}-${index}`}>
-          <span className="bidi-isolate identifier">{displayText(value)}</span>
+          <span className="bidi-isolate identifier">{commandText(value)}</span>
         </li>
       ))}
     </ul>

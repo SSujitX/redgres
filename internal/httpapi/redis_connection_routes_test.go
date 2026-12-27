@@ -90,6 +90,22 @@ func (f *redisConnectionFixture) savedAndReason() (string, string) {
 	return saved["status"].(string), saved["reason"].(string)
 }
 
+func TestContainersGetAnAddressOfTheirOwn(t *testing.T) {
+	f := newRedisConnectionFixture(t)
+	created := f.credential(http.MethodPost, "/api/v1/redis/users", redisCreateBody, http.StatusCreated)
+	if urls := created["urls"].(map[string]any); urls["containers"] != nil {
+		t.Fatalf("without the network: %v", urls)
+	}
+	f.srv.cfg.RedisContainerAddress = "redgres-redis:6379"
+	if got := f.send(http.MethodGet, redisConnectionPath, "", http.StatusOK); got["masked_containers_url"] != "redis://project_a:********@redgres-redis:6379/0" {
+		t.Fatalf("connection = %v", got)
+	}
+	shown := f.credential(http.MethodPost, redisRevealPath, "", http.StatusOK)
+	if urls := shown["urls"].(map[string]any); urls["containers"] != "redis://project_a:"+shown["password"].(string)+"@redgres-redis:6379/0" {
+		t.Fatalf("shown = %v", urls)
+	}
+}
+
 func (f *redisConnectionFixture) reveals() int {
 	f.t.Helper()
 	var n int

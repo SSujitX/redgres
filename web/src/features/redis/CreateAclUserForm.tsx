@@ -50,7 +50,7 @@ export default function CreateAclUserForm({
 }: CreateAclUserFormProps) {
   const [username, setUsername] = useState("");
   const [keyPattern, setKeyPattern] = useState("");
-  const [preset, setPreset] = useState<RedisAclPreset>("cache-read-write");
+  const [preset, setPreset] = useState<RedisAclPreset>("app");
   const [queueKind, setQueueKind] = useState<RedisAclQueueKind>("lists");
   const catalog = useCommandCatalog(preset === "custom");
   const prefixEdited = useRef(false);

@@ -158,11 +158,32 @@ host() {
   is 'databases and console listen on this machine only' '' \
     "$(ss -Hlnt | awk '{ print $4 }' | grep -E ':(5432|6432|6380|8790|5052|5542)$' | grep -v '^127\.0\.0\.1:\|^\[::1\]:')"
   is 'the firewall opens none of them' '' "$(firewall_rules | grep -E '5432|6432|6380|8790')"
+  guests
   for secret in /etc/redgres/postgres.pass /etc/redgres/redis.pass /etc/redgres/pgadmin/pgadmin.gate; do
     found="$(journalctl --namespace=+redgres --no-pager -o cat | cat - install.log /var/lib/redgres-install/install.log | grep -cF -- "$(cat "${secret}")")"
     is "${secret##*/} is in no log" 0 "${found}"
   done
   echo "       $(free -m | awk '/^Mem:/ { print "memory: " $3 " MB used, " $7 " MB available" }'), $(df -h --output=used / | tail -n 1 | xargs) on the disk"
+}
+
+# Containers of the owner reach Redis over the network "redgres" and sign in there as anybody else
+# has to. The guest is the image of Redis, which is here already.
+guests() {
+  local image address pass=only-for-this-check
+  # Not with a version from before that network.
+  grep -qs redgres_redis_join_network /opt/redgres/current/installer/lib/mutate.sh || return 0
+  image="$(docker inspect -f '{{ .Config.Image }}' redgres-redis)"
+  address="$(docker inspect -f '{{ (index .NetworkSettings.Networks "redgres").IPAddress }}' redgres-redis)"
+  is 'the console knows the address for containers' 1 "$(grep -cFx 'REDGRES_REDIS_CONTAINER_ADDRESS=redgres-redis:6379' /etc/redgres/redgres.env)"
+  is 'the network for containers has no way out' true "$(docker network inspect -f '{{ .Internal }}' redgres)"
+  as_admin() { { printf 'AUTH %s\n' "$(cat /etc/redgres/redis.pass)"; printf '%s\n' "$@"; } | docker exec -i redgres-redis redis-cli 2>&1 | xargs; }
+  guest() { docker run --rm -i --network "$1" --entrypoint timeout "${image}" 10 redis-cli -h "$2" 2>&1 | cut -d' ' -f1 | xargs; }
+  is 'a Redis user for a container' 'OK OK' "$(as_admin "ACL SETUSER vm_guest reset on >${pass} ~vm:* -@all +set +get")"
+  is 'a container on the network signs in and stays below its prefix' 'OK OK NOPERM NOPERM' \
+    "$(printf 'AUTH vm_guest %s\nSET vm:a 1\nSET other:a 1\nCONFIG GET dir\n' "${pass}" | guest redgres redgres-redis)"
+  is 'without a password Redis refuses it' NOAUTH "$(echo 'GET vm:a' | guest redgres redgres-redis)"
+  is 'a container that did not join has no way there' '' "$(echo PING | guest bridge "${address}" | grep -oE 'PONG|NOAUTH')"
+  is 'the Redis user is gone again' 'OK 1 1' "$(as_admin 'DEL vm:a' 'ACL DELUSER vm_guest')"
 }
 
 # After a restart: the machine runs the kernel that the updates brought.

@@ -18,7 +18,7 @@ func persistMutations() []mutation {
 			return res.Persisted, err
 		}},
 		{"update", func(ctx context.Context, s *Service) (bool, error) {
-			res, err := s.UpdatePermissions(ctx, "project_a", "project_a", PresetReadOnly, "", nil)
+			res, err := s.UpdatePermissions(ctx, "project_a", "project_a", PresetReadOnly, "", nil, nil)
 			return res.Persisted, err
 		}},
 		{"disable", func(ctx context.Context, s *Service) (bool, error) {
@@ -26,7 +26,7 @@ func persistMutations() []mutation {
 			return res.Persisted, err
 		}},
 		{"rotate", func(ctx context.Context, s *Service) (bool, error) {
-			res, err := s.RotateUser(ctx, "project_a")
+			res, err := s.RotateUser(ctx, "project_a", false)
 			return res.Persisted, err
 		}},
 		{"delete", func(ctx context.Context, s *Service) (bool, error) {
@@ -68,7 +68,7 @@ func TestRejectedMutationsDoNotSaveACL(t *testing.T) {
 	if _, err := svc.CreateUser(context.Background(), "project_b", "project_b", "", "", nil); err == nil {
 		t.Fatal("create succeeded")
 	}
-	if _, err := svc.RotateUser(context.Background(), "project_a"); err == nil {
+	if _, err := svc.RotateUser(context.Background(), "project_a", false); err == nil {
 		t.Fatal("rotate succeeded")
 	}
 	if _, err := svc.DeleteUser(context.Background(), "missing_user"); err == nil {
@@ -95,7 +95,7 @@ func TestACLSaveSurvivesCancelledCaller(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	mem := &MemoryClient{ACLLines: []string{enableACLLine}}
-	res, err := NewService(cancelOnMutate{mem, cancel}).RotateUser(ctx, "project_a")
+	res, err := NewService(cancelOnMutate{mem, cancel}).RotateUser(ctx, "project_a", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func (l listOnce) ACLList(ctx context.Context) ([]string, error) {
 func TestRotateReturnsPasswordWithoutReadBack(t *testing.T) {
 	calls := 0
 	mem := &MemoryClient{ACLLines: []string{enableACLLine}}
-	res, err := NewService(listOnce{mem, &calls}).RotateUser(context.Background(), "project_a")
+	res, err := NewService(listOnce{mem, &calls}).RotateUser(context.Background(), "project_a", false)
 	if err != nil {
 		t.Fatalf("the old password is already gone, so the new one must be returned: %v", err)
 	}

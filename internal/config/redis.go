@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -12,10 +13,16 @@ import (
 	"github.com/SSujitX/redgres/internal/securefile"
 )
 
+var containerAddress = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{0,62}:[1-9][0-9]{0,4}$`)
+
 func (c *Config) loadRedis() error {
 	c.RedisAdminURLFile = strings.TrimSpace(os.Getenv("REDGRES_REDIS_ADMIN_URL_FILE"))
 	c.RedisPublicHost = strings.TrimSpace(os.Getenv("REDGRES_REDIS_PUBLIC_HOST"))
 	c.RedisPublicPort = strings.TrimSpace(os.Getenv("REDGRES_REDIS_PUBLIC_PORT"))
+	c.RedisContainerAddress = strings.TrimSpace(os.Getenv("REDGRES_REDIS_CONTAINER_ADDRESS"))
+	if c.RedisContainerAddress != "" && !containerAddress.MatchString(c.RedisContainerAddress) {
+		return errors.New("REDGRES_REDIS_CONTAINER_ADDRESS: must be a name in small letters and a port")
+	}
 	if v, err := envBool("REDGRES_REDIS_ALLOW_PLAINTEXT"); err != nil {
 		return err
 	} else if v != nil {

@@ -7,6 +7,7 @@ import (
 )
 
 const (
+	PresetApp            = "app"
 	PresetCacheReadWrite = "cache-read-write"
 	PresetReadOnly       = "read-only"
 	PresetQueueWorker    = "queue-worker"
@@ -23,7 +24,8 @@ const (
 	maxACLCommands = 256
 )
 
-var allowedCommandNameRe = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+// A name, and for some commands the one part of it that is allowed: client|setname.
+var allowedCommandNameRe = regexp.MustCompile(`^[a-z][a-z0-9_-]*(\|[a-z][a-z0-9_-]*)?$`)
 
 var inspectConnectionSafe = []string{"ping", "echo", "hello", "quit"}
 
@@ -78,8 +80,11 @@ type NamedPreset struct {
 	Commands  []string `json:"commands"`
 }
 
+// A list here never changes once it was released: a user is known by it, and would show as
+// "Custom" with another one. A longer list is a preset of its own.
 func NamedPresets() []NamedPreset {
 	return []NamedPreset{
+		{Preset: PresetApp, Commands: cloneStrings(inspectApp)},
 		{Preset: PresetCacheReadWrite, Commands: cloneStrings(inspectCacheReadWrite)},
 		{Preset: PresetReadOnly, Commands: cloneStrings(inspectReadOnly)},
 		{Preset: PresetQueueWorker, QueueKind: QueueLists, Commands: cloneStrings(inspectQueueLists)},
@@ -88,16 +93,9 @@ func NamedPresets() []NamedPreset {
 	}
 }
 
+// AllowedCommands is all that a user can be given.
 func AllowedCommands() []string {
-	var all []string
-	for _, p := range NamedPresets() {
-		all = append(all, p.Commands...)
-	}
-	out := uniqueSorted(all)
-	if out == nil {
-		out = []string{}
-	}
-	return out
+	return cloneStrings(inspectApp)
 }
 
 func resolveUpdateGrants(preset, queueKind string, commands []string) ([]string, error) {
@@ -155,6 +153,11 @@ func resolveNamedPreset(preset, queueKind string) (inspectPreset, []string, erro
 		return inspectPreset{preset: PresetCacheReadWrite}, inspectCacheReadWrite, nil
 	}
 	switch preset {
+	case PresetApp:
+		if queueKind != "" {
+			return inspectPreset{}, nil, ErrInvalidQueueKind
+		}
+		return inspectPreset{preset: PresetApp}, inspectApp, nil
 	case PresetCacheReadWrite:
 		if queueKind != "" {
 			return inspectPreset{}, nil, ErrInvalidQueueKind
@@ -189,6 +192,8 @@ type inspectPreset struct {
 func inferPreset(commands []string) inspectPreset {
 	set := uniqueSorted(commands)
 	switch {
+	case equalSet(set, inspectApp):
+		return inspectPreset{preset: PresetApp}
 	case equalSet(set, inspectCacheReadWrite):
 		return inspectPreset{preset: PresetCacheReadWrite}
 	case equalSet(set, inspectReadOnly):

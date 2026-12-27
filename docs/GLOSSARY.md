@@ -13,6 +13,8 @@
 - **Empty** — remove every row and keep the table; `TRUNCATE` in SQL, `truncate` in routes and audit actions.
 - **Delete a database** — remove it with everything in it; `DROP DATABASE` in SQL, `drop` in audit actions.
 - **Preset** — versioned explicit Redis command list for a supported workload.
+- **Rule added by hand** — a rule of a Redis ACL user that Redgres would not have made itself, for example a command outside the allow-list or a second pattern. Redgres names it and takes it away only when the owner agrees ([ADR-029](decisions/ADR-029-redis-for-applications-and-containers.md)).
+- **Network for containers** — the internal Docker network `redgres`, on which Redis answers the containers of the same server as `redgres-redis:6379`. Not access from other computers.
 - **Protected resource** — database, role, or Redis user Redgres must never mutate through ordinary workflows.
 - **Listed extension** — an extension of PostgreSQL that the page **Extensions** offers; the list is fixed in `internal/pgextensions` ([ADR-028](decisions/ADR-028-extensions-of-postgresql-from-the-console.md)). **Installed** means its files are on the server; **on** means one database has it (`CREATE EXTENSION`); **loaded** means PostgreSQL read its library at its start (`shared_preload_libraries`). An extension that is on in a database and not on the list is **added by hand**, and Redgres never changes it.
 - **Vault** — legacy `database_console_vault` PostgreSQL database holding Fernet-encrypted passwords: those of project roles and, since 1.4, those of the Redis ACL users that Redgres made or rotated ([ADR-023](decisions/ADR-023-saved-redis-passwords.md)).

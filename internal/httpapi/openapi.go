@@ -38,7 +38,7 @@ var (
 	// What the types of the request bodies cannot say about their fields.
 	bodyEnums = map[string][]any{
 		"op":         {redisadmin.ChangeSet, redisadmin.ChangeRemove},
-		"preset":     {redisadmin.PresetCacheReadWrite, redisadmin.PresetReadOnly, redisadmin.PresetQueueWorker, redisadmin.PresetCustom},
+		"preset":     {redisadmin.PresetApp, redisadmin.PresetCacheReadWrite, redisadmin.PresetReadOnly, redisadmin.PresetQueueWorker, redisadmin.PresetCustom},
 		"queue_kind": {redisadmin.QueueLists, redisadmin.QueueStreams, redisadmin.QueueSortedSets},
 		"type":       {redisadmin.TypeString, redisadmin.TypeHash, redisadmin.TypeList, redisadmin.TypeSet, redisadmin.TypeZSet, redisadmin.TypeStream},
 	}

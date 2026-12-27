@@ -1,8 +1,8 @@
 package redisadmin
 
 import (
+	"slices"
 	"strings"
-	"unicode"
 )
 
 type User struct {
@@ -15,6 +15,11 @@ type User struct {
 	RuleFidelity string   `json:"rule_fidelity"`
 	Commands     []string `json:"commands"`
 	Categories   []string `json:"categories"`
+	// Channels are the patterns of the channels it may use, without the "&".
+	Channels []string `json:"channels"`
+	// ByHand are rules as Redis writes them that Redgres would not have made. A change of
+	// the permissions takes them away.
+	ByHand []string `json:"by_hand"`
 }
 
 type UserList struct {
@@ -33,8 +38,26 @@ func IsProtectedUsername(username, adminUsername string) bool {
 	return false
 }
 
+// aclTokens splits a line of ACL LIST. A selector, (~x:* +get), is one token.
+func aclTokens(line string) []string {
+	var out []string
+	open := false
+	for _, field := range strings.Fields(line) {
+		if open {
+			out[len(out)-1] += " " + field
+		} else {
+			out = append(out, field)
+			open = strings.HasPrefix(field, "(")
+		}
+		if open && strings.HasSuffix(field, ")") {
+			open = false
+		}
+	}
+	return out
+}
+
 func parseACLLine(line string) (User, bool) {
-	fields := strings.Fields(line)
+	fields := aclTokens(line)
 	if len(fields) < 2 || fields[0] != "user" || fields[1] == "" {
 		return User{}, false
 	}
@@ -46,13 +69,14 @@ func parseACLLine(line string) (User, bool) {
 		RuleFidelity: RuleExact,
 		Commands:     []string{},
 		Categories:   []string{},
+		Channels:     []string{},
+		ByHand:       []string{},
 		Protected:    IsProtectedUsername(fields[1], ""),
 	}
 	limited := false
 	sawMinusAll := false
 	sawKeyPattern := false
-	var cmds []string
-	var cats []string
+	var cmds, cats, foreign []string
 	for _, f := range fields[2:] {
 		switch {
 		case f == "on":
@@ -73,15 +97,24 @@ func parseACLLine(line string) (User, bool) {
 			if !takeKeyPattern(&u, &sawKeyPattern, "*") {
 				limited = true
 			}
+			foreign = append(foreign, f)
 		case strings.HasPrefix(f, "~"):
 			if !takeKeyPattern(&u, &sawKeyPattern, strings.TrimPrefix(f, "~")) {
 				limited = true
+				foreign = append(foreign, f)
+			} else if own, err := NormalizePrefix(u.KeyPattern); err != nil || own != u.KeyPattern {
+				foreign = append(foreign, f)
 			}
 		case strings.HasPrefix(f, "+") && !strings.HasPrefix(f, "+@"):
-			cmds = append(cmds, strings.ToLower(strings.TrimPrefix(f, "+")))
+			command := strings.ToLower(strings.TrimPrefix(f, "+"))
+			cmds = append(cmds, command)
+			if !slices.Contains(inspectApp, command) {
+				foreign = append(foreign, f)
+			}
 		case strings.HasPrefix(f, "+@"):
 			limited = true
 			cats = append(cats, strings.ToLower(strings.TrimPrefix(f, "+")))
+			foreign = append(foreign, f)
 		case f == "-@all":
 			if sawMinusAll {
 				limited = true
@@ -90,18 +123,14 @@ func parseACLLine(line string) (User, bool) {
 		case strings.HasPrefix(f, "-@"):
 			limited = true
 			cats = append(cats, strings.ToLower(strings.TrimPrefix(f, "-")))
-		case f == "allchannels" || strings.HasPrefix(f, "&"):
+			foreign = append(foreign, f)
+		case strings.HasPrefix(f, "&"):
+			u.Channels = append(u.Channels, strings.TrimPrefix(f, "&"))
+		case f == "allchannels":
+			u.Channels = append(u.Channels, "*")
+		default: // %R~x, selectors, -command, and what a later Redis may add
 			limited = true
-		case strings.HasPrefix(f, "%"):
-			limited = true
-		case strings.HasPrefix(f, "(") || strings.Contains(f, ")") || hasSelectorParen(f):
-			limited = true
-		default:
-			if hasControl(f) {
-				limited = true
-				continue
-			}
-			limited = true
+			foreign = append(foreign, f)
 		}
 	}
 	cmds = uniqueSorted(cmds)
@@ -111,6 +140,18 @@ func parseACLLine(line string) (User, bool) {
 	}
 	u.Commands = cmds
 	u.Categories = uniqueSorted(cats)
+	own := channelsFor(u.KeyPattern, cmds)
+	for _, channel := range u.Channels {
+		if !slices.Contains(own, channel) {
+			foreign = append(foreign, "&"+channel)
+		}
+	}
+	if !equalSet(own, u.Channels) {
+		limited = true
+	}
+	if !u.Protected {
+		u.ByHand = append(u.ByHand, foreign...)
+	}
 	if limited || len(u.Categories) > 0 {
 		u.RuleFidelity = RuleLimited
 		u.Preset = PresetCustom
@@ -130,22 +171,4 @@ func takeKeyPattern(u *User, saw *bool, pattern string) bool {
 	*saw = true
 	u.KeyPattern = pattern
 	return true
-}
-
-func hasSelectorParen(f string) bool {
-	for _, r := range f {
-		if r == '(' {
-			return true
-		}
-	}
-	return false
-}
-
-func hasControl(f string) bool {
-	for _, r := range f {
-		if unicode.IsControl(r) {
-			return true
-		}
-	}
-	return false
 }

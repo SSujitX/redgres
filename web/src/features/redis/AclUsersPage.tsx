@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { loadMessage, noAnswer, sessionExpired } from "../../api/client";
-import { urlReach, type UrlReach } from "../../api/postgresAccess";
+import { urlReach } from "../../api/postgresAccess";
 import {
   createRedisUser,
   deleteRedisUser,
@@ -17,24 +17,26 @@ import {
   type RedisAclQueueKind,
   type RedisAclUserListItem,
 } from "../../api/redis";
-import ConnectionRow from "../../components/ConnectionRow";
 import { wrongOwnerPassword } from "../../components/DestructiveDialog";
 import Icon, { EngineMark } from "../../components/icons";
 import LoadProblem from "../../components/LoadProblem";
 import NameText from "../../components/NameText";
 import { confirmLeave } from "../../components/leaveGuard";
 import ItemStrip from "../../components/ItemStrip";
-import UrlReachNote from "../../components/UrlReachNote";
 import { useInspectorFocus } from "../../components/useInspectorFocus";
 import { returnFocus } from "../../hooks/useFocusTrap";
 import { copyRefused, copyText, copyTextFromPromise } from "../../text/copyText";
+import { countOf } from "../../text/formatCount";
 import { headingPlace } from "../docs/places";
 import CreateAclUserForm from "./CreateAclUserForm";
 import CredentialTicket, { type ShownCredential } from "./CredentialTicket";
 import DeleteAclUserDialog from "./DeleteAclUserDialog";
-import EditPermissionsDialog from "./EditPermissionsDialog";
-import { CommandList, KeyReach, presetLabel, presetPurpose, QUEUE_KINDS } from "./permissions";
+import EditPermissionsDialog, { type PermissionChange } from "./EditPermissionsDialog";
+import HowToConnect, { ConnectSkeleton, type Connection, type CopiedUrl } from "./HowToConnect";
+import { CommandList, Commands, KeyReach, presetLabel, presetPurpose, PRESETS, QUEUE_KINDS } from "./permissions";
+import RefusedLately from "./RefusedLately";
 import RotatePasswordDialog from "./RotatePasswordDialog";
+import { DeleteKeysRow, StoredKeys, useUserKeys } from "./UserKeys";
 
 const notConfigured = "Redis is not set up.";
 const emptyUsers = "No ACL users yet.";
@@ -46,6 +48,7 @@ const urlMissing = "the connection URL cannot be shown";
 const copyBlocked = `${copyRefused} Use the copy buttons below.`;
 const protectedCopy = "This Redis user is protected.";
 const notSavedCopy = "Redis has no ACL file, so this change is lost when Redis restarts.";
+const notEndedCopy = "Redis did not end the connections that are open. They go on until the application closes them.";
 const limitedCopy = "Redgres cannot model these rules exactly, so this page may not show everything this user can do.";
 
 type ListUser = {
@@ -61,18 +64,8 @@ type DetailUser = ListUser & {
   queue_kind: string;
   commands: string[];
   categories: string[];
-};
-
-type Connection = {
-  username: string;
-  /** Whether Redgres has the password: present, missing or not_available. */
-  saved: string;
-  /** There is no vault at all, so it can never have one. */
-  noVault: boolean;
-  maskedUrl: string;
-  reach: UrlReach | undefined;
-  /** It said present, and then Redis refused the password. */
-  lost?: boolean;
+  channels: string[];
+  byHand: string[];
 };
 
 type ListView =
@@ -146,6 +139,8 @@ function parseDetailUser(raw: unknown): DetailUser | null {
     queue_kind: stringField(record, "queue_kind"),
     commands: stringList(record.commands),
     categories: stringList(record.categories),
+    channels: stringList(record.channels),
+    byHand: stringList(record.by_hand),
   };
 }
 
@@ -158,10 +153,15 @@ function IsolatedId({ value }: { value: string }) {
 }
 
 function namedPreset(value: string): RedisAclPreset {
-  if (value === "read-only" || value === "queue-worker" || value === "cache-read-write" || value === "custom") {
-    return value;
-  }
-  return "custom";
+  return PRESETS.find((option) => option.value === value)?.value ?? "custom";
+}
+
+/**
+ * What a refused command is added to. An application that does more than its cache or its queue may do needs the
+ * preset for applications, because the next command would be refused then. Any other user gets the one command only.
+ */
+function presetWith(user: ListUser): RedisAclPreset {
+  return user.preset === "cache-read-write" || user.preset === "queue-worker" ? "app" : "custom";
 }
 
 function namedQueueKind(value: string): RedisAclQueueKind {
@@ -187,7 +187,20 @@ function parseCredential(raw: unknown): ShownCredential | null {
   if (url === "") {
     return { username, password, oneTime };
   }
-  return { username, password, oneTime, url, reach: urlReach(urls?.reach) };
+  const containersUrl = (urls && stringField(urls, "containers")) || undefined;
+  return { username, password, oneTime, url, containersUrl, reach: urlReach(urls?.reach) };
+}
+
+/** How many open connections a change ended. Without a number Redis did not do it. */
+function endedText(count: number | undefined): string {
+  if (count === undefined) {
+    return notEndedCopy;
+  }
+  return count === 0 ? "" : `${countOf(count, "open connection was", "open connections were")} ended.`;
+}
+
+function urlFor(credential: ShownCredential, which: CopiedUrl): string | undefined {
+  return which === "containers" ? credential.containersUrl : credential.url;
 }
 
 type AclUsersPageProps = {
@@ -222,19 +235,23 @@ export default function AclUsersPage({
   const [loadingConnection, setLoadingConnection] = useState(false);
   const [revealing, setRevealing] = useState(false);
   const [copying, setCopying] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<CopiedUrl | null>(null);
   const [revealError, setRevealError] = useState("");
   const [ticket, setTicket] = useState<ShownCredential | null>(null);
   const [ticketRotated, setTicketRotated] = useState(false);
   const [pendingInspect, setPendingInspect] = useState<string | null>(null);
   const [toggling, setToggling] = useState(false);
   const [actionError, setActionError] = useState("");
+  /** What Disable or Rotate did to the connections that were open. */
+  const [ended, setEnded] = useState("");
   /** The user whose last change Redis will forget, so the warning stays with that change. */
   const [notSaved, setNotSaved] = useState<string | null>(null);
   const [rotateOpen, setRotateOpen] = useState(false);
   const [rotating, setRotating] = useState(false);
   const [rotateError, setRotateError] = useState("");
   const [editOpen, setEditOpen] = useState(false);
+  /** The command that Redis refused and that the dialog adds. Null when it opened by its own button. */
+  const [allowing, setAllowing] = useState<{ command: string; commands: string[] } | null>(null);
   const [editing, setEditing] = useState(false);
   const [editError, setEditError] = useState("");
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -258,7 +275,10 @@ export default function AclUsersPage({
   /** What opened the ticket, which gets the focus back. */
   const ticketOpener = useRef<HTMLButtonElement | null>(null);
   const focusAfterTicket = useRef(false);
-  const editRef = useRef<HTMLButtonElement | null>(null);
+  /** What opened the permissions: their button, or Allow beside a refused command. */
+  const editOpener = useRef<HTMLButtonElement | null>(null);
+  /** Whether the last user had a URL for containers. The next one takes the same place then while it loads. */
+  const hadContainers = useRef(true);
   const deleteRef = useRef<HTMLButtonElement | null>(null);
   const returnToRow = useInspectorFocus(selected, browserRef, inspectorRef);
 
@@ -358,7 +378,7 @@ export default function AclUsersPage({
     setLoadingConnection(false);
     setRevealing(false);
     setCopying(false);
-    setCopied(false);
+    setCopied(null);
     setRevealError("");
   }
 
@@ -377,6 +397,7 @@ export default function AclUsersPage({
     setDetail(null);
     setDetailError("");
     setActionError("");
+    setEnded("");
     setToggling(false);
     setRotateOpen(false);
     setRotating(false);
@@ -429,6 +450,7 @@ export default function AclUsersPage({
     setDetail(null);
     setDetailError("");
     setActionError("");
+    setEnded("");
     setToggling(false);
     setRotateOpen(false);
     setRotating(false);
@@ -508,11 +530,13 @@ export default function AclUsersPage({
         return;
       }
       if (result.status === 200) {
+        hadContainers.current = Boolean(result.body.masked_containers_url);
         setConnection({
           username,
           saved: result.body.saved_credential?.status ?? "",
           noVault: result.body.saved_credential?.reason === "not_configured",
           maskedUrl: result.body.masked_url ?? "",
+          maskedContainersUrl: result.body.masked_containers_url ?? "",
           reach: urlReach(result.body.reach),
         });
         setConnectionError("");
@@ -555,6 +579,7 @@ export default function AclUsersPage({
   }
 
   const busyElsewhere = toggling || rotating || editing || deleting;
+  const keys = useUserKeys(detail && !detail.protected ? detail.username : null);
 
   async function handleReveal() {
     if (!selected || revealing || busyElsewhere || ticket) {
@@ -586,15 +611,15 @@ export default function AclUsersPage({
    * Copies the real URL: the password goes to the clipboard and nowhere else. The
    * ticket opens only when the browser refuses the copy.
    */
-  async function handleCopyUrl() {
+  async function handleCopyUrl(which: CopiedUrl) {
     if (!selected || copying || revealing || busyElsewhere) {
       return;
     }
-    setCopied(false);
+    setCopied(null);
     setRevealError("");
     if (ticket) {
-      const done = await copyText(ticket.url ?? "");
-      setCopied(done);
+      const done = await copyText(urlFor(ticket, which) ?? "");
+      setCopied(done ? which : null);
       setRevealError(done ? "" : copyBlocked);
       return;
     }
@@ -608,16 +633,17 @@ export default function AclUsersPage({
       const done = await copyTextFromPromise(async () => {
         shown = await revealCredential(selected, controller);
         answered = true;
-        if (!shown?.url) {
+        const url = shown && urlFor(shown, which);
+        if (!url) {
           throw new Error("no url to copy");
         }
-        return shown.url;
+        return url;
       });
       if (controller.signal.aborted) {
         return;
       }
       if (done) {
-        setCopied(true);
+        setCopied(which);
       } else {
         setRevealError(copyBlocked);
         setTicket(shown);
@@ -707,6 +733,7 @@ export default function AclUsersPage({
     const enable = !detail.enabled;
     setToggling(true);
     setActionError("");
+    setEnded("");
     toggleAbort.current?.abort();
     const controller = new AbortController();
     toggleAbort.current = controller;
@@ -739,6 +766,7 @@ export default function AclUsersPage({
         const parsed = parseDetailUser(result.body.user);
         if (parsed && parsed.username === username) {
           setDetail(parsed);
+          setEnded(enable ? "" : endedText(result.body.connections_ended));
           setNotSaved(result.body.acl_persisted === false ? username : null);
           setList((current) => {
             if (current.kind !== "ok") {
@@ -767,7 +795,7 @@ export default function AclUsersPage({
     }
   }
 
-  async function handleRotate() {
+  async function handleRotate(endConnections: boolean) {
     if (!detail || detail.protected || list.kind !== "ok" || rotating || ticket || deleting) {
       return;
     }
@@ -775,15 +803,16 @@ export default function AclUsersPage({
     // A copy that is still on its way would bring the password that stops working now.
     revealAbort.current?.abort();
     setCopying(false);
-    setCopied(false);
+    setCopied(null);
     setRotating(true);
     setRotateError("");
     setActionError("");
+    setEnded("");
     rotateAbort.current?.abort();
     const controller = new AbortController();
     rotateAbort.current = controller;
     try {
-      const result = await rotateRedisUser(username, csrf, { signal: controller.signal });
+      const result = await rotateRedisUser(username, csrf, endConnections, { signal: controller.signal });
       if (controller.signal.aborted) {
         return;
       }
@@ -821,6 +850,7 @@ export default function AclUsersPage({
         ticketOpener.current = rotateOpener.current;
         setTicket(shown);
         setTicketRotated(true);
+        setEnded(endConnections ? endedText(result.body.connections_ended) : "");
         setNotSaved(result.body.acl_persisted === false ? username : null);
         void loadConnection(username);
         return;
@@ -838,12 +868,7 @@ export default function AclUsersPage({
     }
   }
 
-  async function handlePatch(
-    keyPattern: string,
-    preset: RedisAclPreset,
-    queueKind?: RedisAclQueueKind,
-    commands?: string[],
-  ) {
+  async function handlePatch(change: PermissionChange) {
     if (!detail || detail.protected || list.kind !== "ok" || editing || toggling || rotating || deleting || ticket) {
       return;
     }
@@ -855,14 +880,7 @@ export default function AclUsersPage({
     const controller = new AbortController();
     editAbort.current = controller;
     try {
-      const result = await patchRedisUser(
-        username,
-        csrf,
-        preset === "custom"
-          ? { keyPattern, preset, commands: commands ?? [] }
-          : { keyPattern, preset, queueKind },
-        { signal: controller.signal },
-      );
+      const result = await patchRedisUser(username, csrf, change, { signal: controller.signal });
       if (controller.signal.aborted) {
         return;
       }
@@ -918,6 +936,10 @@ export default function AclUsersPage({
           });
           return;
         }
+      }
+      if (result.body.error?.fields?.drop_rules && selectionAbort.current) {
+        // Somebody added a rule since the page was loaded. The dialog names it and asks for it as well.
+        void loadDetail(username, selectionAbort.current);
       }
       setEditError(errorMessage(result.body, noAnswer));
     } catch (err) {
@@ -1031,6 +1053,16 @@ export default function AclUsersPage({
     onSelectArticle("redis-connect", headingPlace("From another machine"));
   }
 
+  function askToEdit(button: HTMLButtonElement, command?: string) {
+    if (!detail) {
+      return;
+    }
+    editOpener.current = button;
+    setAllowing(command === undefined ? null : { command, commands: [...detail.commands, command] });
+    setEditError("");
+    setEditOpen(true);
+  }
+
   function askToRotate(button: HTMLButtonElement) {
     rotateOpener.current = button;
     setRotateError("");
@@ -1121,19 +1153,21 @@ export default function AclUsersPage({
             setRotateOpen(false);
             setRotateError("");
           }}
-          onConfirm={() => void handleRotate()}
+          onConfirm={(endConnections) => void handleRotate(endConnections)}
         />
       ) : null}
       {editOpen && detail ? (
         <EditPermissionsDialog
           username={detail.username}
           keyPattern={detail.key_pattern}
-          preset={namedPreset(detail.preset)}
+          preset={allowing ? presetWith(detail) : namedPreset(detail.preset)}
           queueKind={namedQueueKind(detail.queue_kind)}
-          inspectCommands={detail.commands}
+          inspectCommands={allowing ? allowing.commands : detail.commands}
+          byHand={detail.byHand}
+          allow={allowing?.command}
           error={editError}
           submitting={editing}
-          returnFocusRef={editRef}
+          returnFocusRef={editOpener}
           onCancel={() => {
             if (editing) {
               return;
@@ -1141,9 +1175,7 @@ export default function AclUsersPage({
             setEditOpen(false);
             setEditError("");
           }}
-          onSubmit={(keyPattern, preset, queueKind, commands) =>
-            void handlePatch(keyPattern, preset, queueKind, commands)
-          }
+          onSubmit={(change) => void handlePatch(change)}
         />
       ) : null}
       {deleteOpen && detail ? (
@@ -1220,14 +1252,10 @@ export default function AclUsersPage({
                     Rotate
                   </button>
                   <button
-                    ref={editRef}
                     type="button"
                     className="text-button"
                     disabled={loadingDetail || busyElsewhere || ticket !== null}
-                    onClick={() => {
-                      setEditError("");
-                      setEditOpen(true);
-                    }}
+                    onClick={(event) => askToEdit(event.currentTarget)}
                   >
                     <Icon name="sliders" size={16} />
                     Edit permissions
@@ -1257,13 +1285,18 @@ export default function AclUsersPage({
                 {actionError}
               </p>
             ) : null}
+            {detail && ended ? (
+              <p className={ended === notEndedCopy ? "form-warning" : "muted-copy"} role="status">
+                {ended}
+              </p>
+            ) : null}
             {createdTicket ? null : ticketCard}
             {detail && !ticket && notSaved === selected ? <NotSavedWarning /> : null}
             {connectionError && !detailError ? (
               <LoadProblem text={connectionError} onRetry={loadConnectionAgain} />
             ) : null}
             {loadingConnection && !connection && shown && !shown.protected && !detailError ? (
-              <ConnectSkeleton username={selected} enabled={shown.enabled} />
+              <ConnectSkeleton username={selected} enabled={shown.enabled} containers={hadContainers.current} />
             ) : null}
             {connection && detail && connection.maskedUrl !== "" ? (
               <HowToConnect
@@ -1272,13 +1305,14 @@ export default function AclUsersPage({
                 disabled={loadingDetail || busyElsewhere}
                 busy={copying || revealing}
                 copied={copied}
-                onCopy={(button) => {
+                onCopy={(which, button) => {
                   ticketOpener.current = button;
-                  void handleCopyUrl();
+                  void handleCopyUrl(which);
                 }}
                 onRetry={loadConnectionAgain}
                 onRotate={list.kind === "ok" && ticket === null && !loadingDetail && !busyElsewhere ? askToRotate : undefined}
                 onElsewhere={showTunnel}
+                onContainers={() => onSelectArticle("redis-connect", headingPlace("From a container on this server"))}
               />
             ) : null}
             {revealError && !ticket ? (
@@ -1286,11 +1320,43 @@ export default function AclUsersPage({
                 {revealError}
               </p>
             ) : null}
-            {shown ? <Access user={shown} queueKind={detail?.queue_kind ?? ""} onShowKeys={onShowKeys} /> : null}
+            {shown ? (
+              <Access
+                user={shown}
+                queueKind={detail?.queue_kind ?? ""}
+                messages={(detail?.channels.length ?? 0) > 0}
+                onShowKeys={onShowKeys}
+              >
+                {shown.protected ? null : <StoredKeys view={keys.view} onRetry={keys.again} />}
+              </Access>
+            ) : null}
+            {detail && !detail.protected ? (
+              <RefusedLately
+                // What new permissions allow is no longer in the answer.
+                key={`${detail.username} ${detail.preset} ${detail.key_pattern} ${detail.commands.length}`}
+                username={detail.username}
+                onAllow={
+                  list.kind === "ok" && ticket === null && !loadingDetail && !busyElsewhere
+                    ? (command, button) => askToEdit(button, command)
+                    : undefined
+                }
+                onPrefixHelp={() => onSelectArticle("redis-connect", headingPlace("Set the prefix"))}
+              />
+            ) : null}
             {loadingDetail && !detail ? <RulesSkeleton /> : null}
             {detail ? <Rules user={detail} /> : null}
             {detail && list.kind === "ok" && !detail.protected ? (
               <div className="danger-zone">
+                {keys.found ? (
+                  <DeleteKeysRow
+                    key={detail.username}
+                    csrf={csrf}
+                    username={detail.username}
+                    found={keys.found}
+                    disabled={loadingDetail || busyElsewhere || ticket !== null || keys.view.kind === "loading"}
+                    onDeleted={keys.again}
+                  />
+                ) : null}
                 <div className="danger-zone-row">
                   <div>
                     <h3>Delete this user</h3>
@@ -1431,33 +1497,6 @@ function LedgerSkeleton() {
   );
 }
 
-function aboutUrl(enabled: boolean): string {
-  return enabled ? "Signs in as this user" : "This user is disabled. Redis refuses this URL until you enable it.";
-}
-
-/** Has the text that comes, unseen, so nothing below it moves when it is there. */
-function ConnectSkeleton({ username, enabled }: { username: string; enabled: boolean }) {
-  return (
-    <>
-      <p className="visually-hidden" role="status">
-        Loading connection.
-      </p>
-      <div className="db-connect db-connect-loading" aria-hidden="true">
-        <dl>
-          <ConnectionRow
-            label="URL"
-            about={aboutUrl(enabled)}
-            url={`redis://${username}:********@127.0.0.1:6380/0`}
-            copy={{ disabled: true, busy: false, copied: false, onCopy: () => {} }}
-          />
-        </dl>
-        <p className="muted-copy">The copied URL contains the real password.</p>
-        {enabled ? <UrlReachNote engine="redis" count={1} reach="server" onElsewhere={() => {}} /> : null}
-      </div>
-    </>
-  );
-}
-
 function RulesSkeleton() {
   return (
     <>
@@ -1471,89 +1510,6 @@ function RulesSkeleton() {
         <span className="loading-line" />
       </div>
     </>
-  );
-}
-
-function HowToConnect({
-  connection,
-  enabled,
-  disabled,
-  busy,
-  copied,
-  onCopy,
-  onRetry,
-  onRotate,
-  onElsewhere,
-}: {
-  connection: Connection;
-  /** Redis lets the user in. */
-  enabled: boolean;
-  disabled: boolean;
-  busy: boolean;
-  copied: boolean;
-  onCopy: (button: HTMLButtonElement) => void;
-  onRetry: () => void;
-  /** Left out while a new password cannot be made. */
-  onRotate?: (button: HTMLButtonElement) => void;
-  onElsewhere: () => void;
-}) {
-  const present = connection.saved === "present";
-  const missing = connection.saved === "missing";
-  const lost = connection.lost === true;
-  const rotateRef = useRef<HTMLButtonElement | null>(null);
-
-  // The button that was pressed went away with the password that does not work.
-  useEffect(() => {
-    if (lost && document.activeElement === document.body) {
-      rotateRef.current?.focus();
-    }
-  }, [lost]);
-
-  return (
-    <div className="db-connect">
-      <dl>
-        <ConnectionRow
-          label="URL"
-          about={aboutUrl(enabled)}
-          url={connection.maskedUrl}
-          copy={present ? { disabled, busy, copied, onCopy } : undefined}
-        />
-      </dl>
-      {present ? (
-        <p className="muted-copy">The copied URL contains the real password.</p>
-      ) : missing || connection.noVault ? (
-        <p className="db-connect-why" role={lost ? "alert" : undefined}>
-          {missing
-            ? "Redgres has no password for this user that works, so it cannot copy the whole URL."
-            : "Redgres has no vault here to save passwords in, so it cannot copy the whole URL."}{" "}
-          <button
-            ref={rotateRef}
-            type="button"
-            className="doc-link"
-            disabled={!onRotate}
-            onClick={(event) => onRotate?.(event.currentTarget)}
-          >
-            Rotate
-          </button>{" "}
-          makes a new password and {missing ? "saves it" : "shows it once"}. The old one stops working then.
-        </p>
-      ) : (
-        <p className="db-connect-why">
-          Redgres keeps passwords in its vault in PostgreSQL and cannot reach it now, so it cannot copy the whole URL.{" "}
-          <button type="button" className="doc-link" onClick={onRetry}>
-            Try again
-          </button>
-        </p>
-      )}
-      {present && enabled ? (
-        <UrlReachNote engine="redis" count={1} reach={connection.reach} onElsewhere={onElsewhere} />
-      ) : null}
-      {copied ? (
-        <p className="visually-hidden" role="status">
-          URL copied.
-        </p>
-      ) : null}
-    </div>
   );
 }
 
@@ -1573,11 +1529,17 @@ function keyGroup(pattern: string): string | null {
 function Access({
   user,
   queueKind,
+  messages,
   onShowKeys,
+  children,
 }: {
   user: ListUser;
   queueKind: string;
+  /** It may use channels, which are held to the same prefix. */
+  messages: boolean;
   onShowKeys?: (prefix: string) => void;
+  /** More facts. */
+  children?: ReactNode;
 }) {
   const group = keyGroup(user.key_pattern);
   const queue = QUEUE_KINDS.find((option) => option.value === queueKind);
@@ -1600,7 +1562,7 @@ function Access({
             <IsolatedId value={user.key_pattern === "" ? "—" : user.key_pattern} />
           </span>
           <span className="acl-fact-note">
-            <KeyReach pattern={user.key_pattern} />
+            <KeyReach pattern={user.key_pattern} messages={messages} />
           </span>
           {onShowKeys && group !== null ? (
             <button type="button" className="link-button acl-show-keys" onClick={() => onShowKeys(group)}>
@@ -1609,19 +1571,26 @@ function Access({
           ) : null}
         </dd>
       </div>
+      {children}
     </dl>
   );
 }
 
 function Rules({ user }: { user: DetailUser }) {
   const listed = user.commands.length > 0;
+  const limited = user.limited ? <p className="acl-limited">{limitedCopy}</p> : null;
   return (
     <>
-      {user.limited ? (
-        <p className="acl-limited">
-          {limitedCopy}
-          {user.protected ? "" : " Saving new permissions replaces all of its rules."}
-        </p>
+      {user.byHand.length > 0 ? null : limited}
+      {user.byHand.length > 0 ? (
+        <div className="acl-rules">
+          <div className="acl-rules-head">
+            <h3>Rules added by hand</h3>
+            <span className="muted-copy">Outside Redgres. New permissions take them away, after a question</span>
+          </div>
+          <CommandList values={user.byHand} />
+          {limited}
+        </div>
       ) : null}
       {listed || !user.limited ? (
         <div className="acl-rules">
@@ -1629,7 +1598,7 @@ function Rules({ user }: { user: DetailUser }) {
             <h3>Commands</h3>
             {listed ? <span className="muted-copy metric">{user.commands.length}</span> : null}
           </div>
-          {listed ? <CommandList values={user.commands} /> : <p className="muted-copy">No commands.</p>}
+          <Commands values={user.commands} />
         </div>
       ) : null}
       {user.categories.length > 0 ? (

@@ -16,6 +16,8 @@ type RotateDialogProps = RotateDialogState & {
   nameLabel: string;
   /** The name that has to be typed. */
   name: string;
+  /** Below the name. */
+  children?: ReactNode;
 };
 
 /** Rotating cuts off every application that still has the old password, so it takes the typed name. */
@@ -23,6 +25,7 @@ export default function RotateDialog({
   intro,
   nameLabel,
   name,
+  children,
   error,
   submitting,
   returnFocusRef,
@@ -55,6 +58,7 @@ export default function RotateDialog({
           readOnly={submitting}
         />
       </div>
+      {children}
     </Dialog>
   );
 }

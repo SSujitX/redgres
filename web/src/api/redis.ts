@@ -46,6 +46,9 @@ export type RedisAclUserDetail = RedisAclUserListItem & {
   queue_kind?: string;
   commands?: string[];
   categories?: string[];
+  channels?: string[];
+  /** Rules that somebody added outside of Redgres. Saving other permissions takes them away. */
+  by_hand?: string[];
 };
 
 export type RedisAclUserDetailPayload = {
@@ -70,7 +73,8 @@ export type RedisCreateCredential = {
   username?: string;
   password?: string;
   one_time?: boolean;
-  urls?: { primary?: string; reach?: UrlReach };
+  /** `containers` is missing where Redis is in no network for them. */
+  urls?: { primary?: string; containers?: string; reach?: UrlReach };
 };
 
 export type RedisCreateUserPayload = {
@@ -81,7 +85,7 @@ export type RedisCreateUserPayload = {
   request_id?: string;
 };
 
-export type RedisAclPreset = "cache-read-write" | "read-only" | "queue-worker" | "custom";
+export type RedisAclPreset = "app" | "cache-read-write" | "read-only" | "queue-worker" | "custom";
 export type RedisAclQueueKind = "lists" | "streams" | "sorted-sets";
 
 export type RedisCreateUserOptions = {
@@ -125,6 +129,8 @@ export async function createRedisUser(
 export type RedisToggleUserPayload = {
   user?: RedisAclUserDetail;
   acl_persisted?: boolean;
+  /** Missing when none had to end, or when Redis did not do it. */
+  connections_ended?: number;
   request_id?: string;
 };
 
@@ -150,15 +156,21 @@ export async function disableRedisUser(username: string, csrf: string, init: Req
   );
 }
 
-export type RedisRotateUserPayload = RedisCreateUserPayload;
+export type RedisRotateUserPayload = RedisCreateUserPayload & { connections_ended?: number };
 
-export async function rotateRedisUser(username: string, csrf: string, init: RequestInit = {}) {
+export async function rotateRedisUser(
+  username: string,
+  csrf: string,
+  endConnections: boolean,
+  init: RequestInit = {},
+) {
   return apiRequest<RedisRotateUserPayload & ApiErrorBody>(
     `/api/v1/redis/users/${encodeURIComponent(username)}/credentials/rotate`,
     {
       ...init,
       method: "POST",
       csrf,
+      body: JSON.stringify({ end_connections: endConnections }),
     },
   );
 }
@@ -167,6 +179,7 @@ export type RedisUserConnection = {
   username?: string;
   saved_credential?: { status?: string; reason?: string };
   masked_url?: string;
+  masked_containers_url?: string;
   reach?: UrlReach;
   request_id?: string;
 };
@@ -198,6 +211,8 @@ export type RedisPatchUserOptions = {
   preset: RedisAclPreset;
   queueKind?: RedisAclQueueKind;
   commands?: string[];
+  /** The rules added by hand that the owner has seen and lets go. */
+  dropRules?: string[];
 };
 
 export async function patchRedisUser(
@@ -211,10 +226,14 @@ export async function patchRedisUser(
     preset: RedisAclPreset;
     queue_kind?: RedisAclQueueKind;
     commands?: string[];
+    drop_rules?: string[];
   } = {
     key_pattern: options.keyPattern,
     preset: options.preset,
   };
+  if (options.dropRules && options.dropRules.length > 0) {
+    body.drop_rules = options.dropRules;
+  }
   if (options.preset === "queue-worker") {
     body.queue_kind = options.queueKind ?? "lists";
   }
@@ -232,13 +251,79 @@ export async function patchRedisUser(
   );
 }
 
+export type RedisCommandGroup = { id?: string; commands?: string[] };
+
 export type RedisCommandsPayload = {
   commands?: string[];
+  /** The same commands in parts that belong together. */
+  groups?: RedisCommandGroup[];
   request_id?: string;
 };
 
 export async function fetchRedisCommands(init: RequestInit = {}) {
   return apiRequest<RedisCommandsPayload & ApiErrorBody>("/api/v1/redis/commands", init);
+}
+
+/** What Redis refused a user lately. Never the whole name of a key, and never a value. */
+export type RedisRefusal = {
+  reason?: "command" | "key" | "channel" | "auth";
+  command?: string;
+  name_start?: string;
+  printable?: boolean;
+  in_script?: boolean;
+  count?: number;
+  first_at?: string;
+  last_at?: string;
+  can_allow?: boolean;
+};
+
+export type RedisRefusedPayload = { refused?: RedisRefusal[]; request_id?: string };
+
+export async function fetchRedisRefused(username: string, init: RequestInit = {}) {
+  return apiRequest<RedisRefusedPayload & ApiErrorBody>(
+    `/api/v1/redis/users/${encodeURIComponent(username)}/refused`,
+    init,
+  );
+}
+
+export type RedisUserKeysPayload = {
+  prefix?: string;
+  keys?: number;
+  /** An estimate from some of the keys. */
+  bytes?: number;
+  /** False when there was no time to see every key. */
+  complete?: boolean;
+  databases?: number[];
+  /** Other users whose prefix covers some of the same keys. */
+  others?: string[];
+  request_id?: string;
+};
+
+export async function fetchRedisUserKeys(username: string, init: RequestInit = {}) {
+  return apiRequest<RedisUserKeysPayload & ApiErrorBody>(
+    `/api/v1/redis/users/${encodeURIComponent(username)}/keys`,
+    init,
+  );
+}
+
+export type RedisClearKeysPayload = { deleted?: number; complete?: boolean; request_id?: string };
+
+export async function clearRedisUserKeys(
+  username: string,
+  csrf: string,
+  prefixConfirmation: string,
+  ownerPassword: string,
+  init: RequestInit = {},
+) {
+  return apiRequest<RedisClearKeysPayload & ApiErrorBody>(
+    `/api/v1/redis/users/${encodeURIComponent(username)}/keys/clear`,
+    {
+      ...init,
+      method: "POST",
+      csrf,
+      body: JSON.stringify({ prefix_confirmation: prefixConfirmation, owner_password: ownerPassword }),
+    },
+  );
 }
 
 export type RedisPresetCatalogItem = {

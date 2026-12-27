@@ -23,6 +23,15 @@ function stubApi(overrides: (url: string, method: string) => Response | undefine
       if (url === "/api/v1/redis/users" && method === "GET") {
         return Response.json({ state: "ok", users, truncated: false });
       }
+      if (url.endsWith("/refused")) {
+        return Response.json({ refused: [] });
+      }
+      if (url.endsWith("/keys")) {
+        return Response.json({ prefix: "app_a:", keys: 0, bytes: 0, complete: true, databases: [], others: [] });
+      }
+      if (url === "/api/v1/settings/changes") {
+        return Response.json({ switches: [] });
+      }
       const credential = { username: "app_a", password: "canary-password-32-characters-xx", one_time: true };
       if (url === "/api/v1/redis/users" || url.endsWith("/credentials/rotate")) {
         return Response.json({ credential, acl_persisted: false }, { status: method === "POST" && url.endsWith("users") ? 201 : 200 });
@@ -175,7 +184,7 @@ it("asks for the commands again inside the dialog, and offers no request before 
       ? undefined
       : down
         ? Response.json({ error: { message: "Redis is unavailable" } }, { status: 503 })
-        : Response.json({ commands: ["get", "set"] }),
+        : Response.json({ groups: [{ id: "strings", commands: ["get", "set"] }] }),
   );
   render(<AclUsersPage csrf="c" />);
   fireEvent.click(await screen.findByRole("button", { name: "Create ACL user" }));
@@ -189,7 +198,7 @@ it("asks for the commands again inside the dialog, and offers no request before 
   fireEvent.click(within(dialog).getByRole("button", { name: "Try again" }));
   expect(dialog).toHaveFocus();
   expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
-  expect(await within(dialog).findByRole("checkbox", { name: "get" })).toBeInTheDocument();
+  expect(await within(dialog).findByRole("checkbox", { name: "All of Values" })).toBeInTheDocument();
 });
 
 describe("the username field", () => {

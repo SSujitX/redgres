@@ -30,7 +30,7 @@ func TestHasPasswordKnowsTheOneThatWorks(t *testing.T) {
 			t.Errorf("%q counts as the password", wrong)
 		}
 	}
-	rotated, err := service.RotateUser(context.Background(), "worker")
+	rotated, err := service.RotateUser(context.Background(), "worker", false)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -173,6 +173,7 @@ const REDIS_USERS_BODY = {
 
 const REDIS_PRESETS_BODY = {
   presets: [
+    { preset: "app", commands: ["del", "eval", "evalsha", "get", "set", "zrevrangebyscore"] },
     { preset: "cache-read-write", commands: ["get", "set", "del"] },
     { preset: "read-only", commands: ["get", "exists"] },
     { preset: "queue-worker", queue_kind: "lists", commands: ["lpush", "rpush"] },
@@ -291,6 +292,10 @@ async function interceptShellAPIs(page: Page) {
   await page.route("**/api/v1/redis/users**", (route) =>
     jsonRoute(route, "GET", REDIS_USERS_BODY),
   );
+  await page.route("**/api/v1/redis/users/*/refused", (route) => jsonRoute(route, "GET", { refused: [] }));
+  await page.route("**/api/v1/redis/users/*/keys", (route) =>
+    jsonRoute(route, "GET", { prefix: "shop:", keys: 0, bytes: 0, complete: true, databases: [], others: [] }),
+  );
 
   // Redis presets
   await page.route("**/api/v1/redis/presets", (route) =>
@@ -300,7 +305,13 @@ async function interceptShellAPIs(page: Page) {
   // Redis commands
   await page.route("**/api/v1/redis/commands", (route) =>
     jsonRoute(route, "GET", {
-      commands: ["del", "get", "set"],
+      commands: ["del", "eval", "evalsha", "get", "set", "zrevrangebyscore"],
+      groups: [
+        { id: "keys", commands: ["del"] },
+        { id: "strings", commands: ["get", "set"] },
+        { id: "sorted-sets", commands: ["zrevrangebyscore"] },
+        { id: "scripts", commands: ["eval", "evalsha"] },
+      ],
       request_id: "0000000000000000000000000000000b",
     }),
   );

@@ -1172,7 +1172,7 @@ steps='
     finish_restore snapshot_rollback_runtime restore_rollback_runtime clear_requests drop_backup_requests fit_older_backup_timer note_unfinished forget_unfinished \
     write_unit_file release_state_folder ensure_domain_secret_env fetch_expert_tools update_expert_tools install_domain_runtime install_bootstrap_ufw_helper \
     ensure_backup_env answers start_triggers sync_backup_units ensure_postgres_extensions sync_helper_units prune_releases prune_release_downloads \
-    redis_acl_notice redis_log_limit update_limits limits_notice; do
+    redis_acl_notice redis_log_limit update_limits limits_notice redis_network redis_network_notice; do
     eval "redgres_${step}() { echo ${step} \"\$(basename \"\$(readlink \"\${link}\")\")\" >>\"\${W}/calls\"; }"
   done
   docker() { :; }
@@ -1823,6 +1823,64 @@ t 'only an image that the compose file no longer names is removed, and never by 
   [[ "$(grep "image rm" "${W}/log")" == "image rm id-old:1@sha256:bb
 image rm id-used:1@sha256:cc" ]]
   : >"${W}/log"; redgres_remove_replaced_images "" same:1; [[ ! -s "${W}/log" ]]'
+
+# --- Redis for the containers of the owner ---
+redis_network='
+  export PATH=/usr/bin:/bin; printf secret >"${W}/etc/redis.pass"; echo REDGRES_ENVIRONMENT=production >"${W}/etc/redgres.env"
+  redgres_redis_compose_yaml image@sha256:aa >"${W}/etc/redis-compose.yml"; : >"${W}/networks"; echo redgres_default >"${W}/joined"
+  printf "user default on #aa ~* &* +@all\nuser shop on #bb ~shop:* resetchannels -@all +get\nuser old off nopass ~* -@all\n" >"${W}/users"
+  redgres_docker() {
+    echo "$*" >>"${W}/log"
+    case "$1 ${2:-}" in
+      "compose "*) [[ ! -e "${W}/refuse" ]] ;;
+      "network ls") cat "${W}/networks" ;;
+      "network inspect") grep -q "^redgres " "${W}/networks" ;;
+      "network create") echo "redgres redgres redgres" >>"${W}/networks" ;;
+      "network connect") [[ ! -e "${W}/stuck" ]] && echo redgres >>"${W}/joined" ;;
+      "inspect "*) xargs <"${W}/joined" ;;
+      "exec "*) cat >/dev/null; [[ -e "${W}/users" ]] && { echo OK; cat "${W}/users"; } ;;
+    esac
+  }
+  env="${W}/etc/redgres.env"; shown() { grep -qx "REDGRES_REDIS_CONTAINER_ADDRESS=redgres-redis:6379" "${env}"; }
+  # What the owner reads, and that nothing else changed.
+  refused() {
+    cp "${W}/etc/redis-compose.yml" "${W}/before"; redgres_redis_network "${env}"; ! shown || exit 1
+    prints "$1" redgres_redis_network_notice; cmp "${W}/before" "${W}/etc/redis-compose.yml"
+  }
+'
+t 'an update joins Redis to the network for containers and restarts nothing' "${redis_network}"'
+  redgres_redis_network "${env}" >"${W}/out"; shown; [[ ! -s "${W}/out" && -z "$(redgres_redis_network_notice)" ]]
+  grep -qx "network create --internal --label com.docker.compose.project=redgres --label com.docker.compose.network=redgres redgres" "${W}/log"
+  grep -qx "network connect --alias redgres-redis redgres redgres-redis" "${W}/log"
+  ! grep -Eq "^(restart|stop|rm|compose .* (up|down|restart))( |$)" "${W}/log" || exit 1
+  file="$(cat "${W}/etc/redis-compose.yml")"
+  [[ "${file}" == *"    container_name: redgres-redis
+    networks:
+      default: {}
+      redgres:
+        aliases:
+          - redgres-redis
+    restart: unless-stopped"* && "${file}" == *"
+networks:
+  redgres:
+    name: redgres
+    internal: true" ]]
+  # The next one has nothing to do.
+  : >"${W}/log"; redgres_redis_network "${env}"; [[ "$(cat "${W}/etc/redis-compose.yml")" == "${file}" && "$(grep -c CONTAINER_ADDRESS "${env}")" -eq 1 ]]
+  ! grep -Eq "^(network (create|connect)|exec)" "${W}/log" || exit 1'
+t 'a network of somebody else with the same name is not used' "${redis_network}"'
+  echo "redgres  " >"${W}/networks"; refused "not from Redgres"; ! grep -Eq "^network (create|connect)" "${W}/log" || exit 1
+  echo "redgres shop redgres" >"${W}/networks"; refused "not from Redgres"
+  # The console no longer shows an address that is gone.
+  echo "REDGRES_REDIS_CONTAINER_ADDRESS=redgres-redis:6379" >>"${env}"; refused "not from Redgres"; [[ "$(cat "${env}")" == REDGRES_ENVIRONMENT=production ]]'
+t 'Redis with a user that needs no password is not joined to the network' "${redis_network}"'
+  echo "user open on nopass ~* -@all +get" >>"${W}/users"; refused "need no password: open\."; ! grep -q "network connect" "${W}/log" || exit 1
+  rm "${W}/users"; refused "Redis does not answer"'
+t 'a Redis compose file with networks of the owner stays as it is' "${redis_network}"'
+  printf "networks:\n  mine:\n" >>"${W}/etc/redis-compose.yml"; refused "not the way Redgres wrote it"; ! grep -q "network connect" "${W}/log" || exit 1'
+t 'a network that Docker does not make ends no update' "${redis_network}"': >"${W}/stuck"; redgres_redis_network "${env}" >/dev/null; ! shown || exit 1; prints "Docker did not make it" redgres_redis_network_notice
+  # Without Redis on this server there is nothing to say.
+  rm "${W}/etc/redis-compose.yml"; redgres_redis_network "${env}"; [[ -z "$(redgres_redis_network_notice)" ]]'
 
 # --- old releases and downloads ---
 releases='

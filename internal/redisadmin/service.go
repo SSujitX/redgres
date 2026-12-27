@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"errors"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -35,6 +36,14 @@ type Client interface {
 	ACLDelUser(ctx context.Context, username string) (int64, error)
 	ACLSave(ctx context.Context) error
 	ACLFile(ctx context.Context) (string, error)
+	// ACLLog is what Redis refused lately, the newest first.
+	ACLLog(ctx context.Context) ([]ACLLogEntry, error)
+	// KillUser ends the open connections of a user and says how many there were.
+	KillUser(ctx context.Context, username string) (int64, error)
+	// Databases are the numbers of the databases that hold keys.
+	Databases(ctx context.Context) ([]int, error)
+	// InDatabase is the same Redis with another database. close has to be called.
+	InDatabase(number int) (keys KeyClient, close func())
 	KeyClient
 }
 
@@ -64,11 +73,15 @@ type RotateResult struct {
 	User      User
 	Password  string
 	Persisted bool
+	Ended     *int64 // as in UpdateResult
 }
 
 type UpdateResult struct {
 	User
 	Persisted bool
+	// Ended is how many open connections ended with it. It is nil when none had to, or
+	// when Redis did not do it.
+	Ended *int64
 }
 
 func NewService(client Client) *Service {
@@ -189,6 +202,8 @@ func (s *Service) CreateUser(ctx context.Context, username, keyPattern, preset, 
 			RuleFidelity: RuleExact,
 			Commands:     append([]string(nil), cmds...),
 			Categories:   []string{},
+			Channels:     channelsFor(pattern, cmds),
+			ByHand:       []string{},
 		},
 		Password:  password,
 		Persisted: s.persistACL(ctx),
@@ -241,7 +256,8 @@ func resolveCreateGrants(preset, queueKind string, commands []string) (inspectPr
 }
 
 func buildCreateACLRules(password, keyPattern string, commands []string) []string {
-	rules := []string{"reset", "on", ">" + password, "~" + keyPattern, "resetchannels", "-@all"}
+	rules := append([]string{"reset", "on", ">" + password, "~" + keyPattern}, channelRules(keyPattern, commands)...)
+	rules = append(rules, "-@all")
 	for _, cmd := range commands {
 		rules = append(rules, "+"+strings.ToUpper(cmd))
 	}
@@ -271,7 +287,16 @@ func (s *Service) GetUser(ctx context.Context, username string) (User, error) {
 	return User{}, ErrNotFound
 }
 
-func (s *Service) UpdatePermissions(ctx context.Context, username, keyPattern, preset, queueKind string, commands []string) (UpdateResult, error) {
+// ByHandError names rules that somebody added to a user outside of Redgres and that nobody
+// has agreed to lose.
+type ByHandError struct{ Rules []string }
+
+func (e *ByHandError) Error() string { return "rules added by hand would be lost" }
+
+// UpdatePermissions replaces every rule of a user but its passwords. agreed names the rules
+// that somebody added by hand and that may go; with any other one it changes nothing and
+// returns a ByHandError.
+func (s *Service) UpdatePermissions(ctx context.Context, username, keyPattern, preset, queueKind string, commands, agreed []string) (UpdateResult, error) {
 	cmds, err := resolveUpdateGrants(preset, queueKind, commands)
 	if err != nil {
 		return UpdateResult{}, err
@@ -283,12 +308,16 @@ func (s *Service) UpdatePermissions(ctx context.Context, username, keyPattern, p
 	if IsProtectedUsername(username, adminUser) {
 		return UpdateResult{}, ErrProtectedUser
 	}
-	if _, err := s.GetUser(ctx, username); err != nil {
+	user, err := s.GetUser(ctx, username)
+	if err != nil {
 		return UpdateResult{}, err
 	}
 	pattern, err := NormalizePrefix(keyPattern)
 	if err != nil {
 		return UpdateResult{}, err
+	}
+	if lost := slices.DeleteFunc(slices.Clone(user.ByHand), func(rule string) bool { return slices.Contains(agreed, rule) }); len(lost) > 0 {
+		return UpdateResult{}, &ByHandError{Rules: lost}
 	}
 	rules := buildUpdateACLRules(pattern, cmds)
 	if err := s.client.ACLSetUser(ctx, username, rules...); err != nil {
@@ -300,7 +329,8 @@ func (s *Service) UpdatePermissions(ctx context.Context, username, keyPattern, p
 func buildUpdateACLRules(keyPattern string, commands []string) []string {
 	// clearselectors: a selector is an independent extra grant, so leaving one in
 	// place would keep access the owner just removed.
-	rules := []string{"clearselectors", "resetkeys", "~" + keyPattern, "resetchannels", "nocommands", "-@all"}
+	rules := append([]string{"clearselectors", "resetkeys", "~" + keyPattern}, channelRules(keyPattern, commands)...)
+	rules = append(rules, "nocommands", "-@all")
 	for _, cmd := range commands {
 		rules = append(rules, "+"+strings.ToUpper(cmd))
 	}
@@ -325,7 +355,24 @@ func (s *Service) SetEnabled(ctx context.Context, username string, enabled bool)
 	if err := s.client.ACLSetUser(ctx, username, flag); err != nil {
 		return UpdateResult{}, classifyRedisError(err)
 	}
-	return s.afterUpdate(ctx, username)
+	var ended *int64
+	if !enabled {
+		ended = s.endConnections(ctx, username)
+	}
+	out, err := s.afterUpdate(ctx, username)
+	out.Ended = ended
+	return out, err
+}
+
+// endConnections comes after the change that keeps the user from signing in again: Redis
+// leaves a connection that is open already alone. It is nil when Redis did not do it, and
+// the change itself stands.
+func (s *Service) endConnections(ctx context.Context, username string) *int64 {
+	ended, err := s.client.KillUser(ctx, username)
+	if err != nil {
+		return nil
+	}
+	return &ended
 }
 
 func (s *Service) afterUpdate(ctx context.Context, username string) (UpdateResult, error) {
@@ -337,7 +384,9 @@ func (s *Service) afterUpdate(ctx context.Context, username string) (UpdateResul
 	return UpdateResult{User: user, Persisted: persisted}, nil
 }
 
-func (s *Service) RotateUser(ctx context.Context, username string) (RotateResult, error) {
+// RotateUser gives a user a new password. Programs that are connected already go on with
+// the old one, unless endConnections is true.
+func (s *Service) RotateUser(ctx context.Context, username string, endConnections bool) (RotateResult, error) {
 	adminUser := ""
 	if s != nil {
 		adminUser = s.adminUser
@@ -358,7 +407,12 @@ func (s *Service) RotateUser(ctx context.Context, username string) (RotateResult
 	}
 	// Rotation changes nothing in User. Reading it back could fail after the old
 	// password is already gone and would hide the only copy of the new one.
-	return RotateResult{User: user, Password: password, Persisted: s.persistACL(ctx)}, nil
+	out := RotateResult{User: user, Password: password}
+	if endConnections {
+		out.Ended = s.endConnections(ctx, username)
+	}
+	out.Persisted = s.persistACL(ctx)
+	return out, nil
 }
 
 // HasPassword says whether Redis lets this user in with this password. Redis keeps the

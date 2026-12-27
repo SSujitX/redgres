@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/SSujitX/redgres/internal/config"
@@ -89,6 +91,67 @@ func (c goRedisClient) ACLFile(ctx context.Context) (string, error) {
 		return "", ErrUnavailable
 	}
 	return path, nil
+}
+
+// KillUser also ends connections of the user that wait for a message or a job.
+func (c goRedisClient) KillUser(ctx context.Context, username string) (int64, error) {
+	if c.inner == nil {
+		return 0, ErrUnavailable
+	}
+	return c.inner.ClientKillByFilter(ctx, "USER", username).Result()
+}
+
+// aclLogLength is how many entries Redis keeps, unless somebody has changed that.
+const aclLogLength = 128
+
+// ACLLog reads the entries itself: the client library refuses an entry with a field that it
+// does not know, and new series of Redis bring new ones.
+func (c goRedisClient) ACLLog(ctx context.Context) ([]ACLLogEntry, error) {
+	if c.inner == nil {
+		return nil, ErrUnavailable
+	}
+	entries, err := c.inner.Do(ctx, "ACL", "LOG", aclLogLength).Slice()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ACLLogEntry, 0, len(entries))
+	for _, entry := range entries {
+		out = append(out, aclLogEntry(entry))
+	}
+	return out, nil
+}
+
+// aclLogEntry takes the entry as a map, as RESP3 has it, and as names and values in turn.
+func aclLogEntry(raw any) ACLLogEntry {
+	fields := map[string]any{}
+	switch entry := raw.(type) {
+	case map[any]any:
+		for name, value := range entry {
+			if name, ok := name.(string); ok {
+				fields[name] = value
+			}
+		}
+	case []any:
+		for pair := range slices.Chunk(entry, 2) {
+			if name, ok := pair[0].(string); ok && len(pair) == 2 {
+				fields[name] = pair[1]
+			}
+		}
+	}
+	text := func(name string) string { value, _ := fields[name].(string); return value }
+	number := func(name string) int64 { value, _ := fields[name].(int64); return value }
+	out := ACLLogEntry{
+		Count: number("count"), Reason: text("reason"), InScript: text("context") == "lua",
+		Object: text("object"), Username: text("username"),
+		First: time.UnixMilli(number("timestamp-created")).UTC(), Last: time.UnixMilli(number("timestamp-last-updated")).UTC(),
+	}
+	// The name that a program gave its connection stands in the same text and has no blanks.
+	for field := range strings.FieldsSeq(text("client-info")) {
+		if command, ok := strings.CutPrefix(field, "cmd="); ok {
+			out.Command = command
+		}
+	}
+	return out
 }
 
 func Open(ctx context.Context, cfg config.Config) (*Service, func(), error) {

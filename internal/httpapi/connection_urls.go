@@ -110,8 +110,12 @@ func (s *Server) redisURLs(username, password string) *redisCreateURLs {
 	if !ok {
 		return nil
 	}
-	return &redisCreateURLs{
+	urls := &redisCreateURLs{
 		Primary: redisadmin.ProjectConnectionURL(place.TLS, net.JoinHostPort(place.Host, place.Port), username, password),
 		Reach:   from,
 	}
+	if address := s.liveConfig().RedisContainerAddress; address != "" {
+		urls.Containers = redisadmin.ProjectConnectionURL(false, address, username, password)
+	}
+	return urls
 }

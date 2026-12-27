@@ -142,6 +142,7 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `PasswordField` | The owner's Redgres password. Always the last field of a dialog |
 | `RecentAudit` | The short audit list of Overview |
 | `.tool-missing`, `.tool-facts`, `.tool-events` | The page of pgAdmin or Redis Insight: what is missing and the way to it, what to enter the first time, and when the tool was opened |
+| `CommandGroups` | The commands of Redis for Custom: one ruled line for each group with a tick for all of it, its name, a sentence and how many are chosen. The commands of a group open below its line |
 | `.danger-zone` | The destructive actions, at the end of what they belong to |
 | `.open-more` | What is needed rarely, closed under its name: the settings and data removal of a database |
 | `.loading-line` and the page skeletons | The first load. A skeleton has the shape of the content it stands for, and it does not move. What is known before the answer (service names, labels) is already real text |

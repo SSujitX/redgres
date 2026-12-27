@@ -104,7 +104,7 @@ describe.each(systems)("the commands on %s", (system) => {
   });
 
   it("explain every word in capitals that the owner has to replace", () => {
-    const placeholders = ["NAME", "VERSION", "PROJECT_USER", "DATABASE", "FILE", "HOSTNAME", "ADDRESS", "PORT", "NUMBER", "LINE", "PID", "MAJOR", "SERVER", "USER"];
+    const placeholders = ["NAME", "VERSION", "PROJECT_USER", "DATABASE", "FILE", "HOSTNAME", "ADDRESS", "PORT", "NUMBER", "LINE", "PID", "MAJOR", "SERVER", "USER", "CONTAINER"];
     for (const { id, text, note } of serverCommands) {
       for (const word of placeholders) {
         // Not SQL, not a shell variable and not a part of a longer name.

@@ -94,6 +94,8 @@ type KeyClient interface {
 	// transaction. It returns ErrConflict when the key changed in between.
 	ChangeKey(ctx context.Context, name string, plan func(KeyTx) ([]KeyWrite, error)) (exists bool, err error)
 	UnlinkKeys(ctx context.Context, names []string) (int64, error)
+	// KeySizes returns the bytes that each key takes, without those that are gone.
+	KeySizes(ctx context.Context, names []string) ([]int64, error)
 }
 
 // CheckKeyChanges refuses changes that are wrong for every type of key.

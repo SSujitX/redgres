@@ -358,9 +358,11 @@ It answers what the applications store in Redis, and lets the owner correct it.
 
 - The list shows each user's preset, key prefix and states: **Disabled**, **Protected**, **Limited**.
 - Not set up, no answer, a refused password and a refused right have their own messages. None of them looks like an empty list.
-- An open user shows whether it is enabled, what its key prefix reaches in words, and its commands and categories. **Show these keys** opens the Keys page at that prefix.
+- An open user shows whether it is enabled, what its key prefix reaches in words, how many keys it has stored and about how much memory they take, and its commands and categories. More than 40 commands stand behind **Show all commands**. **Show these keys** opens the Keys page at that prefix.
+- **Stored** says "at least" when two seconds were not enough to see every key, and names databases other than 0, which the page Keys does not show.
 - Its connection URL stands right below the name and the actions, above its rules ([Connection URL](#connection-url)).
 - **Limited** means that Redgres cannot model the user's rules exactly. Saving new permissions replaces all of them.
+- **Rules added by hand** names every rule that Redgres would not have made. It stands there only when there are some.
 - Protected users can be read, not changed. The page says why.
 - Password hashes and raw ACL rules are never shown.
 
@@ -368,7 +370,8 @@ It answers what the applications store in Redis, and lets the owner correct it.
 
 It answers how a program connects as this user. The reasons are in [ADR-023](decisions/ADR-023-saved-redis-passwords.md).
 
-- One row, **URL**, with stars for the password. **Copy** fetches the real URL and puts it in the clipboard without showing it. The button then says **Copied**. If the browser refuses the clipboard, the credential ticket opens so that the owner can copy there.
+- One row, **URL**, with stars for the password. When Redis is on the network for containers ([ADR-029](decisions/ADR-029-redis-for-applications-and-containers.md)) there are two, **Programs on this server** and **Containers on this server**, with one address each. Below them **Connect a container** opens the lines for a Compose file and the command that joins a container that runs.
+- **Copy** fetches the real URL and puts it in the clipboard without showing it. The button then says **Copied**. If the browser refuses the clipboard, the credential ticket opens so that the owner can copy there.
 - Below it: "The copied URL contains the real password." A URL that works on this server only says so and leads to the documentation about SSH tunnels, because the port of Redis stays closed.
 - For a disabled user the row says that Redis refuses the URL until the user is enabled, and nothing says that it works.
 - While the connection loads, its place and **Reveal** are there already, so nothing below moves and **Rotate** stays where it is. Without a saved password **Reveal** goes away then, and on a phone the buttons close up.
@@ -380,8 +383,9 @@ It answers how a program connects as this user. The reasons are in [ADR-023](dec
 
 ### Presets and custom permissions
 
-- **Permission presets** lists the named sets and their commands. It is read only.
-- **Custom** offers the commands Redgres has tested, as checkboxes. There is no free-text rule field.
+- **Permission presets** lists the named sets and their commands. It is read only. A list of more than 40 commands stands behind **Show all commands**, there and on the page of a user.
+- **App with cache and jobs** comes first and is chosen when a user is made. Each other preset says what it is not for, so that nobody gives an application with a job library the preset for a cache.
+- **Custom** offers the commands Redgres has tested in groups with a name and a sentence each, such as "Scripts". A group is ticked as a whole or opened for its single commands; its line says how many of them are chosen. There is no free-text rule field.
 - If these lists cannot be read, the page says so.
 
 ### Create and edit
@@ -389,13 +393,25 @@ It answers how a program connects as this user. The reasons are in [ADR-023](dec
 - **Create ACL user** asks for a user name, a key prefix (suggested from the name) and a permission preset. The queue preset also asks for a queue type.
 - It is closed while a credential ticket is open, so a password that is shown only once cannot be replaced.
 - Success opens a ticket. Dismissing it opens the new user.
-- **Edit permissions** starts from the user's current settings and leaves the password alone. Stored commands outside the tested list are not carried over.
+- **Edit permissions** starts from the user's current settings and leaves the password alone. Rules that somebody added by hand are named at its top, and they go only with the tick **Take these rules away**; without it nothing is saved.
 
 ### Enable, disable, rotate, delete
 
-- **Disable** and **Enable** act at once, without a dialog.
-- **Rotate** asks for the typed user name. It opens a ticket with the new password, which is saved, and the old one stops working.
+- **Disable** and **Enable** act at once, without a dialog. Disable also ends the open connections, and the page says how many.
+- **Rotate** asks for the typed user name. It opens a ticket with the new password, which is saved, and the old one stops working. A program that is connected keeps its connection, unless **Also end its open connections** is ticked.
 - **Delete** asks for the user name and the Redgres password. Open connections end; the user's keys stay in Redis.
+
+### Refused lately
+
+- It answers why a program of this user fails: which command, key or channel Redis refused, how often and when last, newest first, 20 at most. Without a refusal the section says so in one line.
+- A command on the tested list has **Allow**, which opens **Edit permissions** with it ticked. For one that stays refused the line says why, and for a key or channel outside the prefix it leads to the documentation about the prefix of each library.
+- What the present rules allow by now is not shown.
+- Of a key only the start of its name is shown, never the whole name and never a value.
+
+### Delete its keys
+
+- At the end of the page, for a user with one prefix. When the switch **Delete Redis keys** is off, the button asks for it first, as on the page Keys. When the server does not allow deleting, the button is off and the line says so.
+- The dialog shows the prefix, how many keys it holds and who else uses them, and asks for the prefix and the Redgres password. Afterwards the page says how many keys are gone, and also when some are left because the time was over.
 
 ### Changes that Redis did not save
 

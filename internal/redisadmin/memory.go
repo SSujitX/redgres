@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"slices"
 	"strings"
 )
 
@@ -30,7 +31,52 @@ type MemoryClient struct {
 	ACLSaveCalls    int
 	ACLFilePath     string
 	ACLFileErr      error
+	Log             []ACLLogEntry
+	LogErr          error
+	// Connections are the open ones of each user.
+	Connections map[string]int64
+	KillErr     error
+	KillCalls   []string
+	DatabaseErr error
+	// OtherDatabases are those beside the database 0, which is MemoryKeys.
+	OtherDatabases map[int]*MemoryKeys
 	MemoryKeys
+}
+
+func (m *MemoryClient) ACLLog(context.Context) ([]ACLLogEntry, error) { return m.Log, m.LogErr }
+
+func (m *MemoryClient) KillUser(_ context.Context, username string) (int64, error) {
+	m.KillCalls = append(m.KillCalls, username)
+	if m.KillErr != nil {
+		return 0, m.KillErr
+	}
+	ended := m.Connections[username]
+	delete(m.Connections, username)
+	return ended, nil
+}
+
+func (m *MemoryClient) Databases(context.Context) ([]int, error) {
+	if m.DatabaseErr != nil {
+		return nil, m.DatabaseErr
+	}
+	out := []int{}
+	if len(m.Keys) > 0 {
+		out = append(out, 0)
+	}
+	for number, keys := range m.OtherDatabases {
+		if len(keys.Keys) > 0 {
+			out = append(out, number)
+		}
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+func (m *MemoryClient) InDatabase(number int) (KeyClient, func()) {
+	if keys := m.OtherDatabases[number]; keys != nil {
+		return keys, func() {}
+	}
+	return &m.MemoryKeys, func() {}
 }
 
 func (m *MemoryClient) ACLSave(ctx context.Context) error {
@@ -101,10 +147,8 @@ func (m *MemoryClient) ACLSetUser(_ context.Context, username string, rules ...s
 	if mergePermissionsUpdate(m.ACLLines, username, copied) {
 		return nil
 	}
-	line := "user " + username
-	if len(copied) > 0 {
-		line += " " + strings.Join(copied, " ")
-	}
+	// "reset" is an order and not a rule: ACL LIST does not show it.
+	line := strings.Join(append([]string{"user", username}, slices.DeleteFunc(slices.Clone(copied), func(rule string) bool { return rule == "reset" })...), " ")
 	replaced := false
 	for i, existing := range m.ACLLines {
 		fields := strings.Fields(existing)
@@ -175,7 +219,7 @@ func mergePasswordReset(lines []string, username string, rules []string) bool {
 }
 
 func mergePermissionsUpdate(lines []string, username string, rules []string) bool {
-	pattern, cmds, ok := permissionsUpdateGrants(rules)
+	pattern, channels, cmds, ok := permissionsUpdateGrants(rules)
 	if !ok {
 		return false
 	}
@@ -202,7 +246,9 @@ func mergePermissionsUpdate(lines []string, username string, rules []string) boo
 			kept = append(kept, onOff)
 		}
 		kept = append(kept, passwords...)
-		kept = append(kept, pattern, "-@all")
+		kept = append(kept, pattern)
+		kept = append(kept, channels...)
+		kept = append(kept, "-@all")
 		kept = append(kept, cmds...)
 		lines[i] = strings.Join(kept, " ")
 		return true
@@ -210,26 +256,29 @@ func mergePermissionsUpdate(lines []string, username string, rules []string) boo
 	return false
 }
 
-func permissionsUpdateGrants(rules []string) (string, []string, bool) {
+func permissionsUpdateGrants(rules []string) (string, []string, []string, bool) {
 	if len(rules) > 0 && rules[0] == "clearselectors" {
 		rules = rules[1:]
 	}
 	if len(rules) < 5 || rules[0] != "resetkeys" {
-		return "", nil, false
+		return "", nil, nil, false
 	}
 	pattern := ""
 	cmds := make([]string, 0)
+	channels := make([]string, 0)
 	hasResetChannels := false
 	hasNoCommands := false
 	hasMinusAll := false
 	for _, rule := range rules {
 		switch {
 		case rule == "reset" || rule == "resetpass" || rule == "on" || rule == "off":
-			return "", nil, false
+			return "", nil, nil, false
 		case strings.HasPrefix(rule, ">") && rule != ">":
-			return "", nil, false
+			return "", nil, nil, false
 		case strings.HasPrefix(rule, "~"):
 			pattern = rule
+		case strings.HasPrefix(rule, "&"):
+			channels = append(channels, rule)
 		case rule == "resetchannels":
 			hasResetChannels = true
 		case rule == "nocommands":
@@ -241,9 +290,9 @@ func permissionsUpdateGrants(rules []string) (string, []string, bool) {
 		}
 	}
 	if pattern == "" || !hasResetChannels || !hasNoCommands || !hasMinusAll {
-		return "", nil, false
+		return "", nil, nil, false
 	}
-	return pattern, cmds, true
+	return pattern, channels, cmds, true
 }
 
 func (m *MemoryClient) ACLDelUser(_ context.Context, username string) (int64, error) {

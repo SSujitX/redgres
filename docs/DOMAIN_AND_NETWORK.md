@@ -65,6 +65,7 @@ When `/var/lib/redgres/bootstrap.closed` exists, it has closed, and no setting o
 ### Redis
 
 - It runs without TLS and stays on `127.0.0.1:6380`. Docker publishes ports past the firewall, so it must not be bound to another address.
+- For containers of the same server it also answers on the internal Docker network `redgres` as `redgres-redis:6379`, without TLS ([ADR-029](decisions/ADR-029-redis-for-applications-and-containers.md)). That opens no port, and neither UFW, firewalld nor the firewall of the hosting provider has to know of it.
 - Redgres connects as the password-protected Redis `default` user, which the installer configures. A dedicated, command-restricted ACL administrator is not implemented; treat the `default` password as a full Redis administrator credential and never give it to applications.
 
 ## Public inbound ports

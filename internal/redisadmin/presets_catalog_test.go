@@ -11,6 +11,7 @@ func TestNamedPresetsCatalogOrderAndCommands(t *testing.T) {
 		t.Fatal("NamedPresets returned nil")
 	}
 	want := []NamedPreset{
+		{Preset: PresetApp, Commands: inspectApp},
 		{Preset: PresetCacheReadWrite, Commands: inspectCacheReadWrite},
 		{Preset: PresetReadOnly, Commands: inspectReadOnly},
 		{Preset: PresetQueueWorker, QueueKind: QueueLists, Commands: inspectQueueLists},
