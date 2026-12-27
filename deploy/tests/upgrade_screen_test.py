@@ -118,6 +118,8 @@ def same(found, wanted):
 
 NOTICE = """health_gate: ok
 daily backup: NOT set up. The application itself is updated; run the same command with --repair to try again
+limits for many websites: NOT set up, or not all of them. Everything runs as before; run the same command with --repair to try again
+the page Activity: NOT set up, because PostgreSQL did not give the console the right to see all sessions. Everything else works; run the same command with --repair to try again
 
 NOTICE: Redis users on this host are kept in memory only. They disappear the
 next time Redis restarts. To keep them, run once:
@@ -154,6 +156,7 @@ def what_the_owner_has_to_do(server):
     text = t.everything()
     assert "\n\n  ! Redis users on this host are kept in memory only. They disappear the next\n    time Redis restarts. To keep them, run once:\n    sudo /opt/redgres/releases/1.4.1/installer/install.sh redis-acl-persist\n" in text, text
     assert "\n\n  ! Daily backup: NOT set up. The application itself is updated; run the same\n    command with --repair to try again.\n" in text, text
+    assert "Limits for many websites: NOT set up" in words(t) and "The page Activity: NOT set up" in words(t), text
     assert "old releases" not in text and "NOTICE" not in text, text
 
 
