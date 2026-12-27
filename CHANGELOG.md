@@ -6,6 +6,8 @@ What is not released yet stands under "Unreleased": one to three sentences about
 
 ## Unreleased
 
+## 1.5.1 (2026-12-27)
+
 The upgrade no longer keeps the console away while it downloads pgAdmin and Redis Insight.
 
 ### Fixed
