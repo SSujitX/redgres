@@ -35,7 +35,7 @@ func (j *Job) cluster() (cluster, bool) {
 	return cluster{major: major, version: string(m[1]), name: string(m[2])}, true
 }
 
-// extension does one of the four actions of ADR-028. The request names an entry
+// extension does one of the five actions of ADR-028. The request names an entry
 // of the fixed list; everything else the job finds out itself.
 func (j *Job) extension(ctx context.Context, boot Boot) error {
 	pg, ours := j.cluster()
@@ -55,6 +55,8 @@ func (j *Job) extension(ctx context.Context, boot Boot) error {
 		return j.extensionOff(ctx, pg, entry)
 	case servercare.ExtensionLoad:
 		return j.extensionLoad(ctx, boot, pg, entry)
+	case servercare.ExtensionUpdate:
+		return j.extensionUpdate(ctx, pg, entry)
 	}
 	return fail(servercare.FailedInvalid, servercare.ErrInvalid)
 }

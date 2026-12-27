@@ -54,19 +54,23 @@ const (
 
 	// How psql ends, besides 0.
 	psqlNoConnection = 2 // it could not connect, or the connection broke
+
+	dependentObjects = "2BP01" // the SQLSTATE of dependent_objects_still_exist
 )
 
 // sessionOptions win over the settings of a database and of a role in it. The owner
 // of a project database chooses those, and could otherwise make the session of the
 // administrator give up its rights, look for names in a schema of the project, read
 // only, not see what others committed since a transaction began, end early, or read
-// the text of a script of an extension in another way. In a value, the backslashes
+// the text of a script of an extension in another way. No event trigger runs: only an
+// administrator can have made one, but its function can be one of the project, and
+// what the job changes would call it with all rights. In a value, the backslashes
 // keep the space: one is for the connection string, the other for PostgreSQL.
 // Messages come in English and only for errors, so that nothing but a refusal is
 // ever said.
 const sessionOptions = "-c role=none -c search_path=pg_catalog -c local_preload_libraries=" +
 	" -c default_transaction_isolation=read\\\\ committed -c default_transaction_deferrable=off" +
-	" -c default_transaction_read_only=off -c statement_timeout=0 -c lock_timeout=0 -c transaction_timeout=0" +
+	" -c event_triggers=off -c default_transaction_read_only=off -c statement_timeout=0 -c lock_timeout=0 -c transaction_timeout=0" +
 	" -c idle_session_timeout=0 -c idle_in_transaction_session_timeout=0" +
 	" -c standard_conforming_strings=on -c quote_all_identifiers=off -c array_nulls=on -c restrict_nonsystem_relation_kind=" +
 	" -c client_min_messages=error -c lc_messages=C"
@@ -202,7 +206,7 @@ func whyNot(err error) error {
 		return fail(servercare.FailedPostgres, err)
 	case errors.As(err, &refused) && refused.state == "55P03": // lock_not_available
 		return fail(servercare.FailedDatabaseBusy, err)
-	case errors.As(err, &refused) && refused.state == "2BP01": // dependent_objects_still_exist
+	case errors.As(err, &refused) && refused.state == dependentObjects:
 		return fail(servercare.FailedInUse, err)
 	case errors.As(err, &refused), errors.Is(err, errSlow):
 		return fail(servercare.FailedDatabase, err)

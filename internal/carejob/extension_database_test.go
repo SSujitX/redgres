@@ -32,7 +32,8 @@ const (
 
 // The scripts are constants, so this list is complete: a text with a name in it
 // would be another text.
-var scripts = []string{databaseQuestion, turnOnTrusted, turnOnMoved, turnOnInPlace, turnOff, preloadQuestion}
+var scripts = []string{databaseQuestion, turnOnTrusted, turnOnMoved, turnOnInPlace, turnOff, preloadQuestion,
+	updateQuestion, updateTrusted, updateMoved, updateInPlace}
 
 // postgresCall is one start of a program as the account postgres.
 type postgresCall struct {
@@ -79,6 +80,17 @@ type fakePostgres struct {
 	print    map[string]string // what a script prints, when not what it should
 	hang     bool              // every script runs until it is stopped
 
+	// An update. Where versions has nothing for a database, the extension is off there.
+	versions map[string]string
+	newest   string            // the version that PostgreSQL offers
+	fixed    bool              // the version in the databases cannot be moved, whatever the new one can
+	pathless bool              // no script leads from one to the other
+	server   string            // the version of the running PostgreSQL
+	binary   string            // and what its program on the disk says
+	taken    bool              // a table of the extension is one of the project
+	trouble  map[string]string // by database: the SQLSTATE of its update, or "down"
+	onUpdate func(database string)
+
 	// The settings and the start.
 	files   map[string]string
 	running string   // shared_preload_libraries of the running server
@@ -102,6 +114,7 @@ type fakePostgres struct {
 func newFakePostgres(t *testing.T) *fakePostgres {
 	return &fakePostgres{
 		t: t, database: `{"template":false,"open":true,"superuser":false}`, offered: offer(true, true), source: "default",
+		newest: "1.0.0", server: "18.7", binary: "postgres (PostgreSQL) 18.7\n",
 		refuse: map[string]string{}, print: map[string]string{}, files: map[string]string{neighbour: "listen_addresses = '127.0.0.1'\n"},
 	}
 }
@@ -126,6 +139,15 @@ func (f *fakePostgres) AsPostgres(ctx context.Context, input, program string, ar
 			return "", "", 2, nil
 		}
 		return "", "", 0, nil
+	}
+	if name == "postgres" {
+		if got := strings.Join(args, " "); got != "--version" || input != "" {
+			f.t.Errorf("postgres %s, with %q", got, input)
+		}
+		if f.binary == "" {
+			return "", "error while loading shared libraries\n", 127, nil
+		}
+		return f.binary, "", 0, nil
 	}
 	if name != "psql" || !slices.Contains(scripts, input) {
 		f.t.Errorf("%s with a text that is none of the scripts:\n%s", program, input)
@@ -180,12 +202,54 @@ func (f *fakePostgres) AsPostgres(ctx context.Context, input, program string, ar
 		}
 		f.on = true
 		return madeInPlace + "\n", "", 0, nil
+	case updateQuestion:
+		if database == adminDatabase || database != call.variables()["database"] {
+			f.t.Errorf("asked the database %q about %q", database, call.variables()["database"])
+		}
+		on := "null"
+		if version, is := f.versions[database]; is {
+			on = fmt.Sprintf(`{"version":%q,"relocatable":%t}`, version, !f.fixed)
+		}
+		offered := strings.Replace(f.offered, "{", fmt.Sprintf(`{"version":%q,`, f.newest), 1)
+		return fmt.Sprintf(`{"database" : %s, "offered" : %s, "on" : %s, "path" : %t, "server" : %q}`+"\n", f.database, offered, on, !f.pathless, f.server), "", 0, nil
+	case updateTrusted, updateMoved, updateInPlace:
+		return f.update(database, call)
 	case turnOnTrusted, turnOnMoved:
 		f.on = true
 	case turnOff:
 		f.on = false
 	}
 	return "", "", 0, nil
+}
+
+// update gives one database the version that psql was told.
+func (f *fakePostgres) update(database string, call postgresCall) (string, string, int, error) {
+	if f.onUpdate != nil {
+		f.onUpdate(database)
+	}
+	switch state := f.trouble[database]; state {
+	case "":
+	case "down":
+		f.down = true
+		return "", "psql: error: connection to server was lost\n", psqlNoConnection, nil
+	default:
+		return "", "FEHLER:  " + state + ": das geht nicht\nDETAIL:  " + inTheWay + "\n", 3, nil
+	}
+	switch {
+	case call.script == updateInPlace && f.writers > 0:
+		f.writers--
+		return openWriters + "\n", "", 0, nil
+	case call.script == updateTrusted:
+	case f.own:
+		return ownFunctions + "\n", "", 0, nil
+	case f.taken:
+		return ownTables + "\n", "", 0, nil
+	}
+	f.versions[database] = call.variables()["version"]
+	if call.script == updateTrusted {
+		return "", "", 0, nil
+	}
+	return madeInPlace + "\n", "", 0, nil
 }
 
 var preloadLine = regexp.MustCompile(`(?m)^shared_preload_libraries = '(.*)'$`)
@@ -289,7 +353,7 @@ func withPostgres(t *testing.T) (*server, *fakePostgres) {
 
 func TestExtensionScriptsHoldNoNames(t *testing.T) {
 	variable := regexp.MustCompile(`:["']?[A-Za-z_]+["']?`)
-	allowed := []string{`:"extension"`, `:'extension'`, `:"scratch"`, `:'database'`, `:'file'`, `:free`, `:quiet`}
+	allowed := []string{`:"extension"`, `:'extension'`, `:"scratch"`, `:'database'`, `:'file'`, `:free`, `:quiet`, `:'place'`, `:'version'`, `:'scratch'`, `:"home"`, `:untouched`}
 	for _, script := range scripts {
 		if strings.Contains(strings.ToUpper(script), "CASCADE") {
 			t.Errorf("a script removes more than it names:\n%s", script)
@@ -319,7 +383,7 @@ func TestExtensionScriptsHoldNoNames(t *testing.T) {
 	// Each question is a statement of its own, in this order: what the one before let
 	// through has to be seen by the next.
 	at := 0
-	for _, part := range []string{"BEGIN ISOLATION LEVEL READ COMMITTED;", "LOCK TABLE", "pg_type", "pg_stat_activity", "pg_prepared_xacts", "\\if :quiet\nSELECT", "pg_proc p", "pg_operator o", "pg_type t", "\\if :free"} {
+	for _, part := range []string{"\\set place public\n", "BEGIN ISOLATION LEVEL READ COMMITTED;", "LOCK TABLE", "pg_type", "pg_stat_activity", "pg_prepared_xacts", "\\if :quiet\nSELECT", "pg_proc p", "pg_operator o", "pg_type t", "\\if :free"} {
 		next := strings.Index(turnOnInPlace[at:], part)
 		if next < 0 {
 			t.Fatalf("%q does not come next:\n%s", part, turnOnInPlace)
@@ -557,6 +621,7 @@ func TestExtensionNeedsTheInstallersPostgres(t *testing.T) {
 		{Action: servercare.ExtensionOn, Extension: "citext", Database: shop},
 		{Action: servercare.ExtensionOff, Extension: "citext", Database: shop},
 		{Action: servercare.ExtensionLoad, Extension: "pg_stat_statements"},
+		{Action: servercare.ExtensionUpdate, Extension: "vector", Version: "1.0.0", Targets: []string{shop}},
 	}
 	for _, request := range requests {
 		// No way to PostgreSQL: any system but Linux.
@@ -599,12 +664,12 @@ func TestExtensionPsql(t *testing.T) {
 	// administrator, and they come before the session begins.
 	for _, option := range []string{"role=none", "search_path=pg_catalog", "local_preload_libraries=", "default_transaction_read_only=off",
 		`default_transaction_isolation=read\\ committed`, "default_transaction_deferrable=off",
-		"statement_timeout=0", "idle_session_timeout=0", "idle_in_transaction_session_timeout=0", "transaction_timeout=0", "lc_messages=C", "client_min_messages=error"} {
+		"event_triggers=off", "statement_timeout=0", "idle_session_timeout=0", "idle_in_transaction_session_timeout=0", "transaction_timeout=0", "lc_messages=C", "client_min_messages=error"} {
 		if !strings.Contains(sessionOptions+" ", "-c "+option+" ") {
 			t.Errorf("the session does not set %s", option)
 		}
 	}
-	for _, script := range []string{turnOnTrusted, turnOnMoved, turnOnInPlace, turnOff} {
+	for _, script := range []string{turnOnTrusted, turnOnMoved, turnOnInPlace, turnOff, updateTrusted, updateMoved, updateInPlace} {
 		if !strings.HasPrefix(script, "SET lock_timeout = '10s';\n") {
 			t.Errorf("a script waits for a lock without an end:\n%s", script)
 		}

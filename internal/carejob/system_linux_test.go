@@ -28,8 +28,8 @@ func TestReadRequestOnHostileFiles(t *testing.T) {
 		ok  bool
 	}{
 		"file":      {func() error { return write("request", "{}") }, true},
-		"full size": {func() error { return write("request", strings.Repeat("x", maxRequest)) }, true},
-		"large":     {func() error { return write("request", strings.Repeat("x", maxRequest+1)) }, false},
+		"full size": {func() error { return write("request", strings.Repeat("x", servercare.MaxRequest)) }, true},
+		"large":     {func() error { return write("request", strings.Repeat("x", servercare.MaxRequest+1)) }, false},
 		"huge":      {func() error { return errors.Join(write("request", ""), os.Truncate(path, 1<<40)) }, false},
 		"pipe":      {func() error { return syscall.Mkfifo(path, 0o600) }, false},
 		"directory": {func() error { return os.Mkdir(path, 0o700) }, false},
