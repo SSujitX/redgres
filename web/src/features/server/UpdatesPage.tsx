@@ -54,6 +54,7 @@ export default function UpdatesPage({ csrf, part = null, focusNonce = 0, onServi
   const os = useSystemName();
   useShownPart(pageRef, part && partId(part), focusNonce, care === null ? 0 : 1);
   const showCleanUp = () => showPart(document.getElementById(partId("clean")));
+  const showRestart = () => showPart(document.getElementById(partId("restart")));
 
   const state = care?.state ?? null;
   const run = care?.run ?? null;
@@ -173,6 +174,7 @@ export default function UpdatesPage({ csrf, part = null, focusNonce = 0, onServi
               onNavigate={onNavigate}
               onSelectArticle={onSelectArticle}
               onCleanUp={showCleanUp}
+              onRestart={showRestart}
             />
           ) : null}
           {state ? (
@@ -199,6 +201,7 @@ export default function UpdatesPage({ csrf, part = null, focusNonce = 0, onServi
               onNavigate={onNavigate}
               onSelectArticle={onSelectArticle}
               onCleanUp={showCleanUp}
+              onRestart={showRestart}
             />
           ) : null}
         </>

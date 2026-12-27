@@ -8,7 +8,7 @@ Listed in the routes of `AGENTS.md`. Status matrix: [TRACEABILITY.md](TRACEABILI
 
 ## Operator extras (not always-loaded)
 
-- [OPERATIONS.md](OPERATIONS.md) — what to do on the server: disk full, update, rollback, incidents
+- [OPERATIONS.md](OPERATIONS.md) — what to do on the server: disk full, update, rollback, extensions, incidents
 - [GLOSSARY.md](GLOSSARY.md)
 - [RISK_REGISTER.md](RISK_REGISTER.md)
 - [UI_WORKLOG.md](UI_WORKLOG.md) — see a page with realistic data

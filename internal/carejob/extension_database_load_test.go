@@ -19,11 +19,12 @@ const (
 	postgresUnit = "postgresql@18-main.service"
 	autoConf     = "/var/lib/postgresql/18/main/postgresql.auto.conf"
 	// The whole file of the job, for one library and for two.
-	ourComment = "# Redgres wrote this file. It names the libraries that PostgreSQL loads at its start. Do not change it by hand: Redgres stops when it finds something here that it did not write.\n"
-	oneLibrary = ourComment +
-		"shared_preload_libraries = 'pg_stat_statements'\n"
+	ourComment  = "# Redgres wrote this file. It names the libraries that PostgreSQL loads at its start. Do not change it by hand: Redgres stops when it finds something here that it did not write.\n"
+	noPasswords = "# Statements such as CREATE ROLE can hold a password, so their text is not kept.\npg_stat_statements.track_utility = off\n"
+	oneLibrary  = ourComment +
+		"shared_preload_libraries = 'pg_stat_statements'\n" + noPasswords
 	twoLibraries = ourComment +
-		"shared_preload_libraries = 'auto_explain,pg_stat_statements'\n"
+		"shared_preload_libraries = 'auto_explain,pg_stat_statements'\n" + noPasswords
 	written = "write " + ourFile + " like " + neighbour
 	removed = "remove " + ourFile
 )
@@ -220,7 +221,7 @@ func TestExtensionLoadWithANameThatWasNeverTried(t *testing.T) {
 	earlier(pg)
 	pg.files[ourFile] = byHand
 	run := s.do(load)
-	want := ourComment + "shared_preload_libraries = 'auto_explain,pg_buffercache,pg_stat_statements'\n"
+	want := ourComment + "shared_preload_libraries = 'auto_explain,pg_buffercache,pg_stat_statements'\n" + noPasswords
 	if run.Failed != "" || pg.files[ourFile] != want || pg.running != "auto_explain,pg_buffercache,pg_stat_statements" || len(pg.restarts) != 1 {
 		t.Errorf("%+v, the file is %q, loaded %q, restarted %v", run, pg.files[ourFile], pg.running, pg.restarts)
 	}
@@ -293,7 +294,7 @@ func TestExtensionLoadRefuses(t *testing.T) {
 		"PostgreSQL is down":                {func(s *server, pg *fakePostgres) { pg.down = true }, servercare.FailedPostgres, ""},
 		"PostgreSQL refuses the question":   {func(s *server, pg *fakePostgres) { pg.refuse[preloadQuestion] = "42501" }, servercare.FailedPostgres, ""},
 		"other lines of the settings are wrong or wait for a restart": {func(s *server, pg *fakePostgres) { pg.broken = 2 },
-			servercare.FailedPreloadRefused, "cannot use 2 lines"},
+			servercare.FailedPreloadRefused, "cannot use as they are: 2."},
 		"a backup takes too long": {func(s *server, pg *fakePostgres) { s.backup, s.patience = 1<<30, 0 }, servercare.FailedBackupRunning, ""},
 		"a restore begins while a backup runs": {func(s *server, pg *fakePostgres) {
 			s.backup = 1 << 30

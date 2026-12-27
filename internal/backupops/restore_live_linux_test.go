@@ -27,6 +27,7 @@ import (
 	"github.com/SSujitX/redgres/internal/backupwork"
 	"github.com/SSujitX/redgres/internal/config"
 	"github.com/SSujitX/redgres/internal/hostsystem"
+	"github.com/SSujitX/redgres/internal/pgextensions"
 	"github.com/SSujitX/redgres/internal/secrets"
 	"github.com/jackc/pgx/v5"
 )
@@ -1200,6 +1201,32 @@ func TestLiveRestoreRefusesAndSurvivesTheUnusual(t *testing.T) {
 			t.Errorf("in the one that came back, bloom and its index are %q", got)
 		}
 		h.sql("postgres", `DROP DATABASE shop WITH (FORCE); ALTER DATABASE shop_elsewhere RENAME TO shop`)
+	})
+	t.Run("every extension that the console offers", func(t *testing.T) {
+		// All of them that this server has in one database, which comes back beside the
+		// present one and after it was deleted.
+		var on []string
+		for _, x := range pgextensions.All() {
+			if h.sql("shop", `SELECT count(*) FROM pg_available_extensions WHERE installed_version IS NULL AND name = '`+x.Name+`'`) == "1" {
+				h.sql("shop", `CREATE EXTENSION "`+x.Name+`" SCHEMA public`)
+				on = append(on, x.Name)
+			}
+		}
+		if t.Logf("%d: %s", len(on), strings.Join(on, " ")); len(on) < 15 {
+			t.Error("the modules of PostgreSQL are not all on this server")
+		}
+		all := `SELECT string_agg(e.extname || ' ' || e.extversion || ' ' || n.nspname, ', ' ORDER BY e.extname) FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace`
+		with, want := h.backup(true), h.sql("shop", all)
+		run := h.do(restoreOf(with, "shop", backupwork.Beside))
+		wantRun(t, run, "")
+		same(t, "beside the present one", h.sql(run.Name, all), want)
+		k := h.kept()
+		wantRun(t, h.do(request(backupwork.Forget, func(r *backupwork.Request) { r.Kept = k[len(k)-1].ID })), "")
+		h.sql("postgres", `ALTER DATABASE shop RENAME TO shop_elsewhere`)
+		wantRun(t, h.do(restoreOf(with, "shop", backupwork.Back)), "")
+		same(t, "the one that came back", h.sql("shop", all), want)
+		h.sql("postgres", `DROP DATABASE shop WITH (FORCE); ALTER DATABASE shop_elsewhere RENAME TO shop`)
+		h.sql("shop", `DROP EXTENSION "`+strings.Join(on, `", "`)+`"`)
 	})
 	t.Run("an extension that has rows in a dump", func(t *testing.T) {
 		h.extensions()

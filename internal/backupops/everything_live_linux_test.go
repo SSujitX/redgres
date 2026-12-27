@@ -29,6 +29,7 @@ import (
 	"github.com/SSujitX/redgres/internal/backupfile"
 	"github.com/SSujitX/redgres/internal/backupwork"
 	"github.com/SSujitX/redgres/internal/database"
+	"github.com/SSujitX/redgres/internal/postgresadmin"
 	"github.com/SSujitX/redgres/internal/secrets"
 	"github.com/SSujitX/redgres/migrations"
 )
@@ -943,7 +944,7 @@ func TestLiveNewServerSurvivesAHostileFile(t *testing.T) {
 		UNION ALL SELECT string_agg(roleid::regrole || ' has ' || member::regrole, ' ' ORDER BY 1::text) FROM pg_auth_members WHERE roleid < 16384 OR roleid IN ('redgres_admin'::regrole, 'postgres'::regrole)
 		UNION ALL SELECT string_agg(datname || pg_get_userbyid(datdba) || COALESCE(datacl::text, ''), ' ' ORDER BY datname) FROM pg_database WHERE datname ~ '^(template|postgres|database_console)'`
 	safe := n.sql("postgres", hard)
-	verifier, err := verifierOf("known-to-somebody")
+	verifier, err := postgresadmin.PasswordVerifier("known-to-somebody")
 	noError(t, err)
 	project := func(in *backupwork.Inventory, name string) *backupwork.Database {
 		return &in.Databases[slices.IndexFunc(in.Databases, func(d backupwork.Database) bool { return d.Name == name })]

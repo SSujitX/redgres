@@ -141,7 +141,7 @@ type MemoryCatalog struct {
 	OfferedErr error
 	// ExtensionsOn are the extensions of each database, and ExtensionsSlow the
 	// databases that do not answer for as long as anybody waits.
-	ExtensionsOn      map[string][]string
+	ExtensionsOn      map[string][]ExtensionOn
 	ExtensionsSlow    []string
 	ExtensionsInCalls []string
 }
@@ -203,7 +203,7 @@ func (m *MemoryCatalog) OfferedExtensions(_ context.Context, names []string) (ma
 	return out, nil
 }
 
-func (m *MemoryCatalog) ExtensionsIn(ctx context.Context, database string) ([]string, error) {
+func (m *MemoryCatalog) ExtensionsIn(ctx context.Context, database string) ([]ExtensionOn, error) {
 	m.ExtensionsInCalls = append(m.ExtensionsInCalls, database)
 	if slices.Contains(m.ExtensionsSlow, database) {
 		<-ctx.Done()

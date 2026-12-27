@@ -1,13 +1,31 @@
 import { Fragment, useId, useState, type ReactNode } from "react";
-import type { Extension, ExtensionDatabase, Extensions } from "../../api/extensions";
+import type { Extension, ExtensionDatabase, Extensions, ExtensionUse } from "../../api/extensions";
+import type { CareRun } from "../../api/server";
 import { IsolatedText } from "../../components/AuditText";
 import Icon from "../../components/icons";
 import NameText from "../../components/NameText";
-import type { SectionId } from "../../nav";
+import type { SectionId, UpdatesPart } from "../../nav";
 import { displayText } from "../../text/displayText";
+import { countOf } from "../../text/formatCount";
 import type { CareQuestion } from "../server/CareDialog";
-import { downWith } from "../server/careText";
-import { extensionsArticle, installIntro, installLine, rowState, unaskedSentence, type ListedExtension } from "./extensionText";
+import { downWith, isBusy } from "../server/careText";
+import ExtensionRun from "./ExtensionRun";
+import {
+  articlePlace,
+  extensionsArticle,
+  installIntro,
+  installLine,
+  offSentence,
+  rowResult,
+  rowState,
+  turnOnIntro,
+  unaskedSentence,
+  type articleHeadings,
+  type ListedExtension,
+} from "./extensionText";
+
+/** A link to a place of the documentation, behind a sentence. */
+type ToArticle = (words: string, at: keyof typeof articleHeadings) => ReactNode;
 
 /** What a row gets to ask for something. The button that was pressed gets the focus back. */
 export type Ask = (question: CareQuestion, opener: HTMLElement) => void;
@@ -19,8 +37,13 @@ type ExtensionRowProps = {
   answer: Extensions | null;
   /** Something runs on the server, or nobody knows whether something does. What would start more waits. */
   waits: boolean;
+  /** What was started in this row since the page was opened, under way or ended. */
+  run: CareRun | null;
+  /** Since when the server has not answered while it runs, or 0. */
+  silentSince: number;
   onAsk: Ask;
   onNavigate: (id: SectionId) => void;
+  onOpenUpdates: (part: UpdatesPart) => void;
   onSelectArticle: (id: string, place?: string) => void;
 };
 
@@ -38,17 +61,30 @@ export function Names({ values }: { values: readonly string[] }) {
 }
 
 /** One extension: its name, what it is for, how it stands on this server, and at most one thing to do. */
-export default function ExtensionRow({ entry, extension, answer, waits, onAsk, onNavigate, onSelectArticle }: ExtensionRowProps) {
+export default function ExtensionRow({
+  entry,
+  extension,
+  answer,
+  waits,
+  run,
+  silentSince,
+  onAsk,
+  onNavigate,
+  onOpenUpdates,
+  onSelectArticle,
+}: ExtensionRowProps) {
   const [open, setOpen] = useState(false);
+  /** The run after which the databases opened by themselves. */
+  const [openedFor, setOpenedFor] = useState("");
   const listId = useId();
   const name = entry.display ?? entry.name;
   const state = extension && answer ? rowState(extension, answer) : null;
   /** Without the helper, or with a PostgreSQL that is not ours, the page only shows. */
   const changes = answer?.available === true;
-  const toArticle = (words: string) => (
+  const toArticle: ToArticle = (words, at) => (
     <>
       {" "}
-      <button type="button" className="doc-link" onClick={() => onSelectArticle(extensionsArticle)}>
+      <button type="button" className="doc-link" onClick={() => onSelectArticle(extensionsArticle, articlePlace(at))}>
         {words}
       </button>
     </>
@@ -81,7 +117,7 @@ export default function ExtensionRow({ entry, extension, answer, waits, onAsk, o
       databases = changes;
       break;
     case "off":
-      line = state.unasked > 0 ? `Not on in a database that answered. ${unaskedSentence(state.unasked)}` : "Not on in a database.";
+      line = offSentence(state.unasked, state.first);
       databases = changes;
       break;
     case "install":
@@ -97,7 +133,7 @@ export default function ExtensionRow({ entry, extension, answer, waits, onAsk, o
       break;
     case "update":
       look = "care-needed";
-      line = "Its package needs the newest PostgreSQL first.";
+      line = "It needs the updates of this server first.";
       act = changes ? (
         <button type="button" className="text-button ext-act" onClick={() => onNavigate("updates")}>
           Open updates
@@ -105,7 +141,7 @@ export default function ExtensionRow({ entry, extension, answer, waits, onAsk, o
       ) : null;
       break;
     case "sources":
-      line = <>The package sources of this server do not offer it.{toArticle("What to do")}</>;
+      line = <>The package sources of this server do not offer it.{toArticle("What to do", "refused")}</>;
       break;
     case "absent":
       line = "Not installed.";
@@ -128,13 +164,18 @@ export default function ExtensionRow({ entry, extension, answer, waits, onAsk, o
       line = (
         <>
           <code>shared_preload_libraries</code> was set by hand on this server. Add <code>{displayText(state.library)}</code> there.
-          {toArticle("How to do that")}
+          {toArticle("How to do that", "refused")}
         </>
       );
       break;
     case "silent":
       line = "PostgreSQL did not answer.";
       break;
+  }
+  // It can be turned on now, and choosing the databases is what comes next.
+  if (run && databases && !isBusy(run) && !run.failed && openedFor !== run.id && (run.action === "extension-install" || run.action === "extension-load")) {
+    setOpenedFor(run.id);
+    setOpen(true);
   }
   if (databases) {
     act = (
@@ -153,7 +194,7 @@ export default function ExtensionRow({ entry, extension, answer, waits, onAsk, o
   }
 
   return (
-    <li className="ext-row">
+    <li className="ext-row" data-extension={entry.name}>
       <h3>
         {/* A long name breaks behind an underscore, never within a word. */}
         {entry.display ?? <NameText value={entry.name} />}
@@ -166,16 +207,31 @@ export default function ExtensionRow({ entry, extension, answer, waits, onAsk, o
       {act}
       <p className="ext-for">{entry.about}</p>
       <p className={`ext-state ${look}`.trim()}>{line}</p>
-      {databases && open && extension && answer ? (
-        <DatabaseList
-          id={listId}
-          entry={entry}
-          extension={extension}
-          answer={answer}
-          waits={waits}
-          onAsk={onAsk}
-          onNavigate={onNavigate}
-        />
+      {run || (databases && open) ? (
+        <div className="ext-below">
+          {run ? (
+            <ExtensionRun
+              run={run}
+              silentSince={silentSince}
+              result={rowResult(run, databases ? (answer?.databases.length ?? 0) : 0)}
+              onNavigate={onNavigate}
+              onSelectArticle={onSelectArticle}
+              onOpenUpdates={onOpenUpdates}
+            />
+          ) : null}
+          {databases && open && extension && answer ? (
+            <DatabaseList
+              id={listId}
+              entry={entry}
+              extension={extension}
+              answer={answer}
+              waits={waits}
+              toArticle={toArticle}
+              onAsk={onAsk}
+              onNavigate={onNavigate}
+            />
+          ) : null}
+        </div>
       ) : null}
     </li>
   );
@@ -187,12 +243,13 @@ type DatabaseListProps = {
   extension: Extension;
   answer: Extensions;
   waits: boolean;
+  toArticle: ToArticle;
   onAsk: Ask;
   onNavigate: (id: SectionId) => void;
 };
 
 /** The project databases with one extension on or off in each. */
-function DatabaseList({ id, entry, extension, answer, waits, onAsk, onNavigate }: DatabaseListProps) {
+function DatabaseList({ id, entry, extension, answer, waits, toArticle, onAsk, onNavigate }: DatabaseListProps) {
   const name = entry.display ?? entry.name;
   if (answer.databases.length === 0) {
     return (
@@ -212,13 +269,19 @@ function DatabaseList({ id, entry, extension, answer, waits, onAsk, onNavigate }
           name={name}
           sql={entry.name}
           database={database}
-          on={extension.databases.includes(database.name)}
-          version={extension.version}
+          use={extension.databases.find((one) => one.name === database.name)}
+          offered={extension.version}
           waits={waits}
+          toArticle={toArticle}
           onAsk={onAsk}
         />
       ))}
-      {answer.databasesCut ? <li className="ext-cut">There are more databases than this list holds.</li> : null}
+      {answer.databasesCut ? (
+        <li className="ext-cut">
+          These are the first {countOf(answer.databases.length, "database")} by name. In the others it is turned on by hand.
+          {toArticle("How to do that", "byHand")}
+        </li>
+      ) : null}
     </ul>
   );
 }
@@ -228,15 +291,18 @@ type DatabaseRowProps = {
   name: string;
   sql: string;
   database: ExtensionDatabase;
-  on: boolean;
-  version: string;
+  /** Undefined where it is off. */
+  use?: ExtensionUse;
+  /** The version that PostgreSQL would turn on now. */
+  offered: string;
   waits: boolean;
+  toArticle: ToArticle;
   onAsk: Ask;
 };
 
-function DatabaseRow({ name, sql, database, on, version, waits, onAsk }: DatabaseRowProps) {
+function DatabaseRow({ name, sql, database, use, offered, waits, toArticle, onAsk }: DatabaseRowProps) {
   const shown = displayText(database.name);
-  const question: CareQuestion = on
+  const question: CareQuestion = use
     ? {
         title: `Turn off ${name} in ${shown}?`,
         intro: `Takes its types and functions out of the database ${shown}. While a column, an index or a view still uses it, PostgreSQL refuses and nothing changes.`,
@@ -245,16 +311,24 @@ function DatabaseRow({ name, sql, database, on, version, waits, onAsk }: Databas
       }
     : {
         title: `Turn on ${name} in ${shown}?`,
-        intro: `Adds its types and functions to the database ${shown}. Nothing that is there changes.`,
+        intro: turnOnIntro(sql, shown),
         confirm: "Turn on",
         request: { action: "extension-on", extension: sql, database: database.name },
       };
   return (
-    <li>
+    <li data-database={database.name}>
       <IsolatedText value={database.name} identifier />
       {database.known ? (
         <>
-          <span className={on ? "ext-on" : "ext-off"}>{on ? `on${version ? `, version ${displayText(version)}` : ""}` : "off"}</span>
+          <span className="ext-off">
+            {use ? <span className="ext-on">on{use.version ? `, version ${displayText(use.version)}` : ""}</span> : "off"}
+            {/* Its package was updated since, and a database keeps the version it has. */}
+            {use?.version && offered && use.version !== offered ? (
+              <span className="ext-newer">
+                {displayText(offered)} is installed.{toArticle("How to bring it up to date", "update")}
+              </span>
+            ) : null}
+          </span>
           <button
             type="button"
             className="text-button"

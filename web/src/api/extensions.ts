@@ -18,6 +18,9 @@ export type ExtensionPackage = {
   plan: string;
 };
 
+/** A project database in which an extension is on, and the version that is on there. */
+export type ExtensionUse = { name: string; version: string };
+
 export type Extension = {
   /** What PostgreSQL calls it, as in CREATE EXTENSION. */
   name: string;
@@ -26,6 +29,7 @@ export type Extension = {
   bundled: boolean;
   /** Its files are on this server. */
   installed: boolean;
+  /** The version that PostgreSQL would turn on now. A database can still have an older one. */
   version: string;
   /** Null when it is installed, or when it cannot be installed from here. */
   package: ExtensionPackage | null;
@@ -34,8 +38,8 @@ export type Extension = {
   /** The library that PostgreSQL has to load at its start, or empty. */
   preload: string;
   loaded: boolean;
-  /** The project databases in which it is on. */
-  databases: string[];
+  /** The project databases in which it is on, sorted by name. */
+  databases: ExtensionUse[];
 };
 
 export type ExtensionDatabase = {
@@ -88,10 +92,22 @@ function parsePackage(raw: unknown): ExtensionPackage | null {
   return { name: text(from.name), version: text(from.version), count: count(from.count), bytes: count(from.bytes), plan: from.plan };
 }
 
+function parseUse(raw: unknown): ExtensionUse | null {
+  const from = record(raw);
+  return from && typeof from.name === "string" && from.name !== "" && typeof from.version === "string"
+    ? { name: from.name, version: from.version }
+    : null;
+}
+
 function parseExtension(raw: unknown): Extension | null {
   const from = record(raw);
   const group = oneOf(from?.group, extensionGroups);
+  const databases = list(from?.databases)?.map(parseUse);
   if (!from || typeof from.name !== "string" || from.name === "" || group === "" || typeof from.installed !== "boolean") {
+    return null;
+  }
+  // Where it is on is never told in part: a database that is left out would look as if it were off there.
+  if (!databases || databases.includes(null)) {
     return null;
   }
   return {
@@ -104,7 +120,7 @@ function parseExtension(raw: unknown): Extension | null {
     why: oneOf(from.why, ["sources", "update"]),
     preload: text(from.preload),
     loaded: from.loaded === true,
-    databases: names(from.databases),
+    databases: databases.flatMap((item) => item ?? []),
   };
 }
 

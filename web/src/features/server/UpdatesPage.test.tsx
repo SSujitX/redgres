@@ -510,6 +510,15 @@ it("still upgrades Redgres and restarts on a system whose packages it does not k
   expect(screen.getByRole("button", { name: "Restart PostgreSQL" })).toBeEnabled();
 });
 
+it("leads to its own Restart when other settings kept PostgreSQL from loading a library", async () => {
+  care.run = careRun({ action: "extension-load", extension: "pg_stat_statements", failed: "preload_refused" });
+  await open();
+  const last = screen.getByRole("region", { name: "Last action" });
+  expect(last).toHaveTextContent("PostgreSQL did not restart, and nothing was changed.");
+  fireEvent.click(within(last).getByRole("button", { name: "Go to Restart" }));
+  expect(screen.getByRole("heading", { name: "Restart" })).toHaveFocus();
+});
+
 it("says how to add the helper where it is missing, and offers nothing that cannot work", async () => {
   care = { available: false, state: null, run: null };
   await open();

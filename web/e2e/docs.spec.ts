@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { cutByTheBar, test, expect } from "./e2e-fixtures";
+import { cutWhereLinksLead, test, expect } from "./e2e-fixtures";
 
 const sizes = [
   { width: 360, height: 800 },
@@ -49,16 +49,7 @@ test.describe("documentation", () => {
         await openArticle(page, id);
         const targets = page.locator(".doc-article h2[id], .doc-command[id]");
         expect(await targets.count(), id).toBeGreaterThan(2);
-        for (const target of await targets.all()) {
-          const reached = await target.evaluate((node) => {
-            node.scrollIntoView({ block: "start" });
-            // One of the last cannot come up to the bar.
-            return window.scrollY < document.documentElement.scrollHeight - window.innerHeight - 1;
-          });
-          if (reached) {
-            expect(await cutByTheBar(target), `${id} at ${width}px`).toEqual([]);
-          }
-        }
+        expect(await cutWhereLinksLead(targets), `${id} at ${width}px`).toEqual([]);
       }
     }
   });

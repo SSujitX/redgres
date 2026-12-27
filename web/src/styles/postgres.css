@@ -899,9 +899,68 @@
   transform: rotate(180deg);
 }
 
-/* The project databases of one extension, below its row and a step further in. */
-:is(.ext-databases, .ext-none) {
+/* Below the head of a row: what was started in it, as wide as the row, and then its databases. */
+.ext-below {
   grid-area: 4 / 1 / auto / -1;
+  min-width: 0;
+}
+
+.ext-told {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: var(--space-3);
+}
+
+.ext-told > .care-run {
+  margin-bottom: 0;
+}
+
+/* In a long list the button that was pressed can stand far below. What is still to be read stays in view until
+   the row ends, and the edge in the colour of the page hides what goes by behind it. */
+.ext-told-stays {
+  position: sticky;
+  top: calc(var(--topbar-height) + var(--space-2));
+  z-index: 1;
+}
+
+.ext-told-stays::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: calc(var(--space-2) * -1);
+  background: var(--surface);
+}
+
+.ext-told-stays .care-output > pre {
+  max-height: min(320px, 30vh);
+}
+
+/* The keyboard never goes to a button that is hidden behind it: this is how high the panel can be. */
+.ext-told-stays + .ext-databases button {
+  --told: 5rem;
+  scroll-margin-top: calc(var(--topbar-height) + var(--told));
+}
+
+.ext-told-stays:has(> .care-run-failed) + .ext-databases button {
+  --told: 14rem;
+}
+
+.ext-told-stays:has(.care-output > pre) + .ext-databases button {
+  --told: calc(14rem + 30vh);
+}
+
+/* It worked, so nothing has to be read. The line of the database says the same. */
+.ext-result .care-run-title {
+  color: var(--ink-soft);
+  font-weight: 400;
+}
+
+.ext-result .care-run-title > .ui-icon {
+  color: var(--success-mark);
+}
+
+/* The project databases of one extension, a step further in. */
+:is(.ext-databases, .ext-none) {
   margin: var(--space-3) 0 0 var(--space-5);
 }
 
@@ -914,7 +973,9 @@
   display: grid;
   /* How it stands begins on one line in every row, near the name it belongs to. */
   grid-template-columns: minmax(0, 18rem) minmax(0, 1fr) minmax(5.75rem, auto);
-  align-items: center;
+  /* The name, the state and the words of the button stand on one line, also where a name takes two. */
+  align-content: center;
+  align-items: baseline;
   gap: 0 var(--space-4);
   min-height: calc(var(--control) + 13px);
   padding: 6px 0;
@@ -923,6 +984,11 @@
 
 .ext-databases > li > span:not(.identifier) {
   font-size: var(--text-sm);
+}
+
+/* The version that waits has a line of its own, because two versions side by side read as one. */
+.ext-newer {
+  display: block;
 }
 
 .ext-databases > .ext-cut {
@@ -1007,8 +1073,17 @@
     min-height: 2lh;
   }
 
+  /* With something open below it that room would be a hole. */
+  .ext-row:has(> .ext-below) > .ext-state {
+    min-height: 1lh;
+  }
+
   .ext-row {
     padding: var(--space-2) 0 10px;
+  }
+
+  .ext-told-stays:has(> .care-run-failed) + .ext-databases button {
+    --told: 24rem;
   }
 
   /* The name above how it stands, the button beside both. */
@@ -1026,5 +1101,14 @@
 
   .ext-databases > li > button {
     grid-area: 1 / 2 / span 2;
+    align-self: center;
+  }
+}
+
+/* In a low window a long reason would cover the list, so it goes by with the page. */
+@media (max-height: 599px) {
+  .ext-told-stays:has(> .care-run-failed) {
+    position: relative;
+    top: auto;
   }
 }

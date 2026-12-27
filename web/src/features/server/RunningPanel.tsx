@@ -18,11 +18,13 @@ type RunningPanelProps = {
   silentSince: number;
   /** In place of the usual words, when the silence is part of what was asked for. */
   silentStep?: string;
+  /** For what is over in a moment: one line. The step is then for screen readers, unless the server is silent. */
+  short?: boolean;
   children?: ReactNode;
 };
 
 /** What the server does right now. Most of it cannot be counted, so the time runs and no bar pretends to know. */
-export default function RunningPanel({ title, step, startedAt, share, silentSince, silentStep, children }: RunningPanelProps) {
+export default function RunningPanel({ title, step, startedAt, share, silentSince, silentStep, short = false, children }: RunningPanelProps) {
   const [now, setNow] = useState(Date.now);
   /** Known here from the start. After a reload it is what the server wrote down. */
   const [seenAt] = useState(Date.now);
@@ -37,7 +39,7 @@ export default function RunningPanel({ title, step, startedAt, share, silentSinc
         ? "The server has been silent for five minutes. If it stays away, look at it over SSH or in the panel of your hosting company."
         : (silentStep ?? "The server does not answer right now. This page keeps asking.");
   return (
-    <section className="care-run care-run-on" aria-label="What the server does now">
+    <section className={short ? "care-run care-run-on care-run-short" : "care-run care-run-on"} aria-label="What the server does now">
       <p className="care-run-title">
         <Icon name="spinner" size={18} className="spinner" />
         <span>{title}</span>
@@ -47,7 +49,7 @@ export default function RunningPanel({ title, step, startedAt, share, silentSinc
         </span>
       </p>
       {share ? <ProgressBar {...share} /> : null}
-      <p className="care-run-step" role="status">
+      <p className={short && silentSince === 0 ? "visually-hidden" : "care-run-step"} role="status">
         <span className="visually-hidden">{title}. </span>
         {words}
       </p>

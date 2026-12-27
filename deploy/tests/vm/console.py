@@ -394,6 +394,11 @@ def started():
     return shop("select pg_postmaster_start_time()")
 
 
+def where(name):
+    """The project databases that an extension is on in."""
+    return [d["name"] for d in extension(name)["databases"]]
+
+
 def turn(way, name, database):
     return act("extension-" + way, {"extension": name, "database": database, "owner_password": owner()}, 300)
 
@@ -405,6 +410,14 @@ def install(name):
     if e["installed"]:
         note(name + " is installed already")
         return True
+    if e["why"] == "update":
+        # An image that is some weeks old: something here has to be updated first, and the
+        # page sends the owner to the updates for that.
+        note(name + " needs the updates of this server first")
+        done = act("update", {"plan": care()["state"]["plan"], "scope": "all", "databases": True, "owner_password": owner()})
+        look, e = act("check"), extension(name)
+        ok("the updates that %s needs" % name, done["failed"] == "" and e["why"] == "", (done["failed"], e["why"]))
+        save({**saved(), "updated": True})
     package = e.get("package") or {}
     if not ok("the look says what %s brings" % name, look["failed"] == "" and package.get("plan"), (look["failed"], e.get("why"))):
         return False
@@ -436,16 +449,16 @@ def extensions():
 
     body = {"extension": "pg_trgm", "database": DB, "owner_password": owner()}
     status, data, _ = call("POST", "/server/care/extension-on", {**body, "owner_password": "not the password"})
-    ok("a wrong password turns nothing on", status == 403 and DB not in extension("pg_trgm")["databases"], why(status, data))
+    ok("a wrong password turns nothing on", status == 403 and DB not in where("pg_trgm"), why(status, data))
     status, data, _ = call("POST", "/server/care/extension-on", {**body, "database": "postgres"})
     ok("the database of the administrator is refused", status == 403, why(status, data))
     status, data, _ = call("POST", "/server/care/extension-on", {**body, "extension": "dblink"})
     ok("an extension that is not on the list is refused", status == 400, why(status, data))
     r = turn("on", "pg_trgm", DB)
     out = shop("select similarity('redgres', 'redgre') > 0.5")
-    ok("turn on pg_trgm, which comes with PostgreSQL", r["failed"] == "" and out == "t" and DB in extension("pg_trgm")["databases"], (r["failed"], out))
+    ok("turn on pg_trgm, which comes with PostgreSQL", r["failed"] == "" and out == "t" and DB in where("pg_trgm"), (r["failed"], out))
     r, off = turn("on", "citext", DB), turn("off", "citext", DB)
-    ok("turn one on and off again", r["failed"] == "" and off["failed"] == "" and DB not in extension("citext")["databases"], (r["failed"], off["failed"]))
+    ok("turn one on and off again", r["failed"] == "" and off["failed"] == "" and DB not in where("citext"), (r["failed"], off["failed"]))
 
     if install("vector"):
         r = turn("on", "vector", MAPS)
@@ -475,7 +488,7 @@ def extensions():
         r = turn("on", "postgis", MAPS)
         out = maps("alter table places add place geometry(Point, 4326); update places set place = ST_SetSRID(ST_MakePoint(id, id), 4326); "
                    "select round(ST_Distance(a.place::geography, b.place::geography) / 1000) from places a, places b where a.id = 1 and b.id = 2")
-        if ok("turn on PostGIS, and the project uses it", r["failed"] == "" and out.isdigit() and int(out) > 1000, (r["failed"], out)):
+        if ok("turn on PostGIS, and the project uses it", r["failed"] == "" and out == "157", (r["failed"], out)):
             save({**saved(), "maps": {**saved()["maps"], "postgis": True}})
 
     before = started()
@@ -512,11 +525,11 @@ def extended(restore=""):
     ok("pgvector finds the nearest row", maps(NEAR) == "2", maps(NEAR))
     if "place" in maps("select string_agg(attname, ' ') from pg_attribute where attrelid = 'places'::regclass and attnum > 0"):
         out = maps("select round(ST_Distance(a.place::geography, b.place::geography) / 1000) from places a, places b where a.id = 1 and b.id = 2")
-        ok("PostGIS measures the way between them", out.isdigit() and int(out) > 1000, out)
+        ok("PostGIS measures the way between them", out == "157", out)
     out = shop("select similarity('redgres', 'redgre') > 0.5")
     ok("pg_trgm compares words", out == "t", out)
-    on = {e["name"]: e["databases"] for e in listed()["extensions"]}
-    ok("the page shows where each is on", MAPS in on["vector"] and DB in on["pg_trgm"] and DB in on["pg_stat_statements"], {k: v for k, v in on.items() if v})
+    on = {e["name"]: {d["name"]: d["version"] for d in e["databases"]} for e in listed()["extensions"]}
+    ok("the page shows where each is on, and with which version", all(on[e].get(d) for e, d in (("vector", MAPS), ("pg_trgm", DB), ("pg_stat_statements", DB))), {k: v for k, v in on.items() if v})
 
 
 def packages():
@@ -580,6 +593,9 @@ def updates():
     status, data, _ = call("POST", "/server/care/update", {"plan": state["plan"], "scope": "all", "databases": False, "owner_password": "not the password"})
     ok("a wrong password updates nothing", status == 403, why(status, data))
     wanted = [p for p in state["packages"] if not p.get("restarts")]
+    if not wanted and saved().get("updated"):
+        note("an extension needed these updates before")
+        return
     if not ok("there is something to update", wanted, "nothing"):
         return
     r = act("update", {"plan": state["plan"], "scope": "all", "databases": False, "owner_password": owner()})

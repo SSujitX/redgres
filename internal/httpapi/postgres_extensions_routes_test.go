@@ -61,11 +61,12 @@ func newExtensionFixture(t *testing.T) (*careFixture, *postgresadmin.MemoryCatal
 			{Name: "database_console_vault", Owner: "redgres_admin", AllowConn: true},
 		},
 		Offered: map[string]string{"hypopg": "1.4.2", "ip4r": "2.4"},
-		ExtensionsOn: map[string][]string{
-			"shop":     {"timescaledb", "pg_trgm", "hypopg", "dblink"},
-			"blog":     {"pg_trgm"},
-			"postgres": {"vector"},
-			"of_root":  {"vector"},
+		// hypopg was updated on the server since it was turned on in shop.
+		ExtensionsOn: map[string][]postgresadmin.ExtensionOn{
+			"shop":     {{Name: "timescaledb", Version: "2.24.0"}, {Name: "pg_trgm", Version: "1.6"}, {Name: "hypopg", Version: "1.4.1"}, {Name: "dblink", Version: "1.2"}},
+			"blog":     {{Name: "pg_trgm", Version: "1.5"}},
+			"postgres": {{Name: "vector", Version: "0.8.1"}},
+			"of_root":  {{Name: "vector", Version: "0.8.1"}},
 		},
 	}
 	for _, extension := range pgextensions.All() {
@@ -105,6 +106,12 @@ func (f *careFixture) extensions() (body postgresExtensionsBody, raw string) {
 	return body, rec.Body.String()
 }
 
+// isOn says whether an extension is on in exactly these project databases, each as
+// name and version, in this order.
+func (e postgresExtension) isOn(databases ...string) bool {
+	return slices.EqualFunc(e.Databases, databases, func(on postgresExtensionOn, want string) bool { return on.Name+" "+on.Version == want })
+}
+
 func extensionOf(body postgresExtensionsBody, name string) postgresExtension {
 	for _, extension := range body.Extensions {
 		if extension.Name == name {
@@ -123,10 +130,10 @@ func TestPostgresExtensionsShowsTheLookAndWhatPostgreSQLSays(t *testing.T) {
 	for _, want := range []string{
 		`{"available":true,"reason":"","major":19,"looked_at":"2026-12-27T10:00:00Z","preload":"free","postgres":true,"extensions":[` +
 			`{"name":"vector","group":"search","bundled":false,"installed":false,"version":"","package":{"name":"postgresql-19-pgvector","version":"0.8.1-1.pgdg24.04+1","count":1,"bytes":337000,"plan":"` + vectorPlan + `"},"why":"","preload":"","loaded":false,"databases":[]},` +
-			`{"name":"pg_trgm","group":"search","bundled":true,"installed":true,"version":"1.6","package":null,"why":"","preload":"","loaded":false,"databases":["blog","shop"]},`,
+			`{"name":"pg_trgm","group":"search","bundled":true,"installed":true,"version":"1.6","package":null,"why":"","preload":"","loaded":false,"databases":[{"name":"blog","version":"1.5"},{"name":"shop","version":"1.6"}]},`,
 		`{"name":"postgis","group":"places","bundled":false,"installed":false,"version":"","package":null,"why":"sources","preload":"","loaded":false,"databases":[]}`,
 		`{"name":"h3","group":"places","bundled":false,"installed":false,"version":"","package":null,"why":"update","preload":"","loaded":false,"databases":[]}`,
-		`{"name":"hypopg","group":"speed","bundled":false,"installed":true,"version":"1.4.2","package":null,"why":"","preload":"","loaded":false,"databases":["shop"]}`,
+		`{"name":"hypopg","group":"speed","bundled":false,"installed":true,"version":"1.4.2","package":null,"why":"","preload":"","loaded":false,"databases":[{"name":"shop","version":"1.4.1"}]}`,
 		`{"name":"pg_stat_statements","group":"speed","bundled":true,"installed":true,"version":"1.6","package":null,"why":"","preload":"pg_stat_statements","loaded":false,"databases":[]}`,
 		// Every project database, and nothing of the databases of the server. What is not on the list was added by hand.
 		`"databases":[{"name":"blog","known":true,"others":[]},{"name":"shop","known":true,"others":["dblink","timescaledb"]}],"databases_cut":false,"request_id":"`,
@@ -147,7 +154,7 @@ func TestPostgresExtensionsShowsTheLookAndWhatPostgreSQLSays(t *testing.T) {
 	if got := extensionOf(body, "vector"); !got.Installed || got.Version != "0.8.1" || got.Package != nil || got.Why != "" {
 		t.Errorf("installed by hand: %+v", got)
 	}
-	if got := extensionOf(body, "hypopg"); got.Installed || got.Version != "" || got.Package != nil || !slices.Equal(got.Databases, []string{"shop"}) {
+	if got := extensionOf(body, "hypopg"); got.Installed || got.Version != "" || got.Package != nil || !got.isOn("shop 1.4.1") {
 		t.Errorf("removed by hand: %+v", got)
 	}
 
@@ -177,7 +184,7 @@ func TestPostgresExtensionsAnswersWithWhatIsKnown(t *testing.T) {
 	if body.Available || body.Reason != extensionsNotManaged || body.Major != 0 || body.LookedAt == nil || body.Preload != "" || !body.Postgres || len(body.Databases) != 2 {
 		t.Fatalf("not managed: %s", raw)
 	}
-	if got := extensionOf(body, "pg_trgm"); !got.Installed || got.Version != "1.6" || !slices.Equal(got.Databases, []string{"blog", "shop"}) {
+	if got := extensionOf(body, "pg_trgm"); !got.Installed || got.Version != "1.6" || !got.isOn("blog 1.5", "shop 1.6") {
 		t.Errorf("not managed: %+v", got)
 	}
 	if got := extensionOf(body, "vector"); got.Installed || got.Package != nil {
@@ -254,7 +261,7 @@ func TestPostgresExtensionsWithASlowDatabase(t *testing.T) {
 	if !strings.Contains(raw, `"databases":[{"name":"blog","known":false,"others":[]},{"name":"shop","known":true,"others":["dblink","timescaledb"]}]`) || !body.Postgres {
 		t.Fatalf("%s", raw)
 	}
-	if got := extensionOf(body, "pg_trgm"); !slices.Equal(got.Databases, []string{"shop"}) {
+	if got := extensionOf(body, "pg_trgm"); !got.isOn("shop 1.6") {
 		t.Errorf("%+v", got)
 	}
 }
@@ -275,20 +282,20 @@ func TestPostgresExtensionsLooksOncePerMoment(t *testing.T) {
 	f, catalog := newExtensionFixture(t)
 	f.srv.extensions.fresh = time.Hour
 	f.extensions()
-	catalog.ExtensionsOn["blog"] = []string{"pg_trgm", "hypopg"}
+	catalog.ExtensionsOn["blog"] = []postgresadmin.ExtensionOn{{Name: "pg_trgm", Version: "1.5"}, {Name: "hypopg", Version: "1.4.2"}}
 	if body, _ := f.extensions(); len(catalog.ExtensionsInCalls) != 2 || len(extensionOf(body, "hypopg").Databases) != 1 {
 		t.Fatalf("asked %q", catalog.ExtensionsInCalls)
 	}
 	// The job turned it on: its record changed, so the look from before is no answer.
 	request := servercare.Request{ID: vectorPlan, At: time.Now(), Action: servercare.ExtensionOn, Extension: "hypopg", Database: "blog"}
 	f.say(f.srv.care.run, servercare.Run{Request: request, StartedAt: time.Now(), BootID: thisBoot})
-	if body, _ := f.extensions(); len(catalog.ExtensionsInCalls) != 4 || !slices.Equal(extensionOf(body, "hypopg").Databases, []string{"blog", "shop"}) {
+	if body, _ := f.extensions(); len(catalog.ExtensionsInCalls) != 4 || !extensionOf(body, "hypopg").isOn("blog 1.4.2", "shop 1.4.1") {
 		t.Fatalf("after the job began: asked %q", catalog.ExtensionsInCalls)
 	}
 	catalog.ExtensionsOn["blog"] = nil
 	ended := time.Now()
 	f.say(f.srv.care.run, servercare.Run{Request: request, StartedAt: ended, EndedAt: &ended, BootID: thisBoot})
-	if body, _ := f.extensions(); len(catalog.ExtensionsInCalls) != 6 || !slices.Equal(extensionOf(body, "hypopg").Databases, []string{"shop"}) {
+	if body, _ := f.extensions(); len(catalog.ExtensionsInCalls) != 6 || !extensionOf(body, "hypopg").isOn("shop 1.4.1") {
 		t.Fatalf("after the job ended: asked %q", catalog.ExtensionsInCalls)
 	}
 	f.extensions()
@@ -308,8 +315,14 @@ func TestPostgresExtensionsLooksOncePerMoment(t *testing.T) {
 	// Whoever goes away in the middle leaves no half answer behind for the others.
 	f.srv.extensions.fresh, f.srv.extensions.ended = time.Hour, time.Time{}
 	catalog.ExtensionsSlow = []string{"blog"}
-	gone, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	gone, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	go func() {
+		for len(f.srv.extensions.slot) == 0 && gone.Err() == nil {
+			time.Sleep(time.Millisecond)
+		}
+		cancel() // the look has begun
+	}()
 	f.h.ServeHTTP(httptest.NewRecorder(), authed(http.MethodGet, extensionsPath, f.cookie, f.csrf, "").WithContext(gone))
 	catalog.ExtensionsSlow = nil
 	if body, raw := f.extensions(); !body.Postgres || len(body.Databases) != 2 || !body.Databases[0].Known || !body.Databases[1].Known {

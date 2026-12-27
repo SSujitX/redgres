@@ -35,7 +35,7 @@ Sources: [PostgreSQL versioning](https://www.postgresql.org/support/versioning/)
 
 The numbers of Redis are compared part by part: 8.12 is newer than 8.8 and 8.2, although it is smaller as text and as a decimal number (`internal/release`).
 
-PostgreSQL extension support is a second release-owned matrix keyed by PostgreSQL major, architecture and capability. The candidate registry and lifecycle are in [POSTGRESQL_PROVISIONING.md](POSTGRESQL_PROVISIONING.md). A server major may be supported while a particular optional capability is unavailable; installer input cannot turn missing/unverified extension packaging into support. PgBouncer remains a separately pinned service, not an extension row.
+PostgreSQL extension support is a second release-owned matrix keyed by PostgreSQL major, architecture and capability. The candidate registry and lifecycle are in [POSTGRESQL_PROVISIONING.md](POSTGRESQL_PROVISIONING.md). A server major may be supported while a particular optional capability is unavailable; installer input cannot turn missing/unverified extension packaging into support. What the console offers is a list of its own, [below](#extensions-of-the-console). PgBouncer remains a separately pinned service, not an extension row.
 
 PostgreSQL patch releases and Redis patch releases must be updated to an approved security/current patch within their selected major or series. Automation must pin the exact resolved package version and, for containers, the immutable image digest. Floating `postgres:latest`, `redis:latest`, unbounded package upgrades, prereleases, and unsupported repositories are forbidden.
 
@@ -66,6 +66,16 @@ What is different on one of them:
 - Docker writes its firewall rules with `iptables`. AlmaLinux 10 leaves that program out, and its kernel modules (`xt_addrtype`, `nft_compat` and others) are in `kernel-modules-extra`; the Docker package only recommends both. The installer brings `iptables-nft`, and that package for the kernel that runs and for the newest one. firewalld finds `iptables` only after it has read its settings again. The installer has it do that, but stops first when firewalld has rules that are not saved, because they would be lost. On a virtual machine with AlmaLinux 10, Docker started that way, and again after an update brought a newer kernel and the machine restarted into it.
 - On AlmaLinux SELinux stays on. A Docker engine that was there first and labels its containers for SELinux (`selinux-enabled` in `/etc/docker/daemon.json`, off by default) is refused before the first change.
 - SELinux in enforcing mode was tried on virtual machines with AlmaLinux 9 and 10 on GitHub ([step 9 of the rehearsal](TESTING.md#rehearsal-of-a-system)), not on a rented server: nothing was denied, and every file had the label of the policy, after the installation, a restart, an update and a rollback. The policy lets nobody mount over `/etc/shadow`, so the units of the helpers do not hide that file where SELinux is ([SECURITY.md](SECURITY.md#8-service-hardening)).
+
+### Extensions of the console
+
+The page **Extensions** offers 27 extensions, on all seven systems and for PostgreSQL 17, 18 and 19 ([ADR-028](decisions/ADR-028-extensions-of-postgresql-from-the-console.md)). 22 of them are part of PostgreSQL; on AlmaLinux they are in the `contrib` package, see above. pgvector, PostGIS, H3, ip4r and HypoPG are packages of the PostgreSQL project, with the names in [POSTGRESQL_PROVISIONING.md](POSTGRESQL_PROVISIONING.md#9-extensions-from-the-console).
+
+- **Versions are not pinned.** The page installs what the package sources have on that day and shows it before. On 26 December 2026 (AlmaLinux: 24 December) they had every package for every combination: pgvector 1.0.0, PostGIS 3.7.1, ip4r 2.4.3, HypoPG 1.4.6 and H3 4.2.3 (AlmaLinux: 4.5.0).
+- **Most need a new patch of PostgreSQL.** Those of that day want at least 19.0, 18.7 or 17.12: on AlmaLinux all five, on Ubuntu and Debian with PostgreSQL 17 or 18 only pgvector and HypoPG. With an older one the page asks for the updates of the server first.
+- **PostGIS** needs the repository CRB on AlmaLinux 9, which is off there ([how to turn it on](OPERATIONS.md#extensions-of-postgresql)). AlmaLinux 10 has it on. On Ubuntu it needs `universe`, which is on unless somebody turned it off.
+
+The rehearsal installs pgvector on every system and PostGIS on all but AlmaLinux 9, where the page has to say what is missing. What passed is in [TRACEABILITY.md](TRACEABILITY.md).
 
 ## 3. Selection and detection behavior
 

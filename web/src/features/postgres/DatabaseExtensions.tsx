@@ -22,7 +22,7 @@ function namesFor(db: string, answer: Extensions): string[] | "unasked" | "absen
   if (!database.known) {
     return "unasked";
   }
-  return [...answer.extensions.filter(({ databases }) => databases.includes(db)).map(({ name }) => name), ...database.others];
+  return [...answer.extensions.filter(({ databases }) => databases.some(({ name }) => name === db)).map(({ name }) => name), ...database.others];
 }
 
 /**

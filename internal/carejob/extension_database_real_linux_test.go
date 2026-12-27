@@ -1,12 +1,15 @@
 package carejob
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -255,6 +258,36 @@ END $$;
 `, "owner="+realOwner)
 }
 
+// session is one more connection to the database of the test, which stays open after
+// the text. The function it returns runs a last text there and ends it.
+func (r *realServer) session(script string) func(last string) {
+	r.t.Helper()
+	cmd := exec.Command("/usr/sbin/runuser", "-u", "postgres", "--", r.psql, "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-v", "owner="+realOwner,
+		"-d", "host="+socketDir+" port="+postgresPort+" user=postgres dbname="+realDatabase+
+			" options='-c default_transaction_read_only=off -c statement_timeout=0 -c search_path=pg_catalog'")
+	in, errIn := cmd.StdinPipe()
+	out, errOut := cmd.StdoutPipe()
+	if err := errors.Join(errIn, errOut); err != nil {
+		r.t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		r.t.Fatal(err)
+	}
+	said := bufio.NewReader(out)
+	if _, err := io.WriteString(in, script+"SELECT 'ready';\n"); err != nil {
+		r.t.Fatal(err)
+	}
+	if line, err := said.ReadString('\n'); err != nil || line != "ready\n" {
+		r.t.Fatalf("the session said %q: %v", line, err)
+	}
+	return func(last string) {
+		_, errLast := io.WriteString(in, last+"\n")
+		if err := errors.Join(errLast, in.Close(), cmd.Wait()); err != nil {
+			r.t.Errorf("the session ended with %v", err)
+		}
+	}
+}
+
 // marks is how often the function of the project was run.
 func (r *realServer) marks() string {
 	r.t.Helper()
@@ -400,12 +433,43 @@ CREATE OPERATOR public.=== (LEFTARG = integer, RIGHTARG = integer, FUNCTION = pg
 	r.sql(realDatabase, `SET ROLE :"owner";
 DROP OPERATOR public.=== (integer, integer);
 `, "owner="+realOwner)
+
+	// A function that a transaction made and has not committed: no look at the
+	// catalogue finds it, and it is there as soon as the transaction ends.
+	poll := r.job.poll
+	r.job.poll = 50 * time.Millisecond
+	defer func() { r.job.poll = poll }()
+	const open = `SET ROLE :"owner";
+BEGIN;
+CREATE FUNCTION public.lower(name) RETURNS text LANGUAGE sql AS $$ SELECT pg_catalog.lower($1::text) $$;
+`
+	end := r.session(open)
+	if err := r.on(entry); reasonOf(err) != servercare.FailedDatabaseBusy || r.where(canaryFixed) != "" {
+		t.Errorf("beside an open transaction with a function: %v, the extension is in %q", err, r.where(canaryFixed))
+	}
+	end("ROLLBACK;")
+	end = r.session(open)
+	time.AfterFunc(300*time.Millisecond, func() { end("COMMIT;") })
+	if err := r.on(entry); reasonOf(err) != servercare.FailedOwnFunctions || r.where(canaryFixed) != "" {
+		t.Errorf("the transaction ended while the job waited: %v, the extension is in %q", err, r.where(canaryFixed))
+	}
+	r.sql(realDatabase, `SET ROLE :"owner";
+DROP FUNCTION public.lower(name);
+`, "owner="+realOwner)
 	if err := r.on(entry); err != nil {
 		t.Fatalf("without functions of the project in public: %v", err)
 	}
 	if got := r.where(canaryFixed); got != "public postgres" {
 		t.Errorf("it is in the schema and belongs to: %q", got)
 	}
+	// A table of the project that is a part of an extension goes with it, also without
+	// CASCADE. So nothing is turned off then.
+	const part = `ALTER EXTENSION :"extension" %s TABLE public.redgres_real_marks;`
+	r.sql(realDatabase, fmt.Sprintf(part, "ADD"), "extension="+canaryFixed)
+	if err := r.off(entry); reasonOf(err) != servercare.FailedInUse || r.where(canaryFixed) == "" {
+		t.Errorf("with a table of the project in it: %v, the extension is in %q", err, r.where(canaryFixed))
+	}
+	r.sql(realDatabase, fmt.Sprintf(part, "DROP"), "extension="+canaryFixed)
 	if err := r.off(entry); err != nil || r.where(canaryFixed) != "" {
 		t.Errorf("the extension of the test was not turned off: %v", err)
 	}
@@ -521,9 +585,15 @@ func (r *realServer) atTheStart(t *testing.T) {
 	if left, _ := filepath.Glob(confDir(r.pg) + "/.*.redgres"); len(left) > 0 {
 		t.Errorf("files of the writer are left: %v", left)
 	}
-	// Now the extension works.
+	// Now the extension works, and it does not keep the password of a role.
 	if err := r.on(entry); err != nil || r.where(entry.Name) != "public postgres" {
 		t.Errorf("pg_stat_statements was not turned on after its library was loaded: %v", err)
+	}
+	r.sql(realDatabase, `ALTER ROLE :"owner" PASSWORD 'redgres-real-secret';
+SELECT count(*) AS redgres_real_counted FROM pg_class;
+`, "owner="+realOwner)
+	if got := r.sql(realDatabase, `SELECT count(*) FILTER (WHERE query LIKE '%redgres_real_counted%') || ' ' || count(*) FILTER (WHERE query ILIKE '%password%') FROM public.pg_stat_statements WHERE query NOT LIKE '%FILTER%';`); got != "1 0" {
+		t.Errorf("statements that it counted, and passwords in them: %s", got)
 	}
 	if err := r.off(entry); err != nil || r.where(entry.Name) != "" {
 		t.Errorf("pg_stat_statements was not turned off: %v", err)

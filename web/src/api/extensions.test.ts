@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { extensionsAnswer, packages, usedExtensions } from "../../e2e/extensions-data";
+import { extensionsAnswer, outdatedExtensions, packages, usedExtensions } from "../../e2e/extensions-data";
 import { fetchExtensions, parseExtensions } from "./extensions";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -31,7 +31,15 @@ describe("parseExtensions", () => {
       why: "",
       preload: "",
       loaded: false,
-      databases: ["shop"],
+      databases: [{ name: "shop", version: "0.8.1" }],
+    });
+    // A database keeps the version it got, so it can differ from the one that PostgreSQL would turn on now.
+    expect(parseExtensions(outdatedExtensions)?.extensions[0]).toMatchObject({
+      version: "0.8.1",
+      databases: [
+        { name: "blog", version: "0.8.0" },
+        { name: "shop", version: "0.8.1" },
+      ],
     });
     expect(answer?.extensions.find(({ name }) => name === "postgis")?.package).toEqual(packages.postgis);
     expect(answer?.extensions.find(({ name }) => name === "pg_stat_statements")).toMatchObject({ preload: "pg_stat_statements", loaded: false });
@@ -40,6 +48,8 @@ describe("parseExtensions", () => {
   it("takes the empty lists that Go writes as null", () => {
     const answer = parseExtensions({ available: false, reason: "not_managed", postgres: true, looked_at: null, extensions: null, databases: null });
     expect(answer).toMatchObject({ available: false, reason: "not_managed", lookedAt: null, preload: "", major: 0, extensions: [], databases: [] });
+    const without = parseExtensions({ ...usedExtensions, extensions: [{ ...usedExtensions.extensions[0], databases: null }] });
+    expect(without?.extensions[0].databases).toEqual([]);
   });
 
   it.each([
@@ -54,6 +64,10 @@ describe("parseExtensions", () => {
     ["an extension in a group that the page does not have", extensionsAnswer({ vector: { group: "other" as never } })],
     ["an extension of which nobody says whether it is installed", extensionsAnswer({ vector: { installed: undefined } })],
     ["an extension that is no record", { ...usedExtensions, extensions: [...usedExtensions.extensions, "vector"] }],
+    ["the name of a database in the place of the name and its version", { ...usedExtensions, extensions: [{ ...usedExtensions.extensions[0], databases: ["shop"] }] }],
+    ["a database of which nobody says the version", { ...usedExtensions, extensions: [{ ...usedExtensions.extensions[0], databases: [{ name: "shop" }] }] }],
+    ["an extension that is on in a database without a name", extensionsAnswer({ vector: { databases: [{ name: "", version: "0.8.1" }] } })],
+    ["databases of an extension that are no list", { ...usedExtensions, extensions: [{ ...usedExtensions.extensions[0], databases: "shop" }] }],
     ["a database without a name", extensionsAnswer({}, { databases: [{ name: "", known: true, others: [] }] })],
     ["a database of which nobody says whether it answered", { ...usedExtensions, databases: [{ name: "shop" }] }],
   ])("is no answer with %s", (_, raw) => {
@@ -64,7 +78,7 @@ describe("parseExtensions", () => {
     const answer = parseExtensions({
       ...extensionsAnswer(
         {
-          vector: { why: "later" as never, databases: ["shop", 7, ""] as never, version: 8 as never, preload: null as never, loaded: "yes" as never },
+          vector: { why: "later" as never, version: 8 as never, preload: null as never, loaded: "yes" as never },
           postgis: { package: { ...packages.postgis, plan: "" } },
           h3: { package: { ...packages.h3, count: -1, bytes: "many" as never } },
         },
@@ -79,7 +93,7 @@ describe("parseExtensions", () => {
     expect(answer).toMatchObject({ reason: "", preload: "", lookedAt: null, major: 0, databasesCut: false });
     expect(answer?.databases).toEqual([{ name: "shop", known: false, others: ["timescaledb"] }]);
     const [vector, postgis, h3] = ["vector", "postgis", "h3"].map((name) => answer?.extensions.find((item) => item.name === name));
-    expect(vector).toMatchObject({ why: "", databases: ["shop"], version: "", preload: "", loaded: false });
+    expect(vector).toMatchObject({ why: "", databases: [], version: "", preload: "", loaded: false });
     expect(postgis?.package).toBeNull();
     expect(h3?.package).toMatchObject({ count: 0, bytes: 0, plan: packages.h3.plan });
   });

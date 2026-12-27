@@ -12,8 +12,11 @@ export type ExtensionsRead = {
   answer: Extensions | null;
   /** Why the last question got no answer, or empty. An earlier answer stays on the page. */
   problem: string;
-  /** Asks again. Without `byOwner` it is the page that asks, and that keeps no session alive. */
-  read: (byOwner?: boolean) => void;
+  /**
+   * Asks again. Without `byOwner` it is the page that asks, and that keeps no session alive. `then` runs together
+   * with the answer, or when there is none.
+   */
+  read: (byOwner?: boolean, then?: () => void) => void;
   /** For the button beside the problem: the message goes, the page is as while loading, and the server is asked again. */
   retry: () => void;
 };
@@ -28,12 +31,18 @@ export function useExtensions(): ExtensionsRead {
   const [problem, setProblem] = useState("");
   const request = useRef<AbortController | null>(null);
   const known = useRef(false);
+  /** What waits for the next answer. A question that a newer one overtook leaves it to that one. */
+  const waiting = useRef<(() => void)[]>([]);
 
-  const read = useCallback((byOwner = false) => {
+  const read = useCallback((byOwner = false, then?: () => void) => {
     // The answer to an earlier question never lands on a newer one.
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
+    if (then) {
+      waiting.current.push(then);
+    }
+    const goOn = () => waiting.current.splice(0).forEach((next) => next());
     const missing = known.current ? notRead : notListed;
     const limit = window.setTimeout(() => controller.abort(), answerWithin);
     const late = () => request.current !== controller;
@@ -49,10 +58,12 @@ export function useExtensions(): ExtensionsRead {
         } else {
           setProblem(result.problem);
         }
+        goOn();
       })
       .catch(() => {
         if (!late()) {
           setProblem(loadMessage(null, missing));
+          goOn();
         }
       })
       .finally(() => window.clearTimeout(limit));

@@ -19,6 +19,8 @@ const (
 	// came since.
 	recordBefore  = "/var/lib/redgres-install/before"
 	recordBrought = "/var/lib/redgres-install/brought"
+	// recordAsked stands before the name of a package that an installation named.
+	recordAsked = "asked "
 )
 
 // offers says, for every extension of the fixed list, whether its files are here,
@@ -152,6 +154,13 @@ func (j *Job) extensionInstall(ctx context.Context, boot Boot, pg cluster, entry
 	// From here on the package manager must come to its end, also when the job is
 	// asked to stop.
 	critical := context.WithoutCancel(ctx)
+	// Ahead of it, as the installer does: after a run that was cut off nobody would
+	// write it any more.
+	noted, unknown := j.record(all, names)
+	if unknown != nil {
+		j.log.Warn("the packages of an extension are not in the record of the installer", "extension", entry.Name, "error", unknown)
+		fmt.Fprintln(j.out, "These packages are not in the list of what came with Redgres. An uninstall of Redgres will leave them here.")
+	}
 	end := j.half(setUp, len(all), len(all))
 	err = j.packages.Install(critical, all, names...)
 	end(err == nil)
@@ -160,10 +169,9 @@ func (j *Job) extensionInstall(ctx context.Context, boot Boot, pg cluster, entry
 	if err == nil && !j.sys.Exists(control) {
 		err = fail(servercare.FailedPackages, fmt.Errorf("the packages are installed, and %s is not there", control))
 	}
-	if j.run.Updated > 0 {
-		if noted := j.record(critical, all, names); noted != nil {
-			j.log.Warn("the packages of an extension are not in the record of the installer", "extension", entry.Name, "error", noted)
-			fmt.Fprintln(j.out, "These packages are not in the list of what came with Redgres. An uninstall of Redgres will leave them here.")
+	if j.run.Updated < len(all) {
+		if err := j.unrecord(critical, all, noted); err != nil {
+			j.log.Warn("the record of the installer names packages that were not installed", "extension", entry.Name, "error", err)
 		}
 	}
 	j.lookAgain(critical, boot)
@@ -207,51 +215,75 @@ func (j *Job) fetch(ctx context.Context, boot Boot, extension, agreed string, fe
 //
 // Without a complete list of what was here first there is no record to add to. The
 // uninstaller reads the list only as a file of root that nobody else can read, and
-// that is how it is written.
-func (j *Job) record(ctx context.Context, all []servercare.Package, names []string) error {
+// that is how it is written. It returns the lines that are new.
+func (j *Job) record(all []servercare.Package, names []string) (added []string, err error) {
 	before, err := j.sys.Read(recordBefore)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil // Redgres 1.3 and older, or the application alone
+		return nil, nil // Redgres 1.3 and older, or the application alone
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if last := strings.TrimSuffix(string(before), "\n"); last[strings.LastIndexByte(last, '\n')+1:] != "end" {
-		return nil // an installation that was cut off before it knew what was here
+		return nil, nil // an installation that was cut off before it knew what was here
 	}
-	body, err := j.sys.Read(recordBrought)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
+	lines, err := j.recorded()
+	if err != nil {
+		return nil, err
 	}
-	if len(body) > 0 && body[len(body)-1] != '\n' {
-		body = append(body, '\n')
-	}
-	lines := strings.Split(string(body), "\n")
-	known := len(lines)
 	add := func(line string) {
 		if !slices.Contains(lines, line) {
-			lines, body = append(lines, line), append(append(body, line...), '\n')
+			lines, added = append(lines, line), append(added, line)
 		}
 	}
 	for _, p := range all {
-		// An installation that failed can have set up a part of them.
-		if j.run.Updated < len(all) {
-			if here, err := j.packages.Done(ctx, []servercare.Package{p}); err != nil || here != 1 {
-				continue
-			}
-		}
-		// apt names a package of another architecture with it. The record has the names
-		// as dpkg prints them, and those are what the uninstaller compares.
-		name, _, _ := strings.Cut(p.Name, ":")
+		name := nameForDpkg(p)
 		if p.From == "" {
 			add(name)
 		}
 		if slices.Contains(names, p.Name) && slices.Contains(lines, name) {
-			add("asked " + name)
+			add(recordAsked + name)
 		}
 	}
-	if len(lines) == known {
+	if len(added) == 0 {
+		return nil, nil
+	}
+	return added, j.sys.Write(recordBrought, []byte(strings.Join(lines, "\n")+"\n"), 0o600)
+}
+
+// unrecord takes back what record wrote about packages that are not here: an
+// installation that failed can have set up a part of them.
+func (j *Job) unrecord(ctx context.Context, all []servercare.Package, noted []string) error {
+	var gone []string
+	for _, p := range all {
+		if here, err := j.packages.Done(ctx, []servercare.Package{p}); err != nil || here != 1 {
+			gone = append(gone, nameForDpkg(p), recordAsked+nameForDpkg(p))
+		}
+	}
+	gone = slices.DeleteFunc(gone, func(line string) bool { return !slices.Contains(noted, line) })
+	if len(gone) == 0 {
 		return nil
 	}
-	return j.sys.Write(recordBrought, body, 0o600)
+	lines, err := j.recorded()
+	if err != nil {
+		return err
+	}
+	lines = slices.DeleteFunc(lines, func(line string) bool { return slices.Contains(gone, line) })
+	return j.sys.Write(recordBrought, []byte(strings.Join(append(lines, ""), "\n")), 0o600)
+}
+
+// recorded is the record as it is, one entry for each line.
+func (j *Job) recorded() ([]string, error) {
+	body, err := j.sys.Read(recordBrought)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	return slices.DeleteFunc(strings.Split(string(body), "\n"), func(line string) bool { return line == "" }), nil
+}
+
+// nameForDpkg is the name as dpkg prints it, which is what the uninstaller compares.
+// apt names a package of another architecture with it.
+func nameForDpkg(p servercare.Package) string {
+	name, _, _ := strings.Cut(p.Name, ":")
+	return name
 }

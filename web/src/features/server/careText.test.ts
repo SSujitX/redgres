@@ -320,6 +320,14 @@ describe("the extensions of PostgreSQL", () => {
     expect(runResult(turnOn(), false)).toBe("pgvector is on in shop.");
     expect(runResult(turnOff(), false)).toBe("pgvector is off in shop.");
     expect(runResult(load(), true)).toBe("PostgreSQL was restarted and has loaded pg_stat_statements. It can be turned on in a database now.");
+    // On the page Extensions itself nobody has to be told where the rows are.
+    expect(runResult(install(), false, "extensions")).toBe("pgvector is installed. Choose Databases in its row to turn it on.");
+    expect(runFailure(turnOn({ failed: "not_installed" }), "extensions").text).toBe(
+      "The files of pgvector are not on this server, so nothing was changed. Install it first.",
+    );
+    expect(runFailure(run({ action: "extension-on", extension: "pg_stat_statements", failed: "not_loaded" }), "extensions").text).toBe(
+      "PostgreSQL has not loaded the library of pg_stat_statements, so it was not turned on. Choose Restart PostgreSQL in its row first.",
+    );
   });
 
   it("count an installation in packages, first what is downloaded and then what is installed", () => {
@@ -354,6 +362,7 @@ describe("the extensions of PostgreSQL", () => {
     "postgres_down",
     "preload_elsewhere",
     "preload_failed",
+    "preload_refused",
     "backup_running",
   ];
 
@@ -382,15 +391,15 @@ describe("the extensions of PostgreSQL", () => {
       next: null,
     });
     expect(runFailure(turnOff({ failed: "in_use" }))).toEqual({
-      text: "Something in the database shop still uses pgvector, so PostgreSQL refused and nothing was changed. The output names what uses it. Remove that first, then turn it off again.",
+      text: "Something in the database shop still uses pgvector, so nothing was changed. The output names what it is. See to that first, then turn it off again.",
       next: "output",
     });
     expect(runFailure(run({ action: "extension-on", extension: "postgis", database: "shop", failed: "own_functions" }))).toEqual({
-      text: "The database shop has functions of its own in the schema public, and PostgreSQL would run them with full rights while it adds PostGIS. So nothing was changed. The documentation says how to add it by hand.",
+      text: "The database shop has functions of its own in the schema public, and PostgreSQL could run them with full rights while it adds PostGIS. So nothing was changed. The documentation says how to add it by hand.",
       next: "by-hand",
     });
     expect(runFailure(turnOn({ failed: "database_busy" }))).toEqual({
-      text: "The database shop did not let go of a lock in time, so nothing was changed. A long query or a migration holds it. Try again when that is done.",
+      text: "Something else was still at work in the database shop, for example a long query or a migration, so nothing was changed. Try again when it is done.",
       next: null,
     });
     expect(runFailure(turnOn({ failed: "database_refused" }))).toEqual({
@@ -401,6 +410,11 @@ describe("the extensions of PostgreSQL", () => {
     expect(runFailure(load({ failed: "preload_elsewhere" }))).toEqual({
       text: "shared_preload_libraries was set by hand on this server, and Redgres leaves it alone. So nothing was changed, and PostgreSQL was not restarted. Add pg_stat_statements there yourself: the documentation says how.",
       next: "by-hand",
+    });
+    // The settings of others are in the way: nothing was tried, and PostgreSQL never stopped.
+    expect(runFailure(load({ failed: "preload_refused" }))).toEqual({
+      text: "PostgreSQL did not restart, and nothing was changed. The output says why: other lines of its settings are wrong or wait for a restart, or the settings file could not be written. Correct a wrong line first. Then restart PostgreSQL by itself on Updates and clean-up, and load pg_stat_statements again.",
+      next: "restart",
     });
     expect(runFailure(load({ failed: "preload_failed" }))).toEqual({
       text: "PostgreSQL did not start with pg_stat_statements, so the setting was taken back. PostgreSQL runs again as before, without it. The output says why.",

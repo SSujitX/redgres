@@ -48,13 +48,21 @@ type postgresExtension struct {
 	Bundled bool   `json:"bundled"`
 	// Installed is what PostgreSQL offers now. Only when it did not answer, it is
 	// what the last look found.
-	Installed bool                      `json:"installed"`
+	Installed bool `json:"installed"`
+	// Version is the one that PostgreSQL would turn on now.
 	Version   string                    `json:"version"`
 	Package   *postgresExtensionPackage `json:"package"`
 	Why       string                    `json:"why"`
 	Preload   string                    `json:"preload"`
 	Loaded    bool                      `json:"loaded"`
-	Databases []string                  `json:"databases"`
+	Databases []postgresExtensionOn     `json:"databases"`
+}
+
+// postgresExtensionOn is a project database that an extension is on in, and the
+// version it has there. That one stays when the package is updated.
+type postgresExtensionOn struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
 }
 
 // postgresExtensionPackage is what an installation would bring. extension-install
@@ -173,16 +181,16 @@ func (s *Server) handlePostgresExtensions(w http.ResponseWriter, r *http.Request
 	}
 
 	live := s.liveExtensions(r.Context())
-	on := map[string][]string{}
+	on := map[string][]postgresExtensionOn{}
 	if live != nil {
 		body.Postgres, body.DatabasesCut = true, live.Cut
 		for _, database := range live.Databases {
 			entry := postgresExtensionDatabase{Name: database.Name, Known: database.Known, Others: []string{}}
-			for _, name := range database.On {
-				if _, listed := pgextensions.Find(name); listed {
-					on[name] = append(on[name], database.Name)
+			for _, extension := range database.On {
+				if _, listed := pgextensions.Find(extension.Name); listed {
+					on[extension.Name] = append(on[extension.Name], postgresExtensionOn{Name: database.Name, Version: extension.Version})
 				} else {
-					entry.Others = append(entry.Others, name)
+					entry.Others = append(entry.Others, extension.Name)
 				}
 			}
 			body.Databases = append(body.Databases, entry)

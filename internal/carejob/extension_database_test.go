@@ -73,6 +73,8 @@ type fakePostgres struct {
 	offered  string // JSON, or null when the files of the extension are not here
 	on       bool
 	own      bool              // the project has functions of its own in the schema public
+	holds    bool              // a table of the project is a part of the extension
+	writers  int               // how often another transaction of the database still writes
 	refuse   map[string]string // the SQLSTATE that a script ends with; "lost" breaks the connection
 	print    map[string]string // what a script prints, when not what it should
 	hang     bool              // every script runs until it is stopped
@@ -162,13 +164,17 @@ func (f *fakePostgres) AsPostgres(ctx context.Context, input, program string, ar
 		if database == adminDatabase || database != call.variables()["database"] {
 			f.t.Errorf("asked the database %q about %q", database, call.variables()["database"])
 		}
-		return fmt.Sprintf(`{"database" : %s, "offered" : %s, "on" : %t, "loaded" : %q}`+"\n", f.database, f.offered, f.on, f.running), "", 0, nil
+		return fmt.Sprintf(`{"database" : %s, "offered" : %s, "on" : %t, "holds" : %t, "loaded" : %q}`+"\n", f.database, f.offered, f.on, f.holds, f.running), "", 0, nil
 	case preloadQuestion:
 		if database != adminDatabase {
 			f.t.Errorf("asked the database %q about the start of PostgreSQL", database)
 		}
 		return f.settings(call.variables()["file"]), "", 0, nil
 	case turnOnInPlace:
+		if f.writers > 0 {
+			f.writers--
+			return openWriters + "\n", "", 0, nil
+		}
 		if f.own {
 			return ownFunctions + "\n", "", 0, nil
 		}
@@ -283,7 +289,7 @@ func withPostgres(t *testing.T) (*server, *fakePostgres) {
 
 func TestExtensionScriptsHoldNoNames(t *testing.T) {
 	variable := regexp.MustCompile(`:["']?[A-Za-z_]+["']?`)
-	allowed := []string{`:"extension"`, `:'extension'`, `:"scratch"`, `:'database'`, `:'file'`, `:free`}
+	allowed := []string{`:"extension"`, `:'extension'`, `:"scratch"`, `:'database'`, `:'file'`, `:free`, `:quiet`}
 	for _, script := range scripts {
 		if strings.Contains(strings.ToUpper(script), "CASCADE") {
 			t.Errorf("a script removes more than it names:\n%s", script)
@@ -309,6 +315,36 @@ func TestExtensionScriptsHoldNoNames(t *testing.T) {
 	// write: psql takes anything but a yes for a no.
 	if !strings.Contains(turnOnInPlace, "\\if :free\nCREATE EXTENSION") || strings.Count(turnOnInPlace, "CREATE EXTENSION") != 1 {
 		t.Errorf("the extension is made without the answer:\n%s", turnOnInPlace)
+	}
+	// Each question is a statement of its own, in this order: what the one before let
+	// through has to be seen by the next.
+	at := 0
+	for _, part := range []string{"LOCK TABLE", "pg_stat_activity", "pg_prepared_xacts", "\\if :quiet\nSELECT", "pg_proc p", "pg_operator o", "\\if :free"} {
+		next := strings.Index(turnOnInPlace[at:], part)
+		if next < 0 {
+			t.Fatalf("%q does not come next:\n%s", part, turnOnInPlace)
+		}
+		at += next
+	}
+}
+
+// A function in a transaction that has not ended is seen by nobody, and it is there
+// as soon as that transaction ends.
+func TestExtensionOnWaitsForOtherTransactions(t *testing.T) {
+	for writers, failed := range map[int]string{1: "", inPlaceTries - 1: "", inPlaceTries: servercare.FailedDatabaseBusy, 1000: servercare.FailedDatabaseBusy} {
+		s, pg := withPostgres(t)
+		s.poll = time.Millisecond
+		pg.offered, pg.writers = offer(false, false), writers
+		run := s.do(servercare.Request{Action: servercare.ExtensionOn, Extension: "postgis", Database: shop})
+		if asked := len(pg.asked()) - 1; run.Failed != failed || pg.on != (failed == "") || asked != min(writers+1, inPlaceTries) {
+			t.Errorf("%d times: failed %q after %d tries, on %t", writers, run.Failed, asked, pg.on)
+		}
+	}
+	s, pg := withPostgres(t)
+	s.poll = time.Millisecond
+	pg.offered, pg.writers, pg.own = offer(false, false), 2, true
+	if run := s.do(servercare.Request{Action: servercare.ExtensionOn, Extension: "postgis", Database: shop}); run.Failed != servercare.FailedOwnFunctions || pg.on {
+		t.Errorf("the transaction left a function: failed %q, on %t", run.Failed, pg.on)
 	}
 }
 
@@ -457,14 +493,15 @@ func TestExtensionOff(t *testing.T) {
 		change bool
 		on     bool
 	}{
-		"on":                        {func(pg *fakePostgres) {}, "", true, false},
-		"off already":               {func(pg *fakePostgres) { pg.on = false }, "", false, false},
-		"its files are gone":        {func(pg *fakePostgres) { pg.offered = "null" }, "", true, false},
-		"something needs it":        {func(pg *fakePostgres) { pg.refuse[turnOff] = "2BP01" }, servercare.FailedInUse, true, true},
-		"a lock is in the way":      {func(pg *fakePostgres) { pg.refuse[turnOff] = "55P03" }, servercare.FailedDatabaseBusy, true, true},
-		"PostgreSQL refuses":        {func(pg *fakePostgres) { pg.refuse[turnOff] = "42501" }, servercare.FailedDatabase, true, true},
-		"the connection breaks":     {func(pg *fakePostgres) { pg.refuse[turnOff] = "lost" }, servercare.FailedPostgres, true, true},
-		"there is no such database": {func(pg *fakePostgres) { pg.database = "null" }, servercare.FailedInvalid, false, true},
+		"on":                                     {func(pg *fakePostgres) {}, "", true, false},
+		"off already":                            {func(pg *fakePostgres) { pg.on = false }, "", false, false},
+		"its files are gone":                     {func(pg *fakePostgres) { pg.offered = "null" }, "", true, false},
+		"a table of the project is a part of it": {func(pg *fakePostgres) { pg.holds = true }, servercare.FailedInUse, false, true},
+		"something needs it":                     {func(pg *fakePostgres) { pg.refuse[turnOff] = "2BP01" }, servercare.FailedInUse, true, true},
+		"a lock is in the way":                   {func(pg *fakePostgres) { pg.refuse[turnOff] = "55P03" }, servercare.FailedDatabaseBusy, true, true},
+		"PostgreSQL refuses":                     {func(pg *fakePostgres) { pg.refuse[turnOff] = "42501" }, servercare.FailedDatabase, true, true},
+		"the connection breaks":                  {func(pg *fakePostgres) { pg.refuse[turnOff] = "lost" }, servercare.FailedPostgres, true, true},
+		"there is no such database":              {func(pg *fakePostgres) { pg.database = "null" }, servercare.FailedInvalid, false, true},
 		"it belongs to an administrator": {func(pg *fakePostgres) { pg.database = `{"template":false,"open":true,"superuser":true}` },
 			servercare.FailedInvalid, false, true},
 		"it was deleted meanwhile": {func(pg *fakePostgres) { pg.closed = true }, servercare.FailedInvalid, false, true},

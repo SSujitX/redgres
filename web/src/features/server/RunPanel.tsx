@@ -5,7 +5,7 @@ import Icon from "../../components/icons";
 import type { SectionId } from "../../nav";
 import { formatMinute } from "../../text/auditText";
 import { headingPlace } from "../docs/places";
-import { extensionsArticle } from "../postgres/extensionText";
+import { articlePlace, extensionsArticle } from "../postgres/extensionText";
 import {
   isBusy,
   runFailure,
@@ -33,6 +33,8 @@ type RunPanelProps = {
   onNavigate: (id: SectionId) => void;
   onSelectArticle: (id: string, place?: string) => void;
   onCleanUp: (from: HTMLElement) => void;
+  /** Where a service is restarted by itself. */
+  onRestart?: () => void;
 };
 
 /** What the server does right now, or how the last action ended. */
@@ -45,9 +47,10 @@ export default function RunPanel({
   onNavigate,
   onSelectArticle,
   onCleanUp,
+  onRestart,
 }: RunPanelProps) {
   if (isBusy(run)) {
-    return <Running run={run} silentSince={silentSince} />;
+    return <RunningRun run={run} silentSince={silentSince} />;
   }
   const at = run.ended_at ? `${formatMinute(run.ended_at)} UTC` : "";
   const took = run.ended_at && run.started_at ? Date.parse(run.ended_at) - Date.parse(run.started_at) : NaN;
@@ -59,7 +62,7 @@ export default function RunPanel({
         {news ? null : <h2>Last action</h2>}
         <p className="care-run-title" role={news ? "status" : undefined}>
           {news ? <Icon name="ok" size={18} /> : null}
-          {runResult(run, rebootNeeded)}
+          {runResult(run, rebootNeeded, place)}
         </p>
         {news && runNote(run) ? <p className="care-run-step">{runNote(run)}</p> : null}
         <p className="care-run-step">{when}</p>
@@ -108,8 +111,20 @@ export default function RunPanel({
         {next === "by-hand" ? (
           <>
             {" "}
-            <button type="button" className="link-button" onClick={() => onSelectArticle(extensionsArticle)}>
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => onSelectArticle(extensionsArticle, articlePlace("refused"))}
+            >
               How to do it by hand
+            </button>
+          </>
+        ) : null}
+        {next === "restart" && onRestart ? (
+          <>
+            {" "}
+            <button type="button" className="link-button" onClick={onRestart}>
+              Go to Restart
             </button>
           </>
         ) : null}
@@ -122,9 +137,18 @@ export default function RunPanel({
   );
 }
 
-function Running({ run, silentSince }: { run: CareRun; silentSince: number }) {
+type RunningRunProps = {
+  run: CareRun;
+  silentSince: number;
+  /** One line: what it is and how long it takes. For what is over in a moment. */
+  short?: boolean;
+};
+
+/** An action of the server that is under way. */
+export function RunningRun({ run, silentSince, short = false }: RunningRunProps) {
   return (
     <RunningPanel
+      short={short}
       title={runTitle(run)}
       step={runStep(run)}
       startedAt={run.started_at}
@@ -132,7 +156,7 @@ function Running({ run, silentSince }: { run: CareRun; silentSince: number }) {
       silentSince={silentSince}
       silentStep={takesConsoleAway(run) ? "The console is away, as expected. This page waits and comes back by itself." : undefined}
     >
-      {run.waiting || silentSince > 0 ? null : <Output run={run} />}
+      {short || run.waiting || silentSince > 0 ? null : <Output run={run} />}
     </RunningPanel>
   );
 }

@@ -64,7 +64,7 @@ What the installer sets:
 | `/etc/systemd/journald@redgres.conf` | `root:root 0644` | Limit of 32 MB for the journal of `redgres.service`; every update writes it again |
 | `/var/lib/redgres/backups` | `redgres:redgres 0700` | Backup sets; files `0600` |
 | `/var/lib/redgres-terminal` | `root:root 0700` | The terminal helper's own hash of the owner password; exists once the terminal was turned on |
-| `/var/lib/redgres-care` | `root:root 0755` | What the job for updates found and did (`state.json`, `run.json`, readable by everybody) and what the programs said (`run.log`, `root:redgres 0640`). The console asks through `/var/lib/redgres/server-care.request` |
+| `/var/lib/redgres-care` | `root:root 0755` | What the job for updates and extensions found and did (`state.json`, `run.json`, readable by everybody) and what the programs said (`run.log`, `root:redgres 0640`). The console asks through `/var/lib/redgres/server-care.request` |
 | `/var/lib/redgres-backup` | `root:root 0755` | What the jobs for backups and restores do and did (`backup.json`, `restore.json`, `kept.json`, `moved.json`, readable by everybody). `private` in it (`0700`) has the lock of the two jobs and what a restore has to finish or take back. An update, a rollback and an older version leave this folder alone |
 | `/var/lib/redgres/backup.request`, `restore.request`, `backup.stop` | `redgres:redgres 0600` | What the console asks these two jobs for: a backup, a restore, or the end of one. The jobs check it again |
 | `/var/lib/redgres/backup-schedule.json` | `redgres:redgres 0600` | When automatic backups run and for how many days they are kept; there once the owner chose something. The root job takes only what the page can offer |
@@ -102,7 +102,7 @@ SELinux stays enforcing. Redgres sets no rule and no exception: its files have t
 | Doors to the expert tools | inside Redgres | `127.0.0.1:5050` (pgAdmin), `127.0.0.1:5540` (Redis Insight) |
 | Terminal and Logs helpers | systemd, started on demand as root | Unix sockets in `/run`, no network port |
 | Limit for the server logs (`redgres-logs-tidy`) | systemd timer and path unit, as root | none |
-| Updates, clean-up and restarts from the console (`redgres-care`) | systemd path unit, timer and start of the server, as root | none; asks the package servers and `api.github.com` |
+| Updates, clean-up, restarts and extensions of PostgreSQL from the console (`redgres-care`) | systemd path unit, timer and start of the server, as root | none; asks the package servers and `api.github.com` |
 | Access job (`redgres-access`) | systemd, root, started by a request of the console, every hour by a timer, and at every start of the server | none |
 | Backups (`redgres-backup`) | systemd timer that looks every half hour whether one is due (`redgres-backup-due`), and a path unit for the page Backup and restore, as root | none |
 | Restores (`redgres-restore`) | systemd path unit, and at every start of the server, as root | none |

@@ -69,6 +69,10 @@ export function ApiKeys() {
         <li>Change your password, or connect and disconnect the domain, because that could lock you out.</li>
         <li>Make, download, restore or delete a backup, because it holds every password of this server.</li>
         <li>Choose when backups are made, because they are your way back.</li>
+        <li>
+          Install an extension, turn one on or off, or restart PostgreSQL, because that is done with full rights on this
+          server. A key with <Ui>Read</Ui> for PostgreSQL can see the list.
+        </li>
         <li>Open pgAdmin or Redis Insight, because they know no limits of their own.</li>
       </ul>
       <H2>When a key ends</H2>

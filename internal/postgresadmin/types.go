@@ -33,9 +33,9 @@ type Catalog interface {
 	// OfferedExtensions returns, for each of the names whose files are on the
 	// server, the version that PostgreSQL would make.
 	OfferedExtensions(ctx context.Context, names []string) (map[string]string, error)
-	// ExtensionsIn returns the names of the extensions of one database, without
-	// plpgsql.
-	ExtensionsIn(ctx context.Context, database string) ([]string, error)
+	// ExtensionsIn returns the extensions of one database in the versions they have
+	// there, without plpgsql.
+	ExtensionsIn(ctx context.Context, database string) ([]ExtensionOn, error)
 	ListTables(ctx context.Context, database string) ([]TableItem, error)
 	// TableSizes fills in the sizes it can read and leaves the others empty.
 	TableSizes(ctx context.Context, database string, tables []TableItem) error

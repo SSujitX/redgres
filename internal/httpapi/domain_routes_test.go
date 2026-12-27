@@ -542,10 +542,11 @@ func TestDomainDisconnectPendingBlocksChangesAndRetriesAfterLateCleanup(t *testi
 		t.Fatalf("apply = %d %s", rec.Code, rec.Body.String())
 	}
 
-	srv.domainTimeouts.disconnect = 150 * time.Millisecond
+	// Long enough to get as far as the wait for the root helper, also on a busy PC.
+	srv.domainTimeouts.disconnect = 1500 * time.Millisecond
 	rec := serve(handler, authed(http.MethodDelete, "/api/v1/domain", cookie, csrf, ""))
 	srv.domainTimeouts = defaultDomainTimeouts
-	if rec.Code != http.StatusServiceUnavailable {
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "TLS credential cleanup did not complete") {
 		t.Fatalf("timed-out disconnect = %d %s", rec.Code, rec.Body.String())
 	}
 	get := serve(handler, authed(http.MethodGet, "/api/v1/domain", cookie, csrf, ""))

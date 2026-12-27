@@ -65,6 +65,9 @@
     <td width="50%" valign="top"><a href="docs/images/rows-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/rows-dark.webp"><img src="docs/images/rows-light.webp" alt="The table orders of a database with the first of its 63,418 rows: number, status, total, country and date, and a search above them" width="1440"></picture></a><br><strong>The rows of a table</strong><br>Search, sort and change them</td>
   </tr>
   <tr>
+    <td colspan="2"><a href="docs/images/extensions-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/extensions-dark.webp"><img src="docs/images/extensions-light.webp" alt="The page Extensions: a list by purpose, each extension with what it is for, whether it is installed and the databases it is on in, and a button for its databases or to install it" width="1440"></picture></a><br><strong>Extensions of PostgreSQL</strong><br>What each one is for, installed from the page, and on or off for each database</td>
+  </tr>
+  <tr>
     <td width="50%" valign="top"><a href="docs/images/keys-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/keys-dark.webp"><img src="docs/images/keys-light.webp" alt="The keys of Redis in five groups, and a list of them with type, content, memory and expiry" width="1440"></picture></a><br><strong>Redis keys</strong><br>In groups, with type, size and expiry</td>
     <td width="50%" valign="top"><a href="docs/images/stats-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/stats-dark.webp"><img src="docs/images/stats-light.webp" alt="Live stats: charts of the last hour for processor, memory, network and disk, and the services with what each of them uses" width="1440"></picture></a><br><strong>Live stats</strong><br>The server and each service, now and over the last hour</td>
   </tr>

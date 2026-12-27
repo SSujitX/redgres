@@ -25,10 +25,11 @@ func extensionCatalog() *MemoryCatalog {
 			{Name: "closed", Owner: "app_closed"},
 		},
 		Offered: map[string]string{"vector": "0.8.1", "pg_trgm": "1.6", "dblink": "1.2"},
-		ExtensionsOn: map[string][]string{
-			"storefront": {"vector", "timescaledb", "pg_trgm"},
-			"ops_extra":  {"vector"},
-			"postgres":   {"vector"},
+		// The package of vector was updated since it was turned on in storefront.
+		ExtensionsOn: map[string][]ExtensionOn{
+			"storefront": {{"vector", "0.8.0"}, {"timescaledb", "2.24.0"}, {"pg_trgm", "1.6"}},
+			"ops_extra":  {{"vector", "0.8.1"}},
+			"postgres":   {{"vector", "0.8.1"}},
 		},
 	}
 }
@@ -48,8 +49,8 @@ func TestExtensionsAsksOnlyTheProjectDatabases(t *testing.T) {
 		t.Fatalf("offered = %v", got.Offered)
 	}
 	want := []DatabaseExtensions{
-		{Name: "analytics", Known: true, On: []string{}},
-		{Name: "storefront", Known: true, On: []string{"pg_trgm", "timescaledb", "vector"}},
+		{Name: "analytics", Known: true, On: []ExtensionOn{}},
+		{Name: "storefront", Known: true, On: []ExtensionOn{{"pg_trgm", "1.6"}, {"timescaledb", "2.24.0"}, {"vector", "0.8.0"}}},
 	}
 	if got.Cut || !slices.EqualFunc(got.Databases, want, func(a, b DatabaseExtensions) bool {
 		return a.Name == b.Name && a.Known == b.Known && a.On != nil && slices.Equal(a.On, b.On)

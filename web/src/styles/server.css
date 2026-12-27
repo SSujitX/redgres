@@ -1134,6 +1134,13 @@
   overflow-wrap: anywhere;
 }
 
+/* One line, for what is over in a moment. It stands in the middle when the panel is higher than it. */
+.care-run-short {
+  display: grid;
+  align-content: center;
+  padding-block: 10px;
+}
+
 /* As tall as a line, so it stands beside the first one. */
 .care-run-title > .ui-icon {
   flex: none;
@@ -1261,6 +1268,10 @@
 
   .care-run {
     padding: 14px;
+  }
+
+  .care-run-short {
+    padding-block: 11px;
   }
 
   :is(.care-page, .backup-page, .overview) > .form-warning,

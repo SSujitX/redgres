@@ -79,7 +79,7 @@ The other settings are `REDGRES_BACKUP_*` in `/etc/redgres/redgres.env` ([CONFIG
 
 ### Everything on a new server
 
-`redgres restore` brings a backup that was downloaded from another server back on an empty one: the databases, the PostgreSQL users with their passwords, Redis, the saved passwords, the audit log and the account ([ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md), points 20 to 24). Install Redgres on the new server first. The domain, access from other computers, settings and API keys do not come along.
+`redgres restore` brings a backup that was downloaded from another server back on an empty one: the databases, the PostgreSQL users with their passwords, Redis, the saved passwords, the audit log and the account ([ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md), points 20 to 24). Install Redgres on the new server first. The domain, access from other computers, settings, API keys and the packages of extensions do not come along.
 
 ```bash
 sudo /opt/redgres/current/redgres restore redgres-db1-2026-12-25.age   # a file that you copied to the server
@@ -93,10 +93,10 @@ It asks for the password of the file, shows what is in it and what cannot come b
 
 - **The account of the old server** comes along when you type its password. Enter alone makes a new account instead, with a link at the end.
 - **The installation still waits for your account** in another window: it ends that by itself, and then the restore begins. It also waits for an update of the server or of Redgres, and says so.
-- **Extensions with full rights** are named before anything is changed, and you say yes or no to all of them or to each one. Enter alone takes only those that come with PostgreSQL. For any other, such as `pg_cron`, you have to choose "Use it"; without it, the databases that need it stay away and can be added later.
+- **Extensions.** Every one on the list of the page **Extensions** is made without a question ([ADR-028](decisions/ADR-028-extensions-of-postgresql-from-the-console.md), point 13). Any other that needs full rights is named before anything is changed, and you say yes or no to all of them or to each one. Enter alone takes only those that come with PostgreSQL. For the rest, such as `postgis_topology`, you have to choose "Use it"; without it, the databases that need it stay away and can be added later. `pg_cron` cannot come back this way: PostgreSQL makes it only in the database that `cron.database_name` names, and a restore first makes the database under another name. Restore such a database by hand ([BACKUP_RECOVERY.md](BACKUP_RECOVERY.md)).
 - **A window that is gone**, because the connection broke off at a question: the same command in a new window offers to go on there and ends the old one. During the restore nothing depends on a window.
 - **One restore at a time.** A command about another file or another database is refused while one runs, and names the commands that show and end the running one.
-- **A database that cannot come back** does not stop the others. The command names it with the reason. When an extension was missing, install its package, then run the command with `--only`. It needs no password again: the opened files stay for a day in `/var/lib/redgres-backup/private/everything/files`, where only root can read them. When everything in the file came back they are removed at once. After they are gone, name the file as well: `restore FILE --only shop`.
+- **A database that cannot come back** does not stop the others. The command names it with the reason. When an extension was missing, install its package, on the page **Extensions** or with the command that is shown, then run the command with `--only`. PostGIS on AlmaLinux 9 needs [one more step before](#extensions-of-postgresql). It needs no password again: the opened files stay for a day in `/var/lib/redgres-backup/private/everything/files`, where only root can read them. When everything in the file came back they are removed at once. After they are gone, name the file as well: `restore FILE --only shop`.
 - **What is only on the old server** is named before and after the restore: a database that it could not save, one that somebody made there without Redgres, and one that could not be described. The file does not have them. Bring them over by hand before you turn the old server off.
 - **The account or the audit log did not come along.** The restore goes on without them and says so at the end, with the reason. If this server has another account, sign in with that; `sudo /opt/redgres/current/redgres create-owner --generate --replace --sqlite-path /var/lib/redgres/redgres.db` makes a new password for it. If it has none, `sudo /opt/redgres/current/redgres setup-link` makes a link for one.
 - **In a script**, `--yes` takes everything as it is shown, also extensions with full rights, and refuses where somebody would have to decide. The passwords come through standard input, first that of the file, then that of the old account. Without the second one there is a new account. While standard input stays open and nothing comes, the command says what it waits for:
@@ -174,7 +174,7 @@ An update or rollback that was cut off, by a power failure or a killed process, 
 
 A rollback to a version without the page **Backup and restore** turns off its two path units and the restore job, and the next update turns them on again. The older version backs up every night by its own rule, also when automatic backups were off: it keeps the newest `REDGRES_BACKUP_KEEP` sets by number, also when several are of one day, and does not keep the last one of a deleted database for 30 days. Download what you need or raise the number before the next night. Version 1.4.0 has the page but not the choice: after a rollback to it there is a backup every night at 02:30, kept for `REDGRES_BACKUP_KEEP` days (7 when nobody changed it). If you chose more days in the console, its next backup deletes the older ones. The rollback says so: write the number that it names into `/etc/redgres/redgres.env` before that night. What you chose stays in its file and counts again after the next update. Databases that a restore kept stay in PostgreSQL, and `/var/lib/redgres-backup` stays as well, so the newer version knows them again. When the last restore was cut off, the rollback first has the job finish it. "The last restore was cut off and could not be finished" means that this did not work: the journal of `redgres-restore` has the reason, and after `systemctl start redgres-restore.service` the rollback can be tried again.
 
-PostgreSQL/PgBouncer/extension packages are not part of an ordinary Redgres application update. The one exception is on AlmaLinux: an update installs `postgresql17-contrib`, `postgresql18-contrib` or `postgresql19-contrib` when it is missing, in the version of the server that is there, because a backup whose databases use `pg_trgm` or another of these extensions could not come back without it. Apply those only through a separately approved plan from [POSTGRESQL_PROVISIONING.md](POSTGRESQL_PROVISIONING.md), with exact package and extension release notes, database backups, preload/config diff, capacity review, maintenance window and restore evidence.
+PostgreSQL/PgBouncer/extension packages are not part of an ordinary Redgres application update. The one exception is on AlmaLinux: an update installs `postgresql17-contrib`, `postgresql18-contrib` or `postgresql19-contrib` when it is missing, in the version of the server that is there, because a backup whose databases use `pg_trgm` or another of these extensions could not come back without it. Updates of these packages are on the page **Updates and clean-up**, and the extensions of a fixed list are installed on the page **Extensions** ([below](#extensions-of-postgresql)). Everything else goes only through a separately approved plan from [POSTGRESQL_PROVISIONING.md](POSTGRESQL_PROVISIONING.md), with exact package and extension release notes, database backups, preload/config diff, capacity review, maintenance window and restore evidence.
 
 ## Updates and restarts of the server
 
@@ -215,7 +215,37 @@ When an action failed:
 
 On a system without `apt` or `dnf` the page can look, restart and upgrade Redgres, but it neither installs updates nor cleans up.
 
+## Extensions of PostgreSQL
+
+The page **Extensions** of the console installs an extension of a fixed list, turns it on and off in one project database, and lets PostgreSQL load `pg_stat_statements` at its start, which takes one restart ([ADR-028](decisions/ADR-028-extensions-of-postgresql-from-the-console.md)). What is on the list and where the page stops is in [POSTGRESQL_PROVISIONING.md](POSTGRESQL_PROVISIONING.md#9-extensions-from-the-console). `redgres-care` does the work, so the commands [above](#updates-and-restarts-of-the-server) show what it did. `run.log` holds what PostgreSQL said, for example what still uses an extension that should be turned off.
+
+This stays work by hand, as root:
+
+- **The newer version of an extension.** An update of its package changes no database: each one stays at the version that it has. In every database that has it on, as `postgres`: `ALTER EXTENSION vector UPDATE`, and for PostGIS `SELECT postgis_extensions_upgrade()`. The script of the update runs with full rights and also looks for functions in the schema `public`, so look first at what the project has there (`\df public.*` and `\do public.*` in `psql`), and do it while the application is stopped: a transaction that is still open can hold a function that nobody sees yet.
+- **Taking `pg_stat_statements` out of the start.** Turn it off in every database, delete `redgres-preload.conf` (below) and restart PostgreSQL. Then choose **Look again** on the page. Do this before you remove `postgresqlNN-contrib` on AlmaLinux: the library is in it, and without it PostgreSQL does not start.
+- **Removing a package.** Turn the extension off in every database first: one that still has it cannot be restored without the package, and its backups fail their restore test. Then, for example, `apt-get remove postgresql-19-pgvector`, on AlmaLinux `dnf remove pgvector_19`.
+- **PostGIS on AlmaLinux 9** needs a library from the repository CRB, which is off there. Redgres turns no repository on. These commands do, for later updates too; then choose **Look again** on the page:
+
+  ```bash
+  dnf install dnf-plugins-core
+  dnf config-manager --set-enabled crb
+  ```
+
+What PostgreSQL loads at its start:
+
+```bash
+runuser -u postgres -- psql -Xc 'SHOW shared_preload_libraries'     # what runs now
+cat /etc/postgresql/*/main/conf.d/redgres-preload.conf              # the one file that Redgres writes, on AlmaLinux too
+runuser -u postgres -- psql -Xc "SELECT sourcefile, sourceline, name, setting, error FROM pg_file_settings WHERE name = 'shared_preload_libraries' OR error IS NOT NULL ORDER BY seqno"
+```
+
+The last command shows every line that sets it for the next start, the last one counts, and every line that PostgreSQL cannot use as it is. While there is such a line, the page restarts nothing, because PostgreSQL might not start again. Some of them only wait for a restart: restart PostgreSQL by itself on the page **Updates and clean-up**, then try again. Repair the others first. When PostgreSQL does not start with the library, the job puts the setting back to what ran before and starts it again; `journalctl -u 'postgresql*' -n 50` has the reason.
+
+A rollback to a version without this page leaves the packages, the extensions and that file as they are.
+
 ## PostgreSQL capability change
+
+This is for a plan of the installer ([POSTGRESQL_PROVISIONING.md](POSTGRESQL_PROVISIONING.md#4-declarative-extension-plan) says how much of that exists), not for the page **Extensions**.
 
 1. Run the read-only `postgres-plan` command and confirm cluster/system identity did not change.
 2. Review exact package source/version, named databases, extension owner/schema/version, preload merge, restart requirement, capacity and backup evidence.
@@ -239,7 +269,7 @@ sudo -u postgres psql -Atc "SELECT datname FROM pg_database WHERE pg_encoding_to
 To move the database `shop` of the user `app_shop`:
 
 1. Stop the programs that write to it.
-2. Create a project database in the console, here `shop_utf8` with the user `app_shop_utf8`, and keep its password at hand. Extensions that only a superuser may create: create them there now, as `postgres`.
+2. Create a project database in the console, here `shop_utf8` with the user `app_shop_utf8`, and keep its password at hand. Extensions that only a superuser may create: turn them on there now, on the page **Extensions**, or as `postgres` when it does not list them.
 3. On the server, dump the old database and restore it into the new one. `pg_dump` asks for the password of `app_shop`, which the console shows; the other two ask for the new one:
 
    ```bash

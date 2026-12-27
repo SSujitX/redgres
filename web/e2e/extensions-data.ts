@@ -9,6 +9,9 @@ type Group = "search" | "places" | "types" | "speed" | "tools";
 
 export type ExtensionPackage = { name: string; version: string; count: number; bytes: number; plan: string };
 
+/** A project database in which an extension is on, and the version that is on there. */
+export type ExtensionUse = { name: string; version: string };
+
 export type ExtensionRow = {
   name: string;
   group: Group;
@@ -19,7 +22,7 @@ export type ExtensionRow = {
   why: "" | "sources" | "update";
   preload: string;
   loaded: boolean;
-  databases: string[];
+  databases: ExtensionUse[];
 };
 
 export type ExtensionsBody = {
@@ -75,13 +78,15 @@ export const packages: Record<string, ExtensionPackage> = {
   hypopg: { name: "postgresql-18-hypopg", version: "1.4.2-1.pgdg24.04+1", count: 1, bytes: 61 * KIB, plan: "e5".repeat(16) },
 };
 
-type Rows = Record<string, Partial<ExtensionRow>>;
+/** A database by its name alone has the version that PostgreSQL offers. */
+type Row = Partial<Omit<ExtensionRow, "databases">> & { databases?: readonly (string | ExtensionUse)[] };
+type Rows = Record<string, Row>;
 type Top = Partial<Omit<ExtensionsBody, "extensions" | "databases">> & { databases?: (string | ExtensionsBody["databases"][number])[] };
 
 /** Its package was installed. */
-export const installed = (databases: string[] = []): Partial<ExtensionRow> => ({ installed: true, package: null, databases });
+export const installed = (databases: readonly (string | ExtensionUse)[] = []): Row => ({ installed: true, package: null, databases });
 /** It is on in these project databases. */
-export const onIn = (...databases: string[]): Partial<ExtensionRow> => ({ databases });
+export const onIn = (...databases: (string | ExtensionUse)[]): Row => ({ databases });
 
 /**
  * A server that the installer set up, with PostgreSQL 18: what comes with PostgreSQL is there, what needs a package
@@ -102,21 +107,25 @@ export function extensionsAnswer(rows: Rows = {}, top: Top = {}): ExtensionsBody
     ...rest,
     extensions: list.map(([name, group, version]) => {
       const item = packages[name] as ExtensionPackage | undefined;
-      const row: ExtensionRow = {
+      const { databases: uses = [], ...changed } = rows[name] ?? {};
+      const row: Omit<ExtensionRow, "databases"> = {
         name,
         group,
         bundled: !item,
         installed: !item,
         version: item ? "" : version,
-        // Only the helper of an installed server asks the package sources.
-        package: item && managed ? item : null,
+        // Only the helper of an installed server asks the package sources, and only a look says what they have.
+        package: item && managed && rest.looked_at !== null ? item : null,
         why: "",
         preload: name === "pg_stat_statements" ? "pg_stat_statements" : "",
         loaded: false,
-        databases: [],
-        ...rows[name],
+        ...changed,
       };
-      return row.installed && row.version === "" ? { ...row, version } : row;
+      return {
+        ...row,
+        version: row.installed && row.version === "" ? version : row.version,
+        databases: uses.map((use) => (typeof use === "string" ? { name: use, version: row.version || version } : use)),
+      };
     }),
     databases: databases.map((database) => (typeof database === "string" ? { name: database, known: true, others: [] } : database)),
   };
@@ -129,6 +138,12 @@ export const usedExtensions = extensionsAnswer({
   unaccent: onIn("blog"),
   citext: onIn("shop"),
   pgcrypto: onIn("blog", "shop"),
+});
+
+/** The package of pgvector was updated since: the shop has the new version, and the blog still the one from before. */
+export const outdatedExtensions = extensionsAnswer({
+  vector: installed([{ name: "blog", version: "0.8.0" }, "shop"]),
+  pg_trgm: onIn("blog", "shop"),
 });
 
 /** PostgreSQL has loaded the library, so pg_stat_statements can be turned on like any other. */

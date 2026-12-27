@@ -283,7 +283,7 @@ func TestDomainTLSIssueTimeoutUnblocksTheDomain(t *testing.T) {
 // The helper can finish after the app gave up waiting.
 func TestDomainGetShowsAResultThatArrivesAfterTheTimeout(t *testing.T) {
 	srv, handler, cookie, csrf, _ := newTLSServer(t)
-	srv.domainTimeouts.tlsIssue = 400 * time.Millisecond
+	srv.domainTimeouts.tlsIssue = 2 * time.Second // the helper below has to take the request before that
 	startTLSIssue(t, handler, cookie, csrf)
 	active := filepath.Join(filepath.Dir(srv.cfg.TLSIssueResultFile), "active.request")
 	if err := os.Rename(srv.cfg.TLSIssueRequestFile, active); err != nil {

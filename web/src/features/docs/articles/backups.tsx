@@ -331,6 +331,10 @@ export function Restore() {
         A restore gives nothing from a backup special rights, because code in it could misuse them. The page names what it
         therefore left out, and why. Look whether your application needs it.
       </p>
+      <p>
+        The extensions that the page <Ui>Extensions</Ui> lists come back by themselves. When one is not installed here, the
+        restore names it and changes nothing. Install it on that page, then restore again.
+      </p>
       <Terms>
         <Term name="It needs an administrator of PostgreSQL">
           Event triggers, subscriptions, functions in C, some settings, and rows that somebody added to a table of an
@@ -579,7 +583,8 @@ export function MoveServer() {
           too.
         </Term>
         <Term name="A database needs an extension">
-          The screen shows the command that installs it. If it shows none, look for the package yourself:{" "}
+          The screen shows the command that installs it. When the console runs already, its page <Ui>Extensions</Ui> can
+          install it too. Then restore again. If neither knows it, look for the package yourself:{" "}
           <DocLink to="restore-by-hand" at="Restore one database">
             Find the package of an extension
           </DocLink>
@@ -699,8 +704,8 @@ export function RestoreByHand() {
       </Lead>
       <p>
         As long as the console runs, use the page Backup and restore. It is safer, because it gives a backup no rights:{" "}
-        <DocLink to="restore" />. If the page says that a backup holds something that a project cannot have, or that only an
-        administrator can add an extension, these commands bring the database back.
+        <DocLink to="restore" />. If the page says that a backup holds something that a project cannot have, or needs an
+        extension that the page Extensions does not list, these commands bring the database back.
       </p>
       <H2>Before you begin</H2>
       <ul>
@@ -734,8 +739,9 @@ export function RestoreByHand() {
       <Cmd id="restore-name" />
       <Cmd id="restore-extensions" />
       <p>
-        If one is missing, find its package and install it. If there is none for your PostgreSQL, the database needs a server
-        with the version that the backup comes from.
+        If one is missing and the console runs, look on its page <Ui>Extensions</Ui> first. Otherwise find the package and
+        install it. If there is none for your PostgreSQL, the database needs a server with the version that the backup
+        comes from.
       </p>
       <Cmd id="extension-package" />
       <p>Now restore:</p>

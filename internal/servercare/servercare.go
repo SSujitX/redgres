@@ -289,7 +289,8 @@ const (
 	// WhySources: the package sources of this server do not offer it, or not
 	// everything it needs. The job turns no source on.
 	WhySources = "sources"
-	// WhyUpdate: its package needs a newer PostgreSQL than the one installed. The
+	// WhyUpdate: installing it would also change packages that are here or restart a
+	// service, mostly because it needs a newer PostgreSQL than the one installed. The
 	// updates bring that, with the restart that belongs to it.
 	WhyUpdate = "update"
 

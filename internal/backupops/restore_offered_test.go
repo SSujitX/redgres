@@ -34,9 +34,10 @@ func TestARestoreMayMakeWhatTheConsoleOffers(t *testing.T) {
 		{Name: "citext", Schema: "public", Version: "1.6", Trusted: true},
 		{Name: "postgis", Schema: "geo", Version: "3.7.1", Trusted: true},
 	}}
-	vector := backupwork.Extension{Name: "vector", Schema: "public", Version: "0.8.0"}
-	citext := backupwork.Extension{Name: "citext", Schema: "public", Version: "1.6"}
-	postgis := backupwork.Extension{Name: "postgis", Schema: "geo", Version: "3.7.1"}
+	// The file does not choose the version either.
+	vector := backupwork.Extension{Name: "vector", Schema: "public"}
+	citext := backupwork.Extension{Name: "citext", Schema: "public"}
+	postgis := backupwork.Extension{Name: "postgis", Schema: "geo"}
 	pageinspect := backupwork.Extension{Name: "pageinspect", Schema: "ext", Version: "1.12", Grants: rights}
 	here := backupwork.Extension{Name: "vector", Schema: "search", Version: "0.7.4", Grants: rights}
 	for name, tc := range map[string]struct {
@@ -44,7 +45,7 @@ func TestARestoreMayMakeWhatTheConsoleOffers(t *testing.T) {
 		known    *backupwork.Database
 		want     []backupwork.Extension
 	}{
-		// What a file says about trusted and about rights counts for nothing.
+		// What a file says about trusted, versions and rights counts for nothing.
 		"a database that was deleted":          {nil, known, []backupwork.Extension{vector, citext, postgis}},
 		"one that root said yes to":            {[]backupwork.Extension{pageinspect}, known, []backupwork.Extension{pageinspect, vector, citext, postgis}},
 		"a present database that has it":       {[]backupwork.Extension{here}, known, []backupwork.Extension{here, citext, postgis}},

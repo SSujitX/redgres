@@ -247,9 +247,10 @@ move() {
   clone && install_it "$1" empty || return 1
   mv old.pass owner.pass
   # The database that uses pgvector cannot come yet: the new server has no package for it, and
-  # a restore installs none. The command brings everything else, names the package, and ends with 1.
+  # a restore installs none. The command says so before it begins, brings everything else and
+  # names the package. It ends with 0, because all that it announced is back.
   bash -c "cat file.pass owner.pass | /opt/redgres/current/redgres restore --yes '$2'" >last.log 2>&1 </dev/null
-  is 'everything from the file, except the database that needs a package' 1 "$?"
+  is 'everything from the file, except the database that needs a package' 0 "$?"
   ./console.py hide <last.log
   is 'the command names the package to install' yes "$(grep -qE 'install .*(pgvector|postgis)' last.log && echo yes)"
   is 'no password in the log of the restore' 0 "$(journalctl --no-pager -o cat -u redgres-restore.service | cat - last.log | grep -cF -f file.pass -f owner.pass)"

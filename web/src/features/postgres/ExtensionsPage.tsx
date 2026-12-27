@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Extension, Extensions } from "../../api/extensions";
 import { extensionGroups } from "../../api/extensions";
-import { errorMessage, startCare } from "../../api/server";
+import { errorMessage, startCare, type CareRun } from "../../api/server";
 import { IsolatedText } from "../../components/AuditText";
 import Icon from "../../components/icons";
 import LoadProblem from "../../components/LoadProblem";
@@ -14,15 +14,16 @@ import RunPanel, { Output } from "../server/RunPanel";
 import { useCare } from "../server/useCare";
 import { sinceThen } from "../server/words";
 import ExtensionRow, { Names, type Ask } from "./ExtensionRow";
-import { countSentence, extensionsArticle, groupNames, listed } from "./extensionText";
+import { articlePlace, countSentence, extensionsArticle, groupNames, listed } from "./extensionText";
 import { useExtensions } from "./useExtensions";
+import { usePressed } from "./usePressed";
 
 type ExtensionsPageProps = {
   csrf: string;
   /** A run has ended, and PostgreSQL may have restarted with it. */
   onServicesChanged?: () => void;
   onNavigate: (section: SectionId) => void;
-  /** Where the owner makes room, when an installation found too little of it. */
+  /** Where the owner makes room or restarts PostgreSQL, when that has to come first. */
   onOpenUpdates: (part: UpdatesPart) => void;
   onSelectArticle: (id: string, place?: string) => void;
 };
@@ -35,20 +36,26 @@ const whatFor = "What can be added to PostgreSQL, and in which databases it is o
 /** What PostgreSQL can be extended with on this server, and in which project databases each extension is on. */
 export function ExtensionsPage({ csrf, onServicesChanged, onNavigate, onOpenUpdates, onSelectArticle }: ExtensionsPageProps) {
   const { answer, problem, read, retry } = useExtensions();
-  const { care, error, silentSince, news, look, accept } = useCare(() => {
+  /** The run that ended last, until the list that belongs to it is here. */
+  const [unread, setUnread] = useState("");
+  const { care, error, silentSince, news, look, accept } = useCare((ended) => {
     onServicesChanged?.();
     // What is installed, loaded or on can be different now.
-    read();
+    setUnread(ended.id);
+    read(false, () => setUnread(""));
   });
   const [question, setQuestion] = useState<CareQuestion | null>(null);
   const [lookError, setLookError] = useState("");
   const [asking, setAsking] = useState(false);
   const opener = useRef<HTMLElement | null>(null);
-  const pageRef = useRef<HTMLElement>(null);
+  /** What was started here last. It is told in the row of its extension, and not at the top. */
+  const [started, setStarted] = useState("");
+  const keepFocus = usePressed();
 
   const run = care?.run ?? null;
-  const busy = isBusy(run) || asking;
-  const looking = asking || (isBusy(run) && run?.action === "check");
+  const settling = run !== null && run.id === unread;
+  const busy = isBusy(run) || asking || settling;
+  const looking = asking || (busy && run?.action === "check");
   const changes = answer?.available === true;
 
   // The server is back after a silence: what could not be read then can be read now.
@@ -85,14 +92,21 @@ export function ExtensionsPage({ csrf, onServicesChanged, onNavigate, onOpenUpda
     setAsking(false);
   }
 
+  /** The rows are there, also while nobody has said how they stand. */
+  const rows = answer !== null || !problem;
+  const own = rows && run?.id === started && listed.some(({ name }) => name === run.extension) ? run : null;
+  // What worked is told together with what it changed. Until the new list is here, the page checks just that.
+  const inRow: CareRun | null = own && settling && !own.failed ? { ...own, running: true, step: "checking" } : own;
   // A look is told in the sentence below the title, and what other pages started only while it keeps this one waiting.
-  const shownRun = run && run.action !== "check" && (isBusy(run) || isExtensionAction(run.action)) ? run : null;
+  const shownRun = run && !own && run.action !== "check" && (isBusy(run) || isExtensionAction(run.action)) ? run : null;
   const lookFailed = care?.lookFailed ?? "";
-  // PostgreSQL is away while it restarts, which the panel at the top says already.
-  const postgresAway = answer !== null && !answer.postgres && !isBusy(run);
+  /** Nothing can be installed before the first look, so that comes first. */
+  const neverLooked = answer?.available === true && answer.lookedAt === null;
+  // PostgreSQL is away while it restarts, which the panel of the run says already.
+  const postgresAway = answer !== null && !answer.postgres && !isBusy(run) && !settling;
 
   return (
-    <article ref={pageRef} className="care-page ext-page" tabIndex={-1}>
+    <article className="care-page ext-page" tabIndex={-1}>
       <header className="page-header">
         <div className="page-header-row">
           <div className="page-header-copy">
@@ -105,13 +119,13 @@ export function ExtensionsPage({ csrf, onServicesChanged, onNavigate, onOpenUpda
               ) : answer.reason === "not_managed" ? (
                 <>
                   This PostgreSQL was not set up by the Redgres installer, so extensions are added by hand.{" "}
-                  <button type="button" className="doc-link" onClick={() => onSelectArticle(extensionsArticle)}>
+                  <button type="button" className="doc-link" onClick={() => onSelectArticle(extensionsArticle, articlePlace("refused"))}>
                     How to do that
                   </button>
                 </>
               ) : (
                 <>
-                  {countSentence(shown(answer))}{" "}
+                  {countSentence(shown(answer), answer)}{" "}
                   {answer.reason === "job_missing" ? (
                     "To change that, this page needs a small helper on the server."
                   ) : !answer.available ? null : answer.lookedAt === null ? (
@@ -127,12 +141,12 @@ export function ExtensionsPage({ csrf, onServicesChanged, onNavigate, onOpenUpda
           {(answer ? changes : !problem) ? (
             <button
               type="button"
-              className="text-button"
+              className={neverLooked ? "primary-button" : "text-button"}
               aria-disabled={busy || care === null || answer === null || undefined}
               onClick={() => void lookAgain()}
             >
               <Icon name={looking ? "spinner" : "refresh"} size={16} className={looking ? "spinner" : undefined} />
-              Look again
+              {neverLooked ? "Look now" : "Look again"}
             </button>
           ) : null}
         </div>
@@ -164,19 +178,21 @@ export function ExtensionsPage({ csrf, onServicesChanged, onNavigate, onOpenUpda
           silentSince={silentSince}
           news
           rebootNeeded={false}
+          place="extensions"
           onNavigate={onNavigate}
           onSelectArticle={onSelectArticle}
           onCleanUp={() => onOpenUpdates("clean")}
+          onRestart={() => onOpenUpdates("restart")}
         />
       ) : null}
 
       {answer?.reason === "job_missing" ? (
         <div className="ext-lead">
-          <MissingHelper onSelectArticle={onSelectArticle} />
+          <MissingHelper need="extensions" onSelectArticle={onSelectArticle} />
         </div>
       ) : null}
 
-      {answer === null && problem ? null : (
+      {!rows ? null : (
         <>
           {answer === null ? (
             <p className="visually-hidden" role="status">
@@ -198,8 +214,11 @@ export function ExtensionsPage({ csrf, onServicesChanged, onNavigate, onOpenUpda
                       extension={answer?.extensions.find(({ name }) => name === entry.name)}
                       answer={answer}
                       waits={busy || care === null}
+                      run={inRow?.extension === entry.name ? inRow : null}
+                      silentSince={silentSince}
                       onAsk={ask}
                       onNavigate={onNavigate}
+                      onOpenUpdates={onOpenUpdates}
                       onSelectArticle={onSelectArticle}
                     />
                   ))}
@@ -216,9 +235,11 @@ export function ExtensionsPage({ csrf, onServicesChanged, onNavigate, onOpenUpda
           silentSince={0}
           news={false}
           rebootNeeded={false}
+          place="extensions"
           onNavigate={onNavigate}
           onSelectArticle={onSelectArticle}
           onCleanUp={() => onOpenUpdates("clean")}
+          onRestart={() => onOpenUpdates("restart")}
         />
       ) : null}
 
@@ -229,10 +250,11 @@ export function ExtensionsPage({ csrf, onServicesChanged, onNavigate, onOpenUpda
           returnFocusRef={opener}
           onStarted={(id, request) => {
             setQuestion(null);
+            setStarted(id);
             accept(id, request);
-            // The buttons wait now, and what happens is told at the top.
-            opener.current = pageRef.current;
-            window.scrollTo({ top: 0 });
+            // The page stays where it is, because what happens now is told in the row of the button.
+            keepFocus(opener.current);
+            opener.current = null;
           }}
           onOutdated={() => {
             look();

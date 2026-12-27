@@ -7,6 +7,7 @@ import {
   installed,
   loadedExtensions,
   onIn,
+  outdatedExtensions,
   packages,
   silentExtensions,
   usedExtensions,
@@ -14,12 +15,13 @@ import {
 } from "../../../e2e/extensions-data";
 import { careRun, quietState, running, serverNow } from "../../../e2e/server-data";
 import { ExtensionsPage } from "./ExtensionsPage";
+import { articlePlace } from "./extensionText";
 
 type Sent = { action: string; body: Record<string, unknown> | null; csrf: string | null };
 let care: { available: boolean; state: object | null; run: object | null };
 let list: ExtensionsBody;
 /** In place of the list, when the server has something else to say. */
-let listAnswer: (() => Response) | null;
+let listAnswer: (() => Response | Promise<Response>) | null;
 let away: boolean;
 let answer: () => Response;
 let sent: Sent[];
@@ -89,6 +91,9 @@ const row = (name: string | RegExp) => screen.getByRole("heading", { level: 3, n
 /** How it stands on this server, as its row says it. */
 const state = (name: string | RegExp) => row(name).querySelector(".ext-state")!;
 const topStatus = () => screen.getAllByRole("status")[0];
+/** The list of the server with other words about some extensions. */
+const usedWith = (rows: Parameters<typeof extensionsAnswer>[0], top?: Parameters<typeof extensionsAnswer>[1]) =>
+  extensionsAnswer({ ...Object.fromEntries(usedExtensions.extensions.map((item) => [item.name, item])), ...rows }, top);
 /** Answers the dialog with the owner password. */
 async function agree(name: string) {
   const dialog = screen.getByRole("dialog");
@@ -178,12 +183,17 @@ it("installs what the owner agreed to, counts the packages, and offers the datab
   expect(screen.queryByRole("dialog")).toBeNull();
   nothingKept();
 
+  // What happens stands in the row, between its head and what comes below it. The page has not moved, and the button has the focus.
   const now = section("What the server does now");
+  expect(row(/^PostGIS/)).toContainElement(now);
+  expect(state(/^PostGIS/).compareDocumentPosition(now)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(button("Install PostGIS")).toHaveFocus();
+  expect(window.scrollTo).not.toHaveBeenCalled();
   expect(now).toHaveTextContent("Installing PostGIS");
   expect(within(now).getByRole("status")).toHaveTextContent("The server begins within some seconds.");
   expect(within(now).queryByRole("progressbar")).toBeNull();
   // What would start more work waits, at its place. What only shows goes on.
-  for (const name of ["Install H3", "Restart PostgreSQL to load pg_stat_statements", "Look again"]) {
+  for (const name of ["Install PostGIS", "Install H3", "Restart PostgreSQL to load pg_stat_statements", "Look again"]) {
     expect(button(name)).toHaveAttribute("aria-disabled", "true");
     expect(button(name)).toBeEnabled();
   }
@@ -209,14 +219,27 @@ it("installs what the owner agreed to, counts the packages, and offers the datab
   expect(within(now).getByRole("status")).toHaveTextContent("The packages are being set up. PostgreSQL keeps running.");
   expect(listed).toEqual(["extensions"]);
 
+  // It worked, but the new list is not here yet. Until then nothing says so beside a row that still offers to install it.
+  let give = (_: Response) => {};
+  listAnswer = () => new Promise<Response>((resolve) => (give = resolve));
   care.run = careRun({ action: "extension-install", extension: "postgis", done: 76, total: 76 });
-  list = extensionsAnswer({ ...Object.fromEntries(usedExtensions.extensions.map((item) => [item.name, item])), postgis: installed() });
   await settle(2000);
   await settle();
+  expect(section("What the server does now")).toHaveTextContent("Checking that PostgreSQL offers it now.");
+  expect(screen.queryByRole("region", { name: "Last action" })).toBeNull();
+  expect(button("Install PostGIS")).toHaveAttribute("aria-disabled", "true");
+  give(Response.json(usedWith({ postgis: installed() })));
+  await settle();
   const last = section("Last action");
-  expect(within(last).getByRole("status")).toHaveTextContent("PostGIS is installed. Choose Databases in its row on the page Extensions to turn it on.");
-  expect(last).toHaveTextContent("24 Dec 2026, 10:41 UTC, took 1 minute");
-  expect(within(last).queryByRole("progressbar")).toBeNull();
+  expect(row(/^PostGIS/)).toContainElement(last);
+  expect(within(last).getByRole("status")).toHaveTextContent(/^PostGIS is installed\. Choose the databases\.$/);
+  expect(last).toHaveTextContent(/^PostGIS is installed\. Choose the databases\.$/);
+  expect(screen.queryByRole("region", { name: "What the server does now" })).toBeNull();
+  // Choosing them is the next step, so they stand there already, and the button in the place of Install has the focus.
+  expect(within(row(/^PostGIS/)).getByRole("list", { name: "Databases of PostGIS" })).toBeInTheDocument();
+  expect(button("Databases of PostGIS")).toHaveAttribute("aria-expanded", "true");
+  expect(button("Databases of PostGIS")).toHaveFocus();
+  expect(window.scrollTo).not.toHaveBeenCalled();
   // The page asked for the list again by itself, which keeps no session alive.
   expect(listed).toEqual(["extensions", "extensions?live=1"]);
   expect(onServicesChanged).toHaveBeenCalledTimes(1);
@@ -229,6 +252,14 @@ it("installs what the owner agreed to, counts the packages, and offers the datab
   await settle(20_000);
   expect(asked).toEqual([]);
   expect(listed).toHaveLength(2);
+  // Closed by the owner it stays closed.
+  press("Databases of PostGIS");
+  expect(screen.queryByRole("list", { name: "Databases of PostGIS" })).toBeNull();
+  listAnswer = null;
+  fireEvent(document, new Event("visibilitychange"));
+  await settle();
+  expect(screen.queryByRole("list", { name: "Databases of PostGIS" })).toBeNull();
+  expect(section("Last action")).toHaveTextContent("PostGIS is installed.");
 });
 
 it("opens the databases in the row, and turns an extension on and off there", async () => {
@@ -250,6 +281,11 @@ it("opens the databases in the row, and turns an extension on and off there", as
   await agree("Turn on");
   expect(sent).toEqual([{ action: "extension-on", csrf: "csrf", body: { extension: "vector", database: "blog", owner_password: secret } }]);
   nothingKept();
+  // It is told in the row, above the list of its databases, and the button that was pressed has the focus.
+  expect(row(/^pgvector/)).toContainElement(section("What the server does now"));
+  expect(section("What the server does now").compareDocumentPosition(databases)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(button("Turn on pgvector in blog")).toHaveFocus();
+  expect(window.scrollTo).not.toHaveBeenCalled();
   expect(section("What the server does now")).toHaveTextContent("Turning on pgvector in blog");
   care.run = running({ action: "extension-on", extension: "vector", database: "blog", step: "database" });
   await settle(2000);
@@ -257,10 +293,14 @@ it("opens the databases in the row, and turns an extension on and off there", as
   expect(within(section("What the server does now")).queryByRole("progressbar")).toBeNull();
 
   care.run = careRun({ action: "extension-on", extension: "vector", database: "blog" });
-  list = extensionsAnswer({ ...Object.fromEntries(usedExtensions.extensions.map((item) => [item.name, item])), vector: installed(["blog", "shop"]) });
+  list = usedWith({ vector: installed(["blog", "shop"]) });
   await settle(2000);
   await settle();
-  expect(within(section("Last action")).getByRole("status")).toHaveTextContent("pgvector is on in blog.");
+  expect(within(section("Last action")).getByRole("status")).toHaveTextContent(/^pgvector is on in blog\.$/);
+  // One quiet sentence, without a time or an output.
+  expect(section("Last action")).toHaveTextContent(/^pgvector is on in blog\.$/);
+  expect(row(/^pgvector/)).toContainElement(section("Last action"));
+  expect(button("Turn off pgvector in blog")).toHaveFocus();
   expect(state(/^pgvector/)).toHaveTextContent(/^On in blog and shop\.$/);
   // The list of the row is still open, and shows the new answer.
   expect(within(screen.getByRole("list", { name: "Databases of pgvector" })).getAllByRole("listitem")[0]).toHaveTextContent("blogon, version 0.8.1Turn off");
@@ -273,7 +313,23 @@ it("opens the databases in the row, and turns an extension on and off there", as
   await agree("Turn off");
   expect(sent[1]).toEqual({ action: "extension-off", csrf: "csrf", body: { extension: "vector", database: "shop", owner_password: secret } });
   expect(section("What the server does now")).toHaveTextContent("Turning off pgvector in shop");
+  // The result of the action before is gone, and nothing is told twice.
+  expect(screen.queryByRole("region", { name: "Last action" })).toBeNull();
+  expect(screen.queryByText("pgvector is on in blog.")).toBeNull();
   nothingKept();
+
+  // What was refused stays whole: why, when, and what the server printed.
+  care.run = careRun({ action: "extension-off", extension: "vector", database: "shop", failed: "in_use" });
+  await settle(2000);
+  await settle();
+  const last = section("Last action");
+  expect(row(/^pgvector/)).toContainElement(last);
+  expect(within(last).getByRole("alert")).toHaveTextContent("Turning off pgvector in shop did not work");
+  expect(last).toHaveTextContent("Something in the database shop still uses pgvector, so nothing was changed.");
+  expect(last).toHaveTextContent("24 Dec 2026, 10:41 UTC, took 1 minute");
+  expect(within(last).getByRole("button", { name: "Show the output" })).toBeInTheDocument();
+  expect(button("Turn off pgvector in shop")).toHaveFocus();
+  expect(button("Turn off pgvector in shop")).not.toHaveAttribute("aria-disabled");
 
   fireEvent.click(button("Databases of pgvector"));
   expect(button("Databases of pgvector")).toHaveAttribute("aria-expanded", "false");
@@ -307,14 +363,21 @@ it("restarts PostgreSQL to load a library only after the owner has read what goe
   expect(within(section("What the server does now")).getByRole("status")).toHaveTextContent("PostgreSQL restarts. All databases are away for some seconds.");
   expect(screen.queryByRole("alert")).toBeNull();
   expect(state("pg_trgm")).toHaveTextContent(/^PostgreSQL did not answer\.$/);
+  expect(row("pg_stat_statements")).toContainElement(section("What the server does now"));
+  // Nobody knows how the row stands now, so its button is away.
+  expect(document.body).toHaveFocus();
 
   care.run = careRun({ action: "extension-load", extension: "pg_stat_statements" });
   list = loadedExtensions;
   await settle(2000);
   await settle();
   expect(within(section("Last action")).getByRole("status")).toHaveTextContent(
-    "PostgreSQL was restarted and has loaded pg_stat_statements. It can be turned on in a database now.",
+    /^PostgreSQL was restarted and has loaded pg_stat_statements\. Choose the databases\.$/,
   );
+  // The button that took its place has the focus, and what comes next stands below it.
+  expect(button("Databases of pg_stat_statements")).toHaveFocus();
+  expect(screen.getByRole("list", { name: "Databases of pg_stat_statements" })).toBeInTheDocument();
+  expect(window.scrollTo).not.toHaveBeenCalled();
   expect(state("pg_stat_statements")).toHaveTextContent(/^Not on in a database\.$/);
   expect(state("pg_stat_statements")).not.toHaveClass("care-needed");
   expect(button("Databases of pg_stat_statements")).toBeInTheDocument();
@@ -324,7 +387,7 @@ it("restarts PostgreSQL to load a library only after the owner has read what goe
 it("leads on where an extension cannot be installed from here", async () => {
   list = extensionsAnswer({ postgis: { why: "update" }, h3: { package: null, why: "sources" }, ip4r: { package: null } });
   await open();
-  expect(state(/^PostGIS/)).toHaveTextContent(/^Its package needs the newest PostgreSQL first\.$/);
+  expect(state(/^PostGIS/)).toHaveTextContent(/^It needs the updates of this server first\.$/);
   expect(state(/^PostGIS/)).toHaveClass("care-needed");
   fireEvent.click(within(row(/^PostGIS/)).getByRole("button", { name: "Open updates" }));
   expect(onNavigate).toHaveBeenCalledWith("updates");
@@ -333,7 +396,7 @@ it("leads on where an extension cannot be installed from here", async () => {
   expect(state("ip4r")).toHaveTextContent(/^The package sources of this server do not offer it\. What to do$/);
   expect(within(row(/^H3/)).queryByRole("button", { name: /Install/ })).toBeNull();
   fireEvent.click(within(row(/^H3/)).getByRole("button", { name: "What to do" }));
-  expect(onSelectArticle).toHaveBeenCalledWith("postgres-extensions");
+  expect(onSelectArticle).toHaveBeenCalledWith("postgres-extensions", articlePlace("refused"));
 });
 
 it("leaves a setting alone that somebody made by hand, and says where to add the library", async () => {
@@ -344,7 +407,7 @@ it("leaves a setting alone that somebody made by hand, and says where to add the
   );
   expect(screen.queryByRole("button", { name: /Restart PostgreSQL/ })).toBeNull();
   fireEvent.click(within(row("pg_stat_statements")).getByRole("button", { name: "How to do that" }));
-  expect(onSelectArticle).toHaveBeenCalledWith("postgres-extensions");
+  expect(onSelectArticle).toHaveBeenCalledWith("postgres-extensions", articlePlace("refused"));
 });
 
 it("says which databases could not be asked, and offers nothing for them", async () => {
@@ -353,6 +416,7 @@ it("says which databases could not be asked, and offers nothing for them", async
     { databases: ["shop", { name: "wiki", known: false, others: [] }, { name: "old", known: false, others: [] }], databases_cut: true },
   );
   await open();
+  expect(topStatus()).toHaveTextContent("1 is on in the databases that answered.");
   expect(state("pg_trgm")).toHaveTextContent(/^On in shop\. 2 databases could not be asked\.$/);
   expect(state("citext")).toHaveTextContent(/^Not on in a database that answered\. 2 databases could not be asked\.$/);
   press("Databases of pg_trgm");
@@ -361,9 +425,24 @@ it("says which databases could not be asked, and offers nothing for them", async
     "shopon, version 1.6Turn off",
     "wikicould not be asked",
     "oldcould not be asked",
-    "There are more databases than this list holds.",
+    "These are the first 3 databases by name. In the others it is turned on by hand. How to do that",
   ]);
   expect(within(items[1]).queryByRole("button")).toBeNull();
+  fireEvent.click(within(items[3]).getByRole("button", { name: "How to do that" }));
+  expect(onSelectArticle).toHaveBeenCalledWith("postgres-extensions", articlePlace("byHand"));
+});
+
+it("shows the version in each database, and says where a newer one is installed", async () => {
+  list = outdatedExtensions;
+  await open();
+  expect(state(/^pgvector/)).toHaveTextContent(/^On in blog and shop\.$/);
+  press("Databases of pgvector");
+  const [blog, shop] = within(screen.getByRole("list", { name: "Databases of pgvector" })).getAllByRole("listitem");
+  expect(blog.querySelector(".ext-on")).toHaveTextContent(/^on, version 0\.8\.0$/);
+  expect(blog.querySelector(".ext-newer")).toHaveTextContent(/^0\.8\.1 is installed\. How to bring it up to date$/);
+  expect(shop).toHaveTextContent(/^shopon, version 0\.8\.1Turn off$/);
+  fireEvent.click(within(blog).getByRole("button", { name: "How to bring it up to date" }));
+  expect(onSelectArticle).toHaveBeenCalledWith("postgres-extensions", articlePlace("update"));
 });
 
 it("leads to a new database where there is none yet", async () => {
@@ -400,7 +479,7 @@ it("shows at the end what somebody added by hand, and offers nothing for it", as
 });
 
 it("only shows where PostgreSQL was not set up by the installer", async () => {
-  list = { ...foreignExtensions, extensions: foreignExtensions.extensions.map((item) => (item.name === "pg_trgm" ? { ...item, databases: ["shop"] } : item)) };
+  list = { ...foreignExtensions, extensions: foreignExtensions.extensions.map((item) => (item.name === "pg_trgm" ? { ...item, databases: [{ name: "shop", version: item.version }] } : item)) };
   await open();
   expect(topStatus()).toHaveTextContent(/^This PostgreSQL was not set up by the Redgres installer, so extensions are added by hand\. How to do that$/);
   expect(screen.getAllByRole("heading", { level: 3 })).toHaveLength(27);
@@ -409,7 +488,7 @@ it("only shows where PostgreSQL was not set up by the installer", async () => {
   expect(state("pg_stat_statements")).toHaveTextContent(/^PostgreSQL has to load it when it starts\.$/);
   expect(screen.getAllByRole("button").map((item) => item.textContent)).toEqual(["How to do that"]);
   press("How to do that");
-  expect(onSelectArticle).toHaveBeenCalledWith("postgres-extensions");
+  expect(onSelectArticle).toHaveBeenCalledWith("postgres-extensions", articlePlace("refused"));
 });
 
 it("says how to add the helper where it is missing, and offers nothing that cannot work", async () => {
@@ -417,6 +496,11 @@ it("says how to add the helper where it is missing, and offers nothing that cann
   await open();
   expect(topStatus()).toHaveTextContent("None is on in a database yet. To change that, this page needs a small helper on the server.");
   expect(screen.getByText(/upgrade\.sh/).closest("code")).toHaveTextContent("--repair");
+  expect(screen.getByText(/^The helper/)).toHaveTextContent(
+    "The helper installs extensions and turns them on and off in your databases. Installing the same version of Redgres again adds it. Your data and settings stay.",
+  );
+  press("with commands on the server");
+  expect(onSelectArticle).toHaveBeenCalledWith("postgres-extensions", articlePlace("byHand"));
   expect(screen.queryByRole("button", { name: /Install|Databases|Turn|Restart|Look/ })).toBeNull();
   expect(screen.getAllByRole("heading", { level: 3 })).toHaveLength(27);
   expect(state(/^pgvector/)).toHaveTextContent(/^Not installed\.$/);
@@ -536,16 +620,19 @@ it("looks again at what can be installed, without a password", async () => {
   list = extensionsAnswer({}, { looked_at: null });
   await open();
   expect(topStatus()).toHaveTextContent("None is on in a database yet. Nobody has looked for packages yet.");
-  expect(state(/^pgvector/)).toHaveTextContent(/^Not installed\. 1 package, 312\sKB to download\.$/);
-  press("Look again");
+  expect(state(/^pgvector/)).toHaveTextContent(/^Not installed\.$/);
+  expect(screen.queryByRole("button", { name: /^Install/ })).toBeNull();
+  // Nothing was looked at yet, so the button does not say "again", and it is what comes first here.
+  expect(button("Look now")).toHaveClass("primary-button");
+  press("Look now");
   await settle();
   expect(sent).toEqual([{ action: "check", csrf: "csrf", body: null }]);
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(button("Look again")).toHaveAttribute("aria-disabled", "true");
+  expect(button("Look now")).toHaveAttribute("aria-disabled", "true");
   expect(topStatus()).toHaveTextContent("Looking at what can be installed. This can take a minute.");
   // A look is told in that sentence, and has no panel of its own here.
   expect(screen.queryByRole("region", { name: "What the server does now" })).toBeNull();
-  expect(button("Install pgvector")).toHaveAttribute("aria-disabled", "true");
+  expect(button("Restart PostgreSQL to load pg_stat_statements")).toHaveAttribute("aria-disabled", "true");
 
   care.run = careRun({ action: "check" });
   list = usedExtensions;
@@ -639,9 +726,12 @@ it("tells every refusal of the job in a sentence, and leads on from it", async (
   care.run = careRun({ action: "extension-off", extension: "vector", database: "shop", failed: "in_use" });
   const first = await open();
   let last = section("Last action");
+  // It was not started here, or before a reload: then it stands at the top, and in no row.
+  expect(last.parentElement).toBe(screen.getByRole("article"));
+  expect(last.compareDocumentPosition(section("Search"))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   expect(within(last).getByRole("alert")).toHaveTextContent("Turning off pgvector in shop did not work");
   expect(last).toHaveTextContent(
-    "Something in the database shop still uses pgvector, so PostgreSQL refused and nothing was changed. The output names what uses it. Remove that first, then turn it off again.",
+    "Something in the database shop still uses pgvector, so nothing was changed. The output names what it is. See to that first, then turn it off again.",
   );
   fireEvent.click(within(last).getByRole("button", { name: "Show the output" }));
   await settle();
@@ -656,8 +746,21 @@ it("tells every refusal of the job in a sentence, and leads on from it", async (
   expect(last).toHaveTextContent("Turning on PostGIS in shop did not work");
   expect(last).toHaveTextContent("The database shop has functions of its own in the schema public");
   fireEvent.click(within(last).getByRole("button", { name: "How to do it by hand" }));
-  expect(onSelectArticle).toHaveBeenCalledWith("postgres-extensions");
+  expect(onSelectArticle).toHaveBeenLastCalledWith("postgres-extensions", articlePlace("refused"));
   second.unmount();
+
+  care.run = careRun({ action: "extension-load", extension: "pg_stat_statements", failed: "preload_elsewhere" });
+  const byHand = await open();
+  fireEvent.click(within(section("Last action")).getByRole("button", { name: "How to do it by hand" }));
+  expect(onSelectArticle).toHaveBeenLastCalledWith("postgres-extensions", articlePlace("refused"));
+  byHand.unmount();
+
+  care.run = careRun({ action: "extension-load", extension: "pg_stat_statements", failed: "preload_refused" });
+  const refused = await open();
+  expect(section("Last action")).toHaveTextContent("PostgreSQL did not restart, and nothing was changed.");
+  fireEvent.click(within(section("Last action")).getByRole("button", { name: "Go to Restart" }));
+  expect(onOpenUpdates).toHaveBeenLastCalledWith("restart");
+  refused.unmount();
 
   care.run = careRun({ action: "extension-install", extension: "postgis", failed: "no_space" });
   const third = await open();
@@ -702,4 +805,117 @@ it("waits for what another page started, and does not tell how that ended", asyn
   care.run = careRun({ action: "restart", service: "postgresql" });
   await open();
   expect(screen.queryByRole("region", { name: "Last action" })).toBeNull();
+});
+
+/** Installs PostGIS from its row, as far as the server has taken the request. */
+async function startInstall() {
+  press("Install PostGIS");
+  await agree("Install");
+}
+
+it("tells in the row only what was started there, and everything else at the top", async () => {
+  await open();
+  await startInstall();
+  expect(row(/^PostGIS/)).toContainElement(section("What the server does now"));
+
+  // Another tab was faster: its run is told at the top, once, and the row says nothing of it.
+  care.run = running({ id: "9".repeat(32), action: "extension-on", extension: "postgis", database: "shop", step: "database" });
+  await settle(2000);
+  const now = section("What the server does now");
+  expect(now).toHaveTextContent("Turning on PostGIS in shop");
+  expect(now.parentElement).toBe(screen.getByRole("article"));
+  care.run = careRun({ id: "9".repeat(32), action: "extension-on", extension: "postgis", database: "shop" });
+  await settle(2000);
+  await settle();
+  expect(section("Last action").parentElement).toBe(screen.getByRole("article"));
+  expect(section("Last action")).toHaveTextContent("24 Dec 2026, 10:41 UTC, took 1 minute");
+});
+
+it("shows the end of a run also when the tab was hidden meanwhile", async () => {
+  await open();
+  await startInstall();
+  care.run = running({ action: "extension-install", extension: "postgis", step: "installing", done: 57, total: 76 });
+  await settle(2000);
+  // Nothing was asked for half an hour, as in a tab that the browser put to sleep.
+  care.run = careRun({ action: "extension-install", extension: "postgis", done: 76, total: 76, ended_at: new Date(serverNow - 1_800_000).toISOString() });
+  list = usedWith({ postgis: installed() });
+  fireEvent(document, new Event("visibilitychange"));
+  await settle(500);
+  await settle();
+  expect(row(/^PostGIS/)).toContainElement(section("Last action"));
+  expect(section("Last action")).toHaveTextContent("PostGIS is installed. Choose the databases.");
+  expect(screen.getAllByRole("region", { name: "Last action" })).toHaveLength(1);
+});
+
+it("takes the result out of the row with the next action", async () => {
+  await open();
+  await startInstall();
+  care.run = careRun({ action: "extension-install", extension: "postgis", failed: "offline" });
+  await settle(2000);
+  await settle();
+  expect(row(/^PostGIS/)).toContainElement(section("Last action"));
+  expect(section("Last action")).toHaveTextContent("The package servers did not answer, or a package source of this server is broken, so nothing was installed.");
+  press("Look again");
+  await settle();
+  expect(screen.queryByRole("region", { name: /Last action|What the server does now/ })).toBeNull();
+});
+
+it("asks for nothing that is not there: no database yet, one, or a list that did not come", async () => {
+  list = extensionsAnswer({}, { databases: [] });
+  const none = await open();
+  await startInstall();
+  care.run = careRun({ action: "extension-install", extension: "postgis" });
+  list = extensionsAnswer({ postgis: installed() }, { databases: [] });
+  await settle(2000);
+  await settle();
+  expect(section("Last action")).toHaveTextContent(/^PostGIS is installed\.$/);
+  expect(row(/^PostGIS/)).toHaveTextContent("There is no project database yet.");
+  none.unmount();
+
+  care.run = null;
+  list = extensionsAnswer({}, { databases: ["shop"] });
+  const one = await open();
+  await startInstall();
+  care.run = careRun({ action: "extension-install", extension: "postgis" });
+  list = extensionsAnswer({ postgis: installed() }, { databases: ["shop"] });
+  await settle(2000);
+  await settle();
+  expect(section("Last action")).toHaveTextContent(/^PostGIS is installed\. It can be turned on now\.$/);
+  one.unmount();
+
+  care.run = null;
+  list = usedExtensions;
+  await open();
+  await startInstall();
+  care.run = careRun({ action: "extension-install", extension: "postgis" });
+  listAnswer = () => Promise.reject(new TypeError("Failed to fetch"));
+  await settle(2000);
+  await settle();
+  expect(section("Last action")).toHaveTextContent(/^PostGIS is installed\.$/);
+  expect(screen.getByRole("alert")).toHaveTextContent("Redgres did not answer, so this list may be out of date.");
+  // Without the rows the run has no row to stand in, and it is not lost either.
+  press("Try again");
+  await settle();
+  expect(screen.queryByRole("heading", { level: 3 })).toBeNull();
+  expect(section("Last action").parentElement).toBe(screen.getByRole("article"));
+  expect(section("Last action")).toHaveTextContent("PostGIS is installed. Choose Databases in its row to turn it on.");
+});
+
+it("does not take the focus from somebody who has gone on", async () => {
+  await open();
+  press("Restart PostgreSQL to load pg_stat_statements");
+  fireEvent.click(screen.getByRole("checkbox"));
+  await agree("Restart PostgreSQL");
+  const elsewhere = button("Look again");
+  act(() => elsewhere.focus());
+  care.run = running({ action: "extension-load", extension: "pg_stat_statements", step: "restarting" });
+  list = silentExtensions;
+  fireEvent(document, new Event("visibilitychange"));
+  await settle();
+  care.run = careRun({ action: "extension-load", extension: "pg_stat_statements" });
+  list = loadedExtensions;
+  await settle(2000);
+  await settle();
+  expect(button("Databases of pg_stat_statements")).toHaveAttribute("aria-expanded", "true");
+  expect(elsewhere).toHaveFocus();
 });

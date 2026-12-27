@@ -293,6 +293,36 @@ It answers who can reach each database, and which project users can do more than
 - An address is never cut and breaks only after a colon. The connection groups fit every width; the databases scroll sideways on tablets, with their names in view.
 - Nothing moves when the two answers arrive. On phones the state of access and the way to change it have a line each for that reason.
 
+## Extensions
+
+It answers what can be added to PostgreSQL, what is there already, and in which project databases each extension is on. Path `/postgres/extensions`, [ADR-028](decisions/ADR-028-extensions-of-postgresql-from-the-console.md).
+
+- The sentence below the title says how many are on in the project databases, and how long ago Redgres looked for packages. **Look again** needs no password. When nobody has looked yet, the button says **Look now** and is the main one of the page, because nothing can be installed before that.
+- The list is fixed, in groups by what the extensions are for. Each row has its name, its name in SQL where that is another one, one sentence on what it is for, one sentence on how it stands here, and at most one button:
+
+| How it stands | What the row offers |
+|---|---|
+| Not installed. The row says how many packages it takes and how large they are | **Install** |
+| Installed, or part of PostgreSQL. The row says where it is on | **Databases** opens the list of the project databases below the row |
+| PostgreSQL has to load it at its start | **Restart PostgreSQL**, with a box to check that open connections break |
+| Installing it would also change packages that are here, mostly PostgreSQL itself | **Open updates** |
+| The package sources of this server do not offer it, or `shared_preload_libraries` was set by hand | A link to the passage of the documentation that helps |
+
+- In the list of databases each line says whether it is on, with its version, and has **Turn on** or **Turn off**. When PostgreSQL has a newer version than the database, the line says so and links to how to bring it up to date. The page does not do that itself.
+- Every action asks in a dialog that says what happens, and takes the Redgres password. While one runs, the other buttons wait.
+- **What was started here is told in the row it was started in**, between its head and its databases. The page does not scroll, only what is below the panel makes room, and the focus goes back to the button that was pressed, or to the one that took its place.
+  - An installation and a restart show the step, the time, and the output on demand. Turning on or off takes one line.
+  - What worked leaves one quiet sentence, together with the changed line, until the next action. After an installation the list of databases opens by itself, because choosing them comes next.
+  - A failure says why, that nothing was changed when that is so, when it was, and what to do next. **Show the output** has what the server printed.
+  - In a long list of databases the panel stays below the top bar as long as there is something to read.
+- What was started elsewhere (in another tab, before a reload, on another page) stands at the top, as on Updates and clean-up. Nothing is told in both places.
+- A database that did not answer says so in its line, and the sentences above count only those that did. With more databases than the list holds, its last line says how many it shows.
+- When PostgreSQL does not answer, no row claims anything about it. When only a refresh failed, the last answer stays with a warning that it may be out of date.
+- Extensions that somebody added by hand stand at the end, below each other by database. The page shows them and never changes them.
+- Where the helper is missing, the page has the command that adds it. A PostgreSQL that the installer did not set up gets the list without buttons.
+- An open database names its extensions under **Settings and data removal**, and leads here.
+- Nothing moves when the first answer arrives.
+
 ## Redis keys
 
 It answers what the applications store in Redis, and lets the owner correct it.

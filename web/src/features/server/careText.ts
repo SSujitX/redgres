@@ -273,7 +273,7 @@ export function runShare(run: CareRun): ProgressBarProps | undefined {
   };
 }
 
-export function runResult(run: CareRun, rebootNeeded: boolean): string {
+export function runResult(run: CareRun, rebootNeeded: boolean, place: RunPlace = "updates"): string {
   switch (run.action) {
     case "update":
       return `${run.updated ? `${countOf(run.updated, "update")} installed.` : "There was nothing left to install."}${
@@ -291,7 +291,7 @@ export function runResult(run: CareRun, rebootNeeded: boolean): string {
     case "upgrade":
       return `Redgres ${run.version ?? ""} is installed.`.replace("  ", " ");
     case "extension-install":
-      return `${subject(run)} is installed. Choose Databases in its row on the page Extensions to turn it on.`;
+      return `${subject(run)} is installed. Choose Databases in its row${place === "extensions" ? "" : " on the page Extensions"} to turn it on.`;
     case "extension-on":
       return `${subject(run)} is on${inDatabase(about(run).database)}.`;
     case "extension-off":
@@ -325,9 +325,9 @@ export function memoryWait(leftMs: number): { ago: string; again: string } {
 export const startHelper = "sudo systemctl enable --now redgres-care.path redgres-care.timer redgres-care.service";
 
 /** Where a failure leads the owner next. */
-export type NextStep = "logs" | "output" | "helper" | "clean" | "disk" | "by-hand" | null;
-/** The page that tells it. Live stats has no lists, but the window of Free up space. */
-export type RunPlace = "updates" | "stats";
+export type NextStep = "logs" | "output" | "helper" | "clean" | "disk" | "by-hand" | "restart" | null;
+/** The page that tells it. Live stats has no lists, but the window of Free up space. On Extensions the row is there. */
+export type RunPlace = "updates" | "stats" | "extensions";
 
 /** "412 MB on the disk and 2 GB of memory were freed.", or empty. */
 function freedAnyway({ action, freed, freed_memory }: CareRun): string {
@@ -463,27 +463,27 @@ export function runFailure(run: CareRun, place: RunPlace = "updates"): { text: s
     // The extensions of PostgreSQL. After each of these everything is as it was before.
     case "not_installed":
       return {
-        text: `The files of ${extension} are not on this server, so nothing was changed. Install it on the page Extensions first.`,
+        text: `The files of ${extension} are not on this server, so nothing was changed. Install it${place === "extensions" ? "" : " on the page Extensions"} first.`,
         next: null,
       };
     case "not_loaded":
       return {
-        text: `PostgreSQL has not loaded the library of ${extension}, so it was not turned on. Choose Restart PostgreSQL in its row on the page Extensions first.`,
+        text: `PostgreSQL has not loaded the library of ${extension}, so it was not turned on. Choose Restart PostgreSQL in its row${place === "extensions" ? "" : " on the page Extensions"} first.`,
         next: null,
       };
     case "in_use":
       return {
-        text: `Something in ${where} still uses ${extension}, so PostgreSQL refused and nothing was changed. The output names what uses it. Remove that first, then turn it off again.`,
+        text: `Something in ${where} still uses ${extension}, so nothing was changed. The output names what it is. See to that first, then turn it off again.`,
         next: "output",
       };
     case "own_functions":
       return {
-        text: `${sentenceStart(where)} has functions of its own in the schema public, and PostgreSQL would run them with full rights while it adds ${extension}. So nothing was changed. The documentation says how to add it by hand.`,
+        text: `${sentenceStart(where)} has functions of its own in the schema public, and PostgreSQL could run them with full rights while it adds ${extension}. So nothing was changed. The documentation says how to add it by hand.`,
         next: "by-hand",
       };
     case "database_busy":
       return {
-        text: `${sentenceStart(where)} did not let go of a lock in time, so nothing was changed. A long query or a migration holds it. Try again when that is done.`,
+        text: `Something else was still at work in ${where}, for example a long query or a migration, so nothing was changed. Try again when it is done.`,
         next: null,
       };
     case "database_refused":
@@ -494,6 +494,12 @@ export function runFailure(run: CareRun, place: RunPlace = "updates"): { text: s
       return {
         text: `shared_preload_libraries was set by hand on this server, and Redgres leaves it alone. So nothing was changed, and PostgreSQL was not restarted. Add ${extension} there yourself: the documentation says how.`,
         next: "by-hand",
+      };
+    case "preload_refused":
+      // With a wrong line PostgreSQL would not start again, whoever restarts it. So that comes first.
+      return {
+        text: `PostgreSQL did not restart, and nothing was changed. The output says why: other lines of its settings are wrong or wait for a restart, or the settings file could not be written. Correct a wrong line first. Then restart PostgreSQL by itself on Updates and clean-up, and load ${extension} again.`,
+        next: "restart",
       };
     case "preload_failed":
       return {

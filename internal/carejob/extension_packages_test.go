@@ -258,6 +258,8 @@ func TestExtensionInstall(t *testing.T) {
 	s, _, plan := installable(t)
 	s.sys.files[recordBefore], s.sys.files[recordBrought] = "package nano\nend\n", "docker.io\nasked docker.io\n"
 	s.pkgs.cached = 1
+	ahead, sets := "", s.pkgs.onInstall
+	s.pkgs.onInstall = func() { ahead = s.sys.files[recordBrought]; sets() }
 	run := s.do(servercare.Request{Action: servercare.ExtensionInstall, Extension: "vector", Plan: plan})
 	if run.Failed != "" || run.EndedAt == nil || run.Updated != 2 || run.Done != 4 || run.Total != 4 {
 		t.Fatalf("%+v", run)
@@ -277,7 +279,11 @@ func TestExtensionInstall(t *testing.T) {
 	if output := s.sys.files[servercare.OutputFile]; !strings.Contains(output, "fetched "+vectorPackage) || !strings.Contains(output, "set up libvec1") {
 		t.Errorf("the owner cannot read along: %s", output)
 	}
-	// The uninstaller reads its list only as a file of root that nobody else reads.
+	// The uninstaller reads its list only as a file of root that nobody else reads. It
+	// is written ahead, because nobody writes it after a run that was cut off.
+	if got := s.sys.files[recordBrought]; got != ahead {
+		t.Errorf("before the installation the record is %q, and afterwards %q", ahead, got)
+	}
 	if got := s.sys.files[recordBrought]; got != "docker.io\nasked docker.io\nlibvec1\n"+vectorPackage+"\nasked "+vectorPackage+"\n" || s.sys.modes[recordBrought] != 0o600 {
 		t.Errorf("the record, mode %o: %q", s.sys.modes[recordBrought], got)
 	}
@@ -483,8 +489,8 @@ func TestRecordHasTheNamesOfDpkg(t *testing.T) {
 	s.sys.files[recordBefore] = "end\n"
 	s.run.Updated = 2
 	all := []servercare.Package{{Name: "libvec1:i386", To: "2.0-1"}, {Name: vectorPackage, To: "0.8.1-1"}}
-	if err := s.record(t.Context(), all, []string{vectorPackage}); err != nil {
-		t.Fatal(err)
+	if added, err := s.record(all, []string{vectorPackage}); err != nil || len(added) != 3 {
+		t.Fatal(added, err)
 	}
 	if got := s.sys.files[recordBrought]; got != "libvec1\n"+vectorPackage+"\nasked "+vectorPackage+"\n" {
 		t.Errorf("%q", got)

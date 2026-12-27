@@ -38,9 +38,16 @@ type DatabaseExtensions struct {
 	Name string
 	// Known is false when the database did not answer in time.
 	Known bool
-	// On are the names of its extensions, sorted. plpgsql is left out: it is in
-	// every database and nobody chose it.
-	On []string
+	// On are its extensions, sorted by name. plpgsql is left out: it is in every
+	// database and nobody chose it.
+	On []ExtensionOn
+}
+
+// ExtensionOn is one extension of a database. Version is the one it has there: an
+// update of its package changes what PostgreSQL offers, and a database keeps what
+// it has until somebody updates the extension in it.
+type ExtensionOn struct {
+	Name, Version string
 }
 
 // The names are a parameter. No name of an extension or of a database is ever
@@ -54,7 +61,7 @@ WHERE name::pg_catalog.text = ANY($1::pg_catalog.text[])
 // PostgreSQL itself brings about fifty extensions, so the limit only keeps a
 // catalogue that somebody filled from filling the answer.
 const extensionsInSQL = `
-SELECT extname::pg_catalog.text
+SELECT extname::pg_catalog.text, extversion
 FROM pg_catalog.pg_extension
 WHERE extname <> 'plpgsql'
 ORDER BY extname
@@ -88,7 +95,7 @@ func (c PoolCatalog) OfferedExtensions(ctx context.Context, names []string) (map
 // nothing else there: see connectTarget. The name of the database goes into the
 // sign-in, not into a statement, so one that was made by hand with other
 // characters can be asked too.
-func (c PoolCatalog) ExtensionsIn(ctx context.Context, database string) ([]string, error) {
+func (c PoolCatalog) ExtensionsIn(ctx context.Context, database string) ([]ExtensionOn, error) {
 	conn, err := c.connectTarget(ctx, database)
 	if err != nil {
 		return nil, err
@@ -99,13 +106,13 @@ func (c PoolCatalog) ExtensionsIn(ctx context.Context, database string) ([]strin
 		return nil, ErrUnavailable
 	}
 	defer rows.Close()
-	out := []string{}
+	out := []ExtensionOn{}
 	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
+		var on ExtensionOn
+		if err := rows.Scan(&on.Name, &on.Version); err != nil {
 			return nil, ErrUnavailable
 		}
-		out = append(out, name)
+		out = append(out, on)
 	}
 	if rows.Err() != nil {
 		return nil, ErrUnavailable
@@ -114,10 +121,10 @@ func (c PoolCatalog) ExtensionsIn(ctx context.Context, database string) ([]strin
 }
 
 // Extensions asks PostgreSQL which of the named extensions it offers, and every
-// project database which extensions are on there. Each database needs a
-// connection of its own and the administrator has few, so they are asked one
-// after the other. Each has a short time to answer: one that is busy or locked
-// must not keep the others from being shown, and stays unknown.
+// project database which extensions are on there and in which version. Each
+// database needs a connection of its own and the administrator has few, so they are
+// asked one after the other. Each has a short time to answer: one that is busy or
+// locked must not keep the others from being shown, and stays unknown.
 func (s *Service) Extensions(ctx context.Context, names []string) (Extensions, error) {
 	if s == nil || s.catalog == nil {
 		return Extensions{}, ErrNotConfigured
@@ -154,8 +161,8 @@ func (s *Service) Extensions(ctx context.Context, names []string) (Extensions, e
 		if err != nil {
 			continue
 		}
-		slices.Sort(on)
-		out.Databases[i].Known, out.Databases[i].On = true, append([]string{}, on...)
+		slices.SortFunc(on, func(a, b ExtensionOn) int { return strings.Compare(a.Name, b.Name) })
+		out.Databases[i].Known, out.Databases[i].On = true, append([]ExtensionOn{}, on...)
 	}
 	return out, nil
 }

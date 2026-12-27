@@ -37,6 +37,7 @@ This is a sign-off record, not a substitute for automated evidence. Every checke
 
 - [ ] The [rehearsal](TESTING.md#rehearsal-of-a-system) passed on every system of [COMPATIBILITY.md](COMPATIBILITY.md#operating-systems), also on the virtual machines of `systems.yml`, on AlmaLinux with SELinux enforcing.
 - [ ] Updates, clean-up and restarts from the console do what they showed before, and nothing else.
+- [ ] Extensions from the console (PG-015): installing brings what was shown and restarts nothing, on and off change the chosen project database only, `pg_stat_statements` restarts PostgreSQL once, they come back with a backup and on a new server, and the uninstaller takes their packages on a server with a complete record.
 - [ ] Existing-postgres installer mode rehearsed, once it exists as a live install.
 - [ ] Selected and detected PostgreSQL/Redis/PgBouncer versions match the release compatibility matrix and exact artifacts/digests are recorded.
 - [ ] PostgreSQL and PgBouncer existing/fresh modes pass independently; existing PostgreSQL preserve mode proves zero unapproved package/config/restart/extension changes.

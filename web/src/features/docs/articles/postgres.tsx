@@ -761,7 +761,8 @@ export function PostgresExtensions() {
       <p>
         Choose <Ui>Databases</Ui> in its row, then <Ui>Turn off</Ui> beside the database. That takes the extension out
         of this one database: its types and functions, and tables that the extension itself brought. PostgreSQL calls
-        this <code>DROP EXTENSION</code>. Your own tables and their rows stay.
+        this <code>DROP EXTENSION</code>. Your own tables and their rows stay. When one of them was added to the extension with{" "}
+        <code>ALTER EXTENSION</code>, it would go too, so Redgres refuses.
       </p>
       <p>
         While a column, an index, a view or a function of the database still uses the extension, PostgreSQL refuses and
@@ -797,8 +798,13 @@ export function PostgresExtensions() {
       <p>
         Redgres names the library in a settings file of its own, <code>redgres-preload.conf</code>, waits for a running
         backup to end, restarts PostgreSQL and asks it whether the library is loaded. If PostgreSQL does not start with
-        it, Redgres puts the file back as it was and starts PostgreSQL again. After this one restart you turn
+        it, Redgres goes back to what ran before and starts PostgreSQL again. After this one restart you turn
         pg_stat_statements on in a database like any other.
+      </p>
+      <p>
+        The user of a database that has it on sees the text of its own statements. Of the other databases it sees how
+        often statements ran and how long they took, and not what they say. Statements such as{" "}
+        <code>CREATE ROLE</code> are not kept, because their text can hold a password.
       </p>
       <p>
         Once loaded, it counts whether a database has it on or not, which costs a little with every query. To take it
@@ -806,6 +812,9 @@ export function PostgresExtensions() {
       </p>
       <Cmd id="postgres-preload-remove" />
       <Cmd id="postgres-restart" />
+      <p>
+        Then choose <Ui>Look again</Ui> on the page.
+      </p>
       <H2>When the page says no</H2>
       <Case see="The package sources of this server do not offer it">
         <p>
@@ -830,12 +839,12 @@ export function PostgresExtensions() {
         </p>
         <Cmd id="health-updates-look" />
       </Case>
-      <Case see="Its package needs the newest PostgreSQL first">
+      <Case see="It needs the updates of this server first">
         <p>
-          The package was built for a newer update of PostgreSQL than the one that runs here, so installing it would
-          update PostgreSQL and restart it on the way. This page never does that. Choose <Ui>Open updates</Ui> and
-          install the update of PostgreSQL on the page <Ui>Updates and clean-up</Ui>, which asks for the restart as
-          always. Then the row offers <Ui>Install</Ui>. See <DocLink to="updates" />.
+          Installing it would also change packages that are here already. Mostly that is PostgreSQL, because the extension
+          was built for a newer update of it, and PostgreSQL would restart on the way. This page never does that. Choose{" "}
+          <Ui>Open updates</Ui> and install the updates on the page <Ui>Updates and clean-up</Ui>, which asks for the
+          restart as always. Then the row offers <Ui>Install</Ui>. See <DocLink to="updates" />.
         </p>
       </Case>
       <Case see="The database has functions of its own in the schema public">
@@ -872,7 +881,7 @@ export function PostgresExtensions() {
         <Cmd id="postgres-shell" />
         <Example title="In psql">{"ALTER SYSTEM SET shared_preload_libraries = 'auto_explain', 'pg_stat_statements';"}</Example>
         <p>
-          Then restart PostgreSQL. After that the row offers <Ui>Databases</Ui>.
+          Then restart PostgreSQL, and choose <Ui>Look again</Ui> on the page. After that the row offers <Ui>Databases</Ui>.
         </p>
         <Cmd id="postgres-restart" />
       </Case>
@@ -897,6 +906,11 @@ export function PostgresExtensions() {
 SELECT name, installed_version, default_version FROM pg_available_extensions WHERE installed_version <> default_version;
 ALTER EXTENSION vector UPDATE;`}
       </Example>
+      <p>
+        The script of the update runs with every right and also looks for functions in the schema <code>public</code>. So
+        stop the application, look first at what is there with <code>\df public.*</code> and{" "}
+        <code>\do public.*</code>, and go on only where you trust all of it.
+      </p>
       <p>
         Replace DATABASE. The second line lists what has a newer version waiting in this database, by the name SQL has
         for it: pgvector is <code>vector</code> there. Put that name into the third line. PostGIS has a function of its
@@ -936,12 +950,9 @@ ALTER EXTENSION vector UPDATE;`}
       <Cmd id="extension-by-hand" />
       <p>
         The page lists such an extension under <Ui>Added by hand</Ui>, with its database. Redgres never changes it:
-        turning it off and updating it stay work in psql. A restore on the page <Ui>Backup and restore</Ui> does not make
-        it either, and names what it left out: see{" "}
-        <DocLink to="restore" at="What does not come back">
-          What does not come back
-        </DocLink>
-        .
+        turning it off and updating it stay work in psql. A restore on the page <Ui>Backup and restore</Ui> makes
+        it again as long as the database that is there now has it. Otherwise the restore names it and changes nothing,
+        and the database comes back by hand only: see <DocLink to="restore-by-hand" />.
       </p>
     </>
   );

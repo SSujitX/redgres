@@ -347,16 +347,37 @@ export const test = base.extend<ShellFixtures>({
 });
 
 /** What stands above a part of the page and is cut by the lower edge of the top bar, even if by a single pixel. */
-export function cutByTheBar(part: Locator): Promise<string[]> {
-  return part.evaluate((node) => {
-    const bar = document.querySelector(".topbar")!.getBoundingClientRect().bottom;
-    // The places first: they leave a handful of the thousands of elements for the slow questions.
-    return Array.from(document.querySelectorAll(".workspace *"), (item) => ({ item, box: item.getBoundingClientRect() }))
-      .filter(({ box }) => box.height > 0 && box.top < bar - 0.01 && box.bottom > bar + 0.01)
-      .filter(({ item }) => item.compareDocumentPosition(node) === Node.DOCUMENT_POSITION_FOLLOWING)
-      .filter(({ item }) => item.checkVisibility({ visibilityProperty: true }) && !item.closest(".visually-hidden, .docs-index"))
-      .map(({ item, box }) => `${item.tagName} ${item.className}: ${box.top} to ${box.bottom}, the bar ends at ${bar}`);
-  });
+export async function cutByTheBar(part: Locator): Promise<string[]> {
+  await part.waitFor({ state: "attached" });
+  return cutAbove(part, false);
+}
+
+/** The same for each of many places, after the page went there as a link does. All in one go: there can be hundreds. */
+export function cutWhereLinksLead(targets: Locator): Promise<string[]> {
+  return cutAbove(targets, true);
+}
+
+function cutAbove(parts: Locator, go: boolean): Promise<string[]> {
+  return parts.evaluateAll(
+    (nodes, go) =>
+      nodes.flatMap((node) => {
+        if (go) {
+          node.scrollIntoView({ block: "start" });
+          // One of the last cannot come up to the bar.
+          if (window.scrollY >= document.documentElement.scrollHeight - window.innerHeight - 1) {
+            return [];
+          }
+        }
+        const bar = document.querySelector(".topbar")!.getBoundingClientRect().bottom;
+        // The places first: they leave a handful of the thousands of elements for the slow questions.
+        return Array.from(document.querySelectorAll(".workspace *"), (item) => ({ item, box: item.getBoundingClientRect() }))
+          .filter(({ box }) => box.height > 0 && box.top < bar - 0.01 && box.bottom > bar + 0.01)
+          .filter(({ item }) => item.compareDocumentPosition(node) === Node.DOCUMENT_POSITION_FOLLOWING)
+          .filter(({ item }) => item.checkVisibility({ visibilityProperty: true }) && !item.closest(".visually-hidden, .docs-index"))
+          .map(({ item, box }) => `above ${node.id}: ${item.tagName} ${item.className}: ${box.top} to ${box.bottom}, the bar ends at ${bar}`);
+      }),
+    go,
+  );
 }
 
 /** The text of an element, cut where the browser goes to the next line. */

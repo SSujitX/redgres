@@ -40,8 +40,9 @@ type Extension struct {
 	Name  string
 	Group Group
 	// Preload is the library that PostgreSQL has to load at its start before the
-	// extension works. Only libraries of PostgreSQL itself may stand here: a package
-	// that is removed later must never keep PostgreSQL from starting.
+	// extension works. Only libraries that come with PostgreSQL itself may stand here:
+	// removing the package of an extension must never keep PostgreSQL from starting. On
+	// AlmaLinux they are in the package contrib, which the installer brings.
 	Preload string
 
 	// The packages that hold it, with %d for the major version of PostgreSQL. Both are

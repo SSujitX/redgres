@@ -45,6 +45,10 @@ const (
    FROM pg_available_extensions x JOIN pg_available_extension_versions v ON v.name = x.name AND v.version = x.default_version
    WHERE x.name = :'extension'),
  'on', EXISTS (SELECT FROM pg_extension e WHERE e.extname = :'extension'),
+ 'holds', EXISTS (SELECT FROM pg_extension e
+   JOIN pg_depend m ON m.refclassid = 'pg_extension'::regclass AND m.refobjid = e.oid AND m.deptype = 'e' AND m.classid = 'pg_class'::regclass
+   JOIN pg_class c ON c.oid = m.objid LEFT JOIN pg_roles o ON o.oid = c.relowner
+   WHERE e.extname = :'extension' AND o.rolsuper IS NOT TRUE),
  'loaded', current_setting('shared_preload_libraries'));
 `
 
@@ -72,10 +76,21 @@ COMMIT;
 	// without the rights of an administrator: the script could call it. The locks keep
 	// the project from making one, moving one there or putting another schema in the
 	// place of public while the script runs; they let everybody read and call what
-	// there is. Whatever psql makes of the answer that is not yes ends without the
-	// extension.
+	// there is.
+	//
+	// They do not keep out what a transaction made before and has not committed yet:
+	// PostgreSQL holds its own locks on the catalogue only for the length of a
+	// statement. Nobody sees such a function, and it is there as soon as that
+	// transaction ends. So nothing is made while another transaction of this database
+	// has written something. That is asked ahead of the functions and in a statement of
+	// its own, so that what has ended by then is seen by the next one.
+	//
+	// Whatever psql makes of an answer that is not yes ends without the extension.
 	turnOnInPlace = lockWait + `BEGIN;
 LOCK TABLE pg_catalog.pg_namespace, pg_catalog.pg_proc, pg_catalog.pg_operator IN SHARE ROW EXCLUSIVE MODE;
+SELECT NOT EXISTS (SELECT FROM pg_stat_activity a WHERE a.datname = current_database() AND a.pid <> pg_backend_pid() AND a.backend_xid IS NOT NULL)
+ AND NOT EXISTS (SELECT FROM pg_prepared_xacts x WHERE x.database = current_database()) AS quiet \gset
+\if :quiet
 SELECT NOT EXISTS (SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace LEFT JOIN pg_roles r ON r.oid = p.proowner
    WHERE n.nspname = 'public' AND r.rolsuper IS NOT TRUE)
  AND NOT EXISTS (SELECT FROM pg_operator o JOIN pg_namespace n ON n.oid = o.oprnamespace LEFT JOIN pg_roles r ON r.oid = o.oprowner
@@ -88,9 +103,17 @@ COMMIT;
 ROLLBACK;
 \echo ` + ownFunctions + `
 \endif
+\else
+ROLLBACK;
+\echo ` + openWriters + `
+\endif
 `
 	madeInPlace  = "made"
 	ownFunctions = "own_functions"
+	openWriters  = "open_writers"
+	// inPlaceTries is how often that is tried while other transactions write. Most of
+	// them end within milliseconds.
+	inPlaceTries = 20
 
 	// Without CASCADE: when a column, an index, a view or a function still needs the
 	// extension, PostgreSQL refuses and says which.
@@ -132,7 +155,10 @@ type databaseFacts struct {
 		Schema      bool     `json:"schema"` // its control file names the schema it has to be in
 		Requires    []string `json:"requires"`
 	} `json:"offered"`
-	On     bool   `json:"on"`
+	On bool `json:"on"`
+	// Holds is a table, a view or a sequence of the project among the parts of the
+	// extension. Only its owner can have put it there, with ALTER EXTENSION ... ADD.
+	Holds  bool   `json:"holds"`
 	Loaded string `json:"loaded"` // shared_preload_libraries of the running PostgreSQL
 }
 
@@ -282,12 +308,15 @@ func (j *Job) extensionOn(ctx context.Context, pg cluster, entry pgextensions.Ex
 	case inPlace:
 		fmt.Fprintf(j.out, "Turning %s on in the database %s. It can only be made in the schema public itself, and that is done only while the project has no function or operator of its own there.\n", name, database)
 		var out string
-		if out, err = j.psql(ctx, pg, database, changeTime, turnOnInPlace, "extension="+name); err == nil {
-			switch strings.TrimSpace(out) {
+		if out, err = j.inPlace(ctx, pg, database, name); err == nil {
+			switch out {
 			case madeInPlace:
 			case ownFunctions:
 				fmt.Fprintf(j.out, "The schema public of this database has functions or operators of its own. PostgreSQL could run them with all rights while it makes %s, so nothing was changed.\n", name)
 				return fail(servercare.FailedOwnFunctions, errors.New("the database has functions or operators of its own in the schema public"))
+			case openWriters:
+				fmt.Fprintf(j.out, "Other transactions in this database write and have not ended. One of them could make a function that PostgreSQL then runs with all rights while it makes %s, so nothing was changed. pg_stat_activity shows them, and pg_prepared_xacts the prepared ones.\n", name)
+				return fail(servercare.FailedDatabaseBusy, errors.New("other transactions of the database write and do not end"))
 			default:
 				return fail(servercare.FailedInternal, errors.New("psql did not say whether the extension was made"))
 			}
@@ -298,6 +327,24 @@ func (j *Job) extensionOn(ctx context.Context, pg cluster, entry pgextensions.Ex
 	}
 	fmt.Fprintf(j.out, "%s is on.\n", name)
 	return nil
+}
+
+// inPlace makes an extension that cannot be moved, and says what psql said. While
+// other transactions of the database write, it tries again: each try holds its
+// locks only for a moment, so that nobody waits for that.
+func (j *Job) inPlace(ctx context.Context, pg cluster, database, name string) (string, error) {
+	for try := 1; ; try++ {
+		out, err := j.psql(ctx, pg, database, changeTime, turnOnInPlace, "extension="+name)
+		out = strings.TrimSpace(out)
+		if err != nil || out != openWriters || try == inPlaceTries {
+			return out, err
+		}
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(j.poll):
+		}
+	}
 }
 
 // extensionOff turns it off there, when nothing uses it (point 9). What still
@@ -315,6 +362,11 @@ func (j *Job) extensionOff(ctx context.Context, pg cluster, entry pgextensions.E
 	if !facts.On {
 		fmt.Fprintf(j.out, "%s is off in the database %s already.\n", name, database)
 		return nil
+	}
+	if facts.Holds {
+		// PostgreSQL would delete it with its rows, also without CASCADE.
+		fmt.Fprintf(j.out, "A table of the project was added to %s with ALTER EXTENSION. It would be deleted together with the extension, so nothing was changed. ALTER EXTENSION %s DROP TABLE takes it out first and keeps its rows.\n", name, name)
+		return fail(servercare.FailedInUse, errors.New("a table of the project is a part of the extension"))
 	}
 	fmt.Fprintf(j.out, "Turning %s off in the database %s. Only the extension is removed: when something in the database still needs it, PostgreSQL refuses and nothing changes.\n", name, database)
 	if _, err = j.psql(ctx, pg, database, changeTime, turnOff, "extension="+name); err != nil {
@@ -400,9 +452,16 @@ func preloadFile(pg cluster) string { return confDir(pg) + "/" + pgextensions.Pr
 
 // preloadText is the whole file. The names were checked, so none needs quotes of
 // its own.
+//
+// pg_stat_statements keeps the text of what it counts, on the disk too. It takes the
+// values out of a SELECT or an INSERT, but not the password out of a CREATE ROLE.
 func preloadText(list []string) string {
-	return "# Redgres wrote this file. It names the libraries that PostgreSQL loads at its start. Do not change it by hand: Redgres stops when it finds something here that it did not write.\n" +
+	text := "# Redgres wrote this file. It names the libraries that PostgreSQL loads at its start. Do not change it by hand: Redgres stops when it finds something here that it did not write.\n" +
 		"shared_preload_libraries = '" + strings.Join(list, ",") + "'\n"
+	if slices.Contains(list, "pg_stat_statements") {
+		text += "# Statements such as CREATE ROLE can hold a password, so their text is not kept.\npg_stat_statements.track_utility = off\n"
+	}
+	return text
 }
 
 // preload asks the database postgres about shared_preload_libraries.
@@ -471,7 +530,7 @@ func (j *Job) extensionLoad(ctx context.Context, boot Boot, pg cluster, entry pg
 		// PostgreSQL does not say in a way that holds in every language whether such a
 		// line only waits for a restart or is wrong. With a wrong one it would not start
 		// again, and putting one file back would not help.
-		fmt.Fprintf(j.out, "PostgreSQL cannot use %d lines of its settings as they are: they are wrong, or they wait for a restart (see pg_file_settings). With a wrong line it would not start again, so nothing was changed. Restart PostgreSQL by itself first.\n", facts.Refused)
+		fmt.Fprintf(j.out, "Lines of its settings that PostgreSQL cannot use as they are: %d. Each is wrong, or waits for a restart (see pg_file_settings). With a wrong line it would not start again, so nothing was changed. Restart PostgreSQL by itself first.\n", facts.Refused)
 		return fail(servercare.FailedPreloadRefused, errors.New("the settings of PostgreSQL have lines that it cannot use as they are"))
 	}
 	if err := j.backupOver(ctx); err != nil {

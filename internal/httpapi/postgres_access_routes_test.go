@@ -34,11 +34,19 @@ func accessServer(t *testing.T) *Server {
 	return srv
 }
 
+// jobSays replaces the result as the job does. Windows refuses that for a moment
+// while the console reads the old one.
 func jobSays(t *testing.T, srv *Server, result pgaccess.Result) {
 	t.Helper()
 	result.At = time.Now()
-	if err := pgaccess.WriteResult(srv.accessResultFile, result); err != nil {
-		t.Fatal(err)
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		err := pgaccess.WriteResult(srv.accessResultFile, result)
+		if err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal(err)
+		}
 	}
 }
 

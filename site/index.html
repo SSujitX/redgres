@@ -100,10 +100,6 @@
             through PgBouncer.
           </p>
           <p>Show or renew the password later, duplicate the database, or see who may connect to it.</p>
-          <p>
-            Add extensions from a page that says what each one is for, pgvector and PostGIS among them, and turn them on for
-            the databases that need them.
-          </p>
         </div>
         <a class="shot shot-database" href="assets/screens/database-light.webp">
           <picture>
@@ -130,6 +126,28 @@
             <source media="(max-width: 599px)" srcset="assets/screens/phone-rows-light.webp" width="390" height="844" />
             <source media="(prefers-color-scheme: dark)" srcset="assets/screens/rows-dark.webp" />
             <img src="assets/screens/rows-light.webp" width="1440" height="900" loading="lazy" alt="The table orders with the first of its 63,418 rows: number, status, total, country and date, and a search above them." />
+          </picture>
+        </a>
+      </section>
+
+      <section class="row page" aria-labelledby="extensions">
+        <div class="words">
+          <h2 id="extensions">Extensions, where a database needs them</h2>
+          <p>
+            One page lists 27 extensions of PostgreSQL and says what each is for: pgvector for search by meaning, PostGIS for
+            maps, pg_trgm for search in text.
+          </p>
+          <p>
+            Installing one shows what is downloaded and how far it is, and PostgreSQL keeps running. Then you turn it on for
+            single databases. One of them, for finding slow queries, needs a restart first, and the page says so before.
+          </p>
+        </div>
+        <a class="shot shot-extensions" href="assets/screens/extensions-light.webp">
+          <picture>
+            <source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="assets/screens/phone-extensions-dark.webp" width="390" height="844" />
+            <source media="(max-width: 599px)" srcset="assets/screens/phone-extensions-light.webp" width="390" height="844" />
+            <source media="(prefers-color-scheme: dark)" srcset="assets/screens/extensions-dark.webp" />
+            <img src="assets/screens/extensions-light.webp" width="1440" height="900" loading="lazy" alt="The page Extensions: a list by purpose, each extension with what it is for, whether it is installed and the databases it is on in." />
           </picture>
         </a>
       </section>

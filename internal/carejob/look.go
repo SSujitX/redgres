@@ -120,6 +120,11 @@ func (j *Job) see(ctx context.Context, boot Boot, old servercare.State, refresh 
 	state.RebootNeeded, state.RebootFor = j.rebootNeeded(ctx)
 	state.Services = j.services(ctx)
 	state.RestartNeeded = j.outdated(ctx, state.Services)
+	// Somebody asked for something meanwhile, and what came last here was not asked any
+	// more. It must not count as what the server is like.
+	if err := ctx.Err(); err != nil {
+		return state, d, err
+	}
 	d.Plan = digest(struct {
 		Updates   string
 		HeldBack  []string

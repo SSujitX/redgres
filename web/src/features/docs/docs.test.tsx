@@ -425,7 +425,7 @@ describe("the article on extensions", () => {
     const text = show("postgres-extensions").text();
     expect(within(text).getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent)).toEqual([
       "The package sources of this server do not offer it",
-      "Its package needs the newest PostgreSQL first",
+      "It needs the updates of this server first",
       "The database has functions of its own in the schema public",
       "shared_preload_libraries was set by hand on this server",
       "This PostgreSQL was not set up by the Redgres installer",
@@ -436,6 +436,10 @@ describe("the article on extensions", () => {
     const text = show("postgres-extensions", null, undefined, system).text();
     expect(within(text).queryByText("Turn on the package source CRB") !== null).toBe(system === "rhel");
     expect(lookupCommand("extension-crb", system) !== undefined).toBe(system === "rhel");
+  });
+
+  it.each(["restore", "restore-by-hand"])("%s: a restore that lacks one leads to the page that installs it", (id) => {
+    expect(show(id).text()).toHaveTextContent(id === "restore" ? "Install it on that page, then restore again." : "look on its page Extensions first");
   });
 
   it("hands the names to psql as values, never as a part of the SQL", () => {

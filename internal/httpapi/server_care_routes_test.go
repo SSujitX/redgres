@@ -639,8 +639,8 @@ func TestServerCareNotStarted(t *testing.T) {
 	f.srv.careTimes.start = 100 * time.Millisecond
 	defer watchCare(f.srv)()
 	f.jobRuns.Store(true) // the look of the timer goes first
-	f.accepted(f.ask("reboot", ""))
-	time.Sleep(200 * time.Millisecond)
+	asked := f.accepted(f.ask("reboot", ""))
+	time.Sleep(time.Until(asked.At.Add(2 * f.srv.careTimes.start)))
 	if run := f.read().Run; !run.Waiting {
 		t.Fatalf("behind another job: %+v", run)
 	}
@@ -650,6 +650,8 @@ func TestServerCareNotStarted(t *testing.T) {
 	if run := f.read().Run; run.Waiting || run.Running || run.Failed != careNotStarted || run.EndedAt == nil {
 		t.Fatalf("not started: %+v", run)
 	}
+	// Behind another job again, or this one is withdrawn before the test can read it.
+	f.jobRuns.Store(true)
 	f.accepted(f.ask("restart", `"service":"tunnel"`))
 }
 
