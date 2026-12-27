@@ -130,8 +130,8 @@ export function WhatRedgresDoes() {
         <li>It does not run SQL you type. Use pgAdmin or psql for that.</li>
         <li>It does not manage more than one server, or more than one owner.</li>
         <li>
-          It does not take its backups to another computer by itself. You download them, or give it a command that sends
-          them away. See <DocLink to="backups" />.
+          Its backups stay on this server until you give it a place for the copies, or download them. See{" "}
+          <DocLink to="backups" />.
         </li>
       </ul>
       <p>
@@ -220,12 +220,12 @@ export function FirstSteps() {
       <H2>Think of the day something breaks</H2>
       <ul>
         <li>
-          Backups run by themselves, every day unless you choose other days, but they stay on this server. Download one
-          every week. That file brings everything back on a new server:{" "}
-          <DocLink to="backups" at="Take one to another computer">
-            Take one to another computer
+          Backups run by themselves, every day unless you choose other times, but they stay on this server. Let Redgres
+          send each one to another place:{" "}
+          <DocLink to="backups" at="Send each one away by itself">
+            Send each one away by itself
           </DocLink>
-          .
+          . Without such a place, download one every week.
         </li>
         <li>
           Let Redgres write to you when something goes wrong: <DocLink to="alerts" />.

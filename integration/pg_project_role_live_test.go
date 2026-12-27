@@ -178,7 +178,7 @@ func TestLiveProjectLoginProblems(t *testing.T) {
 	l.superuser(t, "ALTER ROLE "+l.owner+" NOLOGIN")
 	refused("PostgreSQL does not let " + l.owner + " sign in")
 	l.superuser(t, "ALTER ROLE "+l.owner+" LOGIN CONNECTION LIMIT 0")
-	refused("connections for this role are in use")
+	refused("All connections that " + l.owner + " may hold are in use")
 	l.superuser(t, "ALTER ROLE "+l.owner+" CONNECTION LIMIT -1 PASSWORD 'changed-elsewhere'")
 	refused("The saved password of " + l.owner + " no longer works.")
 	vault := livePGConn(t, l.host, l.port, "database_console_vault", "postgres", livePGPassword(t, livePasswordFile(t)))

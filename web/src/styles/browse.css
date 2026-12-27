@@ -147,7 +147,9 @@
   overflow-wrap: anywhere;
 }
 
+/* It takes the width that the name leaves, so a long line of facts does not send the buttons below. */
 .open-about {
+  contain: inline-size;
   margin-top: 4px;
 }
 

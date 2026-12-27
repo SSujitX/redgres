@@ -147,8 +147,7 @@ export function Backups() {
       <H2>Send each one away by itself</H2>
       <p>
         After each automatic backup Redgres can send the same locked file as a download to another place: a storage with
-        S3, as Amazon, Hetzner, Cloudflare, Backblaze and many others have it, or a server with SFTP. Nobody there can
-        read it.
+        S3, as many providers have it, or a server with SFTP. Nobody there can read it.
       </p>
       <ol>
         <li>
@@ -180,8 +179,9 @@ export function Backups() {
           server, so several servers can use one bucket.
         </Term>
         <Term name="Safe from somebody who breaks in">
-          Choose <Ui>Always, delete nothing</Ui> and a key that may not delete. Then nobody can delete the copies from
-          this server. Let a rule of your storage delete the old ones.
+          Choose <Ui>Always, delete nothing</Ui>, a key that may not delete, and a storage that keeps old versions,
+          because such a key can still overwrite a file. Then the copies cannot be destroyed from this server. Let a rule
+          of your storage delete the old ones.
         </Term>
         <Term name="Where the key and the password are">
           In a file on this server that only root can read. The console cannot show them again, and they are in no backup.

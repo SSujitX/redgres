@@ -1259,11 +1259,11 @@ export function PostgresSlow() {
       </p>
       <p>
         End the connection. When it comes back, the program has a fault: it opens a transaction, then waits for something
-        else, such as another website, or forgets to end it after an error. You can let PostgreSQL end such transactions by
-        itself. This sets ten minutes for one user, from its next connection on:
+        else, such as another website, or forgets to end it after an error. PostgreSQL ends such a transaction by itself
+        after ten minutes. This makes it one minute for one user, from its next connection on:
       </p>
       <Cmd id="postgres-shell" />
-      <Example title="In psql">{"ALTER ROLE app_shop SET idle_in_transaction_session_timeout = '10min';"}</Example>
+      <Example title="In psql">{"ALTER ROLE app_shop SET idle_in_transaction_session_timeout = '1min';"}</Example>
       <H2>One query takes long</H2>
       <p>
         A report or an export may take minutes, and that is fine as long as nobody waits for it. If the same query stands

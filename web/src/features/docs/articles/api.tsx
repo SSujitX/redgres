@@ -52,8 +52,8 @@ export function ApiKeys() {
         switch guards Redis users.
       </p>
       <p>
-        A key deletes a database only when a command of yours has copied the newest backup to another computer. If you
-        downloaded it instead, delete the database in the console.
+        A key deletes a database only when the newest backup has been copied to another place, by Redgres or by a command
+        of yours. If you downloaded it instead, delete the database in the console.
       </p>
       <p>
         <Ui>Create and set up</Ui> and <Ui>Show and renew passwords</Ui> hand passwords to whoever holds the key. With the
