@@ -1,5 +1,6 @@
 import { useId, type ReactNode } from "react";
 import type { Backup, Backups } from "../../api/backups";
+import { displayText } from "../../text/displayText";
 import CopyCommand from "../../components/CopyCommand";
 import { countOf } from "../../text/formatCount";
 import { plainSize, sinceThen } from "../server/words";
@@ -13,7 +14,7 @@ const freshFor = 7 * 86_400_000;
 /** The page cannot turn on what root turned off. */
 const startTimer = "sudo systemctl enable --now redgres-backup.timer";
 
-type BackupFactsProps = Pick<Backups, "backups" | "downloaded" | "overdue" | "schedule"> & {
+type BackupFactsProps = Pick<Backups, "backups" | "downloaded" | "overdue" | "schedule" | "copies"> & {
   /** When the command of the owner last took one to another server. */
   copiedAt: string | null;
   /** Nothing on this server can make a backup. */
@@ -29,7 +30,7 @@ type Fact = { mark: "good" | "bad" | "old" | "unknown"; text: string; detail: Re
 const names = ["Last backup", "Restore test", "Copy outside this server", "Automatic backups"];
 
 /** Is there a backup, does it work, is there one elsewhere, and when does the next one come? */
-export default function BackupFacts({ backups, downloaded, overdue, schedule, copiedAt, helpless, waits, onDownload, onSchedule }: BackupFactsProps) {
+export default function BackupFacts({ backups, downloaded, overdue, schedule, copiedAt, copies, helpless, waits, onDownload, onSchedule }: BackupFactsProps) {
   const id = useId();
   const last = lastOwn(backups);
   const facts = [lastFact(last, overdue, !schedule?.next_at), testFact(last, lastTested(backups)), copyFact(), scheduleFact()];
@@ -37,6 +38,17 @@ export default function BackupFacts({ backups, downloaded, overdue, schedule, co
   function copyFact(): Fact {
     const copied = Date.parse(copiedAt ?? "") || 0;
     const taken = Date.parse(downloaded?.at ?? "") || 0;
+    const sentAt = copies?.good?.ended_at ?? "";
+    const sent = Date.parse(sentAt) || 0;
+    if (copies?.place && sent > 0 && sent >= copied && sent > taken) {
+      // What went wrong and when it is tried again stands with the copies.
+      const failing = Boolean(copies.last?.failed);
+      return {
+        mark: failing || sinceMs(sentAt) >= freshFor ? "old" : "good",
+        text: `Copied ${sinceThen(sentAt)}`,
+        detail: failing ? "The one after it did not work." : `By Redgres, to ${displayText(copies.place.address)}`,
+      };
+    }
     if (copied > taken) {
       return { mark: sinceMs(copiedAt ?? "") < freshFor ? "good" : "old", text: `Copied ${sinceThen(copiedAt ?? "")}`, detail: "By your own command" };
     }

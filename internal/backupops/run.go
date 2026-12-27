@@ -286,7 +286,7 @@ func (r *runner) produce(ctx context.Context, catalog *catalog, status *backup.S
 	}
 	defer set.close()
 	recordSet(status, set, nil)
-	status.OffHost = backup.OffHostStatus{}
+	status.OffHost = backup.OffHostStatus{LastGoodAt: status.OffHost.LastGoodAt}
 	r.logf("backup set %s: %d databases, %d bytes", set.id, status.LastBackup.DatabaseCount, set.sizeBytes())
 
 	// The set is complete from here on. It is kept even when the restore test
@@ -305,7 +305,9 @@ func (r *runner) produce(ctx context.Context, catalog *catalog, status *backup.S
 		// A set that failed the test is copied as well: if this server is lost,
 		// it may be all there is. The set still belongs to root here, so nobody
 		// can plant a link for the owner's command to follow.
-		offHostErr = r.copyOffHost(ctx, set, status)
+		if offHostErr = r.copyOffHost(ctx, set, status); offHostErr != nil {
+			status.OffHost.Failed = backup.OffHostCommandFailed
+		}
 	}
 	if err := set.handOver(); err != nil {
 		return false, failure(backup.FailureStorage, err)
@@ -632,7 +634,7 @@ func (r *runner) copyOffHost(ctx context.Context, set *backupSet, status *backup
 	if err := set.writeManifest(); err != nil {
 		return failure(backup.FailureStorage, err)
 	}
-	status.OffHost = backup.OffHostStatus{Completed: true, CopiedAt: &now}
+	status.OffHost = backup.OffHostStatus{Completed: true, CopiedAt: &now, LastGoodAt: &now}
 	r.logf("off-host copy completed")
 	return nil
 }

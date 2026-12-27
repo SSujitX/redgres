@@ -1,0 +1,15 @@
+[Unit]
+Description=Copies of the Redgres backups away from this server (socket)
+Documentation=https://github.com/SSujitX/redgres
+
+[Socket]
+ListenStream=/run/redgres-copies.sock
+# Only root and redgres.service can ask. The helper checks the caller as well, and it
+# changes nothing without the password of the owner.
+SocketUser=root
+SocketGroup=redgres
+SocketMode=0660
+RemoveOnStop=true
+
+[Install]
+WantedBy=sockets.target

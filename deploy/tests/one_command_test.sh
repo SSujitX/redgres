@@ -1108,7 +1108,7 @@ install_application() {
   cp -r "${repo}/deploy/lib" "${repo}/deploy/systemd" "${repo}/deploy/install.sh" "${extract}/installer/"
   sed -i -E "s#(^|[^A-Za-z0-9._}/])/(opt|etc|var|run)/#\1${R}/\2/#g" "${extract}/installer/lib/"*.sh
   echo 'redgres_ensure_restore_account() { :; }' >>"${extract}/installer/lib/backup_units.sh"
-  printf '#!/bin/sh\necho usage: redgres [serve, backup run, backup due, backup restore-job] >&2\nexit 2\n' >"${extract}/redgres"
+  printf '#!/bin/sh\necho usage: redgres [serve, backup run, backup due, backup copies, backup restore-job] >&2\nexit 2\n' >"${extract}/redgres"
   chmod +x "${extract}/redgres"
   echo 1.5.0 >"${extract}/VERSION"
   : >"${R}/calls"
@@ -1127,8 +1127,8 @@ connected
 : >"${R}/etc/redgres/redis-compose.yml"
 install_application
 check 'the application alone, back next to the databases it had: the backups go on' all '[[ "${rc}" -eq 0 ]]' \
-  '[[ "$(units_of_backups)" == "redgres-backup-due.service redgres-backup.path redgres-backup.service redgres-backup.timer redgres-restore.path redgres-restore.service " ]]' \
-  'grep -qx "systemctl start redgres-backup.timer" "${R}/calls"' 'grep -qx "systemctl start redgres-restore.path" "${R}/calls"' 'not_printed "Not everything"'
+  '[[ "$(units_of_backups)" == "redgres-backup-due.service redgres-backup.path redgres-backup.service redgres-backup.timer redgres-copies.service redgres-copies.socket redgres-restore.path redgres-restore.service " ]]' \
+  'grep -qx "systemctl start redgres-backup.timer" "${R}/calls"' 'grep -qx "systemctl start redgres-restore.path" "${R}/calls"' 'grep -q "^systemctl .*redgres-copies.socket" "${R}/calls"' 'not_printed "Not everything"'
 check 'and the console knows where they are' all 'grep -qx "REDGRES_BACKUP_CATALOG=.*/var/lib/redgres/backups" "${R}/etc/redgres/redgres.env"' \
   'grep -qx "systemctl try-restart redgres.service" "${R}/calls"'
 check 'the release keeps its installer, for a way back and for the update from the console' \

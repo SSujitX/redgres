@@ -204,3 +204,19 @@ PgBouncer publishes [source/tarballs](https://www.pgbouncer.org/downloads/) and 
 Official `postgres` and `redis` images do **not** start TLS by default. A plaintext loopback cell cannot satisfy §6 TLS/authentication. A local-only skippable TLS probe (`TestLivePostgresTLSVerifyFull`, `TestLiveRedisTLSFailClosed`; `REDGRES_TEST_TLS_POSTGRES_PORT`/`_CA` + `REDGRES_TEST_TLS_REDIS_URL_FILE`) runs a TLS PostgreSQL (self-signed CA generated in-container via an initdb script) and a TLS-only Redis (self-signed) to verify `verify-full` with the CA succeeds and untrusted TLS fails closed; it is not part of the jobs on GitHub and is not §6.
 
 Sources: [Docker Official Image `postgres`](https://hub.docker.com/_/postgres), [Docker Official Image `redis`](https://hub.docker.com/_/redis), and the release notes of [PostgreSQL](https://www.postgresql.org/docs/release/) and Redis [8.12](https://github.com/redis/redis/blob/8.12/00-RELEASENOTES), [8.8](https://github.com/redis/redis/blob/8.8/00-RELEASENOTES) and [8.2](https://github.com/redis/redis/blob/8.2/00-RELEASENOTES).
+
+## 9. Places for copies of the backups
+
+Redgres speaks two languages with a place for copies ([ADR-030](decisions/ADR-030-copies-away-from-the-server.md)):
+
+- **S3** with Signature 4 over HTTPS: `PutObject`, `GetObject`, `HeadObject`, `ListObjectsV2`, `DeleteObject`, and the requests of a multipart upload. Nothing beyond these is used, so it does not need one maker. The certificate has to be one that the system trusts.
+- **SFTP** version 3, signed in with an Ed25519 key or a password. `posix-rename@openssh.com`, `fsync@openssh.com` and `statvfs@openssh.com` are used when the server has them.
+
+`scripts/copies-check.sh` runs both against real servers. Accounts at providers were not tried.
+
+| Place | Tested with |
+|---|---|
+| Storage with S3 | `versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158` |
+| Server with SFTP | the OpenSSH of Debian 13 |
+
+The program contains `github.com/pkg/sftp` 1.13.13 (BSD-2-Clause) and `github.com/kr/fs` 0.1.0 (BSD-3-Clause) for it, over `golang.org/x/crypto/ssh`, which was there. The client for S3 is part of Redgres.

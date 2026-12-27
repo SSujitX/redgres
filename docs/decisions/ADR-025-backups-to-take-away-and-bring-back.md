@@ -3,7 +3,7 @@
 Status: Accepted
 Date: 2026-12-25
 Changes: [ADR-011](ADR-011-drop-backup-gate.md) (points 8 and 17), [ADR-022](ADR-022-one-command-install.md) (point 21), [ADR-023](ADR-023-saved-redis-passwords.md) (the vault key in the file, point 5), OPS-004
-Changed by: [ADR-027](ADR-027-the-owner-chooses-when-backups-run.md) (when backups run and for how long they are kept is the choice of the owner: points 4 to 6, 17 and 25), [ADR-028](ADR-028-extensions-of-postgresql-from-the-console.md) (point 15: every extension that the console offers may be made with full rights), [ADR-034](ADR-034-what-one-failure-costs-and-several-backups-a-day.md) (point 4: a backup by hand that has to delete older ones asks for the password; point 5: a backup can be without Redis or without the records of Redgres; point 6: what is kept)
+Changed by: [ADR-027](ADR-027-the-owner-chooses-when-backups-run.md) (when backups run and for how long they are kept is the choice of the owner: points 4 to 6, 17 and 25), [ADR-028](ADR-028-extensions-of-postgresql-from-the-console.md) (point 15: every extension that the console offers may be made with full rights), [ADR-034](ADR-034-what-one-failure-costs-and-several-backups-a-day.md) (point 4: a backup by hand that has to delete older ones asks for the password; point 5: a backup can be without Redis or without the records of Redgres; point 6: what is kept), [ADR-030](ADR-030-copies-away-from-the-server.md) (points 8 and 9: Redgres sends the same file to another place by itself, and keeps a password for that)
 
 ## Context
 

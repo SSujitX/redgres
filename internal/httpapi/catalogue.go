@@ -342,6 +342,11 @@ func (s *Server) endpoints() []endpoint {
 		{"POST", "/run", "Back up now", effectAdd, s.handleBackupRun},
 		{"POST", "/stop", "End the backup or the restore under way", effectChange, s.handleBackupStop},
 		{"PUT", "/schedule", "Choose when backups run by themselves, and for how long they stay", effectChange, s.handleBackupSchedule},
+		{"PUT", "/copies", "Choose the place away from this server that gets a copy of every backup", effectChange, s.handleCopiesSave},
+		{"POST", "/copies/key", "The public key for a server with SFTP", effectAdd, s.handleCopiesKey},
+		{"POST", "/copies/test", "Write, read and delete a small file at such a place", effectChange, s.handleCopiesTest},
+		{"POST", "/copies/send", "Send the newest backup there now", effectAdd, s.handleCopiesSend},
+		{"POST", "/copies/off", "Send no copies any more and forget the place", effectDestroy, s.handleCopiesOff},
 		{"POST", "/restore", "Restore a database or Redis", effectChange, s.handleBackupRestore},
 		{"POST", "/kept/{id}/exchange", "Let what a restore left behind and the present one change places", effectChange, s.handleKeptExchange},
 		{"POST", "/kept/{id}/delete", "Delete what a restore left behind", effectDestroy, s.handleKeptDelete},
@@ -354,7 +359,7 @@ func (s *Server) endpoints() []endpoint {
 		{"POST", "/file/{id}/open", "Unlock and check a backup file", effectAdd, s.handleBackupFileOpen},
 	} {
 		list = append(list, endpoint{method: one.method, path: "/api/v1/backups" + one.path, handler: one.handler, summary: one.summary,
-			console: consoleBackups, effect: one.effect, capabilities: []string{"platform.settings"}, long: one.path == "/{id}/download"})
+			console: consoleBackups, effect: one.effect, capabilities: []string{"platform.settings"}, long: one.path == "/{id}/download" || one.path == "/copies" || one.path == "/copies/test"})
 	}
 	for _, change := range []struct {
 		method, path, summary string

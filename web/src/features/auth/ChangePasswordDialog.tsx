@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type RefObject, type KeyboardEvent } from "react";
-import { changePassword, errorMessage, type TerminalAfterChange } from "../../api/auth";
+import { changePassword, errorMessage, type PasswordFollowers } from "../../api/auth";
 import Dialog from "../../components/Dialog";
 import { lockoutMessage } from "./LockoutText";
 import { useLockout } from "./useLockout";
@@ -8,7 +8,7 @@ type ChangePasswordDialogProps = {
   csrf: string;
   returnFocusRef?: RefObject<HTMLElement | null>;
   onClose: () => void;
-  onSuccess: (terminal?: TerminalAfterChange) => void;
+  onSuccess: (followers: PasswordFollowers) => void;
 };
 
 const wrongCurrent = "Current password is incorrect.";
@@ -63,7 +63,7 @@ export default function ChangePasswordDialog({
         setCurrent("");
         setNext("");
         setConfirm("");
-        onSuccess(result.body.terminal);
+        onSuccess(result.body);
         return;
       }
       if (result.status === 403 && result.body.error?.code === "reauth_required") {

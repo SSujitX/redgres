@@ -17,7 +17,16 @@ export type BackupStatus = {
     untested?: Gap[];
   };
   last_restore_test?: { completed_at?: string; outcome?: string };
-  off_host?: { configured?: boolean; completed?: boolean; copied_at?: string };
+  off_host?: {
+    configured?: boolean;
+    completed?: boolean;
+    copied_at?: string;
+    last_good_at?: string | null;
+    /** Why the last copy did not work: a code, or empty. */
+    failed?: string;
+  };
+  /** The newest backup outside of the server is too old. One that was downloaded counts, too. */
+  copy_late?: boolean;
   /** Databases that nobody made with Redgres, so the file of a backup is without them. */
   outside?: string[];
   request_id?: string;

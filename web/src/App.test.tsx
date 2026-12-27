@@ -1312,18 +1312,22 @@ describe("App session and login", () => {
     expect(screen.getByLabelText("Current password")).toHaveValue("");
   });
 
+  const forTerminal = "sudo /opt/redgres/current/redgres terminal on";
+  const forCopies = "sudo /opt/redgres/current/redgres backup copies password";
   it.each([
-    ["unchanged", "the terminal still asks for the old one"],
-    ["unknown", "the terminal did not answer"],
-    ["changed", ""],
-    ["off", ""],
-  ])("says at the sign-in what a new password did to the terminal: %s", async (terminal, words) => {
+    ["unchanged", "off", "the terminal still asks for the old one", forTerminal],
+    ["unknown", "changed", "the terminal did not answer", forTerminal],
+    ["off", "unchanged", "the helper for your copies still asks for the old one", forCopies],
+    ["unchanged", "unchanged", "the terminal and the helper for your copies still ask for the old one. These commands on the server give them", `${forTerminal} && ${forCopies}`],
+    ["changed", "changed", "", ""],
+    ["off", "off", "", ""],
+  ])("says at the sign-in what a new password did to the terminal (%s) and the copies (%s)", async (terminal, copies, words, command) => {
     stubFetch((url) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "c".repeat(64) });
       }
       if (url.includes("/api/v1/auth/password")) {
-        return jsonResponse(200, { ok: true, terminal });
+        return jsonResponse(200, { ok: true, terminal, copies });
       }
       if (url.includes("/api/v1/auth/login")) {
         return jsonResponse(401, { error: { code: "unauthorized", message: "Invalid username or password" } });
@@ -1338,10 +1342,9 @@ describe("App session and login", () => {
     fireEvent.change(screen.getByLabelText("Confirm new password"), { target: { value: "owner-secret-16" } });
     fireEvent.click(screen.getByRole("button", { name: "Change password" }));
     const username = await screen.findByLabelText("Username");
-    const command = "sudo /opt/redgres/current/redgres terminal on";
     if (words === "") {
       expect(screen.queryByRole("alert")).toBeNull();
-      expect(screen.queryByText(wholeCommand(command))).toBeNull();
+      expect(screen.queryByText(wholeCommand(forTerminal))).toBeNull();
       return;
     }
     expect(screen.getByRole("alert")).toHaveTextContent(words);

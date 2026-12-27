@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import PasswordInput from "../auth/PasswordInput";
 
-const shortest = 15;
+export const shortest = 15;
 const longest = 128;
 
 /** Why a password cannot be used for a file, or empty. It is typed again on another computer, so only signs that every keyboard has. */
@@ -25,16 +25,30 @@ type FilePasswordProps = {
   first?: boolean;
   /** Chosen here for a new file, and not typed for one that has it already. */
   fresh?: boolean;
+  /** In place of the usual words, for a password that locks more than one file. */
+  label?: string;
+  hint?: string;
+  /** Why it cannot be used, for what only the one who asks can know. */
+  wrong?: string;
   onChange: (value: string) => void;
 };
 
-export default function FilePassword({ value, submitting, first = false, fresh = false, onChange }: FilePasswordProps) {
+export default function FilePassword({
+  value,
+  submitting,
+  first = false,
+  fresh = false,
+  label = fresh ? "Password for the file" : "Password of the file",
+  hint = fresh ? `At least ${shortest} characters. You need it to open the file. Redgres does not keep it.` : "",
+  wrong = "",
+  onChange,
+}: FilePasswordProps) {
   const id = useId();
   const [shown, setShown] = useState(false);
-  const problem = fresh ? filePasswordProblem(value) : "";
+  const problem = wrong || (fresh ? filePasswordProblem(value) : "");
   return (
     <div className="field-stack">
-      <label htmlFor={id}>{fresh ? "Password for the file" : "Password of the file"}</label>
+      <label htmlFor={id}>{label}</label>
       <PasswordInput
         id={id}
         name="file_password"
@@ -48,12 +62,12 @@ export default function FilePassword({ value, submitting, first = false, fresh =
         value={value}
         readOnly={submitting}
         aria-invalid={problem !== "" || undefined}
-        aria-describedby={fresh ? `${id}-hint` : undefined}
+        aria-describedby={problem || hint ? `${id}-hint` : undefined}
         onChange={(event) => onChange(event.target.value)}
       />
-      {fresh ? (
+      {problem || hint ? (
         <p id={`${id}-hint`} className={problem ? "field-problem" : "field-hint"} role={problem ? "alert" : undefined}>
-          {problem || `At least ${shortest} characters. You need it to open the file. Redgres does not keep it.`}
+          {problem || hint}
         </p>
       ) : null}
     </div>

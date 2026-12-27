@@ -436,7 +436,7 @@ export const docArticles: readonly DocArticle[] = [
     group: "server",
     title: "Backups",
     summary: "What is saved and when, how long it stays, and how to keep one elsewhere.",
-    keywords: ["backup", "download", "automatic", "schedule", "nightly", "time", "days", "off", "keep", "password", "restic", "off-host", "copy"],
+    keywords: ["backup", "download", "automatic", "schedule", "nightly", "time", "days", "off", "keep", "password", "restic", "off-host", "copy", "copies", "s3", "bucket", "sftp", "storage box"],
     headings: [
       "What happens at a backup",
       "Choose the days and the time",
@@ -445,6 +445,8 @@ export const docArticles: readonly DocArticle[] = [
       "How long they stay",
       "Take one to another computer",
       "Send each one away by itself",
+      "Bring a copy back",
+      "With a command of your own",
       "If something is wrong",
       "What a backup cannot do",
     ],

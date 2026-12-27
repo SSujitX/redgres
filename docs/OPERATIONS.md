@@ -46,6 +46,8 @@ Full-stack hosts back themselves up, every day at 02:30 unless the owner chose s
 systemctl start redgres-backup.service              # run now, also when automatic ones are off; waits and fails when the backup fails
 cat /var/lib/redgres-backup/backup.json             # what it does right now, or how it ended
 journalctl -u redgres-backup.service --no-pager     # steps and the reason for a failure
+/opt/redgres/current/redgres backup copies          # the copies away from this server, and how the last one went
+journalctl -u redgres-copies.service --no-pager     # the same in detail
 systemctl stop redgres-backup.service               # cancel; earlier sets stay as they are
 systemctl disable --now redgres-backup.timer        # no automatic backups, whatever the console says; updates respect that
 ```
@@ -76,6 +78,8 @@ The other settings are `REDGRES_BACKUP_*` in `/etc/redgres/redgres.env` ([CONFIG
 | `off_host_failed` | The local set is good, the copy is not proven. The command must be in `/etc/redgres-offhost`. Check the command and its own log. |
 | `retention_failed` | The set is good, old sets could not be removed. Watch disk space. |
 | `cancelled`, `timed_out`, `interrupted` | The run was stopped, reached its limit or waited six hours for a restore, or ended with the host. Run again. |
+
+**Copies away from this server** ([BACKUP_RECOVERY.md](BACKUP_RECOVERY.md) section 5.1) are sent by `redgres-copies.service`, which systemd starts on `redgres-copies.socket` and which ends when there is nothing to do. The page says in words why one did not work. `systemctl stop redgres-copies.service` ends one that is under way; it begins again with the next look, at most half an hour later. `systemctl disable --now redgres-copies.socket` takes the helper off the server for good, and updates respect that. An update ends a copy that is under way and starts it anew. After a rollback to a version without them no copies are sent; the settings stay in `/etc/redgres/copies`, and the next update sends again.
 
 ### Everything on a new server
 

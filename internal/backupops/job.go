@@ -44,6 +44,9 @@ type backupJob struct {
 	// load reads the settings. It comes after the request was removed: while one is
 	// there, systemd starts the job again, and settings can be broken for days.
 	load func() (*runner, error)
+	// sendAway asks for a copy of a complete backup at the place that the owner chose
+	// (ADR-030). It does not wait for it.
+	sendAway func(ctx context.Context, id string)
 }
 
 func (j *backupJob) run(ctx context.Context) error {
@@ -190,6 +193,11 @@ func (j *backupJob) backUp(ctx context.Context, by backupwork.By, id string, rem
 	p.at("", 0, 0)
 	if err == nil {
 		j.logf("backup succeeded")
+	}
+	// The lock is free by now: a copy can take a day, and no backup waits for one. What
+	// becomes of it is no part of this run.
+	if p.run.Backup != "" && j.sendAway != nil {
+		j.sendAway(context.WithoutCancel(ctx), p.run.Backup)
 	}
 	return err
 }

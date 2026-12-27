@@ -78,6 +78,10 @@ const recorded = [
   "terminal.open",
   "terminal.end",
   "terminal.password",
+  "backup.copies",
+  "backup.copies.test",
+  "backup.copies.send",
+  "backup.copies.password",
   "tools.launch",
   "tools.pgadmin.reveal",
 ];

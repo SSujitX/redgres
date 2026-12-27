@@ -34,6 +34,7 @@ it.each<[string, object | null]>([
   ["nobody set backups up", { configured: false }],
   ["the server does not say", null],
   ["a new server has none yet", { configured: true, overdue: false, last_run: null, last_backup: null }],
+  ["a copy is somewhere else", { ...good, copy_late: false, off_host: { last_good_at: "2026-12-20T02:41:07Z", failed: "key_refused" } }],
   ["the last one is old and none was due since, as with every Sunday or when they are off", { ...good, last_backup: { completed_at: "2026-12-19T14:00:00Z" } }],
 ])("says nothing when %s", async (_, body) => {
   await show(body);
@@ -43,6 +44,8 @@ it.each<[string, object | null]>([
 it.each<[string, object]>([
   ["No backup for 3 days.", { ...good, overdue: true, last_backup: { completed_at: "2026-12-22T14:00:00Z" } }],
   ["The last backup did not work.", { ...good, last_run: { outcome: "failed" } }],
+  ["No copy of a backup has left this server for a week or more. If the server is lost, so are they all.", { ...good, copy_late: true }],
+  ["The last backup did not work.", { ...good, copy_late: true, last_run: { outcome: "failed" } }],
   ["The last backup has no good copy of 2 databases.", { ...good, last_backup: { ...good.last_backup, failed_databases: [{ name: "a" }, { name: "b" }] } }],
   ["The last backup has no good copy of Redis.", { ...good, last_run: { outcome: "failed" }, last_backup: { ...good.last_backup, without: [{ part: "redis", reason: "redis_unavailable" }] } }],
   ["The last backup has no good copy of Redis.", { ...good, last_run: { outcome: "failed" }, last_backup: { ...good.last_backup, untested: [{ part: "redis", reason: "restore_failed" }] } }],

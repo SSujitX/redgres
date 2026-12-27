@@ -2,7 +2,7 @@
 # Installs Redgres on a real virtual machine and tries what a release promises: the whole
 # installation, the console, access from another computer, restores, a restart of the
 # machine, an update, a rollback, the uninstall, and then a new server that gets everything
-# from the downloaded backup (docs/TESTING.md, "Rehearsal of a system").
+# from a copy at another server or from the downloaded backup (docs/TESTING.md, "Rehearsal of a system").
 # Runs on a GitHub runner with KVM, see .github/workflows/systems.yml. Never on a server.
 # usage: run.sh SYSTEM RELEASES
 #   SYSTEM    ubuntu-22.04, ubuntu-24.04, ubuntu-26.04, debian-12, debian-13, almalinux-9 or almalinux-10
@@ -185,6 +185,7 @@ rehearse() {
   step 'the data after the restores' ./vm/console.py data || true
   step 'restore the database with extensions' ./vm/console.py extended restore || true
   step 'backups on chosen days' ./vm/console.py schedule || true
+  step 'copies to another server' ./vm/console.py copies || true
   step 'logs' ./vm/console.py logs || true
   step 'memory' ./vm/console.py memory || true
   step 'updates of the system' ./vm/console.py updates || true
@@ -206,9 +207,10 @@ rehearse() {
   step 'the extensions after update and rollback' ./vm/console.py extended || true
   step 'SELinux after update and rollback' ./vm/inside.sh selinux || true
   step 'one more backup' ./vm/console.py backup || true
+  step 'its copy' ./vm/console.py copied || true
   step 'its file' ./vm/console.py download /root/vm/everything.age || true
   step 'uninstall' ./vm/inside.sh remove || true
-  step 'a new server from that file' ./vm/inside.sh move "${versions[1]}" /root/vm/everything.age || true
+  step 'a new server from that copy' ./vm/inside.sh move "${versions[1]}" /root/vm/everything.age || true
   step 'what the new server promises' ./vm/inside.sh host || true
   step 'its limits' ./vm/inside.sh limits || true
   step 'the data of the old server' ./vm/console.py data || true

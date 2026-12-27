@@ -20,6 +20,7 @@ import BackupFacts, { FactsSkeleton, KeepingText } from "./BackupFacts";
 import BackupList from "./BackupList";
 import { BroughtIn, Said, WayButton, type Go } from "./BackupParts";
 import { isAllSaved, isKnown, momentIn, outsideOf, warningOf } from "./backupText";
+import CopiesCard from "./CopiesCard";
 import DownloadDialog from "./DownloadDialog";
 import FilePanel from "./FilePanel";
 import { fileSender, useFileSender, type Sending } from "./fileSender";
@@ -323,6 +324,7 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
         overdue={server.overdue}
         schedule={schedule}
         copiedAt={copiedAt}
+        copies={server.copies}
         helpless={helpless}
         waits={waitsForDownload}
         onDownload={download}
@@ -339,6 +341,8 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
           onDelete={(one, from) => ask({ kind: "delete-kept", kept: one }, from)}
         />
       ) : null}
+
+      {server.copies && !helpless ? <CopiesCard copies={server.copies} backups={backups} csrf={csrf} go={go} look={look} accept={accept} /> : null}
 
       <section className="care-section" aria-labelledby="backup-list">
         <div className="care-head">
@@ -525,7 +529,7 @@ function pauseText(nextFrom: number, last: BackupRun | null): string {
   return `You made one ${last?.ended_at ? sinceThen(last.ended_at) : "a moment ago"}. The next one can begin ${next}.`;
 }
 
-/** When the command of the owner last took a backup to another server. The page works without it. */
+/** When a backup last went to another place by itself, also with the command of the owner. The page works without it. */
 function useCopied(lastRun: string | null): string | null {
   const [copiedAt, setCopiedAt] = useState<string | null>(null);
   useEffect(() => {
@@ -533,7 +537,7 @@ function useCopied(lastRun: string | null): string | null {
     fetchBackupStatus({ signal: controller.signal })
       .then(({ status, body }) => {
         if (!controller.signal.aborted && status === 200) {
-          setCopiedAt(body.off_host?.completed ? (body.off_host.copied_at ?? null) : null);
+          setCopiedAt(body.off_host?.last_good_at ?? null);
         }
       })
       .catch(() => {});

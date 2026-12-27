@@ -17,6 +17,7 @@ import (
 
 	"github.com/SSujitX/redgres/internal/backup"
 	"github.com/SSujitX/redgres/internal/backupwork"
+	"github.com/SSujitX/redgres/internal/copies"
 )
 
 const askedID = "0123456789abcdef0123456789abcdef"
@@ -174,6 +175,56 @@ func TestABackupByHand(t *testing.T) {
 		if err := j.run(t.Context()); err != nil || !made {
 			t.Fatalf("pause until %s: made %v, %v", until, made, err)
 		}
+	}
+}
+
+// The copy away from this server is asked for once, after everything else, and is no part
+// of what the run says about itself.
+func TestACopyIsAskedForWhenTheBackupIsComplete(t *testing.T) {
+	src := &fakeSource{}
+	j, r := testJob(t, src)
+	var asked []string
+	j.sendAway = func(ctx context.Context, id string) {
+		if run := j.last(); run.EndedAt == nil || run.Backup != id || ctx.Err() != nil {
+			t.Errorf("asked for %s during %+v, %v", id, run, ctx.Err())
+		}
+		release, err := j.lock(ctx, &progress{path: filepath.Join(t.TempDir(), "run.json"), logf: t.Logf})
+		if err != nil {
+			t.Fatalf("the next backup would have to wait: %v", err)
+		}
+		release()
+		asked = append(asked, id)
+	}
+	if err := j.run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{loadCurrent(t, r).BackupSetID}; !slices.Equal(asked, want) {
+		t.Fatalf("asked for %v, want %v", asked, want)
+	}
+
+	// If this server is lost, a backup that did not pass its test may be all there is.
+	src.testErr = errors.New("pg_restore failed")
+	if err := j.run(t.Context()); err == nil || len(asked) != 2 || asked[1] != j.last().Backup {
+		t.Fatalf("after a failed test: %v, asked for %v", err, asked)
+	}
+	src.captureErr = errors.New("pg_dump failed")
+	if err := j.run(t.Context()); err == nil || len(asked) != 2 {
+		t.Fatalf("without a backup: %v, asked for %v", err, asked)
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	src.captureErr, src.onTest = nil, stop
+	if err := j.run(ctx); err == nil || len(asked) != 3 {
+		t.Fatalf("a stopped test: %v, asked for %v", err, asked)
+	}
+}
+
+func TestABackupIsAsGoodWithoutAHelperForTheCopies(t *testing.T) {
+	requireLinux(t) // Windows says something else about a socket that is not there
+	var said []string
+	logf := func(format string, args ...any) { said = append(said, fmt.Sprintf(format, args...)) }
+	sendAway(t.Context(), copies.Client{Path: filepath.Join(t.TempDir(), "no.sock")}, askedID, logf)
+	if len(said) != 0 {
+		t.Fatalf("a server without copies says %q", said)
 	}
 }
 

@@ -7,7 +7,7 @@ import { BroughtIn } from "./BackupParts";
 import { lastSeen } from "./lastSeen";
 
 /** Why the owner should look at the backups, or empty. */
-function problemOf({ configured, overdue, last_run: run, last_backup: backup }: BackupStatus): string {
+function problemOf({ configured, overdue, last_run: run, last_backup: backup, copy_late: copyLate }: BackupStatus): string {
   if (!configured) {
     return "";
   }
@@ -29,7 +29,10 @@ function problemOf({ configured, overdue, last_run: run, last_backup: backup }: 
   if (run?.outcome === "failed") {
     return "The last backup did not work.";
   }
-  return backup?.untested?.some(({ reason }) => reason === "no_room") ? "The last backup was not tested, because there was not enough room for the test." : "";
+  if (backup?.untested?.some(({ reason }) => reason === "no_room")) {
+    return "The last backup was not tested, because there was not enough room for the test.";
+  }
+  return copyLate ? "No copy of a backup has left this server for a week or more. If the server is lost, so are they all." : "";
 }
 
 type BackupLineProps = { asked: number; onNavigate: (id: SectionId) => void; onSelectArticle: (id: string, place?: string) => void };

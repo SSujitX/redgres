@@ -248,7 +248,7 @@ new_host() {
     echo secret >"${R}/var/lib/redgres/secrets/${name}"
   done
   echo db >"${R}/var/lib/redgres/redgres.db"
-  for name in redgres.service cloudflared-redgres.service cloudflared-redgres.path redgres-tls-issue.path redgres-tls-issue.timer redgres-bootstrap-ufw-remove.path redgres-backup.service redgres-backup-due.service redgres-backup.timer redgres-backup.path redgres-restore.path redgres-restore.service redgres-terminal.socket redgres-terminal.service redgres-logs.socket redgres-logs@.service redgres-logs-tidy.service redgres-logs-tidy.timer redgres-logs-tidy.path redgres-care.service redgres-care.timer redgres-care.path redgres-access.path redgres-access.timer redgres-access.service redgres-access-again.service; do
+  for name in redgres.service cloudflared-redgres.service cloudflared-redgres.path redgres-tls-issue.path redgres-tls-issue.timer redgres-bootstrap-ufw-remove.path redgres-backup.service redgres-backup-due.service redgres-backup.timer redgres-backup.path redgres-restore.path redgres-restore.service redgres-copies.socket redgres-copies.service redgres-terminal.socket redgres-terminal.service redgres-logs.socket redgres-logs@.service redgres-logs-tidy.service redgres-logs-tidy.timer redgres-logs-tidy.path redgres-care.service redgres-care.timer redgres-care.path redgres-access.path redgres-access.timer redgres-access.service redgres-access-again.service; do
     : >"${R}/etc/systemd/system/${name}"
   done
   mkdir -p "${R}/var/lib/redgres-terminal" "${R}/var/lib/redgres-care"
@@ -258,6 +258,9 @@ new_host() {
   touch "${R}/var/lib/redgres/"{backup.request,restore.request,backup.stop,backup-schedule.json} "${R}/var/lib/redgres/opened/0123456789abcdef0123456789abcdef/vault-key"
   mkdir -p "${R}/var/lib/redgres-access"
   echo '{"open":false}' >"${R}/var/lib/redgres-access/postgres.result"
+  mkdir -p "${R}/etc/redgres/copies"
+  echo secret | tee "${R}/etc/redgres/copies/settings.json" >"${R}/etc/redgres/copies/sftp-key"
+  echo '{}' >"${R}/var/lib/redgres-backup/copies.json"
   : >"${R}/var/lib/redgres/postgres-access.request"
   echo hash >"${R}/var/lib/redgres-terminal/password.json"
   mkdir -p "${R}/var/log/postgresql" "${R}/var/log/journal/0123456789abcdef0123456789abcdef.redgres" "${R}/var/log/journal/0123456789abcdef0123456789abcdef.other"

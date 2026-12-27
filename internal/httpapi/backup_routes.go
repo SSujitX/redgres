@@ -20,8 +20,10 @@ type backupBody struct {
 	Overdue         bool                  `json:"overdue"`
 	// Outside are the databases that nobody made with Redgres. The last backup has them for
 	// root only, so its file for a new server is without them.
-	Outside   []string `json:"outside"`
-	RequestID string   `json:"request_id"`
+	Outside []string `json:"outside"`
+	// CopyLate says that no copy of the backups outside of this server is young enough.
+	CopyLate  bool   `json:"copy_late"`
+	RequestID string `json:"request_id"`
 }
 
 // lastBackupBody always has both lists, which the file has only when they are not empty.
@@ -70,7 +72,8 @@ func (s *Server) handleBackup(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		body.OffHost = backupOffHostBody{Configured: s.cfg.BackupOffHostCommand != "", OffHostStatus: status.OffHost}
+		body.OffHost = s.offHost(status, s.copiesRecord())
+		body.CopyLate = s.copyLate(r.Context(), status, body.OffHost, now)
 	}
 	s.writeJSON(w, r, http.StatusOK, body)
 }

@@ -9,7 +9,7 @@ import {
 import { lookupDoc, navEntries, treeOf, type PagePart, type SectionId, type SettingsPart, type TreeId, type UpdatesPart } from "../../nav";
 import { pageFromPath, pagePath, type PageId } from "../../route";
 import { openBeside, useFocusTrap } from "../../hooks/useFocusTrap";
-import type { ExpertToolsStatus, SignInBefore, TerminalAfterChange, ToolLinks } from "../../api/auth";
+import type { ExpertToolsStatus, PasswordFollowers, SignInBefore, ToolLinks } from "../../api/auth";
 import Icon from "../icons";
 import BrandLogo from "../BrandLogo";
 import { confirmLeave, leaveNeedsAnswer, oneTimeTicketOpen } from "../leaveGuard";
@@ -43,7 +43,7 @@ type AppShellProps = {
   signInBefore?: SignInBefore | null;
   oauthResult?: OAuthResult | null;
   onLogout: () => void;
-  onPasswordChanged: (terminal?: TerminalAfterChange) => void;
+  onPasswordChanged: (followers: PasswordFollowers) => void;
   loggingOut: boolean;
 };
 

@@ -8,7 +8,8 @@ export function Backups() {
     <>
       <Lead>
         Every day, or on the days that you choose, Redgres saves all databases, Redis and its own records on this server,
-        and proves that they can be restored. One thing is left for you: keep a backup on another computer as well.
+        and proves that they can be restored. One thing is left for you: say where a copy goes that does not lie on this
+        server.
       </Lead>
       <H2>What happens at a backup</H2>
       <ol>
@@ -117,7 +118,11 @@ export function Backups() {
       <H2>Take one to another computer</H2>
       <p>
         The backups lie on the same disk as the databases. If the server is lost, they are lost with it. So download one
-        every week, and after every large change.
+        every week, and after every large change, or let Redgres{" "}
+        <DocLink to="backups" at="Send each one away by itself">
+          send each one away by itself
+        </DocLink>
+        .
       </p>
       <ol>
         <li>
@@ -141,8 +146,78 @@ export function Backups() {
       </p>
       <H2>Send each one away by itself</H2>
       <p>
-        Redgres runs a command of yours after each backup and gives it the folder of the backup. The example uses restic,
-        which encrypts everything before it leaves.
+        After each automatic backup Redgres can send the same locked file as a download to another place: a storage with
+        S3, as Amazon, Hetzner, Cloudflare, Backblaze and many others have it, or a server with SFTP. Nobody there can
+        read it.
+      </p>
+      <ol>
+        <li>
+          At your provider make a bucket for the copies, and a key that may read, write, list and delete in this bucket
+          only. For SFTP make a user of its own.
+        </li>
+        <li>
+          On the page <Ui>Backup and restore</Ui>, under <Ui>Copies away from this server</Ui>, choose <Ui>Set up</Ui> and
+          type what your provider shows. <Ui>Test</Ui> writes a small file there, reads it and deletes it, and says in
+          words what is wrong.
+        </li>
+        <li>
+          Choose a password for the copies and let your password manager save it. Without it nobody can open a copy, not
+          even you.
+        </li>
+        <li>
+          Choose how long the copies stay there, and <Ui>Turn on</Ui>. The newest backup goes at once.
+        </li>
+      </ol>
+      <p>
+        The page then says when the last copy arrived and how large it was. A copy that does not work is tried again after
+        five minutes, half an hour and two hours, and the backup on this server is good all the same. <Ui>Overview</Ui>{" "}
+        says so when nothing has left the server for a week.
+      </p>
+      <Terms>
+        <Term name="How long they stay">
+          Of the last two days every copy, and before that the newest of each day, for as many days as you choose. The last
+          complete copy and the last one whose restore test passed always stay. Redgres deletes only copies of this
+          server, so several servers can use one bucket.
+        </Term>
+        <Term name="Safe from somebody who breaks in">
+          Choose <Ui>Always, delete nothing</Ui> and a key that may not delete. Then nobody can delete the copies from
+          this server. Let a rule of your storage delete the old ones.
+        </Term>
+        <Term name="Where the key and the password are">
+          In a file on this server that only root can read. The console cannot show them again, and they are in no backup.
+          A new server does not know the place until you type it there.
+        </Term>
+        <Term name="A place in your own network">
+          Redgres sends nothing to an address inside this server or its network, until root allows it with a line in a
+          file, such as <code>192.168.1.20</code> or <code>10.0.0.0/8</code>:
+        </Term>
+      </Terms>
+      <Cmd id="backup-copies-allow" />
+      <p>
+        If you changed your Redgres password while the helper for the copies did not run, it still asks for the old one.
+        This gives it the new one:
+      </p>
+      <Cmd id="backup-copies-password" />
+      <H2>Bring a copy back</H2>
+      <p>
+        A copy is the same file as a download. Load it from your provider in the browser and choose <Ui>Upload a backup</Ui>,
+        or bring it to the server with these commands. The first one names the copies that are there.
+      </p>
+      <Cmd id="backup-copies" />
+      <Cmd id="backup-fetch" />
+      <p>
+        On a new server the second command asks for the place and its key first. Then{" "}
+        <DocLink to="move-server" at="3. Restore it on the new server">
+          restore everything from the file
+        </DocLink>
+        .
+      </p>
+      <p>To write the same locked file to a disk of this server or into a program of yours:</p>
+      <Cmd id="backup-export" />
+      <H2>With a command of your own</H2>
+      <p>
+        Redgres can also run a command of yours after each backup and give it the folder of the backup. The example uses
+        restic, which encrypts everything before it leaves.
       </p>
       <p>
         This is the backup as it lies here, without the key for the saved passwords, and the first page of a new server
@@ -223,7 +298,7 @@ export function Backups() {
           The backup was made, but a part of it could not be restored. Do not rely on that part. The log names it.
         </Term>
         <Term name={<code>off_host_failed</code>}>
-          The backup is good, the copy is not. Look at your copy command and at the other server.
+          The backup is good, but the command of your own did not copy it. Look at that command and at the other server.
         </Term>
         <Term name={<code>storage_failed</code>}>
           The folder of the backups has the wrong owner or rights. It must belong to <code>redgres</code>.
@@ -485,8 +560,8 @@ export function MoveServer() {
           The databases with their users and passwords, Redis with its keys and users, your account and the audit list.
         </Term>
         <Term name="Stays behind">
-          The domain, API keys, what you chose in Settings and under <Ui>Automatic backups</Ui>, databases that were made
-          without Redgres, and files that your applications keep on the old server. Copy those files and databases
+          The domain, API keys, what you chose in Settings and under <Ui>Automatic backups</Ui>, the place for copies away
+          from the server, databases that were made without Redgres, and files that your applications keep on the old server. Copy those files and databases
           yourself. The restore names the databases.
         </Term>
         <Term name="Comes only by hand">
@@ -539,6 +614,11 @@ export function MoveServer() {
       </p>
       <Example title="On your own computer">scp redgres-db1-2026-12-25.age root@SERVER:/root/</Example>
       <Example title="On the new server">/opt/redgres/current/redgres restore /root/redgres-db1-2026-12-25.age</Example>
+      <p>
+        If the old server sent its copies to a storage or to another server, the new one can load the file from there. It
+        asks for the place, shows what is there, and names the command that restores it:
+      </p>
+      <Cmd id="backup-fetch" />
       <H2>4. Look at the new server</H2>
       <p>
         Sign in with the name and password of the old server. <Ui>Overview</Ui> says what came back and what is left to
@@ -569,7 +649,7 @@ export function MoveServer() {
         <li>Start your applications. Make new API keys if you used some.</li>
         <li>
           If you had chosen other days or another time for the backups, choose them again. Until then the new server makes
-          one every day at 02:30.
+          one every day at 02:30. The same holds for the copies away from the server.
         </li>
         <li>
           Change your password if you signed in at an address with port 8989. There it was not encrypted.
@@ -580,7 +660,8 @@ export function MoveServer() {
       </ol>
       <H2>If the old server is lost</H2>
       <p>
-        Begin with step 3 and the last file that you downloaded. What was written after it is gone.
+        Begin with step 3 and the last file that you downloaded, or the last copy at the other place. What was written
+        after it is gone.
       </p>
       <p>
         When you connect the domain, Redgres replaces what the old server left at Cloudflare. If it says that another

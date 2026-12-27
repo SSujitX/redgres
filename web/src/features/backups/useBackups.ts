@@ -20,7 +20,7 @@ const beginsWithin = 180_000;
 const askRarely = 3_600_000;
 
 /** What the server has just taken, until it says something about it itself. */
-export type Taken = Partial<Pick<Backups, "backup" | "restore" | "file" | "backups" | "schedule" | "keep_days">>;
+export type Taken = Partial<Pick<Backups, "backup" | "restore" | "file" | "backups" | "schedule" | "keep_days" | "copies">>;
 
 export type ServerBackups = {
   /** Null until the server has answered once. */
@@ -42,6 +42,25 @@ function isBusy(backups: Backups | null): boolean {
   return backups !== null && (runs(backups.backup) || runs(backups.restore) || backups.file?.state === "opening");
 }
 
+function isCopying(backups: Backups | null): boolean {
+  return backups?.copies?.last?.running === true;
+}
+
+/** A copy begins some seconds after its backup. */
+const copyFollows = 60_000;
+
+/** The backup has just ended, and its copy is not under way yet. */
+function expectsCopy({ backup, copies }: Backups): boolean {
+  const since = Date.now() - Date.parse(backup?.ended_at ?? "");
+  return copies?.on === true && backup?.backup_id !== "" && copies.last?.backup_id !== backup?.backup_id && since < copyFollows && (backup?.by === "timer" || copies.after_own);
+}
+
+/** When something begins by itself the next time: a backup, or one more try of a copy that did not work. 0 without any. */
+function nextStart({ schedule, copies }: Backups): number {
+  const times = [schedule?.next_at, copies?.last?.again].map((at) => Date.parse(at ?? "")).filter((at) => at > 0);
+  return times.length > 0 ? Math.min(...times) : 0;
+}
+
 /** Whether `at` is only minutes ago. The clock of the server can be a little ahead. */
 export function isRecent(at: number): boolean {
   return Math.abs(Date.now() - at) < newsFor;
@@ -60,10 +79,10 @@ export function useBackups(watching: boolean): ServerBackups {
   const [endedHere, setEndedHere] = useState<string[]>([]);
   const latest = useRef(backups);
   latest.current = backups;
-  const busy = isBusy(backups) || watching;
+  const busy = isBusy(backups) || isCopying(backups) || watching;
   /** Somebody opened the page, came back to it or pressed a button. What the page asks by itself keeps no session alive. */
   const byOwner = useRef(true);
-  /** When the next automatic backup begins, as the server said it last, or 0. */
+  /** When the next backup or copy begins by itself, as the server said it last, or 0. */
   const due = useRef(0);
 
   useEffect(() => {
@@ -108,14 +127,14 @@ export function useBackups(watching: boolean): ServerBackups {
         }
       }
       const now = answer.backups ?? before;
-      if (isBusy(now) || watching || (answer.backups === null && misses <= quickly)) {
+      if (isBusy(now) || (answer.backups && isCopying(now)) || watching || (answer.backups === null && misses <= quickly)) {
         timer = window.setTimeout(() => void ask(), askEvery);
-      } else if (answer.backups === null || (answer.backups.problem === "" && answer.backups.postgres === null)) {
+      } else if (answer.backups === null || (answer.backups.problem === "" && answer.backups.postgres === null) || expectsCopy(answer.backups)) {
         timer = window.setTimeout(() => void ask(), askSlowly);
       } else if (Date.now() >= due.current && Date.now() < due.current + beginsWithin) {
         timer = window.setTimeout(() => void ask(), askSlowly);
       } else {
-        due.current = Date.parse(answer.backups.schedule?.next_at ?? "") || 0;
+        due.current = nextStart(answer.backups);
         const left = due.current - Date.now() + 1_000;
         timer = window.setTimeout(() => void ask(), left > 0 ? Math.min(left, askRarely) : askRarely);
       }

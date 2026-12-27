@@ -131,6 +131,10 @@ func (s *Server) handlePostgresDatabaseDrop(w http.ResponseWriter, r *http.Reque
 		if body.HaveFile && !downloadedAt.IsZero() && !manifest.OffHost.Completed {
 			manifest.OffHost = backup.OffHost{Completed: true, CopiedAt: downloadedAt}
 		}
+		// Root says that this copy is complete, so nobody has to confirm it.
+		if at := sentAt(s.copiesRecord(), manifest.BackupSetID); canDownload && !at.IsZero() && !manifest.OffHost.Completed {
+			manifest.OffHost = backup.OffHost{Completed: true, CopiedAt: at}
+		}
 		sysID, err := dropper.SystemIdentifier(ctx)
 		if err != nil {
 			return err

@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# The two root helpers behind Terminal and Logs in the console (ADR-016). systemd
-# listens on their sockets and starts them on demand, so nothing runs while nobody
-# uses them. The terminal stays off until `redgres terminal on` turns it on.
+# The two root helpers behind Terminal and Logs in the console (ADR-016), and the one that
+# sends the backups away (ADR-030). systemd listens on their sockets and starts them on
+# demand, so nothing runs while nobody uses them. The terminal stays off until
+# `redgres terminal on` turns it on.
 # Also the root jobs that keep the logs of this server within their limit, look after
 # its updates and open its databases to other computers, and the limit for the journal
 # that only redgres.service writes to (ADR-018).
-# Needs common.sh and app_install.sh to be sourced first.
+# Needs common.sh and app_install.sh to be sourced first, and backup_units.sh before a
+# function is called.
 set -euo pipefail
 
 # The policy of SELinux lets nobody mount over the files with the passwords of the
@@ -32,7 +34,18 @@ redgres_sync_helper_units() {
     redgres_log 'updates and restarts in the console: NOT set up. Run upgrade.sh with --repair to try again'
   redgres_sync_own_journal "${usage}" ||
     redgres_log 'limit for the journal of Redgres: NOT set up, so it can still grow. Run upgrade.sh with --repair to try again'
+  redgres_sync_copies_units "${usage}" ||
+    redgres_log 'copies of the backups away from this server: NOT set up. Run upgrade.sh with --repair to try again'
   return "${failed}"
+}
+
+# ARGS: USAGE. The helper that sends the backups away (ADR-030). A server that makes none
+# has nothing to send. What the owner chose stays in /etc/redgres/copies also when the
+# units go, so an update after a rollback sends copies again.
+redgres_sync_copies_units() {
+  local usage="$1"
+  redgres_backup_host_supported || usage=''
+  redgres_sync_helper "${usage}" 'backup copies' redgres-copies.socket redgres-copies.service
 }
 
 # ARGS: USAGE. The unit of the running version is in place already, so journald is
@@ -198,7 +211,11 @@ redgres_sync_helper() {
       redgres_log "${socket%.socket}: this shell belongs to it, so it could not be renewed. Close the shell, then run over SSH: systemctl stop ${service}; systemctl start ${socket}"
       return 0
     fi
-    redgres_log "${socket%.socket}: renewed. A shell that was still open in it is closed"
+    if [[ "${service}" == redgres-copies.service ]]; then
+      redgres_log "${socket%.socket}: renewed. A copy that was under way begins again"
+    else
+      redgres_log "${socket%.socket}: renewed. A shell that was still open in it is closed"
+    fi
     systemctl stop "${service}" >/dev/null 2>&1 || true
   fi
   if ! redgres_start_trigger "${socket}"; then

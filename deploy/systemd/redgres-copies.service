@@ -1,0 +1,67 @@
+[Unit]
+Description=Copies of the Redgres backups away from this server
+Documentation=https://github.com/SSujitX/redgres
+After=network-online.target redgres-copies.socket
+# A few failed starts must not close the socket for good.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+# Runs as root, because the passwords of the copies are for root alone. It ends by
+# itself a minute after there was nothing to do, and systemd starts it with the next
+# call: when a backup is complete, or when the owner changes something.
+ExecStart=/opt/redgres/current/redgres backup copies serve
+UMask=0077
+# The place, its passwords and the key for SFTP. Nobody else can look into it.
+ConfigurationDirectory=redgres/copies
+ConfigurationDirectoryMode=0700
+# The record that the console reads. The jobs for backups have the same folder.
+StateDirectory=redgres-backup
+StateDirectoryMode=0755
+# What was under way goes on after a crash. The record counts the tries.
+Restart=on-failure
+RestartSec=30s
+TimeoutStopSec=30s
+
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+CPUWeight=20
+IOWeight=20
+OOMScoreAdjust=500
+TasksMax=256
+# A copy needs 128 MB to lock it, and the parts that are on their way.
+MemoryMax=1G
+
+# It reads the backups, which belong to redgres, and writes only the two folders above.
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+InaccessiblePaths=-/etc/ssl/private -/etc/pki/tls/private -/etc/letsencrypt -/etc/ssh -/etc/cloudflared
+# SELinux lets nobody mount over these two, so redgres_install_unit leaves this line out there.
+InaccessiblePaths=-/etc/shadow -/etc/gshadow
+# Nothing below /var/lib/redgres, for the reason in redgres-access-again.service.
+InaccessiblePaths=-/var/lib/postgresql -/var/lib/pgsql -/var/lib/docker -/var/backups -/boot
+PrivateTmp=true
+PrivateDevices=true
+PrivateIPC=true
+ProtectClock=true
+ProtectControlGroups=true
+ProtectHostname=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectProc=invisible
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+# The only unit for backups that talks to other servers. It refuses the addresses of
+# this server and of its network by itself, unless root allows them in a file.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM

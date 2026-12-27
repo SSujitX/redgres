@@ -91,7 +91,7 @@ func main() {
 	}
 	if len(args) > 0 && (args[0] == "serve" || args[0] == "help" || args[0] == "-h" || args[0] == "--help") {
 		if args[0] != "serve" {
-			os.Stderr.WriteString("usage: redgres [serve | setup-link | create-owner | two-step off | two-step status | backup run | backup due | backup status | backup restore-job | restore [FILE] | terminal on | terminal off | terminal status | logs serve | logs tidy | care run | access apply | access close | version] [flags]\n")
+			os.Stderr.WriteString("usage: redgres [serve | setup-link | create-owner | two-step off | two-step status | backup run | backup due | backup status | backup export FILE | backup copies | backup fetch | backup restore-job | restore [FILE] | terminal on | terminal off | terminal status | logs serve | logs tidy | care run | access apply | access close | version] [flags]\n")
 			os.Exit(2)
 		}
 		args = args[1:]

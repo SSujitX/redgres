@@ -106,6 +106,7 @@ func newBackupsFixture(t *testing.T) *backupsFixture {
 		moved:  filepath.Join(root, "moved.json"),
 		opened: filepath.Join(state, "opened"), incoming: filepath.Join(state, "incoming"),
 		schedule: filepath.Join(state, "backup-schedule.json"), timer: timer, timerOn: timerOn,
+		copies: filepath.Join(root, "copies.json"), copiesSocket: filepath.Join(root, "copies.sock"),
 		boot: func() (string, time.Time) { return thisBoot, time.Now().Add(-24 * time.Hour) },
 		job:  func(unit string) (bool, bool) { return f.runs[unit].Load(), true },
 		free: func(string) *int64 { free := f.free.Load(); return &free },

@@ -41,6 +41,7 @@
 - **Restore beside, in place** — make a copy of one database that no application uses, or let it take the place of the present one. The present one is then kept.
 - **Kept database** — the one from before a restore, or a copy from a backup. Only the owner deletes it.
 - **Clean-up** — removing what can be fetched again or what nobody reads: downloaded packages, unused packages, old images, crash reports. On Live stats it is **Free up space**, which can also give back the memory that holds copies of files. Never databases, backups, logs or settings.
+- **Copy (away from this server)** — the locked file of one backup at the place that the owner chose, a storage with S3 or a server with SFTP. The same file as a **download**, sent by the server itself (ADR-030). Not the *copy* that a restore makes beside a database. **Off-host copy** in the API and the manifests is any of the two that leave by themselves: this one, and what the command of the owner makes.
 - **Log source** — one log the console can show, from the fixed list in [API.md](API.md).
 - **API key** — a secret that lets a script or an AI assistant use the API instead of the owner's session, with chosen capabilities and an end ([ADR-017](decisions/ADR-017-api-keys-and-mcp.md)). Not the Cloudflare API token, and not a Redis key.
 - **MCP** — Model Context Protocol, the way AI assistants call tools. Redgres offers its API as tools at `/mcp`.

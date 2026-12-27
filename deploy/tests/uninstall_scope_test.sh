@@ -198,6 +198,9 @@ check 'and what they were asked for, with the files that came from a browser' go
 check 'and keeps what root wrote about restores, like the other records' kept /var/lib/redgres-backup/restore.json
 check 'and starts no restore job when nothing was cut off' not_called '^systemctl start redgres-restore'
 check 'and stops what would start a restore before the job' test "$(grep -E '^systemctl stop redgres-restore' "${R}/calls" | head -1)" = 'systemctl stop redgres-restore.path'
+check '--app-only removes the helper for copies away from the server' gone /etc/systemd/system/redgres-copies.{socket,service}
+check 'and stops its socket first' test "$(grep -E '^systemctl stop redgres-copies' "${R}/calls" | head -1)" = 'systemctl stop redgres-copies.socket'
+check '--app-only keeps where the copies go, like the other settings' kept /etc/redgres/copies/{settings.json,sftp-key}
 check '--app-only removes the helpers of Terminal and Logs' gone /etc/systemd/system/redgres-terminal.{socket,service} /etc/systemd/system/redgres-logs.socket /etc/systemd/system/redgres-logs@.service
 check '--app-only removes the job that limits the logs' gone /etc/systemd/system/redgres-logs-tidy.{service,timer,path}
 check 'and stops its timer and path before it' test "$(grep -E '^systemctl stop redgres-logs-tidy' "${R}/calls" | head -2 | grep -c service)" -eq 0

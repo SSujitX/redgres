@@ -1,4 +1,5 @@
 import { apiRequest, loadMessage, type ApiErrorBody, type ApiResult } from "./client";
+import type { Copies } from "./copies";
 
 /** What the restore test said about a backup, or about one database in it. */
 export type BackupTest = "passed" | "failed" | "not_tested" | "running";
@@ -209,6 +210,8 @@ export type Backups = {
   downloaded: { backup_id: string; at: string } | null;
   /** The backup that the deletion of a database asks for, or empty: the newest that was tested. */
   drop_backup_id: string;
+  /** The copies that the server sends to another place by itself. */
+  copies: Copies | null;
 };
 
 export type BackupsAnswer = { backups: Backups } | { backups: null; error: string };

@@ -52,8 +52,9 @@ type backupsBody struct {
 	Downloaded   *downloadedItem `json:"downloaded"`
 	// DropBackupID is the backup that the deletion of a database asks for: the newest that
 	// was tested, or the newest of all when none can open the way.
-	DropBackupID string `json:"drop_backup_id"`
-	RequestID    string `json:"request_id"`
+	DropBackupID string      `json:"drop_backup_id"`
+	Copies       *copiesBody `json:"copies"`
+	RequestID    string      `json:"request_id"`
 }
 
 type backupJobBody struct {
@@ -288,7 +289,7 @@ func (s *Server) handleBackups(w http.ResponseWriter, r *http.Request) {
 	if last := run.backup; last != nil {
 		body.UsualSeconds, body.WaitSeconds = max(0, last.Seconds), pauseSeconds(last, now)
 	}
-	body.File = s.incomingView()
+	body.File, body.Copies = s.incomingView(), s.copiesView()
 
 	list := s.storedBackups(run.backup, run.last.busy(), now)
 	body.Overdue = s.backupOverdue(r.Context(), newestOwn(list, now), now)
