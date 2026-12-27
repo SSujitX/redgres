@@ -934,7 +934,9 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
             <dd className={doorOpen ? "address-tls-failed" : undefined}>
               {doorOpen
                 ? "Everybody can reach the sign-in page"
-                : `${accessAllow ? "Only allowed emails" : "Nobody yet"}${doorUnasked ? ", not checked" : ""}`}
+                : accessAllow
+                  ? `Only allowed emails${doorUnasked ? ", not checked" : ""}`
+                  : "Nobody yet"}
             </dd>
           </div>
           <div>

@@ -667,7 +667,12 @@ redgres_tls_classify_certbot_failure() {
   # Let's Encrypt calls it "unauthorized", too, when it does not find the record.
   elif grep -Eqi '(no|incorrect) txt record|failed to verify the dns txt records' "${output}"; then
     FAIL_REASON=dns
-  elif grep -Eqi 'unauthorized|invalid credentials|api token|access token|authentication error|zone_id' "${output}"; then
+  elif grep -Eqi 'unauthorized|invalid credentials|api token|access token|authentication error' "${output}"; then
+    FAIL_REASON=credentials
+  # Cloudflare did not answer, or had a fault of its own. The plugin speaks of the zone_id then, too.
+  elif grep -Fqi 'the error from cloudflare was:' "${output}"; then
+    FAIL_REASON=dependency
+  elif grep -Fqi 'zone_id' "${output}"; then
     FAIL_REASON=credentials
   elif grep -Eqi 'dns problem|nxdomain|txt record|dns challenge|propagation' "${output}"; then
     FAIL_REASON=dns

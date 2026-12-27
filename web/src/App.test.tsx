@@ -10246,7 +10246,7 @@ describe("App session and login", () => {
     expect(fetch.mock.calls.every((call) => !isRedisUserRotate(String(call[0]), "project_a", call[1]))).toBe(true);
   });
 
-  it("POSTs rotate with CSRF, an empty body, and no password", async () => {
+  it("POSTs rotate with CSRF and the wish about open connections, without a password", async () => {
     const fetch = stubFetch((url, init) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "acl-rotate".padEnd(64, "0") });
@@ -10275,8 +10275,8 @@ describe("App session and login", () => {
     expect(rotateCall?.[0]).toBe("/api/v1/redis/users/project_a/credentials/rotate");
     expect(rotateCall?.[0]).toBe(`/api/v1/redis/users/${encodeURIComponent("project_a")}/credentials/rotate`);
     expect(new Headers(rotateCall?.[1]?.headers).get("X-CSRF-Token")).toBe("acl-rotate".padEnd(64, "0"));
-    expect(rotateCall?.[1]?.body == null || rotateCall?.[1]?.body === "").toBe(true);
-    expect(String(rotateCall?.[1]?.body ?? "")).not.toContain("password");
+    expect(JSON.parse(String(rotateCall?.[1]?.body))).toEqual({ end_connections: false });
+    expect(String(rotateCall?.[1]?.body)).not.toContain("password");
   });
 
   it("opens the one-time ticket after rotate 200 and ignores extra secret fields", async () => {

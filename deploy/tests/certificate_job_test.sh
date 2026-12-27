@@ -197,6 +197,12 @@ t 'a new token is tried at once, with a trial that changes nothing' '
   has "answer=${id}"; called "certbot renew --cert-name db.example.com .*--dry-run"; grep -Eq "^trial_at=" "${W}/state/renewal.result"; hasnt trial_failed
   ! grep -q reload "${W}/calls"
   echo "Unable to determine zone_id for db.example.com using zone names" >"${W}/certbot-says"; ask new_token "${id}"; has trial_failed=credentials'
+t 'Cloudflare that does not answer is not taken for a token that is wrong' '
+  id='"${id}"'; for says in "dependency 0 network request connection error: Connection refused" "dependency 10013 Internal server error" \
+    "credentials 1000 Invalid API Token" "credentials 10000 Authentication error"; do
+    echo "Unable to determine zone_id for db.example.com using zone names: [example.com]. The error from Cloudflare was: ${says#* }." >"${W}/certbot-says"
+    ask new_token "${id}"; has "trial_failed=${says%% *}"
+  done'
 t 'a new token ends the wait of a renewal that the old one spoiled' '
   id='"${id}"'; lives ending; echo "Invalid access token" >"${W}/certbot-says"; look; has renewal_failed=credentials
   rm "${W}/certbot-says"; echo "${C}/newer.pem" >"${W}/certbot-brings"; ask new_token "${id}"

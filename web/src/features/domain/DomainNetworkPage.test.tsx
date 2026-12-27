@@ -698,7 +698,7 @@ describe("DomainNetworkPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Allow these people" }));
 
     const status = screen.getByRole("heading", { name: "Status" }).closest("section") as HTMLElement;
-    await waitFor(() => expect(within(status).getByText("Only allowed emails")).toBeInTheDocument());
+    await waitFor(() => expect(within(status).getByText(/^Only allowed emails/)).toBeInTheDocument());
     expect(within(status).getByText("tun-1")).toBeInTheDocument();
     expect(within(status).getByText("Tunnel ID")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
@@ -827,7 +827,7 @@ describe("DomainNetworkPage", () => {
     );
     render(<DomainNetworkPage csrf={"csrf".padEnd(64, "0")} />);
     const statusSection = await screen.findByRole("heading", { name: "Status" });
-    expect(within(statusSection.closest("section") as HTMLElement).getByText("API token")).toBeInTheDocument();
+    expect(within(statusSection.closest("section") as HTMLElement).getByText(/^API token/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Close it now" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: /Connect Cloudflare OAuth/ })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("OAuth client ID")).not.toBeInTheDocument();
