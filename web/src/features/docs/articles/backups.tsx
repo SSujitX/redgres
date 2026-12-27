@@ -17,19 +17,28 @@ export function Backups() {
           on.
         </li>
         <li>Every database is saved, then Redis and the records of the console.</li>
-        <li>The backup is restored into a closed copy, and the rows are counted. This is the restore test.</li>
+        <li>
+          The backup is restored into a closed copy, and the rows are counted. This is the restore test. With several
+          backups a day it runs once.
+        </li>
         <li>Backups that are old enough are deleted.</li>
       </ol>
       <p>
         If the server was off at that time, the backup begins within half an hour after the next start. A database that
-        cannot be saved does not stop the others, and the page <Ui>Backup and restore</Ui> names it. This belongs to the
-        full installation; an installation of the application alone has no backups.
+        cannot be saved does not stop the others, and the page <Ui>Backup and restore</Ui> names it. The same goes for
+        Redis: when it does not run, your databases are saved all the same, and the backup says that it is without Redis.
+        This belongs to the full installation; an installation of the application alone has no backups.
       </p>
       <H2>Choose the days and the time</H2>
       <p>
         On the page <Ui>Backup and restore</Ui>, <Ui>Automatic backups</Ui> says when the next one comes. Choose{" "}
         <Ui>Change</Ui> there for other days, another time, or how many days are kept. The time is the one of the server,
         and the window says what that is for you. What you choose counts from the moment you save it.
+      </p>
+      <p>
+        On each of these days there can be more than one: every 12, 6, 4, 3 or 2 hours, or every hour, counted from the
+        time that you chose. So less work is lost when you have to go back. All backups of two days stay then, and that
+        takes room: with one every hour these are 48.
       </p>
       <p>
         <Ui>Off</Ui> ends the automatic backups. <Ui>Turn on</Ui> begins them again on the same days. While they
@@ -60,8 +69,8 @@ export function Backups() {
           The key that opens the saved passwords. So the file alone is enough for a new server.
         </Term>
         <Term name="Not in a download">
-          Databases that somebody made without Redgres. The backup on this server has them, and the page names them
-          before you download.
+          Databases that somebody made without Redgres. The backup on this server has them, and the page names them, with
+          the way to have Redgres take them over.
         </Term>
         <Term name="In neither">
           Files that your applications keep on this server, the domain with its certificates, and the settings below{" "}
@@ -78,10 +87,15 @@ export function Backups() {
       <Cmd id="backup-stop" />
       <H2>How long they stay</H2>
       <p>
-        The newest backup of each of the last 7 days that have one stays, and always the two newest of all. So several on
-        one day do not push out the days before, and nothing goes while no new ones are made. The newest that passed its
+        Every backup of the last two days stays. Of the days before, one stays for each of the last 7 days that have one:
+        the newest that was made by itself, or one of yours when there is no other. So backups by hand push out neither
+        the days before nor the one of the night, and nothing goes while no new ones are made. The newest that passed its
         test and the last good one of every database are kept as well, however old they are. That of a deleted database
         stays for 30 days.
+      </p>
+      <p>
+        When the disk has no room for the next one, the oldest of the last two days go first, never the last good one. An
+        automatic backup does that by itself. Before <Ui>Back up now</Ui> deletes one, the page shows you which, and asks.
       </p>
       <p>
         Choose another number under <Ui>Automatic backups</Ui>, from 3 to 365. Only days with a backup count, so with one
@@ -187,18 +201,22 @@ export function Backups() {
       <Cmd id="logs-backup" />
       <Terms>
         <Term name={<code>disk_full</code>}>
-          There is not enough room for the backup or for its test, which needs about twice the largest database. Make
-          room, or keep fewer days.
+          There is not enough room for the backup. Make room, or keep fewer days. When only its test does not fit, which
+          needs about twice the largest database, the backup is made and says that nobody tested it.
         </Term>
-        <Term name={<><code>postgres_unavailable</code>, <code>redis_unavailable</code></>}>
-          The service did not answer. Start it, then make a backup.
+        <Term name={<code>postgres_unavailable</code>}>PostgreSQL did not answer. Start it, then make a backup.</Term>
+        <Term name={<code>postgres_backup_failed</code>}>
+          A database could not be saved. The others are. The log names it, with the step.
         </Term>
-        <Term name={<><code>postgres_backup_failed</code>, <code>redis_backup_failed</code>, <code>sqlite_backup_failed</code></>}>
-          A part could not be saved. The log names the step and the database.
+        <Term name={<><code>redis_unavailable</code>, <code>redis_backup_failed</code></>}>
+          Redis did not answer, or ended while it was saved. All databases are saved, and this backup is without Redis.
+          Start it, then make another one.
+        </Term>
+        <Term name={<code>sqlite_backup_failed</code>}>
+          The records of Redgres could not be read: your account and the audit list. The databases and Redis are saved.
         </Term>
         <Term name={<code>restore_test_failed</code>}>
-          The backup was made but could not be restored. Do not rely on it. The log names the database. If it says that
-          memory is short, Redis needs as much free memory as it uses.
+          The backup was made, but a part of it could not be restored. Do not rely on that part. The log names it.
         </Term>
         <Term name={<code>off_host_failed</code>}>
           The backup is good, the copy is not. Look at your copy command and at the other server.
@@ -219,8 +237,8 @@ export function Backups() {
       <H2>What a backup cannot do</H2>
       <ul>
         <li>
-          It brings back the time when it was made, not any minute. Up to a day of work can be missing, and more if you chose
-          fewer days.
+          It brings back the time when it was made, not any minute. With one a day, up to a day of work can be missing,
+          and more if you chose fewer days.
         </li>
         <li>The backups on this server are not locked. Whoever becomes root here has all your data.</li>
         <li>The restore test proves that the files are good, not that your application works with them.</li>

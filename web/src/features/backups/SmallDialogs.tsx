@@ -1,11 +1,11 @@
 import { useState, type RefObject } from "react";
-import { deleteBackup, deleteKept, exchangeKept, type Accepted, type Backup, type Kept } from "../../api/backups";
+import { deleteBackup, deleteKept, exchangeKept, runBackupInstead, type Accepted, type Backup, type Backups, type Kept } from "../../api/backups";
 import NameField from "../../components/NameField";
 import { cannotBeUndone } from "../../text/cannotBeUndone";
 import { plainSize } from "../server/words";
 import BackupDialog from "./BackupDialog";
 import { Name, Names } from "./BackupParts";
-import { freeName, momentIn } from "./backupText";
+import { amountIs, freeName, moment, momentIn } from "./backupText";
 import { usePresent } from "./usePresent";
 
 type SmallDialogProps = {
@@ -139,6 +139,60 @@ export function DeleteBackupDialog({ backup, csrf, onDeleted, ...rest }: SmallDi
           </>
         ) : null
       }
+    </BackupDialog>
+  );
+}
+
+type MakeRoomDialogProps = SmallDialogProps & {
+  room: NonNullable<Backups["room"]>;
+  /** What the server would delete for the new one. */
+  goes: Backup[];
+  onStarted: (id: string) => void;
+  onKeepAll: () => void;
+};
+
+/** There is no room for another backup beside all others. The owner reads which ones go, before any of them does. */
+export function MakeRoomDialog({ room, goes, csrf, onStarted, onKeepAll, ...rest }: MakeRoomDialogProps) {
+  const { free_bytes: free, least_bytes: least, want_bytes: want } = room;
+  const one = goes.length === 1;
+  const after = free + goes.reduce((sum, { size_bytes }) => sum + size_bytes, 0);
+  return (
+    <BackupDialog<Accepted>
+      {...rest}
+      title={one ? "Delete a backup to make room?" : "Delete backups to make room?"}
+      intro={
+        <>
+          The new backup needs about {plainSize(after < want ? least : want)}, and {amountIs(free)} free. So {one ? "this one is" : "these are"} deleted first:
+        </>
+      }
+      confirm="Delete and back up"
+      danger
+      send={(password) => runBackupInstead(goes.map(({ id }) => id), password, csrf)}
+      onDone={({ id = "" }) => onStarted(id)}
+    >
+      {(submitting) => (
+        <>
+          <ul className="backup-goes">
+            {goes.map(({ id, made_at, size_bytes }) => (
+              <li key={id}>
+                {moment(made_at)}, {plainSize(size_bytes)}
+              </li>
+            ))}
+          </ul>
+          <p>
+            The newest one that passed its test stays, and the last good one of each database.
+            {after < want ? " There is still no room for the restore test then, so the new one is only saved." : ""}
+          </p>
+          {free >= least ? (
+            <p>
+              Without the restore test there is room now.{" "}
+              <button type="button" className="link-button" disabled={submitting} onClick={onKeepAll}>
+                Delete nothing and skip the test
+              </button>
+            </p>
+          ) : null}
+        </>
+      )}
     </BackupDialog>
   );
 }

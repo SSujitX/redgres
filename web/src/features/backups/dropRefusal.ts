@@ -12,12 +12,19 @@ const none = "There is no backup that could bring this database back. Make one f
 
 const refusals: Partial<Record<string, string>> = {
   "Backup is older than 24 hours.": "The last backup is older than 24 hours. Make a new one first.",
-  "Off-host copy is incomplete.": "The last backup has not left this server yet. Download it first.",
+  "Off-host copy is incomplete.": "The last tested backup has not left this server yet. Download it first.",
   "Restore evidence is missing or stale.": "The last backup did not pass its restore test. Make a new one first.",
   "Backup has no matching PostgreSQL artifact.": "The last backup is without this database. Make a new one first.",
   "Backup manifest is invalid.": none,
   "Backup cluster identity does not match.": none,
   "Redgres found no usable backup. The database was not deleted.": none,
+};
+
+/** Why nobody knows whether the backup could bring it back. */
+const untested: Partial<Record<string, string>> = {
+  no_room: "The last backup has this database, but there was not enough room to test whether it can be restored. Make room, and then make a new backup.",
+  once_a_day: "The last backup has this database, but was not tested. Make one with Back up now, which is always tested.",
+  turned_off: "The restore test of backups is turned off on this server. Without it Redgres deletes no database.",
 };
 
 /**
@@ -33,7 +40,10 @@ export function dropRefusal(error: ApiErrorBody["error"], foreign: boolean): Dro
     return { text: "This database was made without Redgres, so no download has it. Delete it on the server itself.", leads: false, fileOf: "" };
   }
   if (fields?.reason === "not_downloaded") {
-    return { text: "The last backup has not left this server yet. Download it first.", leads: true, fileOf: "" };
+    return { text: "The last tested backup has not left this server yet. Download it first.", leads: true, fileOf: "" };
+  }
+  if (fields?.reason === "not_tested") {
+    return { text: untested[fields.why ?? ""] ?? untested.once_a_day!, leads: true, fileOf: "" };
   }
   if (fields?.reason === "no_download") {
     return { text: "The last backup cannot be downloaded. Make a new one first.", leads: true, fileOf: "" };

@@ -4,8 +4,8 @@ import { isPrivateConnection } from "../../connection";
 import { countOf } from "../../text/formatCount";
 import { listOf, plainSize } from "../server/words";
 import BackupDialog from "./BackupDialog";
-import { Names, NotEncrypted, Said, type Go } from "./BackupParts";
-import { leftOutOf, momentIn, notRestored, type Phrase } from "./backupText";
+import { BroughtIn, NotEncrypted, Said, type Go } from "./BackupParts";
+import { lacksOf, momentIn, notRestored, testOfRedis, untriedOf, whyUntested, type Phrase } from "./backupText";
 import FilePassword, { isFilePassword } from "./FilePassword";
 
 type DownloadDialogProps = {
@@ -33,22 +33,28 @@ function doubt(backup: Backup): Phrase {
       return "Its restore test has not ended yet.";
     case "not_tested":
       return "Nobody has tested whether it can be restored.";
-    default:
-      return "";
   }
+  if (testOfRedis(backup) === "failed") {
+    return "The copy of Redis in it did not pass its test. This file may not bring the keys back.";
+  }
+  const untried = untriedOf(backup);
+  if (untried.length > 0) {
+    return ["Nobody has tested whether ", untried, " can be restored: there was not enough room for the test."];
+  }
+  return whyUntested(backup) ? "Nobody has tested whether the copy of Redis can be restored." : "";
 }
 
 /** What the file has and has not, and the password that locks it. */
 export default function DownloadDialog({ backup, running, csrf, go, onReady, ...rest }: DownloadDialogProps) {
   const [password, setPassword] = useState("");
   const open = isPrivateConnection();
-  const { databases, redis, outside } = backup;
+  const { databases, redis, outside, without } = backup;
   const holds = [
     databases.length > 0 ? `${countOf(databases.length, "database")} with their users and passwords` : "",
     redis ? "Redis" : "",
-    "the records of Redgres",
+    without.some(({ part }) => part === "records") ? "" : "the records of Redgres",
   ].filter(Boolean);
-  const lacking = leftOutOf(backup).map(({ name }) => name);
+  const lacking = lacksOf(backup);
   const doubted = doubt(backup);
   const foreign = outside.filter(({ kind }) => kind === "database").map(({ name }) => name);
   return (
@@ -74,20 +80,17 @@ export default function DownloadDialog({ backup, running, csrf, go, onReady, ...
               <Said text={doubted} />
             </p>
           ) : null}
-          <p>
-            Not in it:{" "}
-            {lacking.length > 0 ? (
-              <>
-                <Names values={lacking} /> (could not be saved),{" "}
-              </>
-            ) : null}
-            {foreign.length > 0 ? (
-              <>
-                <Names values={foreign} /> (made outside Redgres),{" "}
-              </>
-            ) : null}
-            the domain, and files that your applications keep on this server.
-          </p>
+          {lacking.length > 0 ? (
+            <p className="form-warning">
+              This backup is without <Said text={lacking} />, because {typeof lacking === "string" && without.length === 1 ? "it" : "they"} could not be saved.
+            </p>
+          ) : null}
+          {foreign.length > 0 ? (
+            <p className="form-warning">
+              <BroughtIn names={foreign} lacking="This file is" go={go} />
+            </p>
+          ) : null}
+          <p>Not in it either way: the domain, and files that your applications keep on this server.</p>
           {open ? (
             <>
               {running ? <p className="field-hint">The download that runs now ends when this one begins.</p> : null}

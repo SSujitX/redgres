@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { backup, backupRun, backups, backupsNow, calmBackups, nightRun } from "../../../e2e/backups-data";
+import { backup, backupRun, backups, backupsNow, calmBackups, nightRun, severalADay } from "../../../e2e/backups-data";
 import type { BackupRun, Backups } from "../../api/backups";
 import {
   backupEnd,
@@ -10,6 +10,7 @@ import {
   dayOf,
   freeName,
   isAllSaved,
+  lacksOf,
   moment,
   momentIn,
   originOf,
@@ -17,6 +18,7 @@ import {
   roomText,
   takenWith,
   testOf,
+  testOfRedis,
   thingOf,
   warningOf,
   whyGone,
@@ -193,6 +195,8 @@ it("names what else of the old server did not come along, and why", () => {
   expect(said("account", "not_allowed")).toEqual({ text: `${account} Another account was made on this server meanwhile.` });
   expect(said("records", "backup_damaged")).toEqual({ text: "The audit log of the old server did not come along. It is damaged in the file." });
   expect(said("records", "no_space")).toEqual({ text: "The audit log of the old server did not come along. There was not enough room.", way: "room" });
+  expect(said("records", "backup_missing").text).toBe("The audit log of the old server did not come along. That server could not save it in this backup.");
+  expect(said("redis", "backup_missing").text).toBe("Redis did not come along. The old server could not save it in this backup.");
   expect(said("records", "internal")).toEqual({ text: "The audit log of the old server did not come along. The logs say why.", way: "logs" });
 });
 
@@ -274,13 +278,60 @@ it("shows one warning, the most serious first", () => {
   );
   expect(of({ postgres: { version: "19.1", ready: false, needed: "" } })).toBe("Redgres cannot restore databases into PostgreSQL 19.1.");
   expect(of({ postgres: null })).toBe("PostgreSQL does not answer, so no database can be restored right now. This page keeps asking.");
-  expect(of({ room: { free_bytes: 1024 ** 3, backups_bytes: 0 } })).toBe("The last backup took 1.2 GB, and only 1 GB is free. The next one may not fit.");
+  const room = { free_bytes: 1024 ** 3, backups_bytes: 0, least_bytes: 1.5 * 1024 ** 3, want_bytes: 0, goes: [] };
+  expect(of({ room })).toBe("The next backup needs about 1.5 GB, and only 1 GB is free. It may not fit.");
+  expect(of({ room: { ...room, least_bytes: 0 } })).toBe("The next backup needs about 1.2 GB, and only 1 GB is free. It may not fit.");
+  // The server makes room itself, with those of the last two days that may go.
+  expect(of({ room: { ...room, goes: [backups[1].id] } })).toBe("");
   expect(of({ room: null })).toBe("");
   // A new server has none yet, and an old one should.
   expect(of({ backup: null, backups: [] })).toBe("");
   expect(of({ backup: null, backups: [], overdue: true })).toBe("No backup was ever made, although one was due.");
   // An old file that was opened here is no reason to worry.
   expect(of({ backups: [last, backup(6, "2026-12-01T00:00:00Z", { by: "file", test: "failed" })] })).toBe("");
+});
+
+it("says what one failure cost, and that the rest is there", () => {
+  const [first, second] = severalADay;
+  const both = { ...first, without: [{ part: "redis", reason: "redis_backup_failed" }, { part: "records", reason: "disk_full" }] as typeof first.without };
+  expect(plain(lacksOf(last))).toBe("");
+  expect(plain(lacksOf(first))).toBe("Redis");
+  expect(plain(lacksOf(both))).toBe("Redis and the records of Redgres");
+  expect(plain(lacksOf({ ...first, missing: [{ name: "wiki", reason: "dump_failed" }, { name: "crm", reason: "restore_failed" }] }))).toBe("wiki, and without Redis");
+  const end = (made: typeof first, failed = "") => {
+    const { title, ...rest } = backupEnd({ ...nightRun, failed, backup_id: made.id }, [made, ...backups]);
+    return { ...rest, title: plain(title) };
+  };
+  expect(end(first, "redis_unavailable")).toEqual({ kind: "partly", title: "The backup is done, but without Redis.", reason: { text: "It did not run or did not answer.", way: "logs" } });
+  expect(end(both, "redis_backup_failed")).toEqual({ kind: "partly", title: "The backup is done, but without Redis and the records of Redgres.", reason: { text: "They could not be saved.", way: "room" } });
+  const bad = { ...last, untested: [{ part: "redis", reason: "restore_failed" }] as typeof last.untested };
+  expect(end(bad, "restore_test_failed")).toEqual({ kind: "partly", title: "The backup is done, but the restore test failed for Redis.", reason: { text: "Do not rely on this backup of it.", way: "logs" } });
+  expect(testOf(bad)).toEqual({ text: "Failed for Redis", mark: "bad" });
+  expect(testOf({ ...failed, untested: bad.untested }).text).toBe("Failed for 1 database and Redis");
+  expect(end({ ...failed, untested: bad.untested }, "restore_test_failed").title).toBe("The backup is done, but the restore test failed for crm, and for Redis.");
+  // Not one database could be restored, so there is no backup to rely on.
+  expect(end({ ...last, test: "failed", databases: last.databases.slice(0, 2).map((one) => ({ ...one, test: "failed" as const })) }, "restore_test_failed").kind).toBe("failed");
+  expect([last, first, bad, { ...last, test: "running" as const }].map(testOfRedis)).toEqual(["passed", "not_tested", "failed", "running"]);
+
+  expect(end(second)).toEqual({ kind: "done", title: "The backup is done. One of each day is tested." });
+  expect(end(severalADay[5])).toEqual({ kind: "partly", title: "The backup is done, but storefront was not tested.", reason: { text: "Not enough room for the test.", way: "room" } });
+  expect(end(severalADay[4])).toEqual({ kind: "partly", title: "The backup is done, but it was not tested.", reason: { text: "Not enough room for the test.", way: "room" } });
+  expect(end({ ...last, untested: [{ part: "redis", reason: "no_memory" }] })).toEqual({
+    kind: "partly",
+    title: "The backup is done, but Redis was not tested.",
+    reason: { text: "Not enough memory to test Redis.", way: undefined },
+  });
+
+  const of = (list: typeof backups) => plain(warningOf({ ...calm, backups: list }, false)?.text ?? "");
+  expect(of([first])).toBe("The last backup is without Redis: it did not run or did not answer. All else is saved.");
+  expect(of([both, last])).toBe("The last backup is without Redis and the records of Redgres. All else is saved. The last one with Redis is from today, 02:41 UTC.");
+  expect(of([severalADay[4]])).toBe("The last backup was not tested: there was not enough room for the test. Nobody knows whether it can be restored.");
+  expect(of([severalADay[5]])).toBe("In the last test storefront was left out: there was not enough room for the test. Nobody knows whether it can be restored.");
+  // A test that failed stays a warning, also when the ones after it are not tested.
+  expect(of([second, failed])).toBe("The restore test failed for crm. That was the backup from yesterday, 02:44 UTC, and none was tested since.");
+  expect(isAllSaved({ ...calm, backups: [second, failed] })).toBe(false);
+  expect(isAllSaved({ ...calm, backups: [second, last] })).toBe(true);
+  expect(isAllSaved({ ...calm, backups: [first, last] })).toBe(false);
 });
 
 it("claims that everything is saved only as long as that is true", () => {
@@ -310,5 +361,9 @@ it("knows whether the newest backup was taken away with a database in it, whatev
   expect(taken(backups[1].id)).toBeUndefined();
   expect(taken(last.id, "metrics")).toBeUndefined();
   expect(takenWith("storefront", { ...calm, downloaded: null })).toBeUndefined();
+  // The deletion of a database asks for the one that was tested, and not for one that came later that day.
+  const later = { ...calm, backups: [severalADay[1], ...backups], downloaded: { backup_id: last.id, at: backupsNow } };
+  expect(takenWith("storefront", later)).toBe(last);
+  expect(takenWith("storefront", { ...later, drop_backup_id: "" })).toBeUndefined();
   expect(takenWith("storefront", { ...calm, backups: [], downloaded: null })).toBeUndefined();
 });

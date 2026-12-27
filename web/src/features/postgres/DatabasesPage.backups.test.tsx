@@ -160,10 +160,10 @@ it("leads to the backups when the file has to be downloaded first, and takes no 
   const dialog = await askToDelete("storefront");
   fireEvent.click(await within(dialog).findByRole("checkbox"));
   // Another backup was made meanwhile, and nobody has downloaded it.
-  known = { ...calmBackups, backups: [{ ...backups[0], id: "b".repeat(32), made_at: "2026-12-25T14:00:00Z" }, ...backups], downloaded: { backup_id: backups[0].id, at: "2026-12-25T09:00:00Z" } };
+  known = { ...calmBackups, backups: [{ ...backups[0], id: "b".repeat(32), made_at: "2026-12-25T14:00:00Z" }, ...backups], drop_backup_id: "b".repeat(32), downloaded: { backup_id: backups[0].id, at: "2026-12-25T09:00:00Z" } };
   refusal = notDownloaded;
   remove(dialog);
-  expect(await within(dialog).findByRole("alert")).toHaveTextContent("The last backup has not left this server yet. Download it first.");
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent("The last tested backup has not left this server yet. Download it first.");
   await waitFor(() => expect(within(dialog).queryByRole("checkbox")).toBeNull());
   fireEvent.click(within(dialog).getByRole("button", { name: "Backup and restore" }));
   expect(go.onNavigate).toHaveBeenCalledExactlyOnceWith("backups");
@@ -189,6 +189,17 @@ it("does not send the owner in a circle for a database that no download holds", 
   expect(within(dialog).queryByRole("checkbox")).toBeNull();
   remove(dialog);
   expect(await within(dialog).findByRole("alert")).toHaveTextContent(/^This database was made without Redgres, so no download has it\. Delete it on the server itself\.$/);
+});
+
+it.each([
+  ["no_room", "The last backup has this database, but there was not enough room to test whether it can be restored. Make room, and then make a new backup. Backup and restore"],
+  ["once_a_day", "The last backup has this database, but was not tested. Make one with Back up now, which is always tested. Backup and restore"],
+  ["turned_off", "The restore test of backups is turned off on this server. Without it Redgres deletes no database. Backup and restore"],
+])("does not say that a backup failed its test when nobody tested it: %s", async (why, words) => {
+  refusal = { message: "Restore evidence is missing or stale.", fields: { reason: "not_tested", why } };
+  const dialog = await askToDelete("storefront");
+  remove(dialog);
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent(words);
 });
 
 it("says why a refusal without a reason of its own forbids it", async () => {

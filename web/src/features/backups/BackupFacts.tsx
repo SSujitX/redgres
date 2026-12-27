@@ -3,8 +3,8 @@ import type { Backup, Backups } from "../../api/backups";
 import CopyCommand from "../../components/CopyCommand";
 import { countOf } from "../../text/formatCount";
 import { plainSize, sinceThen } from "../server/words";
-import { Names } from "./BackupParts";
-import { amountIs, bestToTake, contentsOf, lastOwn, leftOutOf, moment, momentIn, sinceMs, testOf } from "./backupText";
+import { Said } from "./BackupParts";
+import { amountIs, bestToTake, contentsOf, lacksOf, lastOwn, lastTested, moment, momentIn, sinceMs, testOf, whyUntested } from "./backupText";
 import { nextText, scheduleText } from "./scheduleText";
 
 /** After this a copy on another computer is worth making again, and a backup too where none comes by itself. */
@@ -32,7 +32,7 @@ const names = ["Last backup", "Restore test", "Copy outside this server", "Autom
 export default function BackupFacts({ backups, downloaded, overdue, schedule, copiedAt, helpless, waits, onDownload, onSchedule }: BackupFactsProps) {
   const id = useId();
   const last = lastOwn(backups);
-  const facts = [lastFact(last, overdue, !schedule?.next_at), testFact(last), copyFact(), scheduleFact()];
+  const facts = [lastFact(last, overdue, !schedule?.next_at), testFact(last, lastTested(backups)), copyFact(), scheduleFact()];
 
   function copyFact(): Fact {
     const copied = Date.parse(copiedAt ?? "") || 0;
@@ -125,7 +125,7 @@ function lastFact(last: Backup | undefined, overdue: boolean, noneComes: boolean
   if (!last) {
     return { mark: "unknown", text: "None yet", detail: "" };
   }
-  const without = leftOutOf(last).map(({ name }) => name);
+  const without = lacksOf(last);
   return {
     mark: overdue || without.length > 0 || (noneComes && sinceMs(last.made_at) >= freshFor) ? "old" : "good",
     text: moment(last.made_at),
@@ -134,7 +134,7 @@ function lastFact(last: Backup | undefined, overdue: boolean, noneComes: boolean
         {contentsOf(last)}
         {without.length > 0 ? (
           <>
-            , without <Names values={without} />
+            , without <Said text={without} />
           </>
         ) : null}
         , {plainSize(last.size_bytes)}
@@ -150,12 +150,15 @@ const testDetails = {
   not_tested: "Nobody knows yet whether it can be restored",
 };
 
-function testFact(last: Backup | undefined): Fact {
-  if (!last) {
+/** With several backups a day only one of them is tested, and this is about that one. */
+function testFact(last: Backup | undefined, tested: Backup | undefined): Fact {
+  if (!last || !tested) {
     return { mark: "unknown", text: "Not run yet", detail: "Every backup is restored once as a test." };
   }
-  const { text, mark } = testOf(last);
-  return { mark, text, detail: testDetails[last.test] ?? "" };
+  const { text, mark } = testOf(tested);
+  const why = whyUntested(tested);
+  const detail = why ? `${why}.` : (testDetails[mark === "bad" ? "failed" : tested.test] ?? "");
+  return { mark: why ? "old" : mark, text, detail: tested === last ? detail : `${detail}${detail.endsWith(".") ? "" : "."} The backup from ${momentIn(tested.made_at)}. One a day is tested.` };
 }
 
 /** Holds the place of the facts until they are there. */
@@ -178,7 +181,7 @@ export function FactsSkeleton() {
 }
 
 /** How much the backups take, and how long they stay. */
-export function KeepingText({ backups, room, keepDays }: { backups: Backup[]; room: Backups["room"]; keepDays: number }) {
+export function KeepingText({ backups, room, keepDays, several }: { backups: Backup[]; room: Backups["room"]; keepDays: number; several: boolean }) {
   return (
     <>
       {room ? (
@@ -186,8 +189,9 @@ export function KeepingText({ backups, room, keepDays }: { backups: Backup[]; ro
           {countOf(backups.length, "backup")} {backups.length === 1 ? "takes" : "take"} {plainSize(room.backups_bytes)}, and {amountIs(room.free_bytes)} free.{" "}
         </>
       ) : null}
-      {keepDays > 1 ? `The newest of each of the last ${keepDays} days with a backup stays, and always the two newest of all.` : "The two newest stay."}{" "}
-      The last one of a deleted database stays for 30 days.
+      Those of the last 2 days all stay{keepDays > 2 ? `, and then one for each of the last ${keepDays} days with a backup` : ", and always the two newest"}. When there is no room for a new one,
+      the oldest of these 2 days go first, but never the last good one. The last one of a deleted database stays for 30 days.
+      {several ? " One of each day is tested." : ""}
       {backups.some(({ newest_good }) => newest_good) ? " The newest that passed its test cannot be deleted." : ""}
     </>
   );

@@ -1,8 +1,8 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { Backup } from "../../api/backups";
 import { plainSize } from "../server/words";
-import { Names, Said } from "./BackupParts";
-import { contentsOf, leftOutOf, moment, momentIn, originOf, testOf } from "./backupText";
+import { Said } from "./BackupParts";
+import { contentsOf, lacksOf, moment, momentIn, originOf, testOf, whyUntested } from "./backupText";
 
 /** The marks that the whole console uses: a word, and a shape beside it. */
 const marks = { good: "status-ok", bad: "status-unavailable", unknown: "not-connected" };
@@ -53,7 +53,8 @@ export default function BackupList({ backups, onlyDownload, waits, onRestore, on
         {shown.map((backup) => {
           const at = momentIn(backup.made_at);
           const { text, mark } = testOf(backup);
-          const lacking = leftOutOf(backup).map(({ name }) => name);
+          const lacking = lacksOf(backup);
+          const untested = whyUntested(backup);
           const origin = originOf(backup);
           return (
             <li key={backup.id} className="backup-row" tabIndex={-1}>
@@ -69,9 +70,11 @@ export default function BackupList({ backups, onlyDownload, waits, onRestore, on
                 <Label words="Contains" />
                 <span>
                   {contentsOf(backup)}
-                  {lacking.length > 0 ? <span className="backup-note backup-lacks">
-                      Without <Names values={lacking} />
-                    </span> : null}
+                  {lacking.length > 0 ? (
+                    <span className="backup-note backup-lacks">
+                      Without <Said text={lacking} />
+                    </span>
+                  ) : null}
                 </span>
               </p>
               <p className="metric">
@@ -80,7 +83,10 @@ export default function BackupList({ backups, onlyDownload, waits, onRestore, on
               </p>
               <p>
                 <Label words="Restore test" />
-                <span className={marks[mark]}>{text}</span>
+                <span>
+                  <span className={marks[mark]}>{text}</span>
+                  {untested ? <span className="backup-note backup-lacks">{untested}</span> : null}
+                </span>
               </p>
               <div className={onlyDownload ? "backup-actions backup-actions-one" : "backup-actions"}>
                 {onlyDownload ? null : (

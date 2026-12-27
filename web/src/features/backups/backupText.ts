@@ -1,4 +1,4 @@
-import type { Backup, BackupRun, Backups, Kept, Left, MissingPart, RestoredDatabase, RestoreRun } from "../../api/backups";
+import type { Backup, BackupRun, Backups, Gap, Kept, Left, MissingPart, RestoredDatabase, RestoreRun } from "../../api/backups";
 import { formatMinute } from "../../text/auditText";
 import { displayText } from "../../text/displayText";
 import { countOf } from "../../text/formatCount";
@@ -95,20 +95,87 @@ export function leftOutOf({ missing }: Backup): Backup["missing"] {
   return missing.filter(({ reason }) => reason !== "restore_failed");
 }
 
+const partNames: Record<string, string> = { redis: "Redis", records: "the records of Redgres" };
+
+/** The parts beside the databases that it is without, such as "Redis and the records of Redgres". */
+function partsLeftOut(gaps: readonly Gap[]): string {
+  return listOf(gaps.map(({ part }) => partNames[part] ?? "").filter(Boolean));
+}
+
+/** Everything that should be in it and is not, to stand behind "without". Empty when it is whole. */
+export function lacksOf(backup: Backup): Phrase {
+  const names = leftOutOf(backup).map(({ name }) => name);
+  const parts = partsLeftOut(backup.without);
+  return names.length === 0 ? parts : parts === "" ? [names] : [names, `, and without ${parts}`];
+}
+
+/** Why Redis or the records are not in a backup, inside a sentence. */
+export function whyWithout({ part, reason }: Gap): string {
+  if (reason === "disk_full") {
+    return "there was not enough room";
+  }
+  if (part === "records") {
+    return "they could not be read";
+  }
+  return reason === "redis_unavailable" ? "it did not run or did not answer" : "it could not be saved";
+}
+
+/** Its data did not load in the test. Of the databases `test` says that itself. */
+function isRedisBad({ untested }: Backup): boolean {
+  return untested.some(({ part, reason }) => part === "redis" && reason === "restore_failed");
+}
+
+/** One backup of a day is tested, and this is another one of that day. */
+export function isTestedLater({ test, untested }: Backup): boolean {
+  return test === "not_tested" && untested.some(({ part, reason }) => part === "databases" && reason === "once_a_day");
+}
+
+/** Which databases nobody tried, although the test ran. */
+export function untriedOf({ untested }: Backup): string[] {
+  return untested.flatMap(({ part, name = "", reason }) => (part === "database" && reason === "no_room" ? [name] : []));
+}
+
+/** Why something was not tested, when the owner can do something about it. */
+export function whyUntested({ test, untested }: Backup): string {
+  if (test === "running" || test === "failed") {
+    return "";
+  }
+  if (untested.some(({ reason }) => reason === "no_room")) {
+    return "Not enough room for the test";
+  }
+  return untested.some(({ part, reason }) => part === "redis" && reason === "no_memory") ? "Not enough memory to test Redis" : "";
+}
+
 /** The mark of a good test is for a test on this server. What a file says about itself nobody has checked. */
 export function testOf(backup: Backup): { text: string; mark: "good" | "bad" | "unknown" } {
+  const bad = [backup.test === "failed" ? notRestored(backup).length : 0].filter(Boolean).map((n) => countOf(n, "database"));
+  if (isRedisBad(backup)) {
+    bad.push("Redis");
+  }
+  if (backup.test === "failed" || bad.length > 0) {
+    return { text: bad.length > 0 ? `Failed for ${listOf(bad)}` : "Failed", mark: "bad" };
+  }
   switch (backup.test) {
-    case "passed":
+    case "passed": {
+      const untried = untriedOf(backup).length;
+      if (untried > 0) {
+        return { text: `Not tested for ${countOf(untried, "database")}`, mark: "unknown" };
+      }
       return backup.by === "file" ? { text: "Passed, says the file", mark: "unknown" } : { text: "Passed", mark: "good" };
-    case "failed": {
-      const names = notRestored(backup);
-      return { text: names.length > 0 ? `Failed for ${countOf(names.length, "database")}` : "Failed", mark: "bad" };
     }
     case "running":
       return { text: "Running", mark: "unknown" };
     default:
       return { text: "Not tested", mark: "unknown" };
   }
+}
+
+/** What the test said about Redis in it. */
+export function testOfRedis(backup: Backup): Backup["test"] {
+  if (backup.test === "running") {
+    return "running";
+  }
+  return isRedisBad(backup) ? "failed" : backup.untested.some(({ part }) => part === "redis") ? "not_tested" : "passed";
 }
 
 /** Whether it is known what is in it. The one that is being tested still belongs to root. */
@@ -133,15 +200,26 @@ export function lastThrough(backups: Backup[]): Backup | undefined {
   return backups.find(({ by, test }) => by !== "file" && test !== "running");
 }
 
-/** The newest backup, if somebody took it away and its file has this database. */
-export function takenWith(database: string, { backups, downloaded }: Backups): Backup | undefined {
-  const last = lastThrough(backups);
+/** The newest that the test is about: one a day is tested, and the others wait for no test of their own. */
+export function lastTested(backups: Backup[]): Backup | undefined {
+  const last = lastOwn(backups);
+  return last && isTestedLater(last) ? (backups.find((one) => one.by !== "file" && !isTestedLater(one)) ?? last) : last;
+}
+
+/** The databases that the newest backup has for root only, because nobody made them with Redgres. */
+export function outsideOf(backups: Backup[]): string[] {
+  return lastThrough(backups)?.outside.filter(({ kind }) => kind === "database").map(({ name }) => name) ?? [];
+}
+
+/** The backup that the deletion of a database asks for, if somebody took it away and its file has this database. */
+export function takenWith(database: string, { backups, downloaded, drop_backup_id: asked }: Backups): Backup | undefined {
+  const last = backups.find(({ id }) => id === asked) ?? lastThrough(backups);
   return last?.id === downloaded?.backup_id && last?.databases.some(({ name }) => name === database) ? last : undefined;
 }
 
 /** Made without Redgres: the backup has it for root only, and neither a restore nor a download knows it. */
 export function isForeign(database: string, backups: Backup[]): boolean {
-  return lastThrough(backups)?.outside.some(({ kind, name }) => kind === "database" && name === database) ?? false;
+  return outsideOf(backups).includes(database);
 }
 
 /** Why a database that is deleted now does not come back, or empty when it does. */
@@ -273,24 +351,44 @@ export function backupEnd(run: BackupRun, backups: Backup[]): BackupEnd {
         ? { kind: "stopped", title: "The backup was stopped during its test. It is in the list, but nobody knows whether it can be restored." }
         : { kind: "stopped", title: "The backup was stopped. Nothing was kept of it." };
   }
-  const without = made ? leftOutOf(made) : [];
-  if (without.length > 0) {
+  const without = made ? lacksOf(made) : "";
+  if (made && without.length > 0) {
+    const reasons = [...leftOutOf(made).map(({ reason }) => whyMissing(reason)), ...made.without.map(whyWithout)];
     return {
       kind: "partly",
-      title: ["The backup is done, but without ", without.map(({ name }) => name), "."],
-      reason: { text: without.length === 1 ? sentence(whyMissing(without[0].reason)) : "They could not be saved.", way: "logs" },
+      title: ["The backup is done, but without ", ...(typeof without === "string" ? [without] : without), "."],
+      reason: {
+        text: reasons.length > 1 ? "They could not be saved." : sentence(reasons[0]),
+        way: made.without.some(({ reason }) => reason === "disk_full") ? "room" : "logs",
+      },
     };
   }
-  const bad = made ? notRestored(made) : [];
-  if (made && bad.length > 0 && bad.length < made.databases.length) {
+  const bad = made ? badOf(made) : null;
+  if (made && bad && notRestored(made).length < Math.max(1, made.databases.length)) {
     return {
       kind: "partly",
-      title: ["The backup is done, but the restore test failed for ", bad, "."],
+      title: ["The backup is done, but the restore test failed for ", ...bad.words, "."],
       reason: { text: `Do not rely on this backup of ${bad.length === 1 ? "it" : "them"}.`, way: "logs" },
     };
   }
+  const why = made ? whyUntested(made) : "";
+  if (made && run.failed === "" && why !== "") {
+    const untried = untriedOf(made);
+    const redis = made.untested.some(({ reason }) => reason === "no_room") ? "" : "Redis";
+    return {
+      kind: "partly",
+      title:
+        untried.length > 0
+          ? ["The backup is done, but ", untried, ` ${untried.length === 1 ? "was" : "were"} not tested.`]
+          : `The backup is done, but ${redis || "it"} was not tested.`,
+      reason: { text: `${why}.`, way: redis ? undefined : "room" },
+    };
+  }
   if (run.failed === "" && made?.test !== "failed") {
-    return { kind: "done", title: made?.test === "passed" ? "The backup is done and passed its test." : "The backup is done." };
+    return {
+      kind: "done",
+      title: made?.test === "passed" ? "The backup is done and passed its test." : made && isTestedLater(made) ? "The backup is done. One of each day is tested." : "The backup is done.",
+    };
   }
   const older = backups.some(({ id, by }) => id !== run.backup_id && by !== "file");
   return {
@@ -298,6 +396,16 @@ export function backupEnd(run: BackupRun, backups: Backup[]): BackupEnd {
     title: `The backup did not work${older ? ", and the older ones are still there" : ""}.`,
     reason: backupReason(run),
   };
+}
+
+/** What did not pass the test, by name and with Redis, or null. */
+function badOf(backup: Backup): { words: (string | string[])[]; length: number } | null {
+  const names = notRestored(backup);
+  const redis = isRedisBad(backup);
+  if (names.length === 0) {
+    return redis ? { words: ["Redis"], length: 1 } : null;
+  }
+  return { words: redis ? [names, ", and for Redis"] : [names], length: names.length + (redis ? 1 : 0) };
 }
 
 export function sentence(text: string): string {
@@ -574,6 +682,10 @@ export function canStillCome({ failed }: Pick<RestoredDatabase, "failed">): bool
 
 /** What else than a database did not come along, and why. */
 export function whyPart({ name, failed, detail }: MissingPart): Reason {
+  if (failed === "backup_missing" && name !== "account") {
+    const what = name === "redis" ? "Redis did not come along. The old server could not save it" : "The audit log of the old server did not come along. That server could not save it";
+    return { text: `${what} in this backup.` };
+  }
   const without = `${name === "account" ? "The account" : "The audit log"} of the old server did not come along.`;
   switch (failed) {
     case "not_started":
@@ -631,7 +743,8 @@ export function isAllSaved({ backup, backups, overdue }: Pick<Backups, "backup" 
   if (backup && !backup.running && !backup.waiting && backupEnd(backup, backups).kind === "failed") {
     return false;
   }
-  return !last || (last.missing.length === 0 && last.test !== "failed");
+  const tested = lastTested(backups);
+  return !last || (last.missing.length === 0 && last.without.length === 0 && !(tested && testOf(tested).mark === "bad"));
 }
 
 type Warning = { text: Phrase; way?: Way };
@@ -652,6 +765,9 @@ export function warningOf({ backup, backups, overdue, postgres, room }: Backups,
   }
   if (last && !running && !told) {
     const without = leftOutOf(last);
+    if (last.without.length > 0) {
+      return withoutPart(last, backups);
+    }
     if (without.length > 0) {
       const names = without.map(({ name }) => name);
       const good = names.length === 1 ? lastGoodOf(names[0], backups, last) : undefined;
@@ -663,19 +779,43 @@ export function warningOf({ backup, backups, overdue, postgres, room }: Backups,
   if (overdue && !running) {
     return { text: last ? `There is no backup from the last ${duration(sinceMs(last.made_at))}.` : "No backup was ever made, although one was due.", way: "logs" };
   }
-  if (last && !told) {
-    const bad = notRestored(last);
-    if (bad.length > 0) {
-      return { text: ["The restore test failed for ", bad, `. Do not rely on this backup of ${bad.length === 1 ? "it" : "them"}.`], way: "logs" };
+  const tested = lastTested(backups);
+  if (last && tested && !told) {
+    const bad = badOf(tested);
+    if (bad) {
+      const then = tested === last ? `Do not rely on this backup of ${bad.length === 1 ? "it" : "them"}.` : `That was the backup from ${momentIn(tested.made_at)}, and none was tested since.`;
+      return { text: ["The restore test failed for ", ...bad.words, `. ${then}`], way: "logs" };
+    }
+    if (tested.untested.some(({ reason }) => reason === "no_room")) {
+      const untried = untriedOf(tested);
+      const what: Phrase = untried.length > 0 ? ["In the last test ", untried, ` ${untried.length === 1 ? "was" : "were"} left out`] : ["The last backup was not tested"];
+      return { text: [...what, ": there was not enough room for the test. Nobody knows whether it can be restored."], way: "room" };
     }
   }
-  if (last && room && !running && room.free_bytes < last.size_bytes) {
-    return { text: `The last backup took ${plainSize(last.size_bytes)}, and only ${amountIs(room.free_bytes)} free. The next one may not fit.`, way: "room" };
+  if (last && room && !running) {
+    // The server makes room itself with what may go.
+    const need = room.least_bytes || last.size_bytes;
+    if (room.free_bytes < need && room.goes.length === 0) {
+      return { text: `The next backup needs about ${plainSize(need)}, and only ${amountIs(room.free_bytes)} free. It may not fit.`, way: "room" };
+    }
   }
   if (postgres === null) {
     return { text: "PostgreSQL does not answer, so no database can be restored right now. This page keeps asking.", way: "logs" };
   }
   return postgres.ready ? null : versionReason(postgres, " now, so that it is ready when you need it.");
+}
+
+/** The last backup has no Redis, or not the records of Redgres. */
+function withoutPart(last: Backup, backups: Backup[]): Warning {
+  const lacks = lacksOf(last);
+  const [first, ...more] = last.without;
+  const why = more.length > 0 || leftOutOf(last).length > 0 ? "" : `: ${whyWithout(first)}`;
+  const older = first.part === "redis" ? backups.find(({ by, redis }) => by !== "file" && redis !== null) : undefined;
+  const good = older ? ` The last one with Redis is from ${momentIn(older.made_at)}.` : "";
+  return {
+    text: ["The last backup is without ", ...(typeof lacks === "string" ? [lacks] : lacks), `${why}. All else is saved.${good}`],
+    way: last.without.some(({ reason }) => reason === "disk_full") ? "room" : "logs",
+  };
 }
 
 /** Why this PostgreSQL restores nothing. `end` follows the version that would. */

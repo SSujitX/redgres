@@ -225,7 +225,7 @@ export default function OverviewPage({
           onSelectArticle={onSelectArticle}
         />
       ) : null}
-      {onNavigate ? <BackupLine asked={serverAsked} onNavigate={onNavigate} /> : null}
+      {onNavigate ? <BackupLine asked={serverAsked} onNavigate={onNavigate} onSelectArticle={onSelectArticle} /> : null}
       {waiting ? (
         <p className="visually-hidden" role="status">
           Loading component status.

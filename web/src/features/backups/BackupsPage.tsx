@@ -7,6 +7,7 @@ import {
   type Backup,
   type BackupFile,
   type BackupRun,
+  type Backups,
   type Kept,
   type RestoreRequest,
   type RestoreRun,
@@ -17,8 +18,8 @@ import { repair } from "../server/MissingHelper";
 import { sinceThen } from "../server/words";
 import BackupFacts, { FactsSkeleton, KeepingText } from "./BackupFacts";
 import BackupList from "./BackupList";
-import { Said, WayButton, type Go } from "./BackupParts";
-import { isAllSaved, isKnown, momentIn, warningOf } from "./backupText";
+import { BroughtIn, Said, WayButton, type Go } from "./BackupParts";
+import { isAllSaved, isKnown, momentIn, outsideOf, warningOf } from "./backupText";
 import DownloadDialog from "./DownloadDialog";
 import FilePanel from "./FilePanel";
 import { fileSender, useFileSender, type Sending } from "./fileSender";
@@ -29,7 +30,7 @@ import RestoreDialog, { type RestoreStart } from "./RestoreDialog";
 import { BackupRunPanel, OpenedPanel, RestoreRunPanel, TakingPanel } from "./RunPanels";
 import ScheduleDialog from "./ScheduleDialog";
 import { nextText, offText } from "./scheduleText";
-import { DeleteBackupDialog, DeleteKeptDialog, ExchangeDialog } from "./SmallDialogs";
+import { DeleteBackupDialog, DeleteKeptDialog, ExchangeDialog, MakeRoomDialog } from "./SmallDialogs";
 import { isRecent, runs, useBackups, type Taken } from "./useBackups";
 import { useKeptFocus } from "./useKeptFocus";
 
@@ -42,7 +43,8 @@ type Open =
   | { kind: "exchange"; kept: Kept }
   | { kind: "delete-kept"; kept: Kept }
   | { kind: "file" }
-  | { kind: "schedule" };
+  | { kind: "schedule" }
+  | { kind: "room"; room: NonNullable<Backups["room"]>; goes: Backup[] };
 
 const notStarted = "The server did not take the request, so no backup was made.";
 const notStopped = "The server did not take the request. It goes on.";
@@ -128,7 +130,8 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
     window.scrollTo({ top: 0 });
   }
 
-  async function backUp() {
+  /** Others may have to go for it, and then the owner reads first which. */
+  function askForBackup(from: HTMLElement) {
     if (server === null || starting || backing || restoring) {
       return;
     }
@@ -136,6 +139,15 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
       setTooEarly(true);
       return;
     }
+    const goes = server.backups.filter(({ id }) => server.room?.goes.includes(id));
+    if (server.room && goes.length > 0) {
+      ask({ kind: "room", room: server.room, goes }, from);
+    } else {
+      void backUp();
+    }
+  }
+
+  async function backUp() {
     setStarting(true);
     complain("");
     const result = await runBackup(csrf).catch(() => null);
@@ -227,6 +239,7 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
   const opened = backups.find(({ by, until }) => by === "file" && until !== null && isRecent(Date.parse(until) - openedLife));
   const download = (one: Backup, from: HTMLElement) => ask({ kind: "download", backup: one }, from);
   const waitsForDownload = taking?.state === "sending";
+  const outside = outsideOf(backups);
   const chooseFile = (from: HTMLElement) => ask({ kind: "file" }, from);
   const askToRestore = (start: RestoreStart, from: HTMLElement) => {
     // PostgreSQL can have come back meanwhile, or the room can have changed.
@@ -238,7 +251,7 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
   return (
     <article ref={pageRef} className="backup-page" tabIndex={-1}>
       <PageHead sentence={helpless ? "Backups do not run on this server right now." : paused ? pauseText(server.nextFrom, backup) : lead}>
-        {helpless ? null : <BackUpButton waits={starting || backing || restoring} onPress={() => void backUp()} />}
+        {helpless ? null : <BackUpButton waits={starting || backing || restoring} onPress={askForBackup} />}
       </PageHead>
 
       {complaint || error ? (
@@ -338,6 +351,11 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
             </button>
           )}
         </div>
+        {outside.length > 0 ? (
+          <p className="backup-outside">
+            <BroughtIn names={outside} lacking="A download is" go={go} />
+          </p>
+        ) : null}
         {backups.length > 0 ? (
           <BackupList
             backups={backups}
@@ -356,7 +374,7 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
         <div className="backup-notes">
           {backups.length > 0 ? (
             <p>
-              <KeepingText backups={backups} room={server.room} keepDays={server.keep_days} />
+              <KeepingText backups={backups} room={server.room} keepDays={server.keep_days} several={(schedule?.next_at && schedule.every > 0) || false} />
             </p>
           ) : null}
           <p>Not in a backup: files that your applications keep on this server.</p>
@@ -405,6 +423,18 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
           }}
         />
       ) : null}
+      {open?.kind === "room" ? (
+        <MakeRoomDialog
+          {...dialog}
+          room={open.room}
+          goes={open.goes}
+          onStarted={(id) => began({ backup: newBackup(id) })}
+          onKeepAll={() => {
+            setOpen(null);
+            void backUp();
+          }}
+        />
+      ) : null}
       {open?.kind === "delete" ? (
         <DeleteBackupDialog
           {...dialog}
@@ -441,6 +471,7 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
           {...dialog}
           schedule={schedule}
           keepDays={server.keep_days}
+          size={backups.find(({ by }) => by !== "file")?.size_bytes ?? 0}
           onSaved={(chosen) => {
             setOpen(null);
             accept(chosen);
@@ -472,9 +503,9 @@ function PageHead({ sentence, children }: { sentence: string; children?: ReactNo
 }
 
 /** It stands there from the start, because it would push the page down on a phone when it came later. */
-function BackUpButton({ waits, onPress }: { waits: boolean; onPress: () => void }) {
+function BackUpButton({ waits, onPress }: { waits: boolean; onPress: (opener: HTMLElement) => void }) {
   return (
-    <button type="button" className="primary-button" aria-disabled={waits || undefined} onClick={onPress}>
+    <button type="button" className="primary-button" aria-disabled={waits || undefined} onClick={(event) => onPress(event.currentTarget)}>
       Back up now
     </button>
   );

@@ -8,6 +8,7 @@ import {
   calmBackups,
   databaseList,
   everyDay,
+  everySixHours,
   everythingRestored,
   keptCopy,
   keptDatabase,
@@ -16,6 +17,7 @@ import {
   noBackups,
   restored,
   restoreRun,
+  severalADay,
 } from "../../../e2e/backups-data";
 import { lookupDoc } from "../docs/catalog";
 import { headingPlace } from "../docs/places";
@@ -132,7 +134,7 @@ it("answers the four questions, and lists every backup with what can be done", a
   expect(within(rows[5]).queryByRole("button", { name: /Download/ })).toBeNull();
   expect(within(rows[6]).queryByRole("button", { name: /Download/ })).toBeNull();
   expect(text(rows[6])).toContain("Made before 1.4.0, single databases only");
-  expect(screen.getByText(/7 backups take/)).toHaveTextContent("7 backups take 8.4 GB, and 71 GB are free. The newest of each of the last 7 days with a backup stays, and always the two newest of all. The last one of a deleted database stays for 30 days. The newest that passed its test cannot be deleted.");
+  expect(screen.getByText(/7 backups take/)).toHaveTextContent("7 backups take 8.4 GB, and 71 GB are free. Those of the last 2 days all stay, and then one for each of the last 7 days with a backup. When there is no room for a new one, the oldest of these 2 days go first, but never the last good one. The last one of a deleted database stays for 30 days. The newest that passed its test cannot be deleted.");
   expect(screen.getByText("Not in a backup: files that your applications keep on this server.")).toBeInTheDocument();
   expect(screen.queryByText(/age-|set\b|artifact|inventory/)).toBeNull();
   // Nothing runs, so the page asks once.
@@ -259,7 +261,7 @@ it("keeps asking while PostgreSQL does not answer, and restores no database mean
 it("leaves out the room when nobody can tell how much is free", async () => {
   body.room = null;
   await open();
-  expect(screen.getByText(/the two newest of all/)).toHaveTextContent(/^The newest of each of the last 7 days with a backup stays/);
+  expect(screen.getByText(/Those of the last 2 days all stay/)).toHaveTextContent(/^Those of the last 2 days/);
   press("Restore from the backup of today, 02:41 UTC");
   await settle();
   choose("What", "database storefront");
@@ -374,14 +376,14 @@ it("lets the owner choose the days, the time and how long they stay, and shows i
     {
       method: "PUT",
       path: "/schedule",
-      body: { enabled: true, days: ["mon", "wed", "fri"], time: "14:00", keep_days: 30, owner_password: "owner pw" },
+      body: { enabled: true, days: ["mon", "wed", "fri"], time: "14:00", every: 0, keep_days: 30, owner_password: "owner pw" },
       csrf: "csrf",
     },
   ]);
   // Before the server says anything more.
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(fact("Automatic backups")).toBe("Automatic backupsMon, Wed, Fri at 14:00Next: 28 Dec, 14:00 UTC. Change");
-  expect(screen.getByText(/The newest of each of the last 30 days/)).toBeInTheDocument();
+  expect(screen.getByText(/one for each of the last 30 days/)).toBeInTheDocument();
   expect(button("Change automatic backups")).toHaveFocus();
 });
 
@@ -425,7 +427,7 @@ it("turns them off without forgetting the days, and says what that means", async
     return Response.json({ schedule: off, keep_days: 7 });
   };
   await confirm("Turn off");
-  expect(sent[0].body).toEqual({ enabled: false, days: everyDay.days, time: "02:30", keep_days: 7, owner_password: "owner pw" });
+  expect(sent[0].body).toEqual({ enabled: false, days: everyDay.days, time: "02:30", every: 0, keep_days: 7, owner_password: "owner pw" });
   expect(fact("Automatic backups")).toContain("Off");
   // The way back begins with "on".
   press("Turn on automatic backups");
@@ -824,7 +826,7 @@ it.each<[string, () => void, string]>([
     () => (body.backups = [{ ...backups[2], id: backups[0].id, made_at: backups[0].made_at, databases: backups[2].databases.map((one) => ({ ...one, restore: "backup_damaged" })) }]),
     "did not pass its test. Choose another one.",
   ],
-  ["there is no room", () => (body.room = { free_bytes: 200 * 1024 ** 2, backups_bytes: 0 }), "There is not enough room for a second copy: 320 MB are needed, 200 MB are free."],
+  ["there is no room", () => (body.room = { ...calmBackups.room, free_bytes: 200 * 1024 ** 2 }), "There is not enough room for a second copy: 320 MB are needed, 200 MB are free."],
   ["PostgreSQL is too old", () => (body.postgres = { version: "18.6", ready: false, needed: "18.7" }), "PostgreSQL 18.6 cannot restore safely. Update it to 18.7 first."],
   [
     "it comes from a newer PostgreSQL",
@@ -1266,9 +1268,112 @@ it("names what is not in the file", async () => {
   ];
   await open();
   press("Download the backup of today, 02:41 UTC");
-  expect(text(dialog())).toContain(
-    "Not in it: blog (could not be saved), metrics and legacy (made outside Redgres), the domain, and files that your applications keep on this server.",
+  expect(text(dialog())).toContain("This backup is without blog, because it could not be saved.");
+  expect(text(dialog())).toContain("metrics and legacy were made by hand. This file is without them, so they do not come to a new server. How to hand them over");
+  expect(text(dialog())).toContain("Not in it either way: the domain, and files that your applications keep on this server.");
+  fireEvent.click(within(dialog()).getByRole("button", { name: "How to hand them over" }));
+  expect(go.onSelectArticle).toHaveBeenLastCalledWith("postgres-databases", headingPlace("A database that was made by hand"));
+});
+
+it("names the databases that no download has above the list, with the way to take them over", async () => {
+  body.backups = [{ ...backups[0], outside: [{ kind: "database", name: "legacy" }, { kind: "role", name: "ops" }] }, ...backups.slice(1)];
+  await open();
+  const note = screen.getByText(/made by hand/);
+  expect(text(note)).toBe("legacy was made by hand. A download is without it, so it does not come to a new server. How to hand it over");
+  press("How to hand it over");
+  expect(go.onSelectArticle).toHaveBeenLastCalledWith("postgres-databases", headingPlace("A database that was made by hand"));
+});
+
+/* ------------------------------------ What one failure costs, and several a day */
+
+const rowsOf = () => within(screen.getByRole("list", { name: "Backups on this server" })).getAllByRole("listitem");
+
+it("says what a backup is without and what nobody tested, and that the rest is saved", async () => {
+  body = { ...calmBackups, backups: severalADay, schedule: everySixHours };
+  await open();
+  const rows = rowsOf().map(text);
+  expect(rows[0]).toContain("12 databasesWithout Redis");
+  expect(rows[0]).toContain("Not tested");
+  expect(rows[1]).not.toContain("Without");
+  expect(rows[2]).toContain("Passed");
+  expect(rows[4]).toContain("Not testedNot enough room for the test");
+  expect(rows[5]).toContain("Not tested for 1 databaseNot enough room for the test");
+  expect(fact("Last backup")).toBe("Last backupToday, 14:06 UTC12 databases, without Redis, 1.1 GB");
+  // The test of the day speaks for the ones after it.
+  expect(fact("Restore test")).toBe("Restore testPassedRestored into a closed copy and counted. The backup from today, 02:07 UTC. One a day is tested.");
+  expect(fact("Automatic backups")).toBe("Automatic backupsEvery 6 hoursNext: today, 20:00 UTC. Change");
+  expect(screen.getByText(/6 backups take/)).toHaveTextContent("One of each day is tested.");
+  expect(text(document.querySelector(".backup-page > .form-warning") as HTMLElement)).toBe(
+    "The last backup is without Redis: it did not run or did not answer. All else is saved. The last one with Redis is from today, 08:05 UTC. Open the logs",
   );
+  press("Download the backup of today, 14:06 UTC");
+  expect(text(dialog())).toContain("One file for a new server: 12 databases with their users and passwords and the records of Redgres.");
+  expect(text(dialog())).toContain("This backup is without Redis, because it could not be saved.");
+});
+
+it("offers Redis only from a backup that has it, and from none whose copy did not load", async () => {
+  const bad = { ...backups[0], untested: [{ part: "redis", reason: "restore_failed" }] };
+  body.backups = [severalADay[0], bad, backups[1]];
+  await open();
+  expect(text(rowsOf()[1])).toContain("Failed for Redis");
+  press("Restore from the backup of today, 14:06 UTC");
+  choose("What", "redis");
+  expect(within(dialog()).getByLabelText("From")).toHaveValue(backups[1].id);
+  expect(within(dialog()).getByLabelText("From")).toHaveTextContent("Today, 02:41 UTC, 11 hours ago, test failed");
+  choose("From", bad.id);
+  expect(text(dialog())).toContain("The copy of Redis from today, 02:41 UTC did not pass its test. Choose another one.");
+});
+
+const short = { free_bytes: 2 * 1024 ** 3, backups_bytes: 0, least_bytes: 1.5 * 1024 ** 3, want_bytes: 2.8 * 1024 ** 3, goes: [backups[1].id] };
+
+it("deletes nothing for a new backup before the owner has read what goes", async () => {
+  body.room = short;
+  await open();
+  press("Back up now");
+  expect(sent).toHaveLength(0);
+  expect(text(dialog())).toContain("The new backup needs about 2.8 GB, and 2 GB are free. So this one is deleted first:Yesterday, 16:20 UTC, 1.2 GB");
+  expect(text(dialog())).toContain("The newest one that passed its test stays");
+  expect(within(dialog()).getByRole("button", { name: "Delete and back up" })).toBeDisabled();
+  type("Your Redgres password", "owner pw");
+  await confirm("Delete and back up");
+  expect(sent).toEqual([{ method: "POST", path: "/run", body: { remove: [backups[1].id], owner_password: "owner pw" }, csrf: "csrf" }]);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(nowDoing()).toContain("Backing up");
+});
+
+it("backs up without the test when nothing shall go for it", async () => {
+  body.room = short;
+  await open();
+  press("Back up now");
+  await confirm("Delete nothing and skip the test");
+  expect(sent).toEqual([{ method: "POST", path: "/run", body: {}, csrf: "csrf" }]);
+});
+
+it("offers no backup without its test when there is no room for that either", async () => {
+  body.room = { ...short, least_bytes: 2.5 * 1024 ** 3, want_bytes: 9 * 1024 ** 3 };
+  await open();
+  press("Back up now");
+  expect(text(dialog())).toContain("The new backup needs about 2.5 GB, and 2 GB are free.");
+  expect(text(dialog())).toContain("There is still no room for the restore test then, so the new one is only saved.");
+  expect(within(dialog()).queryByRole("button", { name: /skip the test/ })).toBeNull();
+});
+
+it("lets the owner choose several backups a day, and says which times that are and how many stay", async () => {
+  await open();
+  press("Change automatic backups");
+  const often = within(dialog()).getByLabelText("How often on such a day");
+  expect(often).toHaveTextContent("OnceEvery 12 hoursEvery 6 hoursEvery 4 hoursEvery 3 hoursEvery 2 hoursEvery hour");
+  choose("How often on such a day", "6");
+  expect(often).toHaveAccessibleDescription(/^At 02:30, 08:30, 14:30 and 20:30\. The one at 02:30 is also restored as a test\. Those of the last 2 days all stay, so there are about 8 of 1\.2.GB each\.$/);
+  choose("Counted from", "14:00");
+  expect(often).toHaveAccessibleDescription(/^At 02:00, 08:00, 14:00 and 20:00\. The one at 14:00/);
+  choose("How often on such a day", "1");
+  expect(often).toHaveAccessibleDescription(/^24 a day, the first at 00:00\./);
+  type("Your Redgres password", "owner pw");
+  answer = () => Response.json({ schedule: { ...everyDay, time: "14:00", every: 1, next_at: "2026-12-25T15:00:00Z" }, keep_days: 7 });
+  await confirm("Save");
+  expect(sent[0].body).toEqual({ enabled: true, days: everyDay.days, time: "14:00", every: 1, keep_days: 7, owner_password: "owner pw" });
+  expect(fact("Automatic backups")).toBe("Automatic backupsEvery hourNext: today, 15:00 UTC. Change");
 });
 
 it("asks for no password on an address that others can read along", async () => {

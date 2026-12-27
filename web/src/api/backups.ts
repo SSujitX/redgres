@@ -102,6 +102,12 @@ export type BackupDatabase = {
   restore: string;
 };
 
+/**
+ * A part that a backup lacks, or that its restore test left out, with the reason. `databases` is all of them, and
+ * `name` that of one database.
+ */
+export type Gap = { part: "database" | "databases" | "redis" | "records"; name?: string; reason: string };
+
 export type Backup = {
   id: string;
   made_at: string;
@@ -124,6 +130,8 @@ export type Backup = {
   missing: { name: string; reason: string }[];
   outside: { kind: string; name: string }[];
   redis: { keys: number; users: number } | null;
+  without: Gap[];
+  untested: Gap[];
 };
 
 export type DeletedDatabase = { name: string; backup_id: string; at: string; until: string };
@@ -154,6 +162,10 @@ export type Schedule = {
   days: Day[];
   /** "02:30", in half hours and in the time zone of the server. */
   time: string;
+  /** So many hours lie between two backups on a chosen day, counted from `time`. 0 is one a day. */
+  every: number;
+  /** All times of a chosen day. */
+  times: string[];
   /** The name of that time zone, or empty when nobody knows it. */
   zone: string;
   /** So much the clock of the server is ahead of UTC now. */
@@ -169,7 +181,7 @@ export type Backups = {
   problem: "" | "app_only" | "off" | "job_missing";
   /** Null where no backups are set up. */
   schedule: Schedule | null;
-  /** A chosen time is 12 hours or more ago, and there is no backup since then. */
+  /** A chosen time is long ago, and there is no backup since then: 12 hours, or 6 when there are several a day. */
   overdue: boolean;
   keep_days: number;
   backup: BackupRun | null;
@@ -183,10 +195,20 @@ export type Backups = {
   deleted: DeletedDatabase[];
   kept: Kept[];
   /** Null when nobody can tell how much is free. */
-  room: { free_bytes: number; backups_bytes: number } | null;
+  room: {
+    free_bytes: number;
+    backups_bytes: number;
+    /** What has to be free before a backup begins, and the same with the room for its restore test. 0 when nobody knows yet. */
+    least_bytes: number;
+    want_bytes: number;
+    /** The backups of the last two days that have to go for the next one. */
+    goes: string[];
+  } | null;
   /** Null when PostgreSQL does not answer. `needed` is empty when no version of its major is known to be safe. */
   postgres: { version: string; ready: boolean; needed: string } | null;
   downloaded: { backup_id: string; at: string } | null;
+  /** The backup that the deletion of a database asks for, or empty: the newest that was tested. */
+  drop_backup_id: string;
 };
 
 export type BackupsAnswer = { backups: Backups } | { backups: null; error: string };
@@ -216,12 +238,17 @@ export function runBackup(csrf: string) {
   return post<Accepted>("run", {}, csrf);
 }
 
+/** Deletes these first. The server knows no other way to get the room. */
+export function runBackupInstead(remove: string[], ownerPassword: string, csrf: string) {
+  return post<Accepted>("run", { remove, owner_password: ownerPassword }, csrf);
+}
+
 /** Ends the backup or the restore with this ID. */
 export function stopRun(id: string, csrf: string) {
   return post<Accepted>("stop", { id }, csrf);
 }
 
-export type ScheduleChoice = Pick<Schedule, "enabled" | "days" | "time"> & Pick<Backups, "keep_days">;
+export type ScheduleChoice = Pick<Schedule, "enabled" | "days" | "time" | "every"> & Pick<Backups, "keep_days">;
 export type ChosenSchedule = Pick<Backups, "schedule" | "keep_days">;
 
 export function setSchedule(choice: ScheduleChoice, ownerPassword: string, csrf: string) {

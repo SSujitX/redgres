@@ -271,8 +271,24 @@
   font-size: var(--text-sm);
 }
 
-.backup-page .empty-state {
+.backup-page .empty-state,
+.backup-outside {
   max-width: 76ch;
+}
+
+.backup-outside {
+  margin-top: var(--space-2);
+}
+
+/* The ones that go, each on its own line. */
+.backup-goes {
+  display: grid;
+  gap: 4px;
+  max-height: 12rem;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
 }
 
 /* ------------------------------------------------------------- Dialogs */
