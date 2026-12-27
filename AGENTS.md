@@ -27,7 +27,7 @@ Read-only parity sources are `D:\code\github\database-app` (PostgreSQL) and `D:\
 | Product/acceptance | `docs/PRD.md`; `docs/TRACEABILITY.md` |
 | HTTP/API, API keys, MCP | `docs/API.md`; `docs/ARCHITECTURE.md`; ADR-017; `internal/httpapi/catalogue.go`; security route when sensitive |
 | Go/data flow | `docs/ARCHITECTURE.md`; `docs/COMPATIBILITY.md`; `docs/SOURCE_SYSTEMS.md` only for parity; ADR for durable decisions |
-| Auth/secrets/destructive actions | `docs/SECURITY.md`; `docs/DATA_AND_SECRETS.md`; ADR-004 and ADR-023 vault; governing ADR |
+| Auth/secrets/destructive actions | `docs/SECURITY.md`; `docs/DATA_AND_SECRETS.md`; ADR-004 and ADR-023 vault; ADR-032 sign-in, second step; governing ADR |
 | Rows, Redis keys, switches | ADR-015; `docs/API.md` |
 | Redis ACL users, allow-list, Redis for containers | ADR-029 (with ADR-006, ADR-023); `docs/API.md`; `internal/redisadmin/commands.go` |
 | Server features and root helpers | ADR-016 terminal, logs; ADR-018 space for logs; ADR-019 PostgreSQL for other computers; ADR-020 live stats, updates; `docs/SECURITY.md` section 8; `docs/OPERATIONS.md` |
@@ -66,7 +66,9 @@ Read-only parity sources are `D:\code\github\database-app` (PostgreSQL) and `D:\
 19. Updates and clean-up do exactly the plan the owner saw, never touching databases, backups, logs, or settings (ADR-020).
 20. Differences between the seven systems belong in `deploy/lib/platform*.sh` and `internal/hostsystem`. Other systems are refused; no firewall is turned on, no SELinux off (ADR-021).
 21. The first account is created only with a link that root made: 256 random bits, once, 30 minutes, and only while there is no owner. The installer shows the link on the terminal, never in a log (ADR-022).
-22. The console offers extensions of PostgreSQL from a fixed list only. The root job makes them as `postgres`, in project databases, without running anything a project wrote, and never restarts PostgreSQL for an installation (ADR-028).
+22. The console offers extensions of PostgreSQL from a fixed list only. The root job makes and updates them as `postgres`, in project databases, without running anything a project wrote, and never restarts PostgreSQL for an installation (ADR-028).
+23. The page Activity ends only sessions of project roles, after PostgreSQL checked in the same statement that it is still the same one. The text of a query is never logged, audited, stored, or sent with what stands in quotes (ADR-035).
+24. Nothing leaves the server by itself before the owner set it up. Copies go locked with a password of the owner to one place (ADR-030), messages without secrets and names of databases to the ways in Settings (ADR-031).
 
 ## Engineering
 

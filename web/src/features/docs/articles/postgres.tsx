@@ -58,9 +58,10 @@ export function PostgresDatabases() {
         can enter 2 to 500, or take the limit away.
       </p>
       <p>
-        All databases share the connections of PostgreSQL, 100 unless somebody changed it. So do not give one application
-        nearly all of them. The pooled URL is the better way for many short requests, because there 200 clients share a few
-        connections.
+        All databases share the connections of PostgreSQL: 200 on a server with 4 GB of memory or more, and 100 on a
+        smaller one. So do not give one application nearly all of them. The pooled URL is the better way for many short
+        requests, because there 1000 clients share a few connections. An application that uses it needs a limit of at
+        least 10, because PgBouncer opens up to 8 connections for it.
       </p>
       <Cmd id="postgres-connection-limit" />
       <H2>A database that was made by hand</H2>
