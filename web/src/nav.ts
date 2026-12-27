@@ -23,6 +23,7 @@ export type SectionId =
   | "postgres"
   | "postgres-create"
   | "postgres-security"
+  | "postgres-extensions"
   | "redis-keys"
   | "redis"
   | "redis-presets"
@@ -50,6 +51,7 @@ export type NavIconId =
   | "database"
   | "plus"
   | "shield"
+  | "puzzle"
   | "key"
   | "users"
   | "sliders"
@@ -83,6 +85,7 @@ export const navEntries: NavEntry[] = [
   { id: "postgres", label: "Databases", group: "PostgreSQL", service: "postgres", icon: "database", nested: false, also: "tables, rows, connection urls" },
   { id: "postgres-create", label: "Create database", group: "PostgreSQL", service: "postgres", icon: "plus", nested: true },
   { id: "postgres-security", label: "Security overview", group: "PostgreSQL", service: "postgres", icon: "shield", nested: false },
+  { id: "postgres-extensions", label: "Extensions", group: "PostgreSQL", service: "postgres", icon: "puzzle", nested: false, also: "pgvector, postgis, vector, modules, plugins, add-ons" },
   { id: "pgadmin", label: "pgAdmin", group: "PostgreSQL", service: "postgres", icon: "table", nested: false, also: "expert tools, queries, sql" },
   { id: "redis-keys", label: "Keys", group: "Redis", service: "redis", icon: "key", nested: false, also: "values" },
   { id: "redis", label: "ACL users", group: "Redis", service: "redis", icon: "users", nested: false, also: "passwords, permissions" },

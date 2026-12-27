@@ -1,0 +1,208 @@
+package httpapi
+
+import (
+	"context"
+	"net/http"
+	"time"
+
+	"github.com/SSujitX/redgres/internal/pgextensions"
+	"github.com/SSujitX/redgres/internal/postgresadmin"
+	"github.com/SSujitX/redgres/internal/servercare"
+)
+
+// The page Extensions of PostgreSQL (ADR-028). The list is fixed. What an
+// installation would bring comes from the last look of the root job, and what is
+// installed and where it is on from PostgreSQL itself. Changes are four actions of
+// the job, see handleServerCareAction.
+
+const (
+	extensionsJobMissing = "job_missing"
+	extensionsNotManaged = "not_managed"
+
+	// extensionsFresh is for how long one look into PostgreSQL also answers the
+	// requests after it, and extensionsQueue how long a request waits for the look
+	// of another one.
+	extensionsFresh = 2 * time.Second
+	extensionsQueue = 8 * time.Second
+)
+
+type postgresExtensionsBody struct {
+	// Available is false where nothing can be changed from the console.
+	Available bool   `json:"available"`
+	Reason    string `json:"reason"`
+	// Major is 0 until a look found the PostgreSQL of the installer.
+	Major      int                         `json:"major"`
+	LookedAt   *time.Time                  `json:"looked_at"`
+	Preload    string                      `json:"preload"` // a Preload constant of servercare, or empty when no look said it
+	Postgres   bool                        `json:"postgres"`
+	Extensions []postgresExtension         `json:"extensions"`
+	Databases  []postgresExtensionDatabase `json:"databases"`
+	// DatabasesCut says that there are more project databases than were asked.
+	DatabasesCut bool   `json:"databases_cut"`
+	RequestID    string `json:"request_id"`
+}
+
+type postgresExtension struct {
+	Name    string `json:"name"`
+	Group   string `json:"group"`
+	Bundled bool   `json:"bundled"`
+	// Installed is what PostgreSQL offers now. Only when it did not answer, it is
+	// what the last look found.
+	Installed bool                      `json:"installed"`
+	Version   string                    `json:"version"`
+	Package   *postgresExtensionPackage `json:"package"`
+	Why       string                    `json:"why"`
+	Preload   string                    `json:"preload"`
+	Loaded    bool                      `json:"loaded"`
+	Databases []string                  `json:"databases"`
+}
+
+// postgresExtensionPackage is what an installation would bring. extension-install
+// sends Plan back.
+type postgresExtensionPackage struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	Count   int    `json:"count"`
+	Bytes   int64  `json:"bytes"`
+	Plan    string `json:"plan"`
+}
+
+type postgresExtensionDatabase struct {
+	Name  string `json:"name"`
+	Known bool   `json:"known"`
+	// Others are extensions that somebody added by hand. The console never changes
+	// them.
+	Others []string `json:"others"`
+}
+
+// extensionCatalog is the part of PostgreSQL that the page needs.
+type extensionCatalog interface {
+	Extensions(ctx context.Context, names []string) (postgresadmin.Extensions, error)
+}
+
+// extensionLooks keeps the last look into PostgreSQL for the requests that come
+// with it or right after it. A look signs in to every project database, and
+// neither a page that asks every few seconds nor a key that asks all the time may
+// multiply that.
+type extensionLooks struct {
+	slot  chan struct{} // one look at a time
+	fresh time.Duration
+
+	// The rest belongs to whoever holds the slot.
+	live  *postgresadmin.Extensions // nil when PostgreSQL did not answer
+	ended time.Time
+	job   string // what the root job had done when the look began
+}
+
+// extensionJobMark changes when the root job began or ended something. Only the
+// job changes extensions from the console, so a look from before is then no
+// answer any more.
+func (s *Server) extensionJobMark() string {
+	run, _, err := readCareFile[servercare.Run](s.care.run, maxCareRun)
+	if err != nil || run == nil {
+		return ""
+	}
+	if run.EndedAt != nil {
+		return run.ID + " ended"
+	}
+	return run.ID
+}
+
+// liveExtensions returns nil when PostgreSQL did not answer.
+func (s *Server) liveExtensions(ctx context.Context) *postgresadmin.Extensions {
+	catalog, ok := s.postgres.(extensionCatalog)
+	if !ok {
+		return nil
+	}
+	looks := &s.extensions
+	queue, cancel := context.WithTimeout(ctx, extensionsQueue)
+	defer cancel()
+	select {
+	case looks.slot <- struct{}{}:
+		defer func() { <-looks.slot }()
+	case <-queue.Done():
+		return nil
+	}
+	job := s.extensionJobMark()
+	if !looks.ended.IsZero() && looks.job == job && time.Since(looks.ended) < looks.fresh {
+		return looks.live
+	}
+	names := []string{}
+	for _, extension := range pgextensions.All() {
+		names = append(names, extension.Name)
+	}
+	looks.live, looks.job, looks.ended = nil, job, time.Time{}
+	live, err := catalog.Extensions(ctx, names)
+	if ctx.Err() != nil {
+		// Whoever asked went away in the middle. What was found until then is no
+		// answer for the others.
+		return nil
+	}
+	if err == nil {
+		looks.live = &live
+	}
+	looks.ended = time.Now()
+	return looks.live
+}
+
+func (s *Server) handlePostgresExtensions(w http.ResponseWriter, r *http.Request) {
+	body := postgresExtensionsBody{Available: true, Extensions: []postgresExtension{}, Databases: []postgresExtensionDatabase{}, RequestID: requestID(r)}
+	var state *servercare.State
+	if s.care.available() {
+		state = s.readCareState()
+	} else {
+		body.Available, body.Reason = false, extensionsJobMissing
+	}
+	// The job of a release before this page said nothing about PostgreSQL. Its look
+	// does not mean that this PostgreSQL is not the installer's: it counts as none.
+	if state != nil && state.PostgresMajor == 0 && state.Outdated {
+		state = nil
+	}
+	looked := map[string]servercare.Extension{}
+	if state != nil {
+		body.Major, body.Preload = state.PostgresMajor, state.Preload
+		if at := state.At.UTC(); !at.IsZero() {
+			body.LookedAt = &at
+		}
+		if state.PostgresMajor == 0 {
+			body.Available, body.Reason = false, extensionsNotManaged
+		}
+		for _, found := range state.Extensions {
+			looked[found.Name] = found
+		}
+	}
+
+	live := s.liveExtensions(r.Context())
+	on := map[string][]string{}
+	if live != nil {
+		body.Postgres, body.DatabasesCut = true, live.Cut
+		for _, database := range live.Databases {
+			entry := postgresExtensionDatabase{Name: database.Name, Known: database.Known, Others: []string{}}
+			for _, name := range database.On {
+				if _, listed := pgextensions.Find(name); listed {
+					on[name] = append(on[name], database.Name)
+				} else {
+					entry.Others = append(entry.Others, name)
+				}
+			}
+			body.Databases = append(body.Databases, entry)
+		}
+	}
+	for _, extension := range pgextensions.All() {
+		found := looked[extension.Name]
+		entry := postgresExtension{Name: extension.Name, Group: string(extension.Group), Bundled: extension.Bundled(), Installed: found.Installed,
+			Preload: extension.Preload, Loaded: found.Loaded, Databases: orEmpty(on[extension.Name])}
+		if live != nil {
+			// What is there counts, whoever put it there (ADR-028, point 12).
+			entry.Version, entry.Installed = live.Offered[extension.Name]
+		}
+		if !entry.Installed {
+			entry.Why = found.Why
+			if !entry.Bundled && found.Why == "" && found.Plan != "" {
+				entry.Package = &postgresExtensionPackage{Name: found.Package, Version: found.Version, Count: found.Count, Bytes: found.Bytes, Plan: found.Plan}
+			}
+		}
+		body.Extensions = append(body.Extensions, entry)
+	}
+	s.writeJSON(w, r, http.StatusOK, body)
+}

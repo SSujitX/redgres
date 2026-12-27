@@ -37,11 +37,12 @@ it("empties tables and deletes databases, and leaves the word of SQL to one sent
   const old = /\b(Truncat(e[sd]?|ing)|Drop(s|ped|ping)?|TRUNCATE|DROP)\b|\b(be|is|was|were|still|to|never|list) (truncat|dropp?(ed|ing)?\b)/;
   // A command to copy is SQL as it is.
   const found = linesWith(old, ["features/docs/commands"]).filter((line) => !line.includes(": {`"));
-  expect(found.map((line) => line.replace(/^.*\/(\w+\.tsx?): .*?(TRUNCATE|DROP DATABASE|DROP SUBSCRIPTION).*$/, "$1 $2"))).toEqual([
+  expect(found.map((line) => line.replace(/^.*\/(\w+\.tsx?): .*?(TRUNCATE|DROP DATABASE|DROP EXTENSION|DROP SUBSCRIPTION).*$/, "$1 $2"))).toEqual([
     "backups.tsx DROP SUBSCRIPTION",
     "help.tsx TRUNCATE",
     "postgres.tsx TRUNCATE",
     "postgres.tsx DROP DATABASE",
+    "postgres.tsx DROP EXTENSION",
     "RowSheet.tsx TRUNCATE",
     "TruncateProjectDataDialog.tsx TRUNCATE",
   ]);

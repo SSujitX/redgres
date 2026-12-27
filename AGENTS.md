@@ -32,7 +32,7 @@ Read-only parity sources are `D:\code\github\database-app` (PostgreSQL) and `D:\
 | Server features and root helpers | ADR-016 terminal, logs; ADR-018 space for logs; ADR-019 PostgreSQL for other computers; ADR-020 live stats, updates; `docs/SECURITY.md` section 8; `docs/OPERATIONS.md` |
 | React/UI | `.agents/skills/redgres-ui-design/SKILL.md`; `docs/UX.md`; `docs/UI_DESIGN_SYSTEM.md`; affected API |
 | Installer/runtime/network/systems | ADR-021; ADR-022 one command, first account; ADR-012 and ADR-024 setup address; `docs/INSTALLER_SPEC.md`; `docs/DEPLOYMENT.md`; `docs/CONFIGURATION.md`; `docs/DOMAIN_AND_NETWORK.md`; `docs/COMPATIBILITY.md`; `docs/CLOUDFLARED.md` for tunnel units |
-| PostgreSQL lifecycle/extensions | `docs/POSTGRESQL_PROVISIONING.md`; ADR-009 |
+| PostgreSQL lifecycle/extensions | `docs/POSTGRESQL_PROVISIONING.md`; ADR-009; ADR-028 page Extensions; `internal/pgextensions` |
 | Backup/recovery | `docs/BACKUP_RECOVERY.md`; `docs/OPERATIONS.md`; ADR-011/ADR-005; ADR-025; ADR-027 when they run |
 | Migration/cutover | `docs/MIGRATION.md`; `docs/ROADMAP.md`; `docs/TESTING.md`; affected ADRs |
 | Tests/release evidence | `docs/TESTING.md`; `docs/ACCEPTANCE_CHECKLIST.md`; `docs/TRACEABILITY.md` |
@@ -63,6 +63,7 @@ Read-only parity sources are `D:\code\github\database-app` (PostgreSQL) and `D:\
 19. Updates and clean-up do exactly the plan the owner saw, never touching databases, backups, logs, or settings (ADR-020).
 20. Differences between the seven systems belong in `deploy/lib/platform*.sh` and `internal/hostsystem`. Other systems are refused; no firewall is turned on, no SELinux off (ADR-021).
 21. The first account is created only with a link that root made: 256 random bits, once, 30 minutes, and only while there is no owner. The installer shows the link on the terminal, never in a log (ADR-022).
+22. The console offers extensions of PostgreSQL from a fixed list only. The root job makes them as `postgres`, in project databases, without running anything a project wrote, and never restarts PostgreSQL for an installation (ADR-028).
 
 ## Engineering
 

@@ -129,10 +129,19 @@ it("has words for every code of the contract", () => {
   ].flatMap((line) => line.split(" "))) {
     expect(restoreReason(code).text, code).not.toBe(unknown.text);
   }
+  // The page Extensions installs what it offers, and a restore then makes it itself.
   expect(restoreReason("extension_missing", { detail: "postgis" })).toEqual({
-    text: "It needs the extension postgis. Install it on this server and restore again. If it is installed already, only an administrator can add it, and the database comes back only by hand.",
-    way: "by-hand",
+    text: "It needs the extension postgis. Install it on the page Extensions and restore again. If the page does not list it, only an administrator can add it, and the database comes back only by hand.",
+    way: "extensions",
   });
+  expect(restoreReason("extension_missing")).toEqual({
+    text: "It needs the extension. Install it on the page Extensions and restore again. If the page does not list it, only an administrator can add it, and the database comes back only by hand.",
+    way: "extensions",
+  });
+  // After a restore of a whole server the same page is the way, and the name is text of the file.
+  expect(whyAway({ failed: "extension_missing", detail: "postgis" })).toEqual({ text: "It needs the extension postgis.", way: "extensions" });
+  expect(whyAway({ failed: "extension_missing", detail: "" })).toEqual({ text: "It needs an extension that this server does not have.", way: "extensions" });
+  expect(restoreReason("extension_missing", { detail: "a\u202eb" }).text).not.toContain("\u202e");
   // Redis did nothing wrong when Docker Hub did not deliver the newer one.
   expect(restoreReason("redis_failed")).toEqual({ text: "Redis did not take the data.", way: "logs" });
   expect(restoreReason("redis_failed", { detail: "download" })).toEqual({

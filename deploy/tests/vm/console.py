@@ -2,7 +2,8 @@
 """The owner at the console of this virtual machine, over its API. Called by run.sh, as root.
 
 usage: console.py account | seed | data | redis present|missing | url direct|pooled | open ADDRESS SOURCE | close | terminal |
-                  backup | restores | schedule | download FILE | logs | updates | memory | reboot | rebooted | hide
+                  extensions | extended [restore] | packages | backup | restores | schedule | download FILE | logs |
+                  updates | memory | reboot | rebooted | hide
 
 Prints one line "ok ..." or "not ok ..." for each check. The logs of the workflow are public,
 so an answer of the API is never printed: only its status and the code of its error.
@@ -14,6 +15,8 @@ ORIGIN = "http://" + HOST
 HERE = "/root/vm"
 SAVED = HERE + "/credentials.json"
 DB, ROLE, REDIS_USER = "shop", "shop_owner", "shop_cache"
+MAPS, MAPS_ROLE = "maps", "maps_owner"
+NEAR = "select id from places order by spot <-> '[8,8,8]' limit 1"
 cookie = csrf = None
 
 
@@ -365,6 +368,164 @@ def logs():
     note("without lines: " + (", ".join(n for n in lines if not lines[n]) or "none"))
 
 
+# --- extensions of PostgreSQL ---
+
+def listed():
+    status, data, _ = call("GET", "/postgres/extensions")
+    if status != 200:
+        ok("the page Extensions", False, why(status, data))
+        sys.exit(1)
+    return data
+
+
+def extension(name):
+    return next(e for e in listed()["extensions"] if e["name"] == name)
+
+
+def shop(sql):
+    return psql(saved()["urls"]["direct"], sql)
+
+
+def maps(sql):
+    return psql(saved()["maps"]["url"], sql)
+
+
+def started():
+    return shop("select pg_postmaster_start_time()")
+
+
+def turn(way, name, database):
+    return act("extension-" + way, {"extension": name, "database": database, "owner_password": owner()}, 300)
+
+
+def install(name):
+    """Installs the packages of one extension as the page does: the list of the last look, and no other."""
+    look = act("check")
+    e = extension(name)
+    if e["installed"]:
+        note(name + " is installed already")
+        return True
+    package = e.get("package") or {}
+    if not ok("the look says what %s brings" % name, look["failed"] == "" and package.get("plan"), (look["failed"], e.get("why"))):
+        return False
+    note("%s %s: %d packages, %d MB to download" % (package["name"], package["version"], package["count"], package["bytes"] >> 20))
+    body = {"extension": name, "owner_password": owner()}
+    status, data, _ = call("POST", "/server/care/extension-install", {**body, "plan": "0" * 32})
+    ok("another list than the one shown installs nothing", status == 409 and not extension(name)["installed"], why(status, data))
+    before = started()
+    r = act("extension-install", {**body, "plan": package["plan"]})
+    good = ok("install %s: %s packages, %d s" % (name, r.get("updated"), r.get("took", 0)),
+              r["failed"] == "" and r.get("updated") == package["count"] and extension(name)["installed"], (r["failed"], r.get("updated")))
+    ok("its progress was counted to the end", r.get("total") == 2 * package["count"] and r.get("done") == r.get("total"), (r.get("done"), r.get("total")))
+    ok("PostgreSQL kept running", started() == before, "it restarted")
+    return good
+
+
+def extensions():
+    """What the page Extensions does: one that comes with PostgreSQL, two from packages, one that
+    PostgreSQL loads at its start, and what it refuses. The second database keeps the ones from
+    packages, so that the move to a new server shows what happens without them."""
+    page = listed()
+    ok("the page lists what this PostgreSQL can be extended with",
+       page["available"] and page["postgres"] and page["major"] in (17, 18, 19) and len(page["extensions"]) == 27,
+       {k: page.get(k) for k in ("available", "reason", "postgres", "major")})
+    status, data, _ = call("POST", "/postgres/databases", {"database": MAPS, "owner": MAPS_ROLE})
+    if not ok("a second project database", status == 201, why(status, data)):
+        return
+    save({**saved(), "maps": {"url": data["credential"]["urls"]["direct"], "password": data["credential"]["password"]}})
+
+    body = {"extension": "pg_trgm", "database": DB, "owner_password": owner()}
+    status, data, _ = call("POST", "/server/care/extension-on", {**body, "owner_password": "not the password"})
+    ok("a wrong password turns nothing on", status == 403 and DB not in extension("pg_trgm")["databases"], why(status, data))
+    status, data, _ = call("POST", "/server/care/extension-on", {**body, "database": "postgres"})
+    ok("the database of the administrator is refused", status == 403, why(status, data))
+    status, data, _ = call("POST", "/server/care/extension-on", {**body, "extension": "dblink"})
+    ok("an extension that is not on the list is refused", status == 400, why(status, data))
+    r = turn("on", "pg_trgm", DB)
+    out = shop("select similarity('redgres', 'redgre') > 0.5")
+    ok("turn on pg_trgm, which comes with PostgreSQL", r["failed"] == "" and out == "t" and DB in extension("pg_trgm")["databases"], (r["failed"], out))
+    r, off = turn("on", "citext", DB), turn("off", "citext", DB)
+    ok("turn one on and off again", r["failed"] == "" and off["failed"] == "" and DB not in extension("citext")["databases"], (r["failed"], off["failed"]))
+
+    if install("vector"):
+        r = turn("on", "vector", MAPS)
+        out = maps("create table places (id int primary key, spot vector(3)); insert into places values (1, '[1,1,1]'), (2, '[9,9,9]'); "
+                   "create index on places using hnsw (spot vector_l2_ops)")
+        ok("turn on pgvector, and the project uses it", r["failed"] == "" and out == "" and maps(NEAR) == "2", (r["failed"], out))
+        out = maps("select extowner::regrole::text || ' ' || extnamespace::regnamespace::text from pg_extension where extname = 'vector'")
+        ok("it belongs to the administrator of PostgreSQL and stands in public", out == "postgres public", out)
+        maps("drop extension vector cascade")
+        ok("the project cannot remove it", maps(NEAR) == "2", maps(NEAR))
+        r = turn("off", "vector", MAPS)
+        ok("turning it off while a column uses it is refused, and nothing changes", r["failed"] == "in_use" and maps(NEAR) == "2", r["failed"])
+        # A function of the project in public: PostGIS, which cannot be moved, is refused there,
+        # and pgvector is made beside that schema and moved in.
+        shop("create function public.mine() returns int language sql as 'select 1'")
+        r, off = turn("on", "vector", DB), turn("off", "vector", DB)
+        ok("pgvector in a database that has functions of its own, and off again", r["failed"] == "" and off["failed"] == "", (r["failed"], off["failed"]))
+
+    system = dict(line.split("=", 1) for line in read("/etc/os-release").splitlines() if "=" in line)
+    if system["ID"].strip('"') == "almalinux" and system["VERSION_ID"].strip('"').startswith("9"):
+        act("check")
+        e = extension("postgis")
+        ok("PostGIS, which the sources of this system do not offer, is shown as that", not e["installed"] and e["why"] == "sources", (e["installed"], e["why"]))
+    elif install("postgis"):
+        r = turn("on", "postgis", DB)
+        ok("PostGIS is refused where the project has functions of its own in public", r["failed"] == "own_functions", r["failed"])
+        r = turn("on", "postgis", MAPS)
+        out = maps("alter table places add place geometry(Point, 4326); update places set place = ST_SetSRID(ST_MakePoint(id, id), 4326); "
+                   "select round(ST_Distance(a.place::geography, b.place::geography) / 1000) from places a, places b where a.id = 1 and b.id = 2")
+        if ok("turn on PostGIS, and the project uses it", r["failed"] == "" and out.isdigit() and int(out) > 1000, (r["failed"], out)):
+            save({**saved(), "maps": {**saved()["maps"], "postgis": True}})
+
+    before = started()
+    r = turn("on", "pg_stat_statements", DB)
+    ok("one that PostgreSQL has not loaded yet is not turned on", r["failed"] == "not_loaded", r["failed"])
+    status, data, _ = call("POST", "/server/care/extension-load", {"extension": "pg_stat_statements", "owner_password": "not the password"})
+    ok("a wrong password restarts nothing", status == 403 and started() == before, why(status, data))
+    r = act("extension-load", {"extension": "pg_stat_statements", "owner_password": owner()}, 300)
+    ok("PostgreSQL restarts and loads pg_stat_statements, %d s" % r.get("took", 0),
+       r["failed"] == "" and started() != before and extension("pg_stat_statements")["loaded"], r["failed"])
+    r = turn("on", "pg_stat_statements", DB)
+    out = shop("select count(*) > 0 from pg_stat_statements")
+    ok("and the project reads its numbers", r["failed"] == "" and out == "t", (r["failed"], out))
+
+    out = run(["runuser", "-u", "postgres", "--", "psql", "-XAtq", "-d", MAPS, "-c", "create extension pageinspect"])
+    page = listed()
+    others = next((d["others"] for d in page["databases"] if d["name"] == MAPS), None)
+    ok("one that the administrator added by hand is shown, and not offered", out == "" and others == ["pageinspect"], (out, others))
+
+
+def extended(restore=""):
+    """What the extensions made is there and works. With "restore": the database with the ones
+    from packages comes back from a backup, in place of itself."""
+    if "maps" not in saved():
+        ok("the second database was made", False, "the step extensions did not come that far")
+        return
+    if restore:
+        made = job("back up now", "backup", "run")
+        maps("delete from places")
+        job("bring the database with pgvector back", "restore", "restore",
+            {"backup_id": made.get("backup_id"), "way": "replace", "what": "database", "database": MAPS, "owner_password": owner()})
+        for k in backups()["kept"]:
+            job("delete what was kept of " + (k["of"] or "Redis"), "restore", "kept/%s/delete" % k["id"], {"name_confirmation": k["name"] or "redis", "owner_password": owner()})
+    ok("pgvector finds the nearest row", maps(NEAR) == "2", maps(NEAR))
+    if "place" in maps("select string_agg(attname, ' ') from pg_attribute where attrelid = 'places'::regclass and attnum > 0"):
+        out = maps("select round(ST_Distance(a.place::geography, b.place::geography) / 1000) from places a, places b where a.id = 1 and b.id = 2")
+        ok("PostGIS measures the way between them", out.isdigit() and int(out) > 1000, out)
+    out = shop("select similarity('redgres', 'redgre') > 0.5")
+    ok("pg_trgm compares words", out == "t", out)
+    on = {e["name"]: e["databases"] for e in listed()["extensions"]}
+    ok("the page shows where each is on", MAPS in on["vector"] and DB in on["pg_trgm"] and DB in on["pg_stat_statements"], {k: v for k, v in on.items() if v})
+
+
+def packages():
+    """On the new server: the packages that the database of the old one needs, through the page."""
+    wanted = ["vector"] + (["postgis"] if "maps" in saved() and saved()["maps"].get("postgis") else [])
+    for name in wanted:
+        install(name)
+
+
 # --- updates, memory, restart ---
 
 def care():
@@ -473,7 +634,7 @@ def hide():
         if os.path.exists(path):
             secrets.append(read(path))
     if os.path.exists(SAVED):
-        secrets += [saved()["password"], saved()["redis"]["password"]]
+        secrets += [saved()["password"], saved()["redis"]["password"], (saved().get("maps") or {}).get("password")]
     for line in sys.stdin:
         for secret in filter(None, secrets):
             line = line.replace(secret, "[hidden]")
@@ -501,6 +662,8 @@ elif command == "redis":
     redis_url(rest[0])
 elif command == "download":
     download(rest[0])
+elif command == "extended":
+    extended(*rest)
 else:
-    {"seed": seed, "data": data, "terminal": terminal, "backup": backup, "restores": restores, "schedule": schedule, "logs": logs,
-     "updates": updates, "memory": memory, "reboot": reboot, "rebooted": rebooted}[command]()
+    {"seed": seed, "data": data, "terminal": terminal, "extensions": extensions, "packages": packages, "backup": backup, "restores": restores,
+     "schedule": schedule, "logs": logs, "updates": updates, "memory": memory, "reboot": reboot, "rebooted": rebooted}[command]()

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/SSujitX/redgres/internal/backupwork"
+	"github.com/SSujitX/redgres/internal/pgextensions"
 	"github.com/SSujitX/redgres/internal/selinux"
 	"github.com/jackc/pgx/v5"
 )
@@ -27,7 +28,8 @@ type piece struct {
 	// the superuser makes an empty database and nothing else.
 	live uint32
 	// approved are the extensions that the superuser may make: those of the present
-	// database, or those that root said yes to.
+	// database, those that root said yes to, and those of the backup that the console
+	// offers, see withOffered.
 	approved []backupwork.Extension
 	// rows are counted at the end. Nil when the backup does not know them.
 	rows map[string]int64
@@ -359,8 +361,36 @@ func createDatabase(t temporary, like backupwork.Database) string {
 	return sql
 }
 
+// offered reports whether the console offers an extension (ADR-028). The owner can turn
+// each of these on there, so a restore makes them with full rights and asks nobody.
+func offered(name string) bool {
+	_, listed := pgextensions.Find(name)
+	return listed
+}
+
+// withOffered adds the extensions of the backup that the console offers to those that
+// the superuser may make, also for a database that was deleted and for a file from
+// another server. Whether one is added depends on its name alone, which has to stand
+// on the fixed list. The rights on its objects are left out: they are text of the file,
+// and beside the description of a present database rightsOnExtension would give them
+// all. Without an inventory nobody knows the schema, and nothing is added.
+func withOffered(approved []backupwork.Extension, known *backupwork.Database) []backupwork.Extension {
+	if known == nil {
+		return approved
+	}
+	approved = slices.Clip(approved) // the caller uses its list again
+	for _, x := range known.Extensions {
+		if offered(x.Name) && !slices.ContainsFunc(approved, func(a backupwork.Extension) bool { return a.Name == x.Name }) {
+			approved = append(approved, backupwork.Extension{Name: x.Name, Schema: x.Schema, Version: x.Version})
+		}
+	}
+	return approved
+}
+
 // extensions makes those that only the superuser can make. The dump makes the others
-// itself, and then they belong to the project as before.
+// itself, and then they belong to the project as before. It runs in a database that was
+// made from template0 a moment ago and that nobody but the superuser gets into, so the
+// script of an extension finds nothing there that a project wrote.
 func extensions(ctx context.Context, conn *pgx.Conn, a *attempt, p *piece, inDump map[string]bool) error {
 	for _, x := range p.approved {
 		if !inDump[x.Name] {

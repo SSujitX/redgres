@@ -17,7 +17,7 @@ import { calmHistory, calmStats } from "./server-data";
 /** Everything the menu shows, from top to bottom. */
 const pages = [
   "Overview",
-  "Databases", "Security overview", "pgAdmin",
+  "Databases", "Security overview", "Extensions", "pgAdmin",
   "Keys", "ACL users", "Permission presets", "Redis Insight",
   "Live stats", "Backup and restore", "Updates and clean-up", "Logs", "Audit", "Terminal", "Domain & Network",
   "API and MCP", "Settings", "Documentation",
@@ -630,8 +630,8 @@ test.describe("page navigation", () => {
     await expect(redis).toHaveAttribute("aria-expanded", "false");
     await expect(keys).toBeHidden();
     await expect(nav.getByRole("link", { name: "Databases" })).toBeVisible();
-    // Four rows of 30px, each with 2px above it.
-    await expect.poll(async () => before!.y - (await server.boundingBox())!.y).toBe(128);
+    // Four rows of 28px, each with 2px above it.
+    await expect.poll(async () => before!.y - (await server.boundingBox())!.y).toBe(120);
     // What is folded away is no stop for the keyboard.
     await redis.press("Tab");
     await expect(server).toBeFocused();
@@ -671,7 +671,7 @@ test.describe("page navigation", () => {
       return box!.x + box!.width / 2;
     };
     // One height for each height of the rows.
-    for (const [width, height] of [[1280, 1000], [1280, 880], [1280, 800], [1280, 700], [360, 800]]) {
+    for (const [width, height] of [[1280, 1000], [1280, 880], [1280, 800], [1280, 740], [1280, 700], [1280, 640], [360, 800]]) {
       await shellPage.setViewportSize({ width, height });
       await shellPage.goto("/postgres");
       if (width < 768) {
@@ -698,7 +698,7 @@ test.describe("page navigation", () => {
     await shellPage.keyboard.press("Space");
     await expect(server).toHaveAttribute("aria-expanded", "false");
     await expect(server).toHaveAttribute("aria-current", "true");
-    for (const name of pages.slice(8, 15)) {
+    for (const name of pages.slice(9, 16)) {
       await expect(nav.getByRole("link", { name, exact: true })).toBeHidden();
     }
     await expect(shellPage.locator("main h1")).toHaveText("Logs");
@@ -718,16 +718,16 @@ test.describe("page navigation", () => {
 
   test("the whole menu stands in the window, every row on one line", async ({ shellPage }) => {
     const nav = shellPage.getByRole("navigation", { name: "Primary" });
-    for (const [width, height, row] of [[1600, 1000, 34], [1440, 860, 30], [1280, 800, 30], [1280, 780, 28], [1280, 700, 26], [1280, 640, 24]]) {
+    for (const [width, height, row] of [[1600, 1000, 34], [1440, 860, 30], [1280, 800, 28], [1280, 740, 26], [1280, 700, 24], [1280, 640, 22]]) {
       await shellPage.setViewportSize({ width, height });
       expect(await overflowing(shellPage), `${width}x${height}`).toBe(0);
       const rows = await nav.locator("a, .nav-tree-name").evaluateAll((all) => all.map((one) => (one as HTMLElement).offsetHeight));
       expect(new Set(rows), `${width}x${height}`).toEqual(new Set([row]));
-      expect(rows).toHaveLength(21);
+      expect(rows).toHaveLength(22);
     }
     // The name of the open page is bold, and the longest one still fits.
     await nav.getByRole("link", { name: "Updates and clean-up" }).click();
-    await expect(nav.getByRole("link", { name: "Updates and clean-up" })).toHaveCSS("height", "24px");
+    await expect(nav.getByRole("link", { name: "Updates and clean-up" })).toHaveCSS("height", "22px");
   });
 
   /** Where the rows of the menu stand in the window. */
@@ -747,8 +747,10 @@ test.describe("page navigation", () => {
 
   test("the menu begins at the top and ends at the lower edge of every window", async ({ shellPage }) => {
     for (const [width, height] of [
-      [1280, 640], [1280, 689], [1280, 690], [1280, 731], [1280, 747], [1280, 797], [1280, 800], [1024, 768], [1280, 881], [1600, 1000], [1920, 1080], [2560, 1440],
-      [900, 696], [900, 784], [900, 800], [900, 834], [900, 918], [768, 1008], [768, 1024], [820, 1180],
+      // The lowest window of every step, where nothing is to spare, and the highest one before it.
+      [1280, 622], [1280, 640], [1280, 665], [1280, 666], [1280, 717], [1280, 718], [1280, 761], [1280, 762], [1280, 777], [1280, 778], [1280, 800],
+      [1024, 768], [1280, 829], [1280, 830], [1280, 917], [1280, 918], [1600, 1000], [1920, 1080], [2560, 1440],
+      [900, 726], [900, 784], [900, 800], [900, 834], [900, 918], [768, 1022], [768, 1024], [768, 1053], [768, 1054], [820, 1180],
     ]) {
       await shellPage.setViewportSize({ width, height });
       const at = await rowsOf(shellPage, ".app-sidebar");

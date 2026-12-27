@@ -90,6 +90,8 @@ The names and numbers in them are invented. Click a picture to see it in full si
 
 Create a database, and it comes with its own user, a strong password and its connection URLs, direct and through PgBouncer. Duplicate it, renew its password, see who may connect. Open it to look at its tables, and search, sort and change the rows.
 
+Add extensions from a page that says what each one is for: pgvector for search by meaning, PostGIS for maps, `pg_trgm` for search in text, `pg_stat_statements` to find slow queries, and 23 more. **Install** shows what is downloaded and how far it is, and PostgreSQL keeps running. Then you turn it on for the databases that need it, and off again.
+
 Changing data is off until you turn it on in Settings, one kind at a time. You see every old value beside the new one and confirm with your password before anything is saved.
 
 PostgreSQL answers on the server only. In Settings you open it to the addresses you name, over TLS, and close it again.

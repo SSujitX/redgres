@@ -513,7 +513,7 @@ PUT logs takes `{"limit_mb":512,"owner_password":"…"}` and answers `{"limit_mb
 
 Errors: a value that is not in the list `400` `validation_error` with `fields.limit_mb` or `fields.keep_days` `invalid`; wrong or missing password `403` `reauth_required`; too many attempts `429`; an API key `403` `console_only`, whatever its capabilities. `503` `dependency_unavailable` means that nothing was changed, also when the limit could not be handed to the job that shortens the logs. Audit event `settings.storage` with the old and the new value in the target, such as `logs, 1024 to 256 MB` or `audit log, 365 to 90 days`, and as `from` and `to`, in the same transaction as the change; a refused password and a limit that could not be handed over are recorded as `failure`.
 
-### Live stats and server care ([ADR-020](decisions/ADR-020-live-stats-and-server-care.md))
+### Live stats and server care ([ADR-020](decisions/ADR-020-live-stats-and-server-care.md), [ADR-028](decisions/ADR-028-extensions-of-postgresql-from-the-console.md))
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -527,6 +527,10 @@ Errors: a value that is not in the list `400` `validation_error` with `fields.li
 | POST | `/api/v1/server/care/restart` | Restart one service (as update) |
 | POST | `/api/v1/server/care/reboot` | Restart the server (as update) |
 | POST | `/api/v1/server/care/upgrade` | Install the newest release of Redgres (as update) |
+| POST | `/api/v1/server/care/extension-install` | Install an extension of PostgreSQL (as update) |
+| POST | `/api/v1/server/care/extension-on` | Turn an extension on in one project database (as update) |
+| POST | `/api/v1/server/care/extension-off` | Turn it off there, when nothing uses it (as update) |
+| POST | `/api/v1/server/care/extension-load` | Let PostgreSQL load the library of an extension at its start, and restart PostgreSQL (as update) |
 
 A page that stays open adds `?live=1` to a GET. Such a request does not count as use of the session, so an open page is signed out like an idle one.
 
@@ -581,13 +585,18 @@ Stats answers `503` `dependency_unavailable` when the server cannot be measured,
         "summary": [ { "text": "One command installs everything." } ],
         "sections": [ { "kind": "upgrade", "items": [ [ { "text": "Run " }, { "text": "redgres status", "code": true }, { "text": " once." } ] ] } ]
       } ]
-    }
+    },
+    "postgres_major": 19, "preload": "free",
+    "extensions": [
+      { "name": "vector", "installed": false, "package": "postgresql-19-pgvector", "version": "0.8.1-1.pgdg24.04+1", "count": 1, "bytes": 337000, "plan": "89abcdef0123456789abcdef01234567" },
+      { "name": "pg_stat_statements", "installed": true, "loaded": true }
+    ]
   },
   "run": {
     "id": "…", "action": "update", "running": true, "waiting": false, "step": "installing", "failed": "",
     "started_at": "2026-12-24T10:00:01Z", "ended_at": null,
-    "scope": "all", "databases": false, "parts": null, "service": "", "version": "",
-    "updated": 0, "removed": 0, "freed": 0, "freed_memory": 0, "left_out": null
+    "scope": "all", "databases": false, "parts": null, "service": "", "version": "", "extension": "", "database": "",
+    "updated": 0, "removed": 0, "freed": 0, "freed_memory": 0, "left_out": null, "done": 0, "total": 0
   },
   "request_id": "…"
 }
@@ -608,11 +617,13 @@ The memory can be freed once in ten minutes. Until then its entry in `clean` has
 
 The job reads at most 30 releases, 64 KB of each and 96 KB together.
 
-`run` is the last action or the one under way. A look that the daily timer began is none; it only renews `state`. `waiting` means asked for and not begun. `step` is `waiting`, `looking`, `downloading`, `installing`, `backup` (a backup is running, and Redis is updated when it is done), `removing`, `restarting` or `checking` while it runs. `failed` is empty when it worked, else `invalid_request`, `packages_busy`, `changed`, `offline` (the package servers, Docker Hub or GitHub did not answer, or a package source of the server is broken; the output names it), `no_space`, `packages_failed`, `service_failed`, `redis_failed` (Redis could not be updated and runs with the version from before), `redis_down` (neither version came back as it should, so Redis may not answer; the next look tries again), `redis_busy` (a backup or a restore was at work, so Redis was not touched), `upgrade_failed`, `too_soon`, `restore_running` (a backup is being brought back; only `check` is done meanwhile), `interrupted`, `not_supported`, `internal`, or `not_started` when the job did not begin within 30 seconds; the request is then withdrawn. A clean-up goes on after an error, so `removed`, `freed` and `freed_memory` also count when it failed. An update does Redis last, and only when the packages worked, so `updated` counts the packages also when Redis failed. A run that a restart of the server cut off is `interrupted`, except a `reboot`, which then worked.
+`state.postgres_major` is the version of the PostgreSQL that the installer set up. It is missing where the installer did not, and the job then does nothing about extensions. `state.extensions` is `[]` there, and else has one entry for each extension of the fixed list, in its order: `installed` says that its files are on the server; `package`, `version`, `count` and `bytes` are the first package that an installation asks for, its version, how many packages it brings in all and what it downloads; `plan` is the number of that installation, which `extension-install` sends back. They are missing for an extension that is installed, that comes with PostgreSQL, or that has a `why`: `sources` when the package sources of the server do not offer it, `update` when its package needs a newer PostgreSQL than the installed one. `loaded` is there, and `true`, when the running PostgreSQL loaded the library that the extension needs at its start. `state.preload` says who set `shared_preload_libraries`: `free` (nobody), `redgres` (only the file of the job), `elsewhere` (another file or `ALTER SYSTEM`; the job then leaves it alone) or `unknown` (PostgreSQL did not answer). [`GET /api/v1/postgres/extensions`](#extensions-adr-028) puts this together with what PostgreSQL says itself.
+
+`run` is the last action or the one under way. A look that the daily timer began is none; it only renews `state`. `waiting` means asked for and not begun. `step` is `waiting`, `looking`, `downloading`, `installing`, `backup` (a backup is running, and Redis is updated when it is done), `removing`, `restarting`, `checking` or `database` (one database is being changed) while it runs. `extension` and `database` are what an action on an extension named. `done` and `total` count the work of `extension-install`: every package is one part when it is downloaded and one more when it is installed, and `total` is 0 until the job knows it. `failed` is empty when it worked, else `invalid_request`, `packages_busy`, `changed`, `offline` (the package servers, Docker Hub or GitHub did not answer, or a package source of the server is broken; the output names it), `no_space`, `packages_failed`, `service_failed`, `redis_failed` (Redis could not be updated and runs with the version from before), `redis_down` (neither version came back as it should, so Redis may not answer; the next look tries again), `redis_busy` (a backup or a restore was at work, so Redis was not touched), `upgrade_failed`, `too_soon`, `restore_running` (a backup is being brought back; only `check` is done meanwhile), `interrupted`, `not_supported`, `internal`, or `not_started` when the job did not begin within 30 seconds; the request is then withdrawn. The actions on extensions add `not_installed` (the files of the extension are not on this server), `not_loaded` (PostgreSQL has to load its library at the start first), `in_use` (something in the database still needs it; the output names what), `own_functions` (the database has functions of its own where the extension goes, and the administrator of PostgreSQL would run them), `database_busy` (the database did not let go of a lock in time), `database_refused` (PostgreSQL refused it; the output says why), `postgres_down`, `preload_elsewhere` (somebody set `shared_preload_libraries` by hand), `preload_failed` (PostgreSQL did not start with the library and runs again as before) and `backup_running` (a backup needed PostgreSQL as it is for longer than the job waits). After each of them everything is as it was before. A clean-up goes on after an error, so `removed`, `freed` and `freed_memory` also count when it failed. An update does Redis last, and only when the packages worked, so `updated` counts the packages also when Redis failed. A run that a restart of the server cut off is `interrupted`, except a `reboot`, which then worked.
 
 **GET output** answers `{"text":"…","cut":false,"request_id":"…"}`: at most the last 64 KB, without control characters and with secrets hidden as in Logs. `cut` is true when there was more. The text is empty for an action that did not begin.
 
-The six POSTs take only the fields below and answer `202` `{"id":"…","request_id":"…"}` when the request is handed to the job. `GET care` tells how it goes on, also after the action restarted Redgres itself.
+The ten POSTs take only the fields below and answer `202` `{"id":"…","request_id":"…"}` when the request is handed to the job. `GET care` tells how it goes on, also after the action restarted Redgres itself.
 
 | Action | Body |
 |---|---|
@@ -622,10 +633,16 @@ The six POSTs take only the fields below and answer `202` `{"id":"…","request_
 | `restart` | `{"service":"pgbouncer","owner_password":"…"}`; `postgresql`, `pgbouncer`, `redis`, `tunnel` or `redgres` |
 | `reboot` | `{"owner_password":"…"}` |
 | `upgrade` | `{"version":"1.1.0","owner_password":"…"}` |
+| `extension-install` | `{"extension":"vector","plan":"…","owner_password":"…"}`; `extension` is a name of the fixed list that does not come with PostgreSQL, `plan` its `plan` in `state.extensions` |
+| `extension-on` | `{"extension":"vector","database":"shop","owner_password":"…"}`; `database` is a project database |
+| `extension-off` | `{"extension":"vector","database":"shop","owner_password":"…"}` |
+| `extension-load` | `{"extension":"pg_stat_statements","owner_password":"…"}`; only an extension that needs a library at the start of PostgreSQL |
 
-Errors, in this order: `400` `validation_error` with `fields.plan`, `scope`, `parts`, `service` or `version` `invalid`; `503` `dependency_unavailable` when the job is not installed; `409` `operation_in_progress` while an action waits or runs; `409` `conflict` when `plan` or `version` is not the one in `state` any more; `403` `reauth_required` and `429` for the password; `503` when the request could not be handed over, and then nothing happens. An API key gets `403` `console_only`, whatever its capabilities.
+A request names an extension by its name in the fixed list and nothing else about it: no package, no version, no path and no SQL. The job installs exactly the packages of `plan`, never restarts PostgreSQL for an installation, turns an extension on in the schema `public` and off without `CASCADE`, so a column, an index, a view or a function that still uses it keeps it there (`in_use`).
 
-Audit: `server.update` (target: the scope), `server.clean` (the parts), `server.restart` (the service), `server.reboot` (`server`) and `server.upgrade` (the version). `started` is recorded before the request is handed over, and exactly one `success` or `failure` when it ended, with the same request ID and address. Metadata: `databases` and `updated`, or `removed`, `freed` and, if it was asked for, `freed_memory`, and `failed`. A look is not recorded.
+Errors, in this order: `400` `validation_error` with `fields.plan`, `scope`, `parts`, `service`, `version`, `extension` or `database` `invalid`; `403` `protected_resource` when `database` is a protected name; `503` `dependency_unavailable` when the job is not installed; `409` `operation_in_progress` while an action waits or runs; `409` `conflict` when `plan` or `version` is not the one in `state` any more, which for `extension-install` also means that the last look found no installation for that extension; for `extension-on` and `extension-off` `503` `dependency_unavailable` "PostgreSQL is unavailable" when PostgreSQL does not answer, and `409` `conflict` when there is no project database with that name; for `extension-load` `409` `conflict` when `state.preload` is `elsewhere`; `403` `reauth_required` and `429` for the password; `503` when the request could not be handed over, and then nothing happens. An API key gets `403` `console_only`, whatever its capabilities. The console does not ask whether an extension is installed before it is turned on: what PostgreSQL offers counts, the job sees that, and it answers `not_installed`. The job checks everything else again too.
+
+Audit: `server.update` (target: the scope), `server.clean` (the parts), `server.restart` (the service), `server.reboot` (`server`) and `server.upgrade` (the version); `postgres.extension.install` and `postgres.extension.load` (the extension), `postgres.extension.on` and `postgres.extension.off` (`vector in shop`: the extension and the database). `started` is recorded before the request is handed over, and exactly one `success` or `failure` when it ended, with the same request ID and address. Metadata: `databases` and `updated`, or `removed`, `freed` and, if it was asked for, `freed_memory`; for the extensions `extension` and, where one was named, `database`; and `failed`. A wrong owner password is a `failure` without `started`. A look is not recorded.
 
 ### Terminal ([ADR-016](decisions/ADR-016-terminal-and-logs.md))
 
@@ -742,7 +759,7 @@ A key can have these capabilities. `platform.read` is part of every key.
 | `platform.read` | See the health of the services, backups, change switches, operations, disk space with the limits of the logs and the audit log, the live stats with the busiest processes, which updates wait, and this description |
 | `platform.logs` | Read the logs of the server |
 | `audit.read` | Read the audit log |
-| `postgres.read` | List databases, tables and security findings, read rows, and see which computers may connect |
+| `postgres.read` | List databases, tables and security findings, read rows, see which computers may connect, and which extensions PostgreSQL has and where each is on |
 | `postgres.provision` | Create and duplicate databases. Creating returns the new password |
 | `postgres.credentials` | Show and rotate passwords of databases |
 | `postgres.destructive` | Change, add and delete rows, empty tables, drop databases, as far as the change switches allow it |
@@ -959,6 +976,7 @@ Missing/invalid token or tunnel-token file config → `400` `validation_error`. 
 | GET | `/api/v1/postgres/security` | Cluster security overview |
 | GET | `/api/v1/postgres/access` | Whether other computers may connect to PostgreSQL, and which (`postgres.read`) |
 | PUT | `/api/v1/postgres/access` | Open it to chosen addresses or close it (`platform.network`, owner password, console only) |
+| GET | `/api/v1/postgres/extensions` | The extensions that PostgreSQL can get here, and the project databases each is on in (`postgres.read`) |
 
 Database/role names in URL segments are decoded then validated. Transport validation never replaces PostgreSQL identifier quoting.
 
@@ -1666,6 +1684,63 @@ The 64 KiB body limit applies, so a longer value can be read here but not saved.
 
 Audit metadata: `database`, `schema` and `table`; on success also `updated` or `inserted` and `columns` (the names, shortened after 500 characters), or `deleted`. Never a value, a `ref` or a key.
 
+### Extensions ([ADR-028](decisions/ADR-028-extensions-of-postgresql-from-the-console.md))
+
+**GET `/api/v1/postgres/extensions`** needs a session or a key with `postgres.read`, and no CSRF. It has the MCP tool `redgres_postgres_extensions`. It only reads: an extension is installed, turned on, turned off or loaded at the start with [the four actions of the root job](#live-stats-and-server-care-adr-020-adr-028), which only the owner can ask for. It always answers `200` with what is known, also when the job or PostgreSQL is away, with `Cache-Control: no-store`, and writes no audit event. A page that stays open adds `?live=1`.
+
+```json
+{
+  "available": true,
+  "reason": "",
+  "major": 19,
+  "looked_at": "2026-12-27T03:12:00Z",
+  "preload": "free",
+  "postgres": true,
+  "extensions": [
+    {
+      "name": "vector", "group": "search", "bundled": false,
+      "installed": false, "version": "",
+      "package": { "name": "postgresql-19-pgvector", "version": "0.8.1-1.pgdg24.04+1", "count": 1, "bytes": 337000, "plan": "89abcdef0123456789abcdef01234567" },
+      "why": "", "preload": "", "loaded": false, "databases": []
+    },
+    {
+      "name": "pg_trgm", "group": "search", "bundled": true,
+      "installed": true, "version": "1.6", "package": null,
+      "why": "", "preload": "", "loaded": false, "databases": ["shop"]
+    }
+  ],
+  "databases": [ { "name": "shop", "known": true, "others": ["timescaledb"] } ],
+  "databases_cut": false,
+  "request_id": "…"
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `available` | False where nothing can be changed from the console. Everything can still be read |
+| `reason` | Why not: `job_missing` when the root job is not installed here (`redgres-care.path`), `not_managed` when the job found no PostgreSQL that the installer set up. Empty otherwise |
+| `major` | The version of that PostgreSQL, as the last look found it. 0 when no look said it |
+| `looked_at` | When the job last looked at the server. `null` before the first look, and while the only look is one of a release of Redgres from before there were extensions in the console: it says nothing about PostgreSQL. `POST /api/v1/server/care/check` asks for a look |
+| `preload` | Who set `shared_preload_libraries`, by the last look: `free`, `redgres`, `elsewhere` or `unknown`, as `state.preload` of `GET /api/v1/server/care`. Empty when no look said it. With `elsewhere` the job changes nothing there, and `extension-load` is refused |
+| `postgres` | Whether PostgreSQL answered this request. When false, `databases` is `[]`, no entry names a database, and `installed` is what the last look found |
+| `extensions` | The fixed list of `internal/pgextensions`, always all of it and in its order |
+| `extensions[].name` | What PostgreSQL calls it, as in `CREATE EXTENSION`. The actions take this name |
+| `extensions[].group` | Where it stands on the page: `search`, `places`, `types`, `speed` or `tools` |
+| `extensions[].bundled` | It comes with PostgreSQL itself, so there is nothing to install |
+| `extensions[].installed` | PostgreSQL offers it now, whoever put its files there |
+| `extensions[].version` | The version that PostgreSQL would turn on. Empty when it is not installed or PostgreSQL did not answer |
+| `extensions[].package` | What an installation would bring, by the last look: the first package it asks for and its version, `count` packages in all, `bytes` to download (0 when the package manager does not say), and `plan`, which `extension-install` sends back. `null` when it is installed, when it is bundled, when `why` is set, and when no look found out |
+| `extensions[].why` | Why it cannot be installed from here: `sources` (the package sources of this server do not offer it, or not everything it needs; the job turns no source on) or `update` (its package needs a newer PostgreSQL than the installed one, which Updates and clean-up brings). Empty otherwise |
+| `extensions[].preload` | The library that PostgreSQL has to load at its start before the extension works. Empty for most |
+| `extensions[].loaded` | The running PostgreSQL loaded that library, by the last look |
+| `extensions[].databases` | The project databases where it is on now, sorted. Only databases that are `known` |
+| `databases` | Every project database, sorted by name: the ones of `GET /api/v1/postgres/databases`. The databases of the server (`postgres`, the templates, the vault) and every other protected one are never asked and never named |
+| `databases[].known` | False when the database did not answer within 1.5 seconds. Nobody knows then which extensions it has |
+| `databases[].others` | Extensions that are on there and not on the list, sorted, without `plpgsql`. Somebody added them by hand, and the console never changes them |
+| `databases_cut` | There are more than 100 project databases. Only the first 100 by name were asked and are named |
+
+PostgreSQL is asked for what it offers (`pg_available_extensions`) over the connection of the administrator, and each project database for its `pg_extension` over a connection of its own, one after the other, each for at most 1.5 seconds and all together for at most 6. Nothing but these two catalogue reads runs there, and no name of an extension or of a database is part of a statement. One such look also answers the requests of the next 2 seconds, unless the root job began or ended something in between; so a change that the console made shows at once, and one made by hand a moment later.
+
 ## Redis endpoints
 
 | Method | Path | Notes |
@@ -2075,6 +2150,7 @@ postgres.database.truncate, postgres.table.truncate
 postgres.rows.insert, postgres.rows.update, postgres.rows.delete
 postgres.credential.reveal, postgres.credential.rotate
 postgres.access
+postgres.extension.install, postgres.extension.on, postgres.extension.off, postgres.extension.load
 redis.user.create, redis.user.update, redis.user.enable, redis.user.disable
 redis.user.reveal, redis.user.rotate, redis.user.delete
 redis.keys.update, redis.keys.expire, redis.keys.delete

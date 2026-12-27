@@ -21,9 +21,15 @@ describe("page paths", () => {
     expect(pagePath("backups")).toBe("/backups");
   });
 
+  it("gives the extensions of PostgreSQL a path below it", () => {
+    expect(pagePath("postgres-extensions")).toBe("/postgres/extensions");
+    expect(pageFromPath("/postgres/extensions")).toBe("postgres-extensions");
+  });
+
   it("opens Overview for unknown paths and never reads a resource name", () => {
     expect(pageFromPath("/nope")).toBe("overview");
     expect(pageFromPath("/postgres/project_a")).toBe("overview");
+    expect(pageFromPath("/postgres/extensions/vector")).toBe("overview");
     expect(pageFromPath("/__proto__")).toBe("overview");
   });
 });

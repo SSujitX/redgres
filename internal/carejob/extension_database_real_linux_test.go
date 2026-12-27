@@ -1,0 +1,561 @@
+package carejob
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/SSujitX/redgres/internal/backupops"
+	"github.com/SSujitX/redgres/internal/pgextensions"
+	"github.com/SSujitX/redgres/internal/servercare"
+)
+
+// TestRealExtensions is the work on extensions with a real PostgreSQL: the scripts,
+// psql as the account postgres, the file in conf.d and the restart. The other tests
+// of this package can run none of that. It changes the server it runs on, so it
+// runs only in a container that is thrown away afterwards, and only when asked:
+//
+//	REDGRES_REAL_EXTENSIONS=1 go test ./internal/carejob/ -run TestRealExtensions -count=1 -v
+//
+// Or built on another computer, with GOOS=linux CGO_ENABLED=0
+// go test -c -o carejob.test ./internal/carejob/, and then in the container:
+//
+//	REDGRES_REAL_EXTENSIONS=1 ./carejob.test -test.run TestRealExtensions -test.v
+//
+// Read the lines with SKIP: a part that could not run says so there.
+//
+// What it needs:
+//
+//   - Linux, in a container (/.dockerenv is there), as root.
+//   - PostgreSQL 17, 18 or 19 as the installer of Redgres leaves it: it runs, the
+//     cluster is called main, the socket is in /run/postgresql, the port is 5432, and
+//     the account postgres gets in over the socket without a password.
+//   - /etc/redgres/tls-targets with the line postgres_cluster=<major>/main. The file
+//     belongs to root, and nobody else can write it.
+//   - /etc/postgresql/<major>/main/conf.d, which PostgreSQL reads, with the file
+//     redgres-listen.conf in it.
+//   - The extensions that come with PostgreSQL: on AlmaLinux that is the package
+//     postgresql<major>-contrib. Every other extension of the list is tried when its
+//     package is installed, and named as "not on this server" when not. PostGIS is
+//     the one of the list that cannot be moved; without its packages that way is
+//     still tried, with an extension of this test.
+//   - For the part "at the start of PostgreSQL": systemd as the first process, which
+//     runs the cluster as postgresql@<major>-main.service (postgresql-<major>.service
+//     on AlmaLinux); shared_preload_libraries set by nobody; no backup at work.
+//     Without systemd this part is skipped.
+//
+// A container with nothing but PostgreSQL from the packages of Debian or Ubuntu
+// gets the two files like this:
+//
+//	install -d -m 755 /etc/redgres
+//	echo 'postgres_cluster=18/main' >/etc/redgres/tls-targets
+//	echo "listen_addresses = '127.0.0.1'" >/etc/postgresql/18/main/conf.d/redgres-listen.conf
+//	chown postgres:postgres /etc/postgresql/18/main/conf.d/redgres-listen.conf
+//
+// What it does there, and takes away again at its end:
+//
+//   - the role redgres_real_owner and its database redgres_real_shop, with settings
+//     of the database that are in the way of the administrator on purpose;
+//   - three extensions of its own as files where PostgreSQL keeps its extensions,
+//     and one file that is no library where it keeps its libraries;
+//   - redgres-preload.conf in conf.d, and four restarts of PostgreSQL, one of which
+//     fails on purpose. After the first one the job looks at the server as it does
+//     after every such action: where Redgres is installed, the console then shows
+//     what the test did until the test has put it back.
+func TestRealExtensions(t *testing.T) {
+	if _, err := os.Stat("/.dockerenv"); err != nil || os.Getenv("REDGRES_REAL_EXTENSIONS") != "1" {
+		t.Skip("only in a container that is thrown away afterwards, with REDGRES_REAL_EXTENSIONS=1: the head of this test says what it needs")
+	}
+	if os.Geteuid() != 0 {
+		t.Fatal("the test has to be root: it becomes postgres, writes into conf.d and restarts PostgreSQL")
+	}
+	r := &realServer{t: t}
+	r.job = New(r.host, backupops.NewRedisImage(), slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	var ours bool
+	if r.pg, ours = r.job.cluster(); !ours {
+		t.Fatalf("%s does not name the cluster of the installer, or others than root can write it", clusterRecord)
+	}
+	r.psql = r.host.Family().PostgresBin(r.pg.version) + "/psql"
+	r.in(t)
+	if !r.answers() {
+		t.Fatalf("PostgreSQL %s does not answer on %s, port %s", r.pg.version, socketDir, postgresPort)
+	}
+	if _, err := os.Stat(confDir(r.pg) + "/" + listenFile); err != nil {
+		t.Fatalf("the installer did not set up this PostgreSQL: %v", err)
+	}
+	t.Logf("PostgreSQL %s", r.sql(adminDatabase, "SHOW server_version;"))
+
+	t.Cleanup(func() {
+		if err := r.clear(); err != nil {
+			t.Errorf("the role and the database of the test are still there: %v", err)
+		}
+	})
+	if err := r.clear(); err != nil {
+		t.Fatalf("what an earlier run left cannot be removed: %v", err)
+	}
+	// What the owner of a database can set for everybody who connects to it. With any
+	// of the three, the administrator would change nothing in this database.
+	r.sql(adminDatabase, `CREATE ROLE :"owner" NOLOGIN;
+CREATE DATABASE :"shop" OWNER :"owner";
+ALTER DATABASE :"shop" SET default_transaction_read_only = on;
+ALTER DATABASE :"shop" SET statement_timeout = '1ms';
+ALTER DATABASE :"shop" SET search_path = public, pg_catalog;
+`, "owner="+realOwner, "shop="+realDatabase)
+
+	t.Run("every extension of the list", r.everyExtension)
+	t.Run("a script that calls a function without its schema", r.outOfReach)
+	t.Run("an extension that cannot be moved", r.inPlace)
+	t.Run("other databases", r.otherDatabases)
+	t.Run("at the start of PostgreSQL", r.atTheStart)
+	// What is said from here on belongs to the whole test again.
+	r.in(t)
+}
+
+const (
+	realOwner    = "redgres_real_owner"
+	realDatabase = "redgres_real_shop"
+	// Extensions of the test. The script of each calls lower() for a value of the type
+	// name without saying where lower is: PostgreSQL then prefers a function
+	// lower(name) of the schema it makes the extension in over its own lower(text).
+	canaryMoved  = "redgres_canary"
+	canaryFixed  = "redgres_canary_fixed"
+	canaryBroken = "redgres_canary_broken" // its library is a file that is none
+)
+
+type realServer struct {
+	t    *testing.T
+	host Host
+	job  *Job
+	pg   cluster
+	psql string
+}
+
+// intoTheLog passes the output of a run on to the log of the test.
+type intoTheLog struct{ t *testing.T }
+
+func (s intoTheLog) WriteAt(p []byte, _ int64) (int, error) {
+	s.t.Log("    | " + strings.TrimRight(string(p), "\n"))
+	return len(p), nil
+}
+func (intoTheLog) Truncate(int64) error { return nil }
+func (intoTheLog) Close() error         { return nil }
+
+// in makes a part of the test the one that fails and that the output goes to.
+func (r *realServer) in(t *testing.T) {
+	r.t = t
+	r.job.out.file = intoTheLog{t}
+}
+
+// try runs a text of the test itself as the administrator of PostgreSQL and returns
+// what psql printed. Names are variables here too. The settings of the test
+// database are in the way on purpose, so the test brings its own.
+func (r *realServer) try(database, script string, vars ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	args := []string{"-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1"}
+	for _, assignment := range vars {
+		args = append(args, "-v", assignment)
+	}
+	args = append(args, "-d", "host="+socketDir+" port="+postgresPort+" user=postgres dbname="+database+
+		" options='-c default_transaction_read_only=off -c statement_timeout=0 -c search_path=pg_catalog'")
+	out, said, status, err := r.host.AsPostgres(ctx, script, r.psql, args...)
+	if err != nil || status != 0 {
+		return "", fmt.Errorf("psql ended with %d: %v\n%s", status, err, said)
+	}
+	return strings.TrimSpace(out), nil
+}
+
+func (r *realServer) sql(database, script string, vars ...string) string {
+	r.t.Helper()
+	out, err := r.try(database, script, vars...)
+	if err != nil {
+		r.t.Fatalf("%v\nthe text was:\n%s", err, script)
+	}
+	return out
+}
+
+func (r *realServer) answers() bool {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	return r.job.ready(ctx, r.pg)
+}
+
+// clear removes the role and the database of the test.
+func (r *realServer) clear() error {
+	_, err := r.try(adminDatabase, `DROP DATABASE IF EXISTS :"shop" WITH (FORCE);
+DROP ROLE IF EXISTS :"owner";
+`, "owner="+realOwner, "shop="+realDatabase)
+	return err
+}
+
+// act is one action of the job, as a request of the console would start it.
+func (r *realServer) act(action servercare.Action, entry pgextensions.Extension, database string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	defer cancel()
+	// Without a number: the job writes no record of a run where the console would
+	// read it.
+	r.job.run = servercare.Run{Request: servercare.Request{Action: action, Extension: entry.Name, Database: database}}
+	switch action {
+	case servercare.ExtensionOn:
+		return r.job.extensionOn(ctx, r.pg, entry)
+	case servercare.ExtensionOff:
+		return r.job.extensionOff(ctx, r.pg, entry)
+	case servercare.ExtensionLoad:
+		boot, _ := r.host.Boot()
+		return r.job.extensionLoad(ctx, boot, r.pg, entry)
+	}
+	return errors.New("no action of this test")
+}
+
+func (r *realServer) on(entry pgextensions.Extension) error {
+	return r.act(servercare.ExtensionOn, entry, realDatabase)
+}
+
+func (r *realServer) off(entry pgextensions.Extension) error {
+	return r.act(servercare.ExtensionOff, entry, realDatabase)
+}
+
+// where says in which schema an extension stands and whose it is, or nothing when
+// it is off.
+func (r *realServer) where(extension string) string {
+	r.t.Helper()
+	return r.sql(realDatabase, `SELECT n.nspname || ' ' || o.rolname FROM pg_extension e
+ JOIN pg_namespace n ON n.oid = e.extnamespace JOIN pg_roles o ON o.oid = e.extowner WHERE e.extname = :'extension';
+`, "extension="+extension)
+}
+
+// leftBehind counts the schemas that the job makes for a moment.
+func (r *realServer) leftBehind() string {
+	r.t.Helper()
+	return r.sql(realDatabase, `SELECT count(*) FROM pg_namespace WHERE nspname LIKE 'redgres\_ext\_%';`)
+}
+
+// plant is what a project can do in its own database without any help: a function
+// in the schema public that fits a value of the type name better than the lower()
+// of PostgreSQL does. Whoever runs it leaves a row behind.
+func (r *realServer) plant() {
+	r.t.Helper()
+	r.sql(realDatabase, `SET ROLE :"owner";
+CREATE TABLE IF NOT EXISTS public.redgres_real_marks (n integer);
+DELETE FROM public.redgres_real_marks;
+CREATE OR REPLACE FUNCTION public.lower(name) RETURNS text LANGUAGE plpgsql AS $$
+BEGIN
+  INSERT INTO public.redgres_real_marks VALUES (1);
+  RETURN pg_catalog.lower($1::text);
+END $$;
+`, "owner="+realOwner)
+}
+
+// marks is how often the function of the project was run.
+func (r *realServer) marks() string {
+	r.t.Helper()
+	return r.sql(realDatabase, "SELECT count(*) FROM public.redgres_real_marks;")
+}
+
+// file writes a file of the test that root owns and everybody reads, and removes
+// it when the part ends.
+func (r *realServer) file(path, body string) {
+	r.t.Helper()
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		r.t.Fatal(err)
+	}
+	r.t.Cleanup(func() { _ = os.Remove(path) })
+}
+
+// canary puts an extension of the test where PostgreSQL finds it. It is not
+// trusted, as PostgreSQL calls it, like every extension that says nothing about
+// that.
+func (r *realServer) canary(name string, relocatable bool) pgextensions.Extension {
+	r.t.Helper()
+	entry := pgextensions.Extension{Name: name}
+	control := entry.Control(r.host.Family(), r.pg.major)
+	r.file(control, fmt.Sprintf("comment = 'a test of Redgres'\ndefault_version = '1.0'\nrelocatable = %t\n", relocatable))
+	r.file(filepath.Join(filepath.Dir(control), name+"--1.0.sql"),
+		"CREATE FUNCTION "+name+"() RETURNS integer LANGUAGE sql AS 'SELECT 1';\nSELECT lower(datname) FROM pg_database;\n")
+	return entry
+}
+
+// Every extension of the list that this server has is turned on and off, each in
+// the way that PostgreSQL's own words about it ask for.
+func (r *realServer) everyExtension(t *testing.T) {
+	r.in(t)
+	offered := map[string]string{}
+	answer := r.sql(realDatabase, `SELECT x.name || '|' || CASE WHEN v.trusted THEN 'trusted' ELSE 'not trusted' END
+  || CASE WHEN v.relocatable THEN ', can be moved' ELSE ', cannot be moved' END
+ FROM pg_available_extensions x JOIN pg_available_extension_versions v ON v.name = x.name AND v.version = x.default_version;
+`)
+	for line := range strings.SplitSeq(answer, "\n") {
+		if name, kind, ok := strings.Cut(line, "|"); ok {
+			offered[name] = kind
+		}
+	}
+	loaded := splitLibraries(r.sql(adminDatabase, "SHOW shared_preload_libraries;"))
+	worked := 0
+	for _, entry := range pgextensions.All() {
+		name := entry.Name
+		kind, here := offered[name]
+		err := r.on(entry)
+		switch {
+		case !here:
+			if reasonOf(err) != servercare.FailedNotInstalled || r.where(name) != "" {
+				t.Errorf("%s is not on this server, and turning it on ended with: %v", name, err)
+			}
+			t.Logf("%s: not on this server", name)
+			continue
+		case entry.Preload != "" && !slices.Contains(loaded, entry.Preload):
+			if reasonOf(err) != servercare.FailedNotLoaded || r.where(name) != "" {
+				t.Errorf("%s needs a library that is not loaded, and turning it on ended with: %v", name, err)
+			}
+			t.Logf("%s: its library is not loaded yet; the last part of this test loads it", name)
+			continue
+		case err != nil:
+			t.Errorf("%s (%s) was not turned on: %v", name, kind, err)
+			continue
+		}
+		if got := r.where(name); got != "public postgres" {
+			t.Errorf("%s is in the schema and belongs to: %q", name, got)
+		}
+		if left := r.leftBehind(); left != "0" {
+			t.Errorf("%s: %s schemas of the job are left", name, left)
+		}
+		if err := r.on(entry); err != nil {
+			t.Errorf("%s, turned on a second time: %v", name, err)
+		}
+		if err := r.off(entry); err != nil || r.where(name) != "" {
+			t.Errorf("%s was not turned off: %v", name, err)
+			continue
+		}
+		if err := r.off(entry); err != nil {
+			t.Errorf("%s, turned off a second time: %v", name, err)
+		}
+		worked++
+		t.Logf("%s (%s): on and off", name, kind)
+	}
+	if worked == 0 {
+		t.Error("nothing of the list could be tried: the extensions that come with PostgreSQL are not on this server")
+	}
+}
+
+// An extension that PostgreSQL does not trust is made where the project cannot
+// write, so its script never finds a function of the project.
+func (r *realServer) outOfReach(t *testing.T) {
+	r.in(t)
+	entry := r.canary(canaryMoved, true)
+	r.plant()
+	if err := r.on(entry); err != nil {
+		t.Fatalf("the extension of the test was not turned on: %v", err)
+	}
+	if got := r.where(canaryMoved); got != "public postgres" {
+		t.Errorf("it is in the schema and belongs to: %q", got)
+	}
+	if got := r.sql(realDatabase, `SELECT n.nspname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE p.proname = :'function';
+`, "function="+canaryMoved); got != "public" {
+		t.Errorf("its function is in the schema %q", got)
+	}
+	if marks := r.marks(); marks != "0" {
+		t.Errorf("the function of the project ran %s times with the rights of the administrator", marks)
+	}
+	if left := r.leftBehind(); left != "0" {
+		t.Errorf("%s schemas of the job are left", left)
+	}
+	if err := r.off(entry); err != nil || r.where(canaryMoved) != "" {
+		t.Fatalf("the extension of the test was not turned off: %v", err)
+	}
+
+	// The other half of the proof: made in public directly, which the job never does
+	// with such an extension, the same script does run the function of the project.
+	r.sql(realDatabase, `CREATE EXTENSION :"extension" WITH SCHEMA public;`+"\n", "extension="+canaryMoved)
+	if marks := r.marks(); marks == "0" {
+		t.Error("made in the schema public directly, the script did not run the function of the project either: this part proves nothing on this PostgreSQL")
+	}
+	r.sql(realDatabase, `DROP EXTENSION :"extension";`+"\n", "extension="+canaryMoved)
+}
+
+// An extension that cannot be moved, as PostGIS, is made in public only while the
+// project has no function and no operator of its own there.
+func (r *realServer) inPlace(t *testing.T) {
+	r.in(t)
+	entry := r.canary(canaryFixed, false)
+	r.plant()
+	if err := r.on(entry); reasonOf(err) != servercare.FailedOwnFunctions || r.where(canaryFixed) != "" || r.marks() != "0" {
+		t.Errorf("with a function of the project in public: %v, the extension is in %q, and the function ran %s times", err, r.where(canaryFixed), r.marks())
+	}
+	r.sql(realDatabase, `SET ROLE :"owner";
+DROP FUNCTION public.lower(name);
+CREATE OPERATOR public.=== (LEFTARG = integer, RIGHTARG = integer, FUNCTION = pg_catalog.int4eq);
+`, "owner="+realOwner)
+	if err := r.on(entry); reasonOf(err) != servercare.FailedOwnFunctions || r.where(canaryFixed) != "" {
+		t.Errorf("with an operator of the project in public: %v, the extension is in %q", err, r.where(canaryFixed))
+	}
+	// A table is neither, and the one of the marks stays.
+	r.sql(realDatabase, `SET ROLE :"owner";
+DROP OPERATOR public.=== (integer, integer);
+`, "owner="+realOwner)
+	if err := r.on(entry); err != nil {
+		t.Fatalf("without functions of the project in public: %v", err)
+	}
+	if got := r.where(canaryFixed); got != "public postgres" {
+		t.Errorf("it is in the schema and belongs to: %q", got)
+	}
+	if err := r.off(entry); err != nil || r.where(canaryFixed) != "" {
+		t.Errorf("the extension of the test was not turned off: %v", err)
+	}
+}
+
+// Databases that are no project's get nothing, whatever a request says.
+func (r *realServer) otherDatabases(t *testing.T) {
+	r.in(t)
+	entry, _ := pgextensions.Find("citext")
+	count := `SELECT count(*) FROM pg_extension WHERE extname = :'extension';` + "\n"
+	for _, database := range []string{"postgres", "template1", "template0", "redgres_real_nothing"} {
+		for _, action := range []servercare.Action{servercare.ExtensionOn, servercare.ExtensionOff} {
+			if err := r.act(action, entry, database); reasonOf(err) != servercare.FailedInvalid {
+				t.Errorf("%s in %s: %v", action, database, err)
+			}
+		}
+	}
+	if got := r.sql("template1", count, "extension=citext") + r.sql(adminDatabase, count, "extension=citext"); got != "00" {
+		t.Errorf("citext is in template1 or in postgres: %s", got)
+	}
+	// A database of the administrator, with a name that no list knows.
+	const admins = "redgres_real_admins"
+	drop := `DROP DATABASE IF EXISTS :"database" WITH (FORCE);` + "\n"
+	r.sql(adminDatabase, drop+`CREATE DATABASE :"database";`+"\n", "database="+admins)
+	t.Cleanup(func() { _, _ = r.try(adminDatabase, drop, "database="+admins) })
+	if err := r.act(servercare.ExtensionOn, entry, admins); reasonOf(err) != servercare.FailedInvalid || r.sql(admins, count, "extension=citext") != "0" {
+		t.Errorf("in a database of the administrator: %v", err)
+	}
+}
+
+// PostgreSQL loads a library at its start, with a restart, and with the way back
+// when it does not start.
+func (r *realServer) atTheStart(t *testing.T) {
+	r.in(t)
+	if !r.job.systemd() {
+		t.Skip("this container does not run systemd, so nothing can restart PostgreSQL: the file in conf.d, the restart and the way back were NOT tried")
+	}
+	entry, _ := pgextensions.Find("pg_stat_statements")
+	file, unit := preloadFile(r.pg), r.host.Family().PostgresUnit(r.pg.version, r.pg.name)
+	started := func() string { return r.sql(adminDatabase, "SELECT pg_postmaster_start_time();") }
+	text := func() string {
+		body, err := r.host.ReadSetting(file)
+		if err != nil {
+			return err.Error()
+		}
+		return string(body)
+	}
+	restart := func() error {
+		ctx, cancel := context.WithTimeout(context.Background(), restartTime)
+		defer cancel()
+		said, err := r.host.Restart(ctx, unit)
+		for begin := time.Now(); err == nil && !r.answers(); time.Sleep(time.Second) {
+			if time.Since(begin) > 2*time.Minute {
+				err = errors.New("PostgreSQL does not answer after its restart")
+			}
+		}
+		if err != nil {
+			return fmt.Errorf("%w\n%s", err, said)
+		}
+		return nil
+	}
+
+	// As it was before the test, and as it is again after it.
+	before, err := r.host.ReadSetting(file)
+	absent := errors.Is(err, fs.ErrNotExist)
+	if err != nil && !absent {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		err := r.host.RemoveSetting(file)
+		if !absent {
+			err = r.host.WriteSetting(file, before, confDir(r.pg)+"/"+listenFile)
+		}
+		if err = errors.Join(err, restart()); err != nil {
+			t.Errorf("the settings of PostgreSQL are not as they were before the test: %v", err)
+		}
+	})
+	if !absent {
+		// An earlier run did not come to its end.
+		if err := errors.Join(r.host.RemoveSetting(file), restart()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	defer cancel()
+	if who, loaded := r.job.preloaded(ctx, r.pg); who != servercare.PreloadFree || len(loaded) > 0 {
+		t.Fatalf("this part needs a PostgreSQL where nobody set shared_preload_libraries: here it is %q, with %q loaded", who, loaded)
+	}
+
+	// The library that the list knows.
+	first := started()
+	if err := r.act(servercare.ExtensionLoad, entry, ""); err != nil {
+		t.Fatalf("the library was not loaded: %v", err)
+	}
+	second := started()
+	if who, loaded := r.job.preloaded(ctx, r.pg); second == first || who != servercare.PreloadOurs || !slices.Equal(loaded, []string{"pg_stat_statements"}) {
+		t.Errorf("restarted: %t; shared_preload_libraries is %q, with %q loaded", second != first, who, loaded)
+	}
+	if got := text(); got != preloadText([]string{"pg_stat_statements"}) {
+		t.Errorf("the file is %q", got)
+	}
+	// PostgreSQL reads the file as the account postgres: it has the owner and the mode
+	// of the file beside it.
+	ours, errOurs := os.Lstat(file)
+	theirs, errTheirs := os.Lstat(confDir(r.pg) + "/" + listenFile)
+	if err := errors.Join(errOurs, errTheirs); err != nil {
+		t.Fatal(err)
+	}
+	a, b := ours.Sys().(*syscall.Stat_t), theirs.Sys().(*syscall.Stat_t)
+	if !ours.Mode().IsRegular() || ours.Mode().Perm() != theirs.Mode().Perm() || a.Uid != b.Uid || a.Gid != b.Gid {
+		t.Errorf("the file has the mode %v and the owner %d:%d; the one beside it has %v and %d:%d", ours.Mode(), a.Uid, a.Gid, theirs.Mode(), b.Uid, b.Gid)
+	}
+	if left, _ := filepath.Glob(confDir(r.pg) + "/.*.redgres"); len(left) > 0 {
+		t.Errorf("files of the writer are left: %v", left)
+	}
+	// Now the extension works.
+	if err := r.on(entry); err != nil || r.where(entry.Name) != "public postgres" {
+		t.Errorf("pg_stat_statements was not turned on after its library was loaded: %v", err)
+	}
+	if err := r.off(entry); err != nil || r.where(entry.Name) != "" {
+		t.Errorf("pg_stat_statements was not turned off: %v", err)
+	}
+	// A second time there is nothing to do, and PostgreSQL keeps running.
+	if err := r.act(servercare.ExtensionLoad, entry, ""); err != nil || started() != second {
+		t.Errorf("loaded a second time: %v; restarted: %t", err, started() != second)
+	}
+
+	// A library that PostgreSQL cannot load: it does not start, the file gets its old
+	// text again, and PostgreSQL runs as before.
+	broken := pgextensions.Extension{Name: canaryBroken, Preload: canaryBroken}
+	r.file(broken.Library(r.host.Family(), r.pg.major), "")
+	kept := text()
+	err = r.act(servercare.ExtensionLoad, broken, "")
+	if reasonOf(err) != servercare.FailedPreload {
+		t.Errorf("with a library that is none: %v", err)
+	}
+	if !r.answers() {
+		t.Fatal("PostgreSQL does not run after the way back")
+	}
+	if who, loaded := r.job.preloaded(ctx, r.pg); text() != kept || started() == second || who != servercare.PreloadOurs || !slices.Equal(loaded, []string{"pg_stat_statements"}) {
+		t.Errorf("after the way back the file is %q; restarted: %t; shared_preload_libraries is %q, with %q loaded", text(), started() != second, who, loaded)
+	}
+
+	// A file that somebody changed by hand is left alone.
+	if err := r.host.WriteSetting(file, []byte("shared_preload_libraries = '$libdir/pg_stat_statements'\n"), ""); err != nil {
+		t.Fatal(err)
+	}
+	third := started()
+	other := pgextensions.Extension{Name: entry.Name, Preload: "auto_explain"}
+	if err := r.act(servercare.ExtensionLoad, other, ""); reasonOf(err) != servercare.FailedPreloadElsewhere || started() != third {
+		t.Errorf("with a file changed by hand: %v; restarted: %t", err, started() != third)
+	}
+}

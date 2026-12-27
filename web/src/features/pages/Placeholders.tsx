@@ -8,6 +8,7 @@ import BackupsPage from "../backups/BackupsPage";
 import DocsPage from "../docs/DocsPage";
 import DomainNetworkPage from "../domain/DomainNetworkPage";
 import LogsPage from "../logs/LogsPage";
+import { ExtensionsPage } from "../postgres/ExtensionsPage";
 import SecurityOverview from "../postgres/SecurityOverview";
 import AclUsersPage from "../redis/AclUsersPage";
 import KeysPage from "../redis/KeysPage";
@@ -78,6 +79,18 @@ export function SectionPage({
 }: PageProps) {
   if (section === "postgres-security") {
     return <SecurityOverview onOpenSettings={onOpenSettings} onSelectArticle={onSelectArticle} />;
+  }
+
+  if (section === "postgres-extensions") {
+    return (
+      <ExtensionsPage
+        csrf={csrf}
+        onServicesChanged={onServicesChanged}
+        onNavigate={onNavigate}
+        onOpenUpdates={onOpenUpdates}
+        onSelectArticle={onSelectArticle}
+      />
+    );
   }
 
   if (section === "audit") {

@@ -6,6 +6,7 @@
  */
 import type { Page, WebSocketRoute } from "@playwright/test";
 import { backup as oneBackup, calmBackups, everyDay, nightRun } from "../backups-data";
+import { extensionsAnswer, installed, onIn } from "../extensions-data";
 import { calmHistory, calmStats, serverNow, waitingState } from "../server-data";
 
 const KIB = 1024;
@@ -100,6 +101,20 @@ const databases = [
   size_bytes: Math.round(size),
   connection_count: connections,
 }));
+
+/** pgvector was installed for the shop, PostGIS is offered with what it brings, and pg_stat_statements waits for a restart. */
+const extensions = extensionsAnswer(
+  {
+    vector: installed(["shop"]),
+    pg_trgm: onIn("shop", "wiki"),
+    unaccent: onIn("wiki"),
+    citext: onIn("accounting", "mailing", "shop"),
+    "uuid-ossp": onIn("bookings"),
+    btree_gist: onIn("bookings"),
+    pgcrypto: onIn("accounting", "shop"),
+  },
+  { databases: databases.map(({ name }) => name), request_id: "0".repeat(32) },
+);
 
 const postgresStatus = {
   state: "ok",
@@ -513,6 +528,7 @@ const answers: [RegExp, unknown][] = [
   [/^\/postgres\/databases\/shop\/tables$/, { tables, truncated: false, request_id: requestId }],
   [/^\/postgres\/databases\/shop\/tables\/public\/orders\/rows$/, rows],
   [/^\/postgres\/access$/, access],
+  [/^\/postgres\/extensions$/, extensions],
   [/^\/postgres\/status$/, postgresStatus],
   [/^\/redis\/status$/, redisStatus],
   [/^\/redis\/keys$/, { keys, cursor: "", request_id: requestId }],

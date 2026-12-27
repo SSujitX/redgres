@@ -17,6 +17,8 @@ type Service struct {
 	policy   Policy
 	vaultKey string
 	dropWait time.Duration
+	// extensionWait is how long one database has to say which extensions it has.
+	extensionWait time.Duration
 
 	lockMu         sync.Mutex
 	held           map[operations.ResourceLock]*heldResource
@@ -28,7 +30,7 @@ func NewService(catalog Catalog, policy Policy) *Service {
 }
 
 func NewServiceWithVaultKey(catalog Catalog, policy Policy, vaultKey string) *Service {
-	return &Service{catalog: catalog, policy: policy, vaultKey: vaultKey, dropWait: DropWait}
+	return &Service{catalog: catalog, policy: policy, vaultKey: vaultKey, dropWait: DropWait, extensionWait: ExtensionWait}
 }
 
 func (s *Service) Ping(ctx context.Context) error {

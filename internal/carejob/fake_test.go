@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -24,8 +25,9 @@ import (
 type fakeSystem struct {
 	files   map[string]string
 	modes   map[string]fs.FileMode
-	full    bool       // nothing can be written
-	asking  sync.Mutex // the job looks for a request while it looks at the server
+	denied  map[string]error // files that cannot be read or written, and why
+	full    bool             // nothing can be written
+	asking  sync.Mutex       // the job looks for a request while it looks at the server
 	request string
 	refused error
 	stuck   error // why the request cannot be removed
@@ -48,6 +50,9 @@ type fakeSystem struct {
 
 	ran   []string
 	steps []string
+	// counts is every count of an installation that the console could read, as
+	// "done/total", without repeats.
+	counts []string
 }
 
 func newFakeSystem() *fakeSystem {
@@ -109,6 +114,9 @@ func (f *fakeSystem) DropRequest() (string, error) {
 }
 
 func (f *fakeSystem) Read(name string) ([]byte, error) {
+	if err := f.denied[name]; err != nil {
+		return nil, err
+	}
 	body, ok := f.files[name]
 	if !ok {
 		return nil, fs.ErrNotExist
@@ -120,6 +128,9 @@ func (f *fakeSystem) Write(name string, body []byte, mode fs.FileMode) error {
 	if f.full {
 		return errors.New("no space left on device")
 	}
+	if err := f.denied[name]; err != nil {
+		return err
+	}
 	f.files[name], f.modes[name] = string(body), mode
 	if name == servercare.RunFile {
 		var run servercare.Run
@@ -127,6 +138,9 @@ func (f *fakeSystem) Write(name string, body []byte, mode fs.FileMode) error {
 			return err
 		}
 		f.steps = append(f.steps, cmp.Or(run.Step, "-"))
+		if count := fmt.Sprintf("%d/%d", run.Done, run.Total); run.Total > 0 && !slices.Contains(f.counts[max(0, len(f.counts)-1):], count) {
+			f.counts = append(f.counts, count)
+		}
 	}
 	return nil
 }
@@ -238,12 +252,50 @@ type fakePackages struct {
 	downloads []File
 	extra     []servercare.Package // what every installation brings along
 	fits      error
-	done      int // how many of the installed ones count; -1 is all
+	done      int      // how many of the installed ones count; -1 is all
+	missing   []string // packages that no installation sets up
 	installed [][]servercare.Package
 	removed   []string
 	onInstall func()
 	// onDownload is what happens while the job fetches packages or waits to.
 	onDownload func()
+
+	// offer is what the lists have for packages that are not here. Without it every
+	// name that is asked for is one new package, and nothing comes along.
+	offer  func(names []string) ([]servercare.Package, int64, error)
+	asked  [][]string // every question about such packages
+	chosen [][]string // what each installation named as chosen by hand
+	// out is where an installation that the owner chose says what it does, one line
+	// for every package. Of the first cached ones Download says nothing: they are on
+	// the disk already.
+	out    io.Writer
+	cached int
+}
+
+var fakeFetched, fakeSetUp = regexp.MustCompile(`^fetched `), regexp.MustCompile(`^set up `)
+
+func (p *fakePackages) Offer(_ context.Context, names []string) ([]servercare.Package, int64, error) {
+	p.asked = append(p.asked, slices.Clone(names))
+	if p.offer != nil {
+		return p.offer(names)
+	}
+	var all []servercare.Package
+	for _, name := range names {
+		all = append(all, servercare.Package{Name: name, To: "1.0-1"})
+	}
+	return all, int64(len(all)) << 20, nil
+}
+
+func (p *fakePackages) Counted() (fetched, setUp *regexp.Regexp) { return fakeFetched, fakeSetUp }
+
+// say prints what a package manager would about each of these packages.
+func (p *fakePackages) say(what string, all []servercare.Package, chosen []string) {
+	if p.out == nil || len(chosen) == 0 {
+		return
+	}
+	for _, q := range all {
+		fmt.Fprintf(p.out, "%s %s (%s)\n", what, q.Name, q.To)
+	}
 }
 
 func (p *fakePackages) Refresh(context.Context) error {
@@ -260,7 +312,7 @@ func (p *fakePackages) Automatic(context.Context) bool           { return true }
 func (p *fakePackages) Reboot(ctx context.Context) (bool, []string) {
 	return (&apt{sys: p.sys}).Reboot(ctx)
 }
-func (p *fakePackages) Resolve(_ context.Context, want []servercare.Package) ([]servercare.Package, error) {
+func (p *fakePackages) Resolve(_ context.Context, want []servercare.Package, _ ...string) ([]servercare.Package, error) {
 	if slices.ContainsFunc(want, func(p servercare.Package) bool { return p.Image }) {
 		panic("a package manager got an image")
 	}
@@ -270,15 +322,21 @@ func (p *fakePackages) Resolve(_ context.Context, want []servercare.Package) ([]
 	}
 	return all, nil
 }
-func (p *fakePackages) Fits(context.Context, []servercare.Package) error { return p.fits }
-func (p *fakePackages) Download(context.Context, []servercare.Package) error {
+func (p *fakePackages) Fits(context.Context, []servercare.Package, ...string) error { return p.fits }
+func (p *fakePackages) Download(_ context.Context, all []servercare.Package, chosen ...string) error {
 	if p.onDownload != nil {
 		p.onDownload()
 	}
+	if p.download == nil {
+		p.say("fetched", all[min(p.cached, len(all)):], chosen)
+	}
 	return p.download
 }
-func (p *fakePackages) Install(_ context.Context, want []servercare.Package) error {
-	p.installed = append(p.installed, want)
+func (p *fakePackages) Install(_ context.Context, want []servercare.Package, chosen ...string) error {
+	p.installed, p.chosen = append(p.installed, want), append(p.chosen, chosen)
+	if p.install == nil {
+		p.say("set up", want, chosen)
+	}
 	if p.onInstall != nil {
 		p.onInstall()
 	}
@@ -293,7 +351,13 @@ func (p *fakePackages) Done(_ context.Context, want []servercare.Package) (int, 
 	if p.done >= 0 {
 		return p.done, nil
 	}
-	return len(want), nil
+	n := 0
+	for _, q := range want {
+		if !slices.Contains(p.missing, q.Name) {
+			n++
+		}
+	}
+	return n, nil
 }
 func (p *fakePackages) Tidy() {}
 func (p *fakePackages) Remove(_ context.Context, list []unused) error {
@@ -383,6 +447,9 @@ func newServer(t *testing.T) *server {
 	s.sys.program = s.answerProgram
 	s.Job = New(s.sys, s.image, slog.New(slog.DiscardHandler))
 	s.packages = s.pkgs
+	// As New does it for apt and dnf. Every count is written at once: no test waits
+	// for a clock.
+	s.pkgs.out, s.counted.every = io.MultiWriter(&s.counted, s.out), 0
 	s.poll, s.comeBack, s.goDown, s.pause = time.Microsecond, 5*time.Millisecond, time.Millisecond, time.Millisecond
 	s.patience = time.Minute
 	return s
@@ -451,7 +518,7 @@ func (s *server) ask(req servercare.Request) string {
 	s.sys.asking.Lock()
 	s.sys.request = string(body)
 	s.sys.asking.Unlock()
-	s.sys.steps, s.sys.ran = nil, nil
+	s.sys.steps, s.sys.ran, s.sys.counts = nil, nil, nil
 	return req.ID
 }
 

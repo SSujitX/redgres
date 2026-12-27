@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SSujitX/redgres/internal/postgresadmin"
 	"github.com/SSujitX/redgres/internal/servercare"
 )
 
@@ -19,6 +21,10 @@ const (
 	careChanged   = "This is not what the server needs any more. Look at the new list first."
 	careUnwritten = "The request could not be given to the server. Nothing was changed."
 	careNoOutput  = "What the action printed cannot be read right now"
+
+	extensionChanged   = "This is not what the installation would bring any more. Look at the new list first."
+	extensionNoProject = "There is no project database with this name"
+	extensionElsewhere = "Somebody set by hand which libraries PostgreSQL loads at its start. Redgres leaves that alone."
 )
 
 type serverCareBody struct {
@@ -63,7 +69,8 @@ func (s *Server) handleServerCareOutput(w http.ResponseWriter, r *http.Request) 
 }
 
 // careField is the field that makes the request of an action, for the errors.
-var careField = map[servercare.Action]string{servercare.Update: "scope", servercare.Clean: "parts", servercare.Restart: "service", servercare.Upgrade: "version"}
+var careField = map[servercare.Action]string{servercare.Update: "scope", servercare.Clean: "parts", servercare.Restart: "service", servercare.Upgrade: "version",
+	servercare.ExtensionInstall: "extension", servercare.ExtensionOn: "extension", servercare.ExtensionOff: "extension", servercare.ExtensionLoad: "extension"}
 
 // handleServerCareAction asks the root job for one action. The job checks all of
 // it again; the console only keeps mistakes and old plans away from it.
@@ -76,6 +83,8 @@ func (s *Server) handleServerCareAction(action servercare.Action) http.HandlerFu
 			Parts         []servercare.Part  `json:"parts"`
 			Service       servercare.Service `json:"service"`
 			Version       string             `json:"version"`
+			Extension     string             `json:"extension"`
+			Database      string             `json:"database"`
 			OwnerPassword string             `json:"owner_password"`
 		}
 		if err := decodeJSON(r, &body); err != nil && !(action == servercare.Check && errors.Is(err, io.EOF)) {
@@ -85,9 +94,14 @@ func (s *Server) handleServerCareAction(action servercare.Action) http.HandlerFu
 		id := make([]byte, 16)
 		_, _ = rand.Read(id) // never fails
 		request := servercare.Request{ID: hex.EncodeToString(id), At: time.Now().UTC(), Action: action,
-			Plan: body.Plan, Scope: body.Scope, Databases: body.Databases, Parts: body.Parts, Service: body.Service, Version: body.Version}
+			Plan: body.Plan, Scope: body.Scope, Databases: body.Databases, Parts: body.Parts, Service: body.Service, Version: body.Version,
+			Extension: body.Extension, Database: body.Database}
 		if request.Validate() != nil {
 			s.writeCareInvalid(w, r, request)
+			return
+		}
+		if request.Database != "" && postgresadmin.NewPolicy(s.liveConfig()).DatabaseDenied(request.Database) {
+			s.writeError(w, r, http.StatusForbidden, CodeProtectedResource, "This PostgreSQL name is protected")
 			return
 		}
 		if !s.care.available() {
@@ -108,7 +122,14 @@ func (s *Server) handleServerCareAction(action servercare.Action) http.HandlerFu
 			return
 		}
 		if !s.careUpToDate(request) {
-			s.writeError(w, r, http.StatusConflict, CodeConflict, careChanged)
+			changed := careChanged
+			if request.Action == servercare.ExtensionInstall {
+				changed = extensionChanged
+			}
+			s.writeError(w, r, http.StatusConflict, CodeConflict, changed)
+			return
+		}
+		if s.extensionRefused(w, r, request) {
 			return
 		}
 		if action != servercare.Check && !s.reauthenticate(w, r, body.OwnerPassword, careAction(request), careTarget(request), careMeta(request)) {
@@ -148,17 +169,66 @@ func (s *Server) careUpToDate(request servercare.Request) bool {
 	case servercare.Upgrade:
 		state := s.readCareState()
 		return state != nil && state.Release.Newer && state.Release.Latest == request.Version
+	case servercare.ExtensionInstall:
+		// An extension that is installed, or that cannot be from here, has no plan.
+		if state := s.readCareState(); state != nil {
+			for _, found := range state.Extensions {
+				if found.Name == request.Extension {
+					return found.Plan == request.Plan
+				}
+			}
+		}
+		return false
 	}
 	return true
 }
 
+// extensionRefused answers what the console knows itself against turning an
+// extension on or off, or loading one at the start, and says whether it did. It
+// does not ask whether the extension is installed: what PostgreSQL offers counts,
+// and the job sees that better than the last look (ADR-028, point 12).
+func (s *Server) extensionRefused(w http.ResponseWriter, r *http.Request, request servercare.Request) bool {
+	switch request.Action {
+	case servercare.ExtensionLoad:
+		if state := s.readCareState(); state != nil && state.Preload == servercare.PreloadElsewhere {
+			s.writeError(w, r, http.StatusConflict, CodeConflict, extensionElsewhere)
+			return true
+		}
+	case servercare.ExtensionOn, servercare.ExtensionOff:
+		var live *postgresadmin.Projects
+		if catalog, ok := s.postgres.(projectCatalog); ok {
+			ctx, cancel := context.WithTimeout(r.Context(), projectsWait)
+			if found, err := catalog.Projects(ctx); err == nil {
+				live = &found
+			}
+			cancel()
+		}
+		if live == nil {
+			s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "PostgreSQL is unavailable")
+			return true
+		}
+		if !live.Databases[request.Database] {
+			s.writeError(w, r, http.StatusConflict, CodeConflict, extensionNoProject)
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Server) writeCareInvalid(w http.ResponseWriter, r *http.Request, request servercare.Request) {
 	field := careField[request.Action]
-	if request.Plan != "" || field == "scope" || field == "parts" {
+	if request.Plan != "" || field == "scope" || field == "parts" || request.Action == servercare.ExtensionInstall {
 		withPlan := request
 		withPlan.Plan = strings.Repeat("0", 32)
 		if withPlan.Validate() == nil {
 			field = "plan"
+		}
+	}
+	if request.Action == servercare.ExtensionOn || request.Action == servercare.ExtensionOff {
+		withDatabase := request
+		withDatabase.Database = "a"
+		if withDatabase.Validate() == nil {
+			field = "database"
 		}
 	}
 	var fields map[string]string

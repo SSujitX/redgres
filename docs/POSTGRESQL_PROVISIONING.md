@@ -175,3 +175,35 @@ Every supported capability/major combination requires:
 - documented resource-impact tests for pg_repack, TimescaleDB, schedulers and pgAudit.
 
 Until those jobs pass, the UI/installer may report a capability as detected or available, but not as Redgres-supported.
+
+## 9. Extensions from the console
+
+Since 1.5.0 the page **Extensions** of the console does part of this for a server that the installer set up ([ADR-028](decisions/ADR-028-extensions-of-postgresql-from-the-console.md), PG-015). It is narrower than the plan above on purpose: one extension and one database at a time, from a list that is fixed in `internal/pgextensions`, done by the root job of [ADR-020](decisions/ADR-020-live-stats-and-server-care.md). Sections 4 to 6 stay the target for the installer; what follows is what the console does today.
+
+| Group on the page | Extensions |
+|---|---|
+| Search | `vector` (pgvector), `pg_trgm`, `fuzzystrmatch`, `unaccent`, `dict_int` |
+| Maps and places | `postgis`, `h3`, `cube` |
+| Kinds of values | `citext`, `hstore`, `ltree`, `intarray`, `ip4r`, `isn`, `seg`, `uuid-ossp`, `lo` |
+| Indexes and speed | `btree_gin`, `btree_gist`, `bloom`, `hypopg`, `pg_stat_statements` |
+| Tools for SQL | `pgcrypto`, `tablefunc`, `tcn`, `tsm_system_rows`, `tsm_system_time` |
+
+Five of them come as packages of the PostgreSQL project and are installed from the page: `vector`, `postgis`, `h3`, `ip4r`, `hypopg`. The others are part of PostgreSQL itself. `MAJOR` is 17, 18 or 19.
+
+| Extension | Ubuntu and Debian | AlmaLinux |
+|---|---|---|
+| `vector` | `postgresql-MAJOR-pgvector` | `pgvector_MAJOR` |
+| `postgis` | `postgresql-MAJOR-postgis-3`, `postgresql-MAJOR-postgis-3-scripts` | `postgis37_MAJOR` |
+| `h3` | `postgresql-MAJOR-h3` | `h3-pg_MAJOR` |
+| `ip4r` | `postgresql-MAJOR-ip4r` | `ip4r_MAJOR` |
+| `hypopg` | `postgresql-MAJOR-hypopg` | `hypopg_MAJOR` |
+
+What the page does, and where it stops:
+
+- **Install** downloads and installs the packages of one extension, exactly the list that the page showed, from the package sources the server already uses. It never restarts PostgreSQL. When the package needs a newer PostgreSQL than the one installed, the page sends the owner to **Updates and clean-up** first. It turns on no package source: PostGIS on AlmaLinux 9 needs a library from the repository CRB, which is off there, so the page says that the sources do not offer it, and the documentation in the console has the command.
+- **Turn on** and **Turn off** are `CREATE EXTENSION` and `DROP EXTENSION` (without `CASCADE`) in one project database, as `postgres`. Protected databases, templates and databases that a superuser owns are refused. The extension belongs to `postgres` and stands in the schema `public`. Nothing that a project wrote runs with full rights: an extension that PostgreSQL does not mark as trusted is made in a schema of its own first and then moved, and PostGIS, which cannot be moved, is refused while the schema `public` holds functions or operators of a project role.
+- **Restart PostgreSQL** (for `pg_stat_statements`) writes `conf.d/redgres-preload.conf`, restarts PostgreSQL after the owner agreed, and puts the file back when PostgreSQL does not start. Where `shared_preload_libraries` was set by hand, in another file or with `ALTER SYSTEM`, the page changes nothing and says so.
+- **Not done by the page:** removing a package, `ALTER EXTENSION ... UPDATE` after an update of a package, settings of single extensions, taking a library out of the start again, and every extension that is not on the list. An extension that an administrator added by hand shows on the page as "added by hand" and is never changed.
+- **Not on the list, and why:** `pg_cron` works in one database of a server only, and a restore cannot bring it back. TimescaleDB has no package for PostgreSQL 19 yet. `dblink`, the foreign data wrappers, `file_fdw`, `http` and the untrusted languages let a project reach files, the network or other databases.
+
+A PostgreSQL that the installer did not set up (`--app-only`) gets the list read only.

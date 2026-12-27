@@ -43,6 +43,10 @@ const recorded = [
   "postgres.table.truncate",
   "postgres.database.truncate",
   "postgres.database.drop",
+  "postgres.extension.install",
+  "postgres.extension.on",
+  "postgres.extension.off",
+  "postgres.extension.load",
   "server.update",
   "server.clean",
   "server.restart",
@@ -73,6 +77,13 @@ const recorded = [
 describe("auditActionName", () => {
   it("has words for every action the server records", () => {
     expect(recorded.filter((action) => auditActionName(action) === null)).toEqual([]);
+  });
+
+  it("says what was done to an extension of PostgreSQL", () => {
+    expect(auditActionName("postgres.extension.install")).toBe("Install an extension");
+    expect(auditActionName("postgres.extension.on")).toBe("Turn on an extension");
+    expect(auditActionName("postgres.extension.off")).toBe("Turn off an extension");
+    expect(auditActionName("postgres.extension.load")).toBe("Load an extension at the start of PostgreSQL");
   });
 
   it("does not invent words for an unknown or inherited name", () => {

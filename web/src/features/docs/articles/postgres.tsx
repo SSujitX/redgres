@@ -1,4 +1,4 @@
-import { Cmd, DocLink, Example, H2, Lead, Term, Terms, Ui } from "../articleParts";
+import { Case, Cmd, DocLink, Example, H2, Lead, On, Term, Terms, Ui } from "../articleParts";
 
 export function PostgresDatabases() {
   return (
@@ -669,6 +669,279 @@ GRANT CONNECT ON DATABASE "DATABASE" TO "PROJECT_USER";`}
       <p>
         Entries marked <Ui>Protected</Ui> belong to PostgreSQL or Redgres. Redgres never changes them. You can protect
         more names with a setting, see <DocLink to="files-settings" />.
+      </p>
+    </>
+  );
+}
+
+export function PostgresExtensions() {
+  return (
+    <>
+      <Lead>
+        An extension gives a database more kinds of values, functions and indexes: vectors for search by meaning, places
+        on a map, text that ignores upper and lower case. The page <Ui>Extensions</Ui> has a fixed list of them. It
+        installs one on the server, and turns it on or off in each project database. Each of these steps asks for your
+        Redgres password.
+      </Lead>
+      <H2>What is on the list</H2>
+      <p>The list has five groups. Every row says what the extension is for, and in which of your databases it is on.</p>
+      <Terms>
+        <Term name="Search">
+          Text that is nearly the same, words that sound alike, and pgvector, which finds the nearest vectors for search
+          by meaning.
+        </Term>
+        <Term name="Maps and places">
+          PostGIS for points, lines and areas on a map, and H3 for a grid of six-sided cells.
+        </Term>
+        <Term name="Kinds of values">
+          What a column can hold: text that ignores upper and lower case, pairs of key and value, paths in a tree, IP
+          addresses.
+        </Term>
+        <Term name="Indexes and speed">
+          Indexes over several kinds of columns, HypoPG to try an index without building it, and pg_stat_statements,
+          which shows what makes a database slow.
+        </Term>
+        <Term name="Tools for SQL">
+          Functions for the SQL of an application: hashing and encrypting, rows turned into columns, random rows of a
+          table.
+        </Term>
+      </Terms>
+      <p>
+        pgvector, PostGIS, H3, ip4r and HypoPG are packages of the PostgreSQL project, and the page installs them. The
+        other 22 come with PostgreSQL itself: there is nothing to install, and you turn them on where you need them.
+      </p>
+      <p>
+        An API key that may read PostgreSQL sees the list and where each extension is on. No key can install one, turn
+        one on or off, or restart PostgreSQL.
+      </p>
+      <H2>Install one</H2>
+      <ol>
+        <li>
+          Open <Ui>Extensions</Ui> in the menu, under PostgreSQL.
+        </li>
+        <li>
+          A row that says <Ui>Not installed.</Ui> also says how many packages it takes and how much there is to download.
+          Choose <Ui>Install</Ui>.
+        </li>
+        <li>Enter your Redgres password. The page shows each step and what the server writes.</li>
+      </ol>
+      <p>
+        Exactly the packages that the page counted are installed, from the package sources this server uses already. If
+        something changed since the page looked, nothing is installed and the page looks again. Installing never restarts
+        PostgreSQL, and no application loses its connection.
+      </p>
+      <p>
+        After that the extension is on the server, and still off in every database. <Ui>Look again</Ui> asks the server
+        and the package sources at once, for example after you installed a package in a shell. What is on the server
+        counts, whoever put it there.
+      </p>
+      <H2>Turn it on in a database</H2>
+      <p>
+        Each database turns an extension on for itself. PostgreSQL calls this <code>CREATE EXTENSION</code>.
+      </p>
+      <ol>
+        <li>
+          Choose <Ui>Databases</Ui> in the row of the extension. Your project databases appear, each with on or off.
+        </li>
+        <li>
+          Choose <Ui>Turn on</Ui> beside the database, and enter your Redgres password.
+        </li>
+      </ol>
+      <p>
+        Nothing that is in the database changes. The extension belongs to the administrator of PostgreSQL and stands in
+        the schema <code>public</code>, where an application finds it without naming a schema. The user of the database
+        works with its types and functions, and cannot remove or change the extension itself. That is done on this page.
+      </p>
+      <p>
+        Only this one database gets it. A database that you create later starts without extensions. A copy made with{" "}
+        <Ui>Duplicate</Ui> keeps those of the original, and a backup holds them. A database that is open on the page{" "}
+        <Ui>Databases</Ui> lists what is on in it, under <Ui>Settings and data removal</Ui>.
+      </p>
+      <H2>Turn it off</H2>
+      <p>
+        Choose <Ui>Databases</Ui> in its row, then <Ui>Turn off</Ui> beside the database. That takes the extension out
+        of this one database: its types and functions, and tables that the extension itself brought. PostgreSQL calls
+        this <code>DROP EXTENSION</code>. Your own tables and their rows stay.
+      </p>
+      <p>
+        While a column, an index, a view or a function of the database still uses the extension, PostgreSQL refuses and
+        nothing changes. The output of the run names what is in the way. This command lists it beforehand:
+      </p>
+      <Cmd id="extension-uses" />
+      <p>
+        Change or remove those first, then turn it off again. A column of a kind that the extension brought holds data,
+        and that data goes with the column. Look twice before you remove one.
+      </p>
+      <p>
+        The package stays on the server, and Redgres removes none. If you want it gone, turn the extension off in every
+        database first: a database that still has it on cannot be restored without it. Then find the package and remove
+        it in a shell, for example with{" "}
+        <On system="debian">
+          <code>apt-get remove postgresql-19-pgvector</code>
+        </On>
+        <On system="rhel">
+          <code>dnf remove pgvector_19</code>
+        </On>
+        , where 19 is your version of PostgreSQL.
+      </p>
+      <Cmd id="extension-package" />
+      <H2>One that PostgreSQL loads when it starts</H2>
+      <p>
+        pg_stat_statements counts queries from the start of PostgreSQL on, so PostgreSQL has to load it then. It is the
+        only one on the list that needs this. Its row says so, and offers <Ui>Restart PostgreSQL</Ui>.
+      </p>
+      <p>
+        A restart means that all databases are away for some seconds, also through PgBouncer. Open connections break,
+        work that was not committed is rolled back, and applications have to connect again. Choose a quiet moment.
+      </p>
+      <p>
+        Redgres names the library in a settings file of its own, <code>redgres-preload.conf</code>, waits for a running
+        backup to end, restarts PostgreSQL and asks it whether the library is loaded. If PostgreSQL does not start with
+        it, Redgres puts the file back as it was and starts PostgreSQL again. After this one restart you turn
+        pg_stat_statements on in a database like any other.
+      </p>
+      <p>
+        Once loaded, it counts whether a database has it on or not, which costs a little with every query. To take it
+        out of the start again, turn it off in every database, delete the file and restart PostgreSQL:
+      </p>
+      <Cmd id="postgres-preload-remove" />
+      <Cmd id="postgres-restart" />
+      <H2>When the page says no</H2>
+      <Case see="The package sources of this server do not offer it">
+        <p>
+          Redgres installs only from the package sources this server uses already, and turns none on by itself.
+        </p>
+        <On system="rhel">
+          <p>
+            On AlmaLinux 9 this is PostGIS: it needs one library from the source CRB, which is off there. Turn it on,
+            then choose <Ui>Look again</Ui>, and the row offers <Ui>Install</Ui>.
+          </p>
+          <Cmd id="extension-crb" />
+        </On>
+        <On system="debian">
+          <p>
+            On Ubuntu PostGIS needs the part <code>universe</code> of the package sources. It is on, unless somebody
+            turned it off.
+          </p>
+        </On>
+        <p>
+          Otherwise look whether the package sources answer. This command names one that cannot be reached. Then choose{" "}
+          <Ui>Look again</Ui>.
+        </p>
+        <Cmd id="health-updates-look" />
+      </Case>
+      <Case see="Its package needs the newest PostgreSQL first">
+        <p>
+          The package was built for a newer update of PostgreSQL than the one that runs here, so installing it would
+          update PostgreSQL and restart it on the way. This page never does that. Choose <Ui>Open updates</Ui> and
+          install the update of PostgreSQL on the page <Ui>Updates and clean-up</Ui>, which asks for the restart as
+          always. Then the row offers <Ui>Install</Ui>. See <DocLink to="updates" />.
+        </p>
+      </Case>
+      <Case see="The database has functions of its own in the schema public">
+        <p>
+          This can happen with PostGIS only. PostgreSQL runs the script of an extension with every right, and while it
+          does, it looks for functions and operators in the schema that the extension goes into. PostGIS can only go into{" "}
+          <code>public</code>, where the user of the database may write. A function planted there under the right name
+          would run with every right over all databases of this server. So Redgres refuses as soon as that schema holds a
+          function, a procedure, an aggregate or an operator that belongs to a user without full rights, and changes
+          nothing.
+        </p>
+        <p>
+          In a new database turn PostGIS on before the application creates its functions, and the page does it. In this
+          one, look at what is there. In psql, <code>\df public.*</code> lists the functions and{" "}
+          <code>\do public.*</code> the operators. If you know every one of them and trust who wrote it, turn PostGIS on
+          by hand. The page shows it as on afterwards.
+        </p>
+        <Cmd id="extension-by-hand" />
+      </Case>
+      <Case see="shared_preload_libraries was set by hand on this server">
+        <p>
+          Somebody set outside of Redgres which libraries PostgreSQL loads when it starts: in a settings file, or with{" "}
+          <code>ALTER SYSTEM</code>. Redgres leaves that alone, because a wrong name there keeps PostgreSQL from starting.
+          Add the library yourself. This command shows what runs now, and every line that sets it:
+        </p>
+        <Cmd id="postgres-preloaded" />
+        <p>
+          The last line counts. If it stands in a file that you wrote, add the name there, after a comma and inside the
+          same quotes: <code>{"shared_preload_libraries = 'auto_explain,pg_stat_statements'"}</code>, where auto_explain
+          stands for what was there. If it stands in <code>postgresql.auto.conf</code>, leave that file alone and set it
+          in psql, with each library in quotes of its own. In one pair of quotes PostgreSQL takes both for a single name
+          and does not start.
+        </p>
+        <Cmd id="postgres-shell" />
+        <Example title="In psql">{"ALTER SYSTEM SET shared_preload_libraries = 'auto_explain', 'pg_stat_statements';"}</Example>
+        <p>
+          Then restart PostgreSQL. After that the row offers <Ui>Databases</Ui>.
+        </p>
+        <Cmd id="postgres-restart" />
+      </Case>
+      <Case see="This PostgreSQL was not set up by the Redgres installer">
+        <p>
+          Redgres was installed alone, beside a PostgreSQL that was there before. The page then shows the list and what
+          is on, and changes nothing. Add extensions by hand, as under{" "}
+          <DocLink to="postgres-extensions" at="What is not on the list">
+            What is not on the list
+          </DocLink>
+          . The page shows what you added.
+        </p>
+      </Case>
+      <H2>After an update</H2>
+      <p>
+        An update of the server can bring a newer package of an extension. The databases go on with the version they
+        have, which the page shows beside each of them. A database takes the new version only when you say so in psql.
+      </p>
+      <Cmd id="postgres-shell" />
+      <Example title="In psql">
+        {`\\c DATABASE
+SELECT name, installed_version, default_version FROM pg_available_extensions WHERE installed_version <> default_version;
+ALTER EXTENSION vector UPDATE;`}
+      </Example>
+      <p>
+        Replace DATABASE. The second line lists what has a newer version waiting in this database, by the name SQL has
+        for it: pgvector is <code>vector</code> there. Put that name into the third line. PostGIS has a function of its
+        own instead:
+      </p>
+      <Example title="In psql, for PostGIS">{"SELECT postgis_extensions_upgrade();"}</Example>
+      <p>
+        Do this in every database that has the extension on. <code>\q</code> leaves psql.
+      </p>
+      <H2>What is not on the list</H2>
+      <p>
+        An extension is on the list when a package for it exists for PostgreSQL 17, 18 and 19 on every system Redgres
+        runs on, when it gives a database no way to the files of the server, to the network or to other databases, and
+        when backups and restores were tested with it. So some well-known ones are missing.
+      </p>
+      <Terms>
+        <Term name="pg_cron">Works in one database of a server only, and a restore cannot bring it back.</Term>
+        <Term name="TimescaleDB">
+          Has no package for PostgreSQL 19 yet, and the packages of the PostgreSQL project hold only its Apache edition,
+          without the parts that stand under the licence of its makers. Its tables come back only by hand:{" "}
+          <DocLink to="restore-by-hand" at="A database with TimescaleDB">
+            A database with TimescaleDB
+          </DocLink>
+          .
+        </Term>
+        <Term name="http, dblink, postgres_fdw, file_fdw, the untrusted languages">
+          Everything that lets a database reach the files of the server, the network or other servers. With one of them
+          the user of a database gets out of it.
+        </Term>
+      </Terms>
+      <p>
+        You can add each of them by hand, as root in a shell. Find the package and install it, then turn the extension on
+        in the database. The second command runs the script of the extension with every right, so use it only in a
+        database where you trust every function in the schema <code>public</code>.
+      </p>
+      <Cmd id="extension-package" />
+      <Cmd id="extension-by-hand" />
+      <p>
+        The page lists such an extension under <Ui>Added by hand</Ui>, with its database. Redgres never changes it:
+        turning it off and updating it stay work in psql. A restore on the page <Ui>Backup and restore</Ui> does not make
+        it either, and names what it left out: see{" "}
+        <DocLink to="restore" at="What does not come back">
+          What does not come back
+        </DocLink>
+        .
       </p>
     </>
   );

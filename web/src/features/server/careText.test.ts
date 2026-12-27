@@ -4,11 +4,14 @@ import {
   chosenPackages,
   lookFailure,
   memoryWait,
+  isBusy,
+  isExtensionAction,
   restartedBy,
   runFailure,
   runFailureTitle,
   runNote,
   runResult,
+  runShare,
   runStep,
   runTitle,
   sameStart,
@@ -258,4 +261,169 @@ it("has its own words and a next step for every reason, whatever the action was"
   });
   expect(runFailure(run({ failed: "a reason of tomorrow" })).text).toContain("gave no reason");
   expect(new Set(["offline", "packages_busy", "no_space", "packages_failed", "internal"].map((failed) => lookFailure(failed))).size).toBe(5);
+});
+
+describe("the extensions of PostgreSQL", () => {
+  const install = (more: Partial<CareRun> = {}) => run({ action: "extension-install", extension: "vector", ...more });
+  const turnOn = (more: Partial<CareRun> = {}) => run({ action: "extension-on", extension: "vector", database: "shop", ...more });
+  const turnOff = (more: Partial<CareRun> = {}) => turnOn({ action: "extension-off", ...more });
+  const load = (more: Partial<CareRun> = {}) => run({ action: "extension-load", extension: "pg_stat_statements", ...more });
+
+  it("are four actions of their own", () => {
+    const all: CareAction[] = ["check", "update", "clean", "restart", "reboot", "upgrade", "extension-install", "extension-on", "extension-off", "extension-load"];
+    expect(all.filter(isExtensionAction)).toEqual(["extension-install", "extension-on", "extension-off", "extension-load"]);
+  });
+
+  it("name the extension as people do, and the database as the server wrote it", () => {
+    expect(runTitle(install())).toBe("Installing pgvector");
+    expect(runTitle(turnOn())).toBe("Turning on pgvector in shop");
+    expect(runTitle(turnOff())).toBe("Turning off pgvector in shop");
+    expect(runTitle(load())).toBe("Restarting PostgreSQL to load pg_stat_statements");
+    expect(runTitle(run({ action: "extension-install", extension: "postgis" }))).toBe("Installing PostGIS");
+    // A name that could turn the line around is shown without that power.
+    expect(runTitle(turnOn({ database: "sh\u202eop" }))).toBe("Turning on pgvector in sh\ufffdop");
+    // A record without names still reads as a sentence.
+    expect(runTitle(run({ action: "extension-on" }))).toBe("Turning on an extension");
+    expect(runResult(run({ action: "extension-off" }), false)).toBe("The extension is off.");
+  });
+
+  it("say at every step what happens to PostgreSQL, and never speak of updates", () => {
+    const stepsOf = (base: CareRun, ...steps: string[]) => steps.map((step) => runStep({ ...base, running: true, step }));
+    expect(stepsOf(install(), "looking", "downloading", "installing", "checking")).toEqual([
+      "Asking the package sources what it brings now.",
+      "Loading the packages.",
+      "The packages are being set up. PostgreSQL keeps running.",
+      "Checking that PostgreSQL offers it now.",
+    ]);
+    expect(stepsOf(turnOn(), "looking", "database", "checking")).toEqual([
+      "Asking PostgreSQL about the database.",
+      "Adding its types and functions to the database.",
+      "Checking that it is on.",
+    ]);
+    expect(stepsOf(turnOff(), "database", "checking")).toEqual(["Taking its types and functions out of the database.", "Checking that it is off."]);
+    expect(stepsOf(load(), "looking", "backup", "restarting", "checking")).toEqual([
+      "Checking the setting before anything restarts.",
+      "A backup is running. PostgreSQL restarts when it is done.",
+      "PostgreSQL restarts. All databases are away for some seconds.",
+      "Asking PostgreSQL whether it has loaded the library.",
+    ]);
+    // What all actions share keeps its words.
+    expect(runStep(install({ running: true, step: "waiting" }))).toBe("Another program installs packages right now. This goes on when it is done.");
+    expect(runStep(turnOn({ waiting: true }))).toBe("The server begins within some seconds.");
+    expect(runStep(turnOn({ running: true, step: "a step of tomorrow" }))).toBe("The server is at work.");
+    expect([install(), turnOn(), turnOff(), load()].map(takesConsoleAway)).toEqual([false, false, false, false]);
+    expect(isBusy(turnOn({ waiting: true }))).toBe(true);
+  });
+
+  it("tell how each went, and what comes next", () => {
+    expect(runResult(install(), false)).toBe("pgvector is installed. Choose Databases in its row on the page Extensions to turn it on.");
+    expect(runResult(turnOn(), false)).toBe("pgvector is on in shop.");
+    expect(runResult(turnOff(), false)).toBe("pgvector is off in shop.");
+    expect(runResult(load(), true)).toBe("PostgreSQL was restarted and has loaded pg_stat_statements. It can be turned on in a database now.");
+  });
+
+  it("count an installation in packages, first what is downloaded and then what is installed", () => {
+    const share = (more: Partial<CareRun>) => runShare(install({ running: true, step: "downloading", total: 24, ...more }));
+    expect(share({ done: 3 })).toEqual({ label: "Packages", value: 3, of: 24, text: "Downloaded 3 of 12" });
+    expect(share({})).toEqual({ label: "Packages", value: 0, of: 24, text: "Downloaded 0 of 12" });
+    expect(share({ done: 12 })?.text).toBe("Downloaded 12 of 12");
+    expect(share({ done: 12, step: "installing" })).toEqual({ label: "Packages", value: 12, of: 24, text: "Installed 0 of 12" });
+    expect(share({ done: 15, step: "installing" })).toEqual({ label: "Packages", value: 15, of: 24, text: "Installed 3 of 12" });
+    expect(share({ done: 24, step: "checking" })?.text).toBe("Installed 12 of 12");
+    expect(share({ done: 2, total: 2, step: "installing" })?.text).toBe("Installed 1 of 1");
+    // More than everything is everything, and less than nothing is nothing.
+    expect(share({ done: 99, step: "installing" })).toMatchObject({ value: 24, text: "Installed 12 of 12" });
+    expect(share({ done: -4 })).toMatchObject({ value: 0, text: "Downloaded 0 of 12" });
+  });
+
+  it("draw no bar for what the server does not count", () => {
+    expect(runShare(install({ running: true, step: "looking" }))).toBeUndefined();
+    expect(runShare(install({ running: true, total: 0, done: 0 }))).toBeUndefined();
+    expect(runShare(install({ waiting: true, total: 24 }))).toBeUndefined();
+    expect(runShare(turnOn({ running: true, total: 24, done: 3 }))).toBeUndefined();
+    expect(runShare(run({ action: "update", running: true, total: 24, done: 3 }))).toBeUndefined();
+  });
+
+  const ownReasons = [
+    "not_installed",
+    "not_loaded",
+    "in_use",
+    "own_functions",
+    "database_busy",
+    "database_refused",
+    "postgres_down",
+    "preload_elsewhere",
+    "preload_failed",
+    "backup_running",
+  ];
+
+  it("have a sentence for every reason of their own and for every reason of the job", () => {
+    for (const base of [install(), turnOn(), turnOff(), load()]) {
+      const all = [...reasons, ...ownReasons];
+      const texts = all.map((failed) => runFailure({ ...base, failed }).text);
+      expect(new Set(texts).size, base.action).toBe(all.length);
+      for (const text of texts) {
+        // The one setting of PostgreSQL that is named has underscores of its own.
+        expect(text.replaceAll("shared_preload_libraries", "it").replaceAll("pg_stat_statements", "it")).not.toMatch(/undefined|_|  |—|–/);
+        expect(text).toMatch(/[.:]$/);
+        expect(text).not.toMatch(/is unavailable|\bDrop\b|\bTruncate\b/);
+      }
+      expect(runFailureTitle({ ...base, failed: "internal" })).toBe(`${runTitle(base)} did not work`);
+    }
+  });
+
+  it("say after every refusal that nothing was changed, and lead to what helps", () => {
+    expect(runFailure(turnOn({ failed: "not_installed" }))).toEqual({
+      text: "The files of pgvector are not on this server, so nothing was changed. Install it on the page Extensions first.",
+      next: null,
+    });
+    expect(runFailure(run({ action: "extension-on", extension: "pg_stat_statements", database: "shop", failed: "not_loaded" }))).toEqual({
+      text: "PostgreSQL has not loaded the library of pg_stat_statements, so it was not turned on. Choose Restart PostgreSQL in its row on the page Extensions first.",
+      next: null,
+    });
+    expect(runFailure(turnOff({ failed: "in_use" }))).toEqual({
+      text: "Something in the database shop still uses pgvector, so PostgreSQL refused and nothing was changed. The output names what uses it. Remove that first, then turn it off again.",
+      next: "output",
+    });
+    expect(runFailure(run({ action: "extension-on", extension: "postgis", database: "shop", failed: "own_functions" }))).toEqual({
+      text: "The database shop has functions of its own in the schema public, and PostgreSQL would run them with full rights while it adds PostGIS. So nothing was changed. The documentation says how to add it by hand.",
+      next: "by-hand",
+    });
+    expect(runFailure(turnOn({ failed: "database_busy" }))).toEqual({
+      text: "The database shop did not let go of a lock in time, so nothing was changed. A long query or a migration holds it. Try again when that is done.",
+      next: null,
+    });
+    expect(runFailure(turnOn({ failed: "database_refused" }))).toEqual({
+      text: "PostgreSQL refused it, so nothing was changed in the database shop. The output says why.",
+      next: "output",
+    });
+    expect(runFailure(turnOn({ failed: "postgres_down" }))).toEqual({ text: "PostgreSQL does not answer, so nothing was changed. Its log says why.", next: "logs" });
+    expect(runFailure(load({ failed: "preload_elsewhere" }))).toEqual({
+      text: "shared_preload_libraries was set by hand on this server, and Redgres leaves it alone. So nothing was changed, and PostgreSQL was not restarted. Add pg_stat_statements there yourself: the documentation says how.",
+      next: "by-hand",
+    });
+    expect(runFailure(load({ failed: "preload_failed" }))).toEqual({
+      text: "PostgreSQL did not start with pg_stat_statements, so the setting was taken back. PostgreSQL runs again as before, without it. The output says why.",
+      next: "output",
+    });
+    expect(runFailure(load({ failed: "backup_running" }))).toEqual({
+      text: "A backup was running and needs PostgreSQL as it is, so PostgreSQL was not restarted and nothing was changed. Try again when the backup is done. Backup and restore shows how far it is.",
+      next: null,
+    });
+  });
+
+  it("use the words of the job where the reason is one of the job", () => {
+    expect(runFailure(install({ failed: "no_space" }))).toEqual({
+      text: "The disk has too little room, so nothing was installed. Clean up first, then try again.",
+      next: "clean",
+    });
+    expect(runFailure(install({ failed: "offline" })).text).toBe(
+      "The package servers did not answer, or a package source of this server is broken, so nothing was installed. The output names it.",
+    );
+    expect(runFailure(turnOn({ failed: "restore_running" })).text).toMatch(/^A restore is running, so nothing was changed\./);
+    expect(runFailure(load({ failed: "service_failed" }))).toEqual({ text: "PostgreSQL did not come back. Its log says why.", next: "logs" });
+    expect(runFailure(turnOn({ failed: "not_supported" })).text).toBe("This server cannot do that, so nothing was changed.");
+    // A database without a name still gives a sentence.
+    expect(runFailure(run({ action: "extension-off", extension: "vector", failed: "in_use" })).text).toMatch(/^Something in the database still uses pgvector,/);
+  });
 });

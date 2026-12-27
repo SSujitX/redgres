@@ -1,6 +1,7 @@
 // Package servercare is what the console and the root job that looks after this
-// server say to each other (ADR-020): updates, clean-up and restarts. The console
-// writes a request, the job writes what it found and what it did.
+// server say to each other (ADR-020): updates, clean-up and restarts, and the
+// extensions of PostgreSQL (ADR-028). The console writes a request, the job writes
+// what it found and what it did.
 package servercare
 
 import (
@@ -8,6 +9,8 @@ import (
 	"regexp"
 	"slices"
 	"time"
+
+	"github.com/SSujitX/redgres/internal/pgextensions"
 )
 
 const (
@@ -47,7 +50,16 @@ const (
 	Restart Action = "restart" // restart one service
 	Reboot  Action = "reboot"  // restart the server
 	Upgrade Action = "upgrade" // install the newest release of Redgres
+
+	// The extensions of PostgreSQL (ADR-028). Each names one of pgextensions.All.
+	ExtensionInstall Action = "extension-install" // install its packages, as the last look found them
+	ExtensionOn      Action = "extension-on"      // turn it on in one project database
+	ExtensionOff     Action = "extension-off"     // turn it off there, when nothing uses it
+	ExtensionLoad    Action = "extension-load"    // let PostgreSQL load its library at the start, and restart PostgreSQL
 )
+
+// ExtensionActions are the four of ADR-028.
+var ExtensionActions = []Action{ExtensionInstall, ExtensionOn, ExtensionOff, ExtensionLoad}
 
 // Scope is which updates are meant.
 type Scope string
@@ -102,6 +114,19 @@ const (
 	FailedInterrupted = "interrupted"     // the job was killed or the server went down
 	FailedUnsupported = "not_supported"   // no apt or dnf, no systemd, or no such service here
 	FailedInternal    = "internal"
+
+	// Extensions of PostgreSQL. After each of them everything is as it was before.
+	FailedNotInstalled     = "not_installed"     // the files of the extension are not on this server
+	FailedNotLoaded        = "not_loaded"        // PostgreSQL has to load its library at the start first
+	FailedInUse            = "in_use"            // something in the database still needs the extension
+	FailedOwnFunctions     = "own_functions"     // the database has functions of its own where the extension goes, and the administrator would run them
+	FailedDatabaseBusy     = "database_busy"     // the database did not let go of a lock in time
+	FailedDatabase         = "database_refused"  // PostgreSQL refused it; the output says why
+	FailedPostgres         = "postgres_down"     // PostgreSQL does not answer
+	FailedPreloadElsewhere = "preload_elsewhere" // somebody set shared_preload_libraries by hand, and the job leaves that alone
+	FailedPreloadRefused   = "preload_refused"   // the settings of PostgreSQL do not allow it as they are; nothing was changed or restarted
+	FailedPreload          = "preload_failed"    // PostgreSQL did not start with the library; it runs again as before
+	FailedBackupRunning    = "backup_running"    // a backup needed PostgreSQL as it is, for longer than the job waits
 )
 
 // Request asks for one action. Only the fields of that action may be set.
@@ -115,6 +140,11 @@ type Request struct {
 	Parts     []Part    `json:"parts,omitempty"`     // clean
 	Service   Service   `json:"service,omitempty"`   // restart
 	Version   string    `json:"version,omitempty"`   // upgrade: State.Release.Latest that the owner saw
+	// Extension is a name of pgextensions.All, for the four actions on extensions.
+	// extension-install also names in Plan the Extension.Plan that the owner saw.
+	Extension string `json:"extension,omitempty"`
+	// Database is the project database of extension-on and extension-off.
+	Database string `json:"database,omitempty"`
 }
 
 var (
@@ -122,6 +152,9 @@ var (
 
 	hexID   = regexp.MustCompile(`^[0-9a-f]{32}$`)
 	version = regexp.MustCompile(`^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$`)
+	// DatabaseName is the shape of a name that the console gives a database. The job
+	// still asks PostgreSQL whether there is such a database and whose it is.
+	DatabaseName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,62}$`)
 )
 
 // Validate refuses whatever does not belong to the action. Console and job both
@@ -152,8 +185,21 @@ func (r Request) Validate() error {
 	case Upgrade:
 		ok = version.MatchString(r.Version)
 		rest.Version = ""
+	case ExtensionInstall:
+		extension, listed := pgextensions.Find(r.Extension)
+		ok = listed && !extension.Bundled() && hexID.MatchString(r.Plan)
+		rest.Extension, rest.Plan = "", ""
+	case ExtensionOn, ExtensionOff:
+		_, listed := pgextensions.Find(r.Extension)
+		ok = listed && DatabaseName.MatchString(r.Database)
+		rest.Extension, rest.Database = "", ""
+	case ExtensionLoad:
+		extension, listed := pgextensions.Find(r.Extension)
+		ok = listed && extension.Preload != ""
+		rest.Extension = ""
 	}
-	if !ok || rest.Plan != "" || rest.Scope != "" || rest.Databases || rest.Parts != nil || rest.Service != "" || rest.Version != "" {
+	if !ok || rest.Plan != "" || rest.Scope != "" || rest.Databases || rest.Parts != nil || rest.Service != "" || rest.Version != "" ||
+		rest.Extension != "" || rest.Database != "" {
 		return ErrInvalid
 	}
 	return nil
@@ -202,7 +248,56 @@ type State struct {
 	// only one that is not on the disk, and never part of what has to stay the same.
 	Clean   []Unused `json:"clean"`
 	Release Release  `json:"release"`
+
+	// PostgresMajor is the version of the PostgreSQL that the installer set up, and 0
+	// where it did not: then the job does nothing about extensions.
+	PostgresMajor int `json:"postgres_major,omitempty"`
+	// Extensions has one entry for each of pgextensions.All, in that order, when
+	// PostgresMajor is set.
+	Extensions []Extension `json:"extensions"`
+	// Preload says who set shared_preload_libraries: a Preload constant.
+	Preload string `json:"preload,omitempty"`
 }
+
+// Extension is what a look found about one extension of the fixed list. One that is not
+// installed and has neither a Plan nor a Why is one about which the package manager
+// could not be asked, or gave no answer: nothing is known about it.
+type Extension struct {
+	Name string `json:"name"`
+	// Installed says that its files are on this server.
+	Installed bool `json:"installed"`
+	// Package is the first package that an installation asks for, and Version the
+	// version of it that would be installed. Both are empty when it is installed, when
+	// it comes with PostgreSQL, and when Why says why not.
+	Package string `json:"package,omitempty"`
+	Version string `json:"version,omitempty"`
+	// Count is how many packages the installation brings in all, and Bytes what it
+	// downloads; 0 when the package manager does not say.
+	Count int   `json:"count,omitempty"`
+	Bytes int64 `json:"bytes,omitempty"`
+	// Plan changes with every package or version of that installation.
+	// extension-install names the plan that the owner agreed to.
+	Plan string `json:"plan,omitempty"`
+	// Why is a Why constant when it is not installed and cannot be from here.
+	Why string `json:"why,omitempty"`
+	// Loaded says that the running PostgreSQL loaded the library it needs at its
+	// start. It is false for an extension that needs none.
+	Loaded bool `json:"loaded,omitempty"`
+}
+
+const (
+	// WhySources: the package sources of this server do not offer it, or not
+	// everything it needs. The job turns no source on.
+	WhySources = "sources"
+	// WhyUpdate: its package needs a newer PostgreSQL than the one installed. The
+	// updates bring that, with the restart that belongs to it.
+	WhyUpdate = "update"
+
+	PreloadFree      = "free"      // nobody set shared_preload_libraries
+	PreloadOurs      = "redgres"   // only the file of the job does
+	PreloadElsewhere = "elsewhere" // another file or ALTER SYSTEM does; the job leaves it alone
+	PreloadUnknown   = "unknown"   // PostgreSQL did not answer
+)
 
 type Package struct {
 	Name     string `json:"name"`
@@ -249,6 +344,12 @@ type Run struct {
 	FreedMemory int64 `json:"freed_memory,omitempty"`
 	// LeftOut are the parts that were asked for and still had to wait.
 	LeftOut []Part `json:"left_out,omitempty"`
+
+	// Done and Total count the work of extension-install: every package is one part
+	// when it is downloaded and one more when it is installed. Total is 0 until the job
+	// knows it.
+	Done  int `json:"done,omitempty"`
+	Total int `json:"total,omitempty"`
 }
 
 const (
@@ -260,4 +361,5 @@ const (
 	StepRemoving    = "removing"
 	StepRestarting  = "restarting"
 	StepChecking    = "checking" // whether everything answers again
+	StepDatabase    = "database" // changing one database
 )

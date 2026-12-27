@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SSujitX/redgres/internal/hostsystem"
+	"github.com/SSujitX/redgres/internal/pgextensions"
 	"github.com/SSujitX/redgres/internal/servercare"
 )
 
@@ -25,7 +27,8 @@ const (
 	dpkgQuery = "/usr/bin/dpkg-query"
 
 	dpkgLock    = "/var/lib/dpkg/lock-frontend"
-	listsLock   = "/var/lib/apt/lists/lock"
+	aptLists    = "/var/lib/apt/lists"
+	listsLock   = aptLists + "/lock"
 	archives    = "/var/cache/apt/archives"
 	archiveLock = archives + "/lock"
 	// dpkg writes here while it works. What is left belongs to a run that was cut
@@ -113,6 +116,14 @@ var (
 	lockedText  = regexp.MustCompile(`(?i)could not get lock|unable to (?:acquire|lock)|locked by another process`)
 	spaceText   = regexp.MustCompile(`(?i)no space left on device|enough free space`)
 	offlineText = regexp.MustCompile(`(?i)failed to fetch|unable to fetch|could not resolve|temporary failure|could not connect|connection timed out|connection failed`)
+	// What apt says when its lists have no such package, no version of it that can be
+	// installed, or not all that it needs, or only with another package gone.
+	notOfferedText = regexp.MustCompile(`(?m)^(?:E|Error): (?:Unable to locate package |Package '[^']*' has no installation candidate|Unable to correct problems|Unable to satisfy dependencies|Packages need to be removed)`)
+
+	// Get:3 http://apt.postgresql.org/pub/repos/apt noble-pgdg/main amd64 postgresql-18-pgvector amd64 0.8.1-1.pgdg24.04+1 [271 kB]
+	aptFetched = regexp.MustCompile(`^Get:[0-9]+ `)
+	// Setting up postgresql-18-pgvector (0.8.1-1.pgdg24.04+1) ...
+	aptSetUp = regexp.MustCompile(`^Setting up \S+ \(\S+\) \.\.\.`)
 )
 
 // restarts names the services that go down while a package is installed. The
@@ -407,7 +418,72 @@ func targets(want []servercare.Package) []string {
 	return names
 }
 
-func (a *apt) Resolve(ctx context.Context, want []servercare.Package) ([]servercare.Package, error) {
+// Offer asks apt for the packages by their names alone, so that it takes the newest
+// version of each that its lists have.
+func (a *apt) Offer(ctx context.Context, names []string) ([]servercare.Package, int64, error) {
+	text, err := a.hear(ctx, aptGet, append(append(slices.Clone(aptOptions), "-s", "--no-remove", "install"), names...)...)
+	if err != nil {
+		if ctx.Err() != nil || !notOfferedText.MatchString(text) {
+			_, _ = a.out.Write(append([]byte(text), '\n'))
+			return nil, 0, err
+		}
+		// Without lists apt knows no package at all, and that says nothing about what
+		// the package servers have.
+		if files, listErr := a.sys.Files(aptLists); listErr != nil || !slices.ContainsFunc(files, func(f File) bool { return strings.Contains(f.Name, "_Packages") }) {
+			return nil, 0, fail(servercare.FailedOffline, errors.New("the lists of the package servers are not here"))
+		}
+		return nil, 0, errNotOffered
+	}
+	all, removed, err := parse(text)
+	if err == nil && len(removed) > 0 {
+		err = fail(servercare.FailedPackages, errors.New("apt would remove packages for an installation"))
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	for i := range all {
+		all[i].Restarts = restarts(all[i].Name)
+	}
+	return all, a.toFetch(ctx, all), nil
+}
+
+// toFetch is the size of the files of these packages, or 0 when apt does not say.
+func (a *apt) toFetch(ctx context.Context, all []servercare.Package) int64 {
+	names := targets(all)
+	if len(names) == 0 {
+		return 0
+	}
+	text, err := a.hear(ctx, aptCache, append([]string{"show", "--no-all-versions"}, names...)...)
+	if err != nil {
+		return 0
+	}
+	var bytes int64
+	for _, field := range shown(text) {
+		if size, _ := strconv.ParseInt(field["Size"], 10, 64); size > 0 && size <= 1<<40 {
+			bytes += size
+		}
+	}
+	return bytes
+}
+
+// shown reads what apt-cache show prints: one record for every package.
+func shown(text string) []map[string]string {
+	var records []map[string]string
+	for record := range strings.SplitSeq(text, "\n\n") {
+		field := map[string]string{}
+		for line := range strings.Lines(record) {
+			if key, v, ok := strings.Cut(line, ": "); ok {
+				field[key] = strings.TrimSpace(v)
+			}
+		}
+		records = append(records, field)
+	}
+	return records
+}
+
+// Resolve names every package in its version, so it needs no word about the chosen
+// ones.
+func (a *apt) Resolve(ctx context.Context, want []servercare.Package, _ ...string) ([]servercare.Package, error) {
 	text, err := a.simulate(ctx, append([]string{"-s", "--no-remove", "install"}, targets(want)...)...)
 	if err != nil {
 		return nil, err
@@ -419,7 +495,7 @@ func (a *apt) Resolve(ctx context.Context, want []servercare.Package) ([]serverc
 	return all, err
 }
 
-func (a *apt) Fits(ctx context.Context, all []servercare.Package) error {
+func (a *apt) Fits(ctx context.Context, all []servercare.Package, _ ...string) error {
 	args := []string{"show", "--no-all-versions"}
 	kernel := false
 	for _, p := range all {
@@ -441,13 +517,7 @@ func (a *apt) Fits(ctx context.Context, all []servercare.Package) error {
 	}
 	// dpkg writes the new files of a package before it removes the old ones.
 	var download, grow, largest int64
-	for record := range strings.SplitSeq(text, "\n\n") {
-		field := map[string]string{}
-		for line := range strings.Lines(record) {
-			if key, v, ok := strings.Cut(line, ": "); ok {
-				field[key] = strings.TrimSpace(v)
-			}
-		}
+	for _, field := range shown(text) {
 		size, _ := strconv.ParseInt(field["Size"], 10, 64)
 		after, _ := strconv.ParseInt(field["Installed-Size"], 10, 64)
 		if size < 0 || after < 0 || size > 1<<40 || after > 1<<30 {
@@ -487,7 +557,7 @@ func (a *apt) Fits(ctx context.Context, all []servercare.Package) error {
 	return nil
 }
 
-func (a *apt) Download(ctx context.Context, want []servercare.Package) error {
+func (a *apt) Download(ctx context.Context, want []servercare.Package, _ ...string) error {
 	ctx, cancel := context.WithTimeout(ctx, downloadTime)
 	defer cancel()
 	before, err := a.Downloads()
@@ -507,7 +577,7 @@ func (a *apt) Download(ctx context.Context, want []servercare.Package) error {
 	return errors.Join(err, listErr)
 }
 
-func (a *apt) Install(ctx context.Context, want []servercare.Package) error {
+func (a *apt) Install(ctx context.Context, want []servercare.Package, chosen ...string) error {
 	// From here on dpkg must come to its end, also when the server goes down.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), installTime)
 	defer cancel()
@@ -521,7 +591,7 @@ func (a *apt) Install(ctx context.Context, want []servercare.Package) error {
 		if !slices.EqualFunc(now, want, same) {
 			return fail(servercare.FailedChanged, errors.New("apt would install something else by now"))
 		}
-		automatic = a.automatic(ctx, want)
+		automatic = a.automatic(ctx, want, chosen)
 		return nil
 	}, append([]string{"-y", "--no-download", "--no-remove", "install"}, targets(want)...)...)
 	if reasonOf(err) == servercare.FailedBusy {
@@ -539,14 +609,15 @@ const notMarked = "It is not noted which of these packages only came along with 
 
 // automatic names the packages that nobody wished for: those that come along now, and
 // those that came that way before. apt would never call them unused, because Install
-// names them: the new ones for every apt, the others for the one of Debian 12.
-func (a *apt) automatic(ctx context.Context, want []servercare.Package) []string {
+// names them: the new ones for every apt, the others for the one of Debian 12. What
+// the owner chose is left as apt notes it: chosen by hand.
+func (a *apt) automatic(ctx context.Context, want []servercare.Package, chosen []string) []string {
 	var names, here []string
 	for _, p := range want {
-		switch p.From {
-		case "":
+		switch {
+		case slices.Contains(chosen, p.Name), p.From == p.To:
+		case p.From == "":
 			names = append(names, p.Name)
-		case p.To:
 		default:
 			here = append(here, p.Name)
 		}
@@ -560,6 +631,8 @@ func (a *apt) automatic(ctx context.Context, want []servercare.Package) []string
 	}
 	return append(names, strings.Fields(text)...)
 }
+
+func (a *apt) Counted() (fetched, setUp *regexp.Regexp) { return aptFetched, aptSetUp }
 
 func (a *apt) Tidy() {
 	for _, file := range a.fetched {
@@ -614,13 +687,14 @@ func (a *apt) installed(ctx context.Context) (map[string]installedPackage, error
 
 // kept are packages that stay although apt sees no use for them: the databases,
 // what they run on, the ways into this server, and the programs that an update of
-// Redgres calls.
+// Redgres calls. The packages of the extensions that the console offers stay as
+// well: a database can use one (ADR-028).
 var kept = regexp.MustCompile(`^(?:postgresql.*|pgbouncer.*|libpq5|redis.*|valkey.*|docker.*|containerd.*|moby-.*|runc|cloudflared|certbot|python3-certbot.*|python3-acme|openssh-.*|ssh|ssh-.*|sudo|ufw|curl|ca-certificates|ssl-cert|python3|python3-minimal|tar|util-linux|unattended-upgrades|needrestart)$`)
 
 func (a *apt) keeps(name string, installed map[string]installedPackage) bool {
 	base, _, _ := strings.Cut(name, ":")
 	kernel := a.sys.Kernel()
-	return kept.MatchString(base) || installed[name].needed || kernel == "" || strings.Contains(base, kernel)
+	return kept.MatchString(base) || pgextensions.Package(hostsystem.Debian, base) || installed[name].needed || kernel == "" || strings.Contains(base, kernel)
 }
 
 func (a *apt) Unused(ctx context.Context) ([]unused, error) {
@@ -797,6 +871,16 @@ func (a *apt) simulate(ctx context.Context, args ...string) (string, error) {
 
 // ask runs a program that only answers. What it says is shown when it fails.
 func (a *apt) ask(ctx context.Context, program string, args ...string) (string, error) {
+	text, err := a.hear(ctx, program, args...)
+	if err != nil {
+		_, _ = a.out.Write(append([]byte(text), '\n'))
+		return "", err
+	}
+	return text, nil
+}
+
+// hear is ask for a program whose words also count when it fails. It shows nothing.
+func (a *apt) hear(ctx context.Context, program string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, questionTime)
 	defer cancel()
 	text := &said{}
@@ -805,8 +889,7 @@ func (a *apt) ask(ctx context.Context, program string, args ...string) (string, 
 		err = errors.New("said too much")
 	}
 	if err != nil {
-		_, _ = a.out.Write(append(text.Bytes(), '\n'))
-		return "", whyApt(fmt.Errorf("%s: %w", program, err), text.String())
+		return text.String(), whyApt(fmt.Errorf("%s: %w", program, err), text.String())
 	}
 	return text.String(), nil
 }

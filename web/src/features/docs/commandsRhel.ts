@@ -10,6 +10,16 @@ export const firewallLog: ServerCommand = {
   note: "Stays on after a restart. From then on the log Firewall has lines.",
 };
 
+/** AlmaLinux 9 has this package source turned off, and PostGIS needs one library from it. Ubuntu and Debian have no such source. */
+export const extensionSource: ServerCommand = {
+  id: "extension-crb",
+  group: "postgres",
+  title: "Turn on the package source CRB",
+  text: "dnf install dnf-plugins-core\ndnf config-manager --set-enabled crb",
+  effect: "changes",
+  note: "For AlmaLinux 9. AlmaLinux 10 has it turned on already. The first line installs the program of the second if it is missing, and asks first. The source stays on from then on, and the updates look into it too.",
+};
+
 /** What is typed on AlmaLinux in place of the command with the same id. */
 export const rhelCommands: Readonly<Record<string, Partial<Pick<ServerCommand, "title" | "text" | "note" | "effect">>>> = {
   "services-list": {

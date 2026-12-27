@@ -4,14 +4,16 @@
 #   refresh                              fetch the lists
 #   updates  SERVICE=PATTERN...          what they offer
 #   resolve  NAME=VERSION...             what an installation of these does in all
+#   offer    NAME...                     the same for the newest versions of new packages
 #   download NAME=VERSION...
 #   install  NAME=VERSION... -- NAME=FROM=TO...   the second list is all that may happen
 #   count    NAME=VERSION...             how many are installed
 #   unused   KERNEL PATTERN              what nothing needs; the pattern names what stays
 #   remove   KERNEL PATTERN NAME=VERSION...
 #
-# Exit codes: 75 another program works with packages, 69 no server answers, 65 something
-# else would happen than was agreed, 28 the disk is full, 1 everything else.
+# Exit codes: 75 another program works with packages, 69 no server answers, 66 the lists
+# do not have what offer was asked for, 65 something else would happen than was agreed,
+# 28 the disk is full, 1 everything else.
 import fcntl
 import functools
 import json
@@ -29,7 +31,7 @@ import hawkey
 import libdnf.transaction
 import rpm
 
-BUSY, OFFLINE, CHANGED, FULL = 75, 69, 65, 28
+BUSY, OFFLINE, MISSING, CHANGED, FULL = 75, 69, 66, 65, 28
 
 
 class Stop(Exception):
@@ -37,6 +39,10 @@ class Stop(Exception):
 
 
 class Changed(Exception):
+    pass
+
+
+class Missing(Exception):
     pass
 
 
@@ -265,6 +271,25 @@ def want(base, wanted):
     return plan(base)
 
 
+def offer(base, *names):
+    """What installing these packages would do, each in the newest version that the lists
+    have. Nothing else is asked of dnf: what is here stays as it is when that can be."""
+    offered = base.sack.query().available()
+    base.reset(goal=True)
+    for name in names:
+        there = find(base, offered, name)
+        if not there:
+            raise Missing("%s is not offered" % name)
+        target = dnf.selector.Selector(base.sack)
+        target.set(pkg=[p for p in there if p.evr == there[-1].evr])
+        base.goal.install(select=target, optional=False)
+    try:
+        base.resolve()
+        return plan(base)
+    except (Stop, dnf.exceptions.DepsolveError) as e:
+        raise Missing(e)
+
+
 def inside(p):
     """What the downloaded file itself says it is."""
     h = p._header
@@ -423,6 +448,9 @@ def main(verb, *args):
     except Changed as e:
         print(e)
         sys.exit(CHANGED)
+    except Missing as e:
+        print(e)
+        sys.exit(MISSING)
     except (Stop, OSError, dnf.exceptions.Error) as e:
         full(e)
         print(e)

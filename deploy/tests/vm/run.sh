@@ -175,9 +175,12 @@ rehearse() {
   step 'the URL of its Redis user' ./vm/console.py redis present || true
   other_computers || true
   step 'terminal' ./vm/console.py terminal || true
+  step 'extensions of PostgreSQL' ./vm/console.py extensions || true
+  step 'the data after PostgreSQL restarted for one' ./vm/console.py data || true
   step 'backup' ./vm/console.py backup || true
   step 'restore a database and Redis' ./vm/console.py restores || true
   step 'the data after the restores' ./vm/console.py data || true
+  step 'restore the database with extensions' ./vm/console.py extended restore || true
   step 'backups on chosen days' ./vm/console.py schedule || true
   step 'logs' ./vm/console.py logs || true
   step 'memory' ./vm/console.py memory || true
@@ -189,6 +192,7 @@ rehearse() {
   step 'rollback' ./vm/inside.sh rollback "${versions[0]}" || true
   step 'after the rollback' ./vm/inside.sh host || true
   step 'the data after the rollback' ./vm/console.py data || true
+  step 'the extensions after update and rollback' ./vm/console.py extended || true
   step 'SELinux after update and rollback' ./vm/inside.sh selinux || true
   step 'one more backup' ./vm/console.py backup || true
   step 'its file' ./vm/console.py download /root/vm/everything.age || true
@@ -196,6 +200,9 @@ rehearse() {
   step 'a new server from that file' ./vm/inside.sh move "${versions[1]}" /root/vm/everything.age || true
   step 'what the new server promises' ./vm/inside.sh host || true
   step 'the data of the old server' ./vm/console.py data || true
+  step 'the packages of its extensions, from the page' ./vm/console.py packages || true
+  step 'the database that waited for them' ./vm/inside.sh later maps || true
+  step 'the extensions on the new server' ./vm/console.py extended || true
   step 'its Redis user' ./vm/console.py redis present || true
   step 'the first backup of the new server' ./vm/console.py backup || true
   step 'SELinux on the new server' ./vm/inside.sh selinux || true

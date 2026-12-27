@@ -1179,6 +1179,28 @@ func TestLiveRestoreRefusesAndSurvivesTheUnusual(t *testing.T) {
 		wantRun(t, h.do(restoreOf(with, "shop", backupwork.Back)), backupwork.FailedExtension)
 		h.sql("postgres", `ALTER DATABASE shop_elsewhere RENAME TO shop`)
 	})
+	t.Run("an extension that the console offers", func(t *testing.T) {
+		// bloom needs the superuser as pageinspect does, and it is on the list of the console
+		// (ADR-028). So the job makes it, also when the database has it no more or is gone.
+		h.sql("shop", `CREATE EXTENSION bloom SCHEMA public; CREATE INDEX t_bloom ON public.t USING bloom (i)`)
+		with := h.backup(true)
+		h.sql("shop", `DROP EXTENSION bloom CASCADE`)
+		made := `SELECT pg_get_userbyid(e.extowner), n.nspname, (SELECT count(*) FROM pg_indexes WHERE indexname = 't_bloom')
+			FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace WHERE e.extname = 'bloom'`
+		run := h.do(restoreOf(with, "shop", backupwork.Beside))
+		wantRun(t, run, "")
+		if got := h.sql(run.Name, made); got != "postgres|public|1" {
+			t.Errorf("beside the present one, bloom and its index are %q", got)
+		}
+		k := h.kept()
+		wantRun(t, h.do(request(backupwork.Forget, func(r *backupwork.Request) { r.Kept = k[len(k)-1].ID })), "")
+		h.sql("postgres", `ALTER DATABASE shop RENAME TO shop_elsewhere`)
+		wantRun(t, h.do(restoreOf(with, "shop", backupwork.Back)), "")
+		if got := h.sql("shop", made); got != "postgres|public|1" {
+			t.Errorf("in the one that came back, bloom and its index are %q", got)
+		}
+		h.sql("postgres", `DROP DATABASE shop WITH (FORCE); ALTER DATABASE shop_elsewhere RENAME TO shop`)
+	})
 	t.Run("an extension that has rows in a dump", func(t *testing.T) {
 		h.extensions()
 		h.sql("shop", `CREATE EXTENSION geo; CREATE EXTENSION topo; GRANT INSERT ON spatial_ref_sys TO shop_reporting`)

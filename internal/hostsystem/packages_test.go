@@ -44,6 +44,32 @@ func TestThePackageOfAnExtension(t *testing.T) {
 	}
 }
 
+func TestPackagesByTheirNamesAreOneCommand(t *testing.T) {
+	for _, tc := range []struct {
+		family Family
+		names  []string
+		want   string
+	}{
+		{Debian, []string{"postgresql-19-pgvector"}, "apt-get install postgresql-19-pgvector"},
+		{Debian, []string{"postgresql-18-postgis-3", "postgresql-18-postgis-3-scripts"}, "apt-get install postgresql-18-postgis-3 postgresql-18-postgis-3-scripts"},
+		{RHEL, []string{"postgis37_19"}, "dnf install postgis37_19"},
+		{RHEL, []string{"h3-pg_17"}, "dnf install h3-pg_17"},
+		{Debian, nil, ""},
+		{RHEL, []string{}, ""},
+		// One name that is none takes the whole command away.
+		{Debian, []string{"postgresql-18-pgvector", ""}, ""},
+		{Debian, []string{"postgresql-18-pgvector", "-y"}, ""},
+		{RHEL, []string{"pgvector_18; reboot"}, ""},
+		{RHEL, []string{"pgvector_18", "a b"}, ""},
+		{Debian, []string{"Postgresql-18-pgvector"}, ""},
+		{Debian, []string{"../../etc/passwd"}, ""},
+	} {
+		if got := tc.family.InstallPackages(tc.names...); got != tc.want {
+			t.Errorf("%s installs %q with %q, not with %q", tc.family, tc.names, got, tc.want)
+		}
+	}
+}
+
 func TestAForeignNameIsNoPackage(t *testing.T) {
 	for _, extension := range []string{"", "-y", "a b", "../../etc/passwd", "a;reboot", "Post", "*"} {
 		for _, family := range []Family{Debian, RHEL} {

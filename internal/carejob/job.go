@@ -1,6 +1,7 @@
-// Package carejob is the root side of looking after this server (ADR-020). It
-// reads which of six actions the console asks for, checks the request again, does
-// that action and writes what it found and what it did.
+// Package carejob is the root side of looking after this server (ADR-020) and of
+// the extensions of PostgreSQL (ADR-028). It reads which of its fixed actions the
+// console asks for, checks the request again, does that action and writes what it
+// found and what it did.
 package carejob
 
 import (
@@ -43,6 +44,7 @@ type Job struct {
 	log        *slog.Logger
 	packages   packages // nil on a system whose package manager the job does not know
 	redisImage RedisImage
+	pg         postgresHost // nil where the job cannot reach PostgreSQL: anywhere but on Linux
 
 	release string // the version of Redgres that this job came with
 	boot    Boot
@@ -50,6 +52,7 @@ type Job struct {
 	out     *output
 	run     servercare.Run // the action under way; without a number while the job looks by itself
 	before  string         // the step to go back to after StepWaiting
+	counted progress       // how far the installation of an extension is
 
 	poll     time.Duration
 	comeBack time.Duration // how long a service may need to answer again
@@ -62,12 +65,17 @@ func New(sys System, redis RedisImage, log *slog.Logger) *Job {
 	j := &Job{sys: sys, redisImage: redis, log: log, out: &output{}, poll: time.Second, goDown: 5 * time.Minute, pause: time.Minute, patience: 30 * time.Minute}
 	// PostgreSQL that was not shut down cleanly reads its log first.
 	j.comeBack = 2 * time.Minute
+	j.pg, _ = sys.(postgresHost)
+	j.counted.every = countEvery
+	j.counted.write = func(run servercare.Run) error { return j.write(servercare.RunFile, run) }
+	// What a package manager says is counted before the output hides or shortens it.
+	said := io.MultiWriter(&j.counted, j.out)
 	// By the system and not by the program: there is an apt for AlmaLinux too.
 	switch rhel := sys.Family() == hostsystem.RHEL; {
 	case rhel && sys.Exists(dnfProgram) && sys.Exists(dnfPython):
-		j.packages = &dnf{sys: sys, out: j.out, step: j.step, patience: 5 * time.Minute, poll: 2 * time.Second}
+		j.packages = &dnf{sys: sys, out: said, step: j.step, patience: 5 * time.Minute, poll: 2 * time.Second}
 	case !rhel && sys.Exists(aptGet):
-		j.packages = &apt{sys: sys, out: j.out, step: j.step, patience: 5 * time.Minute, poll: 2 * time.Second}
+		j.packages = &apt{sys: sys, out: said, step: j.step, patience: 5 * time.Minute, poll: 2 * time.Second}
 	}
 	return j
 }
@@ -368,6 +376,8 @@ func (j *Job) do(ctx context.Context, boot Boot) (err error) {
 		return j.reboot(ctx, boot)
 	case servercare.Upgrade:
 		return j.upgrade(ctx, boot)
+	case servercare.ExtensionInstall, servercare.ExtensionOn, servercare.ExtensionOff, servercare.ExtensionLoad:
+		return j.extension(ctx, boot)
 	}
 	return fail(servercare.FailedInvalid, servercare.ErrInvalid)
 }
@@ -429,7 +439,19 @@ func (j *Job) step(step string) {
 	}
 }
 
-func (j *Job) publish() error { return j.write(servercare.RunFile, j.run) }
+// publish writes the record of the run where the console reads it. The count of an
+// installation writes the same file from another goroutine, so both do it behind
+// its lock, and it gets the record as it is now.
+func (j *Job) publish() error {
+	p := &j.counted
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.line != nil {
+		j.run.Done = p.base + p.count
+	}
+	p.run, p.last = j.run, time.Now()
+	return j.write(servercare.RunFile, j.run)
+}
 
 func (j *Job) write(path string, value any) error {
 	body, err := json.Marshal(value)

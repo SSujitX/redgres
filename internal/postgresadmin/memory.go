@@ -1,7 +1,9 @@
 package postgresadmin
 
 import (
+	"cmp"
 	"context"
+	"slices"
 
 	"github.com/SSujitX/redgres/internal/secrets"
 )
@@ -134,6 +136,14 @@ type MemoryCatalog struct {
 	SkippedTransferOwners         []string
 	SystemIdentifierValue         string
 	SystemIdentifierErr           error
+	// Offered is the version of every extension whose files are on the server.
+	Offered    map[string]string
+	OfferedErr error
+	// ExtensionsOn are the extensions of each database, and ExtensionsSlow the
+	// databases that do not answer for as long as anybody waits.
+	ExtensionsOn      map[string][]string
+	ExtensionsSlow    []string
+	ExtensionsInCalls []string
 }
 
 func (m *MemoryCatalog) Ping(context.Context) error {
@@ -178,6 +188,31 @@ func (m *MemoryCatalog) Projects(context.Context) ([]CatalogRow, int, error) {
 		return nil, 0, m.Err
 	}
 	return m.Rows, m.VersionNum, nil
+}
+
+func (m *MemoryCatalog) OfferedExtensions(_ context.Context, names []string) (map[string]string, error) {
+	if err := cmp.Or(m.OfferedErr, m.Err); err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for _, name := range names {
+		if version, ok := m.Offered[name]; ok {
+			out[name] = version
+		}
+	}
+	return out, nil
+}
+
+func (m *MemoryCatalog) ExtensionsIn(ctx context.Context, database string) ([]string, error) {
+	m.ExtensionsInCalls = append(m.ExtensionsInCalls, database)
+	if slices.Contains(m.ExtensionsSlow, database) {
+		<-ctx.Done()
+		return nil, ErrUnavailable
+	}
+	if m.Err != nil {
+		return nil, m.Err
+	}
+	return slices.Clone(m.ExtensionsOn[database]), nil
 }
 
 func (m *MemoryCatalog) Lookup(_ context.Context, name string) (CatalogRow, error) {

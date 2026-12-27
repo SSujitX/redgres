@@ -1,5 +1,5 @@
 import type { ServerSystem } from "../../serverSystem";
-import { firewallLog, rhelCommands } from "./commandsRhel";
+import { extensionSource, firewallLog, rhelCommands } from "./commandsRhel";
 
 /**
  * Every server command of the documentation, as data. The articles, the page "All commands" and
@@ -435,6 +435,48 @@ const debianCommands: readonly ServerCommand[] = [
     text: "runuser -u postgres -- psql",
     effect: "changes",
     note: "Opens the PostgreSQL command line with every right. What you type there takes effect at once. \\q leaves it.",
+  },
+  {
+    id: "postgres-preloaded",
+    group: "postgres",
+    title: "Which libraries did PostgreSQL load when it started?",
+    text: `${psql} -c "SHOW shared_preload_libraries" -c "SELECT sourcefile, sourceline, setting FROM pg_file_settings WHERE name = 'shared_preload_libraries' ORDER BY seqno"`,
+    note: "The first answer is what runs now. The second names every line of the settings files that sets it for the next start, and the last one counts. The file postgresql.auto.conf holds what ALTER SYSTEM set.",
+  },
+  {
+    id: "postgres-preload-remove",
+    group: "postgres",
+    title: "Let PostgreSQL start again without the libraries Redgres added",
+    text: "rm /etc/postgresql/*/main/conf.d/redgres-preload.conf",
+    effect: "changes",
+    note: "Deletes the file in which the page Extensions names them. It counts from the next restart of PostgreSQL on. Turn pg_stat_statements off in every database first.",
+  },
+  {
+    id: "extension-by-hand",
+    group: "postgres",
+    title: "Turn an extension on by hand in one database",
+    text: `${psql} -v name=NAME DATABASE <<<'SET search_path = public; CREATE EXTENSION :"name"'`,
+    effect: "changes",
+    note: "NAME is the extension as SQL calls it, such as postgis, and DATABASE the database. Its package has to be installed first. PostgreSQL runs the script of the extension with every right and looks for functions in the schema public while it does, so do this only where you trust every function in that schema. The extension then belongs to the administrator of PostgreSQL.",
+  },
+  {
+    id: "extension-uses",
+    group: "postgres",
+    title: "List what uses an extension in one database",
+    text: `${psql} -v name=NAME DATABASE <<'SQL'
+WITH RECURSIVE part AS (
+  SELECT 'pg_extension'::regclass::oid AS classid, oid AS objid FROM pg_extension WHERE extname = :'name'
+  UNION
+  SELECT d.classid, d.objid FROM pg_depend d JOIN part p ON d.refclassid = p.classid AND d.refobjid = p.objid
+  WHERE d.deptype IN ('e', 'i', 'a', 'x')
+)
+SELECT DISTINCT pg_describe_object(d.classid, d.objid, d.objsubid) AS uses_it,
+  pg_describe_object(d.refclassid, d.refobjid, d.refobjsubid) AS needs
+FROM pg_depend d JOIN part p ON d.refclassid = p.classid AND d.refobjid = p.objid
+WHERE d.deptype = 'n' AND NOT EXISTS (SELECT FROM part own WHERE own.classid = d.classid AND own.objid = d.objid)
+ORDER BY 1, 2
+SQL`,
+    note: "Only reads. NAME is the extension as SQL calls it, such as vector, and DATABASE the database. Each line is something that keeps the extension from being turned off; a view stands there as its rule. “(0 rows)” means that nothing uses it.",
   },
 
   /* --------------------------------------------------------- PgBouncer */
@@ -1674,7 +1716,7 @@ SQL`,
 
 const commands: Record<ServerSystem, readonly ServerCommand[]> = {
   debian: debianCommands,
-  rhel: [...debianCommands.map((command) => ({ ...command, ...rhelCommands[command.id] })), firewallLog],
+  rhel: [...debianCommands.map((command) => ({ ...command, ...rhelCommands[command.id] })), firewallLog, extensionSource],
 };
 
 export function commandsFor(system: ServerSystem): readonly ServerCommand[] {

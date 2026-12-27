@@ -29,6 +29,10 @@ type details struct {
 	Boot    string                     `json:"boot"`
 	Updates string                     `json:"updates"`
 	Clean   map[servercare.Part]string `json:"clean"`
+	// Extensions has, for every extension that can be installed, the number of the
+	// list of packages that the owner sees (ADR-028). It is no part of Plan: an update
+	// and the installation of an extension do not stand in each other's way.
+	Extensions map[string]string `json:"extensions,omitempty"`
 }
 
 // leftovers is what a clean-up would remove.
@@ -112,6 +116,7 @@ func (j *Job) see(ctx context.Context, boot Boot, old servercare.State, refresh 
 		state.Clean = append(state.Clean, entry)
 		d.Clean[part] = digest(what)
 	}
+	state.PostgresMajor, state.Extensions, state.Preload, d.Extensions = j.extensions(ctx)
 	state.RebootNeeded, state.RebootFor = j.rebootNeeded(ctx)
 	state.Services = j.services(ctx)
 	state.RestartNeeded = j.outdated(ctx, state.Services)
@@ -220,6 +225,7 @@ func filled(s servercare.State) servercare.State {
 	s.RebootFor = append([]string{}, s.RebootFor...)
 	s.RestartNeeded = append([]servercare.Service{}, s.RestartNeeded...)
 	s.Services = append([]servercare.Service{}, s.Services...)
+	s.Extensions = append([]servercare.Extension{}, s.Extensions...)
 	if s.Clean == nil {
 		for _, part := range servercare.Parts {
 			entry, _ := leftovers{cache: -1}.describe(part)

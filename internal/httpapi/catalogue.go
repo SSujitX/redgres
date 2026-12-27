@@ -183,6 +183,8 @@ func (s *Server) endpoints() []endpoint {
 			summary: "Open databases, missing passwords and current connections", answer: answers[postgresSecurityBody]()},
 		{method: "GET", path: "/api/v1/postgres/access", handler: s.handlePostgresAccess, keys: true, tool: "redgres_postgres_access", effect: effectRead, capabilities: []string{"postgres.read"},
 			summary: "Whether other computers may connect to PostgreSQL, and which", detail: "Only the owner can change it, in the console under Settings.", answer: answers[postgresAccessBody]()},
+		{method: "GET", path: "/api/v1/postgres/extensions", handler: s.handlePostgresExtensions, keys: true, tool: "redgres_postgres_extensions", effect: effectRead, capabilities: []string{"postgres.read"}, stored: true, isUse: notLive,
+			summary: "The extensions that PostgreSQL can get here, and the project databases each is on in", detail: "extensions is a fixed list. installed says that the files of an extension are on this server, and version which version PostgreSQL would turn on. package is what an installation would bring, as the last look at the server found it (looked_at); why says what is in its way: sources means that the package sources of this server do not offer it, update that it needs a newer PostgreSQL first. preload names the library that PostgreSQL has to load at its start before the extension works, and loaded says whether it did. databases has every project database: known is false when it could not be asked, and others are extensions that somebody added there by hand. postgres is false when PostgreSQL did not answer; then nobody knows where an extension is on. available is false where the console cannot change anything, and reason says why. Only the owner can install an extension, turn it on or turn it off, in the console under PostgreSQL.", answer: answers[postgresExtensionsBody]()},
 
 		{method: "GET", path: "/api/v1/redis/status", handler: s.handleRedisStatus, keys: true, tool: "redgres_redis_status", effect: effectRead, capabilities: []string{"redis.read"},
 			summary: "Version, memory and number of keys of Redis", answer: answers[redisStatusBody]()},
@@ -297,6 +299,10 @@ func (s *Server) endpoints() []endpoint {
 		{servercare.Restart, effectChange, "Restart one service"},
 		{servercare.Reboot, effectChange, "Restart the server"},
 		{servercare.Upgrade, effectChange, "Install the newest release of Redgres"},
+		{servercare.ExtensionInstall, effectChange, "Install an extension of PostgreSQL"},
+		{servercare.ExtensionOn, effectChange, "Turn an extension of PostgreSQL on in a project database"},
+		{servercare.ExtensionOff, effectDestroy, "Turn an extension of PostgreSQL off in a project database"},
+		{servercare.ExtensionLoad, effectChange, "Let PostgreSQL load an extension at its start, and restart PostgreSQL"},
 	} {
 		list = append(list, endpoint{method: "POST", path: "/api/v1/server/care/" + string(care.action), handler: s.handleServerCareAction(care.action), summary: care.summary,
 			console: consoleCare, effect: care.effect, capabilities: []string{"platform.settings"}})

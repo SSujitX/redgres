@@ -811,3 +811,220 @@
     border-left: 0;
   }
 }
+
+/* ------------------------------------------------------------ Extensions */
+
+.ext-lead {
+  margin-bottom: var(--space-7);
+}
+
+/* One extension. Its button has a column of its own, as wide as the longest of them, so that the words keep their
+   place and their lines when it comes. */
+.ext-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(10.5rem, auto);
+  align-items: center;
+  column-gap: var(--space-5);
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+
+.ext-row:last-child {
+  border-bottom: 1px solid var(--line);
+}
+
+.ext-row > h3 {
+  grid-area: 1 / 1;
+}
+
+.ext-row > .ext-act {
+  grid-area: 1 / 2 / span 3;
+  justify-self: end;
+  min-width: 7.5rem;
+}
+
+/* The name in SQL, where people call it something else. */
+.ext-sql {
+  margin-left: 4px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.ext-for {
+  grid-area: 2 / 1;
+  max-width: 76ch;
+  margin-top: 2px;
+  color: var(--ink-soft);
+}
+
+.ext-state {
+  grid-area: 3 / 1;
+  max-width: 76ch;
+  min-height: 1lh;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+/* As high as the line of words that takes its place. */
+.ext-state > .loading-line {
+  display: inline-block;
+  width: min(60%, 232px);
+  vertical-align: middle;
+}
+
+.ext-state.care-needed {
+  color: var(--warning);
+}
+
+/* On is told in words, and in the weight of them. */
+.ext-on {
+  color: var(--ink);
+  font-weight: 550;
+}
+
+.ext-off {
+  color: var(--muted);
+}
+
+.ext-act[aria-expanded] > .ui-icon {
+  margin-right: -4px;
+  color: var(--muted);
+  transition: transform var(--motion-base) var(--ease-out);
+}
+
+.ext-act[aria-expanded="true"] > .ui-icon {
+  transform: rotate(180deg);
+}
+
+/* The project databases of one extension, below its row and a step further in. */
+:is(.ext-databases, .ext-none) {
+  grid-area: 4 / 1 / auto / -1;
+  margin: var(--space-3) 0 0 var(--space-5);
+}
+
+.ext-databases {
+  padding: 0;
+  list-style: none;
+}
+
+.ext-databases > li {
+  display: grid;
+  /* How it stands begins on one line in every row, near the name it belongs to. */
+  grid-template-columns: minmax(0, 18rem) minmax(0, 1fr) minmax(5.75rem, auto);
+  align-items: center;
+  gap: 0 var(--space-4);
+  min-height: calc(var(--control) + 13px);
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
+
+.ext-databases > li > span:not(.identifier) {
+  font-size: var(--text-sm);
+}
+
+.ext-databases > .ext-cut {
+  display: block;
+  min-height: 0;
+  padding: 10px 0 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.ext-none {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-5);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--line);
+  color: var(--ink-soft);
+}
+
+/* What somebody added by hand: words only, because nothing can be done with it here. */
+.ext-others > p {
+  max-width: 76ch;
+  margin-top: var(--space-2);
+  color: var(--ink-soft);
+}
+
+/* The extensions of the open database, in the part that is closed at first. */
+.db-extensions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-5);
+}
+
+/* The way to the page follows the words it belongs to. A problem has the line to itself. */
+.db-extensions > p {
+  min-width: 0;
+}
+
+.db-extensions > .load-problem {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.db-extensions > p > .loading-line {
+  display: inline-block;
+  width: min(60%, 232px);
+  vertical-align: middle;
+}
+
+@media (max-width: 767px) {
+  /* The button stands beside the name, and the words below them have the whole width. */
+  .ext-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: minmax(var(--control), auto);
+    column-gap: var(--space-3);
+    padding: 6px 0 14px;
+  }
+
+  .ext-row > .ext-act {
+    grid-area: 1 / 2;
+  }
+
+  :is(.ext-for, .ext-state) {
+    grid-column: 1 / -1;
+  }
+
+  .ext-for {
+    margin-top: 0;
+  }
+
+  :is(.ext-databases, .ext-none) {
+    margin-left: var(--space-4);
+  }
+}
+
+@media (max-width: 599px) {
+  /* Room for the two lines that the longer of these sentences take here, so that none moves what is below. */
+  .ext-state {
+    min-height: 2lh;
+  }
+
+  .ext-row {
+    padding: var(--space-2) 0 10px;
+  }
+
+  /* The name above how it stands, the button beside both. */
+  .ext-databases > li {
+    grid-template-columns: minmax(0, 1fr) minmax(5.75rem, auto);
+  }
+
+  .ext-databases > li > .identifier {
+    grid-area: 1 / 1;
+  }
+
+  .ext-databases > li > span:not(.identifier) {
+    grid-area: 2 / 1;
+  }
+
+  .ext-databases > li > button {
+    grid-area: 1 / 2 / span 2;
+  }
+}

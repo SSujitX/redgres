@@ -216,9 +216,9 @@
   }
 }
 
-/* All 21 rows stay in view as long as they can: in the sidebar down to a window of 640px, which is a small laptop.
+/* All 22 rows stay in view as long as they can: in the sidebar down to a window of 640px, which is a small laptop.
    Even numbers, so that the icons stand on whole pixels. What does not fit then fades out at the lower edge. */
-@media (min-width: 1024px) and (max-height: 881px) and (pointer: fine),
+@media (min-width: 1024px) and (max-height: 917px) and (pointer: fine),
   (max-width: 1023px) and (max-height: 918px) and (pointer: fine) {
   .app-sidebar .app-nav {
     --nav-row: 30px;
@@ -226,7 +226,7 @@
   }
 }
 
-@media (min-width: 1024px) and (max-height: 797px) and (pointer: fine),
+@media (min-width: 1024px) and (max-height: 829px) and (pointer: fine),
   (max-width: 1023px) and (max-height: 834px) and (pointer: fine) {
   .app-sidebar .app-nav {
     --nav-gap: 10px;
@@ -235,23 +235,31 @@
   }
 }
 
-@media (min-width: 1024px) and (max-height: 747px) and (pointer: fine),
+@media (min-width: 1024px) and (max-height: 777px) and (pointer: fine),
   (max-width: 1023px) and (max-height: 784px) and (pointer: fine) {
   .app-sidebar .app-nav {
     --nav-gap: 6px;
   }
 }
 
-@media (min-width: 1024px) and (max-height: 731px) and (pointer: fine) {
+@media (min-width: 1024px) and (max-height: 761px) and (pointer: fine) {
   .app-sidebar .app-nav {
     --nav-row: 26px;
   }
 }
 
-@media (min-width: 1024px) and (max-height: 689px) and (pointer: fine) {
+@media (min-width: 1024px) and (max-height: 717px) and (pointer: fine) {
   .app-sidebar .app-nav {
     --nav-gap: 4px;
     --nav-row: 24px;
+  }
+}
+
+/* The lowest a mouse still hits with ease. The plus on the Databases row is as high as its row then. */
+@media (min-width: 1024px) and (max-height: 665px) and (pointer: fine) {
+  .app-sidebar .app-nav {
+    --nav-row: 22px;
+    --nav-action: 22px;
   }
 }
 
@@ -972,15 +980,22 @@
 }
 
 /* The icons are squares where the window is high enough for that, and as low as the rows of the sidebar elsewhere. */
-@media (min-width: 768px) and (max-width: 1023px) and (min-height: 1008px) {
+@media (min-width: 768px) and (max-width: 1023px) and (min-height: 1022px) {
   .app-sidebar .app-nav {
     --nav-row: 44px;
   }
 }
 
+/* A tablet of 768x1024 has its squares only with the groups closer together. */
+@media (min-width: 768px) and (max-width: 1023px) and (min-height: 1022px) and (max-height: 1053px) {
+  .app-sidebar .app-nav {
+    --nav-gap: 4px;
+  }
+}
+
 /* Too low for the whole rail: it scrolls. The names beside the icons are given up for that, the pages are not. */
-@media (min-width: 768px) and (max-width: 1023px) and (max-height: 695px),
-  (min-width: 768px) and (max-width: 1023px) and (max-height: 1007px) and (pointer: coarse) {
+@media (min-width: 768px) and (max-width: 1023px) and (max-height: 725px),
+  (min-width: 768px) and (max-width: 1023px) and (max-height: 1021px) and (pointer: coarse) {
   .app-sidebar .app-nav {
     overflow: hidden auto;
     scrollbar-width: none;

@@ -219,7 +219,7 @@ export function backupStep(run: BackupRun): string {
 }
 
 /** Where to go for a problem. */
-export type Way = "room" | "updates" | "logs" | "memory" | "move" | "strings" | "by-hand" | "hypertables";
+export type Way = "room" | "updates" | "logs" | "memory" | "move" | "strings" | "by-hand" | "hypertables" | "extensions";
 export type Reason = { text: string; way?: Way };
 
 function backupReason({ failed, need_bytes, free_bytes }: BackupRun): Reason {
@@ -455,8 +455,8 @@ export function restoreReason(code: string, { detail = "", need_bytes = 0, free_
     case "too_many_kept":
       return { text: "Three earlier states are still kept. Delete one of them first." };
     case "extension_missing":
-      // The job does not say which of both it is.
-      return { text: `It needs the extension${detail ? ` ${displayText(detail)}` : ""}. Install it on this server and restore again. If it is installed already, only an administrator can add it, and the database comes back only by hand.`, way: "by-hand" };
+      // A restore makes what the page Extensions offers itself, once it is installed. The job does not say whether this is such a one.
+      return { text: `It needs the extension${detail ? ` ${displayText(detail)}` : ""}. Install it on the page Extensions and restore again. If the page does not list it, only an administrator can add it, and the database comes back only by hand.`, way: "extensions" };
     case "dump_refused":
       return isHypertable(detail)
         ? { text: "It has hypertables of TimescaleDB, which come back only by hand.", way: "hypertables" }
@@ -544,7 +544,8 @@ export function everythingStep(run: Pick<RestoreRun, "step" | "done" | "total">)
 export function whyAway({ failed, detail }: Pick<RestoredDatabase, "failed" | "detail">): Reason {
   switch (failed) {
     case "extension_missing":
-      return { text: detail ? `It needs the extension ${displayText(detail)}.` : "It needs an extension that this server does not have." };
+      // The page Extensions installs it. Then the command or the file adds the database.
+      return { text: detail ? `It needs the extension ${displayText(detail)}.` : "It needs an extension that this server does not have.", way: "extensions" };
     case "not_started":
       return { text: "You left it out." };
     case "not_supported":

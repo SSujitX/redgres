@@ -336,7 +336,7 @@ func TestJobKnowsTheSystem(t *testing.T) {
 }
 
 func TestDnfScriptHasEveryVerb(t *testing.T) {
-	for _, verb := range []string{"refresh", "updates", "resolve", "download", "install", "count", "unused", "remove"} {
+	for _, verb := range []string{"refresh", "updates", "resolve", "offer", "download", "install", "count", "unused", "remove"} {
 		if !regexp.MustCompile(`(?m)^def ` + verb + `\(base`).MatchString(dnfScript) {
 			t.Errorf("dnf.py has no %s", verb)
 		}

@@ -56,8 +56,8 @@ ProtectKernelLogs=true
 #   load modules, profiles and sysctls:      ProtectKernelModules, ProtectKernelTunables
 #   run anything, also what makes its code:  MemoryDenyWriteExecute, SystemCallFilter,
 #                                            SystemCallArchitectures, RestrictNamespaces
-# What keeps this unit safe is that it takes six actions and no command, no package
-# name and no path (ADR-020).
+# What keeps this unit safe is that it takes the fixed actions of ADR-020 and ADR-028,
+# and no command, no package name and no path.
 
 [Install]
 WantedBy=multi-user.target

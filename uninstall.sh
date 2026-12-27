@@ -484,14 +484,17 @@ redgres_uninstall_ask_dnf() {
 }
 
 # AlmaLinux: true when something the owner installed needs the client library that came with
-# PostgreSQL. dnf would remove it too. Debian has that library in a package of its own.
+# PostgreSQL. dnf would remove it too. Debian has that library in a package of its own. An
+# extension that the console installed needs it as well, and is in the record. ARGS: [ROOT]
 redgres_uninstall_libpq_needed() {
-  local needs user ours='postgresql'
+  local needs user asked='' ours='postgresql'
+  ! redgres_uninstall_file_is_root_only "${1:-}/var/lib/redgres-install/brought" ||
+    asked="$(sed -n 's/^asked //p' "${1:-}/var/lib/redgres-install/brought")"
   [[ -z "${UNINSTALL_POSTGRES_MAJOR}" ]] || ours="postgresql${UNINSTALL_POSTGRES_MAJOR}(-|\$)"
   [[ "${UNINSTALL_PURGE_PGBOUNCER}" -eq 0 ]] || ours+='|pgbouncer$'
   needs="$(redgres_uninstall_ask_dnf --installed --recursive --whatrequires "postgresql${UNINSTALL_POSTGRES_MAJOR}*-libs")" || return 0
   user="$(redgres_uninstall_ask_dnf --userinstalled)" || return 0
-  [[ -n "$(grep -Fx -f <(printf '%s\n' "${needs}") <<<"${user}" | grep -Ev "^(${ours}|\$)")" ]]
+  [[ -n "$(grep -Fx -f <(printf '%s\n' "${needs}") <<<"${user}" | grep -Ev "^(${ours}|\$)" | grep -Fxv -f <(printf '%s\n' "${asked}"))" ]]
 }
 
 redgres_uninstall_remove_postgres_leftovers() {
@@ -727,7 +730,7 @@ redgres_uninstall_plan() {
     fi
     redgres_uninstall_pgbouncer_is_ours "${root}" && UNINSTALL_PURGE_PGBOUNCER=1
   fi
-  if [[ "${UNINSTALL_PURGE_POSTGRES}" -eq 1 ]] && redgres_uninstall_is_rhel && redgres_uninstall_libpq_needed; then
+  if [[ "${UNINSTALL_PURGE_POSTGRES}" -eq 1 ]] && redgres_uninstall_is_rhel && redgres_uninstall_libpq_needed "${root}"; then
     UNINSTALL_KEEP_LIBPQ=1
   fi
   # The unit is gone when an earlier run was cut short after it.
@@ -1344,21 +1347,22 @@ redgres_uninstall_recommended_elsewhere() {
 }
 
 # The packages of PostgreSQL that stay for a cluster that stays, as a part of a pattern. Debian
-# deletes every cluster of a version together with its package. ARGS: [ROOT]
+# deletes every cluster of a version together with its package. The extensions of a version stay
+# with it: postgresql-18-pgvector, and on AlmaLinux pgvector_18. ARGS: [ROOT]
 redgres_uninstall_held_postgres() {
   local cluster
   [[ "${UNINSTALL_PURGE_POSTGRES}" -eq 0 ]] || return 0
   if [[ -z "${UNINSTALL_OWNED_CLUSTER}" || "${UNINSTALL_DROP_FAILED:-0}" -ne 0 ]]; then
-    printf '|^postgresql'
+    printf '|^postgresql|_[1-9][0-9](-[a-z]+)?$'
     return 0
   fi
   while IFS= read -r cluster; do
     [[ -n "${cluster}" && " ${UNINSTALL_DROP_CLUSTERS[*]-} " != *" ${cluster} "* ]] || continue
     if [[ ! "${cluster}" =~ ^([0-9]+)/ ]]; then
-      printf '|^postgresql'
+      printf '|^postgresql|_[1-9][0-9](-[a-z]+)?$'
       return 0
     fi
-    printf '|^postgresql(-[a-z-]+)?-?%s([^0-9]|$)' "${BASH_REMATCH[1]}"
+    printf '|^postgresql(-[a-z-]+)?-?%s([^0-9]|$)|_%s(-[a-z]+)?$' "${BASH_REMATCH[1]}" "${BASH_REMATCH[1]}"
   done < <(redgres_uninstall_list_clusters "${1:-}")
 }
 

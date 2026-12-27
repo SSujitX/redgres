@@ -162,7 +162,7 @@ func (f *careFixture) output() (text string, cut bool) {
 
 func (f *careFixture) audited() []string {
 	f.Helper()
-	rows, err := f.srv.db.Query(`SELECT actor || ' ' || action || ' [' || target || '] ' || outcome || ' ' || metadata FROM audit_events WHERE action LIKE 'server.%' ORDER BY id`)
+	rows, err := f.srv.db.Query(`SELECT actor || ' ' || action || ' [' || target || '] ' || outcome || ' ' || metadata FROM audit_events WHERE action LIKE 'server.%' OR action LIKE 'postgres.extension.%' ORDER BY id`)
 	if err != nil {
 		f.Fatal(err)
 	}
@@ -330,6 +330,33 @@ func TestServerCareRefusals(t *testing.T) {
 		{"upgrade", `"version":"latest"`, 400, CodeValidationError, "version"},
 		{"upgrade", `"version":"1.2.0"`, 409, CodeConflict, ""},
 		{"reboot", `"service":"redis"`, 400, CodeValidationError, ""},
+		// The extensions of PostgreSQL: a name of the fixed list, and nothing else about it.
+		{"extension-install", plan, 400, CodeValidationError, "extension"},
+		{"extension-install", `"extension":"vector"`, 400, CodeValidationError, "plan"},
+		{"extension-install", `"extension":"vector","plan":"../x"`, 400, CodeValidationError, "plan"},
+		{"extension-install", `"extension":"pg_cron",` + plan, 400, CodeValidationError, "extension"},
+		{"extension-install", `"extension":"pg_trgm",` + plan, 400, CodeValidationError, "extension"}, // it comes with PostgreSQL
+		{"extension-install", `"extension":"postgresql-19-pgvector",` + plan, 400, CodeValidationError, "extension"},
+		{"extension-install", `"extension":"vector","database":"shop",` + plan, 400, CodeValidationError, "extension"},
+		{"extension-install", `"extension":"vector","package":"curl",` + plan, 400, CodeValidationError, ""},
+		{"extension-install", `"extension":"vector",` + plan, 409, CodeConflict, ""}, // no look found what it would bring
+		{"extension-on", `"database":"shop"`, 400, CodeValidationError, "extension"},
+		{"extension-on", `"extension":"vector"`, 400, CodeValidationError, "database"},
+		{"extension-on", `"extension":"vector","database":"shop; DROP DATABASE shop"`, 400, CodeValidationError, "database"},
+		{"extension-on", `"extension":"dblink","database":"shop"`, 400, CodeValidationError, "extension"},
+		{"extension-on", `"extension":"vector\" CASCADE; --","database":"shop"`, 400, CodeValidationError, "extension"},
+		{"extension-on", `"extension":"vector","database":"shop","sql":"CREATE EXTENSION dblink"`, 400, CodeValidationError, ""},
+		{"extension-on", `"extension":"vector","database":"postgres"`, 403, CodeProtectedResource, ""},
+		{"extension-on", `"extension":"vector","database":"shop"`, 503, CodeDependencyUnavailable, ""}, // this server has no PostgreSQL
+		{"extension-off", `"extension":"vector"`, 400, CodeValidationError, "database"},
+		{"extension-off", `"extension":"plpgsql","database":"shop"`, 400, CodeValidationError, "extension"},
+		{"extension-off", `"extension":"vector","database":"shop",` + plan, 400, CodeValidationError, "extension"},
+		{"extension-off", `"extension":"vector","database":"database_console_vault"`, 403, CodeProtectedResource, ""},
+		{"extension-off", `"extension":"vector","database":"redgres_restore_0a1b2c3d"`, 403, CodeProtectedResource, ""},
+		{"extension-load", ``, 400, CodeValidationError, "extension"},
+		{"extension-load", `"extension":"vector"`, 400, CodeValidationError, "extension"}, // it needs no library at the start
+		{"extension-load", `"extension":"pg_stat_statements","database":"shop"`, 400, CodeValidationError, "extension"},
+		{"extension-load", `"extension":"pg_stat_statements","service":"postgresql"`, 400, CodeValidationError, "extension"},
 	} {
 		rec := f.ask(tc.action, tc.fields)
 		got := errorOf(t, rec)
@@ -337,7 +364,7 @@ func TestServerCareRefusals(t *testing.T) {
 			t.Errorf("%s {%s}: %d %s, want %d %s %s", tc.action, tc.fields, rec.Code, rec.Body, tc.status, tc.code, tc.field)
 		}
 	}
-	for _, action := range []string{"update", "clean", "restart", "reboot", "upgrade"} {
+	for _, action := range []string{"update", "clean", "restart", "reboot", "upgrade", "extension-install", "extension-on", "extension-off", "extension-load"} {
 		if rec := f.call(http.MethodPost, carePath+"/"+action, ""); rec.Code != http.StatusBadRequest {
 			t.Errorf("%s without a body: %d %s", action, rec.Code, rec.Body)
 		}
@@ -362,7 +389,7 @@ func TestServerCareIsForTheOwner(t *testing.T) {
 		f.h.ServeHTTP(rec, authed(method, path, cookie, csrf, `{"service":"redis","owner_password":"`+ownerPassword+`"}`))
 		return rec
 	}
-	for _, path := range []string{"/check", "/update", "/clean", "/restart", "/reboot", "/upgrade"} {
+	for _, path := range []string{"/check", "/update", "/clean", "/restart", "/reboot", "/upgrade", "/extension-install", "/extension-on", "/extension-off", "/extension-load"} {
 		if rec := send(http.MethodPost, carePath+path, "", ""); rec.Code != http.StatusUnauthorized {
 			t.Errorf("%s without a session: %d", path, rec.Code)
 		}
@@ -400,8 +427,9 @@ func TestServerCareShowsWhatTheJobWrote(t *testing.T) {
 	f.write(f.srv.care.state, `{"at":"2026-12-24T10:00:00Z","plan":"`+carePlan+`","clean":[{"part":"images","bytes":7,"count":1}],"release":{"installed":"1.0.0"}}`)
 	f.write(f.srv.care.run, `{"id":"`+carePlan+`","at":"2026-12-24T09:59:00Z","action":"clean","parts":["images"],"started_at":"2026-12-24T09:59:01Z","ended_at":"2026-12-24T09:59:30+00:00","failed":"no_space","boot_id":"`+thisBoot+`","removed":2,"freed":5}`)
 	want := `{"available":true,"state":{"at":"2026-12-24T10:00:00Z","outdated":true,"plan":"` + carePlan + `","packages":[],"package_count":0,"security_count":0,"held_back":[],"automatic":false,"reboot_needed":false,"reboot_for":[],"restart_needed":[],"services":[],` +
-		`"clean":[{"part":"images","bytes":7,"count":1,"items":[]}],"release":{"installed":"1.0.0","newer":false,"notes":[]}},` +
-		`"run":{"id":"` + carePlan + `","action":"clean","running":false,"waiting":false,"step":"","failed":"no_space","started_at":"2026-12-24T09:59:01Z","ended_at":"2026-12-24T09:59:30Z","scope":"","databases":false,"parts":["images"],"service":"","version":"","updated":0,"removed":2,"freed":5,"freed_memory":0,"left_out":null},"request_id":"`
+		`"clean":[{"part":"images","bytes":7,"count":1,"items":[]}],"release":{"installed":"1.0.0","newer":false,"notes":[]},"extensions":[]},` +
+		`"run":{"id":"` + carePlan + `","action":"clean","running":false,"waiting":false,"step":"","failed":"no_space","started_at":"2026-12-24T09:59:01Z","ended_at":"2026-12-24T09:59:30Z","scope":"","databases":false,"parts":["images"],"service":"","version":"","extension":"","database":"",` +
+		`"updated":0,"removed":2,"freed":5,"freed_memory":0,"left_out":null,"done":0,"total":0},"request_id":"`
 	if rec := f.call(http.MethodGet, carePath, ""); rec.Code != http.StatusOK || !strings.HasPrefix(rec.Body.String(), want) {
 		t.Fatalf("%d %s\nwant %s", rec.Code, rec.Body, want)
 	}

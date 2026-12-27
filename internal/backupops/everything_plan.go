@@ -389,6 +389,23 @@ func localeName(name string) string {
 	return language + "." + strings.ReplaceAll(strings.ToLower(set), "-", "")
 }
 
+// approve names the extensions of a database that root has to say yes to: those that only
+// a superuser can make here and that the console does not offer. One that it offers is
+// made without a question (ADR-028, point 13). An extension that is not installed here
+// is refused, whoever would make it.
+func (can abilities) approve(extensions []backupwork.Extension) (approve []string, err error) {
+	for _, x := range extensions {
+		super, there := can.extensions[x.Name]
+		if !there {
+			return nil, noExtension(x.Name, errors.New("it is not installed on this server"))
+		}
+		if super && !offered(x.Name) {
+			approve = append(approve, x.Name)
+		}
+	}
+	return approve, nil
+}
+
 // possible says why a database cannot come back here, as far as that can be seen before
 // it is tried. approve are the extensions that root has to say yes to.
 func (j *restoreJob) possible(ctx context.Context, can abilities, d backupwork.Database) (approve []string, err error) {
@@ -398,14 +415,8 @@ func (j *restoreJob) possible(ctx context.Context, can abilities, d backupwork.D
 	if err := j.mayOwn(ctx, d.Owner); err != nil {
 		return nil, err
 	}
-	for _, x := range d.Extensions {
-		super, there := can.extensions[x.Name]
-		if !there {
-			return nil, noExtension(x.Name, errors.New("it is not installed on this server"))
-		}
-		if super {
-			approve = append(approve, x.Name)
-		}
+	if approve, err = can.approve(d.Extensions); err != nil {
+		return nil, err
 	}
 	for _, name := range []string{d.Collate, d.Ctype} {
 		if can.locales != nil && !can.locales[name] && !can.locales[localeName(name)] {

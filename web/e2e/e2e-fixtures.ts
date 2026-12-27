@@ -6,6 +6,7 @@
  */
 import { test as base, expect, type Locator, type Page, type Route } from "@playwright/test";
 import { noBackups } from "./backups-data";
+import { foreignExtensions } from "./extensions-data";
 import { calmHistory, calmStats, quietState } from "./server-data";
 
 // ---------------------------------------------------------------------------
@@ -279,6 +280,9 @@ async function interceptShellAPIs(page: Page) {
 
   // Access to PostgreSQL from other computers: closed, as on a new install
   await page.route("**/api/v1/postgres/access", (route) => jsonRoute(route, "GET", POSTGRES_ACCESS_BODY));
+
+  // Extensions of PostgreSQL: as on an install of the application alone, where the page only shows
+  await page.route(/\/api\/v1\/postgres\/extensions(\?.*)?$/, (route) => jsonRoute(route, "GET", foreignExtensions));
 
   // Redis users
   await page.route("**/api/v1/redis/users**", (route) =>

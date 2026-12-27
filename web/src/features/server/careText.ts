@@ -1,5 +1,8 @@
-import type { CareAction, CarePackage, CarePart, CareRun, CareService, CareState } from "../../api/server";
+import type { CareAction, CarePackage, CarePart, CareRun, CareService, CareState, ExtensionAction } from "../../api/server";
+import type { ProgressBarProps } from "../../components/ProgressBar";
+import { displayText } from "../../text/displayText";
 import { countOf } from "../../text/formatCount";
+import { extensionName } from "../postgres/extensionText";
 import { listOf, plainSize, serviceName } from "./words";
 
 /** What is away while a service restarts, and for how long roughly. */
@@ -166,7 +169,30 @@ export function takesConsoleAway({ action, service }: CareRun): boolean {
   return action === "reboot" || action === "upgrade" || (action === "restart" && (service === "redgres" || service === "tunnel"));
 }
 
+/** The four that are about an extension of PostgreSQL. */
+export const extensionActions: readonly CareAction[] = ["extension-install", "extension-on", "extension-off", "extension-load"];
+
+export function isExtensionAction(action: CareAction): action is ExtensionAction {
+  return extensionActions.includes(action);
+}
+
+/** The extension of a run by the name people know, and the database as the server wrote it. */
+function about(run: CareRun): { extension: string; database: string } {
+  return { extension: extensionName(run.extension ?? "") || "an extension", database: displayText(run.database ?? "") };
+}
+
+/** The same where a sentence begins with it. */
+function subject(run: CareRun): string {
+  return extensionName(run.extension ?? "") || "The extension";
+}
+
+/** " in shop", or nothing when the run does not name a database. */
+function inDatabase(database: string): string {
+  return database ? ` in ${database}` : "";
+}
+
 export function runTitle(run: CareRun): string {
+  const { extension, database } = about(run);
   const titles: Record<CareAction, string> = {
     check: "Looking for updates",
     update: "Installing updates",
@@ -174,6 +200,10 @@ export function runTitle(run: CareRun): string {
     restart: `Restarting ${serviceName(run.service ?? "")}`,
     reboot: "Restarting the server",
     upgrade: `Upgrading Redgres${run.version ? ` to ${run.version}` : ""}`,
+    "extension-install": `Installing ${extension}`,
+    "extension-on": `Turning on ${extension}${inDatabase(database)}`,
+    "extension-off": `Turning off ${extension}${inDatabase(database)}`,
+    "extension-load": `Restarting PostgreSQL to load ${extension}`,
   };
   return titles[run.action] ?? "Working";
 }
@@ -189,8 +219,58 @@ const steps: Record<string, string> = {
   checking: "Checking that everything answers again.",
 };
 
+/** The same steps mean something else for an extension: nothing there is an update, and PostgreSQL is what restarts. */
+const extensionSteps: Record<ExtensionAction, Record<string, string>> = {
+  "extension-install": {
+    looking: "Asking the package sources what it brings now.",
+    downloading: "Loading the packages.",
+    installing: "The packages are being set up. PostgreSQL keeps running.",
+    checking: "Checking that PostgreSQL offers it now.",
+  },
+  "extension-on": {
+    looking: "Asking PostgreSQL about the database.",
+    database: "Adding its types and functions to the database.",
+    checking: "Checking that it is on.",
+  },
+  "extension-off": {
+    looking: "Asking PostgreSQL about the database.",
+    database: "Taking its types and functions out of the database.",
+    checking: "Checking that it is off.",
+  },
+  "extension-load": {
+    looking: "Checking the setting before anything restarts.",
+    backup: "A backup is running. PostgreSQL restarts when it is done.",
+    restarting: "PostgreSQL restarts. All databases are away for some seconds.",
+    checking: "Asking PostgreSQL whether it has loaded the library.",
+  },
+};
+
 export function runStep(run: CareRun): string {
-  return run.waiting ? "The server begins within some seconds." : (steps[run.step] ?? "The server is at work.");
+  if (run.waiting) {
+    return "The server begins within some seconds.";
+  }
+  const own = isExtensionAction(run.action) ? extensionSteps[run.action][run.step] : undefined;
+  return own ?? steps[run.step] ?? "The server is at work.";
+}
+
+/**
+ * How far an installation is, where the server counts it: every package is one part when it is downloaded and
+ * one more when it is installed. Nothing else that the server does can be counted, and gets no bar.
+ */
+export function runShare(run: CareRun): ProgressBarProps | undefined {
+  const total = run.total ?? 0;
+  if (run.action !== "extension-install" || run.waiting || total <= 0) {
+    return undefined;
+  }
+  const packages = Math.ceil(total / 2);
+  const done = Math.min(total, Math.max(0, run.done ?? 0));
+  const installing = run.step === "installing" || done > packages;
+  return {
+    label: "Packages",
+    value: done,
+    of: total,
+    text: installing ? `Installed ${Math.max(0, done - packages)} of ${packages}` : `Downloaded ${Math.min(done, packages)} of ${packages}`,
+  };
 }
 
 export function runResult(run: CareRun, rebootNeeded: boolean): string {
@@ -210,6 +290,14 @@ export function runResult(run: CareRun, rebootNeeded: boolean): string {
       return "The server was restarted and is back.";
     case "upgrade":
       return `Redgres ${run.version ?? ""} is installed.`.replace("  ", " ");
+    case "extension-install":
+      return `${subject(run)} is installed. Choose Databases in its row on the page Extensions to turn it on.`;
+    case "extension-on":
+      return `${subject(run)} is on${inDatabase(about(run).database)}.`;
+    case "extension-off":
+      return `${subject(run)} is off${inDatabase(about(run).database)}.`;
+    case "extension-load":
+      return `PostgreSQL was restarted and has loaded ${about(run).extension}. It can be turned on in a database now.`;
     default:
       return "The server was looked at.";
   }
@@ -237,7 +325,7 @@ export function memoryWait(leftMs: number): { ago: string; again: string } {
 export const startHelper = "sudo systemctl enable --now redgres-care.path redgres-care.timer redgres-care.service";
 
 /** Where a failure leads the owner next. */
-export type NextStep = "logs" | "output" | "helper" | "clean" | "disk" | null;
+export type NextStep = "logs" | "output" | "helper" | "clean" | "disk" | "by-hand" | null;
 /** The page that tells it. Live stats has no lists, but the window of Free up space. */
 export type RunPlace = "updates" | "stats";
 
@@ -267,9 +355,20 @@ export function runFailure(run: CareRun, place: RunPlace = "updates"): { text: s
   const freedToo = got ? ` ${got}.` : "";
   /** Live stats has the window for a second try at the message itself. */
   const again: NextStep = action === "clean" && place === "stats" ? "clean" : null;
-  const what = { update: "installed", upgrade: "installed", clean: "removed", check: "changed", restart: "restarted", reboot: "restarted" }[
-    action
-  ];
+  const what = {
+    update: "installed",
+    upgrade: "installed",
+    clean: "removed",
+    check: "changed",
+    restart: "restarted",
+    reboot: "restarted",
+    "extension-install": "installed",
+    "extension-on": "changed",
+    "extension-off": "changed",
+    "extension-load": "changed",
+  }[action];
+  const { extension, database } = about(run);
+  const where = database ? `the database ${database}` : "the database";
   const so = `${inPart(run) ? "not everything" : "nothing"} was ${what}`;
   const others = updated ? `${countOf(updated, "update")} ${updated === 1 ? "is" : "are"} installed, but ` : "";
   switch (failed) {
@@ -320,7 +419,9 @@ export function runFailure(run: CareRun, place: RunPlace = "updates"): { text: s
       };
     case "service_failed":
       return {
-        text: `${got ? `${got}, but a service` : service ? serviceName(service) : "A service"} did not come back. Its log says why.`,
+        text: `${
+          got ? `${got}, but a service` : service ? serviceName(service) : action === "extension-load" ? "PostgreSQL" : "A service"
+        } did not come back. Its log says why.`,
         next: "logs",
       };
     case "redis_failed":
@@ -359,12 +460,61 @@ export function runFailure(run: CareRun, place: RunPlace = "updates"): { text: s
       return { text: `This server cannot do that, so nothing was ${what}.`, next: null };
     case "not_started":
       return { text: `The helper on the server did not begin, so nothing was ${what}. This starts it:`, next: "helper" };
+    // The extensions of PostgreSQL. After each of these everything is as it was before.
+    case "not_installed":
+      return {
+        text: `The files of ${extension} are not on this server, so nothing was changed. Install it on the page Extensions first.`,
+        next: null,
+      };
+    case "not_loaded":
+      return {
+        text: `PostgreSQL has not loaded the library of ${extension}, so it was not turned on. Choose Restart PostgreSQL in its row on the page Extensions first.`,
+        next: null,
+      };
+    case "in_use":
+      return {
+        text: `Something in ${where} still uses ${extension}, so PostgreSQL refused and nothing was changed. The output names what uses it. Remove that first, then turn it off again.`,
+        next: "output",
+      };
+    case "own_functions":
+      return {
+        text: `${sentenceStart(where)} has functions of its own in the schema public, and PostgreSQL would run them with full rights while it adds ${extension}. So nothing was changed. The documentation says how to add it by hand.`,
+        next: "by-hand",
+      };
+    case "database_busy":
+      return {
+        text: `${sentenceStart(where)} did not let go of a lock in time, so nothing was changed. A long query or a migration holds it. Try again when that is done.`,
+        next: null,
+      };
+    case "database_refused":
+      return { text: `PostgreSQL refused it, so nothing was changed in ${where}. The output says why.`, next: "output" };
+    case "postgres_down":
+      return { text: "PostgreSQL does not answer, so nothing was changed. Its log says why.", next: "logs" };
+    case "preload_elsewhere":
+      return {
+        text: `shared_preload_libraries was set by hand on this server, and Redgres leaves it alone. So nothing was changed, and PostgreSQL was not restarted. Add ${extension} there yourself: the documentation says how.`,
+        next: "by-hand",
+      };
+    case "preload_failed":
+      return {
+        text: `PostgreSQL did not start with ${extension}, so the setting was taken back. PostgreSQL runs again as before, without it. The output says why.`,
+        next: "output",
+      };
+    case "backup_running":
+      return {
+        text: "A backup was running and needs PostgreSQL as it is, so PostgreSQL was not restarted and nothing was changed. Try again when the backup is done. Backup and restore shows how far it is.",
+        next: null,
+      };
     default:
       return {
         text: `${inPart(run) ? "Not all of it worked" : "It did not work"}, and the server gave no reason.${freedToo} The output may say more.`,
         next: again ?? "output",
       };
   }
+}
+
+function sentenceStart(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 /** The last action is the look that failed, so there is an output that says why. */

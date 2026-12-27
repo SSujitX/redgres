@@ -24,7 +24,7 @@ Redgres must work both when PostgreSQL/PgBouncer already exist on the server and
 - Fresh installations can offer pgvector, PostGIS, TimescaleDB and other capabilities without bloating every deployment.
 - Some selections require packages, additional repositories, memory/worker review, PostgreSQL restart, per-database DDL and expanded restore testing.
 - The release matrix grows by PostgreSQL major and capability; Redgres must not claim support where exact packages or tests are unavailable.
-- Ongoing arbitrary extension management in the browser remains out of scope for the first release. The versioned installer/CLI owns approved capability changes.
+- Ongoing arbitrary extension management in the browser remains out of scope for the first release. The versioned installer/CLI owns approved capability changes. Since 1.5.0 the console offers a fixed list of extensions on its page **Extensions** ([ADR-028](ADR-028-extensions-of-postgresql-from-the-console.md)); arbitrary packages, SQL and names stay out.
 
 ## Rejected alternatives
 

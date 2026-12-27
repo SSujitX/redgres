@@ -72,12 +72,23 @@ func (f Family) InstallExtension(ctx context.Context, extension, major string) s
 		if len(names) == 0 {
 			return ""
 		}
-		return "dnf install " + newestOf(names)
+		return f.InstallPackages(newestOf(names))
 	}
-	if name := debianPackage(names, "postgresql-"+major+"-", extension); name != "" {
-		return "apt-get install " + name
+	return f.InstallPackages(debianPackage(names, "postgresql-"+major+"-", extension))
+}
+
+// InstallPackages is the command that installs packages by their names, for whoever
+// knows them without asking the lists of this server. It is empty when there is none,
+// or when one of them is no name of a package.
+func (f Family) InstallPackages(names ...string) string {
+	if len(names) == 0 || slices.ContainsFunc(names, func(name string) bool { return !plainPackage.MatchString(name) }) {
+		return ""
 	}
-	return ""
+	program := "apt-get"
+	if f == RHEL {
+		program = "dnf"
+	}
+	return program + " install " + strings.Join(names, " ")
 }
 
 // newestOf is for several packages that all have the extension: postgis35_18 and

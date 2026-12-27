@@ -30,6 +30,12 @@ type Catalog interface {
 	Lookup(ctx context.Context, name string) (CatalogRow, error)
 	// Projects returns every database without its size, and server_version_num.
 	Projects(ctx context.Context) ([]CatalogRow, int, error)
+	// OfferedExtensions returns, for each of the names whose files are on the
+	// server, the version that PostgreSQL would make.
+	OfferedExtensions(ctx context.Context, names []string) (map[string]string, error)
+	// ExtensionsIn returns the names of the extensions of one database, without
+	// plpgsql.
+	ExtensionsIn(ctx context.Context, database string) ([]string, error)
 	ListTables(ctx context.Context, database string) ([]TableItem, error)
 	// TableSizes fills in the sizes it can read and leaves the others empty.
 	TableSizes(ctx context.Context, database string, tables []TableItem) error

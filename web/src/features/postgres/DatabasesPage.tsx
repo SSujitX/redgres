@@ -33,6 +33,7 @@ import { useBackupsBeside } from "../backups/useBackupsBeside";
 import CredentialTicket, { type ShownCredential } from "../redis/CredentialTicket";
 import { useChangeSwitches } from "../data/useChangeSwitches";
 import CreateDatabaseForm from "./CreateDatabaseForm";
+import DatabaseExtensions from "./DatabaseExtensions";
 import DropDatabaseDialog from "./DropDatabaseDialog";
 import DuplicateDatabaseForm from "./DuplicateDatabaseForm";
 import RotatePasswordDialog from "./RotatePasswordDialog";
@@ -1481,6 +1482,10 @@ export default function DatabasesPage({
                         ) : null}
                       </div>
                     ) : null}
+                  </section>
+                  <section aria-label="Extensions">
+                    <h3>Extensions</h3>
+                    <DatabaseExtensions key={selected} db={selected} onNavigate={onNavigate} />
                   </section>
                 </div>
               ) : null}

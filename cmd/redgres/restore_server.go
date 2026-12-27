@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -15,6 +16,8 @@ import (
 	"github.com/SSujitX/redgres/internal/backupwork"
 	"github.com/SSujitX/redgres/internal/config"
 	"github.com/SSujitX/redgres/internal/hostsystem"
+	"github.com/SSujitX/redgres/internal/pgextensions"
+	"github.com/SSujitX/redgres/internal/release"
 )
 
 const (
@@ -48,6 +51,30 @@ type restoreServer struct {
 	place   func() (sqlitePath string, way setupWay, err error)
 	owned   func(context.Context) (bool, error) // whether the console has an account
 	link    func(context.Context) (string, error)
+}
+
+// installExtension is the command that installs the package of an extension, or empty
+// when nobody knows it. The lists of the server are asked only for what the fixed list
+// does not say.
+func installExtension(ctx context.Context, family hostsystem.Family, extension, major string) string {
+	if names := offeredPackages(family, extension, major); len(names) > 0 {
+		return family.InstallPackages(names...)
+	}
+	return family.InstallExtension(ctx, extension, major)
+}
+
+// offeredPackages are the packages of an extension that the console offers, for a version
+// of PostgreSQL that Redgres installs. The fixed list names them (ADR-028), so nothing is
+// guessed from the names in the lists of the server. It is empty for every other
+// extension, and for one that comes with PostgreSQL itself: AlmaLinux keeps those in a
+// package of its own, which its lists name.
+func offeredPackages(family hostsystem.Family, extension, major string) []string {
+	entry, listed := pgextensions.Find(extension)
+	version, err := strconv.Atoi(major)
+	if !listed || err != nil || !release.SupportedPostgreSQLMajor(version) {
+		return nil
+	}
+	return entry.Packages(family, version)
 }
 
 func thisServer() restoreServer {
@@ -112,10 +139,12 @@ func thisServer() restoreServer {
 			}
 			return other.Signal(syscall.SIGTERM)
 		},
-		room:    (*backupops.EverythingFolder).Room,
-		install: family.InstallExtension,
-		update:  "sudo apt-get update && sudo apt-get upgrade",
-		place:   func() (string, setupWay, error) { return setupPlace("", "") },
+		room: (*backupops.EverythingFolder).Room,
+		install: func(ctx context.Context, extension, major string) string {
+			return installExtension(ctx, family, extension, major)
+		},
+		update: "sudo apt-get update && sudo apt-get upgrade",
+		place:  func() (string, setupWay, error) { return setupPlace("", "") },
 		owned: func(ctx context.Context) (bool, error) {
 			path, _, err := setupPlace("", "")
 			if err != nil {

@@ -106,6 +106,7 @@ func (s *Server) readCareState() *servercare.State {
 		state.RestartNeeded = orEmpty(state.RestartNeeded)
 		state.Services = orEmpty(state.Services)
 		state.Clean = orEmpty(state.Clean)
+		state.Extensions = orEmpty(state.Extensions)
 		// What runs here is known better than by the last look.
 		if servercare.IsVersion(buildinfo.Version) {
 			state.Release.Settle(buildinfo.Version)
@@ -192,6 +193,9 @@ type careRun struct {
 	Parts     []servercare.Part  `json:"parts"`
 	Service   servercare.Service `json:"service"`
 	Version   string             `json:"version"`
+	// Extension and Database are what the four actions on extensions name (ADR-028).
+	Extension string `json:"extension"`
+	Database  string `json:"database"`
 
 	Updated int   `json:"updated"`
 	Removed int   `json:"removed"`
@@ -200,12 +204,17 @@ type careRun struct {
 	FreedMemory int64 `json:"freed_memory"`
 	// LeftOut are the parts that were asked for and still had to wait.
 	LeftOut []servercare.Part `json:"left_out"`
+	// Done and Total count the work of extension-install. Total is 0 until the job
+	// knows it.
+	Done  int `json:"done"`
+	Total int `json:"total"`
 }
 
 func (r *careRun) busy() bool { return r != nil && (r.Running || r.Waiting) }
 
 func careRunOf(q servercare.Request) *careRun {
-	return &careRun{ID: q.ID, Action: q.Action, StartedAt: q.At.UTC(), Scope: q.Scope, Databases: q.Databases, Parts: q.Parts, Service: q.Service, Version: q.Version}
+	return &careRun{ID: q.ID, Action: q.Action, StartedAt: q.At.UTC(), Scope: q.Scope, Databases: q.Databases, Parts: q.Parts, Service: q.Service, Version: q.Version,
+		Extension: q.Extension, Database: q.Database}
 }
 
 // careAsked is the last request of the console.
@@ -234,6 +243,7 @@ func (s *Server) careNow(ask *careAsked, now time.Time) (asked, last *careRun) {
 		last.StartedAt, last.Step = run.StartedAt.UTC(), run.Step
 		last.Failed, last.Updated, last.Removed, last.Freed, last.FreedMemory = run.Failed, run.Updated, run.Removed, run.Freed, run.FreedMemory
 		last.LeftOut, last.EndedAt = run.LeftOut, run.EndedAt
+		last.Done, last.Total = run.Done, run.Total
 		restarted := run.BootID != "" && bootID != "" && run.BootID != bootID
 		age := careAge(now, run.StartedAt)
 		end := func(at time.Time, failed string) { last.EndedAt, last.Failed = &at, failed }
@@ -363,15 +373,39 @@ func careTarget(q servercare.Request) string {
 		return string(q.Service)
 	case servercare.Upgrade:
 		return q.Version
+	case servercare.ExtensionInstall, servercare.ExtensionLoad:
+		return q.Extension
+	case servercare.ExtensionOn, servercare.ExtensionOff:
+		// The list of the audit log shows no metadata, so the database stands here.
+		return q.Extension + " in " + q.Database
 	}
 	return "server"
 }
 
-func careAction(q servercare.Request) string { return "server." + string(q.Action) }
+// careAction is the name of an action in the audit log. The extensions are
+// something of PostgreSQL there, though the same job does the work.
+func careAction(q servercare.Request) string {
+	switch q.Action {
+	case servercare.ExtensionInstall:
+		return "postgres.extension.install"
+	case servercare.ExtensionOn:
+		return "postgres.extension.on"
+	case servercare.ExtensionOff:
+		return "postgres.extension.off"
+	case servercare.ExtensionLoad:
+		return "postgres.extension.load"
+	}
+	return "server." + string(q.Action)
+}
 
 func careMeta(q servercare.Request) map[string]any {
-	if q.Action == servercare.Update {
+	switch q.Action {
+	case servercare.Update:
 		return map[string]any{"databases": q.Databases}
+	case servercare.ExtensionInstall, servercare.ExtensionLoad:
+		return map[string]any{"extension": q.Extension}
+	case servercare.ExtensionOn, servercare.ExtensionOff:
+		return map[string]any{"extension": q.Extension, "database": q.Database}
 	}
 	return map[string]any{}
 }

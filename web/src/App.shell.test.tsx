@@ -524,7 +524,7 @@ describe("trees in the menu", () => {
     await page("Overview");
     expect(unfolded()).toEqual(names);
     expect(names.map(pagesOf)).toEqual([
-      ["Databases", "Security overview", "pgAdmin"],
+      ["Databases", "Security overview", "Extensions", "pgAdmin"],
       ["Keys", "ACL users", "Permission presets", "Redis Insight"],
       ["Live stats", "Backup and restore", "Updates and clean-up", "Logs", "Audit", "Terminal", "Domain & Network"],
     ]);
@@ -687,6 +687,7 @@ describe("a newer Redgres", () => {
 
 describe("the title in the browser tab", () => {
   it.each([
+    ["/postgres/extensions", "PostgreSQL · Extensions", "Extensions"],
     ["/postgres/pgadmin", "PostgreSQL · pgAdmin", "pgAdmin"],
     ["/redis/insight", "Redis · Redis Insight", "Redis Insight"],
     ["/stats", "Server · Live stats", "Live stats"],

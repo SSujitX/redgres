@@ -965,6 +965,11 @@ it.each<[string, object, string]>([
   ],
   ["a copy that could not be made", { way: "beside", failed: "rows_differ" }, "The restore of storefront did not work. Nothing was changed.The restored"],
   [
+    "an extension that is missing",
+    { failed: "extension_missing", detail: "postgis" },
+    "The restore of storefront did not work. Nothing was changed, and your application still uses the same data.It needs the extension postgis. Install it on the page Extensions and restore again. If the page does not list it, only an administrator can add it, and the database comes back only by hand. Open Extensions",
+  ],
+  [
     "an undo whose user is gone",
     { action: "exchange", way: "", kept_state: "before", name: "", kept_name: "", failed: "owner_missing", detail: "storefront_user" },
     "The exchange of storefront did not work. Nothing was changed, and your application still uses the same data.The user storefront_user, to whom it belonged, is not on this server any more.",
@@ -1005,6 +1010,15 @@ it.each<[string, object, string, string, string]>([
   press(button);
   expect(go.onSelectArticle).toHaveBeenLastCalledWith(article, headingPlace(heading));
   expect(lookupDoc(article)?.headings).toContain(heading);
+});
+
+it("leads from a restore that needs an extension to the page that installs it", async () => {
+  body.restore = { ...restored, failed: "extension_missing", detail: "postgis" };
+  await open();
+  press("Open Extensions");
+  // The page has no address for one extension, so its name goes nowhere.
+  expect(go.onNavigate).toHaveBeenCalledExactlyOnceWith("postgres-extensions");
+  expect(go.onSelectArticle).not.toHaveBeenCalled();
 });
 
 it("shows what a restore does now, and stops it only while that is possible", async () => {

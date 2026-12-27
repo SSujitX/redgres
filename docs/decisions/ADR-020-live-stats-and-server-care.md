@@ -2,6 +2,7 @@
 
 Status: Accepted
 Date: 2026-12-24, points 3, 5 and 9 changed on 2026-12-26 for the patch of Redis
+Changed by: [ADR-028](ADR-028-extensions-of-postgresql-from-the-console.md) (point 3: four more actions, for the extensions of PostgreSQL)
 
 ## Context
 
@@ -11,7 +12,7 @@ The console shows whether PostgreSQL and Redis answer, but not how the server un
 
 1. **The web process reads the stats itself, without more rights.** `/proc`, `/sys/fs/cgroup` and `statfs` are open to every account. It keeps the last hour in memory, not on disk. Of a process it shows the name, the account, processor time and memory; never the command line, because programs get passwords that way.
 2. **A root job looks after the server, not the web process.** The console writes a request to `/var/lib/redgres/server-care.request`; `redgres care run`, started by a systemd path unit, checks it again and writes what it found and did to `/var/lib/redgres-care/`. `internal/servercare` is the whole language between the two.
-3. **Six fixed actions:** look for updates; install the updates of the system and of Redis (security only, or all); remove what nothing needs any more; restart one service; restart the server; install the newest release of Redgres. A request never holds a command, a package name, an address or a path.
+3. **Six fixed actions:** look for updates; install the updates of the system and of Redis (security only, or all); remove what nothing needs any more; restart one service; restart the server; install the newest release of Redgres. A request never holds a command, a package name, an address or a path. Since 1.5.0 the job has four more actions, for the extensions of PostgreSQL ([ADR-028](ADR-028-extensions-of-postgresql-from-the-console.md)); their requests name an extension of a fixed list and a database, which the job checks itself.
 4. **What the owner saw is what happens.** The job resolves every package to an exact version when it looks. An update or a clean-up names that plan; if it is not the same any more, the job changes nothing and shows the new one. Packages are installed with these versions, and nothing is removed by an update.
 5. **Updates that restart PostgreSQL, PgBouncer or Redis are a separate choice**, off by default, and the console says which services go down. An update never changes the major version of PostgreSQL ([COMPATIBILITY.md](../COMPATIBILITY.md) section 4). Services are not restarted behind the owner's back because a library changed: the console names the ones that still run the old one.
    Redis is one line of that list, though it is no package: from the version that runs to the patch of the same series that the installed release of Redgres pins by its digest. It never goes to another series, and the owner never names a version. Before, nobody got a newer Redis after the installation, not even when the old one had a hole. It belongs to the plan, the counts and "security only" like the packages. The release says for each series which versions have holes, so the line is marked. pgAdmin and Redis Insight are not in the list: they restart nothing that applications use, and change with the upgrade of Redgres.

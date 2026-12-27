@@ -98,6 +98,7 @@ it("stands there from the first moment at the next visit, so that nothing moves 
 it.each<[string, Partial<Moved["databases"][number]>, string, () => void]>([
   ["the logs", { failed: "timed_out" }, "Open the logs", () => expect(go.onNavigate).toHaveBeenCalledWith("logs")],
   ["room on the disk", { failed: "no_space" }, "Make room", () => expect(go.onOpenUpdates).toHaveBeenCalledWith("clean")],
+  ["the page that installs an extension", { failed: "extension_missing", detail: "postgis" }, "Open Extensions", () => expect(go.onNavigate).toHaveBeenCalledExactlyOnceWith("postgres-extensions")],
 ])("leads from a reason to %s", async (_what, failure, label, led) => {
   await show(without({ crm: failure }));
   fireEvent.click(screen.getByRole("button", { name: label }));

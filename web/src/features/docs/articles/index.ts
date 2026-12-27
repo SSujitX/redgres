@@ -11,6 +11,7 @@ import {
   Credentials,
   PostgresConnect,
   PostgresDatabases,
+  PostgresExtensions,
   PostgresRows,
   PostgresSecurity,
 } from "./postgres";
@@ -52,6 +53,7 @@ export const articleBodies: Record<DocArticleId, ComponentType> = {
   "postgres-connect": PostgresConnect,
   credentials: Credentials,
   "postgres-security": PostgresSecurity,
+  "postgres-extensions": PostgresExtensions,
   "redis-keys": RedisKeys,
   "redis-acl-users": RedisAclUsers,
   "redis-connect": RedisConnect,

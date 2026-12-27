@@ -16,6 +16,10 @@ func TestValidate(t *testing.T) {
 		{Action: Clean, Plan: id, Parts: []Part{PartPackages, PartDownloads}},
 		{Action: Restart, Service: ServiceRedis},
 		{Action: Upgrade, Version: "1.10.0"},
+		{Action: ExtensionInstall, Extension: "vector", Plan: id},
+		{Action: ExtensionOn, Extension: "uuid-ossp", Database: "shop"},
+		{Action: ExtensionOff, Extension: "postgis", Database: "_a9"},
+		{Action: ExtensionLoad, Extension: "pg_stat_statements"},
 	}
 	for _, r := range good {
 		r.ID, r.At = id, at
@@ -45,6 +49,30 @@ func TestValidate(t *testing.T) {
 		{Action: Upgrade, Version: "1.2.3-dev"},
 		{Action: Upgrade, Version: "v1.2.3"},
 		{Action: Upgrade, Version: "1.2.3\n"},
+		// Only what is on the list, and never a package, a version or SQL.
+		{Action: ExtensionInstall, Extension: "vector"},
+		{Action: ExtensionInstall, Plan: id},
+		{Action: ExtensionInstall, Extension: "postgresql-19-pgvector", Plan: id},
+		{Action: ExtensionInstall, Extension: "dblink", Plan: id},
+		{Action: ExtensionInstall, Extension: "pg_trgm", Plan: id}, // comes with PostgreSQL
+		{Action: ExtensionInstall, Extension: "vector", Plan: id, Database: "shop"},
+		{Action: ExtensionInstall, Extension: "vector", Plan: id, Databases: true},
+		{Action: ExtensionOn, Extension: "vector"},
+		{Action: ExtensionOn, Database: "shop"},
+		{Action: ExtensionOn, Extension: "file_fdw", Database: "shop"},
+		{Action: ExtensionOn, Extension: "vector", Database: "shop\"; DROP DATABASE shop; --"},
+		{Action: ExtensionOn, Extension: "vector", Database: "sh op"},
+		{Action: ExtensionOn, Extension: "vector", Database: "9shop"},
+		{Action: ExtensionOn, Extension: "vector", Database: "shop", Plan: id},
+		{Action: ExtensionOff, Extension: "Vector", Database: "shop"},
+		{Action: ExtensionOff, Extension: "vector", Database: ""},
+		{Action: ExtensionOff, Extension: "vector", Database: "shop", Service: ServicePostgreSQL},
+		{Action: ExtensionLoad},
+		{Action: ExtensionLoad, Extension: "vector"}, // needs no library at the start
+		{Action: ExtensionLoad, Extension: "pg_cron"},
+		{Action: ExtensionLoad, Extension: "pg_stat_statements", Database: "shop"},
+		{Action: Restart, Service: ServiceRedis, Extension: "vector"},
+		{Action: Check, Database: "shop"},
 	}
 	for _, r := range bad {
 		r.ID, r.At = id, at

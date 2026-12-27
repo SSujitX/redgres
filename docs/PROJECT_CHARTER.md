@@ -40,7 +40,7 @@ Tagline: **One secure control plane for PostgreSQL and Redis.**
 - Multi-tenant public SaaS or untrusted customer self-service.
 - High-availability cluster orchestration, failover, sharding, or Kubernetes.
 - An SQL editor or a Redis command line in the pages for PostgreSQL and Redis. Typed commands belong to the terminal, which is off until root turns it on.
-- Arbitrary browser-based PostgreSQL package/extension management. The installer may safely adopt/install the approved capabilities in [POSTGRESQL_PROVISIONING.md](POSTGRESQL_PROVISIONING.md).
+- Arbitrary browser-based PostgreSQL package/extension management. The console offers a fixed list of extensions ([ADR-028](decisions/ADR-028-extensions-of-postgresql-from-the-console.md)); any other package, name or SQL is the work of an administrator on the server. The installer may safely adopt/install the approved capabilities in [POSTGRESQL_PROVISIONING.md](POSTGRESQL_PROVISIONING.md).
 - Replacing pgAdmin’s advanced administration features.
 - Billing, quotas, organizations, teams, or full RBAC in the first migration release.
 - Automatically managing Cloudflare billing/account policy or guessing DNS zones and credentials.

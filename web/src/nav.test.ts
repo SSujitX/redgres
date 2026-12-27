@@ -17,7 +17,7 @@ describe("visibleNavEntries", () => {
     }
     expect(groups).toEqual([
       ["Overview", ["Overview"]],
-      ["PostgreSQL", ["Databases", "Security overview", "pgAdmin"]],
+      ["PostgreSQL", ["Databases", "Security overview", "Extensions", "pgAdmin"]],
       ["Redis", ["Keys", "ACL users", "Permission presets", "Redis Insight"]],
       ["Server", ["Live stats", "Backup and restore", "Updates and clean-up", "Logs", "Audit", "Terminal", "Domain & Network"]],
       ["API and MCP", ["API and MCP"]],
@@ -43,6 +43,7 @@ describe("visibleNavEntries", () => {
     expect(ids("redis")).not.toContain("postgres-create");
     expect(ids("postgres")).toContain("postgres-create");
     expect(ids("postgres-security")).toContain("postgres-create");
+    expect(ids("postgres-extensions")).toContain("postgres-create");
     expect(ids("pgadmin")).toContain("postgres-create");
   });
 });
@@ -50,6 +51,7 @@ describe("visibleNavEntries", () => {
 describe("treeOf", () => {
   it.each<[SectionId, TreeId | null]>([
     ["postgres-create", "postgres"],
+    ["postgres-extensions", "postgres"],
     ["pgadmin", "postgres"],
     ["redis-insight", "redis"],
     ["backups", "server"],
@@ -72,6 +74,12 @@ describe("filterNav", () => {
     ["backup", ["backups"]],
     ["restore", ["backups"]],
     ["pgadmin", ["pgadmin"]],
+    ["pgvector", ["postgres-extensions"]],
+    ["postgis", ["postgres-extensions"]],
+    ["vector", ["postgres-extensions"]],
+    ["module", ["postgres-extensions"]],
+    ["plugin", ["postgres-extensions"]],
+    ["add-on", ["postgres-extensions"]],
     ["insight", ["redis-insight"]],
     ["expert tools", ["pgadmin", "redis-insight"]],
     ["ssh", ["terminal"]],

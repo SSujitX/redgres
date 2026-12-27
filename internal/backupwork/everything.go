@@ -157,9 +157,10 @@ type PlannedDatabase struct {
 	// file: somebody made it without Redgres, or it could not be described.
 	Failed string `json:"failed,omitempty"`
 	Detail string `json:"detail,omitempty"`
-	// Approve names its extensions that only a superuser can make here. The code of such
-	// a one can do anything on this server, so root is asked about each name. Without a
-	// yes in Order.Extensions the database does not come back.
+	// Approve names its extensions that only a superuser can make here and that the
+	// console does not offer. The code of such a one can do anything on this server, so
+	// root is asked about each name. Without a yes in Order.Extensions the database does
+	// not come back. One that the console offers is made without a question (ADR-028).
 	Approve []string `json:"approve,omitempty"`
 	// Untested says that its dump did not pass the restore test on the old server.
 	Untested bool `json:"untested,omitempty"`

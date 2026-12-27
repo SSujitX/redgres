@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import CommandLine from "./CommandLine";
 import DocsPage from "./DocsPage";
 import { logNames } from "../logs/sources";
+import { extensionsArticle, groupNames } from "../postgres/extensionText";
 import { docArticleIds, docArticles, docGroups, lookupDoc } from "./catalog";
 import { commandGroups, commandsFor, filterCommands, lookupCommand, type ServerCommand } from "./commands";
 import { rhelCommands } from "./commandsRhel";
@@ -409,5 +410,47 @@ describe("CommandLine", () => {
     expect(screen.getAllByRole("button", { name: /^Put into terminal/ }).length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "Copy: Node.js with pg" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Put into terminal: Node.js with pg" })).not.toBeInTheDocument();
+  });
+});
+
+describe("the article on extensions", () => {
+  it("is where the page Extensions sends the owner, and names the groups as that page does", () => {
+    const page = show(extensionsArticle);
+    expect(within(page.text()).getByRole("heading", { level: 1 })).toHaveTextContent("PostgreSQL extensions");
+    const terms = [...page.text().querySelectorAll("dt")].map((term) => term.textContent);
+    expect(terms.slice(0, 5)).toEqual(Object.values(groupNames));
+  });
+
+  it("has a case for each sentence of the page that links here", () => {
+    const text = show("postgres-extensions").text();
+    expect(within(text).getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent)).toEqual([
+      "The package sources of this server do not offer it",
+      "Its package needs the newest PostgreSQL first",
+      "The database has functions of its own in the schema public",
+      "shared_preload_libraries was set by hand on this server",
+      "This PostgreSQL was not set up by the Redgres installer",
+    ]);
+  });
+
+  it.each(systems)("%s: turns on a package source only where there is one to turn on", (system) => {
+    const text = show("postgres-extensions", null, undefined, system).text();
+    expect(within(text).queryByText("Turn on the package source CRB") !== null).toBe(system === "rhel");
+    expect(lookupCommand("extension-crb", system) !== undefined).toBe(system === "rhel");
+  });
+
+  it("hands the names to psql as values, never as a part of the SQL", () => {
+    for (const id of ["extension-by-hand", "extension-uses"]) {
+      const { text } = command(id);
+      expect(text, id).toContain(" -v name=NAME DATABASE <<");
+      expect(text, id).toMatch(/:['"]name['"]/);
+      expect(text.replace("-v name=NAME DATABASE", ""), id).not.toMatch(/NAME|DATABASE/);
+    }
+  });
+
+  it("removes an extension only as PostgreSQL allows it, without CASCADE", () => {
+    for (const system of systems) {
+      expect(show("postgres-extensions", null, undefined, system).text().textContent).not.toMatch(/cascade/i);
+      cleanup();
+    }
   });
 });

@@ -5,7 +5,20 @@ import Icon from "../../components/icons";
 import type { SectionId } from "../../nav";
 import { formatMinute } from "../../text/auditText";
 import { headingPlace } from "../docs/places";
-import { isBusy, runFailure, runFailureTitle, runNote, runResult, runStep, runTitle, startHelper, takesConsoleAway, type RunPlace } from "./careText";
+import { extensionsArticle } from "../postgres/extensionText";
+import {
+  isBusy,
+  runFailure,
+  runFailureTitle,
+  runNote,
+  runResult,
+  runShare,
+  runStep,
+  runTitle,
+  startHelper,
+  takesConsoleAway,
+  type RunPlace,
+} from "./careText";
 import RunningPanel from "./RunningPanel";
 import { duration } from "./words";
 
@@ -92,6 +105,14 @@ export default function RunPanel({
             </button>
           </>
         ) : null}
+        {next === "by-hand" ? (
+          <>
+            {" "}
+            <button type="button" className="link-button" onClick={() => onSelectArticle(extensionsArticle)}>
+              How to do it by hand
+            </button>
+          </>
+        ) : null}
       </p>
       {next === "helper" ? <CopyCommand text={startHelper} label="Copy the command that starts the helper" /> : null}
       {news && runNote(run) ? <p className="care-run-step">{runNote(run)}</p> : null}
@@ -107,6 +128,7 @@ function Running({ run, silentSince }: { run: CareRun; silentSince: number }) {
       title={runTitle(run)}
       step={runStep(run)}
       startedAt={run.started_at}
+      share={runShare(run)}
       silentSince={silentSince}
       silentStep={takesConsoleAway(run) ? "The console is away, as expected. This page waits and comes back by itself." : undefined}
     >

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The part of run.sh that runs on the virtual machine, as root, from /root/vm.
 # usage: inside.sh prepare REPOSITORY COMMIT | install VERSION | host | kernel | selinux |
-#                  update VERSION | rollback VERSION | remove | move VERSION FILE | trouble
+#                  update VERSION | rollback VERSION | remove | move VERSION FILE | later DATABASE | trouble
 # Prints one line "ok ..." or "not ok ..." for each check, and never a password.
 set -uo pipefail
 cd /root/vm || exit 1
@@ -246,9 +246,20 @@ move() {
   mv owner.pass old.pass
   clone && install_it "$1" empty || return 1
   mv old.pass owner.pass
-  try 'everything from the file' bash -c "cat file.pass owner.pass | /opt/redgres/current/redgres restore --yes '$2'"
+  # The database that uses pgvector cannot come yet: the new server has no package for it, and
+  # a restore installs none. The command brings everything else, names the package, and ends with 1.
+  bash -c "cat file.pass owner.pass | /opt/redgres/current/redgres restore --yes '$2'" >last.log 2>&1 </dev/null
+  is 'everything from the file, except the database that needs a package' 1 "$?"
   ./console.py hide <last.log
+  is 'the command names the package to install' yes "$(grep -qE 'install .*(pgvector|postgis)' last.log && echo yes)"
   is 'no password in the log of the restore' 0 "$(journalctl --no-pager -o cat -u redgres-restore.service | cat - last.log | grep -cF -f file.pass -f owner.pass)"
+}
+
+# The database that waited for its package comes from the files that stayed opened.
+later() {
+  try "the database $1, now that its package is there" /opt/redgres/current/redgres restore --yes --only "$1"
+  ./console.py hide <last.log
+  is 'no password in the log of that restore' 0 "$(journalctl --no-pager -o cat -u redgres-restore.service | cat - last.log | grep -cF -f file.pass -f owner.pass)"
 }
 
 # For the end of a job that found something.
@@ -266,6 +277,6 @@ command="$1"
 shift
 case "${command}" in
   install) install_it "$@" ;;
-  prepare | host | kernel | selinux | update | rollback | remove | move | trouble) "${command}" "$@" ;;
+  prepare | host | kernel | selinux | update | rollback | remove | move | later | trouble) "${command}" "$@" ;;
   *) exit 2 ;;
 esac

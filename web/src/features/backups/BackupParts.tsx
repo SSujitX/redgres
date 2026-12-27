@@ -67,6 +67,7 @@ export function WayButton({ way, go }: { way: Way | undefined; go: Omit<Go, "onS
     strings: ["How to do that", () => go.onSelectArticle("move-server", headingPlace("If a database has the old strings"))],
     "by-hand": ["Restore by hand", () => go.onSelectArticle("restore-by-hand")],
     hypertables: ["How to do that", () => go.onSelectArticle("restore-by-hand", headingPlace("A database with TimescaleDB"))],
+    extensions: ["Open Extensions", () => go.onNavigate("postgres-extensions")],
   };
   const [words, follow] = ways[way];
   return (

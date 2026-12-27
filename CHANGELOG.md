@@ -6,7 +6,7 @@ What is not released yet stands under "Unreleased": one to three sentences about
 
 ## Unreleased
 
-New servers get PostgreSQL 19 and Redis 8.12, unless you choose older ones. A server that you have keeps the versions it runs. Its Redis has security holes that a patch closes: upgrade Redgres first, then install the update of Redis in the console (see below).
+New servers get PostgreSQL 19 and Redis 8.12, unless you choose older ones, and a server that you have keeps the versions it runs. A new page, **Extensions**, installs extensions of PostgreSQL such as pgvector and PostGIS and turns them on for each database. The Redis of a server that you have has security holes that a patch closes: upgrade Redgres first, then install the update of Redis in the console (see below).
 
 ### Upgrade notes
 
@@ -22,6 +22,10 @@ New servers get PostgreSQL 19 and Redis 8.12, unless you choose older ones. A se
 ### Added
 
 - PostgreSQL 19 and Redis 8.12, for new servers and for the application alone (`--app-only`).
+- The page **Extensions**, under PostgreSQL in the menu. It lists 27 extensions with what each one is for: pgvector for search by meaning, PostGIS for maps, `pg_trgm` for search in text, `citext`, `pg_stat_statements` and more. **Install** shows what is downloaded and how far it is, and PostgreSQL keeps running. **Turn on** and **Turn off** are for one database at a time. Everything asks for your password first.
+- An extension that PostgreSQL has to load when it starts, `pg_stat_statements`, is loaded from the same page. The page says before that PostgreSQL restarts for it, and puts the setting back if PostgreSQL does not start.
+- A restore brings every extension of this list back by itself, also for a database that was deleted and for a backup file from another server. When the files of one are missing, the answer leads to the page **Extensions**.
+- API keys and AI assistants can read which extensions there are and where each is on (`GET /api/v1/postgres/extensions`, the tool `redgres_postgres_extensions`). They cannot install or change one.
 - Patches of Redis on the page **Updates and clean-up**. Before, Redis stayed at the version that was installed first.
 - You choose when backups are made: on which days of the week, at what time, and for how many days they are kept. You can also turn automatic backups off. It is on the page **Backup and restore**, under **Automatic backups**.
 - The documentation in the console says until when each version of PostgreSQL and Redis gets corrections ("What Redgres does").

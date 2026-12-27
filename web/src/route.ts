@@ -8,6 +8,7 @@ const PAGE_PATHS: Record<PageId, string> = {
   overview: "/",
   postgres: "/postgres",
   "postgres-security": "/postgres/security",
+  "postgres-extensions": "/postgres/extensions",
   pgadmin: "/postgres/pgadmin",
   "redis-keys": "/redis/keys",
   redis: "/redis",

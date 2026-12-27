@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { extensionsAnswer, installed, onIn } from "../../../e2e/extensions-data";
 import DatabasesPage from "./DatabasesPage";
 
 const base = "/api/v1/postgres/databases";
@@ -225,5 +226,36 @@ describe("copying a connection URL", () => {
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(document.documentElement.outerHTML).not.toContain(password);
     expect(reveal).toHaveFocus();
+  });
+});
+
+describe("the extensions of the open database", () => {
+  it("are asked for only when the closed part is opened, and lead to the page that changes them", async () => {
+    const asked: string[] = [];
+    const onNavigate = vi.fn();
+    stubApi((url) => {
+      if (!url.includes("/postgres/extensions")) {
+        return undefined;
+      }
+      asked.push(url);
+      return Response.json(extensionsAnswer({ vector: installed(["shop"]), pg_trgm: onIn("blog", "shop"), citext: onIn("blog") }));
+    });
+    render(<DatabasesPage csrf="c" onNavigate={onNavigate} />);
+    fireEvent.click(await screen.findByRole("button", { name: /^shop/ }));
+    const details = await screen.findByRole("region", { name: "Database details" });
+    const part = (await within(details).findByText("Settings and data removal")).closest("details")!;
+    const extensions = within(part).getByRole("region", { name: "Extensions" });
+    // The third of the three, after what removes data.
+    expect(Array.from(part.querySelectorAll("section"), (section) => section.getAttribute("aria-label"))).toEqual(["Settings", "Remove data", "Extensions"]);
+    expect(asked).toEqual([]);
+    expect(within(extensions).queryByRole("status")).toBeNull();
+
+    // jsdom leaves out the event that a press on the title brings.
+    part.open = true;
+    fireEvent(part, new Event("toggle"));
+    expect(await within(extensions).findByText(/^On:/)).toHaveTextContent(/^On: vector, pg_trgm\.$/);
+    expect(asked).toEqual(["/api/v1/postgres/extensions"]);
+    fireEvent.click(within(extensions).getByRole("button", { name: "Open Extensions" }));
+    expect(onNavigate).toHaveBeenCalledWith("postgres-extensions");
   });
 });

@@ -11,6 +11,7 @@ The user is the owner of one server. The main tasks: see whether everything is r
 | – | **Overview** | `/` |
 | **PostgreSQL** | **Databases** | `/postgres` |
 | | **Security overview** | `/postgres/security` |
+| | **Extensions** | `/postgres/extensions` |
 | | **pgAdmin** | `/postgres/pgadmin` |
 | **Redis** | **Keys** | `/redis/keys` |
 | | **ACL users** | `/redis` |

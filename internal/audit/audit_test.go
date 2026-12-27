@@ -209,6 +209,37 @@ func TestToolAuditAllowsToolOnly(t *testing.T) {
 	}
 }
 
+// The four actions on extensions of PostgreSQL (ADR-028) name the extension, and
+// the database only where one is changed.
+func TestExtensionAuditNamesExtensionAndDatabase(t *testing.T) {
+	store := listTestStore(t)
+	const id = "aabbccddeeff00112233445566778899"
+	for action, meta := range map[string]map[string]any{
+		"postgres.extension.install": {"extension": "vector", "failed": "offline"},
+		"postgres.extension.on":      {"extension": "vector", "database": "shop", "failed": "own_functions"},
+		"postgres.extension.off":     {"extension": "vector", "database": "shop", "failed": "in_use"},
+		"postgres.extension.load":    {"extension": "pg_stat_statements", "failed": "preload_failed"},
+	} {
+		if err := store.Record("admin", action, "vector", "failure", id, "127.0.0.1", meta); err != nil {
+			t.Errorf("%s: %v", action, err)
+		}
+		for key, value := range map[string]any{"package": "postgresql-19-pgvector", "plan": id, "output": "ERROR", "extension": []string{"vector"}} {
+			more := map[string]any{key: value}
+			if err := store.Record("admin", action, "vector", "failure", id, "127.0.0.1", more); !errors.Is(err, ErrUnsafeMetadata) {
+				t.Errorf("%s with %s: %v", action, key, err)
+			}
+		}
+	}
+	for _, action := range []string{"postgres.extension.install", "postgres.extension.load"} {
+		if err := store.Record("admin", action, "vector", "started", id, "127.0.0.1", map[string]any{"extension": "vector", "database": "shop"}); !errors.Is(err, ErrUnsafeMetadata) {
+			t.Errorf("%s names a database: %v", action, err)
+		}
+	}
+	if err := store.Record("admin", "postgres.extension.remove", "vector", "started", id, "127.0.0.1", nil); !errors.Is(err, ErrUnsafeMetadata) {
+		t.Errorf("an action that does not exist: %v", err)
+	}
+}
+
 func TestWorkHasOneEnd(t *testing.T) {
 	store := listTestStore(t)
 	const action = "postgres.access"

@@ -93,7 +93,9 @@ export async function fetchStatsHistory(signal?: AbortSignal): Promise<{ every: 
 
 /* ------------------------------------------------- Updates and clean-up */
 
-export type CareAction = "check" | "update" | "clean" | "restart" | "reboot" | "upgrade";
+/** The four about extensions of PostgreSQL each name one of the fixed list (ADR-028). */
+export type ExtensionAction = "extension-install" | "extension-on" | "extension-off" | "extension-load";
+export type CareAction = "check" | "update" | "clean" | "restart" | "reboot" | "upgrade" | ExtensionAction;
 export type CareScope = "security" | "all";
 export type CarePart = "downloads" | "packages" | "images" | "crashes" | "memory";
 export type CareService = "postgresql" | "pgbouncer" | "redis" | "tunnel" | "redgres";
@@ -183,6 +185,16 @@ export type CareRun = {
   freed_memory?: number;
   /** What was asked for and still had to wait. */
   left_out?: CarePart[] | null;
+  /** The extension of PostgreSQL that the action is about, by its name in SQL. */
+  extension?: string;
+  /** The project database in which it is turned on or off. */
+  database?: string;
+  /**
+   * The work of an installation in parts: every package counts once when it is downloaded and once more when it
+   * is installed. `total` is 0 until the server knows it.
+   */
+  done?: number;
+  total?: number;
 };
 
 export type Care = {
@@ -260,7 +272,11 @@ export type CareRequest =
   | { action: "clean"; plan: string; parts: CarePart[] }
   | { action: "restart"; service: CareService }
   | { action: "reboot" }
-  | { action: "upgrade"; version: string };
+  | { action: "upgrade"; version: string }
+  // `plan` is the installation that the owner saw. The server installs exactly that, or refuses.
+  | { action: "extension-install"; extension: string; plan: string }
+  | { action: "extension-on" | "extension-off"; extension: string; database: string }
+  | { action: "extension-load"; extension: string };
 
 export async function startCare({ action, ...what }: CareRequest, ownerPassword: string, csrf: string) {
   return apiRequest<{ id?: string } & ApiErrorBody>(`/api/v1/server/care/${action}`, {

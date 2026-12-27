@@ -380,7 +380,7 @@ func (n *newServer) planFor(single bool) backupwork.Plan {
 // order says yes to everything that the plan asks, as root would.
 func (n *newServer) order(change func(*backupwork.Order)) backupwork.Order {
 	n.t.Helper()
-	o := backupwork.Order{ID: randomID(), At: time.Now().UTC(), Backup: n.contents.Backup, Extensions: []string{"pageinspect", "pg_stat_statements", "postgres_fdw"}}
+	o := backupwork.Order{ID: randomID(), At: time.Now().UTC(), Backup: n.contents.Backup, Extensions: []string{"pageinspect", "postgres_fdw"}}
 	if files, _, err := openFiles(); err == nil {
 		defer files.close()
 		said, err := n.job().lookAtState(n.t.Context(), files)
@@ -690,7 +690,9 @@ func TestLiveNewServerTakesEverything(t *testing.T) {
 		t.Fatalf("the plan is refused or wrong: %q %q", p.Refused, p.Detail)
 	}
 	for _, d := range p.Databases {
-		want := map[string]string{"shop": "pageinspect pg_stat_statements postgres_fdw", `Café "x"`: "pageinspect"}[d.Name]
+		// The shop has pg_stat_statements as well. The console offers that one, so nobody is
+		// asked about it, and it comes back all the same.
+		want := map[string]string{"shop": "pageinspect postgres_fdw", `Café "x"`: "pageinspect"}[d.Name]
 		slices.Sort(d.Approve)
 		if d.Failed != "" || strings.Join(d.Approve, " ") != want || d.Bytes < 1<<20 {
 			t.Errorf("the plan says %+v", d)

@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SSujitX/redgres/internal/hostsystem"
+	"github.com/SSujitX/redgres/internal/pgextensions"
 	"github.com/SSujitX/redgres/internal/servercare"
 )
 
@@ -36,6 +38,7 @@ const (
 const (
 	dnfBusy    = 75
 	dnfOffline = 69
+	dnfMissing = 66
 	dnfChanged = 65
 	dnfFull    = 28
 )
@@ -68,6 +71,11 @@ var (
 	// An old kernel is named with its version, because a newer one stays.
 	rpmFullName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._+:~^-]{0,399}$`)
 
+	// Downloaded pgvector_18-0.8.1-1PGDG.rhel9.x86_64.rpm
+	dnfFetched = regexp.MustCompile(`^Downloaded `)
+	// Installing pgvector_18-0.8.1-1PGDG.rhel9.x86_64 (1/2)
+	dnfSetUp = regexp.MustCompile(`^(?:Installing|Upgrading|Reinstalling) \S+ \([0-9]+/[0-9]+\)$`)
+
 	kernelImage = regexp.MustCompile(`^kernel(?:-[a-z0-9-]+)?-core$`)
 	processID   = regexp.MustCompile(`^[0-9]{1,10}$`)
 	rebootFor   = regexp.MustCompile(`(?m)^  \* (\S+)$`)
@@ -84,9 +92,23 @@ var dnfRestarts = []struct {
 	{servercare.ServiceRedis, `docker-ce|moby-engine|containerd|containerd\.io|redis|valkey`},
 }
 
+// restartsOf names the services that go down while a package is installed. It reads
+// a name as dnf.py does for the updates: without what follows the first dot.
+func restartsOf(name string) []servercare.Service {
+	name, _, _ = strings.Cut(name, ".")
+	var services []servercare.Service
+	for _, r := range dnfRestarts {
+		if regexp.MustCompile(`^(?:` + r.names + `)$`).MatchString(name) {
+			services = append(services, r.service)
+		}
+	}
+	return services
+}
+
 // dnfKept are packages that stay although dnf sees no use for them: the databases,
 // what they run on, the ways into this server, what it starts with, and the programs
-// that Redgres calls. Kernels are looked at on their own.
+// that Redgres calls. Kernels are looked at on their own, and so are the packages of
+// the extensions that the console offers.
 const dnfKept = `postgresql.*|pgbouncer.*|libpq|pgdg-.*|redis.*|valkey.*|docker.*|containerd.*|container-selinux|moby-.*|runc|cloudflared` +
 	`|certbot|python3-certbot.*|python3-acme|epel-release|almalinux-.*` +
 	`|openssh.*|sudo|firewalld.*|python3-firewall|nftables|iptables.*|NetworkManager.*|iproute|cloud-init|cloud-utils.*|chrony|.*-guest-agent|open-vm-tools|hyperv.*` +
@@ -159,31 +181,54 @@ func strange(text string) error {
 }
 
 // wanted names packages in their versions. New ones are left out: they come along
-// because the others need them, and dnf remembers that.
-func wanted(list []servercare.Package) []string {
+// because the others need them, and dnf remembers that. Only those that the owner
+// chose are named, and dnf remembers them as chosen by hand.
+func wanted(list []servercare.Package, chosen ...string) []string {
 	var names []string
 	for _, p := range list {
-		if p.From != "" {
+		if p.From != "" || slices.Contains(chosen, p.Name) {
 			names = append(names, p.Name+"="+p.To)
 		}
 	}
 	return names
 }
 
-func (d *dnf) Resolve(ctx context.Context, want []servercare.Package) ([]servercare.Package, error) {
-	rows, err := d.resolve(ctx, want)
+// Offer asks for the newest version of each package and for nothing older: what the
+// owner sees is what the lists have now.
+func (d *dnf) Offer(ctx context.Context, names []string) ([]servercare.Package, int64, error) {
+	var rows []dnfPackage
+	if err := d.question(ctx, &rows, "offer", names...); err != nil {
+		return nil, 0, err
+	}
+	list, err := plain(rows)
+	if err != nil {
+		return nil, 0, err
+	}
+	var download int64
+	for i, p := range rows {
+		if p.Download < 0 || p.Download > 1<<40 {
+			return nil, 0, strange(fmt.Sprint(p))
+		}
+		download += p.Download
+		list[i].Restarts = restartsOf(p.Name)
+	}
+	return list, download, nil
+}
+
+func (d *dnf) Resolve(ctx context.Context, want []servercare.Package, chosen ...string) ([]servercare.Package, error) {
+	rows, err := d.resolve(ctx, want, chosen)
 	if err != nil {
 		return nil, err
 	}
 	return plain(rows)
 }
 
-func (d *dnf) resolve(ctx context.Context, want []servercare.Package) (rows []dnfPackage, err error) {
-	return rows, d.question(ctx, &rows, "resolve", wanted(want)...)
+func (d *dnf) resolve(ctx context.Context, want []servercare.Package, chosen []string) (rows []dnfPackage, err error) {
+	return rows, d.question(ctx, &rows, "resolve", wanted(want, chosen...)...)
 }
 
-func (d *dnf) Fits(ctx context.Context, all []servercare.Package) error {
-	rows, err := d.resolve(ctx, all)
+func (d *dnf) Fits(ctx context.Context, all []servercare.Package, chosen ...string) error {
+	rows, err := d.resolve(ctx, all, chosen)
 	if err != nil || len(rows) == 0 {
 		return err
 	}
@@ -221,14 +266,14 @@ func (d *dnf) Fits(ctx context.Context, all []servercare.Package) error {
 	return nil
 }
 
-func (d *dnf) Download(ctx context.Context, all []servercare.Package) error {
+func (d *dnf) Download(ctx context.Context, all []servercare.Package, chosen ...string) error {
 	ctx, cancel := context.WithTimeout(ctx, downloadTime)
 	defer cancel()
 	before, err := d.Downloads()
 	if err != nil {
 		return err
 	}
-	err = d.do(ctx, "download", wanted(all)...)
+	err = d.do(ctx, "download", wanted(all, chosen...)...)
 	after, listErr := d.Downloads()
 	for _, file := range after {
 		if !slices.Contains(before, file) {
@@ -242,16 +287,18 @@ func (d *dnf) Download(ctx context.Context, all []servercare.Package) error {
 }
 
 // Install gives dnf.py the whole list, and that does this or nothing.
-func (d *dnf) Install(ctx context.Context, all []servercare.Package) error {
+func (d *dnf) Install(ctx context.Context, all []servercare.Package, chosen ...string) error {
 	// From here on rpm must come to its end, also when the server goes down.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), installTime)
 	defer cancel()
-	args := append(wanted(all), "--")
+	args := append(wanted(all, chosen...), "--")
 	for _, p := range all {
 		args = append(args, p.Name+"="+p.From+"="+p.To)
 	}
 	return d.do(ctx, "install", args...)
 }
+
+func (d *dnf) Counted() (fetched, setUp *regexp.Regexp) { return dnfFetched, dnfSetUp }
 
 func (d *dnf) Tidy() {
 	for _, file := range d.fetched {
@@ -269,12 +316,39 @@ func (d *dnf) Done(ctx context.Context, want []servercare.Package) (n int, err e
 }
 
 func (d *dnf) Unused(ctx context.Context) ([]unused, error) {
+	list, err := d.unused(ctx, dnfKept)
+	if err != nil {
+		return nil, err
+	}
+	// A package of an extension that the console offers stays, whoever installed it
+	// and however: a database can use it (ADR-028). Ask again as if the owner had asked
+	// for it, so that what it needs stays as well.
+	extension := func(p unused) bool { return pgextensions.Package(hostsystem.RHEL, p.Name) }
+	if slices.ContainsFunc(list, extension) {
+		keep := dnfKept
+		for _, p := range list {
+			if extension(p) {
+				keep += "|" + regexp.QuoteMeta(p.Name)
+			}
+		}
+		if list, err = d.unused(ctx, keep); err != nil {
+			return nil, err
+		}
+		if slices.ContainsFunc(list, extension) {
+			return nil, fail(servercare.FailedPackages, errors.New("dnf would remove packages that this server needs"))
+		}
+	}
+	return list, nil
+}
+
+// unused asks what nothing needs when the packages of this pattern stay.
+func (d *dnf) unused(ctx context.Context, keep string) ([]unused, error) {
 	var rows []struct {
 		Name    string `json:"name"`
 		Version string `json:"version"`
 		Bytes   int64  `json:"bytes"`
 	}
-	if err := d.question(ctx, &rows, "unused", d.sys.Kernel(), dnfKept); err != nil {
+	if err := d.question(ctx, &rows, "unused", d.sys.Kernel(), keep); err != nil {
 		return nil, err
 	}
 	var list []unused
@@ -439,6 +513,9 @@ func (d *dnf) question(ctx context.Context, answer any, verb string, args ...str
 	if err == nil && text.cut {
 		err = fail(servercare.FailedPackages, errors.New("dnf said too much"))
 	}
+	if errors.Is(err, errNotOffered) {
+		return err // an answer, and nothing that the owner has to read about
+	}
 	if err != nil {
 		_, _ = d.out.Write(append(text.Bytes(), '\n'))
 		return err
@@ -494,6 +571,8 @@ func whyDnf(err error) error {
 			return fail(servercare.FailedBusy, err)
 		case dnfOffline:
 			return fail(servercare.FailedOffline, err)
+		case dnfMissing:
+			return errNotOffered
 		case dnfChanged:
 			return fail(servercare.FailedChanged, err)
 		case dnfFull:

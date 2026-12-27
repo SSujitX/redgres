@@ -916,6 +916,30 @@ for who in ours theirs; do
     check 'AlmaLinux: and nothing is reported as left over' not_printed 'still installed'
   fi
 done
+# An extension that the console installed: chosen by hand for dnf, and in the record as asked for.
+for who in ours theirs; do
+  alma_host "alma-extension-${who}"
+  record "$(printf 'package bash\nuser root\ngroup root')" postgresql18-server postgresql18 postgresql18-libs pgbouncer pgvector_18 postgis37_18 geos311 'asked pgbouncer' 'asked pgvector_18' 'asked postgis37_18'
+  printf '%s\n' bash pgvector_18 postgis37_18 geos311 >>"${R}/packages"
+  printf '%s\n' pgbouncer postgresql18-server pgvector_18 postgis37_18 | tee "${R}/needs-libpq" >"${R}/user-installed"
+  [[ "${who}" == ours ]] || alma_cluster 17
+  uninstall -y
+  if [[ "${who}" == ours ]]; then
+    check 'AlmaLinux: extensions of the console go with PostgreSQL, and hold nothing back' left bash
+  else
+    check 'AlmaLinux: next to another PostgreSQL those of its version go as well' eval '! grep -qE "_18$" "${R}/packages"'
+  fi
+done
+alma_host alma-extension-stays
+record "$(printf 'package bash\nuser root\ngroup root')" postgresql18-server postgresql18 postgresql18-libs pgbouncer pgvector_18 postgis37_18 geos311 'asked pgbouncer' 'asked pgvector_18' 'asked postgis37_18'
+printf '%s\n' bash pgvector_18 postgis37_18 geos311 >>"${R}/packages"
+echo 'postgis37_18 geos311' >"${R}/needs"
+mkdir -p "${R}/srv/other"
+alma_data /srv/other 18
+alma_unit shop-db.service "Environment=PGDATA=${R}/srv/other"
+uninstall -y
+check 'AlmaLinux: a PostgreSQL that stays keeps the extensions of its version, and what these need' eval '[[ "$(grep -cxE "postgresql18-server|pgvector_18|postgis37_18|geos311" "${R}/packages")" -eq 4 ]]'
+
 alma_host alma-library-pgbouncer
 sed -i '/pgbouncer/d' "${R}/var/lib/redgres-install/manifest"
 echo pgbouncer | tee "${R}/needs-libpq" >"${R}/user-installed"
