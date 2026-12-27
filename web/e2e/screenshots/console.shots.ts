@@ -51,7 +51,7 @@ const pictures: Picture[] = [
     name: "extensions",
     open: async (page) => {
       await page.goto("/postgres/extensions");
-      await expect(page.getByText("7 are on in your databases.")).toBeVisible();
+      await expect(page.getByText("7 extensions are on in your databases.")).toBeVisible();
       await expect(page.getByText(/^Not installed\. 38 packages, 54\.2\sMB to download\.$/)).toBeVisible();
     },
   },
