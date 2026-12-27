@@ -819,7 +819,7 @@ redgres_enable_cloudflared_repository() {
   fi
   /usr/bin/mkdir -p "${keyring%/*}"
   tmp="$(/usr/bin/mktemp "${keyring}.XXXXXX")" || return 1
-  if /usr/bin/curl -fsSL --proto '=https' --retry 3 --max-time 30 -o "${tmp}" "${url}" && [[ -s "${tmp}" ]]; then
+  if /usr/bin/curl -fsSL --proto '=https' --retry 3 --retry-connrefused --max-time 30 -o "${tmp}" "${url}" && [[ -s "${tmp}" ]]; then
     /usr/bin/chmod 644 "${tmp}"
     /usr/bin/mv -fT "${tmp}" "${keyring}"
   else
@@ -975,7 +975,7 @@ redgres_prune_release_downloads() {
 
 # ARGS: URL [SECONDS]. What GitHub says about a release.
 redgres_ask_github() {
-  /usr/bin/curl -fsSL --retry 3 --connect-timeout 20 ${2:+--retry 0 --max-time "$2"} \
+  /usr/bin/curl -fsSL --retry 3 --retry-connrefused --connect-timeout 20 ${2:+--retry 0 --max-time "$2"} \
     -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/SSujitX/redgres/releases/$1"
 }
 
@@ -1002,14 +1002,14 @@ redgres_download_release() {
     redgres_file_progress "${BASHPID}" "${workdir}/${asset}" "${workdir}/headers" &
     poller=$!
   fi
-  /usr/bin/curl -fsSL --retry 3 --connect-timeout 20 -D "${workdir}/headers" -o "${workdir}/${asset}" "${tarball_url}" || failed=1
+  /usr/bin/curl -fsSL --retry 3 --retry-connrefused --connect-timeout 20 -D "${workdir}/headers" -o "${workdir}/${asset}" "${tarball_url}" || failed=1
   if [[ -n "${poller}" ]]; then
     # A TERM that comes right after the start can be lost in bash.
     kill -9 "${poller}" 2>/dev/null || true
     wait "${poller}" 2>/dev/null || true
   fi
   [[ "${failed}" -eq 0 ]] || redgres_die 'The release could not be downloaded from GitHub'
-  /usr/bin/curl -fsSL --retry 3 --connect-timeout 20 -o "${workdir}/SHA256SUMS" "${sums_url}" || redgres_die 'The checksums of the release could not be downloaded from GitHub'
+  /usr/bin/curl -fsSL --retry 3 --retry-connrefused --connect-timeout 20 -o "${workdir}/SHA256SUMS" "${sums_url}" || redgres_die 'The checksums of the release could not be downloaded from GitHub'
   /usr/bin/chmod 600 "${workdir}/${asset}" "${workdir}/SHA256SUMS"
   if [[ "${EUID}" -eq 0 ]]; then
     /usr/bin/chown root:root "${workdir}/${asset}" "${workdir}/SHA256SUMS"

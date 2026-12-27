@@ -423,7 +423,7 @@ redgres_install_signing_key() {
   [[ ! -f "${file}" || "$(redgres_key_fingerprints "${file}")" != "${fingerprint}" ]] || return 0
   /usr/bin/install -d -m 0755 "$(/usr/bin/dirname "${file}")" || return 1
   tmp="$(/usr/bin/mktemp "${file}.XXXXXX")" || return 1
-  if ! /usr/bin/curl -fsSL --proto '=https' --retry 3 --max-time 30 -o "${tmp}" "${url}"; then
+  if ! /usr/bin/curl -fsSL --proto '=https' --retry 3 --retry-connrefused --max-time 30 -o "${tmp}" "${url}"; then
     redgres_log "the signing key could not be downloaded: ${url}"
   elif [[ "$(redgres_key_fingerprints "${tmp}")" != "${fingerprint}" ]]; then
     redgres_log "the signing key at ${url} is not the expected one (${fingerprint})"
