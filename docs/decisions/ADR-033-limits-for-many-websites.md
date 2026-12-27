@@ -24,7 +24,7 @@ Servers that run already need this as much as new ones. But a restart of Postgre
    | more when a request has waited for 1 second, `reserve_pool_size` | 5 | 8 |
    | at most for one database, `max_db_connections` | 10 | 16 |
    | clients of all, `max_client_conn` | 1000 | 1000 |
-   | clients of one user, `max_db_client_connections` | 400 | 400 |
+   | clients of one database, `max_db_client_connections` | 400 | 400 |
 
 2. **All pools together fit into PostgreSQL.** PgBouncer has no limit for the sum. And when PostgreSQL refuses a connection, a pool that has none yet sends all its waiting clients away, so the sum has to fit from the start:
    - 4 GB and more: 20 websites × 8 = 160, and 160 + 3 × 8 for three of them that are busy = 184, of 187. With pools of 10 it would be 200, which does not fit.

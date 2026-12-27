@@ -182,7 +182,7 @@ A server for 10 to 20 websites has to share its connections, and one of them mus
 
 | What | Below 4 GB of memory | 4 GB and more | File |
 |---|---|---|---|
-| Clients of PgBouncer, of all and of one user | 1000 and 400 | 1000 and 400 | `/etc/pgbouncer/pgbouncer.ini` |
+| Clients of PgBouncer, of all and of one database | 1000 and 400 | 1000 and 400 | `/etc/pgbouncer/pgbouncer.ini` |
 | Connections of one database behind it | 5, up to 10 | 8, up to 16 | the same |
 | Connections of PostgreSQL, and of these for the console | 100 and 10 | 200 and 10 | `conf.d/redgres-limits.conf` |
 | A transaction that does nothing | ends after 10 minutes | the same | the same |

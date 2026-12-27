@@ -200,9 +200,9 @@ export function PostgresConnect() {
       </p>
       <H2>Many websites on one server</H2>
       <p>
-        The pooled port takes 1000 clients, 400 of them from one user. Behind it each database gets a few connections to
-        PostgreSQL, and its requests take turns. So 10 to 20 websites can share one server, and none of them takes
-        everything.
+        The pooled port takes 1000 clients, and at most 400 for one database. Behind it each database gets a few
+        connections to PostgreSQL, and its requests take turns. So 10 to 20 websites can share one server, and none of
+        them takes everything.
       </p>
       <div className="doc-table-wrap">
         <table className="doc-table">
