@@ -621,6 +621,9 @@ def extended(restore=""):
         ok("PostGIS measures the way between them", out == "157", out)
     out = shop("select similarity('redgres', 'redgre') > 0.5")
     ok("pg_trgm compares words", out == "t", out)
+    # The console keeps a look into PostgreSQL for two seconds, and the restore from the
+    # command line, which it knows nothing of, can take less.
+    time.sleep(2.5)
     on = {e["name"]: {d["name"]: d["version"] for d in e["databases"]} for e in listed()["extensions"]}
     ok("the page shows where each is on, and with which version", all(on[e].get(d) for e, d in (("vector", MAPS), ("pg_trgm", DB), ("pg_stat_statements", DB))), {k: v for k, v in on.items() if v})
 
