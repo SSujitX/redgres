@@ -1440,8 +1440,9 @@ t 'PgBouncer: a new server and an updated one get the same limits' '
   has() { local line; for line in "$@"; do [[ "$(grep -cFx -- "${line}" <<<"${new}")" == 1 ]] || { echo "not once: ${line}"; return 1; }; done; }
   old="$(redgres_pgbouncer_ini)"
   new="$(redgres_pgbouncer_fit 200 <<<"${old}")"
-  has "max_client_conn = 1000" "max_db_client_connections = 400" "default_pool_size = 8" "max_db_connections = 9"
-  has "* = host=127.0.0.1 port=5432" "postgres = host=127.0.0.1 port=5432 pool_size=2 max_db_connections=2" "pool_mode = transaction"
+  has "max_client_conn = 1000" "max_db_client_connections = 400" "max_user_client_connections = 400" "default_pool_size = 8" "max_db_connections = 9"
+  # Not max_db_connections=2: a website with two queries in postgres would keep all others from signing in.
+  has "* = host=127.0.0.1 port=5432" "postgres = host=127.0.0.1 port=5432 pool_size=2 max_db_connections=100" "pool_mode = transaction"
   # The own databases of the file come before the section of the settings.
   [[ "$(grep -nE "^(postgres =|\[pgbouncer\]|max_client_conn)" <<<"${new}" | sed "s/^[0-9]*://; s/ .*//" | xargs)" == "postgres [pgbouncer] max_client_conn" ]]
   # Nothing else changed, and never twice, also when PostgreSQL has another number by then.
@@ -1452,7 +1453,7 @@ t 'PgBouncer: a new server and an updated one get the same limits' '
   # A PgBouncer before 1.24 does not start with a setting that it does not know.
   redgres_pgbouncer_counts_clients() { return 1; }
   new="$(redgres_pgbouncer_fit 200 <<<"${old}")"; has "max_client_conn = 1000" "max_db_connections = 9"
-  [[ "${new}" != *max_db_client_connections* ]]'
+  [[ "${new}" != *client_connections* ]]'
 t 'the pools of all websites fit into PostgreSQL' '
   # Connections, kept for the console, for root, and websites that are all busy, some of them with
   # a second user. PgBouncer has two of its own for the passwords.
@@ -1469,11 +1470,35 @@ t 'what the owner changed in PgBouncer stays' '
   grep -qx "default_pool_size = 30" <<<"${new}"; grep -qx "max_client_conn = 1000" <<<"${new}"; ! grep -q "^max_db_connections" <<<"${new}"
   new="$(sed "s/^max_client_conn = 200/max_client_conn = 500/" <<<"${ini}" | redgres_pgbouncer_fit 200)"
   grep -qx "max_client_conn = 500" <<<"${new}"; grep -qx "default_pool_size = 8" <<<"${new}"; ! grep -q "^max_db_client_connections" <<<"${new}"
+  # With both numbers from the owner only the pool for the passwords is new: without it that one
+  # could use up the connections that are kept for the console.
   own="$(sed "s/^max_client_conn = 200/max_client_conn=2000/; s/^default_pool_size = 20/default_pool_size = 21/" <<<"${ini}")"
+  new="$(redgres_pgbouncer_fit 200 <<<"${own}")"
+  [[ "$(diff <(echo "${own}") <(echo "${new}") | grep "^[<>]")" == "> postgres = host=127.0.0.1 port=5432 pool_size=2 max_db_connections=100" ]]
+  [[ "$(redgres_pgbouncer_fit 200 <<<"${new}")" == "${new}" ]]
+  # An entry of the owner for that database stays the only one.
+  own="$(sed "s/^\* = .*/&\npostgres = host=127.0.0.1 port=5432 pool_size=4/" <<<"${own}")"
   [[ "$(redgres_pgbouncer_fit 200 <<<"${own}")" == "${own}" ]]
+  # What the owner wrote for every database counts for the passwords as well, except the numbers.
+  new="$(sed "s/^\* = .*/* = host=127.0.0.1 port=5432 pool_size=30 connect_query=x max_db_connections=60/" <<<"${ini}" | redgres_pgbouncer_fit 200)"
+  grep -qxF "postgres = host=127.0.0.1 port=5432 connect_query=x pool_size=2 max_db_connections=100" <<<"${new}"; ! grep -q "^max_db_connections" <<<"${new}"
   own="$(sed "s/^pool_mode = transaction/&\nmax_db_connections = 40/" <<<"${ini}")"
   new="$(redgres_pgbouncer_fit 200 <<<"${own}")"
   [[ "$(grep "^max_db_connections" <<<"${new}")" == "max_db_connections = 40" ]]'
+t 'a website that got a larger pool from the owner keeps it' '
+  redgres_pgbouncer_counts_clients() { :; }
+  ini="$(redgres_pgbouncer_ini)"
+  # The limit for all databases would count for this one, too, and leave it 9 connections.
+  for own in "/^\* = /ashop = host=127.0.0.1 port=5432 pool_size=40" "/^\* = /ashop=pool_size = 40 host=127.0.0.1" "\$a[users]\nshop = pool_size=40"; do
+    new="$(sed "${own}" <<<"${ini}" | redgres_pgbouncer_fit 200)"
+    grep -q "^shop.*pool_size *= *40" <<<"${new}"; grep -qx "default_pool_size = 8" <<<"${new}"
+    ! grep -q "^max_db_connections" <<<"${new}" || { echo "${own}"; exit 1; }
+  done
+  # Another line of the owner, and one that does not count, change nothing about it.
+  for own in "/^\* = /ashop = host=127.0.0.1 port=5432 min_pool_size=4" "/^\* = /a;shop = host=127.0.0.1 port=5432 pool_size=40"; do
+    new="$(sed "${own}" <<<"${ini}" | redgres_pgbouncer_fit 200)"
+    grep -qx "max_db_connections = 9" <<<"${new}" || { echo "${own}"; exit 1; }
+  done'
 t 'a repeated install keeps the settings of the owner in PgBouncer, and adds what is missing' '
   export REDGRES_PGBOUNCER_INI="${W}/pgbouncer.ini" REDGRES_PGBOUNCER_USERLIST="${W}/userlist.txt" REDGRES_POSTGRES_PASSFILE="${W}/pass" REDGRES_PGBOUNCER_SKIP_HOST=1
   echo secret >"${W}/pass"
@@ -1543,8 +1568,15 @@ t 'an update brings the limits, asks for no restart, and does nothing twice' "${
   grep -qx "LimitNOFILE=8192" "${W}/units/pgbouncer.service.d/redgres.conf"
   grep -qx "Restart=on-failure" "${W}/units/postgresql@18-main.service.d/redgres.conf"
   cp "${file}" "${W}/one.conf"; cp "${W}/pgbouncer.ini" "${W}/one.ini"; rm "${W}/calls"; pg_member=t
-  redgres_update_limits >/dev/null; cmp "${file}" "${W}/one.conf"; cmp "${W}/pgbouncer.ini" "${W}/one.ini"
-  ! grep -q "grant\|reload pgbouncer\|restart" "${W}/calls"'
+  redgres_update_limits >"${W}/out"; cmp "${file}" "${W}/one.conf"; cmp "${W}/pgbouncer.ini" "${W}/one.ini"; [[ ! -s "${W}/out" ]]
+  ! grep -q "grant\|restart" "${W}/calls"'
+t 'when PgBouncer did not read its new limits, the next run asks it again' "${limits}"'
+  printf "%s\n" postgres_cluster=18/main pgbouncer=1 >"${W}/etc/tls-targets"
+  redgres_pgbouncer_ini >"${W}/pgbouncer.ini"; : >"${W}/refuses"
+  systemctl() { echo "systemctl $*" >>"${W}/calls"; case "$1" in show) echo 0 ;; reload) [[ ! -e "${W}/refuses" ]] ;; esac; }
+  fails redgres_update_limits; grep -qx "default_pool_size = 8" "${W}/pgbouncer.ini"
+  rm "${W}/refuses" "${W}/calls"
+  redgres_update_limits >/dev/null; grep -qx "systemctl reload pgbouncer.service" "${W}/calls"'
 t 'an update leaves alone what is not from Redgres' "${limits}"'
   systemctl() { echo "systemctl $*" >>"${W}/calls"; [[ "$1" != show ]] || echo 0; }
   # Without the databases of the installer.

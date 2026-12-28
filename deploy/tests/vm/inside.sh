@@ -260,7 +260,7 @@ older() {
   rm -f /etc/redgres/pgadmin/pgadmin.gate /var/lib/redgres/secrets/pgadmin.gate
   try 'pgAdmin as 1.5.1 started it' docker compose -f "${file}" up -d
   rm -f "${limits_file}" /etc/systemd/system/{pgbouncer,"${pg_unit}"}.service.d/redgres.conf
-  sed -i -E '/^; (Redgres chose|update nor)/d; /^(max_db_client_connections|max_db_connections|postgres) = /d
+  sed -i -E '/^; (Redgres chose|update nor)/d; /^(max_(db|user)_client_connections|max_db_connections|postgres) = /d
     s/^max_client_conn = .*/max_client_conn = 200/; s/^default_pool_size = .*/default_pool_size = 20/' /etc/pgbouncer/pgbouncer.ini
   root_sql 'REVOKE pg_use_reserved_connections FROM redgres_admin'
   systemctl daemon-reload
@@ -282,8 +282,8 @@ runs() {
 # the owner restarted PostgreSQL.
 limits() {
   local pid
-  is 'PgBouncer has the limits for many websites' 'default_pool_size = 8 max_client_conn = 1000 max_db_client_connections = 400 max_db_connections = 9' \
-    "$(grep -E '^(default_pool_size|max_client_conn|max_db_client_connections|max_db_connections) =' /etc/pgbouncer/pgbouncer.ini | sort | xargs)"
+  is 'PgBouncer has the limits for many websites' 'default_pool_size = 8 max_client_conn = 1000 max_db_client_connections = 400 max_db_connections = 9 max_user_client_connections = 400' \
+    "$(grep -E '^(default_pool_size|max_client_conn|max_(db|user)_client_connections|max_db_connections) =' /etc/pgbouncer/pgbouncer.ini | sort | xargs)"
   is 'and the one that runs has them, too' '1000 8' "$(PGPASSWORD="$(cat /etc/redgres/postgres.pass)" psql -XAtq -F ' ' -h 127.0.0.1 -p 6432 -U redgres_admin -d pgbouncer -c 'SHOW CONFIG' 2>&1 |
     awk '$1 == "max_client_conn" { clients = $2 } $1 == "default_pool_size" { pool = $2 } END { print clients, pool }')"
   pid="$(systemctl show -p MainPID --value pgbouncer)"
