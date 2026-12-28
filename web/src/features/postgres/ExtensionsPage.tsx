@@ -61,6 +61,17 @@ export function ExtensionsPage({ csrf, onServicesChanged, onNavigate, onOpenUpda
   const busy = isBusy(run) || asking || settling;
   const looking = asking || (busy && run?.action === "check");
   const changes = answer?.available === true;
+  /** What comes first on a new server. It holds for every extension, so no row says it again. */
+  const noDatabase =
+    answer?.postgres && answer.databases.length === 0 ? (
+      <>
+        There is no project database yet.{" "}
+        <button type="button" className="doc-link" onClick={() => onNavigate("postgres-create")}>
+          Create a database
+        </button>{" "}
+        first.
+      </>
+    ) : null;
 
   // The server is back after a silence: what could not be read then can be read now.
   const silent = useRef(false);
@@ -125,11 +136,12 @@ export function ExtensionsPage({ csrf, onServicesChanged, onNavigate, onOpenUpda
                   This PostgreSQL was not set up by the Redgres installer, so extensions are added by hand.{" "}
                   <button type="button" className="doc-link" onClick={() => onSelectArticle(extensionsArticle, articlePlace("byHand"))}>
                     How to do that
-                  </button>
+                  </button>{" "}
+                  {noDatabase}
                 </>
               ) : (
                 <>
-                  {countSentence(shown(answer), answer)}{" "}
+                  {noDatabase ?? countSentence(shown(answer), answer)}{" "}
                   {answer.reason === "job_missing" ? (
                     "To change that, this page needs a small helper on the server."
                   ) : !answer.available ? null : answer.lookedAt === null ? (

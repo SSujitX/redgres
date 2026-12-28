@@ -185,8 +185,8 @@ export default function ExtensionRow({
       databases = changes;
       break;
     case "none":
-      line = "There is no project database yet.";
-      databases = changes;
+      // The page says it once, above the list, with the way to create one.
+      line = null;
       break;
     case "unasked":
       line = "No database could be asked.";
@@ -345,7 +345,6 @@ export default function ExtensionRow({
                 toArticle={toArticle}
                 askUpdate={askUpdate}
                 onAsk={onAsk}
-                onNavigate={onNavigate}
               />
               {answer.databases.length > longList ? (
                 <p className="care-more care-more-open ext-fold">
@@ -402,23 +401,11 @@ type DatabaseListProps = {
   toArticle: ToArticle;
   askUpdate: AskUpdate;
   onAsk: Ask;
-  onNavigate: (id: SectionId) => void;
 };
 
 /** The project databases with one extension on or off in each. */
-function DatabaseList({ id, entry, extension, answer, waits, toArticle, askUpdate, onAsk, onNavigate }: DatabaseListProps) {
+function DatabaseList({ id, entry, extension, answer, waits, toArticle, askUpdate, onAsk }: DatabaseListProps) {
   const name = entry.display ?? entry.name;
-  if (answer.databases.length === 0) {
-    return (
-      <div id={id} className="ext-none">
-        {/* That there is none stands in the line above. */}
-        <p>Create one first. Then {name} can be turned on in it.</p>
-        <button type="button" className="text-button" onClick={() => onNavigate("postgres-create")}>
-          Create database
-        </button>
-      </div>
-    );
-  }
   return (
     <ul id={id} className="ext-databases" aria-label={`Databases of ${name}`}>
       {answer.databases.map((database) => (

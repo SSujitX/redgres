@@ -182,7 +182,7 @@ for (const [theme, when, states] of [
       const opener = page.locator('.ext-act[aria-expanded="false"]').first();
       if ((await opener.count()) > 0) {
         await opener.click();
-        await expect(page.locator(".ext-databases, .ext-none")).toHaveCount(1);
+        await expect(page.locator(".ext-databases")).toHaveCount(1);
       }
       for (const size of sizes) {
         await page.setViewportSize(size);
@@ -196,7 +196,7 @@ for (const [theme, when, states] of [
         for (const [left] of await edges(page.locator(".ext-row > h3, .ext-for, .ext-state, .ext-others > p"))) {
           expect(left, label).toBe(main[0]);
         }
-        for (const [, right] of await edges(page.locator(".ext-row > .ext-act, .ext-do > .text-button:last-child, .ext-none > button"))) {
+        for (const [, right] of await edges(page.locator(".ext-row > .ext-act, .ext-do > .text-button:last-child"))) {
           expect(right, label).toBe(main[1]);
         }
         // An update has its button before the other one, or above it on a phone, and never outside of the line.
@@ -765,9 +765,8 @@ test("lead to the documentation, to the updates and to a new database", async ({
   await mockCare(page, quietState);
   const list = await mockExtensions(page, extensionsAnswer({ postgis: { why: "update" }, h3: { package: null, why: "sources" } }, { databases: [] }));
   await page.goto("/postgres/extensions");
-  await page.getByRole("button", { name: "Databases of pg_trgm" }).click();
-  await expect(row(page, "pg_trgm")).toContainText("There is no project database yet.");
-  await row(page, "pg_trgm").getByRole("button", { name: "Create database" }).click();
+  await expect(page.locator(".page-header")).toContainText("There is no project database yet.");
+  await page.getByRole("button", { name: "Create a database" }).click();
   await expect(page.getByRole("dialog", { name: "Create database" })).toBeVisible();
   await page.keyboard.press("Escape");
 

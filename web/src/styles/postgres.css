@@ -1068,12 +1068,9 @@
 }
 
 /* The project databases of one extension, a step further in. */
-:is(.ext-databases, .ext-none) {
-  margin: var(--space-3) 0 0 var(--space-5);
-}
-
 .ext-databases {
   display: grid;
+  margin: var(--space-3) 0 0 var(--space-5);
   /* How it stands begins on one line in every row, near the name it belongs to, also when some have a button more. */
   grid-template-columns: minmax(0, 18rem) minmax(8.5rem, 1fr) minmax(6.5rem, auto);
   column-gap: var(--space-4);
@@ -1129,17 +1126,6 @@
 /* The keyboard does not go behind it either. */
 .ext-databases:has(+ .ext-fold) button {
   scroll-margin-bottom: 3.75rem;
-}
-
-.ext-none {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2) var(--space-5);
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--line);
-  color: var(--ink-soft);
 }
 
 /* After the list, for whoever did not find it there. */
@@ -1201,7 +1187,7 @@
     margin-top: 0;
   }
 
-  :is(.ext-databases, .ext-none, .ext-below > .ext-fold) {
+  :is(.ext-databases, .ext-below > .ext-fold) {
     margin-left: var(--space-4);
   }
 }
