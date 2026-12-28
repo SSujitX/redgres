@@ -143,7 +143,7 @@ test("a mailbox is added with the keyboard, what is wrong stands at the field, a
   const save = dialog.getByRole("button", { name: "Save and send a test" });
   await dialog.getByLabel("Write to").fill("me@example.com");
   await dialog.getByLabel("Mail server").fill("smtp.example");
-  await dialog.getByLabel("User name").fill("alerts@example.com");
+  await dialog.getByLabel("Username").fill("alerts@example.com");
   await expect(dialog.getByLabel("Sender")).toHaveValue("alerts@example.com");
   await dialog.getByLabel("Password of the mailbox").fill("abcd efgh ijkl");
   await expect(save).toBeDisabled();

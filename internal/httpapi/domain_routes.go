@@ -368,7 +368,7 @@ func (s *Server) handleDomainAccessPolicy(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if dep.hasAccessAllowPolicy() {
-		s.writeError(w, r, http.StatusConflict, CodeConflict, "The allowed emails are set already. Change them at Cloudflare, in Zero Trust under Access")
+		s.writeError(w, r, http.StatusConflict, CodeConflict, "The allowed e-mail addresses are set already. Change them at Cloudflare, in Zero Trust under Access")
 		return
 	}
 	var body struct {
@@ -622,7 +622,7 @@ func waitUFWRemoved(ctx context.Context, request string, limit time.Duration) bo
 
 func normalizeAccessEmails(raw []string) ([]string, error) {
 	if len(raw) == 0 {
-		return nil, errors.New("At least one email is required")
+		return nil, errors.New("At least one e-mail address is required")
 	}
 	if len(raw) > 8 {
 		return nil, errors.New("At most 8 emails are allowed")
@@ -632,11 +632,11 @@ func normalizeAccessEmails(raw []string) ([]string, error) {
 	for _, item := range raw {
 		email := strings.TrimSpace(strings.ToLower(item))
 		if email == "" || len(email) > 254 || strings.ContainsAny(email, " \t\r\n") {
-			return nil, errors.New("One of these is not an email address")
+			return nil, errors.New("One of these is not an e-mail address")
 		}
 		at := strings.IndexByte(email, '@')
 		if at < 1 || at == len(email)-1 || strings.Count(email, "@") != 1 {
-			return nil, errors.New("One of these is not an email address")
+			return nil, errors.New("One of these is not an e-mail address")
 		}
 		if _, ok := seen[email]; ok {
 			continue
@@ -645,7 +645,7 @@ func normalizeAccessEmails(raw []string) ([]string, error) {
 		out = append(out, email)
 	}
 	if len(out) == 0 {
-		return nil, errors.New("At least one email is required")
+		return nil, errors.New("At least one e-mail address is required")
 	}
 	return out, nil
 }

@@ -83,8 +83,8 @@ export default function CredentialTicket({
 
   const postgres = kind === "postgres";
   const pgadmin = kind === "pgadmin";
-  const identityLabel = pgadmin ? "Email" : "Username";
-  const identityCopy = pgadmin ? "Copy email" : "Copy username";
+  const identityLabel = pgadmin ? "E-mail" : "Username";
+  const identityCopy = pgadmin ? "Copy e-mail" : "Copy username";
   const title = pgadmin ? (
     "pgAdmin login"
   ) : oneTime ? (

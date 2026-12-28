@@ -573,7 +573,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
     event.preventDefault();
     const emails = allowEmails.map((e) => e.trim()).filter((e) => e !== "");
     if (emails.length === 0 || allowBusy) {
-      setAllowError("Enter at least one email address.");
+      setAllowError("Enter at least one e-mail address.");
       return;
     }
     if (emails.length > 8) {
@@ -956,7 +956,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
               {doorOpen
                 ? "Everybody can reach the sign-in page"
                 : accessAllow
-                  ? `Only allowed emails${doorUnasked ? ", not checked" : ""}`
+                  ? `Only allowed e-mail addresses${doorUnasked ? ", not checked" : ""}`
                   : "Nobody yet"}
             </dd>
           </div>
@@ -1247,7 +1247,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
           number={accessNumber}
           title={manualSteps ? "Add the records and protect the console" : "Say who may sign in"}
           state={stepState(configured, configured && accessAllow && !doorOpen)}
-          summary={doorOpen ? "Everybody can reach the sign-in page" : accessAllow ? "Only allowed emails" : undefined}
+          summary={doorOpen ? "Everybody can reach the sign-in page" : accessAllow ? "Only allowed e-mail addresses" : undefined}
         >
           {configured && !accessAllow && isManual ? (
             <>
@@ -1308,7 +1308,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
               <div className="field-stack">
                 {allowEmails.map((email, index) => (
                   <Fragment key={`access-email-${index}`}>
-                    <label htmlFor={`domain-access-email-${index}`}>Allowed email {index + 1}</label>
+                    <label htmlFor={`domain-access-email-${index}`}>Allowed e-mail address {index + 1}</label>
                     <input
                       id={`domain-access-email-${index}`}
                       name={`access_email_${index}`}
@@ -1346,7 +1346,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
                     disabled={allowBusy}
                     onClick={() => setAllowEmails([...allowEmails, ""])}
                   >
-                    Add another email
+                    Add another e-mail address
                   </button>
                 ) : null}
               </div>

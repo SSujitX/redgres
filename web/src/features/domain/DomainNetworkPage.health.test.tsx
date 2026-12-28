@@ -70,7 +70,7 @@ describe("what is true now", () => {
     const part = await status();
     expect(await within(part).findByText("Certificate valid until 3 April 2027")).toBeInTheDocument();
     expect(within(part).getByText("API token, accepted")).toBeInTheDocument();
-    expect(within(part).getByText("Only allowed emails")).toBeInTheDocument();
+    expect(within(part).getByText("Only allowed e-mail addresses")).toBeInTheDocument();
     expect(part.textContent).toContain("Checked 10 Jan 2027, 08:00");
     expect(screen.queryByRole("button", { name: "Get it again" })).not.toBeInTheDocument();
   });
@@ -175,7 +175,7 @@ describe("what is true now", () => {
     const step = await screen.findByRole("region", { name: "Say who may sign in" });
     expect(await within(step).findByText("Everybody can reach the sign-in page")).toBeInTheDocument();
     expect(within(step).getByText("Now")).toBeInTheDocument();
-    expect(screen.queryByText("Only allowed emails")).not.toBeInTheDocument();
+    expect(screen.queryByText("Only allowed e-mail addresses")).not.toBeInTheDocument();
   });
 
   it("says in sentences what the DNS servers know about records made by hand", async () => {
@@ -199,7 +199,7 @@ describe("what is true now", () => {
     server({ health: { ...well, door: { state: "open" } } });
     render(<DomainNetworkPage csrf={csrf} />);
     expect(await screen.findByText("Everybody can reach the sign-in page.")).toBeInTheDocument();
-    expect(screen.queryByText("Only allowed emails")).not.toBeInTheDocument();
+    expect(screen.queryByText("Only allowed e-mail addresses")).not.toBeInTheDocument();
     const link = screen.getByRole("link", { name: "Open Access at Cloudflare" });
     expect(link).toHaveAttribute("href", expect.stringMatching(/^https:\/\/one\.dash\.cloudflare\.com\//));
     expect(link).toHaveAttribute("rel", "noreferrer");
@@ -211,7 +211,7 @@ describe("what is true now", () => {
     expect(await screen.findByText(/could not be checked/)).toBeInTheDocument();
     expect(screen.getByText("Certificate in use")).toBeInTheDocument();
     expect(screen.getByText("API token, not checked")).toBeInTheDocument();
-    expect(screen.getByText("Only allowed emails, not checked")).toBeInTheDocument();
+    expect(screen.getByText("Only allowed e-mail addresses, not checked")).toBeInTheDocument();
     now.health = well;
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
     expect(await screen.findByText("Certificate valid until 3 April 2027")).toBeInTheDocument();

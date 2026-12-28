@@ -199,11 +199,11 @@ test.describe("Domain & Network wizard", () => {
 
     await expect(page.getByText(/is connected\. Continue with the next step/)).toBeVisible();
     await expect(page.getByText("tun-e2e-1").first()).toBeVisible();
-    await expect(page.getByText("Only allowed emails")).not.toBeVisible();
+    await expect(page.getByText("Only allowed e-mail addresses")).not.toBeVisible();
 
-    await page.getByLabel("Allowed email 1").fill("owner@example.com");
+    await page.getByLabel("Allowed e-mail address 1").fill("owner@example.com");
     await page.getByRole("button", { name: "Allow these people" }).click();
-    await expect(page.getByText("Only allowed emails").first()).toBeVisible();
+    await expect(page.getByText("Only allowed e-mail addresses").first()).toBeVisible();
 
     await expect(page.getByRole("link", { name: `https://${CONSOLE}` })).toHaveAttribute("href", `https://${CONSOLE}`);
     await expect(page.getByText("then closes by itself")).toBeVisible();
@@ -252,7 +252,7 @@ test.describe("Domain & Network wizard", () => {
     await expect(page.getByRole("button", { name: "Close it now" })).not.toBeVisible();
 
     await page.getByRole("button", { name: "Access configured manually" }).click();
-    await expect(page.getByText("Only allowed emails").first()).toBeVisible();
+    await expect(page.getByText("Only allowed e-mail addresses").first()).toBeVisible();
     await expect(page.getByRole("button", { name: "Close it now" })).toBeVisible();
   });
 

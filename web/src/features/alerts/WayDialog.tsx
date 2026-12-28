@@ -191,7 +191,7 @@ export default function WayDialog({ csrf, way, returnFocusRef, onNavigate, onSav
                     ))}
                   </select>
                 </div>
-                <Field {...field("user")} inputMode="email" label="User name" hint="Most often the whole e-mail address." />
+                <Field {...field("user")} inputMode="email" label="Username" hint="Most often the whole e-mail address." />
                 <Field
                   {...field("password")}
                   type="password"

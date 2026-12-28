@@ -6,7 +6,7 @@ test("a domain that is well says until when, and asks for nothing", async ({ she
   await page.goto("/domain");
   await expect(page.getByText("Certificate valid until 3 April 2027")).toBeVisible();
   await expect(page.getByText("API token, accepted")).toBeVisible();
-  await expect(page.getByText("Only allowed emails")).toBeVisible();
+  await expect(page.getByText("Only allowed e-mail addresses")).toBeVisible();
   await expect(page.getByRole("button", { name: "Get it again" })).toHaveCount(0);
   await expect(page.locator(".domain-trouble")).toHaveCount(0);
 });

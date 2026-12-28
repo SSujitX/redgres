@@ -560,10 +560,10 @@ describe("DomainNetworkPage", () => {
     expect(await screen.findByRole("button", { name: "Allow these people" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Close it now" })).not.toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText("Allowed email 1"), { target: { value: "owner@example.com" } });
+    fireEvent.change(screen.getByLabelText("Allowed e-mail address 1"), { target: { value: "owner@example.com" } });
     fireEvent.click(screen.getByRole("button", { name: "Allow these people" }));
 
-    expect((await screen.findAllByText("Only allowed emails")).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("Only allowed e-mail addresses")).length).toBeGreaterThan(0);
     const step = screen.getByRole("region", { name: "Close the setup address" });
     expect(step).toHaveTextContent(
       "Open https://console.example.com and sign in there. The setup address on port 8989 then closes by itself. Go on in the new tab, because this page signs you out.",
@@ -583,7 +583,7 @@ describe("DomainNetworkPage", () => {
     // The sign-in is the next step. The button must not look like it.
     expect(within(step).getByRole("button", { name: "Close it now" })).not.toHaveClass("primary-button");
     expect(screen.getByText("Open")).toBeInTheDocument();
-    expect(screen.queryByLabelText("Allowed email 1")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Allowed e-mail address 1")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Close it now" }));
     const dialog = await screen.findByRole("dialog", { name: "Close the setup address?" });
@@ -696,11 +696,11 @@ describe("DomainNetworkPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Apply domain" }));
     expect(await screen.findByText("Nobody yet")).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText("Allowed email 1"), { target: { value: "owner@example.com" } });
+    fireEvent.change(screen.getByLabelText("Allowed e-mail address 1"), { target: { value: "owner@example.com" } });
     fireEvent.click(screen.getByRole("button", { name: "Allow these people" }));
 
     const status = screen.getByRole("heading", { name: "Status" }).closest("section") as HTMLElement;
-    await waitFor(() => expect(within(status).getByText(/^Only allowed emails/)).toBeInTheDocument());
+    await waitFor(() => expect(within(status).getByText(/^Only allowed e-mail addresses/)).toBeInTheDocument());
     expect(within(status).getByText("tun-1")).toBeInTheDocument();
     expect(within(status).getByText("Tunnel ID")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
@@ -780,7 +780,7 @@ describe("DomainNetworkPage", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Access configured manually" }));
 
-    expect((await screen.findAllByText("Only allowed emails")).length).toBeGreaterThanOrEqual(1);
+    expect((await screen.findAllByText("Only allowed e-mail addresses")).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByRole("button", { name: "Close it now" })).toBeInTheDocument();
     // Any other way in front of the console does not close it.
     expect(screen.getByText(/then closes by itself, if a Cloudflare tunnel leads to the console\. Go on in the new tab/)).toBeInTheDocument();

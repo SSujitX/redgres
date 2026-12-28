@@ -58,7 +58,7 @@ it("adds a mailbox, sends a test at once, and says how it went", async () => {
   const save = screen.getByRole("button", { name: "Save and send a test" });
   type("Write to", "me@example.com");
   type("Mail server", "smtp.example.com");
-  type("User name", "you@example.com");
+  type("Username", "you@example.com");
   expect(screen.getByLabelText("Sender")).toHaveValue("you@example.com");
   type("Password of the mailbox", "abcd efgh ijkl");
   expect(save).toBeDisabled();

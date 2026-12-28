@@ -92,7 +92,7 @@ func (s *Server) handleDomainManualConfirmAccess(w http.ResponseWriter, r *http.
 		return
 	}
 	if dep.DNSProvider != "manual" {
-		s.writeError(w, r, http.StatusConflict, CodeConflict, "Redgres set this domain up itself. Enter the allowed emails instead")
+		s.writeError(w, r, http.StatusConflict, CodeConflict, "Redgres set this domain up itself. Enter the allowed e-mail addresses instead")
 		return
 	}
 	if dep.AccessManualConfirmed {
