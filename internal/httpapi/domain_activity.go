@@ -235,7 +235,7 @@ func (s *Server) currentDomainActivity(dep deployment, snap map[string]any, ok b
 	if ok && snap["in_progress"] == true || dep.DisconnectPending || dep.DNSProvider == "manual" {
 		return snap
 	}
-	step := domainActivityStep{ID: "issue_tls", Label: domainActivityLabels["issue_tls"]}
+	operation, step := "tls", domainActivityStep{ID: "issue_tls", Label: domainActivityLabels["issue_tls"]}
 	hostState := s.hostTLS()
 	hosts := []string{dep.DBHostname, dep.rsHostname()}
 	resultFile := s.cfg.TLSIssueResultFile
@@ -252,6 +252,9 @@ func (s *Server) currentDomainActivity(dep deployment, snap map[string]any, ok b
 		if !failure.RetryAfter.IsZero() {
 			step.RetryAfter = failure.RetryAfter.Format(time.RFC3339)
 		}
+	case ok && s.domainActivity.failedBefore("token", s.trialSettled()):
+		operation, step.ID, step.Label = "token", "try_renewal", domainActivityLabels["try_renewal"]
+		step.State = domainActivityDone
 	case tlsops.IssueResultCovers(resultFile, hosts):
 		if ok && !s.domainActivity.failedBefore("tls", s.certificateSettled()) {
 			return snap
@@ -261,10 +264,20 @@ func (s *Server) currentDomainActivity(dep deployment, snap map[string]any, ok b
 		return snap
 	}
 	return map[string]any{
-		"operation":   "tls",
+		"operation":   operation,
 		"in_progress": step.State == domainActivityRunning,
 		"steps":       []domainActivityStep{step},
 	}
+}
+
+// trialSettled is when a trial with the token of now last went well. The root job makes it
+// also when nobody waits for it any more.
+func (s *Server) trialSettled() time.Time {
+	path, _ := tlsops.RenewalFiles(s.cfg.TLSIssueResultFile)
+	if renewal, looked := tlsops.ReadRenewal(path); looked && renewal.Trial.Failed == "" {
+		return renewal.Trial.At
+	}
+	return time.Time{}
 }
 
 // certificateSettled is when the root job last left the certificate in order: when it
