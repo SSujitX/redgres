@@ -22,10 +22,12 @@ import (
 // What one failure costs a backup (ADR-034), with a real PostgreSQL, a real Redis and a
 // real disk that is too small. See docs/TESTING.md for the machine.
 
-// partsHost has a small and a large database of a project.
-func partsHost(t *testing.T) *runner {
+// partsHost has a small and a large database of a project. The second result makes one
+// backup, with new sources as in the job: they collect what they see.
+func partsHost(t *testing.T, redis ...redisSource) (*runner, func() error) {
 	t.Helper()
 	r, sql, out := liveBackup(t)
+	fresh := *r.sources[0].(*postgresSource)
 	r.offHost = copyNothing
 	t.Cleanup(func() { t.Logf("%s", out) })
 	drop := func() {
@@ -39,7 +41,14 @@ CREATE ROLE parts LOGIN; GRANT parts TO redgres_admin;
 CREATE DATABASE parts_small OWNER parts; CREATE DATABASE parts_large OWNER parts;`)
 	sql("parts_small", `SET ROLE parts; CREATE TABLE t AS SELECT generate_series(1, 100) AS id;`)
 	sql("parts_large", `SET ROLE parts; CREATE TABLE t AS SELECT i AS id, repeat(md5(i::text), 30) AS v FROM generate_series(1, 100000) i;`)
-	return r
+	return r, func() error {
+		postgres := fresh
+		r.sources = []source{&postgres}
+		for _, source := range redis {
+			r.sources = append(r.sources, &source)
+		}
+		return r.run(t.Context())
+	}
 }
 
 // opens says why the newest tested backup does not open the deletion of a database.
@@ -57,7 +66,7 @@ func opens(t *testing.T, r *runner, database string) string {
 }
 
 func TestLiveSmallDiskForTheTest(t *testing.T) {
-	r := partsHost(t)
+	r, run := partsHost(t)
 	roomy := r.scratchRoot
 	// 512 MiB for a new cluster and 256 MiB that stay free, beside twice the database.
 	disk := func(size string) {
@@ -70,7 +79,7 @@ func TestLiveSmallDiskForTheTest(t *testing.T) {
 	}
 
 	disk("850m")
-	noError(t, r.run(t.Context()))
+	noError(t, run())
 	want := []backup.Gap{{Part: backup.PartDatabase, Name: "parts_large", Reason: backup.UntestedNoRoom}}
 	status := loadStatus(t, r)
 	if !slices.Equal(status.LastBackup.Untested, want) || len(status.LastBackup.FailedDatabases) != 0 || status.LastRestoreTest.Outcome != backup.OutcomeSucceeded {
@@ -89,7 +98,7 @@ func TestLiveSmallDiskForTheTest(t *testing.T) {
 
 	// No room for any of them: all is saved, and the one that was tested stays the evidence.
 	disk("300m")
-	noError(t, r.run(t.Context()))
+	noError(t, run())
 	status = loadStatus(t, r)
 	if want := []backup.Gap{{Part: backup.PartDatabases, Reason: backup.UntestedNoRoom}}; !slices.Equal(status.LastBackup.Untested, want) || status.LastRun.Outcome != backup.OutcomeSucceeded {
 		t.Errorf("the status says %s and %s", asText(status.LastBackup), asText(status.LastRun))
@@ -99,7 +108,7 @@ func TestLiveSmallDiskForTheTest(t *testing.T) {
 	}
 
 	r.scratchRoot = roomy
-	noError(t, r.run(t.Context()))
+	noError(t, run())
 	if reason := opens(t, r, "parts_large"); reason != "" || len(loadStatus(t, r).LastBackup.Untested) != 0 {
 		t.Errorf("with room again: %s", reason)
 	}
@@ -137,8 +146,7 @@ func partsRedis(t *testing.T) (config.Config, func(args ...string) string) {
 
 func TestLiveBackupOutlastsRedis(t *testing.T) {
 	cfg, cli := partsRedis(t)
-	r := partsHost(t)
-	r.sources = append(r.sources, &redisSource{cfg: cfg})
+	r, run := partsHost(t, redisSource{cfg: cfg})
 	control := func(args ...string) {
 		t.Helper()
 		if out, err := exec.Command(dockerBinary, append(args, redisContainer)...).CombinedOutput(); err != nil {
@@ -158,7 +166,7 @@ func TestLiveBackupOutlastsRedis(t *testing.T) {
 	complete := func(when string) {
 		t.Helper()
 		answers()
-		noError(t, r.run(t.Context()))
+		noError(t, run())
 		set := loadCurrent(t, r).BackupSetID
 		if in := readInventory(t, r, set); len(in.Without) != 0 || len(in.Untested) != 0 || in.RedisData.Keys != 300 {
 			t.Fatalf("%s: %d keys, without %s, not tested %s", when, in.RedisData.Keys, asText(in.Without), asText(in.Untested))
@@ -170,7 +178,7 @@ func TestLiveBackupOutlastsRedis(t *testing.T) {
 		t.Helper()
 		before := loadCurrent(t, r).BackupSetID
 		started := time.Now()
-		err := r.run(t.Context())
+		err := run()
 		t.Logf("%s: %v, after %s", when, err, time.Since(started).Round(time.Second))
 		wantFailure(t, r, err, code)
 		manifest, want := loadCurrent(t, r), []backup.Gap{{Part: backup.PartRedis, Reason: code}}
