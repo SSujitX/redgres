@@ -17,6 +17,26 @@ it.each<[string, Finding, string]>([
     "The last backup did not work. For 9 hours.",
   ],
   [
+    "a late copy says when the last one arrived",
+    { id: "copy", level: "look", since: ago(2), params: { reason: "late", at: ago(9 * 24) } },
+    "The newest backups have no copy outside of this server. The last copy arrived 9 days ago.",
+  ],
+  [
+    "a certificate says when it ran out, and not when the warning began",
+    { id: "certificate", level: "serious", since: ago(23 * 24), params: { at: ago(3) } },
+    "The certificate of the databases has run out. Programs that check it refuse to connect. It ran out 3 hours ago.",
+  ],
+  [
+    "one that still works says only in how many days it runs out",
+    { id: "certificate", level: "look", since: ago(9 * 24), params: { count: 12, at: ago(-12.5 * 24) } },
+    "The certificate of the databases runs out in 12 days, and no newer one is in use. Programs that check it then refuse to connect.",
+  ],
+  [
+    "a wrong one says since when",
+    { id: "certificate", level: "serious", since: ago(9), params: { reason: "no_tls" } },
+    "The databases do not encrypt connections. Programs that ask for encryption cannot connect. For 9 hours.",
+  ],
+  [
     "refused sign-ins are over when they stop",
     { id: "sign_ins_refused", level: "look", since: ago(21), params: { count: 16, at: ago(20) } },
     "16 sign-ins to the console were refused within one hour. 20 hours ago.",
