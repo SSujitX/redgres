@@ -771,6 +771,8 @@ redgres_install_file() {
   /usr/bin/mkdir -p "$(/usr/bin/dirname "${dest}")"
   if /usr/bin/install -m "${mode}" "${src}" "${next}" && { [[ "$#" -eq 0 ]] || /usr/bin/sed -i "$@" "${next}"; } &&
     /usr/bin/sync "${next}" && /usr/bin/mv -fT -- "${next}" "${dest}"; then
+    # SELinux gives a label by the name, and until here it was another one.
+    ! declare -F redgres_rhel_restore_labels >/dev/null || redgres_rhel_restore_labels "${dest}"
     return 0
   fi
   /usr/bin/rm -f -- "${next}"

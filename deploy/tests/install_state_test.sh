@@ -2278,6 +2278,10 @@ t 'a power cut leaves every file of an update old or new, and never empty' '
   REDGRES_SELINUX_ENABLED=/bin/false redgres_write_backup_timer "backup run, backup due"
   files=5; power_cut "${W}/conf" "${W}/units"
   redgres_write_backup_timer "backup run"; power_cut "${W}/units" "${W}/conf"; grep -qx "Unit=redgres-backup.service" "${W}/units/redgres-backup.timer"
+  # On AlmaLinux it gets the label of its own name, not that of the name before.
+  ( redgres_rhel_restore_labels() { [[ -s "$1" ]] && printf "%s\n" "$@" >"${W}/labels"; }
+    redgres_install_file "${REPO}/deploy/systemd/journald@redgres.conf" "${W}/conf/journald@redgres.conf" 0644 )
+  [[ "$(cat "${W}/labels")" == "${W}/conf/journald@redgres.conf" ]]
   # When a disk is full, the one that is there stays, and nothing half beside it.
   /usr/bin/sync() { return 1; }; cp "${W}/units/redgres-backup.timer" "${W}/one"
   fails redgres_write_backup_timer "backup run, backup due"; cmp "${W}/one" "${W}/units/redgres-backup.timer"; [[ -z "$(find "${W}/units" -name "*~")" ]]'
