@@ -1101,6 +1101,38 @@ pg_dump -h 127.0.0.1 -U "$ROLE" --format=custom --table-and-children="$TABLE" "$
     note: "NAME is the name of the table, such as public.orders. A name with capitals or spaces needs both kinds of quotes: 'public.\"Order\"'. Brings the table with its rows, indexes, rules and triggers. If a table with this name is still there, nothing is changed.",
   },
   {
+    id: "table-back-without",
+    group: "restore",
+    title: "Bring the table back without rows that point to nothing",
+    text: `${restrictKey}
+GONE=$(${plainStrings} \\
+  psql -X -q -At -h 127.0.0.1 -U "$ROLE" -d "$FROM" -v ON_ERROR_STOP=1 -v name="$TABLE" <<'SQL'
+SELECT :'name'::regclass::oid AS id \\gset
+SET search_path = '';
+WITH RECURSIVE part (id) AS (
+  SELECT :id::oid
+  UNION
+  SELECT inhrelid FROM part JOIN pg_inherits ON inhparent = part.id
+)
+SELECT format('DELETE FROM %s t WHERE %s AND NOT EXISTS (SELECT FROM %s p WHERE %s);', conrelid::regclass,
+  string_agg(format('t.%I IS NOT NULL', a.attname), ' AND '), confrelid::regclass,
+  string_agg(format('p.%I = t.%I', f.attname, a.attname), ' AND '))
+FROM pg_constraint c, unnest(conkey, confkey) AS k (here, there), pg_attribute a, pg_attribute f
+WHERE contype = 'f' AND conparentid = 0 AND conrelid IN (SELECT id FROM part)
+  AND a.attrelid = conrelid AND a.attnum = here AND f.attrelid = confrelid AND f.attnum = there
+GROUP BY c.oid, conrelid, confrelid ORDER BY confrelid = conrelid, c.oid;
+SQL
+) && {
+  pg_dump -h 127.0.0.1 -U "$ROLE" --section=pre-data --section=data --table-and-children="$TABLE" "$FROM" &&
+    printf '%s\\n' "\\\\restrict $K" "$GONE" "\\\\unrestrict $K" &&
+    pg_dump -h 127.0.0.1 -U "$ROLE" --section=post-data --table-and-children="$TABLE" "$FROM" ||
+    echo 'The dump failed.'
+} | psql -X -q -o /dev/null -h 127.0.0.1 -U "$ROLE" -d "$TO" -v ON_ERROR_STOP=1 --single-transaction &&
+  echo "$TABLE is back." || echo 'Nothing was changed.'`,
+    effect: "changes",
+    note: "The table of the command before. A row that names something which is not in the database any more, such as an order of a deleted customer, stays in the copy. All others come back, with everything that belongs to the table.",
+  },
+  {
     id: "table-links",
     group: "restore",
     title: "What went with the table?",
