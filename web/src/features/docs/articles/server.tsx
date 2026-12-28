@@ -727,6 +727,14 @@ export function FilesSettings() {
           <code>POSTGRES_TRUNCATE</code>, <code>POSTGRES_DROP</code>, <code>REDIS_KEY_EDIT</code> and{" "}
           <code>REDIS_KEY_DELETE</code>.
         </Term>
+        <Term name={<code>REDGRES_PROXY_ACCOUNT</code>}>
+          The account of your own proxy in front of the console, such as nginx. Leave it out when PHP or another program of
+          your websites runs under the same account. See{" "}
+          <DocLink to="connect-domain" at="With DNS elsewhere">
+            With DNS elsewhere
+          </DocLink>
+          .
+        </Term>
       </Terms>
       <p>
         Leave all others as they are. <code>REDGRES_BASE_URL</code> and <code>REDGRES_COOKIE_SECURE</code> are written
