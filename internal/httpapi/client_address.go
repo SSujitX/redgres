@@ -49,7 +49,7 @@ type visitor struct {
 	// counted is what the brake on guessing counts for: the address, or for a program on this
 	// server its account. A website here can then not lock out the owner who comes through SSH.
 	counted func() string
-	// root is a program of root on this server, such as SSH.
+	// root is a program of root on this server that speaks for itself, such as SSH.
 	root func() bool
 }
 
@@ -58,34 +58,45 @@ func (s *Server) withVisitor(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// A tool call of an assistant is a request inside a request, and has the visitor of the outer one.
 		if _, inside := r.Context().Value(ctxVisitor{}).(*visitor); !inside {
-			r = r.WithContext(context.WithValue(r.Context(), ctxVisitor{}, s.visitorOf(r)))
+			v := s.visitorOf(r)
+			// Who may name a visitor can be a question for the control state, which has one
+			// connection. Asked for the first time inside a transaction, it would wait for itself.
+			if namesVisitor(r) {
+				v.ip()
+			}
+			r = r.WithContext(context.WithValue(r.Context(), ctxVisitor{}, v))
 		}
 		next.ServeHTTP(w, r)
 	})
 }
 
+const visitorHeader = "CF-Connecting-IP"
+
+func namesVisitor(r *http.Request) bool { return len(r.Header.Values(visitorHeader)) > 0 }
+
 func (s *Server) visitorOf(r *http.Request) *visitor {
 	v := &visitor{ip: sync.OnceValue(func() string {
 		cf := ""
-		if values := r.Header.Values("CF-Connecting-IP"); len(values) == 1 && s.forwards(r) {
+		if values := r.Header.Values(visitorHeader); len(values) == 1 && s.forwards(r) {
 			cf = values[0]
 		}
 		return auth.EffectiveClientIP(r.RemoteAddr, cf)
 	})}
-	account := func() (uint32, bool) {
-		if !auth.IsLoopbackIP(v.ip()) {
-			return 0, false
-		}
-		return accountOfPeer(r)
-	}
 	v.counted = func() string {
-		if uid, ok := account(); ok {
-			return v.ip() + " account " + strconv.FormatUint(uint64(uid), 10)
+		if !auth.IsLoopbackIP(v.ip()) {
+			return v.ip()
 		}
-		return v.ip()
+		// All of 127.0.0.0/8 is this server, and a program chooses freely from where it calls.
+		if uid, ok := accountOfPeer(r); ok {
+			return "127.0.0.1 account " + strconv.FormatUint(uint64(uid), 10)
+		}
+		return "127.0.0.1"
 	}
 	v.root = func() bool {
-		uid, ok := account()
+		if namesVisitor(r) || !auth.IsLoopbackIP(v.ip()) {
+			return false
+		}
+		uid, ok := accountOfPeer(r)
 		return ok && uid == 0
 	}
 	return v

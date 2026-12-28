@@ -2,11 +2,13 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // from is a request of a program of this server, as ConnContext and withVisitor hand it on.
@@ -38,9 +40,9 @@ func TestWhoMayNameAVisitor(t *testing.T) {
 		"the proxy with two headers":        {uid: 33, proxy: "33", headers: []string{visitor, "198.51.100.1"}, ip: "127.0.0.1", counted: "127.0.0.1 account 33"},
 		"the proxy with something else":     {uid: 33, proxy: "33", headers: []string{"no address"}, ip: "127.0.0.1", counted: "127.0.0.1 account 33"},
 		"another one than the proxy":        {uid: 34, proxy: "33", headers: []string{visitor}, ip: "127.0.0.1", counted: "127.0.0.1 account 34"},
-		"an account that is not there":      {uid: 0, proxy: "no-such-account", headers: []string{visitor}, ip: "127.0.0.1", counted: "127.0.0.1 account 0", root: true},
+		"an account that is not there":      {uid: 0, proxy: "no-such-account", headers: []string{visitor}, ip: "127.0.0.1", counted: "127.0.0.1 account 0"},
 		"root, and a domain by hand":        {uid: 0, provider: "manual", headers: []string{visitor}, ip: visitor, counted: visitor},
-		"root, and the tunnel of Redgres":   {uid: 0, provider: "cloudflare", headers: []string{visitor}, ip: "127.0.0.1", counted: "127.0.0.1 account 0", root: true},
+		"root, and the tunnel of Redgres":   {uid: 0, provider: "cloudflare", headers: []string{visitor}, ip: "127.0.0.1", counted: "127.0.0.1 account 0"},
 		"root through SSH":                  {uid: 0, ip: "127.0.0.1", counted: "127.0.0.1 account 0", root: true},
 		"root by hand, and SSH beside that": {uid: 0, provider: "manual", ip: "127.0.0.1", counted: "127.0.0.1 account 0", root: true},
 	} {
@@ -103,5 +105,80 @@ func TestAWebsiteDoesNotLockOutTheOwnerBehindSSH(t *testing.T) {
 	var address string
 	if err := f.srv.db.QueryRow(`SELECT client_ip FROM audit_events WHERE action = 'owner.login' AND outcome = 'failure' LIMIT 1`).Scan(&address); err != nil || address != "127.0.0.1" {
 		t.Fatalf("the audit log says %q, %v", address, err)
+	}
+}
+
+// All of 127.0.0.0/8 is this server, and a program may call from any of it. One account is
+// one, from wherever it calls.
+func TestAProgramHereIsOneWhateverAddressItTakes(t *testing.T) {
+	for _, uid := range []uint32{33, 0} {
+		f := newSignInFixture(t)
+		f.srv.forwards = f.srv.forwardsOthers
+		try := func(from string) int {
+			req := httptest.NewRequest("POST", "/api/v1/auth/login", strings.NewReader(`{"username":"admin","password":"a wrong password"}`))
+			req.RemoteAddr, req.Host = from+":12345", "127.0.0.1:8790"
+			req.Header.Set("Origin", "http://127.0.0.1:8790")
+			req.Header.Set("Content-Type", "application/json")
+			req = req.WithContext(context.WithValue(req.Context(), ctxPeer{}, peerAccount(func() (uint32, bool) { return uid, true })))
+			rec := httptest.NewRecorder()
+			f.h.ServeHTTP(rec, req)
+			return rec.Code
+		}
+		for n := range 5 {
+			if got := try("127.0.7." + strconv.Itoa(n+2)); got != http.StatusUnauthorized {
+				t.Fatalf("account %d, try %d: %d", uid, n+1, got)
+			}
+		}
+		if got := try("127.99.0.1"); got != http.StatusTooManyRequests {
+			t.Fatalf("account %d goes on from another address: %d", uid, got)
+		}
+	}
+}
+
+// A tunnel that the owner set up runs as root, and whether it may name visitors stands in the
+// control state. That has one connection, and these two ask for the address while they write.
+func TestATunnelByHandDoesNotWaitForItself(t *testing.T) {
+	through := func(req *http.Request) *http.Request {
+		req.Host, req.RemoteAddr = "console.example.com", "127.0.0.1:12345"
+		req.Header.Set("CF-Connecting-IP", "203.0.113.9")
+		ctx, cancel := context.WithTimeout(req.Context(), 5*time.Second)
+		t.Cleanup(cancel)
+		return req.WithContext(context.WithValue(ctx, ctxPeer{}, peerAccount(func() (uint32, bool) { return 0, true })))
+	}
+	byHand := deployment{DNSProvider: "manual", Hostname: "console.example.com", ConsoleHostname: "console.example.com"}
+
+	f := newBackupsFixture(t)
+	f.add(testSet{id: setA, at: daysAgo(1), databases: map[string]string{"storefront": "rows"}})
+	f.srv.forwards = f.srv.forwardsOthers
+	if err := (domainStore{f.srv.db}).Save(t.Context(), byHand); err != nil {
+		t.Fatal(err)
+	}
+	ticket := f.ticket(setA)
+	rec := httptest.NewRecorder()
+	f.h.ServeHTTP(rec, through(f.request(http.MethodGet, backupsPath+"/download/"+ticket.Ticket, "")))
+	if rec.Code != http.StatusOK || int64(rec.Body.Len()) != ticket.SizeBytes {
+		t.Fatalf("the download: %d, %d bytes of %d", rec.Code, rec.Body.Len(), ticket.SizeBytes)
+	}
+
+	srv, _ := testServer(t, nil)
+	srv.forwards = srv.forwardsOthers
+	seedOwner(t, srv)
+	if err := (domainStore{srv.db}).Save(t.Context(), byHand); err != nil {
+		t.Fatal(err)
+	}
+	h := srv.Handler()
+	cookie, csrf := login(t, h)
+	req := authed("POST", "/api/v1/api-keys", cookie, csrf, `{"name":"laptop","capabilities":["postgres.read"],"expires_in_days":90,"owner_password":"`+ownerPassword+`"}`)
+	req.Host, req.RemoteAddr = "127.0.0.1:8790", "127.0.0.1:12345"
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	var made apiKeyCreatedBody
+	if err := json.Unmarshal(rec.Body.Bytes(), &made); err != nil || rec.Code != http.StatusCreated {
+		t.Fatalf("the key: %d %s", rec.Code, rec.Body)
+	}
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, through(authed("DELETE", "/api/v1/api-keys/"+made.Key.ID, cookie, csrf, "")))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("deleting the key: %d %s", rec.Code, rec.Body)
 	}
 }
