@@ -521,7 +521,7 @@ systemctl start redgres
 
 Sign in, and check the audit log. API keys that were deleted after the backup work again, as long as the owner password was the same: look through them under **API and MCP** and delete them once more. Use a Redgres version that is not older than the one in the manifest.
 
-The [second step at sign-in](OPERATIONS.md#second-step-at-sign-in) is as it was at the time of the backup, too. On the same server the app from then fits again, also one on a phone that is lost, and recovery codes used since then work once more: turn it off and on again in **Settings**. On another server the file that opens its key is not there, so no code of the app fits. Sign in with a recovery code, or run `sudo /opt/redgres/current/redgres two-step off`, and turn it on again.
+The [second step at sign-in](OPERATIONS.md#second-step-at-sign-in) is as it was at the time of the backup, too. On the same server the app and the recovery codes from then fit again, also an app on a phone that is lost and codes used since then: turn it off and on again in **Settings**. On another server the file that opens its key is not there, so no code of the app fits: sign in with a recovery code from then, and turn it off and on again. When nothing that you have fits, run `sudo /opt/redgres/current/redgres two-step off`, and turn it on again.
 
 ### 8.6 After a restore
 
