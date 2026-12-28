@@ -554,6 +554,17 @@ it("keeps asking a server that does not answer", async () => {
   expect(screen.getByRole("button", { name: "Install 11 updates" })).toBeInTheDocument();
 });
 
+it("says that it goes on asking also when the server has an error of its own", async () => {
+  const known = care;
+  care = { error: { code: "dependency_unavailable", message: "Redgres could not find out what is waiting on this server" } } as never;
+  await open();
+  expect(screen.getByRole("alert")).toHaveTextContent(/^Redgres could not find out what is waiting on this server\. This page keeps asking\.$/);
+  care = known;
+  await settle(2000);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByRole("button", { name: "Install 11 updates" })).toBeInTheDocument();
+});
+
 it("keeps the dialog open with the reason when the server refuses", async () => {
   await open();
   const refuse = (status: number, code: string, headers?: Record<string, string>) => {

@@ -77,7 +77,7 @@ export function useCare(onEnd: (run: CareRun) => void): ServerCare {
         if (isBusy(before)) {
           setSilentSince(Date.now() - quietFrom >= patience ? quietFrom : 0);
         } else {
-          setError(answer.error || noAnswer);
+          setError(answer.error ? `${answer.error} This page keeps asking.` : noAnswer);
         }
       }
       if (answer.care === null || isBusy(answer.care.run)) {
