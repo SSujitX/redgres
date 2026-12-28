@@ -154,7 +154,7 @@ func sentAt(record *backupwork.Copies, backup string) time.Time {
 // owner, and from the copies that Redgres sends itself. Whoever wants to know whether they
 // work asks this.
 func (s *Server) offHost(status backup.Status, record *backupwork.Copies) backupOffHostBody {
-	out := backupOffHostBody{Configured: s.cfg.BackupOffHostCommand != "" || record != nil, OffHostStatus: status.OffHost}
+	out := backupOffHostBody{Configured: s.cfg.BackupOffHostCommand != "" || record != nil, CommandAt: status.OffHost.LastGoodAt, OffHostStatus: status.OffHost}
 	if record == nil {
 		return out
 	}

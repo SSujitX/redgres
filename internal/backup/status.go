@@ -167,9 +167,6 @@ func LoadStatus(catalogDir string, now time.Time) (Status, error) {
 	if off := &status.OffHost; off.LastGoodAt == nil { // the same
 		off.LastGoodAt = off.CopiedAt
 	}
-	if off := &status.OffHost; off.LastGoodAt == nil { // the same
-		off.LastGoodAt = off.CopiedAt
-	}
 	return status, nil
 }
 

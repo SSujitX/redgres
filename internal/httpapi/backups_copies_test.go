@@ -345,6 +345,9 @@ func TestTheStatusKnowsTheCopies(t *testing.T) {
 
 	record := sentRecord(setA, made)
 	f.say(f.srv.backups.host.copies, record)
+	if got := f.status().OffHost; !got.CommandAt.Equal(older) {
+		t.Fatalf("the command and a copy: %+v", got)
+	}
 	if got := f.status().OffHost; !got.Configured || !got.Completed || !got.CopiedAt.Equal(*record.Good.EndedAt) || !got.LastGoodAt.Equal(*record.Good.EndedAt) || got.Failed != "command_failed" {
 		t.Fatalf("with a copy: %+v", got)
 	}
@@ -354,7 +357,7 @@ func TestTheStatusKnowsTheCopies(t *testing.T) {
 	record.Good.MadeAt = older // and the one of today did not work
 	record.Last.Failed = copystore.NoRoom
 	f.say(f.srv.backups.host.copies, record)
-	if got := f.status().OffHost; !got.Configured || got.Completed || got.CopiedAt != nil || !got.LastGoodAt.Equal(*record.Good.EndedAt) || got.Failed != "no_room" {
+	if got := f.status().OffHost; got.CommandAt != nil || !got.Configured || got.Completed || got.CopiedAt != nil || !got.LastGoodAt.Equal(*record.Good.EndedAt) || got.Failed != "no_room" {
 		t.Fatalf("a failed copy: %+v", got)
 	}
 }
