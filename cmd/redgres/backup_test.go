@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/SSujitX/redgres/internal/backup"
+	"github.com/SSujitX/redgres/internal/backupwork"
 )
 
 func TestBackupStatusNamesTheDatabasesWithoutABackup(t *testing.T) {
@@ -15,7 +16,7 @@ func TestBackupStatusNamesTheDatabasesWithoutABackup(t *testing.T) {
 	status := backup.Status{LastBackup: set}
 	print := func() string {
 		var out bytes.Buffer
-		printStatus(&out, status, true)
+		printStatus(&out, status, true, nil)
 		return out.String()
 	}
 	if got := print(); strings.Contains(got, "WITHOUT") || !strings.Contains(got, "not completed") {
@@ -57,5 +58,29 @@ The restore test of the last backup:
 `
 	if got := print(); !strings.HasSuffix(got, gaps) {
 		t.Fatalf("status:\n%s\nwant at the end:%s", got, gaps)
+	}
+}
+
+// Redgres sends copies without a command of the owner, and the state must say so.
+func TestBackupStatusKnowsTheCopiesOfRedgres(t *testing.T) {
+	at := time.Date(2026, 12, 28, 2, 55, 0, 0, time.UTC)
+	good := &backupwork.SentCopy{EndedAt: &at}
+	for name, test := range map[string]struct {
+		command bool
+		record  *backupwork.Copies
+		want    string
+	}{
+		"nothing":         {false, nil, "off-host copy:     not configured\n"},
+		"the command":     {true, nil, "off-host copy:     not completed\n"},
+		"complete":        {false, &backupwork.Copies{Last: good, Good: good}, "off-host copy:     completed, 2026-12-28T02:55:00Z\n"},
+		"none yet":        {false, &backupwork.Copies{}, "off-host copy:     none is complete yet\n"},
+		"the last failed": {false, &backupwork.Copies{Last: &backupwork.SentCopy{EndedAt: &at, Failed: "no_room"}, Good: good}, "off-host copy:     completed, 2026-12-28T02:55:00Z; the last one did not work: there is no room left at the other place\n"},
+		"both":            {true, &backupwork.Copies{Last: good, Good: good}, "off-host copy:     not completed (your command)\ncopies by Redgres: completed, 2026-12-28T02:55:00Z\n"},
+	} {
+		var out bytes.Buffer
+		printStatus(&out, backup.Status{}, test.command, test.record)
+		if got := out.String(); !strings.Contains(got, test.want) || (test.record != nil) != strings.Contains(got, installedBinary+" backup copies\n") {
+			t.Errorf("%s:\n%s", name, got)
+		}
 	}
 }
