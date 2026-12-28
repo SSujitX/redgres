@@ -187,12 +187,15 @@ func (t *tokenTrial) run(id string) {
 
 // waitRenewal waits until the root job answered the request with this id, or until ctx ends.
 // While that job works, with a renewal of its own or already with this request, it waits on.
+// After that work the job gets one more round: it takes the queued request next, or it is
+// just writing its answer.
 func (s *Server) waitRenewal(ctx context.Context, id string) (tlsops.Renewal, error) {
 	path, _ := tlsops.RenewalFiles(s.cfg.TLSIssueResultFile)
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
 	limit := ctx.Done()
 	var again <-chan time.Time
+	worked := false
 	last := time.Now().Add(s.domainTimeouts.tlsIssue + 2*hostTLSMaxAge)
 	for {
 		if renewal, ok := tlsops.ReadRenewal(path); ok && renewal.Answer == id {
@@ -205,9 +208,13 @@ func (s *Server) waitRenewal(ctx context.Context, id string) (tlsops.Renewal, er
 			limit = nil
 		case <-again:
 		}
-		if s.hostTLSBusy() && time.Now().Before(last) {
+		if works := s.hostTLSBusy(); (works || worked) && time.Now().Before(last) {
+			worked = works
 			again = time.After(s.domainTimeouts.tlsClaim)
 			continue
+		}
+		if renewal, ok := tlsops.ReadRenewal(path); ok && renewal.Answer == id {
+			return renewal, nil
 		}
 		// Nobody claimed the request. Left in place it would block every later domain
 		// change. A claimed request is gone already.
