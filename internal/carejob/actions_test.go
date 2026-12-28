@@ -422,11 +422,11 @@ func TestABackupThatBeginsDuringAnUpdate(t *testing.T) {
 		steps    string
 	}{
 		"it ends in time":     {3, time.Minute, "", "", 3, "installing backup installing checking"},
-		"it takes too long":   {1 << 30, 0, "", servercare.FailedBackupRunning, 2, "downloading installing checking"},
+		"it takes too long":   {1 << 30, 0, "", servercare.FailedBackupRunning, 2, "checking"},
 		"a restore comes too": {1 << 30, time.Minute, `{"id":"a","started_at":"2027-01-20T08:00:00Z","step":"restoring"}`, servercare.FailedRestore, 2, "downloading installing checking"},
 	} {
 		s, plan := looked(t)
-		s.patience = c.patience
+		s.patience, s.pkgs.done = c.patience, c.updated
 		s.pkgs.onInstall = func() {
 			if len(s.pkgs.installed) == 1 {
 				s.backup = c.backup
@@ -438,8 +438,8 @@ func TestABackupThatBeginsDuringAnUpdate(t *testing.T) {
 			}
 		}
 		run := s.do(servercare.Request{Action: servercare.Update, Plan: plan, Scope: servercare.AllUpdates, Databases: true})
-		if steps := strings.Join(s.sys.steps, " "); run.Failed != c.failed || run.Updated != c.updated || !strings.Contains(steps, c.steps) {
-			t.Errorf("%s: %+v, steps %s", name, run, steps)
+		if steps := strings.Join(s.sys.steps, " "); run.Failed != c.failed || run.Updated != c.updated || len(s.pkgs.installed) != c.updated-1 || !strings.Contains(steps, c.steps) {
+			t.Errorf("%s: %+v, installed %v, steps %s", name, run, s.pkgs.installed, steps)
 		}
 	}
 }
