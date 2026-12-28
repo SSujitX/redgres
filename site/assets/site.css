@@ -385,15 +385,15 @@ main {
 }
 
 /* Beside the words only the page itself shows, without the menu that is the same everywhere. The link opens all of it.
-   The pictures are 1440 by 900 and 390 by 844. How much of the height shows is chosen so that no line is cut in half. */
+   The pictures are 1440 by 900, overview and activity higher, and 390 by 844. How much of the height shows is chosen so that no line is cut in half. */
 .row .shot {
   --tall: 838;
   --tall-phone: 650;
 }
 
 .row .shot-database {
-  --tall: 564;
-  --tall-phone: 630;
+  --tall: 598;
+  --tall-phone: 686;
 }
 
 .row .shot-rows {
@@ -402,7 +402,16 @@ main {
 
 .row .shot-extensions {
   --tall: 683;
-  --tall-phone: 680;
+  --tall-phone: 695;
+}
+
+.row .shot-activity {
+  --tall: 748;
+}
+
+.row .shot-redis-user {
+  --tall: 756;
+  --tall-phone: 668;
 }
 
 .row .shot-keys {
@@ -411,8 +420,13 @@ main {
 }
 
 .row .shot-stats {
-  --tall: 760;
+  --tall: 770;
   --tall-phone: 735;
+}
+
+.row .shot-alerts {
+  --tall: 600;
+  --tall-phone: 725;
 }
 
 .row .shot-logs {
@@ -420,8 +434,8 @@ main {
 }
 
 .row .shot-backups {
-  --tall: 626;
-  --tall-phone: 468;
+  --tall: 805;
+  --tall-phone: 600;
 }
 
 .row .shot-api {
@@ -434,7 +448,7 @@ main {
 
 @media (min-width: 600px) {
   .shot-overview {
-    aspect-ratio: 1440 / 758;
+    aspect-ratio: 1440 / 860;
   }
 
   .row .shot {

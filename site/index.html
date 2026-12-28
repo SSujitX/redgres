@@ -87,7 +87,7 @@
             <source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="assets/screens/phone-overview-dark.webp" width="390" height="844" />
             <source media="(max-width: 599px)" srcset="assets/screens/phone-overview-light.webp" width="390" height="844" />
             <source media="(prefers-color-scheme: dark)" srcset="assets/screens/overview-dark.webp" />
-            <img src="assets/screens/overview-light.webp" width="1440" height="900" fetchpriority="high" alt="Overview of the console: Redgres in the middle with a line to PostgreSQL, PgBouncer, Redis and the tools, each reachable and with its version and figures, and the last events of the audit log." />
+            <img src="assets/screens/overview-light.webp" width="1440" height="1238" fetchpriority="high" alt="Overview of the console: Redgres in the middle with a line to PostgreSQL, PgBouncer, Redis and the tools, each reachable and with its version and figures, and in the whole picture the last sign-in and the last events of the audit log." />
           </picture>
         </a>
       </div>
@@ -110,7 +110,7 @@
             <source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="assets/screens/phone-database-dark.webp" width="390" height="844" />
             <source media="(max-width: 599px)" srcset="assets/screens/phone-database-light.webp" width="390" height="844" />
             <source media="(prefers-color-scheme: dark)" srcset="assets/screens/database-dark.webp" />
-            <img src="assets/screens/database-light.webp" width="1440" height="900" loading="lazy" alt="The database shop, opened: its size, the direct and the pooled connection URL with the password hidden, and its twelve tables with their number of rows." />
+            <img src="assets/screens/database-light.webp" width="1440" height="900" loading="lazy" alt="The database shop, opened: its size, the direct and the pooled connection URL with the password hidden, and its twelve tables with their rows and sizes." />
           </picture>
         </a>
       </section>
@@ -160,6 +160,25 @@
         </a>
       </section>
 
+      <section class="row page" aria-labelledby="activity">
+        <div class="words">
+          <h2 id="activity">When a website is slow</h2>
+          <p>
+            One page shows which connection keeps others waiting, which transaction a program left open, what runs for long,
+            and how many connections are left. You cancel the query or end the connection there.
+          </p>
+          <p>Further down are the queries that took the most time, and the largest tables.</p>
+        </div>
+        <a class="shot shot-activity" href="assets/screens/activity-light.webp">
+          <picture>
+            <source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="assets/screens/phone-activity-dark.webp" width="390" height="844" />
+            <source media="(max-width: 599px)" srcset="assets/screens/phone-activity-light.webp" width="390" height="844" />
+            <source media="(prefers-color-scheme: dark)" srcset="assets/screens/activity-dark.webp" />
+            <img src="assets/screens/activity-light.webp" width="1440" height="1212" loading="lazy" alt="The page Activity: one connection keeps another waiting, each with its query and buttons to cancel it or to end the connection, below them the connections of each database and the queries that took the most time." />
+          </picture>
+        </a>
+      </section>
+
       <section class="row page" aria-labelledby="redis">
         <div class="words">
           <h2 id="redis">Redis users that reach only their own keys</h2>
@@ -169,13 +188,27 @@
             with it. There are smaller ones for a cache, for reading and for a queue, or you pick the commands yourself.
           </p>
           <p>
-            Containers on the same server reach Redis over a Docker network. The console has the lines for your Compose
-            file, and shows which commands Redis refused.
+            Containers on the same server reach Redis over a Docker network, and the console has the lines for your Compose
+            file. It also shows which commands Redis refused, and lets you allow one that is missing.
           </p>
+        </div>
+        <a class="shot shot-redis-user" href="assets/screens/redis-user-light.webp">
+          <picture>
+            <source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="assets/screens/phone-redis-user-dark.webp" width="390" height="844" />
+            <source media="(max-width: 599px)" srcset="assets/screens/phone-redis-user-light.webp" width="390" height="844" />
+            <source media="(prefers-color-scheme: dark)" srcset="assets/screens/redis-user-dark.webp" />
+            <img src="assets/screens/redis-user-light.webp" width="1440" height="900" loading="lazy" alt="The Redis user mailing_queue: one URL for programs and one for containers with the password hidden, its permissions, its prefix and its 1,508 keys, and two commands that Redis refused." />
+          </picture>
+        </a>
+      </section>
+
+      <section class="row page" aria-labelledby="keys">
+        <div class="words">
+          <h2 id="keys">The keys, in groups</h2>
           <p>
-            Keys are listed in groups. Open a key to read its value, whatever its type, and to change it with the same review
-            as a row.
+            Keys that begin alike are one group, with their number. Open a key to read its value, whatever its type.
           </p>
+          <p>Changing one is off until you turn it on, and has the same review as a row.</p>
         </div>
         <a class="shot shot-keys" href="assets/screens/keys-light.webp">
           <picture>
@@ -193,10 +226,6 @@
           <p>
             Processor, memory, disks and network, now and over the last hour, and how much of them PostgreSQL, Redis and the
             busiest processes use.
-          </p>
-          <p>
-            When a website is slow, the page Activity shows which connection keeps others waiting and which queries take
-            long. You can end them there.
           </p>
           <p>
             The console also lists the updates that wait and says which of them restart a database. It installs what you
@@ -227,6 +256,14 @@
           <p>You set up both in Settings. Until then you get no messages.</p>
         </div>
         <div class="about">
+          <a class="shot shot-alerts" href="assets/screens/alerts-light.webp">
+            <picture>
+              <source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="assets/screens/phone-alerts-dark.webp" width="390" height="844" />
+              <source media="(max-width: 599px)" srcset="assets/screens/phone-alerts-light.webp" width="390" height="844" />
+              <source media="(prefers-color-scheme: dark)" srcset="assets/screens/alerts-dark.webp" />
+              <img src="assets/screens/alerts-light.webp" width="1440" height="900" loading="lazy" alt="The alerts in the settings: messages by e-mail, Telegram and ntfy, a watch service, and a switch for sign-ins from a new address." />
+            </picture>
+          </a>
           <table class="versions">
             <thead>
               <tr>
@@ -329,7 +366,7 @@
               <source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="assets/screens/phone-backups-dark.webp" width="390" height="844" />
               <source media="(max-width: 599px)" srcset="assets/screens/phone-backups-light.webp" width="390" height="844" />
               <source media="(prefers-color-scheme: dark)" srcset="assets/screens/backups-dark.webp" />
-              <img src="assets/screens/backups-light.webp" width="1440" height="900" loading="lazy" alt="Backup and restore: the last backup with its restore test and the copy outside the server, and a list of earlier ones, each with Restore, Download and Delete." />
+              <img src="assets/screens/backups-light.webp" width="1440" height="900" loading="lazy" alt="Backup and restore: the last backup with its restore test and the copy outside the server, the place the copies go to, and the list of backups with Restore, Download and Delete." />
             </picture>
           </a>
           <table class="versions">
