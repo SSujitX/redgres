@@ -216,6 +216,13 @@
 /* On the line of the other values. */
 .backup-row :is(.status-ok, .status-unavailable, .not-connected) {
   vertical-align: top;
+  align-items: flex-start;
+  white-space: normal;
+}
+
+/* Beside the first line, when the words need two. */
+.backup-row :is(.status-ok, .status-unavailable, .not-connected)::before {
+  margin-top: calc((1lh - 8px) / 2);
 }
 
 .backup-note {
@@ -277,6 +284,11 @@
 }
 
 .backup-outside {
+  margin-top: var(--space-2);
+}
+
+/* All that speaks against a file, in one box. */
+.backup-against > p + p {
   margin-top: var(--space-2);
 }
 

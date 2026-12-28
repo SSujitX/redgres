@@ -5,7 +5,7 @@ import { countOf } from "../../text/formatCount";
 import { listOf, plainSize } from "../server/words";
 import BackupDialog from "./BackupDialog";
 import { BroughtIn, NotEncrypted, Said, type Go } from "./BackupParts";
-import { lacksOf, momentIn, notRestored, testOfRedis, untriedOf, whyUntested, type Phrase } from "./backupText";
+import { lacksOf, leftOutOf, momentIn, notRestored, testOfRedis, untriedOf, whyMissing, whyUntested, whyWithout, type Phrase } from "./backupText";
 import FilePassword, { isFilePassword } from "./FilePassword";
 
 type DownloadDialogProps = {
@@ -55,6 +55,7 @@ export default function DownloadDialog({ backup, running, csrf, go, onReady, ...
     without.some(({ part }) => part === "records") ? "" : "the records of Redgres",
   ].filter(Boolean);
   const lacking = lacksOf(backup);
+  const reasons = [...leftOutOf(backup).map(({ reason }) => whyMissing(reason)), ...without.map(whyWithout)];
   const doubted = doubt(backup);
   const foreign = outside.filter(({ kind }) => kind === "database").map(({ name }) => name);
   return (
@@ -75,22 +76,26 @@ export default function DownloadDialog({ backup, running, csrf, go, onReady, ...
     >
       {(submitting) => (
         <>
-          {doubted ? (
-            <p className="form-warning">
-              <Said text={doubted} />
-            </p>
+          {doubted || lacking.length > 0 || foreign.length > 0 ? (
+            <div className="form-warning backup-against">
+              {doubted ? (
+                <p>
+                  <Said text={doubted} />
+                </p>
+              ) : null}
+              {lacking.length > 0 ? (
+                <p>
+                  This backup is without <Said text={lacking} />: {reasons.length === 1 ? reasons[0] : "they could not be saved"}.
+                </p>
+              ) : null}
+              {foreign.length > 0 ? (
+                <p>
+                  <BroughtIn names={foreign} lacking="This file is" go={go} />
+                </p>
+              ) : null}
+            </div>
           ) : null}
-          {lacking.length > 0 ? (
-            <p className="form-warning">
-              This backup is without <Said text={lacking} />, because {typeof lacking === "string" && without.length === 1 ? "it" : "they"} could not be saved.
-            </p>
-          ) : null}
-          {foreign.length > 0 ? (
-            <p className="form-warning">
-              <BroughtIn names={foreign} lacking="This file is" go={go} />
-            </p>
-          ) : null}
-          <p>Not in it either way: the domain, and files that your applications keep on this server.</p>
+          <p>Never in it: the domain, and files that your applications keep on this server.</p>
           {open ? (
             <>
               {running ? <p className="field-hint">The download that runs now ends when this one begins.</p> : null}

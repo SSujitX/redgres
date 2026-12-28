@@ -332,6 +332,10 @@ it("says what one failure cost, and that the rest is there", () => {
   expect(isAllSaved({ ...calm, backups: [second, failed] })).toBe(false);
   expect(isAllSaved({ ...calm, backups: [second, last] })).toBe(true);
   expect(isAllSaved({ ...calm, backups: [first, last] })).toBe(false);
+  // Nothing proves that it can be restored.
+  expect(isAllSaved({ ...calm, backups: [severalADay[4], last] })).toBe(false);
+  expect(isAllSaved({ ...calm, backups: [{ ...last, test: "not_tested", untested: [{ part: "databases", reason: "turned_off" }] }] })).toBe(false);
+  expect(testOf(severalADay[5])).toEqual({ text: "Passed for 11 of 12", mark: "unknown" });
 });
 
 it("claims that everything is saved only as long as that is true", () => {
