@@ -159,7 +159,7 @@ export function testOf(backup: Backup): { text: string; mark: "good" | "bad" | "
     case "passed": {
       const untried = untriedOf(backup).length;
       if (untried > 0) {
-        return { text: `Not tested for ${countOf(untried, "database")}`, mark: "unknown" };
+        return { text: `Passed for ${backup.databases.length - untried} of ${backup.databases.length}`, mark: "unknown" };
       }
       return backup.by === "file" ? { text: "Passed, says the file", mark: "unknown" } : { text: "Passed", mark: "good" };
     }
@@ -734,7 +734,7 @@ export function keptWords({ state }: Pick<Kept, "state">): string {
 
 /* ------------------------------------------------------------- Warnings */
 
-/** Whether it is true that all of this server is saved. A new one may still wait for its first backup. */
+/** Whether it is true that all of this server is saved, and that a test proves it. A new one may still wait for its first backup. */
 export function isAllSaved({ backup, backups, overdue }: Pick<Backups, "backup" | "backups" | "overdue">): boolean {
   const last = lastOwn(backups);
   if (overdue) {
@@ -744,7 +744,8 @@ export function isAllSaved({ backup, backups, overdue }: Pick<Backups, "backup" 
     return false;
   }
   const tested = lastTested(backups);
-  return !last || (last.missing.length === 0 && last.without.length === 0 && !(tested && testOf(tested).mark === "bad"));
+  const proved = !tested || (testOf(tested).mark !== "bad" && !tested.untested.some(({ reason }) => reason === "no_room" || reason === "turned_off"));
+  return !last || (last.missing.length === 0 && last.without.length === 0 && proved);
 }
 
 type Warning = { text: Phrase; way?: Way };

@@ -273,7 +273,7 @@ export function Backups() {
       </p>
       <H2>If something is wrong</H2>
       <p>
-        <Ui>Backup and restore</Ui> and <Ui>Overview</Ui> say so in words, also when an automatic backup is 12 hours late.
+        <Ui>Backup and restore</Ui> and <Ui>Overview</Ui> say so in words, also when an automatic backup is late.
         The older backups stay whole. In a shell you see codes:
       </p>
       <Cmd id="backup-status" />

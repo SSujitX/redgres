@@ -130,6 +130,10 @@ test("a server with several backups a day says what each one lacks, and still li
       expect(await places(page.locator(`.backup-act-${name}`), "left"), `${name} at ${label}`).toBe(1);
     }
     // The note under a value takes nothing from its neighbours.
+    const beyond = await page.locator(".backup-row p, .backup-row p > span, .backup-row p > span > span").evaluateAll((all) =>
+      all.filter((one) => one.getBoundingClientRect().right > one.closest(".backup-row")!.getBoundingClientRect().right + 0.5).map((one) => one.textContent),
+    );
+    expect(beyond, label).toEqual([]);
     const rows = await boxes(page.locator(".backup-list > li"));
     expect(rows.slice(1).every((one, index) => one.top >= rows[index].bottom - 0.5), label).toBe(true);
   }
@@ -139,7 +143,7 @@ test("a server with several backups a day says what each one lacks, and still li
   await expect(row(page, "Today, 14:06")).toContainText("12 databases");
   await expect(row(page, "Today, 14:06")).toContainText("Without Redis");
   await expect(row(page, "Yesterday, 16:20")).toContainText("Not enough room for the test");
-  await expect(row(page, "Yesterday, 02:08")).toContainText("Not tested for 1 database");
+  await expect(row(page, "Yesterday, 02:08")).toContainText("Passed for 11 of 12");
   await expect(page.locator(".backup-facts > div").last()).toContainText("Every 6\u00a0hours");
   await expect(page.locator(".backup-outside")).toContainText("legacy_shop was made by hand. A download is without it, so it does not come to a new server.");
 });

@@ -1268,9 +1268,9 @@ it("names what is not in the file", async () => {
   ];
   await open();
   press("Download the backup of today, 02:41 UTC");
-  expect(text(dialog())).toContain("This backup is without blog, because it could not be saved.");
+  expect(text(dialog())).toContain("This backup is without blog: it could not be saved.");
   expect(text(dialog())).toContain("metrics and legacy were made by hand. This file is without them, so they do not come to a new server. How to hand them over");
-  expect(text(dialog())).toContain("Not in it either way: the domain, and files that your applications keep on this server.");
+  expect(text(dialog())).toContain("Never in it: the domain, and files that your applications keep on this server.");
   fireEvent.click(within(dialog()).getByRole("button", { name: "How to hand them over" }));
   expect(go.onSelectArticle).toHaveBeenLastCalledWith("postgres-databases", headingPlace("A database that was made by hand"));
 });
@@ -1297,7 +1297,7 @@ it("says what a backup is without and what nobody tested, and that the rest is s
   expect(rows[1]).not.toContain("Without");
   expect(rows[2]).toContain("Passed");
   expect(rows[4]).toContain("Not testedNot enough room for the test");
-  expect(rows[5]).toContain("Not tested for 1 databaseNot enough room for the test");
+  expect(rows[5]).toContain("Passed for 11 of 12Not enough room for the test");
   expect(fact("Last backup")).toBe("Last backupToday, 14:06 UTC12 databases, without Redis, 1.1 GB");
   // The test of the day speaks for the ones after it.
   expect(fact("Restore test")).toBe("Restore testPassedRestored into a closed copy and counted. The backup from today, 02:07 UTC. One a day is tested.");
@@ -1308,7 +1308,7 @@ it("says what a backup is without and what nobody tested, and that the rest is s
   );
   press("Download the backup of today, 14:06 UTC");
   expect(text(dialog())).toContain("One file for a new server: 12 databases with their users and passwords and the records of Redgres.");
-  expect(text(dialog())).toContain("This backup is without Redis, because it could not be saved.");
+  expect(text(dialog())).toContain("This backup is without Redis: it did not run or did not answer.");
 });
 
 it("offers Redis only from a backup that has it, and from none whose copy did not load", async () => {

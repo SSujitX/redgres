@@ -44,7 +44,7 @@ Version 1.5.1 has to live with every file that is written now, because the owner
 ### After a rollback to 1.5.1
 
 16. It leaves out `every` and makes one backup a day at the chosen time, on the chosen days, and keeps as many days as were chosen. Its rule keeps the newest of each day, so of several on one day it deletes all but one. It never deletes the newest that was tested or the last good one of a database. The next update brings `every` back into force.
-17. A backup without Redis or without the records is not in the list of 1.5.1, because that version takes it for damaged. It is not deleted for that, it still opens the deletion of a database, and it is in the list again after the next update. A file of such a backup opens on a server with 1.6.0 or later.
+17. A backup without Redis or without the records is not in the list of 1.5.1, because that version takes it for damaged. It is not deleted for that, it still opens the deletion of a database, and it is in the list again after the next update. Of a database for whose test there was no room, 1.5.1 says that the test failed. A file of such a backup opens on a server with 1.6.0 or later.
 
 ## Consequences
 
