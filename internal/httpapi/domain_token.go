@@ -152,8 +152,8 @@ func (t *tokenTrial) start() bool {
 		err = tlsops.WriteNewTokenRequest(t.s.cfg.TLSIssueRequestFile, id)
 	}
 	if err != nil {
-		// The token is checked and stored. The hourly look of the root job comes anyway,
-		// and the next renewal takes the token from its file.
+		// The token is checked and stored. The hourly look of the root job finds it, takes
+		// it over and tries it.
 		t.s.log.Error("domain.token.trial", slog.String("request_id", t.requestID), slog.String("error", err.Error()))
 		return false
 	}
@@ -185,23 +185,34 @@ func (t *tokenTrial) run(id string) {
 	}
 }
 
-// waitRenewal waits until the root job answered the request with this id.
+// waitRenewal waits until the root job answered the request with this id, or until ctx ends.
+// While that job works, with a renewal of its own or already with this request, it waits on.
 func (s *Server) waitRenewal(ctx context.Context, id string) (tlsops.Renewal, error) {
 	path, _ := tlsops.RenewalFiles(s.cfg.TLSIssueResultFile)
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
+	limit := ctx.Done()
+	var again <-chan time.Time
+	last := time.Now().Add(s.domainTimeouts.tlsIssue + 2*hostTLSMaxAge)
 	for {
 		if renewal, ok := tlsops.ReadRenewal(path); ok && renewal.Answer == id {
 			return renewal, nil
 		}
 		select {
-		case <-ctx.Done():
-			// Nobody claimed the request. Left in place it would block every later
-			// domain change. A claimed request is gone already.
-			_ = os.Remove(s.cfg.TLSIssueRequestFile)
-			return tlsops.Renewal{}, ctx.Err()
 		case <-ticker.C:
+			continue
+		case <-limit:
+			limit = nil
+		case <-again:
 		}
+		if s.hostTLSBusy() && time.Now().Before(last) {
+			again = time.After(s.domainTimeouts.tlsClaim)
+			continue
+		}
+		// Nobody claimed the request. Left in place it would block every later domain
+		// change. A claimed request is gone already.
+		_ = os.Remove(s.cfg.TLSIssueRequestFile)
+		return tlsops.Renewal{}, ctx.Err()
 	}
 }
 

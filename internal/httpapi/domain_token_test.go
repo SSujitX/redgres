@@ -211,6 +211,30 @@ func TestReplaceTokenWithoutAnAnswerOfTheRootJob(t *testing.T) {
 	}
 }
 
+// certbot can work for a quarter of an hour, and the new token waits behind it.
+func TestReplaceTokenWaitsForARenewalOfTheRootJob(t *testing.T) {
+	for _, name := range []string{"renewal.running", "active.request"} {
+		t.Run(name, func(t *testing.T) {
+			srv, handler, cookie, csrf, _ := newReplaceServer(t)
+			srv.domainTimeouts.tlsIssue, srv.domainTimeouts.tlsClaim = 50*time.Millisecond, 20*time.Millisecond
+			works := filepath.Join(filepath.Dir(srv.cfg.TLSIssueResultFile), name)
+			if err := os.WriteFile(works, nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			id := startReplace(t, srv, handler, cookie, csrf)
+			time.Sleep(400 * time.Millisecond)
+			if view := getDomain(t, handler, cookie); view.Activity == nil || !view.Activity.InProgress {
+				t.Fatalf("activity = %+v", view.Activity)
+			}
+			_ = os.Remove(works)
+			answerRequest(t, srv, id, "trial_at=2026-12-28T10:00:00Z\n")
+			if step := activityStep(t, handler, cookie, "token"); step.State != domainActivityDone {
+				t.Fatalf("step = %+v", step)
+			}
+		})
+	}
+}
+
 // A disconnect that failed because of the token waits for exactly this, and nothing is
 // renewed any more.
 func TestReplaceTokenWhileADisconnectWaits(t *testing.T) {
@@ -260,6 +284,7 @@ func TestGetItAgainRenewsWhatIsThere(t *testing.T) {
 		"goes well":                   {"renewal_at=2026-12-28T10:00:00Z\n", domainActivityDone, ""},
 		"the token is dead":           {"renewal_at=2026-12-28T10:00:00Z\nrenewal_failed=credentials\n", domainActivityFailed, "credentials"},
 		"PostgreSQL does not take it": {"renewal_at=2026-12-28T10:00:00Z\ncopy_failed=postgres\n", domainActivityFailed, "copy_postgres"},
+		"the trial fails once more":   {"renewal_at=2026-12-28T10:00:00Z\ntrial_at=2026-12-28T10:01:00Z\ntrial_failed=dns\n", domainActivityFailed, "dns"},
 	} {
 		t.Run(title, func(t *testing.T) {
 			srv, handler, cookie, csrf, api := newReplaceServer(t)
