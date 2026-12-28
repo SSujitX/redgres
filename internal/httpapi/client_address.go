@@ -46,8 +46,9 @@ func accountOfPeer(r *http.Request) (uint32, bool) {
 type visitor struct {
 	// ip is what the audit log says.
 	ip func() string
-	// counted is what the brake on guessing counts for: the address, or for a program on this
-	// server its account. A website here can then not lock out the owner who comes through SSH.
+	// counted is what the brake on guessing counts for: the address, of IPv6 its /64, or for a
+	// program on this server its account. A website here can then not lock out the owner who
+	// comes through SSH.
 	counted func() string
 	// root is a program of root on this server that speaks for itself, such as SSH.
 	root func() bool
@@ -84,7 +85,7 @@ func (s *Server) visitorOf(r *http.Request) *visitor {
 	})}
 	v.counted = func() string {
 		if !auth.IsLoopbackIP(v.ip()) {
-			return v.ip()
+			return auth.AddressOwner(v.ip())
 		}
 		// All of 127.0.0.0/8 is this server, and a program chooses freely from where it calls.
 		if uid, ok := accountOfPeer(r); ok {
@@ -107,7 +108,7 @@ func visitorFrom(r *http.Request) *visitor {
 		return v
 	}
 	alone := func() string { return auth.EffectiveClientIP(r.RemoteAddr, "") }
-	return &visitor{ip: alone, counted: alone, root: func() bool { return false }}
+	return &visitor{ip: alone, counted: func() string { return auth.AddressOwner(alone()) }, root: func() bool { return false }}
 }
 
 func requestClientIP(r *http.Request) string { return visitorFrom(r).ip() }

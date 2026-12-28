@@ -39,6 +39,7 @@ func TestWhoMayNameAVisitor(t *testing.T) {
 		"the proxy without the header":      {uid: 33, proxy: "33", ip: "127.0.0.1", counted: "127.0.0.1 account 33"},
 		"the proxy with two headers":        {uid: 33, proxy: "33", headers: []string{visitor, "198.51.100.1"}, ip: "127.0.0.1", counted: "127.0.0.1 account 33"},
 		"the proxy with something else":     {uid: 33, proxy: "33", headers: []string{"no address"}, ip: "127.0.0.1", counted: "127.0.0.1 account 33"},
+		"a visitor with IPv6":               {uid: 33, proxy: "33", headers: []string{"2001:db8:1:2::9"}, ip: "2001:db8:1:2::9", counted: "2001:db8:1:2::/64"},
 		"another one than the proxy":        {uid: 34, proxy: "33", headers: []string{visitor}, ip: "127.0.0.1", counted: "127.0.0.1 account 34"},
 		"an account that is not there":      {uid: 0, proxy: "no-such-account", headers: []string{visitor}, ip: "127.0.0.1", counted: "127.0.0.1 account 0"},
 		"root, and a domain by hand":        {uid: 0, provider: "manual", headers: []string{visitor}, ip: visitor, counted: visitor},
