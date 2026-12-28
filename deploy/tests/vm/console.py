@@ -463,6 +463,8 @@ def calm():
     way = saved()["alerts"]["way"]
     status, data, _ = call("DELETE", "/alerts/ways/" + way, {"owner_password": owner()})
     ok("the way is removed", status == 200 and way not in [w["id"] for w in data["ways"]], why(status, data))
+    wait_for("changed", 30)
+    ok("and hears of it once more", told().count("changed") == 1, told())
     os.kill(saved()["alerts"]["listener"], 9)
 
 

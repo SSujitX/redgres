@@ -59,6 +59,32 @@ it.each(["https://console.example.com/", "http://127.0.0.1:8790/", "http://local
   },
 );
 
+it("says only once that somebody typed the right password", () => {
+  stubServer();
+  const since = "2026-12-28T09:00:00Z";
+  const page = (hadPassword: number) => (
+    <OverviewPage
+      statusComponents={components}
+      statusLoading={false}
+      onNavigate={vi.fn()}
+      signInBefore={{ at: since, address: "203.0.113.9", failed: 2, hadPassword }}
+      findings={[
+        { id: "redis_down", level: "serious", since, params: {} },
+        { id: "password_known", level: "look", since, params: { count: 2, at: since } },
+      ]}
+    />
+  );
+  const { rerender } = render(page(2));
+  const list = () => within(screen.getByRole("region", { name: "Needs a look" })).getAllByRole("listitem");
+  expect(screen.getAllByText(/typed your right password/)).toHaveLength(1);
+  expect(screen.getByRole("button", { name: "change your password" })).toBeInTheDocument();
+  expect(list()).toHaveLength(1);
+  // It happened while the owner was signed in, so nothing else says it.
+  rerender(page(0));
+  expect(screen.getAllByText(/typed your right password/)).toHaveLength(1);
+  expect(list()).toHaveLength(2);
+});
+
 it("asks for the last events alone when only they did not load", async () => {
   const server = stubServer();
   const onRefreshStatus = vi.fn();

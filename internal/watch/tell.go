@@ -68,6 +68,9 @@ func (d *delivery) missed(now time.Time, code string) {
 	d.FailedAt, d.Failed = &now, code
 	d.Tries = min(d.Tries+1, 100)
 	d.Next = now.Add(min(longestPause, Every<<min(d.Tries-1, 6)))
+	if code == string(notify.NoAnswer) { // it may have arrived, and not every few minutes again
+		d.Next = now.Add(longestPause)
+	}
 }
 
 // undelivered says that messages do not arrive somewhere. The other places are told, and
@@ -104,6 +107,7 @@ func (w *Watcher) Tell(ctx context.Context, now time.Time, settings Settings, se
 		here = w.Here()
 	}
 	w.mu.Lock()
+	w.lost = 0
 	for id := range w.state.Ways {
 		if !slices.ContainsFunc(settings.Ways, func(way notify.Way) bool { return way.ID == id }) {
 			delete(w.state.Ways, id)
@@ -180,6 +184,14 @@ func (w *Watcher) Tell(ctx context.Context, now time.Time, settings Settings, se
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.keep()
+}
+
+// Lost says in place of Tell that the settings cannot be read, so nobody can be told. What
+// each place knows stays as it is, so that nothing is told twice once they can.
+func (w *Watcher) Lost() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.lost = min(w.lost+1, threeLooks)
 }
 
 // serious reports whether something does not work. A watch service writes at each change
@@ -273,6 +285,11 @@ func (s *state) message(d *delivery, settings Settings, now time.Time, here *tim
 			after.Told[r.id] = state
 		case !knows && e.GoodSince != nil:
 			// It came and went while this place could not be reached.
+		case r.id == MessagesFail && e.Params.Reason == SettingsLost:
+			// It was so until a moment ago. Now somebody can be told, so it is over.
+			if knows {
+				after.Told[r.id] = before
+			}
 		case r.id == MessagesFail && d.Tries > 0:
 			// This is the place that could not be reached. A message that arrives there mends it.
 		case !knows || before.Mark != state.Mark || before.Level != state.Level:
@@ -314,10 +331,8 @@ func (s *state) message(d *delivery, settings Settings, now time.Time, here *tim
 		} else {
 			item.Text, item.Help = Sentence(f, now), wordsFor(f).help
 			paragraph := item.Text
-			if f.Level != Note && f.ID != PasswordKnown { // which happened, and does not last
-				paragraph += "\nSince " + moment(f.Since, here) + "."
-			} else if f.Params.At != nil {
-				paragraph += "\nIt was on " + moment(*f.Params.At, here) + "."
+			if line := when(f, here); line != "" {
+				paragraph += "\n" + line
 			}
 			paragraphs = append(paragraphs, paragraph+"\n"+item.Help)
 			m.Serious = m.Serious || f.Level == Serious
@@ -361,7 +376,8 @@ func (s *state) message(d *delivery, settings Settings, now time.Time, here *tim
 			title = things(len(still), "thing") + " still need a look"
 		}
 	case len(over) == 1:
-		m.Kind, title = notify.Over, strings.TrimSuffix(wordsOf[over[0].ID].over, ".")
+		first, _, _ := strings.Cut(wordsOf[over[0].ID].over, ". ")
+		m.Kind, title = notify.Over, strings.TrimSuffix(first, ".")
 	default:
 		m.Kind, title = notify.Over, things(len(over), "thing")+" are fine again"
 	}
@@ -385,6 +401,25 @@ func needs(n int) string {
 	return "need"
 }
 
+// when says since when something is wrong, or when it happened. The page has the same in
+// FindingsList.tsx.
+func when(f Finding, here *time.Location) string {
+	at := f.Params.At
+	switch {
+	case f.ID == Backup && f.Params.Reason == BackupLate && at != nil:
+		return "The last one is from " + moment(*at, here) + "." // it counts only half a day after it was due
+	case f.ID == UpdatesWait:
+		return "There have been updates to install since " + moment(f.Since, here) + "."
+	case f.ID == SignInsRefused && at != nil:
+		return "The last one was on " + moment(*at, here) + "."
+	case f.Level != Note && f.ID != PasswordKnown:
+		return "Since " + moment(f.Since, here) + "."
+	case at != nil:
+		return "It was on " + moment(*at, here) + "."
+	}
+	return ""
+}
+
 func moment(at time.Time, here *time.Location) string {
 	return at.In(here).Format("2 January 2006, 15:04 MST")
 }
@@ -396,6 +431,36 @@ func backAgain(server string, now time.Time) notify.Message {
 	return notify.Message{
 		Kind: notify.Over, Server: server, At: now, Title: server + ": messages arrive here again", Text: text,
 		Items: []notify.Item{{ID: string(MessagesFail), Level: string(Look), Since: now.UTC(), Over: true, Text: text}},
+	}
+}
+
+// What can silence a place. It hears of each once more, with the settings from before.
+const (
+	WayRemoved = "removed"
+	WayChanged = "changed"
+	SignInsOff = "sign_ins_off"
+)
+
+// LastWord is that message. Whoever has the password of the owner could otherwise take away
+// the place that would tell of him. by is the address of who did it, or empty.
+func LastWord(server, what, by string, now time.Time) notify.Message {
+	title, text := "this way was changed", "This way for messages about "+server+" was changed in Settings"
+	switch what {
+	case WayRemoved:
+		title, text = "no more messages here", "Messages about "+server+" no longer come here. This way was removed in Settings"
+	case SignInsOff:
+		title, text = "sign-ins from a new address are not told any more", "Nobody is told any more when somebody signs in to "+server+" from a new address. That was turned off in Settings"
+	}
+	if by != "" {
+		text += ", from the address " + by
+	}
+	text += "."
+	if what == WayChanged {
+		text += " This is the last message with the settings from before."
+	}
+	return notify.Message{
+		Kind: notify.Changed, Server: server, At: now, Title: server + ": " + title,
+		Text: text + "\nIf it was you, there is nothing to do. If not, change your password at once, in Settings.",
 	}
 }
 

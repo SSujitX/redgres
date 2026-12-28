@@ -39,6 +39,7 @@ const (
 	CopyFailed       = "failed"
 	CopyLate         = "late"
 	CopyNone         = "none"
+	SettingsLost     = "settings"
 	policyNoEviction = "noeviction"
 	HoldsDatabases   = "databases"
 	HoldsBackups     = "backups"
@@ -128,8 +129,9 @@ type SignIn struct {
 	OK      bool
 	// Code says that the password was right and no good code followed.
 	Code bool
-	// New says that nobody signed in from there in the last 90 days.
-	New bool
+	// New says that nobody signed in from there for so many days.
+	New  bool
+	Days int
 }
 
 // signIns is what is remembered of them between two looks.
@@ -146,6 +148,7 @@ type newSignIn struct {
 	ID      int64     `json:"id"`
 	At      time.Time `json:"at"`
 	Address string    `json:"address"`
+	Days    int       `json:"days,omitempty"`
 }
 
 // question asks for one fact, which can answer several checks. The function that it
@@ -441,7 +444,7 @@ func (s *signIns) take(list []SignIn, newest int64, now time.Time) []answer {
 				// A wrong code just before it was a slip of the owner, who got in now.
 				s.Known = slices.DeleteFunc(s.Known, func(n newSignIn) bool { return n.Address == one.Address && one.At.Sub(n.At) <= codeTime })
 				if one.New && !slices.ContainsFunc(s.New, func(n newSignIn) bool { return n.Address == one.Address }) {
-					s.New = append(s.New, newSignIn{ID: one.ID, At: one.At, Address: one.Address})
+					s.New = append(s.New, newSignIn{ID: one.ID, At: one.At, Address: one.Address, Days: one.Days})
 				}
 			}
 		}
@@ -471,7 +474,7 @@ func (s *signIns) take(list []SignIn, newest int64, now time.Time) []answer {
 		last := s.New[n-1]
 		at := last.At.UTC()
 		address.is, address.level, address.mark = bad, Note, markNewAddress+strconv.FormatInt(last.ID, 10)
-		address.params = Params{Address: last.Address, At: &at, Count: n}
+		address.params = Params{Address: last.Address, At: &at, Count: n, Days: last.Days}
 	}
 	return []answer{known, refused, address}
 }

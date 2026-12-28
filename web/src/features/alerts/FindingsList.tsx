@@ -11,17 +11,27 @@ type FindingsListProps = {
   onOpenUpdates: (part: UpdatesPart) => void;
 };
 
-/** Without a time of day, which would be one of the server and not of the reader. */
-function sinceText({ id, level, since, params }: Finding, now: number): string {
-  const happened = id === "new_address" || id === "password_known";
-  if (level === "note" && !happened) {
-    return ""; // it says itself what is good to know, and since when is none of it
+/** These do not last. They happened, and stay in sight for a day. */
+const happenings = ["new_address", "password_known", "sign_ins_refused"];
+
+/**
+ * Since when, or how long ago, as in `when` of `internal/watch/tell.go`. Without a time of day, which would be one of the
+ * server and not of the reader.
+ */
+function sinceText({ id, level, since, params }: Finding, now: number): { at: string; text: string } | null {
+  const happened = happenings.includes(id);
+  if ((level === "note" && !happened) || (id === "backup" && params.reason === "late")) {
+    return null; // it says itself what is good to know, or since when there is no backup
   }
-  const ago = now - Date.parse(happened ? (params.at ?? since) : since);
+  const at = happened ? (params.at ?? since) : since;
+  const ago = now - Date.parse(at);
   if (ago < 60_000) {
-    return "Just now.";
+    return { at, text: "Just now." };
   }
-  return happened ? `${duration(ago)} ago.` : `For ${duration(ago)}.`;
+  if (happened) {
+    return { at, text: `${duration(ago)} ago.` };
+  }
+  return { at, text: id === "updates" ? `There have been updates to install for ${duration(ago)}.` : `For ${duration(ago)}.` };
 }
 
 /** What needs the owner, first on Overview, each with the page that helps. Without any there is nothing here. */
@@ -56,8 +66,8 @@ export default function FindingsList({ findings, onNavigate, onOpenSettings, onO
                 {since ? (
                   <>
                     {" "}
-                    <span className="finding-since" title={`${formatMinute(finding.since)} UTC`}>
-                      {since}
+                    <span className="finding-since" title={`${formatMinute(since.at)} UTC`}>
+                      {since.text}
                     </span>
                   </>
                 ) : null}

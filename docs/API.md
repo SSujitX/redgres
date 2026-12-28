@@ -196,7 +196,7 @@ Independent checks, all at the same time, each with a limit of 2s:
 | `id` | `records_down`, `postgres_down`, `pgbouncer_down`, `redis_down`, `disk_databases`, `disk_backups`, `disk_system`, `redis_save`, `redis_full`, `connections`, `memory`, `backup`, `backup_outside`, `copy`, `certificate`, `domain_token`, `console_open`, `restart`, `updates`, `pgadmin_down`, `redis_insight_down`, `messages`, `password_known`, `sign_ins_refused` or `new_address`. There can be more in a later version |
 | `level` | `serious` does not work or stops soon, `look` can wait a day, `note` is good to know and no fault: a sign-in from a new address, or what the owner may have chosen |
 | `since` | When it began |
-| `params` | Only what the check has: `percent` (free on a disk, used of the rest), `bytes` (free), `holds` (what is on the disk; of a backup that is incomplete `redis` and `records`, which it lacks), `used` and `most` (connections), `count`, `security`, `reason` (of a backup `none`, `late`, `failed`, `incomplete`, `test_failed`, `untested`; of a copy `failed`, `late`, `none`), `address` (of a sign-in), `at`, `ways` (the kinds of ways that messages do not arrive on) |
+| `params` | Only what the check has: `percent` (free on a disk, used of the rest), `bytes` (free), `holds` (what is on the disk; of a backup that is incomplete `redis` and `records`, which it lacks), `used` and `most` (connections), `count`, `security`, `reason` (of a backup `none`, `late`, `failed`, `incomplete`, `test_failed`, `untested`; of a copy `failed`, `late`, `none`; of `messages` `settings`, when the file with the settings cannot be read), `address` (of a sign-in; for a key only with `audit.read`), `days` (so far back nobody signed in from it), `at` (of the last backup, copy or sign-in, or the end of the certificate), `ways` (the kinds of ways that messages do not arrive on) |
 
 `params.reason` of `postgres_down` and `pgbouncer_down` is that of the component, and is there only when the service runs and refuses: `too_many_connections`, `starting`, `auth_failed` or `permission_denied`. That of `certificate` is there when programs refuse the certificate now: `other` or `no_tls`. `used` and `most` count the connections that websites can have, without the reserved ones.
 
@@ -647,11 +647,12 @@ All of them answer with the whole state:
 ```
 
 - Of a password nothing is shown, of a token and of an address only the last four letters. `unreadable` is `true` when the file on the server is damaged: then nobody is told anything, and the next change begins a new one. POST ways answers `201` and has the new `id` in `added`.
-- `kind` decides the fields of a way: `email` takes `host`, `port` (587, 465 or 2525), `user`, `password`, `from`, `to`; `telegram` takes `token` and `chat`; `discord` and `slack` take `address`; `ntfy` takes `address` with the topic, `token` and `own_network`; `web` takes `address` and `own_network`. Without `chat` Redgres asks Telegram who wrote to the bot last. With `own_network` the address may be `http`, and must then lead into a private network.
+- `kind` decides the fields of a way: `email` takes `host`, `port` (587, 465 or 2525), `user`, `password`, `from`, `to`; `telegram` takes `token` and `chat`; `discord` and `slack` take `address`; `ntfy` takes `address` with the topic, `token` and `own_network`; `web` takes `address` and `own_network`. Without `chat` Redgres asks Telegram who wrote to the bot, and takes the last chat when only one person did. With `own_network` the address may be `http`, and must then lead into a private network.
 - A `password`, `token` or `address` that is empty in PUT stays as it was. A `password` or `token` stays only while the way goes to the same server and the same user.
-- `failed` is one of `host_unknown`, `address_refused`, `no_connection`, `timed_out`, `certificate`, `no_tls`, `sign_in_refused`, `sender_refused`, `recipient_refused`, `not_allowed`, `not_found`, `chat_unknown`, `bot_blocked`, `too_many`, `redirected`, `refused`, `server_error`. What the other side answered is never shown. A test that failed is still `200`: how it went stands in the way.
-- `400` `validation_error` names the field, with `missing`, `invalid`, `not_https`, `not_private` or `own` (this server, or an address no message goes to); for `chat` also `nobody_wrote` and `bot_taken`, for `token` a code of `failed`. `403` `reauth_required` for the password, and `403` `forbidden` with `fields.reason` `not_encrypted`: secrets are taken only over HTTPS or loopback. `404` when the way is gone, `409` `conflict` at five ways, `429` after ten tests in a minute, `503` when the file could not be written.
+- `failed` is one of `host_unknown`, `address_refused`, `no_connection`, `timed_out`, `certificate`, `no_tls`, `sign_in_refused`, `sender_refused`, `recipient_refused`, `not_allowed`, `not_found`, `chat_unknown`, `bot_blocked`, `too_many`, `redirected`, `refused`, `server_error`, `no_answer` (a mail server that has the mail and said nothing for a minute). What the other side answered is never shown. A test that failed is still `200`: how it went stands in the way.
+- `400` `validation_error` names the field, with `missing`, `invalid`, `not_https`, `not_private` or `own` (this server, or an address no message goes to); for `chat` also `nobody_wrote`, `several_wrote` and `bot_taken`, for `token` a code of `failed`. `403` `reauth_required` for the password, and `403` `forbidden` with `fields.reason` `not_encrypted`: secrets are taken only over HTTPS or loopback. `404` when the way is gone, `409` `conflict` at five ways, `429` after ten tests in a minute, `503` when the file could not be written.
 - Audit events `alerts.way.add`, `alerts.way.change`, `alerts.way.remove`, `alerts.settings`, `alerts.life` and `alerts.test` name the kind of way and the server it goes to, never the address.
+- When PUT or DELETE changes a way, or `sign_ins` goes from `true` to `false`, one last message goes out with the settings from before. The answer does not wait for it.
 
 What is sent to a `web` address, with POST and `Content-Type: application/json`. Any answer from 200 to 299 means that it arrived:
 
@@ -665,7 +666,7 @@ What is sent to a `web` address, with POST and `Content-Type: application/json`.
 }
 ```
 
-`kind` is `trouble`, `reminder` (once a day while it lasts), `over` or `test`. `findings` holds what the message is about, and what is over has `"over": true`.
+`kind` is `trouble`, `reminder` (once a day while it lasts), `over`, `test` or `changed` (the settings of this way were changed, so it may be the last one). `findings` holds what the message is about, and what is over has `"over": true`.
 
 ### Live stats and server care ([ADR-020](decisions/ADR-020-live-stats-and-server-care.md), [ADR-028](decisions/ADR-028-extensions-of-postgresql-from-the-console.md))
 
@@ -913,9 +914,9 @@ A key can have these capabilities. `platform.read` is part of every key.
 
 | Capability | A key with it can |
 |---|---|
-| `platform.read` | See the health of the services, backups, change switches, operations, disk space with the limits of the logs and the audit log, the live stats with the busiest processes, which updates wait, and this description |
+| `platform.read` | See the health of the services, what needs a look, backups, change switches, operations, disk space with the limits of the logs and the audit log, the live stats with the busiest processes, which updates wait, and this description |
 | `platform.logs` | Read the logs of the server |
-| `audit.read` | Read the audit log |
+| `audit.read` | Read the audit log, and in the status the address of a sign-in |
 | `postgres.read` | List databases, tables and security findings, read rows, see which computers may connect, and which extensions PostgreSQL has and where each is on |
 | `postgres.provision` | Create and duplicate databases. Creating returns the new password |
 | `postgres.credentials` | Show and rotate passwords of databases |

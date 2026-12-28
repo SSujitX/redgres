@@ -42,18 +42,19 @@
     { "id": "certificate", "params": { "reason": "no_tls" }, "text": "The databases do not encrypt connections. Programs that ask for encryption cannot connect." },
     { "id": "certificate", "params": { "at": "2026-12-28T11:00:00Z" }, "text": "The certificate of the databases has run out. Programs that check it refuse to connect." },
     { "id": "restart", "params": {}, "text": "Updates are installed that work only after a restart of the server." },
-    { "id": "updates", "params": { "count": 14, "security": 3 }, "text": "14 updates have been waiting for more than two weeks, 3 of them for security." },
-    { "id": "updates", "params": { "count": 2 }, "text": "2 updates have been waiting for more than two weeks." },
-    { "id": "updates", "params": { "count": 1, "security": 1 }, "text": "1 security update has been waiting for more than two weeks." },
-    { "id": "updates", "params": { "count": 1 }, "text": "1 update has been waiting for more than two weeks." },
+    { "id": "updates", "params": { "count": 14, "security": 3 }, "text": "14 updates are waiting, 3 of them for security." },
+    { "id": "updates", "params": { "count": 2 }, "text": "2 updates are waiting." },
+    { "id": "updates", "params": { "count": 1, "security": 1 }, "text": "1 security update is waiting." },
+    { "id": "updates", "params": { "count": 1 }, "text": "1 update is waiting." },
     { "id": "pgadmin_down", "params": {}, "text": "pgAdmin does not answer. The databases are not affected." },
     { "id": "redis_insight_down", "params": {}, "text": "Redis Insight does not answer. Redis itself is not affected." },
     { "id": "messages", "params": { "ways": ["email", "telegram"] }, "text": "Messages about this server do not arrive everywhere." },
     { "id": "messages", "params": { "ways": ["life"] }, "text": "The watch service does not get the sign of life." },
+    { "id": "messages", "params": { "reason": "settings" }, "text": "The file with the settings of the alerts is damaged, so nobody is told anything." },
     { "id": "password_known", "params": { "address": "203.0.113.9", "count": 1, "at": "2026-12-28T11:41:00Z" }, "text": "Somebody typed your right password and did not get past the code." },
     { "id": "sign_ins_refused", "params": { "count": 23, "at": "2026-12-28T11:58:00Z" }, "text": "23 sign-ins to the console were refused within one hour." },
-    { "id": "new_address", "params": { "address": "203.0.113.9", "count": 1, "at": "2026-12-28T10:31:00Z" }, "text": "Somebody signed in to the console from 203.0.113.9, which was not seen in the last 90 days." },
-    { "id": "new_address", "params": { "address": "2001:db8::7", "count": 2, "at": "2026-12-28T10:31:00Z" }, "text": "Somebody signed in to the console from 2001:db8::7 and 1 other address, which were not seen in the last 90 days." },
-    { "id": "new_address", "params": { "address": "2001:db8::7", "count": 4, "at": "2026-12-28T10:31:00Z" }, "text": "Somebody signed in to the console from 2001:db8::7 and 3 other addresses, which were not seen in the last 90 days." }
+    { "id": "new_address", "params": { "address": "203.0.113.9", "count": 1, "days": 90, "at": "2026-12-28T10:31:00Z" }, "text": "Somebody signed in to the console from 203.0.113.9, which was not seen in the last 90 days." },
+    { "id": "new_address", "params": { "address": "2001:db8::7", "count": 2, "days": 90, "at": "2026-12-28T10:31:00Z" }, "text": "Somebody signed in to the console from 2001:db8::7 and 1 other address, which were not seen in the last 90 days." },
+    { "id": "new_address", "params": { "address": "2001:db8::7", "count": 4, "days": 30, "at": "2026-12-28T10:31:00Z" }, "text": "Somebody signed in to the console from 2001:db8::7 and 3 other addresses, which were not seen in the last 30 days." }
   ]
 }

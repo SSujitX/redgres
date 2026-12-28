@@ -23,6 +23,8 @@ export type Finding = {
     security?: number;
     reason?: string;
     address?: string;
+    /** So far back nobody signed in from the address. */
+    days?: number;
     at?: string;
     ways?: string[];
   };

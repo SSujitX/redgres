@@ -232,15 +232,16 @@ var wordsOf = map[ID]words{
 	UpdatesWait: {
 		short: "updates are waiting",
 		text: func(p Params, _ time.Time) string {
+			// These need not be the ones of two weeks ago, so since when stands beside it (when).
 			switch {
 			case p.Count == 1 && p.Security > 0:
-				return "1 security update has been waiting for more than two weeks."
+				return "1 security update is waiting."
 			case p.Count == 1:
-				return "1 update has been waiting for more than two weeks."
+				return "1 update is waiting."
 			case p.Security > 0:
-				return strconv.Itoa(p.Count) + " updates have been waiting for more than two weeks, " + strconv.Itoa(p.Security) + " of them for security."
+				return strconv.Itoa(p.Count) + " updates are waiting, " + strconv.Itoa(p.Security) + " of them for security."
 			}
-			return strconv.Itoa(p.Count) + " updates have been waiting for more than two weeks."
+			return strconv.Itoa(p.Count) + " updates are waiting."
 		},
 		help: "What to do: install them on the page Updates and clean-up.",
 		over: "The updates are installed.",
@@ -267,6 +268,11 @@ var wordsOf = map[ID]words{
 		},
 		help: "What to do: open Settings, Alerts. It says what went wrong, and there is a test for each way.",
 		over: "Messages arrive again.",
+		because: map[string]words{SettingsLost: {
+			short: "nobody is told anything",
+			text:  says("The file with the settings of the alerts is damaged, so nobody is told anything."),
+			help:  "What to do: open Settings, Alerts, and set them up again.",
+		}},
 	},
 	PasswordKnown: {
 		short: "somebody has your password",
@@ -280,7 +286,7 @@ var wordsOf = map[ID]words{
 			return strconv.Itoa(p.Count) + " sign-ins to the console were refused within one hour."
 		},
 		help: "What to do: if it was not you, somebody is guessing the password. The page Audit shows the addresses. A long password and Cloudflare Access keep them out.",
-		over: "No more sign-ins were refused for a day.",
+		over: "For a day, fewer than ten sign-ins an hour were refused. The page Audit shows whether somebody still tries.",
 	},
 	BackupOutside: {
 		short: "databases that are not in the file for a new server",
@@ -296,10 +302,11 @@ var wordsOf = map[ID]words{
 	NewAddress: {
 		short: "a sign-in from a new address",
 		text: func(p Params, _ time.Time) string {
+			last := " not seen in the last " + things(p.Days, "day") + "."
 			if p.Count > 1 {
-				return "Somebody signed in to the console from " + p.Address + " and " + counted(p.Count-1, "other address", "other addresses") + ", which were not seen in the last 90 days."
+				return "Somebody signed in to the console from " + p.Address + " and " + counted(p.Count-1, "other address", "other addresses") + ", which were" + last
 			}
-			return "Somebody signed in to the console from " + p.Address + ", which was not seen in the last 90 days."
+			return "Somebody signed in to the console from " + p.Address + ", which was" + last
 		},
 		help: "If it was you, there is nothing to do. If not, change your password at once, in Settings.",
 	},

@@ -24,7 +24,7 @@ export function RemoveWayDialog({ way, last, csrf, ...rest }: SmallDialogProps &
       title="Remove this way?"
       intro={
         <>
-          <span className="bidi-isolate">{wayName(way)}</span> gets no more messages.{" "}
+          <span className="bidi-isolate">{wayName(way)}</span> gets one last message that says so, and then no more.{" "}
           {last ? "It is the only one, so nobody is told when something goes wrong." : ""}
         </>
       }
@@ -136,8 +136,8 @@ export function SignInsDialog({ alerts, csrf, ...rest }: SmallDialogProps & { al
       title={on ? "Say when somebody signs in from a new address?" : "Say nothing about new addresses?"}
       intro={
         on
-          ? "You then get a message when the console is opened from an address that was not seen in the last 90 days."
-          : "Then nobody tells you when somebody else signs in with your password. Audit still shows every sign-in."
+          ? "You then get a message when the console is opened from an address that is not in the audit log of the last 90 days."
+          : `Then nobody tells you when somebody else signs in with your password. Audit still shows every sign-in.${alerts.ways.length > 0 ? " One last message says that this was turned off." : ""}`
       }
       confirm={on ? "Turn on" : "Turn off"}
       passwordFirst
