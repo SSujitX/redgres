@@ -70,6 +70,7 @@ type Params struct {
 	Security int        `json:"security,omitempty"`
 	Reason   string     `json:"reason,omitempty"`
 	Address  string     `json:"address,omitempty"`
+	Days     int        `json:"days,omitempty"` // so far back nobody signed in from the address
 	At       *time.Time `json:"at,omitempty"`
 	Ways     []string   `json:"ways,omitempty"`
 }
@@ -128,7 +129,7 @@ var rules = []rule{
 	{id: UpdatesWait, patience: 14 * day},
 	{id: PgAdminDown, looks: threeLooks, calm: settled},
 	{id: RedisInsightDown, looks: threeLooks, calm: settled},
-	{id: MessagesFail},
+	{id: MessagesFail, calm: steady}, // a bad line lets one message through now and then
 	{id: PasswordKnown, calm: day, stays: true},
 	{id: SignInsRefused, calm: day, stays: true},
 	{id: BackupOutside},
@@ -169,6 +170,7 @@ type entry struct {
 	Counts    bool       `json:"counts"`
 	Level     Level      `json:"level"`
 	Params    Params     `json:"params"`
+	Serious   bool       `json:"serious,omitempty"` // it was, at some look since it began
 	Mark      string     `json:"mark,omitempty"`
 	Marked    int        `json:"marked,omitempty"` // looks in a row with another mark
 	GoodSince *time.Time `json:"good_since,omitempty"`
@@ -195,10 +197,12 @@ type Watcher struct {
 	mu    sync.Mutex
 	state state
 	saved string
+	full  bool                 // the state could not be written in this look, so nobody tries again before the next
 	asked map[string]time.Time // when a question was asked that is not asked each time
 	busy  map[string]bool      // questions that have not come back yet
 	lifed time.Time
 	lifeS bool // what the last call said
+	lost  int  // looks in a row without the settings
 }
 
 // New begins with the state of the last run, or anew when there is none or it cannot be
@@ -257,7 +261,11 @@ func (s *state) take(r rule, a answer, now time.Time) {
 			s.Entries[r.id] = e
 		}
 		e.Looks = min(e.Looks+1, threeLooks)
+		if e.Since.After(now) { // the clock was put back, and the patience would last until it is there again
+			e.Since = now
+		}
 		e.GoodSince, e.Level, e.Params = nil, a.level, a.params
+		e.Serious = a.level == Serious || e.Counts && e.Serious
 		switch {
 		case !e.Counts:
 			e.Mark = a.mark
@@ -309,6 +317,7 @@ func (w *Watcher) Look(ctx context.Context, now time.Time) {
 	results := make(chan result, len(questions))
 	waiting := 0
 	w.mu.Lock()
+	w.full = false
 	for _, q := range questions {
 		if w.busy[q.name] || q.every > 0 && now.Sub(w.asked[q.name]).Abs() < q.every {
 			continue
@@ -352,6 +361,9 @@ collect:
 		}
 	}
 	given[MessagesFail] = w.state.undelivered()
+	if w.lost >= threeLooks {
+		given[MessagesFail] = answer{id: MessagesFail, is: bad, level: Look, params: Params{Reason: SettingsLost}}
+	}
 	for _, r := range rules {
 		w.state.take(r, given[r.id], now)
 	}
@@ -366,11 +378,13 @@ collect:
 // keep saves the state when it changed. The caller holds the lock.
 func (w *Watcher) keep() {
 	raw, err := json.Marshal(w.state)
-	if err != nil || w.Save == nil || string(raw) == w.saved {
+	if err != nil || w.Save == nil || w.full || string(raw) == w.saved {
 		return
 	}
 	if w.Save(raw) == nil {
 		w.saved = string(raw)
+	} else {
+		w.full = true
 	}
 }
 

@@ -99,6 +99,7 @@ const (
 	Reminder = "reminder"
 	Over     = "over"
 	Test     = "test"
+	Changed  = "changed" // the settings, so this place may hear nothing more
 )
 
 // Item is one finding for the program behind a web address.
@@ -131,8 +132,10 @@ const (
 	NotFound         Failure = "not_found"
 	ChatUnknown      Failure = "chat_unknown"
 	BotBlocked       Failure = "bot_blocked"
-	NobodyWrote      Failure = "nobody_wrote" // to the bot, so there is no chat to find
-	BotTaken         Failure = "bot_taken"    // another program reads what is written to it
+	NoAnswer         Failure = "no_answer"     // the mail server has the mail and did not say whether it takes it
+	NobodyWrote      Failure = "nobody_wrote"  // to the bot, so there is no chat to find
+	SeveralWrote     Failure = "several_wrote" // to the bot, and nobody knows who is the owner
+	BotTaken         Failure = "bot_taken"     // another program reads what is written to it
 	TooMany          Failure = "too_many"
 	Redirected       Failure = "redirected"
 	Refused          Failure = "refused"

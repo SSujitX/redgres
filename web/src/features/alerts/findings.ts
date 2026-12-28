@@ -80,16 +80,15 @@ function certificate({ reason = "", at, count = 0 }: Params, now: number): strin
 }
 
 function updates({ count = 0, security = 0 }: Params): string {
-  const waiting = `${count === 1 ? "has" : "have"} been waiting for more than two weeks`;
   if (count === 1) {
-    return `${countOf(1, security > 0 ? "security update" : "update")} ${waiting}.`;
+    return `${countOf(1, security > 0 ? "security update" : "update")} is waiting.`;
   }
-  return `${countOf(count, "update")} ${waiting}${security > 0 ? `, ${security} of them for security` : ""}.`;
+  return `${countOf(count, "update")} are waiting${security > 0 ? `, ${security} of them for security` : ""}.`;
 }
 
-function newAddress({ address = "", count = 1 }: Params): string {
+function newAddress({ address = "", count = 1, days = 90 }: Params): string {
   const others = count > 1 ? ` and ${countOf(count - 1, "other address", "other addresses")}` : "";
-  return `Somebody signed in to the console from ${displayText(address)}${others}, which ${count > 1 ? "were" : "was"} not seen in the last 90 days.`;
+  return `Somebody signed in to the console from ${displayText(address)}${others}, which ${count > 1 ? "were" : "was"} not seen in the last ${countOf(days, "day")}.`;
 }
 
 const copies: Record<string, string> = {
@@ -126,10 +125,12 @@ const sentences: Record<string, string | ((params: Params, now: number) => strin
   updates,
   pgadmin_down: "pgAdmin does not answer. The databases are not affected.",
   redis_insight_down: "Redis Insight does not answer. Redis itself is not affected.",
-  messages: ({ ways = [] }) =>
-    ways.length === 1 && ways[0] === "life"
-      ? "The watch service does not get the sign of life."
-      : "Messages about this server do not arrive everywhere.",
+  messages: ({ ways = [], reason }) =>
+    reason === "settings"
+      ? "The file with the settings of the alerts is damaged, so nobody is told anything."
+      : ways.length === 1 && ways[0] === "life"
+        ? "The watch service does not get the sign of life."
+        : "Messages about this server do not arrive everywhere.",
   password_known: "Somebody typed your right password and did not get past the code.",
   sign_ins_refused: ({ count = 0 }) => `${count} sign-ins to the console were refused within one hour.`,
   backup_outside: ({ count = 0 }) =>

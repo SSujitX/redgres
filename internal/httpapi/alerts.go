@@ -23,6 +23,7 @@ import (
 	"github.com/SSujitX/redgres/internal/hoststats"
 	"github.com/SSujitX/redgres/internal/notify"
 	"github.com/SSujitX/redgres/internal/platform"
+	"github.com/SSujitX/redgres/internal/retention"
 	"github.com/SSujitX/redgres/internal/securefile"
 	"github.com/SSujitX/redgres/internal/watch"
 )
@@ -41,6 +42,8 @@ const (
 	// settlingIn is the first day of a server, when the owner signs in from here and
 	// there and every address is new.
 	settlingIn = 24 * time.Hour
+	// alertsRepeatLog is how often the log gets the same failure.
+	alertsRepeatLog = time.Hour
 )
 
 // alertsSettings is the file of the owner's choices (ADR-031). It holds secrets, so it
@@ -65,7 +68,9 @@ type alerts struct {
 	sender  alertSender
 	mu      sync.Mutex // the settings file
 	tests   countWindow
-	failure logsFailure
+	// failures are the last ones that the log has, each kind on its own.
+	stateFailure, failure logsFailure
+	lastWords             sync.WaitGroup // on their way
 	// databases are the folders where PostgreSQL can have its data on this server.
 	databases []string
 	name      func() string
@@ -95,7 +100,7 @@ func (s *Server) newAlerts() *alerts {
 	watcher.Save = func(state []byte) error {
 		err := writeForJob(s.alertsStateFile(), state)
 		if err != nil {
-			s.noteAlertsFailure("state not written", err)
+			s.noteAlertsFailure(&a.stateFailure, "state not written", err)
 		}
 		return err
 	}
@@ -119,10 +124,26 @@ func (s *Server) newAlerts() *alerts {
 	return a
 }
 
-func (s *Server) noteAlertsFailure(what string, err error) {
-	if s.alerts.failure.isNew(what+err.Error(), time.Now()) {
-		s.log.Error("alerts", slog.String("what", what), slog.String("error", err.Error()))
+// noteAlertsFailure logs an error once an hour while it stays the same. The path is left
+// out: the one of a file that is replaced has another name each time, so every error would
+// be a new one, and with a full disk that fills the log.
+func (s *Server) noteAlertsFailure(last *logsFailure, what string, err error) {
+	reason := withoutPath(err)
+	if last.isNewAfter(what+reason, time.Now(), alertsRepeatLog) {
+		s.log.Error("alerts", slog.String("what", what), slog.String("error", reason))
 	}
+}
+
+func withoutPath(err error) string {
+	var path *fs.PathError
+	var link *os.LinkError
+	switch {
+	case errors.As(err, &path):
+		return path.Op + ": " + path.Err.Error()
+	case errors.As(err, &link):
+		return link.Op + ": " + link.Err.Error()
+	}
+	return err.Error()
 }
 
 // WatchAlerts looks after the server every minute and tells the owner, until ctx ends.
@@ -143,7 +164,9 @@ func (s *Server) lookAfter(ctx context.Context, now time.Time) {
 	s.alerts.watcher.Look(ctx, now)
 	settings, err := s.readAlerts()
 	if err != nil {
-		s.noteAlertsFailure("settings not read", err)
+		s.noteAlertsFailure(&s.alerts.failure, "settings not read", err)
+		s.alerts.watcher.Lost()
+		return
 	}
 	s.alerts.watcher.Tell(ctx, now, watch.Settings{Server: s.alertsName(settings), SignIns: !settings.QuietSignIns, Ways: settings.Ways, Life: settings.Life}, s.alerts.sender)
 }
@@ -426,14 +449,21 @@ func (s *Server) watchSignIns(ctx context.Context, after int64) ([]watch.SignIn,
 		return nil, 0, err
 	}
 	var installed time.Time
+	days := int(knownAddress / (24 * time.Hour))
 	if slices.ContainsFunc(list, func(one audit.SignIn) bool { return one.New }) {
 		if installed, err = s.installedAt(ctx); err != nil {
 			return nil, 0, err
 		}
+		// Only the audit log knows where the owner was, and it can be kept for less.
+		kept, err := retention.Store{DB: s.db}.Load()
+		if err != nil {
+			return nil, 0, err
+		}
+		days = min(days, kept[retention.AuditKeepDays])
 	}
 	out := make([]watch.SignIn, len(list))
 	for i, one := range list {
-		out[i] = watch.SignIn{ID: one.ID, At: one.At, Address: shownClient(one.Address), OK: one.OK, Code: one.Code, New: one.New && one.At.Sub(installed) > settlingIn}
+		out[i] = watch.SignIn{ID: one.ID, At: one.At, Address: shownClient(one.Address), OK: one.OK, Code: one.Code, New: one.New && one.At.Sub(installed) > settlingIn, Days: days}
 	}
 	return out, newest, nil
 }

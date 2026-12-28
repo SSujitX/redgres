@@ -38,7 +38,7 @@ export const life: NonNullable<Alerts["life"]> = {
 export const findings: Finding[] = [
   { id: "disk_databases", level: "serious", since: "2026-12-28T11:20:00Z", params: { percent: 4, bytes: 3_435_973_837, holds: ["databases", "backups", "system"] } },
   { id: "backup", level: "look", since: "2026-12-28T02:31:00Z", params: { reason: "incomplete", count: 2 } },
-  { id: "new_address", level: "note", since: "2026-12-28T10:31:00Z", params: { address: "2001:db8:85a3:8d3:1319:8a2e:370:7348", count: 1, at: "2026-12-28T10:31:00Z" } },
+  { id: "new_address", level: "note", since: "2026-12-28T10:31:00Z", params: { address: "2001:db8:85a3:8d3:1319:8a2e:370:7348", count: 1, days: 90, at: "2026-12-28T10:31:00Z" } },
 ];
 
 export const statusWith = (found: Finding[], states: Record<string, string> = {}) => ({

@@ -243,7 +243,7 @@ export default function AlertsSection({ csrf, answer, onNavigate, onSelectArticl
           <SettingRow
             id="setting-sign-ins"
             name="Sign-ins from a new address"
-            about="A message when the console is opened from an address that was not seen in the last 90 days."
+            about="A message when the console is opened from an address that is not in the audit log of the last 90 days."
           >
             <button
               type="button"

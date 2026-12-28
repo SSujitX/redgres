@@ -40,7 +40,14 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	tools := bothTools(seen(watch.PgAdminDown, s.pgAdminPing), seen(watch.RedisInsightDown, s.redisInsightPing))
 	components := platform.Collect(r.Context(), seen(watch.RecordsDown, s.pingState), seen(watch.PostgresDown, s.postgresPing),
 		seen(watch.PgBouncerDown, s.pgbouncerPing), seen(watch.RedisDown, s.redisPing), tools)
-	s.writeJSON(w, r, http.StatusOK, statusBody{Components: components, Findings: s.alerts.watcher.Findings(time.Now(), live), RequestID: requestID(r)})
+	findings := s.alerts.watcher.Findings(time.Now(), live)
+	if key, ok := keyFrom(r); ok && !key.Can("audit.read") {
+		// Every key reads the status. From where the owner signs in stands in the audit log.
+		for i := range findings {
+			findings[i].Params.Address = ""
+		}
+	}
+	s.writeJSON(w, r, http.StatusOK, statusBody{Components: components, Findings: findings, RequestID: requestID(r)})
 }
 
 // bothTools makes one answer of two. A fault goes first, then that one could not be asked.

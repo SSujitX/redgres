@@ -193,6 +193,8 @@ export default function OverviewPage({
   }
 
   const byId = indexById(statusComponents);
+  // The warning at the top says it already, with the way to a new password.
+  const passwordKnown = signInBefore !== null && signInBefore.hadPassword > 0;
   const showCards = !statusError && statusComponents !== null;
   const showRecentAudit = !statusError;
   const waiting = statusComponents === null && !statusError;
@@ -223,7 +225,7 @@ export default function OverviewPage({
           instead.
         </p>
       ) : null}
-      {signInBefore && signInBefore.hadPassword > 0 ? <PasswordKnown last={signInBefore} onChangePassword={onChangePassword} /> : null}
+      {signInBefore && passwordKnown ? <PasswordKnown last={signInBefore} onChangePassword={onChangePassword} /> : null}
       {statusError ? <LoadProblem text={statusError} onRetry={refresh} /> : null}
       {onNavigate ? (
         <RestoredServer
@@ -235,7 +237,12 @@ export default function OverviewPage({
         />
       ) : null}
       {onNavigate ? (
-        <FindingsList findings={findings} onNavigate={onNavigate} onOpenSettings={onOpenSettings} onOpenUpdates={onOpenUpdates} />
+        <FindingsList
+          findings={passwordKnown ? findings.filter(({ id }) => id !== "password_known") : findings}
+          onNavigate={onNavigate}
+          onOpenSettings={onOpenSettings}
+          onOpenUpdates={onOpenUpdates}
+        />
       ) : null}
       {waiting ? (
         <p className="visually-hidden" role="status">

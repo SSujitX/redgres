@@ -254,8 +254,10 @@ func TestAPlaceThatDoesNotAnswer(t *testing.T) {
 	s.minutes(30)
 	s.out.take()
 	delete(s.out.refuse, "b")
-	s.minutes(70)
-	s.told("a: web-1: Messages arrive again", "b: web-1: PostgreSQL does not answer")
+	s.minutes(50)
+	s.told("b: web-1: PostgreSQL does not answer")
+	s.minutes(80)
+	s.told("a: web-1: Messages arrive again")
 
 	// One that is taken away and one that is new.
 	s.settings.Ways = []notify.Way{{ID: "a", Kind: notify.Email}, {ID: "c", Kind: notify.Ntfy}}
@@ -263,6 +265,129 @@ func TestAPlaceThatDoesNotAnswer(t *testing.T) {
 	s.told("c: web-1: PostgreSQL does not answer")
 	if ways, _ := s.w.Deliveries(); len(ways) != 2 {
 		t.Errorf("remembered %v", ways)
+	}
+}
+
+// What a place missed can be over before it answers again. Then nothing is left to tell
+// there, and it still has to show that it works.
+func TestAPlaceThatAnswersAgainLater(t *testing.T) {
+	s := newServer(t)
+	s.settings.Ways = append(s.settings.Ways, notify.Way{ID: "b", Kind: notify.Telegram})
+	s.out.refuse["b"] = notify.NoConnection
+	s.down[RedisDown] = true
+	s.minutes(8)
+	s.down[RedisDown] = false
+	s.minutes(10)
+	s.told("a: web-1: Redis answers again", "a: web-1: Redis does not answer", "a: web-1: messages do not arrive")
+	s.minutes(3 * 60) // it is tried again all the time
+	s.told()
+	s.open(MessagesFail)
+	delete(s.out.refuse, "b")
+	s.minutes(60)
+	message := s.out.whole[0]
+	s.told("b: web-1: messages arrive here again")
+	if message.Kind != notify.Over || !message.Items[0].Over || message.Items[0].ID != "messages" {
+		t.Errorf("said %+v", message)
+	}
+	s.open()
+	s.minutes(61)
+	s.told("a: web-1: Messages arrive again")
+	s.minutes(3 * 24 * 60)
+	s.told()
+	if ways, _ := s.w.Deliveries(); ways["b"].Failed != "" || ways["b"].LastAt == nil {
+		t.Errorf("b went %+v", ways["b"])
+	}
+}
+
+// A bad line takes one call of four. That is one message and a reminder a day, and no pair
+// of messages at each turn.
+func TestAPlaceThatAnswersNowAndThen(t *testing.T) {
+	s := newServer(t)
+	s.settings.Life = &notify.Life{Address: "https://watch.example.com/x"}
+	calls := 0
+	for range 24 * 60 {
+		if len(s.out.life) != calls {
+			calls = len(s.out.life)
+		}
+		delete(s.out.refuse, "life")
+		if calls%4 != 3 {
+			s.out.refuse["life"] = notify.TimedOut
+		}
+		s.minutes(1)
+	}
+	s.told("a: web-1: messages do not arrive")
+	delete(s.out.refuse, "life")
+	s.minutes(70)
+	s.told("a: web-1: Messages arrive again")
+}
+
+// Settings that cannot be read for a moment make nobody forget anything, and when it lasts
+// the page says that nobody is told.
+func TestSettingsThatCannotBeRead(t *testing.T) {
+	s := newServer(t)
+	without := func(n int) {
+		for range n {
+			s.w.Look(s.t.Context(), s.now)
+			s.w.Lost()
+			s.now = s.now.Add(Every)
+		}
+	}
+	s.down[RedisDown] = true
+	s.minutes(5)
+	s.told("a: web-1: Redis does not answer")
+	without(1)
+	s.minutes(5)
+	s.told()
+	s.open(RedisDown)
+	without(4)
+	s.open(RedisDown, MessagesFail)
+	if found := s.w.Findings(s.now, nil)[1]; found.Params.Reason != SettingsLost || found.Level != Look {
+		t.Errorf("found %+v", found)
+	}
+	s.settings.Ways = append(s.settings.Ways, notify.Way{ID: "b", Kind: notify.Ntfy})
+	s.minutes(2)
+	s.told("b: web-1: Redis does not answer")
+	s.open(RedisDown)
+	s.minutes(120)
+	s.told()
+}
+
+// The console ends, as at every update, while the answer is on its way. The message is there.
+func TestAStopWhileAMessageArrives(t *testing.T) {
+	s := newServer(t)
+	s.down[RedisDown] = true
+	s.minutes(2)
+	ctx, stop := context.WithCancel(t.Context())
+	s.w.Look(ctx, s.now)
+	s.w.Tell(ctx, s.now, s.settings, stopping{s.out, stop})
+	s.restart()
+	s.minutes(10)
+	s.told("a: web-1: Redis does not answer")
+}
+
+// stopping ends the console when a message has arrived.
+type stopping struct {
+	*outside
+	stop context.CancelFunc
+}
+
+func (o stopping) Send(ctx context.Context, w notify.Way, m notify.Message) error {
+	defer o.stop()
+	return o.outside.Send(ctx, w, m)
+}
+
+// The server begins with a clock that is ahead, and it is put right a moment later.
+func TestAClockThatWasPutBack(t *testing.T) {
+	s := newServer(t)
+	s.down[PostgresDown] = true
+	s.now = begin.Add(6 * time.Hour)
+	s.minutes(1)
+	s.now = begin
+	s.minutes(3)
+	text := s.out.whole
+	s.told("a: web-1: PostgreSQL does not answer")
+	if len(text) != 1 || !strings.Contains(text[0].Text, "Since 28 December 2026, 12:00 UTC.") {
+		t.Errorf("said %+v", text)
 	}
 }
 
@@ -446,6 +571,11 @@ func TestSignOfLife(t *testing.T) {
 		t.Errorf("trouble was called %v", s.out.life)
 	}
 	s.down[PostgresDown], s.out.life = false, nil
+	s.minutes(5) // it is over when the message says so
+	if slices.Contains(s.out.life, false) {
+		t.Errorf("before the trouble was over called %v", s.out.life)
+	}
+	s.out.life = nil
 	s.minutes(1)
 	if fmt.Sprint(s.out.life) != "[false]" {
 		t.Errorf("after the trouble called %v", s.out.life)
@@ -462,8 +592,8 @@ func TestSignOfLife(t *testing.T) {
 		t.Errorf("called %v", s.out.life)
 	}
 	s.down[PostgresDown] = false
-	s.minutes(1)
-	if fmt.Sprint(s.out.life) != "[false]" {
+	s.minutes(61) // the second time within six hours
+	if len(s.out.life) == 0 || slices.Contains(s.out.life, true) {
 		t.Errorf("after the trouble called %v", s.out.life)
 	}
 	s.out.refuse["life"] = notify.TimedOut
@@ -472,6 +602,62 @@ func TestSignOfLife(t *testing.T) {
 		t.Errorf("life went %+v", life)
 	}
 	s.open(DiskDatabases, MessagesFail)
+}
+
+// The watch service writes to the owner at each change, so it hears no more of them than
+// the messages have.
+func TestTheWatchServiceDoesNotFlap(t *testing.T) {
+	changes := func(life []bool) (n int) {
+		for i := 1; i < len(life); i++ {
+			if life[i] != life[i-1] {
+				n++
+			}
+		}
+		return n
+	}
+	begun := func() *server {
+		s := newServer(t)
+		s.settings.Life = &notify.Life{Address: "https://hc-ping.com/x"}
+		s.minutes(1)
+		return s
+	}
+
+	s := begun()
+	used := 0
+	s.w.Facts.Connections = func(context.Context) (int, int, error) { used = 96 + 98 - max(used, 96); return used, 100, nil }
+	s.minutes(60)
+	if n := changes(s.out.life); n != 1 {
+		t.Errorf("connections between 96 and 98 of 100: %d changes in an hour", n)
+	}
+
+	s = begun()
+	s.down[RedisDown] = true
+	s.minutes(5)
+	for range 30 {
+		s.down[RedisDown] = !s.down[RedisDown]
+		s.minutes(2)
+	}
+	if n := changes(s.out.life); n != 1 {
+		t.Errorf("Redis two minutes on and two off: %d changes in an hour", n)
+	}
+	s.down[RedisDown] = false
+	s.minutes(10)
+	if n := changes(s.out.life); n != 2 {
+		t.Errorf("after the end: %d changes", n)
+	}
+}
+
+func TestLastWord(t *testing.T) {
+	const help = "\nIf it was you, there is nothing to do. If not, change your password at once, in Settings."
+	for _, test := range [][4]string{
+		{WayRemoved, "203.0.113.9", "web-1: no more messages here", "Messages about web-1 no longer come here. This way was removed in Settings, from the address 203.0.113.9." + help},
+		{WayChanged, "203.0.113.9", "web-1: this way was changed", "This way for messages about web-1 was changed in Settings, from the address 203.0.113.9. This is the last message with the settings from before." + help},
+		{SignInsOff, "", "web-1: sign-ins from a new address are not told any more", "Nobody is told any more when somebody signs in to web-1 from a new address. That was turned off in Settings." + help},
+	} {
+		if m := LastWord("web-1", test[0], test[1], begin); m.Title != test[2] || m.Text != test[3] || m.Kind != notify.Changed || m.Server != "web-1" {
+			t.Errorf("%s: said %+v", test[0], m)
+		}
+	}
 }
 
 func judged(answers []answer) string {
@@ -586,7 +772,11 @@ func TestUpdatesWaitTwoWeeks(t *testing.T) {
 	s.told("a: web-1: The server has restarted, and the updates are in use")
 	hours(11*24 - 2)
 	s.told()
+	waiting.Waiting, waiting.Security = 41, 3 // the five are installed, and these came out today
 	hours(1)
+	if text := s.out.whole[0].Text; !strings.HasPrefix(text, "41 updates are waiting, 3 of them for security.\nThere have been updates to install since 28 December 2026, 12:00 UTC.\nWhat to do: ") {
+		t.Errorf("said %q", text)
+	}
 	s.told("a: web-1: updates are waiting")
 	waiting.Waiting = 0
 	hours(1)
@@ -609,7 +799,7 @@ func TestSignIns(t *testing.T) {
 		return list, newest, nil
 	}
 	add := func(address string, ok, isNew bool) {
-		log = append(log, SignIn{ID: log[len(log)-1].ID + 1, At: s.now, Address: address, OK: ok, New: isNew})
+		log = append(log, SignIn{ID: log[len(log)-1].ID + 1, At: s.now, Address: address, OK: ok, New: isNew, Days: 30})
 	}
 	s.minutes(2)
 	s.told() // what was before the first look is no news
@@ -619,7 +809,7 @@ func TestSignIns(t *testing.T) {
 	s.minutes(1)
 	text := s.out.whole[0]
 	s.told("a: web-1: a sign-in from a new address")
-	if want := "Somebody signed in to the console from 203.0.113.9, which was not seen in the last 90 days.\nIt was on 28 December 2026, 12:02 UTC.\n" + wordsOf[NewAddress].help; text.Text != want || text.Serious {
+	if want := "Somebody signed in to the console from 203.0.113.9, which was not seen in the last 30 days.\nIt was on 28 December 2026, 12:02 UTC.\n" + wordsOf[NewAddress].help; text.Text != want || text.Serious {
 		t.Errorf("said %q", text.Text)
 	}
 	if found := s.w.Findings(s.now, nil); len(found) != 1 || found[0].Level != Note {
@@ -640,11 +830,20 @@ func TestSignIns(t *testing.T) {
 	s.told()
 	add("198.51.100.1", false, false)
 	s.minutes(1)
+	if text := s.out.whole[0].Text; !strings.HasPrefix(text, "10 sign-ins to the console were refused within one hour.\nThe last one was on 29 December 2026, 13:10 UTC.\nWhat to do: ") {
+		t.Errorf("said %q", text)
+	}
 	s.told("a: web-1: many refused sign-ins")
-	s.minutes(12 * 60)
-	s.open(SignInsRefused)
-	s.minutes(14 * 60)
-	s.told("a: web-1: No more sign-ins were refused for a day")
+	// Whoever goes on more slowly is below the limit. Nobody is told that it has ended.
+	for range 26 * 4 {
+		add("198.51.100.1", false, false)
+		s.minutes(15)
+	}
+	over := s.out.whole[0].Text
+	s.told("a: web-1: For a day, fewer than ten sign-ins an hour were refused")
+	if over != wordsOf[SignInsRefused].over || !strings.Contains(over, "whether somebody still tries") {
+		t.Errorf("said %q", over)
+	}
 
 	s.settings.SignIns = false
 	add("203.0.113.77", true, true)
@@ -706,6 +905,23 @@ func TestSomebodyHasThePassword(t *testing.T) {
 	s.minutes(3 * 60)
 	s.told("a: web-1: Nobody was stopped at the code for a day")
 	s.open()
+}
+
+// The day on which the last backup was made decides what an owner restores. A check counts
+// only later than that.
+func TestALateBackupNamesTheLastOne(t *testing.T) {
+	s := newServer(t)
+	last := begin.Add(-36 * time.Hour)
+	s.w.Facts.Backup = func(context.Context) (BackupState, error) { return BackupState{Overdue: true, NewestAt: &last}, nil }
+	s.minutes(1)
+	if text := s.out.whole[0].Text; !strings.HasPrefix(text, "There has been no backup for 36 hours.\nThe last one is from 27 December 2026, 00:00 UTC.\nWhat to do: ") {
+		t.Errorf("said %q", text)
+	}
+	s.told("a: web-1: there is no new backup")
+	s.minutes(24 * 60)
+	if text := s.out.whole[0].Text; !strings.HasPrefix(text, "There has been no backup for 2 days.\nThe last one is from 27 December 2026, 00:00 UTC.\n") {
+		t.Errorf("said %q", text)
+	}
 }
 
 // Somebody who goes on and on does not hide behind the newest tries.

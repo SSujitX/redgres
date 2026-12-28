@@ -69,6 +69,9 @@ const failures: Record<string, string | ((part: Part, way?: AlertWay) => string)
         : "There is nothing at this address. Check it.",
   chat_unknown: `Telegram does not know this chat. ${pressStart}`,
   bot_blocked: `You blocked the bot, or it was removed from the group. ${pressStart}`,
+  no_answer: "The mail server took the message and did not say whether it delivers it. Look whether it has arrived.",
+  several_wrote:
+    "More than one person wrote to this bot, so Redgres cannot tell which chat is yours. Enter its number, or make a new bot and save right after you press Start.",
   nobody_wrote: `Nobody has written to the bot yet. ${pressStart} Then save again.`,
   bot_taken: "Another program reads what is written to this bot. Make a bot for Redgres alone, or enter the number of the chat.",
   too_many: "The other side has had too many messages in a short time. Redgres tries again later.",

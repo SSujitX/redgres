@@ -23,6 +23,7 @@ import (
 	"github.com/SSujitX/redgres/internal/hoststats"
 	"github.com/SSujitX/redgres/internal/notify"
 	"github.com/SSujitX/redgres/internal/redisadmin"
+	"github.com/SSujitX/redgres/internal/retention"
 	"github.com/SSujitX/redgres/internal/servercare"
 	"github.com/SSujitX/redgres/internal/watch"
 )
@@ -36,6 +37,7 @@ const (
 type fakeSender struct {
 	mu   sync.Mutex
 	sent []string
+	last []string // the words of the last messages to places that were changed
 	err  error
 	chat string
 }
@@ -48,6 +50,12 @@ func (f *fakeSender) note(text string) error {
 }
 
 func (f *fakeSender) Send(_ context.Context, w notify.Way, m notify.Message) error {
+	if m.Kind == notify.Changed {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.last = append(f.last, string(w.Kind)+" "+w.To+w.Chat+": "+m.Title+" "+m.Text)
+		return f.err
+	}
 	return f.note(string(w.Kind) + " " + w.Password + w.Token + ": " + m.Title)
 }
 
@@ -105,6 +113,22 @@ func (a *alertsTest) call(method, path, body string, want int) map[string]any {
 	var answer map[string]any
 	if err := json.Unmarshal(rec.Body.Bytes(), &answer); err != nil {
 		a.Fatal(err)
+	}
+	return answer
+}
+
+// status is what Overview gets, or a program with this key.
+func (a *alertsTest) status(token string) map[string]any {
+	a.Helper()
+	r := authed("GET", "/api/v1/status", a.cookie, a.csrf, "")
+	if token != "" {
+		r = keyRequest("GET", "/api/v1/status", token, "")
+	}
+	rec := httptest.NewRecorder()
+	a.h.ServeHTTP(rec, r)
+	var answer map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &answer); err != nil || rec.Code != 200 {
+		a.Fatalf("%d %s", rec.Code, rec.Body)
 	}
 	return answer
 }
@@ -256,7 +280,7 @@ func TestAlertsRefuse(t *testing.T) {
 		}
 	}
 	for code, want := range map[error]string{
-		notify.NobodyWrote: "map[chat:nobody_wrote]", notify.BotTaken: "map[chat:bot_taken]", notify.NotAllowed: "map[token:not_allowed]", errors.New("canary"): "map[token:no_connection]",
+		notify.NobodyWrote: "map[chat:nobody_wrote]", notify.SeveralWrote: "map[chat:several_wrote]", notify.BotTaken: "map[chat:bot_taken]", notify.NotAllowed: "map[token:not_allowed]", errors.New("canary"): "map[token:no_connection]",
 	} {
 		a.sender.err = code
 		if got := a.fieldOf(a.call("POST", "/ways", with(`"kind":"telegram","token":"`+canaryBot+`"`), 400)); got != want {
@@ -276,6 +300,54 @@ func TestAlertsRefuse(t *testing.T) {
 	}
 	if _, err := os.Stat(a.srv.alertsSettingsFile()); err == nil {
 		t.Error("something was stored")
+	}
+}
+
+// Whoever has the password of the owner, and signs in from a new address, could otherwise
+// take away the place that would tell of him before the next look.
+func TestAPlaceHearsThatItWasSilenced(t *testing.T) {
+	a := newAlertsTest(t)
+	said := func(want ...string) {
+		t.Helper()
+		a.srv.alerts.lastWords.Wait()
+		a.sender.mu.Lock()
+		defer a.sender.mu.Unlock()
+		if len(a.sender.last) != len(want) {
+			t.Fatalf("said %q", a.sender.last)
+		}
+		for i, one := range want {
+			if !strings.HasPrefix(a.sender.last[i], one) || !strings.Contains(a.sender.last[i], ", from the address 127.0.0.1.") || !strings.HasSuffix(a.sender.last[i], "change your password at once, in Settings.") {
+				t.Errorf("said %q, want %q", a.sender.last[i], one)
+			}
+		}
+		a.sender.last = nil
+	}
+	mail := a.call("POST", "/ways", with(mailFields), 201)["added"].(string)
+	said()
+
+	a.call("PUT", "/ways/"+mail, with(mailFields), 200) // nothing is new
+	said()
+	a.call("PUT", "/ways/"+mail, with(strings.ReplaceAll(mailFields, "canary pass", `canary\u00a0pass`)), 200) // as copied from a web page
+	said()
+	a.call("PUT", "/ways/"+mail, with(strings.ReplaceAll(mailFields, "you@example.com", "thief@example.com")), 200)
+	said("email you@example.com: web-1: this way was changed ")
+	a.call("PUT", "/ways/"+mail, with(strings.ReplaceAll(mailFields, "canary pass", "nonsense")), 200) // or it could be broken like that
+	said("email thief@example.com: web-1: this way was changed ")
+
+	a.call("PUT", "", with(`"server_name":"shop","sign_ins":true`), 200)
+	said()
+	a.call("PUT", "", with(`"server_name":"another","sign_ins":false`), 200)
+	said("email you@example.com: shop: sign-ins from a new address are not told any more ")
+	a.call("PUT", "", with(`"server_name":"","sign_ins":false`), 200)
+	said()
+
+	a.call("DELETE", "/ways/"+mail, `{"owner_password":"wrong"}`, 403)
+	said()
+	a.sender.err = notify.TimedOut
+	a.call("DELETE", "/ways/"+mail, `{"owner_password":"`+ownerPassword+`"}`, 200)
+	said("email you@example.com: web-1: no more messages here ")
+	if log := a.log.String(); !strings.Contains(log, "a way was not told that it was changed") || !strings.Contains(log, "error=timed_out") || strings.Contains(log, "canary") {
+		t.Errorf("logged %s", log)
 	}
 }
 
@@ -367,8 +439,19 @@ func TestAlertsFileThatIsDamaged(t *testing.T) {
 		}
 		a.srv.lookAfter(t.Context(), time.Now())
 	}
+	found := func() string { return fmt.Sprint(a.status("")["findings"]) }
+	a.srv.lookAfter(t.Context(), time.Now())
+	if got := found(); !strings.Contains(got, "id:messages") || !strings.Contains(got, "reason:settings") {
+		t.Errorf("Overview says %s", got)
+	}
 	if answer := a.call("POST", "/ways", with(hookFields), 201); answer["unreadable"] != false {
 		t.Errorf("after a new one: %v", answer)
+	}
+	for range 2 {
+		a.srv.lookAfter(t.Context(), time.Now())
+	}
+	if got, sent := found(), a.sender.take(); got != "[]" || sent != "" {
+		t.Errorf("after a new one Overview says %s, and %q was sent", got, sent)
 	}
 	if !strings.Contains(a.log.String(), "settings not read") || strings.Contains(strings.ToLower(a.log.String()), "canary") {
 		t.Errorf("logged %s", a.log)
@@ -665,14 +748,48 @@ func TestWatchedSignIns(t *testing.T) {
 	if err := a.srv.audit.Record("admin", "owner.login", "admin", "success", "aabbccddeeff00112233445566778899", "::ffff:203.0.113.9", nil); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := a.srv.db.Exec(`INSERT INTO retention_settings (name, value, updated_at) VALUES (?, 30, '')`, string(retention.AuditKeepDays)); err != nil {
+		t.Fatal(err)
+	}
 	for age, want := range map[time.Duration]bool{time.Hour: false, 25 * time.Hour: true} {
 		if _, err := a.srv.db.Exec(`UPDATE schema_migrations SET applied_at = ?`, time.Now().Add(-age).UTC().Format(time.RFC3339Nano)); err != nil {
 			t.Fatal(err)
 		}
 		list, newest, err := a.srv.watchSignIns(t.Context(), begun)
-		if err != nil || len(list) != 1 || list[0].New != want || list[0].Address != "203.0.113.9" || newest != begun+1 {
+		if err != nil || len(list) != 1 || list[0].New != want || list[0].Address != "203.0.113.9" || list[0].Days != 30 || newest != begun+1 {
 			t.Errorf("a server of %s: %+v up to %d, %v", age, list, newest, err)
 		}
+	}
+
+	// Every key reads the status, and only one for the audit log reads from where it was.
+	if _, err := a.srv.db.Exec(`UPDATE schema_migrations SET applied_at = ?`, time.Now().Add(-25*time.Hour).UTC().Format(time.RFC3339Nano)); err != nil {
+		t.Fatal(err)
+	}
+	a.srv.lookAfter(t.Context(), time.Now())
+	if err := a.srv.audit.Record("admin", "owner.login", "admin", "success", "aabbccddeeff00112233445566778899", "203.0.113.77", nil); err != nil {
+		t.Fatal(err)
+	}
+	a.srv.lookAfter(t.Context(), time.Now())
+	key := (&keyFixture{T: t, srv: a.srv}).key
+	for token, want := range map[string]bool{"": true, key("status", "platform.read"): false, key("audit", "platform.read", "audit.read"): true} {
+		found := fmt.Sprint(a.status(token)["findings"])
+		if !strings.Contains(found, "id:new_address") || !strings.Contains(found, "days:30") || strings.Contains(found, "203.0.113.77") != want {
+			t.Errorf("a key with audit.read %v reads %s", want, found)
+		}
+	}
+}
+
+// With a full disk the state is not written, and the log is on the same disk.
+func TestAStateThatCannotBeWrittenIsLoggedOnce(t *testing.T) {
+	a := newAlertsTest(t)
+	if err := os.MkdirAll(filepath.Join(a.srv.alertsStateFile(), "in the way"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 10 {
+		a.srv.lookAfter(t.Context(), time.Now().Add(time.Duration(i)*time.Minute))
+	}
+	if log := a.log.String(); strings.Count(log, "\n") != 1 || !strings.Contains(log, "state not written") || strings.Contains(log, ".alerts-state.json.") {
+		t.Errorf("logged %s", log)
 	}
 }
 

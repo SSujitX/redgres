@@ -139,9 +139,14 @@ type logsFailure struct {
 }
 
 func (f *logsFailure) isNew(text string, now time.Time) bool {
+	return f.isNewAfter(text, now, logsRepeatLog)
+}
+
+// isNewAfter lets the same text through once in this time.
+func (f *logsFailure) isNewAfter(text string, now time.Time, pause time.Duration) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if text == f.text && now.Sub(f.at) < logsRepeatLog {
+	if text == f.text && now.Sub(f.at) < pause {
 		return false
 	}
 	f.text, f.at = text, now

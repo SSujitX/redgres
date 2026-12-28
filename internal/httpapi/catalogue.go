@@ -95,7 +95,7 @@ func (s *Server) endpoints() []endpoint {
 			summary: "This description of the API"},
 
 		{method: "GET", path: "/api/v1/status", handler: s.handleStatus, keys: true, tool: "redgres_status", effect: effectRead, capabilities: []string{"platform.read"}, isUse: notLive,
-			summary: "Health of PostgreSQL, PgBouncer, Redis and Redgres, and what needs a look on this server", detail: "findings is what the owner is told about too, the most important first. level is serious for something that does not work or soon will not, look for the rest, and note for something that only happened. since is when it began. params holds the numbers of a finding.", answer: answers[statusBody]()},
+			summary: "Health of PostgreSQL, PgBouncer, Redis and Redgres, and what needs a look on this server", detail: "findings is what the owner is told about too, the most important first. level is serious for something that does not work or soon will not, look for the rest, and note for something that only happened. since is when it began. params holds the numbers of a finding, and the address of a sign-in only for a key with audit.read.", answer: answers[statusBody]()},
 		{method: "GET", path: "/api/v1/backup", handler: s.handleBackup, keys: true, tool: "redgres_backup_status", effect: effectRead, capabilities: []string{"platform.read"},
 			summary: "Last backup, restore test and copy on another machine", answer: answers[backupBody]()},
 		{method: "GET", path: "/api/v1/settings/changes", handler: s.handleChangeSwitches, keys: true, tool: "redgres_change_switches", effect: effectRead, capabilities: []string{"platform.read"},
@@ -393,6 +393,7 @@ func (s *Server) endpoints() []endpoint {
 		if one.effect == effectAdd {
 			e.created = http.StatusCreated
 		}
+		e.long = one.path == "/ways/{id}/test" // a mail server may take its time
 		list = append(list, e)
 	}
 	for _, change := range []struct {

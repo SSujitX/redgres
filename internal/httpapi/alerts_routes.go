@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"cmp"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -105,7 +106,10 @@ func (b alertWayRequest) way(id string) notify.Way {
 	way := notify.Way{ID: id, Kind: b.Kind}
 	switch b.Kind {
 	case notify.Email:
-		way.Host, way.Port, way.User, way.Password = strings.ToLower(strings.TrimSpace(b.Host)), b.Port, strings.TrimSpace(b.User), b.Password
+		way.Host, way.Port, way.User = strings.ToLower(strings.TrimSpace(b.Host)), b.Port, strings.TrimSpace(b.User)
+		// A password copied from a web page can have spaces that do not break a line. Nobody sees
+		// the difference, and mail servers take only the ordinary ones.
+		way.Password = strings.ReplaceAll(b.Password, "\u00a0", " ")
 		way.From, way.To = strings.TrimSpace(b.From), strings.TrimSpace(b.To)
 	case notify.Telegram:
 		way.Token, way.Chat = strings.TrimSpace(b.Token), strings.TrimSpace(b.Chat)
@@ -147,7 +151,7 @@ func (s *Server) writeAlerts(w http.ResponseWriter, r *http.Request, status int,
 func (s *Server) handleAlerts(w http.ResponseWriter, r *http.Request) {
 	settings, err := s.readAlerts()
 	if err != nil {
-		s.noteAlertsFailure("settings not read", err)
+		s.noteAlertsFailure(&s.alerts.failure, "settings not read", err)
 	}
 	s.writeAlerts(w, r, http.StatusOK, settings, err != nil, "")
 }
@@ -206,6 +210,21 @@ func (s *Server) saveAlerts(r *http.Request, settings alertsSettings, action, ta
 	return nil
 }
 
+// lastWord tells a place once more, with the settings from before, that its settings were
+// changed and from where. Otherwise whoever has the password of the owner could take away
+// the place that would tell of him, within the minute before the next look. The answer does
+// not wait for it, and what was removed is not tried twice.
+func (s *Server) lastWord(r *http.Request, server, what string, ways ...notify.Way) {
+	ctx, message := context.WithoutCancel(r.Context()), watch.LastWord(server, what, shownClient(requestClientIP(r)), time.Now())
+	for _, way := range ways {
+		s.alerts.lastWords.Go(func() {
+			if err := s.alerts.sender.Send(ctx, way, message); err != nil {
+				s.log.Error("alerts", slog.String("what", "a way was not told that it was changed"), slog.String("way", wayTarget(way)), slog.String("error", notify.CodeOf(err)))
+			}
+		})
+	}
+}
+
 func validServerName(name string) bool {
 	return utf8.ValidString(name) && utf8.RuneCountInString(name) <= maxNameText && !strings.ContainsFunc(name, func(r rune) bool { return !unicode.IsPrint(r) })
 }
@@ -232,7 +251,9 @@ func (s *Server) handleAlertsSet(w http.ResponseWriter, r *http.Request) {
 		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, "Check the marked fields", fields)
 		return
 	}
+	server, turnedOff := "", false
 	settings, ok := s.changeAlerts(w, r, body.OwnerPassword, auditAlertsSettings, func(settings *alertsSettings) (string, bool) {
+		server, turnedOff = s.alertsName(*settings), !settings.QuietSignIns && !*body.SignIns
 		if name == s.alerts.name() {
 			name = "" // so that it follows when the server gets another one
 		}
@@ -244,6 +265,9 @@ func (s *Server) handleAlertsSet(w http.ResponseWriter, r *http.Request) {
 		return target + "are told", true
 	})
 	if ok {
+		if turnedOff {
+			s.lastWord(r, server, watch.SignInsOff, settings.Ways...)
+		}
 		s.writeAlerts(w, r, http.StatusOK, settings, false, "")
 	}
 }
@@ -264,6 +288,7 @@ func (s *Server) setAlertWay(w http.ResponseWriter, r *http.Request, id string) 
 		s.writeDecodeError(w, r, err)
 		return
 	}
+	var before notify.Way
 	way := body.way(id)
 	action, status := auditAlertsChange, http.StatusOK
 	if id == "" {
@@ -282,7 +307,8 @@ func (s *Server) setAlertWay(w http.ResponseWriter, r *http.Request, id string) 
 		s.writeError(w, r, http.StatusConflict, CodeConflict, "There can be five ways at once. Remove one first.")
 		return
 	case id != "":
-		way = withOldSecrets(way, settings.Ways[at])
+		before = settings.Ways[at]
+		way = withOldSecrets(way, before)
 	}
 	// Telegram says itself which chat it is, once somebody has written to the bot.
 	find := way.Kind == notify.Telegram && way.Chat == ""
@@ -314,6 +340,8 @@ func (s *Server) setAlertWay(w http.ResponseWriter, r *http.Request, id string) 
 	added := ""
 	if at < 0 {
 		added = way.ID
+	} else if way != before {
+		s.lastWord(r, s.alertsName(settings), watch.WayChanged, before)
 	}
 	s.writeAlerts(w, r, status, settings, false, added)
 }
@@ -374,7 +402,7 @@ func (s *Server) findChat(w http.ResponseWriter, r *http.Request, token string) 
 		return chat
 	}
 	code, field := notify.CodeOf(err), "token"
-	if code == "" || code == string(notify.NobodyWrote) || code == string(notify.BotTaken) {
+	if code == "" || code == string(notify.NobodyWrote) || code == string(notify.SeveralWrote) || code == string(notify.BotTaken) {
 		code, field = cmp.Or(code, string(notify.NobodyWrote)), "chat"
 	}
 	s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, "Telegram did not say which chat it is", map[string]string{field: code})
@@ -415,17 +443,19 @@ func (s *Server) handleAlertWayRemove(w http.ResponseWriter, r *http.Request) {
 		s.writeDecodeError(w, r, err)
 		return
 	}
+	var gone notify.Way
 	settings, ok := s.changeAlerts(w, r, body.OwnerPassword, auditAlertsRemove, func(settings *alertsSettings) (string, bool) {
 		at := slices.IndexFunc(settings.Ways, func(one notify.Way) bool { return one.ID == chi.URLParam(r, "id") })
 		if at < 0 {
 			s.writeError(w, r, http.StatusNotFound, CodeNotFound, "This way is not there any more")
 			return "", false
 		}
-		target := wayTarget(settings.Ways[at])
+		gone = settings.Ways[at]
 		settings.Ways = slices.Delete(settings.Ways, at, at+1)
-		return target, true
+		return wayTarget(gone), true
 	})
 	if ok {
+		s.lastWord(r, s.alertsName(settings), watch.WayRemoved, gone)
 		s.writeAlerts(w, r, http.StatusOK, settings, false, "")
 	}
 }

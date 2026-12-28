@@ -82,12 +82,12 @@ export function AlertsArticle() {
           other sign-in is in front of it.
         </Term>
         <Term name="Updates">
-          They have been waiting for more than 14 days, or the server has needed a restart for more than three days.
+          There have been some to install for more than 14 days, or the server has needed a restart for more than three days.
         </Term>
         <Term name="Sign-ins">
           Somebody typed your right password and did not get past the code of the second step. Ten sign-ins were refused
-          within one hour. Or somebody signed in from an address that was not seen in the last 90 days, which you can
-          turn off.
+          within one hour. Or somebody signed in from an address that is not in the audit log of the last 90 days, which
+          you can turn off.
         </Term>
       </Terms>
       <p>
@@ -107,6 +107,11 @@ export function AlertsArticle() {
       <p>
         Every message begins with the name of the server, which you can change in <Ui>Settings</Ui>. It says what is
         wrong, since when, and what to do. It never contains a password.
+      </p>
+      <p>
+        When a way is changed or removed, or the messages about new addresses are turned off, one last message goes out
+        with the settings from before. It says from which address that was done. So somebody who has your password cannot
+        turn the messages off without a word to you.
       </p>
       <H2>E-mail</H2>
       <p>
@@ -147,7 +152,8 @@ export function AlertsArticle() {
       </ol>
       <p>
         For a group, add the bot to the group last, just before you save. Make a bot for Redgres alone: if another program
-        reads what is written to it, Redgres cannot find the chat.
+        reads what is written to it, Redgres cannot find the chat. If somebody else wrote to the bot too, Redgres does not
+        choose a chat and asks you for its number. A new bot is the easier way then.
       </p>
       <H2>Discord</H2>
       <ol>
@@ -201,7 +207,7 @@ export function AlertsArticle() {
       <Terms>
         <Term name={<code>kind</code>}>
           <code>trouble</code> when something begins, <code>reminder</code> once a day while it lasts, <code>over</code>{" "}
-          when something works again, and <code>test</code>.
+          when something works again, <code>changed</code> after the settings of this way were changed, and <code>test</code>.
         </Term>
         <Term name={<code>level</code>}>
           <code>serious</code>, <code>look</code> for what can wait a day, and <code>note</code> for what is only good to
@@ -250,8 +256,8 @@ export function AlertsArticle() {
       <H2>If nothing arrives</H2>
       <p>
         <Ui>Settings</Ui> shows below each way when the last message arrived, or why it did not. <Ui>Test</Ui> tries it
-        again. While a way does not work, Redgres goes on trying, and says so at the top of <Ui>Overview</Ui> and on the
-        other ways.
+        again. While a way does not work, Redgres goes on trying, at least once an hour, and says so at the top of{" "}
+        <Ui>Overview</Ui> and on the other ways. When it works again, a message there says that too.
       </p>
       <p>
         If the page says that the test is sent and you see nothing, look into the spam folder, and check whether the app

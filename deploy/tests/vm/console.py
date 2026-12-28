@@ -445,6 +445,11 @@ def alerts():
     own = re.search(r"inet ([0-9.]+)", run(["ip", "-4", "-o", "address", "show", "docker0"])).group(1)
     open(os.open(TOLD, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w").close()
     listener = subprocess.Popen([sys.executable, "-c", LISTENER, own, TOLD], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for _ in range(50):  # until it listens
+        with socket.socket() as s:
+            if s.connect_ex((own, 8999)) == 0:
+                break
+        time.sleep(0.2)
     way = {"kind": "web", "address": "http://%s:8999/told" % own, "own_network": True}
     status, data, _ = call("POST", "/alerts/ways", {**way, "owner_password": "not the password"})
     ok("a wrong password adds no way", status == 403, why(status, data))
@@ -477,6 +482,8 @@ def calm():
     way = saved()["alerts"]["way"]
     status, data, _ = call("DELETE", "/alerts/ways/" + way, {"owner_password": owner()})
     ok("the way is removed", status == 200 and way not in [w["id"] for w in data["ways"]], why(status, data))
+    wait_for("changed", 30)
+    ok("and hears of it once more", told().count("changed") == 1, told())
     os.kill(saved()["alerts"]["listener"], 9)
 
 
