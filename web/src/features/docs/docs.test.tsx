@@ -128,7 +128,9 @@ describe.each(systems)("the commands on %s", (system) => {
       ({ text }) => /runuser -u postgres -- psql[^\n]*( DATABASE |-d "\$DB")/.test(text) && /\bSELECT\b/.test(text),
     );
     expect(reads.map((item) => item.id)).toEqual(["postgres-give-owner", "extension-uses"]);
-    for (const { id, text } of [...reads, command("postgres-take-over")]) {
+    // In the database postgres everybody may create something when the cluster began with version 14 or older.
+    const inPostgres = ["postgres-take-over", "postgres-blocked", "postgres-terminate-user"].map(command);
+    for (const { id, text } of [...reads, ...inPostgres]) {
       expect(text, id).toMatch(/PGOPTIONS='[^']*-c search_path=pg_catalog\b[^']*' (\\\n {2})?runuser -u postgres -- psql/);
     }
     const examples = show("postgres-move-in", null, undefined, system).text().textContent ?? "";

@@ -421,7 +421,7 @@ const debianCommands: readonly ServerCommand[] = [
     id: "postgres-blocked",
     group: "postgres",
     title: "Which queries wait for another one?",
-    text: `${psql} -c "SELECT pid, datname, usename, pg_blocking_pids(pid) AS blocked_by, left(query, 80) AS query FROM pg_stat_activity WHERE cardinality(pg_blocking_pids(pid)) > 0"`,
+    text: `${catalogOnly} ${psql} -c "SELECT pid, datname, usename, pg_blocking_pids(pid) AS blocked_by, left(query, 80) AS query FROM pg_stat_activity WHERE cardinality(pg_blocking_pids(pid)) > 0"`,
     note: "The column blocked_by holds the pid that has to finish first.",
   },
   {
@@ -444,7 +444,7 @@ const debianCommands: readonly ServerCommand[] = [
     id: "postgres-terminate-user",
     group: "postgres",
     title: "End every connection of one user",
-    text: `${psql} -v user=PROJECT_USER <<<"SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE usename = :'user'"`,
+    text: `${catalogOnly} ${psql} -v user=PROJECT_USER <<<"SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE usename = :'user'"`,
     effect: "stops",
     note: "Ends the connections and rolls back their work. PROJECT_USER is the name of the user. The answer is the number of connections.",
   },
@@ -1114,19 +1114,22 @@ WITH RECURSIVE part (id) AS (
   UNION
   SELECT inhrelid FROM part JOIN pg_inherits ON inhparent = part.id
 )
-SELECT format('DELETE FROM %s t WHERE %s AND NOT EXISTS (SELECT FROM %s p WHERE %s);', conrelid::regclass,
-  string_agg(format('t.%I IS NOT NULL', a.attname), ' AND '), confrelid::regclass,
-  string_agg(format('p.%I = t.%I', f.attname, a.attname), ' AND '))
-FROM pg_constraint c, unnest(conkey, confkey) AS k (here, there), pg_attribute a, pg_attribute f
-WHERE contype = 'f' AND conparentid = 0 AND conrelid IN (SELECT id FROM part)
+SELECT format(CASE conrelid WHEN confrelid THEN 'DO $$ BEGIN LOOP %s EXIT WHEN NOT FOUND; END LOOP; END $$;' ELSE '%s' END,
+  format('DELETE FROM %s t WHERE %s AND NOT EXISTS (SELECT FROM %s p WHERE %s);', conrelid::regclass,
+    string_agg(format('t.%I IS NOT NULL', a.attname), ' AND '), confrelid::regclass,
+    string_agg(format('p.%I OPERATOR(%I.%s) t.%I', f.attname, nspname, oprname, a.attname), ' AND ')))
+FROM pg_constraint c, unnest(conkey, confkey, conpfeqop) AS k (here, there, op), pg_attribute a, pg_attribute f,
+  pg_operator o, pg_namespace n
+WHERE contype = 'f' AND conparentid = 0 AND convalidated AND conrelid IN (SELECT id FROM part)
   AND a.attrelid = conrelid AND a.attnum = here AND f.attrelid = confrelid AND f.attnum = there
+  AND o.oid = op AND n.oid = oprnamespace
 GROUP BY c.oid, conrelid, confrelid ORDER BY confrelid = conrelid, c.oid;
 SQL
 ) && {
   pg_dump -h 127.0.0.1 -U "$ROLE" --section=pre-data --section=data --table-and-children="$TABLE" "$FROM" &&
     printf '%s\\n' "\\\\restrict $K" "$GONE" "\\\\unrestrict $K" &&
     pg_dump -h 127.0.0.1 -U "$ROLE" --section=post-data --table-and-children="$TABLE" "$FROM" ||
-    echo 'The dump failed.'
+    printf '\\n%s\\n' '\\.' 'The dump failed.'
 } | psql -X -q -o /dev/null -h 127.0.0.1 -U "$ROLE" -d "$TO" -v ON_ERROR_STOP=1 --single-transaction &&
   echo "$TABLE is back." || echo 'Nothing was changed.'`,
     effect: "changes",
