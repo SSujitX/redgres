@@ -261,6 +261,17 @@ Bring one back with: sudo ` + installedBinary + ` backup fetch NAME
 	if err := c.list(t.Context()); err != nil || !strings.Contains(c.out.String(), "\nIt goes on by itself within half an hour.\n") || strings.Contains(c.out.String(), "It is tried again") {
 		t.Fatalf("%v %s", err, c.out)
 	}
+	// Nobody could write an end when the server went down.
+	for boot, want := range map[string]string{"this start": "One is under way since 28 Dec 2026, 02:41 UTC: 1 KB of 2 KB.\n", "another start": "did not work: the server or the service was stopped meanwhile\nIt goes on by itself within half an hour.\n"} {
+		c.out.Reset()
+		c.boot, record = "this start", `{"boot_id":"`+boot+`","last":{"started_at":"2026-12-28T02:41:00Z","sent":1024,"bytes":2048}}`
+		if err := os.WriteFile(c.record, []byte(record), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.list(t.Context()); err != nil || !strings.Contains(c.out.String(), want) {
+			t.Fatalf("%v %s", err, c.out)
+		}
+	}
 	c.place.refuse = &copystore.Error{Code: copystore.WrongRegion, Detail: "eu-west-1"}
 	c.fails(c.list(t.Context()), "another region: eu-west-1")
 }

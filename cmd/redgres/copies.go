@@ -28,6 +28,7 @@ import (
 	"github.com/SSujitX/redgres/internal/config"
 	"github.com/SSujitX/redgres/internal/copies"
 	"github.com/SSujitX/redgres/internal/copystore"
+	"github.com/SSujitX/redgres/internal/hoststats"
 	"github.com/SSujitX/redgres/internal/hostterm"
 	"github.com/SSujitX/redgres/internal/roothelper"
 	"github.com/SSujitX/redgres/internal/securefile"
@@ -51,6 +52,7 @@ const (
 // file of a backup on the command line, and the copies at the other place.
 type copiesCommand struct {
 	dir, record string
+	boot        string // the ID of the present start of this server
 	client      copies.Client
 	passwords   hostterm.Passwords
 	database    string
@@ -70,8 +72,9 @@ type copiesCommand struct {
 func newCopiesCommand() copiesCommand {
 	database, _ := config.InstalledSQLitePath(config.DefaultEnvFile) // only for the password, which then says why
 	typed := bufio.NewReader(os.Stdin)
+	boot, _ := hoststats.Boot()
 	return copiesCommand{
-		dir: copies.DefaultDir, record: backupwork.CopiesFile, client: copies.Client{Path: copies.DefaultSocket},
+		dir: copies.DefaultDir, record: backupwork.CopiesFile, boot: boot, client: copies.Client{Path: copies.DefaultSocket},
 		passwords: hostterm.Passwords{Dir: copies.DefaultDir}, database: database,
 		ownerHash: func(ctx context.Context) (string, error) { return installedOwnerHash(ctx, database) },
 		stop:      func(ctx context.Context) (bool, error) { return stopService(ctx, copiesService) },
@@ -277,6 +280,8 @@ func (c copiesCommand) list(ctx context.Context) error {
 func (c copiesCommand) explain(record *backupwork.Copies) {
 	switch last := record.Last; {
 	case last == nil:
+	case last.EndedAt == nil && !record.Running(c.boot): // the server went down under it
+		fmt.Fprintf(c.out, "The last one, at %s, did not work: %s\nIt goes on by itself within half an hour.\n", dayText(last.StartedAt), troubleText(backupwork.CopyInterrupted, ""))
 	case last.EndedAt == nil:
 		fmt.Fprintf(c.out, "One is under way since %s: %s of %s.\n", dayText(last.StartedAt), sizeText(last.Sent), sizeText(last.Bytes))
 	case last.Failed != "":
@@ -677,7 +682,7 @@ func (c copiesCommand) askHostKey(p copystore.Place, err error) (copystore.Place
 	if !errors.As(err, &known) {
 		return p, err
 	}
-	fmt.Fprintf(c.say, "The other server shows this key: %s\nCompare it. The provider of a storage box shows it on its page. On a server of your own, this command shows it:\n  ssh-keygen -lf %s\n", copystore.Fingerprint(known.Detail), hostKeyFile(known.Detail))
+	fmt.Fprintf(c.say, "The other server shows this key: %s\nCompare it. The provider of a storage box shows it on its page. If the other server is your own, this command shows it there:\n  ssh-keygen -lf %s\n", copystore.Fingerprint(known.Detail), hostKeyFile(known.Detail))
 	answer, err := c.line("Is it the right one? [y/N] ")
 	if err != nil {
 		return p, err
