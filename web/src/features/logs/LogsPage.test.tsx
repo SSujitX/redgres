@@ -144,6 +144,22 @@ it("keeps user and database on every line of the database server, and says one o
   expect(screen.queryByText("journal")).toBeNull();
 });
 
+it("shows every time in UTC, says so at the day, and begins a day where UTC does", async () => {
+  // A browser in New York or in Dhaka has another day than UTC at one of these moments.
+  const at = (id: string, time: string) => ({ ...line(id, "info", `line ${id}`), time });
+  answer = () =>
+    Response.json({
+      entries: [at("1", "2026-12-28T11:59:39.123456Z"), at("2", "2026-12-28T23:59:59.000000Z"), at("3", "2026-12-29T00:00:01.000000Z")],
+      older: "",
+      newest: "p3",
+      partial: false,
+    });
+  render(<LogsPage />);
+  await screen.findByText("line 3");
+  const shown = [...document.querySelectorAll(".log-day, .log-line > time")].map((element) => element.textContent);
+  expect(shown).toEqual(["28 Dec 2026, UTC", "11:59:39", "23:59:59", "29 Dec 2026, UTC", "00:00:01"]);
+});
+
 it("copies the lines with their whole time and origin", async () => {
   const writeText = vi.fn(async () => {});
   vi.stubGlobal("navigator", { ...window.navigator, clipboard: { writeText } });

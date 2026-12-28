@@ -6,6 +6,7 @@ import CopyCommand from "../../components/CopyCommand";
 import Icon from "../../components/icons";
 import LoadProblem from "../../components/LoadProblem";
 import type { SettingsPart } from "../../nav";
+import { formatDay } from "../../text/auditText";
 import { copyText } from "../../text/copyText";
 import { displayText } from "../../text/displayText";
 import { countOf } from "../../text/formatCount";
@@ -378,14 +379,6 @@ function LogView({ source, groups, missing, onChoose }: LogViewProps) {
   );
 }
 
-const dayFormat = new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
-const timeFormat = new Intl.DateTimeFormat(undefined, {
-  hour: "2-digit",
-  minute: "2-digit",
-  second: "2-digit",
-  hourCycle: "h23",
-});
-
 type LinesProps = { reader: LogReader; shown: LogQuery; originColumn: boolean; originBesideName: boolean };
 
 /**
@@ -515,7 +508,7 @@ function Lines({ reader, shown, originColumn, originBesideName }: LinesProps) {
         <Above older={older} since={shown.since} onLoad={() => void reader.loadOlder()} />
         <ol>
           {entries.map((entry, index) => {
-            const its = new Date(entry.time).toDateString();
+            const its = formatDay(entry.time);
             const starts = its !== day;
             day = its;
             return (
@@ -577,11 +570,11 @@ type LogLineProps = {
 const levelWord = { error: "Error", warning: "Warning", info: "", debug: "" };
 
 const LogLine = memo(function LogLine({ entry, startsDay, follows, text, open, reachable, onToggle }: LogLineProps) {
-  const at = new Date(entry.time);
   const parts = splitMatches(open ? logText(entry.text) : logText(entry.text).replaceAll("\n", " "), text);
   return (
     <>
-      {startsDay ? <li className="log-day">{dayFormat.format(at)}</li> : null}
+      {/* In UTC, like every time of the console, so that a peak in Live stats or an entry of Audit is found here. */}
+      {startsDay ? <li className="log-day">{formatDay(entry.time)}, UTC</li> : null}
       <li
         className={`log-line log-line-${follows ? "part" : entry.level}${open ? " log-line-open" : ""}`}
         onClick={() => {
@@ -592,7 +585,7 @@ const LogLine = memo(function LogLine({ entry, startsDay, follows, text, open, r
         }}
       >
         <time dateTime={entry.time} title={`${entry.time.replace("T", " ").replace("Z", "")} UTC`}>
-          {timeFormat.format(at)}
+          {entry.time.slice(11, 19)}
         </time>
         <span className="log-level">{follows ? "" : levelWord[entry.level]}</span>
         <span className="log-from" title={displayText(entry.origin)}>

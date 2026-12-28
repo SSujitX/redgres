@@ -133,7 +133,7 @@ export function Logs() {
       <p>
         The page adds new lines by itself. Scroll up and it holds still; <Ui>Newest</Ui> goes back down.{" "}
         <Ui>Look further back</Ui> appears when a search has not seen the whole log yet. <Ui>Copy</Ui> and <Ui>Save</Ui>{" "}
-        take the lines you see.
+        take the lines you see. All times are in UTC.
       </p>
       <H2>What each log tells you</H2>
       <Terms>

@@ -1,10 +1,10 @@
 import { expect, it } from "vitest";
 import { clock } from "./time";
 
-it("counts the hours to 24, and names the day when it is not today", () => {
-  const evening = new Date(2026, 11, 22, 21, 5);
-  expect(clock(evening.toISOString(), evening)).toBe("21:05");
-  expect(clock(new Date(2026, 11, 22, 0, 5).toISOString(), evening)).toBe("00:05");
-  expect(clock(evening.toISOString(), new Date(2026, 11, 23))).toMatch(/^21:05 on .*22/);
+it("says the time in UTC, as the logs and the audit do, and names the day when it is not today", () => {
+  const evening = "2026-12-22T21:05:40Z";
+  expect(clock(evening, new Date("2026-12-22T21:06:00Z"))).toBe("21:05\u00a0UTC");
+  // Another day in UTC, whatever day it is where the browser stands.
+  expect(clock(evening, new Date("2026-12-23T00:00:10Z"))).toBe("21:05\u00a0UTC on 22 Dec 2026");
   expect(clock("no time")).toBe("");
 });

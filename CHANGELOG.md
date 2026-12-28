@@ -50,6 +50,7 @@ Redgres now tells you when something is wrong, sends your backups away from the 
 - **Healthy** means that nothing needs you. Before, the mark was green as long as the services answered, also after a backup that failed.
 - After the first two days the newest automatic backup of each day stays, for as many days as you chose. Before, two backups by hand on one day deleted the good one of the night. When there is no room for another one, **Back up now** shows which older ones would go, and asks for your password.
 - Every message of **Domain & Network** about a step that failed says what to do.
+- **Logs** shows its times in UTC and says so, like every other page. Before, it used the clock of your browser, so what you saw in **Live stats** or **Audit** stood at another hour there. The two times in the terminal are in UTC, too.
 - **Rotate** can end the open connections of a Redis user as well, for a password that is in wrong hands. **Custom** shows the commands of Redis in groups with a sentence each.
 - PostgreSQL on Ubuntu and Debian comes back by itself when it ended by itself, for example after the disk was full. One that you stopped stays stopped.
 - The installer tells a server with 1 GB of memory what it is good for, and says until when the makers support each version of Redis.
