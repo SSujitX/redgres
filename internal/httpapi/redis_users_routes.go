@@ -111,7 +111,7 @@ type redisCreateURLs struct {
 	Primary string `json:"primary"`
 	Reach   reach  `json:"reach" jsonschema:"server when the address works for programs on this server only, network when other computers can use it"`
 	// Containers is empty where Redis is in no network for them.
-	Containers string `json:"containers,omitempty" jsonschema:"For containers on this server that were joined to the Docker network redgres"`
+	Containers string `json:"containers,omitempty" jsonschema:"For containers on this server that are on a Docker network with Redis, best one of their website alone"`
 }
 
 type redisCreateCredential struct {

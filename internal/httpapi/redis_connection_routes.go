@@ -24,7 +24,7 @@ type redisConnectionBody struct {
 	SavedCredential postgresadmin.SavedCredential `json:"saved_credential" jsonschema:"present when a password was saved, and the reveal call checks whether Redis still takes it. missing when only a new password helps"`
 	MaskedURL       string                        `json:"masked_url,omitempty"`
 	Reach           reach                         `json:"reach,omitempty"`
-	ContainersURL   string                        `json:"masked_containers_url,omitempty" jsonschema:"The address for containers on this server that were joined to the Docker network redgres. It is missing without that network"`
+	ContainersURL   string                        `json:"masked_containers_url,omitempty" jsonschema:"The address for containers on this server that are on a Docker network with Redis, best one of their website alone. It is missing where Redis is not on the network redgres"`
 	RequestID       string                        `json:"request_id"`
 }
 

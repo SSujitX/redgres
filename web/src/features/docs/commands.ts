@@ -761,9 +761,9 @@ SQL`,
   {
     id: "redis-network",
     group: "redis",
-    title: "Which containers reach Redis over its network?",
+    title: "Is Redis on the network redgres?",
     text: "docker network inspect redgres --format '{{range .Containers}}{{println .Name}}{{end}}'",
-    note: "redgres-redis has to be one of them.",
+    note: "It lists the containers on it, and redgres-redis has to be one of them. A website with a network of its own is not in this list.",
   },
   {
     id: "redis-script-kill",
