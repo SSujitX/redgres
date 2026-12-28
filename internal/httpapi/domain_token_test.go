@@ -209,6 +209,17 @@ func TestReplaceTokenWithoutAnAnswerOfTheRootJob(t *testing.T) {
 	if _, err := os.Stat(srv.cfg.TLSIssueRequestFile); err == nil {
 		t.Fatal("the request stays and blocks every later change")
 	}
+
+	// The hourly look finds the token and tries it. Only a trial that works ends the failure.
+	later := time.Now().UTC().Add(2 * time.Second).Format(time.RFC3339)
+	writeRenewal(t, srv, "looked_at="+later+"\ntrial_at="+later+"\ntrial_failed=dns\n")
+	if step := activityStep(t, handler, cookie, "token"); step.State != domainActivityFailed {
+		t.Fatalf("step = %+v", step)
+	}
+	writeRenewal(t, srv, "looked_at="+later+"\ntrial_at="+later+"\n")
+	if step := activityStep(t, handler, cookie, "token"); step.State != domainActivityDone || step.ID != "try_renewal" || step.FailureCode != "" {
+		t.Fatalf("step = %+v", step)
+	}
 }
 
 // certbot can work for a quarter of an hour, and the new token waits behind it.
