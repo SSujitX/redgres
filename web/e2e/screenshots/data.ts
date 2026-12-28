@@ -9,9 +9,10 @@
  * it: the second step, the messages, two backups a day and their copies to a storage outside. All is well since then.
  */
 import type { Page, WebSocketRoute } from "@playwright/test";
-import type { Activity, LargeTables, SlowQueries } from "../../src/api/activity";
+import type { Activity, ActivitySession, LargeTables, SlowQueries } from "../../src/api/activity";
 import type { Alerts } from "../../src/api/alerts";
 import type { Copies, SentCopy } from "../../src/api/copies";
+import type { Backup } from "../../src/api/backups";
 import type { PostgresAccess } from "../../src/api/postgresAccess";
 import { backup as oneBackup, calmBackups, everyDay, nightRun } from "../backups-data";
 import { extensionsAnswer, installed, onIn, packages } from "../extensions-data";
@@ -35,7 +36,7 @@ const requestId = "0".repeat(32);
 const session = {
   owner: { username: "admin" },
   csrf_token: "0".repeat(64),
-  sign_in: { at: ago(2.2 * HOUR), address: "198.51.100.24", failed: 0, had_password: 0 },
+  sign_in: { at: ago(19.3 * HOUR), address: "198.51.100.24", failed: 0, had_password: 0 },
   capabilities: [
     "platform.read",
     "platform.network",
@@ -91,26 +92,26 @@ const event = (id: number, before: number, action: string, target: string, actor
 });
 
 const events = [
-  event(4218, 3 * MINUTE + 12_000, "owner.login", "admin"),
+  event(4218, 3 * MINUTE + 12_000, "terminal.open", "root"),
   event(4217, 21 * MINUTE, "postgres.credential.reveal", "bookings", "key deploy pipeline"),
-  event(4216, 1.4 * HOUR, "postgres.rows.update", "shop.public.orders"),
+  event(4216, 1.4 * HOUR, "postgres.rows.update", "shop"),
   event(4215, 2.1 * HOUR, "redis.user.create", "mailing_queue"),
   event(4214, 2.2 * HOUR, "owner.login", "admin"),
   event(4213, 18.6 * HOUR, "postgres.credential.rotate", "analytics"),
-  event(4212, 19.2 * HOUR, "postgres.access", "2 addresses"),
+  event(4212, 19.2 * HOUR, "postgres.access", "open to 192.0.2.0/26 and 1 more"),
   event(4211, 22.9 * HOUR, "server.update", "all"),
 ];
 
 /* ----------------------------------------------------------- PostgreSQL */
 
-/** `size` is that of its tables and of what PostgreSQL adds. The connections are the same on every page. */
+/** `size` is that of its tables and of what PostgreSQL adds. Three are quiet: PgBouncer has closed their connections. */
 const databases = [
-  { name: "accounting", size: 88.2 * MIB, connections: 3 },
+  { name: "accounting", size: 88.2 * MIB, connections: 0 },
   { name: "analytics", size: 3.71 * GIB, connections: 9 },
-  { name: "bookings", size: 9.4 * MIB, connections: 2 },
+  { name: "bookings", size: 9.4 * MIB, connections: 0 },
   { name: "mailing", size: 41.7 * MIB, connections: 4 },
   { name: "shop", size: 471 * MIB, connections: 18 },
-  { name: "wiki", size: 126 * MIB, connections: 1 },
+  { name: "wiki", size: 126 * MIB, connections: 0 },
 ].map(({ name, size, connections }) => ({
   name,
   owner: `app_${name}`,
@@ -300,7 +301,14 @@ const access: { access: PostgresAccess; request_id: string } = {
 
 /* ------------------------------------------------------------- Activity */
 
-const project = { who: "project", waits: "", blocked_by: [], blocks: false, cut: false, may_end: true } as const;
+const project: Pick<ActivitySession, "who" | "waits" | "blocked_by" | "blocks" | "cut" | "may_end"> = {
+  who: "project",
+  waits: "",
+  blocked_by: [],
+  blocks: false,
+  cut: false,
+  may_end: true,
+};
 
 /** The owner moves the stock of one warehouse to another in a program of his own, and one order has to wait for that. */
 const activity: Activity & { request_id: string } = {
@@ -312,12 +320,9 @@ const activity: Activity & { request_id: string } = {
     kept: 13,
     databases: [
       { database: "shop", used: 18, running: 2, open: 0, project: true },
-      { database: "analytics", used: 9, running: 1, open: 0, project: true },
+      { database: "analytics", used: 9, running: 0, open: 0, project: true },
       { database: "mailing", used: 4, running: 0, open: 0, project: true },
-      { database: "accounting", used: 3, running: 0, open: 0, project: true },
       { database: "postgres", used: 3, running: 0, open: 0, project: false },
-      { database: "bookings", used: 2, running: 0, open: 0, project: true },
-      { database: "wiki", used: 1, running: 0, open: 0, project: true },
     ],
   },
   sessions: [
@@ -350,20 +355,6 @@ const activity: Activity & { request_id: string } = {
       blocked_by: [81277],
       query: "UPDATE stock_moves SET quantity = quantity - 1 WHERE id = 288305 RETURNING quantity",
     },
-    {
-      ...project,
-      id: "81301-1767091206618023-1767091302250946",
-      pid: 81301,
-      database: "analytics",
-      user: "app_analytics",
-      program: "Metabase",
-      client: "192.0.2.14",
-      state: "running",
-      seconds: 26,
-      transaction_seconds: 26,
-      query:
-        "SELECT date_trunc('…', v.at) AS day, v.page, count(*) AS views, count(DISTINCT v.visitor_id) AS visitors FROM page_views v WHERE v.at >= now() - interval '…' GROUP BY 1, 2 ORDER BY 1 DESC, 3 DESC",
-    },
   ],
   more: false,
   request_id: requestId,
@@ -378,10 +369,10 @@ const slowQueries: SlowQueries & { request_id: string } = {
   sees_all: true,
   queries: (
     [
-      ["analytics", 384, 4_212.6, 34_560, "SELECT date_trunc($1, v.at) AS day, v.page, count(*) AS views, count(DISTINCT v.visitor_id) AS visitors FROM page_views v WHERE v.at >= now() - $2::interval GROUP BY 1, 2 ORDER BY 1 DESC, 3 DESC"],
-      ["shop", 73_682, 14.2, 1_325_804, "SELECT p.id, p.name, p.price, p.stock FROM products p WHERE p.name ILIKE $1 AND p.active ORDER BY p.sold DESC LIMIT $2"],
+      ["analytics", 384, 4_212.6, 34_560, "SELECT page, count(*) AS views FROM page_views WHERE at >= $1 GROUP BY page ORDER BY 2 DESC"],
+      ["shop", 73_682, 14.2, 1_325_804, "SELECT id, name, price FROM products WHERE name ILIKE $1 ORDER BY sold DESC LIMIT $2"],
       ["shop", 3_497_761, 0.19, 3_497_761, "SELECT id, name, price, stock FROM products WHERE id = $1"],
-      ["shop", 547, 731.4, 10_940, "SELECT p.id, p.name, sum(i.quantity) FROM order_items i JOIN products p ON p.id = i.product_id WHERE i.placed_at > now() - $1::interval GROUP BY 1, 2 ORDER BY 3 DESC LIMIT $2"],
+      ["shop", 547, 731.4, 10_940, "SELECT p.id, p.name, sum(i.quantity) FROM order_items i JOIN products p ON p.id = i.product_id WHERE i.placed_at > now() - $1::interval GROUP BY p.id, p.name ORDER BY 3 DESC LIMIT $2"],
       ["shop", 547, 502.8, 13_449, "UPDATE stock_moves SET settled = $1 WHERE settled = $2 AND created_at < now() - $3::interval"],
       ["mailing", 4_688, 38.6, 2_343_277, "SELECT id, email_hash, list FROM subscriptions WHERE list = $1 AND confirmed ORDER BY id LIMIT $2 OFFSET $3"],
       ["analytics", 1_450_129, 0.09, 1_450_129, "INSERT INTO page_views (visitor_id, page, at) VALUES ($1, $2, now())"],
@@ -546,33 +537,34 @@ const saved = [
   { name: "mailing", size: 14.2 },
   { name: "shop", size: 141 },
   { name: "wiki", size: 38.8 },
-].map(({ name, size }) => ({ name, size_bytes: Math.round(size * MIB), test: "passed" as "passed" | "not_tested", restore: "" }));
+].map(({ name, size }) => ({ name, size_bytes: Math.round(size * MIB), test: "passed" as const, restore: "" }));
 
 /** The one of the night is tested. That of the day is saved only. */
-const savedOnly = {
-  test: "not_tested" as const,
-  databases: saved.map((one) => ({ ...one, test: "not_tested" as const })),
+const savedOnly: Partial<Backup> = {
+  test: "not_tested",
+  databases: saved.map((one) => ({ ...one, test: "not_tested" })),
   untested: [
-    { part: "databases" as const, reason: "once_a_day" as const },
-    { part: "redis" as const, reason: "once_a_day" as const },
+    { part: "databases", reason: "once_a_day" },
+    { part: "redis", reason: "once_a_day" },
   ],
 };
+const newsletter = { name: "newsletter", size_bytes: 61 * MIB, test: "passed" as const, restore: "" };
 
 /** All of the last 48 hours, among them the one by hand before the upgrade, and then one of each day, as it was before. */
-const backupList = [
+const nights: ({ at: string; size: number } & Partial<Backup>)[] = [
   { at: "2026-12-30T02:36:58Z", size: 1.38, newest_good: true },
   { at: "2026-12-29T14:36:41Z", size: 1.38, ...savedOnly },
   { at: "2026-12-29T02:36:49Z", size: 1.37 },
   { at: "2026-12-28T14:36:37Z", size: 1.37, ...savedOnly },
-  { at: "2026-12-28T12:50:12Z", size: 1.37, by: "owner" as const },
+  { at: "2026-12-28T12:50:12Z", size: 1.37, by: "owner" },
   { at: "2026-12-27T02:36:52Z", size: 1.36 },
   { at: "2026-12-26T02:36:44Z", size: 1.36 },
   { at: "2026-12-25T02:37:03Z", size: 1.35 },
-  { at: "2026-12-24T02:36:40Z", size: 1.41, last_of: ["newsletter"] },
-].map(({ at, size, databases: dumps = saved, ...more }, index) => {
-  const gone = "last_of" in more ? [{ name: "newsletter", size_bytes: 61 * MIB, test: "passed" as const, restore: "" }] : [];
+  { at: "2026-12-24T02:36:40Z", size: 1.41, last_of: ["newsletter"], databases: [...saved, newsletter] },
+];
+const backupList = nights.map(({ at, size, ...more }, index) => {
   const bytes = Math.round(size * GIB);
-  return oneBackup(index + 1, at, { size_bytes: bytes, file_bytes: bytes + 2_048, databases: [...dumps, ...gone], redis: { keys: 18_412 - index * 97, users: 5 }, ...more });
+  return oneBackup(index + 1, at, { size_bytes: bytes, file_bytes: bytes + 2_048, databases: saved, redis: { keys: 18_412 - index * 97, users: 5 }, ...more });
 });
 const [lastBackup] = backupList;
 const beforeUpgrade = backupList.find(({ by }) => by === "owner");
@@ -722,7 +714,7 @@ const written: Line[] = [
   [1702, "info", "", "checkpoint complete: wrote 390 buffers (2.4%), wrote 2 SLRU buffers; 0 WAL file(s) added, 0 removed, 1 recycled; write=38.904 s, sync=0.022 s, total=38.947 s; sync files=70, longest=0.005 s, average=0.001 s; distance=6233 kB, estimate=7872 kB"],
   [1320, "error", "app_wiki@wiki", "column \"titles\" does not exist at character 8"],
   [1320, "error", "app_wiki@wiki", "HINT: Perhaps you meant to reference the column \"pages.title\"."],
-  [1320, "error", "app_wiki@wiki", "STATEMENT: SELECT titles, updated_at FROM pages ORDER BY updated_at DESC LIMIT 10"],
+  [1320, "error", "app_wiki@wiki", "STATEMENT: SELECT titles FROM pages"],
   [1141, "info", "", "checkpoint starting: time"],
   [1103, "info", "", "checkpoint complete: wrote 369 buffers (2.3%), wrote 1 SLRU buffers; 0 WAL file(s) added, 0 removed, 0 recycled; write=37.112 s, sync=0.020 s, total=37.150 s; sync files=63, longest=0.004 s, average=0.001 s; distance=5711 kB, estimate=7656 kB"],
   [768, "warning", "app_analytics@analytics", "there is no transaction in progress"],

@@ -13,6 +13,8 @@ type Picture = {
   name: string;
   /** The website has no place for it. */
   readmeOnly?: true;
+  /** The height on a desktop, where the best of the page comes further down. It ends below a whole row. */
+  tall?: number;
   open: (page: Page) => Promise<void>;
 };
 
@@ -25,10 +27,12 @@ async function openShop(page: Page) {
 const pictures: Picture[] = [
   {
     name: "overview",
+    tall: 1238,
     open: async (page) => {
       await page.goto("/");
       await expect(page.getByText("1,284")).toBeVisible();
       await expect(page.getByText("41.3 GB free")).toBeVisible();
+      await expect(page.getByText(/^Last sign-in: yesterday, 15:24/)).toBeVisible();
     },
   },
   {
@@ -52,16 +56,17 @@ const pictures: Picture[] = [
     open: async (page) => {
       await page.goto("/postgres/extensions");
       await expect(page.getByText("8 extensions are on in your databases.")).toBeVisible();
-      await expect(page.getByText(/^Not installed\. 38 packages, 54\.2\sMB to download\.$/)).toBeVisible();
+      await expect(page.getByText(/^Not installed\. Version 3\.6\.1 for PostgreSQL 19: 38 packages, 54\.2\sMB to download\.$/)).toBeVisible();
     },
   },
   {
     name: "activity",
+    tall: 1212,
     open: async (page) => {
       await page.goto("/postgres/activity");
       await expect(page.getByText("1 connection keeps 1 other waiting.")).toBeVisible();
       await expect(page.getByText("page_views", { exact: true })).toBeVisible();
-      await expect(page.getByText(/^SELECT p\.id, p\.name, p\.price/)).toBeVisible();
+      await expect(page.getByText(/^SELECT page, count/)).toBeVisible();
     },
   },
   {
@@ -199,7 +204,7 @@ async function toWebp(page: Page, png: Buffer, quality: number): Promise<Buffer>
 
 for (const theme of themes) {
   for (const size of [desktop, phone]) {
-    for (const { name, readmeOnly, open } of pictures) {
+    for (const { name, readmeOnly, tall, open } of pictures) {
       if (readmeOnly && size === phone) {
         continue;
       }
@@ -207,7 +212,7 @@ for (const theme of themes) {
       test(file, async ({ browser, baseURL }) => {
         const context = await browser.newContext({
           baseURL,
-          viewport: size,
+          viewport: size === desktop ? { ...desktop, height: tall ?? desktop.height } : size,
           deviceScaleFactor: 2,
           colorScheme: theme,
           reducedMotion: "reduce",
