@@ -1990,7 +1990,7 @@ What PostgreSQL does right now, what takes the most time and room, and the two w
 | `sessions[].seconds` | For how long that has been so. `transaction_seconds` is for how long its transaction has been open, `null` without one |
 | `sessions[].waits` | `lock` (another session), `disk`, `client` (its program does not take the answer), `timer` (`pg_sleep`), `internal`, or empty |
 | `sessions[].blocked_by` | The process IDs it waits for. 0 is a prepared transaction that nobody finished |
-| `sessions[].query` | The start of the query that runs, or of the last one, in one line of at most 600 characters. Everything in quotes is `'…'`, and comments are left out. `cut` says that it goes on. A request with a key gets it only where `who` is `project`, and an empty text elsewhere |
+| `sessions[].query` | The start of the query that runs, or of the last one, in one line of at most 600 characters. Everything in quotes is `'…'`, and comments are left out. `cut` says that it goes on. A request with a key gets it only where `who` is `project` and the console manages the database, and an empty text elsewhere |
 | `sessions[].may_end` | It belongs to a project, so the owner can stop it |
 
 **GET `/api/v1/postgres/activity/queries`** has the 20 kinds of query of the project databases that took the most time since the counters of `pg_stat_statements` began.
@@ -2027,7 +2027,7 @@ What PostgreSQL does right now, what takes the most time and room, and the two w
 |---|---|
 | `400 validation_error` | The ID has another form |
 | `403 protected_resource` | The session does not belong to a project, or its user was made by hand |
-| `409 conflict` | With `cancel`: the query is over, or none runs. With `end`: the connection is over, or in another transaction than the one of the ID; another query of the same transaction does not matter. The message says which. Nothing was stopped |
+| `409 conflict` | With `cancel`: the query is over, or none runs. With `end`: the connection is over, or it does something else now: neither its transaction nor its query is the one of the ID. The message says which. Nothing was stopped |
 | `503 dependency_unavailable` | PostgreSQL did not answer. When all its connections are in use, the message says so, and `fields.reason` is `too_many_connections`. That is so for the three reads, too |
 
 Each of the two is an audit event, also when it was refused: the database, the user, for how many seconds, and whether it stopped. The text of the query is in none.

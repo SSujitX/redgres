@@ -51,18 +51,23 @@ func (s *Server) handlePostgresActivity(w http.ResponseWriter, r *http.Request) 
 	answerActivity(s, w, r, postgresActivityTimeout, func(ctx context.Context) (any, error) {
 		now, err := s.postgres.Activity(ctx)
 		if _, ok := keyFrom(r); ok {
-			hideForeignQueries(now.Sessions)
+			hideForeignQueries(now)
 		}
 		return postgresActivityBody{Activity: now, RequestID: requestID(r)}, err
 	})
 }
 
 // hideForeignQueries leaves a key the queries of the projects, whose rows it may read as
-// well. In a protected database, or of an administrator, it may read neither.
-func hideForeignQueries(sessions []postgresadmin.ActivitySession) {
-	for i := range sessions {
-		if sessions[i].Who != postgresadmin.SessionProject {
-			sessions[i].Query, sessions[i].Cut = "", false
+// well. In a protected database, in one that belongs to a superuser, or of an
+// administrator, it may read neither.
+func hideForeignQueries(now postgresadmin.Activity) {
+	projects := map[string]bool{}
+	for _, base := range now.Connections.Databases {
+		projects[base.Database] = base.Project
+	}
+	for i := range now.Sessions {
+		if one := &now.Sessions[i]; one.Who != postgresadmin.SessionProject || !projects[one.Database] {
+			one.Query, one.Cut = "", false
 		}
 	}
 }

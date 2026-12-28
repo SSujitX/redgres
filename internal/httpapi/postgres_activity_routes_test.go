@@ -133,6 +133,7 @@ func TestActivityHidesForeignQueriesFromAKey(t *testing.T) {
 		"a protected database": func(s *postgresadmin.SessionFacts) { s.Database = "postgres" },
 		"an administrator":     func(s *postgresadmin.SessionFacts) { s.Superuser = true },
 		"made by hand":         func(s *postgresadmin.SessionFacts) { s.Member = false },
+		"a superuser's own":    func(s *postgresadmin.SessionFacts) { s.Database = "reports" },
 		"vacuum":               func(s *postgresadmin.SessionFacts) { s.Backend = "autovacuum worker" },
 	}
 	for name, change := range others {
@@ -141,6 +142,7 @@ func TestActivityHidesForeignQueriesFromAKey(t *testing.T) {
 			change(&foreign)
 			foreign.Query = []byte("SELECT * FROM salaries WHERE employee_number = 48213")
 			c.Activity.Sessions = append(c.Activity.Sessions, foreign)
+			c.Activity.Connections.Databases = append(c.Activity.Connections.Databases, postgresadmin.ConnectionsOfBase{Database: "reports", Used: 1, Owner: "postgres"})
 		})
 		rec := f.send(keyRequest(http.MethodGet, activityPath, f.key("reader", "postgres.read"), ""))
 		if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "salaries") || !strings.Contains(rec.Body.String(), `"query":"SELECT 1 WHERE pass = '…'"`) || strings.Count(rec.Body.String(), `"pid":`) != 2 {
@@ -186,7 +188,7 @@ func TestActivityRefusals(t *testing.T) {
 	}{
 		"another query runs": {first(func(s *postgresadmin.SessionFacts) { s.QueryStart++ }), "cancel", http.StatusConflict, CodeConflict, "ended by itself", "shop"},
 		"another connection": {first(func(s *postgresadmin.SessionFacts) { s.BackendStart++ }), "end", http.StatusConflict, CodeConflict, "ended by itself", "process 4211"},
-		"another program":    {first(func(s *postgresadmin.SessionFacts) { s.TransactionStart++ }), "end", http.StatusConflict, CodeConflict, "the connection goes on. Nothing was stopped.", "shop"},
+		"another program":    {first(func(s *postgresadmin.SessionFacts) { s.TransactionStart++; s.QueryStart++ }), "end", http.StatusConflict, CodeConflict, "the connection goes on. Nothing was stopped.", "shop"},
 		"made by hand":       {first(func(s *postgresadmin.SessionFacts) { s.Member = false }), "end", http.StatusForbidden, CodeProtectedResource, "was made by hand", "shop"},
 		"nothing runs":       {first(func(s *postgresadmin.SessionFacts) { s.State = "idle in transaction" }), "cancel", http.StatusConflict, CodeConflict, "nothing to cancel", "shop"},
 		"an administrator":   {first(func(s *postgresadmin.SessionFacts) { s.Superuser = true }), "end", http.StatusForbidden, CodeProtectedResource, "only the queries and connections of project users", "shop"},
