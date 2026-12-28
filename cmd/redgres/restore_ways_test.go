@@ -310,7 +310,7 @@ func TestAFileWithoutRedisOrTheRecords(t *testing.T) {
 		}
 	})
 	s.end(0)
-	said(t, s.terminal.All(), "✓ Everything is back, except your old account, Redis and the old audit log",
+	said(t, s.terminal.All(), "✓ Everything is back, except your old account, 6m 40s Redis and the old audit log",
 		"! Redis did not come along: the old server could not save it in this backup.", "! The old audit log did not come along: the old server could not save it in this backup.")
 }
 

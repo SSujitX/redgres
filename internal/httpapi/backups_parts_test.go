@@ -74,7 +74,7 @@ func TestABackupSaysWhatItLacks(t *testing.T) {
 		check("on another server", other.item(id))
 	}
 	// There is no Redis in it that could come back.
-	f.refused(f.post("/"+setA+"/restore", `"what":"redis","way":"replace"`), http.StatusConflict, CodeConflict, backupwork.FailedMissing)
+	f.refused(f.post("/restore", restoreFields(setA, "redis", "", "replace")), http.StatusConflict, CodeConflict, backupwork.FailedMissing)
 }
 
 // What has to go is what the owner read, and goes only with the password.

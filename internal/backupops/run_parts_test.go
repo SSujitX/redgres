@@ -374,14 +374,14 @@ func calendarDays(hours ...int) map[string]bool {
 
 func TestADayWithoutTheTimerKeepsTheOneOfTheOwner(t *testing.T) {
 	r := testRunner(t, &fakeSource{})
+	newest := []string{placeSetBy(t, r, backupwork.ByTimer, day(0, 4), true, "app"), placeSetBy(t, r, backupwork.ByTimer, day(1, 4), true, "app")}
+	last := placeSetBy(t, r, backupwork.ByOwner, day(2, 20), true, "app")
+	first := placeSetBy(t, r, backupwork.ByOwner, day(2, 9), true, "app")
 	c, err := openCatalog(r.catalogDir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer c.close()
-	newest := []string{placeSetBy(t, r, backupwork.ByTimer, day(0, 4), true, "app"), placeSetBy(t, r, backupwork.ByTimer, day(1, 4), true, "app")}
-	last := placeSetBy(t, r, backupwork.ByOwner, day(2, 20), true, "app")
-	first := placeSetBy(t, r, backupwork.ByOwner, day(2, 9), true, "app")
 	if removed, _, err := c.prune(t.Context(), 3, nil, nil); err != nil || !slices.Equal(removed, []string{first}) {
 		t.Errorf("removed %v, %v; want %s and not %v nor %s", removed, err, first, newest, last)
 	}

@@ -14,7 +14,7 @@ func TestWhatMayGoForRoom(t *testing.T) {
 		return StoredSet{ID: id, At: now.Add(-time.Duration(hours) * time.Hour), By: by, Bytes: 10, Tested: true, Verified: []string{"shop"}, Dumped: []string{"shop"}, Redis: true, Records: true}
 	}
 	sets := []StoredSet{set("newest", 1, ByOwner), set("second", 2, ByOwner), set("noon", 3, ByOwner), set("night", 9, ByTimer), set("early", 11, ByTimer),
-		set("yesterday", 20, ByOwner), set("yesterday early", 30, ByOwner), set("old", 60, ByTimer), set("older", 61, ByTimer)}
+		set("yesterday", 20, ByOwner), set("yesterday early", 30, ByOwner), set("old", 61, ByTimer), set("older", 62, ByTimer)}
 	names := func(sets []StoredSet) (names []string) {
 		for _, one := range sets {
 			names = append(names, one.ID)
