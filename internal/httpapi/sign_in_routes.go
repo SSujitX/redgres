@@ -36,6 +36,7 @@ const (
 	crowdQuiet = 15 * time.Minute // of the audit log about such a crowd
 
 	codeWrongMessage       = "This code does not fit. Each code works once, and for about a minute."
+	lastCodeWrongMessage   = "This was the fifth wrong code. Enter your user name and password again."
 	codeLimitedMessage     = "Too many wrong codes. Try again later."
 	signInExpiredMessage   = "That took too long. Enter your user name and password again."
 	signInBusyMessage      = "Somebody is trying many passwords here, so a new place has to wait. Try again later."
@@ -418,7 +419,8 @@ func (s *Server) handleLoginCode(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, auth.ErrCodeWrong):
 		_ = s.audit.Record(owner.Username, auth.CodeRefused, owner.Username, "failure", requestID(r), requestClientIP(r), map[string]any{"username": owner.Username})
 		if !s.signIns.wrongCode(token) {
-			s.signInExpired(w, r, token)
+			s.setSignInCookie(w, r, "", -1)
+			s.writeErrorFields(w, r, http.StatusUnauthorized, CodeSignInExpired, lastCodeWrongMessage, serverTime())
 			return
 		}
 		s.writeCodeWrong(w, r, http.StatusUnauthorized)
@@ -452,10 +454,14 @@ func (s *Server) useCode(r *http.Request, username, code string, now time.Time) 
 	return false, err
 }
 
-// writeCodeWrong says the time of the server too: a code fits only while the clocks of the
-// phone and the server agree, and that is the usual reason when it never does.
+// serverTime goes with every wrong code: a code fits only while the clocks of the phone and
+// the server agree, and that is the usual reason when it never does.
+func serverTime() map[string]string {
+	return map[string]string{"server_time": time.Now().UTC().Format(time.RFC3339)}
+}
+
 func (s *Server) writeCodeWrong(w http.ResponseWriter, r *http.Request, status int) {
-	s.writeErrorFields(w, r, status, CodeCodeWrong, codeWrongMessage, map[string]string{"server_time": time.Now().UTC().Format(time.RFC3339)})
+	s.writeErrorFields(w, r, status, CodeCodeWrong, codeWrongMessage, serverTime())
 }
 
 func (s *Server) signInExpired(w http.ResponseWriter, r *http.Request, token string) {

@@ -321,7 +321,11 @@ func TestWrongCodesEndTheSignIn(t *testing.T) {
 	for i := 1; i < pendingWrongCodes; i++ {
 		f.want(f.code(f.wrongCode(), "203.0.113.9"), 401, CodeCodeWrong)
 	}
-	f.want(f.code(f.wrongCode(), "203.0.113.9"), 401, CodeSignInExpired)
+	// The last answer says what happened, with the clock that may be the reason.
+	last := f.want(f.code(f.wrongCode(), "203.0.113.9"), 401, CodeSignInExpired)
+	if !strings.Contains(last.raw, "fifth wrong code") || last.field("server_time") == "" || f.cookies[signInCookieName] != "" {
+		t.Errorf("after the fifth: %s", last.raw)
+	}
 	f.want(f.code(f.appCode(0), "203.0.113.9"), 401, CodeSignInExpired)
 	// The right password does not clear the count of the codes.
 	f.want(f.password(ownerPassword, "203.0.113.9"), 200, "")
@@ -398,6 +402,8 @@ func TestTwoStepSettings(t *testing.T) {
 		t.Fatal("on without a good code")
 	}
 	f.want(f.send("POST", path+"/on", `{"code":"`+f.appCode(-1)+`"}`, ""), 200, "")
+	// Whoever sends it again, because the answer was lost, hears that it is on.
+	f.want(f.send("POST", path+"/on", `{"code":"`+f.appCode(0)+`"}`, ""), 409, CodeConflict)
 	got := f.want(f.send("GET", path, "", ""), 200, "")
 	if got.body["on"] != true || got.body["recovery_codes_left"] != 10.0 || strings.Contains(got.raw, key) {
 		t.Fatalf("on: %s", got.raw)
