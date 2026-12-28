@@ -336,7 +336,7 @@ The answer comes from the status file that `redgres backup run` writes, and `ove
   "last_run": {"finished_at": "2026-12-22T02:41:07.5Z", "outcome": "succeeded", "failure_code": null},
   "last_backup": {"completed_at": "2026-12-22T02:35:12.1Z", "database_count": 3, "size_bytes": 10485760, "failed_databases": [], "without": [], "untested": []},
   "last_restore_test": {"completed_at": "2026-12-22T02:40:44.9Z", "outcome": "succeeded"},
-  "off_host": {"configured": true, "completed": true, "copied_at": "2026-12-22T02:41:07.4Z", "last_good_at": "2026-12-22T02:41:07.4Z", "failed": ""},
+  "off_host": {"configured": true, "completed": true, "copied_at": "2026-12-22T02:41:07.4Z", "last_good_at": "2026-12-22T02:41:07.4Z", "command_at": null, "failed": ""},
   "overdue": false,
   "outside": [],
   "copy_late": false,
@@ -348,7 +348,7 @@ Every key is always present. Times are RFC 3339 UTC with optional fractional sec
 
 | Field | Meaning |
 |---|---|
-| `configured` | `REDGRES_BACKUP_CATALOG` is set. When `false`, every object below is `null`, the `off_host` fields are `false`, `false`, `null`, `null` and `""`, and `overdue` and `copy_late` are `false`. |
+| `configured` | `REDGRES_BACKUP_CATALOG` is set. When `false`, every object below is `null`, the `off_host` fields are `false`, `false`, `null`, `null`, `null` and `""`, and `overdue` and `copy_late` are `false`. |
 | `last_run` | `null` until the first run starts. The most recent automatic run, successful or not, or a later one that the console asked for and that succeeded. |
 | `last_run.outcome` | `running`, `succeeded`, or `failed`. |
 | `last_run.finished_at` | `null` while `running`, and for a run that could not write its end, as after a power loss (`interrupted`). |
@@ -363,6 +363,7 @@ Every key is always present. Times are RFC 3339 UTC with optional fractional sec
 | `off_host.configured` | `REDGRES_BACKUP_OFFHOST_COMMAND` is set, or Redgres sends copies itself ([ADR-030](decisions/ADR-030-copies-away-from-the-server.md)). |
 | `off_host.completed`, `off_host.copied_at` | Describe `last_backup`. `true` and a time only after the owner's command exited 0 for that set, or its copy arrived; otherwise `false` and `null`. |
 | `off_host.last_good_at` | When a backup last arrived at another place, whichever it was, or `null`. A failed copy does not change it. |
+| `off_host.command_at` | When the owner's command last took one away, or `null`. A copy of Redgres itself does not count here. |
 | `off_host.failed` | Why the last copy did not work, one of the codes of a copy below, `command_failed` for the command of the owner, or `""`. |
 | `copy_late` | The newest backup outside this server is older than 7 days, or than a day more than the longest pause of the schedule. A download counts as well. Without any, the time counts from the installation. `false` while there is no backup at all. |
 
@@ -527,10 +528,10 @@ Lists are always there and never `null`; an object that does not exist is `null`
 
 **PUT copies** takes `{"place":{"kind":"s3","address":"…","folder":"","region":"","bucket":"…","key_id":"…","secret":"…"},"file_password":"…","keep_days":30,"after_own":false,"owner_password":"…"}`; for `"kind":"sftp"` the place has `address`, `folder`, `user`, `sign_in`, `host_key` and, with a password, `secret`. An address can have a port, and `https://` or `sftp://` in front of it is taken off. `keep_days` is 0 to 3650. An empty `secret`, `key_id` or `file_password` means the one from before; for a secret only as long as kind, address, bucket, user, way to sign in and key of the server are the same. The helper checks the owner password against its own hash, tests the place, keeps the choice and sends the newest backup, if it is not there or the password is new. Without a backup the first one that is made goes, also one by hand. `200` answers `{"copies":{…as above…},"request_id":"…"}`. **POST copies/test** takes the same without `owner_password`, changes nothing here, and answers `{"ok":true}`. **POST copies/key** answers `{"key":"ssh-ed25519 …"}`, the public half of the key for SFTP, which the helper makes the first time. **POST copies/send** answers `202`. **POST copies/off** takes `{"owner_password":"…"}` and answers like PUT.
 
-- `400` `validation_error` names the field: `fields.bucket` `invalid`, and so on. `403` `forbidden` with `fields.reason` `not_encrypted`: secrets are taken only over HTTPS or loopback.
+- `400` `validation_error` names the field: `fields.bucket` `invalid`, and so on. What cannot be an address, bucket, folder or user is refused so before the log of actions gets it. `403` `forbidden` with `fields.reason` `not_encrypted`: secrets are taken only over HTTPS or loopback.
 - `403` `reauth_required`: the password is wrong. With `fields.password` `older` it is the one of the console, but the helper has not learned it yet. `429` with `Retry-After` after too many.
 - `409` `conflict` with `fields.place`, a code of the table, and `fields.detail`. For `host_key_new` and `host_key_changed` `fields.host_key` and `fields.fingerprint` say what the server showed; the same request with this `host_key` in the place accepts it.
-- `409` `conflict` with `fields.reason`: `off` (there is no place), `there` (the newest backup is there already), `running` (it is on its way) or `no_backup`. A backup that is still being tested is not the newest yet: the one before it is sent, and without one the answer is `no_backup`.
+- `409` `conflict` with `fields.reason`: `off` (there is no place), `there` (the newest backup is there already, or a newer one), `running` (it is on its way) or `no_backup`. A backup that is still being tested is not the newest yet: the one before it is sent, and without one the answer is `no_backup`.
 - `503` `dependency_unavailable`: the helper does not answer. Nothing was changed.
 
 | Code of a copy | Meaning |
@@ -545,7 +546,7 @@ Lists are always there and never `null`; an object that does not exist is `null`
 | `no_room`, `storage_failed` | No room there; the other side reported a fault of its own |
 | `host_key_new`, `host_key_changed` | The key of the server was not accepted yet, or is another one |
 | `not_there` | The file is not at the place |
-| `backup_unreadable`, `interrupted`, `internal` | The backup on this server cannot be read; the server or the helper stopped meanwhile; everything else, with the reason in the journal |
+| `backup_unreadable`, `backup_date`, `interrupted`, `internal` | The backup on this server cannot be read; its date lies in the future, so it is not sent; the server or the helper stopped meanwhile, and it goes on by itself within half an hour; everything else, with the reason in the journal |
 
 The audit log has `backup.copies` (`kind`, `keep_days`, `after_own`, `new_lock`, or `off`), `backup.copies.test` and `backup.copies.send`, with the place as the target and the code as `reason`.
 
