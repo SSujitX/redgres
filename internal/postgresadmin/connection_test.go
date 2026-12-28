@@ -106,12 +106,15 @@ func TestProjectConnectionURLRequiresHostAndPort(t *testing.T) {
 // The owner of a database can give it defaults. None of them may decide how the
 // administrator works there.
 func TestSessionsIgnoreTheDefaultsOfTheDatabase(t *testing.T) {
-	pool, err := pgxpool.New(context.Background(), "postgres://admin@127.0.0.1:1/postgres")
+	pool, err := pgxpool.New(context.Background(), "postgres://admin@127.0.0.1:1/postgres?search_path=pg_catalog")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer pool.Close()
 	catalog := PoolCatalog{pool: pool}
+	if path, ok := catalog.targetConfig("app").RuntimeParams["search_path"]; ok {
+		t.Errorf("a project works with the search path %q of the console and not with its own", path)
+	}
 	project := map[string]string{
 		"local_preload_libraries": "", "transaction_timeout": "0", "idle_session_timeout": "0", "idle_in_transaction_session_timeout": "0",
 	}

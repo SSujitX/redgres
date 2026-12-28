@@ -211,6 +211,10 @@ func adminPoolConfig(cfg config.Config, password string) (*pgxpool.Config, error
 		return nil, ErrUnavailable
 	}
 	poolCfg.ConnConfig.Password = password
+	// In a cluster that began with PostgreSQL 14 or older every project may put functions
+	// and operators into the schema public of this database. PostgreSQL takes one that fits
+	// better than its own, and it would run with the rights of the console.
+	poolCfg.ConnConfig.RuntimeParams["search_path"] = "pg_catalog"
 	poolCfg.MaxConns = 4
 	poolCfg.MinConns = 0
 	poolCfg.MaxConnLifetime = time.Hour
@@ -466,6 +470,8 @@ func (c PoolCatalog) targetConfig(database string) *pgx.ConnConfig {
 	for key, value := range connCfg.RuntimeParams {
 		params[key] = value
 	}
+	// The one of the pool is for its own database. A project keeps what its user has.
+	delete(params, "search_path")
 	// Values are rendered as text and sent back, so both directions must agree.
 	params["datestyle"] = "ISO"
 	params["intervalstyle"] = "postgres"

@@ -75,6 +75,9 @@ func TestAdminPoolConfigKeepsExtendedProtocolAndCatalogDB(t *testing.T) {
 	if poolCfg.ConnConfig.DefaultQueryExecMode == pgx.QueryExecModeSimpleProtocol {
 		t.Fatal("admin pool must not use QueryExecModeSimpleProtocol")
 	}
+	if path := poolCfg.ConnConfig.RuntimeParams["search_path"]; path != "pg_catalog" {
+		t.Fatalf("search_path = %q: a function that a project put into this database would run", path)
+	}
 	if poolCfg.ConnConfig.Database != "postgres" {
 		t.Fatalf("database = %q", poolCfg.ConnConfig.Database)
 	}

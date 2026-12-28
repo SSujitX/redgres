@@ -127,7 +127,7 @@ redgres_apply_pgbouncer_auth_sql() {
   log="$(/usr/bin/mktemp "${REDGRES_RUN_DIR:-/tmp}/redgres-cmd.XXXXXX")" || return 1
   # shellcheck disable=SC2064
   trap "rm -f $(printf '%q' "${log}")" RETURN
-  if /usr/sbin/runuser -u postgres -- /usr/bin/psql -q -d postgres -v ON_ERROR_STOP=1 >"${log}" 2>&1 <<EOSQL
+  if /usr/sbin/runuser -u postgres -- /usr/bin/env PGOPTIONS='-c search_path=pg_catalog' /usr/bin/psql -q -d postgres -v ON_ERROR_STOP=1 >"${log}" 2>&1 <<EOSQL
 $(redgres_pgbouncer_auth_sql)
 EOSQL
   then
@@ -1687,7 +1687,7 @@ EOSQL
 }
 
 redgres_postgres_control_exec() {
-  /usr/sbin/runuser -u postgres -- /usr/bin/psql -q -d postgres -v ON_ERROR_STOP=1
+  /usr/sbin/runuser -u postgres -- /usr/bin/env PGOPTIONS='-c search_path=pg_catalog' /usr/bin/psql -q -d postgres -v ON_ERROR_STOP=1
 }
 
 redgres_run_postgres_control_sql() {

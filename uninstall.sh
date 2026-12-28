@@ -1600,7 +1600,7 @@ redgres_uninstall_cluster_text() {
   local port rows size=0 row own=0 text
   local -a names=()
   port="$(redgres_uninstall_cluster_port "$1")"
-  if [[ -z "${port}" ]] || ! rows="$(redgres_uninstall_as_postgres timeout 15 psql -w -X -A -t -q -0 -F ' ' -p "${port}" -d postgres \
+  if [[ -z "${port}" ]] || ! rows="$(redgres_uninstall_as_postgres timeout 15 env PGOPTIONS='-c search_path=pg_catalog' psql -w -X -A -t -q -0 -F ' ' -p "${port}" -d postgres \
     -c 'SELECT pg_database_size(oid), datname FROM pg_database WHERE NOT datistemplate ORDER BY pg_database_size(oid) DESC, datname' </dev/null 2>/dev/null |
     LC_ALL=C tr '\n\0' '?\n' | redgres_uninstall_plain)"; then
     printf 'does not run, so its databases cannot be shown'

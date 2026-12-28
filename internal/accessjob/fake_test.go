@@ -351,6 +351,8 @@ func (f *fakeServer) Run(ctx context.Context, account, program string, args ...s
 	line := program[strings.LastIndex(program, "/")+1:] + " " + strings.Join(args, " ")
 	f.asked = append(f.asked, line)
 	switch {
+	case account == postgresAccount && strings.Contains(line, "port=5432") && !strings.Contains(line, "search_path=pg_catalog"):
+		return "", errors.New("this question finds what a project has put into the database")
 	case program == firewallCmd || program == firewallOfflineCmd:
 		return f.runFirewalld(program, args)
 	case f.unreadable[program] != nil:

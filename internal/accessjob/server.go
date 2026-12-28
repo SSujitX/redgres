@@ -652,12 +652,13 @@ func (j *Job) checkBouncer(ctx context.Context, c *cluster) error {
 }
 
 // psql returns the first column of a query, byte for byte: a role name need not
-// be valid UTF-8.
+// be valid UTF-8. The search path keeps out operators and functions that a project
+// could have put into this database: they would run as the superuser.
 func (j *Job) psql(ctx context.Context, c *cluster, query string) ([]string, error) {
 	ctx, stop := context.WithTimeout(ctx, commandTime)
 	defer stop()
 	out, err := j.System.Run(ctx, postgresAccount, c.bin()+"psql", "-X", "-q", "-A", "-t", "-0", "-v", "ON_ERROR_STOP=1",
-		"-d", "host="+socketDir+" port="+strconv.Itoa(directPort)+" user=postgres dbname=postgres client_encoding=SQL_ASCII", "-c", query)
+		"-d", "host="+socketDir+" port="+strconv.Itoa(directPort)+" user=postgres dbname=postgres client_encoding=SQL_ASCII options='-c search_path=pg_catalog'", "-c", query)
 	if err != nil {
 		return nil, err
 	}

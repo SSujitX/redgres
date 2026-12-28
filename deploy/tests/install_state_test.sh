@@ -1524,6 +1524,12 @@ t 'the version of PgBouncer decides about a setting that came with 1.24' '
   export REDGRES_PGBOUNCER_BIN="${W}/pgbouncer"
   for one in 1.24.0 1.26.2 2.0.0; do version "${one}"; redgres_pgbouncer_counts_clients || { echo "${one}"; exit 1; }; done
   for one in 1.16.1 1.23.1 0.99 unknown; do version "${one}"; fails redgres_pgbouncer_counts_clients || { echo "${one}"; exit 1; }; done'
+# In a cluster that began with PostgreSQL 14 or older a project may put functions into this database.
+t 'no question to PostgreSQL as its administrator finds a function of a project' '
+  cd "${REPO}/deploy"
+  lines="$(cat lib/*.sh | tr -d "\r" | sed -e ":a" -e "/\\\\$/{N;s/\\\\\n//;ba" -e "}" | grep -F "/usr/bin/psql ")"
+  [[ "$(wc -l <<<"${lines}")" -ge 4 ]] || { echo "found: ${lines}"; exit 1; }
+  ! grep -vF "search_path=pg_catalog" <<<"${lines}"'
 limits='
   export REDGRES_POSTGRES_CONF_ROOT="${W}/pgconf" REDGRES_MEMINFO="${W}/meminfo" REDGRES_SYSTEMD_UNIT_DIR="${W}/units" REDGRES_ACCESS_LOCK_DIR="${W}/lock" REDGRES_PGBOUNCER_INI="${W}/pgbouncer.ini"
   file="${W}/pgconf/18/main/conf.d/redgres-limits.conf"; mkdir -p "${file%/*}" "${W}/units" "${W}/pg"

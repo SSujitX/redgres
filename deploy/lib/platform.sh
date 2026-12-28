@@ -262,7 +262,7 @@ EOSQL
 # ARGS: MAJOR
 redgres_activity_exec() {
   redgres_activity_sql |
-    /usr/bin/timeout 90 /usr/sbin/runuser -u postgres -- /usr/bin/env PGCONNECT_TIMEOUT=10 PGOPTIONS='-c client_min_messages=warning' \
+    /usr/bin/timeout 90 /usr/sbin/runuser -u postgres -- /usr/bin/env PGCONNECT_TIMEOUT=10 PGOPTIONS='-c client_min_messages=warning -c search_path=pg_catalog' \
       /usr/bin/psql -X -q -d postgres -v ON_ERROR_STOP=1 -v "major=$1"
 }
 
