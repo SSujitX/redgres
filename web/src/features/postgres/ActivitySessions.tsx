@@ -1,5 +1,6 @@
 import { useState, type RefObject } from "react";
 import type { ActivitySession } from "../../api/activity";
+import NameText from "../../components/NameText";
 import { displayText } from "../../text/displayText";
 import { shortened, type ActivityRow } from "./activityRows";
 import { detail, keptWords, matter } from "./activityText";
@@ -67,7 +68,7 @@ function Row({ row, named, onStop }: RowProps) {
             .filter((word) => word !== "")
             .map((word, index) => (
               <span key={index} className="identifier bidi-isolate">
-                {displayText(word)}
+                <NameText value={word} />
               </span>
             ))}
           <span>process {session.pid}</span>
