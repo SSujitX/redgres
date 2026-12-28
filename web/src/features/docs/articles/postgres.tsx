@@ -228,8 +228,8 @@ export function PostgresConnect() {
           <DocLink to="postgres-connect" at="Open access to other computers">
             open access
           </DocLink>{" "}
-          for <code>172.16.0.0/12</code>, as it says there under “Containers on this server”. Redis has a Docker network
-          for them, see{" "}
+          for <code>172.16.0.0/12</code> and <code>192.168.0.0/16</code>, as it says there under “Containers on this
+          server”. For Redis, containers use a Docker network, see{" "}
           <DocLink to="redis-connect" at="From a container on this server">
             From a container on this server
           </DocLink>
@@ -411,9 +411,11 @@ export function PostgresConnect() {
           out. The ones Redgres makes are long enough for that. One you set by hand may not be.
         </Term>
         <Term name="Containers on this server">
-          They come from <code>172.16.0.0/12</code>. Add this network, and use the address of the server as host. A
-          container with <code>network_mode: host</code> is like a program on this server and uses{" "}
-          <code>127.0.0.1</code> without opening anything.
+          They come from <code>172.16.0.0/12</code> and, once there are many, from <code>192.168.0.0/16</code>. Add both,
+          with the button of this name, and use the address of the server as host. A container with{" "}
+          <code>network_mode: host</code> is like a program on this server and uses <code>127.0.0.1</code> without opening
+          anything. If the server itself stands in such a network, at home or in an office, the other computers there can
+          then try a password as well.
         </Term>
         <Term name="IPv4 and IPv6">
           A computer can have an address of each kind, and it uses the one that fits the address of the server. Your
@@ -655,7 +657,8 @@ echo $pdo->query('SELECT now()')->fetchColumn();`}
         </Term>
         <Term name="No pg_hba.conf entry for host">
           PostgreSQL answers, but does not know your address, or the program does not encrypt. The message names the
-          address you come from. Add it in <Ui>Settings</Ui>, and use <code>sslmode=require</code>.
+          address you come from. Add it in <Ui>Settings</Ui>, and use <code>sslmode=require</code>. The address of a
+          container changes, so add <Ui>Containers on this server</Ui> there.
         </Term>
         <Term name="Password authentication failed">
           Wrong user or password. Use <Ui>Reveal</Ui> and compare. A rotated password has to be changed everywhere.

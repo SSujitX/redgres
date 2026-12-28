@@ -9,7 +9,7 @@ import SettingRow from "../settings/SettingRow";
 import AccessDialog, { NoFirewall, type AccessDraft } from "./AccessDialog";
 import ByHand from "./ByHand";
 import AccessMark from "./AccessMark";
-import { containerNetwork, isEveryAddress, shortSource } from "./addresses";
+import { containerNetworks, isEveryAddress, shortSource } from "./addresses";
 import CloseAccessDialog from "./CloseAccessDialog";
 import type { ServerAccess } from "./useServerAccess";
 
@@ -228,7 +228,7 @@ function Sources({ sources, yours }: { sources: string[]; yours: string }) {
               <AddressText value={source} />
             </span>
             {source === yours ? <span className="muted-copy"> your address</span> : null}
-            {source === containerNetwork ? <span className="muted-copy"> containers on this server</span> : null}
+            {containerNetworks.includes(source) ? <span className="muted-copy"> containers on this server</span> : null}
           </li>
         ))}
       </ul>

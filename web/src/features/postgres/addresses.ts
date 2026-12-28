@@ -4,8 +4,11 @@ import { countOf } from "../../text/formatCount";
 
 export const everyAddress = ["0.0.0.0/0", "::/0"];
 
-/** Where the containers on this server come from, whatever network Docker gave them. */
-export const containerNetwork = "172.16.0.0/12";
+/**
+ * Where the containers on this server come from. Docker gives every network a range below 172.16.0.0/12 until these
+ * are used up, which takes 15 networks, and goes on in 192.168.0.0/16. Many websites in containers get there.
+ */
+export const containerNetworks = ["172.16.0.0/12", "192.168.0.0/16"];
 
 const maxSources = 32;
 

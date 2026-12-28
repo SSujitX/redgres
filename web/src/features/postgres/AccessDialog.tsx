@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type RefObject } from "react";
+import { Fragment, useId, useRef, useState, type RefObject } from "react";
 import { errorMessage } from "../../api/client";
 import { parsePostgresAccess, setPostgresAccess, withoutFirewall, type PostgresAccess } from "../../api/postgresAccess";
 import AddressText from "../../components/AddressText";
@@ -8,7 +8,7 @@ import Icon from "../../components/icons";
 import NameField from "../../components/NameField";
 import PasswordField from "../../components/PasswordField";
 import {
-  containerNetwork,
+  containerNetworks,
   everyAddress,
   hostProblem,
   isEveryAddress,
@@ -85,9 +85,11 @@ export default function AccessDialog({ csrf, state, draft, returnFocusRef, onSen
   const addressShown = judged.address ? problems.address : "";
   const listShown = judged.list ? problems.list : "";
   const offers = [
-    { label: "Your address", source: state.your_address },
-    { label: "Containers on this server", source: containerNetwork },
-  ].filter((offer) => offer.source !== "" && !sources.includes(offer.source));
+    { label: "Your address", adds: [state.your_address] },
+    { label: "Containers on this server", adds: containerNetworks },
+  ]
+    .map(({ label, adds }) => ({ label, adds: adds.filter((source) => source !== "" && !sources.includes(source)) }))
+    .filter((offer) => offer.adds.length > 0);
   const otherFamily = isIpv6(state.your_address) && !isIpv6(address.trim());
 
   function focusProblem(fields: { address: string; list: string }) {
@@ -101,12 +103,12 @@ export default function AccessDialog({ csrf, state, draft, returnFocusRef, onSen
     }
   }
 
-  function add(source: string) {
+  function add(more: string[]) {
     if (submitting) {
       return;
     }
     setRefused((now) => ({ ...now, list: "" }));
-    setList((now) => [...readSources(now), source].join("\n"));
+    setList((now) => [...readSources(now), ...more].join("\n"));
     // The button leaves with what it added.
     listRef.current?.focus();
   }
@@ -248,14 +250,19 @@ export default function AccessDialog({ csrf, state, draft, returnFocusRef, onSen
                     type="button"
                     className="text-button quiet-button"
                     aria-disabled={submitting || undefined}
-                    onClick={() => add(offer.source)}
+                    onClick={() => add(offer.adds)}
                   >
                     <Icon name="add" size={16} />
                     <span>
-                      {offer.label}{" "}
-                      <span className="identifier">
-                        <AddressText value={offer.source} />
-                      </span>
+                      {offer.label}
+                      {offer.adds.map((source, index) => (
+                        <Fragment key={source}>
+                          {index > 0 ? " and " : " "}
+                          <span className="identifier">
+                            <AddressText value={source} />
+                          </span>
+                        </Fragment>
+                      ))}
                     </span>
                   </button>
                 ))}

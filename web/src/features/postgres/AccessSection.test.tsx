@@ -119,8 +119,10 @@ describe("closed", () => {
     expect(list()).toHaveValue("198.51.100.4");
     expect(list()).toHaveFocus();
     expect(inside.queryByRole("button", { name: /^Your address/ })).not.toBeInTheDocument();
-    press(/^Containers on this server 172\.16\.0\.0\/12$/, dialog);
-    expect(list()).toHaveValue("198.51.100.4\n172.16.0.0/12");
+    press(/^Containers on this server 172\.16\.0\.0\/12 and 192\.168\.0\.0\/16$/, dialog);
+    expect(list()).toHaveValue("198.51.100.4\n172.16.0.0/12\n192.168.0.0/16");
+    expect(list()).toHaveFocus();
+    expect(inside.queryByRole("button", { name: /^Containers/ })).not.toBeInTheDocument();
     expect(inside.getByRole("button", { name: /^Open access/ })).toBeDisabled();
     type(password, "owner-password");
     send();
@@ -131,7 +133,7 @@ describe("closed", () => {
       {
         open: true,
         address: "203.0.113.7",
-        sources: ["198.51.100.4", "172.16.0.0/12"],
+        sources: ["198.51.100.4", "172.16.0.0/12", "192.168.0.0/16"],
         owner_password: "owner-password",
       },
     ]);
@@ -447,6 +449,28 @@ describe("open", () => {
     send();
     await screen.findByText("Applying the change");
     expect(sent[0]).toMatchObject({ open: true, sources: ["198.51.100.4"] });
+  });
+
+  // Docker goes on there when 172.16.0.0/12 is used up. Before 1.6.0 the button added only the first network.
+  it("offers the second network of the containers to a server that has only the first", async () => {
+    const { sent } = await show(open, [answer({ ...open, applying: true }, 202)]);
+    press("Change");
+    const { dialog, list, password, send } = form();
+    press(/^Containers on this server 192\.168\.0\.0\/16$/, dialog);
+    expect(list()).toHaveValue("198.51.100.4\n172.16.0.0/12\n192.168.0.0/16");
+    type(password, "owner-password");
+    send();
+    await screen.findByText("Applying the change");
+    expect(sent[0]).toMatchObject({ sources: ["198.51.100.4", "172.16.0.0/12", "192.168.0.0/16"] });
+  });
+
+  it("says of both networks that the containers come from there", async () => {
+    await show({ ...open, sources: ["172.16.0.0/12", "192.168.0.0/16", "10.0.0.0/8"] });
+    expect(within(facts()["Who may connect"]!).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "172.16.0.0/12 containers on this server",
+      "192.168.0.0/16 containers on this server",
+      "10.0.0.0/8",
+    ]);
   });
 
   it("closes after a question, without a password", async () => {
