@@ -219,7 +219,7 @@ On a system without `apt` or `dnf` the page can look, restart and upgrade Redgre
 
 The page **Extensions** of the console installs an extension of a fixed list, turns it on and off in one project database, gives databases with an older version the one that is installed, and lets PostgreSQL load `pg_stat_statements` at its start, which takes one restart ([ADR-028](decisions/ADR-028-extensions-of-postgresql-from-the-console.md)). What is on the list and where the page stops is in [POSTGRESQL_PROVISIONING.md](POSTGRESQL_PROVISIONING.md#9-extensions-from-the-console). `redgres-care` does the work, so the commands [above](#updates-and-restarts-of-the-server) show what it did. `run.log` holds what PostgreSQL said, for example what still uses an extension that should be turned off.
 
-An update of a package changes no database: each one stays at the version that it has, and nothing breaks. The row on the page then offers **Update to** the new version. Each database is updated as a whole or not at all, and the output has a line for each. Restart the applications that use the extension afterwards, when it is a package of its own (pgvector, PostGIS, H3, ip4r, HypoPG): a connection that was open before goes on with the old library, and PgBouncer keeps one for up to an hour. When PostgreSQL itself was updated and not restarted yet, the job refuses until it was.
+An update of a package changes no database: each one stays at the version that it has, and nothing breaks. The row on the page then offers **Update to** the new version. Each database is updated as a whole or not at all, and the output has a line for each. Restart the applications that use the extension afterwards, when it is a package of its own (pgvector, PostGIS, H3, ip4r, HypoPG), and PgBouncer too when they go through port 6432: a connection that was open before goes on with the old library, functions that the update brought or changed can fail in it, and PgBouncer keeps one for up to an hour, whatever the application does. When PostgreSQL itself was updated and not restarted yet, the job refuses until it was.
 
 This stays work by hand, as root:
 
@@ -243,7 +243,7 @@ runuser -u postgres -- psql -Xc "SELECT sourcefile, sourceline, name, setting, e
 
 The last command shows every line that sets it for the next start, the last one counts, and every line that PostgreSQL cannot use as it is. While there is such a line, the page restarts nothing, because PostgreSQL might not start again. Some of them only wait for a restart: restart PostgreSQL by itself on the page **Updates and clean-up**, then try again. Repair the others first. When PostgreSQL does not start with the library, the job puts the setting back to what ran before and starts it again; `journalctl -u 'postgresql*' -n 50` has the reason.
 
-A rollback to a version without this page leaves the packages, the extensions and that file as they are.
+A rollback to a version without this page leaves the packages, the extensions and that file as they are. When it comes in the middle of an update of an extension, the job still ends it, and the version from before notes no end of it in the audit log.
 
 ## PostgreSQL capability change
 
