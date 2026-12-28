@@ -181,8 +181,7 @@ func TestAStopJustAfterAChange(t *testing.T) {
 			f, client, end := turnedOn(t, nil)
 			f.pauses = []time.Duration{50 * time.Millisecond}
 			f.place.hold = nil
-			now := time.Now().UTC().Truncate(time.Second)
-			f.backup(1, now.Add(-3*time.Hour), backupwork.ByTimer)
+			f.backup(1, time.Now().Add(-time.Hour), backupwork.ByTimer)
 			f.send(client, 1)
 			f.until("there", there(setID(1)))
 
@@ -192,21 +191,26 @@ func TestAStopJustAfterAChange(t *testing.T) {
 				store, err := inner(ctx, dir, at, options)
 				return slowEnd{store, on, ends}, err
 			}
-			f.backup(2, now.Add(-2*time.Hour), backupwork.ByTimer)
-			f.send(client, 2)
-			<-on
-			c := choice()
-			change(&c)
-			if err := client.Save(ctx, Caller{}, ownerPassword, c); err != nil {
-				t.Fatal(err)
+			between, last := choice(), choice()
+			between.FilePassword = "a password in between"
+			change(&last)
+			for i, c := range []Choice{between, last} {
+				if err := client.Save(ctx, Caller{}, ownerPassword, c); err != nil {
+					t.Fatal(err)
+				}
+				if i == 0 {
+					<-on
+				}
 			}
 			time.AfterFunc(100*time.Millisecond, func() { close(ends) })
 			end()
 
 			next, _ := f.nextHelper()
-			record := next.until("there", there(setID(2)))
+			record := next.until("there", func(c backupwork.Copies) bool {
+				return c.Good != nil && c.Last != nil && c.Last.EndedAt != nil && c.Last.Failed == "" && c.Last.Again == nil
+			})
 			data := f.place.files[record.Good.Name]
-			if _, err := backupfile.Open(bytes.NewReader(data), int64(len(data)), c.FilePassword); err != nil {
+			if _, err := backupfile.Open(bytes.NewReader(data), int64(len(data)), last.FilePassword); err != nil {
 				t.Fatal(err)
 			}
 		})
