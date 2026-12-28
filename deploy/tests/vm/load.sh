@@ -87,12 +87,18 @@ sleep 3
 is 'two long queries of one website in the database postgres are running' 2 "$(root_sql "SELECT count(*) FROM pg_stat_activity WHERE usename = '$(name 1)' AND datname = 'postgres' AND state = 'active'")"
 is 'and another website still signs in' 1 "$(psql -XAtq -h 127.0.0.1 -p 6432 -U "$(name 2)" -d "$(name 2)" -c 'SELECT 1' 2>&1)"
 # 250 clients in each of two databases, which do nothing. These let every user in, as postgres does.
-echo '\sleep 12 s' >"${work}/idle.sql"
+echo '\sleep 60 s' >"${work}/idle.sql"
+idle=()
 for database in "$(name 1)" "$(name 3)"; do
   pgbench -n -h 127.0.0.1 -p 6432 -U "$(name 1)" -c 250 -t 1 -f "${work}/idle.sql" "${database}" >"${work}/many.${database}" 2>&1 &
-  sleep 5
+  idle+=($!)
 done
-is 'one website gets 400 clients in all databases together' 1 "$(cat "${work}"/many.* | grep -c max_user_client_connections)"
+for _ in $(seq 45); do
+  ! grep -q max_user_client_connections "${work}"/many.* || break
+  sleep 1
+done
+is 'one website gets 400 clients in all databases together' refused "$(grep -qh max_user_client_connections "${work}"/many.* && echo refused || cat "${work}"/many.*)"
+kill "${idle[@]}" 2>/dev/null
 
 # Without PgBouncer, until PostgreSQL has nothing left for websites.
 echo 'SELECT pg_sleep(25);' >"${work}/sleep.sql"
