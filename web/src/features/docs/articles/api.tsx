@@ -80,7 +80,7 @@ export function ApiKeys() {
           server. A key with <Ui>Read</Ui> for PostgreSQL can see the list.
         </li>
         <li>Cancel a query or end a connection, because that stops the work of a website in the middle.</li>
-        <li>Choose who is told when something is wrong, because it could then make sure that nobody is.</li>
+        <li>Choose who is told when something is wrong, because a key could then see to it that you hear nothing.</li>
         <li>Open pgAdmin or Redis Insight, because they know no limits of their own.</li>
       </ul>
       <H2>When a key ends</H2>
