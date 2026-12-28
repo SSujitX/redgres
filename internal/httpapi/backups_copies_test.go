@@ -209,6 +209,16 @@ func TestAChoiceThatIsRefusedAtOnce(t *testing.T) {
 	}
 	f.refused(f.saveCopies(s3Choice+`,"command":"/bin/sh"`), http.StatusBadRequest, CodeValidationError, "")
 
+	// An address as a password manager gives it. Neither the test nor the save may put it in
+	// the audit log, which is part of every backup.
+	pasted := strings.Replace(s3Choice, `"kind":"s3","address":" https://S3.example.com/ "`, `"kind":"sftp","address":"sftp://backup:`+storageSecret+`@box.example.com","user":"backup","sign_in":"password"`, 1)
+	for _, rec := range []*httptest.ResponseRecorder{f.saveCopies(pasted), f.call(http.MethodPost, backupsPath+"/copies/test", "{"+pasted+"}")} {
+		if got := f.refused(rec, http.StatusBadRequest, CodeValidationError, ""); got.Fields["address"] != "invalid" {
+			t.Fatalf("%+v", got)
+		}
+	}
+	f.noSecrets(storageSecret)
+
 	// The passwords would be readable on the way.
 	for _, path := range []string{"/copies", "/copies/test"} {
 		method := http.MethodPost

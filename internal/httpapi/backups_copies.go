@@ -261,6 +261,12 @@ func (s *Server) readChoice(w http.ResponseWriter, r *http.Request) (choice copy
 		s.writeFilePasswordInvalid(w, r)
 		return choice, false
 	}
+	// Before anything is audited: an address can come with a user and a password in it. An
+	// empty secret is for the helper, which may still have the one of before.
+	if field := choice.forHelper().Place.Invalid(); field != "" && field != "key_id" && field != "secret" {
+		s.refuseCopies(w, r, copies.ChoiceError{Field: field}, "")
+		return choice, false
+	}
 	return choice, true
 }
 
