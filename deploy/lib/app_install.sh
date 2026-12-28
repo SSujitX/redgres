@@ -44,7 +44,7 @@ redgres_drop_tls_helper_env() {
   redgres_tls_helper_env_lines | grep -aFxvf - "${env_file}" >"${tmp}" || true
   /usr/bin/chmod --reference="${env_file}" "${tmp}" 2>/dev/null || /usr/bin/chmod 600 "${tmp}"
   /usr/bin/chown --reference="${env_file}" "${tmp}" 2>/dev/null || true
-  /usr/bin/mv -fT "${tmp}" "${env_file}"
+  /usr/bin/sync "${tmp}" && /usr/bin/mv -fT "${tmp}" "${env_file}"
 }
 
 # Append missing KEY=value lines from stdin. Never overwrite an existing key.
@@ -81,7 +81,7 @@ redgres_migrate_tls_result_path() {
   }' "${env_file}" >"${tmp}"
   /usr/bin/chmod --reference="${env_file}" "${tmp}" 2>/dev/null || /usr/bin/chmod 600 "${tmp}"
   /usr/bin/chown --reference="${env_file}" "${tmp}" 2>/dev/null || true
-  /usr/bin/mv -fT "${tmp}" "${env_file}"
+  /usr/bin/sync "${tmp}" && /usr/bin/mv -fT "${tmp}" "${env_file}"
 }
 
 redgres_ensure_secrets_dir() {
@@ -760,11 +760,27 @@ redgres_domain_runtime_is_managed() {
     -e "${hook}/redgres-copy-certs.sh" ]]
 }
 
+# ARGS: SOURCE DESTINATION MODE [CHANGE...]. CHANGE is for sed. Beside, on the disk, then
+# renamed: a power cut leaves the old file or the new one. An empty unit would not start,
+# and systemd says of it that somebody masked it. Nobody runs or reads a name with a ~ at
+# its end, neither systemd nor certbot, which runs everything else in its folder.
 redgres_install_file() {
-  local src="$1" dest="$2" mode="$3"
+  local src="$1" dest="$2" mode="$3" next="$2.next~"
+  shift 3
   [[ -f "${src}" ]] || return 1
   /usr/bin/mkdir -p "$(/usr/bin/dirname "${dest}")"
-  /usr/bin/install -m "${mode}" "${src}" "${dest}"
+  if /usr/bin/install -m "${mode}" "${src}" "${next}" && { [[ "$#" -eq 0 ]] || /usr/bin/sed -i "$@" "${next}"; } &&
+    /usr/bin/sync "${next}" && /usr/bin/mv -fT -- "${next}" "${dest}"; then
+    return 0
+  fi
+  /usr/bin/rm -f -- "${next}"
+  return 1
+}
+
+# ARGS: UNIT. Installed and not enabled: the owner turned it off. An empty file is no unit
+# but what a power cut left of one, so that one is written and started again.
+redgres_unit_turned_off() {
+  [[ -s "$(redgres_systemd_unit_dir)/$1" ]] && ! systemctl is-enabled --quiet "$1" 2>/dev/null
 }
 
 # Sets REDGRES_TUNNEL_UNIT_CHANGED=1 when a running connector needs a restart to

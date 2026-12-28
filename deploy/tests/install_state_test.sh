@@ -1122,6 +1122,25 @@ t 'backups and restores that the console asks for follow the installed version' 
   rm "${W}/on/redgres-backup.timer"; prints "automatic backups: left OFF" redgres_sync_backup_units "${W}/new"
   [[ ! -e "${W}/on/redgres-backup.timer" && -f "${W}/units/redgres-backup-due.service" ]]
   redgres_sync_backup_units "${W}/1.4" >"${W}/out"; grep -q "automatic backups: left OFF" "${W}/out"; ! grep "every night" "${W}/out" || exit 1'
+t 'units that a power cut has left empty are written and started again' '
+  export REDGRES_SYSTEMD_UNIT_DIR="${W}/units" REDGRES_REDIS_COMPOSE_FILE="${W}/etc/redis-compose.yml" REDGRES_POSTGRES_BIN_ROOT="${W}/pg"
+  export REDGRES_JOURNALD_CONF_DIR="${W}/journald" REDGRES_SELINUX_ENABLED="${W}/none"
+  mkdir -p "${W}/units" "${W}/on"; : >"${W}/etc/redis-compose.yml"
+  redgres_ensure_restore_account() { :; }
+  # systemd calls an empty unit masked, although its link is still there.
+  systemctl() {
+    printf "%s\n" "$*" >>"${W}/calls"
+    case "$1" in is-enabled) [[ -s "${W}/units/$3" && -e "${W}/on/$3" ]] ;; enable) : >"${W}/on/$2" ;; disable) rm -f "${W}/on/${*: -1}" ;; esac
+  }
+  printf "#!/bin/sh\necho usage: redgres [backup run, backup due, backup restore-job, backup copies, terminal on, logs serve, logs tidy, care run, access apply] >&2; exit 2\n" >"${W}/new"; chmod +x "${W}/new"
+  everything() { redgres_sync_backup_units "${W}/new"; redgres_sync_helper_units "${W}/new"; }
+  everything >/dev/null; triggers="$(ls "${W}/on" | grep -v "service$")"; [[ "$(wc -l <<<"${triggers}")" -eq 12 ]] || { echo "${triggers}"; exit 1; }
+  for unit in "${W}/units"/*; do : >"${unit}"; done; : >"${W}/calls"
+  everything >"${W}/out"; ! grep "left OFF" "${W}/out" || exit 1
+  [[ -z "$(find "${W}/units" -empty)" ]]
+  for unit in ${triggers}; do grep -qx "start ${unit}" "${W}/calls" || { echo "not started: ${unit}"; exit 1; }; done
+  # One that is whole and turned off stays off.
+  rm "${W}/on/redgres-backup.timer"; everything >"${W}/out"; [[ "$(grep -c "left OFF" "${W}/out")" -eq 1 && ! -e "${W}/on/redgres-backup.timer" ]]'
 t 'a change of version that is cut off leaves a timer that works' '
   export REDGRES_SYSTEMD_UNIT_DIR="${W}/units"; mkdir "${W}/units"; timer="${W}/units/redgres-backup.timer"
   printf "#!/bin/sh\necho usage: redgres [backup run, backup due, backup restore-job] >&2; exit 2\n" >"${W}/new"
@@ -1273,7 +1292,7 @@ t 'the units of backups and restores say what the jobs rely on' '
 t 'the root helpers of the console follow the installed version' '
   export REDGRES_SYSTEMD_UNIT_DIR="${W}/units" REDGRES_DOMAIN_UNIT_SRC="${W}/src"
   mkdir -p "${W}/units" "${W}/src" "${W}/on"
-  for unit in redgres-terminal.socket redgres-terminal.service redgres-logs.socket redgres-logs@.service; do : >"${W}/src/${unit}"; done
+  for unit in redgres-terminal.socket redgres-terminal.service redgres-logs.socket redgres-logs@.service; do echo unit >"${W}/src/${unit}"; done
   systemctl() {
     printf "%s\n" "$*" >>"${W}/calls"
     case "$1" in
@@ -1592,6 +1611,24 @@ t 'when PgBouncer did not read its new limits, the next run asks it again' "${li
   fails redgres_update_limits; grep -qx "default_pool_size = 8" "${W}/pgbouncer.ini"
   rm "${W}/refuses" "${W}/calls"
   redgres_update_limits >/dev/null; grep -qx "systemctl reload pgbouncer.service" "${W}/calls"'
+t 'a file of PgBouncer that a power cut has left empty is written anew' "${limits}"'
+  systemctl() { echo "systemctl $*" >>"${W}/calls"; [[ "$1" != show ]] || echo 0; }
+  printf "%s\n" postgres_cluster=18/main pgbouncer=1 >"${W}/etc/tls-targets"; export REDGRES_ACCESS_RESULT="${W}/access"
+  redgres_pgbouncer_ini | redgres_pgbouncer_fit 200 >"${W}/fresh.ini"
+  empty() { : >"${W}/pgbouncer.ini"; chmod 640 "${W}/pgbouncer.ini"; : >"${W}/calls"; redgres_update_limits >"${W}/out"; }
+  empty; cmp "${W}/pgbouncer.ini" "${W}/fresh.ini"; [[ "$(stat -c %a "${W}/pgbouncer.ini")" == 640 ]]; grep -q "was empty" "${W}/out"
+  # It does not run, so there is nothing that could read the file again.
+  grep -qx "systemctl restart pgbouncer.service" "${W}/calls"; ! grep "reload pgbouncer" "${W}/calls" || exit 1
+  redgres_update_limits >"${W}/out"; [[ ! -s "${W}/out" ]]
+  # The certificate of the domain, and open to other computers: as it was.
+  echo x | tee "${W}/redgres-fullchain.pem" "${W}/redgres-privkey.pem" "${W}/redgres-hba.conf" >/dev/null; echo "{\"open\":true}" >"${W}/access"; empty
+  for line in "client_tls_cert_file = ${W}/redgres-fullchain.pem" "client_tls_key_file = ${W}/redgres-privkey.pem" "listen_addr = *" "auth_type = hba" "auth_hba_file = /etc/pgbouncer/redgres-hba.conf"; do
+    grep -qxF "${line}" "${W}/pgbouncer.ini" || { echo "not there: ${line}"; exit 1; }
+  done
+  # The rules of a server that is closed do not open it.
+  echo "{\"open\":false}" >"${W}/access"; empty; grep -qx "listen_addr = 127.0.0.1" "${W}/pgbouncer.ini"
+  # Not the PgBouncer of Redgres.
+  echo postgres_cluster=18/main >"${W}/etc/tls-targets"; empty; [[ ! -s "${W}/pgbouncer.ini" ]]'
 t 'an update leaves alone what is not from Redgres' "${limits}"'
   systemctl() { echo "systemctl $*" >>"${W}/calls"; [[ "$1" != show ]] || echo 0; }
   # Without the databases of the installer.
@@ -1631,7 +1668,7 @@ t 'the log limit follows the installed version, and what the owner disabled stay
   export REDGRES_SYSTEMD_UNIT_DIR="${W}/units" REDGRES_DOMAIN_UNIT_SRC="${W}/src"
   mkdir -p "${W}/units" "${W}/src" "${W}/on"
   redgres_sync_own_journal() { :; } # the next case has it
-  for unit in service timer path; do : >"${W}/src/redgres-logs-tidy.${unit}"; done
+  for unit in service timer path; do echo unit >"${W}/src/redgres-logs-tidy.${unit}"; done
   systemctl() {
     printf "%s\n" "$*" >>"${W}/calls"
     case "$1" in
@@ -1686,7 +1723,7 @@ t 'a new release has its SELinux labels before anything uses it' '
 t 'the job for updates follows the installed version, and what the owner disabled stays off' '
   export REDGRES_SYSTEMD_UNIT_DIR="${W}/units" REDGRES_DOMAIN_UNIT_SRC="${W}/src" REDGRES_CARE_DIR="${W}/care"
   mkdir -p "${W}/units" "${W}/src" "${W}/on" "${W}/care"
-  for unit in service timer path; do : >"${W}/src/redgres-care.${unit}"; done
+  for unit in service timer path; do echo unit >"${W}/src/redgres-care.${unit}"; done
   systemctl() {
     printf "%s\n" "$*" >>"${W}/calls"
     case "$1" in
@@ -2221,6 +2258,38 @@ t 'a power failure leaves the old unit or the new one, never half of it' "${rele
   for f in install.sh install-dev.sh upgrade.sh deploy/lib/release.sh; do
     if grep -nF ">\"\${unit_path}\"" "${REPO}/${f}"; then echo "${f}"; exit 1; fi
   done'
+t 'a power cut leaves every file of an update old or new, and never empty' '
+  # What it makes of a file that nobody synced on XFS, and on ext4 of a new one: the name is
+  # there, and nothing in it.
+  /usr/bin/sync() {
+    if [[ "$1" == -f ]]; then ls -A "${W}/opt" >"${W}/last"; return 0; fi
+    [[ "$1" != -- ]] || shift; stat -c %i "$1" >>"${W}/safe"
+  }
+  redgres_run_as() { local code="$4"; shift 5; (eval "${code}"); }
+  power_cut() {
+    find "$@" -type f | while IFS= read -r file; do grep -qx "$(stat -c %i "${file}")" "${W}/safe" || : >"${file}"; done
+    [[ "$(find "$@" -type f | wc -l)" -eq "${files}" && -z "$(find "$@" -empty)" ]] || { find "$@" -empty; exit 1; }
+  }
+  export REDGRES_SYSTEMD_UNIT_DIR="${W}/units"; mkdir "${W}/units" "${W}/conf" "${W}/opt"
+  echo x | redgres_write_file "${W}/conf/pgbouncer.ini" 640 "$(id -un)"
+  echo A=1 | redgres_put_settings "${W}/conf/redgres.env"
+  redgres_install_file "${REPO}/deploy/systemd/cloudflared-redgres.service" "${W}/units/cloudflared-redgres.service" 0644
+  # The one that changes a unit on AlmaLinux writes another file for that.
+  REDGRES_SELINUX_ENABLED=/bin/false redgres_write_backup_timer "backup run, backup due"
+  files=5; power_cut "${W}/conf" "${W}/units"
+  redgres_write_backup_timer "backup run"; power_cut "${W}/units" "${W}/conf"; grep -qx "Unit=redgres-backup.service" "${W}/units/redgres-backup.timer"
+  # When a disk is full, the one that is there stays, and nothing half beside it.
+  /usr/bin/sync() { return 1; }; cp "${W}/units/redgres-backup.timer" "${W}/one"
+  fails redgres_write_backup_timer "backup run, backup due"; cmp "${W}/one" "${W}/units/redgres-backup.timer"; [[ -z "$(find "${W}/units" -name "*~")" ]]'
+t 'the note of an update goes when everything is on the disk' "${steps}"'
+  program "${W}/from" "backup run, backup restore-job"; echo 1.5.1 >"${W}/from/VERSION"
+  ( redgres_update_apply "${W}/any.tar.gz" ) >"${W}/out"
+  for step in sync_backup_units update_limits sync_helper_units ensure_activity_rights; do before "${step} 1.5.1" "forget_unfinished 1.5.1"; done
+  rm "${W}/calls"; ( redgres_rollback_apply 1.5.0 ) >"${W}/out"; before "sync_helper_units 1.5.0" "forget_unfinished 1.5.0"'
+t 'the note is there until the sync is over' '
+  REDGRES_OPT_ROOT="${W}/opt"; mkdir "${W}/opt"; : >"${W}/opt/.unfinished"
+  /usr/bin/sync() { [[ "$1 $2" == "-f ${W}/opt" && -e "${W}/opt/.unfinished" ]] && : >"${W}/synced"; return 1; }
+  redgres_forget_unfinished; [[ -e "${W}/synced" && ! -e "${W}/opt/.unfinished" ]]'
 t 'the next command leads out of an update that was cut off' "${releases}"'
   release 1.0.0 2 s; release 1.1.0 1; cur="${W}/opt/current"; mark="${W}/opt/.unfinished"; REDGRES_UNIT_PATH="${W}/unit"
   works() { [[ "$(cat "${cur}/redgres" 2>/dev/null)" == "${GOOD}" ]]; }; redgres_probe_healthz() { works; }

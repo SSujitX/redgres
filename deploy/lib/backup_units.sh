@@ -60,24 +60,21 @@ redgres_ensure_backup_env() {
 }
 
 # ARGS: USAGE. The timer asks the binary every half hour whether the owner wants a backup
-# now (ADR-027). A version that does not know the question makes one every night. The file
-# comes in one piece, and after the unit that it starts: a power cut leaves a timer that
-# works.
+# now (ADR-027). A version that does not know the question makes one every night. The timer
+# comes after the unit that it starts: a power cut leaves one that works.
 redgres_write_backup_timer() {
-  local usage="$1" src dest_sys new
+  local usage="$1" src dest_sys
+  local -a nightly=()
   src="$(redgres_domain_unit_src)"
   dest_sys="$(redgres_systemd_unit_dir)"
-  new="${dest_sys}/.redgres-backup.timer.new"
   if [[ "${usage}" == *'backup due'* ]]; then
     redgres_install_unit "${src}/redgres-backup-due.service" "${dest_sys}/redgres-backup-due.service" || return 1
+  else
+    nightly=(-e 's/^Description=.*/Description=Daily Redgres backup/' -e '/^#/d'
+      -e 's/^OnCalendar=.*/OnCalendar=*-*-* 02:30:00\nRandomizedDelaySec=30min\nPersistent=true/'
+      -e 's/^Unit=.*/Unit=redgres-backup.service/')
   fi
-  redgres_install_file "${src}/redgres-backup.timer" "${new}" 0644 || return 1
-  if [[ "${usage}" != *'backup due'* ]]; then
-    /usr/bin/sed -i -e 's/^Description=.*/Description=Daily Redgres backup/' -e '/^#/d' \
-      -e 's/^OnCalendar=.*/OnCalendar=*-*-* 02:30:00\nRandomizedDelaySec=30min\nPersistent=true/' \
-      -e 's/^Unit=.*/Unit=redgres-backup.service/' "${new}" || return 1
-  fi
-  /usr/bin/mv -fT -- "${new}" "${dest_sys}/redgres-backup.timer"
+  redgres_install_file "${src}/redgres-backup.timer" "${dest_sys}/redgres-backup.timer" 0644 "${nightly[@]}"
 }
 
 # ARGS: BINARY. When the version before comes back after a failed update or rollback.
@@ -133,9 +130,7 @@ redgres_install_backup_units() {
   redgres_ensure_cluster_record || return 1
   src="$(redgres_domain_unit_src)"
   dest_sys="$(redgres_systemd_unit_dir)"
-  if [[ -f "${dest_sys}/redgres-backup.timer" ]] && ! systemctl is-enabled --quiet redgres-backup.timer 2>/dev/null; then
-    off=1
-  fi
+  ! redgres_unit_turned_off redgres-backup.timer || off=1
   redgres_install_file "${src}/redgres-backup.service" "${dest_sys}/redgres-backup.service" 0644 || return 1
   redgres_write_backup_timer "${usage}" || return 1
   [[ "${usage}" == *'backup due'* ]] || redgres_drop_backup_question
@@ -205,9 +200,7 @@ redgres_sync_restore_units() {
   redgres_ensure_restore_account || return 1
   [[ ! -f "${dest_sys}/redgres-restore.service" ]] || new=0
   for unit in redgres-restore.service redgres-backup.path redgres-restore.path; do
-    if [[ -f "${dest_sys}/${unit}" ]] && ! systemctl is-enabled --quiet "${unit}" 2>/dev/null; then
-      off+=" ${unit}"
-    fi
+    ! redgres_unit_turned_off "${unit}" || off+=" ${unit}"
   done
   # redgres-backup.service too, which has to know that it can be started any time.
   for unit in redgres-backup.service redgres-restore.service redgres-backup.path redgres-restore.path; do

@@ -130,7 +130,8 @@ redgres_read_file() {
   redgres_run_as "${account}" /usr/bin/dd "if=$1" bs=64K count=16 iflag=nofollow,nonblock,fullblock status=none </dev/null 2>/dev/null
 }
 
-# ARGS: FILE MODE OWNER[:GROUP]. Stdin becomes FILE, whole or not at all. The owner
+# ARGS: FILE MODE OWNER[:GROUP]. Stdin becomes FILE, whole or not at all, also when the
+# power goes: without the sync a power cut leaves the new name with nothing in it. The owner
 # counts where only root can write; elsewhere the file belongs to who can.
 redgres_write_file() {
   local file="$1" mode="$2" owner="$3" account why
@@ -144,7 +145,7 @@ redgres_write_file() {
     umask 077
     next="$(/usr/bin/mktemp "$1.XXXXXX")" || exit 1
     /usr/bin/cat >"${next}" && { [[ -z "$3" ]] || /usr/bin/chown "$3" "${next}"; } &&
-      /usr/bin/chmod "$2" "${next}" && /usr/bin/mv -fT -- "${next}" "$1" && exit 0
+      /usr/bin/chmod "$2" "${next}" && /usr/bin/sync -- "${next}" && /usr/bin/mv -fT -- "${next}" "$1" && exit 0
     /usr/bin/rm -f -- "${next}"
     exit 1' redgres-write "${file}" "${mode}" "${owner}" 2>&1)" && return 0
   # In a folder of the web process, it can also write to this output.
@@ -214,7 +215,8 @@ redgres_tls_record_lineage() {
   printf '%s\n' "${lineage}" >"${tmp}"
   /usr/bin/chown root:root "${tmp}" 2>/dev/null || true
   /usr/bin/chmod 0600 "${tmp}"
-  /usr/bin/mv -fT -- "${tmp}" "${LINEAGE_STATE}"
+  # Empty after a power cut, it would let the certificate run out: nobody would renew it.
+  /usr/bin/sync "${tmp}" && /usr/bin/mv -fT -- "${tmp}" "${LINEAGE_STATE}"
 }
 
 redgres_tls_snapshot_credentials() {
@@ -752,7 +754,7 @@ redgres_tls_publish() {
   dir="$(/usr/bin/dirname -- "${file}")"
   [[ -d "${dir}" ]] || return 1
   tmp="$(/usr/bin/mktemp "${dir}/.tls-issue.result.XXXXXX")" || return 1
-  if ! printf '%s\n' "$@" >"${tmp}" || ! /usr/bin/chmod 0644 "${tmp}" || ! /usr/bin/mv -fT -- "${tmp}" "${file}"; then
+  if ! printf '%s\n' "$@" >"${tmp}" || ! /usr/bin/chmod 0644 "${tmp}" || ! /usr/bin/sync "${tmp}" || ! /usr/bin/mv -fT -- "${tmp}" "${file}"; then
     rm -f -- "${tmp}"
     return 1
   fi

@@ -800,6 +800,7 @@ redgres_redis_compose_insert() {
     ! redgres_docker compose -f "${tmp}" config -q >/dev/null 2>&1 ||
     ! /usr/bin/chmod --reference="${file}" "${tmp}" ||
     ! /usr/bin/chown --reference="${file}" "${tmp}" ||
+    ! /usr/bin/sync -- "${tmp}" ||
     ! /usr/bin/mv -fT -- "${tmp}" "${file}"; then
     /usr/bin/rm -f -- "${tmp}"
     return 1

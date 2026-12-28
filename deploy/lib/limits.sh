@@ -211,6 +211,20 @@ redgres_pgbouncer_complete() {
     }'
 }
 
+# A power cut could leave the file with nothing in it, up to 1.5.1. PgBouncer does not start
+# then, and the websites behind it are down. Prints a new one: with the certificate of the
+# domain, and open to other computers, where that was so. ARG: FOLDER of the file
+redgres_pgbouncer_anew() {
+  local open=0
+  ! redgres_database_open || [[ ! -s "$1/redgres-hba.conf" ]] || open=1
+  if [[ -s "$1/redgres-fullchain.pem" && -s "$1/redgres-privkey.pem" ]]; then
+    redgres_pgbouncer_ini '' "${open}" | /usr/bin/sed -e "s|^client_tls_cert_file = .*|client_tls_cert_file = $1/redgres-fullchain.pem|" \
+      -e "s|^client_tls_key_file = .*|client_tls_key_file = $1/redgres-privkey.pem|"
+  else
+    redgres_pgbouncer_ini '' "${open}"
+  fi
+}
+
 # A place for every client and for every connection to PostgreSQL. systemd gives a service
 # 1024 of them, and PgBouncer does not ask for more.
 redgres_pgbouncer_room() {
@@ -233,7 +247,7 @@ redgres_write_drop_in() {
 # For a server that an older version installed. PostgreSQL and PgBouncer run meanwhile: both
 # read their files again, and neither restarts.
 redgres_update_limits() {
-  local targets major ini text next pid lock="${REDGRES_ACCESS_LOCK_DIR:-/run/redgres-access}"
+  local targets major ini text next pid empty=0 lock="${REDGRES_ACCESS_LOCK_DIR:-/run/redgres-access}"
   targets="$(redgres_etc_dir)/tls-targets"
   [[ -f "${targets}" ]] || return 0
   major="$(/usr/bin/sed -n 's#^postgres_cluster=\([0-9]*\)/main$#\1#p' "${targets}")"
@@ -256,12 +270,22 @@ redgres_update_limits() {
   [[ "$(redgres_postgres_ask 'SELECT pg_reload_conf()')" == t ]] || return 1
   /usr/bin/grep -qx 'pgbouncer=1' "${targets}" || return 0
   ini="${REDGRES_PGBOUNCER_INI:-/etc/pgbouncer/pgbouncer.ini}"
-  redgres_file_has_line "${ini}" 'auth_user = redgres_admin' || return 0
-  text="$(redgres_read_file "${ini}")" || return 1
+  if [[ -f "${ini}" && ! -s "${ini}" ]]; then
+    empty=1
+    text="$(redgres_pgbouncer_anew "${ini%/*}")" || return 1
+  else
+    redgres_file_has_line "${ini}" 'auth_user = redgres_admin' || return 0
+    text="$(redgres_read_file "${ini}")" || return 1
+  fi
   next="$(redgres_pgbouncer_fit "$(redgres_postgres_connections)" <<<"${text}")" || return 1
   [[ -n "${next}" ]] || return 1
   if [[ "${next}" != "${text}" ]]; then
     printf '%s\n' "${next}" | redgres_write_file "${ini}" "$(/usr/bin/stat -c %a "${ini}")" "$(/usr/bin/stat -c %U:%G "${ini}")" || return 1
+  fi
+  if [[ "${empty}" -eq 1 ]]; then
+    redgres_log "PgBouncer: ${ini} was empty, as a power cut can leave it. It is written anew, without what you may have changed in it yourself"
+    systemctl restart pgbouncer.service || return 1
+    return 0
   fi
   # Also when nothing changed: a run before this one may have ended after the file was written.
   ! systemctl is-active --quiet pgbouncer.service || systemctl reload pgbouncer.service || return 1

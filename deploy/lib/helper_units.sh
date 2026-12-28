@@ -14,9 +14,10 @@ set -euo pipefail
 # accounts, also not systemd to hide them, and a unit that asks for it does not start.
 # So that one line stays out where SELinux is, on or off. ARGS: SOURCE DESTINATION
 redgres_install_unit() {
-  redgres_install_file "$1" "$2" 0644 || return 1
+  local -a change=()
   [[ ! -x "${REDGRES_SELINUX_ENABLED:-/usr/sbin/selinuxenabled}" ]] ||
-    /usr/bin/sed -i '/^InaccessiblePaths=-\/etc\/shadow -\/etc\/gshadow$/d' "$2"
+    change=('/^InaccessiblePaths=-\/etc\/shadow -\/etc\/gshadow$/d')
+  redgres_install_file "$1" "$2" 0644 "${change[@]}"
 }
 
 # Called with the running binary after every install, update and rollback. Never
@@ -89,9 +90,7 @@ redgres_sync_log_tidy_units() {
   fi
   [[ ! -f "${dest_sys}/redgres-logs-tidy.timer" ]] || new=0
   for unit in redgres-logs-tidy.timer redgres-logs-tidy.path; do
-    if [[ -f "${dest_sys}/${unit}" ]] && ! systemctl is-enabled --quiet "${unit}" 2>/dev/null; then
-      off+=" ${unit}"
-    fi
+    ! redgres_unit_turned_off "${unit}" || off+=" ${unit}"
   done
   for unit in redgres-logs-tidy.service redgres-logs-tidy.timer redgres-logs-tidy.path; do
     redgres_install_unit "${src}/${unit}" "${dest_sys}/${unit}" || return 1
@@ -141,9 +140,7 @@ redgres_sync_care_units() {
   fi
   [[ ! -f "${dest_sys}/redgres-care.path" ]] || new=0
   for unit in redgres-care.service redgres-care.timer redgres-care.path; do
-    if [[ -f "${dest_sys}/${unit}" ]] && ! systemctl is-enabled --quiet "${unit}" 2>/dev/null; then
-      off+=" ${unit}"
-    fi
+    ! redgres_unit_turned_off "${unit}" || off+=" ${unit}"
   done
   for unit in redgres-care.service redgres-care.timer redgres-care.path; do
     redgres_install_unit "${src}/${unit}" "${dest_sys}/${unit}" || return 1
@@ -190,9 +187,7 @@ redgres_sync_helper() {
     return 0
   fi
   # A socket that is installed but disabled was turned off by the owner.
-  if [[ -f "${dest_sys}/${socket}" ]] && ! systemctl is-enabled --quiet "${socket}" 2>/dev/null; then
-    off=1
-  fi
+  ! redgres_unit_turned_off "${socket}" || off=1
   redgres_install_unit "${src}/${service}" "${dest_sys}/${service}" || return 1
   redgres_install_unit "${src}/${socket}" "${dest_sys}/${socket}" || return 1
   command -v systemctl >/dev/null 2>&1 || return 0
@@ -256,9 +251,7 @@ redgres_sync_access_units() {
   fi
   # Installed but disabled means that the owner turned it off.
   for unit in redgres-access.path redgres-access.timer; do
-    if [[ -f "${dest_sys}/${unit}" ]] && ! systemctl is-enabled --quiet "${unit}" 2>/dev/null; then
-      off+=" ${unit}"
-    fi
+    ! redgres_unit_turned_off "${unit}" || off+=" ${unit}"
   done
   for unit in redgres-access-again.service redgres-access.service redgres-access.timer redgres-access.path; do
     redgres_install_unit "${src}/${unit}" "${dest_sys}/${unit}" || return 1

@@ -278,7 +278,7 @@ redgres_put_settings() {
   tmp="$(/usr/bin/mktemp "${file}.XXXXXX")" || return 1
   if /usr/bin/cat >"${tmp}" && /usr/bin/chmod 660 "${tmp}"; then
     /usr/bin/chown root:redgres "${tmp}" 2>/dev/null || true
-    /usr/bin/mv -fT -- "${tmp}" "${file}" && return 0
+    /usr/bin/sync -- "${tmp}" && /usr/bin/mv -fT -- "${tmp}" "${file}" && return 0
   fi
   /usr/bin/rm -f -- "${tmp}"
   return 1
@@ -537,7 +537,7 @@ EOF
       break
     fi
     if [[ -n "${restore_staged[$index]}" ]]; then
-      /usr/bin/mv -fT -- "${restore_staged[$index]}" "${path}" || break
+      /usr/bin/sync -- "${restore_staged[$index]}" && /usr/bin/mv -fT -- "${restore_staged[$index]}" "${path}" || break
       restore_staged[$index]=""
     else
       rm -f -- "${path}" || break
@@ -633,7 +633,11 @@ redgres_note_unfinished() {
   fi
 }
 
+# Everything has to be on the disk before the note goes: with the note there, the next
+# command repairs what a power cut has left.
 redgres_forget_unfinished() {
+  # Only the disks of these folders. One of the network that does not answer would hold it up.
+  /usr/bin/sync -f "${REDGRES_OPT_ROOT}" /etc /usr /var/lib 2>/dev/null || true
   /usr/bin/rm -f -- "${REDGRES_OPT_ROOT}/.unfinished"
 }
 
