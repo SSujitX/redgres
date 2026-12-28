@@ -27,7 +27,7 @@ export default function ActivityPage({ csrf, onNavigate, onSelectArticle, onSele
   const [reader] = useState(() => new ActivityReader());
   const { now, problem, full, live } = useSyncExternalStore(reader.subscribe, reader.snapshot);
   const [rows, setRows] = useState<ActivityRow[]>([]);
-  const partRef = useRef<HTMLElement | null>(null);
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
   const listRef = useRef<HTMLUListElement | null>(null);
 
   useEffect(() => {
@@ -70,8 +70,8 @@ export default function ActivityPage({ csrf, onNavigate, onSelectArticle, onSele
       setError(errorMessage(result?.body ?? {}, notStopped));
       return;
     }
-    // Its row loses the buttons in a moment. The part has the note about it at its top.
-    opener.current = partRef.current;
+    // Its row loses the buttons in a moment. The note about it stands right below the heading.
+    opener.current = headingRef.current;
     setQuestion(null);
     reader.look();
   }
@@ -128,7 +128,7 @@ export default function ActivityPage({ csrf, onNavigate, onSelectArticle, onSele
               rows={rows}
               more={now.more}
               note={note}
-              partRef={partRef}
+              headingRef={headingRef}
               listRef={listRef}
               onSelectByHand={() => onSelectArticle(byHand.article, headingPlace(byHand.heading))}
               onStop={(what, session, from) => {

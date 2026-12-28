@@ -14,7 +14,7 @@ type ActivitySessionsProps = {
   /** What became of the last request to stop something. */
   note: string;
   /** Takes the focus when what had it is gone. */
-  partRef: RefObject<HTMLElement | null>;
+  headingRef: RefObject<HTMLHeadingElement | null>;
   listRef: RefObject<HTMLUListElement | null>;
   onStop: (what: StopWay, session: ActivitySession, from: HTMLElement) => void;
   /** To what one can do about a user that was made by hand. */
@@ -22,14 +22,16 @@ type ActivitySessionsProps = {
 };
 
 /** What runs, waits or was left open, whoever keeps others waiting first. */
-export default function ActivitySessions({ rows, more, note, partRef, listRef, onStop, onSelectByHand }: ActivitySessionsProps) {
+export default function ActivitySessions({ rows, more, note, headingRef, listRef, onStop, onSelectByHand }: ActivitySessionsProps) {
   const [whole, setWhole] = useState(false);
   const shown = whole ? rows : shortened(rows);
   const byPid = new Map(rows.map(({ session }) => [session.pid, session]));
 
   return (
-    <section ref={partRef} className="activity-sessions" aria-labelledby="activity-now-title" tabIndex={-1}>
-      <h2 id="activity-now-title">Right now</h2>
+    <section className="activity-sessions" aria-labelledby="activity-now-title">
+      <h2 id="activity-now-title" ref={headingRef} tabIndex={-1}>
+        Right now
+      </h2>
       {note ? (
         <p className="activity-note" role="status">
           {note}

@@ -72,7 +72,7 @@ it("sends exactly the query that was shown, once, and says when it still runs", 
   expect(sent).toEqual([{ path: "/cancel", body: { id: "7-1-1-1" } }]);
   expect(screen.getByText(/^PostgreSQL was asked to cancel the query of shop_app in shop, and it still runs\./)).toBeInTheDocument();
   // The button that was pressed goes with its row.
-  expect(screen.getByRole("region", { name: "Right now" })).toHaveFocus();
+  expect(screen.getByRole("heading", { name: "Right now" })).toHaveFocus();
 });
 
 it("asks with the time that the row says, and tells of the whole transaction", async () => {

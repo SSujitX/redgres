@@ -67,8 +67,8 @@ test("ends the connection that is to blame after a question, and tells what beca
   await dialog.getByRole("button", { name: "End connection" }).click();
   await expect(dialog).toBeHidden();
   await expect(part(page, "Right now").getByRole("status")).toHaveText("The connection of shop_app in shop has ended.");
-  // The button that had the focus goes with its row. The part has it then, and Tab goes on from there.
-  await expect(part(page, "Right now")).toBeFocused();
+  // The button that had the focus goes with its row. The heading has it then, and Tab goes on from there.
+  await expect(page.getByRole("heading", { name: "Right now" })).toBeFocused();
   expect(sent).toEqual([{ body: { id: stuckActivity.sessions[0].id }, csrf: CSRF_CANARY }]);
   // The pointer is still where the button of the question was, over the list: so the row says it in its place first.
   await expect(row(page, 4242)).toContainText("Has ended");
@@ -77,7 +77,8 @@ test("ends the connection that is to blame after a question, and tells what beca
 });
 
 test("a query that is over by itself is told, and a failure stays in the question", async ({ shellPage: page }) => {
-  await open(page, { now: { ...calmActivity, sessions: [session({ pid: 77 })] } });
+  await page.setViewportSize({ width: 360, height: 780 });
+  await open(page, { now: { ...calmActivity, sessions: [...Array.from({ length: 8 }, (_, index) => session({ pid: 100 + index, seconds: 60 - index })), session({ pid: 77 })] } });
   const answers = [
     { status: 503, json: refused("PostgreSQL is unavailable") },
     { status: 409, json: { error: { code: "conflict", message: "This has ended by itself in the meantime. Nothing was stopped." } } },
@@ -89,7 +90,14 @@ test("a query that is over by itself is told, and a failure stays in the questio
   await expect(dialog.getByRole("alert")).toHaveText("PostgreSQL did not answer.");
   await dialog.getByRole("button", { name: "Cancel query" }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByText("This has ended by itself in the meantime. Nothing was stopped.")).toBeVisible();
+  // The row was far down. The words stand at the top of the list, and show there, not behind the bar of the page.
+  const note = page.getByText("This has ended by itself in the meantime. Nothing was stopped.");
+  await expect(note).toBeInViewport({ ratio: 1 });
+  const seen = await note.evaluate((one) => {
+    const { left, top, height } = one.getBoundingClientRect();
+    return one.contains(document.elementFromPoint(left + 4, top + height / 2));
+  });
+  expect(seen).toBe(true);
 });
 
 test("rows keep their place under the pointer, and what is over says so", async ({ shellPage: page }) => {
