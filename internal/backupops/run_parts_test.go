@@ -177,6 +177,21 @@ func TestTheTestOfRedisSaysNothingAboutTheDatabases(t *testing.T) {
 		if status := loadStatus(t, r); !slices.Equal(status.LastBackup.Untested, want) || status.LastRestoreTest.Outcome != backup.OutcomeSucceeded {
 			t.Errorf("%s: status = %+v, %+v", reason, status.LastBackup, status.LastRestoreTest)
 		}
+		// The status goes on naming what did not restore, until another test has run.
+		var parts []string
+		if reason == backup.ReasonRestoreFailed {
+			parts = []string{backup.PartRedis}
+		}
+		r.testLater = true
+		mustRun(t, r)
+		if status := loadStatus(t, r); !slices.Equal(status.LastRestoreTest.Parts, parts) || status.LastBackup.Untested[0].Reason != backup.UntestedOnceADay {
+			t.Errorf("%s, one backup later: %+v, %+v", reason, status.LastBackup, status.LastRestoreTest)
+		}
+		r.testLater, redis.testErr = false, nil
+		mustRun(t, r)
+		if status := loadStatus(t, r); len(status.LastRestoreTest.Parts) != 0 {
+			t.Errorf("%s, and then it passed: %+v", reason, status.LastRestoreTest)
+		}
 	}
 }
 
@@ -472,6 +487,50 @@ func TestWhatGoesWhenThereIsNoRoom(t *testing.T) {
 			for _, id := range []string{night, hourly[0], hourly[1]} {
 				if !slices.Contains(left, id) {
 					t.Errorf("the last good one %s went", id)
+				}
+			}
+		})
+	}
+}
+
+// A backup that is being sent or downloaded frees nothing when it is deleted. The next one
+// has to go. One whose room only shows a moment later, as on XFS, is enough.
+func TestRoomThatDoesNotComeBackAtOnce(t *testing.T) {
+	const unit = spareBytes
+	for name, c := range map[string]struct {
+		held bool
+		gone int
+	}{
+		"the first one is being sent":       {held: true, gone: 2},
+		"its room shows some moments later": {gone: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := testRunner(t, &fakeSource{need: space{set: unit}})
+			for hour := 12; hour > 5; hour-- {
+				resizeSet(t, r, placeSetBy(t, r, backupwork.ByTimer, hoursAgo(hour), hour == 6, "app"), unit)
+			}
+			spare := spareOf(t, r)
+			before, looks := len(setNames(t, r)), 0
+			r.free = func(string) (int64, uint64, error) {
+				gone := 0
+				if entries, err := os.ReadDir(filepath.Join(r.catalogDir, setsName)); err == nil {
+					gone = max(0, before-len(entries))
+				}
+				if gone > 0 {
+					looks++
+				}
+				if c.held && gone > 0 || looks == 1 {
+					gone--
+				}
+				return int64(1+gone) * unit, 1, nil
+			}
+			if err := r.run(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			left := setNames(t, r)
+			for i, id := range spare {
+				if slices.Contains(left, id) != (i >= c.gone) {
+					t.Errorf("number %d of %d: there %v", i, len(spare), slices.Contains(left, id))
 				}
 			}
 		})
