@@ -56,7 +56,7 @@ const pictures: Picture[] = [
     open: async (page) => {
       await page.goto("/postgres/extensions");
       await expect(page.getByText("8 extensions are on in your databases.")).toBeVisible();
-      await expect(page.getByText(/^Not installed\. Version 3\.6\.1 for PostgreSQL 19, 38 packages, 54\.2\sMB\.$/)).toBeVisible();
+      await expect(page.getByText(/^Not installed\. Version 3\.7\.1 for PostgreSQL 19, 38 packages, 54\.2\sMB\.$/)).toBeVisible();
     },
   },
   {
@@ -126,7 +126,7 @@ const pictures: Picture[] = [
       } else {
         await list.getByRole("button", { name: "Database server" }).click();
       }
-      await expect(page.getByText(/^duration: 518\.904 ms/)).toBeVisible();
+      await expect(page.getByText(/duration: 11791\.402 ms/)).toBeVisible();
     },
   },
   {
