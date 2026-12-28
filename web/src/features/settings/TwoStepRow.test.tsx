@@ -7,6 +7,8 @@ import { useTwoStep } from "./useTwoStep";
 type Answer = [status: number, body?: unknown];
 type Sent = { path: string; body: unknown };
 
+/** The server did it, and the answer never came. */
+const lost = 0;
 const codes = Array.from({ length: 10 }, (_, index) => `aaaa-bbbb-cccc-${String(index).padStart(4, "2")}`);
 const refused = (code: string, message: string) => ({ error: { code, message } });
 
@@ -24,6 +26,9 @@ function open(state: TwoStep, ...answers: Answer[]) {
     expect(new Headers(init.headers).get("X-CSRF-Token")).toBe("token");
     server.sent.push({ path: url.replace("/api/v1/auth/two-step/", ""), body: JSON.parse(String(init.body)) });
     const [status, body] = answers.shift()!;
+    if (status === lost) {
+      throw new TypeError("Failed to fetch");
+    }
     return new Response(body === undefined ? null : JSON.stringify(body), { status });
   }));
   render(<Row />);
@@ -126,6 +131,25 @@ it("turns it off with the password and a code, and clears both after a refusal",
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(await screen.findByRole("button", { name: "Turn on" })).toBeVisible();
   expect(server.sent[1]).toEqual({ path: "off", body: { owner_password: "secret", code: codes[0] } });
+});
+
+it("finds out that the second step is on when the answer to it was lost", async () => {
+  const server = open(off, [200, start], [lost], [409, refused("conflict", "The second step is on already. If you got no recovery codes, make new ones.")]);
+  fireEvent.click(await screen.findByRole("button", { name: "Turn on" }));
+  type("Your Redgres password", "secret");
+  press("Continue");
+  await screen.findByRole("img", { name: "QR code with the key for your app" });
+  server.state = { ...on, recovery_codes_left: 10 };
+  type("Code from your app", "123456");
+  press("Turn on");
+  expect(await screen.findByRole("alert")).toHaveTextContent("the second step may be on already. Close this and look.");
+  type("Code from your app", "654321");
+  press("Turn on");
+  await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("The second step is on already."));
+  press("Cancel");
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(await screen.findByRole("button", { name: "New recovery codes" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Turn on" })).not.toBeInTheDocument();
 });
 
 it("puts new recovery codes first when few are left", async () => {

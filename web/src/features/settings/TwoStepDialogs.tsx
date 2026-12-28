@@ -14,11 +14,12 @@ import QrPicture from "./QrPicture";
 type TwoStepDialogProps = {
   csrf: string;
   returnFocusRef: RefObject<HTMLElement | null>;
-  /** With true when something is different on the server now. */
-  onClose: (changed: boolean) => void;
+  onClose: () => void;
 };
 
 const noAnswer = "Redgres did not answer. Look at the page again before you try once more.";
+const maybeOn = "Redgres did not answer, so the second step may be on already. Close this and look. If it is on, make new recovery codes.";
+const maybeNew = "Redgres did not answer, so the codes that you have may not work any more. Try once more with the next code of your app.";
 
 /** One request of a dialog at a time: what it says when it is refused, and how long to wait. */
 function useRequest() {
@@ -26,8 +27,8 @@ function useRequest() {
   const [error, setError] = useState("");
   const lockout = useLockout(() => setError(""));
 
-  /** Returns the answer when the server did it. */
-  async function send<T>(request: () => Promise<ApiResult<T & ApiErrorBody>>): Promise<T | null> {
+  /** Returns the answer when the server did it. Without any answer it says `lost`. */
+  async function send<T>(request: () => Promise<ApiResult<T & ApiErrorBody>>, lost = noAnswer): Promise<T | null> {
     setError("");
     lockout.clear();
     setSubmitting(true);
@@ -39,9 +40,9 @@ function useRequest() {
       if (status === 429) {
         lockout.start(retryAfter);
       }
-      setError(body.error?.code === "code_wrong" ? codeWrong(body) : errorMessage(body, noAnswer));
+      setError(body.error?.code === "code_wrong" ? codeWrong(body) : errorMessage(body, lost));
     } catch {
-      setError(noAnswer);
+      setError(lost);
     } finally {
       setSubmitting(false);
     }
@@ -79,7 +80,7 @@ export function TurnOnDialog({ csrf, returnFocusRef, onClose }: TwoStepDialogPro
   const request = useRequest();
 
   if (codes) {
-    return <CodesDialog title="The second step is on" codes={codes} returnFocusRef={returnFocusRef} onClose={() => onClose(true)} />;
+    return <CodesDialog title="The second step is on" codes={codes} returnFocusRef={returnFocusRef} onClose={onClose} />;
   }
   if (!start) {
     return (
@@ -91,7 +92,7 @@ export function TurnOnDialog({ csrf, returnFocusRef, onClose }: TwoStepDialogPro
         incomplete={password === "" || request.locked}
         {...request.dialog}
         returnFocusRef={returnFocusRef}
-        onCancel={() => onClose(false)}
+        onCancel={onClose}
         onConfirm={async () => {
           const answer = await request.send(() => startTwoStep(csrf, password));
           setPassword("");
@@ -111,9 +112,9 @@ export function TurnOnDialog({ csrf, returnFocusRef, onClose }: TwoStepDialogPro
       incomplete={!isWholeCode(code) || request.locked}
       {...request.dialog}
       returnFocusRef={returnFocusRef}
-      onCancel={() => onClose(false)}
+      onCancel={onClose}
       onConfirm={async () => {
-        const answer = await request.send(() => turnTwoStepOn(csrf, code));
+        const answer = await request.send(() => turnTwoStepOn(csrf, code), maybeOn);
         setCode("");
         setCodes(answer?.recovery_codes ?? null);
       }}
@@ -272,11 +273,11 @@ export function TurnOffDialog({ csrf, returnFocusRef, onClose }: TwoStepDialogPr
       onSend={async (request, password, code) => {
         const done = (await request.send(() => turnTwoStepOff(csrf, password, code))) !== null;
         if (done) {
-          onClose(true);
+          onClose();
         }
         return done;
       }}
-      onClose={() => onClose(false)}
+      onClose={onClose}
     />
   );
 }
@@ -284,7 +285,7 @@ export function TurnOffDialog({ csrf, returnFocusRef, onClose }: TwoStepDialogPr
 export function NewCodesDialog({ csrf, returnFocusRef, onClose }: TwoStepDialogProps) {
   const [codes, setCodes] = useState<string[] | null>(null);
   if (codes) {
-    return <CodesDialog title="Your new recovery codes" codes={codes} returnFocusRef={returnFocusRef} onClose={() => onClose(true)} />;
+    return <CodesDialog title="Your new recovery codes" codes={codes} returnFocusRef={returnFocusRef} onClose={onClose} />;
   }
   return (
     <ChangeDialog
@@ -293,11 +294,11 @@ export function NewCodesDialog({ csrf, returnFocusRef, onClose }: TwoStepDialogP
       confirmLabel="Make new codes"
       returnFocusRef={returnFocusRef}
       onSend={async (request, password, code) => {
-        const answer = await request.send(() => newRecoveryCodes(csrf, password, code));
+        const answer = await request.send(() => newRecoveryCodes(csrf, password, code), maybeNew);
         setCodes(answer?.recovery_codes ?? null);
         return answer !== null;
       }}
-      onClose={() => onClose(false)}
+      onClose={onClose}
     />
   );
 }

@@ -91,6 +91,14 @@ it("begins with the password again when the server forgot the first step", async
   expect(field).toHaveFocus();
 });
 
+it("says after the fifth wrong code what happened, with the clocks when they differ", async () => {
+  open([401, refused("sign_in_expired", "This was the fifth wrong code. Enter your user name and password again.", { server_time: "2020-01-01T10:00:00Z" })]);
+  await password();
+  code("111111");
+  expect(await screen.findByRole("alert")).toHaveTextContent(/^This was the fifth wrong code\. Enter your user name and password again\. The clock of the server says 1 Jan 2020, 10:00:00/);
+  expect(screen.getByLabelText("Password")).toHaveFocus();
+});
+
 it("goes back to the password without a message when the owner wants that", async () => {
   open();
   await password();
@@ -114,6 +122,9 @@ it("names both clocks when they differ, and only then", () => {
   expect(codeWrong(body("2026-12-28T10:00:30Z"), now)).toBe("This code does not fit.");
   expect(codeWrong(body("nonsense"), now)).toBe("This code does not fit.");
   expect(codeWrong(body("2026-12-28T10:07:00Z"), now)).toBe(
-    "This code does not fit. The clock of the server says 10:07\u00a0UTC, and the one of this computer 10:00\u00a0UTC. A code fits only when the server and your phone have the same time.",
+    "This code does not fit. The clock of the server says 10:07:00\u00a0UTC, and the one of this computer 10:00:00\u00a0UTC. A code fits only when the server and your phone have the same time.",
   );
+  // Seconds apart are enough, and a day apart must not look like the same time.
+  expect(codeWrong(body("2026-12-28T10:00:50Z"), now)).toContain("says 10:00:50\u00a0UTC, and the one of this computer 10:00:00\u00a0UTC.");
+  expect(codeWrong(body("2026-12-27T10:00:01Z"), now)).toMatch(/says 27 Dec.*, 10:00:01\u00a0UTC, and the one of this computer 28 Dec.*, 10:00:00\u00a0UTC\./);
 });

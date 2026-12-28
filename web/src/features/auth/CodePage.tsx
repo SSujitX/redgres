@@ -39,7 +39,7 @@ export default function CodePage({ onSuccess, onStartAgain }: CodePageProps) {
       }
       const why = result.body.error?.code;
       if (why === "sign_in_expired") {
-        onStartAgain(errorMessage(result.body, "Enter your user name and password again."));
+        onStartAgain(codeWrong(result.body));
         return;
       }
       if (result.status === 429) {

@@ -82,7 +82,7 @@ function Question({ csrf, onAnswer }: { csrf: string; onAnswer: (typed: boolean)
     <Dialog
       question
       title="Type your password again"
-      intro="You typed it last more than 30 minutes ago. Redgres asks before it shows a saved password, in case somebody else sits at your computer."
+      intro="After 30 minutes Redgres asks again before it shows a saved password, in case somebody else sits at your computer."
       confirmLabel="Continue"
       incomplete={password === "" || lockout.locked}
       submitting={submitting}
