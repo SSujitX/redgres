@@ -139,8 +139,8 @@ describe.each(systems)("the commands on %s", (system) => {
     // A view in the place of a table would run its functions while the administrator counts.
     expect(examples).toMatch(/<<'SQL'\nSELECT set_config\(name, 'view', false\) FROM pg_settings WHERE name = 'restrict_nonsystem_relation_kind' \\g \/dev\/null\nSELECT format\(/);
     // Every command of a restore by hand asks in the database postgres. Only to look, the owner needs the names as they are.
-    expect(lookupCommand("restore-choose", system)?.text).toMatch(/\nexport PGOPTIONS='[^']* -c search_path=pg_catalog'\n/);
-    expect(lookupCommand("restore-look", system)?.text).toContain('PGOPTIONS="${PGOPTIONS% -c search_path=*} -c default_transaction_read_only=on"');
+    expect(command("restore-name").text).toContain('\nsql() { PGOPTIONS="$PGOPTIONS -c search_path=pg_catalog" runuser -u postgres -- "$PG/psql" ');
+    expect(command("restore-look").text).toContain('PGOPTIONS="$PGOPTIONS -c default_transaction_read_only=on" runuser ');
   });
 
   // With \! psql starts a program, and it runs as root here.

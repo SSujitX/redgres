@@ -1240,7 +1240,7 @@ part | PGDATABASE="\${INTO:?}" sql --single-transaction`,
     id: "restore-choose",
     group: "by-hand",
     title: "Choose the newest backup",
-    text: "BACKUPS=/var/lib/redgres/backups\nID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[\"backup_set_id\"])' \"$BACKUPS/current.json\")\nSET=$BACKUPS/sets/$ID\nPG=/usr/lib/postgresql/$(pg_lsclusters --no-header | awk '$2 == \"main\" { print $1; exit }')/bin\nexport PGOPTIONS='-c role=none -c local_preload_libraries= -c quote_all_identifiers=off -c default_transaction_read_only=off -c statement_timeout=0 -c lock_timeout=0 -c transaction_timeout=0 -c idle_session_timeout=0 -c idle_in_transaction_session_timeout=0 -c array_nulls=on -c restrict_nonsystem_relation_kind= -c search_path=pg_catalog'\necho \"$SET\"",
+    text: "BACKUPS=/var/lib/redgres/backups\nID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[\"backup_set_id\"])' \"$BACKUPS/current.json\")\nSET=$BACKUPS/sets/$ID\nPG=/usr/lib/postgresql/$(pg_lsclusters --no-header | awk '$2 == \"main\" { print $1; exit }')/bin\nexport PGOPTIONS='-c role=none -c local_preload_libraries= -c quote_all_identifiers=off -c default_transaction_read_only=off -c statement_timeout=0 -c lock_timeout=0 -c transaction_timeout=0 -c idle_session_timeout=0 -c idle_in_transaction_session_timeout=0 -c array_nulls=on -c restrict_nonsystem_relation_kind='\necho \"$SET\"",
     note: "Only remembers where things are, for the commands that follow. SET is the folder of the backup. Run them all in the same shell. For an older backup, change SET.",
   },
   {
@@ -1264,7 +1264,7 @@ part | PGDATABASE="\${INTO:?}" sql --single-transaction`,
     text: `DUMP=$SET/FILE
 DB=$("$PG/pg_restore" --list "$DUMP" | sed -n 's/^; *dbname: //p')
 export PG
-sql() { runuser -u postgres -- "$PG/psql" -X -v ON_ERROR_STOP=1 "$@"; }
+sql() { PGOPTIONS="$PGOPTIONS -c search_path=pg_catalog" runuser -u postgres -- "$PG/psql" -X -v ON_ERROR_STOP=1 "$@"; }
 alone() {
   sql -qAt -v db="$DB" "$@" -c 'DO $do$ BEGIN
     PERFORM pg_terminate_backend(pid) FROM pg_locks
@@ -1420,7 +1420,7 @@ SQL`,
     title: "Look into a copy",
     text: `unset COPY
 COPY=NAME
-look() { PGDATABASE="$COPY" PGOPTIONS="\${PGOPTIONS% -c search_path=*} -c default_transaction_read_only=on" sql; }
+look() { PGDATABASE="$COPY" PGOPTIONS="$PGOPTIONS -c default_transaction_read_only=on" runuser -u postgres -- "$PG/psql" -X; }
 ASK="SELECT coalesce((SELECT datallowconn::text FROM pg_database WHERE datname = :'db'::name), 'none')"
 case "$(sql -At -v db="$COPY" <<<"$ASK")" in
 false)
