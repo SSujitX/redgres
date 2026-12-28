@@ -1195,11 +1195,15 @@ export function ExpertTools() {
         <Term name="“Open this tool from the Redgres console.”">
           The sign-in of the tool is over, or you used its address directly. Open it from its page in the console.
         </Term>
-        <Term name="An error page of Cloudflare">Look at the tunnel and at the container.</Term>
+        <Term name="An error page of Cloudflare">
+          Look at the tunnel and at the container. The log says why a tool stopped. The last two commands restart it.
+        </Term>
       </Terms>
       <Cmd id="services-containers" />
       <Cmd id="logs-pgadmin" />
       <Cmd id="logs-redisinsight" />
+      <Cmd id="pgadmin-restart" />
+      <Cmd id="redisinsight-restart" />
       <H2>Be careful</H2>
       <p>
         These tools do not know the safety nets of Redgres. There is no review, no typed name and no check for a backup.

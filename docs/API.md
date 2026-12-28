@@ -198,6 +198,8 @@ Independent checks, all at the same time, each with a limit of 2s:
 | `since` | When it began |
 | `params` | Only what the check has: `percent` (free on a disk, used of the rest), `bytes` (free), `holds` (what is on the disk; of a backup that is incomplete `redis` and `records`, which it lacks), `used` and `most` (connections), `count`, `security`, `reason` (of a backup `none`, `late`, `failed`, `incomplete`, `untested`; of a copy `failed`, `late`, `none`), `address` (of a sign-in), `at`, `ways` (the kinds of ways that messages do not arrive on) |
 
+`params.reason` of `postgres_down` and `pgbouncer_down` is that of the component, and is there only when the service runs and refuses: `too_many_connections`, `starting`, `auth_failed` or `permission_denied`. That of `certificate` is there when programs refuse the certificate now: `other` or `no_tls`. `used` and `most` count the connections that websites can have, without the reserved ones.
+
 This GET is not a mutation and does not write an audit event.
 
 **GET `/api/v1/operations/{id}` ([ADR-010](decisions/ADR-010-durable-operations.md)).** Session cookie and `platform.read`. No CSRF. There is no list of operations and no way to cancel one. `POST`, `PUT`, `PATCH`, and `DELETE` on this path are `405` `method_not_allowed`. `{id}` is 32 lowercase hex (same construction as `request_id`). Invalid id → `400` `validation_error`. Missing row → `404` `not_found`. SQLite down → `503` `dependency_unavailable`. Missing session → `401` `unauthorized`. Response is `Cache-Control: no-store`. This GET is not a mutation and does not write an audit event.
@@ -1042,7 +1044,7 @@ A part that does not apply is absent.
 | `certificate.not_after`, `renewed_until` | The end of the one that is shown, and of the newer one that is not |
 | `certificate.problem` | What the root job could not do last. `what` is `renewal`, `copy` (into one of the services) or `trial` (with a new token). `code` is one of the codes of `issue_tls` below, for `copy` it is `files`, `pgbouncer` or `postgres`. `retry_after` only with `rate_limited` |
 | `token.state` | `works`, `refused`, `wrong_zone` (it does not reach the domain), `lacks_right` with `right`, `none`, `unknown` (Cloudflare did not answer) |
-| `door.state` | Who answers a stranger at the address of the console: `closed`, Cloudflare Access asks who it is; `open`, Redgres itself; `no_answer`; `unknown`, something that is neither |
+| `door.state` | Who answers a stranger at the address of the console: `closed`, Cloudflare Access asks who it is; `open`, Redgres itself; `no_answer`, nobody, or only something on the way (5xx, 429, a check of Cloudflare against robots); `unknown`, something else, such as the sign-in of another provider |
 
 `open` is a statement about this moment, from this server. A rule of Access that lets in everybody **after** a sign-in at Cloudflare still answers `closed`.
 
