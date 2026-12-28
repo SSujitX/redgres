@@ -8,6 +8,7 @@ import (
 	"math"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -226,9 +227,55 @@ func rememberAddress(tx *sql.Tx, address string, now time.Time) error {
 	return err
 }
 
-// forgetFailures takes away every counted attempt, for root who sets a new password.
+// rememberOlderSignIns fills the known addresses from the audit log with the sign-ins that a
+// release without them saw. Without it the owner would come from a new place after an update.
+func rememberOlderSignIns(db *sql.DB, now time.Time) error {
+	rows, err := db.Query(`SELECT client_ip, MAX(created_at) FROM audit_events
+		WHERE created_at >= ? AND created_at > (SELECT COALESCE(MAX(last_at), '') FROM known_addresses)
+		AND action IN ('owner.login', 'owner.create') AND outcome = 'success' AND client_ip <> ''
+		GROUP BY client_ip ORDER BY 2 DESC LIMIT ?`, now.Add(-knownAddressLife).UTC().Format(time.RFC3339Nano), maxKnown)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	type signIn struct {
+		address string
+		at      time.Time
+	}
+	var seen []signIn
+	for rows.Next() {
+		var address, raw string
+		if err := rows.Scan(&address, &raw); err != nil {
+			return err
+		}
+		// This server itself is known by the account of the program, which the log does not have.
+		if at, err := time.Parse(time.RFC3339Nano, raw); err == nil && !IsLoopbackIP(address) {
+			seen = append(seen, signIn{address, at})
+		}
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil || len(seen) == 0 {
+		return err
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, one := range slices.Backward(seen) {
+		if err := rememberAddress(tx, one.address, one.at); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// forgetFailures takes away every counted attempt, the wrong codes too, for root who sets a
+// new password.
 func forgetFailures(tx *sql.Tx) error {
-	_, err := tx.Exec(`DELETE FROM login_attempts`)
+	if _, err := tx.Exec(`DELETE FROM login_attempts`); err != nil {
+		return err
+	}
+	_, err := tx.Exec(`UPDATE two_step SET wrong = 0, wrong_at = ''`)
 	return err
 }
 
