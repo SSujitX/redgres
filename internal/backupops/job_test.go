@@ -604,6 +604,28 @@ func TestOnlyOneBackupOfADayIsTested(t *testing.T) {
 	run(5, "one a day, started by root")
 }
 
+// The owner chose the time in the zone of the server, and the job writes its records in UTC.
+func TestTheTestRunsAtTheChosenTimeInEveryZone(t *testing.T) {
+	was := time.Local
+	defer func() { time.Local = was }()
+	for name, hours := range map[string]int{"east": 6, "here": 0, "west": -5} {
+		time.Local = time.FixedZone(name, hours*3600)
+		src := &fakeSource{}
+		j, _ := testJob(t, src)
+		tests := 0
+		src.onTest = func() { tests++ }
+		j.chooses(t, func(s *backupwork.Schedule) { s.Every = 1 }) // the chosen time was just now
+		run := j.last()
+		run.TestedAt = time.Now().UTC().Add(-time.Hour)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(j.runFile), 0o755), writeRecord(j.runFile, run)); err != nil {
+			t.Fatal(err)
+		}
+		if err := errors.Join(j.run(t.Context()), j.run(t.Context())); err != nil || tests != 1 {
+			t.Errorf("%s: %d tests, want the one of the chosen time; %v", name, tests, err)
+		}
+	}
+}
+
 func TestTheOwnerEndsARun(t *testing.T) {
 	src := &fakeSource{hang: true}
 	j, r := testJob(t, src)
