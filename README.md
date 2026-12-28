@@ -116,7 +116,7 @@ PostgreSQL answers on the server only. In Settings you open it to the addresses 
 
 Give each application its own user, which reaches the keys with its prefix and runs the commands you allow. **App with cache and jobs** fits most applications: BullMQ, Laravel with Horizon, Celery, Socket.IO and django-redis work with it, and the documentation says where each one sets its prefix. There are smaller choices for a cache, for reading and for a queue, or you pick the commands yourself. Sidekiq does not work, because it has no setting for a prefix.
 
-Containers on the same server reach Redis as `redgres-redis:6379`, once you add them to the Docker network `redgres`. The page of a user has the lines for your Compose file. It also shows which commands Redis refused to that user, and how many keys it has stored.
+Containers on the same server reach Redis as `redgres-redis:6379`. Give each website a Docker network that only its containers and Redis are on: the page of a user has the two commands and the lines for your Compose file. It also shows which commands Redis refused to that user, and how many keys it has stored.
 
 Browse the keys in groups and read values of every type. You can change a value or its expiry, and delete keys.
 
