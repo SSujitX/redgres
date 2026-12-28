@@ -705,12 +705,12 @@ function goToPermissionPresets() {
   );
 }
 
-/** The checked option of a named radio group. */
 /** Custom shows its commands in groups that are closed at first. */
 async function openCommands(dialog: HTMLElement) {
   fireEvent.click(await within(dialog).findByRole("button", { name: /^Keys: \d+ of \d+ commands$/ }));
 }
 
+/** The checked option of a named radio group. */
 function chosen(dialog: HTMLElement, group: string) {
   return within(within(dialog).getByRole("radiogroup", { name: group })).getByRole("radio", { checked: true });
 }

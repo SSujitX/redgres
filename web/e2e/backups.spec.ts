@@ -476,7 +476,10 @@ test("the days of the backups are chosen with the keyboard alone, and the page s
 
 test("several backups a day are chosen with their times in sight", async ({ shellPage: page }) => {
   const server = await mockBackups(page);
-  server.answer = () => ({ json: { schedule: everySixHours, keep_days: 7 } });
+  server.answer = () => {
+    Object.assign(server.body, { schedule: everySixHours, keep_days: 7 });
+    return { json: { schedule: everySixHours, keep_days: 7 } };
+  };
   for (const size of sizes) {
     await page.setViewportSize(size);
     await page.goto("/backups");
