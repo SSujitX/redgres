@@ -340,8 +340,8 @@ func judgeBackup(b BackupState, _ time.Time) []answer {
 func judgeCopy(c CopyState, _ time.Time) []answer {
 	a := answer{id: Copy, is: good}
 	switch {
-	case c.Failed != "" && c.Running && !c.Late:
-		return nil // the one on its way says more when it has ended
+	case c.Running && (c.GoodAt == nil || c.Failed != "" && !c.Late):
+		return nil // the first one, or the next after a failure: it says more when it has ended
 	case c.Failed != "":
 		a.is, a.level, a.params = bad, Look, Params{Reason: CopyFailed, At: c.GoodAt}
 	case c.Late && c.Place:
@@ -425,7 +425,9 @@ func (s *signIns) take(list []SignIn, newest int64, now time.Time) []answer {
 	s.New = slices.DeleteFunc(s.New, func(n newSignIn) bool { return now.Sub(n.At) > newAddressLife })
 	s.New = s.New[max(0, len(s.New)-maxNewAddresses):]
 	s.Known = slices.DeleteFunc(s.Known, func(n newSignIn) bool { return now.Sub(n.At) > refusedWithin })
-	s.Known = s.Known[max(0, len(s.Known)-maxNewAddresses):]
+	// So many do not come within codeTime. With fewer places, somebody who goes on and on
+	// would push out each one before it is old enough to count.
+	s.Known = s.Known[max(0, len(s.Known)-maxRefused):]
 
 	known, refused, address := answer{id: PasswordKnown, is: good}, answer{id: SignInsRefused, is: good}, answer{id: NewAddress, is: good}
 	for _, one := range s.Known {

@@ -425,8 +425,9 @@ func TestLimits(t *testing.T) {
 		{"no copy", judgeCopy(CopyState{Place: true, Late: true, GoodAt: at(-49 * time.Hour)}, begin), "copy=look late"},
 		{"failed copy", judgeCopy(CopyState{Place: true, Late: true, Failed: "sign_in"}, begin), "copy=look failed"},
 		{"the next copy after a failed one", judgeCopy(CopyState{Place: true, Running: true, Failed: "no_connection"}, begin), ""},
-		{"the next copy, and none for long", judgeCopy(CopyState{Place: true, Running: true, Late: true, Failed: "no_connection"}, begin), "copy=look failed"},
-		{"the first copy", judgeCopy(CopyState{Place: true, Running: true}, begin), "copy=good"},
+		{"the next copy, and none for long", judgeCopy(CopyState{Place: true, Running: true, Late: true, Failed: "no_connection", GoodAt: at(-200 * time.Hour)}, begin), "copy=look failed"},
+		{"the next copy after a good one", judgeCopy(CopyState{Place: true, Running: true, GoodAt: at(-24 * time.Hour)}, begin), "copy=good"},
+		{"the first copy", judgeCopy(CopyState{Place: true, Running: true, Late: true}, begin), ""},
 		{"no place for copies", judgeCopy(CopyState{Late: true}, begin), "copy=note none"},
 
 		{"domain", judgeDomain(DomainState{CertificateUntil: begin.Add(22 * day)}, begin), "console_open=good certificate=good domain_token=good"},
@@ -584,6 +585,43 @@ func TestSomebodyHasThePassword(t *testing.T) {
 	s.open(PasswordKnown)
 	s.minutes(3 * 60)
 	s.told("a: web-1: Nobody was stopped at the code for a day")
+	s.open()
+}
+
+// Somebody who goes on and on does not hide behind the newest tries.
+func TestSomebodyWithThePasswordGoesOnAndOn(t *testing.T) {
+	s := newServer(t)
+	id := int64(1)
+	s.w.Facts.SignIns = func(context.Context, int64) (list []SignIn, newest int64, err error) {
+		for range 12 { // more than 64 in five minutes are not remembered by the sign-in
+			id++
+			list = append(list, SignIn{ID: id, At: s.now, Address: "203.0.113.9", Code: true})
+		}
+		return list, id, nil
+	}
+	s.minutes(6)
+	s.told("a: web-1: many refused sign-ins")
+	s.minutes(1)
+	s.told("a: web-1: somebody has your password")
+	s.minutes(3 * 60)
+	s.told()
+	s.open(PasswordKnown, SignInsRefused)
+}
+
+// The owner heard that there is no copy, and sets up a place. While the first one is on its
+// way nobody needs to hear the same again.
+func TestTheFirstCopyIsOnItsWay(t *testing.T) {
+	s := newServer(t)
+	copied := CopyState{Late: true}
+	s.w.Facts.Copy = func(context.Context) (CopyState, error) { return copied, nil }
+	s.minutes(60)
+	s.told("a: web-1: the backups have no copy outside of this server")
+	copied = CopyState{Place: true, Late: true, Running: true}
+	s.minutes(60)
+	s.told()
+	copied = CopyState{Place: true, GoodAt: &s.now}
+	s.minutes(1)
+	s.told()
 	s.open()
 }
 
