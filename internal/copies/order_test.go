@@ -37,9 +37,10 @@ func (f *fixture) backup(n byte, at time.Time, by backupwork.By) {
 	backupfiletest.MakeSet(f.T, f.catalog, setID(n), at, by, true)
 }
 
+// send asks for one. ErrRunning says that the first look after Save found it already.
 func (f *fixture) send(client Client, n byte) {
 	f.Helper()
-	if err := client.Send(ctx, Caller{}, setID(n)); err != nil {
+	if err := client.Send(ctx, Caller{}, setID(n)); err != nil && !errors.Is(err, ErrRunning) {
 		f.Fatal(err)
 	}
 }
