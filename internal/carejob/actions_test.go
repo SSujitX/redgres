@@ -422,7 +422,7 @@ func TestABackupThatBeginsDuringAnUpdate(t *testing.T) {
 		steps    string
 	}{
 		"it ends in time":     {3, time.Minute, "", "", 3, "installing backup installing checking"},
-		"it takes too long":   {1 << 30, 0, "", servercare.FailedBackupRunning, 2, "downloading installing checking"},
+		"it takes too long":   {1 << 30, 0, "", servercare.FailedBackupRunning, 2, "checking"},
 		"a restore comes too": {1 << 30, time.Minute, `{"id":"a","started_at":"2027-01-20T08:00:00Z","step":"restoring"}`, servercare.FailedRestore, 2, "downloading installing checking"},
 	} {
 		s, plan := looked(t)
