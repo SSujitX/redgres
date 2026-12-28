@@ -175,7 +175,7 @@ export function testOfRedis(backup: Backup): Backup["test"] {
   if (backup.test === "running") {
     return "running";
   }
-  return isRedisBad(backup) ? "failed" : backup.untested.some(({ part }) => part === "redis") ? "not_tested" : "passed";
+  return isRedisBad(backup) ? "failed" : backup.redis === null || backup.untested.some(({ part }) => part === "redis") ? "not_tested" : "passed";
 }
 
 /** Whether it is known what is in it. The one that is being tested still belongs to root. */
