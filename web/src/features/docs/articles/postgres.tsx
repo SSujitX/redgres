@@ -789,7 +789,8 @@ export function Credentials() {
       <H2>Do not lose the vault key</H2>
       <p>
         The key that opens the vault is a file on this server. Without it the databases and Redis still work, but no saved
-        password can be shown again. A backup that you download has it as well. If you keep none, keep a copy of the key:{" "}
+        password can be shown again. A backup that you download has it as well, and so has a copy that Redgres sends away.
+        If you have neither, keep a copy of the key:{" "}
         <DocLink to="files-settings" at="Keep the keys somewhere safe">
           Keep the keys somewhere safe
         </DocLink>

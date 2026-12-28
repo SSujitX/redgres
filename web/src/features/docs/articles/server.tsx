@@ -750,10 +750,10 @@ export function FilesSettings() {
       <Cmd id="postgres-reload" />
       <H2>Keep the keys somewhere safe</H2>
       <p>
-        A backup that you download has the vault key in it. The backups on this server do not, and neither do copies that
-        a command of yours sends away. Without the key nobody can read the saved passwords of the databases and Redis
-        users. So if you do not keep a downloaded backup elsewhere, pack this directory, fetch it, and delete the file
-        here.
+        A backup that you download has the vault key in it, and so has every copy that Redgres sends away. The backups on
+        this server do not, and neither do copies that a command of yours sends away. Without the key nobody can read the
+        saved passwords of the databases and Redis users. So if you keep neither a downloaded backup nor a copy from
+        Redgres elsewhere, pack this directory, fetch it, and delete the file here.
       </p>
       <Cmd id="files-secrets-copy" />
       <Example title="On your own computer">scp root@SERVER:/root/redgres-settings.tar.gz .</Example>
@@ -1076,7 +1076,8 @@ export function DiskSpace() {
           <code>/var/lib/redgres/redgres.db</code>.
         </Term>
         <Term name="Backups">
-          Usually one for each of the last 7 days that have one, in <code>/var/lib/redgres/backups</code>.
+          All of the last two days, and of the days before one for each of the last 7 that have one, unless you choose
+          otherwise. They lie in <code>/var/lib/redgres/backups</code>.
         </Term>
         <Term name="Logs of the containers">
           At most 30 MB each for Redis, pgAdmin and Redis Insight. Docker keeps them in{" "}

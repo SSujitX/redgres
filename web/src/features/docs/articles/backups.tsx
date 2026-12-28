@@ -965,8 +965,8 @@ export function RestoreByHand() {
       </p>
       <H2>On a new server, from your own copy</H2>
       <p>
-        With a downloaded file this is easy: <DocLink to="move-server" />. If you have only a copy that your own command
-        sent away, you also need the vault key and the guide{" "}
+        With a downloaded file, or a copy that Redgres sent away, this is easy: <DocLink to="move-server" />. If you have
+        only a copy that your own command sent away, you also need the vault key and the guide{" "}
         <a href={recoveryGuide} target="_blank" rel="noreferrer">
           Backup and recovery on GitHub
         </a>

@@ -30,10 +30,13 @@ export function ApiKeys() {
       </p>
       <H2>What the rights mean</H2>
       <Terms>
-        <Term name="Read">See databases, tables, rows, Redis users, keys and values.</Term>
+        <Term name="Read">
+          See databases, tables, rows, Redis users, keys and values. For PostgreSQL also the page <Ui>Activity</Ui>, with the
+          queries that run now.
+        </Term>
         <Term name="Create and set up">
-          Make databases and Redis users. For Redis it also covers changing what a user may do, and turning users on and
-          off.
+          Make databases and Redis users, and set how many connections the user of a database may hold. For Redis it also
+          covers changing what a user may do, and turning users on and off.
         </Term>
         <Term name="Show and renew passwords">
           Show the saved password of a database or of a Redis user, or replace it.
@@ -66,13 +69,18 @@ export function ApiKeys() {
         <li>Open the terminal, because that is a shell with all rights.</li>
         <li>Make or delete keys, because a key could then give itself more rights.</li>
         <li>Turn a switch in Settings on or off, because the switches are there to stop it.</li>
-        <li>Change your password, or connect and disconnect the domain, because that could lock you out.</li>
+        <li>
+          Change your password or the second step at sign-in, or connect and disconnect the domain, because that could lock
+          you out.
+        </li>
         <li>Make, download, restore or delete a backup, because it holds every password of this server.</li>
         <li>Choose when backups are made, because they are your way back.</li>
         <li>
           Install an extension, turn one on or off, or restart PostgreSQL, because that is done with full rights on this
           server. A key with <Ui>Read</Ui> for PostgreSQL can see the list.
         </li>
+        <li>Cancel a query or end a connection, because that stops the work of a website in the middle.</li>
+        <li>Choose who is told when something is wrong, because it could then make sure that nobody is.</li>
         <li>Open pgAdmin or Redis Insight, because they know no limits of their own.</li>
       </ul>
       <H2>When a key ends</H2>
