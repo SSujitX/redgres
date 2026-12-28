@@ -130,6 +130,7 @@ func TestCopiesToARealStorage(t *testing.T) {
 	storage := copystoretest.RealS3(t)
 	f, line := newFixture(t), copystoretest.NewLine(t, storage.Address)
 	f.open = OpenPlace
+	f.pauses = []time.Duration{100 * time.Millisecond}
 	client, end := f.serve()
 	want := Choice{FilePassword: filePassword, KeepDays: 1, Place: copystore.Place{Kind: copystore.KindS3, Address: line.Address, Bucket: "helper-check",
 		Folder: "db1", Region: storage.Region, KeyID: storage.KeyID, Secret: storage.Secret}}
