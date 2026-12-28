@@ -513,6 +513,10 @@ export function Updates() {
         minute or two. The page waits and shows the result. It refuses a second restart within ten minutes, so that you
         can always get in.
       </p>
+      <p>
+        If a backup is running, PostgreSQL, Redis and the server restart when it is done. After 30 minutes the page gives up
+        and says so. Then try again later, or stop the backup on <Ui>Backup and restore</Ui>.
+      </p>
       <H2>If something does not work</H2>
       <Terms>
         <Term name="Something had changed">Look at the new list and start again. Nothing was installed.</Term>

@@ -296,7 +296,8 @@ type BackupRun struct {
 	PauseUntil *time.Time `json:"pause_until,omitempty"`
 	// DailyAt is until when the job knows what became of the automatic backups: when the
 	// last one began, or when one by hand was good that took the place of one. One that
-	// only waited for a restore did not begin, unless the owner ended it.
+	// only waited for a restore did not begin, unless the owner ended it. One that a restart
+	// of the server cut off does not count.
 	DailyAt time.Time `json:"daily_at,omitzero"`
 	// TestedAt is when the last run began whose restore test came to a result. With several
 	// backups a day only one of them is tested.

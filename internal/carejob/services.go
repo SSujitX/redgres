@@ -222,6 +222,12 @@ func (j *Job) restoring(ctx context.Context) bool {
 	return state != "inactive" && state != "failed"
 }
 
+// inBackup says that a backup reads from this service: one that restarts under it costs all
+// databases that are not saved yet.
+func inBackup(service servercare.Service) bool {
+	return service == servercare.ServicePostgreSQL || service == servercare.ServiceRedis
+}
+
 func (j *Job) restart(ctx context.Context) error {
 	service := j.run.Service
 	if !j.systemd() {
@@ -229,6 +235,11 @@ func (j *Job) restart(ctx context.Context) error {
 	}
 	if !slices.Contains(j.services(ctx), service) {
 		return fail(servercare.FailedUnsupported, fmt.Errorf("there is no %s here", service))
+	}
+	if inBackup(service) {
+		if err := j.backupOver(ctx); err != nil {
+			return err
+		}
 	}
 	j.step(servercare.StepRestarting)
 	program, args := systemctl, []string{"restart", j.unit(service)}
@@ -271,6 +282,9 @@ func (j *Job) reboot(ctx context.Context, boot Boot) error {
 	}
 	if up := time.Since(boot.Since); up < quietAfterStart {
 		return fail(servercare.FailedTooSoon, fmt.Errorf("the server started %s ago", up.Round(time.Second)))
+	}
+	if err := j.backupOver(ctx); err != nil {
+		return err
 	}
 	if j.packages != nil {
 		if err := j.packages.Idle(ctx); err != nil {

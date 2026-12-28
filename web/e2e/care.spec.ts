@@ -545,7 +545,7 @@ test.describe("updates and clean-up", () => {
     await expect(dialog).toHaveCount(0);
     expect(mock.sent.at(-1)?.body).toMatchObject({ plan: redisState.plan, databases: true });
     mock.care.run = running({ databases: true, step: "backup" });
-    await expect(page.getByRole("region", { name: "What the server does now" })).toContainText("A backup is running. Redis is updated when it is done.");
+    await expect(page.getByRole("region", { name: "What the server does now" })).toContainText("A backup is running. The update goes on when it is done.");
     mock.care = {
       available: true,
       state: redisState,

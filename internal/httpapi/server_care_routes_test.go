@@ -837,6 +837,9 @@ func TestServerCareNow(t *testing.T) {
 			}
 			if tc.run != nil {
 				f.say(f.srv.care.run, tc.run)
+				if err := os.Chtimes(f.srv.care.run, tc.run.StartedAt, tc.run.StartedAt); err != nil {
+					t.Fatal(err)
+				}
 			}
 			say := func(run *careRun) string {
 				switch {
@@ -860,6 +863,34 @@ func TestServerCareNow(t *testing.T) {
 				t.Fatalf("%q, %q, want %q, %q", say(gotAsk), say(gotShown), tc.wantAsk, tc.wantShown)
 			}
 		})
+	}
+}
+
+// Before the server goes down, the job waits for a backup, for half an hour at most.
+func TestARestartOfTheServerWaitsForABackup(t *testing.T) {
+	f := newCareFixture(t)
+	now := time.Now()
+	f.srv.care.boot = func() (string, time.Time) { return thisBoot, now.Add(-24 * time.Hour) }
+	for name, c := range map[string]struct {
+		step    string
+		word    time.Duration // since the last word of the job
+		jobRuns bool
+		failed  string
+	}{
+		"it waits":                  {servercare.StepBackup, 20 * time.Minute, true, ""},
+		"it was killed meanwhile":   {servercare.StepBackup, 20 * time.Minute, false, servercare.FailedInterrupted},
+		"the server goes down then": {servercare.StepRestarting, time.Minute, false, ""},
+		"and hangs":                 {servercare.StepRestarting, 6 * time.Minute, true, servercare.FailedInterrupted},
+	} {
+		began, word := now.Add(-25*time.Minute), now.Add(-c.word)
+		f.say(f.srv.care.run, servercare.Run{Request: servercare.Request{ID: "asked", Action: servercare.Reboot, At: began}, BootID: thisBoot, StartedAt: began, Step: c.step})
+		if err := os.Chtimes(f.srv.care.run, word, word); err != nil {
+			t.Fatal(err)
+		}
+		f.srv.care.job = func() (bool, bool) { return c.jobRuns, true }
+		if _, run := f.srv.careNow(nil, now); run.Failed != c.failed || run.Running != (c.failed == "") {
+			t.Errorf("%s: %+v", name, run)
+		}
 	}
 }
 

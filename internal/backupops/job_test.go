@@ -32,7 +32,7 @@ func testJob(t *testing.T, src *fakeSource) (*backupJob, *runner) {
 		requestFile: filepath.Join(consoles, "backup.request"), stopFile: filepath.Join(consoles, "backup.stop"),
 		runFile: filepath.Join(state, "backup.json"), privateDir: filepath.Join(state, "private"),
 		dailyWait: 5 * time.Second, ownerWait: time.Second, stuckWait: time.Millisecond,
-		logf: t.Logf,
+		logf: t.Logf, goesDown: func() bool { return false },
 	}
 	j.schedule = schedule{file: filepath.Join(consoles, "backup-schedule.json"), timer: filepath.Join(consoles, "redgres-backup.timer"),
 		stamp: filepath.Join(j.privateDir, "daily"), logf: t.Logf}
@@ -363,16 +363,49 @@ func TestADailyBackupThatTheEndOfTheServerPreventsIsInTheStatus(t *testing.T) {
 	}
 	ctx, shutdown := context.WithCancel(t.Context())
 	src.onCapture = shutdown
+	j.goesDown = func() bool { return true }
 	j.isDue(t)
 	j.ask(t, time.Now())
 	if err := j.run(ctx); !errors.Is(err, context.Canceled) {
 		t.Fatalf("run: %v", err)
 	}
-	if last := loadStatus(t, r).LastRun; last.Outcome != backup.OutcomeFailed || *last.FailureCode != backup.FailureCancelled {
+	if last := loadStatus(t, r).LastRun; last.Outcome != backup.OutcomeFailed || *last.FailureCode != backup.FailureInterrupted {
 		t.Errorf("status = %+v", last)
 	}
 	if names := setNames(t, r); len(names) != 1 {
 		t.Errorf("sets = %v", names)
+	}
+}
+
+// systemd ends the job in both cases. After a restart of the server nobody would know that a
+// backup is missing, so it is told and made up for. Whoever stops the job wants neither.
+func TestABackupThatARestartOfTheServerCutOffIsMadeUpFor(t *testing.T) {
+	for _, during := range []string{"capture", "restore test"} {
+		for name, c := range map[string]struct {
+			goesDown bool
+			code     string
+		}{
+			"the server goes down": {true, backup.FailureInterrupted},
+			"systemctl stop":       {false, backup.FailureCancelled},
+		} {
+			ctx, stop := context.WithCancel(t.Context())
+			src := &fakeSource{onCapture: stop}
+			if during == "restore test" {
+				src = &fakeSource{onTest: stop}
+			}
+			j, r := testJob(t, src)
+			j.goesDown = func() bool { return c.goesDown }
+			j.isDue(t)
+			if err := j.run(ctx); !errors.Is(err, context.Canceled) {
+				t.Fatalf("%s, %s: %v", during, name, err)
+			}
+			if last := loadStatus(t, r).LastRun; last.FailureCode == nil || *last.FailureCode != c.code || last.FinishedAt == nil {
+				t.Errorf("%s, %s: status = %+v", during, name, last)
+			}
+			if run := j.last(); run.Failed != c.code || j.schedule.due(time.Now(), run.DailyAt) != c.goesDown {
+				t.Errorf("%s, %s: run = %+v, due again: %v", during, name, run, !c.goesDown)
+			}
+		}
 	}
 }
 

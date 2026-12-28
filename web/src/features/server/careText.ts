@@ -221,7 +221,7 @@ const steps: Record<string, string> = {
   looking: "Looking at what there is now.",
   downloading: "Loading the updates.",
   installing: "The updates are being set up. Leave the server on.",
-  backup: "A backup is running. Redis is updated when it is done.",
+  backup: "A backup is running. The update goes on when it is done.",
   removing: "What nothing needs is being removed.",
   restarting: "Restarting what has to start again.",
   checking: "Checking that everything answers again.",
@@ -260,6 +260,9 @@ const extensionSteps: Record<ExtensionAction, Record<string, string>> = {
 export function runStep(run: CareRun): string {
   if (run.waiting) {
     return "The server begins within some seconds.";
+  }
+  if (run.step === "backup" && (run.action === "restart" || run.action === "reboot")) {
+    return `A backup is running. ${run.action === "reboot" ? "The server" : serviceName(run.service ?? "")} restarts when it is done.`;
   }
   const own = isExtensionAction(run.action) ? extensionSteps[run.action][run.step] : undefined;
   return own ?? steps[run.step] ?? "The server is at work.";
@@ -637,7 +640,7 @@ export function runFailure(run: CareRun, place: RunPlace = "updates"): { text: P
       };
     case "backup_running":
       return {
-        text: "A backup was running and needs PostgreSQL as it is, so PostgreSQL was not restarted and nothing was changed. Try again when the backup is done. Backup and restore shows how far it is.",
+        text: `A backup was running the whole time, so nothing was ${what}. Try again when it is done. Backup and restore shows how far it is.`,
         next: null,
       };
     default:

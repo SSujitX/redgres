@@ -141,6 +141,7 @@ type runner struct {
 	tested      bool    // the restore test came to a result
 	unready     []error // of each source, what prepare said
 	progress    *progress
+	cutOff      func() bool // the run ended because the server goes down; nil for never
 	out         io.Writer
 }
 
@@ -171,12 +172,12 @@ func (r *runner) run(ctx context.Context) error {
 	}
 	good, err := r.produce(ctx, catalog, &status)
 	if byHand && !good {
-		return withCode(err)
+		return r.withCode(err)
 	}
-	if endRun(status.LastRun, err); byHand && err != nil {
+	if r.endRun(status.LastRun, err); byHand && err != nil {
 		status.LastRun = before
 	}
-	err = withCode(err)
+	err = r.withCode(err)
 	if saveErr := catalog.saveStatus(status); saveErr != nil {
 		err = errors.Join(err, fmt.Errorf("write backup status: %w", saveErr))
 	}
@@ -191,25 +192,35 @@ func (r *runner) lastStatus(now time.Time) backup.Status {
 	return status
 }
 
-func endRun(run *backup.RunStatus, err error) {
+// code is what the console reads about a failure. A run that the server cut off is not one
+// that somebody stopped.
+func (r *runner) code(err error) string {
+	code := failureCode(err)
+	if code == backup.FailureCancelled && r.cutOff != nil && r.cutOff() {
+		return backup.FailureInterrupted
+	}
+	return code
+}
+
+func (r *runner) endRun(run *backup.RunStatus, err error) {
 	finished := time.Now().UTC()
 	run.FinishedAt, run.Outcome, run.LimitSeconds = &finished, backup.OutcomeSucceeded, 0
 	if err != nil {
-		code := failureCode(err)
+		code := r.code(err)
 		run.Outcome, run.FailureCode = backup.OutcomeFailed, &code
 	}
 }
 
-func withCode(err error) error {
+func (r *runner) withCode(err error) error {
 	if err == nil {
 		return nil
 	}
-	return fmt.Errorf("%s: %w", failureCode(err), err)
+	return fmt.Errorf("%s: %w", r.code(err), err)
 }
 
 // missed records a daily run that could not begin because of cause.
 func (r *runner) missed(started time.Time, cause error) error {
-	cause = withCode(cause)
+	cause = r.withCode(cause)
 	catalog, err := openCatalog(r.catalogDir, r.owner)
 	if err != nil {
 		return errors.Join(cause, err)
@@ -217,7 +228,7 @@ func (r *runner) missed(started time.Time, cause error) error {
 	defer catalog.close()
 	status := r.lastStatus(started)
 	status.LastRun = &backup.RunStatus{StartedAt: started}
-	endRun(status.LastRun, cause)
+	r.endRun(status.LastRun, cause)
 	return errors.Join(cause, catalog.saveStatus(status))
 }
 

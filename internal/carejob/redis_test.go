@@ -262,9 +262,10 @@ func TestRedisSaysNothingAfterItsUpdate(t *testing.T) {
 	}
 }
 
+// The backup begins while the packages are being installed.
 func TestRedisWaitsForABackup(t *testing.T) {
 	s, plan := lookedWithRedis(t)
-	s.backup = 3
+	s.pkgs.onInstall = func() { s.backup = 3 }
 	s.image.onReplace = func() {
 		if step := s.lastRun().Step; step != servercare.StepInstalling || s.backup != 0 {
 			t.Errorf("Redis is replaced at %q, and the backup is there %d times more", step, s.backup)
@@ -277,8 +278,8 @@ func TestRedisWaitsForABackup(t *testing.T) {
 	}
 	// A restore that began after this update waits for it, and the backup waits for the restore.
 	s, update.Plan = lookedWithRedis(t)
-	s.backup = 1 << 30
 	s.pkgs.onInstall = func() {
+		s.backup = 1 << 30
 		if err := s.write(backupwork.RestoreRunFile, backupwork.RestoreRun{StartedAt: time.Now()}); err != nil {
 			t.Error(err)
 		}
@@ -288,7 +289,8 @@ func TestRedisWaitsForABackup(t *testing.T) {
 	}
 	// A backup that takes too long keeps its Redis.
 	s, update.Plan = lookedWithRedis(t)
-	s.backup, s.patience = 1<<30, 0
+	s.patience = 0
+	s.pkgs.onInstall = func() { s.backup = 1 << 30 }
 	if run := s.do(update); run.Failed != servercare.FailedRedisBusy || run.Updated != 3 || s.image.did != "fetch " {
 		t.Errorf("%+v, Redis %q", run, s.image.did)
 	}

@@ -704,9 +704,10 @@ func (j *Job) extensionLoad(ctx context.Context, boot Boot, pg cluster, entry pg
 	return fail(servercare.FailedPreload, errors.Join(errors.New("PostgreSQL did not start with the library"), started, undone, again))
 }
 
-// backupOver waits for a backup that runs: pg_dump ends with an error when
-// PostgreSQL restarts under it. A restore that has begun meanwhile waits for this
-// job, and the backup can wait for the restore, so the job gives way.
+// backupOver waits for a backup that runs, before PostgreSQL, Redis or the server
+// restarts: pg_dump ends with an error when PostgreSQL restarts under it. A restore
+// that has begun meanwhile waits for this job, and the backup can wait for the
+// restore, so the job gives way.
 func (j *Job) backupOver(ctx context.Context) error {
 	for start := time.Now(); j.properties(ctx, backupUnit)["ActiveState"] == "activating"; {
 		if j.restoring(ctx) {

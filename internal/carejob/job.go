@@ -58,7 +58,7 @@ type Job struct {
 	comeBack time.Duration // how long a service may need to answer again
 	goDown   time.Duration // how long the server may need to go down
 	pause    time.Duration // before systemd may start the job again for the same request
-	patience time.Duration // how long Redis waits for a backup
+	patience time.Duration // how long a restart waits for a backup
 }
 
 func New(sys System, redis RedisImage, log *slog.Logger) *Job {

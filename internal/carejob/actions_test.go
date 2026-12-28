@@ -361,6 +361,56 @@ func TestRestartThatFails(t *testing.T) {
 	}
 }
 
+// A restart under a backup costs it all databases that are not saved yet.
+func TestRestartsWaitForABackup(t *testing.T) {
+	all := servercare.Request{Action: servercare.Update, Scope: servercare.AllUpdates, Databases: true}
+	calm := servercare.Request{Action: servercare.Update, Scope: servercare.AllUpdates}
+	service := func(s servercare.Service) servercare.Request {
+		return servercare.Request{Action: servercare.Restart, Service: s}
+	}
+	for name, c := range map[string]struct {
+		request servercare.Request
+		waits   bool
+		steps   string // while the backup ends in time
+	}{
+		"PostgreSQL":                      {service(servercare.ServicePostgreSQL), true, "- backup restarting checking -"},
+		"Redis":                           {service(servercare.ServiceRedis), true, "- backup restarting checking -"},
+		"PgBouncer":                       {service(servercare.ServicePgBouncer), false, "- restarting checking -"},
+		"Redgres":                         {service(servercare.ServiceRedgres), false, "- restarting checking -"},
+		"the server":                      {servercare.Request{Action: servercare.Reboot}, true, "- backup restarting -"},
+		"an update of PostgreSQL":         {all, true, "- looking downloading backup installing checking looking -"},
+		"an update that restarts nothing": {calm, false, "- looking downloading installing checking looking -"},
+	} {
+		s, plan := looked(t)
+		if c.request.Action == servercare.Update {
+			c.request.Plan = plan
+		}
+		s.backup = 3
+		answer, early := s.sys.program, false
+		s.sys.program = func(ctx context.Context, out io.Writer, line string) error {
+			early = early || strings.Contains(line, "restart ") && s.backup > 0 || line == "systemctl reboot" && s.backup > 0
+			return answer(ctx, out, line)
+		}
+		s.pkgs.onInstall = func() { early = early || s.backup > 0 }
+		run := s.do(c.request)
+		if steps := strings.Join(s.sys.steps, " "); steps != c.steps || early == c.waits || run.Failed == servercare.FailedBackupRunning {
+			t.Errorf("%s: %+v, steps %s, before the backup was over: %v", name, run, steps, early)
+		}
+
+		// One that takes too long: nothing is changed, and the same can be asked for again.
+		s, plan = looked(t)
+		if c.request.Action == servercare.Update {
+			c.request.Plan = plan
+		}
+		s.backup, s.patience = 1<<30, 0
+		run = s.do(c.request)
+		did := s.sys.did("systemctl restart") || s.sys.did("container restart") || s.sys.did("reboot") || len(s.pkgs.installed) > 0
+		if (run.Failed == servercare.FailedBackupRunning) != c.waits || did == c.waits || c.waits && s.details().Plan != plan {
+			t.Errorf("%s, and the backup does not end: %+v, did something: %v, plan %q", name, run, did, s.details().Plan)
+		}
+	}
+}
+
 // The unit of the tunnel is installed before there is a domain.
 func TestTunnelWithoutADomain(t *testing.T) {
 	s, _ := looked(t)
