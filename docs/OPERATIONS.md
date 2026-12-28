@@ -26,15 +26,17 @@ Redgres does most of them itself, every minute, and writes to the owner ([next s
 | `memory` | More than 90% used in every sample of ten minutes | look |
 | `console_open` | The console answers over its domain without the sign-in of Cloudflare in front of it, looked at once a day, and every hour while something is wrong | serious |
 | `backup` | There is none, a chosen moment is 12 hours or more ago, the last one failed, or it has no good copy of a database, Redis or the records of Redgres. Not when automatic backups are off | look |
+| `backup` with `test_failed` | The last restore test failed, for a database or for Redis, and the backups after it had none. Over when a test passes. Not when the test was turned off since | look |
 | `backup` with `untested` | The last one was not tested, because the server had too little room or memory | note |
 | `backup_outside` | Databases that somebody made by hand are not in the file for a new server | note |
-| `copy` | With a place for copies: the last copy failed, or the newest one outside of this server is too old: a week, or a day more than the longest gap between two backups | look |
+| `copy` | With a place for copies: they have failed for 45 minutes, in which the same one was tried again twice, or the newest one outside of this server is too old: a week, or a day more than the longest gap between two backups | look |
 | `copy` with `none` | The same without a place for copies. A download counts as a copy | note |
 | `certificate` | The one that the databases show ends in 21 days or less (sooner when it was made for less than 90) and was not renewed; from 3 days it is worse | look, serious |
 | `domain_token` | Cloudflare refuses the token, so the next renewal fails | look |
 | `restart` | The server has needed a restart for 3 days | look |
 | `updates` | Updates have been waiting for 14 days | look |
 | `messages` | A way or the watch service failed three times in a row | look |
+| `password_known` | Somebody typed the right password, sent a wrong code or none, and did not get in from the same address within five minutes. In sight for a day after the last time | look |
 | `sign_ins_refused` | Ten refused sign-ins within an hour | look |
 | `new_address` | A sign-in from an address not seen in 90 days (IPv6 by /64). Not on the first day of a server, and not when the owner turned it off | note |
 
@@ -55,7 +57,7 @@ A service is over after five minutes in which it answered, or after an hour when
 
 ## Weekly operator checks
 
-- Review failed audit events and unexpected source IPs. When a message says that sign-ins were refused or that an address is new, this is where the addresses stand.
+- Review failed audit events and unexpected source IPs. When a message says that somebody has your password, that sign-ins were refused or that an address is new, this is where the addresses stand.
 - Verify Cloudflare Access membership and tunnel health.
 - Test direct and pooled PostgreSQL using a non-production test role.
 - Test a Redis ACL user made for that, including denied commands and key prefixes.
@@ -470,7 +472,7 @@ On a new server, `redgres setup-link` says that there is an account already. If 
 - **The recovery codes are gone too.** `sudo /opt/redgres/current/redgres two-step off` turns it off. The password stays. The audit log names root.
 - **Every code is refused.** The clock of the server or of the phone is wrong. The sign-in says so when they differ; `timedatectl` shows whether the server sets its clock by itself.
 - **The sign-in says that it cannot read the key.** `/var/lib/redgres/secrets/two-step.key` is gone or from another server. Recovery codes work; turn it off and on again.
-- **Overview says that somebody typed the right password and did not get past the code.** Unless it was you, somebody has the password. Change it at once.
+- **Overview or a message says that somebody typed the right password and did not get past the code.** Unless it was you, somebody has the password. Change it at once.
 
 Update Redgres or go back to an earlier version as usual. Before 1.6.0 there is no second step, so after a rollback to 1.5.1 the password alone signs in, until the next upgrade.
 
