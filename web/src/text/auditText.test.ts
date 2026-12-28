@@ -109,8 +109,10 @@ describe("auditActionName", () => {
 });
 
 it("auditOutcomeName reads like words", () => {
-  expect(auditOutcomeName("no_answer")).toBe("no answer");
-  expect(auditOutcomeName("success")).toBe("success");
+  // Sentence case, as everywhere: only the first letter is large.
+  expect(auditOutcomeName("no_answer")).toBe("No answer");
+  expect(auditOutcomeName("rate_limited")).toBe("Rate limited");
+  expect(auditOutcomeName("success")).toBe("Success");
 });
 
 describe("keyOfActor", () => {

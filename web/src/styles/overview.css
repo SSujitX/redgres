@@ -439,7 +439,6 @@
 }
 
 .outcome {
-  text-transform: capitalize;
   display: inline-flex;
   align-items: center;
   gap: 6px;

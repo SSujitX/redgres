@@ -119,9 +119,9 @@ const actions: Record<string, string> = {
   "tools.pgadmin.reveal": "Reveal pgAdmin login",
 };
 
-/** The outcome without the underscore: "no answer", "rate limited". */
+/** The outcome in sentence case and without the underscore: "No answer", "Rate limited". */
 export function auditOutcomeName(outcome: string): string {
-  return outcome.replaceAll("_", " ");
+  return `${outcome.charAt(0).toUpperCase()}${outcome.slice(1).replaceAll("_", " ")}`;
 }
 
 /** Plain words for a known audit action, or null for one this version does not know. */
