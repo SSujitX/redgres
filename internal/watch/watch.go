@@ -357,20 +357,24 @@ func (w *Watcher) keep() {
 }
 
 // Findings is what needs the owner now. live is what somebody has just seen of the
-// services: true for one that answers. It goes before the last look, so that a page
-// never calls a service well that it cannot reach.
-func (w *Watcher) Findings(now time.Time, live map[ID]bool) []Finding {
+// services: nil for one that answers, otherwise what is wrong with it. It goes before the
+// last look, so that a page never calls a service well that it cannot reach.
+func (w *Watcher) Findings(now time.Time, live map[ID]error) []Finding {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	found := []Finding{}
 	for _, r := range rules {
 		e := w.state.Entries[r.id]
-		answers, seen := live[r.id]
+		err, seen := live[r.id]
 		switch {
-		case seen && answers:
-		case seen && e == nil:
-			found = append(found, Finding{ID: r.id, Level: levelOf(r.id), Since: now.UTC()})
-		case e != nil && (seen || e.Counts && (e.GoodSince == nil || r.stays)):
+		case seen && err == nil:
+		case seen:
+			finding := Finding{ID: r.id, Level: levelOf(r.id), Since: now.UTC(), Params: Params{Reason: reasonOf(err)}}
+			if e != nil {
+				finding.Since = e.Since.UTC()
+			}
+			found = append(found, finding)
+		case e != nil && e.Counts && (e.GoodSince == nil || r.stays):
 			found = append(found, Finding{ID: r.id, Level: e.Level, Since: e.Since.UTC(), Params: e.Params})
 		}
 	}

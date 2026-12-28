@@ -211,8 +211,8 @@ func TestLiveEveryConnectionIsInUse(t *testing.T) {
 		}
 		held = append(held, conn)
 	}
-	if len(held) == 0 || len(held) > status.MaxConnections {
-		t.Fatalf("%d of %d connections", len(held), status.MaxConnections)
+	if len(held) == 0 || status.Kept < 1 || len(held) > status.MaxConnections-status.Kept {
+		t.Fatalf("%d of %d connections, %d kept", len(held), status.MaxConnections, status.Kept)
 	}
 	// The tables of a database need a new connection.
 	var refused postgresadmin.Unavailable

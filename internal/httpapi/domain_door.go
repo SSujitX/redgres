@@ -18,8 +18,8 @@ import (
 const (
 	doorClosed  = "closed"    // Cloudflare Access asks who it is
 	doorOpen    = "open"      // Redgres itself answers
-	doorSilent  = "no_answer" // nobody answered this server
-	doorUnknown = "unknown"   // an answer that says neither
+	doorSilent  = "no_answer" // nobody answered this server, or only something on the way
+	doorUnknown = "unknown"   // something else, such as the sign-in of another provider
 )
 
 const doorMaxBytes = 64 << 10
@@ -70,7 +70,7 @@ func askDoor(ctx context.Context, client *http.Client, host string) string {
 	}
 	id := answer.Header.Get(requestIDHeader)
 	if json.Unmarshal(body, &health) != nil || id == "" || health.RequestID != id {
-		return doorUnknown
+		return notRedgres(answer)
 	}
 	answer, _, err = visitDoor(ctx, client, host, "/")
 	switch {
@@ -80,6 +80,16 @@ func askDoor(ctx context.Context, client *http.Client, host string) string {
 		return doorClosed
 	case answer.Header.Get(requestIDHeader) != "": // whatever Redgres says there, it was asked
 		return doorOpen
+	}
+	return notRedgres(answer)
+}
+
+// notRedgres judges an answer that is neither Redgres nor the sign-in of Cloudflare. The
+// error page of a tunnel that is away, a limit and a check against robots pass, and say
+// nothing about what a stranger finds behind them.
+func notRedgres(answer *http.Response) string {
+	if answer.StatusCode >= http.StatusInternalServerError || answer.StatusCode == http.StatusTooManyRequests || answer.Header.Get("Cf-Mitigated") != "" {
+		return doorSilent
 	}
 	return doorUnknown
 }

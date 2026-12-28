@@ -6,11 +6,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/SSujitX/redgres/internal/config"
 	"github.com/SSujitX/redgres/internal/postgresadmin"
+	"github.com/SSujitX/redgres/internal/watch"
 )
 
 func getPostgresStatus(t *testing.T, srv *Server) map[string]any {
@@ -99,6 +102,16 @@ func TestPostgresStatusOneFailsAlone(t *testing.T) {
 	}
 }
 
+// The reserved connections are none for websites, and the console can hold some of them.
+func TestWatchedConnectionsAreThoseOfWebsites(t *testing.T) {
+	for _, one := range []struct{ used, want int }{{80, 80}, {90, 87}} {
+		srv := postgresStatusServer(t, &postgresadmin.MemoryCatalog{StatusValue: postgresadmin.ServerStatus{Connections: one.used, MaxConnections: 100, Kept: 13}})
+		if used, most, err := srv.watchConnections(t.Context()); err != nil || used != one.want || most != 87 {
+			t.Errorf("%d of 100 are %d of %d, %v", one.used, used, most, err)
+		}
+	}
+}
+
 // PostgreSQL runs and lets nobody in: that is something else than a server that is gone.
 func TestPostgresStatusSaysThatAllConnectionsAreUsed(t *testing.T) {
 	full := postgresadmin.Unavailable{Reason: postgresadmin.ReasonTooManyConnections, Message: "canary-secret", Limit: 100}
@@ -117,6 +130,24 @@ func TestPostgresStatusSaysThatAllConnectionsAreUsed(t *testing.T) {
 	health := call(h, http.MethodGet, "/api/v1/status", cookie, csrf, "").Body.String()
 	if !strings.Contains(health, `{"id":"postgres_direct","state":"unavailable","reason":"too_many_connections"}`) || !strings.Contains(health, `{"id":"pgbouncer","state":"unavailable","reason":"too_many_connections"}`) {
 		t.Fatal(health)
+	}
+	// Overview says it at once, and the messages after three looks.
+	for _, id := range []string{"postgres_down", "pgbouncer_down"} {
+		if !regexp.MustCompile(`"id":"` + id + `","level":"serious","since":"[^"]+","params":\{"reason":"too_many_connections"\}`).MatchString(health) {
+			t.Errorf("%s without its reason: %s", id, health)
+		}
+	}
+	for i := range 3 {
+		srv.lookAfter(t.Context(), time.Now().Add(time.Duration(i)*watch.Every))
+	}
+	refused := 0
+	for _, f := range srv.alerts.watcher.Findings(time.Now(), nil) {
+		if (f.ID == watch.PostgresDown || f.ID == watch.PgBouncerDown) && f.Params.Reason == postgresadmin.ReasonTooManyConnections {
+			refused++
+		}
+	}
+	if refused != 2 {
+		t.Errorf("the messages know the reason of %d services", refused)
 	}
 	rec := call(h, http.MethodGet, "/api/v1/postgres/databases", cookie, csrf, "")
 	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), `"dependency_unavailable","message":"canary-secret"`) {

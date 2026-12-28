@@ -15,6 +15,8 @@ type words struct {
 	text  func(p Params, now time.Time) string
 	help  string
 	over  string
+	// because has other words for a reason (Params.Reason). The end is the same for all.
+	because map[string]words
 }
 
 // lackOf is what a backup can be without, beside databases.
@@ -31,10 +33,37 @@ func says(text string) func(Params, time.Time) string {
 	return func(Params, time.Time) string { return text }
 }
 
+// The reasons of postgresadmin.Unavailable and of the look at the domain.
+const (
+	reasonFull      = "too_many_connections"
+	reasonStarting  = "starting"
+	reasonSignIn    = "auth_failed"
+	reasonRights    = "permission_denied"
+	reasonOtherName = "other"  // the certificate is made for another one
+	reasonNoTLS     = "no_tls" // the service does not encrypt
+)
+
 const (
 	restartHelp = "What to do: open Redgres, go to Updates and clean-up and restart it there. The page Logs says why it stopped."
 	diskHelp    = "What to do: make room on the page Updates and clean-up, delete backups that you do not need, or get a larger disk."
 	backupHelp  = "What to do: open the page Backup and restore. It says what is wrong, and Back up now makes a new one."
+	domainHelp  = "What to do: open the page Domain & Network. It says what is wrong and what you can do."
+	usedHelp    = "What to do: the page Activity shows who has how many, and works also when all are taken. An application that opens too many should use the pooled connection."
+)
+
+// A service that runs and lets nobody in, or not the console. A restart helps with none
+// of these.
+var (
+	postgresKeepsOut = words{
+		short: "PostgreSQL does not let Redgres in",
+		text:  says("PostgreSQL does not let Redgres in. Websites are not affected by that."),
+		help:  "What to do: look at the log of PostgreSQL on the page Logs. It says why.",
+	}
+	pgBouncerKeepsOut = words{
+		short: "PgBouncer does not let Redgres in",
+		text:  says("PgBouncer does not let Redgres in. Applications are not affected by that."),
+		help:  "What to do: look at the log of PgBouncer on the page Logs. It says why.",
+	}
 )
 
 var wordsOf = map[ID]words{
@@ -48,12 +77,35 @@ var wordsOf = map[ID]words{
 		text:  says("PostgreSQL does not answer, so no website can reach its database."),
 		help:  restartHelp,
 		over:  "PostgreSQL answers again.",
+		because: map[string]words{
+			reasonFull: {
+				short: "all connections of PostgreSQL are in use",
+				text:  says("All connections of PostgreSQL are in use, so websites get an error."),
+				help:  usedHelp,
+			},
+			reasonStarting: {
+				short: "PostgreSQL is starting or stopping",
+				text:  says("PostgreSQL is starting or stopping. Until that is over, no website can reach its database."),
+				help:  "What to do: wait, and do not restart it. The log of PostgreSQL on the page Logs says what it is doing.",
+			},
+			reasonSignIn: postgresKeepsOut,
+			reasonRights: postgresKeepsOut,
+		},
 	},
 	PgBouncerDown: {
 		short: "PgBouncer does not answer",
 		text:  says("PgBouncer does not answer, so applications with a pooled connection cannot reach their databases."),
 		help:  restartHelp,
 		over:  "PgBouncer answers again.",
+		because: map[string]words{
+			reasonFull: {
+				short: "all connections of PgBouncer are in use",
+				text:  says("All connections of PgBouncer are in use, so applications with a pooled connection get an error."),
+				help:  "What to do: the page Activity shows which database is busy, and what keeps others waiting. Stop or repair the application that holds too many connections.",
+			},
+			reasonSignIn: pgBouncerKeepsOut,
+			reasonRights: pgBouncerKeepsOut,
+		},
 	},
 	RedisDown: {
 		short: "Redis does not answer",
@@ -83,7 +135,7 @@ var wordsOf = map[ID]words{
 		text: func(p Params, _ time.Time) string {
 			return strconv.Itoa(p.Used) + " of " + strconv.Itoa(p.Most) + " connections of PostgreSQL are in use. When all are taken, websites get an error."
 		},
-		help: "What to do: the page Activity shows who has how many, and works also when all are taken. An application that opens too many should use the pooled connection.",
+		help: usedHelp,
 		over: "PostgreSQL has free connections again.",
 	},
 	Memory: {
@@ -137,11 +189,23 @@ var wordsOf = map[ID]words{
 			if p.At != nil && !p.At.After(now) {
 				return "The certificate of the databases has run out. Programs that check it refuse to connect."
 			}
-			return "The certificate of the databases runs out in " + things(p.Count, "day") + " and was not renewed. Programs that check it then refuse to connect."
+			return "The certificate of the databases runs out in " + things(p.Count, "day") + ", and no newer one is in use. Programs that check it then refuse to connect."
 		},
-		short: "the certificate of the databases was not renewed",
-		help:  "What to do: open the page Domain & Network and get a new certificate there.",
-		over:  "The certificate of the databases is renewed.",
+		short: "the databases still use an old certificate",
+		help:  domainHelp,
+		over:  "The certificate of the databases is in order again.",
+		because: map[string]words{
+			reasonOtherName: {
+				short: "the databases show a wrong certificate",
+				text:  says("The databases show a certificate that is not made for your domain. Programs that check it cannot connect."),
+				help:  domainHelp,
+			},
+			reasonNoTLS: {
+				short: "the databases do not encrypt connections",
+				text:  says("The databases do not encrypt connections. Programs that ask for encryption cannot connect."),
+				help:  domainHelp,
+			},
+		},
 	},
 	DomainToken: {
 		short: "Cloudflare refuses the token",
@@ -151,9 +215,9 @@ var wordsOf = map[ID]words{
 	},
 	ConsoleOpen: {
 		short: "everybody can reach the sign-in page",
-		text:  says("Everybody can reach the sign-in page of the console. The sign-in of Cloudflare is not in front of it any more."),
-		help:  "What to do: open the page Domain & Network. It says what to look for at Cloudflare.",
-		over:  "The sign-in of Cloudflare is in front of the console again.",
+		text:  says("Everybody can reach the sign-in page of the console. No other sign-in is in front of it."),
+		help:  domainHelp,
+		over:  "Not everybody can reach the sign-in page of the console any more.",
 	},
 	RestartNeeded: {
 		short: "the server needs a restart",
@@ -180,13 +244,13 @@ var wordsOf = map[ID]words{
 	PgAdminDown: {
 		short: "pgAdmin does not answer",
 		text:  says("pgAdmin does not answer. The databases are not affected."),
-		help:  "What to do: open Redgres, go to Updates and clean-up and restart it there.",
+		help:  "What to do: the page Logs says why it stopped. To restart it, sign in to the server as root and run: docker restart redgres-pgadmin",
 		over:  "pgAdmin answers again.",
 	},
 	RedisInsightDown: {
 		short: "Redis Insight does not answer",
 		text:  says("Redis Insight does not answer. Redis itself is not affected."),
-		help:  "What to do: open Redgres, go to Updates and clean-up and restart it there.",
+		help:  "What to do: the page Logs says why it stopped. To restart it, sign in to the server as root and run: docker restart redgres-redisinsight",
 		over:  "Redis Insight answers again.",
 	},
 	MessagesFail: {
@@ -269,12 +333,27 @@ func span(d time.Duration) string {
 	return things(int(d/day), "day")
 }
 
+func wordsFor(f Finding) words {
+	one := wordsOf[f.ID]
+	if own, has := one.because[f.Params.Reason]; has {
+		return own
+	}
+	return one
+}
+
 // Sentence says what is wrong.
 func Sentence(f Finding, now time.Time) string {
-	if one, known := wordsOf[f.ID]; known {
+	if one := wordsFor(f); one.text != nil {
 		return one.text(f.Params, now)
 	}
 	return "Something needs a look."
+}
+
+func titleOf(f Finding) string {
+	if own := wordsFor(f).short; own != "" {
+		return own
+	}
+	return short(f)
 }
 
 func short(f Finding) string {

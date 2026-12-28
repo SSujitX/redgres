@@ -236,7 +236,9 @@ func (s *Server) watchConnections(ctx context.Context) (used, most int, err erro
 		return 0, 0, watch.ErrNotSetUp
 	}
 	status, err := s.postgres.Status(ctx)
-	return status.Connections, status.MaxConnections, err
+	// The console counts among the used ones, also with a reserved one.
+	most = status.MaxConnections - status.Kept
+	return min(status.Connections, most), most, err
 }
 
 func (s *Server) watchRedis(ctx context.Context) (watch.RedisState, error) {
@@ -389,7 +391,8 @@ func (s *Server) watchDomain(ctx context.Context) (watch.DomainState, error) {
 		return watch.DomainState{}, errors.New("nobody has looked at the domain yet")
 	}
 	return watch.DomainState{Open: !trouble.OpenSince.IsZero(), TokenRefused: !trouble.TokenRefusedSince.IsZero(),
-		CertificateUntil: trouble.CertificateUntil, CertificateEnding: trouble.CertificateEnding}, nil
+		CertificateUntil: trouble.CertificateUntil, CertificateEnding: trouble.CertificateEnding, CertificateWrong: trouble.CertificateWrong,
+		DoorUnknown: !trouble.DoorKnown, TokenUnknown: !trouble.TokenKnown, CertificateUnknown: !trouble.CertificateKnown}, nil
 }
 
 func (s *Server) watchUpdates(context.Context) (watch.UpdateState, error) {

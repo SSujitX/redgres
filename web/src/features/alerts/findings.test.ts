@@ -21,14 +21,27 @@ it("says every finding in the words of the messages", () => {
 });
 
 it("leads from every finding to a page", () => {
-  for (const id of new Set(shared.sentences.map((sentence) => sentence.id))) {
-    const place = placeOf(id);
+  for (const { id, params } of shared.sentences) {
+    const place = placeOf({ id, params });
     expect(place, id).not.toBeNull();
     expect(pagePath(place!.to.page as Parameters<typeof pagePath>[0]), id).toMatch(/^\//);
   }
 });
 
+it("sends nobody to restart what a restart does not help, or what the page cannot restart", () => {
+  const page = (id: string, reason?: string) => placeOf({ id, params: reason ? { reason } : {} })?.to.page;
+  for (const id of ["postgres_down", "pgbouncer_down"]) {
+    expect(page(id)).toBe("updates");
+    expect(page(id, "unreachable")).toBe("updates");
+    expect(page(id, "too_many_connections")).toBe("postgres-activity");
+    expect(page(id, "starting")).toBe("logs");
+    expect(page(id, "auth_failed")).toBe("logs");
+    expect(page(id, "permission_denied")).toBe("logs");
+  }
+  expect([page("pgadmin_down"), page("redis_insight_down")]).toEqual(["logs", "logs"]);
+});
+
 it("still says something about one that it does not know", () => {
   expect(sentenceOf({ id: "constructor", params: {} }, 0)).toBe("Something needs a look.");
-  expect(placeOf("constructor")).toBeNull();
+  expect(placeOf({ id: "constructor", params: {} })).toBeNull();
 });

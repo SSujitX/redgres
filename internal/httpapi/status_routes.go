@@ -25,14 +25,14 @@ type statusBody struct {
 // same.
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	var mu sync.Mutex
-	live := map[watch.ID]bool{}
+	live := map[watch.ID]error{}
 	seen := func(id watch.ID, ping platform.PingFunc) platform.PingFunc {
 		return func(ctx context.Context) error {
 			err := ping(ctx)
 			if !errors.Is(err, platform.ErrNotConfigured) && !errors.Is(err, platform.ErrNotAsked) {
 				mu.Lock()
 				defer mu.Unlock()
-				live[id] = err == nil
+				live[id] = err
 			}
 			return err
 		}

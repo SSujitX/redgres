@@ -45,10 +45,35 @@ function backup(params: Params, now: number): string {
     : "The last backup did not work.";
 }
 
-function certificate({ at, count = 0 }: Params, now: number): string {
+const postgresKeepsOut = "PostgreSQL does not let Redgres in. Websites are not affected by that.";
+const pgBouncerKeepsOut = "PgBouncer does not let Redgres in. Applications are not affected by that.";
+
+/** It runs, and lets nobody in or not the console. */
+const postgresRefuses: Record<string, string> = {
+  too_many_connections: "All connections of PostgreSQL are in use, so websites get an error.",
+  starting: "PostgreSQL is starting or stopping. Until that is over, no website can reach its database.",
+  auth_failed: postgresKeepsOut,
+  permission_denied: postgresKeepsOut,
+};
+
+const pgBouncerRefuses: Record<string, string> = {
+  too_many_connections: "All connections of PgBouncer are in use, so applications with a pooled connection get an error.",
+  auth_failed: pgBouncerKeepsOut,
+  permission_denied: pgBouncerKeepsOut,
+};
+
+const wrongCertificate: Record<string, string> = {
+  other: "The databases show a certificate that is not made for your domain. Programs that check it cannot connect.",
+  no_tls: "The databases do not encrypt connections. Programs that ask for encryption cannot connect.",
+};
+
+function certificate({ reason = "", at, count = 0 }: Params, now: number): string {
+  if (wrongCertificate[reason]) {
+    return wrongCertificate[reason];
+  }
   return at && Date.parse(at) <= now
     ? "The certificate of the databases has run out. Programs that check it refuse to connect."
-    : `The certificate of the databases runs out in ${countOf(count, "day")} and was not renewed. Programs that check it then refuse to connect.`;
+    : `The certificate of the databases runs out in ${countOf(count, "day")}, and no newer one is in use. Programs that check it then refuse to connect.`;
 }
 
 function updates({ count = 0, security = 0 }: Params): string {
@@ -75,8 +100,10 @@ const copies: Record<string, string> = {
  */
 const sentences: Record<string, string | ((params: Params, now: number) => string)> = {
   records_down: "Redgres cannot read its own records, so nobody can sign in to the console.",
-  postgres_down: "PostgreSQL does not answer, so no website can reach its database.",
-  pgbouncer_down: "PgBouncer does not answer, so applications with a pooled connection cannot reach their databases.",
+  postgres_down: ({ reason = "" }) =>
+    postgresRefuses[reason] ?? "PostgreSQL does not answer, so no website can reach its database.",
+  pgbouncer_down: ({ reason = "" }) =>
+    pgBouncerRefuses[reason] ?? "PgBouncer does not answer, so applications with a pooled connection cannot reach their databases.",
   redis_down: "Redis does not answer, so caches, sessions and queues do not work.",
   disk_databases: disk,
   disk_backups: disk,
@@ -91,8 +118,7 @@ const sentences: Record<string, string | ((params: Params, now: number) => strin
   copy: ({ reason = "" }) => copies[reason] ?? "The newest backups have no copy outside of this server.",
   certificate,
   domain_token: "Cloudflare does not take the token any more, so the certificate of the databases will not be renewed.",
-  console_open:
-    "Everybody can reach the sign-in page of the console. The sign-in of Cloudflare is not in front of it any more.",
+  console_open: "Everybody can reach the sign-in page of the console. No other sign-in is in front of it.",
   restart: "Updates are installed that work only after a restart of the server.",
   updates,
   pgadmin_down: "pgAdmin does not answer. The databases are not affected.",
@@ -120,18 +146,29 @@ const clean: Place = { label: "Updates and clean-up", to: { page: "updates", par
 
 const backups: Place = { label: "Backup and restore", to: { page: "backups" } };
 const domain: Place = { label: "Domain & Network", to: { page: "domain" } };
+const logs: Place = { label: "Logs", to: { page: "logs" } };
+const activity: Place = { label: "Activity", to: { page: "postgres-activity" } };
 
-const places: Record<string, Place> = {
-  records_down: { label: "Logs", to: { page: "logs" } },
-  postgres_down: restart,
-  pgbouncer_down: restart,
+/** For a service that runs and refuses. A restart helps with none of these. */
+const refusalPlaces: Record<string, Place> = {
+  too_many_connections: activity,
+  starting: logs,
+  auth_failed: logs,
+  permission_denied: logs,
+};
+const service = ({ reason = "" }: Params) => refusalPlaces[reason] ?? restart;
+
+const places: Record<string, Place | ((params: Params) => Place)> = {
+  records_down: logs,
+  postgres_down: service,
+  pgbouncer_down: service,
   redis_down: restart,
   disk_databases: clean,
   disk_backups: clean,
   disk_system: clean,
-  redis_save: { label: "Logs", to: { page: "logs" } },
+  redis_save: logs,
   redis_full: { label: "Keys", to: { page: "redis-keys" } },
-  connections: { label: "Activity", to: { page: "postgres-activity" } },
+  connections: activity,
   memory: { label: "Live stats", to: { page: "stats" } },
   backup: backups,
   backup_outside: backups,
@@ -141,13 +178,14 @@ const places: Record<string, Place> = {
   console_open: domain,
   restart,
   updates: { label: "Updates and clean-up", to: { page: "updates" } },
-  pgadmin_down: restart,
-  redis_insight_down: restart,
+  pgadmin_down: logs,
+  redis_insight_down: logs,
   messages: { label: "Settings", to: { page: "settings", part: "alerts" } },
   sign_ins_refused: { label: "Audit", to: { page: "audit" } },
   new_address: { label: "Settings", to: { page: "settings", part: "account" } },
 };
 
-export function placeOf(id: string): Place | null {
-  return Object.hasOwn(places, id) ? places[id] : null;
+export function placeOf({ id, params }: Pick<Finding, "id" | "params">): Place | null {
+  const place = Object.hasOwn(places, id) ? places[id] : null;
+  return typeof place === "function" ? place(params) : place;
 }
