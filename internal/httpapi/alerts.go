@@ -345,12 +345,17 @@ func (s *Server) watchBackup(ctx context.Context) (watch.BackupState, error) {
 			return gap.Reason == backup.UntestedNoRoom || gap.Reason == backup.UntestedNoMemory
 		})
 	}
-	if run := status.LastRun; run != nil {
-		state.Running = run.Outcome == backup.OutcomeRunning
+	if last := status.LastRun; last != nil {
+		state.Running = last.Outcome == backup.OutcomeRunning
 		// A copy that did not arrive is a matter of the copies, and one that the owner
 		// ended needs no message.
-		if code := run.FailureCode; code != nil && *code != backup.FailureOffHost && *code != backup.FailureCancelled {
+		if code := last.FailureCode; code != nil && *code != backup.FailureOffHost && *code != backup.FailureCancelled {
 			state.Failed = *code
+		}
+		// One that a restart of the server cut off is made again within half an hour, and
+		// that one says more.
+		if err == nil && run != nil && state.Failed == backup.FailureInterrupted && s.backupDue(run.DailyAt, now) {
+			state.Failed, state.Running = "", true
 		}
 	}
 	return state, nil

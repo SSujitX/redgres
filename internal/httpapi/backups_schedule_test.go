@@ -5,12 +5,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/SSujitX/redgres/internal/backup"
 	"github.com/SSujitX/redgres/internal/backupwork"
 )
 
@@ -207,4 +209,26 @@ func TestBackupsThatAreLate(t *testing.T) {
 	late("the next one waits for a restore", true)
 	f.add(testSet{id: strings.Repeat("b", 32), at: time.Now().Add(-time.Minute)})
 	late("the last one is a minute old", false)
+}
+
+// The job makes it again at its next look. A message in between would only be taken back.
+func TestTheWatchedBackupThatARestartCutOff(t *testing.T) {
+	f := newBackupsFixture(t)
+	now := time.Now()
+	served, still := now.UTC(), now.Add(-48*time.Hour).UTC()
+	look := func(what, code string, dailyAt time.Time, failed string, running bool) {
+		t.Helper()
+		f.say(filepath.Join(f.catalog, "status.json"), backup.Status{LastRun: &backup.RunStatus{StartedAt: served, FinishedAt: &served, Outcome: backup.OutcomeFailed, FailureCode: &code}})
+		f.say(f.srv.backups.host.backupRun, backupwork.BackupRun{ID: strings.Repeat("a", 32), By: backupwork.ByTimer, StartedAt: served, EndedAt: &served, Failed: code, DailyAt: dailyAt})
+		if state, err := f.srv.watchBackup(t.Context()); err != nil || state.Failed != failed || state.Running != running {
+			t.Errorf("%s: %+v, %v", what, state, err)
+		}
+	}
+	look("it is made again", "interrupted", still, "", true)
+	look("the power failed, and it is not", "interrupted", served, "interrupted", false)
+	look("another failure", "disk_full", still, "disk_full", false)
+	if err := os.Remove(f.srv.backups.host.timerOn); err != nil {
+		t.Fatal(err)
+	}
+	look("nothing makes it again", "interrupted", still, "interrupted", false)
 }

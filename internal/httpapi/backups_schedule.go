@@ -94,6 +94,12 @@ func (s *Server) backupOverdue(ctx context.Context, newest, now time.Time) bool 
 	return schedule.Overdue(now.In(hoststats.Location()), newest)
 }
 
+// backupDue reports whether the job makes an automatic backup at its next look. served is
+// until when it knows what became of them.
+func (s *Server) backupDue(served, now time.Time) bool {
+	return !s.backupsStopped() && s.backupSchedule().Due(now.In(hoststats.Location()), served)
+}
+
 // installedAt is when Redgres came onto this server.
 func (s *Server) installedAt(ctx context.Context) (time.Time, error) {
 	var installed string
