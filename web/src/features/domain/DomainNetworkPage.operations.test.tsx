@@ -137,6 +137,61 @@ describe("DomainNetworkPage OAuth result", () => {
   });
 });
 
+describe("DomainNetworkPage OAuth connection", () => {
+  /** The step comes when OAuth was chosen and the connected domain has no authorization. */
+  async function openStep(refuse: () => Response | null) {
+    let configured = false;
+    const sent: { path: string; body: Record<string, string> }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = String(input);
+        if (init?.method === "POST") {
+          sent.push({ path, body: JSON.parse(String(init.body)) as Record<string, string> });
+          return refuse() ?? json(200, { ok: true });
+        }
+        return json(200, path !== "/api/v1/domain" ? {} : configured ? { ...connected, credential: "none" } : { configured: false });
+      }),
+    );
+    render(<DomainNetworkPage csrf={csrf} />);
+    fireEvent.click(await screen.findByLabelText(/Use OAuth/));
+    configured = true;
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    const step = within(await screen.findByRole("region", { name: "Connect Cloudflare OAuth" }));
+    const type = (label: string, value: string) => fireEvent.change(step.getByLabelText(label), { target: { value } });
+    return { step, sent, type, button: () => step.getByRole("button", { name: "Connect Cloudflare" }) };
+  }
+
+  it("asks for the password once and sends it with both requests", async () => {
+    const { step, sent, type, button } = await openStep(() => null);
+    type("OAuth client ID", "cid");
+    type("OAuth client secret", "csecret");
+    expect(button()).toBeDisabled();
+    expect(step.getAllByLabelText("Your Redgres password")).toHaveLength(1);
+    type("Your Redgres password", "owner-secret");
+    await act(async () => fireEvent.click(button()));
+    expect(sent).toEqual([
+      { path: "/api/v1/domain/oauth-client", body: { client_id: "cid", client_secret: "csecret", owner_password: "owner-secret" } },
+      { path: "/api/v1/domain/oauth/start", body: { owner_password: "owner-secret" } },
+    ]);
+    expect(step.getByLabelText("Your Redgres password")).toHaveValue("");
+    expect(step.getByLabelText("OAuth client secret")).toHaveValue("");
+  });
+
+  it("keeps the client secret when only the password was wrong", async () => {
+    const { step, sent, type, button } = await openStep(() => json(403, { error: { code: "reauth_required", message: "Owner password is incorrect" } }));
+    type("OAuth client ID", "cid");
+    type("OAuth client secret", "csecret");
+    type("Your Redgres password", "not-it");
+    await act(async () => fireEvent.click(button()));
+    expect(step.getByRole("alert")).toHaveTextContent("Your Redgres password is incorrect.");
+    expect(sent).toHaveLength(1);
+    expect(step.getByLabelText("OAuth client secret")).toHaveValue("csecret");
+    expect(step.getByLabelText("Your Redgres password")).toHaveValue("");
+    expect(step.getByLabelText("Your Redgres password")).toHaveFocus();
+  });
+});
+
 describe("DomainNetworkPage focus", () => {
   it("keeps focus in the dialog when the request fails", async () => {
     vi.stubGlobal(

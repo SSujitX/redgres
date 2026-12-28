@@ -14,14 +14,17 @@ import (
 	"github.com/SSujitX/redgres/internal/cloudflare"
 )
 
+// handleDomainOAuthClient stores what the console signs in to Cloudflare with. Once a domain
+// is connected an authorization can hang on it, so it needs the owner password, as the token does.
 func (s *Server) handleDomainOAuthClient(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.CloudflareOAuthClientFile == "" {
 		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, missingSetting("REDGRES_CLOUDFLARE_OAUTH_CLIENT_FILE"))
 		return
 	}
 	var body struct {
-		ClientID     string `json:"client_id"`
-		ClientSecret string `json:"client_secret"`
+		ClientID      string `json:"client_id"`
+		ClientSecret  string `json:"client_secret"`
+		OwnerPassword string `json:"owner_password"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		s.writeDecodeError(w, r, err)
@@ -33,23 +36,41 @@ func (s *Server) handleDomainOAuthClient(w http.ResponseWriter, r *http.Request)
 		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Copy the client ID and the client secret again, as Cloudflare shows them")
 		return
 	}
+	dep, err := (domainStore{s.db}).Get(r.Context())
+	if err != nil && !errors.Is(err, errNoDeployment) {
+		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
+		return
+	}
+	host := dep.consoleHostname()
+	if err == nil && !s.reauthenticate(w, r, body.OwnerPassword, "domain.oauth.client", host, map[string]any{"configured": false}) {
+		return
+	}
 	if err := cloudflare.WriteOAuthClient(s.cfg.CloudflareOAuthClientFile, cloudflare.OAuthClientCredentials{
 		ClientID: clientID, ClientSecret: clientSecret,
 	}); err != nil {
-		_ = s.auditDomain(r, "domain.oauth.client", "", "failure", map[string]any{"configured": false})
+		_ = s.auditDomain(r, "domain.oauth.client", host, "failure", map[string]any{"configured": false})
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "The OAuth client could not be saved. "+diskAdvice)
 		return
 	}
-	if err := s.auditDomain(r, "domain.oauth.client", "", "success", map[string]any{"configured": true}); err != nil {
+	if err := s.auditDomain(r, "domain.oauth.client", host, "success", map[string]any{"configured": true}); err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
 	}
 	s.writeJSON(w, r, http.StatusOK, map[string]any{"ok": true, "request_id": requestID(r)})
 }
 
+// handleDomainOAuthStart begins the sign-in at Cloudflare, which puts another authorization in
+// place of the token. So it needs the owner password, too.
 func (s *Server) handleDomainOAuthStart(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.CloudflareOAuthClientFile == "" || s.cfg.CloudflareOAuthTokenFile == "" {
 		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, missingSetting("REDGRES_CLOUDFLARE_OAUTH_TOKEN_FILE"))
+		return
+	}
+	var body struct {
+		OwnerPassword string `json:"owner_password"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		s.writeDecodeError(w, r, err)
 		return
 	}
 	store := domainStore{s.db}
@@ -62,6 +83,10 @@ func (s *Server) handleDomainOAuthStart(w http.ResponseWriter, r *http.Request) 
 		s.writeError(w, r, http.StatusConflict, CodeConflict, "Connect the domain with a token first, then with OAuth")
 		return
 	}
+	if dep.DNSProvider == "manual" {
+		s.writeError(w, r, http.StatusConflict, CodeConflict, manualDomainMessage+", so Redgres does not connect to Cloudflare for it")
+		return
+	}
 	client, err := cloudflare.ReadOAuthClient(s.cfg.CloudflareOAuthClientFile)
 	if err != nil {
 		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Store the client ID and the client secret first")
@@ -70,6 +95,9 @@ func (s *Server) handleDomainOAuthStart(w http.ResponseWriter, r *http.Request) 
 	console := dep.consoleHostname()
 	if console == "" {
 		s.writeError(w, r, http.StatusConflict, CodeConflict, "Console hostname is not configured")
+		return
+	}
+	if !s.reauthenticate(w, r, body.OwnerPassword, "domain.oauth.connect", console, map[string]any{"configured": false}) {
 		return
 	}
 	redirectURI := "https://" + console + oauthCallbackPath
@@ -199,6 +227,12 @@ func (s *Server) finishOAuth(r *http.Request) bool {
 	tokens, err := cloudflare.ExchangeAuthorizationCode(ctx, s.oauthEndpoints(), client.ClientID, client.ClientSecret, "https://"+target+oauthCallbackPath, code, pending.codeVerifier)
 	if err != nil {
 		s.log.Warn("domain.oauth.connect", slog.String("request_id", requestID(r)), slog.String("error", "token exchange failed"))
+		return fail()
+	}
+	// Somebody can agree with another account at Cloudflare. What works now stays then.
+	if look := judgeToken(cloudflare.CheckToken(ctx, s.cloudflareClient(tokens.AccessToken), dep.cloudflareReach(), true)); look.State != tokenWorks {
+		s.log.Warn("domain.oauth.connect", slog.String("request_id", requestID(r)), slog.String("error", "the new authorization does not work for this domain"),
+			slog.String("state", look.State), slog.String("right", look.Right))
 		return fail()
 	}
 	if err := cloudflare.WriteOAuthToken(s.cfg.CloudflareOAuthTokenFile, tokens); err != nil {

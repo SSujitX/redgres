@@ -15,6 +15,7 @@ import (
 
 type oauthFlow struct {
 	srv           *Server
+	api           *cfAPI
 	handler       http.Handler
 	cookie, csrf  string
 	state         string
@@ -23,10 +24,16 @@ type oauthFlow struct {
 	exchangeFails atomic.Bool
 }
 
+func oauthClientBody(password string) string {
+	return `{"client_id":"cid","client_secret":"csecret","owner_password":"` + password + `"}`
+}
+
+func oauthStartBody(password string) string { return `{"owner_password":"` + password + `"}` }
+
 func startOAuthFlow(t *testing.T) *oauthFlow {
 	t.Helper()
-	srv, handler, cookie, csrf, _ := newCFServer(t)
-	f := &oauthFlow{srv: srv, handler: handler, cookie: cookie, csrf: csrf}
+	srv, handler, cookie, csrf, api := newCFServer(t)
+	f := &oauthFlow{srv: srv, api: api, handler: handler, cookie: cookie, csrf: csrf}
 	mustApply(t, handler, cookie, csrf)
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.exchanges.Add(1)
@@ -44,10 +51,10 @@ func startOAuthFlow(t *testing.T) *oauthFlow {
 	srv.cfg.CloudflareOAuthTokenURL = provider.URL + "/token"
 	srv.cfg.CloudflareOAuthRevokeURL = provider.URL + "/revoke"
 	srv.cfg.CookieSecure = true
-	if rec := serve(handler, authed(http.MethodPost, "/api/v1/domain/oauth-client", cookie, csrf, `{"client_id":"cid","client_secret":"csecret"}`)); rec.Code != http.StatusOK {
+	if rec := serve(handler, authed(http.MethodPost, "/api/v1/domain/oauth-client", cookie, csrf, oauthClientBody(ownerPassword))); rec.Code != http.StatusOK {
 		t.Fatalf("oauth client = %d %s", rec.Code, rec.Body.String())
 	}
-	rec := serve(handler, authed(http.MethodPost, "/api/v1/domain/oauth/start", cookie, csrf, `{}`))
+	rec := serve(handler, authed(http.MethodPost, "/api/v1/domain/oauth/start", cookie, csrf, oauthStartBody(ownerPassword)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("oauth start = %d %s", rec.Code, rec.Body.String())
 	}
@@ -216,5 +223,88 @@ func TestDomainOAuthCallbackWithoutAnyFlowIsNotAudited(t *testing.T) {
 	f.wantFailed(t, f.callback("code=x&state=y"))
 	if auditCount(t, f.srv, "domain.oauth.connect", "failure") != 0 {
 		t.Fatal("anonymous garbage must not write audit rows")
+	}
+}
+
+// An authorization at Cloudflare changes DNS and Access just as a token does.
+func TestDomainOAuthTakesTheOwnerPassword(t *testing.T) {
+	for title, tc := range map[string]struct {
+		path, action string
+		body         func(password string) string
+	}{
+		"client": {"/api/v1/domain/oauth-client", "domain.oauth.client", oauthClientBody},
+		"start":  {"/api/v1/domain/oauth/start", "domain.oauth.connect", oauthStartBody},
+	} {
+		for name, password := range map[string]string{"without": "", "wrong": "not-it"} {
+			t.Run(title+" "+name, func(t *testing.T) {
+				f := startOAuthFlow(t)
+				before, _ := f.srv.oauth.current()
+				client := readText(t, f.srv.cfg.CloudflareOAuthClientFile)
+				rec := serve(f.handler, authed(http.MethodPost, tc.path, f.cookie, f.csrf, strings.Replace(tc.body(password), "csecret", "another", 1)))
+				if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), CodeReauthRequired) || len(rec.Result().Cookies()) != 0 {
+					t.Fatalf("%d %s", rec.Code, rec.Body.String())
+				}
+				if readText(t, f.srv.cfg.CloudflareOAuthClientFile) != client {
+					t.Fatal("the client that worked was replaced")
+				}
+				if after, ok := f.srv.oauth.current(); !ok || after.stateHash != before.stateHash {
+					t.Fatal("another sign-in at Cloudflare began")
+				}
+				if auditCount(t, f.srv, tc.action, "failure") != 1 {
+					t.Fatalf("audit = %v", auditRows(t, f.srv))
+				}
+			})
+		}
+	}
+}
+
+// Before a domain is connected there is no authorization that the client could end.
+func TestDomainOAuthClientWithoutADomainTakesNoPassword(t *testing.T) {
+	srv, handler, cookie, csrf, _ := newDomainServer(t)
+	srv.cfg.CloudflareOAuthClientFile = filepath.Join(t.TempDir(), "client.json")
+	if rec := serve(handler, authed(http.MethodPost, "/api/v1/domain/oauth-client", cookie, csrf, `{"client_id":"cid","client_secret":"csecret"}`)); rec.Code != http.StatusOK {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestDomainOAuthKeepsWhatWorksWhenTheNewGrantDoesNot(t *testing.T) {
+	for name, tc := range map[string]struct {
+		zones  []map[string]any
+		before func(r *http.Request) int
+	}{
+		"another account": {zones: []map[string]any{{"id": "zone-9", "name": "example.com", "status": "active", "account": map[string]any{"id": "acct-9"}}}},
+		"no domain":       {zones: []map[string]any{}},
+		"can only read":   {before: func(r *http.Request) int { return map[bool]int{true: 403}[r.Method == http.MethodPatch] }},
+		"no answer":       {before: func(*http.Request) int { return 502 }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := startOAuthFlow(t)
+			f.api.mu.Lock()
+			if tc.zones != nil {
+				f.api.zones = tc.zones
+			}
+			f.api.before = tc.before
+			f.api.mu.Unlock()
+			f.wantFailed(t, f.callback("code=good&state="+f.state, f.binding))
+			if f.exchanges.Load() != 1 || auditCount(t, f.srv, "domain.oauth.connect", "failure") != 1 {
+				t.Fatalf("exchanges = %d, audit = %v", f.exchanges.Load(), auditRows(t, f.srv))
+			}
+		})
+	}
+}
+
+func TestDomainOAuthOfADomainSetUpByHand(t *testing.T) {
+	f := startOAuthFlow(t)
+	dep, err := (domainStore{f.srv.db}).Get(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep.DNSProvider = "manual"
+	if err := (domainStore{f.srv.db}).Save(t.Context(), dep); err != nil {
+		t.Fatal(err)
+	}
+	rec := serve(f.handler, authed(http.MethodPost, "/api/v1/domain/oauth/start", f.cookie, f.csrf, oauthStartBody(ownerPassword)))
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), manualDomainMessage) {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
 	}
 }

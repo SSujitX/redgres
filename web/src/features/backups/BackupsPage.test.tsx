@@ -174,6 +174,7 @@ it("shows all when only one more would be left out", async () => {
 it("says on a new server when the first one comes", async () => {
   body = noBackups;
   await open();
+  expect(fact("Restore test")).toBe("Restore testNot run yetOne backup of each day is restored as a test.");
   // Once is enough.
   expect(fact("Last backup")).toBe("Last backupNone yet");
   expect(screen.getByText("There is no backup yet. The first one runs tomorrow, 02:30 UTC, or make one now.", { normalizer: plainText })).toBeInTheDocument();
@@ -1309,6 +1310,17 @@ it("says what a backup is without and what nobody tested, and that the rest is s
   press("Download the backup of today, 14:06 UTC");
   expect(text(dialog())).toContain("One file for a new server: 12 databases with their users and passwords and the records of Redgres.");
   expect(text(dialog())).toContain("This backup is without Redis: it did not run or did not answer.");
+});
+
+it.each<[string, Partial<(typeof backups)[number]>, string]>([
+  ["two databases", { missing: [{ name: "blog", reason: "dump_failed" }, { name: "crm", reason: "dump_failed" }] }, "blog and crm: they could not be saved."],
+  ["a database and Redis", { missing: [{ name: "blog", reason: "dump_failed" }], without: [{ part: "redis", reason: "redis_backup_failed" }] }, "blog, and without Redis: they could not be saved."],
+  ["the records", { without: [{ part: "records", reason: "sqlite_backup_failed" }] }, "the records of Redgres: they could not be read."],
+])("says that several could not be saved: %s", async (_what, lacks, words) => {
+  body.backups = [{ ...backups[0], ...lacks }];
+  await open();
+  press("Download the backup of today, 02:41 UTC");
+  expect(text(dialog())).toContain(`This backup is without ${words}`);
 });
 
 it("offers Redis only from a backup that has it, and from none whose copy did not load", async () => {

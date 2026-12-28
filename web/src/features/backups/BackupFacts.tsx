@@ -165,7 +165,7 @@ const testDetails = {
 /** With several backups a day only one of them is tested, and this is about that one. */
 function testFact(last: Backup | undefined, tested: Backup | undefined): Fact {
   if (!last || !tested) {
-    return { mark: "unknown", text: "Not run yet", detail: "Every backup is restored once as a test." };
+    return { mark: "unknown", text: "Not run yet", detail: "One backup of each day is restored as a test." };
   }
   const { text, mark } = testOf(tested);
   const why = whyUntested(tested);

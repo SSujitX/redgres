@@ -52,7 +52,7 @@ const without = (failures: Record<string, Partial<Moved["databases"][number]>>, 
 it("says from which backup the server came, and what only the owner can do", async () => {
   await show(movedServer);
   expect(words()).toMatch(/^Restored from the backup of today, 13:05 UTC/);
-  expect(screen.getAllByRole("listitem")).toHaveLength(7);
+  expect(screen.getAllByRole("listitem")).toHaveLength(8);
   expect(words()).toContain("Users and passwords are the same as on the old server.");
   // Looking at Overview keeps no session alive.
   expect(asked).toEqual(["/api/v1/backups?live=1"]);
@@ -66,6 +66,10 @@ it("says from which backup the server came, and what only the owner can do", asy
   // Where the messages went is in no backup, so the owner has to do it again.
   fireEvent.click(screen.getByRole("button", { name: "alerts" }));
   expect(go.onOpenSettings).toHaveBeenLastCalledWith("alerts");
+  // So are the place for the copies and the times of the backups.
+  expect(words()).toContain("If the old server sent its backups away, or made them at other times, set that up again under Backup and restore. Until then no copy leaves this server.");
+  fireEvent.click(screen.getByRole("button", { name: "Backup and restore" }));
+  expect(go.onNavigate).toHaveBeenLastCalledWith("backups");
 });
 
 it("names what is lost with the old server before it says to turn that off", async () => {
@@ -168,7 +172,7 @@ it("leads to the page Backup and restore when the opened files are gone", async 
   expect(words()).toContain("One database did not come back:");
   expect(words()).toContain("crm can still come back when nothing is in the way any more. Upload the backup file under Backup and restore and restore from there.");
   expect(words()).not.toContain("sudo");
-  fireEvent.click(screen.getByRole("button", { name: "Backup and restore" }));
+  fireEvent.click(screen.getAllByRole("button", { name: "Backup and restore" })[0]);
   expect(go.onNavigate).toHaveBeenCalledWith("backups");
 });
 

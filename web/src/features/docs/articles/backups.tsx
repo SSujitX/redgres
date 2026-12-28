@@ -654,7 +654,15 @@ export function MoveServer() {
         </li>
         <li>
           If you had chosen other days or another time for the backups, choose them again. Until then the new server makes
-          one every day at 02:30. The same holds for the copies away from the server.
+          one every day at 02:30.
+        </li>
+        <li>
+          If copies went away from the old server, set them up again on the page <Ui>Backup and restore</Ui>, under{" "}
+          <Ui>Copies away from this server</Ui>. Until then none leaves the new server.
+        </li>
+        <li>
+          If the old server asked for a code at sign-in, turn that on again in <Ui>Settings</Ui>, under{" "}
+          <Ui>Your sign-in</Ui>.
         </li>
         <li>
           Change your password if you signed in at an address with port 8989. There it was not encrypted.

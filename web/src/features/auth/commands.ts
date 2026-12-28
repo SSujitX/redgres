@@ -7,6 +7,9 @@ export const newOwnerPassword = "sudo /opt/redgres/current/redgres create-owner 
 /** Asks for the password of the file that the first page sent, and brings everything in it back. */
 export const restoreEverything = "sudo /opt/redgres/current/redgres restore";
 
+/** Loads a copy that Redgres sent to another place. It asks for the place and names the command that restores the file. */
+export const fetchCopy = "sudo /opt/redgres/current/redgres backup fetch";
+
 /** One word of a command, whatever the name of a database holds. */
 function shellWord(name: string): string {
   if (/^[A-Za-z0-9_.][A-Za-z0-9_.-]*$/.test(name)) {

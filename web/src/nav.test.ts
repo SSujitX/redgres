@@ -89,6 +89,14 @@ describe("filterNav", () => {
     ["switches", ["settings"]],
     ["change password", ["settings"]],
     ["url", ["postgres"]],
+    ["2fa", ["settings"]],
+    ["second step", ["settings"]],
+    ["recovery code", ["settings"]],
+    ["sign-in", ["settings"]],
+    ["s3", ["backups"]],
+    ["sftp", ["backups"]],
+    ["copies", ["backups"]],
+    ["automatic", ["backups"]],
   ])("finds a page by another word for it: %s", (query, ids) => {
     expect(filterNav(query).map((entry) => entry.id)).toEqual(ids);
   });

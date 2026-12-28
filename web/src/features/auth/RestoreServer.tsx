@@ -14,7 +14,7 @@ import type { Sending } from "../backups/fileSender";
 import { Step, type StepState } from "../domain/DomainParts";
 import { plainSize, sizeOf } from "../server/words";
 import AuthFrame from "./AuthFrame";
-import { makeSetupLink, newOwnerPassword, restoreEverything } from "./commands";
+import { fetchCopy, makeSetupLink, newOwnerPassword, restoreEverything } from "./commands";
 import type { SetupUpload } from "./useSetupFile";
 
 type RestoreServerProps = {
@@ -127,6 +127,7 @@ function ChooseFile({ upload: { stage, here, arrived, sending, problem, offering
   const errorId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const complete = stage === "following";
+  const nothingYet = !offering && !(complete && here) && !sending && !(here && arrived > 0);
   const name = <span className="identifier">{displayText(offering || (here?.name ?? ""))}</span>;
   return (
     <>
@@ -150,7 +151,10 @@ function ChooseFile({ upload: { stage, here, arrived, sending, problem, offering
           {sizeOf(arrived, here.size)} of {name} are here. Choose the same file again, and it goes on where it stopped.
         </p>
       ) : (
-        <p>The file you downloaded under Backup and restore. It stays locked on its way.</p>
+        <p>
+          The file you downloaded under Backup and restore, or a copy that Redgres sent to another place. It stays locked
+          on its way.
+        </p>
       )}
       {problem && !locked ? (
         <p id={errorId} className="form-error" role="alert">
@@ -189,6 +193,12 @@ function ChooseFile({ upload: { stage, here, arrived, sending, problem, offering
           ) : null}
         </>
       )}
+      {nothingYet && !locked ? (
+        <>
+          <p>The server can also load such a copy itself. This command asks for the place and says how to go on.</p>
+          <CopyCommand text={fetchCopy} label="Copy the command that loads a copy" />
+        </>
+      ) : null}
     </>
   );
 }

@@ -53,7 +53,7 @@ func TestDomainOAuthFlow(t *testing.T) {
 	srv.cfg.CloudflareOAuthTokenURL = oauthSrv.URL + "/oauth2/token"
 	srv.cfg.CloudflareOAuthRevokeURL = oauthSrv.URL + "/oauth2/revoke"
 
-	rec := serve(handler, authed(http.MethodPost, "/api/v1/domain/oauth-client", cookie, csrf, `{"client_id":"cid","client_secret":"csecret"}`))
+	rec := serve(handler, authed(http.MethodPost, "/api/v1/domain/oauth-client", cookie, csrf, oauthClientBody(ownerPassword)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("oauth client = %d %s", rec.Code, rec.Body.String())
 	}
@@ -61,7 +61,7 @@ func TestDomainOAuthFlow(t *testing.T) {
 		t.Fatal("client secret leaked")
 	}
 
-	rec = serve(handler, authed(http.MethodPost, "/api/v1/domain/oauth/start", cookie, csrf, `{}`))
+	rec = serve(handler, authed(http.MethodPost, "/api/v1/domain/oauth/start", cookie, csrf, oauthStartBody(ownerPassword)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("oauth start = %d %s", rec.Code, rec.Body.String())
 	}
@@ -72,7 +72,7 @@ func TestDomainOAuthFlow(t *testing.T) {
 		t.Fatalf("bad state = %d %s", rec.Code, rec.Header().Get("Location"))
 	}
 
-	rec = serve(handler, authed(http.MethodPost, "/api/v1/domain/oauth/start", cookie, csrf, `{}`))
+	rec = serve(handler, authed(http.MethodPost, "/api/v1/domain/oauth/start", cookie, csrf, oauthStartBody(ownerPassword)))
 	if rec.Code != http.StatusOK {
 		t.Fatal(rec.Body.String())
 	}

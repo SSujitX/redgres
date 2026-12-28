@@ -457,7 +457,8 @@ func TestEverythingComesBackInOneScreen(t *testing.T) {
 
   The opened files stay here until {until}.
 
-  Still to do       domain, access from other computers, API keys, second step
+  Still to do       domain, access from other computers, API keys, second step,
+                    alerts, copies away from this server, times of the backups
   Full log          journalctl -u redgres-restore.service
 `}
 	narrow := pictures{summary: `
@@ -496,7 +497,9 @@ func TestEverythingComesBackInOneScreen(t *testing.T) {
   The opened files stay here until {until}.
 
   Still to do       domain, access from other computers,
-                    API keys, second step
+                    API keys, second step,
+                    alerts, copies away from this server,
+                    times of the backups
   Full log          journalctl -u redgres-restore.service
 `}
 	for cols, want := range map[int]pictures{60: narrow, 80: wide, 120: wide} {

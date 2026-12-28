@@ -57,6 +57,25 @@ function command(id: string): ServerCommand {
   return found;
 }
 
+it("the connections of PostgreSQL that are kept free and those that are left are together all of them", () => {
+  const { text } = show("postgres-connect");
+  const row = (name: string) =>
+    within(within(text()).getByRole("row", { name: new RegExp(`^${name}`) }))
+      .getAllByRole("cell")
+      .map((cell) => Number(cell.textContent));
+  const [all, console, root, left] = ["Together", "Kept free for this console", "Kept free for root", "Left for websites"].map(row);
+  expect(left).toEqual([87, 187]);
+  expect(all.map((one, size) => one - console[size] - root[size])).toEqual(left);
+});
+
+it("the way to another server ends with what the owner has to turn on there again", () => {
+  const { text } = show("move-server");
+  const steps = within(text()).getAllByRole("listitem").map((item) => item.textContent ?? "");
+  for (const again of ["alerts", "Copies away from this server", "code at sign-in", "API keys"]) {
+    expect(steps.some((step) => step.includes(again)), again).toBe(true);
+  }
+});
+
 describe.each(systems)("the commands on %s", (system) => {
   const serverCommands = commandsFor(system);
 

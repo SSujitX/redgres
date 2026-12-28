@@ -172,6 +172,17 @@ describe("a backup file on the first page of a new server", () => {
     expect(server.asked).toBe(asked);
   });
 
+  it("names the copies at another place, and the command that loads one, until a file is chosen", async () => {
+    stubServer();
+    await openRestore();
+    expect(current().getByText("The file you downloaded under Backup and restore, or a copy that Redgres sent to another place. It stays locked on its way.")).toBeTruthy();
+    const load = wholeCommand("sudo /opt/redgres/current/redgres backup fetch");
+    expect(current().getByText(load)).toBeTruthy();
+    await choose(backupFile());
+    await screen.findByText("Waiting for the password.");
+    expect(screen.queryByText(load)).toBeNull();
+  });
+
   it("keeps no secret in the browser, only the word that a file was sent", async () => {
     const server = stubServer();
     await openRestore();

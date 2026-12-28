@@ -311,7 +311,7 @@ it("says what one failure cost, and that the rest is there", () => {
   expect(end({ ...failed, untested: bad.untested }, "restore_test_failed").title).toBe("The backup is done, but the restore test failed for crm, and for Redis.");
   // Not one database could be restored, so there is no backup to rely on.
   expect(end({ ...last, test: "failed", databases: last.databases.slice(0, 2).map((one) => ({ ...one, test: "failed" as const })) }, "restore_test_failed").kind).toBe("failed");
-  expect([last, first, bad, { ...last, test: "running" as const }].map(testOfRedis)).toEqual(["passed", "not_tested", "failed", "running"]);
+  expect([last, second, bad, { ...last, test: "running" as const }].map(testOfRedis)).toEqual(["passed", "not_tested", "failed", "running"]);
 
   expect(end(second)).toEqual({ kind: "done", title: "The backup is done. One of each day is tested." });
   expect(end(severalADay[5])).toEqual({ kind: "partly", title: "The backup is done, but storefront was not tested.", reason: { text: "Not enough room for the test.", way: "room" } });

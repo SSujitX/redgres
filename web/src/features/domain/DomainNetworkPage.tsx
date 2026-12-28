@@ -23,10 +23,12 @@ import {
 } from "../../api/domain";
 import { loadMessage } from "../../api/client";
 import Choice from "../../components/Choice";
-import Dialog from "../../components/Dialog";
+import { wrongOwnerPassword } from "../../components/DestructiveDialog";
+import Dialog, { DialogError } from "../../components/Dialog";
 import Icon from "../../components/icons";
 import LoadProblem from "../../components/LoadProblem";
 import NameField from "../../components/NameField";
+import PasswordField from "../../components/PasswordField";
 import ServiceLead from "../../components/ServiceRow";
 import { isPrivateConnection } from "../../connection";
 import SettingRow from "../settings/SettingRow";
@@ -208,6 +210,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
 
   const [oauthClientID, setOauthClientID] = useState("");
   const [oauthClientSecret, setOauthClientSecret] = useState("");
+  const [oauthPassword, setOauthPassword] = useState("");
   const [oauthError, setOauthError] = useState("");
   const [oauthBusy, setOauthBusy] = useState(false);
 
@@ -593,20 +596,26 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
     event.preventDefault();
     const clientID = oauthClientID.trim();
     const clientSecret = oauthClientSecret.trim();
-    if (clientID === "" || clientSecret === "" || oauthBusy) {
-      setOauthError("Enter the client ID and the client secret.");
+    if (clientID === "" || clientSecret === "" || oauthPassword === "" || oauthBusy) {
+      setOauthError("Enter the client ID, the client secret and your Redgres password.");
       return;
     }
     setOauthBusy(true);
     setOauthError("");
     try {
-      const storeResult = await setDomainOAuthClient(clientID, clientSecret, csrf);
+      const storeResult = await setDomainOAuthClient(clientID, clientSecret, oauthPassword, csrf);
+      const refused = storeResult.body.error?.code;
+      if (refused === "reauth_required" || refused === "rate_limited") {
+        // Nothing was stored, and only the password has to be typed again.
+        setOauthError(refused === "reauth_required" ? wrongOwnerPassword : errorMessage(storeResult.body, ""));
+        return;
+      }
       setOauthClientSecret("");
       if (storeResult.status !== 200) {
         setOauthError(errorMessage(storeResult.body, "The OAuth client was not stored. Try again in a few minutes."));
         return;
       }
-      const startResult = await startDomainOAuth(csrf);
+      const startResult = await startDomainOAuth(oauthPassword, csrf);
       if (startResult.status === 200 && typeof startResult.body.authorize_url === "string") {
         window.location.assign(startResult.body.authorize_url);
         return;
@@ -616,6 +625,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
       setOauthClientSecret("");
       setOauthError("Redgres did not answer. Enter the secret again and try once more.");
     } finally {
+      setOauthPassword("");
       setOauthBusy(false);
     }
   }
@@ -1368,8 +1378,18 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
                   }}
                 />
               </div>
+              <DialogError value={{ id: "domain-oauth-error", text: oauthError }}>
+                <PasswordField
+                  value={oauthPassword}
+                  submitting={oauthBusy}
+                  onChange={(value) => {
+                    setOauthPassword(value);
+                    setOauthError("");
+                  }}
+                />
+              </DialogError>
               {oauthError ? (
-                <p className="form-error" role="alert">
+                <p id="domain-oauth-error" className="form-error" role="alert">
                   {oauthError}
                 </p>
               ) : null}
@@ -1377,7 +1397,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
                 <button
                   type="submit"
                   className="primary-button"
-                  disabled={oauthBusy || oauthClientID.trim() === "" || oauthClientSecret.trim() === ""}
+                  disabled={oauthBusy || oauthClientID.trim() === "" || oauthClientSecret.trim() === "" || oauthPassword === ""}
                 >
                   Connect Cloudflare
                 </button>
@@ -1515,7 +1535,8 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
       ) : null}
       {oauthUnconfirmed ? (
         <p className="form-warning" role="alert">
-          Cloudflare OAuth did not finish. The previous authorization is unchanged. Start the connection again.
+          Cloudflare OAuth did not finish. The previous authorization is unchanged. Start the connection again, and sign
+          in at Cloudflare with the account that has this domain.
         </p>
       ) : null}
       {firewallWarning ? (

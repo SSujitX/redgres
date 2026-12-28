@@ -12,7 +12,7 @@ const none = "There is no backup that could bring this database back. Make one f
 
 const refusals: Partial<Record<string, string>> = {
   "Backup is older than 24 hours.": "The last backup is older than 24 hours. Make a new one first.",
-  "Off-host copy is incomplete.": "The last tested backup has not left this server yet. Download it first.",
+  "Off-host copy is incomplete.": "The last tested backup has not left this server yet. Download it, or send it away with Copy now.",
   "Restore evidence is missing or stale.": "The last backup did not pass its restore test. Make a new one first.",
   "Backup has no matching PostgreSQL artifact.": "The last backup is without this database. Make a new one first.",
   "Backup manifest is invalid.": none,
@@ -40,7 +40,7 @@ export function dropRefusal(error: ApiErrorBody["error"], foreign: boolean): Dro
     return { text: "The last backup is from before Redgres managed this database, so no download has it. Make a new one first.", leads: true, fileOf: "" };
   }
   if (fields?.reason === "not_downloaded") {
-    return { text: "The last tested backup has not left this server yet. Download it first.", leads: true, fileOf: "" };
+    return { text: "The last tested backup has not left this server yet. Download it, or send it away with Copy now.", leads: true, fileOf: "" };
   }
   if (fields?.reason === "not_tested") {
     return { text: untested[fields.why ?? ""] ?? untested.once_a_day!, leads: true, fileOf: "" };
