@@ -664,6 +664,16 @@ test.describe("updates and clean-up", () => {
       for (const button of await page.locator(".care-page :is(.primary-button, .text-button)").all()) {
         expect((await button.boundingBox())?.height).toBeGreaterThanOrEqual(44);
       }
+      // The links below the notes are a row of their own, so a finger gets the room around them.
+      for (const name of ["Changelog", "1.4.0 on GitHub"]) {
+        const reached = await page.getByRole("link", { name }).evaluate((link) => {
+          link.scrollIntoView({ block: "center" });
+          const box = link.getBoundingClientRect();
+          const middle = (box.top + box.bottom) / 2;
+          return [middle - 20, middle + 20].map((y) => document.elementFromPoint(box.left + 6, y) === link);
+        });
+        expect(reached, name).toEqual([true, true]);
+      }
       // The name of a part checks its box.
       await page.getByText("Downloaded packages", { exact: true }).tap();
       await expect(page.getByRole("checkbox", { name: "Downloaded packages" })).not.toBeChecked();

@@ -149,7 +149,7 @@
   white-space: nowrap;
 }
 
-/* A button, because the address of the page does not change. */
+/* A button, because the address of the page does not change, or a link that leads out of the console. */
 .doc-link {
   display: inline;
   padding: 0;

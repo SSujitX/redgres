@@ -36,7 +36,7 @@ function startOf(sections: Section[]): Section[] {
 
 export function OutsideLink({ href, children }: { href: string; children: string }) {
   return (
-    <a href={href} target="_blank" rel="noreferrer">
+    <a href={href} className="doc-link" target="_blank" rel="noreferrer">
       {children}
     </a>
   );
