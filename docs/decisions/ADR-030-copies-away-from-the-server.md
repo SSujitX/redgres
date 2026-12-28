@@ -26,7 +26,7 @@ What makes this more than a form with fields:
 
 4. **A helper of root on a socket**, as the terminal has one: `redgres-copies.socket` (`root:redgres`, 0660) and `redgres-copies.service`. It knows seven requests: key, test, save, off, send, wake, password. It has one capability, to read the files of a backup, may write only its own settings and its record, and ends after a minute without work.
 5. **The backup job asks for a copy at one place, after it has let go of its lock**, and does not wait. A copy never holds up a backup, and one that fails never makes a backup count as failed. When a new backup is there before the old one has arrived, only the newest waits: nothing is sent twice, and no queue grows.
-6. **Every backup that is good enough to be downloaded is sent**, also one without a database or whose test failed or did not run. It can be all that is left. Backups by hand go only when the owner wants it. One that is still being tested belongs to root and is not sent: until its end the one before it is the newest.
+6. **Every backup that is good enough to be downloaded is sent**, also one without a database or whose test failed or did not run. It can be all that is left. Backups by hand go only when the owner wants it, or when nothing was sent to the place yet. One that is still being tested belongs to root and is not sent: until its end the one before it is the newest.
 7. **A copy that fails is tried again** after 5 minutes, half an hour and 2 hours, and then with the next backup. After a restart of the server the half-hour look of [ADR-027](ADR-027-the-owner-chooses-when-backups-run.md) wakes the helper, which goes on. What a copy that was cut off left behind is removed before the next one.
 
 ### What protects it

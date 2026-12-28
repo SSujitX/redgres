@@ -82,8 +82,9 @@ export function AlertsArticle() {
           They have been waiting for more than 14 days, or the server has needed a restart for more than three days.
         </Term>
         <Term name="Sign-ins">
-          Somebody typed your right password and did not get past the code of the second step. Ten were refused within one
-          hour. Or somebody signed in from an address that was not seen in the last 90 days, which you can turn off.
+          Somebody typed your right password and did not get past the code of the second step. Ten sign-ins were refused
+          within one hour. Or somebody signed in from an address that was not seen in the last 90 days, which you can
+          turn off.
         </Term>
       </Terms>
       <p>

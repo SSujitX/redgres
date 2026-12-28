@@ -152,7 +152,7 @@ The restore job of 8.2 uses the same sandbox. The commands of section 8 do not: 
 
 ### 5.1 By Redgres itself
 
-The owner names one place on the page **Backup and restore**: a storage with S3 or a server with SFTP ([ADR-030](decisions/ADR-030-copies-away-from-the-server.md)). After each automatic backup, and after one by hand if the owner wants that, `redgres-copies.service` sends it there.
+The owner names one place on the page **Backup and restore**: a storage with S3 or a server with SFTP ([ADR-030](decisions/ADR-030-copies-away-from-the-server.md)). After each automatic backup, and after one by hand if the owner wants that or nothing was sent there yet, `redgres-copies.service` sends it there.
 
 - **What goes** is the same locked file as a download, `redgres-SERVER-DATE-TIME-SENDER.age`: the databases, Redis, the records of Redgres and the key of the vault, locked with the password of the copies. It is made while it is sent, so it needs no room on the disk. A set that failed its test goes as well, because it may be all that is left; the file says so. While a set is still being tested, the one before it counts as the newest.
 - **What it needs there:** a bucket and a key that may write, read, list and delete in it, or a user with SFTP. A key that may not delete or list is enough when nothing is to be deleted. A provider that asks for a region says so in the test.
