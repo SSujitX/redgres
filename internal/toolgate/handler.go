@@ -2,15 +2,18 @@ package toolgate
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httputil"
+	"net/netip"
 	"net/url"
 	"os"
 	"strings"
 	"time"
 
+	"github.com/SSujitX/redgres/internal/localpeer"
 	"github.com/SSujitX/redgres/internal/securefile"
 )
 
@@ -21,6 +24,9 @@ const liveCheckInterval = 15 * time.Second
 const secretHeader = "X-Pgadmin-Webserver-Secret"
 
 const maxSecretBytes = 4096
+
+// pgAdminAccount is the account of pgAdmin in its container, which is the same number on the server.
+const pgAdminAccount = 5050
 
 // Gate reverse-proxies one expert tool after a valid launch cookie.
 type Gate struct {
@@ -34,6 +40,7 @@ type Gate struct {
 	// program of the server reaches pgAdmin on loopback and could name the owner itself.
 	SecretFile string
 	checkEvery time.Duration
+	listener   func(netip.AddrPort) (uint32, bool)
 }
 
 func NewGate(tool, upstream string, store *Memory, secure bool, consoleURL string) (*Gate, error) {
@@ -55,6 +62,7 @@ func NewGate(tool, upstream string, store *Memory, secure bool, consoleURL strin
 		Origin:   NewOrigin(PreferredConsoleURL(consoleURL, "")),
 
 		checkEvery: liveCheckInterval,
+		listener:   localpeer.Listener,
 	}, nil
 }
 
@@ -86,8 +94,11 @@ func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if g.SecretFile != "" {
 		// Read for every request: --repair can write a new one while the console runs.
 		if secret = readSecret(g.SecretFile); secret == "" {
-			w.Header().Set("Cache-Control", "no-store")
-			http.Error(w, "Redgres cannot read its secret for this tool. Run the installer again with --repair.", http.StatusServiceUnavailable)
+			refuse(w, "Redgres cannot read its secret for this tool. Run upgrade.sh with --repair, then try again.")
+			return
+		}
+		if problem := g.notPgAdmin(); problem != "" {
+			refuse(w, problem)
 			return
 		}
 	}
@@ -107,6 +118,29 @@ func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	proxy.ServeHTTP(w, r)
+}
+
+// notPgAdmin says why the secret stays here, or nothing. While pgAdmin is away, for example
+// during an update, any program of the server can take its port, wait there for the secret,
+// and sign in with it later.
+func (g *Gate) notPgAdmin() string {
+	at, err := netip.ParseAddrPort(g.Upstream.Host)
+	account, ok := uint32(0), false
+	if err == nil {
+		account, ok = g.listener(at)
+	}
+	switch {
+	case !ok:
+		return "pgAdmin does not answer. If it started just now, try again in a minute. Otherwise start it again on the server, as root: docker restart redgres-pgadmin"
+	case account != pgAdminAccount:
+		return fmt.Sprintf("Another program of this server has taken the port of pgAdmin. Redgres sent it nothing. This names it, as root: ss -ltnp 'sport = :%d'. End it, then run: docker restart redgres-pgadmin", at.Port())
+	}
+	return ""
+}
+
+func refuse(w http.ResponseWriter, message string) {
+	w.Header().Set("Cache-Control", "no-store")
+	http.Error(w, message, http.StatusServiceUnavailable)
 }
 
 func readSecret(path string) string {

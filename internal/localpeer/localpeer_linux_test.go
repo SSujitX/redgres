@@ -33,6 +33,31 @@ func TestAccountOfThisProcess(t *testing.T) {
 	}
 }
 
+// Who listens at an address, and nobody where nothing does or where a program takes all addresses.
+func TestListenerOfThisProcess(t *testing.T) {
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := netip.MustParseAddrPort(listener.Addr().String())
+	if uid, ok := Listener(at); !ok || int(uid) != os.Geteuid() {
+		t.Errorf("got %d %v, want %d", uid, ok, os.Geteuid())
+	}
+	listener.Close()
+	if uid, ok := Listener(at); ok {
+		t.Errorf("a closed port belongs to %d", uid)
+	}
+	every, err := net.Listen("tcp4", "0.0.0.0:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer every.Close()
+	port := netip.MustParseAddrPort(every.Addr().String()).Port()
+	if uid, ok := Listener(netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), port)); ok {
+		t.Errorf("a program that listens at every address counts as %d", uid)
+	}
+}
+
 // A program can send its request and close at once. The kernel still has the connection then, and says that it is of
 // root, because nobody holds it any more. A website on this server must not become root that way.
 func TestAProgramThatClosedIsNobody(t *testing.T) {

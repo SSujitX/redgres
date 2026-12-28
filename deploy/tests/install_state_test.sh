@@ -971,9 +971,15 @@ t 'the secret between the console and pgAdmin is in two files and nowhere else' 
   [[ "$(stat -c %a "${W}/etc/pgadmin/pgadmin.gate") $(stat -c %a "${W}/var/secrets/pgadmin.gate")" == "400 600" ]]
   [[ "${EUID}" -ne 0 || "$(stat -c %u "${W}/etc/pgadmin/pgadmin.gate")" == 5050 ]]; belongs redgres:redgres "${W}/var/secrets/pgadmin.gate"
   [[ "$(grep -rlF "${secret}" "${W}" | sort | tr "\n" " ")" == "${W}/etc/pgadmin/pgadmin.gate ${W}/var/secrets/pgadmin.gate " ]]
-  ! redgres_expert_tools_compose_yaml | grep -F "${secret}"
+  redgres_expert_tools_compose_yaml >"${W}/one.yml"; ! grep -F "${secret}" "${W}/one.yml"
   echo changed >"${W}/var/secrets/pgadmin.gate"; redgres_write_pgadmin_files >"${W}/out"
-  [[ "$(cat "${W}/etc/pgadmin/pgadmin.gate") $(cat "${W}/var/secrets/pgadmin.gate")" == "${secret} ${secret}" ]]'
+  [[ "$(cat "${W}/etc/pgadmin/pgadmin.gate") $(cat "${W}/var/secrets/pgadmin.gate")" == "${secret} ${secret}" ]]
+  redgres_expert_tools_compose_yaml | cmp - "${W}/one.yml"
+  # pgAdmin reads it at its start only. So a new one changes the settings of its container, which
+  # Compose makes again then. Otherwise a secret that somebody saw would go on signing in.
+  rm "${W}/etc/pgadmin/pgadmin.gate" "${W}/var/secrets/pgadmin.gate"; redgres_write_pgadmin_files >"${W}/out"
+  [[ "$(cat "${W}/etc/pgadmin/pgadmin.gate")" != "${secret}" ]]
+  [[ "$(redgres_expert_tools_compose_yaml | diff "${W}/one.yml" - | grep -c "^> .*labels: { com.redgres.pgadmin.gate: \"[0-9a-f]\{16\}\" }$")" == 1 ]]'
 t 'an older server keeps its pgAdmin passwords, unless they are not from the installer' '
   mkdir "${W}/var/secrets"; old=AAAABBBBCCCCDDDDEEEEFFFFGGGG+/12
   echo "${old}" >"${W}/var/secrets/pgadmin.master"; printf "%s\n" "\${HOME}\$(id)" >"${W}/var/secrets/pgadmin.pass"
