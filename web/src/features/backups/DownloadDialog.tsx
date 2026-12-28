@@ -5,7 +5,7 @@ import { countOf } from "../../text/formatCount";
 import { listOf, plainSize } from "../server/words";
 import BackupDialog from "./BackupDialog";
 import { BroughtIn, NotEncrypted, Said, type Go } from "./BackupParts";
-import { lacksOf, momentIn, notRestored, testOfRedis, untriedOf, whyUntested, type Phrase } from "./backupText";
+import { lacksOf, leftOutOf, momentIn, notRestored, testOfRedis, untriedOf, whyUntested, type Phrase } from "./backupText";
 import FilePassword, { isFilePassword } from "./FilePassword";
 
 type DownloadDialogProps = {
@@ -55,6 +55,7 @@ export default function DownloadDialog({ backup, running, csrf, go, onReady, ...
     without.some(({ part }) => part === "records") ? "" : "the records of Redgres",
   ].filter(Boolean);
   const lacking = lacksOf(backup);
+  const single = leftOutOf(backup).length + without.length === 1 && without[0]?.part !== "records";
   const doubted = doubt(backup);
   const foreign = outside.filter(({ kind }) => kind === "database").map(({ name }) => name);
   return (
@@ -82,7 +83,7 @@ export default function DownloadDialog({ backup, running, csrf, go, onReady, ...
           ) : null}
           {lacking.length > 0 ? (
             <p className="form-warning">
-              This backup is without <Said text={lacking} />, because {typeof lacking === "string" && without.length === 1 ? "it" : "they"} could not be saved.
+              This backup is without <Said text={lacking} />, because {single ? "it" : "they"} could not be saved.
             </p>
           ) : null}
           {foreign.length > 0 ? (

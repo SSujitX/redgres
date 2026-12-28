@@ -1312,6 +1312,17 @@ it("says what a backup is without and what nobody tested, and that the rest is s
 });
 
 it("offers Redis only from a backup that has it, and from none whose copy did not load", async () => {
+it.each<[string, Partial<(typeof backups)[number]>, string]>([
+  ["two databases", { missing: [{ name: "blog", reason: "dump_failed" }, { name: "crm", reason: "dump_failed" }] }, "blog and crm, because they"],
+  ["a database and Redis", { missing: [{ name: "blog", reason: "dump_failed" }], without: [{ part: "redis", reason: "redis_backup_failed" }] }, "blog, and without Redis, because they"],
+  ["the records", { without: [{ part: "records", reason: "sqlite_backup_failed" }] }, "the records of Redgres, because they"],
+])("says that several could not be saved: %s", async (_what, lacks, words) => {
+  body.backups = [{ ...backups[0], ...lacks }];
+  await open();
+  press("Download the backup of today, 02:41 UTC");
+  expect(text(dialog())).toContain(`This backup is without ${words} could not be saved.`);
+});
+
   const bad = { ...backups[0], untested: [{ part: "redis", reason: "restore_failed" }] };
   body.backups = [severalADay[0], bad, backups[1]];
   await open();
