@@ -464,7 +464,7 @@ func TestEveryTroubleOfAPlaceHasWords(t *testing.T) {
 			}
 		}
 	}
-	if len(codes) != 23 {
+	if len(codes) != 24 {
 		t.Fatalf("%d codes: %v", len(codes), codes)
 	}
 	for _, code := range codes {

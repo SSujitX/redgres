@@ -21,6 +21,7 @@ const (
 	AddressUnknown  = "address_unknown"  // no such name
 	AddressRefused  = "address_refused"  // inside this server or its network
 	NoConnection    = "no_connection"    // nobody answers, or the line broke
+	HungUp          = "hung_up"          // it answered and ended the call before anybody signed in
 	Certificate     = "certificate"      // of another name, or from nobody that this server trusts
 	CertificateDate = "certificate_date" // not valid now, or the clock here is wrong
 	ClockWrong      = "clock"

@@ -27,8 +27,6 @@ const (
 	handshake = 10 * time.Second
 	// recordStep is how often the record says how much has gone.
 	recordStep = 2 * time.Second
-	// stopTime is for the end of a copy when the helper is stopped.
-	stopTime = 20 * time.Second
 )
 
 // again is how long the helper waits before it tries a whole copy once more. The parts of

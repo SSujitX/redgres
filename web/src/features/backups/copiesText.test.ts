@@ -17,7 +17,7 @@ it("has a sentence for every reason that the server knows", async () => {
   const places = files.readFileSync("../internal/copystore/copystore.go", "utf8").split("\nconst (")[1].split("\n)")[0];
   const work = files.readFileSync("../internal/backupwork/copies.go", "utf8").split("\nconst (")[2].split("\n)")[0];
   const codes = [...`${places}\n${work}`.matchAll(/^\s+\w+\s+= "([a-z_]+)"/gm)].map(([, code]) => code).filter((code) => code !== "internal");
-  expect(codes).toHaveLength(23);
+  expect(codes).toHaveLength(24);
   const usual = placeTrouble("something new");
   const said = codes.map((code) => placeTrouble(code));
   expect(said.filter((text) => text === usual)).toEqual([]);

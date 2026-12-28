@@ -315,6 +315,26 @@ func TestNothingStaysOfAnUploadThatFailed(t *testing.T) {
 	if err := store.Put(ctx, "b.age", 2500, io.MultiReader(bytes.NewReader(make([]byte, 1500)), readFunc(func([]byte) (int, error) { cancel(); return 0, ctx.Err() }))); err == nil || len(fake.uploads) != 0 {
 		t.Fatalf("%v, %v", err, fake.uploads)
 	}
+	// The same while the line is down: the program is stopped, and does not wait long.
+	fake.no = func(r *http.Request, _ int) (int, string) {
+		if r.Method == http.MethodDelete {
+			return 503, "SlowDown"
+		}
+		return 0, ""
+	}
+	var waits time.Duration
+	options.pause = func(ctx context.Context, _ int) error {
+		until, _ := ctx.Deadline()
+		waits = time.Until(until)
+		return context.DeadlineExceeded
+	}
+	ctx, cancel = context.WithCancel(context.Background())
+	if err := openPlace(t, place, options).Put(ctx, "d.age", 2500, readFunc(func([]byte) (int, error) { cancel(); return 0, ctx.Err() })); err == nil || waits <= 0 || waits > 10*time.Second {
+		t.Fatalf("%v, it waits %s", err, waits)
+	}
+	fake.no = nil
+	clear(fake.names)
+	clear(fake.uploads)
 	// What a power cut has left is found the next time, and only ours.
 	fake.names["x"], fake.uploads["x"] = "redgres/c.age", map[int][]byte{1: nil}
 	fake.names["y"], fake.uploads["y"] = "redgres/holiday.mov", map[int][]byte{1: nil}

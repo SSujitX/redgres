@@ -10,7 +10,7 @@ export MSYS_NO_PATHCONV=1
 s3_image=versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158
 # OpenSSH comes from the packages of this system, and the check says which one it was.
 system_image="${REDGRES_COPIES_IMAGE:-debian:13}"
-only="${1:-Real}"
+only="${1:-Real(Storage|SFTPServer|Places)}"
 
 cd "$(dirname "$0")/.."
 name="${REDGRES_COPIES_NAME:-redgres-copies-check}"
@@ -58,8 +58,10 @@ docker run -d --name "${name}-s3" --network "${name}" --network-alias storage.te
   -e ROOT_ACCESS_KEY_ID="${root_id}" -e ROOT_SECRET_ACCESS_KEY="${root_secret}" "${s3_image}" \
   --port :7070 --region eu-central-1 --cert /work/storage.pem --key /work/storage.key --iam-dir /accounts posix /data >/dev/null
 mkdir "${work}/keys"
+# OpenSSH hangs up for some minutes after so many wrong tries as the tests make.
 docker run -d --name "${name}-sftp" --network "${name}" --network-alias server.test -v "${shared}/keys:/keys" -e PASSWORD="${sftp_password}" "${name}" \
-  sh -c 'echo "backup-user:${PASSWORD}" | chpasswd && exec /usr/sbin/sshd -D -e -o StrictModes=no -o AuthorizedKeysFile=/keys/backup-user -o Subsystem="sftp internal-sftp"' >/dev/null
+  sh -c 'echo "backup-user:${PASSWORD}" | chpasswd && forgive=""; if /usr/sbin/sshd -T -o PerSourcePenalties=no >/dev/null 2>&1; then forgive="-o PerSourcePenalties=no"; fi
+    exec /usr/sbin/sshd -D -e ${forgive} -o StrictModes=no -o AuthorizedKeysFile=/keys/backup-user -o Subsystem="sftp internal-sftp"' >/dev/null
 
 # here COMMAND...: in a container of its own beside the servers. line.test leads to itself.
 here() {

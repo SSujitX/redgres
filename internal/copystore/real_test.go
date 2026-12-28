@@ -72,7 +72,7 @@ func TestARealStorage(t *testing.T) {
 	fails(t, "a certificate that nobody trusts", Certificate, list(place, stranger))
 	change := func(change func(*Place)) Place { other := place; change(&other); return other }
 	fails(t, "a bucket that is not there", BucketMissing, list(change(func(p *Place) { p.Bucket = "no-such-bucket" }), realOptions()))
-	fails(t, "a wrong secret", KeyRefused, list(change(func(p *Place) { p.Secret = "not the secret" }), realOptions()))
+	fails(t, "a wrong secret", KeyRefused, list(change(func(p *Place) { p.Secret = "not-the-secret" }), realOptions()))
 	fails(t, "an unknown key", KeyRefused, list(change(func(p *Place) { p.KeyID = "nobody" }), realOptions()))
 	fails(t, "another region", WrongRegion, list(change(func(p *Place) { p.Region = "us-west-1" }), realOptions()))
 

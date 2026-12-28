@@ -533,7 +533,7 @@ Lists are always there and never `null`; an object that does not exist is `null`
 
 | Code of a copy | Meaning |
 |---|---|
-| `address_unknown`, `no_connection` | There is no such name; nobody answers, or the line broke |
+| `address_unknown`, `no_connection`, `hung_up` | There is no such name; nobody answers, or the line broke; the server with SFTP answers and ends the connection before the sign-in, which OpenSSH does for some minutes after several wrong tries |
 | `address_refused`, `allowed_list` | The address is inside this server or its network and not in `allowed-addresses`; that file has a line which is no address |
 | `certificate`, `certificate_date`, `clock` | The certificate is not one for this address; it is not valid now; the storage refuses the time of this server |
 | `key_refused` | The key or password is not accepted |
