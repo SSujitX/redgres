@@ -227,6 +227,63 @@ func TestWrongCodesOfEverybodyMakeStrangersWait(t *testing.T) {
 	}
 }
 
+// Strangers who had the old password do not keep the owner waiting with the new one.
+func TestANewPasswordOfRootClearsTheWrongCodes(t *testing.T) {
+	step, _, secret, _ := twoStepOn(t)
+	now := stepDay
+	for range 2 * freeWrongCodes {
+		now = now.Add(maxCodePause)
+		if _, err := step.Use("000000", false, now); !errors.Is(err, ErrCodeWrong) {
+			t.Fatal(err)
+		}
+	}
+	now = now.Add(time.Minute)
+	if _, err := step.Use(codeAt(secret, now), false, now); !errors.Is(err, ErrRateLimited) {
+		t.Fatalf("nobody waits after %d wrong codes: %v", 2*freeWrongCodes, err)
+	}
+	if _, err := CreateOrReplaceOwner(step.DB, "", "another-good-password", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := step.Use(codeAt(secret, now), false, now); err != nil {
+		t.Fatalf("the owner still waits: %v", err)
+	}
+}
+
+// Two requests at once, as from a double click: one wins, and its key opens what is kept.
+func TestTurnedOnTwiceAtOnce(t *testing.T) {
+	for range 5 {
+		db := testDB(t)
+		owner := mustOwner(t, db)
+		step := TwoStep{DB: db, KeyFile: filepath.Join(t.TempDir(), "secrets", "two-step.key")}
+		secret, err := NewTOTPSecret()
+		if err != nil {
+			t.Fatal(err)
+		}
+		results := make(chan error, 4)
+		for range cap(results) {
+			go func() {
+				_, err := step.TurnOn(owner, secret, codeAt(secret, stepDay), byTest(), stepDay)
+				results <- err
+			}()
+		}
+		good := 0
+		for range cap(results) {
+			if err := <-results; err == nil {
+				good++
+			} else if !errors.Is(err, ErrTwoStepOn) {
+				t.Fatal(err)
+			}
+		}
+		if good != 1 {
+			t.Fatalf("turned on %d times", good)
+		}
+		later := stepDay.Add(time.Minute)
+		if _, err := step.Use(codeAt(secret, later), true, later); err != nil {
+			t.Fatalf("the code of the app: %v", err)
+		}
+	}
+}
+
 func TestCodePauseWithAClockSetBack(t *testing.T) {
 	if got := codePause(freeWrongCodes, stepDay.Format(time.RFC3339Nano), stepDay.Add(-time.Hour)); got != time.Second {
 		t.Fatalf("pause %v", got)

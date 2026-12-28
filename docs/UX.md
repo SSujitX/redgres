@@ -90,7 +90,7 @@ A dash marks a page that stands alone in the menu. `/setup` is outside the conso
 - The sign-in page shows no service state, host, version or counts.
 - **Username** has the focus when the page opens.
 - A wrong user name and a wrong password give the same answer: **Invalid username or password.** The password is then focused and selected.
-- With the second step on, the page asks for the code after the right password: **Enter your code**, one field, **Sign in**, and **Start again**. **Phone gone? Use a recovery code** changes the field and the keyboard of the phone. When the clocks of the server and of the computer differ, the refusal says both times, because nobody would find that alone.
+- With the second step on, the page asks for the code after the right password: **Enter your code**, one field, **Sign in**, and **Start again**. **Phone gone? Use a recovery code** changes the field and the keyboard of the phone. When the clocks of the server and of the computer differ, the refusal says both times, because nobody would find that alone. The fifth wrong code leads back to the password, and the page says that it was the fifth.
 - After too many attempts the button is disabled, and one message says what happened and counts down, for example "Too many login attempts. Try again in 1:30 minutes." **Change password** and **Terminal** do the same.
 - **Change password** says what is wrong before anything is sent: fewer than 15 characters, or two entries that differ. The button waits until both are right. Its first sentences say what follows: signing in again, the terminal opens with the new password if it is on, and all API keys stop working.
 - A password change leads to the sign-in page. When the new password did not reach the terminal, or nobody can tell, that page says so and shows the one command that gives it to the terminal. That stays after a failed sign-in.
@@ -739,7 +739,7 @@ Who may connect, what this console may change, how much it keeps, and where it w
 
 - It says what the password opens and what changing it ends, and **Change password** opens the same dialog as the owner menu.
 - **Second step at sign-in** says whether it is on, since when, and how many recovery codes are left. With three or fewer, **New recovery codes** is the strong button.
-- **Turn on** leads through three windows: the password; the QR code, the key as text and one code of the app; the ten recovery codes with **Copy all** and **Save as a file**. Closing the last one asks first until the codes were copied or saved. Nothing is on before the code was right.
+- **Turn on** leads through three windows: the password; the QR code, the key as text and one code of the app; the ten recovery codes with **Copy all** and **Save as a file**. Closing the last one asks first until the codes were copied or saved. Nothing is on before the code was right. When the answer to that code gets lost, the window says that it may be on already, and the row asks the server again as soon as the window closes.
 - **Turn off** and **New recovery codes** ask for the password and a code.
 
 ## Documentation

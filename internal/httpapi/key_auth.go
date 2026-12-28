@@ -126,8 +126,9 @@ func (s *Server) noteKeyUse(r *http.Request, key apikeys.Key, clientIP string, n
 }
 
 func (s *Server) writeKeyUnknown(w http.ResponseWriter, r *http.Request, clientIP string, now time.Time) {
-	if wrong, wait := s.keyFailures.add(clientIP, now, keyFailWindow); wrong > keyFailLimit {
-		if s.keyNotices.first("wrong|"+clientIP, now, wait) {
+	counted := visitorFrom(r).counted()
+	if wrong, wait := s.keyFailures.add(counted, now, keyFailWindow); wrong > keyFailLimit {
+		if s.keyNotices.first("wrong|"+counted, now, wait) {
 			_ = s.audit.Record("", "apikey.refused", "", "rate_limited", requestID(r), clientIP, nil)
 		}
 		writeRetryAfter(w, wait)

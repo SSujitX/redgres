@@ -181,7 +181,7 @@ func (s *Server) handleOwnerChangePassword(w http.ResponseWriter, r *http.Reques
 	now := time.Now().UTC()
 	reqID := requestID(r)
 
-	err := auth.ChangeOwnerPassword(s.db, sess.Username, body.CurrentPassword, body.NewPassword, ip, reqID, now)
+	err := auth.ChangeOwnerPassword(s.db, sess.Username, body.CurrentPassword, body.NewPassword, ip, visitorFrom(r).counted(), reqID, now)
 	if err != nil {
 		if remaining := auth.RateLimitRemaining(err); remaining > 0 {
 			w.Header().Set("Retry-After", strconv.Itoa(int(remaining.Seconds())+1))

@@ -21,11 +21,10 @@ export default function TwoStepRow({ csrf, answer, onSelectArticle }: TwoStepRow
   const [opened, setOpened] = useState<"on" | "off" | "codes" | null>(null);
   const rowRef = useRef<HTMLDivElement>(null);
 
-  function close(changed: boolean) {
+  // Always, because an answer can get lost: the server did it, and the dialog does not know.
+  function close() {
     setOpened(null);
-    if (changed) {
-      readAgain();
-    }
+    readAgain();
   }
 
   const left = state?.recovery_codes_left ?? 0;

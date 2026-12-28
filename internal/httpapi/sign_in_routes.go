@@ -24,17 +24,22 @@ const (
 
 	pendingLife       = auth.CodeTime
 	pendingWrongCodes = 5
-	maxPending        = 64
+	// One password is checked at a time, so it takes minutes until so many others are open
+	// that the oldest of everybody has to go.
+	maxPendingHere = 5
+	maxPending     = 4096
 
 	// While many wrong passwords come from everywhere, one attempt every two seconds is
 	// looked at from where the owner never signed in, and five may wait for that.
-	turnEvery = 2 * time.Second
-	longWait  = 10 * time.Second
+	turnEvery  = 2 * time.Second
+	maxWaiting = 5
+	crowdQuiet = 15 * time.Minute // of the audit log about such a crowd
 
 	codeWrongMessage       = "This code does not fit. Each code works once, and for about a minute."
+	lastCodeWrongMessage   = "This was the fifth wrong code. Enter your user name and password again."
 	codeLimitedMessage     = "Too many wrong codes. Try again later."
 	signInExpiredMessage   = "That took too long. Enter your user name and password again."
-	signInBusyMessage      = "Somebody is trying many passwords here. Try again in a few seconds."
+	signInBusyMessage      = "Somebody is trying many passwords here, so a new place has to wait. Try again later."
 	twoStepKeyLostMessage  = "Redgres cannot check the codes of your app, because the file with its key is gone. Use a recovery code."
 	passwordNeededMessage  = "Type your owner password again to see passwords."
 	endedBySignInReason    = "signed_in_elsewhere"
@@ -49,7 +54,9 @@ type signIns struct {
 	mu       sync.Mutex
 	pending  map[[sha256.Size]byte]*pendingSignIn
 	starting *startingTwoStep
-	turn     time.Time
+	waiting  map[string]bool // who waits for a turn
+	front    chan struct{}   // held by the one whose turn is next
+	turn     time.Time       // when that is
 }
 
 // pendingSignIn is a sign-in with the right password and without a code yet.
@@ -73,13 +80,24 @@ func (p *signIns) begin(owner auth.Owner, from, ip, requestID string, now time.T
 	if p.pending == nil {
 		p.pending = map[[sha256.Size]byte]*pendingSignIn{}
 	}
-	var oldest [sha256.Size]byte
-	for key, one := range p.pending {
-		if first, ok := p.pending[oldest]; !ok || one.until.Before(first.until) {
-			oldest = key
+	// The oldest of the same place makes room. Whoever has the password and begins again and
+	// again somewhere else can then not push out the owner, who is just typing the code.
+	here := 0
+	for _, one := range p.pending {
+		if one.from == from {
+			here++
 		}
 	}
-	if len(p.pending) >= maxPending {
+	if here >= maxPendingHere || len(p.pending) >= maxPending {
+		var oldest [sha256.Size]byte
+		for key, one := range p.pending {
+			if here >= maxPendingHere && one.from != from {
+				continue
+			}
+			if first, ok := p.pending[oldest]; !ok || one.until.Before(first.until) {
+				oldest = key
+			}
+		}
 		delete(p.pending, oldest)
 	}
 	p.pending[sha256.Sum256([]byte(token))] = &pendingSignIn{
@@ -152,39 +170,64 @@ func (p *signIns) givenUp(now time.Time) (without []pendingSignIn) {
 	return without
 }
 
-// waitTurn lets one attempt through every two seconds. It returns how long the visitor has
-// to stay away when too many wait already.
-func (p *signIns) waitTurn(ctx context.Context, now time.Time) time.Duration {
+// takePlace lets an attempt from a new place wait for its turn. Everybody has one place, so
+// that nobody alone takes them all. ok is false when none is left. leave gives it back.
+func (p *signIns) takePlace(from string) (leave func(), ok bool) {
 	p.mu.Lock()
-	if p.turn.Before(now) {
-		p.turn = now
+	defer p.mu.Unlock()
+	if p.waiting[from] || len(p.waiting) >= maxWaiting {
+		return nil, false
 	}
-	wait := p.turn.Sub(now)
-	if wait >= longWait {
-		p.mu.Unlock()
-		return wait
+	if p.waiting == nil {
+		p.waiting, p.front = map[string]bool{}, make(chan struct{}, 1)
 	}
-	p.turn = p.turn.Add(turnEvery)
+	p.waiting[from] = true
+	return func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		delete(p.waiting, from)
+	}, true
+}
+
+// waitTurn waits with a place until it is this one's turn, one every two seconds. It returns
+// false when the visitor hung up before that. The turn then belongs to the next one.
+func (p *signIns) waitTurn(ctx context.Context) bool {
+	select {
+	case p.front <- struct{}{}:
+		defer func() { <-p.front }()
+	case <-ctx.Done():
+		return false
+	}
+	p.mu.Lock()
+	wait := time.Until(p.turn)
 	p.mu.Unlock()
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	select {
 	case <-timer.C:
 	case <-ctx.Done():
+		return false
 	}
-	return 0
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.turn = time.Now().Add(turnEvery)
+	return true
 }
 
 // refuseSignIn answers an attempt that comes too early. It audits a lockout once, not once
 // per refused request. scope is empty when the whole address is locked out: a client can
 // invent a new username per request, so usernames must not multiply the rows.
 func (s *Server) refuseSignIn(w http.ResponseWriter, r *http.Request, remaining time.Duration, action, scope, username, message string) {
+	s.noteRefused(r, action, scope+"|"+visitorFrom(r).counted(), username, remaining)
 	writeRetryAfter(w, remaining)
-	ip := requestClientIP(r)
-	if s.lockouts.first(action+"|"+scope+"|"+visitorFrom(r).counted(), time.Now(), remaining) {
-		_ = s.audit.Record(username, action, username, "rate_limited", requestID(r), ip, map[string]any{"username": username})
-	}
 	s.writeError(w, r, http.StatusTooManyRequests, CodeRateLimited, message)
+}
+
+// noteRefused audits whom the brake holds, once for as long as it holds them.
+func (s *Server) noteRefused(r *http.Request, action, whom, username string, quiet time.Duration) {
+	if s.lockouts.first(action+"|"+whom, time.Now(), quiet) {
+		_ = s.audit.Record(username, action, username, "rate_limited", requestID(r), requestClientIP(r), map[string]any{"username": username})
+	}
 }
 
 func (s *Server) writeStorageError(w http.ResponseWriter, r *http.Request) {
@@ -200,30 +243,15 @@ func (s *Server) knownVisitor(r *http.Request, now time.Time) (bool, error) {
 	return auth.AttemptStore{DB: s.db}.Known(visitorFrom(r).counted(), now)
 }
 
-// waitWhileGuessed is the brake over all addresses. Whoever changes the address with every
-// attempt is not held by the count for one address.
-func (s *Server) waitWhileGuessed(w http.ResponseWriter, r *http.Request, username string, now time.Time) bool {
-	failures, err := auth.AttemptStore{DB: s.db}.Failures(now)
-	if err != nil {
-		s.writeStorageError(w, r)
-		return false
-	}
-	if failures < auth.ManyFailures {
-		return true
+// hasToWait is the brake over all addresses. Whoever changes the address with every attempt
+// is not held by the count for one address.
+func (s *Server) hasToWait(r *http.Request, now time.Time) (bool, error) {
+	failures, err := auth.AttemptStore{DB: s.db}.Failures(auth.IsLoopbackIP(requestClientIP(r)), now)
+	if err != nil || failures < auth.ManyFailures {
+		return false, err
 	}
 	known, err := s.knownVisitor(r, now)
-	if err != nil {
-		s.writeStorageError(w, r)
-		return false
-	}
-	if known {
-		return true
-	}
-	if stay := s.signIns.waitTurn(r.Context(), now); stay > 0 {
-		s.refuseSignIn(w, r, stay, auth.SignInRefused, "", username, signInBusyMessage)
-		return false
-	}
-	return r.Context().Err() == nil
+	return !known, err
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
@@ -254,14 +282,26 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.refuseSignIn(w, r, ipRemaining, auth.SignInRefused, "", username, rateLimitedMessage)
 		return
 	}
-	if !s.waitWhileGuessed(w, r, username, time.Now().UTC()) {
-		return
-	}
 	now := time.Now().UTC()
-	owner, lookupErr := auth.LookupOwnerByUsername(s.db, username)
-	if lookupErr != nil && !errors.Is(lookupErr, sql.ErrNoRows) {
+	waits, err := s.hasToWait(r, now)
+	if err != nil {
 		s.writeStorageError(w, r)
 		return
+	}
+	if waits {
+		place := visitorFrom(r).counted()
+		if !auth.IsLoopbackIP(ip) {
+			place = auth.AddressBlock(ip) // with a /64 each, one customer would take them all
+		}
+		leave, ok := s.signIns.takePlace(place)
+		if !ok {
+			// A crowd has as many addresses as it likes, so it is one row in the audit log.
+			s.noteRefused(r, auth.SignInRefused, "crowd", username, crowdQuiet)
+			writeRetryAfter(w, maxWaiting*turnEvery) // by then all who wait now had their turn
+			s.writeError(w, r, http.StatusTooManyRequests, CodeRateLimited, signInBusyMessage)
+			return
+		}
+		defer leave()
 	}
 	attempt, err := store.Reserve(username, visitorFrom(r).counted(), now)
 	if errors.Is(err, auth.ErrRateLimited) {
@@ -269,6 +309,16 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
+		s.writeStorageError(w, r)
+		return
+	}
+	if waits && !s.signIns.waitTurn(r.Context()) {
+		return // It stays counted: after five of them the address has to stay away.
+	}
+	now = time.Now().UTC()
+	owner, lookupErr := auth.LookupOwnerByUsername(s.db, username)
+	if lookupErr != nil && !errors.Is(lookupErr, sql.ErrNoRows) {
+		_ = store.Release(attempt) // nobody looked at the password
 		s.writeStorageError(w, r)
 		return
 	}
@@ -373,7 +423,8 @@ func (s *Server) handleLoginCode(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, auth.ErrCodeWrong):
 		_ = s.audit.Record(owner.Username, auth.CodeRefused, owner.Username, "failure", requestID(r), requestClientIP(r), map[string]any{"username": owner.Username})
 		if !s.signIns.wrongCode(token) {
-			s.signInExpired(w, r, token)
+			s.setSignInCookie(w, r, "", -1)
+			s.writeErrorFields(w, r, http.StatusUnauthorized, CodeSignInExpired, lastCodeWrongMessage, serverTime())
 			return
 		}
 		s.writeCodeWrong(w, r, http.StatusUnauthorized)
@@ -407,10 +458,14 @@ func (s *Server) useCode(r *http.Request, username, code string, now time.Time) 
 	return false, err
 }
 
-// writeCodeWrong says the time of the server too: a code fits only while the clocks of the
-// phone and the server agree, and that is the usual reason when it never does.
+// serverTime goes with every wrong code: a code fits only while the clocks of the phone and
+// the server agree, and that is the usual reason when it never does.
+func serverTime() map[string]string {
+	return map[string]string{"server_time": time.Now().UTC().Format(time.RFC3339)}
+}
+
 func (s *Server) writeCodeWrong(w http.ResponseWriter, r *http.Request, status int) {
-	s.writeErrorFields(w, r, status, CodeCodeWrong, codeWrongMessage, map[string]string{"server_time": time.Now().UTC().Format(time.RFC3339)})
+	s.writeErrorFields(w, r, status, CodeCodeWrong, codeWrongMessage, serverTime())
 }
 
 func (s *Server) signInExpired(w http.ResponseWriter, r *http.Request, token string) {

@@ -15,7 +15,7 @@ import (
 const (
 	startingLife = 10 * time.Minute
 
-	twoStepOnMessage       = "The second step is on already."
+	twoStepOnMessage       = "The second step is on already. If you got no recovery codes, make new ones."
 	twoStepOffMessage      = "The second step is off."
 	twoStepExpiredMessage  = "That took too long. Start again, and scan the new code."
 	twoStepInsecureMessage = "This connection is not encrypted, so somebody on the way could copy the key for your app. Open Redgres under its https address or through SSH."
@@ -173,6 +173,11 @@ func (s *Server) handleTwoStepOn(w http.ResponseWriter, r *http.Request) {
 	sess, now := sessionFrom(r), time.Now().UTC()
 	secret, ok := s.signIns.startedTwoStep(sess.TokenHash, now)
 	if !ok {
+		// The answer to the try before can be lost. Then it is on, and no key waits any more.
+		if status, err := s.twoStep().Status(); err == nil && status.On {
+			s.writeError(w, r, http.StatusConflict, CodeConflict, twoStepOnMessage)
+			return
+		}
 		s.writeError(w, r, http.StatusConflict, CodeSignInExpired, twoStepExpiredMessage)
 		return
 	}

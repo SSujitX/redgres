@@ -90,6 +90,9 @@ const (
 )
 
 func doTwoStep(path, what string, out io.Writer) error {
+	if what != "status" && what != "off" {
+		return errors.New(twoStepUsage)
+	}
 	db, err := database.Open(path)
 	if err != nil {
 		return err
@@ -123,8 +126,6 @@ func doTwoStep(path, what string, out io.Writer) error {
 		if said = twoStepWasOffText; was {
 			said = twoStepEndedText
 		}
-	default:
-		return errors.New(twoStepUsage)
 	}
 	_, err = fmt.Fprintln(out, said)
 	return err

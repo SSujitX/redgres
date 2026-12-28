@@ -100,6 +100,9 @@ CREATE TABLE IF NOT EXISTS session_facts (
 )`); err != nil {
 		return fmt.Errorf("create the tables of the sign-in: %w", err)
 	}
+	if err := rememberOlderSignIns(db, time.Now()); err != nil {
+		return fmt.Errorf("remember where the owner signed in before: %w", err)
+	}
 	return nil
 }
 
@@ -131,9 +134,26 @@ func (t TwoStep) TurnOn(owner Owner, secret []byte, code string, by ByOwner, now
 	if !ok {
 		return nil, ErrCodeWrong
 	}
-	if status, err := t.Status(); err != nil {
+	codes, err := newRecoveryCodes()
+	if err != nil {
 		return nil, err
-	} else if status.On {
+	}
+	// Everything after this waits for its turn, so that two requests at once do not make two
+	// key files and keep a key that only the first one opens.
+	tx, err := t.DB.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	// A row of an owner who is gone counts for nobody.
+	if _, err := tx.Exec(`DELETE FROM two_step WHERE owner_id <> ?`, owner.ID); err != nil {
+		return nil, err
+	}
+	var on bool
+	if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM two_step)`).Scan(&on); err != nil {
+		return nil, err
+	}
+	if on {
 		return nil, ErrTwoStepOn
 	}
 	key, err := t.key()
@@ -146,28 +166,9 @@ func (t TwoStep) TurnOn(owner Owner, secret []byte, code string, by ByOwner, now
 	if err != nil {
 		return nil, err
 	}
-	codes, err := newRecoveryCodes()
-	if err != nil {
+	if _, err := tx.Exec(`INSERT INTO two_step (id, owner_id, secret, turned_on_at, last_step) VALUES (1, ?, ?, ?, ?)`,
+		owner.ID, sealed, now.UTC().Format(time.RFC3339Nano), step); err != nil {
 		return nil, err
-	}
-	tx, err := t.DB.Begin()
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	// A row of an owner who is gone counts for nobody.
-	if _, err := tx.Exec(`DELETE FROM two_step WHERE owner_id <> ?`, owner.ID); err != nil {
-		return nil, err
-	}
-	result, err := tx.Exec(`INSERT INTO two_step (id, owner_id, secret, turned_on_at, last_step) VALUES (1, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
-		owner.ID, sealed, now.UTC().Format(time.RFC3339Nano), step)
-	if err != nil {
-		return nil, err
-	}
-	if made, err := result.RowsAffected(); err != nil {
-		return nil, err
-	} else if made == 0 {
-		return nil, ErrTwoStepOn
 	}
 	if err := storeRecoveryCodes(tx, codes); err != nil {
 		return nil, err

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -320,7 +321,11 @@ func TestWrongCodesEndTheSignIn(t *testing.T) {
 	for i := 1; i < pendingWrongCodes; i++ {
 		f.want(f.code(f.wrongCode(), "203.0.113.9"), 401, CodeCodeWrong)
 	}
-	f.want(f.code(f.wrongCode(), "203.0.113.9"), 401, CodeSignInExpired)
+	// The last answer says what happened, with the clock that may be the reason.
+	last := f.want(f.code(f.wrongCode(), "203.0.113.9"), 401, CodeSignInExpired)
+	if !strings.Contains(last.raw, "fifth wrong code") || last.field("server_time") == "" || f.cookies[signInCookieName] != "" {
+		t.Errorf("after the fifth: %s", last.raw)
+	}
 	f.want(f.code(f.appCode(0), "203.0.113.9"), 401, CodeSignInExpired)
 	// The right password does not clear the count of the codes.
 	f.want(f.password(ownerPassword, "203.0.113.9"), 200, "")
@@ -397,6 +402,8 @@ func TestTwoStepSettings(t *testing.T) {
 		t.Fatal("on without a good code")
 	}
 	f.want(f.send("POST", path+"/on", `{"code":"`+f.appCode(-1)+`"}`, ""), 200, "")
+	// Whoever sends it again, because the answer was lost, hears that it is on.
+	f.want(f.send("POST", path+"/on", `{"code":"`+f.appCode(0)+`"}`, ""), 409, CodeConflict)
 	got := f.want(f.send("GET", path, "", ""), 200, "")
 	if got.body["on"] != true || got.body["recovery_codes_left"] != 10.0 || strings.Contains(got.raw, key) {
 		t.Fatalf("on: %s", got.raw)
@@ -538,20 +545,35 @@ func TestEveryRouteWithASavedPasswordAsks(t *testing.T) {
 	}
 }
 
-func TestGuessingFromEverywhereSlowsStrangersOnly(t *testing.T) {
-	f := newSignInFixture(t)
-	f.want(f.password(ownerPassword, "203.0.113.9"), 200, "")
+// crowd is enough wrong passwords, each from another address, that new places have to wait.
+func (f *signInFixture) crowd() {
+	f.Helper()
 	store := auth.AttemptStore{DB: f.srv.db}
 	for i := range auth.ManyFailures {
 		if err := store.ReserveFailure("admin", fmt.Sprintf("198.51.%d.%d", i/200, i%200), time.Now()); err != nil {
-			t.Fatal(err)
+			f.Fatal(err)
 		}
 	}
-	// Six attempts are due already: whoever comes now would wait too long.
-	f.srv.signIns.turn = time.Now().Add(longWait + time.Second)
-	limited := f.want(f.password(ownerPassword, "192.0.2.50"), 429, CodeRateLimited)
-	if limited.header.Get("Retry-After") == "" {
-		t.Error("no Retry-After")
+}
+
+func TestGuessingFromEverywhereSlowsStrangersOnly(t *testing.T) {
+	f := newSignInFixture(t)
+	f.want(f.password(ownerPassword, "203.0.113.9"), 200, "")
+	f.crowd()
+	for n := range maxWaiting {
+		if _, ok := f.srv.signIns.takePlace(strconv.Itoa(n)); !ok {
+			t.Fatalf("no place for number %d", n+1)
+		}
+	}
+	// A crowd has any number of addresses, and is one row in the audit log.
+	for n := range 30 {
+		limited := f.want(f.password(ownerPassword, fmt.Sprintf("2001:db8:7:%x::1", n)), 429, CodeRateLimited)
+		if got := limited.header.Get("Retry-After"); got != "11" {
+			t.Errorf("Retry-After %q", got)
+		}
+	}
+	if got := f.audited(auth.SignInRefused, "rate_limited"); got != 1 {
+		t.Errorf("the crowd is audited %d times", got)
 	}
 	// The owner at a known place goes straight in.
 	begun := time.Now()
@@ -559,49 +581,128 @@ func TestGuessingFromEverywhereSlowsStrangersOnly(t *testing.T) {
 	if took := time.Since(begun); took > turnEvery {
 		t.Errorf("the owner waited %v", took)
 	}
+	// One customer of a provider has 65,536 networks of IPv6, and one place in the queue.
+	f.srv.signIns.waiting = nil
+	if _, ok := f.srv.signIns.takePlace("2001:db8:7::/48"); !ok {
+		t.Fatal("no place in an empty queue")
+	}
+	f.want(f.password(ownerPassword, "2001:db8:7:99::1"), 429, CodeRateLimited)
 	// With room in the queue a stranger gets a turn, and the right password still opens.
-	f.srv.signIns.turn = time.Time{}
+	f.srv.signIns.waiting = nil
 	f.want(f.password(ownerPassword, "192.0.2.50"), 200, "")
+	if got := len(f.srv.signIns.waiting); got != 0 {
+		t.Errorf("%d still wait", got)
+	}
 }
 
-func TestATurnEndsWithItsRequest(t *testing.T) {
-	var turns signIns
-	now := time.Now()
-	if stay := turns.waitTurn(t.Context(), now); stay != 0 {
-		t.Fatalf("the first waits %v", stay)
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	for range int(longWait/turnEvery) - 1 {
-		if stay := turns.waitTurn(ctx, now); stay != 0 {
-			t.Fatalf("sent away after %v", stay)
+// Somebody who asks and hangs up holds no place, and is counted, so that this ends too.
+func TestHangingUpHoldsNobodyUp(t *testing.T) {
+	f := newSignInFixture(t)
+	f.crowd()
+	f.srv.signIns.turn = time.Now().Add(time.Minute) // nobody is due
+	for n := range 12 {
+		req := httptest.NewRequest("POST", "/api/v1/auth/login", strings.NewReader(`{"username":"admin","password":"x"}`))
+		req.RemoteAddr, req.Host = "127.0.0.1:12345", "127.0.0.1:8790"
+		req.Header.Set("Origin", "http://127.0.0.1:8790")
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("CF-Connecting-IP", "203.0.113.66")
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+		rec := httptest.NewRecorder()
+		f.h.ServeHTTP(rec, req.WithContext(ctx))
+		cancel()
+		if held := rec.Code == http.StatusTooManyRequests; held != (n >= 5) {
+			t.Fatalf("request %d: %d", n+1, rec.Code)
 		}
 	}
-	if stay := turns.waitTurn(ctx, now); stay < longWait {
-		t.Fatalf("a sixth one may wait too: %v", stay)
-	}
-	if took := time.Since(now); took > turnEvery {
-		t.Fatalf("a request that is gone waited %v", took)
+	f.srv.signIns.turn = time.Time{}
+	begun := time.Now()
+	f.want(f.password(ownerPassword, "192.0.2.50"), 200, "")
+	if took := time.Since(begun); took > turnEvery {
+		t.Errorf("the owner waited %v for turns that nobody took", took)
 	}
 }
 
-func TestPendingSignInsStayFew(t *testing.T) {
-	var p signIns
-	now := time.Now()
-	first, err := p.begin(auth.Owner{Username: "admin"}, "a", "a", "1", now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	last := ""
-	for i := range maxPending {
-		if last, err = p.begin(auth.Owner{Username: "admin"}, "a", "a", "1", now.Add(time.Duration(i+1)*time.Second)); err != nil {
+// One network is one row, although every request has another address of it.
+func TestALockedNetworkIsAuditedOnce(t *testing.T) {
+	f := newSignInFixture(t)
+	store := auth.AttemptStore{DB: f.srv.db}
+	for range 10 {
+		if err := store.Record("admin", "2001:db8:1:2::1", false, time.Now()); err != nil {
 			t.Fatal(err)
 		}
+		_ = store.ReserveSetupFailure("2001:db8:1:2::1", time.Now())
 	}
-	if _, ok := p.find(first, now); ok || len(p.pending) != maxPending {
-		t.Fatalf("%d pending, the oldest is there: %v", len(p.pending), ok)
+	f.exec(`UPDATE login_attempts SET attempted_at = ? WHERE username <> 'admin'`, time.Now().Add(time.Minute).UTC().Format(time.RFC3339Nano))
+	for i := range 20 {
+		from := fmt.Sprintf("2001:db8:1:2::%x", i+16)
+		f.want(f.password("wrong", from), 429, CodeRateLimited)
+		f.want(f.send("POST", "/api/v1/setup/check", `{"token":"`+strings.Repeat("ab", 32)+`"}`, from), 429, CodeRateLimited)
+	}
+	for _, action := range []string{auth.SignInRefused, "owner.create"} {
+		if got := f.audited(action, "rate_limited"); got != 1 {
+			t.Errorf("%s: %d rows", action, got)
+		}
+	}
+}
+
+func TestTurns(t *testing.T) {
+	var turns signIns
+	leave, ok := turns.takePlace("a")
+	if !ok {
+		t.Fatal("no place in an empty queue")
+	}
+	if _, twice := turns.takePlace("a"); twice {
+		t.Fatal("one visitor has two places")
+	}
+	if !turns.waitTurn(t.Context()) {
+		t.Fatal("the first has no turn")
+	}
+	leave()
+	if leave, ok = turns.takePlace("a"); !ok {
+		t.Fatal("the place did not come back")
+	}
+	begun := time.Now()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	if turns.waitTurn(ctx) || time.Since(begun) > turnEvery/2 {
+		t.Fatalf("a request that is gone had its turn after %v", time.Since(begun))
+	}
+	leave()
+	for n := range maxWaiting {
+		if _, ok := turns.takePlace(strconv.Itoa(n)); !ok {
+			t.Fatalf("no place for number %d", n+1)
+		}
+	}
+	if _, ok := turns.takePlace("one more"); ok {
+		t.Fatal("more wait than may")
+	}
+}
+
+// Somebody who has the password and begins again and again pushes out only himself.
+func TestSignInsOfOthersStay(t *testing.T) {
+	var p signIns
+	now := time.Now()
+	begin := func(from string, after time.Duration) string {
+		t.Helper()
+		token, err := p.begin(auth.Owner{Username: "admin"}, from, from, "1", now.Add(after))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return token
+	}
+	owner := begin("the owner", 0)
+	first := begin("a thief", time.Second)
+	last := ""
+	for i := range 200 {
+		last = begin("a thief", 2*time.Second+time.Duration(i)*time.Millisecond)
+	}
+	if _, ok := p.find(owner, now); !ok {
+		t.Error("the sign-in of the owner is gone")
+	}
+	if _, ok := p.find(first, now); ok || len(p.pending) != 1+maxPendingHere {
+		t.Errorf("%d open, the first of the thief is there: %v", len(p.pending), ok)
 	}
 	if _, ok := p.find(last, now); !ok {
-		t.Fatal("the newest is gone")
+		t.Error("the newest is gone")
 	}
 }

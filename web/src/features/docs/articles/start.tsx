@@ -347,6 +347,10 @@ export function ConnectDomain() {
       <On system="rhel">
         <Example title="In the settings of Redgres">REDGRES_PROXY_ACCOUNT=nginx</Example>
       </On>
+      <p>
+        Leave the second line out when PHP or another program of your websites runs under the same account. A website that
+        somebody broke into could then pretend to be any visitor.
+      </p>
       <Cmd id="files-env-edit" />
       <Cmd id="redgres-restart" />
       <H2>What Redgres looks after</H2>
@@ -544,6 +548,14 @@ export function YourAccount() {
       <p>
         Five wrong attempts within 15 minutes lock the sign-in for up to 15 minutes. Wait until the countdown ends. The
         commands above work at any time.
+      </p>
+      <p>
+        If the page says that somebody is trying many passwords, only places where you never signed in have to wait. Sign
+        in from where you usually do, or through SSH, as in{" "}
+        <DocLink to="first-steps" at="If the address does not open">
+          If the address does not open
+        </DocLink>
+        .
       </p>
       <H2>The passwords you may meet</H2>
       <Terms>

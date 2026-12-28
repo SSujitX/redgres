@@ -8,6 +8,7 @@ import (
 	"math"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -93,7 +94,13 @@ func IsLoopbackIP(ip string) bool {
 // AddressOwner is what one customer of a provider has: an IPv4 address, or the first half
 // of an IPv6 address, whose second half anyone can change at will. Attempts are counted for
 // it. What is no address, such as a program on this server, stays as it is.
-func AddressOwner(address string) string {
+func AddressOwner(address string) string { return networkOf(address, 64) }
+
+// AddressBlock is the most that one customer of a provider normally gets: of IPv6 a /48,
+// which holds 65,536 of what AddressOwner tells apart.
+func AddressBlock(address string) string { return networkOf(address, 48) }
+
+func networkOf(address string, bits int) string {
 	ip, err := netip.ParseAddr(address)
 	if err != nil || ip.Is4() {
 		return address
@@ -101,7 +108,7 @@ func AddressOwner(address string) string {
 	if ip.Is4In6() {
 		return ip.Unmap().String()
 	}
-	network, err := ip.WithZone("").Prefix(64)
+	network, err := ip.WithZone("").Prefix(bits)
 	if err != nil || ip.IsLoopback() {
 		return address
 	}
@@ -197,12 +204,13 @@ func (s AttemptStore) Release(id int64) error {
 
 // Failures counts the refused sign-ins of the last 15 minutes that came from addresses the
 // owner never signed in from. Every address counts here, so one that changes with each
-// attempt does not help.
-func (s AttemptStore) Failures(now time.Time) (int, error) {
+// attempt does not help. here means those of the programs on this server, which are counted
+// apart: a crowd on the internet does not hold the owner who comes through SSH.
+func (s AttemptStore) Failures(here bool, now time.Time) (int, error) {
 	var count int
 	err := s.DB.QueryRow(`SELECT COUNT(*) FROM login_attempts WHERE succeeded = 0 AND attempted_at >= ?
-		AND hex(client_ip) NOT LIKE '00%' AND client_ip NOT IN (SELECT address FROM known_addresses WHERE last_at >= ?)`,
-		now.Add(-lockoutWindow).UTC().Format(time.RFC3339Nano), now.Add(-knownAddressLife).UTC().Format(time.RFC3339Nano)).Scan(&count)
+		AND hex(client_ip) NOT LIKE '00%' AND (client_ip LIKE '127.0.0.1%') = ? AND client_ip NOT IN (SELECT address FROM known_addresses WHERE last_at >= ?)`,
+		now.Add(-lockoutWindow).UTC().Format(time.RFC3339Nano), here, now.Add(-knownAddressLife).UTC().Format(time.RFC3339Nano)).Scan(&count)
 	return count, err
 }
 
@@ -226,9 +234,55 @@ func rememberAddress(tx *sql.Tx, address string, now time.Time) error {
 	return err
 }
 
-// forgetFailures takes away every counted attempt, for root who sets a new password.
+// rememberOlderSignIns fills the known addresses from the audit log with the sign-ins that a
+// release without them saw. Without it the owner would come from a new place after an update.
+func rememberOlderSignIns(db *sql.DB, now time.Time) error {
+	rows, err := db.Query(`SELECT client_ip, MAX(created_at) FROM audit_events
+		WHERE created_at >= ? AND created_at > (SELECT COALESCE(MAX(last_at), '') FROM known_addresses)
+		AND action IN ('owner.login', 'owner.create') AND outcome = 'success' AND client_ip <> ''
+		GROUP BY client_ip ORDER BY 2 DESC LIMIT ?`, now.Add(-knownAddressLife).UTC().Format(time.RFC3339Nano), maxKnown)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	type signIn struct {
+		address string
+		at      time.Time
+	}
+	var seen []signIn
+	for rows.Next() {
+		var address, raw string
+		if err := rows.Scan(&address, &raw); err != nil {
+			return err
+		}
+		// This server itself is known by the account of the program, which the log does not have.
+		if at, err := time.Parse(time.RFC3339Nano, raw); err == nil && !IsLoopbackIP(address) {
+			seen = append(seen, signIn{address, at})
+		}
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil || len(seen) == 0 {
+		return err
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, one := range slices.Backward(seen) {
+		if err := rememberAddress(tx, one.address, one.at); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// forgetFailures takes away every counted attempt, the wrong codes too, for root who sets a
+// new password.
 func forgetFailures(tx *sql.Tx) error {
-	_, err := tx.Exec(`DELETE FROM login_attempts`)
+	if _, err := tx.Exec(`DELETE FROM login_attempts`); err != nil {
+		return err
+	}
+	_, err := tx.Exec(`UPDATE two_step SET wrong = 0, wrong_at = ''`)
 	return err
 }
 

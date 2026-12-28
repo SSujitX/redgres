@@ -180,6 +180,16 @@ func TestAddressOwner(t *testing.T) {
 			t.Errorf("AddressOwner(%q) = %q, want %q", address, got, want)
 		}
 	}
+	for address, want := range map[string]string{
+		"203.0.113.7":        "203.0.113.7",
+		"2001:db8:1:2:3::9":  "2001:db8:1::/48",
+		"2001:db8:1:ff:3::9": "2001:db8:1::/48",
+		"2001:db8:2::9":      "2001:db8:2::/48",
+	} {
+		if got := AddressBlock(address); got != want {
+			t.Errorf("AddressBlock(%q) = %q, want %q", address, got, want)
+		}
+	}
 	for stream, want := range map[string]string{
 		reauthIPPrefix + "2001:db8:1:2:3::9": reauthIPPrefix + "2001:db8:1:2::/64",
 		codeIPPrefix + "2001:db8:1:2:3::9":   codeIPPrefix + "2001:db8:1:2::/64",
@@ -225,16 +235,20 @@ func TestFailuresOfEverybody(t *testing.T) {
 		func() error { return store.ReserveReauthFailure("admin", "198.51.100.1", now) },
 		func() error { _, err := store.ReserveCode("admin", "198.51.100.1", now); return err },
 		func() error { return store.ReserveSetupFailure("198.51.100.1", now) },
+		func() error { return store.ReserveFailure("admin", "127.0.0.1 account 1001", now) },
 	} {
 		if err := reserve(); err != nil {
 			t.Fatal(err)
 		}
 	}
 	// Those of a known address, of a signed-in owner and of codes have a brake of their own.
-	if n, err := store.Failures(now); err != nil || n != 6 {
+	if n, err := store.Failures(false, now); err != nil || n != 6 {
 		t.Fatalf("failures %d %v, want 6", n, err)
 	}
-	if n, _ := store.Failures(now.Add(lockoutWindow + time.Second)); n != 0 {
+	if n, err := store.Failures(true, now); err != nil || n != 1 {
+		t.Fatalf("failures of programs here %d %v, want 1", n, err)
+	}
+	if n, _ := store.Failures(false, now.Add(lockoutWindow+time.Second)); n != 0 {
 		t.Fatalf("failures after the window %d", n)
 	}
 
@@ -283,5 +297,47 @@ func TestKnownAddressesStayFew(t *testing.T) {
 	}
 	if n := rowsOf(t, db, "known_addresses"); n != maxKnown {
 		t.Fatalf("%d known addresses", n)
+	}
+}
+
+// A release before this one kept no list of addresses, but it did write the audit log.
+func TestTheUpdateKnowsWhereTheOwnerSignedIn(t *testing.T) {
+	db := testDB(t)
+	owner := mustOwner(t, db)
+	now := time.Now().UTC()
+	for _, event := range []struct {
+		action, outcome, address string
+		ago                      time.Duration
+	}{
+		{"owner.login", "success", "203.0.113.7", 24 * time.Hour},
+		{"owner.login", "success", "2001:db8:1:2::9", 48 * time.Hour},
+		{"owner.login", "success", "127.0.0.1", time.Hour},
+		{"owner.login", "failure", "198.51.100.1", time.Hour},
+		{"owner.logout", "success", "198.51.100.2", time.Hour},
+		{"owner.login", "success", "198.51.100.3", knownAddressLife + time.Hour},
+	} {
+		if err := (audit.Store{DB: db}).Record(owner.Username, event.action, owner.Username, event.outcome, "r", event.address, nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`UPDATE audit_events SET created_at = ? WHERE id = (SELECT MAX(id) FROM audit_events)`, now.Add(-event.ago).Format(time.RFC3339Nano)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		if err := EnsureSignIn(db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store := AttemptStore{DB: db}
+	for address, want := range map[string]bool{
+		"203.0.113.7": true, "2001:db8:1:2:3::4": true, "127.0.0.1": false, "198.51.100.1": false, "198.51.100.2": false, "198.51.100.3": false,
+	} {
+		if known, err := store.Known(address, now); err != nil || known != want {
+			t.Errorf("Known(%s) = %v %v, want %v", address, known, err, want)
+		}
+	}
+	// It is the time of that sign-in that counts, not the one of the update.
+	if known, _ := store.Known("203.0.113.7", now.Add(knownAddressLife-time.Hour)); known {
+		t.Error("the update made a sign-in younger")
 	}
 }
