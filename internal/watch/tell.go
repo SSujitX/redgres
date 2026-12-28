@@ -119,7 +119,12 @@ func (w *Watcher) Tell(ctx context.Context, now time.Time, settings Settings, se
 		if d.Next.After(now) && d.Next.Sub(now) <= longestPause { // a clock that was put back does not hold it for days
 			continue
 		}
-		if message, after, some := w.state.message(d, settings, now, here); some {
+		message, after, some := w.state.message(d, settings, now, here)
+		if !some && d.Tries >= undeliveredTries {
+			// What it missed is over, so nothing would ever show that it works again.
+			message, some = backAgain(settings.Server, now.In(here)), true
+		}
+		if some {
 			tasks = append(tasks, task{way, message, after})
 		} else {
 			d.Told, d.ListedAt = after.Told, after.ListedAt
@@ -144,8 +149,8 @@ func (w *Watcher) Tell(ctx context.Context, now time.Time, settings Settings, se
 			w.mu.Lock()
 			defer w.mu.Unlock()
 			d := w.state.Ways[one.way.ID]
-			if d == nil || ctx.Err() != nil {
-				return // the console ends, and the next run tells it
+			if d == nil || err != nil && ctx.Err() != nil {
+				return // the way is gone, or the console ends and the next run tells it
 			}
 			if err != nil {
 				d.missed(now, notify.CodeOf(err))
@@ -160,7 +165,7 @@ func (w *Watcher) Tell(ctx context.Context, now time.Time, settings Settings, se
 			err := sender.Alive(ctx, *life, trouble)
 			w.mu.Lock()
 			defer w.mu.Unlock()
-			if ctx.Err() != nil {
+			if err != nil && ctx.Err() != nil {
 				return
 			}
 			w.lifed, w.lifeS = now, trouble
@@ -382,6 +387,16 @@ func needs(n int) string {
 
 func moment(at time.Time, here *time.Location) string {
 	return at.In(here).Format("2 January 2006, 15:04 MST")
+}
+
+// backAgain is for a place where messages did not arrive for a while, and where nothing is
+// left to tell.
+func backAgain(server string, now time.Time) notify.Message {
+	text := "Messages arrive here again. For a while they did not. What went wrong meanwhile is over, and the page Audit shows the sign-ins."
+	return notify.Message{
+		Kind: notify.Over, Server: server, At: now, Title: server + ": messages arrive here again", Text: text,
+		Items: []notify.Item{{ID: string(MessagesFail), Level: string(Look), Since: now.UTC(), Over: true, Text: text}},
+	}
 }
 
 // TestMessage is what the button sends.

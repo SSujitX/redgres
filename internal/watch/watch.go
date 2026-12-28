@@ -128,7 +128,7 @@ var rules = []rule{
 	{id: UpdatesWait, patience: 14 * day},
 	{id: PgAdminDown, looks: threeLooks, calm: settled},
 	{id: RedisInsightDown, looks: threeLooks, calm: settled},
-	{id: MessagesFail},
+	{id: MessagesFail, calm: steady}, // a bad line lets one message through now and then
 	{id: PasswordKnown, calm: day, stays: true},
 	{id: SignInsRefused, calm: day, stays: true},
 	{id: BackupOutside},
@@ -258,6 +258,9 @@ func (s *state) take(r rule, a answer, now time.Time) {
 			s.Entries[r.id] = e
 		}
 		e.Looks = min(e.Looks+1, threeLooks)
+		if e.Since.After(now) { // the clock was put back, and the patience would last until it is there again
+			e.Since = now
+		}
 		e.GoodSince, e.Level, e.Params = nil, a.level, a.params
 		e.Serious = a.level == Serious || e.Counts && e.Serious
 		switch {

@@ -254,8 +254,10 @@ func TestAPlaceThatDoesNotAnswer(t *testing.T) {
 	s.minutes(30)
 	s.out.take()
 	delete(s.out.refuse, "b")
-	s.minutes(70)
-	s.told("a: web-1: Messages arrive again", "b: web-1: PostgreSQL does not answer")
+	s.minutes(50)
+	s.told("b: web-1: PostgreSQL does not answer")
+	s.minutes(80)
+	s.told("a: web-1: Messages arrive again")
 
 	// One that is taken away and one that is new.
 	s.settings.Ways = []notify.Way{{ID: "a", Kind: notify.Email}, {ID: "c", Kind: notify.Ntfy}}
@@ -263,6 +265,98 @@ func TestAPlaceThatDoesNotAnswer(t *testing.T) {
 	s.told("c: web-1: PostgreSQL does not answer")
 	if ways, _ := s.w.Deliveries(); len(ways) != 2 {
 		t.Errorf("remembered %v", ways)
+	}
+}
+
+// What a place missed can be over before it answers again. Then nothing is left to tell
+// there, and it still has to show that it works.
+func TestAPlaceThatAnswersAgainLater(t *testing.T) {
+	s := newServer(t)
+	s.settings.Ways = append(s.settings.Ways, notify.Way{ID: "b", Kind: notify.Telegram})
+	s.out.refuse["b"] = notify.NoConnection
+	s.down[RedisDown] = true
+	s.minutes(8)
+	s.down[RedisDown] = false
+	s.minutes(10)
+	s.told("a: web-1: Redis answers again", "a: web-1: Redis does not answer", "a: web-1: messages do not arrive")
+	s.minutes(3 * 60) // it is tried again all the time
+	s.told()
+	s.open(MessagesFail)
+	delete(s.out.refuse, "b")
+	s.minutes(60)
+	message := s.out.whole[0]
+	s.told("b: web-1: messages arrive here again")
+	if message.Kind != notify.Over || !message.Items[0].Over || message.Items[0].ID != "messages" {
+		t.Errorf("said %+v", message)
+	}
+	s.open()
+	s.minutes(61)
+	s.told("a: web-1: Messages arrive again")
+	s.minutes(3 * 24 * 60)
+	s.told()
+	if ways, _ := s.w.Deliveries(); ways["b"].Failed != "" || ways["b"].LastAt == nil {
+		t.Errorf("b went %+v", ways["b"])
+	}
+}
+
+// A bad line takes one call of four. That is one message and a reminder a day, and no pair
+// of messages at each turn.
+func TestAPlaceThatAnswersNowAndThen(t *testing.T) {
+	s := newServer(t)
+	s.settings.Life = &notify.Life{Address: "https://watch.example.com/x"}
+	calls := 0
+	for range 24 * 60 {
+		if len(s.out.life) != calls {
+			calls = len(s.out.life)
+		}
+		delete(s.out.refuse, "life")
+		if calls%4 != 3 {
+			s.out.refuse["life"] = notify.TimedOut
+		}
+		s.minutes(1)
+	}
+	s.told("a: web-1: messages do not arrive")
+	delete(s.out.refuse, "life")
+	s.minutes(70)
+	s.told("a: web-1: Messages arrive again")
+}
+
+// The console ends, as at every update, while the answer is on its way. The message is there.
+func TestAStopWhileAMessageArrives(t *testing.T) {
+	s := newServer(t)
+	s.down[RedisDown] = true
+	s.minutes(2)
+	ctx, stop := context.WithCancel(t.Context())
+	s.w.Look(ctx, s.now)
+	s.w.Tell(ctx, s.now, s.settings, stopping{s.out, stop})
+	s.restart()
+	s.minutes(10)
+	s.told("a: web-1: Redis does not answer")
+}
+
+// stopping ends the console when a message has arrived.
+type stopping struct {
+	*outside
+	stop context.CancelFunc
+}
+
+func (o stopping) Send(ctx context.Context, w notify.Way, m notify.Message) error {
+	defer o.stop()
+	return o.outside.Send(ctx, w, m)
+}
+
+// The server begins with a clock that is ahead, and it is put right a moment later.
+func TestAClockThatWasPutBack(t *testing.T) {
+	s := newServer(t)
+	s.down[PostgresDown] = true
+	s.now = begin.Add(6 * time.Hour)
+	s.minutes(1)
+	s.now = begin
+	s.minutes(3)
+	text := s.out.whole
+	s.told("a: web-1: PostgreSQL does not answer")
+	if len(text) != 1 || !strings.Contains(text[0].Text, "Since 28 December 2026, 12:00 UTC.") {
+		t.Errorf("said %+v", text)
 	}
 }
 
