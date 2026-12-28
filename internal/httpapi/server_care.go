@@ -319,6 +319,27 @@ func (s *Server) careTaken() bool {
 	return errors.Is(err, fs.ErrNotExist)
 }
 
+// storedRequest is a request as the control state keeps it.
+type storedRequest struct {
+	servercare.Request
+	// As is the action, where Action names another one for a release from before.
+	As servercare.Action `json:"as,omitempty"`
+}
+
+// store writes an action that release 1.5.1 does not know as a look, with its own name
+// beside it. That release can neither record the end of an action it does not know nor
+// begin another one before that. After a rollback in the middle of an update of an
+// extension it would refuse everything on this server from then on; a look it ends without
+// a word.
+func (a *careAsked) store() (string, error) {
+	stored := storedRequest{Request: a.request}
+	if a.request.Action == servercare.ExtensionUpdate {
+		stored.Action, stored.As = servercare.Check, a.request.Action
+	}
+	body, err := json.Marshal(stored)
+	return string(body), err
+}
+
 // ensureCareStore creates the table outside the numbered migrations, for the
 // reason in changes.Store. It has one row at most.
 func ensureCareStore(db *sql.DB) error {
@@ -345,7 +366,12 @@ func loadCareAsked(db *sql.DB) (*careAsked, error) {
 		return nil, nil
 	}
 	if err == nil {
-		err = json.Unmarshal([]byte(request), &ask.request)
+		var stored storedRequest
+		err = json.Unmarshal([]byte(request), &stored)
+		ask.request = stored.Request
+		if stored.As != "" {
+			ask.request.Action = stored.As
+		}
 	}
 	if err == nil && ended.Valid {
 		var at time.Time
@@ -445,12 +471,17 @@ func (a *careAsked) record(tx *sql.Tx, outcome string, meta map[string]any) erro
 	if !a.audited() {
 		return nil
 	}
+	if !audit.Knows(careAction(a.request)) {
+		// A later release asked for it, and a rollback came before its end. Without an end
+		// nothing else could begin on this server.
+		return audit.EndTx(tx, a.requestID, outcome)
+	}
 	return audit.RecordTx(tx, a.actor, careAction(a.request), careTarget(a.request), outcome, a.requestID, a.clientIP, meta)
 }
 
 // begin remembers a request and records that it was made, in one step.
 func (a *careAsked) begin(db *sql.DB) error {
-	request, err := json.Marshal(a.request)
+	request, err := a.store()
 	if err != nil {
 		return err
 	}
@@ -460,7 +491,7 @@ func (a *careAsked) begin(db *sql.DB) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.Exec(`INSERT OR REPLACE INTO server_care_request (one, request, actor, request_id, client_ip) VALUES (1, ?, ?, ?, ?)`,
-		string(request), a.actor, a.requestID, a.clientIP); err != nil {
+		request, a.actor, a.requestID, a.clientIP); err != nil {
 		return err
 	}
 	if err := a.record(tx, "started", careMeta(a.request)); err != nil {
