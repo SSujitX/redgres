@@ -147,10 +147,21 @@ func (j *backupJob) backUp(ctx context.Context, by backupwork.By, id string, rem
 			p.run.PauseUntil = pause(p.run.StartedAt, 0)
 		} else {
 			p.run.DailyAt = p.run.StartedAt
-			r.testLater = !j.schedule.chosen().TestDue(p.run.StartedAt, last.TestedAt)
+			// In the time zone of the server: the owner chose the time in it.
+			r.testLater = !j.schedule.chosen().TestDue(p.run.StartedAt.Local(), last.TestedAt)
 		}
-		if p.at(backupwork.StepPreparing, 0, 0); p.lost {
-			err = j.unwritten(by, p.run.StartedAt)
+		r.noted = func() error {
+			if p.lost {
+				p.save()
+			}
+			if p.lost {
+				return j.unwritten(by, p.run.StartedAt)
+			}
+			return nil
+		}
+		p.at(backupwork.StepPreparing, 0, 0)
+		if err = r.noted(); p.full && r.makesRoomIn(filepath.Dir(p.path)) {
+			err = nil // the run makes room first, and asks again then
 		}
 		if err == nil {
 			err = r.run(ctx)

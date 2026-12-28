@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/SSujitX/redgres/internal/backup"
+	"github.com/SSujitX/redgres/internal/backupwork"
 	"github.com/SSujitX/redgres/internal/config"
 	"github.com/SSujitX/redgres/internal/release"
 )
@@ -94,6 +95,11 @@ func TestLiveSmallDiskForTheTest(t *testing.T) {
 	}
 	if reason := opens(t, r, "parts_large"); reason != "Backup has no matching PostgreSQL artifact." {
 		t.Errorf("nobody tested the large one, but: %q", reason)
+	}
+
+	var deleted backupwork.DeletedList
+	if err := readRecord(r.deletedFile, &deleted); err != nil || len(deleted.Since) != 0 {
+		t.Errorf("both exist, but these count as deleted: %s, %v", asText(deleted.Since), err)
 	}
 
 	// No room for any of them: all is saved, and the one that was tested stays the evidence.

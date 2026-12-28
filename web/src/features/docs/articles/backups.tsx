@@ -95,8 +95,8 @@ export function Backups() {
         Every backup of the last two days stays. Of the days before, one stays for each of the last 7 days that have one:
         the newest that was made by itself, or one of yours when there is no other. So backups by hand push out neither
         the days before nor the one of the night, and nothing goes while no new ones are made. The newest that passed its
-        test and the last good one of every database are kept as well, however old they are. That of a deleted database
-        stays for 30 days.
+        test and the last good one of every database and of Redis are kept as well, however old they are. That of a
+        deleted database stays for 30 days.
       </p>
       <p>
         When the disk has no room for the next one, the oldest of the last two days go first, never the last good one. An

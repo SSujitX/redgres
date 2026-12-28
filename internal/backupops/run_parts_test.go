@@ -309,6 +309,30 @@ func (p *partlyTested) restoreTest(_ context.Context, set *backupSet, _ string, 
 	return nil
 }
 
+// Its test had no room for a month, but the database is there. So its last good backup is not
+// one of a deleted database, whose days are counted.
+func TestADatabaseThatWasNotTestedIsNotDeleted(t *testing.T) {
+	src := &fakeSource{others: []string{"big"}}
+	r := testRunner(t, src)
+	r.keep = days(1)
+	good := placeSet(t, r, day(40, 1), true, "app", "big")
+	r.sources = []source{&partlyTested{src}}
+	for range 2 {
+		mustRun(t, r)
+		list := backupwork.DeletedList{}
+		if err := readRecord(r.deletedFile, &list); err != nil || len(list.Since) != 0 {
+			t.Fatalf("deleted = %+v, %v", list, err)
+		}
+		if !slices.Contains(setNames(t, r), good) {
+			t.Fatal("the last good backup of the database went")
+		}
+		// What a version without this wrote does not count either.
+		if err := writeRecord(r.deletedFile, backupwork.DeletedList{Since: map[string]time.Time{"big": time.Now().AddDate(0, 0, -31)}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestTheRoomForTheTestIsNotDemanded(t *testing.T) {
 	const gib = 1 << 30
 	r := testRunner(t, &fakeSource{need: space{set: 10 * gib, scratch: 20 * gib}})
@@ -447,6 +471,36 @@ func TestTheNewestWithRedisStays(t *testing.T) {
 	}
 }
 
+// Its data does not load any more, night after night. The databases pass, so each new backup
+// is a tested one with Redis. The last one whose Redis did load is still the only one.
+func TestTheLastRedisThatLoadedStays(t *testing.T) {
+	for name, part := range map[string]*fakePart{"Redis": fakeRedis(), "the records": fakeRecords()} {
+		t.Run(name, func(t *testing.T) {
+			r := testRunner(t, &fakeSource{})
+			r.sources = append(r.sources, part)
+			r.keep = days(2)
+			good := mustRun(t, r).BackupSetID
+			for night := range 6 {
+				ageSets(t, r, 1)
+				part.testErr = errors.New("it does not load")
+				// Those that nobody tests say nothing about it.
+				if r.testLater = night%2 == 1; r.run(t.Context()) == nil != r.testLater {
+					t.Fatal("a test that failed is no failure")
+				}
+			}
+			if names := setNames(t, r); !slices.Contains(names, good) {
+				t.Fatalf("the last good one went; left are %d", len(names))
+			}
+			// Another one that passed takes its place.
+			part.testErr, r.testLater = nil, false
+			mustRun(t, r)
+			if names := setNames(t, r); slices.Contains(names, good) {
+				t.Errorf("%d backups, and it is still there", len(names))
+			}
+		})
+	}
+}
+
 // roomFor makes a disk on which every backup takes one unit and free units are left.
 func roomFor(t *testing.T, r *runner, unit, free int64) {
 	t.Helper()
@@ -454,6 +508,36 @@ func roomFor(t *testing.T, r *runner, unit, free int64) {
 	r.free = func(string) (int64, uint64, error) {
 		entries, _ := os.ReadDir(filepath.Join(r.catalogDir, setsName))
 		return free*unit + (before-int64(len(entries)))*unit, 1, nil
+	}
+}
+
+// Backups that go make no room on another disk. When the run can write nothing there, they
+// would go for nothing.
+func TestNoneGoesForAnotherDisk(t *testing.T) {
+	const unit = spareBytes
+	r := testRunner(t, &fakeSource{need: space{set: unit}})
+	for hour := 6; hour > 0; hour-- {
+		resizeSet(t, r, placeSetBy(t, r, backupwork.ByTimer, hoursAgo(hour), true, "app"), unit)
+	}
+	roomFor(t, r, unit, 1)
+	before, own := setNames(t, r), r.free
+	r.scratchRoot = filepath.Join(r.scratchRoot, "nothing can be written here")
+	r.free = func(path string) (int64, uint64, error) {
+		free, device, err := own(path)
+		if path == r.scratchRoot {
+			device++
+		}
+		return free, device, err
+	}
+	if err := r.run(t.Context()); err == nil || !slices.Equal(setNames(t, r), before) {
+		t.Fatalf("%d backups before, %d after, %v", len(before), len(setNames(t, r)), err)
+	}
+	if err := os.Mkdir(r.scratchRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mustRun(t, r)
+	if names := setNames(t, r); len(names) != len(before) || slices.Equal(names, before) {
+		t.Errorf("the oldest one makes room for the new one, but there are %d of %d", len(names), len(before))
 	}
 }
 

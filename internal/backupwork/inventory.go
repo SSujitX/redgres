@@ -246,6 +246,17 @@ func MadeBy(r io.Reader) By {
 	}
 }
 
+// LeftOut reads from an inventory only what the restore test left out or found broken.
+func LeftOut(r io.Reader) ([]backup.Gap, error) {
+	var said struct {
+		Untested []backup.Gap `json:"untested"`
+	}
+	if err := decode(r, maxInventory, &said); err != nil {
+		return nil, err
+	}
+	return said.Untested, nil
+}
+
 func decode(r io.Reader, limit int64, dest any) error {
 	raw, err := io.ReadAll(io.LimitReader(r, limit+1))
 	if err != nil {

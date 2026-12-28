@@ -143,7 +143,9 @@ type runner struct {
 	tested      bool    // the restore test came to a result
 	unready     []error // of each source, what prepare said
 	progress    *progress
-	cutOff      func() bool // the run ended because the server goes down; nil for never
+	noted       func() error // whether this run could be noted, asked when there is room; nil for yes
+	unsaved     bool         // the disk was too full to say in the status that this run began
+	cutOff      func() bool  // the run ended because the server goes down; nil for never
 	out         io.Writer
 }
 
@@ -168,7 +170,10 @@ func (r *runner) run(ctx context.Context) error {
 	status.LastRun = &backup.RunStatus{StartedAt: started, Outcome: backup.OutcomeRunning}
 	byHand := r.by == backupwork.ByOwner
 	if !byHand {
-		if err := catalog.saveStatus(status); err != nil {
+		// A disk without a free byte is no reason to end here: produce makes room.
+		if err := catalog.saveStatus(status); errors.Is(err, syscall.ENOSPC) {
+			r.unsaved = true
+		} else if err != nil {
 			return fmt.Errorf("write backup status: %w", err)
 		}
 	}
@@ -268,14 +273,25 @@ func (r *runner) produce(ctx context.Context, catalog *catalog, status *backup.S
 		return false, err
 	}
 	limit := max(backup.MaxRunDuration, growing(2*time.Hour, 3*need.set)) // dump, test, copy
-	if limit > backup.MaxRunDuration && r.by != backupwork.ByOwner {
-		status.LastRun.LimitSeconds = int(limit.Seconds())
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	// Before anything is written, for on a full disk nothing can be.
+	if err := r.makeRoom(ctx, catalog, need); err != nil {
+		return false, err
+	}
+	if r.noted != nil {
+		if err := r.noted(); err != nil {
+			return false, err
+		}
+	}
+	if longer := limit > backup.MaxRunDuration; r.by != backupwork.ByOwner && (longer || r.unsaved) {
+		if longer {
+			status.LastRun.LimitSeconds = int(limit.Seconds())
+		}
 		if err := catalog.saveStatus(*status); err != nil {
 			return false, failure(backup.FailureStorage, err)
 		}
 	}
-	ctx, cancel := context.WithTimeout(ctx, limit)
-	defer cancel()
 	// Other accounts must traverse the scratch directory to reach their own.
 	scratch, err := os.MkdirTemp(r.scratchRoot, "redgres-backup-")
 	if err != nil {
@@ -288,9 +304,6 @@ func (r *runner) produce(ctx context.Context, catalog *catalog, status *backup.S
 	}()
 	if err := os.Chmod(scratch, 0o711); err != nil {
 		return false, failure(backup.FailureStorage, err)
-	}
-	if err := r.makeRoom(ctx, catalog, need, scratch); err != nil {
-		return false, err
 	}
 
 	set, err := r.capture(ctx, catalog, scratch)
@@ -426,12 +439,12 @@ func recordSet(status *backup.Status, set *backupSet, lastGood map[string]time.T
 // they are of the last two days go first, the oldest at the head. When all of them would
 // not be enough, none goes. So they never take the room of the next test, nor of the real
 // databases that share the disk.
-func (r *runner) makeRoom(ctx context.Context, catalog *catalog, need space, scratch string) error {
+func (r *runner) makeRoom(ctx context.Context, catalog *catalog, need space) error {
 	free, device, err := r.free(r.catalogDir)
 	if err != nil {
 		return failure(backup.FailureStorage, err)
 	}
-	_, scratchDevice, err := r.free(scratch)
+	_, scratchDevice, err := r.free(r.scratchRoot)
 	if err != nil {
 		return failure(backup.FailureStorage, err)
 	}
@@ -440,6 +453,16 @@ func (r *runner) makeRoom(ctx context.Context, catalog *catalog, need space, scr
 		r.want += need.scratch
 	}
 	if free < r.want {
+		if device != scratchDevice {
+			// Backups that go make no room there. When this fails, they would go for nothing.
+			probe, err := os.MkdirTemp(r.scratchRoot, "redgres-backup-")
+			if err == nil {
+				err = os.Remove(probe)
+			}
+			if err != nil {
+				return failure(backup.FailureStorage, err)
+			}
+		}
 		rule, err := catalog.retention(r.keep(), nil, nil, time.Now())
 		if err != nil {
 			r.logf("old backups cannot be looked at: %v", err)
@@ -472,6 +495,13 @@ func (r *runner) makeRoom(ctx context.Context, catalog *catalog, need space, scr
 		return failure(backup.FailureDiskFull, &roomError{"backup catalog", r.need, free})
 	}
 	return nil
+}
+
+// makesRoomIn reports whether backups that go leave their room to dir.
+func (r *runner) makesRoomIn(dir string) bool {
+	_, catalog, err := r.free(r.catalogDir)
+	_, device, dirErr := r.free(dir)
+	return err == nil && dirErr == nil && catalog == device
 }
 
 // freeSoon is what is free on the disk of the catalog, as soon as that is enough. XFS shows

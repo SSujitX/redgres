@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/SSujitX/redgres/internal/backup"
 )
 
 // StoredSet is what the rule about old backups looks at.
@@ -19,6 +21,14 @@ type StoredSet struct {
 	Tested           bool
 	Verified, Dumped []string
 	Redis, Records   bool // it has them
+	// Untested is what its inventory says about the test. The manifest speaks for the
+	// databases alone, so only this tells that Redis did not load.
+	Untested []backup.Gap
+}
+
+// proves reports whether a part beside the databases passed the restore test of the set.
+func (s *StoredSet) proves(part string) bool {
+	return s.Tested && !slices.ContainsFunc(s.Untested, func(gap backup.Gap) bool { return gap.Part == part })
 }
 
 // Retention is what the rule says about each backup. The rest stays.
@@ -42,8 +52,9 @@ type Retention struct {
 // must not lose what it has.
 //
 // The newest with a successful restore test, the newest with Redis and the newest with the
-// records of Redgres. For each database the newest with a verified dump of it: a database
-// can fail for longer than all of that. When it has none, the newest dump of any kind
+// records of Redgres, and of these two also the newest that passed the test: a Redis that
+// does not load is in every new backup. For each database the newest with a verified dump of
+// it: a database can fail for longer than all of that. When it has none, the newest dump of any kind
 // counts. For a database that does not exist any more this ends when it is gone for
 // DeletedLife: gone says since when. And those in always.
 //
@@ -64,7 +75,7 @@ func Retain(sets []StoredSet, keep int, now time.Time, gone map[string]time.Time
 	for _, id := range always {
 		kept[id] = true
 	}
-	var tested, redis, records string
+	var tested, redis, records, goodRedis, goodRecords string
 	good, dumped := map[string]string{}, map[string]string{} // database to backup
 	first := func(found *string, id string) {
 		if *found == "" {
@@ -83,9 +94,15 @@ func Retain(sets []StoredSet, keep int, now time.Time, gone map[string]time.Time
 		}
 		if set.Redis {
 			first(&redis, set.ID)
+			if set.proves(backup.PartRedis) {
+				first(&goodRedis, set.ID)
+			}
 		}
 		if set.Records {
 			first(&records, set.ID)
+			if set.proves(backup.PartRecords) {
+				first(&goodRecords, set.ID)
+			}
 		}
 		for _, name := range set.Dumped {
 			if dumped[name] == "" {
@@ -93,7 +110,9 @@ func Retain(sets []StoredSet, keep int, now time.Time, gone map[string]time.Time
 			}
 		}
 	}
-	kept[tested], kept[redis], kept[records] = true, true, true
+	for _, id := range []string{tested, redis, records, goodRedis, goodRecords} {
+		kept[id] = true
+	}
 
 	ofDay, byTimer := map[string]string{}, map[string]bool{}
 	for _, set := range sets {

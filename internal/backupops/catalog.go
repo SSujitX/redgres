@@ -655,7 +655,8 @@ func (c *catalog) retention(keep int, set *backupSet, since func(names []string)
 		if err != nil || manifest.BackupSetID != id {
 			continue // not provably a set this command wrote, or deleted meanwhile
 		}
-		one := backupwork.StoredSet{ID: id, At: manifest.CompletedAt, By: c.madeBy(id), Tested: manifest.Restore.Outcome == backup.RestoreOutcomeSucceeded}
+		one := backupwork.StoredSet{ID: id, At: manifest.CompletedAt, Tested: manifest.Restore.Outcome == backup.RestoreOutcomeSucceeded}
+		one.By, one.Untested = c.describedAs(id)
 		for _, artifact := range manifest.Artifacts {
 			one.Bytes += artifact.SizeBytes
 			switch artifact.Kind {
@@ -688,15 +689,28 @@ func (c *catalog) retention(keep int, set *backupSet, since func(names []string)
 	return backupwork.Retain(sets, keep, now, gone, always...), nil
 }
 
-// madeBy says who asked for a set. One without an inventory was made before 1.4, when
-// there was only the timer.
-func (c *catalog) madeBy(id string) backupwork.By {
+// describedAs reads from the inventory of a set who asked for it and what its test left
+// out. One without an inventory was made before 1.4, when there was only the timer and the
+// test was about everything. One that cannot be read proves neither Redis nor the records.
+func (c *catalog) describedAs(id string) (backupwork.By, []backup.Gap) {
 	file, err := securefile.OpenRegular(filepath.Join(c.dir, setsName, id, backupwork.InventoryName), os.O_RDONLY, 0)
+	if errors.Is(err, fs.ErrNotExist) {
+		return backupwork.ByUnknown, nil
+	}
+	unknown := []backup.Gap{{Part: backup.PartRedis}, {Part: backup.PartRecords}}
 	if err != nil {
-		return backupwork.ByUnknown
+		return backupwork.ByUnknown, unknown
 	}
 	defer file.Close()
-	return backupwork.MadeBy(file)
+	by := backupwork.MadeBy(file)
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return by, unknown
+	}
+	untested, err := backupwork.LeftOut(file)
+	if err != nil {
+		return by, unknown
+	}
+	return by, untested
 }
 
 // prune removes what the rule does not keep. It also returns when each database of the new
@@ -718,6 +732,11 @@ func (s *backupSet) databases() []string {
 	}
 	for _, database := range s.failed {
 		names = append(names, database.name)
+	}
+	for _, gap := range s.untested {
+		if gap.Part == backup.PartDatabase { // its dump is there, but not as a verified one
+			names = append(names, gap.Name)
+		}
 	}
 	return names
 }
