@@ -89,7 +89,7 @@ func (j *Job) update(ctx context.Context, boot Boot) error {
 			return err
 		}
 	}
-	if slices.ContainsFunc(databases, func(p servercare.Package) bool { return slices.ContainsFunc(p.Restarts, inBackup) }) {
+	if cutsBackup(databases) {
 		if err := j.backupOver(ctx); err != nil {
 			j.packages.Tidy()
 			return err
@@ -156,6 +156,12 @@ func (j *Job) download(ctx context.Context, boot Boot, plan, want, all []serverc
 
 func (j *Job) install(ctx context.Context, plan []servercare.Package, groups [][]servercare.Package) error {
 	for i, group := range groups {
+		if i > 0 && cutsBackup(group) { // one can have begun since the first group
+			if err := j.backupOver(ctx); err != nil {
+				return err
+			}
+			j.step(servercare.StepInstalling)
+		}
 		now, err := j.resolve(ctx, plan, group, i > 0 || j.run.Databases && len(groups) == 1)
 		if err == nil {
 			err = j.packages.Install(ctx, now)

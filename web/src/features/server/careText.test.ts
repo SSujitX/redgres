@@ -531,6 +531,9 @@ describe("the extensions of PostgreSQL", () => {
     });
     expect(failure(run({ action: "restart", service: "redis", failed: "backup_running" })).text).toMatch(/^A backup was running the whole time, so nothing was restarted\./);
     expect(failure(run({ failed: "backup_running" })).text).toMatch(/^A backup was running the whole time, so nothing was installed\./);
+    // One that began during an update stops the part that restarts PostgreSQL.
+    expect(failure(run({ failed: "backup_running", updated: 2 })).text).toMatch(/^A backup was running the whole time, so not everything was installed\./);
+    expect(failure(run({ failed: "restore_running", updated: 2 })).text).toMatch(/^A restore is running, so not everything was installed\./);
   });
 
   it("use the words of the job where the reason is one of the job", () => {

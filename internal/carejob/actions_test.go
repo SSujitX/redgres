@@ -411,6 +411,39 @@ func TestRestartsWaitForABackup(t *testing.T) {
 	}
 }
 
+// What restarts nothing goes in first, which can take long enough for a backup to begin.
+func TestABackupThatBeginsDuringAnUpdate(t *testing.T) {
+	for name, c := range map[string]struct {
+		backup   int
+		patience time.Duration
+		restore  string
+		failed   string
+		updated  int
+		steps    string
+	}{
+		"it ends in time":     {3, time.Minute, "", "", 3, "installing backup installing checking"},
+		"it takes too long":   {1 << 30, 0, "", servercare.FailedBackupRunning, 2, "downloading installing checking"},
+		"a restore comes too": {1 << 30, time.Minute, `{"id":"a","started_at":"2027-01-20T08:00:00Z","step":"restoring"}`, servercare.FailedRestore, 2, "downloading installing checking"},
+	} {
+		s, plan := looked(t)
+		s.patience = c.patience
+		s.pkgs.onInstall = func() {
+			if len(s.pkgs.installed) == 1 {
+				s.backup = c.backup
+				if c.restore != "" {
+					s.sys.files[backupwork.RestoreRunFile] = c.restore
+				}
+			} else if s.backup != 0 {
+				t.Errorf("%s: PostgreSQL restarts while the backup is there %d times more", name, s.backup)
+			}
+		}
+		run := s.do(servercare.Request{Action: servercare.Update, Plan: plan, Scope: servercare.AllUpdates, Databases: true})
+		if steps := strings.Join(s.sys.steps, " "); run.Failed != c.failed || run.Updated != c.updated || !strings.Contains(steps, c.steps) {
+			t.Errorf("%s: %+v, steps %s", name, run, steps)
+		}
+	}
+}
+
 // The unit of the tunnel is installed before there is a domain.
 func TestTunnelWithoutADomain(t *testing.T) {
 	s, _ := looked(t)

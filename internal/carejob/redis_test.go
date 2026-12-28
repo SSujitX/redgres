@@ -279,6 +279,9 @@ func TestRedisWaitsForABackup(t *testing.T) {
 	// A restore that began after this update waits for it, and the backup waits for the restore.
 	s, update.Plan = lookedWithRedis(t)
 	s.pkgs.onInstall = func() {
+		if len(s.pkgs.installed) < 2 { // PostgreSQL would wait for it as well
+			return
+		}
 		s.backup = 1 << 30
 		if err := s.write(backupwork.RestoreRunFile, backupwork.RestoreRun{StartedAt: time.Now()}); err != nil {
 			t.Error(err)
@@ -290,7 +293,11 @@ func TestRedisWaitsForABackup(t *testing.T) {
 	// A backup that takes too long keeps its Redis.
 	s, update.Plan = lookedWithRedis(t)
 	s.patience = 0
-	s.pkgs.onInstall = func() { s.backup = 1 << 30 }
+	s.pkgs.onInstall = func() {
+		if len(s.pkgs.installed) == 2 {
+			s.backup = 1 << 30
+		}
+	}
 	if run := s.do(update); run.Failed != servercare.FailedRedisBusy || run.Updated != 3 || s.image.did != "fetch " {
 		t.Errorf("%+v, Redis %q", run, s.image.did)
 	}
