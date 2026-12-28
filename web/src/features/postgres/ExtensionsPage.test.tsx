@@ -626,14 +626,19 @@ it("offers no update where it cannot be done, and none that leads back", async (
 
 it("leads to a new database where there is none yet", async () => {
   list = extensionsAnswer({}, { databases: [] });
-  await open();
+  const first = await open();
   // Once, above the list, and not in every row again.
-  expect(topStatus()).toHaveTextContent(/^There is no project database yet\. Create a database first\. Looked for packages/);
-  expect(screen.getAllByText(/no project database/)).toHaveLength(1);
+  expect(topStatus()).toHaveTextContent(/^Create a database first\. Looked for packages/);
   expect(state("pg_trgm")).toHaveTextContent(/^Version 1\.6, the newest for PostgreSQL 18\.$/);
   expect(screen.queryByRole("button", { name: /^Databases of|Turn on/ })).toBeNull();
   press("Create a database");
   expect(onNavigate).toHaveBeenCalledWith("postgres-create");
+  first.unmount();
+
+  // Without the helper no database would help, so that comes first.
+  list = extensionsAnswer({}, { databases: [], available: false, reason: "job_missing" });
+  await open();
+  expect(topStatus()).toHaveTextContent("No extension is on yet. To change that, this page needs a small helper on the server.");
 });
 
 it("shows at the end what somebody added by hand, and offers nothing for it", async () => {
@@ -1049,7 +1054,7 @@ it("asks for nothing that is not there: no database yet, one, or a list that did
   await settle(2000);
   await settle();
   expect(section("Last action")).toHaveTextContent(/^PostGIS is installed\.$/);
-  expect(topStatus()).toHaveTextContent("There is no project database yet. Create a database first.");
+  expect(topStatus()).toHaveTextContent("Create a database first.");
   none.unmount();
 
   care.run = null;

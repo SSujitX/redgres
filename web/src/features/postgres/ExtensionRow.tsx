@@ -185,7 +185,7 @@ export default function ExtensionRow({
       databases = changes;
       break;
     case "none":
-      // The page says it once, above the list, with the way to create one.
+      // No project database yet. The page says once, above the list, that one comes first.
       line = null;
       break;
     case "unasked":

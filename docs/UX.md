@@ -310,7 +310,7 @@ It answers who can reach each database, and which project users can do more than
 
 It answers what can be added to PostgreSQL, what is there already, and in which project databases each extension is on. Path `/postgres/extensions`, [ADR-028](decisions/ADR-028-extensions-of-postgresql-from-the-console.md).
 
-- The sentence below the title says how many are on in the project databases, and how long ago Redgres looked for packages. **Look again** needs no password. When nobody has looked yet, the button says **Look now** and is the main one of the page, because nothing can be installed before that. Without a project database it says that instead, with **Create a database**, and no row repeats it.
+- The sentence below the title says how many are on in the project databases, and how long ago Redgres looked for packages. **Look again** needs no password. When nobody has looked yet, the button says **Look now** and is the main one of the page, because nothing can be installed before that. Without a project database it says **Create a database** first, which leads there, and no row repeats it.
 - The list is fixed, in groups by what the extensions are for. Each row has its name, its name in SQL where that is another one, one sentence on what it is for, one sentence on how it stands here, and at most one button. A second one is there only for databases that have an older version.
 
 | How it stands | What the row offers |

@@ -118,6 +118,7 @@ type State = [string, ExtensionsBody, object | null];
 const quiet: State[] = [
   ["used", usedExtensions, null],
   ["nothing on", extensionsAnswer(), null],
+  ["no database", extensionsAnswer({}, { databases: [] }), null],
   ["another version", outdatedExtensions, null],
   ["never looked", extensionsAnswer({}, { looked_at: null }), null],
   ["foreign", foreignExtensions, null],
@@ -231,7 +232,7 @@ for (const [theme, when, states] of [
 }
 
 test("nothing moves when the first answer arrives", async ({ shellPage: page }) => {
-  for (const answer of [usedExtensions, extensionsAnswer()]) {
+  for (const answer of [usedExtensions, extensionsAnswer(), extensionsAnswer({}, { databases: [] })]) {
     for (const size of sizes) {
       await page.setViewportSize(size);
       await mockCare(page, quietState);
@@ -248,7 +249,8 @@ test("nothing moves when the first answer arrives", async ({ shellPage: page }) 
       const places = () =>
         page
           .locator(".ext-page")
-          .locator(".page-header, .page-header button, .care-head, .ext-row, .ext-row > h3, .ext-for, .ext-state")
+          // A link in the sentence is part of it.
+          .locator(".page-header, .page-header button:not(.doc-link), .care-head, .ext-row, .ext-row > h3, .ext-for, .ext-state")
           .evaluateAll((all) =>
             all.map((part) => {
               const { top, left } = part.getBoundingClientRect();
@@ -765,7 +767,7 @@ test("lead to the documentation, to the updates and to a new database", async ({
   await mockCare(page, quietState);
   const list = await mockExtensions(page, extensionsAnswer({ postgis: { why: "update" }, h3: { package: null, why: "sources" } }, { databases: [] }));
   await page.goto("/postgres/extensions");
-  await expect(page.locator(".page-header")).toContainText("There is no project database yet.");
+  await expect(page.locator(".page-header")).toContainText("Create a database first.");
   await page.getByRole("button", { name: "Create a database" }).click();
   await expect(page.getByRole("dialog", { name: "Create database" })).toBeVisible();
   await page.keyboard.press("Escape");
