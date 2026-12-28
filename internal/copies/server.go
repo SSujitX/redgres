@@ -195,6 +195,7 @@ func (h *Server) resume() {
 		return
 	}
 	if last.EndedAt == nil {
+		last.Tries = min(last.Tries, len(h.pauses)) // also the last try goes once more: the place did not refuse it
 		h.failed(last, backupwork.CopyInterrupted, "", true)
 		h.write()
 	}
@@ -374,7 +375,7 @@ func (h *Server) save(ctx context.Context, req request) error {
 	defer h.mu.Unlock()
 	state, force := described(settings), before.FilePassword != settings.FilePassword
 	if h.state != nil && samePlace(*h.state, state) {
-		force = force || relocks(h.state.Last)
+		force = force || relocks(h.state.Last) || h.next != nil && h.next.force
 		state.Good, state.Tested = h.state.Good, h.state.Tested
 		if last := h.state.Last; last != nil && last.EndedAt != nil {
 			state.Last = last
@@ -497,7 +498,8 @@ func (h *Server) queue(backup string) error {
 
 // goes reports whether a backup has to be sent, and there that nothing newer than what is at
 // the place would come of it. The console can write backups with any date. One that is not
-// newer than the last copy would take the name of an old one, or its day. mu is held.
+// newer than the last copy would take the name of an old one, or its day. The name has only
+// the seconds, so they count alone. mu is held.
 func (h *Server) goes(one job, set *backupfile.Set, afterOwn bool) (goes, there bool) {
 	last, good := h.state.Last, h.state.Good
 	// When the owner chose the place there was no backup, or the only one was still being
@@ -505,7 +507,7 @@ func (h *Server) goes(one job, set *backupfile.Set, afterOwn bool) (goes, there 
 	if !one.asked && set.By == backupwork.ByOwner && !afterOwn && (last != nil || good != nil) {
 		return false, false
 	}
-	there = !one.force && good != nil && (good.Backup == set.ID || !set.MadeAt.After(good.MadeAt) && !h.ahead(good.MadeAt))
+	there = !one.force && good != nil && (good.Backup == set.ID || set.MadeAt.Unix() <= good.MadeAt.Unix() && !h.ahead(good.MadeAt))
 	return !there, there
 }
 

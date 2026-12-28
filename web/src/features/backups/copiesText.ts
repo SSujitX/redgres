@@ -68,7 +68,7 @@ export function placeTrouble(code: string, detail = "", place?: Pick<CopyPlace, 
     case "interrupted":
       return "It was cut off, because your server or Redgres was started again.";
     case "backup_date":
-      return "The date of the backup lies in the future. Look at the clock of your server, and then make a new backup.";
+      return "The date of the backup lies in the future. Set the clock of your server right, make a new backup, and then choose Copy now.";
     case "allowed_list":
       return `The file ${allowedFile} has a line that is no address.`;
     default:

@@ -80,9 +80,12 @@ func TestForgedDatesTouchNoRealCopy(t *testing.T) {
 			return failedWith(backupwork.CopyAhead)(c) && c.Last.Backup == setID(n) && c.Good.Backup == setID(1) && c.Last.Again == nil
 		})
 	}
-	f.backup(10, now.AddDate(0, 0, -3), backupwork.ByTimer)
-	if err := client.Send(ctx, Caller{}, setID(10)); !errors.Is(err, ErrThere) {
-		t.Fatalf("one from the past: %v", err)
+	// The second one has the name of the last copy, because that says no fractions of a second.
+	for n, at := range []time.Time{now.AddDate(0, 0, -3), now.Add(time.Second / 2)} {
+		f.backup(byte(10+n), at, backupwork.ByTimer)
+		if err := client.Send(ctx, Caller{}, setID(byte(10+n))); !errors.Is(err, ErrThere) {
+			t.Fatalf("one of %s: %v", at, err)
+		}
 	}
 	if names := f.place.names(); !slices.Equal(names, real) || string(f.place.files[real[0]]) != "real" || string(f.place.files[nameFor(now.AddDate(0, 0, -3))]) != "real" {
 		t.Fatalf("there is %v instead of %v", names, real)

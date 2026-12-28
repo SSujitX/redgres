@@ -114,7 +114,7 @@ function PlaceFields({ state, submitting, csrf }: { state: PlaceState; submittin
   const { place, saved, problems, hostKey, setHostKey, change } = state;
   const kept = isSameDoor(place, saved);
   /** The secret from before goes to no other door, so it has to be typed again. */
-  const again = saved?.kind === place.kind && saved.sign_in === (place.kind === "s3" ? saved.sign_in : place.sign_in) && !kept;
+  const again = !kept && saved?.kind === place.kind && (place.kind === "s3" || place.sign_in === saved.sign_in);
   const set = (part: Partial<NewPlace>) => change((now) => ({ ...now, ...part }));
   const field = (name: "address" | "bucket" | "region" | "folder" | "key_id" | "user", label: string, hint = "") => (
     <NameField label={label} name={name} value={place[name]} hint={hint} problem={problems[name]} readOnly={submitting} onChange={(value) => set({ [name]: value })} />

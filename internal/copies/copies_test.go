@@ -223,7 +223,10 @@ func (f *fixture) record() backupwork.Copies {
 func (f *fixture) until(what string, ok func(backupwork.Copies) bool) backupwork.Copies {
 	f.Helper()
 	for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
-		if record, err := ReadRecord(f.Record); err == nil && ok(*record) {
+		f.mu.Lock() // Windows puts no new record over one that is being read
+		record, err := ReadRecord(f.Record)
+		f.mu.Unlock()
+		if err == nil && ok(*record) {
 			return *record
 		}
 	}
@@ -678,9 +681,10 @@ func TestAfterAStop(t *testing.T) {
 	if record := f.record(); record.Last.Failed != backupwork.CopyInterrupted || record.Last.Again == nil {
 		t.Fatalf("%+v", record.Last)
 	}
-	// As after a power cut, when nobody could write an end.
+	// As after a power cut in the last try, when nobody could write an end.
 	record := f.record()
 	record.Last.EndedAt, record.Last.Failed, record.Last.Again, record.BootID = nil, "", nil, "another start"
+	record.Last.Tries = len(f.pauses) + 1
 	if err := writeJSON(f.Record, record, 0o644); err != nil {
 		t.Fatal(err)
 	}
