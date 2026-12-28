@@ -19,6 +19,9 @@ export function slowPlace(at: keyof typeof slowHeadings): string {
   return headingPlace(slowHeadings[at]);
 }
 
+/** What one can do about a user that was made by hand. */
+export const byHand = { article: "postgres-databases", heading: "A database that was made by hand" };
+
 const lasted = (seconds: number) => duration(seconds * 1000);
 
 /** From this share on, somebody should do something about the connections. */
@@ -51,6 +54,11 @@ export function situation(rows: ActivityRow[]): string {
 }
 
 type Named = (pid: number) => ActivitySession | undefined;
+
+/** What runs for less has mostly ended before anybody can say so. */
+export function runsNow(session: ActivitySession): boolean {
+  return session.state === "running" && session.seconds > 0;
+}
 
 /** What is the matter with it, for the first line of its row. */
 export function matter({ session, waiting, ended }: ActivityRow, named: Named): string {
@@ -87,11 +95,16 @@ export function detail({ session, waiting, ended }: ActivityRow): string {
     return `Its query began ${time} ago.`;
   }
   if (waiting > 0 || session.blocks) {
-    if (session.state !== "open") {
-      return session.state === "running" ? `Its query has been running for ${time}.` : "";
+    const whole = session.transaction_seconds;
+    if (whole === null) {
+      return session.state === "idle" ? "It holds a lock for its whole connection, outside of a transaction." : "";
     }
-    const whole = session.transaction_seconds ?? session.seconds;
-    return `Its transaction has been open for ${lasted(whole)}, and nothing has run in it for ${time}.`;
+    // One that works has just ended a query, or has just begun one.
+    const doing = session.seconds < 2 ? "it goes on working" : session.state === "open" ? `nothing has run in it for ${time}` : "";
+    if (doing === "" && whole - session.seconds < 2) {
+      return `Its query has been running for ${time}.`;
+    }
+    return `Its transaction has been open for ${lasted(whole)}, and ${doing || `its query has been running for ${time}`}.`;
   }
   if (session.state === "open") {
     return "Nothing runs in it. Its program did not end it.";
@@ -119,8 +132,21 @@ export const keptWords: Record<ActivitySession["who"], string> = {
   restore: "A backup is brought back",
   replication: "A copy of this server",
   system: "PostgreSQL itself",
+  by_hand: "Its user was made by hand",
   other: "Not a project",
 };
+
+/** For how long, for the question: what its row says, and the whole transaction when that is longer. */
+export function lengths(session: ActivitySession): [string, string][] {
+  const all: [string, string][] = [];
+  if (session.state === "open" || runsNow(session)) {
+    all.push([session.state === "open" ? "Nothing has run for" : "Running for", lasted(session.seconds)]);
+  }
+  if (session.transaction_seconds !== null && (all.length === 0 || lasted(session.transaction_seconds) !== all[0][1])) {
+    all.push(["Transaction open for", lasted(session.transaction_seconds)]);
+  }
+  return all;
+}
 
 /** "0.42 ms", "18 ms", "1.3 seconds", "12 minutes": as exact as one can compare. */
 export function took(ms: number): string {

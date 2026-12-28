@@ -1,7 +1,7 @@
 import { apiRequest, loadMessage, type ApiErrorBody } from "./client";
 
 /** What a connection belongs to. Only those of a project can be ended here. */
-export const owners = ["project", "redgres", "administrator", "vacuum", "restore", "replication", "system", "other"] as const;
+export const owners = ["project", "redgres", "administrator", "vacuum", "restore", "replication", "system", "by_hand", "other"] as const;
 export type SessionOwner = (typeof owners)[number];
 
 /** `open`: a transaction is open, and nothing runs in it. */
@@ -10,7 +10,7 @@ const waits = ["lock", "disk", "client", "timer", "internal"] as const;
 
 /** A connection that runs a query for longer than a second, forgot its transaction, or keeps another one waiting. */
 export type ActivitySession = {
-  /** Names this query of this connection. A process ID alone is given to another one later. */
+  /** Names this connection, its transaction and its query, in this order. A process ID alone is given to another one later. */
   id: string;
   pid: number;
   who: SessionOwner;

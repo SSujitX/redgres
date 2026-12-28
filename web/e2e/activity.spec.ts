@@ -67,6 +67,8 @@ test("ends the connection that is to blame after a question, and tells what beca
   await dialog.getByRole("button", { name: "End connection" }).click();
   await expect(dialog).toBeHidden();
   await expect(part(page, "Right now").getByRole("status")).toHaveText("The connection of shop_app in shop has ended.");
+  // The button that had the focus goes with its row. The part has it then, and Tab goes on from there.
+  await expect(part(page, "Right now")).toBeFocused();
   expect(sent).toEqual([{ body: { id: stuckActivity.sessions[0].id }, csrf: CSRF_CANARY }]);
   // The pointer is still where the button of the question was, over the list: so the row says it in its place first.
   await expect(row(page, 4242)).toContainText("Has ended");
@@ -104,6 +106,52 @@ test("rows keep their place under the pointer, and what is over says so", async 
   // Away from the list, it is put in order again.
   await page.mouse.move(5, 5);
   await expect(page.locator(".activity-row h3")).toHaveText(["Keeps others waiting", "Has been running for 23 seconds"], { timeout: 8_000 });
+});
+
+test("a job that keeps others waiting and works all the time stays one row, and can be ended", async ({ shellPage: page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  let look = 0;
+  const id = () => `900-1766900000000000-1766900000000001-${1766900000000001 + look}`;
+  await open(page, {
+    get now() {
+      look += 1;
+      const job = session({ pid: 900, state: look % 2 ? "open" : "running", seconds: 0, transaction_seconds: 7_300 + look * 3, blocks: true, query: "UPDATE products SET stock = $1 WHERE id = $2" });
+      return { ...calmActivity, sessions: [{ ...job, id: id() }, session({ pid: 901, seconds: 60 + look * 3, waits: "lock", blocked_by: [900] })] };
+    },
+  });
+  const sent: unknown[] = [];
+  await page.route("**/api/v1/postgres/activity/end", async (route) => {
+    sent.push(route.request().postDataJSON());
+    await route.fulfill({ json: { stopped: true, request_id: "b".repeat(32) } });
+  });
+  const button = row(page, 900).getByRole("button");
+  await button.hover();
+  const before = await button.boundingBox();
+  const seen = look;
+  await expect.poll(() => look, { timeout: 15_000 }).toBeGreaterThan(seen + 2);
+  await expect(page.locator(".activity-row h3")).toHaveText(["Keeps 1 other waiting", "Waits for process 900 of shop_app"]);
+  await expect(row(page, 900)).toContainText("Its transaction has been open for 2 hours, and it goes on working.");
+  expect(await button.boundingBox()).toEqual(before);
+  await button.click();
+  await expect(page.getByRole("dialog")).toContainText("Transaction open for2 hours");
+  const shown = [id()];
+  await page.getByRole("dialog").getByRole("button", { name: "End connection" }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+  expect(sent).toHaveLength(1);
+  expect(String((sent[0] as { id: string }).id).split("-").slice(0, 3)).toEqual(shown[0].split("-").slice(0, 3));
+});
+
+test("whoever is to blame shows below a long list that may not move", async ({ shellPage: page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const many = Array.from({ length: 30 }, (_, index) => session({ pid: 100 + index, seconds: 60 - index }));
+  const answers = await open(page, { now: { ...calmActivity, sessions: many } });
+  await expect(page.locator(".activity-row")).toHaveCount(12);
+  await row(page, 102).getByRole("button", { name: /^End connection/ }).focus();
+  answers.now = { ...calmActivity, sessions: [session({ pid: 77, state: "open", seconds: 100, blocks: true }), ...many.map((one) => ({ ...one, waits: "lock" as const, blocked_by: [77] }))] };
+  await expect(page.locator(".page-header")).toContainText("1 connection keeps 30 others waiting.", { timeout: 8_000 });
+  await expect(page.locator(".activity-row")).toHaveCount(13);
+  await expect(page.locator(".activity-row").last()).toContainText("Keeps 30 others waiting");
+  await expect(page.locator(".activity-row").nth(2)).toContainText("process 102");
 });
 
 test("stays useful when PostgreSQL has no connection left or is away", async ({ shellPage: page }) => {

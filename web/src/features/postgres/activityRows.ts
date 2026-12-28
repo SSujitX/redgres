@@ -10,6 +10,14 @@ export type ActivityRow = {
   ended: number;
 };
 
+/**
+ * What a row stands for: a connection and its transaction, so its ID without the query. A job that keeps others waiting
+ * runs one query after the other, and stays one row.
+ */
+export function rowKey({ id }: ActivitySession): string {
+  return id.slice(0, id.lastIndexOf("-"));
+}
+
 /** Above this many rows the page starts with some of them. */
 const short = 12;
 /** How many of those that wait for one connection are shown at first. */
@@ -67,37 +75,41 @@ function inOrder(sessions: ActivitySession[]): ActivityRow[] {
  */
 export function arrange(sessions: ActivitySession[], before: ActivityRow[], still: boolean): ActivityRow[] {
   const now = inOrder(sessions);
-  const byId = new Map(now.map((row) => [row.session.id, row]));
+  const byKey = new Map(now.map((row) => [rowKey(row.session), row]));
   const ended = (row: ActivityRow) => ({ ...row, waiting: 0, ended: row.ended + 1 });
   if (still) {
-    const known = new Set(before.map((row) => row.session.id));
+    const known = new Set(before.map((row) => rowKey(row.session)));
     return [
       ...before.flatMap((row) => {
-        const current = byId.get(row.session.id);
+        const current = byKey.get(rowKey(row.session));
         return current ? { ...current, under: row.under } : row.ended < staysWhileStill ? ended(row) : [];
       }),
-      ...now.filter((row) => !known.has(row.session.id)).map((row) => ({ ...row, under: false })),
+      ...now.filter((row) => !known.has(rowKey(row.session))).map((row) => ({ ...row, under: false })),
     ];
   }
   const rows = [...now];
   before.forEach((row, index) => {
-    if (row.ended < stays && !byId.has(row.session.id)) {
+    if (row.ended < stays && !byKey.has(rowKey(row.session))) {
       rows.splice(Math.min(index, rows.length), 0, ended(row));
     }
   });
   return rows;
 }
 
-/** What is shown before the owner asks for all: some of those that wait for the same one, and a page full of the rest. */
+/**
+ * What is shown before the owner asks for all: some of those that wait for the same one, and a page full of the rest.
+ * Whoever keeps others waiting is always there: a new one comes below while the owner is at the list.
+ */
 export function shortened(rows: ActivityRow[]): ActivityRow[] {
   if (rows.length <= short) {
     return rows;
   }
   let run = 0;
+  let toBlame = 0;
   return rows
     .filter((row) => {
       run = row.under ? run + 1 : 0;
       return run <= shortUnder;
     })
-    .slice(0, short);
+    .filter((row, index) => index < short || (row.waiting > 0 && !row.under && (toBlame += 1) <= short));
 }

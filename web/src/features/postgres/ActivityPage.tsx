@@ -5,11 +5,12 @@ import Dialog from "../../components/Dialog";
 import LiveButton from "../../components/LiveButton";
 import type { SectionId } from "../../nav";
 import { displayText } from "../../text/displayText";
-import { clock, duration } from "../server/words";
+import { headingPlace } from "../docs/places";
+import { clock } from "../server/words";
 import { ActivityReader } from "./ActivityReader";
 import { arrange, type ActivityRow } from "./activityRows";
 import ActivitySessions, { QueryText, type StopWay } from "./ActivitySessions";
-import { almostFull, situation, slowArticle, slowPlace } from "./activityText";
+import { almostFull, byHand, lengths, situation, slowArticle, slowPlace } from "./activityText";
 import { Connections, LargestTables, SlowQueries } from "./ActivityUse";
 
 type ActivityPageProps = {
@@ -26,6 +27,7 @@ export default function ActivityPage({ csrf, onNavigate, onSelectArticle, onSele
   const [reader] = useState(() => new ActivityReader());
   const { now, problem, full, live } = useSyncExternalStore(reader.subscribe, reader.snapshot);
   const [rows, setRows] = useState<ActivityRow[]>([]);
+  const partRef = useRef<HTMLElement | null>(null);
   const listRef = useRef<HTMLUListElement | null>(null);
 
   useEffect(() => {
@@ -68,6 +70,8 @@ export default function ActivityPage({ csrf, onNavigate, onSelectArticle, onSele
       setError(errorMessage(result?.body ?? {}, notStopped));
       return;
     }
+    // Its row loses the buttons in a moment. The part has the note about it at its top.
+    opener.current = partRef.current;
     setQuestion(null);
     reader.look();
   }
@@ -124,7 +128,9 @@ export default function ActivityPage({ csrf, onNavigate, onSelectArticle, onSele
               rows={rows}
               more={now.more}
               note={note}
+              partRef={partRef}
               listRef={listRef}
+              onSelectByHand={() => onSelectArticle(byHand.article, headingPlace(byHand.heading))}
               onStop={(what, session, from) => {
                 opener.current = from;
                 setNote("");
@@ -160,10 +166,12 @@ export default function ActivityPage({ csrf, onNavigate, onSelectArticle, onSele
               <dt>User</dt>
               <dd className="identifier">{displayText(question.session.user)}</dd>
             </div>
-            <div>
-              <dt>{question.session.state === "open" ? "Open for" : "Running for"}</dt>
-              <dd>{duration((question.session.transaction_seconds ?? question.session.seconds) * 1000)}</dd>
-            </div>
+            {lengths(question.session).map(([what, time]) => (
+              <div key={what}>
+                <dt>{what}</dt>
+                <dd>{time}</dd>
+              </div>
+            ))}
           </dl>
           <QueryText session={question.session} />
         </Dialog>
@@ -187,7 +195,7 @@ const nameOf = ({ user, database }: ActivitySession) => `${displayText(user)} in
 const stopWords: Record<StopWay, { title: string; intro: string; confirm: string; done: (session: ActivitySession, stopped: boolean) => string }> = {
   cancel: {
     title: "Cancel this query?",
-    intro: "Its program gets an error and stays connected. What the query has changed so far is undone.",
+    intro: "Its program gets an error and stays connected. What it has changed and not saved yet is undone, also by queries before this one.",
     confirm: "Cancel query",
     done: (session, stopped) =>
       stopped
