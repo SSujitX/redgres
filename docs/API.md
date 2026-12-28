@@ -1966,7 +1966,7 @@ What PostgreSQL does right now, what takes the most time and room, and the two w
   },
   "sessions": [
     {
-      "id": "4242-1766916600000000-1766917810000000", "pid": 4242, "who": "project",
+      "id": "4242-1766916600000000-1766917039000000-1766917810000000", "pid": 4242, "who": "project",
       "database": "shop", "user": "shop_app", "program": "psql", "client": "10.20.0.7",
       "state": "open", "seconds": 742, "transaction_seconds": 771, "waits": "",
       "blocked_by": [], "blocks": true,
@@ -1983,14 +1983,14 @@ What PostgreSQL does right now, what takes the most time and room, and the two w
 | `sees_all` | False when PostgreSQL hides the sessions of the roles that `redgres_admin` is no member of. It has not been given `pg_read_all_stats` then |
 | `connections` | `used` counts the connections of programs. Of `max`, `kept` are for Redgres and for root. `databases` has the ones of each database: all, those that run a query, and those with an open transaction in which nothing runs. `project` says that the console manages it |
 | `sessions` | At most 200. Those that keep others waiting come first. `more` says that there are more |
-| `sessions[].id` | Names this query of this connection. The two actions take it |
-| `sessions[].who` | `project`, or what it is instead: `redgres` (the console itself), `administrator`, `vacuum`, `restore` (a backup or a restore), `replication`, `system` or `other` |
+| `sessions[].id` | Names this connection, its transaction and its query: the process ID, then when each began, in microseconds, and 0 without a transaction. The two actions take it |
+| `sessions[].who` | `project`, or what it is instead: `redgres` (the console itself), `administrator`, `vacuum`, `restore` (a backup or a restore), `replication`, `system`, `by_hand` (a program whose user was made by hand, so `redgres_admin` has no rights on it) or `other` |
 | `sessions[].client` | An address, or `local` |
 | `sessions[].state` | `running`, `open` (a transaction in which nothing runs), `idle` or `unknown` |
 | `sessions[].seconds` | For how long that has been so. `transaction_seconds` is for how long its transaction has been open, `null` without one |
 | `sessions[].waits` | `lock` (another session), `disk`, `client` (its program does not take the answer), `timer` (`pg_sleep`), `internal`, or empty |
 | `sessions[].blocked_by` | The process IDs it waits for. 0 is a prepared transaction that nobody finished |
-| `sessions[].query` | The start of the query that runs, or of the last one, in one line of at most 600 characters. Everything in quotes is `'…'`, and comments are left out. `cut` says that it goes on |
+| `sessions[].query` | The start of the query that runs, or of the last one, in one line of at most 600 characters. Everything in quotes is `'…'`, and comments are left out. `cut` says that it goes on. A request with a key gets it only where `who` is `project`, and an empty text elsewhere |
 | `sessions[].may_end` | It belongs to a project, so the owner can stop it |
 
 **GET `/api/v1/postgres/activity/queries`** has the 20 kinds of query of the project databases that took the most time since the counters of `pg_stat_statements` began.
@@ -2019,15 +2019,15 @@ What PostgreSQL does right now, what takes the most time and room, and the two w
 }
 ```
 
-`size_bytes` holds the indexes and what PostgreSQL keeps of long values. The partitions of a table count for it. `estimated_rows` is `null` when nobody counted. `dead_rows` were deleted or replaced and still take room; `vacuum_late` says that there are at least 10,000 of them and more than twice as many as PostgreSQL normally leaves. `unknown` names the databases that did not answer in time. `more` says that there are more than 100 databases, and only the largest were asked.
+`size_bytes` holds the indexes and what PostgreSQL keeps of long values. The partitions of a table count for it. `estimated_rows` is `null` when nobody counted. `dead_rows` were deleted or replaced and still take room; `vacuum_late` says that there are at least 10,000 of them and more than twice as many as PostgreSQL normally leaves. `unknown` names the databases that could not be measured: they did not answer in time, are closed to Redgres, or have as many connections as somebody allowed them. `more` says that there are more than 100 databases, and only the largest were asked.
 
-**POST `/api/v1/postgres/activity/cancel`** cancels a query and leaves its connection. **POST `/api/v1/postgres/activity/end`** ends a connection with everything it does. Both need `postgres.destructive` and CSRF, take `{"id": "…"}` from the list, and no owner password. The answer is `{"stopped": true, "request_id": "…"}`. `stopped` is false when it was still there after three seconds; PostgreSQL was asked all the same.
+**POST `/api/v1/postgres/activity/cancel`** cancels a query and leaves its connection. **POST `/api/v1/postgres/activity/end`** ends a connection with everything it does. With both, PostgreSQL undoes what the open transaction has changed. Both need `postgres.destructive` and CSRF, take `{"id": "…"}` from the list, and no owner password. The answer is `{"stopped": true, "request_id": "…"}`. `stopped` is false when it was still there after three seconds; PostgreSQL was asked all the same.
 
 | Answer | When |
 |---|---|
 | `400 validation_error` | The ID has another form |
-| `403 protected_resource` | The session does not belong to a project |
-| `409 conflict` | It is over, or the connection works on another query by now. With `cancel` also when no query runs in it. Nothing was stopped |
+| `403 protected_resource` | The session does not belong to a project, or its user was made by hand |
+| `409 conflict` | With `cancel`: the query is over, or none runs. With `end`: the connection is over, or in another transaction than the one of the ID; another query of the same transaction does not matter. The message says which. Nothing was stopped |
 | `503 dependency_unavailable` | PostgreSQL did not answer. When all its connections are in use, the message says so, and `fields.reason` is `too_many_connections`. That is so for the three reads, too |
 
 Each of the two is an audit event, also when it was refused: the database, the user, for how many seconds, and whether it stopped. The text of the query is in none.
