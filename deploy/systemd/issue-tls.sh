@@ -220,7 +220,8 @@ redgres_tls_record_lineage() {
 redgres_tls_snapshot_credentials() {
   [[ "${CREDS}" == "/var/lib/redgres/secrets/certbot-dns.ini" ]] || return 0
   CERTBOT_CREDS_SNAPSHOT="$(/usr/bin/dirname -- "${RESULT}")/certbot-dns.ini"
-  /usr/bin/python3 - "${CERTBOT_CREDS_SNAPSHOT}" <<'PY'
+  # Without "return" a file that is no token went on with the token of before.
+  /usr/bin/python3 - "${CERTBOT_CREDS_SNAPSHOT}" <<'PY' || return 1
 import os, re, secrets, stat, sys
 
 out_path = sys.argv[1]

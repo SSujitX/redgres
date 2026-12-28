@@ -1858,7 +1858,7 @@ t 'an update and a rollback look at the watched files while the web process is s
     [[ "${#stop}" -lt "${#clear}" && "${#clear}" -lt "${#start}" && "${#start}" -lt "${#body}" ]] || { echo "${f}"; exit 1; }
   done'
 t 'a renewal that was cut off is no request for an older version' '
-  export REDGRES_VAR_DIR="${W}/var" REDGRES_TLS_STATE_DIR="${W}/tls"; mkdir "${W}/var" "${W}/tls"
+  export REDGRES_VAR_DIR="${W}/var" REDGRES_TLS_STATE_DIR="${W}/tls"; mkdir -p "${W}/var" "${W}/tls"
   new="${W}/var/tls-issue.request" taken="${W}/tls/active.request"; redgres_drop_renewal_requests
   for first in renew new_token; do
     printf "%s\n" "${first}" 0123456789abcdef0123456789abcdef db.example.com rs.example.com | tee "${new}" >"${taken}"; redgres_drop_renewal_requests
