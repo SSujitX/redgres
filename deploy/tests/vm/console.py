@@ -199,7 +199,9 @@ def with_code(code):
 
 def seen_from(*command):
     """The address in the audit log after a wrong sign-in with the header of the tunnel, sent by this program."""
-    out = run([*command, "curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "-H", "Origin: " + ORIGIN, "-H", "Content-Type: application/json",
+    # With that header the console takes only its own address as the origin.
+    origin = re.search("(?m)^REDGRES_BASE_URL=(.+)$", read("/etc/redgres/redgres.env")).group(1).strip()
+    out = run([*command, "curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "-H", "Origin: " + origin, "-H", "Content-Type: application/json",
                "-H", "CF-Connecting-IP: 203.0.113.50", "-d", '{"username":"admin","password":"wrong"}', ORIGIN + "/api/v1/auth/login"])
     status, data, _ = call("GET", "/audit?limit=20")
     last = next((e for e in data.get("events") or [] if e["action"] == "owner.login" and e["outcome"] != "success"), {})
