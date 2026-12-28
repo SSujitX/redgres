@@ -19,11 +19,7 @@ func TestADiskWithoutAFreeByte(t *testing.T) {
 	const size = 100 << 20
 	for name, by := range map[string]backupwork.By{"by the timer": backupwork.ByTimer, "by hand, as the owner has read": backupwork.ByOwner} {
 		t.Run(name, func(t *testing.T) {
-			disk := t.TempDir()
-			if err := syscall.Mount("tmpfs", disk, "tmpfs", 0, "mode=0755,size=400m"); err != nil {
-				t.Skipf("needs the right to mount: %v", err)
-			}
-			t.Cleanup(func() { _ = syscall.Unmount(disk, syscall.MNT_DETACH) })
+			disk := newDisk(t, "400m")
 			j, r := testJob(t, &fakeSource{need: space{set: 1 << 20}})
 			r.catalogDir, r.scratchRoot, r.free = filepath.Join(disk, "backups"), filepath.Join(disk, "tmp"), diskFree
 			// Not even the time of an automatic backup can be noted.
@@ -65,6 +61,36 @@ func TestADiskWithoutAFreeByte(t *testing.T) {
 			}
 		})
 	}
+}
+
+// What is full is the disk with backup.json, and the backups lie on another one that lacks
+// room as well. The owner said which ones may go, but not for nothing.
+func TestAFullDiskBesideTheBackups(t *testing.T) {
+	disk, other := newDisk(t, "300m"), newDisk(t, "1m")
+	j, r := testJob(t, &fakeSource{need: space{set: 1 << 20}})
+	r.catalogDir, r.free, j.runFile = filepath.Join(disk, "backups"), diskFree, filepath.Join(other, "backup.json")
+	for hour := 6; hour > 0; hour-- {
+		resizeSet(t, r, placeSetBy(t, r, backupwork.ByTimer, hoursAgo(hour), true, "app"), 100<<20)
+	}
+	if err := os.WriteFile(filepath.Join(disk, "something else"), make([]byte, 100<<20), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fill(t, filepath.Join(other, "something else"))
+	before := setNames(t, r)
+	writeRequest(t, j.requestFile, backupwork.BackupRequest{ID: askedID, At: time.Now(), Remove: spareOf(t, r)})
+	if err := j.run(t.Context()); err == nil || !slices.Equal(setNames(t, r), before) {
+		t.Errorf("%d backups before, %d after, %v", len(before), len(setNames(t, r)), err)
+	}
+}
+
+func newDisk(t *testing.T, size string) string {
+	t.Helper()
+	disk := t.TempDir()
+	if err := syscall.Mount("tmpfs", disk, "tmpfs", 0, "mode=0755,size="+size); err != nil {
+		t.Skipf("needs the right to mount: %v", err)
+	}
+	t.Cleanup(func() { _ = syscall.Unmount(disk, syscall.MNT_DETACH) })
+	return disk
 }
 
 // fill writes until nothing fits any more.

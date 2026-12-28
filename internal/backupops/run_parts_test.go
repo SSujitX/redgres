@@ -511,6 +511,36 @@ func roomFor(t *testing.T, r *runner, unit, free int64) {
 	}
 }
 
+// Backups that go make no room on another disk. When the run can write nothing there, they
+// would go for nothing.
+func TestNoneGoesForAnotherDisk(t *testing.T) {
+	const unit = spareBytes
+	r := testRunner(t, &fakeSource{need: space{set: unit}})
+	for hour := 6; hour > 0; hour-- {
+		resizeSet(t, r, placeSetBy(t, r, backupwork.ByTimer, hoursAgo(hour), true, "app"), unit)
+	}
+	roomFor(t, r, unit, 1)
+	before, own := setNames(t, r), r.free
+	r.scratchRoot = filepath.Join(r.scratchRoot, "nothing can be written here")
+	r.free = func(path string) (int64, uint64, error) {
+		free, device, err := own(path)
+		if path == r.scratchRoot {
+			device++
+		}
+		return free, device, err
+	}
+	if err := r.run(t.Context()); err == nil || !slices.Equal(setNames(t, r), before) {
+		t.Fatalf("%d backups before, %d after, %v", len(before), len(setNames(t, r)), err)
+	}
+	if err := os.Mkdir(r.scratchRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mustRun(t, r)
+	if names := setNames(t, r); len(names) != len(before) || slices.Equal(names, before) {
+		t.Errorf("the oldest one makes room for the new one, but there are %d of %d", len(names), len(before))
+	}
+}
+
 func TestWhatGoesWhenThereIsNoRoom(t *testing.T) {
 	const unit = spareBytes
 	for name, c := range map[string]struct {

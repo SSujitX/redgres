@@ -453,6 +453,16 @@ func (r *runner) makeRoom(ctx context.Context, catalog *catalog, need space) err
 		r.want += need.scratch
 	}
 	if free < r.want {
+		if device != scratchDevice {
+			// Backups that go make no room there. When this fails, they would go for nothing.
+			probe, err := os.MkdirTemp(r.scratchRoot, "redgres-backup-")
+			if err == nil {
+				err = os.Remove(probe)
+			}
+			if err != nil {
+				return failure(backup.FailureStorage, err)
+			}
+		}
 		rule, err := catalog.retention(r.keep(), nil, nil, time.Now())
 		if err != nil {
 			r.logf("old backups cannot be looked at: %v", err)
@@ -485,6 +495,13 @@ func (r *runner) makeRoom(ctx context.Context, catalog *catalog, need space) err
 		return failure(backup.FailureDiskFull, &roomError{"backup catalog", r.need, free})
 	}
 	return nil
+}
+
+// makesRoomIn reports whether backups that go leave their room to dir.
+func (r *runner) makesRoomIn(dir string) bool {
+	_, catalog, err := r.free(r.catalogDir)
+	_, device, dirErr := r.free(dir)
+	return err == nil && dirErr == nil && catalog == device
 }
 
 // freeSoon is what is free on the disk of the catalog, as soon as that is enough. XFS shows

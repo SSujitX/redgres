@@ -160,7 +160,7 @@ func (j *backupJob) backUp(ctx context.Context, by backupwork.By, id string, rem
 			return nil
 		}
 		p.at(backupwork.StepPreparing, 0, 0)
-		if err = r.noted(); p.full {
+		if err = r.noted(); p.full && r.makesRoomIn(filepath.Dir(p.path)) {
 			err = nil // the run makes room first, and asks again then
 		}
 		if err == nil {
