@@ -812,6 +812,16 @@ func TestWatchedWrongCode(t *testing.T) {
 func TestWatchAlertsEndsWithTheConsole(t *testing.T) {
 	a := newAlertsTest(t)
 	a.call("POST", "/ways", with(hookFields), 201)
+	if err := os.Remove(a.srv.alertsStateFile()); err != nil {
+		t.Fatal(err)
+	}
+	write, writes := a.srv.alerts.watcher.Save, 0
+	a.srv.alerts.watcher.Save = func(state []byte) error {
+		if writes++; writes == 1 {
+			return errors.New("no space left on device")
+		}
+		return write(state)
+	}
 	ctx, cancel := context.WithCancel(t.Context())
 	ended := make(chan struct{})
 	go func() { a.srv.WatchAlerts(ctx); close(ended) }()
@@ -820,6 +830,9 @@ func TestWatchAlertsEndsWithTheConsole(t *testing.T) {
 	case <-ended:
 	case <-time.After(10 * time.Second):
 		t.Fatal("the watcher does not end")
+	}
+	if _, err := os.Stat(a.srv.alertsStateFile()); err != nil {
+		t.Errorf("there is room again, but the state was not written: %v", err)
 	}
 	if a.log.Len() != 0 {
 		t.Errorf("logged %s", a.log)

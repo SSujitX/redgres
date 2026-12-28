@@ -146,8 +146,10 @@ func withoutPath(err error) string {
 	return err.Error()
 }
 
-// WatchAlerts looks after the server every minute and tells the owner, until ctx ends.
+// WatchAlerts looks after the server every minute and tells the owner, until ctx ends. The
+// program waits for it, because what it told last is written then.
 func (s *Server) WatchAlerts(ctx context.Context) {
+	defer s.alerts.watcher.Stop()
 	ticker := time.NewTicker(watch.Every)
 	defer ticker.Stop()
 	for {
