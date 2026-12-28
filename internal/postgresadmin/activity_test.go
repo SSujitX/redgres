@@ -243,6 +243,7 @@ func TestStopOnlyWhatTheOwnerSaw(t *testing.T) {
 	}{
 		"the same":                         {nil, nil, nil, nil},
 		"the next query of a transaction":  {nil, func(f *SessionFacts) { f.QueryStart++ }, SessionGone{}, nil},
+		"a procedure that saves in parts":  {nil, func(f *SessionFacts) { f.TransactionStart++ }, nil, nil},
 		"another transaction":              {nil, func(f *SessionFacts) { f.QueryStart++; f.TransactionStart++ }, SessionGone{}, SessionMoved{}},
 		"its transaction is over":          {nil, func(f *SessionFacts) { f.State, f.TransactionStart = "idle", 0 }, NothingRuns{}, SessionMoved{}},
 		"another one that is in the way":   {nil, func(f *SessionFacts) { f.QueryStart++; f.TransactionStart++; f.Blocks = true }, SessionGone{}, SessionMoved{}},

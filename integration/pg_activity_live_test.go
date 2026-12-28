@@ -200,6 +200,7 @@ func TestLiveActivity(t *testing.T) {
 	}
 	other := wrong
 	other.TransactionStart--
+	other.QueryStart--
 	if _, err := l.svc.EndConnection(ctx, other); !errors.As(err, new(postgresadmin.SessionMoved)) {
 		t.Fatalf("another transaction: %v", err)
 	}
@@ -440,6 +441,13 @@ func TestLiveActivityEndsABusyJob(t *testing.T) {
 	}
 	end("the lock of a connection", one, job, busy(job, "SELECT 1"))
 	freed("the one behind that lock", visitorDone)
+
+	// A clean-up that saves after each part is one query with many transactions.
+	job = open()
+	mustExec(t, job, "CREATE PROCEDURE clean_up() LANGUAGE plpgsql AS $$ BEGIN LOOP UPDATE stock SET left_over = 0 WHERE id = 3; PERFORM pg_sleep(0.02); COMMIT; END LOOP; END $$")
+	jobDone = inBackground(job, "CALL clean_up()")
+	one = l.await(t, job, "a clean-up in parts", func(one postgresadmin.ActivitySession) bool { return one.State == postgresadmin.SessionRuns })
+	end("a clean-up in parts", one, job, jobDone)
 }
 
 // TestLiveLargestTablesPastALimit: the user of a website may close its own database, and

@@ -183,13 +183,14 @@ func (id SessionID) sameQuery(now SessionFacts) bool { return id.QueryStart == n
 
 // sameTransaction is what EndSession stops, and says the same as the statement
 // sameTransactionSQL. A job that holds a lock runs one query after the other in one
-// transaction, so the query must not count here.
+// transaction, so another query is still the same. And a procedure that saves after each
+// part has one transaction after the other in one query, so that is the same, too.
 //
 // Whoever kept others waiting without a transaction holds a lock of the whole connection
 // (pg_advisory_lock). That is still so while others wait for it, whatever runs in it now.
 func (id SessionID) sameTransaction(now SessionFacts) bool {
 	if id.TransactionStart > 0 {
-		return id.TransactionStart == now.TransactionStart
+		return id.TransactionStart == now.TransactionStart || now.TransactionStart > 0 && id.sameQuery(now)
 	}
 	return id.sameQuery(now) || now.Blocks
 }
@@ -235,8 +236,8 @@ func (SessionGone) Error() string { return sessionGoneMessage }
 
 func (SessionGone) Unwrap() error { return ErrConflict }
 
-// SessionMoved is a 409: the connection is still there, and in another transaction than
-// the one that was shown.
+// SessionMoved is a 409: the connection is still there, and neither in the transaction nor
+// in the query that was shown.
 type SessionMoved struct{}
 
 func (SessionMoved) Error() string { return sessionMovedMessage }
@@ -297,8 +298,8 @@ type ActivitySource interface {
 	// ErrNotFound when the connection is gone.
 	SessionNow(ctx context.Context, id SessionID) (SessionFacts, error)
 	// CancelQuery and EndSession do nothing and return false unless the session still runs
-	// the same query, or is in the same transaction, and belongs to a role that PostgreSQL
-	// lets the administrator stop.
+	// the same query, or for EndSession is in the same transaction, and belongs to a role
+	// that PostgreSQL lets the administrator stop.
 	CancelQuery(ctx context.Context, id SessionID) (bool, error)
 	EndSession(ctx context.Context, id SessionID) (bool, error)
 	StatementTimes(ctx context.Context) (StatementTimes, error)
@@ -512,7 +513,7 @@ const (
 
 	// sameTransactionSQL is SessionID.sameTransaction.
 	sameTransactionSQL = `CASE WHEN $4::pg_catalog.int8 > 0
-	THEN (EXTRACT(EPOCH FROM s.xact_start) * 1000000)::pg_catalog.int8 = $4
+	THEN (EXTRACT(EPOCH FROM s.xact_start) * 1000000)::pg_catalog.int8 = $4 OR s.xact_start IS NOT NULL AND ` + sameQuerySQL + `
 	ELSE ` + sameQuerySQL + ` OR ` + inTheWaySQL + ` END`
 )
 
