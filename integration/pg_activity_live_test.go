@@ -493,24 +493,18 @@ func TestLiveActivityWithoutFreeConnections(t *testing.T) {
 	mustExec(t, l.super, "GRANT pg_read_all_stats TO "+l.admin)
 	mustExec(t, l.super, "CREATE ROLE "+greedy+" LOGIN PASSWORD 'greedy'")
 	l.activity(t) // the connection of the page is open
-	// The website takes whatever is free, and says how many it got.
-	taken := 0
-	take := func() {
-		for full := false; !full; {
-			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-			conn, err := pgx.Connect(ctx, livePGDSN(l.host, l.port, "postgres", greedy, "greedy"))
-			cancel()
-			var pgErr *pgconn.PgError
-			if full = errors.As(err, &pgErr) && pgErr.Code == "53300"; !full && err != nil {
-				t.Fatalf("connect: %v", err)
-			}
-			if err == nil {
-				taken++
-				t.Cleanup(func() { _ = conn.Close(context.Background()) })
-			}
+	for full := false; !full; {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		conn, err := pgx.Connect(ctx, livePGDSN(l.host, l.port, "postgres", greedy, "greedy"))
+		cancel()
+		var pgErr *pgconn.PgError
+		if full = errors.As(err, &pgErr) && pgErr.Code == "53300"; !full && err != nil {
+			t.Fatalf("connect: %v", err)
+		}
+		if err == nil {
+			t.Cleanup(func() { _ = conn.Close(context.Background()) })
 		}
 	}
-	take()
 	use := l.activity(t).Connections
 	if use.Used < use.Max-use.Kept || len(use.Databases) == 0 || use.Databases[0].Database != "postgres" || use.Databases[0].Project {
 		t.Fatalf("connections = %+v", use)
@@ -521,8 +515,17 @@ func TestLiveActivityWithoutFreeConnections(t *testing.T) {
 		t.Fatalf("SlowQueries: %v", err)
 	}
 	// Whoever leaves the page breaks off its question, at any moment of it. The connection
-	// has to stay: the website would take it, and nobody would see anything any more.
-	before := taken
+	// has to stay the same one: a website would take the place of one that was closed, and
+	// nobody would see anything any more.
+	kept := func() (pid int32) {
+		t.Helper()
+		l.activity(t)
+		if err := l.super.QueryRow(ctx, "SELECT pid FROM pg_stat_activity WHERE usename = $1 AND query LIKE '%pg_blocking_pids%'", l.admin).Scan(&pid); err != nil {
+			t.Fatalf("the connection of the page: %v", err)
+		}
+		return pid
+	}
+	before := kept()
 	for i := range 40 {
 		broken, leave := context.WithCancel(ctx)
 		time.AfterFunc(time.Duration(i)*250*time.Microsecond, leave)
@@ -534,13 +537,11 @@ func TestLiveActivityWithoutFreeConnections(t *testing.T) {
 		leave()
 		if i%10 == 9 {
 			time.Sleep(1100 * time.Millisecond) // after a second the pool asks first whether it is alive
-			take()
 		}
 	}
-	if taken != before {
-		t.Fatalf("the website took %d connections of the console", taken-before)
+	if now := kept(); now != before {
+		t.Fatalf("the connection of the page was closed: process %d, then %d", before, now)
 	}
-	l.activity(t)
 	var full postgresadmin.NoConnectionLeft
 	if out, err := l.svc.LargestTables(ctx); !errors.As(err, &full) || !errors.Is(err, postgresadmin.ErrUnavailable) {
 		t.Fatalf("LargestTables = %+v %v", out, err)
