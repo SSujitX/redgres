@@ -103,7 +103,7 @@ func (s *Sender) email(ctx, console context.Context, w Way, m Message) error {
 	_ = line.SetDeadline(time.Now().Add(cmp.Or(s.checkTime, checkTime)))
 	defer context.AfterFunc(console, hangUp)()
 	if err := body.Close(); err != nil {
-		if errors.Is(err, os.ErrDeadlineExceeded) {
+		if said := new(textproto.Error); !errors.As(err, &said) { // it is late, or the line is cut
 			return NoAnswer
 		}
 		return whyMail(ctx, err, Refused)
