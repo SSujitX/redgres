@@ -376,6 +376,24 @@ func (o stopping) Send(ctx context.Context, w notify.Way, m notify.Message) erro
 	return o.outside.Send(ctx, w, m)
 }
 
+// The owner makes room on the disk and starts the console again before the next look. The
+// message went out while the state could not be written, and its end has to follow.
+func TestAStopAfterTheDiskWasFull(t *testing.T) {
+	s := newServer(t)
+	s.minutes(1)
+	write := s.w.Save
+	s.w.Save = func([]byte) error { return errors.New("no space left on device") }
+	s.down[RedisDown] = true
+	s.minutes(3)
+	s.told("a: web-1: Redis does not answer")
+	s.w.Save = write
+	s.w.Stop()
+	s.down[RedisDown] = false
+	s.restart()
+	s.minutes(10)
+	s.told("a: web-1: Redis answers again")
+}
+
 // The server begins with a clock that is ahead, and it is put right a moment later.
 func TestAClockThatWasPutBack(t *testing.T) {
 	s := newServer(t)

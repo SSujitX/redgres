@@ -203,7 +203,8 @@ func run(args []string) error {
 	go api.KeepServerHistory(ctx)
 	go api.WatchServerCare(ctx)
 	go api.WatchDomain(ctx)
-	go api.WatchAlerts(ctx)
+	told := make(chan struct{})
+	go func() { api.WatchAlerts(ctx); close(told) }()
 	watched := make(chan struct{})
 	go func() { api.WatchBackups(ctx); close(watched) }()
 	startToolGates(cfg, api.ToolStore(), api.ConsoleOrigin(), log)
@@ -264,6 +265,10 @@ func run(args []string) error {
 		defer cancel()
 		err := srv.Shutdown(shutdownCtx)
 		<-watched // it removes a backup file that is half opened
+		select {
+		case <-told: // it writes down who was told what
+		case <-shutdownCtx.Done():
+		}
 		if err != nil {
 			return err
 		}

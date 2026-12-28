@@ -388,6 +388,16 @@ func (w *Watcher) keep() {
 	}
 }
 
+// Stop keeps the state once more when the console ends. With a full disk it could not be
+// written. If there is room again before the next look, the next run would otherwise not
+// know of a message that went out, and never say that it is over.
+func (w *Watcher) Stop() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.full = false
+	w.keep()
+}
+
 // Findings is what needs the owner now. live is what somebody has just seen of the
 // services: nil for one that answers, otherwise what is wrong with it. It goes before the
 // last look, so that a page never calls a service well that it cannot reach.
