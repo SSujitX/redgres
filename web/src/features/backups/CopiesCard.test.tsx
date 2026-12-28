@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { backups, backupsNow, calmBackups, copiesToServer, copiesToStorage, hostKey, noCopies, publicKey, sentLastNight } from "../../../e2e/backups-data";
 import type { Copies } from "../../api/copies";
@@ -8,6 +8,7 @@ type Sent = { method: string; path: string; body: Record<string, unknown> };
 let body: Record<string, unknown>;
 let sent: Sent[];
 let asked: number;
+let offHost: Record<string, unknown>;
 let answers: Record<string, (sent: Sent) => Response>;
 const go = { onNavigate: vi.fn(), onOpenUpdates: vi.fn(), onSelectArticle: vi.fn(), onSelectDatabase: vi.fn() };
 const filePassword = "a long password for the copies";
@@ -18,6 +19,7 @@ beforeEach(() => {
   body = structuredClone(calmBackups);
   sent = [];
   asked = 0;
+  offHost = {};
   answers = {
     "PUT /copies": () => Response.json({ copies: { ...copiesToStorage, last: null, good: null } }),
     "POST /copies/test": () => Response.json({ ok: true }),
@@ -30,7 +32,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url.endsWith("/api/v1/backup")) {
-      return Response.json({ configured: true, off_host: {} });
+      return Response.json({ configured: true, off_host: offHost });
     }
     if (url.includes("/api/v1/audit")) {
       return Response.json({ events: [] });
@@ -99,7 +101,7 @@ it("shows where the copies go, how the last one went, and asks no more than usua
   await open({});
   expect(inCard()).toContain("Last copy: today, 02:45 UTC, 1.2 GB.");
   expect(inCard()).toContain("Placeshop-backups at s3.eu-central-1.amazonaws.com, folder db1");
-  expect(inCard()).toContain("Kept thereThe newest of each of the last 30 days");
+  expect(inCard()).toContain("Kept thereThe newest of each of the last 30 days with a copy");
   const fact = screen.getByText("Copy outside this server", { selector: "dt" }).parentElement as HTMLElement;
   expect(plain(fact)).toBe("Copy outside this serverCopied 11 hours agoBy Redgres, to s3.eu-central-1.amazonaws.com");
   await settle(60_000);
@@ -243,6 +245,32 @@ it("goes on with a key that may not delete, and then deletes nothing", async () 
   await confirm("Test");
   expect(plain(dialog())).toContain("It may not delete there, so every copy stays.");
   expect(within(dialog()).getByLabelText("Keep copies there for")).toHaveValue("0");
+  // With 0 days the server minds nothing, so the second test may not begin with that.
+  await confirm("Change the place");
+  await confirm("Test");
+  expect(plain(dialog())).toContain("Redgres can write and read at");
+  expect(sent.filter(({ path }) => path === "/copies/test").map((one) => one.body.keep_days)).toEqual([30, 0, 30, 0]);
+  // Another key may do it, and the choice for the one before is over.
+  await confirm("Change the place");
+  answers["POST /copies/test"] = () => Response.json({ ok: true });
+  await confirm("Test");
+  expect(plain(dialog())).toContain("Redgres can write, read and delete at");
+  expect(within(dialog()).getByLabelText("Keep copies there for")).toHaveValue("30");
+  expect(dialog()).toHaveTextContent("Days without a copy do not count.");
+});
+
+it("says before the first copy which databases are not in it", async () => {
+  body.backups = (body.backups as { outside: unknown[] }[]).map((one, index) => (index === 0 ? { ...one, outside: [{ kind: "database", name: "legacy_shop" }] } : one));
+  await open();
+  const note = () => document.querySelector(".backup-outside");
+  expect(note()).toHaveTextContent("A download is without it");
+  await press("Set up");
+  expect(dialog()).toHaveTextContent("legacy_shop was made by hand. The copies are without it, so it does not come to a new server.");
+  await confirm("Cancel");
+  body.copies = copiesToStorage;
+  cleanup();
+  await open();
+  expect(note()).toHaveTextContent("legacy_shop was made by hand. A download and a copy away from this server are without it");
 });
 
 it("shows the key for a server with SFTP, and sends nothing before the owner knows the server", async () => {
@@ -291,6 +319,7 @@ it("keeps the key as long as the place is the same", async () => {
   // The key must not go to a place that nobody typed it for.
   type("Address", "s3.example.com");
   expect(button("Save")).toBeDisabled();
+  expect(within(dialog()).getByLabelText("Access key ID")).toHaveAccessibleDescription("This is another place, so enter both halves of the key once more.");
   type("Address", "S3.eu-central-1.amazonaws.com ");
   answers["PUT /copies"] = () => Response.json({ copies: copiesToStorage });
   await confirm("Save");
@@ -309,6 +338,22 @@ it("warns when a server shows another key than before", async () => {
   expect(dialog()).toHaveTextContent("The key that it shows now: SHA256:other");
   type("Your Redgres password", ownerPassword);
   expect(button("Save")).toBeDisabled();
+  expect(dialog()).toHaveTextContent("ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub");
+});
+
+it("says that a password has to be typed again for a server with another key", async () => {
+  await open({ ...copiesToServer, place: { ...copiesToServer.place!, sign_in: "password" } });
+  await press("Change the place");
+  expect(within(dialog()).getByLabelText("Password of that user")).toHaveAccessibleDescription("Leave it empty to keep the one from before.");
+  answers["PUT /copies"] = refuses({ place: "host_key_changed", host_key: "ssh-ed25519 AAAAother", fingerprint: "SHA256:other" });
+  type("Your Redgres password", ownerPassword);
+  await confirm("Save");
+  tick("I compared it, and this is my server");
+  type("Your Redgres password", ownerPassword);
+  expect(button("Save")).toBeDisabled();
+  expect(within(dialog()).getByLabelText("Password of that user")).toHaveAccessibleDescription("This is another place or another key, so type the password once more.");
+  type("Password of that user", "the password of before");
+  expect(button("Save")).toBeEnabled();
 });
 
 it("changes how long they stay without the password of the copies, and a new one only with the warning", async () => {
@@ -328,6 +373,7 @@ it("changes how long they stay without the password of the copies, and a new one
 });
 
 it("says how the helper learns the password that the console already has", async () => {
+  offHost = { configured: true, completed: true, copied_at: "2026-12-25T02:45:00Z", last_good_at: "2026-12-25T02:45:00Z", command_at: null };
   await open({});
   await press("Turn off");
   answers["POST /copies/off"] = refuses({ password: "older" }, "reauth_required", 403);
@@ -338,6 +384,8 @@ it("says how the helper learns the password that the console already has", async
   type("Your Redgres password", ownerPassword);
   await confirm("Turn off");
   expect(last("/copies/off")).toEqual({ owner_password: ownerPassword });
+  // Nobody has a command of his own here, whatever the server knows of the last copy.
+  expect(document.body).not.toHaveTextContent("By your own command");
   expect(within(card()).getByRole("button", { name: "Set up" })).toBeInTheDocument();
 });
 

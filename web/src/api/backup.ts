@@ -22,6 +22,8 @@ export type BackupStatus = {
     completed?: boolean;
     copied_at?: string;
     last_good_at?: string | null;
+    /** The same for the command of the owner alone. */
+    command_at?: string | null;
     /** Why the last copy did not work: a code, or empty. */
     failed?: string;
   };
