@@ -138,15 +138,10 @@ func copyOf(one *backupwork.SentCopy) *copyBody {
 
 // sentAt is when the copy of a backup was complete, or the zero time.
 func sentAt(record *backupwork.Copies, backup string) time.Time {
-	if record == nil {
+	if record == nil || record.Good == nil || record.Good.Backup != backup || record.Good.EndedAt == nil {
 		return time.Time{}
 	}
-	for _, one := range []*backupwork.SentCopy{record.Good, record.Proof} {
-		if one != nil && one.Backup == backup && one.EndedAt != nil {
-			return *one.EndedAt
-		}
-	}
-	return time.Time{}
+	return *record.Good.EndedAt
 }
 
 // offHost puts together what is known of copies at another place: from the command of the

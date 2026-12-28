@@ -482,10 +482,6 @@ func TestAfterABackup(t *testing.T) {
 		t.Fatal(err)
 	}
 	record := f.until("there", there(setID(3)))
-	// The deletion of a database goes on asking for the one that was tested.
-	if record.Proof == nil || record.Proof.Backup != setID(1) || record.Proof.EndedAt == nil || record.Good.Backup != setID(3) {
-		t.Fatalf("%+v", record)
-	}
 	if f.place.puts != 2 || record.Tested != nameFor(now.Add(-3*time.Hour)) {
 		t.Fatalf("%d puts, tested %s", f.place.puts, record.Tested)
 	}

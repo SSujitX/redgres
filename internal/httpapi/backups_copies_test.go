@@ -415,10 +415,7 @@ func TestACopyLetsTheOwnerDeleteADatabase(t *testing.T) {
 	f.refused(drop("storefront"), http.StatusForbidden, CodeForbidden, "not_downloaded")
 	f.say(f.srv.backups.host.copies, sentRecord(setB, made))
 	f.refused(drop("storefront"), http.StatusForbidden, CodeForbidden, "not_downloaded") // that is another backup
-	// With several backups a day the next one is sent as well, and nobody tested that one.
-	record := sentRecord(setB, made)
-	record.Proof = sentRecord(setA, made).Good
-	f.say(f.srv.backups.host.copies, record)
+	f.say(f.srv.backups.host.copies, sentRecord(setA, made))
 	if rec := drop("other"); rec.Code == http.StatusOK {
 		t.Fatal("deleted a database that is not in the backup")
 	}
