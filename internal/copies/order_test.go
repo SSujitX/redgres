@@ -1,8 +1,10 @@
 package copies
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/SSujitX/redgres/internal/backupfile"
 	"github.com/SSujitX/redgres/internal/backupfile/backupfiletest"
 	"github.com/SSujitX/redgres/internal/backupwork"
 	"github.com/SSujitX/redgres/internal/copystore"
@@ -165,6 +168,64 @@ func TestAfterAStopTheNewestGoes(t *testing.T) {
 		next, _ := f.nextHelper()
 		next.until("there", there(setID(2)))
 	})
+}
+
+// A copy that is on its way needs some seconds to end when the owner changes something. When the
+// helper is stopped in between, what he asked for must not be forgotten.
+func TestAStopJustAfterAChange(t *testing.T) {
+	for name, change := range map[string]func(*Choice){
+		"of the password": func(c *Choice) { c.FilePassword = "another password of the file" },
+		"of the place":    func(c *Choice) { c.Place.Address, c.Place.Secret = "s3.example.org", "other" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, client, end := turnedOn(t, nil)
+			f.pauses = []time.Duration{50 * time.Millisecond}
+			f.place.hold = nil
+			now := time.Now().UTC().Truncate(time.Second)
+			f.backup(1, now.Add(-3*time.Hour), backupwork.ByTimer)
+			f.send(client, 1)
+			f.until("there", there(setID(1)))
+
+			inner := f.Server.open
+			on, ends := make(chan struct{}, 9), make(chan struct{})
+			f.Server.open = func(ctx context.Context, dir string, at copystore.Place, options copystore.Options) (copystore.Store, error) {
+				store, err := inner(ctx, dir, at, options)
+				return slowEnd{store, on, ends}, err
+			}
+			f.backup(2, now.Add(-2*time.Hour), backupwork.ByTimer)
+			f.send(client, 2)
+			<-on
+			c := choice()
+			change(&c)
+			if err := client.Save(ctx, Caller{}, ownerPassword, c); err != nil {
+				t.Fatal(err)
+			}
+			time.AfterFunc(100*time.Millisecond, func() { close(ends) })
+			end()
+
+			next, _ := f.nextHelper()
+			record := next.until("there", there(setID(2)))
+			data := f.place.files[record.Good.Name]
+			if _, err := backupfile.Open(bytes.NewReader(data), int64(len(data)), c.FilePassword); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// slowEnd takes no copy, and says so a while after nobody waits for it any more.
+type slowEnd struct {
+	copystore.Store
+	on, ends chan struct{}
+}
+
+func (s slowEnd) Put(ctx context.Context, name string, size int64, from io.Reader) error {
+	if !IsCopy(name) {
+		return s.Store.Put(ctx, name, size, from)
+	}
+	s.on <- struct{}{}
+	<-s.ends
+	return ctx.Err()
 }
 
 // slowList says when somebody asks for the list, and answers when nobody waits any more.
@@ -359,5 +420,14 @@ func TestTheJournalTakesNoLongNames(t *testing.T) {
 	}
 	if n := f.journal.Len(); n == 0 || n > 600 {
 		t.Fatalf("%d bytes for one request", n)
+	}
+	// So does what the other side says. The console can have it tested without a password.
+	f.journal.Reset()
+	f.place.set("put", &copystore.Error{Code: copystore.StorageFailed, Detail: strings.Repeat("z", 6000)})
+	if err := client.Test(ctx, choice()); copystore.CodeOf(err) != copystore.StorageFailed {
+		t.Fatal(err)
+	}
+	if n := f.journal.Len(); n == 0 || n > 1400 {
+		t.Fatalf("%d bytes for one test", n)
 	}
 }

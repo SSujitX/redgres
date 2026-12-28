@@ -37,7 +37,7 @@ What makes this more than a form with fields:
 11. **Addresses inside the server or its network are refused** after the name was looked up, at each connection: loopback, private, link-local with the address of the metadata, and the like. A public address of this server is refused as well: both ends of the connection then have the same address. One behind NAT or behind a proxy cannot be told from another server, and is taken. Root allows single ones in `/etc/redgres/copies/allowed-addresses`. A redirect is not followed.
 12. **The key of an SFTP server is shown and accepted before anything is sent**, and pinned. Another key ends the copy.
 13. **The secrets travel only over an encrypted connection.** On port 8989 the page shows the way through SSH in place of the fields.
-14. **What the other side says is foreign.** Only a fixed code comes out of it, and the page has a sentence for each. The text goes to the journal of root. The helper writes at most 200 lines there in 10 minutes, and cuts names that come from the web process, so that nobody can push out the rest of the journal through it.
+14. **What the other side says is foreign.** Only a fixed code comes out of it, and the page has a sentence for each. The text goes to the journal of root. The journal takes only some hundred lines of the helper in 10 minutes, and the helper cuts long texts and names, so that nobody can push out the rest of the journal through it.
 
 ### What the owner sees
 

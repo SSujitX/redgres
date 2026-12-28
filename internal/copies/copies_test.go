@@ -681,20 +681,25 @@ func TestAfterAStop(t *testing.T) {
 	if record := f.record(); record.Last.Failed != backupwork.CopyInterrupted || record.Last.Again == nil {
 		t.Fatalf("%+v", record.Last)
 	}
-	// As after a power cut in the last try, when nobody could write an end.
+	// Nobody could write an end of the last try. When the helper alone went down, the copy may
+	// be what ends it, and the pauses count.
+	f.pauses = []time.Duration{50 * time.Millisecond, time.Hour, 2 * time.Hour}
 	record := f.record()
-	record.Last.EndedAt, record.Last.Failed, record.Last.Again, record.BootID = nil, "", nil, "another start"
-	record.Last.Tries = len(f.pauses) + 1
+	record.Last.EndedAt, record.Last.Failed, record.Last.Again, record.Last.Tries = nil, "", nil, len(f.pauses)+1
 	if err := writeJSON(f.Record, record, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	close(f.place.hold)
-	next := newFixture(t)
-	next.Dir, next.Record, next.catalog, next.place, next.pauses = f.Dir, f.Record, f.catalog, f.place, f.pauses
-	again, _ := next.serve()
-	if err := Resume(ctx, f.Record, again); err != nil { // as the timer does
+	next, _ := f.nextHelper()
+	if last := next.record().Last; last.Failed != backupwork.CopyInterrupted || last.Again == nil || time.Until(*last.Again) < time.Hour {
+		t.Fatalf("%+v", last)
+	}
+	// After a power cut it goes at once.
+	record.BootID = "another start"
+	if err := writeJSON(f.Record, record, 0o644); err != nil {
 		t.Fatal(err)
 	}
+	next, _ = f.nextHelper()
 	next.until("there", there(setID(1)))
 
 	// Nothing is left to do, so nobody is asked. This one would not answer.
@@ -702,11 +707,13 @@ func TestAfterAStop(t *testing.T) {
 	if err := errors.Join(Resume(ctx, f.Record, nobody), Resume(ctx, filepath.Join(t.TempDir(), "none.json"), nobody)); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(f.Record, []byte("{"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := Resume(ctx, f.Record, nobody); err == nil {
-		t.Fatal("a damaged record is not told")
+	for what, record := range map[string]string{"a damaged record is not told": "{", "the first copy to a place is forgotten": "{}"} {
+		if err := os.WriteFile(f.Record, []byte(record), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := Resume(ctx, f.Record, nobody); err == nil {
+			t.Fatal(what)
+		}
 	}
 }
 
