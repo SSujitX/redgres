@@ -549,6 +549,14 @@ export function YourAccount() {
         Five wrong attempts within 15 minutes lock the sign-in for up to 15 minutes. Wait until the countdown ends. The
         commands above work at any time.
       </p>
+      <p>
+        If the page says that somebody is trying many passwords, only places where you never signed in have to wait. Sign
+        in from where you usually do, or through SSH, as in{" "}
+        <DocLink to="first-steps" at="If the address does not open">
+          If the address does not open
+        </DocLink>
+        .
+      </p>
       <H2>The passwords you may meet</H2>
       <Terms>
         <Term name="Redgres password">
