@@ -106,8 +106,9 @@ export function keptThere(days: number): string {
 const lookEvery = 30 * 60_000;
 
 /** When a copy that did not work is tried again. After a stop nobody keeps the minute: the next look of the server finds it. */
-export function nextTry({ failed, again }: Pick<SentCopy, "failed" | "again">): string {
-  if (failed === "interrupted" && !(again && Date.parse(again) - Date.now() > lookEvery)) {
+export function nextTry({ failed, again, ended_at }: Pick<SentCopy, "failed" | "again" | "ended_at">): string {
+  // One with an end and no next try is not needed any more: its backup was deleted.
+  if (failed === "interrupted" && (again ? Date.parse(again) - Date.now() <= lookEvery : !ended_at)) {
     return " It goes on by itself within half an hour.";
   }
   return again ? ` The next try is ${momentIn(again)}.` : "";

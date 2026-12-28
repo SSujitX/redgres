@@ -232,7 +232,7 @@ function HostKeyQuestion({ hostKey, submitting, onAnswer }: { hostKey: HostKey; 
       <Tick checked={hostKey.accepted} disabled={submitting} onChange={onAnswer}>
         I compared it, and this is my server
       </Tick>
-      <p className="field-hint">The provider of a storage box shows it on its page. On a server of your own, this command shows it:</p>
+      <p className="field-hint">The provider of a storage box shows it on its page. If the other server is your own, this command shows it there:</p>
       <CopyCommand text={hostKeyCommand(hostKey.line)} label="Copy the command" />
       <p className="field-hint">Redgres sends nothing to a server with another key.</p>
     </div>

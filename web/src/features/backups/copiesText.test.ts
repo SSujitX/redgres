@@ -47,13 +47,16 @@ it("says how the last copy went", () => {
 
 it("names the minute of the next try only when the server keeps it", () => {
   const at = (minutes: number) => new Date(Date.parse(backupsNow) + minutes * 60_000).toISOString();
-  expect(plain(nextTry({ failed: "no_connection", again: "2026-12-25T14:36:00Z" }))).toBe(" The next try is today, 14:36 UTC.");
-  expect(nextTry({ failed: "key_refused", again: null })).toBe("");
+  const ended_at = at(-20);
+  expect(plain(nextTry({ failed: "no_connection", again: "2026-12-25T14:36:00Z", ended_at }))).toBe(" The next try is today, 14:36 UTC.");
+  expect(nextTry({ failed: "key_refused", again: null, ended_at })).toBe("");
   // The helper was stopped, and the next look of the server starts it again.
-  expect(nextTry({ failed: "interrupted", again: at(5) })).toBe(" It goes on by itself within half an hour.");
-  expect(nextTry({ failed: "interrupted", again: at(-10) })).toBe(" It goes on by itself within half an hour.");
-  expect(nextTry({ failed: "interrupted", again: null })).toBe(" It goes on by itself within half an hour.");
-  expect(nextTry({ failed: "interrupted", again: at(110) })).toMatch(/^ The next try is /);
+  expect(nextTry({ failed: "interrupted", again: at(5), ended_at })).toBe(" It goes on by itself within half an hour.");
+  expect(nextTry({ failed: "interrupted", again: at(-10), ended_at })).toBe(" It goes on by itself within half an hour.");
+  expect(nextTry({ failed: "interrupted", again: null, ended_at: null })).toBe(" It goes on by itself within half an hour.");
+  // It did go on, and its backup was not there any more.
+  expect(nextTry({ failed: "interrupted", again: null, ended_at })).toBe("");
+  expect(nextTry({ failed: "interrupted", again: at(110), ended_at })).toMatch(/^ The next try is /);
 });
 
 it("shows how to look at the key of a server of one's own", () => {
