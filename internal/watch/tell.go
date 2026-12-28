@@ -283,8 +283,9 @@ func (s *state) message(d *delivery, settings Settings, now time.Time, here *tim
 		switch {
 		case r.id == NewAddress && !settings.SignIns:
 			after.Told[r.id] = state
-		case !knows && e.GoodSince != nil:
-			// It came and went while this place could not be reached.
+		case !knows && e.GoodSince != nil && !r.stays:
+			// It came and went while this place could not be reached. What stays in sight is told
+			// all the same: somebody still has the password when he stops trying.
 		case r.id == MessagesFail && e.Params.Reason == SettingsLost:
 			// It was so until a moment ago. Now somebody can be told, so it is over.
 			if knows {
