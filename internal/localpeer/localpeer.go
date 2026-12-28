@@ -32,15 +32,20 @@ func Account(peer, here netip.AddrPort) (uid uint32, ok bool) {
 	return search(peer, here)
 }
 
-// Listener returns the number of the account whose program takes the connections to exactly
-// this address of this server. ok is false when there is none, when a program takes those to
-// every address, or when nobody can tell.
+// Listener returns the number of the account whose program takes the connections to this
+// address of this server, also when it takes those to every address. ok is false when there
+// is none, or when nobody can tell.
 func Listener(at netip.AddrPort) (uid uint32, ok bool) {
-	nobody := netip.IPv4Unspecified()
-	if !at.Addr().Unmap().Is4() {
-		nobody = netip.IPv6Unspecified()
+	for _, own := range []netip.Addr{at.Addr().Unmap(), netip.IPv4Unspecified(), netip.IPv6Unspecified()} {
+		nobody := netip.IPv4Unspecified()
+		if !own.Is4() {
+			nobody = netip.IPv6Unspecified()
+		}
+		if uid, ok = search(netip.AddrPortFrom(own, at.Port()), netip.AddrPortFrom(nobody, 0)); ok {
+			return uid, true
+		}
 	}
-	return search(at, netip.AddrPortFrom(nobody, 0))
+	return 0, false
 }
 
 func search(peer, here netip.AddrPort) (uid uint32, ok bool) {
