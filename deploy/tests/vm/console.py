@@ -559,9 +559,11 @@ def extensions():
 
     older()
 
-    out = run(["runuser", "-u", "postgres", "--", "psql", "-XAtq", "-d", MAPS, "-c", "create extension pageinspect"])
-    page = listed()
-    others = next((d["others"] for d in page["databases"] if d["name"] == MAPS), None)
+    # The console asks the databases again after some seconds, or after an action of its own.
+    out, others, end = by_admin(MAPS, "create extension pageinspect"), None, time.monotonic() + 30
+    while others != ["pageinspect"] and time.monotonic() < end:
+        time.sleep(1)
+        others = next((d["others"] for d in listed()["databases"] if d["name"] == MAPS), None)
     ok("one that the administrator added by hand is shown, and not offered", out == "" and others == ["pageinspect"], (out, others))
 
 
