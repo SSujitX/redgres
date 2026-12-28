@@ -221,11 +221,11 @@ describe("an update", () => {
 
 describe("the sentences", () => {
   it("count the packages and what they download, as far as the package manager said it", () => {
-    expect(installLine(packages.vector, 18)).toBe("Not installed. Version 0.8.1 for PostgreSQL 18: 1 package, 312\u00a0KB to download.");
-    expect(installLine(packages.postgis, 18)).toBe("Not installed. Version 3.6.1 for PostgreSQL 18: 38 packages, 54.2\u00a0MB to download.");
-    expect(installLine({ ...packages.vector, bytes: 0 }, 0)).toBe("Not installed. Version 0.8.1: 1 package.");
+    expect(installLine(packages.vector, 18)).toBe("Not installed. Version 0.8.1 for PostgreSQL 18, 1 package, 312\u00a0KB.");
+    expect(installLine(packages.postgis, 18)).toBe("Not installed. Version 3.6.1 for PostgreSQL 18, 38 packages, 54.2\u00a0MB.");
+    expect(installLine({ ...packages.vector, bytes: 0 }, 0)).toBe("Not installed. Version 0.8.1, 1 package.");
     expect(installLine({ ...packages.vector, count: 0, bytes: 0 }, 18)).toBe("Not installed. Version 0.8.1 for PostgreSQL 18.");
-    expect(installLine({ ...packages.vector, version: "" }, 18)).toBe("Not installed. 1 package, 312\u00a0KB to download.");
+    expect(installLine({ ...packages.vector, version: "" }, 18)).toBe("Not installed. 1 package, 312\u00a0KB.");
     expect(installLine({ ...packages.vector, version: "", count: 0, bytes: 0 }, 18)).toBe("Not installed.");
   });
 

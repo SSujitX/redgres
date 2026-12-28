@@ -139,8 +139,8 @@ it("counts what is on, and says of every extension in one line how it stands", a
   expect(state(/^pgvector/)).toHaveTextContent(/^On in shop\. Version 0\.8\.1, the newest for PostgreSQL 18\.$/);
   expect(state("pg_trgm")).toHaveTextContent(/^On in blog and shop\. Version 1\.6, the newest for PostgreSQL 18\.$/);
   expect(state("fuzzystrmatch")).toHaveTextContent(/^Off in every database\. Version 1\.2, the newest for PostgreSQL 18\.$/);
-  expect(state(/^PostGIS/)).toHaveTextContent(/^Not installed\. Version 3\.6\.1 for PostgreSQL 18: 38 packages, 54\.2\sMB to download\.$/);
-  expect(state(/^HypoPG/)).toHaveTextContent(/^Not installed\. Version 1\.4\.2 for PostgreSQL 18: 1 package, 61\sKB to download\.$/);
+  expect(state(/^PostGIS/)).toHaveTextContent(/^Not installed\. Version 3\.6\.1 for PostgreSQL 18, 38 packages, 54\.2\sMB\.$/);
+  expect(state(/^HypoPG/)).toHaveTextContent(/^Not installed\. Version 1\.4\.2 for PostgreSQL 18, 1 package, 61\sKB\.$/);
   expect(state("pg_stat_statements")).toHaveTextContent(/^PostgreSQL has to load it when it starts\. That takes one restart\.$/);
   expect(state("pg_stat_statements")).toHaveClass("care-needed");
 
@@ -661,7 +661,7 @@ it("keeps the list when PostgreSQL does not answer, and says what is not known",
   expect(state("pg_stat_statements")).toHaveTextContent(/^PostgreSQL did not answer\.$/);
   expect(screen.queryByRole("button", { name: /^Databases/ })).toBeNull();
   // What is on the disk is known all the same.
-  expect(state(/^PostGIS/)).toHaveTextContent(/^Not installed\. Version 3\.6\.1 for PostgreSQL 18: 38 packages/);
+  expect(state(/^PostGIS/)).toHaveTextContent(/^Not installed\. Version 3\.6\.1 for PostgreSQL 18, 38 packages/);
   expect(button("Install PostGIS")).toBeInTheDocument();
 
   list = usedExtensions;

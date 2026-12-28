@@ -1191,6 +1191,7 @@
   max-width: 76ch;
   margin-block: var(--space-2);
   padding-left: 18px;
+  list-style: disc;
   color: var(--ink-soft);
   overflow-wrap: anywhere;
 }

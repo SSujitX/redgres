@@ -991,13 +991,13 @@
   justify-content: space-between;
   gap: var(--space-2) var(--space-5);
   margin-top: var(--space-2);
-  font-size: var(--text-sm);
 }
 
 .ext-late > p {
   flex: 1 1 16rem;
   min-width: 0;
   color: var(--warning);
+  font-size: var(--text-sm);
 }
 
 .ext-late > button {
@@ -1065,18 +1065,21 @@
 }
 
 .ext-databases {
+  display: grid;
+  /* How it stands begins on one line in every row, near the name it belongs to, also when some have a button more. */
+  grid-template-columns: minmax(0, 18rem) minmax(8.5rem, 1fr) minmax(6.5rem, auto);
+  column-gap: var(--space-4);
   padding: 0;
   list-style: none;
 }
 
 .ext-databases > li {
   display: grid;
-  /* How it stands begins on one line in every row, near the name it belongs to. */
-  grid-template-columns: minmax(0, 18rem) minmax(0, 1fr) minmax(6.5rem, auto);
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   /* The name, the state and the words of the button stand on one line, also where a name takes two. */
   align-content: center;
   align-items: baseline;
-  gap: 0 var(--space-4);
   min-height: calc(var(--control) + 13px);
   padding: 6px 0;
   border-top: 1px solid var(--line);
@@ -1196,13 +1199,13 @@
 }
 
 @media (max-width: 599px) {
-  /* Room for the two lines that the longer of these sentences take here, so that none moves what is below. */
+  /* Room for the two lines that nearly all of these sentences take here, so that none moves what is below. */
   .ext-state {
     min-height: 2lh;
   }
 
-  /* With something open below it that room would be a hole. */
-  .ext-row:has(> .ext-below) > .ext-state {
+  /* The line about an older version belongs to the one above it. */
+  .ext-row:has(> .ext-late) > .ext-state {
     min-height: 1lh;
   }
 
@@ -1210,17 +1213,19 @@
     padding: var(--space-2) 0 10px;
   }
 
-  /* The name above how it stands, the button beside both. */
-  .ext-databases > li {
+  /* The name above how it stands, the buttons beside both and as wide as each other. */
+  .ext-databases {
     grid-template-columns: minmax(0, 1fr) minmax(6.5rem, auto);
   }
 
   .ext-databases > li > .identifier {
     grid-area: 1 / 1;
+    align-self: end;
   }
 
   .ext-databases > li > span:not(.identifier) {
     grid-area: 2 / 1;
+    align-self: start;
   }
 
   .ext-databases > li > .ext-do {
