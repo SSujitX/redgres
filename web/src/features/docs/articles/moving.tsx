@@ -212,14 +212,6 @@ export function TableDeleted() {
       <Cmd id="table-links-add" />
       <p>Then count, and look at your application.</p>
       <Cmd id="rows-count" />
-      <H2>What is missing afterwards</H2>
-      <ul>
-        <li>Rows that were written between the backup and the mistake are lost.</li>
-        <li>
-          Changes to the structure since the backup, such as a new column, are not in the table. Run the migration of your
-          application that made them once more.
-        </li>
-      </ul>
       <H2>If a foreign key stands in the way</H2>
       <p>
         The message says <code>violates foreign key constraint</code>, names the first row, and nothing was changed. The
@@ -239,6 +231,14 @@ export function TableDeleted() {
         </Term>
       </Terms>
       <Example title="In the same shell">{`LINKS=$(grep -v '^ALTER TABLE ' <<<"$LINKS")`}</Example>
+      <H2>What is missing afterwards</H2>
+      <ul>
+        <li>Rows that were written between the backup and the mistake are lost.</li>
+        <li>
+          Changes to the structure since the backup, such as a new column, are not in the table. Run the migration of your
+          application that made them once more.
+        </li>
+      </ul>
       <H2>Clean up</H2>
       <p>
         Type <code>unset PGPASSWORD</code>. When everything works, delete the copy on the page{" "}
