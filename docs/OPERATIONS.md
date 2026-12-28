@@ -606,14 +606,30 @@ networks:
     external: true
 ```
 
-`default` has to stay in that list: `redgres` gives no way to the internet and none to the other services of the project.
+`default` has to stay in that list: `redgres` gives no way to the internet and none to the other services of the project. A container with `network_mode: host` cannot join a network. It uses `127.0.0.1:6380`, like a program on the server.
+
+### A network for each website
+
+All containers on `redgres` reach each other on every port. One that was broken into can also read the passwords that the others send to Redis, because nothing on that network is encrypted. So give each website a network of its own, on which only its containers and Redis are:
+
+```bash
+sudo docker network create --internal shop-redis
+sudo docker network connect shop-redis redgres-redis
+```
+
+In the Compose file of this website `shop-redis` then stands in both places instead of `redgres`. The URL stays the same, and Redis does not restart. Containers on two of these networks do not reach each other.
+
+- An update of Redis by Redgres keeps these networks, and so does `redis-acl-persist`. Whoever makes the container of Redis again in another way, with `docker compose down` or `up`, with a restore by hand or with a new installation, has it only in `redgres`: run the second command again for each website.
+- Docker has address ranges for about 30 networks and then says `all predefined address pools have been fully subnetted`. Give the new network a small range of its own: `docker network create --internal --subnet 10.99.1.0/28 shop-redis`, with another number in the place of the 1 for each website.
+- `docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}' redgres-redis` lists the networks that Redis is in.
 
 | Problem | Look at |
 |---|---|
 | The installer said that containers cannot reach Redis by the network | The notice gives the reason. A network `redgres` of somebody else: `docker network inspect redgres` shows what is on it. Give it another name in its Compose file and remove the old one. Afterwards run the command of the notice. A user without a password: `ACL LIST` shows `nopass`; give it a password or turn it off. A `redis-compose.yml` that was changed by hand and names networks of its own stays as it is |
 | The name `redgres-redis` is not found in the container | `docker network inspect redgres --format '{{range .Containers}}{{.Name}} {{end}}'` has to name both. Compose needs `external: true` for the network |
 | `NOAUTH` or `WRONGPASS` | The network works. The URL has no user or the wrong password; copy the one for containers from the page of the user |
-| `NOPERM` | The network and the password work. The page of the user shows under **Refused lately** what Redis did not allow |
+| `NOPERM` | The network and the password work. The page of the user shows under **Refused lately** what Redis did not allow. A pattern of channels below the prefix that Redgres does not know, such as the events of Bull 4, can be given by hand: `ACL SETUSER shop '&shop:bull:mails:active*'`, then `ACL SAVE`. **Edit permissions** names this rule and takes it away again |
+| The page cannot show what Redis refused, because a name is too long | `ACL LOG RESET` empties the list. `redis-cli ACL LOG \| cut -c1-100` before that shows the users and the start of each name; without `cut` the whole name comes |
 
 ### A script that never ends
 
@@ -622,6 +638,8 @@ Redis runs one script at a time, and everybody waits for it. After five seconds 
 ```bash
 sudo sh -c 'REDISCLI_AUTH="$(cat /etc/redgres/redis.pass)" docker exec -e REDISCLI_AUTH redgres-redis redis-cli SCRIPT KILL'
 ```
+
+`UNKILLABLE` means that the script has changed keys already. Then only a restart ends it: `sudo docker restart -t 10 redgres-redis`. What this script had changed is gone then, and everything from before it is there. Disable the user whose application sent it, or correct that application.
 
 ## Database destructive action
 

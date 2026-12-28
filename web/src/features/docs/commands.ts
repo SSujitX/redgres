@@ -1,5 +1,5 @@
 import type { ServerSystem } from "../../serverSystem";
-import { joinCommand } from "../redis/containers";
+import { joinCommand, ownNetworkCommand } from "../redis/containers";
 import { extensionSource, firewallLog, rhelCommands } from "./commandsRhel";
 
 /**
@@ -728,6 +728,14 @@ SQL`,
     note: "CONTAINER is its name, as docker ps shows it. Neither it nor Redis restarts. From then on it reaches Redis as redgres-redis:6379.",
   },
   {
+    id: "redis-own-network",
+    group: "redis",
+    title: "Give a website its own network with Redis",
+    text: ownNetworkCommand,
+    effect: "changes",
+    note: "Write the name of the website for shop, in both lines. Redis does not restart. Only containers on this network reach each other there, and Redis as redgres-redis:6379.",
+  },
+  {
     id: "redis-network",
     group: "redis",
     title: "Which containers reach Redis over its network?",
@@ -760,6 +768,14 @@ SQL`,
     title: "What did Redis refuse?",
     text: `${redisCli} ACL LOG 10`,
     note: "The last refused sign-ins, commands and keys, with the user and the reason.",
+  },
+  {
+    id: "redis-denied-empty",
+    group: "redis",
+    title: "Empty the list of what Redis refused",
+    text: `${redisCli} ACL LOG RESET`,
+    effect: "changes",
+    note: "Only the list goes. Keys, users and permissions stay.",
   },
   {
     id: "redis-slow",

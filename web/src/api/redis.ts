@@ -270,6 +270,8 @@ export type RedisRefusal = {
   command?: string;
   name_start?: string;
   printable?: boolean;
+  /** The name begins with the prefix of the user and was refused all the same. */
+  below_prefix?: boolean;
   in_script?: boolean;
   count?: number;
   first_at?: string;

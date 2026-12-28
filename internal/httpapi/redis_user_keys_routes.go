@@ -18,6 +18,7 @@ const (
 
 	redisNoPrefixMessage      = "This user may use keys that are not below one prefix, so Redgres cannot say which are its own."
 	redisPrefixChangedMessage = "Type the prefix of this user as it is now. Nothing was deleted."
+	redisLogTooLargeMessage   = "A program used the name of a key or a channel that is many megabytes long, so Redgres cannot read what Redis refused. ACL LOG RESET on the server empties that list. The documentation has the whole command under Redis ACL users."
 	redisLogDeniedMessage     = "Redis does not let Redgres read what it refused. The administrative user of Redgres needs +acl|log for that."
 )
 
@@ -26,6 +27,7 @@ type redisRefusal struct {
 	Command   string    `json:"command,omitempty"`
 	NameStart string    `json:"name_start,omitempty" jsonschema:"The start of the name of the key or the channel"`
 	Printable bool      `json:"printable"`
+	Below     bool      `json:"below_prefix,omitempty" jsonschema:"true when the name begins with the prefix of the user. For psubscribe it is a pattern that is not in the rules of the user, which Redis compares letter by letter"`
 	InScript  bool      `json:"in_script"`
 	Count     int64     `json:"count"`
 	FirstAt   time.Time `json:"first_at"`
@@ -85,13 +87,17 @@ func (s *Server) handleRedisUserRefused(w http.ResponseWriter, r *http.Request) 
 		s.writeError(w, r, http.StatusForbidden, CodeForbidden, redisLogDeniedMessage)
 		return
 	}
+	if errors.Is(err, redisadmin.ErrTooLarge) {
+		s.writeError(w, r, http.StatusConflict, CodeConflict, redisLogTooLargeMessage)
+		return
+	}
 	if err != nil {
 		s.writeRedisEnableError(w, r, err)
 		return
 	}
 	body := redisRefusedBody{Refused: make([]redisRefusal, 0, len(found)), RequestID: requestID(r)}
 	for _, one := range found {
-		body.Refused = append(body.Refused, redisRefusal{Reason: one.Reason, Command: one.Command, NameStart: one.NameStart, Printable: one.Printable,
+		body.Refused = append(body.Refused, redisRefusal{Reason: one.Reason, Command: one.Command, NameStart: one.NameStart, Printable: one.Printable, Below: one.BelowPrefix,
 			InScript: one.InScript, Count: one.Count, FirstAt: one.First, LastAt: one.Last, CanAllow: one.CanAllow})
 	}
 	s.writeJSON(w, r, http.StatusOK, body)
@@ -130,6 +136,12 @@ func (s *Server) handleRedisUserKeysClear(w http.ResponseWriter, r *http.Request
 	const action = "redis.keys.clear"
 	meta := map[string]any{"username": username}
 	if !s.reauthenticate(w, r, body.OwnerPassword, action, username, meta) {
+		return
+	}
+	// It takes up to a minute, and the console can be stopped meanwhile. Keys that are gone
+	// then have at least this entry.
+	if s.audit.Record(actorFrom(r), action, username, "started", requestID(r), requestClientIP(r), meta) != nil {
+		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
 	}
 	// A browser that goes away does not stop it half way.

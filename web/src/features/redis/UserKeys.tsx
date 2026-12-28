@@ -116,7 +116,8 @@ export function StoredKeys({ view, onRetry }: { view: UserKeysView; onRetry: () 
             </span>
             <span className="acl-fact-note">
               {[
-                found.keys > 0 ? `About ${formatSize(found.bytes)} of memory.` : "",
+                // Only those that were counted.
+                found.keys > 0 ? `${found.complete ? "About" : "These take about"} ${formatSize(found.bytes)} of memory.` : "",
                 found.complete ? "" : "Redis holds so many keys that the count stopped after two seconds.",
                 elsewhere.length > 0
                   ? `Some are in database ${elsewhere.join(" and ")}. The page Keys shows database 0.`

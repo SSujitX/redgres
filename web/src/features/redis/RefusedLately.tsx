@@ -23,6 +23,20 @@ function Name({ value }: { value: string }) {
   return <span className="bidi-isolate identifier">{displayText(value)}</span>;
 }
 
+/** A pattern of channels below the prefix. Redis wants it in the rules of the user as it is. */
+function isPattern({ reason, command, below_prefix }: RedisRefusal) {
+  return reason === "channel" && command === "psubscribe" && below_prefix === true;
+}
+
+/** Why a name was refused. */
+function nameProblem(refusal: RedisRefusal) {
+  const kind = refusal.reason === "key" ? "a key" : "a channel";
+  if (isPattern(refusal)) {
+    return " for a pattern of channels that is not in its rules";
+  }
+  return refusal.below_prefix ? ` for ${kind} that its rules do not allow` : ` for ${kind} outside its prefix`;
+}
+
 /** One refusal as a sentence, for somebody who knows the application and not Redis. */
 function What({ refusal }: { refusal: RedisRefusal }) {
   const { reason, command = "", name_start = "", printable, in_script } = refusal;
@@ -42,7 +56,7 @@ function What({ refusal }: { refusal: RedisRefusal }) {
         )
       ) : (
         <>
-          {reason === "key" ? " for a key outside its prefix" : " for a channel outside its prefix"}
+          {nameProblem(refusal)}
           {name === "" ? null : (
             <>
               : <Name value={name} />
@@ -127,7 +141,16 @@ export default function RefusedLately({ username, onAllow, onPrefixHelp }: Refus
           ))}
         </ul>
       ) : null}
-      {refused.some(({ reason }) => reason === "key" || reason === "channel") ? (
+      {refused.some(isPattern) ? (
+        <p className="refused-help">
+          Redis allows a pattern only when exactly this one stands in the rules of the user, and Redgres knows only a few.
+          For Socket.IO and Bull there is another way.{" "}
+          <button type="button" className="doc-link" onClick={onPrefixHelp}>
+            What to do
+          </button>
+        </p>
+      ) : null}
+      {refused.some(({ reason, below_prefix }) => (reason === "key" || reason === "channel") && !below_prefix) ? (
         <p className="refused-help">
           The application does not put the prefix in front of every name.{" "}
           <button type="button" className="doc-link" onClick={onPrefixHelp}>

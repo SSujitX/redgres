@@ -126,11 +126,12 @@ func (r *RedisImage) Replace(ctx context.Context) error {
 	}
 	// To stop here would mean to go back, which takes as long as to go on.
 	ctx = context.WithoutCancel(ctx)
+	networks := r.redis.networks(ctx)
 	before, err := r.redis.hold(ctx)
 	if err != nil {
 		return err
 	}
-	change := imageChange{From: p.present, To: p.image, Before: before}
+	change := imageChange{From: p.present, To: p.image, Before: before, Networks: networks}
 	if err := writeRecord(r.note(), change); err != nil {
 		r.redis.letGo(ctx)
 		return fmt.Errorf("write down what is about to be done: %w", err)
@@ -187,6 +188,7 @@ func (r *RedisImage) whole(ctx context.Context, before contents) error {
 // not work either, the note stays, and the next look tries it again.
 func (r *RedisImage) conclude(ctx context.Context, change imageChange, why error) error {
 	if why == nil {
+		r.redis.join(ctx, change.Networks)
 		// The new one works, and an error would say that the old one runs. A note that
 		// stays is taken away by the next look, which also says when it cannot.
 		_ = removeRecord(r.note())
@@ -201,6 +203,7 @@ func (r *RedisImage) conclude(ctx context.Context, change imageChange, why error
 	if err != nil {
 		return redisDown(errors.Join(fmt.Errorf("Redis %s does not work here: %w", to, why), fmt.Errorf("Redis %s does not run again either: %w", from, err)))
 	}
+	r.redis.join(ctx, change.Networks)
 	why = fmt.Errorf("Redis %s does not work here, so %s runs again: %w", to, from, why)
 	return errors.Join(why, removeRecord(r.note()))
 }
@@ -268,6 +271,8 @@ type imageChange struct {
 	From   string   `json:"from"`
 	To     string   `json:"to"`
 	Before contents `json:"before"`
+	// Networks are those of Docker that Redis was in.
+	Networks []string `json:"networks,omitempty"`
 }
 
 func (r *RedisImage) note() string { return r.dir + "/redis-image.json" }
@@ -352,6 +357,7 @@ func (r *RedisImage) settle(ctx context.Context) (open *imageChange, err error) 
 			return nil, fmt.Errorf("start Redis: %w", err)
 		}
 	}
+	r.redis.join(ctx, change.Networks)
 	if open == nil {
 		err = removeRecord(r.note())
 	}

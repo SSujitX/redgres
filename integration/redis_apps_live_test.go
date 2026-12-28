@@ -46,8 +46,7 @@ incr shop:bull:mails:id
 del shop:bull:mails:1`,
 	"Bull 4, prefix": `brpoplpush shop:bull:mails:wait shop:bull:mails:active 5
 subscribe shop:bull:mails:delayed
-publish shop:bull:mails:delayed 1
-psubscribe shop:*`,
+publish shop:bull:mails:delayed 1`,
 	"Celery, global_keyprefix": `brpop shop:celery shop:celery3 1
 lpush shop:celery x
 hset shop:unacked a b
@@ -88,6 +87,8 @@ subscribe shop:socket.io-request#/# shop:socket.io-response#/#
 publish shop:socket.io#/#room# x
 pubsub numsub shop:socket.io-request#/#
 ssubscribe shop:socket.io#/#
+ssubscribe shop:socket.io#/admin#
+spublish shop:socket.io#/admin# x
 spublish shop:socket.io#/# x
 sunsubscribe shop:socket.io#/#
 pubsub shardnumsub shop:socket.io#/#`,
@@ -170,6 +171,13 @@ lastsave
 role
 wait 0 0`
 
+// What the articles of the console say does not work: Redis compares a pattern letter by letter
+// with the rules, and Action Cable of Rails has a channel without a prefix.
+const refusedPatterns = `psubscribe shop:socket.io#/admin#*
+psubscribe shop:bull:mails:active*
+psubscribe shop:bull:mails:waiting*
+subscribe _action_cable_internal`
+
 // Names that are not below the prefix.
 const foreignCalls = `get other:a
 set shopping 1
@@ -224,7 +232,7 @@ func TestLiveRedisApplicationsRunWithTheirPrefix(t *testing.T) {
 			}
 		}
 	}
-	for _, line := range strings.Split(refusedCalls+"\n"+foreignCalls, "\n") {
+	for _, line := range strings.Split(refusedCalls+"\n"+refusedPatterns+"\n"+foreignCalls, "\n") {
 		if may(line) {
 			t.Errorf("Redis allows %s", line)
 		}
@@ -332,6 +340,24 @@ func TestLiveRedisRefusedDisableAndRotate(t *testing.T) {
 	}
 	if found, err := svc.Refused(ctx, "shop"); err != nil || slices.ContainsFunc(found, func(r redisadmin.Refusal) bool { return r.Command == "eval" }) {
 		t.Fatalf("still in the list: %+v, %v", found, err)
+	}
+	// A pattern below the prefix that is not in the rules, as Socket.IO sends it for a namespace.
+	if err := app.Do(ctx, "PSUBSCRIBE", "shop:socket.io#/admin#*").Err(); err == nil || !strings.Contains(err.Error(), "NOPERM") {
+		t.Fatalf("a pattern that is not in the rules: %v", err)
+	}
+	if found, err := svc.Refused(ctx, "shop"); err != nil || !slices.ContainsFunc(found, func(r redisadmin.Refusal) bool { return r.Command == "psubscribe" && r.BelowPrefix }) {
+		t.Fatalf("refused: %+v, %v", found, err)
+	}
+	// Redis keeps the whole name of what it refused.
+	app.Get(ctx, strings.Repeat("k", 17<<20))
+	if _, err := svc.Refused(ctx, "shop"); !errors.Is(err, redisadmin.ErrTooLarge) {
+		t.Fatalf("with a name of 17 MB: %v", err)
+	}
+	if err := admin.Do(ctx, "ACL", "LOG", "RESET").Err(); err != nil {
+		t.Fatal(err)
+	}
+	if found, err := svc.Refused(ctx, "shop"); err != nil || len(found) != 0 {
+		t.Fatalf("after ACL LOG RESET: %+v, %v", found, err)
 	}
 
 	open := func(password string) *redis.Conn {

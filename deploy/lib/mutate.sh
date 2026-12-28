@@ -838,7 +838,7 @@ redgres_redis_network_is_free() {
 }
 
 redgres_redis_on_network() {
-  [[ " $(redgres_docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}' redgres-redis 2>/dev/null || true) " == *' redgres '* ]]
+  [[ " $(redgres_redis_networks) " == *' redgres '* ]]
 }
 
 # On 127.0.0.1 only programs of this server reach Redis. A user without a password, which only
@@ -909,7 +909,7 @@ EOF
 # After an app update. Docker reads the limit only when it makes the container
 # again, which restarts Redis, so the owner chooses the moment.
 redgres_redis_log_limit() {
-  local file driver
+  local file driver network
   file="$(redgres_etc_dir)/redis-compose.yml"
   [[ -f "${file}" ]] || return 0
   if ! redgres_redis_compose_add_log_limit; then
@@ -944,8 +944,13 @@ NOTICE: the log of the container redgres-redis has no size limit yet. The limit
 (30 MB) is in the compose file and starts when the container is made again. Redis
 restarts for a few seconds and keeps its data and users. In a quiet moment run:
   $(redgres_sudo)docker compose -f ${file} up -d redis
-
 EOF
+  # The compose file does not know the networks that the owner joined it to.
+  for network in $(redgres_redis_networks); do
+    [[ "${network}" == redgres || "${network}" == redgres_default ]] ||
+      printf '  %sdocker network connect %s redgres-redis\n' "$(redgres_sudo)" "${network}"
+  done
+  printf '\n'
 }
 
 redgres_generic_hostname() {

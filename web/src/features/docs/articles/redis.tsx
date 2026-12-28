@@ -145,8 +145,9 @@ export function RedisAclUsers() {
         the server, such as <code>CONFIG</code>.
       </p>
       <p>
-        A user reads and writes only below its prefix. With <code>SCAN</code>, which every preset holds, it can still see
-        the names of all keys, though not what is in them. So put no secret into the name of a key.
+        A user reads and writes only below its prefix. With <code>SCAN</code>, which every preset but{" "}
+        <Ui>Queue/worker</Ui> holds, it can still see the names of all keys, though not what is in them. So put no secret
+        into the name of a key.
       </p>
       <H2>Change a user</H2>
       <Terms>
@@ -186,12 +187,21 @@ export function RedisAclUsers() {
       <H2>If a user is refused</H2>
       <p>
         <Ui>Refused lately</Ui> on the page of the user shows what Redis did not allow, how often and when. If the command
-        is one that Redgres has tested, <Ui>Allow</Ui> adds it, and the application goes on with the same password. If a
-        key or a channel was refused, the application did not put the prefix in front of it, see{" "}
+        is one that Redgres has tested, <Ui>Allow</Ui> adds it, and the application goes on with the same password. If it
+        says <Ui>outside its prefix</Ui>, the application did not put the prefix in front of the name, see{" "}
         <DocLink to="redis-connect" at="Set the prefix">
           Set the prefix
         </DocLink>
         .
+      </p>
+      <p>
+        A <Ui>pattern of channels</Ui> begins with the prefix and is refused all the same: Redis allows a pattern only when
+        exactly this one stands in the rules of the user. Redgres writes those that Celery needs, and the one of Socket.IO
+        for its main namespace. For its other namespaces and for Bull,{" "}
+        <DocLink to="redis-connect" at="Set the prefix">
+          Set the prefix
+        </DocLink>{" "}
+        says what to take instead.
       </p>
       <Terms>
         <Term name="WRONGPASS">The user name or the password is wrong, or the user is disabled.</Term>
@@ -200,6 +210,8 @@ export function RedisAclUsers() {
       </Terms>
       <p>Redis remembers this only until it restarts. On the server you see it for all users:</p>
       <Cmd id="redis-denied" />
+      <p>If the page says that it cannot read the list because a name in it is too long, empty the list:</p>
+      <Cmd id="redis-denied-empty" />
     </>
   );
 }
@@ -253,8 +265,12 @@ export function RedisConnect() {
         </Term>
       </Terms>
       <p>
-        The connection is not encrypted. That is safe while it stays on this server or inside an SSH tunnel. Never open
-        port 6380 to the internet.
+        The connection is not encrypted. That is safe for programs on this server and inside an SSH tunnel. Containers of
+        several websites should not share one network for it, see{" "}
+        <DocLink to="redis-connect" at="Keep websites apart">
+          Keep websites apart
+        </DocLink>
+        . Never open port 6380 to the internet.
       </p>
       <H2>From a container on this server</H2>
       <p>
@@ -263,8 +279,8 @@ export function RedisConnect() {
       </p>
       <Example title="In your Compose file">{composeLines}</Example>
       <p>
-        Leave <code>default</code> in the list. The network <code>redgres</code> leads to Redis only, not to the internet
-        and not to the other services of your file. A container that runs already can join without a restart:
+        Leave <code>default</code> in the list, because the network <code>redgres</code> has no way to the internet and none
+        to the other services of your file. A container that runs already can join without a restart:
       </p>
       <Cmd id="redis-join-container" />
       <p>
@@ -276,6 +292,29 @@ export function RedisConnect() {
         because you have a network <code>redgres</code> of your own. Start the upgrade again when that is solved.
       </p>
       <Cmd id="redis-network" />
+      <p>
+        A container with <code>network_mode: host</code> cannot join. It is like a program on this server, so it uses{" "}
+        <code>127.0.0.1:6380</code> and the URL for <Ui>Programs on this server</Ui>.
+      </p>
+      <H2>Keep websites apart</H2>
+      <p>
+        All containers on the network <code>redgres</code> reach each other on every port, also on one you never opened.
+        And nothing there is encrypted: somebody who breaks into one of them can read the Redis passwords of the others. So
+        with several websites, give each one a network of its own that only its containers and Redis are on:
+      </p>
+      <Cmd id="redis-own-network" />
+      <p>
+        In the Compose file of this website, write <code>shop-redis</code> instead of <code>redgres</code> in both places,
+        and start it again. The URL stays the same.
+      </p>
+      <p>
+        Redis stays on these networks when Redgres updates it. If you make its container again yourself, for example after
+        you restored a backup by hand, run the second line again for each website.
+      </p>
+      <p>
+        Docker has room for about 30 networks. When it says that all address pools are used up, add a small range to the
+        first line, such as <code>--subnet 10.99.1.0/28</code>, with another number in the place of the 1 for each website.
+      </p>
       <H2>From another machine</H2>
       <Example title="On the other machine">ssh -N -L 6380:127.0.0.1:6380 root@SERVER</Example>
       <p>
@@ -294,7 +333,9 @@ export function RedisConnect() {
       <Terms>
         <Term name="BullMQ and Bull">
           <code>{`prefix: "shop:bull"`}</code> in the options of every Queue, Worker and QueueEvents. BullMQ refuses{" "}
-          <code>keyPrefix</code> of ioredis.
+          <code>keyPrefix</code> of ioredis. The older Bull listens to some of its events with a pattern, such as{" "}
+          <code>waiting</code> and <code>global:active</code>, and that is refused. Its jobs run, and BullMQ has no such
+          limit.
         </Term>
         <Term name="Laravel">
           <code>REDIS_PREFIX=shop:</code> in <code>.env</code>, with Horizon also{" "}
@@ -317,16 +358,20 @@ export function RedisConnect() {
           <code>{`namespace="shop:dramatiq"`}</code> for the RedisBroker.
         </Term>
         <Term name="Socket.IO">
-          <code>{`{ key: "shop:socket.io" }`}</code> as the third value of <code>createAdapter</code>. The sharded adapter
-          takes <code>{`{ channelPrefix: "shop:socket.io" }`}</code>. The one for streams also takes <code>streamName</code>{" "}
-          and <code>sessionKeyPrefix</code>, so begin both with <code>shop:</code>.
+          <code>{`{ key: "shop:socket.io" }`}</code> as the third value of <code>createAdapter</code>. It works with the
+          main namespace only. If you use others, such as <code>/admin</code>, take <code>createShardedAdapter</code> of the
+          same package, with <code>{`{ channelPrefix: "shop:socket.io" }`}</code>. The adapter for streams also takes{" "}
+          <code>streamName</code> and <code>sessionKeyPrefix</code>, so begin both with <code>shop:</code>.
         </Term>
         <Term name="WordPress">
           For Redis Object Cache, <code>WP_REDIS_PREFIX</code> is <code>shop:</code> and{" "}
           <code>WP_REDIS_SELECTIVE_FLUSH</code> is <code>true</code>, both in <code>wp-config.php</code>.
         </Term>
         <Term name="Rails">
-          <code>{`namespace: "shop"`}</code> for the cache, and <code>channel_prefix: shop</code> for Action Cable.
+          <code>{`namespace: "shop"`}</code> for the cache. Action Cable does not work with it: it always listens on one
+          channel without a prefix. Take Solid Cable, or PostgreSQL with <code>adapter: postgresql</code> in{" "}
+          <code>config/cable.yml</code>. The second one uses the connection in <code>config/database.yml</code>, and works
+          only when that is the direct URL.
         </Term>
         <Term name="Sidekiq">
           It has no prefix since version 7, so it does not work with a Redis that several applications share. Give it a

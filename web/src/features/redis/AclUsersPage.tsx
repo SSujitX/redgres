@@ -1312,7 +1312,7 @@ export default function AclUsersPage({
                 onRetry={loadConnectionAgain}
                 onRotate={list.kind === "ok" && ticket === null && !loadingDetail && !busyElsewhere ? askToRotate : undefined}
                 onElsewhere={showTunnel}
-                onContainers={() => onSelectArticle("redis-connect", headingPlace("From a container on this server"))}
+                onContainers={() => onSelectArticle("redis-connect", headingPlace("Keep websites apart"))}
               />
             ) : null}
             {revealError && !ticket ? (
