@@ -65,6 +65,20 @@ const poolerSql =
   'PGPASSWORD="$(cat /etc/redgres/postgres.pass)" psql -h 127.0.0.1 -p 6432 -U redgres_admin -d pgbouncer -P pager=off -c';
 const raw = "https://raw.githubusercontent.com/SSujitX/redgres/master";
 
+/**
+ * The owner of a database chooses its settings, also where PostgreSQL looks for an operator first. Without this one a
+ * query of the administrator could run a function that a website has put there.
+ */
+export const catalogOnly = "PGOPTIONS='-c search_path=pg_catalog'";
+
+/**
+ * SQL that a website or a stranger had a hand in goes to a psql that runs as root. With \! psql starts a program, and
+ * the settings of the database decide where a string ends and such a command could begin. Between \restrict and
+ * \unrestrict, with a key that nobody can guess, psql sends SQL and refuses every command of its own.
+ */
+const plainStrings = "PGOPTIONS='-c standard_conforming_strings=on -c client_encoding=UTF8'";
+const restrictKey = "K=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \\n')";
+
 /** Also for the old server, where the article on moving asks the same. */
 export const countRowsSql = `SELECT format('SELECT %L, count(*) FROM %I.%I', nspname || '.' || relname, nspname, relname)
 FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace
@@ -440,7 +454,8 @@ const debianCommands: readonly ServerCommand[] = [
     title: "Hand a user over to Redgres",
     text: `unset ROLE
 ROLE=PROJECT_USER
-runuser -u postgres -- psql -X -q -v ON_ERROR_STOP=1 -v role="$ROLE" <<'SQL'
+${catalogOnly} \\
+  runuser -u postgres -- psql -X -q -v ON_ERROR_STOP=1 -v role="$ROLE" <<'SQL'
 SELECT EXISTS (SELECT FROM pg_roles WHERE rolname = :'role') AS here, NOT EXISTS (
   SELECT FROM pg_roles r JOIN pg_roles g ON pg_has_role(r.oid, g.oid, 'MEMBER')
   WHERE r.rolname = :'role' AND (g.rolsuper OR g.rolcreatedb OR g.rolcreaterole
@@ -611,7 +626,7 @@ SQL`,
     id: "extension-uses",
     group: "postgres",
     title: "List what uses an extension in one database",
-    text: `${psql} -v name=NAME DATABASE <<'SQL'
+    text: `${catalogOnly} ${psql} -v name=NAME DATABASE <<'SQL'
 WITH RECURSIVE part AS (
   SELECT 'pg_extension'::regclass::oid AS classid, oid AS objid FROM pg_extension WHERE extname = :'name'
   UNION
@@ -841,7 +856,9 @@ read -rsp 'Password of this user: ' PGPASSWORD; export PGPASSWORD; echo`,
     id: "move-in-sql",
     group: "move-in",
     title: "Fill the new database from a .sql file",
-    text: `awk 'rows { print; if ($0 == "\\\\.") rows = 0; next }
+    text: `${restrictKey}
+ls "$DUMP" >/dev/null && { echo "\\\\restrict $K"; awk 'rows { print; if ($0 == "\\\\.") rows = 0; next }
+  /^\\\\(un)?restrict [A-Za-z0-9]+$/ { next }
   /^-- ([A-Z][a-z]+ for )?Name: / {
     skip = /; Type: (ACL|DEFAULT ACL|EXTENSION|EVENT TRIGGER|PUBLICATION.*|SUBSCRIPTION.*);/ ||
       /^-- Name: (EXTENSION .*; Type: COMMENT|public; Type: SCHEMA);/ }
@@ -850,11 +867,11 @@ read -rsp 'Password of this user: ' PGPASSWORD; export PGPASSWORD; echo`,
   /^BEGIN;$/ { large = 1; next }
   /^COMMIT;$/ && large { large = 0; next }
   /^COPY .* FROM stdin;$/ { rows = 1 }
-  { before = $0; print }' "$DUMP" |
-  HOME=/ runuser -u nobody -- psql -X -q -o /dev/null -h 127.0.0.1 -U "$ROLE" -d "$DB" -v ON_ERROR_STOP=1 --single-transaction &&
+  { before = $0; print }' "$DUMP"; echo "\\\\unrestrict $K"; } |
+  psql -X -q -o /dev/null -h 127.0.0.1 -U "$ROLE" -d "$DB" -v ON_ERROR_STOP=1 --single-transaction &&
   echo "$DB has the data now." || echo 'Nothing was changed.'`,
     effect: "changes",
-    note: "For a file of pg_dump that you can read as text. Leaves out who owns what and who may do what, because those users do not exist here. Either all of it comes in or nothing.",
+    note: "For a file of pg_dump that you can read as text. Leaves out who owns what and who may do what, because those users do not exist here. A file with commands for psql itself, such as \\connect, is refused. Either all of it comes in or nothing.",
   },
   {
     id: "move-in-count",
@@ -1087,8 +1104,8 @@ pg_dump -h 127.0.0.1 -U "$ROLE" --format=custom --table-and-children="$TABLE" "$
     id: "table-links",
     group: "restore",
     title: "What went with the table?",
-    text: `links() {
-  psql -X -q -At -h 127.0.0.1 -U "$ROLE" -d "$FROM" -v name="$TABLE" <<'SQL'
+    text: `LINKS=$(${plainStrings} \\
+  psql -X -q -At -h 127.0.0.1 -U "$ROLE" -d "$FROM" -v ON_ERROR_STOP=1 -v name="$TABLE" <<'SQL'
 SELECT :'name'::regclass::oid AS id \\gset
 SET search_path = '';
 SELECT format('ALTER TABLE %s ADD CONSTRAINT %I %s;', conrelid::regclass, conname, pg_get_constraintdef(oid))
@@ -1102,15 +1119,18 @@ WITH RECURSIVE above (id) AS (
 SELECT format('CREATE %s %s AS%s', CASE relkind WHEN 'm' THEN 'MATERIALIZED VIEW' ELSE 'VIEW' END, oid::regclass, pg_get_viewdef(oid))
 FROM pg_class WHERE oid IN (SELECT id FROM above) AND relkind IN ('v', 'm') ORDER BY oid;
 SQL
-}
-links`,
+) || LINKS=
+[ -z "$LINKS" ] || printf '%s\\n' "$LINKS"`,
     note: "Shows the SQL of the foreign keys of other tables that point to it, and of the views that read it. DROP TABLE with CASCADE removes them too. No line means that there is nothing. It changes nothing.",
   },
   {
     id: "table-links-add",
     group: "restore",
     title: "Bring back what went with the table",
-    text: `links | psql -X -q -h 127.0.0.1 -U "$ROLE" -d "$TO" -v ON_ERROR_STOP=1 --single-transaction &&
+    text: `${restrictKey}
+[ -n "$LINKS" ] && printf '%s\\n' "\\\\restrict $K" "$LINKS" "\\\\unrestrict $K" |
+  ${plainStrings} \\
+  psql -X -q -h 127.0.0.1 -U "$ROLE" -d "$TO" -v ON_ERROR_STOP=1 --single-transaction &&
   echo 'They are back.' || echo 'Nothing was changed.'`,
     effect: "changes",
     note: "Runs exactly the SQL that the command before showed. If a row points to one that is not in the table any more, the message names it and nothing is changed.",

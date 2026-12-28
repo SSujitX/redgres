@@ -122,6 +122,33 @@ describe.each(systems)("the commands on %s", (system) => {
     }
   });
 
+  // The owner of a database chooses its search_path and may put operators of its own there. As postgres they would run with every right.
+  it("read a database of a website as postgres only with a fixed search_path", () => {
+    const reads = serverCommands.filter(
+      ({ text }) => /runuser -u postgres -- psql[^\n]*( DATABASE |-d "\$DB")/.test(text) && /\bSELECT\b/.test(text),
+    );
+    expect(reads.map((item) => item.id)).toEqual(["postgres-give-owner", "extension-uses"]);
+    for (const { id, text } of [...reads, command("postgres-take-over")]) {
+      expect(text, id).toMatch(/PGOPTIONS='[^']*-c search_path=pg_catalog\b[^']*' (\\\n {2})?runuser -u postgres -- psql/);
+    }
+    const examples = show("postgres-move-in", null, undefined, system).text().textContent ?? "";
+    expect(examples.match(/runuser -u postgres -- psql -X/g)).toHaveLength(2);
+    expect(examples.match(/PGOPTIONS='-c search_path=pg_catalog' (\\\n {2})?runuser -u postgres -- psql -X/g)).toHaveLength(2);
+  });
+
+  // With \! psql starts a program, and it runs as root here.
+  it("let psql refuse its own commands in SQL that somebody else wrote", () => {
+    // pg_dump writes \restrict by itself.
+    const foreignSql = serverCommands.filter(({ text }) => /\|\s*(PGOPTIONS='[^']*' \\\n\s*)?psql /.test(text) && !/^(TABLE=NAME\n)?pg_dump /.test(text));
+    expect(foreignSql.map((item) => item.id)).toEqual(["move-in-sql", "table-links-add"]);
+    for (const { id, text } of foreignSql) {
+      expect(text, id).toMatch(/^K=\$\(od -An -N16 -tx1 \/dev\/urandom/);
+      expect(text.indexOf('"\\\\restrict $K"'), id).toBeGreaterThan(0);
+      expect(text.indexOf('"\\\\unrestrict $K"'), id).toBeGreaterThan(text.indexOf('"\\\\restrict $K"'));
+      expect(text, id).not.toContain("nobody");
+    }
+  });
+
   it("explain every word in capitals that the owner has to replace", () => {
     const placeholders = ["NAME", "VERSION", "PROJECT_USER", "DATABASE", "FILE", "HOSTNAME", "ADDRESS", "PORT", "NUMBER", "LINE", "PID", "MAJOR", "SERVER", "USER", "CONTAINER"];
     for (const { id, text, note } of serverCommands) {

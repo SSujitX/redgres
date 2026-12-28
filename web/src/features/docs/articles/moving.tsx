@@ -1,5 +1,5 @@
 import { Cmd, DocLink, Example, H2, Lead, Term, Terms, Ui } from "../articleParts";
-import { countRowsSql } from "../commands";
+import { catalogOnly, countRowsSql } from "../commands";
 
 export function PostgresMoveIn() {
   return (
@@ -23,7 +23,7 @@ export function PostgresMoveIn() {
         Ask the old database which extensions it uses. NAME is its name there.
       </p>
       <Example title="On the old server, as root">
-        {`runuser -u postgres -- psql -X -d NAME -c "SELECT extname FROM pg_extension WHERE extname <> 'plpgsql'"`}
+        {`${catalogOnly} runuser -u postgres -- psql -X -d NAME -c "SELECT extname FROM pg_extension WHERE extname <> 'plpgsql'"`}
       </Example>
       <p>
         Turn each of them on for the new database, on the page <Ui>Extensions</Ui>. A project user may not do that, so it
@@ -57,7 +57,9 @@ export function PostgresMoveIn() {
       <H2>Compare the rows</H2>
       <p>Count here and on the old server. Both lists have to be the same.</p>
       <Cmd id="move-in-count" />
-      <Example title="On the old server, as root">{`runuser -u postgres -- psql -X -At -d NAME <<'SQL'\n${countRowsSql}\nSQL`}</Example>
+      <Example title="On the old server, as root">
+        {`${catalogOnly} \\\n  runuser -u postgres -- psql -X -At -d NAME <<'SQL'\n${countRowsSql}\nSQL`}
+      </Example>
       <p>
         If your application was writing in between, some numbers have grown there. On the day of the change it stands still,
         and then they have to be equal.
