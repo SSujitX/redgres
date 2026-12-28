@@ -228,6 +228,11 @@ func inBackup(service servercare.Service) bool {
 	return service == servercare.ServicePostgreSQL || service == servercare.ServiceRedis
 }
 
+// cutsBackup says that installing these restarts such a service.
+func cutsBackup(list []servercare.Package) bool {
+	return slices.ContainsFunc(list, func(p servercare.Package) bool { return slices.ContainsFunc(p.Restarts, inBackup) })
+}
+
 func (j *Job) restart(ctx context.Context) error {
 	service := j.run.Service
 	if !j.systemd() {

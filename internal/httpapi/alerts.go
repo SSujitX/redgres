@@ -351,12 +351,17 @@ func (s *Server) watchBackup(ctx context.Context) (watch.BackupState, error) {
 		state.TestFailed = test != nil && (test.Outcome == backup.OutcomeFailed || len(test.Parts) > 0) &&
 			!slices.ContainsFunc(last.Untested, func(gap backup.Gap) bool { return gap.Reason == backup.UntestedTurnedOff })
 	}
-	if run := status.LastRun; run != nil {
-		state.Running = run.Outcome == backup.OutcomeRunning
+	if last := status.LastRun; last != nil {
+		state.Running = last.Outcome == backup.OutcomeRunning
 		// A copy that did not arrive is a matter of the copies, and one that the owner
 		// ended needs no message.
-		if code := run.FailureCode; code != nil && *code != backup.FailureOffHost && *code != backup.FailureCancelled {
+		if code := last.FailureCode; code != nil && *code != backup.FailureOffHost && *code != backup.FailureCancelled {
 			state.Failed = *code
+		}
+		// One that a restart of the server cut off is made again within half an hour, and
+		// that one says more.
+		if err == nil && run != nil && state.Failed == backup.FailureInterrupted && s.backupDue(run.DailyAt, now) {
+			state.Failed, state.Running = "", true
 		}
 	}
 	return state, nil

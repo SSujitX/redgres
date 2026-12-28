@@ -516,7 +516,7 @@ export function runFailure(run: CareRun, place: RunPlace = "updates"): { text: P
       }
       return { text: "The server started less than ten minutes ago, so it was not restarted again. Wait a little.", next: null };
     case "restore_running":
-      return { text: `A restore is running, so nothing was ${what}. Try again when it is done. Backup and restore shows how far it is.`, next: null };
+      return { text: `A restore is running, so ${so}. Try again when it is done. Backup and restore shows how far it is.`, next: null };
     case "interrupted":
       if (updates) {
         const ready = updatedIn(run);
@@ -640,7 +640,7 @@ export function runFailure(run: CareRun, place: RunPlace = "updates"): { text: P
       };
     case "backup_running":
       return {
-        text: `A backup was running the whole time, so nothing was ${what}. Try again when it is done. Backup and restore shows how far it is.`,
+        text: `A backup was running the whole time, so ${so}. Try again when it is done. Backup and restore shows how far it is.`,
         next: null,
       };
     default:

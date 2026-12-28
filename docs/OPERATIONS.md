@@ -234,7 +234,7 @@ A server for 10 to 20 websites has to share its connections, and one of them mus
 - After a change of yours: `systemctl reload pgbouncer`, or a restart of PostgreSQL.
 - One website that needs more gets a line of its own under `[databases]` in `pgbouncer.ini`, for example `shop = host=127.0.0.1 port=5432 pool_size=16 max_db_connections=16`. Its user can hold 20 connections in all.
 - More than about 20 websites, or programs that need more connections: raise `max_connections` first and the pools after it. The pools of all databases together have to stay below it, by 13 at least. Each connection that works takes memory.
-- **After going back to 1.5.1**, put a `#` in front of the line `temp_file_limit` in `redgres-limits.conf` before you restore a large database, and run `sudo -u postgres psql -c "SELECT pg_reload_conf()"`. 1.5.1 keeps to that limit in a restore and then says that the backup is damaged, although it is not. Take the `#` away again after the next upgrade and run the same command, because no update writes this file a second time.
+- **After going back to 1.5.1 or older**, put a `#` in front of the line `temp_file_limit` in `redgres-limits.conf` before you restore a large database, and run `sudo -u postgres psql -c "SELECT pg_reload_conf()"`. A restore of 1.5.1 keeps to that limit. When a large index needs more, it says that the backup is damaged, although it is not. Take the `#` away again after the next upgrade and run the same command, because no update writes this file a second time.
 
 ```bash
 grep -E '^(max|default_pool)' /etc/pgbouncer/pgbouncer.ini
@@ -256,7 +256,7 @@ The page **Updates and clean-up** of the console installs the updates of the sys
 - pgAdmin and Redis Insight are not in the list. They come with the upgrade of Redgres.
 - **Free up space** on **Live stats** does the same clean-up and can also give back the memory that holds copies of files. Nothing is lost by that, but databases read from the disk until the copies are back, so do not make a habit of it; a second time within ten minutes it is left out, and the rest is done all the same. Memory that programs use is not freed this way.
 - **No service is restarted because of a library.** The page names the services that still run the old version, and whether the server itself needs a restart.
-- **What restarts PostgreSQL, Redis or the server waits for a backup that runs**, because a backup loses all databases that it has not saved yet when PostgreSQL restarts. It waits 30 minutes at most, and the page says so; after that nothing is restarted or installed. The page **Backup and restore** can stop the backup. A restart in a shell does not wait.
+- **What restarts PostgreSQL, Redis or the server waits for a backup that runs**, because a backup loses all databases that it has not saved yet when PostgreSQL restarts. It waits 30 minutes at most, and the page says so; after that nothing is restarted. An update waits before it installs anything; when a backup begins in the middle of one, what restarts nothing is installed already. The page **Backup and restore** can stop the backup. A restart in a shell does not wait, and neither does opening or closing PostgreSQL for other computers.
 - **A restart of the server is refused in the first ten minutes after its start**, while packages are being installed, while Redgres is being updated, and while a restore runs.
 
 ```bash
