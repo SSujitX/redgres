@@ -106,7 +106,10 @@ func (b alertWayRequest) way(id string) notify.Way {
 	way := notify.Way{ID: id, Kind: b.Kind}
 	switch b.Kind {
 	case notify.Email:
-		way.Host, way.Port, way.User, way.Password = strings.ToLower(strings.TrimSpace(b.Host)), b.Port, strings.TrimSpace(b.User), b.Password
+		way.Host, way.Port, way.User = strings.ToLower(strings.TrimSpace(b.Host)), b.Port, strings.TrimSpace(b.User)
+		// A password copied from a web page can have spaces that do not break a line. Nobody sees
+		// the difference, and mail servers take only the ordinary ones.
+		way.Password = strings.ReplaceAll(b.Password, "\u00a0", " ")
 		way.From, way.To = strings.TrimSpace(b.From), strings.TrimSpace(b.To)
 	case notify.Telegram:
 		way.Token, way.Chat = strings.TrimSpace(b.Token), strings.TrimSpace(b.Chat)

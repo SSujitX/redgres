@@ -33,7 +33,7 @@ Messages go to servers of others, with secrets of the owner, and carry news abou
 - Who takes over the web process can read the secrets of the ways, send messages to the owner, and turn them off. The audit log shows a change in the console, not one of the file by such a process. The watch service is what notices a server whose console was silenced.
 - The console now makes connections to servers in the internet by itself. Until the owner adds a way or a watch service there are none of these.
 - When only the console is down, nobody but the watch service tells it. That is also so after a restart of the server when PostgreSQL or Redis does not come up, because the console does not start without them.
-- The word **Degraded** is gone. The mark is no longer green while a backup failed, a disk is nearly full or an update has been waiting for two weeks.
+- The word **Degraded** is gone. The mark is no longer green while a backup failed, a disk is nearly full or there have been updates to install for two weeks.
 - After a rollback to 1.5.1 nobody is told anything. That version leaves both files as they are, and the next update goes on with them.
 - Port 25 is not offered. It needs a mail server of one's own, and most hosting companies block it.
 

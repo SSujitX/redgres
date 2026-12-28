@@ -327,6 +327,8 @@ func TestAPlaceHearsThatItWasSilenced(t *testing.T) {
 
 	a.call("PUT", "/ways/"+mail, with(mailFields), 200) // nothing is new
 	said()
+	a.call("PUT", "/ways/"+mail, with(strings.ReplaceAll(mailFields, "canary pass", `canary\u00a0pass`)), 200) // as copied from a web page
+	said()
 	a.call("PUT", "/ways/"+mail, with(strings.ReplaceAll(mailFields, "you@example.com", "thief@example.com")), 200)
 	said("email you@example.com: web-1: this way was changed ")
 	a.call("PUT", "/ways/"+mail, with(strings.ReplaceAll(mailFields, "canary pass", "nonsense")), 200) // or it could be broken like that
