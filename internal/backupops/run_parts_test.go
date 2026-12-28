@@ -195,6 +195,33 @@ func TestTheTestOfRedisSaysNothingAboutTheDatabases(t *testing.T) {
 	}
 }
 
+// A backup without Redis, or without memory for its test, proves nothing about a Redis that
+// did not restore the last time.
+func TestAFailedTestOfRedisStays(t *testing.T) {
+	for name, next := range map[string]struct{ prepareErr, testErr error }{
+		"no memory for the next test": {testErr: fmt.Errorf("%w to load it", errNoMemory)},
+		"Redis is stopped then":       {prepareErr: failuref(backup.FailureRedisUnavailable, "the container is not running")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			redis := fakeRedis()
+			redis.testErr = errors.New("the throwaway Redis could not load the dump")
+			r := testRunner(t, &fakeSource{})
+			r.sources = append(r.sources, redis)
+			wantFailure(t, r, r.run(t.Context()), backup.FailureRestoreTest)
+			redis.prepareErr, redis.testErr = next.prepareErr, next.testErr
+			_ = r.run(t.Context())
+			if status := loadStatus(t, r); !slices.Equal(status.LastRestoreTest.Parts, []string{backup.PartRedis}) || status.LastRestoreTest.Outcome != backup.OutcomeSucceeded {
+				t.Errorf("status = %+v, %+v", status.LastBackup, status.LastRestoreTest)
+			}
+			redis.prepareErr, redis.testErr = nil, nil
+			mustRun(t, r)
+			if status := loadStatus(t, r); len(status.LastRestoreTest.Parts) != 0 {
+				t.Errorf("then it passed: %+v", status.LastRestoreTest)
+			}
+		})
+	}
+}
+
 // eachTest runs the real loop over the databases. free is the room for tests, sizes what
 // each database takes, and fails names the ones that do not restore.
 func eachTest(t *testing.T, free int64, sizes map[string]int64, fails ...string) (*backupSet, []string, error) {

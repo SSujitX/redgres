@@ -597,14 +597,28 @@ func (r *runner) testRestore(ctx context.Context, set *backupSet, scratch string
 			outcome = backup.RestoreOutcomeFailed
 		}
 	}
-	status.LastRestoreTest = &backup.RestoreStatus{CompletedAt: now, Outcome: outcome}
-	for _, gap := range set.untested {
-		if gap.Reason == backup.ReasonRestoreFailed {
-			status.LastRestoreTest.Parts = append(status.LastRestoreTest.Parts, gap.Part)
+	last := &backup.RestoreStatus{CompletedAt: now, Outcome: outcome}
+	for _, src := range r.sources {
+		if part := src.part(); part != "" && stillFails(set, part, status.LastRestoreTest) {
+			last.Parts = append(last.Parts, part)
 		}
 	}
+	status.LastRestoreTest = last
 	r.logf("isolated restore test %s", outcome)
 	return testErr
+}
+
+// stillFails reports whether a part did not restore when it was tested last: now, or before
+// when this set is without it or had no room or memory for its test.
+func stillFails(set *backupSet, part string, before *backup.RestoreStatus) bool {
+	leftOut := set.isWithout(part)
+	for _, gap := range set.untested {
+		if gap.Part == part && gap.Reason == backup.ReasonRestoreFailed {
+			return true
+		}
+		leftOut = leftOut || gap.Part == part
+	}
+	return leftOut && before != nil && slices.Contains(before.Parts, part)
 }
 
 // partUntested records why nothing proves that a part restores. The databases keep the

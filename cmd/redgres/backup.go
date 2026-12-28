@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -129,6 +130,9 @@ func printStatus(out io.Writer, status backup.Status, offHostConfigured bool) {
 	}
 	if r := status.LastRestoreTest; r != nil {
 		test = r.Outcome + ", " + r.CompletedAt.Format(time.RFC3339)
+		if slices.Contains(r.Parts, backup.PartRedis) {
+			test += ", but Redis did not restore"
+		}
 	}
 	if status.OffHost.Completed {
 		offHost = "completed, " + status.OffHost.CopiedAt.Format(time.RFC3339)

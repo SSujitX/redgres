@@ -21,6 +21,10 @@ func TestBackupStatusNamesTheDatabasesWithoutABackup(t *testing.T) {
 	if got := print(); strings.Contains(got, "WITHOUT") || !strings.Contains(got, "not completed") {
 		t.Fatalf("status without a failure:\n%s", got)
 	}
+	status.LastRestoreTest = &backup.RestoreStatus{CompletedAt: at, Outcome: backup.OutcomeSucceeded, Parts: []string{backup.PartRedis}}
+	if got := print(); !strings.Contains(got, "last restore test: succeeded, 2026-12-22T02:35:00Z, but Redis did not restore\n") {
+		t.Fatalf("status after a test that Redis did not pass:\n%s", got)
+	}
 	set.FailedDatabases = []backup.FailedDatabase{
 		{Name: "shop\x1b[2J", Reason: backup.ReasonRestoreFailed, LastGoodAt: &at},
 		{Name: "closed", Reason: backup.ReasonNoConnections},
