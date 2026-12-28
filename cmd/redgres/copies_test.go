@@ -82,6 +82,7 @@ type copiesTest struct {
 	place    *otherPlace
 	home     string
 	folder   string // of the backups
+	untested string // the ID of one that is still being tested
 	typed    []string
 	out, say *bytes.Buffer
 }
@@ -108,6 +109,12 @@ func newCopiesTest(t *testing.T, typed ...string) *copiesTest {
 		dir: dir, record: filepath.Join(base, "copies.json"), passwords: hostterm.Passwords{Dir: dir}, database: filepath.Join(base, "redgres.db"),
 		stop:    func(context.Context) (bool, error) { return false, nil },
 		catalog: func() (string, error) { return c.folder, nil }, vaultKey: func() ([]byte, error) { return []byte("key"), nil }, allowed: func(fs.FileInfo) error { return nil },
+		handedOver: func(info fs.FileInfo) error {
+			if info.Name() == c.untested {
+				return errors.New("it still belongs to root")
+			}
+			return nil
+		},
 		open: c.place.open, line: answer, secret: answer, pause: func(ctx context.Context, _ int) error { return ctx.Err() },
 		out: c.out, say: c.say,
 	}
@@ -169,6 +176,13 @@ func TestExportWritesTheFileOfADownload(t *testing.T) {
 	if backupIn(c.out.Bytes()) != older {
 		t.Fatal("not the one that was named")
 	}
+	// The newest is still being tested, so the one before it is what there is.
+	c.out.Reset()
+	c.untested = newest
+	if err := c.export(t.Context(), []string{"--password-file", c.in("password"), "-"}); err != nil || backupIn(c.out.Bytes()) != older {
+		t.Fatalf("while the newest is tested: %v", err)
+	}
+	c.untested = ""
 
 	c.typed = []string{filePassword, filePassword}
 	c.fails(c.export(t.Context(), []string{path}), "exists already")

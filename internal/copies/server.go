@@ -46,9 +46,11 @@ type Server struct {
 	Sender string
 	// Log goes to the journal. Nothing secret is written to it.
 	Log *slog.Logger
-	// Check looks at who calls, and Allowed at each file of a backup. Tests replace them.
-	Check   func(*net.UnixConn) error
-	Allowed func(fs.FileInfo) error
+	// Check looks at who calls, Allowed at each file of a backup, and HandedOver at its
+	// folder. Tests replace them.
+	Check      func(*net.UnixConn) error
+	Allowed    func(fs.FileInfo) error
+	HandedOver func(fs.FileInfo) error
 	// Options are for tests: the addresses that root allows come from Dir.
 	Options copystore.Options
 
@@ -86,7 +88,7 @@ func NewServer(log *slog.Logger) *Server {
 	boot, _ := hoststats.Boot()
 	return &Server{
 		Dir: DefaultDir, Record: backupwork.CopiesFile, Catalog: InstalledCatalog, VaultKey: InstalledVaultKey, Sender: Sender(machineID), Log: log,
-		Check: roothelper.CheckCaller, Allowed: OfTheConsole,
+		Check: roothelper.CheckCaller, Allowed: OfTheConsole, HandedOver: HandedOver,
 		open: OpenPlace, idleExit: time.Minute, pauses: again, now: time.Now, boot: boot,
 	}
 }
@@ -440,7 +442,7 @@ func (h *Server) queue(backup string) error {
 		if err != nil {
 			return err
 		}
-		if wanted.backup, err = Newest(catalog, h.now()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if wanted.backup, err = Newest(catalog, h.now(), h.HandedOver); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
 		if wanted.backup == "" {
@@ -640,7 +642,7 @@ func (h *Server) pick(catalog string, one job) (*backupfile.Set, error) {
 	}
 	if id == "" {
 		var err error
-		if id, err = Newest(catalog, h.now()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if id, err = Newest(catalog, h.now(), h.HandedOver); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return nil, errors.Join(errBackup, err)
 		}
 		if id == "" {

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -149,8 +150,9 @@ func tooOld(names []string, days int, protected ...string) (out []string) {
 }
 
 // Newest returns the ID of the newest complete backup in the catalog, or nothing. A date
-// in the future comes from a wrong clock, and must not be the newest for ever.
-func Newest(catalog string, now time.Time) (id string, err error) {
+// in the future comes from a wrong clock, and must not be the newest for ever. handedOver
+// looks at the folder of each one, and passes over the one that is still being tested.
+func Newest(catalog string, now time.Time, handedOver func(fs.FileInfo) error) (id string, err error) {
 	entries, err := readDir(filepath.Join(catalog, setsFolder))
 	if err != nil {
 		return "", err
@@ -161,7 +163,11 @@ func Newest(catalog string, now time.Time) (id string, err error) {
 		if !backupwork.ValidID(name) {
 			continue
 		}
-		manifest, err := backupfile.ReadManifest(filepath.Join(catalog, setsFolder, name), name)
+		folder := filepath.Join(catalog, setsFolder, name)
+		if info, err := os.Lstat(folder); err != nil || handedOver(info) != nil {
+			continue
+		}
+		manifest, err := backupfile.ReadManifest(folder, name)
 		if err != nil {
 			continue
 		}

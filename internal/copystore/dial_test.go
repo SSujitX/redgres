@@ -55,6 +55,40 @@ func TestANameThatLeadsHereIsRefused(t *testing.T) {
 	}
 }
 
+// The public address of this server is no place outside of it. Both ends of such a
+// connection have the same address, whatever it is.
+func TestAConnectionThatEndsOnThisServer(t *testing.T) {
+	t.Parallel()
+	ends := func(here, there string) net.Conn {
+		return endsConn{here: net.TCPAddrFromAddrPort(netip.MustParseAddrPort(here)), there: net.TCPAddrFromAddrPort(netip.MustParseAddrPort(there))}
+	}
+	own := Options{Allowed: []netip.Prefix{netip.MustParsePrefix("203.0.113.5/32")}}
+	for name, c := range map[string]struct {
+		of   Options
+		conn net.Conn
+		want bool
+	}{
+		"its public address":            {Options{}, ends("203.0.113.5:40000", "203.0.113.5:443"), true},
+		"the same in IPv6":              {Options{}, ends("[2001:db8::5]:40000", "[2001:db8::5]:22"), true},
+		"written in two ways":           {Options{}, ends("203.0.113.5:40000", "[::ffff:203.0.113.5]:443"), true},
+		"root allows it":                {own, ends("203.0.113.5:40000", "203.0.113.5:443"), false},
+		"another server":                {Options{}, ends("203.0.113.5:40000", "203.0.113.6:443"), false},
+		"another server, from a router": {Options{}, ends("10.0.0.5:40000", "203.0.113.5:443"), false},
+	} {
+		if got := c.of.leadsHere(c.conn); got != c.want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}
+
+type endsConn struct {
+	net.Conn
+	here, there net.Addr
+}
+
+func (c endsConn) LocalAddr() net.Addr  { return c.here }
+func (c endsConn) RemoteAddr() net.Addr { return c.there }
+
 func TestAllowedAddressesOfRoot(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "allowed")

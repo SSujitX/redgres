@@ -59,6 +59,7 @@ type copiesCommand struct {
 	catalog     func() (string, error)
 	vaultKey    func() ([]byte, error)
 	allowed     func(fs.FileInfo) error
+	handedOver  func(fs.FileInfo) error
 	open        func(ctx context.Context, dir string, place copystore.Place, options copystore.Options) (copystore.Store, error)
 	// line and secret ask the person at the keyboard. Nothing typed for secret is seen.
 	line, secret func(question string) (string, error)
@@ -74,7 +75,7 @@ func newCopiesCommand() copiesCommand {
 		passwords: hostterm.Passwords{Dir: copies.DefaultDir}, database: database,
 		ownerHash: func(ctx context.Context) (string, error) { return installedOwnerHash(ctx, database) },
 		stop:      func(ctx context.Context) (bool, error) { return stopService(ctx, copiesService) },
-		catalog:   copies.InstalledCatalog, vaultKey: copies.InstalledVaultKey, allowed: copies.OfTheConsole, open: copies.OpenPlace,
+		catalog:   copies.InstalledCatalog, vaultKey: copies.InstalledVaultKey, allowed: copies.OfTheConsole, handedOver: copies.HandedOver, open: copies.OpenPlace,
 		line: func(question string) (string, error) {
 			fmt.Fprint(os.Stderr, question)
 			line, err := typed.ReadString('\n')
@@ -167,7 +168,7 @@ func (c copiesCommand) export(ctx context.Context, args []string) error {
 		return err
 	}
 	if *id == "" {
-		if *id, err = copies.Newest(catalog, time.Now()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if *id, err = copies.Newest(catalog, time.Now(), c.handedOver); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
 		if *id == "" {
