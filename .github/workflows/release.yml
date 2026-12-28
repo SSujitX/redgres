@@ -122,6 +122,22 @@ jobs:
       - if: matrix.part == 1
         run: bash deploy/tests/interactive_logic_test.sh
 
+  # Copies of backups to a real storage with S3 and a real server with SFTP, as in ci.yml.
+  copies:
+    timeout-minutes: 15
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          check-latest: false
+          cache: true
+      - run: bash scripts/copies-check.sh
+
   # Same matrix, images, and REDGRES_TEST_* wiring as the integration job in
   # ci.yml; deploy/tests/run.sh compares the image digests.
   integration:
@@ -214,7 +230,7 @@ jobs:
           done
 
   linux-amd64:
-    needs: [gate, installer, integration]
+    needs: [gate, installer, copies, integration]
     if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     permissions:
