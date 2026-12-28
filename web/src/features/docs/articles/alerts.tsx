@@ -70,8 +70,8 @@ export function AlertsArticle() {
           It is more than 90% full and refuses to store more when it is full, or it cannot save its data to the disk.
         </Term>
         <Term name="Backups">
-          The last one did not work or lacks something, or there is no new one. If you have a place for copies outside
-          of this server: the last copy did not work, or the newest one is too old.
+          The last one did not work or lacks something, the last restore test failed, or there is no new one. If you have
+          a place for copies outside of this server: they have not worked for 45 minutes, or the newest one is too old.
         </Term>
         <Term name="Domain">
           The certificate of the databases runs out in three weeks or less and was not renewed. Cloudflare does not take
@@ -82,8 +82,8 @@ export function AlertsArticle() {
           They have been waiting for more than 14 days, or the server has needed a restart for more than three days.
         </Term>
         <Term name="Sign-ins">
-          Ten were refused within one hour. Or somebody signed in from an address that was not seen in the last 90 days,
-          which you can turn off.
+          Somebody typed your right password and did not get past the code of the second step. Ten were refused within one
+          hour. Or somebody signed in from an address that was not seen in the last 90 days, which you can turn off.
         </Term>
       </Terms>
       <p>
@@ -191,7 +191,7 @@ export function AlertsArticle() {
       <H2>Another web address</H2>
       <p>
         For a program of your own, or a service that takes JSON. Redgres sends every message there with POST. Any answer
-        from 200 to 299 means that it arrived. Redgres follows no redirect, and calls no address of this server itself.
+        from 200 to 299 means that it arrived. Redgres follows no redirect, and never calls <code>localhost</code>.
       </p>
       <Example title="What is sent">{webMessage}</Example>
       <Terms>

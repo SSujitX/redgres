@@ -87,7 +87,24 @@ func (o Options) dial(ctx context.Context, network, address string) (net.Conn, e
 	if err != nil {
 		return nil, err
 	}
+	if o.leadsHere(conn) {
+		_ = conn.Close()
+		return nil, errInside
+	}
 	return moving(conn, standsStill), nil
+}
+
+// leadsHere reports whether a connection ends on this server: then both ends have the same
+// address. A copy there would be lost with the server. mayConnect cannot see it, because
+// the address can be a public one.
+func (o Options) leadsHere(conn net.Conn) bool {
+	here, err := netip.ParseAddrPort(conn.LocalAddr().String())
+	there, thereErr := netip.ParseAddrPort(conn.RemoteAddr().String())
+	if err != nil || thereErr != nil {
+		return false
+	}
+	at := there.Addr().WithZone("").Unmap()
+	return here.Addr().WithZone("").Unmap() == at && !within(o.Allowed, at)
 }
 
 // movingConn ends when nothing has moved for a while. Without that, a line that is gone

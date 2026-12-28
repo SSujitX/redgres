@@ -30,14 +30,14 @@ Version 1.5.1 has to live with every file that is written now, because the owner
 ### Which ones stay
 
 8. **Everything of the last 48 hours stays.** After that one for each of the chosen number of days, as before, but it is **the newest that the timer made**, and one by hand only on a day without one. What stayed in any case stays: the two newest, the newest that was tested, the newest with Redis and the newest with the records, the last good one of each database, that of a deleted database for 30 days, and the one in `current.json`.
-9. **When there is no room, the ones that stay only because of these 48 hours go first**, the oldest first, and only as many as are needed. None goes when all of them together would not be enough.
+9. **When there is no room, the ones that stay only because of these 48 hours go first**, the oldest first, and only as many as are needed. None goes when all of them together would not be enough. One that is being sent or downloaded gives its room back only when that has ended, so what is free is measured after each round, and the next ones follow.
 10. **By hand nothing is deleted that the owner has not read.** The page names the backups that would go and asks for the password. The request carries their names, the server compares them with the rule at that moment, and the job deletes only those of them that its own rule can spare. Where only the test has no room, the owner can keep them all and leave the test out.
 11. **The rule stands in one place** (`internal/backupwork/retention.go`), and the job and the console both ask it.
 
 ### Several a day
 
 12. **"How often on such a day": once, or every 12, 6, 4, 3 or 2 hours, or every hour**, counted from the chosen time in both directions within the day. The chosen days, the time in half hours and the timer that looks every half hour stay as they are. On the day when summer time begins or ends each time on the clock that exists comes once.
-13. **The full restore test runs once a day**, with the first backup at or after the chosen time. The others are saved and say "Not tested", without a warning. One by hand is always tested. A test that failed is the one of the day too, and stays in view until another one passed. One that had no room for anything does not count, so the next backup tries it again.
+13. **The full restore test runs once a day**, with the first backup at or after the chosen time. The others are saved and say "Not tested", without a warning. One by hand is always tested. A test that failed is the one of the day too, and stays in view until another one passed: `last_restore_test` in `status.json` keeps it, with Redis in `parts`. One that had no room for anything does not count, so the next backup tries it again.
 14. **A backup is overdue** 12 hours after a chosen moment with one or two a day, and 6 hours after it with more. One that was missed is made up for once, not once for each moment.
 15. **The choice is one more field, `every`, in `backup-schedule.json`.** Without it there is one a day, so the file of 1.5.1 means what it meant.
 

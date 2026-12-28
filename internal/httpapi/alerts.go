@@ -344,6 +344,10 @@ func (s *Server) watchBackup(ctx context.Context) (watch.BackupState, error) {
 		state.Untested = slices.ContainsFunc(last.Untested, func(gap backup.Gap) bool {
 			return gap.Reason == backup.UntestedNoRoom || gap.Reason == backup.UntestedNoMemory
 		})
+		// Only another test takes a failed one back. Whoever turned the tests off gets none.
+		test := status.LastRestoreTest
+		state.TestFailed = test != nil && (test.Outcome == backup.OutcomeFailed || len(test.Parts) > 0) &&
+			!slices.ContainsFunc(last.Untested, func(gap backup.Gap) bool { return gap.Reason == backup.UntestedTurnedOff })
 	}
 	if run := status.LastRun; run != nil {
 		state.Running = run.Outcome == backup.OutcomeRunning
@@ -365,8 +369,12 @@ func (s *Server) watchCopy(ctx context.Context) (watch.CopyState, error) {
 	if err != nil {
 		return watch.CopyState{}, err
 	}
-	off := s.offHost(status, s.copiesRecord())
+	record := s.copiesRecord()
+	off := s.offHost(status, record)
 	state := watch.CopyState{Place: off.Configured, Late: s.copyLate(ctx, status, off, now), GoodAt: off.LastGoodAt}
+	if boot, _ := s.backups.host.boot(); record != nil {
+		state.Running = record.Running(boot)
+	}
 	if off.Configured {
 		state.Failed = off.Failed
 		if run := status.LastRun; state.Failed == "" && run != nil && run.FailureCode != nil && *run.FailureCode == backup.FailureOffHost {
@@ -417,7 +425,7 @@ func (s *Server) watchSignIns(ctx context.Context, after int64) ([]watch.SignIn,
 	}
 	out := make([]watch.SignIn, len(list))
 	for i, one := range list {
-		out[i] = watch.SignIn{ID: one.ID, At: one.At, Address: shownClient(one.Address), OK: one.OK, New: one.New && one.At.Sub(installed) > settlingIn}
+		out[i] = watch.SignIn{ID: one.ID, At: one.At, Address: shownClient(one.Address), OK: one.OK, Code: one.Code, New: one.New && one.At.Sub(installed) > settlingIn}
 	}
 	return out, newest, nil
 }

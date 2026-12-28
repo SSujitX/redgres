@@ -23,6 +23,8 @@ type SignIn struct {
 	At      time.Time
 	Address string // empty when it is not known
 	OK      bool
+	// Code says that the password was right, and that a wrong code or none came after it.
+	Code bool
 	// New says that nobody signed in from this address in the time that was asked for.
 	// This server itself is never new.
 	New bool
@@ -39,8 +41,8 @@ func (s Store) SignInsAfter(ctx context.Context, after int64, known time.Duratio
 	if after <= 0 || newest <= after {
 		return nil, newest, nil
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, created_at, client_ip, outcome = 'success' FROM audit_events
-		WHERE id > ? AND id <= ? AND action IN `+signInActions+` ORDER BY id LIMIT ?`, after, newest, maxSignIns)
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, created_at, client_ip, outcome = 'success', action = 'owner.login.code' AND outcome IN ('failure', ?)
+		FROM audit_events WHERE id > ? AND id <= ? AND action IN `+signInActions+` ORDER BY id LIMIT ?`, NoAnswer, after, newest, maxSignIns)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -50,7 +52,7 @@ func (s Store) SignInsAfter(ctx context.Context, after int64, known time.Duratio
 		var one SignIn
 		var at string
 		var address sql.NullString
-		if err := rows.Scan(&one.ID, &at, &address, &one.OK); err != nil {
+		if err := rows.Scan(&one.ID, &at, &address, &one.OK, &one.Code); err != nil {
 			return nil, 0, err
 		}
 		if one.At, err = time.Parse(time.RFC3339Nano, at); err != nil {

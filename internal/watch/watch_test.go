@@ -414,6 +414,8 @@ func TestLimits(t *testing.T) {
 		{"incomplete", judgeBackup(BackupState{Incomplete: 1, Failed: "disk_full"}, begin), "backup=look incomplete backup_outside=good"},
 		{"without Redis", judgeBackup(BackupState{Without: []string{"redis"}, Untested: true}, begin), "backup=look incomplete backup_outside=good"},
 		{"not tested", judgeBackup(BackupState{Untested: true}, begin), "backup=note untested backup_outside=good"},
+		{"a test that failed", judgeBackup(BackupState{TestFailed: true, Untested: true}, begin), "backup=look test_failed backup_outside=good"},
+		{"a test that failed, and no backup", judgeBackup(BackupState{TestFailed: true, Failed: "disk_full"}, begin), "backup=look failed backup_outside=good"},
 		{"one is made", judgeBackup(BackupState{Running: true}, begin), ""},
 		{"late, and one is made", judgeBackup(BackupState{Running: true, Overdue: true, NewestAt: at(-40 * time.Hour)}, begin), "backup=look late backup_outside=good"},
 		{"none", judgeBackup(BackupState{Overdue: true}, begin), "backup=look none backup_outside=good"},
@@ -422,6 +424,9 @@ func TestLimits(t *testing.T) {
 		{"copy", judgeCopy(CopyState{Place: true, GoodAt: at(-29 * time.Hour)}, begin), "copy=good"},
 		{"no copy", judgeCopy(CopyState{Place: true, Late: true, GoodAt: at(-49 * time.Hour)}, begin), "copy=look late"},
 		{"failed copy", judgeCopy(CopyState{Place: true, Late: true, Failed: "sign_in"}, begin), "copy=look failed"},
+		{"the next copy after a failed one", judgeCopy(CopyState{Place: true, Running: true, Failed: "no_connection"}, begin), ""},
+		{"the next copy, and none for long", judgeCopy(CopyState{Place: true, Running: true, Late: true, Failed: "no_connection"}, begin), "copy=look failed"},
+		{"the first copy", judgeCopy(CopyState{Place: true, Running: true}, begin), "copy=good"},
 		{"no place for copies", judgeCopy(CopyState{Late: true}, begin), "copy=note none"},
 
 		{"domain", judgeDomain(DomainState{CertificateUntil: begin.Add(22 * day)}, begin), "console_open=good certificate=good domain_token=good"},
@@ -527,6 +532,132 @@ func TestSignIns(t *testing.T) {
 	s.settings.SignIns = true
 	s.minutes(3)
 	s.told()
+}
+
+// Whoever stops at the code has the password. A slip of the owner, who then gets in, is
+// no message, and a guesser is one.
+func TestSomebodyHasThePassword(t *testing.T) {
+	s := newServer(t)
+	var log []SignIn
+	read := func(_ context.Context, after int64) ([]SignIn, int64, error) {
+		return log[min(int(after), len(log)):], int64(len(log)), nil
+	}
+	s.w.Facts.SignIns = read
+	add := func(one SignIn) {
+		one.ID, one.At = int64(len(log)+1), s.now
+		log = append(log, one)
+	}
+	at := func(address string) SignIn { return SignIn{Address: address, Code: true} }
+	add(SignIn{Address: "192.0.2.1", OK: true})
+	s.minutes(1)
+
+	add(at("192.0.2.1"))
+	s.minutes(3)
+	add(SignIn{Address: "192.0.2.1", OK: true})
+	s.minutes(30)
+	s.told()
+	s.open()
+
+	add(at("203.0.113.9"))
+	s.minutes(1)
+	add(SignIn{Address: "192.0.2.1", OK: true}) // the owner, and not from there
+	s.minutes(4)
+	s.told()
+	s.minutes(1)
+	text := s.out.whole[0]
+	s.told("a: web-1: somebody has your password")
+	if want := "Somebody typed your right password and did not get past the code.\nIt was on 28 December 2026, 12:34 UTC.\n" + wordsOf[PasswordKnown].help; text.Text != want || text.Serious {
+		t.Errorf("said %q", text.Text)
+	}
+	if found := s.w.Findings(s.now, nil); len(found) != 1 || found[0].Level != Look || found[0].Params.Address != "203.0.113.9" || found[0].Params.Count != 1 {
+		t.Errorf("found %+v", found)
+	}
+	for range 8 { // four an hour is what the brake lets through
+		s.minutes(15)
+		add(at("203.0.113.9"))
+	}
+	s.minutes(20)
+	s.restart()
+	s.w.Facts.SignIns = read
+	s.minutes(23 * 60)
+	s.told()
+	s.open(PasswordKnown)
+	s.minutes(3 * 60)
+	s.told("a: web-1: Nobody was stopped at the code for a day")
+	s.open()
+}
+
+// A copy that a short trouble or an update has ended is made some minutes later.
+func TestACopyThatIsTriedAgain(t *testing.T) {
+	s := newServer(t)
+	var copied CopyState
+	s.w.Facts.Copy = func(context.Context) (CopyState, error) { return copied, nil }
+	bad, next, well := CopyState{Place: true, Failed: "no_connection"}, CopyState{Place: true, Failed: "no_connection", Running: true}, CopyState{Place: true}
+	during := func(minutes int, now CopyState) { copied = now; s.minutes(minutes) }
+
+	during(5, bad)
+	during(1, next)
+	during(10, well)
+	s.told()
+	s.open()
+
+	// The storage is away, and a backup every hour begins with a new first try.
+	for range 4 {
+		during(1, next)
+		during(5, bad)
+		during(1, next)
+		during(30, bad)
+		during(1, next)
+		during(22, bad)
+	}
+	s.told("a: web-1: the backups have no copy outside of this server")
+	during(30, next) // it takes long, and nobody knows yet
+	s.told()
+	s.open(Copy)
+	during(1, well)
+	s.told("a: web-1: The newest backup has a copy outside of this server again")
+}
+
+// With several backups a day the next one is not tested. That is no all-clear.
+func TestARestoreTestThatFailed(t *testing.T) {
+	s := newServer(t)
+	backup := BackupState{Incomplete: 1, Failed: "restore_test_failed", TestFailed: true}
+	s.w.Facts.Backup = func(context.Context) (BackupState, error) { return backup, nil }
+	s.minutes(60)
+	s.told("a: web-1: the last backup is not complete")
+	backup = BackupState{TestFailed: true}
+	s.minutes(22 * 60)
+	s.told()
+	s.open(Backup)
+	s.minutes(2 * 60)
+	s.told("a: web-1: still: the last restore test failed")
+	backup = BackupState{}
+	s.minutes(1)
+	s.told("a: web-1: The backups work again")
+}
+
+// The title names the thing, and never another one.
+func TestTitles(t *testing.T) {
+	var findings []Finding
+	for _, id := range IDs() {
+		if id != Backup {
+			findings = append(findings, Finding{ID: id})
+		}
+	}
+	for _, reason := range []string{BackupNone, BackupLate, BackupIncomplete, BackupUntested, BackupFailed, BackupTestFailed} {
+		findings = append(findings, Finding{ID: Backup, Params: Params{Reason: reason}})
+	}
+	seen := map[string]bool{}
+	for _, f := range findings {
+		title := short(f)
+		if title == "" || title == "something needs a look" || seen[title] {
+			t.Errorf("%s %s has the title %q", f.ID, f.Params.Reason, title)
+		}
+		seen[title] = true
+	}
+	if got := short(Finding{ID: Backup, Params: Params{Reason: BackupUntested}}); got != "the last backup was not tested" {
+		t.Errorf("a server without room for the test is told %q", got)
+	}
 }
 
 func TestStateOfAnotherVersion(t *testing.T) {

@@ -31,7 +31,11 @@ func TestSignInsAfter(t *testing.T) {
 		}
 		out := ""
 		for _, one := range list {
-			out += fmt.Sprintf("%s %t %t, ", one.Address, one.OK, one.New)
+			out += fmt.Sprintf("%s %t %t", one.Address, one.OK, one.New)
+			if one.Code {
+				out += " at the code"
+			}
+			out += ", "
 		}
 		return out, newest
 	}
@@ -56,6 +60,8 @@ func TestSignInsAfter(t *testing.T) {
 	add(6*time.Minute, "owner.login", "success", "2001:db8:1:3::3")
 	add(5*time.Minute, "owner.login", "failure", "192.0.2.67")
 	add(4*time.Minute, "owner.login.code", "failure", "192.0.2.1")
+	add(4*time.Minute, "owner.login.code", NoAnswer, "192.0.2.69")
+	add(4*time.Minute, "owner.login.code", "rate_limited", "192.0.2.69")
 	add(4*time.Minute, "owner.logout", "success", "192.0.2.1")
 	add(3*time.Minute, "owner.login", "success", "192.0.2.91")
 	add(2*time.Minute, "owner.login", "success", "192.0.2.91")
@@ -63,7 +69,7 @@ func TestSignInsAfter(t *testing.T) {
 	add(2*time.Minute, "owner.login", "success", "")
 	end := add(time.Minute, "owner.login", "rate_limited", "192.0.2.66")
 	want := "192.0.2.1 true false, ::ffff:192.0.2.1 true false, 2001:db8:1:2:aaaa::9 true false, 2001:db8:1:3::3 true true, " +
-		"192.0.2.67 false false, 192.0.2.1 false false, 192.0.2.91 true true, 192.0.2.91 true false, 127.0.0.1 true false,  true false, 192.0.2.66 false false, "
+		"192.0.2.67 false false, 192.0.2.1 false false at the code, 192.0.2.69 false false at the code, 192.0.2.69 false false, 192.0.2.91 true true, 192.0.2.91 true false, 127.0.0.1 true false,  true false, 192.0.2.66 false false, "
 	if list, newest := read(last); list != want || newest != end {
 		t.Errorf("up to %d:\n got %s\nwant %s", newest, list, want)
 	}

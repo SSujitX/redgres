@@ -141,7 +141,7 @@ func newFixture(t *testing.T) *fixture {
 		Catalog: func() (string, error) { return f.catalog, nil }, VaultKey: func() ([]byte, error) { return []byte("key of the vault"), nil },
 		Log:     slog.New(slog.NewTextHandler(lockedWriter{&writing, f.journal}, nil)),
 		Check:   func(*net.UnixConn) error { return nil },
-		Allowed: func(fs.FileInfo) error { return nil },
+		Allowed: func(fs.FileInfo) error { return nil }, HandedOver: func(fs.FileInfo) error { return nil },
 		open: func(_ context.Context, _ string, at copystore.Place, _ copystore.Options) (copystore.Store, error) {
 			f.place.Lock()
 			defer f.place.Unlock()
@@ -497,6 +497,43 @@ func TestAfterABackup(t *testing.T) {
 	f.until("there", there(setID(4)))
 	if err := client.Send(ctx, Caller{}, "../../etc"); err == nil {
 		t.Fatal("a path was taken for a backup")
+	}
+}
+
+// While a backup is tested, its folder still belongs to root and nobody can send it. The
+// one before it goes.
+func TestABackupThatIsStillTestedIsPassedOver(t *testing.T) {
+	f := newFixture(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	backupfiletest.MakeSet(t, f.catalog, setID(2), now, backupwork.ByOwner, true)
+	f.HandedOver = func(info fs.FileInfo) error {
+		if info.IsDir() && info.Name() == setID(2) {
+			return errors.New("it belongs to root")
+		}
+		return nil
+	}
+	client, _ := f.serve()
+	if err := client.Save(ctx, Caller{}, ownerPassword, choice()); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Send(ctx, Caller{}, ""); !errors.Is(err, ErrNothing) {
+		t.Fatalf("with only that one: %v", err)
+	}
+	backupfiletest.MakeSet(t, f.catalog, setID(1), now.Add(-time.Hour), backupwork.ByTimer, true)
+	if err := client.Send(ctx, Caller{}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if record := f.until("there", there(setID(1))); record.Last.Failed != "" {
+		t.Fatalf("%+v", record.Last)
+	}
+	// The same when a new place is saved, which asks for the newest later.
+	other := choice()
+	other.Place.Bucket = "other-backups"
+	if err := client.Save(ctx, Caller{}, ownerPassword, other); err != nil {
+		t.Fatal(err)
+	}
+	if record := f.until("there as well", func(c backupwork.Copies) bool { return c.Bucket == "other-backups" && there(setID(1))(c) }); record.Last.Failed != "" {
+		t.Fatalf("%+v", record.Last)
 	}
 }
 

@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/SSujitX/redgres/internal/auth"
 	"github.com/SSujitX/redgres/internal/hoststats"
 	"github.com/SSujitX/redgres/internal/notify"
 	"github.com/SSujitX/redgres/internal/redisadmin"
@@ -599,6 +600,61 @@ func TestWhatIsWatched(t *testing.T) {
 	}
 }
 
+// A failed restore test stays until another one passed, whatever backups come after it.
+func TestTheWatchedRestoreTest(t *testing.T) {
+	srv := newAlertsTest(t).srv
+	srv.cfg.BackupCatalogDir = t.TempDir()
+	const (
+		failed    = `"last_restore_test":{"completed_at":"2026-12-22T02:40:00Z","outcome":"failed"}`
+		redis     = `"last_restore_test":{"completed_at":"2026-12-22T02:40:00Z","outcome":"succeeded","parts":["redis"]}`
+		passed    = `"last_restore_test":{"completed_at":"2026-12-22T02:40:00Z","outcome":"succeeded"}`
+		done      = `"last_run":{"started_at":"2026-12-22T03:30:00Z","finished_at":"2026-12-22T03:41:00Z","outcome":"succeeded","failure_code":null}`
+		cancelled = `"last_run":{"started_at":"2026-12-22T03:30:00Z","finished_at":"2026-12-22T03:41:00Z","outcome":"failed","failure_code":"cancelled"}`
+	)
+	later := func(untested string) string {
+		return `"last_backup":{"completed_at":"2026-12-22T03:35:00Z","database_count":3,"size_bytes":1,"failed_databases":[],"untested":[` + untested + `]}`
+	}
+	const onceADay, noRoom, off = `{"part":"databases","reason":"once_a_day"}`, `{"part":"databases","reason":"no_room"}`, `{"part":"databases","reason":"turned_off"}`
+	for name, c := range map[string]struct {
+		status []string
+		want   bool
+	}{
+		"the test of the day failed":           {[]string{done, later(onceADay), failed}, true},
+		"Redis failed it":                      {[]string{done, later(onceADay), redis}, true},
+		"it passed":                            {[]string{done, later(onceADay), passed}, false},
+		"the next test had no room":            {[]string{done, later(noRoom), failed}, true},
+		"the next test was ended":              {[]string{cancelled, later(""), failed}, true},
+		"the owner turned the tests off since": {[]string{done, later(off), failed}, false},
+		"there was none yet":                   {[]string{done, later(onceADay)}, false},
+	} {
+		if err := os.WriteFile(filepath.Join(srv.cfg.BackupCatalogDir, "status.json"), []byte("{"+strings.Join(c.status, ",")+"}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if state, err := srv.watchBackup(t.Context()); err != nil || state.TestFailed != c.want || state.Failed != "" || state.Incomplete != 0 || len(state.Without) != 0 {
+			t.Errorf("%s: %+v, %v", name, state, err)
+		}
+	}
+}
+
+func TestTheWatchedCopyIsOnItsWay(t *testing.T) {
+	srv := newAlertsTest(t).srv
+	srv.cfg.BackupCatalogDir, srv.backups.host.copies = t.TempDir(), filepath.Join(t.TempDir(), "copies.json")
+	srv.backups.host.boot = func() (string, time.Time) { return "this start", time.Now() }
+	for record, want := range map[string]watch.CopyState{
+		`{"last":{"before":"no_connection"},"boot_id":"this start"}`:                                   {Place: true, Failed: "no_connection", Running: true},
+		`{"last":{"before":"no_connection"},"boot_id":"another start"}`:                                {Place: true, Failed: "no_connection"},
+		`{"last":{"failed":"no_connection","ended_at":"2026-12-22T03:35:00Z"},"boot_id":"this start"}`: {Place: true, Failed: "no_connection"},
+		`{"last":{"ended_at":"2026-12-22T03:35:00Z"},"boot_id":"this start"}`:                          {Place: true},
+	} {
+		if err := os.WriteFile(srv.backups.host.copies, []byte(record), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if state, err := srv.watchCopy(t.Context()); err != nil || state != want {
+			t.Errorf("%s: %+v, %v", record, state, err)
+		}
+	}
+}
+
 // On the first day of a server every address is new, and nobody wants to hear that.
 func TestWatchedSignIns(t *testing.T) {
 	a := newAlertsTest(t)
@@ -617,6 +673,22 @@ func TestWatchedSignIns(t *testing.T) {
 		if err != nil || len(list) != 1 || list[0].New != want || list[0].Address != "203.0.113.9" || newest != begun+1 {
 			t.Errorf("a server of %s: %+v up to %d, %v", age, list, newest, err)
 		}
+	}
+}
+
+func TestWatchedWrongCode(t *testing.T) {
+	a := newAlertsTest(t)
+	_, begun, err := a.srv.watchSignIns(t.Context(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range []string{auth.CodeRefused, auth.SignInRefused} {
+		if err := a.srv.audit.Record("admin", action, "admin", "failure", "aabbccddeeff00112233445566778899", "203.0.113.9", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if list, _, err := a.srv.watchSignIns(t.Context(), begun); err != nil || len(list) != 2 || !list[0].Code || list[1].Code {
+		t.Errorf("%+v, %v", list, err)
 	}
 }
 

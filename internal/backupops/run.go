@@ -20,6 +20,8 @@ const (
 	// spareBytes stays free on every disk a run writes to.
 	spareBytes         = 256 << 20
 	spaceCheckInterval = 250 * time.Millisecond
+	// roomWait is how long the room of deleted backups may take to show.
+	roomWait = 2 * time.Second
 
 	// prepareTimeout is for looking at the services before anything is written.
 	prepareTimeout = time.Hour
@@ -434,20 +436,42 @@ func (r *runner) makeRoom(ctx context.Context, catalog *catalog, need space, scr
 		if r.remove != nil {
 			rule.Spare = slices.DeleteFunc(rule.Spare, func(set backupwork.StoredSet) bool { return !r.remove(set.ID) })
 		}
-		for _, set := range backupwork.ForRoom(rule.Spare, free, r.need, r.want) {
-			if _, err := removeDirs(ctx, catalog.sets, nil, []string{set.ID}); err != nil {
-				return failure(backup.FailureRetention, err)
+		// One that is being sent or downloaded frees nothing before that has ended. Then
+		// the next ones follow.
+		for spare := rule.Spare; ; {
+			goes := backupwork.ForRoom(spare, free, r.need, r.want)
+			if len(goes) == 0 {
+				break
 			}
-			r.logf("the backup %s of the last two days makes room for the new one", set.ID)
-		}
-		if free, _, err = r.free(r.catalogDir); err != nil {
-			return failure(backup.FailureStorage, err)
+			enough := free
+			for _, set := range goes {
+				if _, err := removeDirs(ctx, catalog.sets, nil, []string{set.ID}); err != nil {
+					return failure(backup.FailureRetention, err)
+				}
+				r.logf("the backup %s of the last two days makes room for the new one", set.ID)
+				enough += set.Bytes
+			}
+			spare = spare[len(goes):]
+			if free, err = r.freeSoon(ctx, min(enough, r.want)); err != nil {
+				return failure(backup.FailureStorage, err)
+			}
 		}
 	}
 	if free < r.need {
 		return failure(backup.FailureDiskFull, &roomError{"backup catalog", r.need, free})
 	}
 	return nil
+}
+
+// freeSoon is what is free on the disk of the catalog, as soon as that is enough. XFS shows
+// the room of a deleted file a moment later, and nobody must delete one more for that.
+func (r *runner) freeSoon(ctx context.Context, enough int64) (int64, error) {
+	for end := time.Now().Add(roomWait); ; time.Sleep(spaceCheckInterval) {
+		free, _, err := r.free(r.catalogDir)
+		if err != nil || free >= enough || ctx.Err() != nil || time.Now().After(end) {
+			return free, err
+		}
+	}
 }
 
 func (r *runner) capture(ctx context.Context, catalog *catalog, scratch string) (_ *backupSet, err error) {
@@ -574,6 +598,11 @@ func (r *runner) testRestore(ctx context.Context, set *backupSet, scratch string
 		}
 	}
 	status.LastRestoreTest = &backup.RestoreStatus{CompletedAt: now, Outcome: outcome}
+	for _, gap := range set.untested {
+		if gap.Reason == backup.ReasonRestoreFailed {
+			status.LastRestoreTest.Parts = append(status.LastRestoreTest.Parts, gap.Part)
+		}
+	}
 	r.logf("isolated restore test %s", outcome)
 	return testErr
 }

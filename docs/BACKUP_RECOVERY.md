@@ -154,13 +154,13 @@ The restore job of 8.2 uses the same sandbox. The commands of section 8 do not: 
 
 The owner names one place on the page **Backup and restore**: a storage with S3 or a server with SFTP ([ADR-030](decisions/ADR-030-copies-away-from-the-server.md)). After each automatic backup, and after one by hand if the owner wants that, `redgres-copies.service` sends it there.
 
-- **What goes** is the same locked file as a download, `redgres-SERVER-DATE-TIME-SENDER.age`: the databases, Redis, the records of Redgres and the key of the vault, locked with the password of the copies. It is made while it is sent, so it needs no room on the disk. A set that failed its test goes as well, because it may be all that is left; the file says so.
+- **What goes** is the same locked file as a download, `redgres-SERVER-DATE-TIME-SENDER.age`: the databases, Redis, the records of Redgres and the key of the vault, locked with the password of the copies. It is made while it is sent, so it needs no room on the disk. A set that failed its test goes as well, because it may be all that is left; the file says so. While a set is still being tested, the one before it counts as the newest.
 - **What it needs there:** a bucket and a key that may write, read, list and delete in it, or a user with SFTP. A key that may not delete or list is enough when nothing is to be deleted. A provider that asks for a region says so in the test.
 - **When it fails** the backup still counts. It is tried again after 5 minutes, half an hour and 2 hours, and then with the next backup, with its newest set. A restart of the server or of the helper does not lose it. What was sent of a file that broke off is removed there, and a half one never has the name of a whole one.
 - **Which ones stay there:** for as many days as the owner chose, all of the last 48 hours and the newest of each day before. Never deleted are the last complete one, the last whose set passed its restore test, and whatever is not from this server.
 - **A copy counts for the DROP gate** (section 9) like one of the command below, when it holds the database that is to be deleted.
 - **What is kept on this server** for it, and who can read it, is in [DATA_AND_SECRETS.md](DATA_AND_SECRETS.md). Without the password of the copies nobody can open them, so keep it elsewhere.
-- **An address in the own network** is refused until root allows it: one address or network in a line of `/etc/redgres/copies/allowed-addresses`.
+- **An address in the own network** is refused until root allows it: one address or network in a line of `/etc/redgres/copies/allowed-addresses`. So is a public address of this server itself. Redgres does not notice it behind NAT, behind a proxy such as Cloudflare, or when the server has a second address in the same network. A copy there is lost with the server.
 
 ```bash
 R=/opt/redgres/current/redgres

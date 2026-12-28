@@ -26,6 +26,7 @@ const (
 	refusedSignIns   = 10
 	refusedWithin    = time.Hour
 	newAddressLife   = day
+	codeTime         = 5 * time.Minute // for a good code after a wrong one, as auth.CodeTime
 	maxRefused       = 200
 	maxNewAddresses  = 20
 	undeliveredTries = 3
@@ -34,6 +35,7 @@ const (
 	BackupIncomplete = "incomplete"
 	BackupUntested   = "untested"
 	BackupFailed     = "failed"
+	BackupTestFailed = "test_failed"
 	CopyFailed       = "failed"
 	CopyLate         = "late"
 	CopyNone         = "none"
@@ -88,14 +90,16 @@ type BackupState struct {
 	Without    []string // what else it has no good copy of: redis, records
 	Untested   bool     // there was too little room or memory for its test
 	Failed     string   // code of the last run
+	TestFailed bool     // the last restore test, also when newer backups had none
 	Outside    int      // databases that somebody made by hand, which its file is without
 }
 
 type CopyState struct {
-	Place  bool // there is one where copies go
-	Failed string
-	Late   bool       // the newest backup outside of this server is too old
-	GoodAt *time.Time // the last copy that arrived
+	Place   bool // there is one where copies go
+	Running bool // one is on its way
+	Failed  string
+	Late    bool       // the newest backup outside of this server is too old
+	GoodAt  *time.Time // the last copy that arrived
 }
 
 // DomainState is what the last look at the domain found.
@@ -117,6 +121,8 @@ type SignIn struct {
 	At      time.Time
 	Address string
 	OK      bool
+	// Code says that the password was right and no good code followed.
+	Code bool
 	// New says that nobody signed in from there in the last 90 days.
 	New bool
 }
@@ -127,6 +133,8 @@ type signIns struct {
 	Begun   bool        `json:"begun"`
 	Refused []time.Time `json:"refused,omitempty"`
 	New     []newSignIn `json:"new,omitempty"`
+	// Known are those who had the right password and stopped at the code.
+	Known []newSignIn `json:"known,omitempty"`
 }
 
 type newSignIn struct {
@@ -313,6 +321,8 @@ func judgeBackup(b BackupState, _ time.Time) []answer {
 		a.params.Reason, a.params.Count, a.params.Holds = BackupIncomplete, b.Incomplete, b.Without
 	case b.Failed != "":
 		a.params.Reason = BackupFailed
+	case b.TestFailed: // a newer backup without a test proves nothing
+		a.params.Reason = BackupTestFailed
 	case b.Untested: // on a small server that never changes, and the backup is there
 		a.level, a.params.Reason = Note, BackupUntested
 	default:
@@ -330,6 +340,8 @@ func judgeBackup(b BackupState, _ time.Time) []answer {
 func judgeCopy(c CopyState, _ time.Time) []answer {
 	a := answer{id: Copy, is: good}
 	switch {
+	case c.Failed != "" && c.Running && !c.Late:
+		return nil // the one on its way says more when it has ended
 	case c.Failed != "":
 		a.is, a.level, a.params = bad, Look, Params{Reason: CopyFailed, At: c.GoodAt}
 	case c.Late && c.Place:
@@ -395,8 +407,15 @@ func (s *signIns) take(list []SignIn, newest int64, now time.Time) []answer {
 			case now.Sub(one.At) > newAddressLife || one.At.Sub(now) > newAddressLife:
 			case !one.OK:
 				s.Refused = append(s.Refused, one.At)
-			case one.New && !slices.ContainsFunc(s.New, func(n newSignIn) bool { return n.Address == one.Address }):
-				s.New = append(s.New, newSignIn{ID: one.ID, At: one.At, Address: one.Address})
+				if one.Code {
+					s.Known = append(s.Known, newSignIn{ID: one.ID, At: one.At, Address: one.Address})
+				}
+			default:
+				// A wrong code just before it was a slip of the owner, who got in now.
+				s.Known = slices.DeleteFunc(s.Known, func(n newSignIn) bool { return n.Address == one.Address && one.At.Sub(n.At) <= codeTime })
+				if one.New && !slices.ContainsFunc(s.New, func(n newSignIn) bool { return n.Address == one.Address }) {
+					s.New = append(s.New, newSignIn{ID: one.ID, At: one.At, Address: one.Address})
+				}
 			}
 		}
 	}
@@ -405,8 +424,16 @@ func (s *signIns) take(list []SignIn, newest int64, now time.Time) []answer {
 	s.Refused = s.Refused[max(0, len(s.Refused)-maxRefused):]
 	s.New = slices.DeleteFunc(s.New, func(n newSignIn) bool { return now.Sub(n.At) > newAddressLife })
 	s.New = s.New[max(0, len(s.New)-maxNewAddresses):]
+	s.Known = slices.DeleteFunc(s.Known, func(n newSignIn) bool { return now.Sub(n.At) > refusedWithin })
+	s.Known = s.Known[max(0, len(s.Known)-maxNewAddresses):]
 
-	refused, address := answer{id: SignInsRefused, is: good}, answer{id: NewAddress, is: good}
+	known, refused, address := answer{id: PasswordKnown, is: good}, answer{id: SignInsRefused, is: good}, answer{id: NewAddress, is: good}
+	for _, one := range s.Known {
+		if now.Sub(one.At) >= codeTime { // the owner may still get in after a younger one
+			at := one.At.UTC()
+			known.is, known.level, known.params = bad, Look, Params{Address: one.Address, At: &at, Count: known.params.Count + 1}
+		}
+	}
 	if n := len(s.Refused); n >= refusedSignIns {
 		last := s.Refused[n-1].UTC()
 		refused.is, refused.level, refused.params = bad, Look, Params{Count: n, At: &last}
@@ -417,5 +444,5 @@ func (s *signIns) take(list []SignIn, newest int64, now time.Time) []answer {
 		address.is, address.level, address.mark = bad, Note, markNewAddress+strconv.FormatInt(last.ID, 10)
 		address.params = Params{Address: last.Address, At: &at, Count: n}
 	}
-	return []answer{refused, address}
+	return []answer{known, refused, address}
 }

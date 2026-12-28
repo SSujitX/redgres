@@ -110,9 +110,12 @@ type FailedDatabase struct {
 	LastGoodAt *time.Time `json:"last_good_at"`
 }
 
+// RestoreStatus is the last restore test that came to a result. Outcome is about the
+// databases, and Parts names what else did not restore.
 type RestoreStatus struct {
 	CompletedAt time.Time `json:"completed_at"`
 	Outcome     string    `json:"outcome"`
+	Parts       []string  `json:"parts,omitempty"`
 }
 
 // OffHostStatus describes the copy of the last backup at another place.
