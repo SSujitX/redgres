@@ -168,7 +168,7 @@ describe("reading a table", () => {
   it("says the schema only when it is not the usual one", async () => {
     stubApi(undefined, [...twoTables, { schema: "audit", name: "events", estimated_rows: null }]);
     render(<Page />);
-    expect(await screen.findByRole("button", { name: /^public\s*customers/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^public\.customers/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^audit\.events/ })).toBeInTheDocument();
   });
 
