@@ -537,6 +537,31 @@ func TestABackupThatIsStillTestedIsPassedOver(t *testing.T) {
 	}
 }
 
+// Whoever sets up the copies while the first backup is made gets a copy of it, also when it
+// is one by hand. The next one by hand stays here.
+func TestTheFirstBackupGoesInAnyCase(t *testing.T) {
+	f := newFixture(t)
+	f.HandedOver = func(fs.FileInfo) error { return errors.New("it belongs to root") }
+	client, _ := f.serve()
+	if err := client.Save(ctx, Caller{}, ownerPassword, choice()); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	backupfiletest.MakeSet(t, f.catalog, setID(1), now.Add(-time.Hour), backupwork.ByOwner, true)
+	if err := client.Send(ctx, Caller{}, setID(1)); err != nil {
+		t.Fatal(err)
+	}
+	f.until("there", there(setID(1)))
+	backupfiletest.MakeSet(t, f.catalog, setID(2), now, backupwork.ByOwner, true)
+	if err := client.Send(ctx, Caller{}, setID(2)); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if names := f.place.names(); len(names) != 1 {
+		t.Fatalf("%v", names)
+	}
+}
+
 func nameFor(at time.Time) string { return "redgres-shop-1-" + at.Format(nameTime) + "-1f2e3d4c.age" }
 
 func TestACopyThatFails(t *testing.T) {
