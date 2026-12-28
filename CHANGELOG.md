@@ -72,6 +72,7 @@ Redgres now tells you when something is wrong, sends your backups away from the 
 - **Duplicate** says before that applications cannot use the original until the copy is complete.
 - **Edit permissions** of a Redis user took away rules that somebody had added on the server, without a word. Now it names them and asks.
 - When another sign-in ends your session, the page says when that was and from which address. `create-owner --replace`, the command for a lost password, also clears the counted wrong attempts, those with codes too.
+- When the power went within half a minute after an upgrade, files of Redgres could be empty afterwards. Then PgBouncer, the tunnel or the automatic backups did not start any more, and the next upgrade left the backups off, as if you had turned them off. Now these files are whole after a power cut, and the upgrade repairs empty ones.
 - `upgrade.sh`, the page **Updates and clean-up** and `install.sh --yes` find the newest version without the API of GitHub, which answers one internet address only 60 times an hour. A server that shares its address with others could be told to wait an hour, or that it has no internet.
 - When GitHub refuses the list of older versions because of that limit, the message of `install.sh` names the command with the newest version. Before, it named 1.3.0.
 
