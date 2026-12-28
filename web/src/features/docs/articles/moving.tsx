@@ -208,11 +208,8 @@ export function TableDeleted() {
       <Cmd id="rows-name" />
       <Cmd id="table-back" />
       <p>
-        If it ends with “temporary file size exceeds temp_file_limit”, the table has a very large index.{" "}
-        <DocLink to="postgres-move-in" at="What can go wrong">
-          The last command there
-        </DocLink>{" "}
-        helps here, too.
+        If it ends with “temporary file size exceeds temp_file_limit”, the table has a very large index.
+        The last command of <DocLink to="postgres-move-in" at="What can go wrong" /> lifts that limit.
       </p>
       <p>
         If the table was deleted with <code>CASCADE</code>, as most programs do, the links of other tables to it and the
