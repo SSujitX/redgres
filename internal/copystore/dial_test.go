@@ -59,14 +59,14 @@ func TestANameThatLeadsHereIsRefused(t *testing.T) {
 // connection have the same address, whatever it is.
 func TestAConnectionThatEndsOnThisServer(t *testing.T) {
 	t.Parallel()
-	ends := func(here, there string) net.Conn {
-		return endsConn{here: net.TCPAddrFromAddrPort(netip.MustParseAddrPort(here)), there: net.TCPAddrFromAddrPort(netip.MustParseAddrPort(there))}
+	ends := func(here, there string) *endsConn {
+		return &endsConn{here: net.TCPAddrFromAddrPort(netip.MustParseAddrPort(here)), there: net.TCPAddrFromAddrPort(netip.MustParseAddrPort(there))}
 	}
 	own := Options{Allowed: []netip.Prefix{netip.MustParsePrefix("203.0.113.5/32")}}
 	for name, c := range map[string]struct {
 		of   Options
-		conn net.Conn
-		want bool
+		conn *endsConn
+		here bool
 	}{
 		"its public address":            {Options{}, ends("203.0.113.5:40000", "203.0.113.5:443"), true},
 		"the same in IPv6":              {Options{}, ends("[2001:db8::5]:40000", "[2001:db8::5]:22"), true},
@@ -75,8 +75,9 @@ func TestAConnectionThatEndsOnThisServer(t *testing.T) {
 		"another server":                {Options{}, ends("203.0.113.5:40000", "203.0.113.6:443"), false},
 		"another server, from a router": {Options{}, ends("10.0.0.5:40000", "203.0.113.5:443"), false},
 	} {
-		if got := c.of.leadsHere(c.conn); got != c.want {
-			t.Errorf("%s: %v", name, got)
+		conn, err := c.of.outside(c.conn)
+		if refused := err != nil && connectionError(err).Code == AddressRefused; refused != c.here || c.conn.closed != c.here || (conn == nil) != c.here {
+			t.Errorf("%s: %v, closed %v", name, err, c.conn.closed)
 		}
 	}
 }
@@ -84,10 +85,12 @@ func TestAConnectionThatEndsOnThisServer(t *testing.T) {
 type endsConn struct {
 	net.Conn
 	here, there net.Addr
+	closed      bool
 }
 
-func (c endsConn) LocalAddr() net.Addr  { return c.here }
-func (c endsConn) RemoteAddr() net.Addr { return c.there }
+func (c *endsConn) LocalAddr() net.Addr  { return c.here }
+func (c *endsConn) RemoteAddr() net.Addr { return c.there }
+func (c *endsConn) Close() error         { c.closed = true; return nil }
 
 func TestAllowedAddressesOfRoot(t *testing.T) {
 	t.Parallel()

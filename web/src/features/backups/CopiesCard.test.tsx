@@ -145,6 +145,17 @@ it("looks out for the copy of a backup that has just ended", async () => {
   expect(asked).toBe(before);
 });
 
+it.each([
+  ["the first one goes also when it was made by hand", null, true],
+  ["a later one by hand stays here", sentLastNight, false],
+])("%s", async (_, last, goes) => {
+  body.backup = { ...(body.backup as object), by: "owner", backup_id: "e".repeat(32), started_at: "2026-12-25T14:05:00Z", ended_at: "2026-12-25T14:10:55Z" };
+  await open({ after_own: false, last, good: last });
+  const before = asked;
+  await settle(10_000);
+  expect(asked > before).toBe(goes);
+});
+
 it("sends the newest one now, or says why not", async () => {
   await open({ last: null, good: null });
   await press("Copy now");

@@ -87,9 +87,13 @@ func (o Options) dial(ctx context.Context, network, address string) (net.Conn, e
 	if err != nil {
 		return nil, err
 	}
+	return o.outside(conn)
+}
+
+// outside is a connection to another server, ready for use. One that leadsHere is closed.
+func (o Options) outside(conn net.Conn) (net.Conn, error) {
 	if o.leadsHere(conn) {
-		_ = conn.Close()
-		return nil, errInside
+		return nil, errors.Join(errInside, conn.Close())
 	}
 	return moving(conn, standsStill), nil
 }

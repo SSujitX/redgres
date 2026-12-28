@@ -52,7 +52,7 @@ const copyFollows = 60_000;
 /** The backup has just ended, and its copy is not under way yet. */
 function expectsCopy({ backup, copies }: Backups): boolean {
   const since = Date.now() - Date.parse(backup?.ended_at ?? "");
-  return copies?.on === true && backup?.backup_id !== "" && copies.last?.backup_id !== backup?.backup_id && since < copyFollows && (backup?.by === "timer" || copies.after_own);
+  return copies?.on === true && backup?.backup_id !== "" && copies.last?.backup_id !== backup?.backup_id && since < copyFollows && (backup?.by === "timer" || copies.after_own || !copies.last);
 }
 
 /** When something begins by itself the next time: a backup, or one more try of a copy that did not work. 0 without any. */

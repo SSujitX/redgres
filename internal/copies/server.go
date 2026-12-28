@@ -471,6 +471,14 @@ func (h *Server) has(backup string) bool {
 	return h.state != nil && h.state.Good != nil && h.state.Good.Backup == backup
 }
 
+// first reports whether nothing was sent to this place yet. When the owner chose it, there
+// was no backup, or the only one was still being tested. So the next goes, also one by hand.
+func (h *Server) first() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.state != nil && h.state.Last == nil && h.state.Good == nil
+}
+
 // replaceJob ends the copy that is on its way. mu is held.
 func (h *Server) replaceJob(next *job) {
 	h.turn++
@@ -584,7 +592,7 @@ func (h *Server) send(ctx context.Context, one job, turn int) error {
 		return errors.Join(begin(backupwork.SentCopy{Backup: one.backup}), err)
 	}
 	defer set.Close()
-	if !one.asked && set.By == backupwork.ByOwner && !settings.AfterOwn || !one.force && h.has(set.ID) {
+	if !one.asked && set.By == backupwork.ByOwner && !settings.AfterOwn && !h.first() || !one.force && h.has(set.ID) {
 		return nil
 	}
 	last := backupwork.SentCopy{Backup: set.ID, MadeAt: set.MadeAt, Name: nameOf(set, h.Sender), Bytes: set.Size}
