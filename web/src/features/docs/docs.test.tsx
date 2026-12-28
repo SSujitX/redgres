@@ -231,6 +231,18 @@ describe("the articles", () => {
     }
   });
 
+  it("work word for word for SSH keys of an account that is not root", () => {
+    const said = show("ssh-keys").text().textContent ?? "";
+    const [list, close, open] = ["ssh-keys-list", "ssh-passwords-close", "ssh-passwords-open"].map((id) =>
+      said.indexOf(command(id).text.split("\n")[0]),
+    );
+    expect(list).toBeGreaterThan(0);
+    // The list of keys is that of the account that types it, and closing and opening need root.
+    expect(said.slice(0, list)).toContain("before any sudo -i");
+    expect(said.slice(list, close)).toContain("sudo -i");
+    expect(said.slice(said.indexOf("If you locked yourself out"), open)).toContain("sudo -i");
+  });
+
   it("name every log as the page Logs does, in the order of its list", () => {
     const page = show("logs");
     const terms = [...page.text().querySelectorAll("dt")].map((term) => term.textContent);

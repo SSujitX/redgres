@@ -889,7 +889,10 @@ export function SshKeys() {
           hosting company. It works without SSH and asks for the password of the server. Open it once now and look whether
           it lets you in.
         </li>
-        <li>If you sign in with another name than root, write that name in place of root below.</li>
+        <li>
+          If you sign in with another name than root, write that name in place of root below. Closing SSH to passwords
+          needs root: this page says where to type <code>sudo -i</code> first.
+        </li>
       </ul>
       <H2>Make a key and bring it to the server</H2>
       <p>
@@ -909,7 +912,8 @@ export function SshKeys() {
       </Example>
       <p>
         On Windows type both in PowerShell. SERVER is the address of your server. This asks for its password for the last
-        time. The key then stands in this list:
+        time. The key then stands in the list of the name you sign in with. Look there on the server, before any{" "}
+        <code>sudo -i</code>, which would show the list of root:
       </p>
       <Cmd id="ssh-keys-list" />
       <H2>Try the key</H2>
@@ -922,6 +926,10 @@ export function SshKeys() {
         yet, and without passwords you would be locked out.
       </p>
       <H2>Close SSH to passwords</H2>
+      <p>
+        From here on the commands on the server need root. If you signed in with another name, type <code>sudo -i</code>{" "}
+        first.
+      </p>
       <Cmd id="ssh-passwords-close" />
       <p>
         The first line writes a file of its own. SSH takes the first answer that it reads, so the name begins with 00:
@@ -951,7 +959,8 @@ export function SshKeys() {
       <H2>If you locked yourself out</H2>
       <p>
         Open the console of your server in the control panel of the hosting company and sign in there with the password.
-        If the page <Ui>Terminal</Ui> is turned on, it works too. This allows passwords again:
+        If that is not root, type <code>sudo -i</code>. The page <Ui>Terminal</Ui> works too if it is turned on, and is
+        root already. This allows passwords again:
       </p>
       <Cmd id="ssh-passwords-open" />
     </>
