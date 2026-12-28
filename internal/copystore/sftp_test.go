@@ -232,7 +232,28 @@ func TestWhatSFTPRefuses(t *testing.T) {
 			}
 		}()
 		place.Address = listener.Addr().String()
-		if _, err := Open(context.Background(), place, options); CodeOf(err) != NotAStorage && CodeOf(err) != NoConnection {
+		if _, err := Open(context.Background(), place, options); CodeOf(err) != NotAStorage && CodeOf(err) != HungUp {
+			t.Fatal(err)
+		}
+	})
+	t.Run("a server that has seen too many wrong tries", func(t *testing.T) {
+		t.Parallel()
+		_, place, options := newSFTPServer(t)
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer listener.Close()
+		go func() {
+			for conn, err := listener.Accept(); err == nil; conn, err = listener.Accept() {
+				_, _ = io.WriteString(conn, "Not allowed at this time\r\n")
+				_ = conn.Close()
+			}
+		}()
+		place.Address = listener.Addr().String()
+		_, err = Open(context.Background(), place, options)
+		var known *Error
+		if !errors.As(err, &known) || known.Code != HungUp || !known.Soon {
 			t.Fatal(err)
 		}
 	})

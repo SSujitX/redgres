@@ -22,6 +22,8 @@ export function placeTrouble(code: string, detail = "", place?: Pick<CopyPlace, 
       return `This address is inside your server or its network, and Redgres does not go there by itself. Root can allow it with a line in ${allowedFile}.`;
     case "no_connection":
       return "The other side does not answer, or the connection broke.";
+    case "hung_up":
+      return "The other server hangs up at once. It does that for some minutes after several wrong tries. Wait a little, and try again.";
     case "certificate":
       return "The certificate there is not one for this address, so nobody knows who answers.";
     case "certificate_date":

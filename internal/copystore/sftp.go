@@ -179,6 +179,11 @@ func handshakeError(ctx context.Context, err error) error {
 	case strings.Contains(err.Error(), "no common algorithm"), strings.Contains(err.Error(), "overflow reading version string"):
 		return &Error{Code: NotAStorage, err: err}
 	}
+	// OpenSSH does that from 9.8 on, for some minutes after several wrong tries.
+	var line net.Error
+	if errors.Is(err, io.EOF) || errors.As(err, &line) && !line.Timeout() {
+		return &Error{Code: HungUp, Soon: true, err: err}
+	}
 	return connectionError(err)
 }
 
