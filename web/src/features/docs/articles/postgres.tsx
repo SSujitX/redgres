@@ -68,7 +68,8 @@ export function PostgresDatabases() {
       <p>
         Somebody made it in psql or pgAdmin. The list says <Ui>Made by hand</Ui>. PostgreSQL lets nobody change a user
         without a right on that user, and Redgres has it only for users that it made. So a new password, a copy, a restore,
-        a download and deleting do not work. The backups on this server have the database.
+        a download and deleting do not work, and the page <Ui>Activity</Ui> cannot end its connections. The backups on
+        this server have the database.
       </p>
       <p>
         This command gives Redgres the right. It is the same one that it has on its own users.
@@ -1240,7 +1241,8 @@ export function PostgresSlow() {
       </p>
       <Terms>
         <Term name="Cancel query">
-          The program gets an error for this one query and stays connected. What the query has changed so far is undone.
+          The program gets an error and stays connected. Everything that its open transaction has changed is undone, also
+          by queries before this one. What was saved before stays.
         </Term>
         <Term name="End connection">
           The program loses its connection. Everything that its open transaction has changed is undone. What was saved
@@ -1253,8 +1255,12 @@ export function PostgresSlow() {
       </p>
       <p>
         The buttons are only there for connections of your projects. Those of an administrator, of a backup and of
-        PostgreSQL itself have none. If an administrator is in the way, look up the process ID on the page and end it in a
-        shell:
+        PostgreSQL itself have none, and neither has a website whose user was made by hand:{" "}
+        <DocLink to="postgres-databases" at="A database that was made by hand">
+          A database that was made by hand
+        </DocLink>{" "}
+        has the command that changes this. If an administrator is in the way, look up the process ID on the page and end
+        it in a shell:
       </p>
       <Cmd id="postgres-terminate" />
       <p>
