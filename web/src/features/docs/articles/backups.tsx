@@ -157,9 +157,9 @@ export function Backups() {
         <li>
           On the page <Ui>Backup and restore</Ui>, under <Ui>Copies away from this server</Ui>, choose <Ui>Set up</Ui> and
           type what your provider shows. <Ui>Test</Ui> writes a small file there, reads it and deletes it, and says in
-          words what is wrong. For SFTP it first shows the key of the other server. On a server of your own, compare it
-          with the line that this command shows there:
-          <Cmd id="backup-host-key" />
+          words what is wrong. For SFTP it first shows the key of the other server, which begins with SHA256. On a server
+          of your own, this command shows the same key:
+          <Example title="On the other server">ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</Example>
         </li>
         <li>
           Choose a password for the copies and let your password manager save it. Without it nobody can open a copy, not
