@@ -195,7 +195,10 @@ function ChooseFile({ upload: { stage, here, arrived, sending, problem, offering
       )}
       {nothingYet && !locked ? (
         <>
-          <p>The server can also load such a copy itself. This command asks for the place and says how to go on.</p>
+          <p>
+            The server can also load such a copy itself. Run this in the window where you installed Redgres. If it still
+            waits for your account, press Ctrl+C there first. The command asks for the place and says how to go on.
+          </p>
           <CopyCommand text={fetchCopy} label="Copy the command that loads a copy" />
         </>
       ) : null}
