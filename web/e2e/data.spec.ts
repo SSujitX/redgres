@@ -417,6 +417,22 @@ test("a long field of a hash leaves its value in view", async ({ shellPage: page
   }
 });
 
+test("the rows and the sizes of the tables each end below each other", async ({ shellPage: page }) => {
+  await stubData(page);
+  for (const [width, height] of [[360, 800], [768, 1024]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.goto("/postgres");
+    await page.locator(".browse-row", { hasText: "shop" }).click();
+    const items = page.getByRole("region", { name: "Tables" }).locator(".data-index-item");
+    await expect(items).toHaveCount(6);
+    const ends = await items.evaluateAll((all) =>
+      all.map((item) => [...item.querySelectorAll(".metric")].map((metric) => Math.round(item.getBoundingClientRect().right - metric.getBoundingClientRect().right))),
+    );
+    expect(ends, `${width}`).toEqual(Array(6).fill(ends[0]));
+    expect(ends[0]).toHaveLength(2);
+  }
+});
+
 test("a long name breaks between its words, and the strip shows it from its start", async ({ shellPage: page }) => {
   await stubData(page);
   const names = ["crm", "queue", "report", longName, "shop", "wiki"];

@@ -80,7 +80,10 @@ const redisStatus = {
 
 /* ---------------------------------------------------------------- Audit */
 
-const event = (id: number, before: number, action: string, target: string, actor = "admin", outcome = "success") => ({
+/** The last thing that the key of the pipeline did. The page of the keys has it, too. */
+const pipelineUsed = "2026-12-30T10:20:42Z";
+
+const event = (id: number, at: string, action: string, target: string, actor = "admin", outcome = "success") => ({
   id,
   actor,
   action,
@@ -88,18 +91,18 @@ const event = (id: number, before: number, action: string, target: string, actor
   outcome,
   request_id: id.toString(16).padStart(32, "0"),
   client_ip: actor === "admin" ? "198.51.100.24" : "192.0.2.61",
-  created_at: ago(before),
+  created_at: at,
 });
 
 const events = [
-  event(4218, 3 * MINUTE + 12_000, "terminal.open", "root"),
-  event(4217, 21 * MINUTE, "postgres.credential.reveal", "bookings", "key deploy pipeline"),
-  event(4216, 1.4 * HOUR, "postgres.rows.update", "shop"),
-  event(4215, 2.1 * HOUR, "redis.user.create", "mailing_queue"),
-  event(4214, 2.2 * HOUR, "owner.login", "admin"),
-  event(4213, 18.6 * HOUR, "postgres.credential.rotate", "analytics"),
-  event(4212, 19.2 * HOUR, "postgres.access", "open to 192.0.2.0/26 and 1 more"),
-  event(4211, 22.9 * HOUR, "server.update", "all"),
+  event(4218, "2026-12-30T10:38:56Z", "terminal.open", "root"),
+  event(4217, pipelineUsed, "postgres.credential.reveal", "bookings", "key deploy pipeline"),
+  event(4216, "2026-12-30T09:17:43Z", "postgres.rows.update", "shop"),
+  event(4215, "2026-12-30T08:35:51Z", "redis.user.create", "mailing_queue"),
+  event(4214, "2026-12-30T08:29:36Z", "owner.login", "admin"),
+  event(4213, "2026-12-29T16:05:27Z", "postgres.credential.rotate", "analytics"),
+  event(4212, "2026-12-29T15:29:12Z", "postgres.access", "open to 192.0.2.0/26 and 1 more"),
+  event(4211, "2026-12-29T11:48:19Z", "server.update", "all"),
 ];
 
 /* ----------------------------------------------------------- PostgreSQL */
@@ -125,10 +128,13 @@ const databases = [
 const connectionsInUse = databases.reduce((sum, { connection_count }) => sum + connection_count, 3);
 const mostConnections = 200;
 
+/** What the package sources had for PostgreSQL 19 on 26 December 2026, as docs/COMPATIBILITY.md says. */
+const versions: Record<string, string> = { vector: "1.0.0", postgis: "3.7.1", h3: "4.2.3", ip4r: "2.4.3", hypopg: "1.4.6" };
+
 /** pgvector was installed for the shop, PostGIS is offered with what it brings, and PostgreSQL counts its queries. */
 const extensionList = extensionsAnswer(
   {
-    vector: installed(["shop"]),
+    vector: { ...installed([{ name: "shop", version: versions.vector }]), version: versions.vector },
     pg_trgm: onIn("shop", "wiki"),
     unaccent: onIn("wiki"),
     citext: onIn("accounting", "mailing", "shop"),
@@ -143,7 +149,9 @@ const extensionList = extensionsAnswer(
 const extensions = {
   ...extensionList,
   extensions: extensionList.extensions.map((row) =>
-    row.package && packages[row.name] ? { ...row, package: { ...row.package, name: row.package.name.replace("postgresql-18-", "postgresql-19-") } } : row,
+    row.package && packages[row.name]
+      ? { ...row, package: { ...row.package, name: row.package.name.replace("postgresql-18-", "postgresql-19-"), version: `${versions[row.name]}-1.pgdg13+1` } }
+      : row,
   ),
 };
 
@@ -235,8 +243,6 @@ const orderColumns = [
   column("number", "text"),
   column("status", "text"),
   column("total", "numeric(10,2)"),
-  column("currency", "character(3)"),
-  column("items", "integer"),
   column("country", "text"),
   column("placed_at", "timestamp with time zone"),
   column("shipped_at", "timestamp with time zone", true),
@@ -244,11 +250,12 @@ const orderColumns = [
 ];
 
 const countries = ["Portugal", "Norway", "Germany", "Spain", "Ireland", "Poland", "Portugal", "Austria", "France", "Denmark"];
-const notes = [null, null, "Leave at the front desk", null, null, null, "Gift wrap", null, "Second delivery attempt", null];
+const notes = [null, null, "Leave at front desk", null, null, null, "Gift wrap", null, "Ordered twice", null];
 
 const orders = Array.from({ length: 50 }, (_, index) => {
   const id = 63_418 - index;
-  const placed = index * 7.3 * MINUTE + 4 * MINUTE;
+  // One every seven minutes, give or take three.
+  const placed = Math.round((index * 7.3 + 4 + ((id * 47) % 61) / 10 - 3) * 60) * 1000;
   // An order leaves the shop after about an hour and a half.
   const state = index === 8 ? "cancelled" : index < 6 ? "paid" : index < 12 ? "packed" : "shipped";
   return {
@@ -256,8 +263,6 @@ const orders = Array.from({ length: 50 }, (_, index) => {
     number: `SO-${id}`,
     status: state,
     total: (18.5 + ((id * 7919) % 26_300) / 100).toFixed(2),
-    currency: "EUR",
-    items: 1 + ((id * 31) % 6),
     country: countries[(id * 7) % countries.length],
     placed_at: ago(placed).replace("Z", "+00:00"),
     shipped_at: state === "shipped" ? ago(placed - (78 + ((id * 13) % 9)) * MINUTE - ((id * 37) % 60) * 1000).replace("Z", "+00:00") : null,
@@ -310,7 +315,7 @@ const project: Pick<ActivitySession, "who" | "waits" | "blocked_by" | "blocks" |
   may_end: true,
 };
 
-/** The owner moves the stock of one warehouse to another in a program of his own, and one order has to wait for that. */
+/** The owner moves the stock of one warehouse to another in a program of his own, and an order that leaves has to wait. */
 const activity: Activity & { request_id: string } = {
   at: ago(0),
   sees_all: true,
@@ -353,7 +358,7 @@ const activity: Activity & { request_id: string } = {
       transaction_seconds: 9,
       waits: "lock",
       blocked_by: [81277],
-      query: "UPDATE stock_moves SET quantity = quantity - 1 WHERE id = 288305 RETURNING quantity",
+      query: "UPDATE stock_moves SET settled = true WHERE order_id = 63407",
     },
   ],
   more: false,
@@ -361,7 +366,7 @@ const activity: Activity & { request_id: string } = {
 };
 
 /** All queries together took this long since PostgreSQL started. */
-const allQueriesMs = 4_812_000;
+const allQueriesMs = 4_272_000;
 
 const slowQueries: SlowQueries & { request_id: string } = {
   state: "on",
@@ -369,7 +374,8 @@ const slowQueries: SlowQueries & { request_id: string } = {
   sees_all: true,
   queries: (
     [
-      ["analytics", 384, 4_212.6, 34_560, "SELECT page, count(*) AS views FROM page_views WHERE at >= $1 GROUP BY page ORDER BY 2 DESC"],
+      // Every half hour. The log has the last two.
+      ["analytics", 91, 11_842.6, 8_190, "SELECT page, count(*) AS views FROM page_views WHERE at >= $1 GROUP BY page ORDER BY 2 DESC"],
       ["shop", 73_682, 14.2, 1_325_804, "SELECT id, name, price FROM products WHERE name ILIKE $1 ORDER BY sold DESC LIMIT $2"],
       ["shop", 3_497_761, 0.19, 3_497_761, "SELECT id, name, price, stock FROM products WHERE id = $1"],
       ["shop", 547, 731.4, 10_940, "SELECT p.id, p.name, sum(i.quantity) FROM order_items i JOIN products p ON p.id = i.product_id WHERE i.placed_at > now() - $1::interval GROUP BY p.id, p.name ORDER BY 3 DESC LIMIT $2"],
@@ -697,19 +703,19 @@ const logSources = [
 
 type Line = [seconds: number, level: "error" | "warning" | "info", origin: string, text: string];
 
-/** What PostgreSQL 19 writes on an ordinary morning, with one mistake in a query. */
+/** What PostgreSQL 19 writes on an ordinary morning, with one mistake in a query, and each query that took more than a second. */
 const written: Line[] = [
-  [3241, "info", "", "checkpoint starting: time"],
-  [3204, "info", "", "checkpoint complete: wrote 362 buffers (2.2%), wrote 1 SLRU buffers; 0 WAL file(s) added, 0 removed, 0 recycled; write=36.204 s, sync=0.018 s, total=36.241 s; sync files=64, longest=0.005 s, average=0.001 s; distance=5402 kB, estimate=8470 kB"],
+  [3541, "info", "", "checkpoint starting: time"],
+  [3504, "info", "", "checkpoint complete: wrote 362 buffers (2.2%), wrote 1 SLRU buffers; 0 WAL file(s) added, 0 removed, 0 recycled; write=36.204 s, sync=0.018 s, total=36.241 s; sync files=64, longest=0.005 s, average=0.001 s; distance=5402 kB, estimate=8470 kB"],
   [2988, "info", "", "automatic vacuum of table \"shop.public.stock_moves\": index scans: 1, pages: 0 removed, 18204 remain, 2911 scanned (15.99% of total), tuples: 24118 removed, 288340 remain"],
   [2941, "info", "", "checkpoint starting: time"],
   [2902, "info", "", "checkpoint complete: wrote 401 buffers (2.4%), wrote 2 SLRU buffers; 0 WAL file(s) added, 0 removed, 1 recycled; write=39.017 s, sync=0.024 s, total=39.060 s; sync files=69, longest=0.006 s, average=0.001 s; distance=6688 kB, estimate=8292 kB"],
+  [2516, "info", "app_analytics@analytics", "duration: 11791.402 ms  statement: SELECT page, count(*) AS views FROM page_views WHERE at >= '2026-12-30' GROUP BY page ORDER BY 2 DESC"],
   [2411, "error", "app_mailing@mailing", "duplicate key value violates unique constraint \"subscriptions_email_hash_key\""],
   [2411, "error", "app_mailing@mailing", "DETAIL: Key (email_hash)=(9b1c5f0e7a) already exists."],
   [2411, "error", "app_mailing@mailing", "STATEMENT: INSERT INTO subscriptions (email_hash, list, created_at) VALUES ($1, $2, now())"],
   [2341, "info", "", "checkpoint starting: time"],
   [2303, "info", "", "checkpoint complete: wrote 377 buffers (2.3%), wrote 1 SLRU buffers; 0 WAL file(s) added, 0 removed, 0 recycled; write=37.610 s, sync=0.019 s, total=37.655 s; sync files=66, longest=0.004 s, average=0.001 s; distance=5914 kB, estimate=8054 kB"],
-  [1874, "info", "app_shop@shop", "duration: 742.118 ms  statement: SELECT p.id, p.name, sum(i.quantity) FROM order_items i JOIN products p ON p.id = i.product_id WHERE i.placed_at > now() - interval '30 days' GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 20"],
   [1741, "info", "", "checkpoint starting: time"],
   [1702, "info", "", "checkpoint complete: wrote 390 buffers (2.4%), wrote 2 SLRU buffers; 0 WAL file(s) added, 0 removed, 1 recycled; write=38.904 s, sync=0.022 s, total=38.947 s; sync files=70, longest=0.005 s, average=0.001 s; distance=6233 kB, estimate=7872 kB"],
   [1320, "error", "app_wiki@wiki", "column \"titles\" does not exist at character 8"],
@@ -718,9 +724,9 @@ const written: Line[] = [
   [1141, "info", "", "checkpoint starting: time"],
   [1103, "info", "", "checkpoint complete: wrote 369 buffers (2.3%), wrote 1 SLRU buffers; 0 WAL file(s) added, 0 removed, 0 recycled; write=37.112 s, sync=0.020 s, total=37.150 s; sync files=63, longest=0.004 s, average=0.001 s; distance=5711 kB, estimate=7656 kB"],
   [768, "warning", "app_analytics@analytics", "there is no transaction in progress"],
+  [716, "info", "app_analytics@analytics", "duration: 11868.917 ms  statement: SELECT page, count(*) AS views FROM page_views WHERE at >= '2026-12-30' GROUP BY page ORDER BY 2 DESC"],
   [541, "info", "", "checkpoint starting: time"],
   [502, "info", "", "checkpoint complete: wrote 412 buffers (2.5%), wrote 2 SLRU buffers; 0 WAL file(s) added, 0 removed, 1 recycled; write=39.311 s, sync=0.023 s, total=39.355 s; sync files=74, longest=0.006 s, average=0.001 s; distance=6904 kB, estimate=7581 kB"],
-  [214, "info", "app_shop@shop", "duration: 518.904 ms  statement: UPDATE stock_moves SET settled = true WHERE settled = false AND created_at < now() - interval '1 day'"],
 ];
 
 const logPage = {
@@ -781,7 +787,7 @@ const apiKeys = {
       capabilities: ["platform.read", ...right("postgres", "read", "provision", "credentials")],
       created_at: ago(34 * DAY),
       expires_at: ago(-56 * DAY),
-      last_used_at: ago(21 * MINUTE),
+      last_used_at: pipelineUsed,
       last_used_from: "192.0.2.61",
       expired: false,
     },

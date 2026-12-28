@@ -229,8 +229,9 @@
   columns: 304px;
 }
 
-.data-index-list[data-sizes] .metric:not(.data-index-size) {
-  margin-left: auto;
+.data-index-list[data-sizes] .data-index-item > .identifier {
+  flex: 1;
+  min-width: 0;
 }
 
 .data-index-size {
