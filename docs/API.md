@@ -1214,7 +1214,7 @@ Database/role names in URL segments are decoded then validated. Transport valida
 }
 ```
 
-- `state` is `ok`, `not_configured` or `unavailable`; only `unavailable` has a `reason`, one of those of [GET status](#endpoints), and only `ok` has `metrics`. With `too_many_connections`, there is also `limit`: `max_client_conn` for PgBouncer, and for PostgreSQL the largest number of connections that Redgres has seen it allow, when it has seen one. An answer that cannot be read in full is `unavailable`, never a zero.
+- `state` is `ok`, `not_configured` or `unavailable`; only `unavailable` has a `reason`, one of those of [GET status](#authenticationplatform-endpoints), and only `ok` has `metrics`. With `too_many_connections`, there is also `limit`: `max_client_conn` for PgBouncer, and for PostgreSQL the largest number of connections that Redgres has seen it allow, when it has seen one. An answer that cannot be read in full is `unavailable`, never a zero.
 - `connections` counts every session that takes one of `max_connections`, the ones of Redgres and of `postgres` too. `cache_hit_percent` is over all databases since the statistics were reset, and missing when nothing was read yet.
 - The number of databases and their sizes are not here, because adding up the files can take longer than a question about the state may. `GET /api/v1/postgres/databases` has them.
 - `pooled` comes from `SHOW VERSION`, `SHOW CONFIG`, `SHOW POOLS` and `SHOW STATS`. The console of PgBouncer itself is not counted. `clients` includes `waiting_clients`; `queries_per_second` is the average of the last period of its statistics (`stats_period`, one minute).

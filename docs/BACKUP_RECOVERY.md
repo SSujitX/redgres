@@ -504,7 +504,7 @@ $COMPOSE up --detach
 
 Compose warns about orphan containers and a network still in use, because pgAdmin and Redis Insight belong to the same project. Ignore both warnings and do not use `--remove-orphans`.
 
-Redis is only in the network `redgres` now. When websites have a [network of their own](OPERATIONS.md#a-network-for-each-website) with Redis, join it to each of them again.
+Redis is only in the network `redgres` now. When websites have a [network of their own](OPERATIONS.md#redis-for-containers) with Redis, join it to each of them again.
 
 `up` starts Redis with the user file, so check it: `docker exec redgres-redis redis-cli PING` must answer `NOAUTH`, and the Redis users page must list the users of the set. Remove `$DATA.before-restore` when you are satisfied.
 
