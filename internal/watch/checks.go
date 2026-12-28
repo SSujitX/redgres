@@ -42,6 +42,7 @@ const (
 	HoldsBackups     = "backups"
 	HoldsSystem      = "system"
 	markNewAddress   = "sign-in "
+	markStopped      = "stopped"
 )
 
 // Facts are the questions. One that is nil has no answer here, and an error means that
@@ -194,6 +195,9 @@ func service(name string, id ID, of func(*Facts) func(context.Context) error) qu
 			a.is = absent
 		} else if err != nil {
 			a.is, a.level, a.params = bad, levelOf(id), Params{Reason: reasonOf(err)}
+			if a.params.Reason == "" {
+				a.mark = markStopped // worse than a refusal, so it is told also after one
+			}
 		}
 		return func(*state, time.Time) []answer { return []answer{a} }
 	}}

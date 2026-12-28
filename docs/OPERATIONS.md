@@ -24,7 +24,7 @@ Redgres does most of them itself, every minute, and writes to the owner ([next s
 | `redis_full` | More than 90% of `maxmemory` with the policy `noeviction` | look |
 | `connections` | 90% or more of the connections that websites can have (`max_connections` without the reserved ones); from 97% it is worse | look, serious |
 | `memory` | More than 90% used in every sample of ten minutes | look |
-| `console_open` | The console answers over its domain without the sign-in of Cloudflare in front of it, looked at once a day, and every hour while something is wrong | serious |
+| `console_open` | The console answers over its domain and no other sign-in is in front of it, looked at once a day, and every hour while something is wrong | serious |
 | `backup` | There is none, a chosen moment is 12 hours or more ago, the last one failed, or it has no good copy of a database, Redis or the records of Redgres. Not when automatic backups are off | look |
 | `backup` with `untested` | The last one was not tested, because the server had too little room or memory | note |
 | `backup_outside` | Databases that somebody made by hand are not in the file for a new server | note |
@@ -38,7 +38,7 @@ Redgres does most of them itself, every minute, and writes to the owner ([next s
 | `sign_ins_refused` | Ten refused sign-ins within an hour | look |
 | `new_address` | A sign-in from an address not seen in 90 days (IPv6 by /64). Not on the first day of a server, and not when the owner turned it off | note |
 
-A service is over after five minutes in which it answered, or after an hour when it was down before within six hours. One message at the start, one a day while it lasts, one at the end.
+A service is over after five minutes in which it answered, or after an hour when it was down before within six hours. One message at the start, one a day while it lasts, one at the end. PostgreSQL or PgBouncer that refused first and then does not answer three times in a row is told once more.
 
 - **The whole server down** is what no message can say. Set up a watch service there too: Redgres calls its address every five minutes. healthchecks.io, Better Stack and Uptime Kuma also get the call for "something is wrong" while a serious check fails; another service gets no call then. Give it 15 minutes of grace, because an update or a restart takes a minute or two. The same goes for a restart after which PostgreSQL or Redis does not come up: the console does not start without them, so only the watch service tells you. Then sign in as root and look at `journalctl --namespace redgres -u redgres` and at the log of the service.
 - **Before planned work** nothing has to be done for less than three minutes. For longer, pause the check at the watch service.

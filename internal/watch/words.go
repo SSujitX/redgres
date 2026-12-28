@@ -52,16 +52,17 @@ const (
 )
 
 // A service that runs and lets nobody in, or not the console. A restart helps with none
-// of these.
+// of these. PgBouncer asks PostgreSQL as the user of the console who may sign in, so what
+// keeps the console out can keep out applications with a pooled connection too.
 var (
 	postgresKeepsOut = words{
 		short: "PostgreSQL does not let Redgres in",
-		text:  says("PostgreSQL does not let Redgres in. Websites are not affected by that."),
+		text:  says("PostgreSQL does not let Redgres in. Applications with a pooled connection may get an error too."),
 		help:  "What to do: look at the log of PostgreSQL on the page Logs. It says why.",
 	}
 	pgBouncerKeepsOut = words{
 		short: "PgBouncer does not let Redgres in",
-		text:  says("PgBouncer does not let Redgres in. Applications are not affected by that."),
+		text:  says("PgBouncer does not let Redgres in. Applications with a pooled connection may get an error too."),
 		help:  "What to do: look at the log of PgBouncer on the page Logs. It says why.",
 	}
 )

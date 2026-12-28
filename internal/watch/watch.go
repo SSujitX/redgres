@@ -156,7 +156,7 @@ type answer struct {
 	is     verdict
 	level  Level
 	params Params
-	mark   string // changes when the same check has something new to tell
+	mark   string // changes when the same check has something new to tell. Empty is nothing new.
 }
 
 // entry is what is remembered of a check that is not good.
@@ -167,6 +167,7 @@ type entry struct {
 	Level     Level      `json:"level"`
 	Params    Params     `json:"params"`
 	Mark      string     `json:"mark,omitempty"`
+	Marked    int        `json:"marked,omitempty"` // looks in a row with another mark
 	GoodSince *time.Time `json:"good_since,omitempty"`
 }
 
@@ -253,7 +254,20 @@ func (s *state) take(r rule, a answer, now time.Time) {
 			s.Entries[r.id] = e
 		}
 		e.Looks = min(e.Looks+1, threeLooks)
-		e.GoodSince, e.Level, e.Params, e.Mark = nil, a.level, a.params, a.mark
+		e.GoodSince, e.Level, e.Params = nil, a.level, a.params
+		switch {
+		case !e.Counts:
+			e.Mark = a.mark
+		case a.mark == "" || a.mark == e.Mark:
+			e.Marked = 0
+		case e.Marked+1 < r.looks:
+			e.Marked++
+		default:
+			e.Mark, e.Marked = a.mark, 0
+			if r.looks > 0 {
+				e.Since = now
+			}
+		}
 		if e.Looks >= r.looks && now.Sub(e.Since) >= r.patience {
 			e.Counts = true
 		}
@@ -265,6 +279,7 @@ func (s *state) take(r rule, a answer, now time.Time) {
 			delete(s.Entries, r.id)
 			return
 		}
+		e.Marked = 0
 		if e.GoodSince == nil || e.GoodSince.After(now) {
 			e.GoodSince = &now
 		}

@@ -45,8 +45,8 @@ function backup(params: Params, now: number): string {
     : "The last backup did not work.";
 }
 
-const postgresKeepsOut = "PostgreSQL does not let Redgres in. Websites are not affected by that.";
-const pgBouncerKeepsOut = "PgBouncer does not let Redgres in. Applications are not affected by that.";
+const postgresKeepsOut = "PostgreSQL does not let Redgres in. Applications with a pooled connection may get an error too.";
+const pgBouncerKeepsOut = "PgBouncer does not let Redgres in. Applications with a pooled connection may get an error too.";
 
 /** It runs, and lets nobody in or not the console. */
 const postgresRefuses: Record<string, string> = {

@@ -361,6 +361,41 @@ func TestARefusalIsNoStop(t *testing.T) {
 	}
 }
 
+// Who was told of a refusal does not know that the service stopped after it. That is
+// told once, however often the two take turns.
+func TestARefusalThatBecomesAStopIsTold(t *testing.T) {
+	s := newServer(t)
+	stopped := errors.New("canary")
+	var answer error = refusal("auth_failed")
+	s.w.Facts.Postgres = func(context.Context) error { return answer }
+	s.minutes(60)
+	s.told("a: web-1: PostgreSQL does not let Redgres in")
+	answer = stopped
+	s.minutes(1)
+	answer = refusal("auth_failed")
+	s.minutes(1)
+	answer = stopped
+	s.minutes(2)
+	s.told()
+	since := s.now
+	s.minutes(1)
+	text := s.out.whole[0].Text
+	s.told("a: web-1: PostgreSQL does not answer")
+	if !strings.Contains(text, "Since "+moment(since, time.UTC)+".") || !strings.Contains(text, "restart it there") {
+		t.Errorf("said %q", text)
+	}
+	for range 10 {
+		answer = refusal("starting")
+		s.minutes(4)
+		answer = stopped
+		s.minutes(4)
+	}
+	s.told()
+	answer = nil
+	s.minutes(6)
+	s.told("a: web-1: PostgreSQL answers again")
+}
+
 // The page Updates and clean-up cannot restart the two tools, and a domain that was set up
 // by hand has no sign-in of Cloudflare.
 func TestAdviceFitsWhatThereIs(t *testing.T) {
