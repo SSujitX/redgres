@@ -180,6 +180,7 @@ func (h *Server) resume() {
 	state := described(settings)
 	if before, err := ReadRecord(h.Record); err == nil {
 		state.Last, state.Good, state.Tested, state.NotDeleted = before.Last, before.Good, before.Tested, before.NotDeleted
+		state.Proof = before.Proof
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		h.Log.Error("the record of the copies cannot be read", slog.String("error", err.Error()))
 	}
@@ -363,6 +364,7 @@ func (h *Server) save(ctx context.Context, req request) error {
 	state := described(settings)
 	if h.state != nil && samePlace(*h.state, state) {
 		state.Good, state.Tested = h.state.Good, h.state.Tested
+		state.Proof = h.state.Proof
 		if last := h.state.Last; last != nil && last.EndedAt != nil {
 			state.Last = last
 		}
@@ -687,7 +689,7 @@ func (h *Server) arrived(turn int, passed bool) {
 	good := *last
 	h.state.Good = &good
 	if passed {
-		h.state.Tested = last.Name
+		h.state.Tested, h.state.Proof = last.Name, &good
 	}
 	h.Log.Info("a copy is complete", slog.String("backup", last.Backup), slog.String("name", last.Name), slog.Int64("bytes", last.Bytes))
 	if err := h.write(); err != nil {

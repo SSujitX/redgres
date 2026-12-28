@@ -49,6 +49,9 @@ type Copies struct {
 	// Tested is the name of the newest copy whose backup passed its restore test. It is
 	// never deleted.
 	Tested string `json:"tested,omitempty"`
+	// Proof is that copy as a whole. With several backups a day the next one is only saved
+	// and takes the place of Good, while the deletion of a database still asks for this one.
+	Proof *SentCopy `json:"proof,omitempty"`
 	// NotDeleted is the code for why old copies could not be deleted the last time.
 	NotDeleted string `json:"not_deleted,omitempty"`
 	BootID     string `json:"boot_id"`
