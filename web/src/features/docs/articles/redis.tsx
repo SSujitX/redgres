@@ -197,7 +197,11 @@ export function RedisAclUsers() {
       <p>
         A <Ui>pattern of channels</Ui> begins with the prefix and is refused all the same: Redis allows a pattern only when
         exactly this one stands in the rules of the user. Redgres writes those that Celery needs, and the one of Socket.IO
-        for its main namespace.
+        for its main namespace. For its other namespaces and for Bull,{" "}
+        <DocLink to="redis-connect" at="Set the prefix">
+          Set the prefix
+        </DocLink>{" "}
+        says what to take instead.
       </p>
       <Terms>
         <Term name="WRONGPASS">The user name or the password is wrong, or the user is disabled.</Term>
@@ -261,8 +265,12 @@ export function RedisConnect() {
         </Term>
       </Terms>
       <p>
-        The connection is not encrypted. That is safe while it stays on this server or inside an SSH tunnel. Never open
-        port 6380 to the internet.
+        The connection is not encrypted. That is safe for programs on this server and inside an SSH tunnel. Containers of
+        several websites should not share one network for it, see{" "}
+        <DocLink to="redis-connect" at="Keep websites apart">
+          Keep websites apart
+        </DocLink>
+        . Never open port 6380 to the internet.
       </p>
       <H2>From a container on this server</H2>
       <p>
@@ -325,9 +333,9 @@ export function RedisConnect() {
       <Terms>
         <Term name="BullMQ and Bull">
           <code>{`prefix: "shop:bull"`}</code> in the options of every Queue, Worker and QueueEvents. BullMQ refuses{" "}
-          <code>keyPrefix</code> of ioredis. The older Bull listens to its events <code>waiting</code>,{" "}
-          <code>global:active</code>, <code>global:waiting</code> and <code>global:stalled</code> with a pattern, and that is
-          refused. Its jobs run, and BullMQ has no such limit.
+          <code>keyPrefix</code> of ioredis. The older Bull listens to some of its events with a pattern, such as{" "}
+          <code>waiting</code> and <code>global:active</code>, and that is refused. Its jobs run, and BullMQ has no such
+          limit.
         </Term>
         <Term name="Laravel">
           <code>REDIS_PREFIX=shop:</code> in <code>.env</code>, with Horizon also{" "}
@@ -361,8 +369,9 @@ export function RedisConnect() {
         </Term>
         <Term name="Rails">
           <code>{`namespace: "shop"`}</code> for the cache. Action Cable does not work with it: it always listens on one
-          channel without a prefix. Let it use PostgreSQL, with <code>adapter: postgresql</code> in{" "}
-          <code>config/cable.yml</code> and the direct URL of the database, or Solid Cable.
+          channel without a prefix. Take Solid Cable, or PostgreSQL with <code>adapter: postgresql</code> in{" "}
+          <code>config/cable.yml</code>. The second one uses the connection in <code>config/database.yml</code>, and works
+          only when that is the direct URL.
         </Term>
         <Term name="Sidekiq">
           It has no prefix since version 7, so it does not work with a Redis that several applications share. Give it a

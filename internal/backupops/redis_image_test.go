@@ -336,6 +336,11 @@ func (f *fakeDocker) is(when, image string) {
 	if !slices.Equal(f.working, []string{"default", "shop", "new"}) || f.keys != 1000 || f.functions != 2 {
 		f.t.Errorf("%s: users %v, %d keys, %d functions", when, f.working, f.keys, f.functions)
 	}
+	f.hasNetworks(when)
+}
+
+func (f *fakeDocker) hasNetworks(when string) {
+	f.t.Helper()
 	if !slices.Equal(f.joined, []string{"redgres_default", "shop-redis"}) {
 		f.t.Errorf("%s: the container is in the networks %v", when, f.joined)
 	}
@@ -1046,6 +1051,7 @@ func TestAnEmptyRedisBecomesTheNewestSeries(t *testing.T) {
 			t.Errorf("%s: %v", series, err)
 		}
 		f.hasSeries("from "+series, newest, release.NewestRedis)
+		f.hasNetworks("from " + series)
 
 		f, r = newEmptyRedis(t, version)
 		f.broken = newest
@@ -1053,6 +1059,7 @@ func TestAnEmptyRedisBecomesTheNewestSeries(t *testing.T) {
 			t.Errorf("%s: no error", series)
 		}
 		f.hasSeries("back to "+series, oldImage(version), series)
+		f.hasNetworks("back to " + series)
 
 		for call := 1; ; call++ {
 			f, r = newEmptyRedis(t, version)

@@ -18,7 +18,7 @@ const (
 
 	redisNoPrefixMessage      = "This user may use keys that are not below one prefix, so Redgres cannot say which are its own."
 	redisPrefixChangedMessage = "Type the prefix of this user as it is now. Nothing was deleted."
-	redisLogTooLargeMessage   = "A program used the name of a key or a channel that is many megabytes long, so Redgres cannot read what Redis refused. On the server, ACL LOG RESET empties that list."
+	redisLogTooLargeMessage   = "A program used the name of a key or a channel that is many megabytes long, so Redgres cannot read what Redis refused. ACL LOG RESET on the server empties that list. The documentation has the whole command under Redis ACL users."
 	redisLogDeniedMessage     = "Redis does not let Redgres read what it refused. The administrative user of Redgres needs +acl|log for that."
 )
 
