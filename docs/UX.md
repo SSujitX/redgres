@@ -606,16 +606,16 @@ It is a sequence. The current step is open, finished steps shrink to their title
 5. **Get the certificates**: issue them, or wait until the shown time if Let's Encrypt limits requests.
 6. **Close the setup address**: open the console at its own address and sign in there. That closes port 8989 by itself and ends this step. Closing it by hand is the second way, and asks for the console's host name. If the page is itself open on that address, it no longer works afterwards: it then shows only that the address is closed, and the link to the console's own address.
 
-With manual DNS, step 2 falls away, and **Add the records and protect the console** replaces steps 4 and 5. If the owner chose OAuth, **Connect Cloudflare OAuth** comes before the certificates.
+With manual DNS, step 2 falls away, and **Add the records and protect the console** replaces steps 4 and 5. If the owner chose OAuth, **Connect Cloudflare OAuth** comes before the certificates. It asks for the client ID, the client secret and, once, the Redgres password.
 
 - **Status** has one line that says when the certificate, the address and Cloudflare were checked, and stands there from the start. What is wrong comes below it, what does not work or is not protected now before what will go wrong, each with the button that repairs it: **Get it again** for the certificate, **Replace the token**, or the link to Access at Cloudflare. While all is well there is only **Certificate valid until 3 April 2027** beside the address of the databases, and **API token, accepted**. What could not be asked reads **not checked**, never as good or bad.
 - **Replace the token** stands on the page as long as a domain is connected with Cloudflare, also while a disconnect is not finished. It asks for the new token and the Redgres password, and says how the trial renewal went.
 - The steps of a failed renewal are not shown twice: once the status says why it failed, the list of steps leaves.
 - Redgres does not test the console's address before the setup address closes. The owner's sign-in there is the proof that it works; closing by hand rests on the owner's word ([ADR-024](decisions/ADR-024-setup-address-until-the-domain-works.md)).
 - Every message for a failed step says what to do next, in the page and from the server.
-- Token and secret fields are cleared after sending. A stored token is never shown again.
+- Token and secret fields are cleared after sending. When only the Redgres password was wrong, nothing was stored, so the page clears that password alone. A stored token is never shown again.
 - If Cloudflare already has entries for these names, nothing changes until the owner confirms **Replace existing Cloudflare entries** by typing the console's host name.
-- "Cloudflare OAuth is connected." shows only when the server holds the credential, whatever the return address says.
+- "Cloudflare OAuth is connected." shows only when the server holds the credential, whatever the return address says. When it did not finish, or the account at Cloudflare does not have this domain, the authorization of before stays and the page says so.
 - The Redis address reads **Reserved. Redis cannot be reached from outside in this version.** Its certificate reads **Certificate ready, not in use yet**; it is not called a working endpoint.
 - While an operation runs, its steps show as **Waiting**, **In progress**, **Done** or **Failed**. An unknown step or raw error text is not painted.
 - If a background read of the state fails, the last known state stays.

@@ -193,20 +193,28 @@ export async function setDomainAccessPolicy(emails: string[], csrf: string, init
   });
 }
 
-export async function setDomainOAuthClient(clientID: string, clientSecret: string, csrf: string, init: RequestInit = {}) {
+/** With a domain connected this and the sign-in itself take the owner's Redgres password, as a new token does. */
+export async function setDomainOAuthClient(
+  clientID: string,
+  clientSecret: string,
+  ownerPassword: string,
+  csrf: string,
+  init: RequestInit = {},
+) {
   return apiRequest<DomainOkPayload & ApiErrorBody>("/api/v1/domain/oauth-client", {
     ...init,
     method: "POST",
     csrf,
-    body: JSON.stringify({ client_id: clientID, client_secret: clientSecret }),
+    body: JSON.stringify({ client_id: clientID, client_secret: clientSecret, owner_password: ownerPassword }),
   });
 }
 
-export async function startDomainOAuth(csrf: string, init: RequestInit = {}) {
+export async function startDomainOAuth(ownerPassword: string, csrf: string, init: RequestInit = {}) {
   return apiRequest<DomainOkPayload & ApiErrorBody>("/api/v1/domain/oauth/start", {
     ...init,
     method: "POST",
     csrf,
+    body: JSON.stringify({ owner_password: ownerPassword }),
   });
 }
 
