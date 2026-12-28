@@ -243,6 +243,8 @@ sudo -u postgres psql -c 'SELECT name FROM pg_settings WHERE pending_restart'
 sudo -u postgres psql -c "ALTER ROLE shop_owner SET temp_file_limit = '50GB'"   # more for one user
 ```
 
+A user of a project keeps to `temp_file_limit` also while it brings data in, and cannot lift it itself: an index of a very large table then ends with `temporary file size exceeds "temp_file_limit"`. The last line helps, with `-1` for no limit, and `RESET temp_file_limit` puts it back. Restores in the console and the commands of [BACKUP_RECOVERY.md](BACKUP_RECOVERY.md) for a restore by hand have no such limit.
+
 **PostgreSQL that ended by itself comes back** after 30 seconds, also on Ubuntu and Debian, whose package leaves it down. One that you stopped stays stopped. While the reason is still there, for example a full disk, it is tried again every 30 seconds: `journalctl -u 'postgresql@*'` says why. The file for it is `/etc/systemd/system/postgresql@<version>-main.service.d/redgres.conf`.
 
 ## Updates and restarts of the server
@@ -363,7 +365,7 @@ To move the database `shop` of the user `app_shop`:
    psql --host=127.0.0.1 --username=app_shop_utf8 --dbname=shop_utf8 --command='ANALYZE'
    ```
 
-   The restore is one transaction: after an error the new database is as empty as before. `ANALYZE` warns that it may not read some tables of the system (`pg_authid` and others); that is expected. When the error is about the comment of an extension from step 2, add `--no-comments`. Rights that you gave to other roles are not copied.
+   The restore is one transaction: after an error the new database is as empty as before. `ANALYZE` warns that it may not read some tables of the system (`pg_authid` and others); that is expected. When the error is about the comment of an extension from step 2, add `--no-comments`. When it is `temporary file size exceeds "temp_file_limit"`, lift that limit for `app_shop_utf8` meanwhile ([above](#limits-for-many-websites)). Rights that you gave to other roles are not copied.
 4. Give the programs the URL of the new database and start them. Look at some texts with special letters.
 5. Delete `shop.dump`, and drop the old database when you do not need it any more.
 

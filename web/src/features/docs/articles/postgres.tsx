@@ -308,8 +308,9 @@ export function PostgresConnect() {
         Two more limits protect the websites from each other. A transaction that was opened and then does nothing for 10
         minutes is ended, because it holds its connection and its locks. And the temporary files of one query may take a
         tenth of the disk. A project can lift the first one for its user, with{" "}
-        <code>ALTER ROLE CURRENT_USER SET idle_in_transaction_session_timeout = 0</code>. Backups and restores have
-        neither.
+        <code>ALTER ROLE CURRENT_USER SET idle_in_transaction_session_timeout = 0</code>. That counts for new connections,
+        and on the pooled port after an hour at most, because PgBouncer goes on with the ones it has. Neither of the two
+        ends a backup, or a restore in the console.
       </p>
       <p>
         You can change all of these numbers: those of PostgreSQL in <code>redgres-limits.conf</code>, in the folder{" "}
@@ -695,7 +696,11 @@ echo $pdo->query('SELECT now()')->fetchColumn();`}
         </Term>
         <Term name="Temporary file size exceeds temp_file_limit">
           One query wanted to sort or join more than fits into a tenth of the disk. Mostly it needs an index or a
-          condition.
+          condition. If it happens while you bring data in, see{" "}
+          <DocLink to="postgres-move-in" at="What can go wrong">
+            What can go wrong
+          </DocLink>
+          .
         </Term>
       </Terms>
       <Cmd id="postgres-ready" />

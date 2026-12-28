@@ -331,7 +331,7 @@ SELECT count(*) = 1 AS here FROM pg_database WHERE datname = :'db'::name \gset
 \if :here
 \echo :db is still there. Put it aside first. Nothing was changed.
 \else
-\! "$PG/pg_restore" --create --exit-on-error --dbname=template1 <&3
+\! PGOPTIONS="$PGOPTIONS -c temp_file_limit=-1" "$PG/pg_restore" --create --exit-on-error --dbname=template1 <&3
 \if :SHELL_ERROR
 SET client_min_messages = warning;
 DROP DATABASE IF EXISTS :"db" WITH (FORCE);
@@ -456,7 +456,8 @@ for a in json.load(open(sys.argv[1]))["artifacts"]:
     if a["kind"] == "postgres.database": print(a["path"])' "$SET/manifest.json" |
 while read -r file; do
   echo "$file"
-  runuser -u postgres -- "$PG/pg_restore" --create --clean --if-exists --exit-on-error --dbname=template1 <"$SET/$file" || break
+  # An index of a large table may need more temporary files than one query may have (ADR-033).
+  PGOPTIONS="$PGOPTIONS -c temp_file_limit=-1" runuser -u postgres -- "$PG/pg_restore" --create --clean --if-exists --exit-on-error --dbname=template1 <"$SET/$file" || break
 done
 
 # The globals brought back the old administrator password. Use the new host's.

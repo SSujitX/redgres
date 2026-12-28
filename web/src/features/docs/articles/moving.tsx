@@ -164,7 +164,12 @@ ALTER EXTENSION "EXTENSION" SET SCHEMA extensions;`}
           Only an administrator can make this. The message names it. If your application needs it, an administrator has to
           add it by hand.
         </Term>
+        <Term name="Temporary file size exceeds temp_file_limit">
+          An index of a very large table needs more room to sort than one query may take here. Lift that limit for the user
+          with the command below, and fill the database again.
+        </Term>
       </Terms>
+      <Cmd id="move-in-limit" />
     </>
   );
 }
@@ -202,6 +207,13 @@ export function TableDeleted() {
       </p>
       <Cmd id="rows-name" />
       <Cmd id="table-back" />
+      <p>
+        If it ends with “temporary file size exceeds temp_file_limit”, the table has a very large index.{" "}
+        <DocLink to="postgres-move-in" at="What can go wrong">
+          The last command there
+        </DocLink>{" "}
+        helps here, too.
+      </p>
       <p>
         If the table was deleted with <code>CASCADE</code>, as most programs do, the links of other tables to it and the
         views that read it are gone too. Look at them first, then bring them back.
