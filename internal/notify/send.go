@@ -2,6 +2,7 @@ package notify
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -20,7 +21,11 @@ import (
 
 const (
 	// Patience is how long one message may take, from the name to the answer.
-	Patience    = 15 * time.Second
+	Patience = 15 * time.Second
+	// checkTime is what a mail server gets beyond that once it has the whole mail. Many look
+	// for spam and viruses before they say that they took it. Whoever hangs up then has sent
+	// it all the same, and would send it again.
+	checkTime   = 60 * time.Second
 	connectTime = 8 * time.Second
 
 	maxAnswer  = 4 << 10
@@ -40,6 +45,8 @@ const (
 type Sender struct {
 	Roots   *x509.CertPool
 	Connect func(ctx context.Context, address string, onlyPrivate bool) (net.Conn, error)
+
+	patience, checkTime time.Duration // shorter in tests
 }
 
 // Send brings a message to one place. The error is a Failure.
@@ -47,11 +54,12 @@ func (s *Sender) Send(ctx context.Context, w Way, m Message) error {
 	if err := w.Check(); err != nil {
 		return Refused // it was right when it was saved
 	}
-	ctx, cancel := context.WithTimeout(ctx, Patience)
+	console := ctx
+	ctx, cancel := context.WithTimeout(ctx, cmp.Or(s.patience, Patience))
 	defer cancel()
 	switch w.Kind {
 	case Email:
-		return s.email(ctx, w, m)
+		return s.email(ctx, console, w, m)
 	case Telegram:
 		_, err := s.telegram(ctx, w.Token, "sendMessage", map[string]any{
 			"chat_id": chatOf(w.Chat), "text": fit(m.Title+"\n\n"+m.Text, telegramLimit),
@@ -216,8 +224,14 @@ func (s *Sender) telegram(ctx context.Context, token, method string, body any, l
 	return answer.Result, nil
 }
 
+// person is who did something in a chat. A post in a channel names nobody.
+type person struct {
+	ID int64 `json:"id"`
+}
+
 // FindChat returns the chat from which somebody wrote to the bot last. So the owner
-// does not have to find out its number.
+// does not have to find out its number. Everybody who knows the name of a bot can write to
+// it, so with more than one person there Redgres does not choose.
 func (s *Sender) FindChat(ctx context.Context, token string) (string, error) {
 	if !botToken.MatchString(token) {
 		return "", wrong("token", token)
@@ -234,6 +248,7 @@ func (s *Sender) FindChat(ctx context.Context, token string) (string, error) {
 		Chat struct {
 			ID int64 `json:"id"`
 		} `json:"chat"`
+		From person `json:"from"`
 	}
 	var updates []struct {
 		Message *from `json:"message"`
@@ -243,16 +258,27 @@ func (s *Sender) FindChat(ctx context.Context, token string) (string, error) {
 	if err := json.Unmarshal(raw, &updates); err != nil {
 		return "", Refused
 	}
-	chat := int64(0)
+	chat, chats, people, addedBy := int64(0), map[int64]bool{}, map[int64]bool{}, map[int64]int64{}
+	for _, update := range updates {
+		if one := update.Member; one != nil {
+			addedBy[one.Chat.ID] = one.From.ID
+		}
+	}
 	for _, update := range updates {
 		for _, one := range []*from{update.Message, update.Post, update.Member} {
 			if one != nil && one.Chat.ID != 0 {
 				chat = one.Chat.ID
+				chats[chat] = true
+				// In a channel it is the one who added the bot to it, or somebody unknown.
+				people[cmp.Or(one.From.ID, addedBy[chat], chat)] = true
 			}
 		}
 	}
-	if chat == 0 {
+	switch {
+	case chat == 0:
 		return "", NobodyWrote
+	case len(chats) > 1 && len(people) > 1:
+		return "", SeveralWrote
 	}
 	return strconv.FormatInt(chat, 10), nil
 }

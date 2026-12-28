@@ -49,11 +49,12 @@ func roots(t *testing.T, config *tls.Config) *x509.CertPool {
 
 // mailServer is a small one that really speaks SMTP and TLS.
 type mailServer struct {
-	implicit bool   // TLS from the first byte
-	noTLS    bool   // does not offer STARTTLS
-	auth     string // what it offers after TLS
-	refuse   string // the command that it answers with 550, or 451 with "later:"
-	flood    bool   // never stops talking
+	implicit bool          // TLS from the first byte
+	noTLS    bool          // does not offer STARTTLS
+	auth     string        // what it offers after TLS
+	refuse   string        // the command that it answers with 550, or 451 with "later:"
+	flood    bool          // never stops talking
+	check    time.Duration // before it says that it takes a letter
 
 	signedIn, from, to, letter string
 	clear                      []string // commands that came before TLS
@@ -166,6 +167,7 @@ func (m *mailServer) talk(conn net.Conn, config *tls.Config) {
 				letter.WriteString(strings.TrimPrefix(text, ".") + "\r\n")
 			}
 			m.letter = letter.String()
+			time.Sleep(m.check)
 			say("250 ok")
 		case "QUIT":
 			say("221 bye")
@@ -272,6 +274,21 @@ func TestEmailRefused(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Some look for viruses before they say that they took the mail. It has arrived then, and
+// is not sent again a minute later.
+func TestEmailServerThatChecksFirst(t *testing.T) {
+	server := mailServer{auth: "PLAIN", check: 1500 * time.Millisecond}
+	sender := server.start(t, "mail.example.com")
+	sender.patience = time.Second
+	if err := sender.Send(t.Context(), mailWay(587), down); err != nil || server.letter == "" {
+		t.Errorf("%v", err)
+	}
+	sender.checkTime = 100 * time.Millisecond
+	if err := sender.Send(t.Context(), mailWay(587), down); !errors.Is(err, NoAnswer) {
+		t.Errorf("%v, want %v", err, NoAnswer)
 	}
 }
 

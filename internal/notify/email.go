@@ -2,6 +2,7 @@ package notify
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/tls"
@@ -41,15 +42,18 @@ func (t *talk) Read(p []byte) (int, error) {
 }
 
 // email hands a message to the mail server of the owner's provider. Nothing is said
-// before the connection is encrypted and the certificate is checked.
-func (s *Sender) email(ctx context.Context, w Way, m Message) error {
+// before the connection is encrypted and the certificate is checked. ctx ends with the time
+// for it, and console only with the console.
+func (s *Sender) email(ctx, console context.Context, w Way, m Message) error {
 	line, err := s.dial(ctx, net.JoinHostPort(w.Host, strconv.Itoa(w.Port)), false)
 	if err != nil {
 		return why(err)
 	}
 	defer line.Close()
 	// The client of the standard library knows no context.
-	defer context.AfterFunc(ctx, func() { _ = line.SetDeadline(time.Unix(1, 0)) })()
+	hangUp := func() { _ = line.SetDeadline(time.Unix(1, 0)) }
+	inTime := context.AfterFunc(ctx, hangUp)
+	defer inTime()
 
 	var conn net.Conn = &talk{Conn: line, left: maxTalk}
 	if w.Port == PortTLS {
@@ -92,10 +96,20 @@ func (s *Sender) email(ctx context.Context, w Way, m Message) error {
 	if _, err := body.Write(letter(w, m)); err != nil {
 		return whyMail(ctx, err, Refused)
 	}
+	if !inTime() {
+		return TimedOut
+	}
+	// From here on the server has it, whatever comes back and whenever.
+	_ = line.SetDeadline(time.Now().Add(cmp.Or(s.checkTime, checkTime)))
+	defer context.AfterFunc(console, hangUp)()
 	if err := body.Close(); err != nil {
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			return NoAnswer
+		}
 		return whyMail(ctx, err, Refused)
 	}
-	_ = client.Quit() // it has the message, whatever it says now
+	_ = line.SetDeadline(time.Now().Add(time.Second))
+	_ = client.Quit()
 	return nil
 }
 

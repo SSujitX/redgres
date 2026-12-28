@@ -228,7 +228,7 @@ it("has words for every failure and every wrong field", async () => {
   const files = await vi.importActual<{ readFileSync(path: string, encoding: "utf8"): string }>("node:fs");
   const source = files.readFileSync("../internal/notify/notify.go", "utf8");
   const codes = [...source.matchAll(/\bFailure\s*=\s*"([a-z_]+)"/g)].map(([, code]) => code);
-  expect(codes).toHaveLength(19);
+  expect(codes).toHaveLength(21);
   for (const code of codes) {
     for (const part of ["email", "telegram", "discord", "slack", "ntfy", "web", "life"] as const) {
       expect(failureText(code, part, mail), `${code} ${part}`).not.toBe("The message did not go out.");

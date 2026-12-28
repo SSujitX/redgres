@@ -159,14 +159,31 @@ func TestWhatTheOtherSideRefuses(t *testing.T) {
 
 func TestFindChat(t *testing.T) {
 	sender, got := service(t, says(200, `{"ok":true,"result":[
-		{"update_id":1,"message":{"message_id":1,"chat":{"id":11,"type":"private"},"text":"/start"}},
-		{"update_id":2,"my_chat_member":{"chat":{"id":-22,"type":"group"}}}]}`))
+		{"update_id":1,"message":{"message_id":1,"from":{"id":11},"chat":{"id":11,"type":"private"},"text":"/start"}},
+		{"update_id":2,"my_chat_member":{"from":{"id":11},"chat":{"id":-22,"type":"group"}}}]}`))
 	chat, err := sender.FindChat(t.Context(), token)
 	if err != nil || chat != "-22" {
 		t.Fatalf("chat %q, %v", chat, err)
 	}
 	if one := (*got)[0]; one.address != "https://api.telegram.org/bot"+token+"/getUpdates" || one.body["timeout"] != float64(0) {
 		t.Errorf("asked %+v", one)
+	}
+	// Everybody can write to a bot, and only one of them is the owner.
+	const start = `{"message":{"chat":{"id":11,"type":"private"},"from":{"id":11},"text":"/start"}}`
+	for updates, want := range map[string]string{
+		start: "11",
+		start + `,{"my_chat_member":{"chat":{"id":-22,"type":"group"},"from":{"id":11}}}`:                                                                          "-22",
+		start + `,{"my_chat_member":{"chat":{"id":-100,"type":"channel"},"from":{"id":11}}},{"channel_post":{"chat":{"id":-100,"type":"channel"},"text":"hello"}}`: "-100",
+		`{"message":{"chat":{"id":-22,"type":"group"},"from":{"id":11}}},{"message":{"chat":{"id":-22,"type":"group"},"from":{"id":666}}}`:                         "-22",
+		start + `,{"message":{"chat":{"id":666,"type":"private"},"from":{"id":666},"text":"hello"}}`:                                                               "",
+		start + `,{"my_chat_member":{"chat":{"id":-666,"type":"group"},"from":{"id":666}}}`:                                                                        "",
+		start + `,{"channel_post":{"chat":{"id":-100,"type":"channel"},"text":"hello"}}`:                                                                           "",
+	} {
+		sender, _ := service(t, says(200, `{"ok":true,"result":[`+updates+`]}`))
+		chat, err := sender.FindChat(t.Context(), token)
+		if chat != want || want == "" && !errors.Is(err, SeveralWrote) || want != "" && err != nil {
+			t.Errorf("%s: chat %q, %v", updates, chat, err)
+		}
 	}
 	for answer, want := range map[string]Failure{`{"ok":true,"result":[]}`: NobodyWrote, `{"ok":false}`: Refused, `nonsense`: Refused} {
 		sender, _ := service(t, says(200, answer))
