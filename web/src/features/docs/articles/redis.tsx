@@ -290,15 +290,16 @@ export function RedisConnect() {
       <p>
         When Compose makes that container again, it is out of the network, so write the lines into the file as well. Then
         copy the URL for <Ui>Containers on this server</Ui> from the page of the user. That page also has these commands and
-        lines, with the name filled in.
+        lines, with the name filled in and a range of addresses for the network.
       </p>
       <p>
         Redis stays on these networks when Redgres updates it. If you make its container again yourself, for example after
         you restored a backup by hand, run the second line of the first command again for each website.
       </p>
       <p>
-        Docker has room for about 30 networks. When it says that all address pools are used up, add a small range to the
-        first line, such as <code>--subnet 10.99.1.0/28</code>, with another number in the place of the 1 for each website.
+        Docker itself has addresses for about 30 networks, and each project of Compose takes one. When it says that all
+        address pools are used up, name a small range in the first line, such as <code>--subnet 10.99.1.0/27</code>, with
+        another number in the place of the 1 for each website. The commands on the page of a user do that already.
       </p>
       <p>
         A container with <code>network_mode: host</code> cannot join. It is like a program on this server, so it uses{" "}

@@ -615,7 +615,7 @@ networks:
 Redgres itself makes one network, `redgres`, at the installation or with an update, and Redis is always on it. One website can use it in place of a network of its own. But all containers on a network reach each other on every port, and one that was broken into can read the passwords that the others send to Redis, because nothing there is encrypted. So two websites never belong on the same one. Containers on two networks do not reach each other.
 
 - An update of Redis by Redgres keeps these networks, and so does `redis-acl-persist`. Whoever makes the container of Redis again in another way, with `docker compose down` or `up`, with a restore by hand or with a new installation, has it only in `redgres`: run the second command again for each website.
-- Docker has address ranges for about 30 networks and then says `all predefined address pools have been fully subnetted`. Give the new network a small range of its own: `docker network create --internal --subnet 10.99.1.0/28 shop-redis`, with another number in the place of the 1 for each website.
+- Docker itself has address ranges for 31 networks, and each project of Compose takes one. Then it says `all predefined address pools have been fully subnetted`. That is why the command on the page of a user names a small range, one of 131,072 in `10.64.0.0/10`, which follows from the name of the user. If Docker says `Pool overlaps with other one on this address space`, or your provider uses these addresses for a private network, write another one: `docker network create --internal --subnet 10.99.1.0/27 shop-redis`.
 - `docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}' redgres-redis` lists the networks that Redis is in.
 
 | Problem | Look at |

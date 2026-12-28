@@ -470,7 +470,7 @@ describe("the two addresses", () => {
     await waitFor(() => expect(written[1]).toBe(`redis://shop:${password}@127.0.0.1:6380/0`));
     // Each application has a network of its own, named after its user.
     fireEvent.click(details.getByRole("button", { name: "Copy the commands for the network" }));
-    await waitFor(() => expect(written[2]).toBe("docker network create --internal shop-redis\ndocker network connect shop-redis redgres-redis"));
+    await waitFor(() => expect(written[2]).toMatch(/^docker network create --internal --subnet 10\.[0-9.]+\/27 shop-redis\ndocker network connect shop-redis redgres-redis$/));
     fireEvent.click(details.getByRole("button", { name: "Copy the lines for Compose" }));
     await waitFor(() => expect(written[3]).toMatch(/networks: \[default, shop-redis\][^]*\n {2}shop-redis:\n {4}external: true$/));
     fireEvent.click(details.getByRole("button", { name: "Copy the command" }));

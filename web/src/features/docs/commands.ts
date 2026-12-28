@@ -1,5 +1,5 @@
 import type { ServerSystem } from "../../serverSystem";
-import { joinCommand, ownNetworkCommand } from "../redis/containers";
+import { joinCommand } from "../redis/containers";
 import { extensionSource, firewallLog, rhelCommands } from "./commandsRhel";
 
 /**
@@ -754,7 +754,7 @@ SQL`,
     id: "redis-own-network",
     group: "redis",
     title: "Give a website its own network with Redis",
-    text: ownNetworkCommand("shop"),
+    text: "docker network create --internal shop-redis\ndocker network connect shop-redis redgres-redis",
     effect: "changes",
     note: "Write the name of the website for shop, in both lines. Redis does not restart. Only containers on this network reach each other there, and Redis as redgres-redis:6379.",
   },

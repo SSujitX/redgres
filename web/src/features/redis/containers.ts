@@ -7,8 +7,21 @@
  */
 const networkOf = (website: string) => `${website}-redis`;
 
-/** Makes it, once for each website. */
-export const ownNetworkCommand = (website: string) => `docker network create --internal ${networkOf(website)}
+/**
+ * The addresses of that network, 29 containers beside Redis. Docker by itself has ranges for 31
+ * networks only, and each project of Compose takes one, so with 15 websites none would be left.
+ * The name decides which of the 131,072 ranges of 10.64.0.0/10 it is: always the same one for a
+ * website, and practically never that of another. Docker refuses one that is taken.
+ */
+export function rangeOf(website: string) {
+  let hash = 0x811c9dc5;
+  for (const letter of website) hash = Math.imul(hash ^ letter.charCodeAt(0), 0x01000193);
+  const range = ((hash >>> 15) ^ hash) & 0x1ffff;
+  return `10.${64 + (range >> 11)}.${(range >> 3) & 255}.${(range & 7) * 32}/27`;
+}
+
+/** Makes the network, once for each website. */
+export const ownNetworkCommand = (website: string) => `docker network create --internal --subnet ${rangeOf(website)} ${networkOf(website)}
 docker network connect ${networkOf(website)} redgres-redis`;
 
 /** What a Compose file needs so that a service is on it. `default` keeps its other connections. */
