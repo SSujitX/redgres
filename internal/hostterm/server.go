@@ -12,7 +12,6 @@ import (
 	"os"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/SSujitX/redgres/internal/auth"
 	"github.com/SSujitX/redgres/internal/roothelper"
@@ -429,21 +428,9 @@ func (h *Server) writePage(s *session, v *viewer, conn *net.UnixConn) {
 // note writes who did something. Actor and client are what the web process says.
 func (h *Server) note(level slog.Level, message string, req request, more ...slog.Attr) {
 	attrs := append([]slog.Attr{
-		slog.String("actor", short(req.Actor)), slog.String("client", short(req.Client)),
+		slog.String("actor", roothelper.Short(req.Actor)), slog.String("client", roothelper.Short(req.Client)),
 	}, more...)
 	h.Log.LogAttrs(context.Background(), level, message, attrs...)
-}
-
-func short(text string) string {
-	const most = 128
-	if len(text) <= most {
-		return text
-	}
-	cut := most
-	for cut > 0 && !utf8.RuneStart(text[cut]) {
-		cut--
-	}
-	return text[:cut]
 }
 
 func hostName() string {

@@ -1346,7 +1346,8 @@ t 'the units of the copies say what the helper relies on' '
     grep -qx "${line}" "${units}/redgres-copies.socket" || { echo "${line}"; exit 1; }
   done
   for line in "ExecStart=/opt/redgres/current/redgres backup copies serve" ConfigurationDirectory=redgres/copies ConfigurationDirectoryMode=0700 \
-    StateDirectory=redgres-backup StateDirectoryMode=0755 CapabilityBoundingSet=CAP_DAC_READ_SEARCH ProtectSystem=strict NoNewPrivileges=true Restart=on-failure; do
+    StateDirectory=redgres-backup StateDirectoryMode=0755 CapabilityBoundingSet=CAP_DAC_READ_SEARCH ProtectSystem=strict NoNewPrivileges=true Restart=on-failure \
+    LogRateLimitIntervalSec=10min LogRateLimitBurst=200; do
     grep -qx "${line}" "${units}/redgres-copies.service" || { echo "${line}"; exit 1; }
   done
   # The backup job itself has not more to do with the network than before.
