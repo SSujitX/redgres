@@ -82,9 +82,11 @@
   font-size: var(--text-sm);
 }
 
-.activity-who > span + span::before {
+/* At the end of a part, so that no line begins with it, and in one font, so that all distances are alike. */
+.activity-who > span:not(:last-child)::after {
   content: "·";
   padding: 0 6px;
+  font-family: var(--font-ui);
 }
 
 .activity-detail {

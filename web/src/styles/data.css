@@ -229,6 +229,10 @@
   columns: 304px;
 }
 
+.data-index-list[data-sizes] .metric:not(.data-index-size) {
+  margin-left: auto;
+}
+
 .data-index-size {
   min-width: 62px;
   text-align: right;
