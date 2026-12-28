@@ -34,7 +34,7 @@
     { "id": "backup_outside", "params": { "count": 3 }, "text": "3 databases that somebody made by hand are not in the file for a new server." },
     { "id": "copy", "params": { "reason": "failed" }, "text": "The last copy of the backups to a place outside of this server did not work." },
     { "id": "copy", "params": { "reason": "late" }, "text": "The newest backups have no copy outside of this server." },
-    { "id": "copy", "params": { "reason": "none" }, "text": "No copy of a backup has left this server for a week or more. If the server is lost, so are they all." },
+    { "id": "copy", "params": { "reason": "none" }, "text": "No copies of the backups leave this server by themselves, and none was downloaded for a week or more. If the server is lost, the newest backups are lost with it." },
     { "id": "domain_token", "params": {}, "text": "Cloudflare does not take the token any more, so the certificate of the databases will not be renewed." },
     { "id": "console_open", "params": {}, "text": "Everybody can reach the sign-in page of the console. No other sign-in is in front of it." },
     { "id": "certificate", "params": { "count": 12, "at": "2027-01-09T18:00:00Z" }, "text": "The certificate of the databases runs out in 12 days, and no newer one is in use. Programs that check it then refuse to connect." },
