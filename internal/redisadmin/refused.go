@@ -44,10 +44,14 @@ type Refusal struct {
 	// never more than a few letters, because the rest can be a session token.
 	NameStart string
 	Printable bool
-	InScript  bool
-	Count     int64
-	First     time.Time
-	Last      time.Time
+	// BelowPrefix is true for a name that begins with the prefix of the user and was refused
+	// all the same. For PSUBSCRIBE that is a pattern that does not stand in the rules: Redis
+	// compares patterns letter by letter.
+	BelowPrefix bool
+	InScript    bool
+	Count       int64
+	First       time.Time
+	Last        time.Time
 	// CanAllow is true for a command that is on the allow-list.
 	CanAllow bool
 }
@@ -61,11 +65,11 @@ func (s *Service) Refused(ctx context.Context, username string) ([]Refusal, erro
 	}
 	entries, err := s.client.ACLLog(ctx)
 	if err != nil {
-		return nil, classifyRedisError(err)
+		return nil, classifyKeyError(err) // a name can be larger than what Redgres takes in
 	}
 	type kind struct {
-		reason, command, name string
-		printable, script     bool
+		reason, command, name    string
+		printable, below, script bool
 	}
 	found := map[kind]*Refusal{}
 	for _, entry := range entries {
@@ -79,13 +83,14 @@ func (s *Service) Refused(ctx context.Context, username string) ([]Refusal, erro
 		case RefusedKey, RefusedChannel:
 			k.command = strings.ToLower(entry.Command)
 			k.name, k.printable = nameStart(entry.Object)
+			k.below = belowPattern(user.KeyPattern, entry.Object)
 		case RefusedSignIn:
 		default:
 			continue
 		}
 		have := found[k]
 		if have == nil {
-			have = &Refusal{Reason: k.reason, Command: k.command, NameStart: k.name, Printable: k.printable, InScript: k.script,
+			have = &Refusal{Reason: k.reason, Command: k.command, NameStart: k.name, Printable: k.printable, BelowPrefix: k.below, InScript: k.script,
 				First: entry.First, Last: entry.Last, CanAllow: k.reason == RefusedCommand && slices.Contains(inspectApp, k.command)}
 			found[k] = have
 		}

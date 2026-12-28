@@ -83,6 +83,11 @@ func TestRedisUserKeysAndClear(t *testing.T) {
 		t.Fatalf("audit: %+v", got)
 	}
 	assertNoKeyDataKept(t, srv, "")
+	var begun int
+	if err := srv.audit.DB.QueryRow(`SELECT count(*) FROM audit_events AS a WHERE action = 'redis.keys.clear' AND outcome = 'started' AND target = 'shop'
+		AND id < (SELECT id FROM audit_events WHERE request_id = a.request_id AND outcome = 'success')`).Scan(&begun); err != nil || begun != 1 {
+		t.Fatalf("written down before the first key goes: %d, %v", begun, err)
+	}
 
 	mem.Keys["shop:again"] = &redisadmin.MemoryKey{Type: redisadmin.TypeString}
 	mem.WriteErr = errors.New("connection reset")
@@ -117,6 +122,11 @@ func TestRedisUserRefusedRoute(t *testing.T) {
 	status, body = callUser(t, h, http.MethodGet, "shop/refused", cookie, "", "")
 	if _, message := keyError(body); status != http.StatusForbidden || !strings.Contains(message, "+acl|log") {
 		t.Fatalf("no right: %d %v", status, body)
+	}
+	mem.LogErr = redisadmin.ErrTooLarge
+	status, body = callUser(t, h, http.MethodGet, "shop/refused", cookie, "", "")
+	if _, message := keyError(body); status != http.StatusConflict || !strings.Contains(message, "ACL LOG RESET") {
+		t.Fatalf("a name of many megabytes: %d %v", status, body)
 	}
 }
 

@@ -98,6 +98,7 @@ func TestRefused(t *testing.T) {
 		{Count: 1, Reason: RefusedKey, Object: "shop:now", Username: "shop", Command: "get", First: at(3), Last: at(3)},
 		{Count: 1, Reason: RefusedKey, Object: strings.Repeat("k", 100), Username: "shop", Command: "get", First: at(9), Last: at(9)},
 		{Count: 1, Reason: RefusedChannel, Object: "news", Username: "shop", Command: "subscribe", First: at(10), Last: at(10)},
+		{Count: 1, Reason: RefusedChannel, Object: "shop:socket.io#/admin#*", Username: "shop", Command: "psubscribe", First: at(10), Last: at(10)},
 		{Count: 4, Reason: RefusedSignIn, Object: "AUTH", Username: "shop", Command: "auth", First: at(11), Last: at(11)},
 		{Count: 800, Reason: RefusedCommand, Object: "client|setinfo", Username: "shop", Command: "client", First: at(90), Last: at(1)},
 		{Count: 9, Reason: RefusedCommand, Object: "keys", Username: "blog", Command: "keys", First: at(1), Last: at(1)},
@@ -109,10 +110,13 @@ func TestRefused(t *testing.T) {
 	var lines []string
 	for _, r := range got {
 		lines = append(lines, fmt.Sprintf("%s %s %s %d %v %v", r.Reason, r.Command, r.NameStart, r.Count, r.CanAllow, r.InScript))
+		if r.BelowPrefix != (r.Command == "psubscribe") {
+			t.Errorf("below the prefix: %+v", r)
+		}
 	}
 	want := []string{
 		"command eval  214 true false", "key rpush laravel-database-queues:… 9 false false", "command flushdb  1 false false",
-		"command set  1 true true", "key get " + strings.Repeat("k", 40) + "… 1 false false", "channel subscribe news 1 false false", "auth   4 false false",
+		"command set  1 true true", "key get " + strings.Repeat("k", 40) + "… 1 false false", "channel psubscribe shop:… 1 false false", "channel subscribe news 1 false false", "auth   4 false false",
 	}
 	if !slices.Equal(lines, want) {
 		t.Fatalf("got\n%s", strings.Join(lines, "\n"))
@@ -123,6 +127,10 @@ func TestRefused(t *testing.T) {
 	mem.LogErr = errors.New("NOPERM User admin has no permissions to run the 'acl|log' command")
 	if _, err := NewService(mem).Refused(context.Background(), "shop"); !errors.Is(err, ErrPermissionDenied) {
 		t.Fatalf("refused: %v", err)
+	}
+	mem.LogErr = fmt.Errorf("read: %w", ErrTooLarge)
+	if _, err := NewService(mem).Refused(context.Background(), "shop"); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("a name of many megabytes: %v", err)
 	}
 }
 
