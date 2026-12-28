@@ -1,5 +1,5 @@
 import { Cmd, DocLink, Example, H2, Lead, Term, Terms, Ui } from "../articleParts";
-import { catalogOnly, countRowsSql } from "../commands";
+import { catalogOnly, countRowsSql, noViewsSql } from "../commands";
 
 export function PostgresMoveIn() {
   return (
@@ -58,7 +58,7 @@ export function PostgresMoveIn() {
       <p>Count here and on the old server. Both lists have to be the same.</p>
       <Cmd id="move-in-count" />
       <Example title="On the old server, as root">
-        {`${catalogOnly} \\\n  runuser -u postgres -- psql -X -At -d NAME <<'SQL'\n${countRowsSql}\nSQL`}
+        {`${catalogOnly} \\\n  runuser -u postgres -- psql -X -At -d NAME <<'SQL'\n${noViewsSql}\n${countRowsSql}\nSQL`}
       </Example>
       <p>
         If your application was writing in between, some numbers have grown there. On the day of the change it stands still,
@@ -227,10 +227,17 @@ export function TableDeleted() {
       <Terms>
         <Term name="When the links come back">
           Another table names one of the lost rows. Correct or delete that row there, and run the command again. The views
-          do not have to wait for that. This keeps only them, then run the command again:
+          do not have to wait for that. This keeps only them. Then run the command again:
         </Term>
       </Terms>
-      <Example title="In the same shell">{`LINKS=$(grep -v '^ALTER TABLE ' <<<"$LINKS")`}</Example>
+      <Example title="In the same shell">
+        {`KEYS=$(grep '^ALTER TABLE ' <<<"$LINKS")
+LINKS=$(grep -v '^ALTER TABLE ' <<<"$LINKS")`}
+      </Example>
+      <p>
+        When the row is corrected, type <code>LINKS=$KEYS</code> and run the command once more. That brings the foreign
+        keys.
+      </p>
       <H2>What is missing afterwards</H2>
       <ul>
         <li>Rows that were written between the backup and the mistake are lost.</li>

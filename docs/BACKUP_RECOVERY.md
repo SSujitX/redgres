@@ -244,7 +244,7 @@ ID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["backup_set
 SET=$BACKUPS/sets/$ID
 PG=/usr/lib/postgresql/19/bin
 # The defaults that a project gave its database must not stop the restore.
-export PGOPTIONS='-c role=none -c local_preload_libraries= -c quote_all_identifiers=off -c default_transaction_read_only=off -c statement_timeout=0 -c lock_timeout=0 -c transaction_timeout=0 -c idle_session_timeout=0 -c idle_in_transaction_session_timeout=0 -c array_nulls=on -c restrict_nonsystem_relation_kind='
+export PGOPTIONS='-c role=none -c local_preload_libraries= -c quote_all_identifiers=off -c default_transaction_read_only=off -c statement_timeout=0 -c lock_timeout=0 -c transaction_timeout=0 -c idle_session_timeout=0 -c idle_in_transaction_session_timeout=0 -c array_nulls=on -c restrict_nonsystem_relation_kind= -c search_path=pg_catalog'
 
 # Every line must end in OK.
 (cd "$SET" && python3 -c 'import json
@@ -409,7 +409,7 @@ Look into each copy before you delete it. The first command opens it, and closes
 ```bash
 unset COPY
 COPY=NAME
-look() { PGDATABASE="$COPY" PGOPTIONS="$PGOPTIONS -c default_transaction_read_only=on" sql; }
+look() { PGDATABASE="$COPY" PGOPTIONS="${PGOPTIONS% -c search_path=*} -c default_transaction_read_only=on" sql; }
 ASK="SELECT coalesce((SELECT datallowconn::text FROM pg_database WHERE datname = :'db'::name), 'none')"
 case "$(sql -At -v db="$COPY" <<<"$ASK")" in
 false)

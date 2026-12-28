@@ -75,9 +75,17 @@ export const catalogOnly = "PGOPTIONS='-c search_path=pg_catalog'";
  * SQL that a website or a stranger had a hand in goes to a psql that runs as root. With \! psql starts a program, and
  * the settings of the database decide where a string ends and such a command could begin. Between \restrict and
  * \unrestrict, with a key that nobody can guess, psql sends SQL and refuses every command of its own.
+ * psql also starts what stands behind a \! in one of its variables. So a value that \gset takes out of such a database
+ * is cast to a type of pg_catalog by its full name: the website can have types called regclass and oid as well.
  */
 const plainStrings = "PGOPTIONS='-c standard_conforming_strings=on -c client_encoding=UTF8'";
 const restrictKey = "K=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \\n')";
+
+/**
+ * For the administrator, before he counts. A website could put a view in the place of a table in between, and a view runs
+ * its functions with the rights of whoever reads it. An older PostgreSQL does not know the setting and goes on.
+ */
+export const noViewsSql = `SELECT set_config(name, 'view', false) FROM pg_settings WHERE name = 'restrict_nonsystem_relation_kind' \\g /dev/null`;
 
 /** Also for the old server, where the article on moving asks the same. */
 export const countRowsSql = `SELECT format('SELECT %L, count(*) FROM %I.%I', nspname || '.' || relname, nspname, relname)
@@ -1107,7 +1115,7 @@ pg_dump -h 127.0.0.1 -U "$ROLE" --format=custom --table-and-children="$TABLE" "$
     text: `${restrictKey}
 GONE=$(${plainStrings} \\
   psql -X -q -At -h 127.0.0.1 -U "$ROLE" -d "$FROM" -v ON_ERROR_STOP=1 -v name="$TABLE" <<'SQL'
-SELECT :'name'::regclass::oid AS id \\gset
+SELECT :'name'::pg_catalog.regclass::pg_catalog.oid AS id \\gset
 SET search_path = '';
 WITH RECURSIVE part (id) AS (
   SELECT :id::oid
@@ -1141,7 +1149,7 @@ SQL
     title: "What went with the table?",
     text: `LINKS=$(${plainStrings} \\
   psql -X -q -At -h 127.0.0.1 -U "$ROLE" -d "$FROM" -v ON_ERROR_STOP=1 -v name="$TABLE" <<'SQL'
-SELECT :'name'::regclass::oid AS id \\gset
+SELECT :'name'::pg_catalog.regclass::pg_catalog.oid AS id \\gset
 SET search_path = '';
 SELECT format('ALTER TABLE %s ADD CONSTRAINT %I %s;', conrelid::regclass, conname, pg_get_constraintdef(oid))
 FROM pg_constraint WHERE contype = 'f' AND confrelid = :id AND conrelid <> confrelid AND conparentid = 0;
@@ -1232,7 +1240,7 @@ part | PGDATABASE="\${INTO:?}" sql --single-transaction`,
     id: "restore-choose",
     group: "by-hand",
     title: "Choose the newest backup",
-    text: "BACKUPS=/var/lib/redgres/backups\nID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[\"backup_set_id\"])' \"$BACKUPS/current.json\")\nSET=$BACKUPS/sets/$ID\nPG=/usr/lib/postgresql/$(pg_lsclusters --no-header | awk '$2 == \"main\" { print $1; exit }')/bin\nexport PGOPTIONS='-c role=none -c local_preload_libraries= -c quote_all_identifiers=off -c default_transaction_read_only=off -c statement_timeout=0 -c lock_timeout=0 -c transaction_timeout=0 -c idle_session_timeout=0 -c idle_in_transaction_session_timeout=0 -c array_nulls=on -c restrict_nonsystem_relation_kind='\necho \"$SET\"",
+    text: "BACKUPS=/var/lib/redgres/backups\nID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[\"backup_set_id\"])' \"$BACKUPS/current.json\")\nSET=$BACKUPS/sets/$ID\nPG=/usr/lib/postgresql/$(pg_lsclusters --no-header | awk '$2 == \"main\" { print $1; exit }')/bin\nexport PGOPTIONS='-c role=none -c local_preload_libraries= -c quote_all_identifiers=off -c default_transaction_read_only=off -c statement_timeout=0 -c lock_timeout=0 -c transaction_timeout=0 -c idle_session_timeout=0 -c idle_in_transaction_session_timeout=0 -c array_nulls=on -c restrict_nonsystem_relation_kind= -c search_path=pg_catalog'\necho \"$SET\"",
     note: "Only remembers where things are, for the commands that follow. SET is the folder of the backup. Run them all in the same shell. For an older backup, change SET.",
   },
   {
@@ -1412,7 +1420,7 @@ SQL`,
     title: "Look into a copy",
     text: `unset COPY
 COPY=NAME
-look() { PGDATABASE="$COPY" PGOPTIONS="$PGOPTIONS -c default_transaction_read_only=on" sql; }
+look() { PGDATABASE="$COPY" PGOPTIONS="\${PGOPTIONS% -c search_path=*} -c default_transaction_read_only=on" sql; }
 ASK="SELECT coalesce((SELECT datallowconn::text FROM pg_database WHERE datname = :'db'::name), 'none')"
 case "$(sql -At -v db="$COPY" <<<"$ASK")" in
 false)
