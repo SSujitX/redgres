@@ -674,6 +674,7 @@ redgres_restore_previous_release() {
   local previous="$1" current_link="$2" rc=0
   [[ -n "${previous}" && -d "${previous}" ]] || return 1
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]]; then
+    redgres_drop_renewal_requests
     redgres_restore_rollback_runtime "${previous}" || return 1
   fi
   /usr/bin/ln -sfn "${previous}" "${current_link}"
@@ -851,6 +852,23 @@ redgres_drop_backup_requests() {
   redgres_run_as "${account}" /usr/bin/rm -f -- "${dir}"/{backup.request,restore.request,backup.stop} </dev/null 2>/dev/null || true
 }
 
+# Only while the job for the certificate is stopped. A version before 1.6.0 reads a renewal
+# or a new token as names that need a certificate, refuses them, and calls the certificate
+# that is in use failed from then on. The console that asked is stopped, so nobody waits for
+# the answer, and the hourly look of the job does both by itself.
+redgres_drop_renewal_requests() {
+  local dir="${REDGRES_VAR_DIR:-/var/lib/redgres}" active="${REDGRES_TLS_STATE_DIR:-/var/lib/redgres-tls}/active.request" account
+  case "$(/usr/bin/head -n1 -- "${active}" 2>/dev/null)" in
+    renew | new_token) /usr/bin/rm -f -- "${active}" || true ;;
+  esac
+  case "$(redgres_read_file "${dir}/tls-issue.request" | /usr/bin/tr -d '\000' | /usr/bin/head -n1)" in
+    renew | new_token)
+      account="$(redgres_folder_account "${dir}")" || return 0
+      redgres_run_as "${account}" /usr/bin/rm -f -- "${dir}/tls-issue.request" </dev/null 2>/dev/null || true
+      ;;
+  esac
+}
+
 # Live application update: checksum → extract → /opt/redgres/releases/<ver> → current → unit → restart → healthz.
 # Does not install PostgreSQL/Redis packages. Does not reverse data.
 # The running version is left alone when it is healthy and identical; pass
@@ -980,6 +998,7 @@ UNCHANGED
   redgres_env_sane
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]]; then
     redgres_clear_requests
+    redgres_drop_renewal_requests
     [[ "${restores}" -eq 1 ]] || redgres_drop_backup_requests
     ! declare -F redgres_fit_older_backup_timer >/dev/null 2>&1 || redgres_fit_older_backup_timer "${dest}/redgres" || true
   fi
@@ -1111,6 +1130,7 @@ redgres_rollback_apply() {
     fi
     redgres_env_sane
     redgres_clear_requests
+    redgres_drop_renewal_requests
     redgres_has_restore_job "${dest}/redgres" || redgres_drop_backup_requests
     ! declare -F redgres_fit_older_backup_timer >/dev/null 2>&1 || redgres_fit_older_backup_timer "${dest}/redgres" || true
     redgres_note_unfinished "${current_previous}"

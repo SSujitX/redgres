@@ -10,6 +10,11 @@ PathExists=/var/lib/redgres/tls-issue.request
 PathChanged=/var/lib/redgres-tls/active.request
 PathExists=/var/lib/redgres-tls/active.request
 Unit=redgres-tls-issue.service
+# The job removes every request, and waits a minute when it cannot. When it ends at once and
+# leaves one all the same, this unit fails instead of starting it without end. The job for
+# the logs brings it back. systemd 249 does not know this.
+TriggerLimitIntervalSec=1min
+TriggerLimitBurst=30
 
 [Install]
 WantedBy=multi-user.target

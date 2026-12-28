@@ -1,7 +1,8 @@
 [Unit]
 Description=Issue Redgres Let's Encrypt certificates for db/rs, and look after them
 Documentation=https://github.com/SSujitX/redgres
-# The path unit gives up for good when its service meets a start limit.
+# The path unit gives up for good when its service meets a start limit. That a request which
+# stays does not start this without end is the work of the script and of the path unit.
 StartLimitIntervalSec=0
 
 [Service]
