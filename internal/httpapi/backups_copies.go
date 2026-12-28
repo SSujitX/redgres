@@ -136,19 +136,25 @@ func copyOf(one *backupwork.SentCopy) *copyBody {
 	return out
 }
 
-// sentAt is when the copy of a backup was complete, or the zero time.
+// sentAt is when the copy of a backup was complete, or the zero time. With several backups a
+// day the tested one, which has to be there before a database is deleted, is often not the
+// last one that was sent.
 func sentAt(record *backupwork.Copies, backup string) time.Time {
-	if record == nil || record.Good == nil || record.Good.Backup != backup || record.Good.EndedAt == nil {
-		return time.Time{}
+	if record != nil {
+		for _, one := range []*backupwork.SentCopy{record.Good, record.Tested} {
+			if one != nil && one.Backup == backup && one.EndedAt != nil {
+				return *one.EndedAt
+			}
+		}
 	}
-	return *record.Good.EndedAt
+	return time.Time{}
 }
 
 // offHost puts together what is known of copies at another place: from the command of the
 // owner, and from the copies that Redgres sends itself. Whoever wants to know whether they
 // work asks this.
 func (s *Server) offHost(status backup.Status, record *backupwork.Copies) backupOffHostBody {
-	out := backupOffHostBody{Configured: s.cfg.BackupOffHostCommand != "" || record != nil, OffHostStatus: status.OffHost}
+	out := backupOffHostBody{Configured: s.cfg.BackupOffHostCommand != "" || record != nil, CommandAt: status.OffHost.LastGoodAt, OffHostStatus: status.OffHost}
 	if record == nil {
 		return out
 	}
@@ -227,7 +233,8 @@ func (c copyChoice) forHelper() copies.Choice {
 	}
 }
 
-// placeText names a place for the audit log. Nothing in it opens anything.
+// placeText names a place for the audit log. Nothing in it opens anything, because readChoice
+// lets no address through that is more than a host and a port.
 func placeText(p copystore.Place) string {
 	at := p.Address
 	if p.Kind == copystore.KindS3 {
@@ -259,6 +266,12 @@ func (s *Server) readChoice(w http.ResponseWriter, r *http.Request) (choice copy
 	}
 	if choice.FilePassword != "" && !backupfile.ValidPassword(choice.FilePassword) {
 		s.writeFilePasswordInvalid(w, r)
+		return choice, false
+	}
+	// Before anything is audited: an address can come with a user and a password in it. An
+	// empty secret is for the helper, which may still have the one of before.
+	if field := choice.forHelper().Place.Invalid(); field != "" && field != "key_id" && field != "secret" {
+		s.refuseCopies(w, r, copies.ChoiceError{Field: field}, "")
 		return choice, false
 	}
 	return choice, true

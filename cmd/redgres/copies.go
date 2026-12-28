@@ -28,6 +28,7 @@ import (
 	"github.com/SSujitX/redgres/internal/config"
 	"github.com/SSujitX/redgres/internal/copies"
 	"github.com/SSujitX/redgres/internal/copystore"
+	"github.com/SSujitX/redgres/internal/hoststats"
 	"github.com/SSujitX/redgres/internal/hostterm"
 	"github.com/SSujitX/redgres/internal/roothelper"
 	"github.com/SSujitX/redgres/internal/securefile"
@@ -51,6 +52,7 @@ const (
 // file of a backup on the command line, and the copies at the other place.
 type copiesCommand struct {
 	dir, record string
+	boot        string // the ID of the present start of this server
 	client      copies.Client
 	passwords   hostterm.Passwords
 	database    string
@@ -70,8 +72,9 @@ type copiesCommand struct {
 func newCopiesCommand() copiesCommand {
 	database, _ := config.InstalledSQLitePath(config.DefaultEnvFile) // only for the password, which then says why
 	typed := bufio.NewReader(os.Stdin)
+	boot, _ := hoststats.Boot()
 	return copiesCommand{
-		dir: copies.DefaultDir, record: backupwork.CopiesFile, client: copies.Client{Path: copies.DefaultSocket},
+		dir: copies.DefaultDir, record: backupwork.CopiesFile, boot: boot, client: copies.Client{Path: copies.DefaultSocket},
 		passwords: hostterm.Passwords{Dir: copies.DefaultDir}, database: database,
 		ownerHash: func(ctx context.Context) (string, error) { return installedOwnerHash(ctx, database) },
 		stop:      func(ctx context.Context) (bool, error) { return stopService(ctx, copiesService) },
@@ -259,7 +262,7 @@ func (c copiesCommand) list(ctx context.Context) error {
 	if record, err := copies.ReadRecord(c.record); err == nil {
 		c.explain(record)
 	}
-	store, files, err := c.connect(ctx, settings.Place, copystore.Options{})
+	store, files, err := c.connect(ctx, settings.Place, copystore.Options{}, "")
 	if err != nil {
 		return err
 	}
@@ -277,11 +280,16 @@ func (c copiesCommand) list(ctx context.Context) error {
 func (c copiesCommand) explain(record *backupwork.Copies) {
 	switch last := record.Last; {
 	case last == nil:
+	case last.EndedAt == nil && !record.Running(c.boot): // the server went down under it
+		fmt.Fprintf(c.out, "The last one, at %s, did not work: %s\nIt goes on by itself within half an hour.\n", dayText(last.StartedAt), troubleText(backupwork.CopyInterrupted, ""))
 	case last.EndedAt == nil:
 		fmt.Fprintf(c.out, "One is under way since %s: %s of %s.\n", dayText(last.StartedAt), sizeText(last.Sent), sizeText(last.Bytes))
 	case last.Failed != "":
 		fmt.Fprintf(c.out, "The last one, at %s, did not work: %s\n", dayText(last.StartedAt), troubleText(last.Failed, last.Detail))
-		if last.Again != nil {
+		// Of what was cut off, the look of every half hour wakes the helper, so the time in the record is too early.
+		if last.Failed == backupwork.CopyInterrupted && last.Again != nil && time.Until(*last.Again) < 30*time.Minute {
+			fmt.Fprintln(c.out, "It goes on by itself within half an hour.")
+		} else if last.Again != nil {
 			fmt.Fprintf(c.out, "It is tried again at %s.\n", dayText(*last.Again))
 		}
 	}
@@ -304,16 +312,27 @@ func (c copiesCommand) show(files []copystore.File, numbered bool) {
 	}
 }
 
-// connect opens the place and lists the copies of every server, the newest first.
-func (c copiesCommand) connect(ctx context.Context, place copystore.Place, options copystore.Options) (copystore.Store, []copystore.File, error) {
+// connect opens the place and lists the copies of every server, the newest first. When the key
+// may not list, it asks for the one called name alone.
+func (c copiesCommand) connect(ctx context.Context, place copystore.Place, options copystore.Options, name string) (copystore.Store, []copystore.File, error) {
 	store, err := c.open(ctx, c.dir, place, options)
 	if err != nil {
 		return nil, nil, trouble(err)
 	}
 	files, err := store.List(ctx, copies.IsCopy)
+	unseen := copystore.CodeOf(err) == copystore.ListRefused
+	if unseen && name != "" {
+		var size int64
+		if size, err = store.Size(ctx, name); err == nil {
+			files = []copystore.File{{Name: name, Size: size}}
+		}
+	}
 	if err != nil {
 		_ = store.Close()
-		return nil, nil, trouble(err)
+		if err = trouble(err); unseen && name == "" {
+			err = fmt.Errorf("%w. Your provider shows the names of the copies, and this brings one back: sudo %s backup fetch NAME", err, installedBinary)
+		}
+		return nil, nil, err
 	}
 	slices.SortFunc(files, func(a, b copystore.File) int {
 		first, _ := copies.ReadName(a.Name)
@@ -415,12 +434,12 @@ func (c copiesCommand) fetch(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	store, files, err := c.connect(ctx, place, options)
+	store, files, err := c.connect(ctx, place, options, name)
 	for errors.Is(err, errHostKey) {
 		if place, err = c.askHostKey(place, err); err != nil {
 			return err
 		}
-		store, files, err = c.connect(ctx, place, options)
+		store, files, err = c.connect(ctx, place, options, name)
 	}
 	if err != nil {
 		return err
@@ -663,7 +682,7 @@ func (c copiesCommand) askHostKey(p copystore.Place, err error) (copystore.Place
 	if !errors.As(err, &known) {
 		return p, err
 	}
-	fmt.Fprintf(c.say, "The other server shows this key: %s\nCompare it with what your provider says.\n", copystore.Fingerprint(known.Detail))
+	fmt.Fprintf(c.say, "The other server shows this key: %s\nCompare it. The provider of a storage box shows it on its page. If the other server is your own, this command shows it there:\n  ssh-keygen -lf %s\n", copystore.Fingerprint(known.Detail), hostKeyFile(known.Detail))
 	answer, err := c.line("Is it the right one? [y/N] ")
 	if err != nil {
 		return p, err
@@ -673,6 +692,18 @@ func (c copiesCommand) askHostKey(p copystore.Place, err error) (copystore.Place
 	}
 	p.HostKey = known.Detail
 	return p, nil
+}
+
+// hostKeyFile is where OpenSSH keeps the public half of such a key on its own server.
+func hostKeyFile(hostKey string) string {
+	kind := "rsa"
+	switch {
+	case strings.HasPrefix(hostKey, "ssh-ed25519 "):
+		kind = "ed25519"
+	case strings.HasPrefix(hostKey, "ecdsa-"):
+		kind = "ecdsa"
+	}
+	return "/etc/ssh/ssh_host_" + kind + "_key.pub"
 }
 
 // trouble says in words what is wrong with the place.
@@ -720,6 +751,7 @@ var troubles = map[string]string{
 	copystore.StorageFailed:    "the other side reported a fault of its own",
 	copystore.NotThere:         "the file is not there",
 	backupwork.CopyBackup:      "the backup on this server cannot be read",
+	backupwork.CopyAhead:       "the date of the backup lies in the future. Look at the clock of this server",
 	backupwork.CopyInterrupted: "the server or the service was stopped meanwhile",
 	backupwork.CopyAllowed:     copies.AllowedFile + " has a line that is no address and no network",
 }

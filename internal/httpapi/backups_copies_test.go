@@ -209,6 +209,16 @@ func TestAChoiceThatIsRefusedAtOnce(t *testing.T) {
 	}
 	f.refused(f.saveCopies(s3Choice+`,"command":"/bin/sh"`), http.StatusBadRequest, CodeValidationError, "")
 
+	// An address as a password manager gives it. Neither the test nor the save may put it in
+	// the audit log, which is part of every backup.
+	pasted := strings.Replace(s3Choice, `"kind":"s3","address":" https://S3.example.com/ "`, `"kind":"sftp","address":"sftp://backup:`+storageSecret+`@box.example.com","user":"backup","sign_in":"password"`, 1)
+	for _, rec := range []*httptest.ResponseRecorder{f.saveCopies(pasted), f.call(http.MethodPost, backupsPath+"/copies/test", "{"+pasted+"}")} {
+		if got := f.refused(rec, http.StatusBadRequest, CodeValidationError, ""); got.Fields["address"] != "invalid" {
+			t.Fatalf("%+v", got)
+		}
+	}
+	f.noSecrets(storageSecret)
+
 	// The passwords would be readable on the way.
 	for _, path := range []string{"/copies", "/copies/test"} {
 		method := http.MethodPost
@@ -335,6 +345,9 @@ func TestTheStatusKnowsTheCopies(t *testing.T) {
 
 	record := sentRecord(setA, made)
 	f.say(f.srv.backups.host.copies, record)
+	if got := f.status().OffHost; !got.CommandAt.Equal(older) {
+		t.Fatalf("the command and a copy: %+v", got)
+	}
 	if got := f.status().OffHost; !got.Configured || !got.Completed || !got.CopiedAt.Equal(*record.Good.EndedAt) || !got.LastGoodAt.Equal(*record.Good.EndedAt) || got.Failed != "command_failed" {
 		t.Fatalf("with a copy: %+v", got)
 	}
@@ -344,7 +357,7 @@ func TestTheStatusKnowsTheCopies(t *testing.T) {
 	record.Good.MadeAt = older // and the one of today did not work
 	record.Last.Failed = copystore.NoRoom
 	f.say(f.srv.backups.host.copies, record)
-	if got := f.status().OffHost; !got.Configured || got.Completed || got.CopiedAt != nil || !got.LastGoodAt.Equal(*record.Good.EndedAt) || got.Failed != "no_room" {
+	if got := f.status().OffHost; got.CommandAt != nil || !got.Configured || got.Completed || got.CopiedAt != nil || !got.LastGoodAt.Equal(*record.Good.EndedAt) || got.Failed != "no_room" {
 		t.Fatalf("a failed copy: %+v", got)
 	}
 }
@@ -415,7 +428,10 @@ func TestACopyLetsTheOwnerDeleteADatabase(t *testing.T) {
 	f.refused(drop("storefront"), http.StatusForbidden, CodeForbidden, "not_downloaded")
 	f.say(f.srv.backups.host.copies, sentRecord(setB, made))
 	f.refused(drop("storefront"), http.StatusForbidden, CodeForbidden, "not_downloaded") // that is another backup
-	f.say(f.srv.backups.host.copies, sentRecord(setA, made))
+	// One without a restore test has gone since, as with several backups a day.
+	record := sentRecord(setB, made.Add(time.Hour))
+	record.Tested = sentRecord(setA, made).Good
+	f.say(f.srv.backups.host.copies, record)
 	if rec := drop("other"); rec.Code == http.StatusOK {
 		t.Fatal("deleted a database that is not in the backup")
 	}

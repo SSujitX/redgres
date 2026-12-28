@@ -86,6 +86,8 @@ type Store interface {
 	Put(ctx context.Context, name string, size int64, from io.Reader) error
 	// List names the files of the folder whose name ours accepts.
 	List(ctx context.Context, ours func(name string) bool) ([]File, error)
+	// Size is that of one file, also for a key that may not list.
+	Size(ctx context.Context, name string) (int64, error)
 	// Open reads a file from an offset on.
 	Open(ctx context.Context, name string, from int64) (io.ReadCloser, error)
 	Delete(ctx context.Context, name string) error

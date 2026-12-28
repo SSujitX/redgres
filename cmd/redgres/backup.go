@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -17,8 +18,10 @@ import (
 
 	"github.com/SSujitX/redgres/internal/backup"
 	"github.com/SSujitX/redgres/internal/backupops"
+	"github.com/SSujitX/redgres/internal/backupwork"
 	"github.com/SSujitX/redgres/internal/buildinfo"
 	"github.com/SSujitX/redgres/internal/config"
+	"github.com/SSujitX/redgres/internal/copies"
 	"github.com/SSujitX/redgres/internal/database"
 )
 
@@ -93,7 +96,11 @@ func printBackupStatus(cfg config.Config) error {
 		automatic = "not known: " + err.Error()
 	}
 	fmt.Printf("automatic:         %s\n", automatic)
-	printStatus(os.Stdout, status, cfg.BackupOffHostCommand != "")
+	record, err := copies.ReadRecord(backupwork.CopiesFile)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		fmt.Printf("copies by Redgres: not known: %v\n", err)
+	}
+	printStatus(os.Stdout, status, cfg.BackupOffHostCommand != "", record)
 	return nil
 }
 
@@ -117,7 +124,20 @@ var untestedReason = map[string]string{
 	backup.ReasonRestoreFailed: "did not pass the restore test",
 }
 
-func printStatus(out io.Writer, status backup.Status, offHostConfigured bool) {
+// describeCopies says how the copies stand that Redgres sends away itself.
+func describeCopies(record *backupwork.Copies) string {
+	text := "none is complete yet"
+	if good := record.Good; good != nil && good.EndedAt != nil {
+		text = "completed, " + good.EndedAt.Format(time.RFC3339)
+	}
+	if code := record.Failing(); code != "" {
+		text += "; the last one did not work: " + troubleText(code, "")
+	}
+	return text + "\n                   more about it: sudo " + installedBinary + " backup copies"
+}
+
+// printStatus gets the record of the copies, or nil when Redgres sends none.
+func printStatus(out io.Writer, status backup.Status, offHostConfigured bool, record *backupwork.Copies) {
 	last, set, test, offHost := "never", "none", "none", "not configured"
 	if run := status.LastRun; run != nil {
 		last = run.Outcome + ", started " + run.StartedAt.Format(time.RFC3339)
@@ -138,6 +158,13 @@ func printStatus(out io.Writer, status backup.Status, offHostConfigured bool) {
 		offHost = "completed, " + status.OffHost.CopiedAt.Format(time.RFC3339)
 	} else if offHostConfigured {
 		offHost = "not completed"
+	}
+	if record != nil {
+		if own := offHost; own != "not configured" {
+			offHost = own + " (your command)\ncopies by Redgres: " + describeCopies(record)
+		} else {
+			offHost = describeCopies(record)
+		}
 	}
 	fmt.Fprintf(out, "last run:          %s\nlast backup:       %s\nlast restore test: %s\noff-host copy:     %s\n", last, set, test, offHost)
 	if b := status.LastBackup; b != nil {

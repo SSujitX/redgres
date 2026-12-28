@@ -26,7 +26,8 @@ func ReadRecord(path string) (*backupwork.Copies, error) {
 }
 
 // Resume wakes the helper when the record says that a copy was cut off or is to be tried
-// again. The timer of the backups asks for it every half hour.
+// again, or that none has gone to the place yet. The timer of the backups asks for it every
+// half hour.
 func Resume(ctx context.Context, path string, helper Client) error {
 	record, err := ReadRecord(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -35,7 +36,7 @@ func Resume(ctx context.Context, path string, helper Client) error {
 	if err != nil {
 		return err
 	}
-	if last := record.Last; last == nil || last.EndedAt != nil && last.Again == nil {
+	if last := record.Last; last != nil && last.EndedAt != nil && last.Again == nil {
 		return nil
 	}
 	return helper.Wake(ctx)

@@ -180,7 +180,7 @@ var wordsOf = map[ID]words{
 			case CopyFailed:
 				return "The last copy of the backups to a place outside of this server did not work."
 			case CopyNone:
-				return "No copy of a backup has left this server for a week or more. If the server is lost, so are they all."
+				return "No copies of the backups leave this server by themselves, and none was downloaded for a week or more. If the server is lost, the newest backups are lost with it."
 			}
 			return "The newest backups have no copy outside of this server."
 		},

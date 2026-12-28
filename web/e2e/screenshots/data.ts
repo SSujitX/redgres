@@ -610,7 +610,7 @@ const backup = {
   last_run: { finished_at: lastRun.ended, outcome: "succeeded", failure_code: null },
   last_backup: { completed_at: lastBackup.made_at, database_count: 6, size_bytes: lastBackup.size_bytes, failed_databases: [], without: [], untested: [] },
   last_restore_test: { completed_at: lastRun.ended, outcome: "succeeded" },
-  off_host: { configured: true, completed: true, copied_at: lastCopy.ended_at, last_good_at: lastCopy.ended_at, failed: "" },
+  off_host: { configured: true, completed: true, copied_at: lastCopy.ended_at, last_good_at: lastCopy.ended_at, command_at: null, failed: "" },
   outside: [],
   copy_late: false,
   request_id: requestId,

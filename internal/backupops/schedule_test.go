@@ -1,6 +1,7 @@
 package backupops
 
 import (
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/SSujitX/redgres/internal/backupwork"
+	"github.com/SSujitX/redgres/internal/copies"
 )
 
 func TestScheduleOfTheOwner(t *testing.T) {
@@ -41,6 +43,31 @@ func TestScheduleOfTheOwner(t *testing.T) {
 	}
 	if got := s.chosen(); !got.Enabled || got.KeepDays != backupwork.MaxKeepDays {
 		t.Errorf("a folder in its place: %+v", got)
+	}
+}
+
+// systemd stops the look after 30 seconds, and it has to be over before that also when a copy
+// waits for a helper that does not answer.
+func TestALookDoesNotWaitForTheHelperOfTheCopies(t *testing.T) {
+	dir, err := os.MkdirTemp("", "rd") // the path of a socket is short
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	socket := filepath.Join(dir, "s")
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: socket, Net: "unix"}) // as systemd does for a service that does not start
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	record := filepath.Join(dir, "copies.json")
+	if err := os.WriteFile(record, []byte(`{"last":{"ended_at":"2026-12-28T02:41:00Z","failed":"no_connection","again":"2026-12-28T02:46:00Z"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	said, begun := "", time.Now()
+	goOn(t.Context(), record, copies.Client{Path: socket}, func(format string, _ ...any) { said = format })
+	if took := time.Since(begun); took > 15*time.Second || said == "" {
+		t.Fatalf("after %s: %q", took, said)
 	}
 }
 

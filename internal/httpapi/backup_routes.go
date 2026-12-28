@@ -40,6 +40,8 @@ type backupRunBody struct {
 
 type backupOffHostBody struct {
 	Configured bool `json:"configured"`
+	// CommandAt is the part of LastGoodAt that the command of the owner has done.
+	CommandAt *time.Time `json:"command_at"`
 	backup.OffHostStatus
 }
 

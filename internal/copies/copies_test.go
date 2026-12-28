@@ -98,6 +98,12 @@ func (p *place) List(_ context.Context, ours func(string) bool) (out []copystore
 	return out, p.failing("list")
 }
 
+func (p *place) Size(_ context.Context, name string) (int64, error) {
+	p.Lock()
+	defer p.Unlock()
+	return int64(len(p.files[name])), nil
+}
+
 func (p *place) Open(_ context.Context, name string, from int64) (io.ReadCloser, error) {
 	p.Lock()
 	defer p.Unlock()
@@ -217,7 +223,10 @@ func (f *fixture) record() backupwork.Copies {
 func (f *fixture) until(what string, ok func(backupwork.Copies) bool) backupwork.Copies {
 	f.Helper()
 	for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
-		if record, err := ReadRecord(f.Record); err == nil && ok(*record) {
+		f.mu.Lock() // Windows puts no new record over one that is being read
+		record, err := ReadRecord(f.Record)
+		f.mu.Unlock()
+		if err == nil && ok(*record) {
 			return *record
 		}
 	}
@@ -259,7 +268,7 @@ func TestTheFirstCopyAndWhatIsInIt(t *testing.T) {
 	}
 	record := f.until("there", there(setID(2)))
 	const name = "redgres-shop-1-2026-12-28-024100-1f2e3d4c.age"
-	if record.Good.Name != name || record.Tested != name || record.Good.Bytes != record.Good.Sent || record.Good.Failed != "" || !record.Good.MadeAt.Equal(made) {
+	if record.Good.Name != name || record.Tested.Name != name || record.Good.Bytes != record.Good.Sent || record.Good.Failed != "" || !record.Good.MadeAt.Equal(made) {
 		t.Fatalf("%+v", record.Good)
 	}
 	if names := f.place.names(); !slices.Equal(names, []string{name}) {
@@ -482,8 +491,8 @@ func TestAfterABackup(t *testing.T) {
 		t.Fatal(err)
 	}
 	record := f.until("there", there(setID(3)))
-	if f.place.puts != 2 || record.Tested != nameFor(now.Add(-3*time.Hour)) {
-		t.Fatalf("%d puts, tested %s", f.place.puts, record.Tested)
+	if f.place.puts != 2 || record.Tested.Name != nameFor(now.Add(-3*time.Hour)) {
+		t.Fatalf("%d puts, tested %+v", f.place.puts, record.Tested)
 	}
 	data := f.place.files[record.Good.Name]
 	file, err := backupfile.Open(bytes.NewReader(data), int64(len(data)), filePassword)
@@ -672,19 +681,25 @@ func TestAfterAStop(t *testing.T) {
 	if record := f.record(); record.Last.Failed != backupwork.CopyInterrupted || record.Last.Again == nil {
 		t.Fatalf("%+v", record.Last)
 	}
-	// As after a power cut, when nobody could write an end.
+	// Nobody could write an end of the last try. When the helper alone went down, the copy may
+	// be what ends it, and the pauses count.
+	f.pauses = []time.Duration{50 * time.Millisecond, time.Hour, 2 * time.Hour}
 	record := f.record()
-	record.Last.EndedAt, record.Last.Failed, record.Last.Again, record.BootID = nil, "", nil, "another start"
+	record.Last.EndedAt, record.Last.Failed, record.Last.Again, record.Last.Tries = nil, "", nil, len(f.pauses)+1
 	if err := writeJSON(f.Record, record, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	close(f.place.hold)
-	next := newFixture(t)
-	next.Dir, next.Record, next.catalog, next.place, next.pauses = f.Dir, f.Record, f.catalog, f.place, f.pauses
-	again, _ := next.serve()
-	if err := Resume(ctx, f.Record, again); err != nil { // as the timer does
+	next, _ := f.nextHelper()
+	if last := next.record().Last; last.Failed != backupwork.CopyInterrupted || last.Again == nil || time.Until(*last.Again) < time.Hour {
+		t.Fatalf("%+v", last)
+	}
+	// After a power cut it goes at once.
+	record.BootID = "another start"
+	if err := writeJSON(f.Record, record, 0o644); err != nil {
 		t.Fatal(err)
 	}
+	next, _ = f.nextHelper()
 	next.until("there", there(setID(1)))
 
 	// Nothing is left to do, so nobody is asked. This one would not answer.
@@ -692,11 +707,13 @@ func TestAfterAStop(t *testing.T) {
 	if err := errors.Join(Resume(ctx, f.Record, nobody), Resume(ctx, filepath.Join(t.TempDir(), "none.json"), nobody)); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(f.Record, []byte("{"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := Resume(ctx, f.Record, nobody); err == nil {
-		t.Fatal("a damaged record is not told")
+	for what, record := range map[string]string{"a damaged record is not told": "{", "the first copy to a place is forgotten": "{}"} {
+		if err := os.WriteFile(f.Record, []byte(record), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := Resume(ctx, f.Record, nobody); err == nil {
+			t.Fatal(what)
+		}
 	}
 }
 
@@ -765,6 +782,7 @@ func TestOldCopiesGo(t *testing.T) {
 func TestWhichCopiesAreTooOld(t *testing.T) {
 	at := func(day, hour int) string { return nameFor(time.Date(2026, 12, day, hour, 0, 0, 0, time.UTC)) }
 	list := []string{at(28, 22), at(28, 12), at(28, 2), at(27, 22), at(27, 2), at(26, 23), at(26, 22), at(26, 2), at(25, 22), at(25, 2), at(24, 22)}
+	now := time.Date(2026, 12, 28, 22, 0, 0, 0, time.UTC)
 	for name, test := range map[string]struct {
 		days      int
 		protected string
@@ -778,14 +796,17 @@ func TestWhichCopiesAreTooOld(t *testing.T) {
 		"many days":     {30, "", []string{at(26, 22), at(26, 2), at(25, 2)}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got := tooOld(list, test.days, test.protected); !slices.Equal(got, test.want) {
+			if got := tooOld(list, test.days, now, test.protected); !slices.Equal(got, test.want) {
 				t.Fatalf("got  %v\nwant %v", got, test.want)
 			}
 		})
 	}
-	// One from a wrong clock takes one place, and never all.
-	future := append([]string{nameFor(time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC))}, at(28, 2), at(27, 2), at(26, 2))
-	if got := tooOld(future, 3); !slices.Equal(got, []string{at(26, 2)}) {
+	// Those from a wrong clock, or made up, take the place of none.
+	future := []string{at(28, 2), at(27, 2), at(26, 2), at(25, 2)}
+	for year := 2090; year < 2099; year++ {
+		future = append(future, nameFor(time.Date(year, 1, 1, 0, 0, 0, 0, time.UTC)))
+	}
+	if got := tooOld(future, 3, now); !slices.Equal(got, []string{at(25, 2)}) {
 		t.Fatal(got)
 	}
 }

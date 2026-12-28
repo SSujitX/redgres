@@ -157,7 +157,9 @@ export function Backups() {
         <li>
           On the page <Ui>Backup and restore</Ui>, under <Ui>Copies away from this server</Ui>, choose <Ui>Set up</Ui> and
           type what your provider shows. <Ui>Test</Ui> writes a small file there, reads it and deletes it, and says in
-          words what is wrong.
+          words what is wrong. For SFTP it first shows the key of the other server, which begins with SHA256. On a server
+          of your own, this command shows the same key:
+          <Example title="On the other server">ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</Example>
         </li>
         <li>
           Choose a password for the copies and let your password manager save it. Without it nobody can open a copy, not
@@ -170,13 +172,15 @@ export function Backups() {
       <p>
         The page then says when the last copy arrived and how large it was. A copy that does not work is tried again after
         five minutes, half an hour and two hours, and the backup on this server is good all the same. <Ui>Overview</Ui>{" "}
-        says so when nothing has left the server for a week.
+        says so when nothing has left the server for a week. Databases that somebody made without Redgres are not in the
+        copies, and the page names them.
       </p>
       <Terms>
         <Term name="How long they stay">
-          Of the last two days every copy, and before that the newest of each day, for as many days as you choose. The last
-          complete copy and the last one whose restore test passed always stay. Redgres deletes only copies of this
-          server, so several servers can use one bucket.
+          Of the last two days every copy, and before that the newest of each day, for as many days as you choose. Days
+          without a copy do not count, so after a break the old ones are still there. The last complete copy and the last
+          one whose restore test passed always stay. Redgres deletes only copies of this server, so several servers can
+          use one bucket.
         </Term>
         <Term name="Safe from somebody who breaks in">
           Choose <Ui>Always, delete nothing</Ui>, a key that may not delete, and a storage that keeps old versions,
@@ -201,7 +205,8 @@ export function Backups() {
       <H2>Bring a copy back</H2>
       <p>
         A copy is the same file as a download. Load it from your provider in the browser and choose <Ui>Upload a backup</Ui>,
-        or bring it to the server with these commands. The first one names the copies that are there.
+        or bring it to the server with these commands. The first one names the copies that are there. If your key may not
+        list them, take the name from your provider and type it behind the second command.
       </p>
       <Cmd id="backup-copies" />
       <Cmd id="backup-fetch" />

@@ -79,15 +79,22 @@ func Due(ctx context.Context, out io.Writer) error {
 		return err
 	}
 	logf := func(format string, args ...any) { fmt.Fprintf(out, format+"\n", args...) }
-	// A copy that a restart of the server has cut off begins again.
-	if err := copies.Resume(ctx, backupwork.CopiesFile, copies.Client{Path: copies.DefaultSocket}); err != nil {
+	if installedSchedule(app, logf).due(time.Now(), lastRun(backupwork.BackupRunFile, logf).DailyAt) {
+		// It does not wait for the backup, which can take hours.
+		err = tool{path: systemctl, args: []string{"start", "--no-block", "redgres-backup.service"}, clean: true}.run(ctx)
+	}
+	goOn(ctx, backupwork.CopiesFile, copies.Client{Path: copies.DefaultSocket}, logf)
+	return err
+}
+
+// goOn wakes the helper for a copy that a restart of the server has cut off. systemd gives the
+// whole look 30 seconds, and a helper that does not answer must not use them up.
+func goOn(ctx context.Context, record string, helper copies.Client, logf func(format string, args ...any)) {
+	ctx, stop := context.WithTimeout(ctx, 5*time.Second)
+	defer stop()
+	if err := copies.Resume(ctx, record, helper); err != nil {
 		logf("a copy that was cut off does not go on: %v", err)
 	}
-	if !installedSchedule(app, logf).due(time.Now(), lastRun(backupwork.BackupRunFile, logf).DailyAt) {
-		return nil
-	}
-	// It does not wait for the backup, which can take hours.
-	return tool{path: systemctl, args: []string{"start", "--no-block", "redgres-backup.service"}, clean: true}.run(ctx)
 }
 
 // lastRun is what the file of the backup job says about the run before. Without it nothing

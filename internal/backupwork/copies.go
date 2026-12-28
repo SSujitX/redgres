@@ -22,6 +22,7 @@ const (
 // sentence for each.
 const (
 	CopyBackup      = "backup_unreadable" // the backup on this server
+	CopyAhead       = "backup_date"       // it lies in the future
 	CopyInterrupted = "interrupted"       // the server or the helper went down
 	CopyAllowed     = "allowed_list"      // the file of root with allowed addresses is damaged
 	CopyInternal    = "internal"
@@ -46,9 +47,9 @@ type Copies struct {
 	// Last is the copy under way, or how the last one ended. Good is the last complete one.
 	Last *SentCopy `json:"last,omitempty"`
 	Good *SentCopy `json:"good,omitempty"`
-	// Tested is the name of the newest copy whose backup passed its restore test. It is
-	// never deleted.
-	Tested string `json:"tested,omitempty"`
+	// Tested is the last complete one whose backup passed its restore test. With several
+	// backups a day that is often not Good. Neither of the two is ever deleted.
+	Tested *SentCopy `json:"good_tested,omitempty"`
 	// NotDeleted is the code for why old copies could not be deleted the last time.
 	NotDeleted string `json:"not_deleted,omitempty"`
 	BootID     string `json:"boot_id"`
@@ -72,6 +73,9 @@ type SentCopy struct {
 	// Again is when the same is tried once more. Tries counts what was tried so far.
 	Again *time.Time `json:"again,omitempty"`
 	Tries int        `json:"tries,omitempty"`
+	// Relock says that it goes in any case, because the owner chose another password for the
+	// copies.
+	Relock bool `json:"relock,omitempty"`
 }
 
 // Failing is why the last copy did not work, or empty. While one is under way that is what

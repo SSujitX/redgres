@@ -342,7 +342,7 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
         />
       ) : null}
 
-      {server.copies && !helpless ? <CopiesCard copies={server.copies} backups={backups} csrf={csrf} go={go} look={look} accept={accept} /> : null}
+      {server.copies && !helpless ? <CopiesCard copies={server.copies} backups={backups} outside={outside} csrf={csrf} go={go} look={look} accept={accept} /> : null}
 
       <section className="care-section" aria-labelledby="backup-list">
         <div className="care-head">
@@ -357,7 +357,7 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
         </div>
         {outside.length > 0 ? (
           <p className="backup-outside">
-            <BroughtIn names={outside} lacking="A download is" go={go} />
+            <BroughtIn names={outside} lacking={server.copies?.on ? "A download and a copy away from this server are" : "A download is"} go={go} />
           </p>
         ) : null}
         {backups.length > 0 ? (
@@ -529,7 +529,7 @@ function pauseText(nextFrom: number, last: BackupRun | null): string {
   return `You made one ${last?.ended_at ? sinceThen(last.ended_at) : "a moment ago"}. The next one can begin ${next}.`;
 }
 
-/** When a backup last went to another place by itself, also with the command of the owner. The page works without it. */
+/** When the command of the owner last took a backup to another place. The page works without it. */
 function useCopied(lastRun: string | null): string | null {
   const [copiedAt, setCopiedAt] = useState<string | null>(null);
   useEffect(() => {
@@ -537,7 +537,7 @@ function useCopied(lastRun: string | null): string | null {
     fetchBackupStatus({ signal: controller.signal })
       .then(({ status, body }) => {
         if (!controller.signal.aborted && status === 200) {
-          setCopiedAt(body.off_host?.last_good_at ?? null);
+          setCopiedAt(body.off_host?.command_at ?? null);
         }
       })
       .catch(() => {});

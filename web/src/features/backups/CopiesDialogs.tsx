@@ -10,9 +10,9 @@ import { displayText } from "../../text/displayText";
 import { countOf } from "../../text/formatCount";
 import PasswordInput from "../auth/PasswordInput";
 import BackupDialog from "./BackupDialog";
-import { NotEncrypted, Said, type Go } from "./BackupParts";
+import { BroughtIn, NotEncrypted, Said, type Go } from "./BackupParts";
 import { copiesPassword } from "./copiesPassword";
-import { fieldProblems, placePhrase, placeTrouble } from "./copiesText";
+import { fieldProblems, hostKeyCommand, placePhrase, placeTrouble } from "./copiesText";
 import FilePassword, { isFilePassword, shortest } from "./FilePassword";
 
 type DialogProps = {
@@ -26,6 +26,7 @@ type DialogProps = {
 type Refusal = NonNullable<ApiErrorBody["error"]>;
 
 const keepChoices = [7, 14, 30, 60, 90, 180, 365];
+const usualDays = 30;
 /** What is wrong with a key that can do all but delete. */
 const addsOnly = new Set(["list_refused", "delete_refused"]);
 const title = "Copies away from this server";
@@ -112,6 +113,8 @@ function PlaceFields({ state, submitting, csrf }: { state: PlaceState; submittin
   const [shown, setShown] = useState(false);
   const { place, saved, problems, hostKey, setHostKey, change } = state;
   const kept = isSameDoor(place, saved);
+  /** The secret from before goes to no other door, so it has to be typed again. */
+  const again = !kept && saved?.kind === place.kind && (place.kind === "s3" || place.sign_in === saved.sign_in);
   const set = (part: Partial<NewPlace>) => change((now) => ({ ...now, ...part }));
   const field = (name: "address" | "bucket" | "region" | "folder" | "key_id" | "user", label: string, hint = "") => (
     <NameField label={label} name={name} value={place[name]} hint={hint} problem={problems[name]} readOnly={submitting} onChange={(value) => set({ [name]: value })} />
@@ -173,7 +176,7 @@ function PlaceFields({ state, submitting, csrf }: { state: PlaceState; submittin
           {field("bucket", "Bucket")}
           {field("region", "Region", "Leave it empty if your provider names none.")}
           {field("folder", "Folder in the bucket", "It can stay empty.")}
-          {field("key_id", "Access key ID", kept ? "Leave both empty to keep the key from before." : "")}
+          {field("key_id", "Access key ID", kept ? "Leave both empty to keep the key from before." : again ? "This is another place, so enter both halves of the key once more." : "")}
           {secret("Secret access key", "")}
         </div>
       ) : (
@@ -195,7 +198,7 @@ function PlaceFields({ state, submitting, csrf }: { state: PlaceState; submittin
           {place.sign_in === "key" ? (
             <PublicKey csrf={csrf} />
           ) : (
-            <div className="field-stack">{secret("Password of that user", kept ? "Leave it empty to keep the one from before." : "")}</div>
+            <div className="field-stack">{secret("Password of that user", kept ? "Leave it empty to keep the one from before." : again ? "This is another place or another key, so type the password once more." : "")}</div>
           )}
           {hostKey ? (
             <HostKeyQuestion
@@ -229,7 +232,9 @@ function HostKeyQuestion({ hostKey, submitting, onAnswer }: { hostKey: HostKey; 
       <Tick checked={hostKey.accepted} disabled={submitting} onChange={onAnswer}>
         I compared it, and this is my server
       </Tick>
-      <p className="field-hint">Your provider shows it on the page of the server. Redgres sends nothing to a server with another key.</p>
+      <p className="field-hint">The provider of a storage box shows it on its page. If the other server is your own, this command shows it there:</p>
+      <CopyCommand text={hostKeyCommand(hostKey.line)} label="Copy the command" />
+      <p className="field-hint">Redgres sends nothing to a server with another key.</p>
     </div>
   );
 }
@@ -280,7 +285,7 @@ function PublicKey({ csrf }: { csrf: string }) {
 type Rest = { password: string; again: string; saved: boolean; keepDays: number; afterOwn: boolean };
 
 function restOf(copies: Copies): Rest {
-  return { password: "", again: "", saved: false, keepDays: copies.on ? copies.keep_days : 30, afterOwn: copies.after_own };
+  return { password: "", again: "", saved: false, keepDays: copies.on ? copies.keep_days : usualDays, afterOwn: copies.after_own };
 }
 
 function isRestComplete({ password, again, saved }: Rest, on: boolean): boolean {
@@ -336,7 +341,7 @@ function RestFields({ value, on, submitting, onChange }: { value: Rest; on: bool
         <p id={`${id}-kept`} className="field-hint" role="status">
           {keepDays === 0
             ? "The key then needs no right to delete."
-            : "After two days only the newest of each day stays. Redgres deletes only copies of this server."}
+            : "After two days only the newest of each day stays. Days without a copy do not count. Redgres deletes only copies of this server."}
         </p>
       </div>
       <Tick checked={afterOwn} disabled={submitting} onChange={(next) => set({ afterOwn: next })}>
@@ -356,7 +361,7 @@ function Tick({ checked, disabled, onChange, children }: { checked: boolean; dis
 }
 
 /** The two steps to the first copy: a place that works, and then the password that locks the copies. */
-export function StartCopiesDialog({ copies, csrf, go, onSaved, ...rest }: DialogProps & { copies: Copies; onSaved: (copies: Copies) => void }) {
+export function StartCopiesDialog({ copies, outside, csrf, go, onSaved, ...rest }: DialogProps & { copies: Copies; outside: readonly string[]; onSaved: (copies: Copies) => void }) {
   const state = usePlace(null);
   const [isTested, setIsTested] = useState(false);
   /** It may not delete there. */
@@ -370,13 +375,16 @@ export function StartCopiesDialog({ copies, csrf, go, onSaved, ...rest }: Dialog
   async function test() {
     setSubmitting(true);
     setError("");
-    let result = await testPlace(choice, csrf).catch(() => null);
+    // With 0 days the server does not mind a key that may not delete, and nobody would hear of it.
+    let result = await testPlace({ ...choice, keep_days: values.keepDays || usualDays }, csrf).catch(() => null);
     const onlyAdds = addsOnly.has(result?.body.error?.fields?.place ?? "");
     setMayOnlyAdd(onlyAdds);
     if (onlyAdds) {
       // Good enough for copies that all stay, and many a key can do no more on purpose.
       setValues({ ...values, keepDays: 0 });
       result = await testPlace({ ...choice, keep_days: 0 }, csrf).catch(() => null);
+    } else if (mayOnlyAdd && values.keepDays === 0) {
+      setValues({ ...values, keepDays: usualDays }); // that was for the key from before
     }
     setSubmitting(false);
     if (result?.status === 200) {
@@ -401,6 +409,11 @@ export function StartCopiesDialog({ copies, csrf, go, onSaved, ...rest }: Dialog
         onCancel={rest.onCancel}
         onConfirm={() => void test()}
       >
+        {outside.length > 0 ? (
+          <p>
+            <BroughtIn names={outside} lacking="The copies are" go={go} />
+          </p>
+        ) : null}
         {open ? <PlaceFields state={state} submitting={submitting} csrf={csrf} /> : <NotEncrypted go={go} />}
         {submitting ? (
           <p className="field-hint" role="status">

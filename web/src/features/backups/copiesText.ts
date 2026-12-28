@@ -66,7 +66,9 @@ export function placeTrouble(code: string, detail = "", place?: Pick<CopyPlace, 
     case "backup_unreadable":
       return "The backup on this server cannot be read.";
     case "interrupted":
-      return "Your server was restarted meanwhile.";
+      return "It was cut off, because your server or Redgres was started again.";
+    case "backup_date":
+      return "The date of the backup lies in the future. Set the clock of your server right, make a new backup, and then choose Copy now.";
     case "allowed_list":
       return `The file ${allowedFile} has a line that is no address.`;
     default:
@@ -95,9 +97,27 @@ export function placePhrase({ kind, bucket, address, folder }: Pick<CopyPlace, "
   return folder ? [...at, ", folder ", [folder]] : at;
 }
 
-/** "The newest of each of the last 30 days" */
+/** "The newest of each of the last 30 days with a copy" */
 export function keptThere(days: number): string {
-  return days === 0 ? "All, nothing is deleted" : `The newest of each of the last ${countOf(days, "day")}`;
+  return days === 0 ? "All, nothing is deleted" : `The newest of each of the last ${countOf(days, "day")} with a copy`;
+}
+
+/** How often the server looks whether something was cut off. */
+const lookEvery = 30 * 60_000;
+
+/** When a copy that did not work is tried again. After a stop nobody keeps the minute: the next look of the server finds it. */
+export function nextTry({ failed, again, ended_at }: Pick<SentCopy, "failed" | "again" | "ended_at">): string {
+  // One with an end and no next try is not needed any more: its backup was deleted.
+  if (failed === "interrupted" && (again ? Date.parse(again) - Date.now() <= lookEvery : !ended_at)) {
+    return " It goes on by itself within half an hour.";
+  }
+  return again ? ` The next try is ${momentIn(again)}.` : "";
+}
+
+/** Shows on a server of one's own what the page asks to compare. `line` is the key that it showed. */
+export function hostKeyCommand(line: string): string {
+  const kind = line.startsWith("ssh-ed25519 ") ? "ed25519" : line.startsWith("ecdsa-") ? "ecdsa" : "rsa";
+  return `ssh-keygen -lf /etc/ssh/ssh_host_${kind}_key.pub`;
 }
 
 /** What is known of the last copy, as one sentence, or why it did not work. */

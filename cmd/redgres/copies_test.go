@@ -30,6 +30,7 @@ type otherPlace struct {
 	opened []copystore.Place
 	starts []int64
 	refuse error // the next connection
+	list   error // what the key says to a list
 }
 
 var errLine = &copystore.Error{Code: copystore.NoConnection}
@@ -49,7 +50,15 @@ func (p *otherPlace) List(_ context.Context, ours func(string) bool) (out []copy
 			out = append(out, copystore.File{Name: name, Size: int64(len(content))})
 		}
 	}
-	return out, nil
+	return out, p.list
+}
+
+func (p *otherPlace) Size(_ context.Context, name string) (int64, error) {
+	content, ok := p.files[name]
+	if !ok {
+		return 0, &copystore.Error{Code: copystore.NotThere}
+	}
+	return int64(len(content)), nil
 }
 
 func (p *otherPlace) Open(_ context.Context, name string, from int64) (io.ReadCloser, error) {
@@ -243,6 +252,26 @@ Bring one back with: sudo ` + installedBinary + ` backup fetch NAME
 	if got := c.out.String(); got != want {
 		t.Fatalf("got\n%s\nwant\n%s", got, want)
 	}
+	// The look of every half hour goes on with what was cut off, later than the record says.
+	c.out.Reset()
+	record = strings.Replace(record, "no_room", backupwork.CopyInterrupted, 1)
+	if err := os.WriteFile(c.record, []byte(record), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.list(t.Context()); err != nil || !strings.Contains(c.out.String(), "\nIt goes on by itself within half an hour.\n") || strings.Contains(c.out.String(), "It is tried again") {
+		t.Fatalf("%v %s", err, c.out)
+	}
+	// Nobody could write an end when the server went down.
+	for boot, want := range map[string]string{"this start": "One is under way since 28 Dec 2026, 02:41 UTC: 1 KB of 2 KB.\n", "another start": "did not work: the server or the service was stopped meanwhile\nIt goes on by itself within half an hour.\n"} {
+		c.out.Reset()
+		c.boot, record = "this start", `{"boot_id":"`+boot+`","last":{"started_at":"2026-12-28T02:41:00Z","sent":1024,"bytes":2048}}`
+		if err := os.WriteFile(c.record, []byte(record), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.list(t.Context()); err != nil || !strings.Contains(c.out.String(), want) {
+			t.Fatalf("%v %s", err, c.out)
+		}
+	}
 	c.place.refuse = &copystore.Error{Code: copystore.WrongRegion, Detail: "eu-west-1"}
 	c.fails(c.list(t.Context()), "another region: eu-west-1")
 }
@@ -311,6 +340,24 @@ func TestFetchGoesOnAfterABrokenLine(t *testing.T) {
 }
 
 // On a new server nobody has said where the copies are.
+// A key that may only write and read is a good choice, and the test of the console takes it.
+// Nobody can list with it, but whoever has the name of a copy gets it back.
+func TestFetchWithAKeyThatMayNotList(t *testing.T) {
+	c := newCopiesTest(t)
+	c.settings()
+	c.place.files, c.place.list = map[string][]byte{copyTwo: []byte("a copy")}, &copystore.Error{Code: copystore.ListRefused}
+	const hint = "redgres backup fetch NAME"
+	c.fails(c.list(t.Context()), hint)
+	c.fails(c.fetch(t.Context(), []string{"--to", c.in("a.age")}), hint)
+	c.fails(c.fetch(t.Context(), []string{copyOne, "--to", c.in("a.age")}), "the file is not there")
+	if err := c.fetch(t.Context(), []string{copyTwo, "--to", c.in("a.age")}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(c.in("a.age")); err != nil || string(got) != "a copy" {
+		t.Fatalf("%q, %v", got, err)
+	}
+}
+
 func TestFetchOnANewServer(t *testing.T) {
 	c := newCopiesTest(t, "", " https://S3.example.com/", "shop-backups", "", "", "AKIA1", "topsecret")
 	c.place.files = map[string][]byte{copyTwo: []byte("a copy")}
@@ -338,7 +385,7 @@ func TestFetchOnANewServer(t *testing.T) {
 	if got := c.place.opened; len(got) != 2 || got[0].HostKey != "" || got[1].HostKey != hostKey || got[1].SignIn != copystore.SignInKey || len(got[1].PrivateKey) == 0 {
 		t.Fatalf("%+v", got)
 	}
-	if text := c.say.String(); !strings.Contains(text, "ssh-ed25519 ") || !strings.Contains(text, copystore.Fingerprint(hostKey)) {
+	if text := c.say.String(); !strings.Contains(text, "ssh-ed25519 ") || !strings.Contains(text, copystore.Fingerprint(hostKey)) || !strings.Contains(text, "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub\n") {
 		t.Fatalf("%s", text)
 	}
 
@@ -464,7 +511,7 @@ func TestEveryTroubleOfAPlaceHasWords(t *testing.T) {
 			}
 		}
 	}
-	if len(codes) != 24 {
+	if len(codes) != 25 {
 		t.Fatalf("%d codes: %v", len(codes), codes)
 	}
 	for _, code := range codes {

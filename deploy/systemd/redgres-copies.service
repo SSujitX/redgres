@@ -22,6 +22,10 @@ StateDirectoryMode=0755
 Restart=on-failure
 RestartSec=30s
 TimeoutStopSec=30s
+# The account of the console can call this helper all the time. Its lines must not push
+# older entries, such as sign-ins, out of the journal.
+LogRateLimitIntervalSec=10min
+LogRateLimitBurst=200
 
 Nice=10
 IOSchedulingClass=best-effort

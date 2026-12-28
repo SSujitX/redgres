@@ -252,7 +252,7 @@ test("Overview says that no copy is outside, and leads to the page", async ({ sh
   await page.route(/\/api\/v1\/status(\?.*)?$/, (route) => route.fulfill({ json: status }));
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto("/");
-  const line = page.getByRole("main").getByText(/^No copy of a backup has left this server for a week or more\./);
+  const line = page.getByRole("main").getByText(/^No copies of the backups leave this server by themselves,/);
   await expect(line).toBeVisible();
   await expect(page.getByRole("button", { name: "Health: Healthy. Open Overview" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);

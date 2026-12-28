@@ -13,6 +13,7 @@ import (
 	"io"
 	"net"
 	"time"
+	"unicode/utf8"
 )
 
 const (
@@ -62,6 +63,19 @@ func WriteLine(w io.Writer, value any) error {
 	}
 	_, err = w.Write(append(line, '\n'))
 	return err
+}
+
+// Short cuts what a caller says about itself, before it goes into the journal of the system.
+func Short(text string) string {
+	const most = 128
+	if len(text) <= most {
+		return text
+	}
+	cut := most
+	for cut > 0 && !utf8.RuneStart(text[cut]) {
+		cut--
+	}
+	return text[:cut]
 }
 
 // Dial connects to the socket of a helper. The error never carries the reason

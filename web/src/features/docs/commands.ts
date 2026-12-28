@@ -932,7 +932,7 @@ SQL`,
     title: "Bring a copy back to this server",
     text: "/opt/redgres/current/redgres backup fetch",
     effect: "changes",
-    note: "Loads one into the folder in which you are, and asks which one. It changes nothing else. If it stops, the same command goes on from there. At the end it names the command that restores the file.",
+    note: "Loads one into the folder in which you are, and asks which one. It changes nothing else. If it stops, the same command goes on from there. At the end it names the command that restores the file. With a name behind it, it brings that one.",
   },
   {
     id: "backup-copies-allow",

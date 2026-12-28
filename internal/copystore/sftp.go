@@ -1,6 +1,7 @@
 package copystore
 
 import (
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -14,6 +15,7 @@ import (
 	"path"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
@@ -32,6 +34,8 @@ type sftpStore struct {
 	files  *sftp.Client
 	folder string
 	stop   func() bool // ends the watch over the context
+	// writing is there while a file is half at the place. It is closed when that is over.
+	writing atomic.Pointer[chan struct{}]
 }
 
 func parseHostKey(text string) (ssh.PublicKey, error) {
@@ -140,8 +144,18 @@ func openSFTP(ctx context.Context, p Place, options Options) (_ *sftpStore, err 
 	if err != nil {
 		return nil, connectionError(err)
 	}
-	// The libraries know no context. Without the connection they end at once.
-	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	s := &sftpStore{folder: cmp.Or(p.Folder, ".")}
+	// The libraries know no context. Without the connection they end at once. Before that, Put
+	// has a moment to take away what is half there: nobody may come to this place again.
+	stop := context.AfterFunc(ctx, func() {
+		if over := s.writing.Load(); over != nil {
+			select {
+			case <-*over:
+			case <-time.After(stopTime):
+			}
+		}
+		_ = conn.Close()
+	})
 	defer func() {
 		if err != nil {
 			stop()
@@ -160,11 +174,8 @@ func openSFTP(ctx context.Context, p Place, options Options) (_ *sftpStore, err 
 		}
 		return nil, &Error{Code: NotAStorage, err: err}
 	}
-	folder := p.Folder
-	if folder == "" {
-		folder = "."
-	}
-	return &sftpStore{conn: client, files: files, folder: folder, stop: stop}, nil
+	s.conn, s.files, s.stop = client, files, stop
+	return s, nil
 }
 
 func handshakeError(ctx context.Context, err error) error {
@@ -247,6 +258,12 @@ func (s *sftpStore) Put(ctx context.Context, name string, size int64, from io.Re
 	if free, known := s.free(); known && free < uint64(size) {
 		return &Error{Code: NoRoom, err: fmt.Errorf("%d bytes free", free)}
 	}
+	over := make(chan struct{})
+	s.writing.Store(&over)
+	defer func() { s.writing.Store(nil); close(over) }()
+	if ctx.Err() != nil { // the connection may be closed already
+		return ctx.Err()
+	}
 	partial := s.at(name + half)
 	file, err := s.files.OpenFile(partial, os.O_WRONLY|os.O_CREATE|os.O_TRUNC)
 	if err != nil {
@@ -257,7 +274,7 @@ func (s *sftpStore) Put(ctx context.Context, name string, size int64, from io.Re
 			_ = s.files.Remove(partial)
 		}
 	}()
-	exact := &exactReader{from: from, left: size}
+	exact := &exactReader{ctx: ctx, from: from, left: size}
 	sent, err := file.ReadFromWithConcurrency(exact, atOnce)
 	if short := exact.err.Load(); short != nil {
 		_ = file.Close()
@@ -305,6 +322,7 @@ func (s *sftpStore) rename(from, to string) error {
 // the source, apart from what was wrong with the server. The library reads in a
 // goroutine that can still be there when the server has said no.
 type exactReader struct {
+	ctx  context.Context
 	from io.Reader
 	left int64
 	err  atomic.Pointer[error]
@@ -316,6 +334,9 @@ func (r *exactReader) Read(p []byte) (int, error) {
 	}
 	n, err := r.from.Read(p[:min(int64(len(p)), r.left)])
 	r.left -= int64(n)
+	if err == nil && r.left > 0 {
+		err = r.ctx.Err()
+	}
 	if err != nil && r.left > 0 {
 		err = fmt.Errorf("what is sent ended too early: %w", err)
 		r.err.Store(&err)
@@ -335,6 +356,14 @@ func (s *sftpStore) List(ctx context.Context, ours func(string) bool) (out []Fil
 		}
 	}
 	return out, nil
+}
+
+func (s *sftpStore) Size(ctx context.Context, name string) (int64, error) {
+	info, err := s.files.Stat(s.at(name))
+	if err != nil {
+		return 0, s.problem(ctx, err, ReadRefused, NotThere)
+	}
+	return info.Size(), nil
 }
 
 func (s *sftpStore) Open(ctx context.Context, name string, from int64) (io.ReadCloser, error) {

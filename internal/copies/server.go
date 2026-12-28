@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -27,6 +28,9 @@ const (
 	handshake = 10 * time.Second
 	// recordStep is how often the record says how much has gone.
 	recordStep = 2 * time.Second
+	// clockStep is how far ahead the date of a backup may be, because the clock was set back a
+	// little meanwhile.
+	clockStep = 5 * time.Minute
 )
 
 // again is how long the helper waits before it tries a whole copy once more. The parts of
@@ -77,6 +81,7 @@ type job struct {
 	backup string // empty for the newest
 	asked  bool   // by the owner, for this one
 	force  bool   // also when it is there already: it is locked with another password now
+	newer  bool   // or an automatic one that was made since: the helper was stopped meanwhile
 	at     time.Time
 	tries  int
 }
@@ -179,7 +184,7 @@ func (h *Server) resume() {
 	}
 	state := described(settings)
 	if before, err := ReadRecord(h.Record); err == nil {
-		state.Last, state.Good, state.Tested, state.NotDeleted = before.Last, before.Good, before.Tested, before.NotDeleted
+		state.Last, state.Good, state.Tested, state.NotDeleted, state.BootID = before.Last, before.Good, before.Tested, before.NotDeleted, before.BootID
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		h.Log.Error("the record of the copies cannot be read", slog.String("error", err.Error()))
 	}
@@ -187,16 +192,27 @@ func (h *Server) resume() {
 	defer h.mu.Unlock()
 	h.state = &state
 	last := state.Last
-	if last == nil {
+	if last == nil { // nothing has gone to this place yet, and perhaps the owner had just chosen it
+		h.next = &job{at: h.now()}
 		return
 	}
 	if last.EndedAt == nil {
+		last.Tries = min(last.Tries, len(h.pauses)) // also the last try goes once more: the place did not refuse it
+		if state.BootID != h.boot {
+			last.Tries = 1 // the server went down, which says nothing against the place or the backup
+		}
 		h.failed(last, backupwork.CopyInterrupted, "", true)
 		h.write()
 	}
 	if last.Again != nil {
-		h.next = &job{backup: last.Backup, asked: true, at: *last.Again, tries: last.Tries}
+		h.next = &job{backup: last.Backup, asked: true, force: relocks(last), newer: true, at: *last.Again, tries: last.Tries}
 	}
+}
+
+// relocks reports whether a copy with a new password is still to come. Until it is there, only
+// one that opens with the password of before is at the place.
+func relocks(last *backupwork.SentCopy) bool {
+	return last != nil && last.Relock && (last.EndedAt == nil || last.Failed != "" || last.Again != nil)
 }
 
 // described is a record without anything that happened yet.
@@ -225,7 +241,7 @@ func (h *Server) handle(ctx context.Context, conn *net.UnixConn) {
 	if err != nil {
 		known := false
 		if reply, known = refusal(err); !known {
-			h.Log.Error("copies", slog.String("op", req.Op), slog.String("error", err.Error()))
+			h.Log.Error("copies", slog.String("op", req.Op), reason(err))
 		}
 		h.note(req, "refused", slog.String("reason", reply.Refused), slog.String("code", reply.Code))
 	}
@@ -319,7 +335,7 @@ func (h *Server) test(ctx context.Context, s Settings) error {
 		return &copystore.Error{Code: copystore.NoConnection}
 	}
 	if err != nil {
-		h.Log.Info("a place for copies did not pass its test", slog.String("error", err.Error()))
+		h.Log.Info("a place for copies did not pass its test", reason(err))
 	}
 	return err
 }
@@ -351,6 +367,8 @@ func (h *Server) save(ctx context.Context, req request) error {
 		if err := h.passwords().Set(req.Password, h.now()); err != nil {
 			return err
 		}
+	} else if _, err := h.passwords().On(); err != nil {
+		return err // they were turned off while the place was tested, and must stay off
 	}
 	before, _ := Load(h.Dir)
 	if err := save(h.Dir, settings); err != nil {
@@ -360,15 +378,23 @@ func (h *Server) save(ctx context.Context, req request) error {
 
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	state := described(settings)
+	state, force := described(settings), before.FilePassword != settings.FilePassword
 	if h.state != nil && samePlace(*h.state, state) {
+		force = force || relocks(h.state.Last) || h.next != nil && h.next.force
 		state.Good, state.Tested = h.state.Good, h.state.Tested
-		if last := h.state.Last; last != nil && last.EndedAt != nil {
-			state.Last = last
+		if h.state.Last != nil {
+			// The copy from before may need some seconds to end. Until the next one has begun, this
+			// tells the helper after a stop that one is still to come.
+			last := *h.state.Last
+			if last.Relock = force; last.EndedAt != nil {
+				at := h.now().UTC()
+				last.Again = &at
+			}
+			state.Last = &last
 		}
 	}
 	h.state = &state
-	h.replaceJob(&job{asked: true, force: before.FilePassword != settings.FilePassword, at: h.now()})
+	h.replaceJob(&job{asked: true, force: force, at: h.now()})
 	return h.write()
 }
 
@@ -431,12 +457,13 @@ func (h *Server) changePassword(req request) error {
 // queue takes a backup in. Only the newest that waits counts: with less time between two
 // backups than a copy takes, the ones in between are left out.
 func (h *Server) queue(backup string) error {
-	if _, err := Load(h.Dir); err != nil {
+	settings, err := Load(h.Dir)
+	if err != nil {
 		return err
 	}
 	wanted := &job{backup: backup, at: h.now()}
+	catalog, err := h.Catalog()
 	if backup == "" {
-		catalog, err := h.Catalog()
 		if err != nil {
 			return err
 		}
@@ -448,6 +475,13 @@ func (h *Server) queue(backup string) error {
 		}
 		wanted.asked = true
 	}
+	// One that cannot be opened is taken in all the same, and send writes down what is wrong.
+	var set *backupfile.Set
+	if err == nil {
+		if set, err = h.pick(catalog, *wanted, settings.AfterOwn); err == nil {
+			defer set.Close()
+		}
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.state == nil {
@@ -456,7 +490,17 @@ func (h *Server) queue(backup string) error {
 	if h.sentID == wanted.backup {
 		return ErrRunning
 	}
-	if good := h.state.Good; good != nil && good.Backup == wanted.backup {
+	if last := h.state.Last; relocks(last) && last.Backup == wanted.backup {
+		wanted.force = true
+	}
+	// What does not go must not take the place of the one that waits.
+	if set != nil {
+		if goes, there := h.goes(*wanted, set, settings.AfterOwn); there {
+			return ErrThere
+		} else if !goes {
+			return nil
+		}
+	} else if good := h.state.Good; good != nil && good.Backup == wanted.backup && !wanted.force {
 		return ErrThere
 	}
 	h.next = wanted
@@ -464,20 +508,24 @@ func (h *Server) queue(backup string) error {
 	return nil
 }
 
-// has reports whether a backup is at the place already.
-func (h *Server) has(backup string) bool {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.state != nil && h.state.Good != nil && h.state.Good.Backup == backup
+// goes reports whether a backup has to be sent, and there that nothing newer than what is at
+// the place would come of it. The console can write backups with any date. One that is not
+// newer than the last copy would take the name of an old one, or its day. The name has only
+// the seconds, so they count alone. mu is held.
+func (h *Server) goes(one job, set *backupfile.Set, afterOwn bool) (goes, there bool) {
+	last, good := h.state.Last, h.state.Good
+	// When the owner chose the place there was no backup, or the only one was still being
+	// tested. So the first one goes in any case, also one by hand.
+	if !one.asked && set.By == backupwork.ByOwner && !afterOwn && (last != nil || good != nil) {
+		return false, false
+	}
+	there = !one.force && good != nil && (good.Backup == set.ID || set.MadeAt.Unix() <= good.MadeAt.Unix() && !h.ahead(good.MadeAt))
+	return !there, there
 }
 
-// first reports whether nothing was sent to this place yet. When the owner chose it, there
-// was no backup, or the only one was still being tested. So the next goes, also one by hand.
-func (h *Server) first() bool {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.state != nil && h.state.Last == nil && h.state.Good == nil
-}
+// ahead reports whether a date lies in the future, so that the clock was wrong when it was
+// written, or somebody has made it up.
+func (h *Server) ahead(at time.Time) bool { return at.After(h.now().Add(clockStep)) }
 
 // replaceJob ends the copy that is on its way. mu is held.
 func (h *Server) replaceJob(next *job) {
@@ -527,12 +575,12 @@ func (h *Server) sendNext(ctx context.Context) {
 		return
 	}
 	one, turn := *h.next, h.turn
-	ctx, cancel := context.WithCancel(ctx)
+	own, cancel := context.WithCancel(ctx)
 	defer cancel()
 	h.next, h.stop, h.sentID = nil, cancel, "?" // until its ID is known
 	h.mu.Unlock()
 
-	err := h.send(ctx, one, turn)
+	err := h.send(own, one, turn)
 
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -541,13 +589,25 @@ func (h *Server) sendNext(ctx context.Context) {
 		return
 	}
 	last := h.state.Last
-	if err != nil && last != nil && last.EndedAt == nil {
+	switch ends := ctx.Err() != nil; {
+	case last == nil:
+	case err != nil && last.EndedAt == nil:
 		code, detail, soon := failureOf(err)
-		h.Log.Warn("a copy did not work", slog.String("backup", last.Backup), slog.String("code", code), slog.String("error", err.Error()))
-		h.failed(last, code, detail, soon && h.next == nil)
-		if last.Again != nil {
-			h.next = &job{backup: last.Backup, asked: true, at: *last.Again, tries: last.Tries}
+		h.Log.Warn("a copy did not work", slog.String("backup", last.Backup), slog.String("code", code), reason(err))
+		if ends { // that is no fault of the place, and what waits is forgotten with this helper
+			soon, last.Tries = true, 1
 		}
+		h.failed(last, code, detail, soon && (ends || h.next == nil))
+		if last.Again != nil && !ends {
+			h.next = &job{backup: last.Backup, asked: true, force: relocks(last), at: *last.Again, tries: last.Tries}
+		}
+	case last.EndedAt == nil: // a change of the settings has ended it, and now there is nothing to send
+		h.state.Last = nil
+	case ends && h.next != nil: // the next helper looks for the newest
+		at := h.now().UTC()
+		last.Again, last.Relock = &at, h.next.force
+	case h.next == nil:
+		last.Again = nil // there is nothing left to try
 	}
 	if err := h.write(); err != nil {
 		h.Log.Error("the record of the copies cannot be written", slog.String("error", err.Error()))
@@ -572,9 +632,12 @@ func (h *Server) send(ctx context.Context, one job, turn int) error {
 		if turn != h.turn {
 			return context.Canceled
 		}
-		last.StartedAt, last.Tries, last.Before = h.now().UTC(), one.tries+1, h.state.Failing()
+		last.StartedAt, last.Tries, last.Before, last.Relock = h.now().UTC(), one.tries+1, h.state.Failing(), one.force
 		h.state.Last, h.sentID = &last, last.Backup
-		return h.write()
+		if err := h.write(); err != nil { // a full disk here is no reason to keep the backup here
+			h.Log.Error("the record of the copies cannot be written", slog.String("error", err.Error()))
+		}
+		return nil
 	}
 	settings, err := Load(h.Dir)
 	if err != nil {
@@ -584,7 +647,7 @@ func (h *Server) send(ctx context.Context, one job, turn int) error {
 	if err != nil {
 		return errors.Join(begin(backupwork.SentCopy{Backup: one.backup}), errBackup, err)
 	}
-	set, err := h.pick(catalog, one)
+	set, err := h.pick(catalog, one, settings.AfterOwn)
 	if errors.Is(err, ErrNothing) {
 		return nil // the first one goes as soon as it is made
 	}
@@ -592,12 +655,24 @@ func (h *Server) send(ctx context.Context, one job, turn int) error {
 		return errors.Join(begin(backupwork.SentCopy{Backup: one.backup}), err)
 	}
 	defer set.Close()
-	if !one.asked && set.By == backupwork.ByOwner && !settings.AfterOwn && !h.first() || !one.force && h.has(set.ID) {
+	if set.ID != one.backup {
+		one.tries = 0 // those were of another one
+	}
+	h.mu.Lock()
+	goes := turn == h.turn
+	if goes {
+		goes, _ = h.goes(one, set, settings.AfterOwn)
+	}
+	h.mu.Unlock()
+	if !goes {
 		return nil
 	}
 	last := backupwork.SentCopy{Backup: set.ID, MadeAt: set.MadeAt, Name: nameOf(set, h.Sender), Bytes: set.Size}
 	if err := begin(last); err != nil {
 		return err
+	}
+	if h.ahead(set.MadeAt) {
+		return errAhead
 	}
 	store, err := h.open(ctx, h.Dir, settings.Place, h.Options)
 	if err != nil {
@@ -611,7 +686,7 @@ func (h *Server) send(ctx context.Context, one job, turn int) error {
 	// Parts of a copy that was cut off cost money and are not seen. A key that may not
 	// look for them sends all the same.
 	if err := store.Clean(ctx, mine); err != nil {
-		h.Log.Info("what earlier copies left could not be cleaned up", slog.String("error", err.Error()))
+		h.Log.Info("what earlier copies left could not be cleaned up", reason(err))
 	}
 	if err := push(ctx, store, last.Name, set, settings.FilePassword, h.progress(turn)); err != nil {
 		if ctx.Err() != nil {
@@ -625,7 +700,7 @@ func (h *Server) send(ctx context.Context, one job, turn int) error {
 	}
 	err = h.prune(ctx, store, settings.KeepDays, mine)
 	if err != nil {
-		h.Log.Warn("old copies could not be deleted", slog.String("error", err.Error()))
+		h.Log.Warn("old copies could not be deleted", reason(err))
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -638,17 +713,25 @@ func (h *Server) send(ctx context.Context, one job, turn int) error {
 	return nil
 }
 
-// pick opens the backup, or the newest one when that is gone.
-func (h *Server) pick(catalog string, one job) (*backupfile.Set, error) {
-	id := one.backup
+// pick opens the backup, or the newest one when none is named. In place of one that is gone,
+// or after a stop of the helper, that is the newest of those that go by themselves.
+func (h *Server) pick(catalog string, one job, afterOwn bool) (*backupfile.Set, error) {
+	id, looks := one.backup, h.HandedOver
 	if id != "" {
-		if _, err := os.Lstat(filepath.Join(catalog, setsFolder, id)); errors.Is(err, fs.ErrNotExist) {
+		folder := filepath.Join(catalog, setsFolder)
+		if _, err := os.Lstat(filepath.Join(folder, id)); errors.Is(err, fs.ErrNotExist) || one.newer {
 			id = ""
+			looks = func(info fs.FileInfo) error {
+				if info.Name() != one.backup && !afterOwn && madeBy(filepath.Join(folder, info.Name())) == backupwork.ByOwner {
+					return errors.New("it stays here")
+				}
+				return h.HandedOver(info)
+			}
 		}
 	}
 	if id == "" {
 		var err error
-		if id, err = Newest(catalog, h.now(), h.HandedOver); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if id, err = Newest(catalog, h.now(), looks); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return nil, errors.Join(errBackup, err)
 		}
 		if id == "" {
@@ -687,7 +770,7 @@ func (h *Server) arrived(turn int, passed bool) {
 	good := *last
 	h.state.Good = &good
 	if passed {
-		h.state.Tested = last.Name
+		h.state.Tested = &good
 	}
 	h.Log.Info("a copy is complete", slog.String("backup", last.Backup), slog.String("name", last.Name), slog.Int64("bytes", last.Bytes))
 	if err := h.write(); err != nil {
@@ -707,13 +790,14 @@ func (h *Server) prune(ctx context.Context, store copystore.Store, days int, min
 	h.mu.Lock()
 	var protected []string
 	if h.state != nil {
-		protected = append(protected, h.state.Tested)
-		if h.state.Good != nil {
-			protected = append(protected, h.state.Good.Name)
+		for _, one := range []*backupwork.SentCopy{h.state.Good, h.state.Tested} {
+			if one != nil {
+				protected = append(protected, one.Name)
+			}
 		}
 	}
 	h.mu.Unlock()
-	for _, name := range tooOld(names, days, protected...) {
+	for _, name := range tooOld(names, days, h.now().Add(clockStep), protected...) {
 		if err := store.Delete(ctx, name); err != nil {
 			return err
 		}
@@ -731,9 +815,16 @@ func (h *Server) write() error {
 	return writeJSON(h.Record, h.state, 0o644)
 }
 
+// reason is an error for the journal. The other side can have written most of it, and as much
+// as it likes.
+func reason(err error) slog.Attr {
+	text := err.Error()
+	return slog.String("error", strings.ToValidUTF8(text[:min(len(text), 500)], ""))
+}
+
 func (h *Server) note(req request, what string, more ...any) {
 	if req.Op == opKey || req.Op == opWake {
 		return
 	}
-	h.Log.Info("copies: "+what, append([]any{slog.String("op", req.Op), slog.String("actor", req.Actor), slog.String("client", req.Client)}, more...)...)
+	h.Log.Info("copies: "+what, append([]any{slog.String("op", req.Op), slog.String("actor", roothelper.Short(req.Actor)), slog.String("client", roothelper.Short(req.Client))}, more...)...)
 }

@@ -7,15 +7,17 @@ import ProgressBar from "../../components/ProgressBar";
 import { headingPlace } from "../docs/places";
 import { sizeOf } from "../server/words";
 import { repair } from "../server/MissingHelper";
-import { momentIn, newestToSend } from "./backupText";
+import { newestToSend } from "./backupText";
 import { Said, WayButton, type Go } from "./BackupParts";
 import { CopiesPlaceDialog, CopiesRestDialog, EndCopiesDialog, StartCopiesDialog } from "./CopiesDialogs";
-import { copiesHeading, copyState, keptThere, placePhrase, placeTrouble } from "./copiesText";
+import { copiesHeading, copyState, keptThere, nextTry, placePhrase, placeTrouble } from "./copiesText";
 import type { Taken } from "./useBackups";
 
 type CopiesCardProps = {
   copies: Copies;
   backups: Backup[];
+  /** Databases that nobody made with Redgres. */
+  outside: readonly string[];
   csrf: string;
   go: Go;
   look: () => void;
@@ -25,7 +27,7 @@ type CopiesCardProps = {
 type Open = "" | "start" | "place" | "rest" | "end";
 
 /** What the server sends to another place by itself, and what became of the last one. */
-export default function CopiesCard({ copies, backups, csrf, go, look, accept }: CopiesCardProps) {
+export default function CopiesCard({ copies, backups, outside, csrf, go, look, accept }: CopiesCardProps) {
   const [open, setOpen] = useState<Open>("");
   const [asking, setAsking] = useState(false);
   /** Why nothing was sent just now. */
@@ -94,7 +96,7 @@ export default function CopiesCard({ copies, backups, csrf, go, look, accept }: 
           {why ? (
             <p>
               The last copy did not work. {why}
-              {last?.again ? ` The next try is ${momentIn(last.again)}.` : ""}
+              {last ? nextTry(last) : ""}
               <WayButton way={last?.failed === "storage_failed" || last?.failed === "internal" ? "logs" : undefined} go={go} />
             </p>
           ) : null}
@@ -147,7 +149,7 @@ export default function CopiesCard({ copies, backups, csrf, go, look, accept }: 
         </p>
       ) : null}
 
-      {open === "start" ? <StartCopiesDialog {...dialog} onSaved={takeOver} /> : null}
+      {open === "start" ? <StartCopiesDialog {...dialog} outside={outside} onSaved={takeOver} /> : null}
       {open === "place" ? <CopiesPlaceDialog {...dialog} onSaved={takeOver} /> : null}
       {open === "rest" ? <CopiesRestDialog {...dialog} onSaved={takeOver} /> : null}
       {open === "end" ? <EndCopiesDialog {...dialog} onSaved={takeOver} /> : null}
