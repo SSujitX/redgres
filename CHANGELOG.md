@@ -6,6 +6,8 @@ What is not released yet stands under "Unreleased": one to three sentences about
 
 ## Unreleased
 
+## 1.6.0 (2026-12-28)
+
 Redgres now tells you when something is wrong, sends your backups away from the server by itself, and has room for 10 to 20 websites. It also closes a security hole: on some servers a hacked website could become the administrator of PostgreSQL. And pgAdmin opens again from the console, one closed database no longer takes the page **Databases** down, and a Redis that is stopped no longer costs you the backup.
 
 ### Upgrade notes
