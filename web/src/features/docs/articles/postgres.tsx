@@ -372,8 +372,8 @@ export function PostgresConnect() {
         Both forms encrypt, and neither proves that the server is yours. On this server and through a tunnel that does not
         matter. With a domain you can have the check. Use the name <code>db.example.com</code>, write{" "}
         <code>sslmode=verify-full</code> in place of <code>sslmode=require</code>, and leave <code>uselibpqcompat=true</code>{" "}
-        out. Prisma does not know that word up to version 6, and in no version for migrations. It would check nothing and
-        say nothing, so write <code>sslmode=require&amp;sslaccept=strict</code> there.
+        out. Prisma does not know <code>verify-full</code> up to version 6, and in no version for migrations. It would
+        check nothing and say nothing, so write <code>sslmode=require&amp;sslaccept=strict</code> there.
       </p>
       <H2>Open access to other computers</H2>
       <ol>
