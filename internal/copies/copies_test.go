@@ -700,18 +700,22 @@ func TestAfterAStop(t *testing.T) {
 		t.Fatal(err)
 	}
 	next, _ = f.nextHelper()
-	next.until("there", there(setID(1)))
+	done := next.until("there", there(setID(1)))
 
-	// Nothing is left to do, so nobody is asked. This one would not answer.
-	nobody := Client{filepath.Join(t.TempDir(), "s")}
-	if err := errors.Join(Resume(ctx, f.Record, nobody), Resume(ctx, filepath.Join(t.TempDir(), "none.json"), nobody)); err != nil {
+	// Nothing is left to do, so nobody is asked. This one would not answer. The helper still
+	// writes to its own record after the copy is there, so this is a file apart.
+	nobody, apart := Client{filepath.Join(t.TempDir(), "s")}, filepath.Join(t.TempDir(), "copies.json")
+	if err := writeJSON(apart, &done, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(Resume(ctx, apart, nobody), Resume(ctx, filepath.Join(t.TempDir(), "none.json"), nobody)); err != nil {
 		t.Fatal(err)
 	}
 	for what, record := range map[string]string{"a damaged record is not told": "{", "the first copy to a place is forgotten": "{}"} {
-		if err := os.WriteFile(f.Record, []byte(record), 0o644); err != nil {
+		if err := os.WriteFile(apart, []byte(record), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if err := Resume(ctx, f.Record, nobody); err == nil {
+		if err := Resume(ctx, apart, nobody); err == nil {
 			t.Fatal(what)
 		}
 	}
