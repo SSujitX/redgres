@@ -24,6 +24,7 @@ import (
 
 	"github.com/SSujitX/redgres/internal/cloudflare"
 	"github.com/SSujitX/redgres/internal/tlsops"
+	"github.com/SSujitX/redgres/internal/watch"
 )
 
 const oneDay = 24 * time.Hour
@@ -47,14 +48,16 @@ func TestJudgeCertificate(t *testing.T) {
 		service string
 		until   int
 		renewed bool
+		soon    bool
 	}{
 		"both the same":                    {ports: []databasePort{shows("postgres", -5, 85, name), shows("pgbouncer", -5, 85, name)}, state: certificateValid, service: "postgres", until: 85},
 		"22 of 90 days left":               {ports: []databasePort{shows("postgres", -68, 22, name)}, state: certificateValid, service: "postgres", until: 22},
-		"20 of 90 days left":               {ports: []databasePort{shows("postgres", -70, 20, name)}, state: certificateEnding, service: "postgres", until: 20},
+		"20 of 90 days left":               {ports: []databasePort{shows("postgres", -70, 20, name)}, state: certificateEnding, service: "postgres", until: 20, soon: true},
 		"12 of 45 days left":               {ports: []databasePort{shows("postgres", -33, 12, name)}, state: certificateValid, service: "postgres", until: 12},
-		"run out":                          {ports: []databasePort{shows("postgres", -100, -10, name)}, state: certificateExpired, service: "postgres", until: -10},
+		"run out":                          {ports: []databasePort{shows("postgres", -100, -10, name)}, state: certificateExpired, service: "postgres", until: -10, soon: true},
 		"one still shows the old one":      {ports: []databasePort{shows("postgres", -1, 89, name), shows("pgbouncer", -65, 25, name)}, renewal: tlsops.Renewal{Until: days(89)}, state: certificateOld, service: "pgbouncer", until: 25, renewed: true},
-		"run out, a newer one on the disk": {ports: []databasePort{shows("postgres", -95, -5, name)}, renewal: tlsops.Renewal{Until: days(60)}, state: certificateExpired, service: "postgres", until: -5, renewed: true},
+		"the old one ends soon":            {ports: []databasePort{shows("postgres", -80, 10, name), shows("pgbouncer", -1, 89, name)}, renewal: tlsops.Renewal{Until: days(89)}, state: certificateOld, service: "postgres", until: 10, renewed: true, soon: true},
+		"run out, a newer one on the disk": {ports: []databasePort{shows("postgres", -95, -5, name)}, renewal: tlsops.Renewal{Until: days(60)}, state: certificateExpired, service: "postgres", until: -5, renewed: true, soon: true},
 		"PgBouncer stopped":                {ports: []databasePort{shows("postgres", -5, 85, name), fails("pgbouncer", refused)}, state: certificateValid, service: "postgres", until: 85},
 		"for another name":                 {ports: []databasePort{shows("postgres", -5, 85, "db.example.net")}, renewal: tlsops.Renewal{Until: days(89)}, state: certificateOther, service: "postgres", until: 85},
 		"one does not encrypt":             {ports: []databasePort{shows("postgres", -5, 85, name), fails("pgbouncer", tlsops.ErrNoTLS)}, state: certificateNoTLS, service: "pgbouncer"},
@@ -62,7 +65,7 @@ func TestJudgeCertificate(t *testing.T) {
 	} {
 		t.Run(title, func(t *testing.T) {
 			got := judgeCertificate(now, name, tc.ports, tc.renewal)
-			if got.State != tc.state || got.Service != tc.service || (got.RenewedUntil != nil) != tc.renewed {
+			if got.State != tc.state || got.Service != tc.service || (got.RenewedUntil != nil) != tc.renewed || got.endsSoon != tc.soon {
 				t.Fatalf("got %+v", got)
 			}
 			if tc.until == 0 {
@@ -193,6 +196,24 @@ func TestAskDoor(t *testing.T) {
 		}, doorUnknown},
 		"the page of a tunnel that is down": {func(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "error code: 1033", 530)
+		}, doorSilent},
+		"a tunnel that goes away meanwhile": {func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/api/v1/healthz" {
+				redgres.ServeHTTP(w, r)
+				return
+			}
+			http.Error(w, "bad gateway", http.StatusBadGateway)
+		}, doorSilent},
+		"a limit on the way": {func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "error code: 1015", http.StatusTooManyRequests)
+		}, doorSilent},
+		"a check against robots": {func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cf-Mitigated", "challenge")
+			w.WriteHeader(http.StatusForbidden)
+		}, doorSilent},
+		"the sign-in of another provider": {func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Www-Authenticate", `Basic realm="x"`)
+			w.WriteHeader(http.StatusUnauthorized)
 		}, doorUnknown},
 		"sent somewhere else": {func(w http.ResponseWriter, r *http.Request) {
 			if r.Host != "console.example.com" {
@@ -329,7 +350,7 @@ func TestDomainHealthFindsWhatIsWrong(t *testing.T) {
 	if first.OpenSince.IsZero() || first.TokenRefusedSince.IsZero() {
 		t.Fatalf("trouble = %+v", first)
 	}
-	if told, err := srv.watchDomain(t.Context()); err != nil || !told.Open || !told.TokenRefused {
+	if told, err := srv.watchDomain(t.Context()); err != nil || !told.Open || !told.TokenRefused || !told.CertificateEnding {
 		t.Fatalf("the alerts hear %+v, %v", told, err)
 	}
 
@@ -354,6 +375,94 @@ func TestDomainHealthFindsWhatIsWrong(t *testing.T) {
 	getHealth(t, handler, cookie)
 	if after, _ := srv.domainTrouble(); !after.OpenSince.IsZero() || !after.TokenRefusedSince.IsZero() {
 		t.Fatalf("trouble = %+v", after)
+	}
+}
+
+// The error page of a tunnel that is away says nothing about the door, and neither does a
+// start of the console with nobody there. What was told stays, until somebody has looked.
+func TestWhoDoesNotAnswerEndsNoTrouble(t *testing.T) {
+	srv, _, _, _, api := newHealthServer(t, days(10))
+	now := time.Now()
+	wrong := func(srv *Server) string {
+		t.Helper()
+		srv.domainWatch.forget()
+		if _, err := srv.lookAtDomain(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		srv.lookAfter(t.Context(), now)
+		now = now.Add(watch.Every)
+		var ids []string
+		for _, f := range srv.alerts.watcher.Findings(now, nil) {
+			ids = append(ids, string(f.ID)+f.Params.Reason)
+		}
+		return strings.Join(ids, " ")
+	}
+	const all = "console_open certificate domain_token"
+	srv.door = doorTo(t, srv.Handler())
+	api.before = func(*http.Request) int { return http.StatusForbidden }
+	if got := wrong(srv); got != all {
+		t.Fatalf("wrong: %q", got)
+	}
+
+	works := srv.cfg
+	srv.door = doorTo(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "error code: 1033", 530) }))
+	api.before = func(*http.Request) int { return http.StatusBadGateway }
+	srv.cfg.PostgresPort, srv.cfg.PostgresPooledPort = closedPort(t), ""
+	if got := wrong(srv); got != all {
+		t.Errorf("while nobody answers: %q", got)
+	}
+	again := New(srv.cfg, srv.db, nil, srv.log, nil, nil)
+	again.door, again.cloudflare = srv.door, srv.cloudflare
+	if got := wrong(again); got != all {
+		t.Errorf("while nobody answers after a restart: %q", got)
+	}
+
+	// The certificate is still the old one, and Cloudflare Access is not what came.
+	again.door = doorTo(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "https://sign-in.example.net/", http.StatusFound)
+	}))
+	again.cfg.PostgresPort, api.before = works.PostgresPort, nil
+	if got := wrong(again); got != "certificate" {
+		t.Errorf("with another sign-in in front: %q", got)
+	}
+	again.cfg.PostgresPort = showCertificate(t, days(-1), days(89), "db.example.net")
+	if got := wrong(again); got != "certificateother" {
+		t.Errorf("with the certificate of another name: %q", got)
+	}
+	again.cfg.PostgresPort = closedPort(t)
+	if got := wrong(again); got != "certificateother" {
+		t.Errorf("while PostgreSQL does not answer: %q", got)
+	}
+	again.cfg.PostgresPort = showCertificate(t, days(-1), days(89), "db.example.com")
+	if got := wrong(again); got != "" {
+		t.Errorf("all is well, but %q", got)
+	}
+}
+
+func closedPort(t *testing.T) string {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	_, port, _ := net.SplitHostPort(listener.Addr().String())
+	return port
+}
+
+// Programs refuse these certificates now, so the next look is not a day away.
+func TestAWrongCertificateIsTrouble(t *testing.T) {
+	for _, state := range []string{certificateOther, certificateNoTLS} {
+		srv, _ := testServer(t, nil)
+		srv.noteDomainTrouble(domainLook{Certificate: &certificateLook{State: state}})
+		trouble := srv.domainWatch.trouble
+		if trouble.CertificateWrong != state || !trouble.any() || !trouble.CertificateKnown {
+			t.Errorf("%s: %+v", state, trouble)
+		}
+		finding := watch.Finding{ID: watch.CertificateEnds, Params: watch.Params{Reason: state}}
+		if said := watch.Sentence(finding, time.Now()); strings.Contains(said, "runs out") {
+			t.Errorf("%s: %q", state, said)
+		}
 	}
 }
 
@@ -516,6 +625,33 @@ func TestDomainHealthWhileADisconnectWaits(t *testing.T) {
 	}
 	if got := getHealth(t, handler, cookie); got.Certificate != nil || got.Door != nil || got.Token == nil || got.Token.State != tokenWorks {
 		t.Fatalf("%+v", got)
+	}
+}
+
+// A disconnect that Cloudflare refuses leaves the console where it was, and nobody looks at
+// its door meanwhile.
+func TestADisconnectThatWaitsDoesNotCloseTheDoor(t *testing.T) {
+	srv, handler, cookie, csrf, api := newHealthServer(t, days(80))
+	srv.door = doorTo(t, srv.Handler())
+	getHealth(t, handler, cookie)
+	api.before = func(*http.Request) int { return http.StatusForbidden }
+	if rec := serve(handler, authed(http.MethodDelete, "/api/v1/domain", cookie, csrf, "")); rec.Code != http.StatusForbidden {
+		t.Fatalf("disconnect: %d %s", rec.Code, rec.Body.String())
+	}
+	srv.domainWatch.forget()
+	if got := getHealth(t, handler, cookie); got.Door != nil {
+		t.Fatalf("door = %+v", got.Door)
+	}
+	if told, err := srv.watchDomain(t.Context()); err != nil || !told.Open || told.DoorUnknown {
+		t.Fatalf("the alerts hear %+v, %v", told, err)
+	}
+	again := New(srv.cfg, srv.db, nil, srv.log, nil, nil)
+	again.door, again.cloudflare = srv.door, srv.cloudflare
+	if _, err := again.lookAtDomain(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if told, err := again.watchDomain(t.Context()); err != nil || !told.DoorUnknown {
+		t.Fatalf("after a restart the alerts hear %+v, %v", told, err)
 	}
 }
 

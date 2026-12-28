@@ -364,9 +364,9 @@ export function ConnectDomain() {
           before the old one goes, then tries a renewal with it, without changing the certificate in use.
         </Term>
         <Term name="Everybody can reach the sign-in page">
-          Cloudflare lets everybody through to the console, and only your Redgres password protects it. In Zero Trust look
-          under Access at the application with the name of the console. It needs a rule that allows your e-mail address and
-          nobody else. If the application is gone, disconnect the domain here and connect it again. A rule that lets in
+          Cloudflare lets everybody through to the console, and only the sign-in of Redgres protects it. In Zero Trust
+          look under Access at the application with the name of the console. It needs a rule that allows your e-mail
+          address and nobody else. If the application is gone, disconnect the domain here and connect it again. A rule that lets in
           everybody after a sign-in at Cloudflare cannot be seen from here, so look there yourself after every change.
         </Term>
       </Terms>

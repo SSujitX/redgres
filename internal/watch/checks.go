@@ -16,7 +16,7 @@ const (
 	lowDiskPercent   = 10
 	lowDiskBytes     = 2 << 30
 	fullDiskPercent  = 5
-	manyConnections  = 85 // percent
+	manyConnections  = 90 // percent, as on the page Activity
 	allConnections   = 97
 	fullMemory       = 90 // percent
 	memoryTime       = 10 * time.Minute
@@ -44,6 +44,7 @@ const (
 	HoldsBackups     = "backups"
 	HoldsSystem      = "system"
 	markNewAddress   = "sign-in "
+	markStopped      = "stopped"
 )
 
 // Facts are the questions. One that is nil has no answer here, and an error means that
@@ -51,6 +52,7 @@ const (
 type Facts struct {
 	Records, Postgres, PgBouncer, Redis, PgAdmin, RedisInsight func(ctx context.Context) error
 
+	// Connections of PostgreSQL. most is what websites can have, without the reserved ones.
 	Connections func(ctx context.Context) (used, most int, err error)
 	RedisState  func(ctx context.Context) (RedisState, error)
 	Disks       func(ctx context.Context) ([]Disk, error)
@@ -104,10 +106,13 @@ type CopyState struct {
 
 // DomainState is what the last look at the domain found.
 type DomainState struct {
-	Open              bool      // the console answers without the sign-in of Cloudflare
+	Open              bool      // the console answers without another sign-in in front of it
 	TokenRefused      bool      // so the next renewal fails
 	CertificateUntil  time.Time // of the one that the databases show, or zero
-	CertificateEnding bool      // it should have been renewed long ago
+	CertificateEnding bool      // a newer one should be in use long ago
+	CertificateWrong  string    // why programs refuse the one that is shown: other, no_tls
+	// Nobody has answered since the start of the console, so nothing is known about it.
+	DoorUnknown, TokenUnknown, CertificateUnknown bool
 }
 
 type UpdateState struct {
@@ -177,6 +182,15 @@ var questions = []question{
 	{name: "sign_ins", ask: askSignIns},
 }
 
+// reasonOf is why something that runs let nobody in (platform.Refusal), or empty.
+func reasonOf(err error) string {
+	var refusal interface{ StatusReason() string }
+	if errors.As(err, &refusal) {
+		return refusal.StatusReason()
+	}
+	return ""
+}
+
 // service asks whether something answers.
 func service(name string, id ID, of func(*Facts) func(context.Context) error) question {
 	return question{name: name, ask: func(ctx context.Context, f *Facts, _ time.Time, _ int64) func(*state, time.Time) []answer {
@@ -188,7 +202,10 @@ func service(name string, id ID, of func(*Facts) func(context.Context) error) qu
 		if err := ping(ctx); errors.Is(err, ErrNotSetUp) {
 			a.is = absent
 		} else if err != nil {
-			a.is, a.level = bad, levelOf(id)
+			a.is, a.level, a.params = bad, levelOf(id), Params{Reason: reasonOf(err)}
+			if a.params.Reason == "" {
+				a.mark = markStopped // worse than a refusal, so it is told also after one
+			}
 		}
 		return func(*state, time.Time) []answer { return []answer{a} }
 	}}
@@ -354,13 +371,23 @@ func judgeCopy(c CopyState, _ time.Time) []answer {
 
 func judgeDomain(d DomainState, now time.Time) []answer {
 	open, ends, token := answer{id: ConsoleOpen, is: good}, answer{id: CertificateEnds, is: good}, answer{id: DomainToken, is: good}
-	if d.Open {
+	switch {
+	case d.DoorUnknown:
+		open.is = unknown
+	case d.Open:
 		open.is, open.level = bad, Serious
 	}
-	if d.TokenRefused {
+	switch {
+	case d.TokenUnknown:
+		token.is = unknown
+	case d.TokenRefused:
 		token.is, token.level = bad, Look
 	}
 	switch until := d.CertificateUntil; {
+	case d.CertificateUnknown:
+		ends.is = unknown
+	case d.CertificateWrong != "":
+		ends.is, ends.level, ends.params = bad, Serious, Params{Reason: d.CertificateWrong}
 	case until.IsZero():
 		ends.is = absent
 	case d.CertificateEnding:

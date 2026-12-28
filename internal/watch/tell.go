@@ -305,7 +305,7 @@ func (s *state) message(d *delivery, settings Settings, now time.Time, here *tim
 			item.Text = wordsOf[f.ID].over
 			paragraphs = append(paragraphs, item.Text)
 		} else {
-			item.Text, item.Help = Sentence(f, now), wordsOf[f.ID].help
+			item.Text, item.Help = Sentence(f, now), wordsFor(f).help
 			paragraph := item.Text
 			if f.Level != Note && f.ID != PasswordKnown { // which happened, and does not last
 				paragraph += "\nSince " + moment(f.Since, here) + "."
@@ -337,7 +337,7 @@ func (s *state) message(d *delivery, settings Settings, now time.Time, here *tim
 	troubles := len(news) - notes
 	switch {
 	case len(news) == 1 && !due:
-		title = short(news[0])
+		title = titleOf(news[0])
 	case len(news) > 0 && troubles == 0:
 		title = things(len(news), "thing") + " to know"
 	case len(news) > 0:
@@ -349,7 +349,7 @@ func (s *state) message(d *delivery, settings Settings, now time.Time, here *tim
 	case due:
 		m.Kind = notify.Reminder
 		if len(still) == 1 {
-			title = "still: " + short(still[0])
+			title = "still: " + titleOf(still[0])
 		} else {
 			title = things(len(still), "thing") + " still need a look"
 		}

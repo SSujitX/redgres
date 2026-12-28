@@ -16,9 +16,11 @@ type ServerStatus struct {
 	UptimeSeconds int64  `json:"uptime_seconds"`
 	// Connections counts every session that takes one of MaxConnections, the ones
 	// of this console and of the postgres user too.
-	Connections    int     `json:"connections"`
-	MaxConnections int     `json:"max_connections"`
-	LatencyMS      float64 `json:"latency_ms"`
+	Connections    int `json:"connections"`
+	MaxConnections int `json:"max_connections"`
+	// Kept is how many of them websites never get: the ones for postgres and the console.
+	Kept      int     `json:"-"`
+	LatencyMS float64 `json:"latency_ms"`
 	// CacheHitPercent is missing on a server that has not read anything yet.
 	CacheHitPercent *float64 `json:"cache_hit_percent,omitempty"`
 }
@@ -47,6 +49,7 @@ SELECT
 		WHERE ` + clientSessionSQL + `
 	),
 	pg_catalog.current_setting('max_connections')::int,
+	pg_catalog.current_setting('superuser_reserved_connections')::int + pg_catalog.current_setting('reserved_connections')::int,
 	(
 		SELECT (100.0 * sum(blks_hit) / NULLIF(sum(blks_hit) + sum(blks_read), 0))::float8
 		FROM pg_catalog.pg_stat_database
@@ -69,7 +72,7 @@ func (c PoolCatalog) ServerStatus(ctx context.Context) (ServerStatus, error) {
 	status := ServerStatus{LatencyMS: milliseconds(time.Since(start))}
 	var version string
 	if err := conn.QueryRow(ctx, serverStatusSQL).Scan(
-		&version, &status.UptimeSeconds, &status.Connections, &status.MaxConnections, &status.CacheHitPercent,
+		&version, &status.UptimeSeconds, &status.Connections, &status.MaxConnections, &status.Kept, &status.CacheHitPercent,
 	); err != nil {
 		return ServerStatus{}, ErrUnavailable
 	}

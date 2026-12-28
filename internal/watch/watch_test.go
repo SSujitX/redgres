@@ -299,18 +299,135 @@ func TestLiveGoesFirst(t *testing.T) {
 	s := newServer(t)
 	s.down[PostgresDown] = true
 	s.minutes(3)
-	ids := func(live map[ID]bool) (got []string) {
+	ids := func(live map[ID]error) (got []string) {
 		for _, f := range s.w.Findings(s.now, live) {
-			got = append(got, string(f.ID)+" "+string(f.Level))
+			got = append(got, string(f.ID)+" "+string(f.Level)+f.Params.Reason)
 		}
 		return got
 	}
-	if got := ids(map[ID]bool{PostgresDown: true, RedisDown: false, PgAdminDown: false}); fmt.Sprint(got) != "[redis_down serious pgadmin_down look]" {
+	away := errors.New("canary")
+	if got := ids(map[ID]error{PostgresDown: nil, RedisDown: away, PgAdminDown: away}); fmt.Sprint(got) != "[redis_down serious pgadmin_down look]" {
 		t.Errorf("got %v", got)
 	}
-	if got := ids(map[ID]bool{PostgresDown: false}); fmt.Sprint(got) != "[postgres_down serious]" {
+	if got := ids(map[ID]error{PostgresDown: away}); fmt.Sprint(got) != "[postgres_down serious]" {
 		t.Errorf("got %v", got)
 	}
+	// The reason is the one of now, with an entry and without.
+	if got := ids(map[ID]error{PostgresDown: refusal("starting"), PgBouncerDown: refusal("auth_failed")}); fmt.Sprint(got) != "[postgres_down seriousstarting pgbouncer_down seriousauth_failed]" {
+		t.Errorf("got %v", got)
+	}
+}
+
+// refusal is the answer of something that runs and lets nobody in.
+type refusal string
+
+func (refusal) Error() string          { return "canary" }
+func (r refusal) StatusReason() string { return string(r) }
+
+// A service that is full is not down, and a restart is the wrong advice.
+func TestARefusalIsNoStop(t *testing.T) {
+	for _, one := range []struct {
+		id            ID
+		reason        string
+		title, advice string
+	}{
+		{PostgresDown, "too_many_connections", "all connections of PostgreSQL are in use", "the page Activity"},
+		{PostgresDown, "starting", "PostgreSQL is starting or stopping", "do not restart"},
+		{PostgresDown, "auth_failed", "PostgreSQL does not let Redgres in", "the page Logs"},
+		{PostgresDown, "permission_denied", "PostgreSQL does not let Redgres in", "the page Logs"},
+		{PostgresDown, "from the future", "PostgreSQL does not answer", "restart it there"},
+		{PgBouncerDown, "too_many_connections", "all connections of PgBouncer are in use", "the page Activity"},
+		{PgBouncerDown, "auth_failed", "PgBouncer does not let Redgres in", "the page Logs"},
+		{PgBouncerDown, "permission_denied", "PgBouncer does not let Redgres in", "the page Logs"},
+	} {
+		s := newServer(t)
+		ask := func(context.Context) error { return fmt.Errorf("ping: %w", refusal(one.reason)) }
+		if one.id == PostgresDown {
+			s.w.Facts.Postgres = ask
+		} else {
+			s.w.Facts.PgBouncer = ask
+		}
+		s.minutes(3)
+		if len(s.out.whole) != 1 || !s.out.whole[0].Serious {
+			t.Fatalf("%s %s: told %+v", one.id, one.reason, s.out.whole)
+		}
+		text := s.out.whole[0].Text
+		if stopped := strings.Contains(text, "does not answer"); stopped != (one.reason == "from the future") || !strings.Contains(text, one.advice) || stopped != strings.Contains(text, "restart it there") {
+			t.Errorf("%s %s: said %q", one.id, one.reason, text)
+		}
+		s.told("a: web-1: " + one.title)
+		s.minutes(24 * 60)
+		s.told("a: web-1: still: " + one.title)
+	}
+}
+
+// Who was told of a refusal does not know that the service stopped after it. That is
+// told once, however often the two take turns.
+func TestARefusalThatBecomesAStopIsTold(t *testing.T) {
+	s := newServer(t)
+	stopped := errors.New("canary")
+	var answer error = refusal("auth_failed")
+	s.w.Facts.Postgres = func(context.Context) error { return answer }
+	s.minutes(60)
+	s.told("a: web-1: PostgreSQL does not let Redgres in")
+	answer = stopped
+	s.minutes(1)
+	answer = refusal("auth_failed")
+	s.minutes(1)
+	answer = stopped
+	s.minutes(2)
+	s.told()
+	since := s.now
+	s.minutes(1)
+	text := s.out.whole[0].Text
+	s.told("a: web-1: PostgreSQL does not answer")
+	if !strings.Contains(text, "Since "+moment(since, time.UTC)+".") || !strings.Contains(text, "restart it there") {
+		t.Errorf("said %q", text)
+	}
+	for range 10 {
+		answer = refusal("starting")
+		s.minutes(4)
+		answer = stopped
+		s.minutes(4)
+	}
+	s.told()
+	answer = nil
+	s.minutes(6)
+	s.told("a: web-1: PostgreSQL answers again")
+}
+
+// The page Updates and clean-up cannot restart the two tools, and a domain that was set up
+// by hand has no sign-in of Cloudflare.
+func TestAdviceFitsWhatThereIs(t *testing.T) {
+	for id, command := range map[ID]string{PgAdminDown: "docker restart redgres-pgadmin", RedisInsightDown: "docker restart redgres-redisinsight"} {
+		if help := wordsOf[id].help; !strings.HasSuffix(help, command) || strings.Contains(help, "Updates") {
+			t.Errorf("%s: %q", id, help)
+		}
+	}
+	open := wordsOf[ConsoleOpen]
+	if all := open.text(Params{}, begin) + open.help + open.over; strings.Contains(all, "Cloudflare") {
+		t.Errorf("%q", all)
+	}
+}
+
+// After a restart of the console nobody has answered yet. What was wrong stays so.
+func TestNotKnownIsNoAllClear(t *testing.T) {
+	s := newServer(t)
+	domain := DomainState{Open: true, TokenRefused: true, CertificateUntil: begin.Add(10 * day), CertificateEnding: true}
+	ask := func(context.Context) (DomainState, error) { return domain, nil }
+	s.w.Facts.Domain = ask
+	s.minutes(1)
+	s.told("a: web-1: 3 things need a look")
+	s.restart()
+	s.w.Facts.Domain = ask
+	domain = DomainState{DoorUnknown: true, TokenUnknown: true, CertificateUnknown: true}
+	s.minutes(5)
+	s.told()
+	s.open(ConsoleOpen, CertificateEnds, DomainToken)
+	domain = DomainState{TokenUnknown: true, CertificateUntil: begin.Add(80 * day)}
+	s.minutes(1)
+	s.told("a: web-1: 2 things are fine again")
+	s.open(DomainToken)
 }
 
 func TestSignOfLife(t *testing.T) {
@@ -387,8 +504,8 @@ func TestLimits(t *testing.T) {
 		got  []answer
 		want string
 	}{
-		{"connections", judgeConnections([2]int{84, 100}, begin), "connections=good"},
-		{"many connections", judgeConnections([2]int{85, 100}, begin), "connections=look"},
+		{"connections", judgeConnections([2]int{89, 100}, begin), "connections=good"},
+		{"many connections", judgeConnections([2]int{90, 100}, begin), "connections=look"},
 		{"nearly all connections", judgeConnections([2]int{97, 100}, begin), "connections=serious"},
 		{"no limit known", judgeConnections([2]int{97, 0}, begin), ""},
 
@@ -434,6 +551,9 @@ func TestLimits(t *testing.T) {
 		{"14 days", judgeDomain(DomainState{CertificateUntil: begin.Add(14 * day), CertificateEnding: true}, begin), "console_open=good certificate=look domain_token=good"},
 		{"3 days", judgeDomain(DomainState{CertificateUntil: begin.Add(3 * day), CertificateEnding: true}, begin), "console_open=good certificate=serious domain_token=good"},
 		{"over", judgeDomain(DomainState{CertificateUntil: begin.Add(-day), CertificateEnding: true}, begin), "console_open=good certificate=serious domain_token=good"},
+		{"a certificate for another name", judgeDomain(DomainState{CertificateWrong: "other"}, begin), "console_open=good certificate=serious other domain_token=good"},
+		{"no encryption", judgeDomain(DomainState{CertificateWrong: "no_tls"}, begin), "console_open=good certificate=serious no_tls domain_token=good"},
+		{"nobody has answered", judgeDomain(DomainState{DoorUnknown: true, TokenUnknown: true, CertificateUnknown: true}, begin), "console_open=unknown certificate=unknown domain_token=unknown"},
 		{"open to everybody", judgeDomain(DomainState{Open: true, TokenRefused: true}, begin), "console_open=serious certificate=absent domain_token=look"},
 
 		{"updates", judgeUpdates(UpdateState{At: begin, Waiting: 2, Restart: true}, begin), "restart=look updates=look"},
@@ -689,12 +809,15 @@ func TestSentences(t *testing.T) {
 	if err := json.Unmarshal(raw, &file); err != nil {
 		t.Fatal(err)
 	}
-	shown := map[ID]bool{}
+	shown, reasons := map[ID]bool{}, map[string]bool{}
 	for _, one := range file.Sentences {
-		shown[one.ID] = true
+		shown[one.ID], reasons[string(one.ID)+" "+one.Params.Reason] = true, true
 		finding := Finding{ID: one.ID, Params: one.Params}
 		if got := Sentence(finding, file.Now); got != one.Text {
 			t.Errorf("%s: %q, want %q", one.ID, got, one.Text)
+		}
+		if w := wordsFor(finding); w.help == "" || w.because == nil && wordsOf[one.ID].because != nil && w.short == "" {
+			t.Errorf("%s with %q lacks words", one.ID, one.Params.Reason)
 		}
 		if short(finding) == "" {
 			t.Errorf("%s has no title", one.ID)
@@ -702,6 +825,11 @@ func TestSentences(t *testing.T) {
 	}
 	for _, id := range IDs() {
 		w, known := wordsOf[id]
+		for reason := range w.because {
+			if !reasons[string(id)+" "+reason] {
+				t.Errorf("%s with %q is not in the file", id, reason)
+			}
+		}
 		if !known || !shown[id] || w.help == "" || (w.over == "") != (id == NewAddress) {
 			t.Errorf("%s lacks words", id)
 		}

@@ -154,6 +154,22 @@ const debianCommands: readonly ServerCommand[] = [
     note: "Restarts every container on this server, Redis included. Applications lose their Redis connection for some seconds.",
   },
   {
+    id: "pgadmin-restart",
+    group: "services",
+    title: "Restart pgAdmin",
+    text: "docker restart redgres-pgadmin",
+    effect: "stops",
+    note: "Restarts only pgAdmin, and starts it when it was stopped. The databases go on.",
+  },
+  {
+    id: "redisinsight-restart",
+    group: "services",
+    title: "Restart Redis Insight",
+    text: "docker restart redgres-redisinsight",
+    effect: "stops",
+    note: "Restarts only Redis Insight, and starts it when it was stopped. Redis goes on.",
+  },
+  {
     id: "timers-list",
     group: "services",
     title: "Show when the planned jobs run next",

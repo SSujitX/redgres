@@ -17,21 +17,21 @@ Redgres does most of them itself, every minute, and writes to the owner ([next s
 
 | Check (`id`) | When it counts | Level |
 |---|---|---|
-| `records_down`, `postgres_down`, `pgbouncer_down`, `redis_down` | No answer three times in a row, a minute apart | serious |
+| `records_down`, `postgres_down`, `pgbouncer_down`, `redis_down` | No answer three times in a row, a minute apart. With a `reason` PostgreSQL or PgBouncer runs and refuses: all connections are in use, it is starting or stopping, or it does not let the console in | serious |
 | `pgadmin_down`, `redis_insight_down` | The same, asked on the loopback address | look |
 | `disk_databases`, `disk_backups`, `disk_system` | Less than 10% or less than 2 GB free; less than 5% is worse | look, serious |
 | `redis_save` | The last snapshot or the last write of the append-only file failed | serious |
 | `redis_full` | More than 90% of `maxmemory` with the policy `noeviction` | look |
-| `connections` | More than 85% of `max_connections`; from 97% it is worse | look, serious |
+| `connections` | 90% or more of the connections that websites can have (`max_connections` without the reserved ones); from 97% it is worse | look, serious |
 | `memory` | More than 90% used in every sample of ten minutes | look |
-| `console_open` | The console answers over its domain without the sign-in of Cloudflare in front of it, looked at once a day, and every hour while something is wrong | serious |
+| `console_open` | The console answers over its domain and no other sign-in is in front of it, looked at once a day, and every hour while something is wrong | serious |
 | `backup` | There is none, a chosen moment is 12 hours or more ago, the last one failed, or it has no good copy of a database, Redis or the records of Redgres. Not when automatic backups are off | look |
 | `backup` with `test_failed` | The last restore test failed, for a database or for Redis, and the backups after it had none. Over when a test passes. Not when the test was turned off since | look |
 | `backup` with `untested` | The last one was not tested, because the server had too little room or memory | note |
 | `backup_outside` | Databases that somebody made by hand are not in the file for a new server | note |
 | `copy` | With a place for copies: they have failed for 45 minutes, in which the same one was tried again twice, or the newest one outside of this server is too old: a week, or a day more than the longest gap between two backups | look |
 | `copy` with `none` | The same without a place for copies. A download counts as a copy | note |
-| `certificate` | The one that the databases show ends in 21 days or less (sooner when it was made for less than 90) and was not renewed; from 3 days it is worse | look, serious |
+| `certificate` | The one that the databases show ends in 21 days or less (sooner when it was made for less than 90) and no newer one is in use; from 3 days it is worse. Or programs refuse it now: `other`, it is not made for the domain, or `no_tls`, the connections are not encrypted | look, serious |
 | `domain_token` | Cloudflare refuses the token, so the next renewal fails | look |
 | `restart` | The server has needed a restart for 3 days | look |
 | `updates` | Updates have been waiting for 14 days | look |
@@ -40,9 +40,9 @@ Redgres does most of them itself, every minute, and writes to the owner ([next s
 | `sign_ins_refused` | Ten refused sign-ins within an hour | look |
 | `new_address` | A sign-in from an address not seen in 90 days (IPv6 by /64). Not on the first day of a server, and not when the owner turned it off | note |
 
-A service is over after five minutes in which it answered, or after an hour when it was down before within six hours. One message at the start, one a day while it lasts, one at the end.
+A service is over after five minutes in which it answered, or after an hour when it was down before within six hours. One message at the start, one a day while it lasts, one at the end. PostgreSQL or PgBouncer that refused first and then does not answer three times in a row is told once more.
 
-- **The whole server down** is what no message can say. Set up a watch service there too: Redgres calls its address every five minutes. healthchecks.io, Better Stack and Uptime Kuma also get the call for "something is wrong" while a serious check fails; another service gets no call then. Give it 15 minutes of grace, because an update or a restart takes a minute or two.
+- **The whole server down** is what no message can say. Set up a watch service there too: Redgres calls its address every five minutes. healthchecks.io, Better Stack and Uptime Kuma also get the call for "something is wrong" while a serious check fails; another service gets no call then. Give it 15 minutes of grace, because an update or a restart takes a minute or two. The same goes for a restart after which PostgreSQL or Redis does not come up: the console does not start without them, so only the watch service tells you. Then sign in as root and look at `journalctl --namespace redgres -u redgres` and at the log of the service.
 - **Before planned work** nothing has to be done for less than three minutes. For longer, pause the check at the watch service.
 - **Nothing arrives:** the row of the way in **Settings** says why, and **Test** tries it again. Most often the hosting company blocks the port for mail: `nc -vz smtp.example.com 587` on the server shows it. The log has a line `alerts` when a file cannot be read or written: `journalctl --namespace redgres -u redgres`.
 - **Files:** `/var/lib/redgres/secrets/alerts.json` (what was set up, with secrets) and `/var/lib/redgres/alerts-state.json` (what was told). Both are in no backup and in no file for a new server. Without the first nobody is told anything; without the second everything that is wrong now is told once more. To begin anew: `rm` the first one, then open **Settings**. No restart is needed.
@@ -405,7 +405,7 @@ runuser -u postgres -- psql -X -v role=app_shop <<<'GRANT :"role" TO redgres_adm
 
 ## All connections are in use
 
-Overview and the messages of the console say "All 100 connections are in use" when PostgreSQL answers with SQLSTATE 53300, and "PostgreSQL is starting or stopping" with 57P03. Neither means that it is down.
+Overview and the messages of the console say that all connections of PostgreSQL are in use when it answers with SQLSTATE 53300, and "PostgreSQL is starting or stopping" with 57P03. Neither means that it is down, and a restart is the wrong answer to both. All connections of PgBouncer are in use when it has as many clients as `max_client_conn`.
 
 1. As root, who holds them: `runuser -u postgres -- psql -Xc "SELECT datname, usename, state, count(*) FROM pg_stat_activity WHERE backend_type = 'client backend' GROUP BY 1, 2, 3 ORDER BY 4 DESC"`. PostgreSQL keeps `superuser_reserved_connections` for `postgres`, so this works when nothing else does.
 2. Restart or repair the program that holds too many. Let web applications use the pooled URL.

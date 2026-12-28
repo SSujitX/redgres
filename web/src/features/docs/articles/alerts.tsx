@@ -62,10 +62,13 @@ export function AlertsArticle() {
       </p>
       <H2>What Redgres checks</H2>
       <Terms>
-        <Term name="Services">PostgreSQL, PgBouncer, Redis, pgAdmin or Redis Insight does not answer three times in a row.</Term>
+        <Term name="Services">
+          PostgreSQL, PgBouncer, Redis, pgAdmin or Redis Insight does not answer three times in a row. Or PostgreSQL or
+          PgBouncer runs, but all its connections are in use.
+        </Term>
         <Term name="Disk">Less than 10% or less than 2 GB is free where the databases, the backups or the system lie.</Term>
         <Term name="Memory">More than 90% has been in use for ten minutes.</Term>
-        <Term name="PostgreSQL">More than 85% of the connections are in use.</Term>
+        <Term name="PostgreSQL">More than 90% of the connections for websites are in use.</Term>
         <Term name="Redis">
           It is more than 90% full and refuses to store more when it is full, or it cannot save its data to the disk.
         </Term>
@@ -74,9 +77,9 @@ export function AlertsArticle() {
           a place for copies outside of this server: they have not worked for 45 minutes, or the newest one is too old.
         </Term>
         <Term name="Domain">
-          The certificate of the databases runs out in three weeks or less and was not renewed. Cloudflare does not take
-          the token any more. Or everybody can reach the sign-in page, because the sign-in of Cloudflare is not in front
-          of it.
+          The certificate of the databases runs out in three weeks or less and no newer one is in use, or programs
+          refuse it. Cloudflare does not take the token any more. Or everybody can reach the sign-in page, because no
+          other sign-in is in front of it.
         </Term>
         <Term name="Updates">
           They have been waiting for more than 14 days, or the server has needed a restart for more than three days.
@@ -230,6 +233,14 @@ export function AlertsArticle() {
       <p>
         These three are also told when something serious goes wrong while the console still works, such as PostgreSQL that
         does not answer. Another service gets no more calls then, so it reports the server as well.
+      </p>
+      <p>
+        A watch service is also the only one that tells you when the server has restarted and PostgreSQL or Redis does not
+        come up: the console does not start without them. Sign in to the server as root and read the logs. See{" "}
+        <DocLink to="services" at="If a service does not start">
+          If a service does not start
+        </DocLink>
+        .
       </p>
       <p>
         During an update or a restart the calls stop for a minute or two. That is what the 15 minutes are for. Before you

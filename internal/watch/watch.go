@@ -159,7 +159,7 @@ type answer struct {
 	is     verdict
 	level  Level
 	params Params
-	mark   string // changes when the same check has something new to tell
+	mark   string // changes when the same check has something new to tell. Empty is nothing new.
 }
 
 // entry is what is remembered of a check that is not good.
@@ -170,6 +170,7 @@ type entry struct {
 	Level     Level      `json:"level"`
 	Params    Params     `json:"params"`
 	Mark      string     `json:"mark,omitempty"`
+	Marked    int        `json:"marked,omitempty"` // looks in a row with another mark
 	GoodSince *time.Time `json:"good_since,omitempty"`
 }
 
@@ -256,7 +257,20 @@ func (s *state) take(r rule, a answer, now time.Time) {
 			s.Entries[r.id] = e
 		}
 		e.Looks = min(e.Looks+1, threeLooks)
-		e.GoodSince, e.Level, e.Params, e.Mark = nil, a.level, a.params, a.mark
+		e.GoodSince, e.Level, e.Params = nil, a.level, a.params
+		switch {
+		case !e.Counts:
+			e.Mark = a.mark
+		case a.mark == "" || a.mark == e.Mark:
+			e.Marked = 0
+		case e.Marked+1 < r.looks:
+			e.Marked++
+		default:
+			e.Mark, e.Marked = a.mark, 0
+			if r.looks > 0 {
+				e.Since = now
+			}
+		}
 		if e.Looks >= r.looks && now.Sub(e.Since) >= r.patience {
 			e.Counts = true
 		}
@@ -268,6 +282,7 @@ func (s *state) take(r rule, a answer, now time.Time) {
 			delete(s.Entries, r.id)
 			return
 		}
+		e.Marked = 0
 		if e.GoodSince == nil || e.GoodSince.After(now) {
 			e.GoodSince = &now
 		}
@@ -360,20 +375,24 @@ func (w *Watcher) keep() {
 }
 
 // Findings is what needs the owner now. live is what somebody has just seen of the
-// services: true for one that answers. It goes before the last look, so that a page
-// never calls a service well that it cannot reach.
-func (w *Watcher) Findings(now time.Time, live map[ID]bool) []Finding {
+// services: nil for one that answers, otherwise what is wrong with it. It goes before the
+// last look, so that a page never calls a service well that it cannot reach.
+func (w *Watcher) Findings(now time.Time, live map[ID]error) []Finding {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	found := []Finding{}
 	for _, r := range rules {
 		e := w.state.Entries[r.id]
-		answers, seen := live[r.id]
+		err, seen := live[r.id]
 		switch {
-		case seen && answers:
-		case seen && e == nil:
-			found = append(found, Finding{ID: r.id, Level: levelOf(r.id), Since: now.UTC()})
-		case e != nil && (seen || e.Counts && (e.GoodSince == nil || r.stays)):
+		case seen && err == nil:
+		case seen:
+			finding := Finding{ID: r.id, Level: levelOf(r.id), Since: now.UTC(), Params: Params{Reason: reasonOf(err)}}
+			if e != nil {
+				finding.Since = e.Since.UTC()
+			}
+			found = append(found, finding)
+		case e != nil && e.Counts && (e.GoodSince == nil || r.stays):
 			found = append(found, Finding{ID: r.id, Level: e.Level, Since: e.Since.UTC(), Params: e.Params})
 		}
 	}

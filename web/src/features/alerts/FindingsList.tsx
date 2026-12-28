@@ -46,7 +46,7 @@ export default function FindingsList({ findings, onNavigate, onOpenSettings, onO
       <h2 id="overview-findings">{findings.some(({ level }) => level !== "note") ? "Needs a look" : "Good to know"}</h2>
       <ul>
         {findings.map((finding) => {
-          const place = placeOf(finding.id);
+          const place = placeOf(finding);
           const since = sinceText(finding, now);
           return (
             <li key={finding.id} className={`finding-${finding.level}`}>
