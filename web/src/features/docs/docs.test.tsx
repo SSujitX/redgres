@@ -258,7 +258,7 @@ describe("the articles", () => {
     expect(list).toBeGreaterThan(0);
     // The list of keys is that of the account that types it, and closing and opening need root.
     expect(said.slice(0, list)).toContain("before any sudo -i");
-    expect(said.slice(list, close)).toContain("sudo -i");
+    expect(said.slice(said.indexOf("From here on"), close)).toContain("need root. If you signed in with another name, type sudo -i first.");
     expect(said.slice(said.indexOf("If you locked yourself out"), open)).toContain("sudo -i");
   });
 
