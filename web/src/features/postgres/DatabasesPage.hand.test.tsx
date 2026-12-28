@@ -133,13 +133,19 @@ describe("a database that was made by hand", () => {
   });
 
   it("is an ordinary one after the command has run", async () => {
-    details = byHand;
+    details = { ...byHand, size: "", size_bytes: null };
+    list = [{ name: "shop", owner: "app_shop", size: "", size_bytes: null, connection_count: 3, managed: false }];
     const { region } = await open();
     details = { ...managed, saved_credential: { status: "missing" } };
+    list = [{ name: "shop", owner: "app_shop", size: "42 MB", connection_count: 3, managed: true }];
     fireEvent.click(within(region).getByRole("button", { name: "Check again" }));
     expect(await within(region).findByRole("button", { name: "Rotate" })).toBeEnabled();
     expect(within(region).queryByRole("region", { name: "Made by hand" })).toBeNull();
     expect(words(region)).toContain("Rotate makes a new password and saves it.");
+    // The list knows it as well.
+    fireEvent.click(screen.getByRole("button", { name: "All databases" }));
+    const rows = within(await screen.findByRole("list", { name: "Databases" })).getAllByRole("button").map(words);
+    expect(rows).toEqual(["shop app_shop 42.0 MB 3 connections"]);
   });
 
   it("is not handed over when its user is an administrator", async () => {

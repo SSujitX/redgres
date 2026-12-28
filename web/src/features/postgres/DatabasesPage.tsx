@@ -1461,7 +1461,11 @@ export default function DatabasesPage({
             <MadeByHand
               details={details}
               busy={loadingDetails}
-              onCheck={() => loadOpenAgain(selected)}
+              onCheck={() => {
+                loadOpenAgain(selected);
+                // The list names it as made by hand, too.
+                refreshList();
+              }}
               onSelectArticle={onSelectArticle}
             />
           ) : null}
