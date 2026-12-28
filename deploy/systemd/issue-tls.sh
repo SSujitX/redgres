@@ -44,14 +44,30 @@ certbot_output=""
 # certificate: renew or new_token.
 ANSWER=""
 action=""
+# The path unit starts this job again for as long as a request is there. So every end but a
+# stop of the unit answers the claimed one, and waits when a request cannot be removed.
+CLAIMED=0
+STUCK=0
+STOPPED=0
+PAUSE="${REDGRES_TLS_PAUSE_SECONDS:-60}"
 
 redgres_tls_cleanup() {
-  [[ -z "${certbot_output}" ]] || rm -f -- "${certbot_output}"
-  rm -f -- "${RUNNING}"
+  [[ -z "${certbot_output}" ]] || rm -f -- "${certbot_output}" || true
+  rm -f -- "${RUNNING}" || true
   # Stopped in the middle of a copy.
-  [[ -z "${TLS_TXN_DIR:-}" ]] || redgres_tls_copy_undo
+  [[ -z "${TLS_TXN_DIR:-}" ]] || redgres_tls_copy_undo || true
+  [[ "${STOPPED}" -eq 0 ]] || return 0
+  if [[ "${CLAIMED}" -eq 1 && -e "${ACTIVE_REQUEST}" ]]; then
+    redgres_tls_refuse dependency || true
+  fi
+  if [[ "${STUCK}" -eq 1 || -e "${ACTIVE_REQUEST}" ]]; then
+    printf 'A request could not be removed, so this job waits before it can start again.\n' >&2 || true
+    /usr/bin/sleep "${PAUSE}" || true
+  fi
 }
 trap redgres_tls_cleanup EXIT
+# The next run goes on with a claimed request.
+trap 'STOPPED=1; exit 143' HUP INT TERM
 
 # REDGRES_FOREIGN_FOLDER_BEGIN
 # For folders that another account can write to: the web process, postgres. It can
@@ -319,6 +335,24 @@ finally:
     os.close(state_dir)
     os.close(source_dir)
 PY
+}
+
+# The web process can put a folder, a pipe or a link in the place of its request. Nothing
+# takes that as one, and it would start this job without end. Its own account removes it,
+# so a link leads root nowhere, and a folder with something in it is renamed.
+redgres_tls_drop_request() {
+  local account
+  [[ -e "${REQUEST}" || -L "${REQUEST}" ]] || return 0
+  account="$(redgres_folder_account "${REQUEST%/*}")" || return 1
+  # shellcheck disable=SC2016
+  redgres_run_as "${account}" /usr/bin/timeout 20 /bin/bash -c '
+    if [[ -d "$1" && ! -L "$1" ]]; then
+      /usr/bin/rmdir -- "$1" || /usr/bin/mv -T -- "$1" "$(/usr/bin/mktemp -u "$1.not-a-file.XXXXXX")"
+    else
+      /usr/bin/rm -f -- "$1"
+    fi' redgres-drop "${REQUEST}" </dev/null >/dev/null 2>&1 || true
+  [[ ! -e "${REQUEST}" && ! -L "${REQUEST}" ]] || return 1
+  printf '%s was no request, so it was removed.\n' "${REQUEST}" >&2
 }
 
 redgres_tls_prepare_dest() {
@@ -656,7 +690,7 @@ redgres_tls_classify_certbot_failure() {
   local output="$1" retry_raw=""
   FAIL_REASON=dependency
   RETRY_AFTER=""
-  if grep -Eqi 'too many certificates|rate limit' "${output}"; then
+  if grep -Eqi 'rateLimited|too many (certificates|failed authorizations|new orders|new registrations|requests of a given type)|rate limit' "${output}"; then
     FAIL_REASON=rate_limited
     retry_raw="$(sed -nE 's/.*retry after ([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} UTC).*/\1/p' "${output}" | head -n1)"
     if [[ -n "${retry_raw}" ]]; then
@@ -800,12 +834,21 @@ redgres_tls_recorded_lineage() {
   printf '%s' "${lineage}"
 }
 
+# What certbot says is judged from this file. It is not in /tmp, which everybody can fill up.
+redgres_tls_certbot_output() {
+  certbot_output="${RESULT%/*}/certbot.output"
+  : 2>/dev/null >"${certbot_output}"
+}
+
 # ARGS: renewal|trial NAME [OPTION...]. Lets certbot renew one certificate and keeps how it ended.
 redgres_tls_certbot_renew() {
   local what="$1" name="$2" rc=0
   shift 2
-  [[ -n "${certbot_output}" ]] || certbot_output="$(/usr/bin/mktemp)" || return 1
-  redgres_tls_publish "${RUNNING}" "$(redgres_tls_now)" || return 1
+  if ! redgres_tls_certbot_output || ! redgres_tls_publish "${RUNNING}" "$(redgres_tls_now)"; then
+    redgres_tls_trace_try "${what}" dependency
+    printf 'The %s of the certificate did not begin, because %s takes no file.\n' "${what}" "${RESULT%/*}" >&2
+    return 1
+  fi
   # Its answer can take minutes, but one that never ends would hold up every later one.
   /usr/bin/timeout -k 30 900 "${CERTBOT}" renew --cert-name "${name}" --non-interactive \
     --no-random-sleep-on-renew "$@" >"${certbot_output}" 2>&1 || rc=$?
@@ -838,6 +881,23 @@ redgres_tls_first_name() {
   "${OPENSSL}" x509 -in "$1" -noout -ext subjectAltName 2>/dev/null | /usr/bin/sed -n 's/^[^:]*DNS:\([a-z0-9.-]*\).*/\1/p' | /usr/bin/head -n1
 }
 
+# Whether the console has another Cloudflare token than certbot: the request that came with
+# it was never taken, or was withdrawn.
+redgres_tls_token_waits() {
+  local copy="${RESULT%/*}/certbot-dns.ini" theirs
+  [[ -f "${copy}" ]] || return 1
+  theirs="$(redgres_read_file "${CREDS}" | /usr/bin/tr -d '\000')" || return 1
+  [[ -n "${theirs}" && "${theirs}" != "$(/usr/bin/cat -- "${copy}")" ]]
+}
+
+# ARGS: NAME. A trial at the test server of Let's Encrypt does everything that a renewal
+# does, and changes nothing.
+redgres_tls_try_token() {
+  redgres_tls_certbot_renew trial "$1" --dry-run || true
+  # What kept a renewal waiting was perhaps the old token.
+  TRACE[renewal_at]=""
+}
+
 # ARGS: [again]. Looks after the certificate that is there: renews it when certbot's own
 # timer did not, and brings it to both services when they do not show it. With "again"
 # it does both now, whatever it did before.
@@ -850,6 +910,14 @@ redgres_tls_look_after() {
   fi
   name="${lineage##*/}"
   redgres_tls_trace_read
+  if redgres_tls_token_waits; then
+    if redgres_tls_snapshot_credentials 2>/dev/null; then
+      printf 'The console has a new Cloudflare token. It is taken over and tried.\n'
+      redgres_tls_try_token "${name}"
+    else
+      printf 'The Cloudflare token of the console is not one, so the one of before stays.\n' >&2
+    fi
+  fi
   life="$(redgres_tls_life <"${lineage}/fullchain.pem")" || return 1
   from="${life% *}" until="${life#* }" now="$(/usr/bin/date -u '+%s')"
   # certbot renews when 30 days are left, or a third of the lifetime. After 5 more days it
@@ -865,9 +933,16 @@ redgres_tls_look_after() {
       : # Let's Encrypt said how long to wait.
     elif redgres_tls_certbot_renew renewal "${name}" "${force[@]}"; then
       life="$(redgres_tls_life <"${lineage}/fullchain.pem")" || return 1
+      # A new one says more than a trial that failed before it.
+      [[ "${life#* }" -le "${until}" ]] || TRACE[trial_at]="" TRACE[trial_failed]="" TRACE[trial_retry_after]=""
       until="${life#* }"
       printf 'The certificate is valid until %s.\n' "$(/usr/bin/date -u -d "@${until}" '+%Y-%m-%d')"
     fi
+  fi
+  # With time left certbot renews nothing. What the owner asks about then is the trial.
+  if [[ "${how}" == again && -n "${TRACE[trial_failed]:-}" && -z "${TRACE[renewal_failed]:-}" &&
+    "$(redgres_tls_epoch "${TRACE[trial_retry_after]:-}")" -le "${now}" ]]; then
+    redgres_tls_certbot_renew trial "${name}" --dry-run || true
   fi
   if [[ "${how}" == again ]] || ! /usr/bin/cmp -s "${lineage}/fullchain.pem" "${CERT_DIR}/fullchain.pem" ||
     { [[ "${TLS_PGBOUNCER}" == "1" ]] && redgres_tls_shows_older 6432 "${lineage}/fullchain.pem"; } ||
@@ -887,22 +962,19 @@ redgres_tls_look_after() {
   redgres_tls_trace_write
 }
 
-# The console has stored a new Cloudflare token and waits for how it goes. A trial at
-# the test server of Let's Encrypt does everything that a renewal does, and changes nothing.
+# The console has stored a new Cloudflare token and waits for how it goes.
 redgres_tls_new_token() {
   local lineage
   redgres_tls_snapshot_credentials || fail credentials
   if lineage="$(redgres_tls_recorded_lineage)"; then
     redgres_tls_trace_read
-    redgres_tls_certbot_renew trial "${lineage##*/}" --dry-run || true
-    # What kept a renewal waiting was perhaps the old token.
-    TRACE[renewal_at]=""
+    redgres_tls_try_token "${lineage##*/}"
   else
     TRACE=()
   fi
   redgres_tls_trace_write || fail dependency
   redgres_tls_look_after || true
-  [[ -f "${RENEWAL}" ]] || redgres_tls_trace_write
+  [[ -f "${RENEWAL}" ]] || redgres_tls_trace_write || fail dependency
 }
 
 # A certificate was made or found: what the last look said about another one is over, and
@@ -913,7 +985,8 @@ redgres_tls_answer() {
   [[ -z "${ANSWER}" || -f "${RENEWAL}" ]] || redgres_tls_trace_write || true
 }
 
-fail() {
+# ARGS: REASON [RETRY_AFTER]. Tells the console that its request failed, and ends the request.
+redgres_tls_refuse() {
   local reason="${1:-dependency}" retry_after="${2:-}" failed_host
   local lines=('failed' "reason=${reason}")
   for failed_host in "${hosts[@]}"; do
@@ -935,6 +1008,10 @@ fail() {
     redgres_tls_publish_result "${lines[@]}" || true
   fi
   rm -f "${ACTIVE_REQUEST}"
+}
+
+fail() {
+  redgres_tls_refuse "$@" || true
   exit 1
 }
 
@@ -945,9 +1022,13 @@ if redgres_tls_active_trusted; then
 elif [[ -f "${REQUEST}" && ! -L "${REQUEST}" ]]; then
   if ! redgres_tls_claim_request; then
     redgres_tls_publish_result 'failed' 'reason=dependency' || true
+    redgres_tls_drop_request || STUCK=1
     exit 0
   fi
 else
+  redgres_tls_drop_request || STUCK=1
+  # Not one that this job wrote.
+  rm -f -- "${ACTIVE_REQUEST}" 2>/dev/null || true
   if ! redgres_tls_load_targets; then
     printf '%s\n' "${TARGETS_FILE} is not what the installer wrote, so the certificate was left alone." >&2
     exit 1
@@ -955,6 +1036,7 @@ else
   redgres_tls_look_after
   exit
 fi
+CLAIMED=1
 redgres_tls_active_trusted || fail dependency
 [[ "$(/usr/bin/stat -c '%s' "${ACTIVE_REQUEST}")" -le 1024 ]] || fail dependency
 if [[ "$(/usr/bin/cat "${ACTIVE_REQUEST}")" == "cleanup_domain_tls" ]]; then
@@ -1018,7 +1100,7 @@ if redgres_tls_rate_limit_active; then
   fail rate_limited "${RETRY_AFTER}"
 fi
 
-certbot_output="$(/usr/bin/mktemp)"
+redgres_tls_certbot_output || fail dependency
 cert_name="${MATCHED_RENEWAL_NAME:-${primary}}"
 if ! "${CERTBOT}" certonly \
   --non-interactive \

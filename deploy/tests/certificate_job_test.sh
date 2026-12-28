@@ -89,7 +89,9 @@ EOF
 #!/bin/sh
 echo "certbot $*" >>"${W}/calls"
 [ ! -e "${W}/state/renewal.running" ] || echo "the console sees it" >>"${W}/calls"
+[ ! -e "${W}/hang" ] || sleep 20
 [ ! -e "${W}/certbot-says" ] || { cat "${W}/certbot-says" >&2; exit 1; }
+case "$*" in *--dry-run*) [ ! -e "${W}/trial-says" ] || { cat "${W}/trial-says" >&2; exit 1; }; exit 0 ;; esac
 [ ! -e "${W}/certbot-brings" ] || cp "$(cat "${W}/certbot-brings")" "${W}/live/db.example.com/fullchain.pem"
 EOF
     chmod +x "${W}"/bin/*
@@ -213,6 +215,57 @@ t 'a request that is not one is refused' '
   for ask in "renew;../../x;db.example.com;rs.example.com" "new_token;0123" "renew;'"${id}"'" "renew;'"${id}"';db.example.com;-x" "new_token;'"${id}"';db.example.com"; do
     IFS=";" read -ra lines <<<"${ask}"; ask "${lines[@]}"; [[ "${rc}" -eq 1 && ! -e "${W}/state/active.request" ]]; quiet
   done'
+t 'get it again repeats a trial that failed, because with time left nothing is renewed' '
+  id='"${id}"'; again() { ask renew "${id}" db.example.com rs.example.com; }
+  echo "DNS problem: NXDOMAIN" >"${W}/trial-says"; ask new_token "${id}"; has trial_failed=dns
+  sed -i "s/^trial_at=.*/trial_at=2020-01-01T00:00:00Z/" "${W}/state/renewal.result"
+  again; called "certbot renew .*--dry-run"; has trial_failed=dns; ! grep -q "^trial_at=2020" "${W}/state/renewal.result"
+  rm "${W}/trial-says"; again; called "certbot renew .*--dry-run"; hasnt trial_failed; again; ! grep -q dry-run "${W}/calls"
+  # As long as the test server wants to wait, nobody asks it.
+  when="$(date -u -d "3 hours" "+%Y-%m-%d %H:%M:%S")"
+  echo "too many failed authorizations (5) for \"db.example.com\" in the last 1h0m0s, retry after ${when} UTC: see" >"${W}/trial-says"
+  ask new_token "${id}"; has trial_failed=rate_limited; again; ! grep -q dry-run "${W}/calls"; has "trial_retry_after=${when/ /T}Z"
+  # A certificate that came says more than the trial before it.
+  lives ending; echo "${C}/newer.pem" >"${W}/certbot-brings"; again; hasnt trial; shows 5432 newer'
+t 'a token whose request never came is taken over by the next look' '
+  id='"${id}"'; mine="${W}/var/secrets/certbot-dns.ini"; copy="${W}/state/certbot-dns.ini"; mkdir -p "${W}/var/secrets"
+  sed -i -e "s#/var/lib/redgres/secrets/certbot-dns.ini#${mine}#" -e "s#\"/var/lib/redgres\"#\"${W}/var\"#" "${W}/job"
+  export REDGRES_CERTBOT_DNS_TOKEN_FILE="${mine}"; token() { echo "dns_cloudflare_api_token = $1" >"${mine}"; }
+  # Without a copy of root, which is so after a disconnect, there is nothing to replace.
+  token canary-1; look; quiet; [[ ! -e "${copy}" ]]
+  ask new_token "${id}"; grep -q canary-1 "${copy}"; look; quiet
+  token canary-2; look; called "certbot renew .*--dry-run"; grep -q canary-2 "${copy}"; grep -q "^trial_at=" "${W}/state/renewal.result"; hasnt answer; look; quiet
+  echo "canary-3 is no such line" >"${mine}"; look; [[ "${rc}" -eq 0 ]]; quiet; grep -q canary-2 "${copy}"; ! grep -q canary "${W}/out"
+  rm "${mine}"; look; [[ "${rc}" -eq 0 && ! -s "${W}/out" ]]; quiet'
+
+# The path unit starts the job again for as long as a request is there.
+t 'what stands in the place of a request and is none is removed, never followed' '
+  echo mine >"${W}/far"; export REDGRES_TLS_PAUSE_SECONDS=30
+  for odd in mkdir mkfifo "ln -s ${W}/far" "ln -s ${W}/request"; do
+    ${odd} "${W}/request"; look; [[ "${rc}" -eq 0 && ! -e "${W}/request" && ! -L "${W}/request" ]] || { echo "still there: ${odd}"; exit 1; }
+    quiet; has "until=$(until_of fresh)"; grep -q "was no request" "${W}/out"
+  done
+  mkdir "${W}/request"; echo x >"${W}/request/full"; look; [[ ! -e "${W}/request" && -f "$(echo "${W}"/request.not-a-file.*)/full" && "$(cat "${W}/far")" == mine ]]'
+t 'a request that nobody can remove: the job waits before it can start again' '
+  export REDGRES_TLS_PAUSE_SECONDS=2; mkdir -p "${W}/state/active.request/x"; from="${SECONDS}"; look
+  has "until=$(until_of fresh)"; grep -q "waits before it can start again" "${W}/out"; [[ $((SECONDS - from)) -ge 2 ]]'
+t 'certbot that cannot even begin is a failure, and no request stays' '
+  id='"${id}"'; mkdir -p "${W}/state/certbot.output/x"
+  ask new_token "${id}"; has "answer=${id}"; has trial_failed=dependency; quiet
+  lives ending; look; has renewal_failed=dependency; ! grep -q certbot "${W}/calls"
+  ask db.example.org rs.example.org; [[ "${rc}" -eq 1 && ! -e "${W}/state/active.request" ]]; ! grep -q certbot "${W}/calls"
+  grep -qx reason=dependency "${W}/state/issue.result"'
+t 'an end that nobody foresaw answers the request all the same' '
+  printf "%s\n" db.example.org rs.example.org >"${W}/request"; : >"${W}/calls"; rc=0
+  bash "${W}/job" >&- 2>"${W}/out" || rc=$?; called "certbot certonly"
+  [[ "${rc}" -ne 0 && ! -e "${W}/state/active.request" ]]; grep -qx reason=dependency "${W}/state/issue.result"'
+t 'a stop leaves the request, and the next run goes on with it' '
+  id='"${id}"'; : >"${W}/hang"; printf "%s\n" new_token "${id}" >"${W}/request"; : >"${W}/calls"
+  setsid bash "${W}/job" >"${W}/out" 2>&1 & run=$!
+  for _ in $(seq 100); do ! grep -q "certbot renew" "${W}/calls" || break; sleep 0.1; done
+  called "certbot renew"; kill -TERM -- "-${run}"; wait "${run}" || true
+  [[ -e "${W}/state/active.request" && ! -e "${W}/state/renewal.running" ]]; hasnt answer
+  rm "${W}/hang"; look; has "answer=${id}"; hasnt trial_failed; [[ ! -e "${W}/state/active.request" ]]'
 t 'names that the certificate does not have are issued, not renewed' '
   ask renew '"${id}"' db.example.org rs.example.org; called "certbot certonly .*-d db.example.org -d rs.example.org"; ! grep -q "certbot renew" "${W}/calls"'
 t 'after a disconnect nothing is said any more' '

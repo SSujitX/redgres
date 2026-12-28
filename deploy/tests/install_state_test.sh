@@ -1159,7 +1159,7 @@ steps='
   redgres_extract_release_staging() { cp -r "${W}/from/." "$2/"; }
   redgres_locate_extracted_binary() { printf "%s/redgres" "$1"; }; redgres_locate_extracted_version() { printf "%s/VERSION" "$1"; }
   for step in lock_releases refuse_while_restoring env_sane recover_unfinished update_verify_checksum adopt_legacy_vault_secret chmod_opt_layout \
-    finish_restore snapshot_rollback_runtime restore_rollback_runtime clear_requests drop_backup_requests fit_older_backup_timer note_unfinished forget_unfinished \
+    finish_restore snapshot_rollback_runtime restore_rollback_runtime clear_requests drop_renewal_requests drop_backup_requests fit_older_backup_timer note_unfinished forget_unfinished \
     write_unit_file release_state_folder ensure_domain_secret_env fetch_expert_tools update_expert_tools install_domain_runtime install_bootstrap_ufw_helper \
     ensure_backup_env answers start_triggers sync_backup_units ensure_postgres_extensions sync_helper_units prune_releases prune_release_downloads \
     redis_acl_notice redis_log_limit; do
@@ -1229,6 +1229,7 @@ t 'the units of backups and restores say what the jobs rely on' '
     # A job that leaves its request is not started without end.
     grep -qx "TriggerLimitIntervalSec=1min" "${units}/redgres-${name}.path"; grep -qx "TriggerLimitBurst=30" "${units}/redgres-${name}.path"
   done
+  for line in TriggerLimitIntervalSec=1min TriggerLimitBurst=30; do grep -qx "${line}" "${units}/redgres-tls-issue.path"; done
   # A backup takes as long as the databases are large, and a restore needs time to take back
   # what it began. Its secrets and the settings of Redis are in /etc/redgres.
   grep -qx "TimeoutStartSec=infinity" "${units}/redgres-backup.service"; grep -qx "TimeoutStopSec=5min" "${units}/redgres-restore.service"
@@ -1856,6 +1857,26 @@ t 'an update and a rollback look at the watched files while the web process is s
     body="$(declare -f "${f}")"; stop="${body%%systemctl stop redgres.service*}"; clear="${body%%redgres_clear_requests*}"; start="${body%%systemctl restart redgres.service*}"
     [[ "${#stop}" -lt "${#clear}" && "${#clear}" -lt "${#start}" && "${#start}" -lt "${#body}" ]] || { echo "${f}"; exit 1; }
   done'
+t 'a renewal that was cut off is no request for an older version' '
+  export REDGRES_VAR_DIR="${W}/var" REDGRES_TLS_STATE_DIR="${W}/tls"; mkdir "${W}/var" "${W}/tls"
+  new="${W}/var/tls-issue.request" taken="${W}/tls/active.request"; redgres_drop_renewal_requests
+  for first in renew new_token; do
+    printf "%s\n" "${first}" 0123456789abcdef0123456789abcdef db.example.com rs.example.com | tee "${new}" >"${taken}"; redgres_drop_renewal_requests
+    [[ ! -e "${new}" && ! -e "${taken}" ]] || { echo "${first} stays"; exit 1; }
+  done
+  # Every version knows these.
+  for first in db.example.com cleanup_domain_tls; do
+    printf "%s\n" "${first}" rs.example.com | tee "${new}" >"${taken}"; redgres_drop_renewal_requests
+    [[ -s "${new}" && -s "${taken}" ]] || { echo "${first} is gone"; exit 1; }
+  done
+  # What the web process put there is not followed.
+  rm "${new}"; echo renew >"${W}/far"; ln -s "${W}/far" "${new}"; redgres_drop_renewal_requests; [[ -L "${new}" && -s "${W}/far" ]]
+  for f in redgres_update_apply redgres_rollback_apply; do
+    body="$(declare -f "${f}")"; stop="${body%%systemctl stop redgres-tls-issue.service*}"; drop="${body%%redgres_drop_renewal_requests*}"; start="${body%%systemctl restart redgres.service*}"
+    [[ "${#stop}" -lt "${#drop}" && "${#drop}" -lt "${#start}" && "${#start}" -lt "${#body}" ]] || { echo "${f}"; exit 1; }
+  done
+  body="$(declare -f redgres_restore_previous_release)"; drop="${body%%redgres_drop_renewal_requests*}"; back="${body%%redgres_restore_rollback_runtime*}"
+  [[ "${#drop}" -lt "${#back}" && "${#back}" -lt "${#body}" ]]'
 t 'a way back starts every trigger again, as an update does' "${releases}"'
   redgres_restore_rollback_runtime() { :; }; redgres_write_unit_file() { :; }; redgres_release_state_folder() { :; }; redgres_answers() { :; }
   systemctl() { echo "$*" >>"${W}/calls"; [[ "$*" != "is-enabled"*redgres-care.path && "$*" != "cat redgres-access.path" ]]; }
