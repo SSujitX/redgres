@@ -77,6 +77,31 @@ export const tokenWords: Record<NonNullable<DomainHealth["token"]>["state"], { t
 
 export type CertificateLine = { text: string; mark?: "warn" | "bad" };
 
+/** What the DNS servers say about a record that the owner makes himself. */
+export function recordText(result: string, originIP: string): string {
+  switch (result) {
+    case "ok":
+      return "points to this server.";
+    case "missing":
+      return "has no record yet. Add it at your DNS provider, and check again in some minutes.";
+    case "mismatch":
+      return `points somewhere else. Correct the record at your DNS provider${
+        originIP === "" ? "" : ` so that it points to ${displayText(originIP)}`
+      }, and check again in some minutes.`;
+    default:
+      return "could not be checked. Try again in some minutes.";
+  }
+}
+
+/**
+ * Redis has no TLS yet: its address is in the certificate that the databases show. So that one ran out for it, too, when
+ * there is no newer one on the server.
+ */
+export function preparedCertificateLine(health: DomainHealth | null): CertificateLine | null {
+  const look = health?.certificate;
+  return look?.state === "expired" && !look.renewed_until ? certificateLine(health) : null;
+}
+
 /** What stands beside the address of the databases. Null while nobody knows it. */
 export function certificateLine(health: DomainHealth | null): CertificateLine | null {
   const look = health?.certificate;
@@ -102,8 +127,7 @@ export function certificateLine(health: DomainHealth | null): CertificateLine | 
 }
 
 function problemText({ what, code, at, retry_after: retryAfter }: DomainProblem): string {
-  // Until when to wait stands on the button beside it.
-  const reason = (code === "rate_limited" && moment(retryAfter) ? reasons.rate_limited : reasonOf(code)) ?? reasons.dependency;
+  const reason = reasonOf(code, retryAfter) ?? reasons.dependency;
   if (what === "copy") {
     return reason;
   }
@@ -194,8 +218,8 @@ export function troublesOf(
       now: true,
       what: "Everybody can reach the sign-in page.",
       todo: names.manual
-        ? `Nothing asks who comes to ${displayText(names.console)}, so only your Redgres password protects the console. Put a sign-in in front of it at your provider.`
-        : `Cloudflare asks nobody at ${displayText(names.console)}, so only your Redgres password protects the console. Look at Cloudflare whether its application still has a rule with your e-mail address. If the application is gone, disconnect the domain here and connect it again.`,
+        ? `Nothing asks who comes to ${displayText(names.console)}, so only the sign-in of Redgres protects the console. Put a sign-in in front of it at your provider.`
+        : `Cloudflare asks nobody at ${displayText(names.console)}, so only the sign-in of Redgres protects the console. Look at Cloudflare whether its application still has a rule with your e-mail address. If the application is gone, disconnect the domain here and connect it again.`,
     });
   }
   found.push(certificateTrouble(health, names.db), tokenTrouble(health, names.zone, names.leaving));

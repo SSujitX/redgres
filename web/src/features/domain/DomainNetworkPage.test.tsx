@@ -147,11 +147,13 @@ describe("DomainNetworkPage", () => {
     await act(async () => {
       render(<DomainNetworkPage csrf={"csrf".padEnd(64, "0")} />);
     });
-    expect(screen.getByRole("button", { name: /try again after/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Issue TLS certificates" })).toBeDisabled();
+    expect(screen.getByText(/You can ask again after 1 January 2030/)).toBeInTheDocument();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1_100);
     });
     expect(screen.getByRole("button", { name: "Issue TLS certificates" })).toBeEnabled();
+    expect(screen.queryByText(/You can ask again/)).not.toBeInTheDocument();
   });
 
   it("shows an allow-listed TLS failure reason and retry time without raw logs", async () => {
@@ -187,7 +189,7 @@ describe("DomainNetworkPage", () => {
     expect(await screen.findByRole("heading", { name: "Getting the certificate" })).toBeInTheDocument();
     expect(screen.getByText(/gives out no more certificates for these names/i)).toBeInTheDocument();
     expect(screen.getAllByText(/31 August 2099/i)).toHaveLength(2);
-    expect(screen.getByRole("button", { name: /try again after 31 August 2099/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Issue TLS certificates" })).toBeDisabled();
     expect(document.body.textContent).not.toContain("canary raw Certbot error");
     expect(document.body.textContent).not.toContain("token=secret");
   });
