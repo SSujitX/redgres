@@ -1,5 +1,5 @@
 import { Cmd, DocLink, Example, H2, Lead, Term, Terms, Ui } from "../articleParts";
-import { countRowsSql } from "../commands";
+import { catalogOnly, countRowsSql, noViewsSql } from "../commands";
 
 export function PostgresMoveIn() {
   return (
@@ -10,9 +10,9 @@ export function PostgresMoveIn() {
       </Lead>
       <H2>Make a database for it</H2>
       <p>
-        On the page <Ui>Databases</Ui> choose <Ui>Create database</Ui>. Keep the ticket with the password open, because
-        you need it soon. For the first try take a name such as <code>shop_test</code>, and delete that database
-        afterwards.
+        On the page <Ui>Databases</Ui> choose <Ui>Create database</Ui>. You need its password further down, and{" "}
+        <Ui>Reveal</Ui> on the page of the database shows it again. For the first try take a name such as{" "}
+        <code>shop_test</code>, and delete that database afterwards.
       </p>
       <p>
         PostgreSQL here must be as new as the old one, or newer. <Ui>Overview</Ui> names the version of this server. On
@@ -23,7 +23,7 @@ export function PostgresMoveIn() {
         Ask the old database which extensions it uses. NAME is its name there.
       </p>
       <Example title="On the old server, as root">
-        {`runuser -u postgres -- psql -X -d NAME -c "SELECT extname FROM pg_extension WHERE extname <> 'plpgsql'"`}
+        {`${catalogOnly} runuser -u postgres -- psql -X -d NAME -c "SELECT extname FROM pg_extension WHERE extname <> 'plpgsql'"`}
       </Example>
       <p>
         Turn each of them on for the new database, on the page <Ui>Extensions</Ui>. A project user may not do that, so it
@@ -57,7 +57,9 @@ export function PostgresMoveIn() {
       <H2>Compare the rows</H2>
       <p>Count here and on the old server. Both lists have to be the same.</p>
       <Cmd id="move-in-count" />
-      <Example title="On the old server, as root">{`runuser -u postgres -- psql -X -At -d NAME <<'SQL'\n${countRowsSql}\nSQL`}</Example>
+      <Example title="On the old server, as root">
+        {`${catalogOnly} \\\n  runuser -u postgres -- psql -X -At -d NAME <<'SQL'\n${noViewsSql}\n${countRowsSql}\nSQL`}
+      </Example>
       <p>
         If your application was writing in between, some numbers have grown there. On the day of the change it stands still,
         and then they have to be equal.
@@ -219,12 +221,35 @@ export function TableDeleted() {
       <Cmd id="table-links-add" />
       <p>Then count, and look at your application.</p>
       <Cmd id="rows-count" />
+      <H2>If a foreign key stands in the way</H2>
+      <p>
+        The message says <code>violates foreign key constraint</code>, names the first row, and nothing was changed. The
+        other tables have gone on since the backup, so one side now points to something that is gone.
+      </p>
+      <Terms>
+        <Term name="When the table comes back">
+          It names something that was deleted since the backup, for example an order of a customer who has closed the
+          account. This command leaves such rows out:
+        </Term>
+      </Terms>
+      <Cmd id="table-back-without" />
+      <Terms>
+        <Term name="When the links come back">
+          Another table names one of the lost rows. Correct or delete that row there, and run{" "}
+          <Ui>Bring back what went with the table</Ui> again. The views do not have to wait for that. This keeps only them,
+          then run the same command:
+        </Term>
+      </Terms>
+      <Example title="In the same shell">
+        {`KEYS=$(grep '^ALTER TABLE ' <<<"$LINKS")
+LINKS=$(grep -v '^ALTER TABLE ' <<<"$LINKS")`}
+      </Example>
+      <p>
+        When the row is corrected, type <code>LINKS=$KEYS</code> and run it once more. That brings the foreign keys.
+      </p>
       <H2>What is missing afterwards</H2>
       <ul>
-        <li>
-          Rows that were written between the backup and the mistake are lost. Other tables may still point to them. Then the
-          foreign keys do not come back, and the message names the first such row.
-        </li>
+        <li>Rows that were written between the backup and the mistake are lost.</li>
         <li>
           Changes to the structure since the backup, such as a new column, are not in the table. Run the migration of your
           application that made them once more.

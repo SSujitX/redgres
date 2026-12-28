@@ -48,7 +48,12 @@ export function PostgresDatabases() {
       </p>
       <p>
         An application that connects again at once can come in just before the copy begins. Then nothing is copied, and
-        Redgres says so. Stop the application and try again.
+        Redgres says so. The same happens while a backup runs, or while somebody has the database open as administrator,
+        in psql or pgAdmin. Redgres may not end such a connection. End it yourself, or wait, and try again.
+      </p>
+      <p>
+        If a part of the database belongs to a user that was made by hand, nothing is copied either. Give it to the user
+        of the database first, as <DocLink to="postgres-databases" at="Tables of another user">below</DocLink>.
       </p>
       <H2>How many connections it may use</H2>
       <p>
@@ -367,8 +372,10 @@ export function PostgresConnect() {
       </Terms>
       <p>
         Both forms encrypt, and neither proves that the server is yours. On this server and through a tunnel that does not
-        matter. With a domain you can have the check: use the name <code>db.example.com</code> and write{" "}
-        <code>sslmode=verify-full</code> in place of the two words.
+        matter. With a domain you can have the check. Use the name <code>db.example.com</code>, write{" "}
+        <code>sslmode=verify-full</code> in place of <code>sslmode=require</code>, and leave <code>uselibpqcompat=true</code>{" "}
+        out. Prisma does not know <code>verify-full</code> up to version 6, and in no version for migrations. It would
+        check nothing and say nothing, so write <code>sslmode=require&amp;sslaccept=strict</code> there.
       </p>
       <H2>Open access to other computers</H2>
       <ol>

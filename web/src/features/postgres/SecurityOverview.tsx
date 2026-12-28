@@ -14,6 +14,7 @@ import NameText from "../../components/NameText";
 import type { SettingsPart } from "../../nav";
 import { displayText } from "../../text/displayText";
 import AccessLine from "./AccessLine";
+import { slowArticle, slowPlace } from "./activityText";
 import { useServerAccess } from "./useServerAccess";
 
 const missing = "it is not known who can reach the databases";
@@ -234,12 +235,15 @@ export default function SecurityOverview({
           <OverviewSkeleton />
         </>
       ) : null}
-      {view.kind === "ok" ? <OverviewBody data={view.data} /> : null}
+      {view.kind === "ok" ? <OverviewBody data={view.data} onSelectArticle={onSelectArticle} /> : null}
     </article>
   );
 }
 
-function OverviewBody({ data }: { data: OverviewData }) {
+/** What the server says in place of an address that PostgreSQL does not show to it. */
+const hiddenClient = "(hidden)";
+
+function OverviewBody({ data, onSelectArticle }: { data: OverviewData; onSelectArticle: (id: string, place?: string) => void }) {
   const open = data.summary.public_connect_count;
   const missing = data.summary.missing_password_count;
   return (
@@ -270,6 +274,14 @@ function OverviewBody({ data }: { data: OverviewData }) {
       </section>
       <section className="security-section">
         <h2>Connection groups</h2>
+        {data.connections.some((row) => row.client === hiddenClient) ? (
+          <p className="form-warning">
+            PostgreSQL does not show Redgres where some connections come from.{" "}
+            <button type="button" className="link-button" onClick={() => onSelectArticle(slowArticle, slowPlace("rights"))}>
+              How to change that
+            </button>
+          </p>
+        ) : null}
         {data.connections.length === 0 ? (
           <p className="muted-copy">No connection groups.</p>
         ) : (

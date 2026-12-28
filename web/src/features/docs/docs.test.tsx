@@ -122,6 +122,43 @@ describe.each(systems)("the commands on %s", (system) => {
     }
   });
 
+  // The owner of a database chooses its search_path and may put operators of its own there. As postgres they would run with every right.
+  it("read a database of a website as postgres only with a fixed search_path", () => {
+    const reads = serverCommands.filter(
+      ({ text }) => /runuser -u postgres -- psql[^\n]*( DATABASE |-d "\$DB")/.test(text) && /\bSELECT\b/.test(text),
+    );
+    expect(reads.map((item) => item.id)).toEqual(["postgres-give-owner", "extension-uses"]);
+    // In the database postgres everybody may create something when the cluster began with version 14 or older.
+    const inPostgres = ["postgres-take-over", "postgres-blocked", "postgres-terminate-user"].map(command);
+    for (const { id, text } of [...reads, ...inPostgres]) {
+      expect(text, id).toMatch(/PGOPTIONS='[^']*-c search_path=pg_catalog\b[^']*' (\\\n {2})?runuser -u postgres -- psql/);
+    }
+    const examples = show("postgres-move-in", null, undefined, system).text().textContent ?? "";
+    expect(examples.match(/runuser -u postgres -- psql -X/g)).toHaveLength(2);
+    expect(examples.match(/PGOPTIONS='-c search_path=pg_catalog' (\\\n {2})?runuser -u postgres -- psql -X/g)).toHaveLength(2);
+    // A view in the place of a table would run its functions while the administrator counts.
+    expect(examples).toMatch(/<<'SQL'\nSELECT set_config\(name, 'view', false\) FROM pg_settings WHERE name = 'restrict_nonsystem_relation_kind' \\g \/dev\/null\nSELECT format\(/);
+    // Every command of a restore by hand asks in the database postgres. Only to look, the owner needs the names as they are.
+    expect(command("restore-name").text).toContain('\nsql() { PGOPTIONS="$PGOPTIONS -c search_path=pg_catalog" runuser -u postgres -- "$PG/psql" ');
+    expect(command("restore-look").text).toContain('PGOPTIONS="$PGOPTIONS -c default_transaction_read_only=on" runuser ');
+  });
+
+  // With \! psql starts a program, and it runs as root here.
+  it("let psql refuse its own commands in SQL that somebody else wrote", () => {
+    // pg_dump writes \restrict by itself.
+    const foreignSql = serverCommands.filter(({ text }) => /\|\s*(PGOPTIONS='[^']*' \\\n\s*)?psql /.test(text) && !/^(TABLE=NAME\n)?pg_dump /.test(text));
+    expect(foreignSql.map((item) => item.id)).toEqual(["move-in-sql", "table-back-without", "table-links-add"]);
+    for (const { id, text } of foreignSql) {
+      expect(text, id).toMatch(/^K=\$\(od -An -N16 -tx1 \/dev\/urandom/);
+      expect(text.indexOf('"\\\\restrict $K"'), id).toBeGreaterThan(0);
+      expect(text.indexOf('"\\\\unrestrict $K"'), id).toBeGreaterThan(text.indexOf('"\\\\restrict $K"'));
+      expect(text, id).not.toContain("nobody");
+    }
+    // A \! in a variable runs, too, and a website can have types called regclass and oid.
+    const answers = serverCommands.flatMap(({ text }) => (text.includes('-d "$FROM"') ? (text.match(/^.*\\gset$/gm) ?? []) : []));
+    expect(answers).toEqual(Array(2).fill("SELECT :'name'::pg_catalog.regclass::pg_catalog.oid AS id \\gset"));
+  });
+
   it("explain every word in capitals that the owner has to replace", () => {
     const placeholders = ["NAME", "VERSION", "PROJECT_USER", "DATABASE", "FILE", "HOSTNAME", "ADDRESS", "PORT", "NUMBER", "LINE", "PID", "MAJOR", "SERVER", "USER", "CONTAINER"];
     for (const { id, text, note } of serverCommands) {

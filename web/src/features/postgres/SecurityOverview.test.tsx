@@ -1,6 +1,7 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import SecurityOverview from "./SecurityOverview";
+import { slowPlace } from "./activityText";
 
 function database(name: string, extra: Record<string, unknown> = {}) {
   return {
@@ -19,7 +20,7 @@ function database(name: string, extra: Record<string, unknown> = {}) {
   };
 }
 
-function stubSecurity(databases: unknown[]) {
+function stubSecurity(databases: unknown[], client = "") {
   vi.stubGlobal(
     "fetch",
     vi.fn(async () =>
@@ -33,7 +34,7 @@ function stubSecurity(databases: unknown[]) {
         },
         saved_credential: { status: "ok", reason: "" },
         databases,
-        connections: [{ database: "plain", user: "", client: "", application: "", state: "idle", count: 1 }],
+        connections: [{ database: "plain", user: "", client, application: "", state: "idle", count: 1 }],
         truncated: false,
       }),
     ),
@@ -78,6 +79,22 @@ describe("SecurityOverview", () => {
     const [, vault, plain] = within(table).getAllByRole("row");
     expect(within(vault).getAllByRole("cell")[0]).toHaveTextContent("Protected");
     expect(plain).not.toHaveTextContent("Protected");
+  });
+
+  it("says when PostgreSQL hides where a connection comes from, and leads to the way to change that", async () => {
+    stubSecurity([database("plain")], "(hidden)");
+    const onSelectArticle = vi.fn();
+    render(<SecurityOverview onSelectArticle={onSelectArticle} />);
+    expect(within(await screen.findByRole("table", { name: "Connection groups" })).getByText("(hidden)")).toBeInTheDocument();
+    expect(screen.getByText(/PostgreSQL does not show Redgres where some connections come from\./)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "How to change that" }));
+    expect(onSelectArticle).toHaveBeenCalledExactlyOnceWith("postgres-slow", slowPlace("rights"));
+    cleanup();
+
+    stubSecurity([database("plain")], "172.18.0.4/32");
+    render(<SecurityOverview />);
+    await screen.findByRole("table", { name: "Connection groups" });
+    expect(screen.queryByRole("button", { name: "How to change that" })).not.toBeInTheDocument();
   });
 
   it("lets the keyboard scroll its wide tables", async () => {

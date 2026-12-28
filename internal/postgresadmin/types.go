@@ -330,9 +330,13 @@ type SecurityDatabase struct {
 	RotationEligible  bool   `json:"rotation_eligible"`
 }
 
+// hiddenClient stands in place of an address that PostgreSQL does not show to the console.
+const hiddenClient = "(hidden)"
+
 type ConnectionGroup struct {
-	Database    string `json:"database"`
-	User        string `json:"user"`
+	Database string `json:"database"`
+	User     string `json:"user"`
+	// Client is an address, "local" or hiddenClient.
 	Client      string `json:"client"`
 	Application string `json:"application"`
 	State       string `json:"state"`

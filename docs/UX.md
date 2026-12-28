@@ -218,7 +218,7 @@ It answers one question: does anything on this server need the owner?
 
 - The list shows each project database with its user, size and open connections. System, state and other protected databases do not appear.
 - A database that is closed to Redgres says **Size unknown**. It takes nothing away from the others.
-- A database whose user was made by hand says **Made by hand** in the list. Its page begins with what does not work with it, why, and the one command that hands the user over, with **Check again**. A user with rights of an administrator gets no command: the page leads to the article about giving the database a user of its own. **Rotate**, **Duplicate** and **Restore** are not offered until then; deleting and emptying are closed and say why.
+- A database whose user was made by hand says **Made by hand** in the list. Its page begins with what does not work with it, why, and the one command that hands the user over, with **Check again**, which reads the list again as well. A user with rights of an administrator gets no command: the page leads to the article about giving the database a user of its own. **Rotate**, **Duplicate** and **Restore** are not offered until then; deleting and emptying are closed and say why.
 - The line below the title says how many connections the user holds and may hold: "7 of 20 connections in use". When all are in use, a sentence says so and offers **Change the limit**. **Change** beside **Connections at most** in the settings of the database opens the same dialog: 2 to 500, or **No limit**, without a password.
 - An open database is one page, read from top to bottom: its URLs, its tables and the rows of the chosen table. **Settings, extensions and data removal** stands closed above the tables, so that a long table never pushes it out of reach.
 - Details, connection URLs and tables load separately, and each can fail alone.
@@ -253,7 +253,7 @@ It answers one question: does anything on this server need the owner?
 
 ### Duplicate
 
-- **Duplicate** asks for a **New database name** and a **Project user**. It warns first that open connections to the source are closed, with their number, and that applications cannot use the source until the copy is complete. When an application comes back in between and stops the copy, the message says that, not that the copy failed for an unknown reason.
+- **Duplicate** asks for a **New database name** and a **Project user**. It warns first that open connections to the source are closed, with their number, and that applications cannot use the source until the copy is complete. When the source is still in use and stops the copy, the message says that and names what it can be: an application that came back, a backup, or somebody in psql or pgAdmin.
 - The copy runs on the server. The page shows "Duplicating database." with the operation ID and follows it.
 - Creating, everything about passwords, emptying and deleting are closed meanwhile.
 - Success opens the new database. No ticket opens; **Reveal** shows the password.
@@ -301,6 +301,7 @@ It answers who can reach each database, and which project users can do more than
 - A risk mark points at public connect access, or a privileged owner, on a project database.
 - **Rotation eligible** only informs. The action is in the database details.
 - Connections are grouped by database, role, client address, application and state. SQL text is not shown; the page **Activity** has it.
+- An address that PostgreSQL does not show to Redgres stands there as `(hidden)`, never as `local`. A line above the groups says so and leads to the way to change it.
 - An address is never cut and breaks only after a colon. The connection groups fit every width; the databases scroll sideways on tablets, with their names in view.
 - Nothing moves when the two answers arrive. On phones the state of access and the way to change it have a line each for that reason.
 

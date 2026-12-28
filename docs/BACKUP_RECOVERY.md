@@ -287,7 +287,7 @@ This keeps the damaged database under another name until you are satisfied. Repl
 DUMP=$SET/postgres-0003.dump
 DB=$("$PG/pg_restore" --list "$DUMP" | sed -n 's/^; *dbname: //p')
 export PG
-sql() { runuser -u postgres -- "$PG/psql" -X -v ON_ERROR_STOP=1 "$@"; }
+sql() { PGOPTIONS="$PGOPTIONS -c search_path=pg_catalog" runuser -u postgres -- "$PG/psql" -X -v ON_ERROR_STOP=1 "$@"; }
 alone() {
   sql -qAt -v db="$DB" "$@" -c 'DO $do$ BEGIN
     PERFORM pg_terminate_backend(pid) FROM pg_locks
@@ -409,7 +409,7 @@ Look into each copy before you delete it. The first command opens it, and closes
 ```bash
 unset COPY
 COPY=NAME
-look() { PGDATABASE="$COPY" PGOPTIONS="$PGOPTIONS -c default_transaction_read_only=on" sql; }
+look() { PGDATABASE="$COPY" PGOPTIONS="$PGOPTIONS -c default_transaction_read_only=on" runuser -u postgres -- "$PG/psql" -X; }
 ASK="SELECT coalesce((SELECT datallowconn::text FROM pg_database WHERE datname = :'db'::name), 'none')"
 case "$(sql -At -v db="$COPY" <<<"$ASK")" in
 false)

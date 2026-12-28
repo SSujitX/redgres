@@ -11,6 +11,7 @@ import (
 
 	"github.com/SSujitX/redgres/internal/config"
 	"github.com/SSujitX/redgres/internal/secrets"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func eligibleDuplicateRow(name, owner string) CatalogRow {
@@ -558,6 +559,18 @@ func TestCloneMembershipManagerPreservesExistingAndSuperuserAccess(t *testing.T)
 				t.Fatalf("existing access changed: %#v", exec.statements)
 			}
 		})
+	}
+}
+
+// The user of a table was made by hand, so PostgreSQL does not let the console act for it.
+func TestCloneMembershipManagerNamesTheUserItMayNotActFor(t *testing.T) {
+	exec := &cloneRoleExecutorStub{sessionMatches: true, execErr: &pgconn.PgError{Code: "42501", Message: "canary"}}
+	err := newCloneMembershipManager(exec, "redgres_console").ensure(context.Background(), "mary")
+	if err != (MutationBlocked{Message: foreignPartMessage("mary")}) || !strings.Contains(err.Error(), "belongs to the user mary,") {
+		t.Fatalf("err = %v", err)
+	}
+	if op := duplicateOperationError(mapCatalogError(err)); op.Code != "conflict" || op.Message != err.Error() {
+		t.Fatalf("operation = %#v", op)
 	}
 }
 

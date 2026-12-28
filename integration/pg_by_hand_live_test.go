@@ -3,7 +3,9 @@ package integration
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -57,9 +59,6 @@ func TestLiveDatabaseMadeByHand(t *testing.T) {
 	if item := listed(t, l.svc, name); item.Managed || item.SizeBytes != nil || item.Size != "" {
 		t.Fatalf("by hand = %+v", item)
 	}
-	if _, err := l.svc.SecurityOverview(ctx); err != nil {
-		t.Fatalf("security: %v", err)
-	}
 	if hits, err := l.svc.Search(ctx, name, 5); err != nil || len(hits.Hits) != 1 {
 		t.Fatalf("search: %v %v", hits, err)
 	}
@@ -68,6 +67,20 @@ func TestLiveDatabaseMadeByHand(t *testing.T) {
 	details, err := l.svc.Details(ctx, name)
 	if err != nil || details.Managed || !details.CanTakeOver || details.ConnectionLimit != nil || details.OwnerConnections != 1 || details.ConnectionCount != 1 {
 		t.Fatalf("details = %+v %v", details, err)
+	}
+	// Its address is hidden, too. The page must not call a computer far away "local".
+	seen := []string{}
+	security, err := l.svc.SecurityOverview(ctx)
+	if err != nil {
+		t.Fatalf("security: %v", err)
+	}
+	for _, group := range security.Connections {
+		if group.User == name {
+			seen = append(seen, group.Client)
+		}
+	}
+	if strings.Join(seen, ",") != "(hidden)" {
+		t.Fatalf("clients = %v", seen)
 	}
 	var refused postgresadmin.Unavailable
 	if _, err := l.svc.Tables(ctx, name); !errors.As(err, &refused) || refused.Reason != postgresadmin.ReasonPermissionDenied {
@@ -219,7 +232,11 @@ func TestLiveEveryConnectionIsInUse(t *testing.T) {
 	if _, err := l.svc.Tables(ctx, name); !errors.As(err, &refused) || refused.Reason != postgresadmin.ReasonTooManyConnections || refused.Limit != status.MaxConnections {
 		t.Fatalf("tables: %#v", err)
 	}
-	// So does the vault, and without it the password must stay as it is.
+	// So does the vault.
+	if _, err := l.svc.Reveal(ctx, name); !errors.As(err, &refused) || refused.Limit != status.MaxConnections {
+		t.Fatalf("reveal: %#v", err)
+	}
+	// Without it the password must stay as it is.
 	if _, err := l.svc.Rotate(ctx, name); !errors.As(err, &refused) || refused.Limit != status.MaxConnections {
 		t.Fatalf("rotate: %#v", err)
 	}
@@ -258,7 +275,7 @@ func TestLiveDuplicateWhileAProgramIsConnected(t *testing.T) {
 	program := livePGConn(t, l.host, l.port, name, "postgres", l.superPassword(t))
 	_, err := l.svc.Duplicate(ctx, name, name+"_copy", name+"_copy")
 	var blocked postgresadmin.MutationBlocked
-	if !errors.As(err, &blocked) || !strings.Contains(blocked.Message, "so nothing was copied") {
+	if !errors.As(err, &blocked) || !strings.Contains(blocked.Message, "still in use, so nothing was copied") {
 		t.Fatalf("duplicate: %v", err)
 	}
 	if left := queryStrings(t, l.super, "SELECT rolname::text FROM pg_roles WHERE rolname = $1", name+"_copy"); len(left) != 0 {
@@ -268,6 +285,75 @@ func TestLiveDuplicateWhileAProgramIsConnected(t *testing.T) {
 		t.Fatalf("drop: %v", err)
 	}
 	_ = program.Close(ctx)
+}
+
+// The copy gets a user of its own. What belongs to a user that was made by hand stands in the way.
+func TestLiveDuplicateWithTheTableOfAnotherUser(t *testing.T) {
+	l := openLiveAdmin(t, true)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	name := "mixed_" + liveSuffix(t)
+	other := "other_" + liveSuffix(t)
+	l.dropLater(t, []string{name, name + "_copy"}, []string{name, name + "_copy", other})
+	if _, err := l.svc.Create(ctx, name, name); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, l.super, "CREATE ROLE "+other)
+	inside := livePGConn(t, l.host, l.port, name, "postgres", l.superPassword(t))
+	mustExec(t, inside, "CREATE TABLE theirs (id int); ALTER TABLE theirs OWNER TO "+other)
+	_ = inside.Close(ctx)
+	_, err := l.svc.Duplicate(ctx, name, name+"_copy", name+"_copy")
+	var blocked postgresadmin.MutationBlocked
+	if !errors.As(err, &blocked) || !strings.Contains(blocked.Message, "belongs to the user "+other+",") {
+		t.Fatalf("duplicate: %v", err)
+	}
+	if left := queryStrings(t, l.super, "SELECT datname::text FROM pg_database WHERE datname = $1", name+"_copy"); len(left) != 0 {
+		t.Fatalf("left behind: %v", left)
+	}
+}
+
+// Applications and imports make tables and drop them again while the owner looks.
+func TestLiveTablesWhileTheyComeAndGo(t *testing.T) {
+	l := openLiveAdmin(t, true)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	name := "moving_" + liveSuffix(t)
+	l.dropLater(t, []string{name}, []string{name})
+	created, err := l.svc.Create(ctx, name, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	busy, stop := context.WithCancel(ctx)
+	var work sync.WaitGroup
+	for i := range 4 {
+		program := livePGConn(t, l.host, l.port, name, name, created.Password)
+		work.Add(1)
+		go func() {
+			defer work.Done()
+			table := "work_" + strconv.Itoa(i)
+			for busy.Err() == nil {
+				if _, err := program.Exec(ctx, "CREATE TABLE "+table+" (id int)"); err != nil {
+					t.Errorf("create: %v", err)
+					return
+				}
+				if _, err := program.Exec(ctx, "DROP TABLE "+table); err != nil {
+					t.Errorf("drop: %v", err)
+					return
+				}
+			}
+		}()
+	}
+	failed := 0
+	for range 150 {
+		if _, err := l.svc.Tables(ctx, name); err != nil {
+			failed++
+		}
+	}
+	stop()
+	work.Wait()
+	if failed > 0 {
+		t.Fatalf("%d of 150 lists failed", failed)
+	}
 }
 
 func (l livePG) superPassword(t *testing.T) string {

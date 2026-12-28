@@ -521,11 +521,12 @@ export const docArticles: readonly DocArticle[] = [
     group: "server",
     title: "A table that was deleted",
     summary: "Take one table out of a backup, while everything else goes on.",
-    keywords: ["drop table", "deleted", "mistake", "migration", "cascade", "one table", "bring back", "restore", "lost"],
+    keywords: ["drop table", "deleted", "mistake", "migration", "cascade", "foreign key", "one table", "bring back", "restore", "lost"],
     headings: [
       "Do not make it worse",
       "Bring the backup back beside it",
       "Take the table over",
+      "If a foreign key stands in the way",
       "What is missing afterwards",
       "Clean up",
     ],
