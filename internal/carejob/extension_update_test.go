@@ -256,6 +256,35 @@ func TestExtensionUpdateWaitsForOtherTransactions(t *testing.T) {
 	}
 }
 
+// A database that was made by hand can have nearly any name. It goes to psql as a value
+// that cannot say where psql connects, and into a script as a variable.
+func TestExtensionsInDatabasesWithAnyName(t *testing.T) {
+	names := []string{"my-shop", "shop.example.com", "4images", `Café "x"`, `x' host='evil`, `back\slash`, "a=b options=c", "postgres "}
+	s, pg := withPostgres(t)
+	pg.versions = map[string]string{}
+	for _, name := range names {
+		pg.versions[name] = "0.8.1"
+	}
+	run := s.do(update("vector", names...))
+	if run.Failed != "" || len(run.Refused) > 0 || run.Done != len(names) {
+		t.Errorf("failed %q, refused %v, %d done", run.Failed, run.Refused, run.Done)
+	}
+	for _, name := range names {
+		if pg.versions[name] != "1.0.0" {
+			t.Errorf("%q has the version %s", name, pg.versions[name])
+		}
+	}
+	for _, action := range []servercare.Action{servercare.ExtensionOn, servercare.ExtensionOff} {
+		s, _ := withPostgres(t)
+		if run := s.do(servercare.Request{Action: action, Extension: "vector", Database: "my-shop"}); run.Failed != "" {
+			t.Errorf("%s: failed %q", action, run.Failed)
+		}
+	}
+	if got := conninfo(`x' host='evil\`); !strings.Contains(got, ` dbname='x\' host=\'evil\\' client_encoding`) {
+		t.Errorf("conninfo = %s", got)
+	}
+}
+
 func TestExtensionUpdateKeepsOutOfOtherDatabases(t *testing.T) {
 	for _, database := range notProjects {
 		s, pg := withPostgres(t)

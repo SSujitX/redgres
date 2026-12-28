@@ -824,25 +824,29 @@ def bring_up(name, databases, version):
 def older():
     """Databases that still have the version from before an update of a package. The installer
     brings the newest, so the administrator makes the older ones here, from the scripts that
-    the packages of PostgreSQL still have."""
-    for database in (DB, MAPS):
+    the packages of PostgreSQL still have. One database was made by hand, with a name that the
+    console gives none."""
+    hand = "my-shop 2"
+    by_admin("postgres", 'create database "%s" owner %s' % (hand, ROLE))
+    for database in (DB, MAPS, hand):
         by_admin(database, "create extension citext version '1.4' schema public")
     shop("create table people (mail citext); insert into people values ('Ada@example.org')")
     now, before = extension("citext")["version"], started()
-    ok("the page shows which databases have an older version", versions_in("citext") == {DB: "1.4", MAPS: "1.4"} and now != "1.4", (versions_in("citext"), now))
-    body = {"extension": "citext", "version": now, "targets": [DB, MAPS], "owner_password": owner()}
+    ok("the page shows which databases have an older version", versions_in("citext") == {DB: "1.4", MAPS: "1.4", hand: "1.4"} and now != "1.4", (versions_in("citext"), now))
+    body = {"extension": "citext", "version": now, "targets": [DB, MAPS, hand], "owner_password": owner()}
     status, data, _ = call("POST", "/server/care/extension-update", {**body, "version": "1.4"})
     ok("another version than the one that PostgreSQL offers is refused", status == 409, why(status, data))
     status, data, _ = call("POST", "/server/care/extension-update", {**body, "targets": [DB, "postgres"]})
     ok("the database of the administrator is refused there too", status == 403 and set(versions_in("citext").values()) == {"1.4"}, why(status, data))
-    r = bring_up("citext", [DB, MAPS], now)
+    r = bring_up("citext", [DB, MAPS, hand], now)
     found = shop("select count(*) from people where mail = 'ada@EXAMPLE.org'")
-    ok("update one from 1.4 to %s in two databases" % now, r["failed"] == "" and r.get("done") == 2 and versions_in("citext") == {DB: now, MAPS: now} and found == "1",
+    ok("update one from 1.4 to %s in three databases" % now, r["failed"] == "" and r.get("done") == 3 and versions_in("citext") == {DB: now, MAPS: now, hand: now} and found == "1",
        (r["failed"], r.get("refused"), versions_in("citext"), found))
     ok("PostgreSQL kept running for that", started() == before, "it restarted")
     shop("drop table people")
-    off = [turn("off", "citext", database)["failed"] for database in (DB, MAPS)]
-    ok("and it can be turned off as before", off == ["", ""] and not where("citext"), off)
+    off = [turn("off", "citext", database)["failed"] for database in (DB, MAPS, hand)]
+    ok("and it can be turned off as before", off == ["", "", ""] and not where("citext"), off)
+    by_admin("postgres", 'drop database "%s" with (force)' % hand)
 
     # The script of this one makes its view anew, so a view of the project over it is in the way.
     turn("off", "pg_stat_statements", DB)
@@ -931,9 +935,12 @@ def extensions():
 
     older()
 
-    out = run(["runuser", "-u", "postgres", "--", "psql", "-XAtq", "-d", MAPS, "-c", "create extension pageinspect"])
-    others = lambda: next((d["others"] for d in listed()["databases"] if d["name"] == MAPS), None)
-    ok("one that the administrator added by hand is shown, and not offered", out == "" and soon(lambda: others() == ["pageinspect"]), (out, others()))
+    # The console asks the databases again after some seconds, or after an action of its own.
+    out, others, end = by_admin(MAPS, "create extension pageinspect"), None, time.monotonic() + 30
+    while others != ["pageinspect"] and time.monotonic() < end:
+        time.sleep(1)
+        others = next((d["others"] for d in listed()["databases"] if d["name"] == MAPS), None)
+    ok("one that the administrator added by hand is shown, and not offered", out == "" and others == ["pageinspect"], (out, others))
 
 
 def activity(counters):

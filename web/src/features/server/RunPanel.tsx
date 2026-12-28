@@ -4,7 +4,7 @@ import CopyCommand from "../../components/CopyCommand";
 import Icon from "../../components/icons";
 import type { SectionId } from "../../nav";
 import { formatMinute } from "../../text/auditText";
-import { Said } from "../backups/BackupParts";
+import { Names, Said } from "../backups/BackupParts";
 import { headingPlace } from "../docs/places";
 import { articlePlace, extensionsArticle, type articleHeadings } from "../postgres/extensionText";
 import {
@@ -148,7 +148,8 @@ export default function RunPanel({
         <ul className="care-refused">
           {refused.map(({ databases, reason }) => (
             <li key={reason}>
-              <Said text={[databases, `: ${reason}.`]} />
+              {/* The owner has to repair each of them, and only here stands which has this reason. */}
+              <Names values={databases} all />: {reason}.
             </li>
           ))}
         </ul>

@@ -1114,8 +1114,9 @@ export function PostgresExtensions() {
       </p>
       <p>
         If the extension is a package of its own, such as pgvector, restart your application afterwards. A connection
-        that was open before can go on with the old version, and a function that is new does not work in it. PgBouncer
-        keeps such connections for up to an hour. To end them at once, restart PgBouncer on the page{" "}
+        that was open before keeps the old program of the extension. Functions that the update brought or changed can
+        fail in it, also ones that worked before. PgBouncer keeps such connections for up to an hour, even when your
+        application has restarted. So if it uses port 6432, restart PgBouncer too, on the page{" "}
         <Ui>Updates and clean-up</Ui>.
       </p>
       <H2>When an update does not work</H2>
@@ -1130,10 +1131,10 @@ export function PostgresExtensions() {
       <Case see="PostgreSQL could run functions of the project with full rights">
         <p>
           The script of an update runs with every right, and looks for functions and types beside the extension. Most
-          extensions are taken to a safe place for that moment. PostGIS and a few more cannot be moved, so Redgres updates
-          them only while the project has no function, operator or domain of its own in the same schema. The same goes for a
-          table of the extension that belongs to the user of the database or has a trigger. If you know everything that is
-          there and trust it, update it by hand, as below.
+          extensions are taken to a safe place for that moment. PostGIS cannot be moved, so Redgres updates it only while
+          the project has no function, operator or domain of its own in the same schema. A table
+          of the extension that belongs to the user of the database or has a trigger is in the way too. If you know
+          everything that is there and trust it, update it by hand, as below.
         </p>
       </Case>
       <Case see="No way leads from its version to the new one">

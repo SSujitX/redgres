@@ -342,7 +342,7 @@ func TestServerCareRefusals(t *testing.T) {
 		{"extension-install", `"extension":"vector",` + plan, 409, CodeConflict, ""}, // no look found what it would bring
 		{"extension-on", `"database":"shop"`, 400, CodeValidationError, "extension"},
 		{"extension-on", `"extension":"vector"`, 400, CodeValidationError, "database"},
-		{"extension-on", `"extension":"vector","database":"shop; DROP DATABASE shop"`, 400, CodeValidationError, "database"},
+		{"extension-on", `"extension":"vector","database":"shop\n; DROP DATABASE shop"`, 400, CodeValidationError, "database"},
 		{"extension-on", `"extension":"dblink","database":"shop"`, 400, CodeValidationError, "extension"},
 		{"extension-on", `"extension":"vector\" CASCADE; --","database":"shop"`, 400, CodeValidationError, "extension"},
 		{"extension-on", `"extension":"vector","database":"shop","sql":"CREATE EXTENSION dblink"`, 400, CodeValidationError, ""},
@@ -364,7 +364,7 @@ func TestServerCareRefusals(t *testing.T) {
 		{"extension-update", `"extension":"vector","version":"1.0.0"`, 400, CodeValidationError, "targets"},
 		{"extension-update", `"extension":"vector","version":"1.0.0","targets":[]`, 400, CodeValidationError, "targets"},
 		{"extension-update", `"extension":"vector","version":"1.0.0","targets":["shop","shop"]`, 400, CodeValidationError, "targets"},
-		{"extension-update", `"extension":"vector","version":"1.0.0","targets":["shop; DROP DATABASE shop"]`, 400, CodeValidationError, "targets"},
+		{"extension-update", `"extension":"vector","version":"1.0.0","targets":["shop","shop\n; DROP DATABASE shop"]`, 400, CodeValidationError, "targets"},
 		{"extension-update", `"extension":"vector","version":"1.0.0","targets":"shop"`, 400, CodeValidationError, ""},
 		{"extension-update", `"extension":"vector","version":"1.0.0","targets":["shop","redgres_restore_0a1b2c3d"]`, 403, CodeProtectedResource, ""},
 		{"extension-update", `"extension":"vector","version":"1.0.0","targets":["shop"]`, 503, CodeDependencyUnavailable, ""}, // this server has no PostgreSQL
@@ -771,6 +771,55 @@ func TestServerCareAuditOverARestart(t *testing.T) {
 	var sources int
 	if err := f.srv.db.QueryRow(`SELECT COUNT(DISTINCT request_id || client_ip) FROM audit_events WHERE action = 'server.upgrade'`).Scan(&sources); err != nil || sources != 1 {
 		t.Fatalf("the two events name %d requests, %v", sources, err)
+	}
+}
+
+// A rollback can come in the middle of an action. Release 1.5.1 cannot record the end of
+// one that it does not know, and begins nothing else before that. It finds a look.
+func TestServerCareRequestForTheReleaseBefore(t *testing.T) {
+	f, _ := newExtensionFixture(t)
+	asked := f.accepted(f.ask("extension-update", `"extension":"hypopg","version":"1.4.2","targets":["shop"]`))
+	var stored string
+	if err := f.srv.db.QueryRow(`SELECT request FROM server_care_request`).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	var before servercare.Request
+	if err := json.Unmarshal([]byte(stored), &before); err != nil || before.Action != servercare.Check || before.ID != asked.ID {
+		t.Fatalf("%s: %v", stored, err)
+	}
+	// This release goes on with what it is, also after a restart.
+	ended := time.Now()
+	f.say(f.srv.care.run, servercare.Run{Request: asked, StartedAt: ended, EndedAt: &ended, BootID: thisBoot, Done: 1, Total: 1})
+	ask, open, err := f.srv.settleCare(time.Now())
+	if open || err != nil || ask.request.Action != servercare.ExtensionUpdate || !slices.Equal(ask.request.Targets, []string{"shop"}) {
+		t.Fatalf("%+v %v %v", ask, open, err)
+	}
+	if got := f.audited(); len(got) != 2 || !strings.HasPrefix(got[1], "admin postgres.extension.update [hypopg in shop] success {") {
+		t.Fatalf("audit = %q", got)
+	}
+	// What it always knew stands there under its own name.
+	f.accepted(f.ask("extension-on", `"extension":"hypopg","database":"blog"`))
+	if err := f.srv.db.QueryRow(`SELECT request FROM server_care_request`).Scan(&stored); err != nil || !strings.Contains(stored, `"action":"extension-on"`) || strings.Contains(stored, `"as"`) {
+		t.Fatalf("%s: %v", stored, err)
+	}
+}
+
+// The same with this release as the one that comes back: it ends what a later one began.
+func TestServerCareRequestOfALaterRelease(t *testing.T) {
+	f := newCareFixture(t)
+	const event = `INSERT INTO audit_events (actor, action, target, outcome, request_id, client_ip, metadata, created_at) VALUES ('admin', 'server.defragment', 'shop', 'started', 'req-9', '203.0.113.9', '{"new":true}', '2027-01-01T00:00:00Z')`
+	const row = `INSERT INTO server_care_request (one, request, actor, request_id, client_ip) VALUES (1, '{"id":"` + carePlan + `","at":"2027-01-01T00:00:00Z","action":"defragment","table":"x"}', 'admin', 'req-9', '203.0.113.9')`
+	for _, statement := range []string{event, row} {
+		if _, err := f.srv.db.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ended := time.Now()
+	f.say(f.srv.care.run, servercare.Run{Request: servercare.Request{ID: carePlan, Action: "defragment"}, StartedAt: ended, EndedAt: &ended, BootID: thisBoot, Failed: servercare.FailedInterrupted})
+	f.accepted(f.ask("restart", `"service":"redis"`))
+	want := []string{`admin server.defragment [shop] started {"new":true}`, `admin server.defragment [shop] failure {"new":true}`, `admin server.restart [redis] started {}`}
+	if got := f.audited(); !slices.Equal(got, want) {
+		t.Fatalf("audit = %q", got)
 	}
 }
 

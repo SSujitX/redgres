@@ -54,11 +54,11 @@ func (c postgresCall) variables() map[string]string {
 	return found
 }
 
-var dbname = regexp.MustCompile(` dbname=(\S+) `)
+var dbname = regexp.MustCompile(` dbname='((?:[^'\\]|\\.)*)' `)
 
 func (c postgresCall) database() string {
 	if m := dbname.FindStringSubmatch(c.args[len(c.args)-1]); m != nil {
-		return m[1]
+		return strings.NewReplacer(`\\`, `\`, `\'`, `'`).Replace(m[1])
 	}
 	return ""
 }
@@ -160,7 +160,7 @@ func (f *fakePostgres) AsPostgres(ctx context.Context, input, program string, ar
 		f.t.Errorf("psql %s", got)
 	}
 	database := call.database()
-	want := "host=/run/postgresql port=5432 user=postgres dbname=" + database +
+	want := "host=/run/postgresql port=5432 user=postgres dbname='" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(database) + "'" +
 		" client_encoding=UTF8 connect_timeout=10 application_name=redgres-care options='" + sessionOptions + "'"
 	if rest := args[8+2*len(call.variables()):]; len(rest) != 2 || rest[0] != "-d" || rest[1] != want || database == "" {
 		f.t.Errorf("psql connects with %q", rest)
@@ -543,7 +543,7 @@ func TestExtensionOnKeepsOutOfOtherDatabases(t *testing.T) {
 		}
 	}
 	// A request cannot hold these, but the job checks by itself.
-	for _, database := range []string{"", "shop 7f", "shop'--", `shop"`, "shop options=-csearch_path=evil", strings.Repeat("x", 64), "größe"} {
+	for _, database := range []string{"", "shop\n", "shop\x00", "shop\t7f", "\xff", "shop\u202e", "postgresql://shop", strings.Repeat("x", 64)} {
 		s, pg := withPostgres(t)
 		s.run.Database = database
 		entry, _ := pgextensions.Find("citext")

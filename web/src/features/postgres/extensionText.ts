@@ -227,8 +227,12 @@ export function versionLine({ installed, version, bundled, update }: Extension, 
   if (update?.held) {
     return { text: `${is}. A newer one is held back on this server.`, waits: false };
   }
-  // A package that was only built anew brings no other version.
+  // The server leaves out a package that was only built anew. A newer one can still bring the same version of the
+  // extension: ip4r calls itself 2.4 in every package 2.4.x.
   const newer = plainVersion(update?.version ?? "");
+  if (newer.startsWith(`${version}.`)) {
+    return { text: `${is}. A newer package of it waits in the updates of this server.`, waits: true };
+  }
   if (update && newer !== version) {
     return { text: `${is}. ${newer ? `Version ${newer}` : "A newer one"} waits in the updates of this server.`, waits: true };
   }
@@ -263,7 +267,8 @@ export function updateAdvice(extension: string, bundled: boolean): { before: str
   return {
     before: holdValues.has(extension) ? "Your tables can hold values of its types, so make sure there is a backup from the last day." : "",
     // What comes with PostgreSQL itself is new only after PostgreSQL has restarted, and every connection with it.
-    after: bundled ? "" : "Restart your application afterwards, because connections that stay open can go on with the old version.",
+    // PgBouncer keeps its connections for up to an hour, also when the application has restarted.
+    after: bundled ? "" : "Restart your application afterwards. If it uses port 6432, restart PgBouncer too. In a connection that stays open, queries that use the extension can fail.",
   };
 }
 

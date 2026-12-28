@@ -159,6 +159,13 @@ func (s Store) End(action, requestID, outcome string) error {
 	return err
 }
 
+// EndTx is End for work whose action this release does not know, because a later one began
+// it: the request ID alone finds its start.
+func EndTx(tx *sql.Tx, requestID, outcome string) error {
+	_, err := tx.Exec(recordAgain+`request_id = ? LIMIT 1`, outcome, time.Now().UTC().Format(time.RFC3339Nano), requestID)
+	return err
+}
+
 // EndUnanswered records NoAnswer once for all work of this action that has no end,
 // except the request that still waits for one.
 func (s Store) EndUnanswered(action, waiting string) error {
@@ -205,6 +212,12 @@ func validateMetadata(action string, in map[string]any) error {
 		}
 	}
 	return nil
+}
+
+// Knows reports whether this release records this action.
+func Knows(action string) bool {
+	_, ok := allowedMetadataKeys[action]
+	return ok
 }
 
 // Shows reports whether metadata can hold this text. One that looks like an address with

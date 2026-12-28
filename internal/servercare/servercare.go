@@ -8,7 +8,10 @@ import (
 	"errors"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/SSujitX/redgres/internal/pgextensions"
 )
@@ -26,8 +29,12 @@ const (
 	RequestLife = 2 * time.Minute
 
 	// MaxRequest is how long the request may be, in bytes. An update of an extension
-	// names MaxTargets databases, each with up to 63 characters.
-	MaxRequest = 8 << 10
+	// names MaxTargets databases, each with up to maxDatabaseName bytes, and JSON writes
+	// some characters with six.
+	MaxRequest = 48 << 10
+
+	// maxDatabaseName is how long a name can be in PostgreSQL, in bytes.
+	maxDatabaseName = 63
 
 	// MaxPackages and MaxItems are how many names a list holds. The counts beside
 	// the lists are complete.
@@ -173,10 +180,19 @@ var (
 	// PostgreSQL would take any word there, and some extensions use one for a step on
 	// the way, as ANY of PostGIS.
 	extensionVersion = regexp.MustCompile(`^[0-9][0-9A-Za-z.]{0,30}$`)
-	// DatabaseName is the shape of a name that the console gives a database. The job
-	// still asks PostgreSQL whether there is such a database and whose it is.
-	DatabaseName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,62}$`)
 )
+
+// ValidDatabase says whether the job takes this as the name of a database. PostgreSQL
+// allows nearly every character in one, and a database that was made by hand or came from
+// another server can be called my-shop or shop.example.com. Console and job hand the name
+// on as a value and never as a part of a text, so its shape protects nothing. Refused is
+// what nobody could read on the page, and what looks like an address: that can hold a
+// password, and the audit log does not take it. The job still asks PostgreSQL whether there
+// is such a database and whose it is.
+func ValidDatabase(name string) bool {
+	return name != "" && len(name) <= maxDatabaseName && utf8.ValidString(name) && !strings.Contains(name, "://") &&
+		!strings.ContainsFunc(name, func(r rune) bool { return !unicode.IsPrint(r) })
+}
 
 // Validate refuses whatever does not belong to the action. Console and job both
 // call it.
@@ -212,7 +228,7 @@ func (r Request) Validate() error {
 		rest.Extension, rest.Plan = "", ""
 	case ExtensionOn, ExtensionOff:
 		_, listed := pgextensions.Find(r.Extension)
-		ok = listed && DatabaseName.MatchString(r.Database)
+		ok = listed && ValidDatabase(r.Database)
 		rest.Extension, rest.Database = "", ""
 	case ExtensionLoad:
 		extension, listed := pgextensions.Find(r.Extension)
@@ -222,7 +238,7 @@ func (r Request) Validate() error {
 		_, listed := pgextensions.Find(r.Extension)
 		ok = listed && extensionVersion.MatchString(r.Version) && len(r.Targets) > 0 && len(r.Targets) <= MaxTargets
 		for i, database := range r.Targets {
-			ok = ok && DatabaseName.MatchString(database) && !slices.Contains(r.Targets[:i], database)
+			ok = ok && ValidDatabase(database) && !slices.Contains(r.Targets[:i], database)
 		}
 		rest.Extension, rest.Version, rest.Targets = "", "", nil
 	}

@@ -154,6 +154,11 @@ const runs: State[] = [
   ["refused", usedExtensions, careRun({ action: "extension-off", extension: "vector", database: "shop", failed: "in_use", ended_at: new Date().toISOString() })],
   ["updating", lateExtensions, running({ action: "extension-update", extension: "vector", version: "1.0.0", targets: ["blog", "crm", "shop"], step: "database", done: 1, total: 3 })],
   ["updated in part", lateExtensions, { ...inPart, ended_at: new Date().toISOString() }],
+  [
+    "updated in part, long names",
+    lateExtensions,
+    { ...inPart, targets: many, refused: many.map((database) => ({ database, failed: "still_used" })), done: many.length, total: many.length, ended_at: new Date().toISOString() },
+  ],
   ["long ago", usedExtensions, careRun({ action: "extension-on", extension: "vector", database: "shop", ended_at: "2026-12-20T08:00:00Z" })],
 ];
 
@@ -820,6 +825,8 @@ test("update an extension in one database and in all of them, with the keyboard,
   const all = page.getByRole("dialog", { name: "Update pgvector in 3 databases to 1.0.0?" });
   await expect(all).toContainText("Gives blog, crm and shop version 1.0.0, one after the other. Your data stays.");
   await expect(all).toContainText("make sure there is a backup from the last day");
+  await expect(all).toContainText("Restart your application afterwards. If it uses port 6432, restart PgBouncer too.");
+  await expect(all.getByRole("button", { name: "Go to Restart" })).toBeVisible();
   // The way to the backups stands before the field, and the password still comes first.
   await expect(all.getByLabel("Your Redgres password")).toBeFocused();
   await page.keyboard.type(password);

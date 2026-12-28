@@ -22,9 +22,9 @@ export function Name({ value }: { value: string }) {
   return <IsolatedText value={value} identifier />;
 }
 
-/** "a, b and c", or the first of many. */
-export function Names({ values }: { values: readonly string[] }) {
-  const shown = values.length > 4 ? values.slice(0, 3) : values;
+/** "a, b and c". Of many only the first, except where nothing else tells the rest. */
+export function Names({ values, all = false }: { values: readonly string[]; all?: boolean }) {
+  const shown = values.length > 4 && !all ? values.slice(0, 3) : values;
   const more = values.length - shown.length;
   return shown.map((value, index) => (
     <Fragment key={value}>

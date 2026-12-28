@@ -8,11 +8,12 @@ import (
 	"time"
 )
 
-// many are names of databases as long as PostgreSQL allows.
-func many(n int) []string {
+// many are names of databases as long as PostgreSQL allows, all of one character but for
+// their number.
+func many(n int, of string) []string {
 	list := make([]string, n)
 	for i := range list {
-		list[i] = "d" + strconv.Itoa(1000+i) + strings.Repeat("x", 58)
+		list[i] = "d" + strconv.Itoa(1000+i) + strings.Repeat(of, 58)
 	}
 	return list
 }
@@ -34,7 +35,13 @@ func TestValidate(t *testing.T) {
 		{Action: ExtensionLoad, Extension: "pg_stat_statements"},
 		{Action: ExtensionUpdate, Extension: "vector", Version: "1.0.0", Targets: []string{"shop"}},
 		{Action: ExtensionUpdate, Extension: "pg_trgm", Version: "1.6", Targets: []string{"shop", "_a9", "Shop"}},
-		{Action: ExtensionUpdate, Extension: "postgis", Version: "3.7.0rc1", Targets: many(MaxTargets)},
+		{Action: ExtensionUpdate, Extension: "postgis", Version: "3.7.0rc1", Targets: many(MaxTargets, "x")},
+		// A database that was made by hand or came from another server.
+		{Action: ExtensionOn, Extension: "vector", Database: "my-shop"},
+		{Action: ExtensionOff, Extension: "vector", Database: "shop.example.com"},
+		{Action: ExtensionUpdate, Extension: "vector", Version: "1.0.0", Targets: []string{"shop", "my-shop", "4images", "My Shop", `Café "x"`, "sh'op", `a\b`, "магазин"}},
+		// JSON writes this one with six characters.
+		{Action: ExtensionUpdate, Extension: "vector", Version: "1.0.0", Targets: many(MaxTargets, "&")},
 	}
 	for _, r := range good {
 		r.ID, r.At = id, at
@@ -79,9 +86,13 @@ func TestValidate(t *testing.T) {
 		{Action: ExtensionOn, Extension: "vector"},
 		{Action: ExtensionOn, Database: "shop"},
 		{Action: ExtensionOn, Extension: "file_fdw", Database: "shop"},
-		{Action: ExtensionOn, Extension: "vector", Database: "shop\"; DROP DATABASE shop; --"},
-		{Action: ExtensionOn, Extension: "vector", Database: "sh op"},
-		{Action: ExtensionOn, Extension: "vector", Database: "9shop"},
+		{Action: ExtensionOn, Extension: "vector", Database: "shop\n"},
+		{Action: ExtensionOn, Extension: "vector", Database: "sh\x00op"},
+		{Action: ExtensionOn, Extension: "vector", Database: "sh\xffop"},
+		{Action: ExtensionOn, Extension: "vector", Database: "shop\u202egnp"}, // would be read backwards
+		{Action: ExtensionOn, Extension: "vector", Database: "postgresql://a:b@c/d"},
+		{Action: ExtensionOn, Extension: "vector", Database: strings.Repeat("x", 64)},
+		{Action: ExtensionOn, Extension: "vector", Database: strings.Repeat("é", 32)}, // 64 bytes
 		{Action: ExtensionOn, Extension: "vector", Database: "shop", Plan: id},
 		{Action: ExtensionOff, Extension: "Vector", Database: "shop"},
 		{Action: ExtensionOff, Extension: "vector", Database: ""},
@@ -95,10 +106,10 @@ func TestValidate(t *testing.T) {
 		{Action: Check, Targets: []string{}},
 		{Action: ExtensionUpdate, Extension: "vector", Version: "1.0.0"},
 		{Action: ExtensionUpdate, Extension: "vector", Version: "1.0.0", Targets: []string{}},
-		{Action: ExtensionUpdate, Extension: "vector", Version: "1.0.0", Targets: many(MaxTargets + 1)},
+		{Action: ExtensionUpdate, Extension: "vector", Version: "1.0.0", Targets: many(MaxTargets+1, "x")},
 		{Action: ExtensionUpdate, Extension: "vector", Version: "1.0.0", Targets: []string{"shop", "shop"}},
 		{Action: ExtensionUpdate, Extension: "vector", Version: "1.0.0", Targets: []string{"shop", ""}},
-		{Action: ExtensionUpdate, Extension: "vector", Version: "1.0.0", Targets: []string{"shop", "sh'op"}},
+		{Action: ExtensionUpdate, Extension: "vector", Version: "1.0.0", Targets: []string{"shop", "sh\top"}},
 		{Action: ExtensionUpdate, Extension: "vector", Version: "1.0.0", Database: "shop"},
 		{Action: ExtensionUpdate, Extension: "vector", Version: "1.0.0", Targets: []string{"shop"}, Database: "shop"},
 		{Action: ExtensionUpdate, Extension: "vector", Version: "1.0.0", Targets: []string{"shop"}, Databases: true},
