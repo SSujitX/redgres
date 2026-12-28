@@ -628,6 +628,33 @@ func TestDomainHealthWhileADisconnectWaits(t *testing.T) {
 	}
 }
 
+// A disconnect that Cloudflare refuses leaves the console where it was, and nobody looks at
+// its door meanwhile.
+func TestADisconnectThatWaitsDoesNotCloseTheDoor(t *testing.T) {
+	srv, handler, cookie, csrf, api := newHealthServer(t, days(80))
+	srv.door = doorTo(t, srv.Handler())
+	getHealth(t, handler, cookie)
+	api.before = func(*http.Request) int { return http.StatusForbidden }
+	if rec := serve(handler, authed(http.MethodDelete, "/api/v1/domain", cookie, csrf, "")); rec.Code != http.StatusForbidden {
+		t.Fatalf("disconnect: %d %s", rec.Code, rec.Body.String())
+	}
+	srv.domainWatch.forget()
+	if got := getHealth(t, handler, cookie); got.Door != nil {
+		t.Fatalf("door = %+v", got.Door)
+	}
+	if told, err := srv.watchDomain(t.Context()); err != nil || !told.Open || told.DoorUnknown {
+		t.Fatalf("the alerts hear %+v, %v", told, err)
+	}
+	again := New(srv.cfg, srv.db, nil, srv.log, nil, nil)
+	again.door, again.cloudflare = srv.door, srv.cloudflare
+	if _, err := again.lookAtDomain(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if told, err := again.watchDomain(t.Context()); err != nil || !told.DoorUnknown {
+		t.Fatalf("after a restart the alerts hear %+v, %v", told, err)
+	}
+}
+
 func TestWatchDomainEndsWithTheConsole(t *testing.T) {
 	srv, _ := testServer(t, nil)
 	ctx, cancel := context.WithCancel(t.Context())

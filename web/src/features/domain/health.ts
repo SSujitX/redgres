@@ -194,8 +194,8 @@ export function troublesOf(
       now: true,
       what: "Everybody can reach the sign-in page.",
       todo: names.manual
-        ? `Nothing asks who comes to ${displayText(names.console)}, so only your Redgres password protects the console. Put a sign-in in front of it at your provider.`
-        : `Cloudflare asks nobody at ${displayText(names.console)}, so only your Redgres password protects the console. Look at Cloudflare whether its application still has a rule with your e-mail address. If the application is gone, disconnect the domain here and connect it again.`,
+        ? `Nothing asks who comes to ${displayText(names.console)}, so only the sign-in of Redgres protects the console. Put a sign-in in front of it at your provider.`
+        : `Cloudflare asks nobody at ${displayText(names.console)}, so only the sign-in of Redgres protects the console. Look at Cloudflare whether its application still has a rule with your e-mail address. If the application is gone, disconnect the domain here and connect it again.`,
     });
   }
   found.push(certificateTrouble(health, names.db), tokenTrouble(health, names.zone, names.leaving));

@@ -273,14 +273,15 @@ func (s *Server) noteDomainTrouble(look domainLook) {
 	before := d.trouble
 	now := domainTrouble{
 		OpenSince: before.OpenSince, TokenRefusedSince: before.TokenRefusedSince,
-		DoorKnown:        before.DoorKnown || look.Door == nil || look.Door.State != doorSilent,
+		DoorKnown:        before.DoorKnown || look.Door != nil && look.Door.State != doorSilent,
 		TokenKnown:       before.TokenKnown || look.Token == nil || look.Token.State != tokenUnknown,
 		CertificateKnown: before.CertificateKnown || look.Certificate == nil || look.Certificate.State != certificateNoAnswer,
 	}
-	// Somebody who did not answer changes nothing about what was found before.
-	if look.Door == nil || look.Door.State == doorClosed || look.Door.State == doorUnknown {
+	// Somebody who did not answer changes nothing about what was found before, and neither
+	// does a door that nobody looks at, while a disconnect waits.
+	if look.Door != nil && (look.Door.State == doorClosed || look.Door.State == doorUnknown) {
 		now.OpenSince = time.Time{}
-	} else if look.Door.State == doorOpen && now.OpenSince.IsZero() {
+	} else if look.Door != nil && look.Door.State == doorOpen && now.OpenSince.IsZero() {
 		now.OpenSince = look.CheckedAt
 		s.log.Error("domain.door", slog.String("reason", "the console answers over its domain without the sign-in of Cloudflare"),
 			slog.String("action", "see Domain & Network in the console"))
