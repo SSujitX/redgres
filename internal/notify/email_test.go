@@ -118,6 +118,9 @@ func (m *mailServer) talk(conn net.Conn, config *tls.Config) {
 		case "later:" + verb:
 			say("451 4.3.0 later")
 			continue
+		case "sender:" + verb:
+			say("553 5.7.1 <redgres@example.com>: Sender address rejected: not owned by user me@example.com")
+			continue
 		}
 		switch verb {
 		case "EHLO":
@@ -248,6 +251,8 @@ func TestEmailRefused(t *testing.T) {
 		{"another certificate on 465", mailServer{implicit: true, auth: "PLAIN"}, "other.example.com", mailWay(PortTLS), Certificate},
 		{"sender", mailServer{auth: "PLAIN", refuse: "MAIL"}, "mail.example.com", mailWay(587), SenderRefused},
 		{"recipient", mailServer{auth: "PLAIN", refuse: "RCPT"}, "mail.example.com", mailWay(587), RecipientRefused},
+		{"sender, said late", mailServer{auth: "PLAIN", refuse: "sender:RCPT"}, "mail.example.com", mailWay(587), SenderRefused},
+		{"sender, said last", mailServer{auth: "PLAIN", refuse: "sender:DATA"}, "mail.example.com", mailWay(587), SenderRefused},
 		{"not now", mailServer{auth: "PLAIN", refuse: "later:RCPT"}, "mail.example.com", mailWay(587), ServerError},
 		{"never stops", mailServer{flood: true}, "mail.example.com", mailWay(587), NoConnection},
 	} {

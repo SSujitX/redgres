@@ -32,6 +32,12 @@ jobs:
           fi
       - run: go vet ./...
       - run: go test ./...
+      - name: messages through a real mail server
+        env:
+          REDGRES_REAL_MAIL: /srv/redgres-mail
+        run: |
+          sudo bash deploy/tests/mail_server.sh "$REDGRES_REAL_MAIL"
+          go test -count=1 -v -run TestRealPostfix ./internal/notify
       - run: go build ./cmd/redgres
 
   race:

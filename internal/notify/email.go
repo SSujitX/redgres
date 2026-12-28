@@ -107,6 +107,10 @@ func whyMail(ctx context.Context, err error, refused Failure) error {
 		if said.Code >= 400 && said.Code < 500 {
 			return ServerError
 		}
+		// Many servers judge the sender only when they know the recipient, or the message.
+		if text := strings.ToLower(said.Msg); refused != SignInRefused && (strings.Contains(text, "sender") || strings.Contains(text, "sendas")) {
+			return SenderRefused
+		}
 		return refused
 	}
 	if ctx.Err() != nil {
