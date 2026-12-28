@@ -95,8 +95,8 @@ export function AlertsArticle() {
         counts them: <Ui>Needs a look (2)</Ui>. It is <Ui>Healthy</Ui> only when there is none.
       </p>
       <p>
-        Some things are only good to know, for example that no copy of your backups has left this server. You hear of
-        them once, and the mark does not count them.
+        Some things are only good to know, for example that no copies of your backups leave this server. You hear of them
+        once, and the mark does not count them.
       </p>
       <H2>When a message comes</H2>
       <p>
