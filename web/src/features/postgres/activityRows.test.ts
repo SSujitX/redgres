@@ -89,6 +89,28 @@ describe("the order", () => {
     }
   });
 
+  it("keeps one row for a procedure that saves after each part, which is one query with many transactions", () => {
+    const look = (part: number) => [session(1, { id: `1-1-${part}-1`, seconds: part })];
+    for (const still of [false, true]) {
+      const first = arrange(look(2), [], false);
+      const rows = arrange(look(4), arrange(look(3), first, still), still);
+      expect(pids(rows)).toEqual(["1"]);
+      expect([rows[0].key, rows[0].session.id]).toEqual([first[0].key, "1-1-4-1"]);
+    }
+  });
+
+  it("says who is to blame now, also in a list that may not move", () => {
+    const crowd = (holder: number, from: number) => Array.from({ length: 20 }, (_, index) => waiting(from + index, [holder], { seconds: 50 - index }));
+    // The one in the way ends, and one that waited far down the list is in the way now.
+    const before = arrange([session(7, { state: "open", blocks: true }), ...crowd(7, 100)], [], false);
+    const after = arrange([session(110, { seconds: 60, blocks: true }), ...crowd(110, 100).filter(({ pid }) => pid !== 110)], before, true);
+    expect(situation(after)).toBe("1 connection keeps 19 others waiting.");
+    expect(pids(shortened(after))).toContain(">110");
+    // Three new ones in one row behind each other have one beginning.
+    const chain = [session(1, { blocks: true }), waiting(2, [1], { blocks: true }), waiting(3, [2])];
+    expect(situation(arrange(chain, arrange([session(9)], [], false), true))).toBe("1 connection keeps 2 others waiting.");
+  });
+
   it("starts short: some of a crowd that waits for one, and then the others", () => {
     const crowd = arrange([session(1, { blocks: true, state: "open" }), ...Array.from({ length: 40 }, (_, index) => waiting(10 + index, [1])), session(2, { seconds: 3 })], [], false);
     expect(crowd).toHaveLength(42);
@@ -109,7 +131,7 @@ describe("the order", () => {
 });
 
 it("says what a connection that keeps others waiting does", () => {
-  const says = (more: Partial<ActivitySession>) => detail({ session: session(1, { blocks: true, ...more }), under: false, waiting: 1, ended: 0 });
+  const says = (more: Partial<ActivitySession>) => detail({ key: "1", session: session(1, { blocks: true, ...more }), under: false, waiting: 1, toBlame: true, ended: 0 });
   expect(says({ state: "open", seconds: 120, transaction_seconds: 3600 })).toBe("Its transaction has been open for 1 hour, and nothing has run in it for 2 minutes.");
   expect(says({ seconds: 30, transaction_seconds: 3600 })).toBe("Its transaction has been open for 1 hour, and its query has been running for 30 seconds.");
   expect(says({ seconds: 30, transaction_seconds: 31 })).toBe("Its query has been running for 30 seconds.");
@@ -123,6 +145,8 @@ it("asks with the same time that the row says, and with that of the transaction"
   expect(lengths(session(1, { state: "open", seconds: 120, transaction_seconds: 3_700 }))).toEqual([["Nothing has run for", "2 minutes"], ["Transaction open for", "1 hour"]]);
   expect(lengths(session(1, { seconds: 0, transaction_seconds: 60 }))).toEqual([["Transaction open for", "1 minute"]]);
   expect(lengths(session(1, { state: "idle", transaction_seconds: null }))).toEqual([]);
+  // A procedure that saves after each part has just begun another transaction.
+  expect(lengths(session(1, { seconds: 300, transaction_seconds: 0 }))).toEqual([["Running for", "5 minutes"]]);
 });
 
 it("says how things stand", () => {

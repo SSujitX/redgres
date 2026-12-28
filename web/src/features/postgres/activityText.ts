@@ -39,7 +39,7 @@ export function almostFull(now: Pick<Activity, "connections">): boolean {
 /** How things stand, in one sentence for the top of the page. It names no time, which would only flicker. */
 export function situation(rows: ActivityRow[]): string {
   const here = rows.filter((row) => row.ended === 0);
-  const holders = here.filter((row) => !row.under && row.waiting > 0);
+  const holders = here.filter((row) => row.toBlame);
   if (holders.length > 0) {
     const held = holders.reduce((sum, row) => sum + row.waiting, 0);
     return `${countOf(holders.length, "connection")} ${holders.length === 1 ? "keeps" : "keep"} ${countOf(held, "other")} waiting.`;
@@ -138,12 +138,13 @@ export const keptWords: Record<ActivitySession["who"], string> = {
 
 /** For how long, for the question: what its row says, and the whole transaction when that is longer. */
 export function lengths(session: ActivitySession): [string, string][] {
+  const whole = session.transaction_seconds;
   const all: [string, string][] = [];
   if (session.state === "open" || runsNow(session)) {
     all.push([session.state === "open" ? "Nothing has run for" : "Running for", lasted(session.seconds)]);
   }
-  if (session.transaction_seconds !== null && (all.length === 0 || lasted(session.transaction_seconds) !== all[0][1])) {
-    all.push(["Transaction open for", lasted(session.transaction_seconds)]);
+  if (whole !== null && (all.length === 0 || (whole > session.seconds && lasted(whole) !== all[0][1]))) {
+    all.push(["Transaction open for", lasted(whole)]);
   }
   return all;
 }

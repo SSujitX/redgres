@@ -2,7 +2,7 @@ import { useState, type RefObject } from "react";
 import type { ActivitySession } from "../../api/activity";
 import NameText from "../../components/NameText";
 import { displayText } from "../../text/displayText";
-import { rowKey, shortened, type ActivityRow } from "./activityRows";
+import { shortened, type ActivityRow } from "./activityRows";
 import { detail, keptWords, matter, runsNow } from "./activityText";
 
 export type StopWay = "cancel" | "end";
@@ -42,7 +42,7 @@ export default function ActivitySessions({ rows, more, note, headingRef, listRef
       ) : (
         <ul ref={listRef}>
           {shown.map((row) => (
-            <Row key={rowKey(row.session)} row={row} named={(pid) => byPid.get(pid)} onStop={onStop} onSelectByHand={onSelectByHand} />
+            <Row key={row.key} row={row} named={(pid) => byPid.get(pid)} onStop={onStop} onSelectByHand={onSelectByHand} />
           ))}
         </ul>
       )}
