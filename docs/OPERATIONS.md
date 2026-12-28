@@ -471,7 +471,7 @@ On a new server, `redgres setup-link` says that there is an account already. If 
 ### Second step at sign-in
 
 - **The phone is gone.** Sign in with a recovery code, then turn the second step off and on again in **Settings**, which gives the new phone a key of its own. Turning off takes a code as well, so keep a second recovery code at hand.
-- **The recovery codes are gone too.** `sudo /opt/redgres/current/redgres two-step off` turns it off. The password stays. The audit log names root.
+- **The recovery codes are gone too.** `sudo /opt/redgres/current/redgres two-step off` turns it off. The password stays. The audit log has the change under the name of the owner and without an address, because it did not come through the console.
 - **Every code is refused.** The clock of the server or of the phone is wrong. The sign-in says so when they differ; `timedatectl` shows whether the server sets its clock by itself.
 - **The sign-in says that it cannot read the key.** `/var/lib/redgres/secrets/two-step.key` is gone or from another server. Recovery codes work; turn it off and on again.
 - **Overview or a message says that somebody typed the right password and did not get past the code.** Unless it was you, somebody has the password. Change it at once.

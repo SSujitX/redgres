@@ -347,6 +347,10 @@ export function ConnectDomain() {
       <On system="rhel">
         <Example title="In the settings of Redgres">REDGRES_PROXY_ACCOUNT=nginx</Example>
       </On>
+      <p>
+        Leave the second line out when PHP or another program of your websites runs under the same account. A website that
+        somebody broke into could then pretend to be any visitor.
+      </p>
       <Cmd id="files-env-edit" />
       <Cmd id="redgres-restart" />
       <H2>What Redgres looks after</H2>
