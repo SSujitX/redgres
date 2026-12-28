@@ -73,6 +73,36 @@ func TestLiveRedisGetsAPatch(t *testing.T) {
 	}
 }
 
+// The owner has given a website a network of its own with Redis in it (ADR-029, point 12). The
+// compose file does not know of it.
+func TestLiveRedisStaysInTheNetworkOfAWebsite(t *testing.T) {
+	ctx := t.Context()
+	requireDocker(t)
+	const own, shop = "redgres-live-own", "redgres-live-shop"
+	t.Cleanup(func() { _, _ = docker(context.Background(), nil, "network", "rm", own, shop) })
+	for _, network := range []string{own, shop} {
+		if err := dockerDo(ctx, "network", "create", "--internal", network); err != nil {
+			t.Fatal(err)
+		}
+	}
+	live := newComposedRedis(t, redis82)
+	compose := strings.Replace(live.compose(redis82), "    network_mode: none\n", "", 1) + "networks:\n  default:\n    name: " + own + "\n    external: true\n"
+	if err := live.runImage(ctx, []byte(compose), redis82); err != nil {
+		t.Fatal(err)
+	}
+	live.docker(nil, "network", "connect", shop, live.container)
+	live.badPatches()
+	for _, image := range []string{patchBroken, release.RedisImage("8.2")} { // first back to the version from before
+		imageOf = func(string) string { return image }
+		if err := live.patches().Replace(ctx); (err != nil) != (image == patchBroken) {
+			t.Fatalf("%s: %v", image, err)
+		}
+		if got := live.networks(ctx); !slices.Equal(got, []string{own, shop}) {
+			t.Errorf("%s: it is in %q", image, got)
+		}
+	}
+}
+
 // Applications go on while Redis is changed. What Redis has confirmed to them is there.
 func TestLiveRedisGetsAPatchWhileItIsUsed(t *testing.T) {
 	live := newComposedRedis(t, redis82)

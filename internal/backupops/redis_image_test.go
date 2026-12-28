@@ -42,6 +42,7 @@ type fakeDocker struct {
 	versions                    map[string]string // of images whose name does not say it
 	started                     func()            // after every start
 	networks                    string            // as Docker lists them
+	joined                      []string          // the networks that the container is in
 
 	calls []string
 	// The power goes at this call, or right after it when late is set.
@@ -63,7 +64,8 @@ func oldImage(version string) string {
 // user that is only in memory.
 func newFakeRedis(t *testing.T, version string) (*fakeDocker, *RedisImage) {
 	f := &fakeDocker{t: t, image: oldImage(version), pulled: []string{oldImage(version)}, status: "running", conf: confOfRedis,
-		users: []string{"default", "shop"}, working: []string{"default", "shop", "new"}, keys: 1000, functions: 2}
+		users: []string{"default", "shop"}, working: []string{"default", "shop", "new"}, keys: 1000, functions: 2,
+		joined: []string{"redgres_default", "shop-redis"}}
 	dir := t.TempDir()
 	oldDocker, oldCompose, oldSettings, oldPoll, oldLook := runDocker, redisComposeFile, redisSettings, redisPoll, redisLook
 	t.Cleanup(func() {
@@ -168,6 +170,8 @@ func (f *fakeDocker) do(args []string, words string) (string, error) {
 				return fmt.Sprintf("restarting %d sha256:1", f.restarts), nil
 			}
 			return f.status + " 0 sha256:1\n", nil
+		case strings.Contains(format, "NetworkSettings"):
+			return strings.Join(f.joined, " ") + "\n", nil
 		case strings.Contains(format, "Mounts"):
 			return f.image + " /var/lib/redgres/redis/data\n", nil
 		}
@@ -188,7 +192,7 @@ func (f *fakeDocker) do(args []string, words string) (string, error) {
 				f.status = "removing"
 				return "", none
 			}
-			f.image, f.status = "", ""
+			f.image, f.status, f.joined = "", "", nil
 		}
 	case "compose":
 		if f.image != "" {
@@ -202,6 +206,7 @@ func (f *fakeDocker) do(args []string, words string) (string, error) {
 		if !slices.Contains(f.pulled, image) {
 			f.t.Errorf("%q is not here", image)
 		}
+		f.joined = []string{"redgres_default"}
 		if f.image, f.status = image, "created"; image == f.rotten {
 			return "", none
 		}
@@ -217,6 +222,13 @@ func (f *fakeDocker) do(args []string, words string) (string, error) {
 		}
 		return f.log, nil
 	case "network":
+		if args[1] == "connect" {
+			if f.image == "" || slices.Contains(f.joined, args[2]) {
+				return "", none
+			}
+			f.joined = append(f.joined, args[2])
+			return "", nil
+		}
 		return f.networks, nil
 	case "run":
 		if slices.Contains(args, aboutRedis) {
@@ -323,6 +335,9 @@ func (f *fakeDocker) is(when, image string) {
 	}
 	if !slices.Equal(f.working, []string{"default", "shop", "new"}) || f.keys != 1000 || f.functions != 2 {
 		f.t.Errorf("%s: users %v, %d keys, %d functions", when, f.working, f.keys, f.functions)
+	}
+	if !slices.Equal(f.joined, []string{"redgres_default", "shop-redis"}) {
+		f.t.Errorf("%s: the container is in the networks %v", when, f.joined)
 	}
 }
 
@@ -530,6 +545,16 @@ func TestAPatchKeepsTheNetworkForContainers(t *testing.T) {
 			t.Fatalf("the container is %s and has %s with %d keys", f.status, f.image, f.keys)
 		}
 	}
+}
+
+// A network that the owner has deleted meanwhile does not take a Redis back that works.
+func TestANetworkThatIsGoneIsNoFailureOfThePatch(t *testing.T) {
+	f, r := newFakeRedis(t, "8.2.9")
+	f.fails = "network connect"
+	if err := r.Replace(t.Context()); err != nil || f.image != release.RedisImage("8.2") || !slices.Equal(f.joined, []string{"redgres_default"}) {
+		t.Fatalf("%v, %s in %v", err, f.image, f.joined)
+	}
+	f.noNote("then", r)
 }
 
 func TestAForeignRedisStaysAsItIs(t *testing.T) {
@@ -836,7 +861,7 @@ func TestALateLookAtARedisThatWasCutOff(t *testing.T) {
 	image, old := release.RedisImage("8.2"), oldImage("8.2.9")
 	cut := func() (*fakeDocker, *RedisImage) {
 		f, r := newFakeRedis(t, "8.2.9")
-		if f.users = f.working; writeRecord(r.note(), imageChange{From: old, To: image}) != nil {
+		if f.users = f.working; writeRecord(r.note(), imageChange{From: old, To: image, Networks: f.joined}) != nil {
 			t.Fatal("no note")
 		}
 		return f, r

@@ -60,10 +60,13 @@ func (r *redisRestorer) changeSeries(ctx context.Context) error {
 		return err
 	}
 	ctx = context.WithoutCancel(ctx)
-	if err := r.runSeries(ctx, file, image, release.NewestRedis); err != nil {
-		return errors.Join(r.withLog(ctx, err), r.runSeries(ctx, file, present, series))
+	networks := r.networks(ctx)
+	err = r.runSeries(ctx, file, image, release.NewestRedis)
+	if err != nil {
+		err = errors.Join(r.withLog(ctx, err), r.runSeries(ctx, file, present, series))
 	}
-	return nil
+	r.join(ctx, networks)
+	return err
 }
 
 // agree has Redis run, and the compose file and the console expect the one that is there.
@@ -138,6 +141,31 @@ func networkIsOurs(ctx context.Context, compose []byte) error {
 		}
 	}
 	return nil
+}
+
+// networks returns those of Docker that the container is in. The compose file names only what
+// Redgres made: the owner joins Redis to a network for each website (ADR-029, point 12).
+func (r *redisRestorer) networks(ctx context.Context) []string {
+	ctx, cancel := context.WithTimeout(ctx, redisAnswer)
+	defer cancel()
+	answer, err := docker(ctx, nil, "inspect", "--type=container", `--format={{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}`, r.container)
+	if err != nil {
+		return nil
+	}
+	return strings.Fields(answer)
+}
+
+// join puts a container that was made again into the networks it had before. One that is gone,
+// or that Docker refuses, is no reason to take a Redis back that works.
+func (r *redisRestorer) join(ctx context.Context, before []string) {
+	ctx, cancel := context.WithTimeout(ctx, dockerTimeout)
+	defer cancel()
+	now := r.networks(ctx)
+	for _, network := range before {
+		if !slices.Contains(now, network) {
+			_, _ = docker(ctx, nil, "network", "connect", network, r.container)
+		}
+	}
 }
 
 // composeFile returns the compose file and the image that stands in it. It refuses one in
