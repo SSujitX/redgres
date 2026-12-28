@@ -136,12 +136,18 @@ func copyOf(one *backupwork.SentCopy) *copyBody {
 	return out
 }
 
-// sentAt is when the copy of a backup was complete, or the zero time.
+// sentAt is when the copy of a backup was complete, or the zero time. With several backups a
+// day the tested one, which has to be there before a database is deleted, is often not the
+// last one that was sent.
 func sentAt(record *backupwork.Copies, backup string) time.Time {
-	if record == nil || record.Good == nil || record.Good.Backup != backup || record.Good.EndedAt == nil {
-		return time.Time{}
+	if record != nil {
+		for _, one := range []*backupwork.SentCopy{record.Good, record.Tested} {
+			if one != nil && one.Backup == backup && one.EndedAt != nil {
+				return *one.EndedAt
+			}
+		}
 	}
-	return *record.Good.EndedAt
+	return time.Time{}
 }
 
 // offHost puts together what is known of copies at another place: from the command of the
@@ -227,7 +233,8 @@ func (c copyChoice) forHelper() copies.Choice {
 	}
 }
 
-// placeText names a place for the audit log. Nothing in it opens anything.
+// placeText names a place for the audit log. Nothing in it opens anything, because readChoice
+// lets no address through that is more than a host and a port.
 func placeText(p copystore.Place) string {
 	at := p.Address
 	if p.Kind == copystore.KindS3 {

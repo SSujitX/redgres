@@ -17,6 +17,7 @@ import (
 	"github.com/SSujitX/redgres/internal/backupfile"
 	"github.com/SSujitX/redgres/internal/backupwork"
 	"github.com/SSujitX/redgres/internal/copystore"
+	"github.com/SSujitX/redgres/internal/securefile"
 )
 
 const (
@@ -119,8 +120,9 @@ var errSource = errors.New("the backup could not be read")
 
 // tooOld names the copies that go. Of the newest two days all stay, and before that the
 // newest one of each day, for as many days with a copy as the owner chose. protected is
-// never among them.
-func tooOld(names []string, days int, protected ...string) (out []string) {
+// never among them. One with a date after now comes from a wrong clock. It does not count,
+// or a few of them would push out all the others.
+func tooOld(names []string, days int, now time.Time, protected ...string) (out []string) {
 	if days <= 0 {
 		return nil
 	}
@@ -130,7 +132,7 @@ func tooOld(names []string, days int, protected ...string) (out []string) {
 	}
 	var list []dated
 	for _, name := range names {
-		if known, ok := ReadName(name); ok {
+		if known, ok := ReadName(name); ok && !known.MadeAt.After(now) {
 			list = append(list, dated{name, known.MadeAt})
 		}
 	}
@@ -186,6 +188,8 @@ func failureOf(err error) (code, detail string, soon bool) {
 	switch {
 	case errors.Is(err, errSource), errors.Is(err, errBackup):
 		return backupwork.CopyBackup, "", false
+	case errors.Is(err, errAhead):
+		return backupwork.CopyAhead, "", false
 	case errors.Is(err, context.Canceled):
 		return backupwork.CopyInterrupted, "", true
 	case errors.As(err, &place):
@@ -194,7 +198,24 @@ func failureOf(err error) (code, detail string, soon bool) {
 	return backupwork.CopyInternal, "", false
 }
 
-var errBackup = errors.New("the backup on this server cannot be sent")
+var (
+	errBackup = errors.New("the backup on this server cannot be sent")
+	errAhead  = errors.New("the date of the backup lies in the future")
+)
+
+// madeBy is who asked for a backup, or empty when its inventory does not say so.
+func madeBy(folder string) backupwork.By {
+	file, err := securefile.OpenRegular(filepath.Join(folder, backupwork.InventoryName), os.O_RDONLY, 0)
+	if err != nil {
+		return ""
+	}
+	defer file.Close()
+	inventory, err := backupwork.ReadInventory(file)
+	if err != nil {
+		return ""
+	}
+	return inventory.By
+}
 
 // OpenSet opens a backup for the way. Of the folder of the console, root takes only what
 // belongs to the console, so that no file of somebody else gets into a copy.

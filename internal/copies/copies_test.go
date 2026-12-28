@@ -98,6 +98,12 @@ func (p *place) List(_ context.Context, ours func(string) bool) (out []copystore
 	return out, p.failing("list")
 }
 
+func (p *place) Size(_ context.Context, name string) (int64, error) {
+	p.Lock()
+	defer p.Unlock()
+	return int64(len(p.files[name])), nil
+}
+
 func (p *place) Open(_ context.Context, name string, from int64) (io.ReadCloser, error) {
 	p.Lock()
 	defer p.Unlock()
@@ -259,7 +265,7 @@ func TestTheFirstCopyAndWhatIsInIt(t *testing.T) {
 	}
 	record := f.until("there", there(setID(2)))
 	const name = "redgres-shop-1-2026-12-28-024100-1f2e3d4c.age"
-	if record.Good.Name != name || record.Tested != name || record.Good.Bytes != record.Good.Sent || record.Good.Failed != "" || !record.Good.MadeAt.Equal(made) {
+	if record.Good.Name != name || record.Tested.Name != name || record.Good.Bytes != record.Good.Sent || record.Good.Failed != "" || !record.Good.MadeAt.Equal(made) {
 		t.Fatalf("%+v", record.Good)
 	}
 	if names := f.place.names(); !slices.Equal(names, []string{name}) {
@@ -482,8 +488,8 @@ func TestAfterABackup(t *testing.T) {
 		t.Fatal(err)
 	}
 	record := f.until("there", there(setID(3)))
-	if f.place.puts != 2 || record.Tested != nameFor(now.Add(-3*time.Hour)) {
-		t.Fatalf("%d puts, tested %s", f.place.puts, record.Tested)
+	if f.place.puts != 2 || record.Tested.Name != nameFor(now.Add(-3*time.Hour)) {
+		t.Fatalf("%d puts, tested %+v", f.place.puts, record.Tested)
 	}
 	data := f.place.files[record.Good.Name]
 	file, err := backupfile.Open(bytes.NewReader(data), int64(len(data)), filePassword)
@@ -765,6 +771,7 @@ func TestOldCopiesGo(t *testing.T) {
 func TestWhichCopiesAreTooOld(t *testing.T) {
 	at := func(day, hour int) string { return nameFor(time.Date(2026, 12, day, hour, 0, 0, 0, time.UTC)) }
 	list := []string{at(28, 22), at(28, 12), at(28, 2), at(27, 22), at(27, 2), at(26, 23), at(26, 22), at(26, 2), at(25, 22), at(25, 2), at(24, 22)}
+	now := time.Date(2026, 12, 28, 22, 0, 0, 0, time.UTC)
 	for name, test := range map[string]struct {
 		days      int
 		protected string
@@ -778,14 +785,17 @@ func TestWhichCopiesAreTooOld(t *testing.T) {
 		"many days":     {30, "", []string{at(26, 22), at(26, 2), at(25, 2)}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got := tooOld(list, test.days, test.protected); !slices.Equal(got, test.want) {
+			if got := tooOld(list, test.days, now, test.protected); !slices.Equal(got, test.want) {
 				t.Fatalf("got  %v\nwant %v", got, test.want)
 			}
 		})
 	}
-	// One from a wrong clock takes one place, and never all.
-	future := append([]string{nameFor(time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC))}, at(28, 2), at(27, 2), at(26, 2))
-	if got := tooOld(future, 3); !slices.Equal(got, []string{at(26, 2)}) {
+	// Those from a wrong clock, or made up, take the place of none.
+	future := []string{at(28, 2), at(27, 2), at(26, 2), at(25, 2)}
+	for year := 2090; year < 2099; year++ {
+		future = append(future, nameFor(time.Date(year, 1, 1, 0, 0, 0, 0, time.UTC)))
+	}
+	if got := tooOld(future, 3, now); !slices.Equal(got, []string{at(25, 2)}) {
 		t.Fatal(got)
 	}
 }
