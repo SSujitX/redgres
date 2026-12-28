@@ -134,8 +134,21 @@ redgres_redis_setuser_commands() {
     }'
 }
 
+# The owner joins Redis to a network of Docker for each website, and the compose file does not
+# know of them (ADR-029, point 12).
+redgres_redis_networks() {
+  redgres_docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}' redgres-redis 2>/dev/null || true
+}
+
 redgres_redis_recreate() {
-  redgres_run_quiet 'redis compose' redgres_docker compose -f "$(redgres_etc_dir)/redis-compose.yml" up -d --force-recreate redis
+  local network
+  # Asked once: after an error this runs again, and then there may be no container to ask.
+  : "${REDGRES_REDIS_NETWORKS:=$(redgres_redis_networks)}"
+  redgres_run_quiet 'redis compose' redgres_docker compose -f "$(redgres_etc_dir)/redis-compose.yml" up -d --force-recreate redis || return 1
+  for network in ${REDGRES_REDIS_NETWORKS}; do
+    # Docker refuses those that it is in already.
+    redgres_docker network connect "${network}" redgres-redis >/dev/null 2>&1 || true
+  done
 }
 
 # Starts a throwaway Redis from the same image with the new config and user file

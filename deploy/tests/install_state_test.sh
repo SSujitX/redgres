@@ -286,15 +286,17 @@ fake_redis="${fixture_redis}"'
   printf "%s\n%s\n" "${A}" "${D}" >"${W}/live"
   echo pw >"${W}/etc/redis.pass"; echo "services:" >"${W}/etc/redis-compose.yml"
   printf "appendonly yes\nrequirepass \"pw\"\nmaxmemory 64mb\n" >"${W}/etc/redis.conf"
-  cp "${W}/etc/redis.conf" "${W}/conf.old"
+  cp "${W}/etc/redis.conf" "${W}/conf.old"; echo "redgres redgres_default shop-redis" >"${W}/in"
   redgres_docker() {
     local line
     case "$1 $*" in
+      "inspect "*NetworkSettings*) cat "${W}/in" ;;
       "inspect "*) echo image ;;
+      "network "*) ! grep -qw -- "$3" "${W}/in" && echo "$(cat "${W}/in") $3" >"${W}/in" ;;
       "rm "*) : ;;
       "run "*) echo run >>"${W}/log"; [[ ! -e "${W}/check-loses-users" ]] || : >"${W}/check-empty" ;;
       "compose "*)
-        echo recreate >>"${W}/log"
+        echo recreate >>"${W}/log"; echo "redgres redgres_default" >"${W}/in"
         if grep -q "^aclfile " "${W}/etc/redis.conf"; then
           cp "${W}/users.acl" "${W}/live"
           if [[ -e "${W}/restart-loses-users" ]]; then echo "${D}" >"${W}/live"; fi
@@ -322,7 +324,7 @@ t 'redis-acl-persist moves live users into the file and keeps every one' "${fake
   grep -qx "maxmemory 64mb" "${W}/etc/redis.conf"
   if grep -q requirepass "${W}/etc/redis.conf" || grep -q "#bb" "${W}/out"; then exit 1; fi
   [[ ! -e "${W}/etc/redis.conf.before-acl" ]]; [[ -z "$(find "${W}/state" -mindepth 1)" ]]
-  grep -q "1 user(s) verified" "${W}/out"
+  grep -q "1 user(s) verified" "${W}/out"; [[ "$(cat "${W}/in")" == "redgres redgres_default shop-redis" ]]
   [[ "$(tr "\n" ";" <"${W}/log")" == *"stop redgres.service;run;recreate;systemctl start redgres.service;" ]]'
 t 'redis-acl-persist is idempotent and does not restart Redis again' "${fake_redis}"'
   ( redgres_redis_acl_persist ) >/dev/null; : >"${W}/log"
@@ -330,7 +332,7 @@ t 'redis-acl-persist is idempotent and does not restart Redis again' "${fake_red
 t 'when users are lost in the switch, config and users are put back' "${fake_redis}"'
   sorted="$(sort "${W}/live")"; : >"${W}/restart-loses-users"
   fails redgres_redis_acl_persist; said "every Redis user are back"
-  cmp "${W}/etc/redis.conf" "${W}/conf.old"; [[ "$(sort "${W}/live")" == "${sorted}" ]]
+  cmp "${W}/etc/redis.conf" "${W}/conf.old"; [[ "$(sort "${W}/live")" == "${sorted}" && "$(cat "${W}/in")" == "redgres redgres_default shop-redis" ]]
   grep -Fq "\"(~x\\\"y:*\"" "${W}/setuser"; grep -q "start redgres.service" "${W}/log"
   if grep -q "#bb" "${W}/fails.out"; then exit 1; fi'
 t 'when the test copy loses users, the real Redis is not touched' "${fake_redis}"'
@@ -1827,7 +1829,7 @@ old_redis_compose='
     echo "$*" >>"${W}/log"
     case "$1" in
       compose) [[ ! -e "${W}/refuse" ]] ;;
-      inspect) cat "${W}/driver" ;;
+      inspect) if [[ "$*" == *NetworkSettings* ]]; then echo "redgres redgres_default shop-redis"; else cat "${W}/driver"; fi ;;
     esac
   }
   echo "json-file " >"${W}/driver"
@@ -1843,7 +1845,8 @@ t 'an update adds the log limit to an older Redis compose file and names the res
   redgres_redis_log_limit >"${W}/out"
   [[ "$(diff "${W}/before" "${W}/etc/redis-compose.yml" | grep "^[<>]")" == "$(redgres_compose_log_limit | sed "s/^/> /")" ]]
   [[ "$(stat -c %a "${W}/etc/redis-compose.yml")" == 640 && "$(ls "${W}/etc" | wc -l)" -eq 2 ]]
-  grep -Fqx "  sudo docker compose -f ${W}/etc/redis-compose.yml up -d redis" "${W}/out"
+  [[ "$(grep "^  " "${W}/out")" == "  sudo docker compose -f ${W}/etc/redis-compose.yml up -d redis
+  sudo docker network connect shop-redis redgres-redis" && -z "$(tail -n 1 "${W}/out")" ]]
   # Whole words: the log names a temporary file too.
   if grep -Eq " (up|restart)( |$)" "${W}/log"; then exit 1; fi
   echo "json-file <no value>" >"${W}/driver"; prints "up -d redis" redgres_redis_log_limit

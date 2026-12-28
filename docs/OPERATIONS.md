@@ -619,7 +619,7 @@ sudo docker network connect shop-redis redgres-redis
 
 In the Compose file of this website `shop-redis` then stands in both places instead of `redgres`. The URL stays the same, and Redis does not restart. Containers on two of these networks do not reach each other.
 
-- An update of Redis by Redgres keeps these networks. After `docker compose down`, `up --force-recreate` or a restore by hand, Redis is only in `redgres`: run the second command again for each website.
+- An update of Redis by Redgres keeps these networks, and so does `redis-acl-persist`. Whoever makes the container of Redis again in another way, with `docker compose down` or `up`, with a restore by hand or with a new installation, has it only in `redgres`: run the second command again for each website.
 - Docker has address ranges for about 30 networks and then says `all predefined address pools have been fully subnetted`. Give the new network a small range of its own: `docker network create --internal --subnet 10.99.1.0/28 shop-redis`, with another number in the place of the 1 for each website.
 - `docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}' redgres-redis` lists the networks that Redis is in.
 
@@ -629,7 +629,7 @@ In the Compose file of this website `shop-redis` then stands in both places inst
 | The name `redgres-redis` is not found in the container | `docker network inspect redgres --format '{{range .Containers}}{{.Name}} {{end}}'` has to name both. Compose needs `external: true` for the network |
 | `NOAUTH` or `WRONGPASS` | The network works. The URL has no user or the wrong password; copy the one for containers from the page of the user |
 | `NOPERM` | The network and the password work. The page of the user shows under **Refused lately** what Redis did not allow. A pattern of channels below the prefix that Redgres does not know, such as the events of Bull 4, can be given by hand: `ACL SETUSER shop '&shop:bull:mails:active*'`, then `ACL SAVE`. **Edit permissions** names this rule and takes it away again |
-| The page cannot show what Redis refused, because a name is too long | `ACL LOG RESET` empties the list. `ACL LOG 1` before that shows which user it was, with the whole name |
+| The page cannot show what Redis refused, because a name is too long | `ACL LOG RESET` empties the list. `redis-cli ACL LOG \| cut -c1-100` before that shows the users and the start of each name; without `cut` the whole name comes |
 
 ### A script that never ends
 
