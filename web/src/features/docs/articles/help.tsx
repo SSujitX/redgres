@@ -177,7 +177,8 @@ export function Troubleshooting() {
       <Case see="A database is not deleted because of its backup">
         <p>
           The last backup must be from the last 24 hours, have passed its restore test, and have left this server. Make one
-          on the page <Ui>Backup and restore</Ui>, wait for its test, and download it. See{" "}
+          on the page <Ui>Backup and restore</Ui>, wait for its test, and download it or send it away with{" "}
+          <Ui>Copy now</Ui>. See{" "}
           <DocLink to="postgres-databases" at="Delete a database">
             Delete a database
           </DocLink>
@@ -388,7 +389,7 @@ export function Words() {
         </Term>
         <Term name="Container">A program that runs apart from the rest of the system, here with Docker.</Term>
         <Term name="Copy outside this server">
-          A backup that you downloaded, or that a command of yours sent away.
+          A backup that you downloaded, or that Redgres or a command of yours sent away.
         </Term>
         <Term name="Direct">A connection to PostgreSQL itself, on port 5432.</Term>
         <Term name="Empty">Delete every row and keep the table. SQL calls this TRUNCATE.</Term>
@@ -418,7 +419,10 @@ export function Words() {
         <Term name="Protected">Belongs to PostgreSQL, Redis or Redgres and cannot be changed here.</Term>
         <Term name="Recovery code">Signs you in once, in place of the code from your phone.</Term>
         <Term name="Redis Insight">A complete tool for Redis, for commands of your own and special types of values.</Term>
-        <Term name="Restore test">Redgres restores each new backup into a closed copy, to prove that it works.</Term>
+        <Term name="Restore test">
+          Redgres restores one backup of each day, and each that you make by hand, into a closed copy, to prove that it
+          works.
+        </Term>
         <Term name="Role">The word of PostgreSQL for a user.</Term>
         <Term name="Root">The administrator of Linux, who may do everything on this server.</Term>
         <Term name="Rotate">Replace a password with a new one.</Term>

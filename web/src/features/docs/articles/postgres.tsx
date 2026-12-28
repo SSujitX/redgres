@@ -102,8 +102,8 @@ export function PostgresDatabases() {
       <p>
         <Ui>Delete database</Ui> stands in the same place. It deletes the database with everything in it. PostgreSQL calls
         this DROP DATABASE. Redgres allows it only if the last backup is from the last 24 hours, passed its restore test,
-        and has left this server. So choose <Ui>Back up now</Ui> on the page <Ui>Backup and restore</Ui>, download the new backup,
-        then delete the database.
+        and has left this server. So choose <Ui>Back up now</Ui> on the page <Ui>Backup and restore</Ui>, download the new backup
+        or send it away with <Ui>Copy now</Ui>, then delete the database.
       </p>
       <p>
         If it was a mistake, the database can come back for 30 days:{" "}
@@ -281,6 +281,16 @@ export function PostgresConnect() {
               <th scope="row">Kept free for this console</th>
               <td>10</td>
               <td>10</td>
+            </tr>
+            <tr>
+              <th scope="row">Kept free for root</th>
+              <td>3</td>
+              <td>3</td>
+            </tr>
+            <tr>
+              <th scope="row">Left for websites</th>
+              <td>87</td>
+              <td>187</td>
             </tr>
             <tr>
               <th scope="row">One database, pooled</th>
@@ -1283,7 +1293,7 @@ export function PostgresSlow() {
       <p>
         PostgreSQL has a fixed number of connections. When they are used up, a website gets the error “too many
         connections” or “remaining connection slots are reserved”. <Ui>Connections</Ui> on the page shows which database has
-        how many. Redgres keeps one for itself, so the page still works then.
+        how many. Some are kept free for this console, so the page still works then.
       </p>
       <ol>
         <li>

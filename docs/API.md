@@ -1977,7 +1977,7 @@ What PostgreSQL does right now, what takes the most time and room, and the two w
 | Field | Meaning |
 |---|---|
 | `sees_all` | False when PostgreSQL hides the sessions of the roles that `redgres_admin` is no member of. It has not been given `pg_read_all_stats` then |
-| `connections` | `used` counts the connections of programs. Of `max`, `kept` are for administrators. `databases` has the ones of each database: all, those that run a query, and those with an open transaction in which nothing runs. `project` says that the console manages it |
+| `connections` | `used` counts the connections of programs. Of `max`, `kept` are for Redgres and for root. `databases` has the ones of each database: all, those that run a query, and those with an open transaction in which nothing runs. `project` says that the console manages it |
 | `sessions` | At most 200. Those that keep others waiting come first. `more` says that there are more |
 | `sessions[].id` | Names this query of this connection. The two actions take it |
 | `sessions[].who` | `project`, or what it is instead: `redgres` (the console itself), `administrator`, `vacuum`, `restore` (a backup or a restore), `replication`, `system` or `other` |

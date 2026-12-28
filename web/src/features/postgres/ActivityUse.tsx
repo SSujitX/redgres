@@ -27,7 +27,7 @@ export function Connections({ now, onSelectDatabase }: { now: Activity; onSelect
       <h2 id="activity-connections-title">Connections</h2>
       <p>
         <b className="metric">{used}</b> of {all} in use
-        {kept > 0 ? <span className="muted-copy">. {kept} more are kept for administrators.</span> : null}
+        {kept > 0 ? <span className="muted-copy">. {kept} more are kept for Redgres and for root.</span> : null}
       </p>
       <span className={almostFull(now) ? "share-bar share-bar-low" : "share-bar"} aria-hidden="true">
         <span style={{ width: `${Math.min(100, (used / all) * 100)}%` }} />

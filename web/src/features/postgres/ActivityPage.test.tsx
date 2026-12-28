@@ -53,6 +53,7 @@ it("shows what runs, without letting its text turn around what stands beside it"
   expect(await screen.findByRole("rowheader", { name: /^orders/ })).toBeInTheDocument();
   fireEvent.click(within(screen.getByRole("region", { name: "Connections" })).getByRole("button", { name: "shop" }));
   expect(went.database).toHaveBeenCalledWith("shop");
+  expect(screen.getByRole("region", { name: "Connections" })).toHaveTextContent("5 of 97 in use. 3 more are kept for Redgres and for root.");
   // The page Databases does not have this one.
   expect(screen.getByRole("rowheader", { name: "postgres" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "postgres" })).not.toBeInTheDocument();

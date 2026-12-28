@@ -163,7 +163,7 @@ it("leads to the backups when the file has to be downloaded first, and takes no 
   known = { ...calmBackups, backups: [{ ...backups[0], id: "b".repeat(32), made_at: "2026-12-25T14:00:00Z" }, ...backups], drop_backup_id: "b".repeat(32), downloaded: { backup_id: backups[0].id, at: "2026-12-25T09:00:00Z" } };
   refusal = notDownloaded;
   remove(dialog);
-  expect(await within(dialog).findByRole("alert")).toHaveTextContent("The last tested backup has not left this server yet. Download it first.");
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent("The last tested backup has not left this server yet. Download it, or send it away with Copy now.");
   await waitFor(() => expect(within(dialog).queryByRole("checkbox")).toBeNull());
   fireEvent.click(within(dialog).getByRole("button", { name: "Backup and restore" }));
   expect(go.onNavigate).toHaveBeenCalledExactlyOnceWith("backups");
