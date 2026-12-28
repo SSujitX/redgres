@@ -1,6 +1,9 @@
 package backupops
 
 import (
+	"errors"
+	"syscall"
+
 	"github.com/SSujitX/redgres/internal/backupwork"
 )
 
@@ -11,6 +14,7 @@ type progress struct {
 	run  backupwork.BackupRun
 	logf func(format string, args ...any)
 	lost bool // the file could not be written
+	full bool // because the disk has no free byte
 }
 
 // at notes what the run does. done of total are databases.
@@ -38,5 +42,5 @@ func (p *progress) save() {
 	if err != nil && !p.lost {
 		p.logf("the console cannot be told what this run does: %v", err)
 	}
-	p.lost = err != nil
+	p.lost, p.full = err != nil, errors.Is(err, syscall.ENOSPC)
 }

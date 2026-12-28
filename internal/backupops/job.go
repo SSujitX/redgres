@@ -150,8 +150,18 @@ func (j *backupJob) backUp(ctx context.Context, by backupwork.By, id string, rem
 			// In the time zone of the server: the owner chose the time in it.
 			r.testLater = !j.schedule.chosen().TestDue(p.run.StartedAt.Local(), last.TestedAt)
 		}
-		if p.at(backupwork.StepPreparing, 0, 0); p.lost {
-			err = j.unwritten(by, p.run.StartedAt)
+		r.noted = func() error {
+			if p.lost {
+				p.save()
+			}
+			if p.lost {
+				return j.unwritten(by, p.run.StartedAt)
+			}
+			return nil
+		}
+		p.at(backupwork.StepPreparing, 0, 0)
+		if err = r.noted(); p.full {
+			err = nil // the run makes room first, and asks again then
 		}
 		if err == nil {
 			err = r.run(ctx)
