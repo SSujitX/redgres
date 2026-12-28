@@ -226,8 +226,9 @@ export function TableDeleted() {
       <Cmd id="table-back-without" />
       <Terms>
         <Term name="When the links come back">
-          Another table names one of the lost rows. Correct or delete that row there, and run the command again. The views
-          do not have to wait for that. This keeps only them. Then run the command again:
+          Another table names one of the lost rows. Correct or delete that row there, and run{" "}
+          <Ui>Bring back what went with the table</Ui> again. The views do not have to wait for that. This keeps only them,
+          then run the same command:
         </Term>
       </Terms>
       <Example title="In the same shell">
@@ -235,8 +236,7 @@ export function TableDeleted() {
 LINKS=$(grep -v '^ALTER TABLE ' <<<"$LINKS")`}
       </Example>
       <p>
-        When the row is corrected, type <code>LINKS=$KEYS</code> and run the command once more. That brings the foreign
-        keys.
+        When the row is corrected, type <code>LINKS=$KEYS</code> and run it once more. That brings the foreign keys.
       </p>
       <H2>What is missing afterwards</H2>
       <ul>
