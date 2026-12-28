@@ -39,9 +39,10 @@ const (
 
 var wordsOf = map[ID]words{
 	RecordsDown: {
-		text: says("Redgres cannot read its own records, so nobody can sign in to the console."),
-		help: "What to do: sign in to the server as root and look at the log with: journalctl --namespace redgres -u redgres",
-		over: "Redgres can read its own records again.",
+		short: "Redgres cannot read its own records",
+		text:  says("Redgres cannot read its own records, so nobody can sign in to the console."),
+		help:  "What to do: sign in to the server as root and look at the log with: journalctl --namespace redgres -u redgres",
+		over:  "Redgres can read its own records again.",
 	},
 	PostgresDown: {
 		short: "PostgreSQL does not answer",
@@ -112,6 +113,8 @@ var wordsOf = map[ID]words{
 				return "The last backup has no good copy of " + listOf(lacks) + "."
 			case BackupUntested:
 				return "The last backup was not tested, because the server had too little room or memory for the test."
+			case BackupTestFailed:
+				return "The last restore test of a backup failed."
 			}
 			return "The last backup did not work."
 		},
@@ -199,6 +202,12 @@ var wordsOf = map[ID]words{
 		},
 		help: "What to do: open Settings, Alerts. It says what went wrong, and there is a test for each way.",
 		over: "Messages arrive again.",
+	},
+	PasswordKnown: {
+		short: "somebody has your password",
+		text:  says("Somebody typed your right password and did not get past the code."),
+		help:  "What to do: if it was not you, change your password at once, in Settings. The page Audit shows the address.",
+		over:  "Nobody was stopped at the code for a day.",
 	},
 	SignInsRefused: {
 		short: "many refused sign-ins",
@@ -290,6 +299,10 @@ func short(f Finding) string {
 		return "the last backup is not complete"
 	case BackupFailed:
 		return "the last backup did not work"
+	case BackupTestFailed:
+		return "the last restore test failed"
+	case BackupUntested:
+		return "the last backup was not tested"
 	}
-	return "Redgres cannot read its own records"
+	return "something needs a look"
 }

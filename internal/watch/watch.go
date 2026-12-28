@@ -41,6 +41,7 @@ const (
 	PgAdminDown      ID = "pgadmin_down"
 	RedisInsightDown ID = "redis_insight_down"
 	MessagesFail     ID = "messages"
+	PasswordKnown    ID = "password_known"
 	SignInsRefused   ID = "sign_ins_refused"
 	BackupOutside    ID = "backup_outside"
 	NewAddress       ID = "new_address"
@@ -119,7 +120,8 @@ var rules = []rule{
 	{id: Connections, looks: threeLooks, calm: settled},
 	{id: Memory, calm: settled},
 	{id: Backup},
-	{id: Copy},
+	// A copy that fails is tried again after 5 minutes and after 30 more. Only then it counts.
+	{id: Copy, patience: 45 * time.Minute},
 	{id: CertificateEnds},
 	{id: DomainToken},
 	{id: RestartNeeded, patience: 3 * day},
@@ -127,6 +129,7 @@ var rules = []rule{
 	{id: PgAdminDown, looks: threeLooks, calm: settled},
 	{id: RedisInsightDown, looks: threeLooks, calm: settled},
 	{id: MessagesFail},
+	{id: PasswordKnown, calm: day, stays: true},
 	{id: SignInsRefused, calm: day, stays: true},
 	{id: BackupOutside},
 	{id: NewAddress},

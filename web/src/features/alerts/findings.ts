@@ -40,6 +40,9 @@ function backup(params: Params, now: number): string {
   if (reason === "incomplete") {
     return `The last backup has no good copy of ${lacking(params)}.`;
   }
+  if (reason === "test_failed") {
+    return "The last restore test of a backup failed.";
+  }
   return reason === "untested"
     ? "The last backup was not tested, because the server had too little room or memory for the test."
     : "The last backup did not work.";
@@ -101,6 +104,7 @@ const sentences: Record<string, string | ((params: Params, now: number) => strin
     ways.length === 1 && ways[0] === "life"
       ? "The watch service does not get the sign of life."
       : "Messages about this server do not arrive everywhere.",
+  password_known: "Somebody typed your right password and did not get past the code.",
   sign_ins_refused: ({ count = 0 }) => `${count} sign-ins to the console were refused within one hour.`,
   backup_outside: ({ count = 0 }) =>
     `${countOf(count, "database")} that somebody made by hand ${count === 1 ? "is" : "are"} not in the file for a new server.`,
@@ -144,6 +148,7 @@ const places: Record<string, Place> = {
   pgadmin_down: restart,
   redis_insight_down: restart,
   messages: { label: "Settings", to: { page: "settings", part: "alerts" } },
+  password_known: { label: "Settings", to: { page: "settings", part: "account" } },
   sign_ins_refused: { label: "Audit", to: { page: "audit" } },
   new_address: { label: "Settings", to: { page: "settings", part: "account" } },
 };

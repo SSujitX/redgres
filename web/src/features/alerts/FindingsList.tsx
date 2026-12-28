@@ -13,7 +13,7 @@ type FindingsListProps = {
 
 /** Without a time of day, which would be one of the server and not of the reader. */
 function sinceText({ id, level, since, params }: Finding, now: number): string {
-  const happened = id === "new_address";
+  const happened = id === "new_address" || id === "password_known";
   if (level === "note" && !happened) {
     return ""; // it says itself what is good to know, and since when is none of it
   }

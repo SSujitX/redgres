@@ -307,7 +307,7 @@ func (s *state) message(d *delivery, settings Settings, now time.Time, here *tim
 		} else {
 			item.Text, item.Help = Sentence(f, now), wordsOf[f.ID].help
 			paragraph := item.Text
-			if f.Level != Note {
+			if f.Level != Note && f.ID != PasswordKnown { // which happened, and does not last
 				paragraph += "\nSince " + moment(f.Since, here) + "."
 			} else if f.Params.At != nil {
 				paragraph += "\nIt was on " + moment(*f.Params.At, here) + "."
