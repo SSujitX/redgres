@@ -24,8 +24,8 @@ const (
 
 	pendingLife       = auth.CodeTime
 	pendingWrongCodes = 5
-	// One password takes a tenth of a second to check, and one is checked at a time, so
-	// maxPending is never reached in the time that a sign-in may stay open.
+	// One password is checked at a time, so it takes minutes until so many others are open
+	// that the oldest of everybody has to go.
 	maxPendingHere = 5
 	maxPending     = 4096
 
@@ -246,7 +246,7 @@ func (s *Server) knownVisitor(r *http.Request, now time.Time) (bool, error) {
 // hasToWait is the brake over all addresses. Whoever changes the address with every attempt
 // is not held by the count for one address.
 func (s *Server) hasToWait(r *http.Request, now time.Time) (bool, error) {
-	failures, err := auth.AttemptStore{DB: s.db}.Failures(now)
+	failures, err := auth.AttemptStore{DB: s.db}.Failures(auth.IsLoopbackIP(requestClientIP(r)), now)
 	if err != nil || failures < auth.ManyFailures {
 		return false, err
 	}
@@ -289,7 +289,11 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if waits {
-		leave, ok := s.signIns.takePlace(visitorFrom(r).counted())
+		place := visitorFrom(r).counted()
+		if !auth.IsLoopbackIP(ip) {
+			place = auth.AddressBlock(ip) // with a /64 each, one customer would take them all
+		}
+		leave, ok := s.signIns.takePlace(place)
 		if !ok {
 			// A crowd has as many addresses as it likes, so it is one row in the audit log.
 			s.noteRefused(r, auth.SignInRefused, "crowd", username, crowdQuiet)

@@ -94,7 +94,13 @@ func IsLoopbackIP(ip string) bool {
 // AddressOwner is what one customer of a provider has: an IPv4 address, or the first half
 // of an IPv6 address, whose second half anyone can change at will. Attempts are counted for
 // it. What is no address, such as a program on this server, stays as it is.
-func AddressOwner(address string) string {
+func AddressOwner(address string) string { return networkOf(address, 64) }
+
+// AddressBlock is the most that one customer of a provider normally gets: of IPv6 a /48,
+// which holds 65,536 of what AddressOwner tells apart.
+func AddressBlock(address string) string { return networkOf(address, 48) }
+
+func networkOf(address string, bits int) string {
 	ip, err := netip.ParseAddr(address)
 	if err != nil || ip.Is4() {
 		return address
@@ -102,7 +108,7 @@ func AddressOwner(address string) string {
 	if ip.Is4In6() {
 		return ip.Unmap().String()
 	}
-	network, err := ip.WithZone("").Prefix(64)
+	network, err := ip.WithZone("").Prefix(bits)
 	if err != nil || ip.IsLoopback() {
 		return address
 	}
@@ -198,12 +204,13 @@ func (s AttemptStore) Release(id int64) error {
 
 // Failures counts the refused sign-ins of the last 15 minutes that came from addresses the
 // owner never signed in from. Every address counts here, so one that changes with each
-// attempt does not help.
-func (s AttemptStore) Failures(now time.Time) (int, error) {
+// attempt does not help. here means those of the programs on this server, which are counted
+// apart: a crowd on the internet does not hold the owner who comes through SSH.
+func (s AttemptStore) Failures(here bool, now time.Time) (int, error) {
 	var count int
 	err := s.DB.QueryRow(`SELECT COUNT(*) FROM login_attempts WHERE succeeded = 0 AND attempted_at >= ?
-		AND hex(client_ip) NOT LIKE '00%' AND client_ip NOT IN (SELECT address FROM known_addresses WHERE last_at >= ?)`,
-		now.Add(-lockoutWindow).UTC().Format(time.RFC3339Nano), now.Add(-knownAddressLife).UTC().Format(time.RFC3339Nano)).Scan(&count)
+		AND hex(client_ip) NOT LIKE '00%' AND (client_ip LIKE '127.0.0.1%') = ? AND client_ip NOT IN (SELECT address FROM known_addresses WHERE last_at >= ?)`,
+		now.Add(-lockoutWindow).UTC().Format(time.RFC3339Nano), here, now.Add(-knownAddressLife).UTC().Format(time.RFC3339Nano)).Scan(&count)
 	return count, err
 }
 

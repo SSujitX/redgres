@@ -15,7 +15,7 @@ func TestChangeOwnerPasswordSucceedsAndInvalidatesSessions(t *testing.T) {
 	}
 
 	const newPassword = "new-owner-secret-17"
-	if err := ChangeOwnerPassword(db, "admin", testPassword, newPassword, "127.0.0.1", "req-1", time.Now().UTC()); err != nil {
+	if err := ChangeOwnerPassword(db, "admin", testPassword, newPassword, "127.0.0.1", "127.0.0.1", "req-1", time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -50,7 +50,7 @@ func TestChangeOwnerPasswordSucceedsAndInvalidatesSessions(t *testing.T) {
 func TestChangeOwnerPasswordRejectsWrongCurrent(t *testing.T) {
 	db := testDB(t)
 	mustOwner(t, db)
-	err := ChangeOwnerPassword(db, "admin", "wrong-current-pass", "new-owner-secret-17", "127.0.0.1", "req-1", time.Now().UTC())
+	err := ChangeOwnerPassword(db, "admin", "wrong-current-pass", "new-owner-secret-17", "127.0.0.1", "127.0.0.1", "req-1", time.Now().UTC())
 	if !errors.Is(err, ErrReauthRequired) {
 		t.Fatalf("err = %v, want ErrReauthRequired", err)
 	}
@@ -59,7 +59,7 @@ func TestChangeOwnerPasswordRejectsWrongCurrent(t *testing.T) {
 func TestChangeOwnerPasswordRejectsSamePassword(t *testing.T) {
 	db := testDB(t)
 	mustOwner(t, db)
-	err := ChangeOwnerPassword(db, "admin", testPassword, testPassword, "127.0.0.1", "req-1", time.Now().UTC())
+	err := ChangeOwnerPassword(db, "admin", testPassword, testPassword, "127.0.0.1", "127.0.0.1", "req-1", time.Now().UTC())
 	if !errors.Is(err, ErrSamePassword) {
 		t.Fatalf("err = %v, want ErrSamePassword", err)
 	}
@@ -68,7 +68,7 @@ func TestChangeOwnerPasswordRejectsSamePassword(t *testing.T) {
 func TestChangeOwnerPasswordRejectsWeakNew(t *testing.T) {
 	db := testDB(t)
 	mustOwner(t, db)
-	err := ChangeOwnerPassword(db, "admin", testPassword, "short", "127.0.0.1", "req-1", time.Now().UTC())
+	err := ChangeOwnerPassword(db, "admin", testPassword, "short", "127.0.0.1", "127.0.0.1", "req-1", time.Now().UTC())
 	if !errors.Is(err, ErrWeakPassword) {
 		t.Fatalf("err = %v, want ErrWeakPassword", err)
 	}
@@ -79,12 +79,12 @@ func TestChangeOwnerPasswordRateLimits(t *testing.T) {
 	mustOwner(t, db)
 	now := time.Now().UTC()
 	for i := 0; i < lockoutThreshold; i++ {
-		err := ChangeOwnerPassword(db, "admin", "wrong-current-pass", "new-owner-secret-17", "127.0.0.1", "req-1", now)
+		err := ChangeOwnerPassword(db, "admin", "wrong-current-pass", "new-owner-secret-17", "127.0.0.1", "127.0.0.1", "req-1", now)
 		if !errors.Is(err, ErrReauthRequired) {
 			t.Fatalf("attempt %d: err = %v, want ErrReauthRequired", i+1, err)
 		}
 	}
-	err := ChangeOwnerPassword(db, "admin", "wrong-current-pass", "new-owner-secret-17", "127.0.0.1", "req-1", now)
+	err := ChangeOwnerPassword(db, "admin", "wrong-current-pass", "new-owner-secret-17", "127.0.0.1", "127.0.0.1", "req-1", now)
 	if !errors.Is(err, ErrRateLimited) {
 		t.Fatalf("err = %v, want ErrRateLimited", err)
 	}
@@ -99,7 +99,7 @@ func TestChangeOwnerPasswordAuditFailureRollsBack(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := ChangeOwnerPassword(db, "admin", testPassword, "new-owner-secret-17", "127.0.0.1", "req-1", time.Now().UTC())
+	err := ChangeOwnerPassword(db, "admin", testPassword, "new-owner-secret-17", "127.0.0.1", "127.0.0.1", "req-1", time.Now().UTC())
 	if err == nil {
 		t.Fatal("expected audit failure")
 	}

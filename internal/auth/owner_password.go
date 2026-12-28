@@ -21,8 +21,8 @@ var ErrSamePassword = errors.New("new password must differ from the current pass
 // ErrWeakPassword/ErrPasswordTooLong when the new password is rejected, and a
 // RateLimitError (wrapping ErrRateLimited) when reauthentication is throttled.
 // The new password is never logged or returned.
-func ChangeOwnerPassword(db *sql.DB, username, currentPassword, newPassword, clientIP, requestID string, now time.Time) error {
-	if err := Reauthenticate(db, username, currentPassword, clientIP, now); err != nil {
+func ChangeOwnerPassword(db *sql.DB, username, currentPassword, newPassword, clientIP, counted, requestID string, now time.Time) error {
+	if err := Reauthenticate(db, username, currentPassword, counted, now); err != nil {
 		return err
 	}
 	owner, err := LookupOwnerByUsername(db, username)

@@ -180,6 +180,16 @@ func TestAddressOwner(t *testing.T) {
 			t.Errorf("AddressOwner(%q) = %q, want %q", address, got, want)
 		}
 	}
+	for address, want := range map[string]string{
+		"203.0.113.7":        "203.0.113.7",
+		"2001:db8:1:2:3::9":  "2001:db8:1::/48",
+		"2001:db8:1:ff:3::9": "2001:db8:1::/48",
+		"2001:db8:2::9":      "2001:db8:2::/48",
+	} {
+		if got := AddressBlock(address); got != want {
+			t.Errorf("AddressBlock(%q) = %q, want %q", address, got, want)
+		}
+	}
 	for stream, want := range map[string]string{
 		reauthIPPrefix + "2001:db8:1:2:3::9": reauthIPPrefix + "2001:db8:1:2::/64",
 		codeIPPrefix + "2001:db8:1:2:3::9":   codeIPPrefix + "2001:db8:1:2::/64",
@@ -225,16 +235,20 @@ func TestFailuresOfEverybody(t *testing.T) {
 		func() error { return store.ReserveReauthFailure("admin", "198.51.100.1", now) },
 		func() error { _, err := store.ReserveCode("admin", "198.51.100.1", now); return err },
 		func() error { return store.ReserveSetupFailure("198.51.100.1", now) },
+		func() error { return store.ReserveFailure("admin", "127.0.0.1 account 1001", now) },
 	} {
 		if err := reserve(); err != nil {
 			t.Fatal(err)
 		}
 	}
 	// Those of a known address, of a signed-in owner and of codes have a brake of their own.
-	if n, err := store.Failures(now); err != nil || n != 6 {
+	if n, err := store.Failures(false, now); err != nil || n != 6 {
 		t.Fatalf("failures %d %v, want 6", n, err)
 	}
-	if n, _ := store.Failures(now.Add(lockoutWindow + time.Second)); n != 0 {
+	if n, err := store.Failures(true, now); err != nil || n != 1 {
+		t.Fatalf("failures of programs here %d %v, want 1", n, err)
+	}
+	if n, _ := store.Failures(false, now.Add(lockoutWindow+time.Second)); n != 0 {
 		t.Fatalf("failures after the window %d", n)
 	}
 

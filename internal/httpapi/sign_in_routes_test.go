@@ -581,6 +581,12 @@ func TestGuessingFromEverywhereSlowsStrangersOnly(t *testing.T) {
 	if took := time.Since(begun); took > turnEvery {
 		t.Errorf("the owner waited %v", took)
 	}
+	// One customer of a provider has 65,536 networks of IPv6, and one place in the queue.
+	f.srv.signIns.waiting = nil
+	if _, ok := f.srv.signIns.takePlace("2001:db8:7::/48"); !ok {
+		t.Fatal("no place in an empty queue")
+	}
+	f.want(f.password(ownerPassword, "2001:db8:7:99::1"), 429, CodeRateLimited)
 	// With room in the queue a stranger gets a turn, and the right password still opens.
 	f.srv.signIns.waiting = nil
 	f.want(f.password(ownerPassword, "192.0.2.50"), 200, "")

@@ -3,12 +3,15 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/SSujitX/redgres/internal/auth"
 )
 
 // from is a request of a program of this server, as ConnContext and withVisitor hand it on.
@@ -109,6 +112,40 @@ func TestAWebsiteDoesNotLockOutTheOwnerBehindSSH(t *testing.T) {
 	}
 }
 
+// The owner who comes through SSH, and not as root, does not wait for a crowd on the internet.
+// Programs here that guess under many accounts are a crowd of their own.
+func TestACrowdOutsideDoesNotHoldSSH(t *testing.T) {
+	f := newSignInFixture(t)
+	f.srv.forwards = f.srv.forwardsOthers
+	f.crowd()
+	for n := range maxWaiting {
+		if _, ok := f.srv.signIns.takePlace(strconv.Itoa(n)); !ok {
+			t.Fatalf("no place for number %d", n+1)
+		}
+	}
+	try := func(uid uint32) int {
+		req := httptest.NewRequest("POST", "/api/v1/auth/login", strings.NewReader(`{"username":"admin","password":"`+ownerPassword+`"}`))
+		req.RemoteAddr, req.Host = "127.0.0.1:12345", "127.0.0.1:8790"
+		req.Header.Set("Origin", "http://127.0.0.1:8790")
+		req.Header.Set("Content-Type", "application/json")
+		req = req.WithContext(context.WithValue(req.Context(), ctxPeer{}, peerAccount(func() (uint32, bool) { return uid, true })))
+		rec := httptest.NewRecorder()
+		f.h.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	if got := try(1000); got != http.StatusOK {
+		t.Fatalf("the owner through SSH: %d", got)
+	}
+	for n := range auth.ManyFailures {
+		if err := (auth.AttemptStore{DB: f.srv.db}).ReserveFailure("admin", fmt.Sprintf("127.0.0.1 account %d", 5000+n), time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := try(1001); got != http.StatusTooManyRequests {
+		t.Fatalf("one more account of this server: %d", got)
+	}
+}
+
 // All of 127.0.0.0/8 is this server, and a program may call from any of it. One account is
 // one, from wherever it calls.
 func TestAProgramHereIsOneWhateverAddressItTakes(t *testing.T) {
@@ -132,6 +169,24 @@ func TestAProgramHereIsOneWhateverAddressItTakes(t *testing.T) {
 		}
 		if got := try("127.99.0.1"); got != http.StatusTooManyRequests {
 			t.Fatalf("account %d goes on from another address: %d", uid, got)
+		}
+	}
+
+	// The same where the password is changed, and for API keys that do not exist.
+	f := newKeyFixture(t)
+	cookie, csrf := login(t, f.h)
+	for n := range 6 {
+		req := authed("POST", "/api/v1/auth/password", cookie, csrf, `{"current_password":"a wrong password","new_password":"another-owner-secret"}`)
+		req.RemoteAddr = "127.0.7." + strconv.Itoa(n+2) + ":12345"
+		if rec := f.send(req); (rec.Code == http.StatusTooManyRequests) != (n == 5) {
+			t.Fatalf("change the password, try %d: %d %s", n+1, rec.Code, rec.Body)
+		}
+	}
+	for n := range keyFailLimit + 1 {
+		req := keyRequest("GET", "/api/v1/status", "rgk_"+strings.Repeat("A", 43), "")
+		req.RemoteAddr = "127.0.7." + strconv.Itoa(n+2) + ":12345"
+		if rec := f.send(req); (rec.Code == http.StatusTooManyRequests) != (n == keyFailLimit) {
+			t.Fatalf("wrong key, try %d: %d %s", n+1, rec.Code, rec.Body)
 		}
 	}
 }
