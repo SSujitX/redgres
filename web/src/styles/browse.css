@@ -215,10 +215,11 @@
   margin-top: 0;
 }
 
-/* As wide as the name on one line. Where that leaves no room for the buttons, they go below it. */
+/* As wide as the name on one line, and never narrower than the longest word of the facts below it. Where that leaves no
+   room for the buttons, they go below it. */
 .open-title {
   flex: 1 1 auto;
-  min-width: 0;
+  min-width: min(8rem, 100%);
 }
 
 .open-title h2 .identifier {
@@ -256,7 +257,8 @@
   border-bottom: 1px solid var(--line);
 }
 
-.danger-zone-row :is(h3, h4) {
+/* Only what stands in the row itself: a window that opens from here has the styles of every window. */
+.danger-zone-row > div > :is(h3, h4) {
   margin: 0;
   font-family: var(--font-ui);
   font-size: var(--text-base);
@@ -264,12 +266,12 @@
   letter-spacing: 0;
 }
 
-.danger-zone-row p {
+.danger-zone-row > div > p {
   color: var(--muted);
   font-size: var(--text-sm);
 }
 
-.danger-zone-row .danger-button {
+.danger-zone-row > .danger-button {
   flex: none;
   min-width: 92px;
 }
@@ -296,6 +298,11 @@
 
   .browse .browse-row > * {
     grid-area: auto;
+  }
+
+  /* Each fact has a column of its own. */
+  .browse-row > .meta-line > span::before {
+    content: none;
   }
 
   .browse .browse-row-about {

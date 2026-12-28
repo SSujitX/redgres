@@ -137,6 +137,12 @@ test("the keys of a user are deleted after its prefix and the password, and the 
   await dialog.getByLabel(/password/i).fill("owner password of the test");
   await expect(confirm).toBeDisabled();
   await dialog.getByLabel("Confirm key prefix").fill("storefront:");
+  // In the page it is an outline. In the window it looks like in every window that deletes.
+  const clear = "rgba(0, 0, 0, 0)";
+  await expect(details.getByRole("button", { name: "Delete keys", includeHidden: true }).first()).toHaveCSS("background-color", clear);
+  await expect(confirm).not.toHaveCSS("background-color", clear);
+  const letters = (selector: string) => dialog.locator(selector).first().evaluate((element) => getComputedStyle(element).fontSize);
+  expect(await letters("p")).toBe(await letters("label"));
   await confirm.click();
   await expect(details.getByText("12,840 keys deleted.")).toBeVisible();
   await expect(details.getByText("No keys")).toBeVisible();

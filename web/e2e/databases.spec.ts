@@ -1,5 +1,6 @@
 /** The page of a database in a real browser: what somebody made by hand, the limit of connections, and both forms of the URL. */
 import type { Page } from "@playwright/test";
+import { mockBackups } from "./backups-data";
 import { byHand, databasePassword, foreignTables, shop, stubDatabase } from "./databases-data";
 import { expect, test } from "./e2e-fixtures";
 
@@ -88,6 +89,40 @@ for (const viewport of viewports) {
     expect(await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]))).not.toContain("node");
   });
 }
+
+test("a short name cuts no word below it, whatever room the buttons leave", async ({ shellPage: page }) => {
+  await mockBackups(page);
+  await stubDatabase(page, { database: { ...shop, name: "wiki", owner: "app_wiki" } });
+  await open(page, "wiki");
+  await expect(region(page).getByRole("button", { name: "Restore from a backup" })).toBeVisible();
+  const facts = region(page).locator(".open-about");
+  await expect(facts).toContainText("7 of 20 connections in use");
+  // Where the buttons just fit beside the name, the title was narrower than the word "connections".
+  for (let width = 600; width <= 1000; width += 8) {
+    await page.setViewportSize({ width, height: 1024 });
+    const past = await facts.evaluate((line) => {
+      const words = document.createRange();
+      words.selectNodeContents(line);
+      return words.getBoundingClientRect().right - line.getBoundingClientRect().right;
+    });
+    expect(past, `at ${width}px`).toBeLessThanOrEqual(0.5);
+  }
+});
+
+test("on a phone a dot stands between user, size and connections, and in the columns none", async ({ shellPage: page }) => {
+  await stubDatabase(page, { database: shop });
+  await page.goto("/postgres");
+  const dots = () =>
+    row(page, "shop")
+      .locator(".browse-row-about > span")
+      .evaluateAll((facts) => facts.map((fact) => getComputedStyle(fact, "::before").content));
+  for (const [width, dot] of [[360, '"·"'], [639, '"·"'], [640, "none"], [1280, "none"]] as const) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(row(page, "shop")).toBeVisible();
+    expect(await dots(), `at ${width}px`).toEqual([dot, dot, dot]);
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+  }
+});
 
 test("a refused limit keeps the dialog and says why", async ({ shellPage: page }) => {
   await stubDatabase(page, {

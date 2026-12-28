@@ -375,7 +375,7 @@ button:disabled {
 
 /* A destructive action that only opens a confirmation stays quiet until then. */
 .danger-button.danger-button-quiet,
-.danger-zone .danger-button {
+.danger-zone-row > .danger-button {
   border-color: color-mix(in srgb, var(--danger) 34%, transparent);
   background: transparent;
   color: var(--danger);
@@ -420,7 +420,7 @@ button:disabled {
   --faded-words: var(--muted);
 }
 
-:is(.danger-button-quiet, .danger-zone .danger-button)[aria-disabled="true"]:focus-visible {
+:is(.danger-button-quiet, .danger-zone-row > .danger-button)[aria-disabled="true"]:focus-visible {
   --faded-words: var(--danger);
   --faded-edge: color-mix(in srgb, var(--danger) 34%, transparent);
 }
@@ -431,7 +431,7 @@ button:disabled {
   color: var(--accent-fg);
 }
 
-.danger-button:not(.danger-button-quiet, .danger-zone *)[aria-disabled="true"]:focus-visible {
+.danger-button:not(.danger-button-quiet, .danger-zone-row > *)[aria-disabled="true"]:focus-visible {
   --faded-ground: var(--danger);
   color: var(--surface);
 }
@@ -480,7 +480,7 @@ button:disabled {
   }
 
   .danger-button.danger-button-quiet:hover:not(:disabled, [aria-disabled="true"]),
-  .danger-zone .danger-button:hover:not(:disabled, [aria-disabled="true"]) {
+  .danger-zone-row > .danger-button:hover:not(:disabled, [aria-disabled="true"]) {
     border-color: var(--danger);
     background: var(--danger-soft);
   }

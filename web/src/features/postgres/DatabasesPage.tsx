@@ -1679,7 +1679,7 @@ function DatabaseRow({ item, kept, onOpen }: DatabaseRowProps) {
             <span className="browse-row-kept"> Made by hand{item.size ? "" : ", closed to Redgres"}</span>
           ) : null}
         </span>{" "}
-        <span className="browse-row-about">
+        <span className="browse-row-about meta-line">
           <span className="identifier">
             <NameText value={item.owner ?? ""} />
           </span>{" "}
