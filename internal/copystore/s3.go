@@ -29,8 +29,8 @@ const (
 	// maxAnswer is what is read of an answer that is not a file. A list of 1000 names
 	// has some hundred KiB.
 	maxAnswer = 4 << 20
-	// abortTime is for taking away the parts of an upload that failed. stopTime is the same
-	// when the program is being stopped: systemd waits 30 seconds (TimeoutStopSec), and in
+	// abortTime is for taking away the parts of an upload that failed. stopTime is the same,
+	// also with SFTP, when the program is being stopped: systemd waits 30 seconds (TimeoutStopSec), and in
 	// that time the end of the copy is written down, too.
 	abortTime = time.Minute
 	stopTime  = 5 * time.Second
@@ -356,7 +356,7 @@ func (s *s3Store) putParts(ctx context.Context, name string, size, part int64, f
 	err = s.answer(ctx, finish, nil)
 	if CodeOf(err) == NotThere {
 		// The first answer was lost, and the upload is finished. The file says whether.
-		if at, sizeErr := s.sizeOf(ctx, name); sizeErr == nil && at == size {
+		if at, sizeErr := s.Size(ctx, name); sizeErr == nil && at == size {
 			return nil
 		}
 	}
@@ -380,7 +380,7 @@ func (s *s3Store) abort(ctx context.Context, name, upload string) error {
 	return s.answer(ctx, ask{method: http.MethodDelete, name: name, query: map[string]string{"uploadId": upload}, refused: DeleteRefused}, nil)
 }
 
-func (s *s3Store) sizeOf(ctx context.Context, name string) (int64, error) {
+func (s *s3Store) Size(ctx context.Context, name string) (int64, error) {
 	response, err := s.send(ctx, ask{method: http.MethodHead, name: name, refused: ReadRefused})
 	if err != nil {
 		return 0, err

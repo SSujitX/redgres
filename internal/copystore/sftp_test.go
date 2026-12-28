@@ -308,10 +308,68 @@ func TestSFTPEndsWhenItIsToldTo(t *testing.T) {
 		t.Fatal("it goes on")
 	}
 	_ = other.Close()
+	// Nobody may come to this place again to clean up, so it has done that itself.
+	if entries, err := os.ReadDir(server.folder); err != nil || len(entries) != 1 || entries[0].Name() != "a.age" {
+		t.Fatalf("%v, %v", entries, err)
+	}
 	if err := store.Clean(context.Background(), isAge); err != nil {
 		t.Fatal(err)
 	}
-	if entries, err := os.ReadDir(server.folder); err != nil || len(entries) != 1 {
-		t.Fatalf("%v, %v", entries, err)
+}
+
+// stuck is a server that takes some bytes and then reads no more.
+type stuck struct {
+	io.ReadWriteCloser
+	left  int
+	until <-chan struct{}
+}
+
+func (s *stuck) Read(p []byte) (int, error) {
+	if s.left <= 0 {
+		<-s.until
+		return 0, io.EOF
 	}
+	n, err := s.ReadWriteCloser.Read(p[:min(len(p), s.left)])
+	s.left -= n
+	return n, err
+}
+
+// Taking away what is half there needs an answer, and a server that gives none may not keep
+// the helper from ending.
+func TestSFTPEndsWithoutAnAnswer(t *testing.T) {
+	t.Parallel()
+	server, place, options := newSFTPServer(t)
+	until := make(chan struct{})
+	defer close(until)
+	server.change(func() {
+		server.files = func(channel io.ReadWriteCloser) {
+			if files, err := sftp.NewServer(&stuck{channel, 200_000, until}, sftp.WithServerWorkingDirectory(server.folder)); err == nil {
+				_ = files.Serve()
+			}
+		}
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	store, err := Open(ctx, place, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan error, 1)
+	reader, writer := io.Pipe()
+	defer reader.Close()
+	go func() { ended <- store.Put(ctx, "b.age", 1<<30, reader) }()
+	if _, err := writer.Write(make([]byte, 300_000)); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	_ = writer.CloseWithError(context.Canceled)
+	select {
+	case err := <-ended:
+		if err == nil {
+			t.Fatal("it says that all of it arrived")
+		}
+	case <-time.After(2 * stopTime):
+		t.Fatal("it goes on")
+	}
+	_ = store.Close()
 }
