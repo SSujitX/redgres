@@ -1,14 +1,29 @@
 import type { ActivitySession } from "../../api/activity";
 
 export type ActivityRow = {
+  /** Its name in the list, for as long as it goes on. */
+  key: string;
   session: ActivitySession;
   /** Another row above it keeps this one waiting. */
   under: boolean;
   /** How many others wait for it, directly or one behind the other. */
   waiting: number;
+  /** It keeps others waiting and waits for nobody here, wherever it stands in a list that may not move. */
+  toBlame: boolean;
   /** For how many looks it has been over. It keeps its place for a while, so that nothing jumps. 0 while it goes on. */
   ended: number;
 };
+
+/**
+ * A row stands for a connection with its transaction or its query, as the server compares them. A job that keeps others
+ * waiting runs one query after the other in one transaction. A procedure that saves after each part has one transaction
+ * after the other in one query. Both stay one row.
+ */
+function goesOn(before: ActivitySession, now: ActivitySession): boolean {
+  const [pid, start, transaction, query] = before.id.split("-");
+  const [pidNow, startNow, transactionNow, queryNow] = now.id.split("-");
+  return pid === pidNow && start === startNow && (transaction === transactionNow || query === queryNow);
+}
 
 /** Above this many rows the page starts with some of them. */
 const short = 12;
@@ -41,14 +56,14 @@ function inOrder(sessions: ActivitySession[]): ActivityRow[] {
         }
         placed.add(session);
         const behind = under(session);
-        return [{ session, under: true, waiting: behind.length, ended: 0 }, ...behind];
+        return [{ key: session.id, session, under: true, waiting: behind.length, toBlame: false, ended: 0 }, ...behind];
       });
   }
   function add(session: ActivitySession) {
     if (!placed.has(session)) {
       placed.add(session);
       const waiting = under(session);
-      rows.push({ session, under: false, waiting: waiting.length, ended: 0 }, ...waiting);
+      rows.push({ key: session.id, session, under: false, waiting: waiting.length, toBlame: waiting.length > 0, ended: 0 }, ...waiting);
     }
   }
 
@@ -67,37 +82,49 @@ function inOrder(sessions: ActivitySession[]): ActivityRow[] {
  */
 export function arrange(sessions: ActivitySession[], before: ActivityRow[], still: boolean): ActivityRow[] {
   const now = inOrder(sessions);
-  const byId = new Map(now.map((row) => [row.session.id, row]));
-  const ended = (row: ActivityRow) => ({ ...row, waiting: 0, ended: row.ended + 1 });
+  const added = new Map(now.map((row) => [row.session.pid, row]));
+  const next = before.map((row) => {
+    const current = added.get(row.session.pid);
+    if (!current || !goesOn(row.session, current.session)) {
+      return null;
+    }
+    added.delete(row.session.pid);
+    current.key = row.key;
+    return current;
+  });
+  const ended = (row: ActivityRow) => ({ ...row, waiting: 0, toBlame: false, ended: row.ended + 1 });
   if (still) {
-    const known = new Set(before.map((row) => row.session.id));
     return [
-      ...before.flatMap((row) => {
-        const current = byId.get(row.session.id);
+      ...before.flatMap((row, index) => {
+        const current = next[index];
         return current ? { ...current, under: row.under } : row.ended < staysWhileStill ? ended(row) : [];
       }),
-      ...now.filter((row) => !known.has(row.session.id)).map((row) => ({ ...row, under: false })),
+      ...[...added.values()].map((row) => ({ ...row, under: false })),
     ];
   }
   const rows = [...now];
   before.forEach((row, index) => {
-    if (row.ended < stays && !byId.has(row.session.id)) {
+    if (row.ended < stays && !next[index]) {
       rows.splice(Math.min(index, rows.length), 0, ended(row));
     }
   });
   return rows;
 }
 
-/** What is shown before the owner asks for all: some of those that wait for the same one, and a page full of the rest. */
+/**
+ * What is shown before the owner asks for all: some of those that wait for the same one, and a page full of the rest.
+ * Whoever keeps others waiting is always there: a new one comes below while the owner is at the list.
+ */
 export function shortened(rows: ActivityRow[]): ActivityRow[] {
   if (rows.length <= short) {
     return rows;
   }
   let run = 0;
+  let blamed = 0;
   return rows
     .filter((row) => {
       run = row.under ? run + 1 : 0;
-      return run <= shortUnder;
+      return run <= shortUnder || row.toBlame;
     })
-    .slice(0, short);
+    .filter((row, index) => index < short || (row.toBlame && (blamed += 1) <= short));
 }

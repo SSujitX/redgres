@@ -3,10 +3,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { lookupDoc } from "../docs/catalog";
 import { headingPlace } from "../docs/places";
 import ActivityPage from "./ActivityPage";
-import { slowArticle, slowHeadings } from "./activityText";
+import { byHand, slowArticle, slowHeadings } from "./activityText";
 
 const session = {
-  id: "7-1-1", pid: 7, who: "project", database: "shop", user: "shop_app", program: "node", client: "local", state: "running", seconds: 8,
+  id: "7-1-1-1", pid: 7, who: "project", database: "shop", user: "shop_app", program: "node", client: "local", state: "running", seconds: 8,
   transaction_seconds: 8, waits: "", blocked_by: null, blocks: false, query: "SELECT '…'\u202e FROM users", cut: true, may_end: true,
 };
 const now = { at: "2026-12-28T10:30:10Z", sees_all: true, connections: { used: 5, max: 100, kept: 3, databases: [{ database: "shop", used: 5, running: 1, open: 0, project: true }, { database: "postgres", used: 1, running: 0, open: 0, project: false }] }, sessions: [session], more: false };
@@ -69,8 +69,35 @@ it("sends exactly the query that was shown, once, and says when it still runs", 
   fireEvent.click(confirm);
   fireEvent.click(confirm);
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-  expect(sent).toEqual([{ path: "/cancel", body: { id: "7-1-1" } }]);
+  expect(sent).toEqual([{ path: "/cancel", body: { id: "7-1-1-1" } }]);
   expect(screen.getByText(/^PostgreSQL was asked to cancel the query of shop_app in shop, and it still runs\./)).toBeInTheDocument();
+  // The button that was pressed goes with its row.
+  expect(screen.getByRole("heading", { name: "Right now" })).toHaveFocus();
+});
+
+it("asks with the time that the row says, and tells of the whole transaction", async () => {
+  answers.now = { ...now, sessions: [{ ...session, seconds: 2, transaction_seconds: 7_300 }] };
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: /^Cancel query/ }));
+  const dialog = screen.getByRole("dialog");
+  expect(dialog).toHaveTextContent("Running for2 secondsTransaction open for2 hours");
+  expect(dialog).toHaveTextContent("What it has changed and not saved yet is undone, also by queries before this one.");
+});
+
+it("says why it cannot stop a website whose user was made by hand, and leads to what helps", async () => {
+  answers.now = { ...now, sessions: [{ ...session, who: "by_hand", may_end: false }] };
+  show();
+  const row = (await screen.findByRole("heading", { level: 3, name: "Has been running for 8 seconds" })).closest("li")!;
+  expect(row).toHaveTextContent("Its user was made by hand. What to do");
+  expect(row).not.toHaveTextContent("Not a project");
+  fireEvent.click(within(row).getByRole("button"));
+  expect(went.article).toHaveBeenCalledWith(byHand.article, headingPlace(byHand.heading));
+});
+
+it("never says that more are in use than there are", async () => {
+  answers.now = { ...now, connections: { ...now.connections, used: 30, max: 40, kept: 13 } };
+  show();
+  expect(await screen.findByRole("region", { name: "Connections" })).toHaveTextContent("27 of 27 in use. 13 more are kept for Redgres and for root, and 3 of them are in use.");
 });
 
 it("says what it cannot see, and leads to how to change that", async () => {
@@ -80,7 +107,7 @@ it("says what it cannot see, and leads to how to change that", async () => {
   show();
   expect(await screen.findByText(/only the connections of your projects/)).toBeInTheDocument();
   expect(await screen.findByText(/Redgres may not read the numbers yet/)).toBeInTheDocument();
-  expect(await screen.findByText("shop and blog did not answer in time, so a large table of them can be missing here.")).toBeInTheDocument();
+  expect(await screen.findByText("shop and blog could not be measured, so a large table of them can be missing here. A database that is too slow, has no connection left or is closed to Redgres cannot be measured.")).toBeInTheDocument();
   for (const button of screen.getAllByRole("button", { name: "How to change that" })) {
     fireEvent.click(button);
   }
@@ -105,4 +132,5 @@ it("says what to do when not even this page gets a connection", async () => {
 
 it("leads only to passages that there are", () => {
   expect(lookupDoc(slowArticle)?.headings).toEqual(expect.arrayContaining(Object.values(slowHeadings)));
+  expect(lookupDoc(byHand.article)?.headings).toContain(byHand.heading);
 });

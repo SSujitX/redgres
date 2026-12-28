@@ -1,6 +1,7 @@
 package postgresadmin
 
 import (
+	"cmp"
 	"context"
 	"slices"
 )
@@ -31,13 +32,13 @@ func (m *MemoryActivity) ActivityNow(context.Context) (ActivityFacts, error) {
 
 func (m *MemoryActivity) find(id SessionID) int {
 	return slices.IndexFunc(m.Activity.Sessions, func(one SessionFacts) bool {
-		return one.PID == id.PID && one.BackendStart == id.BackendStart && one.QueryStart == id.QueryStart
+		return one.PID == id.PID && one.BackendStart == id.BackendStart
 	})
 }
 
-func (m *MemoryActivity) SessionNow(_ context.Context, id SessionID) (SessionFacts, error) {
-	if m.ActivityErr != nil {
-		return SessionFacts{}, m.ActivityErr
+func (m *MemoryActivity) SessionNow(ctx context.Context, id SessionID) (SessionFacts, error) {
+	if err := cmp.Or(m.ActivityErr, ctx.Err()); err != nil {
+		return SessionFacts{}, err
 	}
 	at := m.find(id)
 	if at < 0 {
@@ -46,21 +47,24 @@ func (m *MemoryActivity) SessionNow(_ context.Context, id SessionID) (SessionFac
 	return m.Activity.Sessions[at], nil
 }
 
-func (m *MemoryActivity) CancelQuery(_ context.Context, id SessionID) (bool, error) {
-	return m.signal("cancel", id)
+func (m *MemoryActivity) CancelQuery(ctx context.Context, id SessionID) (bool, error) {
+	return m.signal(ctx, "cancel", id, id.sameQuery)
 }
 
-func (m *MemoryActivity) EndSession(_ context.Context, id SessionID) (bool, error) {
-	return m.signal("end", id)
+func (m *MemoryActivity) EndSession(ctx context.Context, id SessionID) (bool, error) {
+	return m.signal(ctx, "end", id, id.sameTransaction)
 }
 
-func (m *MemoryActivity) signal(what string, id SessionID) (bool, error) {
+func (m *MemoryActivity) signal(ctx context.Context, what string, id SessionID, same func(SessionFacts) bool) (bool, error) {
 	if m.BeforeEnd != nil {
 		m.BeforeEnd()
 	}
+	if err := cmp.Or(m.SignalErr, ctx.Err()); err != nil {
+		return false, err
+	}
 	at := m.find(id)
-	if m.SignalErr != nil || at < 0 {
-		return false, m.SignalErr
+	if at < 0 || !same(m.Activity.Sessions[at]) {
+		return false, nil
 	}
 	m.Signals = append(m.Signals, what+" "+id.String())
 	if !m.Unmoved {

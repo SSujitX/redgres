@@ -26,8 +26,12 @@ export function Connections({ now, onSelectDatabase }: { now: Activity; onSelect
     <section className="activity-part activity-connections" aria-labelledby="activity-connections-title">
       <h2 id="activity-connections-title">Connections</h2>
       <p>
-        <b className="metric">{used}</b> of {all} in use
-        {kept > 0 ? <span className="muted-copy">. {kept} more are kept for Redgres and for root.</span> : null}
+        <b className="metric">{Math.min(used, all)}</b> of {all} in use
+        {kept > 0 ? (
+          <span className="muted-copy">
+            . {kept} more are kept for Redgres and for root{used > all ? `, and ${used - all} of them ${used - all === 1 ? "is" : "are"} in use` : ""}.
+          </span>
+        ) : null}
       </p>
       <span className={almostFull(now) ? "share-bar share-bar-low" : "share-bar"} aria-hidden="true">
         <span style={{ width: `${Math.min(100, (used / all) * 100)}%` }} />
@@ -268,7 +272,8 @@ export function LargestTables({ onSelectArticle, onSelectDatabase }: { onSelectA
         <>
           {value.unknown.length > 0 ? (
             <p className="form-warning">
-              {someOf(value.unknown.map(displayText))} did not answer in time, so a large table of {value.unknown.length === 1 ? "it" : "them"} can be missing here.
+              {someOf(value.unknown.map(displayText))} could not be measured, so a large table of {value.unknown.length === 1 ? "it" : "them"} can be missing here. A
+              database that is too slow, has no connection left or is closed to Redgres cannot be measured.
             </p>
           ) : null}
           {value.tables.length === 0 ? (

@@ -3,7 +3,7 @@ import type { ActivitySession } from "../../api/activity";
 import NameText from "../../components/NameText";
 import { displayText } from "../../text/displayText";
 import { shortened, type ActivityRow } from "./activityRows";
-import { detail, keptWords, matter } from "./activityText";
+import { detail, keptWords, matter, runsNow } from "./activityText";
 
 export type StopWay = "cancel" | "end";
 
@@ -13,19 +13,25 @@ type ActivitySessionsProps = {
   more: boolean;
   /** What became of the last request to stop something. */
   note: string;
+  /** Takes the focus when what had it is gone. */
+  headingRef: RefObject<HTMLHeadingElement | null>;
   listRef: RefObject<HTMLUListElement | null>;
   onStop: (what: StopWay, session: ActivitySession, from: HTMLElement) => void;
+  /** To what one can do about a user that was made by hand. */
+  onSelectByHand: () => void;
 };
 
 /** What runs, waits or was left open, whoever keeps others waiting first. */
-export default function ActivitySessions({ rows, more, note, listRef, onStop }: ActivitySessionsProps) {
+export default function ActivitySessions({ rows, more, note, headingRef, listRef, onStop, onSelectByHand }: ActivitySessionsProps) {
   const [whole, setWhole] = useState(false);
   const shown = whole ? rows : shortened(rows);
   const byPid = new Map(rows.map(({ session }) => [session.pid, session]));
 
   return (
-    <section className="activity-sessions" aria-labelledby="activity-now-title" tabIndex={-1}>
-      <h2 id="activity-now-title">Right now</h2>
+    <section className="activity-sessions" aria-labelledby="activity-now-title">
+      <h2 id="activity-now-title" ref={headingRef} tabIndex={-1}>
+        Right now
+      </h2>
       {note ? (
         <p className="activity-note" role="status">
           {note}
@@ -36,7 +42,7 @@ export default function ActivitySessions({ rows, more, note, listRef, onStop }: 
       ) : (
         <ul ref={listRef}>
           {shown.map((row) => (
-            <Row key={row.session.id} row={row} named={(pid) => byPid.get(pid)} onStop={onStop} />
+            <Row key={row.key} row={row} named={(pid) => byPid.get(pid)} onStop={onStop} onSelectByHand={onSelectByHand} />
           ))}
         </ul>
       )}
@@ -53,9 +59,9 @@ export default function ActivitySessions({ rows, more, note, listRef, onStop }: 
   );
 }
 
-type RowProps = Pick<ActivitySessionsProps, "onStop"> & { row: ActivityRow; named: (pid: number) => ActivitySession | undefined };
+type RowProps = Pick<ActivitySessionsProps, "onStop" | "onSelectByHand"> & { row: ActivityRow; named: (pid: number) => ActivitySession | undefined };
 
-function Row({ row, named, onStop }: RowProps) {
+function Row({ row, named, onStop, onSelectByHand }: RowProps) {
   const { session, under, ended } = row;
   const more = detail(row);
   const whose = `of ${displayText(session.user)} in ${displayText(session.database)}, process ${session.pid}`;
@@ -79,7 +85,7 @@ function Row({ row, named, onStop }: RowProps) {
       <div className="activity-acts">
         {ended > 0 ? null : session.may_end ? (
           <>
-            {session.state === "running" ? (
+            {runsNow(session) ? (
               <button
                 type="button"
                 className="text-button"
@@ -99,7 +105,17 @@ function Row({ row, named, onStop }: RowProps) {
             </button>
           </>
         ) : (
-          <span className="muted-copy">{keptWords[session.who]}</span>
+          <span className="muted-copy">
+            {keptWords[session.who]}
+            {session.who === "by_hand" ? (
+              <>
+                .{" "}
+                <button type="button" className="link-button" aria-label={`What to do about a user that was made by hand, for the connection ${whose}`} onClick={onSelectByHand}>
+                  What to do
+                </button>
+              </>
+            ) : null}
+          </span>
         )}
       </div>
     </li>

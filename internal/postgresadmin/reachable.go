@@ -48,6 +48,9 @@ const (
 // roleLimitRoutine is where PostgreSQL finds that a role has reached its own limit.
 const roleLimitRoutine = "InitializeSessionUserId"
 
+// databaseLimitRoutine is where it finds that a database has reached its own.
+const databaseLimitRoutine = "CheckMyDatabase"
+
 // maxConnectionsSeen is the limit of the one PostgreSQL that this process manages. It
 // cannot be asked when it is needed most: while every connection is in use.
 var maxConnectionsSeen atomic.Int64
@@ -75,7 +78,7 @@ func unavailable(err error) error {
 		switch pgErr.Routine {
 		case roleLimitRoutine:
 			return Unavailable{Reason: ReasonTooManyConnections, Message: adminLimitMessage}
-		case "CheckMyDatabase":
+		case databaseLimitRoutine:
 			return Unavailable{Reason: ReasonTooManyConnections, Message: databaseLimitMessage}
 		}
 		limit := int(maxConnectionsSeen.Load())

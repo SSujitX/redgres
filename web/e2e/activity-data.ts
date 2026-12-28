@@ -6,7 +6,7 @@ const json = (route: Route, body: unknown, status = 200) =>
 
 export function session(more: Partial<ActivitySession> & { pid: number }): ActivitySession {
   return {
-    id: `${more.pid}-1766900000000000-1766900000000000`,
+    id: `${more.pid}-1766900000000000-1766900000000000-1766900000000000`,
     who: "project",
     database: "shop",
     user: "shop_app",

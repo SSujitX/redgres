@@ -50,8 +50,26 @@ type postgresActivityStopResponse struct {
 func (s *Server) handlePostgresActivity(w http.ResponseWriter, r *http.Request) {
 	answerActivity(s, w, r, postgresActivityTimeout, func(ctx context.Context) (any, error) {
 		now, err := s.postgres.Activity(ctx)
+		if _, ok := keyFrom(r); ok {
+			hideForeignQueries(now)
+		}
 		return postgresActivityBody{Activity: now, RequestID: requestID(r)}, err
 	})
+}
+
+// hideForeignQueries leaves a key the queries of the projects, whose rows it may read as
+// well. In a protected database, in one that belongs to a superuser, or of an
+// administrator, it may read neither.
+func hideForeignQueries(now postgresadmin.Activity) {
+	projects := map[string]bool{}
+	for _, base := range now.Connections.Databases {
+		projects[base.Database] = base.Project
+	}
+	for i := range now.Sessions {
+		if one := &now.Sessions[i]; one.Who != postgresadmin.SessionProject || !projects[one.Database] {
+			one.Query, one.Cut = "", false
+		}
+	}
 }
 
 func (s *Server) handlePostgresSlowQueries(w http.ResponseWriter, r *http.Request) {
@@ -104,7 +122,9 @@ func (s *Server) stopActivity(w http.ResponseWriter, r *http.Request, action str
 	}
 	ended, err := postgresadmin.EndedSession{}, postgresadmin.ErrNotConfigured
 	if s.postgres != nil {
-		ctx, cancel := context.WithTimeout(r.Context(), postgresActivityStopWait)
+		// Whoever closes the page after the click still wants it done, and the audit has to
+		// say what became of it.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), postgresActivityStopWait)
 		defer cancel()
 		ended, err = stop(s.postgres, ctx, id)
 	}

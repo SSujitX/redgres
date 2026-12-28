@@ -21,7 +21,7 @@ func shopSession(change func(*SessionFacts)) SessionFacts {
 	facts := SessionFacts{
 		PID: 4211, Backend: "client backend", Database: "shop", User: "app_shop", Member: true,
 		Program: "php", Client: "10.0.0.7", State: "active",
-		BackendStart: 1_700_000_000_000_001, QueryStart: 1_700_000_100_000_002,
+		BackendStart: 1_700_000_000_000_001, TransactionStart: 1_700_000_095_000_003, QueryStart: 1_700_000_100_000_002,
 		SinceQuery: 90, SinceState: 90, SinceTransaction: &open,
 		Query: []byte("SELECT * FROM orders WHERE mail = 'a@b.c'"),
 	}
@@ -43,13 +43,17 @@ func withSessions(sessions ...SessionFacts) *MemoryCatalog {
 }
 
 func TestSessionIDReadsWhatItWrites(t *testing.T) {
-	id := SessionID{PID: 2147483647, BackendStart: 1_700_000_000_000_001, QueryStart: 7}
-	if got, err := ParseSessionID(id.String()); err != nil || got != id {
-		t.Fatalf("%+v %v", got, err)
+	for _, id := range []SessionID{
+		{PID: 2147483647, BackendStart: 1_700_000_000_000_001, TransactionStart: 1_700_000_000_000_002, QueryStart: 7},
+		{PID: 1, BackendStart: 1, QueryStart: 1},
+	} {
+		if got, err := ParseSessionID(id.String()); err != nil || got != id {
+			t.Fatalf("%+v %v", got, err)
+		}
 	}
 	for _, text := range []string{
-		"", "1", "1-2", "0-2-3", "1-0-3", "1-2-0", "01-2-3", "-1-2-3", "1-2-3-4", "1-2-3 ", " 1-2-3", "1-2-3\n", "1-2-x", "2147483648-2-3",
-		"1-9999999999999999999-3", "1-2-9999999999999999999", "1;SELECT 1-2-3", strings.Repeat("1", 5000),
+		"", "1", "1-2", "1-2-3", "0-2-3-4", "1-0-3-4", "1-2-3-0", "1-2-00-4", "01-2-3-4", "-1-2-3-4", "1-2-3-4-5", "1-2-3-4 ", " 1-2-3-4", "1-2-3-4\n", "1-2-3-x", "2147483648-2-3-4",
+		"1-9999999999999999999-3-4", "1-2-9999999999999999999-4", "1-2-3-9999999999999999999", "1;SELECT 1-2-3-4", strings.Repeat("1", 5000),
 	} {
 		if got, err := ParseSessionID(text); !errors.Is(err, ErrInvalidIdentifier) || got != (SessionID{}) {
 			t.Fatalf("%.40q = %+v %v", text, got, err)
@@ -68,7 +72,8 @@ func TestActivitySaysWhoASessionBelongsTo(t *testing.T) {
 		"the console":                        {func(f *SessionFacts) { f.User = "redgres_admin" }, SessionRedgres, true},
 		"the console as the user of a site":  {func(f *SessionFacts) { f.Own = true }, SessionRedgres, true},
 		"a superuser":                        {func(f *SessionFacts) { f.User, f.Superuser, f.Replicates = "postgres", true, true }, SessionAdministrator, true},
-		"a role made by hand":                {func(f *SessionFacts) { f.User, f.Member = "by_hand", false }, SessionOther, true},
+		"a role made by hand":                {func(f *SessionFacts) { f.User, f.Member = "by_hand", false }, SessionByHand, true},
+		"a role made by hand, in a kept db":  {func(f *SessionFacts) { f.Database, f.Member = "kept", false }, SessionOther, true},
 		"a role on the list of the owner":    {func(f *SessionFacts) { f.User = "kept_role" }, SessionOther, true},
 		"a database on the list":             {func(f *SessionFacts) { f.Database = "kept" }, SessionOther, true},
 		"a session whose kind is hidden":     {func(f *SessionFacts) { f.Backend = "" }, SessionOther, true},
@@ -140,7 +145,7 @@ func TestActivityAnswer(t *testing.T) {
 		t.Fatalf("databases = %+v", bases)
 	}
 	first, second := got.Sessions[0], got.Sessions[1]
-	if first.ID != "4211-1700000000000001-1700000100000002" || !first.Blocks || first.Query != "SELECT * FROM orders WHERE mail = '…'" || *first.TransactionSeconds != 95 {
+	if first.ID != "4211-1700000000000001-1700000095000003-1700000100000002" || !first.Blocks || first.Query != "SELECT * FROM orders WHERE mail = '…'" || *first.TransactionSeconds != 95 {
 		t.Fatalf("first = %+v", first)
 	}
 	if !slices.Equal(second.BlockedBy, []int32{4211, 0}) || second.Query != "" || second.Program != "caf\uFFFD" || second.TransactionSeconds != nil {
@@ -170,9 +175,13 @@ func TestActivityIsBounded(t *testing.T) {
 	}
 }
 
+func idOf(facts SessionFacts) SessionID {
+	return SessionID{PID: facts.PID, BackendStart: facts.BackendStart, TransactionStart: facts.TransactionStart, QueryStart: facts.QueryStart}
+}
+
 func TestStopASession(t *testing.T) {
 	facts := shopSession(nil)
-	id := SessionID{PID: facts.PID, BackendStart: facts.BackendStart, QueryStart: facts.QueryStart}
+	id := idOf(facts)
 	stop := map[string]func(*Service) (EndedSession, error){
 		"cancel": func(s *Service) (EndedSession, error) { return s.CancelQuery(context.Background(), id) },
 		"end":    func(s *Service) (EndedSession, error) { return s.EndConnection(context.Background(), id) },
@@ -184,16 +193,8 @@ func TestStopASession(t *testing.T) {
 			t.Errorf("%s: %+v %v %v", name, got, err, catalog.Signals)
 		}
 
-		// Between the look and the signal the query ended by itself.
-		catalog = withSessions(facts)
-		catalog.BeforeEnd = func() { catalog.Activity.Sessions = nil }
-		if _, err = call(activityService(catalog)); err != (SessionGone{}) || len(catalog.Signals) != 0 {
-			t.Errorf("%s, ended meanwhile: %v %v", name, err, catalog.Signals)
-		}
-
 		for what, change := range map[string]func(*SessionFacts){
 			"another connection": func(f *SessionFacts) { f.BackendStart++ },
-			"another query":      func(f *SessionFacts) { f.QueryStart++ },
 			"another process":    func(f *SessionFacts) { f.PID++ },
 		} {
 			catalog = withSessions(shopSession(change))
@@ -213,7 +214,7 @@ func TestStopASession(t *testing.T) {
 			"in a kept db": func(f *SessionFacts) { f.Database = "kept" },
 		} {
 			catalog = withSessions(shopSession(change))
-			if _, err = call(activityService(catalog)); err != (SessionKept{}) || !errors.Is(err, ErrProtected) || len(catalog.Signals) != 0 {
+			if _, err = call(activityService(catalog)); err != (SessionKept{ByHand: what == "by hand"}) || !errors.Is(err, ErrProtected) || len(catalog.Signals) != 0 {
 				t.Errorf("%s, %s: %v %v", name, what, err, catalog.Signals)
 			}
 		}
@@ -230,11 +231,55 @@ func TestStopASession(t *testing.T) {
 	}
 }
 
+// Between the look and the click, and between the question and the signal, a connection
+// goes on. What stops is the query that the owner saw, or the transaction with all its
+// queries, and never what another program does in the same connection of PgBouncer.
+func TestStopOnlyWhatTheOwnerSaw(t *testing.T) {
+	alone := func(f *SessionFacts) { f.TransactionStart, f.State, f.Blocks = 0, "idle", true }
+	for name, c := range map[string]struct {
+		seen, now func(*SessionFacts)
+		cancel    error
+		end       error
+	}{
+		"the same":                         {nil, nil, nil, nil},
+		"the next query of a transaction":  {nil, func(f *SessionFacts) { f.QueryStart++ }, SessionGone{}, nil},
+		"a procedure that saves in parts":  {nil, func(f *SessionFacts) { f.TransactionStart++ }, nil, nil},
+		"another transaction":              {nil, func(f *SessionFacts) { f.QueryStart++; f.TransactionStart++ }, SessionGone{}, SessionMoved{}},
+		"its transaction is over":          {nil, func(f *SessionFacts) { f.State, f.TransactionStart = "idle", 0 }, NothingRuns{}, SessionMoved{}},
+		"another one that is in the way":   {nil, func(f *SessionFacts) { f.QueryStart++; f.TransactionStart++; f.Blocks = true }, SessionGone{}, SessionMoved{}},
+		"a lock of the whole connection":   {alone, func(f *SessionFacts) { f.QueryStart++; f.TransactionStart++; f.Blocks = true }, SessionGone{}, nil},
+		"that lock, and nobody waits":      {alone, func(f *SessionFacts) { f.QueryStart++; f.TransactionStart++ }, SessionGone{}, SessionMoved{}},
+		"that lock, and nothing has moved": {alone, alone, NothingRuns{}, nil},
+	} {
+		id := idOf(shopSession(c.seen))
+		for what, want := range map[string]error{"cancel": c.cancel, "end": c.end} {
+			call := (*Service).CancelQuery
+			if what == "end" {
+				call = (*Service).EndConnection
+			}
+			catalog := withSessions(shopSession(c.now))
+			if got, err := call(activityService(catalog), context.Background(), id); err != want || (len(catalog.Signals) == 1) != (want == nil) || got.Database != "shop" {
+				t.Errorf("%s, %s: %+v %v %v", name, what, got, err, catalog.Signals)
+			}
+			if want != nil {
+				continue
+			}
+			// It moves on after the question, and just before the signal.
+			catalog = withSessions(shopSession(c.now))
+			catalog.BeforeEnd = func() {
+				catalog.Activity.Sessions = []SessionFacts{shopSession(func(f *SessionFacts) { f.TransactionStart, f.QueryStart = 5, 5 })}
+			}
+			if _, err := call(activityService(catalog), context.Background(), id); !errors.Is(err, ErrConflict) || len(catalog.Signals) != 0 {
+				t.Errorf("%s, %s, moved meanwhile: %v %v", name, what, err, catalog.Signals)
+			}
+		}
+	}
+}
+
 func TestCancelNeedsAQueryThatRuns(t *testing.T) {
 	facts := shopSession(func(f *SessionFacts) { f.State = "idle in transaction" })
 	catalog := withSessions(facts)
-	id := SessionID{PID: facts.PID, BackendStart: facts.BackendStart, QueryStart: facts.QueryStart}
-	if _, err := activityService(catalog).CancelQuery(context.Background(), id); err != (NothingRuns{}) || !errors.Is(err, ErrConflict) || len(catalog.Signals) != 0 {
+	if _, err := activityService(catalog).CancelQuery(context.Background(), idOf(facts)); err != (NothingRuns{}) || !errors.Is(err, ErrConflict) || len(catalog.Signals) != 0 {
 		t.Fatalf("%v %v", err, catalog.Signals)
 	}
 }
@@ -244,7 +289,7 @@ func TestStopSaysWhenItIsStillThere(t *testing.T) {
 	catalog := withSessions(facts)
 	catalog.Unmoved = true
 	start := time.Now()
-	got, err := activityService(catalog).EndConnection(context.Background(), SessionID{PID: facts.PID, BackendStart: facts.BackendStart, QueryStart: facts.QueryStart})
+	got, err := activityService(catalog).EndConnection(context.Background(), idOf(facts))
 	if err != nil || got.Stopped || len(catalog.Signals) != 1 || time.Since(start) < endWait || time.Since(start) > 3*endWait {
 		t.Fatalf("%+v %v %v after %s", got, err, catalog.Signals, time.Since(start))
 	}
@@ -265,9 +310,15 @@ func TestActivityErrors(t *testing.T) {
 			}
 		}
 	}
-	full := &pgconn.PgError{Code: "53300", Message: "canary"}
-	if err := mapActivityError(fmt.Errorf("x: %w", full)); err != (NoConnectionLeft{Message: noConnectionsMessage}) || !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("full: %v", err)
+	for routine, want := range map[string]error{
+		"InitProcess": NoConnectionLeft{Message: noConnectionsMessage}, "InitPostgres": NoConnectionLeft{Message: noConnectionsMessage},
+		// Somebody allowed one role or one database fewer. The server has room.
+		"InitializeSessionUserId": NoConnectionLeft{Message: adminLimitMessage}, "CheckMyDatabase": ErrUnavailable,
+	} {
+		full := &pgconn.PgError{Code: "53300", Message: "canary", Routine: routine}
+		if err := mapActivityError(fmt.Errorf("x: %w", full)); err != want || !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("%s: %v", routine, err)
+		}
 	}
 	for _, err := range []error{&pgconn.PgError{Code: "57014", Message: "canary"}, errors.New("canary"), context.DeadlineExceeded} {
 		if got := mapActivityError(err); got != ErrUnavailable {
@@ -302,10 +353,19 @@ func TestWatchPoolIsOneBoundedConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	params := cfg.ConnConfig.RuntimeParams
-	if cfg.MaxConns != 1 || cfg.MinConns != 1 || cfg.MaxConnLifetime < 24*time.Hour || params["statement_timeout"] != "4000" || params["lock_timeout"] != "1000" || params["search_path"] != "pg_catalog" {
+	if cfg.MaxConns != 1 || cfg.MinConns != 1 || cfg.MaxConnLifetime < 24*time.Hour || params["statement_timeout"] != "2500" || params["lock_timeout"] != "1000" || params["search_path"] != "pg_catalog" {
 		t.Fatalf("%d %d %s %v", cfg.MaxConns, cfg.MinConns, cfg.MaxConnLifetime, params)
 	}
 	if _, err := watchPoolConfig(config.Config{PostgresPort: "x"}, ""); err == nil || strings.Contains(err.Error(), "canary") {
 		t.Fatalf("a bad port: %v", err)
+	}
+}
+
+// When the console ends a question itself, pgx closes the connection. So PostgreSQL has to
+// end every statement of the longest look before that.
+func TestPostgresEndsASlowLookFirst(t *testing.T) {
+	const statementsOfALook = 4 // StatementTimes, the longest
+	if activityWork <= statementsOfALook*activityStatement {
+		t.Fatalf("%s for %d statements of %s", activityWork, statementsOfALook, activityStatement)
 	}
 }
