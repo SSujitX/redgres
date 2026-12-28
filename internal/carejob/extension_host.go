@@ -95,11 +95,14 @@ func noPostgresHost() error {
 	return fail(servercare.FailedUnsupported, errors.New("the job reaches PostgreSQL on Linux only"))
 }
 
+// inConninfo keeps a value of a connection string within its quotation marks.
+var inConninfo = strings.NewReplacer(`\`, `\\`, `'`, `\'`)
+
 // conninfo is the way to one database over the socket, where PostgreSQL lets the
-// account postgres in without a password. The name was checked: it cannot add a
-// setting of its own.
+// account postgres in without a password. A name can hold a space, a quotation mark or
+// an equals sign, and none of them may add a setting of its own.
 func conninfo(database string) string {
-	return "host=" + socketDir + " port=" + postgresPort + " user=postgres dbname=" + database +
+	return "host=" + socketDir + " port=" + postgresPort + " user=postgres dbname='" + inConninfo.Replace(database) + "'" +
 		" client_encoding=UTF8 connect_timeout=10 application_name=redgres-care options='" + sessionOptions + "'"
 }
 
@@ -115,7 +118,7 @@ func (j *Job) psql(ctx context.Context, pg cluster, database string, limit time.
 	if j.pg == nil {
 		return "", noPostgresHost()
 	}
-	if !servercare.DatabaseName.MatchString(database) {
+	if !servercare.ValidDatabase(database) {
 		return "", fail(servercare.FailedInvalid, servercare.ErrInvalid)
 	}
 	// Without -X a file of the account would be read first. VERBOSITY makes psql print

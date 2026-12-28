@@ -66,8 +66,8 @@ import (
 //
 // What it does there, and takes away again at its end:
 //
-//   - the role redgres_real_owner and its database redgres_real_shop, with settings
-//     of the database that are in the way of the administrator on purpose;
+//   - the role redgres_real_owner and its database, see realDatabase, with settings of
+//     the database that are in the way of the administrator on purpose;
 //   - extensions of its own as files where PostgreSQL keeps its extensions, two of
 //     them in two versions, and one file that is no library where it keeps its
 //     libraries;
@@ -131,8 +131,10 @@ ALTER DATABASE :"shop" SET default_transaction_isolation = 'repeatable read';
 }
 
 const (
-	realOwner    = "redgres_real_owner"
-	realDatabase = "redgres_real_shop"
+	realOwner = "redgres_real_owner"
+	// Whoever makes a database by hand can give it any name, and this one has whatever
+	// could get lost on the way to psql and to PostgreSQL.
+	realDatabase = `redgres real-shop's "é" \1 dbname=postgres`
 	// Extensions of the test. The script of each calls lower() for a value of the type
 	// name without saying where lower is: PostgreSQL then prefers a function
 	// lower(name) of the schema it makes the extension in over its own lower(text). And
@@ -176,7 +178,7 @@ func (r *realServer) try(database, script string, vars ...string) (string, error
 	for _, assignment := range vars {
 		args = append(args, "-v", assignment)
 	}
-	args = append(args, "-d", "host="+socketDir+" port="+postgresPort+" user=postgres dbname="+database+
+	args = append(args, "-d", "host="+socketDir+" port="+postgresPort+" user=postgres client_encoding=UTF8 dbname='"+inConninfo.Replace(database)+"'"+
 		" options='-c default_transaction_read_only=off -c statement_timeout=0 -c search_path=pg_catalog'")
 	out, said, status, err := r.host.AsPostgres(ctx, script, r.psql, args...)
 	if err != nil || status != 0 {
@@ -285,7 +287,7 @@ END $$;
 func (r *realServer) session(script string) func(last string) {
 	r.t.Helper()
 	cmd := exec.Command("/usr/sbin/runuser", "-u", "postgres", "--", r.psql, "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-v", "owner="+realOwner,
-		"-d", "host="+socketDir+" port="+postgresPort+" user=postgres dbname="+realDatabase+
+		"-d", "host="+socketDir+" port="+postgresPort+" user=postgres client_encoding=UTF8 dbname='"+inConninfo.Replace(realDatabase)+"'"+
 			" options='-c default_transaction_read_only=off -c statement_timeout=0 -c search_path=pg_catalog'")
 	in, errIn := cmd.StdinPipe()
 	out, errOut := cmd.StdoutPipe()
@@ -523,37 +525,44 @@ DROP FUNCTION public.lower(name);
 	}
 }
 
-// An extension of this server that brings scripts for older versions is made in the
-// oldest one that PostgreSQL can still make, and gets the version it offers.
+// An extension of this server that brings scripts for older versions is made in each of
+// them that PostgreSQL can still make, and gets the version it offers.
 func (r *realServer) everyUpdate(t *testing.T) {
 	r.in(t)
-	worked := 0
+	worked := 0 // extensions
 	for _, entry := range pgextensions.All() {
 		answer := r.sql(realDatabase, `SELECT v.version || ' ' || x.default_version FROM pg_available_extensions x
  JOIN pg_available_extension_versions v ON v.name = x.name AND v.version <> x.default_version CROSS JOIN LATERAL pg_extension_update_paths(x.name) u
- WHERE x.name = :'extension' AND v.version ~ '^[0-9]' AND u.source = v.version AND u.target = x.default_version AND u.path IS NOT NULL ORDER BY pg_catalog.string_to_array(v.version, '.');
+ WHERE x.name = :'extension' AND v.version ~ '^[0-9]' AND u.source = v.version AND u.target = x.default_version AND u.path IS NOT NULL ORDER BY v.version;
 `, "extension="+entry.Name)
-		done := false
+		var good, gone []string
+		to := ""
 		for line := range strings.SplitSeq(answer, "\n") {
-			from, to, ok := strings.Cut(line, " ")
-			if !ok || done {
+			from, offered, ok := strings.Cut(line, " ")
+			if !ok {
 				continue
 			}
+			to = offered
 			// Scripts from before PostgreSQL 17 can hold what PostgreSQL does not know any more.
 			if _, err := r.try(realDatabase, `CREATE EXTENSION :"extension" WITH SCHEMA public VERSION :'version';`+"\n", "extension="+entry.Name, "version="+from); err != nil {
+				gone = append(gone, from)
 				continue
 			}
-			done = true
 			if err := r.update(entry, to); err != nil || r.version(entry.Name) != to || r.where(entry.Name) != "public postgres" || r.leftBehind() != "0" {
 				t.Errorf("%s from %s to %s: %v; it has the version %s and stands in and belongs to %q", entry.Name, from, to, err, r.version(entry.Name), r.where(entry.Name))
 			} else {
-				worked++
-				t.Logf("%s: from %s to %s", entry.Name, from, to)
+				good = append(good, from)
 			}
 			r.sql(realDatabase, `DROP EXTENSION :"extension";`+"\n", "extension="+entry.Name)
 		}
-		if !done {
+		if len(good) > 0 {
+			worked++
+			t.Logf("%s: to %s from %s", entry.Name, to, strings.Join(good, ", "))
+		} else {
 			t.Logf("%s: no older version that could be made here", entry.Name)
+		}
+		if len(gone) > 0 {
+			t.Logf("%s: PostgreSQL cannot make %s any more", entry.Name, strings.Join(gone, ", "))
 		}
 	}
 	if worked < 5 {

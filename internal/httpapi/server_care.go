@@ -34,7 +34,7 @@ const (
 	careNotStarted = "not_started"
 
 	maxCareState  = 1 << 20
-	maxCareRun    = 64 << 10
+	maxCareRun    = 128 << 10 // an update of an extension can name each of its databases twice
 	maxCareOutput = 64 << 10
 )
 

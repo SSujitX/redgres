@@ -283,7 +283,7 @@ func (j *Job) askDatabase(ctx context.Context, pg cluster, entry pgextensions.Ex
 		return noPostgresHost()
 	}
 	// The console checked the names. The job does not take its word for it.
-	if !servercare.DatabaseName.MatchString(database) || slices.Contains(notProjects, database) || !pgextensions.Name.MatchString(entry.Name) {
+	if !servercare.ValidDatabase(database) || slices.Contains(notProjects, database) || !pgextensions.Name.MatchString(entry.Name) {
 		return fail(servercare.FailedInvalid, errors.New("this is no database of a project"))
 	}
 	j.step(servercare.StepDatabase)

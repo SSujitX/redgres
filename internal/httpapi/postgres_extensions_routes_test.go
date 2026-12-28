@@ -466,6 +466,60 @@ func TestExtensionActionsBecomeRequests(t *testing.T) {
 	}
 }
 
+// A database that was made by hand or came from another server can have any name. It is
+// updated with the others, and one name may never keep the others from their update.
+func TestExtensionActionsTakeAnyNameOfADatabase(t *testing.T) {
+	f, catalog := newExtensionFixture(t)
+	older := []postgresadmin.ExtensionOn{{Name: "pg_trgm", Version: "1.5"}}
+	for _, name := range []string{"my-shop", `Café "x"`, "shop\n2"} {
+		catalog.Rows = append(catalog.Rows, postgresadmin.CatalogRow{Name: name, Owner: "by_hand", AllowConn: true})
+		catalog.ExtensionsOn[name] = older
+	}
+	body, raw := f.extensions()
+	if got := extensionOf(body, "pg_trgm"); !got.isOn(`Café "x" 1.5`, "blog 1.5", "my-shop 1.5", "shop 1.6") {
+		t.Errorf("%+v", got)
+	}
+	// Nobody can ask for a change in one with a line break in its name.
+	if !strings.Contains(raw, `{"name":"shop\n2","known":false,"others":[]}`) || !strings.Contains(raw, `{"name":"my-shop","known":true,"others":[]}`) {
+		t.Errorf("%s", raw)
+	}
+	f.refused(f.ask("extension-on", `"extension":"pg_trgm","database":"shop\n2"`), http.StatusBadRequest, CodeValidationError)
+
+	asked := f.accepted(f.ask("extension-update", `"extension":"pg_trgm","version":"1.6","targets":["blog","Café \"x\"","my-shop"]`))
+	if !slices.Equal(asked.Targets, []string{"blog", `Café "x"`, "my-shop"}) {
+		t.Fatalf("%q", asked.Targets)
+	}
+	ended := time.Now()
+	f.say(f.srv.care.run, servercare.Run{Request: asked, StartedAt: ended, EndedAt: &ended, BootID: thisBoot, Done: 3, Total: 3})
+	if _, open, err := f.srv.settleCare(time.Now()); open || err != nil {
+		t.Fatal(open, err)
+	}
+	asked = f.accepted(f.ask("extension-on", `"extension":"citext","database":"my-shop"`))
+	if got := f.audited(); asked.Database != "my-shop" || len(got) != 3 ||
+		got[1] != `admin postgres.extension.update [pg_trgm in 3 databases] success {"database_count":3,"databases":"blog, Café \"x\", my-shop","extension":"pg_trgm","version":"1.6"}` ||
+		got[2] != `admin postgres.extension.on [citext in my-shop] started {"database":"my-shop","extension":"citext"}` {
+		t.Fatalf("audit = %q", got)
+	}
+}
+
+// The record of an update names a database twice where it was refused.
+func TestExtensionUpdateWithTheLongestNames(t *testing.T) {
+	f := newCareFixture(t)
+	run := servercare.Run{Request: servercare.Request{ID: vectorPlan, At: time.Now(), Action: servercare.ExtensionUpdate, Extension: "vector", Version: "1.0.0"}, StartedAt: time.Now(), BootID: thisBoot}
+	for i := range servercare.MaxTargets {
+		name := fmt.Sprintf("d%03d%s", i, strings.Repeat("&", 59))
+		run.Targets, run.Refused = append(run.Targets, name), append(run.Refused, servercare.Refused{Database: name, Failed: servercare.FailedOwnFunctions})
+	}
+	if err := run.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	f.jobRuns.Store(true)
+	f.say(f.srv.care.run, run)
+	if got := f.read().Run; got == nil || !slices.Equal(got.Targets, run.Targets) || !slices.Equal(got.Refused, run.Refused) || f.log.Len() > 0 {
+		t.Fatalf("%+v; log %s", got, f.log.String())
+	}
+}
+
 // The audit log takes only so much text, and an event that does not fit would be lost.
 func TestExtensionUpdateNamesOnlyAsManyDatabasesAsFit(t *testing.T) {
 	names := []string{}
@@ -510,8 +564,20 @@ func TestPostgresExtensionsShowsTheUpdateThatWaits(t *testing.T) {
 	want("postgis", "held")
 	f.srv.system = hostsystem.RHEL
 	want("ip4r", "2.5-1")
-	// Without an answer of PostgreSQL, the look knows whether it is installed.
+	// The same version, only built anew. ip4r says 2.4 of itself in a package 2.4.3, so the
+	// page cannot tell from the version alone.
+	state.Packages = []servercare.Package{{Name: "postgresql-19-hypopg", From: "1.4.2-1.pgdg13+1", To: "1.4.2-2.pgdg13+1"}, {Name: "postgresql-19-ip4r", From: "2.4.3-1", To: "2.4.3-2"},
+		{Name: "ip4r_19", From: "2.4.3-1PGDG.rhel9", To: "2.4.4-1PGDG.rhel9"}, {Name: "postgis36_19", From: "1:3.7.0-1PGDG.rhel9", To: "3.7.0-2PGDG.rhel9"}}
+	state.HeldBack = nil
+	f.say(f.srv.care.state, state)
+	want("hypopg", "")
+	want("ip4r", "2.4.4-1PGDG.rhel9")
+	want("postgis", "")
 	f.srv.system = hostsystem.Debian
+	want("ip4r", "")
+	state.Packages = []servercare.Package{{Name: "postgresql-19-hypopg", From: "1.4.2-1", To: "1.4.6-1"}}
+	f.say(f.srv.care.state, state)
+	// Without an answer of PostgreSQL, the look knows whether it is installed.
 	catalog.Err = errors.New("connection refused")
 	want("hypopg", "1.4.6-1")
 }

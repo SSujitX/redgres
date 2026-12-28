@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/SSujitX/redgres/internal/pgextensions"
@@ -87,11 +88,24 @@ type postgresExtensionUpdate struct {
 }
 
 type postgresExtensionDatabase struct {
-	Name  string `json:"name"`
-	Known bool   `json:"known"`
+	Name string `json:"name"`
+	// Known is false when it could not be asked, or has a name that no request can hold.
+	Known bool `json:"known"`
 	// Others are extensions that somebody added by hand. The console never changes
 	// them.
 	Others []string `json:"others"`
+}
+
+// upstream is what the makers of a program call its version: "3.5.3+dfsg" of
+// 3.5.3+dfsg-1.pgdg13+1. The rest counts how often the package was built.
+func upstream(version string) string {
+	if _, rest, epoch := strings.Cut(version, ":"); epoch {
+		version = rest
+	}
+	if last := strings.LastIndexByte(version, '-'); last > 0 {
+		version = version[:last]
+	}
+	return version
 }
 
 // extensionOffer is the part of PostgreSQL that an update needs to know beforehand.
@@ -198,7 +212,11 @@ func (s *Server) handlePostgresExtensions(w http.ResponseWriter, r *http.Request
 			waiting[held] = &postgresExtensionUpdate{Held: true}
 		}
 		for _, one := range state.Packages {
-			waiting[one.Name] = &postgresExtensionUpdate{Version: one.To}
+			// A package that was only built anew brings nothing newer. The extension in it can
+			// have another version than its package: ip4r 2.4 comes in ip4r 2.4.3.
+			if one.From == "" || upstream(one.From) != upstream(one.To) {
+				waiting[one.Name] = &postgresExtensionUpdate{Version: one.To}
+			}
 		}
 	}
 
@@ -207,7 +225,13 @@ func (s *Server) handlePostgresExtensions(w http.ResponseWriter, r *http.Request
 	if live != nil {
 		body.Postgres, body.DatabasesCut = true, live.Cut
 		for _, database := range live.Databases {
-			entry := postgresExtensionDatabase{Name: database.Name, Known: database.Known, Others: []string{}}
+			// One with a name that the job refuses is shown like one that did not answer. A
+			// button there could never work, and in a request for every database that one name
+			// would be in the way of the others.
+			entry := postgresExtensionDatabase{Name: database.Name, Known: database.Known && servercare.ValidDatabase(database.Name), Others: []string{}}
+			if !entry.Known {
+				database.On = nil
+			}
 			for _, extension := range database.On {
 				if _, listed := pgextensions.Find(extension.Name); listed {
 					on[extension.Name] = append(on[extension.Name], postgresExtensionOn{Name: database.Name, Version: extension.Version})

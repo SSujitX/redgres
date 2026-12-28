@@ -342,7 +342,7 @@ func TestServerCareRefusals(t *testing.T) {
 		{"extension-install", `"extension":"vector",` + plan, 409, CodeConflict, ""}, // no look found what it would bring
 		{"extension-on", `"database":"shop"`, 400, CodeValidationError, "extension"},
 		{"extension-on", `"extension":"vector"`, 400, CodeValidationError, "database"},
-		{"extension-on", `"extension":"vector","database":"shop; DROP DATABASE shop"`, 400, CodeValidationError, "database"},
+		{"extension-on", `"extension":"vector","database":"shop\n; DROP DATABASE shop"`, 400, CodeValidationError, "database"},
 		{"extension-on", `"extension":"dblink","database":"shop"`, 400, CodeValidationError, "extension"},
 		{"extension-on", `"extension":"vector\" CASCADE; --","database":"shop"`, 400, CodeValidationError, "extension"},
 		{"extension-on", `"extension":"vector","database":"shop","sql":"CREATE EXTENSION dblink"`, 400, CodeValidationError, ""},
@@ -364,7 +364,7 @@ func TestServerCareRefusals(t *testing.T) {
 		{"extension-update", `"extension":"vector","version":"1.0.0"`, 400, CodeValidationError, "targets"},
 		{"extension-update", `"extension":"vector","version":"1.0.0","targets":[]`, 400, CodeValidationError, "targets"},
 		{"extension-update", `"extension":"vector","version":"1.0.0","targets":["shop","shop"]`, 400, CodeValidationError, "targets"},
-		{"extension-update", `"extension":"vector","version":"1.0.0","targets":["shop; DROP DATABASE shop"]`, 400, CodeValidationError, "targets"},
+		{"extension-update", `"extension":"vector","version":"1.0.0","targets":["shop","shop\n; DROP DATABASE shop"]`, 400, CodeValidationError, "targets"},
 		{"extension-update", `"extension":"vector","version":"1.0.0","targets":"shop"`, 400, CodeValidationError, ""},
 		{"extension-update", `"extension":"vector","version":"1.0.0","targets":["shop","redgres_restore_0a1b2c3d"]`, 403, CodeProtectedResource, ""},
 		{"extension-update", `"extension":"vector","version":"1.0.0","targets":["shop"]`, 503, CodeDependencyUnavailable, ""}, // this server has no PostgreSQL
