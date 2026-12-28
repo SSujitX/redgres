@@ -360,6 +360,11 @@ redgres_probe_or_former_settings() {
     if declare -F redgres_ensure_backup_env >/dev/null 2>&1; then
       redgres_ensure_backup_env "${file}" || true
     fi
+    if declare -F redgres_env_ensure_lines >/dev/null 2>&1; then
+      # An update writes these two before the restart, and changes pgAdmin and Redis to match.
+      { LC_ALL=C /usr/bin/grep -axF -e 'REDGRES_PGADMIN_GATE_SECRET_FILE=/var/lib/redgres/secrets/pgadmin.gate' \
+        -e 'REDGRES_REDIS_CONTAINER_ADDRESS=redgres-redis:6379' "${file}.refused" || true; } | redgres_env_ensure_lines "${file}" || true
+    fi
     systemctl restart redgres.service >/dev/null 2>&1 || true
     if redgres_probe_healthz; then
       redgres_log "settings: Redgres did not start with ${file}, so it runs with the settings of the ${from/last/last update}. The former file is ${file}.refused: compare the two, and add what you miss"
@@ -1040,7 +1045,7 @@ UNCHANGED
     redgres_ensure_postgres_extensions || true
     # In a subshell, because it holds a lock and nothing in it may end the run.
     ( redgres_update_limits ) ||
-      redgres_log 'limits for many websites: NOT set, or not all of them. Everything runs as before; run the same command with --repair to try again'
+      redgres_log 'limits for many websites: NOT set up, or not all of them. Everything runs as before; run the same command with --repair to try again'
     redgres_sync_helper_units "${REDGRES_OPT_ROOT}/current/redgres" ||
       redgres_log 'Terminal, Logs, Updates and database access of the console: NOT set up. The application itself is updated; run the same command with --repair to try again'
     redgres_ensure_activity_rights || true

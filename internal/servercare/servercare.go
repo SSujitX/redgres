@@ -135,7 +135,7 @@ const (
 	FailedPreloadElsewhere = "preload_elsewhere" // somebody set shared_preload_libraries by hand, and the job leaves that alone
 	FailedPreloadRefused   = "preload_refused"   // the settings of PostgreSQL do not allow it as they are; nothing was changed or restarted
 	FailedPreload          = "preload_failed"    // PostgreSQL did not start with the library; it runs again as before
-	FailedBackupRunning    = "backup_running"    // a backup needed PostgreSQL as it is, for longer than the job waits
+	FailedBackupRunning    = "backup_running"    // a backup ran for longer than a restart waits, also one of a service or the server
 	FailedRestartFirst     = "restart_first"     // PostgreSQL still runs the version from before its own update
 	FailedNoPath           = "no_update_path"    // the extension brings no script that leads from the old version to the new one
 	FailedStillUsed        = "still_used"        // something in the database uses a part that the new version replaces
@@ -396,7 +396,7 @@ const (
 	StepLooking     = "looking" // refreshing the lists
 	StepDownloading = "downloading"
 	StepInstalling  = "installing"
-	StepBackup      = "backup" // waiting for a backup, which needs the Redis that is to be replaced
+	StepBackup      = "backup" // waiting for a backup, which needs PostgreSQL and Redis as they are
 	StepRemoving    = "removing"
 	StepRestarting  = "restarting"
 	StepChecking    = "checking" // whether everything answers again

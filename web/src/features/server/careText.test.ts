@@ -111,7 +111,11 @@ it("tells how an action went", () => {
   expect(runResult(run({ action: "reboot" }), false)).toBe("The server was restarted and is back.");
   expect(runResult(run({ action: "upgrade", version: "1.4.0" }), false)).toBe("Redgres 1.4.0 is installed.");
   expect(runStep(run({ waiting: true }))).toBe("The server begins within some seconds.");
-  expect(runStep(run({ running: true, step: "backup" }))).toBe("A backup is running. Redis is updated when it is done.");
+  const waits = (extra: Partial<CareRun>) => runStep(run({ running: true, step: "backup", ...extra }));
+  expect(waits({})).toBe("A backup is running. The update goes on when it is done.");
+  expect(waits({ action: "restart", service: "postgresql" })).toBe("A backup is running. PostgreSQL restarts when it is done.");
+  expect(waits({ action: "restart", service: "redis" })).toBe("A backup is running. Redis restarts when it is done.");
+  expect(waits({ action: "reboot" })).toBe("A backup is running. The server restarts when it is done.");
   expect(runStep(run({ running: true, step: "a step of tomorrow" }))).toBe("The server is at work.");
   expect(runTitle(run({ action: "a thing of tomorrow" as CareAction }))).toBe("Working");
 });
@@ -522,9 +526,11 @@ describe("the extensions of PostgreSQL", () => {
       next: "output",
     });
     expect(failure(load({ failed: "backup_running" }))).toEqual({
-      text: "A backup was running and needs PostgreSQL as it is, so PostgreSQL was not restarted and nothing was changed. Try again when the backup is done. Backup and restore shows how far it is.",
+      text: "A backup was running the whole time, so nothing was changed. Try again when it is done. Backup and restore shows how far it is.",
       next: null,
     });
+    expect(failure(run({ action: "restart", service: "redis", failed: "backup_running" })).text).toMatch(/^A backup was running the whole time, so nothing was restarted\./);
+    expect(failure(run({ failed: "backup_running" })).text).toMatch(/^A backup was running the whole time, so nothing was installed\./);
   });
 
   it("use the words of the job where the reason is one of the job", () => {

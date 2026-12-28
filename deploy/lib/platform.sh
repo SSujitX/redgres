@@ -272,7 +272,7 @@ redgres_ensure_activity_rights() {
   major="$(/usr/bin/sed -n 's#^postgres_cluster=\([0-9]*\)/main$#\1#p' "${REDGRES_ETC_DIR:-/etc/redgres}/tls-targets" 2>/dev/null || true)"
   [[ -n "${major}" ]] || return 0
   redgres_run_quiet 'rights for the page Activity' redgres_activity_exec "${major}" && return 0
-  redgres_log 'the page Activity: PostgreSQL did not give the console the right to see all sessions. Everything else works; run the same command with --repair to try again'
+  redgres_log 'the page Activity: NOT set up, because PostgreSQL did not give the console the right to see all sessions. Everything else works; run the same command with --repair to try again'
   return 1
 }
 

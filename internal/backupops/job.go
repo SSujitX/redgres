@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"path/filepath"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/SSujitX/redgres/internal/backup"
@@ -41,6 +42,9 @@ type backupJob struct {
 	ownerWait   time.Duration
 	stuckWait   time.Duration
 	logf        func(format string, args ...any)
+	// goesDown says whether the server goes down when systemd ends this job. Otherwise
+	// somebody stopped the job itself.
+	goesDown func() bool
 	// load reads the settings. It comes after the request was removed: while one is
 	// there, systemd starts the job again, and settings can be broken for days.
 	load func() (*runner, error)
@@ -127,6 +131,7 @@ func (j *backupJob) backUp(ctx context.Context, by backupwork.By, id string, rem
 		r.remove = func(id string) bool { return slices.Contains(remove, id) }
 	}
 	service := ctx // ends when systemd wants it to, and ctx also when the owner does
+	r.cutOff = sync.OnceValue(func() bool { return service.Err() != nil && j.goesDown() })
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	go watchStop(ctx, j.stopFile, j.console, id, stop)
@@ -165,7 +170,10 @@ func (j *backupJob) backUp(ctx context.Context, by backupwork.By, id string, rem
 	took := end.Sub(p.run.StartedAt)
 	p.run.EndedAt = &end
 	if err != nil {
-		p.run.Failed = failureCode(err)
+		p.run.Failed = r.code(err)
+	}
+	if by == backupwork.ByTimer && p.run.Failed == backup.FailureInterrupted {
+		p.run.DailyAt = last.DailyAt // nobody wanted it to end, so it is made after the start
 	}
 	if p.run.Failed == backup.FailureDiskFull {
 		p.run.NeedBytes, p.run.FreeBytes = r.room(err)

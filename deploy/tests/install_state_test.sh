@@ -2052,8 +2052,11 @@ t 'settings that do not start give way to the last ones that did' "${releases}"'
   printf "REDGRES_POSTGRES_HOST=127.0.0.1\nREDGRES_BASE_URL=http://203.0.113.9:8989\n" >"${env}"
   redgres_probe_or_former_settings; [[ ! -e "${W}/calls" ]]; redgres_keep_settings
   [[ "$(stat -c %a "${W}/opt/.last-settings")" == 600 ]]
-  printf "REDGRES_POSTGRES_HOST=192.0.2.1\nREDGRES_BASE_URL=https://db.example.test\n" >"${env}"; cp "${env}" "${W}/bad"
+  both="REDGRES_PGADMIN_GATE_SECRET_FILE=/var/lib/redgres/secrets/pgadmin.gate REDGRES_REDIS_CONTAINER_ADDRESS=redgres-redis:6379"
+  printf "%s\n" REDGRES_POSTGRES_HOST=192.0.2.1 REDGRES_BASE_URL=https://db.example.test REDGRES_ODD=1 ${both} >"${env}"; cp "${env}" "${W}/bad"
   redgres_probe_or_former_settings >"${W}/out"
+  # pgAdmin and Redis were changed with these two lines before the restart, so they stay. Nothing else comes along.
+  for line in ${both}; do [[ "$(grep -cFx "${line}" "${env}")" == 1 ]]; done; [[ "$(cat "${env}")" != *REDGRES_ODD* ]]
   grep -qx "REDGRES_POSTGRES_HOST=127.0.0.1" "${env}"; cmp "${env}.refused" "${W}/bad"
   grep -q "redgres.env.refused" "${W}/out"; grep -qx "restart redgres.service" "${W}/calls"
   # What was closed stays closed, also when the older file had it open.
@@ -2091,6 +2094,11 @@ t 'a trigger that does not start ends neither an update nor the way back' "${rel
   REDGRES_OPT_ROOT=/opt/redgres; redgres_restore_previous_release "${W}/old" "${W}/current" >"${W}/out"
   grep -q "redgres-tls-issue.path did not start" "${W}/out"
   ! grep -nE "redgres_(enable_start|start_trigger) [^|]*\|\| (return|redgres_die)" "${REPO}"/deploy/lib/*.sh'
+t 'the screen of an upgrade shows everything that was not set up' '
+  # In a terminal the rest of what the installer says goes to the log, and nobody reads that.
+  eval "$(sed -n "/^redgres_upgrade_notes() {/,/^}/p" "${REPO}/upgrade.sh")"
+  grep -ho "redgres_log .*with --repair to try again" "${REPO}"/deploy/lib/*.sh | cut -c14- >"${W}/lines"
+  [[ "$(wc -l <"${W}/lines")" -ge 8 ]]; redgres_upgrade_notes "${W}/lines" | diff "${W}/lines" -'
 t 'what the web process put in the place of a watched file is removed, never followed' '
   export REDGRES_VAR_DIR="${W}/var"; v="${REDGRES_VAR_DIR}"; mkdir -p "${v}/secrets" "${W}/far"; echo mine >"${W}/far/file"
   ln -s "${v}/tls-issue.request" "${v}/tls-issue.request"; ln -s "${W}/far/file" "${v}/postgres-access.request"

@@ -48,6 +48,7 @@ func Run(ctx context.Context, settings func() (config.Config, error), version st
 		logf: logf, sendAway: func(ctx context.Context, id string) {
 			sendAway(ctx, copies.Client{Path: copies.DefaultSocket}, id, logf)
 		},
+		goesDown: func() bool { return goesDown(ctx) },
 	}
 	j.load = func() (*runner, error) {
 		cfg, err := settings()
@@ -70,6 +71,16 @@ func Run(ctx context.Context, settings func() (config.Config, error), version st
 		j.logf("the unlocked files of a restore stay: %v", err)
 	}
 	return j.run(ctx)
+}
+
+// goesDown asks systemd whether the server itself goes down.
+func goesDown(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	var state strings.Builder
+	// It fails in every state but one, so only the word counts.
+	_ = tool{path: systemctl, args: []string{"is-system-running"}, stdout: &state, clean: true}.run(ctx)
+	return strings.TrimSpace(state.String()) == "stopping"
 }
 
 // sendAway gives a backup to the helper for the copies away from this server.

@@ -89,6 +89,12 @@ func (j *Job) update(ctx context.Context, boot Boot) error {
 			return err
 		}
 	}
+	if slices.ContainsFunc(databases, func(p servercare.Package) bool { return slices.ContainsFunc(p.Restarts, inBackup) }) {
+		if err := j.backupOver(ctx); err != nil {
+			j.packages.Tidy()
+			return err
+		}
+	}
 	j.forget()
 	j.step(servercare.StepInstalling)
 	critical := context.WithoutCancel(ctx)

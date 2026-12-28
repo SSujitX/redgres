@@ -310,7 +310,8 @@ export function Backups() {
           PostgreSQL or Redis is not on this server, or the port in the settings is not the one of the installed cluster.
         </Term>
         <Term name={<><code>cancelled</code>, <code>timed_out</code>, <code>interrupted</code></>}>
-          The backup was stopped, took too long, or the server went down. Make another one.
+          The backup was stopped, took too long, or the server went down. Make another one. An automatic one that a
+          restart of the server cut off is made again by itself.
         </Term>
       </Terms>
       <H2>What a backup cannot do</H2>

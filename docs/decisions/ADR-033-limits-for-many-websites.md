@@ -57,7 +57,7 @@ Servers that run already need this as much as new ones. But a restart of Postgre
 - A website whose requests each hold a transaction for long gets slower at 8 connections, where it could take 20 before. It was those that slowed the others. One that needs more gets a line of its own under `[databases]`, and `docs/OPERATIONS.md` shows it.
 - Programs on port 5432 are not in the sum. A role holds at most 20 there, so ten such programs can use up what the pools need. The documentation sends applications to port 6432.
 - More than 23 websites that all have work in the same 10 minutes are more than the sum allows at 4 GB, and more than 17 below it: the last of them gets errors. Who has them raises `max_connections`, which needs memory.
-- **After a rollback** to 1.5.1 all files stay and work: 1.5.1 reads none of them and writes none of them in an update. The file of PgBouncer has only settings that the installed PgBouncer knows. Only a repeated installation with 1.5.1 writes `pgbouncer.ini` as it did.
+- **After a rollback** to 1.5.1 all files stay and work: 1.5.1 reads none of them and writes none of them in an update. The file of PgBouncer has only settings that the installed PgBouncer knows. Only a repeated installation with 1.5.1 writes `pgbouncer.ini` as it did. One thing does not work as before: 1.5.1 does not free the login of a restore from `temp_file_limit`, so the restore of a database with a very large index can fail there and call the backup damaged. The rollback does not change files of PostgreSQL, so `docs/OPERATIONS.md` says what to do.
 - The uninstall removes both files beside the units.
 
 ## Alternatives

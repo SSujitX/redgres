@@ -41,7 +41,7 @@ const (
 // careTimes bounds how long the console believes in a job that it does not see.
 type careTimes struct {
 	start  time.Duration // from the request to the beginning
-	reboot time.Duration // until the server is down
+	reboot time.Duration // from the last word of the job until the server is down
 	any    time.Duration // for an action, where nothing tells whether the job is still there
 	poll   time.Duration
 }
@@ -258,8 +258,9 @@ func (s *Server) careNow(ask *careAsked, now time.Time) (asked, last *careRun) {
 		case run.EndedAt != nil:
 		case restarted:
 			end(written, servercare.FailedInterrupted)
-		case run.Action == servercare.Reboot:
-			if age > s.careTimes.reboot {
+		case run.Action == servercare.Reboot && run.Step != servercare.StepBackup:
+			// From the last word of the job, which can have waited for a backup before.
+			if careAge(now, written) > s.careTimes.reboot {
 				end(written, servercare.FailedInterrupted)
 			}
 		case jobKnown && !jobRuns && age > s.careTimes.poll, !jobKnown && age > s.careTimes.any:
