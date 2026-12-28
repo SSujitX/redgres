@@ -383,7 +383,7 @@ It answers what the applications store in Redis, and lets the owner correct it.
 - The list shows each user's preset, key prefix and states: **Disabled**, **Protected**, **Limited**.
 - Not set up, no answer, a refused password and a refused right have their own messages. None of them looks like an empty list.
 - An open user shows whether it is enabled, what its key prefix reaches in words, how many keys it has stored and about how much memory they take, and its commands and categories. More than 40 commands stand behind **Show all commands**. **Show these keys** opens the Keys page at that prefix.
-- **Stored** says "at least" when two seconds were not enough to see every key, and names databases other than 0, which the page Keys does not show.
+- **Stored** says "at least" when two seconds were not enough to see every key, and that the memory is that of the keys it counted. It names databases other than 0, which the page Keys does not show.
 - Its connection URL stands right below the name and the actions, above its rules ([Connection URL](#connection-url)).
 - **Limited** means that Redgres cannot model the user's rules exactly. Saving new permissions replaces all of them.
 - **Rules added by hand** names every rule that Redgres would not have made. It stands there only when there are some.
@@ -394,7 +394,7 @@ It answers what the applications store in Redis, and lets the owner correct it.
 
 It answers how a program connects as this user. The reasons are in [ADR-023](decisions/ADR-023-saved-redis-passwords.md).
 
-- One row, **URL**, with stars for the password. When Redis is on the network for containers ([ADR-029](decisions/ADR-029-redis-for-applications-and-containers.md)) there are two, **Programs on this server** and **Containers on this server**, with one address each. Below them **Connect a container** opens the lines for a Compose file and the command that joins a container that runs.
+- One row, **URL**, with stars for the password. When Redis is on the network for containers ([ADR-029](decisions/ADR-029-redis-for-applications-and-containers.md)) there are two, **Programs on this server** and **Containers on this server**, with one address each. Below them **Connect a container** opens the lines for a Compose file, the command that joins a container that runs, and why each website should have a network of its own.
 - **Copy** fetches the real URL and puts it in the clipboard without showing it. The button then says **Copied**. If the browser refuses the clipboard, the credential ticket opens so that the owner can copy there.
 - Below it: "The copied URL contains the real password." A URL that works on this server only says so and leads to the documentation about SSH tunnels, because the port of Redis stays closed.
 - For a disabled user the row says that Redis refuses the URL until the user is enabled, and nothing says that it works.
@@ -428,7 +428,7 @@ It answers how a program connects as this user. The reasons are in [ADR-023](dec
 ### Refused lately
 
 - It answers why a program of this user fails: which command, key or channel Redis refused, how often and when last, newest first, 20 at most. Without a refusal the section says so in one line.
-- A command on the tested list has **Allow**, which opens **Edit permissions** with it ticked. For one that stays refused the line says why, and for a key or channel outside the prefix it leads to the documentation about the prefix of each library.
+- A command on the tested list has **Allow**, which opens **Edit permissions** with it ticked. For one that stays refused the line says why, and for a key or channel outside the prefix it leads to the documentation about the prefix of each library. A pattern of channels that begins with the prefix is refused because it does not stand in the rules of the user: the line says that, and never that the prefix is missing.
 - What the present rules allow by now is not shown.
 - Of a key only the start of its name is shown, never the whole name and never a value.
 

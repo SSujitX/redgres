@@ -71,8 +71,10 @@ function JoinContainers({ onMore }: { onMore: () => void }) {
           <CopyCommand text={joinCommand} label="Copy the command" />
         </div>
         <p>
+          Containers on this network reach each other, and somebody who breaks into one can read the Redis passwords of the
+          others. So give each website a network of its own.{" "}
           <button type="button" className="doc-link" onClick={onMore}>
-            More about containers
+            How to keep websites apart
           </button>
         </p>
       </div>

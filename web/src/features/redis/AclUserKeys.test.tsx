@@ -163,6 +163,17 @@ describe("what Redis refused", () => {
     expect(onSelectArticle).toHaveBeenCalledWith("redis-connect", expect.stringContaining("set-the-prefix"));
   });
 
+  it("does not blame the prefix for a pattern that begins with it", async () => {
+    server.refused = [{ reason: "channel", command: "psubscribe", name_start: "shop:…", printable: true, below_prefix: true, count: 4, last_at: ago(minute) }];
+    const onSelectArticle = vi.fn();
+    await openUser({ onSelectArticle });
+    const list = within(await refusedList());
+    expect(await list.findByRole("listitem")).toHaveTextContent(/^psubscribe for a pattern of channels that is not in its rules: shop:…4 times/);
+    expect(list.queryByText(/does not put the prefix/)).not.toBeInTheDocument();
+    fireEvent.click(list.getByRole("button", { name: "What to do" }));
+    expect(onSelectArticle).toHaveBeenCalledWith("redis-connect", expect.stringContaining("set-the-prefix"));
+  });
+
   it("says when there was nothing", async () => {
     await openUser();
     expect(await screen.findByText("Nothing was refused.")).toBeInTheDocument();
@@ -345,6 +356,8 @@ describe("the keys of a user", () => {
     server.keys = { prefix: "shop:", keys: 50_000, bytes: 9_000_000, complete: false, databases: [0, 1], others: [] };
     const details = await openUser();
     expect(await details.findByText("At least 50,000 keys")).toBeInTheDocument();
+    // Not "About": the others take memory too.
+    expect(details.getByText(/^These take about 8\.6 MB of memory\./)).toBeInTheDocument();
     expect(details.getByText(/the count stopped after two seconds\. Some are in database 1\. The page Keys shows database 0\.$/)).toBeInTheDocument();
   });
 
@@ -459,8 +472,9 @@ describe("the two addresses", () => {
     await waitFor(() => expect(written[2]).toBe("docker network connect redgres CONTAINER"));
     fireEvent.click(details.getByRole("button", { name: "Copy the lines for Compose" }));
     await waitFor(() => expect(written[3]).toContain("networks: [default, redgres]"));
-    fireEvent.click(details.getByRole("button", { name: "More about containers" }));
-    expect(onSelectArticle).toHaveBeenCalledWith("redis-connect", expect.stringContaining("from-a-container-on-this-server"));
+    expect(details.getByText(/^Containers on this network reach each other/)).toHaveTextContent("give each website a network of its own");
+    fireEvent.click(details.getByRole("button", { name: "How to keep websites apart" }));
+    expect(onSelectArticle).toHaveBeenCalledWith("redis-connect", expect.stringContaining("keep-websites-apart"));
   });
 
   it("are both on the ticket", async () => {
