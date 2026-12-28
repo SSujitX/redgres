@@ -140,7 +140,7 @@ describe.each(systems)("the commands on %s", (system) => {
   it("let psql refuse its own commands in SQL that somebody else wrote", () => {
     // pg_dump writes \restrict by itself.
     const foreignSql = serverCommands.filter(({ text }) => /\|\s*(PGOPTIONS='[^']*' \\\n\s*)?psql /.test(text) && !/^(TABLE=NAME\n)?pg_dump /.test(text));
-    expect(foreignSql.map((item) => item.id)).toEqual(["move-in-sql", "table-links-add"]);
+    expect(foreignSql.map((item) => item.id)).toEqual(["move-in-sql", "table-back-without", "table-links-add"]);
     for (const { id, text } of foreignSql) {
       expect(text, id).toMatch(/^K=\$\(od -An -N16 -tx1 \/dev\/urandom/);
       expect(text.indexOf('"\\\\restrict $K"'), id).toBeGreaterThan(0);
