@@ -177,10 +177,12 @@ func (w *Watcher) Tell(ctx context.Context, now time.Time, settings Settings, se
 	w.keep()
 }
 
-// serious reports whether something does not work. The caller holds the lock.
+// serious reports whether something does not work. A watch service writes at each change
+// of its state, so here trouble lasts until the check is over, as in the messages, and not
+// until one look is good or better. The caller holds the lock.
 func (w *Watcher) serious() bool {
 	for _, e := range w.state.Entries {
-		if e.Counts && e.GoodSince == nil && e.Level == Serious {
+		if e.Counts && e.Serious {
 			return true
 		}
 	}

@@ -169,6 +169,7 @@ type entry struct {
 	Counts    bool       `json:"counts"`
 	Level     Level      `json:"level"`
 	Params    Params     `json:"params"`
+	Serious   bool       `json:"serious,omitempty"` // it was, at some look since it began
 	Mark      string     `json:"mark,omitempty"`
 	Marked    int        `json:"marked,omitempty"` // looks in a row with another mark
 	GoodSince *time.Time `json:"good_since,omitempty"`
@@ -258,6 +259,7 @@ func (s *state) take(r rule, a answer, now time.Time) {
 		}
 		e.Looks = min(e.Looks+1, threeLooks)
 		e.GoodSince, e.Level, e.Params = nil, a.level, a.params
+		e.Serious = a.level == Serious || e.Counts && e.Serious
 		switch {
 		case !e.Counts:
 			e.Mark = a.mark

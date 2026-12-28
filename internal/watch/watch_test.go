@@ -446,6 +446,11 @@ func TestSignOfLife(t *testing.T) {
 		t.Errorf("trouble was called %v", s.out.life)
 	}
 	s.down[PostgresDown], s.out.life = false, nil
+	s.minutes(5) // it is over when the message says so
+	if slices.Contains(s.out.life, false) {
+		t.Errorf("before the trouble was over called %v", s.out.life)
+	}
+	s.out.life = nil
 	s.minutes(1)
 	if fmt.Sprint(s.out.life) != "[false]" {
 		t.Errorf("after the trouble called %v", s.out.life)
@@ -462,8 +467,8 @@ func TestSignOfLife(t *testing.T) {
 		t.Errorf("called %v", s.out.life)
 	}
 	s.down[PostgresDown] = false
-	s.minutes(1)
-	if fmt.Sprint(s.out.life) != "[false]" {
+	s.minutes(61) // the second time within six hours
+	if len(s.out.life) == 0 || slices.Contains(s.out.life, true) {
 		t.Errorf("after the trouble called %v", s.out.life)
 	}
 	s.out.refuse["life"] = notify.TimedOut
@@ -472,6 +477,49 @@ func TestSignOfLife(t *testing.T) {
 		t.Errorf("life went %+v", life)
 	}
 	s.open(DiskDatabases, MessagesFail)
+}
+
+// The watch service writes to the owner at each change, so it hears no more of them than
+// the messages have.
+func TestTheWatchServiceDoesNotFlap(t *testing.T) {
+	changes := func(life []bool) (n int) {
+		for i := 1; i < len(life); i++ {
+			if life[i] != life[i-1] {
+				n++
+			}
+		}
+		return n
+	}
+	begun := func() *server {
+		s := newServer(t)
+		s.settings.Life = &notify.Life{Address: "https://hc-ping.com/x"}
+		s.minutes(1)
+		return s
+	}
+
+	s := begun()
+	used := 0
+	s.w.Facts.Connections = func(context.Context) (int, int, error) { used = 96 + 98 - max(used, 96); return used, 100, nil }
+	s.minutes(60)
+	if n := changes(s.out.life); n != 1 {
+		t.Errorf("connections between 96 and 98 of 100: %d changes in an hour", n)
+	}
+
+	s = begun()
+	s.down[RedisDown] = true
+	s.minutes(5)
+	for range 30 {
+		s.down[RedisDown] = !s.down[RedisDown]
+		s.minutes(2)
+	}
+	if n := changes(s.out.life); n != 1 {
+		t.Errorf("Redis two minutes on and two off: %d changes in an hour", n)
+	}
+	s.down[RedisDown] = false
+	s.minutes(10)
+	if n := changes(s.out.life); n != 2 {
+		t.Errorf("after the end: %d changes", n)
+	}
 }
 
 func judged(answers []answer) string {
