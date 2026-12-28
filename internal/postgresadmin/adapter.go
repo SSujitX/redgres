@@ -76,18 +76,20 @@ LEFT JOIN (
 // shows that there is a user, and only sessions of clients have one next to a database.
 const clientSessionSQL = `datid IS NOT NULL AND usesysid IS NOT NULL AND (backend_type IS NULL OR backend_type = 'client backend')`
 
+// A session whose kind is hidden hides its address, too. It may come from anywhere, so
+// it must not look like one of this server.
 const listConnectionGroupsSQL = `
 SELECT
 	datname,
 	usename,
-	COALESCE(client_addr::text, 'local'),
+	CASE WHEN backend_type IS NULL THEN '` + hiddenClient + `' ELSE COALESCE(client_addr::text, 'local') END,
 	COALESCE(application_name, ''),
 	state,
 	count(*)::int
 FROM pg_stat_activity
 WHERE ` + clientSessionSQL + `
   AND pid <> pg_backend_pid()
-GROUP BY datname, usename, client_addr, application_name, state
+GROUP BY datname, usename, client_addr, application_name, state, backend_type IS NULL
 ORDER BY datname, usename, client_addr
 `
 
@@ -426,7 +428,8 @@ const tableSearchPath = "pg_catalog,information_schema,pg_temp"
 // listTablesSQL reads the catalog. information_schema.tables leaves out every table that
 // the console has no rights on, and a database with only such tables looks empty. The
 // owner of the database is the user that the application signs in as. What an extension
-// keeps for itself is no table of the project.
+// keeps for itself is no table of the project. PostgreSQL has no answer about a table
+// that is made or deleted at this moment, and one without an answer would fail the list.
 const listTablesSQL = `
 SELECT
 	n.nspname,
@@ -450,6 +453,7 @@ CROSS JOIN LATERAL (
 ) t
 WHERE c.relkind IN ('r', 'p')
   AND c.relpersistence <> 't'
+  AND t.readable IS NOT NULL
   AND (t.readable OR NOT t.extension)
   AND n.nspname NOT IN ('pg_catalog', 'information_schema')
 ORDER BY n.nspname, c.relname
@@ -647,7 +651,7 @@ func (c PoolCatalog) Lookup(ctx context.Context, name string) (CatalogRow, error
 		if errors.Is(err, pgx.ErrNoRows) {
 			return CatalogRow{}, ErrNotFound
 		}
-		return CatalogRow{}, ErrUnavailable
+		return CatalogRow{}, unavailable(err)
 	}
 	return row, nil
 }
@@ -793,7 +797,7 @@ func (c PoolCatalog) EncryptedPassword(ctx context.Context, role string) (string
 		if errors.Is(err, pgx.ErrNoRows) {
 			return "", ErrNotFound
 		}
-		return "", ErrUnavailable
+		return "", unavailable(err)
 	}
 	if token == "" {
 		return "", ErrNotFound

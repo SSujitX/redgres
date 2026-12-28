@@ -179,8 +179,9 @@ func TestConnectionLimitSQL(t *testing.T) {
 	}
 }
 
-// PostgreSQL reports 55006 when an application came back after its connections ended.
-func TestDuplicateSaysThatAnApplicationCameBack(t *testing.T) {
+// PostgreSQL reports 55006 when an application came back after its connections ended, and
+// also for a session that the console may not end, such as a running backup or psql.
+func TestDuplicateSaysThatTheOriginalIsInUse(t *testing.T) {
 	cat := &MemoryCatalog{
 		Rows:                      []CatalogRow{eligibleRotateRow("shop", "shop_user")},
 		CreateDatabaseTemplateErr: mapCreateSQLError(&pgconn.PgError{Code: "55006", Message: "canary"}),
@@ -206,6 +207,9 @@ func TestCatalogAsksOnlyWhatItMay(t *testing.T) {
 	}
 	if strings.Contains(listTablesSQL, "information_schema.") {
 		t.Fatal("information_schema leaves tables of other users out")
+	}
+	if !strings.Contains(listTablesSQL, "t.readable IS NOT NULL") {
+		t.Fatal("a table that disappears while PostgreSQL looks fails the whole list")
 	}
 	for name, sql := range map[string]string{"list": catalogSQL, "groups": listConnectionGroupsSQL, "status": serverStatusSQL, "role": roleFactsSQL} {
 		if !strings.Contains(sql, "backend_type IS NULL") {

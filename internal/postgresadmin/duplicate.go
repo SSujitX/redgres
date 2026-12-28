@@ -402,7 +402,11 @@ func (m *cloneMembershipManager) ensure(ctx context.Context, owner string) error
 		return err
 	}
 	if err := m.exec.Exec(ctx, grant); err != nil {
-		return unavailable(err)
+		reason := unavailable(err)
+		if refused, ok := reason.(Unavailable); ok && refused.Reason == ReasonPermissionDenied {
+			return MutationBlocked{Message: foreignPartMessage(owner)}
+		}
+		return reason
 	}
 	m.resolved[owner] = struct{}{}
 	m.temporary = append(m.temporary, owner)
@@ -623,7 +627,7 @@ func (c PoolCatalog) OwnershipSnapshot(ctx context.Context, database string) (Ow
 		if errors.Is(err, pgx.ErrNoRows) {
 			return OwnershipSnapshot{}, ErrNotFound
 		}
-		return OwnershipSnapshot{}, ErrUnavailable
+		return OwnershipSnapshot{}, unavailable(err)
 	}
 	return snap, nil
 }

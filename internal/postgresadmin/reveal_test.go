@@ -110,6 +110,22 @@ func TestServiceRevealVaultUnavailableIsUnavailable(t *testing.T) {
 	}
 }
 
+// The saved password needs a connection of its own, and the reason why there is none has to reach the page.
+func TestServiceRevealKeepsTheReason(t *testing.T) {
+	fx := loadPython49(t)
+	for _, want := range []Unavailable{
+		{Reason: ReasonTooManyConnections, Message: serverFullMessage(100), Limit: 100},
+		{Reason: ReasonStarting, Message: startingMessage},
+		{Reason: ReasonPermissionDenied, Message: vaultClosedMessage},
+	} {
+		cat := revealCatalog(t, fx)
+		cat.CiphertextErr = want
+		if _, err := revealService(t, cat, fx).Reveal(context.Background(), "project_a"); err != want {
+			t.Fatalf("err = %v, want %v", err, want)
+		}
+	}
+}
+
 func TestServiceRevealUnsetKeyIsUnavailable(t *testing.T) {
 	fx := loadPython49(t)
 	cat := revealCatalog(t, fx)

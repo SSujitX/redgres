@@ -668,6 +668,9 @@ func TestConnectionGroupsSQLDoesNotQueryVault(t *testing.T) {
 	if !strings.Contains(listConnectionGroupsSQL, "GROUP BY datname, usename, client_addr, application_name, state") {
 		t.Fatal("must group like database-app get_security_overview")
 	}
+	if !strings.Contains(listConnectionGroupsSQL, "CASE WHEN backend_type IS NULL THEN '(hidden)' ELSE COALESCE(client_addr::text, 'local') END") {
+		t.Fatal("a session whose address PostgreSQL hides must not look like one of this server")
+	}
 }
 
 func TestSavedRoleNamesSQLIsExistenceOnly(t *testing.T) {

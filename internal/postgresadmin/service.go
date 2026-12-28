@@ -221,7 +221,7 @@ func (s *Service) Reveal(ctx context.Context, name string) (RevealedConnection, 
 		if errors.Is(err, ErrNotFound) {
 			return RevealedConnection{}, ErrNotFound
 		}
-		return RevealedConnection{}, ErrUnavailable
+		return RevealedConnection{}, unavailable(err)
 	}
 	if s.vaultKey == "" {
 		return RevealedConnection{}, ErrUnavailable

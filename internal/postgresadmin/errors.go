@@ -96,9 +96,14 @@ const tableListTruncatedMessage = "This database has more tables than Redgres ca
 
 const isolationChangedMessage = "The source database ownership or CONNECT ACL changed during duplicate. The clone was rolled back."
 
-const databaseInUseMessage = "A program connected to the database again, so nothing was changed. Stop the programs that use it, then try again."
+const databaseInUseMessage = "The database is still in use, so nothing was changed. An application came back, a backup is running, or somebody has it open in psql or pgAdmin. End that, then try again."
 
-const sourceInUseMessage = "An application connected to the original again before the copy began, so nothing was copied. Stop the application, then try again."
+const sourceInUseMessage = "The original is still in use, so nothing was copied. An application came back, a backup is running, or somebody has it open in psql or pgAdmin. End that, then try again."
+
+// foreignPartMessage names the command as the documentation does.
+func foreignPartMessage(role string) string {
+	return "A part of this database belongs to the user " + role + ", on which Redgres has no rights, so nothing was copied. The documentation has the command for that: Give everything in a database to its user."
+}
 
 const truncateForeignMessage = "Some tables belong to another user, so they cannot be emptied from here. No rows were removed."
 
@@ -169,7 +174,7 @@ func (MutationInProgress) Unwrap() error {
 }
 
 // MutationBlocked is a 409 for a statement PostgreSQL rolled back because of
-// other data or sessions. Message is one of the fixed messages above.
+// other data, rights or sessions. Message is one of the messages above.
 type MutationBlocked struct {
 	Message string
 }
