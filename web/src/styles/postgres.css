@@ -481,6 +481,10 @@
   margin-bottom: var(--space-3);
 }
 
+.security-section > .form-warning {
+  margin-bottom: var(--space-4);
+}
+
 .answer-no {
   color: var(--muted);
 }
