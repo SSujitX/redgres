@@ -159,7 +159,7 @@ func TestLiveActivity(t *testing.T) {
 	for name, kept := range map[string]struct {
 		conn *pgx.Conn
 		who  string
-	}{"a role made by hand": {foreign, postgresadmin.SessionOther}, "a superuser": {admin, postgresadmin.SessionAdministrator}} {
+	}{"a role made by hand": {foreign, postgresadmin.SessionByHand}, "a superuser": {admin, postgresadmin.SessionAdministrator}} {
 		one := l.await(t, kept.conn, name, runs)
 		if one.Who != kept.who || one.MayEnd {
 			t.Fatalf("%s = %+v", name, one)
@@ -176,12 +176,17 @@ func TestLiveActivity(t *testing.T) {
 	}
 	wrong := sessionID(t, blocked)
 	for name, id := range map[string]postgresadmin.SessionID{
-		"another connection": {PID: wrong.PID, BackendStart: wrong.BackendStart + 1, QueryStart: wrong.QueryStart},
-		"another query":      {PID: wrong.PID, BackendStart: wrong.BackendStart, QueryStart: wrong.QueryStart - 1},
+		"another connection": {PID: wrong.PID, BackendStart: wrong.BackendStart + 1, TransactionStart: wrong.TransactionStart, QueryStart: wrong.QueryStart},
+		"another query":      {PID: wrong.PID, BackendStart: wrong.BackendStart, TransactionStart: wrong.TransactionStart, QueryStart: wrong.QueryStart - 1},
 	} {
-		if _, err := l.svc.EndConnection(ctx, id); !errors.As(err, new(postgresadmin.SessionGone)) {
+		if _, err := l.svc.CancelQuery(ctx, id); !errors.As(err, new(postgresadmin.SessionGone)) {
 			t.Fatalf("%s: %v", name, err)
 		}
+	}
+	other := wrong
+	other.TransactionStart--
+	if _, err := l.svc.EndConnection(ctx, other); !errors.As(err, new(postgresadmin.SessionMoved)) {
+		t.Fatalf("another transaction: %v", err)
 	}
 
 	ended, err := l.svc.CancelQuery(ctx, sessionID(t, blocked))
@@ -341,6 +346,117 @@ func (l livePG) slowQueries(t *testing.T, database, owner string, conn *pgx.Conn
 	}
 }
 
+// busy runs one short statement after the other, as an import or a clean-up does, until
+// its connection ends.
+func busy(conn *pgx.Conn, sql string) <-chan error {
+	done := make(chan error, 1)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		for {
+			if _, err := conn.Exec(ctx, sql); err != nil {
+				done <- err
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}()
+	return done
+}
+
+// TestLiveActivityEndsABusyJob: whoever keeps others waiting mostly works all the time.
+// Between the look and the click it has begun many other queries, and still holds the lock.
+func TestLiveActivityEndsABusyJob(t *testing.T) {
+	l := openLiveAdmin(t, true)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	mustExec(t, l.super, "GRANT pg_read_all_stats TO "+l.admin)
+	shop := "shop_" + liveSuffix(t)
+	l.dropLater(t, []string{shop}, []string{"app_" + shop})
+	created, err := l.svc.Create(ctx, shop, "app_"+shop)
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	open := func() *pgx.Conn { return livePGConn(t, l.host, l.port, shop, "app_"+shop, created.Password) }
+	end := func(what string, one postgresadmin.ActivitySession, done <-chan error) {
+		t.Helper()
+		time.Sleep(400 * time.Millisecond) // the owner reads the question
+		if ended, err := l.svc.EndConnection(ctx, sessionID(t, one)); err != nil || !ended.Stopped {
+			t.Fatalf("%s: %+v %v", what, ended, err)
+		}
+		endedWith(t, what, done, "57P01")
+	}
+	freed := func(what string, done <-chan error) {
+		t.Helper()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatalf("%s: %v", what, err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("%s still waits", what)
+		}
+	}
+
+	job, visitor := open(), open()
+	mustExec(t, job, "CREATE TABLE stock (id int PRIMARY KEY, left_over int)")
+	mustExec(t, job, "INSERT INTO stock SELECT g, 1 FROM generate_series(1, 100) g")
+	mustExec(t, job, "BEGIN")
+	mustExec(t, job, "UPDATE stock SET left_over = 0 WHERE id = 1")
+	jobDone := busy(job, "UPDATE stock SET left_over = left_over + 1 WHERE id = 2")
+	visitorDone := inBackground(visitor, "UPDATE stock SET left_over = 5 WHERE id = 1")
+	blocks := func(one postgresadmin.ActivitySession) bool { return one.Blocks }
+	one := l.await(t, job, "the job", blocks)
+	time.Sleep(50 * time.Millisecond)
+	if _, err := l.svc.CancelQuery(ctx, sessionID(t, one)); !errors.Is(err, postgresadmin.ErrConflict) {
+		t.Fatalf("a query that is long over: %v", err)
+	}
+	end("the job", one, jobDone)
+	freed("the visitor", visitorDone)
+
+	// A lock of the whole connection outlives every transaction. Between two of them the
+	// job has none.
+	job, visitor = open(), open()
+	mustExec(t, job, "SELECT pg_advisory_lock(7)")
+	visitorDone = inBackground(visitor, "SELECT pg_advisory_lock(7)")
+	one = l.await(t, job, "the lock of a connection", blocks)
+	if one.State != postgresadmin.SessionIdle || one.TransactionSeconds != nil || !one.MayEnd {
+		t.Fatalf("the lock of a connection: %+v", one)
+	}
+	end("the lock of a connection", one, busy(job, "SELECT 1"))
+	freed("the one behind that lock", visitorDone)
+}
+
+// TestLiveLargestTablesPastALimit: the user of a website may close its own database, and
+// that must not take the list away from all others.
+func TestLiveLargestTablesPastALimit(t *testing.T) {
+	l := openLiveAdmin(t, true)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	mustExec(t, l.super, "GRANT pg_read_all_stats TO "+l.admin)
+	suffix := liveSuffix(t)
+	shop, blog := "shop_"+suffix, "blog_"+suffix
+	l.dropLater(t, []string{shop, blog}, []string{"app_" + shop, "app_" + blog})
+	for _, one := range []struct {
+		name string
+		rows string
+	}{{shop, "200000"}, {blog, "50000"}} {
+		created, err := l.svc.Create(ctx, one.name, "app_"+one.name)
+		if err != nil {
+			t.Fatalf("Create: %v", err)
+		}
+		conn := livePGConn(t, l.host, l.port, one.name, "app_"+one.name, created.Password)
+		mustExec(t, conn, "CREATE TABLE large AS SELECT g FROM generate_series(1, "+one.rows+") g")
+		if one.name == shop {
+			mustExec(t, conn, "ALTER DATABASE "+shop+" CONNECTION LIMIT 0")
+		}
+	}
+	largest, err := l.svc.LargestTables(ctx)
+	if err != nil || !slices.Contains(largest.Unknown, shop) || !slices.ContainsFunc(largest.Tables, func(one postgresadmin.LargeOne) bool { return one.Database == blog && one.Name == "large" }) {
+		t.Fatalf("LargestTables = %+v %v", largest, err)
+	}
+}
+
 // TestLiveActivityWithoutFreeConnections is the case in which the page is needed most: a
 // website has taken every connection, and the console cannot open one any more.
 func TestLiveActivityWithoutFreeConnections(t *testing.T) {
@@ -354,18 +470,24 @@ func TestLiveActivityWithoutFreeConnections(t *testing.T) {
 	mustExec(t, l.super, "GRANT pg_read_all_stats TO "+l.admin)
 	mustExec(t, l.super, "CREATE ROLE "+greedy+" LOGIN PASSWORD 'greedy'")
 	l.activity(t) // the connection of the page is open
-	for full := false; !full; {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		conn, err := pgx.Connect(ctx, livePGDSN(l.host, l.port, "postgres", greedy, "greedy"))
-		cancel()
-		var pgErr *pgconn.PgError
-		if full = errors.As(err, &pgErr) && pgErr.Code == "53300"; !full && err != nil {
-			t.Fatalf("connect: %v", err)
-		}
-		if err == nil {
-			t.Cleanup(func() { _ = conn.Close(context.Background()) })
+	// The website takes whatever is free, and says how many it got.
+	taken := 0
+	take := func() {
+		for full := false; !full; {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			conn, err := pgx.Connect(ctx, livePGDSN(l.host, l.port, "postgres", greedy, "greedy"))
+			cancel()
+			var pgErr *pgconn.PgError
+			if full = errors.As(err, &pgErr) && pgErr.Code == "53300"; !full && err != nil {
+				t.Fatalf("connect: %v", err)
+			}
+			if err == nil {
+				taken++
+				t.Cleanup(func() { _ = conn.Close(context.Background()) })
+			}
 		}
 	}
+	take()
 	use := l.activity(t).Connections
 	if use.Used < use.Max-use.Kept || len(use.Databases) == 0 || use.Databases[0].Database != "postgres" || use.Databases[0].Project {
 		t.Fatalf("connections = %+v", use)
@@ -375,6 +497,27 @@ func TestLiveActivityWithoutFreeConnections(t *testing.T) {
 	if _, err := l.svc.SlowQueries(ctx); err != nil {
 		t.Fatalf("SlowQueries: %v", err)
 	}
+	// Whoever leaves the page breaks off its question, at any moment of it. The connection
+	// has to stay: the website would take it, and nobody would see anything any more.
+	before := taken
+	for i := range 40 {
+		broken, leave := context.WithCancel(ctx)
+		time.AfterFunc(time.Duration(i)*250*time.Microsecond, leave)
+		if i%2 == 0 {
+			_, _ = l.svc.Activity(broken)
+		} else {
+			_, _ = l.svc.SlowQueries(broken)
+		}
+		leave()
+		if i%10 == 9 {
+			time.Sleep(1100 * time.Millisecond) // after a second the pool asks first whether it is alive
+			take()
+		}
+	}
+	if taken != before {
+		t.Fatalf("the website took %d connections of the console", taken-before)
+	}
+	l.activity(t)
 	var full postgresadmin.NoConnectionLeft
 	if out, err := l.svc.LargestTables(ctx); !errors.As(err, &full) || !errors.Is(err, postgresadmin.ErrUnavailable) {
 		t.Fatalf("LargestTables = %+v %v", out, err)

@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // Which queries took the most time, and which tables take the most room (ADR-035).
@@ -83,8 +84,9 @@ type StatementTime struct {
 type LargestTables struct {
 	At     time.Time  `json:"at"`
 	Tables []LargeOne `json:"tables"`
-	// Unknown are the databases that could not be measured, so that a table of them may
-	// be missing.
+	// Unknown are the databases that could not be measured, so that a table of them may be
+	// missing: no answer in time, as many connections as somebody allowed them, or closed
+	// to the console.
 	Unknown []string `json:"unknown"`
 	// More says that there are more databases than one look measures.
 	More bool `json:"more"`
@@ -176,51 +178,52 @@ LIMIT $2
 const countersSinceSQL = `SELECT stats_reset FROM %[1]s.pg_stat_statements_info()`
 
 func (c PoolCatalog) StatementTimes(ctx context.Context) (StatementTimes, error) {
-	conn, err := c.watcher(ctx)
+	out := StatementTimes{State: CountersOff}
+	err := c.watched(ctx, func(ctx context.Context, conn *pgxpool.Conn) error {
+		var loaded bool
+		var schema string
+		if err := conn.QueryRow(ctx, countersSQL).Scan(&loaded, &out.SeesAll, &schema); err != nil {
+			return mapActivityError(err)
+		}
+		if !loaded {
+			return nil
+		}
+		if out.State = CountersHidden; schema == "" {
+			return nil
+		}
+		place := pgx.Identifier{schema}.Sanitize()
+		if err := conn.QueryRow(ctx, fmt.Sprintf(countersSinceSQL, place)).Scan(&out.Since); err != nil {
+			return mapActivityError(err)
+		}
+		read := func(texts bool) error {
+			rows, err := conn.Query(ctx, fmt.Sprintf(statementTimesSQL, place), texts, slowQueriesRead)
+			if err != nil {
+				return err
+			}
+			out.Rows, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (StatementTime, error) {
+				var one StatementTime
+				err := row.Scan(&one.Database.Name, &one.Database.Owner, &one.Database.AllowConn, &one.Database.IsTemplate, &one.Database.OwnerIsSuperuser,
+					&one.User, &one.Calls, &one.Rows, &one.TotalMS, &one.AllMS, &one.Query)
+				return one, err
+			})
+			return err
+		}
+		err := read(true)
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "22021" {
+			// One query of a database without an encoding is no text for this one, and
+			// PostgreSQL then gives none of them. The numbers count more than the texts.
+			err = read(false)
+		}
+		if err != nil {
+			return mapActivityError(err)
+		}
+		out.State = CountersOn
+		return nil
+	})
 	if err != nil {
 		return StatementTimes{}, err
 	}
-	defer conn.Release()
-	var loaded bool
-	var schema string
-	out := StatementTimes{State: CountersOff}
-	if err := conn.QueryRow(ctx, countersSQL).Scan(&loaded, &out.SeesAll, &schema); err != nil {
-		return StatementTimes{}, mapActivityError(err)
-	}
-	if !loaded {
-		return out, nil
-	}
-	if out.State = CountersHidden; schema == "" {
-		return out, nil
-	}
-	place := pgx.Identifier{schema}.Sanitize()
-	if err := conn.QueryRow(ctx, fmt.Sprintf(countersSinceSQL, place)).Scan(&out.Since); err != nil {
-		return StatementTimes{}, mapActivityError(err)
-	}
-	read := func(texts bool) error {
-		rows, err := conn.Query(ctx, fmt.Sprintf(statementTimesSQL, place), texts, slowQueriesRead)
-		if err != nil {
-			return err
-		}
-		out.Rows, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (StatementTime, error) {
-			var one StatementTime
-			err := row.Scan(&one.Database.Name, &one.Database.Owner, &one.Database.AllowConn, &one.Database.IsTemplate, &one.Database.OwnerIsSuperuser,
-				&one.User, &one.Calls, &one.Rows, &one.TotalMS, &one.AllMS, &one.Query)
-			return one, err
-		})
-		return err
-	}
-	err = read(true)
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "22021" {
-		// One query of a database without an encoding is no text for this one, and
-		// PostgreSQL then gives none of them. The numbers count more than the texts.
-		err = read(false)
-	}
-	if err != nil {
-		return StatementTimes{}, mapActivityError(err)
-	}
-	out.State = CountersOn
 	return out, nil
 }
 
@@ -452,7 +455,7 @@ func (s *Service) LargestTables(ctx context.Context) (LargestTables, error) {
 }
 
 func measureError(err error) error {
-	if full := (NoConnectionLeft{}); errors.As(err, &full) {
+	if full := (NoConnectionLeft{}); errors.As(err, &full) && full.Message == noConnectionsMessage {
 		return NoConnectionLeft{Message: noRoomToMeasureMessage}
 	}
 	return mapCatalogError(err)

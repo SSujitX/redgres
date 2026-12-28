@@ -30,10 +30,12 @@ const (
 	// activitySessions is how many sessions one answer has.
 	activitySessions = 200
 
-	// activityWait bounds a look, activityStatement one statement of it. The page asks
-	// again every few seconds, and looks must not pile up on a server that hangs.
+	// activityWait is how long a look waits for its turn, and activityStatement what
+	// PostgreSQL allows one statement of it. activityWork bounds all of them together and
+	// is longer than the slowest look: when it ends first, the connection is lost.
 	activityWait      = 5 * time.Second
-	activityStatement = 4 * time.Second
+	activityStatement = 2500 * time.Millisecond
+	activityWork      = 12 * time.Second
 	// endWait is how long the end of a query or a connection is waited for.
 	endWait = 3 * time.Second
 	endPoll = 150 * time.Millisecond
@@ -48,7 +50,10 @@ const (
 	SessionRestore       = "restore"
 	SessionReplication   = "replication"
 	SessionSystem        = "system"
-	SessionOther         = "other"
+	// SessionByHand is a program whose role somebody made by hand. PostgreSQL does not let
+	// the console act for that one, so it cannot end it either.
+	SessionByHand = "by_hand"
+	SessionOther  = "other"
 )
 
 // What a session does.
@@ -104,8 +109,8 @@ type ConnectionsOfBase struct {
 // ActivitySession is one session that runs a query for longer than a second, forgot its
 // transaction, or holds another one back.
 type ActivitySession struct {
-	// ID names this very query of this very connection. PostgreSQL gives the number of a
-	// process to another one later, and PgBouncer the connection to another program.
+	// ID names this connection, its transaction and its query. PostgreSQL gives the number
+	// of a process to another one later, and PgBouncer the connection to another program.
 	ID       string `json:"id"`
 	PID      int32  `json:"pid"`
 	Who      string `json:"who"`
@@ -142,6 +147,7 @@ type SessionFacts struct {
 	Program, Client          string
 	State, WaitType          string
 	BackendStart, QueryStart int64 // microseconds since 1970
+	TransactionStart         int64 // 0 without one
 	SinceQuery, SinceState   int64 // seconds
 	SinceTransaction         *int64
 	BlockedBy                []int32
@@ -157,18 +163,35 @@ type ActivityFacts struct {
 	Sessions    []SessionFacts // one more than activitySessions when there are more
 }
 
-// SessionID names one query of one connection: the process, when it began, and when its
-// query began.
+// SessionID names what one connection did in one look: the process, when it began, when
+// its transaction began, or 0 without one, and when its query began.
 type SessionID struct {
-	PID          int32
-	BackendStart int64
-	QueryStart   int64
+	PID              int32
+	BackendStart     int64
+	TransactionStart int64
+	QueryStart       int64
 }
 
-var sessionIDPattern = regexp.MustCompile(`^([1-9][0-9]{0,9})-([1-9][0-9]{0,18})-([1-9][0-9]{0,18})$`)
+var sessionIDPattern = regexp.MustCompile(`^([1-9][0-9]{0,9})-([1-9][0-9]{0,18})-(0|[1-9][0-9]{0,18})-([1-9][0-9]{0,18})$`)
 
 func (id SessionID) String() string {
-	return fmt.Sprintf("%d-%d-%d", id.PID, id.BackendStart, id.QueryStart)
+	return fmt.Sprintf("%d-%d-%d-%d", id.PID, id.BackendStart, id.TransactionStart, id.QueryStart)
+}
+
+// sameQuery is what CancelQuery stops.
+func (id SessionID) sameQuery(now SessionFacts) bool { return id.QueryStart == now.QueryStart }
+
+// sameTransaction is what EndSession stops, and says the same as the statement
+// sameTransactionSQL. A job that holds a lock runs one query after the other in one
+// transaction, so the query must not count here.
+//
+// Whoever kept others waiting without a transaction holds a lock of the whole connection
+// (pg_advisory_lock). That is still so while others wait for it, whatever runs in it now.
+func (id SessionID) sameTransaction(now SessionFacts) bool {
+	if id.TransactionStart > 0 {
+		return id.TransactionStart == now.TransactionStart
+	}
+	return id.sameQuery(now) || now.Blocks
 }
 
 // ParseSessionID reads the id of an ActivitySession.
@@ -179,11 +202,12 @@ func ParseSessionID(text string) (SessionID, error) {
 	}
 	pid, err := strconv.ParseInt(parts[1], 10, 32)
 	backend, backendErr := strconv.ParseInt(parts[2], 10, 64)
-	query, queryErr := strconv.ParseInt(parts[3], 10, 64)
-	if err != nil || backendErr != nil || queryErr != nil {
+	transaction, transactionErr := strconv.ParseInt(parts[3], 10, 64)
+	query, queryErr := strconv.ParseInt(parts[4], 10, 64)
+	if err != nil || backendErr != nil || transactionErr != nil || queryErr != nil {
 		return SessionID{}, ErrInvalidIdentifier
 	}
-	return SessionID{PID: int32(pid), BackendStart: backend, QueryStart: query}, nil
+	return SessionID{PID: int32(pid), BackendStart: backend, TransactionStart: transaction, QueryStart: query}, nil
 }
 
 // EndedSession is a session that was asked to stop, for the audit and the answer.
@@ -196,18 +220,28 @@ type EndedSession struct {
 
 const (
 	sessionGoneMessage     = "This has ended by itself in the meantime. Nothing was stopped."
+	sessionMovedMessage    = "What this connection was doing has ended by itself, and it does something else now. Nothing was stopped."
 	sessionKeptMessage     = "Redgres stops only the queries and connections of project users. This one belongs to PostgreSQL, to Redgres itself or to an administrator."
+	sessionByHandMessage   = "The user of this connection was made by hand, and Redgres has no rights on it. So nothing was stopped."
 	nothingRunsMessage     = "No query runs in this connection, so there is nothing to cancel. End the connection instead."
 	noConnectionsMessage   = "All connections of PostgreSQL are in use, so Redgres gets none either. It keeps trying."
 	noRoomToMeasureMessage = "All connections of PostgreSQL are in use, so the tables cannot be measured now."
 )
 
-// SessionGone is a 409: the query or the connection is not the one that was shown.
+// SessionGone is a 409: the query or the connection that was shown is over.
 type SessionGone struct{}
 
 func (SessionGone) Error() string { return sessionGoneMessage }
 
 func (SessionGone) Unwrap() error { return ErrConflict }
+
+// SessionMoved is a 409: the connection is still there, and in another transaction than
+// the one that was shown.
+type SessionMoved struct{}
+
+func (SessionMoved) Error() string { return sessionMovedMessage }
+
+func (SessionMoved) Unwrap() error { return ErrConflict }
 
 // NothingRuns is a 409: a query was to be canceled where none runs.
 type NothingRuns struct{}
@@ -216,10 +250,18 @@ func (NothingRuns) Error() string { return nothingRunsMessage }
 
 func (NothingRuns) Unwrap() error { return ErrConflict }
 
-// SessionKept is a 403: the session does not belong to a project.
-type SessionKept struct{}
+// SessionKept is a 403: the session does not belong to a project, or to a user that the
+// console has no rights on.
+type SessionKept struct {
+	ByHand bool
+}
 
-func (SessionKept) Error() string { return sessionKeptMessage }
+func (e SessionKept) Error() string {
+	if e.ByHand {
+		return sessionByHandMessage
+	}
+	return sessionKeptMessage
+}
 
 func (SessionKept) Unwrap() error { return ErrProtected }
 
@@ -232,9 +274,17 @@ func (e NoConnectionLeft) Error() string { return e.Message }
 
 func (NoConnectionLeft) Unwrap() error { return ErrUnavailable }
 
+// mapActivityError tells a full server from one database, or one role, that has as many
+// connections as somebody allowed it (reachable.go).
 func mapActivityError(err error) error {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "53300" {
+		switch pgErr.Routine {
+		case databaseLimitRoutine:
+			return ErrUnavailable
+		case roleLimitRoutine:
+			return NoConnectionLeft{Message: adminLimitMessage}
+		}
 		return NoConnectionLeft{Message: noConnectionsMessage}
 	}
 	return ErrUnavailable
@@ -243,10 +293,12 @@ func mapActivityError(err error) error {
 // ActivitySource is the part of PostgreSQL behind the page Activity.
 type ActivitySource interface {
 	ActivityNow(ctx context.Context) (ActivityFacts, error)
-	// SessionNow returns ErrNotFound when the session or its query is another one now.
+	// SessionNow says what the connection does now, whatever it did before. It returns
+	// ErrNotFound when the connection is gone.
 	SessionNow(ctx context.Context, id SessionID) (SessionFacts, error)
-	// CancelQuery and EndSession do nothing and return false unless the session is still
-	// the same one and belongs to a role that PostgreSQL lets the administrator stop.
+	// CancelQuery and EndSession do nothing and return false unless the session still runs
+	// the same query, or is in the same transaction, and belongs to a role that PostgreSQL
+	// lets the administrator stop.
 	CancelQuery(ctx context.Context, id SessionID) (bool, error)
 	EndSession(ctx context.Context, id SessionID) (bool, error)
 	StatementTimes(ctx context.Context) (StatementTimes, error)
@@ -342,19 +394,33 @@ func connectWatchPool(ctx context.Context, cfg config.Config, password string) (
 	return pool, nil
 }
 
-func (c PoolCatalog) watcher(ctx context.Context) (*pgxpool.Conn, error) {
+// watched asks through the one connection of the page. A request that is broken off, by a
+// browser that goes elsewhere or by its limit, must not break off the question: pgx closes
+// a connection in the middle of a statement, a website takes the place, and on a full
+// server the page then sees nothing any more. So PostgreSQL ends a statement that takes
+// too long, and only a server that does not answer at all costs the connection. Also the
+// pool asks through it, whether it is still alive, before it gives it away.
+func (c PoolCatalog) watched(ctx context.Context, ask func(context.Context, *pgxpool.Conn) error) error {
 	pool := c.watch
 	if pool == nil {
 		pool = c.pool
 	}
 	if pool == nil {
-		return nil, ErrUnavailable
+		return ErrUnavailable
 	}
-	conn, err := pool.Acquire(ctx)
+	turn, cancel := context.WithTimeout(context.WithoutCancel(ctx), activityWait)
+	defer cancel()
+	conn, err := pool.Acquire(turn)
 	if err != nil {
-		return nil, mapActivityError(err)
+		return mapActivityError(err)
 	}
-	return conn, nil
+	defer conn.Release()
+	if ctx.Err() != nil {
+		return ErrUnavailable // nobody waits for the answer any more
+	}
+	work, done := context.WithTimeout(context.WithoutCancel(ctx), activityWork)
+	defer done()
+	return ask(work, conn)
 }
 
 const activityServerSQL = `
@@ -385,7 +451,7 @@ LIMIT 500
 `
 
 // sessionColumns are the facts about one row s of pg_stat_activity and its role r. The
-// number of a process, both starts and the query leave PostgreSQL in one row, so they
+// number of a process, its three starts and the query leave PostgreSQL in one row, so they
 // belong together. Times are whole microseconds: rounded ones could never be compared
 // again. Of the query it takes queryBytes, and counts bytes and not letters, because
 // PostgreSQL refuses to count the letters of another encoding.
@@ -402,6 +468,7 @@ const sessionColumns = `
 	COALESCE(s.state, ''),
 	COALESCE(s.wait_event_type, ''),
 	COALESCE((EXTRACT(EPOCH FROM s.backend_start) * 1000000)::pg_catalog.int8, 0),
+	COALESCE((EXTRACT(EPOCH FROM s.xact_start) * 1000000)::pg_catalog.int8, 0),
 	COALESCE((EXTRACT(EPOCH FROM s.query_start) * 1000000)::pg_catalog.int8, 0),
 	COALESCE(GREATEST(EXTRACT(EPOCH FROM pg_catalog.clock_timestamp() - s.query_start), 0)::pg_catalog.int8, 0),
 	COALESCE(GREATEST(EXTRACT(EPOCH FROM pg_catalog.clock_timestamp() - s.state_change), 0)::pg_catalog.int8, 0),
@@ -433,16 +500,27 @@ ORDER BY (h.pid IS NOT NULL) DESC, LEAST(s.query_start, s.state_change), s.pid
 LIMIT $3
 `
 
-// sameProcess is true for exactly the query that the owner saw.
-const sameProcess = `s.pid = $1
-  AND (EXTRACT(EPOCH FROM s.backend_start) * 1000000)::pg_catalog.int8 = $2
-  AND (EXTRACT(EPOCH FROM s.query_start) * 1000000)::pg_catalog.int8 = $3`
+const (
+	// sameConnectionSQL is true for the connection that the owner saw.
+	sameConnectionSQL = `s.pid = $1
+  AND (EXTRACT(EPOCH FROM s.backend_start) * 1000000)::pg_catalog.int8 = $2`
+
+	// inTheWaySQL is true while another session waits for this one.
+	inTheWaySQL = `EXISTS (SELECT FROM pg_catalog.pg_stat_activity w WHERE w.wait_event_type = 'Lock' AND s.pid = ANY (pg_catalog.pg_blocking_pids(w.pid)))`
+
+	sameQuerySQL = `(EXTRACT(EPOCH FROM s.query_start) * 1000000)::pg_catalog.int8 = $3`
+
+	// sameTransactionSQL is SessionID.sameTransaction.
+	sameTransactionSQL = `CASE WHEN $4::pg_catalog.int8 > 0
+	THEN (EXTRACT(EPOCH FROM s.xact_start) * 1000000)::pg_catalog.int8 = $4
+	ELSE ` + sameQuerySQL + ` OR ` + inTheWaySQL + ` END`
+)
 
 const sessionNowSQL = `
-SELECT ` + sessionColumns + `, '{}'::pg_catalog.int4[], false
+SELECT ` + sessionColumns + `, '{}'::pg_catalog.int4[], ` + inTheWaySQL + `
 FROM pg_catalog.pg_stat_activity s
 LEFT JOIN pg_catalog.pg_roles r ON r.oid = s.usesysid
-WHERE ` + sameProcess
+WHERE ` + sameConnectionSQL
 
 // The question and the signal are one statement. PostgreSQL itself looks at a process
 // and then sends it a signal in just this way, so there is no shorter moment in which
@@ -453,21 +531,22 @@ WHERE ` + sameProcess
 const signalSessionSQL = `
 FROM pg_catalog.pg_stat_activity s
 JOIN pg_catalog.pg_roles r ON r.oid = s.usesysid
-WHERE ` + sameProcess + `
+WHERE ` + sameConnectionSQL + `
   AND s.backend_type = 'client backend'
   AND NOT r.rolsuper
   AND NOT r.rolreplication
-  AND pg_catalog.pg_has_role(s.usesysid, 'USAGE')`
+  AND pg_catalog.pg_has_role(s.usesysid, 'USAGE')
+  AND `
 
 const (
-	cancelQuerySQL = `SELECT pg_catalog.pg_cancel_backend(s.pid)` + signalSessionSQL + ` AND s.state IN ('active', 'fastpath function call')`
-	endSessionSQL  = `SELECT pg_catalog.pg_terminate_backend(s.pid)` + signalSessionSQL
+	cancelQuerySQL = `SELECT pg_catalog.pg_cancel_backend(s.pid)` + signalSessionSQL + sameQuerySQL + ` AND s.state IN ('active', 'fastpath function call')`
+	endSessionSQL  = `SELECT pg_catalog.pg_terminate_backend(s.pid)` + signalSessionSQL + sameTransactionSQL
 )
 
 func scanSession(row pgx.CollectableRow) (SessionFacts, error) {
 	var facts SessionFacts
 	err := row.Scan(&facts.PID, &facts.Backend, &facts.Database, &facts.User, &facts.Superuser, &facts.Replicates, &facts.Member,
-		&facts.Program, &facts.Client, &facts.State, &facts.WaitType, &facts.BackendStart, &facts.QueryStart,
+		&facts.Program, &facts.Client, &facts.State, &facts.WaitType, &facts.BackendStart, &facts.TransactionStart, &facts.QueryStart,
 		&facts.SinceQuery, &facts.SinceState, &facts.SinceTransaction, &facts.Query, &facts.BlockedBy, &facts.Blocks)
 	return facts, err
 }
@@ -475,35 +554,36 @@ func scanSession(row pgx.CollectableRow) (SessionFacts, error) {
 // ActivityNow asks three questions in one go. PostgreSQL answers them in one transaction,
 // and there the list of the sessions stays the same.
 func (c PoolCatalog) ActivityNow(ctx context.Context) (ActivityFacts, error) {
-	conn, err := c.watcher(ctx)
+	var out ActivityFacts
+	err := c.watched(ctx, func(ctx context.Context, conn *pgxpool.Conn) error {
+		batch := &pgx.Batch{}
+		batch.Queue(activityServerSQL)
+		batch.Queue(activityConnectionsSQL)
+		batch.Queue(activitySessionsSQL, QuerySlow.Seconds(), TransactionForgotten.Seconds(), activitySessions+1)
+		answers := conn.SendBatch(ctx, batch)
+		defer answers.Close()
+
+		use := &out.Connections
+		if err := answers.QueryRow().Scan(&out.At, &out.SeesAll, &use.Max, &use.Kept); err != nil {
+			return mapActivityError(err)
+		}
+		rows, err := answers.Query()
+		if err != nil {
+			return mapActivityError(err)
+		}
+		if use.Databases, err = pgx.CollectRows(rows, pgx.RowToStructByPos[ConnectionsOfBase]); err != nil {
+			return mapActivityError(err)
+		}
+		if rows, err = answers.Query(); err != nil {
+			return mapActivityError(err)
+		}
+		if out.Sessions, err = pgx.CollectRows(rows, scanSession); err != nil {
+			return mapActivityError(err)
+		}
+		return nil
+	})
 	if err != nil {
 		return ActivityFacts{}, err
-	}
-	defer conn.Release()
-	batch := &pgx.Batch{}
-	batch.Queue(activityServerSQL)
-	batch.Queue(activityConnectionsSQL)
-	batch.Queue(activitySessionsSQL, QuerySlow.Seconds(), TransactionForgotten.Seconds(), activitySessions+1)
-	answers := conn.SendBatch(ctx, batch)
-	defer answers.Close()
-
-	var out ActivityFacts
-	use := &out.Connections
-	if err := answers.QueryRow().Scan(&out.At, &out.SeesAll, &use.Max, &use.Kept); err != nil {
-		return ActivityFacts{}, mapActivityError(err)
-	}
-	rows, err := answers.Query()
-	if err != nil {
-		return ActivityFacts{}, mapActivityError(err)
-	}
-	if use.Databases, err = pgx.CollectRows(rows, pgx.RowToStructByPos[ConnectionsOfBase]); err != nil {
-		return ActivityFacts{}, mapActivityError(err)
-	}
-	if rows, err = answers.Query(); err != nil {
-		return ActivityFacts{}, mapActivityError(err)
-	}
-	if out.Sessions, err = pgx.CollectRows(rows, scanSession); err != nil {
-		return ActivityFacts{}, mapActivityError(err)
 	}
 	for i := range out.Sessions {
 		out.Sessions[i].Own = c.own.has(out.Sessions[i].PID)
@@ -512,49 +592,46 @@ func (c PoolCatalog) ActivityNow(ctx context.Context) (ActivityFacts, error) {
 }
 
 func (c PoolCatalog) SessionNow(ctx context.Context, id SessionID) (SessionFacts, error) {
-	conn, err := c.watcher(ctx)
+	var facts SessionFacts
+	err := c.watched(ctx, func(ctx context.Context, conn *pgxpool.Conn) error {
+		rows, err := conn.Query(ctx, sessionNowSQL, id.PID, id.BackendStart)
+		if err != nil {
+			return mapActivityError(err)
+		}
+		facts, err = pgx.CollectOneRow(rows, scanSession)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return mapActivityError(err)
+		}
+		return nil
+	})
 	if err != nil {
 		return SessionFacts{}, err
-	}
-	defer conn.Release()
-	rows, err := conn.Query(ctx, sessionNowSQL, id.PID, id.BackendStart, id.QueryStart)
-	if err != nil {
-		return SessionFacts{}, mapActivityError(err)
-	}
-	facts, err := pgx.CollectOneRow(rows, scanSession)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return SessionFacts{}, ErrNotFound
-	}
-	if err != nil {
-		return SessionFacts{}, mapActivityError(err)
 	}
 	facts.Own = c.own.has(facts.PID)
 	return facts, nil
 }
 
 func (c PoolCatalog) CancelQuery(ctx context.Context, id SessionID) (bool, error) {
-	return c.signalSession(ctx, cancelQuerySQL, id)
+	return c.signalSession(ctx, cancelQuerySQL, id.PID, id.BackendStart, id.QueryStart)
 }
 
 func (c PoolCatalog) EndSession(ctx context.Context, id SessionID) (bool, error) {
-	return c.signalSession(ctx, endSessionSQL, id)
+	return c.signalSession(ctx, endSessionSQL, id.PID, id.BackendStart, id.QueryStart, id.TransactionStart)
 }
 
-func (c PoolCatalog) signalSession(ctx context.Context, sql string, id SessionID) (bool, error) {
-	conn, err := c.watcher(ctx)
-	if err != nil {
-		return false, err
-	}
-	defer conn.Release()
+func (c PoolCatalog) signalSession(ctx context.Context, sql string, args ...any) (bool, error) {
 	var sent bool
-	err = conn.QueryRow(ctx, sql, id.PID, id.BackendStart, id.QueryStart).Scan(&sent)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, mapActivityError(err)
-	}
-	return sent, nil
+	err := c.watched(ctx, func(ctx context.Context, conn *pgxpool.Conn) error {
+		err := conn.QueryRow(ctx, sql, args...).Scan(&sent)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return mapActivityError(err)
+		}
+		return nil
+	})
+	return sent, err
 }
 
 // who says what a session belongs to. Whatever is not clearly a program of a project is
@@ -573,8 +650,10 @@ func (p Policy) who(facts SessionFacts) string {
 		return SessionRestore
 	case facts.Superuser:
 		return SessionAdministrator
-	case !facts.Member || facts.Backend == "" || p.OwnerDenied(facts.User) || p.DatabaseDenied(facts.Database):
+	case facts.Backend == "" || p.OwnerDenied(facts.User) || p.DatabaseDenied(facts.Database):
 		return SessionOther
+	case !facts.Member:
+		return SessionByHand
 	}
 	return SessionProject
 }
@@ -614,7 +693,7 @@ func (facts SessionFacts) waits() string {
 
 func (p Policy) session(facts SessionFacts) ActivitySession {
 	out := ActivitySession{
-		ID:       SessionID{PID: facts.PID, BackendStart: facts.BackendStart, QueryStart: facts.QueryStart}.String(),
+		ID:       SessionID{PID: facts.PID, BackendStart: facts.BackendStart, TransactionStart: facts.TransactionStart, QueryStart: facts.QueryStart}.String(),
 		PID:      facts.PID,
 		Who:      p.who(facts),
 		Database: readable(facts.Database), User: readable(facts.User), Program: readable(facts.Program), Client: facts.Client,
@@ -701,33 +780,36 @@ func (s *Service) stopSession(ctx context.Context, id SessionID, query bool) (En
 	}
 	shown := s.policy.session(facts)
 	out := EndedSession{Database: shown.Database, User: shown.User, Seconds: shown.Seconds}
-	signal := s.catalog.EndSession
+	signal, same, other := s.catalog.EndSession, id.sameTransaction, error(SessionMoved{})
+	if query {
+		signal, same, other = s.catalog.CancelQuery, id.sameQuery, SessionGone{}
+	}
 	switch {
+	case !same(facts):
+		return out, other
 	case !shown.MayEnd:
-		return out, SessionKept{}
+		return out, SessionKept{ByHand: shown.Who == SessionByHand}
 	case query && shown.State != SessionRuns:
 		return out, NothingRuns{}
-	case query:
-		signal = s.catalog.CancelQuery
 	}
 	sent, err := signal(ctx, id)
 	if err != nil {
 		return out, mapCatalogError(err)
 	}
 	if !sent {
-		return out, SessionGone{}
+		return out, other
 	}
 	out.Stopped = s.stopped(ctx, id, query)
 	return out, nil
 }
 
-// stopped waits until the session is gone, or runs another query or none. PostgreSQL
+// stopped waits until the connection is gone, or runs another query or none. PostgreSQL
 // only says that it sent the signal. A query looks for it now and then, and one that
 // writes a lot to a slow disk can take a while.
 func (s *Service) stopped(ctx context.Context, id SessionID, query bool) bool {
 	for deadline := time.Now().Add(endWait); ; {
 		facts, err := s.catalog.SessionNow(ctx, id)
-		if errors.Is(err, ErrNotFound) || err == nil && query && facts.state() != SessionRuns {
+		if errors.Is(err, ErrNotFound) || err == nil && query && (facts.state() != SessionRuns || !id.sameQuery(facts)) {
 			return true
 		}
 		if time.Now().After(deadline) {

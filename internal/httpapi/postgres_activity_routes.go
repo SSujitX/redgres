@@ -50,8 +50,21 @@ type postgresActivityStopResponse struct {
 func (s *Server) handlePostgresActivity(w http.ResponseWriter, r *http.Request) {
 	answerActivity(s, w, r, postgresActivityTimeout, func(ctx context.Context) (any, error) {
 		now, err := s.postgres.Activity(ctx)
+		if _, ok := keyFrom(r); ok {
+			hideForeignQueries(now.Sessions)
+		}
 		return postgresActivityBody{Activity: now, RequestID: requestID(r)}, err
 	})
+}
+
+// hideForeignQueries leaves a key the queries of the projects, whose rows it may read as
+// well. In a protected database, or of an administrator, it may read neither.
+func hideForeignQueries(sessions []postgresadmin.ActivitySession) {
+	for i := range sessions {
+		if sessions[i].Who != postgresadmin.SessionProject {
+			sessions[i].Query, sessions[i].Cut = "", false
+		}
+	}
 }
 
 func (s *Server) handlePostgresSlowQueries(w http.ResponseWriter, r *http.Request) {
@@ -104,7 +117,9 @@ func (s *Server) stopActivity(w http.ResponseWriter, r *http.Request, action str
 	}
 	ended, err := postgresadmin.EndedSession{}, postgresadmin.ErrNotConfigured
 	if s.postgres != nil {
-		ctx, cancel := context.WithTimeout(r.Context(), postgresActivityStopWait)
+		// Whoever closes the page after the click still wants it done, and the audit has to
+		// say what became of it.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), postgresActivityStopWait)
 		defer cancel()
 		ended, err = stop(s.postgres, ctx, id)
 	}
