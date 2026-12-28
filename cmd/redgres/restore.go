@@ -391,7 +391,7 @@ func (c *restoreCommand) noFile(err error) error {
 	case errors.Is(err, fs.ErrNotExist) && c.file != "":
 		return &refused{text: "There is no file " + c.file + "."}
 	case errors.Is(err, fs.ErrNotExist):
-		return &refused{"There is no backup file here. Choose it in the browser, or name it:", []string{restoreAgain + " FILE"}}
+		return &refused{"There is no backup file here. Choose it in the browser, name it, or bring back a copy that another server has sent:", []string{restoreAgain + " FILE", fetchCopy}}
 	case errors.Is(err, backupops.ErrNotFile):
 		return &refused{text: cmp.Or(c.file, "What the browser sent") + " is not a plain file. A link or a folder cannot be restored."}
 	}

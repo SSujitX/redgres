@@ -117,7 +117,7 @@ The other settings are `REDGRES_BACKUP_*` in `/etc/redgres/redgres.env` ([CONFIG
 
 ### Everything on a new server
 
-`redgres restore` brings a backup that was downloaded from another server back on an empty one: the databases, the PostgreSQL users with their passwords, Redis, the saved passwords, the audit log and the account ([ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md), points 20 to 24). Install Redgres on the new server first. The domain, access from other computers, settings, API keys, the second step at sign-in and the packages of extensions do not come along.
+`redgres restore` brings a backup that was downloaded from another server back on an empty one: the databases, the PostgreSQL users with their passwords, Redis, the saved passwords, the audit log and the account ([ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md), points 20 to 24). Install Redgres on the new server first. The domain, access from other computers, settings, API keys, the second step at sign-in, the alerts, the place for copies away from the server, the times of the backups and the packages of extensions do not come along. When only a copy at another place is left, `redgres backup fetch` brings it to the new server first.
 
 ```bash
 sudo /opt/redgres/current/redgres restore redgres-db1-2026-12-25.age   # a file that you copied to the server

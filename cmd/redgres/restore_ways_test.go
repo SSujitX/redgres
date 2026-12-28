@@ -95,7 +95,8 @@ func TestARestoreInAScript(t *testing.T) {
   Sign in with the name and password of your old server:
   http://203.0.113.10:8989
 
-  Still to do       domain, access from other computers, API keys, second step
+  Still to do       domain, access from other computers, API keys, second step,
+                    alerts, copies away from this server, times of the backups
   Full log          journalctl -u redgres-restore.service
 
 `
@@ -161,7 +162,7 @@ func TestWhatIsNoBackupIsSaidBeforeAnythingChanges(t *testing.T) {
 		"an empty file":      {body: []byte{}, says: "This is not a backup file of Redgres."},
 		"a cut file":         {body: cut, asks: true, says: "The file is cut off, or it was changed on its way. Send it again."},
 		"a changed file":     {body: changed, asks: true, says: "The file is damaged. Send it again."},
-		"no file":            {err: fs.ErrNotExist, says: "There is no backup file here. Choose it in the browser, or name it: sudo /opt/redgres/current/redgres restore FILE"},
+		"no file":            {err: fs.ErrNotExist, says: "There is no backup file here. Choose it in the browser, name it, or bring back a copy that another server has sent: sudo /opt/redgres/current/redgres restore FILE sudo /opt/redgres/current/redgres backup fetch"},
 		"a file on its way":  {err: &backupops.OnItsWay{Here: 858993459, Bytes: 1288490188}, says: "The file is still on its way: 819.2 MB of 1.2 GB are here. Run this command again when the browser says that it is complete."},
 		"a file by its name": {args: []string{"nothing-there.age"}, says: "There is no file nothing-there.age."},
 		"a folder":           {args: []string{t.TempDir()}, says: "is not a plain file."},
@@ -310,7 +311,7 @@ func TestAFileWithoutRedisOrTheRecords(t *testing.T) {
 		}
 	})
 	s.end(0)
-	said(t, s.terminal.All(), "✓ Everything is back, except your old account, Redis and the old audit log",
+	said(t, s.terminal.All(), "✓ Everything is back, except your old account, 6m 40s Redis and the old audit log",
 		"! Redis did not come along: the old server could not save it in this backup.", "! The old audit log did not come along: the old server could not save it in this backup.")
 }
 

@@ -17,6 +17,7 @@ import (
 
 const (
 	restoreAgain   = "sudo " + installedBinary + " restore"
+	fetchCopy      = "sudo " + installedBinary + " backup fetch"
 	upgradeRedgres = "curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/upgrade.sh | sudo bash"
 	restoreJournal = "journalctl -u " + restoreService
 )
