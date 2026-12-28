@@ -44,6 +44,27 @@ export const badHealth = {
   door: { state: "open" },
 };
 
+/** Let's Encrypt says how long to wait. That is the longest sentence of the page. */
+export const limitedHealth = {
+  ...calmHealth,
+  certificate: {
+    ...calmHealth.certificate,
+    problem: { what: "trial", code: "rate_limited", at: "2026-12-28T04:10:00Z", retry_after: "2099-12-28T10:04:00Z" },
+  },
+};
+
+/** The certificates were refused before there were any, and the setup address is open. */
+export const limitedDomain = {
+  ...finishedDomain,
+  bootstrap_still_open: true,
+  tls: { db: "failed", rs: "failed" },
+  activity: {
+    operation: "tls",
+    in_progress: false,
+    steps: [{ id: "issue_tls", state: "failed", failure_code: "rate_limited", retry_after: "2099-12-28T10:04:00Z" }],
+  },
+};
+
 export async function mockDomain(page: Page, health: object | null, domain: object = finishedDomain) {
   await page.route("**/api/v1/domain", (route) => route.fulfill({ json: domain }));
   await page.route("**/api/v1/domain/health", (route) =>

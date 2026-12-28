@@ -33,6 +33,8 @@ function server(start: { status?: object; health?: object | null } = {}) {
     status: { ...connected, ...start.status } as object,
     health: start.health === undefined ? well : start.health,
     token: json(202, { ok: true, status: "in_progress" }),
+    issue: () => json(202, { ok: true, status: "in_progress" }),
+    records: {} as Record<string, string>,
     sent: [] as { url: string; body: Record<string, unknown> }[],
     looks: 0,
   };
@@ -42,7 +44,7 @@ function server(start: { status?: object; health?: object | null } = {}) {
       const url = String(input);
       if (init?.method && init.method !== "GET") {
         now.sent.push({ url, body: init.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {} });
-        return url.endsWith("/token") ? now.token : json(202, { ok: true, status: "in_progress" });
+        return url.endsWith("/token") ? now.token : url.endsWith("/verify") ? json(200, { results: now.records }) : now.issue();
       }
       if (url === "/api/v1/domain/health") {
         now.looks += 1;
@@ -105,18 +107,94 @@ describe("what is true now", () => {
     expect(screen.queryByRole("button", { name: "Get it again" })).not.toBeInTheDocument();
   });
 
-  it("waits as long as Let's Encrypt asks for", async () => {
+  it.each(["renewal", "trial"])("waits with a %s as long as Let's Encrypt asks for", async (what) => {
     server({
       health: {
         ...well,
         certificate: {
           ...well.certificate,
-          problem: { what: "renewal", code: "rate_limited", at: "2027-01-09T02:00:00Z", retry_after: "2099-01-12T00:00:00Z" },
+          problem: { what, code: "rate_limited", at: "2027-01-09T02:00:00Z", retry_after: "2099-01-12T00:00:00Z" },
         },
       },
     });
     render(<DomainNetworkPage csrf={csrf} />);
-    expect(await screen.findByRole("button", { name: /Try again after 12 January 2099/ })).toBeDisabled();
+    // The time stands in the sentence: on the button it does not fit on a phone.
+    expect(await screen.findByRole("button", { name: "Get it again" })).toBeDisabled();
+    expect(screen.getByText(/Try again after 12 January 2099, 00:00\sUTC\./)).toBeInTheDocument();
+  });
+
+  it("says why it was refused, also while the setup address is still open", async () => {
+    const now = server({
+      status: { bootstrap_still_open: true },
+      health: {
+        ...well,
+        certificate: {
+          state: "ending",
+          service: "postgres",
+          not_after: "2027-01-24T09:12:00Z",
+          problem: { what: "renewal", code: "dns", at: "2027-01-09T02:00:00Z" },
+        },
+      },
+    });
+    now.issue = () => json(409, { error: { code: "conflict", message: "Another change to the domain is running" } });
+    render(<DomainNetworkPage csrf={csrf} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Get it again" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Another change to the domain is running");
+  });
+
+  it("says it once while the step for the certificates is there", async () => {
+    const now = server({ status: { tls: { db: "not_issued", rs: "not_issued" } }, health: { ...well, certificate: undefined } });
+    now.issue = () => json(409, { error: { code: "conflict", message: "Another change to the domain is running" } });
+    render(<DomainNetworkPage csrf={csrf} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Issue TLS certificates" }));
+    expect(await screen.findAllByText("Another change to the domain is running")).toHaveLength(1);
+  });
+
+  it("does not call a certificate ready for Redis that ran out", async () => {
+    const now = server({
+      status: { tls: { db: "issued", rs: "certificate_prepared" } },
+      health: { ...well, certificate: { state: "expired", service: "postgres", not_after: "2027-01-09T09:12:00Z" } },
+    });
+    render(<DomainNetworkPage csrf={csrf} />);
+    const part = await status();
+    expect(await within(part).findAllByText("Certificate ran out on 9 January 2027")).toHaveLength(2);
+    expect(within(part).queryByText("Certificate ready, not in use yet")).not.toBeInTheDocument();
+
+    // A newer one is on the server, and Redis would get that one.
+    now.health = {
+      ...well,
+      certificate: { state: "expired", service: "postgres", not_after: "2027-01-09T09:12:00Z", renewed_until: "2027-04-03T09:12:00Z" },
+    };
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(await within(part).findByText("Certificate ready, not in use yet")).toBeInTheDocument();
+  });
+
+  it("does not say in the steps that only allowed people come in while everybody does", async () => {
+    server({ status: { bootstrap_still_open: true }, health: { ...well, door: { state: "open" } } });
+    render(<DomainNetworkPage csrf={csrf} />);
+    const step = await screen.findByRole("region", { name: "Say who may sign in" });
+    expect(await within(step).findByText("Everybody can reach the sign-in page")).toBeInTheDocument();
+    expect(within(step).getByText("Now")).toBeInTheDocument();
+    expect(screen.queryByText("Only allowed emails")).not.toBeInTheDocument();
+  });
+
+  it("says in sentences what the DNS servers know about records made by hand", async () => {
+    const now = server({
+      status: { dns_provider: "manual", access: undefined, credential: "none", tls: {}, origin_ip: "203.0.113.10" },
+      health: { ...well, token: undefined, certificate: undefined, door: undefined },
+    });
+    now.records = { "db.example.com": "missing", "rs.example.com": "mismatch", "pg.example.com": "unknown", "ok.example.com": "ok" };
+    render(<DomainNetworkPage csrf={csrf} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Verify public DNS" }));
+    expect((await screen.findByText("db.example.com")).closest("li")).toHaveTextContent(
+      "db.example.com has no record yet. Add it at your DNS provider, and check again in some minutes.",
+    );
+    expect(screen.getByText("rs.example.com").closest("li")).toHaveTextContent(
+      "points somewhere else. Correct the record at your DNS provider so that it points to 203.0.113.10, and check again in some minutes.",
+    );
+    expect(screen.getByText("pg.example.com").closest("li")).toHaveTextContent("could not be checked. Try again in some minutes.");
+    expect(screen.getByText("ok.example.com").closest("li")).toHaveTextContent("points to this server.");
+    expect(screen.queryByText(/missing|mismatch|unknown/)).not.toBeInTheDocument();
   });
 
   it("says that everybody can reach the sign-in page, and where to look", async () => {

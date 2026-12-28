@@ -87,7 +87,7 @@ Matrix jobs must report detected full versions and immutable container digests. 
 - Existing/fresh PgBouncer modes and PostgreSQL extension preserve/apply plans on disposable hosts.
 - Firewall/listener checks from local and external probes.
 - Cloudflare route configuration tested in a non-production zone/profile where automation is allowed.
-- Cert renewal hook rehearsal with staging ACME where possible. `deploy/tests/certificate_job_test.sh` runs the root job with real certificates of a throwaway authority: the hourly look, a renewal that fails, a copy that a service refuses and that the next look repeats, a new token and its trial, and every request it must refuse.
+- Cert renewal hook rehearsal with staging ACME where possible. `deploy/tests/certificate_job_test.sh` runs the root job with real certificates of a throwaway authority: the hourly look, a renewal that fails, a copy that a service refuses and that the next look repeats, a new token and its trial, every request it must refuse, and that no request, whatever it is, starts the job without end. On the virtual machines `inside.sh` puts a folder in the place of a request.
 - Full backup and isolated restore.
 - The root helpers of Terminal and Logs on a systemd host: caller check, password and lockout, one shell, an update and a rollback typed inside the terminal, refusal of the uninstaller, every log source, secrets blanked. Their Linux tests need root and skip without it; run them as root in a throwaway container.
 - Every read-only server command of the in-app documentation runs on an installed host.

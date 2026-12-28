@@ -1,4 +1,4 @@
-import { badHealth, calmHealth, finishedDomain, mockDomain } from "./domain-data";
+import { badHealth, calmHealth, finishedDomain, limitedDomain, limitedHealth, mockDomain } from "./domain-data";
 import { CSRF_CANARY, expect, test } from "./e2e-fixtures";
 
 test("a domain that is well says until when, and asks for nothing", async ({ shellPage: page }) => {
@@ -38,6 +38,23 @@ for (const [width, height] of [
     expect(box.x + box.width).toBeLessThanOrEqual(width);
     await page.keyboard.press("Escape");
     await expect(opener).toBeFocused();
+  });
+}
+
+for (const width of [320, 360, 768]) {
+  test(`how long to wait for Let's Encrypt fits at ${width}`, async ({ shellPage: page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await mockDomain(page, limitedHealth);
+    await page.goto("/domain");
+    await expect(page.locator(".domain-trouble")).toContainText("Try again after 28 December 2099, 10:04");
+    await expect(page.getByRole("button", { name: "Get it again" })).toBeDisabled();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+
+    await mockDomain(page, { ...calmHealth, certificate: undefined }, limitedDomain);
+    await page.reload();
+    await expect(page.getByText("You can ask again after 28 December 2099, 10:04")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Issue TLS certificates" })).toBeDisabled();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   });
 }
 

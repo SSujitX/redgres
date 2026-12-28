@@ -140,6 +140,7 @@ host() {
     sleep 1
   done
   is 'healthz answers 200' 200 "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8790/api/v1/healthz)"
+  no_request
   for unit in redgres "${pg_unit}" pgbouncer docker cloudflared-redgres.path redgres-tls-issue.path \
     redgres-bootstrap-ufw-remove.path redgres-backup.timer redgres-logs.socket redgres-terminal.socket redgres-logs-tidy.timer \
     redgres-logs-tidy.path redgres-access.path redgres-access.timer redgres-care.path redgres-care.timer systemd-journald@redgres; do
@@ -196,6 +197,27 @@ guests() {
   is 'without a password Redis refuses it' NOAUTH "$(echo 'GET vm:a' | guest redgres redgres-redis)"
   is 'a container that did not join has no way there' '' "$(echo PING | guest bridge "${address}" | grep -oE 'PONG|NOAUTH')"
   is 'the Redis user is gone again' 'OK 1 1' "$(as_admin 'DEL vm:a' 'ACL DELUSER vm_guest')"
+}
+
+# What the web process puts in the place of its request for certificates cannot keep the root
+# job busy: it is removed at once, and the path unit still waits for the next request.
+no_request() {
+  local request=/var/lib/redgres/tls-issue.request since
+  # Not with a version from before that.
+  grep -qs redgres_tls_drop_request /usr/libexec/redgres/issue-tls.sh || return 0
+  since="$(date '+%F %T')"
+  runuser -u redgres -- mkdir "${request}"
+  runuser -u redgres -- touch "${request}/x"
+  for _ in $(seq 30); do
+    [[ -e "${request}" ]] || break
+    sleep 1
+  done
+  sleep 5
+  is 'a folder in the place of a request for certificates is moved away' '' "$(ls -d "${request}" 2>/dev/null)"
+  is 'the log says so once' 1 \
+    "$(journalctl --namespace=+redgres --no-pager -o cat -u redgres-tls-issue.service --since "${since}" | grep -c 'was no request, so it was removed')"
+  is 'and the next request finds its job' active "$(systemctl is-active redgres-tls-issue.path)"
+  rm -rf "${request}".not-a-file.*
 }
 
 # After a restart: the machine runs the kernel that the updates brought.

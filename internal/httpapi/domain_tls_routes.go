@@ -257,6 +257,10 @@ func (j *tlsIssueJob) waitRenewal(ctx context.Context) (tlsops.IssueFailure, err
 		return tlsops.IssueFailure{Code: renewal.Renewed.Failed, RetryAfter: renewal.Renewed.RetryAfter}, errors.New("tls renewal failed")
 	case renewal.CopyFailed != "":
 		return tlsops.IssueFailure{Code: tlsops.IssueFailureCode(copyFailedCode + renewal.CopyFailed)}, errors.New("the certificate did not reach the databases")
+	case renewal.Trial.Failed != "":
+		// The certificate is still fresh, so certbot had nothing to renew. That the next
+		// renewal will not work is what the owner asked about.
+		return tlsops.IssueFailure{Code: renewal.Trial.Failed, RetryAfter: renewal.Trial.RetryAfter}, errors.New("tls renewal trial failed")
 	}
 	return tlsops.IssueFailure{}, nil
 }

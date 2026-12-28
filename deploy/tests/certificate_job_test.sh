@@ -236,6 +236,7 @@ t 'a token whose request never came is taken over by the next look' '
   ask new_token "${id}"; grep -q canary-1 "${copy}"; look; quiet
   token canary-2; look; called "certbot renew .*--dry-run"; grep -q canary-2 "${copy}"; grep -q "^trial_at=" "${W}/state/renewal.result"; hasnt answer; look; quiet
   echo "canary-3 is no such line" >"${mine}"; look; [[ "${rc}" -eq 0 ]]; quiet; grep -q canary-2 "${copy}"; ! grep -q canary "${W}/out"
+  ask new_token "${id}"; [[ "${rc}" -eq 1 ]]; quiet; has "answer=${id}"; has trial_failed=credentials; grep -q canary-2 "${copy}"
   rm "${mine}"; look; [[ "${rc}" -eq 0 && ! -s "${W}/out" ]]; quiet'
 
 # The path unit starts the job again for as long as a request is there.

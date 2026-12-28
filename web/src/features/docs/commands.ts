@@ -1727,7 +1727,7 @@ SQL`,
     group: "sign-in",
     title: "Which keys may sign in over SSH?",
     text: "ssh-keygen -lf ~/.ssh/authorized_keys",
-    note: "One line for each key. The name at its end is mostly that of the computer it was made on. “No such file” means that there is no key yet.",
+    note: "The keys of the name you are signed in with; after sudo -i that is root. One line for each key. The name at its end is mostly that of the computer it was made on. “No such file” means that there is no key yet.",
   },
   {
     id: "ssh-passwords-now",

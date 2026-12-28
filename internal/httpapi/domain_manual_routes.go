@@ -148,27 +148,29 @@ func (s *Server) handleDomainManualVerify(w http.ResponseWriter, r *http.Request
 	originIP := net.ParseIP(dep.OriginIP)
 	for _, host := range []string{dep.DBHostname, dep.rsHostname()} {
 		addrs, err := net.DefaultResolver.LookupHost(ctx, host)
-		if err != nil || len(addrs) == 0 {
-			results[host] = "missing"
-			continue
-		}
-		found := false
-		for _, addr := range addrs {
-			if parsed := net.ParseIP(addr); parsed != nil && originIP != nil && parsed.Equal(originIP) {
-				found = true
-				break
-			}
-		}
-		if found {
-			results[host] = "ok"
-		} else {
-			results[host] = "mismatch"
-		}
+		results[host] = judgeManualRecord(addrs, err, originIP)
 	}
 	s.writeJSON(w, r, http.StatusOK, map[string]any{
 		"results":    results,
 		"request_id": requestID(r),
 	})
+}
+
+// judgeManualRecord says what the owner has to do about a record that he makes himself. A
+// resolver that did not answer says nothing about it.
+func judgeManualRecord(addrs []string, err error, origin net.IP) string {
+	if notFound := (*net.DNSError)(nil); err != nil && (!errors.As(err, &notFound) || !notFound.IsNotFound) {
+		return "unknown"
+	}
+	if len(addrs) == 0 {
+		return "missing"
+	}
+	for _, addr := range addrs {
+		if parsed := net.ParseIP(addr); parsed != nil && origin != nil && parsed.Equal(origin) {
+			return "ok"
+		}
+	}
+	return "mismatch"
 }
 
 func manualInstructionsForDep(dep deployment) ([]string, error) {

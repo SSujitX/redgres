@@ -35,7 +35,16 @@ import SettingRow from "../settings/SettingRow";
 import { DomainEndpointField, Step, type StepState } from "./DomainParts";
 import DomainTroubles from "./DomainTroubles";
 import { DOMAIN_ENDPOINTS, type DomainEndpointDef } from "./endpoints";
-import { certificateLine, moment, reasonOf, tokenWords, troublesOf, type Trouble } from "./health";
+import {
+  certificateLine,
+  moment,
+  preparedCertificateLine,
+  reasonOf,
+  recordText,
+  tokenWords,
+  troublesOf,
+  type Trouble,
+} from "./health";
 import TokenDialog, { maxTokenLength, TokenHelp } from "./TokenDialog";
 import { displayText } from "../../text/displayText";
 import type { OAuthResult } from "../../components/shell/AppShell";
@@ -761,7 +770,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
   const tlsRetryAfter =
     status?.activity?.steps?.find(
       (step) => step.state === "failed" && step.failure_code === "rate_limited" && safeRetryAfter(step.retry_after),
-    )?.retry_after ?? (problem?.what === "renewal" && problem.code === "rate_limited" ? problem.retry_after : undefined);
+    )?.retry_after ?? (problem?.code === "rate_limited" ? problem.retry_after : undefined);
   const tlsRetryAt = tlsRetryAfter && safeRetryAfter(tlsRetryAfter) ? Date.parse(tlsRetryAfter) : 0;
   const tlsCooldownActive = tlsRetryAt > cooldownNow;
 
@@ -786,6 +795,8 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
   const certificatesPending = configured && !isManual && (!tlsDBReady || !tlsRSReady);
   const setupDone = configured && accessAllow && !certificatesPending && !bootstrapOpen && !oauthPending;
   const showSteps = showWizard || (configured && !disconnectPending && !setupDone);
+  // The step for the certificates has its own button, and says beside it what the server answered.
+  const tlsStepOpen = showSteps && certificatesPending && accessAllow;
   const accessNumber = manualSteps ? 3 : 4;
   const stepState = (current: boolean, done: boolean): StepState => (done ? "done" : current ? "current" : "todo");
   const oauthConfirmed = oauthResult === "connected" && credential === "oauth";
@@ -817,8 +828,6 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
     setTokenDialog(true);
   }
 
-  const renewLabel = tlsCooldownActive ? `Try again after ${moment(tlsRetryAfter) ?? ""}` : null;
-
   function actionOf(trouble: Trouble): ReactNode {
     if (trouble.id === "token") {
       return (
@@ -836,7 +845,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
           aria-disabled={tlsBusy || operationRunning || undefined}
           onClick={() => void handleTLSIssue()}
         >
-          {renewLabel ?? "Get it again"}
+          Get it again
         </button>
       );
     }
@@ -883,7 +892,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
           </p>
         ) : null}
         <DomainTroubles troubles={troubles} actionOf={actionOf} />
-        {tlsError && setupDone ? (
+        {tlsError && !tlsStepOpen ? (
           <p className="form-error" role="alert">
             {tlsError}
           </p>
@@ -895,7 +904,8 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
                 ? (status.hostname ?? status.hostnames?.console ?? "")
                 : (status.hostnames?.[endpoint.key] ?? "");
             const tlsStatus = endpoint.key === "db" ? tlsDb : endpoint.key === "rs" ? tlsRS : undefined;
-            const shown = endpoint.key === "db" ? dbCertificate : null;
+            const shown =
+              endpoint.key === "db" ? dbCertificate : endpoint.key === "rs" && tlsRSReady ? preparedCertificateLine(health) : null;
             const bad = shown ? shown.mark === "bad" : tlsStatus === "failed";
             return (
               <li key={endpoint.key} className="service-row address-row">
@@ -1235,8 +1245,8 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
         <Step
           number={accessNumber}
           title={manualSteps ? "Add the records and protect the console" : "Say who may sign in"}
-          state={stepState(configured && !accessAllow, configured && accessAllow)}
-          summary={accessAllow ? "Only allowed emails" : undefined}
+          state={stepState(configured, configured && accessAllow && !doorOpen)}
+          summary={doorOpen ? "Everybody can reach the sign-in page" : accessAllow ? "Only allowed emails" : undefined}
         >
           {configured && !accessAllow && isManual ? (
             <>
@@ -1257,7 +1267,8 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
                 <ul className="domain-verify-results">
                   {Object.entries(manualVerifyResults).map(([host, result]) => (
                     <li key={host}>
-                      <span className="bidi-isolate identifier">{displayText(host)}</span>: {displayText(result)}
+                      <span className="bidi-isolate identifier">{displayText(host)}</span>{" "}
+                      {recordText(result, status?.origin_ip ?? "")}
                     </li>
                   ))}
                 </ul>
@@ -1413,7 +1424,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
             state={stepState(certificatesPending && accessAllow, configured && !certificatesPending)}
             summary={configured && !certificatesPending ? "Issued by Let's Encrypt" : undefined}
           >
-            {certificatesPending && accessAllow ? (
+            {tlsStepOpen ? (
               <>
                 <p className="muted-copy">
                   Free, from Let&apos;s Encrypt, and renewed on their own. This can take a few minutes; you can leave
@@ -1432,9 +1443,12 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
                     aria-disabled={tlsBusy || operationRunning || undefined}
                     onClick={() => void handleTLSIssue()}
                   >
-                    {renewLabel ?? "Issue TLS certificates"}
+                    Issue TLS certificates
                   </button>
                 </div>
+                {tlsCooldownActive ? (
+                  <p className="muted-copy">You can ask again after {moment(tlsRetryAfter)}.</p>
+                ) : null}
               </>
             ) : null}
           </Step>
