@@ -592,35 +592,27 @@ When the reason can pass by itself, access stays open and the job tries again ev
 
 ## Redis for containers
 
-Redis is in the Docker network `redgres` and answers there as `redgres-redis:6379` ([ADR-029](decisions/ADR-029-redis-for-applications-and-containers.md)). An installation makes the network, an update adds it to a Redis that runs, without a restart. To let a container in, name the network in its Compose file, or join a container that runs:
-
-```bash
-sudo docker network connect redgres CONTAINER
-```
-
-A container that was joined this way leaves the network when Compose makes it again, so write it into the file as well:
-
-```yaml
-services:
-  app:
-    networks: [default, redgres]
-networks:
-  redgres:
-    external: true
-```
-
-`default` has to stay in that list: `redgres` gives no way to the internet and none to the other services of the project. A container with `network_mode: host` cannot join a network. It uses `127.0.0.1:6380`, like a program on the server.
-
-### A network for each website
-
-All containers on `redgres` reach each other on every port. One that was broken into can also read the passwords that the others send to Redis, because nothing on that network is encrypted. So give each website a network of its own, on which only its containers and Redis are:
+Give each website a Docker network that only its containers and Redis are on. Redis answers there as `redgres-redis:6379` ([ADR-029](decisions/ADR-029-redis-for-applications-and-containers.md)), and it does not restart for it. The page of a Redis user has these commands and lines with the name filled in, under **Connect a container**:
 
 ```bash
 sudo docker network create --internal shop-redis
 sudo docker network connect shop-redis redgres-redis
 ```
 
-In the Compose file of this website `shop-redis` then stands in both places instead of `redgres`. The URL stays the same, and Redis does not restart. Containers on two of these networks do not reach each other.
+Then name the network in the Compose file of the website:
+
+```yaml
+services:
+  app:
+    networks: [default, shop-redis]
+networks:
+  shop-redis:
+    external: true
+```
+
+`default` has to stay in that list: the new network gives no way to the internet and none to the other services of the project. A container that runs joins with `sudo docker network connect shop-redis CONTAINER`, but it leaves the network when Compose makes it again, so write it into the file as well. A container with `network_mode: host` cannot join a network. It uses `127.0.0.1:6380`, like a program on the server.
+
+Redgres itself makes one network, `redgres`, at the installation or with an update, and Redis is always on it. One website can use it in place of a network of its own. But all containers on a network reach each other on every port, and one that was broken into can read the passwords that the others send to Redis, because nothing there is encrypted. So two websites never belong on the same one. Containers on two networks do not reach each other.
 
 - An update of Redis by Redgres keeps these networks, and so does `redis-acl-persist`. Whoever makes the container of Redis again in another way, with `docker compose down` or `up`, with a restore by hand or with a new installation, has it only in `redgres`: run the second command again for each website.
 - Docker has address ranges for about 30 networks and then says `all predefined address pools have been fully subnetted`. Give the new network a small range of its own: `docker network create --internal --subnet 10.99.1.0/28 shop-redis`, with another number in the place of the 1 for each website.

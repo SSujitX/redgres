@@ -468,13 +468,15 @@ describe("the two addresses", () => {
     expect(details.getByRole("button", { name: "Copy URL for programs" })).toHaveTextContent("Copy");
     fireEvent.click(details.getByRole("button", { name: "Copy URL for programs" }));
     await waitFor(() => expect(written[1]).toBe(`redis://shop:${password}@127.0.0.1:6380/0`));
-    fireEvent.click(details.getByRole("button", { name: "Copy the command" }));
-    await waitFor(() => expect(written[2]).toBe("docker network connect redgres CONTAINER"));
+    // Each application has a network of its own, named after its user.
+    fireEvent.click(details.getByRole("button", { name: "Copy the commands for the network" }));
+    await waitFor(() => expect(written[2]).toBe("docker network create --internal shop-redis\ndocker network connect shop-redis redgres-redis"));
     fireEvent.click(details.getByRole("button", { name: "Copy the lines for Compose" }));
-    await waitFor(() => expect(written[3]).toContain("networks: [default, redgres]"));
-    expect(details.getByText(/^Containers on this network reach each other/)).toHaveTextContent("give each website a network of its own");
-    fireEvent.click(details.getByRole("button", { name: "How to keep websites apart" }));
-    expect(onSelectArticle).toHaveBeenCalledWith("redis-connect", expect.stringContaining("keep-websites-apart"));
+    await waitFor(() => expect(written[3]).toMatch(/networks: \[default, shop-redis\][^]*\n {2}shop-redis:\n {4}external: true$/));
+    fireEvent.click(details.getByRole("button", { name: "Copy the command" }));
+    await waitFor(() => expect(written[4]).toBe("docker network connect shop-redis CONTAINER"));
+    fireEvent.click(details.getByRole("button", { name: "More about containers" }));
+    expect(onSelectArticle).toHaveBeenCalledWith("redis-connect", expect.stringContaining("from-a-container-on-this-server"));
   });
 
   it("are both on the ticket", async () => {
@@ -491,7 +493,7 @@ describe("the two addresses", () => {
     server.containers = true;
     const details = await openUser();
     expect(await details.findByText(/^These URLs work on this server only\./)).toHaveTextContent("To use the one for programs elsewhere, use an SSH tunnel.");
-    expect(details.getByText("On the network redgres")).toBeInTheDocument();
+    expect(details.getByText("On a network with Redis")).toBeInTheDocument();
   });
 
   it("are both refused while the user is disabled", async () => {

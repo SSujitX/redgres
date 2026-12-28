@@ -4,7 +4,7 @@ import ConnectionRow from "../../components/ConnectionRow";
 import CopyCommand from "../../components/CopyCommand";
 import Icon from "../../components/icons";
 import UrlReachNote from "../../components/UrlReachNote";
-import { composeLines, joinCommand } from "./containers";
+import { composeLines, joinCommand, ownNetworkCommand } from "./containers";
 
 export type Connection = {
   username: string;
@@ -43,7 +43,7 @@ function twoRows(enabled: boolean) {
     containers: {
       label: "Containers on this server",
       copyName: "Copy URL for containers",
-      about: enabled ? "On the network redgres" : refused,
+      about: enabled ? "On a network with Redis" : refused,
     },
   };
 }
@@ -54,7 +54,7 @@ function connectClass(two: boolean) {
 }
 
 /** What makes the second URL work. Closed, because it is done once for each application. */
-function JoinContainers({ onMore }: { onMore: () => void }) {
+function JoinContainers({ username, onMore }: { username: string; onMore: () => void }) {
   return (
     <details className="open-more join-containers">
       <summary>
@@ -63,18 +63,20 @@ function JoinContainers({ onMore }: { onMore: () => void }) {
       </summary>
       <div>
         <div>
-          <p>In a Compose file, add these lines and write the name of your service for app. Then start it again.</p>
-          <CopyCommand text={composeLines} label="Copy the lines for Compose" />
+          <p>Run this once on the server, as root. It makes a network that only this application and Redis are on.</p>
+          <CopyCommand text={ownNetworkCommand(username)} label="Copy the commands for the network" />
+        </div>
+        <div>
+          <p>In the Compose file, add these lines and write the name of your service for app. Then start it again.</p>
+          <CopyCommand text={composeLines(username)} label="Copy the lines for Compose" />
         </div>
         <div>
           <p>Or join a container that runs already. Do it again when that container is made anew.</p>
-          <CopyCommand text={joinCommand} label="Copy the command" />
+          <CopyCommand text={joinCommand(username)} label="Copy the command" />
         </div>
         <p>
-          Containers on this network reach each other, and somebody who breaks into one can read the Redis passwords of the
-          others. So give each website a network of its own.{" "}
           <button type="button" className="doc-link" onClick={onMore}>
-            How to keep websites apart
+            More about containers
           </button>
         </p>
       </div>
@@ -99,7 +101,7 @@ export function ConnectSkeleton({ username, enabled, containers }: { username: s
         </dl>
         <p className="muted-copy">{containers ? "A copied URL contains the real password." : "The copied URL contains the real password."}</p>
         {enabled ? <UrlReachNote engine="redis" count={1} containers={containers} reach="server" onElsewhere={() => {}} /> : null}
-        {containers ? <JoinContainers onMore={() => {}} /> : null}
+        {containers ? <JoinContainers username={username} onMore={() => {}} /> : null}
       </div>
     </>
   );
@@ -195,7 +197,7 @@ export default function HowToConnect({
       {present && enabled ? (
         <UrlReachNote engine="redis" count={1} containers={two} reach={connection.reach} onElsewhere={onElsewhere} />
       ) : null}
-      {two ? <JoinContainers onMore={onContainers} /> : null}
+      {two ? <JoinContainers username={connection.username} onMore={onContainers} /> : null}
       {copied ? (
         <p className="visually-hidden" role="status">
           URL copied.

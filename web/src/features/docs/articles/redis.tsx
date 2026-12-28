@@ -274,47 +274,48 @@ export function RedisConnect() {
       </p>
       <H2>From a container on this server</H2>
       <p>
-        Redis is in a Docker network with the name <code>redgres</code>. A container that is in it too reaches Redis as{" "}
-        <code>redgres-redis:6379</code>. In a Compose file, write the name of your service for <code>app</code>:
+        Give each website a Docker network that only its containers and Redis are on. Redis answers there as{" "}
+        <code>redgres-redis:6379</code>. Make it once, with the name of your website for <code>shop</code>:
       </p>
-      <Example title="In your Compose file">{composeLines}</Example>
+      <Cmd id="redis-own-network" />
       <p>
-        Leave <code>default</code> in the list, because the network <code>redgres</code> has no way to the internet and none
-        to the other services of your file. A container that runs already can join without a restart:
+        Then name the network in the Compose file of the website. Write the name of your service for <code>app</code>:
+      </p>
+      <Example title="In your Compose file">{composeLines("shop")}</Example>
+      <p>
+        Leave <code>default</code> in the list, because the new network has no way to the internet and none to the other
+        services of your file. A container that runs already can join without a restart:
       </p>
       <Cmd id="redis-join-container" />
       <p>
         When Compose makes that container again, it is out of the network, so write the lines into the file as well. Then
-        copy the URL for <Ui>Containers on this server</Ui> from the page of the user.
+        copy the URL for <Ui>Containers on this server</Ui> from the page of the user. That page also has these commands and
+        lines, with the name filled in.
       </p>
       <p>
-        If the page of a user shows only one URL, Redis is not in this network. The upgrade then said why, for example
-        because you have a network <code>redgres</code> of your own. Start the upgrade again when that is solved.
+        Redis stays on these networks when Redgres updates it. If you make its container again yourself, for example after
+        you restored a backup by hand, run the second line of the first command again for each website.
       </p>
-      <Cmd id="redis-network" />
+      <p>
+        Docker has room for about 30 networks. When it says that all address pools are used up, add a small range to the
+        first line, such as <code>--subnet 10.99.1.0/28</code>, with another number in the place of the 1 for each website.
+      </p>
       <p>
         A container with <code>network_mode: host</code> cannot join. It is like a program on this server, so it uses{" "}
         <code>127.0.0.1:6380</code> and the URL for <Ui>Programs on this server</Ui>.
       </p>
       <H2>Keep websites apart</H2>
       <p>
-        All containers on the network <code>redgres</code> reach each other on every port, also on one you never opened.
-        And nothing there is encrypted: somebody who breaks into one of them can read the Redis passwords of the others. So
-        with several websites, give each one a network of its own that only its containers and Redis are on:
-      </p>
-      <Cmd id="redis-own-network" />
-      <p>
-        In the Compose file of this website, write <code>shop-redis</code> instead of <code>redgres</code> in both places,
-        and start it again. The URL stays the same.
+        Redgres itself makes a network with the name <code>redgres</code>, and Redis is always on it. With one website you
+        can use it in place of one of your own. But all containers on a network reach each other on every port, also on one
+        you never opened. And nothing there is encrypted: somebody who breaks into one of them can read the Redis passwords
+        of the others. So never put two websites on the same one.
       </p>
       <p>
-        Redis stays on these networks when Redgres updates it. If you make its container again yourself, for example after
-        you restored a backup by hand, run the second line again for each website.
+        If the page of a user shows only one URL, Redis is not in the network <code>redgres</code>. The upgrade then said
+        why, for example because you have a network with this name yourself. Start the upgrade again when that is solved.
       </p>
-      <p>
-        Docker has room for about 30 networks. When it says that all address pools are used up, add a small range to the
-        first line, such as <code>--subnet 10.99.1.0/28</code>, with another number in the place of the 1 for each website.
-      </p>
+      <Cmd id="redis-network" />
       <H2>From another machine</H2>
       <Example title="On the other machine">ssh -N -L 6380:127.0.0.1:6380 root@SERVER</Example>
       <p>

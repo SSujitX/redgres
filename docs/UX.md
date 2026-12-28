@@ -395,7 +395,7 @@ It answers what the applications store in Redis, and lets the owner correct it.
 
 It answers how a program connects as this user. The reasons are in [ADR-023](decisions/ADR-023-saved-redis-passwords.md).
 
-- One row, **URL**, with stars for the password. When Redis is on the network for containers ([ADR-029](decisions/ADR-029-redis-for-applications-and-containers.md)) there are two, **Programs on this server** and **Containers on this server**, with one address each. Below them **Connect a container** opens the lines for a Compose file, the command that joins a container that runs, and why each website should have a network of its own.
+- One row, **URL**, with stars for the password. When Redis is on the network for containers ([ADR-029](decisions/ADR-029-redis-for-applications-and-containers.md)) there are two, **Programs on this server** and **Containers on this server**, with one address each. Below them **Connect a container** opens the two commands for a network that only this application and Redis are on, the lines for its Compose file, and the command that joins a container that runs, all with the name of the user filled in.
 - **Copy** fetches the real URL and puts it in the clipboard without showing it. The button then says **Copied**. If the browser refuses the clipboard, the credential ticket opens so that the owner can copy there.
 - Below it: "The copied URL contains the real password." A URL that works on this server only says so and leads to the documentation about SSH tunnels, because the port of Redis stays closed.
 - For a disabled user the row says that Redis refuses the URL until the user is enabled, and nothing says that it works.

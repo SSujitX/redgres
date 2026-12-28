@@ -137,7 +137,7 @@ export default function CredentialTicket({
         copyName: "Copy URL for containers",
         said: "URL for containers",
         value: credential.containersUrl,
-        about: "On the network redgres",
+        about: "On a network with Redis",
       },
     );
   }
