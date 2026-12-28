@@ -309,6 +309,30 @@ func (p *partlyTested) restoreTest(_ context.Context, set *backupSet, _ string, 
 	return nil
 }
 
+// Its test had no room for a month, but the database is there. So its last good backup is not
+// one of a deleted database, whose days are counted.
+func TestADatabaseThatWasNotTestedIsNotDeleted(t *testing.T) {
+	src := &fakeSource{others: []string{"big"}}
+	r := testRunner(t, src)
+	r.keep = days(1)
+	good := placeSet(t, r, day(40, 1), true, "app", "big")
+	r.sources = []source{&partlyTested{src}}
+	for range 2 {
+		mustRun(t, r)
+		list := backupwork.DeletedList{}
+		if err := readRecord(r.deletedFile, &list); err != nil || len(list.Since) != 0 {
+			t.Fatalf("deleted = %+v, %v", list, err)
+		}
+		if !slices.Contains(setNames(t, r), good) {
+			t.Fatal("the last good backup of the database went")
+		}
+		// What a version without this wrote does not count either.
+		if err := writeRecord(r.deletedFile, backupwork.DeletedList{Since: map[string]time.Time{"big": time.Now().AddDate(0, 0, -31)}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestTheRoomForTheTestIsNotDemanded(t *testing.T) {
 	const gib = 1 << 30
 	r := testRunner(t, &fakeSource{need: space{set: 10 * gib, scratch: 20 * gib}})
@@ -444,6 +468,36 @@ func TestTheNewestWithRedisStays(t *testing.T) {
 	mustRun(t, r)
 	if names := setNames(t, r); len(names) != 3 || !slices.Contains(names, whole) {
 		t.Errorf("sets = %v, want the two newest and %s", names, whole)
+	}
+}
+
+// Its data does not load any more, night after night. The databases pass, so each new backup
+// is a tested one with Redis. The last one whose Redis did load is still the only one.
+func TestTheLastRedisThatLoadedStays(t *testing.T) {
+	for name, part := range map[string]*fakePart{"Redis": fakeRedis(), "the records": fakeRecords()} {
+		t.Run(name, func(t *testing.T) {
+			r := testRunner(t, &fakeSource{})
+			r.sources = append(r.sources, part)
+			r.keep = days(2)
+			good := mustRun(t, r).BackupSetID
+			for night := range 6 {
+				ageSets(t, r, 1)
+				part.testErr = errors.New("it does not load")
+				// Those that nobody tests say nothing about it.
+				if r.testLater = night%2 == 1; r.run(t.Context()) == nil != r.testLater {
+					t.Fatal("a test that failed is no failure")
+				}
+			}
+			if names := setNames(t, r); !slices.Contains(names, good) {
+				t.Fatalf("the last good one went; left are %d", len(names))
+			}
+			// Another one that passed takes its place.
+			part.testErr, r.testLater = nil, false
+			mustRun(t, r)
+			if names := setNames(t, r); slices.Contains(names, good) {
+				t.Errorf("%d backups, and it is still there", len(names))
+			}
+		})
 	}
 }
 

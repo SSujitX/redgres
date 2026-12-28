@@ -353,7 +353,7 @@ func readStoredSet(dir, id string) (*storedBackup, error) {
 	if !slices.Contains([]backupwork.By{backupwork.ByTimer, backupwork.ByOwner}, out.by) {
 		out.by = backupwork.ByUnknown
 	}
-	out.rule.By = out.by
+	out.rule.By, out.rule.Untested = out.by, inventory.Untested
 	// Not all dumps: the others belong to the server.
 	for _, db := range inventory.Databases {
 		dump, ok := dumps[db.File]
