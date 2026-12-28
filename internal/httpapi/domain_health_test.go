@@ -47,14 +47,16 @@ func TestJudgeCertificate(t *testing.T) {
 		service string
 		until   int
 		renewed bool
+		soon    bool
 	}{
 		"both the same":                    {ports: []databasePort{shows("postgres", -5, 85, name), shows("pgbouncer", -5, 85, name)}, state: certificateValid, service: "postgres", until: 85},
 		"22 of 90 days left":               {ports: []databasePort{shows("postgres", -68, 22, name)}, state: certificateValid, service: "postgres", until: 22},
-		"20 of 90 days left":               {ports: []databasePort{shows("postgres", -70, 20, name)}, state: certificateEnding, service: "postgres", until: 20},
+		"20 of 90 days left":               {ports: []databasePort{shows("postgres", -70, 20, name)}, state: certificateEnding, service: "postgres", until: 20, soon: true},
 		"12 of 45 days left":               {ports: []databasePort{shows("postgres", -33, 12, name)}, state: certificateValid, service: "postgres", until: 12},
-		"run out":                          {ports: []databasePort{shows("postgres", -100, -10, name)}, state: certificateExpired, service: "postgres", until: -10},
+		"run out":                          {ports: []databasePort{shows("postgres", -100, -10, name)}, state: certificateExpired, service: "postgres", until: -10, soon: true},
 		"one still shows the old one":      {ports: []databasePort{shows("postgres", -1, 89, name), shows("pgbouncer", -65, 25, name)}, renewal: tlsops.Renewal{Until: days(89)}, state: certificateOld, service: "pgbouncer", until: 25, renewed: true},
-		"run out, a newer one on the disk": {ports: []databasePort{shows("postgres", -95, -5, name)}, renewal: tlsops.Renewal{Until: days(60)}, state: certificateExpired, service: "postgres", until: -5, renewed: true},
+		"the old one ends soon":            {ports: []databasePort{shows("postgres", -80, 10, name), shows("pgbouncer", -1, 89, name)}, renewal: tlsops.Renewal{Until: days(89)}, state: certificateOld, service: "postgres", until: 10, renewed: true, soon: true},
+		"run out, a newer one on the disk": {ports: []databasePort{shows("postgres", -95, -5, name)}, renewal: tlsops.Renewal{Until: days(60)}, state: certificateExpired, service: "postgres", until: -5, renewed: true, soon: true},
 		"PgBouncer stopped":                {ports: []databasePort{shows("postgres", -5, 85, name), fails("pgbouncer", refused)}, state: certificateValid, service: "postgres", until: 85},
 		"for another name":                 {ports: []databasePort{shows("postgres", -5, 85, "db.example.net")}, renewal: tlsops.Renewal{Until: days(89)}, state: certificateOther, service: "postgres", until: 85},
 		"one does not encrypt":             {ports: []databasePort{shows("postgres", -5, 85, name), fails("pgbouncer", tlsops.ErrNoTLS)}, state: certificateNoTLS, service: "pgbouncer"},
@@ -62,7 +64,7 @@ func TestJudgeCertificate(t *testing.T) {
 	} {
 		t.Run(title, func(t *testing.T) {
 			got := judgeCertificate(now, name, tc.ports, tc.renewal)
-			if got.State != tc.state || got.Service != tc.service || (got.RenewedUntil != nil) != tc.renewed {
+			if got.State != tc.state || got.Service != tc.service || (got.RenewedUntil != nil) != tc.renewed || got.endsSoon != tc.soon {
 				t.Fatalf("got %+v", got)
 			}
 			if tc.until == 0 {
@@ -193,6 +195,24 @@ func TestAskDoor(t *testing.T) {
 		}, doorUnknown},
 		"the page of a tunnel that is down": {func(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "error code: 1033", 530)
+		}, doorSilent},
+		"a tunnel that goes away meanwhile": {func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/api/v1/healthz" {
+				redgres.ServeHTTP(w, r)
+				return
+			}
+			http.Error(w, "bad gateway", http.StatusBadGateway)
+		}, doorSilent},
+		"a limit on the way": {func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "error code: 1015", http.StatusTooManyRequests)
+		}, doorSilent},
+		"a check against robots": {func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cf-Mitigated", "challenge")
+			w.WriteHeader(http.StatusForbidden)
+		}, doorSilent},
+		"the sign-in of another provider": {func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Www-Authenticate", `Basic realm="x"`)
+			w.WriteHeader(http.StatusUnauthorized)
 		}, doorUnknown},
 		"sent somewhere else": {func(w http.ResponseWriter, r *http.Request) {
 			if r.Host != "console.example.com" {
@@ -306,7 +326,7 @@ func TestDomainHealth(t *testing.T) {
 	if got.Token == nil || got.Token.State != tokenWorks || got.Door == nil || got.Door.State != doorClosed {
 		t.Fatalf("token = %+v, door = %+v", got.Token, got.Door)
 	}
-	if trouble := srv.DomainTrouble(); !trouble.CertificateUntil.Equal(until) || trouble.CertificateEnding || !trouble.OpenSince.IsZero() || !trouble.TokenRefusedSince.IsZero() {
+	if trouble, looked := srv.domainTrouble(); !looked || !trouble.CertificateUntil.Equal(until) || trouble.CertificateEnding || !trouble.OpenSince.IsZero() || !trouble.TokenRefusedSince.IsZero() {
 		t.Fatalf("trouble = %+v", trouble)
 	}
 }
@@ -325,7 +345,7 @@ func TestDomainHealthFindsWhatIsWrong(t *testing.T) {
 	if got.Token.State != tokenRefused || got.Door.State != doorOpen {
 		t.Fatalf("token = %+v, door = %+v", got.Token, got.Door)
 	}
-	first := srv.DomainTrouble()
+	first, _ := srv.domainTrouble()
 	if first.OpenSince.IsZero() || first.TokenRefusedSince.IsZero() {
 		t.Fatalf("trouble = %+v", first)
 	}
@@ -338,7 +358,7 @@ func TestDomainHealthFindsWhatIsWrong(t *testing.T) {
 	if got.Token.State != tokenUnknown || got.Door.State != doorSilent {
 		t.Fatalf("token = %+v, door = %+v", got.Token, got.Door)
 	}
-	if again := srv.DomainTrouble(); again != first {
+	if again, _ := srv.domainTrouble(); again != first {
 		t.Fatalf("trouble = %+v, was %+v", again, first)
 	}
 	if n := strings.Count(logged.String(), "domain.door"); n != 1 {
@@ -349,7 +369,7 @@ func TestDomainHealthFindsWhatIsWrong(t *testing.T) {
 	api.before = nil
 	srv.domainWatch.forget()
 	getHealth(t, handler, cookie)
-	if after := srv.DomainTrouble(); !after.OpenSince.IsZero() || !after.TokenRefusedSince.IsZero() {
+	if after, _ := srv.domainTrouble(); !after.OpenSince.IsZero() || !after.TokenRefusedSince.IsZero() {
 		t.Fatalf("trouble = %+v", after)
 	}
 }
@@ -365,7 +385,7 @@ func TestDomainHealthNamesTheRightThatIsMissing(t *testing.T) {
 	if got := getHealth(t, handler, cookie); got.Token.State != tokenLacksRight || got.Token.Right != cloudflare.RightDNS {
 		t.Fatalf("token = %+v", got.Token)
 	}
-	if srv.DomainTrouble().TokenRefusedSince.IsZero() {
+	if now, _ := srv.domainTrouble(); now.TokenRefusedSince.IsZero() {
 		t.Fatal("without this right nothing is renewed")
 	}
 
@@ -379,7 +399,7 @@ func TestDomainHealthNamesTheRightThatIsMissing(t *testing.T) {
 	if got := getHealth(t, handler, cookie); got.Token.State != tokenLacksRight || got.Token.Right != cloudflare.RightAccess {
 		t.Fatalf("token = %+v", got.Token)
 	}
-	if !srv.DomainTrouble().TokenRefusedSince.IsZero() {
+	if now, _ := srv.domainTrouble(); !now.TokenRefusedSince.IsZero() {
 		t.Fatal("the certificate needs no right for Access")
 	}
 }
@@ -462,7 +482,7 @@ func TestDomainHealthForgetsADomainThatIsGone(t *testing.T) {
 	srv, handler, cookie, csrf, api := newHealthServer(t, days(80))
 	srv.door = doorTo(t, srv.Handler())
 	getHealth(t, handler, cookie)
-	if srv.DomainTrouble().OpenSince.IsZero() {
+	if now, _ := srv.domainTrouble(); now.OpenSince.IsZero() {
 		t.Fatal("the open door was not found")
 	}
 	api.before = nil
@@ -471,7 +491,7 @@ func TestDomainHealthForgetsADomainThatIsGone(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("disconnect: %d %s", rec.Code, rec.Body.String())
 	}
-	if trouble := srv.DomainTrouble(); trouble != (DomainTrouble{}) {
+	if trouble, _ := srv.domainTrouble(); trouble != (domainTrouble{}) {
 		t.Fatalf("trouble = %+v", trouble)
 	}
 	if srv.domainWatch.good {

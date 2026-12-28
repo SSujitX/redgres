@@ -25,7 +25,7 @@ const (
 	domainLookLimit = 20 * time.Second // for everything together; the parts run side by side
 	domainLookFirst = 2 * time.Minute  // after the start, when the tunnel is up
 	domainLookEvery = 24 * time.Hour
-	domainLookAgain = time.Hour // when somebody did not answer
+	domainLookAgain = time.Hour // when somebody did not answer, or something is wrong
 )
 
 // How the certificate stands that a database shows for the domain.
@@ -60,6 +60,7 @@ type certificateLook struct {
 	// RenewedUntil is the end of the newer one, which the service does not show.
 	RenewedUntil *time.Time          `json:"renewed_until,omitempty"`
 	Problem      *certificateProblem `json:"problem,omitempty"`
+	endsSoon     bool                // also of an old one, which has a newer one on the server
 }
 
 // certificateProblem is what the root job could not do last.
@@ -100,8 +101,8 @@ func (l domainLook) complete() bool {
 		(l.Certificate == nil || l.Certificate.State != certificateNoAnswer)
 }
 
-// DomainTrouble is what is wrong with the domain, for whoever tells the owner.
-type DomainTrouble struct {
+// domainTrouble is what is wrong with the domain, for the alerts.
+type domainTrouble struct {
 	// OpenSince is set while everybody can reach the sign-in page of the console.
 	OpenSince time.Time
 	// TokenRefusedSince is set while Cloudflare does not take the token, so the next
@@ -110,8 +111,13 @@ type DomainTrouble struct {
 	// CertificateUntil is the end of the certificate that the databases show for the
 	// domain. It is zero when they show none.
 	CertificateUntil time.Time
-	// CertificateEnding is set when it should have been renewed long ago.
+	// CertificateEnding is set when a newer one should be in use long ago.
 	CertificateEnding bool
+	// CertificateWrong is the state of one that programs refuse now: other or no_tls.
+	CertificateWrong string
+	// What has got an answer since the start of the console. Without one nothing here is
+	// known about it, also not that all is well.
+	DoorKnown, TokenKnown, CertificateKnown bool
 }
 
 // domainWatch keeps the last look. One look at a time is enough for all who ask.
@@ -121,7 +127,7 @@ type domainWatch struct {
 	round   int           // counts what makes a look outdated
 	last    domainLook
 	good    bool // last is one
-	trouble DomainTrouble
+	trouble domainTrouble
 }
 
 // forget makes the next visitor of the page wait for a new look.
@@ -137,18 +143,23 @@ func (d *domainWatch) gone() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.round++
-	d.good, d.trouble = false, DomainTrouble{}
+	d.good, d.trouble = false, domainTrouble{}
 }
 
-// DomainTrouble answers from the last look and asks nobody.
-func (s *Server) DomainTrouble() DomainTrouble {
+func (t domainTrouble) any() bool {
+	return !t.OpenSince.IsZero() || !t.TokenRefusedSince.IsZero() || t.CertificateEnding || t.CertificateWrong != ""
+}
+
+// domainTrouble answers from the last look and asks nobody. looked is false when there was
+// none since the start.
+func (s *Server) domainTrouble() (trouble domainTrouble, looked bool) {
 	s.domainWatch.mu.Lock()
 	defer s.domainWatch.mu.Unlock()
-	return s.domainWatch.trouble
+	return s.domainWatch.trouble, !s.domainWatch.last.CheckedAt.IsZero()
 }
 
 // WatchDomain looks at the domain once a day until ctx ends, and again after an hour
-// when somebody did not answer.
+// when somebody did not answer or something is wrong.
 func (s *Server) WatchDomain(ctx context.Context) {
 	wait := domainLookFirst
 	for {
@@ -161,7 +172,8 @@ func (s *Server) WatchDomain(ctx context.Context) {
 		}
 		wait = domainLookEvery
 		look, err := s.lookAtDomain(ctx)
-		if err != nil && !errors.Is(err, errNoDeployment) || err == nil && !look.complete() {
+		trouble, _ := s.domainTrouble()
+		if err != nil && !errors.Is(err, errNoDeployment) || err == nil && (!look.complete() || trouble.any()) {
 			wait = domainLookAgain
 		}
 	}
@@ -259,11 +271,17 @@ func (s *Server) examineDomain(ctx context.Context, dep deployment) domainLook {
 func (s *Server) noteDomainTrouble(look domainLook) {
 	d := &s.domainWatch
 	before := d.trouble
-	now := DomainTrouble{OpenSince: before.OpenSince, TokenRefusedSince: before.TokenRefusedSince}
-	// Somebody who did not answer changes nothing about what was found before.
-	if look.Door == nil || look.Door.State == doorClosed || look.Door.State == doorUnknown {
+	now := domainTrouble{
+		OpenSince: before.OpenSince, TokenRefusedSince: before.TokenRefusedSince,
+		DoorKnown:        before.DoorKnown || look.Door != nil && look.Door.State != doorSilent,
+		TokenKnown:       before.TokenKnown || look.Token == nil || look.Token.State != tokenUnknown,
+		CertificateKnown: before.CertificateKnown || look.Certificate == nil || look.Certificate.State != certificateNoAnswer,
+	}
+	// Somebody who did not answer changes nothing about what was found before, and neither
+	// does a door that nobody looks at, while a disconnect waits.
+	if look.Door != nil && (look.Door.State == doorClosed || look.Door.State == doorUnknown) {
 		now.OpenSince = time.Time{}
-	} else if look.Door.State == doorOpen && now.OpenSince.IsZero() {
+	} else if look.Door != nil && look.Door.State == doorOpen && now.OpenSince.IsZero() {
 		now.OpenSince = look.CheckedAt
 		s.log.Error("domain.door", slog.String("reason", "the console answers over its domain without the sign-in of Cloudflare"),
 			slog.String("action", "see Domain & Network in the console"))
@@ -278,14 +296,20 @@ func (s *Server) noteDomainTrouble(look domainLook) {
 	if c := look.Certificate; c != nil {
 		switch c.State {
 		case certificateNoAnswer:
-			now.CertificateUntil, now.CertificateEnding = before.CertificateUntil, before.CertificateEnding
+			now.CertificateUntil, now.CertificateEnding, now.CertificateWrong = before.CertificateUntil, before.CertificateEnding, before.CertificateWrong
+		case certificateOther, certificateNoTLS:
+			now.CertificateWrong = c.State
 		case certificateValid, certificateOld, certificateEnding, certificateExpired:
 			now.CertificateUntil = *c.NotAfter
-			now.CertificateEnding = c.State == certificateEnding || c.State == certificateExpired
+			now.CertificateEnding = c.State == certificateExpired || c.endsSoon
 		}
 		if now.CertificateEnding && !before.CertificateEnding {
-			s.log.Warn("domain.certificate", slog.String("reason", "the certificate of the databases was not renewed in time"),
+			s.log.Warn("domain.certificate", slog.String("reason", "the certificate of the databases ends soon, and no newer one is in use"),
 				slog.Time("valid_until", now.CertificateUntil), slog.String("action", "see Domain & Network in the console"))
+		}
+		if now.CertificateWrong != "" && before.CertificateWrong == "" {
+			s.log.Error("domain.certificate", slog.String("reason", "the databases show no certificate for the domain"), slog.String("state", c.State),
+				slog.String("action", "see Domain & Network in the console"))
 		}
 	}
 	d.trouble = now
@@ -356,9 +380,9 @@ func judgeCertificate(now time.Time, name string, ports []databasePort, renewal 
 		if certificateRank[state] <= certificateRank[look.State] {
 			continue
 		}
-		look.State, look.Service, look.NotAfter, look.RenewedUntil = state, port.service, nil, nil
+		look.State, look.Service, look.NotAfter, look.RenewedUntil, look.endsSoon = state, port.service, nil, nil, false
 		if port.err == nil {
-			look.NotAfter = &served.NotAfter
+			look.NotAfter, look.endsSoon = &served.NotAfter, served.EndsSoon(now)
 			if state != certificateOther && renewal.Until.After(served.NotAfter) {
 				look.RenewedUntil = &renewal.Until
 			}
