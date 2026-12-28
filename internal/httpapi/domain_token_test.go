@@ -227,13 +227,15 @@ func TestReplaceTokenWaitsForARenewalOfTheRootJob(t *testing.T) {
 	for _, name := range []string{"renewal.running", "active.request"} {
 		t.Run(name, func(t *testing.T) {
 			srv, handler, cookie, csrf, _ := newReplaceServer(t)
-			srv.domainTimeouts.tlsIssue, srv.domainTimeouts.tlsClaim = 50*time.Millisecond, 20*time.Millisecond
+			srv.domainTimeouts.tlsIssue, srv.domainTimeouts.tlsClaim = 250*time.Millisecond, 250*time.Millisecond
+			// The job begins right after the request: a request that is worked on already
+			// refuses every change of the domain.
+			id := startReplace(t, srv, handler, cookie, csrf)
 			works := filepath.Join(filepath.Dir(srv.cfg.TLSIssueResultFile), name)
 			if err := os.WriteFile(works, nil, 0o644); err != nil {
 				t.Fatal(err)
 			}
-			id := startReplace(t, srv, handler, cookie, csrf)
-			time.Sleep(400 * time.Millisecond)
+			time.Sleep(700 * time.Millisecond)
 			if view := getDomain(t, handler, cookie); view.Activity == nil || !view.Activity.InProgress {
 				t.Fatalf("activity = %+v", view.Activity)
 			}
