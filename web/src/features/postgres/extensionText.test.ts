@@ -158,6 +158,14 @@ describe("versions", () => {
     expect(lineOf("vector", read({ vector: installed() }, { available: false, reason: "job_missing", major: 0 })).text).toBe("Version 0.8.1, made for this PostgreSQL.");
     const waits = (version: string, held = false) => lineOf("vector", read({ vector: { ...installed(), update: { version, held } } }));
     expect(waits("1.0.0-1.pgdg24.04+1")).toEqual({ text: "Version 0.8.1. Version 1.0.0 waits in the updates of this server.", waits: true });
+    // ip4r calls itself 2.4 in every package 2.4.x.
+    expect(lineOf("ip4r", read({ ip4r: { ...installed(), version: "2.4", update: { version: "2.4.4-1.pgdg24.04+1", held: false } } }))).toEqual({
+      text: "Version 2.4. A newer package of it waits in the updates of this server.",
+      waits: true,
+    });
+    expect(lineOf("ip4r", read({ ip4r: { ...installed(), version: "2.4", update: { version: "2.41-1", held: false } } })).text).toBe(
+      "Version 2.4. Version 2.41 waits in the updates of this server.",
+    );
     expect(waits("nightly")).toEqual({ text: "Version 0.8.1. A newer one waits in the updates of this server.", waits: true });
     expect(waits("", true)).toEqual({ text: "Version 0.8.1. A newer one is held back on this server.", waits: false });
     expect(waits("0.8.1-3.pgdg24.04+1")).toEqual({ text: "Version 0.8.1, the newest for PostgreSQL 18.", waits: false });
@@ -189,7 +197,7 @@ describe("an update", () => {
     expect(advised).toEqual(["vector", "postgis", "h3", "cube", "citext", "hstore", "ltree", "ip4r", "isn", "seg", "lo"]);
     expect(updateAdvice("hypopg", false)).toEqual({
       before: "",
-      after: "Restart your application afterwards, because connections that stay open can go on with the old version.",
+      after: "Restart your application afterwards. If it uses port 6432, restart PgBouncer too. In a connection that stays open, queries that use the extension can fail.",
     });
     expect(updateAdvice("pg_trgm", true)).toEqual({ before: "", after: "" });
   });

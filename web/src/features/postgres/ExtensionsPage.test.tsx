@@ -469,7 +469,7 @@ it("updates an extension in the one database that has an older version", async (
     "Gives the database blog version 0.8.1 instead of 0.8.0. Your data stays. If something is in the way, nothing changes.",
   );
   expect(dialog).toHaveTextContent("Your tables can hold values of its types, so make sure there is a backup from the last day.");
-  expect(dialog).toHaveTextContent("Restart your application afterwards, because connections that stay open can go on with the old version.");
+  expect(dialog).toHaveTextContent("Restart your application afterwards. If it uses port 6432, restart PgBouncer too.");
   await agree("Update");
   expect(sent).toEqual([
     { action: "extension-update", csrf: "csrf", body: { extension: "vector", version: "0.8.1", targets: ["blog"], owner_password: secret } },
@@ -567,6 +567,42 @@ it("names what of PostGIS keeps its version, and leads from the window to the ba
   expect(onSelectArticle).toHaveBeenLastCalledWith("postgres-extensions", articlePlace("update"));
   fireEvent.click(within(dialog).getByRole("button", { name: "Open backups" }));
   expect(onNavigate).toHaveBeenLastCalledWith("backups");
+  // PgBouncer is restarted there, and it keeps connections with the old program.
+  fireEvent.click(within(dialog).getByRole("button", { name: "Go to Restart" }));
+  expect(onOpenUpdates).toHaveBeenLastCalledWith("restart");
+});
+
+it("updates a database with any name together with the others", async () => {
+  const names = ['Café "x"', "blog", "my-shop"];
+  list = extensionsAnswer({ vector: { ...installed(names.map((name) => ({ name, version: "0.8.1" }))), version: "1.0.0" } }, { databases: names });
+  await open();
+  press("Update in all databases: pgvector to 1.0.0");
+  await agree("Update");
+  expect(sent[0]).toMatchObject({ action: "extension-update", body: { targets: names } });
+});
+
+it("names every database that kept its version, however many they are", async () => {
+  // Only here stands which of them has which reason.
+  const names = Array.from({ length: 20 }, (_, index) => `website_${String(index + 1).padStart(2, "0")}`);
+  list = extensionsAnswer({ vector: { ...installed(names.map((name) => ({ name, version: "0.8.1" }))), version: "1.0.0" } }, { databases: names });
+  await open();
+  press("Update in all databases: pgvector to 1.0.0");
+  await agree("Update");
+  care.run = careRun({
+    action: "extension-update",
+    extension: "vector",
+    version: "1.0.0",
+    targets: names,
+    refused: names.slice(5, 14).map((database) => ({ database, failed: "still_used" })),
+    failed: "some_databases",
+    done: 20,
+    total: 20,
+  });
+  await settle(2000);
+  await settle();
+  expect(within(section("Last action")).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+    "website_06, website_07, website_08, website_09, website_10, website_11, website_12, website_13 and website_14: a view or a function uses a part that the update replaces.",
+  ]);
 });
 
 it("offers no update where it cannot be done, and none that leads back", async () => {

@@ -1,4 +1,4 @@
-import { Fragment, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Extension, ExtensionDatabase, Extensions, ExtensionUse } from "../../api/extensions";
 import type { CareRun } from "../../api/server";
 import { IsolatedText } from "../../components/AuditText";
@@ -7,7 +7,7 @@ import NameText from "../../components/NameText";
 import type { SectionId, UpdatesPart } from "../../nav";
 import { displayText } from "../../text/displayText";
 import { countOf } from "../../text/formatCount";
-import { Said } from "../backups/BackupParts";
+import { Names, Said } from "../backups/BackupParts";
 import type { CareQuestion } from "../server/CareDialog";
 import { downWith, isBusy } from "../server/careText";
 import { plainText } from "../server/words";
@@ -71,19 +71,6 @@ type ExtensionRowProps = {
   onOpenUpdates: (part: UpdatesPart) => void;
   onSelectArticle: (id: string, place?: string) => void;
 };
-
-/** Names in a sentence, each where a name may wrap. Of many only the first, except where nothing else tells the rest. */
-export function Names({ values, all = false }: { values: readonly string[]; all?: boolean }) {
-  const shown = values.length > 4 && !all ? values.slice(0, 3) : values;
-  const more = values.length - shown.length;
-  return shown.map((value, index) => (
-    <Fragment key={value}>
-      {index === 0 ? "" : index === shown.length - 1 && more === 0 ? " and " : ", "}
-      <IsolatedText value={value} identifier />
-      {index === shown.length - 1 && more > 0 ? ` and ${more} more` : ""}
-    </Fragment>
-  ));
-}
 
 /** One extension: its name, what it is for, how it stands on this server, and at most one thing to do. */
 export default function ExtensionRow({
@@ -160,7 +147,14 @@ export default function ExtensionRow({
               </button>
             </p>
           ) : null}
-          {after ? <p>{after}</p> : null}
+          {after ? (
+            <p>
+              {after}{" "}
+              <button type="button" className="doc-link" onClick={() => onOpenUpdates("restart")}>
+                Go to Restart
+              </button>
+            </p>
+          ) : null}
           {others.length > 0 ? (
             <p>
               <Names values={others} /> {others.length === 1 ? "keeps its version, because it was" : "keep their versions, because they were"} added by hand.
