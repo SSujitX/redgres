@@ -1,4 +1,6 @@
+import type { Backups } from "../../api/backups";
 import type { ApiErrorBody } from "../../api/client";
+import { newestToSend } from "./backupText";
 
 export type DropRefusal = {
   text: string;
@@ -8,11 +10,12 @@ export type DropRefusal = {
   fileOf: string;
 };
 
+const notAway = "The last tested backup has not left this server yet. Download it first.";
 const none = "There is no backup that could bring this database back. Make one first.";
 
 const refusals: Partial<Record<string, string>> = {
   "Backup is older than 24 hours.": "The last backup is older than 24 hours. Make a new one first.",
-  "Off-host copy is incomplete.": "The last tested backup has not left this server yet. Download it, or send it away with Copy now.",
+  "Off-host copy is incomplete.": notAway,
   "Restore evidence is missing or stale.": "The last backup did not pass its restore test. Make a new one first.",
   "Backup has no matching PostgreSQL artifact.": "The last backup is without this database. Make a new one first.",
   "Backup manifest is invalid.": none,
@@ -28,10 +31,26 @@ const untested: Partial<Record<string, string>> = {
 };
 
 /**
+ * What brings the backup with the ID `asked` away. Copy now sends only the newest one, and with several a day that is
+ * often one without a test. The copies of before may hold the tested one, so nothing is said about that then.
+ */
+function howToTake(asked: string, known: Backups | null): string {
+  const newest = known?.copies?.on ? newestToSend(known.backups) : undefined;
+  if (newest === undefined || !known?.backups.some(({ id }) => id === asked)) {
+    return notAway;
+  }
+  if (newest.id !== asked) {
+    return "A newer backup was made after the last tested one. Download the last tested one first.";
+  }
+  return known.copies?.available ? "The last tested backup has not left this server yet. Download it, or send it away with Copy now." : notAway;
+}
+
+/**
  * Why a database is not deleted because of its backup, in words that say what to do. Null for every other reason.
  * One that is `foreign` was not managed by Redgres when the last backup was made, and its file does not have it.
+ * `known` is what the page knows of the backups.
  */
-export function dropRefusal(error: ApiErrorBody["error"], foreign: boolean): DropRefusal | null {
+export function dropRefusal(error: ApiErrorBody["error"], foreign: boolean, known: Backups | null): DropRefusal | null {
   const { message = "", fields } = error ?? {};
   if (fields?.reason === "confirm_file") {
     return { text: "The last backup was downloaded. Say below that you have its file.", leads: false, fileOf: fields.backup_id ?? "" };
@@ -40,7 +59,7 @@ export function dropRefusal(error: ApiErrorBody["error"], foreign: boolean): Dro
     return { text: "The last backup is from before Redgres managed this database, so no download has it. Make a new one first.", leads: true, fileOf: "" };
   }
   if (fields?.reason === "not_downloaded") {
-    return { text: "The last tested backup has not left this server yet. Download it, or send it away with Copy now.", leads: true, fileOf: "" };
+    return { text: howToTake(fields.backup_id ?? "", known), leads: true, fileOf: "" };
   }
   if (fields?.reason === "not_tested") {
     return { text: untested[fields.why ?? ""] ?? untested.once_a_day!, leads: true, fileOf: "" };

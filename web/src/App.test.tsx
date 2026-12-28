@@ -5517,7 +5517,7 @@ describe("App session and login", () => {
     expect(dialog).not.toHaveTextContent(/cannot be undone/i);
     // The requirement is known before the dialog opens, not from a refusal.
     expect(details).toHaveTextContent(
-      "For 30 days you can bring it back on the page Backup and restore. Needs a backup from the last 24 hours that passed its restore test, and a copy of it outside this server. A download counts.",
+      "For 30 days you can bring it back on the page Backup and restore. Needs a backup from the last 24 hours that passed its restore test, and a copy of it outside this server. A download counts, and so does a copy that Redgres sent.",
     );
     expect(within(dialog).queryByRole("checkbox")).not.toBeInTheDocument();
     const confirmDatabase = within(dialog).getByLabelText("Confirm database name");

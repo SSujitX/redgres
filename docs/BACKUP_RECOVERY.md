@@ -1,6 +1,6 @@
 # Backup and recovery specification
 
-A successful dump is not proof of recoverability. Redgres makes backup sets by itself, every day unless the owner chooses other days, restores each one into throwaway copies, sends a locked copy to a storage or another server when the owner has named one, and hands it to a command of the owner when there is one. This document describes what exists, its limits, and how to restore.
+A successful dump is not proof of recoverability. Redgres makes backup sets by itself, every day unless the owner chooses other days, restores one of each day and each that was made by hand into throwaway copies, sends a locked copy to a storage or another server when the owner has named one, and hands it to a command of the owner when there is one. This document describes what exists, its limits, and how to restore.
 
 ## 1. Recovery objectives
 
