@@ -201,7 +201,8 @@ export function AlertsArticle() {
       <H2>Another web address</H2>
       <p>
         For a program of your own, or a service that takes JSON. Redgres sends every message there with POST. Any answer
-        from 200 to 299 means that it arrived. Redgres follows no redirect, and never calls <code>localhost</code>.
+        from 200 to 299 means that it arrived. Without one within 15 seconds Redgres sends the message again later, so
+        answer first and work after that. Redgres follows no redirect, and never calls <code>localhost</code>.
       </p>
       <Example title="What is sent">{webMessage}</Example>
       <Terms>

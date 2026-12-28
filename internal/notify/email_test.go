@@ -55,6 +55,7 @@ type mailServer struct {
 	refuse   string        // the command that it answers with 550, or 451 with "later:"
 	flood    bool          // never stops talking
 	check    time.Duration // before it says that it takes a letter
+	hangUp   bool          // instead of saying it
 
 	signedIn, from, to, letter string
 	clear                      []string // commands that came before TLS
@@ -168,6 +169,9 @@ func (m *mailServer) talk(conn net.Conn, config *tls.Config) {
 			}
 			m.letter = letter.String()
 			time.Sleep(m.check)
+			if m.hangUp {
+				return
+			}
 			say("250 ok")
 		case "QUIT":
 			say("221 bye")
@@ -287,6 +291,12 @@ func TestEmailServerThatChecksFirst(t *testing.T) {
 		t.Errorf("%v", err)
 	}
 	sender.checkTime = 100 * time.Millisecond
+	if err := sender.Send(t.Context(), mailWay(587), down); !errors.Is(err, NoAnswer) {
+		t.Errorf("%v, want %v", err, NoAnswer)
+	}
+	// A firewall can cut a line on which nobody says anything, and the letter is there too.
+	cut := mailServer{auth: "PLAIN", hangUp: true}
+	sender = cut.start(t, "mail.example.com")
 	if err := sender.Send(t.Context(), mailWay(587), down); !errors.Is(err, NoAnswer) {
 		t.Errorf("%v, want %v", err, NoAnswer)
 	}

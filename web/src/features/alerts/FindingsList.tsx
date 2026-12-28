@@ -23,13 +23,21 @@ function sinceText({ id, level, since, params }: Finding, now: number): { at: st
   if ((level === "note" && !happened) || (id === "backup" && params.reason === "late")) {
     return null; // it says itself what is good to know, or since when there is no backup
   }
-  const at = happened ? (params.at ?? since) : since;
+  // A late copy counts only days after the last one, and a certificate weeks before its end.
+  const dated = Boolean(params.at) && (id === "certificate" || (id === "copy" && params.reason === "late"));
+  const at = happened || dated ? (params.at ?? since) : since;
   const ago = now - Date.parse(at);
+  if (id === "certificate" && dated && ago < 0) {
+    return null; // it says itself in how many days
+  }
   if (ago < 60_000) {
     return { at, text: "Just now." };
   }
   if (happened) {
     return { at, text: `${duration(ago)} ago.` };
+  }
+  if (dated) {
+    return { at, text: `${id === "copy" ? "The last copy arrived" : "It ran out"} ${duration(ago)} ago.` };
   }
   return { at, text: id === "updates" ? `There have been updates to install for ${duration(ago)}.` : `For ${duration(ago)}.` };
 }

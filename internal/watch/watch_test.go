@@ -925,6 +925,62 @@ func TestSomebodyHasThePassword(t *testing.T) {
 	s.open()
 }
 
+// The mail server is away for the two hours in which it happens. That nobody tries any more
+// does not mean that he forgot the password.
+func TestSomebodyHasThePasswordWhileAPlaceIsAway(t *testing.T) {
+	s := newServer(t)
+	log := []SignIn{{ID: 1, At: begin, Address: "192.0.2.1", OK: true}}
+	s.w.Facts.SignIns = func(_ context.Context, after int64) ([]SignIn, int64, error) {
+		return log[min(int(after), len(log)):], int64(len(log)), nil
+	}
+	s.out.refuse["a"] = notify.NoConnection
+	s.minutes(1)
+	log = append(log, SignIn{ID: 2, At: s.now, Address: "203.0.113.9", Code: true})
+	s.minutes(2 * 60)
+	s.told()
+	s.open(MessagesFail, PasswordKnown)
+	delete(s.out.refuse, "a")
+	s.minutes(61)
+	text := s.out.whole[0].Text
+	s.told("a: web-1: somebody has your password")
+	if !strings.Contains(text, "\nIt was on 28 December 2026, 12:01 UTC.\n") {
+		t.Errorf("said %q", text)
+	}
+	s.minutes(24 * 60)
+	s.told("a: web-1: Nobody was stopped at the code for a day")
+}
+
+// A certificate is told three weeks before its end, and a copy days after the last one. The
+// day on which that began is not the one that the owner has to know.
+func TestACertificateAndALateCopyNameTheirDay(t *testing.T) {
+	s := newServer(t)
+	end, last := begin.Add(2*day), begin.Add(-8*day)
+	s.w.Facts.Domain = func(context.Context) (DomainState, error) {
+		return DomainState{CertificateUntil: end, CertificateEnding: true}, nil
+	}
+	s.w.Facts.Copy = func(context.Context) (CopyState, error) {
+		return CopyState{Place: true, Late: true, GoodAt: &last}, nil
+	}
+	said := func(want ...string) {
+		t.Helper()
+		text := s.out.whole[len(s.out.whole)-1].Text
+		for _, one := range want {
+			if !strings.Contains(text, one) {
+				t.Errorf("said %q, want %q", text, one)
+			}
+		}
+		if strings.Contains(text, "Since ") {
+			t.Errorf("said %q", text)
+		}
+	}
+	s.minutes(1)
+	said("no newer one is in use. Programs that check it then refuse to connect.\nIt runs out on 30 December 2026, 12:00 UTC.\n")
+	s.minutes(60)
+	said("The newest backups have no copy outside of this server.\nThe last copy arrived on 20 December 2026, 12:00 UTC.\n")
+	s.minutes(3 * 24 * 60)
+	said("The certificate of the databases has run out. Programs that check it refuse to connect.\nIt ran out on 30 December 2026, 12:00 UTC.\n", "The last copy arrived on 20 December 2026, 12:00 UTC.")
+}
+
 // The day on which the last backup was made decides what an owner restores. A check counts
 // only later than that.
 func TestALateBackupNamesTheLastOne(t *testing.T) {

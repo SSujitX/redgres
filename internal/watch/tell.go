@@ -283,8 +283,9 @@ func (s *state) message(d *delivery, settings Settings, now time.Time, here *tim
 		switch {
 		case r.id == NewAddress && !settings.SignIns:
 			after.Told[r.id] = state
-		case !knows && e.GoodSince != nil:
-			// It came and went while this place could not be reached.
+		case !knows && e.GoodSince != nil && !r.stays:
+			// It came and went while this place could not be reached. What stays in sight is told
+			// all the same: somebody still has the password when he stops trying.
 		case r.id == MessagesFail && e.Params.Reason == SettingsLost:
 			// It was so until a moment ago. Now somebody can be told, so it is over.
 			if knows {
@@ -331,7 +332,7 @@ func (s *state) message(d *delivery, settings Settings, now time.Time, here *tim
 		} else {
 			item.Text, item.Help = Sentence(f, now), wordsFor(f).help
 			paragraph := item.Text
-			if line := when(f, here); line != "" {
+			if line := when(f, now, here); line != "" {
 				paragraph += "\n" + line
 			}
 			paragraphs = append(paragraphs, paragraph+"\n"+item.Help)
@@ -403,11 +404,18 @@ func needs(n int) string {
 
 // when says since when something is wrong, or when it happened. The page has the same in
 // FindingsList.tsx.
-func when(f Finding, here *time.Location) string {
+func when(f Finding, now time.Time, here *time.Location) string {
 	at := f.Params.At
 	switch {
 	case f.ID == Backup && f.Params.Reason == BackupLate && at != nil:
 		return "The last one is from " + moment(*at, here) + "." // it counts only half a day after it was due
+	case f.ID == Copy && f.Params.Reason == CopyLate && at != nil:
+		return "The last copy arrived on " + moment(*at, here) + "." // it counts only days after that
+	case f.ID == CertificateEnds && at != nil: // the check begins three weeks before the end
+		if at.After(now) {
+			return "It runs out on " + moment(*at, here) + "."
+		}
+		return "It ran out on " + moment(*at, here) + "."
 	case f.ID == UpdatesWait:
 		return "There have been updates to install since " + moment(f.Since, here) + "."
 	case f.ID == SignInsRefused && at != nil:
