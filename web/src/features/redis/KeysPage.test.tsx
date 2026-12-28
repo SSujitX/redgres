@@ -233,8 +233,12 @@ describe("finding keys", () => {
           ? Response.json({ keys: [], cursor: "" })
           : undefined,
     );
-    render(<KeysPage csrf="c" />);
+    const onNavigate = vi.fn();
+    render(<KeysPage csrf="c" onNavigate={onNavigate} />);
     expect(await screen.findByRole("heading", { name: "Redis holds no keys yet." })).toBeInTheDocument();
+    // The step it names is one press away.
+    fireEvent.click(screen.getByRole("button", { name: "Create an ACL user" }));
+    expect(onNavigate).toHaveBeenCalledExactlyOnceWith("redis");
   });
 
   it("says when Redis cannot be reached", async () => {

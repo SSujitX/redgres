@@ -103,7 +103,7 @@ export function SectionPage({
   }
 
   if (section === "redis-keys") {
-    return <KeysPage csrf={csrf} start={focusKeys} onOpened={onOpenedKeys} />;
+    return <KeysPage csrf={csrf} start={focusKeys} onOpened={onOpenedKeys} onNavigate={onNavigate} />;
   }
 
   if (section === "redis") {

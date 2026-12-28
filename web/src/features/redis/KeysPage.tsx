@@ -6,6 +6,7 @@ import LoadProblem from "../../components/LoadProblem";
 import { confirmLeave } from "../../components/leaveGuard";
 import NameText from "../../components/NameText";
 import { namesFade } from "../../components/ItemStrip";
+import type { SectionId } from "../../nav";
 import { displayText } from "../../text/displayText";
 import { countOf, formatCount } from "../../text/formatCount";
 import IndexList from "../data/IndexList";
@@ -30,11 +31,13 @@ export default function KeysPage({
   csrf,
   start = allKeys,
   onOpened,
+  onNavigate = () => {},
 }: {
   csrf: string;
   start?: KeysPlace;
   /** What is open now, for the way back. */
   onOpened?: (place: KeysPlace) => void;
+  onNavigate?: (section: SectionId) => void;
 }) {
   /** The group whose inner groups the index shows. */
   const [level, setLevel] = useState(start.level);
@@ -184,7 +187,10 @@ export default function KeysPage({
           <EngineMark service="redis" size={32} />
           <h2>Redis holds no keys yet.</h2>
           <p className="muted-copy">
-            Create an ACL user and give your app its connection URL. What the app stores then appears here.
+            <button type="button" className="doc-link" onClick={() => onNavigate("redis")}>
+              Create an ACL user
+            </button>{" "}
+            and give your app its connection URL. What the app stores then appears here.
           </p>
         </div>
       ) : (
