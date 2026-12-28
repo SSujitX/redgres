@@ -176,6 +176,8 @@ describe("a backup file on the first page of a new server", () => {
     stubServer();
     await openRestore();
     expect(current().getByText("The file you downloaded under Backup and restore, or a copy that Redgres sent to another place. It stays locked on its way.")).toBeTruthy();
+    // In that window the installer mostly still waits for the account, and would take the command for nothing.
+    expect(current().getByText(/^The server can also load such a copy itself\. Run this in the window where you installed Redgres\. .* press Ctrl\+C there first\./)).toBeTruthy();
     const load = wholeCommand("sudo /opt/redgres/current/redgres backup fetch");
     expect(current().getByText(load)).toBeTruthy();
     await choose(backupFile());

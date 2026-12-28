@@ -135,6 +135,16 @@ describe("DomainNetworkPage OAuth result", () => {
     render(<DomainNetworkPage csrf={csrf} oauthResult="connected" />);
     expect(await screen.findByText(copy)).toBeInTheDocument();
   });
+
+  it("has the step again when Cloudflare sent the owner back without an authorization", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => json(200, { ...connected, credential: "none" })),
+    );
+    render(<DomainNetworkPage csrf={csrf} oauthResult="failed" />);
+    expect(await screen.findByText(/Start the connection again, and sign in at Cloudflare with the account that has this domain\./)).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Connect Cloudflare OAuth" })).toBeInTheDocument();
+  });
 });
 
 describe("DomainNetworkPage OAuth connection", () => {

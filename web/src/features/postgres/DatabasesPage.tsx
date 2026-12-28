@@ -1055,7 +1055,7 @@ export default function DatabasesPage({
       if (controller.signal.aborted) {
         return;
       }
-      const refusal = result.status === 200 ? null : dropRefusal(result.body.error, isForeign(db, backups?.backups ?? []));
+      const refusal = result.status === 200 ? null : dropRefusal(result.body.error, isForeign(db, backups?.backups ?? []), backups);
       if (refusal) {
         setDropRefused(refusal);
         // The server knows a newer backup than this page, or another download.
@@ -1564,7 +1564,7 @@ export default function DatabasesPage({
                             refused={byHand ? noRights : ""}
                             text={[
                               noReturn === "" ? "For 30 days you can bring it back on the page Backup and restore." : noReturn,
-                              "Needs a backup from the last 24 hours that passed its restore test, and a copy of it outside this server. A download counts.",
+                              "Needs a backup from the last 24 hours that passed its restore test, and a copy of it outside this server. A download counts, and so does a copy that Redgres sent.",
                             ]
                               .filter(Boolean)
                               .join(" ")}

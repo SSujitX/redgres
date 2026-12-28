@@ -165,7 +165,7 @@ export default function RestoredServer({ asked, onNavigate, onOpenSettings, onOp
           here too.
         </li>
         <li>
-          If the old server sent its backups away, or made them at other times, set that up again under{" "}
+          If the old server sent its backups away, or made them at times that you chose, set that up again under{" "}
           <button type="button" className="doc-link" onClick={() => onNavigate("backups")}>
             Backup and restore
           </button>

@@ -222,6 +222,11 @@ export function isForeign(database: string, backups: Backup[]): boolean {
   return outsideOf(backups).includes(database);
 }
 
+/** The one that Copy now sends, and no older one. */
+export function newestToSend(backups: Backup[]): Backup | undefined {
+  return backups.find(({ by, file_bytes }) => by !== "file" && file_bytes !== null);
+}
+
 /** Why a database that is deleted now does not come back, or empty when it does. */
 export function whyGone(database: string, { backup, backups }: Pick<Backups, "backup" | "backups">): string {
   if (isForeign(database, backups)) {

@@ -7,7 +7,7 @@ import ProgressBar from "../../components/ProgressBar";
 import { headingPlace } from "../docs/places";
 import { sizeOf } from "../server/words";
 import { repair } from "../server/MissingHelper";
-import { momentIn } from "./backupText";
+import { momentIn, newestToSend } from "./backupText";
 import { Said, WayButton, type Go } from "./BackupParts";
 import { CopiesPlaceDialog, CopiesRestDialog, EndCopiesDialog, StartCopiesDialog } from "./CopiesDialogs";
 import { copiesHeading, copyState, keptThere, placePhrase, placeTrouble } from "./copiesText";
@@ -32,7 +32,7 @@ export default function CopiesCard({ copies, backups, csrf, go, look, accept }: 
   const [refusal, setRefusal] = useState("");
   const opener = useRef<HTMLElement | null>(null);
   const { on, place, last, good } = copies;
-  const newest = backups.find(({ by, file_bytes }) => by !== "file" && file_bytes !== null);
+  const newest = newestToSend(backups);
   const running = last?.running === true;
   const why = !running && last?.failed ? placeTrouble(last.failed, last.detail, place) : "";
   const notDeleted = copies.not_deleted ? placeTrouble(copies.not_deleted, "", place) : "";

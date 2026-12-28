@@ -67,7 +67,7 @@ it("says from which backup the server came, and what only the owner can do", asy
   fireEvent.click(screen.getByRole("button", { name: "alerts" }));
   expect(go.onOpenSettings).toHaveBeenLastCalledWith("alerts");
   // So are the place for the copies and the times of the backups.
-  expect(words()).toContain("If the old server sent its backups away, or made them at other times, set that up again under Backup and restore. Until then no copy leaves this server.");
+  expect(words()).toContain("If the old server sent its backups away, or made them at times that you chose, set that up again under Backup and restore. Until then no copy leaves this server.");
   fireEvent.click(screen.getByRole("button", { name: "Backup and restore" }));
   expect(go.onNavigate).toHaveBeenLastCalledWith("backups");
 });

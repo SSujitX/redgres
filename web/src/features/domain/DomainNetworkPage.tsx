@@ -189,7 +189,8 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
   const [redisInsightHostname, setRedisInsightHostname] = useState("");
   const [originIP, setOriginIP] = useState("");
   const [dnsProvider, setDnsProvider] = useState<"cloudflare" | "manual">("cloudflare");
-  const [authMethod, setAuthMethod] = useState<"api_token" | "oauth">("api_token");
+  // Whoever comes back from Cloudflare without an authorization chose OAuth before, and needs its step again.
+  const [authMethod, setAuthMethod] = useState<"api_token" | "oauth">(oauthResult ? "oauth" : "api_token");
   const [manualInstructions, setManualInstructions] = useState<string[]>([]);
   const [manualVerifyBusy, setManualVerifyBusy] = useState(false);
   const [manualVerifyError, setManualVerifyError] = useState("");
