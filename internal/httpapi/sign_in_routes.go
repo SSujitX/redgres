@@ -293,7 +293,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			// A crowd has as many addresses as it likes, so it is one row in the audit log.
 			s.noteRefused(r, auth.SignInRefused, "crowd", username, crowdQuiet)
-			writeRetryAfter(w, turnEvery)
+			writeRetryAfter(w, maxWaiting*turnEvery) // by then all who wait now had their turn
 			s.writeError(w, r, http.StatusTooManyRequests, CodeRateLimited, signInBusyMessage)
 			return
 		}

@@ -568,8 +568,8 @@ func TestGuessingFromEverywhereSlowsStrangersOnly(t *testing.T) {
 	// A crowd has any number of addresses, and is one row in the audit log.
 	for n := range 30 {
 		limited := f.want(f.password(ownerPassword, fmt.Sprintf("2001:db8:7:%x::1", n)), 429, CodeRateLimited)
-		if limited.header.Get("Retry-After") == "" {
-			t.Error("no Retry-After")
+		if got := limited.header.Get("Retry-After"); got != "11" {
+			t.Errorf("Retry-After %q", got)
 		}
 	}
 	if got := f.audited(auth.SignInRefused, "rate_limited"); got != 1 {
