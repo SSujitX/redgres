@@ -89,6 +89,21 @@ func endedWith(t *testing.T, what string, done <-chan error, code string) {
 	}
 }
 
+// cutOff is for a connection that is ended between two statements. The next one finds it
+// closed, and does not always get to read why.
+func cutOff(t *testing.T, what string, conn *pgx.Conn, done <-chan error) {
+	t.Helper()
+	select {
+	case err := <-done:
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code != "57P01" || !conn.IsClosed() {
+			t.Fatalf("%s: %v", what, err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatalf("%s still runs", what)
+	}
+}
+
 // TestLiveActivity makes a server slow in the three usual ways, and looks at it as a role
 // with exactly the rights that the installer gives the console: a query that takes long,
 // one that waits for another, and a transaction that somebody forgot.
@@ -378,13 +393,13 @@ func TestLiveActivityEndsABusyJob(t *testing.T) {
 		t.Fatalf("Create: %v", err)
 	}
 	open := func() *pgx.Conn { return livePGConn(t, l.host, l.port, shop, "app_"+shop, created.Password) }
-	end := func(what string, one postgresadmin.ActivitySession, done <-chan error) {
+	end := func(what string, one postgresadmin.ActivitySession, conn *pgx.Conn, done <-chan error) {
 		t.Helper()
 		time.Sleep(400 * time.Millisecond) // the owner reads the question
 		if ended, err := l.svc.EndConnection(ctx, sessionID(t, one)); err != nil || !ended.Stopped {
 			t.Fatalf("%s: %+v %v", what, ended, err)
 		}
-		endedWith(t, what, done, "57P01")
+		cutOff(t, what, conn, done)
 	}
 	freed := func(what string, done <-chan error) {
 		t.Helper()
@@ -411,7 +426,7 @@ func TestLiveActivityEndsABusyJob(t *testing.T) {
 	if _, err := l.svc.CancelQuery(ctx, sessionID(t, one)); !errors.Is(err, postgresadmin.ErrConflict) {
 		t.Fatalf("a query that is long over: %v", err)
 	}
-	end("the job", one, jobDone)
+	end("the job", one, job, jobDone)
 	freed("the visitor", visitorDone)
 
 	// A lock of the whole connection outlives every transaction. Between two of them the
@@ -423,7 +438,7 @@ func TestLiveActivityEndsABusyJob(t *testing.T) {
 	if one.State != postgresadmin.SessionIdle || one.TransactionSeconds != nil || !one.MayEnd {
 		t.Fatalf("the lock of a connection: %+v", one)
 	}
-	end("the lock of a connection", one, busy(job, "SELECT 1"))
+	end("the lock of a connection", one, job, busy(job, "SELECT 1"))
 	freed("the one behind that lock", visitorDone)
 }
 

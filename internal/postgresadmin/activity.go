@@ -220,7 +220,7 @@ type EndedSession struct {
 
 const (
 	sessionGoneMessage     = "This has ended by itself in the meantime. Nothing was stopped."
-	sessionMovedMessage    = "What this connection was doing has ended by itself, and it does something else now. Nothing was stopped."
+	sessionMovedMessage    = "What this connection was doing has ended by itself, and the connection goes on. Nothing was stopped."
 	sessionKeptMessage     = "Redgres stops only the queries and connections of project users. This one belongs to PostgreSQL, to Redgres itself or to an administrator."
 	sessionByHandMessage   = "The user of this connection was made by hand, and Redgres has no rights on it. So nothing was stopped."
 	nothingRunsMessage     = "No query runs in this connection, so there is nothing to cancel. End the connection instead."
@@ -472,7 +472,7 @@ const sessionColumns = `
 	COALESCE((EXTRACT(EPOCH FROM s.query_start) * 1000000)::pg_catalog.int8, 0),
 	COALESCE(GREATEST(EXTRACT(EPOCH FROM pg_catalog.clock_timestamp() - s.query_start), 0)::pg_catalog.int8, 0),
 	COALESCE(GREATEST(EXTRACT(EPOCH FROM pg_catalog.clock_timestamp() - s.state_change), 0)::pg_catalog.int8, 0),
-	GREATEST(EXTRACT(EPOCH FROM pg_catalog.clock_timestamp() - s.xact_start), 0)::pg_catalog.int8,
+	CASE WHEN s.xact_start IS NOT NULL THEN GREATEST(EXTRACT(EPOCH FROM pg_catalog.clock_timestamp() - s.xact_start), 0)::pg_catalog.int8 END,
 	COALESCE(pg_catalog.substring(pg_catalog.textsend(s.query), 1, 4096), '')`
 
 // Whoever holds another one back is in the list, whatever it does: that is mostly a

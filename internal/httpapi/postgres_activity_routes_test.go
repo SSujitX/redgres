@@ -186,7 +186,7 @@ func TestActivityRefusals(t *testing.T) {
 	}{
 		"another query runs": {first(func(s *postgresadmin.SessionFacts) { s.QueryStart++ }), "cancel", http.StatusConflict, CodeConflict, "ended by itself", "shop"},
 		"another connection": {first(func(s *postgresadmin.SessionFacts) { s.BackendStart++ }), "end", http.StatusConflict, CodeConflict, "ended by itself", "process 4211"},
-		"another program":    {first(func(s *postgresadmin.SessionFacts) { s.TransactionStart++ }), "end", http.StatusConflict, CodeConflict, "something else now. Nothing was stopped.", "shop"},
+		"another program":    {first(func(s *postgresadmin.SessionFacts) { s.TransactionStart++ }), "end", http.StatusConflict, CodeConflict, "the connection goes on. Nothing was stopped.", "shop"},
 		"made by hand":       {first(func(s *postgresadmin.SessionFacts) { s.Member = false }), "end", http.StatusForbidden, CodeProtectedResource, "was made by hand", "shop"},
 		"nothing runs":       {first(func(s *postgresadmin.SessionFacts) { s.State = "idle in transaction" }), "cancel", http.StatusConflict, CodeConflict, "nothing to cancel", "shop"},
 		"an administrator":   {first(func(s *postgresadmin.SessionFacts) { s.Superuser = true }), "end", http.StatusForbidden, CodeProtectedResource, "only the queries and connections of project users", "shop"},
