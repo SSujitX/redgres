@@ -1048,14 +1048,18 @@ EOF
 # only together with a secret that the console alone can read. pgAdmin reads it from the file
 # itself: in the settings of the container it would be shown by "docker inspect".
 redgres_expert_tools_compose_yaml() {
-  local pg_image ri_image
+  local pg_image ri_image gate
   pg_image="$(redgres_pgadmin_image_pin)"
   ri_image="$(redgres_redisinsight_image_pin)"
+  # pgAdmin reads the secret when it starts, and only then. With a new one this line is another,
+  # so Compose makes the container again, and the former secret signs in nobody any more.
+  gate="$({ /usr/bin/sha256sum <"$(redgres_pgadmin_dir)/pgadmin.gate"; } 2>/dev/null | /usr/bin/cut -c1-16)" || gate=''
   /usr/bin/cat <<EOF
 services:
   pgadmin:
     image: ${pg_image}
     container_name: redgres-pgadmin
+    labels: { com.redgres.pgadmin.gate: "${gate}" }
     restart: unless-stopped
 $(redgres_compose_log_limit)
     env_file:

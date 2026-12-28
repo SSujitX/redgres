@@ -238,8 +238,7 @@ def walk(port, path, head=None, jar=None):
     return status, path.split("?")[0]
 
 
-def pgadmin():
-    """The owner comes in through the console, and nobody else on this server does."""
+def pgadmin_runs():
     for _ in range(90):
         try:
             if walk(5052, "/misc/ping") == (200, "/misc/ping"):
@@ -247,6 +246,11 @@ def pgadmin():
         except OSError:
             pass
         time.sleep(2)
+
+
+def pgadmin():
+    """The owner comes in through the console, and nobody else on this server does."""
+    pgadmin_runs()
     # The console opens it over its domain only, and this machine has none.
     unit = "/run/systemd/system/redgres.service.d"
     os.makedirs(unit, exist_ok=True)
@@ -261,6 +265,16 @@ def pgadmin():
             walk(5050, ticket.path + "?" + ticket.query, None, jar)
             got = walk(5050, "/browser/", None, jar)
             ok("the owner is signed in to it", got == (200, "/browser/"), got)
+            # pgAdmin is away, and a website waits in its place for the secret.
+            run(["docker", "stop", "redgres-pgadmin"])
+            other = subprocess.Popen(["runuser", "-u", "nobody", "--", "python3", "-m", "http.server", "5052", "--bind", "127.0.0.1"], cwd="/", stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+            time.sleep(3)
+            direct, got = walk(5052, "/direct")[0], walk(5050, "/browser/", None, jar)[0]
+            run(["pkill", "-u", "nobody", "-f", "http.server 5052"])
+            asked = other.communicate(timeout=30)[1]
+            ok("another program in its place gets nothing from the console", (direct, got) == (404, 503) and "/direct" in asked and "/browser" not in asked, (direct, got))
+            run(["docker", "start", "redgres-pgadmin"])
+            pgadmin_runs()
     finally:
         os.remove(unit + "/test.conf")
         os.rmdir(unit)

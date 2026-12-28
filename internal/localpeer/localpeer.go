@@ -29,6 +29,26 @@ func Account(peer, here netip.AddrPort) (uid uint32, ok bool) {
 	if !peer.Addr().Unmap().IsLoopback() && peer.Addr().Unmap() != here.Addr().Unmap() {
 		return 0, false
 	}
+	return search(peer, here)
+}
+
+// Listener returns the number of the account whose program takes the connections to this
+// address of this server, also when it takes those to every address. ok is false when there
+// is none, or when nobody can tell.
+func Listener(at netip.AddrPort) (uid uint32, ok bool) {
+	for _, own := range []netip.Addr{at.Addr().Unmap(), netip.IPv4Unspecified(), netip.IPv6Unspecified()} {
+		nobody := netip.IPv4Unspecified()
+		if !own.Is4() {
+			nobody = netip.IPv6Unspecified()
+		}
+		if uid, ok = search(netip.AddrPortFrom(own, at.Port()), netip.AddrPortFrom(nobody, 0)); ok {
+			return uid, true
+		}
+	}
+	return 0, false
+}
+
+func search(peer, here netip.AddrPort) (uid uint32, ok bool) {
 	// A program that listens for IPv4 and IPv6 at once has its connections in the second table.
 	for _, table := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
 		file, err := os.Open(table)
@@ -56,6 +76,7 @@ func Connector() (uint32, bool) {
 
 // find looks for the socket that the program at peer holds: its own address is peer, and
 // the far one is here. The line with both the other way round is the socket of Redgres.
+// A socket that waits for connections has nothing but zeros as its far address.
 func find(table io.Reader, peer, here netip.AddrPort) (uint32, bool) {
 	lines := bufio.NewScanner(table)
 	lines.Buffer(make([]byte, 0, maxLine), maxLine)

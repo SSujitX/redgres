@@ -854,6 +854,14 @@ read -rsp 'Password of this user: ' PGPASSWORD; export PGPASSWORD; echo`,
     note: "Works as the user of the project, so everything belongs to that user. Either all of it comes in or nothing: after an error the database is as before, and you can run it again.",
   },
   {
+    id: "move-in-limit",
+    group: "move-in",
+    title: "Let the user of an import sort a very large index",
+    text: `runuser -u postgres -- psql -v user="$ROLE" <<<'ALTER ROLE :"user" SET temp_file_limit = -1'`,
+    effect: "changes",
+    note: "Only after the error “temporary file size exceeds temp_file_limit”. Then run the import again. When it is done, type the same with RESET temp_file_limit instead of SET temp_file_limit = -1, so that one query of this user cannot fill the disk.",
+  },
+  {
     id: "move-in-sql",
     group: "move-in",
     title: "Fill the new database from a .sql file",
@@ -1282,7 +1290,7 @@ SELECT count(*) = 1 AS here FROM pg_database WHERE datname = :'db'::name \\gset
 \\if :here
 \\echo :db is still there. Put it aside first. Nothing was changed.
 \\else
-\\! "$PG/pg_restore" --create --exit-on-error --dbname=template1 <&3
+\\! PGOPTIONS="$PGOPTIONS -c temp_file_limit=-1" "$PG/pg_restore" --create --exit-on-error --dbname=template1 <&3
 \\if :SHELL_ERROR
 SET client_min_messages = warning;
 DROP DATABASE IF EXISTS :"db" WITH (FORCE);

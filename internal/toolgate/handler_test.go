@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -196,6 +197,13 @@ func TestGateProvesItselfToPgAdmin(t *testing.T) {
 	}
 	gate.RemoteUser = "admin@redgres.com"
 	gate.SecretFile = secret
+	account, listens := uint32(pgAdminAccount), true
+	gate.listener = func(at netip.AddrPort) (uint32, bool) {
+		if "http://"+at.String() != upstream.URL {
+			t.Errorf("asked who listens at %s", at)
+		}
+		return account, listens
+	}
 
 	write("first-canary\n")
 	if rec := ask(gate); rec.Code != http.StatusOK || got.Get("X-Pgadmin-Webserver-Secret") != "first-canary" || got.Get("X-Forwarded-User") != "admin@redgres.com" {
@@ -213,9 +221,32 @@ func TestGateProvesItselfToPgAdmin(t *testing.T) {
 			t.Fatalf("with a secret of %d bytes = %d, asked pgAdmin %t", len(text), rec.Code, calls != before)
 		}
 	}
+	// The port of pgAdmin while it is away: a website that listens there gets nothing.
+	write("third-canary\n")
+	for name, c := range map[string]struct {
+		account uint32
+		listens bool
+		says    string
+	}{
+		"another program":    {33, true, "ss -ltnp 'sport = :"},
+		"root":               {0, true, "Another program"},
+		"nobody, or unknown": {pgAdminAccount, false, "pgAdmin does not answer."},
+	} {
+		account, listens = c.account, c.listens
+		if rec := ask(gate); rec.Code != http.StatusServiceUnavailable || calls != before || rec.Header().Get("Cache-Control") != "no-store" ||
+			!strings.Contains(rec.Body.String(), c.says) || strings.Contains(rec.Body.String(), "canary") {
+			t.Errorf("%s = %d %s, asked it %t", name, rec.Code, rec.Body, calls != before)
+		}
+	}
+	account, listens = pgAdminAccount, true
+	if rec := ask(gate); rec.Code != http.StatusOK {
+		t.Fatalf("with pgAdmin again = %d", rec.Code)
+	}
+	before = calls
 	gate.SecretFile = filepath.Join(filepath.Dir(secret), "missing")
-	if rec := ask(gate); rec.Code != http.StatusServiceUnavailable || calls != before || strings.Contains(rec.Body.String(), "missing") {
-		t.Fatalf("without the file = %d", rec.Code)
+	// upgrade.sh takes --repair, install.sh does not.
+	if rec := ask(gate); rec.Code != http.StatusServiceUnavailable || calls != before || strings.Contains(rec.Body.String(), "missing") || !strings.Contains(rec.Body.String(), "Run upgrade.sh with --repair") {
+		t.Fatalf("without the file = %d %s", rec.Code, rec.Body)
 	}
 
 	// Redis Insight has no secret, and never gets one that a browser sends.

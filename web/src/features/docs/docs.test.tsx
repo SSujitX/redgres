@@ -380,6 +380,21 @@ describe("Restore by hand", () => {
       .replace("PROJECT_USER", "app_shop");
     expect(guide).toContain(text);
   });
+
+  // ADR-033: the limit counts for postgres, too, and an index of a large table needs more. But a
+  // project user may not lift it, and could not sign in from a shell in which all commands do.
+  it("lift the limit for temporary files for each restore as postgres, and for nothing else", async () => {
+    const files = await vi.importActual<{ readFileSync(path: string, encoding: "utf8"): string }>("node:fs");
+    const guide = files.readFileSync("../docs/BACKUP_RECOVERY.md", "utf8");
+    const restores = guide.split("\n").filter((line) => /pg_restore" --create .*--dbname=/.test(line));
+    expect(restores).toHaveLength(2);
+    for (const line of [...restores, command("restore-database").text]) {
+      expect(line).toContain('PGOPTIONS="$PGOPTIONS -c temp_file_limit=-1" ');
+    }
+    for (const system of systems) {
+      expect(lookupCommand("restore-choose", system)!.text).not.toContain("temp_file_limit");
+    }
+  });
 });
 
 describe("CommandLine", () => {

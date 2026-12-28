@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The load of ADR-033 on the PostgreSQL and the PgBouncer of a finished installation, as root:
 # 20 websites with 40 clients each ask at the same time, one more comes late, and the console
-# gets in when the websites have used up what is theirs. Makes databases, so never on a server
+# gets in when the websites have used up what is theirs. And one website that takes what it can
+# get leaves the others their part. Makes databases, so never on a server
 # that has any. usage: load.sh [SECONDS]
 # Prints one line "ok ..." or "not ok ..." for each check, and never a password.
 set -uo pipefail
@@ -77,6 +78,27 @@ echo "       ${pages} pages in ${seconds} s; ${seen} clients at PgBouncer, ${ope
 is 'all of them were connected at the same time' yes "$([[ "${seen}" -ge $((sites * clients)) ]] && echo yes || echo "${seen}")"
 is 'a website that comes late gets its answer' 0 "${late}"
 is 'the console signs in meanwhile' redgres_admin "${console}"
+
+# PgBouncer asks for the passwords of all clients in the database postgres, and every website may work there, too.
+for _ in 1 2; do
+  psql -XAtq -h 127.0.0.1 -p 6432 -U "$(name 1)" -d postgres -c 'SELECT pg_sleep(20)' >/dev/null 2>"${work}/holds" &
+done
+sleep 3
+is 'two long queries of one website in the database postgres are running' 2 "$(root_sql "SELECT count(*) FROM pg_stat_activity WHERE usename = '$(name 1)' AND datname = 'postgres' AND state = 'active'")"
+is 'and another website still signs in' 1 "$(psql -XAtq -h 127.0.0.1 -p 6432 -U "$(name 2)" -d "$(name 2)" -c 'SELECT 1' 2>&1)"
+# 250 clients in each of two databases, which do nothing. These let every user in, as postgres does.
+echo '\sleep 60 s' >"${work}/idle.sql"
+idle=()
+for database in "$(name 1)" "$(name 3)"; do
+  pgbench -n -h 127.0.0.1 -p 6432 -U "$(name 1)" -c 250 -t 1 -f "${work}/idle.sql" "${database}" >"${work}/many.${database}" 2>&1 &
+  idle+=($!)
+done
+for _ in $(seq 45); do
+  ! grep -q max_user_client_connections "${work}"/many.* || break
+  sleep 1
+done
+is 'one website gets 400 clients in all databases together' refused "$(grep -qh max_user_client_connections "${work}"/many.* && echo refused || cat "${work}"/many.*)"
+kill "${idle[@]}" 2>/dev/null
 
 # Without PgBouncer, until PostgreSQL has nothing left for websites.
 echo 'SELECT pg_sleep(25);' >"${work}/sleep.sql"

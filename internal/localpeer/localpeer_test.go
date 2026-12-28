@@ -37,6 +37,7 @@ func TestFind(t *testing.T) {
 		"IPv4 in a socket for both":  {table6, "127.0.0.1:40004", "127.0.0.1:8790", 1001, true},
 		"IPv6":                       {table6, "[::1]:40005", "[::1]:8790", 1002, true},
 		"IPv4 the way Go can say it": {table4, "[::ffff:127.0.0.1]:40001", "[::ffff:127.0.0.1]:8790", 33, true},
+		"who listens":                {table4, "127.0.0.1:8790", "0.0.0.0:0", 998, true},
 		"no table":                   {"broken\n1 2 3 4 5 6 7 8 9 10\n", "127.0.0.1:40001", "127.0.0.1:8790", 0, false},
 	} {
 		t.Run(name, func(t *testing.T) {

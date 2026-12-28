@@ -222,14 +222,14 @@ A server for 10 to 20 websites has to share its connections, and one of them mus
 
 | What | Below 4 GB of memory | 4 GB and more | File |
 |---|---|---|---|
-| Clients of PgBouncer, of all and of one database | 1000 and 400 | 1000 and 400 | `/etc/pgbouncer/pgbouncer.ini` |
+| Clients of PgBouncer: of all, of one database, of one user | 1000, 400, 400 | 1000, 400, 400 | `/etc/pgbouncer/pgbouncer.ini` |
 | Connections of one database behind it | 5, one more with a second user | 8, one more with a second user | the same |
 | Connections of PostgreSQL, and of these for the console | 100 and 10 | 200 and 10 | `conf.d/redgres-limits.conf` |
 | A transaction that does nothing | ends after 10 minutes | the same | the same |
 | Temporary files of one query | a tenth of the disk, at least 1 GB | the same | the same |
 
-- The folder is `/etc/postgresql/<version>/main/conf.d`. PgBouncer before 1.24 does not know the limit for one database and gets none.
-- **What you changed stays.** Neither an update nor another installation writes `redgres-limits.conf` a second time, and in `pgbouncer.ini` an update changes only the lines that are as the installer of 1.5.1 wrote them. To have none of the limits of PostgreSQL, empty the file and leave it there.
+- The folder is `/etc/postgresql/<version>/main/conf.d`. PgBouncer before 1.24 does not know the limits for the clients of one database and of one user, and gets none.
+- **What you changed stays.** Neither an update nor another installation writes `redgres-limits.conf` a second time, and in `pgbouncer.ini` an update changes only the lines that are as the installer of 1.5.1 wrote them. If you gave a website a `pool_size` of its own there, it keeps it, and the limit for one database (`max_db_connections`) is not set. The update adds one line, `postgres` under `[databases]`, when there is none: PgBouncer asks for passwords there. Leave its `max_db_connections` high, because when all of them are taken, nobody can sign in. To have none of the limits of PostgreSQL, empty the file and leave it there.
 - **The two numbers of connections of PostgreSQL count from its next restart.** The end of the update says so, and the page **Updates and clean-up** says it at PostgreSQL until you restarted it there. Everything else counts at once, and nothing is restarted for it.
 - After a change of yours: `systemctl reload pgbouncer`, or a restart of PostgreSQL.
 - One website that needs more gets a line of its own under `[databases]` in `pgbouncer.ini`, for example `shop = host=127.0.0.1 port=5432 pool_size=16 max_db_connections=16`. Its user can hold 20 connections in all.
@@ -242,6 +242,8 @@ sudo -u postgres psql -c "SELECT name, setting, unit, sourcefile FROM pg_setting
 sudo -u postgres psql -c 'SELECT name FROM pg_settings WHERE pending_restart'
 sudo -u postgres psql -c "ALTER ROLE shop_owner SET temp_file_limit = '50GB'"   # more for one user
 ```
+
+A user of a project keeps to `temp_file_limit` also while it brings data in, and cannot lift it itself: an index of a very large table then ends with `temporary file size exceeds "temp_file_limit"`. The last line helps, with `-1` for no limit, and `RESET temp_file_limit` puts it back. Restores in the console and the commands of [BACKUP_RECOVERY.md](BACKUP_RECOVERY.md) for a restore by hand have no such limit.
 
 **PostgreSQL that ended by itself comes back** after 30 seconds, also on Ubuntu and Debian, whose package leaves it down. One that you stopped stays stopped. While the reason is still there, for example a full disk, it is tried again every 30 seconds: `journalctl -u 'postgresql@*'` says why. The file for it is `/etc/systemd/system/postgresql@<version>-main.service.d/redgres.conf`.
 
@@ -363,7 +365,7 @@ To move the database `shop` of the user `app_shop`:
    psql --host=127.0.0.1 --username=app_shop_utf8 --dbname=shop_utf8 --command='ANALYZE'
    ```
 
-   The restore is one transaction: after an error the new database is as empty as before. `ANALYZE` warns that it may not read some tables of the system (`pg_authid` and others); that is expected. When the error is about the comment of an extension from step 2, add `--no-comments`. Rights that you gave to other roles are not copied.
+   The restore is one transaction: after an error the new database is as empty as before. `ANALYZE` warns that it may not read some tables of the system (`pg_authid` and others); that is expected. When the error is about the comment of an extension from step 2, add `--no-comments`. When it is `temporary file size exceeds "temp_file_limit"`, lift that limit for `app_shop_utf8` meanwhile ([above](#limits-for-many-websites)). Rights that you gave to other roles are not copied.
 4. Give the programs the URL of the new database and start them. Look at some texts with special letters.
 5. Delete `shop.dump`, and drop the old database when you do not need it any more.
 

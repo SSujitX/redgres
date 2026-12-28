@@ -112,7 +112,7 @@ EOF
 
 # --- PgBouncer ---
 
-# Whether max_db_client_connections is known to it: 1.24 and newer.
+# Whether max_db_client_connections and max_user_client_connections are known to it: 1.24 and newer.
 redgres_pgbouncer_counts_clients() {
   local program text
   # Debian and Ubuntu have it in one of the two, AlmaLinux in the first.
@@ -139,8 +139,32 @@ redgres_pgbouncer_fit() {
     }
     function add(key, value) { if (!(key in have)) print key " = " value }
     function ours(line) { return line == "max_client_conn = 200" || line == "default_pool_size = 20" }
-    { line[NR] = $0; have[name($0)] = 1; if (ours($0)) old = 1; if ($0 ~ /^; Redgres chose the numbers below/) done = 1 }
+    {
+      line[NR] = $0
+      if ($0 ~ /^[ \t]*\[/) section = $0
+      if ($0 ~ /^; Redgres chose the numbers below/) done = 1
+      if ($0 ~ /^[ \t]*([;#]|$)/) next
+      if (section ~ /\[(databases|users)\]/) {
+        # The owner gave a database or a user a pool of its own.
+        if ($0 ~ /[^a-z_]pool_size[ \t]*=/) own = 1
+        if (section ~ /databases/ && $0 ~ /^[ \t]*"?postgres"?[ \t]*=/) asks = 1
+        if (section ~ /databases/ && $0 ~ /^[ \t]*\*[ \t]*=/) all = NR
+        next
+      }
+      have[name($0)] = 1
+      if (ours($0)) old = 1
+    }
     END {
+      # PgBouncer asks for the passwords of all clients here, as the console. With more than two
+      # connections it could use up those that are kept free for the console. The ceiling is there
+      # because without one the ceiling of every database would count, and it counts for all users
+      # together: whoever fills it here keeps everybody else from signing in.
+      if (!done && !asks && all) {
+        entry = line[all]
+        sub(/^[ \t]*\*/, "postgres", entry)
+        gsub(/[ \t]+(pool_size|max_db_connections)[ \t]*=[ \t]*[^ \t]+/, "", entry)
+        line[all] = line[all] "\n" entry " pool_size=2 max_db_connections=100"
+      }
       if (!old) done = 1
       for (i = 1; i <= NR; i++) {
         if (!done && ours(line[i]) && !noted++) {
@@ -149,15 +173,17 @@ redgres_pgbouncer_fit() {
         }
         if (!done && line[i] == "max_client_conn = 200") {
           print "max_client_conn = 1000"
-          if (clients != "") add("max_db_client_connections", clients)
+          # Of a database and of a user, who can name other databases, too.
+          if (clients != "") {
+            add("max_db_client_connections", clients)
+            add("max_user_client_connections", clients)
+          }
         } else if (!done && line[i] == "default_pool_size = 20") {
           print "default_pool_size = " pool
-          # One more, for a second user of the same database.
-          add("max_db_connections", pool + 1)
+          # One more, for a second user of the same database. It would count for the pools of the
+          # owner, too, and make them smaller.
+          if (!own) add("max_db_connections", pool + 1)
         } else print line[i]
-        # PgBouncer asks for passwords here as the console. Without a limit of its own it
-        # could use up the connections that are kept free for the console.
-        if (!done && line[i] == "* = host=127.0.0.1 port=5432") add("postgres", "host=127.0.0.1 port=5432 pool_size=2 max_db_connections=2")
       }
     }'
 }
@@ -230,10 +256,14 @@ redgres_update_limits() {
   redgres_file_has_line "${ini}" 'auth_user = redgres_admin' || return 0
   text="$(redgres_read_file "${ini}")" || return 1
   next="$(redgres_pgbouncer_fit "$(redgres_postgres_connections)" <<<"${text}")" || return 1
-  [[ -n "${next}" && "${next}" != "${text}" ]] || return 0
-  printf '%s\n' "${next}" | redgres_write_file "${ini}" "$(/usr/bin/stat -c %a "${ini}")" "$(/usr/bin/stat -c %U:%G "${ini}")" || return 1
+  [[ -n "${next}" ]] || return 1
+  if [[ "${next}" != "${text}" ]]; then
+    printf '%s\n' "${next}" | redgres_write_file "${ini}" "$(/usr/bin/stat -c %a "${ini}")" "$(/usr/bin/stat -c %U:%G "${ini}")" || return 1
+  fi
+  # Also when nothing changed: a run before this one may have ended after the file was written.
   ! systemctl is-active --quiet pgbouncer.service || systemctl reload pgbouncer.service || return 1
-  redgres_log 'PgBouncer: takes 1000 connections of websites and shares those of PostgreSQL between them'
+  [[ "${next}" == "${text}" ]] ||
+    redgres_log "PgBouncer: the limits for many websites are in ${ini}"
 }
 
 # The owner decides when PostgreSQL restarts, so the end of an update says that one waits.
