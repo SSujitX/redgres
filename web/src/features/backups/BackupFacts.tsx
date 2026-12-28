@@ -170,7 +170,7 @@ function testFact(last: Backup | undefined, tested: Backup | undefined): Fact {
   const { text, mark } = testOf(tested);
   const why = whyUntested(tested);
   const detail = why ? `${why}.` : (testDetails[mark === "bad" ? "failed" : tested.test] ?? "");
-  return { mark: why ? "old" : mark, text, detail: tested === last ? detail : `${detail}${detail.endsWith(".") ? "" : "."} The backup from ${momentIn(tested.made_at)}. One a day is tested.` };
+  return { mark: why ? "old" : mark, text, detail: tested === last ? detail : `${detail}${detail.endsWith(".") ? "" : "."} The backup from ${momentIn(tested.made_at)}.` };
 }
 
 /** Holds the place of the facts until they are there. */

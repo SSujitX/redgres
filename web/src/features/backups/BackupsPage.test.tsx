@@ -1302,7 +1302,7 @@ it("says what a backup is without and what nobody tested, and that the rest is s
   expect(rows[5]).toContain("Passed for 11 of 12Not enough room for the test");
   expect(fact("Last backup")).toBe("Last backupToday, 14:06 UTC12 databases, without Redis, 1.1 GB");
   // The test of the day speaks for the ones after it.
-  expect(fact("Restore test")).toBe("Restore testPassedRestored into a closed copy and counted. The backup from today, 02:07 UTC. One a day is tested.");
+  expect(fact("Restore test")).toBe("Restore testPassedRestored into a closed copy and counted. The backup from today, 02:07 UTC.");
   expect(fact("Automatic backups")).toBe("Automatic backupsEvery 6 hoursNext: today, 20:00 UTC. Change");
   expect(screen.getByText(/6 backups take/)).toHaveTextContent("One of each day is tested.");
   expect(text(document.querySelector(".backup-page > .form-warning") as HTMLElement)).toBe(
