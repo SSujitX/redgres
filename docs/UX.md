@@ -295,12 +295,13 @@ It answers who can reach each database, and which project users can do more than
 - One line above the numbers says whether other computers may connect at all: **Closed**, **Open to 3 addresses**, or **Open to every address** with the mark of a risk. **Change in Settings** leads to where that is changed. A PostgreSQL that Redgres did not install has no such setting, so there the line leads to the documentation at **Open it by hand**.
 - While a change of access restarts PostgreSQL, the page waits for it instead of calling it unavailable.
 - If the vault did not answer, the count of missing entries reads **Not available**.
-- **Owner privileges** is one column. It names **Log in**, **Superuser**, **Create databases**, **Create roles** and **Replicate**, whichever apply.
+- The PostgreSQL user of a database is called **User** here, as in Databases and Activity. "Owner" is the person who signs in to the console.
+- **User privileges** is one column. It names **Log in**, **Superuser**, **Create databases**, **Create roles** and **Replicate**, whichever apply.
 - For a superuser it names only Log in and Superuser, because superuser includes the rest.
 - Protected databases carry a lock, and the badge **Protected** on phones. They are never marked as a risk.
-- A risk mark points at public connect access, or a privileged owner, on a project database.
+- A risk mark points at public connect access, or a privileged user, on a project database.
 - **Rotation eligible** only informs. The action is in the database details.
-- Connections are grouped by database, role, client address, application and state. SQL text is not shown; the page **Activity** has it.
+- **Open connections** counts all, also the idle ones. They are grouped by database, user, client address, application and state. SQL text is not shown; the page **Activity** has it.
 - An address that PostgreSQL does not show to Redgres stands there as `(hidden)`, never as `local`. A line above the groups says so and leads to the way to change it.
 - An address is never cut and breaks only after a colon. The connection groups fit every width; the databases scroll sideways on tablets, with their names in view.
 - Nothing moves when the two answers arrive. On phones the state of access and the way to change it have a line each for that reason.
@@ -309,7 +310,7 @@ It answers who can reach each database, and which project users can do more than
 
 It answers what can be added to PostgreSQL, what is there already, and in which project databases each extension is on. Path `/postgres/extensions`, [ADR-028](decisions/ADR-028-extensions-of-postgresql-from-the-console.md).
 
-- The sentence below the title says how many are on in the project databases, and how long ago Redgres looked for packages. **Look again** needs no password. When nobody has looked yet, the button says **Look now** and is the main one of the page, because nothing can be installed before that.
+- The sentence below the title says how many are on in the project databases, and how long ago Redgres looked for packages. **Look again** needs no password. When nobody has looked yet, the button says **Look now** and is the main one of the page, because nothing can be installed before that. Without a project database it says that instead, with **Create a database**, and no row repeats it.
 - The list is fixed, in groups by what the extensions are for. Each row has its name, its name in SQL where that is another one, one sentence on what it is for, one sentence on how it stands here, and at most one button. A second one is there only for databases that have an older version.
 
 | How it stands | What the row offers |
@@ -365,6 +366,7 @@ An open database shows the size of each table beside its rows.
 It answers what the applications store in Redis, and lets the owner correct it.
 
 - Names are grouped at their colons. **Groups** is the same index as the tables of a database: `storefront:` with its number of keys, then `storefront:session:` inside it. A path above it leads back to **All keys**. Its steps are links on the way up, each its own Tab stop.
+- While Redis holds no keys, the page says how they get there, and **Create an ACL user** leads to where that is done.
 - In a large Redis the groups are counted from a part of the keys. The page says of how many.
 - The keys of the chosen group stand below: name, type, what they hold, memory, expiry and the start of the value. They are in the order of their names. With more than 20,000 keys in Redis, very long names or a slow Redis they come in the order in which Redis finds them. Keys that are replaced all the time do not stop **Load more**.
 - The columns have the same width whatever the names are. A long name is cut in the list, and whole in its title and in the opened key.

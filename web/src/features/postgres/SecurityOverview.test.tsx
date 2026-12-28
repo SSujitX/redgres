@@ -72,6 +72,17 @@ describe("SecurityOverview", () => {
     expect(await privileges()).toEqual(["Log in", "Log in, Create databases, Replicate", "—", "Not available"]);
   });
 
+  it("says User and Open connections, as Databases and Activity do", async () => {
+    stubSecurity([database("plain")]);
+    render(<SecurityOverview />);
+    const heads = async (name: string) => within(await screen.findByRole("table", { name })).getAllByRole("columnheader").map((head) => head.textContent);
+    expect(await heads("Database security")).toEqual(["Database", "User", "Anyone can connect", "User privileges", "Connections", "Rotation eligible"]);
+    expect(await heads("Connection groups")).toEqual(["Database", "User", "Client", "Application", "State", "Count"]);
+    expect(screen.getByText("Open connections").closest("div")).toHaveTextContent("Open connections1");
+    // The owner is who signs in to this console.
+    expect(document.body).not.toHaveTextContent(/\bowner\b|\brole\b/i);
+  });
+
   it("marks a protected database by its name", async () => {
     stubSecurity([database("vault", { protected: true }), database("plain")]);
     render(<SecurityOverview />);

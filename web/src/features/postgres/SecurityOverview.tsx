@@ -251,7 +251,7 @@ function OverviewBody({ data, onSelectArticle }: { data: OverviewData; onSelectA
       <dl className="stat-strip">
         <Fact label="Databases" value={metricText(data.summary.database_count)} />
         <Fact label="Anyone can connect" value={metricText(open)} attention={typeof open === "number" && open > 0} />
-        <Fact label="Active connections" value={metricText(data.summary.active_connection_count)} />
+        <Fact label="Open connections" value={metricText(data.summary.active_connection_count)} />
         <Fact label="Connection groups" value={metricText(data.summary.connection_group_count)} />
         {data.savedCredentialStatus === "ok" ? (
           <Fact label="Missing vault entries" value={metricText(missing)} />
@@ -398,9 +398,9 @@ function DatabaseLedger({ rows }: { rows: PostgresSecurityDatabase[] }) {
           <thead>
             <tr>
               <th scope="col">Database</th>
-              <th scope="col">Owner</th>
+              <th scope="col">User</th>
               <th scope="col">Anyone can connect</th>
-              <th scope="col">Owner privileges</th>
+              <th scope="col">User privileges</th>
               <th scope="col" className="cell-number">
                 Connections
               </th>
@@ -442,13 +442,13 @@ function DatabaseLedger({ rows }: { rows: PostgresSecurityDatabase[] }) {
                 </dd>
               </div>
               <div className="stack-wide">
-                <dt>Owner</dt>
+                <dt>User</dt>
                 <dd>
                   <IsolatedId value={row.owner ?? ""} />
                 </dd>
               </div>
               <div className="stack-wide">
-                <dt>Owner privileges</dt>
+                <dt>User privileges</dt>
                 <dd>
                   <Privileges row={row} />
                 </dd>
@@ -486,7 +486,7 @@ function ConnectionLedger({ rows }: { rows: PostgresSecurityConnection[] }) {
   const cells = (row: PostgresSecurityConnection) =>
     [
       ["Database", row.database],
-      ["Role", row.user],
+      ["User", row.user],
       ["Client", row.client],
       ["Application", row.application],
     ] as const;
@@ -500,7 +500,7 @@ function ConnectionLedger({ rows }: { rows: PostgresSecurityConnection[] }) {
           <thead>
             <tr>
               <th scope="col">Database</th>
-              <th scope="col">Role</th>
+              <th scope="col">User</th>
               <th scope="col">Client</th>
               <th scope="col">Application</th>
               <th scope="col">State</th>

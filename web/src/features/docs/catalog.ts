@@ -262,9 +262,9 @@ export const docArticles: readonly DocArticle[] = [
     headings: [
       "Access from other computers",
       "The numbers at the top",
-      "Rights of the owner",
+      "Rights of the user",
       "If a database is open to anyone",
-      "If an owner has too many rights",
+      "If a user has too many rights",
       "Protected",
     ],
   },

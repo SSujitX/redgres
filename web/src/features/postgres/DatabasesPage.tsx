@@ -1853,7 +1853,7 @@ function allInUse({ connection_limit: limit, owner_connections: used }: Database
 function DetailsFacts({ details, onLimit }: { details: DatabaseDetails; onLimit: ((opener: HTMLElement) => void) | undefined }) {
   return (
     <dl className="fact-list">
-      <Fact label="Owner" value={details.owner ?? "—"} kind="identifier" />
+      <Fact label="User" value={details.owner ?? "—"} kind="identifier" />
       {details.connection_limit === undefined ? null : (
         <div>
           <dt>Connections at most</dt>
@@ -1871,11 +1871,11 @@ function DetailsFacts({ details, onLimit }: { details: DatabaseDetails; onLimit:
       <Fact label="Collation" value={details.collation ?? "—"} kind="identifier" />
       <Fact label="Character type" value={details.ctype ?? "—"} kind="identifier" />
       <Fact label="Anyone can connect" value={yesNo(details.security?.public_can_connect)} />
-      <Fact label="Owner is superuser" value={yesNo(details.security?.owner_is_superuser)} />
-      <Fact label="Owner can log in" value={yesNo(details.security?.owner_can_login)} />
-      <Fact label="Owner can create databases" value={yesNo(details.security?.owner_createdb)} />
-      <Fact label="Owner can create roles" value={yesNo(details.security?.owner_createrole)} />
-      <Fact label="Owner can replicate" value={yesNo(details.security?.owner_replication)} />
+      <Fact label="User is superuser" value={yesNo(details.security?.owner_is_superuser)} />
+      <Fact label="User can log in" value={yesNo(details.security?.owner_can_login)} />
+      <Fact label="User can create databases" value={yesNo(details.security?.owner_createdb)} />
+      <Fact label="User can create roles" value={yesNo(details.security?.owner_createrole)} />
+      <Fact label="User can replicate" value={yesNo(details.security?.owner_replication)} />
     </dl>
   );
 }

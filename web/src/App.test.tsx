@@ -2078,8 +2078,8 @@ describe("App session and login", () => {
     expect(factValue("Saved credential")).toHaveTextContent("Saved");
     expect(screen.queryByText("present")).not.toBeInTheDocument();
     expectNoVaultReasonCopy();
-    expect(screen.getByText("Owner is superuser").closest("div")).toHaveTextContent("Yes");
-    expect(screen.getByText("Owner can create roles").closest("div")).toHaveTextContent("No");
+    expect(screen.getByText("User is superuser").closest("div")).toHaveTextContent("Yes");
+    expect(screen.getByText("User can create roles").closest("div")).toHaveTextContent("No");
     expect(await screen.findByRole("button", { name: /^items/ })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Database details" })).toHaveAttribute("aria-busy", "false");
     expect(within(screen.getByRole("main")).queryByText(/healthy/i)).not.toBeInTheDocument();
@@ -7541,7 +7541,7 @@ describe("App session and login", () => {
     const listText = list?.textContent ?? "";
     expect(listText.indexOf("newer-action")).toBeLessThan(listText.indexOf("older-action"));
     expect(within(region as HTMLElement).getByText("newer-action")).toHaveClass("bidi-isolate");
-    expect(within(region as HTMLElement).getByText("failure")).toHaveClass("bidi-isolate");
+    expect(within(region as HTMLElement).getByText("Failure")).toHaveClass("bidi-isolate");
     const target = within(region as HTMLElement).getByText(/shown-target/);
     expect(target).toHaveClass("bidi-isolate");
     expect(target).toHaveClass("identifier");

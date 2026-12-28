@@ -835,14 +835,14 @@ export function PostgresSecurity() {
           Databases that every PostgreSQL user of this server may open. It should be 0. Databases made here are closed
           from the start.
         </Term>
-        <Term name="Active connections">How many connections are open now.</Term>
+        <Term name="Open connections">How many connections are open now, also those that wait for the next query.</Term>
         <Term name="Missing vault entries">
           Databases whose password Redgres does not know. Rotate the password to save a new one.
         </Term>
       </Terms>
-      <H2>Rights of the owner</H2>
+      <H2>Rights of the user</H2>
       <p>
-        <Ui>Owner privileges</Ui> shows what the user of a database may do beyond it. A project user should have{" "}
+        <Ui>User privileges</Ui> shows what the user of a database may do beyond it. A project user should have{" "}
         <Ui>Log in</Ui> and nothing else. <Ui>Superuser</Ui>, <Ui>Create databases</Ui>, <Ui>Create roles</Ui> and{" "}
         <Ui>Replicate</Ui> are too much for an application.
       </p>
@@ -859,7 +859,7 @@ GRANT CONNECT ON DATABASE "DATABASE" TO "PROJECT_USER";`}
       <p>
         <code>\q</code> leaves psql.
       </p>
-      <H2>If an owner has too many rights</H2>
+      <H2>If a user has too many rights</H2>
       <p>
         Check first that no other program needs the right. Then take it away in psql, opened as above. Replace
         PROJECT_USER.
