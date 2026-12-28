@@ -517,7 +517,7 @@ func TestExtensionOnKeepsOutOfOtherDatabases(t *testing.T) {
 		}
 	}
 	// A request cannot hold these, but the job checks by itself.
-	for _, database := range []string{"", "shop 7f", "shop'--", `shop"`, "shop options=-csearch_path=evil", strings.Repeat("x", 64), "größe"} {
+	for _, database := range []string{"", "shop\n", "shop\x00", "shop\t7f", "\xff", "shop\u202e", "postgresql://shop", strings.Repeat("x", 64)} {
 		s, pg := withPostgres(t)
 		s.run.Database = database
 		entry, _ := pgextensions.Find("citext")
