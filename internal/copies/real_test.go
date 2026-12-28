@@ -129,7 +129,7 @@ func TestCopiesToARealStorage(t *testing.T) {
 	placeError(t, "an address of this computer", copystore.AddressRefused, client.Test(ctx, want))
 	f.allow()
 	wrong := want
-	wrong.Place.Secret = "not the secret"
+	wrong.Place.Secret = "not-the-secret"
 	placeError(t, "a wrong secret", copystore.KeyRefused, client.Test(ctx, wrong))
 
 	// The line breaks in the second part, which goes once more.
