@@ -23,7 +23,7 @@ export function placeTrouble(code: string, detail = "", place?: Pick<CopyPlace, 
     case "no_connection":
       return "The other side does not answer, or the connection broke.";
     case "hung_up":
-      return "The other server hangs up at once. It does that for some minutes after several wrong tries. Wait a little, and try again.";
+      return "The other server hangs up at once. After several wrong tries it does that for some minutes, so wait a little.";
     case "certificate":
       return "The certificate there is not one for this address, so nobody knows who answers.";
     case "certificate_date":

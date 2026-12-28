@@ -52,6 +52,13 @@ func (f *fixture) follower() *fixture {
 // a new server does, and compares what is in it with the backup.
 func (f *fixture) bringsBack(place copystore.Place, set string, beside ...string) {
 	f.Helper()
+	if place.SignIn == copystore.SignInKey {
+		private, _, err := Key(f.Dir)
+		if err != nil {
+			f.Fatal(err)
+		}
+		place.PrivateKey = private
+	}
 	store, err := f.open(ctx, f.Dir, place, copystore.Options{})
 	if err != nil {
 		f.Fatal(err)

@@ -701,7 +701,7 @@ var troubles = map[string]string{
 	copystore.AddressUnknown:   "nobody knows this address. Look for a typing mistake",
 	copystore.AddressRefused:   "the address is inside this server or its network. Root allows it with a line in " + copies.AllowedFile,
 	copystore.NoConnection:     "the other side does not answer, or the connection broke",
-	copystore.HungUp:           "the other server hangs up at once. It does that for some minutes after several wrong tries. Wait a little, and try again",
+	copystore.HungUp:           "the other server hangs up at once. After several wrong tries it does that for some minutes, so wait a little",
 	copystore.Certificate:      "the certificate is not one for this address",
 	copystore.CertificateDate:  "the certificate is not valid now. Look at the clock of this server",
 	copystore.ClockWrong:       "the clock of this server is wrong. Look at it with: timedatectl",

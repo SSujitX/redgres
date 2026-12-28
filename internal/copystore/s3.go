@@ -29,7 +29,11 @@ const (
 	// maxAnswer is what is read of an answer that is not a file. A list of 1000 names
 	// has some hundred KiB.
 	maxAnswer = 4 << 20
+	// abortTime is for taking away the parts of an upload that failed. stopTime is the same
+	// when the program is being stopped: systemd waits 30 seconds (TimeoutStopSec), and in
+	// that time the end of the copy is written down, too.
 	abortTime = time.Minute
+	stopTime  = 5 * time.Second
 
 	usualRegion = "us-east-1"
 )
@@ -318,7 +322,11 @@ func (s *s3Store) putParts(ctx context.Context, name string, size, part int64, f
 		}
 		// The parts that are there would cost money without being seen. When this fails
 		// too, Clean finds them the next time.
-		late, cancel := context.WithTimeout(context.WithoutCancel(ctx), abortTime)
+		limit := abortTime
+		if ctx.Err() != nil {
+			limit = stopTime
+		}
+		late, cancel := context.WithTimeout(context.WithoutCancel(ctx), limit)
 		defer cancel()
 		_ = s.abort(late, name, begun.UploadID)
 	}()
