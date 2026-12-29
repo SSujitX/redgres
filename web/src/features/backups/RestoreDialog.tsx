@@ -31,7 +31,8 @@ const redis = "redis";
 /** So many earlier states of a database or of Redis can be there at once. */
 const mostKept = 3;
 const notHere = { here: "", deleted: " (deleted)", foreign: " (not on this server)" };
-const keyOf = (database: string) => `database ${database}`;
+const ofDatabase = "database ";
+const keyOf = (database: string) => ofDatabase + database;
 
 function holds(backup: Backup, subject: string): boolean {
   return subject === redis ? backup.redis !== null : backup.databases.some(({ name }) => keyOf(name) === subject);
@@ -53,6 +54,16 @@ function bestFor(backups: Backup[], subject: string): Backup | undefined {
   return good ?? having[0];
 }
 
+/**
+ * What a list offers for `subject`, held still while the list has the focus. Safari goes by the place of a choice: when an
+ * entry came above it or went away, the next choice could stand in the field without the page knowing, and something else
+ * came back.
+ */
+function useStill<T>(offer: T, subject = "") {
+  const [held, setHeld] = useState<{ offer: T; subject: string } | null>(null);
+  return [held?.subject === subject ? held.offer : offer, { onFocus: () => setHeld({ offer, subject }), onBlur: () => setHeld(null) }] as const;
+}
+
 /** Why there is no backup of a database, as far as the newest one tells. */
 function whyNone(database: string, { backup, backups, schedule }: Backups): Reason {
   if (isForeign(database, backups)) {
@@ -71,39 +82,57 @@ export default function RestoreDialog({ now, start, csrf, go, onStarted, onStopB
   const present = usePresent();
   const { backups, deleted, kept, room, postgres } = now;
   const [subject, setSubject] = useState(() => (start.database ? keyOf(start.database) : ""));
-  const [backupId, setBackupId] = useState(() => start.backupId ?? (start.database ? bestFor(backups, keyOf(start.database))?.id : "") ?? "");
+  const [picked, setPicked] = useState(() =>
+    start.backupId ? backups.find(({ id }) => id === start.backupId) : start.database ? bestFor(backups, keyOf(start.database)) : undefined,
+  );
+  const backupId = picked?.id ?? "";
   /** The backup that the owner chose. Another one stands in for it as long as it does not have what is chosen. */
   const wanted = useRef(start.backupId);
   const [chosenWay, setChosenWay] = useState<RestoreWay>("beside");
 
-  const subjects = useMemo<Subject[]>(() => {
-    const names = new Set(backups.flatMap(({ databases }) => databases.map(({ name }) => name)));
-    if (start.database) {
-      names.add(start.database);
-    }
-    const stateOf = (name: string) =>
-      present?.includes(name) ? "here" : deleted.some((one) => one.name === name) ? "deleted" : present ? "foreign" : "here";
-    return [
-      ...[...names].sort((a, b) => a.localeCompare(b, "en")).map((name): Subject => ({ key: keyOf(name), name, state: stateOf(name) })),
-      ...(backups.some((backup) => backup.redis) ? [{ key: redis, name: "Redis", state: "here" as const }] : []),
-    ];
-  }, [backups, deleted, present, start.database]);
+  const [keys, whatField] = useStill(
+    useMemo(() => {
+      const names = new Set(backups.flatMap(({ databases }) => databases.map(({ name }) => name)));
+      if (start.database) {
+        names.add(start.database);
+      }
+      // The last backup that has it can go meanwhile.
+      if (subject.startsWith(ofDatabase)) {
+        names.add(subject.slice(ofDatabase.length));
+      }
+      const all = [...names].sort((a, b) => a.localeCompare(b, "en")).map(keyOf);
+      return subject === redis || backups.some((backup) => backup.redis) ? [...all, redis] : all;
+    }, [backups, start.database, subject]),
+  );
+  const subjects = keys.map((key): Subject => {
+    const name = key === redis ? "Redis" : key.slice(ofDatabase.length);
+    const here = key === redis || present?.includes(name);
+    return { key, name, state: here ? "here" : deleted.some((one) => one.name === name) ? "deleted" : present ? "foreign" : "here" };
+  });
 
   const chosen = subjects.find(({ key }) => key === subject);
-  const choices = subject ? backups.filter((backup) => holds(backup, subject)) : backups;
+  const having = subject ? backups.filter((backup) => holds(backup, subject)) : backups;
+  // The chosen one can go meanwhile, when a backup that ends makes room. It stays in the field, and the server says so.
+  const gone = picked && !having.some(({ id }) => id === picked.id) ? [picked] : [];
+  const [offered, fromField] = useStill([...having, ...gone], subject);
+  const choices = offered.map((one) => backups.find(({ id }) => id === one.id) ?? one);
   const backup = choices.find((one) => one.id === backupId);
   const database = backup?.databases.find(({ name }) => keyOf(name) === subject);
   const way: RestoreWay = subject === redis ? "replace" : chosen && chosen.state !== "here" ? "back" : chosenWay;
 
+  // The first backup of it has just ended.
+  if (subject && !picked && having.length > 0) {
+    setPicked(bestFor(having, subject));
+  }
+
   function choose(key: string) {
     setSubject(key);
-    const having = backups.find((one) => one.id === wanted.current && holds(one, key)) ?? bestFor(backups, key);
-    setBackupId(having?.id ?? "");
+    setPicked(backups.find((one) => one.id === wanted.current && holds(one, key)) ?? bestFor(backups, key));
   }
 
   function chooseBackup(chosenId: string) {
     wanted.current = chosenId;
-    setBackupId(chosenId);
+    setPicked(choices.find(({ id }) => id === chosenId));
   }
 
   const refused = refusal();
@@ -169,9 +198,8 @@ export default function RestoreDialog({ now, start, csrf, go, onStarted, onStopB
         <>
           <div className="field-stack">
             <label htmlFor={`${id}-what`}>What</label>
-            <select id={`${id}-what`} value={subject} disabled={submitting} onChange={(event) => choose(event.target.value)}>
-              {/* It keeps its place. Safari goes by the place of a choice in the list: when this one went away, the next
-                  that was typed could stand in the field without the page knowing, and another database came back. */}
+            <select id={`${id}-what`} value={subject} disabled={submitting} {...whatField} onChange={(event) => choose(event.target.value)}>
+              {/* Hidden and not taken away, so that no other entry moves: see useStill. */}
               <option value="" hidden={subject !== ""} disabled={subject !== ""}>
                 Choose what to restore
               </option>
@@ -184,7 +212,7 @@ export default function RestoreDialog({ now, start, csrf, go, onStarted, onStopB
             {choices.length > 0 ? (
               <>
                 <label htmlFor={`${id}-from`}>From</label>
-                <select id={`${id}-from`} value={backupId} disabled={submitting} onChange={(event) => chooseBackup(event.target.value)}>
+                <select id={`${id}-from`} value={backupId} disabled={submitting} {...fromField} onChange={(event) => chooseBackup(event.target.value)}>
                   {choices.map((one) => (
                     <option key={one.id} value={one.id}>
                       {choiceOf(one, testIn(one, subject))}

@@ -68,6 +68,9 @@ export function DomainEndpointField({
         id={inputId}
         name={`endpoint_${endpoint.key}`}
         autoComplete="off"
+        autoCapitalize="none"
+        spellCheck={false}
+        autoCorrect="off"
         value={value}
         readOnly={readOnly}
         aria-describedby={`${inputId}-about`}

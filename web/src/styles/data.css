@@ -924,7 +924,7 @@ ol.strip-names {
 }
 
 @media (min-height: 360px) {
-  .key-text.dialog-scroll {
+  :root:not([data-room]) .key-text.dialog-scroll {
     padding-inline: var(--space-5);
   }
 }

@@ -432,6 +432,18 @@ export function linesOf(element: Locator): Promise<string[]> {
 }
 
 export { expect };
+
+/** What a phone tells when its keyboard comes: this much of the window is left, from here on. The whole window means that it went. */
+export async function leaveAboveKeyboard(page: Page, height: number, offsetTop = 0) {
+  await page.evaluate(
+    ([height, offsetTop]) => {
+      const view = window.visualViewport!;
+      Object.defineProperties(view, { height: { value: height, configurable: true }, offsetTop: { value: offsetTop, configurable: true } });
+      view.dispatchEvent(new Event("resize"));
+    },
+    [height, offsetTop],
+  );
+}
 export { interceptShellAPIs, STORAGE_BODY };
 
 /**

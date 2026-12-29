@@ -362,6 +362,7 @@ export function AllCommands() {
           type="search"
           autoComplete="off"
           spellCheck={false}
+          autoCorrect="off"
           value={filter}
           onChange={(event) => setFilter(event.target.value)}
         />

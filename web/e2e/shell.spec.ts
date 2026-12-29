@@ -817,7 +817,9 @@ test.describe("page navigation", () => {
 
   test("nothing stands behind the camera of a phone that lies on its side", async ({ shellPage, browserName }) => {
     test.skip(browserName !== "chromium", "only Chromium can play a phone with a notch");
-    await shellPage.setViewportSize({ width: 852, height: 393 });
+    // The second is an iPhone with larger text: as narrow as that, the menu is a drawer.
+    const [wide, narrow] = [{ width: 852, height: 393 }, { width: 693, height: 320 }];
+    await shellPage.setViewportSize(wide);
     const phone = await shellPage.context().newCDPSession(shellPage);
     await phone.send("Emulation.setSafeAreaInsetsOverride", { insets: { left: 59, right: 59 } });
     await shellPage.goto("/settings");
@@ -827,7 +829,7 @@ test.describe("page navigation", () => {
         [...document.querySelectorAll<HTMLElement>("body :is(a, button, h1, h2, p)")]
           .filter((item) => item.checkVisibility({ visibilityProperty: true }) && !item.matches(".visually-hidden, .skip-link"))
           .map((item) => ({ name: item.textContent, box: item.getBoundingClientRect() }))
-          .filter(({ box }) => box.width > 0 && (box.left < 59 || box.right > 852 - 59))
+          .filter(({ box }) => box.width > 0 && (box.left < 59 || box.right > window.innerWidth - 59))
           .map(({ name }) => name),
       );
     expect(await outside()).toEqual([]);
@@ -835,6 +837,20 @@ test.describe("page navigation", () => {
     await shellPage.getByRole("button", { name: "Open access" }).click();
     await expect(shellPage.getByRole("dialog")).toBeVisible();
     expect(await outside()).toEqual([]);
+
+    await shellPage.setViewportSize(narrow);
+    await shellPage.goto("/");
+    await shellPage.getByRole("button", { name: "Open menu" }).click();
+    await expect(shellPage.getByRole("dialog", { name: "Navigation" })).toBeVisible();
+    await expect.poll(outside).toEqual([]);
+
+    await shellPage.route("**/api/v1/session", (route) => route.fulfill({ status: 401, json: { error: { code: "unauthorized", message: "" } } }));
+    for (const size of [narrow, wide]) {
+      await shellPage.setViewportSize(size);
+      await shellPage.goto("/");
+      await expect(shellPage.getByRole("button", { name: "Sign in" })).toBeVisible();
+      expect(await outside()).toEqual([]);
+    }
   });
 
   test("the drawer ends at the lower edge of a high window", async ({ shellPage }) => {

@@ -46,13 +46,13 @@ What is not released yet stands under "Unreleased": one to three sentences about
 - **The console opens faster over a slow line** while your server has no domain yet, and through SSH. Its first page is now 0.6 MB instead of 1.8 MB, because the server compresses it. Behind Cloudflare it was compressed already.
 - **The console also opens over a very slow line.** The server broke each file off after 30 seconds, and the page stayed empty, after every reload again. Now a slow line gets the whole page.
 - On the setup address, such as `http://203.0.113.10:8989`, the browser no longer writes an error about "Cross-Origin-Opener-Policy" on every page. Browsers ignore this protection there. Over HTTPS and through SSH it stays.
-- **In Safari, a restore could bring back another database than the one you saw.** It could happen when you typed the name in the list **What** instead of picking it: the field showed one database, and Redgres had another one chosen. Now both are always the same.
+- **In Safari, a restore could bring back another database than the one you saw.** It could happen when you typed the name in the list **What** instead of picking it: the field showed one database, and Redgres had another one chosen. When a backup ended while the window was open, it could also bring back an older state than the one you saw in **From**. Now what you see is what comes back.
 - **In Safari and Firefox, the terminal cut off the lower end of letters** such as g, p and y.
 - **In Safari, the password field of a window could stand behind its buttons**, and in Firefox a part of it. Now it stays above them.
-- **On a phone, the keyboard no longer covers the lower part of a window.** Its field and its buttons stand above the keys.
-- **On an iPhone that lies on its side, the menu is no longer behind the camera.**
+- **On a phone, the keyboard no longer covers the lower part of a window.** Its field and its buttons stand above the keys. On a phone that lies on its side there is room for the field only, and the buttons come below it.
+- **On an iPhone that lies on its side, the menu is no longer behind the camera**, and neither is the top of the sign-in page.
 - **On a phone, some links could not be pressed**, because another link stood right below them, as with "open access" below the URLs of a database.
-- The keyboard of an iPhone no longer corrects the names and values that you type, and numbers and addresses do not turn into links there.
+- The keyboard of an iPhone no longer corrects the names, addresses and values that you type, and no password that you let the console show. Numbers and addresses do not turn into links there.
 - In Safari, the list of databases on the page **Extensions** no longer jumps when you turn something on, **Activity** always shows what became of a query that you stopped, and after a window closes the keyboard goes on from the button that you pressed.
 - **A database that needs several extensions**, such as pgvector and PostGIS, no longer sends you from one to the next. `redgres restore` names all that are missing, before it begins and at its end, and shows one command for all their packages. An extension that Redgres knows no package for is named beside it, and so is one for which the package lists of the server did not answer.
 - **The page Backup and restore**, **Overview** and the page for a new server also name every extension that a database is missing, and not only the first.

@@ -84,8 +84,13 @@ function useClearOfActions(
 ) {
   const showFocused = useCallback(() => {
     const dialog = dialogRef.current;
+    const actions = actionsRef.current;
     const focused = document.activeElement;
-    if (dialog?.contains(focused) && focused !== dialog && !actionsRef.current?.contains(focused)) {
+    if (dialog?.contains(focused) && focused !== dialog && !actions?.contains(focused)) {
+      // Above the keyboard of a phone on its side the bar scrolls with the rest, and what went wrong with it.
+      if (actions && getComputedStyle(actions).position === "static") {
+        actions.querySelector(".form-error")?.scrollIntoView?.({ block: "nearest" });
+      }
       focused?.scrollIntoView?.({ block: "nearest" });
     }
   }, [dialogRef, actionsRef]);
@@ -117,7 +122,7 @@ function useClearOfActions(
       inView =
         focused !== undefined &&
         focused.top >= dialog.getBoundingClientRect().top &&
-        focused.bottom <= actions.getBoundingClientRect().top;
+        focused.bottom <= Math.min(actions.getBoundingClientRect().top, dialog.getBoundingClientRect().bottom);
     };
     const observer = new ResizeObserver((entries) => {
       measure();

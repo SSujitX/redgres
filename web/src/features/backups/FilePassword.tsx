@@ -54,9 +54,6 @@ export default function FilePassword({
         name="file_password"
         // No manager may put it in place of the password for this console.
         autoComplete="off"
-        autoCapitalize="none"
-        spellCheck={false}
-        autoCorrect="off"
         data-autofocus={first || undefined}
         shown={shown}
         onShownChange={setShown}

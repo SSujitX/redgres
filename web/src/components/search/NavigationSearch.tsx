@@ -245,6 +245,9 @@ export default function NavigationSearch({
           ref={inputRef}
           id={inputId}
           className="search-input"
+          autoCapitalize="none"
+          spellCheck={false}
+          autoCorrect="off"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           placeholder="Page, database, ACL user"

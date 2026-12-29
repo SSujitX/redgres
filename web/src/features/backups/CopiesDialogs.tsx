@@ -141,9 +141,6 @@ function PlaceFields({ state, submitting, csrf }: { state: PlaceState; submittin
         id={`${id}-secret`}
         name="place_secret"
         autoComplete="off"
-        autoCapitalize="none"
-        spellCheck={false}
-        autoCorrect="off"
         shown={shown}
         onShownChange={setShown}
         value={place.secret}

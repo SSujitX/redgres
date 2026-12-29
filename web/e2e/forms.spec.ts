@@ -1,6 +1,6 @@
 /** What every form and every control has in common: what stays in view, and what fingers, pointers and other people's colours need. */
 import type { Locator, Page } from "@playwright/test";
-import { test, expect } from "./e2e-fixtures";
+import { leaveAboveKeyboard, test, expect } from "./e2e-fixtures";
 import { mockCare } from "./server-data";
 
 const sizes = [
@@ -53,12 +53,13 @@ async function mockLogs(page: Page) {
   );
 }
 
-/** How far the focused field reaches out of what can be seen of it: over the top, or under the bar with the buttons. */
+/** How far the focused field reaches out of what can be seen of it: over the top, or under the bar with the buttons or the end. */
 async function hidden(page: Page): Promise<number> {
   return page.getByRole("dialog").evaluate((dialog) => {
     const field = document.activeElement!.getBoundingClientRect();
     const bar = dialog.querySelector(".form-actions")!.getBoundingClientRect();
-    return Math.ceil(Math.max(dialog.getBoundingClientRect().top - field.top, field.bottom - bar.top, 0));
+    const { top, bottom } = dialog.getBoundingClientRect();
+    return Math.ceil(Math.max(top - field.top, field.bottom - Math.min(bar.top, bottom), 0));
   });
 }
 
@@ -209,31 +210,70 @@ test("the keyboard of a phone covers neither the field nor the buttons of a dial
   await dialogs[1].open(page);
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Your Redgres password").focus();
-  /** What a phone tells: this much of the window is left, from here on. */
-  const see = (height: number, offsetTop: number) =>
-    page.evaluate(
-      ([height, offsetTop]) => {
-        const view = window.visualViewport!;
-        Object.defineProperties(view, { height: { value: height, configurable: true }, offsetTop: { value: offsetTop, configurable: true } });
-        view.dispatchEvent(new Event("resize"));
-      },
-      [height, offsetTop],
-    );
   const edges = async () => {
     const [box, bar] = [await dialog.boundingBox(), await dialog.locator(".form-actions").boundingBox()];
     return [box!.y, Math.round(bar!.y + bar!.height)];
   };
   // Some push the page up as well, to show the field.
   for (const above of [0, 120]) {
-    await see(430, above);
+    await leaveAboveKeyboard(page, 430, above);
     await expect.poll(async () => (await edges())[1], `${above}px up`).toBe(430 + above);
     expect((await edges())[0], `${above}px up`).toBeGreaterThanOrEqual(above);
     await expect.poll(() => hidden(page), `${above}px up`).toBe(0);
   }
   // Without the keyboard, and with only a bar of the browser, it ends at the window again.
-  await see(740, 0);
+  await leaveAboveKeyboard(page, 740);
   await expect.poll(async () => (await edges())[1]).toBe(800);
 });
+
+// About what an iPhone 15 and a Pixel 7 have left on their side.
+for (const { width, height, left, above } of [
+  { width: 734, height: 343, left: 135, above: 0 },
+  { width: 734, height: 343, left: 135, above: 90 },
+  { width: 863, height: 360, left: 150, above: 0 },
+]) {
+  test(`on a phone on its side the field is seen above the keyboard, with ${left} of ${height}px left from ${above}px on`, { tag: "@browsers" }, async ({ shellPage: page }) => {
+    await page.setViewportSize({ width, height });
+    await dialogs[2].open(page);
+    const dialog = page.getByRole("dialog");
+    const password = dialog.getByLabel("Your Redgres password");
+    await password.focus();
+    await leaveAboveKeyboard(page, left, above);
+    const inView = async (part: Locator, name: string) => {
+      await expect
+        .poll(async () => {
+          const box = (await part.boundingBox())!;
+          return Math.min(box.y - above, above + left - box.y - box.height);
+        }, name)
+        .toBeGreaterThanOrEqual(0);
+      // And nothing lies over it.
+      expect(
+        await part.evaluate((node) => {
+          const { left, top, width, height } = node.getBoundingClientRect();
+          return [top + 2, top + height / 2, top + height - 2].every((y) => node.contains(document.elementFromPoint(left + width / 2, y)));
+        }),
+        name,
+      ).toBe(true);
+    };
+    await page.keyboard.type("wrong");
+    await inView(password, "the field");
+    await inView(dialog.locator("label").filter({ hasText: "Your Redgres password" }), "its name");
+    await page.keyboard.press("Enter");
+    const refusal = dialog.getByRole("alert").filter({ hasText: "incorrect" });
+    await expect(refusal).toBeVisible();
+    await expect(password).toBeFocused();
+    await inView(password, "the field after a refusal");
+    await inView(refusal, "the refusal");
+    // The buttons come after it.
+    await dialog.evaluate((node) => node.scrollTo(0, node.scrollHeight));
+    await inView(dialog.getByRole("button", { name: "Delete old logs" }), "the button");
+    // Without the keyboard they stay in view again.
+    await leaveAboveKeyboard(page, height);
+    await dialog.evaluate((node) => node.scrollTo(0, 0));
+    await expect(dialog.locator(".form-actions")).toHaveCSS("position", "sticky");
+    expect(await hidden(page)).toBe(0);
+  });
+}
 
 test("no field makes a phone zoom into the page", async ({ shellPage: page }) => {
   await page.setViewportSize({ width: 360, height: 800 });

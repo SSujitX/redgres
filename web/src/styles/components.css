@@ -1299,6 +1299,22 @@ label {
   }
 }
 
+/* A phone that lies on its side has about 140px left above its keyboard (keyboardRoom.ts). The bar would cover the field
+   there, so it comes after it, and the field takes the room. */
+[data-room="least"] .search-backdrop:has(> .search-dialog > form) {
+  padding-block: var(--space-2);
+}
+
+[data-room="least"] .search-dialog:has(> form) {
+  scroll-padding-block: var(--space-2);
+}
+
+[data-room="least"] .search-dialog .form-actions {
+  position: static;
+  padding-top: 0;
+  border-top: 0;
+}
+
 /* The keys that send, for whoever has both hands on the keyboard. */
 .send-keys {
   margin-left: 2px;
@@ -1338,22 +1354,22 @@ label {
   left: 0;
 }
 
-/* Only the long part of a wide dialog scrolls, unless there is no height left for it. */
+/* Only the long part of a wide dialog scrolls, unless the window or the keyboard leaves no height for it. */
 .dialog-wide {
   width: min(780px, 100%);
 }
 
 @media (min-height: 360px) {
-  .dialog-wide > form {
+  :where(:root:not([data-room])) .dialog-wide > form {
     min-height: 0;
   }
 
-  .dialog-wide > :not(form),
-  .dialog-wide > form > :not(.dialog-scroll) {
+  :where(:root:not([data-room])) .dialog-wide > :not(form),
+  :where(:root:not([data-room])) .dialog-wide > form > :not(.dialog-scroll) {
     flex: none;
   }
 
-  .dialog-scroll {
+  :where(:root:not([data-room])) .dialog-scroll {
     min-height: 80px;
     margin-inline: calc(var(--space-5) * -1);
     padding-inline: var(--space-5);
@@ -1362,13 +1378,13 @@ label {
     scroll-padding-block: var(--space-3);
   }
 
-  .dialog-scroll:focus-visible {
+  :where(:root:not([data-room])) .dialog-scroll:focus-visible {
     outline-offset: -2px;
   }
 
   /* The hairlines say on which side there is more. */
   @supports (animation-timeline: scroll()) {
-    .dialog-scroll {
+    :where(:root:not([data-room])) .dialog-scroll {
       border-block-color: transparent;
       animation: more-around linear both;
       animation-timeline: scroll(self);

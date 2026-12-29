@@ -185,7 +185,7 @@ Required responsive invariants:
 - Core workflows function at 320 CSS px width and at 200% browser zoom.
 - The viewport itself has no horizontal scrolling. Rows and keys scroll inside their own frame under a sticky header, and on phones that frame uses the whole width of the screen; the audit and security tables become labelled stacks under 768px.
 - Destructive confirmation and credential tickets remain explicit and are not compressed into tiny cards.
-- Safe-area insets are respected on mobile, also at the sides of a phone that lies on its side. Virtual keyboard appearance must not hide the focused control or primary action: phones lay the keyboard over the page, so `keyboardRoom.ts` measures it (`--keyboard`, `--above-view`) and a dialog ends above it.
+- Safe-area insets are respected on mobile, also at the sides of a phone that lies on its side. Virtual keyboard appearance must not hide the focused control or primary action: phones lay the keyboard over the page, so `keyboardRoom.ts` measures it (`--keyboard`, `--above-view`) and a dialog ends above it. With less than 360px left (`data-room="little"`) a wide dialog scrolls as a whole, as in a window that is so low. With less than 240px (`"least"`), as on a phone on its side, the actions no longer stay in view, because they would cover the field.
 - Hover enhancements are optional; all information and actions work with touch, keyboard, and pointer.
 - Loading skeletons preserve layout and never animate. Nothing on the page moves when the answer arrives or when the sidebar changes mode.
 
