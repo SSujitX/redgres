@@ -87,7 +87,7 @@ func TestForgedDatesTouchNoRealCopy(t *testing.T) {
 	// The second one has the name of the last copy, because that says no fractions of a second.
 	for n, at := range []time.Time{now.AddDate(0, 0, -3), now.Add(time.Second / 2)} {
 		f.backup(byte(10+n), at, backupwork.ByTimer)
-		if err := client.Send(ctx, Caller{}, setID(byte(10+n))); !errors.Is(err, ErrThere) {
+		if err := sendAgain(client, setID(byte(10+n))); !errors.Is(err, ErrThere) {
 			t.Fatalf("one of %s: %v", at, err)
 		}
 	}
@@ -298,11 +298,11 @@ func TestANewPasswordOfTheCopiesIsNotForgotten(t *testing.T) {
 		}
 		f.until("failed", failedWith(copystore.NoConnection))
 		f.place.set("copy", nil)
-		if err := client.Send(ctx, Caller{}, ""); err != nil {
+		if err := send(client, ""); err != nil {
 			t.Fatal(err)
 		}
 		sentTwice(f)
-		if err := send(client, ""); !errors.Is(err, ErrThere) {
+		if err := sendAgain(client, ""); !errors.Is(err, ErrThere) {
 			t.Fatalf("once more: %v", err)
 		}
 	})

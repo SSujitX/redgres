@@ -338,7 +338,7 @@ func TestDomainHealthFindsWhatIsWrong(t *testing.T) {
 	srv.log = slog.New(slog.NewTextHandler(&logged, nil))
 	srv.door = doorTo(t, srv.Handler())
 	api.before = func(*http.Request) int { return http.StatusForbidden }
-	writeRenewal(t, srv, "looked_at=2026-12-28T10:00:00Z\nuntil="+days(85).Format(time.RFC3339)+"\nrenewal_at=2026-12-28T09:00:00Z\nrenewal_failed=credentials\n")
+	writeRenewal(t, srv, "looked_at="+justNow+"\nuntil="+days(85).Format(time.RFC3339)+"\nrenewal_at="+anHourAgo+"\nrenewal_failed=credentials\n")
 	got := getHealth(t, handler, cookie)
 	if c := got.Certificate; c == nil || c.State != certificateOld || c.RenewedUntil == nil || c.Problem == nil || c.Problem.What != "renewal" || c.Problem.Code != "credentials" {
 		t.Fatalf("certificate = %+v", got.Certificate)

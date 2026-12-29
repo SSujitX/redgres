@@ -152,6 +152,9 @@ func activityStep(t *testing.T, handler http.Handler, cookie, operation string) 
 	return view.Activity.Steps[0]
 }
 
+// When the root job was at work. The console says nothing about a trial of long ago.
+var anHourAgo, justNow = time.Now().UTC().Add(-time.Hour).Format(time.RFC3339), time.Now().UTC().Format(time.RFC3339)
+
 func TestReplaceToken(t *testing.T) {
 	srv, handler, cookie, csrf, api := newReplaceServer(t)
 	before := api.counts()
@@ -171,7 +174,7 @@ func TestReplaceToken(t *testing.T) {
 	if rec := serve(handler, authed(http.MethodPost, "/api/v1/domain/token", cookie, csrf, replaceBody(ownerPassword))); rec.Code != http.StatusConflict {
 		t.Fatalf("a second token meanwhile = %d %s", rec.Code, rec.Body.String())
 	}
-	answerRequest(t, srv, id, "trial_at=2026-12-28T10:00:00Z\n")
+	answerRequest(t, srv, id, "trial_at="+anHourAgo+"\n")
 	if step := activityStep(t, handler, cookie, "token"); step.State != domainActivityDone {
 		t.Fatalf("step = %+v", step)
 	}
@@ -187,7 +190,7 @@ func TestReplaceToken(t *testing.T) {
 
 func TestReplaceTokenSaysWhenTheTrialFailed(t *testing.T) {
 	srv, handler, cookie, csrf, _ := newReplaceServer(t)
-	answerRequest(t, srv, startReplace(t, srv, handler, cookie, csrf), "trial_at=2026-12-28T10:00:00Z\ntrial_failed=dns\n")
+	answerRequest(t, srv, startReplace(t, srv, handler, cookie, csrf), "trial_at="+anHourAgo+"\ntrial_failed=dns\n")
 	if step := activityStep(t, handler, cookie, "token"); step.State != domainActivityFailed || step.FailureCode != "dns" {
 		t.Fatalf("step = %+v", step)
 	}
@@ -240,7 +243,7 @@ func TestReplaceTokenWaitsForARenewalOfTheRootJob(t *testing.T) {
 				t.Fatalf("activity = %+v", view.Activity)
 			}
 			_ = os.Remove(works)
-			answerRequest(t, srv, id, "trial_at=2026-12-28T10:00:00Z\n")
+			answerRequest(t, srv, id, "trial_at="+anHourAgo+"\n")
 			if step := activityStep(t, handler, cookie, "token"); step.State != domainActivityDone {
 				t.Fatalf("step = %+v", step)
 			}
@@ -294,10 +297,10 @@ func startRenewal(t *testing.T, srv *Server, handler http.Handler, cookie, csrf 
 // there: a copy that failed is no matter of a token.
 func TestGetItAgainRenewsWhatIsThere(t *testing.T) {
 	for title, tc := range map[string]struct{ result, state, code string }{
-		"goes well":                   {"renewal_at=2026-12-28T10:00:00Z\n", domainActivityDone, ""},
-		"the token is dead":           {"renewal_at=2026-12-28T10:00:00Z\nrenewal_failed=credentials\n", domainActivityFailed, "credentials"},
-		"PostgreSQL does not take it": {"renewal_at=2026-12-28T10:00:00Z\ncopy_failed=postgres\n", domainActivityFailed, "copy_postgres"},
-		"the trial fails once more":   {"renewal_at=2026-12-28T10:00:00Z\ntrial_at=2026-12-28T10:01:00Z\ntrial_failed=dns\n", domainActivityFailed, "dns"},
+		"goes well":                   {"renewal_at=" + anHourAgo + "\n", domainActivityDone, ""},
+		"the token is dead":           {"renewal_at=" + anHourAgo + "\nrenewal_failed=credentials\n", domainActivityFailed, "credentials"},
+		"PostgreSQL does not take it": {"renewal_at=" + anHourAgo + "\ncopy_failed=postgres\n", domainActivityFailed, "copy_postgres"},
+		"the trial fails once more":   {"renewal_at=" + anHourAgo + "\ntrial_at=" + justNow + "\ntrial_failed=dns\n", domainActivityFailed, "dns"},
 	} {
 		t.Run(title, func(t *testing.T) {
 			srv, handler, cookie, csrf, api := newReplaceServer(t)

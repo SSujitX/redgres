@@ -156,7 +156,7 @@ func TestCopiesToARealStorage(t *testing.T) {
 	// the copy of the day that nobody wants any more.
 	second := f.bigSet(2, now)
 	line.BreakAfter(middle, true)
-	if err := client.Send(ctx, Caller{}, second); err != nil {
+	if err := send(client, second); err != nil {
 		t.Fatal(err)
 	}
 	f.broken(line, 2)
@@ -213,7 +213,7 @@ func TestCopiesToARealSFTPServer(t *testing.T) {
 	// The line stays broken for a while.
 	second := f.bigSet(2, now)
 	line.BreakAfter(middle, true)
-	if err := client.Send(ctx, Caller{}, second); err != nil {
+	if err := send(client, second); err != nil {
 		t.Fatal(err)
 	}
 	if record := f.until("failed", failedWith(copystore.NoConnection)); record.Good.Backup != first || record.Last.Again == nil {

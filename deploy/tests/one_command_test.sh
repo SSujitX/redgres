@@ -957,7 +957,7 @@ PATH="${work}/bin:${PATH}" SUDO_USER=somebody setsid -w bash "${R}/install.sh" -
 check 'run from a file, that file is the way back in' all '[[ "${rc}" -eq 0 ]]' '[[ "$(cat "${R}/started/again")" == "sudo bash ${R}/install.sh --yes" ]]'
 
 # --- a server without tar, such as the AlmaLinux of some providers ---
-new_server no-tar almalinux 10.1 ''
+new_server no-tar-yes almalinux 10.1 ''
 without_tar dnf --yes
 check 'without tar: --yes brings it from the packages of the system, and says so' all '[[ "${rc}" -eq 0 ]]' unchanged \
   'printed "This server has no tar, so it is installed first."' '[[ "$(grep ^dnf "${R}/calls")" == "dnf -y --setopt=install_weak_deps=False install tar" ]]' \

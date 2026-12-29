@@ -91,14 +91,22 @@ func TestLoginShellOfRoot(t *testing.T) {
 	}
 }
 
+// sleeps reports whether a job runs its program by now. Before that it is a second bash, or
+// nohup, and takes a signal in another way.
+func sleeps(job string) bool {
+	name, _ := os.ReadFile("/proc/" + job + "/comm")
+	return string(name) == "sleep\n"
+}
+
 func TestBusyMeansACommandRuns(t *testing.T) {
 	r := startReal(t)
 	r.typeLine("echo ready-$((1+1))")
 	r.want("ready-2")
 	idle := func() bool { return !r.Busy() }
 	eventually(t, "an idle prompt", idle)
-	r.typeLine("sleep 100")
+	r.typeLine("sleep 100 & echo job=$!; fg")
 	eventually(t, "a running command", r.Busy)
+	eventually(t, "sleep", func() bool { return sleeps(r.want(`job=(\d+)\r\n`)[1]) })
 	if _, err := r.Write([]byte{3}); err != nil { // Ctrl+C
 		t.Fatal(err)
 	}
@@ -118,13 +126,7 @@ func TestHangupEndsShellAndCommand(t *testing.T) {
 	kept := r.want(`kept=(\d+)\r\n`)[1]
 	r.typeLine("sleep 4244")
 	eventually(t, "a running command", r.Busy)
-	// Until it runs its program, a job is a second bash, and later nohup. Those take the hangup
-	// in another way.
-	eventually(t, "both jobs", func() bool {
-		one, _ := os.ReadFile("/proc/" + job + "/comm")
-		other, _ := os.ReadFile("/proc/" + kept + "/comm")
-		return string(one) == "sleep\n" && string(other) == "sleep\n"
-	})
+	eventually(t, "both jobs", func() bool { return sleeps(job) && sleeps(kept) })
 	r.Hangup()
 	begin := time.Now()
 	code := r.Wait()

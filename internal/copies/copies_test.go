@@ -235,8 +235,18 @@ func (f *fixture) until(what string, ok func(backupwork.Copies) bool) backupwork
 	return backupwork.Copies{}
 }
 
-// send asks for a copy. The helper may still look for the one before, or put its things away.
+// send asks for a copy. After a change of the settings the helper also looks for the newest
+// backup by itself, so on a busy computer this one can be on its way by now, or there.
 func send(client Client, id string) error {
+	err := client.Send(ctx, Caller{}, id)
+	if errors.Is(err, ErrRunning) || errors.Is(err, ErrThere) {
+		return nil
+	}
+	return err
+}
+
+// sendAgain waits until the helper has put away the things of a copy that is there.
+func sendAgain(client Client, id string) error {
 	err := client.Send(ctx, Caller{}, id)
 	for deadline := time.Now().Add(time.Minute); errors.Is(err, ErrRunning) && time.Now().Before(deadline); err = client.Send(ctx, Caller{}, id) {
 		time.Sleep(10 * time.Millisecond)
@@ -299,7 +309,7 @@ func TestTheFirstCopyAndWhatIsInIt(t *testing.T) {
 		t.Fatalf("%v, %+v", in, file.Contents())
 	}
 
-	if err := client.Send(ctx, Caller{}, ""); !errors.Is(err, ErrThere) {
+	if err := sendAgain(client, ""); !errors.Is(err, ErrThere) {
 		t.Fatalf("once more: %v", err)
 	}
 	// Nobody but root reads the secrets, and nobody else sees them.
@@ -485,18 +495,18 @@ func TestAfterABackup(t *testing.T) {
 	}
 	now := time.Now().UTC().Truncate(time.Second)
 	backupfiletest.MakeSet(t, f.catalog, setID(1), now.Add(-3*time.Hour), backupwork.ByTimer, true)
-	if err := client.Send(ctx, Caller{}, setID(1)); err != nil {
+	if err := send(client, setID(1)); err != nil {
 		t.Fatal(err)
 	}
 	f.until("there", there(setID(1)))
 	// One by hand stays here, unless the owner wants it or asks for it.
 	backupfiletest.MakeSet(t, f.catalog, setID(2), now.Add(-2*time.Hour), backupwork.ByOwner, true)
-	if err := client.Send(ctx, Caller{}, setID(2)); err != nil {
+	if err := send(client, setID(2)); err != nil {
 		t.Fatal(err)
 	}
 	backupfiletest.MakeSet(t, f.catalog, setID(3), now.Add(-time.Hour), backupwork.ByTimer, false, "redis.rdb", "redis-users.acl")
 	time.Sleep(200 * time.Millisecond)
-	if err := client.Send(ctx, Caller{}, setID(3)); err != nil {
+	if err := send(client, setID(3)); err != nil {
 		t.Fatal(err)
 	}
 	record := f.until("there", there(setID(3)))
@@ -509,7 +519,7 @@ func TestAfterABackup(t *testing.T) {
 		t.Fatalf("%v, %+v", err, file)
 	}
 	backupfiletest.MakeSet(t, f.catalog, setID(4), now, backupwork.ByOwner, true)
-	if err := client.Send(ctx, Caller{}, ""); err != nil {
+	if err := send(client, ""); err != nil {
 		t.Fatal(err)
 	}
 	f.until("there", there(setID(4)))
@@ -534,7 +544,7 @@ func TestABackupThatIsStillTestedIsPassedOver(t *testing.T) {
 	if err := client.Save(ctx, Caller{}, ownerPassword, choice()); err != nil {
 		t.Fatal(err)
 	}
-	if err := send(client, ""); !errors.Is(err, ErrNothing) {
+	if err := client.Send(ctx, Caller{}, ""); !errors.Is(err, ErrNothing) {
 		t.Fatalf("with only that one: %v", err)
 	}
 	backupfiletest.MakeSet(t, f.catalog, setID(1), now.Add(-time.Hour), backupwork.ByTimer, true)
@@ -566,12 +576,12 @@ func TestTheFirstBackupGoesInAnyCase(t *testing.T) {
 	}
 	now := time.Now().UTC().Truncate(time.Second)
 	backupfiletest.MakeSet(t, f.catalog, setID(1), now.Add(-time.Hour), backupwork.ByOwner, true)
-	if err := client.Send(ctx, Caller{}, setID(1)); err != nil {
+	if err := send(client, setID(1)); err != nil {
 		t.Fatal(err)
 	}
 	f.until("there", there(setID(1)))
 	backupfiletest.MakeSet(t, f.catalog, setID(2), now, backupwork.ByOwner, true)
-	if err := client.Send(ctx, Caller{}, setID(2)); err != nil {
+	if err := send(client, setID(2)); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(200 * time.Millisecond)
@@ -596,7 +606,7 @@ func TestACopyThatFails(t *testing.T) {
 	// A line that is gone comes back: the same again, some times.
 	f.place.set("put", &copystore.Error{Code: copystore.NoConnection, Soon: true})
 	backupfiletest.MakeSet(t, f.catalog, setID(2), now.Add(-2*time.Hour), backupwork.ByTimer, true)
-	if err := client.Send(ctx, Caller{}, setID(2)); err != nil {
+	if err := send(client, setID(2)); err != nil {
 		t.Fatal(err)
 	}
 	record := f.until("tried three times", func(c backupwork.Copies) bool {
@@ -607,7 +617,7 @@ func TestACopyThatFails(t *testing.T) {
 	}
 	// A key that was deleted does not come back by itself.
 	f.place.set("put", &copystore.Error{Code: copystore.KeyRefused})
-	if err := client.Send(ctx, Caller{}, ""); err != nil {
+	if err := send(client, ""); err != nil {
 		t.Fatal(err)
 	}
 	if record = f.until("refused", failedWith(copystore.KeyRefused)); record.Last.Again != nil || record.Last.Tries != 1 {
@@ -618,7 +628,7 @@ func TestACopyThatFails(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(f.catalog, setsFolder, setID(2), "postgres-0001.dump"), bytes.Repeat([]byte{1}, 5000*(18+32)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := client.Send(ctx, Caller{}, ""); err != nil {
+	if err := send(client, ""); err != nil {
 		t.Fatal(err)
 	}
 	f.until("damaged", failedWith(backupwork.CopyBackup))
@@ -637,7 +647,7 @@ func TestOnlyOneCopyAtATime(t *testing.T) {
 	f.place.hold, f.place.held = make(chan struct{}), make(chan struct{}, 9)
 	for n := byte(1); n <= 4; n++ {
 		backupfiletest.MakeSet(t, f.catalog, setID(n), now.Add(time.Duration(n)*time.Minute-time.Hour), backupwork.ByTimer, true)
-		if err := client.Send(ctx, Caller{}, setID(n)); err != nil {
+		if err := send(client, setID(n)); err != nil {
 			t.Fatal(err)
 		}
 		if n == 1 {
@@ -783,7 +793,7 @@ func TestOldCopiesGo(t *testing.T) {
 	f.place.files[old(9)] = nil
 	f.place.set("delete", &copystore.Error{Code: copystore.DeleteRefused})
 	backupfiletest.MakeSet(t, f.catalog, setID(2), now.Add(time.Second), backupwork.ByTimer, true)
-	if err := client.Send(ctx, Caller{}, setID(2)); err != nil {
+	if err := send(client, setID(2)); err != nil {
 		t.Fatal(err)
 	}
 	record := f.until("told", func(c backupwork.Copies) bool { return c.NotDeleted == copystore.DeleteRefused })
