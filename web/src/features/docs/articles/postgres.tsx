@@ -1,4 +1,4 @@
-import { Case, Cmd, DocLink, Example, H2, Lead, On, Term, Terms, Ui } from "../articleParts";
+import { Case, Cmd, DocLink, Example, H2, Lead, On, PooledNeeds, Term, Terms, Ui } from "../articleParts";
 
 export function PostgresDatabases() {
   return (
@@ -66,7 +66,7 @@ export function PostgresDatabases() {
         All databases share the connections of PostgreSQL: 200 on a server with 4 GB of memory or more, and 100 on a
         smaller one. So do not give one application nearly all of them. The pooled URL is the better way for many short
         requests, because there 1000 clients share a few connections. An application that uses it needs a limit of at
-        least 10, because PgBouncer opens up to 8 connections for it.
+        least 10, because PgBouncer opens up to 8 connections for it. <PooledNeeds />
       </p>
       <Cmd id="postgres-connection-limit" />
       <H2>A database that was made by hand</H2>
@@ -201,7 +201,7 @@ export function PostgresRows() {
           <DocLink to="postgres-databases" at="How many connections it may use">
             allow it more
           </DocLink>
-          .
+          . <PooledNeeds />
         </Term>
       </Terms>
       <Cmd id="postgres-blocked" />
@@ -251,7 +251,13 @@ export function PostgresConnect() {
       <Terms>
         <Term name="Pooled, port 6432">
           For web applications with many short requests. PgBouncer gives a request a connection only while its
-          transaction runs, so many clients can share a few connections. Start with this one.
+          transaction runs, so many clients can share a few connections. Start with this one.{" "}
+          <b>Laravel, other PHP, and Go with lib/pq, such as Gitea, need one more setting here.</b> Without it rows get
+          lost or land in the wrong table, and no error says so:{" "}
+          <DocLink to="postgres-connect" at="PHP, Laravel and Go with lib/pq">
+            PHP, Laravel and Go with lib/pq
+          </DocLink>
+          .
         </Term>
         <Term name="Direct, port 5432">
           For migrations, for psql and pgAdmin, for backups, and for long sessions. Also for what lasts longer than one
@@ -259,8 +265,67 @@ export function PostgresConnect() {
         </Term>
       </Terms>
       <p>
-        A usual setup is pooled for the running application and direct for its migrations. If you installed without
+        A usual setup is pooled for the running application and direct for its migrations. Many finished applications
+        migrate by themselves when they start. Look for a second setting for the direct URL, such as{" "}
+        <code>DIRECT_DATABASE_URL</code> of Umami. If there is only one, give it the direct URL. If you installed without
         PgBouncer, use 5432 for everything.
+      </p>
+      <H2>PHP, Laravel and Go with lib/pq</H2>
+      <p>
+        At the pooled port these programs lose rows or mix up answers, mostly without an error. PgBouncer gives each
+        transaction the connection that is free, and the way in which they prepare a statement does not fit that. One
+        setting repairs it. At port 5432 they are right without it, but a user may hold only 20 connections there. The usual
+        packages for Node.js, Rails, Java, .NET, Rust and Elixir need nothing like this, and neither do psycopg and asyncpg
+        for Python and pgx for Go.
+      </p>
+      <Terms>
+        <Term name="Laravel">
+          With PHP older than 8.4, or with a libpq older than 17, a transaction with one insert is lost, and Laravel says that
+          it worked. One with several statements stops with <code>SQLSTATE[25P02]</code>. Most servers have one of the two:{" "}
+          <code>php -i</code> names both versions. Add the line below to the connection <code>pgsql</code> in{" "}
+          <code>config/database.php</code>.
+        </Term>
+      </Terms>
+      <Example title="Laravel, in config/database.php, in the connection pgsql">
+        {"'options' => [PDO::PGSQL_ATTR_DISABLE_PREPARES => true],"}
+      </Example>
+      <p>
+        From PHP 8.5 on write <code>Pdo\Pgsql::ATTR_DISABLE_PREPARES</code> there. Other guides name{" "}
+        <code>PDO::ATTR_EMULATE_PREPARES</code> for Laravel. It saves the rows too, but Laravel 12 and older then
+        send true and false as numbers, and a boolean column refuses them.
+      </p>
+      <Terms>
+        <Term name="PHP with PDO">
+          The same happens with PDO alone, unless <code>PDO::ATTR_EMULATE_PREPARES</code> is <code>true</code>, as in the
+          example for PHP below. <code>pg_query_params</code> needs nothing.
+        </Term>
+        <Term name="Go with lib/pq">
+          Answers get mixed up, and rows land in the wrong table. The URL needs <code>binary_parameters=yes</code>, which the
+          choice <Ui>Go with lib/pq</Ui> on the page of a database adds. You know this package by its messages, which begin
+          with <code>pq:</code>.
+        </Term>
+        <Term name="Gitea">
+          It uses lib/pq. In <code>app.ini</code>, below <code>[database]</code>, write the setting behind the name of the
+          database: <code>NAME = gitea?binary_parameters=yes</code>. In a container this is{" "}
+          <code>GITEA__database__NAME</code>.
+        </Term>
+        <Term name="Another finished program in Go">
+          If it takes a whole URL, give it the one for lib/pq. If it answers <code>unsupported startup parameter</code>, it
+          uses pgx and takes <Ui>Most programs</Ui>. If it asks for each part by itself and has no place for the setting,
+          give it port 5432.
+        </Term>
+        <Term name="Python with pg8000">It mixes up answers in the same way. Give it the direct URL.</Term>
+        <Term name="Prepared statements switched off">
+          Many guides say to switch them off behind PgBouncer. With sqlx for Rust, and with <code>describe_exec</code> of
+          pgx, this is what mixes up the answers. Leave both as they are by default.
+        </Term>
+      </Terms>
+      <p>
+        <b>If such a program ran without its setting</b>, change it now, and restart everything that belongs to it, also the
+        workers of a queue. Laravel wants <code>php artisan config:cache</code> again if you use that. Then look at the data
+        from the day on which the program began to use port 6432: what is missing, and with Go also what stands in the wrong
+        table. In <Ui>Logs</Ui>, under <Ui>Database server</Ui>, lines with <code>pdo_stmt_</code> come from PHP without the setting.
+        What was lost is in no backup, because PostgreSQL never kept it.
       </p>
       <H2>Many websites on one server</H2>
       <p>
@@ -349,20 +414,43 @@ export function PostgresConnect() {
         code. If the URLs of a database are missing, Redgres has no saved password for it. <Ui>Rotate</Ui> makes a new
         one.
       </p>
+      <p>Some programs do not take the URL as it is:</p>
+      <Terms>
+        <Term name="Java">
+          <code>jdbc:postgresql://127.0.0.1:6432/DATABASE?sslmode=require</code>, with user and password in settings of their
+          own.
+        </Term>
+        <Term name=".NET with Npgsql">
+          <code>Host=127.0.0.1;Port=6432;Database=DATABASE;Username=PROJECT_USER;Password=PASSWORD;SSL Mode=Require</code>
+        </Term>
+        <Term name="SQLAlchemy with asyncpg">
+          <code>postgresql+asyncpg://</code> at the beginning, and <code>ssl=require</code> in place of{" "}
+          <code>sslmode=require</code>.
+        </Term>
+        <Term name="Ecto">
+          <code>ssl: [verify: :verify_none]</code> beside the <code>url</code>. It does not look at <code>sslmode</code>.
+        </Term>
+      </Terms>
+      <p>
+        Java and .NET write the whole URL with its password into their error, and so into the log. If that happened,{" "}
+        <Ui>Rotate</Ui> it.
+      </p>
       <H2>Node.js and Prisma</H2>
       <p>
         Everywhere else <code>sslmode=require</code> means: encrypt. The package <code>pg</code> of Node.js also checks the
         certificate, and refuses the one that the server made for itself. So the page of a database has the URL in two
-        forms. The choice <Ui>Node.js</Ui> adds <code>uselibpqcompat=true</code>, which gives the word its usual meaning.
+        forms. The choice <Ui>Node.js with pg</Ui> adds <code>uselibpqcompat=true</code>, which gives the word its usual
+        meaning. It is for this package and what is built on it, and not for everything that runs in Node.js.
       </p>
       <Terms>
         <Term name="pg from version 8.16 on">
-          Choose <Ui>Node.js</Ui>, also for Prisma 7 and for Drizzle with <code>pg</code>. Some other packages around{" "}
-          <code>pg</code> read the URL themselves. If one refuses it, or your <code>pg</code> is older, give it host, user
-          and <code>ssl</code> one by one, as in the examples below.
+          Choose <Ui>Node.js with pg</Ui>, also for Prisma 7 and 8, Sequelize, TypeORM, and Drizzle with <code>pg</code>.
+          Some other packages around <code>pg</code> read the URL themselves. If one refuses it, or your <code>pg</code> is
+          older, give it host, user and <code>ssl</code> one by one, as in the examples below.
         </Term>
-        <Term name="The package postgres">
-          Choose <Ui>Most programs</Ui>. It would send the additional word to PostgreSQL, which refuses it.
+        <Term name="The package postgres, and Bun">
+          Choose <Ui>Most programs</Ui>, also for Drizzle with <code>postgres</code>, which is called postgres.js, too. They
+          would send the additional word to the server, which refuses it.
         </Term>
         <Term name="Prisma up to version 6">
           Choose <Ui>Most programs</Ui>. It encrypts without a check of the certificate, as if{" "}
@@ -629,6 +717,13 @@ func main() {
 	fmt.Println(now)
 }`}
       </Example>
+      <p>
+        With lib/pq in place of pgx, <code>binary_parameters=yes</code> has to stand in the URL:{" "}
+        <DocLink to="postgres-connect" at="PHP, Laravel and Go with lib/pq">
+          PHP, Laravel and Go with lib/pq
+        </DocLink>
+        .
+      </p>
       <Example title="PHP with PDO">
         {`<?php
 $dsn = 'pgsql:host=127.0.0.1;port=6432;'
@@ -645,6 +740,14 @@ $pdo = new PDO(
 
 echo $pdo->query('SELECT now()')->fetchColumn();`}
       </Example>
+      <p>
+        Leave the line with <code>ATTR_EMULATE_PREPARES</code> in. Without it rows get lost at port 6432, and no error says
+        so. Laravel needs a line of its own:{" "}
+        <DocLink to="postgres-connect" at="PHP, Laravel and Go with lib/pq">
+          PHP, Laravel and Go with lib/pq
+        </DocLink>
+        .
+      </p>
       <H2>If it does not connect</H2>
       <Terms>
         <Term name="Connection refused">
@@ -660,8 +763,9 @@ echo $pdo->query('SELECT now()')->fetchColumn();`}
           address you come from. Add it in <Ui>Settings</Ui>, and use <code>sslmode=require</code>. The address of a
           container changes, so add <Ui>Containers on this server</Ui> there.
         </Term>
-        <Term name="Password authentication failed">
-          Wrong user or password. Use <Ui>Reveal</Ui> and compare. A rotated password has to be changed everywhere.
+        <Term name="Password authentication failed, SASL authentication failed, or no such user">
+          Wrong user or password. The pooled port uses the last two. Use <Ui>Reveal</Ui> and compare. A rotated password has
+          to be changed everywhere.
         </Term>
         <Term name="Permission denied for database">
           The user belongs to another database. Each user can open only its own.
@@ -672,7 +776,7 @@ echo $pdo->query('SELECT now()')->fetchColumn();`}
           <DocLink to="postgres-databases" at="How many connections it may use">
             allow it more
           </DocLink>
-          .
+          . <PooledNeeds />
         </Term>
         <Term name="Permission denied for table">
           The table belongs to another user. See{" "}
@@ -682,8 +786,8 @@ echo $pdo->query('SELECT now()')->fetchColumn();`}
           .
         </Term>
         <Term name="Self-signed certificate">
-          The program checks the certificate of the server, and there is no domain yet. In Node.js take the other form of
-          the URL:{" "}
+          The program checks the certificate of the server, and there is no domain yet. For <code>pg</code> of Node.js take
+          the other form of the URL:{" "}
           <DocLink to="postgres-connect" at="Node.js and Prisma">
             Node.js and Prisma
           </DocLink>
@@ -693,13 +797,47 @@ echo $pdo->query('SELECT now()')->fetchColumn();`}
           </DocLink>
           .
         </Term>
-        <Term name="Prepared statement does not exist">
-          The pooler knows the prepared statements that the driver of a program makes. It does not know those that a
-          program writes as SQL, with <code>PREPARE</code> and <code>EXECUTE</code>. Turn them off as in the examples, or
-          use port 5432.
+        <Term name="Unsupported startup parameter: uselibpqcompat, or binary_parameters">
+          The URL was copied for another kind of program. Choose the right one below the URLs of the database, and copy it
+          again.
+        </Term>
+        <Term name="SQLSTATE[25P02]: current transaction is aborted">
+          An earlier statement of the same transaction failed. If the program is written in PHP and uses port 6432, a setting
+          is missing, and it loses rows as well. See{" "}
+          <DocLink to="postgres-connect" at="PHP, Laravel and Go with lib/pq">
+            PHP, Laravel and Go with lib/pq
+          </DocLink>
+          .
+        </Term>
+        <Term name={'Unnamed prepared statement does not exist, or bind message supplies 2 parameters, but prepared statement "" requires 1'}>
+          The program uses lib/pq, or another package that mixes up its statements at the pooled port. Stop it, because it can
+          write into the wrong table. Then give it its{" "}
+          <DocLink to="postgres-connect" at="PHP, Laravel and Go with lib/pq">
+            setting
+          </DocLink>{" "}
+          or port 5432, and look at what it wrote.
+        </Term>
+        <Term name="Prepared statement does not exist, or already exists">
+          The pooler knows the prepared statements to which the driver of a program gives a name. It does not know those that
+          a program writes as SQL, with <code>PREPARE</code> and <code>EXECUTE</code>. Use port 5432 for those. Python with
+          psycopg needs the line of the example. .NET with <code>Max Auto Prepare</code> needs{" "}
+          <code>No Reset On Close=true</code>.
+        </Term>
+        <Term name="Cursor does not exist, or portal does not exist">
+          Django reads with <code>.iterator()</code> through the pooled port. Write{" "}
+          <code>{`"DISABLE_SERVER_SIDE_CURSORS": True`}</code> into <code>DATABASES</code>.
+        </Term>
+        <Term name="Unsupported jsonb version number">
+          The program uses lib/pq and gives it JSON as bytes, which does not work with <code>binary_parameters=yes</code>.
+          Give it the direct URL without that word.
+        </Term>
+        <Term name="Timed out trying to acquire a postgres advisory lock">
+          The program migrated through the pooled port, and its lock stayed behind. On the page <Ui>Activity</Ui> choose{" "}
+          <Ui>End connection</Ui> for the one that keeps the others waiting. Then let it migrate through port 5432.
         </Term>
         <Term name="Remaining connection slots are reserved, or too many clients already">
-          Programs on port 5432 hold all connections. Let them use the pooled port. This console still gets in.
+          Programs on port 5432 hold all connections. Let them use the pooled port. This console still gets in.{" "}
+          <PooledNeeds />
         </Term>
         <Term name="Idle-in-transaction timeout">
           The program opened a transaction and did nothing for 10 minutes. It should commit before it waits for
@@ -1324,7 +1462,7 @@ export function PostgresSlow() {
         </li>
         <li>
           Let the application connect through port 6432. PgBouncer shares a few connections among many clients. See{" "}
-          <DocLink to="postgres-connect" />.
+          <DocLink to="postgres-connect" />. <PooledNeeds />
         </li>
         <li>
           Make the pool of the application smaller. Every process of an application has a pool of its own, so ten

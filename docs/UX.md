@@ -232,7 +232,9 @@ It answers one question: does anything on this server need the owner?
 - The password in the URL on screen is masked.
 - **Copy** fetches the real URL and puts it in the clipboard without showing it. The button then says **Copied**.
 - If the browser refuses the clipboard, a credential ticket opens so that the owner can copy there.
-- One small choice below the URLs says for which program they are written: **Most programs**, or **Node.js** for the package `pg`, which takes `sslmode=require` for a full check. It changes the URL on screen, what Copy copies, and the ticket. It is kept while the page is open and nowhere else. **Which one do I need?** leads to the article, where Prisma stands too.
+- One small choice below the URLs says for which program they are written: **Most programs**, **Node.js with pg** (this package takes `sslmode=require` for a full check), **Go with lib/pq**, or **PHP, Laravel**. It changes the URL on screen, what Copy copies, and the ticket. It is kept while the page is open and nowhere else.
+- The last two lose rows through the pooled URL without one more setting, and no error says so. So before anything is chosen, one sentence names them. The URL for Go has its setting (`binary_parameters=yes`). That of PHP is the same as for most programs, so the line for Laravel stands below it to copy. Without PgBouncer both choices are missing, and the sentence too.
+- A link behind each choice leads to its place in the article.
 - A program in a container needs another address. One link below the URLs says so and leads to the article.
 - Copy and **Reveal** need a saved credential. Without one there are no URLs: the page says that Redgres has no saved password, and that **Rotate** makes one if the project user may be rotated.
 

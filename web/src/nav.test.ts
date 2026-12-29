@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { headingPlace } from "./features/docs/places";
 import { filterDocs, filterNav, lookupDoc, navEntries, treeOf, visibleNavEntries, type SectionId, type TreeId } from "./nav";
 
 const pages = (section: SectionId) =>
@@ -144,6 +145,33 @@ describe("filterDocs", () => {
       place: "doc-if-you-forgot-the-password",
       within: "Your account",
     });
+  });
+
+  it.each([
+    ["laravel", "PHP, Laravel and Go with lib/pq"],
+    ["php", "PHP, Laravel and Go with lib/pq"],
+    ["lib/pq", "PHP, Laravel and Go with lib/pq"],
+    ["gitea", "PHP, Laravel and Go with lib/pq"],
+    ["25P02", "PHP, Laravel and Go with lib/pq"],
+    ["emulate prepares", "PHP, Laravel and Go with lib/pq"],
+    ["current transaction is aborted", "If it does not connect"],
+    ["unnamed prepared statement does not exist", "If it does not connect"],
+    ["sasl", "If it does not connect"],
+    ["no such user", "If it does not connect"],
+    ["advisory lock", "If it does not connect"],
+    ["uselibpqcompat", "Node.js and Prisma"],
+    ["npgsql", "The URLs in the console"],
+  ])("leads from the name of a program or an error to the place that explains it: %s", (query, heading) => {
+    expect(filterDocs(query)).toContainEqual({
+      id: "postgres-connect",
+      title: heading,
+      place: headingPlace(heading),
+      within: "Connect an application to PostgreSQL",
+    });
+  });
+
+  it("finds n8n beside the other programs that use Redis", () => {
+    expect(filterDocs("n8n").map((hit) => hit.id)).toEqual(["redis-connect"]);
   });
 
   it.each(["mcp", "claude", "cursor", "api", "token", "curl"])("finds an article about keys and assistants with %s", (word) => {

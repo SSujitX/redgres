@@ -1197,7 +1197,7 @@ export default function DatabasesPage({
       <CredentialTicket
         kind="postgres"
         credential={{ ...ticket, directUrl: ticket.directUrl && inForm(ticket.directUrl, urlForm), pooledUrl: ticket.pooledUrl && inForm(ticket.pooledUrl, urlForm) }}
-        urlChoice={<UrlFormChoice value={urlForm} onChange={chooseUrlForm} onSelectArticle={onSelectArticle} />}
+        urlChoice={<UrlFormChoice value={urlForm} pooled={Boolean(ticket.pooledUrl)} onChange={chooseUrlForm} onSelectArticle={onSelectArticle} />}
         rotateWarning={ticketRotateWarning}
         notice={revealError}
         onDismiss={dismissTicket}
@@ -1812,7 +1812,7 @@ function ConnectionFacts({
           />
         ) : null}
       </dl>
-      <UrlFormChoice value={form} onChange={onForm} onSelectArticle={onSelectArticle} />
+      <UrlFormChoice value={form} pooled={Boolean(pooledUrl)} onChange={onForm} onSelectArticle={onSelectArticle} />
       <UrlReachNote
         engine="postgres"
         count={directUrl && pooledUrl ? 2 : 1}

@@ -1,4 +1,4 @@
-/** The page of a database in a real browser: what somebody made by hand, the limit of connections, and both forms of the URL. */
+/** The page of a database in a real browser: what somebody made by hand, the limit of connections, and each form of the URL. */
 import type { Page } from "@playwright/test";
 import { mockBackups } from "./backups-data";
 import { byHand, databasePassword, foreignTables, shop, stubDatabase } from "./databases-data";
@@ -69,12 +69,21 @@ for (const viewport of viewports) {
     await expect(region(page)).not.toContainText("are in use, so");
   });
 
-  test(`both forms of the URL fit ${viewport.width}x${viewport.height}`, async ({ shellPage: page }) => {
+  test(`each form of the URL fits ${viewport.width}x${viewport.height}`, async ({ shellPage: page }) => {
     await page.setViewportSize(viewport);
     await stubDatabase(page, { database: shop });
     await open(page, "shop");
     await expect(region(page)).not.toContainText("uselibpqcompat");
-    await region(page).getByText("Node.js", { exact: true }).click();
+    await expect(region(page)).toContainText("PHP, Laravel, or Go with lib/pq?");
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+    await region(page).getByText("PHP, Laravel", { exact: true }).click();
+    await expect(region(page).getByRole("button", { name: "Copy the line for Laravel" })).toBeVisible();
+    await expect(region(page).getByText("?sslmode=require")).toHaveCount(2);
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+    await region(page).getByText("Go with lib/pq", { exact: true }).click();
+    await expect(region(page).getByText("?sslmode=require&binary_parameters=yes")).toHaveCount(2);
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+    await region(page).getByText("Node.js with pg", { exact: true }).click();
     await expect(region(page).getByText("?uselibpqcompat=true&sslmode=require")).toHaveCount(2);
     expect(await sideways(page)).toBeLessThanOrEqual(0);
     await region(page).getByRole("button", { name: "Reveal" }).click();

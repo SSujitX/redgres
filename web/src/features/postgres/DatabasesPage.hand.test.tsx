@@ -8,6 +8,8 @@ const base = "/api/v1/postgres/databases";
 const password = "canary-password-32-characters-xx";
 const url = `postgresql://app_shop:${password}@127.0.0.1:5432/shop?sslmode=require`;
 const forNode = url.replace("?", "?uselibpqcompat=true&");
+const pooledUrl = url.replace("5432", "6432");
+const losesRows = /^PHP, Laravel, or Go with lib\/pq\?/;
 
 const managed: DatabaseDetails = {
   name: "shop",
@@ -26,6 +28,7 @@ const byHand: DatabaseDetails = { ...managed, managed: false, saved_credential: 
 let list: DatabaseListItem[];
 let details: DatabaseDetails;
 let tables: TableItem[];
+let pgBouncer: boolean;
 let limitAnswer: () => Response;
 let sent: { method: string; url: string; body: unknown }[];
 
@@ -33,6 +36,7 @@ beforeEach(() => {
   list = [{ name: "shop", owner: "app_shop", size: "42 MB", connection_count: 3, managed: true }];
   details = managed;
   tables = [{ schema: "public", name: "items", owner: "app_shop", readable: true, estimated_rows: 5 }];
+  pgBouncer = false;
   limitAnswer = () => Response.json({ database: "shop", owner: "app_shop", connection_limit: 60 });
   sent = [];
   vi.stubGlobal(
@@ -55,11 +59,16 @@ beforeEach(() => {
         case `${base}/shop/connection`:
           return Response.json(
             details.saved_credential?.status === "present"
-              ? { saved_credential: { status: "present" }, masked_direct_url: url.replace(password, "********"), reach: "server" }
+              ? {
+                  saved_credential: { status: "present" },
+                  masked_direct_url: url.replace(password, "********"),
+                  ...(pgBouncer ? { masked_pooled_url: pooledUrl.replace(password, "********") } : {}),
+                  reach: "server",
+                }
               : { saved_credential: { status: "missing" } },
           );
         case `${base}/shop/connection/reveal`:
-          return Response.json({ credential: { username: "app_shop", password, urls: { direct: url, reach: "server" } } });
+          return Response.json({ credential: { username: "app_shop", password, urls: { direct: url, ...(pgBouncer ? { pooled: pooledUrl } : {}), reach: "server" } } });
         default:
           return Response.json({ error: { code: "not_found", message: "Not found" } }, { status: 404 });
       }
@@ -259,7 +268,7 @@ describe("the URL for a kind of program", () => {
     await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(url));
     await within(region).findByText("Copied");
 
-    fireEvent.click(within(region).getByLabelText("Node.js"));
+    fireEvent.click(within(region).getByLabelText("Node.js with pg"));
     expect(within(region).queryByText("Copied")).toBeNull();
     expect(words(region)).toContain("?uselibpqcompat=true&sslmode=require");
     fireEvent.click(within(region).getByRole("button", { name: "Copy Direct URL" }));
@@ -273,12 +282,59 @@ describe("the URL for a kind of program", () => {
     const { region } = await open();
     fireEvent.click(within(region).getByRole("button", { name: "Reveal" }));
     const ticket = await screen.findByRole("alertdialog");
-    fireEvent.click(within(ticket).getByLabelText("Node.js"));
+    fireEvent.click(within(ticket).getByLabelText("Node.js with pg"));
     fireEvent.click(within(ticket).getByRole("button", { name: "Copy Direct URL" }));
     await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(forNode));
     fireEvent.click(within(ticket).getByLabelText("Most programs"));
     expect(within(ticket).queryByText("Copied")).toBeNull();
     expect(words(ticket)).not.toContain("uselibpqcompat");
+  });
+
+  const choices = (inside: HTMLElement) => within(inside).getAllByRole("radio").map((radio) => words(radio.closest("label")!));
+  const chosenAbout = (inside: HTMLElement) => within(inside).getByRole("group", { name: "Copy the URL for" });
+
+  it("names the programs that lose rows at the pooled URL before one is chosen", async () => {
+    pgBouncer = true;
+    const { region } = await open();
+    expect(choices(region)).toEqual(["Most programs", "Node.js with pg", "Go with lib/pq", "PHP, Laravel"]);
+    expect(within(region).getByLabelText("Most programs")).toBeChecked();
+    expect(chosenAbout(region)).toHaveAccessibleDescription(losesRows);
+    fireEvent.click(within(region).getByRole("button", { name: "Reveal" }));
+    const ticket = await screen.findByRole("alertdialog");
+    expect(chosenAbout(ticket)).toHaveAccessibleDescription(losesRows);
+  });
+
+  it("does not ask about them without PgBouncer", async () => {
+    const { region } = await open();
+    expect(choices(region)).toEqual(["Most programs", "Node.js with pg"]);
+    expect(words(region)).not.toContain("lib/pq");
+    expect(chosenAbout(region)).toHaveAccessibleDescription("The copied URL contains the real password.");
+  });
+
+  it("has the setting of lib/pq for Go, and leads to where Gitea takes it", async () => {
+    pgBouncer = true;
+    const writeText = clipboard();
+    const { region, onSelectArticle } = await open();
+    fireEvent.click(within(region).getByLabelText("Go with lib/pq"));
+    expect(words(region).match(/\?sslmode=require&binary_parameters=yes/g)).toHaveLength(2);
+    fireEvent.click(within(region).getByRole("button", { name: "Copy Pooled URL" }));
+    await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(`${pooledUrl}&binary_parameters=yes`));
+    fireEvent.click(within(region).getByRole("button", { name: "Where Gitea takes it" }));
+    expect(onSelectArticle).toHaveBeenLastCalledWith("postgres-connect", headingPlace("PHP, Laravel and Go with lib/pq"));
+  });
+
+  it("stays the same for PHP, and the line that Laravel needs stands below it to copy", async () => {
+    pgBouncer = true;
+    const writeText = clipboard();
+    const { region, onSelectArticle } = await open();
+    fireEvent.click(within(region).getByLabelText("PHP, Laravel"));
+    expect(chosenAbout(region)).toHaveAccessibleDescription(/rows get lost without an error/);
+    fireEvent.click(within(region).getByRole("button", { name: "Copy the line for Laravel" }));
+    await waitFor(() => expect(writeText).toHaveBeenLastCalledWith("'options' => [PDO::PGSQL_ATTR_DISABLE_PREPARES => true],"));
+    fireEvent.click(within(region).getByRole("button", { name: "Copy Pooled URL" }));
+    await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(pooledUrl));
+    fireEvent.click(within(region).getByRole("button", { name: "Other PHP, and lost rows" }));
+    expect(onSelectArticle).toHaveBeenLastCalledWith("postgres-connect", headingPlace("PHP, Laravel and Go with lib/pq"));
   });
 
   it("says that a container needs another address", async () => {

@@ -187,7 +187,7 @@ export function filterDocs(query: string, system: ServerSystem = "debian"): DocS
     .filter((article) => article.id !== "commands")
     .flatMap((article) =>
       article.headings
-        .filter((heading) => matches(heading))
+        .filter((heading) => matches(heading, ...(article.below?.[heading] ?? [])))
         .map((heading) => ({ id: article.id, title: heading, place: headingPlace(heading), within: article.title })),
     );
   const serverCommands = commandsFor(system);

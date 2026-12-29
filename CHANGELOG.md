@@ -6,6 +6,29 @@ What is not released yet stands under "Unreleased": one to three sentences about
 
 ## Unreleased
 
+Some programs lose rows or mix them up through the pooled URL, without an error, and the documentation sent them there. The console now names them where you copy the URL, with the one setting that each of them needs. If you run a Laravel website, another PHP program or Gitea, read the first two notes now, also before you upgrade.
+
+### Upgrade notes
+
+- **A Laravel website, or another PHP program with PDO, may have lost rows if it uses the pooled URL, port 6432.** This is so with PHP older than 8.4 or with a libpq older than 17, and most servers have one of the two. A transaction with one insert was lost, and PHP reported success. One with several statements failed with `SQLSTATE[25P02]: current transaction is aborted`. The upgrade cannot repair it, because the setting stands in your program. In Laravel add `'options' => [PDO::PGSQL_ATTR_DISABLE_PREPARES => true],` to the connection `pgsql` in `config/database.php`. In other PHP set `PDO::ATTR_EMULATE_PREPARES => true`. Or change to the direct URL, port 5432. Then restart the program and its workers, and look at the data for what is missing. Lines with `pdo_stmt_` in **Logs**, under **Database server**, show that a program without the setting is running. What was lost is in no backup, because PostgreSQL never kept it.
+- **A Go program with the package lib/pq, such as Gitea, may have wrong rows if it uses the pooled URL.** It got the answers of other queries, and rows can stand in the wrong table. The documentation said "Start with this one" about this URL and that the prepared statements of a driver work there. For lib/pq that was wrong. Its messages begin with `pq:`. Add `binary_parameters=yes` to the URL, or for Gitea write `NAME = gitea?binary_parameters=yes` below `[database]` in `app.ini`, with the name of your database. Or change to the direct URL. Then restart the program, and look at the data for what is missing and for what stands in the wrong table. Python with pg8000 does the same, and takes the direct URL.
+- The direct URL is right for all of them, but the user of a database may hold only 20 connections there, unless you change that on the page of the database.
+
+### Added
+
+- Below the connection URLs of a database you can also choose **Go with lib/pq**, which adds the setting to the URL, and **PHP, Laravel**, which has the line for Laravel to copy. Before you choose, one sentence names the programs that need it.
+- "Connect an application to PostgreSQL" in the documentation says which programs need a setting for the pooled URL, how Java, .NET, SQLAlchemy and Ecto take the URL, and what more errors mean. "Connect an application to Redis" has the settings of n8n and Gitea.
+- The search leads from an error, such as "25P02" or "SASL authentication failed", to the place in the article that explains it.
+
+### Changed
+
+- The choice **Node.js** is now called **Node.js with pg**. It is for this package and what is built on it: Drizzle with `pg`, Sequelize, TypeORM, and Prisma 7 and 8. The package `postgres` and Bun run in the same place and need **Most programs**.
+
+### Fixed
+
+- The documentation said that the pooler handles the prepared statements of every driver. It handles only those with a name.
+- An application that migrates by itself when it starts can stop with "Timed out trying to acquire a postgres advisory lock" when it has only the pooled URL. The documentation now says that such an application takes the direct one, and how to end the lock that stayed behind.
+
 ## 1.6.0 (2026-12-28)
 
 Redgres now tells you when something is wrong, sends your backups away from the server by itself, and has room for 10 to 20 websites. It also closes a security hole: on some servers a hacked website could become the administrator of PostgreSQL. And pgAdmin opens again from the console, one closed database no longer takes the page **Databases** down, and a Redis that is stopped no longer costs you the backup.

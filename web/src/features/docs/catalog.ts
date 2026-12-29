@@ -67,6 +67,8 @@ export type DocArticle = {
   keywords: readonly string[];
   /** The headings of the article, in order. A test compares them with the article. */
   headings: readonly string[];
+  /** Words of the text below a heading that lead to it in the search: names of programs, and errors that people copy. */
+  below?: Readonly<Record<string, readonly string[]>>;
 };
 
 export const docArticles: readonly DocArticle[] = [
@@ -206,6 +208,7 @@ export const docArticles: readonly DocArticle[] = [
     headings: [
       "Where does the application run?",
       "Direct or pooled",
+      "PHP, Laravel and Go with lib/pq",
       "Many websites on one server",
       "Encryption",
       "The URLs in the console",
@@ -218,6 +221,47 @@ export const docArticles: readonly DocArticle[] = [
       "Examples",
       "If it does not connect",
     ],
+    below: {
+      "Direct or pooled": ["Umami", "DIRECT_DATABASE_URL"],
+      "PHP, Laravel and Go with lib/pq": [
+        "Gitea",
+        "PDO",
+        "SQLSTATE[25P02]",
+        "pdo_stmt_",
+        "binary_parameters",
+        "ATTR_EMULATE_PREPARES",
+        "DISABLE_PREPARES",
+        "pg8000",
+        "sqlx",
+        "lose rows",
+        "wrong table",
+        "lost",
+      ],
+      "The URLs in the console": ["Java", "jdbc", ".NET", "Npgsql", "SQLAlchemy", "asyncpg", "Ecto"],
+      "Node.js and Prisma": ["uselibpqcompat", "Drizzle", "Sequelize", "TypeORM", "postgres.js", "Bun"],
+      "If it does not connect": [
+        "Connection refused",
+        "pg_hba.conf",
+        "Password authentication failed",
+        "SASL authentication failed",
+        "no such user",
+        "Unsupported startup parameter: uselibpqcompat",
+        "binary_parameters",
+        "SQLSTATE[25P02]: current transaction is aborted",
+        "Unnamed prepared statement does not exist",
+        'bind message supplies 2 parameters, but prepared statement "" requires 1',
+        "Prepared statement does not exist, or already exists",
+        "Max Auto Prepare",
+        "Cursor does not exist, or portal does not exist",
+        "DISABLE_SERVER_SIDE_CURSORS",
+        "Unsupported jsonb version number",
+        "Timed out trying to acquire a postgres advisory lock",
+        "Too many connections for role",
+        "Remaining connection slots are reserved",
+        "Self-signed certificate",
+        "temp_file_limit",
+      ],
+    },
   },
   {
     id: "postgres-move-in",
@@ -385,8 +429,8 @@ export const docArticles: readonly DocArticle[] = [
     title: "Connect an application to Redis",
     summary: "URL, prefix of each library, containers and SSH tunnel, with examples.",
     keywords: [
-      "connection", "url", "ioredis", "6380", "cache", "queue", "tunnel", "docker", "compose", "container", "BullMQ", "Laravel",
-      "Celery", "Django", "Socket.IO", "Sidekiq", "WordPress",
+      "connection", "url", "ioredis", "6380", "cache", "queue", "tunnel", "docker", "compose", "container", "BullMQ", "n8n", "Laravel",
+      "Celery", "Django", "Socket.IO", "Sidekiq", "WordPress", "Gitea",
     ],
     headings: [
       "In four steps",

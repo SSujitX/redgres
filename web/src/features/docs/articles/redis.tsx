@@ -339,6 +339,10 @@ export function RedisConnect() {
           <code>waiting</code> and <code>global:active</code>, and that is refused. Its jobs run, and BullMQ has no such
           limit.
         </Term>
+        <Term name="n8n">
+          In queue mode it needs two settings, for n8n and for each worker: <code>QUEUE_BULL_PREFIX=shop:bull</code> and{" "}
+          <code>N8N_REDIS_KEY_PREFIX=shop</code>, the second one without a colon.
+        </Term>
         <Term name="Laravel">
           <code>REDIS_PREFIX=shop:</code> in <code>.env</code>, with Horizon also{" "}
           <code>HORIZON_PREFIX=shop:horizon:</code>. <code>php artisan cache:clear</code> wants to empty all of Redis, so it
@@ -379,13 +383,18 @@ export function RedisConnect() {
           It has no prefix since version 7, so it does not work with a Redis that several applications share. Give it a
           Redis of its own.
         </Term>
+        <Term name="Gitea">
+          <code>?prefix=shop:</code> at the end of the Redis URL, for sessions and for the cache. Leave its queue on{" "}
+          <code>level</code>, which it is by default: in Redis the queue takes no prefix.
+        </Term>
         <Term name="ioredis">
           <code>{`keyPrefix: "shop:"`}</code>. It does not change the names of channels, so write{" "}
           <code>shop:</code> before those yourself.
         </Term>
         <Term name="Another library">
-          Look in its settings for prefix, namespace or key. Without one it fits only when all its keys begin with the same
-          word, like those of RQ.
+          Look in its settings for prefix, namespace or key. It can have several of them: <Ui>Refused lately</Ui> on the page
+          of the user names the keys that still lack the prefix. Without such a setting it fits only when all its keys begin
+          with the same word, like those of RQ.
         </Term>
       </Terms>
       <H2>Examples</H2>

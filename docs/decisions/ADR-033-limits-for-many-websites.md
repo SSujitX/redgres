@@ -52,7 +52,12 @@ Servers that run already need this as much as new ones. But a restart of Postgre
 11. **A repeated installation keeps `pgbouncer.ini`.** It wrote the whole file anew up to 1.5.1, and the numbers of the owner and the certificate of the domain with it. Now it adds only what is missing in one that Redgres wrote. One with nothing in it, which a power cut could leave up to 1.5.1, keeps PgBouncer from starting. An update writes that one anew, with the certificate of the domain, and open to other computers when it was.
 12. **The two waiting numbers do not stop an extension.** The page **Extensions** refuses to restart PostgreSQL while other settings wait, because it could not promise the way back (ADR-028, point 10). `max_connections = 200` and `reserved_connections = 10` in `redgres-limits.conf` are left out of that, and count from that restart on.
 
-**Prepared statements** work behind the pooler: `max_prepared_statements` is 200 in every PgBouncer since 1.24, and it counts for those that a driver makes with the protocol. Those that a program writes as SQL, with `PREPARE` and `EXECUTE`, belong to one connection and do not work in transaction mode.
+**Prepared statements** work behind the pooler when the driver makes them with the protocol and gives them a name: `max_prepared_statements` is 200 in every PgBouncer since 1.24, and it follows only those with a name. Those that a program writes as SQL, with `PREPARE` and `EXECUTE`, belong to one connection and do not work in transaction mode. Until 1.6.0 this paragraph and the documentation of the console said that those of every driver work. Measured with PgBouncer 1.26.2 in December 2026, two kinds of program lose data there, mostly without an error:
+
+- **Go with lib/pq** sends a statement without a name in one step and its values in the next. The second step can reach another connection: answers get mixed up, and rows land in the wrong table. With `binary_parameters=yes` both go in one step. pg8000 for Python does the same, and so do sqlx with its cache switched off and pgx with `describe_exec`.
+- **PDO of PHP**, and so Laravel, clears a statement with the SQL command `DEALLOCATE` when PHP is older than 8.4 or its libpq older than 17. PgBouncer gave the statement another name, so the command fails and breaks the transaction, and `COMMIT` becomes a rollback that PDO reports as success.
+
+In transaction mode PgBouncer has no setting against either. So the page of a database names both beside its URLs, and the documentation has the setting for each program.
 
 ## Consequences
 
