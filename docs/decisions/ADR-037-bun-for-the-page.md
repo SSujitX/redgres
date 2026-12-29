@@ -10,10 +10,10 @@ The page was built with four tools: Node.js ran it all, npm installed 163 packag
 
 ## Decision
 
-1. **Bun 1.5.0 is the only tool for `web/`:** package manager, type check, linter, formatter, test runner, bundler and server for development. Node, npm, Vite, Vitest and the package `typescript` are gone. `packageManager` in `web/package.json` names the version, in one place for everybody. From npm come React, xterm.js, jsdom, Testing Library, Playwright and types.
+1. **Bun 1.5.0 is the only tool for `web/`:** package manager, type check, linter, formatter, test runner, bundler and server for development. Node, npm, Vite, Vitest and the package `typescript` are gone. `packageManager` in `web/package.json` names the version, and `scripts/bun.sha256` the archive for Linux with its checksum, for GitHub, releases and `install-dev.sh` ([ADR-022](ADR-022-one-command-install.md#note-of-2026-12-30-bun)). A test compares the two. From npm come React, xterm.js, jsdom, Testing Library, Playwright and types.
 2. **`bun.lock` was made from `package-lock.json`,** so no version changed by itself: all 163 packages had the same version and checksum in both files. 89 of them fell away and three came, `bun-types` and the two that it needs.
 3. **What Bun installs is held back in two ways** (`web/bunfig.toml`). No package runs a script of its own. And a new version is taken only 7 days after it came out, because a package that was taken over is mostly found out within days. `bun.lock` goes past that: what it names is installed at any time. So it is never in the way of a build, and for a repair that cannot wait there is `bun add react@19.2.9 --minimum-release-age 0`.
-4. **The page is built by `web/scripts/build.ts`** with the same outcome as before: names with a hash, the fonts and logos asked for early, the theme before everything else, nothing inline, no source maps, the terminal in a file of its own that is loaded when somebody opens it. The same commit gives the same bytes on Windows, on Linux and with the build of Bun for older processors. `web/scripts/build.test.ts` checks the made page in every test run.
+4. **The page is built by `web/scripts/build.ts`** with the same outcome as before: names with a hash, the fonts and logos asked for early, the theme before everything else, nothing inline, no source maps, the terminal in a file of its own that is loaded when somebody opens it. The same commit gives the same bytes on Windows and on Linux. `web/scripts/build.test.ts` checks the made page in every test run.
 5. **The browsers stay the same:** Chrome and Edge 111, Firefox 114, Safari 16.4. That was the default of Vite 8 and now stands in `build.ts`, so another Bun cannot change it unseen.
 6. **Two programs for the type check.** The page must not know Bun and Node, so `tsconfig.page.json` leaves them out. The page tests and the scripts, which nothing checked before, are in `tsconfig.tools.json`.
 7. **No package `typescript`.** No setting of this project points an editor to it, so editors use the TypeScript that they bring, as they did. `bun check` follows TypeScript 7.1.2 (`bun -p process.versions.typescript`).
@@ -35,16 +35,18 @@ On one machine of GitHub with 4 processors, the middle of several runs:
 
 All 2176 unit tests are still there, and 7 new ones for the made page. All page tests pass in Chromium, Firefox and WebKit on machines without Node.
 
-The page itself, in bytes, and with gzip as Redgres sends it:
+The page itself, from 1.6.1 as it stood on that day, built both ways and installed one after the other on a virtual machine. In bytes, plain and as Redgres sends them with gzip:
 
 | | Vite | Bun |
 |---|---|---|
-| Main script | 1,438,330 / 412,837 | 1,364,079 / 414,190 |
-| Script of the terminal | 336,983 / 83,322 | 349,961 / 89,112 |
-| Styles | 186,951 / 35,082, and 3,939 / 1,002 with the terminal | 192,178 / 36,427 |
+| `index.html` | 1,714 / 721 | 1,659 / 684 |
+| Main script | 1,438,720 / 413,865 | 1,364,422 / 416,140 |
+| Styles | 186,951 / 35,029 | 192,178 / 36,694 |
 | Fonts | 83,180 | the same files |
+| With the terminal, script | 336,983 / 83,841 | 349,961 / 89,681 |
+| With the terminal, styles | 3,939 / 1,004 | in the main sheet |
 
-About 2 kB of that are the notices of React and xterm.js, which Vite left out.
+So the first page is 4 kB larger on the way, of about 640 kB with its pictures, and the terminal 5 kB. About 2 kB of that are the notices of React and xterm.js, which Vite left out. The headers of every file are the same, the policy too, and each font is asked for once in Chromium, Firefox and WebKit.
 
 The rules of both style sheets, read by a browser, say the same: 2361 rules each. 59 pictures of 15 pages, light, dark and on a phone, are the same byte for byte from both builds in Chromium 151. 24 pictures of 8 pages in WebKit 16.4 and Chromium 112, the oldest ones there were to try, are the same as well, but for a few pixels of two pages on a phone. Those differ by one or two steps of 255, and as much between two runs of one build.
 
@@ -62,7 +64,7 @@ The rules of both style sheets, read by a browser, say the same: 2361 rules each
 
 - One vendor makes all tools. If Bun gets something wrong, everything here can have it at once. Against that stand the exact version, the test of the made page, and the page tests in three browsers, which look at the page that is delivered.
 - Bun 1.5.0 is twelve days old, and its type check, linter and formatter are new. None of them is part of what is delivered; the bundler is.
-- A new version of Bun is a change of its own: read what it says about CSS and the bundler, compare the sizes, run the page tests in all browsers, and look whether `prefixes.ts` is still needed.
+- A new version of Bun is a change of its own: `packageManager` and `scripts/bun.sha256` together, read what it says about CSS and the bundler, compare the sizes, run the page tests in all browsers, and look whether `prefixes.ts` is still needed.
 
 ## Going back
 
