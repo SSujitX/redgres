@@ -116,7 +116,7 @@ test("a line that breaks is told, and the sending goes on by itself", async ({ p
   expect(server.pieces).toEqual([0, 1_024, 2_048, 3_072]);
 });
 
-test("the way of the file works with the keyboard alone", async ({ page }) => {
+test("the way of the file works with the keyboard alone", { tag: "@browsers" }, async ({ page }) => {
   await newServer(page);
   await page.goto(`/setup#${token}`);
   await expect(page.getByLabel("Password", { exact: true })).toBeFocused();

@@ -434,14 +434,49 @@ export function linesOf(element: Locator): Promise<string[]> {
 export { expect };
 export { interceptShellAPIs, STORAGE_BODY };
 
+/**
+ * What somebody gets who pastes now. A person needs no permission for that, and only Chromium knows one for a page that
+ * reads the clipboard. The field is beside the console, which leaves the focus there and gets it back.
+ */
+export async function pasted(page: Page): Promise<string> {
+  const field = await page.evaluateHandle(() => {
+    const area = document.body.appendChild(document.createElement("textarea"));
+    const before = document.activeElement as HTMLElement | null;
+    area.addEventListener("done", () => {
+      area.remove();
+      before?.focus({ preventScroll: true });
+    });
+    area.focus();
+    return area;
+  });
+  // The page may still be at it, so once more when nothing is there.
+  await expect(async () => {
+    await field.evaluate((area) => {
+      area.value = "";
+      area.focus();
+    });
+    await page.keyboard.press("ControlOrMeta+V");
+    await expect.poll(() => field.evaluate((area) => area.value), { message: "nothing was pasted", timeout: 500 }).not.toBe("");
+  }).toPass({ timeout: 5_000 });
+  const text = await field.evaluate((area) => {
+    area.dispatchEvent(new Event("done"));
+    return area.value;
+  });
+  return text.replaceAll("\r\n", "\n");
+}
+
 export const SETUP_ADDRESS = "http://203.0.113.10:8989";
 
-/** Opens the console on the setup address. The browser gets it from the local server; nothing goes to that address. */
+/** Opens the console on the setup address. The test gets it from the local server; nothing goes to that address. */
 export async function openSetupAddress(page: Page, path = "/") {
   const local = new URL(page.url()).origin;
-  await page.route(`${SETUP_ADDRESS}/**`, (route) => {
+  await page.route(`${SETUP_ADDRESS}/**`, async (route) => {
     const { pathname, search } = new URL(route.request().url());
-    return pathname.startsWith("/api/") ? route.fallback() : route.continue({ url: `${local}${pathname}${search}` });
+    if (pathname.startsWith("/api/")) {
+      return route.fallback();
+    }
+    // Sent on with another address it would be a redirect in Firefox and Safari, and no longer this address.
+    return route.fulfill({ response: await route.fetch({ url: `${local}${pathname}${search}` }) });
   });
   await page.goto(`${SETUP_ADDRESS}${path}`);
   await expect(page.getByRole("button", { name: "owner" })).toBeVisible({ timeout: 15_000 });

@@ -20,5 +20,13 @@ export default defineConfig({
       name: "chromium",
       use: { ...devices["Desktop Chrome"] },
     },
+    // Only when they are asked for, because each needs a browser of its own: docs/TESTING.md, "Other browsers".
+    ...(process.env.E2E_BROWSERS
+      ? [
+          { name: "firefox", grep: /@browsers/, use: { ...devices["Desktop Firefox"] } },
+          { name: "webkit", grep: /@browsers/, use: { ...devices["Desktop Safari"] } },
+          { name: "iphone", grep: /@browsers/, use: { ...devices["iPhone 15"] } },
+        ]
+      : []),
   ],
 });

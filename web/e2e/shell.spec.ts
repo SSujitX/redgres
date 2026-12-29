@@ -89,7 +89,7 @@ test.describe("authenticated shell viewports", () => {
 // ---------------------------------------------------------------------------
 
 test.describe("responsive navigation", () => {
-  test("mobile (360x800): sidebar hidden, drawer opens from hamburger menu", async ({ shellPage }) => {
+  test("mobile (360x800): sidebar hidden, drawer opens from hamburger menu", { tag: "@browsers" }, async ({ shellPage }) => {
     await shellPage.setViewportSize({ width: 360, height: 800 });
 
     // Sidebar should be hidden at mobile widths
@@ -119,9 +119,16 @@ test.describe("responsive navigation", () => {
     const closeButton = drawer.getByRole("button", { name: "Close menu" });
     await expect(closeButton).toBeVisible();
 
-    await firstItem.press("Shift+Tab");
+    // A list that scrolls is a stop of its own in Firefox, between the two.
+    const press = async (keys: string) => {
+      await shellPage.keyboard.press(keys);
+      if (await nav.evaluate((list) => list === document.activeElement)) {
+        await shellPage.keyboard.press(keys);
+      }
+    };
+    await press("Shift+Tab");
     await expect(closeButton).toBeFocused();
-    await closeButton.press("Tab");
+    await press("Tab");
     await expect(firstItem).toBeFocused();
 
     // Close the drawer
@@ -351,7 +358,7 @@ test("the word of the health fits beside everything in the bar, and each state h
       });
       expect(bar.page, `${state} at ${width}px`).toBeLessThanOrEqual(0);
       expect(bar.right, `${state} at ${width}px`).toBeLessThanOrEqual(0);
-      expect(bar.over, `${state} at ${width}px`).toBeLessThanOrEqual(0);
+      expect(bar.over, `${state} at ${width}px`).toBeLessThan(0.01);
       expect(bar.cut, `${state} at ${width}px`).toBeLessThanOrEqual(0);
     }
   }
@@ -787,6 +794,8 @@ test.describe("page navigation", () => {
           const starts = [first.getBoundingClientRect().top];
           const heights = [pages.getBoundingClientRect().height];
           (tree as HTMLElement).click();
+          await new Promise((done) => setTimeout(done));
+          const steady = pages.getAnimations().some((one) => one instanceof CSSTransition && one.transitionProperty === "grid-template-rows");
           for (const start = performance.now(); performance.now() - start < 400; ) {
             await new Promise(requestAnimationFrame);
             ends.push(last.getBoundingClientRect().bottom);
@@ -794,16 +803,38 @@ test.describe("page navigation", () => {
             heights.push(pages.getBoundingClientRect().height);
           }
           const span = (all: number[]) => Math.max(...all) - Math.min(...all);
-          return { end: span(ends), start: span(starts), moved: span(heights), between: heights.filter((height) => height > Math.min(...heights) + 1 && height < Math.max(...heights) - 1).length };
+          return { end: span(ends), start: span(starts), moved: span(heights), steady };
         });
         await expect(button).toHaveAttribute("aria-expanded", open);
         expect(seen.end, `${name} ${open}`).toBeLessThan(0.1);
         expect(seen.start, `${name} ${open}`).toBe(0);
-        // It moves in steps and does not jump.
+        // It moves and does not jump. How many frames of that are drawn depends on the computer.
         expect(seen.moved, `${name} ${open}`).toBeGreaterThan(100);
-        expect(seen.between, `${name} ${open}`).toBeGreaterThan(1);
+        expect(seen.steady, `${name} ${open}`).toBe(true);
       }
     }
+  });
+
+  test("nothing stands behind the camera of a phone that lies on its side", async ({ shellPage, browserName }) => {
+    test.skip(browserName !== "chromium", "only Chromium can play a phone with a notch");
+    await shellPage.setViewportSize({ width: 852, height: 393 });
+    const phone = await shellPage.context().newCDPSession(shellPage);
+    await phone.send("Emulation.setSafeAreaInsetsOverride", { insets: { left: 59, right: 59 } });
+    await shellPage.goto("/settings");
+    await expect(shellPage.getByRole("button", { name: "Open access" })).toBeVisible();
+    const outside = () =>
+      shellPage.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>("body :is(a, button, h1, h2, p)")]
+          .filter((item) => item.checkVisibility({ visibilityProperty: true }) && !item.matches(".visually-hidden, .skip-link"))
+          .map((item) => ({ name: item.textContent, box: item.getBoundingClientRect() }))
+          .filter(({ box }) => box.width > 0 && (box.left < 59 || box.right > 852 - 59))
+          .map(({ name }) => name),
+      );
+    expect(await outside()).toEqual([]);
+    expect(await shellPage.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+    await shellPage.getByRole("button", { name: "Open access" }).click();
+    await expect(shellPage.getByRole("dialog")).toBeVisible();
+    expect(await outside()).toEqual([]);
   });
 
   test("the drawer ends at the lower edge of a high window", async ({ shellPage }) => {

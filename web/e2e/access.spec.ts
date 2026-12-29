@@ -360,7 +360,7 @@ test.describe("the security overview", () => {
     });
   }
 
-  test("says on a phone what Redgres did by itself in the same sentence", async ({ shellPage: page }) => {
+  test("says on a phone what Redgres did by itself in the same sentence", { tag: "@browsers" }, async ({ shellPage: page }) => {
     await page.setViewportSize({ width: 360, height: 800 });
     await mockSecurity(page, ["shop", "crm"]);
     for (const state of [{ ...open, not_renewed_since: "2026-12-24T08:30:00Z" }, { ...closed, closed_because: "too_many_roles" }]) {
@@ -406,6 +406,23 @@ test.describe("connection URLs", () => {
     await expect(page.getByRole("heading", { name: "PostgreSQL" })).toBeFocused();
     await expect(page.getByRole("group", { name: "Access from other computers" })).toBeInViewport();
     expect(await page.content()).not.toContain(password);
+  });
+
+  test.describe("with a finger", () => {
+    test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+    test("have two links that can be told apart where they stand below each other", { tag: "@browsers" }, async ({ shellPage: page }) => {
+      await mockDatabase(page, "server");
+      const ticket = await reveal(page);
+      await ticket.getByRole("button", { name: "needs another address" }).scrollIntoViewIfNeeded();
+      const hit = await ticket.locator(".url-reach .doc-link").evaluateAll((links) =>
+        links.map((link) => {
+          const { left, top, width, height } = link.getBoundingClientRect();
+          return document.elementFromPoint(left + width / 2, top + height / 2) === link;
+        }),
+      );
+      expect(hit).toEqual([true, true]);
+    });
   });
 
   test("tell the security overview, which leads to the same setting", async ({ shellPage: page }) => {

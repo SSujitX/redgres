@@ -282,8 +282,12 @@ test.describe("live stats", () => {
     await expect(slider).toHaveAttribute("aria-valuetext", "Now");
     const plot = await page.locator(".track-plot").nth(2).boundingBox();
     if (!plot) throw new Error("no chart");
-    await page.mouse.move(plot.x + plot.width / 2, plot.y + 10);
-    await expect(lines).toHaveCount(4);
+    // A mouse goes on moving, also when the first of it came before the page was ready.
+    await expect(async () => {
+      await page.mouse.move(plot.x + plot.width / 2, plot.y + 9);
+      await page.mouse.move(plot.x + plot.width / 2, plot.y + 10);
+      await expect(lines).toHaveCount(4, { timeout: 500 });
+    }).toPass();
     await expect(page.locator(".timeline-when")).toHaveText(/^(29|30) minutes ago$/);
     expect(same(await edges(lines))).toBe(1);
     const [[left]] = await edges(lines);

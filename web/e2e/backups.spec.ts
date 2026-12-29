@@ -366,7 +366,7 @@ test.describe("on a phone", () => {
   });
 });
 
-test("a database is restored with the keyboard alone", async ({ shellPage: page }) => {
+test("a database is restored with the keyboard alone", { tag: "@browsers" }, async ({ shellPage: page }) => {
   const server = await mockBackups(page);
   await page.goto("/backups");
   const opener = row(page, "Yesterday, 16:20").getByRole("button", { name: /^Restore/ });
@@ -396,6 +396,8 @@ test("a database is restored with the keyboard alone", async ({ shellPage: page 
   expect(server.sent).toEqual([
     { method: "POST", path: "/restore", body: { backup_id: backups[1].id, what: "database", database: "storefront", way: "replace", owner_password: password } },
   ]);
+  // On a slow computer the page asks again before the test looks.
+  server.body.restore = { ...restoreRun, id: "0".repeat(30) + "32" };
   await expect(now(page)).toContainText("Restoring storefront");
   await expect(now(page)).toBeInViewport({ ratio: 1 });
 
@@ -404,7 +406,7 @@ test("a database is restored with the keyboard alone", async ({ shellPage: page 
   await page.clock.runFor(12_000);
   await expect(now(page)).toContainText("The server does not answer right now");
   server.away = false;
-  server.body.restore = { ...restoreRun, id: "0".repeat(30) + "32", step: "exchanging", can_stop: false };
+  server.body.restore = { ...server.body.restore, step: "exchanging", can_stop: false };
   await page.clock.runFor(4_000);
   await expect(now(page).getByRole("status")).toContainText("Exchanging the databases. Your application is away for some seconds.");
   server.body.kept = [keptDatabase];
@@ -532,7 +534,7 @@ test("what goes to make room is read before anything is deleted", async ({ shell
 test("with room for the backup alone, the owner may keep all of them and go without the test", async ({ shellPage: page }) => {
   const server = await mockBackups(page, { ...severalChange, room: { ...tight, free_bytes: 1.9 * 1024 ** 3, goes: [severalADay[4].id] } });
   await page.goto("/backups");
-  await page.getByRole("button", { name: "Back up now" }).focus();
+  await page.getByRole("button", { name: "Back up now", disabled: false }).focus();
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Delete a backup to make room?" });
   await expect(dialog.getByRole("listitem")).toHaveCount(1);
@@ -627,7 +629,7 @@ for (const size of sizes) {
   });
 }
 
-test("a backup is taken away with one press, and the page learns from the server that it arrived", async ({ shellPage: page }) => {
+test("a backup is taken away with one press, and the page learns from the server that it arrived", { tag: "@browsers" }, async ({ shellPage: page }) => {
   const server = await mockBackups(page, { downloaded: null });
   const name = "redgres-db1-2026-12-25.age";
   server.answer = () => ({ json: { ticket: "one-use", name, size_bytes: 1_289_000_000 } });
@@ -661,7 +663,7 @@ test("a backup is taken away with one press, and the page learns from the server
   expect(await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, history.state, document.cookie]))).not.toMatch(/correct horse|only for the server/);
 });
 
-test("a file comes back in pieces, through a lost connection and a reload", async ({ shellPage: page }) => {
+test("a file comes back in pieces, through a lost connection and a reload", { tag: "@browsers" }, async ({ shellPage: page }) => {
   const server = await mockBackups(page);
   const file = { name: "redgres-db1-2026-12-14.age", mimeType: "application/octet-stream", buffer: Buffer.from("0123456789".repeat(3)) };
   const place = { id: "f".repeat(32), received_bytes: 0, piece_bytes: 12 };

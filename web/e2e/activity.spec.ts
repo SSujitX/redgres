@@ -76,7 +76,7 @@ test("ends the connection that is to blame after a question, and tells what beca
   await expect(page.locator(".activity-row h3").first()).toHaveText("Transaction left open for 1 hour", { timeout: 10_000 });
 });
 
-test("a query that is over by itself is told, and a failure stays in the question", async ({ shellPage: page }) => {
+test("a query that is over by itself is told, and a failure stays in the question", { tag: "@browsers" }, async ({ shellPage: page }) => {
   await page.setViewportSize({ width: 360, height: 780 });
   await open(page, { now: { ...calmActivity, sessions: [...Array.from({ length: 8 }, (_, index) => session({ pid: 100 + index, seconds: 60 - index })), session({ pid: 77 })] } });
   const answers = [

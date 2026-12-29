@@ -101,7 +101,7 @@ async function openTerminal(page: Page) {
 }
 
 test.describe("terminal", () => {
-  test("asks for the Redgres password, and opens a shell under the policy of the console", async ({ shellPage: page }) => {
+  test("asks for the Redgres password, and opens a shell under the policy of the console", { tag: "@browsers" }, async ({ shellPage: page }) => {
     const shell = await mockTerminal(page);
     await underPolicy(page, "/terminal");
     await page.goto("/terminal");
@@ -122,8 +122,13 @@ test.describe("terminal", () => {
     await expect.poll(() => shell.typed).toBe("uptime\r");
     await expect(page.locator(".xterm-rows")).toContainText("uptime");
     // The prompt is green, so the colors arrive although the policy forbids inline styles.
-    const colors = await page.locator(".xterm-rows span").evaluateAll((spans) => [...new Set(spans.map((span) => getComputedStyle(span).color))]);
-    expect(colors.length).toBeGreaterThan(1);
+    const colors = () => page.locator(".xterm-rows span").evaluateAll((spans) => new Set(spans.map((span) => getComputedStyle(span).color)).size);
+    await expect.poll(colors).toBeGreaterThan(1);
+    // A line that is higher than its row moves the letters down, and their tails are cut off.
+    const heights = await page.locator(".xterm-rows > div").evaluateAll((rows) =>
+      rows.flatMap((row) => [row, ...row.children]).map((part) => getComputedStyle(part).lineHeight),
+    );
+    expect(new Set(heights).size, heights.join(" ")).toBe(1);
     expect(await violations(page)).toEqual([]);
 
     const kept = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, location.href, history.state, document.cookie]));
@@ -148,7 +153,7 @@ test.describe("terminal", () => {
     expect(shell.keys).toEqual(["stream-key", "stream-key"]);
   });
 
-  test("says in words that the connection is lost, also where there is little room", async ({ shellPage: page }) => {
+  test("says in words that the connection is lost, also where there is little room", { tag: "@browsers" }, async ({ shellPage: page }) => {
     const shell = await mockTerminal(page);
     for (const [width, words] of [[360, "Reconnecting"], [1280, "Connection lost, trying again"]] as const) {
       await page.setViewportSize({ width, height: 800 });
@@ -174,7 +179,7 @@ test.describe("terminal", () => {
     await expect(page.locator(".xterm-helper-textarea")).toBeFocused();
   });
 
-  test("takes a command from the documentation to the prompt and does not run it", async ({ shellPage: page }) => {
+  test("takes a command from the documentation to the prompt and does not run it", { tag: "@browsers" }, async ({ shellPage: page }) => {
     const shell = await mockTerminal(page);
     await page.goto("/docs");
     await page.locator('[data-article="commands"]').click();
@@ -271,6 +276,13 @@ test.describe("logs", () => {
     const newest = page.getByRole("button", { name: "Newest" });
     await expect(newest).toBeVisible();
     const read = page.getByText(/^line 960 /);
+    // Safari scrolls a moment after the wheel has turned.
+    const lies = () => lines.evaluate((element) => element.scrollTop);
+    await expect(async () => {
+      const before = await lies();
+      await page.waitForTimeout(100);
+      expect(await lies()).toBe(before);
+    }).toPass();
     const place = await read.boundingBox();
     log.total = 1005;
     await expect(page.getByRole("button", { name: "3 new lines" })).toBeVisible();
@@ -351,8 +363,8 @@ for (const [part, width, holds, heights] of [
         over: nav.scrollHeight - nav.clientHeight - nav.scrollTop,
         edge: parseFloat(getComputedStyle(nav).getPropertyValue("--edge")),
       }));
-      // The list ends with 8px of space, so what is out of sight or faded is at most that.
-      expect(over, `${width}x${height}`).toBeLessThanOrEqual(8);
+      // The list ends with 8px of space, so what is out of sight or faded is at most that. Browsers round both heights.
+      expect(over, `${width}x${height}`).toBeLessThanOrEqual(9);
       expect(edge, `${width}x${height}`).toBeLessThanOrEqual(8);
       await last.click();
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Documentation");

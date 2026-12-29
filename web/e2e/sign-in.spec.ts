@@ -113,7 +113,7 @@ test("the last sign-in stands above the recent audit events, and a known passwor
 });
 
 for (const viewport of viewports) {
-  test(`the second step is turned on at ${viewport.width}x${viewport.height}`, async ({ shellPage: page }) => {
+  test(`the second step is turned on at ${viewport.width}x${viewport.height}`, { tag: "@browsers" }, async ({ shellPage: page }) => {
     await page.setViewportSize(viewport);
     await page.route("**/api/v1/auth/two-step/start", (route) => route.fulfill({ json: start }));
     await page.route("**/api/v1/auth/two-step/on", (route) => route.fulfill({ json: { recovery_codes: codes } }));
@@ -153,7 +153,7 @@ for (const viewport of viewports) {
   });
 }
 
-test("a saved password asks for the owner password again, and then shows by itself", async ({ shellPage: page }) => {
+test("a saved password asks for the owner password again, and then shows by itself", { tag: "@browsers" }, async ({ shellPage: page }) => {
   let proved = false;
   let asked = 0;
   await page.route("**/api/v1/tools/pgadmin/credentials/reveal", (route) => {

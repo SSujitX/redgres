@@ -287,3 +287,32 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e -- --shard=${{ matrix.part }}/3
+
+  # What browsers do differently: the tests with the tag @browsers (docs/TESTING.md, "Other browsers").
+  browsers:
+    name: browsers (${{ matrix.project }})
+    runs-on: ubuntu-latest
+    # It takes three. The download of a browser can hang.
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { project: firefox, engine: firefox }
+          - { project: webkit, engine: webkit }
+          - { project: iphone, engine: webkit }
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps ${{ matrix.engine }}
+      - env:
+          E2E_BROWSERS: "1"
+        run: npm run test:e2e -- --project=${{ matrix.project }}

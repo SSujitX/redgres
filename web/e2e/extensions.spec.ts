@@ -50,12 +50,13 @@ const last = (page: Page) => page.getByRole("region", { name: "Last action" });
 const ended = (more: object) => careRun({ ended_at: new Date().toISOString(), ...more });
 
 /** Presses a button of the page and agrees in its dialog, as far as the server takes the request. */
-async function start(page: Page, name: string) {
-  await page.getByRole("button", { name, exact: true }).click();
+async function start(page: Page, name: string, withKeyboard = false) {
+  const opener = page.getByRole("button", { name, exact: true });
+  await (withKeyboard ? opener.press("Enter") : opener.click());
   const dialog = page.getByRole("dialog");
   const agree = dialog.getByRole("checkbox");
   if ((await agree.count()) > 0) {
-    await agree.check();
+    await (withKeyboard ? agree.press("Space") : agree.check());
   }
   await dialog.getByLabel("Your Redgres password").fill(password);
   await page.keyboard.press("Enter");
@@ -544,7 +545,8 @@ test("close a long list where the reader is, and go back to where it was opened"
     await page.getByRole("button", { name: "Turn on citext in project_30" }).focus();
     for (let press = 0; press < 12; press++) {
       await page.keyboard.press("Tab");
-      expect(await covered(page.locator(":focus")), `${label}, ${press + 1} on`).toBe(false);
+      // Safari scrolls a moment after the focus has moved.
+      await expect.poll(() => covered(page.locator(":focus")), `${label}, ${press + 1} on`).toBe(false);
     }
     await close.click();
     await expect(list).toHaveCount(0);
@@ -561,8 +563,9 @@ for (const theme of ["light", "dark"] as const) {
     await mockCare(page, quietState);
     await mockExtensions(page, extensionsAnswer({ vector: installed(["shop"]) }));
     await page.goto("/postgres/extensions");
-    await page.getByRole("button", { name: "Databases of pgvector" }).click();
-    await start(page, "Turn off pgvector in shop");
+    // All of it with the keyboard: Firefox draws no ring for whoever came with the mouse.
+    await page.getByRole("button", { name: "Databases of pgvector" }).press("Enter");
+    await start(page, "Turn off pgvector in shop", true);
     // The colors as they are seen: the opacity of the button is in them, on the ground that the list has.
     const looks = (item: Locator) =>
       item.evaluate((one) => {
@@ -611,7 +614,8 @@ test("end no line within the word e-mail, at any width", async ({ shellPage: pag
   }
 });
 
-test("keep what happens in view in a long list of databases, and the button where it was", async ({ shellPage: page }) => {
+test("keep what happens in view in a long list of databases, and the button where it was", { tag: "@browsers" }, async ({ shellPage: page }) => {
+  test.slow();
   for (const size of sizes) {
     await page.setViewportSize(size);
     const care = await mockCare(page, quietState);
@@ -675,7 +679,7 @@ test("keep what happens in view in a long list of databases, and the button wher
     }
     for (let press = 0; press < 20; press++) {
       await page.keyboard.press("Shift+Tab");
-      expect(await covered(page.locator(":focus")), `${label}, ${press + 1} back`).toBe(false);
+      await expect.poll(() => covered(page.locator(":focus")), `${label}, ${press + 1} back`).toBe(false);
     }
   }
 });
