@@ -276,8 +276,9 @@ export function PostgresConnect() {
         At the pooled port these programs lose rows or mix up answers, often without an error. PgBouncer gives each
         transaction the connection that is free, and the way in which they prepare a statement does not fit that. One
         setting repairs it. At port 5432 they are right without it, but a user may hold only 20 connections there. The usual
-        packages for Node.js, Rails, Java, .NET, Rust and Elixir need nothing like this, and neither do psycopg and asyncpg
-        for Python and pgx for Go.
+        packages for Node.js, Rails, Java, .NET, Rust and Elixir need nothing like this, and neither do asyncpg for Python and
+        pgx for Go. psycopg for Python loses nothing either, but older versions stop with an error at this port without{" "}
+        <code>prepare_threshold=None</code>, as in the example below.
       </p>
       <Terms>
         <Term name="Laravel">
@@ -325,7 +326,8 @@ export function PostgresConnect() {
         <Term name="Python with pg8000">It mixes up answers in the same way. Give it the direct URL.</Term>
         <Term name="Prepared statements switched off">
           Many guides say to switch them off behind PgBouncer. With sqlx for Rust, and with <code>describe_exec</code> of
-          pgx, this is what mixes up the answers. Leave both as they are by default.
+          pgx, this is what mixes up the answers. Leave sqlx as it is by default. With pgx the default is right, and so is{" "}
+          <code>exec</code>, as in the example below.
         </Term>
       </Terms>
       <p>

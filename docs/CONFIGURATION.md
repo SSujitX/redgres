@@ -99,7 +99,7 @@ These are application connection settings, not authority to install PostgreSQL o
 
 Plain `redis://` to non-loopback is rejected unless the explicit private-path override is true. Public generated URLs use `rediss://`. Validation errors name the environment variable and never echo the URL, userinfo, or host from the secret file.
 
-Supported service versions are defined by the Redgres release and [COMPATIBILITY.md](COMPATIBILITY.md), not by environment configuration. Expected-version settings detect connection to the wrong server; they cannot make an unsupported version supported. PostgreSQL is detected with `SHOW server_version_num`, Redis from `INFO server`, and PgBouncer with `SHOW VERSION`, followed by required capability checks.
+Supported service versions are defined by the Redgres release and [COMPATIBILITY.md](COMPATIBILITY.md), not by environment configuration. Expected-version settings detect connection to the wrong server; they cannot make an unsupported version supported. PostgreSQL is detected by the version that it names on each new connection, Redis from `INFO server`, and PgBouncer with `SHOW VERSION`, followed by required capability checks.
 
 ## UI/tool links
 
@@ -181,6 +181,6 @@ Flags > process environment > development `.env` > defaults. No secret is a flag
 
 Production does not start with an empty administrative connection, a public or unspecified address of the console, a base URL or cookie that is not secure (unless `REDGRES_BOOTSTRAP_ADDRESS` is set), Redis over plain text to another machine, a secret file that is missing, empty or readable by others, session durations out of range, or an expected PostgreSQL major or Redis series that this release does not support.
 
-It does start while PostgreSQL, PgBouncer or Redis does not answer: the owner can sign in, sees what is wrong, and all of it works by itself as soon as they answer. So their versions are checked on every new connection. One that this release does not support, or another than the expected one, is not used, and the log names it: `the console does not get into Redis error="Redis 8.8 runs, but the settings of Redgres expect 8.12 (REDGRES_REDIS_EXPECTED_SERIES)."` The jobs of the backup stop at once when a service does not answer.
+It does start while PostgreSQL, PgBouncer or Redis does not answer: the owner can sign in, sees what is wrong, and all of it works by itself as soon as they answer. So their versions are checked on every new connection. One that this release does not support, or another than the expected one, is not used, and the log names it: `the console does not get into Redis error="Redis 8.8 runs, but the settings of Redgres expect 8.12 (REDGRES_REDIS_EXPECTED_SERIES)."` A backup stops at once when PostgreSQL does not answer. Without Redis it saves the databases all the same, and says what is missing.
 
 Validation errors identify the variable/path but never echo its value.

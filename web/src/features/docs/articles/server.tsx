@@ -423,7 +423,8 @@ export function Services() {
         <li>Look at the disk. A full disk stops PostgreSQL and Redis.</li>
         <li>Think of what changed last: a setting, an update, a new certificate. Take that back.</li>
         <li>
-          Restarting again and again without reading does not help, and systemd stops trying after a few failures.
+          Restarting again and again without reading does not help. PostgreSQL and Redis try it by themselves, and come back
+          when the reason is gone. With other services systemd stops trying after a few failures.
         </li>
       </ol>
       <Cmd id="services-failed" />

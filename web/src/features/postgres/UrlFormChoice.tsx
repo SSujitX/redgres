@@ -41,7 +41,7 @@ export default function UrlFormChoice({
     ) : null,
     node: (
       <>
-        For the package pg from version 8.16 on, also below Drizzle, Sequelize, TypeORM and Prisma 7. The package postgres
+        For the package pg from version 8.16 on, also below Drizzle, Sequelize, TypeORM, and Prisma 7 and 8. The package postgres
         and Bun take Most programs. {more("Node.js and Prisma", "Which one do I need?")}
       </>
     ),
