@@ -6,6 +6,8 @@ What is not released yet stands under "Unreleased": one to three sentences about
 
 ## Unreleased
 
+## 1.6.1 (2026-12-29)
+
 **Some programs lose rows or mix them up through the pooled URL, often without an error, and the documentation sent them there.** If you run a Laravel website, another PHP program, or a program in Go such as Gitea, Grafana or Miniflux, read the first two notes now, also before you upgrade. The rest repairs what tests on rented servers showed, with real power cuts, full disks and a memory of 1 GB, and what Safari, Firefox and phones did differently.
 
 ### Upgrade notes
