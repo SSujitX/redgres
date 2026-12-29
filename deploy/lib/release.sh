@@ -433,7 +433,8 @@ redgres_silent_as_before() {
     [[ " ${REDGRES_SILENT_BEFORE}" == *" ${service} "* ]] || return 1
     names+="${names:+ and }${service}"
   done
-  [[ -n "${names}" ]] || return 0
+  # After an update that failed "everything else is done" would be wrong.
+  [[ -n "${names}" && -z "${going_back:-}" ]] || return 0
   names="${names/postgres/PostgreSQL}"
   printf '%s\n' '' "NOTICE: Redgres does not get into ${names/redis/Redis}. That was so before, too." \
     'Everything else is done. Sign in to the console: Overview says what is wrong.' ''
@@ -731,7 +732,7 @@ redgres_recover_unfinished() {
 }
 
 redgres_restore_previous_release() {
-  local previous="$1" current_link="$2" rc=0
+  local previous="$1" current_link="$2" rc=0 going_back=1
   [[ -n "${previous}" && -d "${previous}" ]] || return 1
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]]; then
     redgres_drop_renewal_requests

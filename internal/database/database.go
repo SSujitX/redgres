@@ -46,7 +46,7 @@ func Open(path string) (*sql.DB, error) {
 	}
 	if _, err := db.Exec(`PRAGMA journal_mode = WAL`); err != nil {
 		_ = db.Close()
-		return nil, fmt.Errorf("enable wal: %w", err)
+		return nil, fmt.Errorf("Redgres cannot write its own records, most often because the disk of the server is full: enable wal: %w", err)
 	}
 	if err := securefile.VerifySameRegular(path, stateFile); err != nil {
 		_ = db.Close()

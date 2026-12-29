@@ -2257,7 +2257,8 @@ t 'an update is not to blame for what did not answer before' "${releases}"'
   grep -qx "NOTICE: Redgres does not get into Redis. That was so before, too." "${W}/out"; grep -qx "restart redgres.service" "${W}/calls"
   REDGRES_SILENT_BEFORE="postgres redis "; redgres_answers >"${W}/out"; quiet="postgres redis"; redgres_answers >"${W}/out"
   grep -q "does not get into PostgreSQL and Redis" "${W}/out"
-  # It came back in the meantime, so there is nothing to say.
+  # The old version comes back, or the service did in the meantime: nothing to say.
+  going_back=1; redgres_answers >"${W}/out"; if grep NOTICE "${W}/out"; then exit 1; fi; unset going_back
   quiet=""; redgres_answers >"${W}/out"; if grep NOTICE "${W}/out"; then exit 1; fi
   # The update has broken this one, or the console itself.
   quiet="postgres redis" REDGRES_SILENT_BEFORE="redis "; fails redgres_answers
