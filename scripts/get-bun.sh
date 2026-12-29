@@ -18,8 +18,10 @@ curl --proto =https -fsSL --retry 5 --retry-all-errors --connect-timeout 20 \
 (cd "${folder}" && sha256sum -c -) <bun.sha256
 tar -C "${folder}" --strip-components=2 -xzf "${folder}/${archive}" package/bin/bun
 rm "${folder}/${archive}"
-# Nothing of the web pages may need Node, and the computers of GitHub have one.
-printf '#!/bin/sh\necho "This runs with Node: $*" >&2\nexit 1\n' >"${folder}/node"
-chmod 755 "${folder}/node"
+# The web pages need neither Node nor npm, and the computers of GitHub have both. So whatever calls them fails.
+for name in node npm npx; do
+  printf '#!/bin/sh\necho "%s is not used here: $*" >&2\nexit 1\n' "${name}" >"${folder}/${name}"
+  chmod 755 "${folder}/${name}"
+done
 echo "${folder}" >>"${GITHUB_PATH}"
 echo "Bun $("${folder}/bun" --version)"
