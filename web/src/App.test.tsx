@@ -8650,6 +8650,8 @@ describe("App session and login", () => {
   it.each([
     ["unreachable", "Redis did not answer, so the ACL users cannot be listed."],
     ["auth_failed", "Redis did not accept the password of Redgres, so the ACL users cannot be listed."],
+    ["starting", "Redis is starting and reads its data, so the ACL users cannot be listed. Try again in a moment."],
+    ["wrong_version", "Another version of Redis runs than Redgres expects, so the ACL users cannot be listed."],
     ["permission_denied", "Redis does not let Redgres read its users, so the ACL users cannot be listed."],
   ] as const)("shows unavailable %s without an empty ACL user list", async (reason, copy) => {
     stubFetch((url) => {

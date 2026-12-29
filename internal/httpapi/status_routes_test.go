@@ -1,8 +1,11 @@
 package httpapi
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -150,6 +153,98 @@ func TestStatusRedisPingErrIndependentOfPostgres(t *testing.T) {
 	}
 	if got["redis"].state != "unavailable" || got["redis"].reason != "unreachable" {
 		t.Fatalf("redis = %#v", got["redis"])
+	}
+}
+
+func TestStatusSaysWhatRedisAnswered(t *testing.T) {
+	for answer, want := range map[string]struct{ state, reason string }{
+		"LOADING Redis is loading the dataset in memory":        {"unavailable", "starting"},
+		"WRONGPASS invalid username-password pair":              {"unavailable", "auth_failed"},
+		"NOPERM User has no permissions to run the 'ping'":      {"unavailable", "permission_denied"},
+		"MISCONF Redis is configured to save RDB snapshots":     {"ok", ""},
+		"dial tcp 127.0.0.1:6380: connect: connection refused.": {"unavailable", "unreachable"},
+	} {
+		srv := testServerWithRedis(t, redisadmin.NewService(&redisadmin.MemoryClient{PingErr: errors.New(answer)}))
+		seedOwner(t, srv)
+		h := srv.Handler()
+		cookie, csrf := login(t, h)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, authed(http.MethodGet, "/api/v1/status", cookie, csrf, ""))
+		if got := decodeStatus(t, rec)["redis"]; got.state != want.state || got.reason != want.reason {
+			t.Fatalf("%s: %#v", answer, got)
+		}
+	}
+}
+
+// The log says when a service goes, why, and when it is back. A console that asks every
+// minute, or a page every few seconds, adds nothing to that.
+func TestTheLogSaysOnceThatAServiceIsAway(t *testing.T) {
+	client := &redisadmin.MemoryClient{}
+	srv := testServerWithRedis(t, redisadmin.NewService(client))
+	var log bytes.Buffer
+	srv.log = slog.New(slog.NewTextHandler(&log, nil))
+	ask := func(ctx context.Context, answer error) string {
+		log.Reset()
+		client.PingErr = answer
+		for range 3 {
+			_ = srv.redisPing(ctx)
+		}
+		return log.String()
+	}
+	refused := errors.New("dial tcp 10.0.0.1:6380: connect: connection refused password=canary-secret")
+	if got := ask(t.Context(), nil); got != "" {
+		t.Fatalf("a service that answers: %q", got)
+	}
+	left, leave := context.WithCancel(t.Context())
+	leave()
+	if got := ask(left, refused); got != "" {
+		t.Fatalf("nobody waited for the answer: %q", got)
+	}
+	if got := ask(t.Context(), refused); strings.Count(got, "\n") != 1 || !strings.Contains(got, "does not get into Redis") || strings.Contains(got, "canary") {
+		t.Fatalf("it went: %q", got)
+	}
+	if got := ask(t.Context(), errors.New("LOADING Redis is loading")); strings.Count(got, "\n") != 1 || !strings.Contains(got, "reads its data") {
+		t.Fatalf("another reason: %q", got)
+	}
+	if got := ask(t.Context(), nil); strings.Count(got, "\n") != 1 || !strings.Contains(got, "gets into Redis again") {
+		t.Fatalf("it is back: %q", got)
+	}
+}
+
+// The installer asks whether the console gets into the services. Nobody else is told.
+func TestHealthzAboutAService(t *testing.T) {
+	redis := &redisadmin.MemoryClient{}
+	srv := testServerWithRedis(t, redisadmin.NewService(redis))
+	postgres := &postgresadmin.MemoryCatalog{}
+	srv.postgres = postgresadmin.NewService(postgres, postgresadmin.NewPolicy(config.Config{}))
+	h := srv.Handler()
+	ask := func(query, from, tunnel string) int {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/healthz"+query, nil)
+		req.RemoteAddr = from
+		if tunnel != "" {
+			req.Header.Set("CF-Connecting-IP", tunnel)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	const here = "127.0.0.1:40000"
+	if a, b := ask("?service=postgres", here, ""), ask("?service=redis", here, ""); a != 200 || b != 200 {
+		t.Fatalf("both answer: %d %d", a, b)
+	}
+	redis.PingErr = errors.New("connection refused")
+	if a, b, c := ask("?service=postgres", here, ""), ask("?service=redis", here, ""), ask("", here, ""); a != 200 || b != 503 || c != 200 {
+		t.Fatalf("without Redis: %d %d, the console itself %d", a, b, c)
+	}
+	postgres.PingErr = errors.New("connection refused")
+	if a, c := ask("?service=postgres", here, ""), ask("", here, ""); a != 503 || c != 200 {
+		t.Fatalf("without PostgreSQL: %d, the console itself %d", a, c)
+	}
+	if a, b := ask("?service=redis", "203.0.113.9:40000", ""), ask("?service=redis", here, "203.0.113.9"); a != 403 || b != 403 {
+		t.Fatalf("from outside: %d %d", a, b)
+	}
+	if a := ask("?service=pgadmin", here, ""); a != 400 {
+		t.Fatalf("an unknown service: %d", a)
 	}
 }
 

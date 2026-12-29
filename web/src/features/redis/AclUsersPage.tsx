@@ -85,6 +85,10 @@ function refusedCopy(reason: string | undefined, missing: string): string {
       return `Redis did not accept the password of Redgres, so ${missing}.`;
     case "permission_denied":
       return `Redis does not let Redgres read its users, so ${missing}.`;
+    case "starting":
+      return `Redis is starting and reads its data, so ${missing}. Try again in a moment.`;
+    case "wrong_version":
+      return `Another version of Redis runs than Redgres expects, so ${missing}.`;
     default:
       return `Redis did not answer, so ${missing}.`;
   }

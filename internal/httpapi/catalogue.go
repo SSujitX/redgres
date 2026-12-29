@@ -90,7 +90,8 @@ const (
 func (s *Server) endpoints() []endpoint {
 	list := []endpoint{
 		{method: "GET", path: "/api/v1/healthz", handler: s.handleHealthz, public: true, effect: effectRead,
-			summary: "Check that Redgres answers"},
+			summary: "Check that Redgres answers", detail: "A program on the server itself can add service, and gets 503 when the console does not get into that one.",
+			query: []queryParam{{"service", false, text("Only from the server itself", "postgres", "redis")}}},
 		{method: "GET", path: "/api/v1/openapi.json", handler: s.handleOpenAPI, keys: true, effect: effectRead, capabilities: []string{"platform.read"},
 			summary: "This description of the API"},
 
