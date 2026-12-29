@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import type { Extension, ExtensionDatabase, Extensions, ExtensionUse } from "../../api/extensions";
 import type { CareRun } from "../../api/server";
 import { IsolatedText } from "../../components/AuditText";
+import HeldInPlace from "../../components/HeldInPlace";
 import Icon from "../../components/icons";
 import NameText from "../../components/NameText";
 import type { SectionId, UpdatesPart } from "../../nav";
@@ -323,46 +324,48 @@ export default function ExtensionRow({
       ) : null}
       {run || (databases && open) ? (
         <div className="ext-below">
-          {run ? (
-            <ExtensionRun
-              key={run.id}
-              run={run}
-              silentSince={silentSince}
-              result={rowResult(run, databases ? (answer?.databases.length ?? 0) : 0, !outdated ? "" : databases && open ? "list below" : "line above")}
-              onNavigate={onNavigate}
-              onSelectArticle={onSelectArticle}
-              onOpenUpdates={onOpenUpdates}
-            />
-          ) : null}
-          {databases && open && extension && answer ? (
-            <>
-              <DatabaseList
-                id={listId}
-                entry={entry}
-                extension={extension}
-                answer={answer}
-                waits={waits}
-                toArticle={toArticle}
-                askUpdate={askUpdate}
-                onAsk={onAsk}
+          <HeldInPlace id={listId}>
+            {run ? (
+              <ExtensionRun
+                key={run.id}
+                run={run}
+                silentSince={silentSince}
+                result={rowResult(run, databases ? (answer?.databases.length ?? 0) : 0, !outdated ? "" : databases && open ? "list below" : "line above")}
+                onNavigate={onNavigate}
+                onSelectArticle={onSelectArticle}
+                onOpenUpdates={onOpenUpdates}
               />
-              {answer.databases.length > longList ? (
-                <p className="care-more care-more-open ext-fold">
-                  <button
-                    type="button"
-                    className="link-button"
-                    aria-label={`Close this list, databases of ${name}`}
-                    onClick={() => {
-                      folded.current = true;
-                      setOpen(false);
-                    }}
-                  >
-                    Close this list
-                  </button>
-                </p>
-              ) : null}
-            </>
-          ) : null}
+            ) : null}
+            {databases && open && extension && answer ? (
+              <>
+                <DatabaseList
+                  id={listId}
+                  entry={entry}
+                  extension={extension}
+                  answer={answer}
+                  waits={waits}
+                  toArticle={toArticle}
+                  askUpdate={askUpdate}
+                  onAsk={onAsk}
+                />
+                {answer.databases.length > longList ? (
+                  <p className="care-more care-more-open ext-fold">
+                    <button
+                      type="button"
+                      className="link-button"
+                      aria-label={`Close this list, databases of ${name}`}
+                      onClick={() => {
+                        folded.current = true;
+                        setOpen(false);
+                      }}
+                    >
+                      Close this list
+                    </button>
+                  </p>
+                ) : null}
+              </>
+            ) : null}
+          </HeldInPlace>
         </div>
       ) : null}
     </li>
