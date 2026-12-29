@@ -10,6 +10,12 @@ Repairs of what installations on rented servers showed. The one command also wor
 
 ### Fixed
 
+- **You can sign in while PostgreSQL or Redis is down.** Until now the console did not start before both answered. After a power cut that left Redis with a damaged file, nobody could see what was wrong, press **Restore Redis** or get a message about it. Now the console starts, says what is down, and what does not need it goes on working. As soon as the service answers again, everything works by itself.
+- **A Redis that cannot save, for example because the disk is full, is no longer called silent.** The console and the messages said "Redis does not answer" and sent you to restart it, which does not help. Now they say that it cannot save its data. They also say when Redis is still reading its data after a start, when it does not let Redgres in, and when another version runs than Redgres expects.
+- **A clock that was wrong for a while no longer keeps you out.** Whoever typed a wrong password while the clock of the server was a day ahead had to wait a day. Now every pause ends after 15 minutes at most.
+- **When the disk is full, the sign-in page says so**, and what to do about it. Signing in works again as soon as there is room.
+- An upgrade that begins while PostgreSQL or Redis is down does not go back because of that. It ends with a notice instead. When it is the new version that does not get into one of them, the old one comes back, as before.
+- The log of Redgres says when PostgreSQL, PgBouncer or Redis is gone, why, and when it is back, with one line each.
 - **The installation brings `tar` itself** when the server has none, as with AlmaLinux 9 and 10 at Hetzner. Until now it stopped there and told you to install it first. In a terminal it asks before it does that, and with `--yes` it says so in one line. An uninstall leaves `tar` on the server, because other programs may use it by then.
 - The upgrade installs `tar`, too, when somebody removed it since the installation, and says so in one line. Until now it ended with "tar is required".
 - **The console opens faster over a slow line** while your server has no domain yet, and through SSH. Its first page is now 0.6 MB instead of 1.8 MB, because the server compresses it. Behind Cloudflare it was compressed already.

@@ -47,7 +47,7 @@ Core error codes: `unauthorized`, `forbidden`, `csrf_invalid`, `rate_limited`, `
 | POST | `/api/v1/auth/logout` | Delete session |
 | POST | `/api/v1/auth/password` | Change owner password (verify current, invalidate all sessions) |
 | GET | `/api/v1/session` | Return owner identity, rotated CSRF, enabled capabilities/tool links |
-| GET | `/api/v1/healthz` | Liveness/state DB health, no auth secrets |
+| GET | `/api/v1/healthz` | Liveness/state DB health, no auth secrets; on the server itself also whether the console gets into one service |
 | GET | `/api/v1/status` | Which services answer, and what needs the owner (`platform.read`) |
 | GET | `/api/v1/backup` | Last backup run, last backup, last restore test, off-host copy, and whether a backup is overdue (`platform.read`) |
 | GET | `/api/v1/search?q=&limit=` | Authenticated bounded search over manageable resource metadata/navigation; no secrets or destructive execution |
@@ -178,7 +178,7 @@ Success `200`:
 }
 ```
 
-`components` is always an array of length 5 in this fixed order, never `null`. `state` is one of `ok`, `unavailable`, `not_configured`, and for `tool_links` also `set_up`. `reason` is omitted except when `state` is `unavailable`, in which case it is `"unreachable"`, or for the two of PostgreSQL also `"too_many_connections"` (SQLSTATE 53300, or PgBouncer has no place left), `"starting"` (57P03, starting or stopping), `"auth_failed"` or `"permission_denied"`. The payload never includes host, port, DSN, password, token, SQL, driver text, `err.Error()`, version, uptime, or URLs.
+`components` is always an array of length 5 in this fixed order, never `null`. `state` is one of `ok`, `unavailable`, `not_configured`, and for `tool_links` also `set_up`. `reason` is omitted except when `state` is `unavailable`, in which case it is `"unreachable"`, or, when the service runs and has answered, for the two of PostgreSQL also `"too_many_connections"` (SQLSTATE 53300, or PgBouncer has no place left), for these and Redis `"starting"` (57P03, starting or stopping; `LOADING`, Redis reads its data), `"auth_failed"` or `"permission_denied"`, and for `postgres_direct` and `redis` `"wrong_version"` (one that this release does not support, or another than the settings expect). The payload never includes host, port, DSN, password, token, SQL, driver text, `err.Error()`, version, uptime, or URLs.
 
 Independent checks, all at the same time, each with a limit of 2s:
 
@@ -187,7 +187,7 @@ Independent checks, all at the same time, each with a limit of 2s:
 | `redgres_state` | Reads a small table of SQLite, because a file that cannot be read still opens. `ok` or `unavailable` + `unreachable`. |
 | `postgres_direct` | Absent adapter → `not_configured`. Else `Inventory.Ping`: `ErrNotConfigured` → `not_configured`; success → `ok`; any other error → `unavailable` with its reason. Ping uses `pgxpool.Ping` on the admin pool. List/details are not used as health. |
 | `pgbouncer` | Absent/empty `REDGRES_POSTGRES_POOLED_PORT` or nil ping → `not_configured`. Else `Inventory.PingPooled`: `ErrNotConfigured` → `not_configured`; success → `ok`; any other error → `unavailable` with its reason. Probe connects to virtual database `pgbouncer` on the pooled port (same host/user/password/sslmode as the admin PostgreSQL connection) with pooled `ConnConfig.DefaultQueryExecMode = QueryExecModeSimpleProtocol` (not `QueryExecModeExec`) and issues `SHOW LISTS` and `SHOW CONFIG` (do not use `pgxpool.Ping`, whose `-- ping` is invalid console syntax). PgBouncer lets its own console in even when it is full, so `too_many_connections` is counted: `used_clients` has reached `max_client_conn`. Independent of `postgres_direct`. List/details/security/tables/rows/DDL stay on 5432. |
-| `redis` | Absent adapter → `not_configured`. Else `Service.Ping`: `ErrNotConfigured` → `not_configured`; success → `ok`; any other error → `unavailable` + `unreachable`. Ping uses go-redis `Ping` only. INFO, DBSIZE, latency, and ACL are not used as health. |
+| `redis` | Absent adapter → `not_configured`. Else `Service.Ping`: `ErrNotConfigured` → `not_configured`; success → `ok`; any other error → `unavailable` with its reason. Ping uses go-redis `Ping` only. `MISCONF`, which a Redis that cannot save its data answers, is `ok`: everything that reads works, and the finding `redis_save` says what is wrong. INFO, DBSIZE, latency, and ACL are not used as health. |
 | `tool_links` | pgAdmin and Redis Insight. Both optional URLs empty/unset → `not_configured`. The server asks each at its loopback address (`REDGRES_TOOL_GATE_*_UPSTREAM`): `GET /misc/ping` and `GET /api/health/`, no redirect followed. Any answer below 500 counts. One that does not answer → `unavailable` + `unreachable`. One that is set but has no loopback address here → `set_up`: nobody knows whether it answers. Otherwise `ok`. Status JSON never includes the URLs; hrefs are GET `/session` only. |
 
 `findings` ([ADR-031](decisions/ADR-031-messages-when-something-is-wrong.md)) is what needs the owner, the most important first, and `[]` when there is nothing. The console looks once a minute, so a finding is at most that old; whether the services answer is what this request found out. The messages and the console use the same findings.
@@ -199,7 +199,7 @@ Independent checks, all at the same time, each with a limit of 2s:
 | `since` | When it began |
 | `params` | Only what the check has: `percent` (free on a disk, used of the rest), `bytes` (free), `holds` (what is on the disk; of a backup that is incomplete `redis` and `records`, which it lacks), `used` and `most` (connections), `count`, `security`, `reason` (of a backup `none`, `late`, `failed`, `incomplete`, `test_failed`, `untested`; of a copy `failed`, `late`, `none`; of `messages` `settings`, when the file with the settings cannot be read), `address` (of a sign-in; for a key only with `audit.read`), `days` (so far back nobody signed in from it), `at` (of the last backup, copy or sign-in, or the end of the certificate), `ways` (the kinds of ways that messages do not arrive on) |
 
-`params.reason` of `postgres_down` and `pgbouncer_down` is that of the component, and is there only when the service runs and refuses: `too_many_connections`, `starting`, `auth_failed` or `permission_denied`. That of `certificate` is there when programs refuse the certificate now: `other` or `no_tls`. `used` and `most` count the connections that websites can have, without the reserved ones.
+`params.reason` of `postgres_down`, `pgbouncer_down` and `redis_down` is that of the component, and is there only when the service runs and refuses: `too_many_connections`, `starting`, `auth_failed`, `permission_denied` or `wrong_version`. That of `certificate` is there when programs refuse the certificate now: `other` or `no_tls`. `used` and `most` count the connections that websites can have, without the reserved ones.
 
 This GET is not a mutation and does not write an audit event.
 
@@ -293,6 +293,8 @@ Success `200`:
 Pages, articles and commands are found in the browser and are not in this response. This GET is not a mutation and does not write an audit event.
 
 **GET `/api/v1/healthz`** is unauthenticated liveness that pings the state DB only. Success `200` is `{"status":"ok","request_id":"…"}` with `Cache-Control: no-store`. It has no `components` array, does not require a session, does not ping PostgreSQL, Redis, or PgBouncer, and does not read or fetch tool-link URLs.
+
+The console also runs while PostgreSQL or Redis does not answer, so this says nothing about them. A program on the server itself can add `?service=postgres` or `?service=redis`: `503` `dependency_unavailable` when the console does not get into that one within 5 seconds, for whatever reason. It is the check of an update and of an installation. A request with another client address than loopback, or one that names a visitor (`CF-Connecting-IP`), gets `403`, and another name `400`. Versions before 1.6.1 ignore the parameter.
 
 **GET `/api/v1/audit`** requires a session cookie and the `audit.read` capability, and does not require CSRF. With `?live=1` it does not count as use of the session: the page that waits for the end of a download asks so.
 
@@ -2099,9 +2101,9 @@ Success `200` when Redis is reachable:
 | `unavailable` | `state`, `reason`, `request_id`. No `metrics`. |
 | `ok` | `state`, `metrics` (`max_memory_policy` only when Redis names one, the other eight keys always), `acl_persistence`, `request_id`. No `reason`. |
 
-`reason` is present only when `state` is `unavailable`, and is exactly `unreachable`, `auth_failed`, or `permission_denied`. Metrics mapping: `version` ← `redis_version`; `uptime_seconds` ← `uptime_in_seconds`; `connected_clients` ← `connected_clients`; `used_memory_bytes` ← `used_memory`; `max_memory_bytes` ← `maxmemory` (`0` means unlimited and is still present); `max_memory_policy` ← `maxmemory_policy`, what a full Redis does: `noeviction` refuses to store more, every other one deletes keys; `cannot_save` is `true` when the last snapshot or the last write of the append-only file failed; `ops_per_sec` ← `instantaneous_ops_per_sec`; `db_size` ← `DBSIZE` of the URL-selected database; `latency_ms` ← Ping wall-clock RTT as float64 microseconds/1000 (not the Redis `LATENCY` command). Ping OK but `INFO` or `DBSIZE` failing is `unavailable` with no metrics; missing or unparseable required INFO keys are `unreachable` with no zero-filled `version`. Redis errors are classified on tokens `NOAUTH`, `WRONGPASS`, and `NOPERM`; responses never include `err.Error()`. The payload never includes host, port, DSN, password, token, URL, or `skip_verify`. This GET is not a mutation and does not write an audit event.
+`reason` is present only when `state` is `unavailable`, and is exactly `unreachable`, `starting` (`LOADING`), `auth_failed`, `permission_denied`, or `wrong_version`. Metrics mapping: `version` ← `redis_version`; `uptime_seconds` ← `uptime_in_seconds`; `connected_clients` ← `connected_clients`; `used_memory_bytes` ← `used_memory`; `max_memory_bytes` ← `maxmemory` (`0` means unlimited and is still present); `max_memory_policy` ← `maxmemory_policy`, what a full Redis does: `noeviction` refuses to store more, every other one deletes keys; `cannot_save` is `true` when the last snapshot or the last write of the append-only file failed; `ops_per_sec` ← `instantaneous_ops_per_sec`; `db_size` ← `DBSIZE` of the URL-selected database; `latency_ms` ← Ping wall-clock RTT as float64 microseconds/1000 (not the Redis `LATENCY` command). Ping OK but `INFO` or `DBSIZE` failing is `unavailable` with no metrics; missing or unparseable required INFO keys are `unreachable` with no zero-filled `version`. Redis errors are classified on tokens `NOAUTH`, `WRONGPASS`, and `NOPERM`; responses never include `err.Error()`. The payload never includes host, port, DSN, password, token, URL, or `skip_verify`. This GET is not a mutation and does not write an audit event.
 
-In GET `/api/v1/status`, Redis is Ping-only, with `reason` only `unreachable`, and no version/uptime/metrics.
+In GET `/api/v1/status`, Redis is Ping-only, with the same `reason`, and no version/uptime/metrics.
 
 **GET `/api/v1/redis/users`** and **GET `/api/v1/redis/users/{username}`** require a session cookie and the `redis.read` capability, and do not require CSRF. Paths are exact. The probe uses a 2s timeout. Responses are `Cache-Control: no-store`. These GETs are not mutations and do not write an audit event. `PUT`, `PATCH`, and `DELETE` on `/api/v1/redis/users` are `405` `method_not_allowed`. `POST` and `PUT` on `/api/v1/redis/users/{username}` are `405` `method_not_allowed`. `PATCH` on `/api/v1/redis/users/{username}` is the named-preset or custom allow-list permissions update. `DELETE` on `/api/v1/redis/users/{username}` is ACL delete (below). Missing session is `401` `unauthorized` with no `state`, `users`, `user`, `reason`, or `credential` keys. The GET adapter issues Redis `ACL LIST` only (go-redis `ACLList`). It does not call `ACL GETUSER` or `ACL USERS`.
 
@@ -2123,7 +2125,7 @@ Detail `state` keys:
 | `unavailable` | `state`, `reason`, `request_id`. No `user`. |
 | `ok` | `state`, `user`, `request_id`. No `reason`. |
 
-`reason` is present only when `state` is `unavailable`, and is exactly `unreachable`, `auth_failed`, or `permission_denied` (same classification tokens as GET `/api/v1/redis/status`: `NOAUTH`/`WRONGPASS` → `auth_failed`, `NOPERM` → `permission_denied`, else `unreachable`).
+`reason` is present only when `state` is `unavailable`, and is one of those of GET `/api/v1/redis/status`: `NOAUTH`/`WRONGPASS` → `auth_failed`, `NOPERM` → `permission_denied`, `LOADING` → `starting`, another version than expected → `wrong_version`, else `unreachable`.
 
 Success list `200`:
 

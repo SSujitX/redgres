@@ -131,8 +131,10 @@ func (l *serviceLog) note(ctx context.Context, log *slog.Logger, service string,
 		return // who asked has gone, and that says nothing about the service
 	}
 	now := ""
-	if err != nil {
+	if refusal := platform.Refusal(nil); errors.As(err, &refusal) {
 		now = err.Error() // one of our own texts, never that of the service
+	} else if err != nil {
+		now = "no answer"
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
