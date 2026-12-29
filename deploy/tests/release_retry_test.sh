@@ -41,7 +41,7 @@ sed_probe() { sed -i 's/for ((i = 0; i < ${1:-30}; i++)); do/for ((i = 0; i < 1;
 cp -r "${repo}/deploy" "${work}/deploy"
 chmod -R go-w "${work}/deploy"
 sed_probe "${work}/deploy/lib/release.sh"
-sed -i "s|^  redgres_log 'health_gate: GET .*failed'\$|  [[ ! -e '${work}/gone' ]] \|\| . '${work}/gone'\n&|" "${work}/deploy/lib/release.sh"
+sed -i "s|^  case \"\${missing}\" in\$|  [[ ! -e '${work}/gone' ]] \|\| . '${work}/gone'\n&|" "${work}/deploy/lib/release.sh"
 grep -q "gone'$" "${work}/deploy/lib/release.sh"
 repo="${work}"
 
