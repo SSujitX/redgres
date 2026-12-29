@@ -1179,7 +1179,7 @@ func TestRedisAnswersAfterItsStart(t *testing.T) {
 		"it reads for long":                  {func(f *fakeDocker) { f.loading = 200 }, false, ""},
 		"another password":                   {func(f *fakeDocker) { f.password = "newer" }, false, ""},
 		"it was stopped":                     {func(f *fakeDocker) { f.status = "exited" }, false, ""},
-		"the first start repaired its files": {func(f *fakeDocker) { f.ends = 2 }, false, ""},
+		"the first start repaired its files": {func(f *fakeDocker) { f.ends = 5 }, false, ""},
 		"it says nothing":                    {func(f *fakeDocker) { f.busy = true }, false, "does not answer"},
 		"Docker cannot start it":             {func(f *fakeDocker) { f.status, f.rotten = "exited", f.image }, false, "exit status 1"},
 		"it ends": {func(f *fakeDocker) {

@@ -180,9 +180,9 @@ func (r *RedisImage) Answers(ctx context.Context) error {
 	reading, cancel := context.WithTimeout(ctx, redisLoadTimeout)
 	defer cancel()
 	_, err := r.redis.start(reading, nil)
-	if errors.Is(err, errUnreadable) {
-		// After a power cut while Redis wrote its file anew the first start repairs the older
-		// part and ends, and the second one works.
+	// After a power cut while Redis wrote its file anew it repairs the older part at its first
+	// start and ends, in the middle of a transaction twice. Then it works.
+	for try := 1; try < 3 && errors.Is(err, errUnreadable); try++ {
 		_, err = r.redis.start(reading, nil)
 	}
 	switch {
