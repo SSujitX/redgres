@@ -44,6 +44,21 @@ New work replaces **one** current-slice block. Do not re-copy older slices.
 
 ## Current slice
 
+### Not released: Bun 1.5.0 in the place of Node, npm, Vite and Vitest (2026-12-30)
+
+NFR-001..012 and PLAT stay Partial. ADR-037, and a change to ADR-022. What a server installs is the page inside the program, so a server sees nothing of the switch. One agent did `web/`, another one the jobs, the releases and `install-dev.sh`, a third one joined them, and two others reviewed the whole: no serious fault, six small ones, all corrected.
+
+- **Tests of the repository** (`ci.yml`, run 52634565114 on `31df80da`): all 25 jobs, with 2,184 tests of the page, 456 in Chromium and 53 each in Firefox, WebKit and as an iPhone, the linter and the formatter, on machines where `node`, `npm` and `npx` fail.
+- **All seven systems** (`systems.yml`, run 52634437593 on `fbb70a92`): 472 to 491 checks each.
+- **The page before and after**: the same headers and policy for every file, the three fonts, each asked for once, the terminal. The styles that Chrome 111, Firefox 113 and 115 and WebKit 16.4 compute for every element are the same, except that Safari now underlines links in the colour that Chrome and Firefox always used; of 644 pairs of pictures 635 are the same, among them all of Firefox, and 9 differ by a few pixels at the edge of letters. The built page is the same byte for byte on Windows and Linux.
+- **Do the tests still notice mistakes?** 192 mistakes were made on purpose, in 24 rounds with Vitest and with Bun. In the 22 rounds that both finished Bun noticed all that Vitest noticed.
+- **The release** (the steps of `release.yml` with a token that can only read): the same 68 files with the same rights, the same `installer/`, the archive 8 kB larger and the program 57 kB smaller. No program of a package runs in that job. The checksum of Bun belongs to the archive that its makers signed.
+- **`install-dev.sh`** with a commit of this kind on two rented servers, a new Ubuntu 24.04 (389 seconds) and an AlmaLinux 9 that was built with Node before (207 seconds), and on virtual machines without AVX and with 1 GB: built, installed, and nothing left of the tools. A commit from before gets Node. A changed archive, a wrong sum, a missing lock file and a processor without SSE4.2 are refused.
+- **Development** on Windows and Linux with a real Redgres: signing in, the proxy, the terminal, a change that shows at once, and `dev:full`, which leaves no Redgres behind.
+- **Three unsteady tests** became steady on the way: `TestLiveRowsMovedToAnotherFile`, `TestPauseWithAClockSetBack` (28 of 150 failed, now none) and "a closed window" of `TestWhateverEndsTheCommandLeavesNothing`.
+
+Not tested: publishing itself with `release.yml`, a real iPhone and Safari on a Mac. Known and left: a page test in WebKit (`forms.spec.ts`, a dialog at 640x400) fails about once in 1,400 times, with the page of Vite as well.
+
 ### 1.6.1: what rented servers, real power cuts, a real domain and other browsers showed (2026-12-30)
 
 AUTH, PLAT, PG, REDIS and OPS stay Partial. ADR-036, and changes to ADR-020, ADR-031, ADR-033 and ADR-034. Every part was repaired by one agent and reviewed by another one; what the reviews found was corrected and, where it touched a server, tried there again.
