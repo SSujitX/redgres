@@ -295,8 +295,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: bash ../scripts/get-bun.sh
       - run: bun ci
-      # It takes less than a minute, but now and then the download hangs.
-      - run: for try in 1 2 3; do timeout 180 bun run playwright install --with-deps ${{ matrix.engine }} && break; done
+      # It takes less than a minute, but now and then the download hangs. Then apt-get has to end as well: it runs
+      # as root, so the time limit does not reach it, and it would keep its lock from the next try.
+      - run: |
+          for try in 1 2 3; do
+            timeout 180 bun run playwright install --with-deps ${{ matrix.engine }} && exit
+            sudo pkill -x apt-get || true
+          done
+          exit 1
       - env:
           E2E_BROWSERS: "1"
         run: bun run test:e2e --project=${{ matrix.project }}
