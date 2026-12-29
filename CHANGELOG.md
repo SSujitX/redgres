@@ -18,8 +18,6 @@ Repairs of what installations on rented servers showed. The one command also wor
 - **A database that needs several extensions**, such as pgvector and PostGIS, no longer sends you from one to the next. `redgres restore` names all that are missing, before it begins and at its end, and shows one command for all their packages. An extension that Redgres knows no package for is named beside it, and so is one for which the package lists of the server did not answer.
 - **The page Backup and restore**, **Overview** and the page for a new server also name every extension that a database is missing, and not only the first.
 - **PostGIS on AlmaLinux 9:** the command that `redgres restore` shows now works there. PostGIS needs the package source CRB, which is off on AlmaLinux 9, so the command uses it for this one installation. The documentation in the console now says it too, where you look for a package by hand. Redgres still turns no package source on.
-### Fixed
-
 - **A new server has no updates of Redgres waiting.** Right after the installation the console said "6 updates are waiting" on Debian 13, and "2 updates" on Ubuntu 26.04, because one part of PostgreSQL (`postgresql-common`) came from the system and not from the PostgreSQL project. Now the installation brings the right one. The upgrade does not change it on a server that you have already: install it there on **Updates and clean-up**.
 - When a new server with Ubuntu or Debian does not get the package lists of the PostgreSQL project, the installation stops and says so. Until now it could install the PostgreSQL of the system instead, without a word.
 - A package that you hold back (`apt-mark hold`) stays as it is, and no longer stops the installation when a newer one is offered.
