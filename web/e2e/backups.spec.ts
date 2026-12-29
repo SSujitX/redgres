@@ -366,6 +366,68 @@ test.describe("on a phone", () => {
   });
 });
 
+test.describe("a backup ends while a restore is chosen, and what comes back is what the lists show", { tag: "@browsers" }, () => {
+  /** Opens the dialog with this database chosen. `end` lets a backup end, whose first database stands above all others. */
+  async function choose(page: Page) {
+    const server = await mockBackups(page, { backup: backupRun });
+    await page.goto("/backups");
+    await row(page, "Today, 02:41").getByRole("button", { name: /^Restore/ }).focus();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Restore from a backup" });
+    const [what, from] = [dialog.getByLabel("What", { exact: true }), dialog.getByLabel("From", { exact: true })];
+    await expect(what).toBeFocused();
+    await page.keyboard.type("storefront");
+    await expect(what).toHaveValue("database storefront");
+    const fresh = backup(40, "2026-12-25T14:10:50Z", { by: "owner" });
+    fresh.databases = [{ name: "aa_new", size_bytes: 1024, test: "passed", restore: "" }, ...fresh.databases];
+    const end = async () => {
+      server.body = { ...server.body, backup: { ...backupRun, running: false, ended_at: backupsNow, backup_id: fresh.id }, backups: [fresh, ...backups] };
+      await page.clock.runFor(5_000);
+      await expect(dialog.getByText("This waits for the backup that is running.")).toHaveCount(0);
+      // So that the next letter begins a new word.
+      await page.waitForTimeout(1_200);
+    };
+    const send = async () => {
+      const shown = { backup_id: await from.inputValue(), database: (await what.inputValue()).replace("database ", "") };
+      await dialog.getByLabel("Your Redgres password").fill(password);
+      await page.keyboard.press("Enter");
+      await expect.poll(() => server.sent.length).toBe(1);
+      expect(server.sent[0].body).toMatchObject(shown);
+      return shown;
+    };
+    return { what, from, fresh, end, send };
+  }
+
+  test("in From", async ({ shellPage: page }) => {
+    const { from, fresh, end, send } = await choose(page);
+    await page.keyboard.press("Tab");
+    await expect(from).toBeFocused();
+    await end();
+    // The entry at this place is still the one that was there.
+    await page.keyboard.press("T");
+    await expect(from).toHaveValue(backups[0].id);
+    // The new one is there for whoever comes back to the list.
+    await page.keyboard.press("Tab");
+    await expect(from.locator("option").first()).toHaveAttribute("value", fresh.id);
+    await expect(from).toHaveValue(backups[0].id);
+    await page.keyboard.press("Shift+Tab");
+    await expect(from).toBeFocused();
+    await page.keyboard.press("T");
+    await expect(from).toHaveValue(fresh.id);
+    expect(await send()).toEqual({ backup_id: fresh.id, database: "storefront" });
+  });
+
+  test("in What", async ({ shellPage: page }) => {
+    const { what, from, end, send } = await choose(page);
+    await end();
+    // The one above storefront, which is only in an older backup.
+    await page.keyboard.type("shop");
+    await expect(what).toHaveValue("database shop_old");
+    await expect(from).toHaveValue(backups[4].id);
+    expect(await send()).toEqual({ backup_id: backups[4].id, database: "shop_old" });
+  });
+});
+
 test("a database is restored with the keyboard alone", { tag: "@browsers" }, async ({ shellPage: page }) => {
   const server = await mockBackups(page);
   await page.goto("/backups");

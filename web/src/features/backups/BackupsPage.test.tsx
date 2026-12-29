@@ -22,6 +22,7 @@ import {
 import { lookupDoc } from "../docs/catalog";
 import { headingPlace } from "../docs/places";
 import BackupsPage from "./BackupsPage";
+import RestoreDialog from "./RestoreDialog";
 import { fileSender } from "./fileSender";
 import { fileTaker } from "./fileTaker";
 
@@ -861,6 +862,68 @@ it("keeps every name at its place in the list when one is chosen, because Safari
   const before = places();
   choose("What", "database storefront");
   expect(places()).toEqual(before);
+});
+
+it("holds a list still while it has the focus, also when a backup ends meanwhile", async () => {
+  body.backup = backupRun;
+  await open();
+  press("Restore from the backup of today, 02:41 UTC");
+  await settle();
+  const list = (label: string) => within(dialog()).getByLabelText<HTMLSelectElement>(label);
+  const entries = (label: string) => Array.from(list(label).options, ({ value }) => value);
+  const names = entries("What");
+  const times = backups.filter(({ databases }) => databases.some(({ name }) => name === "storefront")).map((one) => one.id);
+  expect(list("What")).toHaveFocus();
+  /** Its first database stands above all others in the list. */
+  const ends = async (n: number) => {
+    const fresh = backup(n, backupsNow, { by: "owner" });
+    fresh.databases = [{ name: `aa_${n}`, size_bytes: 1, test: "passed", restore: "" }, ...fresh.databases];
+    body = { ...body, backups: [fresh, ...(body.backups as object[])] };
+    await settle(3_000);
+    return fresh.id;
+  };
+  const first = await ends(40);
+  expect(entries("What")).toEqual(names);
+  choose("What", "database storefront");
+  act(() => list("From").focus());
+  expect(entries("What")).toEqual([names[0], "database aa_40", ...names.slice(1)]);
+  expect(entries("From")).toEqual([first, ...times]);
+  const second = await ends(41);
+  expect(entries("From")).toEqual([first, ...times]);
+  // Then it is there, and the choice stays.
+  act(() => within(dialog()).getByLabelText("Your Redgres password").focus());
+  expect(entries("From")).toEqual([second, first, ...times]);
+  expect(list("From")).toHaveValue(backups[0].id);
+});
+
+it("keeps the chosen backup in the field when it goes meanwhile", async () => {
+  body.backup = backupRun;
+  await open();
+  press("Restore from the backup of yesterday, 16:20 UTC");
+  await settle();
+  choose("What", "database storefront");
+  body.backups = backups.filter((one) => one !== backups[1]);
+  await settle(3_000);
+  expect(within(dialog()).getByLabelText("From")).toHaveValue(backups[1].id);
+  answer = refusal({ code: "conflict", message: "x", fields: { reason: "backup_missing" } });
+  type("Your Redgres password", "owner pw");
+  await confirm("Make the copy");
+  expect(sent.at(-1)?.body).toMatchObject({ backup_id: backups[1].id });
+  expect(within(dialog()).getByRole("alert")).toHaveTextContent("This backup is gone. Choose another one.");
+});
+
+it("takes the first backup of a database when it ends while the dialog is open", async () => {
+  const dialogOf = (now: object) => (
+    <RestoreDialog now={now as never} start={{ database: "storefront" }} csrf="csrf" go={go} returnFocusRef={{ current: null }} onStarted={vi.fn()} onOutdated={vi.fn()} onCancel={vi.fn()} />
+  );
+  const { rerender } = render(dialogOf({ ...noBackups, backup: backupRun }));
+  await settle();
+  expect(dialog()).toHaveTextContent("There is no backup of this database yet. One is being made.");
+  rerender(dialogOf(calmBackups));
+  expect(within(dialog()).getByLabelText("From")).toHaveValue(backups[0].id);
+  type("Your Redgres password", "owner pw");
+  await confirm("Make the copy");
+  expect(sent.at(-1)?.body).toMatchObject({ backup_id: backups[0].id, database: "storefront" });
 });
 
 it("stands in with a backup that has the database, and goes back to the chosen one", async () => {
