@@ -20,10 +20,10 @@ export default function CodeField({ value, onChange, recovery = true, onSwitch, 
     <div className="field-stack code-field">
       <label htmlFor={id}>{byRecovery ? "Recovery code" : "Code from your app"}</label>
       <input
-        {...about}
-        ref={ref}
         // Another field, so that the keyboard of the phone changes too.
         key={byRecovery ? "recovery" : "app"}
+        {...about}
+        ref={ref}
         id={id}
         name={byRecovery ? "recovery_code" : "one_time_code"}
         className="identifier"

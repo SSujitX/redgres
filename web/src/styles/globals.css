@@ -17,6 +17,7 @@
 @import "./backups.css";
 @import "./domain.css";
 @import "./logs.css";
+@import "@xterm/xterm/css/xterm.css";
 @import "./terminal.css";
 @import "./docs.css";
 @import "./api.css";
