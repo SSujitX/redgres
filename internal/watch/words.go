@@ -47,7 +47,7 @@ const (
 
 const (
 	restartHelp = "What to do: open Redgres, go to Updates and clean-up and restart it there. The page Logs says why it stopped."
-	diskHelp    = "What to do: make room on the page Updates and clean-up, delete backups that you do not need, or get a larger disk. With nothing free nobody can sign in to the console any more. Then sign in to the server as root and type: systemctl start redgres-logs-tidy.service. That makes some room."
+	diskHelp    = "What to do: make room on the page Updates and clean-up, delete backups that you do not need, or get a larger disk. With nothing free nobody can sign in to the console any more. Then sign in to the server as root over SSH and type: journalctl --vacuum-size=100M. That shortens the log of the system."
 	backupHelp  = "What to do: open the page Backup and restore. It says what is wrong, and Back up now makes a new one."
 	domainHelp  = "What to do: open the page Domain & Network. It says what is wrong and what you can do."
 	versionHelp = "What to do: the log of Redgres on the page Logs names both versions. Go back to the one before. If you changed it on purpose, write the new number into /etc/redgres/redgres.env as root and restart Redgres."
