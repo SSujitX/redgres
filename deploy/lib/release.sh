@@ -1069,6 +1069,8 @@ UNCHANGED
     # In a subshell, because it holds a lock and nothing in it may end the run.
     ( redgres_update_limits ) ||
       redgres_log 'limits for many websites: NOT set up, or not all of them. Everything runs as before; run the same command with --repair to try again'
+    ( redgres_update_redis_conf ) ||
+      redgres_log 'the start of Redis after a power cut: NOT set up. Everything runs as before; run the same command with --repair to try again'
     redgres_sync_helper_units "${REDGRES_OPT_ROOT}/current/redgres" ||
       redgres_log 'Terminal, Logs, Updates and database access of the console: NOT set up. The application itself is updated; run the same command with --repair to try again'
     redgres_ensure_activity_rights || true

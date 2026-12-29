@@ -248,14 +248,46 @@ fixture_redis='
   REDGRES_REDIS_UID="$(id -u)" REDGRES_REDIS_GID="$(id -g)"
 '
 t 'a fresh Redis starts from an ACL file holding only the hashed default user' "${fixture_redis}"'
-  redgres_write_redis_conf
+  redgres_write_redis_conf 8.12
   pass="$(cat "${W}/etc/redis.pass")"; [[ "${#pass}" -eq 32 ]]
   hash="$(printf %s "${pass}" | sha256sum | cut -d" " -f1)"
   [[ "$(cat "${W}/var/redis/data/users.acl")" == "user default on #${hash} ~* &* +@all" ]]
   [[ "$(stat -c %a "${W}/var/redis/data/users.acl")" == 600 ]]
   grep -qx "aclfile /data/users.acl" "${W}/etc/redis.conf"
   grep -qx "maxmemory 1953mb" "${W}/etc/redis.conf"; grep -qx "maxmemory-policy noeviction" "${W}/etc/redis.conf"
+  # A plain number: with "16mb" Redis does not start.
+  grep -qx "aof-load-corrupt-tail-max-size 16777216" "${W}/etc/redis.conf"
   if grep -Fq -e requirepass -e "${pass}" "${W}/etc/redis.conf"; then exit 1; fi'
+t 'the line for a damaged end of the data is only there when this Redis knows it' "${fixture_redis}"'
+  redgres_write_file() { cat >"$1.next"; chmod "$2" "$1.next"; mv "$1.next" "$1"; echo "$3" >"${W}/owner"; }
+  conf="${W}/etc/redis.conf"
+  redgres_write_redis_conf 8.2; ! grep -Eq "corrupt-tail|power cut" "${conf}" || exit 1; cp "${conf}" "${W}/8.2"
+  # The installer runs again, with a newer series and back.
+  redgres_write_redis_conf 8.12 >"${W}/out"; [[ "$(grep -c corrupt-tail "${conf}")" -eq 1 && "$(<"${W}/owner")" == 999:999 && "$(stat -c %a "${conf}")" == 600 ]]
+  [[ "$(head -n -2 "${conf}")" == "$(<"${W}/8.2")" ]]; cp "${conf}" "${W}/8.12"
+  redgres_write_redis_conf 8.12; cmp "${conf}" "${W}/8.12"
+  redgres_write_redis_conf 8.2; cmp "${conf}" "${W}/8.2"
+  # What the owner wrote stays where Redis knows it.
+  echo "AOF-load-corrupt-tail-max-size 0" >>"${conf}"; cp "${conf}" "${W}/own"
+  redgres_write_redis_conf 8.8; cmp "${conf}" "${W}/own"; redgres_write_redis_conf 8.2; cmp "${conf}" "${W}/8.2"'
+t 'an update adds the line for a damaged end of the data once, for the Redis that runs' "${fixture_redis}"'
+  redgres_write_file() { [[ ! -e "${W}/refuses" ]] || return 1; cat >"$1.next"; chmod "$2" "$1.next"; mv "$1.next" "$1"; }
+  redgres_docker() { echo "$*" >>"${W}/calls"; [[ -s "${W}/runs" ]] || return 1; cat "${W}/runs"; }
+  conf="${W}/etc/redis.conf" file="${W}/etc/redis-compose.yml"
+  # A server without the Redis of Redgres.
+  redgres_update_redis_conf; [[ ! -e "${conf}" && ! -e "${W}/calls" ]]
+  redgres_write_redis_conf 8.2; cp "${conf}" "${W}/before"
+  sets() { printf "services:\n  redis:\n    image: %s\n" "$1" >"${file}"; echo "$2" >"${W}/runs"; cp "${W}/before" "${conf}"; redgres_update_redis_conf >"${W}/out"; }
+  has() { [[ "$(grep -c "^aof-load-corrupt-tail-max-size 16777216$" "${conf}")" -eq 1 ]]; }
+  sets redis:8.12.2@sha256:aa redis:8.12.2@sha256:aa; has; grep -q "from its next start" "${W}/out"
+  redgres_update_redis_conf >"${W}/out"; has; [[ ! -s "${W}/out" ]]; ! grep -Ev "^inspect " "${W}/calls" || exit 1
+  sets redis:8.8.6@sha256:aa redis:8.8.2@sha256:bb; has
+  : >"${W}/runs"; cp "${W}/before" "${conf}"; redgres_update_redis_conf >/dev/null; has
+  # 8.2 does not start with it, and of two series nobody knows which one starts next.
+  sets redis:8.2.13@sha256:aa redis:8.2.13@sha256:aa; cmp "${conf}" "${W}/before"
+  sets redis:8.12.2@sha256:aa redis:8.2.13@sha256:aa; cmp "${conf}" "${W}/before"
+  sets example/own:1 example/own:1; cmp "${conf}" "${W}/before"
+  : >"${W}/refuses"; sets redis:8.12.2@sha256:aa redis:8.12.2@sha256:aa && exit 1; cmp "${conf}" "${W}/before"'
 t 'PostgreSQL and Redis get a share of the memory of the server, once' '
   redgres_write_file() { cat >"$1"; }; postgres_version=18; export REDGRES_MEMINFO="${W}/meminfo" REDGRES_POSTGRES_CONF_ROOT="${W}/pg"
   redgres_ensure_postgres_confdir() { mkdir -p "$1"; }; f="${W}/pg/18/main/conf.d/redgres-memory.conf"
@@ -267,13 +299,13 @@ t 'PostgreSQL and Redis get a share of the memory of the server, once' '
   shares 8000000 >/dev/null; echo "shared_buffers = 3GB" >"${f}"; redgres_postgres_memory; is "$(cat "${f}")" "shared_buffers = 3GB"
   echo nothing >"${W}/meminfo"; rm "${f}"; redgres_postgres_memory; [[ ! -e "${f}" && -z "$(redgres_redis_memory_conf)" ]]'
 t 'an interrupted Redis step continues with the same password and users' "${fixture_redis}"'
-  redgres_write_redis_conf; pass="$(cat "${W}/etc/redis.pass")"
+  redgres_write_redis_conf 8.12; pass="$(cat "${W}/etc/redis.pass")"
   rm "${W}/etc/redis.conf"; echo "user kept off" >>"${W}/var/redis/data/users.acl"
-  redgres_write_redis_conf
+  redgres_write_redis_conf 8.12
   [[ "$(cat "${W}/etc/redis.pass")" == "${pass}" ]]; grep -qx "user kept off" "${W}/var/redis/data/users.acl"'
 t 'the user file is never written through a symlink' "${fixture_redis}"'
   mkdir "${W}/elsewhere"; rm -r "${W}/var/redis/data"; ln -s "${W}/elsewhere" "${W}/var/redis/data"
-  fails redgres_write_redis_conf; [[ -z "$(ls -A "${W}/elsewhere")" ]]'
+  fails redgres_write_redis_conf 8.12; [[ -z "$(ls -A "${W}/elsewhere")" ]]'
 
 # A small Redis: live users in ${W}/live, restart reloads from the ACL file when
 # redis.conf names one and otherwise starts with only the default user.
@@ -1300,7 +1332,7 @@ steps='
     finish_restore snapshot_rollback_runtime restore_rollback_runtime clear_requests drop_renewal_requests drop_backup_requests fit_older_backup_timer note_unfinished forget_unfinished \
     write_unit_file release_state_folder ensure_domain_secret_env fetch_expert_tools update_expert_tools install_domain_runtime install_bootstrap_ufw_helper \
     ensure_backup_env answers start_triggers sync_backup_units ensure_postgres_extensions sync_helper_units ensure_activity_rights prune_releases prune_release_downloads \
-    redis_acl_notice redis_log_limit update_limits limits_notice redis_network redis_network_notice; do
+    redis_acl_notice redis_log_limit update_limits update_redis_conf limits_notice redis_network redis_network_notice; do
     eval "redgres_${step}() { echo ${step} \"\$(basename \"\$(readlink \"\${link}\")\")\" >>\"\${W}/calls\"; }"
   done
   docker() { :; }
@@ -2381,7 +2413,7 @@ t 'a power cut leaves every file of an update old or new, and never empty' '
 t 'the note of an update goes when everything is on the disk' "${steps}"'
   program "${W}/from" "backup run, backup restore-job"; echo 1.5.1 >"${W}/from/VERSION"
   ( redgres_update_apply "${W}/any.tar.gz" ) >"${W}/out"
-  for step in sync_backup_units update_limits sync_helper_units ensure_activity_rights; do before "${step} 1.5.1" "forget_unfinished 1.5.1"; done
+  for step in sync_backup_units update_limits update_redis_conf sync_helper_units ensure_activity_rights; do before "${step} 1.5.1" "forget_unfinished 1.5.1"; done
   rm "${W}/calls"; ( redgres_rollback_apply 1.5.0 ) >"${W}/out"; before "sync_helper_units 1.5.0" "forget_unfinished 1.5.0"'
 t 'the note is there until the sync is over' '
   REDGRES_OPT_ROOT="${W}/opt"; mkdir "${W}/opt"; : >"${W}/opt/.unfinished"

@@ -276,6 +276,7 @@ older() {
   sed -i -E '/^; (Redgres chose|update nor)/d; /^(max_(db|user)_client_connections|max_db_connections|postgres) = /d
     s/^max_client_conn = .*/max_client_conn = 200/; s/^default_pool_size = .*/default_pool_size = 20/' /etc/pgbouncer/pgbouncer.ini
   root_sql 'REVOKE pg_use_reserved_connections FROM redgres_admin'
+  sed -i '/corrupt-tail\|after a power cut/d' /etc/redgres/redis.conf
   systemctl daemon-reload
   try 'PostgreSQL and PgBouncer with the limits of 1.5.1' systemctl restart "${pg_unit}" pgbouncer
   is 'which are 100 connections, and none for the console' '100 0' "$(root_sql "SELECT current_setting('max_connections'), current_setting('reserved_connections')")"
@@ -313,9 +314,16 @@ limits() {
   fi
 }
 
-# PostgreSQL ends by itself, and comes back. Who stops it finds it stopped.
+# PostgreSQL ends by itself, and comes back. Who stops it finds it stopped. Redis comes back
+# with the zeros that a power cut leaves at the end of its data.
 comes_back() {
-  local start="${SECONDS}"
+  local start
+  try 'stop Redis' docker stop redgres-redis
+  truncate -s +4096 "$(find /var/lib/redgres/redis/data/appendonlydir -name '*.incr.aof' | sort -V | tail -n 1)"
+  try 'start Redis' docker start redgres-redis
+  sleep 5
+  is 'Redis comes back after a power cut' 'true 0' "$(docker inspect -f '{{.State.Running}} {{.RestartCount}}' redgres-redis)"
+  start="${SECONDS}"
   kill -9 "$(systemctl show -p MainPID --value "${pg_unit}")"
   while ((SECONDS - start < 90)) && [[ "$(root_sql 'SELECT 1')" != 1 ]]; do sleep 1; done
   is "PostgreSQL comes back after it was killed, $((SECONDS - start)) s" 1 "$(root_sql 'SELECT 1')"
