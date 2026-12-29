@@ -255,7 +255,7 @@ const (
 	FailedName        = "name_taken"        // Back, and a database has this name again
 	FailedTooMany     = "too_many_kept"     // MaxKept
 	FailedOldStrings  = "old_strings"       // the database has a setting that PostgreSQL 19 does not know any more
-	FailedExtension   = "extension_missing" // Detail names it
+	FailedExtension   = "extension_missing" // MissingExtensions names all, and Detail the first
 	FailedRefused     = "dump_refused"      // it holds something that a project cannot have; Detail
 	FailedRows        = "rows_differ"
 	FailedInUse       = "in_use"   // the names could not be exchanged; the copy is kept
@@ -321,9 +321,11 @@ type RestoreRun struct {
 	Failed    string     `json:"failed,omitempty"` // a Failed constant
 	// Detail is a name that belongs to Failed: an extension, a kind of object. It is
 	// foreign text of at most 200 characters.
-	Detail    string `json:"detail,omitempty"`
-	NeedBytes int64  `json:"need_bytes,omitempty"`
-	FreeBytes int64  `json:"free_bytes,omitempty"`
+	Detail string `json:"detail,omitempty"`
+	// MissingExtensions are all that this server lacks, with FailedExtension.
+	MissingExtensions []string `json:"missing_extensions,omitempty"`
+	NeedBytes         int64    `json:"need_bytes,omitempty"`
+	FreeBytes         int64    `json:"free_bytes,omitempty"`
 	// CanStop is false from the moment when the names are exchanged.
 	CanStop  bool      `json:"can_stop,omitempty"`
 	BackupAt time.Time `json:"backup_at,omitzero"` // when the backup was made
@@ -365,9 +367,23 @@ type Outcome struct {
 	Name   string `json:"name"`
 	Failed string `json:"failed,omitempty"` // a Failed constant; empty when it is back
 	Detail string `json:"detail,omitempty"`
+	// MissingExtensions is as in RestoreRun.
+	MissingExtensions []string `json:"missing_extensions,omitempty"`
 	// NewPassword says that its login has another password than in the backup: the saved
 	// one could not be read, or the login was here before.
 	NewPassword bool `json:"new_password,omitempty"`
+}
+
+// ExtensionsOf are the extensions that a database waits for. A record of 1.6.0 has only
+// the first one, as its detail.
+func ExtensionsOf(failed, detail string, missing []string) []string {
+	switch {
+	case failed != FailedExtension:
+		return nil
+	case len(missing) == 0 && detail != "":
+		return []string{detail}
+	}
+	return missing
 }
 
 // Waits reports whether a database is not back although the file has it. As long as there

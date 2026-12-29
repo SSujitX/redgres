@@ -73,8 +73,10 @@ type everything struct {
 type givenUp struct {
 	Failed string `json:"failed"`
 	Detail string `json:"detail,omitempty"`
-	Need   int64  `json:"need,omitempty"`
-	Free   int64  `json:"free,omitempty"`
+	// MissingExtensions is as in RestoreRun.
+	MissingExtensions []string `json:"missing_extensions,omitempty"`
+	Need              int64    `json:"need,omitempty"`
+	Free              int64    `json:"free,omitempty"`
 }
 
 func readEverything() (*everything, error) {
@@ -292,7 +294,7 @@ func (j *restoreJob) stuck(e *everything, why error) error {
 		e.Stage++
 		return errors.Join(why, e.keep(j))
 	}
-	e.GivenUp = &givenUp{Failed: reason.code, Detail: reason.detail, Need: reason.need, Free: reason.free}
+	e.GivenUp = &givenUp{Failed: reason.code, Detail: reason.detail, MissingExtensions: reason.extensions, Need: reason.need, Free: reason.free}
 	return e.keep(j)
 }
 
@@ -523,6 +525,7 @@ func (j *restoreJob) closeEverything(e *everything) error {
 	j.run.EndedAt, j.run.Step, j.run.Name, j.run.CanStop = &now, "", "", false
 	if e.GivenUp != nil {
 		j.run.Failed, j.run.Detail, j.run.NeedBytes, j.run.FreeBytes = e.GivenUp.Failed, e.GivenUp.Detail, e.GivenUp.Need, e.GivenUp.Free
+		j.run.MissingExtensions = e.GivenUp.MissingExtensions
 		j.run.Parts = nil // nothing came along
 	} else {
 		e.add(j.run)

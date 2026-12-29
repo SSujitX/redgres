@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -44,23 +45,37 @@ type restoreServer struct {
 	end       func(process int) error    // another window of this command
 	room      func(*backupops.EverythingFolder) (int64, error)
 
-	// install is the command for the package of an extension of this major version of
-	// PostgreSQL, or empty.
-	install func(ctx context.Context, extension, major string) string
+	// install is the one command for the packages of all these extensions of this major
+	// version of PostgreSQL, or empty. unknown are those for which nobody knows a package,
+	// and unanswered those for which the package lists of the server did not answer.
+	install func(ctx context.Context, extensions []string, major string) (command string, unknown, unanswered []string)
 	update  string // of the packages
 	place   func() (sqlitePath string, way setupWay, err error)
 	owned   func(context.Context) (bool, error) // whether the console has an account
 	link    func(context.Context) (string, error)
 }
 
-// installExtension is the command that installs the package of an extension, or empty
-// when nobody knows it. The lists of the server are asked only for what the fixed list
-// does not say.
-func installExtension(ctx context.Context, family hostsystem.Family, extension, major string) string {
-	if names := offeredPackages(family, extension, major); len(names) > 0 {
-		return family.InstallPackages(names...)
+// installExtensions is the command that installs the packages of extensions, each package
+// once. unknown are the extensions for which nobody knows one. The lists of the server are
+// asked only for what the fixed list does not say, and unanswered are those for which they
+// did not answer.
+func installExtensions(ctx context.Context, family hostsystem.Family, system string, extensions []string, major string) (command string, unknown, unanswered []string) {
+	var packages, others []string
+	for _, extension := range extensions {
+		names := offeredPackages(family, extension, major)
+		if len(names) == 0 {
+			others = append(others, extension)
+		}
+		for _, name := range names {
+			if !slices.Contains(packages, name) {
+				packages = append(packages, name)
+			}
+		}
 	}
-	return family.InstallExtension(ctx, extension, major)
+	if len(others) > 0 {
+		packages, unknown, unanswered = family.ExtensionPackages(ctx, others, major, packages)
+	}
+	return family.InstallPackages(system, packages...), unknown, unanswered
 }
 
 // offeredPackages are the packages of an extension that the console offers, for a version
@@ -78,7 +93,7 @@ func offeredPackages(family hostsystem.Family, extension, major string) []string
 }
 
 func thisServer() restoreServer {
-	family := hostsystem.Read("")
+	family, system := hostsystem.Read(""), hostsystem.Release("")
 	read := anew(func() (config.Config, error) {
 		// Only a server with PostgreSQL and Redis has backups, so its path rules always apply.
 		if err := os.Setenv("REDGRES_ENVIRONMENT", config.EnvironmentProduction); err != nil {
@@ -140,8 +155,8 @@ func thisServer() restoreServer {
 			return other.Signal(syscall.SIGTERM)
 		},
 		room: (*backupops.EverythingFolder).Room,
-		install: func(ctx context.Context, extension, major string) string {
-			return installExtension(ctx, family, extension, major)
+		install: func(ctx context.Context, extensions []string, major string) (string, []string, []string) {
+			return installExtensions(ctx, family, system, extensions, major)
 		},
 		update: "sudo apt-get update && sudo apt-get upgrade",
 		place:  func() (string, setupWay, error) { return setupPlace("", "") },

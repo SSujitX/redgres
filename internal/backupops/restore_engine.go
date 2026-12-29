@@ -72,6 +72,13 @@ func (e *engine) bring(ctx context.Context, p *piece, step func(backupwork.Step)
 	if err != nil {
 		return t, nil, err
 	}
+	here, err := e.extensionsHere(ctx)
+	if err != nil {
+		return t, nil, err
+	}
+	if err := lacking(list, here, p.approved); err != nil {
+		return t, nil, err
+	}
 	use, left, err := e.rehearse(ctx, p, list)
 	if err != nil {
 		return t, nil, err
@@ -395,6 +402,19 @@ func withOffered(approved []backupwork.Extension, known *backupwork.Database) []
 	return approved
 }
 
+// extensionsHere are those that this server has the files of. It is true for one that only
+// a superuser can make.
+func (s *server) extensionsHere(ctx context.Context) (map[string]bool, error) {
+	here := map[string]bool{}
+	var name string
+	var super bool
+	rows, _ := s.admin.Query(ctx, `SELECT name, bool_and(superuser AND NOT trusted) FROM pg_available_extension_versions GROUP BY name`)
+	if _, err := pgx.ForEachRow(rows, []any{&name, &super}, func() error { here[name] = super; return nil }); err != nil {
+		return nil, withoutText(err)
+	}
+	return here, nil
+}
+
 // extensions makes those that only the superuser can make. The dump makes the others
 // itself, and then they belong to the project. It runs in a database that was
 // made from template0 a moment ago and that nobody but the superuser gets into, so the
@@ -437,13 +457,13 @@ func extension(ctx context.Context, conn *pgx.Conn, a *attempt, p *piece, name s
 		WHERE v.name = $1 ORDER BY v.version = $2 DESC, v.version = x.default_version DESC LIMIT 1`, name, known.Version).Scan(&there, &version, &super, &fixed, &needs)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
-		return noExtension(name, errors.New("it is not installed on this server"))
+		return noExtension(name, errNotInstalled)
 	case err != nil:
 		return err
 	case there:
 		return nil
 	case super && i < 0:
-		return noExtension(name, errors.New("only a superuser can make it"))
+		return noExtension(name, errNotAllowed)
 	}
 	for _, need := range needs {
 		if err := extension(ctx, conn, a, p, need); err != nil {

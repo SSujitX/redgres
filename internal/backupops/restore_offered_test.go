@@ -103,4 +103,9 @@ func TestRootIsAskedOnlyAboutWhatTheConsoleDoesNotOffer(t *testing.T) {
 			t.Errorf("without %s: %v, %v", missing, got, err)
 		}
 	}
+	// All that are missing are named, so that nobody installs one only to hear of the next.
+	got, err := can.approve(named("h3", "vector", "timescaledb", "pageinspect", "postgis_topology"))
+	if why := reasonOf(err); got != nil || why.detail != "h3" || !slices.Equal(why.extensions, []string{"h3", "timescaledb", "postgis_topology"}) {
+		t.Errorf("without three: %v, %v", got, err)
+	}
 }

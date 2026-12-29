@@ -163,6 +163,8 @@ type PlannedDatabase struct {
 	// file: somebody made it without Redgres, or it could not be described.
 	Failed string `json:"failed,omitempty"`
 	Detail string `json:"detail,omitempty"`
+	// MissingExtensions are all that this server lacks for it, with FailedExtension.
+	MissingExtensions []string `json:"missing_extensions,omitempty"`
 	// Approve names its extensions that only a superuser can make here and that the
 	// console does not offer. The code of such a one can do anything on this server, so
 	// root is asked about each name. Without a yes in Order.Extensions the database does

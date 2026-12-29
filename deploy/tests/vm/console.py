@@ -2,7 +2,7 @@
 """The owner at the console of this virtual machine, over its API. Called by run.sh, as root.
 
 usage: console.py account | seed | data | by-hand | redis present|missing | url direct|pooled | open ADDRESS SOURCE | close | terminal | twostep |
-                  alerts | calm | extensions | extended [restore] | packages | backup | without | restores | schedule | download FILE |
+                  alerts | calm | extensions | extended [restore] | named | packages | backup | without | restores | schedule | download FILE |
                   copies | copied | fetch FILE | logs | updates | memory | activity on|off | reboot | rebooted | pgadmin | waiting | reaches | hide
 
 Prints one line "ok ..." or "not ok ..." for each check. The logs of the workflow are public,
@@ -803,6 +803,11 @@ def versions_in(name):
     return {d["name"]: d["version"] for d in extension(name)["databases"]}
 
 
+def almalinux9():
+    system = dict(line.split("=", 1) for line in read("/etc/os-release").splitlines() if "=" in line)
+    return system["ID"].strip('"') == "almalinux" and system["VERSION_ID"].strip('"').startswith("9.")
+
+
 def turn(way, name, database):
     return act("extension-" + way, {"extension": name, "database": database, "owner_password": owner()}, 300)
 
@@ -926,8 +931,7 @@ def extensions():
         r, off = turn("on", "vector", DB), turn("off", "vector", DB)
         ok("pgvector in a database that has functions of its own, and off again", r["failed"] == "" and off["failed"] == "", (r["failed"], off["failed"]))
 
-    system = dict(line.split("=", 1) for line in read("/etc/os-release").splitlines() if "=" in line)
-    if system["ID"].strip('"') == "almalinux" and system["VERSION_ID"].strip('"').startswith("9"):
+    if almalinux9():
         act("check")
         e = extension("postgis")
         ok("PostGIS, which the sources of this system do not offer, is shown as that", not e["installed"] and e["why"] == "sources", (e["installed"], e["why"]))
@@ -1022,10 +1026,37 @@ def extended(restore=""):
     ok("the page shows where each is on, and with which version", soon(lambda: all(on().get(e, {}).get(d) for e, d in (("vector", MAPS), ("pg_trgm", DB), ("pg_stat_statements", DB)))), on())
 
 
+def from_packages():
+    """The extensions of the second database that a new server has no files of."""
+    return ["vector"] + (["postgis"] if "maps" in saved() and saved()["maps"].get("postgis") else [])
+
+
+def named():
+    """What the restore on the new server said, before and after: every extension that is missing,
+    and one command with all their packages. Reads last.log, and needs no session."""
+    lines = read(HERE + "/last.log").splitlines()
+    said, wanted = " ".join(" ".join(lines).split()), from_packages()
+    for when, words in (("before it begins", "cannot come back yet"), ("at its end", "did not come back")):
+        found = re.search(r"\b%s %s: it needs the extensions? ([^.:!]+)\." % (MAPS, words), said)
+        names = re.split(r", | and ", found[1]) if found else []
+        ok("the command names all missing extensions " + when, sorted(names) == sorted(wanted), names)
+    commands = [line.split("sudo ", 1)[1].split() for line in lines if re.search(r"\bsudo (apt-get|dnf) (\S+ )?install ", line)]
+    packages = commands[0][commands[0].index("install") + 1:] if commands else []
+    # On Ubuntu and Debian PostGIS is two packages.
+    kinds = {next((name for name in wanted if name in package), package) for package in packages}
+    ok("one command installs all their packages, each named once", len(commands) == 1 and kinds == set(wanted) and len(packages) == len(set(packages)), commands)
+    ok("and it names no package source, because none of them needs another one", bool(commands) and not any("repo" in word for word in commands[0]), commands)
+    if almalinux9():
+        # The old server could not install PostGIS, so no restore asks for it here. The tests of the
+        # program have the command that it would show, and dnf says whether that one can work.
+        major = packages[0].rpartition("_")[2] if packages else ""
+        out = run(["dnf", "--assumeno", "--enablerepo=crb", "install", "postgis37_" + major], LC_ALL="C")
+        ok("with CRB dnf finds all that PostGIS needs here", "Operation aborted" in out, out[-300:])
+
+
 def packages():
     """On the new server: the packages that the database of the old one needs, through the page."""
-    wanted = ["vector"] + (["postgis"] if "maps" in saved() and saved()["maps"].get("postgis") else [])
-    for name in wanted:
+    for name in from_packages():
         install(name)
 
 
@@ -1171,6 +1202,9 @@ if command == "hide":
     sys.exit()
 if command == "account":
     account()
+    sys.exit()
+if command == "named":
+    named()
     sys.exit()
 if command == "fetch":
     fetch(rest[0])

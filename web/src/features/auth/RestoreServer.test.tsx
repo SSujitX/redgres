@@ -430,12 +430,12 @@ describe("a backup file on the first page of a new server", () => {
     server.restore = {
       state: "done",
       account: false,
-      databases: ["shop", "geo", "wiki"].map((one) => ({ name: one, failed: one === "geo" ? "extension_missing" : "", detail: "postgis", new_password: false })),
+      databases: ["shop", "geo", "wiki"].map((one) => ({ name: one, failed: one === "geo" ? "extension_missing" : "", detail: "vector", missing_extensions: ["vector", "postgis"], new_password: false })),
       parts: [{ name: "account", failed: "not_started", detail: "" }],
     };
     await openRestore();
     expect((await screen.findByText(/2 of 3 databases are back/)).textContent).toBe("2 of 3 databases are back.");
-    expect(screen.getByRole("listitem").textContent).toBe("geo. It needs the extension postgis.");
+    expect(screen.getByRole("listitem").textContent).toBe("geo. It needs the extensions vector and postgis.");
     expect(screen.getByText("Overview shows how to add what can still come back.")).toBeTruthy();
     expect(screen.getByText("The account of the old server did not come along. Its password was not typed, or did not fit.")).toBeTruthy();
     expect(screen.getByText(wholeCommand("sudo /opt/redgres/current/redgres setup-link"))).toBeTruthy();

@@ -245,12 +245,12 @@ func TestAFullRedisFitsWhereItWas(t *testing.T) {
 
 func TestAFailedDownloadIsNoFaultOfRedis(t *testing.T) {
 	image := release.RedisImage(release.NewestRedis)
-	for want, err := range map[restoreError]error{
-		{code: backupwork.FailedRedis, detail: "download"}: errSlowPull,
-		{code: backupwork.FailedNoSpace}:                   fmt.Errorf("docker: %w", syscall.ENOSPC),
+	for _, want := range []restoreError{
+		{code: backupwork.FailedRedis, detail: "download", err: errSlowPull},
+		{code: backupwork.FailedNoSpace, err: fmt.Errorf("docker: %w", syscall.ENOSPC)},
 	} {
-		why := reasonOf(notLoaded(image, err))
-		if why.code != want.code || why.detail != want.detail || !errors.Is(why, err) || !strings.Contains(why.Error(), "download Redis "+release.RedisImageVersion(image)) {
+		why := reasonOf(notLoaded(image, want.err))
+		if why.code != want.code || why.detail != want.detail || !errors.Is(why, want.err) || !strings.Contains(why.Error(), "download Redis "+release.RedisImageVersion(image)) {
 			t.Errorf("%+v, want %+v", why, want)
 		}
 	}

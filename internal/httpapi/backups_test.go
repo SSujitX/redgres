@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -932,6 +933,27 @@ func TestRestoreAsksTheJobAndTellsHowItWent(t *testing.T) {
 	f.noSecrets(ownerPassword)
 }
 
+func TestARestoreNamesAllMissingExtensions(t *testing.T) {
+	f := newBackupsFixture(t)
+	ended := time.Now().UTC()
+	run := backupwork.RestoreRun{Request: backupwork.Request{ID: runA, Action: backupwork.Restore, Backup: setA, What: backupwork.WhatDatabase, Database: "maps", Way: backupwork.Beside},
+		StartedAt: ended.Add(-time.Minute), EndedAt: &ended, Failed: backupwork.FailedExtension, Detail: "vector", MissingExtensions: []string{"vector", "postgis"}, BootID: thisBoot}
+	f.say(f.srv.backups.host.restoreRun, run)
+	if r := f.list().Restore; r.Failed != backupwork.FailedExtension || r.Detail != "vector" || !slices.Equal(r.Missing, []string{"vector", "postgis"}) {
+		t.Fatalf("%+v", r)
+	}
+	run.MissingExtensions = nil // from 1.6.0
+	f.say(f.srv.backups.host.restoreRun, run)
+	if r := f.list().Restore; !slices.Equal(r.Missing, []string{"vector"}) {
+		t.Fatalf("%+v", r)
+	}
+	run.Failed, run.Detail = backupwork.FailedRefused, "TABLE x"
+	f.say(f.srv.backups.host.restoreRun, run)
+	if body := f.call(http.MethodGet, backupsPath, "").Body.String(); !strings.Contains(body, `"detail":"TABLE x","missing_extensions":[]`) {
+		t.Fatal(body)
+	}
+}
+
 func TestHowEverythingCameHereOutlivesTheNextRestore(t *testing.T) {
 	f := newBackupsFixture(t)
 	if f.list().Moved != nil {
@@ -939,9 +961,10 @@ func TestHowEverythingCameHereOutlivesTheNextRestore(t *testing.T) {
 	}
 	came := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Second)
 	f.say(f.srv.backups.host.moved, backupwork.Moved{Backup: setC, BackupAt: came.Add(-time.Hour), EndedAt: came, FilesUntil: came.Add(backupwork.EverythingLife),
-		Databases: []backupwork.Outcome{{Name: "billing", NewPassword: true}, {Name: "crm", Failed: backupwork.FailedExtension, Detail: strings.Repeat("v", 300)}, {Name: "storefront", Failed: backupwork.FailedExtension, Detail: "vector", NewPassword: true}},
-		Parts:     []backupwork.Outcome{{Name: "account", Failed: backupwork.FailedNotAllowed, Detail: "bob"}},
-		LeftOut:   []backupwork.Left{{Kind: "EVENT TRIGGER", Name: "audit_ddl", Database: "billing"}}, LeftCount: 51})
+		Databases: []backupwork.Outcome{{Name: "billing", NewPassword: true}, {Name: "crm", Failed: backupwork.FailedExtension, Detail: strings.Repeat("v", 300)}, {Name: "storefront", Failed: backupwork.FailedExtension, Detail: "vector", NewPassword: true},
+			{Name: "maps", Failed: backupwork.FailedExtension, Detail: "vector", MissingExtensions: []string{"vector", "postgis", strings.Repeat("v", 300)}}},
+		Parts:   []backupwork.Outcome{{Name: "account", Failed: backupwork.FailedNotAllowed, Detail: "bob"}},
+		LeftOut: []backupwork.Left{{Kind: "EVENT TRIGGER", Name: "audit_ddl", Database: "billing"}}, LeftCount: 51})
 	ended := time.Now().UTC()
 	f.say(f.srv.backups.host.restoreRun, backupwork.RestoreRun{Request: backupwork.Request{ID: runA, Action: backupwork.Restore, Backup: setC, What: backupwork.WhatEverything},
 		StartedAt: ended.Add(-time.Minute), EndedAt: &ended, Failed: backupwork.FailedNoSpace, BootID: thisBoot})
@@ -949,9 +972,12 @@ func TestHowEverythingCameHereOutlivesTheNextRestore(t *testing.T) {
 	if moved == nil || moved.BackupID != setC || !moved.EndedAt.Equal(came) || !moved.BackupAt.Equal(came.Add(-time.Hour)) || !moved.FilesUntil.Equal(came.Add(24*time.Hour)) || moved.LeftCount != 51 || len(moved.LeftOut) != 1 {
 		t.Fatalf("%+v", moved)
 	}
-	want := []restoredDatabase{{Name: "billing", NewPassword: true}, {Name: "crm", Failed: backupwork.FailedExtension, Detail: strings.Repeat("v", 200)},
-		{Name: "storefront", NewPassword: true}} // it is here by now
-	if !slices.Equal(moved.Databases, want) || !slices.Equal(moved.Parts, []partBody{{"account", backupwork.FailedNotAllowed, "bob"}}) {
+	// The record of crm is one of 1.6.0, which named the first one only.
+	want := []restoredDatabase{{Name: "billing", Missing: []string{}, NewPassword: true},
+		{Name: "crm", Failed: backupwork.FailedExtension, Detail: strings.Repeat("v", 200), Missing: []string{strings.Repeat("v", 200)}},
+		{Name: "storefront", Missing: []string{}, NewPassword: true}, // it is here by now
+		{Name: "maps", Failed: backupwork.FailedExtension, Detail: "vector", Missing: []string{"vector", "postgis", strings.Repeat("v", 200)}}}
+	if !reflect.DeepEqual(moved.Databases, want) || !slices.Equal(moved.Parts, []partBody{{"account", backupwork.FailedNotAllowed, "bob"}}) {
 		t.Fatalf("%+v", moved)
 	}
 	// Every server has a database postgres. That it is here does not say that the tables of

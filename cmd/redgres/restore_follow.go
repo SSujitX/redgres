@@ -510,20 +510,33 @@ func (c *restoreCommand) sameFile() string {
 	return shellName(c.file, c.screen.Shows)
 }
 
-// installing shows the command for a missing extension, when the package is known.
+// installing shows the one command for all missing extensions, and names those without a
+// known package. Where the package lists did not answer it says that, and not that there is
+// none. It reports whether something has to be installed first.
 func (c *restoreCommand) installing(ctx context.Context, plan backupwork.Plan, g absent) bool {
-	if g.failed != backupwork.FailedExtension || g.detail == "" {
+	if len(g.extensions) == 0 {
 		return false
 	}
-	command := ""
+	command, unknown, unanswered := "", []string(nil), []string(nil)
 	_ = c.while("Looking for the package", noNote, func() error {
-		command = c.server.install(ctx, g.detail, majorOf(plan.Postgres.Here))
+		command, unknown, unanswered = c.server.install(ctx, g.extensions, majorOf(plan.Postgres.Here))
 		return nil
 	})
-	if command == "" {
-		return false
+	if command != "" {
+		label := "Install it"
+		if len(g.extensions)-len(unknown)-len(unanswered) > 1 {
+			label = "Install them"
+		}
+		c.screen.Copy(label, "sudo "+command)
 	}
-	c.screen.Copy("Install it", "sudo "+command)
+	if n := len(unknown); n > 0 {
+		it := absent{names: unknown}.pick("it", "them")
+		c.screen.Fact("By hand", listOf(unknown, n, n)+". Redgres knows no package for "+it+".")
+	}
+	if n := len(unanswered); n > 0 {
+		still := absent{names: unanswered}.pick("it is", "they are")
+		c.screen.Fact("Not known yet", listOf(unanswered, n, n)+". The package lists of this server did not answer. The next restore looks again if "+still+" still missing.")
+	}
 	return true
 }
 

@@ -238,7 +238,7 @@ func (j *restoreJob) bringDatabases(ctx context.Context, e *everything, files *c
 			return known.err
 		default:
 			why := reasonOf(err)
-			one.Failed, one.Detail = why.code, why.detail
+			one.Failed, one.Detail, one.MissingExtensions = why.code, why.detail, why.extensions
 			j.log.Error("a database does not come back", "database", name, "failed", why.code, "detail", why.detail, "error", err)
 		}
 		j.run.Databases = append(slices.Clone(j.run.Databases), one)
@@ -266,7 +266,7 @@ func (j *restoreJob) bringDatabases(ctx context.Context, e *everything, files *c
 	if first.Failed == "" {
 		return nil
 	}
-	return &restoreError{code: first.Failed, detail: first.Detail, err: errors.New("no database came back")}
+	return &restoreError{code: first.Failed, detail: first.Detail, extensions: first.MissingExtensions, err: errors.New("no database came back")}
 }
 
 func cmpOutcome(first, one backupwork.Outcome) backupwork.Outcome {
@@ -303,14 +303,18 @@ func (j *restoreJob) bringDatabase(ctx context.Context, e *everything, files *ch
 		return failedf(backupwork.FailedNotStarted, "root said to go on without it")
 	}
 	var approved []backupwork.Extension
+	var refused []string
 	for _, x := range d.Extensions {
-		if !slices.Contains(approve, x.Name) {
-			continue
+		switch {
+		case !slices.Contains(approve, x.Name):
+		case !slices.Contains(e.Order.Extensions, x.Name):
+			refused = append(refused, x.Name)
+		default:
+			approved = append(approved, x)
 		}
-		if !slices.Contains(e.Order.Extensions, x.Name) {
-			return noExtension(x.Name, errors.New("only a superuser can make it, and root did not say yes"))
-		}
-		approved = append(approved, x)
+	}
+	if len(refused) > 0 {
+		return noExtensions(refused, errNotAllowed)
 	}
 
 	var last error

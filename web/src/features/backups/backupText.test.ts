@@ -140,6 +140,17 @@ it("has words for every code of the contract", () => {
     text: "It needs the extension. Install it on the page Extensions and restore again. If the page does not list it, only an administrator can add it, and the database comes back only by hand.",
     way: "extensions",
   });
+  // Every one that is missing is named at once, so that nobody comes back for the next.
+  expect(restoreReason("extension_missing", { detail: "vector", missing_extensions: ["vector", "postgis"] })).toEqual({
+    text: "It needs the extensions vector and postgis. Install them on the page Extensions and restore again. If the page does not list one of them, only an administrator can add that one, and the database comes back only by hand.",
+    way: "extensions",
+  });
+  const all = { failed: "extension_missing", detail: "vector", missing_extensions: ["vector", "postgis", "a\u202eb"] };
+  expect(whyAway(all).text).toMatch(/^It needs the extensions vector, postgis and a.+b\.$/);
+  expect(whyAway(all).text).not.toContain("\u202e");
+  expect(whyAway({ failed: "extension_missing", detail: "postgis", missing_extensions: ["postgis"] }).text).toBe("It needs the extension postgis.");
+  // A record of 1.6.0 has only the first one.
+  expect(whyAway({ failed: "extension_missing", detail: "postgis", missing_extensions: [] }).text).toBe("It needs the extension postgis.");
   // After a restore of a whole server the same page is the way, and the name is text of the file.
   expect(whyAway({ failed: "extension_missing", detail: "postgis" })).toEqual({ text: "It needs the extension postgis.", way: "extensions" });
   expect(whyAway({ failed: "extension_missing", detail: "" })).toEqual({ text: "It needs an extension that this server does not have.", way: "extensions" });

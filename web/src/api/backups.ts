@@ -48,6 +48,8 @@ export type RestoreRun = {
   failed: string;
   /** Foreign text that belongs to `failed`: the name of an extension, or a kind of object. */
   detail: string;
+  /** Every extension that is missing here. `detail` is the first of them. */
+  missing_extensions?: string[];
   need_bytes: number;
   free_bytes: number;
   /** The database that has the data of the backup, and the one that was left beside it. */
@@ -69,7 +71,7 @@ export type RestoreRun = {
 export type Left = { kind: string; name: string; database?: string };
 
 /** `failed` is a code of a restore, and empty when the database is back. */
-export type RestoredDatabase = { name: string; failed: string; detail: string; new_password: boolean };
+export type RestoredDatabase = { name: string; failed: string; detail: string; missing_extensions?: string[]; new_password: boolean };
 
 /** What else of the old server did not come along: `account`, or `records`, its audit log. `failed` is a code of a restore. */
 export type MissingPart = { name: string; failed: string; detail: string };

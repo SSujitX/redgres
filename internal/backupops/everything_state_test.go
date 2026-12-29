@@ -10,7 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"slices"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -359,7 +359,7 @@ func TestWhatTheConsoleDidNotTakeIsNamed(t *testing.T) {
 		"single databases, no log":  {(*restoreJob).bringRecords, backupwork.Order{ID: "a", Only: []string{"crm"}}, none, `{}`, nil},
 	} {
 		j := &restoreJob{log: slog.New(slog.DiscardHandler), executable: script(t, "cat >/dev/null; echo '"+tc.answer+"'")}
-		if err := tc.do(j, t.Context(), &everything{Order: tc.order}, tc.files); err != nil || !slices.Equal(j.run.Parts, tc.want) {
+		if err := tc.do(j, t.Context(), &everything{Order: tc.order}, tc.files); err != nil || !reflect.DeepEqual(j.run.Parts, tc.want) {
 			t.Errorf("%s: %+v, %v", name, j.run.Parts, err)
 		}
 	}
