@@ -89,7 +89,7 @@ redgres_folder_account() {
     fi
     if [[ "${kind}" == l* ]]; then
       redgres_folder_account "$(/usr/bin/readlink -f -- "${at}")/${rest%/}"
-      return
+      return $?
     fi
     [[ "${kind}" == d* ]] || return 1
     while [[ "${rest}" == /* ]]; do rest="${rest#/}"; done
@@ -116,7 +116,7 @@ redgres_run_as() {
   shift
   if [[ "${EUID}" -ne 0 || "${account}" == root ]]; then
     "$@"
-    return
+    return $?
   fi
   group="$(/usr/bin/id -g -- "${account}" 2>/dev/null)" || return 1
   (cd / && exec /usr/bin/setsid -w /usr/bin/setpriv --reuid="${account}" --regid="${group}" --clear-groups \

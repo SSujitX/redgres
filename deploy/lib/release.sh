@@ -204,7 +204,7 @@ redgres_write_unit_file() {
   if declare -F redgres_app_unit_body >/dev/null 2>&1; then
     redgres_app_unit_body "${binary_path}" >"${unit_path}.next" || return 1
     redgres_unit_file_ready "${unit_path}"
-    return
+    return $?
   fi
   cat >"${unit_path}.next" <<EOF || return 1
 [Unit]
@@ -244,7 +244,7 @@ redgres_healthz_answers() {
   local url="${REDGRES_HEALTHZ_URL}${1:+?service=$1}"
   if [[ -x /usr/bin/curl ]]; then
     /usr/bin/curl -fsS --connect-timeout 2 --max-time 8 "${url}" >/dev/null 2>&1
-    return
+    return $?
   fi
   [[ "${url}" =~ ^http://([^/:]+):([0-9]+)(/.*)$ ]] || return 1
   # shellcheck disable=SC2016 # for the other bash
@@ -411,11 +411,11 @@ redgres_probe_or_former_settings() {
 redgres_answers() {
   if [[ "${REDGRES_OPT_ROOT}" != "/opt/redgres" ]]; then
     redgres_probe_healthz
-    return
+    return $?
   fi
   if redgres_probe_or_former_settings; then
     redgres_keep_settings
-    return
+    return $?
   fi
   redgres_silent_as_before
 }

@@ -2290,6 +2290,13 @@ t 'the former release that comes back answers too, whatever the settings are' "$
   fails redgres_restore_previous_release "${W}/old" "${W}/current"; grep -qx "start redgres-tls-issue.path" "${W}/calls"
   # It runs without PostgreSQL or Redis: there is nothing better to go back to.
   redgres_probe_healthz() { [[ "$*" == 1 ]]; }; redgres_restore_previous_release "${W}/old" "${W}/current"'
+t 'the way back knows whether it worked, also while a failed update ends' "${releases}"'
+  redgres_restore_rollback_runtime() { :; }; redgres_write_unit_file() { :; }; redgres_release_state_folder() { :; }; redgres_start_triggers() { :; }
+  systemctl() { :; }; redgres_probe_or_former_settings() { :; }; redgres_keep_settings() { :; }
+  release 1.0.0 1; ( REDGRES_OPT_ROOT=/opt/redgres; trap "redgres_restore_previous_release ${rel}/1.0.0 ${W}/link && : >${W}/works" EXIT; exit 1 ) || true
+  [[ -e "${W}/works" ]]
+  # In a trap a bare "return" gives the status from before the trap, and not that of the last command.
+  if grep -nE "^\s*return$" "${REPO}"/deploy/lib/*.sh; then exit 1; fi'
 t 'a trigger that does not start ends neither an update nor the way back' "${releases}"'
   redgres_restore_rollback_runtime() { :; }; redgres_write_unit_file() { :; }; redgres_release_state_folder() { :; }; redgres_answers() { :; }
   systemctl() { echo "$*" >>"${W}/calls"; [[ "$*" != "start "*.path && "$*" != "is-active "* && "$*" != "enable cloudflared"* ]]; }

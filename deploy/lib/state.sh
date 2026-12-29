@@ -202,7 +202,7 @@ redgres_record_start() {
   if redgres_is_rhel; then
     redgres_record_end
     redgres_record_names | redgres_record_write "${dir}/coming"
-    return
+    return $?
   fi
   redgres_record_write "${dir}/apt-hook" <<EOF
 while IFS= read -r file; do

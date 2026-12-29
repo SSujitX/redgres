@@ -194,7 +194,7 @@ redgres_configure_fresh_pgbouncer() {
 redgres_pg_lsclusters() {
   if redgres_is_rhel; then
     redgres_rhel_lsclusters
-    return
+    return $?
   fi
   [[ -x /usr/bin/pg_lsclusters ]] || return 0
   /usr/bin/pg_lsclusters -h
@@ -365,7 +365,7 @@ redgres_install_docker_packages() {
 redgres_pg_createcluster() {
   if redgres_is_rhel; then
     redgres_rhel_createcluster "${postgres_version}"
-    return
+    return $?
   fi
   # Without these it takes the language of the installer, which is C. The databases
   # would then have no encoding (SQL_ASCII) and count and sort bytes.
@@ -375,7 +375,7 @@ redgres_pg_createcluster() {
 redgres_pg_startcluster() {
   if redgres_is_rhel; then
     redgres_rhel_startcluster "${postgres_version}"
-    return
+    return $?
   fi
   redgres_run_quiet 'PostgreSQL start' /usr/bin/pg_ctlcluster "${postgres_version}" main start
 }
