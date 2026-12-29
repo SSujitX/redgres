@@ -268,6 +268,25 @@ def read_by_a_program(server):
     assert r.returncode == 1 and "Nothing was changed" in r.stdout, r.stdout
 
 
+def without_tar(server):
+    """AlmaLinux can lack it. The programs of this computer, and a dnf that brings it."""
+    os.makedirs(server.root + "/programs")
+    for folder in ("/usr/sbin", "/usr/bin"):
+        for name in os.listdir(folder):
+            if name not in ("tar", "dnf", "apt-get") and not os.path.lexists(f"{server.root}/programs/{name}"):
+                os.symlink(f"{folder}/{name}", f"{server.root}/programs/{name}")
+    server.write("bin/dnf", '#!/bin/bash\necho "dnf $*" >>"$R/calls"\n[[ ! -e "$R/no-packages" ]] || { cat "$R/no-packages"; exit 1; }\nln -s /usr/bin/tar "$R/bin/tar"\n', 0o755)
+    server.env["PATH"] = f"{server.root}/bin:{server.root}/programs"
+    server.write("no-packages", "Error: Failed to download metadata for repo 'baseos'\n")
+    t = server.start()
+    assert t.finish() == 1 and "needs tar, and it could not be installed: Error: Failed to download metadata for repo 'baseos'." in words(t), t.everything()
+    assert "SHA256SUMS" not in server.read("calls") and "Nothing was changed" not in t.everything() and t.cursor, t.everything()
+    os.remove(server.root + "/no-packages")
+    t = server.start()
+    assert t.finish() == 0 and "  This server had no tar, so it was installed first.\n" in t.everything() and "✓ Redgres 1.4.1 runs" in t.everything(), t.everything()
+    assert "Installing tar" not in t.everything() and server.read("calls").count("dnf -y --setopt=install_weak_deps=False install tar\n") == 2, server.read("calls")
+
+
 def all_of_it(server):
     t = server.start("--verbose")
     assert t.finish() == 0 and "package already-correct" in t.everything() and "✓ Redgres 1.4.1 runs" in t.everything(), t.everything()
@@ -324,7 +343,7 @@ CASES = [
     (an_upgrade, {}), (what_the_owner_has_to_do, {}), (while_it_works, {}), (nothing_new, {"installed": "1.4.1"}), (a_newer_one_is_here, {"installed": "1.5.0"}),
     (an_older_clone_installed_it, {"installed": "1.4.1"}), (the_last_one_was_cut_off, {"installed": "1.4.1"}),
     (it_does_not_start, {}), (ctrl_c_while_it_installs, {}), (ctrl_c_while_it_downloads, {}), (an_answer_that_names_no_release, {}), (no_network, {}), (another_download, {}),
-    (read_by_a_program, {}), (all_of_it, {}), (narrow_and_without_colours, {}), (the_log_is_no_link, {}),
+    (read_by_a_program, {}), (without_tar, {}), (all_of_it, {}), (narrow_and_without_colours, {}), (the_log_is_no_link, {}),
     (the_last_steps_fail, {}), (the_last_steps_fail_and_it_does_not_answer, {}), (the_folder_of_the_log_is_a_link, {}),
 ]
 

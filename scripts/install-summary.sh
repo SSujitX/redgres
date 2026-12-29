@@ -262,6 +262,29 @@ redgres_remove_release_workdir() {
   esac
 }
 
+# ARGS: PACKAGE... From the repositories of the system, for a script that runs before the
+# installer is there. When it does not work, WHY is the reason in one line.
+redgres_add_packages() {
+  local said rc=0
+  said="$(
+    exec 2>&1 </dev/null
+    export LC_ALL=C DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
+    if command -v apt-get >/dev/null; then
+      # A new server can have no lists yet. When they do not come, the next line fails and says so.
+      apt-get -o DPkg::Lock::Timeout=300 update || true
+      apt-get -o DPkg::Lock::Timeout=300 -o Dpkg::Use-Pty=0 install -y --no-install-recommends "$@"
+    else
+      dnf -y --setopt=install_weak_deps=False install "$@"
+    fi
+  )" || rc=$?
+  WHY=''
+  [[ "${rc}" -ne 0 ]] || return 0
+  WHY="$(grep -m 1 -E '^(E| Problem|Error): .|^W: Failed to fetch ' <<<"${said}" || tail -n 1 <<<"${said}")"
+  # The address of a repository or a proxy can have a password in it.
+  WHY="$(redgres_plain "$(sed -E 's#://[^/@[:space:]]+@#://#g' <<<"${WHY}")")"
+  return "${rc}"
+}
+
 # Replaces an installed release through the installer packaged in the release:
 # snapshot, health gate, and restore on failure. Public scripts never swap an
 # installed release themselves. The archive must already match SHA256SUMS.

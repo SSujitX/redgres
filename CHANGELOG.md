@@ -6,6 +6,13 @@ What is not released yet stands under "Unreleased": one to three sentences about
 
 ## Unreleased
 
+The one command also installs on servers that come without `tar`, such as AlmaLinux at Hetzner.
+
+### Fixed
+
+- **The installation brings `tar` itself** when the server has none, as with AlmaLinux 9 and 10 at Hetzner. Until now it stopped there and told you to install it first. In a terminal it asks before it does that, and with `--yes` it says so in one line. An uninstall leaves `tar` on the server, because other programs may use it by then.
+- The upgrade installs `tar`, too, when somebody removed it since the installation, and says so in one line. Until now it ended with "tar is required".
+
 ## 1.6.0 (2026-12-28)
 
 Redgres now tells you when something is wrong, sends your backups away from the server by itself, and has room for 10 to 20 websites. It also closes a security hole: on some servers a hacked website could become the administrator of PostgreSQL. And pgAdmin opens again from the console, one closed database no longer takes the page **Databases** down, and a Redis that is stopped no longer costs you the backup.
