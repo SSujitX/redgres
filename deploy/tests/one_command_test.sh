@@ -258,7 +258,7 @@ node_version="$(sed -n 's/^NODE_VERSION=//p' "${repo}/install-dev.sh")"
 go_sum="$(make_tool "go.dev/dl/go${go_version}.linux-amd64.tar.gz" go go)"
 node_sum="$(make_tool "nodejs.org/dist/v${node_version}/node-v${node_version}-linux-x64.tar.gz" "node-v${node_version}-linux-x64" node npm)"
 read -r _ bun_archive <"${repo}/scripts/bun.sha256"
-bun_address="registry.npmjs.org/@oven/bun-linux-x64-baseline/-/${bun_archive}"
+bun_address="registry.npmjs.org/@oven/bun-linux-x64/-/${bun_archive}"
 bun_sum="$(make_tool "${bun_address}" package bun)"
 # ARGS: SHA STATUS NAME... What GitHub says to compare/NAME...master, in the order it says it.
 make_answer() {
@@ -1335,8 +1335,8 @@ check 'unless the address is known' allowed 198.51.100.20
 # --- install-dev.sh ---
 export dev_archive="--release-tarball WORK/redgres_0.0.0-dev.${newest:0:8}_linux_amd64.tar.gz"
 check 'Go and Bun are the versions of the repository' all '[[ "$(sed -n "s/^go //p" "${repo}/go.mod")" == "${go_version}" ]]' \
-  '[[ "$(sed -n "s/.*\"packageManager\": \"bun@\([^\"]*\)\".*/bun-linux-x64-baseline-\1.tgz/p" "${repo}/web/package.json")" == "${bun_archive}" ]]' \
-  '[[ "$(grep -Ec "^[0-9a-f]{64}  bun-linux-x64-baseline-[0-9.]+[.]tgz$" "${repo}/scripts/bun.sha256")" -eq 1 ]]' \
+  '[[ "$(sed -n "s/.*\"packageManager\": \"bun@\([^\"]*\)\".*/bun-linux-x64-\1.tgz/p" "${repo}/web/package.json")" == "${bun_archive}" ]]' \
+  '[[ "$(grep -Ec "^[0-9a-f]{64}  bun-linux-x64-[0-9.]+[.]tgz$" "${repo}/scripts/bun.sha256")" -eq 1 ]]' \
   '[[ "$(wc -l <"${repo}/scripts/bun.sha256")" -eq 1 ]]' \
   '[[ "$(grep -Ec "^(GO|NODE)_SHA256=[0-9a-f]{64}$" "${repo}/install-dev.sh")" -eq 2 ]]'
 new_server dev-help
@@ -1448,7 +1448,7 @@ mkdir -p "${R}/x/redgres-${older}"
 tar -C "${R}/x" -czf "${R}/web/${newest}" "redgres-${older}"
 install_dev --yes
 check 'the source of another commit is not built' all '[[ "${rc}" -eq 1 ]]' unchanged not_started 'printed "The source is not that of commit ${newest:0:8}."' '[[ ! -e "${R}/unit" ]]'
-for line in '' "${bun_archive}" "${bun_sum}" "${bun_sum}  ../../x/-/${bun_archive}" "${bun_sum}  bun-linux-x64-baseline-latest.tgz"; do
+for line in '' "${bun_archive}" "${bun_sum}" "${bun_sum}  ../../x/-/${bun_archive}" "${bun_sum}  bun-linux-x64-latest.tgz"; do
   new_server "dev-which-bun-${#line}"
   mkdir "${R}/x"
   tar -C "${R}/x" -xzf "${work}/web/codeload.github.com/SSujitX/redgres/tar.gz/${newest}"

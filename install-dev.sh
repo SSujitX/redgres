@@ -2731,12 +2731,11 @@ redgres_fetch_web_tool() {
     return
   fi
   read -r sum archive <"${pin}" || true
-  # The one for every processor: servers without AVX2 are still around.
-  [[ "${sum}" =~ ^[0-9a-f]{64}$ && "${archive}" =~ ^bun-linux-x64-baseline-([0-9]+\.[0-9]+\.[0-9]+)\.tgz$ ]] ||
+  [[ "${sum}" =~ ^[0-9a-f]{64}$ && "${archive}" =~ ^bun-linux-x64-([0-9]+\.[0-9]+\.[0-9]+)\.tgz$ ]] ||
     die "Commit ${WANTED:0:8} does not say which Bun builds it." 'Nothing was changed.'
   # The folder in every archive of npm has this name.
   WEB_TOOL=package
-  redgres_fetch_tool "Bun ${BASH_REMATCH[1]}" "https://registry.npmjs.org/@oven/bun-linux-x64-baseline/-/${archive}" "${sum}" "${to}"
+  redgres_fetch_tool "Bun ${BASH_REMATCH[1]}" "https://registry.npmjs.org/@oven/bun-linux-x64/-/${archive}" "${sum}" "${to}"
 }
 
 # What the account of the build runs. /mnt is the folder that root filled, and /var/tmp is
