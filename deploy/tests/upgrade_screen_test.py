@@ -43,6 +43,7 @@ case "$url" in
   *) file="$R/web/${url##*/}" ;;
 esac
 [[ ! -e "$R/no-network" ]] || exit 6
+[[ -e "$file" ]] || exit 22
 [[ -z "$out" || ! -e "$R/slow-download" ]] || { : >"$R/downloading"; sleep 100; }
 if [[ -n "$out" ]]; then cat "$file" >"$out"; else cat "$file"; fi
 """
