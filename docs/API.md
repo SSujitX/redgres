@@ -977,6 +977,7 @@ The Go binary serves the embedded Vite build for non-API `GET` requests:
 
 - `index.html` is served with `Cache-Control: no-store` and is the SPA fallback for unknown non-API paths.
 - Hashed `/assets/*` files are served with `Cache-Control: public, max-age=31536000, immutable`.
+- HTML, JavaScript, CSS, SVG, JSON, web manifests and text go out with `Content-Encoding: gzip` when `Accept-Encoding` takes it, and always with `Vary: Accept-Encoding`. A request with a range or a condition gets the plain file. Fonts and pictures stay as they are. Answers of `/api/v1/*` are never compressed ([SECURITY.md](SECURITY.md), section 7).
 - If embedded assets are absent (clean checkout before `npm run build`), non-API `GET` returns `503` `dependency_unavailable`. There is no directory listing and no empty 200.
 
 ## Expert tool launch ([ADR-014](decisions/ADR-014-expert-tool-launch.md))

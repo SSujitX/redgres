@@ -6,6 +6,11 @@ What is not released yet stands under "Unreleased": one to three sentences about
 
 ## Unreleased
 
+### Fixed
+
+- **The console opens faster over a slow line** while your server has no domain yet, and through SSH. Its first page is now 0.6 MB instead of 1.8 MB, because the server compresses it. Behind Cloudflare it was compressed already.
+- On the setup address, such as `http://203.0.113.10:8989`, the browser no longer writes an error about "Cross-Origin-Opener-Policy" on every page. Browsers ignore this protection there. Over HTTPS and through SSH it stays.
+
 ## 1.6.0 (2026-12-28)
 
 Redgres now tells you when something is wrong, sends your backups away from the server by itself, and has room for 10 to 20 websites. It also closes a security hole: on some servers a hacked website could become the administrator of PostgreSQL. And pgAdmin opens again from the console, one closed database no longer takes the page **Databases** down, and a Redis that is stopped no longer costs you the backup.

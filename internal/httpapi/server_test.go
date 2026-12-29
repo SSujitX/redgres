@@ -142,6 +142,63 @@ func TestSecurityHeadersOnAPIAndStatic(t *testing.T) {
 	}
 }
 
+// Browsers ignore the header on an address like http://203.0.113.10:8989 and write an error about it.
+func TestOpenerPolicyStaysWhereverABrowserMayObeyIt(t *testing.T) {
+	srv, _ := testServer(t, fstest.MapFS{"index.html": {Data: []byte("<html>ok</html>")}})
+	const far, near = "198.51.100.7:50000", "127.0.0.1:50000"
+	for _, test := range []struct {
+		name, host, peer string
+		header, value    string
+		want             bool
+	}{
+		{name: "setup address", host: "203.0.113.10:8989", peer: far},
+		{name: "setup address over IPv6", host: "[2001:db8::10]:8989", peer: "[2001:db8::7]:50000"},
+		{name: "address in the home network", host: "192.168.1.5:8989", peer: "192.168.1.9:50000"},
+		{name: "address without a port", host: "203.0.113.10", peer: far},
+		{name: "SSH", host: "127.0.0.1:8790", peer: near, want: true},
+		{name: "SSH, by name", host: "localhost:8790", peer: near, want: true},
+		{name: "SSH over IPv6", host: "[::1]:8790", peer: "[::1]:50000", want: true},
+		{name: "tunnel", host: "console.example.com", peer: near, header: "X-Forwarded-Proto", value: "https", want: true},
+		{name: "tunnel that says nothing", host: "console.example.com", peer: near, want: true},
+		{name: "proxy here for an IP address", host: "203.0.113.10", peer: near, want: true},
+		{name: "proxy here over IPv4 in IPv6", host: "203.0.113.10", peer: "[::ffff:127.0.0.1]:50000", want: true},
+		{name: "proxy elsewhere", host: "203.0.113.10", peer: far, header: "X-Forwarded-Proto", value: "https", want: true},
+		{name: "proxy elsewhere, only an address", host: "203.0.113.10", peer: far, header: "X-Forwarded-For", value: "198.51.100.9", want: true},
+		{name: "proxy elsewhere, new header", host: "203.0.113.10", peer: far, header: "Forwarded", value: "proto=https", want: true},
+		{name: "browser that trusts the address", host: "203.0.113.10", peer: far, header: "Sec-Fetch-Mode", value: "navigate", want: true},
+		{name: "a name", host: "server.example.com:8989", peer: far, want: true},
+		{name: "loopback name from elsewhere", host: "127.0.0.1:8989", peer: far, want: true},
+		{name: "no host", host: "", peer: far, want: true},
+		{name: "broken host", host: "203.0.113.10:x", peer: far, want: true},
+		{name: "unknown peer", host: "203.0.113.10:8989", peer: "", want: true},
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Host, req.RemoteAddr = test.host, test.peer
+		if test.header != "" {
+			req.Header.Set(test.header, test.value)
+		}
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		want := ""
+		if test.want {
+			want = "same-origin"
+		}
+		if got := rec.Header().Get("Cross-Origin-Opener-Policy"); got != want {
+			t.Errorf("%s: %q", test.name, got)
+		}
+		if rec.Header().Get("Content-Security-Policy") != wantCSP || rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+			t.Errorf("%s: another header is missing", test.name)
+		}
+	}
+	req := httptest.NewRequest(http.MethodGet, "https://203.0.113.10/", nil)
+	req.RemoteAddr = far
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Header().Get("Cross-Origin-Opener-Policy") != "same-origin" {
+		t.Error("missing over TLS")
+	}
+}
+
 func TestRequestIDIsServerGenerated(t *testing.T) {
 	srv, _ := testServer(t, nil)
 	rec := httptest.NewRecorder()

@@ -8,6 +8,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/netip"
+	"net/url"
 	"strings"
 )
 
@@ -41,13 +43,42 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("Permissions-Policy", permissionsPolicy)
-		w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
+		if !openerPolicyIgnored(r) {
+			w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
+		}
 		if credentialBearingRequest(r) {
 			w.Header().Set("Cache-Control", "no-store, max-age=0")
 			w.Header().Set("Pragma", "no-cache")
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// openerPolicyIgnored reports whether the browser came over plain http to an IP address, as
+// to the setup address. There it ignores Cross-Origin-Opener-Policy and only writes an error
+// about it on every page. Each sign of HTTPS keeps the header, because one too many is better
+// than one missing: the tunnel, SSH and a proxy on this server come over loopback, a proxy
+// elsewhere names the way, and browsers send Sec-Fetch-* only where they trust the address,
+// which is also where they obey this header.
+func openerPolicyIgnored(r *http.Request) bool {
+	host, err := url.Parse("//" + r.Host)
+	if err != nil {
+		return false
+	}
+	name, err := netip.ParseAddr(host.Hostname())
+	if err != nil || name.Unmap().IsLoopback() {
+		return false
+	}
+	peer, err := netip.ParseAddrPort(r.RemoteAddr)
+	if err != nil || peer.Addr().Unmap().IsLoopback() || r.TLS != nil {
+		return false
+	}
+	for header := range r.Header {
+		if header == "Forwarded" || strings.HasPrefix(header, "X-Forwarded-") || strings.HasPrefix(header, "Sec-Fetch-") {
+			return false
+		}
+	}
+	return true
 }
 
 func credentialBearingRequest(r *http.Request) bool {
