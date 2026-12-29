@@ -375,19 +375,19 @@ move() {
   case "${ID}-${VERSION_ID}" in
     ubuntu-22.04 | debian-12 | almalinux-9.*) file="$2" password=file.pass ;;
   esac
-  # The database that uses pgvector cannot come yet: the new server has no package for it, and
-  # a restore installs none. The command says so before it begins, brings everything else and
-  # names the package. It ends with 0, because all that it announced is back.
+  # The database that uses pgvector and PostGIS cannot come yet: the new server has no packages
+  # for them, and a restore installs none. The command says so before it begins, brings everything
+  # else and names all packages at once. It ends with 0, because all that it announced is back.
   bash -c "cat ${password} owner.pass | /opt/redgres/current/redgres restore --yes '${file}'" >last.log 2>&1 </dev/null
-  is 'everything from the file, except the database that needs a package' 0 "$?"
+  is 'everything from the file, except the database that needs packages' 0 "$?"
   ./console.py hide <last.log
-  is 'the command names the package to install' yes "$(grep -qE 'install .*(pgvector|postgis)' last.log && echo yes)"
+  ./console.py named
   is 'no password in the log of the restore' 0 "$(journalctl --no-pager -o cat -u redgres-restore.service | cat - last.log | grep -cF -f file.pass -f copies.pass -f owner.pass)"
 }
 
-# The database that waited for its package comes from the files that stayed opened.
+# The database that waited for its packages comes from the files that stayed opened.
 later() {
-  try "the database $1, now that its package is there" /opt/redgres/current/redgres restore --yes --only "$1"
+  try "the database $1, now that its packages are there" /opt/redgres/current/redgres restore --yes --only "$1"
   ./console.py hide <last.log
   is 'no password in the log of that restore' 0 "$(journalctl --no-pager -o cat -u redgres-restore.service | cat - last.log | grep -cF -f file.pass -f owner.pass)"
 }

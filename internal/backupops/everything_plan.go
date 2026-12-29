@@ -346,7 +346,7 @@ func (j *restoreJob) planPostgres(ctx context.Context, p *planned) error {
 				return ctx.Err()
 			}
 			why := reasonOf(err)
-			one.Failed, one.Detail = why.code, why.detail
+			one.Failed, one.Detail, one.MissingExtensions = why.code, why.detail, why.extensions
 		} else {
 			size += d.Bytes
 		}
@@ -379,12 +379,8 @@ type abilities struct {
 }
 
 func (j *restoreJob) able(ctx context.Context) (can abilities, err error) {
-	can.extensions = map[string]bool{}
-	var name string
-	var super bool
-	rows, _ := j.server.admin.Query(ctx, `SELECT name, bool_and(superuser AND NOT trusted) FROM pg_available_extension_versions GROUP BY name`)
-	if _, err := pgx.ForEachRow(rows, []any{&name, &super}, func() error { can.extensions[name] = super; return nil }); err != nil {
-		return can, withoutText(err)
+	if can.extensions, err = j.server.extensionsHere(ctx); err != nil {
+		return can, err
 	}
 	out := boundedBuffer{most: 1 << 20}
 	if (tool{as: j.postgres, path: "/usr/bin/locale", args: []string{"-a"}, stdout: &out}).run(ctx) == nil {
@@ -404,17 +400,21 @@ func localeName(name string) string {
 
 // approve names the extensions of a database that root has to say yes to: those that only
 // a superuser can make here and that the console does not offer. One that it offers is
-// made without a question (ADR-028, point 13). An extension that is not installed here
-// is refused, whoever would make it.
+// made without a question (ADR-028, point 13). Extensions that are not installed here are
+// refused, whoever would make them, and all of them are named.
 func (can abilities) approve(extensions []backupwork.Extension) (approve []string, err error) {
+	var missing []string
 	for _, x := range extensions {
 		super, there := can.extensions[x.Name]
-		if !there {
-			return nil, noExtension(x.Name, errors.New("it is not installed on this server"))
-		}
-		if super && !offered(x.Name) {
+		switch {
+		case !there:
+			missing = append(missing, x.Name)
+		case super && !offered(x.Name):
 			approve = append(approve, x.Name)
 		}
+	}
+	if len(missing) > 0 {
+		return nil, noExtensions(missing, errNotInstalled)
 	}
 	return approve, nil
 }

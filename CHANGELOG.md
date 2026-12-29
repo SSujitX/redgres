@@ -6,6 +6,14 @@ What is not released yet stands under "Unreleased": one to three sentences about
 
 ## Unreleased
 
+When you move to a new server, a restore now names all missing extensions of PostgreSQL at once, with one command that installs them.
+
+### Fixed
+
+- **A database that needs several extensions**, such as pgvector and PostGIS, no longer sends you from one to the next. `redgres restore` names all that are missing, before it begins and at its end, and shows one command for all their packages. An extension that Redgres knows no package for is named beside it.
+- **The page Backup and restore**, **Overview** and the page for a new server also name every extension that a database is missing, and not only the first.
+- **PostGIS on AlmaLinux 9:** the command that `redgres restore` shows now works there. PostGIS needs the package source CRB, which is off on AlmaLinux 9, so the command uses it for this one installation. Redgres still turns no package source on.
+
 ## 1.6.0 (2026-12-28)
 
 Redgres now tells you when something is wrong, sends your backups away from the server by itself, and has room for 10 to 20 websites. It also closes a security hole: on some servers a hacked website could become the administrator of PostgreSQL. And pgAdmin opens again from the console, one closed database no longer takes the page **Databases** down, and a Redis that is stopped no longer costs you the backup.

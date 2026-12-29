@@ -512,6 +512,7 @@ function thingIn(detail: string): string {
 
 type Refused = {
   detail?: string;
+  missing_extensions?: string[];
   need_bytes?: number;
   free_bytes?: number;
   /** The version of PostgreSQL on this server. */
@@ -523,8 +524,14 @@ function isHypertable(detail: string): boolean {
   return /\b_timescaledb_|\b_hyper_\d/.test(detail);
 }
 
+/** All extensions that are missing, as in "the extensions vector and postgis". A record of 1.6.0 has the first one only. */
+function extensionsOf(detail: string, missing: readonly string[] = []): { many: boolean; words: string } {
+  const names = (missing.length > 0 ? missing : [detail].filter(Boolean)).map(displayText);
+  return { many: names.length > 1, words: `the extension${names.length > 1 ? "s" : ""}${names.length > 0 ? ` ${listOf(names)}` : ""}` };
+}
+
 /** Why a restore cannot be done or did not work, by the codes of the contract. */
-export function restoreReason(code: string, { detail = "", need_bytes = 0, free_bytes = 0, here = "" }: Refused = {}): Reason {
+export function restoreReason(code: string, { detail = "", missing_extensions, need_bytes = 0, free_bytes = 0, here = "" }: Refused = {}): Reason {
   switch (code) {
     case "busy":
       return { text: "A backup or an update did not end in time. Try it again." };
@@ -567,9 +574,14 @@ export function restoreReason(code: string, { detail = "", need_bytes = 0, free_
       return { text: "There is a database with this name again." };
     case "too_many_kept":
       return { text: "Three earlier states are still kept. Delete one of them first." };
-    case "extension_missing":
+    case "extension_missing": {
       // A restore makes what the page Extensions offers itself, once it is installed. The job does not say whether this is such a one.
-      return { text: `It needs the extension${detail ? ` ${displayText(detail)}` : ""}. Install it on the page Extensions and restore again. If the page does not list it, only an administrator can add it, and the database comes back only by hand.`, way: "extensions" };
+      const { many, words } = extensionsOf(detail, missing_extensions);
+      const next = many
+        ? "Install them on the page Extensions and restore again. If the page does not list one of them, only an administrator can add that one"
+        : "Install it on the page Extensions and restore again. If the page does not list it, only an administrator can add it";
+      return { text: `It needs ${words}. ${next}, and the database comes back only by hand.`, way: "extensions" };
+    }
     case "dump_refused":
       return isHypertable(detail)
         ? { text: "It has hypertables of TimescaleDB, which come back only by hand.", way: "hypertables" }
@@ -654,11 +666,11 @@ export function everythingStep(run: Pick<RestoreRun, "step" | "done" | "total">)
 }
 
 /** Why one database is not back after a restore of a whole server. */
-export function whyAway({ failed, detail }: Pick<RestoredDatabase, "failed" | "detail">): Reason {
+export function whyAway({ failed, detail, missing_extensions }: Pick<RestoredDatabase, "failed" | "detail" | "missing_extensions">): Reason {
   switch (failed) {
     case "extension_missing":
       // The page Extensions installs it. Then the command or the file adds the database.
-      return { text: detail ? `It needs the extension ${displayText(detail)}.` : "It needs an extension that this server does not have.", way: "extensions" };
+      return { text: detail ? `It needs ${extensionsOf(detail, missing_extensions).words}.` : "It needs an extension that this server does not have.", way: "extensions" };
     case "not_started":
       return { text: "You left it out." };
     case "not_supported":

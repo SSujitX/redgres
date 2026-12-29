@@ -92,6 +92,7 @@ type restoreJobBody struct {
 	EndedAt     *time.Time         `json:"ended_at"`
 	Failed      string             `json:"failed"`
 	Detail      string             `json:"detail"`
+	Missing     []string           `json:"missing_extensions"`
 	NeedBytes   int64              `json:"need_bytes"`
 	FreeBytes   int64              `json:"free_bytes"`
 	Name        string             `json:"name"`
@@ -106,18 +107,28 @@ type restoreJobBody struct {
 }
 
 type restoredDatabase struct {
-	Name        string `json:"name"`
-	Failed      string `json:"failed"`
-	Detail      string `json:"detail"`
-	NewPassword bool   `json:"new_password"`
+	Name        string   `json:"name"`
+	Failed      string   `json:"failed"`
+	Detail      string   `json:"detail"`
+	Missing     []string `json:"missing_extensions"`
+	NewPassword bool     `json:"new_password"`
 }
 
 func restoredDatabases(outcomes []backupwork.Outcome) []restoredDatabase {
 	databases := make([]restoredDatabase, 0, len(outcomes))
 	for _, one := range outcomes {
-		databases = append(databases, restoredDatabase{Name: one.Name, Failed: one.Failed, Detail: shortText(one.Detail), NewPassword: one.NewPassword})
+		databases = append(databases, restoredDatabase{Name: one.Name, Failed: one.Failed, Detail: shortText(one.Detail), NewPassword: one.NewPassword,
+			Missing: missingExtensions(one.Failed, one.Detail, one.MissingExtensions)})
 	}
 	return databases
+}
+
+func missingExtensions(failed, detail string, all []string) []string {
+	names := []string{}
+	for _, name := range backupwork.ExtensionsOf(failed, detail, all) {
+		names = append(names, shortText(name))
+	}
+	return names
 }
 
 // partBody is what else than a database did not come along, see RestoreRun.Parts.
@@ -451,12 +462,13 @@ func restoreJobOf(view jobView) *restoreJobBody {
 		return nil
 	}
 	body := &restoreJobBody{ID: run.id, Running: run.running, Waiting: run.waiting, StartedAt: run.startedAt, EndedAt: run.endedAt, Failed: run.failed,
-		LeftOut: []backupwork.Left{}, Databases: []restoredDatabase{}, Parts: []partBody{}}
+		Missing: []string{}, LeftOut: []backupwork.Left{}, Databases: []restoredDatabase{}, Parts: []partBody{}}
 	request := view.ask.restoreRequest()
 	if view.recorded(run) {
 		of := view.restore
 		request = of.Request
 		body.Detail, body.NeedBytes, body.FreeBytes = shortText(of.Detail), of.NeedBytes, of.FreeBytes
+		body.Missing = missingExtensions(of.Failed, of.Detail, of.MissingExtensions)
 		body.Name, body.KeptName, body.Keys, body.NewPassword = of.Name, of.Kept, of.Keys, of.NewPassword
 		body.LeftOut, body.LeftCount = orEmpty(of.LeftOut), of.LeftCount
 		if !of.BackupAt.IsZero() {
@@ -520,7 +532,7 @@ func (s *Server) movedHere(live *postgresadmin.Projects) *movedBody {
 		for i, one := range body.Databases {
 			// Every server has a database postgres, so that one says nothing about the old one.
 			if _, there := live.Databases[one.Name]; there && one.Name != "postgres" {
-				body.Databases[i].Failed, body.Databases[i].Detail = "", ""
+				body.Databases[i].Failed, body.Databases[i].Detail, body.Databases[i].Missing = "", "", []string{}
 			}
 		}
 	}

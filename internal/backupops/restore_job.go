@@ -608,7 +608,7 @@ func (j *restoreJob) end(err error) {
 	j.run.EndedAt, j.run.Step, j.run.CanStop = &now, "", false
 	if err != nil {
 		why := reasonOf(err)
-		j.run.Failed, j.run.Detail, j.run.NeedBytes, j.run.FreeBytes = why.code, why.detail, why.need, why.free
+		j.run.Failed, j.run.Detail, j.run.MissingExtensions, j.run.NeedBytes, j.run.FreeBytes = why.code, why.detail, why.extensions, why.need, why.free
 	}
 	if j.run.Failed != "" {
 		j.log.Error("the run failed", "action", j.run.Action, "id", j.run.ID, "failed", j.run.Failed, "error", err)

@@ -1,7 +1,9 @@
 package backupops
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"strings"
@@ -113,6 +115,84 @@ func TestOnlySomeThingsMayBeMissing(t *testing.T) {
 	// A database can have nothing else in it.
 	if use, left, err := choose(list[4:5], ids(245), nil, "app_shop"); err != nil || len(use) != 0 || len(left) != 1 {
 		t.Errorf("restores %v without %v: %v", use, left, err)
+	}
+}
+
+// What the dump of a database with several extensions lists. A table needs one of them.
+const mapsList = `10; 3079 17000 EXTENSION - vector 
+11; 0 0 COMMENT - EXTENSION vector 
+12; 3079 17001 EXTENSION - postgis 
+13; 3079 17002 EXTENSION - uuid-ossp 
+14; 3079 17003 EXTENSION - pageinspect 
+15; 3079 17004 EXTENSION - postgis_topology 
+220; 1259 17100 TABLE public places app_maps
+`
+
+func TestAllExtensionsThatADumpNeedsAreNamedAtOnce(t *testing.T) {
+	list, _, err := readList(strings.NewReader(mapsList))
+	if err != nil {
+		t.Fatal(err)
+	}
+	approved := []backupwork.Extension{{Name: "vector"}, {Name: "postgis"}}
+	for name, tc := range map[string]struct {
+		here     map[string]bool // true for those that only a superuser can make
+		approved []backupwork.Extension
+		missing  []string
+		says     string
+	}{
+		"all are here": {map[string]bool{"vector": true, "postgis": true, "uuid-ossp": false, "pageinspect": true, "postgis_topology": false},
+			append(approved, backupwork.Extension{Name: "pageinspect"}), nil, ""},
+		"two packages are not": {map[string]bool{"uuid-ossp": false, "pageinspect": true}, append(approved, backupwork.Extension{Name: "pageinspect"}),
+			[]string{"vector", "postgis", "postgis_topology"}, `extensions "vector", "postgis", "postgis_topology": not installed on this server`},
+		"one is not": {map[string]bool{"vector": true, "uuid-ossp": false, "pageinspect": true, "postgis": true}, append(approved, backupwork.Extension{Name: "pageinspect"}),
+			[]string{"postgis_topology"}, `extension "postgis_topology": not installed on this server`},
+		"nobody said yes": {map[string]bool{"vector": true, "postgis": true, "uuid-ossp": false, "pageinspect": true, "postgis_topology": true}, approved,
+			[]string{"pageinspect", "postgis_topology"}, `extensions "pageinspect", "postgis_topology": only a superuser can make it, and nobody said yes to it`},
+		"both": {map[string]bool{"postgis": true, "uuid-ossp": false, "pageinspect": true, "postgis_topology": false}, approved,
+			[]string{"vector", "pageinspect"}, `extensions "vector", "pageinspect": the first 1 are not installed on this server, and only a superuser can make the others`},
+	} {
+		err := lacking(list, tc.here, tc.approved)
+		if tc.missing == nil {
+			if err != nil {
+				t.Errorf("%s: %v", name, err)
+			}
+			continue
+		}
+		if err == nil {
+			t.Errorf("%s: nothing is missing", name)
+			continue
+		}
+		why := reasonOf(err)
+		if why.code != backupwork.FailedExtension || why.detail != tc.missing[0] || !slices.Equal(why.extensions, tc.missing) || why.Error() != tc.says {
+			t.Errorf("%s: %q, %q: %v", name, why.detail, why.extensions, why)
+		}
+	}
+
+	// The rehearsal finds the same, and what fails after the first may only need it.
+	_, _, err = choose(list, ids(10, 12, 220), nil, "app_maps")
+	if why := reasonOf(err); why.code != backupwork.FailedExtension || !slices.Equal(why.extensions, []string{"vector", "postgis"}) {
+		t.Errorf("the rehearsal: %v", err)
+	}
+}
+
+// A file can name very many, and the record of the job has to stay one that it can read.
+func TestTheNamesOfMissingExtensionsHaveALimit(t *testing.T) {
+	var usual, odd []string
+	for i := range 1000 {
+		usual, odd = append(usual, fmt.Sprintf("extension%03d", i)), append(odd, fmt.Sprintf("%s%03d", strings.Repeat("<", backupwork.MaxName-3), i))
+	}
+	for _, names := range [][]string{usual, odd, {strings.Repeat("<", 5000)}, {""}} {
+		why := reasonOf(noExtensions(names, errNotInstalled))
+		raw, _ := json.Marshal(why.extensions)
+		if len(why.extensions) == 0 || why.detail != why.extensions[0] || len(raw) > maxMissing+2 {
+			t.Errorf("%d names in %d bytes", len(why.extensions), len(raw))
+		}
+	}
+	if why := reasonOf(noExtensions(usual, errNotInstalled)); len(why.extensions) < 100 {
+		t.Errorf("only %d usual names", len(why.extensions))
+	}
+	if why := reasonOf(noExtensions([]string{"vector", "vector", "post\ngis"}, errNotInstalled)); !slices.Equal(why.extensions, []string{"vector", "post gis"}) {
+		t.Errorf("%q", why.extensions)
 	}
 }
 

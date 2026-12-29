@@ -100,7 +100,7 @@ func TestWhatCameLaterIsAddedToWhatCameFirst(t *testing.T) {
 	e.add(backupwork.RestoreRun{Request: backupwork.Request{Backup: "b"}, BackupAt: first, EndedAt: &third,
 		Databases: []backupwork.Outcome{{Name: "crm"}, {Name: "wiki", Failed: backupwork.FailedNoSpace}, {Name: "billing", Failed: backupwork.FailedName}},
 		LeftOut:   []backupwork.Left{trigger("crm"), trigger("wiki")}, LeftCount: 2})
-	if want := []backupwork.Outcome{{Name: "billing", NewPassword: true}, {Name: "crm"}, {Name: "wiki", Failed: backupwork.FailedNoSpace}}; !e.Whole || !slices.Equal(e.All, want) || e.Keys != 8 {
+	if want := []backupwork.Outcome{{Name: "billing", NewPassword: true}, {Name: "crm"}, {Name: "wiki", Failed: backupwork.FailedNoSpace}}; !e.Whole || !reflect.DeepEqual(e.All, want) || e.Keys != 8 {
 		t.Errorf("%t %+v, %d keys", e.Whole, e.All, e.Keys)
 	}
 	want := backupwork.Moved{Backup: "b", BackupAt: first, EndedAt: second, Parts: []backupwork.Outcome{{Name: "account", Failed: backupwork.FailedNotStarted}}, LeftOut: []backupwork.Left{trigger("billing"), trigger("wiki"), trigger("crm")}, LeftCount: 61}
@@ -177,7 +177,7 @@ func TestAPartThatIsGivenUpIsNamed(t *testing.T) {
 		if tc.named {
 			want = []backupwork.Outcome{{Name: string(tc.step), Failed: backupwork.FailedInternal}}
 		}
-		if !slices.Equal(j.run.Parts, want) || !slices.Equal(e.Run.Parts, want) {
+		if !reflect.DeepEqual(j.run.Parts, want) || !reflect.DeepEqual(e.Run.Parts, want) {
 			t.Errorf("%s, only %q: %+v", tc.step, tc.only, j.run.Parts)
 		}
 	}
@@ -189,7 +189,7 @@ func TestTheOldServerHasDatabasesThatTheFileHasNot(t *testing.T) {
 		Missing: []backupwork.Forgotten{{Name: "wiki"}, {Name: "shop"}, {Name: "wiki"}, {Name: odd}},
 		Outside: []backupwork.Outside{{Kind: "database", Name: "legacy"}, {Kind: "role", Name: "ops"}, {Kind: "database", Name: "wiki"}, {Kind: "database", Name: "shop"}, {Kind: "database", Name: odd}, {Kind: "database", Name: "legacy"}}}}
 	want := []backupwork.Outcome{{Name: "wiki", Failed: backupwork.FailedMissing}, {Name: "legacy", Failed: backupwork.FailedOutside}}
-	if got := c.unsaved(); !slices.Equal(got, want) {
+	if got := c.unsaved(); !reflect.DeepEqual(got, want) {
 		t.Errorf("%+v", got)
 	}
 }
@@ -214,7 +214,7 @@ func TestAPartThatTheBackupLacks(t *testing.T) {
 		t.Error(err)
 	}
 	j := &restoreJob{log: slog.New(slog.DiscardHandler)}
-	if err := j.bringRedis(t.Context(), &everything{}, c); err != nil || !slices.Equal(j.run.Parts, []backupwork.Outcome{{Name: string(backupwork.StepRedis), Failed: backupwork.FailedMissing}}) {
+	if err := j.bringRedis(t.Context(), &everything{}, c); err != nil || !reflect.DeepEqual(j.run.Parts, []backupwork.Outcome{{Name: string(backupwork.StepRedis), Failed: backupwork.FailedMissing}}) {
 		t.Errorf("%v, %+v", err, j.run.Parts)
 	}
 }
@@ -311,7 +311,7 @@ func TestADatabaseWaitsUntilTheOneBeforeIsCleanedUp(t *testing.T) {
 func TestTheRecordOfARestoreOfEverythingComesBackWhole(t *testing.T) {
 	e := everything{Order: backupwork.Order{ID: "a", Owner: &backupwork.Owner{Name: "sujit", Hash: "h"}}, Whole: true, Stage: 4, Tries: 2, Series: true, Restart: true,
 		Before: &vaultBefore{Key: []byte("key\n"), Rows: []backupwork.Saved{{Kind: savedPostgres, Name: "shop", Password: "g"}}},
-		Redis:  &redisChange{Folder: "f", Inode: "7"}, NewPasswords: map[string]bool{"shop": true}, GivenUp: &givenUp{Failed: "no_space", Need: 2, Free: 1},
+		Redis:  &redisChange{Folder: "f", Inode: "7"}, NewPasswords: map[string]bool{"shop": true}, GivenUp: &givenUp{Failed: "no_space", MissingExtensions: []string{"vector", "postgis"}, Need: 2, Free: 1},
 		Run: backupwork.RestoreRun{Parts: []backupwork.Outcome{{Name: "records", Failed: "internal"}}},
 		All: []backupwork.Outcome{{Name: "shop", Failed: "damaged"}}, Keys: 5, Moved: backupwork.Moved{Backup: "b", EndedAt: time.Unix(1, 0).UTC(), LeftCount: 3}}
 	raw, err := json.Marshal(e)

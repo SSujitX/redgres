@@ -95,6 +95,8 @@ type testServer struct {
 	way       setupWay
 	owned     bool
 	packages  string
+	// install takes the place of the fake one, which knows a package only for postgis.
+	install   func(ctx context.Context, extensions []string, major string) (string, []string)
 	starts    atomic.Int32
 	startErr  error
 	dead      atomic.Bool
@@ -210,11 +212,14 @@ func (s *testServer) begin(args ...string) {
 		full:      s.full.Load,
 		misset:    s.misset.Load,
 		room:      func(*backupops.EverythingFolder) (int64, error) { return s.room(), nil },
-		install: func(_ context.Context, extension, major string) string {
-			if extension != "postgis" || major != "18" || s.packages == "" {
-				return ""
+		install: func(ctx context.Context, extensions []string, major string) (string, []string) {
+			if s.install != nil {
+				return s.install(ctx, extensions, major)
 			}
-			return "apt-get install " + s.packages
+			if !slices.Equal(extensions, []string{"postgis"}) || major != "18" || s.packages == "" {
+				return "", extensions
+			}
+			return "apt-get install " + s.packages, nil
 		},
 		place: func() (string, setupWay, error) { return "/var/lib/redgres/redgres.db", s.way, nil },
 		owned: func(context.Context) (bool, error) { return s.owned, nil },
@@ -576,22 +581,22 @@ func TestWhatDidNotComeBackHasTheWordsOfTheConsole(t *testing.T) {
 
 func TestWhyADatabaseStaysAway(t *testing.T) {
 	for want, one := range map[string]absent{
-		"the old server could not save it in this backup":                                    {backupwork.FailedMissing, "", []string{"wiki"}},
-		"the old server could not save them in this backup":                                  {backupwork.FailedMissing, "", []string{"wiki", "crm"}},
-		"the backup of it is damaged":                                                        {backupwork.FailedDamaged, "", []string{"shop"}},
-		"PostgreSQL did not accept rows of checked from its backup":                          {backupwork.FailedDamaged, "TABLE DATA checked", []string{"shop"}},
-		"PostgreSQL did not accept constraint orders orders_pkey from their backups":         {backupwork.FailedDamaged, "CONSTRAINT orders orders_pkey", []string{"shop", "crm"}},
-		"it has hypertables of TimescaleDB, which come back only by hand":                    {backupwork.FailedRefused, "TABLE _hyper_1_1_chunk in _timescaledb_internal", []string{"metrics"}},
-		"it holds something that a project cannot have, table my_hyper_1":                    {backupwork.FailedRefused, "TABLE my_hyper_1", []string{"shop"}},
-		"they hold something that a project cannot have, comment on event trigger audit_ddl": {backupwork.FailedRefused, "COMMENT EVENT TRIGGER audit_ddl", []string{"shop", "crm"}},
-		"it holds something that a project cannot have":                                      {backupwork.FailedRefused, "", []string{"shop"}},
+		"the old server could not save it in this backup":                                    {failed: backupwork.FailedMissing, names: []string{"wiki"}},
+		"the old server could not save them in this backup":                                  {failed: backupwork.FailedMissing, names: []string{"wiki", "crm"}},
+		"the backup of it is damaged":                                                        {failed: backupwork.FailedDamaged, names: []string{"shop"}},
+		"PostgreSQL did not accept rows of checked from its backup":                          {failed: backupwork.FailedDamaged, detail: "TABLE DATA checked", names: []string{"shop"}},
+		"PostgreSQL did not accept constraint orders orders_pkey from their backups":         {failed: backupwork.FailedDamaged, detail: "CONSTRAINT orders orders_pkey", names: []string{"shop", "crm"}},
+		"it has hypertables of TimescaleDB, which come back only by hand":                    {failed: backupwork.FailedRefused, detail: "TABLE _hyper_1_1_chunk in _timescaledb_internal", names: []string{"metrics"}},
+		"it holds something that a project cannot have, table my_hyper_1":                    {failed: backupwork.FailedRefused, detail: "TABLE my_hyper_1", names: []string{"shop"}},
+		"they hold something that a project cannot have, comment on event trigger audit_ddl": {failed: backupwork.FailedRefused, detail: "COMMENT EVENT TRIGGER audit_ddl", names: []string{"shop", "crm"}},
+		"it holds something that a project cannot have":                                      {failed: backupwork.FailedRefused, names: []string{"shop"}},
 	} {
 		if got := one.why(); got != want {
 			t.Errorf("%q, want %q", got, want)
 		}
 	}
 	// The same file ends the same way every time, so another one is needed.
-	old := absent{backupwork.FailedOldStrings, "", []string{"shop", "crm"}}
+	old := absent{failed: backupwork.FailedOldStrings, names: []string{"shop", "crm"}}
 	if want := "they have the old setting standard_conforming_strings = off, which PostgreSQL 19 does not have any more. Update Redgres on the old server. The documentation in its console then shows how to turn it on, under Move to another server. Make a new backup there after that. If the old server is gone, restore the file on an empty server with PostgreSQL 18, where everything comes back as it was"; old.why() != want || old.canCome() {
 		t.Errorf("%q, another try %t", old.why(), old.canCome())
 	}

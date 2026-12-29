@@ -435,8 +435,8 @@ export function Restore() {
         therefore left out, and why. Look whether your application needs it.
       </p>
       <p>
-        The extensions that the page <Ui>Extensions</Ui> lists come back by themselves. When one is not installed here, the
-        restore names it and changes nothing. Install it on that page, then restore again.
+        The extensions that the page <Ui>Extensions</Ui> lists come back by themselves. When some are not installed here,
+        the restore names all of them and changes nothing. Install them on that page, then restore again.
       </p>
       <Terms>
         <Term name="It needs an administrator of PostgreSQL">
@@ -704,8 +704,9 @@ export function MoveServer() {
           too.
         </Term>
         <Term name="A database needs an extension">
-          The screen shows the command that installs it. When the console runs already, its page <Ui>Extensions</Ui> can
-          install it too. Then restore again. If neither knows it, look for the package yourself:{" "}
+          The screen names every one that is missing, and shows one command that installs them. When the console runs
+          already, its page <Ui>Extensions</Ui> can install them too. Then restore again. If neither knows one, look for
+          the package yourself:{" "}
           <DocLink to="restore-by-hand" at="Restore one database">
             Find the package of an extension
           </DocLink>

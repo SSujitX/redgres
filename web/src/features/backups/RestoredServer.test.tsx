@@ -146,6 +146,11 @@ it.each<[string, RestoreRun]>([
   expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
 });
 
+it("names every extension that a database needs", async () => {
+  await show(without({ crm: { failed: "extension_missing", detail: "vector", missing_extensions: ["vector", "postgis"] } }));
+  expect(words()).toContain("crm. It needs the extensions vector and postgis.");
+});
+
 it("names what is missing with the reason, and the command that adds it", async () => {
   await show(without({ crm: { failed: "extension_missing", detail: "postgis" }, wiki: { failed: "rows_differ" }, blog: { failed: "not_started" } }));
   expect(words()).toContain("Some databases did not come back:");

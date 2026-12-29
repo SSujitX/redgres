@@ -1183,14 +1183,14 @@ func TestLiveRestoreRefusesAndSurvivesTheUnusual(t *testing.T) {
 		}
 	})
 	t.Run("an extension that is not trusted", func(t *testing.T) {
-		h.sql("shop", `CREATE EXTENSION pageinspect`)
+		h.sql("shop", `CREATE EXTENSION pageinspect; CREATE EXTENSION pgrowlocks`)
 		with := h.backup(true)
 		wantRun(t, h.do(restoreOf(with, "shop", backupwork.Beside)), "")
-		h.sql("shop", `DROP EXTENSION pageinspect`)
+		h.sql("shop", `DROP EXTENSION pageinspect; DROP EXTENSION pgrowlocks`)
 		run := h.do(restoreOf(with, "shop", backupwork.Beside))
 		wantRun(t, run, backupwork.FailedExtension)
-		if run.Detail != "pageinspect" {
-			t.Errorf("it names %q", run.Detail)
+		if run.Detail != "pageinspect" || !slices.Equal(run.MissingExtensions, []string{"pageinspect", "pgrowlocks"}) {
+			t.Errorf("it names %q and %q", run.Detail, run.MissingExtensions)
 		}
 		h.sql("postgres", `ALTER DATABASE shop RENAME TO shop_elsewhere`)
 		wantRun(t, h.do(restoreOf(with, "shop", backupwork.Back)), backupwork.FailedExtension)

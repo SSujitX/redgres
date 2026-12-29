@@ -220,17 +220,24 @@ func objectText(name string) string {
 // absent are databases that do not come back for the same reason.
 type absent struct {
 	failed, detail string
+	extensions     []string // that all of them wait for
 	names          []string
 }
 
-// addAbsent keeps the order in which the reasons came.
-func addAbsent(groups []absent, name, failed, detail string) []absent {
+// addAbsent keeps the order in which the reasons came. Databases that wait for the same
+// extensions belong together, in whatever order they were turned on there.
+func addAbsent(groups []absent, name, failed, detail string, extensions []string) []absent {
 	if failed == "" {
 		return groups
 	}
-	i := slices.IndexFunc(groups, func(g absent) bool { return g.failed == failed && g.detail == detail })
+	if extensions = backupwork.ExtensionsOf(failed, detail, extensions); len(extensions) > 0 {
+		detail = ""
+	}
+	i := slices.IndexFunc(groups, func(g absent) bool {
+		return g.failed == failed && g.detail == detail && slices.Equal(slices.Sorted(slices.Values(g.extensions)), slices.Sorted(slices.Values(extensions)))
+	})
 	if i < 0 {
-		return append(groups, absent{failed, detail, []string{name}})
+		return append(groups, absent{failed, detail, extensions, []string{name}})
 	}
 	groups[i].names = append(groups[i].names, name)
 	return groups
@@ -238,14 +245,14 @@ func addAbsent(groups []absent, name, failed, detail string) []absent {
 
 func plannedAbsent(databases []backupwork.PlannedDatabase) (groups []absent) {
 	for _, d := range databases {
-		groups = addAbsent(groups, d.Name, d.Failed, d.Detail)
+		groups = addAbsent(groups, d.Name, d.Failed, d.Detail, d.MissingExtensions)
 	}
 	return groups
 }
 
 func finallyAbsent(databases []backupwork.Outcome) (groups []absent) {
 	for _, d := range databases {
-		groups = addAbsent(groups, d.Name, d.Failed, d.Detail)
+		groups = addAbsent(groups, d.Name, d.Failed, d.Detail, d.MissingExtensions)
 	}
 	return groups
 }
@@ -274,7 +281,15 @@ func (g absent) pick(one, several string) string {
 func (g absent) why() string {
 	switch g.failed {
 	case backupwork.FailedExtension:
-		return g.pick("it needs", "they need") + " the extension " + cmp.Or(g.detail, "of another program")
+		needs := g.pick("it needs", "they need") + " the extension"
+		switch n := len(g.extensions); n {
+		case 0:
+			return needs + " of another program"
+		case 1:
+			return needs + " " + g.extensions[0]
+		default: // all of them, so that nobody installs one only to hear of the next
+			return needs + "s " + listOf(g.extensions, n, n)
+		}
 	case backupwork.FailedNoSpace:
 		return "there was not enough room"
 	case backupwork.FailedMissing:

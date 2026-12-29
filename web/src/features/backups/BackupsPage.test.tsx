@@ -974,6 +974,11 @@ it.each<[string, object, string]>([
     "The restore of storefront did not work. Nothing was changed, and your application still uses the same data.It needs the extension postgis. Install it on the page Extensions and restore again. If the page does not list it, only an administrator can add it, and the database comes back only by hand. Open Extensions",
   ],
   [
+    "two extensions that are missing",
+    { failed: "extension_missing", detail: "vector", missing_extensions: ["vector", "postgis"] },
+    "It needs the extensions vector and postgis. Install them on the page Extensions and restore again. If the page does not list one of them, only an administrator can add that one, and the database comes back only by hand. Open Extensions",
+  ],
+  [
     "an undo whose user is gone",
     { action: "exchange", way: "", kept_state: "before", name: "", kept_name: "", failed: "owner_missing", detail: "storefront_user" },
     "The exchange of storefront did not work. Nothing was changed, and your application still uses the same data.The user storefront_user, to whom it belonged, is not on this server any more.",

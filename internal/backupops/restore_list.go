@@ -83,6 +83,40 @@ func readList(r io.Reader) (list []entry, from string, err error) {
 	return list, from, nil // empty for a database without anything in it
 }
 
+// lacking refuses a dump with extensions that cannot be made here: their files are missing,
+// or only a superuser can make them and nobody said yes. Without this look each would end
+// the restore alone, one after the other. here says of each extension of this server
+// whether only a superuser can make it.
+func lacking(list []entry, here map[string]bool, approved []backupwork.Extension) error {
+	known := map[string]bool{}
+	for name, super := range here {
+		known[plain(name)] = super
+	}
+	var missing, refused []string
+	for _, e := range list {
+		if e.kind != "EXTENSION" {
+			continue
+		}
+		name := e.name()
+		super, there := known[name]
+		switch {
+		case !there:
+			missing = append(missing, name)
+		case super && !slices.ContainsFunc(approved, func(x backupwork.Extension) bool { return plain(x.Name) == name }):
+			refused = append(refused, name)
+		}
+	}
+	switch {
+	case len(missing) > 0 && len(refused) > 0:
+		return noExtensions(append(missing, refused...), fmt.Errorf("the first %d are %w, and only a superuser can make the others", len(missing), errNotInstalled))
+	case len(missing) > 0:
+		return noExtensions(missing, errNotInstalled)
+	case len(refused) > 0:
+		return noExtensions(refused, errNotAllowed)
+	}
+	return nil
+}
+
 // extensionsIn are the names of the extensions in the dump.
 func extensionsIn(list []entry) map[string]bool {
 	names := map[string]bool{}
@@ -124,7 +158,8 @@ func plain(text string) string {
 // itself, so they are not missing.
 func choose(list []entry, refused map[int]bool, schemas map[string]bool, owner string) (use []int, left []backupwork.Left, err error) {
 	known := 0
-	var empty []string // publications that would stay without what they publish
+	var empty []string   // publications that would stay without what they publish
+	var missing []string // extensions
 	for _, e := range list {
 		if !refused[e.id] {
 			continue
@@ -132,7 +167,8 @@ func choose(list []entry, refused map[int]bool, schemas map[string]bool, owner s
 		known++
 		switch {
 		case e.kind == "EXTENSION":
-			return nil, nil, noExtension(e.name(), errors.New("the dump needs it"))
+			missing = append(missing, e.name())
+		case len(missing) > 0: // it may only need one of them
 		case e.kind == "SCHEMA" && schemas[e.name()]:
 		case !slices.Contains(maybeMissing, e.kind):
 			return nil, nil, &restoreError{code: backupwork.FailedRefused, detail: plain(e.kind + " " + e.name()), err: fmt.Errorf("a login without rights cannot restore %s %q", e.kind, e.name())}
@@ -142,6 +178,9 @@ func choose(list []entry, refused map[int]bool, schemas map[string]bool, owner s
 				empty = append(empty, tag[:end])
 			}
 		}
+	}
+	if len(missing) > 0 {
+		return nil, nil, noExtensions(missing, errors.New("the dump needs it"))
 	}
 	if known < len(refused) {
 		return nil, nil, failedf(backupwork.FailedRefused, "the rehearsal complained about something that is not in the list of the dump")
@@ -182,13 +221,6 @@ func rowsOf(list []entry, tables map[string]bool) (rows []entry) {
 		}
 	}
 	return rows
-}
-
-func noExtension(name string, err error) error {
-	if gone(err) {
-		return err
-	}
-	return &restoreError{code: backupwork.FailedExtension, detail: plain(name), err: fmt.Errorf("extension %q: %w", name, err)}
 }
 
 // listFile is what pg_restore --use-list reads: the numbers, in the order of the dump.

@@ -527,7 +527,7 @@ describe("the article on extensions", () => {
   });
 
   it.each(["restore", "restore-by-hand"])("%s: a restore that lacks one leads to the page that installs it", (id) => {
-    expect(show(id).text()).toHaveTextContent(id === "restore" ? "Install it on that page, then restore again." : "look on its page Extensions first");
+    expect(show(id).text()).toHaveTextContent(id === "restore" ? "Install them on that page, then restore again." : "look on its page Extensions first");
   });
 
   it("hands the names to psql as values, never as a part of the SQL", () => {
