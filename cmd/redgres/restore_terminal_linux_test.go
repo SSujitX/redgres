@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -120,12 +121,13 @@ func (w *window) types(text string) {
 	}
 }
 
-func (w *window) end(code int) {
+// end waits for the end of the command. Its code is -1 when a signal ended it.
+func (w *window) end(codes ...int) {
 	w.Helper()
 	select {
 	case <-w.ended:
-		if got := w.cmd.ProcessState.ExitCode(); got != code {
-			w.Errorf("the command ends with %d (%s) instead of %d. The terminal got\n%q", got, w.cmd.ProcessState, code, w.shown.String())
+		if got := w.cmd.ProcessState.ExitCode(); !slices.Contains(codes, got) {
+			w.Errorf("the command ends with %d (%s) instead of %v. The terminal got\n%q", got, w.cmd.ProcessState, codes, w.shown.String())
 		}
 	case <-time.After(20 * time.Second):
 		w.Fatalf("the command does not end. The terminal got\n%q", w.shown.String())
@@ -189,11 +191,14 @@ func TestWhateverEndsTheCommandLeavesNothing(t *testing.T) {
 			if err := end(w); err != nil {
 				t.Fatal(err)
 			}
-			w.end(130)
-			nothingLeft(t, dir)
 			if name == "a closed window" {
+				// Linux can send a second hangup, which comes when all is removed and nobody listens any more.
+				w.end(130, -1)
+				nothingLeft(t, dir)
 				return
 			}
+			w.end(130)
+			nothingLeft(t, dir)
 			if after := w.settings(); after != before {
 				t.Errorf("the terminal has the settings\n%+v and had\n%+v", after, before)
 			}
