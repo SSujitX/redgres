@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -38,6 +39,7 @@ type fakeDocker struct {
 	gaveUp                      bool              // Docker starts it only once a minute by now
 	rotten                      string            // the image that Docker cannot start
 	log                         string            // of the container
+	hidden                      int               // from so many lines on Docker shows nothing of it; 0 is never
 	password                    string            // when it is not the one that the console knows
 	versions                    map[string]string // of images whose name does not say it
 	started                     func()            // after every start
@@ -228,6 +230,13 @@ func (f *fakeDocker) do(args []string, words string) (string, error) {
 	case "logs":
 		if f.image == "" {
 			return "", none
+		}
+		lines := 1 << 30 // --since begins at the first one
+		if tail, ok := strings.CutPrefix(args[1], "--tail="); ok {
+			lines, _ = strconv.Atoi(tail)
+		}
+		if f.hidden > 0 && lines >= f.hidden {
+			return "", nil
 		}
 		return f.log, nil
 	case "network":
@@ -1188,6 +1197,9 @@ func TestRedisAnswersAfterItsStart(t *testing.T) {
 		"zeros in its file": {func(f *fakeDocker) {
 			f.broken, f.log = f.image, start+"Bad file format reading the append only file: make a backup of your AOF file, then use ./redis-check-aof --fix <filename>\n"+strings.Repeat("Server initialized\n", 90)
 		}, true, "then use ./redis-check-aof --fix <filename>"},
+		"Docker's log is damaged too": {func(f *fakeDocker) {
+			f.broken, f.log, f.hidden = f.image, start+"Bad file format reading the append only file\n", 200
+		}, true, start + "Bad file format reading the append only file"},
 		"half a command": {func(f *fakeDocker) {
 			f.broken, f.log = f.image, start+"Unknown command 'EX hunter2' reading the append only file: make a backup\n"
 		}, true, start + "Unknown command [hidden] reading the append only file: make a backup"},
@@ -1217,13 +1229,14 @@ func TestRedisAnswersAfterItsStart(t *testing.T) {
 
 // What Redis writes behind an open transaction would be gone after its next start.
 func TestRedisWritesItsFileAnewAfterADamagedEnd(t *testing.T) {
-	const cut = "* AOF appendonly.aof.1.incr.aof loaded anyway because aof-load-truncated is enabled\n"
+	const cut, ready = "* AOF appendonly.aof.1.incr.aof loaded anyway because aof-load-truncated is enabled\n", "* Ready to accept connections tcp\n"
 	for what, c := range map[string]struct {
 		change func(*fakeDocker)
 		want   int
 	}{
-		"a whole file":         {func(f *fakeDocker) { f.log = "Ready to accept connections\n" }, 0},
-		"it left out the end":  {func(f *fakeDocker) { f.log = cut + strings.Repeat("later\n", 20000) }, 1},
+		"a whole file":         {func(f *fakeDocker) { f.log = ready }, 0},
+		"it left out the end":  {func(f *fakeDocker) { f.log = cut + ready + strings.Repeat("later\n", 20000) }, 1},
+		"the log is damaged":   {func(f *fakeDocker) { f.log, f.hidden = cut+ready, 1 }, 1},
 		"it still reads":       {func(f *fakeDocker) { f.log, f.loading = cut, 5 }, 1},
 		"it begins once more":  {func(f *fakeDocker) { f.log, f.ends = cut, 3 }, 1},
 		"another password":     {func(f *fakeDocker) { f.log, f.password = cut, "newer" }, 0},

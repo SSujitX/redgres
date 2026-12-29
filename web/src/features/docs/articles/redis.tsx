@@ -499,6 +499,7 @@ export function RedisRestart() {
         After a power cut Redis leaves out a damaged end of its file by itself, and starts. When more is damaged, or with
         Redis 8.2, it ends at every start until somebody helps. Its log says “reading the append only file” then.
       </p>
+      <Cmd id="logs-redis" />
       <p>
         With a good backup the simplest way is to{" "}
         <DocLink to="restore" at="Redis">

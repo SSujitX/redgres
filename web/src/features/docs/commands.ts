@@ -270,6 +270,7 @@ const debianCommands: readonly ServerCommand[] = [
     group: "logs",
     title: "Log of Redis",
     text: "docker logs --tail 100 redgres-redis",
+    note: "A power cut can damage this log, too. When the newest line is old, use --tail 20: Docker shows nothing behind the damage.",
   },
   {
     id: "logs-pgadmin",

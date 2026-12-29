@@ -193,10 +193,14 @@ func (r *RedisImage) Answers(ctx context.Context) error {
 	case ctx.Err() == nil && reading.Err() != nil: // it answers, and still reads
 		return nil
 	case errors.Is(err, errUnreadable):
-		// Many lines, because the next start has written some meanwhile.
-		for _, line := range slices.Backward(r.redis.lastLines(ctx, 300, 15<<10)) {
-			if unreadable.MatchString(line) {
-				return fmt.Errorf("%w: %s", ErrRedisData, line)
+		// One start writes about 80 lines, and the next one has written some meanwhile. Docker
+		// shows nothing behind a place in this log that the same power cut has damaged, so
+		// fewer lines come first.
+		for _, count := range []int{100, 300} {
+			for _, line := range slices.Backward(r.redis.lastLines(ctx, count, 15<<10)) {
+				if unreadable.MatchString(line) {
+					return fmt.Errorf("%w: %s", ErrRedisData, line)
+				}
 			}
 		}
 		return r.redis.withLog(ctx, errors.New("Redis ends at every start"))
@@ -240,8 +244,10 @@ func (r *RedisImage) WriteAnew(ctx context.Context) {
 		return
 	}
 	var log headBuffer
-	if runDocker(tool{path: dockerBinary, both: true, stdout: &log, args: []string{"logs", "--since=" + strings.TrimSpace(since), r.redis.container}}, ctx) == nil &&
-		bytes.Contains(log.data, []byte("loaded anyway because aof-load-")) {
+	_ = runDocker(tool{path: dockerBinary, both: true, stdout: &log, args: []string{"logs", "--since=" + strings.TrimSpace(since), r.redis.container}}, ctx)
+	// A power cut damages the log as well, and Docker then shows nothing of what came later.
+	// Where this start is not in it, Redis writes its file anew to be sure.
+	if !bytes.Contains(log.data, []byte("Ready to accept connections")) || bytes.Contains(log.data, []byte("loaded anyway because aof-load-")) {
 		_, _ = r.redis.ask(ctx, "BGREWRITEAOF")
 	}
 }
