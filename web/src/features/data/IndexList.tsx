@@ -84,6 +84,7 @@ export default function IndexList({
             placeholder="Filter"
             autoComplete="off"
             spellCheck={false}
+            autoCorrect="off"
             value={filter}
             onChange={(event) => setFilter(event.target.value)}
           />

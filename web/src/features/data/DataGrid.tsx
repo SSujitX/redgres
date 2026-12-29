@@ -729,6 +729,7 @@ function CellEditor({
           autoComplete="off"
           autoCapitalize="none"
           spellCheck={false}
+          autoCorrect="off"
           placeholder={value === null ? "NULL" : undefined}
           onChange={(event) => {
             setText(event.target.value);

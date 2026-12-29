@@ -136,6 +136,7 @@ export default function NewKeyDialog({ csrf, taken, returnFocusRef, onCancel, on
               name="key_name"
               autoComplete="off"
               spellCheck={false}
+              autoCorrect="off"
               value={name}
               readOnly={submitting}
               aria-invalid={problem !== "" || undefined}

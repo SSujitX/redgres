@@ -228,6 +228,7 @@ export default function AccessDialog({ csrf, state, draft, returnFocusRef, onSen
               autoComplete="off"
               autoCapitalize="none"
               spellCheck={false}
+              autoCorrect="off"
               data-autofocus={address === "" ? undefined : true}
               value={list}
               readOnly={submitting}

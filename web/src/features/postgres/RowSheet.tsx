@@ -411,6 +411,7 @@ export default function RowSheet({
             placeholder="Search rows"
             autoComplete="off"
             spellCheck={false}
+            autoCorrect="off"
             value={searchText}
             onChange={(event) => {
               setSearchText(event.target.value);

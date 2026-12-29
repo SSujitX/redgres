@@ -44,6 +44,7 @@ export default function NameField({
         autoComplete="off"
         autoCapitalize="none"
         spellCheck={false}
+        autoCorrect="off"
         value={value}
         onChange={(event) => onChange(event.target.value)}
         required={required}

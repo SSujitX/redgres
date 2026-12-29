@@ -20,6 +20,7 @@ export default function Field({ label, hint, problem = "", onChange, ...input }:
       <input
         autoComplete="off"
         spellCheck={false}
+        autoCorrect="off"
         autoCapitalize="none"
         {...input}
         id={id}

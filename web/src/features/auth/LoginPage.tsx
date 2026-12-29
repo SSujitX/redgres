@@ -108,6 +108,7 @@ export default function LoginPage({ onSuccess, notice, command }: LoginPageProps
             autoComplete="username"
             autoCapitalize="none"
             spellCheck={false}
+            autoCorrect="off"
             value={username}
             onChange={(event) => setUsername(event.target.value)}
             required

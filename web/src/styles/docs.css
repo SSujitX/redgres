@@ -175,6 +175,12 @@
     position: absolute;
     inset: min(0px, calc(50% - 22px)) -8px;
   }
+
+  /* Two links in one text can stand below each other. With less room around them, neither lies over the other. */
+  button.doc-link:has(~ button.doc-link)::before,
+  button.doc-link ~ button.doc-link::before {
+    inset-block: -6px;
+  }
 }
 
 .docs-back {
@@ -470,7 +476,7 @@
   .docs-page-reading .docs-index {
     position: sticky;
     top: var(--topbar-height);
-    max-height: calc(100vh - var(--topbar-height));
+    max-height: calc(100dvh - var(--topbar-height));
     margin-left: calc(var(--space-3) * -1);
     padding: 0 0 var(--space-5) var(--space-3);
     overflow-y: auto;
@@ -543,7 +549,7 @@
   .doc-toc > div {
     position: sticky;
     top: calc(var(--topbar-height) + var(--space-5));
-    max-height: calc(100vh - var(--topbar-height) - var(--space-5) * 2);
+    max-height: calc(100dvh - var(--topbar-height) - var(--space-5) * 2);
     overflow-y: auto;
   }
 

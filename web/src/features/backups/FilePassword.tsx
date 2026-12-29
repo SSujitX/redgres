@@ -56,6 +56,7 @@ export default function FilePassword({
         autoComplete="off"
         autoCapitalize="none"
         spellCheck={false}
+        autoCorrect="off"
         data-autofocus={first || undefined}
         shown={shown}
         onShownChange={setShown}
