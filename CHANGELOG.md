@@ -6,9 +6,15 @@ What is not released yet stands under "Unreleased": one to three sentences about
 
 ## Unreleased
 
+A repair of the backups, which the many tests of 1.6.1 brought to light.
+
 ### Changed
 
 - Bun 1.5.0 builds the web pages, in the place of Node and npm. Whoever builds from source needs it and Go. A server that installs a release needs neither, and `install-dev.sh` brings both itself.
+
+### Fixed
+
+- **A backup no longer comes out without Redis for no reason.** It happened to about one in a thousand, when it began in the very first moment of a second: Redgres took the file that Redis had just saved for an old one, left it out and said that Redis could not be saved. The next backup had it again.
 
 ## 1.6.1 (2026-12-29)
 

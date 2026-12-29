@@ -130,7 +130,7 @@ func (r *redisSource) copyRDB(ctx context.Context, file *os.File) error {
 	if header.Typeflag != tar.TypeReg {
 		return errors.New("the dump is not a regular file")
 	}
-	if header.ModTime.Before(r.snapshot.SavedAt.Truncate(time.Second)) {
+	if olderThanSave(header.ModTime, r.snapshot.SavedAt) {
 		return fmt.Errorf("the dump in %s is older than the save, so it is not the configured server's data directory", redisContainer)
 	}
 	if _, err := io.Copy(file, archive); err != nil {
@@ -138,6 +138,14 @@ func (r *redisSource) copyRDB(ctx context.Context, file *os.File) error {
 	}
 	_, err = io.Copy(io.Discard, reader)
 	return err
+}
+
+// olderThanSave tells a dump of another server from the one that was just saved. Linux gives a
+// file the time of its last tick, which lies up to 10 ms behind the clock that Redis reads, and
+// the archive has whole seconds only: a save in the first moment of a second seems to be from
+// the second before.
+func olderThanSave(file, savedAt time.Time) bool {
+	return file.Before(savedAt.Add(-time.Second).Truncate(time.Second))
 }
 
 func (r *redisSource) restoreTest(ctx context.Context, set *backupSet, _ string, guarded guard) error {
