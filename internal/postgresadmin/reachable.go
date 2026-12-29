@@ -14,11 +14,12 @@ const (
 	ReasonStarting           = "starting"
 	ReasonAuthFailed         = "auth_failed"
 	ReasonPermissionDenied   = "permission_denied"
+	ReasonWrongVersion       = "wrong_version"
 )
 
 // Unavailable is a 503 that knows why: PostgreSQL or PgBouncer runs and has answered,
-// but let the console not do what it asked for. Message is one of the fixed messages
-// below and never the text of the server.
+// but let the console not do what it asked for. Message is made here and
+// never the text of the server.
 type Unavailable struct {
 	Reason  string
 	Message string

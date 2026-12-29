@@ -62,7 +62,7 @@ func TestLiveRedisPingStatusACL(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	svc, closer, err := redisadmin.Open(ctx, cfg)
+	svc, closer, err := redisadmin.Open(cfg)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}

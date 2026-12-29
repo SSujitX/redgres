@@ -99,27 +99,6 @@ func TestExpectedValuesCannotWidenSupport(t *testing.T) {
 	}
 }
 
-func TestPostgreSQLMajorFromVersionNum(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		num  int
-		want int
-		ok   bool
-	}{
-		{num: 170011, want: 17, ok: true},
-		{num: 180006, want: 18, ok: true},
-		{num: 160000, want: 16, ok: true},
-		{num: 0, want: 0, ok: false},
-		{num: 90600, want: 9, ok: true},
-	}
-	for _, tc := range cases {
-		got, ok := PostgreSQLMajorFromVersionNum(tc.num)
-		if ok != tc.ok || got != tc.want {
-			t.Fatalf("version_num %d: got (%d, %v) want (%d, %v)", tc.num, got, ok, tc.want, tc.ok)
-		}
-	}
-}
-
 func TestRedisSeriesFromVersion(t *testing.T) {
 	t.Parallel()
 	ok := []struct {

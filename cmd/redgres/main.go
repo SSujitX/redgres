@@ -184,12 +184,7 @@ func run(args []string) error {
 	}
 	defer closePG()
 
-	ops := operations.NewStore(db)
-	if err := ops.Reconcile(context.Background(), postgresadmin.NewDuplicateProbe(pg), postgresadmin.NewDuplicateCompensator(pg), time.Now().UTC()); err != nil {
-		return err
-	}
-
-	rd, closeRD, err := redisadmin.Open(context.Background(), cfg)
+	rd, closeRD, err := redisadmin.Open(cfg)
 	if err != nil {
 		return err
 	}
@@ -197,7 +192,7 @@ func run(args []string) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	go pollQueuedDuplicates(ctx, ops, pg, audit.Store{DB: db}, log)
+	go pollQueuedDuplicates(ctx, &duplicateWorker{store: operations.NewStore(db), pg: pg, auditor: audit.Store{DB: db}, log: log})
 
 	api := httpapi.New(cfg, db, assets, log, pg, rd)
 	handler := api.Handler()
@@ -281,26 +276,70 @@ func run(args []string) error {
 	}
 }
 
-// reconcileInterval spaces the retries of duplicates whose outcome is still unknown.
-const reconcileInterval = 30 * time.Second
+const (
+	// reconcileInterval spaces the retries of duplicates whose outcome is still unknown.
+	reconcileInterval = 30 * time.Second
+	// answerInterval is how often the worker asks for PostgreSQL before its first Reconcile.
+	answerInterval = 3 * time.Second
+	answerTimeout  = 5 * time.Second
+)
+
+// duplicateWorker settles what an earlier console left unfinished before it makes a new
+// copy. It asks PostgreSQL first: without an answer nothing can be settled, and an outage
+// must not use up the time after which Reconcile gives a copy up. Until then the locks of
+// that copy stay in the control state and keep every other change away from its databases.
+type duplicateWorker struct {
+	store   operations.Store
+	pg      *postgresadmin.Service
+	auditor postgresadmin.DuplicateAuditor
+	log     *slog.Logger
+
+	settled bool // Reconcile has worked once
+	looked  time.Time
+	// Of each trouble the log gets one line, until it is over.
+	recoveryFails, workFails bool
+}
+
+func (w *duplicateWorker) tick(ctx context.Context, now time.Time) {
+	pause := reconcileInterval
+	if !w.settled {
+		pause = answerInterval
+	}
+	if now.Sub(w.looked) >= pause {
+		w.looked = now
+		if w.postgresAnswers(ctx) {
+			err := w.store.Reconcile(ctx, postgresadmin.NewDuplicateProbe(w.pg), postgresadmin.NewDuplicateCompensator(w.pg), now.UTC())
+			w.note(ctx, &w.recoveryFails, err, "duplicate recovery did not finish")
+			w.settled = w.settled || err == nil
+		}
+	}
+	if w.settled {
+		err := postgresadmin.RunQueuedDuplicates(ctx, w.store, w.pg, w.auditor)
+		w.note(ctx, &w.workFails, err, "duplicate worker did not finish")
+	}
+}
+
+func (w *duplicateWorker) postgresAnswers(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, answerTimeout)
+	defer cancel()
+	err := w.pg.Ping(ctx)
+	return err == nil || errors.Is(err, postgresadmin.ErrNotConfigured)
+}
+
+func (w *duplicateWorker) note(ctx context.Context, fails *bool, err error, text string) {
+	if ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) {
+		return
+	}
+	if err != nil && !*fails {
+		w.log.Error(text)
+	}
+	*fails = err != nil
+}
 
 // pollQueuedDuplicates is the only duplicate worker. Reconcile runs on the same
 // goroutine, so every row it finds running or compensating is really orphaned.
-func pollQueuedDuplicates(ctx context.Context, store operations.Store, pg *postgresadmin.Service, auditor postgresadmin.DuplicateAuditor, log *slog.Logger) {
-	probe, compensator := postgresadmin.NewDuplicateProbe(pg), postgresadmin.NewDuplicateCompensator(pg)
-	reconciled := time.Now()
-	run := func() {
-		if time.Since(reconciled) >= reconcileInterval {
-			if err := store.Reconcile(ctx, probe, compensator, time.Now().UTC()); err != nil && ctx.Err() == nil {
-				log.Error("duplicate recovery did not finish")
-			}
-			reconciled = time.Now()
-		}
-		if err := postgresadmin.RunQueuedDuplicates(ctx, store, pg, auditor); err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
-			log.Error("duplicate worker did not finish")
-		}
-	}
-	run()
+func pollQueuedDuplicates(ctx context.Context, worker *duplicateWorker) {
+	worker.tick(ctx, time.Now())
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {
@@ -308,7 +347,7 @@ func pollQueuedDuplicates(ctx context.Context, store operations.Store, pg *postg
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			run()
+			worker.tick(ctx, time.Now())
 		}
 	}
 }

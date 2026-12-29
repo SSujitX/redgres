@@ -188,41 +188,37 @@ func TestPoolCatalogSavedRoleNamesNilPoolIsVaultUnavailable(t *testing.T) {
 	}
 }
 
-func TestCheckServerVersionNumConsumesRelease(t *testing.T) {
-	ok := []struct {
-		raw      string
+func TestCheckServerVersion(t *testing.T) {
+	for _, tc := range []struct {
+		version  string
 		expected int
 	}{
-		{raw: "170011", expected: 0},
-		{raw: "180006", expected: 0},
-		{raw: "170011", expected: 17},
-		{raw: "180006", expected: 18},
-		{raw: "190000", expected: 0},
-		{raw: "190000", expected: 19},
-	}
-	for _, tc := range ok {
-		if err := checkServerVersionNum(tc.raw, tc.expected); err != nil {
-			t.Fatalf("raw=%s expected=%d: %v", tc.raw, tc.expected, err)
+		{"17.11 (Ubuntu 17.11-1.pgdg24.04+1)", 0},
+		{"17.11", 17},
+		{"18.6 (Debian 18.6-1.pgdg13+2)", 18},
+		{"19.1", 0},
+		{"19beta2", 19},
+	} {
+		if err := checkServerVersion(tc.version, tc.expected); err != nil {
+			t.Fatalf("%q, expected %d: %v", tc.version, tc.expected, err)
 		}
 	}
-
-	denied := []struct {
-		raw      string
+	for _, tc := range []struct {
+		version  string
 		expected int
+		says     string
 	}{
-		{raw: "garbage", expected: 0},
-		{raw: "160000", expected: 0},
-		{raw: "200000", expected: 0},
-		{raw: "190000", expected: 18},
-		{raw: "180006", expected: 17},
-		{raw: "170011", expected: 18},
-		{raw: "180006", expected: 19},
-		{raw: "", expected: 0},
-	}
-	for _, tc := range denied {
-		err := checkServerVersionNum(tc.raw, tc.expected)
-		if !errors.Is(err, ErrUnavailable) {
-			t.Fatalf("raw=%s expected=%d: err=%v", tc.raw, tc.expected, err)
+		{"", 0, "PostgreSQL does not say which version it is"},
+		{"garbage", 0, "PostgreSQL does not say which version it is"},
+		{"16.4", 0, "PostgreSQL 16 runs, and this version of Redgres does not work with it."},
+		{"20.0", 0, "PostgreSQL 20 runs, and this version of Redgres does not work with it."},
+		{"19.1", 18, "PostgreSQL 19 runs, but the settings of Redgres expect 18"},
+		{"18.6", 19, "PostgreSQL 18 runs, but the settings of Redgres expect 19"},
+	} {
+		err := checkServerVersion(tc.version, tc.expected)
+		var refused Unavailable
+		if !errors.Is(err, ErrUnavailable) || !errors.As(err, &refused) || refused.Reason != ReasonWrongVersion || !strings.HasPrefix(refused.Message, tc.says) {
+			t.Fatalf("%q, expected %d: %v", tc.version, tc.expected, err)
 		}
 	}
 }

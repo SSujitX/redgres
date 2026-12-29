@@ -41,7 +41,8 @@ func TestCheckServerSeriesMemoryInfoFixtures(t *testing.T) {
 			}
 			err = checkServerSeries(got, tc.expected)
 			if tc.wantErr {
-				if !errors.Is(err, ErrUnavailable) {
+				var refused Unavailable
+				if !errors.Is(err, ErrUnavailable) || !errors.As(err, &refused) || refused.Reason != ReasonWrongVersion {
 					t.Fatalf("err = %v", err)
 				}
 				return

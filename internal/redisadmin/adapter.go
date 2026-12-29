@@ -23,8 +23,6 @@ func init() {
 	redis.SetLogger(discardLog{})
 }
 
-const redisInfoTimeout = 2 * time.Second
-
 type goRedisClient struct {
 	inner *redis.Client
 }
@@ -154,7 +152,9 @@ func aclLogEntry(raw any) ACLLogEntry {
 	return out
 }
 
-func Open(ctx context.Context, cfg config.Config) (*Service, func(), error) {
+// Open refuses settings that cannot work, and asks Redis nothing: the console has to start
+// also while Redis does not answer. Every connection checks which Redis it has reached.
+func Open(cfg config.Config) (*Service, func(), error) {
 	noop := func() {}
 	if !cfg.RedisConfigured() {
 		if cfg.Production() {
@@ -166,21 +166,8 @@ func Open(ctx context.Context, cfg config.Config) (*Service, func(), error) {
 	if err != nil {
 		return nil, noop, err
 	}
-	adminUser := opts.Username
 	client := redis.NewClient(opts)
-	closer := func() { _ = client.Close() }
-	probeCtx, cancel := context.WithTimeout(ctx, redisInfoTimeout)
-	defer cancel()
-	info, err := client.Info(probeCtx, "server").Result()
-	if err != nil {
-		closer()
-		return nil, noop, ErrUnavailable
-	}
-	if err := checkServerSeries(info, cfg.RedisExpectedSeries); err != nil {
-		closer()
-		return nil, noop, err
-	}
-	return &Service{client: goRedisClient{inner: client}, adminUser: adminUser}, closer, nil
+	return &Service{client: goRedisClient{inner: client}, adminUser: opts.Username}, func() { _ = client.Close() }, nil
 }
 
 func adminOptions(cfg config.Config) (*redis.Options, error) {
@@ -194,18 +181,35 @@ func adminOptions(cfg config.Config) (*redis.Options, error) {
 	}
 	opts.MaxRetries = 1
 	opts.ContextTimeoutEnabled = true
+	opts.OnConnect = func(ctx context.Context, conn *redis.Conn) error {
+		info, err := conn.Info(ctx, "server").Result()
+		if err != nil {
+			return err
+		}
+		if err := checkServerSeries(info, cfg.RedisExpectedSeries); err != nil {
+			// The client passes on only what is inside of the error.
+			return fmt.Errorf("version of Redis: %w", err)
+		}
+		return nil
+	}
 	boundReplies(opts)
 	return opts, nil
 }
 
+// checkServerSeries refuses a Redis that nobody tested Redgres with, and one that is not
+// the one that the settings expect. Its series is no secret, so the message may name it.
 func checkServerSeries(info, expected string) error {
-	version := parseInfo(info)["redis_version"]
-	series, err := release.RedisSeriesFromVersion(version)
-	if err != nil || !release.SupportedRedisSeries(series) {
-		return ErrUnavailable
+	series, err := release.RedisSeriesFromVersion(parseInfo(info)["redis_version"])
+	message := ""
+	switch {
+	case err != nil:
+		message = "Redis does not say which version it is, so Redgres does not use it."
+	case !release.SupportedRedisSeries(series):
+		message = "Redis " + series + " runs, and this version of Redgres does not work with it."
+	case expected != "" && expected != series:
+		message = "Redis " + series + " runs, but the settings of Redgres expect " + expected + " (REDGRES_REDIS_EXPECTED_SERIES)."
+	default:
+		return nil
 	}
-	if expected != "" && (expected != series || !release.SupportedRedisSeries(expected)) {
-		return fmt.Errorf("%w: REDGRES_REDIS_EXPECTED_SERIES", ErrUnavailable)
-	}
-	return nil
+	return Unavailable{ReasonWrongVersion, message}
 }

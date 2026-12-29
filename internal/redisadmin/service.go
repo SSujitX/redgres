@@ -99,8 +99,15 @@ func (s *Service) Ping(ctx context.Context) error {
 	if s == nil || s.client == nil {
 		return ErrNotConfigured
 	}
-	if err := s.client.Ping(ctx); err != nil {
-		return ErrUnavailable
+	return s.ping(ctx)
+}
+
+// ping takes the answer of a Redis that cannot save its data for one: PING is refused then
+// like a change, and everything that only reads still works. CannotSave of the Metrics says
+// what is wrong.
+func (s *Service) ping(ctx context.Context) error {
+	if err := classifyRedisError(s.client.Ping(ctx)); err != nil && !errors.Is(err, ErrCannotSave) {
+		return err
 	}
 	return nil
 }
@@ -495,8 +502,8 @@ func (s *Service) Status(ctx context.Context) (Metrics, error) {
 		return Metrics{}, ErrNotConfigured
 	}
 	start := time.Now()
-	if err := s.client.Ping(ctx); err != nil {
-		return Metrics{}, classifyRedisError(err)
+	if err := s.ping(ctx); err != nil {
+		return Metrics{}, err
 	}
 	latencyMS := float64(time.Since(start).Microseconds()) / 1000.0
 	info, err := s.client.Info(ctx)
@@ -516,18 +523,17 @@ func (s *Service) Status(ctx context.Context) (Metrics, error) {
 	return metrics, nil
 }
 
+// classifyRedisError tells what Redis answered from no answer at all.
 func classifyRedisError(err error) error {
 	if err == nil {
 		return nil
 	}
+	var known Unavailable
+	if errors.As(err, &known) {
+		return known
+	}
 	if errors.Is(err, ErrNotConfigured) {
 		return ErrNotConfigured
-	}
-	if errors.Is(err, ErrAuthFailed) {
-		return ErrAuthFailed
-	}
-	if errors.Is(err, ErrPermissionDenied) {
-		return ErrPermissionDenied
 	}
 	if errors.Is(err, ErrUnavailable) {
 		return ErrUnavailable
@@ -538,6 +544,10 @@ func classifyRedisError(err error) error {
 		return ErrAuthFailed
 	case strings.Contains(upper, "NOPERM"):
 		return ErrPermissionDenied
+	case strings.HasPrefix(upper, "LOADING"):
+		return ErrStarting
+	case strings.HasPrefix(upper, "MISCONF"):
+		return ErrCannotSave
 	default:
 		return ErrUnavailable
 	}

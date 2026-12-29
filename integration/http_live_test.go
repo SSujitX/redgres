@@ -191,7 +191,7 @@ func buildLivePostgresHTTPServer(t *testing.T, redisURLFile string, cfgExtra fun
 		t.Fatalf("postgresadmin.Open: %v", err)
 	}
 	t.Cleanup(pgCloser)
-	rdSvc, rdCloser, err := redisadmin.Open(ctx, cfg)
+	rdSvc, rdCloser, err := redisadmin.Open(cfg)
 	if err != nil {
 		t.Fatalf("redisadmin.Open: %v", err)
 	}
