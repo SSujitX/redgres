@@ -100,7 +100,7 @@ redgres_postgres_connections() {
 # restarts it every five seconds, but gives up after a minute. ARG: MAJOR
 redgres_postgres_comes_back() {
   if redgres_is_rhel; then
-    redgres_write_drop_in "$(redgres_postgres_unit "$1")" <<'EOF'
+    redgres_write_drop_in "$(redgres_postgres_unit "$1")" <<'EOF' || return 1
 # Redgres (ADR-033): PostgreSQL comes back also when the disk was full for longer. The unit of
 # the package starts it every five seconds, and gives up for good after ten starts in two minutes.
 [Unit]
@@ -109,7 +109,7 @@ StartLimitIntervalSec=0
 [Service]
 OOMPolicy=continue
 EOF
-    return
+    return 0
   fi
   redgres_write_drop_in "$(redgres_postgres_unit "$1")" <<'EOF'
 # Redgres (ADR-033): PostgreSQL comes back when it ended by itself. What stops it with
