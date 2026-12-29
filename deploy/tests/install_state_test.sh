@@ -298,18 +298,42 @@ t 'an update adds the line for a damaged end of the data once, for the Redis tha
   ! grep restart "${W}/calls" || exit 1; state=restarting; sets redis:8.12.2@sha256:aa redis:8.12.2@sha256:aa; has; [[ "$(grep -c "^restart redgres-redis$" "${W}/calls")" -eq 1 ]]
   : >"${W}/refuses"; sets redis:8.12.2@sha256:aa redis:8.12.2@sha256:aa && exit 1; cmp "${conf}" "${W}/before"'
 t 'the way back to a version that does not repair the file of Redis takes the line out' "${fixture_redis}"'
-  redgres_write_file() { cat >"$1.next"; chmod "$2" "$1.next"; mv "$1.next" "$1"; }; redgres_docker() { echo "${state}"; }
+  redgres_write_file() { cat >"$1.next"; chmod "$2" "$1.next"; mv "$1.next" "$1"; }; redgres_redis_write_anew() { :; }
+  redgres_docker() { [[ -n "${says}" ]] && echo "${says}"; }
   conf="${W}/etc/redis.conf"; redgres_write_redis_conf 8.2; cp "${conf}" "${W}/without"; redgres_redis_fit_conf 8.12; cp "${conf}" "${W}/with"
-  echo "old program" >"${W}/old"; echo "new program BGREWRITEAOF" >"${W}/new"; state=running
+  echo "old program" >"${W}/old"; echo "new program BGREWRITEAOF" >"${W}/new"; says=running
   redgres_redis_for_older "${W}/new"; cmp "${conf}" "${W}/with"
   redgres_redis_for_older "${W}/old" >"${W}/out"; cmp "${conf}" "${W}/without"; grep -q "without aof-load-corrupt-tail-max-size" "${W}/out"
   redgres_redis_for_older "${W}/old" >"${W}/out"; cmp "${conf}" "${W}/without"; [[ ! -s "${W}/out" ]]
   # It is still on its way up, and needs the line for that. One of the owner is his.
-  cp "${W}/with" "${conf}"; state=restarting; redgres_redis_for_older "${W}/old"; cmp "${conf}" "${W}/with"; state=running
+  cp "${W}/with" "${conf}"; says=restarting; redgres_redis_for_older "${W}/old"; cmp "${conf}" "${W}/with"
+  # Docker does not say how it is.
+  says=""; fails redgres_redis_for_older "${W}/old"; cmp "${conf}" "${W}/with"; says=running
   { cat "${W}/without"; echo "aof-load-corrupt-tail-max-size 0"; } >"${conf}"; cp "${conf}" "${W}/own"; redgres_redis_for_older "${W}/old"; cmp "${conf}" "${W}/own"
   # Both ways back do it, and neither ends for it.
   for f in redgres_rollback_apply redgres_restore_previous_release; do [[ "$(declare -f "${f}")" == *redgres_redis_fits_release* ]] || { echo "${f}"; exit 1; }; done
-  redgres_redis_for_older() { redgres_die no; }; REDGRES_OPT_ROOT=/opt/redgres redgres_redis_fits_release "${W}/old" >"${W}/out" 2>&1; grep -q "were not changed" "${W}/out"'
+  redgres_redis_for_older() { redgres_die "limit ${REDGRES_DOCKER_LIMIT}"; }; REDGRES_OPT_ROOT=/opt/redgres redgres_redis_fits_release "${W}/old" >"${W}/out" 2>&1; grep -q "were not changed" "${W}/out"; grep -qx "limit 20" "${W}/out"'
+t 'the way back has Redis write its file anew when it left out a damaged end' "${fixture_redis}"'
+  redgres_write_file() { cat >"$1.next"; mv "$1.next" "$1"; }; echo "old program" >"${W}/old"; echo pw >"${W}/etc/redis.pass"
+  redgres_docker() {
+    case "$*" in
+      *State.Status*) echo running ;; *State.StartedAt*) echo 2026-12-30T01:02:03.4Z ;; "logs --since 2026-12-30T01:02:03.4Z redgres-redis") printf "%s\n" "${wrote}" >&2 ;;
+      *" df "*) printf "     Avail\n%s\n" "${room}" ;;
+      "exec -i"*) while read -r line; do case "${line}" in AUTH*) echo OK ;; INFO) printf "%s\r\n" "${knows[@]}" ;; *) echo "${line}" >>"${W}/asked"; echo "${says}" ;; esac; done ;;
+    esac
+  }
+  back() { printf "%s\n" "appendonly yes" "${REDGRES_REDIS_TAIL_NOTE}" "aof-load-corrupt-tail-max-size 16777216" >"${W}/etc/redis.conf"; : >"${W}/asked"; redgres_redis_for_older "${W}/old" >"${W}/out"; ! grep corrupt "${W}/etc/redis.conf" || exit 1; }
+  asked() { [[ "$(<"${W}/asked")" == BGREWRITEAOF ]]; }; helps() { grep -Fq "redis-cli BGREWRITEAOF" "${W}/out"; }
+  ready="* Ready to accept connections tcp"; damaged="# AOF loaded anyway because aof-load-corrupt-tail-max-size is enabled"; says="Background append only file rewriting started"
+  knows=(loading:0 aof_last_rewrite_time_sec:-1 aof_last_bgrewrite_status:ok used_memory:1000 used_memory_human:1K) room=268436457
+  wrote="${ready}"; back; [[ ! -s "${W}/asked" ]]; ! helps || exit 1
+  wrote="${damaged}"$'"'\n'"'"${ready}"; back; asked; ! helps || exit 1; grep -q "writes its file anew now" "${W}/out"
+  # A power cut damages this log as well.
+  wrote=""; back; asked; wrote="${damaged}"
+  # It did so already, or tried in vain.
+  knows[1]=aof_last_rewrite_time_sec:2; back; [[ ! -s "${W}/asked" ]]; ! helps || exit 1; knows[2]=aof_last_bgrewrite_status:err; back; asked
+  # Where it does not begin, the owner reads what to do. PostgreSQL stops on a full disk.
+  room=268436456; back; [[ ! -s "${W}/asked" ]]; helps; room=268436457 says="LOADING Redis is loading the dataset in memory"; back; asked; helps; knows=(); back; [[ ! -s "${W}/asked" ]]; helps'
 t 'PostgreSQL and Redis get a share of the memory of the server, once' '
   redgres_write_file() { cat >"$1"; }; postgres_version=18; export REDGRES_MEMINFO="${W}/meminfo" REDGRES_POSTGRES_CONF_ROOT="${W}/pg"
   redgres_ensure_postgres_confdir() { mkdir -p "$1"; }; f="${W}/pg/18/main/conf.d/redgres-memory.conf"
@@ -2252,6 +2276,14 @@ image rm id-used:1@sha256:cc" ]]
   : >"${W}/log"; redgres_remove_replaced_images "" same:1; [[ ! -s "${W}/log" ]]'
 
 # --- Redis for the containers of the owner ---
+t 'a question to a Docker or a Redis that says nothing ends by itself' '
+  printf "#!/bin/bash\n[[ \"\$1\" != exec ]] || exec sleep 60\necho \"\$#: \$*\"\n" >"${W}/docker"; chmod +x "${W}/docker"
+  eval "$(declare -f redgres_docker | sed "s#/usr/bin/docker#${W}/docker#")"; eval "$(declare -f redgres_redis_cli | sed "s/DOCKER_LIMIT=20/DOCKER_LIMIT=1/")"
+  printf secret >"${W}/etc/redis.pass"; SECONDS=0; fails redgres_redis_live_users redgres-redis; REDGRES_DOCKER_LIMIT=1 fails redgres_docker exec redgres-redis true; ((SECONDS < 40))
+  # Without one it waits as long as it takes, such as for a download.
+  [[ "$(redgres_docker compose "a b")" == "2: compose a b" && "$(REDGRES_DOCKER_LIMIT=9 redgres_docker compose "a b")" == "2: compose a b" ]]
+  # The console is stopped at these places.
+  body="$(declare -f redgres_update_apply)"; for f in redgres_update_redis_conf redgres_redis_network; do [[ "${body}" == *"REDGRES_DOCKER_LIMIT=20 ${f}"* ]] || { echo "${f}"; exit 1; }; done'
 redis_network='
   export PATH=/usr/bin:/bin; printf secret >"${W}/etc/redis.pass"; echo REDGRES_ENVIRONMENT=production >"${W}/etc/redgres.env"
   redgres_redis_compose_yaml image@sha256:aa >"${W}/etc/redis-compose.yml"; : >"${W}/networks"; echo redgres_default >"${W}/joined"
@@ -2452,15 +2484,32 @@ t 'a run that is cut off while other settings are tried does not cost the owner 
   cut_off() { cp "${W}/mine" "${env}"; ( redgres_probe_or_former_settings ) || true; ! cmp -s "${env}" "${W}/mine"; cmp "${env}.tried" "${W}/mine"; }
   # The way back of the same run finds them, before it does anything else, and so does the next command after a power cut.
   cut_off; fails redgres_restore_previous_release "" "${W}/current"; cmp "${env}" "${W}/mine"; [[ ! -e "${env}.tried" && ! -e "${env}.refused" ]]
-  cut_off; : >"${W}/calls"; redgres_recover_unfinished; cmp "${env}" "${W}/mine"; [[ ! -e "${env}.tried" && "$(<"${W}/calls")" == "restart redgres.service" ]]
+  cut_off; : >"${W}/calls"; redgres_recover_unfinished; cmp "${env}" "${W}/mine"; [[ ! -e "${env}.tried" && ! -e "${env}.trial" && "$(<"${W}/calls")" == "restart redgres.service" ]]
   : >"${W}/calls"; redgres_recover_unfinished; [[ ! -s "${W}/calls" ]]
+  # Weeks later the owner has corrected the file, or the console has written his domain into it.
+  cut_off; echo REDGRES_BASE_URL=https://db.example.test >>"${env}"; cp "${env}" "${W}/newer"; redgres_recover_unfinished >"${W}/out"; cmp "${env}" "${W}/newer"; cmp "${env}.refused" "${W}/mine"
+  grep -q "^settings: .*redgres.env.refused" "${W}/out"; [[ ! -e "${env}.tried" && ! -e "${env}.trial" ]]; rm "${env}.refused"
+  # Cut off before the others were complete, and beside what an earlier run left.
+  cp "${W}/mine" "${env}"; echo old >"${env}.trial"; ( redgres_put_settings() { cat >"$1"; exit 129; }; redgres_probe_or_former_settings ) || true
+  ! cmp -s "${env}" "${W}/mine" || exit 1; redgres_recover_unfinished; cmp "${env}" "${W}/mine"
   # The console runs, and PostgreSQL is away: settings that lead to the same one are not tried at all.
   : >"${W}/console"; redgres_probe_healthz() { return 1; }
-  cp "${W}/mine" "${env}"; fails redgres_probe_or_former_settings; [[ -s "${W}/calls" ]]; cmp "${env}" "${W}/mine"
+  # The console goes on with those of the file, and not with the others that it was started with.
+  systemctl() { echo "$* $(sed -n "s/^REDGRES_POSTGRES_HOST=//p" "${env}")" >>"${W}/calls"; }; redgres_healthz_answers() { [[ -e "${W}/console" && "${1:-}" != postgres ]]; }; redgres_postgres_lets_in() { return 1; }
+  : >"${W}/calls"; cp "${W}/mine" "${env}"; fails redgres_probe_or_former_settings; [[ "$(tr "\n" ";" <"${W}/calls")" == "restart redgres.service 127.0.0.1;restart redgres.service 192.0.2.1;" ]]; cmp "${env}" "${W}/mine"
   sed -i "s/192.0.2.1/127.0.0.1/" "${W}/mine"; cp "${W}/mine" "${env}"; : >"${W}/calls"
-  fails redgres_probe_or_former_settings; cmp "${env}" "${W}/mine"; [[ ! -s "${W}/calls" && ! -e "${env}.tried" ]]
+  fails redgres_probe_or_former_settings; cmp "${env}" "${W}/mine"; [[ ! -s "${W}/calls" && ! -e "${env}.tried" && ! -e "${env}.trial" ]]
   # What keeps a console from starting can stand in another line.
   rm "${W}/console"; fails redgres_probe_or_former_settings; [[ -s "${W}/calls" ]]; cmp "${env}" "${W}/mine"'
+t 'no line that only systemd or the driver reads keeps an update away' "${releases}"'
+  export REDGRES_ENV_FILE="${W}/etc/redgres.env"; env="${REDGRES_ENV_FILE}"; mkdir -p "${REDGRES_OPT_ROOT}"; systemctl() { :; }
+  printf "%s\n" REDGRES_POSTGRES_HOST=127.0.0.1 REDGRES_POSTGRES_PORT=5432 >"${W}/opt/.last-settings"
+  # The console runs, but does not get into PostgreSQL with these. Root does.
+  redgres_healthz_answers() { [[ "${1:-}" != postgres ]] || ! grep -Eq "^ |^PG" "${env}"; }; redgres_probe_healthz() { redgres_healthz_answers && redgres_healthz_answers postgres; }; redgres_postgres_lets_in() { :; }
+  for line in " REDGRES_POSTGRES_PORT=1" PGTARGETSESSIONATTRS=standby; do
+    { cat "${W}/opt/.last-settings"; echo "${line}"; } >"${env}"; redgres_probe_or_former_settings >"${W}/out"; ! grep -Fxq -- "${line}" "${env}" || exit 1
+    grep -Fxq -- "${line}" "${env}.refused"; [[ ! -e "${env}.tried" && ! -e "${env}.trial" ]]
+  done'
 t 'an update is not to blame for what did not answer before' "${releases}"'
   REDGRES_OPT_ROOT=/opt/redgres; systemctl() { echo "$*" >>"${W}/calls"; }
   redgres_probe_or_former_settings() { return 1; }; redgres_keep_settings() { :; }; /usr/bin/sleep() { :; }
@@ -2468,7 +2517,7 @@ t 'an update is not to blame for what did not answer before' "${releases}"'
   after() { quiet="$1"; [[ "$(redgres_silent_services)" == "$2" ]] || { echo "$1"; exit 1; }; }
   after "" ""; after "redis" "redis "; after "postgres redis" "postgres redis "
   quiet=redis REDGRES_SILENT_BEFORE="redis "; redgres_answers >"${W}/out"
-  grep -qx "NOTICE: Redgres does not get into Redis. That was so before, too." "${W}/out"; grep -qx "restart redgres.service" "${W}/calls"
+  grep -qx "NOTICE: Redgres does not get into Redis. That was so before, too." "${W}/out"
   grep -q "^Everything else is done" "${W}/out"
   REDGRES_SILENT_BEFORE="postgres redis "; redgres_answers >"${W}/out"; quiet="postgres redis"; redgres_answers >"${W}/out"
   # Without PostgreSQL a part of the update is missing. A rollback has no such part.
@@ -2527,7 +2576,16 @@ PY
   # Only the PostgreSQL of the installer is asked with the password of the console.
   redgres_listens() { :; }; redgres_postgres_signs_in() { : >"${W}/signs"; return 1; }
   settings 5432 "${well}"; silent ""; [[ ! -e "${W}/signs" ]]
-  echo REDGRES_POSTGRES_USER=redgres_admin >>"${W}/env"; silent "postgres "; [[ -e "${W}/signs" && ! -e "${W}/accounts" ]]'
+  echo REDGRES_POSTGRES_USER=redgres_admin >>"${W}/env"; silent "postgres "; [[ -e "${W}/signs" && ! -e "${W}/accounts" ]]
+  # An owner with servers of his own can leave out both ports, and keep the URL of Redis in another file.
+  redgres_listens() { echo "$*" >>"${W}/looks"; return 1; }; looks() { [[ "$(tr "\n" ";" <"${W}/looks")" == "$1" ]] || { cat "${W}/looks"; exit 1; }; rm "${W}/looks"; }
+  mkdir "${W}/own"; settings 1 1 "${W}/own/url"; sed -i "/_PORT=/d; s/127.0.0.1/pg.example.test/" "${W}/env"; echo "rediss://:p@ss@cache.example.test/0?a=b@c:1" >"${W}/own/url"
+  redgres_folder_account() { [[ "$1" == "${W}/own" ]] && echo root; }; silent "postgres redis "; looks "pg.example.test 5432;cache.example.test 6379;"
+  echo "redis://127.0.0.1:7000" >"${W}/own/url"; echo "REDGRES_POSTGRES_HOST=::1" >>"${W}/env"; silent "postgres redis "; looks "::1 5432;127.0.0.1 7000;"
+  # Somebody else could exchange this file, or it is none. A socket is no address.
+  redgres_folder_account() { echo redgres; }; echo "REDGRES_POSTGRES_HOST=/run/postgresql" >>"${W}/env"; silent ""; redgres_folder_account() { echo root; }; rm "${W}/own/url"; mkfifo "${W}/own/url"; silent ""; [[ ! -e "${W}/looks" ]]
+  # PostgreSQL may not ask for the password in clear: anybody can listen on its port while it is down.
+  [[ "$(sed -n "/^redgres_postgres_signs_in() {/,/^}/p" "${REPO}/deploy/lib/release.sh")" == *" PGREQUIREAUTH=scram-sha-256 "*"/usr/bin/psql "* ]]'
 t 'the former release that comes back answers too, whatever the settings are' "${releases}"'
   redgres_restore_rollback_runtime() { :; }; redgres_write_unit_file() { :; }; redgres_release_state_folder() { :; }
   redgres_enable_start() { echo "start $1" >>"${W}/calls"; }; systemctl() { echo "$*" >>"${W}/calls"; }
@@ -2535,11 +2593,13 @@ t 'the former release that comes back answers too, whatever the settings are' "$
   mkdir -p "${W}/old"; REDGRES_OPT_ROOT=/opt/redgres
   redgres_restore_previous_release "${W}/old" "${W}/current"
   [[ "$(grep -n "^restart redgres.service$" "${W}/calls" | cut -d: -f1)" -lt "$(grep -n "^asked$" "${W}/calls" | cut -d: -f1)" ]]
+  # Docker can be what hangs, and the console does not need it.
+  redgres_redis_for_older() { echo docker >>"${W}/calls"; }; : >"${W}/calls"; redgres_restore_previous_release "${W}/old" "${W}/current"; [[ "$(tail -n1 "${W}/calls")" == docker ]]
   # When it does not, that is said, and the rest is still put back.
   redgres_answers() { return 1; }; redgres_probe_healthz() { return 1; }; : >"${W}/calls"
   fails redgres_restore_previous_release "${W}/old" "${W}/current"; grep -qx "start redgres-tls-issue.path" "${W}/calls"
   # It runs without PostgreSQL or Redis: there is nothing better to go back to.
-  redgres_probe_healthz() { [[ "$*" == 1 ]]; }; redgres_restore_previous_release "${W}/old" "${W}/current"'
+  redgres_probe_healthz() { [[ "$*" == 15 ]]; }; redgres_restore_previous_release "${W}/old" "${W}/current"'
 t 'the way back knows whether it worked, also while a failed update ends' "${releases}"'
   redgres_restore_rollback_runtime() { :; }; redgres_write_unit_file() { :; }; redgres_release_state_folder() { :; }; redgres_start_triggers() { :; }
   systemctl() { :; }; redgres_probe_or_former_settings() { :; }; redgres_keep_settings() { :; }

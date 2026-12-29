@@ -290,28 +290,35 @@ redgres_listens() {
 # The console can still run here, and whoever took it over could stop every process of its
 # account for good. So root asks, and signs in only where everything is as the installer made it.
 redgres_postgres_lets_in() {
-  local at
-  at="$(redgres_env_value REDGRES_POSTGRES_HOST):$(redgres_env_value REDGRES_POSTGRES_PORT)"
-  [[ "${at}" =~ ^([^:]+):([0-9]+)$ ]] || return 0
+  local at port
+  port="$(redgres_env_value REDGRES_POSTGRES_PORT)"
+  at="$(redgres_env_value REDGRES_POSTGRES_HOST):${port:-5432}"
+  # Neither the folder of a socket nor a list of servers.
+  [[ "${at}" =~ ^([^/,]+):([0-9]+)$ ]] || return 0
   redgres_listens "${BASH_REMATCH[@]:1}" || return 1
   [[ "${at} $(redgres_env_value REDGRES_POSTGRES_USER)" != '127.0.0.1:5432 redgres_admin' ]] || redgres_postgres_signs_in
 }
 
+# While PostgreSQL is down, any account of the server can listen on its port, and ask for the
+# password in clear. With SCRAM it does not learn it.
 redgres_postgres_signs_in() {
   local password
-  password="$(redgres_etc_line postgres.pass)"
+  password="$(redgres_first_line "$(redgres_etc_dir)/postgres.pass")"
   [[ -n "${password}" ]] || return 0
-  PGPASSWORD="${password}" PGCONNECT_TIMEOUT=5 PGOPTIONS='-c search_path=pg_catalog' /usr/bin/timeout 10 \
+  PGPASSWORD="${password}" PGREQUIREAUTH=scram-sha-256 PGCONNECT_TIMEOUT=5 PGOPTIONS='-c search_path=pg_catalog' /usr/bin/timeout 10 \
     /usr/bin/psql -wXAtq -h 127.0.0.1 -p 5432 -U redgres_admin -d postgres -c 'SELECT 1' </dev/null >/dev/null 2>&1 ||
     [[ $? -eq 127 ]] # without psql nobody can ask
 }
 
 redgres_redis_lets_in() {
-  local url password port
-  [[ "$(redgres_env_value REDGRES_REDIS_ADMIN_URL_FILE)" == "$(redgres_etc_dir)/redis.url" ]] || return 0
-  url="$(redgres_etc_line redis.url)"
-  if [[ ! "${url}" =~ ^redis://default:([A-Za-z0-9%]+)@127\.0\.0\.1:([0-9]+)/ ]]; then
-    [[ ! "${url}" =~ ^.*@([^:@/?]+):([0-9]+) ]] || redgres_listens "${BASH_REMATCH[@]:1}"
+  local file url password port
+  file="$(redgres_env_value REDGRES_REDIS_ADMIN_URL_FILE)"
+  url="$(redgres_first_line "${file}")"
+  if [[ "${file}" != "$(redgres_etc_dir)/redis.url" || ! "${url}" =~ ^redis://default:([A-Za-z0-9%]+)@127\.0\.0\.1:([0-9]+)/ ]]; then
+    # One of the owner. The console takes 6379 where no port stands, too.
+    url="${url#*://}" url="${url%%[/?#]*}" url="${url##*@}"
+    [[ "${url}" == *:* ]] || url+=:6379
+    [[ ! "${url}" =~ ^\[?([^]]+)\]?:([0-9]+)$ ]] || redgres_listens "${BASH_REMATCH[@]:1}"
     return $?
   fi
   password="${BASH_REMATCH[1]}" port="${BASH_REMATCH[2]}"
@@ -324,13 +331,13 @@ redgres_redis_lets_in() {
       IFS= read -r auth <&3 && IFS= read -r ping <&3 && [[ "${auth}" == +OK* && "${ping}" == +PONG* ]]' _ "${port}" 2>/dev/null
 }
 
-# ARGS: NAME. The first line of a file of the installer. The console can write into some of them,
-# but in their folder nobody except root can put a link or a pipe in their place.
-redgres_etc_line() {
-  local file
-  file="$(redgres_etc_dir)/$1"
-  [[ -f "${file}" && ! -L "${file}" ]] || return 0
-  /usr/bin/dd "if=${file}" bs=4K count=1 iflag=nofollow,nonblock status=none 2>/dev/null | /usr/bin/tr -d '\000' | /usr/bin/sed -n 1p || true
+# ARGS: FILE. Its first line, or nothing. The web process can write to the settings that name it, and
+# into some files of the installer. So it has to be in a folder, such as that of the installer, in
+# which nobody except root can put a link or a pipe in its place.
+redgres_first_line() {
+  [[ "${1%/*}" == "$(redgres_etc_dir)" || "$(redgres_folder_account "${1%/*}")" == root ]] || return 0
+  [[ -f "$1" && ! -L "$1" ]] || return 0
+  /usr/bin/dd "if=$1" bs=4K count=1 iflag=nofollow,nonblock status=none 2>/dev/null | /usr/bin/tr -d '\000' | /usr/bin/sed -n 1p || true
 }
 
 # Prints those of PostgreSQL and Redis that the console does not get into. One that does not
@@ -419,9 +426,9 @@ redgres_probe_or_former_settings() {
   redgres_probe_healthz 30 postgres redis && return 0
   file="$(redgres_settings_file)"
   [[ -f "${file}" && ! -L "${file}" ]] || return 1
-  # The console runs, and only a service is missing: settings that name the same one do not help.
-  ! redgres_healthz_answers || ! redgres_same_services "${file}" "${REDGRES_OPT_ROOT}/.last-settings" || return 1
+  ! redgres_only_the_service "${file}" "${REDGRES_OPT_ROOT}/.last-settings" || return 1
   url="$(redgres_env_value REDGRES_BASE_URL "${file}")"
+  /usr/bin/rm -f -- "${file}.trial"
   # Those of the owner stand here until this is decided, see redgres_settings_back.
   if ! { /usr/bin/cp --preserve=mode,ownership,timestamps -- "${file}" "${file}.tried.next" && /usr/bin/sync -- "${file}.tried.next" &&
     /usr/bin/mv -fT -- "${file}.tried.next" "${file}.tried"; }; then
@@ -453,23 +460,48 @@ redgres_probe_or_former_settings() {
       { LC_ALL=C /usr/bin/grep -axF -e 'REDGRES_PGADMIN_GATE_SECRET_FILE=/var/lib/redgres/secrets/pgadmin.gate' \
         -e 'REDGRES_REDIS_CONTAINER_ADDRESS=redgres-redis:6379' "${file}.tried" || true; } | redgres_env_ensure_lines "${file}" || true
     fi
+    redgres_put_settings "${file}.trial" <"${file}" || true
     systemctl restart redgres.service >/dev/null 2>&1 || true
     if redgres_probe_healthz 30 postgres redis; then
       /usr/bin/mv -fT -- "${file}.tried" "${file}.refused" || true
+      /usr/bin/rm -f -- "${file}.trial"
       redgres_log "settings: Redgres did not work with ${file}, so it runs with the settings of the ${from/last/last update}. The former file is ${file}.refused: compare the two, and add what you miss"
       return 0
     fi
   done
-  redgres_settings_back || true
+  # The console has the others in its memory, and would look for a server that no file names.
+  ! redgres_settings_back || systemctl restart redgres.service >/dev/null 2>&1 || true
   return 1
 }
 
 # Brings the settings of the owner back when others were only tried. A run can be cut off in that
-# time, and the next one must not take what it finds for his. Fails when there is nothing to do.
+# time, and the next one must not take what it finds for his. That can be weeks later, and what he
+# or the console changed since then stays: NAME.trial says what the run itself had put there.
+# Fails when there is nothing to do.
 redgres_settings_back() {
   local file
   file="$(redgres_settings_file)"
-  [[ -f "${file}.tried" ]] && /usr/bin/mv -fT -- "${file}.tried" "${file}"
+  [[ -f "${file}.tried" ]] || return 1
+  if [[ ! -f "${file}.trial" ]] || /usr/bin/cmp -s -- "${file}.trial" "${file}"; then
+    /usr/bin/mv -fT -- "${file}.tried" "${file}" || return 1
+    redgres_log "${file} is again as it was before: other settings were only tried"
+  else
+    /usr/bin/mv -fT -- "${file}.tried" "${file}.refused" || return 1
+    redgres_log "settings: ${file} was changed after a run that was cut off, so it stays. The file from before that run is ${file}.refused: compare the two, and add what you miss"
+  fi
+  /usr/bin/rm -f -- "${file}.trial"
+}
+
+# ARGS: FILE LAST_SETTINGS. Whether the console runs and nothing is missing but a service that both
+# name, and that does not let root in either: then other settings do not help. Where root gets in
+# and the console does not, a line can be to blame that systemd or the driver reads and nothing here
+# does, such as one of PGOPTIONS. The web process could keep every update away with that.
+redgres_only_the_service() {
+  local service
+  redgres_healthz_answers && redgres_same_services "$1" "$2" || return 1
+  for service in postgres redis; do
+    redgres_healthz_answers "${service}" || ! "redgres_${service}_lets_in" || return 1
+  done
 }
 
 # ARGS: FILE FILE. Whether both lead to the same PostgreSQL and Redis, in the same way.
@@ -495,8 +527,6 @@ redgres_answers() {
 redgres_silent_as_before() {
   local service silent names='' rest='Everything else is done. Sign in to the console: Overview says what is wrong.'
   [[ -n "${REDGRES_SILENT_BEFORE:-}" ]] || return 1
-  # With the settings that are there: others were tried in between.
-  systemctl restart redgres.service >/dev/null 2>&1 || true
   redgres_probe_healthz || return 1
   silent="$(redgres_silent_services)"
   for service in ${silent}; do
@@ -742,10 +772,11 @@ redgres_release_state_folder() {
   redgres_set_state_folder "$1"
 }
 
-# See redgres_redis_for_older. Nothing in it may end the way back. ARGS: BINARY
+# See redgres_redis_for_older. Nothing in it may end the way back, and it comes after the start of the
+# console, which does not need Docker. ARGS: BINARY
 redgres_redis_fits_release() {
   [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_redis_for_older >/dev/null 2>&1 || return 0
-  ( redgres_redis_for_older "$1" ) || redgres_log 'the settings of Redis were not changed for this version'
+  ( REDGRES_DOCKER_LIMIT=20 redgres_redis_for_older "$1" ) || redgres_log 'the settings of Redis were not changed for this version'
 }
 
 # ARGS: [UNIT...]. The web process can have ended them, or the way back stopped them.
@@ -825,15 +856,15 @@ redgres_restore_previous_release() {
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_fit_backup_timer >/dev/null 2>&1; then
     redgres_fit_backup_timer "${current_link}/redgres" || true
   fi
-  redgres_redis_fits_release "${current_link}/redgres"
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && command -v systemctl >/dev/null 2>&1; then
     systemctl daemon-reload || true
     systemctl restart redgres.service || return 1
     # It read its settings long ago: those of today can keep it down as well. There is
     # nothing better to go back to, so it is enough here when the console itself runs.
-    redgres_answers || redgres_probe_healthz 1 || rc=1
+    redgres_answers || redgres_probe_healthz 15 || rc=1
     redgres_start_triggers redgres-access.path redgres-care.path redgres-logs-tidy.path redgres-backup.path redgres-restore.path
   fi
+  redgres_redis_fits_release "${current_link}/redgres"
   return "${rc}"
 }
 
@@ -1186,12 +1217,12 @@ UNCHANGED
   # Before the restart: with it a Redis works again that a power cut has kept from starting, and
   # without Redis this update can fail. The way back takes it out again.
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_update_redis_conf >/dev/null 2>&1; then
-    ( redgres_update_redis_conf ) ||
+    ( REDGRES_DOCKER_LIMIT=20 redgres_update_redis_conf ) ||
       redgres_log 'the start of Redis after a power cut: NOT set up. Everything runs as before; run the same command with --repair to try again'
   fi
   # Before the restart, so the console shows the address for containers.
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_redis_network >/dev/null 2>&1; then
-    redgres_redis_network /etc/redgres/redgres.env || true
+    REDGRES_DOCKER_LIMIT=20 redgres_redis_network /etc/redgres/redgres.env || true
   fi
   # Before the restart, so the console knows where the backup sets are.
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_ensure_backup_env >/dev/null 2>&1; then

@@ -749,23 +749,47 @@ redgres_update_redis_conf() {
   redgres_redis_fit_conf "${series[0]}" || return 1
   # Docker tries one that ends at every start only once a minute.
   [[ "$(redgres_docker inspect -f '{{.State.Status}}' redgres-redis 2>/dev/null || true)" != restarting ]] ||
-    redgres_docker restart redgres-redis >/dev/null 2>&1 || true
+    REDGRES_DOCKER_LIMIT=60 redgres_docker restart redgres-redis >/dev/null 2>&1 || true
 }
 
 # On the way back to a version before 1.6.1. That one does not have Redis write its file anew after
 # a start without the damaged end, and then the next start can lose all that came since (ADR-034,
 # point 19). So the line goes, and after such a power cut Redis stops again until somebody repairs
-# its file. A line of the owner stays, and so does ours while Redis needs it to come up. The next
-# update brings it back. ARG: BINARY of that version
+# its file. A line of the owner stays, and so does ours while Redis needs it to come up, or while
+# Docker does not say how it is. The next update brings it back. ARG: BINARY of that version
 redgres_redis_for_older() {
-  local conf text
+  local conf text state
   conf="$(redgres_etc_dir)/redis.conf"
   ! /usr/bin/grep -aqsF BGREWRITEAOF "$1" || return 0
   [[ -f "${conf}" && ! -L "${conf}" ]] && /usr/bin/grep -Fxq -- "${REDGRES_REDIS_TAIL_NOTE}" "${conf}" || return 0
-  [[ "$(redgres_docker inspect -f '{{.State.Status}}' redgres-redis 2>/dev/null || true)" != restarting ]] || return 0
+  state="$(redgres_docker inspect -f '{{.State.Status}}' redgres-redis 2>/dev/null)" || return 1
+  [[ "${state}" != restarting ]] || return 0
   text="$(/usr/bin/grep -Fxv -e "${REDGRES_REDIS_TAIL_NOTE}" -e 'aof-load-corrupt-tail-max-size 16777216' "${conf}")" || return 1
   printf '%s\n' "${text}" | redgres_write_file "${conf}" 600 999:999 || return 1
   redgres_log "${conf}: without aof-load-corrupt-tail-max-size, because this version does not repair the file of Redis after such a start"
+  # It can have started with the line, in this very run or before.
+  # shellcheck disable=SC2016 # for the terminal of the owner
+  [[ "${state}" != running ]] || redgres_redis_write_anew ||
+    redgres_log 'Redis may have left out a damaged end of its file at its last start, and it was not possible to have it write the file anew. Before anything restarts Redis, run: REDISCLI_AUTH="$(cat /etc/redgres/redis.pass)" docker exec -e REDISCLI_AUTH redgres-redis redis-cli BGREWRITEAOF'
+}
+
+# The same as WriteAnew in internal/backupops, but it does not wait for the end. Fails when Redis
+# does not begin with it.
+redgres_redis_write_anew() {
+  local since log info used free
+  since="$(redgres_docker inspect -f '{{.State.StartedAt}}' redgres-redis 2>/dev/null)" || return 1
+  # Where this start is not in the log, nobody knows, and once more than needed does no harm.
+  log="$(redgres_docker logs --since "${since}" redgres-redis 2>&1 | /usr/bin/head -c 65536 | /usr/bin/tr -d '\000' || true)"
+  [[ "${log}" != *'Ready to accept connections'* || "${log}" == *'loaded anyway because aof-load-'* ]] || return 0
+  info="$(printf 'INFO\n' | redgres_redis_cli redgres-redis)" || return 1
+  [[ "${info}" == *aof_last_rewrite_time_sec:-1* || "${info}" != *aof_last_bgrewrite_status:ok* ]] || return 0
+  # The new file stands beside the old one until it is whole, and PostgreSQL stops on a full disk.
+  free="$(redgres_docker exec --user=999 redgres-redis df -B1 --output=avail /data 2>/dev/null | /usr/bin/tail -n1 | /usr/bin/tr -cd 0-9)"
+  [[ "${free}" && "${info}" =~ used_memory:([0-9]+) ]] || return 1
+  used="${BASH_REMATCH[1]}"
+  ((free > used + 268435456)) || return 1
+  [[ "$(printf 'BGREWRITEAOF\n' | redgres_redis_cli redgres-redis)" == *'append only file rewriting'* ]] || return 1
+  redgres_log 'Redis writes its file anew now, because it left out a damaged end at its last start, or its log does not say it. Let it run for some minutes'
 }
 
 # Each file is renamed into place and created only when missing, so a run

@@ -3,6 +3,8 @@ package postgresadmin
 import (
 	"context"
 	"errors"
+	"net"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -10,8 +12,70 @@ import (
 	"github.com/SSujitX/redgres/internal/config"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgproto3"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+// Another account of the server listens on the port while PostgreSQL is down.
+func TestWhoeverTakesThePortDoesNotGetThePassword(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	got := make(chan string, 1)
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		server := pgproto3.NewBackend(conn, conn)
+		_, _ = server.ReceiveStartupMessage()
+		server.Send(&pgproto3.AuthenticationCleartextPassword{})
+		_ = server.Flush()
+		_ = server.SetAuthType(pgproto3.AuthTypeCleartextPassword)
+		if message, err := server.Receive(); err == nil {
+			if password, ok := message.(*pgproto3.PasswordMessage); ok {
+				got <- password.Password
+				return
+			}
+		}
+		got <- ""
+	}()
+	port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
+	cfg := config.Config{PostgresHost: "127.0.0.1", PostgresPort: port, PostgresPooledPort: port, PostgresDatabase: "postgres", PostgresUser: "redgres_admin", PostgresSSLMode: "disable"}
+	admin, err := adminPoolConfig(cfg, "canary-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	if conn, err := pgx.ConnectConfig(ctx, admin.ConnConfig); err == nil {
+		_ = conn.Close(ctx)
+		t.Error("it is taken for PostgreSQL")
+	}
+	select {
+	case password := <-got:
+		if password != "" {
+			t.Errorf("it got the password %q", password)
+		}
+	case <-ctx.Done():
+		t.Error("nothing was asked")
+	}
+
+	// The same for PgBouncer. Another server of the owner says itself how he signs in.
+	pooled, err := pooledPoolConfig(cfg, "canary-password")
+	if err != nil || pooled.ConnConfig.RequireAuth == "" {
+		t.Errorf("PgBouncer: %v", err)
+	}
+	for host, want := range map[string]string{"localhost": "!password", "::1": "!password", "db.example.test": "", "/run/postgresql": ""} {
+		cfg.PostgresHost = host
+		if other, err := adminPoolConfig(cfg, "canary-password"); err != nil || other.ConnConfig.RequireAuth != want {
+			t.Errorf("%s: %v", host, err)
+		}
+	}
+}
 
 func TestPooledPoolConfigUsesSimpleProtocolAndPgbouncerDB(t *testing.T) {
 	cfg := config.Config{
