@@ -681,6 +681,12 @@ redgres_release_state_folder() {
   redgres_set_state_folder "$1"
 }
 
+# See redgres_redis_for_older. Nothing in it may end the way back. ARGS: BINARY
+redgres_redis_fits_release() {
+  [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_redis_for_older >/dev/null 2>&1 || return 0
+  ( redgres_redis_for_older "$1" ) || redgres_log 'the settings of Redis were not changed for this version'
+}
+
 # ARGS: [UNIT...]. The web process can have ended them, or the way back stopped them.
 # What the owner turned off stays off; the first three belong to every full server.
 redgres_start_triggers() {
@@ -756,6 +762,7 @@ redgres_restore_previous_release() {
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_fit_backup_timer >/dev/null 2>&1; then
     redgres_fit_backup_timer "${current_link}/redgres" || true
   fi
+  redgres_redis_fits_release "${current_link}/redgres"
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && command -v systemctl >/dev/null 2>&1; then
     systemctl daemon-reload || true
     systemctl restart redgres.service || return 1
@@ -1114,7 +1121,7 @@ UNCHANGED
     redgres_install_bootstrap_ufw_helper || redgres_log 'the helper that closes port 8989 was not refreshed'
   fi
   # Before the restart: with it a Redis works again that a power cut has kept from starting, and
-  # without Redis this update can fail. The version before works with it, too.
+  # without Redis this update can fail. The way back takes it out again.
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_update_redis_conf >/dev/null 2>&1; then
     ( redgres_update_redis_conf ) ||
       redgres_log 'the start of Redis after a power cut: NOT set up. Everything runs as before; run the same command with --repair to try again'
@@ -1245,6 +1252,7 @@ redgres_rollback_apply() {
   redgres_answers || redgres_die 'health gate failed after rollback. What it wrote: journalctl --namespace=+redgres -u redgres. If it names a REDGRES_ setting, correct that line in /etc/redgres/redgres.env and try again'
   REDGRES_ROLLBACK_GUARD=0
   trap - EXIT
+  redgres_redis_fits_release "${dest}/redgres"
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_sync_backup_units >/dev/null 2>&1; then
     redgres_sync_backup_units "${dest}/redgres" || redgres_log 'automatic backups: NOT set up'
     redgres_sync_helper_units "${dest}/redgres" || redgres_log 'Terminal, Logs, Updates and database access of the console: NOT set up'

@@ -297,6 +297,19 @@ t 'an update adds the line for a damaged end of the data once, for the Redis tha
   # One that a power cut has stopped for good starts at once, and no other.
   ! grep restart "${W}/calls" || exit 1; state=restarting; sets redis:8.12.2@sha256:aa redis:8.12.2@sha256:aa; has; [[ "$(grep -c "^restart redgres-redis$" "${W}/calls")" -eq 1 ]]
   : >"${W}/refuses"; sets redis:8.12.2@sha256:aa redis:8.12.2@sha256:aa && exit 1; cmp "${conf}" "${W}/before"'
+t 'the way back to a version that does not repair the file of Redis takes the line out' "${fixture_redis}"'
+  redgres_write_file() { cat >"$1.next"; chmod "$2" "$1.next"; mv "$1.next" "$1"; }; redgres_docker() { echo "${state}"; }
+  conf="${W}/etc/redis.conf"; redgres_write_redis_conf 8.2; cp "${conf}" "${W}/without"; redgres_redis_fit_conf 8.12; cp "${conf}" "${W}/with"
+  echo "old program" >"${W}/old"; echo "new program BGREWRITEAOF" >"${W}/new"; state=running
+  redgres_redis_for_older "${W}/new"; cmp "${conf}" "${W}/with"
+  redgres_redis_for_older "${W}/old" >"${W}/out"; cmp "${conf}" "${W}/without"; grep -q "without aof-load-corrupt-tail-max-size" "${W}/out"
+  redgres_redis_for_older "${W}/old" >"${W}/out"; cmp "${conf}" "${W}/without"; [[ ! -s "${W}/out" ]]
+  # It is still on its way up, and needs the line for that. One of the owner is his.
+  cp "${W}/with" "${conf}"; state=restarting; redgres_redis_for_older "${W}/old"; cmp "${conf}" "${W}/with"; state=running
+  { cat "${W}/without"; echo "aof-load-corrupt-tail-max-size 0"; } >"${conf}"; cp "${conf}" "${W}/own"; redgres_redis_for_older "${W}/old"; cmp "${conf}" "${W}/own"
+  # Both ways back do it, and neither ends for it.
+  for f in redgres_rollback_apply redgres_restore_previous_release; do [[ "$(declare -f "${f}")" == *redgres_redis_fits_release* ]] || { echo "${f}"; exit 1; }; done
+  redgres_redis_for_older() { redgres_die no; }; REDGRES_OPT_ROOT=/opt/redgres redgres_redis_fits_release "${W}/old" >"${W}/out" 2>&1; grep -q "were not changed" "${W}/out"'
 t 'PostgreSQL and Redis get a share of the memory of the server, once' '
   redgres_write_file() { cat >"$1"; }; postgres_version=18; export REDGRES_MEMINFO="${W}/meminfo" REDGRES_POSTGRES_CONF_ROOT="${W}/pg"
   redgres_ensure_postgres_confdir() { mkdir -p "$1"; }; f="${W}/pg/18/main/conf.d/redgres-memory.conf"

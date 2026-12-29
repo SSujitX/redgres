@@ -479,7 +479,13 @@ It verifies every user before and after, and puts the old configuration and user
 
    Before that, look for how many days backups are kept on the page **Backup and restore**. Version 1.4.0 and older ones do not know that number and [delete by their own](#releaseupdate-procedure).
 
-   When the release is not there any more, this fetches it first and does the same:
+   A version before 1.6.1 does not repair the file of Redis after a power cut ([ADR-034](decisions/ADR-034-what-one-failure-costs-and-several-backups-a-day.md), point 19). So this command takes the line `aof-load-corrupt-tail-max-size` out of `/etc/redgres/redis.conf`, unless you wrote it yourself, and the next update brings it back. When the power went only now, and `docker logs redgres-redis` says `loaded anyway because aof-load-` for the last start, have Redis write its file anew before anything restarts it, with room on the disk for its data once more:
+
+   ```bash
+   REDISCLI_AUTH="$(cat /etc/redgres/redis.pass)" docker exec -e REDISCLI_AUTH redgres-redis redis-cli BGREWRITEAOF
+   ```
+
+   When the release is not there any more, this fetches it first and does the same. It leaves `/etc/redgres/redis.conf` as it is, so on the way to a version before 1.6.1 take the line out yourself:
 
    ```bash
    curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install.sh | sudo bash -s -- --app-only --version VERSION --force
