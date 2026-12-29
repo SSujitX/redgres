@@ -2529,7 +2529,7 @@ EOF
 
 # ARGS: VERSION ARCHIVE CHANNEL. For a server that has its own databases.
 redgres_install_application() {
-  local version="$1" DEST MISSING ALLOWED=''
+  local version="$1" DEST MISSING ALLOWED='' service name
   ui_close
   HANDED_OVER=1
   redgres_find_address
@@ -2576,6 +2576,13 @@ redgres_install_application() {
   redgres_wait_for_healthz "${HEALTHZ}" 30 ||
     die "Redgres ${version} is installed, but it does not answer." 'The reason: journalctl --namespace=+redgres -u redgres -n 20' \
       "Correct the setting it names in ${ETC_ROOT}/redgres.env, then:" 'systemctl restart redgres'
+  # It runs also when it does not get into one of them.
+  for service in postgres redis; do
+    [[ "${service}" == redis ]] && name=Redis || name=PostgreSQL
+    redgres_wait_for_healthz "${HEALTHZ}?service=${service}" 10 ||
+      die "Redgres ${version} runs, but it does not get into ${name}." 'The reason: journalctl --namespace=+redgres -u redgres -n 20' \
+        "Correct the setting in ${ETC_ROOT}/redgres.env, then:" 'systemctl restart redgres'
+  done
   redgres_print_install_summary "${version}"
   exit 0
 }

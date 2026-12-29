@@ -239,33 +239,66 @@ redgres_unit_file_ready() {
 }
 
 # Bash asks itself where the owner has removed curl: an update that nobody looked at is
-# never called done.
+# never called done. ARGS: [SERVICE]. With one, whether the console gets into it.
 redgres_healthz_answers() {
+  local url="${REDGRES_HEALTHZ_URL}${1:+?service=$1}"
   if [[ -x /usr/bin/curl ]]; then
-    /usr/bin/curl -fsS --connect-timeout 2 --max-time 5 "${REDGRES_HEALTHZ_URL}" >/dev/null 2>&1
+    /usr/bin/curl -fsS --connect-timeout 2 --max-time 8 "${url}" >/dev/null 2>&1
     return
   fi
-  [[ "${REDGRES_HEALTHZ_URL}" =~ ^http://([^/:]+):([0-9]+)(/.*)$ ]] || return 1
+  [[ "${url}" =~ ^http://([^/:]+):([0-9]+)(/.*)$ ]] || return 1
   # shellcheck disable=SC2016 # for the other bash
-  /usr/bin/timeout 5 /usr/bin/bash -c 'exec 3<>"/dev/tcp/$1/$2" && printf "GET %s HTTP/1.0\r\nHost: %s:%s\r\n\r\n" "$3" "$1" "$2" >&3 &&
+  /usr/bin/timeout 8 /usr/bin/bash -c 'exec 3<>"/dev/tcp/$1/$2" && printf "GET %s HTTP/1.0\r\nHost: %s:%s\r\n\r\n" "$3" "$1" "$2" >&3 &&
     IFS= read -r line <&3 && [[ "${line}" == HTTP/1.?" 200"* ]]' _ "${BASH_REMATCH[@]:1}" >/dev/null 2>&1
 }
 
+# ARGS: [TRIES [SERVICE...]]. Since 1.6.1 the console runs also while PostgreSQL or Redis do
+# not answer, so whoever wants to know whether it gets into them has to name them.
 redgres_probe_healthz() {
-  local i
+  local i service missing
   if [[ "${REDGRES_SKIP_HEALTHZ:-}" == "1" ]]; then
     redgres_log 'health_gate: skipped (REDGRES_SKIP_HEALTHZ=1)'
     return 0
   fi
   for ((i = 0; i < ${1:-30}; i++)); do
-    if redgres_healthz_answers; then
+    missing=''
+    for service in '' "${@:2}"; do
+      redgres_healthz_answers "${service}" || { missing="${service:-healthz}"; break; }
+    done
+    if [[ -z "${missing}" ]]; then
       redgres_log 'health_gate: ok'
       return 0
     fi
     /usr/bin/sleep 1
   done
-  redgres_log 'health_gate: GET /api/v1/healthz failed'
+  case "${missing}" in
+    postgres) redgres_log 'health_gate: the console does not get into PostgreSQL' ;;
+    redis) redgres_log 'health_gate: the console does not get into Redis' ;;
+    *) redgres_log 'health_gate: GET /api/v1/healthz failed' ;;
+  esac
   return 1
+}
+
+# Prints those of PostgreSQL and Redis that the console does not get into. A console before
+# 1.6.1 does not know the question and says yes to any, also to one after nothing: then it
+# counts whether something listens at their addresses.
+redgres_silent_services() {
+  local service address
+  for service in postgres redis; do
+    if redgres_healthz_answers none; then
+      if [[ "${service}" == postgres ]]; then
+        address="$(redgres_env_value REDGRES_POSTGRES_HOST):$(redgres_env_value REDGRES_POSTGRES_PORT)"
+      else
+        address="$(/usr/bin/sed -n '1s#^.*@\([^/?]*\).*$#\1#p' "$(redgres_env_value REDGRES_REDIS_ADMIN_URL_FILE)" 2>/dev/null || true)"
+      fi
+      [[ "${address}" =~ ^([^:]+):([0-9]+)$ ]] || continue
+      # shellcheck disable=SC2016 # for the other bash
+      /usr/bin/timeout 3 /usr/bin/bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "${BASH_REMATCH[@]:1}" 2>/dev/null && continue
+    elif redgres_healthz_answers "${service}"; then
+      continue
+    fi
+    printf '%s ' "${service}"
+  done
 }
 
 redgres_settings_file() {
@@ -332,10 +365,10 @@ redgres_installer_settings() (
 # A setting can look right and still keep the service down: a wrong port, another
 # server. Then the last settings that worked are tried; those of the installer only
 # when there are none, because after them it is the version that does not work.
-# Succeeds when the service answers.
+# Succeeds when the service answers and gets into PostgreSQL and Redis.
 redgres_probe_or_former_settings() {
   local file url from
-  redgres_probe_healthz && return 0
+  redgres_probe_healthz 30 postgres redis && return 0
   file="$(redgres_settings_file)"
   [[ -f "${file}" && ! -L "${file}" ]] || return 1
   url="$(redgres_env_value REDGRES_BASE_URL "${file}")"
@@ -366,8 +399,8 @@ redgres_probe_or_former_settings() {
         -e 'REDGRES_REDIS_CONTAINER_ADDRESS=redgres-redis:6379' "${file}.refused" || true; } | redgres_env_ensure_lines "${file}" || true
     fi
     systemctl restart redgres.service >/dev/null 2>&1 || true
-    if redgres_probe_healthz; then
-      redgres_log "settings: Redgres did not start with ${file}, so it runs with the settings of the ${from/last/last update}. The former file is ${file}.refused: compare the two, and add what you miss"
+    if redgres_probe_healthz 30 postgres redis; then
+      redgres_log "settings: Redgres did not work with ${file}, so it runs with the settings of the ${from/last/last update}. The former file is ${file}.refused: compare the two, and add what you miss"
       return 0
     fi
   done
@@ -380,7 +413,30 @@ redgres_answers() {
     redgres_probe_healthz
     return
   fi
-  redgres_probe_or_former_settings && redgres_keep_settings
+  if redgres_probe_or_former_settings; then
+    redgres_keep_settings
+    return
+  fi
+  redgres_silent_as_before
+}
+
+# Whether the console runs and lacks nothing but what it lacked before. An update is not to
+# blame for that, and going back would not help. It may be the way to the repair.
+redgres_silent_as_before() {
+  local service silent names=''
+  [[ -n "${REDGRES_SILENT_BEFORE:-}" ]] || return 1
+  # With the settings that are there: others were tried in between.
+  systemctl restart redgres.service >/dev/null 2>&1 || true
+  redgres_probe_healthz || return 1
+  silent="$(redgres_silent_services)"
+  for service in ${silent}; do
+    [[ " ${REDGRES_SILENT_BEFORE}" == *" ${service} "* ]] || return 1
+    names+="${names:+ and }${service}"
+  done
+  [[ -n "${names}" ]] || return 0
+  names="${names/postgres/PostgreSQL}"
+  printf '%s\n' '' "NOTICE: Redgres does not get into ${names/redis/Redis}. That was so before, too." \
+    'Everything else is done. Sign in to the console: Overview says what is wrong.' ''
 }
 
 # ARGS: PREVIOUS_RELEASE. The web process can stand in the way of their folders, which
@@ -690,8 +746,9 @@ redgres_restore_previous_release() {
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && command -v systemctl >/dev/null 2>&1; then
     systemctl daemon-reload || true
     systemctl restart redgres.service || return 1
-    # It read its settings long ago: those of today can keep it down as well.
-    redgres_answers || rc=1
+    # It read its settings long ago: those of today can keep it down as well. There is
+    # nothing better to go back to, so it is enough here when the console itself runs.
+    redgres_answers || redgres_probe_healthz 1 || rc=1
     redgres_start_triggers redgres-access.path redgres-care.path redgres-logs-tidy.path redgres-backup.path redgres-restore.path
   fi
   return "${rc}"
@@ -886,6 +943,7 @@ redgres_update_apply() {
   redgres_env_sane
   redgres_recover_unfinished
   redgres_update_verify_checksum "${release_path}"
+  REDGRES_SILENT_BEFORE=''
 
   releases_dir="$(redgres_opt_releases_dir)"
   current_link="$(redgres_opt_current_link)"
@@ -895,6 +953,8 @@ redgres_update_apply() {
     previous="$(/usr/bin/readlink -f "${current_link}" 2>/dev/null || true)"
     [[ -d "${previous}" ]] || previous=''
   fi
+  # A new server has to be right, also when its installation goes on after an error.
+  [[ -z "${previous}" || "${REDGRES_LIVE_INSTALL_ACTIVE:-0}" == 1 ]] || REDGRES_SILENT_BEFORE="$(redgres_silent_services)"
 
   staging="$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/redgres-update.XXXXXX")"
   REDGRES_UPDATE_GUARD=0
@@ -1113,6 +1173,7 @@ redgres_rollback_apply() {
   redgres_refuse_while_restoring
   redgres_env_sane
   redgres_recover_unfinished
+  REDGRES_SILENT_BEFORE="$(redgres_silent_services)"
   dest="$(redgres_opt_releases_dir)/${version}"
   [[ -d "${dest}" && -x "${dest}/redgres" ]] || redgres_die 'rollback target release is missing'
   redgres_finish_restore

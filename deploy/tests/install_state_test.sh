@@ -2211,14 +2211,15 @@ t 'an update is looked at also where curl is missing' '
 import http.server, sys
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        self.send_response(200 if self.path == "/good" else 503); self.end_headers()
+        self.send_response(200 if self.path in ("/good", "/good?service=postgres") else 503); self.end_headers()
     def log_message(self, *a): pass
 s = http.server.HTTPServer(("127.0.0.1", 0), H); open(sys.argv[1], "w").write(str(s.server_port)); s.serve_forever()
 PY
   server=$!; trap "kill ${server}" EXIT
   for _ in {1..50}; do [[ ! -s "${W}/port" ]] || break; sleep 0.1; done; port="$(cat "${W}/port")"
   REDGRES_HEALTHZ_URL="http://127.0.0.1:${port}/good"; prints "health_gate: ok" redgres_probe_healthz 1
-  REDGRES_HEALTHZ_URL="http://127.0.0.1:${port}/bad"; fails redgres_probe_healthz 1; said "failed"
+  prints "health_gate: ok" redgres_probe_healthz 1 postgres; fails redgres_probe_healthz 1 postgres redis; said "does not get into Redis"
+  REDGRES_HEALTHZ_URL="http://127.0.0.1:${port}/bad"; fails redgres_probe_healthz 1 redis; said "healthz failed"
   REDGRES_HEALTHZ_URL="http://127.0.0.1:1/good"; fails redgres_probe_healthz 1
   REDGRES_HEALTHZ_URL="file:///etc/passwd"; fails redgres_probe_healthz 1'
 t 'settings that do not start give way to the last ones that did' "${releases}"'
@@ -2246,6 +2247,37 @@ t 'settings that do not start give way to the last ones that did' "${releases}"'
   # The gate of an update and of a rollback is this one, and it keeps what worked.
   redgres_probe_or_former_settings() { echo former; }; redgres_keep_settings() { echo kept; }
   [[ "$(REDGRES_OPT_ROOT=/opt/redgres; redgres_answers | tr "\n" " ")" == "former kept " ]]'
+t 'an update is not to blame for what did not answer before' "${releases}"'
+  REDGRES_OPT_ROOT=/opt/redgres; systemctl() { echo "$*" >>"${W}/calls"; }
+  redgres_probe_or_former_settings() { return 1; }; redgres_keep_settings() { :; }; /usr/bin/sleep() { :; }
+  redgres_healthz_answers() { [[ " ${quiet} " != *" ${1:-console} "* && "${1:-}" != none ]]; }
+  after() { quiet="$1"; [[ "$(redgres_silent_services)" == "$2" ]] || { echo "$1"; exit 1; }; }
+  after "" ""; after "redis" "redis "; after "postgres redis console" "postgres redis "
+  quiet=redis REDGRES_SILENT_BEFORE="redis "; redgres_answers >"${W}/out"
+  grep -qx "NOTICE: Redgres does not get into Redis. That was so before, too." "${W}/out"; grep -qx "restart redgres.service" "${W}/calls"
+  REDGRES_SILENT_BEFORE="postgres redis "; redgres_answers >"${W}/out"; quiet="postgres redis"; redgres_answers >"${W}/out"
+  grep -q "does not get into PostgreSQL and Redis" "${W}/out"
+  # It came back in the meantime, so there is nothing to say.
+  quiet=""; redgres_answers >"${W}/out"; if grep NOTICE "${W}/out"; then exit 1; fi
+  # The update has broken this one, or the console itself.
+  quiet="postgres redis" REDGRES_SILENT_BEFORE="redis "; fails redgres_answers
+  quiet=redis REDGRES_SILENT_BEFORE="postgres "; fails redgres_answers; REDGRES_SILENT_BEFORE=""; fails redgres_answers
+  quiet="redis console" REDGRES_SILENT_BEFORE="postgres redis "; fails redgres_answers
+  body="$(declare -f redgres_update_apply)"; ask="${body%%redgres_silent_services*}"; stop="${body%%systemctl stop redgres.service*}"
+  [[ "${#ask}" -lt "${#stop}" ]]; [[ "$(declare -f redgres_rollback_apply)" == *redgres_silent_services*"systemctl stop redgres.service"* ]]'
+t 'a console that cannot say what it gets into is not believed' '
+  export REDGRES_ENV_FILE="${W}/env"; redgres_healthz_answers() { :; } # before 1.6.1: 200, whatever the question
+  python3 - "${W}/port" <<"PY" &
+import socket, sys, time
+s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(); open(sys.argv[1], "w").write(str(s.getsockname()[1])); time.sleep(60)
+PY
+  server=$!; trap "kill ${server}" EXIT
+  for _ in {1..50}; do [[ ! -s "${W}/port" ]] || break; sleep 0.1; done; port="$(cat "${W}/port")"
+  settings() { printf "%s\n" REDGRES_POSTGRES_HOST=127.0.0.1 "REDGRES_POSTGRES_PORT=$1" "REDGRES_REDIS_ADMIN_URL_FILE=${W}/url" >"${W}/env"; echo "redis://me:se:cr@et@127.0.0.1:$2/0" >"${W}/url"; }
+  settings "${port}" "${port}"; [[ -z "$(redgres_silent_services)" ]]
+  settings "${port}" 1; [[ "$(redgres_silent_services)" == "redis " ]]
+  settings 1 1; [[ "$(redgres_silent_services)" == "postgres redis " ]]
+  rm "${W}/env" "${W}/url"; [[ -z "$(redgres_silent_services)" ]]'
 t 'the former release that comes back answers too, whatever the settings are' "${releases}"'
   redgres_restore_rollback_runtime() { :; }; redgres_write_unit_file() { :; }; redgres_release_state_folder() { :; }
   redgres_enable_start() { echo "start $1" >>"${W}/calls"; }; systemctl() { echo "$*" >>"${W}/calls"; }
@@ -2254,8 +2286,10 @@ t 'the former release that comes back answers too, whatever the settings are' "$
   redgres_restore_previous_release "${W}/old" "${W}/current"
   [[ "$(grep -n "^restart redgres.service$" "${W}/calls" | cut -d: -f1)" -lt "$(grep -n "^asked$" "${W}/calls" | cut -d: -f1)" ]]
   # When it does not, that is said, and the rest is still put back.
-  redgres_answers() { return 1; }; : >"${W}/calls"
-  fails redgres_restore_previous_release "${W}/old" "${W}/current"; grep -qx "start redgres-tls-issue.path" "${W}/calls"'
+  redgres_answers() { return 1; }; redgres_probe_healthz() { return 1; }; : >"${W}/calls"
+  fails redgres_restore_previous_release "${W}/old" "${W}/current"; grep -qx "start redgres-tls-issue.path" "${W}/calls"
+  # It runs without PostgreSQL or Redis: there is nothing better to go back to.
+  redgres_probe_healthz() { [[ "$*" == 1 ]]; }; redgres_restore_previous_release "${W}/old" "${W}/current"'
 t 'a trigger that does not start ends neither an update nor the way back' "${releases}"'
   redgres_restore_rollback_runtime() { :; }; redgres_write_unit_file() { :; }; redgres_release_state_folder() { :; }; redgres_answers() { :; }
   systemctl() { echo "$*" >>"${W}/calls"; [[ "$*" != "start "*.path && "$*" != "is-active "* && "$*" != "enable cloudflared"* ]]; }
