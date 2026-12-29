@@ -125,7 +125,7 @@ var wordsOf = map[ID]words{
 	RedisDown: {
 		short: "Redis does not answer",
 		text:  says("Redis does not answer, so caches, sessions and queues do not work."),
-		help:  restartHelp,
+		help:  restartHelp + " If a restart does not help, the page Backup and restore brings Redis back from a backup.",
 		over:  "Redis answers again.",
 		because: map[string]words{
 			reasonStarting: {
