@@ -8,8 +8,10 @@ redgres_etc_dir() {
   printf '%s' "${REDGRES_ETC_DIR:-/etc/redgres}"
 }
 
+# With REDGRES_DOCKER_LIMIT it has only that many seconds. Docker, and a Redis that somebody asks
+# through it, can take a question and say nothing, and an update must not wait for that.
 redgres_docker() {
-  /usr/bin/docker "$@"
+  ${REDGRES_DOCKER_LIMIT:+/usr/bin/timeout -k 5 "${REDGRES_DOCKER_LIMIT}"} /usr/bin/docker "$@"
 }
 
 redgres_redis_password_hash() {
@@ -83,7 +85,7 @@ redgres_redis_cli() {
   pass="$(/usr/bin/cat "$(redgres_etc_dir)/redis.pass")" || return 1
   [[ -n "${pass}" ]] || return 1
   out="$({ printf 'AUTH "%s"\n' "${pass}"; /usr/bin/cat; } |
-    redgres_docker exec -i "${container}" redis-cli -h 127.0.0.1 --raw --no-auth-warning 2>/dev/null)" || return 1
+    REDGRES_DOCKER_LIMIT=20 redgres_docker exec -i "${container}" redis-cli -h 127.0.0.1 --raw --no-auth-warning 2>/dev/null)" || return 1
   [[ "${out%%$'\n'*}" == 'OK' && "${out}" == *$'\n'* ]] || return 1
   printf '%s\n' "${out#*$'\n'}"
 }
