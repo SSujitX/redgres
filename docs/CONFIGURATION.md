@@ -51,7 +51,7 @@ The place for the copies that Redgres sends itself ([ADR-030](decisions/ADR-030-
 |---|---|
 | `REDGRES_POSTGRES_HOST` / `PORT` / `DATABASE` / `USER` | Direct administrative connection components. Never a full admin DSN on the CLI. Redgres also signs in here as the role of a project to show and change its rows, so `pg_hba.conf` must accept those roles with a password from the address of Redgres. The PostgreSQL packages allow this from the same machine by default. |
 | `REDGRES_POSTGRES_PASSWORD_FILE` | Only password source. Symlinks and non-regular files are rejected. Production also rejects missing, empty, or group/world-readable files. |
-| `REDGRES_POSTGRES_SSLMODE` | Development default `prefer`. Production requires `require`, `verify-ca`, or `verify-full`. |
+| `REDGRES_POSTGRES_SSLMODE` | Development default `prefer`. Production requires `require`, `verify-ca`, or `verify-full`. With `localhost` or a loopback address the password is never sent in clear, also not inside TLS, so `pg_hba.conf` must not say `password` there ([SECURITY.md](SECURITY.md#31-passwords-of-projects-and-changes-to-postgresql)). |
 | `REDGRES_POSTGRES_SSLROOTCERT` | Trusted CA path when verifying |
 | `REDGRES_POSTGRES_EXPECTED_MAJOR` | Optional identity assertion (`17`, `18` or `19`); the version that PostgreSQL names on each new connection remains authoritative |
 | `REDGRES_POSTGRES_PROTECTED_DATABASES` | Additional comma-separated deny set (plus hard-coded `postgres`, `template0`, `template1`, `database_console_vault`, and the admin catalog database) |
