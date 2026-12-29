@@ -9,6 +9,7 @@ What is not released yet stands under "Unreleased": one to three sentences about
 ### Fixed
 
 - **The console opens faster over a slow line** while your server has no domain yet, and through SSH. Its first page is now 0.6 MB instead of 1.8 MB, because the server compresses it. Behind Cloudflare it was compressed already.
+- **The console also opens over a very slow line.** The server broke each file off after 30 seconds, and the page stayed empty, after every reload again. Now a slow line gets the whole page.
 - On the setup address, such as `http://203.0.113.10:8989`, the browser no longer writes an error about "Cross-Origin-Opener-Policy" on every page. Browsers ignore this protection there. Over HTTPS and through SSH it stays.
 
 ## 1.6.0 (2026-12-28)

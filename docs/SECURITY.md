@@ -217,7 +217,7 @@ Never make browser confirmation the sole guard.
 - The origin does not set `Strict-Transport-Security`. Cloudflare owns HSTS so the application cannot emit a conflicting partial policy.
 - `style-src 'self'` (no `unsafe-inline`) blocks React `style={{…}}` attributes. Use stylesheets/classes, or propose a reviewed CSP change.
 - No wildcard CORS. Same-origin deployment normally needs no CORS middleware.
-- Request bodies, timeouts, headers, and concurrent long operations are bounded.
+- Request bodies, timeouts, headers, and concurrent long operations are bounded. The files of the page have more time than other answers, because everybody needs all of them, also over a slow line: 2 minutes for each 16 KiB and 10 minutes for a file. Whoever takes nothing cannot hold a connection longer.
 - JSON request bodies that are decoded as JSON reject unknown fields and trailing JSON values. Routes without a body (reveal) ignore what is sent.
 - Every API response is `Cache-Control: no-store`. Credential-bearing route success and error paths additionally use `max-age=0` and `Pragma: no-cache`.
 - Health endpoint reveals no versions, hostnames, secrets, or internal errors to unauthenticated callers.
