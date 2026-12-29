@@ -3802,7 +3802,8 @@ step_swap() {
   file="$(readlink -f -- "${SWAP_FILE}")" || file="${SWAP_FILE}"
   used="$(awk -v file="${file}" '$1 == file { print $4 }' /proc/swaps 2>/dev/null)" || used=''
   if [[ -n "${used}" ]]; then
-    # What is in it goes back into the memory. When that is too small, Linux ends programs.
+    # What is in it goes back into the memory. When that does not fit, the server slows down for
+    # nothing, because Linux ends swapoff before it is done.
     free="$(awk '/^MemAvailable:/ { print $2 }' /proc/meminfo)"
     printf 'swap in use: %s kB, memory available: %s kB\n' "${used}" "${free:-?}"
     if ((${free:-0} < used + 102400)) || ! timeout 300 swapoff "${file}"; then

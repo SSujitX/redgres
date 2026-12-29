@@ -26,6 +26,9 @@ t() {
     export REDGRES_INSTALL_STATE_DIR="${W}/state" REDGRES_ETC_DIR="${W}/etc" REDGRES_VAR_DIR="${W}/var" REDGRES_PG_ROOT="${W}/pg"
     export REDGRES_ENV_FILE="${W}/etc/redgres.env" REDGRES_SECRETS_DIR="${W}/var/secrets"
     export REDGRES_INSTALL_LOG="${W}/install.log" REDGRES_RUN_DIR="${W}/run"
+    # Some cases run the real installation, which would give a small machine a real swap file.
+    export REDGRES_SWAP_FILE="${W}/redgres.swap" REDGRES_SYSTEMD_UNIT_DIR="${W}/units" REDGRES_MEMINFO="${W}/meminfo"
+    echo "MemTotal: 8000000 kB" >"${W}/meminfo"
     mkdir -p "${W}/etc" "${W}/var/redis/data" "${W}/pg" "${W}/run"
     REDGRES_OS_FAMILY=debian mode=fresh-postgres postgres_version=18 redis_mode=fresh redis_version=8.2 pgbouncer_mode=fresh
     expect_postgres_major= expect_redis_series= terminal_choice=no system_update=no non_interactive=1 assume_yes=0
@@ -50,6 +53,10 @@ t() {
   fi
   rm -rf -- "${work}/case"
 }
+
+t 'no case reaches the swap file, the units or the memory of this machine' '
+  for path in "$(redgres_swap_file)" "$(redgres_systemd_unit_dir)" "${REDGRES_MEMINFO}"; do [[ "${path}" == "${W}/"* ]]; done
+  redgres_memory_share; ((REDGRES_MEMORY_KB >= REDGRES_SWAP_BELOW_KB)); redgres_make_swap; [[ ! -e "$(redgres_swap_file)" ]]'
 
 # --- failures must reach the caller ---
 t 'no two functions of the installer have the same name' '
@@ -1663,8 +1670,7 @@ t 'the job for extensions knows the numbers that wait for a restart' '
 # --- the swap file of a server with little memory (ADR-036) ---
 # A server without swap, and a systemd that turns the file on.
 swap='
-  export REDGRES_MEMINFO="${W}/meminfo" REDGRES_PROC_SWAPS="${W}/swaps" REDGRES_FSTAB="${W}/fstab" REDGRES_SYSTEMD_UNIT_DIR="${W}/units"
-  export REDGRES_SWAP_FILE="${W}/redgres.swap"
+  export REDGRES_PROC_SWAPS="${W}/swaps" REDGRES_FSTAB="${W}/fstab"
   room=50000 refused="" unit="${W}/units/${REDGRES_SWAP_UNIT}"
   mkdir "${W}/units"
   memory() { echo "MemTotal: $1 kB" >"${REDGRES_MEMINFO}"; }; memory 954368
@@ -1674,10 +1680,11 @@ swap='
   systemctl() {
     echo "$*" >>"${W}/calls"
     case "$1" in
-      start) [[ -z "${refused}" ]] || return 1; echo "${REDGRES_SWAP_FILE} file 1048572 0 -2" >>"${REDGRES_PROC_SWAPS}" ;;
+      start) [[ -z "${refused}" ]] || return 1; redgres_swap_is_on || echo "${REDGRES_SWAP_FILE} file 1048572 0 -2" >>"${REDGRES_PROC_SWAPS}" ;;
       disable) sed -i "\#^${REDGRES_SWAP_FILE} #d" "${REDGRES_PROC_SWAPS}" ;;
     esac
   }
+  restart() { echo "Filename Type Size Used Priority" >"${REDGRES_PROC_SWAPS}"; [[ ! -e "${unit}" ]] || systemctl start "${REDGRES_SWAP_UNIT}"; }
   nothing() { [[ ! -e "${REDGRES_SWAP_FILE}" && -z "$(ls "${W}/units")" ]]; }
   record() { [[ "$(redgres_manifest_get swap || true)" == "$1" ]] || { echo "recorded: $(redgres_manifest_get swap)"; return 1; }; }
   # What redgres_swap_plan says, without its "This server has little memory and no swap".
@@ -1685,13 +1692,13 @@ swap='
 '
 t 'a server with little memory and no swap gets a swap file' "${swap}"'
   redgres_make_swap >"${W}/out"
-  [[ "$(stat -c "%a %s" "${REDGRES_SWAP_FILE}")" == "600 1073741824" && "${REDGRES_SWAP_MADE}" == 1 ]]; record made
+  [[ "$(stat -c "%a %s" "${REDGRES_SWAP_FILE}")" == "600 1073741824" ]]; record made
   [[ "$(head -c 4096 "${REDGRES_SWAP_FILE}" | tail -c 10)" == SWAPSPACE2 ]]
   [[ "$(grep -v "^#" "${unit}" | xargs)" == "[Unit] Description=Swap file of Redgres After=systemd-remount-fs.service [Swap] What=${REDGRES_SWAP_FILE} [Install] WantedBy=swap.target" ]]
   [[ "$(stat -c %a "${unit}")" == 644 && "$(xargs <"${W}/calls")" == "daemon-reload enable ${REDGRES_SWAP_UNIT} start ${REDGRES_SWAP_UNIT}" ]]
   [[ "$(cat "${W}/out")" == *"swap file: ${REDGRES_SWAP_FILE}, 1 GB, on now and after each restart" ]]
   # Not again, also when the owner removed it.
-  rm "${W}/calls" "${unit}" "${REDGRES_SWAP_FILE}"; echo "Filename Type Size Used Priority" >"${REDGRES_PROC_SWAPS}"; REDGRES_SWAP_MADE=0
+  rm "${W}/calls" "${unit}" "${REDGRES_SWAP_FILE}"; restart
   redgres_make_swap; redgres_update_swap; nothing; [[ ! -e "${W}/calls" && -z "$(redgres_swap_notice)" ]]; record made'
 t 'who gets one: less than 4 GB of memory' "${swap}"'
   for kb in 954368 1966080 3400000; do memory "${kb}"; [[ "$(plan)" == "yes"*"so it gets a swap file of 1 GB for short peaks: ${REDGRES_SWAP_FILE}." ]]; done
@@ -1707,26 +1714,54 @@ t 'the swap of the owner is enough, also one that is turned off' "${swap}"'
   redgres_make_swap; nothing; [[ ! -e "${W}/calls" ]]; record preexisting
   # Gone some day: that was not ours to replace.
   echo >"${REDGRES_FSTAB}"; [[ "$(plan)" == no ]]; redgres_make_swap; nothing'
+t 'swap that the next restart ends is enough until then' "${swap}"'
+  # As install-dev.sh asked for it, or anybody by hand: nothing turns it on again.
+  redgres_manifest_set postgres_cluster 18/main; echo "/swapfile file 2097148 0 -2" >>"${REDGRES_PROC_SWAPS}"
+  redgres_make_swap; redgres_update_swap; nothing; record ""; [[ ! -e "${W}/calls" ]]
+  restart; redgres_update_swap >/dev/null; record made; redgres_swap_is_on'
 t 'a container and a full disk get none, and hear why' "${swap}"'
   room=5023; [[ "$(plan)" == no*". It gets no swap file, because ${W} has 5023 MB free, and 5024 MB are needed for that." ]]
   room=; [[ "$(plan)" == no*" has ? MB free"* ]]
   room=5024; [[ "$(plan)" == yes* ]]
+  # What an uninstall left there is no reason against it, because it goes first.
+  room=4000; fallocate -l 1GiB "${REDGRES_SWAP_FILE}"; [[ "$(plan)" == yes* ]]
+  room=3999; [[ "$(plan)" == no*"has 5023 MB free"* ]]; rm "${REDGRES_SWAP_FILE}"; [[ "$(plan)" == no*"has 3999 MB free"* ]]
   systemd-detect-virt() { [[ "$*" == "-c -q" ]]; }
   [[ "$(plan)" == no*"because it is a container"* ]]
   # Both can change, so nothing is written down.
   redgres_make_swap; nothing; [[ ! -e "${W}/calls" ]]; record ""'
 t 'a disk that Linux takes no swap file from is no failure' "${swap}"'
   refused=1; redgres_make_swap >"${W}/out"
-  nothing; record refused; [[ "$(wc -l <"${W}/out")" == 1 && "${REDGRES_SWAP_MADE}" == 0 ]]
+  nothing; record refused; [[ "$(wc -l <"${W}/out")" == 1 && -z "$(redgres_manifest_get swap_notice || true)" ]]
   grep -q "no swap file: Linux takes none from the disk of ${W} (" "${W}/out"
-  rm "${W}/calls"; redgres_make_swap; [[ ! -e "${W}/calls" ]]'
+  rm "${W}/calls"; redgres_make_swap; [[ ! -e "${W}/calls" ]]
+  # Also when the file itself does not go away.
+  rm "${REDGRES_INSTALL_STATE_DIR}/manifest"; mkdir -p "${REDGRES_SWAP_FILE}/x"; redgres_make_swap >"${W}/out" 2>&1; record refused'
+t 'a swap file that is on and has no unit gets one again' "${swap}"'
+  # What an uninstall leaves when the memory is too full to turn it off.
+  redgres_make_swap >/dev/null; rm "${unit}" "${W}/calls" "${REDGRES_INSTALL_STATE_DIR}/manifest"; echo keep >"${REDGRES_SWAP_FILE}"
+  redgres_make_swap; record made
+  [[ "$(xargs <"${W}/calls")" == "daemon-reload enable ${REDGRES_SWAP_UNIT} start ${REDGRES_SWAP_UNIT}" ]]
+  # The one that is in use stays, and is there after the next restart.
+  [[ "$(<"${REDGRES_SWAP_FILE}")" == keep ]]; restart; redgres_swap_is_on
+  # Without the unit it is not called made, so the next run tries it again.
+  rm "${unit}" "${REDGRES_INSTALL_STATE_DIR}/manifest"
+  ( redgres_enable_start() { return 1; }; redgres_make_swap ); record ""; redgres_swap_is_on; [[ -e "${REDGRES_SWAP_FILE}" ]]
+  redgres_make_swap; record made
+  # Linux names it without the link that /var/lib is on some servers.
+  rm "${REDGRES_INSTALL_STATE_DIR}/manifest"; ln -s "${W}" "${W}/link"; REDGRES_SWAP_FILE="${W}/link/redgres.swap"
+  redgres_make_swap; record made; [[ "$(<"${W}/redgres.swap")" == keep ]]'
+t 'a swap file that nobody uses does not stay when there is no new one' "${swap}"'
+  gone() { echo old >"${REDGRES_SWAP_FILE}"; redgres_make_swap >"${W}/out"; nothing; record ""; [[ ! -s "${W}/out" ]]; }
+  memory 8000000; gone
+  memory 954368; room=100; gone
+  room=50000; echo "/swapfile file 1048572 0 -2" >>"${REDGRES_PROC_SWAPS}"; gone'
 t 'a run that was cut off leaves no half of it' "${swap}"'
   # Before systemd had it.
   echo half >"${REDGRES_SWAP_FILE}"; redgres_make_swap >/dev/null
   [[ "$(stat -c %s "${REDGRES_SWAP_FILE}")" == 1073741824 ]]; record made
   # Right before it was written down.
-  rm "${REDGRES_INSTALL_STATE_DIR}/manifest" "${W}/calls"; redgres_make_swap
-  [[ ! -e "${W}/calls" && -e "${unit}" ]]; record made'
+  rm "${REDGRES_INSTALL_STATE_DIR}/manifest"; redgres_make_swap; [[ -e "${unit}" ]]; record made; redgres_swap_is_on'
 t 'an update brings it once, to a server that the installer made' "${swap}"'
   # The application alone, beside programs of somebody else.
   redgres_update_swap; nothing; [[ ! -e "${REDGRES_INSTALL_STATE_DIR}/manifest" ]]
@@ -1735,17 +1770,31 @@ t 'an update brings it once, to a server that the installer made' "${swap}"'
   REDGRES_LIVE_INSTALL_ACTIVE=1; redgres_update_swap; nothing; record ""
   REDGRES_LIVE_INSTALL_ACTIVE=0 room=100; prints "It gets no swap file" redgres_update_swap; [[ -z "$(redgres_swap_notice)" ]]
   room=50000; redgres_update_swap >/dev/null; record made; [[ -e "${REDGRES_SWAP_FILE}" ]]
-  redgres_swap_notice >"${W}/notice"
+  redgres_swap_notice >"${W}/notice"; record made
   grep -q "^NOTICE: this server has little memory and had no swap" "${W}/notice"
   grep -Eq "^  (sudo )?systemctl disable --now ${REDGRES_SWAP_UNIT}$" "${W}/notice"; grep -Eq "^  (sudo )?rm ${REDGRES_SWAP_FILE} ${unit}$" "${W}/notice"
-  [[ -z "$(REDGRES_LIVE_INSTALL_ACTIVE=1; redgres_swap_notice)" ]]
+  grep -q "^If the first one fails, .* Then restart the$" "${W}/notice"
   # The next one has nothing to say.
-  REDGRES_SWAP_MADE=0; redgres_update_swap >"${W}/out"; [[ ! -s "${W}/out" && -z "$(redgres_swap_notice)" ]]'
+  redgres_update_swap >"${W}/out"; [[ ! -s "${W}/out" && -z "$(redgres_swap_notice)" ]]'
+t 'an update that does not get to its end leaves the words to the next one' "${swap}"'
+  redgres_manifest_set postgres_cluster 18/main
+  # The first one ends here.
+  ( redgres_update_swap >/dev/null ); redgres_update_swap; prints "^NOTICE: this server has little memory" redgres_swap_notice
+  [[ -z "$(redgres_swap_notice)" ]]
+  # Cut off even before it wrote anything down.
+  rm "${REDGRES_INSTALL_STATE_DIR}/manifest"; redgres_manifest_set postgres_cluster 18/main; redgres_update_swap
+  # Not for somebody who removed the file meanwhile.
+  systemctl disable --now "${REDGRES_SWAP_UNIT}"; [[ -z "$(redgres_swap_notice)" ]]
+  systemctl start "${REDGRES_SWAP_UNIT}"; prints "^NOTICE: " redgres_swap_notice
+  # An installation says it at its beginning.
+  rm "${REDGRES_INSTALL_STATE_DIR}/manifest"; REDGRES_LIVE_INSTALL_ACTIVE=1; redgres_make_swap; record made; [[ -z "$(redgres_swap_notice)" ]]
+  REDGRES_LIVE_INSTALL_ACTIVE=0; [[ -z "$(redgres_swap_notice)" ]]'
 t 'an update goes on when the swap file fails' "${swap}"'
   redgres_manifest_set postgres_cluster 18/main
   redgres_make_swap() { redgres_die "installer state could not be written"; }
   prints "no swap file: it could not be made" redgres_update_swap; [[ -z "$(redgres_swap_notice)" ]]'
 t 'the uninstaller knows the names of the swap file' '
+  unset REDGRES_SWAP_FILE
   [[ ! -f "${REPO}/uninstall.sh" ]] || {
     grep -qx "SWAP_FILE=\"$(redgres_swap_file)\"" "${REPO}/uninstall.sh"
     grep -qx "SWAP_UNIT=\"/etc/systemd/system/${REDGRES_SWAP_UNIT}\"" "${REPO}/uninstall.sh"

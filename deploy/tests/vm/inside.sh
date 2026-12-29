@@ -20,6 +20,8 @@ else
   pg_unit="postgresql@${pg}-main" pg_boot=postgresql firewall=ufw
 fi
 limits_file="/etc/postgresql/${pg}/main/conf.d/redgres-limits.conf"
+# This machine has enough memory. The swap file of a small one is a part of the rehearsal.
+export REDGRES_SWAP_BELOW_KB=99999999
 
 # is NAME WANT GOT
 is() {
@@ -105,8 +107,6 @@ clone() {
 
 install_it() {
   local start="${SECONDS}"
-  # This machine has enough memory. The swap file of a small one is a part of the rehearsal.
-  export REDGRES_SWAP_BELOW_KB=99999999
   # On a terminal, because the installer shows the link for the account only there. A release
   # from before the link has its password there.
   script -qec "cd /root/redgres && ./deploy/install.sh --non-interactive --mode fresh-postgres --postgres-version ${pg} \
@@ -168,7 +168,7 @@ host() {
   is 'the firewall is on' on "$(firewall_is_on)"
   is 'they start with the system' enabled "$(systemctl is-enabled redgres docker "${pg_boot}" pgbouncer "${firewall}" 2>&1 | sort -u)"
   is 'no failed unit' '' "$(systemctl --failed --no-legend --plain | awk '{ print $1 }')"
-  is 'the swap file is on' '/var/lib/redgres.swap 600' "$(awk '$1 ~ /redgres/ { print $1 }' /proc/swaps) $(stat -c %a /var/lib/redgres.swap)"
+  swap_file
   is 'the containers run' 'redgres-pgadmin redgres-redis redgres-redisinsight' "$(docker ps --format '{{.Names}}' | sort | xargs)"
   is 'databases and console listen on this machine only' '' \
     "$(ss -Hlnt | awk '{ print $4 }' | grep -E ':(5432|6432|6380|8790|5052|5542)$' | grep -v '^127\.0\.0\.1:\|^\[::1\]:')"
@@ -180,6 +180,11 @@ host() {
     is "${secret##*/} is in no log" 0 "${found}"
   done
   echo "       $(free -m | awk '/^Mem:/ { print "memory: " $3 " MB used, " $7 " MB available" }'), $(df -h --output=used / | tail -n 1 | xargs) on the disk"
+}
+
+swap_file() {
+  is 'the swap file is on, also after a restart' '/var/lib/redgres.swap 600 enabled' \
+    "$(awk '$1 ~ /redgres/ { print $1 }' /proc/swaps) $(stat -c %a /var/lib/redgres.swap) $(systemctl is-enabled var-lib-redgres.swap.swap)"
 }
 
 # Containers of the owner reach Redis over the network "redgres" and sign in there as anybody else
@@ -266,6 +271,11 @@ older() {
   sed -i -E '/^; (Redgres chose|update nor)/d; /^(max_(db|user)_client_connections|max_db_connections|postgres) = /d
     s/^max_client_conn = .*/max_client_conn = 200/; s/^default_pool_size = .*/default_pool_size = 20/' /etc/pgbouncer/pgbouncer.ini
   root_sql 'REVOKE pg_use_reserved_connections FROM redgres_admin'
+  # The two commands that an update names, for a server that never had a swap file.
+  try 'without the swap file' systemctl disable --now var-lib-redgres.swap.swap
+  rm /var/lib/redgres.swap /etc/systemd/system/var-lib-redgres.swap.swap
+  sed -i '/^swap/d' /var/lib/redgres-install/manifest
+  is 'as before' '' "$(awk 'NR > 1' /proc/swaps)"
   systemctl daemon-reload
   try 'PostgreSQL and PgBouncer with the limits of 1.5.1' systemctl restart "${pg_unit}" pgbouncer
   is 'which are 100 connections, and none for the console' '100 0' "$(root_sql "SELECT current_setting('max_connections'), current_setting('reserved_connections')")"
@@ -323,6 +333,8 @@ comes_back() {
 
 update() {
   try "update to $1" bash -c "cd /root/redgres && ./deploy/install.sh update --non-interactive --release '$(release "$1")'"
+  is 'its end says what the swap file is' 1 "$(grep -c '^NOTICE: this server has little memory' last.log)"
+  swap_file
   is 'the new version runs' "$1" "$(basename "$(readlink /opt/redgres/current)")"
   versions
 }

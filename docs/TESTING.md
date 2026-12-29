@@ -111,7 +111,7 @@ The installer accepts a system only after this cycle passed on a host with syste
 
    The limits ([ADR-033](decisions/ADR-033-limits-for-many-websites.md)): the update brings them, restarts nothing and names what waits; the page says it and restarts PostgreSQL; then `deploy/tests/vm/load.sh` lets 20 websites with 40 clients each work through PgBouncer while one more comes late and the console signs in, and uses up PostgreSQL on port 5432 until only the console and root get in. PostgreSQL is killed and comes back, and stays down when it was stopped. The new server has the same limits from the start. `load.sh` makes databases and removes them, so it is never for a server that has any.
 
-   The swap file ([ADR-036](decisions/ADR-036-a-swap-file-for-small-servers.md)): these machines have 6 GB, so `REDGRES_SWAP_BELOW_KB` makes the installer take them for small ones. It has to be on after every step and restart, and gone after the uninstall.
+   The swap file ([ADR-036](decisions/ADR-036-a-swap-file-for-small-servers.md)): these machines have 6 GB, so `REDGRES_SWAP_BELOW_KB` makes the installer take them for small ones. It has to be on after every step and restart, and gone after the uninstall. For the update it is taken away together with its record, as on a server of 1.6.0 or older: the update brings it, and its end says so.
 
    The console tells the owner when something is wrong: Redis is stopped until the message arrives at a program on the machine, and minutes after it is back comes the one that it is over, each once. On every system pgAdmin and Redis Insight answer the question of the console. E-mail and the chat services are not part of it; `internal/notify` tests them against small servers of its own with TLS.
 

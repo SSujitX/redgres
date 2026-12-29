@@ -12,21 +12,26 @@ REDGRES_SWAP_MB=1024
 # systemd wants the path of the file as the name of the unit. A dash in the path would become
 # \x2d in it, so there is none. uninstall.sh has both names, too.
 REDGRES_SWAP_UNIT='var-lib-redgres.swap.swap'
-REDGRES_SWAP_MADE=0
 REDGRES_SWAP_SAYS=''
 
 redgres_swap_file() {
   printf '%s' "${REDGRES_SWAP_FILE:-/var/lib/redgres.swap}"
 }
 
+# Swap of the owner for every start of the server. It can be off now.
+redgres_swap_in_fstab() {
+  /usr/bin/awk '$1 !~ /^#/ && $3 == "swap" { found = 1 } END { exit !found }' "${REDGRES_FSTAB:-/etc/fstab}" 2>/dev/null
+}
+
 # Swap of any kind that is on, zram included, or that the owner set up and turned off.
 redgres_has_swap() {
   /usr/bin/awk 'NR > 1 { found = 1 } END { exit !found }' "${REDGRES_PROC_SWAPS:-/proc/swaps}" 2>/dev/null ||
-    /usr/bin/awk '$1 !~ /^#/ && $3 == "swap" { found = 1 } END { exit !found }' "${REDGRES_FSTAB:-/etc/fstab}" 2>/dev/null
+    redgres_swap_in_fstab
 }
 
+# Linux names the file without the links on the way to it.
 redgres_swap_is_on() {
-  /usr/bin/awk -v file="$(redgres_swap_file)" '$1 == file { found = 1 } END { exit !found }' "${REDGRES_PROC_SWAPS:-/proc/swaps}" 2>/dev/null
+  /usr/bin/awk -v file="$(/usr/bin/readlink -f -- "$(redgres_swap_file)")" '$1 == file { found = 1 } END { exit !found }' "${REDGRES_PROC_SWAPS:-/proc/swaps}" 2>/dev/null
 }
 
 # Succeeds when this server gets a swap file, and changes nothing. REDGRES_SWAP_SAYS is the line
@@ -44,6 +49,8 @@ redgres_swap_plan() {
   fi
   file="$(redgres_swap_file)" dir="${file%/*}"
   free="$(redgres_free_mb "${dir}")"
+  # One that was left there makes room first. stat counts blocks of 512 bytes.
+  [[ ! -f "${file}" || ! "${free}" =~ ^[0-9]+$ ]] || free=$((free + $(/usr/bin/stat -c %b "${file}") / 2048))
   # What an installation needs has to stay free.
   need=$((REDGRES_SWAP_MB + REDGRES_MIN_DISK_MB))
   if [[ ! "${free}" =~ ^[0-9]+$ ]] || ((free < need)); then
@@ -58,7 +65,8 @@ redgres_swap_unit_body() {
 # Redgres (ADR-036): the swap file of a server with little memory. If you do not want it:
 #   systemctl disable --now ${REDGRES_SWAP_UNIT}
 #   rm $(redgres_swap_file) /etc/systemd/system/${REDGRES_SWAP_UNIT}
-# No update makes it again.
+# If the first one fails, what is in the file does not fit into the memory. Then restart the
+# server before you run the second one. No update makes it again.
 [Unit]
 Description=Swap file of Redgres
 # Until then the disk of the system can be read only, and Linux takes no swap file from it.
@@ -72,9 +80,24 @@ WantedBy=swap.target
 EOF
 }
 
+# Turns the file on, now and at every start of the server.
+redgres_swap_on() {
+  redgres_swap_unit_body | redgres_write_file "$(redgres_systemd_unit_dir)/${REDGRES_SWAP_UNIT}" 644 root &&
+    systemctl daemon-reload && redgres_enable_start "${REDGRES_SWAP_UNIT}"
+}
+
+# An installation says at its beginning what the file is, and an update at its end. This one may
+# not get there, so that is written down, too.
+redgres_swap_made() {
+  local -a entries=(swap made)
+  [[ "${REDGRES_LIVE_INSTALL_ACTIVE:-0}" -eq 1 ]] || entries+=(swap_notice due)
+  redgres_manifest_set "${entries[@]}"
+}
+
 redgres_drop_swap() {
   systemctl disable --now "${REDGRES_SWAP_UNIT}" >/dev/null 2>&1 || true
-  /usr/bin/rm -f -- "$(redgres_systemd_unit_dir)/${REDGRES_SWAP_UNIT}" "$(redgres_swap_file)"
+  # Linux refuses it for a file that is still on. That is no reason to end the run.
+  /usr/bin/rm -f -- "$(redgres_systemd_unit_dir)/${REDGRES_SWAP_UNIT}" "$(redgres_swap_file)" || true
   systemctl daemon-reload >/dev/null 2>&1 || true
   systemctl reset-failed "${REDGRES_SWAP_UNIT}" >/dev/null 2>&1 || true
 }
@@ -84,19 +107,25 @@ redgres_drop_swap() {
 redgres_make_swap() {
   local file said
   file="$(redgres_swap_file)"
-  if [[ -z "$(redgres_manifest_get swap || true)" ]] && redgres_has_swap; then
-    # It is ours when a run was cut off right before it wrote that down.
-    if redgres_swap_is_on; then redgres_manifest_set swap made; else redgres_manifest_set swap preexisting; fi
+  [[ -z "$(redgres_manifest_get swap || true)" ]] || return 0
+  if redgres_swap_is_on; then
+    # From a run that was cut off right before it wrote that down, or from an uninstall that
+    # could not turn it off. Its unit is gone then.
+    ! redgres_swap_on || redgres_swap_made
+    return 0
   fi
-  redgres_swap_plan || return 0
-  # What a run that was cut off has left.
+  if redgres_swap_in_fstab; then
+    redgres_manifest_set swap preexisting
+    return 0
+  fi
+  # What such a run or uninstall has left, and nobody uses.
   [[ ! -e "${file}" ]] || redgres_drop_swap
+  # Swap that is on, but not in fstab, can be gone after the next restart. So it is not written
+  # down, and the next update looks again.
+  redgres_swap_plan || return 0
   # On SELinux mkswap also gives the file its label.
-  if said="$({ umask 077 && /usr/bin/fallocate -l "${REDGRES_SWAP_MB}MiB" "${file}" && /usr/sbin/mkswap "${file}"; } 2>&1)" &&
-    redgres_swap_unit_body | redgres_write_file "$(redgres_systemd_unit_dir)/${REDGRES_SWAP_UNIT}" 644 root &&
-    systemctl daemon-reload && redgres_enable_start "${REDGRES_SWAP_UNIT}"; then
-    redgres_manifest_set swap made
-    REDGRES_SWAP_MADE=1
+  if said="$({ umask 077 && /usr/bin/fallocate -l "${REDGRES_SWAP_MB}MiB" "${file}" && /usr/sbin/mkswap "${file}"; } 2>&1)" && redgres_swap_on; then
+    redgres_swap_made
     redgres_log "swap file: ${file}, $((REDGRES_SWAP_MB / 1024)) GB, on now and after each restart"
     return 0
   fi
@@ -115,12 +144,12 @@ redgres_update_swap() {
     redgres_make_swap
     [[ -n "$(redgres_manifest_get swap || true)" || -z "${REDGRES_SWAP_SAYS}" ]] || redgres_log "${REDGRES_SWAP_SAYS}"
   ) || redgres_log 'no swap file: it could not be made. Everything goes on without it'
-  [[ "$(redgres_manifest_get swap || true)" != made ]] || REDGRES_SWAP_MADE=1
 }
 
-# An installation says it at its beginning.
+# Once, at the end of an update. Not when the owner removed the file before he could read it.
 redgres_swap_notice() {
-  [[ "${REDGRES_SWAP_MADE}" -eq 1 && "${REDGRES_LIVE_INSTALL_ACTIVE:-0}" -ne 1 ]] || return 0
+  [[ "${REDGRES_LIVE_INSTALL_ACTIVE:-0}" -ne 1 && "$(redgres_manifest_get swap_notice || true)" == due ]] || return 0
+  redgres_swap_is_on || return 0
   cat <<EOF
 
 NOTICE: this server has little memory and had no swap. It now has a swap file of $((REDGRES_SWAP_MB / 1024)) GB,
@@ -128,6 +157,10 @@ $(redgres_swap_file), so that a short peak does not stop it. If you do not want 
 these two commands remove it, and no update makes it again:
   $(redgres_sudo)systemctl disable --now ${REDGRES_SWAP_UNIT}
   $(redgres_sudo)rm $(redgres_swap_file) $(redgres_systemd_unit_dir)/${REDGRES_SWAP_UNIT}
+If the first one fails, what is in the file does not fit into the memory. Then restart the
+server before you run the second one.
 
 EOF
+  # The update is done: nothing in here may end the run.
+  (redgres_manifest_set swap_notice shown) || true
 }
