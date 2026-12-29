@@ -246,7 +246,7 @@ sudo -u postgres psql -c "ALTER ROLE shop_owner SET temp_file_limit = '50GB'"   
 
 A user of a project keeps to `temp_file_limit` also while it brings data in, and cannot lift it itself: an index of a very large table then ends with `temporary file size exceeds "temp_file_limit"`. The last line helps, with `-1` for no limit, and `RESET temp_file_limit` puts it back. Restores in the console and the commands of [BACKUP_RECOVERY.md](BACKUP_RECOVERY.md) for a restore by hand have no such limit.
 
-**PostgreSQL that ended by itself comes back** after 30 seconds, also on Ubuntu and Debian, whose package leaves it down. One that you stopped stays stopped. While the reason is still there, for example a full disk, it is tried again every 30 seconds: `journalctl -u 'postgresql@*'` says why. The file for it is `/etc/systemd/system/postgresql@<version>-main.service.d/redgres.conf`.
+**PostgreSQL that ended by itself comes back** after 30 seconds, on AlmaLinux after 5. One that you stopped stays stopped. While the reason is still there, for example a full disk, it is tried again and again: `journalctl -u 'postgresql*'` says why. The file for it is `/etc/systemd/system/postgresql@<version>-main.service.d/redgres.conf`, on AlmaLinux `postgresql-<version>.service.d/redgres.conf`.
 
 ## Updates and restarts of the server
 
@@ -279,6 +279,7 @@ When an action failed:
 | Installing failed | the end of `run.log`; then `dpkg --audit`. An installation that was cut short appears in the list again, and the next update finishes it. AlmaLinux: `dnf check`; if it names packages that are there twice, `dnf history redo last` finishes the installation |
 | Redis could not be updated | the end of `run.log`. When the new version did not work, the last 50 lines that it wrote to its own log stand there: its container is gone, so `docker logs redgres-redis` shows only the version from before, which runs again with all keys and users. The next action, also **Look again**, replaces `run.log`; `journalctl -u redgres-care.service` keeps the same lines |
 | Redis could not be updated, and the version from before did not come back as it should | the end of `run.log`, then `df -h /var/lib/docker /var/lib/redgres` and `docker logs redgres-redis --tail 100`. The data is still in `/var/lib/redgres/redis/data`. **Look again** tries once more to bring Redis back, and so does the look once a day |
+| Redis cannot read its data | [Redis does not start](#redis-does-not-start) |
 | Whether Redis needs an update is not known | `docker ps --all --filter name=redgres-redis`, then `docker logs redgres-redis --tail 100`. It did not answer within ten seconds, or it does not run, or no look has worked since the upgrade of Redgres. Start it, or wait until it has loaded its data, and look again |
 | Redis has a newer version, which has to wait | [Redis users after a restart](#redis-users-after-a-restart). Run that command before Redis restarts for any reason, then look again |
 | A backup or a restore was running | `systemctl status redgres-backup redgres-restore`, then try again when it is done |
@@ -415,6 +416,33 @@ Overview and the messages of the console say that all connections of PostgreSQL 
 3. The limit of one user is on the page of its database: 20 for a new one, 2 to 500 or none. It protects the other projects, so raise it only as far as the program needs.
 
 A user that has reached its own limit gets the same SQLSTATE. The page of its database then says that all of them are in use, and PostgreSQL is fine for everybody else.
+
+## Redis does not start
+
+`docker ps --all --filter name=redgres-redis` shows `Restarting` again and again, and `docker logs redgres-redis --tail 200` ends each time with a line such as "Bad file format reading the append only file", "Unknown command … reading the append only file" or "Internal error in RDB reading". A restart from the page **Updates and clean-up** then says that Redis cannot read its data.
+
+After a power cut Redis 8.8 and 8.12 leave out up to 16 MB at the end of their file by themselves and start ([ADR-034](decisions/ADR-034-what-one-failure-costs-and-several-backups-a-day.md), point 18). The log then has "Truncating the AOF … at offset N (remaining M)". What stays for you is Redis 8.2, which does not know this, more damage than that, and the few places where Redis does not take the damage for one.
+
+Two ways lead out:
+
+1. **Restore Redis from a backup** on the page **Backup and restore**. It works while Redis does not run, and everything goes back to the time of the backup.
+2. **Cut the file where the damage begins.** It keeps what stands before it, also when that is newer than the last backup. As root, one after the other:
+
+```bash
+docker stop redgres-redis && cp -a /var/lib/redgres/redis/data /var/lib/redgres/redis/data.before-repair
+
+docker run --rm -it --network none --user 999:999 --volumes-from redgres-redis \
+  --entrypoint redis-check-aof "$(docker inspect -f '{{.Config.Image}}' redgres-redis)" \
+  --fix /data/appendonlydir/appendonly.aof.manifest
+
+docker start redgres-redis && sleep 5 && docker logs --tail 20 redgres-redis
+```
+
+The first line needs room for the data once more. The second shows from where on it would cut and how many bytes, and does it only after `y`. It runs as the account of Redis and in the image that Redis has here, because another version may not read the file. The log has to end with "Ready to accept connections". Delete `data.before-repair` when everything that you need is there.
+
+The second way does not help when the first part of the data (`….base.rdb`) or the list of the files (`appendonly.aof.manifest`) is damaged. Then only a backup does.
+
+**The line `aof-load-corrupt-tail-max-size` in `/etc/redgres/redis.conf`** makes Redis 8.8 and 8.12 do this by themselves. To have Redis stop at every damage instead, write `0` in place of the number and restart Redis; an update keeps that. Redis takes only a plain number there. Redis 8.2 does not start with the line, so take it out before you ever put that version in place by hand.
 
 ## Redis users after a restart
 

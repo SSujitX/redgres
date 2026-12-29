@@ -46,6 +46,15 @@ Version 1.5.1 has to live with every file that is written now, because the owner
 16. It leaves out `every` and makes one backup a day at the chosen time, on the chosen days, and keeps as many days as were chosen. Its rule keeps the newest of each day, so of several on one day it deletes all but one. It never deletes the newest that was tested or the last good one of a database. The next update brings `every` back into force.
 17. A backup without Redis or without the records is not in the list of 1.5.1, because that version takes it for damaged. It is not deleted for that, it still opens the deletion of a database, and it is in the list again after the next update. Of a database for whose test there was no room, 1.5.1 says that the test failed. A file of such a backup opens on a server with 1.6.0 or later.
 
+### What a power cut costs Redis
+
+18. **Redis leaves out a damaged end of its file, and starts.** A power cut can leave zeros there, and with them Redis ends at every start until somebody repairs the file. With `aof-load-corrupt-tail-max-size 16777216` in `/etc/redgres/redis.conf` it cuts the file at the first place that it cannot read, when less than 16 MB stand behind it, and its log says where. A new installation has the line. An update adds it without restarting Redis, and leaves alone one that the owner wrote.
+    - It is a plain number, because Redis does not start with `16mb` here. The series 8.2 does not start with the line at all, so it is there only for 8.8 and 8.12. It comes when a restore makes Redis one of them, and a repeated installation with 8.2 takes it out.
+    - 16 MB is about what a busy Redis writes in two seconds, and that is what a power cut may cost anyway (`appendfsync everysec`).
+    - **It has a price.** Everything behind the damage goes, also what is good. When a broken disk damages the middle of a small file, that can be most of it, and nobody is asked. The other way is a Redis that is away until the owner finds the command. And Redis does not notice zeros inside the last value that was written: that one can be damaged.
+    - It still refuses more than 16 MB behind the damage, the first part of its data, the list of its files, and zeros inside the name of a command. [OPERATIONS.md](../OPERATIONS.md#redis-does-not-start) has the repair.
+19. **After such a start Redis writes its file anew.** The end can be in the middle of a transaction. Redis then goes on writing behind the open transaction, and its next start drops all of that, hours or days of it. It does this without the line as well, when the file only ends too early. So the job that looks after the server reads the log of Redis after each start of the server, and after a restart from the page, and sends `BGREWRITEAOF`.
+
 ## Consequences
 
 - **Several backups a day need room.** All of two days stay: with one every hour these are 48. The window says so with the size of the last one. When the disk is full, the oldest of them make room, so the owner has fewer steps back, and never no backup.
@@ -62,5 +71,6 @@ Version 1.5.1 has to live with every file that is written now, because the owner
 - **A test of the largest database first.** When it does not fit, everything after it would still have to be tried, and the failure costs the time.
 - **A test for each of several backups a day.** It restores all databases each time, for hours on a large server, and the backups of one day differ little.
 - **A second timer for the hours.** Two answers to the question whether a backup is due.
+- **`redis-check-aof --fix` before every start of Redis** instead of the line of point 18. It cuts the last value as well when that is damaged, but it reads the whole file once more, knows no limit, and needs a container of its own at each start.
 - **Fewer hours of "everything stays" as a setting.** One more number that the owner has to understand. The room decides it by itself.
 - **To write the log of PostgreSQL continuously** (recovery to a chosen minute). It is another thing, and not part of this.
