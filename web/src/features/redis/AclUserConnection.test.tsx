@@ -214,8 +214,7 @@ describe("the connection URL of a Redis user", () => {
     fireEvent.click(screen.getByRole("button", { name: "Rotate now" }));
     await screen.findByRole("alertdialog", { name: "Connect as app_a" });
     await waitFor(() => expect(answers).toHaveLength(2));
-    const answer = (status: string) =>
-      Response.json({ username: "app_a", saved_credential: { status }, masked_url: masked, reach: "server" });
+    const answer = (status: string) => Response.json({ username: "app_a", saved_credential: { status }, masked_url: masked, reach: "server" });
     await act(async () => answers[1](answer("present")));
     await act(async () => answers[0](answer("missing")));
     expect(details.getByText(masked)).toBeInTheDocument();
@@ -295,8 +294,7 @@ describe("a Redis user without a saved password", () => {
   it("asks again whether the vault can be reached", async () => {
     let away = true;
     stubApi({
-      connection: () =>
-        Response.json({ saved_credential: { status: away ? "not_available" : "present" }, masked_url: masked, reach: "server" }),
+      connection: () => Response.json({ saved_credential: { status: away ? "not_available" : "present" }, masked_url: masked, reach: "server" }),
     });
     render(<AclUsersPage csrf="c" />);
     const details = await openUser();

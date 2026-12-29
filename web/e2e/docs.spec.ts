@@ -28,9 +28,7 @@ test.describe("documentation", () => {
       await page.setViewportSize(size);
       await page.goto("/docs");
       await expect(title(page)).toHaveText("Documentation");
-      const ids = await page
-        .locator("[data-article]")
-        .evaluateAll((entries) => entries.map((item) => (item as HTMLElement).dataset.article ?? ""));
+      const ids = await page.locator("[data-article]").evaluateAll((entries) => entries.map((item) => (item as HTMLElement).dataset.article ?? ""));
       expect(ids.length).toBeGreaterThan(20);
       expect(await outside(page)).toEqual([]);
       for (const id of ids) {
@@ -259,7 +257,11 @@ function outside(page: Page): Promise<string[]> {
         wrong.push(`${element.tagName} ${element.className}: ${element.textContent?.slice(0, 40)}`);
       }
       // A link counts the room for the finger around it as something of its own.
-      if (element.matches("code, table, button:not(.doc-link)") && getComputedStyle(element).display !== "inline" && element.scrollWidth > element.clientWidth + 1) {
+      if (
+        element.matches("code, table, button:not(.doc-link)") &&
+        getComputedStyle(element).display !== "inline" &&
+        element.scrollWidth > element.clientWidth + 1
+      ) {
         wrong.push(`cut off: ${element.tagName} ${element.textContent?.slice(0, 40)}`);
       }
     }

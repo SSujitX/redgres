@@ -93,11 +93,11 @@ export const rhelCommands: Readonly<Record<string, Partial<Pick<ServerCommand, "
     text: "systemctl enable --now firewalld.service",
   },
   "firewall-allow-from": {
-    text: "RULE='rule family=\"ipv4\" source address=\"ADDRESS\" port port=\"PORT\" protocol=\"tcp\" accept'\nfirewall-cmd --add-rich-rule=\"$RULE\"\nfirewall-cmd --permanent --add-rich-rule=\"$RULE\"",
+    text: 'RULE=\'rule family="ipv4" source address="ADDRESS" port port="PORT" protocol="tcp" accept\'\nfirewall-cmd --add-rich-rule="$RULE"\nfirewall-cmd --permanent --add-rich-rule="$RULE"',
     note: "ADDRESS is the IP address that may connect, PORT the number of the port. For an IPv6 address write ipv6 in place of ipv4. The second line works at once, the third also after a restart.",
   },
   "firewall-delete": {
-    text: "RULE='LINE'\nfirewall-cmd --remove-rich-rule=\"$RULE\"\nfirewall-cmd --permanent --remove-rich-rule=\"$RULE\"",
+    text: 'RULE=\'LINE\'\nfirewall-cmd --remove-rich-rule="$RULE"\nfirewall-cmd --permanent --remove-rich-rule="$RULE"',
     note: "LINE is the whole line of the rule, as the list shows it. Do not delete the rule for SSH.",
   },
   "health-updates-look": {

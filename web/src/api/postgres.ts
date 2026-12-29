@@ -53,10 +53,7 @@ export async function fetchPostgresDatabases(init: RequestInit = {}) {
 }
 
 export async function fetchPostgresDatabase(name: string, init: RequestInit = {}) {
-  return apiRequest<{ database?: DatabaseDetails } & ApiErrorBody>(
-    `/api/v1/postgres/databases/${encodeURIComponent(name)}`,
-    init,
-  );
+  return apiRequest<{ database?: DatabaseDetails } & ApiErrorBody>(`/api/v1/postgres/databases/${encodeURIComponent(name)}`, init);
 }
 
 export type DatabaseConnection = {
@@ -73,10 +70,7 @@ export type DatabaseConnection = {
 };
 
 export async function fetchPostgresConnection(name: string, init: RequestInit = {}) {
-  return apiRequest<DatabaseConnection & ApiErrorBody>(
-    `/api/v1/postgres/databases/${encodeURIComponent(name)}/connection`,
-    init,
-  );
+  return apiRequest<DatabaseConnection & ApiErrorBody>(`/api/v1/postgres/databases/${encodeURIComponent(name)}/connection`, init);
 }
 
 export type PostgresRevealCredential = {
@@ -98,44 +92,28 @@ export type PostgresRevealPayload = {
 };
 
 export async function revealPostgresConnection(name: string, csrf: string, init: RequestInit = {}) {
-  return apiRequest<PostgresRevealPayload & ApiErrorBody>(
-    `/api/v1/postgres/databases/${encodeURIComponent(name)}/connection/reveal`,
-    {
-      ...init,
-      method: "POST",
-      csrf,
-    },
-  );
+  return apiRequest<PostgresRevealPayload & ApiErrorBody>(`/api/v1/postgres/databases/${encodeURIComponent(name)}/connection/reveal`, {
+    ...init,
+    method: "POST",
+    csrf,
+  });
 }
 
 export type PostgresCreatePayload = PostgresRevealPayload;
 
 export type PostgresRotatePayload = PostgresRevealPayload;
 
-export async function rotatePostgresCredentials(
-  name: string,
-  confirmation: string,
-  csrf: string,
-  init: RequestInit = {},
-) {
-  return apiRequest<PostgresRotatePayload & ApiErrorBody>(
-    `/api/v1/postgres/databases/${encodeURIComponent(name)}/credentials/rotate`,
-    {
-      ...init,
-      method: "POST",
-      csrf,
-      body: JSON.stringify({ confirmation }),
-    },
-  );
+export async function rotatePostgresCredentials(name: string, confirmation: string, csrf: string, init: RequestInit = {}) {
+  return apiRequest<PostgresRotatePayload & ApiErrorBody>(`/api/v1/postgres/databases/${encodeURIComponent(name)}/credentials/rotate`, {
+    ...init,
+    method: "POST",
+    csrf,
+    body: JSON.stringify({ confirmation }),
+  });
 }
 
 /** Null takes the limit away. */
-export async function setPostgresConnectionLimit(
-  name: string,
-  limit: number | null,
-  csrf: string,
-  init: RequestInit = {},
-) {
+export async function setPostgresConnectionLimit(name: string, limit: number | null, csrf: string, init: RequestInit = {}) {
   return apiRequest<ApiErrorBody>(`/api/v1/postgres/databases/${encodeURIComponent(name)}/connection-limit`, {
     ...init,
     method: "PUT",
@@ -144,12 +122,7 @@ export async function setPostgresConnectionLimit(
   });
 }
 
-export async function createPostgresDatabase(
-  database: string,
-  owner: string,
-  csrf: string,
-  init: RequestInit = {},
-) {
+export async function createPostgresDatabase(database: string, owner: string, csrf: string, init: RequestInit = {}) {
   return apiRequest<PostgresCreatePayload & ApiErrorBody>("/api/v1/postgres/databases", {
     ...init,
     method: "POST",
@@ -167,22 +140,13 @@ export type PostgresDuplicatePayload = PostgresRevealPayload & {
   operation?: PostgresDuplicateOperation;
 };
 
-export async function duplicatePostgresDatabase(
-  source: string,
-  database: string,
-  owner: string,
-  csrf: string,
-  init: RequestInit = {},
-) {
-  return apiRequest<PostgresDuplicatePayload & ApiErrorBody>(
-    `/api/v1/postgres/databases/${encodeURIComponent(source)}/duplicate`,
-    {
-      ...init,
-      method: "POST",
-      csrf,
-      body: JSON.stringify({ database, owner }),
-    },
-  );
+export async function duplicatePostgresDatabase(source: string, database: string, owner: string, csrf: string, init: RequestInit = {}) {
+  return apiRequest<PostgresDuplicatePayload & ApiErrorBody>(`/api/v1/postgres/databases/${encodeURIComponent(source)}/duplicate`, {
+    ...init,
+    method: "POST",
+    csrf,
+    body: JSON.stringify({ database, owner }),
+  });
 }
 
 export type TableItem = {
@@ -202,10 +166,7 @@ export type TableListPayload = {
 };
 
 export async function fetchPostgresTables(name: string, init: RequestInit = {}) {
-  return apiRequest<TableListPayload & ApiErrorBody>(
-    `/api/v1/postgres/databases/${encodeURIComponent(name)}/tables`,
-    init,
-  );
+  return apiRequest<TableListPayload & ApiErrorBody>(`/api/v1/postgres/databases/${encodeURIComponent(name)}/tables`, init);
 }
 
 export type ColumnDetail = {
@@ -246,13 +207,7 @@ function tablePath(db: string, schema: string, table: string): string {
   return `/api/v1/postgres/databases/${encodeURIComponent(db)}/tables/${encodeURIComponent(schema)}/${encodeURIComponent(table)}`;
 }
 
-export async function fetchPostgresRows(
-  db: string,
-  schema: string,
-  table: string,
-  params: RowQuery = {},
-  init: RequestInit = {},
-) {
+export async function fetchPostgresRows(db: string, schema: string, table: string, params: RowQuery = {}, init: RequestInit = {}) {
   const search = new URLSearchParams();
   if (params.q) {
     search.set("q", params.q);
@@ -283,17 +238,8 @@ export type RowPayload = {
 };
 
 /** One row with its long values whole. */
-export async function fetchPostgresRow(
-  db: string,
-  schema: string,
-  table: string,
-  ref: string,
-  init: RequestInit = {},
-) {
-  return apiRequest<RowPayload & ApiErrorBody>(
-    `${tablePath(db, schema, table)}/row?ref=${encodeURIComponent(ref)}`,
-    init,
-  );
+export async function fetchPostgresRow(db: string, schema: string, table: string, ref: string, init: RequestInit = {}) {
+  return apiRequest<RowPayload & ApiErrorBody>(`${tablePath(db, schema, table)}/row?ref=${encodeURIComponent(ref)}`, init);
 }
 
 export async function insertPostgresRow(
@@ -377,25 +323,16 @@ export type PostgresTruncatePayload = {
   request_id?: string;
 };
 
-export async function truncatePostgresDatabase(
-  name: string,
-  databaseConfirmation: string,
-  ownerPassword: string,
-  csrf: string,
-  init: RequestInit = {},
-) {
-  return apiRequest<PostgresTruncatePayload & ApiErrorBody>(
-    `/api/v1/postgres/databases/${encodeURIComponent(name)}/truncate`,
-    {
-      ...init,
-      method: "POST",
-      csrf,
-      body: JSON.stringify({
-        database_confirmation: databaseConfirmation,
-        owner_password: ownerPassword,
-      }),
-    },
-  );
+export async function truncatePostgresDatabase(name: string, databaseConfirmation: string, ownerPassword: string, csrf: string, init: RequestInit = {}) {
+  return apiRequest<PostgresTruncatePayload & ApiErrorBody>(`/api/v1/postgres/databases/${encodeURIComponent(name)}/truncate`, {
+    ...init,
+    method: "POST",
+    csrf,
+    body: JSON.stringify({
+      database_confirmation: databaseConfirmation,
+      owner_password: ownerPassword,
+    }),
+  });
 }
 
 export type PostgresDropPayload = {
@@ -413,19 +350,16 @@ export async function dropPostgresDatabase(
   csrf: string,
   init: RequestInit = {},
 ) {
-  return apiRequest<PostgresDropPayload & ApiErrorBody>(
-    `/api/v1/postgres/databases/${encodeURIComponent(name)}`,
-    {
-      ...init,
-      method: "DELETE",
-      csrf,
-      body: JSON.stringify({
-        database_confirmation: databaseConfirmation,
-        owner_password: ownerPassword,
-        ...(haveFile ? { have_file: true } : {}),
-      }),
-    },
-  );
+  return apiRequest<PostgresDropPayload & ApiErrorBody>(`/api/v1/postgres/databases/${encodeURIComponent(name)}`, {
+    ...init,
+    method: "DELETE",
+    csrf,
+    body: JSON.stringify({
+      database_confirmation: databaseConfirmation,
+      owner_password: ownerPassword,
+      ...(haveFile ? { have_file: true } : {}),
+    }),
+  });
 }
 
 export type PostgresSecuritySummary = {

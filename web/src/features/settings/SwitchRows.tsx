@@ -33,11 +33,7 @@ export default function SwitchRows({ kinds, changes, still }: SwitchRowsProps) {
         <SettingRow
           id={id}
           name={permissions[kind].label}
-          about={
-            fixed
-              ? `${found.allowed ? "Turned on" : "Turned off"} in the settings of this server.`
-              : permissions[kind].about
-          }
+          about={fixed ? `${found.allowed ? "Turned on" : "Turned off"} in the settings of this server.` : permissions[kind].about}
           problem={failed}
         >
           <button

@@ -6,11 +6,48 @@ import ActivityPage from "./ActivityPage";
 import { byHand, slowArticle, slowHeadings } from "./activityText";
 
 const session = {
-  id: "7-1-1-1", pid: 7, who: "project", database: "shop", user: "shop_app", program: "node", client: "local", state: "running", seconds: 8,
-  transaction_seconds: 8, waits: "", blocked_by: null, blocks: false, query: "SELECT '…'\u202e FROM users", cut: true, may_end: true,
+  id: "7-1-1-1",
+  pid: 7,
+  who: "project",
+  database: "shop",
+  user: "shop_app",
+  program: "node",
+  client: "local",
+  state: "running",
+  seconds: 8,
+  transaction_seconds: 8,
+  waits: "",
+  blocked_by: null,
+  blocks: false,
+  query: "SELECT '…'\u202e FROM users",
+  cut: true,
+  may_end: true,
 };
-const now = { at: "2026-12-28T10:30:10Z", sees_all: true, connections: { used: 5, max: 100, kept: 3, databases: [{ database: "shop", used: 5, running: 1, open: 0, project: true }, { database: "postgres", used: 1, running: 0, open: 0, project: false }] }, sessions: [session], more: false };
-const table = { database: "shop", schema: "public", name: "orders", size_bytes: 1 << 30, index_bytes: 1 << 20, estimated_rows: null, dead_rows: 0, vacuum_late: false };
+const now = {
+  at: "2026-12-28T10:30:10Z",
+  sees_all: true,
+  connections: {
+    used: 5,
+    max: 100,
+    kept: 3,
+    databases: [
+      { database: "shop", used: 5, running: 1, open: 0, project: true },
+      { database: "postgres", used: 1, running: 0, open: 0, project: false },
+    ],
+  },
+  sessions: [session],
+  more: false,
+};
+const table = {
+  database: "shop",
+  schema: "public",
+  name: "orders",
+  size_bytes: 1 << 30,
+  index_bytes: 1 << 20,
+  estimated_rows: null,
+  dead_rows: 0,
+  vacuum_late: false,
+};
 
 type Answers = { now: object; queries: object; tables: object; stop: () => Response };
 let answers: Answers;
@@ -97,7 +134,9 @@ it("says why it cannot stop a website whose user was made by hand, and leads to 
 it("never says that more are in use than there are", async () => {
   answers.now = { ...now, connections: { ...now.connections, used: 30, max: 40, kept: 13 } };
   show();
-  expect(await screen.findByRole("region", { name: "Connections" })).toHaveTextContent("27 of 27 in use. 13 more are kept for Redgres and for root, and 3 of them are in use.");
+  expect(await screen.findByRole("region", { name: "Connections" })).toHaveTextContent(
+    "27 of 27 in use. 13 more are kept for Redgres and for root, and 3 of them are in use.",
+  );
 });
 
 it("says what it cannot see, and leads to how to change that", async () => {
@@ -107,7 +146,11 @@ it("says what it cannot see, and leads to how to change that", async () => {
   show();
   expect(await screen.findByText(/only the connections of your projects/)).toBeInTheDocument();
   expect(await screen.findByText(/Redgres may not read the numbers yet/)).toBeInTheDocument();
-  expect(await screen.findByText("shop and blog could not be measured, so a large table of them can be missing here. A database that is too slow, has no connection left or is closed to Redgres cannot be measured.")).toBeInTheDocument();
+  expect(
+    await screen.findByText(
+      "shop and blog could not be measured, so a large table of them can be missing here. A database that is too slow, has no connection left or is closed to Redgres cannot be measured.",
+    ),
+  ).toBeInTheDocument();
   for (const button of screen.getAllByRole("button", { name: "How to change that" })) {
     fireEvent.click(button);
   }
@@ -115,7 +158,8 @@ it("says what it cannot see, and leads to how to change that", async () => {
 });
 
 it("says what to do when not even this page gets a connection", async () => {
-  const refuse = (fields?: object) => vi.fn(async () => Response.json({ error: { code: "dependency_unavailable", message: "All of them are in use.", fields } }, { status: 503 }));
+  const refuse = (fields?: object) =>
+    vi.fn(async () => Response.json({ error: { code: "dependency_unavailable", message: "All of them are in use.", fields } }, { status: 503 }));
   vi.stubGlobal("fetch", refuse({ reason: "too_many_connections" }));
   show();
   expect(await screen.findByRole("alert")).toHaveTextContent("All of them are in use. What to do");

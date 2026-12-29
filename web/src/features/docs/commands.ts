@@ -61,8 +61,7 @@ export const commandGroups: readonly { id: CommandGroupId; title: string }[] = [
 
 const psql = "runuser -u postgres -- psql -P pager=off";
 const redisCli = 'REDISCLI_AUTH="$(cat /etc/redgres/redis.pass)" docker exec -e REDISCLI_AUTH redgres-redis redis-cli';
-const poolerSql =
-  'PGPASSWORD="$(cat /etc/redgres/postgres.pass)" psql -h 127.0.0.1 -p 6432 -U redgres_admin -d pgbouncer -P pager=off -c';
+const poolerSql = 'PGPASSWORD="$(cat /etc/redgres/postgres.pass)" psql -h 127.0.0.1 -p 6432 -U redgres_admin -d pgbouncer -P pager=off -c';
 const raw = "https://raw.githubusercontent.com/SSujitX/redgres/master";
 
 /**
@@ -1291,21 +1290,21 @@ part | PGDATABASE="\${INTO:?}" sql --single-transaction`,
     id: "restore-choose",
     group: "by-hand",
     title: "Choose the newest backup",
-    text: "BACKUPS=/var/lib/redgres/backups\nID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[\"backup_set_id\"])' \"$BACKUPS/current.json\")\nSET=$BACKUPS/sets/$ID\nPG=/usr/lib/postgresql/$(pg_lsclusters --no-header | awk '$2 == \"main\" { print $1; exit }')/bin\nexport PGOPTIONS='-c role=none -c local_preload_libraries= -c quote_all_identifiers=off -c default_transaction_read_only=off -c statement_timeout=0 -c lock_timeout=0 -c transaction_timeout=0 -c idle_session_timeout=0 -c idle_in_transaction_session_timeout=0 -c array_nulls=on -c restrict_nonsystem_relation_kind='\necho \"$SET\"",
+    text: 'BACKUPS=/var/lib/redgres/backups\nID=$(python3 -c \'import json,sys; print(json.load(open(sys.argv[1]))["backup_set_id"])\' "$BACKUPS/current.json")\nSET=$BACKUPS/sets/$ID\nPG=/usr/lib/postgresql/$(pg_lsclusters --no-header | awk \'$2 == "main" { print $1; exit }\')/bin\nexport PGOPTIONS=\'-c role=none -c local_preload_libraries= -c quote_all_identifiers=off -c default_transaction_read_only=off -c statement_timeout=0 -c lock_timeout=0 -c transaction_timeout=0 -c idle_session_timeout=0 -c idle_in_transaction_session_timeout=0 -c array_nulls=on -c restrict_nonsystem_relation_kind=\'\necho "$SET"',
     note: "Only remembers where things are, for the commands that follow. SET is the folder of the backup. Run them all in the same shell. For an older backup, change SET.",
   },
   {
     id: "restore-check",
     group: "by-hand",
     title: "Check that the files are whole",
-    text: "(cd \"$SET\" && python3 -c 'import json\nfor a in json.load(open(\"manifest.json\"))[\"artifacts\"]: print(a[\"sha256\"] + \"  \" + a[\"path\"])' | sha256sum -c)",
+    text: '(cd "$SET" && python3 -c \'import json\nfor a in json.load(open("manifest.json"))["artifacts"]: print(a["sha256"] + "  " + a["path"])\' | sha256sum -c)',
     note: "Every line must end in OK. SET comes from “Choose the newest backup”.",
   },
   {
     id: "restore-contents",
     group: "by-hand",
     title: "Show which file holds which database",
-    text: "python3 -c 'import json,sys\nm = json.load(open(sys.argv[1]))\nprint(m[\"completed_at\"], \"restore test:\", m[\"restore\"][\"outcome\"])\nfor a in m[\"artifacts\"]: print(a[\"path\"], a[\"kind\"], a[\"name\"])' \"$SET/manifest.json\"",
+    text: 'python3 -c \'import json,sys\nm = json.load(open(sys.argv[1]))\nprint(m["completed_at"], "restore test:", m["restore"]["outcome"])\nfor a in m["artifacts"]: print(a["path"], a["kind"], a["name"])\' "$SET/manifest.json"',
     note: "SET comes from “Choose the newest backup”.",
   },
   {
@@ -1509,7 +1508,7 @@ SQL`,
     id: "restore-redis-prepare",
     group: "by-hand",
     title: "Put the Redis files of the backup in place",
-    text: "COMPOSE=\"docker compose -f /etc/redgres/redis-compose.yml\"\nDATA=/var/lib/redgres/redis/data\n$COMPOSE down\nmv \"$DATA\" \"$DATA.before-restore\"\ninstall -d -o 999 -g 999 -m 0750 \"$DATA\"\ninstall -o 999 -g 999 -m 0600 \"$SET/redis.rdb\" \"$DATA/dump.rdb\"\n{ grep '^user default ' \"$DATA.before-restore/users.acl\"\n  sed '/^user default /d' \"$SET/redis-users.acl\"; } |\n  install -o 999 -g 999 -m 0600 /dev/stdin \"$DATA/users.acl\"",
+    text: 'COMPOSE="docker compose -f /etc/redgres/redis-compose.yml"\nDATA=/var/lib/redgres/redis/data\n$COMPOSE down\nmv "$DATA" "$DATA.before-restore"\ninstall -d -o 999 -g 999 -m 0750 "$DATA"\ninstall -o 999 -g 999 -m 0600 "$SET/redis.rdb" "$DATA/dump.rdb"\n{ grep \'^user default \' "$DATA.before-restore/users.acl"\n  sed \'/^user default /d\' "$SET/redis-users.acl"; } |\n  install -o 999 -g 999 -m 0600 /dev/stdin "$DATA/users.acl"',
     effect: "stops",
     note: "Redis stops until you have done the next two commands. The present data is kept in data.before-restore.",
   },

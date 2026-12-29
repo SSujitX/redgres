@@ -18,16 +18,34 @@ import { calmHistory, calmStats } from "./server-data";
 /** Everything the menu shows, from top to bottom. */
 const pages = [
   "Overview",
-  "Databases", "Activity", "Security overview", "Extensions", "pgAdmin",
-  "Keys", "ACL users", "Permission presets", "Redis Insight",
-  "Live stats", "Backup and restore", "Updates and clean-up", "Logs", "Audit", "Terminal", "Domain & Network",
-  "API and MCP", "Settings", "Documentation",
+  "Databases",
+  "Activity",
+  "Security overview",
+  "Extensions",
+  "pgAdmin",
+  "Keys",
+  "ACL users",
+  "Permission presets",
+  "Redis Insight",
+  "Live stats",
+  "Backup and restore",
+  "Updates and clean-up",
+  "Logs",
+  "Audit",
+  "Terminal",
+  "Domain & Network",
+  "API and MCP",
+  "Settings",
+  "Documentation",
 ];
 
 /** How far two colours of the browser, written as rgb(), are apart. */
 function contrast(one: string, other: string): number {
   const light = (color: string) => {
-    const [r, g, b] = color.match(/[\d.]+/g)!.map((part) => Number(part) / 255).map((part) => (part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4));
+    const [r, g, b] = color
+      .match(/[\d.]+/g)!
+      .map((part) => Number(part) / 255)
+      .map((part) => (part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4));
     return 0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05;
   };
   const [low, high] = [light(one), light(other)].sort((a, b) => a - b);
@@ -261,22 +279,50 @@ test("the figures of the services stand below each other and inside the page, al
   await page.route("**/api/v1/status", (route) => route.fulfill({ json: { components: state, request_id: "0".repeat(32) } }));
   const TB = 1024 ** 4;
   for (const large of [false, true]) {
-    const pick = <T,>(usual: T, most: T) => (large ? most : usual);
+    const pick = <T>(usual: T, most: T) => (large ? most : usual);
     await page.route("**/api/v1/postgres/status", (route) =>
       route.fulfill({
         json: {
           state: "ok",
-          metrics: { version: "19.0", uptime_seconds: pick(3_600, 86_400 * 2_000), connections: pick(23, 10_086), max_connections: pick(100, 20_000), latency_ms: pick(0.4, 12_845.523), cache_hit_percent: 99.42 },
+          metrics: {
+            version: "19.0",
+            uptime_seconds: pick(3_600, 86_400 * 2_000),
+            connections: pick(23, 10_086),
+            max_connections: pick(100, 20_000),
+            latency_ms: pick(0.4, 12_845.523),
+            cache_hit_percent: 99.42,
+          },
           pooled: {
             state: "ok",
-            metrics: { version: "1.26.2", pool_mode: "transaction", clients: pick(86, 11_086), max_clients: pick(200, 20_000), server_connections: pick(11, 11_000), waiting_clients: pick(0, 10_000), queries_per_second: pick(412, 1_284_412), latency_ms: 0.12 },
+            metrics: {
+              version: "1.26.2",
+              pool_mode: "transaction",
+              clients: pick(86, 11_086),
+              max_clients: pick(200, 20_000),
+              server_connections: pick(11, 11_000),
+              waiting_clients: pick(0, 10_000),
+              queries_per_second: pick(412, 1_284_412),
+              latency_ms: 0.12,
+            },
           },
         },
       }),
     );
     await page.route("**/api/v1/redis/status", (route) =>
       route.fulfill({
-        json: { state: "ok", metrics: { version: "8.12.2", uptime_seconds: 3_600, connected_clients: 14, used_memory_bytes: pick(2 ** 21, 1.0234 * TB), max_memory_bytes: pick(2 ** 30, 1.9234 * TB), ops_per_sec: 42, db_size: pick(128, 1_234_567_890), latency_ms: 0.85 } },
+        json: {
+          state: "ok",
+          metrics: {
+            version: "8.12.2",
+            uptime_seconds: 3_600,
+            connected_clients: 14,
+            used_memory_bytes: pick(2 ** 21, 1.0234 * TB),
+            max_memory_bytes: pick(2 ** 30, 1.9234 * TB),
+            ops_per_sec: 42,
+            db_size: pick(128, 1_234_567_890),
+            latency_ms: 0.85,
+          },
+        },
       }),
     );
     for (const width of [360, 600, 768, 1024, 1050, 1120, 1229, 1280, 1440, 1920]) {
@@ -289,12 +335,16 @@ test("the figures of the services stand below each other and inside the page, al
         const edge = document.querySelector(".status-map")!.getBoundingClientRect().right;
         return {
           columns: lists.map((list) => [...new Set([...list.children].map((fact) => Math.round(fact.getBoundingClientRect().left)))].join(" ")),
-          outside: lists.flatMap((list) => [...list.querySelectorAll("dt, dd")].filter((text) => {
-            const range = document.createRange();
-            range.selectNodeContents(text);
-            const box = range.getBoundingClientRect();
-            return box.right > Math.min(edge, text.parentElement!.getBoundingClientRect().right) + 0.5;
-          }).map((text) => text.textContent)),
+          outside: lists.flatMap((list) =>
+            [...list.querySelectorAll("dt, dd")]
+              .filter((text) => {
+                const range = document.createRange();
+                range.selectNodeContents(text);
+                const box = range.getBoundingClientRect();
+                return box.right > Math.min(edge, text.parentElement!.getBoundingClientRect().right) + 0.5;
+              })
+              .map((text) => text.textContent),
+          ),
           scrolls: document.documentElement.scrollWidth - innerWidth,
         };
       });
@@ -334,7 +384,9 @@ test("the word of the health fits beside everything in the bar, and each state h
     });
     await page.goto("/audit");
     const button = page.getByRole("button", { name: /Open Overview$/ });
-    await expect(button).toHaveText({ ok: "Healthy", unavailable: "Needs a look", counted: "Needs a look (20)", silent: "No answer", asked: "Checking" }[state]!);
+    await expect(button).toHaveText(
+      { ok: "Healthy", unavailable: "Needs a look", counted: "Needs a look (20)", silent: "No answer", asked: "Checking" }[state]!,
+    );
     shapes.push(
       await button.locator(".health-mark").evaluate((mark) => {
         const { borderRadius, transform, backgroundColor } = getComputedStyle(mark);
@@ -445,7 +497,10 @@ test.describe("topbar", () => {
   test("a page opens in a new tab with Ctrl", async ({ shellPage, context }) => {
     await shellPage.setViewportSize({ width: 1280, height: 800 });
     const opened = context.waitForEvent("page");
-    await shellPage.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Audit" }).click({ modifiers: ["Control"] });
+    await shellPage
+      .getByRole("navigation", { name: "Primary" })
+      .getByRole("link", { name: "Audit" })
+      .click({ modifiers: ["Control"] });
     await expect(await opened).toHaveURL(/\/audit$/);
     await expect(shellPage.locator("main h1")).toHaveText("Overview");
   });
@@ -684,7 +739,15 @@ test.describe("page navigation", () => {
       return box!.x + box!.width / 2;
     };
     // One height for each height of the rows.
-    for (const [width, height] of [[1280, 1000], [1280, 900], [1280, 800], [1280, 760], [1280, 720], [1280, 640], [360, 800]]) {
+    for (const [width, height] of [
+      [1280, 1000],
+      [1280, 900],
+      [1280, 800],
+      [1280, 760],
+      [1280, 720],
+      [1280, 640],
+      [360, 800],
+    ]) {
       await shellPage.setViewportSize({ width, height });
       await shellPage.goto("/postgres");
       if (width < 768) {
@@ -694,7 +757,9 @@ test.describe("page navigation", () => {
       const plus = nav.getByRole("button", { name: "Create database" });
       const row = nav.getByRole("link", { name: "Databases" });
       // The drawer slides in first.
-      await expect.poll(async () => (await middle(plus)) - (await middle(nav.getByRole("button", { name: "Redis" }).locator("svg").last())), `${width}x${height}`).toBe(0);
+      await expect
+        .poll(async () => (await middle(plus)) - (await middle(nav.getByRole("button", { name: "Redis" }).locator("svg").last())), `${width}x${height}`)
+        .toBe(0);
       const [button, link] = [await plus.boundingBox(), await row.boundingBox()];
       expect(button!.y, `${width}x${height}`).toBeGreaterThanOrEqual(link!.y);
       expect(button!.y + button!.height, `${width}x${height}`).toBeLessThanOrEqual(link!.y + link!.height);
@@ -731,7 +796,14 @@ test.describe("page navigation", () => {
 
   test("the whole menu stands in the window, every row on one line", async ({ shellPage }) => {
     const nav = shellPage.getByRole("navigation", { name: "Primary" });
-    for (const [width, height, row] of [[1600, 1000, 34], [1440, 900, 30], [1280, 800, 28], [1280, 760, 26], [1280, 720, 24], [1280, 640, 22]]) {
+    for (const [width, height, row] of [
+      [1600, 1000, 34],
+      [1440, 900, 30],
+      [1280, 800, 28],
+      [1280, 760, 26],
+      [1280, 720, 24],
+      [1280, 640, 22],
+    ]) {
       await shellPage.setViewportSize({ width, height });
       expect(await overflowing(shellPage), `${width}x${height}`).toBe(0);
       const rows = await nav.locator("a, .nav-tree-name").evaluateAll((all) => all.map((one) => (one as HTMLElement).offsetHeight));
@@ -761,9 +833,38 @@ test.describe("page navigation", () => {
   test("the menu begins at the top and ends at the lower edge of every window", async ({ shellPage }) => {
     for (const [width, height] of [
       // The lowest window of every step, where nothing is to spare, and the highest one before it.
-      [1280, 638], [1280, 645], [1280, 646], [1280, 691], [1280, 692], [1280, 745], [1280, 746], [1280, 791], [1280, 792], [1280, 800], [1280, 807], [1280, 808],
-      [1024, 768], [1280, 861], [1280, 862], [1280, 953], [1280, 954], [1600, 1000], [1920, 1080], [2560, 1440],
-      [900, 756], [900, 784], [900, 800], [900, 834], [900, 918], [768, 1023], [768, 1024], [768, 1067], [768, 1068], [768, 1099], [768, 1100], [820, 1180],
+      [1280, 638],
+      [1280, 645],
+      [1280, 646],
+      [1280, 691],
+      [1280, 692],
+      [1280, 745],
+      [1280, 746],
+      [1280, 791],
+      [1280, 792],
+      [1280, 800],
+      [1280, 807],
+      [1280, 808],
+      [1024, 768],
+      [1280, 861],
+      [1280, 862],
+      [1280, 953],
+      [1280, 954],
+      [1600, 1000],
+      [1920, 1080],
+      [2560, 1440],
+      [900, 756],
+      [900, 784],
+      [900, 800],
+      [900, 834],
+      [900, 918],
+      [768, 1023],
+      [768, 1024],
+      [768, 1067],
+      [768, 1068],
+      [768, 1099],
+      [768, 1100],
+      [820, 1180],
     ]) {
       await shellPage.setViewportSize({ width, height });
       const at = await rowsOf(shellPage, ".app-sidebar");
@@ -796,7 +897,7 @@ test.describe("page navigation", () => {
           (tree as HTMLElement).click();
           await new Promise((done) => setTimeout(done));
           const steady = pages.getAnimations().some((one) => one instanceof CSSTransition && one.transitionProperty === "grid-template-rows");
-          for (const start = performance.now(); performance.now() - start < 400; ) {
+          for (const start = performance.now(); performance.now() - start < 400;) {
             await new Promise(requestAnimationFrame);
             ends.push(last.getBoundingClientRect().bottom);
             starts.push(first.getBoundingClientRect().top);
@@ -818,7 +919,10 @@ test.describe("page navigation", () => {
   test("nothing stands behind the camera of a phone that lies on its side", async ({ shellPage, browserName }) => {
     test.skip(browserName !== "chromium", "only Chromium can play a phone with a notch");
     // The second is an iPhone with larger text: as narrow as that, the menu is a drawer.
-    const [wide, narrow] = [{ width: 852, height: 393 }, { width: 693, height: 320 }];
+    const [wide, narrow] = [
+      { width: 852, height: 393 },
+      { width: 693, height: 320 },
+    ];
     await shellPage.setViewportSize(wide);
     const phone = await shellPage.context().newCDPSession(shellPage);
     await phone.send("Emulation.setSafeAreaInsetsOverride", { insets: { left: 59, right: 59 } });
@@ -900,7 +1004,10 @@ test.describe("page navigation", () => {
 
   test("the rail shows every page and the mark of every tree", async ({ shellPage }) => {
     const nav = shellPage.getByRole("navigation", { name: "Primary" });
-    for (const [width, height, row] of [[768, 1024, 44], [900, 800, 28]]) {
+    for (const [width, height, row] of [
+      [768, 1024, 44],
+      [900, 800, 28],
+    ]) {
       await shellPage.setViewportSize({ width, height });
       for (const name of pages) {
         const link = nav.getByRole("link", { name, exact: true });
@@ -913,7 +1020,11 @@ test.describe("page navigation", () => {
 
   test("the ring of a focused row in the menu is drawn in full", async ({ shellPage }) => {
     // The outline reaches 4px past the row. What scrolls or folds cuts off everything beyond its padding.
-    for (const [width, height] of [[1280, 800], [1280, 480], [900, 480]]) {
+    for (const [width, height] of [
+      [1280, 800],
+      [1280, 480],
+      [900, 480],
+    ]) {
       await shellPage.setViewportSize({ width, height });
       const room = await shellPage.locator(".app-sidebar .app-nav").evaluate((nav) => {
         const box = nav.getBoundingClientRect();
@@ -933,20 +1044,31 @@ test.describe("page navigation", () => {
     await shellPage.route("**/api/v1/backups", (route) => route.fulfill({ json: calmBackups }));
     for (const width of [1280, 1920]) {
       await shellPage.setViewportSize({ width, height: 1000 });
-      for (const [path, line] of [["/audit", ".audit-grid-wrap"], ["/settings", ".setting-rows > li"], ["/docs", ".docs-group"], ["/backups", ".backup-list"]]) {
+      for (const [path, line] of [
+        ["/audit", ".audit-grid-wrap"],
+        ["/settings", ".setting-rows > li"],
+        ["/docs", ".docs-group"],
+        ["/backups", ".backup-list"],
+      ]) {
         await shellPage.goto(path);
         await expect(shellPage.locator(line).first()).toBeVisible();
-        const gap = await shellPage.locator(line).first().evaluate((node) => {
-          const main = node.closest("main")!;
-          return main.getBoundingClientRect().right - parseFloat(getComputedStyle(main).paddingRight) - node.getBoundingClientRect().right;
-        });
+        const gap = await shellPage
+          .locator(line)
+          .first()
+          .evaluate((node) => {
+            const main = node.closest("main")!;
+            return main.getBoundingClientRect().right - parseFloat(getComputedStyle(main).paddingRight) - node.getBoundingClientRect().right;
+          });
         expect(gap, `${path} at ${width}px`).toBeCloseTo(0, 1);
       }
     }
   });
 
   test("a tool without an address says so and leads to where it gets one", async ({ shellPage }) => {
-    for (const [path, name] of [["/postgres/pgadmin", "pgAdmin"], ["/redis/insight", "Redis Insight"]]) {
+    for (const [path, name] of [
+      ["/postgres/pgadmin", "pgAdmin"],
+      ["/redis/insight", "Redis Insight"],
+    ]) {
       await shellPage.setViewportSize({ width: 1280, height: 800 });
       await shellPage.goto(path);
       await expect(shellPage.locator("main h1")).toHaveText(name);
@@ -1003,16 +1125,12 @@ test.describe("page navigation", () => {
       client_ip: "",
       created_at: "2026-08-25T12:00:00.123456789Z",
     }));
-    await shellPage.route("**/api/v1/audit**", (route) =>
-      route.fulfill({ json: { events, has_more: false, limit: 50, request_id: "b".repeat(32) } }),
-    );
+    await shellPage.route("**/api/v1/audit**", (route) => route.fulfill({ json: { events, has_more: false, limit: 50, request_id: "b".repeat(32) } }));
     for (const width of [360, 768, 900, 1024, 1280]) {
       await shellPage.setViewportSize({ width, height: 800 });
       await shellPage.goto("/audit");
       await expect(shellPage.getByText("postgres.database.duplicate").filter({ visible: true }).first()).toBeVisible();
-      const overflow = await shellPage.evaluate(
-        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-      );
+      const overflow = await shellPage.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       expect(overflow, `at ${width}px`).toBeLessThanOrEqual(0);
     }
   });
@@ -1035,7 +1153,12 @@ test.describe("page navigation", () => {
       created_at: "2026-08-25T12:00:00Z",
     }));
     await shellPage.route("**/api/v1/audit**", (route) => route.fulfill({ json: { events, has_more: false, limit: 8 } }));
-    for (const [width, path] of [[768, "/"], [1280, "/"], [768, "/postgres/pgadmin"], [360, "/"]] as const) {
+    for (const [width, path] of [
+      [768, "/"],
+      [1280, "/"],
+      [768, "/postgres/pgadmin"],
+      [360, "/"],
+    ] as const) {
       await shellPage.setViewportSize({ width, height: 1024 });
       await shellPage.goto(path);
       await expect(shellPage.locator(".recent-audit-target").first()).toBeVisible();
@@ -1056,7 +1179,10 @@ test.describe("page navigation", () => {
         }),
       );
       const where = `${path} at ${width}px`;
-      expect(rows.filter((row) => row.cut), where).toEqual([]);
+      expect(
+        rows.filter((row) => row.cut),
+        where,
+      ).toEqual([]);
       expect(Math.min(...rows.map((row) => Math.min(row.above, row.below))), where).toBeGreaterThanOrEqual(7);
       if (width === 768 && path === "/") {
         expect(Math.max(...rows.map((row) => row.height)), where).toBeGreaterThan(50);
@@ -1131,7 +1257,11 @@ test.describe("with a finger", () => {
   test.use({ hasTouch: true, isMobile: true });
 
   test("every row of the menu is high enough", async ({ shellPage }) => {
-    for (const [width, height] of [[360, 800], [768, 1024], [1280, 800]]) {
+    for (const [width, height] of [
+      [360, 800],
+      [768, 1024],
+      [1280, 800],
+    ]) {
       await shellPage.setViewportSize({ width, height });
       if (width < 768) {
         await shellPage.getByRole("button", { name: "Open menu" }).click();

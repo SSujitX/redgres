@@ -37,8 +37,16 @@ const start = {
   ).split(" "),
 };
 const codes = [
-  "k7qd-3fzm-t9xw-h2ap", "p4mc-8ryn-e6sb-w3gu", "z9ht-2vka-n5jd-q8fx", "c6wb-7gpe-m3ru-y4tz", "s2nx-9dqh-a8kv-j5fc",
-  "u5ej-4tzr-g7mw-b9pn", "f8ya-6csk-x2qd-v3hm", "r3gp-5wnt-d9eu-z6kb", "h7vf-2jxc-q4ya-s8wr", "m9td-3bku-p6zg-e5nx",
+  "k7qd-3fzm-t9xw-h2ap",
+  "p4mc-8ryn-e6sb-w3gu",
+  "z9ht-2vka-n5jd-q8fx",
+  "c6wb-7gpe-m3ru-y4tz",
+  "s2nx-9dqh-a8kv-j5fc",
+  "u5ej-4tzr-g7mw-b9pn",
+  "f8ya-6csk-x2qd-v3hm",
+  "r3gp-5wnt-d9eu-z6kb",
+  "h7vf-2jxc-q4ya-s8wr",
+  "m9td-3bku-p6zg-e5nx",
 ];
 const wrongCode = { error: { code: "code_wrong", message: "This code does not fit. Each code works once, and for about a minute." } };
 
@@ -139,7 +147,9 @@ for (const viewport of viewports) {
 
     await expect(dialog.getByRole("listitem")).toHaveText(codes);
     // Two columns, and no code wraps.
-    const boxes = await dialog.getByRole("listitem").evaluateAll((items) => items.map((item) => [item.scrollWidth <= item.clientWidth, Math.round(item.getBoundingClientRect().height)]));
+    const boxes = await dialog
+      .getByRole("listitem")
+      .evaluateAll((items) => items.map((item) => [item.scrollWidth <= item.clientWidth, Math.round(item.getBoundingClientRect().height)]));
     expect(boxes.every(([whole, height]) => whole && height === boxes[0][1])).toBe(true);
     await fits(page);
     await page.keyboard.press("Escape");

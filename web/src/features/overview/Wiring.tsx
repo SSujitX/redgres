@@ -59,7 +59,7 @@ export default function Wiring({ states, children }: { states: WireState[] | nul
     const observer = new ResizeObserver(measure);
     observer.observe(root);
     return () => observer.disconnect();
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- the signature holds the states
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the signature holds the states
   }, [signature]);
 
   return (
@@ -68,11 +68,7 @@ export default function Wiring({ states, children }: { states: WireState[] | nul
         {wires.map((wire, index) => (
           <g key={wire.key} className={`wire wire-${wire.state} wire-${index}`}>
             <path d={wire.path} pathLength={wire.state === "ok" ? 1 : undefined} />
-            {wire.state === "down" ? (
-              <rect x={wire.x - 4.5} y={wire.y - 4.5} width="9" height="9" rx="1.5" />
-            ) : (
-              <circle cx={wire.x} cy={wire.y} r="4.5" />
-            )}
+            {wire.state === "down" ? <rect x={wire.x - 4.5} y={wire.y - 4.5} width="9" height="9" rx="1.5" /> : <circle cx={wire.x} cy={wire.y} r="4.5" />}
           </g>
         ))}
       </svg>

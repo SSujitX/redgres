@@ -42,9 +42,7 @@ export default function KeyTicket({ name, secret, copied, onCopied, onDismiss }:
       <h2 id={id} ref={titleRef} tabIndex={-1}>
         This key is shown once. Copy it now.
       </h2>
-      <p className="muted-copy">
-        Redgres cannot show it again. If you lose it, delete it and make another. The steps below say where it goes.
-      </p>
+      <p className="muted-copy">Redgres cannot show it again. If you lose it, delete it and make another. The steps below say where it goes.</p>
       <dl className="ticket-rows">
         <div>
           <dt>{displayText(name)}</dt>
@@ -53,15 +51,9 @@ export default function KeyTicket({ name, secret, copied, onCopied, onDismiss }:
         </div>
       </dl>
       <p className={result === "failed" ? "form-error" : "visually-hidden"} role={result === "failed" ? "alert" : "status"}>
-        {result === "failed"
-          ? `${copyRefused} Select the key above and copy it yourself.`
-          : result === "copied"
-            ? "Key copied."
-            : ""}
+        {result === "failed" ? `${copyRefused} Select the key above and copy it yourself.` : result === "copied" ? "Key copied." : ""}
       </p>
-      {question ? (
-        <LeaveQuestion id={`${id}-leave`} what="key" titleRef={titleRef} onStay={stay} onLeave={leave} />
-      ) : null}
+      {question ? <LeaveQuestion id={`${id}-leave`} what="key" titleRef={titleRef} onStay={stay} onLeave={leave} /> : null}
       <div className="ticket-foot" hidden={question !== null}>
         <button type="button" className="primary-button" onClick={onDismiss}>
           I have copied it

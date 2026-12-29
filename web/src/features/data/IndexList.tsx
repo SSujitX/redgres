@@ -60,8 +60,7 @@ export default function IndexList({
 
   const wanted = filter.trim().toLowerCase();
   const found = (items ?? []).filter((item) => item.name.toLowerCase().includes(wanted));
-  const shown =
-    whole || wanted !== "" ? found : found.filter((item, index) => index < collapsedLength || item.current === true);
+  const shown = whole || wanted !== "" ? found : found.filter((item, index) => index < collapsedLength || item.current === true);
   const hidden = found.length - shown.length;
   const sized = shown.some((item) => item.size);
 

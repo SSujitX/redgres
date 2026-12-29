@@ -9,10 +9,7 @@ type Fact = string | null;
 
 /** What a service says about itself, below its name on Overview. */
 export type ServiceDetail =
-  | { kind: "none" }
-  | { kind: "not_configured" }
-  | { kind: "ok"; facts: Fact[]; warning?: string }
-  | { kind: "degraded"; reasonCopy: string | null };
+  { kind: "none" } | { kind: "not_configured" } | { kind: "ok"; facts: Fact[]; warning?: string } | { kind: "degraded"; reasonCopy: string | null };
 
 export type DetailedService = "postgres_direct" | "pgbouncer" | "redis";
 
@@ -38,15 +35,7 @@ export function postgresDetail(payload: PostgresStatusPayload | undefined): Serv
     }
     // Rounded down: 99.96 is not all of them.
     const hits = finite(raw.cache_hit_percent) ? `${Math.floor(raw.cache_hit_percent * 10) / 10}%` : "Unknown";
-    return [
-      displayText(version),
-      formatUptime(uptime),
-      `${count(connections)} / ${count(most)}`,
-      hits,
-      null,
-      null,
-      milliseconds(latency),
-    ];
+    return [displayText(version), formatUptime(uptime), `${count(connections)} / ${count(most)}`, hits, null, null, milliseconds(latency)];
   });
 }
 
@@ -224,15 +213,7 @@ function formatUptime(seconds: number): string {
   return `${minutes}m ${total % 60}s`;
 }
 
-export function ServiceFacts({
-  id,
-  headlineTone,
-  detail,
-}: {
-  id: DetailedService;
-  headlineTone: Tone;
-  detail: ServiceDetail;
-}) {
+export function ServiceFacts({ id, headlineTone, detail }: { id: DetailedService; headlineTone: Tone; detail: ServiceDetail }) {
   if (detail.kind === "not_configured") {
     return null;
   }

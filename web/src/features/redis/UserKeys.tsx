@@ -111,17 +111,13 @@ export function StoredKeys({ view, onRetry }: { view: UserKeysView; onRetry: () 
         ) : null}
         {found ? (
           <>
-            <span className="acl-fact metric">
-              {found.keys === 0 && found.complete ? "No keys" : howMany(found).replace(/^a/, "A")}
-            </span>
+            <span className="acl-fact metric">{found.keys === 0 && found.complete ? "No keys" : howMany(found).replace(/^a/, "A")}</span>
             <span className="acl-fact-note">
               {[
                 // Only those that were counted.
                 found.keys > 0 ? `${found.complete ? "About" : "These take about"} ${formatSize(found.bytes)} of memory.` : "",
                 found.complete ? "" : "Redis holds so many keys that the count stopped after two seconds.",
-                elsewhere.length > 0
-                  ? `Some are in database ${elsewhere.join(" and ")}. The page Keys shows database 0.`
-                  : "",
+                elsewhere.length > 0 ? `Some are in database ${elsewhere.join(" and ")}. The page Keys shows database 0.` : "",
               ]
                 .filter(Boolean)
                 .join(" ")}
@@ -178,20 +174,12 @@ export function DeleteKeysRow({ csrf, username, found, disabled, onDeleted }: De
       if (result.status === 200) {
         const deleted = countOf(result.body.deleted ?? 0, "key");
         close();
-        setDone(
-          result.body.complete === false
-            ? `${deleted} deleted. There was no time for the rest, so delete once more.`
-            : `${deleted} deleted.`,
-        );
+        setDone(result.body.complete === false ? `${deleted} deleted. There was no time for the rest, so delete once more.` : `${deleted} deleted.`);
         onDeleted();
         return;
       }
       setError(
-        result.status === 401
-          ? sessionExpired
-          : result.body.error?.code === "reauth_required"
-            ? wrongOwnerPassword
-            : errorMessage(result.body, noAnswer),
+        result.status === 401 ? sessionExpired : result.body.error?.code === "reauth_required" ? wrongOwnerPassword : errorMessage(result.body, noAnswer),
       );
     } catch {
       if (controller.signal.aborted) {
@@ -241,9 +229,8 @@ export function DeleteKeysRow({ csrf, username, found, disabled, onDeleted }: De
           title="Delete all keys of this user?"
           intro={
             <>
-              This deletes {howMany(found)}: all that start with{" "}
-              <span className="bidi-isolate identifier">{displayText(found.prefix)}</span>. An application that is running
-              can store new ones at once. {cannotBeUndone}
+              This deletes {howMany(found)}: all that start with <span className="bidi-isolate identifier">{displayText(found.prefix)}</span>. An application
+              that is running can store new ones at once. {cannotBeUndone}
             </>
           }
           nameLabel="Confirm key prefix"

@@ -136,10 +136,7 @@ export function Ended({ kind, title, startedAt = null, endedAt = null, children 
 export function NotEncrypted({ go }: { go: Pick<Go, "onNavigate"> }) {
   return (
     <div className="backup-refusal">
-      <p>
-        This connection is not encrypted, and the passwords could be read on their way. Connect a domain, or open a tunnel
-        from your own computer:
-      </p>
+      <p>This connection is not encrypted, and the passwords could be read on their way. Connect a domain, or open a tunnel from your own computer:</p>
       <CopyCommand text={tunnelCommand()} label="Copy the command that opens the tunnel" />
       <p>
         Keep that window open and go to <span className="identifier">{tunnelAddress}</span>

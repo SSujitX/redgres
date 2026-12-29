@@ -259,9 +259,7 @@ describe("replacing the token", () => {
     };
     fill(dialog);
     expect(await screen.findByText(/Redgres now tries a renewal with it/)).toBeInTheDocument();
-    expect(now.sent).toEqual([
-      { url: "/api/v1/domain/token", body: { token: "canary-new-token", owner_password: "canary password" } },
-    ]);
+    expect(now.sent).toEqual([{ url: "/api/v1/domain/token", body: { token: "canary-new-token", owner_password: "canary password" } }]);
     expect(document.body.textContent).not.toContain("canary");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(await screen.findByText("Trying a renewal with the new token")).toBeInTheDocument();

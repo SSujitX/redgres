@@ -134,7 +134,10 @@ describe("filterDocs", () => {
   });
 
   it("puts the way through the console before the one by hand", () => {
-    const articles = (query: string) => filterDocs(query).filter((hit) => hit.within === "Documentation").map((hit) => hit.id);
+    const articles = (query: string) =>
+      filterDocs(query)
+        .filter((hit) => hit.within === "Documentation")
+        .map((hit) => hit.id);
     expect(articles("restore").slice(0, 2)).toEqual(["restore", "restore-by-hand"]);
     expect(articles("bring back")).toEqual(["restore", "table-deleted"]);
   });

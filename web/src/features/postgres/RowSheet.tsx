@@ -39,12 +39,7 @@ type RowDraft = {
   values: ReadonlyMap<string, string | null>;
 };
 
-type Ask =
-  | { kind: "open"; row: GridRow; column: string | null }
-  | { kind: "add" }
-  | { kind: "review" }
-  | { kind: "delete" }
-  | { kind: "empty" };
+type Ask = { kind: "open"; row: GridRow; column: string | null } | { kind: "add" } | { kind: "review" } | { kind: "delete" } | { kind: "empty" };
 
 /** The rows of one table: read, search, sort and change them. */
 export default function RowSheet({
@@ -147,7 +142,7 @@ export default function RowSheet({
       rowsAbort.current?.abort();
       changeAbort.current?.abort();
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- a table has a sheet of its own, and its query loads by itself
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a table has a sheet of its own, and its query loads by itself
   }, [refreshKey]);
 
   useEffect(() => {
@@ -173,11 +168,7 @@ export default function RowSheet({
 
   function sortBy(column: string) {
     const next: Pick<RowQuery, "sort" | "dir"> =
-      query.sort !== column
-        ? { sort: column, dir: "asc" }
-        : query.dir === "asc"
-          ? { sort: column, dir: "desc" }
-          : { sort: undefined, dir: undefined };
+      query.sort !== column ? { sort: column, dir: "asc" } : query.dir === "asc" ? { sort: column, dir: "desc" } : { sort: undefined, dir: undefined };
     void load({ ...query, ...next, offset: 0 });
   }
 
@@ -316,13 +307,7 @@ export default function RowSheet({
   const oneSchema = tables.every((item) => item.schema === "public");
 
   return (
-    <section
-      ref={regionRef}
-      className="sheet"
-      tabIndex={-1}
-      aria-label={`Rows for ${schema}.${name}`}
-      aria-busy={loading}
-    >
+    <section ref={regionRef} className="sheet" tabIndex={-1} aria-label={`Rows for ${schema}.${name}`} aria-busy={loading}>
       <UnsavedQuestion count={changeCount} onDiscard={() => setDrafts(new Map())} />
       <header className="sheet-head">
         <div className="sheet-title">
@@ -439,11 +424,7 @@ export default function RowSheet({
         <div className="sheet-pager">
           <label>
             <span>Rows</span>
-            <select
-              aria-label="Rows per page"
-              value={query.limit}
-              onChange={(event) => void load({ ...query, limit: Number(event.target.value), offset: 0 })}
-            >
+            <select aria-label="Rows per page" value={query.limit} onChange={(event) => void load({ ...query, limit: Number(event.target.value), offset: 0 })}>
               {pageSizes.map((size) => (
                 <option key={size} value={size}>
                   {size}
@@ -452,9 +433,7 @@ export default function RowSheet({
             </select>
           </label>
           <p className="metric" role="status">
-            {rows.length > 0
-              ? `${formatCount(offset + 1)}–${formatCount(last)} of ${exact ? "" : "about "}${formatCount(total)}`
-              : ""}
+            {rows.length > 0 ? `${formatCount(offset + 1)}–${formatCount(last)} of ${exact ? "" : "about "}${formatCount(total)}` : ""}
           </p>
           <button
             type="button"
@@ -638,7 +617,16 @@ export default function RowSheet({
           onConfirm={() =>
             void send(
               (signal) =>
-                deletePostgresRows(db, schema, name, chosenRows.map((row) => row.id), confirmation, password, csrf, { signal }),
+                deletePostgresRows(
+                  db,
+                  schema,
+                  name,
+                  chosenRows.map((row) => row.id),
+                  confirmation,
+                  password,
+                  csrf,
+                  { signal },
+                ),
               () => {
                 const gone = new Set(chosenRows.map((row) => row.id));
                 setDrafts((current) => new Map(Array.from(current).filter(([ref]) => !gone.has(ref))));
@@ -654,9 +642,8 @@ export default function RowSheet({
           title={`Empty ${displayText(name)}?`}
           intro={
             <>
-              {searching ? "All rows" : `${exact ? "All" : "About"} ${countOf(total, "row")}`} of{" "}
-              <span className="identifier">{tableLabel}</span> are deleted, not only the ones you see. The table itself
-              stays. This is TRUNCATE in PostgreSQL. {cannotBeUndone}
+              {searching ? "All rows" : `${exact ? "All" : "About"} ${countOf(total, "row")}`} of <span className="identifier">{tableLabel}</span> are deleted,
+              not only the ones you see. The table itself stays. This is TRUNCATE in PostgreSQL. {cannotBeUndone}
             </>
           }
           nameLabel="Confirm table name"

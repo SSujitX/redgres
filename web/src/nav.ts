@@ -86,17 +86,57 @@ export const navEntries: NavEntry[] = [
   { id: "overview", label: "Overview", group: "Overview", service: null, icon: "overview", nested: false, also: "health, status, services" },
   { id: "postgres", label: "Databases", group: "PostgreSQL", service: "postgres", icon: "database", nested: false, also: "tables, rows, connection urls" },
   { id: "postgres-create", label: "Create database", group: "PostgreSQL", service: "postgres", icon: "plus", nested: true },
-  { id: "postgres-activity", label: "Activity", group: "PostgreSQL", service: "postgres", icon: "activity", nested: false, also: "slow, queries, locks, blocked, stuck, waiting, connections, transactions, sessions, cancel, kill, largest tables, size, vacuum, performance" },
+  {
+    id: "postgres-activity",
+    label: "Activity",
+    group: "PostgreSQL",
+    service: "postgres",
+    icon: "activity",
+    nested: false,
+    also: "slow, queries, locks, blocked, stuck, waiting, connections, transactions, sessions, cancel, kill, largest tables, size, vacuum, performance",
+  },
   { id: "postgres-security", label: "Security overview", group: "PostgreSQL", service: "postgres", icon: "shield", nested: false },
-  { id: "postgres-extensions", label: "Extensions", group: "PostgreSQL", service: "postgres", icon: "puzzle", nested: false, also: "pgvector, postgis, vector, modules, plugins, add-ons" },
+  {
+    id: "postgres-extensions",
+    label: "Extensions",
+    group: "PostgreSQL",
+    service: "postgres",
+    icon: "puzzle",
+    nested: false,
+    also: "pgvector, postgis, vector, modules, plugins, add-ons",
+  },
   { id: "pgadmin", label: "pgAdmin", group: "PostgreSQL", service: "postgres", icon: "table", nested: false, also: "expert tools, queries, sql" },
   { id: "redis-keys", label: "Keys", group: "Redis", service: "redis", icon: "key", nested: false, also: "values" },
   { id: "redis", label: "ACL users", group: "Redis", service: "redis", icon: "users", nested: false, also: "passwords, permissions" },
   { id: "redis-presets", label: "Permission presets", group: "Redis", service: "redis", icon: "sliders", nested: false },
   { id: "redis-insight", label: "Redis Insight", group: "Redis", service: "redis", icon: "insight", nested: false, also: "expert tools, live commands" },
-  { id: "stats", label: "Live stats", group: "Server", service: null, icon: "stats", nested: false, also: "cpu, processor, memory, ram, disk space, network, load, processes, uptime, system information, monitor, free up, purge, clear cache" },
-  { id: "backups", label: "Backup and restore", group: "Server", service: null, icon: "backup", nested: false, also: "backups, bring back, undo, recovery, download, upload, import, export, save, copy, copies, s3, sftp, storage, bucket, schedule, automatic, hourly, disaster, move to another server" },
-  { id: "updates", label: "Updates and clean-up", group: "Server", service: null, icon: "updates", nested: false, also: "upgrade, version, packages, ubuntu, apt, dnf, purge, remove unused, free space, restart, reboot" },
+  {
+    id: "stats",
+    label: "Live stats",
+    group: "Server",
+    service: null,
+    icon: "stats",
+    nested: false,
+    also: "cpu, processor, memory, ram, disk space, network, load, processes, uptime, system information, monitor, free up, purge, clear cache",
+  },
+  {
+    id: "backups",
+    label: "Backup and restore",
+    group: "Server",
+    service: null,
+    icon: "backup",
+    nested: false,
+    also: "backups, bring back, undo, recovery, download, upload, import, export, save, copy, copies, s3, sftp, storage, bucket, schedule, automatic, hourly, disaster, move to another server",
+  },
+  {
+    id: "updates",
+    label: "Updates and clean-up",
+    group: "Server",
+    service: null,
+    icon: "updates",
+    nested: false,
+    also: "upgrade, version, packages, ubuntu, apt, dnf, purge, remove unused, free space, restart, reboot",
+  },
   { id: "logs", label: "Logs", group: "Server", service: null, icon: "logs", nested: false, also: "errors" },
   { id: "audit", label: "Audit", group: "Server", service: null, icon: "audit", nested: false, also: "history, records" },
   { id: "terminal", label: "Terminal", group: "Server", service: null, icon: "terminal", nested: false, also: "shell, ssh, console, commands" },
@@ -153,9 +193,7 @@ export function filterNav(query: string): NavEntry[] {
   }
   const named = navEntries.filter((entry) => entry.label.toLowerCase().includes(q) || entry.group.toLowerCase().includes(q));
   const starts = wordStarts(q);
-  const called = navEntries.filter(
-    (entry) => entry.also && !named.includes(entry) && starts.every((start) => start.test(entry.also ?? "")),
-  );
+  const called = navEntries.filter((entry) => entry.also && !named.includes(entry) && starts.every((start) => start.test(entry.also ?? "")));
   return [...named, ...called];
 }
 
@@ -201,9 +239,7 @@ export function filterDocs(query: string, system: ServerSystem = "debian"): DocS
   const commandTitles = serverCommands.filter((command) => matches(command.title));
   const commandTexts = serverCommands.filter((command) => !commandTitles.includes(command) && isTyped(command.text));
   return [
-    ...[...byTitle, ...byKeyword]
-      .slice(0, docHitLimits.articles)
-      .map((article) => ({ id: article.id, title: article.title, within: "Documentation" })),
+    ...[...byTitle, ...byKeyword].slice(0, docHitLimits.articles).map((article) => ({ id: article.id, title: article.title, within: "Documentation" })),
     ...headings.slice(0, docHitLimits.headings),
     ...[...commandTitles, ...commandTexts]
       .slice(0, docHitLimits.commands)

@@ -88,13 +88,7 @@ export function stretches(points: Point[], measure: Measure, everyMs: number): {
 }
 
 /** A line and the ground below it, in a box 1000 wide and `height` high, from `base` up or down. */
-export function draw(
-  stretch: { t: number; value: number }[],
-  from: number,
-  most: number,
-  base: number,
-  reach: number,
-): { line: string; area: string } {
+export function draw(stretch: { t: number; value: number }[], from: number, most: number, base: number, reach: number): { line: string; area: string } {
   const at = ({ t, value }: { t: number; value: number }) => {
     const x = ((t - from) / windowMs) * 1000;
     const y = base + reach * Math.min(1, Math.max(0, value / most));

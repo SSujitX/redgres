@@ -73,7 +73,10 @@ describe("parseExtensions", () => {
     ["an extension in a group that the page does not have", extensionsAnswer({ vector: { group: "other" as never } })],
     ["an extension of which nobody says whether it is installed", extensionsAnswer({ vector: { installed: undefined } })],
     ["an extension that is no record", { ...usedExtensions, extensions: [...usedExtensions.extensions, "vector"] }],
-    ["the name of a database in the place of the name and its version", { ...usedExtensions, extensions: [{ ...usedExtensions.extensions[0], databases: ["shop"] }] }],
+    [
+      "the name of a database in the place of the name and its version",
+      { ...usedExtensions, extensions: [{ ...usedExtensions.extensions[0], databases: ["shop"] }] },
+    ],
     ["a database of which nobody says the version", { ...usedExtensions, extensions: [{ ...usedExtensions.extensions[0], databases: [{ name: "shop" }] }] }],
     ["an extension that is on in a database without a name", extensionsAnswer({ vector: { databases: [{ name: "", version: "0.8.1" }] } })],
     ["databases of an extension that are no list", { ...usedExtensions, extensions: [{ ...usedExtensions.extensions[0], databases: "shop" }] }],

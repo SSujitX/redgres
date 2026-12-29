@@ -79,8 +79,8 @@ export default function LogsPage({ onOpenSettings = () => {} }: { onOpenSettings
           <SourceList groups={groups} missing={missing} current={source.id} onChoose={choose} />
           <LogView key={source.id} source={source} groups={groups} missing={missing} onChoose={choose} />
           <p className="logs-note">
-            Passwords and tokens that Redgres recognises are hidden. A log can still hold data of your projects. The oldest
-            lines are deleted when the logs take too much space.{" "}
+            Passwords and tokens that Redgres recognises are hidden. A log can still hold data of your projects. The oldest lines are deleted when the logs take
+            too much space.{" "}
             <button type="button" className="doc-link" onClick={() => onOpenSettings("records")}>
               Change the limit
             </button>
@@ -300,12 +300,7 @@ function LogView({ source, groups, missing, onChoose }: LogViewProps) {
             <legend className="visually-hidden">Show</legend>
             {levels.map((item) => (
               <label key={item.label}>
-                <input
-                  type="radio"
-                  name="log-level"
-                  checked={level === item.value}
-                  onChange={() => setLevel(item.value)}
-                />
+                <input type="radio" name="log-level" checked={level === item.value} onChange={() => setLevel(item.value)} />
                 {item.label}
               </label>
             ))}
@@ -356,12 +351,7 @@ function LogView({ source, groups, missing, onChoose }: LogViewProps) {
           <p role="status">{isFiltered(shown) ? nothingFound(shown) : "This log is empty."}</p>
           <div className="log-empty-actions">
             {view.older === "none" ? null : (
-              <button
-                type="button"
-                className="text-button"
-                aria-disabled={view.older === "loading" || undefined}
-                onClick={() => void reader.loadOlder()}
-              >
+              <button type="button" className="text-button" aria-disabled={view.older === "loading" || undefined} onClick={() => void reader.loadOlder()}>
                 Look further back
               </button>
             )}
@@ -550,11 +540,7 @@ function Above({ older, since, onLoad }: AboveProps) {
       </p>
     );
   }
-  return (
-    <p className="log-above">
-      {older === "none" ? (since ? `Nothing older in the last ${spans[since]}` : "Start of this log") : "Loading older lines"}
-    </p>
-  );
+  return <p className="log-above">{older === "none" ? (since ? `Nothing older in the last ${spans[since]}` : "Start of this log") : "Loading older lines"}</p>;
 }
 
 type LogLineProps = {

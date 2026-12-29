@@ -7,7 +7,10 @@ const shape = (one: Partial<ReleaseNotes>) => ({ summary: [], cut: false, ...one
 const all = ([notes150, notes141, notes140, notes130] as ReleaseNotes[]).map(shape);
 const release = (more: Partial<Release>): Release => ({ installed: "1.3.0", latest: "1.5.0", newer: true, notes: all, ...more });
 const versions = (notes: ReleaseNotes[]) => notes.map(({ version }) => version);
-const short = (text: string) => firstSentence(spans(text)).map((span) => span.text).join("");
+const short = (text: string) =>
+  firstSentence(spans(text))
+    .map((span) => span.text)
+    .join("");
 
 it("tells what is ahead from what is installed, by the numbers", () => {
   expect(versions(notesAhead(release({})))).toEqual(["1.5.0", "1.4.1", "1.4.0"]);

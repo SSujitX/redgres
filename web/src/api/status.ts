@@ -69,16 +69,10 @@ function isStatusComponents(value: unknown): value is StatusComponent[] {
       return false;
     }
     const expectedID = componentIDs[index];
-    if (
-      record.id !== expectedID ||
-      typeof record.state !== "string" ||
-      !componentStates[expectedID].has(record.state)
-    ) {
+    if (record.id !== expectedID || typeof record.state !== "string" || !componentStates[expectedID].has(record.state)) {
       return false;
     }
-    return record.state === "unavailable"
-      ? typeof record.reason === "string" && unavailableReasons.has(record.reason)
-      : record.reason === undefined;
+    return record.state === "unavailable" ? typeof record.reason === "string" && unavailableReasons.has(record.reason) : record.reason === undefined;
   });
 }
 

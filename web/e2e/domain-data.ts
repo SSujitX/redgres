@@ -68,8 +68,6 @@ export const limitedDomain = {
 export async function mockDomain(page: Page, health: object | null, domain: object = finishedDomain) {
   await page.route("**/api/v1/domain", (route) => route.fulfill({ json: domain }));
   await page.route("**/api/v1/domain/health", (route) =>
-    health === null
-      ? route.fulfill({ status: 500, json: { error: { code: "internal", message: "no" } } })
-      : route.fulfill({ json: health }),
+    health === null ? route.fulfill({ status: 500, json: { error: { code: "internal", message: "no" } } }) : route.fulfill({ json: health }),
   );
 }

@@ -62,7 +62,10 @@ it("gives a column its part of the room, with the whole value in the title", () 
   render(
     <DataGrid
       caption="Keys"
-      columns={[{ id: "key", label: "Key", opens: true, fill: 70 }, { id: "type", label: "Type" }]}
+      columns={[
+        { id: "key", label: "Key", opens: true, fill: 70 },
+        { id: "type", label: "Type" },
+      ]}
       rows={[{ id: "a", label: "a", cells: [{ value: long, lead: "shop:" }, { value: "string" }] }]}
       drafts={new Map()}
     />,
@@ -226,7 +229,11 @@ describe("changing a cell", () => {
     render(<Grid />);
     at(1, 5).focus();
     press("Enter");
-    expect(within(editor() as HTMLElement).getAllByRole("option").map((node) => node.textContent)).toEqual(["true", "false"]);
+    expect(
+      within(editor() as HTMLElement)
+        .getAllByRole("option")
+        .map((node) => node.textContent),
+    ).toEqual(["true", "false"]);
   });
 
   it("opens the row for a cut value, a long type, a column that cannot change and a grid that only reads", () => {

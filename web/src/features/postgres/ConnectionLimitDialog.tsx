@@ -81,9 +81,8 @@ export default function ConnectionLimitDialog({
         </label>
       </div>
       <p className="muted-copy">
-        All databases share the connections of PostgreSQL. A program that takes too many keeps the others out. Give one
-        that uses the pooled port at least 10, because PgBouncer opens up to 8 for it. Connections that are open stay
-        open.
+        All databases share the connections of PostgreSQL. A program that takes too many keeps the others out. Give one that uses the pooled port at least 10,
+        because PgBouncer opens up to 8 for it. Connections that are open stay open.
       </p>
     </Dialog>
   );

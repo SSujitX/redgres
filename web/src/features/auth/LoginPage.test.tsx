@@ -36,7 +36,10 @@ describe("LoginPage", () => {
 
   it("says what to do when the server has no room for the sign-in", async () => {
     const full = "The server cannot write its own records, most often because its disk is full. Make room on it as root, then try again.";
-    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: { code: "dependency_unavailable", message: full } }, { status: 503 })));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ error: { code: "dependency_unavailable", message: full } }, { status: 503 })),
+    );
     render(<LoginPage onSuccess={() => {}} />);
     fireEvent.change(screen.getByLabelText("Username"), { target: { value: "admin" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "right" } });

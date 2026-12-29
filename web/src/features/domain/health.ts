@@ -1,10 +1,7 @@
 import type { DomainHealth, DomainProblem } from "../../api/domain";
 import { displayText } from "../../text/displayText";
 
-const months = [
-  "January", "February", "March", "April", "May", "June",
-  "July", "August", "September", "October", "November", "December",
-] as const;
+const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"] as const;
 
 /** "3 April 2027". Certificates end at a moment in UTC, as every time in this console. */
 export function day(at: string | undefined): string {
@@ -204,10 +201,7 @@ function tokenTrouble(health: DomainHealth, zone: string, leaving: boolean): Tro
 }
 
 /** What the owner has to know, the worst first. */
-export function troublesOf(
-  health: DomainHealth | null,
-  names: { console: string; db: string; zone: string; manual: boolean; leaving: boolean },
-): Trouble[] {
+export function troublesOf(health: DomainHealth | null, names: { console: string; db: string; zone: string; manual: boolean; leaving: boolean }): Trouble[] {
   if (health === null) {
     return [];
   }

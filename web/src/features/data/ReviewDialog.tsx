@@ -62,8 +62,7 @@ export default function ReviewDialog({
       title={`Save ${countOf(total, "change")}?`}
       intro={
         <>
-          In <span className="identifier">{displayText(target)}</span>. The old values are overwritten and Redgres keeps no
-          copy of them.
+          In <span className="identifier">{displayText(target)}</span>. The old values are overwritten and Redgres keeps no copy of them.
         </>
       }
       confirmLabel={total === 1 ? "Save change" : `Save ${countOf(total, "change")}`}

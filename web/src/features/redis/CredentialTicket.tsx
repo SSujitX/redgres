@@ -153,29 +153,19 @@ export default function CredentialTicket({
     const said = row.said ?? row.label;
     return (
       <dd className="ticket-copy">
-        <CopyButton
-          label={row.copyName}
-          copied={copyNotice?.ok === true && copyNotice.label === said}
-          onClick={() => void copy(said, row.value)}
-        />
+        <CopyButton label={row.copyName} copied={copyNotice?.ok === true && copyNotice.label === said} onClick={() => void copy(said, row.value)} />
       </dd>
     );
   }
 
   return (
-    <section
-      className={oneTime ? "credential-ticket credential-ticket-once" : "credential-ticket"}
-      role="alertdialog"
-      aria-labelledby={titleId}
-    >
+    <section className={oneTime ? "credential-ticket credential-ticket-once" : "credential-ticket"} role="alertdialog" aria-labelledby={titleId}>
       <h2 id={titleId} ref={titleRef} tabIndex={-1}>
         {title}
       </h2>
       <p className="muted-copy">{semantics}</p>
       {rotateWarning ? (
-        <p className="form-warning">
-          Update every application using this {postgres ? "project" : "ACL"} user. The previous password stops working.
-        </p>
+        <p className="form-warning">Update every application using this {postgres ? "project" : "ACL"} user. The previous password stops working.</p>
       ) : null}
       {notice ? (
         <p className="form-error" role="alert">
@@ -227,13 +217,10 @@ export default function CredentialTicket({
       ) : null}
       {copyNotice && !copyNotice.ok ? (
         <p className="form-error" role="alert">
-          {copyRefused} Select the {copyNotice.label.replace(/^[A-Z](?=[a-z])/, (first) => first.toLowerCase())} above and
-          copy it yourself.
+          {copyRefused} Select the {copyNotice.label.replace(/^[A-Z](?=[a-z])/, (first) => first.toLowerCase())} above and copy it yourself.
         </p>
       ) : null}
-      {question ? (
-        <LeaveQuestion id={`${titleId}-leave`} what="password" titleRef={titleRef} onStay={stay} onLeave={leave} />
-      ) : null}
+      {question ? <LeaveQuestion id={`${titleId}-leave`} what="password" titleRef={titleRef} onStay={stay} onLeave={leave} /> : null}
       <div className="ticket-foot" hidden={question !== null}>
         <button type="button" className="primary-button" onClick={onDismiss}>
           {oneTime ? "I have copied it" : "Done"}

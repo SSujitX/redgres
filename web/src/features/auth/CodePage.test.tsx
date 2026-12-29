@@ -12,11 +12,14 @@ const refused = (code: string, message: string, fields?: Record<string, string>)
 function open(...codes: Answer[]) {
   const sent: [string, unknown][] = [];
   const onSuccess = vi.fn();
-  vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
-    sent.push([url, JSON.parse(String(init.body))]);
-    const [status, body, headers] = url === "/api/v1/auth/login" ? ([200, { step: "code" }] as Answer) : codes.shift()!;
-    return Response.json(body, { status, headers });
-  }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init: RequestInit) => {
+      sent.push([url, JSON.parse(String(init.body))]);
+      const [status, body, headers] = url === "/api/v1/auth/login" ? ([200, { step: "code" }] as Answer) : codes.shift()!;
+      return Response.json(body, { status, headers });
+    }),
+  );
   render(<LoginPage onSuccess={onSuccess} />);
   return { sent, onSuccess };
 }
@@ -95,7 +98,9 @@ it("says after the fifth wrong code what happened, with the clocks when they dif
   open([401, refused("sign_in_expired", "This was the fifth wrong code. Enter your user name and password again.", { server_time: "2020-01-01T10:00:00Z" })]);
   await password();
   code("111111");
-  expect(await screen.findByRole("alert")).toHaveTextContent(/^This was the fifth wrong code\. Enter your user name and password again\. The clock of the server says 1 Jan 2020, 10:00:00/);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    /^This was the fifth wrong code\. Enter your user name and password again\. The clock of the server says 1 Jan 2020, 10:00:00/,
+  );
   expect(screen.getByLabelText("Password")).toHaveFocus();
 });
 

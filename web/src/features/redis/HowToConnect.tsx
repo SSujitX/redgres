@@ -95,9 +95,7 @@ export function ConnectSkeleton({ username, enabled, containers }: { username: s
       <div className={`${connectClass(containers)} db-connect-loading`} aria-hidden="true">
         <dl>
           <ConnectionRow {...(containers ? twoRows(enabled).programs : onlyRow(enabled))} url={`redis://${username}:********@127.0.0.1:6380/0`} copy={copy} />
-          {containers ? (
-            <ConnectionRow {...twoRows(enabled).containers} url={`redis://${username}:********@redgres-redis:6379/0`} copy={copy} />
-          ) : null}
+          {containers ? <ConnectionRow {...twoRows(enabled).containers} url={`redis://${username}:********@redgres-redis:6379/0`} copy={copy} /> : null}
         </dl>
         <p className="muted-copy">{containers ? "A copied URL contains the real password." : "The copied URL contains the real password."}</p>
         {enabled ? <UrlReachNote engine="redis" count={1} containers={containers} reach="server" onElsewhere={() => {}} /> : null}
@@ -122,18 +120,7 @@ type HowToConnectProps = {
   onContainers: () => void;
 };
 
-export default function HowToConnect({
-  connection,
-  enabled,
-  disabled,
-  busy,
-  copied,
-  onCopy,
-  onRetry,
-  onRotate,
-  onElsewhere,
-  onContainers,
-}: HowToConnectProps) {
+export default function HowToConnect({ connection, enabled, disabled, busy, copied, onCopy, onRetry, onRotate, onElsewhere, onContainers }: HowToConnectProps) {
   const present = connection.saved === "present";
   const missing = connection.saved === "missing";
   const lost = connection.lost === true;
@@ -148,25 +135,13 @@ export default function HowToConnect({
   }, [lost]);
 
   const copyOf = (which: CopiedUrl) =>
-    present
-      ? { disabled, busy, copied: copied === which, onCopy: (button: HTMLButtonElement) => onCopy(which, button) }
-      : undefined;
+    present ? { disabled, busy, copied: copied === which, onCopy: (button: HTMLButtonElement) => onCopy(which, button) } : undefined;
 
   return (
     <div className={connectClass(two)}>
       <dl>
-        <ConnectionRow
-          {...(two ? twoRows(enabled).programs : onlyRow(enabled))}
-          url={connection.maskedUrl}
-          copy={copyOf("programs")}
-        />
-        {two ? (
-          <ConnectionRow
-            {...twoRows(enabled).containers}
-            url={connection.maskedContainersUrl}
-            copy={copyOf("containers")}
-          />
-        ) : null}
+        <ConnectionRow {...(two ? twoRows(enabled).programs : onlyRow(enabled))} url={connection.maskedUrl} copy={copyOf("programs")} />
+        {two ? <ConnectionRow {...twoRows(enabled).containers} url={connection.maskedContainersUrl} copy={copyOf("containers")} /> : null}
       </dl>
       {present ? (
         <p className="muted-copy">{two ? "A copied URL contains the real password." : "The copied URL contains the real password."}</p>
@@ -175,13 +150,7 @@ export default function HowToConnect({
           {missing
             ? "Redgres has no password for this user that works, so it cannot copy the whole URL."
             : "Redgres has no vault here to save passwords in, so it cannot copy the whole URL."}{" "}
-          <button
-            ref={rotateRef}
-            type="button"
-            className="doc-link"
-            disabled={!onRotate}
-            onClick={(event) => onRotate?.(event.currentTarget)}
-          >
+          <button ref={rotateRef} type="button" className="doc-link" disabled={!onRotate} onClick={(event) => onRotate?.(event.currentTarget)}>
             Rotate
           </button>{" "}
           makes a new password and {missing ? "saves it" : "shows it once"}. The old one stops working then.
@@ -194,9 +163,7 @@ export default function HowToConnect({
           </button>
         </p>
       )}
-      {present && enabled ? (
-        <UrlReachNote engine="redis" count={1} containers={two} reach={connection.reach} onElsewhere={onElsewhere} />
-      ) : null}
+      {present && enabled ? <UrlReachNote engine="redis" count={1} containers={two} reach={connection.reach} onElsewhere={onElsewhere} /> : null}
       {two ? <JoinContainers username={connection.username} onMore={onContainers} /> : null}
       {copied ? (
         <p className="visually-hidden" role="status">

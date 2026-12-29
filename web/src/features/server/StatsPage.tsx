@@ -43,9 +43,7 @@ export default function StatsPage({ csrf, onServicesChanged, onNavigate, onOpenS
   const { storage } = useStorage();
   // Where nothing can be measured, the size of the disk is known from elsewhere.
   const disks = stats?.disks.length || !storage?.disk ? (stats?.disks ?? null) : [{ mount: "/", ...storage.disk }];
-  const space = (
-    <Disks disks={disks} logLimitMb={storage?.logs.limit_mb ?? null} onChangeLimit={() => onOpenSettings("records")} />
-  );
+  const space = <Disks disks={disks} logLimitMb={storage?.logs.limit_mb ?? null} onChangeLimit={() => onOpenSettings("records")} />;
 
   const server = useCare(() => {});
   const { care, silentSince, news, look } = server;
@@ -96,7 +94,8 @@ export default function StatsPage({ csrf, onServicesChanged, onNavigate, onOpenS
           <div className="stats-problems" role="status">
             {problems.map((problem) => (
               <p key={problem.id} className="form-warning">
-                {problem.text} <Way problem={problem} onMakeRoom={(from) => freeUp(from, "disk")} onOpenUpdates={onOpenUpdates} onSelectArticle={onSelectArticle} />
+                {problem.text}{" "}
+                <Way problem={problem} onMakeRoom={(from) => freeUp(from, "disk")} onOpenUpdates={onOpenUpdates} onSelectArticle={onSelectArticle} />
               </p>
             ))}
           </div>
@@ -115,11 +114,11 @@ export default function StatsPage({ csrf, onServicesChanged, onNavigate, onOpenS
           onCleanUp={freeUp}
         />
       ) : null}
-      {nothing ? null : (
-        <Timeline stats={stats} points={points} everyMs={everyMs} complete={complete} strained={strained} stale={lost} />
-      )}
+      {nothing ? null : <Timeline stats={stats} points={points} everyMs={everyMs} complete={complete} strained={strained} stale={lost} />}
       {blind ? (
-        storage?.disk ? space : null
+        storage?.disk ? (
+          space
+        ) : null
       ) : (
         <>
           <div className="stats-columns" data-stale={lost || undefined}>
@@ -185,4 +184,3 @@ function Way({ problem, onMakeRoom, onOpenUpdates, onSelectArticle }: WayProps) 
     </button>
   );
 }
-

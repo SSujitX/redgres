@@ -31,14 +31,7 @@ function show(article: string | null, place: string | null = null, onTryCommand?
   const onBack = vi.fn();
   const page = (id: string | null, at: string | null, nonce: number) => (
     <ServerSystemContext.Provider value={system}>
-      <DocsPage
-        focusArticle={id}
-        focusPlace={at}
-        focusNonce={nonce}
-        onSelectArticle={onSelectArticle}
-        onBack={onBack}
-        onTryCommand={onTryCommand}
-      />
+      <DocsPage focusArticle={id} focusPlace={at} focusNonce={nonce} onSelectArticle={onSelectArticle} onBack={onBack} onTryCommand={onTryCommand} />
     </ServerSystemContext.Provider>
   );
   const view = render(page(article, place, 0));
@@ -74,7 +67,9 @@ it("whoever is sent to the pooled port hears that some programs lose rows there 
   const leads = (inside: Element) => [...inside.querySelectorAll<HTMLElement>("[data-at]")].some((link) => link.dataset.at === setting);
   for (const id of ["postgres-connect", "postgres-databases", "postgres-rows", "postgres-slow", "troubleshooting"]) {
     const advice = [...show(id).text().querySelectorAll("p, li, dt, dd")].filter((part) =>
-      /pooled URL is the better|Use the pooled (port|connection)|use the pooled (port|connection)|Start with this one|(through|use) port 6432, and make|connect through port 6432/.test(part.textContent ?? ""),
+      /pooled URL is the better|Use the pooled (port|connection)|use the pooled (port|connection)|Start with this one|(through|use) port 6432, and make|connect through port 6432/.test(
+        part.textContent ?? "",
+      ),
     );
     expect(advice.length, id).toBeGreaterThan(0);
     for (const part of advice) {
@@ -88,9 +83,14 @@ it("whoever is sent to the pooled port hears that some programs lose rows there 
 
 it("the way to another server ends with what the owner has to turn on there again", () => {
   const { text } = show("move-server");
-  const steps = within(text()).getAllByRole("listitem").map((item) => item.textContent ?? "");
+  const steps = within(text())
+    .getAllByRole("listitem")
+    .map((item) => item.textContent ?? "");
   for (const again of ["alerts", "Copies away from this server", "code at sign-in", "API keys"]) {
-    expect(steps.some((step) => step.includes(again)), again).toBe(true);
+    expect(
+      steps.some((step) => step.includes(again)),
+      again,
+    ).toBe(true);
   }
 });
 
@@ -107,7 +107,10 @@ describe.each(systems)("the commands on %s", (system) => {
       expect(item.title.trim()).not.toBe("");
     }
     for (const group of groups) {
-      expect(serverCommands.some((item) => item.group === group), group).toBe(true);
+      expect(
+        serverCommands.some((item) => item.group === group),
+        group,
+      ).toBe(true);
     }
   });
 
@@ -125,9 +128,7 @@ describe.each(systems)("the commands on %s", (system) => {
         expect(pattern, id).toMatch(/\.(service|socket|timer)$/);
       }
     }
-    expect(lookupCommand("postgres-restart", system)?.text).toBe(
-      `systemctl restart '${system === "rhel" ? "postgresql-*" : "postgresql@*-main"}.service'`,
-    );
+    expect(lookupCommand("postgres-restart", system)?.text).toBe(`systemctl restart '${system === "rhel" ? "postgresql-*" : "postgresql@*-main"}.service'`);
   });
 
   it("never carry a password", () => {
@@ -142,9 +143,7 @@ describe.each(systems)("the commands on %s", (system) => {
 
   // The owner of a database chooses its search_path and may put operators of its own there. As postgres they would run with every right.
   it("read a database of a website as postgres only with a fixed search_path", () => {
-    const reads = serverCommands.filter(
-      ({ text }) => /runuser -u postgres -- psql[^\n]*( DATABASE |-d "\$DB")/.test(text) && /\bSELECT\b/.test(text),
-    );
+    const reads = serverCommands.filter(({ text }) => /runuser -u postgres -- psql[^\n]*( DATABASE |-d "\$DB")/.test(text) && /\bSELECT\b/.test(text));
     expect(reads.map((item) => item.id)).toEqual(["postgres-give-owner", "extension-uses"]);
     // In the database postgres everybody may create something when the cluster began with version 14 or older.
     const inPostgres = ["postgres-take-over", "postgres-blocked", "postgres-terminate-user"].map(command);
@@ -155,7 +154,9 @@ describe.each(systems)("the commands on %s", (system) => {
     expect(examples.match(/runuser -u postgres -- psql -X/g)).toHaveLength(2);
     expect(examples.match(/PGOPTIONS='-c search_path=pg_catalog' (\\\n {2})?runuser -u postgres -- psql -X/g)).toHaveLength(2);
     // A view in the place of a table would run its functions while the administrator counts.
-    expect(examples).toMatch(/<<'SQL'\nSELECT set_config\(name, 'view', false\) FROM pg_settings WHERE name = 'restrict_nonsystem_relation_kind' \\g \/dev\/null\nSELECT format\(/);
+    expect(examples).toMatch(
+      /<<'SQL'\nSELECT set_config\(name, 'view', false\) FROM pg_settings WHERE name = 'restrict_nonsystem_relation_kind' \\g \/dev\/null\nSELECT format\(/,
+    );
     // Every command of a restore by hand asks in the database postgres. Only to look, the owner needs the names as they are.
     expect(command("restore-name").text).toContain('\nsql() { PGOPTIONS="$PGOPTIONS -c search_path=pg_catalog" runuser -u postgres -- "$PG/psql" ');
     expect(command("restore-look").text).toContain('PGOPTIONS="$PGOPTIONS -c default_transaction_read_only=on" runuser ');
@@ -178,7 +179,23 @@ describe.each(systems)("the commands on %s", (system) => {
   });
 
   it("explain every word in capitals that the owner has to replace", () => {
-    const placeholders = ["NAME", "VERSION", "PROJECT_USER", "DATABASE", "FILE", "HOSTNAME", "ADDRESS", "PORT", "NUMBER", "LINE", "PID", "MAJOR", "SERVER", "USER", "CONTAINER"];
+    const placeholders = [
+      "NAME",
+      "VERSION",
+      "PROJECT_USER",
+      "DATABASE",
+      "FILE",
+      "HOSTNAME",
+      "ADDRESS",
+      "PORT",
+      "NUMBER",
+      "LINE",
+      "PID",
+      "MAJOR",
+      "SERVER",
+      "USER",
+      "CONTAINER",
+    ];
     for (const { id, text, note } of serverCommands) {
       for (const word of placeholders) {
         // Not SQL, not a shell variable and not a part of a longer name.
@@ -228,7 +245,9 @@ describe("the versions", () => {
 
   it("are those of this release", () => {
     const text = show("what-redgres-does").text();
-    const rows = within(text).getAllByRole("rowheader").map((cell) => cell.textContent ?? "");
+    const rows = within(text)
+      .getAllByRole("rowheader")
+      .map((cell) => cell.textContent ?? "");
     expect(rows.filter((row) => /^(PostgreSQL|Redis) /.test(row))).toEqual([
       ...majors.map((major) => `PostgreSQL ${major}`),
       ...series.map((name) => `Redis ${name}`),
@@ -280,10 +299,7 @@ describe("the articles", () => {
           expect(target?.headings).toContain(link.dataset.at);
         }
         fireEvent.click(link);
-        expect(page.onSelectArticle).toHaveBeenLastCalledWith(
-          target?.id,
-          link.dataset.at ? headingPlace(link.dataset.at) : undefined,
-        );
+        expect(page.onSelectArticle).toHaveBeenLastCalledWith(target?.id, link.dataset.at ? headingPlace(link.dataset.at) : undefined);
       }
 
       // Web pages open beside the console, and cannot reach it.
@@ -324,9 +340,7 @@ describe("the articles", () => {
 
   it("work word for word for SSH keys of an account that is not root", () => {
     const said = show("ssh-keys").text().textContent ?? "";
-    const [list, close, open] = ["ssh-keys-list", "ssh-passwords-close", "ssh-passwords-open"].map((id) =>
-      said.indexOf(command(id).text.split("\n")[0]),
-    );
+    const [list, close, open] = ["ssh-keys-list", "ssh-passwords-close", "ssh-passwords-open"].map((id) => said.indexOf(command(id).text.split("\n")[0]));
     expect(list).toBeGreaterThan(0);
     // The list of keys is that of the account that types it, and closing and opening need root.
     expect(said.slice(0, list)).toContain("before any sudo -i");
@@ -447,9 +461,7 @@ describe("Restore by hand", () => {
   ])("%s is the same in the guide", async (id) => {
     const files = await vi.importActual<{ readFileSync(path: string, encoding: "utf8"): string }>("node:fs");
     const guide = files.readFileSync("../docs/BACKUP_RECOVERY.md", "utf8").replaceAll("\r", "");
-    const text = lookupCommand(id, "debian")!
-      .text.replace("$SET/FILE", "$$SET/postgres-0003.dump")
-      .replace("PROJECT_USER", "app_shop");
+    const text = lookupCommand(id, "debian")!.text.replace("$SET/FILE", "$$SET/postgres-0003.dump").replace("PROJECT_USER", "app_shop");
     expect(guide).toContain(text);
   });
 
@@ -541,7 +553,11 @@ describe("the article on extensions", () => {
 
   it("has a case for each sentence of the page that links here", () => {
     const text = show("postgres-extensions").text();
-    expect(within(text).getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent)).toEqual([
+    expect(
+      within(text)
+        .getAllByRole("heading", { level: 3 })
+        .map((heading) => heading.textContent),
+    ).toEqual([
       "The package sources of this server do not offer it",
       "It needs the updates of this server first",
       "The database has functions or types of its own in the schema public",

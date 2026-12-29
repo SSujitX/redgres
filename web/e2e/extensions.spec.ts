@@ -68,13 +68,20 @@ async function start(page: Page, name: string, withKeyboard = false) {
 const standing = (page: Page) =>
   page
     .locator(".ext-page")
-    .locator(".page-header, .page-header button, .care-head, .ext-row > h3, .ext-row > .ext-act, .ext-for, .ext-state, .ext-databases > li, .ext-do > .text-button:last-child")
+    .locator(
+      ".page-header, .page-header button, .care-head, .ext-row > h3, .ext-row > .ext-act, .ext-for, .ext-state, .ext-databases > li, .ext-do > .text-button:last-child",
+    )
     .evaluateAll((all) =>
       all.map((part) => {
         const { top, left } = part.getBoundingClientRect();
         const row = part.closest<HTMLElement>("[data-extension]")?.dataset.extension ?? "";
         const database = part.closest<HTMLElement>("[data-database]")?.dataset.database ?? "";
-        return { part: `${part.tagName.toLowerCase()}.${part.classList[0] ?? ""} ${row} ${database}`, database, top: Math.round(top + window.scrollY), left: Math.round(left) };
+        return {
+          part: `${part.tagName.toLowerCase()}.${part.classList[0] ?? ""} ${row} ${database}`,
+          database,
+          top: Math.round(top + window.scrollY),
+          left: Math.round(left),
+        };
       }),
     );
 type Standing = Awaited<ReturnType<typeof standing>>;
@@ -144,7 +151,11 @@ const quiet: State[] = [
   [
     "late, long names",
     extensionsAnswer(
-      { vector: installed([{ name: long, version: "0.7.4" }]), citext: onIn(...many.map((name) => ({ name, version: "1.4" }))), h3: { ...installed(["shop"]), update: { version: "4.3.0-1.pgdg24.04+1", held: false } } },
+      {
+        vector: installed([{ name: long, version: "0.7.4" }]),
+        citext: onIn(...many.map((name) => ({ name, version: "1.4" }))),
+        h3: { ...installed(["shop"]), update: { version: "4.3.0-1.pgdg24.04+1", held: false } },
+      },
       { databases: many },
     ),
     null,
@@ -153,13 +164,28 @@ const quiet: State[] = [
 const runs: State[] = [
   ["installing", usedExtensions, running({ action: "extension-install", extension: "postgis", step: "downloading", done: 9, total: 76 })],
   ["turning on", usedExtensions, running({ action: "extension-on", extension: "vector", database: long, step: "database" })],
-  ["refused", usedExtensions, careRun({ action: "extension-off", extension: "vector", database: "shop", failed: "in_use", ended_at: new Date().toISOString() })],
-  ["updating", lateExtensions, running({ action: "extension-update", extension: "vector", version: "1.0.0", targets: ["blog", "crm", "shop"], step: "database", done: 1, total: 3 })],
+  [
+    "refused",
+    usedExtensions,
+    careRun({ action: "extension-off", extension: "vector", database: "shop", failed: "in_use", ended_at: new Date().toISOString() }),
+  ],
+  [
+    "updating",
+    lateExtensions,
+    running({ action: "extension-update", extension: "vector", version: "1.0.0", targets: ["blog", "crm", "shop"], step: "database", done: 1, total: 3 }),
+  ],
   ["updated in part", lateExtensions, { ...inPart, ended_at: new Date().toISOString() }],
   [
     "updated in part, long names",
     lateExtensions,
-    { ...inPart, targets: many, refused: many.map((database) => ({ database, failed: "still_used" })), done: many.length, total: many.length, ended_at: new Date().toISOString() },
+    {
+      ...inPart,
+      targets: many,
+      refused: many.map((database) => ({ database, failed: "still_used" })),
+      done: many.length,
+      total: many.length,
+      ended_at: new Date().toISOString(),
+    },
   ],
   ["long ago", usedExtensions, careRun({ action: "extension-on", extension: "vector", database: "shop", ended_at: "2026-12-20T08:00:00Z" })],
 ];
@@ -191,7 +217,9 @@ for (const [theme, when, states] of [
         const label = `${name} ${size.width}`;
         expect(await pageWidth(page), label).toBeLessThanOrEqual(size.width);
         const [main] = await edges(page.locator(".ext-page"));
-        for (const [left, right] of await edges(page.locator(".ext-page").locator(".page-header, .care-head, .service-list, .ext-row, .ext-late, .care-run, .ext-lead, .load-problem"))) {
+        for (const [left, right] of await edges(
+          page.locator(".ext-page").locator(".page-header, .care-head, .service-list, .ext-row, .ext-late, .care-run, .ext-lead, .load-problem"),
+        )) {
           expect([left, right], label).toEqual(main);
         }
         // Every name and every sentence begins at the same edge, and every button ends at the other.
@@ -212,12 +240,16 @@ for (const [theme, when, states] of [
         const inRow = await edges(page.locator(".ext-do > .text-button:last-child"));
         expect(new Set(inRow.map(([left]) => left)).size, label).toBeLessThanOrEqual(1);
         // Letters are a little wider on other computers, and all of this holds there too: nothing just fits.
-        for (const room of await spare(page.locator(".ext-row > .ext-act, .ext-do > .text-button:last-child").filter({ hasText: /^(Install|Databases|Turn on|Turn off)$/ }))) {
+        for (const room of await spare(
+          page.locator(".ext-row > .ext-act, .ext-do > .text-button:last-child").filter({ hasText: /^(Install|Databases|Turn on|Turn off)$/ }),
+        )) {
           expect(room, label).toBeGreaterThanOrEqual(8);
         }
         // Nothing is cut off, and no name runs below its button.
         const cut = await page
-          .locator(".ext-row > h3, .ext-for, .ext-state, .ext-late > p, .ext-databases > li > span, .ext-others > p, .care-run-title, .care-run-step, .care-refused > li")
+          .locator(
+            ".ext-row > h3, .ext-for, .ext-state, .ext-late > p, .ext-databases > li > span, .ext-others > p, .care-run-title, .care-run-step, .care-refused > li",
+          )
           .evaluateAll((all) => all.filter((item) => item.scrollWidth > item.clientWidth + 1).map((item) => item.textContent));
         expect(cut, label).toEqual([]);
         const under = await page.locator(".ext-row").evaluateAll((all) =>
@@ -394,7 +426,9 @@ test("restart PostgreSQL to load a library only with the box checked, and say wh
   care.care.run = ended({ action: "extension-load", extension: "pg_stat_statements", failed: "preload_failed" });
   const failed = row(page, "pg_stat_statements").getByRole("region", { name: "Last action" });
   await expect(failed.getByRole("alert")).toHaveText("Restarting PostgreSQL to load pg_stat_statements did not work");
-  await expect(failed).toContainText("PostgreSQL did not start with pg_stat_statements, so the setting was taken back. PostgreSQL runs again as before, without it.");
+  await expect(failed).toContainText(
+    "PostgreSQL did not start with pg_stat_statements, so the setting was taken back. PostgreSQL runs again as before, without it.",
+  );
   await failed.getByRole("button", { name: "Show the output" }).click();
   await expect(failed.getByLabel("Output")).toBeVisible();
   // Everything is as before, so the same button is there again.
@@ -409,7 +443,10 @@ test("restart PostgreSQL to load a library only with the box checked, and say wh
   await expect(page.getByRole("heading", { level: 2, name: "Restart" })).toBeInViewport();
 });
 
-for (const size of [{ width: 1280, height: 800 }, { width: 360, height: 800 }]) {
+for (const size of [
+  { width: 1280, height: 800 },
+  { width: 360, height: 800 },
+]) {
   test(`tell in the row what happens there, and move nothing else, at ${size.width}`, async ({ shellPage: page }) => {
     test.slow();
     await page.setViewportSize(size);
@@ -503,7 +540,10 @@ test("keep a name as long as PostgreSQL allows it within the dialog", async ({ s
       await page.getByRole("button", { name: `${label} ${name}`, exact: true }).click();
       const dialog = page.getByRole("dialog", { name: `${label} ${name}?`, exact: true });
       await expect(dialog).toBeVisible();
-      const wide = await dialog.evaluate((item) => [item.scrollWidth - item.clientWidth, ...Array.from(item.querySelectorAll("h2, p"), (part) => part.scrollWidth - part.clientWidth)]);
+      const wide = await dialog.evaluate((item) => [
+        item.scrollWidth - item.clientWidth,
+        ...Array.from(item.querySelectorAll("h2, p"), (part) => part.scrollWidth - part.clientWidth),
+      ]);
       expect(Math.max(...wide), `${width} ${name}`).toBe(0);
       // Where a name has places to wrap, no word of it is cut in two.
       if (name !== longest && width === 1280) {
@@ -572,14 +612,21 @@ for (const theme of ["light", "dark"] as const) {
         const ground = getComputedStyle(document.documentElement).getPropertyValue("--surface");
         const { opacity, color, borderTopColor, outlineColor, outlineStyle } = getComputedStyle(one);
         const seen = (layer: string, strength = Number(opacity)) => {
-          for (const [fill, alpha] of [[ground, 1], [layer, strength]] as const) {
+          for (const [fill, alpha] of [
+            [ground, 1],
+            [layer, strength],
+          ] as const) {
             probe.globalAlpha = alpha;
             probe.fillStyle = fill;
             probe.fillRect(0, 0, 1, 1);
           }
           return [...probe.getImageData(0, 0, 1, 1).data.slice(0, 3)];
         };
-        return { words: seen(color), edge: seen(borderTopColor), ring: outlineStyle === "none" ? null : { seen: seen(outlineColor), full: seen(outlineColor, 1) } };
+        return {
+          words: seen(color),
+          edge: seen(borderTopColor),
+          ring: outlineStyle === "none" ? null : { seen: seen(outlineColor), full: seen(outlineColor, 1) },
+        };
       });
     const far = (one: number[], other: number[]) => Math.max(...one.map((part, index) => Math.abs(part - other[index])));
     const pressed = page.getByRole("button", { name: "Turn off pgvector in shop" });
@@ -708,7 +755,9 @@ test("never cover the button that was pressed, however near to the top it is", a
     await expect(button).toBeFocused();
     // Somebody who reads on is not taken back.
     await page.getByRole("button", { name: "Turn off pgvector in project_50" }).evaluate((item) => item.scrollIntoView({ block: "center" }));
-    await last(page).getByRole("button", { name: "Show the output" }).evaluate((item: HTMLElement) => item.click());
+    await last(page)
+      .getByRole("button", { name: "Show the output" })
+      .evaluate((item: HTMLElement) => item.click());
     await expect(last(page).getByLabel("Output")).toBeVisible();
     await expect(page.getByRole("button", { name: "Turn off pgvector in project_50" })).toBeInViewport();
   }
@@ -725,7 +774,12 @@ test("line up in the row while something runs there, when it was refused and whe
     ["installed", "Install PostGIS", ended({ action: "extension-install", extension: "postgis" }), extensionsAnswer({ postgis: installed() }, rest)],
     ["turning off", `Turn off pgvector in ${long}`, running({ action: "extension-off", extension: "vector", database: long, step: "database" }), off],
     ["in use", `Turn off pgvector in ${long}`, ended({ action: "extension-off", extension: "vector", database: long, failed: "in_use" }), off],
-    ["turned off", `Turn off pgvector in ${long}`, ended({ action: "extension-off", extension: "vector", database: long }), extensionsAnswer({ vector: installed() }, rest)],
+    [
+      "turned off",
+      `Turn off pgvector in ${long}`,
+      ended({ action: "extension-off", extension: "vector", database: long }),
+      extensionsAnswer({ vector: installed() }, rest),
+    ],
   ];
   for (const [name, button, run, answer] of runs) {
     const care = await mockCare(page, quietState);
@@ -777,7 +831,9 @@ test("lead to the documentation, to the updates and to a new database", async ({
 
   await page.goto("/postgres/extensions");
   await expect(row(page, /^PostGIS/).locator(".ext-state")).toHaveText("It needs the updates of this server first.");
-  await row(page, /^PostGIS/).getByRole("button", { name: "Open updates" }).click();
+  await row(page, /^PostGIS/)
+    .getByRole("button", { name: "Open updates" })
+    .click();
   await expect(page.getByRole("heading", { level: 1, name: "Updates and clean-up" })).toBeVisible();
 
   list.answer = foreignExtensions;
@@ -811,8 +867,12 @@ test("lead to the documentation, to the updates and to a new database", async ({
   // A newer package waits where the other updates of the server are.
   list.answer = extensionsAnswer({ hypopg: { ...installed(["blog"]), update: { version: "1.4.6-1.pgdg24.04+1", held: false } } });
   await page.goto("/postgres/extensions");
-  await expect(row(page, /^HypoPG/).locator(".ext-state")).toHaveText("On in blog. Version 1.4.2. Version 1.4.6 waits in the updates of this server. Open updates");
-  await row(page, /^HypoPG/).getByRole("button", { name: "Open updates" }).click();
+  await expect(row(page, /^HypoPG/).locator(".ext-state")).toHaveText(
+    "On in blog. Version 1.4.2. Version 1.4.6 waits in the updates of this server. Open updates",
+  );
+  await row(page, /^HypoPG/)
+    .getByRole("button", { name: "Open updates" })
+    .click();
   await expect(page.getByRole("heading", { level: 1, name: "Updates and clean-up" })).toBeVisible();
 });
 
@@ -840,12 +900,25 @@ test("update an extension in one database and in all of them, with the keyboard,
     action: "extension-update",
     body: { extension: "vector", version: "1.0.0", targets: ["blog", "crm", "shop"], owner_password: password },
   });
-  care.care.run = running({ action: "extension-update", extension: "vector", version: "1.0.0", targets: ["blog", "crm", "shop"], step: "database", done: 1, total: 3 });
+  care.care.run = running({
+    action: "extension-update",
+    extension: "vector",
+    version: "1.0.0",
+    targets: ["blog", "crm", "shop"],
+    step: "database",
+    done: 1,
+    total: 3,
+  });
   await expect(now(page).getByRole("progressbar", { name: "Databases" })).toHaveAttribute("aria-valuetext", "Done with 1 of 3");
   await expect(now(page)).toContainText("Updating pgvector in 3 databases");
 
   list.answer = extensionsAnswer(
-    { vector: { ...installed(["blog", "crm", "shop", "wiki"].map((name) => ({ name, version: name === "crm" || name === "shop" ? "0.8.1" : "1.0.0" }))), version: "1.0.0" } },
+    {
+      vector: {
+        ...installed(["blog", "crm", "shop", "wiki"].map((name) => ({ name, version: name === "crm" || name === "shop" ? "0.8.1" : "1.0.0" }))),
+        version: "1.0.0",
+      },
+    },
     { databases: ["blog", "crm", "shop", "wiki"] },
   );
   care.care.run = { ...inPart, ended_at: new Date().toISOString() };
@@ -903,7 +976,9 @@ test.describe("on a phone", () => {
     expect(reach.every((height) => height >= 44)).toBe(true);
     await page.getByRole("button", { name: "Turn off pgvector in shop" }).tap();
     await expect(page.getByRole("dialog", { name: "Turn off pgvector in shop?" })).toBeInViewport();
-    await expect(page.getByRole("dialog")).toContainText("While a column, an index, a view or a function still uses it, PostgreSQL refuses and nothing changes.");
+    await expect(page.getByRole("dialog")).toContainText(
+      "While a column, an index, a view or a function still uses it, PostgreSQL refuses and nothing changes.",
+    );
     await page.getByRole("dialog").getByLabel("Your Redgres password").fill(password);
     await page.keyboard.press("Enter");
     await expect(page.getByRole("dialog")).toHaveCount(0);

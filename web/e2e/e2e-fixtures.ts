@@ -187,14 +187,11 @@ const REDIS_PRESETS_BODY = {
 };
 
 const CHANGE_SWITCHES_BODY = {
-  switches: [
-    "postgres_row_edit",
-    "postgres_row_delete",
-    "postgres_truncate",
-    "postgres_drop",
-    "redis_key_edit",
-    "redis_key_delete",
-  ].map((name) => ({ name, allowed: false, set_by: "console" })),
+  switches: ["postgres_row_edit", "postgres_row_delete", "postgres_truncate", "postgres_drop", "redis_key_edit", "redis_key_delete"].map((name) => ({
+    name,
+    allowed: false,
+    set_by: "console",
+  })),
   request_id: "0000000000000000000000000000000d",
 };
 
@@ -246,24 +243,16 @@ function jsonRoute(route: Route, method: string, body: unknown) {
 
 async function interceptShellAPIs(page: Page) {
   // Session — establishes authentication
-  await page.route("**/api/v1/session", (route) =>
-    jsonRoute(route, "GET", SESSION_BODY),
-  );
+  await page.route("**/api/v1/session", (route) => jsonRoute(route, "GET", SESSION_BODY));
 
   // Platform status
-  await page.route(/\/api\/v1\/status(\?.*)?$/, (route) =>
-    jsonRoute(route, "GET", STATUS_BODY),
-  );
+  await page.route(/\/api\/v1\/status(\?.*)?$/, (route) => jsonRoute(route, "GET", STATUS_BODY));
 
   // What PostgreSQL and PgBouncer say about themselves
-  await page.route("**/api/v1/postgres/status", (route) =>
-    jsonRoute(route, "GET", POSTGRES_STATUS_BODY),
-  );
+  await page.route("**/api/v1/postgres/status", (route) => jsonRoute(route, "GET", POSTGRES_STATUS_BODY));
 
   // Redis status/metrics
-  await page.route("**/api/v1/redis/status", (route) =>
-    jsonRoute(route, "GET", REDIS_STATUS_BODY),
-  );
+  await page.route("**/api/v1/redis/status", (route) => jsonRoute(route, "GET", REDIS_STATUS_BODY));
 
   // Audit (compact for Overview + paginated)
   await page.route("**/api/v1/audit**", (route) => {
@@ -273,17 +262,13 @@ async function interceptShellAPIs(page: Page) {
   });
 
   // Search
-  await page.route("**/api/v1/search**", (route) =>
-    jsonRoute(route, "GET", SEARCH_BODY),
-  );
+  await page.route("**/api/v1/search**", (route) => jsonRoute(route, "GET", SEARCH_BODY));
 
   // PostgreSQL databases list
   await page.route("**/api/v1/postgres/databases", (route) => jsonRoute(route, "GET", POSTGRES_DATABASES_BODY));
 
   // PostgreSQL security
-  await page.route("**/api/v1/postgres/security", (route) =>
-    jsonRoute(route, "GET", POSTGRES_SECURITY_BODY),
-  );
+  await page.route("**/api/v1/postgres/security", (route) => jsonRoute(route, "GET", POSTGRES_SECURITY_BODY));
 
   // Access to PostgreSQL from other computers: closed, as on a new install
   await page.route("**/api/v1/postgres/access", (route) => jsonRoute(route, "GET", POSTGRES_ACCESS_BODY));
@@ -294,18 +279,14 @@ async function interceptShellAPIs(page: Page) {
   await page.route(/\/api\/v1\/postgres\/extensions(\?.*)?$/, (route) => jsonRoute(route, "GET", foreignExtensions));
 
   // Redis users
-  await page.route("**/api/v1/redis/users**", (route) =>
-    jsonRoute(route, "GET", REDIS_USERS_BODY),
-  );
+  await page.route("**/api/v1/redis/users**", (route) => jsonRoute(route, "GET", REDIS_USERS_BODY));
   await page.route("**/api/v1/redis/users/*/refused", (route) => jsonRoute(route, "GET", { refused: [] }));
   await page.route("**/api/v1/redis/users/*/keys", (route) =>
     jsonRoute(route, "GET", { prefix: "shop:", keys: 0, bytes: 0, complete: true, databases: [], others: [] }),
   );
 
   // Redis presets
-  await page.route("**/api/v1/redis/presets", (route) =>
-    jsonRoute(route, "GET", REDIS_PRESETS_BODY),
-  );
+  await page.route("**/api/v1/redis/presets", (route) => jsonRoute(route, "GET", REDIS_PRESETS_BODY));
 
   // Redis commands
   await page.route("**/api/v1/redis/commands", (route) =>
@@ -347,9 +328,7 @@ async function interceptShellAPIs(page: Page) {
   await page.route("**/api/v1/redis/keys/groups**", (route) => jsonRoute(route, "GET", REDIS_KEY_GROUPS_BODY));
 
   // Logout
-  await page.route("**/api/v1/auth/logout", (route) =>
-    jsonRoute(route, "POST", { ok: true, request_id: "0000000000000000000000000000000c" }),
-  );
+  await page.route("**/api/v1/auth/logout", (route) => jsonRoute(route, "POST", { ok: true, request_id: "0000000000000000000000000000000c" }));
 }
 
 // ---------------------------------------------------------------------------

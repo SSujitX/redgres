@@ -75,7 +75,10 @@ describe("SecurityOverview", () => {
   it("says User and Open connections, as Databases and Activity do", async () => {
     stubSecurity([database("plain")]);
     render(<SecurityOverview />);
-    const heads = async (name: string) => within(await screen.findByRole("table", { name })).getAllByRole("columnheader").map((head) => head.textContent);
+    const heads = async (name: string) =>
+      within(await screen.findByRole("table", { name }))
+        .getAllByRole("columnheader")
+        .map((head) => head.textContent);
     expect(await heads("Database security")).toEqual(["Database", "User", "Anyone can connect", "User privileges", "Connections", "Rotation eligible"]);
     expect(await heads("Connection groups")).toEqual(["Database", "User", "Client", "Application", "State", "Count"]);
     expect(screen.getByText("Open connections").closest("div")).toHaveTextContent("Open connections1");
@@ -165,9 +168,7 @@ describe("SecurityOverview", () => {
     await act(() => vi.advanceTimersByTimeAsync(2_000));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     await act(() => vi.advanceTimersByTimeAsync(10_000));
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "PostgreSQL did not answer, so it is not known who can reach the databases.",
-    );
+    expect(screen.getByRole("alert")).toHaveTextContent("PostgreSQL did not answer, so it is not known who can reach the databases.");
   });
 
   const access = (state: Record<string, unknown>) => {

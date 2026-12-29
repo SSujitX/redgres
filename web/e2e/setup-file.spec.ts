@@ -169,7 +169,10 @@ test("the steps stand on the lines of the form, in both themes, on every width a
       },
       sees: "10 of 12 databases are back.",
     },
-    { restore: { state: "done", account: false, databases: [], parts: [{ name: "account", failed: "not_started", detail: "" }] }, sees: "This command makes a link for a new account." },
+    {
+      restore: { state: "done", account: false, databases: [], parts: [{ name: "account", failed: "not_started", detail: "" }] },
+      sees: "This command makes a link for a new account.",
+    },
   ] as const;
   for (const theme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: theme });
@@ -184,7 +187,12 @@ test("the steps stand on the lines of the form, in both themes, on every width a
       const heading = await page.locator(".login-panel-heading").boundingBox();
       const mark = await page.locator(".step-node").first().boundingBox();
       expect([heading?.x, mark?.x], sees).toEqual([field?.x, field?.x]);
-      for (const [width, height] of [[360, 800], [768, 1024], [1280, 800], [1600, 1000]]) {
+      for (const [width, height] of [
+        [360, 800],
+        [768, 1024],
+        [1280, 800],
+        [1600, 1000],
+      ]) {
         await page.setViewportSize({ width, height });
         expect(await wide(page), `${sees} ${width}px`).toBeLessThanOrEqual(0);
       }
@@ -208,7 +216,13 @@ test("the heading stands still on every page of the link, and no button is offer
   });
   const heading = page.locator(".login-panel-heading");
   const button = page.getByRole("button", { name: "Restore from a backup file" });
-  for (const [width, height] of [[360, 800], [640, 400], [768, 1024], [1280, 800], [1600, 1000]]) {
+  for (const [width, height] of [
+    [360, 800],
+    [640, 400],
+    [768, 1024],
+    [1280, 800],
+    [1600, 1000],
+  ]) {
     await page.setViewportSize({ width, height });
     await page.goto("about:blank");
     await page.goto(`/setup#${token}`);

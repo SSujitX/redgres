@@ -47,9 +47,7 @@ export default function SystemUpdates({ state, os, busy, onAsk, onSelectArticle 
   return (
     <section className="care-section" aria-labelledby="care-system">
       <div className="care-head">
-        <h2 id="care-system">
-          System updates {os ? <small>{os}</small> : null}
-        </h2>
+        <h2 id="care-system">System updates {os ? <small>{os}</small> : null}</h2>
         {packages.length > 0 ? (
           <button
             type="button"
@@ -84,13 +82,7 @@ export default function SystemUpdates({ state, os, busy, onAsk, onSelectArticle 
               <legend className="visually-hidden">Which updates</legend>
               {(["all", "security"] as const).map((value) => (
                 <label key={value}>
-                  <input
-                    type="radio"
-                    name="care-scope"
-                    disabled={busy}
-                    checked={scope === value}
-                    onChange={() => setScope(value)}
-                  />
+                  <input type="radio" name="care-scope" disabled={busy} checked={scope === value} onChange={() => setScope(value)} />
                   {value === "all" ? "All updates" : "Security only"}
                 </label>
               ))}
@@ -98,8 +90,8 @@ export default function SystemUpdates({ state, os, busy, onAsk, onSelectArticle 
           ) : null}
           {unmarked.length > 0 ? (
             <p className="care-note">
-              {listOf(unmarked)} {unmarked.length === 1 ? "does not say which of its" : "do not say which of their"} updates are for
-              security{canChoose ? ", so “Security only” leaves those out" : ""}. Install them soon as well.
+              {listOf(unmarked)} {unmarked.length === 1 ? "does not say which of its" : "do not say which of their"} updates are for security
+              {canChoose ? ", so “Security only” leaves those out" : ""}. Install them soon as well.
             </p>
           ) : null}
           {cut ? (
@@ -111,12 +103,7 @@ export default function SystemUpdates({ state, os, busy, onAsk, onSelectArticle 
           {restarting.length > 0 ? (
             <div className="care-databases">
               <label>
-                <input
-                  type="checkbox"
-                  checked={databases}
-                  disabled={busy}
-                  onChange={(event) => setDatabases(event.target.checked)}
-                />
+                <input type="checkbox" checked={databases} disabled={busy} onChange={(event) => setDatabases(event.target.checked)} />
                 <span>
                   Also {restarting.length === 1 ? "the one that restarts" : `the ${restarting.length} that restart`} {namesOf(down)}
                   <small>{away(restarting, down)}</small>
@@ -161,7 +148,9 @@ function away(restarting: CarePackage[], down: ReturnType<typeof restartedBy>): 
 
 /** `leftOut` are those whose updates wait too, and who do not say whether they are for security. */
 function installIntro(chosen: CarePackage[], down: ReturnType<typeof restartedBy>, leftOut: string[], forgets: boolean): string {
-  const what = chosen.some((item) => item.from === "") ? "Exactly the versions on this page are installed, with what they need." : "Exactly the versions on this page are installed.";
+  const what = chosen.some((item) => item.from === "")
+    ? "Exactly the versions on this page are installed, with what they need."
+    : "Exactly the versions on this page are installed.";
   const without = leftOut.length === 0 ? "" : ` ${listOf(leftOut)} ${leftOut.length === 1 ? "is" : "are"} not part of it.`;
   if (down.length === 0) {
     return `${what}${without} No database goes down, and applications notice nothing.`;

@@ -18,9 +18,7 @@ it("says who ended the session, when and from where", () => {
   );
   expect(said({ reason: "signed_in_elsewhere", at, address: "127.0.0.1" })).toContain("signed in from the server itself, as through SSH, yesterday");
   expect(said({ reason: "signed_in_elsewhere", at })).toContain("somebody signed in, yesterday");
-  expect(said({ reason: "password_changed", at })).toBe(
-    "Somebody set a new owner password on the server, yesterday, 18:10 UTC. Sign in with the new one.",
-  );
+  expect(said({ reason: "password_changed", at })).toBe("Somebody set a new owner password on the server, yesterday, 18:10 UTC. Sign in with the new one.");
 });
 
 it("says that a session expired when nothing else is known", () => {

@@ -114,11 +114,7 @@ export default function RunPanel({
         {next === "disk" ? (
           <>
             {" "}
-            <button
-              type="button"
-              className="link-button"
-              onClick={() => onSelectArticle("disk-space", headingPlace("If the disk is full"))}
-            >
+            <button type="button" className="link-button" onClick={() => onSelectArticle("disk-space", headingPlace("If the disk is full"))}>
               What to do
             </button>
           </>
@@ -126,11 +122,7 @@ export default function RunPanel({
         {next === "redis-data" ? (
           <>
             {" "}
-            <button
-              type="button"
-              className="link-button"
-              onClick={() => onSelectArticle("redis-restart", headingPlace("If Redis cannot read its data"))}
-            >
+            <button type="button" className="link-button" onClick={() => onSelectArticle("redis-restart", headingPlace("If Redis cannot read its data"))}>
               How to do both
             </button>
           </>
@@ -138,11 +130,7 @@ export default function RunPanel({
         {next === "by-hand" ? (
           <>
             {" "}
-            <button
-              type="button"
-              className="link-button"
-              onClick={() => onSelectArticle(extensionsArticle, articlePlace(byHand(run).at))}
-            >
+            <button type="button" className="link-button" onClick={() => onSelectArticle(extensionsArticle, articlePlace(byHand(run).at))}>
               {byHand(run).words}
             </button>
           </>

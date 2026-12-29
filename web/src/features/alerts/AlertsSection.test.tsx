@@ -7,12 +7,25 @@ import { useAlerts } from "./useAlerts";
 
 const quiet = { last_at: null, failed_at: null, failed: "" };
 const mail: AlertWay = {
-  ...quiet, id: "0123456789abcdef", kind: "email", host: "smtp.example.com", port: 587, user: "you@example.com",
-  from: "you@example.com", to: "me@example.com", last_at: new Date(Date.now() - 3 * 3600_000).toISOString(),
+  ...quiet,
+  id: "0123456789abcdef",
+  kind: "email",
+  host: "smtp.example.com",
+  port: 587,
+  user: "you@example.com",
+  from: "you@example.com",
+  to: "me@example.com",
+  last_at: new Date(Date.now() - 3 * 3600_000).toISOString(),
 };
 const topic: AlertWay = { ...quiet, id: "fedcba9876543210", kind: "ntfy", address: "https://ntfy.sh/…k3f9" };
 const nothing: Alerts = {
-  server_name: "db1", server_name_default: "db1", sign_ins: true, ways: [], most_ways: 5, life: null, unreadable: false,
+  server_name: "db1",
+  server_name_default: "db1",
+  sign_ins: true,
+  ways: [],
+  most_ways: 5,
+  life: null,
+  unreadable: false,
 };
 
 type Call = { method: string; path: string; body: Record<string, unknown> };
@@ -20,13 +33,16 @@ type Call = { method: string; path: string; body: Record<string, unknown> };
 /** Answers with `state`, which `react` changes as the server would. */
 function serve(state: Alerts, react: (call: Call) => Response | void = () => {}) {
   const calls: Call[] = [];
-  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
-    const call = { method: init?.method ?? "GET", path: url.replace("/api/v1/alerts", ""), body: init?.body ? JSON.parse(String(init.body)) : {} };
-    if (call.method !== "GET") {
-      calls.push(call);
-    }
-    return react(call) ?? Response.json(state);
-  }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      const call = { method: init?.method ?? "GET", path: url.replace("/api/v1/alerts", ""), body: init?.body ? JSON.parse(String(init.body)) : {} };
+      if (call.method !== "GET") {
+        calls.push(call);
+      }
+      return react(call) ?? Response.json(state);
+    }),
+  );
   return calls;
 }
 
@@ -72,8 +88,14 @@ it("adds a mailbox, sends a test at once, and says how it went", async () => {
       method: "POST",
       path: "/ways",
       body: {
-        kind: "email", host: "smtp.example.com", port: 587, user: "you@example.com", password: "abcd efgh ijkl",
-        from: "you@example.com", to: "me@example.com", owner_password: "owner",
+        kind: "email",
+        host: "smtp.example.com",
+        port: 587,
+        user: "you@example.com",
+        password: "abcd efgh ijkl",
+        from: "you@example.com",
+        to: "me@example.com",
+        owner_password: "owner",
       },
     },
     { method: "POST", path: `/ways/${mail.id}/test`, body: {} },
@@ -138,7 +160,9 @@ it("shows a secret by its end only, and keeps it when nothing else is entered", 
   press("Save and send a test");
   expect(await screen.findByText(/The test is sent\. Look whether it has arrived\./)).toBeInTheDocument();
   expect(calls[0]).toEqual({
-    method: "PUT", path: `/ways/${topic.id}`, body: { kind: "ntfy", address: "", token: "", own_network: false, owner_password: "owner" },
+    method: "PUT",
+    path: `/ways/${topic.id}`,
+    body: { kind: "ntfy", address: "", token: "", own_network: false, owner_password: "owner" },
   });
 });
 

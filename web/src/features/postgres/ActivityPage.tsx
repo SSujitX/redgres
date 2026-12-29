@@ -101,14 +101,12 @@ export default function ActivityPage({ csrf, onNavigate, onSelectArticle, onSele
       </header>
       {problem ? (
         <p className="form-warning" role="alert">
-          {problem}{" "}
-          {full ? whatToDo : null}
+          {problem} {full ? whatToDo : null}
         </p>
       ) : null}
       {now && !lost && almostFull(now) ? (
         <p className="form-warning" role="status">
-          Almost all connections are in use. When none is left, websites get an error instead of an answer.{" "}
-          {whatToDo}
+          Almost all connections are in use. When none is left, websites get an error instead of an answer. {whatToDo}
         </p>
       ) : null}
       {now && !now.sees_all ? (
@@ -120,7 +118,9 @@ export default function ActivityPage({ csrf, onNavigate, onSelectArticle, onSele
         </p>
       ) : null}
       {now === null ? (
-        problem ? null : <Loading />
+        problem ? null : (
+          <Loading />
+        )
       ) : (
         <>
           <div className="activity-now" data-stale={lost || undefined}>

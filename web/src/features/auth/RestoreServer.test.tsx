@@ -67,7 +67,14 @@ function stubServer() {
           return failure(404, "not_found", "This file is not here any more. Choose it again.");
         }
         server.key = `key-${server.begun.length}`;
-        return json(200, { id: "1", key: server.key, name: server.file.name, size_bytes: server.file.size, received_bytes: server.file.received, piece_bytes: 16 });
+        return json(200, {
+          id: "1",
+          key: server.key,
+          name: server.file.name,
+          size_bytes: server.file.size,
+          received_bytes: server.file.received,
+          piece_bytes: 16,
+        });
       }
       if (new Headers(init?.headers).get("X-Redgres-Upload") !== server.key) {
         return noKey();
@@ -175,9 +182,13 @@ describe("a backup file on the first page of a new server", () => {
   it("names the copies at another place, and the command that loads one, until a file is chosen", async () => {
     stubServer();
     await openRestore();
-    expect(current().getByText("The file you downloaded under Backup and restore, or a copy that Redgres sent to another place. It stays locked on its way.")).toBeTruthy();
+    expect(
+      current().getByText("The file you downloaded under Backup and restore, or a copy that Redgres sent to another place. It stays locked on its way."),
+    ).toBeTruthy();
     // In that window the installer mostly still waits for the account, and would take the command for nothing.
-    expect(current().getByText(/^The server can also load such a copy itself\. Run this in the window where you installed Redgres\. .* press Ctrl\+C there first\./)).toBeTruthy();
+    expect(
+      current().getByText(/^The server can also load such a copy itself\. Run this in the window where you installed Redgres\. .* press Ctrl\+C there first\./),
+    ).toBeTruthy();
     const load = wholeCommand("sudo /opt/redgres/current/redgres backup fetch");
     expect(current().getByText(load)).toBeTruthy();
     await choose(backupFile());
@@ -269,7 +280,8 @@ describe("a backup file on the first page of a new server", () => {
     const server = stubServer();
     server.file = { name, size: 40, received };
     await openRestore();
-    server.post = () => failure(409, "conflict", "There is not enough room for this file", { reason: "no_space", need_bytes: `${9 * GIB}`, free_bytes: `${4 * GIB}` });
+    server.post = () =>
+      failure(409, "conflict", "There is not enough room for this file", { reason: "no_space", need_bytes: `${9 * GIB}`, free_bytes: `${4 * GIB}` });
     await choose(backupFile("other.age"));
     fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Send the other file" }));
     expect((await screen.findByRole("alert")).textContent).toBe("The other file needs 9\u00a0GB on the server, and 4\u00a0GB are free.");
@@ -430,7 +442,13 @@ describe("a backup file on the first page of a new server", () => {
     server.restore = {
       state: "done",
       account: false,
-      databases: ["shop", "geo", "wiki"].map((one) => ({ name: one, failed: one === "geo" ? "extension_missing" : "", detail: "vector", missing_extensions: ["vector", "postgis"], new_password: false })),
+      databases: ["shop", "geo", "wiki"].map((one) => ({
+        name: one,
+        failed: one === "geo" ? "extension_missing" : "",
+        detail: "vector",
+        missing_extensions: ["vector", "postgis"],
+        new_password: false,
+      })),
       parts: [{ name: "account", failed: "not_started", detail: "" }],
     };
     await openRestore();
@@ -452,7 +470,9 @@ describe("a backup file on the first page of a new server", () => {
     };
     await openRestore();
     expect(await screen.findByText("Everything in the file is back. Use the name and password of your old server.")).toBeTruthy();
-    expect(screen.getByRole("listitem").textContent).toBe("legacy. It was made without Redgres or could not be described, so it is only on the old server and not in the file.");
+    expect(screen.getByRole("listitem").textContent).toBe(
+      "legacy. It was made without Redgres or could not be described, so it is only on the old server and not in the file.",
+    );
     expect(screen.queryByText(/Overview/)).toBeNull();
   });
 
@@ -471,14 +491,24 @@ describe("a backup file on the first page of a new server", () => {
   it("does not speak of the old password when another account is here", async () => {
     const server = stubServer();
     server.file = { name, size: 40, received: 40 };
-    server.restore = { state: "done", account: true, databases: [], parts: [{ name: "account", failed: "internal", detail: "" }, { name: "records", failed: "backup_damaged", detail: "" }] };
+    server.restore = {
+      state: "done",
+      account: true,
+      databases: [],
+      parts: [
+        { name: "account", failed: "internal", detail: "" },
+        { name: "records", failed: "backup_damaged", detail: "" },
+      ],
+    };
     await openRestore();
     expect((await screen.findByText(/^All databases are back/)).textContent).toBe("All databases are back.");
     expect(screen.getByText("The account of the old server did not come along. The logs say why.")).toBeTruthy();
     expect(screen.getByText("The audit log of the old server did not come along. It is damaged in the file.")).toBeTruthy();
     expect(screen.getByText("Use the account of this server.")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Sign in" })).toBeTruthy();
-    expect(screen.getByText(wholeCommand("sudo /opt/redgres/current/redgres create-owner --generate --replace --sqlite-path /var/lib/redgres/redgres.db"))).toBeTruthy();
+    expect(
+      screen.getByText(wholeCommand("sudo /opt/redgres/current/redgres create-owner --generate --replace --sqlite-path /var/lib/redgres/redgres.db")),
+    ).toBeTruthy();
     expect(screen.queryByText(/your old server/)).toBeNull();
     cleanup();
     render(<App />);
@@ -492,7 +522,9 @@ describe("a backup file on the first page of a new server", () => {
     server.file = { name, size: 40, received: 40 };
     vi.stubGlobal("location", new URL(`http://203.0.113.7:8989/setup#${token}`));
     await openRestore();
-    expect((await screen.findByText(/asks for the password/)).textContent).toMatch(/press Ctrl\+C there first\. The command asks for the password, because this page is not encrypted\.$/);
+    expect((await screen.findByText(/asks for the password/)).textContent).toMatch(
+      /press Ctrl\+C there first\. The command asks for the password, because this page is not encrypted\.$/,
+    );
 
     server.restore = { state: "done", account: true, databases: [] };
     await later(2_000);
@@ -556,7 +588,9 @@ describe("a backup file on the first page of a new server", () => {
     server.put = noKey;
     server.restore = { account: true };
     await choose(backupFile());
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("There is an account on this server by now. Sign in, and upload the file under Backup and restore."));
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toBe("There is an account on this server by now. Sign in, and upload the file under Backup and restore."),
+    );
   });
 
   it("leads back to the form after a question, and finds the file again", async () => {
@@ -610,7 +644,9 @@ describe("a backup file on the first page of a new server", () => {
     expect(calls).toBe(2);
     // A part of the file is there, so it is asked again.
     fireEvent.click(screen.getByRole("button", { name: "Create a new account instead" }));
-    expect((await screen.findByRole("dialog", { name: "Create a new account instead?" })).textContent).toContain("What has arrived of the file stays on the server for a day.");
+    expect((await screen.findByRole("dialog", { name: "Create a new account instead?" })).textContent).toContain(
+      "What has arrived of the file stays on the server for a day.",
+    );
   });
 });
 

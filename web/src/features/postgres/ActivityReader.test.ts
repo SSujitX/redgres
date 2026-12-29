@@ -2,7 +2,13 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ActivityReader } from "./ActivityReader";
 
 const settle = (time = 0) => vi.advanceTimersByTimeAsync(time);
-const body = () => ({ at: new Date().toISOString(), sees_all: true, connections: { used: 3, max: 100, kept: 3, databases: null }, sessions: null, more: false });
+const body = () => ({
+  at: new Date().toISOString(),
+  sees_all: true,
+  connections: { used: 3, max: 100, kept: 3, databases: null },
+  sessions: null,
+  more: false,
+});
 
 let answer: () => Response | Promise<Response>;
 let asked: string[];

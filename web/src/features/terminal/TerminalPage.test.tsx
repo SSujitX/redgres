@@ -88,8 +88,7 @@ it("gives the command when the terminal still has an older password", async () =
 });
 
 it("lets nobody try again before the wait is over", async () => {
-  openAnswer = () =>
-    Response.json({ error: { code: "rate_limited", message: "Too many wrong passwords" } }, { status: 429, headers: { "Retry-After": "30" } });
+  openAnswer = () => Response.json({ error: { code: "rate_limited", message: "Too many wrong passwords" } }, { status: 429, headers: { "Retry-After": "30" } });
   show();
   const field = await screen.findByLabelText("Your Redgres password");
   fireEvent.change(field, { target: { value: "wrong one" } });

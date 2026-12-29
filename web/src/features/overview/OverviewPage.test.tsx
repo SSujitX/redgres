@@ -13,13 +13,16 @@ const components: StatusComponent[] = [
 
 function stubServer() {
   const server = { away: true, asked: [] as string[] };
-  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-    server.asked.push(url);
-    if (server.away || !url.startsWith("/api/v1/audit")) {
-      return Response.json({}, { status: 500 });
-    }
-    return Response.json({ events: [], has_more: false });
-  }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      server.asked.push(url);
+      if (server.away || !url.startsWith("/api/v1/audit")) {
+        return Response.json({}, { status: 500 });
+      }
+      return Response.json({ events: [], has_more: false });
+    }),
+  );
   return server;
 }
 
@@ -94,9 +97,7 @@ it("asks for the last events alone when only they did not load", async () => {
   const server = stubServer();
   const onRefreshStatus = vi.fn();
   render(<OverviewPage statusComponents={components} statusLoading={false} onRefreshStatus={onRefreshStatus} />);
-  expect(await screen.findByRole("alert")).toHaveTextContent(
-    /^Redgres did not answer, so the last events cannot be shown\.$/,
-  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(/^Redgres did not answer, so the last events cannot be shown\.$/);
   server.away = false;
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -124,23 +125,29 @@ const poolerMetrics = {
   latency_ms: 0.12,
 };
 
-const databaseList = { databases: [{ name: "shop", size_bytes: 20971520 }, { name: "billing", size_bytes: 4194304 }] };
+const databaseList = {
+  databases: [
+    { name: "shop", size_bytes: 20971520 },
+    { name: "billing", size_bytes: 4194304 },
+  ],
+};
 
 function answer(status: number, body: object, list: () => Response | Promise<Response> = () => Response.json(databaseList)) {
-  vi.stubGlobal("fetch", vi.fn(async (url: string) =>
-    url === "/api/v1/postgres/status"
-      ? Response.json(body, { status })
-      : url === "/api/v1/postgres/databases"
-        ? list()
-        : Response.json({}, { status: 500 }),
-  ));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) =>
+      url === "/api/v1/postgres/status" ? Response.json(body, { status }) : url === "/api/v1/postgres/databases" ? list() : Response.json({}, { status: 500 }),
+    ),
+  );
 }
 
 /** The figures of one service, as they are read out. */
 function facts(service: string) {
   const list = screen.getByLabelText(service);
   return Object.fromEntries(
-    within(list).getAllByRole("term").map((term) => [term.textContent, term.nextElementSibling?.textContent]),
+    within(list)
+      .getAllByRole("term")
+      .map((term) => [term.textContent, term.nextElementSibling?.textContent]),
   );
 }
 
@@ -183,10 +190,13 @@ it("says that a figure is unknown and never shows it as zero", async () => {
 
 it("does not let the other figures wait for the size of the databases", async () => {
   let arrive = (_: Response) => {};
-  answer(200, { state: "ok", metrics: postgresMetrics, pooled: { state: "ok", metrics: poolerMetrics } }, () =>
-    new Promise((resolve) => {
-      arrive = resolve;
-    }),
+  answer(
+    200,
+    { state: "ok", metrics: postgresMetrics, pooled: { state: "ok", metrics: poolerMetrics } },
+    () =>
+      new Promise((resolve) => {
+        arrive = resolve;
+      }),
   );
   render(<OverviewPage statusComponents={components} statusLoading={false} />);
   await screen.findByText("18.7");
@@ -203,10 +213,23 @@ it.each([
   ["allkeys-lru", 1003, "Redis is 100% full. When it is full, it deletes keys to make room."],
   ["allkeys-lru", 899, null],
 ])("says what a nearly full Redis does next: %s at %d of 1000", async (policy, used, warning) => {
-  const metrics = { version: "8.2.9", uptime_seconds: 60, connected_clients: 1, used_memory_bytes: used, max_memory_bytes: 1000, max_memory_policy: policy, ops_per_sec: 0, db_size: 1, latency_ms: 0.2 };
-  vi.stubGlobal("fetch", vi.fn(async (url: string) =>
-    url === "/api/v1/redis/status" ? Response.json({ state: "ok", metrics, acl_persistence: "file" }) : Response.json({}, { status: 500 }),
-  ));
+  const metrics = {
+    version: "8.2.9",
+    uptime_seconds: 60,
+    connected_clients: 1,
+    used_memory_bytes: used,
+    max_memory_bytes: 1000,
+    max_memory_policy: policy,
+    ops_per_sec: 0,
+    db_size: 1,
+    latency_ms: 0.2,
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) =>
+      url === "/api/v1/redis/status" ? Response.json({ state: "ok", metrics, acl_persistence: "file" }) : Response.json({}, { status: 500 }),
+    ),
+  );
   render(<OverviewPage statusComponents={components} statusLoading={false} />);
   expect(await screen.findByText("8.2.9")).toBeInTheDocument();
   if (warning) {

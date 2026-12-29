@@ -143,7 +143,9 @@ describe("what Redis refused", () => {
       { reason: "auth", count: 2, last_at: ago(30 * minute) },
     ];
     await openUser();
-    const rows = within(await refusedList()).getAllByRole("listitem").map((row) => row.textContent);
+    const rows = within(await refusedList())
+      .getAllByRole("listitem")
+      .map((row) => row.textContent);
     expect(rows).toEqual([
       "subscribe is not among its commands12 times, last 5 minutes agoAllow",
       "flushall stays closed to every application1 time, last 7 minutes ago",
@@ -287,7 +289,9 @@ describe("rules that somebody added by hand", () => {
     server.user = { ...server.user, by_hand: ["+wait", "+keys", "~other:*"] };
     server.patch = () =>
       Response.json(
-        { error: { code: "conflict", message: "Somebody gave this user rules by hand, and saving takes them away: +keys.", fields: { drop_rules: "required" } } },
+        {
+          error: { code: "conflict", message: "Somebody gave this user rules by hand, and saving takes them away: +keys.", fields: { drop_rules: "required" } },
+        },
         { status: 409 },
       );
     fireEvent.click(dialog.getByRole("button", { name: "Save" }));
@@ -406,9 +410,7 @@ describe("the keys of a user", () => {
     fireEvent.click(dialog.getByRole("button", { name: "Delete keys" }));
     expect(await details.findByText("1,204 keys deleted.")).toBeInTheDocument();
     expect(await details.findByText("No keys")).toBeInTheDocument();
-    expect(sent).toEqual([
-      { path: "POST /api/v1/redis/users/shop/keys/clear", body: { prefix_confirmation: "shop:", owner_password: "owner-password" } },
-    ]);
+    expect(sent).toEqual([{ path: "POST /api/v1/redis/users/shop/keys/clear", body: { prefix_confirmation: "shop:", owner_password: "owner-password" } }]);
   });
 
   it("say that some are left when the time ended", async () => {
@@ -470,7 +472,9 @@ describe("the two addresses", () => {
     await waitFor(() => expect(written[1]).toBe(`redis://shop:${password}@127.0.0.1:6380/0`));
     // Each application has a network of its own, named after its user.
     fireEvent.click(details.getByRole("button", { name: "Copy the commands for the network" }));
-    await waitFor(() => expect(written[2]).toMatch(/^docker network create --internal --subnet 10\.[0-9.]+\/27 shop-redis\ndocker network connect shop-redis redgres-redis$/));
+    await waitFor(() =>
+      expect(written[2]).toMatch(/^docker network create --internal --subnet 10\.[0-9.]+\/27 shop-redis\ndocker network connect shop-redis redgres-redis$/),
+    );
     fireEvent.click(details.getByRole("button", { name: "Copy the lines for Compose" }));
     await waitFor(() => expect(written[3]).toMatch(/networks: \[default, shop-redis\][^]*\n {2}shop-redis:\n {4}external: true$/));
     fireEvent.click(details.getByRole("button", { name: "Copy the command" }));

@@ -49,12 +49,7 @@ export default function ChangeBar({
           </strong>{" "}
           <span>{note || "Nothing is saved yet."}</span>
         </p>
-        <button
-          ref={discardRef}
-          type="button"
-          className="text-button quiet-button"
-          onClick={() => (changes > 1 ? setAsking(true) : onDiscard())}
-        >
+        <button ref={discardRef} type="button" className="text-button quiet-button" onClick={() => (changes > 1 ? setAsking(true) : onDiscard())}>
           Discard
         </button>
         <button ref={reviewRef} type="button" className="primary-button" onClick={onReview}>

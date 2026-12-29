@@ -1,7 +1,23 @@
 import { expect, it } from "vitest";
 import type { Stats } from "../../api/server";
 import type { Point } from "./series";
-import { clock, duration, fineShare, listOf, plainSize, plainText, problemsOf, rate, roundRate, serviceName, share, size, sizeOf, someOf, stopwatch } from "./words";
+import {
+  clock,
+  duration,
+  fineShare,
+  listOf,
+  plainSize,
+  plainText,
+  problemsOf,
+  rate,
+  roundRate,
+  serviceName,
+  share,
+  size,
+  sizeOf,
+  someOf,
+  stopwatch,
+} from "./words";
 
 const KIB = 1024;
 const MIB = 1024 ** 2;

@@ -49,9 +49,7 @@ describe("ChangePasswordDialog", () => {
   });
 
   it("shows current-password error on reauth_required", async () => {
-    const fetchMock = vi.fn(async () =>
-      jsonResponse(403, { error: { code: "reauth_required", message: "Current password is incorrect" }, request_id: "r1" }),
-    );
+    const fetchMock = vi.fn(async () => jsonResponse(403, { error: { code: "reauth_required", message: "Current password is incorrect" }, request_id: "r1" }));
     vi.stubGlobal("fetch", fetchMock);
 
     render(<ChangePasswordDialog csrf={csrf} onClose={() => {}} onSuccess={() => {}} />);
@@ -62,9 +60,7 @@ describe("ChangePasswordDialog", () => {
   });
 
   it("shows weak-new error on validation failure", async () => {
-    const fetchMock = vi.fn(async () =>
-      jsonResponse(422, { error: { code: "validation_error", fields: { new_password: "too_weak" } }, request_id: "r1" }),
-    );
+    const fetchMock = vi.fn(async () => jsonResponse(422, { error: { code: "validation_error", fields: { new_password: "too_weak" } }, request_id: "r1" }));
     vi.stubGlobal("fetch", fetchMock);
 
     render(<ChangePasswordDialog csrf={csrf} onClose={() => {}} onSuccess={() => {}} />);
@@ -109,7 +105,10 @@ describe("ChangePasswordDialog", () => {
 
   it("closes with Escape, but not while the password is being changed", async () => {
     let answer: (response: Response) => void = () => {};
-    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => (answer = resolve))));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise<Response>((resolve) => (answer = resolve))),
+    );
     const onClose = vi.fn();
     render(<ChangePasswordDialog csrf={csrf} onClose={onClose} onSuccess={() => {}} />);
     fill("wrong", "new-secret-password", "new-secret-password");

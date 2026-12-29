@@ -4,22 +4,13 @@ import type { ChangeKind, ChangeSwitch } from "../../api/settings";
 import { useChangeSwitches } from "../data/useChangeSwitches";
 import SwitchRows from "./SwitchRows";
 
-const kinds: ChangeKind[] = [
-  "postgres_row_edit",
-  "postgres_row_delete",
-  "postgres_truncate",
-  "postgres_drop",
-  "redis_key_edit",
-  "redis_key_delete",
-];
+const kinds: ChangeKind[] = ["postgres_row_edit", "postgres_row_delete", "postgres_truncate", "postgres_drop", "redis_key_edit", "redis_key_delete"];
 
 function stubApi(put: (name: string, body: Record<string, unknown>) => Response, first: Partial<ChangeSwitch>[] = []) {
   const all = kinds.map((name) => ({ name, allowed: false, set_by: "console", ...first.find((item) => item.name === name) }));
   const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
-    return init?.method === "PUT"
-      ? put(url.split("/").pop() ?? "", JSON.parse(String(init.body)))
-      : Response.json({ switches: all });
+    return init?.method === "PUT" ? put(url.split("/").pop() ?? "", JSON.parse(String(init.body))) : Response.json({ switches: all });
   });
   vi.stubGlobal("fetch", fetch);
   return fetch;
@@ -115,22 +106,26 @@ describe("the switches for changing data", () => {
   });
 
   it("say when the settings of the server decide", async () => {
-    stubApi(() => Response.json({}), [
-      { name: "postgres_drop", allowed: true, set_by: "server" },
-      { name: "postgres_truncate", set_by: "server" },
-    ]);
+    stubApi(
+      () => Response.json({}),
+      [
+        { name: "postgres_drop", allowed: true, set_by: "server" },
+        { name: "postgres_truncate", set_by: "server" },
+      ],
+    );
     render(<Switches />);
     const drop = screen.getByRole("switch", { name: "Delete databases" });
     await waitFor(() => expect(drop).toBeChecked());
     expect(drop).toBeDisabled();
     expect(drop).toHaveAccessibleDescription("Turned on in the settings of this server.");
-    expect(screen.getByRole("switch", { name: "Empty tables" })).toHaveAccessibleDescription(
-      "Turned off in the settings of this server.",
-    );
+    expect(screen.getByRole("switch", { name: "Empty tables" })).toHaveAccessibleDescription("Turned off in the settings of this server.");
   });
 
   it("are not shown as off when nobody knows", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 503 })));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("", { status: 503 })),
+    );
     render(<Switches />);
     expect(await screen.findByText("The switches are not loaded.")).toBeInTheDocument();
     expect(screen.queryByRole("switch")).not.toBeInTheDocument();

@@ -34,12 +34,7 @@ export default function RedgresRelease({ release, busy, upgraded = false, onAsk,
       <div className="care-head">
         <h2 id="care-redgres">Redgres</h2>
         {newer ? (
-          <button
-            type="button"
-            className="text-button"
-            disabled={busy}
-            onClick={(event) => onAsk(upgradeQuestion(release, latest), event.currentTarget)}
-          >
+          <button type="button" className="text-button" disabled={busy} onClick={(event) => onAsk(upgradeQuestion(release, latest), event.currentTarget)}>
             Upgrade to {latest}
           </button>
         ) : null}
@@ -54,9 +49,7 @@ export default function RedgresRelease({ release, busy, upgraded = false, onAsk,
             {installed} is installed, the newest version.{day(release.installed) ? ` It is from ${day(release.installed)}.` : ""}
           </>
         ) : (
-          <>
-            {installed ? `${installed} is installed. ` : ""}The newest version is unknown, because GitHub did not answer.
-          </>
+          <>{installed ? `${installed} is installed. ` : ""}The newest version is unknown, because GitHub did not answer.</>
         )}
       </p>
       {newer ? (

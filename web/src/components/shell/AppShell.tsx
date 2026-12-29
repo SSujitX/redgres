@@ -1,11 +1,4 @@
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type KeyboardEvent as ReactKeyboardEvent,
-} from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { lookupDoc, navEntries, treeOf, type PagePart, type SectionId, type SettingsPart, type TreeId, type UpdatesPart } from "../../nav";
 import { pageFromPath, pagePath, type PageId } from "../../route";
 import { openBeside, useFocusTrap } from "../../hooks/useFocusTrap";
@@ -67,10 +60,19 @@ type Opened = { database?: string; username?: string; keys?: KeysPlace };
 /** Pages that show a list and what was opened from it. Their own entry leads back to the list. */
 const listPages: SectionId[] = ["postgres", "redis", "redis-keys"];
 
-export default function AppShell({ username, csrf, toolLinks, expertTools = emptyExpertTools, version, signInBefore = null, oauthResult = null, onLogout, onPasswordChanged, loggingOut }: AppShellProps) {
-  const [section, setSection] = useState<PageId>(() =>
-    oauthResult ? "domain" : pageFromPath(window.location.pathname),
-  );
+export default function AppShell({
+  username,
+  csrf,
+  toolLinks,
+  expertTools = emptyExpertTools,
+  version,
+  signInBefore = null,
+  oauthResult = null,
+  onLogout,
+  onPasswordChanged,
+  loggingOut,
+}: AppShellProps) {
+  const [section, setSection] = useState<PageId>(() => (oauthResult ? "domain" : pageFromPath(window.location.pathname)));
   /** The trees of the menu whose pages are folded away. A page that opens unfolds its own. */
   const [folded, setFolded] = useState<TreeId[]>([]);
   const [oauthNotice, setOAuthNotice] = useState(oauthResult);
@@ -82,9 +84,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
   const [searchOpen, setSearchOpen] = useState(false);
   const [focusDatabase, setFocusDatabase] = useState<string | null>(null);
   const [focusUsername, setFocusUsername] = useState<string | null>(null);
-  const [focusArticle, setFocusArticle] = useState<string | null>(() =>
-    section === "docs" ? entryArticle(window.history.state) : null,
-  );
+  const [focusArticle, setFocusArticle] = useState<string | null>(() => (section === "docs" ? entryArticle(window.history.state) : null));
   const [focusPlace, setFocusPlace] = useState<string | null>(null);
   const [focusKeys, setFocusKeys] = useState<KeysPlace>(allKeys);
   const [shownPart, setShownPart] = useState<PagePart | null>(null);
@@ -149,7 +149,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
       heading.tabIndex = -1;
       heading.focus({ preventScroll: true });
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- only another page moves the focus
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only another page moves the focus
   }, [section]);
 
   // With the first commit: a plain effect may run after the first click.
@@ -208,7 +208,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
     }
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- what it calls only sets, and asks refs for what is shown
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- what it calls only sets, and asks refs for what is shown
   }, []);
 
   useEffect(() => {
@@ -219,9 +219,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       const target = event.target as HTMLElement | null;
-      const typing =
-        target &&
-        (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
+      const typing = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
       if (event.key === "Escape") {
         setDrawerOpen(false);
         setOwnerOpen(false);
@@ -417,9 +415,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
   }
 
   function ownerItems(): HTMLElement[] {
-    return Array.from(
-      ownerMenuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)') ?? [],
-    );
+    return Array.from(ownerMenuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)') ?? []);
   }
 
   function onOwnerMenuKeyDown(event: ReactKeyboardEvent) {
@@ -478,23 +474,10 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
 
         <div className="app-main">
           <header className="topbar">
-            <button
-              ref={menuButtonRef}
-              type="button"
-              className="icon-button drawer-toggle"
-              aria-label="Open menu"
-              title="Open menu"
-              onClick={openDrawer}
-            >
+            <button ref={menuButtonRef} type="button" className="icon-button drawer-toggle" aria-label="Open menu" title="Open menu" onClick={openDrawer}>
               <Icon name="menu" size={20} />
             </button>
-            <button
-              ref={searchButtonRef}
-              type="button"
-              className="search-trigger"
-              aria-label="Search"
-              onClick={openSearch}
-            >
+            <button ref={searchButtonRef} type="button" className="search-trigger" aria-label="Search" onClick={openSearch}>
               <Icon name="search" />
               <span className="search-trigger-label">Search</span>
               <kbd aria-hidden="true">/</kbd>
@@ -509,13 +492,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
                   go("overview");
                 }}
               />
-              <button
-                type="button"
-                className="icon-button help-button"
-                aria-label="Help"
-                title="Help"
-                onClick={() => go("docs")}
-              >
+              <button type="button" className="icon-button help-button" aria-label="Help" title="Help" onClick={() => go("docs")}>
                 <Icon name="help" size={20} />
               </button>
               <ThemeToggle />
@@ -544,12 +521,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
                 </button>
                 {/* Stays in the page, so that it can fade out. */}
                 <div className="owner-dropdown" hidden={!ownerOpen}>
-                  <div
-                    role="menu"
-                    aria-label={username}
-                    aria-describedby={version ? "owner-version" : undefined}
-                    onKeyDown={onOwnerMenuKeyDown}
-                  >
+                  <div role="menu" aria-label={username} aria-describedby={version ? "owner-version" : undefined} onKeyDown={onOwnerMenuKeyDown}>
                     <button
                       type="button"
                       role="menuitem"
@@ -562,13 +534,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
                       <Icon name="password" />
                       Change password
                     </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      tabIndex={-1}
-                      disabled={loggingOut}
-                      onClick={() => leave(onLogout)}
-                    >
+                    <button type="button" role="menuitem" tabIndex={-1} disabled={loggingOut} onClick={() => leave(onLogout)}>
                       <Icon name="sign-out" />
                       Sign out
                     </button>
@@ -656,14 +622,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
 
       {drawerUsed ? (
         <div className="drawer-backdrop" hidden={!drawerOpen} inert={!drawerOpen} onClick={() => setDrawerOpen(false)}>
-          <div
-            ref={drawerRef}
-            className="nav-drawer"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Navigation"
-            onClick={(event) => event.stopPropagation()}
-          >
+          <div ref={drawerRef} className="nav-drawer" role="dialog" aria-modal="true" aria-label="Navigation" onClick={(event) => event.stopPropagation()}>
             <div className="nav-drawer-head">
               <BrandLogo />
               <button type="button" className="icon-button" aria-label="Close menu" title="Close menu" onClick={() => setDrawerOpen(false)}>
@@ -711,12 +670,7 @@ function HealthButton({ state, count, onOpen }: { state: HealthState; count: num
   const spoken = state === "loading" ? "Checking health" : `Health: ${word}`;
   return (
     <>
-      <button
-        type="button"
-        className={`topbar-health aggregate-health-${state}`}
-        aria-label={`${spoken}. Open Overview`}
-        onClick={onOpen}
-      >
+      <button type="button" className={`topbar-health aggregate-health-${state}`} aria-label={`${spoken}. Open Overview`} onClick={onOpen}>
         <span className="health-mark" aria-hidden="true" />
         <span className="aggregate-health-copy">{word}</span>
       </button>

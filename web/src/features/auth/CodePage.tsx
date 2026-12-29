@@ -72,12 +72,7 @@ export default function CodePage({ onSuccess, onStartAgain }: CodePageProps) {
           aria-invalid={error && !lockout.locked ? true : undefined}
           aria-describedby={error || lockout.text ? errorId : undefined}
         />
-        <button
-          type="submit"
-          className="primary-button"
-          disabled={lockout.locked || !isWholeCode(code)}
-          aria-disabled={submitting || undefined}
-        >
+        <button type="submit" className="primary-button" disabled={lockout.locked || !isWholeCode(code)} aria-disabled={submitting || undefined}>
           Sign in
         </button>
         <button type="button" className="text-button" onClick={() => onStartAgain("")}>

@@ -21,7 +21,7 @@ type Section = { kind: NoteKind; items: NoteSpan[][] };
 function startOf(sections: Section[]): Section[] {
   const counts = sections.map(() => 1);
   let shown = sections.length;
-  for (let more = true; more && shown < shownItems; ) {
+  for (let more = true; more && shown < shownItems;) {
     more = false;
     sections.forEach(({ items }, index) => {
       if (shown < shownItems && counts[index] < items.length) {

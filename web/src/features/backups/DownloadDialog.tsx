@@ -64,8 +64,7 @@ export default function DownloadDialog({ backup, running, csrf, go, onReady, ...
       title="Download this backup?"
       intro={
         <>
-          One file for a new server: {listOf(holds)}. It is from {momentIn(backup.made_at)}, and{" "}
-          {plainSize(backup.file_bytes ?? backup.size_bytes)} large.
+          One file for a new server: {listOf(holds)}. It is from {momentIn(backup.made_at)}, and {plainSize(backup.file_bytes ?? backup.size_bytes)} large.
         </>
       }
       confirm="Download"

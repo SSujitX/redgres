@@ -19,11 +19,29 @@ const arrived = { last_at: "2026-12-28T09:12:00Z", failed_at: null, failed: "" }
 
 /** One of each kind but Slack, of which there is no room for a sixth. */
 export const ways: AlertWay[] = [
-  { id: "1".repeat(16), kind: "email", host: "smtp.example.com", port: 587, user: "alerts@example.com", from: "alerts@example.com", to: "the.owner.of.this.server@mail.example.com", ...arrived },
+  {
+    id: "1".repeat(16),
+    kind: "email",
+    host: "smtp.example.com",
+    port: 587,
+    user: "alerts@example.com",
+    from: "alerts@example.com",
+    to: "the.owner.of.this.server@mail.example.com",
+    ...arrived,
+  },
   { id: "2".repeat(16), kind: "telegram", token: "…q3Xw", chat: "123456789", ...arrived, failed_at: "2026-12-28T11:58:00Z", failed: "bot_blocked" },
   { id: "3".repeat(16), kind: "discord", address: "https://discord.com/…m8Zk", ...arrived, last_at: null },
   { id: "4".repeat(16), kind: "ntfy", address: "https://ntfy.sh/…w7dc", ...arrived },
-  { id: "5".repeat(16), kind: "web", address: "http://10.0.0.7:8080/…hook", own_network: true, ...arrived, last_at: null, failed_at: "2026-12-28T11:59:00Z", failed: "timed_out" },
+  {
+    id: "5".repeat(16),
+    kind: "web",
+    address: "http://10.0.0.7:8080/…hook",
+    own_network: true,
+    ...arrived,
+    last_at: null,
+    failed_at: "2026-12-28T11:59:00Z",
+    failed: "timed_out",
+  },
 ];
 
 export const life: NonNullable<Alerts["life"]> = {
@@ -36,9 +54,19 @@ export const life: NonNullable<Alerts["life"]> = {
 
 /** Two that need the owner and one that is only good to know. */
 export const findings: Finding[] = [
-  { id: "disk_databases", level: "serious", since: "2026-12-28T11:20:00Z", params: { percent: 4, bytes: 3_435_973_837, holds: ["databases", "backups", "system"] } },
+  {
+    id: "disk_databases",
+    level: "serious",
+    since: "2026-12-28T11:20:00Z",
+    params: { percent: 4, bytes: 3_435_973_837, holds: ["databases", "backups", "system"] },
+  },
   { id: "backup", level: "look", since: "2026-12-28T02:31:00Z", params: { reason: "incomplete", count: 2 } },
-  { id: "new_address", level: "note", since: "2026-12-28T10:31:00Z", params: { address: "2001:db8:85a3:8d3:1319:8a2e:370:7348", count: 1, days: 90, at: "2026-12-28T10:31:00Z" } },
+  {
+    id: "new_address",
+    level: "note",
+    since: "2026-12-28T10:31:00Z",
+    params: { address: "2001:db8:85a3:8d3:1319:8a2e:370:7348", count: 1, days: 90, at: "2026-12-28T10:31:00Z" },
+  },
 ];
 
 export const statusWith = (found: Finding[], states: Record<string, string> = {}) => ({

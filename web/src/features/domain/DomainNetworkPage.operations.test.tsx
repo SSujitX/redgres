@@ -207,9 +207,7 @@ describe("DomainNetworkPage focus", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) =>
-        init?.method === "DELETE"
-          ? json(503, { error: { code: "dependency_unavailable", message: "Cloudflare is unavailable." } })
-          : json(200, connected),
+        init?.method === "DELETE" ? json(503, { error: { code: "dependency_unavailable", message: "Cloudflare is unavailable." } }) : json(200, connected),
       ),
     );
     render(<DomainNetworkPage csrf={csrf} />);

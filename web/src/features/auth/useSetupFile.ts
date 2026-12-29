@@ -306,7 +306,7 @@ export function useSetupFile(token: string, onRefused: (why: "refused" | "restor
       setChosen(null);
       void take(chosen);
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- one chosen file is taken once
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one chosen file is taken once
   }, [chosen, asking]);
 
   return {

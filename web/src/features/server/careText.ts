@@ -8,8 +8,7 @@ import { listOf, plainSize, serviceName } from "./words";
 
 /** What is away while a service restarts, and for how long roughly. */
 export const downWith: Record<CareService, string> = {
-  postgresql:
-    "All databases are away for some seconds, also through PgBouncer. Open connections break, and applications have to connect again.",
+  postgresql: "All databases are away for some seconds, also through PgBouncer. Open connections break, and applications have to connect again.",
   pgbouncer: "Pooled connections, on port 6432, are away for some seconds. Direct ones go on.",
   redis:
     "Redis is away while it starts again and loads its data: some seconds, or longer when it holds many GB. Its keys and users stay, and applications have to connect again.",
@@ -332,9 +331,7 @@ export function runNote(run: CareRun): string {
   if (run.left_out?.includes("memory")) {
     return "The memory was left out, because it had been freed less than ten minutes before.";
   }
-  return run.action === "clean" && run.freed_memory
-    ? "The memory chart does not count these copies of files, so it looks the same as before."
-    : "";
+  return run.action === "clean" && run.freed_memory ? "The memory chart does not count these copies of files, so it looks the same as before." : "";
 }
 
 /** So long the memory has to wait after it was freed. The server decides, this is only for the words. */
@@ -407,8 +404,7 @@ export function runFailureTitle(run: CareRun): Phrase {
 }
 
 /** The server cannot tell these apart, but its programs print which source it was. */
-const noSource = (redis = false) =>
-  `The package servers${redis ? " or Docker Hub" : ""} did not answer, or a package source of this server is broken`;
+const noSource = (redis = false) => `The package servers${redis ? " or Docker Hub" : ""} did not answer, or a package source of this server is broken`;
 
 /** What went wrong, what that means for the server, and what to do. */
 export function runFailure(run: CareRun, place: RunPlace = "updates"): { text: Phrase; next: NextStep } {

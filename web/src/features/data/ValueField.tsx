@@ -57,7 +57,13 @@ export default function ValueField({
     <div className={changed ? "value-field is-changed" : "value-field"}>
       <div className="value-field-head">
         <label htmlFor={id}>
-          {label ? <span>{label}</span> : <span className="identifier"><NameText value={name} /></span>}
+          {label ? (
+            <span>{label}</span>
+          ) : (
+            <span className="identifier">
+              <NameText value={name} />
+            </span>
+          )}
           {type && !label ? (
             <>
               {" "}
@@ -85,9 +91,7 @@ export default function ValueField({
         <select
           {...shared}
           value={shown === undefined ? "default" : shown === null ? "null" : text}
-          onChange={(event) =>
-            onChange(event.target.value === "default" ? undefined : event.target.value === "null" ? null : event.target.value)
-          }
+          onChange={(event) => onChange(event.target.value === "default" ? undefined : event.target.value === "null" ? null : event.target.value)}
         >
           {stored === undefined ? <option value="default">{placeholder || "Choose"}</option> : null}
           {nullable ? <option value="null">NULL</option> : null}

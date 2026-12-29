@@ -4,7 +4,21 @@ import Choice from "../../components/Choice";
 import { displayText } from "../../text/displayText";
 import BackupDialog from "./BackupDialog";
 import { Name, WayButton, type Go } from "./BackupParts";
-import { choiceOf, freeName, isForeign, isToCome, lastThrough, momentIn, restoreReason, roomText, sentence, testOfRedis, versionReason, whyMissing, type Reason } from "./backupText";
+import {
+  choiceOf,
+  freeName,
+  isForeign,
+  isToCome,
+  lastThrough,
+  momentIn,
+  restoreReason,
+  roomText,
+  sentence,
+  testOfRedis,
+  versionReason,
+  whyMissing,
+  type Reason,
+} from "./backupText";
 import { nextText, offText } from "./scheduleText";
 import { runs } from "./useBackups";
 import { usePresent } from "./usePresent";
@@ -49,7 +63,8 @@ function bestFor(backups: Backup[], subject: string): Backup | undefined {
   const own = all.filter(({ by }) => by !== "file");
   const having = own.length > 0 ? own : all;
   const good = having.find(
-    (backup) => testIn(backup, subject) === "passed" && (subject === redis || backup.databases.some(({ name, restore }) => keyOf(name) === subject && restore === "")),
+    (backup) =>
+      testIn(backup, subject) === "passed" && (subject === redis || backup.databases.some(({ name, restore }) => keyOf(name) === subject && restore === "")),
   );
   return good ?? having[0];
 }
@@ -180,7 +195,19 @@ export default function RestoreDialog({ now, start, csrf, go, onStarted, onStopB
     <BackupDialog<Accepted>
       {...rest}
       title="Restore from a backup"
-      confirm={!chosen ? "Restore" : subject === redis ? "Replace Redis data" : chosen.state === "deleted" ? "Bring it back" : way === "back" ? "Restore database" : way === "replace" ? "Replace database" : "Make the copy"}
+      confirm={
+        !chosen
+          ? "Restore"
+          : subject === redis
+            ? "Replace Redis data"
+            : chosen.state === "deleted"
+              ? "Bring it back"
+              : way === "back"
+                ? "Restore database"
+                : way === "replace"
+                  ? "Replace database"
+                  : "Make the copy"
+      }
       incomplete={!chosen || !backup}
       passwordFirst={Boolean(start.database && way === "back")}
       refusal={
@@ -227,13 +254,13 @@ export default function RestoreDialog({ now, start, csrf, go, onStarted, onStopB
               {backup.by === "file" ? <p>This backup comes from a file and not from this server. Restore it only when you know who made it.</p> : null}
               {subject === redis ? (
                 <p>
-                  All keys of all projects go back to {at}, and Redis is away for some seconds. Users and passwords stay as they are.
-                  The present data is kept until you delete it.
+                  All keys of all projects go back to {at}, and Redis is away for some seconds. Users and passwords stay as they are. The present data is kept
+                  until you delete it.
                 </p>
               ) : way === "back" ? (
                 <p>
-                  <Name value={chosen.name} /> {chosen.state === "deleted" ? "comes back under its name" : "is made on this server"} as it was {at},
-                  with the user and password from then.
+                  <Name value={chosen.name} /> {chosen.state === "deleted" ? "comes back under its name" : "is made on this server"} as it was {at}, with the
+                  user and password from then.
                 </p>
               ) : (
                 <Ways
@@ -246,9 +273,7 @@ export default function RestoreDialog({ now, start, csrf, go, onStarted, onStopB
                 />
               )}
               {testIn(backup, subject) !== "passed" ? (
-                <p className="field-hint">
-                  Nobody has tested yet whether this backup can be restored. If it cannot, nothing changes.
-                </p>
+                <p className="field-hint">Nobody has tested yet whether this backup can be restored. If it cannot, nothing changes.</p>
               ) : null}
               {way === "beside" ? null : (
                 <p className="field-hint">
@@ -309,8 +334,8 @@ function Ways({ way, submitting, copy, before, since, onChoose }: WaysProps) {
         title="In place of the present database"
         about={
           <>
-            Your application gets the state of the backup and is away for some seconds. What was written since {since} is then only in the
-            present database, which is kept as {before}.
+            Your application gets the state of the backup and is away for some seconds. What was written since {since} is then only in the present database,
+            which is kept as {before}.
           </>
         }
         checked={way === "replace"}

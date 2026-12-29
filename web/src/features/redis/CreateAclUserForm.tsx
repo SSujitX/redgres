@@ -9,13 +9,7 @@ type CreateAclUserFormProps = {
   submitting: boolean;
   returnFocusRef?: RefObject<HTMLElement | null>;
   onCancel: () => void;
-  onSubmit: (
-    username: string,
-    keyPattern: string,
-    preset: RedisAclPreset,
-    queueKind?: RedisAclQueueKind,
-    commands?: string[],
-  ) => void;
+  onSubmit: (username: string, keyPattern: string, preset: RedisAclPreset, queueKind?: RedisAclQueueKind, commands?: string[]) => void;
 };
 
 const minUsernameLength = 3;
@@ -41,13 +35,7 @@ function suggestedKeyPattern(username: string): string {
   return username.endsWith(":*") ? username : `${username}:*`;
 }
 
-export default function CreateAclUserForm({
-  error,
-  submitting,
-  returnFocusRef,
-  onCancel,
-  onSubmit,
-}: CreateAclUserFormProps) {
+export default function CreateAclUserForm({ error, submitting, returnFocusRef, onCancel, onSubmit }: CreateAclUserFormProps) {
   const [username, setUsername] = useState("");
   const [keyPattern, setKeyPattern] = useState("");
   const [preset, setPreset] = useState<RedisAclPreset>("app");

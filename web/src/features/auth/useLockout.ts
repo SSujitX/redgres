@@ -11,9 +11,7 @@ function retryAfterSeconds(value: string | null): number | null {
 }
 
 function formatWait(seconds: number): string {
-  return seconds < 60
-    ? `${seconds} ${seconds === 1 ? "second" : "seconds"}`
-    : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")} minutes`;
+  return seconds < 60 ? `${seconds} ${seconds === 1 ? "second" : "seconds"}` : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")} minutes`;
 }
 
 /**

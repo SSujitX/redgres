@@ -22,10 +22,20 @@ const edges = (items: Locator, side: "left" | "right") =>
 const cutOff = (box: Locator) =>
   box.evaluate((node) => {
     const right = Math.min(node.getBoundingClientRect().right, window.innerWidth) + 0.5;
-    return [...node.querySelectorAll("p, dd, span, button, code, label, input, select")].filter((one) => one.getBoundingClientRect().right > right).map((one) => one.outerHTML.slice(0, 120));
+    return [...node.querySelectorAll("p, dd, span, button, code, label, input, select")]
+      .filter((one) => one.getBoundingClientRect().right > right)
+      .map((one) => one.outerHTML.slice(0, 120));
   });
 
-const running: SentCopy = { ...sentLastNight, backup_id: backups[0].id, backup_at: backups[0].made_at, running: true, started_at: "2026-12-25T14:09:20Z", ended_at: null, sent: 0.4 * 2 ** 30 };
+const running: SentCopy = {
+  ...sentLastNight,
+  backup_id: backups[0].id,
+  backup_at: backups[0].made_at,
+  running: true,
+  started_at: "2026-12-25T14:09:20Z",
+  ended_at: null,
+  sent: 0.4 * 2 ** 30,
+};
 const failed: SentCopy = { ...running, running: false, ended_at: "2026-12-25T14:10:01Z", failed: "no_connection", again: "2026-12-25T14:15:01Z" };
 const states: Record<string, Copies> = {
   off: noCopies,
@@ -38,7 +48,12 @@ const states: Record<string, Copies> = {
   "never installed": { ...noCopies, available: false },
   "with the longest names": {
     ...copiesToStorage,
-    place: { ...copiesToStorage.place!, address: `${"a-long-name-of-a-storage-".repeat(2)}1.objects.example.com:9443`, bucket: longName.slice(0, 63).replaceAll(/[^a-z0-9]/g, "-"), folder: "a/folder/in-a-folder/".repeat(5) + "end" },
+    place: {
+      ...copiesToStorage.place!,
+      address: `${"a-long-name-of-a-storage-".repeat(2)}1.objects.example.com:9443`,
+      bucket: longName.slice(0, 63).replaceAll(/[^a-z0-9]/g, "-"),
+      folder: "a/folder/in-a-folder/".repeat(5) + "end",
+    },
     last: { ...failed, failed: "address_refused" },
   },
 };
@@ -80,7 +95,10 @@ test("a storage is set up: the test says what is wrong, and the first copy goes"
   await dialog.getByLabel("Access key ID").fill("AKIAEXAMPLE");
   await dialog.getByLabel("Secret access key").fill("not the secret");
 
-  server.answer = () => ({ status: 409, json: { error: { code: "conflict", message: "The place for the copies did not pass the test.", fields: { place: "key_refused" } } } });
+  server.answer = () => ({
+    status: 409,
+    json: { error: { code: "conflict", message: "The place for the copies did not pass the test.", fields: { place: "key_refused" } } },
+  });
   await page.keyboard.press("Enter");
   await expect(dialog.getByRole("alert")).toHaveText("The storage does not accept this key. Look at both halves of it.");
   await dialog.getByLabel("Secret access key").fill("the secret");
@@ -109,7 +127,18 @@ test("a storage is set up: the test says what is wrong, and the first copy goes"
   const put = server.sent.find(({ method }) => method === "PUT")!;
   expect(put.path).toBe("/copies");
   expect(put.body).toEqual({
-    place: { kind: "s3", address: "https://s3.eu-central-1.amazonaws.com", folder: "db1", region: "", bucket: "shop-backups", user: "", sign_in: "key", host_key: "", key_id: "AKIAEXAMPLE", secret: "the secret" },
+    place: {
+      kind: "s3",
+      address: "https://s3.eu-central-1.amazonaws.com",
+      folder: "db1",
+      region: "",
+      bucket: "shop-backups",
+      user: "",
+      sign_in: "key",
+      host_key: "",
+      key_id: "AKIAEXAMPLE",
+      secret: "the secret",
+    },
     file_password: filePassword,
     keep_days: 90,
     after_own: false,
@@ -136,7 +165,10 @@ test("a server with SFTP is set up with the keyboard alone: its key is looked at
     }
     if (!accepted) {
       accepted = true;
-      return { status: 409, json: { error: { code: "conflict", message: "", fields: { place: "host_key_new", host_key: hostKey.line, fingerprint: hostKey.fingerprint } } } };
+      return {
+        status: 409,
+        json: { error: { code: "conflict", message: "", fields: { place: "host_key_new", host_key: hostKey.line, fingerprint: hostKey.fingerprint } } },
+      };
     }
     return { json: { ok: true } };
   };
@@ -148,7 +180,10 @@ test("a server with SFTP is set up with the keyboard alone: its key is looked at
   await page.keyboard.press("ArrowDown");
   await expect(dialog.getByRole("radio", { name: "Server with SFTP" })).toBeChecked();
   await expect(dialog.getByText(publicKey)).toBeVisible();
-  for (const [label, words] of [["Address", "u123456.your-storagebox.de:23"], ["User", "u123456"]]) {
+  for (const [label, words] of [
+    ["Address", "u123456.your-storagebox.de:23"],
+    ["User", "u123456"],
+  ]) {
     await page.keyboard.press("Tab");
     await expect(dialog.getByLabel(label, { exact: true })).toBeFocused();
     await page.keyboard.type(words);
@@ -179,7 +214,10 @@ for (const size of sizes) {
     server.answer = (path) =>
       path === "/copies/key"
         ? { json: { key: publicKey } }
-        : { status: 409, json: { error: { code: "conflict", message: "", fields: { place: "host_key_changed", host_key: hostKey.line, fingerprint: hostKey.fingerprint } } } };
+        : {
+            status: 409,
+            json: { error: { code: "conflict", message: "", fields: { place: "host_key_changed", host_key: hostKey.line, fingerprint: hostKey.fingerprint } } },
+          };
     await page.setViewportSize(size);
     await page.goto("/backups");
     const fits = async (dialog: Locator, label: string) => {
@@ -191,7 +229,11 @@ for (const size of sizes) {
       await last.scrollIntoViewIfNeeded();
       await expect(last, label).toBeInViewport({ ratio: 1 });
     };
-    for (const [title, opener] of [["Where the copies go", "Change the place"], ["How the copies are kept", "Change how they are kept"], ["Send no more copies?", "Turn off"]]) {
+    for (const [title, opener] of [
+      ["Where the copies go", "Change the place"],
+      ["How the copies are kept", "Change how they are kept"],
+      ["Send no more copies?", "Turn off"],
+    ]) {
       await card(page).getByRole("button", { name: opener }).click();
       const dialog = page.getByRole("dialog", { name: title });
       await dialog.getByLabel("Your Redgres password").fill(password);
@@ -217,7 +259,12 @@ for (const size of sizes) {
     await card(page).getByRole("button", { name: "Set up" }).click();
     const dialog = page.getByRole("dialog", { name: "Copies away from this server" });
     await fits(dialog, "the first step");
-    for (const [label, words] of [["Address", "s3.example.com"], ["Bucket", "shop-backups"], ["Access key ID", "a"], ["Secret access key", "b"]]) {
+    for (const [label, words] of [
+      ["Address", "s3.example.com"],
+      ["Bucket", "shop-backups"],
+      ["Access key ID", "a"],
+      ["Secret access key", "b"],
+    ]) {
       await dialog.getByLabel(label, { exact: true }).fill(words);
     }
     await dialog.getByRole("button", { name: "Test" }).click();

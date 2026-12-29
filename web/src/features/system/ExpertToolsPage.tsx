@@ -34,8 +34,7 @@ type ToolText = {
 const texts: Record<ExpertTool, ToolText> = {
   pgadmin: {
     name: "pgAdmin",
-    about:
-      "For your own SQL and the structure of tables. What you do there passes none of the checks of this console, and Audit does not record it.",
+    about: "For your own SQL and the structure of tables. What you do there passes none of the checks of this console, and Audit does not record it.",
     facts: (onNavigate) => [
       { label: "Host", value: <span className="identifier">127.0.0.1</span>, detail: "pgAdmin runs on this server too." },
       { label: "Port", value: <span className="identifier">5432</span>, detail: "PostgreSQL itself, not the pooled port." },
@@ -83,14 +82,7 @@ type ExpertToolsPageProps = {
 };
 
 /** pgAdmin or Redis Insight: what it is for, the way in, and who used it. */
-export default function ExpertToolsPage({
-  tool,
-  csrf,
-  toolLinks,
-  expertTools = {},
-  onNavigate = () => {},
-  onSelectArticle = () => {},
-}: ExpertToolsPageProps) {
+export default function ExpertToolsPage({ tool, csrf, toolLinks, expertTools = {}, onNavigate = () => {}, onSelectArticle = () => {} }: ExpertToolsPageProps) {
   const text = texts[tool];
   const [ticket, setTicket] = useState<ShownCredential | null>(null);
   const [revealing, setRevealing] = useState(false);
@@ -148,7 +140,7 @@ export default function ExpertToolsPage({
       eventsAbort.current?.abort();
       revealAbort.current?.abort();
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- a tool has a page of its own
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a tool has a page of its own
   }, []);
 
   const ticketOpen = ticket !== null;
@@ -210,27 +202,14 @@ export default function ExpertToolsPage({
           {canReveal || hasAddress ? (
             <div className="form-actions">
               {canReveal ? (
-                <button
-                  ref={revealRef}
-                  type="button"
-                  className="text-button"
-                  disabled={busy}
-                  aria-busy={revealing}
-                  onClick={() => void reveal()}
-                >
+                <button ref={revealRef} type="button" className="text-button" disabled={busy} aria-busy={revealing} onClick={() => void reveal()}>
                   <span className="steady-label" data-longest="Reveal login">
                     {revealing ? "Revealing" : "Reveal login"}
                   </span>
                 </button>
               ) : null}
               {hasAddress ? (
-                <button
-                  type="button"
-                  className="primary-button"
-                  disabled={busy}
-                  aria-busy={opening !== null}
-                  onClick={() => void open(tool)}
-                >
+                <button type="button" className="primary-button" disabled={busy} aria-busy={opening !== null} onClick={() => void open(tool)}>
                   Open {text.name}
                   {opening ? <Icon name="spinner" size={16} className="spinner" /> : <Icon name="external" size={16} />}
                 </button>
@@ -275,11 +254,7 @@ export default function ExpertToolsPage({
             </div>
           ))}
         </dl>
-        {hasLogin && !canReveal ? (
-          <p className="tool-note muted-copy">
-            Redgres has no login for pgAdmin on this server, so it cannot show one here.
-          </p>
-        ) : null}
+        {hasLogin && !canReveal ? <p className="tool-note muted-copy">Redgres has no login for pgAdmin on this server, so it cannot show one here.</p> : null}
       </section>
       <section className="tool-section" aria-labelledby="tool-recent">
         <h2 id="tool-recent">Recent activity</h2>
@@ -293,9 +268,7 @@ export default function ExpertToolsPage({
           />
         ) : null}
         {events === null && !eventsError ? <RecentAuditSkeleton rows={3} label="Loading recent activity." /> : null}
-        {events?.length === 0 && !eventsError ? (
-          <p className="muted-copy">{text.name} was not opened recently.</p>
-        ) : null}
+        {events?.length === 0 && !eventsError ? <p className="muted-copy">{text.name} was not opened recently.</p> : null}
         {events && events.length > 0 ? (
           <ol className="recent-audit tool-events">
             {events.map((event) => (

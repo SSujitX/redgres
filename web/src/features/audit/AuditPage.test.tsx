@@ -18,7 +18,10 @@ afterEach(() => vi.unstubAllGlobals());
 it("shows the action in words with its stored name, and copies the whole request ID", async () => {
   const writeText = vi.fn(async () => {});
   vi.stubGlobal("navigator", { ...window.navigator, clipboard: { writeText } });
-  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ events: [event], has_more: false })));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => Response.json({ events: [event], has_more: false })),
+  );
   render(<AuditPage />);
   const table = await screen.findByRole("table", { name: "Audit events" });
   expect(within(table).getByText("Create Redis user")).toBeInTheDocument();
@@ -59,7 +62,10 @@ it("keeps the rows and the focus while the next page loads, then moves focus whe
 });
 
 it("leads to how long the entries stay", async () => {
-  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ events: [event], has_more: false })));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => Response.json({ events: [event], has_more: false })),
+  );
   const onOpenSettings = vi.fn();
   render(<AuditPage onOpenSettings={onOpenSettings} />);
   await screen.findByRole("table", { name: "Audit events" });
@@ -70,22 +76,23 @@ it("leads to how long the entries stay", async () => {
 it("asks again for the page that did not load, without the message beside the loading rows", async () => {
   let away = false;
   const asked: string[] = [];
-  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
-    asked.push(String(input));
-    if (away) {
-      return Response.json({ error: { message: "Control-plane storage is unavailable" } }, { status: 503 });
-    }
-    return String(input).includes("cursor=")
-      ? Response.json({ events: [{ ...event, id: 1, target: "app_older" }], has_more: false })
-      : Response.json({ events: [event], has_more: true, next_cursor: "next" });
-  }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      asked.push(String(input));
+      if (away) {
+        return Response.json({ error: { message: "Control-plane storage is unavailable" } }, { status: 503 });
+      }
+      return String(input).includes("cursor=")
+        ? Response.json({ events: [{ ...event, id: 1, target: "app_older" }], has_more: false })
+        : Response.json({ events: [event], has_more: true, next_cursor: "next" });
+    }),
+  );
   render(<AuditPage />);
   await screen.findByRole("table", { name: "Audit events" });
   away = true;
   fireEvent.click(screen.getByRole("button", { name: "Older" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent(
-    /^Redgres could not reach its own data, so the audit log cannot be shown\.$/,
-  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(/^Redgres could not reach its own data, so the audit log cannot be shown\.$/);
   away = false;
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();

@@ -146,7 +146,13 @@ function parseActivity(raw: unknown): Activity | null {
       databases: list(connections.databases)
         .map(record)
         .filter((one) => text(one.database) !== "")
-        .map((one) => ({ database: text(one.database), used: number(one.used), running: number(one.running), open: number(one.open), project: one.project === true })),
+        .map((one) => ({
+          database: text(one.database),
+          used: number(one.used),
+          running: number(one.running),
+          open: number(one.open),
+          project: one.project === true,
+        })),
     },
     sessions: list(from.sessions).flatMap((one) => parseSession(one) ?? []),
     more: from.more === true,

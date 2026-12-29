@@ -69,8 +69,7 @@ function stubApi(answer: Answer = () => undefined) {
       }
       if (path === `${base}/groups`) {
         const prefix = call.url.searchParams.get("prefix") ?? "";
-        const groups =
-          prefix === "" ? [group("shop:", 6), group("cache:", 48210, { deeper: true })] : [group("cache:page:", 40000)];
+        const groups = prefix === "" ? [group("shop:", 6), group("cache:", 48210, { deeper: true })] : [group("cache:page:", 40000)];
         return Response.json({ prefix, groups, single: 0, scanned: 50000, db_size: 50000, complete: true });
       }
       if (path === base && call.method === "GET") {
@@ -203,11 +202,7 @@ describe("finding keys", () => {
   });
 
   it("asks on while the pages come back empty, and says so when it gives up for now", async () => {
-    stubApi((call) =>
-      call.url.pathname === base && call.url.searchParams.get("q") === "rare"
-        ? Response.json({ keys: [], cursor: "more" })
-        : undefined,
-    );
+    stubApi((call) => (call.url.pathname === base && call.url.searchParams.get("q") === "rare" ? Response.json({ keys: [], cursor: "more" }) : undefined));
     const list = await openPage();
     fireEvent.change(within(list).getByLabelText("Search keys"), { target: { value: "rare" } });
     fireEvent.click(within(list).getByRole("button", { name: "Search" }));
@@ -242,9 +237,7 @@ describe("finding keys", () => {
   });
 
   it("says when Redis cannot be reached", async () => {
-    stubApi((call) =>
-      call.url.pathname.startsWith(base) ? problem(503, "dependency_unavailable", "Redis is unavailable.") : undefined,
-    );
+    stubApi((call) => (call.url.pathname.startsWith(base) ? problem(503, "dependency_unavailable", "Redis is unavailable.") : undefined));
     render(<KeysPage csrf="c" />);
     expect(await screen.findByRole("alert")).toHaveTextContent("Redis did not answer, so your keys cannot be shown.");
     expect(screen.queryByText("Redis holds no keys yet.")).not.toBeInTheDocument();
@@ -283,9 +276,7 @@ describe("finding keys", () => {
     );
     fireEvent.click(within(await openPage()).getByRole("button", { name: "shop:config" }));
     const view = await screen.findByRole("region", { name: "Key shop:config" });
-    expect(await within(view).findByRole("alert")).toHaveTextContent(
-      /^Redis did not answer, so this value cannot be shown\.$/,
-    );
+    expect(await within(view).findByRole("alert")).toHaveTextContent(/^Redis did not answer, so this value cannot be shown\.$/);
     status = 404;
     fireEvent.click(within(view).getByRole("button", { name: "Try again" }));
     expect(view).toHaveFocus();
@@ -432,9 +423,7 @@ describe("changing a value", () => {
   });
 
   it("keeps the changes when someone else was faster", async () => {
-    stubApi((call) =>
-      call.method === "PATCH" ? problem(409, "conflict", "This value changed since you loaded it. Nothing was changed.") : undefined,
-    );
+    stubApi((call) => (call.method === "PATCH" ? problem(409, "conflict", "This value changed since you loaded it. Nothing was changed.") : undefined));
     const view = await openKey("shop:config");
     typeInto(cell("EUR"), "USD");
     fireEvent.click(within(view).getByRole("button", { name: "Review and save" }));
@@ -453,9 +442,7 @@ describe("changing a value", () => {
     fireEvent.click(within(screen.getByRole("dialog", { name: "Leave without saving?" })).getByRole("button", { name: "Stay" }));
     expect(within(view).getByLabelText("Value")).toHaveValue("bye");
     fireEvent.click(screen.getByRole("button", { name: "All keys" }));
-    fireEvent.click(
-      within(screen.getByRole("dialog", { name: "Leave without saving?" })).getByRole("button", { name: "Discard and leave" }),
-    );
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Leave without saving?" })).getByRole("button", { name: "Discard and leave" }));
     expect(await screen.findByRole("region", { name: "Keys" })).toBeInTheDocument();
   });
 
@@ -532,7 +519,11 @@ describe("expiry and deleting", () => {
     fireEvent.click(within(list).getByRole("checkbox", { name: "Select shop:queue" }));
     fireEvent.click(within(list).getByRole("button", { name: "Delete 2 keys" }));
     const dialog = screen.getByRole("dialog", { name: "Delete 2 keys?" });
-    expect(within(dialog).getAllByRole("listitem").map((node) => node.textContent)).toEqual(["shop:config", "shop:queue"]);
+    expect(
+      within(dialog)
+        .getAllByRole("listitem")
+        .map((node) => node.textContent),
+    ).toEqual(["shop:config", "shop:queue"]);
     fireEvent.change(within(dialog).getByLabelText("Your Redgres password"), { target: { value: "wrong" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete 2 keys" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("Your Redgres password is incorrect.");

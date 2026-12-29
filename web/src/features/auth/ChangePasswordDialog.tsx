@@ -15,12 +15,7 @@ const wrongCurrent = "Current password is incorrect.";
 const unavailable = "Redgres did not answer, so your password may still be the old one.";
 const minimumLength = 15;
 
-export default function ChangePasswordDialog({
-  csrf,
-  returnFocusRef,
-  onClose,
-  onSuccess,
-}: ChangePasswordDialogProps) {
+export default function ChangePasswordDialog({ csrf, returnFocusRef, onClose, onSuccess }: ChangePasswordDialogProps) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");

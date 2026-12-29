@@ -87,11 +87,7 @@ export function openBeside(root: HTMLElement | null): boolean {
  * Keeps focus inside what is open, and gives it back afterwards: to
  * `restoreFocusRef`, or without one to what had it before.
  */
-export function useFocusTrap(
-  containerRef: RefObject<HTMLElement | null>,
-  active: boolean,
-  restoreFocusRef?: RefObject<HTMLElement | null>,
-) {
+export function useFocusTrap(containerRef: RefObject<HTMLElement | null>, active: boolean, restoreFocusRef?: RefObject<HTMLElement | null>) {
   useEffect(() => {
     if (!active) {
       return;

@@ -17,13 +17,7 @@ export default function ExpertToolsSection({ csrf, toolLinks }: { csrf: string; 
   return (
     <div className="expert-tools-compact">
       {ready.map((tool) => (
-        <button
-          key={tool.id}
-          type="button"
-          className="text-button"
-          disabled={opening !== null}
-          onClick={() => void open(tool.id)}
-        >
+        <button key={tool.id} type="button" className="text-button" disabled={opening !== null} onClick={() => void open(tool.id)}>
           {opening === tool.id ? `Opening ${tool.name}` : `Open ${tool.name}`}
         </button>
       ))}

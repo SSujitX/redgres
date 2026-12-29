@@ -342,7 +342,9 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
         />
       ) : null}
 
-      {server.copies && !helpless ? <CopiesCard copies={server.copies} backups={backups} outside={outside} csrf={csrf} go={go} look={look} accept={accept} /> : null}
+      {server.copies && !helpless ? (
+        <CopiesCard copies={server.copies} backups={backups} outside={outside} csrf={csrf} go={go} look={look} accept={accept} />
+      ) : null}
 
       <section className="care-section" aria-labelledby="backup-list">
         <div className="care-head">
@@ -350,7 +352,12 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
             On this server
           </h2>
           {helpless ? null : (
-            <button type="button" className="text-button" aria-disabled={upload.sending !== null || undefined} onClick={(event) => upload.sending || chooseFile(event.currentTarget)}>
+            <button
+              type="button"
+              className="text-button"
+              aria-disabled={upload.sending !== null || undefined}
+              onClick={(event) => upload.sending || chooseFile(event.currentTarget)}
+            >
               Upload a backup
             </button>
           )}
@@ -384,11 +391,7 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
           <p>Not in a backup: files that your applications keep on this server.</p>
           <p>
             Moving to another server?{" "}
-            <button
-              type="button"
-              className="link-button"
-              onClick={() => onSelectArticle("move-server")}
-            >
+            <button type="button" className="link-button" onClick={() => onSelectArticle("move-server")}>
               How it works
             </button>
           </p>
@@ -396,12 +399,7 @@ export default function BackupsPage({ csrf, onNavigate, onOpenUpdates, onSelectA
       </section>
 
       {deleted.length > 0 ? (
-        <DeletedList
-          deleted={deleted}
-          waits={restoring}
-          readOnly={helpless}
-          onBringBack={(database, from) => askToRestore({ database }, from)}
-        />
+        <DeletedList deleted={deleted} waits={restoring} readOnly={helpless} onBringBack={(database, from) => askToRestore({ database }, from)} />
       ) : null}
 
       {open?.kind === "restore" ? (
@@ -560,7 +558,25 @@ function arrived({ name, size, received }: Sending): BackupFile {
   return { id: "", name, size_bytes: size, received_bytes: received, state, done_bytes: 0, failed: "", need_bytes: 0, free_bytes: 0 };
 }
 
-const noRestore = { ...notBegun, way: "", database: "", kept_id: "", backup_id: "", backup_at: null, can_stop: false, detail: "", name: "", kept_name: "", kept_state: "" as const, keys: 0, new_password: false, left_out: [], left_count: 0, databases: [], parts: [] };
+const noRestore = {
+  ...notBegun,
+  way: "",
+  database: "",
+  kept_id: "",
+  backup_id: "",
+  backup_at: null,
+  can_stop: false,
+  detail: "",
+  name: "",
+  kept_name: "",
+  kept_state: "" as const,
+  keys: 0,
+  new_password: false,
+  left_out: [],
+  left_count: 0,
+  databases: [],
+  parts: [],
+};
 
 function newRestore(id: string, request: RestoreRequest, from: Backup): RestoreRun {
   const database = request.what === "database" ? request.database : "";
@@ -568,5 +584,14 @@ function newRestore(id: string, request: RestoreRequest, from: Backup): RestoreR
 }
 
 function newKeptRun(id: string, action: "exchange" | "delete", kept: Kept): RestoreRun {
-  return { ...noRestore, id, action, what: kept.what, database: kept.of, kept_id: kept.id, kept_name: action === "delete" ? kept.name : "", kept_state: kept.state };
+  return {
+    ...noRestore,
+    id,
+    action,
+    what: kept.what,
+    database: kept.of,
+    kept_id: kept.id,
+    kept_name: action === "delete" ? kept.name : "",
+    kept_state: kept.state,
+  };
 }

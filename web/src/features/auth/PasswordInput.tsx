@@ -12,14 +12,7 @@ export default function PasswordInput({ shown, onShownChange, ...input }: Passwo
   return (
     <div className="password-row">
       <input autoCapitalize="none" spellCheck={false} autoCorrect="off" {...input} type={shown ? "text" : "password"} />
-      <button
-        type="button"
-        className="icon-button"
-        aria-label={label}
-        aria-pressed={shown}
-        title={label}
-        onClick={() => onShownChange(!shown)}
-      >
+      <button type="button" className="icon-button" aria-label={label} aria-pressed={shown} title={label} onClick={() => onShownChange(!shown)}>
         <Icon name={shown ? "eye-off" : "eye"} />
       </button>
     </div>

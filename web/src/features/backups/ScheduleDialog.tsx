@@ -96,8 +96,8 @@ export default function ScheduleDialog({ schedule, keepDays, size, csrf, onSaved
             </select>
             {every > 0 ? (
               <p id={`${id}-times`} className="field-hint" role="status">
-                {times.length > 6 ? `${times.length} a day, the first at ${times[0]}` : `At ${listOf(times)}`}. The one at {time} is also restored as a test. Those of the last 2
-                days all stay, so there are about {times.length * 2}
+                {times.length > 6 ? `${times.length} a day, the first at ${times[0]}` : `At ${listOf(times)}`}. The one at {time} is also restored as a test.
+                Those of the last 2 days all stay, so there are about {times.length * 2}
                 {size > 0 ? ` of ${plainSize(size)} each` : ""}.
               </p>
             ) : null}
@@ -133,7 +133,9 @@ export default function ScheduleDialog({ schedule, keepDays, size, csrf, onSaved
                 ))}
             </select>
             <p id={`${id}-kept`} className={fewer ? "field-hint backup-lacks" : "field-hint"} role="status">
-              {fewer ? "Older backups are deleted with the next one." : `${every > 0 ? "After 2 days one of each day stays. " : ""}Days without a backup do not count.`}
+              {fewer
+                ? "Older backups are deleted with the next one."
+                : `${every > 0 ? "After 2 days one of each day stays. " : ""}Days without a backup do not count.`}
             </p>
           </div>
         </>

@@ -143,8 +143,8 @@ export default function RefusedLately({ username, onAllow, onPrefixHelp }: Refus
       ) : null}
       {refused.some(isPattern) ? (
         <p className="refused-help">
-          Redis allows a pattern only when exactly this one stands in the rules of the user, and Redgres knows only a few.
-          For Socket.IO and Bull there is another way.{" "}
+          Redis allows a pattern only when exactly this one stands in the rules of the user, and Redgres knows only a few. For Socket.IO and Bull there is
+          another way.{" "}
           <button type="button" className="doc-link" onClick={onPrefixHelp}>
             What to do
           </button>

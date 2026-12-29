@@ -16,7 +16,10 @@ const sizes = [
 const ownerPassword = "a password only for the server";
 const pageWidth = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth);
 const part = (page: Page) => page.getByRole("region", { name: "Alerts", exact: true });
-const rowOf = (page: Page, name: string) => part(page).locator(".setting-row").filter({ has: page.getByText(name, { exact: true }) });
+const rowOf = (page: Page, name: string) =>
+  part(page)
+    .locator(".setting-row")
+    .filter({ has: page.getByText(name, { exact: true }) });
 
 test.beforeEach(async ({ page }) => {
   await page.clock.install({ time: new Date(alertsNow) });
@@ -38,12 +41,13 @@ test("Overview says first what needs the owner, and each line leads to the page 
     await page.setViewportSize(size);
     expect(await pageWidth(page), `${size.width}`).toBeLessThanOrEqual(size.width);
     // The sentence and the page that helps never stand on each other.
-    const over = await list.locator("li").evaluateAll((items) =>
-      items.filter((item) => {
-        const text = item.querySelector("p")!.getBoundingClientRect();
-        const link = item.querySelector("button")!.getBoundingClientRect();
-        return link.left < text.right && link.right > text.left && link.top < text.bottom && link.bottom > text.top;
-      }).length,
+    const over = await list.locator("li").evaluateAll(
+      (items) =>
+        items.filter((item) => {
+          const text = item.querySelector("p")!.getBoundingClientRect();
+          const link = item.querySelector("button")!.getBoundingClientRect();
+          return link.left < text.right && link.right > text.left && link.top < text.bottom && link.bottom > text.top;
+        }).length,
     );
     expect(over, `${size.width}`).toBe(0);
   }
@@ -123,8 +127,23 @@ test("each kind has its fields in a dialog that fits, also on a phone", async ({
       await dialog.getByLabel("Way", { exact: true }).selectOption(kind);
       await expect(dialog.getByLabel(field, { exact: true })).toBeVisible();
       const box = (await dialog.boundingBox())!;
-      expect([box.x >= 0, box.x + box.width <= size.width, box.y >= 0, box.y + box.height <= size.height], `${kind} at ${size.width}`).toEqual([true, true, true, true]);
-      const wide = await dialog.evaluate((node) => [...node.querySelectorAll("*")].filter((item) => item.scrollWidth > item.clientWidth + 1 && getComputedStyle(item).overflowX !== "visible" && item.clientWidth > 0 && !(item instanceof HTMLInputElement)).map((item) => item.className));
+      expect([box.x >= 0, box.x + box.width <= size.width, box.y >= 0, box.y + box.height <= size.height], `${kind} at ${size.width}`).toEqual([
+        true,
+        true,
+        true,
+        true,
+      ]);
+      const wide = await dialog.evaluate((node) =>
+        [...node.querySelectorAll("*")]
+          .filter(
+            (item) =>
+              item.scrollWidth > item.clientWidth + 1 &&
+              getComputedStyle(item).overflowX !== "visible" &&
+              item.clientWidth > 0 &&
+              !(item instanceof HTMLInputElement),
+          )
+          .map((item) => item.className),
+      );
       expect(wide, `${kind} at ${size.width}`).toEqual([]);
     }
     // The button can be reached with the keyboard alone.
@@ -179,10 +198,21 @@ test("a mailbox is added with the keyboard, what is wrong stands at the field, a
   await expect(row).toContainText("The test is sent. Look whether it has arrived.");
   await expect(row.getByRole("alert")).toHaveCount(0);
 
-  expect(mock.sent.map(({ method, path }) => `${method} ${path}`)).toEqual(["POST /ways", "POST /ways", `POST /ways/${way.id}/test`, `POST /ways/${way.id}/test`]);
+  expect(mock.sent.map(({ method, path }) => `${method} ${path}`)).toEqual([
+    "POST /ways",
+    "POST /ways",
+    `POST /ways/${way.id}/test`,
+    `POST /ways/${way.id}/test`,
+  ]);
   expect(mock.sent[1].body).toEqual({
-    kind: "email", host: "smtp.example.com", port: 587, user: "alerts@example.com", password: "abcd efgh ijkl",
-    from: "alerts@example.com", to: "me@example.com", owner_password: ownerPassword,
+    kind: "email",
+    host: "smtp.example.com",
+    port: 587,
+    user: "alerts@example.com",
+    password: "abcd efgh ijkl",
+    from: "alerts@example.com",
+    to: "me@example.com",
+    owner_password: ownerPassword,
   });
   // Nothing of it stays in the browser.
   const kept = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.body.innerText]));

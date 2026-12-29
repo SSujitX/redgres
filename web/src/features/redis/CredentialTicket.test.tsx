@@ -64,13 +64,7 @@ describe("CredentialTicket", () => {
     const labels = () => [...document.querySelectorAll("dt")].map((label) => label.textContent);
 
     it("puts the URLs before the user and the password, each with its own button", () => {
-      render(
-        <CredentialTicket
-          kind="postgres"
-          credential={{ ...credential, directUrl: direct, pooledUrl: pooled, reach: "network" }}
-          onDismiss={() => {}}
-        />,
-      );
+      render(<CredentialTicket kind="postgres" credential={{ ...credential, directUrl: direct, pooledUrl: pooled, reach: "network" }} onDismiss={() => {}} />);
       expect(screen.getByRole("alertdialog", { name: "Connect as project_a" })).toBeInTheDocument();
       expect(labels()).toEqual(["Direct URL", "Pooled URL", "Username", "Password"]);
       expect(screen.getAllByRole("button", { name: /^Copy / }).map((button) => button.getAttribute("aria-label"))).toEqual([
@@ -116,12 +110,7 @@ describe("CredentialTicket", () => {
 
     it("counts a copied URL as a copied password, because it holds it", async () => {
       vi.stubGlobal("navigator", { ...window.navigator, clipboard: { writeText: vi.fn(async () => {}) } });
-      render(
-        <CredentialTicket
-          credential={{ ...once, url: "redis://project_a:canary-ticket-password@127.0.0.1:6380/0" }}
-          onDismiss={() => {}}
-        />,
-      );
+      render(<CredentialTicket credential={{ ...once, url: "redis://project_a:canary-ticket-password@127.0.0.1:6380/0" }} onDismiss={() => {}} />);
       expect(closeTab()).toBe(true);
       fireEvent.click(screen.getByRole("button", { name: "Copy URL" }));
       expect(await screen.findByRole("status")).toHaveTextContent("URL copied.");

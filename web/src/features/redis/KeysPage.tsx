@@ -158,12 +158,7 @@ export default function KeysPage({
   }
 
   const path = steps(openKey ? openKey.name : prefix);
-  const about =
-    groups === null
-      ? null
-      : groups.complete
-        ? null
-        : `counted in ${formatCount(groups.scanned)} of ${countOf(groups.db_size, "key")}`;
+  const about = groups === null ? null : groups.complete ? null : `counted in ${formatCount(groups.scanned)} of ${countOf(groups.db_size, "key")}`;
   const empty = groups !== null && groups.complete && level === "" && groups.db_size === 0;
 
   return (
@@ -198,11 +193,7 @@ export default function KeysPage({
         <div className="data-browser">
           {prefix !== "" || openKey ? (
             <nav className="strip key-path" aria-label="Key group">
-              <button
-                type="button"
-                className="text-button quiet-button strip-back"
-                onClick={() => goTo({ level: "", leaf: null })}
-              >
+              <button type="button" className="text-button quiet-button strip-back" onClick={() => goTo({ level: "", leaf: null })}>
                 <Icon name="arrow-left" size={16} />
                 All keys
               </button>

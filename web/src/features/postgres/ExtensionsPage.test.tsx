@@ -78,7 +78,13 @@ afterEach(() => {
 const settle = (time = 0) => act(() => vi.advanceTimersByTimeAsync(time));
 async function open() {
   const view = render(
-    <ExtensionsPage csrf="csrf" onServicesChanged={onServicesChanged} onNavigate={onNavigate} onOpenUpdates={onOpenUpdates} onSelectArticle={onSelectArticle} />,
+    <ExtensionsPage
+      csrf="csrf"
+      onServicesChanged={onServicesChanged}
+      onNavigate={onNavigate}
+      onOpenUpdates={onOpenUpdates}
+      onSelectArticle={onSelectArticle}
+    />,
   );
   await settle();
   await settle();
@@ -127,13 +133,11 @@ it("counts what is on, and says of every extension in one line how it stands", a
     "Tools for SQL",
   ]);
   expect(screen.getAllByRole("heading", { level: 3 })).toHaveLength(27);
-  expect(within(section("Search")).getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent)).toEqual([
-    "pgvector, in SQL vector",
-    "pg_trgm",
-    "fuzzystrmatch",
-    "unaccent",
-    "dict_int",
-  ]);
+  expect(
+    within(section("Search"))
+      .getAllByRole("heading", { level: 3 })
+      .map((heading) => heading.textContent),
+  ).toEqual(["pgvector, in SQL vector", "pg_trgm", "fuzzystrmatch", "unaccent", "dict_int"]);
 
   expect(row(/^pgvector/)).toHaveTextContent("Stores vectors and finds the nearest ones. For search by meaning, with embeddings from an AI model.");
   expect(state(/^pgvector/)).toHaveTextContent(/^On in shop\. Version 0\.8\.1, the newest for PostgreSQL 18\.$/);
@@ -150,7 +154,9 @@ it("counts what is on, and says of every extension in one line how it stands", a
   }
   expect(within(row(/^pgvector/)).getByRole("button", { name: "Databases of pgvector" })).toHaveTextContent(/^Databases$/);
   expect(within(row(/^PostGIS/)).getByRole("button", { name: "Install PostGIS" })).toHaveTextContent(/^Install$/);
-  expect(within(row("pg_stat_statements")).getByRole("button", { name: "Restart PostgreSQL to load pg_stat_statements" })).toHaveTextContent(/^Restart PostgreSQL$/);
+  expect(within(row("pg_stat_statements")).getByRole("button", { name: "Restart PostgreSQL to load pg_stat_statements" })).toHaveTextContent(
+    /^Restart PostgreSQL$/,
+  );
   expect(button("Look again")).toBeEnabled();
   expect(button("Look again")).not.toHaveAttribute("aria-disabled");
   expect(screen.queryByRole("alert")).toBeNull();
@@ -276,7 +282,11 @@ it("opens the databases in the row, and turns an extension on and off there", as
   expect(opener).toHaveAttribute("aria-controls", databases.id);
   expect(row(/^pgvector/)).toContainElement(databases);
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(within(databases).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["blogoffTurn on", "shopon, version 0.8.1Turn off"]);
+  expect(
+    within(databases)
+      .getAllByRole("listitem")
+      .map((item) => item.textContent),
+  ).toEqual(["blogoffTurn on", "shopon, version 0.8.1Turn off"]);
 
   press("Turn on pgvector in blog");
   const turnOn = screen.getByRole("dialog", { name: "Turn on pgvector in blog?" });
@@ -465,9 +475,7 @@ it("updates an extension in the one database that has an older version", async (
   expect(late(/^pgvector/)).toHaveTextContent(/^blog still has version 0\.8\.0\.Update to 0\.8\.1$/);
   press("Update to 0.8.1: pgvector in blog");
   const dialog = screen.getByRole("dialog", { name: "Update pgvector in blog to 0.8.1?" });
-  expect(dialog).toHaveTextContent(
-    "Gives the database blog version 0.8.1 instead of 0.8.0. Your data stays. If something is in the way, nothing changes.",
-  );
+  expect(dialog).toHaveTextContent("Gives the database blog version 0.8.1 instead of 0.8.0. Your data stays. If something is in the way, nothing changes.");
   expect(dialog).toHaveTextContent("Your tables can hold values of its types, so make sure there is a backup from the last day.");
   expect(dialog).toHaveTextContent("Restart your application afterwards. If it uses port 6432, restart PgBouncer too.");
   await agree("Update");
@@ -529,7 +537,15 @@ it("updates an extension in all databases that have an older version, and says w
   );
   await agree("Update");
   expect(sent[0]).toMatchObject({ action: "extension-update", body: { extension: "vector", version: "1.0.0", targets: ["blog", "crm", "shop"] } });
-  care.run = running({ action: "extension-update", extension: "vector", version: "1.0.0", targets: ["blog", "crm", "shop"], step: "database", done: 1, total: 3 });
+  care.run = running({
+    action: "extension-update",
+    extension: "vector",
+    version: "1.0.0",
+    targets: ["blog", "crm", "shop"],
+    step: "database",
+    done: 1,
+    total: 3,
+  });
   await settle(2000);
   const now = section("What the server does now");
   expect(now).toHaveTextContent("Updating pgvector in 3 databases");
@@ -545,15 +561,25 @@ it("updates an extension in all databases that have an older version, and says w
     done: 3,
     total: 3,
   });
-  list = extensionsAnswer({
-    vector: { ...installed(["blog", { name: "crm", version: "0.8.1" }, "shop"].map((one) => (typeof one === "string" ? { name: one, version: "1.0.0" } : one))), version: "1.0.0" },
-  }, { databases: ["blog", "crm", "shop", "wiki"] });
+  list = extensionsAnswer(
+    {
+      vector: {
+        ...installed(["blog", { name: "crm", version: "0.8.1" }, "shop"].map((one) => (typeof one === "string" ? { name: one, version: "1.0.0" } : one))),
+        version: "1.0.0",
+      },
+    },
+    { databases: ["blog", "crm", "shop", "wiki"] },
+  );
   await settle(2000);
   await settle();
   const last = section("Last action");
   expect(within(last).getByRole("alert")).toHaveTextContent("Updating pgvector in 3 databases worked only in part");
   expect(last).toHaveTextContent("2 of 3 databases have version 1.0.0 now. The others keep the version they had, and work as before.");
-  expect(within(last).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["crm: something else was at work in it."]);
+  expect(
+    within(last)
+      .getAllByRole("listitem")
+      .map((item) => item.textContent),
+  ).toEqual(["crm: something else was at work in it."]);
   expect(late(/^pgvector/)).toHaveTextContent(/^crm still has version 0\.8\.1\.Update to 1\.0\.0$/);
 });
 
@@ -600,7 +626,11 @@ it("names every database that kept its version, however many they are", async ()
   });
   await settle(2000);
   await settle();
-  expect(within(section("Last action")).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+  expect(
+    within(section("Last action"))
+      .getAllByRole("listitem")
+      .map((item) => item.textContent),
+  ).toEqual([
     "website_06, website_07, website_08, website_09, website_10, website_11, website_12, website_13 and website_14: a view or a function uses a part that the update replaces.",
   ]);
 });
@@ -664,7 +694,12 @@ it("shows at the end what somebody added by hand, and offers nothing for it", as
 });
 
 it("only shows where PostgreSQL was not set up by the installer", async () => {
-  list = { ...foreignExtensions, extensions: foreignExtensions.extensions.map((item) => (item.name === "pg_trgm" ? { ...item, databases: [{ name: "shop", version: item.version }] } : item)) };
+  list = {
+    ...foreignExtensions,
+    extensions: foreignExtensions.extensions.map((item) =>
+      item.name === "pg_trgm" ? { ...item, databases: [{ name: "shop", version: item.version }] } : item,
+    ),
+  };
   await open();
   expect(topStatus()).toHaveTextContent(/^This PostgreSQL was not set up by the Redgres installer, so extensions are added by hand\. How to do that$/);
   expect(screen.getAllByRole("heading", { level: 3 })).toHaveLength(27);
@@ -1039,7 +1074,9 @@ it("takes the result out of the row with the next action", async () => {
   await settle(2000);
   await settle();
   expect(row(/^PostGIS/)).toContainElement(section("Last action"));
-  expect(section("Last action")).toHaveTextContent("The package servers did not answer, or a package source of this server is broken, so nothing was installed.");
+  expect(section("Last action")).toHaveTextContent(
+    "The package servers did not answer, or a package source of this server is broken, so nothing was installed.",
+  );
   press("Look again");
   await settle();
   expect(screen.queryByRole("region", { name: /Last action|What the server does now/ })).toBeNull();

@@ -110,7 +110,12 @@ function Row({ row, named, onStop, onSelectByHand }: RowProps) {
             {session.who === "by_hand" ? (
               <>
                 .{" "}
-                <button type="button" className="link-button" aria-label={`What to do about a user that was made by hand, for the connection ${whose}`} onClick={onSelectByHand}>
+                <button
+                  type="button"
+                  className="link-button"
+                  aria-label={`What to do about a user that was made by hand, for the connection ${whose}`}
+                  onClick={onSelectByHand}
+                >
                   What to do
                 </button>
               </>

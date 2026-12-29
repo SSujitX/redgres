@@ -10,9 +10,9 @@ export function RedisKeys() {
       </Lead>
       <H2>Find a key</H2>
       <p>
-        Open a group, or type a part of the name into <Ui>Search keys</Ui>. You can limit the list to one type. In a large
-        Redis a search looks through a part of the keys at a time; <Ui>Load more</Ui> or <Ui>Keep searching</Ui> goes on
-        from there. The numbers of the groups are then an estimate, and the page says so.
+        Open a group, or type a part of the name into <Ui>Search keys</Ui>. You can limit the list to one type. In a
+        large Redis a search looks through a part of the keys at a time; <Ui>Load more</Ui> or <Ui>Keep searching</Ui>{" "}
+        goes on from there. The numbers of the groups are then an estimate, and the page says so.
       </p>
       <H2>Change a value</H2>
       <ol>
@@ -28,7 +28,9 @@ export function RedisKeys() {
       </p>
       <Terms>
         <Term name="Add field or member">For hashes, sets and sorted sets.</Term>
-        <Term name="Remove">Tick fields, members or stream entries. The review lists them before anything happens.</Term>
+        <Term name="Remove">
+          Tick fields, members or stream entries. The review lists them before anything happens.
+        </Term>
         <Term name="Change expiry">Sets when Redis removes the key by itself, or that it never does.</Term>
         <Term name="Delete key">Removes the key at once. To delete several, tick them in the list.</Term>
       </Terms>
@@ -58,8 +60,8 @@ export function RedisKeys() {
       <Cmd id="redis-memory" />
       <H2>If Redis is full</H2>
       <p>
-        A new installation gives Redis a quarter of the memory of the server, or an eighth below about 2 GB. When that is
-        full, Redis refuses to store more and deletes nothing. Overview warns from 90% on. This raises the limit:
+        A new installation gives Redis a quarter of the memory of the server, or an eighth below about 2 GB. When that
+        is full, Redis refuses to store more and deletes nothing. Overview warns from 90% on. This raises the limit:
       </p>
       <Cmd id="redis-memory-limit" />
       <H2>If a change is refused</H2>
@@ -104,14 +106,14 @@ export function RedisAclUsers() {
         </li>
       </ol>
       <p>
-        The vault is in PostgreSQL. Where Redgres has no PostgreSQL, or cannot reach it, the ticket says that the password
-        is shown once. Then copy it before you close the ticket.
+        The vault is in PostgreSQL. Where Redgres has no PostgreSQL, or cannot reach it, the ticket says that the
+        password is shown once. Then copy it before you close the ticket.
       </p>
       <H2>Open and connect</H2>
       <p>
         Choose a user in the list. Its <Ui>URL</Ui> stands below the name. It shows stars in place of the password, and{" "}
-        <Ui>Copy</Ui> puts in the real one. There is one URL for programs on this server and one for containers. <DocLink to="redis-connect" /> goes
-        through every step, also for an application on another machine.
+        <Ui>Copy</Ui> puts in the real one. There is one URL for programs on this server and one for containers.{" "}
+        <DocLink to="redis-connect" /> goes through every step, also for an application on another machine.
       </p>
       <p>
         If the page says that Redgres has no password for this user that works, the user was made with Redgres 1.3.0 or
@@ -122,8 +124,8 @@ export function RedisAclUsers() {
       <Terms>
         <Term name="App with cache and jobs">
           For a real application, and the one to take when you are not sure. Cache, sessions, background jobs, live
-          messages, locks and scripts work, for example with BullMQ, Laravel, Celery and Socket.IO. All of it stays below
-          the prefix.
+          messages, locks and scripts work, for example with BullMQ, Laravel, Celery and Socket.IO. All of it stays
+          below the prefix.
         </Term>
         <Term name="Cache read/write">
           For simple caches and sessions: read, write, delete, set the expiry. No job libraries, no scripts and no
@@ -135,31 +137,31 @@ export function RedisAclUsers() {
           <Ui>Streams</Ui> or <Ui>Sorted sets</Ui>. A job library needs <Ui>App with cache and jobs</Ui>.
         </Term>
         <Term name="Custom">
-          You tick whole groups, such as Hashes or Scripts, or single commands in them. The list holds only commands that
-          were tested with Redgres.
+          You tick whole groups, such as Hashes or Scripts, or single commands in them. The list holds only commands
+          that were tested with Redgres.
         </Term>
       </Terms>
       <p>
         <Ui>Permission presets</Ui> shows the exact commands of each. Some commands stay closed to every application:
-        those that hit the keys of others, such as <code>FLUSHALL</code> and <code>KEYS</code>, and those for whoever runs
-        the server, such as <code>CONFIG</code>.
+        those that hit the keys of others, such as <code>FLUSHALL</code> and <code>KEYS</code>, and those for whoever
+        runs the server, such as <code>CONFIG</code>.
       </p>
       <p>
         A user reads and writes only below its prefix. With <code>SCAN</code>, which every preset but{" "}
-        <Ui>Queue/worker</Ui> holds, it can still see the names of all keys, though not what is in them. So put no secret
-        into the name of a key.
+        <Ui>Queue/worker</Ui> holds, it can still see the names of all keys, though not what is in them. So put no
+        secret into the name of a key.
       </p>
       <H2>Change a user</H2>
       <Terms>
         <Term name="Edit permissions">
           Changes the key prefix and the commands. The password stays the same. So a user from before gets{" "}
-          <Ui>App with cache and jobs</Ui> without a change in the application. If somebody added rules by hand, they are
-          named first, and they go only when you agree.
+          <Ui>App with cache and jobs</Ui> without a change in the application. If somebody added rules by hand, they
+          are named first, and they go only when you agree.
         </Term>
         <Term name="Reveal">Shows the saved password. Nothing changes.</Term>
         <Term name="Rotate">
-          Makes a new password and saves it. The old one stops working immediately, so change it in every application that
-          signs in as this user. A program that is connected goes on until it connects again. Tick{" "}
+          Makes a new password and saves it. The old one stops working immediately, so change it in every application
+          that signs in as this user. A program that is connected goes on until it connects again. Tick{" "}
           <Ui>Also end its open connections</Ui> when the old password is in wrong hands. You type the user name to
           confirm.
         </Term>
@@ -170,8 +172,8 @@ export function RedisAclUsers() {
         </Term>
         <Term name="Show these keys">Opens the Keys page at the prefix of the user.</Term>
         <Term name="Delete keys">
-          Deletes everything below the prefix, also sessions and jobs that wait. You see how many keys there are, and type
-          the prefix and your Redgres password. The user stays.
+          Deletes everything below the prefix, also sessions and jobs that wait. You see how many keys there are, and
+          type the prefix and your Redgres password. The user stays.
         </Term>
       </Terms>
       <p>
@@ -186,18 +188,19 @@ export function RedisAclUsers() {
       </p>
       <H2>If a user is refused</H2>
       <p>
-        <Ui>Refused lately</Ui> on the page of the user shows what Redis did not allow, how often and when. If the command
-        is one that Redgres has tested, <Ui>Allow</Ui> adds it, and the application goes on with the same password. If it
-        says <Ui>outside its prefix</Ui>, the application did not put the prefix in front of the name, see{" "}
+        <Ui>Refused lately</Ui> on the page of the user shows what Redis did not allow, how often and when. If the
+        command is one that Redgres has tested, <Ui>Allow</Ui> adds it, and the application goes on with the same
+        password. If it says <Ui>outside its prefix</Ui>, the application did not put the prefix in front of the name,
+        see{" "}
         <DocLink to="redis-connect" at="Set the prefix">
           Set the prefix
         </DocLink>
         .
       </p>
       <p>
-        A <Ui>pattern of channels</Ui> begins with the prefix and is refused all the same: Redis allows a pattern only when
-        exactly this one stands in the rules of the user. Redgres writes those that Celery needs, and the one of Socket.IO
-        for its main namespace. For its other namespaces and for Bull,{" "}
+        A <Ui>pattern of channels</Ui> begins with the prefix and is refused all the same: Redis allows a pattern only
+        when exactly this one stands in the rules of the user. Redgres writes those that Celery needs, and the one of
+        Socket.IO for its main namespace. For its other namespaces and for Bull,{" "}
         <DocLink to="redis-connect" at="Set the prefix">
           Set the prefix
         </DocLink>{" "}
@@ -220,8 +223,8 @@ export function RedisConnect() {
   return (
     <>
       <Lead>
-        Redis answers on this server only: programs on port 6380, and containers over a Docker network. An application needs
-        the URL of a Redis ACL user, and has to begin its keys with the prefix of that user.
+        Redis answers on this server only: programs on port 6380, and containers over a Docker network. An application
+        needs the URL of a Redis ACL user, and has to begin its keys with the prefix of that user.
       </Lead>
       <H2>In four steps</H2>
       <ol>
@@ -235,8 +238,8 @@ export function RedisConnect() {
           its source code.
         </li>
         <li>
-          Let the application begin every key with the prefix and a colon, such as <code>shop:cart:81</code>. Redis refuses
-          every other key. Most libraries have a setting for it:{" "}
+          Let the application begin every key with the prefix and a colon, such as <code>shop:cart:81</code>. Redis
+          refuses every other key. Most libraries have a setting for it:{" "}
           <DocLink to="redis-connect" at="Set the prefix">
             Set the prefix
           </DocLink>
@@ -260,13 +263,13 @@ export function RedisConnect() {
           container, <code>127.0.0.1</code> is the container itself.
         </Term>
         <Term name="On another machine">
-          Not directly, also not with a domain. The name <code>rs</code> of your domain is kept for a later version. Use an
-          SSH tunnel.
+          Not directly, also not with a domain. The name <code>rs</code> of your domain is kept for a later version. Use
+          an SSH tunnel.
         </Term>
       </Terms>
       <p>
-        The connection is not encrypted. That is safe for programs on this server and inside an SSH tunnel. Containers of
-        several websites should not share one network for it, see{" "}
+        The connection is not encrypted. That is safe for programs on this server and inside an SSH tunnel. Containers
+        of several websites should not share one network for it, see{" "}
         <DocLink to="redis-connect" at="Keep websites apart">
           Keep websites apart
         </DocLink>
@@ -288,18 +291,18 @@ export function RedisConnect() {
       </p>
       <Cmd id="redis-join-container" />
       <p>
-        When Compose makes that container again, it is out of the network, so write the lines into the file as well. Then
-        copy the URL for <Ui>Containers on this server</Ui> from the page of the user. That page also has these commands and
-        lines, with the name filled in and a range of addresses for the network.
+        When Compose makes that container again, it is out of the network, so write the lines into the file as well.
+        Then copy the URL for <Ui>Containers on this server</Ui> from the page of the user. That page also has these
+        commands and lines, with the name filled in and a range of addresses for the network.
       </p>
       <p>
-        Redis stays on these networks when Redgres updates it. If you make its container again yourself, for example after
-        you restored a backup by hand, run the second line of the first command again for each website.
+        Redis stays on these networks when Redgres updates it. If you make its container again yourself, for example
+        after you restored a backup by hand, run the second line of the first command again for each website.
       </p>
       <p>
         Docker itself has addresses for about 30 networks, and each project of Compose takes one. When it says that all
-        address pools are used up, name a small range in the first line, such as <code>--subnet 10.99.1.0/27</code>, with
-        another number in the place of the 1 for each website. The commands on the page of a user do that already.
+        address pools are used up, name a small range in the first line, such as <code>--subnet 10.99.1.0/27</code>,
+        with another number in the place of the 1 for each website. The commands on the page of a user do that already.
       </p>
       <p>
         A container with <code>network_mode: host</code> cannot join. It is like a program on this server, so it uses{" "}
@@ -307,26 +310,27 @@ export function RedisConnect() {
       </p>
       <H2>Keep websites apart</H2>
       <p>
-        Redgres itself makes a network with the name <code>redgres</code>, and Redis is always on it. With one website you
-        can use it in place of one of your own. But all containers on a network reach each other on every port, also on one
-        you never opened. And nothing there is encrypted: somebody who breaks into one of them can read the Redis passwords
-        of the others. So never put two websites on the same one.
+        Redgres itself makes a network with the name <code>redgres</code>, and Redis is always on it. With one website
+        you can use it in place of one of your own. But all containers on a network reach each other on every port, also
+        on one you never opened. And nothing there is encrypted: somebody who breaks into one of them can read the Redis
+        passwords of the others. So never put two websites on the same one.
       </p>
       <p>
-        If the page of a user shows only one URL, Redis is not in the network <code>redgres</code>. The upgrade then said
-        why, for example because you have a network with this name yourself. Start the upgrade again when that is solved.
+        If the page of a user shows only one URL, Redis is not in the network <code>redgres</code>. The upgrade then
+        said why, for example because you have a network with this name yourself. Start the upgrade again when that is
+        solved.
       </p>
       <Cmd id="redis-network" />
       <H2>From another machine</H2>
       <Example title="On the other machine">ssh -N -L 6380:127.0.0.1:6380 root@SERVER</Example>
       <p>
-        SERVER is the address of this server. While the command runs, the copied URL works on that machine as well, because
-        the tunnel answers there on <code>127.0.0.1</code> and port <code>6380</code>. If this port is taken there, write{" "}
-        <code>-L 16380:127.0.0.1:6380</code> and change the port in the URL to 16380.
+        SERVER is the address of this server. While the command runs, the copied URL works on that machine as well,
+        because the tunnel answers there on <code>127.0.0.1</code> and port <code>6380</code>. If this port is taken
+        there, write <code>-L 16380:127.0.0.1:6380</code> and change the port in the URL to 16380.
       </p>
       <p>
-        Every request travels through the tunnel, so a cache is slower than on the same server. For an application that runs
-        day and night, let a service start the tunnel, with an SSH user of its own that may do nothing else.
+        Every request travels through the tunnel, so a cache is slower than on the same server. For an application that
+        runs day and night, let a service start the tunnel, with an SSH user of its own that may do nothing else.
       </p>
       <H2>Set the prefix</H2>
       <p>
@@ -345,8 +349,8 @@ export function RedisConnect() {
         </Term>
         <Term name="Laravel">
           <code>REDIS_PREFIX=shop:</code> in <code>.env</code>, with Horizon also{" "}
-          <code>HORIZON_PREFIX=shop:horizon:</code>. <code>php artisan cache:clear</code> wants to empty all of Redis, so it
-          is refused.
+          <code>HORIZON_PREFIX=shop:horizon:</code>. <code>php artisan cache:clear</code> wants to empty all of Redis,
+          so it is refused.
         </Term>
         <Term name="Celery">
           <code>{`{"global_keyprefix": "shop:"}`}</code> as <code>broker_transport_options</code>, and as{" "}
@@ -356,8 +360,8 @@ export function RedisConnect() {
           It has no setting. All its keys begin with <code>rq:</code>, so give its user the prefix <code>rq</code>.
         </Term>
         <Term name="Django">
-          <code>{`"KEY_PREFIX": "shop"`}</code> in <code>CACHES</code>. <code>cache.clear()</code> wants to empty all of Redis,
-          so it is refused; with django-redis use <code>{`cache.delete_pattern("*")`}</code>. For Channels{" "}
+          <code>{`"KEY_PREFIX": "shop"`}</code> in <code>CACHES</code>. <code>cache.clear()</code> wants to empty all of
+          Redis, so it is refused; with django-redis use <code>{`cache.delete_pattern("*")`}</code>. For Channels{" "}
           <code>{`"prefix": "shop:asgi"`}</code>.
         </Term>
         <Term name="Dramatiq">
@@ -365,9 +369,9 @@ export function RedisConnect() {
         </Term>
         <Term name="Socket.IO">
           <code>{`{ key: "shop:socket.io" }`}</code> as the third value of <code>createAdapter</code>. It works with the
-          main namespace only. If you use others, such as <code>/admin</code>, take <code>createShardedAdapter</code> of the
-          same package, with <code>{`{ channelPrefix: "shop:socket.io" }`}</code>. The adapter for streams also takes{" "}
-          <code>streamName</code> and <code>sessionKeyPrefix</code>, so begin both with <code>shop:</code>.
+          main namespace only. If you use others, such as <code>/admin</code>, take <code>createShardedAdapter</code> of
+          the same package, with <code>{`{ channelPrefix: "shop:socket.io" }`}</code>. The adapter for streams also
+          takes <code>streamName</code> and <code>sessionKeyPrefix</code>, so begin both with <code>shop:</code>.
         </Term>
         <Term name="WordPress">
           For Redis Object Cache, <code>WP_REDIS_PREFIX</code> is <code>shop:</code> and{" "}
@@ -376,8 +380,8 @@ export function RedisConnect() {
         <Term name="Rails">
           <code>{`namespace: "shop"`}</code> for the cache. Action Cable does not work with it: it always listens on one
           channel without a prefix. Take Solid Cable, or PostgreSQL with <code>adapter: postgresql</code> in{" "}
-          <code>config/cable.yml</code>. The second one uses the connection in <code>config/database.yml</code>, and works
-          only when that is the direct URL.
+          <code>config/cable.yml</code>. The second one uses the connection in <code>config/database.yml</code>, and
+          works only when that is the direct URL.
         </Term>
         <Term name="Sidekiq">
           It has no prefix since version 7, so it does not work with a Redis that several applications share. Give it a
@@ -388,13 +392,13 @@ export function RedisConnect() {
           <code>level</code>, which it is by default: in Redis the queue takes no prefix.
         </Term>
         <Term name="ioredis">
-          <code>{`keyPrefix: "shop:"`}</code>. It does not change the names of channels, so write{" "}
-          <code>shop:</code> before those yourself.
+          <code>{`keyPrefix: "shop:"`}</code>. It does not change the names of channels, so write <code>shop:</code>{" "}
+          before those yourself.
         </Term>
         <Term name="Another library">
-          Look in its settings for prefix, namespace or key. It can have several of them: <Ui>Refused lately</Ui> on the page
-          of the user names the keys that still lack the prefix. Without such a setting it fits only when all its keys begin
-          with the same word, like those of RQ.
+          Look in its settings for prefix, namespace or key. It can have several of them: <Ui>Refused lately</Ui> on the
+          page of the user names the keys that still lack the prefix. Without such a setting it fits only when all its
+          keys begin with the same word, like those of RQ.
         </Term>
       </Terms>
       <H2>Examples</H2>
@@ -419,8 +423,8 @@ const redis = new Redis(process.env.REDIS_URL, { keyPrefix: "shop:" });
 await redis.set("hello", "world", "EX", 60);`}
       </Example>
       <p>
-        <code>keyPrefix</code> puts the prefix in front of every key, so the application writes <code>hello</code> and Redis
-        gets <code>shop:hello</code>.
+        <code>keyPrefix</code> puts the prefix in front of every key, so the application writes <code>hello</code> and
+        Redis gets <code>shop:hello</code>.
       </p>
       <Example title="Python with redis">
         {`import os
@@ -438,8 +442,8 @@ rdb := redis.NewClient(options)
 err = rdb.Set(ctx, "shop:hello", "world", time.Minute).Err()`}
       </Example>
       <p>
-        Some programs ask for each part by itself, like the next one. Replace ACL_USER with the name of the user, and put its
-        password into <code>REDIS_PASSWORD</code>. <Ui>Reveal</Ui> on the page of the user shows both.
+        Some programs ask for each part by itself, like the next one. Replace ACL_USER with the name of the user, and
+        put its password into <code>REDIS_PASSWORD</code>. <Ui>Reveal</Ui> on the page of the user shows both.
       </p>
       <Example title="PHP with phpredis">
         {`$redis = new Redis();
@@ -470,8 +474,8 @@ $redis->set('shop:hello', 'world', 60);`}
       <Cmd id="redis-status" />
       <Cmd id="redis-ping" />
       <p>
-        If Redis answers BUSY, a script of one application does not come to an end, and all others wait for it. This ends
-        the script. Then correct that application, or disable its user.
+        If Redis answers BUSY, a script of one application does not come to an end, and all others wait for it. This
+        ends the script. Then correct that application, or disable its user.
       </p>
       <Cmd id="redis-script-kill" />
     </>
@@ -505,8 +509,8 @@ export function RedisRestart() {
       </ul>
       <H2>If Redis cannot read its data</H2>
       <p>
-        After a power cut Redis leaves out a damaged end of its file by itself, and starts. When more is damaged, or with
-        Redis 8.2, it ends at every start until somebody helps. Its log says “reading the append only file” then.
+        After a power cut Redis leaves out a damaged end of its file by itself, and starts. When more is damaged, or
+        with Redis 8.2, it ends at every start until somebody helps. Its log says “reading the append only file” then.
       </p>
       <Cmd id="logs-redis" />
       <p>
@@ -523,9 +527,7 @@ export function RedisRestart() {
       <Cmd id="redis-repair-copy" />
       <Cmd id="redis-repair" />
       <Cmd id="redis-repair-start" />
-      <p>
-        When the second one finds no damage or cannot read the file at all, restore Redis from a backup.
-      </p>
+      <p>When the second one finds no damage or cannot read the file at all, restore Redis from a backup.</p>
       <H2>If Redis has no ACL file</H2>
       <p>
         On a server installed with an old version, a change to a user shows: “Redis has no ACL file, so this change is
@@ -540,7 +542,8 @@ export function RedisRestart() {
       <p>Run the second command again afterwards. The number of keys is the same, less those that expired.</p>
       <H2>Keep nothing only in Redis</H2>
       <p>
-        The backups hold Redis as well, but the last one can be a day old or more. Keep what you cannot lose in PostgreSQL. See{" "}
+        The backups hold Redis as well, but the last one can be a day old or more. Keep what you cannot lose in
+        PostgreSQL. See{" "}
         <DocLink to="restore" at="Redis">
           Restore a database
         </DocLink>{" "}

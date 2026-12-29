@@ -82,8 +82,7 @@ export function KeyPrefixHint({ id, input }: { id: string; input: string }) {
   const prefix = input.trim().replace(/:\*$/, "").replace(/:$/, "");
   return (
     <p id={id} className="field-hint">
-      This user will reach only the keys that start with{" "}
-      {prefix === "" ? "this prefix." : <KeyText value={`${prefix}:`} />}
+      This user will reach only the keys that start with {prefix === "" ? "this prefix." : <KeyText value={`${prefix}:`} />}
     </p>
   );
 }
@@ -201,15 +200,7 @@ type PermissionFieldsProps = {
 };
 
 /** The preset as a choice between described options, then what that option still needs. */
-export function PermissionFields({
-  preset,
-  queueKind,
-  catalog,
-  wanted,
-  submitting,
-  onPresetChange,
-  onQueueKindChange,
-}: PermissionFieldsProps) {
+export function PermissionFields({ preset, queueKind, catalog, wanted, submitting, onPresetChange, onQueueKindChange }: PermissionFieldsProps) {
   const id = useId();
   // The controls stay focusable while a request runs, so focus is not lost.
   const locked = submitting || undefined;
@@ -286,13 +277,7 @@ export function PermissionFields({
       {preset === "custom" && catalog.error ? <LoadProblem text={catalog.error} onRetry={catalog.retry} /> : null}
       {preset === "custom" && catalog.groups ? (
         <div className="preset-field">
-          <CommandGroups
-            groups={catalog.groups}
-            chosen={new Set(catalog.chosen)}
-            open={wanted}
-            locked={submitting}
-            onChoose={catalog.choose}
-          />
+          <CommandGroups groups={catalog.groups} chosen={new Set(catalog.chosen)} open={wanted} locked={submitting} onChoose={catalog.choose} />
           <p className="field-hint metric" aria-live="polite">
             {catalog.chosen.length === 0
               ? "Choose at least one command."

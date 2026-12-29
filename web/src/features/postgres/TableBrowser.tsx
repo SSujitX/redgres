@@ -82,7 +82,7 @@ export default function TableBrowser({
   useEffect(() => {
     void load();
     return () => abortRef.current?.abort();
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- a database has a list of its own
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a database has a list of its own
   }, [refreshKey]);
 
   const known = (tables ?? []).map((table) => ({ ...table, schema: table.schema ?? "", name: table.name ?? "" }));
@@ -149,14 +149,9 @@ export default function TableBrowser({
           {truncated ? <p className="form-warning">Only the first 500 tables are listed.</p> : null}
           {closed.length > 0 ? (
             <p className="form-warning">
-              {closed.length === 1 ? "1 table belongs" : `${closed.length} tables belong`} to {ownersOf(closed)}, and the
-              user of this database has no rights on {closed.length === 1 ? "it" : "them"}. So your application cannot use{" "}
-              {closed.length === 1 ? "it" : "them"}.{" "}
-              <button
-                type="button"
-                className="doc-link"
-                onClick={() => onSelectArticle("postgres-databases", headingPlace("Tables of another user"))}
-              >
+              {closed.length === 1 ? "1 table belongs" : `${closed.length} tables belong`} to {ownersOf(closed)}, and the user of this database has no rights on{" "}
+              {closed.length === 1 ? "it" : "them"}. So your application cannot use {closed.length === 1 ? "it" : "them"}.{" "}
+              <button type="button" className="doc-link" onClick={() => onSelectArticle("postgres-databases", headingPlace("Tables of another user"))}>
                 How to repair that
               </button>
             </p>

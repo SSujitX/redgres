@@ -25,10 +25,13 @@ let answer: (url: URL) => Response = () => Response.json({});
 
 beforeEach(() => {
   asked = [];
-  vi.stubGlobal("ResizeObserver", class {
-    observe() {}
-    disconnect() {}
-  });
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
   vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
     const url = new URL(String(input), "http://x");
     if (url.pathname === "/api/v1/logs") {
@@ -39,10 +42,7 @@ beforeEach(() => {
   });
   answer = () =>
     Response.json({
-      entries: [
-        line("1", "info", "database system is ready"),
-        line("2", "error", "duplicate key\nDETAIL: Key (id)=(1) already exists", true),
-      ],
+      entries: [line("1", "info", "database system is ready"), line("2", "error", "duplicate key\nDETAIL: Key (id)=(1) already exists", true)],
       older: "",
       newest: "p2",
       partial: false,
@@ -53,13 +53,11 @@ afterEach(() => vi.unstubAllGlobals());
 it("lists the logs in groups, and those that this server does not have at the end", async () => {
   render(<LogsPage />);
   const list = await screen.findByRole("navigation", { name: "Logs" });
-  expect(within(list).getAllByRole("heading").map((heading) => heading.textContent)).toEqual([
-    "Redgres",
-    "PostgreSQL",
-    "Redis",
-    "Server",
-    "Not on this server",
-  ]);
+  expect(
+    within(list)
+      .getAllByRole("heading")
+      .map((heading) => heading.textContent),
+  ).toEqual(["Redgres", "PostgreSQL", "Redis", "Server", "Not on this server"]);
   expect(within(list).queryByRole("button", { name: "Firewall" })).toBeNull();
   fireEvent.click(within(list).getByRole("button", { name: "Database server" }));
   expect(within(list).getByRole("button", { name: "Database server" })).toHaveAttribute("aria-current", "true");
@@ -127,8 +125,7 @@ it("shows only on a cut line that there is more", async () => {
 });
 
 it("keeps user and database on every line of the database server, and says one origin of another log once", async () => {
-  const from = (origin: string) => () =>
-    Response.json({ entries: [{ ...line("1", "info", "a line"), origin }], older: "", newest: "p1", partial: false });
+  const from = (origin: string) => () => Response.json({ entries: [{ ...line("1", "info", "a line"), origin }], older: "", newest: "p1", partial: false });
   const columnHidden = () => document.querySelector(".log-lines")?.classList.contains("log-lines-one-origin");
   answer = from("app@storefront");
   render(<LogsPage />);

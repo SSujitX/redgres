@@ -136,8 +136,8 @@ export default function AlertsSection({ csrf, answer, onNavigate, onSelectArticl
             name="Messages"
             about={
               <>
-                When something goes wrong on this server, Redgres writes to you: once when it starts, once a day while it lasts,
-                and once when it is over.{full ? ` There can be ${alerts.most_ways} ways at once. ` : " "}
+                When something goes wrong on this server, Redgres writes to you: once when it starts, once a day while it lasts, and once when it is over.
+                {full ? ` There can be ${alerts.most_ways} ways at once. ` : " "}
                 <button type="button" className="doc-link" onClick={() => onSelectArticle("alerts")}>
                   What it checks
                 </button>
@@ -166,7 +166,11 @@ export default function AlertsSection({ csrf, answer, onNavigate, onSelectArticl
                 name={name}
                 about={
                   <>
-                    {way.kind === "email" || !way.address ? null : <><span className="bidi-isolate">{way.address}</span>. </>}
+                    {way.kind === "email" || !way.address ? null : (
+                      <>
+                        <span className="bidi-isolate">{way.address}</span>.{" "}
+                      </>
+                    )}
                     {last(way.id, way, {
                       never: "Nothing was sent yet.",
                       done: "The test is sent. Look whether it has arrived.",
@@ -206,8 +210,8 @@ export default function AlertsSection({ csrf, answer, onNavigate, onSelectArticl
                 </>
               ) : (
                 <>
-                  A server that is down cannot write to you. A service outside can: Redgres calls it every five minutes, and it
-                  writes to you when no call comes.{" "}
+                  A server that is down cannot write to you. A service outside can: Redgres calls it every five minutes, and it writes to you when no call
+                  comes.{" "}
                   <button type="button" className="doc-link" onClick={() => onSelectArticle("alerts", headingPlace("When the whole server is down"))}>
                     Which one to take
                   </button>
@@ -289,13 +293,7 @@ export default function AlertsSection({ csrf, answer, onNavigate, onSelectArticl
       {opened?.what === "add" ? <WayDialog {...dialog} onNavigate={onNavigate} onSaved={(body) => saved(body, body.added)} /> : null}
       {opened?.what === "change" ? <WayDialog {...dialog} onNavigate={onNavigate} way={opened.way} onSaved={(body) => saved(body, opened.way.id)} /> : null}
       {opened?.what === "remove" ? (
-        <RemoveWayDialog
-          {...dialog}
-          returnFocusRef={listRef}
-          way={opened.way}
-          last={alerts.ways.length === 1}
-          onDone={(body) => saved(body)}
-        />
+        <RemoveWayDialog {...dialog} returnFocusRef={listRef} way={opened.way} last={alerts.ways.length === 1} onDone={(body) => saved(body)} />
       ) : null}
       {opened?.what === "life" ? <LifeDialog {...dialog} onNavigate={onNavigate} life={alerts.life} onDone={(body) => saved(body, life)} /> : null}
       {opened?.what === "life-off" ? <LifeOffDialog {...dialog} returnFocusRef={listRef} onDone={(body) => saved(body)} /> : null}

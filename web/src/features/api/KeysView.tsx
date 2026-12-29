@@ -83,13 +83,7 @@ export default function KeysView({ csrf, onNavigate, onSelectArticle }: KeysView
 
   // It stands there from the start, so that nothing below it moves when the keys arrive.
   const newKey = (
-    <button
-      ref={newKeyRef}
-      type="button"
-      className="primary-button"
-      disabled={list === null || full || made !== null}
-      onClick={() => setCreating(true)}
-    >
+    <button ref={newKeyRef} type="button" className="primary-button" disabled={list === null || full || made !== null} onClick={() => setCreating(true)}>
       New key
     </button>
   );
@@ -110,18 +104,13 @@ export default function KeysView({ csrf, onNavigate, onSelectArticle }: KeysView
         </div>
         {error ? <LoadProblem text={error} onRetry={refresh} /> : null}
         {list === null && !error ? <KeysSkeleton /> : null}
-        {full ? (
-          <p className="muted-copy keys-full">
-            {list.limit} keys work now, and that is the most there can be. Delete one to make another.
-          </p>
-        ) : null}
+        {full ? <p className="muted-copy keys-full">{list.limit} keys work now, and that is the most there can be. Delete one to make another.</p> : null}
         {empty ? (
           <div className="empty-state api-empty">
             <Icon name="plugs" size={32} />
             <h3>No keys yet</h3>
             <p className="muted-copy">
-              A key lets one script or one AI assistant work with this server without your password. You choose what it may
-              do and when it ends.
+              A key lets one script or one AI assistant work with this server without your password. You choose what it may do and when it ends.
             </p>
           </div>
         ) : null}
@@ -136,14 +125,7 @@ export default function KeysView({ csrf, onNavigate, onSelectArticle }: KeysView
         ) : null}
       </section>
       {made ? (
-        <KeyTicket
-          key={made.key.id}
-          name={made.key.name}
-          secret={made.secret}
-          copied={copied}
-          onCopied={() => setCopied(true)}
-          onDismiss={closeTicket}
-        />
+        <KeyTicket key={made.key.id} name={made.key.name} secret={made.secret} copied={copied} onCopied={() => setCopied(true)} onDismiss={closeTicket} />
       ) : null}
       {list ? (
         <Connect
@@ -194,8 +176,8 @@ function NotSecure({ list, onNavigate }: { list: ApiKeyList; onNavigate: (id: Se
     <section className="api-section api-not-secure" aria-labelledby="not-secure-heading">
       <h2 id="not-secure-heading">No key can be made on this address</h2>
       <p>
-        This page was opened without encryption, so somebody on the way could read the new key. Open the console through SSH
-        first. Keys that exist can still be deleted here.
+        This page was opened without encryption, so somebody on the way could read the new key. Open the console through SSH first. Keys that exist can still be
+        deleted here.
       </p>
       <p>On your own computer, run this and leave it open:</p>
       <CopyCommand label="Copy the SSH command" text={sshCommand(list.endpoint, window.location.hostname)} />
@@ -273,9 +255,7 @@ function KeyList({ keys, onDelete }: { keys: ApiKey[]; onDelete: (key: ApiKey, b
           onClick={() => {
             setAll(true);
             // The button goes away, so the focus goes on where the list does.
-            requestAnimationFrame(() =>
-              listRef.current?.children[shownFirst]?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true }),
-            );
+            requestAnimationFrame(() => listRef.current?.children[shownFirst]?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true }));
           }}
         >
           Show {keys.length - shown.length} more

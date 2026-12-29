@@ -11,7 +11,13 @@ const onNavigate = vi.fn();
 beforeEach(() => {
   list = extensionsAnswer(
     { vector: installed(["shop"]), pg_trgm: onIn("blog", "shop"), citext: onIn("blog") },
-    { databases: [{ name: "blog", known: true, others: [] }, { name: "shop", known: true, others: ["timescaledb"] }, { name: "wiki", known: false, others: [] }] },
+    {
+      databases: [
+        { name: "blog", known: true, others: [] },
+        { name: "shop", known: true, others: ["timescaledb"] },
+        { name: "wiki", known: false, others: [] },
+      ],
+    },
   );
   listAnswer = null;
   asked = [];

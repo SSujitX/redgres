@@ -47,7 +47,10 @@ const pictures: Picture[] = [
     name: "rows",
     open: async (page) => {
       await openShop(page);
-      await page.getByRole("region", { name: "Tables" }).getByRole("button", { name: /^orders/ }).click();
+      await page
+        .getByRole("region", { name: "Tables" })
+        .getByRole("button", { name: /^orders/ })
+        .click();
       await expect(page.getByRole("region", { name: "Rows for public.orders" }).getByText("SO-63418")).toBeVisible();
     },
   },
@@ -108,7 +111,11 @@ const pictures: Picture[] = [
     readmeOnly: true,
     open: async (page) => {
       await page.goto("/backups");
-      await page.locator(".backup-list > li").first().getByRole("button", { name: /^Restore/ }).click();
+      await page
+        .locator(".backup-list > li")
+        .first()
+        .getByRole("button", { name: /^Restore/ })
+        .click();
       const dialog = page.getByRole("dialog", { name: "Restore from a backup" });
       await dialog.getByLabel("What", { exact: true }).selectOption("shop");
       await expect(dialog.getByRole("radio", { name: "Beside the present database" })).toBeVisible();

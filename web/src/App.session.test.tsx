@@ -24,9 +24,7 @@ function statusBody(postgres: string) {
   return {
     components: [
       { id: "redgres_state", state: "ok" },
-      postgres === "ok"
-        ? { id: "postgres_direct", state: "ok" }
-        : { id: "postgres_direct", state: "unavailable", reason: "unreachable" },
+      postgres === "ok" ? { id: "postgres_direct", state: "ok" } : { id: "postgres_direct", state: "unavailable", reason: "unreachable" },
       { id: "pgbouncer", state: "ok" },
       { id: "redis", state: "ok" },
       { id: "tool_links", state: "ok" },
@@ -384,9 +382,7 @@ describe("page addresses", () => {
   ])("opens Domain after Cloudflare returns with oauth=%s", async (result, copy) => {
     window.history.replaceState(null, "", `/?oauth=${result}`);
     stubServer((url) =>
-      url === "/api/v1/domain" && result === "connected"
-        ? json(200, { configured: false, credential: "oauth", request_id: requestId })
-        : undefined,
+      url === "/api/v1/domain" && result === "connected" ? json(200, { configured: false, credential: "oauth", request_id: requestId }) : undefined,
     );
     render(<App />);
     expect(await screen.findByText(new RegExp(copy.replace(/\./g, "\\.")))).toBeInTheDocument();

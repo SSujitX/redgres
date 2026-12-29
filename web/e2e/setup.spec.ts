@@ -11,13 +11,9 @@ async function newServer(page: Page, { good = true } = {}) {
   let signedIn = false;
   await interceptShellAPIs(page);
   await page.route("**/api/v1/session", (route) =>
-    signedIn
-      ? route.fallback()
-      : route.fulfill({ status: 401, json: { error: { code: "unauthorized", message: "Authentication required" } } }),
+    signedIn ? route.fallback() : route.fulfill({ status: 401, json: { error: { code: "unauthorized", message: "Authentication required" } } }),
   );
-  await page.route("**/api/v1/setup/check", (route) =>
-    good ? route.fulfill({ status: 204 }) : route.fulfill({ status: 403, json: refusal }),
-  );
+  await page.route("**/api/v1/setup/check", (route) => (good ? route.fulfill({ status: 204 }) : route.fulfill({ status: 403, json: refusal })));
   await page.route("**/api/v1/setup", (route) => {
     sent.push(route.request().postDataJSON());
     signedIn = true;
@@ -36,10 +32,11 @@ const wide = (page: Page) => page.evaluate(() => document.documentElement.scroll
 /** Left and right edge of each part that has to stand on the two lines of the form. */
 function edges(page: Page, selectors: string[]) {
   return page.evaluate(
-    (all) => all.map((selector) => {
-      const box = document.querySelector(selector)!.getBoundingClientRect();
-      return [selector, Math.round(box.left * 10) / 10, Math.round(box.right * 10) / 10];
-    }),
+    (all) =>
+      all.map((selector) => {
+        const box = document.querySelector(selector)!.getBoundingClientRect();
+        return [selector, Math.round(box.left * 10) / 10, Math.round(box.right * 10) / 10];
+      }),
     selectors,
   );
 }
@@ -48,7 +45,13 @@ for (const theme of ["light", "dark"] as const) {
   test(`the setup page stands on the lines of the sign-in page, ${theme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: theme });
     await newServer(page);
-    for (const [width, height] of [[360, 800], [390, 844], [768, 1024], [1280, 800], [1600, 1000]]) {
+    for (const [width, height] of [
+      [360, 800],
+      [390, 844],
+      [768, 1024],
+      [1280, 800],
+      [1600, 1000],
+    ]) {
       await page.setViewportSize({ width, height });
       await page.goto("/");
       const parts = [".login-panel-heading", "#username", "#password", ".login-form .primary-button", ".theme-toggle", ".brand-logo-login"];
@@ -130,7 +133,10 @@ test("the account is created with the keyboard alone, and the secret is nowhere 
 
 test("a link that does not work names the command, and a new one in the same tab works", async ({ page }) => {
   await newServer(page, { good: false });
-  for (const [width, height] of [[1280, 800], [390, 844]]) {
+  for (const [width, height] of [
+    [1280, 800],
+    [390, 844],
+  ]) {
     await page.setViewportSize({ width, height });
     await page.goto("about:blank");
     await openLink(page);
@@ -144,9 +150,12 @@ test("a link that does not work names the command, and a new one in the same tab
 
   await page.route("**/api/v1/setup/check", (route) => route.fulfill({ status: 204 }));
   // Only what stands behind the # is another, so the browser does not load the page again.
-  await page.evaluate((next) => {
-    window.location.hash = next;
-  }, "Zyx-_987".padEnd(43, "y"));
+  await page.evaluate(
+    (next) => {
+      window.location.hash = next;
+    },
+    "Zyx-_987".padEnd(43, "y"),
+  );
   await expect(page.getByRole("button", { name: "Create account" })).toBeVisible();
   await expect(page.getByLabel("Password", { exact: true })).toBeFocused();
   await expect(page).toHaveURL(/\/setup$/);

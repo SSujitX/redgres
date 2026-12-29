@@ -78,29 +78,21 @@ export default function AccessSection({ csrf, access, onNavigate, onSelectArticl
               {state.open ? "Change" : "Open access"}
             </button>
             {state.open ? (
-              <button
-                type="button"
-                className="text-button"
-                aria-disabled={state.applying || undefined}
-                onClick={(event) => ask("close", event.currentTarget)}
-              >
+              <button type="button" className="text-button" aria-disabled={state.applying || undefined} onClick={(event) => ask("close", event.currentTarget)}>
                 Close access
               </button>
             ) : null}
           </div>
         ) : null}
       </SettingRow>
-      {state === null && silent ? (
-        <LoadProblem text="Redgres could not find out whether other computers may connect." onRetry={access.askAgain} />
-      ) : null}
+      {state === null && silent ? <LoadProblem text="Redgres could not find out whether other computers may connect." onRetry={access.askAgain} /> : null}
       {state?.available && !state.applying && (state.failed || state.closed_because) ? (
         <Failure state={state} onNavigate={onNavigate} onSelectArticle={onSelectArticle} />
       ) : null}
       {state?.available && !state.applying && state.not_renewed_since ? (
         <p className="form-warning" role="alert">
-          Redgres renews every hour who must not come in, but the last time was{" "}
-          <WhenStamp value={state.not_renewed_since} brief />. Someone who was made an administrator of PostgreSQL after
-          that can sign in from the addresses below. Check that PostgreSQL and PgBouncer run.{" "}
+          Redgres renews every hour who must not come in, but the last time was <WhenStamp value={state.not_renewed_since} brief />. Someone who was made an
+          administrator of PostgreSQL after that can sign in from the addresses below. Check that PostgreSQL and PgBouncer run.{" "}
           <SeeLog name="Everything" onNavigate={onNavigate} />
         </p>
       ) : null}
@@ -171,9 +163,7 @@ function Facts({ state, onNavigate }: { state: PostgresAccess; onNavigate: (id: 
               <AddressText value={state.address} />
             </span>
             <span className="access-detail">
-              {state.pooled_port
-                ? `Port ${state.direct_port} direct, ${state.pooled_port} pooled`
-                : `Port ${state.direct_port}`}
+              {state.pooled_port ? `Port ${state.direct_port} direct, ${state.pooled_port} pooled` : `Port ${state.direct_port}`}
             </span>
           </dd>
         </div>
@@ -279,9 +269,21 @@ function Failure({
   const again = "Other computers can still connect. Close access again.";
   const closing: Record<string, ReactNode> = state.open
     ? {
-        postgres_failed: <>PostgreSQL did not close. {again} {logs("Database server")}</>,
-        pgbouncer_failed: <>PostgreSQL is closed, but PgBouncer is not. {again} {logs("PgBouncer")}</>,
-        other: <>Not everything closed. {again} {logs("Everything")}</>,
+        postgres_failed: (
+          <>
+            PostgreSQL did not close. {again} {logs("Database server")}
+          </>
+        ),
+        pgbouncer_failed: (
+          <>
+            PostgreSQL is closed, but PgBouncer is not. {again} {logs("PgBouncer")}
+          </>
+        ),
+        other: (
+          <>
+            Not everything closed. {again} {logs("Everything")}
+          </>
+        ),
       }
     : {
         postgres_failed: <>Access is closed, but PostgreSQL reported an error. {logs("Database server")}</>,
@@ -290,16 +292,11 @@ function Failure({
           "Access is closed, but the firewall of this server still has the rules for it. They let nobody in now, and Redgres tries every hour to remove them.",
         other: <>Access is closed, but the server reported an error. {logs("Everything")}</>,
       };
-  const tooManyRoles =
-    "PostgreSQL has too many roles: the rules no longer have room to name all those that must not come in from outside.";
+  const tooManyRoles = "PostgreSQL has too many roles: the rules no longer have room to name all those that must not come in from outside.";
   const deleteRoles = (then: string) => (
     <>
       Delete the roles you did not make, then {then}.{" "}
-      <button
-        type="button"
-        className="doc-link"
-        onClick={() => onSelectArticle("postgres-connect", headingPlace("If Redgres closed access by itself"))}
-      >
+      <button type="button" className="doc-link" onClick={() => onSelectArticle("postgres-connect", headingPlace("If Redgres closed access by itself"))}>
         How to find them
       </button>
     </>
@@ -307,8 +304,7 @@ function Failure({
   const texts: Record<string, ReactNode> = {
     too_many_roles: (
       <>
-        {tooManyRoles} So everything is as it was.{" "}
-        {state.open ? "While that is so, Redgres closes access within the hour. " : ""}
+        {tooManyRoles} So everything is as it was. {state.open ? "While that is so, Redgres closes access within the hour. " : ""}
         {deleteRoles("ask for the change again")}
       </>
     ),
@@ -319,11 +315,7 @@ function Failure({
     firewall_failed: (
       <>
         The firewall of this server did not take the new rules, so everything is as it was.{" "}
-        <button
-          type="button"
-          className="doc-link"
-          onClick={() => onSelectArticle("firewall-ports", headingPlace("Check what is open"))}
-        >
+        <button type="button" className="doc-link" onClick={() => onSelectArticle("firewall-ports", headingPlace("Check what is open"))}>
           Look at the firewall
         </button>{" "}
         before the next attempt.
@@ -331,8 +323,8 @@ function Failure({
     ),
     no_answer: (
       <>
-        The server did not answer the last request, so it was probably not carried out. What stands here was in force
-        before it. Look at the log <b>Everything</b> under{" "}
+        The server did not answer the last request, so it was probably not carried out. What stands here was in force before it. Look at the log{" "}
+        <b>Everything</b> under{" "}
         <button type="button" className="doc-link" onClick={() => onNavigate("logs")}>
           Logs
         </button>{" "}
@@ -349,8 +341,8 @@ function Failure({
     ),
     not_managed: (
       <>
-        Somebody changed the network settings of PostgreSQL by hand, so Redgres could no longer keep new administrators
-        out. {logs("Everything")} Take the change back, then open access again.
+        Somebody changed the network settings of PostgreSQL by hand, so Redgres could no longer keep new administrators out. {logs("Everything")} Take the
+        change back, then open access again.
       </>
     ),
     other: <>It could no longer keep new administrators out. {logs("Everything")}</>,

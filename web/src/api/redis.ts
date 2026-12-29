@@ -63,10 +63,7 @@ export async function fetchRedisUsers(init: RequestInit = {}) {
 }
 
 export async function fetchRedisUser(username: string, init: RequestInit = {}) {
-  return apiRequest<RedisAclUserDetailPayload & ApiErrorBody>(
-    `/api/v1/redis/users/${encodeURIComponent(username)}`,
-    init,
-  );
+  return apiRequest<RedisAclUserDetailPayload & ApiErrorBody>(`/api/v1/redis/users/${encodeURIComponent(username)}`, init);
 }
 
 export type RedisCreateCredential = {
@@ -94,13 +91,7 @@ export type RedisCreateUserOptions = {
   commands?: string[];
 };
 
-export async function createRedisUser(
-  username: string,
-  keyPattern: string,
-  csrf: string,
-  options: RedisCreateUserOptions,
-  init: RequestInit = {},
-) {
+export async function createRedisUser(username: string, keyPattern: string, csrf: string, options: RedisCreateUserOptions, init: RequestInit = {}) {
   const body: {
     username: string;
     key_pattern: string;
@@ -135,44 +126,30 @@ export type RedisToggleUserPayload = {
 };
 
 export async function enableRedisUser(username: string, csrf: string, init: RequestInit = {}) {
-  return apiRequest<RedisToggleUserPayload & ApiErrorBody>(
-    `/api/v1/redis/users/${encodeURIComponent(username)}/enable`,
-    {
-      ...init,
-      method: "POST",
-      csrf,
-    },
-  );
+  return apiRequest<RedisToggleUserPayload & ApiErrorBody>(`/api/v1/redis/users/${encodeURIComponent(username)}/enable`, {
+    ...init,
+    method: "POST",
+    csrf,
+  });
 }
 
 export async function disableRedisUser(username: string, csrf: string, init: RequestInit = {}) {
-  return apiRequest<RedisToggleUserPayload & ApiErrorBody>(
-    `/api/v1/redis/users/${encodeURIComponent(username)}/disable`,
-    {
-      ...init,
-      method: "POST",
-      csrf,
-    },
-  );
+  return apiRequest<RedisToggleUserPayload & ApiErrorBody>(`/api/v1/redis/users/${encodeURIComponent(username)}/disable`, {
+    ...init,
+    method: "POST",
+    csrf,
+  });
 }
 
 export type RedisRotateUserPayload = RedisCreateUserPayload & { connections_ended?: number };
 
-export async function rotateRedisUser(
-  username: string,
-  csrf: string,
-  endConnections: boolean,
-  init: RequestInit = {},
-) {
-  return apiRequest<RedisRotateUserPayload & ApiErrorBody>(
-    `/api/v1/redis/users/${encodeURIComponent(username)}/credentials/rotate`,
-    {
-      ...init,
-      method: "POST",
-      csrf,
-      body: JSON.stringify({ end_connections: endConnections }),
-    },
-  );
+export async function rotateRedisUser(username: string, csrf: string, endConnections: boolean, init: RequestInit = {}) {
+  return apiRequest<RedisRotateUserPayload & ApiErrorBody>(`/api/v1/redis/users/${encodeURIComponent(username)}/credentials/rotate`, {
+    ...init,
+    method: "POST",
+    csrf,
+    body: JSON.stringify({ end_connections: endConnections }),
+  });
 }
 
 export type RedisUserConnection = {
@@ -185,23 +162,17 @@ export type RedisUserConnection = {
 };
 
 export async function fetchRedisUserConnection(username: string, init: RequestInit = {}) {
-  return apiRequest<RedisUserConnection & ApiErrorBody>(
-    `/api/v1/redis/users/${encodeURIComponent(username)}/connection`,
-    init,
-  );
+  return apiRequest<RedisUserConnection & ApiErrorBody>(`/api/v1/redis/users/${encodeURIComponent(username)}/connection`, init);
 }
 
 export type RedisRevealPayload = Pick<RedisCreateUserPayload, "resource" | "credential" | "request_id">;
 
 export async function revealRedisUser(username: string, csrf: string, init: RequestInit = {}) {
-  return apiRequest<RedisRevealPayload & ApiErrorBody>(
-    `/api/v1/redis/users/${encodeURIComponent(username)}/connection/reveal`,
-    {
-      ...init,
-      method: "POST",
-      csrf,
-    },
-  );
+  return apiRequest<RedisRevealPayload & ApiErrorBody>(`/api/v1/redis/users/${encodeURIComponent(username)}/connection/reveal`, {
+    ...init,
+    method: "POST",
+    csrf,
+  });
 }
 
 export type RedisPatchUserPayload = RedisToggleUserPayload;
@@ -215,12 +186,7 @@ export type RedisPatchUserOptions = {
   dropRules?: string[];
 };
 
-export async function patchRedisUser(
-  username: string,
-  csrf: string,
-  options: RedisPatchUserOptions,
-  init: RequestInit = {},
-) {
+export async function patchRedisUser(username: string, csrf: string, options: RedisPatchUserOptions, init: RequestInit = {}) {
   const body: {
     key_pattern: string;
     preset: RedisAclPreset;
@@ -240,15 +206,12 @@ export async function patchRedisUser(
   if (options.preset === "custom") {
     body.commands = options.commands ?? [];
   }
-  return apiRequest<RedisPatchUserPayload & ApiErrorBody>(
-    `/api/v1/redis/users/${encodeURIComponent(username)}`,
-    {
-      ...init,
-      method: "PATCH",
-      csrf,
-      body: JSON.stringify(body),
-    },
-  );
+  return apiRequest<RedisPatchUserPayload & ApiErrorBody>(`/api/v1/redis/users/${encodeURIComponent(username)}`, {
+    ...init,
+    method: "PATCH",
+    csrf,
+    body: JSON.stringify(body),
+  });
 }
 
 export type RedisCommandGroup = { id?: string; commands?: string[] };
@@ -282,10 +245,7 @@ export type RedisRefusal = {
 export type RedisRefusedPayload = { refused?: RedisRefusal[]; request_id?: string };
 
 export async function fetchRedisRefused(username: string, init: RequestInit = {}) {
-  return apiRequest<RedisRefusedPayload & ApiErrorBody>(
-    `/api/v1/redis/users/${encodeURIComponent(username)}/refused`,
-    init,
-  );
+  return apiRequest<RedisRefusedPayload & ApiErrorBody>(`/api/v1/redis/users/${encodeURIComponent(username)}/refused`, init);
 }
 
 export type RedisUserKeysPayload = {
@@ -302,30 +262,18 @@ export type RedisUserKeysPayload = {
 };
 
 export async function fetchRedisUserKeys(username: string, init: RequestInit = {}) {
-  return apiRequest<RedisUserKeysPayload & ApiErrorBody>(
-    `/api/v1/redis/users/${encodeURIComponent(username)}/keys`,
-    init,
-  );
+  return apiRequest<RedisUserKeysPayload & ApiErrorBody>(`/api/v1/redis/users/${encodeURIComponent(username)}/keys`, init);
 }
 
 export type RedisClearKeysPayload = { deleted?: number; complete?: boolean; request_id?: string };
 
-export async function clearRedisUserKeys(
-  username: string,
-  csrf: string,
-  prefixConfirmation: string,
-  ownerPassword: string,
-  init: RequestInit = {},
-) {
-  return apiRequest<RedisClearKeysPayload & ApiErrorBody>(
-    `/api/v1/redis/users/${encodeURIComponent(username)}/keys/clear`,
-    {
-      ...init,
-      method: "POST",
-      csrf,
-      body: JSON.stringify({ prefix_confirmation: prefixConfirmation, owner_password: ownerPassword }),
-    },
-  );
+export async function clearRedisUserKeys(username: string, csrf: string, prefixConfirmation: string, ownerPassword: string, init: RequestInit = {}) {
+  return apiRequest<RedisClearKeysPayload & ApiErrorBody>(`/api/v1/redis/users/${encodeURIComponent(username)}/keys/clear`, {
+    ...init,
+    method: "POST",
+    csrf,
+    body: JSON.stringify({ prefix_confirmation: prefixConfirmation, owner_password: ownerPassword }),
+  });
 }
 
 export type RedisPresetCatalogItem = {
@@ -348,25 +296,16 @@ export type RedisDeleteUserPayload = {
   request_id?: string;
 };
 
-export async function deleteRedisUser(
-  username: string,
-  csrf: string,
-  usernameConfirmation: string,
-  ownerPassword: string,
-  init: RequestInit = {},
-) {
-  return apiRequest<RedisDeleteUserPayload & ApiErrorBody>(
-    `/api/v1/redis/users/${encodeURIComponent(username)}`,
-    {
-      ...init,
-      method: "DELETE",
-      csrf,
-      body: JSON.stringify({
-        username_confirmation: usernameConfirmation,
-        owner_password: ownerPassword,
-      }),
-    },
-  );
+export async function deleteRedisUser(username: string, csrf: string, usernameConfirmation: string, ownerPassword: string, init: RequestInit = {}) {
+  return apiRequest<RedisDeleteUserPayload & ApiErrorBody>(`/api/v1/redis/users/${encodeURIComponent(username)}`, {
+    ...init,
+    method: "DELETE",
+    csrf,
+    body: JSON.stringify({
+      username_confirmation: usernameConfirmation,
+      owner_password: ownerPassword,
+    }),
+  });
 }
 
 export { errorMessage };

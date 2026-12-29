@@ -27,14 +27,7 @@ type SettingsPageProps = {
 };
 
 /** Everything the owner can change about this server, in the order of the menu. */
-export default function SettingsPage({
-  csrf,
-  part = null,
-  focusNonce = 0,
-  onNavigate,
-  onSelectArticle,
-  onChangePassword,
-}: SettingsPageProps) {
+export default function SettingsPage({ csrf, part = null, focusNonce = 0, onNavigate, onSelectArticle, onChangePassword }: SettingsPageProps) {
   const changes = useChangeSwitches(csrf);
   // A late answer about access makes its row higher. Once the switches below can be used, it waits for the owner.
   const access = useServerAccess(changes.switches === null);
@@ -76,17 +69,14 @@ export default function SettingsPage({
     if (reached && changes.failure) {
       loadMissing();
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the first answer comes
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the first answer comes
   }, [reached]);
 
   return (
     <article ref={pageRef} className="settings-page">
       <header className="page-header">
         <h1 tabIndex={-1}>Settings</h1>
-        <p>
-          Who may connect, what this console may change, how much it keeps, and where it writes to you. Most changes take
-          your password.
-        </p>
+        <p>Who may connect, what this console may change, how much it keeps, and where it writes to you. Most changes take your password.</p>
       </header>
       {changes.dialog}
       {changes.failure ? (
@@ -104,11 +94,7 @@ export default function SettingsPage({
               <AccessSection csrf={csrf} access={access} onNavigate={onNavigate} onSelectArticle={onSelectArticle} />
             )}
           </li>
-          <SwitchRows
-            kinds={["postgres_row_edit", "postgres_row_delete", "postgres_truncate", "postgres_drop"]}
-            changes={changes}
-            still={accessIsStill}
-          />
+          <SwitchRows kinds={["postgres_row_edit", "postgres_row_delete", "postgres_truncate", "postgres_drop"]} changes={changes} still={accessIsStill} />
         </ul>
       </Part>
       <Part id="redis" title="Redis">
@@ -147,12 +133,7 @@ export default function SettingsPage({
               about="Opens this console and, if it is turned on, the terminal. After a change you sign in again, and all API keys stop working."
               wide
             >
-              <button
-                type="button"
-                className="text-button"
-                aria-describedby="setting-password-about"
-                onClick={onChangePassword}
-              >
+              <button type="button" className="text-button" aria-describedby="setting-password-about" onClick={onChangePassword}>
                 Change password
               </button>
             </SettingRow>

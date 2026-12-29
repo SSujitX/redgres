@@ -171,8 +171,8 @@ export function FirstSteps() {
         do not send it to anybody.
       </p>
       <p>
-        The address works only from the internet connection you installed from, and it closes for good when you sign in at
-        your domain. If your domain does not go through a Cloudflare Tunnel, close it yourself in the last step of{" "}
+        The address works only from the internet connection you installed from, and it closes for good when you sign in
+        at your domain. If your domain does not go through a Cloudflare Tunnel, close it yourself in the last step of{" "}
         <Ui>Domain &amp; Network</Ui>. It is not encrypted, so a password you type or reveal there could be read on its
         way. Connect your domain soon.
       </p>
@@ -199,8 +199,8 @@ export function FirstSteps() {
       <p>
         SERVER is the address of your server. Leave the window open and go to <code>http://127.0.0.1:8790</code> in
         Chrome, Edge or Firefox. Safari does not keep you signed in on this address. The link works here too: put{" "}
-        <code>/setup#</code> and what follows it behind this address. If SSH cannot use port 8790 on your
-        computer, <DocLink to="troubleshooting" /> has another line.
+        <code>/setup#</code> and what follows it behind this address. If SSH cannot use port 8790 on your computer,{" "}
+        <DocLink to="troubleshooting" /> has another line.
       </p>
       <H2>Check that everything runs</H2>
       <p>
@@ -230,9 +230,7 @@ export function FirstSteps() {
         <li>
           Let Redgres write to you when something goes wrong: <DocLink to="alerts" />.
         </li>
-        <li>
-          Change your password, now that your domain encrypts what you type.
-        </li>
+        <li>Change your password, now that your domain encrypts what you type.</li>
         <li>
           Turn on the terminal if you want to work on the server without SSH: <DocLink to="terminal" />.
         </li>
@@ -240,8 +238,8 @@ export function FirstSteps() {
       <H2>Install on another server</H2>
       <p>
         One command installs everything: PostgreSQL, PgBouncer, Redis and this console. It asks which versions you want,
-        shows how far it is, and ends with the link. If it stops halfway, run the same command again; it goes on where it
-        was.
+        shows how far it is, and ends with the link. If it stops halfway, run the same command again; it goes on where
+        it was.
       </p>
       <Cmd id="install" />
       <p>
@@ -271,8 +269,9 @@ export function ConnectDomain() {
           Cloudflare sends a mail when the domain is ready, mostly after some hours. Redgres cannot connect it before.
         </li>
         <li>
-          Zero Trust in the same account, for the sign-in in front of the console. Open <code>one.dash.cloudflare.com</code>{" "}
-          once, choose a team name and the Free plan. Cloudflare may ask for a way to pay, and this plan costs nothing.
+          Zero Trust in the same account, for the sign-in in front of the console. Open{" "}
+          <code>one.dash.cloudflare.com</code> once, choose a team name and the Free plan. Cloudflare may ask for a way
+          to pay, and this plan costs nothing.
         </li>
         <li>The full installation. An installation of the application alone has no tunnel and no certificates.</li>
       </ul>
@@ -295,18 +294,18 @@ export function ConnectDomain() {
           Cloudflare lets in nobody.
         </li>
         <li>
-          Choose <Ui>Issue TLS certificates</Ui>. It can take some minutes. From then on Redgres renews the certificate by
-          itself.
+          Choose <Ui>Issue TLS certificates</Ui>. It can take some minutes. From then on Redgres renews the certificate
+          by itself.
         </li>
         <li>
           Open the new address of the console in another tab and sign in there. The setup address on port 8989 then
-          closes by itself and never opens again. Go on in the new tab, because the old one stops
-          working. If you created your account on port 8989, change your password now: there it was not encrypted.
+          closes by itself and never opens again. Go on in the new tab, because the old one stops working. If you
+          created your account on port 8989, change your password now: there it was not encrypted.
         </li>
       </ol>
       <p>
-        You can also close it by hand: choose <Ui>Close it now</Ui> in the last step and type the name of the console. Do
-        that only if the new address works.
+        You can also close it by hand: choose <Ui>Close it now</Ui> in the last step and type the name of the console.
+        Do that only if the new address works.
       </p>
       <H2>The five names</H2>
       <Terms>
@@ -340,7 +339,9 @@ export function ConnectDomain() {
         then makes you wait too. So let the proxy say who comes, and name the account it runs as in the settings file.
         For nginx these are two lines:
       </p>
-      <Example title="In the settings of nginx, beside proxy_pass">proxy_set_header CF-Connecting-IP $remote_addr;</Example>
+      <Example title="In the settings of nginx, beside proxy_pass">
+        proxy_set_header CF-Connecting-IP $remote_addr;
+      </Example>
       <On system="debian">
         <Example title="In the settings of Redgres">REDGRES_PROXY_ACCOUNT=www-data</Example>
       </On>
@@ -348,16 +349,16 @@ export function ConnectDomain() {
         <Example title="In the settings of Redgres">REDGRES_PROXY_ACCOUNT=nginx</Example>
       </On>
       <p>
-        Leave the second line out when PHP or another program of your websites runs under the same account. A website that
-        somebody broke into could then pretend to be any visitor.
+        Leave the second line out when PHP or another program of your websites runs under the same account. A website
+        that somebody broke into could then pretend to be any visitor.
       </p>
       <Cmd id="files-env-edit" />
       <Cmd id="redgres-restart" />
       <H2>What Redgres looks after</H2>
       <p>
-        The page shows how long the certificate is valid that the databases really use, whether Cloudflare still takes the
-        token, and whether the sign-in of Cloudflare is still in front of the console. It checks this when you open it and
-        once a day. When something is wrong, the page says what to do.
+        The page shows how long the certificate is valid that the databases really use, whether Cloudflare still takes
+        the token, and whether the sign-in of Cloudflare is still in front of the console. It checks this when you open
+        it and once a day. When something is wrong, the page says what to do.
       </p>
       <Terms>
         <Term name="Get it again">
@@ -370,13 +371,14 @@ export function ConnectDomain() {
         <Term name="Everybody can reach the sign-in page">
           Cloudflare lets everybody through to the console, and only the sign-in of Redgres protects it. In Zero Trust
           look under Access at the application with the name of the console. It needs a rule that allows your e-mail
-          address and nobody else. If the application is gone, disconnect the domain here and connect it again. A rule that lets in
-          everybody after a sign-in at Cloudflare cannot be seen from here, so look there yourself after every change.
+          address and nobody else. If the application is gone, disconnect the domain here and connect it again. A rule
+          that lets in everybody after a sign-in at Cloudflare cannot be seen from here, so look there yourself after
+          every change.
         </Term>
       </Terms>
       <p>
-        When the tunnel goes down the console cannot tell you, because you reach it through the tunnel. Cloudflare can send
-        you a mail: in its dashboard open <b>Notifications</b> and add a <b>Tunnel Health Alert</b>.
+        When the tunnel goes down the console cannot tell you, because you reach it through the tunnel. Cloudflare can
+        send you a mail: in its dashboard open <b>Notifications</b> and add a <b>Tunnel Health Alert</b>.
       </p>
       <H2>Check it</H2>
       <Cmd id="tunnel-status" />
@@ -389,8 +391,8 @@ export function ConnectDomain() {
           <Ui>Replace and apply</Ui>. What it replaces is gone, so look first what it was.
         </Term>
         <Term name="The domain does not use Cloudflare yet">
-          Its name servers still belong to somebody else. Enter those that Redgres names where you bought the domain, and
-          wait for the mail of Cloudflare.
+          Its name servers still belong to somebody else. Enter those that Redgres names where you bought the domain,
+          and wait for the mail of Cloudflare.
         </Term>
         <Term name="This Cloudflare account has no Zero Trust yet">
           Open <code>one.dash.cloudflare.com</code>, choose a team name and the Free plan, then try again.
@@ -413,8 +415,8 @@ export function ConnectDomain() {
       <Cmd id="logs-certificates" />
       <H2>Leave the domain</H2>
       <p>
-        <Ui>Disconnect domain</Ui> deletes the tunnel, the DNS records and the sign-in rules Redgres made. The console is
-        then reachable through SSH, as in{" "}
+        <Ui>Disconnect domain</Ui> deletes the tunnel, the DNS records and the sign-in rules Redgres made. The console
+        is then reachable through SSH, as in{" "}
         <DocLink to="first-steps" at="If the address does not open">
           If the address does not open
         </DocLink>
@@ -428,8 +430,8 @@ export function UsingSearch() {
   return (
     <>
       <Lead>
-        Search finds pages, project databases, Redis ACL users, these articles and server commands. It only opens things:
-        it never empties, deletes, reveals or rotates anything, and it never shows a password.
+        Search finds pages, project databases, Redis ACL users, these articles and server commands. It only opens
+        things: it never empties, deletes, reveals or rotates anything, and it never shows a password.
       </Lead>
       <H2>Open search</H2>
       <p>
@@ -450,8 +452,8 @@ export function UsingSearch() {
       <p>To find a row or a Redis key, use the search field above the rows or the keys.</p>
       <H2>If something is missing</H2>
       <p>
-        When PostgreSQL or Redis does not answer, its group says so and the others still work. When there are more hits than
-        it shows, type more letters. Do not paste passwords into Search.
+        When PostgreSQL or Redis does not answer, its group says so and the others still work. When there are more hits
+        than it shows, type more letters. Do not paste passwords into Search.
       </p>
     </>
   );
@@ -461,19 +463,19 @@ export function YourAccount() {
   return (
     <>
       <Lead>
-        Redgres has one owner. The user name is <code>admin</code>, if you did not choose another. The password opens the
-        console, confirms everything that cannot be undone, and opens the terminal if you turned that on.
+        Redgres has one owner. The user name is <code>admin</code>, if you did not choose another. The password opens
+        the console, confirms everything that cannot be undone, and opens the terminal if you turned that on.
       </Lead>
       <H2>Sign in</H2>
       <p>
         On your domain Cloudflare asks first for your e-mail address, then Redgres asks for user name and password, and
-        for a code if you turned on the second step. A session ends after 12 hours without use, and after 24 hours in any
-        case.
+        for a code if you turned on the second step. A session ends after 12 hours without use, and after 24 hours in
+        any case.
       </p>
       <p>
-        There is one session at a time. If you sign in on a second computer, the first one is signed out and says
-        when that was and from which address. <Ui>Overview</Ui> names the last sign-in and how many attempts failed since.
-        If one of these was not you, change your password and read <DocLink to="audit" />.
+        There is one session at a time. If you sign in on a second computer, the first one is signed out and says when
+        that was and from which address. <Ui>Overview</Ui> names the last sign-in and how many attempts failed since. If
+        one of these was not you, change your password and read <DocLink to="audit" />.
       </p>
       <p>
         When you typed your password more than 30 minutes ago, Redgres asks for it again before it shows or replaces a
@@ -490,12 +492,12 @@ export function YourAccount() {
           domain and through SSH, not on port 8989, where the key could be read on its way.
         </li>
         <li>
-          Scan the picture with an authenticator app, such as Google Authenticator, Microsoft Authenticator or 2FAS. Most
-          password managers can do it too. Then type the code that the app shows.
+          Scan the picture with an authenticator app, such as Google Authenticator, Microsoft Authenticator or 2FAS.
+          Most password managers can do it too. Then type the code that the app shows.
         </li>
         <li>
-          Keep the ten recovery codes where you find them without your phone, on paper or in a password manager. They are
-          shown only this once.
+          Keep the ten recovery codes where you find them without your phone, on paper or in a password manager. They
+          are shown only this once.
         </li>
       </ol>
       <p>
@@ -542,7 +544,8 @@ export function YourAccount() {
       <Cmd id="owner-reset" />
       <Cmd id="owner-set" />
       <p>
-        Your user name stays, and the command prints it. The second step stays on if you use it, so you need a code too. Your databases, users and settings stay as they are. The terminal, if it is on, gets the new password too.
+        Your user name stays, and the command prints it. The second step stays on if you use it, so you need a code too.
+        Your databases, users and settings stay as they are. The terminal, if it is on, gets the new password too.
       </p>
       <H2>If sign-in is locked</H2>
       <p>
@@ -550,8 +553,8 @@ export function YourAccount() {
         commands above work at any time.
       </p>
       <p>
-        If the page says that somebody is trying many passwords, only places where you never signed in have to wait. Sign
-        in from where you usually do, or through SSH, as in{" "}
+        If the page says that somebody is trying many passwords, only places where you never signed in have to wait.
+        Sign in from where you usually do, or through SSH, as in{" "}
         <DocLink to="first-steps" at="If the address does not open">
           If the address does not open
         </DocLink>

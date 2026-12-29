@@ -470,14 +470,18 @@ function DatabaseRow({ name, sql, database, use, offered, waits, askUpdate, onAs
           <span className="ext-off">
             {use ? <span className="ext-on">on{use.version ? `, version ${displayText(use.version)}` : ""}</span> : "off"}
             {/* After an older package was installed, or with a copy from a newer server. No button leads back. */}
-            {use && offered && isOlder(offered, use.version) ? (
-              <span className="ext-newer">The server has an older one, {displayText(offered)}.</span>
-            ) : null}
+            {use && offered && isOlder(offered, use.version) ? <span className="ext-newer">The server has an older one, {displayText(offered)}.</span> : null}
           </span>
           <div className="ext-do">
             {/* Its package was updated since, and a database keeps the version it has. */}
             {use && isOlder(use.version, offered) ? (
-              <UpdateButton words={`Update to ${displayText(offered)}`} of={`${name} in ${displayText(database.name)}`} question={askUpdate([use])} waits={waits} onAsk={onAsk} />
+              <UpdateButton
+                words={`Update to ${displayText(offered)}`}
+                of={`${name} in ${displayText(database.name)}`}
+                question={askUpdate([use])}
+                waits={waits}
+                onAsk={onAsk}
+              />
             ) : null}
             <button
               type="button"

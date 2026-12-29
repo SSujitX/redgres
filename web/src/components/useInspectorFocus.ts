@@ -5,11 +5,7 @@ import { useEffect, useRef, type RefObject } from "react";
  * to that row when the details close. Returns the function that marks the row
  * to return to.
  */
-export function useInspectorFocus(
-  selected: string | null,
-  paneRef: RefObject<HTMLElement | null>,
-  inspectorRef: RefObject<HTMLElement | null>,
-) {
+export function useInspectorFocus(selected: string | null, paneRef: RefObject<HTMLElement | null>, inspectorRef: RefObject<HTMLElement | null>) {
   const returnTo = useRef<string | null>(null);
 
   useEffect(() => {

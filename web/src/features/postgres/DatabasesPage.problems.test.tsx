@@ -6,25 +6,28 @@ const base = "/api/v1/postgres/databases";
 
 function stubServer(away: (path: string) => boolean) {
   const server = { away, asked: [] as string[] };
-  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-    server.asked.push(url);
-    if (server.away(url)) {
-      return Response.json({ error: { message: "PostgreSQL is unavailable" } }, { status: 503 });
-    }
-    if (url === base) {
-      return Response.json({ databases: [{ name: "shop", owner: "shop_user", size: "8 MB", connection_count: 1 }] });
-    }
-    if (url === `${base}/shop`) {
-      return Response.json({ database: { name: "shop", owner: "shop_user", connection_count: 1 } });
-    }
-    if (url === `${base}/shop/connection`) {
-      return Response.json({ masked_direct_url: "postgresql://shop_user:***@127.0.0.1:5432/shop" });
-    }
-    if (url === `${base}/shop/tables`) {
-      return Response.json({ tables: [{ schema: "public", name: "orders", estimated_rows: 3 }], truncated: false });
-    }
-    return Response.json({ switches: [] });
-  }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      server.asked.push(url);
+      if (server.away(url)) {
+        return Response.json({ error: { message: "PostgreSQL is unavailable" } }, { status: 503 });
+      }
+      if (url === base) {
+        return Response.json({ databases: [{ name: "shop", owner: "shop_user", size: "8 MB", connection_count: 1 }] });
+      }
+      if (url === `${base}/shop`) {
+        return Response.json({ database: { name: "shop", owner: "shop_user", connection_count: 1 } });
+      }
+      if (url === `${base}/shop/connection`) {
+        return Response.json({ masked_direct_url: "postgresql://shop_user:***@127.0.0.1:5432/shop" });
+      }
+      if (url === `${base}/shop/tables`) {
+        return Response.json({ tables: [{ schema: "public", name: "orders", estimated_rows: 3 }], truncated: false });
+      }
+      return Response.json({ switches: [] });
+    }),
+  );
   return server;
 }
 
@@ -33,9 +36,7 @@ afterEach(() => vi.unstubAllGlobals());
 it("lists the databases once they can be read, and the message is gone before", async () => {
   const server = stubServer(() => true);
   render(<DatabasesPage csrf="c" />);
-  expect(await screen.findByRole("alert")).toHaveTextContent(
-    /^PostgreSQL did not answer, so the databases cannot be listed\.$/,
-  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(/^PostgreSQL did not answer, so the databases cannot be listed\.$/);
   server.away = () => false;
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -65,9 +66,7 @@ it("lets the tables speak for themselves when only they did not load", async () 
   const server = stubServer((url) => url === `${base}/shop/tables`);
   render(<DatabasesPage csrf="c" />);
   fireEvent.click(await screen.findByRole("button", { name: /shop/ }));
-  expect(await screen.findByRole("alert")).toHaveTextContent(
-    /^PostgreSQL did not answer, so the tables cannot be shown\.$/,
-  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(/^PostgreSQL did not answer, so the tables cannot be shown\.$/);
   server.away = () => false;
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByRole("button", { name: /orders/ })).toBeInTheDocument();

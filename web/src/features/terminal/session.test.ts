@@ -59,7 +59,10 @@ class FakeSocket extends EventTarget {
     return this.sent.filter((data) => typeof data === "string").map((data) => JSON.parse(data) as Record<string, unknown>);
   }
   get typed() {
-    return this.sent.filter((data) => typeof data !== "string").map((data) => new TextDecoder().decode(data)).join("");
+    return this.sent
+      .filter((data) => typeof data !== "string")
+      .map((data) => new TextDecoder().decode(data))
+      .join("");
   }
   accept() {
     this.readyState = 1;
@@ -149,9 +152,7 @@ it("gives what a key gives together with Ctrl", () => {
 
 it("sends the password once, the key only over the stream, and neither to the browser's storage", async () => {
   const { session, socket } = await openShell();
-  expect(requests).toEqual([
-    'POST /api/v1/terminal/open {"password":"owner password","cols":80,"rows":24}',
-  ]);
+  expect(requests).toEqual(['POST /api/v1/terminal/open {"password":"owner password","cols":80,"rows":24}']);
   expect(socket.url).toBe("ws://localhost:3000/api/v1/terminal/stream");
   expect(socket.protocol).toBe("redgres.terminal.v1");
   expect(socket.notes[0]).toEqual({ type: "attach", key: "k1", cols: 80, rows: 24, after: 0 });

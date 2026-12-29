@@ -13,7 +13,17 @@ const masked = url.replace(password, "********");
 /** A Redis user whose URL is answered `after` this long, or only once the owner password was typed. */
 async function mockUser(page: Page, { after = 0, asks = false } = {}) {
   const base = "**/api/v1/redis/users";
-  const user = { username, enabled: true, key_pattern: `${username}:*`, preset: "queue-worker", queue_kind: "lists", protected: false, rule_fidelity: "exact", commands: ["lpush"], categories: [] };
+  const user = {
+    username,
+    enabled: true,
+    key_pattern: `${username}:*`,
+    preset: "queue-worker",
+    queue_kind: "lists",
+    protected: false,
+    rule_fidelity: "exact",
+    commands: ["lpush"],
+    categories: [],
+  };
   await page.route(base, (route) => route.fulfill({ json: { state: "ok", users: [user], truncated: false } }));
   await page.route(`${base}/${username}`, (route) => route.fulfill({ json: { state: "ok", user } }));
   await page.route(`${base}/${username}/connection`, (route) =>

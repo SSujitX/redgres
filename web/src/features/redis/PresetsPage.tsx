@@ -12,10 +12,7 @@ type CatalogRow = {
   commands: string[];
 };
 
-type View =
-  | { kind: "loading" }
-  | { kind: "unavailable"; copy: string }
-  | { kind: "ok"; rows: CatalogRow[] };
+type View = { kind: "loading" } | { kind: "unavailable"; copy: string } | { kind: "ok"; rows: CatalogRow[] };
 
 function isAbortError(err: unknown): boolean {
   return err instanceof DOMException && err.name === "AbortError";
@@ -183,9 +180,7 @@ export default function PresetsPage() {
         <h1>Permission presets</h1>
         <p>An ACL user runs the commands of its preset and no others.</p>
       </header>
-      {view.kind === "unavailable" ? (
-        <LoadProblem text={view.copy} onRetry={() => setAttempt((count) => count + 1)} />
-      ) : null}
+      {view.kind === "unavailable" ? <LoadProblem text={view.copy} onRetry={() => setAttempt((count) => count + 1)} /> : null}
       {view.kind === "loading" ? <CatalogSkeleton /> : null}
       {view.kind === "ok" ? <CatalogSections rows={view.rows} /> : null}
     </article>

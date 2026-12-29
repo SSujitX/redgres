@@ -228,9 +228,7 @@ describe("reading a table", () => {
   });
 
   it("does not send a search that is too long, and says what the server says about one", async () => {
-    stubApi((call) =>
-      call.url.searchParams.has("q") ? problem(400, "validation_failed", "Search text is not valid.", { q: "invalid" }) : undefined,
-    );
+    stubApi((call) => (call.url.searchParams.has("q") ? problem(400, "validation_failed", "Search text is not valid.", { q: "invalid" }) : undefined));
     const { sheet } = await openCustomers();
     const field = within(sheet).getByLabelText("Search rows");
     fireEvent.change(field, { target: { value: "x".repeat(129) } });
@@ -354,10 +352,7 @@ describe("changing rows", () => {
   });
 
   it("keeps the changes and says why, when the password or a value is refused", async () => {
-    const answers = [
-      problem(403, "reauth_required", "no"),
-      problem(409, "conflict", "A value was refused. Nothing was changed.", { "0.email": "unique" }),
-    ];
+    const answers = [problem(403, "reauth_required", "no"), problem(409, "conflict", "A value was refused. Nothing was changed.", { "0.email": "unique" })];
     stubApi((call) => (call.method === "PATCH" ? answers.shift() : undefined));
     const { sheet } = await openCustomers();
     typeInto(cell("ada@example.com"), "bob@example.com");
@@ -444,9 +439,7 @@ describe("changing rows", () => {
     const { sheet } = await openCustomers();
     fireEvent.click(within(sheet).getByRole("button", { name: "Open id 1" }));
     const row = await screen.findByRole("dialog", { name: "id 1" });
-    expect(await within(row).findByRole("alert")).toHaveTextContent(
-      /^PostgreSQL did not answer, so this row cannot be shown\.$/,
-    );
+    expect(await within(row).findByRole("alert")).toHaveTextContent(/^PostgreSQL did not answer, so this row cannot be shown\.$/);
     down = false;
     fireEvent.click(within(row).getByRole("button", { name: "Try again" }));
     expect(within(row).queryByRole("alert")).not.toBeInTheDocument();
@@ -482,9 +475,7 @@ describe("changing rows", () => {
   });
 
   it("says why a row cannot be opened", async () => {
-    stubApi((call) =>
-      call.url.pathname === `${base}/public/customers/row` ? problem(409, "conflict", "The saved password no longer works.") : undefined,
-    );
+    stubApi((call) => (call.url.pathname === `${base}/public/customers/row` ? problem(409, "conflict", "The saved password no longer works.") : undefined));
     const { sheet } = await openCustomers();
     fireEvent.click(within(sheet).getByRole("button", { name: "Open id 1" }));
     const row = await screen.findByRole("dialog", { name: "id 1" });
@@ -544,9 +535,7 @@ describe("adding a row", () => {
   });
 
   it("puts a refused value next to its column", async () => {
-    stubApi((call) =>
-      call.method === "POST" ? problem(409, "conflict", "The row was refused.", { email: "unique" }) : undefined,
-    );
+    stubApi((call) => (call.method === "POST" ? problem(409, "conflict", "The row was refused.", { email: "unique" }) : undefined));
     const { sheet } = await openCustomers();
     fireEvent.click(within(sheet).getByRole("button", { name: "Add row" }));
     const dialog = screen.getByRole("dialog", { name: "Add a row" });
@@ -618,9 +607,7 @@ describe("deleting rows", () => {
   });
 
   it("selects every row of the page with one box, and none after turning the page", async () => {
-    stubApi((call) =>
-      call.url.pathname === rowsPath && call.method === "GET" ? Response.json(rowsAnswer({ total: 90 })) : undefined,
-    );
+    stubApi((call) => (call.url.pathname === rowsPath && call.method === "GET" ? Response.json(rowsAnswer({ total: 90 })) : undefined));
     const { sheet } = await openCustomers();
     const all = within(sheet).getByRole("checkbox", { name: "Select all rows on this page" });
     fireEvent.click(all);

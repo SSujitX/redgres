@@ -104,11 +104,13 @@ async function expectNothingSticksOut(page: Page, inside: Locator) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   const outside = await inside.evaluate((root) => {
     const box = root.getBoundingClientRect();
-    return [...root.querySelectorAll<HTMLElement>("*")]
-      // A URL scrolls inside its own line.
-      .filter((element) => !element.closest(".ticket-url, .visually-hidden") && element.getClientRects().length > 0)
-      .filter((element) => element.getBoundingClientRect().right > box.right + 1)
-      .map((element) => element.className || element.tagName);
+    return (
+      [...root.querySelectorAll<HTMLElement>("*")]
+        // A URL scrolls inside its own line.
+        .filter((element) => !element.closest(".ticket-url, .visually-hidden") && element.getClientRects().length > 0)
+        .filter((element) => element.getBoundingClientRect().right > box.right + 1)
+        .map((element) => element.className || element.tagName)
+    );
   });
   expect(outside).toEqual([]);
 }
@@ -168,9 +170,7 @@ test.describe("access from other computers", () => {
     await expect(dialog).toBeHidden();
     await expect(section.getByRole("status")).toContainText("Applying the change");
     await expect(section.getByRole("button", { name: "Open access" })).toBeFocused();
-    expect(sent).toEqual([
-      { open: true, address: "203.0.113.7", sources: ["198.51.100.4"], owner_password: "owner-password" },
-    ]);
+    expect(sent).toEqual([{ open: true, address: "203.0.113.7", sources: ["198.51.100.4"], owner_password: "owner-password" }]);
     await page.reload();
     await expect(section.getByRole("status")).toContainText("Applying the change");
     await expect(section.getByRole("status")).toContainText("Open to 2 addresses and 1 network", { timeout: 10_000 });
@@ -179,16 +179,12 @@ test.describe("access from other computers", () => {
   });
 
   for (const viewport of viewports) {
-    test(`keeps the password and the buttons in view after a wrong one at ${viewport.width}x${viewport.height}`, async ({
-      shellPage: page,
-    }) => {
+    test(`keeps the password and the buttons in view after a wrong one at ${viewport.width}x${viewport.height}`, async ({ shellPage: page }) => {
       await page.setViewportSize(viewport);
       await mockAccess(page, [closed]);
       const section = await openSettings(page);
       await page.route("**/api/v1/postgres/access", (route) =>
-        route.request().method() === "PUT"
-          ? json(route, { error: { code: "reauth_required", message: "no" } }, 403)
-          : route.fallback(),
+        route.request().method() === "PUT" ? json(route, { error: { code: "reauth_required", message: "no" } }, 403) : route.fallback(),
       );
       await section.getByRole("button", { name: "Open access" }).click();
       const dialog = page.getByRole("dialog");
@@ -230,7 +226,10 @@ async function expectWholeAddresses(addresses: Locator, count: number) {
   await expect(addresses).toHaveCount(count);
   for (const address of await addresses.all()) {
     const lines = await linesOf(address);
-    expect(lines.slice(0, -1).filter((line) => !line.endsWith(":")), lines.join(" | ")).toEqual([]);
+    expect(
+      lines.slice(0, -1).filter((line) => !line.endsWith(":")),
+      lines.join(" | "),
+    ).toEqual([]);
   }
 }
 
@@ -279,7 +278,10 @@ test.describe("the security overview", () => {
     test(`shows its tables and addresses whole at ${viewport.width}x${viewport.height}`, async ({ shellPage: page }) => {
       await page.setViewportSize(viewport);
       await mockAccess(page, [open]);
-      for (const names of [["shop", "crm"], ["shop", database]]) {
+      for (const names of [
+        ["shop", "crm"],
+        ["shop", database],
+      ]) {
         await mockSecurity(page, names);
         await page.goto("/postgres/security");
         await expect(page.locator(".stat-strip dd").nth(2)).toHaveText("9");
@@ -363,7 +365,10 @@ test.describe("the security overview", () => {
   test("says on a phone what Redgres did by itself in the same sentence", { tag: "@browsers" }, async ({ shellPage: page }) => {
     await page.setViewportSize({ width: 360, height: 800 });
     await mockSecurity(page, ["shop", "crm"]);
-    for (const state of [{ ...open, not_renewed_since: "2026-12-24T08:30:00Z" }, { ...closed, closed_because: "too_many_roles" }]) {
+    for (const state of [
+      { ...open, not_renewed_since: "2026-12-24T08:30:00Z" },
+      { ...closed, closed_because: "too_many_roles" },
+    ]) {
       await mockAccess(page, [state]);
       await page.goto("/postgres/security");
       const now = page.locator(".access-now");

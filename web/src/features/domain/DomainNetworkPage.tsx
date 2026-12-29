@@ -35,16 +35,7 @@ import SettingRow from "../settings/SettingRow";
 import { DomainEndpointField, Step, type StepState } from "./DomainParts";
 import DomainTroubles from "./DomainTroubles";
 import { DOMAIN_ENDPOINTS, type DomainEndpointDef } from "./endpoints";
-import {
-  certificateLine,
-  moment,
-  preparedCertificateLine,
-  reasonOf,
-  recordText,
-  tokenWords,
-  troublesOf,
-  type Trouble,
-} from "./health";
+import { certificateLine, moment, preparedCertificateLine, reasonOf, recordText, tokenWords, troublesOf, type Trouble } from "./health";
 import TokenDialog, { maxTokenLength, TokenHelp } from "./TokenDialog";
 import { displayText } from "../../text/displayText";
 import type { OAuthResult } from "../../components/shell/AppShell";
@@ -263,13 +254,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
   }, []);
 
   useEffect(() => {
-    const shouldPoll =
-      applyBusy ||
-      allowBusy ||
-      tlsBusy ||
-      confirmBusy ||
-      disconnectBusy ||
-      status?.activity?.in_progress === true;
+    const shouldPoll = applyBusy || allowBusy || tlsBusy || confirmBusy || disconnectBusy || status?.activity?.in_progress === true;
     if (!shouldPoll) {
       return;
     }
@@ -438,16 +423,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
     const pgadminHost = pgadminHostname.trim().toLowerCase();
     const redisHost = redisInsightHostname.trim().toLowerCase();
     const origin = originIP.trim();
-    if (
-      z === "" ||
-      consoleHost === "" ||
-      dbHost === "" ||
-      rsHost === "" ||
-      pgadminHost === "" ||
-      redisHost === "" ||
-      origin === "" ||
-      applyBusy
-    ) {
+    if (z === "" || consoleHost === "" || dbHost === "" || rsHost === "" || pgadminHost === "" || redisHost === "" || origin === "" || applyBusy) {
       setApplyError("Fill in the zone, every address and the origin IP.");
       return;
     }
@@ -492,8 +468,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
         return;
       }
       // A second 409 means the server cannot replace them; its message says why.
-      const existing =
-        result.status === 409 && !replaceExisting ? existingEndpoints(result.body.error?.fields) : [];
+      const existing = result.status === 409 && !replaceExisting ? existingEndpoints(result.body.error?.fields) : [];
       if (existing.length > 0) {
         setReplaceTitles(existing);
         return;
@@ -769,9 +744,8 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
   const tlsRSReady = tlsRS === "issued" || tlsRS === "certificate_prepared";
   const problem = health?.certificate?.problem;
   const tlsRetryAfter =
-    status?.activity?.steps?.find(
-      (step) => step.state === "failed" && step.failure_code === "rate_limited" && safeRetryAfter(step.retry_after),
-    )?.retry_after ?? (problem?.code === "rate_limited" ? problem.retry_after : undefined);
+    status?.activity?.steps?.find((step) => step.state === "failed" && step.failure_code === "rate_limited" && safeRetryAfter(step.retry_after))?.retry_after ??
+    (problem?.code === "rate_limited" ? problem.retry_after : undefined);
   const tlsRetryAt = tlsRetryAfter && safeRetryAfter(tlsRetryAfter) ? Date.parse(tlsRetryAfter) : 0;
   const tlsCooldownActive = tlsRetryAt > cooldownNow;
 
@@ -791,8 +765,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
   }, [closedHere]);
 
   const manualSteps = isManual;
-  const oauthPending =
-    configured && accessAllow && !isManual && authMethod === "oauth" && credential !== "api_token" && credential !== "oauth";
+  const oauthPending = configured && accessAllow && !isManual && authMethod === "oauth" && credential !== "api_token" && credential !== "oauth";
   const certificatesPending = configured && !isManual && (!tlsDBReady || !tlsRSReady);
   const setupDone = configured && accessAllow && !certificatesPending && !bootstrapOpen && !oauthPending;
   const showSteps = showWizard || (configured && !disconnectPending && !setupDone);
@@ -867,7 +840,8 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
           ? "Cloudflare accepts the new token, and it is stored on the server. Redgres now tries a renewal with it, which can take some minutes."
           : "The new token works. A trial renewal of the certificate went well.";
 
-  const overview = status && !statusError && configured ? (
+  const overview =
+    status && !statusError && configured ? (
       <section className="domain-status" aria-labelledby="domain-status-heading">
         <h2 id="domain-status-heading">Status</h2>
         {!askHealth && health === null ? null : (
@@ -888,8 +862,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
         )}
         {disconnectPending ? (
           <p className="form-error" role="status">
-            The domain is not disconnected yet. Choose Disconnect domain again to finish it. Until then nothing else can
-            be changed here.
+            The domain is not disconnected yet. Choose Disconnect domain again to finish it. Until then nothing else can be changed here.
           </p>
         ) : null}
         <DomainTroubles troubles={troubles} actionOf={actionOf} />
@@ -900,13 +873,9 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
         ) : null}
         <ul className="address-list" aria-label="Configured endpoints">
           {DOMAIN_ENDPOINTS.map((endpoint) => {
-            const host =
-              endpoint.key === "console"
-                ? (status.hostname ?? status.hostnames?.console ?? "")
-                : (status.hostnames?.[endpoint.key] ?? "");
+            const host = endpoint.key === "console" ? (status.hostname ?? status.hostnames?.console ?? "") : (status.hostnames?.[endpoint.key] ?? "");
             const tlsStatus = endpoint.key === "db" ? tlsDb : endpoint.key === "rs" ? tlsRS : undefined;
-            const shown =
-              endpoint.key === "db" ? dbCertificate : endpoint.key === "rs" && tlsRSReady ? preparedCertificateLine(health) : null;
+            const shown = endpoint.key === "db" ? dbCertificate : endpoint.key === "rs" && tlsRSReady ? preparedCertificateLine(health) : null;
             const bad = shown ? shown.mark === "bad" : tlsStatus === "failed";
             return (
               <li key={endpoint.key} className="service-row address-row">
@@ -917,11 +886,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
                 <div className="address-value">
                   <p className="bidi-isolate identifier">{host ? displayText(host) : "—"}</p>
                   {tlsStatus ? (
-                    <p
-                      className={
-                        bad ? "address-tls address-tls-failed" : shown?.mark ? "address-tls address-tls-warn" : "address-tls"
-                      }
-                    >
+                    <p className={bad ? "address-tls address-tls-failed" : shown?.mark ? "address-tls address-tls-warn" : "address-tls"}>
                       {shown?.text ?? tlsStatusLabel(endpoint, tlsStatus)}
                     </p>
                   ) : null}
@@ -1002,519 +967,480 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
       </section>
     ) : null;
 
-  const activityPanel = status && !statusError ? (
-      <DomainActivityPanel
-        activity={status.activity}
-        fallbackBusy={applyBusy || allowBusy || tlsBusy || confirmBusy}
-      />
-    ) : null;
+  const activityPanel =
+    status && !statusError ? <DomainActivityPanel activity={status.activity} fallbackBusy={applyBusy || allowBusy || tlsBusy || confirmBusy} /> : null;
 
   const steps = showSteps ? (
-      <div className="steps">
-        <Step
-          number={1}
-          title="Choose who manages your DNS"
-          state={stepState(showWizard, configured)}
-          summary={configured ? (isManual ? "You add the records yourself" : "Cloudflare") : undefined}
-        >
-          {showWizard ? (
-            <fieldset className="choice-list">
-              <legend className="visually-hidden">DNS provider</legend>
-              <Choice
-                name="dns_provider"
-                value="cloudflare"
-                title="Cloudflare"
-                about="Redgres creates the tunnel, the DNS records and the sign-in rules for you."
-                checked={dnsProvider === "cloudflare"}
-                onChange={() => setDnsProvider("cloudflare")}
-              />
-              <Choice
-                name="dns_provider"
-                value="manual"
-                title="Manual DNS"
-                about="Redgres lists the records. You add them at your provider."
-                checked={dnsProvider === "manual"}
-                onChange={() => setDnsProvider("manual")}
-              />
-            </fieldset>
-          ) : null}
-        </Step>
+    <div className="steps">
+      <Step
+        number={1}
+        title="Choose who manages your DNS"
+        state={stepState(showWizard, configured)}
+        summary={configured ? (isManual ? "You add the records yourself" : "Cloudflare") : undefined}
+      >
+        {showWizard ? (
+          <fieldset className="choice-list">
+            <legend className="visually-hidden">DNS provider</legend>
+            <Choice
+              name="dns_provider"
+              value="cloudflare"
+              title="Cloudflare"
+              about="Redgres creates the tunnel, the DNS records and the sign-in rules for you."
+              checked={dnsProvider === "cloudflare"}
+              onChange={() => setDnsProvider("cloudflare")}
+            />
+            <Choice
+              name="dns_provider"
+              value="manual"
+              title="Manual DNS"
+              about="Redgres lists the records. You add them at your provider."
+              checked={dnsProvider === "manual"}
+              onChange={() => setDnsProvider("manual")}
+            />
+          </fieldset>
+        ) : null}
+      </Step>
 
-        {manualSteps ? null : (
-          <Step
-            number={2}
-            title="Connect Cloudflare"
-            state={stepState(showWizard && !tokenSaved, configured || tokenSaved)}
-            summary={
-              configured && credential === "api_token"
-                ? "API token stored on the server"
-                : configured && credential === "oauth"
-                  ? "Connected with OAuth"
-                  : undefined
-            }
-          >
-            {showCloudflareTokenWizard ? (
-              <>
-                <fieldset className="choice-list">
-                  <legend className="visually-hidden">Cloudflare authorization</legend>
-                  <Choice
-                    name="cloudflare_auth"
-                    value="api_token"
-                    title="Paste an API token"
-                    about="Once. Redgres also uses it to renew certificates."
-                    checked={authMethod === "api_token"}
-                    onChange={() => setAuthMethod("api_token")}
-                  />
-                  <Choice
-                    name="cloudflare_auth"
-                    value="oauth"
-                    title="Use OAuth"
-                    about="Only after the console has its own address."
-                    checked={authMethod === "oauth"}
-                    onChange={() => setAuthMethod("oauth")}
-                  />
-                </fieldset>
-                {authMethod === "oauth" ? (
-                  <p className="muted-copy">
-                    OAuth cannot add the domain from this setup address. Use an API token to apply; you can switch to
-                    OAuth on the console&apos;s own address later.
-                  </p>
-                ) : (
-                  <>
-                    <p className="muted-copy">
-                      Two things come first at Cloudflare, both without charge: your domain uses its name servers, and your
-                      account has a Zero Trust team name.
-                      {onSelectArticle ? (
-                        <>
-                          {" "}
-                          <button type="button" className="doc-link" onClick={() => onSelectArticle("connect-domain")}>
-                            Connect a domain
-                          </button>{" "}
-                          shows how.
-                        </>
-                      ) : null}
-                    </p>
-                    <TokenHelp />
-                    <form className="inline-form" onSubmit={handleTokenSubmit} autoComplete="off">
-                      <div className="field-stack">
-                        <label htmlFor="domain-cloudflare-token">API token</label>
-                        <input
-                          ref={tokenInputRef}
-                          id="domain-cloudflare-token"
-                          name="cloudflare_api_token"
-                          type="password"
-                          autoComplete="off"
-                          value={token}
-                          maxLength={maxTokenLength}
-                          readOnly={tokenBusy}
-                          onChange={(event) => {
-                            setToken(event.target.value);
-                            setTokenSaved(false);
-                            setTokenError("");
-                          }}
-                          aria-invalid={tokenError ? true : undefined}
-                        />
-                      </div>
-                      <button type="submit" className="text-button" disabled={tokenBusy || token.trim() === ""}>
-                        Store token
-                      </button>
-                    </form>
-                    {tokenError ? (
-                      <p className="form-error" role="alert">
-                        {tokenError}
-                      </p>
-                    ) : null}
-                    {tokenSaved ? (
-                      <p className="success-note" role="status">
-                        <Icon name="ok" />
-                        Cloudflare accepts the token. It is stored on the server and not shown again.
-                      </p>
-                    ) : null}
-                  </>
-                )}
-              </>
-            ) : null}
-          </Step>
-        )}
-
+      {manualSteps ? null : (
         <Step
-          number={manualSteps ? 2 : 3}
-          title="Name the addresses"
-          state={stepState(showWizard && (manualSteps || tokenSaved), configured)}
-          summary={configured && status?.hostname ? displayText(status.hostname) : undefined}
+          number={2}
+          title="Connect Cloudflare"
+          state={stepState(showWizard && !tokenSaved, configured || tokenSaved)}
+          summary={
+            configured && credential === "api_token"
+              ? "API token stored on the server"
+              : configured && credential === "oauth"
+                ? "Connected with OAuth"
+                : undefined
+          }
         >
-          {showWizard ? (
-            <form className="address-form" onSubmit={handleApply} autoComplete="off">
-              <div className="field-pair">
-                <div className="field-stack">
-                  <label htmlFor="domain-zone">Zone</label>
-                  <input
-                    id="domain-zone"
-                    name="zone"
-                    autoComplete="off"
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    autoCorrect="off"
-                    value={zone}
-                    readOnly={applyBusy}
-                    onChange={(event) => handleZoneChange(event.target.value)}
-                    aria-describedby="domain-zone-hint"
-                  />
-                  <p id="domain-zone-hint" className="muted-copy">
-                    Your domain as your DNS provider lists it, for example example.com.
-                  </p>
-                </div>
-                <div className="field-stack">
-                  <label htmlFor="domain-origin-ip">Origin IP</label>
-                  <input
-                    id="domain-origin-ip"
-                    name="origin_ip"
-                    autoComplete="off"
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    autoCorrect="off"
-                    value={originIP}
-                    readOnly={applyBusy}
-                    onChange={(event) => setOriginIP(event.target.value)}
-                    aria-describedby="domain-origin-hint"
-                  />
-                  <p id="domain-origin-hint" className="muted-copy">
-                    The public IP of this server, for example 203.0.113.10. The db and rs addresses point to it
-                    directly.
-                  </p>
-                </div>
-              </div>
-              <ul className="address-fields" aria-label="Endpoint hostnames">
-                {DOMAIN_ENDPOINTS.map((endpoint) => (
-                  <DomainEndpointField
-                    key={endpoint.key}
-                    endpoint={endpoint}
-                    value={
-                      endpoint.key === "console"
-                        ? hostname
-                        : endpoint.key === "db"
-                          ? dbHostname
-                          : endpoint.key === "rs"
-                            ? rsHostname
-                            : endpoint.key === "pgadmin"
-                              ? pgadminHostname
-                              : redisInsightHostname
-                    }
-                    readOnly={applyBusy}
-                    onChange={(value) => {
-                      if (endpoint.key === "console") {
-                        hostnameEdited.current = true;
-                        setHostname(value);
-                      } else if (endpoint.key === "db") {
-                        dbEdited.current = true;
-                        setDbHostname(value);
-                      } else if (endpoint.key === "rs") {
-                        rsEdited.current = true;
-                        setRsHostname(value);
-                      } else if (endpoint.key === "pgadmin") {
-                        pgadminEdited.current = true;
-                        setPgadminHostname(value);
-                      } else {
-                        redisInsightEdited.current = true;
-                        setRedisInsightHostname(value);
-                      }
-                    }}
-                  />
-                ))}
-              </ul>
-              {applyError ? (
-                <p className="form-error" role="alert">
-                  {applyError}
-                </p>
-              ) : null}
-              <div className="step-actions">
-                <button
-                  ref={applyButtonRef}
-                  type="submit"
-                  className="primary-button"
-                  disabled={!canApply && !applyBusy}
-                  aria-disabled={applyBusy || undefined}
-                >
-                  {dnsProvider === "manual" ? "Save manual plan" : "Apply domain"}
-                </button>
-                <p className="muted-copy">
-                  {dnsProvider === "manual"
-                    ? "Nothing is changed at your DNS provider."
-                    : tokenSaved || authMethod === "oauth"
-                      ? "Existing records with these names are never replaced without asking."
-                      : "Needs a stored API token. Existing records with these names are never replaced without asking."}
-                </p>
-              </div>
-            </form>
-          ) : null}
-        </Step>
-
-        <Step
-          number={accessNumber}
-          title={manualSteps ? "Add the records and protect the console" : "Say who may sign in"}
-          state={stepState(configured, configured && accessAllow && !doorOpen)}
-          summary={doorOpen ? "Everybody can reach the sign-in page" : accessAllow ? "Only allowed e-mail addresses" : undefined}
-        >
-          {configured && !accessAllow && isManual ? (
+          {showCloudflareTokenWizard ? (
             <>
-              <p className="muted-copy">Do these steps outside Redgres, then confirm.</p>
-              {manualInstructions.length > 0 ? (
-                <ol className="domain-instructions">
-                  {manualInstructions.map((item) => (
-                    <li key={item}>{item}</li>
-                  ))}
-                </ol>
-              ) : null}
-              {manualVerifyError ? (
-                <p className="form-error" role="alert">
-                  {manualVerifyError}
+              <fieldset className="choice-list">
+                <legend className="visually-hidden">Cloudflare authorization</legend>
+                <Choice
+                  name="cloudflare_auth"
+                  value="api_token"
+                  title="Paste an API token"
+                  about="Once. Redgres also uses it to renew certificates."
+                  checked={authMethod === "api_token"}
+                  onChange={() => setAuthMethod("api_token")}
+                />
+                <Choice
+                  name="cloudflare_auth"
+                  value="oauth"
+                  title="Use OAuth"
+                  about="Only after the console has its own address."
+                  checked={authMethod === "oauth"}
+                  onChange={() => setAuthMethod("oauth")}
+                />
+              </fieldset>
+              {authMethod === "oauth" ? (
+                <p className="muted-copy">
+                  OAuth cannot add the domain from this setup address. Use an API token to apply; you can switch to OAuth on the console&apos;s own address
+                  later.
                 </p>
-              ) : null}
-              {manualVerifyResults ? (
-                <ul className="domain-verify-results">
-                  {Object.entries(manualVerifyResults).map(([host, result]) => (
-                    <li key={host}>
-                      <span className="bidi-isolate identifier">{displayText(host)}</span>{" "}
-                      {recordText(result, status?.origin_ip ?? "")}
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-              <div className="form-actions">
-                <button
-                  type="button"
-                  className="primary-button"
-                  disabled={manualAccessBusy}
-                  onClick={() => void handleManualConfirmAccess()}
-                >
-                  Access configured manually
-                </button>
-                <button
-                  type="button"
-                  className="text-button"
-                  disabled={manualVerifyBusy}
-                  onClick={() => void handleManualVerify()}
-                >
-                  Verify public DNS
-                </button>
-              </div>
-              {manualAccessError ? (
-                <p className="form-error" role="alert">
-                  {manualAccessError}
-                </p>
-              ) : null}
+              ) : (
+                <>
+                  <p className="muted-copy">
+                    Two things come first at Cloudflare, both without charge: your domain uses its name servers, and your account has a Zero Trust team name.
+                    {onSelectArticle ? (
+                      <>
+                        {" "}
+                        <button type="button" className="doc-link" onClick={() => onSelectArticle("connect-domain")}>
+                          Connect a domain
+                        </button>{" "}
+                        shows how.
+                      </>
+                    ) : null}
+                  </p>
+                  <TokenHelp />
+                  <form className="inline-form" onSubmit={handleTokenSubmit} autoComplete="off">
+                    <div className="field-stack">
+                      <label htmlFor="domain-cloudflare-token">API token</label>
+                      <input
+                        ref={tokenInputRef}
+                        id="domain-cloudflare-token"
+                        name="cloudflare_api_token"
+                        type="password"
+                        autoComplete="off"
+                        value={token}
+                        maxLength={maxTokenLength}
+                        readOnly={tokenBusy}
+                        onChange={(event) => {
+                          setToken(event.target.value);
+                          setTokenSaved(false);
+                          setTokenError("");
+                        }}
+                        aria-invalid={tokenError ? true : undefined}
+                      />
+                    </div>
+                    <button type="submit" className="text-button" disabled={tokenBusy || token.trim() === ""}>
+                      Store token
+                    </button>
+                  </form>
+                  {tokenError ? (
+                    <p className="form-error" role="alert">
+                      {tokenError}
+                    </p>
+                  ) : null}
+                  {tokenSaved ? (
+                    <p className="success-note" role="status">
+                      <Icon name="ok" />
+                      Cloudflare accepts the token. It is stored on the server and not shown again.
+                    </p>
+                  ) : null}
+                </>
+              )}
             </>
           ) : null}
-          {configured && !accessAllow && !isManual ? (
-            <form className="step-form" onSubmit={handleAccessAllow} autoComplete="off">
-              <p className="muted-copy">
-                Cloudflare sends a code to these addresses before anyone reaches the console, pgAdmin or Redis
-                Insight. The server already runs the tunnel connector; do not install cloudflared on this computer.
-              </p>
-              <div className="field-stack">
-                {allowEmails.map((email, index) => (
-                  <Fragment key={`access-email-${index}`}>
-                    <label htmlFor={`domain-access-email-${index}`}>Allowed e-mail address {index + 1}</label>
-                    <input
-                      id={`domain-access-email-${index}`}
-                      name={`access_email_${index}`}
-                      type="email"
-                      autoComplete="off"
-                      value={email}
-                      readOnly={allowBusy}
-                      onChange={(event) => {
-                        const next = [...allowEmails];
-                        next[index] = event.target.value;
-                        setAllowEmails(next);
-                        setAllowError("");
-                      }}
-                    />
-                  </Fragment>
-                ))}
-              </div>
-              {allowError ? (
-                <p className="form-error" role="alert">
-                  {allowError}
-                </p>
-              ) : null}
-              <div className="form-actions">
-                <button
-                  type="submit"
-                  className="primary-button"
-                  disabled={allowBusy || allowEmails.every((e) => e.trim() === "")}
-                >
-                  Allow these people
-                </button>
-                {allowEmails.length < 8 ? (
-                  <button
-                    type="button"
-                    className="text-button"
-                    disabled={allowBusy}
-                    onClick={() => setAllowEmails([...allowEmails, ""])}
-                  >
-                    Add another e-mail address
-                  </button>
-                ) : null}
-              </div>
-            </form>
-          ) : null}
         </Step>
+      )}
 
-        {oauthPending ? (
-          <Step number={5} title="Connect Cloudflare OAuth" state="current">
-            <form className="step-form" onSubmit={handleOAuthConnect} autoComplete="off">
-              <p className="muted-copy">
-                Create a self-hosted OAuth app in Cloudflare with this redirect address, then paste its ID and secret:{" "}
-                <span className="bidi-isolate identifier">
-                  https://{displayText(status?.hostname ?? "console.example.com")}/api/v1/domain/oauth/callback
-                </span>
-              </p>
+      <Step
+        number={manualSteps ? 2 : 3}
+        title="Name the addresses"
+        state={stepState(showWizard && (manualSteps || tokenSaved), configured)}
+        summary={configured && status?.hostname ? displayText(status.hostname) : undefined}
+      >
+        {showWizard ? (
+          <form className="address-form" onSubmit={handleApply} autoComplete="off">
+            <div className="field-pair">
               <div className="field-stack">
-                <label htmlFor="domain-oauth-client-id">OAuth client ID</label>
+                <label htmlFor="domain-zone">Zone</label>
                 <input
-                  id="domain-oauth-client-id"
-                  name="oauth_client_id"
+                  id="domain-zone"
+                  name="zone"
                   autoComplete="off"
                   autoCapitalize="none"
                   spellCheck={false}
                   autoCorrect="off"
-                  value={oauthClientID}
-                  readOnly={oauthBusy}
-                  onChange={(event) => {
-                    setOauthClientID(event.target.value);
-                    setOauthError("");
-                  }}
+                  value={zone}
+                  readOnly={applyBusy}
+                  onChange={(event) => handleZoneChange(event.target.value)}
+                  aria-describedby="domain-zone-hint"
                 />
-                <label htmlFor="domain-oauth-client-secret">OAuth client secret</label>
-                <input
-                  id="domain-oauth-client-secret"
-                  name="oauth_client_secret"
-                  type="password"
-                  autoComplete="off"
-                  value={oauthClientSecret}
-                  readOnly={oauthBusy}
-                  onChange={(event) => {
-                    setOauthClientSecret(event.target.value);
-                    setOauthError("");
-                  }}
-                />
+                <p id="domain-zone-hint" className="muted-copy">
+                  Your domain as your DNS provider lists it, for example example.com.
+                </p>
               </div>
-              <DialogError value={{ id: "domain-oauth-error", text: oauthError }}>
-                <PasswordField
-                  value={oauthPassword}
-                  submitting={oauthBusy}
+              <div className="field-stack">
+                <label htmlFor="domain-origin-ip">Origin IP</label>
+                <input
+                  id="domain-origin-ip"
+                  name="origin_ip"
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  autoCorrect="off"
+                  value={originIP}
+                  readOnly={applyBusy}
+                  onChange={(event) => setOriginIP(event.target.value)}
+                  aria-describedby="domain-origin-hint"
+                />
+                <p id="domain-origin-hint" className="muted-copy">
+                  The public IP of this server, for example 203.0.113.10. The db and rs addresses point to it directly.
+                </p>
+              </div>
+            </div>
+            <ul className="address-fields" aria-label="Endpoint hostnames">
+              {DOMAIN_ENDPOINTS.map((endpoint) => (
+                <DomainEndpointField
+                  key={endpoint.key}
+                  endpoint={endpoint}
+                  value={
+                    endpoint.key === "console"
+                      ? hostname
+                      : endpoint.key === "db"
+                        ? dbHostname
+                        : endpoint.key === "rs"
+                          ? rsHostname
+                          : endpoint.key === "pgadmin"
+                            ? pgadminHostname
+                            : redisInsightHostname
+                  }
+                  readOnly={applyBusy}
                   onChange={(value) => {
-                    setOauthPassword(value);
-                    setOauthError("");
+                    if (endpoint.key === "console") {
+                      hostnameEdited.current = true;
+                      setHostname(value);
+                    } else if (endpoint.key === "db") {
+                      dbEdited.current = true;
+                      setDbHostname(value);
+                    } else if (endpoint.key === "rs") {
+                      rsEdited.current = true;
+                      setRsHostname(value);
+                    } else if (endpoint.key === "pgadmin") {
+                      pgadminEdited.current = true;
+                      setPgadminHostname(value);
+                    } else {
+                      redisInsightEdited.current = true;
+                      setRedisInsightHostname(value);
+                    }
                   }}
                 />
-              </DialogError>
-              {oauthError ? (
-                <p id="domain-oauth-error" className="form-error" role="alert">
-                  {oauthError}
+              ))}
+            </ul>
+            {applyError ? (
+              <p className="form-error" role="alert">
+                {applyError}
+              </p>
+            ) : null}
+            <div className="step-actions">
+              <button ref={applyButtonRef} type="submit" className="primary-button" disabled={!canApply && !applyBusy} aria-disabled={applyBusy || undefined}>
+                {dnsProvider === "manual" ? "Save manual plan" : "Apply domain"}
+              </button>
+              <p className="muted-copy">
+                {dnsProvider === "manual"
+                  ? "Nothing is changed at your DNS provider."
+                  : tokenSaved || authMethod === "oauth"
+                    ? "Existing records with these names are never replaced without asking."
+                    : "Needs a stored API token. Existing records with these names are never replaced without asking."}
+              </p>
+            </div>
+          </form>
+        ) : null}
+      </Step>
+
+      <Step
+        number={accessNumber}
+        title={manualSteps ? "Add the records and protect the console" : "Say who may sign in"}
+        state={stepState(configured, configured && accessAllow && !doorOpen)}
+        summary={doorOpen ? "Everybody can reach the sign-in page" : accessAllow ? "Only allowed e-mail addresses" : undefined}
+      >
+        {configured && !accessAllow && isManual ? (
+          <>
+            <p className="muted-copy">Do these steps outside Redgres, then confirm.</p>
+            {manualInstructions.length > 0 ? (
+              <ol className="domain-instructions">
+                {manualInstructions.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ol>
+            ) : null}
+            {manualVerifyError ? (
+              <p className="form-error" role="alert">
+                {manualVerifyError}
+              </p>
+            ) : null}
+            {manualVerifyResults ? (
+              <ul className="domain-verify-results">
+                {Object.entries(manualVerifyResults).map(([host, result]) => (
+                  <li key={host}>
+                    <span className="bidi-isolate identifier">{displayText(host)}</span> {recordText(result, status?.origin_ip ?? "")}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            <div className="form-actions">
+              <button type="button" className="primary-button" disabled={manualAccessBusy} onClick={() => void handleManualConfirmAccess()}>
+                Access configured manually
+              </button>
+              <button type="button" className="text-button" disabled={manualVerifyBusy} onClick={() => void handleManualVerify()}>
+                Verify public DNS
+              </button>
+            </div>
+            {manualAccessError ? (
+              <p className="form-error" role="alert">
+                {manualAccessError}
+              </p>
+            ) : null}
+          </>
+        ) : null}
+        {configured && !accessAllow && !isManual ? (
+          <form className="step-form" onSubmit={handleAccessAllow} autoComplete="off">
+            <p className="muted-copy">
+              Cloudflare sends a code to these addresses before anyone reaches the console, pgAdmin or Redis Insight. The server already runs the tunnel
+              connector; do not install cloudflared on this computer.
+            </p>
+            <div className="field-stack">
+              {allowEmails.map((email, index) => (
+                <Fragment key={`access-email-${index}`}>
+                  <label htmlFor={`domain-access-email-${index}`}>Allowed e-mail address {index + 1}</label>
+                  <input
+                    id={`domain-access-email-${index}`}
+                    name={`access_email_${index}`}
+                    type="email"
+                    autoComplete="off"
+                    value={email}
+                    readOnly={allowBusy}
+                    onChange={(event) => {
+                      const next = [...allowEmails];
+                      next[index] = event.target.value;
+                      setAllowEmails(next);
+                      setAllowError("");
+                    }}
+                  />
+                </Fragment>
+              ))}
+            </div>
+            {allowError ? (
+              <p className="form-error" role="alert">
+                {allowError}
+              </p>
+            ) : null}
+            <div className="form-actions">
+              <button type="submit" className="primary-button" disabled={allowBusy || allowEmails.every((e) => e.trim() === "")}>
+                Allow these people
+              </button>
+              {allowEmails.length < 8 ? (
+                <button type="button" className="text-button" disabled={allowBusy} onClick={() => setAllowEmails([...allowEmails, ""])}>
+                  Add another e-mail address
+                </button>
+              ) : null}
+            </div>
+          </form>
+        ) : null}
+      </Step>
+
+      {oauthPending ? (
+        <Step number={5} title="Connect Cloudflare OAuth" state="current">
+          <form className="step-form" onSubmit={handleOAuthConnect} autoComplete="off">
+            <p className="muted-copy">
+              Create a self-hosted OAuth app in Cloudflare with this redirect address, then paste its ID and secret:{" "}
+              <span className="bidi-isolate identifier">https://{displayText(status?.hostname ?? "console.example.com")}/api/v1/domain/oauth/callback</span>
+            </p>
+            <div className="field-stack">
+              <label htmlFor="domain-oauth-client-id">OAuth client ID</label>
+              <input
+                id="domain-oauth-client-id"
+                name="oauth_client_id"
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                autoCorrect="off"
+                value={oauthClientID}
+                readOnly={oauthBusy}
+                onChange={(event) => {
+                  setOauthClientID(event.target.value);
+                  setOauthError("");
+                }}
+              />
+              <label htmlFor="domain-oauth-client-secret">OAuth client secret</label>
+              <input
+                id="domain-oauth-client-secret"
+                name="oauth_client_secret"
+                type="password"
+                autoComplete="off"
+                value={oauthClientSecret}
+                readOnly={oauthBusy}
+                onChange={(event) => {
+                  setOauthClientSecret(event.target.value);
+                  setOauthError("");
+                }}
+              />
+            </div>
+            <DialogError value={{ id: "domain-oauth-error", text: oauthError }}>
+              <PasswordField
+                value={oauthPassword}
+                submitting={oauthBusy}
+                onChange={(value) => {
+                  setOauthPassword(value);
+                  setOauthError("");
+                }}
+              />
+            </DialogError>
+            {oauthError ? (
+              <p id="domain-oauth-error" className="form-error" role="alert">
+                {oauthError}
+              </p>
+            ) : null}
+            <div className="form-actions">
+              <button
+                type="submit"
+                className="primary-button"
+                disabled={oauthBusy || oauthClientID.trim() === "" || oauthClientSecret.trim() === "" || oauthPassword === ""}
+              >
+                Connect Cloudflare
+              </button>
+            </div>
+          </form>
+        </Step>
+      ) : null}
+
+      {manualSteps ? null : (
+        <Step
+          number={oauthPending ? 6 : 5}
+          title="Get the certificates"
+          state={stepState(certificatesPending && accessAllow, configured && !certificatesPending)}
+          summary={configured && !certificatesPending ? "Issued by Let's Encrypt" : undefined}
+        >
+          {tlsStepOpen ? (
+            <>
+              <p className="muted-copy">Free, from Let&apos;s Encrypt, and renewed on their own. This can take a few minutes; you can leave the page.</p>
+              {tlsError ? (
+                <p className="form-error" role="alert">
+                  {tlsError}
                 </p>
               ) : null}
               <div className="form-actions">
                 <button
-                  type="submit"
+                  type="button"
                   className="primary-button"
-                  disabled={oauthBusy || oauthClientID.trim() === "" || oauthClientSecret.trim() === "" || oauthPassword === ""}
+                  disabled={tlsCooldownActive}
+                  aria-disabled={tlsBusy || operationRunning || undefined}
+                  onClick={() => void handleTLSIssue()}
                 >
-                  Connect Cloudflare
+                  Issue TLS certificates
                 </button>
               </div>
-            </form>
-          </Step>
-        ) : null}
-
-        {manualSteps ? null : (
-          <Step
-            number={oauthPending ? 6 : 5}
-            title="Get the certificates"
-            state={stepState(certificatesPending && accessAllow, configured && !certificatesPending)}
-            summary={configured && !certificatesPending ? "Issued by Let's Encrypt" : undefined}
-          >
-            {tlsStepOpen ? (
-              <>
-                <p className="muted-copy">
-                  Free, from Let&apos;s Encrypt, and renewed on their own. This can take a few minutes; you can leave
-                  the page.
-                </p>
-                {tlsError ? (
-                  <p className="form-error" role="alert">
-                    {tlsError}
-                  </p>
-                ) : null}
-                <div className="form-actions">
-                  <button
-                    type="button"
-                    className="primary-button"
-                    disabled={tlsCooldownActive}
-                    aria-disabled={tlsBusy || operationRunning || undefined}
-                    onClick={() => void handleTLSIssue()}
-                  >
-                    Issue TLS certificates
-                  </button>
-                </div>
-                {tlsCooldownActive ? (
-                  <p className="muted-copy">You can ask again after {moment(tlsRetryAfter)}.</p>
-                ) : null}
-              </>
-            ) : null}
-          </Step>
-        )}
-
-        <Step
-          number={manualSteps ? 4 : oauthPending ? 7 : 6}
-          title="Close the setup address"
-          state={stepState(configured && accessAllow && bootstrapOpen, configured && !bootstrapOpen)}
-          summary={configured && !bootstrapOpen ? "Closed" : undefined}
-        >
-          {configured && accessAllow && bootstrapOpen ? (
-            <>
-              <p className="muted-copy">
-                {atConsoleAddress ? (
-                  "You use the console at its own address, but the setup address on port 8989 is still open. You do not need it any more."
-                ) : (
-                  <>
-                    Open{" "}
-                    <a className="bidi-isolate identifier" href={consoleAddress} target="_blank" rel="noreferrer">
-                      {displayText(consoleAddress)}
-                    </a>{" "}
-                    and sign in there. The setup address on port 8989 then closes by itself
-                    {isManual ? ", if a Cloudflare tunnel leads to the console" : ""}.{" "}
-                    {isPrivateConnection()
-                      ? "Go on in the new tab, because this page signs you out."
-                      : "Go on in the new tab, because this one stops working, and change your password there: here it was not encrypted."}
-                  </>
-                )}
-              </p>
-              {confirmError && !confirmOpen ? (
-                <p className="form-error" role="alert">
-                  {confirmError}
-                </p>
-              ) : null}
-              <p className="muted-copy">
-                {atConsoleAddress ? null : "You can also close it by hand. "}
-                <button
-                  ref={confirmButtonRef}
-                  type="button"
-                  className={!atConsoleAddress ? "doc-link" : certificatesPending ? "text-button" : "primary-button"}
-                  disabled={confirmBusy}
-                  onClick={() => {
-                    setConfirmTyped("");
-                    setConfirmError("");
-                    setConfirmOpen(true);
-                  }}
-                >
-                  Close it now
-                </button>
-              </p>
+              {tlsCooldownActive ? <p className="muted-copy">You can ask again after {moment(tlsRetryAfter)}.</p> : null}
             </>
           ) : null}
         </Step>
-      </div>
-    ) : null;
+      )}
+
+      <Step
+        number={manualSteps ? 4 : oauthPending ? 7 : 6}
+        title="Close the setup address"
+        state={stepState(configured && accessAllow && bootstrapOpen, configured && !bootstrapOpen)}
+        summary={configured && !bootstrapOpen ? "Closed" : undefined}
+      >
+        {configured && accessAllow && bootstrapOpen ? (
+          <>
+            <p className="muted-copy">
+              {atConsoleAddress ? (
+                "You use the console at its own address, but the setup address on port 8989 is still open. You do not need it any more."
+              ) : (
+                <>
+                  Open{" "}
+                  <a className="bidi-isolate identifier" href={consoleAddress} target="_blank" rel="noreferrer">
+                    {displayText(consoleAddress)}
+                  </a>{" "}
+                  and sign in there. The setup address on port 8989 then closes by itself
+                  {isManual ? ", if a Cloudflare tunnel leads to the console" : ""}.{" "}
+                  {isPrivateConnection()
+                    ? "Go on in the new tab, because this page signs you out."
+                    : "Go on in the new tab, because this one stops working, and change your password there: here it was not encrypted."}
+                </>
+              )}
+            </p>
+            {confirmError && !confirmOpen ? (
+              <p className="form-error" role="alert">
+                {confirmError}
+              </p>
+            ) : null}
+            <p className="muted-copy">
+              {atConsoleAddress ? null : "You can also close it by hand. "}
+              <button
+                ref={confirmButtonRef}
+                type="button"
+                className={!atConsoleAddress ? "doc-link" : certificatesPending ? "text-button" : "primary-button"}
+                disabled={confirmBusy}
+                onClick={() => {
+                  setConfirmTyped("");
+                  setConfirmError("");
+                  setConfirmOpen(true);
+                }}
+              >
+                Close it now
+              </button>
+            </p>
+          </>
+        ) : null}
+      </Step>
+    </div>
+  ) : null;
 
   return (
     <article className="domain-page">
@@ -1559,8 +1485,8 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
       ) : null}
       {oauthUnconfirmed ? (
         <p className="form-warning" role="alert">
-          Cloudflare OAuth did not finish. The previous authorization is unchanged. Start the connection again, and sign
-          in at Cloudflare with the account that has this domain.
+          Cloudflare OAuth did not finish. The previous authorization is unchanged. Start the connection again, and sign in at Cloudflare with the account that
+          has this domain.
         </p>
       ) : null}
       {firewallWarning ? (
@@ -1571,8 +1497,8 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
       ) : null}
       {tokenCopyLeft ? (
         <p className="form-warning" role="alert">
-          The domain is disconnected, but a copy of its Cloudflare token may still be on the server. Revoke the token at
-          Cloudflare, or delete the file that <code>journalctl --namespace=+redgres -u redgres</code> names.
+          The domain is disconnected, but a copy of its Cloudflare token may still be on the server. Revoke the token at Cloudflare, or delete the file that{" "}
+          <code>journalctl --namespace=+redgres -u redgres</code> names.
         </p>
       ) : null}
       {statusError && !closedHere ? <LoadProblem text={statusError} onRetry={refresh} /> : null}
@@ -1587,9 +1513,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
           <Icon name="ok" />
           <span>
             <span className="bidi-isolate identifier">{displayText(applyResult.zone ?? "")}</span>{" "}
-            {applyResult.dns_provider === "manual"
-              ? "is saved. Add the records below at your DNS provider."
-              : "is connected. Continue with the next step."}
+            {applyResult.dns_provider === "manual" ? "is saved. Add the records below at your DNS provider." : "is connected. Continue with the next step."}
           </span>
         </p>
       ) : null}
@@ -1640,9 +1564,8 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
           title="Replace existing Cloudflare entries?"
           description={
             <>
-              Cloudflare already has DNS records or Access apps that Redgres did not create for these hostnames:{" "}
-              {replaceTitles.join(", ")}. Continuing deletes and replaces them, and whatever uses them now stops
-              working. Nothing has changed yet. Type the exact console hostname to replace them.
+              Cloudflare already has DNS records or Access apps that Redgres did not create for these hostnames: {replaceTitles.join(", ")}. Continuing deletes
+              and replaces them, and whatever uses them now stops working. Nothing has changed yet. Type the exact console hostname to replace them.
             </>
           }
           hostname={hostname.trim().toLowerCase()}
@@ -1681,9 +1604,8 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
           title="Disconnect this domain?"
           description={
             <>
-              Deletes the tunnel, DNS records and Access apps Redgres created. Other records in your zone stay. To open
-              the console afterwards, run this on your own computer, then go to <code>http://127.0.0.1:8790</code>. Use
-              your own port if you changed 8790.
+              Deletes the tunnel, DNS records and Access apps Redgres created. Other records in your zone stay. To open the console afterwards, run this on your
+              own computer, then go to <code>http://127.0.0.1:8790</code>. Use your own port if you changed 8790.
               <code className="command-line">ssh -L 8790:127.0.0.1:8790 root@your-server</code>
               Type <span className="bidi-isolate identifier">{displayText(status.hostname)}</span> to confirm.
             </>
@@ -1709,9 +1631,8 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
           title="Close the setup address?"
           description={
             <>
-              Do this only if you can sign in at{" "}
-              <span className="bidi-isolate identifier">https://{displayText(status.hostname)}</span>. The setup
-              address closes for good. Type the hostname to confirm.
+              Do this only if you can sign in at <span className="bidi-isolate identifier">https://{displayText(status.hostname)}</span>. The setup address
+              closes for good. Type the hostname to confirm.
             </>
           }
           hostname={status.hostname}
@@ -1733,13 +1654,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
   );
 }
 
-function DomainActivityPanel({
-  activity,
-  fallbackBusy,
-}: {
-  activity?: DomainActivity;
-  fallbackBusy?: boolean;
-}) {
+function DomainActivityPanel({ activity, fallbackBusy }: { activity?: DomainActivity; fallbackBusy?: boolean }) {
   const steps = Array.isArray(activity?.steps) ? activity.steps : [];
   const visible = steps
     .map((step) => {
@@ -1756,10 +1671,7 @@ function DomainActivityPanel({
         raw: step,
       };
     })
-    .filter(
-      (row): row is { key: string; label: string; state: string; failure: string | null; raw: DomainActivityStep } =>
-        row !== null,
-    );
+    .filter((row): row is { key: string; label: string; state: string; failure: string | null; raw: DomainActivityStep } => row !== null);
 
   if (visible.length === 0 && !fallbackBusy) {
     return null;

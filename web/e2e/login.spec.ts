@@ -9,8 +9,8 @@ const viewports = [
 
 async function waitForLogin(page: Page) {
   await page.goto("/");
-    await expect(page.getByRole("heading", { name: "Redgres" })).toBeAttached();
-    await expect(page.locator(".brand-logo-login .brand-logo-light")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Redgres" })).toBeAttached();
+  await expect(page.locator(".brand-logo-login .brand-logo-light")).toBeVisible();
   await expect(page.getByLabel("Username")).toBeVisible();
   await expect(page.getByLabel("Password", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
@@ -43,7 +43,12 @@ test.describe("login viewports", () => {
 });
 
 test("nothing stands beside the sign-in page, and the logo and the button of the theme stand on its edges", async ({ page }) => {
-  for (const [width, height] of [[768, 1024], [1024, 768], [1280, 800], [1600, 1000]]) {
+  for (const [width, height] of [
+    [768, 1024],
+    [1024, 768],
+    [1280, 800],
+    [1600, 1000],
+  ]) {
     await page.setViewportSize({ width, height });
     await waitForLogin(page);
     const right = await page.locator(".login-page").evaluate((node) => node.getBoundingClientRect().right);
@@ -75,10 +80,7 @@ test("login does not persist credentials", async ({ page }) => {
   expect(page.url()).not.toMatch(/password=/i);
   const stored = await page.evaluate(() => {
     const keys = [...Object.keys(localStorage), ...Object.keys(sessionStorage)];
-    const values = [
-      ...Object.values(localStorage),
-      ...Object.values(sessionStorage),
-    ];
+    const values = [...Object.values(localStorage), ...Object.values(sessionStorage)];
     return { keys, values };
   });
   for (const key of stored.keys) {

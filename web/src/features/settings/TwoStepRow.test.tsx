@@ -19,18 +19,21 @@ function Row() {
 /** The server: what it says about the second step now, and its answers to what is done, in their order. */
 function open(state: TwoStep, ...answers: Answer[]) {
   const server = { state, sent: [] as Sent[] };
-  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
-    if (init?.method !== "POST") {
-      return Response.json(server.state);
-    }
-    expect(new Headers(init.headers).get("X-CSRF-Token")).toBe("token");
-    server.sent.push({ path: url.replace("/api/v1/auth/two-step/", ""), body: JSON.parse(String(init.body)) });
-    const [status, body] = answers.shift()!;
-    if (status === lost) {
-      throw new TypeError("Failed to fetch");
-    }
-    return new Response(body === undefined ? null : JSON.stringify(body), { status });
-  }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method !== "POST") {
+        return Response.json(server.state);
+      }
+      expect(new Headers(init.headers).get("X-CSRF-Token")).toBe("token");
+      server.sent.push({ path: url.replace("/api/v1/auth/two-step/", ""), body: JSON.parse(String(init.body)) });
+      const [status, body] = answers.shift()!;
+      if (status === lost) {
+        throw new TypeError("Failed to fetch");
+      }
+      return new Response(body === undefined ? null : JSON.stringify(body), { status });
+    }),
+  );
   render(<Row />);
   return server;
 }
@@ -68,7 +71,11 @@ it("turns the second step on: the password, the key, a code, and the recovery co
   press("Turn on");
 
   const dialog = await screen.findByRole("dialog", { name: "The second step is on" });
-  expect(within(dialog).getAllByRole("listitem").map((item) => item.textContent)).toEqual(codes);
+  expect(
+    within(dialog)
+      .getAllByRole("listitem")
+      .map((item) => item.textContent),
+  ).toEqual(codes);
   expect(screen.queryByText(/JBSW/)).not.toBeInTheDocument();
   // Nothing of them was kept, so closing asks first.
   press("Done");

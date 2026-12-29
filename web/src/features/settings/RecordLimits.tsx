@@ -46,9 +46,7 @@ export default function RecordLimits({ csrf, answer }: { csrf: string; answer: S
               onSaved={(mb) => saved({ limit_mb: mb })}
             >
               {storage.logs.used
-                ? `System ${formatSize(storage.logs.used.system_bytes)}, PostgreSQL with PgBouncer ${formatSize(
-                    storage.logs.used.database_bytes,
-                  )}.`
+                ? `System ${formatSize(storage.logs.used.system_bytes)}, PostgreSQL with PgBouncer ${formatSize(storage.logs.used.database_bytes)}.`
                 : "The size cannot be read right now."}{" "}
               Checked every hour, the oldest go first.
             </KeepRow>
@@ -66,16 +64,12 @@ export default function RecordLimits({ csrf, answer }: { csrf: string; answer: S
               onSaved={(days) => saved({ keep_days: days })}
             >
               {storage.audit.events > 0
-                ? `${countOf(storage.audit.events, "entry", "entries")}${
-                    storage.audit.oldest_at ? ` since ${formatDay(storage.audit.oldest_at)}` : ""
-                  }.`
+                ? `${countOf(storage.audit.events, "entry", "entries")}${storage.audit.oldest_at ? ` since ${formatDay(storage.audit.oldest_at)}` : ""}.`
                 : "No entries yet."}{" "}
               Never more than {formatCount(storage.audit.max_events)}.
             </KeepRow>
           </ul>
-          <p className="settings-note muted-copy">
-            The logs of Redis, pgAdmin and Redis Insight have a limit of their own: 30 MB each.
-          </p>
+          <p className="settings-note muted-copy">The logs of Redis, pgAdmin and Redis Insight have a limit of their own: 30 MB each.</p>
         </>
       ) : error ? null : (
         <>

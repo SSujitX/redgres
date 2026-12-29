@@ -25,7 +25,13 @@ for (const theme of ["light", "dark"] as const) {
     test.slow();
     await page.emulateMedia({ colorScheme: theme });
     await mockBackup(page);
-    for (const [name, state] of [["one", waitingState], ["several", several], ["plain", plain], ["unread", foreignState], ["quiet", quietState]] as const) {
+    for (const [name, state] of [
+      ["one", waitingState],
+      ["several", several],
+      ["plain", plain],
+      ["unread", foreignState],
+      ["quiet", quietState],
+    ] as const) {
       await mockCare(page, state);
       await page.goto("/updates");
       await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
@@ -104,10 +110,19 @@ test("the window stays usable in a low window and with long notes", async ({ she
   await mockBackup(page);
   const long = {
     ...notes140,
-    sections: [{ kind: "upgrade", items: Array.from({ length: 24 }, (_, index) => [{ text: `Note ${index + 1}: ${"what behaves differently ".repeat(4)}now. And more.` }]) }],
+    sections: [
+      {
+        kind: "upgrade",
+        items: Array.from({ length: 24 }, (_, index) => [{ text: `Note ${index + 1}: ${"what behaves differently ".repeat(4)}now. And more.` }]),
+      },
+    ],
   };
   await mockCare(page, { ...waitingState, release: { installed: "1.3.0", latest: "1.4.0", newer: true, notes: [long] } });
-  for (const size of [{ width: 390, height: 844 }, { width: 640, height: 400 }, { width: 1280, height: 800 }]) {
+  for (const size of [
+    { width: 390, height: 844 },
+    { width: 640, height: 400 },
+    { width: 1280, height: 800 },
+  ]) {
     const label = `${size.width}x${size.height}`;
     await page.setViewportSize(size);
     await page.goto("/updates");
@@ -170,7 +185,16 @@ test("the way to the upgrade is large enough for a finger", async ({ browser }) 
   const page = await context.newPage();
   await page.route("**/api/v1/**", (route) => route.fulfill({ status: 404, json: {} }));
   await page.route("**/api/v1/session", (route) =>
-    route.fulfill({ json: { owner: { username: "owner" }, csrf_token: "c".repeat(64), capabilities: ["platform.read"], tool_links: {}, version: "1.3.0", request_id: "1".repeat(32) } }),
+    route.fulfill({
+      json: {
+        owner: { username: "owner" },
+        csrf_token: "c".repeat(64),
+        capabilities: ["platform.read"],
+        tool_links: {},
+        version: "1.3.0",
+        request_id: "1".repeat(32),
+      },
+    }),
   );
   await mockBackup(page);
   await mockCare(page, waitingState);

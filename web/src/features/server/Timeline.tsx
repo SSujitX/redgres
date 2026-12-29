@@ -148,7 +148,12 @@ export default function Timeline({ stats, points, everyMs, complete, strained, s
         const { name, up, down } = track;
         const most = down ? roof(highest(points, up, down)) : 100;
         const base = down ? 50 : 100;
-        const sides: [Measure, number][] = down ? [[up, -50], [down, 50]] : [[up, -100]];
+        const sides: [Measure, number][] = down
+          ? [
+              [up, -50],
+              [down, 50],
+            ]
+          : [[up, -100]];
         return (
           <div className={down ? "track track-two" : "track"} key={name}>
             <div className="track-reading">
@@ -187,9 +192,7 @@ export default function Timeline({ stats, points, everyMs, complete, strained, s
           </div>
         );
       })}
-      {since ? (
-        <p className="timeline-since">Redgres measures while it runs, and began at {clock(since).slice(0, 5)} UTC.</p>
-      ) : null}
+      {since ? <p className="timeline-since">Redgres measures while it runs, and began at {clock(since).slice(0, 5)} UTC.</p> : null}
     </section>
   );
 }

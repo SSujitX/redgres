@@ -38,13 +38,7 @@ function wholeWords(line: string, indented: boolean): ReactNode[] {
     .split(/(\s+(?![\\`]$|["'](?:\s|$))|\0)/)
     .map((word, index) => (
       <Fragment key={index}>
-        {word === "\0" ? (
-          <wbr />
-        ) : word.trim() !== "" && (/[^\w.]/.test(word) || (indented && index === 0)) ? (
-          <span>{wholeNames(word)}</span>
-        ) : (
-          word
-        )}
+        {word === "\0" ? <wbr /> : word.trim() !== "" && (/[^\w.]/.test(word) || (indented && index === 0)) ? <span>{wholeNames(word)}</span> : word}
       </Fragment>
     ));
 }

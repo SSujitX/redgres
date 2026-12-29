@@ -90,9 +90,7 @@ test("a part that another page leads to stays below the top bar while the parts 
 
 for (const viewport of viewports) {
   for (const last of ["postgres/access", "storage", "settings/changes", "alerts"]) {
-    test(`a part comes as far up as the page allows at ${viewport.width}x${viewport.height} with ${last} last`, async ({
-      shellPage: page,
-    }) => {
+    test(`a part comes as far up as the page allows at ${viewport.width}x${viewport.height} with ${last} last`, async ({ shellPage: page }) => {
       await page.setViewportSize(viewport);
       await mockAccess(page);
       await page.route(`**/api/v1/${last}`, async (route) => {

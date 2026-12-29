@@ -42,10 +42,10 @@ export function PostgresDatabases() {
       </Terms>
       <H2>Duplicate a database</H2>
       <p>
-        <Ui>Duplicate</Ui> makes a copy with another name and another user, for example to test a change. The connections
-        to the original are ended first, because PostgreSQL cannot copy a database in use. Until the copy is complete,
-        applications cannot use the original either. That takes seconds for a small database and minutes for a large one,
-        so choose a quiet moment. Afterwards use <Ui>Reveal</Ui> on the copy to see its password.
+        <Ui>Duplicate</Ui> makes a copy with another name and another user, for example to test a change. The
+        connections to the original are ended first, because PostgreSQL cannot copy a database in use. Until the copy is
+        complete, applications cannot use the original either. That takes seconds for a small database and minutes for a
+        large one, so choose a quiet moment. Afterwards use <Ui>Reveal</Ui> on the copy to see its password.
       </p>
       <p>
         An application that connects again at once can come in just before the copy begins. Then nothing is copied, and
@@ -54,14 +54,18 @@ export function PostgresDatabases() {
       </p>
       <p>
         If a part of the database belongs to a user that was made by hand, nothing is copied either. Give it to the user
-        of the database first, as <DocLink to="postgres-databases" at="Tables of another user">below</DocLink>.
+        of the database first, as{" "}
+        <DocLink to="postgres-databases" at="Tables of another user">
+          below
+        </DocLink>
+        .
       </p>
       <H2>How many connections it may use</H2>
       <p>
         The page of a database says how many connections its user holds, for example 7 of 20. When all are in use,
         PostgreSQL refuses the next one, and the application says <code>too many connections for role</code>. Open{" "}
-        <Ui>Settings, extensions and data removal</Ui> and choose <Ui>Change</Ui> beside <Ui>Connections at most</Ui>. You
-        can enter 2 to 500, or take the limit away.
+        <Ui>Settings, extensions and data removal</Ui> and choose <Ui>Change</Ui> beside <Ui>Connections at most</Ui>.
+        You can enter 2 to 500, or take the limit away.
       </p>
       <p>
         All databases share the connections of PostgreSQL: 200 on a server with 4 GB of memory or more, and 100 on a
@@ -73,13 +77,11 @@ export function PostgresDatabases() {
       <H2>A database that was made by hand</H2>
       <p>
         Somebody made it in psql or pgAdmin. The list says <Ui>Made by hand</Ui>. PostgreSQL lets nobody change a user
-        without a right on that user, and Redgres has it only for users that it made. So a new password, a copy, a restore,
-        a download and deleting do not work, and the page <Ui>Activity</Ui> cannot end its connections. The backups on
-        this server have the database.
+        without a right on that user, and Redgres has it only for users that it made. So a new password, a copy, a
+        restore, a download and deleting do not work, and the page <Ui>Activity</Ui> cannot end its connections. The
+        backups on this server have the database.
       </p>
-      <p>
-        This command gives Redgres the right. It is the same one that it has on its own users.
-      </p>
+      <p>This command gives Redgres the right. It is the same one that it has on its own users.</p>
       <Cmd id="postgres-take-over" />
       <p>
         Then choose <Ui>Rotate</Ui>, because Redgres does not know the password yet, and put the new URL into your
@@ -87,30 +89,30 @@ export function PostgresDatabases() {
         <Ui>Back up now</Ui> as well.
       </p>
       <p>
-        If the user has rights of an administrator, Redgres would get them too, so the command refuses it. A database that
-        belongs to <code>postgres</code> does not even stand in the list. Give such a database a user of its own, and then
-        everything in it with the command below. Your application has to sign in as the new user afterwards.
+        If the user has rights of an administrator, Redgres would get them too, so the command refuses it. A database
+        that belongs to <code>postgres</code> does not even stand in the list. Give such a database a user of its own,
+        and then everything in it with the command below. Your application has to sign in as the new user afterwards.
       </p>
       <Cmd id="postgres-own-user" />
       <H2>Tables of another user</H2>
       <p>
-        If you restored a dump as <code>postgres</code>, or made tables in pgAdmin, they belong to <code>postgres</code>.
-        The application then says <code>permission denied for table</code>, and the page of the database names the owner
-        beside each table. This gives them to the user of the database.
+        If you restored a dump as <code>postgres</code>, or made tables in pgAdmin, they belong to <code>postgres</code>
+        . The application then says <code>permission denied for table</code>, and the page of the database names the
+        owner beside each table. This gives them to the user of the database.
       </p>
       <Cmd id="postgres-give-owner" />
       <H2>Empty all tables</H2>
       <p>
         Open <Ui>Settings, extensions and data removal</Ui> and choose <Ui>Empty tables</Ui>. It removes every row of
-        every table. The tables, the user and the password stay. PostgreSQL calls this TRUNCATE. You type the name of the
-        database and your Redgres password.
+        every table. The tables, the user and the password stay. PostgreSQL calls this TRUNCATE. You type the name of
+        the database and your Redgres password.
       </p>
       <H2>Delete a database</H2>
       <p>
-        <Ui>Delete database</Ui> stands in the same place. It deletes the database with everything in it. PostgreSQL calls
-        this DROP DATABASE. Redgres allows it only if the last backup is from the last 24 hours, passed its restore test,
-        and has left this server. So choose <Ui>Back up now</Ui> on the page <Ui>Backup and restore</Ui>, download the new backup
-        or send it away with <Ui>Copy now</Ui>, then delete the database.
+        <Ui>Delete database</Ui> stands in the same place. It deletes the database with everything in it. PostgreSQL
+        calls this DROP DATABASE. Redgres allows it only if the last backup is from the last 24 hours, passed its
+        restore test, and has left this server. So choose <Ui>Back up now</Ui> on the page <Ui>Backup and restore</Ui>,
+        download the new backup or send it away with <Ui>Copy now</Ui>, then delete the database.
       </p>
       <p>
         If it was a mistake, the database can come back for 30 days:{" "}
@@ -147,8 +149,8 @@ export function PostgresRows() {
       </Lead>
       <H2>Look at rows</H2>
       <p>
-        <Ui>Search rows</Ui> looks for a text in the table. You choose 25, 50, 100 or 200 rows for a page. Long values are
-        cut in the table; <Ui>Open row</Ui>, at the start of a row, shows one row as a form with its values whole.
+        <Ui>Search rows</Ui> looks for a text in the table. You choose 25, 50, 100 or 200 rows for a page. Long values
+        are cut in the table; <Ui>Open row</Ui>, at the start of a row, shows one row as a form with its values whole.
       </p>
       <H2>Allow changes first</H2>
       <p>
@@ -190,7 +192,8 @@ export function PostgresRows() {
       <H2>What can go wrong</H2>
       <Terms>
         <Term name="A row changed or was deleted since you loaded it">
-          An application was faster. Nothing was saved. Choose <Ui>Refresh rows</Ui>, look again, and repeat your change.
+          An application was faster. Nothing was saved. Choose <Ui>Refresh rows</Ui>, look again, and repeat your
+          change.
         </Term>
         <Term name="Another session has locked this table">
           Some work on the table is not finished. Try again in a moment. If it stays, the page <Ui>Activity</Ui> shows
@@ -268,72 +271,70 @@ export function PostgresConnect() {
       <p>
         A usual setup is pooled for the running application and direct for its migrations. Many finished applications
         migrate by themselves when they start. Look for a second setting for the direct URL, such as{" "}
-        <code>DIRECT_DATABASE_URL</code> of Umami. If there is only one, give it the direct URL. If you installed without
-        PgBouncer, use 5432 for everything.
+        <code>DIRECT_DATABASE_URL</code> of Umami. If there is only one, give it the direct URL. If you installed
+        without PgBouncer, use 5432 for everything.
       </p>
       <H2>PHP, Laravel and Go with lib/pq</H2>
       <p>
         At the pooled port these programs lose rows or mix up answers, often without an error. PgBouncer gives each
         transaction the connection that is free, and the way in which they prepare a statement does not fit that. One
-        setting repairs it. At port 5432 they are right without it, but a user may hold only 20 connections there. The usual
-        packages for Node.js, Rails, Java, .NET, Rust and Elixir need nothing like this, and neither do psycopg and asyncpg
-        for Python and pgx for Go.
+        setting repairs it. At port 5432 they are right without it, but a user may hold only 20 connections there. The
+        usual packages for Node.js, Rails, Java, .NET, Rust and Elixir need nothing like this, and neither do psycopg
+        and asyncpg for Python and pgx for Go.
       </p>
       <Terms>
         <Term name="Laravel">
-          With PHP older than 8.4, or with a libpq older than 17, a transaction with one insert is lost, and Laravel says that
-          it worked. One with several statements stops with <code>SQLSTATE[25P02]</code>. Most servers have one of the two:{" "}
-          <code>php -i</code> names both versions. Add the line below to the connection <code>pgsql</code> in{" "}
-          <code>config/database.php</code>.
+          With PHP older than 8.4, or with a libpq older than 17, a transaction with one insert is lost, and Laravel
+          says that it worked. One with several statements stops with <code>SQLSTATE[25P02]</code>. Most servers have
+          one of the two: <code>php -i</code> names both versions. Add the line below to the connection{" "}
+          <code>pgsql</code> in <code>config/database.php</code>.
         </Term>
       </Terms>
-      <Example title="Laravel, in config/database.php, in the connection pgsql">
-        {laravelLine}
-      </Example>
+      <Example title="Laravel, in config/database.php, in the connection pgsql">{laravelLine}</Example>
       <p>
         The line asks for the version of PHP, because the setting has a new name from 8.5 on. Other guides name{" "}
-        <code>PDO::ATTR_EMULATE_PREPARES</code> for Laravel. It saves the rows too, but Laravel 12 and older then
-        send true and false as numbers, and a boolean column refuses them.
+        <code>PDO::ATTR_EMULATE_PREPARES</code> for Laravel. It saves the rows too, but Laravel 12 and older then send
+        true and false as numbers, and a boolean column refuses them.
       </p>
       <Terms>
         <Term name="PHP with PDO">
-          The same happens with PDO alone, unless <code>PDO::ATTR_EMULATE_PREPARES</code> is <code>true</code>, as in the
-          example for PHP below. <code>pg_query_params</code> needs nothing.
+          The same happens with PDO alone, unless <code>PDO::ATTR_EMULATE_PREPARES</code> is <code>true</code>, as in
+          the example for PHP below. <code>pg_query_params</code> needs nothing.
         </Term>
         <Term name="A finished program in PHP">
-          If you do not change its files yourself, give it port 5432. In a container, for example, a line that you add to
-          them is gone after the next update, and rows get lost again.
+          If you do not change its files yourself, give it port 5432. In a container, for example, a line that you add
+          to them is gone after the next update, and rows get lost again.
         </Term>
         <Term name="Go with lib/pq">
-          Answers get mixed up, and rows land in the wrong table. The URL needs <code>binary_parameters=yes</code>, which the
-          choice <Ui>Go with lib/pq</Ui> on the page of a database adds. You know this package by its messages, which begin
-          with <code>pq:</code>.
+          Answers get mixed up, and rows land in the wrong table. The URL needs <code>binary_parameters=yes</code>,
+          which the choice <Ui>Go with lib/pq</Ui> on the page of a database adds. You know this package by its
+          messages, which begin with <code>pq:</code>.
         </Term>
         <Term name="Gitea">
-          It uses lib/pq. In <code>app.ini</code>, below <code>[database]</code>, write the setting behind the name of the
-          database: <code>NAME = gitea?binary_parameters=yes</code>. In a container this is{" "}
+          It uses lib/pq. In <code>app.ini</code>, below <code>[database]</code>, write the setting behind the name of
+          the database: <code>NAME = gitea?binary_parameters=yes</code>. In a container this is{" "}
           <code>GITEA__database__NAME</code>.
         </Term>
         <Term name="Another finished program in Go">
-          Grafana, Mattermost, Miniflux, Memos, listmonk, Gatus, Woodpecker, Semaphore, Shiori and Dex use lib/pq as well,
-          and there are more. If a program takes a whole URL, give it the one for lib/pq. Grafana takes it as{" "}
-          <code>GF_DATABASE_URL</code>, with <code>postgres://</code> at the beginning. If a program asks for each part by
-          itself, look for a place for more parameters, such as <code>params</code> of listmonk. Without such a place, as in
-          Dex, give it port 5432. If a program answers <code>unsupported startup parameter</code>, it uses pgx and takes{" "}
-          <Ui>Most programs</Ui>.
+          Grafana, Mattermost, Miniflux, Memos, listmonk, Gatus, Woodpecker, Semaphore, Shiori and Dex use lib/pq as
+          well, and there are more. If a program takes a whole URL, give it the one for lib/pq. Grafana takes it as{" "}
+          <code>GF_DATABASE_URL</code>, with <code>postgres://</code> at the beginning. If a program asks for each part
+          by itself, look for a place for more parameters, such as <code>params</code> of listmonk. Without such a
+          place, as in Dex, give it port 5432. If a program answers <code>unsupported startup parameter</code>, it uses
+          pgx and takes <Ui>Most programs</Ui>.
         </Term>
         <Term name="Python with pg8000">It mixes up answers in the same way. Give it the direct URL.</Term>
         <Term name="Prepared statements switched off">
-          Many guides say to switch them off behind PgBouncer. With sqlx for Rust, and with <code>describe_exec</code> of
-          pgx, this is what mixes up the answers. Leave both as they are by default.
+          Many guides say to switch them off behind PgBouncer. With sqlx for Rust, and with <code>describe_exec</code>{" "}
+          of pgx, this is what mixes up the answers. Leave both as they are by default.
         </Term>
       </Terms>
       <p>
-        <b>If such a program ran without its setting</b>, change it now, and restart everything that belongs to it, also the
-        workers of a queue. Laravel wants <code>php artisan config:cache</code> again if you use that. Then look at the data
-        from the day on which the program began to use port 6432: what is missing, and with Go also what stands in the wrong
-        table. In <Ui>Logs</Ui>, under <Ui>Database server</Ui>, lines with <code>pdo_stmt_</code> come from PHP without the setting.
-        What was lost is in no backup, because PostgreSQL never kept it.
+        <b>If such a program ran without its setting</b>, change it now, and restart everything that belongs to it, also
+        the workers of a queue. Laravel wants <code>php artisan config:cache</code> again if you use that. Then look at
+        the data from the day on which the program began to use port 6432: what is missing, and with Go also what stands
+        in the wrong table. In <Ui>Logs</Ui>, under <Ui>Database server</Ui>, lines with <code>pdo_stmt_</code> come
+        from PHP without the setting. What was lost is in no backup, because PostgreSQL never kept it.
       </p>
       <H2>Many websites on one server</H2>
       <p>
@@ -387,9 +388,9 @@ export function PostgresConnect() {
         Two more limits protect the websites from each other. A transaction that was opened and then does nothing for 10
         minutes is ended, because it holds its connection and its locks. And the temporary files of one query may take a
         tenth of the disk. A project can lift the first one for its user, with{" "}
-        <code>ALTER ROLE CURRENT_USER SET idle_in_transaction_session_timeout = 0</code>. That counts for new connections,
-        and on the pooled port after an hour at most, because PgBouncer goes on with the ones it has. Neither of the two
-        ends a backup, or a restore in the console.
+        <code>ALTER ROLE CURRENT_USER SET idle_in_transaction_session_timeout = 0</code>. That counts for new
+        connections, and on the pooled port after an hour at most, because PgBouncer goes on with the ones it has.
+        Neither of the two ends a backup, or a restore in the console.
       </p>
       <p>
         You can change all of these numbers: those of PostgreSQL in <code>redgres-limits.conf</code>, in the folder{" "}
@@ -402,9 +403,9 @@ export function PostgresConnect() {
       <Cmd id="pgbouncer-reload" />
       <H2>Encryption</H2>
       <p>
-        PgBouncer accepts encrypted connections only, and PostgreSQL offers encryption. Use{" "}
-        <code>sslmode=require</code>. Until a domain is connected, both use a certificate the server made for itself. It
-        encrypts, but a program that checks the name will refuse it. The examples below work with it.
+        PgBouncer accepts encrypted connections only, and PostgreSQL offers encryption. Use <code>sslmode=require</code>
+        . Until a domain is connected, both use a certificate the server made for itself. It encrypts, but a program
+        that checks the name will refuse it. The examples below work with it.
       </p>
       <p>
         With a domain, both get a real certificate for the name <code>db.example.com</code>. A program that connects to
@@ -414,8 +415,8 @@ export function PostgresConnect() {
       <H2>The URLs in the console</H2>
       <p>
         Every database has a <Ui>Direct URL</Ui> and, with PgBouncer, a <Ui>Pooled URL</Ui>. While access is closed they
-        name <code>127.0.0.1</code> and work for programs on this server. Once access is open they name the address of the
-        server, or your domain, and work from the computers you let in.
+        name <code>127.0.0.1</code> and work for programs on this server. Once access is open they name the address of
+        the server, or your domain, and work from the computers you let in.
       </p>
       <p>
         The copied URL contains the real password. Put it into the settings of your application, not into its source
@@ -425,18 +426,21 @@ export function PostgresConnect() {
       <p>Some programs do not take the URL as it is:</p>
       <Terms>
         <Term name="Java">
-          <code>jdbc:postgresql://127.0.0.1:6432/DATABASE?sslmode=require</code>, with user and password in settings of their
-          own.
+          <code>jdbc:postgresql://127.0.0.1:6432/DATABASE?sslmode=require</code>, with user and password in settings of
+          their own.
         </Term>
         <Term name=".NET with Npgsql">
-          <code>Host=127.0.0.1;Port=6432;Database=DATABASE;Username=PROJECT_USER;Password=PASSWORD;SSL Mode=Require</code>
+          <code>
+            Host=127.0.0.1;Port=6432;Database=DATABASE;Username=PROJECT_USER;Password=PASSWORD;SSL Mode=Require
+          </code>
         </Term>
         <Term name="SQLAlchemy with asyncpg">
           <code>postgresql+asyncpg://</code> at the beginning, and <code>ssl=require</code> in place of{" "}
           <code>sslmode=require</code>.
         </Term>
         <Term name="Ecto">
-          <code>ssl: [verify: :verify_none]</code> beside the <code>url</code>. It does not look at <code>sslmode</code>.
+          <code>ssl: [verify: :verify_none]</code> beside the <code>url</code>. It does not look at <code>sslmode</code>
+          .
         </Term>
       </Terms>
       <p>
@@ -445,33 +449,34 @@ export function PostgresConnect() {
       </p>
       <H2>Node.js and Prisma</H2>
       <p>
-        Everywhere else <code>sslmode=require</code> means: encrypt. The package <code>pg</code> of Node.js also checks the
-        certificate, and refuses the one that the server made for itself. So the choice <Ui>Node.js with pg</Ui> on the page
-        of a database adds <code>uselibpqcompat=true</code>, which gives the word its usual meaning. It is for this package
-        and what is built on it, and not for everything that runs in Node.js.
+        Everywhere else <code>sslmode=require</code> means: encrypt. The package <code>pg</code> of Node.js also checks
+        the certificate, and refuses the one that the server made for itself. So the choice <Ui>Node.js with pg</Ui> on
+        the page of a database adds <code>uselibpqcompat=true</code>, which gives the word its usual meaning. It is for
+        this package and what is built on it, and not for everything that runs in Node.js.
       </p>
       <Terms>
         <Term name="pg from version 8.16 on">
-          Choose <Ui>Node.js with pg</Ui>, also for Prisma 7 and 8, Sequelize, TypeORM, and Drizzle with <code>pg</code>.
-          Some other packages around <code>pg</code> read the URL themselves. If one refuses it, or your <code>pg</code> is
-          older, give it host, user and <code>ssl</code> one by one, as in the examples below.
+          Choose <Ui>Node.js with pg</Ui>, also for Prisma 7 and 8, Sequelize, TypeORM, and Drizzle with <code>pg</code>
+          . Some other packages around <code>pg</code> read the URL themselves. If one refuses it, or your{" "}
+          <code>pg</code> is older, give it host, user and <code>ssl</code> one by one, as in the examples below.
         </Term>
         <Term name="The package postgres, and Bun">
-          Choose <Ui>Most programs</Ui>, also for Drizzle with <code>postgres</code>, which is called postgres.js, too. They
-          would send the additional word to the server, which refuses it.
+          Choose <Ui>Most programs</Ui>, also for Drizzle with <code>postgres</code>, which is called postgres.js, too.
+          They would send the additional word to the server, which refuses it.
         </Term>
         <Term name="Prisma up to version 6">
           Choose <Ui>Most programs</Ui>. It encrypts without a check of the certificate, as if{" "}
-          <code>sslaccept=accept_invalid_certs</code> stood there. If <Ui>Overview</Ui> shows a PgBouncer older than 1.24,
-          add <code>&amp;pgbouncer=true</code> to the pooled URL.
+          <code>sslaccept=accept_invalid_certs</code> stood there. If <Ui>Overview</Ui> shows a PgBouncer older than
+          1.24, add <code>&amp;pgbouncer=true</code> to the pooled URL.
         </Term>
       </Terms>
       <p>
         The URL encrypts with every choice, but it never proves that the server is yours. On this server and through a
-        tunnel that does not matter. With a domain you can have the check. Use the name <code>db.example.com</code>, write{" "}
-        <code>sslmode=verify-full</code> in place of <code>sslmode=require</code>, and leave <code>uselibpqcompat=true</code>{" "}
-        out. Prisma does not know <code>verify-full</code> up to version 6, and in no version for migrations. It would
-        check nothing and say nothing, so write <code>sslmode=require&amp;sslaccept=strict</code> there.
+        tunnel that does not matter. With a domain you can have the check. Use the name <code>db.example.com</code>,
+        write <code>sslmode=verify-full</code> in place of <code>sslmode=require</code>, and leave{" "}
+        <code>uselibpqcompat=true</code> out. Prisma does not know <code>verify-full</code> up to version 6, and in no
+        version for migrations. It would check nothing and say nothing, so write{" "}
+        <code>sslmode=require&amp;sslaccept=strict</code> there.
       </p>
       <H2>Open access to other computers</H2>
       <ol>
@@ -479,8 +484,8 @@ export function PostgresConnect() {
           Go to <Ui>Settings</Ui> and choose <Ui>Open access</Ui>, under <Ui>PostgreSQL</Ui>.
         </li>
         <li>
-          Check the <Ui>Address of this server</Ui>. It is what the connection URLs will name. With a domain it is already
-          decided.
+          Check the <Ui>Address of this server</Ui>. It is what the connection URLs will name. With a domain it is
+          already decided.
         </li>
         <li>
           Say who may connect. Enter the addresses of your other computers, one per line, or a network such as{" "}
@@ -493,9 +498,9 @@ export function PostgresConnect() {
         <li>Copy the URL of the database again. It now names the address of the server.</li>
       </ol>
       <p>
-        From other computers only project users can sign in, only to their own databases, and only encrypted. If the firewall of
-        this server is on, Redgres adds its rules there. A firewall of your hosting company is out of its reach: let ports 5432 and 6432
-        through in its control panel as well.
+        From other computers only project users can sign in, only to their own databases, and only encrypted. If the
+        firewall of this server is on, Redgres adds its rules there. A firewall of your hosting company is out of its
+        reach: let ports 5432 and 6432 through in its control panel as well.
       </p>
       <Terms>
         <Term name="A server with a fixed address">Enter this address. Nobody else gets as far as the password.</Term>
@@ -503,15 +508,15 @@ export function PostgresConnect() {
           Its address can change after some days, and then it no longer gets through. An SSH tunnel does not mind.
         </Term>
         <Term name="A service that names no fixed address">
-          Choose <Ui>Every address</Ui>. Anyone on the internet can then try to sign in, and only the passwords keep them
-          out. The ones Redgres makes are long enough for that. One you set by hand may not be.
+          Choose <Ui>Every address</Ui>. Anyone on the internet can then try to sign in, and only the passwords keep
+          them out. The ones Redgres makes are long enough for that. One you set by hand may not be.
         </Term>
         <Term name="Containers on this server">
-          They come from <code>172.16.0.0/12</code> and, once there are many, from <code>192.168.0.0/16</code>. Add both,
-          with the button of this name, and use the address of the server as host. A container with{" "}
-          <code>network_mode: host</code> is like a program on this server and uses <code>127.0.0.1</code> without opening
-          anything. If the server itself stands in such a network, at home or in an office, the other computers there can
-          then try a password as well.
+          They come from <code>172.16.0.0/12</code> and, once there are many, from <code>192.168.0.0/16</code>. Add
+          both, with the button of this name, and use the address of the server as host. A container with{" "}
+          <code>network_mode: host</code> is like a program on this server and uses <code>127.0.0.1</code> without
+          opening anything. If the server itself stands in such a network, at home or in an office, the other computers
+          there can then try a password as well.
         </Term>
         <Term name="IPv4 and IPv6">
           A computer can have an address of each kind, and it uses the one that fits the address of the server. Your
@@ -538,24 +543,20 @@ export function PostgresConnect() {
 SELECT oid, rolname, rolsuper, rolcreaterole FROM pg_roles ORDER BY oid DESC LIMIT 20;`}
       </Example>
       <p>
-        This deletes every role with the right to create roles from a number on. FIRST_OID is the <code>oid</code> of the
-        first one you did not make. A role that owns something stays, and psql says so.
+        This deletes every role with the right to create roles from a number on. FIRST_OID is the <code>oid</code> of
+        the first one you did not make. A role that owns something stays, and psql says so.
       </p>
       <Example title="In psql">
         {`SELECT format('DROP ROLE %I', rolname) FROM pg_roles
 WHERE rolcreaterole AND NOT rolsuper AND oid >= FIRST_OID \\gexec`}
       </Example>
-      <p>
-        Then change the password that was used, and open access again.
-      </p>
+      <p>Then change the password that was used, and open access again.</p>
       <H2>Through an SSH tunnel</H2>
       <p>
-        An SSH tunnel makes the ports of the server appear on the other computer. Everything between is encrypted, and no
-        port has to be opened. SERVER is the address of this server.
+        An SSH tunnel makes the ports of the server appear on the other computer. Everything between is encrypted, and
+        no port has to be opened. SERVER is the address of this server.
       </p>
-      <Example title="On the other computer">
-        ssh -N -L 5432:127.0.0.1:5432 -L 6432:127.0.0.1:6432 root@SERVER
-      </Example>
+      <Example title="On the other computer">ssh -N -L 5432:127.0.0.1:5432 -L 6432:127.0.0.1:6432 root@SERVER</Example>
       <p>
         While it runs, use <code>127.0.0.1</code> there as well. If port 5432 is taken on that computer, write{" "}
         <code>-L 15432:127.0.0.1:5432</code> and use 15432. For an application that runs day and night, let a service
@@ -579,8 +580,8 @@ SHOW hba_file;`}
       </p>
       <Example title="In pg_hba.conf">hostssl DATABASE PROJECT_USER ADDRESS/32 scram-sha-256</Example>
       <p>
-        Restart PostgreSQL, and look whether the last column of the rules shows a mistake. Then let port 5432 through the
-        firewall, for this address only.
+        Restart PostgreSQL, and look whether the last column of the rules shows a mistake. Then let port 5432 through
+        the firewall, for this address only.
       </p>
       <Cmd id="postgres-restart" />
       <Cmd id="postgres-access-rules" />
@@ -594,12 +595,13 @@ SHOW hba_file;`}
       <Cmd id="files-public-host" />
       <H2>Close it by hand</H2>
       <p>
-        Let PostgreSQL listen on this server only, and take the lines for other computers out of <code>pg_hba.conf</code>.
+        Let PostgreSQL listen on this server only, and take the lines for other computers out of{" "}
+        <code>pg_hba.conf</code>.
       </p>
       <Example title="In psql">ALTER SYSTEM SET listen_addresses = 'localhost';</Example>
       <p>
-        For PgBouncer, write <code>listen_addr = 127.0.0.1</code> in <code>/etc/pgbouncer/pgbouncer.ini</code>. Then restart
-        both, and look: ports 5432 and 6432 may only stand behind <code>127.0.0.1</code> or <code>[::1]</code>.
+        For PgBouncer, write <code>listen_addr = 127.0.0.1</code> in <code>/etc/pgbouncer/pgbouncer.ini</code>. Then
+        restart both, and look: ports 5432 and 6432 may only stand behind <code>127.0.0.1</code> or <code>[::1]</code>.
       </p>
       <Cmd id="postgres-restart" />
       <Cmd id="pgbouncer-restart" />
@@ -607,9 +609,9 @@ SHOW hba_file;`}
       <p>Remove the rules for both ports from the firewall as well.</p>
       <H2>Examples</H2>
       <p>
-        Replace DATABASE and PROJECT_USER, and on another computer <code>127.0.0.1</code> with the address of the server.
-        The passwords Redgres makes need no special treatment in a URL. The examples for programs read the password from the environment variable <code>DB_PASSWORD</code>, so it does not stand in
-        the code.
+        Replace DATABASE and PROJECT_USER, and on another computer <code>127.0.0.1</code> with the address of the
+        server. The passwords Redgres makes need no special treatment in a URL. The examples for programs read the
+        password from the environment variable <code>DB_PASSWORD</code>, so it does not stand in the code.
       </p>
       <Example title="psql, asks for the password">
         {'psql "host=127.0.0.1 port=5432 dbname=DATABASE user=PROJECT_USER sslmode=require"'}
@@ -631,8 +633,8 @@ const { rows } = await pool.query("SELECT now()");`}
       </Example>
       <p>
         <code>rejectUnauthorized: false</code> encrypts without checking the certificate. That is fine for{" "}
-        <code>127.0.0.1</code>. Under the name of your domain, write <code>ssl: true</code>, which checks it. The same with
-        one URL:{" "}
+        <code>127.0.0.1</code>. Under the name of your domain, write <code>ssl: true</code>, which checks it. The same
+        with one URL:{" "}
         <DocLink to="postgres-connect" at="Node.js and Prisma">
           Node.js and Prisma
         </DocLink>
@@ -749,8 +751,8 @@ $pdo = new PDO(
 echo $pdo->query('SELECT now()')->fetchColumn();`}
       </Example>
       <p>
-        Leave the line with <code>ATTR_EMULATE_PREPARES</code> in. Without it rows get lost at port 6432, and no error says
-        so. Laravel needs a line of its own:{" "}
+        Leave the line with <code>ATTR_EMULATE_PREPARES</code> in. Without it rows get lost at port 6432, and no error
+        says so. Laravel needs a line of its own:{" "}
         <DocLink to="postgres-connect" at="PHP, Laravel and Go with lib/pq">
           PHP, Laravel and Go with lib/pq
         </DocLink>
@@ -772,15 +774,15 @@ echo $pdo->query('SELECT now()')->fetchColumn();`}
           container changes, so add <Ui>Containers on this server</Ui> there.
         </Term>
         <Term name="Password authentication failed, SASL authentication failed, or no such user">
-          Wrong user or password. The pooled port uses the last two. Use <Ui>Reveal</Ui> and compare. A rotated password has
-          to be changed everywhere.
+          Wrong user or password. The pooled port uses the last two. Use <Ui>Reveal</Ui> and compare. A rotated password
+          has to be changed everywhere.
         </Term>
         <Term name="Permission denied for database">
           The user belongs to another database. Each user can open only its own.
         </Term>
         <Term name="Too many connections for role">
-          The user holds as many connections as it may, 20 unless you changed that. Use the pooled port, and a smaller pool
-          in the application, or{" "}
+          The user holds as many connections as it may, 20 unless you changed that. Use the pooled port, and a smaller
+          pool in the application, or{" "}
           <DocLink to="postgres-databases" at="How many connections it may use">
             allow it more
           </DocLink>
@@ -794,8 +796,8 @@ echo $pdo->query('SELECT now()')->fetchColumn();`}
           .
         </Term>
         <Term name="Self-signed certificate">
-          The program checks the certificate of the server, and there is no domain yet. For <code>pg</code> of Node.js choose{" "}
-          <Ui>Node.js with pg</Ui> below the URLs of the database, and copy again. See{" "}
+          The program checks the certificate of the server, and there is no domain yet. For <code>pg</code> of Node.js
+          choose <Ui>Node.js with pg</Ui> below the URLs of the database, and copy again. See{" "}
           <DocLink to="postgres-connect" at="Node.js and Prisma">
             Node.js and Prisma
           </DocLink>
@@ -806,20 +808,24 @@ echo $pdo->query('SELECT now()')->fetchColumn();`}
           .
         </Term>
         <Term name="Unsupported startup parameter, or unrecognized configuration parameter">
-          If it names <code>uselibpqcompat</code> or <code>binary_parameters</code>, the URL was copied for another kind of
-          program. Choose the right one below the URLs of the database, and copy it again.
+          If it names <code>uselibpqcompat</code> or <code>binary_parameters</code>, the URL was copied for another kind
+          of program. Choose the right one below the URLs of the database, and copy it again.
         </Term>
         <Term name="SQLSTATE[25P02]: current transaction is aborted">
-          An earlier statement of the same transaction failed. If the program is written in PHP and uses port 6432, a setting
-          is missing, and it loses rows as well. See{" "}
+          An earlier statement of the same transaction failed. If the program is written in PHP and uses port 6432, a
+          setting is missing, and it loses rows as well. See{" "}
           <DocLink to="postgres-connect" at="PHP, Laravel and Go with lib/pq">
             PHP, Laravel and Go with lib/pq
           </DocLink>
           .
         </Term>
-        <Term name={'Unnamed prepared statement does not exist, or bind message supplies 2 parameters, but prepared statement "" requires 1'}>
-          The program uses lib/pq, or another package that mixes up its statements at the pooled port. Stop it, because it can
-          write into the wrong table. Then give it its{" "}
+        <Term
+          name={
+            'Unnamed prepared statement does not exist, or bind message supplies 2 parameters, but prepared statement "" requires 1'
+          }
+        >
+          The program uses lib/pq, or another package that mixes up its statements at the pooled port. Stop it, because
+          it can write into the wrong table. Then give it its{" "}
           <DocLink to="postgres-connect" at="PHP, Laravel and Go with lib/pq">
             setting
           </DocLink>{" "}
@@ -830,9 +836,9 @@ echo $pdo->query('SELECT now()')->fetchColumn();`}
           <DocLink to="postgres-connect" at="PHP, Laravel and Go with lib/pq">
             one more setting
           </DocLink>
-          . With other programs the pooler knows the prepared statements to which the driver gives a name. It does not know
-          those that a program writes as SQL, with <code>PREPARE</code> and <code>EXECUTE</code>. Use port 5432 for those.
-          Python with psycopg needs the line of the example. .NET with <code>Max Auto Prepare</code> needs{" "}
+          . With other programs the pooler knows the prepared statements to which the driver gives a name. It does not
+          know those that a program writes as SQL, with <code>PREPARE</code> and <code>EXECUTE</code>. Use port 5432 for
+          those. Python with psycopg needs the line of the example. .NET with <code>Max Auto Prepare</code> needs{" "}
           <code>No Reset On Close=true</code>.
         </Term>
         <Term name="Cursor does not exist, or portal does not exist">
@@ -840,8 +846,8 @@ echo $pdo->query('SELECT now()')->fetchColumn();`}
           <code>{`"DISABLE_SERVER_SIDE_CURSORS": True`}</code> into <code>DATABASES</code>.
         </Term>
         <Term name="Unsupported jsonb version number">
-          The program uses lib/pq and gives it JSON as bytes, which does not work with <code>binary_parameters=yes</code>.
-          Give it the direct URL without that word.
+          The program uses lib/pq and gives it JSON as bytes, which does not work with{" "}
+          <code>binary_parameters=yes</code>. Give it the direct URL without that word.
         </Term>
         <Term name="Timed out trying to acquire a postgres advisory lock">
           The program migrated through the pooled port, and its lock stayed behind. On the page <Ui>Activity</Ui> choose{" "}
@@ -886,8 +892,8 @@ export function Credentials() {
       <Terms>
         <Term name="Saved">The vault has the password. Reveal works.</Term>
         <Term name="Not saved">
-          The database was made by hand, or its password was never saved here. Rotate makes a new one and saves it. For a
-          database that was made by hand,{" "}
+          The database was made by hand, or its password was never saved here. Rotate makes a new one and saves it. For
+          a database that was made by hand,{" "}
           <DocLink to="postgres-databases" at="A database that was made by hand">
             hand it over
           </DocLink>{" "}
@@ -897,22 +903,22 @@ export function Credentials() {
       </Terms>
       <H2>Redis passwords</H2>
       <p>
-        They lie in the same vault. On the page of a Redis user, <Ui>Copy</Ui> puts the whole URL into the clipboard, and{" "}
-        <Ui>Reveal</Ui> shows the password. Redis itself keeps only a fingerprint. Redgres compares it before it shows a
-        password, so you never get one that no longer works.
+        They lie in the same vault. On the page of a Redis user, <Ui>Copy</Ui> puts the whole URL into the clipboard,
+        and <Ui>Reveal</Ui> shows the password. Redis itself keeps only a fingerprint. Redgres compares it before it
+        shows a password, so you never get one that no longer works.
       </p>
       <p>
-        Users that were made with Redgres 1.3.0 or older have no saved password. <Ui>Rotate</Ui> makes a new one and saves
-        it, and the old one stops working. The same helps when somebody changed a password outside Redgres.
+        Users that were made with Redgres 1.3.0 or older have no saved password. <Ui>Rotate</Ui> makes a new one and
+        saves it, and the old one stops working. The same helps when somebody changed a password outside Redgres.
       </p>
       <p>
-        If the vault does not answer while you create or rotate, or on a server with the console alone, the password cannot
-        be saved. The ticket then says that it is shown once. If you lose it, rotate again.
+        If the vault does not answer while you create or rotate, or on a server with the console alone, the password
+        cannot be saved. The ticket then says that it is shown once. If you lose it, rotate again.
       </p>
       <H2>Tickets</H2>
       <p>
-        A ticket lives in the memory of this browser tab. Dismissing it, leaving the page or signing out clears it.
-        If the password could not be saved, Redgres asks before you leave whether you have copied it. Redgres never writes
+        A ticket lives in the memory of this browser tab. Dismissing it, leaving the page or signing out clears it. If
+        the password could not be saved, Redgres asks before you leave whether you have copied it. Redgres never writes
         passwords to the storage of the browser.
       </p>
       <p>
@@ -922,8 +928,8 @@ export function Credentials() {
       <H2>Change a password with a short pause</H2>
       <p>
         Rotating changes the password at once. Open connections go on, new ones need the new password. So the order is:
-        have the settings of the application open, rotate, paste the new password, restart the application. The gap is as
-        long as you need for that.
+        have the settings of the application open, rotate, paste the new password, restart the application. The gap is
+        as long as you need for that.
       </p>
       <H2>If a password leaked</H2>
       <ol>
@@ -938,9 +944,9 @@ export function Credentials() {
       <Cmd id="postgres-terminate-user" />
       <H2>Do not lose the vault key</H2>
       <p>
-        The key that opens the vault is a file on this server. Without it the databases and Redis still work, but no saved
-        password can be shown again. A backup that you download has it as well, and so has a copy that Redgres sends away.
-        If you have neither, keep a copy of the key:{" "}
+        The key that opens the vault is a file on this server. Without it the databases and Redis still work, but no
+        saved password can be shown again. A backup that you download has it as well, and so has a copy that Redgres
+        sends away. If you have neither, keep a copy of the key:{" "}
         <DocLink to="files-settings" at="Keep the keys somewhere safe">
           Keep the keys somewhere safe
         </DocLink>
@@ -959,14 +965,14 @@ export function PostgresSecurity() {
       </Lead>
       <H2>Access from other computers</H2>
       <p>
-        The first line says who gets as far as the password. <Ui>Change in Settings</Ui> leads to where you open and close
-        access.
+        The first line says who gets as far as the password. <Ui>Change in Settings</Ui> leads to where you open and
+        close access.
       </p>
       <Terms>
         <Term name="Closed">PostgreSQL answers programs on this server only. A new installation starts like this.</Term>
         <Term name="Open to 3 addresses">
-          Project users can connect from there. Settings shows which addresses those are. Take out the ones you no longer
-          need.
+          Project users can connect from there. Settings shows which addresses those are. Take out the ones you no
+          longer need.
         </Term>
         <Term name="Open to every address">
           Anyone on the internet can try to sign in. Name single addresses instead as soon as you can.
@@ -998,8 +1004,8 @@ export function PostgresSecurity() {
       </p>
       <H2>If a database is open to anyone</H2>
       <p>
-        Take the right away in psql, and give it to the user of the project. Replace DATABASE and PROJECT_USER. Each line
-        is one command and ends with a semicolon.
+        Take the right away in psql, and give it to the user of the project. Replace DATABASE and PROJECT_USER. Each
+        line is one command and ends with a semicolon.
       </p>
       <Cmd id="postgres-shell" />
       <Example title="In psql">
@@ -1039,7 +1045,9 @@ export function PostgresExtensions() {
         steps asks for your Redgres password.
       </Lead>
       <H2>What is on the list</H2>
-      <p>The list has five groups. Every row says what the extension is for, and in which of your databases it is on.</p>
+      <p>
+        The list has five groups. Every row says what the extension is for, and in which of your databases it is on.
+      </p>
       <Terms>
         <Term name="Search">
           Text that is nearly the same, words that sound alike, and pgvector, which finds the nearest vectors for search
@@ -1068,8 +1076,9 @@ export function PostgresExtensions() {
       <p>
         The row of an installed one also names its version. <Ui>The newest for PostgreSQL 19</Ui> means that the package
         sources of this server had no newer one at the last look. A package is built for one version of PostgreSQL, and
-        the page takes the one for yours, so what it installs fits the PostgreSQL that runs. An extension that comes with
-        PostgreSQL has the version that belongs to it. If you built one yourself, the page knows nothing of newer ones.
+        the page takes the one for yours, so what it installs fits the PostgreSQL that runs. An extension that comes
+        with PostgreSQL has the version that belongs to it. If you built one yourself, the page knows nothing of newer
+        ones.
       </p>
       <p>
         An API key that may read PostgreSQL sees the list and where each extension is on. No key can install one, turn
@@ -1081,15 +1090,15 @@ export function PostgresExtensions() {
           Open <Ui>Extensions</Ui> in the menu, under PostgreSQL.
         </li>
         <li>
-          A row that says <Ui>Not installed.</Ui> also says which version comes, for which PostgreSQL, how many
-          packages it takes and how large they are. Choose <Ui>Install</Ui>.
+          A row that says <Ui>Not installed.</Ui> also says which version comes, for which PostgreSQL, how many packages
+          it takes and how large they are. Choose <Ui>Install</Ui>.
         </li>
         <li>Enter your Redgres password. The page shows each step and what the server writes.</li>
       </ol>
       <p>
         Exactly the packages that the page counted are installed, from the package sources this server uses already. If
-        something changed since the page looked, nothing is installed and the page looks again. Installing never restarts
-        PostgreSQL, and no application loses its connection.
+        something changed since the page looked, nothing is installed and the page looks again. Installing never
+        restarts PostgreSQL, and no application loses its connection.
       </p>
       <p>
         After that the extension is on the server, and still off in every database. <Ui>Look again</Ui> asks the server
@@ -1122,8 +1131,8 @@ export function PostgresExtensions() {
       <p>
         Choose <Ui>Databases</Ui> in its row, then <Ui>Turn off</Ui> beside the database. That takes the extension out
         of this one database: its types and functions, and tables that the extension itself brought. PostgreSQL calls
-        this <code>DROP EXTENSION</code>. Your own tables and their rows stay. When one of them was added to the extension with{" "}
-        <code>ALTER EXTENSION</code>, it would go too, so Redgres refuses.
+        this <code>DROP EXTENSION</code>. Your own tables and their rows stay. When one of them was added to the
+        extension with <code>ALTER EXTENSION</code>, it would go too, so Redgres refuses.
       </p>
       <p>
         While a column, an index, a view or a function of the database still uses the extension, PostgreSQL refuses and
@@ -1164,8 +1173,8 @@ export function PostgresExtensions() {
       </p>
       <p>
         The user of a database that has it on sees the text of its own statements. Of the other databases it sees how
-        often statements ran and how long they took, and not what they say. Statements such as{" "}
-        <code>CREATE ROLE</code> are not kept, because their text can hold a password.
+        often statements ran and how long they took, and not what they say. Statements such as <code>CREATE ROLE</code>{" "}
+        are not kept, because their text can hold a password.
       </p>
       <p>
         Once loaded, it counts whether a database has it on or not, which costs a little with every query. To take it
@@ -1178,9 +1187,7 @@ export function PostgresExtensions() {
       </p>
       <H2>When the page says no</H2>
       <Case see="The package sources of this server do not offer it">
-        <p>
-          Redgres installs only from the package sources this server uses already, and turns none on by itself.
-        </p>
+        <p>Redgres installs only from the package sources this server uses already, and turns none on by itself.</p>
         <On system="rhel">
           <p>
             On AlmaLinux 9 this is PostGIS: it needs one library from the source CRB, which is off there. Turn it on,
@@ -1202,24 +1209,24 @@ export function PostgresExtensions() {
       </Case>
       <Case see="It needs the updates of this server first">
         <p>
-          Installing it would also change packages that are here already. Mostly that is PostgreSQL, because the extension
-          was built for a newer update of it, and PostgreSQL would restart on the way. This page never does that. Choose{" "}
-          <Ui>Open updates</Ui> and install the updates on the page <Ui>Updates and clean-up</Ui>, which asks for the
-          restart as always. Then the row offers <Ui>Install</Ui>. See <DocLink to="updates" />.
+          Installing it would also change packages that are here already. Mostly that is PostgreSQL, because the
+          extension was built for a newer update of it, and PostgreSQL would restart on the way. This page never does
+          that. Choose <Ui>Open updates</Ui> and install the updates on the page <Ui>Updates and clean-up</Ui>, which
+          asks for the restart as always. Then the row offers <Ui>Install</Ui>. See <DocLink to="updates" />.
         </p>
       </Case>
       <Case see="The database has functions or types of its own in the schema public">
         <p>
           This can happen with PostGIS only. PostgreSQL runs the script of an extension with every right, and while it
-          does, it looks for functions and operators in the schema that the extension goes into. PostGIS can only go into{" "}
-          <code>public</code>, where the user of the database may write. A function planted there under the right name
-          would run with every right over all databases of this server. A domain there can do the same, because its checks
-          call functions. So Redgres refuses as soon as that schema holds a function, a procedure, an aggregate, an
-          operator, a domain or a range type that belongs to a user without full rights, and changes nothing.
+          does, it looks for functions and operators in the schema that the extension goes into. PostGIS can only go
+          into <code>public</code>, where the user of the database may write. A function planted there under the right
+          name would run with every right over all databases of this server. A domain there can do the same, because its
+          checks call functions. So Redgres refuses as soon as that schema holds a function, a procedure, an aggregate,
+          an operator, a domain or a range type that belongs to a user without full rights, and changes nothing.
         </p>
         <p>
-          In a new database turn PostGIS on before the application creates its functions and types, and the page does it.
-          In this one, look at what is there. In psql, <code>\df public.*</code> lists the functions,{" "}
+          In a new database turn PostGIS on before the application creates its functions and types, and the page does
+          it. In this one, look at what is there. In psql, <code>\df public.*</code> lists the functions,{" "}
           <code>\do public.*</code> the operators, <code>\dD public.*</code> the domains with their checks, and{" "}
           <code>\dT public.*</code> all types. If you know every one of them and trust who wrote it, turn PostGIS on by
           hand. The page shows it as on afterwards.
@@ -1229,8 +1236,8 @@ export function PostgresExtensions() {
       <Case see="shared_preload_libraries was set by hand on this server">
         <p>
           Somebody set outside of Redgres which libraries PostgreSQL loads when it starts: in a settings file, or with{" "}
-          <code>ALTER SYSTEM</code>. Redgres leaves that alone, because a wrong name there keeps PostgreSQL from starting.
-          Add the library yourself. This command shows what runs now, and every line that sets it:
+          <code>ALTER SYSTEM</code>. Redgres leaves that alone, because a wrong name there keeps PostgreSQL from
+          starting. Add the library yourself. This command shows what runs now, and every line that sets it:
         </p>
         <Cmd id="postgres-preloaded" />
         <p>
@@ -1241,9 +1248,12 @@ export function PostgresExtensions() {
           and does not start.
         </p>
         <Cmd id="postgres-shell" />
-        <Example title="In psql">{"ALTER SYSTEM SET shared_preload_libraries = 'auto_explain', 'pg_stat_statements';"}</Example>
+        <Example title="In psql">
+          {"ALTER SYSTEM SET shared_preload_libraries = 'auto_explain', 'pg_stat_statements';"}
+        </Example>
         <p>
-          Then restart PostgreSQL, and choose <Ui>Look again</Ui> on the page. After that the row offers <Ui>Databases</Ui>.
+          Then restart PostgreSQL, and choose <Ui>Look again</Ui> on the page. After that the row offers{" "}
+          <Ui>Databases</Ui>.
         </p>
         <Cmd id="postgres-restart" />
       </Case>
@@ -1260,8 +1270,8 @@ export function PostgresExtensions() {
       <H2>After an update</H2>
       <p>
         An update of the server can bring a newer package of an extension. The databases go on with the version they
-        have. The row then says which of them still have an older one, and a database takes the new version only when you
-        say so. PostgreSQL calls this <code>ALTER EXTENSION</code>.
+        have. The row then says which of them still have an older one, and a database takes the new version only when
+        you say so. PostgreSQL calls this <code>ALTER EXTENSION</code>.
       </p>
       <ol>
         <li>
@@ -1298,10 +1308,10 @@ export function PostgresExtensions() {
       <Case see="PostgreSQL could run functions of the project with full rights">
         <p>
           The script of an update runs with every right, and looks for functions and types beside the extension. Most
-          extensions are taken to a safe place for that moment. PostGIS cannot be moved, so Redgres updates it only while
-          the project has no function, operator or domain of its own in the same schema. A table
-          of the extension that belongs to the user of the database or has a trigger is in the way too. If you know
-          everything that is there and trust it, update it by hand, as below.
+          extensions are taken to a safe place for that moment. PostGIS cannot be moved, so Redgres updates it only
+          while the project has no function, operator or domain of its own in the same schema. A table of the extension
+          that belongs to the user of the database or has a trigger is in the way too. If you know everything that is
+          there and trust it, update it by hand, as below.
         </p>
       </Case>
       <Case see="No way leads from its version to the new one">
@@ -1313,9 +1323,9 @@ export function PostgresExtensions() {
       </Case>
       <Case see="PostgreSQL has to restart first">
         <p>
-          An update brought a new PostgreSQL, and the one from before still runs. The new version of an extension can need
-          the new PostgreSQL. Restart PostgreSQL on the page <Ui>Updates and clean-up</Ui> in a quiet moment, then update
-          the extension.
+          An update brought a new PostgreSQL, and the one from before still runs. The new version of an extension can
+          need the new PostgreSQL. Restart PostgreSQL on the page <Ui>Updates and clean-up</Ui> in a quiet moment, then
+          update the extension.
         </p>
       </Case>
       <H2>Update by hand</H2>
@@ -1366,18 +1376,18 @@ SELECT name, installed_version, default_version FROM pg_available_extensions WHE
         </Term>
       </Terms>
       <p>
-        You can add each of them by hand, as root in a shell. Find the package and install it, then turn the extension on
-        in the database. The second command runs the script of the extension with every right, so use it only in a
+        You can add each of them by hand, as root in a shell. Find the package and install it, then turn the extension
+        on in the database. The second command runs the script of the extension with every right, so use it only in a
         database where you trust every function in the schema <code>public</code>.
       </p>
       <Cmd id="extension-package" />
       <Cmd id="extension-by-hand" />
       <p>
         The page lists such an extension under <Ui>Added by hand</Ui>, with its database. Redgres never changes it:
-        turning it off and updating it stay work in psql. That is also true for the companions of PostGIS and H3, such as{" "}
-        <code>postgis_raster</code> and <code>h3_postgis</code>. A restore on the page <Ui>Backup and restore</Ui> makes
-        it again as long as the database that is there now has it. Otherwise the restore names it and changes nothing,
-        and the database comes back by hand only: see <DocLink to="restore-by-hand" />.
+        turning it off and updating it stay work in psql. That is also true for the companions of PostGIS and H3, such
+        as <code>postgis_raster</code> and <code>h3_postgis</code>. A restore on the page <Ui>Backup and restore</Ui>{" "}
+        makes it again as long as the database that is there now has it. Otherwise the restore names it and changes
+        nothing, and the database comes back by hand only: see <DocLink to="restore-by-hand" />.
       </p>
     </>
   );
@@ -1397,18 +1407,18 @@ export function PostgresSlow() {
       <H2>One keeps the others waiting</H2>
       <p>
         A connection that changes a row or a table holds it until its transaction ends. Whoever wants to change the same
-        waits, and so does everybody behind them. The first line of the list then says <b>Keeps 3 others waiting</b>, and
-        those that wait stand below it.
+        waits, and so does everybody behind them. The first line of the list then says <b>Keeps 3 others waiting</b>,
+        and those that wait stand below it.
       </p>
       <p>
         Look at the user, the program and the address, and you know who it is. If it is a person with a program such as
-        DBeaver or psql, ask them to finish with COMMIT or ROLLBACK. If nobody answers, choose <Ui>End connection</Ui>. The
-        others go on at once.
+        DBeaver or psql, ask them to finish with COMMIT or ROLLBACK. If nobody answers, choose <Ui>End connection</Ui>.
+        The others go on at once.
       </p>
       <Terms>
         <Term name="Cancel query">
-          The program gets an error and stays connected. Everything that its open transaction has changed is undone, also
-          by queries before this one. What was saved before stays.
+          The program gets an error and stays connected. Everything that its open transaction has changed is undone,
+          also by queries before this one. What was saved before stays.
         </Term>
         <Term name="End connection">
           The program loses its connection. Everything that its open transaction has changed is undone. What was saved
@@ -1416,8 +1426,8 @@ export function PostgresSlow() {
         </Term>
       </Terms>
       <p>
-        Undoing takes time. After a query that has changed millions of rows it can take as long as the query did. Leave it
-        alone then: a restart of PostgreSQL does not make it faster.
+        Undoing takes time. After a query that has changed millions of rows it can take as long as the query did. Leave
+        it alone then: a restart of PostgreSQL does not make it faster.
       </p>
       <p>
         The buttons are only there for connections of your projects. Those of an administrator, of a backup and of
@@ -1436,28 +1446,30 @@ export function PostgresSlow() {
       <Cmd id="postgres-prepared" />
       <H2>A transaction was left open</H2>
       <p>
-        <b>Transaction left open</b> means that a program began a transaction and does nothing in it. PostgreSQL calls this{" "}
-        <code>idle in transaction</code>. It holds a connection, and everything it has changed, for as long as it is there. It also
-        keeps PostgreSQL from clearing deleted rows in the whole database.
+        <b>Transaction left open</b> means that a program began a transaction and does nothing in it. PostgreSQL calls
+        this <code>idle in transaction</code>. It holds a connection, and everything it has changed, for as long as it
+        is there. It also keeps PostgreSQL from clearing deleted rows in the whole database.
       </p>
       <p>
-        End the connection. When it comes back, the program has a fault: it opens a transaction, then waits for something
-        else, such as another website, or forgets to end it after an error. PostgreSQL ends such a transaction by itself
-        after ten minutes. This makes it one minute for one user, from its next connection on:
+        End the connection. When it comes back, the program has a fault: it opens a transaction, then waits for
+        something else, such as another website, or forgets to end it after an error. PostgreSQL ends such a transaction
+        by itself after ten minutes. This makes it one minute for one user, from its next connection on:
       </p>
       <Cmd id="postgres-shell" />
       <Example title="In psql">{"ALTER ROLE app_shop SET idle_in_transaction_session_timeout = '1min';"}</Example>
       <H2>One query takes long</H2>
       <p>
-        A report or an export may take minutes, and that is fine as long as nobody waits for it. If the same query stands
-        there again and again, it mostly lacks an index: PostgreSQL reads the whole table to find a few rows.
+        A report or an export may take minutes, and that is fine as long as nobody waits for it. If the same query
+        stands there again and again, it mostly lacks an index: PostgreSQL reads the whole table to find a few rows.
       </p>
       <p>
         Ask PostgreSQL how it finds the rows. Put <code>EXPLAIN</code> before the query in psql or in pgAdmin. That does
-        not run the query. <code>Seq Scan</code> on a large table means that it reads all of it. An index on the
-        columns after <code>WHERE</code> helps then:
+        not run the query. <code>Seq Scan</code> on a large table means that it reads all of it. An index on the columns
+        after <code>WHERE</code> helps then:
       </p>
-      <Example title="In psql, while the website goes on">{"CREATE INDEX CONCURRENTLY ON orders (customer_id);"}</Example>
+      <Example title="In psql, while the website goes on">
+        {"CREATE INDEX CONCURRENTLY ON orders (customer_id);"}
+      </Example>
       <p>
         Text in quotes is missing in the queries of the page, because it can be a password or an address. The page shows{" "}
         <code>'…'</code> in its place. Put a value of your own there before you try the query.
@@ -1465,13 +1477,11 @@ export function PostgresSlow() {
       <H2>All connections are used</H2>
       <p>
         PostgreSQL has a fixed number of connections. When they are used up, a website gets the error “too many
-        connections” or “remaining connection slots are reserved”. <Ui>Connections</Ui> on the page shows which database has
-        how many. Some are kept free for this console, so the page still works then.
+        connections” or “remaining connection slots are reserved”. <Ui>Connections</Ui> on the page shows which database
+        has how many. Some are kept free for this console, so the page still works then.
       </p>
       <ol>
-        <li>
-          If many of them wait for the same one, end that one. The crowd goes away by itself.
-        </li>
+        <li>If many of them wait for the same one, end that one. The crowd goes away by itself.</li>
         <li>
           Let the application connect through port 6432. PgBouncer shares a few connections among many clients. See{" "}
           <DocLink to="postgres-connect" />. <PooledNeeds />
@@ -1486,8 +1496,8 @@ export function PostgresSlow() {
       <H2>What takes the most time</H2>
       <p>
         A query that takes a hundredth of a second and runs a million times costs more than one slow report.{" "}
-        <Ui>Queries that took the most time</Ui> adds that up. PostgreSQL counts only with pg_stat_statements, which you turn on
-        on the page <Ui>Extensions</Ui>: see{" "}
+        <Ui>Queries that took the most time</Ui> adds that up. PostgreSQL counts only with pg_stat_statements, which you
+        turn on on the page <Ui>Extensions</Ui>: see{" "}
         <DocLink to="postgres-extensions" at="One that PostgreSQL loads when it starts">
           One that PostgreSQL loads when it starts
         </DocLink>
@@ -1499,18 +1509,16 @@ export function PostgresSlow() {
       </p>
       <H2>Deleted rows take room</H2>
       <p>
-        PostgreSQL does not remove a row at once when it is deleted or changed. It clears them later by itself, and calls
-        that vacuum. <Ui>Largest tables</Ui> says so when that has not happened for long: the table grows, and reading it
-        takes longer.
+        PostgreSQL does not remove a row at once when it is deleted or changed. It clears them later by itself, and
+        calls that vacuum. <Ui>Largest tables</Ui> says so when that has not happened for long: the table grows, and
+        reading it takes longer.
       </p>
       <p>
         Mostly something keeps PostgreSQL from it. Look for a transaction that was left open and end it, then wait a few
         minutes. If the number does not fall, clear the table yourself:
       </p>
       <Cmd id="postgres-vacuum" />
-      <p>
-        The room is used again for new rows. The disk does not get it back.
-      </p>
+      <p>The room is used again for new rows. The disk does not get it back.</p>
       <H2>The page does not show everything</H2>
       <p>
         PostgreSQL shows what others do only to users with a right for it. The installer and every update give it to
@@ -1518,11 +1526,11 @@ export function PostgresSlow() {
         stay, and PostgreSQL does not restart:
       </p>
       <Cmd id="update-repair" />
-      <p>
-        If you installed Redgres alone, beside a PostgreSQL that was there before, give it the right yourself:
-      </p>
+      <p>If you installed Redgres alone, beside a PostgreSQL that was there before, give it the right yourself:</p>
       <Cmd id="postgres-activity-rights" />
-      <p>The second command is for the list of the slowest queries. It needs pg_stat_statements to be loaded already:</p>
+      <p>
+        The second command is for the list of the slowest queries. It needs pg_stat_statements to be loaded already:
+      </p>
       <Cmd id="postgres-activity-counters" />
     </>
   );

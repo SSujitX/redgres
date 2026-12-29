@@ -15,9 +15,7 @@ const password = "a password only for the terminal";
 const started = "2026-12-23T10:00:00Z";
 
 /** The console's own policy. Drawing a terminal is what usually breaks one. */
-const policy = /contentSecurityPolicy = "([^"]+)"/.exec(
-  readFileSync(new URL("../../internal/httpapi/middleware.go", import.meta.url), "utf8"),
-)?.[1];
+const policy = /contentSecurityPolicy = "([^"]+)"/.exec(readFileSync(new URL("../../internal/httpapi/middleware.go", import.meta.url), "utf8"))?.[1];
 
 async function underPolicy(page: Page, path: string) {
   expect(policy).toContain("script-src 'self'");
@@ -81,9 +79,7 @@ async function mockTerminal(page: Page) {
         shell.keys.push(note.key);
         shell.streams.push(stream);
         offset = note.after;
-        stream.send(
-          JSON.stringify({ type: "ready", offset, replay: 0, reset: false, started_at: started, ends_at: "2099-01-01T00:00:00Z" }),
-        );
+        stream.send(JSON.stringify({ type: "ready", offset, replay: 0, reset: false, started_at: started, ends_at: "2099-01-01T00:00:00Z" }));
         if (offset === 0) {
           print("\u001b]0;root@db1\u0007\u001b[?2004h\u001b[1;32mroot@db1\u001b[0m:~# ");
         }
@@ -125,9 +121,9 @@ test.describe("terminal", () => {
     const colors = () => page.locator(".xterm-rows span").evaluateAll((spans) => new Set(spans.map((span) => getComputedStyle(span).color)).size);
     await expect.poll(colors).toBeGreaterThan(1);
     // A line that is higher than its row moves the letters down, and their tails are cut off.
-    const heights = await page.locator(".xterm-rows > div").evaluateAll((rows) =>
-      rows.flatMap((row) => [row, ...row.children]).map((part) => getComputedStyle(part).lineHeight),
-    );
+    const heights = await page
+      .locator(".xterm-rows > div")
+      .evaluateAll((rows) => rows.flatMap((row) => [row, ...row.children]).map((part) => getComputedStyle(part).lineHeight));
     expect(new Set(heights).size, heights.join(" ")).toBe(1);
     expect(await violations(page)).toEqual([]);
 
@@ -155,7 +151,10 @@ test.describe("terminal", () => {
 
   test("says in words that the connection is lost, also where there is little room", { tag: "@browsers" }, async ({ shellPage: page }) => {
     const shell = await mockTerminal(page);
-    for (const [width, words] of [[360, "Reconnecting"], [1280, "Connection lost, trying again"]] as const) {
+    for (const [width, words] of [
+      [360, "Reconnecting"],
+      [1280, "Connection lost, trying again"],
+    ] as const) {
       await page.setViewportSize({ width, height: 800 });
       shell.gone = false;
       await openTerminal(page);
@@ -183,7 +182,10 @@ test.describe("terminal", () => {
     const shell = await mockTerminal(page);
     await page.goto("/docs");
     await page.locator('[data-article="commands"]').click();
-    await page.getByRole("button", { name: /^Put into terminal/ }).first().click();
+    await page
+      .getByRole("button", { name: /^Put into terminal/ })
+      .first()
+      .click();
     await expect(page.getByText("After you connect, this will be at the prompt:")).toBeVisible();
     await page.getByLabel("Your Redgres password").fill(password);
     await page.keyboard.press("Enter");
@@ -237,9 +239,7 @@ async function mockLogs(page: Page) {
     const limit = Number(values.get("limit"));
     const matches = (index: number) => {
       const entry = line(index);
-      return (
-        (values.get("level") !== "error" || entry.level === "error") && entry.text.includes(values.get("q") ?? "")
-      );
+      return (values.get("level") !== "error" || entry.level === "error") && entry.text.includes(values.get("q") ?? "");
     };
     const found: number[] = [];
     const after = values.get("after");

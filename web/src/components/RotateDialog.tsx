@@ -21,17 +21,7 @@ type RotateDialogProps = RotateDialogState & {
 };
 
 /** Rotating cuts off every application that still has the old password, so it takes the typed name. */
-export default function RotateDialog({
-  intro,
-  nameLabel,
-  name,
-  children,
-  error,
-  submitting,
-  returnFocusRef,
-  onCancel,
-  onConfirm,
-}: RotateDialogProps) {
+export default function RotateDialog({ intro, nameLabel, name, children, error, submitting, returnFocusRef, onCancel, onConfirm }: RotateDialogProps) {
   const [confirmation, setConfirmation] = useState("");
   const errorId = useId();
   return (

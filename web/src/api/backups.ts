@@ -221,10 +221,7 @@ export type BackupsAnswer = { backups: Backups } | { backups: null; error: strin
 const missing = "the backups cannot be shown";
 
 export async function fetchBackups(live: boolean, signal?: AbortSignal): Promise<BackupsAnswer> {
-  const result = await apiRequest<Partial<Backups> & { wait_seconds?: number } & ApiErrorBody>(
-    `/api/v1/backups${live ? "?live=1" : ""}`,
-    { signal },
-  );
+  const result = await apiRequest<Partial<Backups> & { wait_seconds?: number } & ApiErrorBody>(`/api/v1/backups${live ? "?live=1" : ""}`, { signal });
   const { status, body } = result;
   if (status !== 200 || typeof body.available !== "boolean" || !Array.isArray(body.backups)) {
     return { backups: null, error: loadMessage(result, missing) };
@@ -264,9 +261,7 @@ export function setSchedule(choice: ScheduleChoice, ownerPassword: string, csrf:
   });
 }
 
-export type RestoreRequest =
-  | { backup_id: string; what: "database"; database: string; way: RestoreWay }
-  | { backup_id: string; what: "redis"; way: "replace" };
+export type RestoreRequest = { backup_id: string; what: "database"; database: string; way: RestoreWay } | { backup_id: string; what: "redis"; way: "replace" };
 
 export function restoreBackup(request: RestoreRequest, ownerPassword: string, csrf: string) {
   return post<Accepted>("restore", { ...request, owner_password: ownerPassword }, csrf);

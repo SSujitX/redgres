@@ -124,9 +124,7 @@ describe("focus around the dialogs", () => {
 
   it("goes to the password field when the owner password is refused", async () => {
     stubApi((_url, method) =>
-      method === "DELETE"
-        ? Response.json({ error: { code: "reauth_required", message: "Owner password is incorrect" } }, { status: 403 })
-        : undefined,
+      method === "DELETE" ? Response.json({ error: { code: "reauth_required", message: "Owner password is incorrect" } }, { status: 403 }) : undefined,
     );
     render(<AclUsersPage csrf="c" />);
     const details = await openUser();
@@ -190,9 +188,7 @@ it("asks for the commands again inside the dialog, and offers no request before 
   fireEvent.click(await screen.findByRole("button", { name: "Create ACL user" }));
   const dialog = screen.getByRole("dialog", { name: "Create ACL user" });
   fireEvent.click(within(dialog).getByRole("radio", { name: "Custom" }));
-  expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-    /^Redis did not answer, so the commands cannot be listed\.$/,
-  );
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent(/^Redis did not answer, so the commands cannot be listed\.$/);
   expect(within(dialog).queryByText("Loading commands.")).not.toBeInTheDocument();
   down = false;
   fireEvent.click(within(dialog).getByRole("button", { name: "Try again" }));

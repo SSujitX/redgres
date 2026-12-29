@@ -73,7 +73,7 @@ export default function LoginPage({ onSuccess, notice, command }: LoginPageProps
     if (!codeAsked && username !== "") {
       passwordRef.current?.focus();
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- only the way back from the code, and not every letter of the name
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only the way back from the code, and not every letter of the name
   }, [codeAsked]);
 
   if (codeAsked) {
@@ -133,12 +133,7 @@ export default function LoginPage({ onSuccess, notice, command }: LoginPageProps
             aria-describedby={describedBy}
           />
         </div>
-        <button
-          type="submit"
-          className="primary-button"
-          disabled={lockout.locked}
-          aria-disabled={submitting || undefined}
-        >
+        <button type="submit" className="primary-button" disabled={lockout.locked} aria-disabled={submitting || undefined}>
           Sign in
         </button>
       </form>

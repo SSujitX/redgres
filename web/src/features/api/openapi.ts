@@ -179,7 +179,5 @@ export function readOpenApi(document: unknown): Operation[] | null {
   if (!paths) {
     return null;
   }
-  return Object.entries(paths).flatMap(([path, item]) =>
-    methods.filter((method) => item[method]).map((method) => operation(method, path, item[method])),
-  );
+  return Object.entries(paths).flatMap(([path, item]) => methods.filter((method) => item[method]).map((method) => operation(method, path, item[method])));
 }

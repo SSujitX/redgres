@@ -8,11 +8,7 @@ export function ServiceMarkIcon({ mark }: { mark: ServiceMark }) {
   if (mark === "redgres") {
     return <RedgresMark />;
   }
-  return mark === "postgres" || mark === "redis" ? (
-    <EngineMark service={mark} size={20} />
-  ) : (
-    <Icon name={mark} size={20} />
-  );
+  return mark === "postgres" || mark === "redis" ? <EngineMark service={mark} size={20} /> : <Icon name={mark} size={20} />;
 }
 
 /** The start of a `.service-row`: a mark on the line of the title, and what it is below. */

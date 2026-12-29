@@ -7,16 +7,7 @@ import Dialog from "../../components/Dialog";
 import Icon from "../../components/icons";
 import NameField from "../../components/NameField";
 import PasswordField from "../../components/PasswordField";
-import {
-  containerNetworks,
-  everyAddress,
-  hostProblem,
-  isEveryAddress,
-  isIpv6,
-  readSources,
-  shortSource,
-  sourcesProblem,
-} from "./addresses";
+import { containerNetworks, everyAddress, hostProblem, isEveryAddress, isIpv6, readSources, shortSource, sourcesProblem } from "./addresses";
 
 export const notSent = "Redgres did not answer, so the request may not have arrived.";
 
@@ -34,20 +25,14 @@ type AccessDialogProps = {
 
 /** What the list of addresses does not do on this server. */
 export function NoFirewall() {
-  return (
-    <>
-      Redgres found no active firewall on this server. PostgreSQL itself turns away every other address, but they can reach
-      the ports.
-    </>
-  );
+  return <>Redgres found no active firewall on this server. PostgreSQL itself turns away every other address, but they can reach the ports.</>;
 }
 
 /** The fact to know before confirming: it interrupts every application for a moment. */
 export function RestartNote({ pooled }: { pooled: boolean }) {
   return (
     <p className="form-warning">
-      {pooled ? "PostgreSQL and PgBouncer restart." : "PostgreSQL restarts."} Every open connection breaks for some seconds,
-      on this server too.
+      {pooled ? "PostgreSQL and PgBouncer restart." : "PostgreSQL restarts."} Every open connection breaks for some seconds, on this server too.
     </p>
   );
 }
@@ -61,9 +46,7 @@ export default function AccessDialog({ csrf, state, draft, returnFocusRef, onSen
   const id = useId();
   // With a domain the server puts its name into the URLs, whatever is entered here.
   const byDomain = state.certificate === "trusted" && state.suggested_address !== "";
-  const [address, setAddress] = useState(
-    byDomain ? state.suggested_address : (draft?.address ?? (state.address || state.suggested_address)),
-  );
+  const [address, setAddress] = useState(byDomain ? state.suggested_address : (draft?.address ?? (state.address || state.suggested_address)));
   // "Every address" is never chosen already, also when it is what applies now.
   const [everyone, setEveryone] = useState(false);
   const [first] = useState(draft?.list ?? firstList(state));
@@ -172,18 +155,11 @@ export default function AccessDialog({ csrf, state, draft, returnFocusRef, onSen
       onCancel={onCancel}
       onConfirm={() => void send()}
     >
-      <div
-        className={byDomain ? "field-stack access-domain" : "field-stack"}
-        onBlur={() => setJudged((now) => ({ ...now, address: address.trim() !== "" }))}
-      >
+      <div className={byDomain ? "field-stack access-domain" : "field-stack"} onBlur={() => setJudged((now) => ({ ...now, address: address.trim() !== "" }))}>
         <NameField
           label="Address of this server"
           name="address"
-          hint={
-            byDomain
-              ? "Your domain decides it. The connection URLs will name it."
-              : "What other computers call it. The connection URLs will name it."
-          }
+          hint={byDomain ? "Your domain decides it. The connection URLs will name it." : "What other computers call it. The connection URLs will name it."}
           value={address}
           onChange={(value) => {
             setAddress(value);
@@ -203,13 +179,7 @@ export default function AccessDialog({ csrf, state, draft, returnFocusRef, onSen
             <span className="preset-choice-name">Only these addresses</span>
           </label>
           <label className="preset-choice">
-            <input
-              type="radio"
-              name={`${id}-who`}
-              checked={everyone}
-              aria-describedby={`${id}-everyone`}
-              onChange={() => choose(true)}
-            />
+            <input type="radio" name={`${id}-who`} checked={everyone} aria-describedby={`${id}-everyone`} onChange={() => choose(true)} />
             <span className="preset-choice-name">Every address</span>
             <span id={`${id}-everyone`} className="preset-choice-purpose" aria-hidden="true">
               Anyone on the internet can then try to sign in. Only the passwords keep them out.
@@ -270,9 +240,7 @@ export default function AccessDialog({ csrf, state, draft, returnFocusRef, onSen
               </div>
             ) : null}
             {otherFamily ? (
-              <p className="field-hint">
-                Your browser came over IPv6. Programs that reach this server over IPv4 have another address; add that one too.
-              </p>
+              <p className="field-hint">Your browser came over IPv6. Programs that reach this server over IPv4 have another address; add that one too.</p>
             ) : null}
             {withoutFirewall(state) ? (
               <p className="field-hint">

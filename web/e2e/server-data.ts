@@ -280,8 +280,16 @@ export const notes150 = {
   at: "2026-12-24T07:00:00Z",
   summary: spans("PostgreSQL 19 can be installed, and backups can go to S3."),
   sections: [
-    section("upgrade", "The timer of the backup now runs at 03:10. If you start something of your own after it, move that too. Look at `systemctl list-timers`."),
-    section("added", "PostgreSQL 19 for new installations. An existing one stays as it is.", "Backups can be copied to any storage that speaks S3.", "A search in the audit log."),
+    section(
+      "upgrade",
+      "The timer of the backup now runs at 03:10. If you start something of your own after it, move that too. Look at `systemctl list-timers`.",
+    ),
+    section(
+      "added",
+      "PostgreSQL 19 for new installations. An existing one stays as it is.",
+      "Backups can be copied to any storage that speaks S3.",
+      "A search in the audit log.",
+    ),
     section("security", "The session of the console ends when its address changes to another country."),
   ],
 };

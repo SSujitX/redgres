@@ -31,7 +31,11 @@ import {
 } from "./extensionText";
 
 const read = (...args: Parameters<typeof extensionsAnswer>): Extensions => parseExtensions(extensionsAnswer(...args))!;
-const stateOf = (name: string, answer: Extensions) => rowState(answer.extensions.find((item) => item.name === name)!, answer);
+const stateOf = (name: string, answer: Extensions) =>
+  rowState(
+    answer.extensions.find((item) => item.name === name)!,
+    answer,
+  );
 
 describe("the list of the console", () => {
   it("is the list of the server, name for name and group for group, in its order", async () => {
@@ -62,7 +66,14 @@ describe("the list of the console", () => {
   });
 
   it("calls four of them as people do, and the others as SQL does", () => {
-    expect(["vector", "postgis", "h3", "hypopg", "pg_trgm", "uuid-ossp"].map(extensionName)).toEqual(["pgvector", "PostGIS", "H3", "HypoPG", "pg_trgm", "uuid-ossp"]);
+    expect(["vector", "postgis", "h3", "hypopg", "pg_trgm", "uuid-ossp"].map(extensionName)).toEqual([
+      "pgvector",
+      "PostGIS",
+      "H3",
+      "HypoPG",
+      "pg_trgm",
+      "uuid-ossp",
+    ]);
     expect(listed.filter(({ display }) => display).map(({ name }) => name)).toEqual(["vector", "postgis", "h3", "hypopg"]);
     // A name that the page does not know is shown as written, without what could hide in it.
     expect(extensionName("time\u202escale")).toBe("time\ufffdscale");
@@ -111,7 +122,11 @@ describe("rowState", () => {
     expect(stateOf("pg_stat_statements", read({}, { preload: "redgres" }))).toEqual({ kind: "load" });
     expect(stateOf("pg_stat_statements", read({}, { preload: "elsewhere" }))).toEqual({ kind: "elsewhere", library: "pg_stat_statements" });
     expect(stateOf("pg_stat_statements", read({}, { preload: "unknown" }))).toEqual({ kind: "silent" });
-    expect(stateOf("pg_stat_statements", read({ pg_stat_statements: { loaded: true } }, { preload: "elsewhere" }))).toEqual({ kind: "off", unasked: 0, first: 0 });
+    expect(stateOf("pg_stat_statements", read({ pg_stat_statements: { loaded: true } }, { preload: "elsewhere" }))).toEqual({
+      kind: "off",
+      unasked: 0,
+      first: 0,
+    });
     expect(stateOf("pg_stat_statements", read({ pg_stat_statements: { loaded: true, databases: ["shop"] } }))).toEqual({
       kind: "on",
       databases: ["shop"],
@@ -139,12 +154,21 @@ describe("versions", () => {
   });
 
   it("are read from the name that a package has for them", () => {
-    expect(
-      ["1.4.6-1.pgdg24.04+1", "3.6.1+dfsg-1.pgdg13+1", "2:0.8.1-2PGDG.rhel9.7", "3.7.0~rc1-1", "", "none"].map(plainVersion),
-    ).toEqual(["1.4.6", "3.6.1", "0.8.1", "3.7.0", "", ""]);
+    expect(["1.4.6-1.pgdg24.04+1", "3.6.1+dfsg-1.pgdg13+1", "2:0.8.1-2PGDG.rhel9.7", "3.7.0~rc1-1", "", "none"].map(plainVersion)).toEqual([
+      "1.4.6",
+      "3.6.1",
+      "0.8.1",
+      "3.7.0",
+      "",
+      "",
+    ]);
   });
 
-  const lineOf = (name: string, answer: Extensions) => versionLine(answer.extensions.find((item) => item.name === name)!, answer);
+  const lineOf = (name: string, answer: Extensions) =>
+    versionLine(
+      answer.extensions.find((item) => item.name === name)!,
+      answer,
+    );
 
   it("say whether one is the newest, and for which PostgreSQL", () => {
     expect(lineOf("vector", read({ vector: installed() }))).toEqual({ text: "Version 0.8.1, the newest for PostgreSQL 18.", waits: false });
@@ -155,7 +179,9 @@ describe("versions", () => {
 
   it("claim nothing about a newer one that nobody looked for, and name the one that waits", () => {
     expect(lineOf("vector", read({ vector: installed() }, { looked_at: null })).text).toBe("Version 0.8.1, made for PostgreSQL 18.");
-    expect(lineOf("vector", read({ vector: installed() }, { available: false, reason: "job_missing", major: 0 })).text).toBe("Version 0.8.1, made for this PostgreSQL.");
+    expect(lineOf("vector", read({ vector: installed() }, { available: false, reason: "job_missing", major: 0 })).text).toBe(
+      "Version 0.8.1, made for this PostgreSQL.",
+    );
     const waits = (version: string, held = false) => lineOf("vector", read({ vector: { ...installed(), update: { version, held } } }));
     expect(waits("1.0.0-1.pgdg24.04+1")).toEqual({ text: "Version 0.8.1. Version 1.0.0 waits in the updates of this server.", waits: true });
     // ip4r calls itself 2.4 in every package 2.4.x.
@@ -197,7 +223,8 @@ describe("an update", () => {
     expect(advised).toEqual(["vector", "postgis", "h3", "cube", "citext", "hstore", "ltree", "ip4r", "isn", "seg", "lo"]);
     expect(updateAdvice("hypopg", false)).toEqual({
       before: "",
-      after: "Restart your application afterwards. If it uses port 6432, restart PgBouncer too. In a connection that stays open, queries that use the extension can fail.",
+      after:
+        "Restart your application afterwards. If it uses port 6432, restart PgBouncer too. In a connection that stays open, queries that use the extension can fail.",
     });
     expect(updateAdvice("pg_trgm", true)).toEqual({ before: "", after: "" });
   });
@@ -267,7 +294,11 @@ describe("the sentences", () => {
   });
 
   it("keep the name of a database apart, so that it wraps where a name may", () => {
-    for (const text of [turnOnIntro("vector", "shop"), turnOffIntro("vector", "shop"), rowResult({ action: "extension-on", extension: "vector", database: "shop" }, 2)]) {
+    for (const text of [
+      turnOnIntro("vector", "shop"),
+      turnOffIntro("vector", "shop"),
+      rowResult({ action: "extension-on", extension: "vector", database: "shop" }, 2),
+    ]) {
       expect(text).toContainEqual(["shop"]);
     }
   });

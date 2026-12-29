@@ -68,9 +68,7 @@ export function environment(system: System, way: Way): string {
 /** `reference` writes the name of a variable as the client expects it. */
 function headers(way: Way, reference: (name: string) => string): [string, string][] {
   const key: [string, string] = ["Authorization", `Bearer ${reference(vars.key)}`];
-  return way === "domain"
-    ? [key, [idHeader, reference(vars.id)], [secretHeader, reference(vars.secret)]]
-    : [key];
+  return way === "domain" ? [key, [idHeader, reference(vars.id)], [secretHeader, reference(vars.secret)]] : [key];
 }
 
 const json = (value: unknown) => JSON.stringify(value, null, 2);
@@ -104,9 +102,7 @@ export function claudeDesktop(way: Way, base: string, key: string): string {
           "--no-oauth",
           "--header",
           "Authorization:${REDGRES_AUTH}",
-          ...(domain
-            ? ["--header", idHeader + ":${" + vars.id + "}", "--header", secretHeader + ":${" + vars.secret + "}"]
-            : []),
+          ...(domain ? ["--header", idHeader + ":${" + vars.id + "}", "--header", secretHeader + ":${" + vars.secret + "}"] : []),
         ],
         env: {
           REDGRES_AUTH: `Bearer ${key}`,
@@ -146,22 +142,12 @@ export function codex(way: Way, base: string): string {
     "[mcp_servers.redgres]",
     `url = "${base}/mcp"`,
     `bearer_token_env_var = "${vars.key}"`,
-    ...(way === "domain"
-      ? [
-          "",
-          "[mcp_servers.redgres.env_http_headers]",
-          `${idHeader} = "${vars.id}"`,
-          `${secretHeader} = "${vars.secret}"`,
-        ]
-      : []),
+    ...(way === "domain" ? ["", "[mcp_servers.redgres.env_http_headers]", `${idHeader} = "${vars.id}"`, `${secretHeader} = "${vars.secret}"`] : []),
   ].join("\n");
 }
 
 export function headerLines(way: Way, key: string): string {
-  return [
-    `Authorization: Bearer ${key}`,
-    ...(way === "domain" ? [`${idHeader}: ${accessId}`, `${secretHeader}: ${accessSecret}`] : []),
-  ].join("\n");
+  return [`Authorization: Bearer ${key}`, ...(way === "domain" ? [`${idHeader}: ${accessId}`, `${secretHeader}: ${accessSecret}`] : [])].join("\n");
 }
 
 /**
@@ -178,12 +164,15 @@ export function curl(system: System, way: Way, base: string, { method, path, bod
   // The PowerShell of Windows takes the quotation marks out of an argument, but not out of what goes through a pipe.
   const pipe = windows && body !== undefined ? `'${text}' | ` : "";
   const before = pipe ? asUtf8 : "";
-  return before + onLines(system, [
-    `${pipe}${windows ? "curl.exe" : "curl"} -sS${method === "GET" ? "" : ` -X ${method}`}`,
-    `"${base}${path}"`,
-    ...headers(way, (name) => (windows ? "$env:" : "$") + name).map(([name, value]) => `-H "${name}: ${value}"`),
-    ...(body === undefined ? [] : [`-H "Content-Type: application/json"`, pipe ? `-d "@-"` : `-d '${text}'`]),
-  ]);
+  return (
+    before +
+    onLines(system, [
+      `${pipe}${windows ? "curl.exe" : "curl"} -sS${method === "GET" ? "" : ` -X ${method}`}`,
+      `"${base}${path}"`,
+      ...headers(way, (name) => (windows ? "$env:" : "$") + name).map(([name, value]) => `-H "${name}: ${value}"`),
+      ...(body === undefined ? [] : [`-H "Content-Type: application/json"`, pipe ? `-d "@-"` : `-d '${text}'`]),
+    ])
+  );
 }
 
 export function thisSystem(): System {

@@ -135,10 +135,7 @@ export class Screen {
   static async load(events: ScreenEvents, size: number): Promise<Screen> {
     // The width of a cell is measured once, so the font has to be there first.
     const { fontFamily } = fontSettings(size);
-    await Promise.allSettled([
-      document.fonts.load(`400 ${size}px ${fontFamily}`),
-      document.fonts.load(`700 ${size}px ${fontFamily}`),
-    ]);
+    await Promise.allSettled([document.fonts.load(`400 ${size}px ${fontFamily}`), document.fonts.load(`700 ${size}px ${fontFamily}`)]);
     return new Screen(events, size);
   }
 

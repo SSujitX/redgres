@@ -9,8 +9,8 @@ export default function DeleteAclUserDialog({ username, ...state }: DestructiveD
       title="Delete this user?"
       intro={
         <>
-          This removes the ACL user <span className="bidi-isolate identifier">{displayText(username)}</span>. Existing
-          Redis connections for that user are terminated. Keys are not deleted. {cannotBeUndone}
+          This removes the ACL user <span className="bidi-isolate identifier">{displayText(username)}</span>. Existing Redis connections for that user are
+          terminated. Keys are not deleted. {cannotBeUndone}
         </>
       }
       nameLabel="Confirm username"

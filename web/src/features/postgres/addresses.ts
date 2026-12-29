@@ -56,9 +56,7 @@ export function sourcesProblem(sources: string[]): string {
     const much = all.endsWith("/0") ? "stands for every address" : "is so large that it comes close to every address";
     return `${all} ${much}. If you want that, choose “Every address” above.`;
   }
-  return sources.length > maxSources
-    ? `Enter at most ${maxSources} addresses. A network such as 10.0.0.0/8 stands for many.`
-    : "";
+  return sources.length > maxSources ? `Enter at most ${maxSources} addresses. A network such as 10.0.0.0/8 stands for many.` : "";
 }
 
 /** What is wrong with the address of this server, or an empty text. */
@@ -92,10 +90,7 @@ export function shortSource(source: string): string {
 export function countSources(sources: string[]): string {
   const networks = sources.filter((source) => shortSource(source).includes("/")).length;
   const addresses = sources.length - networks;
-  return [
-    addresses > 0 ? countOf(addresses, "address", "addresses") : "",
-    networks > 0 ? countOf(networks, "network", "networks") : "",
-  ]
+  return [addresses > 0 ? countOf(addresses, "address", "addresses") : "", networks > 0 ? countOf(networks, "network", "networks") : ""]
     .filter(Boolean)
     .join(" and ");
 }

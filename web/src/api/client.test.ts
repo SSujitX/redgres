@@ -158,10 +158,7 @@ describe("loadMessage", () => {
     ["PostgreSQL is unavailable", "PostgreSQL did not answer, so the rows cannot be shown."],
     ["Redis is unavailable", "Redis did not answer, so the rows cannot be shown."],
     ["Control-plane storage is unavailable", "Redgres could not reach its own data, so the rows cannot be shown."],
-    [
-      "Backup status is unavailable",
-      "Redgres could not read the result of the last backup, so the rows cannot be shown.",
-    ],
+    ["Backup status is unavailable", "Redgres could not read the result of the last backup, so the rows cannot be shown."],
     ["The logs of this server are unavailable", "Redgres could not read the logs, so the rows cannot be shown."],
   ])("says what “%s” means", (message, text) => {
     expect(loadMessage(answer(503, message), "the rows cannot be shown")).toBe(text);
@@ -175,11 +172,7 @@ describe("loadMessage", () => {
   });
 
   it("keeps what the server says about this one request", () => {
-    expect(loadMessage(answer(409, "This table has no primary key"), "the rows cannot be shown")).toBe(
-      "This table has no primary key.",
-    );
-    expect(loadMessage(answer(401, "Authentication required"), "the rows cannot be shown")).toBe(
-      "Your session has expired. Sign in again to continue.",
-    );
+    expect(loadMessage(answer(409, "This table has no primary key"), "the rows cannot be shown")).toBe("This table has no primary key.");
+    expect(loadMessage(answer(401, "Authentication required"), "the rows cannot be shown")).toBe("Your session has expired. Sign in again to continue.");
   });
 });

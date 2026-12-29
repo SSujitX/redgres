@@ -50,8 +50,7 @@ function backup(params: Params, now: number): string {
 
 const postgresKeepsOut = "PostgreSQL does not let Redgres in. Applications with a pooled connection may get an error too.";
 const pgBouncerKeepsOut = "PgBouncer does not let Redgres in. Applications with a pooled connection may get an error too.";
-const redisKeepsOut =
-  "Redis does not let Redgres in, so the console cannot manage it. Applications have their own users and may still work.";
+const redisKeepsOut = "Redis does not let Redgres in, so the console cannot manage it. Applications have their own users and may still work.";
 
 /** It runs, and lets nobody in or not the console. */
 const postgresRefuses: Record<string, string> = {
@@ -114,8 +113,7 @@ const copies: Record<string, string> = {
  */
 const sentences: Record<string, string | ((params: Params, now: number) => string)> = {
   records_down: "Redgres cannot read its own records, so nobody can sign in to the console.",
-  postgres_down: ({ reason = "" }) =>
-    postgresRefuses[reason] ?? "PostgreSQL does not answer, so no website can reach its database.",
+  postgres_down: ({ reason = "" }) => postgresRefuses[reason] ?? "PostgreSQL does not answer, so no website can reach its database.",
   pgbouncer_down: ({ reason = "" }) =>
     pgBouncerRefuses[reason] ?? "PgBouncer does not answer, so applications with a pooled connection cannot reach their databases.",
   redis_down: ({ reason = "" }) => redisRefuses[reason] ?? "Redis does not answer, so caches, sessions and queues do not work.",
@@ -124,10 +122,8 @@ const sentences: Record<string, string | ((params: Params, now: number) => strin
   disk_system: disk,
   redis_save: "Redis could not save its data to the disk. Until that works, it can refuse to store anything new.",
   redis_full: ({ percent = 0 }) => `Redis is ${percent}% full. When it is full, it refuses to store more.`,
-  connections: ({ used = 0, most = 0 }) =>
-    `${used} of ${most} connections of PostgreSQL are in use. When all are taken, websites get an error.`,
-  memory:
-    "The memory has been almost full for ten minutes. When it is used up, Linux ends a program, and often that is PostgreSQL.",
+  connections: ({ used = 0, most = 0 }) => `${used} of ${most} connections of PostgreSQL are in use. When all are taken, websites get an error.`,
+  memory: "The memory has been almost full for ten minutes. When it is used up, Linux ends a program, and often that is PostgreSQL.",
   backup,
   copy: ({ reason = "" }) => copies[reason] ?? "The newest backups have no copy outside of this server.",
   certificate,
@@ -145,8 +141,7 @@ const sentences: Record<string, string | ((params: Params, now: number) => strin
         : "Messages about this server do not arrive everywhere.",
   password_known: "Somebody typed your right password and did not get past the code.",
   sign_ins_refused: ({ count = 0 }) => `${count} sign-ins to the console were refused within one hour.`,
-  backup_outside: ({ count = 0 }) =>
-    `${countOf(count, "database")} that somebody made by hand ${count === 1 ? "is" : "are"} not in the file for a new server.`,
+  backup_outside: ({ count = 0 }) => `${countOf(count, "database")} that somebody made by hand ${count === 1 ? "is" : "are"} not in the file for a new server.`,
   new_address: newAddress,
 };
 

@@ -35,7 +35,11 @@ export type NewServer = {
 
 const failure = (status: number, code: string, message: string, fields?: Record<string, string>) => ({ status, json: { error: { code, message, fields } } });
 export const noLink = failure(403, "setup_link_invalid", "This link does not work. It was used already or is too old.");
-export const noRoom = failure(409, "conflict", "There is not enough room for this file", { reason: "no_space", need_bytes: `${9 * GIB}`, free_bytes: `${4 * GIB}` });
+export const noRoom = failure(409, "conflict", "There is not enough room for this file", {
+  reason: "no_space",
+  need_bytes: `${9 * GIB}`,
+  free_bytes: `${4 * GIB}`,
+});
 export const underWay = failure(409, "operation_in_progress", "A backup is being restored on this server. Look into its terminal.");
 export const noBackups = (reason: string) => failure(503, "dependency_unavailable", "Backups are not set up", { reason });
 
@@ -72,7 +76,9 @@ async function answer(server: NewServer, route: Route) {
     }
     server.key = `${server.begun.length}`.padStart(43, "k");
     const { name, size, received } = server.file;
-    return route.fulfill({ json: { id: "f".repeat(32), key: server.key, name, size_bytes: size, received_bytes: received, piece_bytes: 1_024, request_id: requestId } });
+    return route.fulfill({
+      json: { id: "f".repeat(32), key: server.key, name, size_bytes: size, received_bytes: received, piece_bytes: 1_024, request_id: requestId },
+    });
   }
   if (request.headers()["x-redgres-upload"] !== server.key) {
     return route.fulfill(failure(403, "setup_link_invalid", "This page cannot go on with the file. Open the setup link again."));

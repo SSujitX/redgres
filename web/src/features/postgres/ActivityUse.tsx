@@ -202,7 +202,13 @@ export function SlowQueries({ onNavigate, onSelectArticle }: { onNavigate: (sect
     <Part
       id="activity-queries-title"
       title={title}
-      about={value ? (value.since ? `Counted since ${formatMinute(value.since)} UTC. The same query with other values counts as one.` : "The same query with other values counts as one.") : null}
+      about={
+        value
+          ? value.since
+            ? `Counted since ${formatMinute(value.since)} UTC. The same query with other values counts as one.`
+            : "The same query with other values counts as one."
+          : null
+      }
       problem={problem}
       reading={reading}
       onRead={read}
@@ -272,12 +278,14 @@ export function LargestTables({ onSelectArticle, onSelectDatabase }: { onSelectA
         <>
           {value.unknown.length > 0 ? (
             <p className="form-warning">
-              {someOf(value.unknown.map(displayText))} could not be measured, so a large table of {value.unknown.length === 1 ? "it" : "them"} can be missing here. A
-              database that is too slow, has no connection left or is closed to Redgres cannot be measured.
+              {someOf(value.unknown.map(displayText))} could not be measured, so a large table of {value.unknown.length === 1 ? "it" : "them"} can be missing
+              here. A database that is too slow, has no connection left or is closed to Redgres cannot be measured.
             </p>
           ) : null}
           {value.tables.length === 0 ? (
-            value.unknown.length > 0 ? null : <p className="muted-copy">There are no tables with data in your project databases yet.</p>
+            value.unknown.length > 0 ? null : (
+              <p className="muted-copy">There are no tables with data in your project databases yet.</p>
+            )
           ) : (
             <table className="activity-table activity-tables">
               <thead>

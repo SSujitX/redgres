@@ -128,7 +128,13 @@ export function RestoreRunPanel({
         kind="done"
         title={
           <>
-            {subject} {{ before: "is again what it was before the restore", copy: "is now the state from the backup", "": "was exchanged with what was kept" }[run.kept_state]}.
+            {subject}{" "}
+            {
+              { before: "is again what it was before the restore", copy: "is now the state from the backup", "": "was exchanged with what was kept" }[
+                run.kept_state
+              ]
+            }
+            .
           </>
         }
         {...ended}
@@ -141,9 +147,7 @@ export function RestoreRunPanel({
   if (redis) {
     return (
       <Ended kind="done" title={`Redis is back as it was ${at}: ${countOf(run.keys, "key")}.`} {...ended}>
-        <p className="care-run-step">
-          Keys whose time had run out are gone. The data from before is kept below, with the way to undo this.
-        </p>
+        <p className="care-run-step">Keys whose time had run out are gone. The data from before is kept below, with the way to undo this.</p>
       </Ended>
     );
   }
@@ -220,14 +224,22 @@ function EverythingPanel({ run, silentSince, go }: { run: RestoreRun; silentSinc
   const ended = { startedAt: run.started_at, endedAt: run.ended_at };
   if (run.failed) {
     return (
-      <Ended kind={run.failed === "stopped" ? "stopped" : "failed"} title={run.failed === "stopped" ? "The restore was stopped on the server." : "The restore from the backup file did not work."} {...ended}>
+      <Ended
+        kind={run.failed === "stopped" ? "stopped" : "failed"}
+        title={run.failed === "stopped" ? "The restore was stopped on the server." : "The restore from the backup file did not work."}
+        {...ended}
+      >
         <p className="care-run-step">The window on the server says what became of it.</p>
       </Ended>
     );
   }
   const away = run.databases.filter(({ failed }) => failed !== "").map(({ name }) => name);
   return (
-    <Ended kind={away.length > 0 || run.parts.length > 0 ? "partly" : "done"} title={`${countOf(run.databases.length - away.length, "database")} came back from the backup file.`} {...ended}>
+    <Ended
+      kind={away.length > 0 || run.parts.length > 0 ? "partly" : "done"}
+      title={`${countOf(run.databases.length - away.length, "database")} came back from the backup file.`}
+      {...ended}
+    >
       {away.length > 0 ? (
         <p className="care-run-step">
           <Names values={away} /> did not. Overview says why.
@@ -274,9 +286,7 @@ function FailedRestore({ run, here, go }: { run: RestoreRun; here: string | unde
   if (run.failed === "interrupted") {
     return (
       <Ended kind="failed" title={<>{about} was cut off.</>} {...ended}>
-        <p className="care-run-step">
-          This happens when the server restarts, for example. What you had before is still there: in use, or kept below.
-        </p>
+        <p className="care-run-step">This happens when the server restarts, for example. What you had before is still there: in use, or kept below.</p>
       </Ended>
     );
   }
@@ -309,12 +319,7 @@ function NotDeleted({ run, go }: { run: RestoreRun; go: Go }) {
   const { failed, started_at, ended_at } = run;
   const [, subscription = ""] = /^SUBSCRIPTION (.+)$/.exec(run.detail) ?? [];
   return (
-    <Ended
-      kind="failed"
-      title={<>{subjectOf(run, true)} was not deleted.</>}
-      startedAt={started_at}
-      endedAt={ended_at}
-    >
+    <Ended kind="failed" title={<>{subjectOf(run, true)} was not deleted.</>} startedAt={started_at} endedAt={ended_at}>
       <p className="care-run-step">
         {subscription ? (
           <>

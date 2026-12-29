@@ -81,7 +81,11 @@ describe("Dialog", () => {
 
   it("shows what went wrong as well where the buttons do not stay in view, as above the keyboard of a phone on its side", () => {
     const shown: string[] = [];
-    vi.stubGlobal("getComputedStyle", (node: Element) => ({ position: node.className === "form-actions" ? "static" : "", getPropertyValue: () => "", scrollPaddingBottom: "0" }));
+    vi.stubGlobal("getComputedStyle", (node: Element) => ({
+      position: node.className === "form-actions" ? "static" : "",
+      getPropertyValue: () => "",
+      scrollPaddingBottom: "0",
+    }));
     Element.prototype.scrollIntoView = function (this: Element) {
       shown.push(this.getAttribute("role") ?? this.tagName);
     };

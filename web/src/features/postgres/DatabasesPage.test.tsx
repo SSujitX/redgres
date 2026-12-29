@@ -89,9 +89,7 @@ afterEach(() => {
 describe("the dialogs", () => {
   it("close with Escape and give focus back to what opened them", async () => {
     const details = await openShop();
-    const openers = ["Rotate", "Duplicate", "Empty tables", "Delete database"].map((name) =>
-      within(details).getByRole("button", { name }),
-    );
+    const openers = ["Rotate", "Duplicate", "Empty tables", "Delete database"].map((name) => within(details).getByRole("button", { name }));
     for (const opener of [screen.getByRole("button", { name: "Create database" }), ...openers]) {
       fireEvent.click(opener);
       expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement);
@@ -103,9 +101,7 @@ describe("the dialogs", () => {
 
   it("stay open while the request runs", async () => {
     let answer: (response: Response) => void = () => {};
-    stubApi((url) =>
-      url.endsWith("/truncate") ? new Promise<Response>((resolve) => (answer = resolve)) : undefined,
-    );
+    stubApi((url) => (url.endsWith("/truncate") ? new Promise<Response>((resolve) => (answer = resolve)) : undefined));
     const details = await openShop();
     fireEvent.click(within(details).getByRole("button", { name: "Empty tables" }));
     const dialog = screen.getByRole("dialog");
@@ -187,9 +183,7 @@ describe("the connection rows", () => {
     stubConnection({ saved_credential: { status: "missing", reason: "" }, reach: "server" });
     render(<DatabasesPage csrf="c" />);
     fireEvent.click(await screen.findByRole("button", { name: /^shop/ }));
-    expect(await screen.findByText(/has no saved password for this database/)).toHaveTextContent(
-      "Rotate makes a new password and saves it.",
-    );
+    expect(await screen.findByText(/has no saved password for this database/)).toHaveTextContent("Rotate makes a new password and saves it.");
     expect(screen.queryByRole("button", { name: "Copy Direct URL" })).not.toBeInTheDocument();
   });
 });

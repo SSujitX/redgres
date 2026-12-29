@@ -32,19 +32,12 @@ describe("certificateLine", () => {
 describe("troublesOf", () => {
   it("finds nothing when all is well, or when somebody did not answer", () => {
     expect(troublesOf(null, names)).toEqual([]);
-    expect(
-      troublesOf({ ...look({ state: "valid", not_after: until }), token: { state: "works" }, door: { state: "closed" } }, names),
-    ).toEqual([]);
-    expect(
-      troublesOf({ ...look({ state: "no_answer" }), token: { state: "unknown" }, door: { state: "no_answer" } }, names),
-    ).toEqual([]);
+    expect(troublesOf({ ...look({ state: "valid", not_after: until }), token: { state: "works" }, door: { state: "closed" } }, names)).toEqual([]);
+    expect(troublesOf({ ...look({ state: "no_answer" }), token: { state: "unknown" }, door: { state: "no_answer" } }, names)).toEqual([]);
   });
 
   it("puts what is wrong now before what will go wrong", () => {
-    const found = troublesOf(
-      { ...look({ state: "ending", not_after: until }), token: { state: "refused" }, door: { state: "open" } },
-      names,
-    );
+    const found = troublesOf({ ...look({ state: "ending", not_after: until }), token: { state: "refused" }, door: { state: "open" } }, names);
     expect(found.map((trouble) => [trouble.id, trouble.now])).toEqual([
       ["door", true],
       ["certificate", false],
@@ -90,10 +83,7 @@ describe("troublesOf", () => {
   });
 
   it("tells of a failed renewal while the certificate is still good for long", () => {
-    const [failed] = troublesOf(
-      look({ state: "valid", not_after: until, problem: { what: "renewal", code: "dns", at: "2027-03-08T02:00:00Z" } }),
-      names,
-    );
+    const [failed] = troublesOf(look({ state: "valid", not_after: until, problem: { what: "renewal", code: "dns", at: "2027-03-08T02:00:00Z" } }), names);
     expect(failed.now).toBe(false);
     expect(failed.what).toBe("The certificate could not be renewed.");
     expect(failed.todo).toContain("name servers of Cloudflare");

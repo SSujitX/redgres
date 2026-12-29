@@ -65,12 +65,30 @@ export const backups = [
   }),
   backup(4, "2026-12-23T02:41:55Z"),
   backup(5, "2026-12-22T02:44:01Z", { databases: [...databases, shopOld], last_of: ["shop_old"], size_bytes: 1.3 * GIB }),
-  backup(6, "2026-12-14T14:05:00Z", { by: "file", server: "db1", until: "2026-12-30T09:12:00Z", file_bytes: null, databases: databases.slice(0, 4), size_bytes: 612 * MIB }),
-  backup(7, "2026-12-11T02:40:10Z", { by: "", postgres: "", file_bytes: null, redis: null, test: "not_tested", size_bytes: 940 * MIB, databases: databases.slice(0, 11).map((one) => ({ ...one, size_bytes: null, test: "not_tested" as const })) }),
+  backup(6, "2026-12-14T14:05:00Z", {
+    by: "file",
+    server: "db1",
+    until: "2026-12-30T09:12:00Z",
+    file_bytes: null,
+    databases: databases.slice(0, 4),
+    size_bytes: 612 * MIB,
+  }),
+  backup(7, "2026-12-11T02:40:10Z", {
+    by: "",
+    postgres: "",
+    file_bytes: null,
+    redis: null,
+    test: "not_tested",
+    size_bytes: 940 * MIB,
+    databases: databases.slice(0, 11).map((one) => ({ ...one, size_bytes: null, test: "not_tested" as const })),
+  }),
 ];
 
 const savedOnly = databases.map((one) => ({ ...one, test: "not_tested" as const }));
-const testedOnceADay: Backup["untested"] = [{ part: "databases", reason: "once_a_day" }, { part: "redis", reason: "once_a_day" }];
+const testedOnceADay: Backup["untested"] = [
+  { part: "databases", reason: "once_a_day" },
+  { part: "redis", reason: "once_a_day" },
+];
 
 /** One every 6 hours from 02:00, and that one is tested. Redis did not run at 14:00, and there was no room for a test yesterday. */
 export const severalADay = [
@@ -89,7 +107,10 @@ export const severalADay = [
   backup(2, "2026-12-24T16:20:12Z", {
     by: "owner",
     test: "not_tested",
-    untested: [{ part: "databases", reason: "no_room" }, { part: "redis", reason: "no_room" }],
+    untested: [
+      { part: "databases", reason: "no_room" },
+      { part: "redis", reason: "no_room" },
+    ],
     databases: savedOnly,
   }),
   backup(14, "2026-12-24T02:08:02Z", {
@@ -249,7 +270,14 @@ export const everyDay: Schedule = {
 export const everySixHours: Schedule = { ...everyDay, time: "02:00", every: 6, times: ["02:00", "08:00", "14:00", "20:00"], next_at: "2026-12-25T20:00:00Z" };
 
 /** How the last one of them ended, five minutes ago. */
-export const withoutRedisRun: BackupRun = { ...nightRun, id: id(32), started_at: "2026-12-25T14:00:02Z", ended_at: "2026-12-25T14:06:12Z", failed: "redis_unavailable", backup_id: id(11) };
+export const withoutRedisRun: BackupRun = {
+  ...nightRun,
+  id: id(32),
+  started_at: "2026-12-25T14:00:02Z",
+  ended_at: "2026-12-25T14:06:12Z",
+  failed: "redis_unavailable",
+  backup_id: id(11),
+};
 
 /** A server that sends no copies, as after the installation. */
 export const noCopies: Copies = {
@@ -281,7 +309,17 @@ export const sentLastNight: SentCopy = {
 export const copiesToStorage: Copies = {
   ...noCopies,
   on: true,
-  place: { kind: "s3", address: "s3.eu-central-1.amazonaws.com", folder: "db1", region: "eu-central-1", bucket: "shop-backups", user: "", sign_in: "", host_key: "", fingerprint: "" },
+  place: {
+    kind: "s3",
+    address: "s3.eu-central-1.amazonaws.com",
+    folder: "db1",
+    region: "eu-central-1",
+    bucket: "shop-backups",
+    user: "",
+    sign_in: "",
+    host_key: "",
+    fingerprint: "",
+  },
   keep_days: 30,
   last: sentLastNight,
   good: sentLastNight,
@@ -297,7 +335,17 @@ export const publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGv0pQ5kqk2v1nJcQ7
 
 export const copiesToServer: Copies = {
   ...copiesToStorage,
-  place: { kind: "sftp", address: "u123456.your-storagebox.de:23", folder: "backups/db1", region: "", bucket: "", user: "u123456", sign_in: "key", host_key: hostKey.line, fingerprint: hostKey.fingerprint },
+  place: {
+    kind: "sftp",
+    address: "u123456.your-storagebox.de:23",
+    folder: "backups/db1",
+    region: "",
+    bucket: "",
+    user: "u123456",
+    sign_in: "key",
+    host_key: hostKey.line,
+    fingerprint: hostKey.fingerprint,
+  },
   keep_days: 0,
 };
 
@@ -325,7 +373,16 @@ export const calmBackups = {
 };
 
 /** A new server: nothing was saved yet. */
-export const noBackups = { ...calmBackups, backup: null, usual_seconds: 0, backups: [], deleted: [], downloaded: null, drop_backup_id: "", room: { free_bytes: 71 * GIB, backups_bytes: 0, least_bytes: 0, want_bytes: 0, goes: [] } };
+export const noBackups = {
+  ...calmBackups,
+  backup: null,
+  usual_seconds: 0,
+  backups: [],
+  deleted: [],
+  downloaded: null,
+  drop_backup_id: "",
+  room: { free_bytes: 71 * GIB, backups_bytes: 0, least_bytes: 0, want_bytes: 0, goes: [] },
+};
 
 export const databaseList = Object.keys(sizes).map((name, index) => ({
   name,

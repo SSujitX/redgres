@@ -78,7 +78,10 @@ async function confirm(name: string) {
   fireEvent.click(button(name));
   await settle();
 }
-const refuses = (fields: Record<string, string>, code = "conflict", status = 409) => () => Response.json({ error: { code, message: "No.", fields } }, { status });
+const refuses =
+  (fields: Record<string, string>, code = "conflict", status = 409) =>
+  () =>
+    Response.json({ error: { code, message: "No.", fields } }, { status });
 const last = (path: string) => sent.filter((one) => one.path === path).at(-1)?.body;
 
 function typeStorage() {
@@ -94,7 +97,11 @@ function typeStorage() {
 it("says what it can do, and that is all", async () => {
   await open();
   expect(inCard()).toContain("Redgres can send every backup to a storage with S3 or to a server with SFTP");
-  expect(within(card()).getAllByRole("button").map((one) => one.textContent)).toEqual(["Set up"]);
+  expect(
+    within(card())
+      .getAllByRole("button")
+      .map((one) => one.textContent),
+  ).toEqual(["Set up"]);
 });
 
 it("shows where the copies go, how the last one went, and asks no more than usual", async () => {
@@ -186,7 +193,18 @@ it("tests a storage first, and then locks the copies", async () => {
   typeStorage();
   await confirm("Test");
   expect(last("/copies/test")).toEqual({
-    place: { kind: "s3", address: "s3.eu-central-1.amazonaws.com", folder: "", region: "eu-central-1", bucket: "shop-backups", user: "", sign_in: "key", host_key: "", key_id: "AKIDEXAMPLE", secret: "the secret half" },
+    place: {
+      kind: "s3",
+      address: "s3.eu-central-1.amazonaws.com",
+      folder: "",
+      region: "eu-central-1",
+      bucket: "shop-backups",
+      user: "",
+      sign_in: "key",
+      host_key: "",
+      key_id: "AKIDEXAMPLE",
+      secret: "the secret half",
+    },
     file_password: "",
     keep_days: 30,
     after_own: false,
@@ -260,7 +278,9 @@ it("goes on with a key that may not delete, and then deletes nothing", async () 
 });
 
 it("says before the first copy which databases are not in it", async () => {
-  body.backups = (body.backups as { outside: unknown[] }[]).map((one, index) => (index === 0 ? { ...one, outside: [{ kind: "database", name: "legacy_shop" }] } : one));
+  body.backups = (body.backups as { outside: unknown[] }[]).map((one, index) =>
+    index === 0 ? { ...one, outside: [{ kind: "database", name: "legacy_shop" }] } : one,
+  );
   await open();
   const note = () => document.querySelector(".backup-outside");
   expect(note()).toHaveTextContent("A download is without it");
@@ -282,7 +302,9 @@ it("shows the key for a server with SFTP, and sends nothing before the owner kno
   type("Address", "backup.example.com:23");
   type("User", "copies");
   answers["POST /copies/test"] = ({ body: { place } }) =>
-    (place as { host_key: string }).host_key === hostKey.line ? Response.json({ ok: true }) : refuses({ place: "host_key_new", host_key: hostKey.line, fingerprint: hostKey.fingerprint })();
+    (place as { host_key: string }).host_key === hostKey.line
+      ? Response.json({ ok: true })
+      : refuses({ place: "host_key_new", host_key: hostKey.line, fingerprint: hostKey.fingerprint })();
   await confirm("Test");
   expect(within(dialog()).getByRole("alert")).toHaveTextContent("The other server answers. Look first whether it is the right one.");
   expect(dialog()).toHaveTextContent(hostKey.fingerprint);
@@ -295,7 +317,9 @@ it("shows the key for a server with SFTP, and sends nothing before the owner kno
   await confirm("Test");
   tick("I compared it, and this is my server");
   await confirm("Test");
-  expect(last("/copies/test")).toMatchObject({ place: { kind: "sftp", address: "backup.example.com", user: "copies", sign_in: "key", host_key: hostKey.line, secret: "" } });
+  expect(last("/copies/test")).toMatchObject({
+    place: { kind: "sftp", address: "backup.example.com", user: "copies", sign_in: "key", host_key: hostKey.line, secret: "" },
+  });
   expect(button("Turn on")).toBeInTheDocument();
 });
 
@@ -351,7 +375,9 @@ it("says that a password has to be typed again for a server with another key", a
   tick("I compared it, and this is my server");
   type("Your Redgres password", ownerPassword);
   expect(button("Save")).toBeDisabled();
-  expect(within(dialog()).getByLabelText("Password of that user")).toHaveAccessibleDescription("This is another place or another key, so type the password once more.");
+  expect(within(dialog()).getByLabelText("Password of that user")).toHaveAccessibleDescription(
+    "This is another place or another key, so type the password once more.",
+  );
   type("Password of that user", "the password of before");
   expect(button("Save")).toBeEnabled();
 });

@@ -46,8 +46,8 @@ export function Terminal() {
       <H2>Use the commands of this documentation</H2>
       <p>
         <Ui>Commands</Ui> opens the list beside the terminal, and <Ui>Put into terminal</Ui> stands next to a command in
-        these articles. Both put the command at the prompt and do not run it. Read it, replace the words in capitals, then
-        press <kbd>Enter</kbd>.
+        these articles. Both put the command at the prompt and do not run it. Read it, replace the words in capitals,
+        then press <kbd>Enter</kbd>.
       </p>
       <H2>What happens when you leave</H2>
       <Terms>
@@ -55,8 +55,12 @@ export function Terminal() {
         <Term name="The connection breaks">
           Redgres connects again by itself for two minutes. After that it asks for the password. The shell goes on.
         </Term>
-        <Term name="You reload the page or open another tab">It asks for the password, and <Ui>Reconnect</Ui> goes on with the same shell.</Term>
-        <Term name="You type nothing for 30 minutes">The screen is covered. The password opens it, and the shell goes on.</Term>
+        <Term name="You reload the page or open another tab">
+          It asks for the password, and <Ui>Reconnect</Ui> goes on with the same shell.
+        </Term>
+        <Term name="You type nothing for 30 minutes">
+          The screen is covered. The password opens it, and the shell goes on.
+        </Term>
         <Term name="You sign out">The terminal is disconnected. A command that is running goes on.</Term>
         <Term name="Nobody looks at it for an hour">A shell that does nothing ends.</Term>
         <Term name="24 hours">Every shell ends.</Term>
@@ -90,8 +94,8 @@ export function Terminal() {
         turn it off again.
       </p>
       <p>
-        If you created your account on the setup address, your password was not encrypted on its way. Change it once your
-        domain works.
+        If you created your account on the setup address, your password was not encrypted on its way. Change it once
+        your domain works.
       </p>
       <p>
         <Ui>Audit</Ui> records when the terminal was opened, taken over and ended. What you type and what the server
@@ -146,16 +150,16 @@ export function Logs() {
         </Term>
         <Term name={<LogName id="terminal" />}>When the terminal was opened, refused and ended.</Term>
         <Term name={<LogName id="tunnel" />}>
-          The connection to Cloudflare. “Registered tunnel connection” is good. Single lines about a lost connection that
-          is made again are normal.
+          The connection to Cloudflare. “Registered tunnel connection” is good. Single lines about a lost connection
+          that is made again are normal.
         </Term>
         <Term name={<LogName id="certificates" />}>
           Quiet for weeks. A line that a certificate is not due for renewal is good. Errors matter only if they repeat.
         </Term>
         <Term name={<LogName id="postgres" />}>
-          “checkpoint starting” and “checkpoint complete” are normal. ERROR is a statement of an application that failed,
-          such as a duplicate value; the application has to deal with it. FATAL is a connection that was refused, often a
-          wrong password. PANIC is a serious fault of the server.
+          “checkpoint starting” and “checkpoint complete” are normal. ERROR is a statement of an application that
+          failed, such as a duplicate value; the application has to deal with it. FATAL is a connection that was
+          refused, often a wrong password. PANIC is a serious fault of the server.
         </Term>
         <Term name={<LogName id="pgbouncer" />}>
           A line of statistics every minute is normal. “closing because: client close request” is normal too. Look for
@@ -166,17 +170,19 @@ export function Logs() {
           space left” and “OOM”.
         </Term>
         <Term name={<LogName id="pgadmin" />}>One line for each request. Read it when pgAdmin does not open.</Term>
-        <Term name={<LogName id="redisinsight" />}>One line for each request. Read it when Redis Insight does not open.</Term>
+        <Term name={<LogName id="redisinsight" />}>
+          One line for each request. Read it when Redis Insight does not open.
+        </Term>
         <Term name={<LogName id="system" />}>
           All services of this server in one log. Use it when you do not know where to look, with a short time.
         </Term>
         <Term name={<LogName id="kernel" />}>
-          Disks, memory, network. “Out of memory: Killed process” means that Linux ended a program. “I/O error” means that
-          a disk may be failing.
+          Disks, memory, network. “Out of memory: Killed process” means that Linux ended a program. “I/O error” means
+          that a disk may be failing.
         </Term>
         <Term name={<LogName id="sign-ins" />}>
-          SSH. Failed attempts from strange addresses come all day on every server. An “Accepted” line you cannot explain
-          is an alarm.
+          SSH. Failed attempts from strange addresses come all day on every server. An “Accepted” line you cannot
+          explain is an alarm.
         </Term>
         <Term name={<LogName id="firewall" />}>
           What the firewall blocked. Many lines are normal. Empty when the firewall is off.
@@ -186,7 +192,9 @@ export function Logs() {
             <DocLink to="firewall-ports" at="Turn the firewall on" />.
           </On>
         </Term>
-        <Term name={<LogName id="packages" />}>What was installed and updated, and when. Compare it with the time a problem began.</Term>
+        <Term name={<LogName id="packages" />}>
+          What was installed and updated, and when. Compare it with the time a problem began.
+        </Term>
         <Term name={<LogName id="docker" />}>The program that runs the containers.</Term>
       </Terms>
       <p>
@@ -222,33 +230,35 @@ export function LiveStats() {
   return (
     <>
       <Lead>
-        <Ui>Live stats</Ui> shows how busy this server is, what uses it, and what is about to run out. The numbers are new
-        every two seconds.
+        <Ui>Live stats</Ui> shows how busy this server is, what uses it, and what is about to run out. The numbers are
+        new every two seconds.
       </Lead>
       <H2>The last hour</H2>
       <p>
         Four charts stand under each other and share one time. Point at any of them: the line runs through all four, and
-        the numbers on the right are then those of that moment. So you see whether the processor was busy because the disk
-        was, or because somebody loaded a lot of data.
+        the numbers on the right are then those of that moment. So you see whether the processor was busy because the
+        disk was, or because somebody loaded a lot of data.
       </p>
       <Terms>
         <Term name="Processor">How much of all cores together is in use.</Term>
-        <Term name="Memory">What programs need. What Linux only borrows for files does not count, because it gives it back.</Term>
+        <Term name="Memory">
+          What programs need. What Linux only borrows for files does not count, because it gives it back.
+        </Term>
         <Term name="Network">
-          What this server received stands above the line, what it sent below. <Ui>This server</Ui> has the total since it
-          started.
+          What this server received stands above the line, what it sent below. <Ui>This server</Ui> has the total since
+          it started.
         </Term>
         <Term name="Disk activity">What was read stands above the line, what was written below.</Term>
       </Terms>
       <p>
         With the keyboard, go to the row of times with <kbd>Tab</kbd>. The arrow keys move the moment,{" "}
-        <kbd>Page Up</kbd> and <kbd>Page Down</kbd> move it by five minutes, and <kbd>Esc</kbd> goes back to now. All times
-        are in UTC, like those of the logs and the audit log. So you can look up in <DocLink to="logs" /> what happened at a
-        peak.
+        <kbd>Page Up</kbd> and <kbd>Page Down</kbd> move it by five minutes, and <kbd>Esc</kbd> goes back to now. All
+        times are in UTC, like those of the logs and the audit log. So you can look up in <DocLink to="logs" /> what
+        happened at a peak.
       </p>
       <p>
-        A peak is no fault. A processor that is busy for a long time, or a memory that fills up more every day, is one. The
-        page says so at the top when it happens.
+        A peak is no fault. A processor that is busy for a long time, or a memory that fills up more every day, is one.
+        The page says so at the top when it happens.
       </p>
       <H2>What uses the server</H2>
       <p>
@@ -257,8 +267,8 @@ export function LiveStats() {
         row, look at <Ui>Busiest processes</Ui> below. It names each program and the account it runs as.
       </p>
       <p>
-        If PostgreSQL is busy, one slow query is often the reason. The page <Ui>Activity</Ui> shows what it is doing, and
-        can stop it. See <DocLink to="postgres-slow" />.
+        If PostgreSQL is busy, one slow query is often the reason. The page <Ui>Activity</Ui> shows what it is doing,
+        and can stop it. See <DocLink to="postgres-slow" />.
       </p>
       <H2>Memory</H2>
       <p>
@@ -266,26 +276,26 @@ export function LiveStats() {
         that is PostgreSQL. More memory from your hosting company helps for good. Swap helps with short peaks only.
       </p>
       <p>
-        Linux also uses memory that is left over: it keeps copies of files there, because reading them again is faster. The
-        chart does not count these copies, because every program gets their place as soon as it needs it.{" "}
+        Linux also uses memory that is left over: it keeps copies of files there, because reading them again is faster.
+        The chart does not count these copies, because every program gets their place as soon as it needs it.{" "}
         <Ui>Free up space</Ui> gives it back at once, and the chart stays the same.
       </p>
       <p>
         A new installation gives PostgreSQL a quarter of the memory for its copies of data, and Redis at most another
-        quarter. Below about 2 GB it is an eighth each. What PostgreSQL gets is in <code>redgres-memory.conf</code>, in the
-        folder <code>conf.d</code> of its settings, and counts after a restart of PostgreSQL. For Redis see{" "}
+        quarter. Below about 2 GB it is an eighth each. What PostgreSQL gets is in <code>redgres-memory.conf</code>, in
+        the folder <code>conf.d</code> of its settings, and counts after a restart of PostgreSQL. For Redis see{" "}
         <DocLink to="redis-keys" />.
       </p>
       <p>
-        PostgreSQL shares a part of its memory between its processes. The row counts that part once, the list of processes
-        counts it for each of them, so the two do not add up.
+        PostgreSQL shares a part of its memory between its processes. The row counts that part once, the list of
+        processes counts it for each of them, so the two do not add up.
       </p>
       <H2>Free up memory and disk</H2>
       <ol>
         <li>
-          Choose <Ui>Free up space</Ui> at the top of the page. The window shows the memory that holds copies of files, and
-          what nothing needs on the disk, each with its size. If there is nothing to choose, it says why. Memory can be
-          freed once in ten minutes, and the window says when that is possible again.
+          Choose <Ui>Free up space</Ui> at the top of the page. The window shows the memory that holds copies of files,
+          and what nothing needs on the disk, each with its size. If there is nothing to choose, it says why. Memory can
+          be freed once in ten minutes, and the window says when that is possible again.
         </li>
         <li>Remove the check from what should stay, and enter your Redgres password.</li>
         <li>
@@ -293,25 +303,25 @@ export function LiveStats() {
         </li>
       </ol>
       <p>
-        No program is stopped, and databases, backups, logs and settings are not touched. After you freed memory, databases
-        read from the disk and are slower for a while, until Linux has its copies again. So do this when you need it, not
-        every day. <Ui>Make room</Ui> in the warning about a full disk leaves the memory out, because it makes no room there.
-        If programs themselves fill the memory, it does not help: the list above shows which one it is.{" "}
-        <DocLink to="updates" /> explains each part on the disk.
+        No program is stopped, and databases, backups, logs and settings are not touched. After you freed memory,
+        databases read from the disk and are slower for a while, until Linux has its copies again. So do this when you
+        need it, not every day. <Ui>Make room</Ui> in the warning about a full disk leaves the memory out, because it
+        makes no room there. If programs themselves fill the memory, it does not help: the list above shows which one it
+        is. <DocLink to="updates" /> explains each part on the disk.
       </p>
       <H2>Load and waiting</H2>
       <p>
-        <Ui>Load</Ui> is three numbers: how much work wanted to run in the last 1, 5 and 15 minutes. As long as they stay
-        below the number of cores, nothing has to wait.
+        <Ui>Load</Ui> is three numbers: how much work wanted to run in the last 1, 5 and 15 minutes. As long as they
+        stay below the number of cores, nothing has to wait.
       </p>
       <Terms>
         <Term name="Waits for the disk">
-          Above about 20% for a long time, the disk is too slow for the work. Often a missing index makes PostgreSQL read
-          far too much.
+          Above about 20% for a long time, the disk is too slow for the work. Often a missing index makes PostgreSQL
+          read far too much.
         </Term>
         <Term name="Waits for its host">
-          Your server shares a machine with others, and they take processor time from it. You cannot change that here. Above
-          about 10% for days, ask your hosting company.
+          Your server shares a machine with others, and they take processor time from it. You cannot change that here.
+          Above about 10% for days, ask your hosting company.
         </Term>
       </Terms>
       <H2>If a number is missing</H2>
@@ -321,7 +331,8 @@ export function LiveStats() {
         charts begin anew.
       </p>
       <p>
-        Redgres reads the names of programs, never what was typed behind them, because some programs get passwords that way.
+        Redgres reads the names of programs, never what was typed behind them, because some programs get passwords that
+        way.
       </p>
       <H2>The same with commands</H2>
       <Cmd id="health-watch" />
@@ -345,13 +356,13 @@ export function Services() {
       </Lead>
       <H2>See everything at once</H2>
       <p>
-        <Ui>Overview</Ui> shows the services with a word for each. <Ui>Reachable</Ui> is good. <Ui>Unavailable</Ui> means
-        that Redgres got no answer. <Ui>Not set up</Ui> means that it was never installed, which is no fault. On the
-        server, these two commands show the same.
+        <Ui>Overview</Ui> shows the services with a word for each. <Ui>Reachable</Ui> is good. <Ui>Unavailable</Ui>{" "}
+        means that Redgres got no answer. <Ui>Not set up</Ui> means that it was never installed, which is no fault. On
+        the server, these two commands show the same.
       </p>
       <p>
-        To restart one, go to <Ui>Updates and clean-up</Ui>, <Ui>Restart</Ui>. The commands below do the same, and help when
-        the console is not there.
+        To restart one, go to <Ui>Updates and clean-up</Ui>, <Ui>Restart</Ui>. The commands below do the same, and help
+        when the console is not there.
       </p>
       <Cmd id="services-list" />
       <Cmd id="services-containers" />
@@ -400,9 +411,7 @@ export function Services() {
       <H2>PostgreSQL</H2>
       <Cmd id="postgres-clusters" />
       <Cmd id="postgres-restart" />
-      <p>
-        If it was stopped, restarting by this name may find nothing. Then start it with its version:
-      </p>
+      <p>If it was stopped, restarting by this name may find nothing. Then start it with its version:</p>
       <Cmd id="postgres-start" />
       <H2>PgBouncer</H2>
       <Cmd id="pgbouncer-status" />
@@ -436,27 +445,27 @@ export function Updates() {
   return (
     <>
       <Lead>
-        The page <Ui>Updates and clean-up</Ui> shows what is waiting on this server, installs it, makes room and restarts
-        things. Nothing happens before you say so, and each action asks for your Redgres password.
+        The page <Ui>Updates and clean-up</Ui> shows what is waiting on this server, installs it, makes room and
+        restarts things. Nothing happens before you say so, and each action asks for your Redgres password.
       </Lead>
       <H2>What is waiting</H2>
       <p>
-        Redgres looks once a day and after an upgrade. <Ui>Look again</Ui> asks at once. The list shows each package with the
-        version it has and the one it would get. Exactly these versions are installed. If something changed since you looked,
-        nothing is installed and you see the new list.
+        Redgres looks once a day and after an upgrade. <Ui>Look again</Ui> asks at once. The list shows each package
+        with the version it has and the one it would get. Exactly these versions are installed. If something changed
+        since you looked, nothing is installed and you see the new list.
       </p>
       <H2>Update Redgres</H2>
       <ol>
         <li>
-          Read <Ui>Before you upgrade</Ui>. It has what you must know or do, from every version between yours and the new
-          one. <Ui>What is new</Ui> stands below it. If the notes cannot be shown, the page links to them.
+          Read <Ui>Before you upgrade</Ui>. It has what you must know or do, from every version between yours and the
+          new one. <Ui>What is new</Ui> stands below it. If the notes cannot be shown, the page links to them.
         </li>
         <li>
           Make a backup. <DocLink to="backups" /> shows how.
         </li>
         <li>
-          Choose <Ui>Upgrade to</Ui> with the new version. The console is away for about a minute, and the page comes back by
-          itself.
+          Choose <Ui>Upgrade to</Ui> with the new version. The console is away for about a minute, and the page comes
+          back by itself.
         </li>
       </ol>
       <p>
@@ -473,23 +482,23 @@ export function Updates() {
       <H2>Update the system</H2>
       <p>
         Security updates matter most. Install them soon after they appear. They are marked in the list, and{" "}
-        <Ui>Security only</Ui> leaves out the rest. PostgreSQL, PgBouncer, Docker and cloudflared do not say which of their
-        updates are for security, so those are never marked. Install them soon as well.
+        <Ui>Security only</Ui> leaves out the rest. PostgreSQL, PgBouncer, Docker and cloudflared do not say which of
+        their updates are for security, so those are never marked. Install them soon as well.
       </p>
       <p>
-        Updates of PostgreSQL, PgBouncer, Docker and Redis restart what they update. They stand apart and are not chosen, so
-        that a database never goes down by surprise. Tick the box in a quiet hour, after a backup. PostgreSQL stays within
-        its version: it never goes from 18 to 19.
+        Updates of PostgreSQL, PgBouncer, Docker and Redis restart what they update. They stand apart and are not
+        chosen, so that a database never goes down by surprise. Tick the box in a quiet hour, after a backup. PostgreSQL
+        stays within its version: it never goes from 18 to 19.
       </p>
       <p>
-        Redis runs in a container and is in the list all the same. It gets the patch that your version of Redgres was tested
-        with, so upgrade Redgres first. Its keys and users stay. It is away while it starts again and loads its data: some
-        seconds, or longer when it holds many GB. If a backup is running, Redis is updated when it is done. It stays in its
-        series: 8.2 never becomes 8.12.
+        Redis runs in a container and is in the list all the same. It gets the patch that your version of Redgres was
+        tested with, so upgrade Redgres first. Its keys and users stay. It is away while it starts again and loads its
+        data: some seconds, or longer when it holds many GB. If a backup is running, Redis is updated when it is done.
+        It stays in its series: 8.2 never becomes 8.12.
       </p>
       <p>
-        pgAdmin and Redis Insight are not in the list, because they change with Redgres. Do not change the images of these
-        three yourself: Redgres is tested with the ones it installs.
+        pgAdmin and Redis Insight are not in the list, because they change with Redgres. Do not change the images of
+        these three yourself: Redgres is tested with the ones it installs.
       </p>
       <p>
         <Ui>Held back</Ui> means that the system does not install a package now, for example because somebody fixed its
@@ -498,8 +507,13 @@ export function Updates() {
       <H2>Clean up</H2>
       <Terms>
         <Term name="Downloaded packages">Installation files that are not needed any more. Often the largest part.</Term>
-        <Term name="Unused packages">Old kernels and what came along with a program that is gone. The kernel that runs stays.</Term>
-        <Term name="Old images">Earlier versions of Redis, pgAdmin and Redis Insight. An image of these three that you loaded yourself counts too, if no container uses it. All others stay.</Term>
+        <Term name="Unused packages">
+          Old kernels and what came along with a program that is gone. The kernel that runs stays.
+        </Term>
+        <Term name="Old images">
+          Earlier versions of Redis, pgAdmin and Redis Insight. An image of these three that you loaded yourself counts
+          too, if no container uses it. All others stay.
+        </Term>
         <Term name="Crash reports">What the system wrote down about programs that crashed.</Term>
       </Terms>
       <p>
@@ -508,14 +522,14 @@ export function Updates() {
       </p>
       <H2>Restart a service or the server</H2>
       <p>
-        A service that still runs the version from before an update says so, and PostgreSQL when it has settings that count
-        from its next start. So does the server when a new kernel waits. Restarting the server takes everything away for a
-        minute or two. The page waits and shows the result. It refuses a second restart within ten minutes, so that you
-        can always get in.
+        A service that still runs the version from before an update says so, and PostgreSQL when it has settings that
+        count from its next start. So does the server when a new kernel waits. Restarting the server takes everything
+        away for a minute or two. The page waits and shows the result. It refuses a second restart within ten minutes,
+        so that you can always get in.
       </p>
       <p>
-        If a backup is running, PostgreSQL, Redis and the server restart when it is done. After 30 minutes the page gives up
-        and says so. Then try again later, or stop the backup on <Ui>Backup and restore</Ui>.
+        If a backup is running, PostgreSQL, Redis and the server restart when it is done. After 30 minutes the page
+        gives up and says so. Then try again later, or stop the backup on <Ui>Backup and restore</Ui>.
       </p>
       <H2>If something does not work</H2>
       <Terms>
@@ -533,12 +547,13 @@ export function Updates() {
       <Cmd id="health-packages-repair" />
       <Terms>
         <Term name="Redis could not be updated">
-          The version from before runs again, with all keys and users. The output says why. If Docker Hub did not answer,
-          nothing was installed: try again later, or leave out Redis for now.
+          The version from before runs again, with all keys and users. The output says why. If Docker Hub did not
+          answer, nothing was installed: try again later, or leave out Redis for now.
         </Term>
         <Term name="The version from before did not come back either">
-          Applications may get no answer from Redis, but its data is still on the disk. Read the output first. If it says
-          that the disk is full, make room. Then choose <Ui>Look again</Ui>: the server tries once more to bring Redis back.
+          Applications may get no answer from Redis, but its data is still on the disk. Read the output first. If it
+          says that the disk is full, make room. Then choose <Ui>Look again</Ui>: the server tries once more to bring
+          Redis back.
         </Term>
         <Term name="Redis cannot read its data">
           It does not start until its data is repaired, or restored from a backup. See{" "}
@@ -549,30 +564,30 @@ export function Updates() {
         </Term>
         <Term name="Whether Redis needs an update is not known">
           Redis was too slow to answer, or it does not run, or no look has worked since the upgrade of Redgres. Choose{" "}
-          <Ui>Look again</Ui>. If the page still says it, restart Redis on the same page. If Redis is not in that list, start
-          it:
+          <Ui>Look again</Ui>. If the page still says it, restart Redis on the same page. If Redis is not in that list,
+          start it:
         </Term>
       </Terms>
       <Cmd id="redis-start" />
       <Terms>
         <Term name="Redis has a newer version, which has to wait">
-          A Redgres before 1.3.0 installed this Redis. It keeps its users only in memory, so a restart deletes all of them
-          except <code>default</code>. Do not restart Redis, and do not make its container again, before you have used this
-          command once. It puts the users into a file and checks each of them before and after. Then choose{" "}
+          A Redgres before 1.3.0 installed this Redis. It keeps its users only in memory, so a restart deletes all of
+          them except <code>default</code>. Do not restart Redis, and do not make its container again, before you have
+          used this command once. It puts the users into a file and checks each of them before and after. Then choose{" "}
           <Ui>Look again</Ui>, and the update is in the list.
         </Term>
       </Terms>
       <Cmd id="redis-acl-persist" />
       <Terms>
         <Term name="Redis has a newer version, which Redgres does not install">
-          Somebody changed its container, its settings or the file <code>/etc/redgres/redis-compose.yml</code>. Take that back
-          and choose <Ui>Look again</Ui>. If you need the change, make a backup and write the newest version of your series
-          into the line <code>image:</code> of that file, such as <code>redis:8.2.x</code> without the part after{" "}
-          <code>@</code>. Then use the command <Ui>Start Redis</Ui> from above.
+          Somebody changed its container, its settings or the file <code>/etc/redgres/redis-compose.yml</code>. Take
+          that back and choose <Ui>Look again</Ui>. If you need the change, make a backup and write the newest version
+          of your series into the line <code>image:</code> of that file, such as <code>redis:8.2.x</code> without the
+          part after <code>@</code>. Then use the command <Ui>Start Redis</Ui> from above.
         </Term>
         <Term name="The helper is missing or does not begin">
-          A small program on the server does the work. Look whether it is there, and start it. If it is missing, install the
-          same version of Redgres again.
+          A small program on the server does the work. Look whether it is there, and start it. If it is missing, install
+          the same version of Redgres again.
         </Term>
       </Terms>
       <Cmd id="care-status" />
@@ -611,12 +626,13 @@ export function Updates() {
       <Cmd id="releases-list" />
       <Cmd id="rollback" />
       <p>
-        If the console does not start afterwards, the old version cannot read the newer state. Update again to come back.
+        If the console does not start afterwards, the old version cannot read the newer state. Update again to come
+        back.
       </p>
       <H2>Remove Redgres</H2>
       <p>
-        There are two ways, and they are very different. Both ask before they begin. Use SSH; the script refuses to run in
-        the terminal of the console.
+        There are two ways, and they are very different. Both ask before they begin. Use SSH; the script refuses to run
+        in the terminal of the console.
       </p>
       <p>The first takes away only the program. Your databases go on, and installing again brings the console back.</p>
       <Cmd id="remove-app" />
@@ -650,15 +666,21 @@ export function FilesSettings() {
       <Terms>
         <Term name={<code>/etc/redgres/redgres.env</code>}>The settings of Redgres. No passwords.</Term>
         <Term name={<code>/etc/redgres/postgres.pass</code>}>The password Redgres uses for PostgreSQL. Secret.</Term>
-        <Term name={<><code>/etc/redgres/redis.pass</code>, <code>/etc/redgres/redis.url</code></>}>
+        <Term
+          name={
+            <>
+              <code>/etc/redgres/redis.pass</code>, <code>/etc/redgres/redis.url</code>
+            </>
+          }
+        >
           The password Redgres uses for Redis. Secret.
         </Term>
         <Term name={<code>/etc/redgres/secrets/legacy-vault-secret</code>}>
           The key of the vault. Secret, and not to be replaced.
         </Term>
         <Term name={<code>/etc/redgres/copies</code>}>
-          Where the copies of the backups go, with the key of that place and the password of the copies. Secret, and only
-          root can look into it.
+          Where the copies of the backups go, with the key of that place and the password of the copies. Secret, and
+          only root can look into it.
         </Term>
         <Term name={<code>/etc/redgres/redis.conf</code>}>The settings of Redis.</Term>
         <Term name={<code>/etc/postgresql</code>}>
@@ -713,11 +735,23 @@ export function FilesSettings() {
         <Term name={<code>REDGRES_BACKUP_OFFHOST_COMMAND</code>}>
           Your command that copies a backup away. See <DocLink to="backups" />.
         </Term>
-        <Term name={<><code>REDGRES_POSTGRES_PUBLIC_HOST</code>, <code>REDGRES_POSTGRES_DIRECT_PORT</code></>}>
+        <Term
+          name={
+            <>
+              <code>REDGRES_POSTGRES_PUBLIC_HOST</code>, <code>REDGRES_POSTGRES_DIRECT_PORT</code>
+            </>
+          }
+        >
           Host and port in the connection URLs, in place of what Redgres would show. Set them only for a PostgreSQL that
           Redgres did not install. They open no port.
         </Term>
-        <Term name={<><code>REDGRES_POSTGRES_PROTECTED_DATABASES</code>, <code>REDGRES_POSTGRES_PROTECTED_ROLES</code></>}>
+        <Term
+          name={
+            <>
+              <code>REDGRES_POSTGRES_PROTECTED_DATABASES</code>, <code>REDGRES_POSTGRES_PROTECTED_ROLES</code>
+            </>
+          }
+        >
           More names Redgres must never change, separated by commas.
         </Term>
         <Term name={<code>REDGRES_BOOTSTRAP_ALLOW_FROM</code>}>
@@ -735,8 +769,8 @@ export function FilesSettings() {
           <code>REDIS_KEY_DELETE</code>.
         </Term>
         <Term name={<code>REDGRES_PROXY_ACCOUNT</code>}>
-          The account of your own proxy in front of the console, such as nginx. Leave it out when PHP or another program of
-          your websites runs under the same account. See{" "}
+          The account of your own proxy in front of the console, such as nginx. Leave it out when PHP or another program
+          of your websites runs under the same account. See{" "}
           <DocLink to="connect-domain" at="With DNS elsewhere">
             With DNS elsewhere
           </DocLink>
@@ -749,17 +783,18 @@ export function FilesSettings() {
       </p>
       <H2>Change a setting of PostgreSQL</H2>
       <p>
-        Do not edit the files Redgres wrote. Put your own into a new file in <code>conf.d</code> whose name comes later in
-        the alphabet, such as <code>zz-own.conf</code>. The last file wins. Reload, or restart for settings that need it.
+        Do not edit the files Redgres wrote. Put your own into a new file in <code>conf.d</code> whose name comes later
+        in the alphabet, such as <code>zz-own.conf</code>. The last file wins. Reload, or restart for settings that need
+        it.
       </p>
       <Cmd id="files-postgres" />
       <Cmd id="postgres-settings-errors" />
       <Cmd id="postgres-reload" />
       <H2>Keep the keys somewhere safe</H2>
       <p>
-        A backup that you download has the vault key in it, and so has every copy that Redgres sends away. The backups on
-        this server do not, and neither do copies that a command of yours sends away. Without the key nobody can read the
-        saved passwords of the databases and Redis users. So if you keep neither a downloaded backup nor a copy from
+        A backup that you download has the vault key in it, and so has every copy that Redgres sends away. The backups
+        on this server do not, and neither do copies that a command of yours sends away. Without the key nobody can read
+        the saved passwords of the databases and Redis users. So if you keep neither a downloaded backup nor a copy from
         Redgres elsewhere, pack this directory, fetch it, and delete the file here.
       </p>
       <Cmd id="files-secrets-copy" />
@@ -847,8 +882,8 @@ export function FirewallPorts() {
       <Cmd id="ports-redgres" />
       <p>
         Every line should show <code>127.0.0.1</code>, except 8989 until your domain works, and 5432 and 6432 while
-        access from other computers is open. If they show <code>0.0.0.0</code> or <code>*</code> while{" "}
-        <Ui>Settings</Ui> says closed, somebody changed the settings by hand.
+        access from other computers is open. If they show <code>0.0.0.0</code> or <code>*</code> while <Ui>Settings</Ui>{" "}
+        says closed, somebody changed the settings by hand.
       </p>
       <Cmd id="ports-list" />
       <Cmd id="firewall-status" />
@@ -866,9 +901,7 @@ export function FirewallPorts() {
       <On system="rhel">
         <Cmd id="firewall-log" />
       </On>
-      <p>
-        From then on the firewall closes two more things, unless a rule allows them:
-      </p>
+      <p>From then on the firewall closes two more things, unless a rule allows them:</p>
       <ul>
         <li>
           <strong>Port 8989</strong>, if you still open the console there. Allow it for your own address with the first
@@ -879,14 +912,14 @@ export function FirewallPorts() {
           .
         </li>
         <li>
-          <strong>PostgreSQL</strong>, if it is open to other computers. Redgres adds its rules within an hour. This does it
-          at once:
+          <strong>PostgreSQL</strong>, if it is open to other computers. Redgres adds its rules within an hour. This
+          does it at once:
         </li>
       </ul>
       <Cmd id="firewall-redgres-rules" />
       <p>
-        Many hosting companies have a firewall of their own in their control panel. It works as well, and both can be on.
-        Then a port must be allowed in both.
+        Many hosting companies have a firewall of their own in their control panel. It works as well, and both can be
+        on. Then a port must be allowed in both.
       </p>
       <H2>Add and remove rules</H2>
       <Cmd id="firewall-allow-from" />
@@ -902,15 +935,14 @@ export function FirewallPorts() {
       </p>
       <H2>If you locked yourself out</H2>
       <p>
-        Open the console of your server in the control panel of the hosting company. It works without the network. Sign in
-        as root and allow SSH there.
+        Open the console of your server in the control panel of the hosting company. It works without the network. Sign
+        in as root and allow SSH there.
       </p>
       <H2>If Redgres could not close port 8989</H2>
       <p>
-        When the setup address closes, Redgres removes its firewall rule too. If that fails after{" "}
-        <Ui>Close it now</Ui>, the console says so. After a sign-in at your domain nothing tells you, so look for 8989 in
-        the list of rules. The address is closed all the same, because Redgres no longer listens. Remove a rule that is
-        left:
+        When the setup address closes, Redgres removes its firewall rule too. If that fails after <Ui>Close it now</Ui>,
+        the console says so. After a sign-in at your domain nothing tells you, so look for 8989 in the list of rules.
+        The address is closed all the same, because Redgres no longer listens. Remove a rule that is left:
       </p>
       <Cmd id="firewall-close-setup" />
     </>
@@ -922,16 +954,16 @@ export function SshKeys() {
     <>
       <Lead>
         On the internet programs try passwords on SSH all day. With a key there is nothing left to guess. Redgres itself
-        does not use SSH, so nothing in this console changes. Go in this order, and keep the SSH window that you have now
-        open until the end.
+        does not use SSH, so nothing in this console changes. Go in this order, and keep the SSH window that you have
+        now open until the end.
       </Lead>
       <H2>What you need</H2>
       <ul>
         <li>Your own computer with the program ssh. Windows, macOS and Linux have it.</li>
         <li>
           A second way in, for the day something goes wrong: the console of your server in the control panel of the
-          hosting company. It works without SSH and asks for the password of the server. Open it once now and look whether
-          it lets you in.
+          hosting company. It works without SSH and asks for the password of the server. Open it once now and look
+          whether it lets you in.
         </li>
         <li>
           If you sign in with another name than root, write that name in place of root below. Closing SSH to passwords
@@ -945,9 +977,9 @@ export function SshKeys() {
       </p>
       <Example title="On your own computer: make a key">ssh-keygen -t ed25519</Example>
       <p>
-        Press Enter when it asks for a place. If it says that the file exists, you have a key already: answer n and go on.
-        The password it asks for protects the key on your computer. <code>id_ed25519</code> never leaves your computer,
-        and <code>id_ed25519.pub</code> is the part for the server.
+        Press Enter when it asks for a place. If it says that the file exists, you have a key already: answer n and go
+        on. The password it asks for protects the key on your computer. <code>id_ed25519</code> never leaves your
+        computer, and <code>id_ed25519.pub</code> is the part for the server.
       </p>
       <Example title="On your own computer: bring it to the server">
         {
@@ -955,8 +987,8 @@ export function SshKeys() {
         }
       </Example>
       <p>
-        On Windows type both in PowerShell. SERVER is the address of your server. This asks for its password for the last
-        time. The key then stands in the list of the name you sign in with. Look there on the server, before any{" "}
+        On Windows type both in PowerShell. SERVER is the address of your server. This asks for its password for the
+        last time. The key then stands in the list of the name you sign in with. Look there on the server, before any{" "}
         <code>sudo -i</code>, which would show the list of root:
       </p>
       <Cmd id="ssh-keys-list" />
@@ -977,21 +1009,21 @@ export function SshKeys() {
       <Cmd id="ssh-passwords-close" />
       <p>
         The first line writes a file of its own. SSH takes the first answer that it reads, so the name begins with 00:
-        many hosting companies leave a file <code>50-cloud-init.conf</code> that allows passwords, and that one would win
-        over a later one. The second line looks for mistakes and loads the file only when there are none. Connections that
-        are open stay open.
+        many hosting companies leave a file <code>50-cloud-init.conf</code> that allows passwords, and that one would
+        win over a later one. The second line looks for mistakes and loads the file only when there are none.
+        Connections that are open stay open.
       </p>
       <H2>Check it</H2>
       <Cmd id="ssh-passwords-now" />
       <p>
-        <code>passwordauthentication</code> and <code>kbdinteractiveauthentication</code> have to say no. If one says yes,
-        see which file decides it:
+        <code>passwordauthentication</code> and <code>kbdinteractiveauthentication</code> have to say no. If one says
+        yes, see which file decides it:
       </p>
       <Cmd id="ssh-passwords-who" />
       <p>
         The line <code>Include</code> has to be there and above the others. If it is missing, write{" "}
-        <code>Include /etc/ssh/sshd_config.d/*.conf</code> as the first line of <code>/etc/ssh/sshd_config</code> and load
-        it again. Then try from your own computer what a stranger would try:
+        <code>Include /etc/ssh/sshd_config.d/*.conf</code> as the first line of <code>/etc/ssh/sshd_config</code> and
+        load it again. Then try from your own computer what a stranger would try:
       </p>
       <Example title="On your own computer: sign in without the key">
         ssh -o PubkeyAuthentication=no root@SERVER
@@ -1027,9 +1059,9 @@ export function ServerHealth() {
       <Cmd id="health-disk-large" />
       <Cmd id="postgres-databases-list" />
       <p>
-        PostgreSQL stops when the disk is full, and a restore test needs room too. Act early: lower the limit of the logs
-        in <Ui>Settings</Ui>, remove what nothing needs under <Ui>Updates and clean-up</Ui>, keep fewer backups, or get a
-        bigger disk. <DocLink to="disk-space" /> shows each step.
+        PostgreSQL stops when the disk is full, and a restore test needs room too. Act early: lower the limit of the
+        logs in <Ui>Settings</Ui>, remove what nothing needs under <Ui>Updates and clean-up</Ui>, keep fewer backups, or
+        get a bigger disk. <DocLink to="disk-space" /> shows each step.
       </p>
       <Cmd id="logs-size" />
       <Cmd id="backup-size" />
@@ -1039,33 +1071,30 @@ export function ServerHealth() {
       <Cmd id="health-oom" />
       <p>
         When memory runs out, Linux ends a program, often the largest one, which is PostgreSQL. It starts again, but all
-        connections are lost. Then the server needs more memory or fewer programs. On a server with less than about 2 GB,
-        the installation gives PostgreSQL and Redis small limits.
+        connections are lost. Then the server needs more memory or fewer programs. On a server with less than about 2
+        GB, the installation gives PostgreSQL and Redis small limits.
       </p>
       <H2>Processor</H2>
       <Cmd id="health-load" />
       <Cmd id="health-processors" />
       <Cmd id="health-processes-cpu" />
-      <p>
-        If PostgreSQL stands at the top, look at what it is doing. Often one query without an index is the reason.
-      </p>
+      <p>If PostgreSQL stands at the top, look at what it is doing. Often one query without an index is the reason.</p>
       <Cmd id="postgres-running" />
       <H2>Updates</H2>
       <p>
-        <Ui>Updates and clean-up</Ui> shows what is waiting, and installs it. <DocLink to="updates" /> explains each choice.
+        <Ui>Updates and clean-up</Ui> shows what is waiting, and installs it. <DocLink to="updates" /> explains each
+        choice.
       </p>
       <Cmd id="health-updates-list" />
       <Cmd id="health-restart-needed" />
       <H2>Clock</H2>
-      <p>
-        A wrong clock breaks certificates, the sign-in and the order of backups. The system sets it by itself.
-      </p>
+      <p>A wrong clock breaks certificates, the sign-in and the order of backups. The system sets it by itself.</p>
       <Cmd id="health-time" />
       <H2>Once a month</H2>
       <ol>
         <li>
-          Look at <Ui>Overview</Ui> for the services, and at <Ui>Backup and restore</Ui> for the last backup, its restore test and the copy outside
-          this server.
+          Look at <Ui>Overview</Ui> for the services, and at <Ui>Backup and restore</Ui> for the last backup, its
+          restore test and the copy outside this server.
         </li>
         <li>Look at the disk and install the updates.</li>
         <li>
@@ -1075,8 +1104,8 @@ export function ServerHealth() {
           Look at <Ui>Security overview</Ui>.
         </li>
         <li>
-          Restore a database beside the present one. Then you know the way before you need it. Download a backup every week,
-          not only now.
+          Restore a database beside the present one. Then you know the way before you need it. Download a backup every
+          week, not only now.
         </li>
       </ol>
       <Cmd id="ssh-sign-ins" />
@@ -1097,8 +1126,8 @@ export function DiskSpace() {
           1 GB together, unless you choose otherwise. They lie in <code>/var/log</code>.
         </Term>
         <Term name="Audit log">
-          1 year, unless you choose otherwise, and never more than 100,000 entries. It is part of the state of the console,{" "}
-          <code>/var/lib/redgres/redgres.db</code>.
+          1 year, unless you choose otherwise, and never more than 100,000 entries. It is part of the state of the
+          console, <code>/var/lib/redgres/redgres.db</code>.
         </Term>
         <Term name="Backups">
           All of the last two days, and of the days before one for each of the last 7 that have one, unless you choose
@@ -1112,42 +1141,40 @@ export function DiskSpace() {
       <H2>Change a limit</H2>
       <Terms>
         <Term name="Server logs and audit log">
-          Go to <Ui>Settings</Ui>, <Ui>Logs and records</Ui>, and choose. More is saved at once. Less deletes the oldest records
-          for good, so it asks for your Redgres password.
+          Go to <Ui>Settings</Ui>, <Ui>Logs and records</Ui>, and choose. More is saved at once. Less deletes the oldest
+          records for good, so it asks for your Redgres password.
         </Term>
         <Term name="Backups">
-          Delete single ones on the page <Ui>Backup and restore</Ui>. To keep fewer in general, choose <Ui>Change</Ui> under{" "}
-          <Ui>Automatic backups</Ui> there. The next backup deletes the older ones.
+          Delete single ones on the page <Ui>Backup and restore</Ui>. To keep fewer in general, choose <Ui>Change</Ui>{" "}
+          under <Ui>Automatic backups</Ui> there. The next backup deletes the older ones.
         </Term>
         <Term name="Containers">Their limit is fixed. When a log is full, the oldest part of it goes.</Term>
       </Terms>
       <H2>How the server logs are shortened</H2>
       <p>
-        A job looks at them every hour, and right after you change the limit. Half of the limit is for the journal of the
-        system, 32 MB of it for what Redgres itself writes, a quarter for PostgreSQL and PgBouncer, and a quarter for the
-        files{" "}
+        A job looks at them every hour, and right after you change the limit. Half of the limit is for the journal of
+        the system, 32 MB of it for what Redgres itself writes, a quarter for PostgreSQL and PgBouncer, and a quarter
+        for the files{" "}
         <On system="debian">
           <code>syslog</code>, <code>auth.log</code> and <code>kern.log</code>
         </On>
         <On system="rhel">
           <code>messages</code>, <code>secure</code>, <code>cron</code> and <code>maillog</code>
         </On>
-        . The system writes these files only if <code>rsyslog</code> is installed. When one of the three is over its share,
-        its oldest lines go, also while the others have room.
+        . The system writes these files only if <code>rsyslog</code> is installed. When one of the three is over its
+        share, its oldest lines go, also while the others have room.
       </p>
       <p>
         Between two runs the logs can grow past the limit. If they do that every day, find out who writes so much:{" "}
         <DocLink to="logs" />.
       </p>
       <H2>If the disk is full</H2>
-      <p>
-        PostgreSQL stops, and Redis can no longer save. Nothing is lost yet, if you make room the right way.
-      </p>
+      <p>PostgreSQL stops, and Redis can no longer save. Nothing is lost yet, if you make room the right way.</p>
       <ol>
         <li>Look how full the disk is, and what takes the space.</li>
         <li>
-          Clean up under <Ui>Updates and clean-up</Ui>, and shorten the logs. Both are safe. If the console does not answer
-          any more, the commands below do it.
+          Clean up under <Ui>Updates and clean-up</Ui>, and shorten the logs. Both are safe. If the console does not
+          answer any more, the commands below do it.
         </li>
         <li>
           If the backups are the largest part, download the newest one, then delete older ones and keep fewer days:{" "}
@@ -1160,8 +1187,8 @@ export function DiskSpace() {
         <li>When there is room again, start PostgreSQL if it stopped.</li>
       </ol>
       <p>
-        Never delete files below <DatabaseFiles />, whatever their names say. <code>pg_wal</code> is not a
-        log to read: without it the databases do not start.
+        Never delete files below <DatabaseFiles />, whatever their names say. <code>pg_wal</code> is not a log to read:
+        without it the databases do not start.
       </p>
       <Cmd id="health-disk" />
       <Cmd id="health-disk-large" />
@@ -1177,23 +1204,19 @@ export function ExpertTools() {
   return (
     <>
       <Lead>
-        pgAdmin and Redis Insight are complete tools for PostgreSQL and Redis. Use them for what this console leaves out:
-        your own SQL, the structure of tables, or special types of Redis values.
+        pgAdmin and Redis Insight are complete tools for PostgreSQL and Redis. Use them for what this console leaves
+        out: your own SQL, the structure of tables, or special types of Redis values.
       </Lead>
       <H2>Open a tool</H2>
       <ol>
-        <li>
-          Connect a domain first. Without one the page of the tool says that it has no address yet.
-        </li>
+        <li>Connect a domain first. Without one the page of the tool says that it has no address yet.</li>
         <li>
           Go to <Ui>pgAdmin</Ui>, below PostgreSQL, or to <Ui>Redis Insight</Ui>, below Redis, and choose{" "}
           <Ui>Open pgAdmin</Ui> or <Ui>Open Redis Insight</Ui>. A new tab opens.
         </li>
         <li>If Cloudflare asks for your e-mail address, sign in as you do for the console.</li>
       </ol>
-      <p>
-        The link works once and for one minute, so a bookmark does not help. Always go through the console.
-      </p>
+      <p>The link works once and for one minute, so a bookmark does not help. Always go through the console.</p>
       <H2>Connect pgAdmin to a database</H2>
       <p>pgAdmin starts empty. You tell it once where the database is, and it keeps that.</p>
       <ol>
@@ -1212,8 +1235,8 @@ export function ExpertTools() {
       <p>For your own SQL, psql on the server works without pgAdmin:</p>
       <Cmd id="postgres-shell" />
       <p>
-        <code>\c DATABASE</code> goes to a database, <code>\dt</code> lists its tables, <code>\q</code> leaves. pgAdmin on
-        your own computer works too, once you{" "}
+        <code>\c DATABASE</code> goes to a database, <code>\dt</code> lists its tables, <code>\q</code> leaves. pgAdmin
+        on your own computer works too, once you{" "}
         <DocLink to="postgres-connect" at="Open access to other computers">
           open access
         </DocLink>{" "}
@@ -1231,8 +1254,8 @@ export function ExpertTools() {
       </p>
       <H2>The login of pgAdmin</H2>
       <p>
-        You need it rarely, because the console signs you in. <Ui>Reveal login</Ui> on the page <Ui>pgAdmin</Ui> shows the
-        e-mail address, the password and the master password. The master password protects what you save in pgAdmin.
+        You need it rarely, because the console signs you in. <Ui>Reveal login</Ui> on the page <Ui>pgAdmin</Ui> shows
+        the e-mail address, the password and the master password. The master password protects what you save in pgAdmin.
       </p>
       <H2>If a tool does not open</H2>
       <Terms>

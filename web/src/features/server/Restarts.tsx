@@ -58,11 +58,7 @@ export default function Restarts({ state, busy, onAsk }: { state: CareState | nu
           mark="power"
           name="The server"
           about="Everything on it is away for a minute or two"
-          needed={
-            state?.reboot_needed
-              ? `An update waits for a restart${waitsFor.length > 0 ? `: ${someOf(waitsFor)}` : ""}.`
-              : ""
-          }
+          needed={state?.reboot_needed ? `An update waits for a restart${waitsFor.length > 0 ? `: ${someOf(waitsFor)}` : ""}.` : ""}
           busy={busy}
           question={{
             title: "Restart the server?",
@@ -99,13 +95,7 @@ function Row({ mark, name, about: text, needed, busy, question, onAsk }: RowProp
         <p className="muted-copy">{text}</p>
         {needed ? <p className="care-needed">{needed}</p> : null}
       </ServiceLead>
-      <button
-        type="button"
-        className="text-button"
-        aria-label={question.confirm}
-        disabled={busy}
-        onClick={(event) => onAsk(question, event.currentTarget)}
-      >
+      <button type="button" className="text-button" aria-label={question.confirm} disabled={busy} onClick={(event) => onAsk(question, event.currentTarget)}>
         Restart
       </button>
     </li>

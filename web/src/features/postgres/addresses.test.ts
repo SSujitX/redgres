@@ -3,23 +3,26 @@ import { countSources, hostProblem, isEveryAddress, readSources, shortSource, so
 
 describe("the addresses that may connect", () => {
   it("are read from lines, commas and spaces, each once", () => {
-    expect(readSources(" 198.51.100.4 \n\n10.0.0.0/8, 2001:db8::1;198.51.100.4\r\n")).toEqual([
-      "198.51.100.4",
-      "10.0.0.0/8",
-      "2001:db8::1",
-    ]);
+    expect(readSources(" 198.51.100.4 \n\n10.0.0.0/8, 2001:db8::1;198.51.100.4\r\n")).toEqual(["198.51.100.4", "10.0.0.0/8", "2001:db8::1"]);
     expect(readSources(" \n ")).toEqual([]);
   });
 
-  it.each(["198.51.100.4", "10.0.0.0/8", "0.0.0.0", "2001:db8::1", "2001:db8::/32", "::ffff:198.51.100.4", "::1/128"])(
-    "may be %s",
-    (source) => expect(sourcesProblem([source])).toBe(""),
+  it.each(["198.51.100.4", "10.0.0.0/8", "0.0.0.0", "2001:db8::1", "2001:db8::/32", "::ffff:198.51.100.4", "::1/128"])("may be %s", (source) =>
+    expect(sourcesProblem([source])).toBe(""),
   );
 
-  it.each(["198.51.100", "198.51.100.256", "198.51.100.04", "10.0.0.0/33", "10.0.0.0/8/8", "10.0.0.0/", "2001:db8::/129", "2001:db8:::1", "host.example.com", "/8"])(
-    "cannot be %s, and the problem names it",
-    (source) => expect(sourcesProblem(["10.0.0.1", source])).toBe(`“${source}” is not an IP address or a network.`),
-  );
+  it.each([
+    "198.51.100",
+    "198.51.100.256",
+    "198.51.100.04",
+    "10.0.0.0/33",
+    "10.0.0.0/8/8",
+    "10.0.0.0/",
+    "2001:db8::/129",
+    "2001:db8:::1",
+    "host.example.com",
+    "/8",
+  ])("cannot be %s, and the problem names it", (source) => expect(sourcesProblem(["10.0.0.1", source])).toBe(`“${source}” is not an IP address or a network.`));
 
   it.each(["0.0.0.0/0", "::/0", "10.0.0.0/0"])("do not become every address by typing %s", (source) => {
     expect(sourcesProblem([source])).toContain("choose “Every address” above");
@@ -49,9 +52,8 @@ describe("the addresses that may connect", () => {
 });
 
 describe("the address of this server", () => {
-  it.each(["203.0.113.7", "2001:db8::7", "[2001:db8::7]", "db.example.com", "db.example.com.", "a-1.example"])(
-    "may be %s",
-    (host) => expect(hostProblem(host)).toBe(""),
+  it.each(["203.0.113.7", "2001:db8::7", "[2001:db8::7]", "db.example.com", "db.example.com.", "a-1.example"])("may be %s", (host) =>
+    expect(hostProblem(host)).toBe(""),
   );
 
   it.each(["", "db", "https://db.example.com", "db.example.com:5432", "203.0.113", "203.0.113.999", "-a.example.com", "a b.example"])(

@@ -157,7 +157,12 @@ export function took(ms: number): string {
   if (ms < 1000) {
     return `${ms < 10 ? ms.toFixed(1) : Math.round(ms)}\u00a0ms`;
   }
-  const units: [number, string][] = [[86_400_000, "days"], [3_600_000, "h"], [60_000, "min"], [1000, "s"]];
+  const units: [number, string][] = [
+    [86_400_000, "days"],
+    [3_600_000, "h"],
+    [60_000, "min"],
+    [1000, "s"],
+  ];
   const [size, unit] = units.find(([size]) => ms >= size * (size === 86_400_000 ? 2 : 1)) ?? units[3];
   const value = ms / size;
   return `${value < 10 ? value.toFixed(1) : Math.round(value)}\u00a0${unit}`;

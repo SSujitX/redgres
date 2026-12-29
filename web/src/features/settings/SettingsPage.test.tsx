@@ -5,14 +5,25 @@ import SettingsPage from "./SettingsPage";
 const answers: Record<string, unknown> = {
   "/api/v1/postgres/access": {
     access: {
-      available: true, open: false, applying: false, failed: "", address: "", suggested_address: "203.0.113.7", sources: [],
-      direct_port: "5432", pooled_port: "6432", certificate: "self_signed", your_address: "198.51.100.4",
+      available: true,
+      open: false,
+      applying: false,
+      failed: "",
+      address: "",
+      suggested_address: "203.0.113.7",
+      sources: [],
+      direct_port: "5432",
+      pooled_port: "6432",
+      certificate: "self_signed",
+      your_address: "198.51.100.4",
     },
   },
   "/api/v1/settings/changes": {
-    switches: ["postgres_row_edit", "postgres_row_delete", "postgres_truncate", "postgres_drop", "redis_key_edit", "redis_key_delete"].map(
-      (name) => ({ name, allowed: false, set_by: "console" }),
-    ),
+    switches: ["postgres_row_edit", "postgres_row_delete", "postgres_truncate", "postgres_drop", "redis_key_edit", "redis_key_delete"].map((name) => ({
+      name,
+      allowed: false,
+      set_by: "console",
+    })),
   },
   "/api/v1/auth/two-step": { on: false, since: null, recovery_codes_left: 0 },
   "/api/v1/storage": {
@@ -25,13 +36,16 @@ const answers: Record<string, unknown> = {
 
 function stubServer(away: string[]) {
   const asked: string[] = [];
-  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-    asked.push(url);
-    if (away.includes(url)) {
-      throw new TypeError("Failed to fetch");
-    }
-    return Response.json(answers[url]);
-  }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      asked.push(url);
+      if (away.includes(url)) {
+        throw new TypeError("Failed to fetch");
+      }
+      return Response.json(answers[url]);
+    }),
+  );
   return asked;
 }
 
@@ -82,9 +96,7 @@ it("says it at the part itself when only the records did not load, because a mes
   stubServer(away);
   open();
   const records = screen.getByRole("region", { name: "Logs and records" });
-  expect(await within(records).findByRole("alert")).toHaveTextContent(
-    /^Redgres did not answer, so the sizes on the disk cannot be shown\.$/,
-  );
+  expect(await within(records).findByRole("alert")).toHaveTextContent(/^Redgres did not answer, so the sizes on the disk cannot be shown\.$/);
   expect(screen.getAllByRole("alert")).toHaveLength(1);
   away.length = 0;
   fireEvent.click(within(records).getByRole("button", { name: "Try again" }));
@@ -101,16 +113,19 @@ describe("a switch below who may connect", () => {
   /** The switches have their answer from the start; `state` answers who may connect. */
   function stubAccess(state: { access: () => Promise<Response> }) {
     const asked = { access: 0 };
-    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
-      if (url !== "/api/v1/postgres/access") {
-        return Response.json(answers[url]);
-      }
-      asked.access += 1;
-      return Promise.race([
-        state.access(),
-        new Promise<Response>((_, reject) => init?.signal?.addEventListener("abort", () => reject(new TypeError("aborted")))),
-      ]);
-    }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url !== "/api/v1/postgres/access") {
+          return Response.json(answers[url]);
+        }
+        asked.access += 1;
+        return Promise.race([
+          state.access(),
+          new Promise<Response>((_, reject) => init?.signal?.addEventListener("abort", () => reject(new TypeError("aborted")))),
+        ]);
+      }),
+    );
     return asked;
   }
 

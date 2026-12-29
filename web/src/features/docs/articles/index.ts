@@ -3,11 +3,7 @@ import type { DocArticleId } from "../catalog";
 import { AlertsArticle } from "./alerts";
 import { ApiAssistants, ApiKeys, ApiScripts } from "./api";
 import { Backups, MoveServer, OpenBackupFile, Restore, RestoreByHand } from "./backups";
-import {
-  AllCommands,
-  Troubleshooting,
-  Words,
-} from "./help";
+import { AllCommands, Troubleshooting, Words } from "./help";
 import { PostgresMoveIn, TableDeleted } from "./moving";
 import {
   Credentials,
@@ -18,12 +14,7 @@ import {
   PostgresSecurity,
   PostgresSlow,
 } from "./postgres";
-import {
-  RedisAclUsers,
-  RedisConnect,
-  RedisKeys,
-  RedisRestart,
-} from "./redis";
+import { RedisAclUsers, RedisConnect, RedisKeys, RedisRestart } from "./redis";
 import {
   Audit,
   DiskSpace,
@@ -38,13 +29,7 @@ import {
   Terminal,
   Updates,
 } from "./server";
-import {
-  ConnectDomain,
-  FirstSteps,
-  UsingSearch,
-  WhatRedgresDoes,
-  YourAccount,
-} from "./start";
+import { ConnectDomain, FirstSteps, UsingSearch, WhatRedgresDoes, YourAccount } from "./start";
 
 export const articleBodies: Record<DocArticleId, ComponentType> = {
   "what-redgres-does": WhatRedgresDoes,

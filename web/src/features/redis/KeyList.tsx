@@ -31,11 +31,7 @@ const facts: GridColumn[] = [
 ];
 const columns: GridColumn[] = [{ id: "key", label: "Key", opens: true, fill: 100 }, ...facts];
 /** Only text has a start to show. */
-const columnsWithPreview: GridColumn[] = [
-  { id: "key", label: "Key", opens: true, fill: 70 },
-  ...facts,
-  { id: "preview", label: "Starts with", fill: 30 },
-];
+const columnsWithPreview: GridColumn[] = [{ id: "key", label: "Key", opens: true, fill: 70 }, ...facts, { id: "preview", label: "Starts with", fill: 30 }];
 
 /** The keys below one prefix. */
 export default function KeyList({
@@ -83,10 +79,7 @@ export default function KeyList({
     let at = more ? cursor : "";
     try {
       for (let round = 0; round < roundsPerLoad; round += 1) {
-        const result = await fetchKeys(
-          { prefix, q: next.q, type: next.type, cursor: at, limit: pageSize },
-          { signal: controller.signal },
-        );
+        const result = await fetchKeys({ prefix, q: next.q, type: next.type, cursor: at, limit: pageSize }, { signal: controller.signal });
         if (controller.signal.aborted) {
           return;
         }
@@ -119,7 +112,7 @@ export default function KeyList({
   useEffect(() => {
     void load({ q: "", type: "" }, false);
     return () => loadAbort.current?.abort();
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- a group has a list of its own
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a group has a list of its own
   }, []);
 
   function applySearch(next: { q: string; type: string }) {
@@ -170,9 +163,7 @@ export default function KeyList({
         id: key.id,
         label: key.name,
         cells: [
-          key.name.startsWith(prefix) && key.name.length > prefix.length
-            ? { value: key.name.slice(prefix.length), lead: prefix }
-            : { value: key.name },
+          key.name.startsWith(prefix) && key.name.length > prefix.length ? { value: key.name.slice(prefix.length), lead: prefix } : { value: key.name },
           { value: typeName(key.type) },
           { value: holdsText(key) },
           { value: key.size_bytes === null ? "" : formatBytes(key.size_bytes) },
@@ -215,11 +206,7 @@ export default function KeyList({
               }
             }}
           />
-          <select
-            aria-label="Type"
-            value={type}
-            onChange={(event) => applySearch({ q: searchText.trim(), type: event.target.value })}
-          >
+          <select aria-label="Type" value={type} onChange={(event) => applySearch({ q: searchText.trim(), type: event.target.value })}>
             <option value="">of any type</option>
             {keyTypes.map((name) => (
               <option key={name} value={name}>
@@ -281,11 +268,7 @@ export default function KeyList({
         />
       ) : (
         <p className="sheet-none muted-copy" role="status">
-          {filtered
-            ? cursor === ""
-              ? "No key matches."
-              : "Nothing matches so far. There are more keys to search."
-            : "There are no keys here."}
+          {filtered ? (cursor === "" ? "No key matches." : "Nothing matches so far. There are more keys to search.") : "There are no keys here."}
         </p>
       )}
       {keys !== null && !error ? (

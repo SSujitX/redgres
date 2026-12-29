@@ -208,7 +208,11 @@ export function lastTested(backups: Backup[]): Backup | undefined {
 
 /** The databases that the newest backup has for root only, because nobody made them with Redgres. */
 export function outsideOf(backups: Backup[]): string[] {
-  return lastThrough(backups)?.outside.filter(({ kind }) => kind === "database").map(({ name }) => name) ?? [];
+  return (
+    lastThrough(backups)
+      ?.outside.filter(({ kind }) => kind === "database")
+      .map(({ name }) => name) ?? []
+  );
 }
 
 /** The backup that the deletion of a database asks for, if somebody took it away and its file has this database. */
@@ -348,9 +352,17 @@ export function backupEnd(run: BackupRun, backups: Backup[]): BackupEnd {
   const made = backups.find(({ id }) => id === run.backup_id);
   switch (run.failed) {
     case "off_host_failed":
-      return { kind: "partly", title: "The backup is done, but it was not copied off this server.", reason: { text: "Your own command for the copy did not work.", way: "logs" } };
+      return {
+        kind: "partly",
+        title: "The backup is done, but it was not copied off this server.",
+        reason: { text: "Your own command for the copy did not work.", way: "logs" },
+      };
     case "retention_failed":
-      return { kind: "partly", title: "The backup is done, but older ones could not be removed.", reason: { text: "They take up space until that works.", way: "logs" } };
+      return {
+        kind: "partly",
+        title: "The backup is done, but older ones could not be removed.",
+        reason: { text: "They take up space until that works.", way: "logs" },
+      };
     case "cancelled":
       return made
         ? { kind: "stopped", title: "The backup was stopped during its test. It is in the list, but nobody knows whether it can be restored." }
@@ -392,7 +404,12 @@ export function backupEnd(run: BackupRun, backups: Backup[]): BackupEnd {
   if (run.failed === "" && made?.test !== "failed") {
     return {
       kind: "done",
-      title: made?.test === "passed" ? "The backup is done and passed its test." : made && isTestedLater(made) ? "The backup is done. One of each day is tested." : "The backup is done.",
+      title:
+        made?.test === "passed"
+          ? "The backup is done and passed its test."
+          : made && isTestedLater(made)
+            ? "The backup is done. One of each day is tested."
+            : "The backup is done.",
     };
   }
   const older = backups.some(({ id, by }) => id !== run.backup_id && by !== "file");
@@ -670,7 +687,10 @@ export function whyAway({ failed, detail, missing_extensions }: Pick<RestoredDat
   switch (failed) {
     case "extension_missing":
       // The page Extensions installs it. Then the command or the file adds the database.
-      return { text: detail ? `It needs ${extensionsOf(detail, missing_extensions).words}.` : "It needs an extension that this server does not have.", way: "extensions" };
+      return {
+        text: detail ? `It needs ${extensionsOf(detail, missing_extensions).words}.` : "It needs an extension that this server does not have.",
+        way: "extensions",
+      };
     case "not_started":
       return { text: "You left it out." };
     case "not_supported":
@@ -690,7 +710,17 @@ export function whyAway({ failed, detail, missing_extensions }: Pick<RestoredDat
   }
 }
 
-const neverComes = ["backup_damaged", "backup_missing", "outside", "not_allowed", "dump_refused", "old_strings", "postgres_differs", "rows_differ", "name_taken"];
+const neverComes = [
+  "backup_damaged",
+  "backup_missing",
+  "outside",
+  "not_allowed",
+  "dump_refused",
+  "old_strings",
+  "postgres_differs",
+  "rows_differ",
+  "name_taken",
+];
 
 /** Whether another try can end better when something on the server has changed. */
 export function canStillCome({ failed }: Pick<RestoredDatabase, "failed">): boolean {
@@ -700,7 +730,10 @@ export function canStillCome({ failed }: Pick<RestoredDatabase, "failed">): bool
 /** What else than a database did not come along, and why. */
 export function whyPart({ name, failed, detail }: MissingPart): Reason {
   if (failed === "backup_missing" && name !== "account") {
-    const what = name === "redis" ? "Redis did not come along. The old server could not save it" : "The audit log of the old server did not come along. That server could not save it";
+    const what =
+      name === "redis"
+        ? "Redis did not come along. The old server could not save it"
+        : "The audit log of the old server did not come along. That server could not save it";
     return { text: `${what} in this backup.` };
   }
   const without = `${name === "account" ? "The account" : "The audit log"} of the old server did not come along.`;
@@ -795,18 +828,25 @@ export function warningOf({ backup, backups, overdue, postgres, room }: Backups,
     }
   }
   if (overdue && !running) {
-    return { text: last ? `There is no backup from the last ${duration(sinceMs(last.made_at))}.` : "No backup was ever made, although one was due.", way: "logs" };
+    return {
+      text: last ? `There is no backup from the last ${duration(sinceMs(last.made_at))}.` : "No backup was ever made, although one was due.",
+      way: "logs",
+    };
   }
   const tested = lastTested(backups);
   if (last && tested && !told) {
     const bad = badOf(tested);
     if (bad) {
-      const then = tested === last ? `Do not rely on this backup of ${bad.length === 1 ? "it" : "them"}.` : `That was the backup from ${momentIn(tested.made_at)}, and none was tested since.`;
+      const then =
+        tested === last
+          ? `Do not rely on this backup of ${bad.length === 1 ? "it" : "them"}.`
+          : `That was the backup from ${momentIn(tested.made_at)}, and none was tested since.`;
       return { text: ["The restore test failed for ", ...bad.words, `. ${then}`], way: "logs" };
     }
     if (tested.untested.some(({ reason }) => reason === "no_room")) {
       const untried = untriedOf(tested);
-      const what: Phrase = untried.length > 0 ? ["In the last test ", untried, ` ${untried.length === 1 ? "was" : "were"} left out`] : ["The last backup was not tested"];
+      const what: Phrase =
+        untried.length > 0 ? ["In the last test ", untried, ` ${untried.length === 1 ? "was" : "were"} left out`] : ["The last backup was not tested"];
       return { text: [...what, ": there was not enough room for the test. Nobody knows whether it can be restored."], way: "room" };
     }
   }

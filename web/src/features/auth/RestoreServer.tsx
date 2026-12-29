@@ -151,10 +151,7 @@ function ChooseFile({ upload: { stage, here, arrived, sending, problem, offering
           {sizeOf(arrived, here.size)} of {name} are here. Choose the same file again, and it goes on where it stopped.
         </p>
       ) : (
-        <p>
-          The file you downloaded under Backup and restore, or a copy that Redgres sent to another place. It stays locked
-          on its way.
-        </p>
+        <p>The file you downloaded under Backup and restore, or a copy that Redgres sent to another place. It stays locked on its way.</p>
       )}
       {problem && !locked ? (
         <p id={errorId} className="form-error" role="alert">
@@ -196,8 +193,8 @@ function ChooseFile({ upload: { stage, here, arrived, sending, problem, offering
       {nothingYet && !locked ? (
         <>
           <p>
-            The server can also load such a copy itself. Run this in the window where you installed Redgres. If it still
-            waits for your account, press Ctrl+C there first. The command asks for the place and says how to go on.
+            The server can also load such a copy itself. Run this in the window where you installed Redgres. If it still waits for your account, press Ctrl+C
+            there first. The command asks for the place and says how to go on.
           </p>
           <CopyCommand text={fetchCopy} label="Copy the command that loads a copy" />
         </>
@@ -259,8 +256,8 @@ function OnTheServer({ server, silentFor }: { server: SetupFile | null; silentFo
   return (
     <>
       <p>
-        Run this in the window where you installed Redgres. If it still waits for your account, press Ctrl+C there first.
-        The command asks for the password{isPrivateConnection() ? "" : ", because this page is not encrypted"}.
+        Run this in the window where you installed Redgres. If it still waits for your account, press Ctrl+C there first. The command asks for the password
+        {isPrivateConnection() ? "" : ", because this page is not encrypted"}.
       </p>
       <CopyCommand text={restoreEverything} label="Copy the command for the server" />
       <Doing>{silentFor < patience ? "Waiting for the password." : silentWords(silentFor, false)}</Doing>
@@ -309,9 +306,7 @@ function SignIn({ server: { databases, parts, left_count: left, account } }: { s
         </ul>
       ) : null}
       {missing.some(canStillCome) ? <p>Overview shows how to add what can still come back.</p> : null}
-      {left > 0 ? (
-        <p>{left === 1 ? "One thing" : countOf(left, "thing")} did not come back. Overview says which, and why.</p>
-      ) : null}
+      {left > 0 ? <p>{left === 1 ? "One thing" : countOf(left, "thing")} did not come back. Overview says which, and why.</p> : null}
       {parts.map((part) => (
         <p key={part.name}>{whyPart(part).text}</p>
       ))}

@@ -65,9 +65,7 @@ it("counts the updates in one sentence", () => {
   );
   // Nobody may take the patch of Redis as done when Redis did not answer.
   const unknown = { package_count: 0, security_count: 0, redis_unknown: true } as CareState;
-  expect(updatesSentence({ ...unknown, release: { newer: false } } as CareState)).toBe(
-    "The system is up to date. Whether Redis needs an update is not known.",
-  );
+  expect(updatesSentence({ ...unknown, release: { newer: false } } as CareState)).toBe("The system is up to date. Whether Redis needs an update is not known.");
   expect(updatesSentence({ ...unknown, release: { newer: true, latest: "1.4.0" } } as CareState)).toBe(
     "The system is up to date. Whether Redis needs an update is not known. Redgres 1.4.0 is out.",
   );
@@ -84,16 +82,20 @@ it("counts the updates in one sentence", () => {
 
 it("does not call an update harmless when nobody says what it is for", () => {
   const say = (...names: string[]) =>
-    updatesSentence({ package_count: names.length, security_count: 0, packages: names.map((name) => (pack(name, false))) } as unknown as CareState);
+    updatesSentence({ package_count: names.length, security_count: 0, packages: names.map((name) => pack(name, false)) } as unknown as CareState);
   expect(say("postgresql-18")).toBe("1 update is waiting.");
   expect(say("tzdata", "docker-ce")).toBe("2 updates are waiting. None of them is marked as a security update.");
-  const names = (...all: string[]) => unmarkedNames(all.map((name) => (pack(name, false))));
+  const names = (...all: string[]) => unmarkedNames(all.map((name) => pack(name, false)));
   expect(names("cloudflared", "containerd.io", "docker-ce", "libpq5", "postgresql-18", "tzdata")).toEqual(["PostgreSQL", "Docker", "cloudflared"]);
   expect(unmarkedNames([pack("postgresql-18", true)])).toEqual([]);
 });
 
 it("knows when silence is what everybody expects", () => {
-  expect([run({ action: "reboot" }), run({ action: "upgrade" }), run({ action: "restart", service: "tunnel" })].map(takesConsoleAway)).toEqual([true, true, true]);
+  expect([run({ action: "reboot" }), run({ action: "upgrade" }), run({ action: "restart", service: "tunnel" })].map(takesConsoleAway)).toEqual([
+    true,
+    true,
+    true,
+  ]);
   expect([run({}), run({ action: "restart", service: "redis" })].map(takesConsoleAway)).toEqual([false, false]);
 });
 
@@ -198,7 +200,10 @@ it("says what was installed all the same when Redis was not", () => {
   });
   expect(tell("redis_failed", 0).text).toMatch(/^Redis could not be updated, so nothing was installed\. It goes on with the version from before/);
   // Then the version from before is no help, and nobody may read that it is.
-  for (const [updated, begin] of [[3, "3 updates are installed, but Redis could"], [0, "Redis could"]] as const) {
+  for (const [updated, begin] of [
+    [3, "3 updates are installed, but Redis could"],
+    [0, "Redis could"],
+  ] as const) {
     expect(tell("redis_down", updated)).toEqual({
       text: `${begin} not be updated, and the version from before did not come back as it should. Applications may get no answer from Redis. Its data is still on the disk. The output says why. Read it first, then choose Look again: the server tries once more to bring Redis back.`,
       next: "output",
@@ -208,7 +213,9 @@ it("says what was installed all the same when Redis was not", () => {
     "Redis does not start, because it cannot read its data. A power cut or a broken disk can damage it. Until it runs, applications get no answer from it. Restore Redis from a backup under Backup and restore, or repair its data on the server.";
   expect(runFailure(run({ action: "restart", service: "redis", failed: "redis_data" }))).toEqual({ text: data, next: "redis-data" });
   expect(tell("redis_data", 2).text).toBe(`2 updates are installed, but ${data}`);
-  expect(tell("redis_busy", 1).text).toMatch(/^1 update is installed, but Redis was not updated, because a backup or a restore was running\. Try again when it is done\./);
+  expect(tell("redis_busy", 1).text).toMatch(
+    /^1 update is installed, but Redis was not updated, because a backup or a restore was running\. Try again when it is done\./,
+  );
   expect(tell("redis_busy", 0).text).toMatch(/^Redis was not updated, because/);
   expect(runFailureTitle(run({ failed: "redis_busy", updated: 1 }))).toBe("Installing updates worked only in part");
   expect(runFailureTitle(run({ failed: "redis_busy" }))).toBe("Installing updates did not work");
@@ -331,9 +338,15 @@ describe("the extensions of PostgreSQL", () => {
       next: "by-hand",
     });
     // One reason for all of them.
-    expect(failure(update(["blog", "shop"], { failed: "own_functions" })).text).toMatch(/^The databases have functions or types of the project beside pgvector,/);
+    expect(failure(update(["blog", "shop"], { failed: "own_functions" })).text).toMatch(
+      /^The databases have functions or types of the project beside pgvector,/,
+    );
     expect(failure(update(["blog", "shop"], { failed: "database_busy" })).text).toMatch(/^Something else was still at work in the databases,/);
-    expect(refusedDatabases(update(["blog", "shop"], { failed: "database_busy", refused: ["blog", "shop"].map((database) => ({ database, failed: "database_busy" })) }))).toEqual([]);
+    expect(
+      refusedDatabases(
+        update(["blog", "shop"], { failed: "database_busy", refused: ["blog", "shop"].map((database) => ({ database, failed: "database_busy" })) }),
+      ),
+    ).toEqual([]);
   });
 
   it("say which databases keep their version when an update worked in some", () => {
@@ -516,7 +529,10 @@ describe("the extensions of PostgreSQL", () => {
       text: "PostgreSQL refused it, so nothing was changed in the database shop. The output says why.",
       next: "output",
     });
-    expect(failure(turnOn({ failed: "postgres_down" }))).toEqual({ text: "PostgreSQL does not answer, so nothing was changed. Its log says why.", next: "logs" });
+    expect(failure(turnOn({ failed: "postgres_down" }))).toEqual({
+      text: "PostgreSQL does not answer, so nothing was changed. Its log says why.",
+      next: "logs",
+    });
     expect(failure(load({ failed: "preload_elsewhere" }))).toEqual({
       text: "shared_preload_libraries was set by hand on this server, and Redgres leaves it alone. So nothing was changed, and PostgreSQL was not restarted. Add pg_stat_statements there yourself: the documentation says how.",
       next: "by-hand",
@@ -534,7 +550,9 @@ describe("the extensions of PostgreSQL", () => {
       text: "A backup was running the whole time, so nothing was changed. Try again when it is done. Backup and restore shows how far it is.",
       next: null,
     });
-    expect(failure(run({ action: "restart", service: "redis", failed: "backup_running" })).text).toMatch(/^A backup was running the whole time, so nothing was restarted\./);
+    expect(failure(run({ action: "restart", service: "redis", failed: "backup_running" })).text).toMatch(
+      /^A backup was running the whole time, so nothing was restarted\./,
+    );
     expect(failure(run({ failed: "backup_running" })).text).toMatch(/^A backup was running the whole time, so nothing was installed\./);
     // One that began during an update stops the part that restarts PostgreSQL.
     expect(failure(run({ failed: "backup_running", updated: 2 })).text).toMatch(/^A backup was running the whole time, so not everything was installed\./);

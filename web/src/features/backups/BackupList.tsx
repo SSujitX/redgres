@@ -38,7 +38,7 @@ export default function BackupList({ backups, onlyDownload, waits, onRestore, on
     if (all) {
       listRef.current?.querySelectorAll<HTMLElement>(":scope > li")[firstNew]?.focus({ preventScroll: true });
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- only the press moves the focus, and not a backup that comes or goes later
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only the press moves the focus, and not a backup that comes or goes later
   }, [all]);
 
   return (

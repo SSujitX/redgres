@@ -70,9 +70,7 @@ export default function NewKeyDialog({ csrf, taken, returnFocusRef, onCancel, on
   }, []);
 
   function toggle(capability: string) {
-    setChosen((current) =>
-      current.includes(capability) ? current.filter((item) => item !== capability) : [...current, capability],
-    );
+    setChosen((current) => (current.includes(capability) ? current.filter((item) => item !== capability) : [...current, capability]));
   }
 
   const typed = name.trim();
@@ -173,8 +171,7 @@ export default function NewKeyDialog({ csrf, taken, returnFocusRef, onCancel, on
                 {actions.map((action) => (
                   <tr key={action.id}>
                     <th scope="row">
-                      {action.label}{" "}
-                      <span id={`${id}-${action.id}`}>{action.about}</span>
+                      {action.label} <span id={`${id}-${action.id}`}>{action.about}</span>
                     </th>
                     {services.map((service) => {
                       const capability = `${service.id}.${action.id}`;
@@ -199,11 +196,7 @@ export default function NewKeyDialog({ csrf, taken, returnFocusRef, onCancel, on
             <div className="key-rights-server">
               {serverRights.map((right) => (
                 <label key={right.capability}>
-                  <input
-                    type="checkbox"
-                    checked={chosen.includes(right.capability)}
-                    onChange={() => toggle(right.capability)}
-                  />
+                  <input type="checkbox" checked={chosen.includes(right.capability)} onChange={() => toggle(right.capability)} />
                   {right.label}
                 </label>
               ))}

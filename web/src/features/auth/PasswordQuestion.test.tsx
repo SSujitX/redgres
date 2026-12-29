@@ -10,16 +10,19 @@ const needed = { error: { code: "password_needed", message: "Type your password 
 function server(confirm: (password: string) => [number, unknown, Record<string, string>?]) {
   const asked: string[] = [];
   let proved = false;
-  vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
-    asked.push(url);
-    if (url === "/api/v1/auth/confirm") {
-      expect(new Headers(init.headers).get("X-CSRF-Token")).toBe("token");
-      const [status, body, headers] = confirm(JSON.parse(String(init.body)).owner_password);
-      proved = status === 204;
-      return new Response(status === 204 ? null : JSON.stringify(body), { status, headers });
-    }
-    return proved ? Response.json({ password: "saved" }) : Response.json(needed, { status: 403 });
-  }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init: RequestInit) => {
+      asked.push(url);
+      if (url === "/api/v1/auth/confirm") {
+        expect(new Headers(init.headers).get("X-CSRF-Token")).toBe("token");
+        const [status, body, headers] = confirm(JSON.parse(String(init.body)).owner_password);
+        proved = status === 204;
+        return new Response(status === 204 ? null : JSON.stringify(body), { status, headers });
+      }
+      return proved ? Response.json({ password: "saved" }) : Response.json(needed, { status: 403 });
+    }),
+  );
   return asked;
 }
 

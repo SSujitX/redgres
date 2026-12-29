@@ -26,10 +26,9 @@ export default function MadeByHand({
   return (
     <section className="made-by-hand" aria-label="Made by hand">
       <p>
-        This database was made by hand, and Redgres has no rights on its user {user}. So it cannot change the password,
-        copy, restore or delete this database, and a download leaves it out.
-        {details.size ? "" : " The database is also closed to Redgres, so its size and tables are not shown."} The backups
-        on this server have it.
+        This database was made by hand, and Redgres has no rights on its user {user}. So it cannot change the password, copy, restore or delete this database,
+        and a download leaves it out.
+        {details.size ? "" : " The database is also closed to Redgres, so its size and tables are not shown."} The backups on this server have it.
       </p>
       {details.can_take_over ? (
         <>
@@ -39,11 +38,7 @@ export default function MadeByHand({
             <button type="button" className="text-button" disabled={busy} onClick={onCheck}>
               Check again
             </button>
-            <button
-              type="button"
-              className="doc-link"
-              onClick={() => onSelectArticle("postgres-databases", headingPlace("A database that was made by hand"))}
-            >
+            <button type="button" className="doc-link" onClick={() => onSelectArticle("postgres-databases", headingPlace("A database that was made by hand"))}>
               What the command does
             </button>
           </div>
@@ -51,11 +46,7 @@ export default function MadeByHand({
       ) : (
         <p>
           The user has rights of an administrator, so Redgres does not take it over. Give the database{" "}
-          <button
-            type="button"
-            className="doc-link"
-            onClick={() => onSelectArticle("postgres-databases", headingPlace("A database that was made by hand"))}
-          >
+          <button type="button" className="doc-link" onClick={() => onSelectArticle("postgres-databases", headingPlace("A database that was made by hand"))}>
             a user of its own
           </button>{" "}
           first.

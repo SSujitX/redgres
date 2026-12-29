@@ -227,13 +227,7 @@ function OpenTerminal({ csrf, shell }: { csrf: string; shell: TerminalState }) {
                 New shell
               </button>
             ) : (
-              <button
-                ref={endButton}
-                type="button"
-                className="text-button"
-                aria-disabled={ending || undefined}
-                onClick={() => void askToEnd()}
-              >
+              <button ref={endButton} type="button" className="text-button" aria-disabled={ending || undefined} onClick={() => void askToEnd()}>
                 End
               </button>
             )}
@@ -301,15 +295,14 @@ function OpenTerminal({ csrf, shell }: { csrf: string; shell: TerminalState }) {
 }
 
 function PasteQuestion({ text }: { text: string }) {
-  const lines = text.replace(/\r\n?|\n$/g, "\n").trimEnd().split("\n");
+  const lines = text
+    .replace(/\r\n?|\n$/g, "\n")
+    .trimEnd()
+    .split("\n");
   return (
     <Dialog
       title={lines.length === 1 ? "Paste and run it?" : `Paste ${lines.length} lines?`}
-      intro={
-        lines.length === 1
-          ? "The text ends with a new line, so it runs at once."
-          : "The program in the terminal runs each line as soon as it arrives."
-      }
+      intro={lines.length === 1 ? "The text ends with a new line, so it runs at once." : "The program in the terminal runs each line as soon as it arrives."}
       confirmLabel="Paste"
       submitting={false}
       onCancel={() => terminalSession.answer(false)}

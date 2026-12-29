@@ -51,9 +51,7 @@ const table = (name: string, owner: string, estimated_rows: number, readable = t
   size_bytes: 8192,
 });
 
-export const ownTables = ["carts", "customers", "order_items", "orders", "payments", "products"].map((name, index) =>
-  table(name, "app_shop", index * 1200),
-);
+export const ownTables = ["carts", "customers", "order_items", "orders", "payments", "products"].map((name, index) => table(name, "app_shop", index * 1200));
 /** Somebody restored two tables as the administrator. */
 export const foreignTables = [...ownTables, table("invoices", "postgres", 48_210, false), table("invoice_lines", "postgres", 391_004, false)];
 

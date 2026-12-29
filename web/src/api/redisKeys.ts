@@ -48,9 +48,7 @@ export type KeyValue = {
   cursor: string;
 };
 
-export type KeyChange =
-  | { op: "set"; field?: string; value: string; expected?: string }
-  | { op: "remove"; field: string; expected?: string };
+export type KeyChange = { op: "set"; field?: string; value: string; expected?: string } | { op: "remove"; field: string; expected?: string };
 
 const base = "/api/v1/redis/keys";
 
@@ -69,10 +67,7 @@ export async function fetchKeyGroups(prefix: string, init: RequestInit = {}) {
   return apiRequest<Partial<KeyGroups> & ApiErrorBody>(`${base}/groups${query({ prefix })}`, init);
 }
 
-export async function fetchKeys(
-  params: { prefix?: string; q?: string; type?: string; cursor?: string; limit?: number },
-  init: RequestInit = {},
-) {
+export async function fetchKeys(params: { prefix?: string; q?: string; type?: string; cursor?: string; limit?: number }, init: RequestInit = {}) {
   return apiRequest<{ keys?: KeyItem[]; cursor?: string } & ApiErrorBody>(`${base}${query(params)}`, init);
 }
 
@@ -81,14 +76,7 @@ export async function fetchKeyValue(id: string, cursor: string, init: RequestIni
 }
 
 /** `type` is the type that was read: the server refuses a key that was replaced. */
-export async function changeKeyValue(
-  id: string,
-  type: string,
-  changes: KeyChange[],
-  ownerPassword: string,
-  csrf: string,
-  init: RequestInit = {},
-) {
+export async function changeKeyValue(id: string, type: string, changes: KeyChange[], ownerPassword: string, csrf: string, init: RequestInit = {}) {
   return apiRequest<ApiErrorBody>(`${base}/value`, {
     ...init,
     method: "PATCH",
@@ -97,13 +85,7 @@ export async function changeKeyValue(
   });
 }
 
-export async function changeKeyExpiry(
-  id: string,
-  ttlSeconds: number | null,
-  ownerPassword: string,
-  csrf: string,
-  init: RequestInit = {},
-) {
+export async function changeKeyExpiry(id: string, ttlSeconds: number | null, ownerPassword: string, csrf: string, init: RequestInit = {}) {
   return apiRequest<ApiErrorBody>(`${base}/expiry`, {
     ...init,
     method: "PATCH",

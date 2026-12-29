@@ -38,9 +38,7 @@ export type PostgresAccess = {
   your_address: string;
 };
 
-export type PostgresAccessRequest =
-  | { open: true; address: string; sources: string[]; owner_password: string }
-  | { open: false };
+export type PostgresAccessRequest = { open: true; address: string; sources: string[]; owner_password: string } | { open: false };
 
 /** Then PostgreSQL and PgBouncer alone keep out who is not on the list. */
 export function withoutFirewall(state: PostgresAccess): boolean {
@@ -66,8 +64,7 @@ export function parsePostgresAccess(raw: unknown): PostgresAccess | null {
   }
   const from = raw as Record<string, unknown>;
   const text = (key: string) => (typeof from[key] === "string" ? from[key] : "");
-  const one = <Value extends string>(key: string, values: readonly Value[]) =>
-    values.find((value) => value === from[key]) ?? "";
+  const one = <Value extends string>(key: string, values: readonly Value[]) => values.find((value) => value === from[key]) ?? "";
   if (typeof from.available !== "boolean" || typeof from.open !== "boolean") {
     return null;
   }

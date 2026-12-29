@@ -69,30 +69,21 @@ export default function Connect({ endpoint, made, onCopied, onNavigate, onSelect
   /** A setting with the key in it. `text` writes the setting around a key. */
   function withKey(name: string, text: (key: string) => string) {
     return made ? (
-      <CopyBlock
-        name={name}
-        text={text(`${made.prefix}…`)}
-        secret={{ text: text(made.secret), action: "Copy with key", onCopied }}
-      />
+      <CopyBlock name={name} text={text(`${made.prefix}…`)} secret={{ text: text(made.secret), action: "Copy with key", onCopied }} />
     ) : (
       <CopyBlock name={name} text={text(noKey)} />
     );
   }
 
   /** The settings file of a client, in the home folder of the owner. */
-  const home = (path: string) =>
-    system === "windows" ? `%USERPROFILE%\\${path.replaceAll("/", "\\")}` : `~/${path}`;
+  const home = (path: string) => (system === "windows" ? `%USERPROFILE%\\${path.replaceAll("/", "\\")}` : `~/${path}`);
   const intoFile = (path: string) => (
     <p>
-      Put this into <code>{home(path)}</code>. Make the file if it is not there. If it has servers already, add only the part
-      named redgres.
+      Put this into <code>{home(path)}</code>. Make the file if it is not there. If it has servers already, add only the part named redgres.
     </p>
   );
   const inTerminal = client === "claude-code" || client === "codex";
-  const fill = [
-    ...(made ? [] : ["your key"]),
-    ...(way === "domain" ? ["the two values of the service token"] : []),
-  ].join(" and ");
+  const fill = [...(made ? [] : ["your key"]), ...(way === "domain" ? ["the two values of the service token"] : [])].join(" and ");
   const fillIn = fill ? ` Put in ${fill}.` : "";
 
   const keepKey = (
@@ -151,8 +142,8 @@ export default function Connect({ endpoint, made, onCopied, onNavigate, onSelect
         </Step>
         <Step title="Add Redgres to the settings">
           <p>
-            In Claude Desktop open Settings, Developer, Edit Config. Put this into the file it shows,{" "}
-            <code>claude_desktop_config.json</code>.{fillIn} If the file has servers already, add only the part named redgres.
+            In Claude Desktop open Settings, Developer, Edit Config. Put this into the file it shows, <code>claude_desktop_config.json</code>.{fillIn} If the
+            file has servers already, add only the part named redgres.
           </p>
           {withKey("Settings for Claude Desktop", (key) => claudeDesktop(way, base, key))}
           <p>This file holds the key, so do not share it.</p>
@@ -182,10 +173,7 @@ export default function Connect({ endpoint, made, onCopied, onNavigate, onSelect
           <CopyBlock name="Settings for VS Code" text={vsCode(way, base)} />
         </Step>
         <Step title="Try it">
-          <p>
-            Run the command Chat: Open Customizations and look under MCP Servers. Then ask in the chat: Is my Redgres server
-            healthy?
-          </p>
+          <p>Run the command Chat: Open Customizations and look under MCP Servers. Then ask in the chat: Is my Redgres server healthy?</p>
         </Step>
       </>
     ),
@@ -214,9 +202,7 @@ export default function Connect({ endpoint, made, onCopied, onNavigate, onSelect
         <Step title="Give it the headers">
           <p>A header is a line that goes with every request.{fillIn}</p>
           {withKey("Headers", (key) => headerLines(way, key))}
-          <p>
-            A client that can only sign in with OAuth, such as the chat on the web site of an assistant, cannot connect.
-          </p>
+          <p>A client that can only sign in with OAuth, such as the chat on the web site of an assistant, cannot connect.</p>
         </Step>
         <Step title="Try it">
           <p>Ask: Is my Redgres server healthy?</p>
@@ -247,9 +233,7 @@ export default function Connect({ endpoint, made, onCopied, onNavigate, onSelect
   return (
     <section className="api-section connect" aria-labelledby={`${id}-title`}>
       <h2 id={`${id}-title`}>Connect</h2>
-      <p className="connect-intro">
-        An assistant connects through MCP, the common way to give assistants tools. A script calls the API.
-      </p>
+      <p className="connect-intro">An assistant connects through MCP, the common way to give assistants tools. A script calls the API.</p>
       <div className="connect-choices">
         <fieldset className="segmented" aria-describedby={`${id}-way`}>
           <legend className="visually-hidden">Way to the server</legend>
@@ -276,12 +260,7 @@ export default function Connect({ endpoint, made, onCopied, onNavigate, onSelect
           <ul className="connect-clients" aria-label="Client">
             {clients.map((item) => (
               <li key={item.id}>
-                <button
-                  type="button"
-                  className="log-source"
-                  aria-current={item.id === client || undefined}
-                  onClick={() => setClient(item.id)}
-                >
+                <button type="button" className="log-source" aria-current={item.id === client || undefined} onClick={() => setClient(item.id)}>
                   {item.label}
                 </button>
               </li>
@@ -305,12 +284,7 @@ export default function Connect({ endpoint, made, onCopied, onNavigate, onSelect
                   <legend className="visually-hidden">System of your computer</legend>
                   {systems.map((item) => (
                     <label key={item.id}>
-                      <input
-                        type="radio"
-                        name={`${id}-system`}
-                        checked={system === item.id}
-                        onChange={() => setSystem(item.id)}
-                      />
+                      <input type="radio" name={`${id}-system`} checked={system === item.id} onChange={() => setSystem(item.id)} />
                       {item.label}
                     </label>
                   ))}
@@ -323,11 +297,7 @@ export default function Connect({ endpoint, made, onCopied, onNavigate, onSelect
             </ol>
             <p className="muted-copy">
               It does not connect?{" "}
-              <button
-                type="button"
-                className="doc-link"
-                onClick={() => onSelectArticle(client === "script" ? "api-scripts" : "api-assistants")}
-              >
+              <button type="button" className="doc-link" onClick={() => onSelectArticle(client === "script" ? "api-scripts" : "api-assistants")}>
                 Read what to check
               </button>
             </p>
@@ -343,8 +313,8 @@ function ServiceToken() {
   return (
     <Step title="Let the client through Cloudflare Access">
       <p>
-        A service token is a pair of values that lets a program through. Make one for each computer, so that you can delete
-        one alone. Whoever has it also reaches the sign-in page of this console, so keep it like a password.
+        A service token is a pair of values that lets a program through. Make one for each computer, so that you can delete one alone. Whoever has it also
+        reaches the sign-in page of this console, so keep it like a password.
       </p>
       <ol className="connect-substeps">
         <li>
@@ -352,16 +322,12 @@ function ServiceToken() {
           <a href="https://one.dash.cloudflare.com/" target="_blank" rel="noreferrer">
             Cloudflare Zero Trust
           </a>
-          , then Access controls, Service credentials, Service Tokens. Create one, and copy its Client ID and Client Secret.
-          Cloudflare shows the secret once.
+          , then Access controls, Service credentials, Service Tokens. Create one, and copy its Client ID and Client Secret. Cloudflare shows the secret once.
         </li>
+        <li>Under Access controls, Policies, add a policy with the action Service Auth. Include the selector Service Token, and choose your token.</li>
         <li>
-          Under Access controls, Policies, add a policy with the action Service Auth. Include the selector Service Token, and
-          choose your token.
-        </li>
-        <li>
-          Under Access controls, Applications, open the application of this console and add that policy. Redgres leaves your
-          policy in place when it later changes its own.
+          Under Access controls, Applications, open the application of this console and add that policy. Redgres leaves your policy in place when it later
+          changes its own.
         </li>
       </ol>
     </Step>
@@ -372,9 +338,8 @@ function Ssh({ endpoint, system }: { endpoint: ApiEndpoint; system: System }) {
   return (
     <Step title="Open the connection">
       <p>
-        Run this in {system === "windows" ? "PowerShell" : "a terminal"} on the computer of the client, with the IP address of
-        your server for SERVER. It can ask whether you trust the server, and for its password. Then it prints nothing more.
-        Leave the window open.
+        Run this in {system === "windows" ? "PowerShell" : "a terminal"} on the computer of the client, with the IP address of your server for SERVER. It can
+        ask whether you trust the server, and for its password. Then it prints nothing more. Leave the window open.
       </p>
       <CopyBlock name="SSH command" text={sshCommand(endpoint)} />
       <p>If you opened this console through SSH on that computer, the connection is there already.</p>

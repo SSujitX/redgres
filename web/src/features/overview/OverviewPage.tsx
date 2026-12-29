@@ -92,7 +92,7 @@ export default function OverviewPage({
     return () => {
       controller.abort();
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the page opens
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the page opens
   }, []);
 
   async function loadAudit(controller: AbortController) {

@@ -1,14 +1,4 @@
-import {
-  memo,
-  useCallback,
-  useDeferredValue,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-  type KeyboardEvent,
-} from "react";
+import { memo, useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { fetchOpenApi, openApiPath } from "../../api/apiKeys";
 import { loadMessage } from "../../api/client";
 import type { ChangeKind } from "../../api/settings";
@@ -46,14 +36,11 @@ function rightOf(operation: Operation): string {
   if (operation.capabilities.length === 0) {
     return "Needs no key";
   }
-  return operation.capabilities.every((capability) => capability === "platform.read")
-    ? "Every key"
-    : rightsText(operation.capabilities);
+  return operation.capabilities.every((capability) => capability === "platform.read") ? "Every key" : rightsText(operation.capabilities);
 }
 
 const holdsPassword = "The answer holds a password in plain text.";
-const switchLabel = (operation: Operation) =>
-  permissions[operation.changeSwitch as ChangeKind]?.label ?? operation.changeSwitch;
+const switchLabel = (operation: Operation) => permissions[operation.changeSwitch as ChangeKind]?.label ?? operation.changeSwitch;
 
 /** Everything the page shows of a call, so that Search finds it by any of these words. */
 function textOf(operation: Operation): string {
@@ -123,9 +110,7 @@ export default function Reference({ onNavigate }: { onNavigate: (id: SectionId) 
   );
   const found = useMemo(() => {
     const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const inText = searchable.filter(
-      ({ operation, text }) => (area === "" || operation.area === area) && words.every((word) => text.includes(word)),
-    );
+    const inText = searchable.filter(({ operation, text }) => (area === "" || operation.area === area) && words.every((word) => text.includes(word)));
     // Calls that are named so come before those that only mention it.
     const named = inText.filter(({ name }) => words.every((word) => name.includes(word)));
     return [...named, ...inText.filter((hit) => !named.includes(hit))].map(({ operation }) => operation);
@@ -228,13 +213,7 @@ export default function Reference({ onNavigate }: { onNavigate: (id: SectionId) 
                         {operations
                           .filter((operation) => operation.consoleOnly === reason)
                           .map((operation) => (
-                            <OperationRow
-                              key={operation.id}
-                              operation={operation}
-                              base={document.base}
-                              open={open.has(operation.id)}
-                              onToggle={toggle}
-                            />
+                            <OperationRow key={operation.id} operation={operation} base={document.base} open={open.has(operation.id)} onToggle={toggle} />
                           ))}
                       </ul>
                     </div>
@@ -260,16 +239,11 @@ const OperationRow = memo(function OperationRow({ operation, base, open, onToggl
   const id = useId();
   return (
     <li>
-      <button
-        type="button"
-        className="operation-row"
-        aria-expanded={open}
-        aria-controls={open ? id : undefined}
-        onClick={() => onToggle(operation.id)}
-      >
+      <button type="button" className="operation-row" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => onToggle(operation.id)}>
         <span className="operation-method">{operation.method}</span>{" "}
         <span className="operation-what">
-          <span>{operation.summary}</span> <span className="identifier">
+          <span>{operation.summary}</span>{" "}
+          <span className="identifier">
             <BreakAfter mark="/" text={operation.path} />
           </span>
         </span>{" "}

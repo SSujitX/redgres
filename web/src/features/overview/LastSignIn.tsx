@@ -28,7 +28,8 @@ export function LastSignIn({ last, onNavigate }: { last: SignInBefore; onNavigat
 export function PasswordKnown({ last, onChangePassword }: { last: SignInBefore; onChangePassword: () => void }) {
   return (
     <p className="form-warning">
-      Since your last sign-in somebody typed your right password and did not get past the code, {last.hadPassword === 1 ? "once" : `${last.hadPassword} times`}. If that was not you,{" "}
+      Since your last sign-in somebody typed your right password and did not get past the code, {last.hadPassword === 1 ? "once" : `${last.hadPassword} times`}.
+      If that was not you,{" "}
       <button type="button" className="doc-link" onClick={onChangePassword}>
         change your password
       </button>

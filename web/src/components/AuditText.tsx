@@ -13,9 +13,7 @@ type RecordedValue = {
 
 export function IsolatedText({ value, identifier, address }: RecordedValue) {
   return identifier || address ? (
-    <span className="bidi-isolate identifier">
-      {address ? <AddressText value={value} /> : <NameText value={value} />}
-    </span>
+    <span className="bidi-isolate identifier">{address ? <AddressText value={value} /> : <NameText value={value} />}</span>
   ) : (
     <span className="bidi-isolate">{displayText(value)}</span>
   );

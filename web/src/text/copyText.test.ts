@@ -53,8 +53,6 @@ describe("copyTextFromPromise", () => {
     stubClipboard({ write: vi.fn(async () => Promise.reject(new Error("denied"))) });
     stubExecCommand(false);
     expect(await copyTextFromPromise(async () => "value")).toBe(false);
-    await expect(copyTextFromPromise(async () => Promise.reject(new Error("request failed")))).rejects.toThrow(
-      "request failed",
-    );
+    await expect(copyTextFromPromise(async () => Promise.reject(new Error("request failed")))).rejects.toThrow("request failed");
   });
 });

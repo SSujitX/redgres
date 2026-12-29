@@ -105,7 +105,11 @@ describe("closed", () => {
     await show(closed);
     const section = screen.getByRole("group", { name: "Access from other computers" });
     expect(section).toHaveTextContent("Closed PostgreSQL answers programs on this server only.");
-    expect(within(section).getAllByRole("button").map((button) => button.textContent)).toEqual(["Open access"]);
+    expect(
+      within(section)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["Open access"]);
   });
 
   it("opens for the addresses entered, and shows that the change is being made", async () => {
@@ -254,9 +258,7 @@ describe("a request that is refused", () => {
     ["address", "Enter the public IP address or the host name of this server"],
     ["sources", "Enter IP addresses or networks, such as 203.0.113.7"],
   ])("shows a problem with %s at its field", async (field, message) => {
-    const { inside, address, list, password } = await refused([
-      refusal(400, "validation_error", message, { [field]: "invalid" }),
-    ]);
+    const { inside, address, list, password } = await refused([refusal(400, "validation_error", message, { [field]: "invalid" })]);
     expect(await inside.findByRole("alert")).toHaveTextContent(message);
     const wrong = field === "address" ? address : list();
     expect(wrong).toHaveFocus();
@@ -287,12 +289,7 @@ describe("while the change is being made", () => {
   it("asks every two seconds, also after a reload and while the server is away, until it is done", async () => {
     vi.useFakeTimers();
     const applying = { ...closed, applying: true };
-    const { fetch } = stubApi([
-      answer(applying),
-      refusal(503, "dependency_unavailable", "no"),
-      () => Promise.reject(new TypeError("network")),
-      answer(open),
-    ]);
+    const { fetch } = stubApi([answer(applying), refusal(503, "dependency_unavailable", "no"), () => Promise.reject(new TypeError("network")), answer(open)]);
     render(<Page />);
     await pass(0);
     const status = screen.getByRole("status");
@@ -325,10 +322,7 @@ describe("while the change is being made", () => {
 
   it("warns when the first question gets no answer, and shows the state once it comes", async () => {
     vi.useFakeTimers();
-    stubApi([
-      ...Array.from({ length: 6 }, () => refusal(503, "dependency_unavailable", "no")),
-      answer(closed),
-    ]);
+    stubApi([...Array.from({ length: 6 }, () => refusal(503, "dependency_unavailable", "no")), answer(closed)]);
     render(<Page />);
     await pass(0);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -349,9 +343,7 @@ it("does not speak of a restart while only the list changes", async () => {
 
 it("says that everything restarts while it closes, also after a reload", async () => {
   await show({ ...open, applying: true, asked: "close" });
-  expect(screen.getByRole("status")).toHaveTextContent(
-    "Applying the change PostgreSQL and PgBouncer restart, and open connections break for some seconds.",
-  );
+  expect(screen.getByRole("status")).toHaveTextContent("Applying the change PostgreSQL and PgBouncer restart, and open connections break for some seconds.");
 });
 
 describe("the firewall of the server", () => {
@@ -359,9 +351,7 @@ describe("the firewall of the server", () => {
 
   it.each(["off", "none"] as const)("is named where it does not back the list: %s", async (firewall) => {
     await show({ ...open, firewall });
-    expect(screen.getByText(hint)).toHaveTextContent(
-      "PostgreSQL itself turns away every other address, but they can reach the ports.",
-    );
+    expect(screen.getByText(hint)).toHaveTextContent("PostgreSQL itself turns away every other address, but they can reach the ports.");
     cleanup();
     await show({ ...closed, firewall });
     expect(screen.queryByText(hint)).not.toBeInTheDocument();
@@ -386,18 +376,17 @@ describe("the firewall of the server", () => {
 describe("open", () => {
   function facts() {
     const list = document.querySelector(".access-facts")!;
-    return Object.fromEntries(
-      [...list.children].map((row) => [row.querySelector("dt")!.textContent, row.querySelector("dd")!]),
-    ) as Record<string, HTMLElement>;
+    return Object.fromEntries([...list.children].map((row) => [row.querySelector("dt")!.textContent, row.querySelector("dd")!])) as Record<string, HTMLElement>;
   }
 
   it("shows who may connect, the address, the ports and what the certificate is worth", async () => {
     await show(open);
     const shown = facts();
-    expect(within(shown["Who may connect"]!).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
-      "198.51.100.4 your address",
-      "172.16.0.0/12 containers on this server",
-    ]);
+    expect(
+      within(shown["Who may connect"]!)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual(["198.51.100.4 your address", "172.16.0.0/12 containers on this server"]);
     expect(shown["Address of this server"]).toHaveTextContent("203.0.113.7Port 5432 direct, 6432 pooled");
     expect(shown["Certificate"]).toHaveTextContent("Self-signed");
     expect(screen.getByRole("group", { name: "Access from other computers" })).toHaveTextContent(
@@ -417,9 +406,7 @@ describe("open", () => {
 
   it("does not hide what every address means", async () => {
     await show(everyone);
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "Open to every address Anyone on the internet can try to sign in as a project user.",
-    );
+    expect(screen.getByRole("status")).toHaveTextContent("Open to every address Anyone on the internet can try to sign in as a project user.");
     expect(facts()["Who may connect"]).toHaveTextContent("Every address");
     press("Change");
     const { inside, list } = form();
@@ -466,18 +453,15 @@ describe("open", () => {
 
   it("says of both networks that the containers come from there", async () => {
     await show({ ...open, sources: ["172.16.0.0/12", "192.168.0.0/16", "10.0.0.0/8"] });
-    expect(within(facts()["Who may connect"]!).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
-      "172.16.0.0/12 containers on this server",
-      "192.168.0.0/16 containers on this server",
-      "10.0.0.0/8",
-    ]);
+    expect(
+      within(facts()["Who may connect"]!)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual(["172.16.0.0/12 containers on this server", "192.168.0.0/16 containers on this server", "10.0.0.0/8"]);
   });
 
   it("closes after a question, without a password", async () => {
-    const { sent } = await show(open, [
-      refusal(409, "operation_in_progress", "Another change is running."),
-      answer({ ...open, applying: true }, 202),
-    ]);
+    const { sent } = await show(open, [refusal(409, "operation_in_progress", "Another change is running."), answer({ ...open, applying: true }, 202)]);
     press("Close access");
     const dialog = screen.getByRole("dialog", { name: "Close access from other computers?" });
     expect(within(dialog).queryByLabelText("Your Redgres password")).not.toBeInTheDocument();
@@ -580,7 +564,10 @@ describe("a change that failed", () => {
 
 describe("what Redgres did or could not do by itself", () => {
   it.each([
-    ["too_many_roles", "PostgreSQL has too many roles: the rules no longer have room to name all those that must not come in from outside. Delete the roles you did not make, then open access again."],
+    [
+      "too_many_roles",
+      "PostgreSQL has too many roles: the rules no longer have room to name all those that must not come in from outside. Delete the roles you did not make, then open access again.",
+    ],
     ["not_managed", "Somebody changed the network settings of PostgreSQL by hand, so Redgres could no longer keep new administrators out."],
     ["something_new", "It could no longer keep new administrators out."],
   ])("closed because of %s: says why, and offers to open it again", async (closed_because, text) => {

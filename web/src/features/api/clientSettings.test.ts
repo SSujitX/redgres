@@ -42,7 +42,11 @@ describe("the settings of the clients", () => {
     // What is pasted after the question would be taken for the answer.
     expect(environment("windows", "ssh")).toBe('[Environment]::SetEnvironmentVariable("REDGRES_API_KEY", (Read-Host "Key"), "User")');
     expect(environment("windows", "domain")).not.toContain("\n");
-    expect(environment("unix", "domain").split("\n").map((line) => line.includes("read -r value"))).toEqual([false, true]);
+    expect(
+      environment("unix", "domain")
+        .split("\n")
+        .map((line) => line.includes("read -r value")),
+    ).toEqual([false, true]);
   });
 
   it("write each variable as the client reads it", () => {

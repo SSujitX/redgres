@@ -29,7 +29,15 @@ beforeEach(() => {
       return Response.json({ switches: [{ name: "postgres_drop", allowed: true, set_by: "console" }] });
     }
     if (url === base) {
-      return Response.json({ databases: [...databaseList, { name: "metrics", owner: "ops" }, { name: keptDatabase.name, owner: "storefront_user" }, { name: keptCopy.name, owner: "crm_user" }], truncated: false });
+      return Response.json({
+        databases: [
+          ...databaseList,
+          { name: "metrics", owner: "ops" },
+          { name: keptDatabase.name, owner: "storefront_user" },
+          { name: keptCopy.name, owner: "crm_user" },
+        ],
+        truncated: false,
+      });
     }
     if (url.endsWith("/connection")) {
       return Response.json({ saved_credential: { status: "absent" } });
@@ -124,8 +132,14 @@ it("does not speak of backups when it knows nothing about them", async () => {
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-const notDownloaded = { message: "Off-host copy is incomplete. Download the newest backup on the page Backup and restore, and then confirm that you have the file.", fields: { reason: "not_downloaded", backup_id: backups[0].id } };
-const confirmFile = { message: "Off-host copy is incomplete. The newest backup was downloaded. Confirm that you have the file.", fields: { reason: "confirm_file", backup_id: backups[0].id } };
+const notDownloaded = {
+  message: "Off-host copy is incomplete. Download the newest backup on the page Backup and restore, and then confirm that you have the file.",
+  fields: { reason: "not_downloaded", backup_id: backups[0].id },
+};
+const confirmFile = {
+  message: "Off-host copy is incomplete. The newest backup was downloaded. Confirm that you have the file.",
+  fields: { reason: "confirm_file", backup_id: backups[0].id },
+};
 const remove = (dialog: HTMLElement) => fireEvent.click(within(dialog).getByRole("button", { name: "Delete database" }));
 
 it("takes the word of the owner for the file of the newest backup, also after midnight", async () => {
@@ -160,7 +174,12 @@ it("leads to the backups when the file has to be downloaded first, and takes no 
   const dialog = await askToDelete("storefront");
   fireEvent.click(await within(dialog).findByRole("checkbox"));
   // Another backup was made meanwhile, and nobody has downloaded it.
-  known = { ...calmBackups, backups: [{ ...backups[0], id: "b".repeat(32), made_at: "2026-12-25T14:00:00Z" }, ...backups], drop_backup_id: "b".repeat(32), downloaded: { backup_id: backups[0].id, at: "2026-12-25T09:00:00Z" } };
+  known = {
+    ...calmBackups,
+    backups: [{ ...backups[0], id: "b".repeat(32), made_at: "2026-12-25T14:00:00Z" }, ...backups],
+    drop_backup_id: "b".repeat(32),
+    downloaded: { backup_id: backups[0].id, at: "2026-12-25T09:00:00Z" },
+  };
   refusal = notDownloaded;
   remove(dialog);
   expect(await within(dialog).findByRole("alert")).toHaveTextContent("The last tested backup has not left this server yet. Download it first.");
@@ -170,10 +189,22 @@ it("leads to the backups when the file has to be downloaded first, and takes no 
 });
 
 it.each<[string, object, string]>([
-  ["it is the newest", { copies: { ...copiesToStorage, last: null, good: null } }, "The last tested backup has not left this server yet. Download it, or send it away with Copy now."],
-  ["the helper of the copies is missing", { copies: { ...copiesToStorage, available: false } }, "The last tested backup has not left this server yet. Download it first."],
+  [
+    "it is the newest",
+    { copies: { ...copiesToStorage, last: null, good: null } },
+    "The last tested backup has not left this server yet. Download it, or send it away with Copy now.",
+  ],
+  [
+    "the helper of the copies is missing",
+    { copies: { ...copiesToStorage, available: false } },
+    "The last tested backup has not left this server yet. Download it first.",
+  ],
   // The tested one can be at the other place already, but Copy now sends the one of 14:06.
-  ["a newer one was not tested", { copies: copiesToStorage, backups: severalADay }, "A newer backup was made after the last tested one. Download the last tested one first."],
+  [
+    "a newer one was not tested",
+    { copies: copiesToStorage, backups: severalADay },
+    "A newer backup was made after the last tested one. Download the last tested one first.",
+  ],
 ])("names Copy now only when that sends the backup that is asked for: %s", async (_, more, words) => {
   known = { ...calmBackups, ...more };
   refusal = notDownloaded;
@@ -202,11 +233,16 @@ it("does not send the owner in a circle for a database that no download holds", 
   const dialog = await askToDelete("metrics");
   expect(within(dialog).queryByRole("checkbox")).toBeNull();
   remove(dialog);
-  expect(await within(dialog).findByRole("alert")).toHaveTextContent(/^The last backup is from before Redgres managed this database, so no download has it\. Make a new one first\. Backup and restore$/);
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+    /^The last backup is from before Redgres managed this database, so no download has it\. Make a new one first\. Backup and restore$/,
+  );
 });
 
 it.each([
-  ["no_room", "The last backup has this database, but there was not enough room to test whether it can be restored. Make room, and then make a new backup. Backup and restore"],
+  [
+    "no_room",
+    "The last backup has this database, but there was not enough room to test whether it can be restored. Make room, and then make a new backup. Backup and restore",
+  ],
   ["once_a_day", "The last backup has this database, but was not tested. Make one with Back up now, which is always tested. Backup and restore"],
   ["turned_off", "The restore test of backups is turned off on this server. Without it Redgres deletes no database. Backup and restore"],
 ])("does not say that a backup failed its test when nobody tested it: %s", async (why, words) => {
@@ -224,8 +260,16 @@ it("says why a refusal without a reason of its own forbids it", async () => {
 });
 
 it.each<[string, object[], string]>([
-  ["Redgres did not manage it then", withMetrics, "This backup is from before Redgres managed this database, so Redgres cannot restore it. Choose a newer one, or make one."],
-  ["it could not be saved", [{ ...backups[0], missing: [{ name: "metrics", reason: "no_connections" }] }], "There is no backup of this database. It accepts no connections. Open the logs"],
+  [
+    "Redgres did not manage it then",
+    withMetrics,
+    "This backup is from before Redgres managed this database, so Redgres cannot restore it. Choose a newer one, or make one.",
+  ],
+  [
+    "it could not be saved",
+    [{ ...backups[0], missing: [{ name: "metrics", reason: "no_connections" }] }],
+    "There is no backup of this database. It accepts no connections. Open the logs",
+  ],
   ["it is new", backups, "There is no backup of this database yet. The next one runs tomorrow, 02:30 UTC."],
 ])("says why a database cannot be restored when %s", async (_, list, words) => {
   known = { ...calmBackups, backups: list };
@@ -240,7 +284,9 @@ it("restores nothing while PostgreSQL does not answer", async () => {
   known = { ...calmBackups, postgres: null, room: null };
   const details = await open("storefront");
   fireEvent.click(await within(details).findByRole("button", { name: "Restore from a backup" }));
-  expect(await screen.findByRole("dialog", { name: "Restore from a backup" })).toHaveTextContent("PostgreSQL does not answer, so no database can be restored right now.");
+  expect(await screen.findByRole("dialog", { name: "Restore from a backup" })).toHaveTextContent(
+    "PostgreSQL does not answer, so no database can be restored right now.",
+  );
 });
 
 it("leads to the page of the backups for what a restore left behind, in place of a button that is refused", async () => {

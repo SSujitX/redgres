@@ -90,19 +90,12 @@ export function consequences(capabilities: readonly string[], switches: readonly
     const on = switches?.filter((item) => item.allowed && kinds.includes(item.name)).map((item) => permissions[item.name].label);
     out.push(
       `It can change and delete data without your password, as far as the switches in Settings allow. ${
-        on === undefined
-          ? "Which of them are on is not known."
-          : on.length === 0
-            ? "All of them are off now."
-            : `On now: ${on.join(", ")}.`
+        on === undefined ? "Which of them are on is not known." : on.length === 0 ? "All of them are off now." : `On now: ${on.join(", ")}.`
       }`,
     );
   }
   // These have no switch, so nothing else would stop them.
-  const users = [
-    ...(can("redis.provision") ? ["change", "turn off"] : []),
-    ...(can("redis.destructive") ? ["delete"] : []),
-  ];
+  const users = [...(can("redis.provision") ? ["change", "turn off"] : []), ...(can("redis.destructive") ? ["delete"] : [])];
   if (users.length > 0) {
     out.push(`It can ${list(users)} Redis users. No switch guards that.`);
   }

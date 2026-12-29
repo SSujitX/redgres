@@ -1,6 +1,20 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { careRun, calmStats, foreignState, quietState, redisAndMoreState, redisState, redisUnknownState, redisUsersState, running, serverNow, unseenState, waitingPackages, waitingState } from "../../../e2e/server-data";
+import {
+  careRun,
+  calmStats,
+  foreignState,
+  quietState,
+  redisAndMoreState,
+  redisState,
+  redisUnknownState,
+  redisUsersState,
+  running,
+  serverNow,
+  unseenState,
+  waitingPackages,
+  waitingState,
+} from "../../../e2e/server-data";
 import type { UpdatesPart } from "../../nav";
 import UpdatesPage from "./UpdatesPage";
 
@@ -73,9 +87,7 @@ async function agree(name: string) {
 
 it("answers at the top whether something is waiting", async () => {
   await open();
-  expect(screen.getAllByRole("status")[0]).toHaveTextContent(
-    "14 updates are waiting, 7 of them for security. The server needs a restart. Looked 3 hours ago.",
-  );
+  expect(screen.getAllByRole("status")[0]).toHaveTextContent("14 updates are waiting, 7 of them for security. The server needs a restart. Looked 3 hours ago.");
   expect(section("Redgres")).toHaveTextContent("1.4.0 is out, released 22 Dec 2026. 1.3.0 is installed");
   expect(section(/^System updates/)).toHaveTextContent("System updates Ubuntu 24.04.3 LTS");
   expect(section(/^System updates/)).toHaveTextContent("One package is held back and stays as it is: ubuntu-pro-client.");
@@ -109,9 +121,7 @@ it("installs only what the list shows, and what restarts a database only when it
   expect(screen.getByRole("dialog")).toHaveTextContent("PostgreSQL and Redis are away for up to a minute.");
   expect(screen.getByRole("dialog")).not.toHaveTextContent("not part of it");
   await agree("Install 14 updates");
-  expect(sent).toEqual([
-    { action: "update", csrf: "csrf", body: { plan: waitingState.plan, scope: "all", databases: true, owner_password: "owner pw" } },
-  ]);
+  expect(sent).toEqual([{ action: "update", csrf: "csrf", body: { plan: waitingState.plan, scope: "all", databases: true, owner_password: "owner pw" } }]);
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(section("What the server does now")).toHaveTextContent("Installing updates");
 });
@@ -313,14 +323,11 @@ it("cleans up what is there and chosen, and nothing that is empty", async () => 
 it("restarts one service or the server, and says which of them wait for it", async () => {
   await open();
   const list = section("Restart");
-  expect(within(list).getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent)).toEqual([
-    "PostgreSQL",
-    "PgBouncer",
-    "Redis",
-    "Tunnel",
-    "Redgres",
-    "The server",
-  ]);
+  expect(
+    within(list)
+      .getAllByRole("heading", { level: 3 })
+      .map((heading) => heading.textContent),
+  ).toEqual(["PostgreSQL", "PgBouncer", "Redis", "Tunnel", "Redgres", "The server"]);
   expect(within(list).getByRole("heading", { name: "PgBouncer" }).parentElement).toHaveTextContent("still runs the version from before an update");
   expect(list).toHaveTextContent("An update waits for a restart: linux-image-6.8.0-51-generic and linux-base.");
   press("Restart Redis");
@@ -504,7 +511,9 @@ it("does not call a server up to date that could never be looked at", async () =
   care.state = unseenState;
   await open();
   expect(screen.getAllByRole("status")[0]).toHaveTextContent(/^What this server needs is not known yet\.$/);
-  expect(screen.getByRole("alert")).toHaveTextContent(/^The last look got no answer from the package servers, or a package source of this server is broken\. Look again, and the output names it\.$/);
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    /^The last look got no answer from the package servers, or a package source of this server is broken\. Look again, and the output names it\.$/,
+  );
   expect(screen.queryByRole("region", { name: /System updates/ })).toBeNull();
   expect(screen.getByRole("button", { name: "Look now" })).toBeEnabled();
   expect(screen.getByRole("button", { name: "Restart the server" })).toBeEnabled();

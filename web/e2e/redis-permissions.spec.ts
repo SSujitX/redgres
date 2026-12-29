@@ -52,20 +52,29 @@ async function mockUser(page: Page) {
           : [
               { reason: "command", command: "evalsha", in_script: false, printable: true, count: 214, can_allow: true, ...at },
               { reason: "command", command: "flushdb", in_script: false, printable: true, count: 1, can_allow: false, ...at },
-              { reason: "key", command: "get", name_start: "a-prefix-of-another-application:…", in_script: false, printable: true, count: 3, can_allow: false, ...at },
+              {
+                reason: "key",
+                command: "get",
+                name_start: "a-prefix-of-another-application:…",
+                in_script: false,
+                printable: true,
+                count: 3,
+                can_allow: false,
+                ...at,
+              },
             ],
     });
   });
-  await page.route(`${base}/keys`, (route) => json(route, { prefix: "storefront:", keys, bytes: keys * 410, complete: true, databases: [0, 1], others: ["reports"] }));
+  await page.route(`${base}/keys`, (route) =>
+    json(route, { prefix: "storefront:", keys, bytes: keys * 410, complete: true, databases: [0, 1], others: ["reports"] }),
+  );
   await page.route(`${base}/keys/clear`, (route) => {
     sent.push(route.request().postDataJSON());
     const deleted = keys;
     keys = 0;
     return json(route, { prefix: "storefront:", deleted, complete: true });
   });
-  await page.route("**/api/v1/settings/changes", (route) =>
-    json(route, { switches: [{ name: "redis_key_delete", allowed: true, set_by: "console" }] }),
-  );
+  await page.route("**/api/v1/settings/changes", (route) => json(route, { switches: [{ name: "redis_key_delete", allowed: true, set_by: "console" }] }));
   return sent;
 }
 
@@ -79,14 +88,24 @@ async function open(page: Page) {
 }
 
 const tooWide = (page: Page, selector: string) =>
-  page.locator(selector).first().evaluate((root) => {
-    const box = root.getBoundingClientRect();
-    return [...root.querySelectorAll<HTMLElement>("*")]
-      .filter((element) => !element.closest(".visually-hidden, pre") && element.getClientRects().length > 0 && element.getBoundingClientRect().right > box.right + 1)
-      .map((element) => element.className || element.tagName);
-  });
+  page
+    .locator(selector)
+    .first()
+    .evaluate((root) => {
+      const box = root.getBoundingClientRect();
+      return [...root.querySelectorAll<HTMLElement>("*")]
+        .filter(
+          (element) =>
+            !element.closest(".visually-hidden, pre") && element.getClientRects().length > 0 && element.getBoundingClientRect().right > box.right + 1,
+        )
+        .map((element) => element.className || element.tagName);
+    });
 
-for (const [width, height] of [[1280, 800], [768, 1024], [360, 740]] as const) {
+for (const [width, height] of [
+  [1280, 800],
+  [768, 1024],
+  [360, 740],
+] as const) {
   test(`the page of a user and its permissions fit at ${width} px`, async ({ shellPage: page }) => {
     await page.setViewportSize({ width, height });
     await mockUser(page);
@@ -141,7 +160,11 @@ test("the keys of a user are deleted after its prefix and the password, and the 
   const clear = "rgba(0, 0, 0, 0)";
   await expect(details.getByRole("button", { name: "Delete keys", includeHidden: true }).first()).toHaveCSS("background-color", clear);
   await expect(confirm).not.toHaveCSS("background-color", clear);
-  const letters = (selector: string) => dialog.locator(selector).first().evaluate((element) => getComputedStyle(element).fontSize);
+  const letters = (selector: string) =>
+    dialog
+      .locator(selector)
+      .first()
+      .evaluate((element) => getComputedStyle(element).fontSize);
   expect(await letters("p")).toBe(await letters("label"));
   await confirm.click();
   await expect(details.getByText("12,840 keys deleted.")).toBeVisible();

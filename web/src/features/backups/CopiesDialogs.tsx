@@ -117,7 +117,15 @@ function PlaceFields({ state, submitting, csrf }: { state: PlaceState; submittin
   const again = !kept && saved?.kind === place.kind && (place.kind === "s3" || place.sign_in === saved.sign_in);
   const set = (part: Partial<NewPlace>) => change((now) => ({ ...now, ...part }));
   const field = (name: "address" | "bucket" | "region" | "folder" | "key_id" | "user", label: string, hint = "") => (
-    <NameField label={label} name={name} value={place[name]} hint={hint} problem={problems[name]} readOnly={submitting} onChange={(value) => set({ [name]: value })} />
+    <NameField
+      label={label}
+      name={name}
+      value={place[name]}
+      hint={hint}
+      problem={problems[name]}
+      readOnly={submitting}
+      onChange={(value) => set({ [name]: value })}
+    />
   );
   /** What the other server showed belongs to its address. */
   const address = (hint: string) => (
@@ -165,8 +173,22 @@ function PlaceFields({ state, submitting, csrf }: { state: PlaceState; submittin
     <>
       <fieldset className="choice-list" disabled={submitting}>
         <legend className="visually-hidden">Where the copies go</legend>
-        <Choice name={`${id}-kind`} value="s3" title="Storage with S3" about="Amazon, Hetzner, Cloudflare, Backblaze and many more" checked={place.kind === "s3"} onChange={() => choose("s3")} />
-        <Choice name={`${id}-kind`} value="sftp" title="Server with SFTP" about="Another server of yours, or a storage box" checked={place.kind === "sftp"} onChange={() => choose("sftp")} />
+        <Choice
+          name={`${id}-kind`}
+          value="s3"
+          title="Storage with S3"
+          about="Amazon, Hetzner, Cloudflare, Backblaze and many more"
+          checked={place.kind === "s3"}
+          onChange={() => choose("s3")}
+        />
+        <Choice
+          name={`${id}-kind`}
+          value="sftp"
+          title="Server with SFTP"
+          about="Another server of yours, or a storage box"
+          checked={place.kind === "sftp"}
+          onChange={() => choose("sftp")}
+        />
       </fieldset>
       {place.kind === "s3" ? (
         <div className="field-stack">
@@ -174,7 +196,11 @@ function PlaceFields({ state, submitting, csrf }: { state: PlaceState; submittin
           {field("bucket", "Bucket")}
           {field("region", "Region", "Leave it empty if your provider names none.")}
           {field("folder", "Folder in the bucket", "It can stay empty.")}
-          {field("key_id", "Access key ID", kept ? "Leave both empty to keep the key from before." : again ? "This is another place, so enter both halves of the key once more." : "")}
+          {field(
+            "key_id",
+            "Access key ID",
+            kept ? "Leave both empty to keep the key from before." : again ? "This is another place, so enter both halves of the key once more." : "",
+          )}
           {secret("Secret access key", "")}
         </div>
       ) : (
@@ -196,7 +222,12 @@ function PlaceFields({ state, submitting, csrf }: { state: PlaceState; submittin
           {place.sign_in === "key" ? (
             <PublicKey csrf={csrf} />
           ) : (
-            <div className="field-stack">{secret("Password of that user", kept ? "Leave it empty to keep the one from before." : again ? "This is another place or another key, so type the password once more." : "")}</div>
+            <div className="field-stack">
+              {secret(
+                "Password of that user",
+                kept ? "Leave it empty to keep the one from before." : again ? "This is another place or another key, so type the password once more." : "",
+              )}
+            </div>
           )}
           {hostKey ? (
             <HostKeyQuestion
@@ -225,7 +256,8 @@ function HostKeyQuestion({ hostKey, submitting, onAnswer }: { hostKey: HostKey; 
   return (
     <div ref={box} className={hostKey.changed ? "backup-refusal" : "copies-host-key"}>
       <p>
-        {hostKey.changed ? "The key that it shows now:" : "The other server shows this key:"} <span className="identifier">{displayText(hostKey.fingerprint)}</span>
+        {hostKey.changed ? "The key that it shows now:" : "The other server shows this key:"}{" "}
+        <span className="identifier">{displayText(hostKey.fingerprint)}</span>
       </p>
       <Tick checked={hostKey.accepted} disabled={submitting} onChange={onAnswer}>
         I compared it, and this is my server
@@ -328,7 +360,13 @@ function RestFields({ value, on, submitting, onChange }: { value: Rest; on: bool
       ) : null}
       <div className="field-stack">
         <label htmlFor={`${id}-keep`}>Keep copies there for</label>
-        <select id={`${id}-keep`} value={keepDays} disabled={submitting} aria-describedby={`${id}-kept`} onChange={(event) => set({ keepDays: Number(event.target.value) })}>
+        <select
+          id={`${id}-keep`}
+          value={keepDays}
+          disabled={submitting}
+          aria-describedby={`${id}-kept`}
+          onChange={(event) => set({ keepDays: Number(event.target.value) })}
+        >
           {[...new Set([...keepChoices, ...(first > 0 ? [first] : [])])]
             .sort((a, b) => a - b)
             .map((one) => (
@@ -361,7 +399,14 @@ function Tick({ checked, disabled, onChange, children }: { checked: boolean; dis
 }
 
 /** The two steps to the first copy: a place that works, and then the password that locks the copies. */
-export function StartCopiesDialog({ copies, outside, csrf, go, onSaved, ...rest }: DialogProps & { copies: Copies; outside: readonly string[]; onSaved: (copies: Copies) => void }) {
+export function StartCopiesDialog({
+  copies,
+  outside,
+  csrf,
+  go,
+  onSaved,
+  ...rest
+}: DialogProps & { copies: Copies; outside: readonly string[]; onSaved: (copies: Copies) => void }) {
   const state = usePlace(null);
   const [isTested, setIsTested] = useState(false);
   /** It may not delete there. */
@@ -391,7 +436,10 @@ export function StartCopiesDialog({ copies, outside, csrf, go, onSaved, ...rest 
       setIsTested(true);
       return;
     }
-    setError((result?.body.error && state.explain(result.body.error)) || errorMessage(result?.body ?? {}, "The server did not answer, so nobody knows whether it works."));
+    setError(
+      (result?.body.error && state.explain(result.body.error)) ||
+        errorMessage(result?.body ?? {}, "The server did not answer, so nobody knows whether it works."),
+    );
   }
 
   if (!isTested) {
@@ -473,7 +521,13 @@ export function CopiesPlaceDialog({ copies, csrf, go, onSaved, ...rest }: Dialog
 }
 
 /** How long the copies stay, which backups go, and a new password. */
-export function CopiesRestDialog({ copies, csrf, go, onSaved, ...rest }: DialogProps & { copies: Copies; onSaved: (copies: Copies, relocked: boolean) => void }) {
+export function CopiesRestDialog({
+  copies,
+  csrf,
+  go,
+  onSaved,
+  ...rest
+}: DialogProps & { copies: Copies; onSaved: (copies: Copies, relocked: boolean) => void }) {
   const [values, setValues] = useState(() => restOf(copies));
   const [place] = useState(() => formOf(copies.place));
   const open = isPrivateConnection();

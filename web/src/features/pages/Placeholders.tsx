@@ -125,13 +125,7 @@ export function SectionPage({
 
   if (section === "backups") {
     return (
-      <BackupsPage
-        csrf={csrf}
-        onNavigate={onNavigate}
-        onOpenUpdates={onOpenUpdates}
-        onSelectArticle={onSelectArticle}
-        onSelectDatabase={onSelectDatabase}
-      />
+      <BackupsPage csrf={csrf} onNavigate={onNavigate} onOpenUpdates={onOpenUpdates} onSelectArticle={onSelectArticle} onSelectDatabase={onSelectDatabase} />
     );
   }
 

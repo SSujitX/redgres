@@ -231,12 +231,7 @@ export default function WayDialog({ csrf, way, returnFocusRef, onNavigate, onSav
               </>
             ) : null}
             {kind === "ntfy" ? (
-              <Field
-                {...field("token")}
-                type="password"
-                label="Access token (optional)"
-                hint={keeps(way?.token) ?? "Only for a topic that is protected."}
-              />
+              <Field {...field("token")} type="password" label="Access token (optional)" hint={keeps(way?.token) ?? "Only for a topic that is protected."} />
             ) : null}
           </div>
         );

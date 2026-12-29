@@ -52,7 +52,14 @@ async function openRedisUser(page: Page) {
   return details;
 }
 
-for (const [width, height] of [[1440, 900], [1100, 800], [1024, 768], [768, 1024], [390, 844], [320, 640]] as const) {
+for (const [width, height] of [
+  [1440, 900],
+  [1100, 800],
+  [1024, 768],
+  [768, 1024],
+  [390, 844],
+  [320, 640],
+] as const) {
   test(`the URL of a Redis user fits at ${width} px`, async ({ shellPage: page }) => {
     await page.setViewportSize({ width, height });
     await mockRedisUser(page, { saved: "present" });
@@ -61,25 +68,43 @@ for (const [width, height] of [[1440, 900], [1100, 800], [1024, 768], [768, 1024
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
     const outside = await block.evaluate((root) => {
       const box = root.getBoundingClientRect();
-      return [...root.querySelectorAll<HTMLElement>("*")]
-        .filter((element) => !element.closest(".visually-hidden") && element.getClientRects().length > 0)
-        // A link counts the room for the finger around it as something of its own.
-        .filter((element) => element.getBoundingClientRect().right > box.right + 1 || element.scrollWidth > element.clientWidth + 1 && getComputedStyle(element).display !== "inline" && !element.matches(".doc-link"))
-        .map((element) => element.className || element.tagName);
+      return (
+        [...root.querySelectorAll<HTMLElement>("*")]
+          .filter((element) => !element.closest(".visually-hidden") && element.getClientRects().length > 0)
+          // A link counts the room for the finger around it as something of its own.
+          .filter(
+            (element) =>
+              element.getBoundingClientRect().right > box.right + 1 ||
+              (element.scrollWidth > element.clientWidth + 1 && getComputedStyle(element).display !== "inline" && !element.matches(".doc-link")),
+          )
+          .map((element) => element.className || element.tagName)
+      );
     });
     expect(outside).toEqual([]);
     // The block stands on the same left edge as the name above and the facts below.
-    const left = (selector: string) => details.locator(selector).first().evaluate((element) => element.getBoundingClientRect().left);
+    const left = (selector: string) =>
+      details
+        .locator(selector)
+        .first()
+        .evaluate((element) => element.getBoundingClientRect().left);
     expect(await left(".db-connect")).toBeCloseTo(await left(".open-head"), 0);
     expect(await left(".db-connect")).toBeCloseTo(await left(".acl-access"), 0);
     // The actions stay in one line, except on the narrowest phones.
-    const tops = await details.locator(".open-head .form-actions > button").evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().top));
+    const tops = await details
+      .locator(".open-head .form-actions > button")
+      .evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().top));
     expect(tops).toHaveLength(4);
     expect(new Set(tops.map(Math.round)).size).toBeLessThanOrEqual(width < 400 ? 2 : 1);
   });
 }
 
-for (const [width, height, enabled] of [[1440, 900, true], [1440, 900, false], [1024, 768, true], [390, 844, true], [390, 844, false]] as const) {
+for (const [width, height, enabled] of [
+  [1440, 900, true],
+  [1440, 900, false],
+  [1024, 768, true],
+  [390, 844, true],
+  [390, 844, false],
+] as const) {
   test(`nothing moves when the URL of a user that is ${enabled ? "enabled" : "disabled"} arrives, at ${width} px`, async ({ shellPage: page }) => {
     await page.setViewportSize({ width, height });
     let arrive = () => {};

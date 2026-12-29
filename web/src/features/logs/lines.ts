@@ -10,7 +10,10 @@ export const spans: Record<LogSpan, string> = {
 
 /** Control characters become visible. Line ends and tabs stay what they are. */
 export function logText(text: string): string {
-  return text.split("\n").map((line) => displayText(line.replace(/\r$/, "").replaceAll("\t", "    "))).join("\n");
+  return text
+    .split("\n")
+    .map((line) => displayText(line.replace(/\r$/, "").replaceAll("\t", "    ")))
+    .join("\n");
 }
 
 const addition = /^(DETAIL|HINT|QUERY|CONTEXT|LOCATION|BACKTRACE|STATEMENT): /;
@@ -66,9 +69,7 @@ export function originBeside(source: string, shared: string): string {
 
 /** Lines as a file: one entry after the other, each with its full time. */
 export function asFile(entries: LogEntry[]): string {
-  return entries
-    .map((entry) => `${entry.time} ${entry.level.toUpperCase().padEnd(7)} ${logText(entry.origin)}: ${logText(entry.text)}\n`)
-    .join("");
+  return entries.map((entry) => `${entry.time} ${entry.level.toUpperCase().padEnd(7)} ${logText(entry.origin)}: ${logText(entry.text)}\n`).join("");
 }
 
 export function isFiltered({ level, since, text }: LogQuery): boolean {

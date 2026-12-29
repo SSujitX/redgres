@@ -36,11 +36,7 @@ export default function UpgradeEffects({ onNavigate, onSelectArticle }: UpgradeE
           <dt>If the new version does not start</dt>
           <dd>
             The one from before comes back by itself. You can also{" "}
-            <button
-              type="button"
-              className="link-button"
-              onClick={() => onSelectArticle("updates", headingPlace("Go back to an earlier version"))}
-            >
+            <button type="button" className="link-button" onClick={() => onSelectArticle("updates", headingPlace("Go back to an earlier version"))}>
               go back by hand
             </button>
             .
@@ -87,7 +83,11 @@ function LastBackup({ onNavigate }: { onNavigate: (id: SectionId) => void }) {
             {!known ? (
               "Not known, the result could not be read."
             ) : at === "" ? (
-              status.configured ? "There is none yet." : "There is none. Backups are not set up."
+              status.configured ? (
+                "There is none yet."
+              ) : (
+                "There is none. Backups are not set up."
+              )
             ) : (
               <>
                 <WhenStamp brief value={at} />

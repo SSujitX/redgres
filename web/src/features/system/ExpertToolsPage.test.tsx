@@ -32,9 +32,7 @@ function event(id: number, action: string, target: string, more: Record<string, 
 
 /** Answers the audit log; `handler` takes the rest. */
 function stubServer(events: unknown[] = [], handler?: (url: string, init?: RequestInit) => unknown) {
-  const fetch = vi.fn(async (url: string, init?: RequestInit) =>
-    url.startsWith("/api/v1/audit") ? answer(200, { events }) : handler?.(url, init),
-  );
+  const fetch = vi.fn(async (url: string, init?: RequestInit) => (url.startsWith("/api/v1/audit") ? answer(200, { events }) : handler?.(url, init)));
   vi.stubGlobal("fetch", fetch);
   return fetch;
 }
@@ -205,7 +203,10 @@ describe("the page of a tool", () => {
   });
 
   it("says when the list cannot be read, and never calls that empty", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => answer(503, {})));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => answer(503, {})),
+    );
     show("pgadmin");
     expect(await recent().findByRole("alert")).toHaveTextContent("Redgres did not answer, so it is not known who opened this tool.");
     expect(screen.queryByText(/not opened recently/)).not.toBeInTheDocument();

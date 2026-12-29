@@ -104,7 +104,11 @@ test.describe("API and MCP", () => {
     const bar = dialog.locator(".form-actions");
     // It has moved up all the way when its buttons end where the keyboard begins.
     await expect.poll(async () => Math.round(await bar.evaluate((node) => node.getBoundingClientRect().bottom))).toBe(330);
-    const [box, field, buttons] = [(await dialog.boundingBox())!, (await dialog.getByLabel("Your Redgres password").boundingBox())!, (await bar.boundingBox())!];
+    const [box, field, buttons] = [
+      (await dialog.boundingBox())!,
+      (await dialog.getByLabel("Your Redgres password").boundingBox())!,
+      (await bar.boundingBox())!,
+    ];
     expect(buttons.y - box.y).toBeGreaterThan(200);
     expect(field.y).toBeGreaterThan(box.y);
     expect(field.y + field.height).toBeLessThanOrEqual(buttons.y);

@@ -268,7 +268,9 @@ export function updateAdvice(extension: string, bundled: boolean): { before: str
     before: holdValues.has(extension) ? "Your tables can hold values of its types, so make sure there is a backup from the last day." : "",
     // What comes with PostgreSQL itself is new only after PostgreSQL has restarted, and every connection with it.
     // PgBouncer keeps its connections for up to an hour, also when the application has restarted.
-    after: bundled ? "" : "Restart your application afterwards. If it uses port 6432, restart PgBouncer too. In a connection that stays open, queries that use the extension can fail.",
+    after: bundled
+      ? ""
+      : "Restart your application afterwards. If it uses port 6432, restart PgBouncer too. In a connection that stays open, queries that use the extension can fail.",
   };
 }
 
@@ -373,7 +375,11 @@ export function rowResult(
       return `PostgreSQL was restarted and has loaded ${name}.${next}`;
     case "extension-update": {
       const names = targets ?? [];
-      return [`${name} has version ${displayText(version ?? "")} in `, names.length === 1 ? names : countOf(names.length, "database"), ` now.${before ? next : ""}`];
+      return [
+        `${name} has version ${displayText(version ?? "")} in `,
+        names.length === 1 ? names : countOf(names.length, "database"),
+        ` now.${before ? next : ""}`,
+      ];
     }
     default:
       return [`${name} is ${action === "extension-off" ? "off" : "on"} in `, [database ?? ""], before ? `.${next}` : "."];

@@ -1,20 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { displayText } from "./displayText";
 
-const BIDI_POINTS = [
-  "\u200E",
-  "\u200F",
-  "\u061C",
-  "\u202A",
-  "\u202B",
-  "\u202C",
-  "\u202D",
-  "\u202E",
-  "\u2066",
-  "\u2067",
-  "\u2068",
-  "\u2069",
-] as const;
+const BIDI_POINTS = ["\u200E", "\u200F", "\u061C", "\u202A", "\u202B", "\u202C", "\u202D", "\u202E", "\u2066", "\u2067", "\u2068", "\u2069"] as const;
 
 const EXTRA_INVISIBLE = ["\u200B", "\u200D", "\uFEFF", "\u00AD"] as const;
 

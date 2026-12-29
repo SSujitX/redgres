@@ -1,14 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { errorMessage, loadMessage, noAnswer, sessionExpired, type ApiErrorBody, type ApiResult } from "../../api/client";
-import {
-  changeKeyExpiry,
-  changeKeyValue,
-  deleteKeys,
-  fetchKeyValue,
-  type KeyChange,
-  type KeyEntry,
-  type KeyItem,
-} from "../../api/redisKeys";
+import { changeKeyExpiry, changeKeyValue, deleteKeys, fetchKeyValue, type KeyChange, type KeyEntry, type KeyItem } from "../../api/redisKeys";
 import { wrongOwnerPassword } from "../../components/DestructiveDialog";
 import Dialog from "../../components/Dialog";
 import Icon from "../../components/icons";
@@ -154,7 +146,7 @@ export default function KeyView({
   useEffect(() => {
     void load("");
     return () => loadAbort.current?.abort();
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- a key has a view of its own
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a key has a view of its own
   }, [refreshKey]);
 
   useEffect(() => {
@@ -273,9 +265,7 @@ export default function KeyView({
       if (change.kind === "remove") {
         return { op: "remove", field: name, ...(key.type === "set" || key.type === "stream" ? {} : expected) };
       }
-      return key.type === "set"
-        ? { op: "set", field: name, value: "" }
-        : { op: "set", field: name, value: change.to ?? "", ...expected };
+      return key.type === "set" ? { op: "set", field: name, value: "" } : { op: "set", field: name, value: change.to ?? "", ...expected };
     });
     void send(
       changeKeyValue(key.id, key.type, changes, password, csrf),
@@ -344,27 +334,18 @@ export default function KeyView({
     [waiting],
   );
 
-  const reviewItems = Array.from(
-    waiting,
-    ([name, change]): ReviewItem => ({
-      key: name,
-      name,
-      kind: change.kind,
-      from: change.from,
-      to: change.kind === "add" && shape?.value === null ? name : change.to,
-    }),
-  );
+  const reviewItems = Array.from(waiting, ([name, change]): ReviewItem => ({
+    key: name,
+    name,
+    kind: change.kind,
+    from: change.from,
+    to: change.kind === "add" && shape?.value === null ? name : change.to,
+  }));
   const openEntry = ask?.kind === "entry" ? entries?.find((entry) => nameOf(entry) === ask.name) : undefined;
   const draftText = waiting.get(textName);
 
   return (
-    <section
-      ref={regionRef}
-      className="sheet key-view"
-      tabIndex={-1}
-      aria-label={`Key ${displayText(item.name)}`}
-      aria-busy={loading}
-    >
+    <section ref={regionRef} className="sheet key-view" tabIndex={-1} aria-label={`Key ${displayText(item.name)}`} aria-busy={loading}>
       <UnsavedQuestion count={waiting.size} onDiscard={() => setWaiting(new Map())} />
       <header className="sheet-head">
         <div className="sheet-title key-title">
@@ -382,32 +363,16 @@ export default function KeyView({
               Remove {countOf(chosen.size, shape.one, shape.one === "entry" ? "entries" : undefined)}
             </Permitted>
           ) : (
-            <Permitted
-              permissions={permissions}
-              kind="redis_key_delete"
-              danger
-              disabled={!loaded}
-              onClick={(opener) => open({ kind: "delete" }, opener)}
-            >
+            <Permitted permissions={permissions} kind="redis_key_delete" danger disabled={!loaded} onClick={(opener) => open({ kind: "delete" }, opener)}>
               <Icon name="trash" size={16} />
               Delete key
             </Permitted>
           )}
-          <Permitted
-            permissions={permissions}
-            kind="redis_key_edit"
-            disabled={!loaded}
-            onClick={(opener) => open({ kind: "expiry" }, opener)}
-          >
+          <Permitted permissions={permissions} kind="redis_key_edit" disabled={!loaded} onClick={(opener) => open({ kind: "expiry" }, opener)}>
             Change expiry
           </Permitted>
           {shape?.adds ? (
-            <Permitted
-              permissions={permissions}
-              kind="redis_key_edit"
-              disabled={!loaded}
-              onClick={(opener) => open({ kind: "add" }, opener)}
-            >
+            <Permitted permissions={permissions} kind="redis_key_edit" disabled={!loaded} onClick={(opener) => open({ kind: "add" }, opener)}>
               <Icon name="add" size={16} />
               Add {shape.one}
             </Permitted>
@@ -445,12 +410,7 @@ export default function KeyView({
             value={draftText?.to ?? undefined}
             readOnly={!mayEdit || textFixed !== ""}
             hint={textFixed}
-            onChange={(value) =>
-              wait(
-                textName,
-                value === undefined || value === null || value === text ? null : { kind: "change", from: text, to: value },
-              )
-            }
+            onChange={(value) => wait(textName, value === undefined || value === null || value === text ? null : { kind: "change", from: text, to: value })}
           />
         </div>
       ) : null}
@@ -481,9 +441,7 @@ export default function KeyView({
         )
       ) : null}
       {loaded && !error && !shape && key.type !== "string" ? (
-        <p className="sheet-none muted-copy">
-          Redgres cannot show values of the type {displayText(key.type)}. Redis Insight can.
-        </p>
+        <p className="sheet-none muted-copy">Redgres cannot show values of the type {displayText(key.type)}. Redis Insight can.</p>
       ) : null}
       {cursor !== "" && !error ? (
         <div className="key-more">
@@ -809,8 +767,8 @@ function ExpiryDialog({
       title="Change the expiry"
       intro={
         <>
-          <span className="identifier">{displayText(name)}</span>{" "}
-          {ttl === null ? "never expires now." : `expires in ${formatTtl(ttl)} now.`} Redis deletes a key when its time is up.
+          <span className="identifier">{displayText(name)}</span> {ttl === null ? "never expires now." : `expires in ${formatTtl(ttl)} now.`} Redis deletes a
+          key when its time is up.
         </>
       }
       confirmLabel="Change expiry"

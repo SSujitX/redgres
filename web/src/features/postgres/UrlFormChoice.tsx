@@ -35,14 +35,14 @@ export default function UrlFormChoice({
   const about: Record<UrlForm, ReactNode> = {
     most: pooled ? (
       <>
-        <b>PHP, Laravel, or Go with lib/pq, such as Gitea or Grafana?</b> Choose yours before you copy. They need one more
-        setting for the pooled URL, or rows get lost without an error.
+        <b>PHP, Laravel, or Go with lib/pq, such as Gitea or Grafana?</b> Choose yours before you copy. They need one more setting for the pooled URL, or rows
+        get lost without an error.
       </>
     ) : null,
     node: (
       <>
-        For the package pg from version 8.16 on, also below Drizzle, Sequelize, TypeORM and Prisma 7. The package postgres
-        and Bun take Most programs. {more("Node.js and Prisma", "Which one do I need?")}
+        For the package pg from version 8.16 on, also below Drizzle, Sequelize, TypeORM and Prisma 7. The package postgres and Bun take Most programs.{" "}
+        {more("Node.js and Prisma", "Which one do I need?")}
       </>
     ),
     go: (
@@ -54,9 +54,8 @@ export default function UrlFormChoice({
     ),
     php: (
       <>
-        The URL stays the same, but PHP needs one more line for the pooled one, or <b>rows get lost</b> without an error.
-        Laravel takes it in <code>config/database.php</code>, in the connection <code>pgsql</code>.{" "}
-        {more("PHP, Laravel and Go with lib/pq", "Other PHP, and lost rows")}
+        The URL stays the same, but PHP needs one more line for the pooled one, or <b>rows get lost</b> without an error. Laravel takes it in{" "}
+        <code>config/database.php</code>, in the connection <code>pgsql</code>. {more("PHP, Laravel and Go with lib/pq", "Other PHP, and lost rows")}
       </>
     ),
   };

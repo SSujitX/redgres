@@ -46,8 +46,7 @@ function stubServer(first: Partial<Storage> = {}, answer: (put: Put) => Response
   return state;
 }
 
-const refuse = (status: number, code: string, message: string, headers?: HeadersInit) =>
-  Response.json({ error: { code, message } }, { status, headers });
+const refuse = (status: number, code: string, message: string, headers?: HeadersInit) => Response.json({ error: { code, message } }, { status, headers });
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -76,23 +75,18 @@ describe("how much is kept", () => {
     const limit = await logs();
     expect(screen.queryByText("Loading how much is kept.")).not.toBeInTheDocument();
     expect(limit).toHaveDisplayValue("Keep at most 1\u00a0GB");
-    expect(within(limit).getAllByRole("option").map((option) => option.textContent)).toEqual([
-      "Keep at most 256\u00a0MB",
-      "Keep at most 512\u00a0MB",
-      "Keep at most 1\u00a0GB",
-      "Keep at most 2\u00a0GB",
-      "Keep at most 5\u00a0GB",
-    ]);
-    expect(limit).toHaveAccessibleDescription(
-      "System 512\u00a0MB, PostgreSQL with PgBouncer 100.5\u00a0MB. Checked every hour, the oldest go first.",
-    );
+    expect(
+      within(limit)
+        .getAllByRole("option")
+        .map((option) => option.textContent),
+    ).toEqual(["Keep at most 256\u00a0MB", "Keep at most 512\u00a0MB", "Keep at most 1\u00a0GB", "Keep at most 2\u00a0GB", "Keep at most 5\u00a0GB"]);
+    expect(limit).toHaveAccessibleDescription("System 512\u00a0MB, PostgreSQL with PgBouncer 100.5\u00a0MB. Checked every hour, the oldest go first.");
     const days = await audit();
-    expect(within(days).getAllByRole("option").map((option) => option.textContent)).toEqual([
-      "Keep for 30 days",
-      "Keep for 90 days",
-      "Keep for 6 months",
-      "Keep for 1 year",
-    ]);
+    expect(
+      within(days)
+        .getAllByRole("option")
+        .map((option) => option.textContent),
+    ).toEqual(["Keep for 30 days", "Keep for 90 days", "Keep for 6 months", "Keep for 1 year"]);
     expect(days).toHaveDisplayValue("Keep for 90 days");
     expect(days).toHaveAccessibleDescription("12,480 entries since 3 Oct 2026. Never more than 100,000.");
     expect(screen.getByText(/30 MB each/)).toBeInTheDocument();
@@ -102,9 +96,7 @@ describe("how much is kept", () => {
   it("says that the size of the logs is not known, and both can still be set", async () => {
     stubServer({ disk: null, logs: { ...full.logs, used: null }, audit: { ...full.audit, events: 0, oldest_at: null } });
     render(<Limits />);
-    expect(await logs()).toHaveAccessibleDescription(
-      "The size cannot be read right now. Checked every hour, the oldest go first.",
-    );
+    expect(await logs()).toHaveAccessibleDescription("The size cannot be read right now. Checked every hour, the oldest go first.");
     expect(await audit()).toHaveAccessibleDescription("No entries yet. Never more than 100,000.");
   });
 

@@ -5,8 +5,23 @@ import { almostFull, connectionsFor, detail, lengths, matter, runsNow, situation
 
 function session(pid: number, more: Partial<ActivitySession> = {}): ActivitySession {
   return {
-    id: `${pid}-1-1-1`, pid, who: "project", database: "shop", user: `user_${pid}`, program: "", client: "local", state: "running", seconds: 5,
-    transaction_seconds: 5, waits: "", blocked_by: [], blocks: false, query: "SELECT 1", cut: false, may_end: true, ...more,
+    id: `${pid}-1-1-1`,
+    pid,
+    who: "project",
+    database: "shop",
+    user: `user_${pid}`,
+    program: "",
+    client: "local",
+    state: "running",
+    seconds: 5,
+    transaction_seconds: 5,
+    waits: "",
+    blocked_by: [],
+    blocks: false,
+    query: "SELECT 1",
+    cut: false,
+    may_end: true,
+    ...more,
   };
 }
 const waiting = (pid: number, by: number[], more: Partial<ActivitySession> = {}) => session(pid, { waits: "lock", blocked_by: by, ...more });
@@ -37,12 +52,20 @@ describe("the order", () => {
       "Transaction left open for 1 minute",
       "Has been running for 15 minutes",
     ]);
-    expect(rows.map(detail).slice(0, 2)).toEqual(["Its transaction has been open for 2 minutes, and nothing has run in it for 1 minute.", "Its query began 20 seconds ago."]);
+    expect(rows.map(detail).slice(0, 2)).toEqual([
+      "Its transaction has been open for 2 minutes, and nothing has run in it for 1 minute.",
+      "Its query began 20 seconds ago.",
+    ]);
     expect(situation(rows)).toBe("1 connection keeps 3 others waiting.");
   });
 
   it("loses nobody: not two that wait for each other, nor one whose holder is not there", () => {
-    expect(pids(arrange([waiting(1, [2], { blocks: true }), waiting(2, [1], { blocks: true }), waiting(3, [99]), waiting(4, [0])], [], false)).sort()).toEqual(["1", "3", "4", ">2"]);
+    expect(pids(arrange([waiting(1, [2], { blocks: true }), waiting(2, [1], { blocks: true }), waiting(3, [99]), waiting(4, [0])], [], false)).sort()).toEqual([
+      "1",
+      "3",
+      "4",
+      ">2",
+    ]);
     const [gone, prepared] = [waiting(3, [99, 98]), waiting(4, [0])].map((one) => arrange([one], [], false)[0]);
     expect(matter(gone, () => undefined)).toBe("Waits for process 99 and 1 other");
     expect(matter(prepared, () => undefined)).toBe("Waits for a prepared transaction that nobody finished");
@@ -75,7 +98,10 @@ describe("the order", () => {
   });
 
   it("keeps one row for a job that runs one query after the other, also under the pointer", () => {
-    const look = (query: number) => [session(1, { id: `1-1-1-${query}`, seconds: 0, transaction_seconds: 60 + query, blocks: true, state: query % 2 ? "open" : "running" }), waiting(2, [1])];
+    const look = (query: number) => [
+      session(1, { id: `1-1-1-${query}`, seconds: 0, transaction_seconds: 60 + query, blocks: true, state: query % 2 ? "open" : "running" }),
+      waiting(2, [1]),
+    ];
     for (const still of [false, true]) {
       let rows = arrange(look(1), [], false);
       for (let query = 2; query < 9; query += 1) {
@@ -112,7 +138,11 @@ describe("the order", () => {
   });
 
   it("starts short: some of a crowd that waits for one, and then the others", () => {
-    const crowd = arrange([session(1, { blocks: true, state: "open" }), ...Array.from({ length: 40 }, (_, index) => waiting(10 + index, [1])), session(2, { seconds: 3 })], [], false);
+    const crowd = arrange(
+      [session(1, { blocks: true, state: "open" }), ...Array.from({ length: 40 }, (_, index) => waiting(10 + index, [1])), session(2, { seconds: 3 })],
+      [],
+      false,
+    );
     expect(crowd).toHaveLength(42);
     expect(pids(shortened(crowd))).toEqual(["1", ">10", ">11", ">12", "2"]);
     const few = arrange([session(1), session(2)], [], false);
@@ -122,17 +152,28 @@ describe("the order", () => {
   it("always shows who is to blame, also below a list that may not move", () => {
     const busy = Array.from({ length: 30 }, (_, index) => session(100 + index, { seconds: 60 - index }));
     const before = arrange(busy, [], false);
-    const rows = arrange([session(7, { state: "open", blocks: true }), ...busy.map((one) => ({ ...one, waits: "lock" as const, blocked_by: [7] }))], before, true);
+    const rows = arrange(
+      [session(7, { state: "open", blocks: true }), ...busy.map((one) => ({ ...one, waits: "lock" as const, blocked_by: [7] }))],
+      before,
+      true,
+    );
     expect(situation(rows)).toBe("1 connection keeps 30 others waiting.");
     expect(pids(shortened(rows))).toEqual([...busy.slice(0, 12).map(({ pid }) => `${pid}`), "7"]);
     // Not without end.
-    expect(shortened(arrange(Array.from({ length: 90 }, (_, index) => [session(200 + index, { blocks: true }), waiting(400 + index, [200 + index])]).flat(), [], false)).length).toBeLessThan(25);
+    expect(
+      shortened(
+        arrange(Array.from({ length: 90 }, (_, index) => [session(200 + index, { blocks: true }), waiting(400 + index, [200 + index])]).flat(), [], false),
+      ).length,
+    ).toBeLessThan(25);
   });
 });
 
 it("says what a connection that keeps others waiting does", () => {
-  const says = (more: Partial<ActivitySession>) => detail({ key: "1", session: session(1, { blocks: true, ...more }), under: false, waiting: 1, toBlame: true, ended: 0 });
-  expect(says({ state: "open", seconds: 120, transaction_seconds: 3600 })).toBe("Its transaction has been open for 1 hour, and nothing has run in it for 2 minutes.");
+  const says = (more: Partial<ActivitySession>) =>
+    detail({ key: "1", session: session(1, { blocks: true, ...more }), under: false, waiting: 1, toBlame: true, ended: 0 });
+  expect(says({ state: "open", seconds: 120, transaction_seconds: 3600 })).toBe(
+    "Its transaction has been open for 1 hour, and nothing has run in it for 2 minutes.",
+  );
   expect(says({ seconds: 30, transaction_seconds: 3600 })).toBe("Its transaction has been open for 1 hour, and its query has been running for 30 seconds.");
   expect(says({ seconds: 30, transaction_seconds: 31 })).toBe("Its query has been running for 30 seconds.");
   expect(says({ state: "idle", transaction_seconds: null })).toBe("It holds a lock for its whole connection, outside of a transaction.");
@@ -140,9 +181,15 @@ it("says what a connection that keeps others waiting does", () => {
 });
 
 it("asks with the same time that the row says, and with that of the transaction", () => {
-  expect(lengths(session(1, { seconds: 2, transaction_seconds: 7_300 }))).toEqual([["Running for", "2 seconds"], ["Transaction open for", "2 hours"]]);
+  expect(lengths(session(1, { seconds: 2, transaction_seconds: 7_300 }))).toEqual([
+    ["Running for", "2 seconds"],
+    ["Transaction open for", "2 hours"],
+  ]);
   expect(lengths(session(1, { seconds: 90, transaction_seconds: 95 }))).toEqual([["Running for", "1 minute"]]);
-  expect(lengths(session(1, { state: "open", seconds: 120, transaction_seconds: 3_700 }))).toEqual([["Nothing has run for", "2 minutes"], ["Transaction open for", "1 hour"]]);
+  expect(lengths(session(1, { state: "open", seconds: 120, transaction_seconds: 3_700 }))).toEqual([
+    ["Nothing has run for", "2 minutes"],
+    ["Transaction open for", "1 hour"],
+  ]);
   expect(lengths(session(1, { seconds: 0, transaction_seconds: 60 }))).toEqual([["Transaction open for", "1 minute"]]);
   expect(lengths(session(1, { state: "idle", transaction_seconds: null }))).toEqual([]);
   // A procedure that saves after each part has just begun another transaction.
@@ -151,7 +198,9 @@ it("asks with the same time that the row says, and with that of the transaction"
 
 it("says how things stand", () => {
   expect(situation([])).toBe("No query runs for longer than a second, and nothing waits.");
-  expect(situation(arrange([session(1), session(2, { state: "open" })], [], false))).toBe("1 query has been running for longer than a second, and 1 transaction was left open.");
+  expect(situation(arrange([session(1), session(2, { state: "open" })], [], false))).toBe(
+    "1 query has been running for longer than a second, and 1 transaction was left open.",
+  );
 });
 
 it("counts the connections that websites can get", () => {
@@ -162,6 +211,15 @@ it("counts the connections that websites can get", () => {
 
 it("writes a time as exactly as one can compare it", () => {
   expect([0.004, 0.31, 9.96, 18.7, 999.4, 1300, 41_283, 86_601, 17_008_760, 200_000_000].map((ms) => took(ms).replace("\u00a0", " "))).toEqual([
-    "<0.01 ms", "0.31 ms", "10.0 ms", "19 ms", "999 ms", "1.3 s", "41 s", "1.4 min", "4.7 h", "2.3 days",
+    "<0.01 ms",
+    "0.31 ms",
+    "10.0 ms",
+    "19 ms",
+    "999 ms",
+    "1.3 s",
+    "41 s",
+    "1.4 min",
+    "4.7 h",
+    "2.3 days",
   ]);
 });

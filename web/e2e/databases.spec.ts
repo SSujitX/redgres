@@ -10,8 +10,7 @@ const viewports = [
   { width: 1280, height: 800 },
 ] as const;
 
-const row = (page: Page, name: string) =>
-  page.getByRole("list", { name: "Databases" }).getByRole("button", { name: new RegExp(`^${name}\\b`) });
+const row = (page: Page, name: string) => page.getByRole("list", { name: "Databases" }).getByRole("button", { name: new RegExp(`^${name}\\b`) });
 const region = (page: Page) => page.getByRole("region", { name: "Database details" });
 
 async function open(page: Page, name: string) {
@@ -126,7 +125,12 @@ test("on a phone a dot stands between user, size and connections, and in the col
     row(page, "shop")
       .locator(".browse-row-about > span")
       .evaluateAll((facts) => facts.map((fact) => getComputedStyle(fact, "::before").content));
-  for (const [width, dot] of [[360, '"·"'], [639, '"·"'], [640, "none"], [1280, "none"]] as const) {
+  for (const [width, dot] of [
+    [360, '"·"'],
+    [639, '"·"'],
+    [640, "none"],
+    [1280, "none"],
+  ] as const) {
     await page.setViewportSize({ width, height: 800 });
     await expect(row(page, "shop")).toBeVisible();
     expect(await dots(), `at ${width}px`).toEqual([dot, dot, dot]);

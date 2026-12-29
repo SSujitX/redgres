@@ -32,5 +32,4 @@ export function inForm(url: string, form: UrlForm): string {
  * Not PDO::ATTR_EMULATE_PREPARES, which saves the rows as well: Laravel 12 and older then write true and false as 1 and 0
  * into the SQL, and a boolean column refuses a number.
  */
-export const laravelLine =
-  "'options' => [(PHP_VERSION_ID >= 80500 ? Pdo\\Pgsql::ATTR_DISABLE_PREPARES : PDO::PGSQL_ATTR_DISABLE_PREPARES) => true],";
+export const laravelLine = "'options' => [(PHP_VERSION_ID >= 80500 ? Pdo\\Pgsql::ATTR_DISABLE_PREPARES : PDO::PGSQL_ATTR_DISABLE_PREPARES) => true],";

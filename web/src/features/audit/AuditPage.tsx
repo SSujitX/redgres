@@ -156,16 +156,14 @@ export default function AuditPage({ onOpenSettings = () => {} }: { onOpenSetting
       <header className="page-header">
         <h1>Audit</h1>
         <p>
-          Sign-ins, and changes made through this console or with an API key, newest first. The source address is that of
-          the browser or the program. Through SSH it is 127.0.0.1.
+          Sign-ins, and changes made through this console or with an API key, newest first. The source address is that of the browser or the program. Through
+          SSH it is 127.0.0.1.
         </p>
       </header>
       <div ref={resultsRef} className="audit-results" aria-busy={loading} tabIndex={-1}>
         <div className="audit-toolbar">
           <p className="metric" aria-hidden={events === null || events.length === 0}>
-            {events !== null && events.length > 0
-              ? `Page ${cursors.length + 1}, ${events.length === 1 ? "1 event" : `${events.length} events`}`
-              : null}
+            {events !== null && events.length > 0 ? `Page ${cursors.length + 1}, ${events.length === 1 ? "1 event" : `${events.length} events`}` : null}
           </p>
           <div className="audit-pager">
             <button

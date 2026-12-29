@@ -6,10 +6,7 @@ it("may break a call of PowerShell before its first argument, and adds nothing t
   const text = `[Environment]::SetEnvironmentVariable("REDGRES_API_KEY", "YOUR_KEY", "User")`;
   const { container } = render(<CommandText text={text} />);
   expect(container.textContent).toBe(text);
-  expect([...container.querySelectorAll("wbr")].map((mark) => mark.previousSibling?.textContent)).toEqual([
-    "[Environment]::",
-    "SetEnvironmentVariable(",
-  ]);
+  expect([...container.querySelectorAll("wbr")].map((mark) => mark.previousSibling?.textContent)).toEqual(["[Environment]::", "SetEnvironmentVariable("]);
   expect([...container.querySelectorAll("span > span")].map((part) => part.textContent)).toContain('"REDGRES_API_KEY",');
 });
 
@@ -31,7 +28,10 @@ it("keeps a quote that stands alone with the word before it", () => {
 it.each([
   ["RESTIC_REPOSITORY_FILE=/etc/redgres-offhost/repository", ["RESTIC_REPOSITORY_FILE=", "/etc/", "redgres-offhost/", "repository"]],
   ["'/^REDGRES_POSTGRES_(PUBLIC_HOST|DIRECT_PORT)=/d'", ["'/^REDGRES_POSTGRES_(", "PUBLIC_HOST|", "DIRECT_PORT)=", "/d'"]],
-  ["postgresql://USER:PASSWORD@HOST:5432/DATABASE?sslmode=require';", ["postgresql://USER:", "PASSWORD@", "HOST:", "5432/", "DATABASE?", "sslmode=", "require';"]],
+  [
+    "postgresql://USER:PASSWORD@HOST:5432/DATABASE?sslmode=require';",
+    ["postgresql://USER:", "PASSWORD@", "HOST:", "5432/", "DATABASE?", "sslmode=", "require';"],
+  ],
 ])("breaks %s only between its names", (word, names) => {
   const { container } = render(<CommandText text={`run ${word}`} />);
   expect(container.textContent).toBe(`run ${word}`);

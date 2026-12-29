@@ -62,8 +62,8 @@ export default function TerminalGate({ csrf, username, info, error, loading, she
           <>
             <h2>Turn it on from the server</h2>
             <p>
-              Run this command there once and type your Redgres password. From then on the same password opens a root
-              shell here, so whoever knows it has the whole server.
+              Run this command there once and type your Redgres password. From then on the same password opens a root shell here, so whoever knows it has the
+              whole server.
             </p>
             <CopyCommand text={turnTerminalOn} label="Copy the command that turns the terminal on" />
             <CheckAgain loading={loading} onReload={onReload} />
@@ -72,8 +72,8 @@ export default function TerminalGate({ csrf, username, info, error, loading, she
           <>
             <h2>This connection is not encrypted</h2>
             <p>
-              A password typed here could be read on its way to the server. Connect a domain, and the console gets an
-              HTTPS address. Or open a tunnel from your own computer:
+              A password typed here could be read on its way to the server. Connect a domain, and the console gets an HTTPS address. Or open a tunnel from your
+              own computer:
             </p>
             <CopyCommand text={tunnelCommand()} label="Copy the command that opens the tunnel" />
             <p>
@@ -128,8 +128,7 @@ const reasons: Partial<Record<Reason, { title: string; text: string }>> = {
 };
 
 const tooMany = "Too many wrong passwords.";
-const stillOlder =
-  "This is your Redgres password, but the terminal still has an older one. This command on the server gives it the new one.";
+const stillOlder = "This is your Redgres password, but the terminal still has an older one. This command on the server gives it the new one.";
 
 function sentence(info: TerminalInfo, name: string): ReactNode {
   const running: RunningShell | null = info.session ?? null;
@@ -144,9 +143,7 @@ function sentence(info: TerminalInfo, name: string): ReactNode {
   const since = clock(running.started_at);
   return (
     <>
-      {running.busy
-        ? `The shell from ${since} is still running a command.`
-        : `The shell from ${since} is still open.`}{" "}
+      {running.busy ? `The shell from ${since} is still running a command.` : `The shell from ${since} is still open.`}{" "}
       {running.attached ? "Another page shows it now and will be disconnected. " : ""}
       {root}
     </>
@@ -194,7 +191,7 @@ function PasswordForm({
       lockout.start(String(info.wait_seconds));
       setError(tooMany);
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- lockout.start only sets
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- lockout.start only sets
   }, [info]);
 
   async function connect(event: FormEvent) {
@@ -284,12 +281,7 @@ function PasswordForm({
               <Icon name={shown ? "eye-off" : "eye"} />
             </button>
           </div>
-          <button
-            type="submit"
-            className="primary-button"
-            disabled={lockout.locked}
-            aria-disabled={connecting || undefined}
-          >
+          <button type="submit" className="primary-button" disabled={lockout.locked} aria-disabled={connecting || undefined}>
             <span className="steady-label" data-longest="Connecting">
               {connecting ? "Connecting" : info.session ? "Reconnect" : "Connect"}
             </span>

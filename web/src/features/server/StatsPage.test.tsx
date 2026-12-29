@@ -68,7 +68,9 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-const page = () => <StatsPage csrf="csrf" onNavigate={onNavigate} onOpenUpdates={onOpenUpdates} onSelectArticle={onSelectArticle} onOpenSettings={onOpenSettings} />;
+const page = () => (
+  <StatsPage csrf="csrf" onNavigate={onNavigate} onOpenUpdates={onOpenUpdates} onSelectArticle={onSelectArticle} onOpenSettings={onOpenSettings} />
+);
 const settle = (time = 0) => act(() => vi.advanceTimersByTimeAsync(time));
 async function open() {
   const view = render(page());
@@ -234,7 +236,13 @@ it("shows what is there now when the server has changed, and asks once more", as
       at: new Date().toISOString(),
       plan: "9".repeat(32),
       clean: waitingState.clean.map((part) =>
-        part.part === "downloads" ? { ...part, bytes: 0, count: 0, items: null } : part.part === "packages" ? { ...part, bytes: 2.1 * 1024 ** 3 } : part.part === "crashes" ? { ...part, bytes: 5 * 1024 ** 2, count: 2, items: ["a.crash", "b.crash"] } : part,
+        part.part === "downloads"
+          ? { ...part, bytes: 0, count: 0, items: null }
+          : part.part === "packages"
+            ? { ...part, bytes: 2.1 * 1024 ** 3 }
+            : part.part === "crashes"
+              ? { ...part, bytes: 5 * 1024 ** 2, count: 2, items: ["a.crash", "b.crash"] }
+              : part,
       ),
     },
   };
@@ -341,7 +349,11 @@ it("says in the window that only the memory could be freed, and when", async () 
 });
 
 it("tells the truth after a run that was only done in part, and leads to a second try", async () => {
-  care = { ...care, state: waits(9 * 60), run: careRun({ action: "clean", failed: "no_space", removed: 38, freed: 412 * 1024 ** 2, freed_memory: 2 * 1024 ** 3 }) };
+  care = {
+    ...care,
+    state: waits(9 * 60),
+    run: careRun({ action: "clean", failed: "no_space", removed: 38, freed: 412 * 1024 ** 2, freed_memory: 2 * 1024 ** 3 }),
+  };
   await open();
   const result = screen.getByRole("region", { name: "Last action" });
   expect(result).toHaveTextContent("Cleaning up worked only in part");
@@ -404,12 +416,12 @@ it("gives back what was chosen, follows it to its end and says how much it was",
   fireEvent.change(within(dialog).getByLabelText("Your Redgres password"), { target: { value: "owner pw" } });
   boxes().forEach((box) => fireEvent.click(box));
   expect(confirm).toBeDisabled();
-  boxes().slice(0, 2).forEach((box) => fireEvent.click(box));
+  boxes()
+    .slice(0, 2)
+    .forEach((box) => fireEvent.click(box));
   fireEvent.click(confirm);
   await settle();
-  expect(sent).toEqual([
-    { url: "/api/v1/server/care/clean", body: { plan: waitingState.plan, parts: ["memory", "downloads"], owner_password: "owner pw" } },
-  ]);
+  expect(sent).toEqual([{ url: "/api/v1/server/care/clean", body: { plan: waitingState.plan, parts: ["memory", "downloads"], owner_password: "owner pw" } }]);
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.getByText("Cleaning up")).toBeInTheDocument();
   // Meanwhile nothing else can begin, and the window says so.
@@ -437,10 +449,20 @@ it("shows what else the server does, but not the result of it", async () => {
 it.each([
   ["the helper is missing", { available: false, state: null, run: null }, "The helper on the server is missing.", null],
   ["nobody has looked yet", { available: true, state: null, run: null }, "Nobody has looked at this server yet.", "Look now"],
-  ["the first look failed", { available: true, state: unseenState, run: null }, "The last look got no answer from the package servers, or a package source of this server is broken.", "Look now"],
+  [
+    "the first look failed",
+    { available: true, state: unseenState, run: null },
+    "The last look got no answer from the package servers, or a package source of this server is broken.",
+    "Look now",
+  ],
   ["there is nothing", { available: true, state: quietState, run: null }, "There is nothing to free right now. Looked at the disk just now.", "Look again"],
   ["the system is foreign", { available: true, state: foreignState, run: null }, "Redgres cannot clean up this system.", null],
-  ["something else is done", { available: true, state: waitingState, run: running({ action: "update" }) }, "The server is at work already: installing updates.", null],
+  [
+    "something else is done",
+    { available: true, state: waitingState, run: running({ action: "update" }) },
+    "The server is at work already: installing updates.",
+    null,
+  ],
 ])("says in the window why nothing can be freed when %s", async (_, answer, why, action) => {
   care = answer;
   await open();

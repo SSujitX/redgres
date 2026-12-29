@@ -12,9 +12,5 @@ type ApiPageProps = {
 
 /** Two views with an address each. */
 export default function ApiPage({ csrf, view, onNavigate, onSelectArticle }: ApiPageProps) {
-  return view === "api-keys" ? (
-    <KeysView csrf={csrf} onNavigate={onNavigate} onSelectArticle={onSelectArticle} />
-  ) : (
-    <Reference onNavigate={onNavigate} />
-  );
+  return view === "api-keys" ? <KeysView csrf={csrf} onNavigate={onNavigate} onSelectArticle={onSelectArticle} /> : <Reference onNavigate={onNavigate} />;
 }

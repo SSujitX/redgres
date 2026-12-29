@@ -40,9 +40,7 @@ const edges = (items: Locator) =>
 const same = (boxes: number[][]) => new Set(boxes.map(String)).size;
 
 /** The console's own policy: charts are drawn with styles that are set by the program. */
-const policy = /contentSecurityPolicy = "([^"]+)"/.exec(
-  readFileSync(new URL("../../internal/httpapi/middleware.go", import.meta.url), "utf8"),
-)?.[1];
+const policy = /contentSecurityPolicy = "([^"]+)"/.exec(readFileSync(new URL("../../internal/httpapi/middleware.go", import.meta.url), "utf8"))?.[1];
 
 /** How far the item begins below the bar at the top. */
 const clearOfBar = (item: Locator) =>
@@ -85,9 +83,7 @@ test.describe("live stats", () => {
     await page.getByLabel("Your Redgres password").fill(password);
     await page.keyboard.press("Enter");
     await expect(page.locator(".care-run-on")).toContainText("Cleaning up");
-    expect(care.sent).toEqual([
-      { action: "clean", body: { plan: waitingState.plan, parts: ["memory", "downloads", "packages"], owner_password: password } },
-    ]);
+    expect(care.sent).toEqual([{ action: "clean", body: { plan: waitingState.plan, parts: ["memory", "downloads", "packages"], owner_password: password } }]);
     care.care.run = careRun({ action: "clean", freed: 412 * 1024 ** 2, freed_memory: 2 * 1024 ** 3 });
     await expect(page.locator(".care-run-done")).toContainText("412 MB on the disk and 2 GB of memory freed.");
     await expect(page.locator(".care-run-done")).toContainText("The memory chart does not count these copies of files");
@@ -120,7 +116,9 @@ test.describe("live stats", () => {
         item.evaluate((node) => {
           const box = node.getBoundingClientRect();
           const around = node.closest('[role="dialog"]')!;
-          return Math.floor(Math.min(box.top - around.getBoundingClientRect().top, around.querySelector(".form-actions")!.getBoundingClientRect().top - box.bottom));
+          return Math.floor(
+            Math.min(box.top - around.getBoundingClientRect().top, around.querySelector(".form-actions")!.getBoundingClientRect().top - box.bottom),
+          );
         });
       expect(await clear(first), label).toBeGreaterThanOrEqual(0);
       // From there the keyboard leads to the password, which is then in view.
@@ -267,7 +265,11 @@ test.describe("live stats", () => {
           expect(same(await edges(page.locator(".track-reading"))), label).toBe(1);
           const cut = await page
             .locator(".track-reading *, .service-use :is(th, td), .disks :not(.link-button), .this-server *")
-            .evaluateAll((items) => items.filter((item) => item.scrollWidth > item.clientWidth + 1 && getComputedStyle(item).display !== "inline").map((item) => item.className || item.textContent));
+            .evaluateAll((items) =>
+              items
+                .filter((item) => item.scrollWidth > item.clientWidth + 1 && getComputedStyle(item).display !== "inline")
+                .map((item) => item.className || item.textContent),
+            );
           expect(cut, label).toEqual([]);
         }
       }
@@ -390,7 +392,12 @@ test.describe("live stats", () => {
     await page.emulateMedia({ forcedColors: "active", colorScheme: "dark" });
     await page.goto("/stats");
     await expect(page.locator(".service-use tbody tr")).toHaveCount(8);
-    expect(await page.locator(".share-bar > span").first().evaluate((bar) => bar.getBoundingClientRect().width)).toBeGreaterThan(1);
+    expect(
+      await page
+        .locator(".share-bar > span")
+        .first()
+        .evaluate((bar) => bar.getBoundingClientRect().width),
+    ).toBeGreaterThan(1);
     const [line, ground] = await page.evaluate(() => [
       getComputedStyle(document.querySelector(".track-line") as Element).stroke,
       getComputedStyle(document.body).backgroundColor,
@@ -406,7 +413,10 @@ test.describe("live stats", () => {
       await mockStats(page);
       await page.goto("/stats");
       await expect(page.getByRole("slider")).toHaveAttribute("aria-valuetext", "Now");
-      await page.locator(".track-plot").first().tap({ position: { x: 100, y: 30 } });
+      await page
+        .locator(".track-plot")
+        .first()
+        .tap({ position: { x: 100, y: 30 } });
       await expect(page.locator(".track-moment")).toHaveCount(4);
       await page.getByRole("button", { name: "Back to now" }).tap();
       await expect(page.locator(".track-moment")).toHaveCount(0);
@@ -531,7 +541,9 @@ test.describe("updates and clean-up", () => {
       const rows = page.getByRole("list", { name: "Updates that restart PostgreSQL and Redis" }).getByRole("listitem");
       await expect(rows.first(), label).toHaveText("Redis8.2.9 to →8.2.13Security");
       // Name, version and mark each begin where those of the packages below begin.
-      const columns = await rows.evaluateAll((all) => all.map((row) => [...row.children].slice(0, 2).map((cell) => Math.round(cell.getBoundingClientRect().left))));
+      const columns = await rows.evaluateAll((all) =>
+        all.map((row) => [...row.children].slice(0, 2).map((cell) => Math.round(cell.getBoundingClientRect().left))),
+      );
       expect(same(columns), label).toBe(1);
       const text = page.getByText(/Redis gets the patch that this Redgres was tested with/);
       const [box, list] = [await text.boundingBox(), await rows.first().boundingBox()];

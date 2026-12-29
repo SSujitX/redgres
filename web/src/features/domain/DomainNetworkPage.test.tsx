@@ -111,10 +111,7 @@ describe("DomainNetworkPage", () => {
       ),
     );
     render(<DomainNetworkPage csrf={"csrf".padEnd(64, "0")} />);
-    expect(
-      await screen.findAllByText((_, element) =>
-        element?.tagName === "P" && element.textContent === "Certificate ready, not in use yet"),
-    ).toHaveLength(2);
+    expect(await screen.findAllByText((_, element) => element?.tagName === "P" && element.textContent === "Certificate ready, not in use yet")).toHaveLength(2);
     expect(screen.queryByRole("button", { name: "Issue TLS certificates" })).not.toBeInTheDocument();
   });
 
@@ -572,15 +569,10 @@ describe("DomainNetworkPage", () => {
     // On port 8989 itself the page stops answering, and the password went there in plain text.
     vi.stubGlobal("location", new URL("http://203.0.113.10:8989/domain"));
     rerender(<DomainNetworkPage csrf={"csrf".padEnd(64, "1")} />);
-    expect(step).toHaveTextContent(
-      "Go on in the new tab, because this one stops working, and change your password there: here it was not encrypted.",
-    );
+    expect(step).toHaveTextContent("Go on in the new tab, because this one stops working, and change your password there: here it was not encrypted.");
     vi.stubGlobal("location", new URL("http://127.0.0.1:8790/domain"));
     rerender(<DomainNetworkPage csrf={"csrf".padEnd(64, "0")} />);
-    expect(within(step).getByRole("link", { name: "https://console.example.com" })).toHaveAttribute(
-      "href",
-      "https://console.example.com",
-    );
+    expect(within(step).getByRole("link", { name: "https://console.example.com" })).toHaveAttribute("href", "https://console.example.com");
     // The sign-in is the next step. The button must not look like it.
     expect(within(step).getByRole("button", { name: "Close it now" })).not.toHaveClass("primary-button");
     expect(screen.getByText("Open")).toBeInTheDocument();

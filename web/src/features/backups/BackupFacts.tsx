@@ -54,12 +54,7 @@ export default function BackupFacts({ backups, downloaded, overdue, schedule, co
     }
     const best = bestToTake(backups);
     const again = best ? (
-      <button
-        type="button"
-        className="link-button"
-        aria-disabled={waits || undefined}
-        onClick={(event) => waits || onDownload(best, event.currentTarget)}
-      >
+      <button type="button" className="link-button" aria-disabled={waits || undefined} onClick={(event) => waits || onDownload(best, event.currentTarget)}>
         {best === backups.find(({ file_bytes }) => file_bytes !== null) ? "Download the newest" : "Download the last good one"}
       </button>
     ) : null;
@@ -170,7 +165,11 @@ function testFact(last: Backup | undefined, tested: Backup | undefined): Fact {
   const { text, mark } = testOf(tested);
   const why = whyUntested(tested);
   const detail = why ? `${why}.` : (testDetails[mark === "bad" ? "failed" : tested.test] ?? "");
-  return { mark: why ? "old" : mark, text, detail: tested === last ? detail : `${detail}${detail.endsWith(".") ? "" : "."} The backup from ${momentIn(tested.made_at)}.` };
+  return {
+    mark: why ? "old" : mark,
+    text,
+    detail: tested === last ? detail : `${detail}${detail.endsWith(".") ? "" : "."} The backup from ${momentIn(tested.made_at)}.`,
+  };
 }
 
 /** Holds the place of the facts until they are there. */
@@ -198,11 +197,13 @@ export function KeepingText({ backups, room, keepDays, several }: { backups: Bac
     <>
       {room ? (
         <>
-          {countOf(backups.length, "backup")} {backups.length === 1 ? "takes" : "take"} {plainSize(room.backups_bytes)}, and {amountIs(room.free_bytes)} free.{" "}
+          {countOf(backups.length, "backup")} {backups.length === 1 ? "takes" : "take"} {plainSize(room.backups_bytes)}, and {amountIs(room.free_bytes)}{" "}
+          free.{" "}
         </>
       ) : null}
-      Those of the last 2 days all stay{keepDays > 2 ? `, and then one for each of the last ${keepDays} days with a backup` : ", and always the two newest"}. When there is no room for a new one,
-      the oldest of these 2 days go first, but never the last good one. The last one of a deleted database stays for 30 days.
+      Those of the last 2 days all stay{keepDays > 2 ? `, and then one for each of the last ${keepDays} days with a backup` : ", and always the two newest"}.
+      When there is no room for a new one, the oldest of these 2 days go first, but never the last good one. The last one of a deleted database stays for 30
+      days.
       {several ? " One of each day is tested." : ""}
       {backups.some(({ newest_good }) => newest_good) ? " The newest that passed its test cannot be deleted." : ""}
     </>

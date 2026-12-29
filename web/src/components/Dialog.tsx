@@ -256,7 +256,7 @@ export default function Dialog({
     }
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- cancel looks at nothing else
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- cancel looks at nothing else
   }, [submitting, onCancel, unsaved]);
 
   function handleSubmit(event: FormEvent) {
@@ -282,11 +282,7 @@ export default function Dialog({
   }
 
   return (
-    <div
-      ref={backdropRef}
-      className={question ? "search-backdrop question-backdrop" : "search-backdrop"}
-      onMouseDown={onBackdropMouseDown}
-    >
+    <div ref={backdropRef} className={question ? "search-backdrop question-backdrop" : "search-backdrop"} onMouseDown={onBackdropMouseDown}>
       <div
         ref={dialogRef}
         className={wide ? "search-dialog dialog-wide" : "search-dialog"}
@@ -313,12 +309,7 @@ export default function Dialog({
               </p>
             )}
             <div className="form-buttons">
-              <button
-                type="button"
-                className="text-button"
-                aria-disabled={submitting || undefined}
-                onClick={cancel}
-              >
+              <button type="button" className="text-button" aria-disabled={submitting || undefined} onClick={cancel}>
                 {cancelLabel}
               </button>
               {confirmLabel ? (

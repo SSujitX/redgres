@@ -27,8 +27,7 @@ export function TokenHelp({ zone = "" }: { zone?: string }) {
           Create a custom token in Cloudflare
           <Icon name="external" size={14} />
         </a>{" "}
-        for {zone ? <span className="bidi-isolate identifier">{displayText(zone)}</span> : "your domain"} with these
-        permissions:
+        for {zone ? <span className="bidi-isolate identifier">{displayText(zone)}</span> : "your domain"} with these permissions:
       </p>
       <ul>
         {CLOUDFLARE_TOKEN_PERMISSIONS.map((item) => (

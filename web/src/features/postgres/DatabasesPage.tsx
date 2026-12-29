@@ -59,10 +59,8 @@ const sizeUnknown = "Size unknown";
 const noRights = "Redgres has no rights on the user of this database, see above.";
 const moveInArticle = "postgres-move-in";
 const copyBlocked = `${copyRefused} Use the copy buttons below.`;
-const vaultOutOfSyncCopy =
-  "The PostgreSQL password was changed but the vault could not be saved. Rotate again.";
-const isolationRollbackCopy =
-  "The source database ownership or CONNECT ACL changed during duplicate. The clone was rolled back.";
+const vaultOutOfSyncCopy = "The PostgreSQL password was changed but the vault could not be saved. Rotate again.";
+const isolationRollbackCopy = "The source database ownership or CONNECT ACL changed during duplicate. The clone was rolled back.";
 
 type ConnectionUrls = {
   savedCredentialStatus: string;
@@ -290,7 +288,7 @@ export default function DatabasesPage({
       truncateAbort.current?.abort();
       dropAbort.current?.abort();
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the page opens
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the page opens
   }, []);
 
   useEffect(() => {
@@ -441,7 +439,7 @@ export default function DatabasesPage({
       return;
     }
     openDetails(focusDatabase);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- a press on another page opens it, also the same one again
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a press on another page opens it, also the same one again
   }, [focusDatabase, focusNonce]);
 
   async function loadDetails(name: string, controller: AbortController) {
@@ -509,13 +507,7 @@ export default function DatabasesPage({
     }
     const shown = result.status === 200 ? parsePostgresCredential(result.body.credential) : null;
     if (!shown) {
-      setRevealError(
-        result.status === 401
-          ? sessionExpired
-          : result.status === 404
-            ? passwordGone
-            : errorMessage(result.body, noAnswer),
-      );
+      setRevealError(result.status === 401 ? sessionExpired : result.status === 404 ? passwordGone : errorMessage(result.body, noAnswer));
     }
     return shown;
   }
@@ -669,12 +661,7 @@ export default function DatabasesPage({
       }
       if (result.status === 400 || result.status === 403) {
         setRotateError(
-          errorMessage(
-            result.body,
-            result.status === 403
-              ? "This PostgreSQL name is protected"
-              : "Type the database name exactly to confirm rotation",
-          ),
+          errorMessage(result.body, result.status === 403 ? "This PostgreSQL name is protected" : "Type the database name exactly to confirm rotation"),
         );
         return;
       }
@@ -763,10 +750,7 @@ export default function DatabasesPage({
           setCreateError(errorMessage(result.body, noAnswer));
           return;
         }
-        const createdName =
-          typeof result.body.resource?.name === "string" && result.body.resource.name !== ""
-            ? result.body.resource.name
-            : database;
+        const createdName = typeof result.body.resource?.name === "string" && result.body.resource.name !== "" ? result.body.resource.name : database;
         setCreateOpen(false);
         setCreateError("");
         setTicketRotateWarning(false);
@@ -792,11 +776,7 @@ export default function DatabasesPage({
     setRevealError(sessionExpired);
   }
 
-  async function pollDuplicateOperation(
-    operationId: string,
-    submittedName: string,
-    controller: AbortController,
-  ): Promise<string | null> {
+  async function pollDuplicateOperation(operationId: string, submittedName: string, controller: AbortController): Promise<string | null> {
     let waitBeforePoll = false;
     while (!controller.signal.aborted) {
       if (waitBeforePoll) {
@@ -925,10 +905,7 @@ export default function DatabasesPage({
           setDuplicateError(errorMessage(result.body, noAnswer));
           return;
         }
-        const createdName =
-          typeof result.body.resource?.name === "string" && result.body.resource.name !== ""
-            ? result.body.resource.name
-            : database;
+        const createdName = typeof result.body.resource?.name === "string" && result.body.resource.name !== "" ? result.body.resource.name : database;
         setDuplicateOpen(false);
         setDuplicateError("");
         setTicketRotateWarning(false);
@@ -1122,11 +1099,7 @@ export default function DatabasesPage({
     }
   }
 
-  const showReveal =
-    !loadingDetails &&
-    !loadingConnection &&
-    connectionError === "" &&
-    connection?.savedCredentialStatus === "present";
+  const showReveal = !loadingDetails && !loadingConnection && connectionError === "" && connection?.savedCredentialStatus === "present";
   const showRotate = !loadingDetails && rotationEligible(details);
   const showDuplicate = !loadingDetails && rotationEligible(details);
   const showTruncate = !loadingDetails && details !== null;
@@ -1198,7 +1171,11 @@ export default function DatabasesPage({
     <div className="browse-ticket">
       <CredentialTicket
         kind="postgres"
-        credential={{ ...ticket, directUrl: ticket.directUrl && inForm(ticket.directUrl, urlForm), pooledUrl: ticket.pooledUrl && inForm(ticket.pooledUrl, urlForm) }}
+        credential={{
+          ...ticket,
+          directUrl: ticket.directUrl && inForm(ticket.directUrl, urlForm),
+          pooledUrl: ticket.pooledUrl && inForm(ticket.pooledUrl, urlForm),
+        }}
         urlChoice={(onLineCopied) => (
           <UrlFormChoice
             value={urlForm}
@@ -1247,8 +1224,7 @@ export default function DatabasesPage({
       {duplicateProgress ? (
         <p className="progress-note" role="status">
           <Icon name="spinner" size={16} className="spinner" />
-          Duplicating database. Operation{" "}
-          <span className="identifier">{displayText(duplicateProgress.id)}</span>.
+          Duplicating database. Operation <span className="identifier">{displayText(duplicateProgress.id)}</span>.
         </p>
       ) : null}
       {!duplicateOpen && duplicateError ? (
@@ -1383,13 +1359,7 @@ export default function DatabasesPage({
         />
       ) : null}
       {selected ? (
-        <section
-          ref={inspectorRef}
-          className="open-item db-open"
-          aria-label="Database details"
-          aria-busy={loadingDetails || loadingConnection}
-          tabIndex={-1}
-        >
+        <section ref={inspectorRef} className="open-item db-open" aria-label="Database details" aria-busy={loadingDetails || loadingConnection} tabIndex={-1}>
           <header className="open-head">
             <div className="open-title">
               <h2 className="identifier">
@@ -1458,7 +1428,12 @@ export default function DatabasesPage({
                   </button>
                 ) : null}
                 {showRestore ? (
-                  <button type="button" className="text-button" disabled={mutationBusy} onClick={(event) => askToRestore({ database: selected }, event.currentTarget)}>
+                  <button
+                    type="button"
+                    className="text-button"
+                    disabled={mutationBusy}
+                    onClick={(event) => askToRestore({ database: selected }, event.currentTarget)}
+                  >
                     <Icon name="history" size={16} />
                     Restore from a backup
                   </button>
@@ -1481,8 +1456,7 @@ export default function DatabasesPage({
           ) : null}
           {details && allInUse(details) && !byHand ? (
             <p className="form-warning">
-              All {details.connection_limit} connections of the user {displayText(details.owner ?? "")} are in use, so
-              PostgreSQL refuses new ones.{" "}
+              All {details.connection_limit} connections of the user {displayText(details.owner ?? "")} are in use, so PostgreSQL refuses new ones.{" "}
               <button type="button" className="doc-link" disabled={mutationBusy} onClick={(event) => openLimit(event.currentTarget)}>
                 Change the limit
               </button>
@@ -1629,9 +1603,7 @@ export default function DatabasesPage({
               <div className="empty-state">
                 <EngineMark service="postgres" size={32} />
                 <h2>No project databases yet.</h2>
-                <p className="muted-copy">
-                  Create one and Redgres sets up its user, its password and the connection URL for your app.
-                </p>
+                <p className="muted-copy">Create one and Redgres sets up its user, its password and the connection URL for your app.</p>
                 <button type="button" className="doc-link" onClick={() => onSelectArticle(moveInArticle)}>
                   Bring a database from another server
                 </button>
@@ -1697,9 +1669,7 @@ function DatabaseRow({ item, kept, onOpen }: DatabaseRowProps) {
           <span className="browse-number metric">{item.size ? formatPostgresSize(item.size) : sizeUnknown}</span>{" "}
           <span className="browse-number metric">
             {item.connection_count ?? ""}
-            {item.connection_count == null ? null : (
-              <span className="db-unit"> {item.connection_count === 1 ? "connection" : "connections"}</span>
-            )}
+            {item.connection_count == null ? null : <span className="db-unit"> {item.connection_count === 1 ? "connection" : "connections"}</span>}
           </span>
         </span>
       </button>
@@ -1732,12 +1702,7 @@ function DangerRow({
         <h4>{title}</h4>
         <p>{refused || (allowed ? text : "This server does not allow it.")}</p>
       </div>
-      <button
-        type="button"
-        className="danger-button"
-        disabled={disabled || !allowed || refused !== ""}
-        onClick={(event) => onClick(event.currentTarget)}
-      >
+      <button type="button" className="danger-button" disabled={disabled || !allowed || refused !== ""} onClick={(event) => onClick(event.currentTarget)}>
         {label}
       </button>
     </div>
@@ -1894,19 +1859,13 @@ function DetailsFacts({ details, onLimit }: { details: DatabaseDetails; onLimit:
   );
 }
 
-function Fact({
-  label,
-  value,
-  kind,
-}: {
-  label: string;
-  value: string;
-  kind?: "identifier" | "metric";
-}) {
+function Fact({ label, value, kind }: { label: string; value: string; kind?: "identifier" | "metric" }) {
   return (
     <div>
       <dt>{label}</dt>
-      <dd className={kind === "identifier" ? "identifier" : kind === "metric" ? "metric" : undefined}>{kind === "identifier" ? <NameText value={value} /> : value}</dd>
+      <dd className={kind === "identifier" ? "identifier" : kind === "metric" ? "metric" : undefined}>
+        {kind === "identifier" ? <NameText value={value} /> : value}
+      </dd>
     </div>
   );
 }

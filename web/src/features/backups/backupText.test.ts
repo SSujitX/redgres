@@ -70,7 +70,9 @@ it("says what a backup holds, where it came from and what its test said", () => 
   expect(originOf(backup(8, backupsNow, { by: "", test: "running" }))).toBe("");
   expect(testOf(last)).toEqual({ text: "Passed", mark: "good" });
   expect(testOf(failed)).toEqual({ text: "Failed for 1 database", mark: "bad" });
-  expect(testOf(backup(8, backupsNow, { test: "failed", databases: [], missing: [{ name: "crm", reason: "restore_failed" }] })).text).toBe("Failed for 1 database");
+  expect(testOf(backup(8, backupsNow, { test: "failed", databases: [], missing: [{ name: "crm", reason: "restore_failed" }] })).text).toBe(
+    "Failed for 1 database",
+  );
   expect(testOf(backup(8, backupsNow, { test: "not_tested" })).mark).toBe("unknown");
 });
 
@@ -111,7 +113,9 @@ it("says before a deletion when no restore can bring it back", () => {
   expect(why("shop", backups)).toBe("");
   expect(why("shop", [])).toBe("");
   expect(why("shop", [old, ...backups])).toBe("The last backup cannot bring it back, as none from before 1.4.0 can. Make a new one first.");
-  expect(why("shop", [old, ...backups], backupRun)).toBe("The last backup cannot bring it back, as none from before 1.4.0 can. Wait until the new one is tested.");
+  expect(why("shop", [old, ...backups], backupRun)).toBe(
+    "The last backup cannot bring it back, as none from before 1.4.0 can. Wait until the new one is tested.",
+  );
   // One that is still being tested opens nothing, and one from a file is not of this server.
   expect(why("shop", [{ ...backups[0], test: "running" }, { ...backups[0], by: "file" }, old])).toContain("from before 1.4.0");
   // While another one is being tested nobody knows what is in that, so the one before it counts.
@@ -212,7 +216,11 @@ it("names what else of the old server did not come along, and why", () => {
 });
 
 it("knows a hypertable of TimescaleDB, and leads to the way by hand", () => {
-  for (const detail of ["TABLE _hyper_1_1_chunk in _timescaledb_internal", "TABLE compress_hyper_2_3_chunk in _timescaledb_internal", "TABLE _hyper_4_9_chunk in metrics"]) {
+  for (const detail of [
+    "TABLE _hyper_1_1_chunk in _timescaledb_internal",
+    "TABLE compress_hyper_2_3_chunk in _timescaledb_internal",
+    "TABLE _hyper_4_9_chunk in metrics",
+  ]) {
     expect(restoreReason("dump_refused", { detail })).toEqual({
       text: "It has hypertables of TimescaleDB, which come back only by hand.",
       way: "hypertables",
@@ -239,7 +247,12 @@ it.each([
   ["SETTING", "of reporting", "settings of reporting", user],
   ["ACL", "TABLE orders", "rights on table orders", user],
   ["ACL", "DATABASE for reporting", "rights on the database for reporting", user],
-  ["SETTING", "standard_conforming_strings", "setting standard_conforming_strings", "PostgreSQL 19 does not have this any more. A backslash in quotes is always a plain character now."],
+  [
+    "SETTING",
+    "standard_conforming_strings",
+    "setting standard_conforming_strings",
+    "PostgreSQL 19 does not have this any more. A backslash in quotes is always a plain character now.",
+  ],
   ["DEFAULT ACL", "DEFAULT PRIVILEGES FOR TABLES in app", "default rights on tables in app", user],
   ["DEFAULT ACL", "DEFAULT PRIVILEGES FOR TABLES", "default rights on tables", user],
   ["DEFAULT ACL", "SEQUENCES for reporting", "default rights on sequences for reporting", user],
@@ -284,9 +297,7 @@ it("shows one warning, the most serious first", () => {
   );
   expect(of({ backups: [without] })).toContain("There is no good backup of it.");
   expect(of({ backups: [failed] })).toBe("The restore test failed for crm. Do not rely on this backup of it.");
-  expect(of({ postgres: stale.postgres })).toBe(
-    "PostgreSQL 18.6 cannot restore safely. Update it to 18.7 now, so that it is ready when you need it.",
-  );
+  expect(of({ postgres: stale.postgres })).toBe("PostgreSQL 18.6 cannot restore safely. Update it to 18.7 now, so that it is ready when you need it.");
   expect(of({ postgres: { version: "19.1", ready: false, needed: "" } })).toBe("Redgres cannot restore databases into PostgreSQL 19.1.");
   expect(of({ postgres: null })).toBe("PostgreSQL does not answer, so no database can be restored right now. This page keeps asking.");
   const room = { free_bytes: 1024 ** 3, backups_bytes: 0, least_bytes: 1.5 * 1024 ** 3, want_bytes: 0, goes: [] };
@@ -304,29 +315,69 @@ it("shows one warning, the most serious first", () => {
 
 it("says what one failure cost, and that the rest is there", () => {
   const [first, second] = severalADay;
-  const both = { ...first, without: [{ part: "redis", reason: "redis_backup_failed" }, { part: "records", reason: "disk_full" }] as typeof first.without };
+  const both = {
+    ...first,
+    without: [
+      { part: "redis", reason: "redis_backup_failed" },
+      { part: "records", reason: "disk_full" },
+    ] as typeof first.without,
+  };
   expect(plain(lacksOf(last))).toBe("");
   expect(plain(lacksOf(first))).toBe("Redis");
   expect(plain(lacksOf(both))).toBe("Redis and the records of Redgres");
-  expect(plain(lacksOf({ ...first, missing: [{ name: "wiki", reason: "dump_failed" }, { name: "crm", reason: "restore_failed" }] }))).toBe("wiki, and without Redis");
+  expect(
+    plain(
+      lacksOf({
+        ...first,
+        missing: [
+          { name: "wiki", reason: "dump_failed" },
+          { name: "crm", reason: "restore_failed" },
+        ],
+      }),
+    ),
+  ).toBe("wiki, and without Redis");
   const end = (made: typeof first, failed = "") => {
     const { title, ...rest } = backupEnd({ ...nightRun, failed, backup_id: made.id }, [made, ...backups]);
     return { ...rest, title: plain(title) };
   };
-  expect(end(first, "redis_unavailable")).toEqual({ kind: "partly", title: "The backup is done, but without Redis.", reason: { text: "It did not run or did not answer.", way: "logs" } });
-  expect(end(both, "redis_backup_failed")).toEqual({ kind: "partly", title: "The backup is done, but without Redis and the records of Redgres.", reason: { text: "They could not be saved.", way: "room" } });
+  expect(end(first, "redis_unavailable")).toEqual({
+    kind: "partly",
+    title: "The backup is done, but without Redis.",
+    reason: { text: "It did not run or did not answer.", way: "logs" },
+  });
+  expect(end(both, "redis_backup_failed")).toEqual({
+    kind: "partly",
+    title: "The backup is done, but without Redis and the records of Redgres.",
+    reason: { text: "They could not be saved.", way: "room" },
+  });
   const bad = { ...last, untested: [{ part: "redis", reason: "restore_failed" }] as typeof last.untested };
-  expect(end(bad, "restore_test_failed")).toEqual({ kind: "partly", title: "The backup is done, but the restore test failed for Redis.", reason: { text: "Do not rely on this backup of it.", way: "logs" } });
+  expect(end(bad, "restore_test_failed")).toEqual({
+    kind: "partly",
+    title: "The backup is done, but the restore test failed for Redis.",
+    reason: { text: "Do not rely on this backup of it.", way: "logs" },
+  });
   expect(testOf(bad)).toEqual({ text: "Failed for Redis", mark: "bad" });
   expect(testOf({ ...failed, untested: bad.untested }).text).toBe("Failed for 1 database and Redis");
-  expect(end({ ...failed, untested: bad.untested }, "restore_test_failed").title).toBe("The backup is done, but the restore test failed for crm, and for Redis.");
+  expect(end({ ...failed, untested: bad.untested }, "restore_test_failed").title).toBe(
+    "The backup is done, but the restore test failed for crm, and for Redis.",
+  );
   // Not one database could be restored, so there is no backup to rely on.
-  expect(end({ ...last, test: "failed", databases: last.databases.slice(0, 2).map((one) => ({ ...one, test: "failed" as const })) }, "restore_test_failed").kind).toBe("failed");
+  expect(
+    end({ ...last, test: "failed", databases: last.databases.slice(0, 2).map((one) => ({ ...one, test: "failed" as const })) }, "restore_test_failed").kind,
+  ).toBe("failed");
   expect([last, second, bad, { ...last, test: "running" as const }].map(testOfRedis)).toEqual(["passed", "not_tested", "failed", "running"]);
 
   expect(end(second)).toEqual({ kind: "done", title: "The backup is done. One of each day is tested." });
-  expect(end(severalADay[5])).toEqual({ kind: "partly", title: "The backup is done, but storefront was not tested.", reason: { text: "Not enough room for the test.", way: "room" } });
-  expect(end(severalADay[4])).toEqual({ kind: "partly", title: "The backup is done, but it was not tested.", reason: { text: "Not enough room for the test.", way: "room" } });
+  expect(end(severalADay[5])).toEqual({
+    kind: "partly",
+    title: "The backup is done, but storefront was not tested.",
+    reason: { text: "Not enough room for the test.", way: "room" },
+  });
+  expect(end(severalADay[4])).toEqual({
+    kind: "partly",
+    title: "The backup is done, but it was not tested.",
+    reason: { text: "Not enough room for the test.", way: "room" },
+  });
   expect(end({ ...last, untested: [{ part: "redis", reason: "no_memory" }] })).toEqual({
     kind: "partly",
     title: "The backup is done, but Redis was not tested.",
@@ -335,9 +386,13 @@ it("says what one failure cost, and that the rest is there", () => {
 
   const of = (list: typeof backups) => plain(warningOf({ ...calm, backups: list }, false)?.text ?? "");
   expect(of([first])).toBe("The last backup is without Redis: it did not run or did not answer. All else is saved.");
-  expect(of([both, last])).toBe("The last backup is without Redis and the records of Redgres. All else is saved. The last one with Redis is from today, 02:41 UTC.");
+  expect(of([both, last])).toBe(
+    "The last backup is without Redis and the records of Redgres. All else is saved. The last one with Redis is from today, 02:41 UTC.",
+  );
   expect(of([severalADay[4]])).toBe("The last backup was not tested: there was not enough room for the test. Nobody knows whether it can be restored.");
-  expect(of([severalADay[5]])).toBe("In the last test storefront was left out: there was not enough room for the test. Nobody knows whether it can be restored.");
+  expect(of([severalADay[5]])).toBe(
+    "In the last test storefront was left out: there was not enough room for the test. Nobody knows whether it can be restored.",
+  );
   // A test that failed stays a warning, also when the ones after it are not tested.
   expect(of([second, failed])).toBe("The restore test failed for crm. That was the backup from yesterday, 02:44 UTC, and none was tested since.");
   expect(isAllSaved({ ...calm, backups: [second, failed] })).toBe(false);

@@ -32,8 +32,7 @@ export default function RotatePasswordDialog({ username, saved, onConfirm, ...st
           Also end its open connections
         </label>
         <p id="rotate-connections-hint" className="field-hint">
-          Without this, a program that is connected now goes on until it closes its connection. Tick it when somebody else
-          may know the old password.
+          Without this, a program that is connected now goes on until it closes its connection. Tick it when somebody else may know the old password.
         </p>
       </div>
     </RotateDialog>

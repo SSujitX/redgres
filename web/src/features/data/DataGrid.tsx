@@ -1,14 +1,4 @@
-import {
-  memo,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type FocusEvent,
-  type KeyboardEvent,
-  type MouseEvent,
-  type RefObject,
-} from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type RefObject } from "react";
 import Icon from "../../components/icons";
 import { copyText } from "../../text/copyText";
 import { displayText } from "../../text/displayText";
@@ -220,8 +210,7 @@ export default function DataGrid({
     const cell = item.cells[column - lead];
     const draft = drafts.get(item.id);
     const value = draft?.has(field.id) ? (draft.get(field.id) ?? null) : cell.value;
-    const inPlace =
-      onEdit && !item.removed && field.editable && !field.long && !cell.cut && !/[\r\n]/.test(value ?? "") && (value ?? "").length <= 200;
+    const inPlace = onEdit && !item.removed && field.editable && !field.long && !cell.cut && !/[\r\n]/.test(value ?? "") && (value ?? "").length <= 200;
     if (inPlace) {
       window.getSelection()?.removeAllRanges();
       if (wrapRef.current) {
@@ -358,9 +347,7 @@ export default function DataGrid({
                           node.indeterminate = chosenHere > 0 && chosenHere < choosable.length;
                         }
                       }}
-                      onChange={() =>
-                        onChoose(chosenHere === choosable.length ? new Set() : new Set(choosable.map((row) => row.id)))
-                      }
+                      onChange={() => onChoose(chosenHere === choosable.length ? new Set() : new Set(choosable.map((row) => row.id)))}
                     />
                   </label>
                 </th>
@@ -406,11 +393,7 @@ export default function DataGrid({
           selector={cellSelector(editRow + 1, lead + editColumn)}
           row={rows[editRow]}
           column={columns[editColumn]}
-          value={
-            drafts.get(editing.row)?.has(editing.column)
-              ? (drafts.get(editing.row)?.get(editing.column) ?? null)
-              : rows[editRow].cells[editColumn].value
-          }
+          value={drafts.get(editing.row)?.has(editing.column) ? (drafts.get(editing.row)?.get(editing.column) ?? null) : rows[editRow].cells[editColumn].value}
           typed={editing.typed}
           onDone={(value, move) => {
             finish(value);
@@ -507,11 +490,7 @@ const Row = memo(function Row({
   return (
     <tr
       aria-rowindex={row.number === undefined ? undefined : row.number + 1}
-      className={
-        [chosen ? "is-chosen" : "", row.removed ? "is-removed" : "", row.added ? "is-added" : ""]
-          .filter(Boolean)
-          .join(" ") || undefined
-      }
+      className={[chosen ? "is-chosen" : "", row.removed ? "is-removed" : "", row.added ? "is-added" : ""].filter(Boolean).join(" ") || undefined}
       aria-selected={chooses ? chosen : undefined}
     >
       {chooses ? (
@@ -645,8 +624,7 @@ function CellEditor({
         top: at.top - around.top,
         width,
         height: at.height,
-        hidden:
-          at.top < around.top || at.bottom > around.bottom + 1 || left + at.width < start || left > around.width,
+        hidden: at.top < around.top || at.bottom > around.bottom + 1 || left + at.width < start || left > around.width,
       });
     }
     place();
@@ -663,7 +641,7 @@ function CellEditor({
     if (!column.boolean && typed === undefined) {
       fieldRef.current?.select();
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the field opens
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the field opens
   }, []);
 
   function result(): string | null | undefined {

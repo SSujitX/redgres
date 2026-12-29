@@ -47,13 +47,7 @@ export default function PrimaryNav({ section, folded, newVersion = "", onFold, o
     );
     if (entry.id === "postgres-create") {
       return (
-        <button
-          key={entry.id}
-          type="button"
-          className="nav-item nav-item-action"
-          title={entry.label}
-          onClick={() => onSelect(entry.id)}
-        >
+        <button key={entry.id} type="button" className="nav-item nav-item-action" title={entry.label} onClick={() => onSelect(entry.id)}>
           {content}
         </button>
       );
@@ -63,9 +57,7 @@ export default function PrimaryNav({ section, folded, newVersion = "", onFold, o
         key={entry.id}
         id={entry.id}
         current={current}
-        className={["nav-item", current ? "nav-item-active" : "", entry.service ? `nav-item-${entry.service}` : ""]
-          .filter(Boolean)
-          .join(" ")}
+        className={["nav-item", current ? "nav-item-active" : "", entry.service ? `nav-item-${entry.service}` : ""].filter(Boolean).join(" ")}
         onSelect={onSelect}
       >
         {content}

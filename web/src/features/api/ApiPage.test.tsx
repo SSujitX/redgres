@@ -45,7 +45,11 @@ const openapi = {
     "/api/v1/status": { get: { summary: "Health of the services", tags: ["Server"], "x-redgres": { capabilities: ["platform.read"] } } },
     "/api/v1/healthz": { get: { summary: "Check that Redgres answers", tags: ["Server"], "x-redgres": { capabilities: [] } } },
     "/api/v1/terminal/open": {
-      post: { summary: "Open the terminal", tags: ["Console"], "x-redgres": { capabilities: ["platform.terminal"], console_only: "The terminal is a root shell." } },
+      post: {
+        summary: "Open the terminal",
+        tags: ["Console"],
+        "x-redgres": { capabilities: ["platform.terminal"], console_only: "The terminal is a root shell." },
+      },
     },
   },
 };
@@ -247,10 +251,7 @@ describe("a new key", () => {
     const state = server();
     await open();
     const dialog = await openDialog("  new laptop ");
-    expect(dialog.getAllByRole("checkbox", { checked: true }).map((box) => box.getAttribute("aria-label"))).toEqual([
-      "Read, PostgreSQL",
-      "Read, Redis",
-    ]);
+    expect(dialog.getAllByRole("checkbox", { checked: true }).map((box) => box.getAttribute("aria-label"))).toEqual(["Read, PostgreSQL", "Read, Redis"]);
     expect(dialog.getByRole("radio", { name: "90 days" })).toBeChecked();
     fireEvent.click(dialog.getByRole("checkbox", { name: "Read, Redis" }));
     fireEvent.click(dialog.getByRole("checkbox", { name: "Change and delete, PostgreSQL" }));
@@ -412,8 +413,7 @@ describe("the key that is shown once", () => {
 
 describe("Connect", () => {
   const steps = () => document.querySelector<HTMLElement>(".connect-steps")!;
-  const choose = (name: string) =>
-    fireEvent.click(within(screen.getByRole("list", { name: "Client" })).getByRole("button", { name }));
+  const choose = (name: string) => fireEvent.click(within(screen.getByRole("list", { name: "Client" })).getByRole("button", { name }));
 
   it("copies the whole setting with the key while the page shows it short", async () => {
     server();

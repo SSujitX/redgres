@@ -42,9 +42,7 @@ export default function FreeUp({ csrf, server, forDisk, returnFocusRef, onStarte
   const wait = memoryWait(useTimeLeft(memoryFrom));
   const all = order.flatMap((part) => state?.clean.find((item) => item.part === part) ?? []);
   const rows = all.filter((item) => item.count > 0 || before?.some(({ part }) => part === item.part));
-  const chosen = rows
-    .filter((item) => item.count > 0 && !left.includes(item.part) && !(waits && item.part === "memory"))
-    .map(({ part }) => part);
+  const chosen = rows.filter((item) => item.count > 0 && !left.includes(item.part) && !(waits && item.part === "memory")).map(({ part }) => part);
   const onDisk = rows.some(({ part }) => part !== "memory");
   const nothing = whyNothing(server, forDisk, wait, onDisk || (!forDisk && !waits && rows.length > 0), onSelectArticle);
 

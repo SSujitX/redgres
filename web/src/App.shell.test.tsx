@@ -164,11 +164,7 @@ describe("leaving a one-time password", () => {
     ["Back", () => act(() => window.history.back()), () => page("Audit")],
     ["a page found by search", () => searchHit("overview", /^Overview/), () => page("Overview")],
     ["an article found by search", () => searchHit("tickets", /^Passwords and tickets/), () => page("Passwords and tickets")],
-    [
-      "a user found by search",
-      () => searchHit("project_a", /project_a/),
-      () => screen.findByRole("region", { name: "ACL user details" }),
-    ],
+    ["a user found by search", () => searchHit("project_a", /project_a/), () => screen.findByRole("region", { name: "ACL user details" })],
     [
       "another user in the list",
       () => fireEvent.click(screen.getByRole("button", { name: /^project_a/ })),
@@ -442,9 +438,7 @@ describe("refresh", () => {
   it("keeps the last answer on Overview until the new one arrives", async () => {
     let answer: (response: Response) => void = () => {};
     let hold = false;
-    stubServer((url) =>
-      hold && url === "/api/v1/status" ? new Promise<Response>((resolve) => (answer = resolve)) : undefined,
-    );
+    stubServer((url) => (hold && url === "/api/v1/status" ? new Promise<Response>((resolve) => (answer = resolve)) : undefined));
     render(<App />);
     await page("Overview");
     const row = await screen.findByLabelText("PgBouncer: Reachable");
@@ -493,7 +487,11 @@ it("counts in the mark what needs a look, and says the same at the top of Overvi
   render(<App />);
   expect(await screen.findByRole("button", { name: "Health: Needs a look (2). Open Overview" })).toHaveTextContent(/^Needs a look \(2\)$/);
   const list = screen.getByRole("region", { name: "Needs a look" });
-  expect(within(list).getAllByRole("listitem").map((item) => item.querySelector("p")!.textContent)).toEqual([
+  expect(
+    within(list)
+      .getAllByRole("listitem")
+      .map((item) => item.querySelector("p")!.textContent),
+  ).toEqual([
     "Redis does not answer, so caches, sessions and queues do not work. For 3 hours.",
     "The last backup did not work. For 3 hours.",
     "Somebody signed in to the console from 203.0.113.9, which was not seen in the last 90 days. 3 hours ago.",
@@ -505,9 +503,7 @@ it("counts in the mark what needs a look, and says the same at the top of Overvi
 describe("the menu of the owner", () => {
   it("holds actions only, and the version stands below it", async () => {
     stubServer((url) =>
-      url === "/api/v1/session"
-        ? json(200, { owner: { username: "admin" }, csrf_token: "c".repeat(64), version: "1.2.3", request_id: requestId })
-        : undefined,
+      url === "/api/v1/session" ? json(200, { owner: { username: "admin" }, csrf_token: "c".repeat(64), version: "1.2.3", request_id: requestId }) : undefined,
     );
     render(<App />);
     await page("Overview");
@@ -645,7 +641,9 @@ describe("trees in the menu", () => {
     const file = vi.spyOn(fileSender, "snapshot").mockReturnValue(upload);
     render(<App />);
     await page("Overview");
-    expect(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("link", { name: /^Backup and restore/ })).toHaveAccessibleName(`Backup and restore, ${words}`);
+    expect(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("link", { name: /^Backup and restore/ })).toHaveAccessibleName(
+      `Backup and restore, ${words}`,
+    );
     fireEvent.click(tree("Server"));
     expect(tree(`Server, ${words}`)).toHaveAttribute("aria-expanded", "false");
     file.mockRestore();
@@ -655,7 +653,13 @@ describe("trees in the menu", () => {
 describe("a newer Redgres", () => {
   const care = (newer: boolean) => ({
     available: true,
-    state: { at: "2026-12-24T07:30:00Z", plan: "1".repeat(32), package_count: 0, security_count: 0, release: { installed: "1.3.0", latest: "1.4.0", newer, notes: [] } },
+    state: {
+      at: "2026-12-24T07:30:00Z",
+      plan: "1".repeat(32),
+      package_count: 0,
+      security_count: 0,
+      release: { installed: "1.3.0", latest: "1.4.0", newer, notes: [] },
+    },
     run: null,
   });
   const menu = () => within(screen.getByRole("navigation", { name: "Primary" }));

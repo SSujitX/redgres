@@ -1,11 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { loadMessage } from "../../api/client";
-import {
-  fetchPostgresSecurity,
-  type PostgresSecurityConnection,
-  type PostgresSecurityDatabase,
-  type PostgresSecuritySummary,
-} from "../../api/postgres";
+import { fetchPostgresSecurity, type PostgresSecurityConnection, type PostgresSecurityDatabase, type PostgresSecuritySummary } from "../../api/postgres";
 import AddressText from "../../components/AddressText";
 import { IsolatedText } from "../../components/AuditText";
 import Icon from "../../components/icons";
@@ -31,10 +26,7 @@ type OverviewData = {
   truncated: boolean;
 };
 
-type View =
-  | { kind: "loading" }
-  | { kind: "unavailable"; copy: string }
-  | { kind: "ok"; data: OverviewData };
+type View = { kind: "loading" } | { kind: "unavailable"; copy: string } | { kind: "ok"; data: OverviewData };
 
 function isAbortError(err: unknown): boolean {
   return err instanceof DOMException && err.name === "AbortError";
@@ -141,10 +133,7 @@ type SecurityOverviewProps = {
   onSelectArticle?: (id: string, place?: string) => void;
 };
 
-export default function SecurityOverview({
-  onOpenSettings = () => {},
-  onSelectArticle = () => {},
-}: SecurityOverviewProps) {
+export default function SecurityOverview({ onOpenSettings = () => {}, onSelectArticle = () => {} }: SecurityOverviewProps) {
   const [view, setView] = useState<View>({ kind: "loading" });
   const access = useServerAccess();
   const { settled } = access;
@@ -217,15 +206,10 @@ export default function SecurityOverview({
     <article>
       <header className="page-header">
         <h1>Security overview</h1>
-        <p>
-          Who can reach each database, and which project users can do more than they need. Marked answers are worth a
-          look.
-        </p>
+        <p>Who can reach each database, and which project users can do more than they need. Marked answers are worth a look.</p>
       </header>
       {/* Below a page that did not load, a line that still loads or did not either says nothing more. */}
-      {problem && access.state === null ? null : (
-        <AccessLine access={access} onOpenSettings={onOpenSettings} onSelectArticle={onSelectArticle} />
-      )}
+      {problem && access.state === null ? null : <AccessLine access={access} onOpenSettings={onOpenSettings} onSelectArticle={onSelectArticle} />}
       {problem ? <LoadProblem text={problem} onRetry={() => setAttempt((count) => count + 1)} /> : null}
       {view.kind === "loading" || restarting ? (
         <>
@@ -266,11 +250,7 @@ function OverviewBody({ data, onSelectArticle }: { data: OverviewData; onSelectA
       ) : null}
       <section className="security-section">
         <h2>Databases</h2>
-        {data.databases.length === 0 ? (
-          <p className="muted-copy">No databases.</p>
-        ) : (
-          <DatabaseLedger rows={data.databases} />
-        )}
+        {data.databases.length === 0 ? <p className="muted-copy">No databases.</p> : <DatabaseLedger rows={data.databases} />}
       </section>
       <section className="security-section">
         <h2>Connection groups</h2>
@@ -282,11 +262,7 @@ function OverviewBody({ data, onSelectArticle }: { data: OverviewData; onSelectA
             </button>
           </p>
         ) : null}
-        {data.connections.length === 0 ? (
-          <p className="muted-copy">No connection groups.</p>
-        ) : (
-          <ConnectionLedger rows={data.connections} />
-        )}
+        {data.connections.length === 0 ? <p className="muted-copy">No connection groups.</p> : <ConnectionLedger rows={data.connections} />}
       </section>
     </>
   );
@@ -315,10 +291,7 @@ function DatabaseName({ row, compact = false }: { row: PostgresSecurityDatabase;
   return (
     <span className="security-name">
       <span>
-        <IsolatedId
-          value={row.name ?? ""}
-          title={row.protected ? `${displayText(row.name ?? "")} (protected)` : undefined}
-        />
+        <IsolatedId value={row.name ?? ""} title={row.protected ? `${displayText(row.name ?? "")} (protected)` : undefined} />
       </span>
       {row.protected && compact ? (
         <>
@@ -490,8 +463,7 @@ function ConnectionLedger({ rows }: { rows: PostgresSecurityConnection[] }) {
       ["Client", row.client],
       ["Application", row.application],
     ] as const;
-  const key = (row: PostgresSecurityConnection, index: number) =>
-    `${row.database}-${row.user}-${row.client}-${row.application}-${row.state}-${index}`;
+  const key = (row: PostgresSecurityConnection, index: number) => `${row.database}-${row.user}-${row.client}-${row.application}-${row.state}-${index}`;
   return (
     <>
       <div className="table-wrap" role="region" aria-label="Connection groups table" tabIndex={0}>
@@ -513,9 +485,7 @@ function ConnectionLedger({ rows }: { rows: PostgresSecurityConnection[] }) {
             {rows.map((row, index) => (
               <tr key={key(row, index)}>
                 {cells(row).map(([label, value]) => (
-                  <td key={label}>
-                    {value ? <IsolatedId value={value} address={label === "Client"} /> : <span className="answer-no">—</span>}
-                  </td>
+                  <td key={label}>{value ? <IsolatedId value={value} address={label === "Client"} /> : <span className="answer-no">—</span>}</td>
                 ))}
                 <td>
                   <ConnectionState value={row.state} />
@@ -533,9 +503,7 @@ function ConnectionLedger({ rows }: { rows: PostgresSecurityConnection[] }) {
               {cells(row).map(([label, value]) => (
                 <div key={label}>
                   <dt>{label}</dt>
-                  <dd>
-                    {value ? <IsolatedId value={value} address={label === "Client"} /> : <span className="answer-no">—</span>}
-                  </dd>
+                  <dd>{value ? <IsolatedId value={value} address={label === "Client"} /> : <span className="answer-no">—</span>}</dd>
                 </div>
               ))}
               <div>

@@ -53,13 +53,7 @@ export default function CleanUp({ state, busy, onAsk }: { state: CareState; busy
       ) : (
         <ul className="care-rows">
           {found.map((item) => (
-            <PartRow
-              key={item.part}
-              item={item}
-              chosen={chosen.includes(item)}
-              busy={busy}
-              onToggle={(take) => toggle(item.part, take)}
-            />
+            <PartRow key={item.part} item={item} chosen={chosen.includes(item)} busy={busy} onToggle={(take) => toggle(item.part, take)} />
           ))}
         </ul>
       )}
@@ -100,9 +94,7 @@ export function PartRow({ item, was = "", wait = "", chosen, busy, onToggle }: P
       />
       <div>
         <label htmlFor={id}>{name}</label>
-        <p id={`${id}-about`}>
-          {wait || about}
-        </p>
+        <p id={`${id}-about`}>{wait || about}</p>
         {item.items.length > 0 ? (
           <button type="button" className="link-button" aria-expanded={open} onClick={() => setOpen((now) => !now)}>
             {open ? "Hide" : "Show"} {countOf(item.count, one, many)}

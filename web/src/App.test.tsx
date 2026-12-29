@@ -9,7 +9,7 @@ import { settled } from "./test/settled";
 
 afterEach(() => {
   vi.unstubAllGlobals();
-})
+});
 
 function jsonResponse(status: number, body: unknown, headers: Record<string, string> = {}) {
   return {
@@ -26,18 +26,10 @@ function isTablesUrl(url: string, name: string): boolean {
 }
 
 function isRowsUrl(url: string, db: string, schema: string, table: string): boolean {
-  return url.includes(
-    `/api/v1/postgres/databases/${encodeURIComponent(db)}/tables/${encodeURIComponent(schema)}/${encodeURIComponent(table)}/rows`,
-  );
+  return url.includes(`/api/v1/postgres/databases/${encodeURIComponent(db)}/tables/${encodeURIComponent(schema)}/${encodeURIComponent(table)}/rows`);
 }
 
-function isPostgresRowsDelete(
-  url: string,
-  db: string,
-  schema: string,
-  table: string,
-  init?: RequestInit,
-): boolean {
+function isPostgresRowsDelete(url: string, db: string, schema: string, table: string, init?: RequestInit): boolean {
   const path = `/api/v1/postgres/databases/${encodeURIComponent(db)}/tables/${encodeURIComponent(schema)}/${encodeURIComponent(table)}/rows`;
   return (url === path || url.startsWith(`${path}?`)) && String(init?.method ?? "").toUpperCase() === "DELETE";
 }
@@ -73,10 +65,8 @@ function isConnectionRevealUrl(url: string, name?: string, init?: RequestInit): 
   return url.includes("/connection/reveal") && isPost;
 }
 
-const maskedDirectUrl =
-  "postgresql://project_a_role:********@db.example.com:5432/project_a?sslmode=require";
-const maskedPooledUrl =
-  "postgresql://project_a_role:********@db.example.com:6432/project_a?sslmode=require";
+const maskedDirectUrl = "postgresql://project_a_role:********@db.example.com:5432/project_a?sslmode=require";
+const maskedPooledUrl = "postgresql://project_a_role:********@db.example.com:6432/project_a?sslmode=require";
 
 function postgresConnectionAbsent(extra: Record<string, unknown> = {}) {
   return jsonResponse(200, {
@@ -100,10 +90,8 @@ function postgresConnectionPresent(extra: Record<string, unknown> = {}) {
   });
 }
 
-const revealedDirectUrl =
-  "postgresql://project_a_role:canary-pg-reveal-password-32chars!!@db.example.com:5432/project_a?sslmode=require";
-const revealedPooledUrl =
-  "postgresql://project_a_role:canary-pg-reveal-password-32chars!!@db.example.com:6432/project_a?sslmode=require";
+const revealedDirectUrl = "postgresql://project_a_role:canary-pg-reveal-password-32chars!!@db.example.com:5432/project_a?sslmode=require";
+const revealedPooledUrl = "postgresql://project_a_role:canary-pg-reveal-password-32chars!!@db.example.com:6432/project_a?sslmode=require";
 
 function postgresReveal200(extra: Record<string, unknown> = {}) {
   return jsonResponse(200, {
@@ -122,16 +110,11 @@ function postgresReveal200(extra: Record<string, unknown> = {}) {
   });
 }
 
-const createdDirectUrl =
-  "postgresql://app_project_a:canary-pg-create-password-32chars!!@db.example.com:5432/project_a?sslmode=require";
-const createdPooledUrl =
-  "postgresql://app_project_a:canary-pg-create-password-32chars!!@db.example.com:6432/project_a?sslmode=require";
+const createdDirectUrl = "postgresql://app_project_a:canary-pg-create-password-32chars!!@db.example.com:5432/project_a?sslmode=require";
+const createdPooledUrl = "postgresql://app_project_a:canary-pg-create-password-32chars!!@db.example.com:6432/project_a?sslmode=require";
 
 function isPostgresDatabasesCreate(url: string, init?: RequestInit): boolean {
-  return (
-    (url === "/api/v1/postgres/databases" || url.endsWith("/api/v1/postgres/databases")) &&
-    String(init?.method ?? "").toUpperCase() === "POST"
-  );
+  return (url === "/api/v1/postgres/databases" || url.endsWith("/api/v1/postgres/databases")) && String(init?.method ?? "").toUpperCase() === "POST";
 }
 
 function isPostgresCredentialsRotate(url: string, name?: string, init?: RequestInit): boolean {
@@ -182,20 +165,12 @@ function isPostgresDatabaseDrop(url: string, name?: string, init?: RequestInit):
   if (!url.includes("/api/v1/postgres/databases/")) {
     return false;
   }
-  return (
-    !url.includes("/truncate") &&
-    !url.includes("/duplicate") &&
-    !url.includes("/connection") &&
-    !url.includes("/tables")
-  );
+  return !url.includes("/truncate") && !url.includes("/duplicate") && !url.includes("/connection") && !url.includes("/tables");
 }
 
-const rotatedDirectUrl =
-  "postgresql://project_a_role:canary-pg-rotate-password-32chars!!@db.example.com:5432/project_a?sslmode=require";
-const rotatedPooledUrl =
-  "postgresql://project_a_role:canary-pg-rotate-password-32chars!!@db.example.com:6432/project_a?sslmode=require";
-const vaultOutOfSyncCopy =
-  "The PostgreSQL password was changed but the vault could not be saved. Rotate again.";
+const rotatedDirectUrl = "postgresql://project_a_role:canary-pg-rotate-password-32chars!!@db.example.com:5432/project_a?sslmode=require";
+const rotatedPooledUrl = "postgresql://project_a_role:canary-pg-rotate-password-32chars!!@db.example.com:6432/project_a?sslmode=require";
+const vaultOutOfSyncCopy = "The PostgreSQL password was changed but the vault could not be saved. Rotate again.";
 
 function postgresRotateEligibleDatabase(extra: Record<string, unknown> = {}) {
   return {
@@ -236,9 +211,7 @@ function postgresRotateInspectorFetch(
   extras: {
     details?: Record<string, unknown>;
     connection?: ReturnType<typeof postgresConnectionPresent>;
-    rotate?: (
-      init?: RequestInit,
-    ) => ReturnType<typeof jsonResponse> | Promise<ReturnType<typeof jsonResponse>>;
+    rotate?: (init?: RequestInit) => ReturnType<typeof jsonResponse> | Promise<ReturnType<typeof jsonResponse>>;
   } = {},
 ) {
   return (url: string, init?: RequestInit) => {
@@ -264,12 +237,9 @@ function postgresRotateInspectorFetch(
   };
 }
 
-const duplicatedDirectUrl =
-  "postgresql://app_project_a_copy:canary-pg-duplicate-password-32chars!!@db.example.com:5432/project_a_copy?sslmode=require";
-const duplicatedPooledUrl =
-  "postgresql://app_project_a_copy:canary-pg-duplicate-password-32chars!!@db.example.com:6432/project_a_copy?sslmode=require";
-const isolationRollbackCopy =
-  "The source database ownership or CONNECT ACL changed during duplicate. The clone was rolled back.";
+const duplicatedDirectUrl = "postgresql://app_project_a_copy:canary-pg-duplicate-password-32chars!!@db.example.com:5432/project_a_copy?sslmode=require";
+const duplicatedPooledUrl = "postgresql://app_project_a_copy:canary-pg-duplicate-password-32chars!!@db.example.com:6432/project_a_copy?sslmode=require";
+const isolationRollbackCopy = "The source database ownership or CONNECT ACL changed during duplicate. The clone was rolled back.";
 
 function postgresDuplicateEligibleDatabase(extra: Record<string, unknown> = {}) {
   return postgresRotateEligibleDatabase({ connection_count: 0, ...extra });
@@ -340,12 +310,8 @@ function postgresDuplicateInspectorFetch(
   extras: {
     details?: Record<string, unknown>;
     connection?: ReturnType<typeof postgresConnectionPresent>;
-    duplicate?: (
-      init?: RequestInit,
-    ) => ReturnType<typeof jsonResponse> | Promise<ReturnType<typeof jsonResponse>>;
-    operation?: (
-      init?: RequestInit,
-    ) => ReturnType<typeof jsonResponse> | Promise<ReturnType<typeof jsonResponse>>;
+    duplicate?: (init?: RequestInit) => ReturnType<typeof jsonResponse> | Promise<ReturnType<typeof jsonResponse>>;
+    operation?: (init?: RequestInit) => ReturnType<typeof jsonResponse> | Promise<ReturnType<typeof jsonResponse>>;
     listAfterDuplicate?: () => ReturnType<typeof jsonResponse>;
   } = {},
 ) {
@@ -431,38 +397,23 @@ function isRedisUserDetailUrl(url: string, username: string): boolean {
 }
 
 function isRedisUserEnable(url: string, username: string, init?: RequestInit): boolean {
-  return (
-    url === `/api/v1/redis/users/${encodeURIComponent(username)}/enable` &&
-    String(init?.method ?? "").toUpperCase() === "POST"
-  );
+  return url === `/api/v1/redis/users/${encodeURIComponent(username)}/enable` && String(init?.method ?? "").toUpperCase() === "POST";
 }
 
 function isRedisUserDisable(url: string, username: string, init?: RequestInit): boolean {
-  return (
-    url === `/api/v1/redis/users/${encodeURIComponent(username)}/disable` &&
-    String(init?.method ?? "").toUpperCase() === "POST"
-  );
+  return url === `/api/v1/redis/users/${encodeURIComponent(username)}/disable` && String(init?.method ?? "").toUpperCase() === "POST";
 }
 
 function isRedisUserRotate(url: string, username: string, init?: RequestInit): boolean {
-  return (
-    url === `/api/v1/redis/users/${encodeURIComponent(username)}/credentials/rotate` &&
-    String(init?.method ?? "").toUpperCase() === "POST"
-  );
+  return url === `/api/v1/redis/users/${encodeURIComponent(username)}/credentials/rotate` && String(init?.method ?? "").toUpperCase() === "POST";
 }
 
 function isRedisUserPatch(url: string, username: string, init?: RequestInit): boolean {
-  return (
-    url === `/api/v1/redis/users/${encodeURIComponent(username)}` &&
-    String(init?.method ?? "").toUpperCase() === "PATCH"
-  );
+  return url === `/api/v1/redis/users/${encodeURIComponent(username)}` && String(init?.method ?? "").toUpperCase() === "PATCH";
 }
 
 function isRedisUserDelete(url: string, username: string, init?: RequestInit): boolean {
-  return (
-    url === `/api/v1/redis/users/${encodeURIComponent(username)}` &&
-    String(init?.method ?? "").toUpperCase() === "DELETE"
-  );
+  return url === `/api/v1/redis/users/${encodeURIComponent(username)}` && String(init?.method ?? "").toUpperCase() === "DELETE";
 }
 
 function isRedisPresetsUrl(url: string): boolean {
@@ -701,9 +652,7 @@ function goToPermissionPresets() {
   fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
   fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "ACL users" }));
   fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
-  fireEvent.click(
-    within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Permission presets" }),
-  );
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Permission presets" }));
 }
 
 /** Custom shows its commands in groups that are closed at first. */
@@ -746,9 +695,7 @@ function goToSecurityOverview() {
   fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
   fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Databases" }));
   fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
-  fireEvent.click(
-    within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Security overview" }),
-  );
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Security overview" }));
 }
 
 async function goToDatabases() {
@@ -798,18 +745,12 @@ function postgresRowDeleteInspectorFetch(
   csrf: string,
   extras: {
     tables?: Array<{ schema: string; name: string }>;
-    rows?:
-      | Record<string, unknown>
-      | ((db: string, schema: string, table: string, url: string) => Record<string, unknown>);
+    rows?: Record<string, unknown> | ((db: string, schema: string, table: string, url: string) => Record<string, unknown>);
     databases?: Array<{ name: string; owner: string }>;
     details?: Record<string, unknown>;
     connection?: ReturnType<typeof postgresConnectionPresent>;
-    truncate?: (
-      init?: RequestInit,
-    ) => ReturnType<typeof jsonResponse> | Promise<ReturnType<typeof jsonResponse>>;
-    drop?: (
-      init?: RequestInit,
-    ) => ReturnType<typeof jsonResponse> | Promise<ReturnType<typeof jsonResponse>>;
+    truncate?: (init?: RequestInit) => ReturnType<typeof jsonResponse> | Promise<ReturnType<typeof jsonResponse>>;
+    drop?: (init?: RequestInit) => ReturnType<typeof jsonResponse> | Promise<ReturnType<typeof jsonResponse>>;
   } = {},
 ) {
   const databases = extras.databases ?? [{ name: "project_a", owner: "owner_a" }];
@@ -843,14 +784,8 @@ function postgresRowDeleteInspectorFetch(
         return extras.connection;
       }
       for (const table of tables) {
-        if (
-          isRowsUrl(url, item.name, table.schema, table.name) &&
-          String(init?.method ?? "").toUpperCase() !== "DELETE"
-        ) {
-          const page =
-            typeof extras.rows === "function"
-              ? extras.rows(item.name, table.schema, table.name, url)
-              : (extras.rows ?? postgresRowPage());
+        if (isRowsUrl(url, item.name, table.schema, table.name) && String(init?.method ?? "").toUpperCase() !== "DELETE") {
+          const page = typeof extras.rows === "function" ? extras.rows(item.name, table.schema, table.name, url) : (extras.rows ?? postgresRowPage());
           return jsonResponse(200, page);
         }
       }
@@ -1152,9 +1087,7 @@ function auditEvent(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function stubFetch(
-  impl: (url: string, init?: RequestInit) => ReturnType<typeof jsonResponse> | Promise<ReturnType<typeof jsonResponse>>,
-) {
+function stubFetch(impl: (url: string, init?: RequestInit) => ReturnType<typeof jsonResponse> | Promise<ReturnType<typeof jsonResponse>>) {
   const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     if (init?.signal?.aborted) {
       throw new DOMException("The operation was aborted.", "AbortError");
@@ -1189,15 +1122,9 @@ describe("App session and login", () => {
     expect(fetch.mock.calls.every((call) => !isConnectionUrl(String(call[0])))).toBe(true);
     expect(fetch.mock.calls.every((call) => !String(call[0]).includes("/connection/reveal"))).toBe(true);
     expect(fetch.mock.calls.every((call) => !isPostgresDatabasesCreate(String(call[0]), call[1]))).toBe(true);
-    expect(fetch.mock.calls.every((call) => !isPostgresCredentialsRotate(String(call[0]), undefined, call[1]))).toBe(
-      true,
-    );
-    expect(fetch.mock.calls.every((call) => !isPostgresDatabaseDuplicate(String(call[0]), undefined, call[1]))).toBe(
-      true,
-    );
-    expect(fetch.mock.calls.every((call) => !isPostgresDatabaseTruncate(String(call[0]), undefined, call[1]))).toBe(
-      true,
-    );
+    expect(fetch.mock.calls.every((call) => !isPostgresCredentialsRotate(String(call[0]), undefined, call[1]))).toBe(true);
+    expect(fetch.mock.calls.every((call) => !isPostgresDatabaseDuplicate(String(call[0]), undefined, call[1]))).toBe(true);
+    expect(fetch.mock.calls.every((call) => !isPostgresDatabaseTruncate(String(call[0]), undefined, call[1]))).toBe(true);
     expect(inPage().queryByRole("link", { name: "pgAdmin" })).not.toBeInTheDocument();
     expect(inPage().queryByRole("link", { name: "Redis Insight" })).not.toBeInTheDocument();
   });
@@ -1211,10 +1138,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     expect(await screen.findByRole("button", { name: "admin" })).toBeInTheDocument();
-    expect(document.querySelector(".app-sidebar .brand-logo-light")).toHaveAttribute(
-      "src",
-      "/assets/redgres-logo-light.png",
-    );
+    expect(document.querySelector(".app-sidebar .brand-logo-light")).toHaveAttribute("src", "/assets/redgres-logo-light.png");
     expect(screen.queryByLabelText("Username")).not.toBeInTheDocument();
   });
 
@@ -1239,11 +1163,7 @@ describe("App session and login", () => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(401, { error: { code: "unauthorized", message: "Authentication required" } });
       }
-      return jsonResponse(
-        429,
-        { error: { code: "rate_limited", message: "Too many login attempts. Try again later." } },
-        { "Retry-After": "12" },
-      );
+      return jsonResponse(429, { error: { code: "rate_limited", message: "Too many login attempts. Try again later." } }, { "Retry-After": "12" });
     });
     render(<App />);
     fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "admin" } });
@@ -1293,11 +1213,7 @@ describe("App session and login", () => {
   });
 
   it("returns to the owner menu when Change password is closed with Escape", async () => {
-    stubFetch((url) =>
-      url.includes("/api/v1/session")
-        ? jsonResponse(200, { owner: { username: "admin" }, csrf_token: "c".repeat(64) })
-        : unknownApi(url),
-    );
+    stubFetch((url) => (url.includes("/api/v1/session") ? jsonResponse(200, { owner: { username: "admin" }, csrf_token: "c".repeat(64) }) : unknownApi(url)));
     render(<App />);
     const menu = await screen.findByRole("button", { name: "admin" });
     fireEvent.click(menu);
@@ -1319,7 +1235,12 @@ describe("App session and login", () => {
     ["unchanged", "off", "the terminal still asks for the old one", forTerminal],
     ["unknown", "changed", "the terminal did not answer", forTerminal],
     ["off", "unchanged", "the helper for your copies still asks for the old one", forCopies],
-    ["unchanged", "unchanged", "the terminal and the helper for your copies still ask for the old one. These commands on the server give them", `${forTerminal} && ${forCopies}`],
+    [
+      "unchanged",
+      "unchanged",
+      "the terminal and the helper for your copies still ask for the old one. These commands on the server give them",
+      `${forTerminal} && ${forCopies}`,
+    ],
     ["changed", "changed", "", ""],
     ["off", "off", "", ""],
   ])("says at the sign-in what a new password did to the terminal (%s) and the copies (%s)", async (terminal, copies, words, command) => {
@@ -1528,12 +1449,8 @@ describe("App session and login", () => {
     ).toBe(true);
     expect(fetch.mock.calls.every((call) => !String(call[0]).includes("/connection/reveal"))).toBe(true);
     expect(fetch.mock.calls.every((call) => !isPostgresDatabasesCreate(String(call[0]), call[1]))).toBe(true);
-    expect(fetch.mock.calls.every((call) => !isPostgresCredentialsRotate(String(call[0]), undefined, call[1]))).toBe(
-      true,
-    );
-    expect(fetch.mock.calls.every((call) => !isPostgresDatabaseDuplicate(String(call[0]), undefined, call[1]))).toBe(
-      true,
-    );
+    expect(fetch.mock.calls.every((call) => !isPostgresCredentialsRotate(String(call[0]), undefined, call[1]))).toBe(true);
+    expect(fetch.mock.calls.every((call) => !isPostgresDatabaseDuplicate(String(call[0]), undefined, call[1]))).toBe(true);
   });
 
   it("clears stale postgres hits as soon as the query changes", async () => {
@@ -1686,9 +1603,7 @@ describe("App session and login", () => {
     fireEvent.change(input, { target: { value: "x".repeat(129) } });
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(fetch.mock.calls.every((call) => !isSearchUrl(String(call[0])))).toBe(true);
-    expect(within(screen.getByRole("dialog", { name: "Search" })).getByRole("status")).toHaveTextContent(
-      "Query is too long.",
-    );
+    expect(within(screen.getByRole("dialog", { name: "Search" })).getByRole("status")).toHaveTextContent("Query is too long.");
     expect(input).toHaveAttribute("aria-invalid", "true");
 
     // An error is longer than a name. The documentation knows it, and the server is not asked.
@@ -2183,9 +2098,7 @@ describe("App session and login", () => {
     expect(isDetailsUrl("/api/v1/postgres/databases/project_a/duplicate", "project_a")).toBe(false);
     expect(isConnectionUrl("/api/v1/postgres/databases/project_a/connection", "project_a")).toBe(true);
     expect(isConnectionUrl("/api/v1/postgres/databases/project_a/connection/reveal", "project_a")).toBe(false);
-    expect(isConnectionRevealUrl("/api/v1/postgres/databases/project_a/connection/reveal", "project_a", { method: "POST" })).toBe(
-      true,
-    );
+    expect(isConnectionRevealUrl("/api/v1/postgres/databases/project_a/connection/reveal", "project_a", { method: "POST" })).toBe(true);
     expect(
       isPostgresCredentialsRotate("/api/v1/postgres/databases/project_a/credentials/rotate", "project_a", {
         method: "POST",
@@ -2196,9 +2109,7 @@ describe("App session and login", () => {
         method: "POST",
       }),
     ).toBe(true);
-    expect(
-      isPostgresDatabaseDrop("/api/v1/postgres/databases/project_a", "project_a", { method: "DELETE" }),
-    ).toBe(true);
+    expect(isPostgresDatabaseDrop("/api/v1/postgres/databases/project_a", "project_a", { method: "DELETE" })).toBe(true);
     expect(
       isPostgresDatabaseDrop("/api/v1/postgres/databases/project_a/truncate", "project_a", {
         method: "DELETE",
@@ -2219,12 +2130,8 @@ describe("App session and login", () => {
         method: "DELETE",
       }),
     ).toBe(false);
-    expect(
-      isPostgresDatabaseDrop("/api/v1/postgres/databases/project_a", "project_a", { method: "POST" }),
-    ).toBe(false);
-    expect(isDetailsUrl("/api/v1/postgres/databases/project_a", "project_a", { method: "DELETE" })).toBe(
-      false,
-    );
+    expect(isPostgresDatabaseDrop("/api/v1/postgres/databases/project_a", "project_a", { method: "POST" })).toBe(false);
+    expect(isDetailsUrl("/api/v1/postgres/databases/project_a", "project_a", { method: "DELETE" })).toBe(false);
   });
 
   it("reveals and copies Direct URL and Pooled URL from the connection inspector", async () => {
@@ -2289,9 +2196,7 @@ describe("App session and login", () => {
     await waitFor(() => expect(copyDirect).not.toHaveTextContent("Copied"));
     expect(within(details).getByRole("button", { name: "Copy Pooled URL" })).toHaveTextContent("Copied");
     // The page keeps no password, so each copy asks for it again.
-    expect(
-      fetch.mock.calls.filter((call) => isConnectionRevealUrl(String(call[0]), "project_a", call[1])).length,
-    ).toBe(2);
+    expect(fetch.mock.calls.filter((call) => isConnectionRevealUrl(String(call[0]), "project_a", call[1])).length).toBe(2);
     expect(screen.queryByText("YOUR_PASSWORD")).not.toBeInTheDocument();
     const reveal = within(details).getByRole("button", { name: "Reveal" });
     expect(reveal).toHaveClass("text-button");
@@ -2303,9 +2208,7 @@ describe("App session and login", () => {
     expectNoVaultReasonCopy();
     const connectionCalls = fetch.mock.calls.filter((call) => isConnectionUrl(String(call[0]), "project_a"));
     expect(connectionCalls.length).toBeGreaterThan(0);
-    expect(connectionCalls.every((call) => String(call[0]) === "/api/v1/postgres/databases/project_a/connection")).toBe(
-      true,
-    );
+    expect(connectionCalls.every((call) => String(call[0]) === "/api/v1/postgres/databases/project_a/connection")).toBe(true);
     const method = connectionCalls[0]?.[1]?.method;
     expect(method === undefined || method === "GET").toBe(true);
     expect(new Headers(connectionCalls[0]?.[1]?.headers).get("X-CSRF-Token")).toBeNull();
@@ -2427,9 +2330,7 @@ describe("App session and login", () => {
     render(<App />);
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Your session has expired. Sign in again to continue.",
-    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("Your session has expired. Sign in again to continue.");
     expect(screen.queryByText("Direct URL")).not.toBeInTheDocument();
     expect(screen.queryByText("Pooled URL")).not.toBeInTheDocument();
     expect(screen.queryByText(maskedDirectUrl)).not.toBeInTheDocument();
@@ -2564,15 +2465,9 @@ describe("App session and login", () => {
     expect(fetch.mock.calls.every((call) => !isConnectionUrl(String(call[0])))).toBe(true);
     expect(fetch.mock.calls.every((call) => !String(call[0]).includes("/connection/reveal"))).toBe(true);
     expect(fetch.mock.calls.every((call) => !isPostgresDatabasesCreate(String(call[0]), call[1]))).toBe(true);
-    expect(fetch.mock.calls.every((call) => !isPostgresCredentialsRotate(String(call[0]), undefined, call[1]))).toBe(
-      true,
-    );
-    expect(fetch.mock.calls.every((call) => !isPostgresDatabaseDuplicate(String(call[0]), undefined, call[1]))).toBe(
-      true,
-    );
-    expect(fetch.mock.calls.every((call) => !isPostgresDatabaseTruncate(String(call[0]), undefined, call[1]))).toBe(
-      true,
-    );
+    expect(fetch.mock.calls.every((call) => !isPostgresCredentialsRotate(String(call[0]), undefined, call[1]))).toBe(true);
+    expect(fetch.mock.calls.every((call) => !isPostgresDatabaseDuplicate(String(call[0]), undefined, call[1]))).toBe(true);
+    expect(fetch.mock.calls.every((call) => !isPostgresDatabaseTruncate(String(call[0]), undefined, call[1]))).toBe(true);
   });
 
   it("hides Reveal while details are loading", async () => {
@@ -2760,9 +2655,7 @@ describe("App session and login", () => {
     expect(ticket).toHaveTextContent("Redgres can show this password again from the encrypted vault.");
     expect(ticket).not.toHaveTextContent(/shown once/i);
     expect(ticket).not.toHaveTextContent(/cannot show the password again/i);
-    expect(ticket).not.toHaveTextContent(
-      "Update every application using this project user. The previous password stops working.",
-    );
+    expect(ticket).not.toHaveTextContent("Update every application using this project user. The previous password stops working.");
     expect(ticket).toHaveTextContent("canary-pg-reveal-password-32chars!!");
     expect(ticket).toHaveTextContent("project_a_role");
     expect(within(ticket).getByRole("button", { name: "Copy username" })).toBeInTheDocument();
@@ -2854,9 +2747,7 @@ describe("App session and login", () => {
     await goToDatabases();
     fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Reveal" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Your session has expired. Sign in again to continue.",
-    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("Your session has expired. Sign in again to continue.");
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(screen.queryByText("should-not-render-401")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("should-not-render-401");
@@ -3212,16 +3103,12 @@ describe("App session and login", () => {
     fireEvent.change(within(dialog).getByLabelText("Confirm database name"), { target: { value: "project" } });
     expect(rotateNow).toBeDisabled();
     fireEvent.click(rotateNow);
-    expect(fetch.mock.calls.every((call) => !isPostgresCredentialsRotate(String(call[0]), "project_a", call[1]))).toBe(
-      true,
-    );
+    expect(fetch.mock.calls.every((call) => !isPostgresCredentialsRotate(String(call[0]), "project_a", call[1]))).toBe(true);
     fireEvent.change(within(dialog).getByLabelText("Confirm database name"), { target: { value: "project_a" } });
     expect(rotateNow).toBeEnabled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog", { name: "Rotate password?" })).not.toBeInTheDocument();
-    expect(fetch.mock.calls.every((call) => !isPostgresCredentialsRotate(String(call[0]), "project_a", call[1]))).toBe(
-      true,
-    );
+    expect(fetch.mock.calls.every((call) => !isPostgresCredentialsRotate(String(call[0]), "project_a", call[1]))).toBe(true);
   });
 
   it("POSTs rotate with CSRF, encoded path, and JSON confirmation only", async () => {
@@ -3238,17 +3125,11 @@ describe("App session and login", () => {
     fireEvent.change(within(dialog).getByLabelText("Confirm database name"), { target: { value: "project_a" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Rotate now" }));
     await waitFor(() => {
-      expect(fetch.mock.calls.some((call) => isPostgresCredentialsRotate(String(call[0]), "project_a", call[1]))).toBe(
-        true,
-      );
+      expect(fetch.mock.calls.some((call) => isPostgresCredentialsRotate(String(call[0]), "project_a", call[1]))).toBe(true);
     });
-    const rotateCall = fetch.mock.calls.find((call) =>
-      isPostgresCredentialsRotate(String(call[0]), "project_a", call[1]),
-    );
+    const rotateCall = fetch.mock.calls.find((call) => isPostgresCredentialsRotate(String(call[0]), "project_a", call[1]));
     expect(rotateCall?.[0]).toBe("/api/v1/postgres/databases/project_a/credentials/rotate");
-    expect(rotateCall?.[0]).toBe(
-      `/api/v1/postgres/databases/${encodeURIComponent("project_a")}/credentials/rotate`,
-    );
+    expect(rotateCall?.[0]).toBe(`/api/v1/postgres/databases/${encodeURIComponent("project_a")}/credentials/rotate`);
     expect(new Headers(rotateCall?.[1]?.headers).get("X-CSRF-Token")).toBe("pg-rotate-csrf".padEnd(64, "0"));
     expect(JSON.parse(String(rotateCall?.[1]?.body))).toEqual({ confirmation: "project_a" });
     const body = JSON.parse(String(rotateCall?.[1]?.body));
@@ -3289,9 +3170,7 @@ describe("App session and login", () => {
     expect(ticket).toHaveTextContent("Redgres can show this password again from the encrypted vault.");
     expect(ticket).not.toHaveTextContent(/shown once/i);
     expect(ticket).not.toHaveTextContent(/cannot show the password again/i);
-    expect(ticket).toHaveTextContent(
-      "Update every application using this project user. The previous password stops working.",
-    );
+    expect(ticket).toHaveTextContent("Update every application using this project user. The previous password stops working.");
     expect(ticket.querySelector(".form-warning")).not.toBeNull();
     expect(ticket).toHaveTextContent("canary-pg-rotate-password-32chars!!");
     expect(document.body.textContent).not.toContain("should-not-render-rotate");
@@ -3317,9 +3196,7 @@ describe("App session and login", () => {
     const dialog = await screen.findByRole("dialog", { name: "Rotate password?" });
     fireEvent.change(within(dialog).getByLabelText("Confirm database name"), { target: { value: "project_a" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Rotate now" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Your session has expired. Sign in again to continue.",
-    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("Your session has expired. Sign in again to continue.");
     expect(screen.queryByRole("dialog", { name: "Rotate password?" })).not.toBeInTheDocument();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("should-not-render-rotate-401");
@@ -3467,9 +3344,7 @@ describe("App session and login", () => {
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "owner-secret-15" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("button", { name: "admin" })).toBeInTheDocument();
-    expect(fetch.mock.calls.every((call) => !isPostgresCredentialsRotate(String(call[0]), undefined, call[1]))).toBe(
-      true,
-    );
+    expect(fetch.mock.calls.every((call) => !isPostgresCredentialsRotate(String(call[0]), undefined, call[1]))).toBe(true);
     expect(screen.queryByRole("button", { name: "Rotate" })).not.toBeInTheDocument();
   });
 
@@ -3493,9 +3368,7 @@ describe("App session and login", () => {
     const article = screen.getByRole("heading", { name: "Security overview" }).closest("article");
     expect(article).not.toBeNull();
     expect(within(article as HTMLElement).queryByRole("button", { name: /rotate/i })).not.toBeInTheDocument();
-    expect(fetch.mock.calls.every((call) => !isPostgresCredentialsRotate(String(call[0]), undefined, call[1]))).toBe(
-      true,
-    );
+    expect(fetch.mock.calls.every((call) => !isPostgresCredentialsRotate(String(call[0]), undefined, call[1]))).toBe(true);
   });
 
   it("shows inspector Duplicate when details are loaded and security flags are eligible", async () => {
@@ -3645,9 +3518,7 @@ describe("App session and login", () => {
     expect(within(dialog).getByLabelText("Project user")).toHaveValue("app_project_a");
     expect(submit).toBeDisabled();
     fireEvent.click(submit);
-    expect(fetch.mock.calls.every((call) => !isPostgresDatabaseDuplicate(String(call[0]), "project_a", call[1]))).toBe(
-      true,
-    );
+    expect(fetch.mock.calls.every((call) => !isPostgresDatabaseDuplicate(String(call[0]), "project_a", call[1]))).toBe(true);
     fireEvent.change(within(dialog).getByLabelText("New database name"), { target: { value: "project_a_copy" } });
     expect(within(dialog).getByLabelText("Project user")).toHaveValue("app_project_a_copy");
     expect(submit).toBeEnabled();
@@ -3656,9 +3527,7 @@ describe("App session and login", () => {
     expect(within(dialog).getByLabelText("Project user")).toHaveValue("custom_owner");
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog", { name: "Duplicate database" })).not.toBeInTheDocument();
-    expect(fetch.mock.calls.every((call) => !isPostgresDatabaseDuplicate(String(call[0]), "project_a", call[1]))).toBe(
-      true,
-    );
+    expect(fetch.mock.calls.every((call) => !isPostgresDatabaseDuplicate(String(call[0]), "project_a", call[1]))).toBe(true);
   });
 
   it("POSTs duplicate with CSRF, encoded source, and JSON { database, owner } only", async () => {
@@ -3672,17 +3541,11 @@ describe("App session and login", () => {
     fillDuplicateForm(dialog);
     fireEvent.click(within(dialog).getByRole("button", { name: "Duplicate" }));
     await waitFor(() => {
-      expect(fetch.mock.calls.some((call) => isPostgresDatabaseDuplicate(String(call[0]), "project_a", call[1]))).toBe(
-        true,
-      );
+      expect(fetch.mock.calls.some((call) => isPostgresDatabaseDuplicate(String(call[0]), "project_a", call[1]))).toBe(true);
     });
-    const duplicateCall = fetch.mock.calls.find((call) =>
-      isPostgresDatabaseDuplicate(String(call[0]), "project_a", call[1]),
-    );
+    const duplicateCall = fetch.mock.calls.find((call) => isPostgresDatabaseDuplicate(String(call[0]), "project_a", call[1]));
     expect(duplicateCall?.[0]).toBe("/api/v1/postgres/databases/project_a/duplicate");
-    expect(duplicateCall?.[0]).toBe(
-      `/api/v1/postgres/databases/${encodeURIComponent("project_a")}/duplicate`,
-    );
+    expect(duplicateCall?.[0]).toBe(`/api/v1/postgres/databases/${encodeURIComponent("project_a")}/duplicate`);
     expect(new Headers(duplicateCall?.[1]?.headers).get("X-CSRF-Token")).toBe("pg-dup-csrf".padEnd(64, "0"));
     const body = JSON.parse(String(duplicateCall?.[1]?.body));
     expect(body).toEqual({ database: "project_a_copy", owner: "app_project_a_copy" });
@@ -3730,9 +3593,7 @@ describe("App session and login", () => {
     expect(ticket).toHaveTextContent("Redgres can show this password again from the encrypted vault.");
     expect(ticket).not.toHaveTextContent(/shown once/i);
     expect(ticket).not.toHaveTextContent(/cannot show the password again/i);
-    expect(ticket).not.toHaveTextContent(
-      "Update every application using this project user. The previous password stops working.",
-    );
+    expect(ticket).not.toHaveTextContent("Update every application using this project user. The previous password stops working.");
     expect(ticket).toHaveTextContent("canary-pg-duplicate-password-32chars!!");
     expect(document.body.textContent).not.toContain("should-not-render-duplicate");
     expect(localSet).not.toHaveBeenCalled();
@@ -3817,17 +3678,13 @@ describe("App session and login", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Duplicate" }));
     await waitFor(() => expect(pollTimes.length).toBeGreaterThanOrEqual(2), { timeout: 3500 });
     expect(pollTimes[1]! - pollTimes[0]!).toBeGreaterThanOrEqual(900);
-    const opGets = fetch.mock.calls.filter((call) =>
-      isOperationsGet(String(call[0]), frozenDuplicateOperationId, call[1]),
-    );
+    const opGets = fetch.mock.calls.filter((call) => isOperationsGet(String(call[0]), frozenDuplicateOperationId, call[1]));
     expect(opGets.length).toBeGreaterThanOrEqual(2);
     expect(opGets[0]?.[0]).toBe(`/api/v1/operations/${frozenDuplicateOperationId}`);
     expect(new Headers(opGets[0]?.[1]?.headers).get("X-CSRF-Token")).toBeNull();
     expect(new Headers(opGets[1]?.[1]?.headers).get("X-CSRF-Token")).toBeNull();
     expect(String(opGets[0]?.[1]?.method ?? "GET").toUpperCase()).toBe("GET");
-    const duplicateCall = fetch.mock.calls.find((call) =>
-      isPostgresDatabaseDuplicate(String(call[0]), "project_a", call[1]),
-    );
+    const duplicateCall = fetch.mock.calls.find((call) => isPostgresDatabaseDuplicate(String(call[0]), "project_a", call[1]));
     expect(new Headers(duplicateCall?.[1]?.headers).get("X-CSRF-Token")).toBe("pg-dup-202-poll".padEnd(64, "0"));
     expect(await screen.findByRole("heading", { name: "project_a_copy" })).toBeInTheDocument();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
@@ -3923,24 +3780,18 @@ describe("App session and login", () => {
     const dialog = await openDuplicateDatabaseDialog();
     fillDuplicateForm(dialog);
     fireEvent.click(within(dialog).getByRole("button", { name: "Duplicate" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Your session has expired. Sign in again to continue.",
-    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("Your session has expired. Sign in again to continue.");
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("should-not-render-duplicate-202-401");
     expect(document.body.textContent).not.toContain("should-not-render-operations-401");
     await waitFor(() => {
-      const opGets = fetch.mock.calls.filter((call) =>
-        isOperationsGet(String(call[0]), frozenDuplicateOperationId, call[1]),
-      );
+      const opGets = fetch.mock.calls.filter((call) => isOperationsGet(String(call[0]), frozenDuplicateOperationId, call[1]));
       expect(opGets.length).toBe(1);
     });
     await new Promise((resolve) => {
       window.setTimeout(resolve, 1100);
     });
-    const opGets = fetch.mock.calls.filter((call) =>
-      isOperationsGet(String(call[0]), frozenDuplicateOperationId, call[1]),
-    );
+    const opGets = fetch.mock.calls.filter((call) => isOperationsGet(String(call[0]), frozenDuplicateOperationId, call[1]));
     expect(opGets.length).toBe(1);
   });
 
@@ -4002,9 +3853,7 @@ describe("App session and login", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Duplicate" }));
     expect(await screen.findByText(/Duplicating database/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
-    fireEvent.click(
-      within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Create database" }),
-    );
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Create database" }));
     expect(screen.queryByRole("dialog", { name: "Create database" })).not.toBeInTheDocument();
     expect(screen.getByText(/Duplicating database/)).toBeInTheDocument();
     expect(fetch.mock.calls.filter((call) => isPostgresDatabasesCreate(String(call[0]), call[1])).length).toBe(0);
@@ -4079,9 +3928,7 @@ describe("App session and login", () => {
       window.setTimeout(resolve, 1100);
     });
     expect(polls).toBe(pollsAtSelect);
-    expect(
-      fetch.mock.calls.every((call) => !isConnectionRevealUrl(String(call[0]), undefined, call[1])),
-    ).toBe(true);
+    expect(fetch.mock.calls.every((call) => !isConnectionRevealUrl(String(call[0]), undefined, call[1]))).toBe(true);
   });
 
   it("clears secrets on duplicate 401 and does not leave a leftover password", async () => {
@@ -4098,9 +3945,7 @@ describe("App session and login", () => {
     const dialog = await openDuplicateDatabaseDialog();
     fillDuplicateForm(dialog);
     fireEvent.click(within(dialog).getByRole("button", { name: "Duplicate" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Your session has expired. Sign in again to continue.",
-    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("Your session has expired. Sign in again to continue.");
     expect(screen.queryByRole("dialog", { name: "Duplicate database" })).not.toBeInTheDocument();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("should-not-render-duplicate-401");
@@ -4239,9 +4084,7 @@ describe("App session and login", () => {
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "owner-secret-15" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("button", { name: "admin" })).toBeInTheDocument();
-    expect(fetch.mock.calls.every((call) => !isPostgresDatabaseDuplicate(String(call[0]), undefined, call[1]))).toBe(
-      true,
-    );
+    expect(fetch.mock.calls.every((call) => !isPostgresDatabaseDuplicate(String(call[0]), undefined, call[1]))).toBe(true);
     expect(screen.queryByRole("button", { name: "Duplicate" })).not.toBeInTheDocument();
   });
 
@@ -4265,9 +4108,7 @@ describe("App session and login", () => {
     const article = screen.getByRole("heading", { name: "Security overview" }).closest("article");
     expect(article).not.toBeNull();
     expect(within(article as HTMLElement).queryByRole("button", { name: /duplicate/i })).not.toBeInTheDocument();
-    expect(fetch.mock.calls.every((call) => !isPostgresDatabaseDuplicate(String(call[0]), undefined, call[1]))).toBe(
-      true,
-    );
+    expect(fetch.mock.calls.every((call) => !isPostgresDatabaseDuplicate(String(call[0]), undefined, call[1]))).toBe(true);
   });
 
   it("never POSTs duplicate from search results", async () => {
@@ -4299,9 +4140,7 @@ describe("App session and login", () => {
     fireEvent.click(await within(search).findByRole("button", { name: /project_a/ }));
     expect(await screen.findByRole("region", { name: "Database details" })).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Duplicate" })).toBeInTheDocument();
-    expect(fetch.mock.calls.every((call) => !isPostgresDatabaseDuplicate(String(call[0]), undefined, call[1]))).toBe(
-      true,
-    );
+    expect(fetch.mock.calls.every((call) => !isPostgresDatabaseDuplicate(String(call[0]), undefined, call[1]))).toBe(true);
   });
 
   it("shows Create database in the Databases header, not the topbar, including an empty list", async () => {
@@ -4320,9 +4159,7 @@ describe("App session and login", () => {
     const header = databasesHeader();
     expect(within(header).getByRole("button", { name: "Create database" })).toBeInTheDocument();
     expect(document.querySelector(".topbar")).not.toBeNull();
-    expect(
-      within(document.querySelector(".topbar") as HTMLElement).queryByRole("button", { name: /create/i }),
-    ).not.toBeInTheDocument();
+    expect(within(document.querySelector(".topbar") as HTMLElement).queryByRole("button", { name: /create/i })).not.toBeInTheDocument();
   });
 
   it("keeps Create database in its place, disabled, while the list is loading", async () => {
@@ -4467,9 +4304,7 @@ describe("App session and login", () => {
     const ticket = await screen.findByRole("alertdialog", { name: /^Connect as / });
     expect(ticket).toHaveTextContent("Redgres can show this password again from the encrypted vault.");
     expect(ticket).not.toHaveTextContent(/shown once/i);
-    expect(ticket).not.toHaveTextContent(
-      "Update every application using this project user. The previous password stops working.",
-    );
+    expect(ticket).not.toHaveTextContent("Update every application using this project user. The previous password stops working.");
     expect(ticket).toHaveTextContent("canary-pg-create-password-32chars!!");
     expect(ticket).toHaveTextContent("app_project_a");
     expect(within(ticket).getByRole("button", { name: "Copy Direct URL" })).toBeInTheDocument();
@@ -4478,8 +4313,7 @@ describe("App session and login", () => {
     expect(localSet).not.toHaveBeenCalled();
     expect(within(databasesHeader()).getByRole("button", { name: "Create database" })).toBeDisabled();
     const listGets = fetch.mock.calls.filter(
-      (call) =>
-        String(call[0]).endsWith("/api/v1/postgres/databases") && !isPostgresDatabasesCreate(String(call[0]), call[1]),
+      (call) => String(call[0]).endsWith("/api/v1/postgres/databases") && !isPostgresDatabasesCreate(String(call[0]), call[1]),
     );
     expect(listGets.length).toBeGreaterThan(1);
     fireEvent.click(within(ticket).getByRole("button", { name: "Done" }));
@@ -4510,15 +4344,11 @@ describe("App session and login", () => {
     expect(await screen.findByRole("alertdialog", { name: /^Connect as / })).toBeInTheDocument();
     const postsBeforeNav = fetch.mock.calls.filter((call) => isPostgresDatabasesCreate(String(call[0]), call[1])).length;
     fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
-    fireEvent.click(
-      within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Create database" }),
-    );
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Create database" }));
     expect(screen.queryByRole("dialog", { name: "Create database" })).not.toBeInTheDocument();
     expect(screen.getByRole("alertdialog", { name: /^Connect as / })).toBeInTheDocument();
     expect(screen.getByText("canary-pg-create-password-32chars!!")).toBeInTheDocument();
-    expect(fetch.mock.calls.filter((call) => isPostgresDatabasesCreate(String(call[0]), call[1])).length).toBe(
-      postsBeforeNav,
-    );
+    expect(fetch.mock.calls.filter((call) => isPostgresDatabasesCreate(String(call[0]), call[1])).length).toBe(postsBeforeNav);
   });
 
   it("clears the create ticket when the post-create list GET is 401", async () => {
@@ -4612,9 +4442,7 @@ describe("App session and login", () => {
     render(<App />);
     await goToDatabases();
     fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
-    fireEvent.click(
-      within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Create database" }),
-    );
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("button", { name: "Create database" }));
     expect(screen.queryByText("This adapter is not available yet.")).not.toBeInTheDocument();
     expect(screen.queryByText("This view is not available yet.")).not.toBeInTheDocument();
     expect(await screen.findByRole("dialog", { name: "Create database" })).toBeInTheDocument();
@@ -4967,11 +4795,7 @@ describe("App session and login", () => {
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "owner-secret-15" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("button", { name: "admin" })).toBeInTheDocument();
-    expect(
-      fetch.mock.calls.every(
-        (call) => !isPostgresRowsDelete(String(call[0]), "project_a", "public", "items", call[1]),
-      ),
-    ).toBe(true);
+    expect(fetch.mock.calls.every((call) => !isPostgresRowsDelete(String(call[0]), "project_a", "public", "items", call[1]))).toBe(true);
     expect(screen.queryByRole("button", { name: /^Delete \d+ row/ })).not.toBeInTheDocument();
   });
 
@@ -4995,9 +4819,7 @@ describe("App session and login", () => {
     const article = screen.getByRole("heading", { name: "Security overview" }).closest("article");
     expect(article).not.toBeNull();
     expect(within(article as HTMLElement).queryByRole("button", { name: /^Delete \d+ row/ })).not.toBeInTheDocument();
-    expect(
-      fetch.mock.calls.every((call) => String(call[1]?.method ?? "").toUpperCase() !== "DELETE" || !String(call[0]).includes("/rows")),
-    ).toBe(true);
+    expect(fetch.mock.calls.every((call) => String(call[1]?.method ?? "").toUpperCase() !== "DELETE" || !String(call[0]).includes("/rows"))).toBe(true);
   });
 
   it("never DELETEs postgres rows from search results", async () => {
@@ -5016,11 +4838,7 @@ describe("App session and login", () => {
     const dialog = await screen.findByRole("dialog", { name: "Search" });
     fireEvent.click(await within(dialog).findByRole("button", { name: /project_a/ }));
     expect(await screen.findByRole("region", { name: "Database details" })).toBeInTheDocument();
-    expect(
-      fetch.mock.calls.every(
-        (call) => !isPostgresRowsDelete(String(call[0]), "project_a", "public", "items", call[1]),
-      ),
-    ).toBe(true);
+    expect(fetch.mock.calls.every((call) => !isPostgresRowsDelete(String(call[0]), "project_a", "public", "items", call[1]))).toBe(true);
   });
 
   it("shows inspector Truncate as a danger control when details are loaded, including when rotation is ineligible", async () => {
@@ -5106,9 +4924,7 @@ describe("App session and login", () => {
     expect(confirm).toBeEnabled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog", { name: "Empty every table?" })).not.toBeInTheDocument();
-    expect(fetch.mock.calls.every((call) => !isPostgresDatabaseTruncate(String(call[0]), "project_a", call[1]))).toBe(
-      true,
-    );
+    expect(fetch.mock.calls.every((call) => !isPostgresDatabaseTruncate(String(call[0]), "project_a", call[1]))).toBe(true);
   });
 
   it("POSTs truncate with CSRF, encodeURIComponent, and only the two frozen body fields", async () => {
@@ -5134,9 +4950,7 @@ describe("App session and login", () => {
     fillTruncateDialog(dialog, encodedDb);
     fireEvent.click(within(dialog).getByRole("button", { name: "Empty tables" }));
     await waitFor(() => {
-      expect(fetch.mock.calls.some((call) => isPostgresDatabaseTruncate(String(call[0]), encodedDb, call[1]))).toBe(
-        true,
-      );
+      expect(fetch.mock.calls.some((call) => isPostgresDatabaseTruncate(String(call[0]), encodedDb, call[1]))).toBe(true);
     });
     const truncateCall = fetch.mock.calls.find((call) => isPostgresDatabaseTruncate(String(call[0]), encodedDb, call[1]));
     expect(truncateCall?.[0]).toBe(`/api/v1/postgres/databases/${encodeURIComponent(encodedDb)}/truncate`);
@@ -5154,10 +4968,7 @@ describe("App session and login", () => {
     let truncated = false;
     const fetch = stubFetch(
       postgresRowDeleteInspectorFetch("pg-trunc-200".padEnd(64, "0"), {
-        rows: () =>
-          truncated
-            ? { columns: ["id", "name"], rows: [], total: 0, offset: 0, limit: 50 }
-            : postgresRowPage(),
+        rows: () => (truncated ? { columns: ["id", "name"], rows: [], total: 0, offset: 0, limit: 50 } : postgresRowPage()),
         truncate: () => {
           truncated = true;
           return jsonResponse(200, {
@@ -5189,9 +5000,7 @@ describe("App session and login", () => {
     const tableGets = fetch.mock.calls.filter((call) => isTablesUrl(String(call[0]), "project_a"));
     expect(tableGets.length).toBeGreaterThan(1);
     const rowGets = fetch.mock.calls.filter(
-      (call) =>
-        isRowsUrl(String(call[0]), "project_a", "public", "items") &&
-        String(call[1]?.method ?? "").toUpperCase() !== "DELETE",
+      (call) => isRowsUrl(String(call[0]), "project_a", "public", "items") && String(call[1]?.method ?? "").toUpperCase() !== "DELETE",
     );
     expect(rowGets.length).toBeGreaterThan(1);
     expect(setItem).not.toHaveBeenCalled();
@@ -5201,8 +5010,7 @@ describe("App session and login", () => {
   it("stays on the dialog for reauth_required, announces the error, and clears only the password", async () => {
     stubFetch(
       postgresRowDeleteInspectorFetch("pg-trunc-reauth".padEnd(64, "0"), {
-        truncate: () =>
-          jsonResponse(403, { error: { code: "reauth_required", message: "Owner password is incorrect" } }),
+        truncate: () => jsonResponse(403, { error: { code: "reauth_required", message: "Owner password is incorrect" } }),
       }),
     );
     render(<App />);
@@ -5276,7 +5084,9 @@ describe("App session and login", () => {
     const dialog = await screen.findByRole("dialog", { name: "Empty every table?" });
     fillTruncateDialog(dialog);
     fireEvent.click(within(dialog).getByRole("button", { name: "Empty tables" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("This database has more tables than Redgres can list, so it cannot empty them all at once.");
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "This database has more tables than Redgres can list, so it cannot empty them all at once.",
+    );
     expect(screen.getByRole("dialog", { name: "Empty every table?" })).toBeInTheDocument();
   });
 
@@ -5387,9 +5197,7 @@ describe("App session and login", () => {
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "owner-secret-15" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("button", { name: "admin" })).toBeInTheDocument();
-    expect(fetch.mock.calls.every((call) => !isPostgresDatabaseTruncate(String(call[0]), undefined, call[1]))).toBe(
-      true,
-    );
+    expect(fetch.mock.calls.every((call) => !isPostgresDatabaseTruncate(String(call[0]), undefined, call[1]))).toBe(true);
     expect(screen.queryByRole("button", { name: "Empty tables" })).not.toBeInTheDocument();
   });
 
@@ -5413,9 +5221,7 @@ describe("App session and login", () => {
     const article = screen.getByRole("heading", { name: "Security overview" }).closest("article");
     expect(article).not.toBeNull();
     expect(within(article as HTMLElement).queryByRole("button", { name: "Empty tables" })).not.toBeInTheDocument();
-    expect(fetch.mock.calls.every((call) => !isPostgresDatabaseTruncate(String(call[0]), undefined, call[1]))).toBe(
-      true,
-    );
+    expect(fetch.mock.calls.every((call) => !isPostgresDatabaseTruncate(String(call[0]), undefined, call[1]))).toBe(true);
   });
 
   it("never POSTs postgres truncate from search results", async () => {
@@ -5434,9 +5240,7 @@ describe("App session and login", () => {
     const dialog = await screen.findByRole("dialog", { name: "Search" });
     fireEvent.click(await within(dialog).findByRole("button", { name: /project_a/ }));
     expect(await screen.findByRole("region", { name: "Database details" })).toBeInTheDocument();
-    expect(fetch.mock.calls.every((call) => !isPostgresDatabaseTruncate(String(call[0]), undefined, call[1]))).toBe(
-      true,
-    );
+    expect(fetch.mock.calls.every((call) => !isPostgresDatabaseTruncate(String(call[0]), undefined, call[1]))).toBe(true);
   });
 
   it("shows inspector Drop as a danger control when details are loaded, including when rotation is ineligible", async () => {
@@ -5638,9 +5442,7 @@ describe("App session and login", () => {
     expect(screen.queryByLabelText("Your Redgres password")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("owner-secret-15");
     const listGets = fetch.mock.calls.filter(
-      (call) =>
-        String(call[0]).endsWith("/api/v1/postgres/databases") &&
-        String(call[1]?.method ?? "GET").toUpperCase() !== "DELETE",
+      (call) => String(call[0]).endsWith("/api/v1/postgres/databases") && String(call[1]?.method ?? "GET").toUpperCase() !== "DELETE",
     );
     expect(listGets.length).toBeGreaterThan(1);
     expect(setItem).not.toHaveBeenCalled();
@@ -5650,8 +5452,7 @@ describe("App session and login", () => {
   it("stays on the drop dialog for reauth_required, announces the error, and clears only the password", async () => {
     stubFetch(
       postgresRowDeleteInspectorFetch("pg-drop-reauth".padEnd(64, "0"), {
-        drop: () =>
-          jsonResponse(403, { error: { code: "reauth_required", message: "Owner password is incorrect" } }),
+        drop: () => jsonResponse(403, { error: { code: "reauth_required", message: "Owner password is incorrect" } }),
       }),
     );
     render(<App />);
@@ -5787,10 +5588,7 @@ describe("App session and login", () => {
     fireEvent.click(within(screen.getByRole("dialog", { name: "Delete this database?" })).getByRole("button", { name: "Cancel" }));
     fireEvent.click(within(details).getByRole("button", { name: "Empty tables" }));
     fillTruncateDialog(await screen.findByRole("dialog", { name: "Empty every table?" }));
-    const confirmTruncate = within(screen.getByRole("dialog", { name: "Empty every table?" })).getByRole(
-      "button",
-      { name: "Empty tables" },
-    );
+    const confirmTruncate = within(screen.getByRole("dialog", { name: "Empty every table?" })).getByRole("button", { name: "Empty tables" });
     fireEvent.click(confirmTruncate);
     await waitFor(() => {
       expect(confirmTruncate).toHaveAttribute("aria-disabled", "true");
@@ -6076,10 +5874,18 @@ describe("App session and login", () => {
     const items = within(stack).getAllByRole("listitem");
     const postgresTerms = within(items[0] as HTMLElement).getAllByRole("term");
     expect(postgresTerms[postgresTerms.length - 1]).toHaveTextContent("Rotation eligible");
-    expect(within(items[0] as HTMLElement).getByText("Rotation eligible").closest("div")).toHaveTextContent("No");
+    expect(
+      within(items[0] as HTMLElement)
+        .getByText("Rotation eligible")
+        .closest("div"),
+    ).toHaveTextContent("No");
     const projectTerms = within(items[1] as HTMLElement).getAllByRole("term");
     expect(projectTerms[projectTerms.length - 1]).toHaveTextContent("Rotation eligible");
-    expect(within(items[1] as HTMLElement).getByText("Rotation eligible").closest("div")).toHaveTextContent("Yes");
+    expect(
+      within(items[1] as HTMLElement)
+        .getByText("Rotation eligible")
+        .closest("div"),
+    ).toHaveTextContent("Yes");
 
     const article = screen.getByRole("heading", { name: "Security overview" }).closest("article");
     expect(article).not.toBeNull();
@@ -6115,7 +5921,11 @@ describe("App session and login", () => {
     expect(postgresCells[postgresCells.length - 1]).toHaveTextContent("—");
     const stack = screen.getByRole("list", { name: "Database security" });
     const items = within(stack).getAllByRole("listitem");
-    expect(within(items[0] as HTMLElement).getByText("Rotation eligible").closest("div")).toHaveTextContent("—");
+    expect(
+      within(items[0] as HTMLElement)
+        .getByText("Rotation eligible")
+        .closest("div"),
+    ).toHaveTextContent("—");
   });
 
   it("shows Missing vault entries when cluster saved_credential is ok", async () => {
@@ -6284,9 +6094,7 @@ describe("App session and login", () => {
     render(<App />);
     expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
     goToSecurityOverview();
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Only the first 500 databases and connection groups are shown.",
-    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("Only the first 500 databases and connection groups are shown.");
     expect(screen.getByRole("table", { name: "Database security" })).toBeInTheDocument();
   });
 
@@ -6339,9 +6147,7 @@ describe("App session and login", () => {
     render(<App />);
     expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
     goToSecurityOverview();
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Your session has expired. Sign in again to continue.",
-    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("Your session has expired. Sign in again to continue.");
     expect(screen.queryByText("should-not-appear")).not.toBeInTheDocument();
     expect(screen.queryByText("leaked-connection")).not.toBeInTheDocument();
     expect(screen.queryByText("99")).not.toBeInTheDocument();
@@ -6632,11 +6438,7 @@ describe("App session and login", () => {
       }
       if (isAuditUrl(url)) {
         return jsonResponse(200, {
-          events: [
-            auditEvent({ id: 9, actor: "first-shown" }),
-            auditEvent({ id: 3, actor: "second-shown" }),
-            auditEvent({ id: 7, actor: "third-shown" }),
-          ],
+          events: [auditEvent({ id: 9, actor: "first-shown" }), auditEvent({ id: 3, actor: "second-shown" }), auditEvent({ id: 7, actor: "third-shown" })],
           has_more: false,
           limit: 50,
         });
@@ -6688,9 +6490,7 @@ describe("App session and login", () => {
     }
     const isolates = [...document.querySelectorAll(".bidi-isolate")];
     expect(isolates.some((node) => (node.textContent ?? "").includes("\uFFFD"))).toBe(true);
-    expect(isolates.some((node) => (node.textContent ?? "").includes("admin\uFFFD") && node.classList.contains("bidi-isolate"))).toBe(
-      true,
-    );
+    expect(isolates.some((node) => (node.textContent ?? "").includes("admin\uFFFD") && node.classList.contains("bidi-isolate"))).toBe(true);
     expect(isolates.length).toBeGreaterThan(0);
     for (const stamp of document.querySelectorAll("time")) {
       expect(stamp.getAttribute("dateTime") ?? "").not.toContain("\u202E");
@@ -7189,9 +6989,7 @@ describe("App session and login", () => {
     releaseFirstList();
     fireEvent.click(screen.getByRole("link", { name: "Databases" }));
     expect(await screen.findByRole("heading", { name: "Databases" })).toBeInTheDocument();
-    expect(
-      await within(screen.getByRole("main")).findByRole("button", { name: "Create database" }),
-    ).toBeInTheDocument();
+    expect(await within(screen.getByRole("main")).findByRole("button", { name: "Create database" })).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Create database" })).not.toBeInTheDocument();
   });
 
@@ -7303,9 +7101,7 @@ describe("App session and login", () => {
       return unknownApi(url);
     });
     render(<App />);
-    expect(await screen.findByLabelText("Health: Healthy. Open Overview")).toHaveClass(
-      "aggregate-health-healthy",
-    );
+    expect(await screen.findByLabelText("Health: Healthy. Open Overview")).toHaveClass("aggregate-health-healthy");
   });
 
   it("rejects an empty status envelope without painting cards or recent audit", async () => {
@@ -7320,9 +7116,7 @@ describe("App session and login", () => {
     });
     render(<App />);
     expect(await screen.findByRole("alert")).toHaveTextContent("Redgres did not answer, so it is not known what is running.");
-    expect(await screen.findByLabelText("Health: No answer. Open Overview")).toHaveClass(
-      "aggregate-health-unavailable",
-    );
+    expect(await screen.findByLabelText("Health: No answer. Open Overview")).toHaveClass("aggregate-health-unavailable");
     expect(screen.queryByRole("heading", { name: "Redgres state" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Recent audit" })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Quick create" })).not.toBeInTheDocument();
@@ -7830,9 +7624,7 @@ describe("App session and login", () => {
     expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
     expect(await screen.findByText("Loading recent audit.")).toHaveAttribute("role", "status");
     fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
-    fireEvent.click(
-      within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Documentation" }),
-    );
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Documentation" }));
     expect(await screen.findByRole("heading", { name: "Documentation" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Recent audit" })).not.toBeInTheDocument();
     expect(screen.queryByText("leftover-audit-action")).not.toBeInTheDocument();
@@ -7915,9 +7707,7 @@ describe("App session and login", () => {
     });
     const countAfterTools = fetch.mock.calls.filter((call) => isAuditUrl(String(call[0]))).length;
     fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
-    fireEvent.click(
-      within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Documentation" }),
-    );
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Documentation" }));
     expect(await screen.findByRole("heading", { name: "Documentation" })).toBeInTheDocument();
     goToPermissionPresets();
     expect(await screen.findByRole("heading", { name: "Permission presets" })).toBeInTheDocument();
@@ -7926,10 +7716,7 @@ describe("App session and login", () => {
     goToAclUsers();
     expect(await screen.findByRole("heading", { name: "ACL users" })).toBeInTheDocument();
     expect(fetch.mock.calls.filter((call) => isAuditUrl(String(call[0]))).length).toBe(countAfterTools);
-    expect(fetch.mock.calls.map((call) => String(call[0])).filter(isAuditUrl)).toEqual([
-      "/api/v1/audit?limit=8",
-      "/api/v1/audit?limit=100",
-    ]);
+    expect(fetch.mock.calls.map((call) => String(call[0])).filter(isAuditUrl)).toEqual(["/api/v1/audit?limit=8", "/api/v1/audit?limit=100"]);
   });
 
   it("paints no tool link anchors when session omits tool_links and status is not_configured", async () => {
@@ -8112,9 +7899,7 @@ describe("App session and login", () => {
     expect(screen.getByRole("button", { name: "admin" })).toBeInTheDocument();
     const urls = fetch.mock.calls.map((call) => String(call[0]));
     const loginIndex = urls.findIndex((url) => url.includes("/api/v1/auth/login"));
-    const sessionAfterLogin = urls.findIndex(
-      (url, index) => index > loginIndex && url.includes("/api/v1/session"),
-    );
+    const sessionAfterLogin = urls.findIndex((url, index) => index > loginIndex && url.includes("/api/v1/session"));
     const statusIndex = urls.findIndex((url) => isStatusUrl(url));
     expect(loginIndex).toBeGreaterThanOrEqual(0);
     expect(sessionAfterLogin).toBeGreaterThan(loginIndex);
@@ -8731,10 +8516,7 @@ describe("App session and login", () => {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "acl-inspect".padEnd(64, "0") });
       }
       if (isRedisUsersListUrl(url)) {
-        return redisAclListOk([
-          redisAclListItem(),
-          redisAclListItem({ username: "project_b", key_pattern: "project_b:*" }),
-        ]);
+        return redisAclListOk([redisAclListItem(), redisAclListItem({ username: "project_b", key_pattern: "project_b:*" })]);
       }
       if (isRedisUserDetailUrl(url, "project_a")) {
         return redisAclDetailOk();
@@ -9073,9 +8855,7 @@ describe("App session and login", () => {
     expect(body).not.toHaveProperty("enabled");
     expect(body).not.toHaveProperty("queue_kind");
     expect(body).not.toHaveProperty("custom");
-    const getCalls = fetch.mock.calls.filter(
-      (call) => isRedisUsersListUrl(String(call[0])) && !isRedisUsersCreate(String(call[0]), call[1]),
-    );
+    const getCalls = fetch.mock.calls.filter((call) => isRedisUsersListUrl(String(call[0])) && !isRedisUsersCreate(String(call[0]), call[1]));
     expect(getCalls.length).toBeGreaterThan(1);
     expect(getCalls.every((call) => new Headers(call[1]?.headers).get("X-CSRF-Token") === null)).toBe(true);
   });
@@ -9108,9 +8888,7 @@ describe("App session and login", () => {
     await waitFor(() => {
       expect(fetch.mock.calls.some((call) => isRedisUsersCreate(String(call[0]), call[1]))).toBe(true);
     });
-    const readOnlyBody = JSON.parse(
-      String(fetch.mock.calls.find((call) => isRedisUsersCreate(String(call[0]), call[1]))?.[1]?.body),
-    );
+    const readOnlyBody = JSON.parse(String(fetch.mock.calls.find((call) => isRedisUsersCreate(String(call[0]), call[1]))?.[1]?.body));
     expect(readOnlyBody).toEqual({ username: "project_a", key_pattern: "project_a:*", preset: "read-only" });
     expect(readOnlyBody).not.toHaveProperty("queue_kind");
     expect(readOnlyBody).not.toHaveProperty("password");
@@ -9127,9 +8905,7 @@ describe("App session and login", () => {
     await waitFor(() => {
       expect(fetch.mock.calls.filter((call) => isRedisUsersCreate(String(call[0]), call[1])).length).toBe(2);
     });
-    const createBodies = fetch.mock.calls
-      .filter((call) => isRedisUsersCreate(String(call[0]), call[1]))
-      .map((call) => JSON.parse(String(call[1]?.body)));
+    const createBodies = fetch.mock.calls.filter((call) => isRedisUsersCreate(String(call[0]), call[1])).map((call) => JSON.parse(String(call[1]?.body)));
     expect(createBodies[1]).toEqual({
       username: "project_a",
       key_pattern: "project_a:*",
@@ -9279,9 +9055,7 @@ describe("App session and login", () => {
     await waitFor(() => {
       expect(fetch.mock.calls.some((call) => isRedisUsersCreate(String(call[0]), call[1]))).toBe(true);
     });
-    const body = JSON.parse(
-      String(fetch.mock.calls.find((call) => isRedisUsersCreate(String(call[0]), call[1]))?.[1]?.body),
-    );
+    const body = JSON.parse(String(fetch.mock.calls.find((call) => isRedisUsersCreate(String(call[0]), call[1]))?.[1]?.body));
     expect(body).toEqual({ username: "project_a", key_pattern: "project_a:*", preset: "read-only" });
     expect(body).not.toHaveProperty("commands");
     expect(body).not.toHaveProperty("password");
@@ -9299,44 +9073,41 @@ describe("App session and login", () => {
       body: { error: { code: "dependency_unavailable", message: "Redis is unavailable." } },
       copy: "Redis did not answer, so the commands cannot be listed.",
     },
-  ] as const)(
-    "disables Create and invents no commands when create GET /commands is $status",
-    async ({ status, body, copy }) => {
-      const fetch = stubFetch((url, init) => {
-        if (url.includes("/api/v1/session")) {
-          return jsonResponse(200, {
-            owner: { username: "admin" },
-            csrf_token: `acl-create-cmds-${status}`.padEnd(64, "0"),
-          });
-        }
-        if (isRedisUsersCreate(url, init)) {
-          return redisAclCreate201();
-        }
-        if (isRedisUsersListUrl(url)) {
-          return redisAclListOk([redisAclListItem()]);
-        }
-        if (isRedisCommandsUrl(url)) {
-          return jsonResponse(status, body);
-        }
-        return unknownApi(url);
-      });
-      render(<App />);
-      expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
-      goToAclUsers();
-      fireEvent.click(await screen.findByRole("button", { name: "Create ACL user" }));
-      const dialog = await screen.findByRole("dialog", { name: "Create ACL user" });
-      fireEvent.change(within(dialog).getByLabelText("Username"), { target: { value: "project_a" } });
-      choose(dialog, "Permission preset", "Custom");
-      expect(await within(dialog).findByRole("alert")).toHaveTextContent(copy);
-      expect(within(dialog).getByLabelText("Key prefix")).not.toHaveAttribute("aria-invalid");
-      expect(within(dialog).getByRole("button", { name: "Create" })).toBeDisabled();
-      expect(within(dialog).queryByRole("checkbox")).not.toBeInTheDocument();
-      expect(within(dialog).queryByRole("checkbox", { name: "get" })).not.toBeInTheDocument();
-      expect(within(dialog).queryByRole("checkbox", { name: "set" })).not.toBeInTheDocument();
-      expect(fetch.mock.calls.some((call) => isRedisCommandsUrl(String(call[0])))).toBe(true);
-      expect(fetch.mock.calls.every((call) => !isRedisUsersCreate(String(call[0]), call[1]))).toBe(true);
-    },
-  );
+  ] as const)("disables Create and invents no commands when create GET /commands is $status", async ({ status, body, copy }) => {
+    const fetch = stubFetch((url, init) => {
+      if (url.includes("/api/v1/session")) {
+        return jsonResponse(200, {
+          owner: { username: "admin" },
+          csrf_token: `acl-create-cmds-${status}`.padEnd(64, "0"),
+        });
+      }
+      if (isRedisUsersCreate(url, init)) {
+        return redisAclCreate201();
+      }
+      if (isRedisUsersListUrl(url)) {
+        return redisAclListOk([redisAclListItem()]);
+      }
+      if (isRedisCommandsUrl(url)) {
+        return jsonResponse(status, body);
+      }
+      return unknownApi(url);
+    });
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
+    goToAclUsers();
+    fireEvent.click(await screen.findByRole("button", { name: "Create ACL user" }));
+    const dialog = await screen.findByRole("dialog", { name: "Create ACL user" });
+    fireEvent.change(within(dialog).getByLabelText("Username"), { target: { value: "project_a" } });
+    choose(dialog, "Permission preset", "Custom");
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(copy);
+    expect(within(dialog).getByLabelText("Key prefix")).not.toHaveAttribute("aria-invalid");
+    expect(within(dialog).getByRole("button", { name: "Create" })).toBeDisabled();
+    expect(within(dialog).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("checkbox", { name: "get" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("checkbox", { name: "set" })).not.toBeInTheDocument();
+    expect(fetch.mock.calls.some((call) => isRedisCommandsUrl(String(call[0])))).toBe(true);
+    expect(fetch.mock.calls.every((call) => !isRedisUsersCreate(String(call[0]), call[1]))).toBe(true);
+  });
 
   it("aborts create GET /commands when leaving Custom", async () => {
     let releaseCommands: () => void = () => {};
@@ -9555,10 +9326,7 @@ describe("App session and login", () => {
         return redisAclCreate201();
       }
       if (isRedisUsersListUrl(url)) {
-        return redisAclListOk([
-          redisAclListItem(),
-          redisAclListItem({ username: "project_b", key_pattern: "project_b:*" }),
-        ]);
+        return redisAclListOk([redisAclListItem(), redisAclListItem({ username: "project_b", key_pattern: "project_b:*" })]);
       }
       if (isRedisUserDetailUrl(url, "project_b")) {
         return redisAclDetailOk({
@@ -9766,30 +9534,27 @@ describe("App session and login", () => {
     expect(await within(details).findByRole("button", { name: "Disable" })).toBeInTheDocument();
   });
 
-  it.each(["not_configured", "unavailable"] as const)(
-    "hides Enable and Disable when the ACL list is %s",
-    async (state) => {
-      stubFetch((url) => {
-        if (url.includes("/api/v1/session")) {
-          return jsonResponse(200, { owner: { username: "admin" }, csrf_token: `acl-toggle-${state}`.padEnd(64, "0") });
-        }
-        if (isRedisUsersListUrl(url)) {
-          return jsonResponse(200, {
-            state,
-            ...(state === "unavailable" ? { reason: "unreachable" } : { users: [] }),
-            request_id: "77777777777777777777777777777777",
-          });
-        }
-        return unknownApi(url);
-      });
-      render(<App />);
-      expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
-      goToAclUsers();
-      expect(await screen.findByRole("alert")).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "Enable" })).not.toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "Disable" })).not.toBeInTheDocument();
-    },
-  );
+  it.each(["not_configured", "unavailable"] as const)("hides Enable and Disable when the ACL list is %s", async (state) => {
+    stubFetch((url) => {
+      if (url.includes("/api/v1/session")) {
+        return jsonResponse(200, { owner: { username: "admin" }, csrf_token: `acl-toggle-${state}`.padEnd(64, "0") });
+      }
+      if (isRedisUsersListUrl(url)) {
+        return jsonResponse(200, {
+          state,
+          ...(state === "unavailable" ? { reason: "unreachable" } : { users: [] }),
+          request_id: "77777777777777777777777777777777",
+        });
+      }
+      return unknownApi(url);
+    });
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
+    goToAclUsers();
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Enable" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Disable" })).not.toBeInTheDocument();
+  });
 
   it("does not show Enable or Disable on the login route", async () => {
     const fetch = stubFetch((url) => {
@@ -9803,13 +9568,9 @@ describe("App session and login", () => {
     expect(screen.queryByRole("button", { name: "Enable" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Disable" })).not.toBeInTheDocument();
     expect(
-      fetch.mock.calls.every(
-        (call) => !isRedisUserEnable(String(call[0]), "project_a", call[1]) && !isRedisUserDisable(String(call[0]), "project_a", call[1]),
-      ),
+      fetch.mock.calls.every((call) => !isRedisUserEnable(String(call[0]), "project_a", call[1]) && !isRedisUserDisable(String(call[0]), "project_a", call[1])),
     ).toBe(true);
-    expect(fetch.mock.calls.every((call) => !String(call[0]).includes("/enable") && !String(call[0]).includes("/disable"))).toBe(
-      true,
-    );
+    expect(fetch.mock.calls.every((call) => !String(call[0]).includes("/enable") && !String(call[0]).includes("/disable"))).toBe(true);
   });
 
   it("POSTs disable with CSRF, an empty body, and no password", async () => {
@@ -9882,10 +9643,7 @@ describe("App session and login", () => {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "acl-toggle-200".padEnd(64, "0") });
       }
       if (isRedisUsersListUrl(url)) {
-        return redisAclListOk([
-          redisAclListItem(),
-          redisAclListItem({ username: "project_b", key_pattern: "project_b:*" }),
-        ]);
+        return redisAclListOk([redisAclListItem(), redisAclListItem({ username: "project_b", key_pattern: "project_b:*" })]);
       }
       if (isRedisUserDetailUrl(url, "project_a")) {
         return redisAclDetailOk();
@@ -10200,29 +9958,26 @@ describe("App session and login", () => {
     expect(await within(details).findByRole("button", { name: "Rotate" })).toBeInTheDocument();
   });
 
-  it.each(["not_configured", "unavailable"] as const)(
-    "hides Rotate when the ACL list is %s",
-    async (state) => {
-      stubFetch((url) => {
-        if (url.includes("/api/v1/session")) {
-          return jsonResponse(200, { owner: { username: "admin" }, csrf_token: `acl-rotate-${state}`.padEnd(64, "0") });
-        }
-        if (isRedisUsersListUrl(url)) {
-          return jsonResponse(200, {
-            state,
-            ...(state === "unavailable" ? { reason: "unreachable" } : { users: [] }),
-            request_id: "77777777777777777777777777777777",
-          });
-        }
-        return unknownApi(url);
-      });
-      render(<App />);
-      expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
-      goToAclUsers();
-      expect(await screen.findByRole("alert")).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "Rotate" })).not.toBeInTheDocument();
-    },
-  );
+  it.each(["not_configured", "unavailable"] as const)("hides Rotate when the ACL list is %s", async (state) => {
+    stubFetch((url) => {
+      if (url.includes("/api/v1/session")) {
+        return jsonResponse(200, { owner: { username: "admin" }, csrf_token: `acl-rotate-${state}`.padEnd(64, "0") });
+      }
+      if (isRedisUsersListUrl(url)) {
+        return jsonResponse(200, {
+          state,
+          ...(state === "unavailable" ? { reason: "unreachable" } : { users: [] }),
+          request_id: "77777777777777777777777777777777",
+        });
+      }
+      return unknownApi(url);
+    });
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
+    goToAclUsers();
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Rotate" })).not.toBeInTheDocument();
+  });
 
   it("shows rotate confirm copy and does not POST until Rotate now", async () => {
     const fetch = stubFetch((url) => {
@@ -10673,29 +10428,26 @@ describe("App session and login", () => {
     expect(await within(details).findByRole("button", { name: "Edit permissions" })).toBeInTheDocument();
   });
 
-  it.each(["not_configured", "unavailable"] as const)(
-    "hides Edit permissions when the ACL list is %s",
-    async (state) => {
-      stubFetch((url) => {
-        if (url.includes("/api/v1/session")) {
-          return jsonResponse(200, { owner: { username: "admin" }, csrf_token: `acl-patch-${state}`.padEnd(64, "0") });
-        }
-        if (isRedisUsersListUrl(url)) {
-          return jsonResponse(200, {
-            state,
-            ...(state === "unavailable" ? { reason: "unreachable" } : { users: [] }),
-            request_id: "77777777777777777777777777777777",
-          });
-        }
-        return unknownApi(url);
-      });
-      render(<App />);
-      expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
-      goToAclUsers();
-      expect(await screen.findByRole("alert")).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "Edit permissions" })).not.toBeInTheDocument();
-    },
-  );
+  it.each(["not_configured", "unavailable"] as const)("hides Edit permissions when the ACL list is %s", async (state) => {
+    stubFetch((url) => {
+      if (url.includes("/api/v1/session")) {
+        return jsonResponse(200, { owner: { username: "admin" }, csrf_token: `acl-patch-${state}`.padEnd(64, "0") });
+      }
+      if (isRedisUsersListUrl(url)) {
+        return jsonResponse(200, {
+          state,
+          ...(state === "unavailable" ? { reason: "unreachable" } : { users: [] }),
+          request_id: "77777777777777777777777777777777",
+        });
+      }
+      return unknownApi(url);
+    });
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
+    goToAclUsers();
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Edit permissions" })).not.toBeInTheDocument();
+  });
 
   it("prefills named presets without Custom, commands, username, or GET /presets", async () => {
     const fetch = stubFetch((url) => {
@@ -10808,9 +10560,7 @@ describe("App session and login", () => {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "acl-patch-queue".padEnd(64, "0") });
       }
       if (isRedisUsersListUrl(url)) {
-        return redisAclListOk([
-          redisAclListItem({ preset: "queue-worker", key_pattern: "project_a:*" }),
-        ]);
+        return redisAclListOk([redisAclListItem({ preset: "queue-worker", key_pattern: "project_a:*" })]);
       }
       if (isRedisUserPatch(url, "project_a", init)) {
         return redisAclPatch200({ key_pattern: "project_a:*" });
@@ -10837,9 +10587,7 @@ describe("App session and login", () => {
     await waitFor(() => {
       expect(fetch.mock.calls.some((call) => isRedisUserPatch(String(call[0]), "project_a", call[1]))).toBe(true);
     });
-    const readOnlyBody = JSON.parse(
-      String(fetch.mock.calls.find((call) => isRedisUserPatch(String(call[0]), "project_a", call[1]))?.[1]?.body),
-    );
+    const readOnlyBody = JSON.parse(String(fetch.mock.calls.find((call) => isRedisUserPatch(String(call[0]), "project_a", call[1]))?.[1]?.body));
     expect(readOnlyBody).toEqual({ key_pattern: "project_a:*", preset: "read-only" });
     expect(readOnlyBody).not.toHaveProperty("queue_kind");
     expect(readOnlyBody).not.toHaveProperty("username");
@@ -10920,10 +10668,7 @@ describe("App session and login", () => {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "acl-patch-200".padEnd(64, "0") });
       }
       if (isRedisUsersListUrl(url)) {
-        return redisAclListOk([
-          redisAclListItem(),
-          redisAclListItem({ username: "project_b", key_pattern: "project_b:*" }),
-        ]);
+        return redisAclListOk([redisAclListItem(), redisAclListItem({ username: "project_b", key_pattern: "project_b:*" })]);
       }
       if (isRedisUserPatch(url, "project_a", init)) {
         return redisAclPatch200();
@@ -11161,10 +10906,7 @@ describe("App session and login", () => {
         return jsonResponse(200, { ok: true });
       }
       if (isRedisUsersListUrl(url)) {
-        return redisAclListOk([
-          redisAclListItem(),
-          redisAclListItem({ username: "project_b", key_pattern: "project_b:*" }),
-        ]);
+        return redisAclListOk([redisAclListItem(), redisAclListItem({ username: "project_b", key_pattern: "project_b:*" })]);
       }
       if (isRedisUserPatch(url, "project_a", init)) {
         return jsonResponse(503, { error: { code: "dependency_unavailable", message: "Redis is unavailable." } });
@@ -11233,9 +10975,7 @@ describe("App session and login", () => {
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "owner-secret-15" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("button", { name: "admin" })).toBeInTheDocument();
-    expect(
-      fetch.mock.calls.every((call) => String(call[1]?.method ?? "").toUpperCase() !== "PATCH"),
-    ).toBe(true);
+    expect(fetch.mock.calls.every((call) => String(call[1]?.method ?? "").toUpperCase() !== "PATCH")).toBe(true);
     expect(fetch.mock.calls.every((call) => !isRedisCommandsUrl(String(call[0])))).toBe(true);
     expect(screen.queryByRole("button", { name: "Edit permissions" })).not.toBeInTheDocument();
   });
@@ -11428,29 +11168,26 @@ describe("App session and login", () => {
     expect(await within(details).findByRole("button", { name: "Delete" })).toBeInTheDocument();
   });
 
-  it.each(["not_configured", "unavailable"] as const)(
-    "hides Delete when the ACL list is %s",
-    async (state) => {
-      stubFetch((url) => {
-        if (url.includes("/api/v1/session")) {
-          return jsonResponse(200, { owner: { username: "admin" }, csrf_token: `acl-delete-${state}`.padEnd(64, "0") });
-        }
-        if (isRedisUsersListUrl(url)) {
-          return jsonResponse(200, {
-            state,
-            ...(state === "unavailable" ? { reason: "unreachable" } : { users: [] }),
-            request_id: "77777777777777777777777777777777",
-          });
-        }
-        return unknownApi(url);
-      });
-      render(<App />);
-      expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
-      goToAclUsers();
-      expect(await screen.findByRole("alert")).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
-    },
-  );
+  it.each(["not_configured", "unavailable"] as const)("hides Delete when the ACL list is %s", async (state) => {
+    stubFetch((url) => {
+      if (url.includes("/api/v1/session")) {
+        return jsonResponse(200, { owner: { username: "admin" }, csrf_token: `acl-delete-${state}`.padEnd(64, "0") });
+      }
+      if (isRedisUsersListUrl(url)) {
+        return jsonResponse(200, {
+          state,
+          ...(state === "unavailable" ? { reason: "unreachable" } : { users: [] }),
+          request_id: "77777777777777777777777777777777",
+        });
+      }
+      return unknownApi(url);
+    });
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
+    goToAclUsers();
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
+  });
 
   it("shows delete confirm copy and does not DELETE until fields are valid and Confirm is used", async () => {
     const fetch = stubFetch((url) => {
@@ -11571,9 +11308,7 @@ describe("App session and login", () => {
     expect(document.body.textContent).not.toContain("owner-secret-15");
     expect(await screen.findByRole("button", { name: /project_b/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /project_a/ })).not.toBeInTheDocument();
-    const listGets = fetch.mock.calls.filter(
-      (call) => isRedisUsersListUrl(String(call[0])) && !isRedisUsersCreate(String(call[0]), call[1]),
-    );
+    const listGets = fetch.mock.calls.filter((call) => isRedisUsersListUrl(String(call[0])) && !isRedisUsersCreate(String(call[0]), call[1]));
     expect(listGets.length).toBeGreaterThan(1);
     expect(setItem).not.toHaveBeenCalled();
     setItem.mockRestore();
@@ -11800,10 +11535,7 @@ describe("App session and login", () => {
         return jsonResponse(200, { ok: true });
       }
       if (isRedisUsersListUrl(url)) {
-        return redisAclListOk([
-          redisAclListItem(),
-          redisAclListItem({ username: "project_b", key_pattern: "project_b:*" }),
-        ]);
+        return redisAclListOk([redisAclListItem(), redisAclListItem({ username: "project_b", key_pattern: "project_b:*" })]);
       }
       if (isRedisUserDetailUrl(url, "project_a")) {
         return redisAclDetailOk();
@@ -11958,9 +11690,7 @@ describe("App session and login", () => {
     expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
     goToPermissionPresets();
     expect(await screen.findByRole("heading", { name: "Permission presets" })).toBeInTheDocument();
-    expect(
-      screen.getByText("An ACL user runs the commands of its preset and no others."),
-    ).toBeInTheDocument();
+    expect(screen.getByText("An ACL user runs the commands of its preset and no others.")).toBeInTheDocument();
     expect(screen.queryByText("This adapter is not available yet.")).not.toBeInTheDocument();
     expect(screen.queryByText("This view is not available yet.")).not.toBeInTheDocument();
     const header = screen.getByRole("heading", { name: "Permission presets" }).closest("header");
@@ -11986,10 +11716,7 @@ describe("App session and login", () => {
         return redisAclListOk([redisAclListItem()]);
       }
       if (isRedisPresetsUrl(url)) {
-        return redisPresetsOk([
-          ...redisNamedPresetCatalog(),
-          { preset: "custom", commands: ["eval"] },
-        ]);
+        return redisPresetsOk([...redisNamedPresetCatalog(), { preset: "custom", commands: ["eval"] }]);
       }
       return unknownApi(url);
     });
@@ -12043,9 +11770,7 @@ describe("App session and login", () => {
     render(<App />);
     expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
     goToPermissionPresets();
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Your session has expired. Sign in again to continue.",
-    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("Your session has expired. Sign in again to continue.");
     expect(screen.queryByRole("heading", { name: "Cache read/write" })).not.toBeInTheDocument();
     expect(screen.queryByText("leaked-cmd")).not.toBeInTheDocument();
     expect(screen.queryByText("get")).not.toBeInTheDocument();
@@ -12196,9 +11921,7 @@ describe("App session and login", () => {
     expect(await screen.findByRole("heading", { name: "Permission presets" })).toBeInTheDocument();
     expect(await screen.findByRole("status")).toHaveTextContent("Loading presets.");
     fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
-    fireEvent.click(
-      within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Documentation" }),
-    );
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Documentation" }));
     expect(await screen.findByRole("heading", { name: "Documentation" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Permission presets" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Cache read/write" })).not.toBeInTheDocument();
@@ -12439,19 +12162,11 @@ describe("The services on Overview", () => {
 });
 
 describe("Documentation catalog", () => {
-  const articleTitles = [
-    "Using search",
-    "PostgreSQL databases",
-    "Redis keys",
-    "Redis ACL users",
-    "Passwords and tickets",
-  ] as const;
+  const articleTitles = ["Using search", "PostgreSQL databases", "Redis keys", "Redis ACL users", "Passwords and tickets"] as const;
 
   function goToDocs() {
     fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
-    fireEvent.click(
-      within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Documentation" }),
-    );
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Navigation" })).getByRole("link", { name: "Documentation" }));
   }
 
   async function landOnShell() {
@@ -12478,9 +12193,7 @@ describe("Documentation catalog", () => {
       for (let i = 0; i < store.length; i += 1) {
         const key = store.key(i) ?? "";
         const value = store.getItem(key) ?? "";
-        expect(`${key}=${value}`).not.toMatch(
-          /using-search|postgres-databases|redis-keys|redis-acl-users|credentials|focusArticle/,
-        );
+        expect(`${key}=${value}`).not.toMatch(/using-search|postgres-databases|redis-keys|redis-acl-users|credentials|focusArticle/);
       }
     }
   }

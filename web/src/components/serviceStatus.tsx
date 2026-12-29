@@ -36,11 +36,7 @@ export function presentation(state: string | undefined): { text: string; tone: T
 }
 
 export function StateText({ text, tone }: { text: string; tone: Tone }) {
-  return (
-    <p className={tone === "ok" ? "status-ok" : tone === "unavailable" ? "status-unavailable" : "not-connected"}>
-      {text}
-    </p>
-  );
+  return <p className={tone === "ok" ? "status-ok" : tone === "unavailable" ? "status-unavailable" : "not-connected"}>{text}</p>;
 }
 
 export function indexById(components: StatusComponent[] | null): Map<string, StatusComponent> {

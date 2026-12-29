@@ -57,7 +57,18 @@ export default function FilePanel({ upload: { sending, error }, file, silentSinc
     );
   }
   if (file === null) {
-    return error ? <Refused title="The file was not opened." reason={error} choose="Choose it again" file={null} busy={busy} go={go} onChoose={onChoose} onForget={onForget} /> : null;
+    return error ? (
+      <Refused
+        title="The file was not opened."
+        reason={error}
+        choose="Choose it again"
+        file={null}
+        busy={busy}
+        go={go}
+        onChoose={onChoose}
+        onForget={onForget}
+      />
+    ) : null;
   }
   const name = <FileName name={file.name} />;
   if (file.state === "opening") {
@@ -72,7 +83,18 @@ export default function FilePanel({ upload: { sending, error }, file, silentSinc
     );
   }
   if (file.state === "failed" && file.failed !== "wrong_password") {
-    return <Refused title={<>{name} was not opened.</>} reason={whyNot(file)} choose={isHere(file) ? "Open it" : "Choose a file"} file={file} busy={busy} go={go} onChoose={onChoose} onForget={onForget} />;
+    return (
+      <Refused
+        title={<>{name} was not opened.</>}
+        reason={whyNot(file)}
+        choose={isHere(file) ? "Open it" : "Choose a file"}
+        file={file}
+        busy={busy}
+        go={go}
+        onChoose={onChoose}
+        onForget={onForget}
+      />
+    );
   }
   if (file.state === "sending") {
     const here = (
@@ -199,8 +221,7 @@ function ForgetButton({ file, onForget }: { file: BackupFile | null; onForget: (
           title="Delete what was uploaded?"
           intro={
             <>
-              The server has {plainSize(file.received_bytes)} of <FileName name={file.name} />. To open it later you would have to upload
-              that again.
+              The server has {plainSize(file.received_bytes)} of <FileName name={file.name} />. To open it later you would have to upload that again.
             </>
           }
           confirmLabel="Delete"

@@ -36,7 +36,8 @@ export const permissions: Record<ChangeKind, Permission> = {
     label: "Delete databases",
     about: "Only with a tested backup of which there is a copy outside this server.",
     title: "Allow deleting databases?",
-    intro: "You can then delete a project database. Each time Redgres still asks for a tested backup and a copy of it outside this server. A download counts, and so does a copy that Redgres sent.",
+    intro:
+      "You can then delete a project database. Each time Redgres still asks for a tested backup and a copy of it outside this server. A download counts, and so does a copy that Redgres sent.",
   },
   redis_key_edit: {
     label: "Change Redis values",
@@ -157,11 +158,7 @@ export function useChangeSwitches(csrf: string) {
         return;
       }
       setPassword("");
-      setError(
-        result.body.error?.code === "reauth_required"
-          ? wrongOwnerPassword
-          : errorMessage(result.body, notSaved),
-      );
+      setError(result.body.error?.code === "reauth_required" ? wrongOwnerPassword : errorMessage(result.body, notSaved));
     } catch {
       setError(notSaved);
     }

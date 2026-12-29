@@ -111,7 +111,7 @@ export default function SetupPage({ link, onCreated }: SetupPageProps) {
       },
     );
     return () => controller.abort();
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- lockout.start only sets
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- lockout.start only sets
   }, [link, whole, attempt]);
 
   // What was there is gone, and the focus with it. A text is read from its heading. The other way does this itself.
@@ -166,9 +166,7 @@ export default function SetupPage({ link, onCreated }: SetupPageProps) {
         setUsernameProblem("This username cannot be used.");
         usernameRef.current?.focus();
       } else if (fields?.password) {
-        setPasswordProblem(
-          fields.password === "too_long" ? "This password is too long." : `Use at least ${minimumLength} characters, and not your username.`,
-        );
+        setPasswordProblem(fields.password === "too_long" ? "This password is too long." : `Use at least ${minimumLength} characters, and not your username.`);
         passwordRef.current?.focus();
       } else {
         setError(errorMessage(result.body, "Redgres did not answer, so your account may not be there yet."));
@@ -275,17 +273,10 @@ export default function SetupPage({ link, onCreated }: SetupPageProps) {
             {verdict.fine ? "The password is long enough." : ""}
           </p>
         </div>
-        <button
-          type="submit"
-          className="primary-button"
-          disabled={lockout.locked}
-          aria-disabled={submitting || checking || undefined}
-        >
+        <button type="submit" className="primary-button" disabled={lockout.locked} aria-disabled={submitting || checking || undefined}>
           {checking ? "Checking your link" : "Create account"}
         </button>
-        {isPrivateConnection() ? null : (
-          <p className="muted-copy">This address is not encrypted. Change this password once your domain works.</p>
-        )}
+        {isPrivateConnection() ? null : <p className="muted-copy">This address is not encrypted. Change this password once your domain works.</p>}
         <p className="login-or">
           <span>or</span>
         </p>

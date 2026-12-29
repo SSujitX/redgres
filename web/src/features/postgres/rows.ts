@@ -53,9 +53,7 @@ export function gridRows(page: RowPage, details: ColumnDetail[]): GridRow[] {
       id: page.refs?.[index] ?? String(index),
       number: (page.offset ?? 0) + index + 1,
       label:
-        keys.length > 0
-          ? keys.map((column) => `${column.name} ${cellValue(row[column.name]) ?? "NULL"}`).join(", ")
-          : `row ${(page.offset ?? 0) + index + 1}`,
+        keys.length > 0 ? keys.map((column) => `${column.name} ${cellValue(row[column.name]) ?? "NULL"}`).join(", ") : `row ${(page.offset ?? 0) + index + 1}`,
       cells: details.map((column) => ({ value: cellValue(row[column.name]), cut: cut.includes(column.name) })),
     };
   });
@@ -73,7 +71,5 @@ const refusals: Record<string, string> = {
 
 /** `{"0.email":"unique"}` by change and column. A new row names only the column. */
 export function refusalsByField(fields: Record<string, string> | undefined): Map<string, string> {
-  return new Map(
-    Object.entries(fields ?? {}).map(([name, reason]) => [name, refusals[reason] ?? "PostgreSQL refused this value."]),
-  );
+  return new Map(Object.entries(fields ?? {}).map(([name, reason]) => [name, refusals[reason] ?? "PostgreSQL refused this value."]));
 }

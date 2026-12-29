@@ -69,7 +69,9 @@ beforeEach(() => {
               : { saved_credential: { status: "missing" } },
           );
         case `${base}/shop/connection/reveal`:
-          return Response.json({ credential: { username: "app_shop", password, urls: { direct: url, ...(pgBouncer ? { pooled: pooledUrl } : {}), reach: "server" } } });
+          return Response.json({
+            credential: { username: "app_shop", password, urls: { direct: url, ...(pgBouncer ? { pooled: pooledUrl } : {}), reach: "server" } },
+          });
         default:
           return Response.json({ error: { code: "not_found", message: "Not found" } }, { status: 404 });
       }
@@ -108,7 +110,9 @@ describe("a database that was made by hand", () => {
       { name: "shop", owner: "app_shop", size: "42 MB", connection_count: 1, managed: true },
     ];
     render(<DatabasesPage csrf="c" />);
-    const rows = within(await screen.findByRole("list", { name: "Databases" })).getAllByRole("button").map(words);
+    const rows = within(await screen.findByRole("list", { name: "Databases" }))
+      .getAllByRole("button")
+      .map(words);
     expect(rows).toEqual([
       "blog Made by hand blog 8.0 MB 0 connections",
       "site1 Made by hand, closed to Redgres site1 Size unknown 2 connections",
@@ -117,11 +121,11 @@ describe("a database that was made by hand", () => {
   });
 
   it("says what does not work with it, and offers the command that hands it over", async () => {
-    details = { ...byHand, owner: "it's \"mine\"" };
+    details = { ...byHand, owner: 'it\'s "mine"' };
     const writeText = clipboard();
     const { region, onSelectArticle } = await open();
     const note = within(region).getByRole("region", { name: "Made by hand" });
-    expect(words(note)).toContain("Redgres has no rights on its user it's \"mine\". So it cannot change the password, copy, restore or delete this database");
+    expect(words(note)).toContain('Redgres has no rights on its user it\'s "mine". So it cannot change the password, copy, restore or delete this database');
     fireEvent.click(within(note).getByRole("button", { name: "Copy the command that hands the user over" }));
     await waitFor(() =>
       expect(writeText).toHaveBeenCalledWith(
@@ -154,7 +158,9 @@ describe("a database that was made by hand", () => {
     expect(words(region)).toContain("Rotate makes a new password and saves it.");
     // The list knows it as well.
     fireEvent.click(screen.getByRole("button", { name: "All databases" }));
-    const rows = within(await screen.findByRole("list", { name: "Databases" })).getAllByRole("button").map(words);
+    const rows = within(await screen.findByRole("list", { name: "Databases" }))
+      .getAllByRole("button")
+      .map(words);
     expect(rows).toEqual(["shop app_shop 42.0 MB 3 connections"]);
   });
 
@@ -184,7 +190,9 @@ describe("tables of another user", () => {
     expect((await within(index).findAllByRole("button")).map(words)).toEqual(["items 5", "orders postgres 9,000", "users postgres 12"]);
     expect(within(index).getByRole("button", { name: /^items/ })).toBeEnabled();
     expect(within(index).getByRole("button", { name: /^orders/ })).toBeDisabled();
-    expect(words(region)).toContain("2 tables belong to the user postgres, and the user of this database has no rights on them. So your application cannot use them.");
+    expect(words(region)).toContain(
+      "2 tables belong to the user postgres, and the user of this database has no rights on them. So your application cannot use them.",
+    );
     fireEvent.click(within(region).getByRole("button", { name: "How to repair that" }));
     expect(onSelectArticle).toHaveBeenLastCalledWith("postgres-databases", headingPlace("Tables of another user"));
   });
@@ -192,9 +200,16 @@ describe("tables of another user", () => {
   it("say so for one table, and for several owners", async () => {
     tables = [{ schema: "public", name: "orders", owner: "postgres", readable: false }];
     const { region } = await open();
-    await waitFor(() => expect(words(region)).toContain("1 table belongs to the user postgres, and the user of this database has no rights on it. So your application cannot use it."));
+    await waitFor(() =>
+      expect(words(region)).toContain(
+        "1 table belongs to the user postgres, and the user of this database has no rights on it. So your application cannot use it.",
+      ),
+    );
     cleanup();
-    tables = [{ schema: "public", name: "a", owner: "postgres", readable: false }, { schema: "public", name: "b", owner: "bob", readable: false }];
+    tables = [
+      { schema: "public", name: "a", owner: "postgres", readable: false },
+      { schema: "public", name: "b", owner: "bob", readable: false },
+    ];
     const again = await open();
     await waitFor(() => expect(words(again.region)).toContain("2 tables belong to other users"));
   });
@@ -242,7 +257,15 @@ describe("the connections of the user", () => {
 
   it("stay as they were when PostgreSQL refuses, and say why", async () => {
     limitAnswer = () =>
-      Response.json({ error: { code: "dependency_unavailable", message: "All 100 connections of PostgreSQL are in use. Stop a program that holds too many, then try again." } }, { status: 503 });
+      Response.json(
+        {
+          error: {
+            code: "dependency_unavailable",
+            message: "All 100 connections of PostgreSQL are in use. Stop a program that holds too many, then try again.",
+          },
+        },
+        { status: 503 },
+      );
     const { region } = await open();
     const dialog = await openLimit(region);
     fireEvent.change(within(dialog).getByLabelText("Connections at most"), { target: { value: "60" } });
@@ -291,7 +314,10 @@ describe("the URL for a kind of program", () => {
     expect(words(ticket)).not.toContain("uselibpqcompat");
   });
 
-  const choices = (inside: HTMLElement) => within(inside).getAllByRole("radio").map((radio) => words(radio.closest("label")!));
+  const choices = (inside: HTMLElement) =>
+    within(inside)
+      .getAllByRole("radio")
+      .map((radio) => words(radio.closest("label")!));
   const chosenAbout = (inside: HTMLElement) => within(inside).getByRole("group", { name: "Copy the URL for" });
 
   it("names the programs that lose rows at the pooled URL before one is chosen", async () => {
@@ -362,12 +388,15 @@ describe("the URL for a kind of program", () => {
     expect(writeText).toHaveBeenLastCalledWith(laravelLine);
   });
 
-  it.each(["Most programs", "Node.js with pg", "Go with lib/pq", "PHP, Laravel"])("says with %s that a copied URL contains the password, which the page masks", async (choice) => {
-    pgBouncer = true;
-    const { region } = await open();
-    fireEvent.click(within(region).getByLabelText(choice));
-    expect(words(region)).toContain("A copied URL contains the real password.");
-  });
+  it.each(["Most programs", "Node.js with pg", "Go with lib/pq", "PHP, Laravel"])(
+    "says with %s that a copied URL contains the password, which the page masks",
+    async (choice) => {
+      pgBouncer = true;
+      const { region } = await open();
+      fireEvent.click(within(region).getByLabelText(choice));
+      expect(words(region)).toContain("A copied URL contains the real password.");
+    },
+  );
 
   it("says that a container needs another address", async () => {
     const { region, onSelectArticle } = await open();
@@ -396,5 +425,7 @@ describe("the way in from another server", () => {
 it("says before a copy how long applications stay out", async () => {
   const { region } = await open();
   fireEvent.click(within(region).getByRole("button", { name: "Duplicate" }));
-  expect(words(screen.getByRole("dialog"))).toContain("Copying closes the 3 open connections to shop. Until the copy is complete, applications cannot use shop.");
+  expect(words(screen.getByRole("dialog"))).toContain(
+    "Copying closes the 3 open connections to shop. Until the copy is complete, applications cannot use shop.",
+  );
 });

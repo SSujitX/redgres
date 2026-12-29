@@ -139,7 +139,11 @@ function AppKey({ start }: { start: TwoStepStart }) {
           <p className="muted-copy">The camera does not work? Type or paste this key instead.</p>
           <p className="identifier app-key-text">{key.replace(/(.{4})(?=.)/g, "$1 ")}</p>
           <div className="app-key-ways">
-            <CopyButton label="Copy the key" copied={copied === "copied"} onClick={() => void copyText(key).then((ok) => setCopied(ok ? "copied" : "failed"))} />
+            <CopyButton
+              label="Copy the key"
+              copied={copied === "copied"}
+              onClick={() => void copyText(key).then((ok) => setCopied(ok ? "copied" : "failed"))}
+            />
             <a className="app-key-link" href={start.address}>
               Open in an app on this device
             </a>

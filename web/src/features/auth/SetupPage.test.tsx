@@ -18,8 +18,7 @@ const failure = (status: number, code: string, message: string, more: object = {
   json(status, { error: { code, message, request_id: requestId, ...more } }, headers);
 const good: Answer = () => new Response(null, { status: 204 });
 const refused: Answer = () => failure(403, "setup_link_invalid", "This link does not work. It was used already or is too old.");
-const limited: Answer = () =>
-  failure(429, "rate_limited", "Too many attempts. Try again later.", {}, { "Retry-After": "2" });
+const limited: Answer = () => failure(429, "rate_limited", "Too many attempts. Try again later.", {}, { "Retry-After": "2" });
 
 /** A server without an account. `signIn` is what creating the account does to the session. */
 function stubServer({ check = good, create = good }: { check?: Answer; create?: Answer } = {}) {

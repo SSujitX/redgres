@@ -39,9 +39,7 @@ export default function NewDatabaseDialog({
   const [owner, setOwner] = useState("");
   const ownerEdited = useRef(false);
   const id = useId();
-  const describedBy = [warning ? `${id}-warning` : "", `${id}-hint`, error ? `${id}-error` : ""]
-    .filter(Boolean)
-    .join(" ");
+  const describedBy = [warning ? `${id}-warning` : "", `${id}-hint`, error ? `${id}-error` : ""].filter(Boolean).join(" ");
 
   return (
     <Dialog
@@ -67,11 +65,7 @@ export default function NewDatabaseDialog({
               setOwner(suggestedOwner(value));
             }
           }}
-          problem={
-            database !== "" && database === source
-              ? "The copy needs a name of its own."
-              : identifierProblem(database)
-          }
+          problem={database !== "" && database === source ? "The copy needs a name of its own." : identifierProblem(database)}
           describedBy={describedBy}
           readOnly={submitting}
         />

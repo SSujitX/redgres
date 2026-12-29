@@ -32,9 +32,9 @@ export function AlertsArticle() {
   return (
     <>
       <Lead>
-        Redgres checks this server every minute. When something goes wrong, it writes to you, so you do not have to
-        open the console to find out. You choose where the message goes: e-mail, Telegram, Discord, Slack, ntfy or any
-        web address.
+        Redgres checks this server every minute. When something goes wrong, it writes to you, so you do not have to open
+        the console to find out. You choose where the message goes: e-mail, Telegram, Discord, Slack, ntfy or any web
+        address.
       </Lead>
       <H2>Set it up</H2>
       <ol>
@@ -45,9 +45,7 @@ export function AlertsArticle() {
           Choose <Ui>Add a way</Ui>, then where to write to you. If you are not sure, take e-mail, or ntfy for a message
           on your phone without an account.
         </li>
-        <li>
-          Enter what is asked there. A section below shows every step for each of them.
-        </li>
+        <li>Enter what is asked there. A section below shows every step for each of them.</li>
         <li>
           Choose <Ui>Save and send a test</Ui>. Look whether the message has arrived. If not, the page says why.
         </li>
@@ -66,15 +64,18 @@ export function AlertsArticle() {
           PostgreSQL, PgBouncer, Redis, pgAdmin or Redis Insight does not answer three times in a row. Or one of the
           first three runs and refuses: all its connections are in use, or it is still starting.
         </Term>
-        <Term name="Disk">Less than 10% or less than 2 GB is free where the databases, the backups or the system lie.</Term>
+        <Term name="Disk">
+          Less than 10% or less than 2 GB is free where the databases, the backups or the system lie.
+        </Term>
         <Term name="Memory">More than 90% has been in use for ten minutes.</Term>
         <Term name="PostgreSQL">More than 90% of the connections for websites are in use.</Term>
         <Term name="Redis">
           It is more than 90% full and refuses to store more when it is full, or it cannot save its data to the disk.
         </Term>
         <Term name="Backups">
-          The last one did not work or lacks something, the last restore test failed, or there is no new one. If you have
-          a place for copies outside of this server: they have not worked for 45 minutes, or the newest one is too old.
+          The last one did not work or lacks something, the last restore test failed, or there is no new one. If you
+          have a place for copies outside of this server: they have not worked for 45 minutes, or the newest one is too
+          old.
         </Term>
         <Term name="Domain">
           The certificate of the databases runs out in three weeks or less and no newer one is in use, or programs
@@ -82,7 +83,8 @@ export function AlertsArticle() {
           other sign-in is in front of it.
         </Term>
         <Term name="Updates">
-          There have been some to install for more than 14 days, or the server has needed a restart for more than three days.
+          There have been some to install for more than 14 days, or the server has needed a restart for more than three
+          days.
         </Term>
         <Term name="Sign-ins">
           Somebody typed your right password and did not get past the code of the second step. Ten sign-ins were refused
@@ -95,14 +97,14 @@ export function AlertsArticle() {
         counts them: <Ui>Needs a look (2)</Ui>. It is <Ui>Healthy</Ui> only when there is none.
       </p>
       <p>
-        Some things are only good to know, for example that no copies of your backups leave this server. You hear of them
-        once, and the mark does not count them.
+        Some things are only good to know, for example that no copies of your backups leave this server. You hear of
+        them once, and the mark does not count them.
       </p>
       <H2>When a message comes</H2>
       <p>
-        One comes when something goes wrong, one every day while it lasts, and one when it is over. What goes wrong at the
-        same time stands in one message. If a service stops and starts again and again, you hear about it once and not
-        every few minutes.
+        One comes when something goes wrong, one every day while it lasts, and one when it is over. What goes wrong at
+        the same time stands in one message. If a service stops and starts again and again, you hear about it once and
+        not every few minutes.
       </p>
       <p>
         Every message begins with the name of the server, which you can change in <Ui>Settings</Ui>. It says what is
@@ -110,8 +112,8 @@ export function AlertsArticle() {
       </p>
       <p>
         When a way is changed or removed, or the messages about new addresses are turned off, one last message goes out
-        with the settings from before. It says from which address that was done. So somebody who has your password cannot
-        turn the messages off without a word to you.
+        with the settings from before. It says from which address that was done. So somebody who has your password
+        cannot turn the messages off without a word to you.
       </p>
       <H2>E-mail</H2>
       <p>
@@ -146,14 +148,12 @@ export function AlertsArticle() {
         <li>
           Open your new bot with the link in the same answer, and press <Ui>Start</Ui>.
         </li>
-        <li>
-          In Redgres, enter the token. Leave the chat empty: Redgres asks Telegram which one it is.
-        </li>
+        <li>In Redgres, enter the token. Leave the chat empty: Redgres asks Telegram which one it is.</li>
       </ol>
       <p>
-        For a group, add the bot to the group last, just before you save. Make a bot for Redgres alone: if another program
-        reads what is written to it, Redgres cannot find the chat. If somebody else wrote to the bot too, Redgres does not
-        choose a chat and asks you for its number. A new bot is the easier way then.
+        For a group, add the bot to the group last, just before you save. Make a bot for Redgres alone: if another
+        program reads what is written to it, Redgres cannot find the chat. If somebody else wrote to the bot too,
+        Redgres does not choose a chat and asks you for its number. A new bot is the easier way then.
       </p>
       <H2>Discord</H2>
       <ol>
@@ -182,8 +182,8 @@ export function AlertsArticle() {
       </ol>
       <H2>ntfy</H2>
       <p>
-        ntfy brings a message to your phone, without an account. Messages go to a topic, and everybody who knows its name
-        can read them. That is why Redgres suggests a name that nobody can guess.
+        ntfy brings a message to your phone, without an account. Messages go to a topic, and everybody who knows its
+        name can read them. That is why Redgres suggests a name that nobody can guess.
       </p>
       <ol>
         <li>
@@ -208,26 +208,27 @@ export function AlertsArticle() {
       <Terms>
         <Term name={<code>kind</code>}>
           <code>trouble</code> when something begins, <code>reminder</code> once a day while it lasts, <code>over</code>{" "}
-          when something works again, <code>changed</code> after the settings of this way were changed, and <code>test</code>.
+          when something works again, <code>changed</code> after the settings of this way were changed, and{" "}
+          <code>test</code>.
         </Term>
         <Term name={<code>level</code>}>
-          <code>serious</code>, <code>look</code> for what can wait a day, and <code>note</code> for what is only good to
-          know.
+          <code>serious</code>, <code>look</code> for what can wait a day, and <code>note</code> for what is only good
+          to know.
         </Term>
       </Terms>
       <H2>When the whole server is down</H2>
       <p>
-        Then nothing on it can write to you. A watch service on another computer can. Redgres calls an address there every
-        five minutes. When no call comes, the service writes to you.
+        Then nothing on it can write to you. A watch service on another computer can. Redgres calls an address there
+        every five minutes. When no call comes, the service writes to you.
       </p>
       <Terms>
         <Term name="healthchecks.io">
-          Free for a few servers. Make a project and choose <Ui>Add Check</Ui>. Set the period to 5 minutes and the grace
-          time to 15 minutes. Copy the ping URL.
+          Free for a few servers. Make a project and choose <Ui>Add Check</Ui>. Set the period to 5 minutes and the
+          grace time to 15 minutes. Copy the ping URL.
         </Term>
         <Term name="Better Stack">
-          Has a free plan. Open <Ui>Heartbeats</Ui> and choose <Ui>Create heartbeat</Ui>. Expect one every 5 minutes, with
-          a grace period of 15 minutes. Copy the address.
+          Has a free plan. Open <Ui>Heartbeats</Ui> and choose <Ui>Create heartbeat</Ui>. Expect one every 5 minutes,
+          with a grace period of 15 minutes. Copy the address.
         </Term>
         <Term name="Uptime Kuma">
           Free, on another server of yours. Add a monitor of the type <Ui>Push</Ui> with an interval of 300 seconds and
@@ -235,12 +236,12 @@ export function AlertsArticle() {
         </Term>
       </Terms>
       <p>
-        Then open <Ui>Settings</Ui>, choose <Ui>Set up</Ui> beside <Ui>Watch service</Ui>, and enter the address. Tell the
-        service itself where to write to you.
+        Then open <Ui>Settings</Ui>, choose <Ui>Set up</Ui> beside <Ui>Watch service</Ui>, and enter the address. Tell
+        the service itself where to write to you.
       </p>
       <p>
-        These three are also told when something serious goes wrong while the console still works, such as PostgreSQL that
-        does not answer. Another service gets no more calls then, so it reports the server as well.
+        These three are also told when something serious goes wrong while the console still works, such as PostgreSQL
+        that does not answer. Another service gets no more calls then, so it reports the server as well.
       </p>
       <p>
         When PostgreSQL or Redis does not come up after a restart of the server, the console does, and tells you itself.
@@ -251,8 +252,8 @@ export function AlertsArticle() {
         .
       </p>
       <p>
-        During an update or a restart the calls stop for a minute or two. That is what the 15 minutes are for. Before you
-        turn off the server for longer, pause the check there.
+        During an update or a restart the calls stop for a minute or two. That is what the 15 minutes are for. Before
+        you turn off the server for longer, pause the check there.
       </p>
       <H2>If nothing arrives</H2>
       <p>

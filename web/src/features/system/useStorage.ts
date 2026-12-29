@@ -52,9 +52,7 @@ export function useStorage(refreshNonce = 0): StorageAnswer {
         if (!now) {
           return now;
         }
-        return "limit_mb" in change
-          ? { ...now, logs: { ...now.logs, ...change } }
-          : { ...now, audit: { ...now.audit, ...change } };
+        return "limit_mb" in change ? { ...now, logs: { ...now.logs, ...change } } : { ...now, audit: { ...now.audit, ...change } };
       });
       setReads((count) => count + 1);
     },

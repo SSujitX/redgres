@@ -84,11 +84,7 @@ export default function CommandPanel({ disabled, onClose, onChoose }: CommandPan
                     onClick={() => onChoose(command.text, !window.matchMedia("(min-width: 1024px)").matches)}
                   >
                     <span className="terminal-command-title">{command.title}</span>
-                    {command.effect ? (
-                      <span className={`command-effect command-effect-${command.effect}`}>
-                        {effectText[command.effect]}
-                      </span>
-                    ) : null}
+                    {command.effect ? <span className={`command-effect command-effect-${command.effect}`}>{effectText[command.effect]}</span> : null}
                     <CommandText text={command.text} />
                   </button>
                 </li>

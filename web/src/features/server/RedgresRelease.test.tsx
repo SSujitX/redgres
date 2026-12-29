@@ -1,17 +1,6 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import {
-  careRun,
-  calmStats,
-  foreignState,
-  notes130,
-  notes140,
-  notes141,
-  quietState,
-  serverNow,
-  severalReleases,
-  waitingState,
-} from "../../../e2e/server-data";
+import { careRun, calmStats, foreignState, notes130, notes140, notes141, quietState, serverNow, severalReleases, waitingState } from "../../../e2e/server-data";
 import { newRelease } from "../../api/newRelease";
 import UpdatesPage from "./UpdatesPage";
 
@@ -76,14 +65,8 @@ it("says what the owner has to know before what is new", async () => {
     "href",
     "https://github.com/SSujitX/redgres/blob/v1.4.0/docs/OPERATIONS.md",
   );
-  expect(within(section()).getByRole("link", { name: "Changelog" })).toHaveAttribute(
-    "href",
-    "https://redgres.com/changelog/#v1-4-0",
-  );
-  expect(within(section()).getByRole("link", { name: "1.4.0 on GitHub" })).toHaveAttribute(
-    "href",
-    "https://github.com/SSujitX/redgres/releases/tag/v1.4.0",
-  );
+  expect(within(section()).getByRole("link", { name: "Changelog" })).toHaveAttribute("href", "https://redgres.com/changelog/#v1-4-0");
+  expect(within(section()).getByRole("link", { name: "1.4.0 on GitHub" })).toHaveAttribute("href", "https://github.com/SSujitX/redgres/releases/tag/v1.4.0");
   // One version needs no name above its notes, and what is installed is no news.
   expect(heading("1.4.0")).toBeNull();
   expect(section()).not.toHaveTextContent("no longer runs as root");
@@ -106,7 +89,10 @@ it("shortens what is new, and shows all of it when asked", async () => {
 
 it("fills the short list from the kinds there are", async () => {
   const items = (word: string, count: number) => Array.from({ length: count }, (_, index) => [{ text: `${word} ${index + 1}.` }]);
-  const sections = [{ kind: "added", items: items("New", 5) }, { kind: "security", items: items("Closed", 1) }];
+  const sections = [
+    { kind: "added", items: items("New", 5) },
+    { kind: "security", items: items("Closed", 1) },
+  ];
   await open({ installed: "1.3.0", latest: "1.4.0", newer: true, notes: [{ ...notes140, sections }, notes130] });
   const news = within(heading("What is new")!.parentElement!);
   expect(news.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["New 1.", "New 2.", "Closed 1."]);
@@ -119,13 +105,17 @@ it("shows the notes of every version between, each under its own", async () => {
   expect(section()).toHaveTextContent("1.5.0 is out, released 24 Dec 2026.");
   const before = heading("Before you upgrade")!.parentElement!;
   // 1.4.1 has nothing to do before.
-  expect(within(before).getAllByRole("heading", { level: 4 }).map((one) => one.textContent?.trim())).toEqual(["1.5.0", "1.4.0"]);
+  expect(
+    within(before)
+      .getAllByRole("heading", { level: 4 })
+      .map((one) => one.textContent?.trim()),
+  ).toEqual(["1.5.0", "1.4.0"]);
   const news = heading("What is new")!.parentElement!;
-  expect(within(news).getAllByRole("heading", { level: 4 }).map((one) => one.textContent)).toEqual([
-    "1.5.0 24 Dec 2026",
-    "1.4.1 23 Dec 2026",
-    "1.4.0 22 Dec 2026",
-  ]);
+  expect(
+    within(news)
+      .getAllByRole("heading", { level: 4 })
+      .map((one) => one.textContent),
+  ).toEqual(["1.5.0 24 Dec 2026", "1.4.1 23 Dec 2026", "1.4.0 22 Dec 2026"]);
   expect(news).toHaveTextContent("Small corrections of the installer.");
   press("Show all 14 changes");
   expect(news).toHaveTextContent("The progress line no longer jumps in a narrow terminal.");
@@ -163,7 +153,11 @@ it("names the version in the window, repeats the notes in short, and waits for t
   press("Upgrade to 1.5.0");
   const dialog = screen.getByRole("dialog", { name: "Upgrade Redgres to 1.5.0?" });
   const short = within(dialog).getByRole("group", { name: "Before you upgrade, in short" });
-  expect(within(short).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+  expect(
+    within(short)
+      .getAllByRole("listitem")
+      .map((item) => item.textContent),
+  ).toEqual([
     "The timer of the backup now runs at 03:10.",
     "For scripts: install.sh now installs PostgreSQL, Redis, PgBouncer and the console.",
     "redgres create-owner stays for a lost password only.",
@@ -200,17 +194,18 @@ it("shows what came with it right after the upgrade, and later when asked", asyn
 
 it("leads to the notes on GitHub when the server has none of what is installed", async () => {
   await open({ installed: "1.4.0", latest: "1.4.0", newer: false, notes: [] });
-  expect(within(section()).getByRole("link", { name: "What came with it" })).toHaveAttribute(
-    "href",
-    "https://github.com/SSujitX/redgres/releases/tag/v1.4.0",
-  );
+  expect(within(section()).getByRole("link", { name: "What came with it" })).toHaveAttribute("href", "https://github.com/SSujitX/redgres/releases/tag/v1.4.0");
 });
 
 it("says when the last good backup was, and warns only when there is none or it is old", async () => {
   const answers: [object, string, boolean][] = [
     [backup.body, "24 Dec 2026, 02:42 UTC, 8 hours ago", false],
     [{ configured: true, last_backup: { completed_at: hoursAgo(80) } }, "21 Dec 2026, 02:42 UTC. That is 3 days old.", true],
-    [{ configured: true, last_backup: { completed_at: hoursAgo(8), failed_databases: [{ name: "shop" }] } }, "24 Dec 2026, 02:42 UTC, without 1 database", true],
+    [
+      { configured: true, last_backup: { completed_at: hoursAgo(8), failed_databases: [{ name: "shop" }] } },
+      "24 Dec 2026, 02:42 UTC, without 1 database",
+      true,
+    ],
     [{ configured: true }, "There is none yet.", true],
     [{ configured: false }, "There is none. Backups are not set up.", true],
   ];
@@ -238,7 +233,10 @@ it("shows text of a release as text, and none of its links to elsewhere", async 
   const hostile = {
     version: "1.4.0",
     summary: [{ text: "<img src=x onerror=alert(1)>" }],
-    sections: [{ kind: "upgrade", items: [[{ text: "click", link: "javascript:alert(1)" }, { text: "turn\u202ed" }]] }, { kind: "unknown", items: null }],
+    sections: [
+      { kind: "upgrade", items: [[{ text: "click", link: "javascript:alert(1)" }, { text: "turn\u202ed" }]] },
+      { kind: "unknown", items: null },
+    ],
   };
   await open({ installed: "1.3.0", latest: "1.4.0", newer: true, notes: [hostile] });
   expect(section().querySelector("img")).toBeNull();

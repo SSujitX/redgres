@@ -35,7 +35,15 @@ it("speaks of the user, the key or the password that the place knows", () => {
 
 it("says how the last copy went", () => {
   const { last, good } = copiesToStorage;
-  expect(plain(copyState(last, good, [sentLastNight].map(() => ({ id: "1" }))))).toBe("Last copy: today, 02:45 UTC, 1.2 GB.");
+  expect(
+    plain(
+      copyState(
+        last,
+        good,
+        [sentLastNight].map(() => ({ id: "1" })),
+      ),
+    ),
+  ).toBe("Last copy: today, 02:45 UTC, 1.2 GB.");
   expect(copyState({ ...sentLastNight, failed: "clock" }, good, [])).toMatch(/^Last complete copy: /);
   const running = { ...sentLastNight, running: true, ended_at: null, sent: 640 * 1024 ** 2 };
   expect(plain(copyState(running, good, []))).toBe("The backup from today, 02:41 UTC, is on its way: 640 MB of 1.2 GB.");

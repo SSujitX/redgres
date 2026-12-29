@@ -194,13 +194,7 @@ export async function setDomainAccessPolicy(emails: string[], csrf: string, init
 }
 
 /** With a domain connected this and the sign-in itself take the owner's Redgres password, as a new token does. */
-export async function setDomainOAuthClient(
-  clientID: string,
-  clientSecret: string,
-  ownerPassword: string,
-  csrf: string,
-  init: RequestInit = {},
-) {
+export async function setDomainOAuthClient(clientID: string, clientSecret: string, ownerPassword: string, csrf: string, init: RequestInit = {}) {
   return apiRequest<DomainOkPayload & ApiErrorBody>("/api/v1/domain/oauth-client", {
     ...init,
     method: "POST",
@@ -227,14 +221,11 @@ export async function issueDomainTLS(csrf: string, init: RequestInit = {}) {
 }
 
 export async function verifyDomainManual(csrf: string, init: RequestInit = {}) {
-  return apiRequest<DomainOkPayload & { results?: Record<string, string> } & ApiErrorBody>(
-    "/api/v1/domain/manual/verify",
-    {
-      ...init,
-      method: "POST",
-      csrf,
-    },
-  );
+  return apiRequest<DomainOkPayload & { results?: Record<string, string> } & ApiErrorBody>("/api/v1/domain/manual/verify", {
+    ...init,
+    method: "POST",
+    csrf,
+  });
 }
 
 export async function confirmDomainManualAccess(csrf: string, init: RequestInit = {}) {

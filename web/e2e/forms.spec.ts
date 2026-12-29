@@ -30,7 +30,9 @@ const access = {
 /** Without a key the page has no field to search in. */
 async function mockOneKey(page: Page) {
   await page.route("**/api/v1/redis/keys**", (route) =>
-    route.fulfill({ json: { keys: [{ id: "1", name: "locale", printable: true, type: "string", ttl_ms: null, size_bytes: 64, length: 2, preview: "en" }], cursor: "" } }),
+    route.fulfill({
+      json: { keys: [{ id: "1", name: "locale", printable: true, type: "string", ttl_ms: null, size_bytes: 64, length: 2, preview: "en" }], cursor: "" },
+    }),
   );
   await page.route("**/api/v1/redis/keys/groups**", (route) =>
     route.fulfill({ json: { prefix: "", groups: [], single: 1, scanned: 1, db_size: 1, complete: true } }),
@@ -39,7 +41,14 @@ async function mockOneKey(page: Page) {
 
 async function mockLogs(page: Page) {
   await page.route("**/api/v1/logs", (route) =>
-    route.fulfill({ json: { sources: [{ id: "redgres", available: true, origin: "redgres.service" }, { id: "postgres", available: true, origin: "postgresql.log" }] } }),
+    route.fulfill({
+      json: {
+        sources: [
+          { id: "redgres", available: true, origin: "redgres.service" },
+          { id: "postgres", available: true, origin: "postgresql.log" },
+        ],
+      },
+    }),
   );
   await page.route("**/api/v1/logs/*", (route) =>
     route.fulfill({
@@ -232,47 +241,51 @@ for (const { width, height, left, above } of [
   { width: 734, height: 343, left: 135, above: 90 },
   { width: 863, height: 360, left: 150, above: 0 },
 ]) {
-  test(`on a phone on its side the field is seen above the keyboard, with ${left} of ${height}px left from ${above}px on`, { tag: "@browsers" }, async ({ shellPage: page }) => {
-    await page.setViewportSize({ width, height });
-    await dialogs[2].open(page);
-    const dialog = page.getByRole("dialog");
-    const password = dialog.getByLabel("Your Redgres password");
-    await password.focus();
-    await leaveAboveKeyboard(page, left, above);
-    const inView = async (part: Locator, name: string) => {
-      await expect
-        .poll(async () => {
-          const box = (await part.boundingBox())!;
-          return Math.min(box.y - above, above + left - box.y - box.height);
-        }, name)
-        .toBeGreaterThanOrEqual(0);
-      // And nothing lies over it.
-      expect(
-        await part.evaluate((node) => {
-          const { left, top, width, height } = node.getBoundingClientRect();
-          return [top + 2, top + height / 2, top + height - 2].every((y) => node.contains(document.elementFromPoint(left + width / 2, y)));
-        }),
-        name,
-      ).toBe(true);
-    };
-    await page.keyboard.type("wrong");
-    await inView(password, "the field");
-    await inView(dialog.locator("label").filter({ hasText: "Your Redgres password" }), "its name");
-    await page.keyboard.press("Enter");
-    const refusal = dialog.getByRole("alert").filter({ hasText: "incorrect" });
-    await expect(refusal).toBeVisible();
-    await expect(password).toBeFocused();
-    await inView(password, "the field after a refusal");
-    await inView(refusal, "the refusal");
-    // The buttons come after it.
-    await dialog.evaluate((node) => node.scrollTo(0, node.scrollHeight));
-    await inView(dialog.getByRole("button", { name: "Delete old logs" }), "the button");
-    // Without the keyboard they stay in view again.
-    await leaveAboveKeyboard(page, height);
-    await dialog.evaluate((node) => node.scrollTo(0, 0));
-    await expect(dialog.locator(".form-actions")).toHaveCSS("position", "sticky");
-    expect(await hidden(page)).toBe(0);
-  });
+  test(
+    `on a phone on its side the field is seen above the keyboard, with ${left} of ${height}px left from ${above}px on`,
+    { tag: "@browsers" },
+    async ({ shellPage: page }) => {
+      await page.setViewportSize({ width, height });
+      await dialogs[2].open(page);
+      const dialog = page.getByRole("dialog");
+      const password = dialog.getByLabel("Your Redgres password");
+      await password.focus();
+      await leaveAboveKeyboard(page, left, above);
+      const inView = async (part: Locator, name: string) => {
+        await expect
+          .poll(async () => {
+            const box = (await part.boundingBox())!;
+            return Math.min(box.y - above, above + left - box.y - box.height);
+          }, name)
+          .toBeGreaterThanOrEqual(0);
+        // And nothing lies over it.
+        expect(
+          await part.evaluate((node) => {
+            const { left, top, width, height } = node.getBoundingClientRect();
+            return [top + 2, top + height / 2, top + height - 2].every((y) => node.contains(document.elementFromPoint(left + width / 2, y)));
+          }),
+          name,
+        ).toBe(true);
+      };
+      await page.keyboard.type("wrong");
+      await inView(password, "the field");
+      await inView(dialog.locator("label").filter({ hasText: "Your Redgres password" }), "its name");
+      await page.keyboard.press("Enter");
+      const refusal = dialog.getByRole("alert").filter({ hasText: "incorrect" });
+      await expect(refusal).toBeVisible();
+      await expect(password).toBeFocused();
+      await inView(password, "the field after a refusal");
+      await inView(refusal, "the refusal");
+      // The buttons come after it.
+      await dialog.evaluate((node) => node.scrollTo(0, node.scrollHeight));
+      await inView(dialog.getByRole("button", { name: "Delete old logs" }), "the button");
+      // Without the keyboard they stay in view again.
+      await leaveAboveKeyboard(page, height);
+      await dialog.evaluate((node) => node.scrollTo(0, 0));
+      await expect(dialog.locator(".form-actions")).toHaveCSS("position", "sticky");
+      expect(await hidden(page)).toBe(0);
+    },
+  );
 }
 
 test("no field makes a phone zoom into the page", async ({ shellPage: page }) => {

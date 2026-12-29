@@ -69,9 +69,7 @@ export function arrangeSources(sources: LogSource[]): { groups: SourceGroup[]; m
     }),
   }));
   // A newer server may know a log that this page has no words for.
-  const others = [...byId.values()]
-    .filter((source) => source.available)
-    .map((source) => ({ ...source, name: source.id, about: source.origin }));
+  const others = [...byId.values()].filter((source) => source.available).map((source) => ({ ...source, name: source.id, about: source.origin }));
   return {
     groups: [...known, { title: "Other", sources: others }].filter((group) => group.sources.length > 0),
     missing,

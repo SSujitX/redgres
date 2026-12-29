@@ -36,19 +36,18 @@ export function ExchangeDialog({ kept, all, csrf, onStarted, ...rest }: Exchange
       intro={
         undo ? (
           <>
-            {redis ? "Redis" : of} becomes again what it was before the restore. What was written since {momentIn(kept.made_at)},
-            is kept, but not in use. {away}
+            {redis ? "Redis" : of} becomes again what it was before the restore. What was written since {momentIn(kept.made_at)}, is kept, but not in use.{" "}
+            {away}
           </>
         ) : redis ? (
           <>
-            All keys of all projects become again what they were {momentIn(kept.state_at)}. What was written since then is only in the
-            present data, which is kept. {away}
+            All keys of all projects become again what they were {momentIn(kept.state_at)}. What was written since then is only in the present data, which is
+            kept. {away}
           </>
         ) : (
           <>
-            {of} gets the data of <Name value={kept.name} />. What was written since {momentIn(kept.state_at)}, is then only in the present
-            database, which is kept as{" "}
-            <Name value={freeName(kept.of, "before", new Date().toISOString(), [...(present ?? []), ...all.map(({ name }) => name)])} />. {away}
+            {of} gets the data of <Name value={kept.name} />. What was written since {momentIn(kept.state_at)}, is then only in the present database, which is
+            kept as <Name value={freeName(kept.of, "before", new Date().toISOString(), [...(present ?? []), ...all.map(({ name }) => name)])} />. {away}
           </>
         )
       }
@@ -167,7 +166,13 @@ export function MakeRoomDialog({ room, goes, csrf, onStarted, onKeepAll, ...rest
       }
       confirm="Delete and back up"
       danger
-      send={(password) => runBackupInstead(goes.map(({ id }) => id), password, csrf)}
+      send={(password) =>
+        runBackupInstead(
+          goes.map(({ id }) => id),
+          password,
+          csrf,
+        )
+      }
       onDone={({ id = "" }) => onStarted(id)}
     >
       {(submitting) => (

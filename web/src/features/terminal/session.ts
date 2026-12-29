@@ -305,9 +305,7 @@ export class TerminalSession {
     expect(answersWithin);
     socket.addEventListener("open", () => {
       if (this.socket === socket && this.screen) {
-        socket.send(
-          JSON.stringify({ type: "attach", key: this.key, ...this.screen.size, after: this.received }),
-        );
+        socket.send(JSON.stringify({ type: "attach", key: this.key, ...this.screen.size, after: this.received }));
       }
     });
     socket.addEventListener("message", (event: MessageEvent<ArrayBuffer | string>) => {

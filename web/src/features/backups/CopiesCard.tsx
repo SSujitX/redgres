@@ -57,7 +57,13 @@ export default function CopiesCard({ copies, backups, outside, csrf, go, look, a
       return;
     }
     const reason = result?.body.error?.fields?.reason;
-    setRefusal(reason === "there" ? "The newest backup is there already." : reason === "running" ? "" : errorMessage(result?.body ?? {}, "The server did not take the request."));
+    setRefusal(
+      reason === "there"
+        ? "The newest backup is there already."
+        : reason === "running"
+          ? ""
+          : errorMessage(result?.body ?? {}, "The server did not take the request."),
+    );
     look();
   }
 
@@ -144,8 +150,8 @@ export default function CopiesCard({ copies, backups, outside, csrf, go, look, a
         </>
       ) : copies.available ? (
         <p className="care-state">
-          Redgres can send every backup to a storage with S3 or to a server with SFTP, locked with a password of yours. It is then still there when this server is
-          lost.
+          Redgres can send every backup to a storage with S3 or to a server with SFTP, locked with a password of yours. It is then still there when this server
+          is lost.
         </p>
       ) : null}
 
@@ -159,5 +165,17 @@ export default function CopiesCard({ copies, backups, outside, csrf, go, look, a
 
 /** What the page shows of a copy until the server says something about it itself. */
 function started({ id, made_at, file_bytes }: Backup): Copies["last"] {
-  return { backup_id: id, backup_at: made_at, name: "", running: true, started_at: new Date().toISOString(), ended_at: null, bytes: file_bytes ?? 0, sent: 0, failed: "", detail: "", again: null };
+  return {
+    backup_id: id,
+    backup_at: made_at,
+    name: "",
+    running: true,
+    started_at: new Date().toISOString(),
+    ended_at: null,
+    bytes: file_bytes ?? 0,
+    sent: 0,
+    failed: "",
+    detail: "",
+    again: null,
+  };
 }

@@ -15,14 +15,7 @@ type DocsPageProps = {
   onTryCommand?: (text: string) => void;
 };
 
-export default function DocsPage({
-  focusArticle = null,
-  focusPlace = null,
-  focusNonce = 0,
-  onSelectArticle,
-  onBack,
-  onTryCommand,
-}: DocsPageProps) {
+export default function DocsPage({ focusArticle = null, focusPlace = null, focusNonce = 0, onSelectArticle, onBack, onTryCommand }: DocsPageProps) {
   const article = focusArticle ? lookupDoc(focusArticle) : undefined;
   const articleRef = useRef<HTMLElement>(null);
   const listRef = useRef<HTMLDivElement>(null);

@@ -36,7 +36,8 @@ function noticeAfter(changed: PasswordFollowers): SignedOut | undefined {
     return undefined;
   }
   const names = behind.map(({ name }) => name).join(" and ");
-  const [ask, they, them, give] = behind.length > 1 ? ["ask", "they", "them", "These commands on the server give"] : ["asks", "it", "it", "This command on the server gives"];
+  const [ask, they, them, give] =
+    behind.length > 1 ? ["ask", "they", "them", "These commands on the server give"] : ["asks", "it", "it", "This command on the server gives"];
   const why = behind.some(({ id }) => changed[id] === "unknown")
     ? `${names} did not answer. If you use ${them}, ${they} may still ask for the old password.`
     : `${names} still ${ask} for the old one.`;
@@ -49,7 +50,16 @@ type SignedOut = { notice: string; command: string };
 type View =
   | { kind: "loading" }
   | { kind: "login"; notice?: string; command?: string }
-  | { kind: "shell"; username: string; csrf: string; toolLinks: ToolLinks; expertTools: ExpertToolsStatus; version?: string; system: ServerSystem; signInBefore: SignInBefore | null };
+  | {
+      kind: "shell";
+      username: string;
+      csrf: string;
+      toolLinks: ToolLinks;
+      expertTools: ExpertToolsStatus;
+      version?: string;
+      system: ServerSystem;
+      signInBefore: SignInBefore | null;
+    };
 
 function shellFromSession(body: {
   owner?: { username?: string };

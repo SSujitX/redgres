@@ -11,7 +11,11 @@ const sizes = [
 ];
 const pageWidth = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth);
 const part = (page: Page, name: string) => page.getByRole("region", { name });
-const row = (page: Page, pid: number): Locator => page.locator(".activity-row").filter({ hasText: `process ${pid}` }).filter({ hasNotText: `Waits for process ${pid}` });
+const row = (page: Page, pid: number): Locator =>
+  page
+    .locator(".activity-row")
+    .filter({ hasText: `process ${pid}` })
+    .filter({ hasNotText: `Waits for process ${pid}` });
 
 async function open(page: Page, answers: ActivityAnswers = {}) {
   await mockActivity(page, answers);
@@ -30,9 +34,13 @@ test("shows who keeps others waiting first, and everything fits on every screen"
     await expect(part(page, "Largest tables").getByRole("row")).toHaveCount(11);
     expect(await pageWidth(page), `${size.width}`).toBeLessThanOrEqual(size.width);
     for (const area of [".activity-row", ".activity-table", ".activity-head"]) {
-      const inside = await page.locator(area).evaluateAll((all) =>
-        all.every((one) => [one, ...one.querySelectorAll("*")].every((inner) => inner.getBoundingClientRect().right <= document.documentElement.clientWidth + 1)),
-      );
+      const inside = await page
+        .locator(area)
+        .evaluateAll((all) =>
+          all.every((one) =>
+            [one, ...one.querySelectorAll("*")].every((inner) => inner.getBoundingClientRect().right <= document.documentElement.clientWidth + 1),
+          ),
+        );
       expect(inside, `${area} at ${size.width}`).toBe(true);
     }
   }
@@ -54,7 +62,9 @@ test("ends the connection that is to blame after a question, and tells what beca
   await expect(row(page, 4402).getByRole("button")).toHaveCount(0);
   await expect(row(page, 4402)).toContainText("PostgreSQL tidies up");
 
-  await row(page, 4242).getByRole("button", { name: /^End connection/ }).click();
+  await row(page, 4242)
+    .getByRole("button", { name: /^End connection/ })
+    .click();
   const dialog = page.getByRole("dialog", { name: "End this connection?" });
   await expect(dialog).toContainText("What it has changed and not saved yet is undone.");
   await expect(dialog).toContainText("12 minutes");
@@ -78,13 +88,17 @@ test("ends the connection that is to blame after a question, and tells what beca
 
 test("a query that is over by itself is told, and a failure stays in the question", { tag: "@browsers" }, async ({ shellPage: page }) => {
   await page.setViewportSize({ width: 360, height: 780 });
-  await open(page, { now: { ...calmActivity, sessions: [...Array.from({ length: 8 }, (_, index) => session({ pid: 100 + index, seconds: 60 - index })), session({ pid: 77 })] } });
+  await open(page, {
+    now: { ...calmActivity, sessions: [...Array.from({ length: 8 }, (_, index) => session({ pid: 100 + index, seconds: 60 - index })), session({ pid: 77 })] },
+  });
   const answers = [
     { status: 503, json: refused("PostgreSQL is unavailable") },
     { status: 409, json: { error: { code: "conflict", message: "This has ended by itself in the meantime. Nothing was stopped." } } },
   ];
   await page.route("**/api/v1/postgres/activity/cancel", (route) => route.fulfill(answers.shift()!));
-  await row(page, 77).getByRole("button", { name: /^Cancel query/ }).click();
+  await row(page, 77)
+    .getByRole("button", { name: /^Cancel query/ })
+    .click();
   const dialog = page.getByRole("dialog", { name: "Cancel this query?" });
   await dialog.getByRole("button", { name: "Cancel query" }).click();
   await expect(dialog.getByRole("alert")).toHaveText("PostgreSQL did not answer.");
@@ -123,7 +137,14 @@ test("a job that keeps others waiting and works all the time stays one row, and 
   await open(page, {
     get now() {
       look += 1;
-      const job = session({ pid: 900, state: look % 2 ? "open" : "running", seconds: 0, transaction_seconds: 7_300 + look * 3, blocks: true, query: "UPDATE products SET stock = $1 WHERE id = $2" });
+      const job = session({
+        pid: 900,
+        state: look % 2 ? "open" : "running",
+        seconds: 0,
+        transaction_seconds: 7_300 + look * 3,
+        blocks: true,
+        query: "UPDATE products SET stock = $1 WHERE id = $2",
+      });
       return { ...calmActivity, sessions: [{ ...job, id: id() }, session({ pid: 901, seconds: 60 + look * 3, waits: "lock", blocked_by: [900] })] };
     },
   });
@@ -146,7 +167,11 @@ test("a job that keeps others waiting and works all the time stays one row, and 
   await page.getByRole("dialog").getByRole("button", { name: "End connection" }).click();
   await expect(page.getByRole("dialog")).toBeHidden();
   expect(sent).toHaveLength(1);
-  expect(String((sent[0] as { id: string }).id).split("-").slice(0, 3)).toEqual(shown[0].split("-").slice(0, 3));
+  expect(
+    String((sent[0] as { id: string }).id)
+      .split("-")
+      .slice(0, 3),
+  ).toEqual(shown[0].split("-").slice(0, 3));
 });
 
 test("whoever is to blame shows below a long list that may not move", async ({ shellPage: page }) => {
@@ -154,8 +179,13 @@ test("whoever is to blame shows below a long list that may not move", async ({ s
   const many = Array.from({ length: 30 }, (_, index) => session({ pid: 100 + index, seconds: 60 - index }));
   const answers = await open(page, { now: { ...calmActivity, sessions: many } });
   await expect(page.locator(".activity-row")).toHaveCount(12);
-  await row(page, 102).getByRole("button", { name: /^End connection/ }).focus();
-  answers.now = { ...calmActivity, sessions: [session({ pid: 77, state: "open", seconds: 100, blocks: true }), ...many.map((one) => ({ ...one, waits: "lock" as const, blocked_by: [77] }))] };
+  await row(page, 102)
+    .getByRole("button", { name: /^End connection/ })
+    .focus();
+  answers.now = {
+    ...calmActivity,
+    sessions: [session({ pid: 77, state: "open", seconds: 100, blocks: true }), ...many.map((one) => ({ ...one, waits: "lock" as const, blocked_by: [77] }))],
+  };
   await expect(page.locator(".page-header")).toContainText("1 connection keeps 30 others waiting.", { timeout: 8_000 });
   await expect(page.locator(".activity-row")).toHaveCount(13);
   await expect(page.locator(".activity-row").last()).toContainText("Keeps 30 others waiting");

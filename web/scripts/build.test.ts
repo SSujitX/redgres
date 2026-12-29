@@ -58,7 +58,9 @@ describe("the page that the Go program carries", () => {
 
   it("gives every made file a name that changes with it, and leaves nothing of the last build", async () => {
     const kept = await readdir(join(web, "public/assets"));
-    const made = the(/^assets\//).map((name) => name.slice("assets/".length)).filter((name) => !kept.includes(name));
+    const made = the(/^assets\//)
+      .map((name) => name.slice("assets/".length))
+      .filter((name) => !kept.includes(name));
     expect(files).toHaveLength(kept.length + made.length + 2);
     expect(made).toHaveLength(6);
     for (const name of made) expect(name).toMatch(/-[0-9a-z]{8}\.(js|css|woff2)$/);

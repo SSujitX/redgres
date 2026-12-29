@@ -147,9 +147,11 @@ async function stubData(page: Page): Promise<Sent[]> {
   await page.route(
     "**/api/v1/settings/changes",
     answer({
-      switches: ["postgres_row_edit", "postgres_row_delete", "postgres_truncate", "redis_key_edit", "redis_key_delete"].map(
-        (name) => ({ name, allowed: true, set_by: "console" }),
-      ),
+      switches: ["postgres_row_edit", "postgres_row_delete", "postgres_truncate", "redis_key_edit", "redis_key_delete"].map((name) => ({
+        name,
+        allowed: true,
+        set_by: "console",
+      })),
     }),
   );
   return sent;
@@ -157,15 +159,16 @@ async function stubData(page: Page): Promise<Sent[]> {
 
 /** How far below the top bar a part of the page begins. */
 function belowTheBar(part: Locator) {
-  return part.evaluate((node) =>
-    Math.round(node.getBoundingClientRect().top - document.querySelector(".topbar")!.getBoundingClientRect().bottom),
-  );
+  return part.evaluate((node) => Math.round(node.getBoundingClientRect().top - document.querySelector(".topbar")!.getBoundingClientRect().bottom));
 }
 
 async function openRows(page: Page) {
   await page.goto("/postgres");
   await page.getByRole("list", { name: "Databases" }).getByRole("button", { name: /^shop/ }).click();
-  await page.getByRole("region", { name: "Tables" }).getByRole("button", { name: /^customers/ }).click();
+  await page
+    .getByRole("region", { name: "Tables" })
+    .getByRole("button", { name: /^customers/ })
+    .click();
   const sheet = page.getByRole("region", { name: "Rows for public.customers" });
   await expect(sheet.getByText(secretValue)).toBeVisible();
   // The page goes to the sheet, and everything moves until it is there.
@@ -237,7 +240,13 @@ for (const { width, height } of viewports) {
   });
 }
 
-for (const [width, height] of [[360, 800], [768, 1024], [1280, 800], [1440, 900], [1920, 1080]] as const) {
+for (const [width, height] of [
+  [360, 800],
+  [768, 1024],
+  [1280, 800],
+  [1440, 900],
+  [1920, 1080],
+] as const) {
   test(`the top bar cuts through nothing above what was opened at ${width}x${height}`, async ({ shellPage: page }) => {
     await stubData(page);
     await page.setViewportSize({ width, height });
@@ -315,7 +324,9 @@ test("a box to choose with has the ground of the page, a line, and a mark of its
       const light = (color: string) => {
         pen.fillStyle = color;
         pen.fillRect(0, 0, 1, 1);
-        const [red, green, blue] = Array.from(pen.getImageData(0, 0, 1, 1).data, (part) => (part / 255 <= 0.04045 ? part / 3294.6 : ((part / 255 + 0.055) / 1.055) ** 2.4));
+        const [red, green, blue] = Array.from(pen.getImageData(0, 0, 1, 1).data, (part) =>
+          part / 255 <= 0.04045 ? part / 3294.6 : ((part / 255 + 0.055) / 1.055) ** 2.4,
+        );
         return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
       };
       const token = (name: string) => {
@@ -358,7 +369,12 @@ test("a box to choose with has the ground of the page, a line, and a mark of its
   }
   // The system draws them itself.
   await page.emulateMedia({ forcedColors: "active" });
-  expect(await page.getByRole("checkbox").first().evaluate((node) => getComputedStyle(node).appearance)).toBe("auto");
+  expect(
+    await page
+      .getByRole("checkbox")
+      .first()
+      .evaluate((node) => getComputedStyle(node).appearance),
+  ).toBe("auto");
 });
 
 const longName = "customer_portal_reporting_archive_production_europe_west";
@@ -419,14 +435,19 @@ test("a long field of a hash leaves its value in view", async ({ shellPage: page
 
 test("the rows and the sizes of the tables each end below each other", async ({ shellPage: page }) => {
   await stubData(page);
-  for (const [width, height] of [[360, 800], [768, 1024]] as const) {
+  for (const [width, height] of [
+    [360, 800],
+    [768, 1024],
+  ] as const) {
     await page.setViewportSize({ width, height });
     await page.goto("/postgres");
     await page.locator(".browse-row", { hasText: "shop" }).click();
     const items = page.getByRole("region", { name: "Tables" }).locator(".data-index-item");
     await expect(items).toHaveCount(6);
     const ends = await items.evaluateAll((all) =>
-      all.map((item) => [...item.querySelectorAll(".metric")].map((metric) => Math.round(item.getBoundingClientRect().right - metric.getBoundingClientRect().right))),
+      all.map((item) =>
+        [...item.querySelectorAll(".metric")].map((metric) => Math.round(item.getBoundingClientRect().right - metric.getBoundingClientRect().right)),
+      ),
     );
     expect(ends, `${width}`).toEqual(Array(6).fill(ends[0]));
     expect(ends[0]).toHaveLength(2);
@@ -459,7 +480,12 @@ test("a long name breaks between its words, and the strip shows it from its star
     route.fulfill({
       json: {
         prefix: "",
-        groups: ["storefront:", "session-of-the-european-storefront-that-has-a-long-name:"].map((prefix) => ({ prefix, count: 50, deeper: false, printable: true })),
+        groups: ["storefront:", "session-of-the-european-storefront-that-has-a-long-name:"].map((prefix) => ({
+          prefix,
+          count: 50,
+          deeper: false,
+          printable: true,
+        })),
         single: 0,
         scanned: 100,
         db_size: 100,
@@ -474,7 +500,10 @@ test("a long name breaks between its words, and the strip shows it from its star
     expect(lines.flat().filter((line) => !/[_.:-]$/.test(line))).toEqual([]);
     return lines.flat().length;
   };
-  for (const [width, height] of [[360, 800], [768, 1024]] as const) {
+  for (const [width, height] of [
+    [360, 800],
+    [768, 1024],
+  ] as const) {
     await page.setViewportSize({ width, height });
     await page.goto("/postgres");
     await page.locator(".browse-row", { hasText: longName }).click();
@@ -749,7 +778,10 @@ test("what was typed in a dialog survives Back and the search key", async ({ she
   await expect(page).toHaveURL(/\/audit$/);
 });
 
-for (const [width, height] of [[1280, 800], [360, 800]] as const) {
+for (const [width, height] of [
+  [1280, 800],
+  [360, 800],
+] as const) {
   test(`the question about leaving lies above an open dialog at ${width}x${height}`, async ({ shellPage: page }) => {
     await stubData(page);
     await page.setViewportSize({ width, height });
@@ -856,9 +888,7 @@ for (const { width, height } of [
     const sheet = await openRows(page);
     await changeEmails(page, sheet, 9);
     await page.route("**/customers/rows**", (route) =>
-      route.request().method() === "PATCH"
-        ? route.fulfill({ status: 403, json: { error: { code: "reauth_required", message: "no" } } })
-        : route.fallback(),
+      route.request().method() === "PATCH" ? route.fulfill({ status: 403, json: { error: { code: "reauth_required", message: "no" } } }) : route.fallback(),
     );
     await sheet.getByRole("button", { name: "Review and save" }).click();
     const review = page.getByRole("dialog", { name: "Save 9 changes?" });

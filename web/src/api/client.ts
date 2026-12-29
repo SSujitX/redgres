@@ -137,10 +137,7 @@ async function refreshSessionCsrf(): Promise<string | null> {
   return payload.csrf_token;
 }
 
-export async function apiRequest<T>(
-  path: string,
-  init: InternalApiRequestInit = {},
-): Promise<ApiResult<T>> {
+export async function apiRequest<T>(path: string, init: InternalApiRequestInit = {}): Promise<ApiResult<T>> {
   const headers = new Headers(init.headers);
   headers.set("Accept", "application/json");
   if (init.body != null) {

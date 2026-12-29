@@ -2,7 +2,22 @@ import { useContext, useDeferredValue, useState } from "react";
 import { useServerSystem } from "../../../serverSystem";
 import CommandLine from "../CommandLine";
 import { commandGroups, filterCommands } from "../commands";
-import { Case, Cmd, DatabaseFiles, DocLink, DocsContext, Example, H2, Headings, Lead, On, PooledNeeds, Term, Terms, Ui } from "../articleParts";
+import {
+  Case,
+  Cmd,
+  DatabaseFiles,
+  DocLink,
+  DocsContext,
+  Example,
+  H2,
+  Headings,
+  Lead,
+  On,
+  PooledNeeds,
+  Term,
+  Terms,
+  Ui,
+} from "../articleParts";
 
 export function Troubleshooting() {
   return (
@@ -17,8 +32,8 @@ export function Troubleshooting() {
       <Cmd id="health-disk" />
       <Cmd id="health-memory" />
       <p>
-        A full disk stops everything at once, so look at it early. If one service is down, <DocLink to="services" /> says
-        how to start it. <DocLink to="logs" /> says where the reason stands.
+        A full disk stops everything at once, so look at it early. If one service is down, <DocLink to="services" />{" "}
+        says how to start it. <DocLink to="logs" /> says where the reason stands.
       </p>
       <H2>The console</H2>
       <Case see="The address with port 8989 does not open">
@@ -33,9 +48,9 @@ export function Troubleshooting() {
       </Case>
       <Case see="SSH cannot use port 8790">
         <p>
-          It says <code>cannot listen to port: 8790</code> or <code>bind [127.0.0.1]:8790</code> with a reason. Something
-          on your own computer holds that port, often Windows itself. Put another number in front, and open the console
-          with that number:
+          It says <code>cannot listen to port: 8790</code> or <code>bind [127.0.0.1]:8790</code> with a reason.
+          Something on your own computer holds that port, often Windows itself. Put another number in front, and open
+          the console with that number:
         </p>
         <Example title="On your own computer, then open http://127.0.0.1:18790">
           ssh -L 18790:127.0.0.1:8790 root@SERVER
@@ -88,8 +103,8 @@ export function Troubleshooting() {
       </Case>
       <Case see="“The server cannot write its own records”">
         <p>
-          Its disk is full, most often, so the console cannot remember that you signed in. Make room as root, then sign in
-          again:{" "}
+          Its disk is full, most often, so the console cannot remember that you signed in. Make room as root, then sign
+          in again:{" "}
           <DocLink to="disk-space" at="If the disk is full">
             If the disk is full
           </DocLink>
@@ -98,14 +113,13 @@ export function Troubleshooting() {
       </Case>
       <Case see="I am signed out again and again">
         <p>
-          Only one session exists at a time, so signing in elsewhere ends this one, and the sign-in page then says from where. In Safari the sign-in does not hold on{" "}
-          <code>http://127.0.0.1:8790</code>; take Chrome, Edge or Firefox. If neither fits, change your password.
+          Only one session exists at a time, so signing in elsewhere ends this one, and the sign-in page then says from
+          where. In Safari the sign-in does not hold on <code>http://127.0.0.1:8790</code>; take Chrome, Edge or
+          Firefox. If neither fits, change your password.
         </p>
       </Case>
       <Case see="The console does not start after I changed a setting">
-        <p>
-          The log names the setting that is wrong. Correct it, or put your copy back if you made one.
-        </p>
+        <p>The log names the setting that is wrong. Correct it, or put your copy back if you made one.</p>
         <Cmd id="logs-redgres-hour" />
         <Cmd id="files-env-edit" />
         <Cmd id="files-env-restore" />
@@ -123,8 +137,8 @@ export function Troubleshooting() {
       </Case>
       <Case see="An application says “too many connections” or “remaining connection slots”">
         <p>
-          The page <Ui>Activity</Ui> shows who holds them, and works also then. Let the application use port 6432, and make
-          its own pool smaller. See{" "}
+          The page <Ui>Activity</Ui> shows who holds them, and works also then. Let the application use port 6432, and
+          make its own pool smaller. See{" "}
           <DocLink to="postgres-slow" at="All connections are used">
             All connections are used
           </DocLink>
@@ -174,8 +188,9 @@ export function Troubleshooting() {
       </Case>
       <Case see="An application on another computer cannot connect to PostgreSQL">
         <p>
-          Look at <Ui>Settings</Ui>, under <Ui>PostgreSQL</Ui>. If access is closed, open it. If it is open, the address of that computer has
-          to stand in the list, and the firewall of your hosting company has to let ports 5432 and 6432 through. See{" "}
+          Look at <Ui>Settings</Ui>, under <Ui>PostgreSQL</Ui>. If access is closed, open it. If it is open, the address
+          of that computer has to stand in the list, and the firewall of your hosting company has to let ports 5432 and
+          6432 through. See{" "}
           <DocLink to="postgres-connect" at="If it does not connect">
             If it does not connect
           </DocLink>
@@ -186,8 +201,8 @@ export function Troubleshooting() {
       </Case>
       <Case see="A database is not deleted because of its backup">
         <p>
-          The last backup must be from the last 24 hours, have passed its restore test, and have left this server. Make one
-          on the page <Ui>Backup and restore</Ui>, wait for its test, and download it or send it away with{" "}
+          The last backup must be from the last 24 hours, have passed its restore test, and have left this server. Make
+          one on the page <Ui>Backup and restore</Ui>, wait for its test, and download it or send it away with{" "}
           <Ui>Copy now</Ui>. See{" "}
           <DocLink to="postgres-databases" at="Delete a database">
             Delete a database
@@ -197,9 +212,8 @@ export function Troubleshooting() {
       </Case>
       <Case see="Rows or a whole database were deleted by mistake">
         <p>
-          An earlier backup still has them. <DocLink to="restore" /> shows how to take back single rows, a
-          database, or one that is gone. For one table there is <DocLink to="table-deleted" />. What was written since then
-          stays.
+          An earlier backup still has them. <DocLink to="restore" /> shows how to take back single rows, a database, or
+          one that is gone. For one table there is <DocLink to="table-deleted" />. What was written since then stays.
         </p>
       </Case>
       <H2>PgBouncer</H2>
@@ -213,17 +227,17 @@ export function Troubleshooting() {
       </Case>
       <Case see="“prepared statement … does not exist”, or settings are forgotten between two queries">
         <p>
-          If the name of the statement begins with <code>pdo_stmt_</code>, the program is written in PHP, such as Laravel, and
-          it loses rows. It needs{" "}
+          If the name of the statement begins with <code>pdo_stmt_</code>, the program is written in PHP, such as
+          Laravel, and it loses rows. It needs{" "}
           <DocLink to="postgres-connect" at="PHP, Laravel and Go with lib/pq">
             one more setting
           </DocLink>
           .
         </p>
         <p>
-          Behind the pooler, two transactions can run on different connections. Settings for a session get lost there, and so
-          do prepared statements that a program writes as SQL with <code>PREPARE</code>. Use port 5432 for them. Which
-          programs need a setting for their own prepared statements stands under{" "}
+          Behind the pooler, two transactions can run on different connections. Settings for a session get lost there,
+          and so do prepared statements that a program writes as SQL with <code>PREPARE</code>. Use port 5432 for them.
+          Which programs need a setting for their own prepared statements stands under{" "}
           <DocLink to="postgres-connect" at="If it does not connect">
             If it does not connect
           </DocLink>
@@ -232,8 +246,8 @@ export function Troubleshooting() {
       </Case>
       <Case see="Rows are missing or stand in the wrong table, and there was no error">
         <p>
-          If the application uses port 6432 and is written in PHP, such as Laravel, or in Go with lib/pq, such as Gitea, it
-          needs one more setting there. Set it at once, and then look at the data. See{" "}
+          If the application uses port 6432 and is written in PHP, such as Laravel, or in Go with lib/pq, such as Gitea,
+          it needs one more setting there. Set it at once, and then look at the data. See{" "}
           <DocLink to="postgres-connect" at="PHP, Laravel and Go with lib/pq">
             PHP, Laravel and Go with lib/pq
           </DocLink>
@@ -252,8 +266,8 @@ export function Troubleshooting() {
       </Case>
       <Case see="Redis answers “OOM command not allowed” or “MISCONF”">
         <p>
-          OOM means that its memory limit is reached and nothing may be removed. MISCONF means that it cannot write to the
-          disk. Look at memory and disk.
+          OOM means that its memory limit is reached and nothing may be removed. MISCONF means that it cannot write to
+          the disk. Look at memory and disk.
         </p>
         <Cmd id="redis-memory" />
         <Cmd id="redis-persistence" />
@@ -291,8 +305,8 @@ export function Troubleshooting() {
           <li>Find out what takes the space.</li>
           <li>Shorten the logs. That is always safe.</li>
           <li>
-            Delete old backups on the page <Ui>Backup and restore</Ui>, or choose under <Ui>Automatic backups</Ui> there that
-            fewer days are kept.
+            Delete old backups on the page <Ui>Backup and restore</Ui>, or choose under <Ui>Automatic backups</Ui> there
+            that fewer days are kept.
           </li>
           <li>Get a bigger disk if the databases themselves have grown.</li>
         </ol>
@@ -324,8 +338,8 @@ export function Troubleshooting() {
       </Case>
       <H2>If nothing helps</H2>
       <p>
-        Find the request in <Ui>Audit</Ui>, choose <Ui>Copy request ID</Ui>, and search for it in the log of the console.
-        If you ask somebody for help, send the message and the lines of the log, never{" "}
+        Find the request in <Ui>Audit</Ui>, choose <Ui>Copy request ID</Ui>, and search for it in the log of the
+        console. If you ask somebody for help, send the message and the lines of the log, never{" "}
         <code>/etc/redgres</code>, a password or a connection URL.
       </p>
     </>
@@ -344,8 +358,8 @@ export function AllCommands() {
   return (
     <>
       <p className="doc-lead">
-        Every server command of this documentation. They are typed as root: if you came in over SSH as another user, type{" "}
-        <code>sudo -i</code> once
+        Every server command of this documentation. They are typed as root: if you came in over SSH as another user,
+        type <code>sudo -i</code> once
         <On system="debian">
           , or <code>su -</code> on a Debian without it
         </On>
@@ -386,7 +400,9 @@ export function AllCommands() {
           ))}
         </section>
       ))}
-      {groups.length === 0 ? <p>Nothing here matches “{wanted.trim()}”. Try one word, such as restart or disk.</p> : null}
+      {groups.length === 0 ? (
+        <p>Nothing here matches “{wanted.trim()}”. Try one word, such as restart or disk.</p>
+      ) : null}
     </>
   );
 }
@@ -400,8 +416,8 @@ export function Words() {
           A login of Redis with its own password, keys and commands. ACL stands for access control list.
         </Term>
         <Term name="API key">
-          A secret that lets a script or an AI assistant use this console, with the rights you chose and an end. It is not
-          the Cloudflare token, and not a Redis key.
+          A secret that lets a script or an AI assistant use this console, with the rights you chose and an end. It is
+          not the Cloudflare token, and not a Redis key.
         </Term>
         <Term name="Audit">The list of what was done in this console, when and from where.</Term>
         <Term name="Backup">
@@ -429,11 +445,10 @@ export function Words() {
         </Term>
         <Term name="Journal">The log of Linux. Most services write to it, and journalctl reads it.</Term>
         <Term name="Log">What a program writes down while it works, line by line, with the time.</Term>
-        <Term name="Loopback">
-          The address 127.0.0.1. It means this machine, and nobody else can reach it.
-        </Term>
+        <Term name="Loopback">The address 127.0.0.1. It means this machine, and nobody else can reach it.</Term>
         <Term name="MCP">
-          Model Context Protocol, the way AI assistants use the tools of other programs. Redgres offers its API as such tools.
+          Model Context Protocol, the way AI assistants use the tools of other programs. Redgres offers its API as such
+          tools.
         </Term>
         <Term name="Owner">You: the one person who signs in to this console.</Term>
         <Term name="pgAdmin">A complete tool for PostgreSQL, for your own SQL and the structure of tables.</Term>
@@ -447,7 +462,9 @@ export function Words() {
         </Term>
         <Term name="Protected">Belongs to PostgreSQL, Redis or Redgres and cannot be changed here.</Term>
         <Term name="Recovery code">Signs you in once, in place of the code from your phone.</Term>
-        <Term name="Redis Insight">A complete tool for Redis, for commands of your own and special types of values.</Term>
+        <Term name="Redis Insight">
+          A complete tool for Redis, for commands of your own and special types of values.
+        </Term>
         <Term name="Restore test">
           Redgres restores one backup of each day, and each that you make by hand, into a closed copy, to prove that it
           works.
@@ -455,7 +472,9 @@ export function Words() {
         <Term name="Role">The word of PostgreSQL for a user.</Term>
         <Term name="Root">The administrator of Linux, who may do everything on this server.</Term>
         <Term name="Rotate">Replace a password with a new one.</Term>
-        <Term name="Second step">A code from an app on your phone, which the sign-in asks for after your password.</Term>
+        <Term name="Second step">
+          A code from an app on your phone, which the sign-in asks for after your password.
+        </Term>
         <Term name="Service">A program that runs all the time. systemctl starts and stops it.</Term>
         <Term name="Service token">
           A pair of values from Cloudflare that lets a program through Cloudflare Access.

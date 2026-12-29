@@ -67,7 +67,9 @@ it("says from which backup the server came, and what only the owner can do", asy
   fireEvent.click(screen.getByRole("button", { name: "alerts" }));
   expect(go.onOpenSettings).toHaveBeenLastCalledWith("alerts");
   // So are the place for the copies and the times of the backups.
-  expect(words()).toContain("If the old server sent its backups away, or made them at times that you chose, set that up again under Backup and restore. Until then no copy leaves this server.");
+  expect(words()).toContain(
+    "If the old server sent its backups away, or made them at times that you chose, set that up again under Backup and restore. Until then no copy leaves this server.",
+  );
   fireEvent.click(screen.getByRole("button", { name: "Backup and restore" }));
   expect(go.onNavigate).toHaveBeenLastCalledWith("backups");
 });
@@ -107,7 +109,12 @@ it("stands there from the first moment at the next visit, so that nothing moves 
 it.each<[string, Partial<Moved["databases"][number]>, string, () => void]>([
   ["the logs", { failed: "timed_out" }, "Open the logs", () => expect(go.onNavigate).toHaveBeenCalledWith("logs")],
   ["room on the disk", { failed: "no_space" }, "Make room", () => expect(go.onOpenUpdates).toHaveBeenCalledWith("clean")],
-  ["the page that installs an extension", { failed: "extension_missing", detail: "postgis" }, "Open Extensions", () => expect(go.onNavigate).toHaveBeenCalledExactlyOnceWith("postgres-extensions")],
+  [
+    "the page that installs an extension",
+    { failed: "extension_missing", detail: "postgis" },
+    "Open Extensions",
+    () => expect(go.onNavigate).toHaveBeenCalledExactlyOnceWith("postgres-extensions"),
+  ],
 ])("leads from a reason to %s", async (_what, failure, label, led) => {
   await show(without({ crm: failure }));
   fireEvent.click(screen.getByRole("button", { name: label }));
@@ -175,7 +182,9 @@ it("names the language that is missing as the command does", async () => {
 it("leads to the page Backup and restore when the opened files are gone", async () => {
   await show(without({ crm: { failed: "extension_missing", detail: "postgis" } }, { files_until: "2026-12-25T14:10:00Z" }));
   expect(words()).toContain("One database did not come back:");
-  expect(words()).toContain("crm can still come back when nothing is in the way any more. Upload the backup file under Backup and restore and restore from there.");
+  expect(words()).toContain(
+    "crm can still come back when nothing is in the way any more. Upload the backup file under Backup and restore and restore from there.",
+  );
   expect(words()).not.toContain("sudo");
   fireEvent.click(screen.getAllByRole("button", { name: "Backup and restore" })[0]);
   expect(go.onNavigate).toHaveBeenCalledWith("backups");
@@ -190,14 +199,31 @@ it("offers no command for a database that can never come from this file", async 
 
 it("names a database that is only on the old server, without a way that cannot help", async () => {
   await show(without({ wiki: { failed: "outside" } }));
-  expect(words()).toContain("One database did not come back:wiki. It was made without Redgres or could not be described, so it is only on the old server and not in the file.");
+  expect(words()).toContain(
+    "One database did not come back:wiki. It was made without Redgres or could not be described, so it is only on the old server and not in the file.",
+  );
   expect(words()).not.toContain("can still come back");
 });
 
 it.each<[string, Moved["parts"][number], string, string]>([
-  ["the account that was left out", { name: "account", failed: "not_started", detail: "" }, "The account of the old server did not come along. Its password was not typed, or did not fit.", ""],
-  ["the account when another was made", { name: "account", failed: "not_allowed", detail: "bob" }, "The account of the old server did not come along. The account bob was made on this server meanwhile.", ""],
-  ["the audit log", { name: "records", failed: "internal", detail: "" }, "The audit log of the old server did not come along. The logs say why.", "Open the logs"],
+  [
+    "the account that was left out",
+    { name: "account", failed: "not_started", detail: "" },
+    "The account of the old server did not come along. Its password was not typed, or did not fit.",
+    "",
+  ],
+  [
+    "the account when another was made",
+    { name: "account", failed: "not_allowed", detail: "bob" },
+    "The account of the old server did not come along. The account bob was made on this server meanwhile.",
+    "",
+  ],
+  [
+    "the audit log",
+    { name: "records", failed: "internal", detail: "" },
+    "The audit log of the old server did not come along. The logs say why.",
+    "Open the logs",
+  ],
 ])("names %s when it did not come along", async (_what, part, said, way) => {
   await show({ ...movedServer, parts: [part] });
   expect(words()).toContain(said);
@@ -209,8 +235,18 @@ it.each<[string, Moved["parts"][number], string, string]>([
 });
 
 it.each<[string, string, string, string | undefined]>([
-  ["hypertables", "TABLE _hyper_1_1_chunk in _timescaledb_internal", "It has hypertables of TimescaleDB, which come back only by hand. How to do that", headingPlace("A database with TimescaleDB")],
-  ["something that no project can have", "SHELL TYPE box in app", "The backup holds something that a project cannot have: shell type box in app. Restore by hand", undefined],
+  [
+    "hypertables",
+    "TABLE _hyper_1_1_chunk in _timescaledb_internal",
+    "It has hypertables of TimescaleDB, which come back only by hand. How to do that",
+    headingPlace("A database with TimescaleDB"),
+  ],
+  [
+    "something that no project can have",
+    "SHELL TYPE box in app",
+    "The backup holds something that a project cannot have: shell type box in app. Restore by hand",
+    undefined,
+  ],
 ])("leads to the way by hand for a database with %s", async (_what, detail, said, place) => {
   await show(without({ wiki: { failed: "dump_refused", detail } }));
   expect(words()).toContain(`wiki. ${said}`);

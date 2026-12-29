@@ -109,9 +109,7 @@ function parseNewer(raw: unknown): ExtensionNewer | null {
 
 function parseUse(raw: unknown): ExtensionUse | null {
   const from = record(raw);
-  return from && typeof from.name === "string" && from.name !== "" && typeof from.version === "string"
-    ? { name: from.name, version: from.version }
-    : null;
+  return from && typeof from.name === "string" && from.name !== "" && typeof from.version === "string" ? { name: from.name, version: from.version } : null;
 }
 
 function parseExtension(raw: unknown): Extension | null {

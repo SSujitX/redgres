@@ -35,7 +35,13 @@ const password = "a password only for the server";
 const all = [keptDatabase, keptCopy, keptRedis];
 const severalChange = { backups: severalADay, schedule: everySixHours, backup: withoutRedisRun, drop_backup_id: severalADay[2].id };
 /** What a disk looks like on which two of them have to go for the next one. */
-const tight = { free_bytes: 0.9 * 1024 ** 3, backups_bytes: 7.1 * 1024 ** 3, least_bytes: 1.5 * 1024 ** 3, want_bytes: 2.8 * 1024 ** 3, goes: [severalADay[4].id, severalADay[3].id] };
+const tight = {
+  free_bytes: 0.9 * 1024 ** 3,
+  backups_bytes: 7.1 * 1024 ** 3,
+  least_bytes: 1.5 * 1024 ** 3,
+  want_bytes: 2.8 * 1024 ** 3,
+  goes: [severalADay[4].id, severalADay[3].id],
+};
 const pageWidth = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth);
 const boxes = (items: Locator) =>
   items.evaluateAll((list) =>
@@ -101,7 +107,8 @@ for (const theme of ["light", "dark"] as const) {
         return {
           delete: item.getBoundingClientRect().right - box(".backup-act-delete", "right"),
           restore: box(".backup-act-restore", "left") - box(":scope > p > span:last-child", "left"),
-          apart: item.querySelector(".backup-act-delete")!.getBoundingClientRect().left - item.querySelector(".backup-act-download")!.getBoundingClientRect().right,
+          apart:
+            item.querySelector(".backup-act-delete")!.getBoundingClientRect().left - item.querySelector(".backup-act-download")!.getBoundingClientRect().right,
         };
       });
       if (size.width >= 1280) {
@@ -130,12 +137,17 @@ test("a server with several backups a day says what each one lacks, and still li
       expect(await places(page.locator(`.backup-act-${name}`), "left"), `${name} at ${label}`).toBe(1);
     }
     // The note under a value takes nothing from its neighbours.
-    const beyond = await page.locator(".backup-row p, .backup-row p > span, .backup-row p > span > span").evaluateAll((all) =>
-      all.filter((one) => one.getBoundingClientRect().right > one.closest(".backup-row")!.getBoundingClientRect().right + 0.5).map((one) => one.textContent),
-    );
+    const beyond = await page
+      .locator(".backup-row p, .backup-row p > span, .backup-row p > span > span")
+      .evaluateAll((all) =>
+        all.filter((one) => one.getBoundingClientRect().right > one.closest(".backup-row")!.getBoundingClientRect().right + 0.5).map((one) => one.textContent),
+      );
     expect(beyond, label).toEqual([]);
     const rows = await boxes(page.locator(".backup-list > li"));
-    expect(rows.slice(1).every((one, index) => one.top >= rows[index].bottom - 0.5), label).toBe(true);
+    expect(
+      rows.slice(1).every((one, index) => one.top >= rows[index].bottom - 0.5),
+      label,
+    ).toBe(true);
   }
   const last = page.getByRole("region", { name: "What happened last" });
   await expect(last).toContainText("The backup is done, but without Redis.");
@@ -194,7 +206,11 @@ test("the longest words about the schedule stand on one line", async ({ shellPag
   const server = await mockBackups(page);
   const fact = page.locator(".backup-facts > div").last();
   const days = everyDay.days.filter((day) => day !== "wed");
-  for (const schedule of [{ ...everyDay, days }, { ...inBerlin, days }, { ...everyDay, enabled: false, next_at: null }]) {
+  for (const schedule of [
+    { ...everyDay, days },
+    { ...inBerlin, days },
+    { ...everyDay, enabled: false, next_at: null },
+  ]) {
     server.body.schedule = schedule;
     for (const width of [360, 768, 1024, 1280, 1440, 1600]) {
       await page.setViewportSize({ width, height: 800 });
@@ -241,17 +257,38 @@ test("the button that deletes a backup has the colour of danger on every width",
 });
 
 test("the longest name wraps in everything that says one", async ({ shellPage: page }) => {
-  const databases = [{ name: longName, size_bytes: 1024, test: "failed" as const, restore: "" }, { name: "crm", size_bytes: 1024, test: "passed" as const, restore: "" }];
+  const databases = [
+    { name: longName, size_bytes: 1024, test: "failed" as const, restore: "" },
+    { name: "crm", size_bytes: 1024, test: "passed" as const, restore: "" },
+  ];
   const missing = [{ name: longName, reason: "dump_failed" }];
   const ended = { ...nightRun, started_at: "2026-12-25T14:03:02Z", ended_at: "2026-12-25T14:09:10Z" };
   const cases: Parameters<typeof mockBackups>[1][] = [
     // The warning, the row of the backup, what was kept and what was deleted.
-    { backups: [{ ...backups[0], missing }], kept: [{ ...keptDatabase, of: longName, name: longName }], deleted: [{ name: longName, backup_id: backups[0].id, at: backupsNow, until: backupsNow }] },
+    {
+      backups: [{ ...backups[0], missing }],
+      kept: [{ ...keptDatabase, of: longName, name: longName }],
+      deleted: [{ name: longName, backup_id: backups[0].id, at: backupsNow, until: backupsNow }],
+    },
     { backups: [{ ...backups[0], test: "failed", databases }] },
     // The panels.
-    { backup: ended, backups: [{ ...backups[0], missing }], restore: { ...restored, database: longName, name: longName, failed: "extension_missing", detail: longName } },
+    {
+      backup: ended,
+      backups: [{ ...backups[0], missing }],
+      restore: { ...restored, database: longName, name: longName, failed: "extension_missing", detail: longName },
+    },
     { backup: ended, backups: [{ ...backups[0], test: "failed", databases }], restore: { ...restored, database: longName, name: longName } },
-    { backups: [backups[0]], restore: { ...restored, left_out: [{ kind: "ACL", name: `SCHEMA ${longName}` }, { kind: "EVENT TRIGGER", name: longName }], left_count: 2 } },
+    {
+      backups: [backups[0]],
+      restore: {
+        ...restored,
+        left_out: [
+          { kind: "ACL", name: `SCHEMA ${longName}` },
+          { kind: "EVENT TRIGGER", name: longName },
+        ],
+        left_count: 2,
+      },
+    },
     { backups: [backups[0]], restore: { ...restored, action: "delete", kept_name: longName, failed: "in_use", detail: `SUBSCRIPTION ${longName}` } },
   ];
   await page.setViewportSize({ width: 360, height: 800 });
@@ -261,9 +298,11 @@ test("the longest name wraps in everything that says one", async ({ shellPage: p
     await expect(page.locator(".backup-list > li")).toHaveCount(1);
     expect(await pageWidth(page), `${index}`).toBeLessThanOrEqual(360);
     // Nothing is cut off either.
-    const cut = await page.locator("main :is(p, h3, dd, span)").evaluateAll((all) =>
-      all.filter((one) => one.getBoundingClientRect().width > 2 && one.getBoundingClientRect().right > window.innerWidth).map((one) => one.textContent),
-    );
+    const cut = await page
+      .locator("main :is(p, h3, dd, span)")
+      .evaluateAll((all) =>
+        all.filter((one) => one.getBoundingClientRect().width > 2 && one.getBoundingClientRect().right > window.innerWidth).map((one) => one.textContent),
+      );
     expect(cut, `${index}`).toEqual([]);
   }
 });
@@ -331,7 +370,11 @@ test.describe("on a phone", () => {
     }
     // In both lists the one that deletes stands at the right edge, away from the others.
     for (const actions of await page.locator(".backup-kept-actions, .backup-actions").filter({ hasText: "Delete" }).all()) {
-      const [edge, last, before] = [await actions.boundingBox(), await actions.locator("button").last().boundingBox(), await actions.locator("button").nth(-2).boundingBox()];
+      const [edge, last, before] = [
+        await actions.boundingBox(),
+        await actions.locator("button").last().boundingBox(),
+        await actions.locator("button").nth(-2).boundingBox(),
+      ];
       expect(edge!.x + edge!.width).toBeCloseTo(last!.x + last!.width, 0);
       expect(last!.x - before!.x - before!.width).toBeGreaterThan(24);
     }
@@ -371,7 +414,9 @@ test.describe("a backup ends while a restore is chosen, and what comes back is w
   async function choose(page: Page) {
     const server = await mockBackups(page, { backup: backupRun });
     await page.goto("/backups");
-    await row(page, "Today, 02:41").getByRole("button", { name: /^Restore/ }).focus();
+    await row(page, "Today, 02:41")
+      .getByRole("button", { name: /^Restore/ })
+      .focus();
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog", { name: "Restore from a backup" });
     const [what, from] = [dialog.getByLabel("What", { exact: true }), dialog.getByLabel("From", { exact: true })];
@@ -456,7 +501,11 @@ test("a database is restored with the keyboard alone", { tag: "@browsers" }, asy
   await page.keyboard.press("Enter");
   await expect(dialog).toHaveCount(0);
   expect(server.sent).toEqual([
-    { method: "POST", path: "/restore", body: { backup_id: backups[1].id, what: "database", database: "storefront", way: "replace", owner_password: password } },
+    {
+      method: "POST",
+      path: "/restore",
+      body: { backup_id: backups[1].id, what: "database", database: "storefront", way: "replace", owner_password: password },
+    },
   ]);
   // On a slow computer the page asks again before the test looks.
   server.body.restore = { ...restoreRun, id: "0".repeat(30) + "32" };
@@ -472,7 +521,13 @@ test("a database is restored with the keyboard alone", { tag: "@browsers" }, asy
   await page.clock.runFor(4_000);
   await expect(now(page).getByRole("status")).toContainText("Exchanging the databases. Your application is away for some seconds.");
   server.body.kept = [keptDatabase];
-  server.body.restore = { ...server.body.restore, running: false, started_at: "2026-12-25T14:11:02Z", ended_at: "2026-12-25T14:11:15Z", kept_name: keptDatabase.name };
+  server.body.restore = {
+    ...server.body.restore,
+    running: false,
+    started_at: "2026-12-25T14:11:02Z",
+    ended_at: "2026-12-25T14:11:15Z",
+    kept_name: keptDatabase.name,
+  };
   await page.clock.runFor(2_000);
   await expect(page.getByRole("region", { name: "What happened last" })).toContainText("storefront is back as it was today, 02:41 UTC.");
   // It is there after a reload as well, with the way back.
@@ -532,7 +587,11 @@ test("the days of the backups are chosen with the keyboard alone, and the page s
   await expect(dialog).toHaveCount(0);
   await expect(opener).toBeFocused();
   expect(server.sent).toEqual([
-    { method: "PUT", path: "/schedule", body: { enabled: true, days: ["mon", "wed", "fri"], time: "14:00", every: 0, keep_days: 30, owner_password: password } },
+    {
+      method: "PUT",
+      path: "/schedule",
+      body: { enabled: true, days: ["mon", "wed", "fri"], time: "14:00", every: 0, keep_days: 30, owner_password: password },
+    },
   ]);
   await expect(page.locator(".backup-facts > div").last()).toContainText(/Mon, Wed, Fri at\s14:00Next: 28 Dec, 14:00\sUTC\. Change/);
   await expect(page.getByText(/one for each of the last 30 days/)).toBeVisible();
@@ -661,10 +720,13 @@ for (const size of sizes) {
   test(`every window fits ${size.width} by ${size.height}, with its button in reach`, async ({ shellPage: page }) => {
     await mockBackups(page, { kept: all, backup: backupRun });
     const windows: [string, () => Promise<unknown>][] = [
-      ["Restore from a backup", async () => {
-        await page.getByRole("button", { name: /^Restore from the backup of today/ }).click();
-        await page.getByRole("dialog").getByLabel("What", { exact: true }).selectOption("database storefront");
-      }],
+      [
+        "Restore from a backup",
+        async () => {
+          await page.getByRole("button", { name: /^Restore from the backup of today/ }).click();
+          await page.getByRole("dialog").getByLabel("What", { exact: true }).selectOption("database storefront");
+        },
+      ],
       ["Download this backup?", () => page.getByRole("button", { name: /^Download the backup of today/ }).click()],
       ["Upload a backup", () => page.getByRole("button", { name: "Upload a backup" }).click()],
       ["Undo this restore?", () => page.getByRole("button", { name: "Undo the restore of storefront" }).click()],
@@ -696,7 +758,10 @@ test("a backup is taken away with one press, and the page learns from the server
   const name = "redgres-db1-2026-12-25.age";
   server.answer = () => ({ json: { ticket: "one-use", name, size_bytes: 1_289_000_000 } });
   await page.route("**/api/v1/backups/download/one-use", (route) =>
-    route.fulfill({ body: "age-encryption.org/v1", headers: { "Content-Type": "application/octet-stream", "Content-Disposition": `attachment; filename="${name}"` } }),
+    route.fulfill({
+      body: "age-encryption.org/v1",
+      headers: { "Content-Type": "application/octet-stream", "Content-Disposition": `attachment; filename="${name}"` },
+    }),
   );
   await page.goto("/backups");
   await page.getByRole("button", { name: "Download the newest" }).click();
@@ -722,7 +787,9 @@ test("a backup is taken away with one press, and the page learns from the server
   await page.clock.runFor(4_000);
   await expect(page.getByText("The file was sent completely.")).toBeVisible();
   // Neither password is kept where the browser keeps things.
-  expect(await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, history.state, document.cookie]))).not.toMatch(/correct horse|only for the server/);
+  expect(await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, history.state, document.cookie]))).not.toMatch(
+    /correct horse|only for the server/,
+  );
 });
 
 test("a file comes back in pieces, through a lost connection and a reload", { tag: "@browsers" }, async ({ shellPage: page }) => {
@@ -762,17 +829,24 @@ test("a file comes back in pieces, through a lost connection and a reload", { ta
 
   // The owner loads the page again. The server still has the first piece.
   server.sent.length = 0;
-  server.body.file = { id: place.id, name: file.name, size_bytes: 30, received_bytes: 12, state: "sending", done_bytes: 0, failed: "", need_bytes: 0, free_bytes: 0 };
+  server.body.file = {
+    id: place.id,
+    name: file.name,
+    size_bytes: 30,
+    received_bytes: 12,
+    state: "sending",
+    done_bytes: 0,
+    failed: "",
+    need_bytes: 0,
+    free_bytes: 0,
+  };
   page.once("dialog", (question) => void question.accept());
   await page.reload();
   await page.getByRole("button", { name: "Choose the file" }).click();
   await choose();
-  await expect.poll(() => server.sent.map(({ method, path }) => `${method} ${path.replace(place.id, "ID")}`)).toEqual([
-    "POST /file",
-    "PUT /file/ID?offset=12",
-    "PUT /file/ID?offset=24",
-    "POST /file/ID/open",
-  ]);
+  await expect
+    .poll(() => server.sent.map(({ method, path }) => `${method} ${path.replace(place.id, "ID")}`))
+    .toEqual(["POST /file", "PUT /file/ID?offset=12", "PUT /file/ID?offset=24", "POST /file/ID/open"]);
   server.body.file = null;
   server.body.backups = [...backups, backup(9, "2026-12-14T14:05:00Z", { by: "file", server: "db1", until: "2027-01-01T14:11:00Z", file_bytes: null })];
   await page.clock.runFor(3_000);
@@ -832,10 +906,13 @@ test("the marks have shapes of their own when the system draws the colours", asy
   await page.goto("/backups");
   await expect(page.locator(".backup-facts > .backup-bad")).toHaveCount(1);
   const shape = (selector: string) =>
-    page.locator(selector).first().evaluate((node) => {
-      const { borderRadius, transform, borderTopWidth } = getComputedStyle(node, "::before");
-      return [borderRadius, transform === "none" ? "straight" : "turned", borderTopWidth].join(" ");
-    });
+    page
+      .locator(selector)
+      .first()
+      .evaluate((node) => {
+        const { borderRadius, transform, borderTopWidth } = getComputedStyle(node, "::before");
+        return [borderRadius, transform === "none" ? "straight" : "turned", borderTopWidth].join(" ");
+      });
   const shapes = [await shape(".backup-facts > .backup-bad"), await shape(".backup-facts > .backup-old")];
   expect(new Set(shapes).size).toBe(2);
 });
@@ -845,7 +922,10 @@ test("Overview says what is left to do after a restore of a server, until it is 
   await interceptShellAPIs(page);
   const why: Record<string, { failed: string; detail?: string }> = { crm: { failed: "extension_missing", detail: "postgis" }, wiki: { failed: "outside" } };
   const databases = movedServer.databases.map((one) => ({ ...one, ...why[one.name] }));
-  const parts = [{ name: "account", failed: "not_allowed", detail: longName }, { name: "records", failed: "internal", detail: "" }];
+  const parts = [
+    { name: "account", failed: "not_allowed", detail: longName },
+    { name: "records", failed: "internal", detail: "" },
+  ];
   // A database was restored after it, which takes nothing from the panel.
   await mockBackups(page, { moved: { ...movedServer, databases, parts }, restore: restored });
   await page.goto("/");
@@ -854,7 +934,12 @@ test("Overview says what is left to do after a restore of a server, until it is 
   await expect(panel).toContainText("wiki. It was made without Redgres or could not be described, so it is only on the old server and not in the file.");
   await expect(panel).toContainText("The audit log of the old server did not come along. The logs say why.");
   await expect(panel.locator(".command-line")).toHaveText("sudo /opt/redgres/current/redgres restore --only=crm");
-  for (const [width, height] of [[360, 800], [768, 1024], [1280, 800], [1600, 1000]]) {
+  for (const [width, height] of [
+    [360, 800],
+    [768, 1024],
+    [1280, 800],
+    [1600, 1000],
+  ]) {
     await page.setViewportSize({ width, height });
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${width}px`).toBeLessThanOrEqual(0);
   }

@@ -62,9 +62,7 @@ it("says when somebody typed the password, and not for how long", () => {
     />,
   );
   expect(screen.getByRole("heading", { name: "Needs a look" })).toBeInTheDocument();
-  expect(screen.getByRole("listitem").querySelector("p")!.textContent).toBe(
-    "Somebody typed your right password and did not get past the code. 3 hours ago.",
-  );
+  expect(screen.getByRole("listitem").querySelector("p")!.textContent).toBe("Somebody typed your right password and did not get past the code. 3 hours ago.");
   screen.getByRole("button", { name: "Settings" }).click();
   expect(openSettings).toHaveBeenCalledWith("account");
 });

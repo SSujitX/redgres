@@ -70,19 +70,9 @@ export function CopyBlock({ text, name, secret, onTry }: CopyBlockProps) {
     <div className="doc-copy-block">
       <CommandText text={text} className="command-line" />
       <div className="doc-copy-actions">
-        <CopyButton
-          label={`${secret?.action ?? "Copy"}: ${name}`}
-          action={secret?.action}
-          copied={result === "copied"}
-          onClick={() => void copy()}
-        />
+        <CopyButton label={`${secret?.action ?? "Copy"}: ${name}`} action={secret?.action} copied={result === "copied"} onClick={() => void copy()} />
         {onTry ? (
-          <button
-            type="button"
-            className="text-button"
-            aria-label={`Put into terminal: ${name}`}
-            onClick={() => onTry(text)}
-          >
+          <button type="button" className="text-button" aria-label={`Put into terminal: ${name}`} onClick={() => onTry(text)}>
             Put into terminal
           </button>
         ) : null}

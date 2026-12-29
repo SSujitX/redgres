@@ -222,14 +222,7 @@ type AclUsersPageProps = {
   onSelectArticle?: (id: string, place?: string) => void;
 };
 
-export default function AclUsersPage({
-  csrf,
-  focusUsername = null,
-  focusNonce = 0,
-  onOpened,
-  onShowKeys,
-  onSelectArticle = () => {},
-}: AclUsersPageProps) {
+export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 0, onOpened, onShowKeys, onSelectArticle = () => {} }: AclUsersPageProps) {
   const [list, setList] = useState<ListView>({ kind: "loading" });
   const [selected, setSelected] = useState<string | null>(null);
   const [detail, setDetail] = useState<DetailUser | null>(null);
@@ -304,10 +297,7 @@ export default function AclUsersPage({
     }
   }, [detailError]);
 
-  function applyListResult(
-    result: Awaited<ReturnType<typeof fetchRedisUsers>>,
-    controller: AbortController,
-  ) {
+  function applyListResult(result: Awaited<ReturnType<typeof fetchRedisUsers>>, controller: AbortController) {
     if (controller.signal.aborted) {
       return;
     }
@@ -369,7 +359,7 @@ export default function AclUsersPage({
       editAbort.current?.abort();
       deleteAbort.current?.abort();
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the page opens
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the page opens
   }, []);
 
   function clearTicket() {
@@ -439,7 +429,7 @@ export default function AclUsersPage({
       return;
     }
     openDetails(focusUsername);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- a press on another page opens it, also the same one again
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a press on another page opens it, also the same one again
   }, [focusUsername, focusNonce]);
 
   function backToUsers() {
@@ -684,22 +674,11 @@ export default function AclUsersPage({
     }
   }
 
-  async function handleCreate(
-    username: string,
-    keyPattern: string,
-    preset: RedisAclPreset,
-    queueKind?: RedisAclQueueKind,
-    commands?: string[],
-  ) {
+  async function handleCreate(username: string, keyPattern: string, preset: RedisAclPreset, queueKind?: RedisAclQueueKind, commands?: string[]) {
     setCreating(true);
     setCreateError("");
     try {
-      const result = await createRedisUser(
-        username,
-        keyPattern,
-        csrf,
-        preset === "custom" ? { preset, commands: commands ?? [] } : { preset, queueKind },
-      );
+      const result = await createRedisUser(username, keyPattern, csrf, preset === "custom" ? { preset, commands: commands ?? [] } : { preset, queueKind });
       if (result.status === 401) {
         clearTicket();
         setCreateOpen(false);
@@ -784,9 +763,7 @@ export default function AclUsersPage({
             }
             return {
               ...current,
-              users: current.users.map((item) =>
-                item.username === parsed.username ? { ...item, enabled: parsed.enabled } : item,
-              ),
+              users: current.users.map((item) => (item.username === parsed.username ? { ...item, enabled: parsed.enabled } : item)),
             };
           });
           return;
@@ -1045,19 +1022,12 @@ export default function AclUsersPage({
     }
   }
 
-  const listAlert =
-    list.kind === "session_expired"
-      ? sessionExpired
-      : list.kind === "not_configured"
-        ? notConfigured
-        : "";
+  const listAlert = list.kind === "session_expired" ? sessionExpired : list.kind === "not_configured" ? notConfigured : "";
 
   const empty = list.kind === "ok" && list.users.length === 0;
   const createdTicket = ticket !== null && pendingInspect !== null;
   // The list already knows most of a user, so opening one does not start blank.
-  const shown: ListUser | null =
-    detail ??
-    (loadingDetail && list.kind === "ok" ? (list.users.find((item) => item.username === selected) ?? null) : null);
+  const shown: ListUser | null = detail ?? (loadingDetail && list.kind === "ok" ? (list.users.find((item) => item.username === selected) ?? null) : null);
 
   function showTunnel() {
     onSelectArticle("redis-connect", headingPlace("From another machine"));
@@ -1144,9 +1114,7 @@ export default function AclUsersPage({
             setCreateOpen(false);
             setCreateError("");
           }}
-          onSubmit={(username, keyPattern, preset, queueKind, commands) =>
-            void handleCreate(username, keyPattern, preset, queueKind, commands)
-          }
+          onSubmit={(username, keyPattern, preset, queueKind, commands) => void handleCreate(username, keyPattern, preset, queueKind, commands)}
         />
       ) : null}
       {rotateOpen && detail ? (
@@ -1212,13 +1180,7 @@ export default function AclUsersPage({
       ) : null}
       {selected ? (
         <>
-          <section
-            ref={inspectorRef}
-            className="open-item"
-            aria-label="ACL user details"
-            aria-busy={loadingDetail || loadingConnection}
-            tabIndex={-1}
-          >
+          <section ref={inspectorRef} className="open-item" aria-label="ACL user details" aria-busy={loadingDetail || loadingConnection} tabIndex={-1}>
             <div className="open-head">
               <div className="open-title">
                 <h2>
@@ -1226,11 +1188,7 @@ export default function AclUsersPage({
                 </h2>
                 {shown ? (
                   <p className="acl-about">
-                    {shown.enabled ? (
-                      <span className="status-ok">Enabled</span>
-                    ) : (
-                      <span className="not-connected">Disabled</span>
-                    )}
+                    {shown.enabled ? <span className="status-ok">Enabled</span> : <span className="not-connected">Disabled</span>}
                     {shown.protected ? <ProtectedMark /> : null}
                   </p>
                 ) : null}
@@ -1302,9 +1260,7 @@ export default function AclUsersPage({
             ) : null}
             {createdTicket ? null : ticketCard}
             {detail && !ticket && notSaved === selected ? <NotSavedWarning /> : null}
-            {connectionError && !detailError ? (
-              <LoadProblem text={connectionError} onRetry={loadConnectionAgain} />
-            ) : null}
+            {connectionError && !detailError ? <LoadProblem text={connectionError} onRetry={loadConnectionAgain} /> : null}
             {loadingConnection && !connection && shown && !shown.protected && !detailError ? (
               <ConnectSkeleton username={selected} enabled={shown.enabled} containers={hadContainers.current} />
             ) : null}
@@ -1331,12 +1287,7 @@ export default function AclUsersPage({
               </p>
             ) : null}
             {shown ? (
-              <Access
-                user={shown}
-                queueKind={detail?.queue_kind ?? ""}
-                messages={(detail?.channels.length ?? 0) > 0}
-                onShowKeys={onShowKeys}
-              >
+              <Access user={shown} queueKind={detail?.queue_kind ?? ""} messages={(detail?.channels.length ?? 0) > 0} onShowKeys={onShowKeys}>
                 {shown.protected ? null : <StoredKeys view={keys.view} onRetry={keys.again} />}
               </Access>
             ) : null}
@@ -1346,9 +1297,7 @@ export default function AclUsersPage({
                 key={`${detail.username} ${detail.preset} ${detail.key_pattern} ${detail.commands.length}`}
                 username={detail.username}
                 onAllow={
-                  list.kind === "ok" && ticket === null && !loadingDetail && !busyElsewhere
-                    ? (command, button) => askToEdit(button, command)
-                    : undefined
+                  list.kind === "ok" && ticket === null && !loadingDetail && !busyElsewhere ? (command, button) => askToEdit(button, command) : undefined
                 }
                 onPrefixHelp={() => onSelectArticle("redis-connect", headingPlace("Set the prefix"))}
               />
@@ -1390,9 +1339,7 @@ export default function AclUsersPage({
               </div>
             ) : null}
             {detail?.protected ? (
-              <p className="muted-copy acl-protected-note">
-                Redis or Redgres depends on this account, so it cannot be changed here.
-              </p>
+              <p className="muted-copy acl-protected-note">Redis or Redgres depends on this account, so it cannot be changed here.</p>
             ) : null}
           </section>
         </>
@@ -1418,9 +1365,7 @@ export default function AclUsersPage({
             <div className="empty-state">
               <EngineMark service="redis" size={32} />
               <h2>{emptyUsers}</h2>
-              <p className="muted-copy">
-                Create one for each application. Each gets its own password and reaches only its own keys.
-              </p>
+              <p className="muted-copy">Create one for each application. Each gets its own password and reaches only its own keys.</p>
             </div>
           ) : null}
           {list.kind === "ok" && list.truncated ? (
@@ -1438,20 +1383,13 @@ export default function AclUsersPage({
               <ul className="browse-list" aria-label="ACL users">
                 {list.users.map((item) => (
                   <li key={item.username}>
-                    <button
-                      type="button"
-                      className="browse-row"
-                      data-row={item.username}
-                      onClick={() => confirmLeave(() => openDetails(item.username))}
-                    >
+                    <button type="button" className="browse-row" data-row={item.username} onClick={() => confirmLeave(() => openDetails(item.username))}>
                       <span className="browse-row-name">
                         <IsolatedId value={item.username} />
                       </span>{" "}
                       <span className="browse-row-about">
                         <span>{presetLabel(item.preset)}</span> <span className="acl-row-on">on</span>{" "}
-                        <span>
-                          {item.key_pattern === "" ? "no keys" : <IsolatedId value={item.key_pattern} />}
-                        </span>
+                        <span>{item.key_pattern === "" ? "no keys" : <IsolatedId value={item.key_pattern} />}</span>
                       </span>{" "}
                       <span className="browse-row-states">
                         {item.enabled ? null : <span className="not-connected">Disabled</span>}

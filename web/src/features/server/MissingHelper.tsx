@@ -29,9 +29,7 @@ export default function MissingHelper({ need = "updates", onSelectArticle }: Mis
           type="button"
           className="doc-link"
           onClick={() =>
-            forExtensions
-              ? onSelectArticle(extensionsArticle, articlePlace("byHand"))
-              : onSelectArticle("updates", headingPlace("The same with commands"))
+            forExtensions ? onSelectArticle(extensionsArticle, articlePlace("byHand")) : onSelectArticle("updates", headingPlace("The same with commands"))
           }
         >
           with commands on the server
