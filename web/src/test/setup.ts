@@ -1,8 +1,10 @@
 import "@testing-library/jest-dom/vitest";
 import { configure, getConfig } from "@testing-library/react";
-import { afterEach } from "vitest";
+import { afterEach, vi } from "vitest";
 
-// A busy computer needs longer than the usual second. Nothing waits longer than it has to.
+// A busy computer needs longer than the usual five seconds for a test, and the usual one for what a test waits for.
+// Nothing waits longer than it has to.
+vi.setConfig({ testTimeout: 15_000 });
 configure({ asyncUtilTimeout: 5000 });
 
 // What a test waited for can be on the page before React ran the effects of that change, which move the focus or load

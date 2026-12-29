@@ -4,6 +4,7 @@ import type { ExpertTool } from "../../api/tools";
 import { docArticles } from "../docs/catalog";
 import { headingPlace } from "../docs/places";
 import ExpertToolsPage from "./ExpertToolsPage";
+import { settled } from "../../test/settled";
 
 const csrf = "expert-tools-csrf".padEnd(64, "0");
 const launchURL = "https://pgadmin.example.com/__redgres/launch?ticket=launch-ticket-32chars!!!!!!!!";
@@ -127,7 +128,7 @@ describe("the page of a tool", () => {
     expect(stored).not.toHaveBeenCalled();
   });
 
-  it("offers no login where there is none, and says so for pgAdmin", () => {
+  it("offers no login where there is none, and says so for pgAdmin", async () => {
     stubServer();
     const view = show("pgadmin", { expertTools: {} });
     expect(screen.queryByRole("button", { name: "Reveal login" })).not.toBeInTheDocument();
@@ -136,12 +137,13 @@ describe("the page of a tool", () => {
     show("redisinsight");
     expect(screen.queryByRole("button", { name: "Reveal login" })).not.toBeInTheDocument();
     expect(screen.queryByText(/has no login/)).not.toBeInTheDocument();
+    await settled();
   });
 
   it.each([
     ["pgadmin", "pgAdmin"],
     ["redisinsight", "Redis Insight"],
-  ] as const)("leads %s to Domain & Network while it has no address", (tool, name) => {
+  ] as const)("leads %s to Domain & Network while it has no address", async (tool, name) => {
     stubServer();
     const onNavigate = vi.fn();
     show(tool, { toolLinks: {}, onNavigate });
@@ -151,12 +153,13 @@ describe("the page of a tool", () => {
     expect(screen.queryByRole("button", { name: `Open ${name}` })).not.toBeInTheDocument();
     fireEvent.click(missing.getByRole("button", { name: "Set up Domain & Network" }));
     expect(onNavigate).toHaveBeenCalledWith("domain");
+    await settled();
   });
 
   it.each([
     ["pgadmin", "127.0.0.1", "5432", "From Databases", "postgres"],
     ["redisinsight", "redgres-redis", "6379", "From ACL users", "redis"],
-  ] as const)("says what to enter in %s the first time, and leads to the rest", (tool, host, port, from, page) => {
+  ] as const)("says what to enter in %s the first time, and leads to the rest", async (tool, host, port, from, page) => {
     stubServer();
     const onNavigate = vi.fn();
     const onSelectArticle = vi.fn();
@@ -169,6 +172,7 @@ describe("the page of a tool", () => {
     const [id, place] = onSelectArticle.mock.calls[0] ?? [];
     // A heading that is really there.
     expect(docArticles.find((article) => article.id === id)?.headings.map(headingPlace)).toContain(place);
+    await settled();
   });
 
   it("lists the newest uses of this tool only, and from where", async () => {
@@ -212,7 +216,7 @@ describe("the page of a tool", () => {
     vi.useFakeTimers();
     const fetch = stubServer();
     show("pgadmin");
-    await vi.advanceTimersByTimeAsync(60_000);
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
     expect(auditCalls(fetch)).toHaveLength(1);
     const turn = (value: string) =>
       act(async () => {

@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within, waitFor } from "@testing-library/rea
 import { afterEach, expect, it, vi } from "vitest";
 import type { StatusComponent } from "../../api/status";
 import OverviewPage from "./OverviewPage";
+import { settled } from "../../test/settled";
 
 const components: StatusComponent[] = [
   { id: "redgres_state", state: "ok" },
@@ -34,9 +35,10 @@ it("offers one button for the whole page when the service state is not known", a
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(onRefreshStatus).toHaveBeenCalledTimes(1);
   expect(server.asked).toContain("/api/v1/audit?limit=8");
+  await settled();
 });
 
-it("says on the setup address that it is not encrypted, and leads to the domain", () => {
+it("says on the setup address that it is not encrypted, and leads to the domain", async () => {
   stubServer();
   vi.stubGlobal("location", new URL("http://203.0.113.10:8989/"));
   const onNavigate = vi.fn();
@@ -46,20 +48,22 @@ it("says on the setup address that it is not encrypted, and leads to the domain"
   );
   fireEvent.click(screen.getByRole("button", { name: "your own domain" }));
   expect(onNavigate).toHaveBeenCalledExactlyOnceWith("domain");
+  await settled();
 });
 
 it.each(["https://console.example.com/", "http://127.0.0.1:8790/", "http://localhost:8790/", "http://[::1]:8790/"])(
   "says nothing about encryption on %s",
-  (address) => {
+  async (address) => {
     stubServer();
     vi.stubGlobal("location", new URL(address));
     render(<OverviewPage statusComponents={components} statusLoading={false} onNavigate={vi.fn()} />);
     expect(screen.getByRole("heading", { name: "Overview" })).toBeInTheDocument();
     expect(screen.queryByText(/not encrypted/)).not.toBeInTheDocument();
+    await settled();
   },
 );
 
-it("says only once that somebody typed the right password", () => {
+it("says only once that somebody typed the right password", async () => {
   stubServer();
   const since = "2026-12-28T09:00:00Z";
   const page = (hadPassword: number) => (
@@ -83,6 +87,7 @@ it("says only once that somebody typed the right password", () => {
   rerender(page(0));
   expect(screen.getAllByText(/typed your right password/)).toHaveLength(1);
   expect(list()).toHaveLength(2);
+  await settled();
 });
 
 it("asks for the last events alone when only they did not load", async () => {

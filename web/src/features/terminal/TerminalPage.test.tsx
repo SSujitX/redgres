@@ -33,7 +33,7 @@ beforeEach(() => {
   stubFetch();
 });
 afterEach(() => {
-  terminalSession.forget();
+  act(() => terminalSession.forget());
   vi.unstubAllGlobals();
 });
 

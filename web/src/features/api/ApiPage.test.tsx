@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../../App";
 import type { ApiKey, ApiKeyList } from "../../api/apiKeys";
+import { settled } from "../../test/settled";
 
 type Answer = { status: number; body: unknown; headers?: Record<string, string> };
 
@@ -294,6 +295,7 @@ describe("a new key", () => {
     expect(name).toHaveAccessibleDescription(/end with a letter/);
     fireEvent.change(name, { target: { value: "old" } });
     expect(makeButton()).toBeEnabled();
+    await settled();
   });
 
   it("puts a refused name at the name, and a wrong password at the password", async () => {
@@ -488,6 +490,7 @@ describe("Connect", () => {
     expect(screen.getByText(/No domain is connected to this server yet/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Go to Domain & Network" }));
     expect(window.location.pathname).toBe("/domain");
+    await settled();
   });
 
   it("leads to the article that helps", async () => {

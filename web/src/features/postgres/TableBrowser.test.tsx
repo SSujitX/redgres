@@ -5,6 +5,7 @@ import type { ChangeKind, ChangeSwitch } from "../../api/settings";
 import { confirmLeave } from "../../components/leaveGuard";
 import { useChangeSwitches } from "../data/useChangeSwitches";
 import TableBrowser from "./TableBrowser";
+import { settled } from "../../test/settled";
 
 const base = "/api/v1/postgres/databases/shop/tables";
 const rowsPath = `${base}/public/customers/rows`;
@@ -626,6 +627,7 @@ describe("deleting rows", () => {
     expect(within(sheet).getByRole("button", { name: "Delete 3 rows" })).toBeInTheDocument();
     fireEvent.click(within(sheet).getByRole("button", { name: "Next rows" }));
     expect(within(sheet).queryByRole("button", { name: /^Delete/ })).not.toBeInTheDocument();
+    await settled();
   });
 
   it("empties the whole table only with its name and the password", async () => {

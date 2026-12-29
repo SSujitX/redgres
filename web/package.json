@@ -3,16 +3,17 @@
   "private": true,
   "version": "1.6.0",
   "type": "module",
-  "engines": {
-    "node": "^24.19.0"
-  },
+  "packageManager": "bun@1.5.0",
   "scripts": {
-    "dev": "vite",
-    "dev:full": "node scripts/dev-full.mjs",
-    "build": "tsc --noEmit && vite build",
-    "preview": "vite preview",
-    "test": "vitest",
-    "test:run": "vitest --run",
+    "dev": "bun scripts/dev.ts",
+    "dev:full": "bun --no-orphans scripts/dev-full.ts",
+    "build": "bun run check && bun scripts/build.ts",
+    "preview": "bun scripts/preview.ts",
+    "check": "bun check",
+    "lint": "bun lint --max-warnings=0",
+    "fmt": "bun fmt",
+    "fmt:check": "bun fmt --check",
+    "test": "bun test --parallel",
     "test:e2e": "playwright test",
     "screenshots": "playwright test -c e2e/screenshots"
   },
@@ -28,10 +29,7 @@
     "@testing-library/react": "16.3.2",
     "@types/react": "19.2.18",
     "@types/react-dom": "19.2.4",
-    "@vitejs/plugin-react": "6.1.0",
-    "jsdom": "30.0.1",
-    "typescript": "7.0.2",
-    "vite": "8.2.2",
-    "vitest": "4.1.11"
+    "bun-types": "1.5.0",
+    "jsdom": "30.0.1"
   }
 }

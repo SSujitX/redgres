@@ -5,6 +5,7 @@ import Dialog from "./Dialog";
 import { confirmLeave } from "./leaveGuard";
 import NameText from "./NameText";
 import PasswordField from "./PasswordField";
+import { settled } from "../test/settled";
 
 /** A page with one button that opens a dialog. */
 function Page({ submitting = false, onConfirm = () => {} }: { submitting?: boolean; onConfirm?: () => void }) {
@@ -273,7 +274,7 @@ describe("Dialog", () => {
     // The same time as the build writes it.
     [".12s", 120],
     ["0ms", 0],
-  ])("fades out in %s", (motion, duration) => {
+  ])("fades out in %s", async (motion, duration) => {
     document.documentElement.style.setProperty("--motion-fast", motion);
     const animate = vi.fn(() => ({ finished: Promise.resolve(), cancel: () => {}, addEventListener: () => {} }));
     Object.defineProperty(HTMLElement.prototype, "animate", { configurable: true, value: animate });
@@ -285,6 +286,7 @@ describe("Dialog", () => {
       } else {
         expect(animate).not.toHaveBeenCalled();
       }
+      await settled();
     } finally {
       Reflect.deleteProperty(HTMLElement.prototype, "animate");
       document.documentElement.style.removeProperty("--motion-fast");

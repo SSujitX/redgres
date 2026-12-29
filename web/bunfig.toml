@@ -1,0 +1,24 @@
+# Settings of Bun for this folder: https://bun.com/docs/runtime/bunfig
+
+[install]
+exact = true
+# No package runs a script of its own while it is installed.
+ignoreScripts = true
+# A package that was taken over is mostly found out within days. This holds only while a version is chosen: what bun.lock
+# names is installed at any time. For a repair that cannot wait: bun add react@19.2.9 --minimum-release-age 0
+minimumReleaseAge = "7d"
+
+[run]
+# Playwright starts with "node". Here that is Bun, too, with Node on the computer or without.
+bun = true
+
+[test]
+pathIgnorePatterns = ["e2e/**"]
+environment = "jsdom"
+globals = "vitest"
+preload = ["./src/test/setup.ts"]
+onlyFailures = true
+
+[serve.static]
+# For scripts/dev.ts. scripts/build.ts names its own.
+plugins = ["./scripts/prefixes.ts", "./scripts/publicFiles.ts"]

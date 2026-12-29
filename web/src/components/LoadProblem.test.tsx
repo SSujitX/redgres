@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { expect, it, vi } from "vitest";
 import LoadProblem from "./LoadProblem";
@@ -48,7 +48,7 @@ it("leaves the focus at the part it belongs to, and does not scroll", () => {
 it("leaves the focus there too when an answer comes by itself", async () => {
   render(<Part />);
   screen.getByRole("button", { name: "Try again" }).focus();
-  answer();
+  act(answer);
   await screen.findByText("Loading.");
   expect(screen.getByRole("heading", { name: "Tables" })).toHaveFocus();
 });
@@ -56,7 +56,7 @@ it("leaves the focus there too when an answer comes by itself", async () => {
 it("does not take the focus from somewhere else", async () => {
   render(<Part />);
   screen.getByRole("button", { name: "Another" }).focus();
-  answer();
+  act(answer);
   await screen.findByText("Loading.");
   expect(screen.getByRole("button", { name: "Another" })).toHaveFocus();
 });

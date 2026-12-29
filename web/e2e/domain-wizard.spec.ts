@@ -2,7 +2,8 @@
  * Domain & Network wizard e2e (OPS-009 G7).
  * Mocks /api/v1/domain* routes — no real Cloudflare or backend.
  */
-import { CSRF_CANARY, interceptShellAPIs, test, expect, type Page } from "./e2e-fixtures";
+import type { Page } from "@playwright/test";
+import { CSRF_CANARY, interceptShellAPIs, test, expect } from "./e2e-fixtures";
 
 const ZONE = "example.com";
 const CONSOLE = "console.example.com";

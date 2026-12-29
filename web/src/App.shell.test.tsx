@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { fileSender } from "./features/backups/fileSender";
 import { terminalSession } from "./features/terminal/session";
+import { settled } from "./test/settled";
 
 type Handler = (url: string, init?: RequestInit) => Response | Promise<Response> | undefined;
 
@@ -220,6 +221,8 @@ describe("leaving a one-time password", () => {
   it("goes to the right page when Leave comes before the stopped Back is undone", async () => {
     stubServer();
     await openTicket();
+    // Without act(), which would wait longer than this test may.
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", false);
     const stopped = new Promise((resolve) => window.addEventListener("popstate", resolve, { once: true }));
     window.history.back();
     await stopped;
@@ -310,6 +313,7 @@ describe("leaving a one-time password", () => {
     fireEvent.click(button("I have copied it"));
     fireEvent.keyDown(document.body, { key: "/" });
     expect(screen.getByRole("dialog", { name: "Search" })).toBeInTheDocument();
+    await settled();
   });
 
   it("clears the password without asking when the session ends, even with the question open", async () => {

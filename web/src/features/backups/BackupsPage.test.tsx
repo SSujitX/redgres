@@ -77,8 +77,10 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
-  fileSender.forget();
-  fileTaker.forget();
+  act(() => {
+    fileSender.forget();
+    fileTaker.forget();
+  });
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
@@ -862,6 +864,7 @@ it("keeps every name at its place in the list when one is chosen, because Safari
   const before = places();
   choose("What", "database storefront");
   expect(places()).toEqual(before);
+  await settle();
 });
 
 it("holds a list still while it has the focus, also when a backup ends meanwhile", async () => {
@@ -1412,6 +1415,7 @@ it("offers Redis only from a backup that has it, and from none whose copy did no
   expect(within(dialog()).getByLabelText("From")).toHaveTextContent("Today, 02:41 UTC, 11 hours ago, test failed");
   choose("From", bad.id);
   expect(text(dialog())).toContain("The copy of Redis from today, 02:41 UTC did not pass its test. Choose another one.");
+  await settle();
 });
 
 const short = { free_bytes: 2 * 1024 ** 3, backups_bytes: 0, least_bytes: 1.5 * 1024 ** 3, want_bytes: 2.8 * 1024 ** 3, goes: [backups[1].id] };

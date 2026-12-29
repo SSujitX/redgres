@@ -1,4 +1,7 @@
 {
+  // Two programs with the same rules: the page in the browser, and what Bun runs. Only the second knows Bun and Node.
+  "files": [],
+  "references": [{ "path": "./tsconfig.page.json" }, { "path": "./tsconfig.tools.json" }],
   "compilerOptions": {
     "target": "ES2022",
     "useDefineForClassFields": true,
@@ -14,6 +17,5 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
-  },
-  "include": ["src"]
+  }
 }

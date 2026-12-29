@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, describe, expect, it, vi } from "vitest";
 import DomainNetworkPage from "./DomainNetworkPage";
 import { CLOUDFLARE_TOKEN_PERMISSIONS } from "./TokenDialog";
+import { settled } from "../../test/settled";
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -705,6 +706,7 @@ describe("DomainNetworkPage", () => {
     expect(within(status).getByText("Tunnel ID")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
     expect(screen.queryByText("Nobody yet")).not.toBeInTheDocument();
+    await settled();
   });
 
   it("completes manual DNS wizard through confirm-access to close bootstrap", async () => {

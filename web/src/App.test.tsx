@@ -5,6 +5,7 @@ import App from "./App";
 import { indexLengths } from "./features/data/indexLengths";
 import globalsCss from "./styles/globals.css?raw";
 import { wholeCommand } from "./test/command";
+import { settled } from "./test/settled";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -1432,6 +1433,7 @@ describe("App session and login", () => {
         name: "Create database",
       }),
     ).toBeInTheDocument();
+    await settled();
   });
 
   it("traps focus in the navigation drawer", async () => {
@@ -2775,6 +2777,7 @@ describe("App session and login", () => {
     expect(screen.getByRole("button", { name: "Reveal" })).toBeDisabled();
     fireEvent.click(within(ticket).getByRole("button", { name: "Copy Direct URL" }));
     expect(writeText).toHaveBeenCalledWith(revealedDirectUrl);
+    await settled();
     localSet.mockRestore();
   });
 

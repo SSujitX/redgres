@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { apiRequest } from "../../api/client";
 import PasswordQuestion from "./PasswordQuestion";
@@ -45,7 +45,7 @@ it("asks once, and the request goes on by itself", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent("The password is wrong.");
   expect(screen.getByLabelText("Your Redgres password")).toHaveValue("");
   type("right");
-  expect((await both).map((answer) => answer.body.password)).toEqual(["saved", "saved"]);
+  expect((await act(() => both)).map((answer) => answer.body.password)).toEqual(["saved", "saved"]);
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(asked.filter((url) => url === reveal)).toHaveLength(4);
 });
@@ -67,7 +67,7 @@ it("closes when the page that asked is gone", async () => {
   const page = new AbortController();
   const answer = ask(page.signal);
   await screen.findByRole("dialog");
-  page.abort();
+  act(() => page.abort());
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect((await answer).status).toBe(403);
 });
