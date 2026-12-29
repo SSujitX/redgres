@@ -1430,6 +1430,14 @@ new_server dev-noexec
 echo rw,nosuid,noexec,relatime >"${R}/mount-options"
 install_dev --yes
 check 'a server that starts no programs in /var/tmp' all '[[ "${rc}" -eq 1 ]]' unchanged 'printed noexec' '[[ ! -s "${R}/calls" ]]'
+new_server dev-old-processor
+printf 'flags\t\t: fpu sse sse2 sse4_1 sse4_2x\n' >"${R}/cpuinfo"
+sed -i "s#/proc/cpuinfo#${R}/cpuinfo#" "${R}/install-dev.sh"
+install_dev --yes
+check 'a processor that Bun does not run on: it says so before the large downloads' all '[[ "${rc}" -eq 1 ]]' unchanged not_started 'printed "needs a processor with SSE4.2"' \
+  'printed "  curl -fsSL ${raw}/install.sh | sudo bash"' '! grep -q "go.dev\|@oven" "${R}/calls"'
+install_dev --yes --commit "${older}"
+check 'a commit from before Bun is still built there' all '[[ "${rc}" -eq 0 ]]' '[[ -e "${R}/started/checked" ]]'
 for tool in go registry nodejs; do
   new_server "dev-changed-${tool}"
   file="$(find "${work}/web/${tool}."* -name '*gz')"

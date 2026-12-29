@@ -86,7 +86,7 @@ A server that installs a release needs none of this. `install-dev.sh` brings bot
 | Go | 1.27.5 | `go.mod`; its SHA-256 sum in `install-dev.sh` |
 | Bun, for the web pages and their tests | 1.5.0 | `packageManager` in `web/package.json`; the archive for Linux and its SHA-256 sum in `scripts/bun.sha256` |
 
-A test compares them. Bun needs a processor with SSE4.2, which Intel has since 2008 and AMD since 2011. A processor without AVX2 needs no other archive: since 1.5 there is one program for all, tried on 30 December 2026 on a virtual machine whose processor has no AVX. The build of `install-dev.sh` takes 1.4 GB of memory with two processors and 1.8 GB with four, nearly all of it for Go, and 1.9 GB of disk.
+A test compares them. Bun needs a processor with SSE4.2, which Intel has since 2008 and AMD since 2011. `install-dev.sh` looks for it before the large downloads. Some virtual machines hide it, such as those of the type `kvm64`. A processor without AVX2 needs no other archive: since 1.5 there is one program for all, tried on 30 December 2026 on a virtual machine whose processor has no AVX. The build of `install-dev.sh` takes 1.4 GB of memory with two processors and 1.8 GB with four, nearly all of it for Go, and 1.9 GB of disk.
 
 ## 3. Selection and detection behavior
 

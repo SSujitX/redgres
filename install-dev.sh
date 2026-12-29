@@ -2875,6 +2875,10 @@ redgres_build() {
   redgres_unpack_for_build source
   [[ -f "${WORKDIR}/build/redgres-${WANTED}/deploy/build-release.sh" ]] ||
     die "The source is not that of commit ${WANTED:0:8}." 'Nothing of it was used, and nothing was changed. Run the same command again.'
+  # Only now it is known whether Bun builds this commit, and the large downloads come next.
+  [[ ! -e "${WORKDIR}/build/redgres-${WANTED}/scripts/bun.sha256" ]] || grep -qw sse4_2 /proc/cpuinfo ||
+    die 'The build needs a processor with SSE4.2, which this server does not have.' 'Nothing was changed. On a virtual machine, give it the processor of its host.' \
+      'A release needs no build:' '' "  $(redgres_public_command install.sh)"
   redgres_fetch_tool "Go ${GO_VERSION}" "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" "${GO_SHA256}" "${WORKDIR}/build/go.tar.gz"
   redgres_fetch_web_tool
   since="${SECONDS}"
