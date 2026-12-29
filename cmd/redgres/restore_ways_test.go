@@ -827,11 +827,11 @@ func TestACommandWithoutATerminalSaysThatItWaitsAndEnds(t *testing.T) {
 // Found on AlmaLinux 9: the command named pgvector, and only after its package was there
 // PostGIS, whose package did not install without the repository CRB.
 func TestAllMissingExtensionsAreNamedAtOnceWithOneCommand(t *testing.T) {
-	missing := map[string][]string{"crm": {"vector"}, "geo": {"vector", "postgis"}, "shop": {"postgis", "vector"}, "wiki": {"My Own", "postgis"}, "blog": {"My Own"}}
+	missing := map[string][]string{"trip": {"vector", "postgis_topology", "My Own", "postgis", "pg_cron"}, "crm": {"vector"}, "geo": {"vector", "postgis"}, "shop": {"postgis", "vector"}, "wiki": {"My Own", "postgis"}, "blog": {"My Own"}}
 	begin := func(t *testing.T, cols int, system string, names ...string) *testServer {
 		s := newTestServer(t, cols)
 		s.plan.Postgres.Here = "19.0"
-		s.install = func(ctx context.Context, extensions []string, major string) (string, []string) {
+		s.install = func(ctx context.Context, extensions []string, major string) (string, []string, []string) {
 			return installExtensions(ctx, hostsystem.RHEL, system, extensions, major)
 		}
 		s.plan.Databases = []backupwork.PlannedDatabase{{Name: "storefront"}}
@@ -906,6 +906,31 @@ func TestAllMissingExtensionsAreNamedAtOnceWithOneCommand(t *testing.T) {
   Install it        sudo dnf --enablerepo=crb install postgis37_19
   By hand           My Own. Redgres knows no package for it.
   Then add it       sudo /opt/redgres/current/redgres restore --only=wiki
+`; got != want {
+			t.Errorf("it shows\n%s\ninstead of\n%s", got, want)
+		}
+	})
+	// Lists that do not answer say nothing about a package: it can be there all the same.
+	t.Run("without an answer of the package lists", func(t *testing.T) {
+		s := begin(t, 120, "9", "crm", "trip")
+		s.install = func(_ context.Context, extensions []string, major string) (string, []string, []string) {
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+			return installExtensions(ctx, hostsystem.RHEL, "9", extensions, major)
+		}
+		s.begin()
+		over(s, s.goThrough())
+		s.end(0)
+		if got, want := block(s), `  ! crm did not come back: it needs the extension vector.
+  Install it        sudo dnf install pgvector_19
+  Then add it       sudo /opt/redgres/current/redgres restore --only=crm
+  ! trip did not come back: it needs the extensions vector,
+    postgis_topology, My Own, postgis and pg_cron.
+  Install them      sudo dnf --enablerepo=crb install pgvector_19 postgis37_19
+  By hand           My Own. Redgres knows no package for it.
+  Not known yet     postgis_topology and pg_cron. The package lists of this server did not answer. The next restore
+                    looks again if they are still missing.
+  Then add it       sudo /opt/redgres/current/redgres restore --only=trip
 `; got != want {
 			t.Errorf("it shows\n%s\ninstead of\n%s", got, want)
 		}
@@ -1008,7 +1033,7 @@ func TestSingleDatabasesAreAddedLater(t *testing.T) {
 			s.plan = without(s.plan, "geo", backupwork.FailedExtension, "vector")
 			i := slices.IndexFunc(s.plan.Databases, func(d backupwork.PlannedDatabase) bool { return d.Name == "geo" })
 			s.plan.Databases[i].MissingExtensions = []string{"vector", "postgis"}
-			s.install = func(ctx context.Context, extensions []string, major string) (string, []string) {
+			s.install = func(ctx context.Context, extensions []string, major string) (string, []string, []string) {
 				return installExtensions(ctx, hostsystem.RHEL, "9", extensions, major)
 			}
 		}, "--only=geo")

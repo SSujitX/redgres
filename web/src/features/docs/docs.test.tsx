@@ -526,6 +526,15 @@ describe("the article on extensions", () => {
     expect(lookupCommand("extension-crb", system) !== undefined).toBe(system === "rhel");
   });
 
+  it.each(systems)("%s: the example that installs PostGIS by hand also works on AlmaLinux 9", (system) => {
+    for (const id of ["restore-by-hand", "postgres-extensions"]) {
+      const text = show(id, null, undefined, system).text().textContent;
+      expect(text.includes("On AlmaLinux 9 PostGIS needs one library from the source CRB"), id).toBe(system === "rhel");
+      expect(text.includes("dnf --enablerepo=crb install postgis37_19"), id).toBe(system === "rhel");
+      cleanup();
+    }
+  });
+
   it.each(["restore", "restore-by-hand"])("%s: a restore that lacks one leads to the page that installs it", (id) => {
     expect(show(id).text()).toHaveTextContent(id === "restore" ? "Install them on that page, then restore again." : "look on its page Extensions first");
   });

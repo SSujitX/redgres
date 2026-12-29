@@ -46,8 +46,9 @@ type restoreServer struct {
 	room      func(*backupops.EverythingFolder) (int64, error)
 
 	// install is the one command for the packages of all these extensions of this major
-	// version of PostgreSQL, or empty. unknown are those for which nobody knows a package.
-	install func(ctx context.Context, extensions []string, major string) (command string, unknown []string)
+	// version of PostgreSQL, or empty. unknown are those for which nobody knows a package,
+	// and unanswered those for which the package lists of the server did not answer.
+	install func(ctx context.Context, extensions []string, major string) (command string, unknown, unanswered []string)
 	update  string // of the packages
 	place   func() (sqlitePath string, way setupWay, err error)
 	owned   func(context.Context) (bool, error) // whether the console has an account
@@ -56,8 +57,9 @@ type restoreServer struct {
 
 // installExtensions is the command that installs the packages of extensions, each package
 // once. unknown are the extensions for which nobody knows one. The lists of the server are
-// asked only for what the fixed list does not say.
-func installExtensions(ctx context.Context, family hostsystem.Family, system string, extensions []string, major string) (command string, unknown []string) {
+// asked only for what the fixed list does not say, and unanswered are those for which they
+// did not answer.
+func installExtensions(ctx context.Context, family hostsystem.Family, system string, extensions []string, major string) (command string, unknown, unanswered []string) {
 	var packages, others []string
 	for _, extension := range extensions {
 		names := offeredPackages(family, extension, major)
@@ -71,9 +73,9 @@ func installExtensions(ctx context.Context, family hostsystem.Family, system str
 		}
 	}
 	if len(others) > 0 {
-		packages, unknown = family.ExtensionPackages(ctx, others, major, packages)
+		packages, unknown, unanswered = family.ExtensionPackages(ctx, others, major, packages)
 	}
-	return family.InstallPackages(system, packages...), unknown
+	return family.InstallPackages(system, packages...), unknown, unanswered
 }
 
 // offeredPackages are the packages of an extension that the console offers, for a version
@@ -153,7 +155,7 @@ func thisServer() restoreServer {
 			return other.Signal(syscall.SIGTERM)
 		},
 		room: (*backupops.EverythingFolder).Room,
-		install: func(ctx context.Context, extensions []string, major string) (string, []string) {
+		install: func(ctx context.Context, extensions []string, major string) (string, []string, []string) {
 			return installExtensions(ctx, family, system, extensions, major)
 		},
 		update: "sudo apt-get update && sudo apt-get upgrade",

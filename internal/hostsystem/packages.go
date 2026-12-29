@@ -45,73 +45,108 @@ func identity(root string) (id, version string) {
 	return id, version
 }
 
-// packageTime bounds all questions together. On AlmaLinux the first can need a download.
+// packageTime bounds one question. On AlmaLinux the first can need a download. After one that
+// failed no other is asked, so nobody waits for this time twice.
 const packageTime = 40 * time.Second
 
 var (
 	plainExtension = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,62}$`)
 	plainPackage   = regexp.MustCompile(`^[a-z][a-z0-9.+_-]{0,99}$`)
 	behindName     = regexp.MustCompile(`-[0-9.]+$`)
-	// fromCRB are the packages that need something from the repository CRB: PostGIS, a
-	// library of GDAL (docs/COMPATIBILITY.md).
-	fromCRB = regexp.MustCompile(`^postgis[0-9]+_[0-9]+$`)
+	insideName     = regexp.MustCompile(`[0-9]+_`)
+	// fromCRB are the packages that need something from the repository CRB: a library of
+	// GDAL (docs/COMPATIBILITY.md). PostGIS uses GDAL, and ogr_fdw is made of it.
+	// One that is built on PostGIS, such as pgrouting, has postgis missing beside it.
+	fromCRB = regexp.MustCompile(`^(postgis[0-9]+|ogr_fdw)_[0-9]+$`)
+	// companions come in the package of another extension. Only for these does its name say
+	// so: address_book of a project has nothing to do with PostGIS.
+	companions = map[string]string{
+		"address_standardizer":         "postgis",
+		"address_standardizer_data_us": "postgis",
+		"postgis_raster":               "postgis",
+		"postgis_sfcgal":               "postgis",
+		"postgis_tiger_geocoder":       "postgis",
+		"postgis_topology":             "postgis",
+		"h3_postgis":                   "h3",
+	}
 )
 
 // ExtensionPackages adds to packages those that hold extensions for a major version of
 // PostgreSQL, from the package lists of this server. An extension that comes with a
 // package that is there already adds none. unknown are those for which the lists do not
-// say without doubt which package that is.
-func (f Family) ExtensionPackages(ctx context.Context, extensions []string, major string, packages []string) (all, unknown []string) {
-	ctx, cancel := context.WithTimeout(ctx, packageTime)
-	defer cancel()
-	return f.packagesOf(extensions, major, packages, func(program string, args ...string) []string {
+// say without doubt which package that is. unanswered are those for which they said nothing
+// at all, because the question failed or took too long: such a package can still exist.
+func (f Family) ExtensionPackages(ctx context.Context, extensions []string, major string, packages []string) (all, unknown, unanswered []string) {
+	return f.packagesOf(extensions, major, packages, func(program string, args ...string) ([]string, error) {
+		ctx, cancel := context.WithTimeout(ctx, packageTime)
+		defer cancel()
 		cmd := exec.CommandContext(ctx, program, args...)
 		cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL=C", "HOME=/root"}
 		cmd.WaitDelay = time.Second
 		out, err := cmd.Output()
-		if err != nil {
-			return nil
-		}
-		return strings.Fields(string(out))
+		return strings.Fields(string(out)), err
 	})
 }
 
-func (f Family) packagesOf(extensions []string, major string, packages []string, ask func(program string, args ...string) []string) (all, unknown []string) {
+func (f Family) packagesOf(extensions []string, major string, packages []string, ask func(program string, args ...string) ([]string, error)) (all, unknown, unanswered []string) {
 	all = slices.Clone(packages)
 	if _, err := strconv.Atoi(major); err != nil {
-		return all, extensions
+		return all, extensions, nil
 	}
-	lists := func(program string, args ...string) []string {
-		return slices.DeleteFunc(ask(program, args...), func(name string) bool { return !plainPackage.MatchString(name) })
+	var failed error
+	lists := func(program string, args ...string) (names []string) {
+		if failed == nil {
+			names, failed = ask(program, args...)
+		}
+		if failed != nil {
+			return nil
+		}
+		return slices.DeleteFunc(names, func(name string) bool { return !plainPackage.MatchString(name) })
 	}
 	before := "postgresql-" + major + "-"
 	var names []string // of all packages for this version, on Ubuntu and Debian
 	for _, extension := range extensions {
+		if !plainExtension.MatchString(extension) {
+			unknown = append(unknown, extension)
+			continue
+		}
 		found := ""
-		switch {
-		case !plainExtension.MatchString(extension):
-		case f == RHEL:
-			// Each release of PostGIS is a package that has postgis_topology. The one that
-			// is there already is the right one, and two cannot be installed together.
-			holders := lists("/usr/bin/dnf", "-q", "repoquery", "--qf", "%{name}\n", "--whatprovides", "/usr/pgsql-"+major+"/share/extension/"+extension+".control")
-			if i := slices.IndexFunc(holders, func(name string) bool { return slices.Contains(all, name) }); i >= 0 {
-				found = holders[i]
-			} else if len(holders) > 0 {
-				found = newestOf(holders)
-			}
-		default:
+		if f == RHEL {
+			found = holderOf(lists("/usr/bin/dnf", "-q", "repoquery", "--qf", "%{name}\n", "--whatprovides", "/usr/pgsql-"+major+"/share/extension/"+extension+".control"), all)
+		} else {
 			if names == nil {
 				names = lists("/usr/bin/apt-cache", "pkgnames", before)
 			}
 			found = debianPackage(names, before, extension)
 		}
-		if found == "" {
+		switch {
+		case failed != nil:
+			unanswered = append(unanswered, extension)
+		case found == "":
 			unknown = append(unknown, extension)
-		} else if !slices.Contains(all, found) {
+		case !slices.Contains(all, found):
 			all = append(all, found)
 		}
 	}
-	return all, unknown
+	return all, unknown, unanswered
+}
+
+// holderOf chooses among the packages that have an extension. Each release of PostGIS is
+// one that has postgis_topology. The one that is there already is the right one, and two
+// cannot be installed together: when only another release has the extension, none fits.
+func holderOf(holders, there []string) string {
+	if i := slices.IndexFunc(holders, func(name string) bool { return slices.Contains(there, name) }); i >= 0 {
+		return holders[i]
+	}
+	if len(holders) == 0 {
+		return ""
+	}
+	newest := newestOf(holders)
+	kind := func(name string) string { return insideName.ReplaceAllString(name, "_") }
+	if slices.ContainsFunc(there, func(name string) bool { return kind(name) == kind(newest) }) {
+		return ""
+	}
+	return newest
 }
 
 // InstallPackages is the command that installs packages by their names on this release of
@@ -150,12 +185,8 @@ func debianPackage(names []string, before, extension string) string {
 		return strings.TrimPrefix(strings.TrimPrefix(strings.ReplaceAll(name, "_", "-"), "pg-"), "pg")
 	}
 	wanted := []string{bare(extension)}
-	// Some come with another one: postgis_raster, address_standardizer, h3_postgis.
-	switch part, _, _ := strings.Cut(extension, "_"); part {
-	case "postgis", "h3":
-		wanted = append(wanted, part)
-	case "address":
-		wanted = append(wanted, "postgis")
+	if other, ok := companions[extension]; ok {
+		wanted = append(wanted, other)
 	}
 	var found []string
 	for _, name := range names {

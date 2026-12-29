@@ -72,7 +72,7 @@ export const rhelCommands: Readonly<Record<string, Partial<Pick<ServerCommand, "
   },
   "extension-package": {
     text: `EXT=NAME\nV=$(sed -n 's|^postgres_cluster=\\([0-9]*\\)/.*|\\1|p' /etc/redgres/tls-targets)\ndnf -q search "$EXT" | grep -E "^postgresql$V-|_$V\\."`,
-    note: "NAME is the extension, such as postgis. Install what fits, such as dnf install postgis37_19. If nothing appears, try a part of the name.",
+    note: "NAME is the extension, such as postgis. Install what fits, such as dnf install postgis37_19. On AlmaLinux 9 PostGIS needs one library from the source CRB, which is off there: write dnf --enablerepo=crb install postgis37_19. If nothing appears, try a part of the name.",
   },
   "certificate-timer": {
     text: "systemctl list-timers redgres-tls-issue.timer certbot-renew.timer --no-pager",

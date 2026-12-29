@@ -96,7 +96,7 @@ type testServer struct {
 	owned     bool
 	packages  string
 	// install takes the place of the fake one, which knows a package only for postgis.
-	install   func(ctx context.Context, extensions []string, major string) (string, []string)
+	install   func(ctx context.Context, extensions []string, major string) (string, []string, []string)
 	starts    atomic.Int32
 	startErr  error
 	dead      atomic.Bool
@@ -212,14 +212,14 @@ func (s *testServer) begin(args ...string) {
 		full:      s.full.Load,
 		misset:    s.misset.Load,
 		room:      func(*backupops.EverythingFolder) (int64, error) { return s.room(), nil },
-		install: func(ctx context.Context, extensions []string, major string) (string, []string) {
+		install: func(ctx context.Context, extensions []string, major string) (string, []string, []string) {
 			if s.install != nil {
 				return s.install(ctx, extensions, major)
 			}
 			if !slices.Equal(extensions, []string{"postgis"}) || major != "18" || s.packages == "" {
-				return "", extensions
+				return "", extensions, nil
 			}
-			return "apt-get install " + s.packages, nil
+			return "apt-get install " + s.packages, nil, nil
 		},
 		place: func() (string, setupWay, error) { return "/var/lib/redgres/redgres.db", s.way, nil },
 		owned: func(context.Context) (bool, error) { return s.owned, nil },

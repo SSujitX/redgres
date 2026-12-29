@@ -1045,9 +1045,13 @@ def named():
     # On Ubuntu and Debian PostGIS is two packages.
     kinds = {next((name for name in wanted if name in package), package) for package in packages}
     ok("one command installs all their packages, each named once", len(commands) == 1 and kinds == set(wanted) and len(packages) == len(set(packages)), commands)
-    # PostGIS needs a library from CRB, which AlmaLinux 9 has turned off.
-    crb = almalinux9() and "postgis" in wanted
-    ok("and it uses CRB only where a package needs that", bool(commands) and ("--enablerepo=crb" in commands[0]) == crb, commands)
+    ok("and it names no package source, because none of them needs another one", bool(commands) and not any("repo" in word for word in commands[0]), commands)
+    if almalinux9():
+        # The old server could not install PostGIS, so no restore asks for it here. The tests of the
+        # program have the command that it would show, and dnf says whether that one can work.
+        major = packages[0].rpartition("_")[2] if packages else ""
+        out = run(["dnf", "--assumeno", "--enablerepo=crb", "install", "postgis37_" + major], LC_ALL="C")
+        ok("with CRB dnf finds all that PostGIS needs here", "Operation aborted" in out, out[-300:])
 
 
 def packages():

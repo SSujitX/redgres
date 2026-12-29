@@ -10,9 +10,9 @@ When you move to a new server, a restore now names all missing extensions of Pos
 
 ### Fixed
 
-- **A database that needs several extensions**, such as pgvector and PostGIS, no longer sends you from one to the next. `redgres restore` names all that are missing, before it begins and at its end, and shows one command for all their packages. An extension that Redgres knows no package for is named beside it.
+- **A database that needs several extensions**, such as pgvector and PostGIS, no longer sends you from one to the next. `redgres restore` names all that are missing, before it begins and at its end, and shows one command for all their packages. An extension that Redgres knows no package for is named beside it, and so is one for which the package lists of the server did not answer.
 - **The page Backup and restore**, **Overview** and the page for a new server also name every extension that a database is missing, and not only the first.
-- **PostGIS on AlmaLinux 9:** the command that `redgres restore` shows now works there. PostGIS needs the package source CRB, which is off on AlmaLinux 9, so the command uses it for this one installation. Redgres still turns no package source on.
+- **PostGIS on AlmaLinux 9:** the command that `redgres restore` shows now works there. PostGIS needs the package source CRB, which is off on AlmaLinux 9, so the command uses it for this one installation. The documentation in the console now says it too, where you look for a package by hand. Redgres still turns no package source on.
 
 ## 1.6.0 (2026-12-28)
 

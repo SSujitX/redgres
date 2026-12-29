@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"slices"
 	"strconv"
 	"strings"
@@ -36,13 +37,19 @@ func TestThePackageOfAnOfferedExtensionComesFromTheFixedList(t *testing.T) {
 		{hostsystem.Debian, "26", "postgis vector postgis", "19", "apt-get install postgresql-19-postgis-3 postgresql-19-postgis-3-scripts postgresql-19-pgvector"},
 	} {
 		// No list of the server is asked for these, so this needs no apt and no dnf.
-		if got, unknown := installExtensions(t.Context(), tc.family, tc.system, strings.Fields(tc.extensions), tc.major); got != tc.want || len(unknown) > 0 {
-			t.Errorf("%s for PostgreSQL %s on %s %s: %q without %q, want %q", tc.extensions, tc.major, tc.family, tc.system, got, unknown, tc.want)
+		if got, unknown, unanswered := installExtensions(t.Context(), tc.family, tc.system, strings.Fields(tc.extensions), tc.major); got != tc.want || len(unknown)+len(unanswered) > 0 {
+			t.Errorf("%s for PostgreSQL %s on %s %s: %q without %q and %q, want %q", tc.extensions, tc.major, tc.family, tc.system, got, unknown, unanswered, tc.want)
 		}
 	}
 	// One without a package does not take the command for the others away.
-	if got, unknown := installExtensions(t.Context(), hostsystem.RHEL, "9", []string{"My Own", "postgis"}, "19"); got != "dnf --enablerepo=crb install postgis37_19" || !slices.Equal(unknown, []string{"My Own"}) {
-		t.Errorf("%q without %q", got, unknown)
+	if got, unknown, unanswered := installExtensions(t.Context(), hostsystem.RHEL, "9", []string{"My Own", "postgis"}, "19"); got != "dnf --enablerepo=crb install postgis37_19" || !slices.Equal(unknown, []string{"My Own"}) || len(unanswered) > 0 {
+		t.Errorf("%q without %q and %q", got, unknown, unanswered)
+	}
+	// Neither do package lists that do not answer, and that is not the same as no package.
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if got, unknown, unanswered := installExtensions(ctx, hostsystem.RHEL, "9", []string{"My Own", "postgis_topology", "postgis"}, "19"); got != "dnf --enablerepo=crb install postgis37_19" || !slices.Equal(unknown, []string{"My Own"}) || !slices.Equal(unanswered, []string{"postgis_topology"}) {
+		t.Errorf("%q without %q and %q", got, unknown, unanswered)
 	}
 	// Every extension on the list that has packages gets a command on every system and
 	// for every version that Redgres installs. The others get none from the list.
@@ -83,8 +90,8 @@ func TestTheListsOfTheServerSayWhatTheFixedListDoesNot(t *testing.T) {
 	// What is no name of an extension or no version gets no command from either.
 	for _, tc := range [][2]string{{"vector; reboot", "18"}, {"vector", "18; reboot"}, {"-y", "18"}, {"", "18"}, {"../../etc/passwd", "18"}, {"vector", ""}} {
 		for _, family := range []hostsystem.Family{hostsystem.Debian, hostsystem.RHEL} {
-			if got, unknown := installExtensions(t.Context(), family, "9", []string{tc[0]}, tc[1]); got != "" || !slices.Equal(unknown, []string{tc[0]}) {
-				t.Errorf("%q for %q on %s gives %q without %q", tc[0], tc[1], family, got, unknown)
+			if got, unknown, unanswered := installExtensions(t.Context(), family, "9", []string{tc[0]}, tc[1]); got != "" || !slices.Equal(unknown, []string{tc[0]}) || len(unanswered) > 0 {
+				t.Errorf("%q for %q on %s gives %q without %q and %q", tc[0], tc[1], family, got, unknown, unanswered)
 			}
 		}
 	}
