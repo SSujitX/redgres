@@ -1197,7 +1197,15 @@ export default function DatabasesPage({
       <CredentialTicket
         kind="postgres"
         credential={{ ...ticket, directUrl: ticket.directUrl && inForm(ticket.directUrl, urlForm), pooledUrl: ticket.pooledUrl && inForm(ticket.pooledUrl, urlForm) }}
-        urlChoice={<UrlFormChoice value={urlForm} pooled={Boolean(ticket.pooledUrl)} onChange={chooseUrlForm} onSelectArticle={onSelectArticle} />}
+        urlChoice={(onLineCopied) => (
+          <UrlFormChoice
+            value={urlForm}
+            pooled={Boolean(ticket.pooledUrl)}
+            onChange={chooseUrlForm}
+            onLineCopied={onLineCopied}
+            onSelectArticle={onSelectArticle}
+          />
+        )}
         rotateWarning={ticketRotateWarning}
         notice={revealError}
         onDismiss={dismissTicket}
@@ -1493,6 +1501,7 @@ export default function DatabasesPage({
               rotatable={showRotate}
               form={urlForm}
               onForm={chooseUrlForm}
+              onLineCopied={() => setCopiedUrl(null)}
               onSelectArticle={onSelectArticle}
               onElsewhere={() => onOpenSettings("postgres")}
               onCopy={(kind, button) => {
@@ -1756,6 +1765,7 @@ function ConnectionFacts({
   rotatable,
   form,
   onForm,
+  onLineCopied,
   onSelectArticle,
   onElsewhere,
   onCopy,
@@ -1768,6 +1778,7 @@ function ConnectionFacts({
   rotatable: boolean;
   form: UrlForm;
   onForm: (form: UrlForm) => void;
+  onLineCopied: () => void;
   onSelectArticle: (id: string, place?: string) => void;
   onElsewhere: () => void;
   onCopy: (kind: UrlKind, button: HTMLButtonElement) => void;
@@ -1812,7 +1823,8 @@ function ConnectionFacts({
           />
         ) : null}
       </dl>
-      <UrlFormChoice value={form} pooled={Boolean(pooledUrl)} onChange={onForm} onSelectArticle={onSelectArticle} />
+      <UrlFormChoice value={form} pooled={Boolean(pooledUrl)} onChange={onForm} onLineCopied={onLineCopied} onSelectArticle={onSelectArticle} />
+      <p className="muted-copy">{directUrl && pooledUrl ? "A copied URL contains the real password." : "The copied URL contains the real password."}</p>
       <UrlReachNote
         engine="postgres"
         count={directUrl && pooledUrl ? 2 : 1}

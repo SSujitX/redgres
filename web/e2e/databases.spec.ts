@@ -74,7 +74,8 @@ for (const viewport of viewports) {
     await stubDatabase(page, { database: shop });
     await open(page, "shop");
     await expect(region(page)).not.toContainText("uselibpqcompat");
-    await expect(region(page)).toContainText("PHP, Laravel, or Go with lib/pq?");
+    await expect(region(page)).toContainText("PHP, Laravel, or Go with lib/pq, such as Gitea or Grafana?");
+    await expect(region(page)).toContainText("A copied URL contains the real password.");
     expect(await sideways(page)).toBeLessThanOrEqual(0);
     await region(page).getByText("PHP, Laravel", { exact: true }).click();
     await expect(region(page).getByRole("button", { name: "Copy the line for Laravel" })).toBeVisible();

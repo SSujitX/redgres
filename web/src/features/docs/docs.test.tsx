@@ -4,6 +4,7 @@ import CommandLine from "./CommandLine";
 import DocsPage from "./DocsPage";
 import { logNames } from "../logs/sources";
 import { extensionsArticle, groupNames } from "../postgres/extensionText";
+import { laravelLine } from "../postgres/urlForm";
 import { docArticleIds, docArticles, docGroups, lookupDoc } from "./catalog";
 import { commandGroups, commandsFor, filterCommands, lookupCommand, type ServerCommand } from "./commands";
 import { rhelCommands } from "./commandsRhel";
@@ -82,7 +83,7 @@ it("whoever is sent to the pooled port hears that some programs lose rows there 
     cleanup();
   }
   // The page of a database has the same line to copy.
-  expect(show("postgres-connect").text()).toHaveTextContent("'options' => [PDO::PGSQL_ATTR_DISABLE_PREPARES => true],");
+  expect(show("postgres-connect").text()).toHaveTextContent(laravelLine);
 });
 
 it("the way to another server ends with what the owner has to turn on there again", () => {
@@ -297,9 +298,10 @@ describe("the articles", () => {
   );
 
   it("have the words with which the search leads to one of their headings, below that heading", () => {
-    for (const article of docArticles.filter((one) => one.below)) {
+    for (const article of docArticles.filter((one) => one.below || one.errors)) {
       const text = show(article.id).text();
-      for (const [heading, words] of Object.entries(article.below ?? {})) {
+      for (const [heading, words] of [...Object.entries(article.below ?? {}), ...Object.entries(article.errors ?? {})]) {
+        expect(article.headings).toContain(heading);
         let below = "";
         for (let part = text.querySelector(`#${headingPlace(heading)}`)?.nextElementSibling; part && part.tagName !== "H2"; part = part.nextElementSibling) {
           below += `${part.textContent}\n`;

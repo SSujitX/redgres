@@ -107,7 +107,7 @@ export function DocLink({ to, at, children }: { to: DocArticleId; at?: string; c
 export function PooledNeeds() {
   return (
     <>
-      PHP, Laravel, and Go with lib/pq need{" "}
+      PHP, Laravel, and Go with lib/pq, such as Gitea, need{" "}
       <DocLink to="postgres-connect" at="PHP, Laravel and Go with lib/pq">
         one more setting there
       </DocLink>

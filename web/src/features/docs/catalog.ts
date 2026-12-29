@@ -67,8 +67,10 @@ export type DocArticle = {
   keywords: readonly string[];
   /** The headings of the article, in order. A test compares them with the article. */
   headings: readonly string[];
-  /** Words of the text below a heading that lead to it in the search: names of programs, and errors that people copy. */
+  /** Words of the text below a heading that lead to it in the search, such as the names of programs. */
   below?: Readonly<Record<string, readonly string[]>>;
+  /** Errors that the text below a heading explains. Whoever pastes a longer line with one of them gets there as well. */
+  errors?: Readonly<Record<string, readonly string[]>>;
 };
 
 export const docArticles: readonly DocArticle[] = [
@@ -225,9 +227,17 @@ export const docArticles: readonly DocArticle[] = [
       "Direct or pooled": ["Umami", "DIRECT_DATABASE_URL"],
       "PHP, Laravel and Go with lib/pq": [
         "Gitea",
+        "Grafana",
+        "Mattermost",
+        "Miniflux",
+        "Memos",
+        "listmonk",
+        "Gatus",
+        "Woodpecker",
+        "Semaphore",
+        "Shiori",
+        "Dex",
         "PDO",
-        "SQLSTATE[25P02]",
-        "pdo_stmt_",
         "binary_parameters",
         "ATTR_EMULATE_PREPARES",
         "DISABLE_PREPARES",
@@ -239,27 +249,37 @@ export const docArticles: readonly DocArticle[] = [
       ],
       "The URLs in the console": ["Java", "jdbc", ".NET", "Npgsql", "SQLAlchemy", "asyncpg", "Ecto"],
       "Node.js and Prisma": ["uselibpqcompat", "Drizzle", "Sequelize", "TypeORM", "postgres.js", "Bun"],
+      "If it does not connect": ["binary_parameters", "uselibpqcompat", "pdo_stmt_", "Max Auto Prepare", "DISABLE_SERVER_SIDE_CURSORS"],
+    },
+    errors: {
+      // Every message of lib/pq begins with "pq:".
+      "PHP, Laravel and Go with lib/pq": ["SQLSTATE[25P02]", "pdo_stmt_", "pq:"],
       "If it does not connect": [
         "Connection refused",
-        "pg_hba.conf",
+        "No pg_hba.conf entry",
         "Password authentication failed",
         "SASL authentication failed",
         "no such user",
-        "Unsupported startup parameter: uselibpqcompat",
-        "binary_parameters",
-        "SQLSTATE[25P02]: current transaction is aborted",
+        "Permission denied for database",
+        "Permission denied for table",
+        "Too many connections for role",
+        "Self-signed certificate",
+        "Unsupported startup parameter",
+        "unrecognized configuration parameter",
+        "SQLSTATE[25P02]",
+        "current transaction is aborted",
+        "bind message supplies",
         "Unnamed prepared statement does not exist",
-        'bind message supplies 2 parameters, but prepared statement "" requires 1',
-        "Prepared statement does not exist, or already exists",
-        "Max Auto Prepare",
-        "Cursor does not exist, or portal does not exist",
-        "DISABLE_SERVER_SIDE_CURSORS",
+        "Prepared statement does not exist",
+        "Prepared statement already exists",
+        "Cursor does not exist",
+        "Portal does not exist",
         "Unsupported jsonb version number",
         "Timed out trying to acquire a postgres advisory lock",
-        "Too many connections for role",
         "Remaining connection slots are reserved",
-        "Self-signed certificate",
-        "temp_file_limit",
+        "Too many clients already",
+        "Idle-in-transaction timeout",
+        "Temporary file size exceeds temp_file_limit",
       ],
     },
   },

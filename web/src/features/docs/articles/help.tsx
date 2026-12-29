@@ -203,6 +203,14 @@ export function Troubleshooting() {
       </Case>
       <Case see="“prepared statement … does not exist”, or settings are forgotten between two queries">
         <p>
+          If the name of the statement begins with <code>pdo_stmt_</code>, the program is written in PHP, such as Laravel, and
+          it loses rows. It needs{" "}
+          <DocLink to="postgres-connect" at="PHP, Laravel and Go with lib/pq">
+            one more setting
+          </DocLink>
+          .
+        </p>
+        <p>
           Behind the pooler, two transactions can run on different connections. Settings for a session get lost there, and so
           do prepared statements that a program writes as SQL with <code>PREPARE</code>. Use port 5432 for them. Which
           programs need a setting for their own prepared statements stands under{" "}

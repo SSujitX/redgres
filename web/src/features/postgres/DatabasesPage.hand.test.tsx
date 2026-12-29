@@ -3,13 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DatabaseDetails, DatabaseListItem, TableItem } from "../../api/postgres";
 import { headingPlace } from "../docs/places";
 import DatabasesPage from "./DatabasesPage";
+import { laravelLine } from "./urlForm";
 
 const base = "/api/v1/postgres/databases";
 const password = "canary-password-32-characters-xx";
 const url = `postgresql://app_shop:${password}@127.0.0.1:5432/shop?sslmode=require`;
 const forNode = url.replace("?", "?uselibpqcompat=true&");
 const pooledUrl = url.replace("5432", "6432");
-const losesRows = /^PHP, Laravel, or Go with lib\/pq\?/;
+const losesRows = /^PHP, Laravel, or Go with lib\/pq, such as Gitea or Grafana\?/;
 
 const managed: DatabaseDetails = {
   name: "shop",
@@ -308,7 +309,8 @@ describe("the URL for a kind of program", () => {
     const { region } = await open();
     expect(choices(region)).toEqual(["Most programs", "Node.js with pg"]);
     expect(words(region)).not.toContain("lib/pq");
-    expect(chosenAbout(region)).toHaveAccessibleDescription("The copied URL contains the real password.");
+    expect(chosenAbout(region)).not.toHaveAttribute("aria-describedby");
+    expect(words(region)).toContain("The copied URL contains the real password.");
   });
 
   it("has the setting of lib/pq for Go, and leads to where Gitea takes it", async () => {
@@ -319,7 +321,7 @@ describe("the URL for a kind of program", () => {
     expect(words(region).match(/\?sslmode=require&binary_parameters=yes/g)).toHaveLength(2);
     fireEvent.click(within(region).getByRole("button", { name: "Copy Pooled URL" }));
     await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(`${pooledUrl}&binary_parameters=yes`));
-    fireEvent.click(within(region).getByRole("button", { name: "Where Gitea takes it" }));
+    fireEvent.click(within(region).getByRole("button", { name: "Where Gitea and others take it" }));
     expect(onSelectArticle).toHaveBeenLastCalledWith("postgres-connect", headingPlace("PHP, Laravel and Go with lib/pq"));
   });
 
@@ -329,12 +331,42 @@ describe("the URL for a kind of program", () => {
     const { region, onSelectArticle } = await open();
     fireEvent.click(within(region).getByLabelText("PHP, Laravel"));
     expect(chosenAbout(region)).toHaveAccessibleDescription(/rows get lost without an error/);
+    // PHP 8.5 complains about the old name, and one before 8.4 does not know the new one.
+    expect(laravelLine).toBe(
+      String.raw`'options' => [(PHP_VERSION_ID >= 80500 ? Pdo\Pgsql::ATTR_DISABLE_PREPARES : PDO::PGSQL_ATTR_DISABLE_PREPARES) => true],`,
+    );
+    const copyUrl = within(region).getByRole("button", { name: "Copy Pooled URL" });
+    fireEvent.click(copyUrl);
+    await waitFor(() => expect(copyUrl).toHaveTextContent("Copied"));
+    expect(writeText).toHaveBeenLastCalledWith(pooledUrl);
+    // Only one thing is in the clipboard.
     fireEvent.click(within(region).getByRole("button", { name: "Copy the line for Laravel" }));
-    await waitFor(() => expect(writeText).toHaveBeenLastCalledWith("'options' => [PDO::PGSQL_ATTR_DISABLE_PREPARES => true],"));
-    fireEvent.click(within(region).getByRole("button", { name: "Copy Pooled URL" }));
-    await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(pooledUrl));
+    await waitFor(() => expect(copyUrl).not.toHaveTextContent("Copied"));
+    expect(writeText).toHaveBeenLastCalledWith(laravelLine);
     fireEvent.click(within(region).getByRole("button", { name: "Other PHP, and lost rows" }));
     expect(onSelectArticle).toHaveBeenLastCalledWith("postgres-connect", headingPlace("PHP, Laravel and Go with lib/pq"));
+  });
+
+  it("no longer says in the ticket that the URL is copied when the line for Laravel is", async () => {
+    pgBouncer = true;
+    const writeText = clipboard();
+    const { region } = await open();
+    fireEvent.click(within(region).getByRole("button", { name: "Reveal" }));
+    const ticket = await screen.findByRole("alertdialog");
+    fireEvent.click(within(ticket).getByLabelText("PHP, Laravel"));
+    const copyUrl = within(ticket).getByRole("button", { name: "Copy Pooled URL" });
+    fireEvent.click(copyUrl);
+    await waitFor(() => expect(copyUrl).toHaveTextContent("Copied"));
+    fireEvent.click(within(ticket).getByRole("button", { name: "Copy the line for Laravel" }));
+    await waitFor(() => expect(copyUrl).not.toHaveTextContent("Copied"));
+    expect(writeText).toHaveBeenLastCalledWith(laravelLine);
+  });
+
+  it.each(["Most programs", "Node.js with pg", "Go with lib/pq", "PHP, Laravel"])("says with %s that a copied URL contains the password, which the page masks", async (choice) => {
+    pgBouncer = true;
+    const { region } = await open();
+    fireEvent.click(within(region).getByLabelText(choice));
+    expect(words(region)).toContain("A copied URL contains the real password.");
   });
 
   it("says that a container needs another address", async () => {

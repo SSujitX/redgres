@@ -159,13 +159,14 @@ export function filterNav(query: string): NavEntry[] {
   return [...named, ...called];
 }
 
-/** For each word of the query, a test for a word that begins with it, so that "app" does not find "happens". */
+/** Finds a text only where a word begins, so that "app" does not find "happens". */
+function atWord(text: string): RegExp {
+  return new RegExp(`(?:^|[^\\p{L}\\p{N}])${escapeRegExp(text)}`, "iu");
+}
+
+/** One test for each word of the query. */
 function wordStarts(query: string): RegExp[] {
-  return query
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((word) => new RegExp(`(?:^|[^\\p{L}\\p{N}])${escapeRegExp(word)}`, "iu"));
+  return query.trim().split(/\s+/).filter(Boolean).map(atWord);
 }
 
 export function filterDocs(query: string, system: ServerSystem = "debian"): DocSearchHit[] {
@@ -178,6 +179,9 @@ export function filterDocs(query: string, system: ServerSystem = "debian"): DocS
     const text = texts.join("\n");
     return starts.every((start) => start.test(text));
   };
+  // A pasted error has more before and behind it than an article can list, and mostly a name in quotes in the middle.
+  const pasted = [query, query.replace(/\\?"[^"]*"/g, " ")].map((text) => text.replace(/\s+/g, " "));
+  const holds = (error: string) => pasted.some((text) => atWord(error).test(text));
   /** Commands tell capitals apart, and PROJECT_USER in one is not the project somebody looks for. */
   const isTyped = (text: string) => words.every((word) => text.includes(word));
   const byTitle = docArticles.filter((article) => matches(article.title));
@@ -187,7 +191,10 @@ export function filterDocs(query: string, system: ServerSystem = "debian"): DocS
     .filter((article) => article.id !== "commands")
     .flatMap((article) =>
       article.headings
-        .filter((heading) => matches(heading, ...(article.below?.[heading] ?? [])))
+        .filter((heading) => {
+          const errors = article.errors?.[heading] ?? [];
+          return matches(heading, ...(article.below?.[heading] ?? []), ...errors) || errors.some(holds);
+        })
         .map((heading) => ({ id: article.id, title: heading, place: headingPlace(heading), within: article.title })),
     );
   const serverCommands = commandsFor(system);

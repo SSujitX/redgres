@@ -40,8 +40,8 @@ type CredentialTicketProps = {
   onElsewhere?: () => void;
   /** Goes to what a program in a container needs. */
   onContainer?: () => void;
-  /** Chooses for which programs the URLs are written. */
-  urlChoice?: ReactNode;
+  /** Chooses for which programs the URLs are written. It calls what it is given when it copied something itself. */
+  urlChoice?: (onLineCopied: () => void) => ReactNode;
   kind?: "redis" | "postgres" | "pgadmin";
   rotateWarning?: boolean;
   /** Why an action that opened the ticket did not finish, such as a blocked copy. */
@@ -198,7 +198,7 @@ export default function CredentialTicket({
               </div>
             ))}
           </dl>
-          {urlChoice}
+          {urlChoice?.(() => setCopyNotice(null))}
           <UrlReachNote
             engine={postgres ? "postgres" : "redis"}
             count={urls.length}

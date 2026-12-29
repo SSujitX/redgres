@@ -1,3 +1,4 @@
+import { laravelLine } from "../../postgres/urlForm";
 import { Case, Cmd, DocLink, Example, H2, Lead, On, PooledNeeds, Term, Terms, Ui } from "../articleParts";
 
 export function PostgresDatabases() {
@@ -272,7 +273,7 @@ export function PostgresConnect() {
       </p>
       <H2>PHP, Laravel and Go with lib/pq</H2>
       <p>
-        At the pooled port these programs lose rows or mix up answers, mostly without an error. PgBouncer gives each
+        At the pooled port these programs lose rows or mix up answers, often without an error. PgBouncer gives each
         transaction the connection that is free, and the way in which they prepare a statement does not fit that. One
         setting repairs it. At port 5432 they are right without it, but a user may hold only 20 connections there. The usual
         packages for Node.js, Rails, Java, .NET, Rust and Elixir need nothing like this, and neither do psycopg and asyncpg
@@ -287,10 +288,10 @@ export function PostgresConnect() {
         </Term>
       </Terms>
       <Example title="Laravel, in config/database.php, in the connection pgsql">
-        {"'options' => [PDO::PGSQL_ATTR_DISABLE_PREPARES => true],"}
+        {laravelLine}
       </Example>
       <p>
-        From PHP 8.5 on write <code>Pdo\Pgsql::ATTR_DISABLE_PREPARES</code> there. Other guides name{" "}
+        The line asks for the version of PHP, because the setting has a new name from 8.5 on. Other guides name{" "}
         <code>PDO::ATTR_EMULATE_PREPARES</code> for Laravel. It saves the rows too, but Laravel 12 and older then
         send true and false as numbers, and a boolean column refuses them.
       </p>
@@ -298,6 +299,10 @@ export function PostgresConnect() {
         <Term name="PHP with PDO">
           The same happens with PDO alone, unless <code>PDO::ATTR_EMULATE_PREPARES</code> is <code>true</code>, as in the
           example for PHP below. <code>pg_query_params</code> needs nothing.
+        </Term>
+        <Term name="A finished program in PHP">
+          If you do not change its files yourself, give it port 5432. In a container, for example, a line that you add to
+          them is gone after the next update, and rows get lost again.
         </Term>
         <Term name="Go with lib/pq">
           Answers get mixed up, and rows land in the wrong table. The URL needs <code>binary_parameters=yes</code>, which the
@@ -310,9 +315,12 @@ export function PostgresConnect() {
           <code>GITEA__database__NAME</code>.
         </Term>
         <Term name="Another finished program in Go">
-          If it takes a whole URL, give it the one for lib/pq. If it answers <code>unsupported startup parameter</code>, it
-          uses pgx and takes <Ui>Most programs</Ui>. If it asks for each part by itself and has no place for the setting,
-          give it port 5432.
+          Grafana, Mattermost, Miniflux, Memos, listmonk, Gatus, Woodpecker, Semaphore, Shiori and Dex use lib/pq as well,
+          and there are more. If a program takes a whole URL, give it the one for lib/pq. Grafana takes it as{" "}
+          <code>GF_DATABASE_URL</code>, with <code>postgres://</code> at the beginning. If a program asks for each part by
+          itself, look for a place for more parameters, such as <code>params</code> of listmonk. Without such a place, as in
+          Dex, give it port 5432. If a program answers <code>unsupported startup parameter</code>, it uses pgx and takes{" "}
+          <Ui>Most programs</Ui>.
         </Term>
         <Term name="Python with pg8000">It mixes up answers in the same way. Give it the direct URL.</Term>
         <Term name="Prepared statements switched off">
@@ -438,9 +446,9 @@ export function PostgresConnect() {
       <H2>Node.js and Prisma</H2>
       <p>
         Everywhere else <code>sslmode=require</code> means: encrypt. The package <code>pg</code> of Node.js also checks the
-        certificate, and refuses the one that the server made for itself. So the page of a database has the URL in two
-        forms. The choice <Ui>Node.js with pg</Ui> adds <code>uselibpqcompat=true</code>, which gives the word its usual
-        meaning. It is for this package and what is built on it, and not for everything that runs in Node.js.
+        certificate, and refuses the one that the server made for itself. So the choice <Ui>Node.js with pg</Ui> on the page
+        of a database adds <code>uselibpqcompat=true</code>, which gives the word its usual meaning. It is for this package
+        and what is built on it, and not for everything that runs in Node.js.
       </p>
       <Terms>
         <Term name="pg from version 8.16 on">
@@ -459,8 +467,8 @@ export function PostgresConnect() {
         </Term>
       </Terms>
       <p>
-        Both forms encrypt, and neither proves that the server is yours. On this server and through a tunnel that does not
-        matter. With a domain you can have the check. Use the name <code>db.example.com</code>, write{" "}
+        The URL encrypts with every choice, but it never proves that the server is yours. On this server and through a
+        tunnel that does not matter. With a domain you can have the check. Use the name <code>db.example.com</code>, write{" "}
         <code>sslmode=verify-full</code> in place of <code>sslmode=require</code>, and leave <code>uselibpqcompat=true</code>{" "}
         out. Prisma does not know <code>verify-full</code> up to version 6, and in no version for migrations. It would
         check nothing and say nothing, so write <code>sslmode=require&amp;sslaccept=strict</code> there.
@@ -786,8 +794,8 @@ echo $pdo->query('SELECT now()')->fetchColumn();`}
           .
         </Term>
         <Term name="Self-signed certificate">
-          The program checks the certificate of the server, and there is no domain yet. For <code>pg</code> of Node.js take
-          the other form of the URL:{" "}
+          The program checks the certificate of the server, and there is no domain yet. For <code>pg</code> of Node.js choose{" "}
+          <Ui>Node.js with pg</Ui> below the URLs of the database, and copy again. See{" "}
           <DocLink to="postgres-connect" at="Node.js and Prisma">
             Node.js and Prisma
           </DocLink>
@@ -797,9 +805,9 @@ echo $pdo->query('SELECT now()')->fetchColumn();`}
           </DocLink>
           .
         </Term>
-        <Term name="Unsupported startup parameter: uselibpqcompat, or binary_parameters">
-          The URL was copied for another kind of program. Choose the right one below the URLs of the database, and copy it
-          again.
+        <Term name="Unsupported startup parameter, or unrecognized configuration parameter">
+          If it names <code>uselibpqcompat</code> or <code>binary_parameters</code>, the URL was copied for another kind of
+          program. Choose the right one below the URLs of the database, and copy it again.
         </Term>
         <Term name="SQLSTATE[25P02]: current transaction is aborted">
           An earlier statement of the same transaction failed. If the program is written in PHP and uses port 6432, a setting
@@ -817,10 +825,14 @@ echo $pdo->query('SELECT now()')->fetchColumn();`}
           </DocLink>{" "}
           or port 5432, and look at what it wrote.
         </Term>
-        <Term name="Prepared statement does not exist, or already exists">
-          The pooler knows the prepared statements to which the driver of a program gives a name. It does not know those that
-          a program writes as SQL, with <code>PREPARE</code> and <code>EXECUTE</code>. Use port 5432 for those. Python with
-          psycopg needs the line of the example. .NET with <code>Max Auto Prepare</code> needs{" "}
+        <Term name="Prepared statement does not exist, or prepared statement already exists">
+          If its name begins with <code>pdo_stmt_</code>, the program is written in PHP, and it loses rows. It needs{" "}
+          <DocLink to="postgres-connect" at="PHP, Laravel and Go with lib/pq">
+            one more setting
+          </DocLink>
+          . With other programs the pooler knows the prepared statements to which the driver gives a name. It does not know
+          those that a program writes as SQL, with <code>PREPARE</code> and <code>EXECUTE</code>. Use port 5432 for those.
+          Python with psycopg needs the line of the example. .NET with <code>Max Auto Prepare</code> needs{" "}
           <code>No Reset On Close=true</code>.
         </Term>
         <Term name="Cursor does not exist, or portal does not exist">

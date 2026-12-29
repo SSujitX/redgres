@@ -170,6 +170,36 @@ describe("filterDocs", () => {
     });
   });
 
+  it.each(["grafana", "miniflux", "dex", "mattermost"])("finds the setting of %s, whose owner need not know what it is written in", (name) => {
+    expect(filterDocs(name).map((hit) => hit.title)).toContain("PHP, Laravel and Go with lib/pq");
+  });
+
+  const setting = "PHP, Laravel and Go with lib/pq";
+  const list = "If it does not connect";
+  // As measured on a server, with what the program put before and behind it.
+  it.each([
+    ["pq: unnamed prepared statement does not exist", [setting, list]],
+    ["pq: invalid input syntax for type integer (22P02)", [setting]],
+    [String.raw`level=error msg="pq: prepared statement \"\" does not exist"`, [setting]],
+    ['bind message supplies 1 parameters, but prepared statement "" requires 4', [list]],
+    ['ERROR:  prepared statement "pdo_stmt_00000047" does not exist', [setting, list]],
+    ["SQLSTATE[25P02]: In failed sql transaction: 7 ERROR:  current transaction is aborted, commands ignored until end of transaction block", [setting, list]],
+    ['connection to server at "127.0.0.1", port 6432 failed: FATAL:  SASL authentication failed', [list]],
+    ['FATAL:  password authentication failed for user "app_shop"', [list]],
+    ['cursor "_django_curs_140_sync_1" does not exist', [list]],
+    ['prepared statement "PGBOUNCER_12" already exists', [list]],
+    ["08P01 unsupported startup parameter: uselibpqcompat", [list]],
+    ['FATAL: unrecognized configuration parameter "binary_parameters"', [list]],
+  ])("leads from an error to its place as it was copied: %s", (query, places) => {
+    const found = filterDocs(query).filter((hit) => hit.within === "Connect an application to PostgreSQL");
+    expect(found.map((hit) => hit.title)).toEqual(places);
+  });
+
+  it("does not take every longer text for an error", () => {
+    expect(filterDocs("my prepared lunch does not exist")).toEqual([]);
+    expect(filterDocs("lib/pqx: something else")).toEqual([]);
+  });
+
   it("finds n8n beside the other programs that use Redis", () => {
     expect(filterDocs("n8n").map((hit) => hit.id)).toEqual(["redis-connect"]);
   });
