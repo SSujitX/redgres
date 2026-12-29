@@ -60,7 +60,9 @@ function shellFromSession(body: {
   system?: unknown;
   sign_in?: unknown;
 }): View | null {
-  if (!body.owner?.username || !body.csrf_token) {
+  // An empty one opens the console too: the server has no room to write a new token. The
+  // first change after that asks for one (see apiRequest).
+  if (!body.owner?.username || typeof body.csrf_token !== "string") {
     return null;
   }
   return {

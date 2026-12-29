@@ -273,6 +273,29 @@ describe("session", () => {
     expect(sessions).toBe(2);
   });
 
+  it("opens without a token while the server has no room for one, and gets it with the first change", async () => {
+    let room = false;
+    const sent: (string | null)[] = [];
+    stubServer((url, init) => {
+      if (url === "/api/v1/session") {
+        return json(200, { owner: { username: "admin" }, csrf_token: room ? csrf : "" });
+      }
+      if (url === "/api/v1/auth/logout") {
+        const token = new Headers(init?.headers).get("X-CSRF-Token");
+        sent.push(token);
+        return token ? json(200, { ok: true }) : json(403, { error: { code: "csrf_invalid", message: "CSRF token is invalid" } });
+      }
+      return undefined;
+    });
+    render(<App />);
+    await screen.findByRole("heading", { name: "Overview" });
+    room = true;
+    fireEvent.click(screen.getByRole("button", { name: "admin" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Sign out" }));
+    await screen.findByLabelText("Username");
+    expect(sent).toEqual([null, csrf]);
+  });
+
   it("lets the owner sign in again once a lockout has passed", async () => {
     vi.useFakeTimers();
     stubServer((url) => {
