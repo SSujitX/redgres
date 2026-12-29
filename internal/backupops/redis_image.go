@@ -186,8 +186,6 @@ func (r *RedisImage) Answers(ctx context.Context) error {
 		_, err = r.redis.start(reading, nil)
 	}
 	switch {
-	case err == nil:
-		r.WriteAnew(ctx)
 	case errors.Is(err, errSignIn): // it answers, although not to this password
 		return nil
 	case ctx.Err() == nil && reading.Err() != nil: // it answers, and still reads
@@ -208,48 +206,76 @@ func (r *RedisImage) Answers(ctx context.Context) error {
 	return err
 }
 
-// WriteAnew has Redis write its file anew when it left out a damaged end at its last start.
-// Such an end can be in the middle of a transaction. Redis then writes behind the open
-// transaction, and its next start would drop all of that with it. It waits for as long as Redis
-// reads its data, and starts none that somebody stopped.
-func (r *RedisImage) WriteAnew(ctx context.Context) {
+// WriteAnew has Redis write its file anew when it left out a damaged end at its last start, and
+// waits until that is done. Such an end can be in the middle of a transaction. Redis then writes
+// behind the open transaction, and its next start would drop all of that with it.
+//
+// It waits for a Redis that still reads its data as well, for as long as wait says yes. Without
+// wait Redis is about to be stopped: one that still reads has written nothing yet, and for one
+// that says nothing a restart is the way out.
+// It starts none that somebody stopped. An error says that what Redis wrote since its start may
+// not outlive the next one.
+func (r *RedisImage) WriteAnew(ctx context.Context, wait func() bool) error {
 	ctx, cancel := context.WithTimeout(ctx, redisLoadTimeout)
 	defer cancel()
 	if r.signIn() != nil {
-		return
+		return nil
 	}
-	var info map[string]string
-	for info["loading"] != "0" {
-		status, _, _, err := r.redis.inspect(ctx)
-		if err != nil || status != "running" && status != "restarting" {
-			return
-		}
+	for damaged, asked := false, false; ; {
 		asking, cancel := context.WithTimeout(ctx, redisLook)
-		info, err = r.redis.info(asking, "persistence")
+		status, restarts, _, err := r.redis.inspect(asking)
+		// Two ends can be the repair of its files, see Answers. One that goes on ending never works.
+		if asking.Err() == nil && (err != nil || status != "running" && (status != "restarting" || restarts > 2)) {
+			cancel()
+			return nil
+		}
+		info, err := r.redis.info(asking, "persistence")
 		cancel()
-		if errors.Is(err, errSignIn) {
-			return
+		switch {
+		case errors.Is(err, errSignIn):
+			return nil
+		case err != nil || info["loading"] != "0":
+			if wait == nil {
+				return ctx.Err()
+			}
+		case info["aof_last_rewrite_time_sec"] != "-1" && info["aof_last_bgrewrite_status"] == "ok":
+			return nil
+		case !damaged && !r.leftOut(ctx):
+			return nil
+		case info["aof_rewrite_in_progress"] != "0" || info["aof_rewrite_scheduled"] != "0":
+			damaged = true
+		case asked:
+			return r.redis.withLog(ctx, errors.New("Redis could not write its file anew"))
+		default:
+			damaged, asked = true, true
+			if _, err := r.redis.ask(ctx, "BGREWRITEAOF"); err != nil {
+				return err
+			}
 		}
 		select {
 		case <-ctx.Done():
-			return
+			return ctx.Err()
 		case <-time.After(redisPoll):
 		}
+		if wait != nil && !wait() {
+			return nil
+		}
 	}
-	if info["aof_last_rewrite_time_sec"] != "-1" || info["aof_rewrite_in_progress"] != "0" || info["aof_rewrite_scheduled"] != "0" {
-		return
-	}
+}
+
+// leftOut says whether Redis left out the end of its file at its last start.
+func (r *RedisImage) leftOut(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, redisLook)
+	defer cancel()
 	since, err := docker(ctx, nil, "inspect", "--type=container", "--format={{.State.StartedAt}}", r.redis.container)
 	if err != nil {
-		return
+		return true
 	}
 	var log headBuffer
 	_ = runDocker(tool{path: dockerBinary, both: true, stdout: &log, args: []string{"logs", "--since=" + strings.TrimSpace(since), r.redis.container}}, ctx)
 	// A power cut damages the log as well, and Docker then shows nothing of what came later.
 	// Where this start is not in it, Redis writes its file anew to be sure.
-	if !bytes.Contains(log.data, []byte("Ready to accept connections")) || bytes.Contains(log.data, []byte("loaded anyway because aof-load-")) {
-		_, _ = r.redis.ask(ctx, "BGREWRITEAOF")
-	}
+	return !bytes.Contains(log.data, []byte("Ready to accept connections")) || bytes.Contains(log.data, []byte("loaded anyway because aof-load-"))
 }
 
 // headBuffer keeps the first part of a log.

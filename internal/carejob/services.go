@@ -274,6 +274,9 @@ func (j *Job) restart(ctx context.Context) error {
 	j.step(servercare.StepRestarting)
 	program, args := systemctl, []string{"restart", j.unit(service)}
 	if service == servercare.ServiceRedis {
+		if err := j.mendRedis(ctx, nil); err != nil {
+			return err
+		}
 		// Redis writes its data when it stops. Docker would kill it after ten seconds.
 		program, args = docker, []string{"container", "restart", "-t", "120", redisContainer}
 		if _, err := j.ask(ctx, docker, "container", "inspect", "--format", "{{.State.Status}}", redisContainer); j.redisGone(err) {
@@ -331,6 +334,9 @@ func (j *Job) reboot(ctx context.Context, boot Boot) error {
 		}
 	}
 	j.step(servercare.StepRestarting)
+	if err := j.mendRedis(ctx, nil); err != nil {
+		return err
+	}
 	if err := j.sys.Run(ctx, j.out, aptEnv, systemctl, "reboot"); err != nil {
 		return err
 	}

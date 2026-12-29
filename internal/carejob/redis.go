@@ -27,8 +27,10 @@ type RedisImage interface {
 	Replace(ctx context.Context) error
 	// Answers waits until Redis works after a start, for as long as it reads its data.
 	Answers(ctx context.Context) error
-	// WriteAnew brings the file of a Redis in order that left out a damaged end at its start.
-	WriteAnew(ctx context.Context)
+	// WriteAnew brings the file of a Redis in order that left out a damaged end at its start,
+	// and waits for that. For one that still reads its data it waits as long as wait says yes,
+	// and without wait not at all.
+	WriteAnew(ctx context.Context, wait func() bool) error
 }
 
 // redisRoom is what the image takes: the download, which Docker 29 keeps, and what it
@@ -107,6 +109,20 @@ func (j *Job) fetchRedis(ctx context.Context, patch servercare.Package) error {
 		return fail(servercare.FailedRedisDown, err)
 	}
 	return fail(servercare.FailedRedis, err)
+}
+
+// mendRedis saves what Redis would lose at its next start, after one that left out a damaged end.
+// It comes after each start of the server, and before the job stops Redis itself, then without
+// wait.
+func (j *Job) mendRedis(ctx context.Context, wait func() bool) error {
+	if !j.sys.Exists(redisFile) || !j.dockerRuns(ctx) {
+		return nil
+	}
+	err := j.redisImage.WriteAnew(ctx, wait)
+	if err != nil && spaceText.MatchString(err.Error()) {
+		return fail(servercare.FailedNoSpace, err)
+	}
+	return err
 }
 
 // roomForRedis fails when the image, if it is not here yet, would fill the disk.

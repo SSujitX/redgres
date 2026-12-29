@@ -125,9 +125,122 @@ func TestRedisIsAskedBeforeThePackages(t *testing.T) {
 		if err := s.Run(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		if state := s.lastState(); s.image.asked != 1 || s.image.anew == 0 || state.Failed == "" || state.Packages[0].Name != servercare.RedisName {
+		if state := s.lastState(); s.image.asked != 1 || state.Failed == "" || state.Packages[0].Name != servercare.RedisName {
 			t.Errorf("%s: Redis was asked %d times, %+v", name, s.image.asked, state)
 		}
+	}
+}
+
+// After a power cut Redis may lose at its next start what it writes until then. Package servers
+// that do not answer can hold a look up for minutes.
+func TestRedisWritesItsFileAnewBeforeTheLook(t *testing.T) {
+	s := newServer(t)
+	s.sys.files[redisFile] = ""
+	s.image.onAnew = func(wait func() bool) error {
+		if s.image.asked > 0 || wait == nil || !wait() {
+			t.Error("not before the look")
+		}
+		return errors.New("it did not work")
+	}
+	if err := s.Run(t.Context()); err != nil || s.image.anew != 1 || s.image.asked != 1 || s.lastState().At.IsZero() {
+		t.Errorf("%v, %d times, %d looks", err, s.image.anew, s.image.asked)
+	}
+
+	// It still reads its data. Somebody asks for something, and it comes back to this after it.
+	s.image.onAnew = func(wait func() bool) error {
+		if s.image.anew > 2 {
+			return nil
+		}
+		if !wait() {
+			t.Error("it does not wait although nobody asks")
+		}
+		s.ask(servercare.Request{Action: servercare.Check})
+		if wait() {
+			t.Error("it goes on although somebody asks")
+		}
+		return nil
+	}
+	if err := s.Run(t.Context()); err != nil || s.image.anew != 3 || s.lastRun().Action != servercare.Check || s.lastRun().Failed != "" {
+		t.Errorf("%v, %d times, %+v", err, s.image.anew, s.lastRun())
+	}
+
+	// A restore waits until this job has ended.
+	s.image.onAnew = func(wait func() bool) error {
+		s.sys.files[backupwork.RestoreRunFile] = `{"started_at":"2026-12-29T17:00:00Z"}`
+		if wait() {
+			t.Error("it holds a restore up")
+		}
+		return nil
+	}
+	if err := s.Run(t.Context()); err != nil || s.image.anew != 4 {
+		t.Errorf("%v, %d times", err, s.image.anew)
+	}
+	delete(s.sys.files, backupwork.RestoreRunFile)
+
+	// Asked while Docker is stopped, it would start.
+	s.down = []string{"docker.service"}
+	if err := s.Run(t.Context()); err != nil || s.image.anew != 4 {
+		t.Errorf("%v, %d times", err, s.image.anew)
+	}
+}
+
+// "Look again" cuts the look after a power cut off, and "Restart" may come next.
+func TestRedisWritesItsFileAnewBeforeItIsStopped(t *testing.T) {
+	compose := servercare.Package{Name: "docker-ce", From: "29.0", To: "29.1", Restarts: []servercare.Service{servercare.ServiceRedis}}
+	for name, c := range map[string]struct {
+		request servercare.Request
+		stops   string
+		offered []servercare.Package
+		patch   bool
+	}{
+		"a restart":               {request: servercare.Request{Action: servercare.Restart, Service: servercare.ServiceRedis}, stops: "docker container restart"},
+		"a restart of the server": {request: servercare.Request{Action: servercare.Reboot}, stops: "systemctl reboot"},
+		"an update of Docker":     {request: servercare.Request{Action: servercare.Update, Scope: servercare.AllUpdates, Databases: true}, offered: []servercare.Package{compose}},
+		"a patch of Redis":        {request: servercare.Request{Action: servercare.Update, Scope: servercare.AllUpdates, Databases: true}, patch: true},
+	} {
+		s := newServer(t)
+		s.sys.files[redisFile] = ""
+		s.pkgs.offered = c.offered
+		if c.patch {
+			s.image.from, s.image.to = redisPatch.From, redisPatch.To
+		}
+		s.do(servercare.Request{Action: servercare.Check})
+		stopped := func() bool {
+			return c.stops != "" && s.sys.did(c.stops) || len(s.pkgs.installed) > 0 || strings.Contains(s.image.did, "replace")
+		}
+		c.request.Plan = s.lastState().Plan
+		if c.request.Action != servercare.Update {
+			c.request.Plan = ""
+		}
+		full := errors.New("Redis could not write its file anew: No space left on device")
+		s.image.onAnew = func(wait func() bool) error {
+			if wait != nil { // after the action
+				return nil
+			}
+			if stopped() {
+				t.Errorf("%s: not before", name)
+			}
+			return full
+		}
+		if run := s.do(c.request); run.Failed != servercare.FailedNoSpace || stopped() {
+			t.Errorf("%s: without room: %+v, %q", name, run, s.sys.ran)
+		}
+		full = nil
+		if run := s.do(c.request); !stopped() || run.Failed != "" && c.request.Action != servercare.Reboot {
+			t.Errorf("%s: %+v, %q", name, run, s.sys.ran)
+		}
+	}
+	// What restarts nothing goes on without it.
+	s, plan := lookedWithRedis(t)
+	s.sys.files[redisFile] = ""
+	s.image.onAnew = func(wait func() bool) error {
+		if wait == nil {
+			t.Error("Redis stays, and was asked")
+		}
+		return nil
+	}
+	if run := s.do(servercare.Request{Action: servercare.Update, Plan: plan, Scope: servercare.AllUpdates}); run.Failed != "" || run.Updated == 0 {
+		t.Errorf("%+v", run)
 	}
 }
 

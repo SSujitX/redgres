@@ -90,10 +90,14 @@ func (j *Job) update(ctx context.Context, boot Boot) error {
 		}
 	}
 	if cutsBackup(databases) {
-		if err := j.backupOver(ctx); err != nil {
-			j.packages.Tidy()
-			return err
-		}
+		err = j.backupOver(ctx)
+	}
+	if err == nil && (redis != nil || cutsBackup(databases)) {
+		err = j.mendRedis(ctx, nil)
+	}
+	if err != nil {
+		j.packages.Tidy()
+		return err
 	}
 	j.forget()
 	j.step(servercare.StepInstalling)
