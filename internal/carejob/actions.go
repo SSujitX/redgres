@@ -113,10 +113,11 @@ func (j *Job) update(ctx context.Context, boot Boot) error {
 		err = j.replaceRedis(critical, *redis)
 	}
 	j.step(servercare.StepChecking)
-	down := j.wait(critical, running)
+	down := j.wait(ctx, running)
 	j.lookAgain(critical, boot)
-	// A service that is down is the worse news. About Redis the error says more than that.
-	if reasonOf(err) == servercare.FailedRedisDown {
+	// A service that is down is the worse news. About Redis the error says more than that,
+	// unless it is its data.
+	if reasonOf(err) == servercare.FailedRedisDown && reasonOf(down) != servercare.FailedRedisData {
 		return errors.Join(err, down)
 	}
 	return errors.Join(down, err)
@@ -294,7 +295,7 @@ func (j *Job) clean(ctx context.Context, boot Boot) error {
 	}
 	critical := context.WithoutCancel(ctx)
 	j.step(servercare.StepChecking)
-	down := j.wait(critical, running)
+	down := j.wait(ctx, running)
 	j.lookAgain(critical, boot)
 	return errors.Join(down, failed, ctx.Err())
 }

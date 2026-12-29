@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SSujitX/redgres/internal/backupops"
 	"github.com/SSujitX/redgres/internal/backupwork"
 	"github.com/SSujitX/redgres/internal/servercare"
 )
@@ -98,12 +99,19 @@ func (j *Job) dockerRuns(ctx context.Context) bool {
 	return j.sys.Exists(docker) && j.properties(ctx, "docker.service")["ActiveState"] == "active"
 }
 
+// redis says whether this server has a Redis, also one whose container somebody removed: a
+// restart makes it again.
 func (j *Job) redis(ctx context.Context) (here, running bool) {
 	if !j.dockerRuns(ctx) {
 		return false, false
 	}
 	text, err := j.ask(ctx, docker, "container", "inspect", "--format", "{{.State.Status}}", redisContainer)
-	return err == nil, strings.TrimSpace(text) == "running"
+	return err == nil || j.redisGone(err), strings.TrimSpace(text) == "running"
+}
+
+// redisGone tells by what Docker answered about the container.
+func (j *Job) redisGone(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "No such container") && j.sys.Exists(redisFile)
 }
 
 // services lists what this server has.
@@ -182,9 +190,30 @@ func (j *Job) renew(ctx context.Context, updated []servercare.Package, running [
 	return failed
 }
 
+// redisAnswers waits for a Redis that has just started. It is up at the first look, and Docker
+// starts it again and again when it cannot read its data.
+func (j *Job) redisAnswers(ctx context.Context) error {
+	err := j.redisImage.Answers(ctx)
+	switch {
+	case ctx.Err() != nil: // the server goes down
+		return nil
+	case errors.Is(err, backupops.ErrRedisData):
+		return fail(servercare.FailedRedisData, err)
+	}
+	return fail(servercare.FailedService, err)
+}
+
 // wait returns when all of these run, and still do a moment later: a program that
-// fails soon after its start is up at the first look.
+// fails soon after its start is up at the first look. ctx ends only the wait for the
+// data of Redis, which can take long.
 func (j *Job) wait(ctx context.Context, list []servercare.Service) error {
+	if slices.Contains(list, servercare.ServiceRedis) {
+		if err := j.redisAnswers(ctx); err != nil {
+			others := slices.DeleteFunc(slices.Clone(list), func(s servercare.Service) bool { return s == servercare.ServiceRedis })
+			return errors.Join(j.wait(ctx, others), err)
+		}
+	}
+	ctx = context.WithoutCancel(ctx)
 	var down []string
 	for start, good := time.Now(), 0; good < 2; {
 		down = down[:0]
@@ -200,11 +229,7 @@ func (j *Job) wait(ctx context.Context, list []servercare.Service) error {
 				return fail(servercare.FailedService, fmt.Errorf("not running: %s", strings.Join(down, ", ")))
 			}
 		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(2 * j.poll):
-		}
+		time.Sleep(2 * j.poll)
 	}
 	return nil
 }
@@ -251,15 +276,19 @@ func (j *Job) restart(ctx context.Context) error {
 	if service == servercare.ServiceRedis {
 		// Redis writes its data when it stops. Docker would kill it after ten seconds.
 		program, args = docker, []string{"container", "restart", "-t", "120", redisContainer}
+		if _, err := j.ask(ctx, docker, "container", "inspect", "--format", "{{.State.Status}}", redisContainer); j.redisGone(err) {
+			args = []string{"compose", "-f", redisFile, "up", "--detach", "redis"}
+			fmt.Fprintln(j.out, "The container of Redis was removed, so it is made again. A network that a website of yours uses for Redis has to be connected again.")
+		}
 	}
 	critical, cancel := context.WithTimeout(context.WithoutCancel(ctx), restartTime)
 	defer cancel()
 	fmt.Fprintf(j.out, "$ %s %s\n", path.Base(program), strings.Join(args, " "))
 	err := j.sys.Run(critical, j.out, aptEnv, program, args...)
 	j.step(servercare.StepChecking)
-	down := j.wait(critical, []servercare.Service{service})
-	j.lookAtServices(critical)
-	return errors.Join(fail(servercare.FailedService, err), down)
+	down := j.wait(ctx, []servercare.Service{service})
+	j.lookAtServices(context.WithoutCancel(ctx))
+	return errors.Join(down, fail(servercare.FailedService, err))
 }
 
 // lookAtServices shows what a restart has changed. The rest of the last look

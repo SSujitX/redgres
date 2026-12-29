@@ -26,6 +26,11 @@ What is not released yet stands under "Unreleased": one to three sentences about
 
 ### Fixed
 
+- **Redis starts again after a power cut.** A power cut can damage the last part of its file, and then Redis stopped at every start until somebody repaired the file by hand. Now it leaves the damaged end out and starts. Writes of the last seconds before the cut can be missing, as before. The upgrade sets this up without restarting Redis, and it also helps a Redis that is stuck that way right now. Redis 8.2 cannot do it.
+- After such a start Redgres has Redis write its file anew. Without that, Redis could lose everything that it stored after the power cut when it restarted the next time.
+- **"Restart" of Redis no longer says that it worked when Redis does not start.** **Updates and clean-up** now waits until Redis answers, also when it reads its data for minutes. When Redis cannot read its data, the page says so and leads to the two ways out: a restore from a backup, or a repair with three commands. Both are new in the documentation of the console.
+- When somebody removed the container of Redis, **Updates and clean-up** still lists Redis, and **Restart** makes the container again with all its data. Before, the page said that this server cannot do that.
+- **PostgreSQL on AlmaLinux comes back after a full disk.** When the disk was full for more than a minute, PostgreSQL stayed down for good, also when there was room again. Now it comes back within seconds, as it does on Ubuntu and Debian after half a minute. And when the server runs out of memory and ends one process of PostgreSQL, the rest recovers at once instead of a full restart.
 - **The installation brings `tar` itself** when the server has none, as with AlmaLinux 9 and 10 at Hetzner. Until now it stopped there and told you to install it first. In a terminal it asks before it does that, and with `--yes` it says so in one line. An uninstall leaves `tar` on the server, because other programs may use it by then.
 - The upgrade installs `tar`, too, when somebody removed it since the installation, and says so in one line. Until now it ended with "tar is required".
 - **The console opens faster over a slow line** while your server has no domain yet, and through SSH. Its first page is now 0.6 MB instead of 1.8 MB, because the server compresses it. Behind Cloudflare it was compressed already.

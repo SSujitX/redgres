@@ -540,6 +540,13 @@ export function Updates() {
           Applications may get no answer from Redis, but its data is still on the disk. Read the output first. If it says
           that the disk is full, make room. Then choose <Ui>Look again</Ui>: the server tries once more to bring Redis back.
         </Term>
+        <Term name="Redis cannot read its data">
+          It does not start until its data is repaired, or restored from a backup. See{" "}
+          <DocLink to="redis-restart" at="If Redis cannot read its data">
+            If Redis cannot read its data
+          </DocLink>
+          .
+        </Term>
         <Term name="Whether Redis needs an update is not known">
           Redis was too slow to answer, or it does not run, or no look has worked since the upgrade of Redgres. Choose{" "}
           <Ui>Look again</Ui>. If the page still says it, restart Redis on the same page. If Redis is not in that list, start

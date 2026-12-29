@@ -289,6 +289,7 @@ older() {
   rm /var/lib/redgres.swap /etc/systemd/system/var-lib-redgres.swap.swap
   sed -i '/^swap/d' /var/lib/redgres-install/manifest
   is 'as before' '' "$(awk 'NR > 1' /proc/swaps)"
+  sed -i '/corrupt-tail\|after a power cut/d' /etc/redgres/redis.conf
   systemctl daemon-reload
   try 'PostgreSQL and PgBouncer with the limits of 1.5.1' systemctl restart "${pg_unit}" pgbouncer
   is 'which are 100 connections, and none for the console' '100 0' "$(root_sql "SELECT current_setting('max_connections'), current_setting('reserved_connections')")"
@@ -326,9 +327,20 @@ limits() {
   fi
 }
 
-# PostgreSQL ends by itself, and comes back. Who stops it finds it stopped.
+# PostgreSQL ends by itself, and comes back. Who stops it finds it stopped. Redis comes back
+# with the zeros that a power cut leaves at the end of its data, except 8.2, which cannot.
 comes_back() {
-  local start="${SECONDS}"
+  local start
+  if [[ "${redis}" == 8.2 ]]; then
+    is 'Redis 8.2 has no line that it does not know' 0 "$(grep -c '^aof-load-corrupt-tail' /etc/redgres/redis.conf)"
+  else
+    try 'stop Redis' docker stop redgres-redis
+    truncate -s +4096 "$(find /var/lib/redgres/redis/data/appendonlydir -name '*.incr.aof' | sort -V | tail -n 1)"
+    try 'start Redis' docker start redgres-redis
+    sleep 5
+    is 'Redis comes back after a power cut' 'true 0' "$(docker inspect -f '{{.State.Running}} {{.RestartCount}}' redgres-redis)"
+  fi
+  start="${SECONDS}"
   kill -9 "$(systemctl show -p MainPID --value "${pg_unit}")"
   while ((SECONDS - start < 90)) && [[ "$(root_sql 'SELECT 1')" != 1 ]]; do sleep 1; done
   is "PostgreSQL comes back after it was killed, $((SECONDS - start)) s" 1 "$(root_sql 'SELECT 1')"

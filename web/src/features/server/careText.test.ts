@@ -129,6 +129,7 @@ const reasons = [
   "packages_failed",
   "service_failed",
   "redis_failed",
+  "redis_data",
   "redis_down",
   "redis_busy",
   "upgrade_failed",
@@ -203,6 +204,10 @@ it("says what was installed all the same when Redis was not", () => {
       next: "output",
     });
   }
+  const data =
+    "Redis does not start, because it cannot read its data. A power cut or a broken disk can damage it. Until it runs, applications get no answer from it. Restore Redis from a backup under Backup and restore, or repair its data on the server.";
+  expect(runFailure(run({ action: "restart", service: "redis", failed: "redis_data" }))).toEqual({ text: data, next: "redis-data" });
+  expect(tell("redis_data", 2).text).toBe(`2 updates are installed, but ${data}`);
   expect(tell("redis_busy", 1).text).toMatch(/^1 update is installed, but Redis was not updated, because a backup or a restore was running\. Try again when it is done\./);
   expect(tell("redis_busy", 0).text).toMatch(/^Redis was not updated, because/);
   expect(runFailureTitle(run({ failed: "redis_busy", updated: 1 }))).toBe("Installing updates worked only in part");

@@ -706,8 +706,51 @@ redgres_redis_memory_conf() {
   printf '%s\n' "maxmemory ${REDGRES_MEMORY_SHARE}mb" 'maxmemory-policy noeviction'
 }
 
+REDGRES_REDIS_TAIL_NOTE='# Redgres (ADR-034): after a power cut Redis leaves out a damaged end of up to 16 MB, and starts.'
+
+# A power cut can leave zeros at the end of the file with the data. Without this line Redis
+# ends at every start until somebody repairs the file. It takes only a plain number here: with
+# "16mb" Redis does not start. Nor does series 8.2, which does not know the line. ARG: SERIES
+redgres_redis_tail_conf() {
+  [[ "$1" != 8.2 ]] || return 0
+  printf '%s\n' "${REDGRES_REDIS_TAIL_NOTE}" 'aof-load-corrupt-tail-max-size 16777216'
+}
+
+# Gives the settings of Redis that line, or takes it out. Where Redis knows it, one that the
+# owner wrote stays. ARG: SERIES
+redgres_redis_fit_conf() {
+  local conf text said line='^[[:space:]]*aof-load-corrupt-tail-max-size[[:space:]]'
+  conf="$(redgres_etc_dir)/redis.conf"
+  [[ -f "${conf}" && ! -L "${conf}" ]] || return 1
+  text="$(/usr/bin/cat "${conf}")" || return 1
+  if [[ "$1" == 8.2 ]]; then
+    /usr/bin/grep -Eqi "${line}" <<<"${text}" || return 0
+    text="$(/usr/bin/grep -Eiv "${line}" <<<"${text}" | /usr/bin/grep -Fxv -- "${REDGRES_REDIS_TAIL_NOTE}")" || return 1
+    said='without aof-load-corrupt-tail-max-size, which Redis 8.2 does not know'
+  else
+    ! /usr/bin/grep -Eqi "${line}" <<<"${text}" || return 0
+    text+=$'\n'"$(redgres_redis_tail_conf "$1")"
+    said='from its next start on Redis also starts with data that a power cut has damaged at the end'
+  fi
+  printf '%s\n' "${text}" | redgres_write_file "${conf}" 600 999:999 || return 1
+  redgres_log "${conf}: ${said}"
+}
+
+# For a server that an older version installed. Redis reads the line at its next start, and only
+# then it is needed. When the file and the container name two series, somebody is changing it.
+redgres_update_redis_conf() {
+  local file image series=()
+  file="$(redgres_etc_dir)/redis-compose.yml"
+  [[ -f "$(redgres_etc_dir)/redis.conf" && -f "${file}" ]] || return 0
+  for image in "$(redgres_compose_images "${file}")" "$(redgres_docker inspect -f '{{.Config.Image}}' redgres-redis 2>/dev/null || true)"; do
+    [[ ! "${image}" =~ ^redis:([0-9]+\.[0-9]+)\.[0-9]+(@|$) ]] || series+=("${BASH_REMATCH[1]}")
+  done
+  [[ "${#series[@]}" -gt 0 && "${series[0]}" == "${series[-1]}" ]] || return 0
+  redgres_redis_fit_conf "${series[0]}"
+}
+
 # Each file is renamed into place and created only when missing, so a run
-# interrupted between them continues with the same password.
+# interrupted between them continues with the same password. ARG: SERIES of Redis
 redgres_write_redis_conf() {
   local conf passfile pass extra
   conf="$(redgres_etc_dir)/redis.conf"
@@ -721,11 +764,12 @@ redgres_write_redis_conf() {
     redgres_redis_default_acl_line "${pass}" | redgres_write_redis_acl_file || redgres_die 'the Redis user file could not be written'
   fi
   if [[ -f "${conf}" ]]; then
+    redgres_redis_fit_conf "$1" || redgres_die 'the Redis settings could not be written'
     redgres_apply_redis_conf_perms
     redgres_log 'redis auth files already-correct'
     return 0
   fi
-  extra="$(redgres_redis_memory_conf)"
+  extra="$(redgres_redis_memory_conf; redgres_redis_tail_conf "$1")"
   umask 077
   /usr/bin/cat >"${conf}.next" <<EOF
 bind 0.0.0.0
@@ -2049,16 +2093,17 @@ redgres_newer_redis_image() {
 }
 
 redgres_live_redis() {
-  local image
+  local image series
   redgres_step redis
   redgres_journal_stage redis
   redgres_manifest_set redis_container redgres-redis
-  redgres_write_redis_conf
+  image="$(redgres_newer_redis_image "$(redgres_redis_image_pin "${redis_version}")")"
+  series="${image#redis:}"
+  redgres_write_redis_conf "${series%.*}"
   redgres_part 5 'starting Docker'
   redgres_run_quiet 'docker enable' /usr/bin/systemctl enable docker || redgres_die 'docker enable failed'
   redgres_run_quiet 'docker start' /usr/bin/systemctl start docker || redgres_die 'docker did not start'
   redgres_wait_docker
-  image="$(redgres_newer_redis_image "$(redgres_redis_image_pin "${redis_version}")")"
   redgres_write_redis_compose "${image}"
   redgres_part 85
   redgres_live_pull "${image}" 100

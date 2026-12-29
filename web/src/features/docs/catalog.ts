@@ -472,6 +472,7 @@ export const docArticles: readonly DocArticle[] = [
     headings: [
       "What stays",
       "What does not stay",
+      "If Redis cannot read its data",
       "If Redis has no ACL file",
       "Check it yourself",
       "Keep nothing only in Redis",

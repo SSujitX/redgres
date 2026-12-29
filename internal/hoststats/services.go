@@ -141,8 +141,10 @@ func (r *reader) byMounts(members []int) string {
 			if len(f) < 5 {
 				continue
 			}
+			// An update of Redgres puts another redis.conf in the place of the one that runs.
+			source := strings.TrimSuffix(f[3], "//deleted")
 			for _, m := range ours {
-				if f[4] == m.target && strings.HasSuffix(f[3], m.source) {
+				if f[4] == m.target && strings.HasSuffix(source, m.source) {
 					return m.service
 				}
 			}

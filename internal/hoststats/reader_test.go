@@ -252,6 +252,12 @@ func TestWhichRedisIsMeant(t *testing.T) {
 	if got := redis(); !slices.Equal(got, []string{"/docker/aa"}) {
 		t.Errorf("ours too: %q", got)
 	}
+	// An update of Redgres has put another file in the place of its settings.
+	f.r.containers = nil
+	f.write("proc/300/mountinfo", strings.Replace(string(sample(t, "noble-redis-mountinfo")), "/redgres/redis.conf ", "/redgres/redis.conf//deleted ", 1))
+	if got := redis(); !slices.Equal(got, []string{"/docker/aa"}) {
+		t.Errorf("ours after an update: %q", got)
+	}
 	// It is remembered, and forgotten when the container is gone.
 	f.write("proc/300/mountinfo", "")
 	if got := redis(); !slices.Equal(got, []string{"/docker/aa"}) || len(f.r.containers) != 1 {

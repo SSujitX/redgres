@@ -349,7 +349,7 @@ export function memoryWait(leftMs: number): { ago: string; again: string } {
 export const startHelper = "sudo systemctl enable --now redgres-care.path redgres-care.timer redgres-care.service";
 
 /** Where a failure leads the owner next. */
-export type NextStep = "logs" | "output" | "helper" | "clean" | "disk" | "by-hand" | "restart" | null;
+export type NextStep = "logs" | "output" | "helper" | "clean" | "disk" | "by-hand" | "redis-data" | "restart" | null;
 /** The page that tells it. Live stats has no lists, but the window of Free up space. On Extensions the row is there. */
 export type RunPlace = "updates" | "stats" | "extensions";
 
@@ -489,6 +489,11 @@ export function runFailure(run: CareRun, place: RunPlace = "updates"): { text: P
           got ? `${got}, but a service` : service ? serviceName(service) : action === "extension-load" ? "PostgreSQL" : "A service"
         } did not come back. Its log says why.`,
         next: "logs",
+      };
+    case "redis_data":
+      return {
+        text: `${others}Redis does not start, because it cannot read its data. A power cut or a broken disk can damage it. Until it runs, applications get no answer from it. Restore Redis from a backup under Backup and restore, or repair its data on the server.`,
+        next: "redis-data",
       };
     case "redis_failed":
       return {

@@ -270,6 +270,7 @@ const debianCommands: readonly ServerCommand[] = [
     group: "logs",
     title: "Log of Redis",
     text: "docker logs --tail 100 redgres-redis",
+    note: "A power cut can damage this log, too. When the newest line is old, use --tail 20: Docker shows nothing behind the damage.",
   },
   {
     id: "logs-pgadmin",
@@ -820,6 +821,32 @@ SQL`,
     text: "docker restart redgres-redis",
     effect: "stops",
     note: "Applications lose their connection for some seconds. The data is read again from the disk.",
+  },
+  {
+    id: "redis-repair-copy",
+    group: "redis",
+    title: "Stop Redis and copy its data",
+    text: "docker stop redgres-redis && cp -a /var/lib/redgres/redis/data /var/lib/redgres/redis/data.before-repair",
+    effect: "stops",
+    note: "Before a repair. Delete the copy when Redis runs and has what you need.",
+  },
+  {
+    id: "redis-repair",
+    group: "redis",
+    title: "Repair the data of Redis",
+    text: `docker run --rm -it --network none --user 999:999 --volumes-from redgres-redis \\
+  --entrypoint redis-check-aof "$(docker inspect -f '{{.Config.Image}}' redgres-redis)" \\
+  --fix /data/appendonlydir/appendonly.aof.manifest`,
+    effect: "changes",
+    note: "Only while Redis is stopped, and after a copy. It says where the damage begins and how many bytes it would remove, and asks before it does. Everything behind that place is gone, also when it was good.",
+  },
+  {
+    id: "redis-repair-start",
+    group: "redis",
+    title: "Start Redis after a repair",
+    text: "docker start redgres-redis && sleep 5 && docker logs --tail 20 redgres-redis",
+    effect: "changes",
+    note: "The last line must be “Ready to accept connections”.",
   },
   {
     id: "redis-start",

@@ -388,11 +388,13 @@ func (p *fakePackages) Idle(context.Context) error { return p.idle }
 type fakeRedis struct {
 	from, to            string
 	ask, fetch, replace error
+	answers             error
 	onFetch, onReplace  func()
+	onAnswers           func()
 	here                bool // the image was loaded before
 	idle                bool // Replace finds nothing to do
 	did                 string
-	asked               int
+	asked, anew         int
 }
 
 func (r *fakeRedis) Versions(context.Context) (string, string, error) {
@@ -418,6 +420,15 @@ func (r *fakeRedis) Replace(context.Context) error {
 	}
 	return r.replace
 }
+
+func (r *fakeRedis) Answers(ctx context.Context) error {
+	if r.onAnswers != nil {
+		r.onAnswers()
+	}
+	return errors.Join(r.answers, ctx.Err())
+}
+
+func (r *fakeRedis) WriteAnew(context.Context) { r.anew++ }
 
 // server is a job on a fake server where every service runs.
 type server struct {
@@ -478,6 +489,7 @@ func (s *server) answerProgram(_ context.Context, out io.Writer, line string) er
 		fmt.Fprintf(out, "LoadState=%s\nActiveState=%s\nControlGroup=/system.slice/%s\n", load, active, last)
 	case strings.HasPrefix(line, "docker container inspect") && last == redisContainer:
 		if slices.Contains(s.gone, last) {
+			fmt.Fprintln(out, "Error response from daemon: No such container: "+last)
 			return errors.New("exit status 1")
 		}
 		status := "running"
@@ -485,6 +497,8 @@ func (s *server) answerProgram(_ context.Context, out io.Writer, line string) er
 			status = "paused"
 		}
 		fmt.Fprintln(out, status)
+	case line == "docker compose -f /etc/redgres/redis-compose.yml up --detach redis":
+		s.gone = slices.DeleteFunc(s.gone, func(name string) bool { return name == redisContainer })
 	case strings.HasPrefix(line, "docker info"):
 		fmt.Fprintln(out, "/var/lib/docker [[Backing Filesystem extfs]]")
 	case strings.HasPrefix(line, "docker image inspect --format {{.Id}} redis:") && !s.image.here:

@@ -125,7 +125,7 @@ func TestRedisIsAskedBeforeThePackages(t *testing.T) {
 		if err := s.Run(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		if state := s.lastState(); s.image.asked != 1 || state.Failed == "" || state.Packages[0].Name != servercare.RedisName {
+		if state := s.lastState(); s.image.asked != 1 || s.image.anew == 0 || state.Failed == "" || state.Packages[0].Name != servercare.RedisName {
 			t.Errorf("%s: Redis was asked %d times, %+v", name, s.image.asked, state)
 		}
 	}
@@ -215,6 +215,10 @@ func TestUpdateOfRedisThatFails(t *testing.T) {
 			s.image.replace = fmt.Errorf("%w: 8.2.9 ends at its start", backupops.ErrRedisDown)
 			s.image.onReplace = func() { s.down = []string{redisContainer} }
 		}, servercare.FailedRedisDown, both, 3},
+		"its data is damaged": {func(s *server) {
+			s.image.replace = fmt.Errorf("%w: 8.2.9 ends at its start", backupops.ErrRedisDown)
+			s.image.onReplace = func() { s.image.answers = fmt.Errorf("%w: Bad file format", backupops.ErrRedisData) }
+		}, servercare.FailedRedisData, both, 3},
 		"it stops later":          {func(s *server) { s.image.onReplace = func() { s.down = []string{redisContainer} } }, servercare.FailedService, both, 4},
 		"Docker did not start it": {func(s *server) { s.pkgs.onInstall = func() { s.down = []string{redisContainer} } }, servercare.FailedService, onlyFetch, 3},
 		"it found nothing to do":  {func(s *server) { s.image.idle = true }, servercare.FailedRedis, both, 3},
@@ -240,7 +244,7 @@ func TestUpdateOfRedisThatFails(t *testing.T) {
 			t.Errorf("%s: the output says %q", name, output)
 		}
 		// Whatever happened, the next one works.
-		s.down, s.image.ask, s.image.fetch, s.image.replace, s.image.onReplace, s.image.idle = nil, nil, nil, nil, nil, false
+		s.down, s.image.ask, s.image.fetch, s.image.replace, s.image.answers, s.image.onReplace, s.image.idle = nil, nil, nil, nil, nil, nil, false
 		s.sys.free, s.pkgs.fits, s.pkgs.install, s.pkgs.onInstall, s.pkgs.done = 10<<30, nil, nil, nil, -1
 		s.do(servercare.Request{Action: servercare.Check})
 		if run := s.do(servercare.Request{Action: servercare.Update, Plan: s.lastState().Plan, Scope: servercare.AllUpdates, Databases: true}); run.Failed != "" || s.lastState().PackageCount != 0 {

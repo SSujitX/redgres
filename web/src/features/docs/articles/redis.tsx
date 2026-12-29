@@ -488,8 +488,8 @@ export function RedisRestart() {
       <H2>What stays</H2>
       <Terms>
         <Term name="Keys">
-          Redis writes to its log file about once a second. If the server loses power, the last second can be missing. A
-          normal restart loses nothing.
+          Redis writes to its log file about once a second. If the server loses power, the last two seconds can be
+          missing. A normal restart loses nothing.
         </Term>
         <Term name="Expiry times">They go on. A key whose time ran out during the restart is gone.</Term>
         <Term name="ACL users">They stand in a file next to the data. A new installation has this file.</Term>
@@ -503,6 +503,29 @@ export function RedisRestart() {
           Settings somebody changed with <code>CONFIG SET</code>. Only <code>/etc/redgres/redis.conf</code> counts.
         </li>
       </ul>
+      <H2>If Redis cannot read its data</H2>
+      <p>
+        After a power cut Redis leaves out a damaged end of its file by itself, and starts. When more is damaged, or with
+        Redis 8.2, it ends at every start until somebody helps. Its log says “reading the append only file” then.
+      </p>
+      <Cmd id="logs-redis" />
+      <p>
+        With a good backup the simplest way is to{" "}
+        <DocLink to="restore" at="Redis">
+          restore Redis
+        </DocLink>
+        . It works although Redis does not run. All keys go back to the time of the backup.
+      </p>
+      <p>
+        The other way keeps everything that stands before the damage. Run these as root, one after the other. The first
+        stops Redis and copies its data, which needs the room of the data once more:
+      </p>
+      <Cmd id="redis-repair-copy" />
+      <Cmd id="redis-repair" />
+      <Cmd id="redis-repair-start" />
+      <p>
+        When the second one finds no damage or cannot read the file at all, restore Redis from a backup.
+      </p>
       <H2>If Redis has no ACL file</H2>
       <p>
         On a server installed with an old version, a change to a user shows: “Redis has no ACL file, so this change is
