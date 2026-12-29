@@ -37,7 +37,9 @@ mkdir -p "${STAGE}" "${OUT_DIR}"
 echo "Building web assets..."
 # The release job holds a token that can write to the repository, so packages must
 # not run install scripts here. None of the build dependencies needs one on Linux.
-(cd web && npm ci --ignore-scripts && npm run --ignore-scripts build)
+# Without a lock file "bun ci" takes whatever is newest.
+[[ -f web/bun.lock ]] || { echo "web/bun.lock is missing" >&2; exit 1; }
+(cd web && bun ci --ignore-scripts && bun run build)
 
 echo "Building linux/amd64 binary (version ${VERSION_FILE})..."
 GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "${LDFLAGS}" -o "${STAGE}/redgres" ./cmd/redgres

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Sync package versions from the root VERSION file.
+# Sync the version of the web package from the root VERSION file.
 # Usage:
-#   ./scripts/sync-version.sh          # write versions into package files
-#   ./scripts/sync-version.sh check    # exit 1 if any file drifts from VERSION
+#   ./scripts/sync-version.sh          # write the version into web/package.json
+#   ./scripts/sync-version.sh check    # exit 1 if it drifts from VERSION
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -14,34 +14,16 @@ if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   exit 1
 fi
 
-read_web_package_version() {
-  node -p "require('./web/package.json').version"
-}
-
-read_web_lock_version() {
-  node -p "require('./web/package-lock.json').version"
-}
-
 mode="${1:-sync}"
 
 if [[ "$mode" == "check" ]]; then
-  pkg_version="$(read_web_package_version)"
-  ok=1
+  # Two spaces: the version of the package itself, not one of something in it.
+  pkg_version="$(sed -n 's/^  "version": "\([^"]*\)",$/\1/p' web/package.json)"
   if [[ "$pkg_version" != "$VERSION" ]]; then
     echo "web/package.json is $pkg_version, expected $VERSION" >&2
-    ok=0
-  fi
-  if [[ -f web/package-lock.json ]]; then
-    lock_version="$(read_web_lock_version)"
-    if [[ "$lock_version" != "$VERSION" ]]; then
-      echo "web/package-lock.json is $lock_version, expected $VERSION" >&2
-      ok=0
-    fi
-  fi
-  if [[ "$ok" -ne 1 ]]; then
     exit 1
   fi
-  echo "OK: package files match VERSION $VERSION"
+  echo "OK: web/package.json matches VERSION $VERSION"
   exit 0
 fi
 
@@ -51,12 +33,5 @@ if [[ "$mode" != "sync" ]]; then
 fi
 
 echo "Syncing product version $VERSION"
-
-# web/package.json + web/package-lock.json root version fields
-(
-  cd web
-  npm version "$VERSION" --no-git-tag-version --allow-same-version --ignore-scripts
-)
-
-echo "Done: package files now at $VERSION"
+sed -i "s/^  \"version\": \"[^\"]*\",\$/  \"version\": \"$VERSION\",/" web/package.json
 bash ./scripts/sync-version.sh check

@@ -24,6 +24,7 @@ What is not released yet stands under "Unreleased": one to three sentences about
 ### Changed
 
 - The choice **Node.js** is now called **Node.js with pg**. It is for this package and what is built on it: Drizzle with `pg`, Sequelize, TypeORM, and Prisma 7 and 8. The package `postgres` and Bun run in the same place and need **Most programs**.
+- Bun 1.5.0 builds the web pages, in the place of Node and npm. Whoever builds from source needs it and Go. A server that installs a release needs neither, and `install-dev.sh` brings both itself.
 
 ### Fixed
 

@@ -77,6 +77,17 @@ The page **Extensions** offers 27 extensions, on all seven systems and for Postg
 
 The rehearsal installs pgvector on every system and PostGIS on all but AlmaLinux 9, where the page has to say what is missing. What passed is in [TRACEABILITY.md](TRACEABILITY.md).
 
+### What builds Redgres
+
+A server that installs a release needs none of this. `install-dev.sh` brings both for the time of a build ([ADR-022](decisions/ADR-022-one-command-install.md#note-of-2026-12-30-bun)).
+
+| Tool | Version | Where it stands |
+|---|---|---|
+| Go | 1.27.5 | `go.mod`; its SHA-256 sum in `install-dev.sh` |
+| Bun, for the web pages and their tests | 1.5.0 | `packageManager` in `web/package.json`; the archive for Linux and its SHA-256 sum in `scripts/bun.sha256` |
+
+A test compares them. Bun needs a processor with SSE4.2, which Intel has since 2008 and AMD since 2011. A processor without AVX2 needs no other archive: since 1.5 there is one program for all, tried on 30 December 2026 on a virtual machine whose processor has no AVX. The build of `install-dev.sh` takes 1.4 GB of memory with two processors and 1.8 GB with four, nearly all of it for Go, and 1.9 GB of disk.
+
 ## 3. Selection and detection behavior
 
 ### Fresh services

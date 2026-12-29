@@ -2551,16 +2551,18 @@ release_clean_err="$(
   mode_fixture="${tmpdir}/release-script-modes"
   /usr/bin/mkdir -p "${mode_fixture}/scripts" "${mode_fixture}/web" || exit 1
   /usr/bin/cp "${set_version}" "${sync_version}" "${mode_fixture}/scripts/" || exit 1
-  /usr/bin/cp "${deploy_dir%/*}/VERSION" "${deploy_dir%/*}/web/package.json" "${deploy_dir%/*}/web/package-lock.json" "${mode_fixture}/" || exit 1
-  /usr/bin/mv "${mode_fixture}/package.json" "${mode_fixture}/web/package.json" || exit 1
-  /usr/bin/mv "${mode_fixture}/package-lock.json" "${mode_fixture}/web/package-lock.json" || exit 1
+  /usr/bin/cp "${deploy_dir%/*}/VERSION" "${mode_fixture}/" || exit 1
+  /usr/bin/cp "${deploy_dir%/*}/web/package.json" "${mode_fixture}/web/" || exit 1
   /usr/bin/chmod 0644 "${mode_fixture}/scripts/set-version.sh" "${mode_fixture}/scripts/sync-version.sh" || exit 1
   (
     cd "${mode_fixture}"
     bash ./scripts/set-version.sh 9.8.7 >/dev/null || exit 1
     /usr/bin/grep -qx '9.8.7' VERSION || exit 1
-    [[ "$(node -p "require('./web/package.json').version")" == '9.8.7' ]] || exit 1
-    [[ "$(node -p "require('./web/package-lock.json').version")" == '9.8.7' ]] || exit 1
+    # That line and no other.
+    [[ "$(/usr/bin/diff "${deploy_dir%/*}/web/package.json" web/package.json | /usr/bin/grep '^>')" == '>   "version": "9.8.7",' ]] || exit 1
+    /usr/bin/python3 -c 'import json; assert json.load(open("web/package.json"))["version"] == "9.8.7"' || exit 1
+    /usr/bin/sed -i 's/9\.8\.7/9.8.6/' web/package.json
+    if bash ./scripts/sync-version.sh check 2>/dev/null; then exit 1; fi
   ) || exit 1
 )" 2>&1
 release_clean_rc=$?
@@ -2610,19 +2612,28 @@ release_gate_err="$(
     /usr/bin/grep -Fxq '      - run: bash deploy/tests/run.sh ${{ matrix.part }}/4' "${workflows}/${name}.yml" || exit 1
   done
   publish="$(/usr/bin/awk '/^  linux-amd64:/ { on = 1 } on' "${workflows}/release.yml")"
-  /usr/bin/grep -Fq 'needs: [gate, installer, copies, integration]' <<<"${publish}" || exit 1
+  /usr/bin/grep -Fq 'needs: [gate, web, installer, copies, integration]' <<<"${publish}" || exit 1
   /usr/bin/grep -Fq "if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)" <<<"${publish}" || exit 1
-  # Everything npm runs in the job with the write token.
-  for file in "${deploy_dir}/build-release.sh" "${deploy_dir%/*}/scripts/sync-version.sh"; do
-    commands="$(/usr/bin/grep -oE 'npm (ci|run|install|version)[^&)]*' "${file}")" || exit 1
-    if /usr/bin/grep -v -- '--ignore-scripts' <<<"${commands}"; then exit 1; fi
-  done
-  if /usr/bin/grep -E 'npm (ci|run|install)' <<<"${publish}"; then exit 1; fi
+  # What Bun does in the job with the write token: it comes with a checked sum, installs what the
+  # lock file names, and runs neither an install script of a package nor another program of one.
+  /usr/bin/grep -Fxq '        run: bash scripts/get-bun.sh' <<<"${publish}" || exit 1
+  /usr/bin/grep -Fq 'sha256sum -c' "${deploy_dir%/*}/scripts/get-bun.sh" || exit 1
+  programs='\b(bunx?|npm|npx|node) [^&)]*[^&) ]'
+  commands="$(/usr/bin/grep -hv '^ *#' "${deploy_dir}/build-release.sh" "${deploy_dir%/*}/scripts/"{set,sync}-version.sh | /usr/bin/grep -oE "${programs}")" || exit 1
+  [[ "${commands}" == $'bun ci --ignore-scripts\nbun run build' ]] || exit 1
+  if /usr/bin/grep -v '^ *#' <<<"${publish}" | /usr/bin/grep -E "${programs}"; then exit 1; fi
+  /usr/bin/grep -Fq '"build": "bun run check && bun scripts/build.ts"' "${deploy_dir%/*}/web/package.json" || exit 1
+  imports="$(/usr/bin/grep -hoE --include='*.ts' --exclude='*.test.ts' -r "\\b(from|import|require) *\\(?[\"'][^\"']+[\"']" "${deploy_dir%/*}/web/scripts")" || exit 1
+  if /usr/bin/grep -vE '"(bun|node:[a-z/]+|\.\.?/[A-Za-z./]+)"$' <<<"${imports}"; then exit 1; fi
+  # Without a lock file nothing is built.
+  /usr/bin/mkdir -p "${tmpdir}/no-lock/"{deploy,web} || exit 1
+  /usr/bin/cp "${deploy_dir}/build-release.sh" "${tmpdir}/no-lock/deploy/" || exit 1
+  [[ "$(bash "${tmpdir}/no-lock/deploy/build-release.sh" 9.8.7 2>&1)" == *'web/bun.lock is missing' ]] || exit 1
 )" 2>&1
 release_gate_rc=$?
 set -e
 if [[ "${release_gate_rc}" -eq 0 ]]; then
-  pass 'a release needs the live tests, the default branch, and no npm install scripts'
+  pass 'a release needs the live tests, the default branch, and no install scripts of packages'
 else
   fail "release gate (rc=${release_gate_rc})"
   printf '%s\n' "${release_gate_err}" >&2

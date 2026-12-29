@@ -6,7 +6,7 @@
 #
 # It takes the newest commit of master, builds the same archive as a release on this server,
 # and goes on exactly like install.sh. An installed Redgres moves to that commit. Go and
-# Node come along for the build and leave no trace. Releases come with install.sh.
+# Bun come along for the build and leave no trace. Releases come with install.sh.
 #
 # The blocks between BEGIN and END are copies: ./scripts/sync-install-summary-embed.sh
 # shellcheck disable=SC2034 # the blocks have more in them than this script uses
@@ -16,15 +16,18 @@ SCRIPT='install-dev.sh'
 SCRIPT_FILE="${BASH_SOURCE[0]:-}"
 WANTED_OPTION=--commit
 
-# What builds Redgres: the versions of go.mod and web/.nvmrc, which a test compares, and the
-# SHA-256 sums that https://go.dev/dl/ and https://nodejs.org/dist/v24.19.0/SHASUMS256.txt name.
+# What builds Redgres: the version of go.mod, which a test compares, and the SHA-256 sum that
+# https://go.dev/dl/ names.
 GO_VERSION=1.27.5
 GO_SHA256=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
+# A commit names its Bun itself, in scripts/bun.sha256. One from before Bun has no such file, and
+# needs the last Node that Redgres used (https://nodejs.org/dist/v24.19.0/SHASUMS256.txt).
 NODE_VERSION=24.19.0
 NODE_SHA256=f625d97cd707df4ff96254916fbc5ff014f09c09effe5a1e0ca8f6d41a8789d4
-# In MB, for the time of the build. Measured with two processors: 1800 and 3300.
+# In MB, for the time of the build. Measured: 1400 of memory with two processors and 1800 with
+# four, nearly all of it for Go, and 1900 of disk.
 BUILD_MEMORY=2000
-BUILD_DISK=4000
+BUILD_DISK=3000
 
 # REDGRES_INSTALL_SUMMARY_BEGIN
 # Shared install/upgrade finish summary.
@@ -2706,10 +2709,11 @@ redgres_fetch_tool() {
 
 # Root unpacks what the build needs, for the build to read: the tar of Ubuntu 26.04 cannot
 # do it in a unit like the one below, and so no package can change the tools either.
+# ARGS: NAME...
 redgres_unpack_for_build() {
   local each
   redgres_waiting 'Unpacking'
-  for each in go node source; do
+  for each in "$@"; do
     tar --no-same-owner --no-same-permissions -xzf "${WORKDIR}/build/${each}.tar.gz" -C "${WORKDIR}/build" ||
       die 'The downloads could not be unpacked. Is the disk full?' 'Nothing was changed.'
     rm -f -- "${WORKDIR}/build/${each}.tar.gz"
@@ -2717,8 +2721,22 @@ redgres_unpack_for_build() {
   chown -R root:root "${WORKDIR}/build"
   chmod -R go=rX "${WORKDIR}/build"
   redgres_waited
-  [[ -f "${WORKDIR}/build/redgres-${WANTED}/deploy/build-release.sh" ]] ||
-    die "The source is not that of commit ${WANTED:0:8}." 'Nothing of it was used, and nothing was changed. Run the same command again.'
+}
+
+# Brings what makes the web pages of this commit, and sets WEB_TOOL to its folder.
+redgres_fetch_web_tool() {
+  local pin="${WORKDIR}/build/redgres-${WANTED}/scripts/bun.sha256" to="${WORKDIR}/build/web.tar.gz" sum='' archive=''
+  if [[ ! -e "${pin}" ]]; then
+    WEB_TOOL="node-v${NODE_VERSION}-linux-x64"
+    redgres_fetch_tool "Node ${NODE_VERSION}" "https://nodejs.org/dist/v${NODE_VERSION}/${WEB_TOOL}.tar.gz" "${NODE_SHA256}" "${to}"
+    return
+  fi
+  read -r sum archive <"${pin}" || true
+  [[ "${sum}" =~ ^[0-9a-f]{64}$ && "${archive}" =~ ^bun-linux-x64-([0-9]+\.[0-9]+\.[0-9]+)\.tgz$ ]] ||
+    die "Commit ${WANTED:0:8} does not say which Bun builds it." 'Nothing was changed.'
+  # The folder in every archive of npm has this name.
+  WEB_TOOL=package
+  redgres_fetch_tool "Bun ${BASH_REMATCH[1]}" "https://registry.npmjs.org/@oven/bun-linux-x64/-/${archive}" "${sum}" "${to}"
 }
 
 # What the account of the build runs. /mnt is the folder that root filled, and /var/tmp is
@@ -2731,7 +2749,7 @@ umask 022
 cd /var/tmp
 export HOME=/var/tmp/home TMPDIR=/var/tmp/short PATH="/mnt/go/bin:/mnt/$3/bin:/usr/bin:/bin"
 # Exactly the versions that came along, and nothing sent that the build does not need.
-export GOTOOLCHAIN=local GOTELEMETRY=off npm_config_audit=false npm_config_fund=false npm_config_update_notifier=false
+export GOTOOLCHAIN=local GOTELEMETRY=off DO_NOT_TRACK=1 npm_config_audit=false npm_config_fund=false npm_config_update_notifier=false
 mkdir home short
 cp -r "/mnt/redgres-$1" source
 cd source
@@ -2763,12 +2781,12 @@ redgres_build_name_servers() {
   ((found == 1)) || printf '%s\n' 1.1.1.1 8.8.8.8
 }
 
-# The build runs the code of some hundred packages of npm and Go. So it gets an account that
-# systemd makes for this one unit, without rights, without a way to more, without a view of
-# what belongs to others, and with the internet but not the services of this server, of its
-# containers or of a private network. All its programs end with the unit. What it says and
-# what it built come out through two files that root made: root never opens a folder of that
-# account (ADR-022).
+# The build works on the code of some hundred packages of npm and Go, and that of a commit from
+# before Bun runs some of it. So it gets an account that systemd makes for this one unit,
+# without rights, without a way to more, without a view of what belongs to others, and with the
+# internet but not the services of this server, of its containers or of a private network. All
+# its programs end with the unit. What it says and what it built come out through two files that
+# root made: root never opens a folder of that account (ADR-022).
 # PrivateTmp has to be named: without it a newer systemd puts /var/tmp into memory.
 redgres_start_build() {
   local property server
@@ -2796,7 +2814,7 @@ redgres_start_build() {
   : | tee "${WORKDIR}/built" >"${WORKDIR}/build.log"
   UNIT="redgres-build-$$.service"
   systemd-run --quiet --pipe --wait --collect --unit="${UNIT}" "${properties[@]}" \
-    /bin/bash /mnt/build.sh "${WANTED}" "${VERSION}" "node-v${NODE_VERSION}-linux-x64" </dev/null >"${WORKDIR}/built" 2>"${WORKDIR}/build.log" &
+    /bin/bash /mnt/build.sh "${WANTED}" "${VERSION}" "${WEB_TOOL}" </dev/null >"${WORKDIR}/built" 2>"${WORKDIR}/build.log" &
   WORKER="$!"
 }
 
@@ -2845,7 +2863,7 @@ redgres_watch_build() {
 
 # Builds the archive of WANTED, the same as a release has. Sets ARCHIVE.
 redgres_build() {
-  local rc=0 since="${SECONDS}"
+  local rc=0 since="${SECONDS}" WEB_TOOL=''
   local -a last=()
   redgres_bring_packages
   redgres_new_workdir
@@ -2854,11 +2872,13 @@ redgres_build() {
   redgres_get_shown Source "https://codeload.github.com/${REPO}/tar.gz/${WANTED}" "${WORKDIR}/build/source.tar.gz" ||
     redgres_download_failed 'The source' "$?" "${WORKDIR}/build/source.tar.gz.headers"
   redgres_settled Source "$(redgres_megabytes "$(stat -c %s -- "${WORKDIR}/build/source.tar.gz")")"
+  redgres_unpack_for_build source
+  [[ -f "${WORKDIR}/build/redgres-${WANTED}/deploy/build-release.sh" ]] ||
+    die "The source is not that of commit ${WANTED:0:8}." 'Nothing of it was used, and nothing was changed. Run the same command again.'
   redgres_fetch_tool "Go ${GO_VERSION}" "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" "${GO_SHA256}" "${WORKDIR}/build/go.tar.gz"
-  redgres_fetch_tool "Node ${NODE_VERSION}" "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.gz" \
-    "${NODE_SHA256}" "${WORKDIR}/build/node.tar.gz"
+  redgres_fetch_web_tool
   since="${SECONDS}"
-  redgres_unpack_for_build
+  redgres_unpack_for_build go web
   redgres_start_build
   redgres_watch_build
   wait "${WORKER}" || rc="$?"
