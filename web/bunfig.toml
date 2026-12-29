@@ -19,6 +19,15 @@ globals = "vitest"
 preload = ["./src/test/setup.ts"]
 onlyFailures = true
 
+[fmt]
+# As most of the code was written, so that the formatter changes the least.
+printWidth = 160
+
+[[fmt.overrides]]
+# The articles are prose.
+files = ["src/features/docs/articles/**"]
+options = { printWidth = 120 }
+
 [lint.rules]
 # Above all an expect() of a page test that nobody waits for. It needs the types.
 "@typescript-eslint/no-floating-promises" = "error"
