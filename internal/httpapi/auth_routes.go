@@ -53,9 +53,12 @@ func (s *Server) withSession(next http.Handler, isUse func(*http.Request) bool) 
 			return
 		}
 		if isUse(r) {
-			// Without this the session only ends sooner. With a full disk nothing can be written,
-			// and an owner who is signed in should still see what is wrong.
-			_ = auth.TouchSession(s.db, sess.ID, s.cfg.SessionTTL, time.Now().UTC())
+			// With a full disk nothing can be written. Who is signed in should still see what is
+			// wrong: the session only ends sooner. A change is refused, for no record would be left.
+			if err := auth.TouchSession(s.db, sess.ID, s.cfg.SessionTTL, time.Now().UTC()); err != nil && r.Method != http.MethodGet {
+				s.writeNoRecords(w, r)
+				return
+			}
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxSessionKey{}, sess)))
 	})

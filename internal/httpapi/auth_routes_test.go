@@ -413,7 +413,7 @@ func TestLoginStorageErrorDoesNotIncrementLockout(t *testing.T) {
 }
 
 // With a full disk nobody can sign in, and the page says what to do. Who is signed in still
-// sees the pages.
+// sees the pages, and changes nothing.
 func TestNoRoomForTheRecords(t *testing.T) {
 	srv, _ := testServer(t, nil)
 	seedOwner(t, srv)
@@ -433,14 +433,17 @@ func TestNoRoomForTheRecords(t *testing.T) {
 	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), noRecordsMessage) || len(rec.Result().Cookies()) != 0 {
 		t.Fatalf("sign in without room: %d %s", rec.Code, rec.Body.String())
 	}
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/status", nil)
-	for _, cookie := range cookies {
-		req.AddCookie(cookie)
-	}
-	rec = httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status without room: %d %s", rec.Code, rec.Body.String())
+	for method, want := range map[string]int{http.MethodGet: http.StatusOK, http.MethodPost: http.StatusServiceUnavailable} {
+		path := map[string]string{http.MethodGet: "/api/v1/status", http.MethodPost: "/api/v1/redis/users"}[method]
+		req := httptest.NewRequest(method, path, nil)
+		for _, cookie := range cookies {
+			req.AddCookie(cookie)
+		}
+		rec = httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		if rec.Code != want || strings.Contains(rec.Body.String(), noRecordsMessage) != (method == http.MethodPost) {
+			t.Fatalf("%s without room: %d %s", method, rec.Code, rec.Body.String())
+		}
 	}
 }
 

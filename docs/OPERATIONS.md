@@ -174,7 +174,7 @@ An update from a version without the limit for containers does not restart Redis
 
 ### The disk is full
 
-PostgreSQL stops when it cannot write, and Redis refuses writes when it cannot save. Find what takes the space, as root:
+PostgreSQL stops when it cannot write, and Redis refuses writes when it cannot save. With nothing free at all nobody can sign in to the console either, and once it was restarted it does not start before there is room: its log then says that it cannot write its own records. Find what takes the space, as root:
 
 ```bash
 df -h                                                        # which disk
