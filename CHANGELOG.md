@@ -16,7 +16,7 @@ Repairs of what installations on rented servers showed. The one command also wor
 - **When the disk is full, the sign-in page says so**, and what to do about it. Signing in works again as soon as there is room. Who is signed in already still sees every page and can change nothing until then.
 - An upgrade that begins while PostgreSQL or Redis is down does not go back because of that. It ends with a notice instead. When it is the new version that does not get into one of them, the old one comes back, as before.
 - When an upgrade does not work and the old version comes back, the output no longer says that "no working previous release could be restored" although it runs. The next upgrade also no longer begins with "the last update was cut off" then.
-- The message about a disk that fills up also says what to do when nothing is free any more and nobody can sign in: one command over SSH that shortens the log of the system.
+- The message about a disk that fills up also says what to do when nothing is free any more and nobody can sign in: two commands over SSH, one that shows what takes the space and one that shortens the log of the system.
 - A backup that finds no room at all says that the disk is full. It said that its folder could not be written, which sent you to look for wrong rights.
 - The article about the firewall says what else it closes when you turn it on: the address with port 8989, and an opened PostgreSQL until Redgres has added its rules.
 - The log of Redgres says when PostgreSQL, PgBouncer or Redis is gone, why, and when it is back, with one line each.
