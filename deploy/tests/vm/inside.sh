@@ -315,14 +315,18 @@ limits() {
 }
 
 # PostgreSQL ends by itself, and comes back. Who stops it finds it stopped. Redis comes back
-# with the zeros that a power cut leaves at the end of its data.
+# with the zeros that a power cut leaves at the end of its data, except 8.2, which cannot.
 comes_back() {
   local start
-  try 'stop Redis' docker stop redgres-redis
-  truncate -s +4096 "$(find /var/lib/redgres/redis/data/appendonlydir -name '*.incr.aof' | sort -V | tail -n 1)"
-  try 'start Redis' docker start redgres-redis
-  sleep 5
-  is 'Redis comes back after a power cut' 'true 0' "$(docker inspect -f '{{.State.Running}} {{.RestartCount}}' redgres-redis)"
+  if [[ "${redis}" == 8.2 ]]; then
+    is 'Redis 8.2 has no line that it does not know' 0 "$(grep -c '^aof-load-corrupt-tail' /etc/redgres/redis.conf)"
+  else
+    try 'stop Redis' docker stop redgres-redis
+    truncate -s +4096 "$(find /var/lib/redgres/redis/data/appendonlydir -name '*.incr.aof' | sort -V | tail -n 1)"
+    try 'start Redis' docker start redgres-redis
+    sleep 5
+    is 'Redis comes back after a power cut' 'true 0' "$(docker inspect -f '{{.State.Running}} {{.RestartCount}}' redgres-redis)"
+  fi
   start="${SECONDS}"
   kill -9 "$(systemctl show -p MainPID --value "${pg_unit}")"
   while ((SECONDS - start < 90)) && [[ "$(root_sql 'SELECT 1')" != 1 ]]; do sleep 1; done
