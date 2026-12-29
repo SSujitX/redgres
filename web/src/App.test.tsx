@@ -8652,6 +8652,8 @@ describe("App session and login", () => {
     ["auth_failed", "Redis did not accept the password of Redgres, so the ACL users cannot be listed."],
     ["starting", "Redis is starting and reads its data, so the ACL users cannot be listed. Try again in a moment."],
     ["wrong_version", "Another version of Redis runs than Redgres expects, so the ACL users cannot be listed."],
+    ["too_many_connections", "All connections of Redis are in use, so the ACL users cannot be listed."],
+    ["busy", "Redis is busy with the script of one application, so the ACL users cannot be listed."],
     ["permission_denied", "Redis does not let Redgres read its users, so the ACL users cannot be listed."],
   ] as const)("shows unavailable %s without an empty ACL user list", async (reason, copy) => {
     stubFetch((url) => {

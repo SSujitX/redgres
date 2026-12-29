@@ -69,6 +69,8 @@ const pgBouncerRefuses: Record<string, string> = {
 };
 
 const redisRefuses: Record<string, string> = {
+  too_many_connections: "All connections of Redis are in use, so a website that opens a new one gets an error.",
+  busy: "Redis is busy with the script of one application. Until that is over, caches, sessions and queues do not work.",
   starting: "Redis is starting and reads its data. Until that is over, caches, sessions and queues do not work.",
   auth_failed: redisKeepsOut,
   permission_denied: redisKeepsOut,
@@ -171,6 +173,7 @@ const refusalPlaces: Record<string, Place> = {
   auth_failed: logs,
   permission_denied: logs,
   wrong_version: logs,
+  busy: { label: "Documentation", to: { page: "docs" } },
 };
 const service = ({ reason = "" }: Params) => refusalPlaces[reason] ?? restart;
 
@@ -178,7 +181,8 @@ const places: Record<string, Place | ((params: Params) => Place)> = {
   records_down: logs,
   postgres_down: service,
   pgbouncer_down: service,
-  redis_down: service,
+  // The page Activity is that of PostgreSQL. A restart closes the connections of Redis.
+  redis_down: (params) => (params.reason === "too_many_connections" ? restart : service(params)),
   disk_databases: clean,
   disk_backups: clean,
   disk_system: clean,
