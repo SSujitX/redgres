@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/SSujitX/redgres/internal/backup"
 )
@@ -79,6 +80,9 @@ func TestBackupStates(t *testing.T) {
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
+			// A copy counts as late after a few days, so the day in the cases stands for yesterday.
+			yesterday := time.Now().UTC().AddDate(0, 0, -1).Format(time.DateOnly)
+			tc.status, tc.want = strings.ReplaceAll(tc.status, "2026-12-22", yesterday), strings.ReplaceAll(tc.want, "2026-12-22", yesterday)
 			srv, _ := testServer(t, nil)
 			if tc.catalog {
 				srv.cfg.BackupCatalogDir = t.TempDir()
