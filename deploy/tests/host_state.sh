@@ -162,6 +162,7 @@ files /usr/lib/fontconfig(/cache(/.*)?)?	caches that the system makes again
 files /etc/xml(/catalog\.rpmsave)?	list of other packages, which rpm keeps because they had written into it
 files /etc/ld\.so\.cache	caches that the system makes again
 files (/etc/(passwd|shadow|group|gshadow|subuid|subgid)-|/var/lib/sgml-base/supercatalog\.old)	copy that the system keeps of the list before its last change
+files /etc/firewalld/zones/[^/]+\.xml\.old	copy that firewalld keeps of a zone before its last change; the zone itself is compared
 files /etc/selinux/[a-z]+/policy/policy\.[0-9]+	policy that SELinux builds again from its modules, which are compared by name
 files /etc/\.(pwd\.lock|updated)	lock of the list of accounts
 files /var/\.updated	lock of the list of accounts
@@ -180,8 +181,8 @@ packages (linux-.*|kernel(-(core|modules|modules-core|tools|tools-libs|headers|d
 (packages|marks) (tar|gpg-pubkey-[^ ]+ \(with tar\))	the one command brings tar where it is missing, and it stays, with the key of its packages (docs/INSTALLER_SPEC.md)
 kernel release .*	a newer kernel of the system
 units (motd-news|apt-news|esm-cache|ua-|fwupd|man-db|logrotate|fstrim|e2scrub|update-notifier|systemd-tmpfiles-clean|dpkg-db-backup|snapd).*	jobs of the system that come and go
-units (ldconfig|ufw|sssd-kcm|systemd-(fsck-root|fsckd|hwdb-update|journal-catalog-update|machine-id-commit|sysusers|update-done))\.service active	jobs of the system that a start needs or not
-settings net\.(bridge|netfilter)\..*	a kernel module that stays loaded until the server restarts
+units (ldconfig|ufw|udisks2|sssd-kcm|systemd-(fsck-root|fsckd|hwdb-update|journal-catalog-update|machine-id-commit|sysusers|update-done))\.service active	jobs of the system that a start needs or not
+settings net\.((bridge|netfilter)\..*|nf_conntrack_max .*)	a kernel module that stays loaded until the server restarts
 settings net\.ipv4\.(tcp_fastopen_key|tcp_mem|udp_mem) .*	a value that the kernel chooses at every start
 settings (fs\.(file-max|(epoll|inotify)\.max_user_watches)|kernel\.threads-max|user\.max_[a-z]+_namespaces) .*	a value that the kernel chooses at every start
 settings net\.ipv4\.conf\.(en|eth)[^.]*\.accept_redirects .*	UFW decides it for a network card, but only at a start
