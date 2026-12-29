@@ -16,5 +16,7 @@
     if (meta) {
       meta.setAttribute("content", theme === "dark" ? "#0f1215" : "#f7f8fa");
     }
-  } catch (e) {}
+  } catch {
+    // A browser that keeps nothing starts light.
+  }
 })();

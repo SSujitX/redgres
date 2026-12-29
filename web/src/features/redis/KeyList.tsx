@@ -119,6 +119,7 @@ export default function KeyList({
   useEffect(() => {
     void load({ q: "", type: "" }, false);
     return () => loadAbort.current?.abort();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- a group has a list of its own
   }, []);
 
   function applySearch(next: { q: string; type: string }) {

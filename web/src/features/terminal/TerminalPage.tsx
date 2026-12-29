@@ -354,7 +354,7 @@ function useRoomAboveKeyboard(page: React.RefObject<HTMLElement | null>) {
     measure();
     view.addEventListener("resize", measure);
     return () => view.removeEventListener("resize", measure);
-  }, []);
+  }, [page]);
 }
 
 /**
@@ -370,5 +370,5 @@ function useTabGuard(holder: React.RefObject<HTMLElement | null>) {
     }
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, []);
+  }, [holder]);
 }

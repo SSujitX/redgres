@@ -76,6 +76,7 @@ export default function SettingsPage({
     if (reached && changes.failure) {
       loadMissing();
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the first answer comes
   }, [reached]);
 
   return (

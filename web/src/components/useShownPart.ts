@@ -48,6 +48,7 @@ export function useShownPart(pageRef: RefObject<HTMLElement | null>, id: string 
     }
     showPart(heading);
     leftAt.current = id === null ? null : placeOf(heading);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- find looks at pageRef and id
   }, [pageRef, id, focusNonce]);
 
   useLayoutEffect(() => {
@@ -62,6 +63,6 @@ export function useShownPart(pageRef: RefObject<HTMLElement | null>, id: string 
       heading.scrollIntoView?.({ block: "start" });
     }
     leftAt.current = placeOf(heading);
-    // Only an answer that arrives moves what is below it.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- only an answer that arrives moves what is below it
   }, [arrived]);
 }

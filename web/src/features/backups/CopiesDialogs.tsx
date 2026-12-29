@@ -244,7 +244,7 @@ function PublicKey({ csrf }: { csrf: string }) {
   useEffect(() => {
     let over = false;
     setAnswer({});
-    copiesKey(csrf)
+    void copiesKey(csrf)
       .catch(() => null)
       .then((result) => {
         if (!over) {

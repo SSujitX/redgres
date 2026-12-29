@@ -82,6 +82,7 @@ export default function TableBrowser({
   useEffect(() => {
     void load();
     return () => abortRef.current?.abort();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- a database has a list of its own
   }, [refreshKey]);
 
   const known = (tables ?? []).map((table) => ({ ...table, schema: table.schema ?? "", name: table.name ?? "" }));

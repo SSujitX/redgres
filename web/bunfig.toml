@@ -19,6 +19,12 @@ globals = "vitest"
 preload = ["./src/test/setup.ts"]
 onlyFailures = true
 
+[lint.rules]
+# Above all an expect() of a page test that nobody waits for. It needs the types.
+"@typescript-eslint/no-floating-promises" = "error"
+# The terminal and the logs take such characters out, and tests put them in.
+"no-control-regex" = "off"
+
 [serve.static]
 # For scripts/dev.ts. scripts/build.ts names its own.
 plugins = ["./scripts/prefixes.ts", "./scripts/publicFiles.ts"]

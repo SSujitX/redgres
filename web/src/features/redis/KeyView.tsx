@@ -154,6 +154,7 @@ export default function KeyView({
   useEffect(() => {
     void load("");
     return () => loadAbort.current?.abort();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- a key has a view of its own
   }, [refreshKey]);
 
   useEffect(() => {

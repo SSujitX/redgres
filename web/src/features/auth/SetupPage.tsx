@@ -111,6 +111,7 @@ export default function SetupPage({ link, onCreated }: SetupPageProps) {
       },
     );
     return () => controller.abort();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- lockout.start only sets
   }, [link, whole, attempt]);
 
   // What was there is gone, and the focus with it. A text is read from its heading. The other way does this itself.

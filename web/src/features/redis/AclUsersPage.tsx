@@ -369,6 +369,7 @@ export default function AclUsersPage({
       editAbort.current?.abort();
       deleteAbort.current?.abort();
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the page opens
   }, []);
 
   function clearTicket() {
@@ -438,6 +439,7 @@ export default function AclUsersPage({
       return;
     }
     openDetails(focusUsername);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- a press on another page opens it, also the same one again
   }, [focusUsername, focusNonce]);
 
   function backToUsers() {

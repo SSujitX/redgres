@@ -96,6 +96,7 @@ export default function KeysPage({
   }, [level]);
 
   // What was seen of the value is not part of the place.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- onOpened only keeps the place
   useEffect(() => onOpened?.({ level, leaf, openKey: openKey && { ...openKey, preview: null } }), [level, leaf, openKey]);
 
   // The group that was chosen gives way to the ones in it, so focus goes to those.

@@ -148,6 +148,7 @@ export default function ExpertToolsPage({
       eventsAbort.current?.abort();
       revealAbort.current?.abort();
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- a tool has a page of its own
   }, []);
 
   const ticketOpen = ticket !== null;
@@ -155,6 +156,7 @@ export default function ExpertToolsPage({
   useEffect(() => {
     if (ticketOpen) {
       returnFocus(ticketRef.current);
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- the button that is there afterwards
       return () => returnFocus(revealRef.current);
     }
   }, [ticketOpen]);

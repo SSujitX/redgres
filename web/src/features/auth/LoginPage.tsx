@@ -73,6 +73,7 @@ export default function LoginPage({ onSuccess, notice, command }: LoginPageProps
     if (!codeAsked && username !== "") {
       passwordRef.current?.focus();
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- only the way back from the code, and not every letter of the name
   }, [codeAsked]);
 
   if (codeAsked) {

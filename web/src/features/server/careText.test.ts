@@ -150,7 +150,7 @@ describe("a clean-up that did not do all of it", () => {
         const { text } = runFailure(run({ ...some, failed }), place);
         expect(text, failed).toContain("412\u00a0MB");
         expect(text, failed).toContain("2\u00a0GB of memory");
-        expect(text, failed).not.toMatch(/nothing was|undefined|  |\.\./);
+        expect(text, failed).not.toMatch(/nothing was|undefined| {2}|\.\./);
       }
       expect(runFailureTitle(run({ ...some, failed }))).toBe("Cleaning up worked only in part");
       expect(runFailureTitle(run({ action: "clean", failed }))).toBe("Cleaning up did not work");
@@ -239,7 +239,7 @@ it("has its own words and a next step for every reason, whatever the action was"
     const texts = reasons.map((failed) => runFailure(run({ action, failed, service: action === "restart" ? "redis" : "" })).text);
     expect(new Set(texts).size).toBe(reasons.length);
     for (const text of texts) {
-      expect(text).not.toMatch(/undefined|_|  /);
+      expect(text).not.toMatch(/undefined|_| {2}/);
       expect(text).toMatch(/[.:]$/);
     }
   }
@@ -483,7 +483,7 @@ describe("the extensions of PostgreSQL", () => {
       expect(new Set(texts).size, base.action).toBe(all.length);
       for (const text of texts) {
         // The one setting of PostgreSQL that is named has underscores of its own.
-        expect(text.replaceAll("shared_preload_libraries", "it").replaceAll("pg_stat_statements", "it")).not.toMatch(/undefined|_|  |—|–/);
+        expect(text.replaceAll("shared_preload_libraries", "it").replaceAll("pg_stat_statements", "it")).not.toMatch(/undefined|_| {2}|—|–/);
         expect(text).toMatch(/[.:]$/);
         expect(text).not.toMatch(/is unavailable|\bDrop\b|\bTruncate\b/);
       }

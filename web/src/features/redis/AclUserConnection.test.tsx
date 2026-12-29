@@ -142,7 +142,7 @@ describe("the connection URL of a Redis user", () => {
     render(<AclUsersPage csrf="c" />);
     let details = await openUser();
     fireEvent.click(await details.findByRole("button", { name: "Reveal" }));
-    let ticket = await screen.findByRole("alertdialog", { name: "Connect as app_a" });
+    const ticket = await screen.findByRole("alertdialog", { name: "Connect as app_a" });
     expect(ticket).toHaveTextContent(password);
     expect(details.getByRole("button", { name: "Rotate" })).toBeDisabled();
     const requests = asked.length;
@@ -154,7 +154,7 @@ describe("the connection URL of a Redis user", () => {
     expect(asked).toHaveLength(requests);
 
     fireEvent.click(await details.findByRole("button", { name: "Reveal" }));
-    ticket = await screen.findByRole("alertdialog");
+    await screen.findByRole("alertdialog");
     fireEvent.click(screen.getByRole("button", { name: /app_b/ }));
     await waitFor(() => expect(document.body.innerHTML).not.toContain(password));
     details = within(await screen.findByRole("region", { name: "ACL user details" }));

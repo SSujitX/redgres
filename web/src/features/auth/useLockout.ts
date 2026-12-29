@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
 /** Retry-After as whole seconds, or null when the header is missing or unreadable. */
 function retryAfterSeconds(value: string | null): number | null {
@@ -24,6 +24,7 @@ export function useLockout(onEnd: () => void) {
   const [until, setUntil] = useState<number | null>(null);
   const [remaining, setRemaining] = useState(0);
   const [announcement, setAnnouncement] = useState("");
+  const ended = useEffectEvent(onEnd);
 
   useEffect(() => {
     if (until === null) {
@@ -35,7 +36,7 @@ export function useLockout(onEnd: () => void) {
       if (left === 0) {
         setUntil(null);
         setAnnouncement("You can try again now.");
-        onEnd();
+        ended();
       }
     }, 1000);
     return () => window.clearInterval(timer);

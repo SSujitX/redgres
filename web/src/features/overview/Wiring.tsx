@@ -59,6 +59,7 @@ export default function Wiring({ states, children }: { states: WireState[] | nul
     const observer = new ResizeObserver(measure);
     observer.observe(root);
     return () => observer.disconnect();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the signature holds the states
   }, [signature]);
 
   return (

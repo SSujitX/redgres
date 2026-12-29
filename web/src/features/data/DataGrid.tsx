@@ -663,6 +663,7 @@ function CellEditor({
     if (!column.boolean && typed === undefined) {
       fieldRef.current?.select();
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the field opens
   }, []);
 
   function result(): string | null | undefined {

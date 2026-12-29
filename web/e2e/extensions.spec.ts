@@ -426,7 +426,7 @@ for (const size of [{ width: 1280, height: 800 }, { width: 360, height: 800 }]) 
 
     // An installation in the middle of the page. The panel is as wide as the row and stands between it and the next one.
     await page.getByRole("button", { name: "Install PostGIS" }).evaluate((button) => button.scrollIntoView({ block: "center" }));
-    let at = await scrolled();
+    const at = await scrolled();
     let before = await standing(page);
     await start(page, "Install PostGIS");
     expect(await scrolled()).toBe(at);
@@ -457,7 +457,6 @@ for (const size of [{ width: 1280, height: 800 }, { width: 360, height: 800 }]) 
     // Turning on: the panel, and then the sentence in its place, have the same height, so the list stays where it is.
     await page.getByRole("button", { name: "Databases of pg_trgm" }).click();
     await page.getByRole("button", { name: `Turn on pg_trgm in ${archive}` }).evaluate((button) => button.scrollIntoView({ block: "center" }));
-    at = await scrolled();
     await start(page, `Turn on pg_trgm in ${archive}`);
     // The panel of PostGIS went away above, and the window holds what is in view.
     before = await standing(page);

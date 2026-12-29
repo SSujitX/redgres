@@ -21,6 +21,7 @@ function stubFetch() {
   });
 }
 
+// eslint-disable-next-line @typescript-eslint/no-floating-promises -- it runs before everything else
 vi.mock("./screen", () => ({
   Screen: {
     load: async () => ({ size: { cols: 80, rows: 24 }, write() {}, mount() {}, unmount() {}, focus() {}, dispose() {} }),

@@ -124,7 +124,7 @@ async function refreshSessionCsrf(): Promise<string | null> {
   if (response.status !== 200) {
     return null;
   }
-  let payload: { csrf_token?: unknown } = {};
+  let payload: { csrf_token?: unknown };
   try {
     payload = (await response.json()) as { csrf_token?: unknown };
   } catch {
@@ -161,7 +161,7 @@ export async function apiRequest<T>(
     }
     throw reason;
   });
-  let body = {} as T;
+  let body: T;
   try {
     body = (await response.json()) as T;
   } catch {

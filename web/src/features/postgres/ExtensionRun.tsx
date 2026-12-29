@@ -68,6 +68,7 @@ export default function ExtensionRun({ run, silentSince, result, onNavigate, onS
    */
   const [height, setHeight] = useState(0);
   const box = useRef<HTMLDivElement>(null);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- after every sentence, and the height is the same then
   useLayoutEffect(() => {
     if (short && box.current) {
       setHeight(box.current.getBoundingClientRect().height);

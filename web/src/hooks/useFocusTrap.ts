@@ -152,6 +152,7 @@ export function useFocusTrap(
       document.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("focusin", onFocusIn);
       holders.splice(holders.lastIndexOf(root), 1);
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- what is there afterwards
       const target = restoreFocusRef ? restoreFocusRef.current : before;
       if (target?.isConnected) {
         returnFocus(target);

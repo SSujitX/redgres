@@ -149,6 +149,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
       heading.tabIndex = -1;
       heading.focus({ preventScroll: true });
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- only another page moves the focus
   }, [section]);
 
   // With the first commit: a plain effect may run after the first click.
@@ -207,6 +208,7 @@ export default function AppShell({ username, csrf, toolLinks, expertTools = empt
     }
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- what it calls only sets, and asks refs for what is shown
   }, []);
 
   useEffect(() => {

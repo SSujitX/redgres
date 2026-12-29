@@ -194,6 +194,7 @@ function PasswordForm({
       lockout.start(String(info.wait_seconds));
       setError(tooMany);
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- lockout.start only sets
   }, [info]);
 
   async function connect(event: FormEvent) {

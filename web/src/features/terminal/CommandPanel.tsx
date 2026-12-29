@@ -23,17 +23,15 @@ export default function CommandPanel({ disabled, onClose, onChoose }: CommandPan
   const [filter, setFilter] = useState("");
   const field = useRef<HTMLInputElement>(null);
   const system = useServerSystem();
-  const words = filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const groups = useMemo(
-    () =>
-      commandGroups
-        .map((group) => ({
-          ...group,
-          commands: commandsFor(system).filter((command) => !command.overSsh && command.group === group.id && matches(command, words)),
-        }))
-        .filter((group) => group.commands.length > 0),
-    [filter, system],
-  );
+  const groups = useMemo(() => {
+    const words = filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return commandGroups
+      .map((group) => ({
+        ...group,
+        commands: commandsFor(system).filter((command) => !command.overSsh && command.group === group.id && matches(command, words)),
+      }))
+      .filter((group) => group.commands.length > 0);
+  }, [filter, system]);
 
   useEffect(() => {
     // On a touch screen the keyboard would cover the list.

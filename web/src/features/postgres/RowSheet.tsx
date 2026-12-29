@@ -147,6 +147,7 @@ export default function RowSheet({
       rowsAbort.current?.abort();
       changeAbort.current?.abort();
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- a table has a sheet of its own, and its query loads by itself
   }, [refreshKey]);
 
   useEffect(() => {

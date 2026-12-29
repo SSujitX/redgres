@@ -290,6 +290,7 @@ export default function DatabasesPage({
       truncateAbort.current?.abort();
       dropAbort.current?.abort();
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the page opens
   }, []);
 
   useEffect(() => {
@@ -440,6 +441,7 @@ export default function DatabasesPage({
       return;
     }
     openDetails(focusDatabase);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- a press on another page opens it, also the same one again
   }, [focusDatabase, focusNonce]);
 
   async function loadDetails(name: string, controller: AbortController) {
