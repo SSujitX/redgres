@@ -138,7 +138,12 @@ func (j *Job) serve(ctx context.Context) error {
 	if last.EndedAt == nil && !last.StartedAt.IsZero() {
 		j.settle(&last, boot)
 	}
-	for looked, mended := false, false; ctx.Err() == nil; {
+	// The look waits until Redis has read its data. What the start of the server has settled
+	// must not stand on the page until then.
+	if j.details().Boot != boot.Mark {
+		j.lookAtServices(ctx)
+	}
+	for looked, mended, restore := false, false, false; ctx.Err() == nil; {
 		if req, err, ok := j.request(last.ID); ok {
 			// Whoever removes the request decides. When it is gone, the console has given
 			// up on it and said so.
@@ -157,7 +162,8 @@ func (j *Job) serve(ctx context.Context) error {
 			mended = true
 			if err := j.mendRedis(ctx, func() bool {
 				_, _, asked := j.request(last.ID)
-				return !asked && !j.restoring(ctx)
+				restore = j.restoring(ctx)
+				return !asked && !restore
 			}); err != nil && ctx.Err() == nil {
 				j.log.Warn("Redis left out a damaged end of its file, and its next start may lose what it wrote since", "error", err)
 			}
@@ -168,6 +174,8 @@ func (j *Job) serve(ctx context.Context) error {
 			looked = j.lookUnasked(ctx, boot, last.ID, true)
 		case !looked && j.details().Boot != boot.Mark:
 			looked = j.lookUnasked(ctx, boot, last.ID, false)
+		case restore && !j.restoring(ctx): // it ended meanwhile; otherwise its job starts this one again
+			mended, restore = false, false
 		default:
 			return nil
 		}

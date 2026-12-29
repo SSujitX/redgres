@@ -140,7 +140,7 @@ def an_upgrade(server):
     same(lines[2:5], ["", "  Installed         1.4.0", "  Newest            1.4.1"])
     assert re.fullmatch(r"  Download          \d\.\d MB, checked", lines[5]), text
     assert re.fullmatch(r"  ✓ Redgres 1\.4\.1 runs {5,}\d+s", lines[7]) and len(lines[7]) == 60, text
-    same(lines[8:12], ["", "  PostgreSQL and Redis ran on, with all their data.", "", "  What is new       https://redgres.com/changelog/"])
+    same(lines[8:12], ["", "  The upgrade changed no data in PostgreSQL or Redis.", "", "  What is new       https://redgres.com/changelog/"])
     assert "already-correct" not in text and "result=" not in text, text
     assert "rollback --non-interactive --to 1.4.0" in text.replace("\n", ""), text
     assert t.cursor and server.version() == "1.4.1"
@@ -338,7 +338,7 @@ def narrow_and_without_colours(server):
     t = server.start(cols=44, NO_COLOR="1")
     assert t.finish() == 0 and not re.search(r"\x1b\[3\dm", t.raw), t.everything()
     save(t, "narrow")
-    assert "  PostgreSQL and Redis ran on, with all\n  their data." in t.everything(), t.everything()
+    assert "  The upgrade changed no data in\n  PostgreSQL or Redis." in t.everything(), t.everything()
 
 
 def the_last_steps_fail(server):

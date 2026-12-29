@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net"
 	"strconv"
 	"strings"
 	"time"
@@ -254,6 +255,12 @@ func keywordConnInfoForDB(cfg config.Config, dbname string) string {
 	}
 	if cfg.PostgresSSLRootCert != "" {
 		parts = append(parts, "sslrootcert="+quoteKeyword(cfg.PostgresSSLRootCert))
+	}
+	// While PostgreSQL or PgBouncer is down, any account of this server can listen on its port, and
+	// sslmode=require takes every certificate. Whoever does must not get the password by asking for
+	// it in clear.
+	if ip := net.ParseIP(cfg.PostgresHost); cfg.PostgresHost == "localhost" || ip != nil && ip.IsLoopback() {
+		parts = append(parts, "require_auth=!password")
 	}
 	return strings.Join(parts, " ")
 }

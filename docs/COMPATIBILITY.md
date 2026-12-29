@@ -43,7 +43,7 @@ PostgreSQL patch releases and Redis patch releases must be updated to an approve
 
 The full installation accepts these systems on amd64 and refuses every other one before the first change, relatives with an `ID_LIKE` included ([ADR-021](decisions/ADR-021-systems-redgres-runs-on.md)). `deploy/lib/platform.sh` holds the list and everything that differs. A system is released only after the rehearsal in [TESTING.md](TESTING.md#rehearsal-of-a-system).
 
-All seven passed it on 24 December 2026, in containers and on virtual machines, with the versions of 1.4.0. What passed with PostgreSQL 19 and Redis 8.12 is in [TRACEABILITY.md](TRACEABILITY.md). None of them has run on a rented server yet.
+All seven passed it on 24 December 2026, in containers and on virtual machines, with the versions of 1.4.0. What passed with PostgreSQL 19 and Redis 8.12 is in [TRACEABILITY.md](TRACEABILITY.md). With 1.6.1 all seven also ran on rented servers.
 
 | System | systemd | Docker Engine and Compose | Key of the PostgreSQL repository |
 |---|---|---|---|
@@ -65,7 +65,7 @@ What is different on one of them:
 - AlmaLinux 10 has a `postgresql18-server` of its own, with other paths. The repository of the PostgreSQL project goes first (`priority=1`). AlmaLinux 9 has PostgreSQL as a module, which is switched off. The extensions that the server package of Debian and Ubuntu brings, such as `pg_trgm`, are in `postgresql17-contrib`, `postgresql18-contrib` and `postgresql19-contrib` there; an installation has them, and an update adds them.
 - Docker writes its firewall rules with `iptables`. AlmaLinux 10 leaves that program out, and its kernel modules (`xt_addrtype`, `nft_compat` and others) are in `kernel-modules-extra`; the Docker package only recommends both. The installer brings `iptables-nft`, and that package for the kernel that runs and for the newest one. firewalld finds `iptables` only after it has read its settings again. The installer has it do that, but stops first when firewalld has rules that are not saved, because they would be lost. On a virtual machine with AlmaLinux 10, Docker started that way, and again after an update brought a newer kernel and the machine restarted into it.
 - On AlmaLinux SELinux stays on. A Docker engine that was there first and labels its containers for SELinux (`selinux-enabled` in `/etc/docker/daemon.json`, off by default) is refused before the first change.
-- SELinux in enforcing mode was tried on virtual machines with AlmaLinux 9 and 10 on GitHub ([step 9 of the rehearsal](TESTING.md#rehearsal-of-a-system)), not on a rented server: nothing was denied, and every file had the label of the policy, after the installation, a restart, an update and a rollback. The policy lets nobody mount over `/etc/shadow`, so the units of the helpers do not hide that file where SELinux is ([SECURITY.md](SECURITY.md#8-service-hardening)).
+- SELinux in enforcing mode was tried on virtual machines with AlmaLinux 9 and 10 on GitHub ([step 9 of the rehearsal](TESTING.md#rehearsal-of-a-system)), not on the rented servers, which came with it in permissive mode: nothing was denied, and every file had the label of the policy, after the installation, a restart, an update and a rollback. The policy lets nobody mount over `/etc/shadow`, so the units of the helpers do not hide that file where SELinux is ([SECURITY.md](SECURITY.md#8-service-hardening)).
 
 ### Extensions of the console
 
@@ -99,7 +99,7 @@ A test compares them. Bun needs a processor with SSE4.2, which Intel has since 2
 
 ### Existing services
 
-- Redgres detects PostgreSQL with `SHOW server_version_num` and records the server-reported full version.
+- Redgres detects PostgreSQL by the version that it names on each new connection.
 - Redgres detects Redis from `INFO server` and records `redis_version`.
 - Redgres detects PgBouncer with `SHOW VERSION` and verifies required pooling/authentication behavior.
 - An expected-version input is an identity guard. A mismatch fails before mutation; it does not trigger an upgrade or override detection.

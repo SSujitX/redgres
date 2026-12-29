@@ -198,6 +198,8 @@ func (a *domainApply) preflight(ctx context.Context) *domainFailure {
 		}
 	}
 	if len(conflicts) > 0 && !a.replace {
+		// This is a question to the owner, and no step that failed.
+		a.s.domainActivity.Clear()
 		return &domainFailure{status: http.StatusConflict, code: CodeConflict, message: existingResourcesMessage, fields: conflicts}
 	}
 	if len(shared) > 0 {

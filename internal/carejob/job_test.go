@@ -94,6 +94,21 @@ func TestLookSaysWhatNeedsARestart(t *testing.T) {
 	if after := s.lastState(); len(after.RestartNeeded) != 0 || after.Plan != state.Plan || after.PackageCount != state.PackageCount || !after.RebootNeeded {
 		t.Errorf("after the restart: %+v", after)
 	}
+	// The server restarts. Redis can read its data for many minutes, and the look waits for it.
+	s.sys.boot.Mark = "the next one"
+	s.sys.files[redisFile] = ""
+	for _, name := range rebootFiles {
+		delete(s.sys.files, name)
+	}
+	s.image.onAnew = func(func() bool) error {
+		if after := s.lastState(); after.RebootNeeded || len(after.RebootFor) != 0 || after.Plan != state.Plan || s.details().Boot == "the next one" {
+			t.Errorf("while Redis reads its data: %+v", after)
+		}
+		return nil
+	}
+	if err := s.Run(t.Context()); err != nil || s.image.anew != 1 || s.details().Boot != "the next one" {
+		t.Errorf("after the start of the server: %v, %d times", err, s.image.anew)
+	}
 }
 
 func TestLongListsAreCutAndCounted(t *testing.T) {

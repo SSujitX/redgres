@@ -6,6 +6,12 @@ What is not released yet stands under "Unreleased": one to three sentences about
 
 ## Unreleased
 
+### Changed
+
+- Bun 1.5.0 builds the web pages, in the place of Node and npm. Whoever builds from source needs it and Go. A server that installs a release needs neither, and `install-dev.sh` brings both itself.
+
+## 1.6.1 (2026-12-29)
+
 **Some programs lose rows or mix them up through the pooled URL, often without an error, and the documentation sent them there.** If you run a Laravel website, another PHP program, or a program in Go such as Gitea, Grafana or Miniflux, read the first two notes now, also before you upgrade. The rest repairs what tests on rented servers showed, with real power cuts, full disks and a memory of 1 GB, and what Safari, Firefox and phones did differently.
 
 ### Upgrade notes
@@ -13,7 +19,8 @@ What is not released yet stands under "Unreleased": one to three sentences about
 - **A Laravel website, or another PHP program with PDO, may have lost rows if it uses the pooled URL, port 6432.** This is so with PHP older than 8.4 or with a libpq older than 17, and most servers have one of the two. A transaction with one insert was lost, and PHP reported success. One with several statements failed with `SQLSTATE[25P02]: current transaction is aborted`. The upgrade cannot repair it, because the setting stands in your program. In Laravel add `'options' => [(PHP_VERSION_ID >= 80500 ? Pdo\Pgsql::ATTR_DISABLE_PREPARES : PDO::PGSQL_ATTR_DISABLE_PREPARES) => true],` to the connection `pgsql` in `config/database.php`. In other PHP set `PDO::ATTR_EMULATE_PREPARES => true`. Or change to the direct URL, port 5432. Do that also for a finished program whose files you do not change yourself, such as one in a container. Then restart the program and its workers, and look at the data for what is missing. Lines with `pdo_stmt_` in **Logs**, under **Database server**, show that a program without the setting is running. What was lost is in no backup, because PostgreSQL never kept it.
 - **A Go program with the package lib/pq, such as Gitea, may have wrong rows if it uses the pooled URL.** It got the answers of other queries, and rows can stand in the wrong table. Grafana, Mattermost, Miniflux, Memos, listmonk, Gatus, Woodpecker, Semaphore, Shiori and Dex use this package as well, and there are more. Its messages begin with `pq:`. Add `binary_parameters=yes` to the URL, or for Gitea write `NAME = gitea?binary_parameters=yes` below `[database]` in `app.ini`, with the name of your database. Or change to the direct URL. Then restart the program, and look at the data for what is missing and for what stands in the wrong table. Python with pg8000 does the same, and takes the direct URL.
 - The direct URL is right for all of them, but the user of a database may hold only 20 connections there, unless you change that on the page of the database.
-- **The upgrade restarts neither PostgreSQL nor Redis.** It adds one setting to Redis, and on AlmaLinux one to the service of PostgreSQL. A server with less than 4 GB of memory and without swap gets a swap file of 1 GB, `/var/lib/redgres.swap`, once. The end of the upgrade then shows the two commands that remove it.
+- **The upgrade restarts neither PostgreSQL nor Redis.** It adds one setting to Redis 8.8 and 8.12, and on AlmaLinux a small file to the service of PostgreSQL. A server with less than 4 GB of memory and without swap gets a swap file of 1 GB, `/var/lib/redgres.swap`, once. The end of the upgrade then shows the two commands that remove it.
+- If you go back to 1.6.0, all data stays, and the setting of Redis goes. A power cut that damages the file of Redis then stops it again until you repair it, as before.
 
 ### Added
 
@@ -24,7 +31,6 @@ What is not released yet stands under "Unreleased": one to three sentences about
 ### Changed
 
 - The choice **Node.js** is now called **Node.js with pg**. It is for this package and what is built on it: Drizzle with `pg`, Sequelize, TypeORM, and Prisma 7 and 8. The package `postgres` and Bun run in the same place and need **Most programs**.
-- Bun 1.5.0 builds the web pages, in the place of Node and npm. Whoever builds from source needs it and Go. A server that installs a release needs neither, and `install-dev.sh` brings both itself.
 
 ### Fixed
 
@@ -36,8 +42,9 @@ What is not released yet stands under "Unreleased": one to three sentences about
 - **"Restart" of Redis no longer says that it worked when Redis does not start.** **Updates and clean-up** waits until Redis answers, also when it reads its data for minutes. When it cannot read its data, the page leads to the two ways out: a restore from a backup, or a repair with three commands. And when somebody removed the container of Redis, **Restart** makes it again with all its data.
 - **A Redis that cannot save, for example because the disk is full, is no longer called silent.** The console and the messages said "Redis does not answer" and sent you to restart it, which does not help. They now also say when Redis is still reading its data, does not let Redgres in, or has another version than Redgres expects.
 - **When the disk is full, the sign-in page says so**, and what to do about it. The message about it names the way over SSH, and a backup without room says that the disk is full, and no longer that its folder cannot be written.
+- **A hacked website can no longer get the password of Redgres for PostgreSQL while that is down.** Every program of the server can take the port of a PostgreSQL that does not run, and Redgres gave its password to whoever asked for it there. With it one gets into all databases. Now it never sends it in clear on the same server. If you installed PostgreSQL yourself, its `pg_hba.conf` must not say `password` for Redgres; `scram-sha-256` is right.
 - **A clock that was wrong for a while no longer keeps you out.** Whoever typed a wrong password while the clock of the server was a day ahead had to wait a day.
-- An upgrade that begins while PostgreSQL or Redis is down does not go back because of that, and ends with a notice. When an upgrade fails and the old version comes back, the output no longer says that it did not.
+- An upgrade that begins while PostgreSQL or Redis is down, hangs or has no connection free does not go back because of that, and ends with a notice. When an upgrade fails and the old version comes back, the output no longer says that it did not.
 - **The installation and the upgrade bring `tar` themselves** when the server has none, as with AlmaLinux 9 and 10 at Hetzner. Until now the installation stopped there.
 - **The console opens faster over a slow line** while your server has no domain yet, and through SSH: its first page is 0.6 MB instead of 1.8 MB. Over a very slow line it stayed empty, because the server broke each file off after 30 seconds. Now it comes whole.
 - **In Safari and Firefox**, the terminal cut off the lower end of letters such as g, p and y, and the password field of a window could stand behind its buttons.
@@ -47,6 +54,8 @@ What is not released yet stands under "Unreleased": one to three sentences about
 - **A new server has no updates of Redgres waiting.** Right after the installation the console said "6 updates are waiting" on Debian 13, and "2 updates" on Ubuntu 26.04. On a server that you have already, install them on **Updates and clean-up**.
 - When a new server with Ubuntu or Debian does not get the package lists of the PostgreSQL project, the installation stops and says so, and no longer takes the PostgreSQL of the system without a word. A package that you hold back (`apt-mark hold`) no longer stops the installation.
 - The documentation said that the pooler handles the prepared statements of every driver. It handles only those with a name. It also says now that an application that migrates by itself when it starts takes the direct URL, and what else the firewall closes when you turn it on.
+- **The uninstall now removes the tunnel at Cloudflare as well.** It removed the DNS records and the sign-in rules, and the tunnel stayed behind. If you removed Redgres from a server before, look at Cloudflare under **Zero Trust**, **Networks**, **Tunnels** for one whose name begins with `redgres-` and that is down, and delete it.
+- **Domain & Network** no longer says "Looking up the zone: Failed" while it only asks whether it may replace what an old installation left at Cloudflare.
 - On the setup address, such as `http://203.0.113.10:8989`, the browser no longer writes an error about "Cross-Origin-Opener-Policy" on every page.
 - The log of Redgres says when PostgreSQL, PgBouncer or Redis is gone, why, and when it is back, with one line each.
 

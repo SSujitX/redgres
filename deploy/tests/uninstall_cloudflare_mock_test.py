@@ -118,17 +118,18 @@ def run_case(
         path = parsed.path.removeprefix("/client/v4")
         query = parsed.query
         key = path if not query else f"{path}?{query}"
-        calls.append(key if request.get_method() == "GET" else path)
+        calls.append(key)
         if request.get_method() == "GET":
             status = statuses.get(key, statuses.get(path, 200))
             if status >= 400:
                 raise urllib.error.HTTPError(request.full_url, status, "fixture", {}, None)
             body = get_results.get(key, get_results.get(path, {"success": True, "result": []}))
             return Response(status=status, body=json.dumps(body).encode("utf-8"))
-        status = statuses.get(path, 200)
+        status = statuses.get(key, statuses.get(path, 200))
         if status >= 400:
             raise urllib.error.HTTPError(request.full_url, status, "fixture", {}, None)
-        return Response(status=status)
+        # As the real one: it only accepts the end of what belongs to Access.
+        return Response(status=202 if status == 200 and "/access/" in path else status)
 
     old_argv = sys.argv
     old_urlopen = urllib.request.urlopen
@@ -165,7 +166,8 @@ policy = "/accounts/account/access/apps/app/policies/policy"
 app = "/accounts/account/access/apps/app"
 record = "/zones/zone/dns_records/record"
 connections = "/accounts/account/cfd_tunnel/tunnel/connections"
-tunnel = "/accounts/account/cfd_tunnel/tunnel"
+# Without cascade Cloudflare keeps a tunnel that was open just now.
+tunnel = "/accounts/account/cfd_tunnel/tunnel?cascade=true"
 all_calls = [policy, app, record, connections, tunnel]
 
 calls, output = run_case("success", {})
@@ -193,7 +195,7 @@ assert "TUNNEL:deleted" in output and "STATUS:api_ok" in output
 account = "accountid1234567890abcdef"
 tunnel_id = "11111111-2222-3333-4444-555555555555"
 fb_connections = f"/accounts/{account}/cfd_tunnel/{tunnel_id}/connections"
-fb_tunnel = f"/accounts/{account}/cfd_tunnel/{tunnel_id}"
+fb_tunnel = f"/accounts/{account}/cfd_tunnel/{tunnel_id}?cascade=true"
 
 calls, output = run_case(
     "fallback-tunnel-only",
