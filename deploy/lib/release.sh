@@ -716,7 +716,7 @@ redgres_recover_unfinished() {
     redgres_log 'the last update or rollback was cut off, but the release it brought works'
     return 0
   fi
-  redgres_log "the last update or rollback was cut off, and Redgres does not run. First the release before it comes back: ${previous##*/}"
+  redgres_log "the last update or rollback was cut off, and Redgres does not work. First the release before it comes back: ${previous##*/}"
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]]; then
     systemctl stop redgres.service >/dev/null 2>&1 || true
     redgres_clear_requests
