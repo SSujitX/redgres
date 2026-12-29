@@ -138,7 +138,7 @@ The `Makefile` has a target for each. A build with the embedded page is `npm run
 | Workflow | Starts | Runs |
 |---|---|---|
 | [`install.yml`](../.github/workflows/install.yml) | push to `master` and pull request | a dry run of the installer, the check that the embedded copies in the scripts are the same, the test of the questions and of the changelog |
-| [`ci.yml`](../.github/workflows/ci.yml) | by hand | `backend`, `cross-compile` (`linux/amd64`, `linux/arm64`), `frontend` with `npm audit`, `embedded-build`, `secret-scan` (gitleaks), `vulnerability` (`govulncheck`), `installer` in four parts, `copies`, `integration`, `playwright` in three parts. The Go tests with the race detector have two machines of their own. All of it takes about as long as its longest part |
+| [`ci.yml`](../.github/workflows/ci.yml) | by hand | `backend`, `cross-compile` (`linux/amd64`, `linux/arm64`), `frontend` with `npm audit`, `embedded-build`, `secret-scan` (gitleaks), `vulnerability` (`govulncheck`), `installer` in four parts, `copies`, `integration`, `playwright` in three parts, `browsers` for Firefox, WebKit and an iPhone. The Go tests with the race detector have two machines of their own. All of it takes about as long as its longest part |
 | [`systems.yml`](../.github/workflows/systems.yml) | by hand, before a release | the [rehearsal](#rehearsal-of-a-system) on seven virtual machines, one for each system, with two releases built from the commit |
 | [`release.yml`](../.github/workflows/release.yml) | by hand, from the default branch only | before anything is published, with a read-only token: `gate` (the notes in `CHANGELOG.md` are written, [PostgreSQL and Redis have their newest patches](#newest-versions), web tests and build, `go vet`, `go test ./...`, embedded copies), `installer`, all installer tests in four parts, `copies`, the backups that go to a real storage and a real server and come back, and `integration`, which fails when the live tests were skipped |
 | [`versions.yml`](../.github/workflows/versions.yml) | every Monday, and by hand | `scripts/check-versions.py`: [the newest versions](#newest-versions) |
@@ -166,11 +166,28 @@ The live tests in `./integration` skip without their variables, and accept addre
 
 Playwright (`web/e2e`, Chromium) answers the calls of the API itself, so it needs no server: every page at the documented sizes and at 200% zoom, keyboard and focus, dialogs, credentials that are not stored, and the workflows of data, settings, updates, extensions, terminal and domain. The one exception, against a real server, is under [Deployment tests](#deployment-tests).
 
+#### Other browsers
+
+About 50 of these tests carry the tag `@browsers`: copying over HTTPS and on the setup address, dialogs and the keyboard of a phone, the terminal, downloads and uploads, sign-in, changed rows, a restore. The job `browsers` of `ci.yml` runs them in Firefox, in WebKit, which is the engine of Safari, and as an iPhone, in about three minutes each. On your own computer:
+
+```bash
+cd web && npx playwright install firefox webkit
+E2E_BROWSERS=1 npx playwright test --project=firefox --project=webkit --project=iphone
+```
+
+A new test gets the tag when it is about something that browsers do differently. What they do not have in common:
+
+- Only Chromium knows a permission for the clipboard. `pasted()` pastes into a field, as a person does.
+- WebKit scrolls and draws a moment later, and on a machine without a graphics card half a second later. Wait for a place with `expect.poll`, and do not count frames.
+- WebKit on Linux is not Safari in three things: it gives the focus to a button that is pressed with a mouse, Tab stops at buttons, and there is no keyboard on the screen. `Dialog.test.tsx` and `forms.spec.ts` play the first and the last.
+- Firefox draws no focus ring after a mouse, stops with Tab at a list that scrolls, and turns one page at most with a wheel.
+- The tests for sizes and for the pointer expect a mouse, so an iPhone runs only the ones with the tag.
+
 Not there yet:
 
 - A Go linter besides `gofmt` and `go vet`, and ShellCheck for the scripts.
 - An SBOM, a license check and signatures for the releases.
-- Firefox and WebKit in the browser tests.
+- The console on a real iPhone and in Safari on a Mac.
 - `gitleaks-action` needs a `GITLEAKS_LICENSE` if the repository moves to an organization. The pinned program with a recorded checksum would replace it.
 
 Dependency/toolchain update changes additionally record old/new exact versions, official release/security notes, compatibility or migration impact, lockfile/checksum diff, vulnerability/license result, and full affected test/build evidence. Automated update pull requests never merge solely because dependency resolution succeeds.

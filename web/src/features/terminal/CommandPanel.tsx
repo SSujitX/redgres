@@ -62,6 +62,7 @@ export default function CommandPanel({ disabled, onClose, onChoose }: CommandPan
           placeholder="Filter commands"
           autoComplete="off"
           spellCheck={false}
+          autoCorrect="off"
           value={filter}
           onChange={(event) => setFilter(event.target.value)}
         />

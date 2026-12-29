@@ -204,6 +204,7 @@ export default function KeyList({
             autoComplete="off"
             autoCapitalize="none"
             spellCheck={false}
+            autoCorrect="off"
             maxLength={128}
             value={searchText}
             onChange={(event) => {

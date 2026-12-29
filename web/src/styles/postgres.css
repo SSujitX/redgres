@@ -770,6 +770,11 @@
   margin-right: 6px;
 }
 
+/* A full stop follows. */
+.access-line .sign-stays > * {
+  margin-right: 0;
+}
+
 :is(.access, .access-line) :is(.not-connected, .answer-risk, .status-ok)::before,
 .access-applying > .ui-icon {
   align-self: center;

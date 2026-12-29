@@ -329,6 +329,7 @@ function LogView({ source, groups, missing, onChoose }: LogViewProps) {
               placeholder="Find in this log"
               autoComplete="off"
               spellCheck={false}
+              autoCorrect="off"
               maxLength={200}
               value={typed}
               onChange={(event) => setTyped(event.target.value)}

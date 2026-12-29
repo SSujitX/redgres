@@ -191,6 +191,7 @@ export default function Reference({ onNavigate }: { onNavigate: (id: SectionId) 
                 placeholder="Search, such as rows or password"
                 autoComplete="off"
                 spellCheck={false}
+                autoCorrect="off"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
               />

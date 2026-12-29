@@ -1,6 +1,6 @@
 /** The connection URLs on the page of a Redis user, in a real browser. */
 import type { Page, Route } from "@playwright/test";
-import { expect, test } from "./e2e-fixtures";
+import { expect, pasted, test } from "./e2e-fixtures";
 
 const username = "billing-queue-of-the-second-warehouse";
 const password = "canary-password-32-characters-xx";
@@ -63,7 +63,8 @@ for (const [width, height] of [[1440, 900], [1100, 800], [1024, 768], [768, 1024
       const box = root.getBoundingClientRect();
       return [...root.querySelectorAll<HTMLElement>("*")]
         .filter((element) => !element.closest(".visually-hidden") && element.getClientRects().length > 0)
-        .filter((element) => element.getBoundingClientRect().right > box.right + 1 || element.scrollWidth > element.clientWidth + 1 && getComputedStyle(element).display !== "inline")
+        // A link counts the room for the finger around it as something of its own.
+        .filter((element) => element.getBoundingClientRect().right > box.right + 1 || element.scrollWidth > element.clientWidth + 1 && getComputedStyle(element).display !== "inline" && !element.matches(".doc-link"))
         .map((element) => element.className || element.tagName);
     });
     expect(outside).toEqual([]);
@@ -109,16 +110,15 @@ test("the ticket stands below the name, and closing it goes back to Reveal", asy
   await expect(reveal).toBeFocused();
 });
 
-test("copies the URLs with the password, and shows it nowhere", async ({ shellPage: page, context }) => {
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+test("copies the URLs with the password, and shows it nowhere", async ({ shellPage: page }) => {
   await mockRedisUser(page, { saved: "present" });
   const details = await openRedisUser(page);
   await details.getByRole("button", { name: "Copy URL for programs" }).click();
   await expect(details.getByRole("button", { name: "Copy URL for programs" })).toHaveText("Copied");
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(url);
+  expect(await pasted(page)).toBe(url);
   await details.getByRole("button", { name: "Copy URL for containers" }).click();
   await expect(details.getByRole("button", { name: "Copy URL for containers" })).toHaveText("Copied");
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(containersUrl);
+  expect(await pasted(page)).toBe(containersUrl);
   expect(await page.content()).not.toContain(password);
 });
 

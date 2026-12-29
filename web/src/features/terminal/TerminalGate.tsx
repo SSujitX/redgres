@@ -266,6 +266,7 @@ function PasswordForm({
               autoComplete="current-password"
               autoCapitalize="none"
               spellCheck={false}
+              autoCorrect="off"
               value={password}
               readOnly={connecting}
               aria-invalid={error !== "" && !lockout.locked ? true : undefined}

@@ -102,6 +102,7 @@ export default function ValueField({
           autoComplete="off"
           autoCapitalize="none"
           spellCheck={false}
+          autoCorrect="off"
           placeholder={shown === null ? "NULL" : placeholder}
           value={text}
           onChange={(event) => onChange(event.target.value)}
@@ -113,6 +114,7 @@ export default function ValueField({
           autoComplete="off"
           autoCapitalize="none"
           spellCheck={false}
+          autoCorrect="off"
           placeholder={shown === null ? "NULL" : placeholder}
           value={text}
           onChange={(event) => onChange(event.target.value)}

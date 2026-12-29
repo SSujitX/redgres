@@ -13,9 +13,9 @@ type AccessLineProps = {
 /** What the owner did not ask for. Settings has the reason. */
 function note(state: PostgresAccess): string {
   if (state.closed_because) {
-    return state.open ? ". Redgres tried to close it by itself." : ". Redgres closed it by itself.";
+    return state.open ? "Redgres tried to close it by itself." : "Redgres closed it by itself.";
   }
-  return state.not_renewed_since ? ". Its rules are out of date." : "";
+  return state.not_renewed_since ? "Its rules are out of date." : "";
 }
 
 /** Whether other computers may connect, in one line. It is changed in Settings. */
@@ -35,13 +35,23 @@ export default function AccessLine({ access, onOpenSettings, onSelectArticle }: 
       </p>
     );
   }
+  const more = state.applying ? "" : note(state);
   return (
     <p className="access-line">
       <span role="status">
         Access from other computers:{" "}
         <span className="access-now">
-          {state.available ? <AccessMark state={state} /> : `${state.open ? "open, " : ""}not managed by Redgres.`}
-          {state.available && !state.applying ? note(state) : ""}
+          {state.available ? (
+            <>
+              <span className={more ? "sign-stays" : undefined}>
+                <AccessMark state={state} />
+                {more ? "." : ""}
+              </span>
+              {more ? ` ${more}` : ""}
+            </>
+          ) : (
+            `${state.open ? "open, " : ""}not managed by Redgres.`
+          )}
         </span>
       </span>{" "}
       {state.available ? (

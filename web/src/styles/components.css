@@ -116,6 +116,15 @@ a {
   }
 }
 
+/* Around a link or a mark and the sign after it: Safari would begin a line with a full stop. */
+.sign-stays {
+  white-space: nowrap;
+}
+
+:where(.sign-stays > *) {
+  white-space: normal;
+}
+
 code,
 .identifier {
   font-family: var(--font-mono);
@@ -1204,6 +1213,9 @@ label {
   align-items: flex-start;
   justify-content: center;
   padding: clamp(var(--space-4), 14dvh - 40px, 112px) var(--space-4) var(--space-4);
+  /* What the camera and the keyboard of a phone cover (keyboardRoom.ts). The ground goes on behind them. */
+  border: 0 solid transparent;
+  border-width: var(--above-view, 0px) env(safe-area-inset-right, 0px) var(--keyboard, 0px) env(safe-area-inset-left, 0px);
   background: var(--overlay);
   transition: opacity var(--motion-base) ease;
 }

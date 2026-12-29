@@ -13,13 +13,16 @@ function placeOf(heading: HTMLElement | null): Place {
   return { scroll: window.scrollY, top: heading ? heading.getBoundingClientRect().top : NaN };
 }
 
+/** At its end the page cannot move along all the way, so the heading can be some pixels off. */
+const slack = 8;
+
 /**
  * When something grows above, some browsers leave the page where it is and others move it
  * along, so that the heading stays. After scrolling by hand neither is where it was.
  */
 function isWhereItWas(heading: HTMLElement, left: Place): boolean {
   const now = placeOf(heading);
-  return now.scroll === left.scroll || Math.abs(now.top - left.top) < 1;
+  return now.scroll === left.scroll || Math.abs(now.top - left.top) < slack;
 }
 
 /**

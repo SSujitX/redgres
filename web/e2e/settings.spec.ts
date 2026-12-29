@@ -72,7 +72,7 @@ for (const { width, height } of viewports) {
   });
 }
 
-test("a part that another page leads to stays below the top bar while the parts above it load", async ({ shellPage: page }) => {
+test("a part that another page leads to stays below the top bar while the parts above it load", { tag: "@browsers" }, async ({ shellPage: page }) => {
   await page.setViewportSize({ width: 1280, height: 600 });
   await mockAccess(page, 700);
   await page.goto("/audit");
@@ -129,8 +129,11 @@ test("a part does not come back once the owner has scrolled on", async ({ shellP
   await expect(heading(page, "Logs and records")).toBeFocused();
   await expect(page.getByRole("combobox", { name: "Server logs" })).toBeAttached();
   await page.mouse.move(180, 400);
-  await page.mouse.wheel(0, -5000);
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  // Firefox goes one window at most with each turn of the wheel.
+  await expect(async () => {
+    await page.mouse.wheel(0, -5000);
+    await expect.poll(() => page.evaluate(() => window.scrollY), { timeout: 300 }).toBe(0);
+  }).toPass();
   await expect(page.getByRole("button", { name: "Close access" })).toBeAttached();
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
 });

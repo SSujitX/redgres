@@ -223,6 +223,7 @@ export default function SetupPage({ link, onCreated }: SetupPageProps) {
             autoComplete="username"
             autoCapitalize="none"
             spellCheck={false}
+            autoCorrect="off"
             maxLength={64}
             value={username}
             onChange={(event) => {

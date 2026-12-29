@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { cutWhereLinksLead, test, expect } from "./e2e-fixtures";
+import { cutWhereLinksLead, pasted, test, expect } from "./e2e-fixtures";
 
 const sizes = [
   { width: 360, height: 800 },
@@ -89,15 +89,13 @@ test.describe("documentation", () => {
     await expect(title(page)).toHaveText("Documentation");
   });
 
-  test("copies a command with all its lines", async ({ shellPage: page, context }) => {
-    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  test("copies a command with all its lines", async ({ shellPage: page }) => {
     await page.goto("/docs");
     await openArticle(page, "logs");
     const block = page.locator(".doc-command").filter({ hasText: "Make the console log more" });
     await block.getByRole("button", { name: "Copy: Make the console log more" }).click();
     await expect(block.getByRole("status")).toHaveText("Copied");
-    const copied = await page.evaluate(() => navigator.clipboard.readText());
-    expect(copied.replace(/\r\n/g, "\n")).toBe(
+    expect(await pasted(page)).toBe(
       [
         "sed -i '/^REDGRES_LOG_LEVEL=/d' /etc/redgres/redgres.env",
         "printf 'REDGRES_LOG_LEVEL=debug\\n' >> /etc/redgres/redgres.env",
@@ -196,7 +194,9 @@ test.describe("documentation", () => {
           link.scrollIntoView({ block: "center" });
           const box = link.getBoundingClientRect();
           const middle = (box.top + box.bottom) / 2;
-          return [middle - 20, middle + 20].every((y) => document.elementFromPoint(box.left + 6, y) === link);
+          // Two links in one text can stand below each other, and share the room.
+          const room = link.matches(".doc-link ~ .doc-link, :has(~ .doc-link)") ? 16 : 20;
+          return [middle - room, middle + room].every((y) => document.elementFromPoint(box.left + 6, y) === link);
         }),
       );
       expect(reach.length).toBeGreaterThan(0);
@@ -223,10 +223,12 @@ function cutNames(commands: Locator): Promise<string[]> {
             range.setStart(part, at);
             range.setEnd(part, at + 1);
             const box = range.getBoundingClientRect();
+            const sign = part.textContent![at];
             if (box.width === 0) {
+              // Firefox gives a space at the end of a line no width. The line ends there all the same.
+              before += sign === " " ? sign : "";
               continue;
             }
-            const sign = part.textContent![at];
             if (box.top >= bottom - 2 && /\w-?$/.test(before) && /\w/.test(sign)) {
               cut.push(`${before.slice(-20)}\u23ce${sign}`);
             }
@@ -256,7 +258,8 @@ function outside(page: Page): Promise<string[]> {
       if (box.left < -1 || box.right > width + 1) {
         wrong.push(`${element.tagName} ${element.className}: ${element.textContent?.slice(0, 40)}`);
       }
-      if (element.matches("code, table, button") && getComputedStyle(element).display !== "inline" && element.scrollWidth > element.clientWidth + 1) {
+      // A link counts the room for the finger around it as something of its own.
+      if (element.matches("code, table, button:not(.doc-link)") && getComputedStyle(element).display !== "inline" && element.scrollWidth > element.clientWidth + 1) {
         wrong.push(`cut off: ${element.tagName} ${element.textContent?.slice(0, 40)}`);
       }
     }

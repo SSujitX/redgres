@@ -580,7 +580,7 @@ for (const { width, height } of [viewports[0], viewports[1], viewports[3]]) {
   });
 }
 
-test("a changed cell is reviewed before it is saved", async ({ shellPage: page }) => {
+test("a changed cell is reviewed before it is saved", { tag: "@browsers" }, async ({ shellPage: page }) => {
   const sent = await stubData(page);
   await page.setViewportSize({ width: 1280, height: 800 });
   const sheet = await openRows(page);
@@ -613,7 +613,7 @@ test("a changed cell is reviewed before it is saved", async ({ shellPage: page }
   ]);
 });
 
-test("rows can be changed without a mouse", async ({ shellPage: page }) => {
+test("rows can be changed without a mouse", { tag: "@browsers" }, async ({ shellPage: page }) => {
   await stubData(page);
   await page.setViewportSize({ width: 1280, height: 800 });
   const sheet = await openRows(page);
@@ -708,7 +708,7 @@ test("Back returns to what was open, and its name stays out of the history", asy
   await expect(page.getByRole("button", { name: /^customers/ })).toHaveCount(0);
 });
 
-test("unsaved changes are asked about before the page goes away", async ({ shellPage: page }) => {
+test("unsaved changes are asked about before the page goes away", { tag: "@browsers" }, async ({ shellPage: page }) => {
   await stubData(page);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/postgres");

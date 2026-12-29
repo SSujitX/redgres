@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { test, expect } from "./e2e-fixtures";
+import { pasted, test, expect } from "./e2e-fixtures";
 
 const secret = "rgk_Ab3dE009QwErTyUiOpAsDfGhJkLzXcVbNm123456789";
 const inDays = (days: number) => new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
@@ -90,11 +90,10 @@ test.describe("API and MCP", () => {
     });
   }
 
-  test("a key is made, copied and deleted with the keyboard alone", async ({ shellPage: page, context }) => {
-    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  test("a key is made, copied and deleted with the keyboard alone", { tag: "@browsers" }, async ({ shellPage: page }) => {
     await mockKeys(page);
     await page.goto("/api-keys");
-    await page.getByRole("button", { name: "New key" }).focus();
+    await page.getByRole("button", { name: "New key", disabled: false }).focus();
     await page.keyboard.press("Enter");
     await expect(page.getByLabel("Name", { exact: true })).toBeFocused();
     await page.keyboard.type("claude laptop");
@@ -119,7 +118,7 @@ test.describe("API and MCP", () => {
     await expect(page.getByRole("heading", { name: "This key is shown once. Copy it now." })).toBeFocused();
     await page.keyboard.press("Tab");
     await page.keyboard.press("Enter");
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(secret);
+    expect(await pasted(page)).toBe(secret);
     await page.keyboard.press("Tab");
     await page.keyboard.press("Enter");
     await expect(page.getByRole("alertdialog")).toHaveCount(0);

@@ -143,6 +143,7 @@ function PlaceFields({ state, submitting, csrf }: { state: PlaceState; submittin
         autoComplete="off"
         autoCapitalize="none"
         spellCheck={false}
+        autoCorrect="off"
         shown={shown}
         onShownChange={setShown}
         value={place.secret}
@@ -296,6 +297,8 @@ function RestFields({ value, on, submitting, onChange }: { value: Rest; on: bool
   const id = useId();
   const { password, again, saved, keepDays, afterOwn } = value;
   const set = (part: Partial<Rest>) => onChange({ ...value, ...part });
+  /** Of another number than those offered. It stays in the list, whose places Safari counts. */
+  const [first] = useState(keepDays);
   const fresh = !on || password !== "";
   return (
     <>
@@ -329,7 +332,7 @@ function RestFields({ value, on, submitting, onChange }: { value: Rest; on: bool
       <div className="field-stack">
         <label htmlFor={`${id}-keep`}>Keep copies there for</label>
         <select id={`${id}-keep`} value={keepDays} disabled={submitting} aria-describedby={`${id}-kept`} onChange={(event) => set({ keepDays: Number(event.target.value) })}>
-          {[...new Set([...keepChoices, ...(keepDays > 0 ? [keepDays] : [])])]
+          {[...new Set([...keepChoices, ...(first > 0 ? [first] : [])])]
             .sort((a, b) => a - b)
             .map((one) => (
               <option key={one} value={one}>

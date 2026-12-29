@@ -854,6 +854,15 @@ it.each<[string, () => void, string]>([
   expect(within(dialog()).getByRole("button", { name: "Close" })).toBeInTheDocument();
 });
 
+it("keeps every name at its place in the list when one is chosen, because Safari counts the places", async () => {
+  await open();
+  press(/^Restore from the backup of today/);
+  const places = () => Array.from(within(dialog()).getByLabelText<HTMLSelectElement>("What").options, ({ value }) => value);
+  const before = places();
+  choose("What", "database storefront");
+  expect(places()).toEqual(before);
+});
+
 it("stands in with a backup that has the database, and goes back to the chosen one", async () => {
   await open();
   press("Restore from the backup of yesterday, 16:20 UTC");

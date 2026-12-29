@@ -100,7 +100,7 @@ const dialogs = [
   },
 ] as const;
 
-test.describe("the field with the focus is never under the buttons", () => {
+test.describe("the field with the focus is never under the buttons", { tag: "@browsers" }, () => {
   for (const { name, confirm, open } of dialogs) {
     for (const size of sizes) {
       test(`${name} at ${size.width}x${size.height}`, async ({ shellPage: page }) => {
@@ -127,7 +127,7 @@ test.describe("the field with the focus is never under the buttons", () => {
   }
 });
 
-test.describe("something grows above the field with the focus", () => {
+test.describe("something grows above the field with the focus", { tag: "@browsers" }, () => {
   /** Makes the content above the password higher, as a longer list or text does. */
   const grow = (page: Page, by: number) =>
     page.getByRole("dialog").evaluate((dialog, height) => {
@@ -166,7 +166,7 @@ test.describe("something grows above the field with the focus", () => {
   }
 });
 
-test("a dialog opens at its top in a low window, and Tab goes on to its first control", async ({ shellPage: page }) => {
+test("a dialog opens at its top in a low window, and Tab goes on to its first control", { tag: "@browsers" }, async ({ shellPage: page }) => {
   await page.setViewportSize(sizes[1]);
   const dialog = page.getByRole("dialog");
   const top = () => dialog.evaluate((node) => node.scrollTop);
@@ -202,6 +202,37 @@ test("a dialog opens at its top in a low window, and Tab goes on to its first co
   await page.keyboard.press("Tab");
   await expect(dialog.getByRole("textbox")).toBeFocused();
   await expect.poll(() => hidden(page)).toBe(0);
+});
+
+test("the keyboard of a phone covers neither the field nor the buttons of a dialog", { tag: "@browsers" }, async ({ shellPage: page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await dialogs[1].open(page);
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Your Redgres password").focus();
+  /** What a phone tells: this much of the window is left, from here on. */
+  const see = (height: number, offsetTop: number) =>
+    page.evaluate(
+      ([height, offsetTop]) => {
+        const view = window.visualViewport!;
+        Object.defineProperties(view, { height: { value: height, configurable: true }, offsetTop: { value: offsetTop, configurable: true } });
+        view.dispatchEvent(new Event("resize"));
+      },
+      [height, offsetTop],
+    );
+  const edges = async () => {
+    const [box, bar] = [await dialog.boundingBox(), await dialog.locator(".form-actions").boundingBox()];
+    return [box!.y, Math.round(bar!.y + bar!.height)];
+  };
+  // Some push the page up as well, to show the field.
+  for (const above of [0, 120]) {
+    await see(430, above);
+    await expect.poll(async () => (await edges())[1], `${above}px up`).toBe(430 + above);
+    expect((await edges())[0], `${above}px up`).toBeGreaterThanOrEqual(above);
+    await expect.poll(() => hidden(page), `${above}px up`).toBe(0);
+  }
+  // Without the keyboard, and with only a bar of the browser, it ends at the window again.
+  await see(740, 0);
+  await expect.poll(async () => (await edges())[1]).toBe(800);
 });
 
 test("no field makes a phone zoom into the page", async ({ shellPage: page }) => {

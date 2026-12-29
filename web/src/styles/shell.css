@@ -1,12 +1,16 @@
 /* -------------------------------------------------------------- Layout */
 
-/* The ground of the sidebar and its line belong to the page, so that they reach its end however long it is. */
+/* The ground of the sidebar and its line belong to the page, so that they reach its end however long it is. A phone
+   that lies on its side has the camera over one edge: the pages in the menu begin beside it, and the ground behind it. */
 .shell-content {
   --side: var(--sidebar-width);
+  --notch: env(safe-area-inset-left, 0px);
+  --menu-end: calc(var(--notch) + var(--side));
   display: flex;
   align-items: stretch;
   min-height: 100dvh;
-  background: linear-gradient(to right, var(--canvas) calc(var(--side) - 1px), var(--line) 0 var(--side), transparent 0);
+  padding: 0 env(safe-area-inset-right, 0px) 0 var(--notch);
+  background: linear-gradient(to right, var(--canvas) calc(var(--menu-end) - 1px), var(--line) 0 var(--menu-end), transparent 0);
 }
 
 .app-main {

@@ -165,6 +165,8 @@ test("a server with SFTP is set up with the keyboard alone: its key is looked at
   await page.keyboard.press("Enter");
   await expect(dialog.getByRole("button", { name: "Turn on" })).toBeVisible();
   expect(server.sent.at(-1)).toMatchObject({ method: "POST", path: "/copies/test", body: { place: { kind: "sftp", sign_in: "key", host_key: hostKey.line } } });
+  // The second step takes the keys once it has the focus.
+  await expect(dialog.locator(":focus")).toHaveCount(1);
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Discard" }).click();
   await expect(dialog).toHaveCount(0);

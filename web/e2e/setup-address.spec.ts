@@ -1,7 +1,7 @@
 import { expect, openSetupAddress, SETUP_ADDRESS, test } from "./e2e-fixtures";
 
 for (const width of [390, 1440]) {
-  test(`Overview says at ${width} that the setup address is not encrypted, and leads to the domain`, async ({ shellPage: page }) => {
+  test(`Overview says at ${width} that the setup address is not encrypted, and leads to the domain`, { tag: "@browsers" }, async ({ shellPage: page }) => {
     await page.setViewportSize({ width, height: 900 });
     const note = page.getByText("This address is not encrypted");
     await expect(page.getByRole("heading", { name: "Recent audit" })).toBeVisible();
@@ -27,7 +27,7 @@ for (const [width, height] of [
   [390, 800],
   [1440, 900],
 ]) {
-  test(`closing the address at ${width} that the page is open on leaves only the way on`, async ({ shellPage: page }) => {
+  test(`closing the address at ${width} that the page is open on leaves only the way on`, { tag: "@browsers" }, async ({ shellPage: page }) => {
     await page.setViewportSize({ width, height });
     await page.route("**/api/v1/domain", (route) =>
       route.fulfill({
