@@ -1455,7 +1455,7 @@ for line in '' "${bun_archive}" "${bun_sum}" "${bun_sum}  ../../x/-/${bun_archiv
   printf '%s\n' "${line}" >"${R}/x/redgres-${newest}/scripts/bun.sha256"
   tar -C "${R}/x" -czf "${R}/web/${newest}" "redgres-${newest}"
   install_dev --yes
-  check "a commit that does not say which Bun it needs is not built: '${line: -32}'" all '[[ "${rc}" -eq 1 ]]' unchanged not_started 'printed "does not say which Bun builds it"' \
+  check "a commit that does not say which Bun it needs is not built: '${line/"${bun_sum}"/SUM}'" all '[[ "${rc}" -eq 1 ]]' unchanged not_started 'printed "does not say which Bun builds it"' \
     '! grep -q "@oven" "${R}/calls"' '[[ ! -e "${R}/unit" ]]'
 done
 for kind in changed link device setuid version no-sum two-sums other-name nothing; do
