@@ -824,6 +824,8 @@ redgres_uninstall_drop_postgres_clusters() {
       redgres_uninstall_note "PostgreSQL ${cluster} could not be deleted."
       UNINSTALL_FAILED_CLUSTERS+=("${cluster}")
       rc=1
+    elif redgres_uninstall_is_rhel; then
+      redgres_uninstall_remove_drop_in "$(redgres_uninstall_cluster_unit "${cluster}")"
     else
       redgres_uninstall_remove_drop_in "postgresql@${ver}-${name}.service"
     fi

@@ -782,6 +782,7 @@ alma_cluster() { # VERSION
 }
 alma_files() { # [VERSION]
   mkdir -p "${R}"/etc/{yum.repos.d,pki/rpm-gpg,logrotate.d,pgbouncer} "${R}/var/log/pgbouncer" "${R}"/var/cache/dnf/{"redgres-postgresql-${1:-18}-0a1b",baseos-0a1b}
+  mkdir -p "${R}/etc/systemd/system/postgresql-${1:-18}.service.d"; touch "${R}/etc/systemd/system/postgresql-${1:-18}.service.d/"{redgres,owner}.conf
   touch "${R}"/etc/yum.repos.d/{redgres-postgresql,docker-ce,almalinux}.repo "${R}/etc/pki/rpm-gpg/redgres-pgdg.asc" "${R}/etc/logrotate.d/redgres-postgresql" "${R}/var/log/pgbouncer/x.log"
   echo 'auth_user = redgres_admin' >"${R}/etc/pgbouncer/pgbouncer.ini.rpmsave"
   echo pgbouncer >>"${R}/packages"
@@ -798,6 +799,8 @@ for version in 19 18; do
   check "AlmaLinux: apt removes nothing (${version})" not_called '^(apt-get .*(purge|remove)|pg_dropcluster|pg_ctlcluster)'
   check "AlmaLinux: cluster, settings and PgBouncer are gone (${version})" gone /var/lib/pgsql /etc/postgresql /etc/pgbouncer /var/log/postgresql /var/log/pgbouncer /var/lib/redgres-install
   check "AlmaLinux: so are the files that no package owns (${version})" gone /etc/yum.repos.d/redgres-postgresql.repo /etc/pki/rpm-gpg/redgres-pgdg.asc /etc/logrotate.d/redgres-postgresql
+  check "AlmaLinux: and what the installer put beside the unit of PostgreSQL (${version})" gone "/etc/systemd/system/postgresql-${version}.service.d/redgres.conf"
+  check "AlmaLinux: but not what the owner put there (${version})" kept "/etc/systemd/system/postgresql-${version}.service.d/owner.conf"
   check "AlmaLinux: and what dnf kept of that repository (${version})" gone "/var/cache/dnf/redgres-postgresql-${version}-0a1b"
   check "AlmaLinux: the other repositories stay (${version})" kept /etc/yum.repos.d/docker-ce.repo /etc/yum.repos.d/almalinux.repo /var/cache/dnf/baseos-0a1b
 done
