@@ -37,6 +37,9 @@ export function returnFocus(target: HTMLElement | null | undefined) {
   control?.focus();
   if (document.activeElement !== control) {
     regionOf(target)?.focus({ preventScroll: true });
+  } else {
+    // Safari goes there a moment later, and not at all when the page changes in that moment.
+    control?.scrollIntoView?.({ block: "nearest" });
   }
 }
 
@@ -44,6 +47,27 @@ export function returnFocus(target: HTMLElement | null | undefined) {
 function inFirstView(root: HTMLElement, control: HTMLElement): boolean {
   const covered = control.closest(".form-actions") ? 0 : parseFloat(getComputedStyle(root).scrollPaddingBottom) || 0;
   return control.getBoundingClientRect().bottom <= root.getBoundingClientRect().bottom - covered;
+}
+
+/** What was pressed last with a mouse or a finger. */
+let pressed: Element | null = null;
+
+document.addEventListener(
+  "pointerdown",
+  ({ target }) => {
+    pressed = target instanceof Element ? target.closest(CONTROL) : null;
+  },
+  true,
+);
+
+/**
+ * What has the focus. Safari gives none to a button that is pressed with a mouse or a finger: there it goes to what lies
+ * around the button, or to nothing. The reader came from that button all the same.
+ */
+function whereTheReaderIs(): HTMLElement | null {
+  const focused = document.activeElement;
+  const at = pressed?.isConnected && focused?.contains(pressed) ? pressed : focused;
+  return at instanceof HTMLElement && at !== document.body ? at : null;
 }
 
 /** What holds focus, in the order it was opened. Only the last one answers. */
@@ -76,7 +100,7 @@ export function useFocusTrap(
     if (!root) {
       return;
     }
-    const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const before = whereTheReaderIs();
     const region = regionOf(restoreFocusRef?.current ?? before);
     holders.push(root);
 

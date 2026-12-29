@@ -55,6 +55,29 @@ describe("Dialog", () => {
     expect(screen.getByRole("heading", { level: 2 }).querySelectorAll("wbr")).toHaveLength(2);
   });
 
+  it("gives the focus to what was pressed when the browser gave it none, as Safari does", () => {
+    function Bare() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <a href="#content">Skip to content</a>
+          <button type="button" onClick={() => setOpen(true)}>
+            Copy
+          </button>
+          {open ? <Dialog title="Type your password again" submitting={false} onCancel={() => setOpen(false)} /> : null}
+        </>
+      );
+    }
+    render(<Bare />);
+    const copy = screen.getByRole("button", { name: "Copy" });
+    fireEvent.pointerDown(copy);
+    fireEvent.click(copy);
+    expect(document.body).not.toHaveFocus();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(copy).toHaveFocus();
+  });
+
   it("closes with Escape and gives focus back to what opened it", () => {
     open();
     expect(screen.getByLabelText("Name")).toHaveFocus();

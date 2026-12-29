@@ -104,6 +104,14 @@ function useClearOfActions(
     let inView = true;
     /** Of all the content, when the observer last saw it. */
     let height = 0;
+    /** The dialog scrolled by itself, and will be told so in a moment. */
+    let own = false;
+    const show = () => {
+      const before = dialog.scrollTop;
+      showFocused();
+      own ||= dialog.scrollTop !== before;
+      inView = true;
+    };
     const look = () => {
       const focused = document.activeElement?.getBoundingClientRect();
       inView =
@@ -114,15 +122,38 @@ function useClearOfActions(
     const observer = new ResizeObserver((entries) => {
       measure();
       if (inView || entries.some(({ target }) => target === actions || target === dialog)) {
-        showFocused();
+        show();
+      } else {
+        look();
       }
-      look();
       height = dialog.scrollHeight;
     });
     // Growing content takes the field away too. Only a scroll without that is the owner's.
     const onScroll = () => {
-      if (dialog.scrollHeight === height) {
+      if (!own && dialog.scrollHeight === height) {
         look();
+      }
+      own = false;
+    };
+    // Safari and Firefox leave what gets the focus where it is, half behind the bar. Under a pointer that is still
+    // down nothing may move, or the press would end on something else.
+    let pressing = false;
+    let late = false;
+    const onFocus = () => {
+      late = pressing;
+      if (pressing) {
+        look();
+      } else {
+        show();
+      }
+    };
+    const onPress = () => {
+      pressing = true;
+    };
+    const onPressed = () => {
+      pressing = false;
+      if (late) {
+        onFocus();
       }
     };
     observer.observe(actions);
@@ -131,11 +162,17 @@ function useClearOfActions(
       observer.observe(part);
     }
     dialog.addEventListener("scroll", onScroll, { passive: true });
-    dialog.addEventListener("focusin", look);
+    dialog.addEventListener("focusin", onFocus);
+    dialog.addEventListener("pointerdown", onPress);
+    dialog.addEventListener("click", onPressed);
+    dialog.addEventListener("keydown", onPressed);
     return () => {
       observer.disconnect();
       dialog.removeEventListener("scroll", onScroll);
-      dialog.removeEventListener("focusin", look);
+      dialog.removeEventListener("focusin", onFocus);
+      dialog.removeEventListener("pointerdown", onPress);
+      dialog.removeEventListener("click", onPressed);
+      dialog.removeEventListener("keydown", onPressed);
     };
   }, [dialogRef, actionsRef, showFocused, hasIntro]);
 
