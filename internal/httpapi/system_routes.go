@@ -2,10 +2,12 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"net/http"
 
 	"github.com/SSujitX/redgres/internal/auth"
 	"github.com/SSujitX/redgres/internal/platform"
+	"github.com/SSujitX/redgres/internal/redisadmin"
 )
 
 type healthzBody struct {
@@ -33,7 +35,9 @@ func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), serviceTime)
 		defer cancel()
-		if ping(ctx) != nil {
+		// A Redis that still reads its data has let the console in and told its version. That can
+		// take many minutes, and no update has to go back because of it.
+		if err := ping(ctx); err != nil && !errors.Is(err, redisadmin.ErrStarting) {
 			s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "The console does not get into this service")
 			return
 		}

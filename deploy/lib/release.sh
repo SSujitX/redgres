@@ -279,23 +279,32 @@ redgres_probe_healthz() {
   return 1
 }
 
-# Prints those of PostgreSQL and Redis that the console does not get into. A console before
-# 1.6.1 does not know the question and says yes to any, also to one after nothing: then it
-# counts whether something listens at their addresses.
+# The address in the file that the settings name. The web process can write to the settings,
+# and to that file: so its own account opens it, and nobody waits for the end of a pipe.
+redgres_redis_address() {
+  redgres_run_as redgres /usr/bin/timeout 3 /usr/bin/dd "if=$(redgres_env_value REDGRES_REDIS_ADMIN_URL_FILE)" \
+    bs=4K count=1 iflag=nonblock status=none </dev/null 2>/dev/null |
+    /usr/bin/tr -d '\000' | LC_ALL=C /usr/bin/sed -n '1s#^.*@\([^/?]*\).*$#\1#p' || true
+}
+
+# Prints those of PostgreSQL and Redis that the console does not get into. One that does not
+# run cannot say it. One before 1.6.1 does not know the question and says yes to any, also to
+# one after nothing. For both it counts whether something listens at the addresses.
 redgres_silent_services() {
-  local service address
+  local service address knows=''
+  if redgres_healthz_answers && ! redgres_healthz_answers none; then knows=1; fi
   for service in postgres redis; do
-    if redgres_healthz_answers none; then
+    if [[ -n "${knows}" ]]; then
+      ! redgres_healthz_answers "${service}" || continue
+    else
       if [[ "${service}" == postgres ]]; then
         address="$(redgres_env_value REDGRES_POSTGRES_HOST):$(redgres_env_value REDGRES_POSTGRES_PORT)"
       else
-        address="$(/usr/bin/sed -n '1s#^.*@\([^/?]*\).*$#\1#p' "$(redgres_env_value REDGRES_REDIS_ADMIN_URL_FILE)" 2>/dev/null || true)"
+        address="$(redgres_redis_address)"
       fi
       [[ "${address}" =~ ^([^:]+):([0-9]+)$ ]] || continue
       # shellcheck disable=SC2016 # for the other bash
-      /usr/bin/timeout 3 /usr/bin/bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "${BASH_REMATCH[@]:1}" 2>/dev/null && continue
-    elif redgres_healthz_answers "${service}"; then
-      continue
+      ! /usr/bin/timeout 3 /usr/bin/bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "${BASH_REMATCH[@]:1}" 2>/dev/null || continue
     fi
     printf '%s ' "${service}"
   done
@@ -423,7 +432,7 @@ redgres_answers() {
 # Whether the console runs and lacks nothing but what it lacked before. An update is not to
 # blame for that, and going back would not help. It may be the way to the repair.
 redgres_silent_as_before() {
-  local service silent names=''
+  local service silent names='' rest='Everything else is done. Sign in to the console: Overview says what is wrong.'
   [[ -n "${REDGRES_SILENT_BEFORE:-}" ]] || return 1
   # With the settings that are there: others were tried in between.
   systemctl restart redgres.service >/dev/null 2>&1 || true
@@ -435,9 +444,12 @@ redgres_silent_as_before() {
   done
   # After an update that failed "everything else is done" would be wrong.
   [[ -n "${names}" && -z "${going_back:-}" ]] || return 0
+  # An update also sets up things in PostgreSQL. A rollback does not.
+  if [[ "${names}" == postgres* && "${REDGRES_ROLLBACK_GUARD:-0}" != 1 ]]; then
+    rest='Sign in to the console: Overview says what is wrong. When PostgreSQL answers again, run the same command with --repair: the update sets up something there, too.'
+  fi
   names="${names/postgres/PostgreSQL}"
-  printf '%s\n' '' "NOTICE: Redgres does not get into ${names/redis/Redis}. That was so before, too." \
-    'Everything else is done. Sign in to the console: Overview says what is wrong.' ''
+  printf '%s\n' '' "NOTICE: Redgres does not get into ${names/redis/Redis}. That was so before, too." "${rest}" ''
 }
 
 # ARGS: PREVIOUS_RELEASE. The web process can stand in the way of their folders, which

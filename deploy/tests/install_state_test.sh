@@ -2252,11 +2252,14 @@ t 'an update is not to blame for what did not answer before' "${releases}"'
   redgres_probe_or_former_settings() { return 1; }; redgres_keep_settings() { :; }; /usr/bin/sleep() { :; }
   redgres_healthz_answers() { [[ " ${quiet} " != *" ${1:-console} "* && "${1:-}" != none ]]; }
   after() { quiet="$1"; [[ "$(redgres_silent_services)" == "$2" ]] || { echo "$1"; exit 1; }; }
-  after "" ""; after "redis" "redis "; after "postgres redis console" "postgres redis "
+  after "" ""; after "redis" "redis "; after "postgres redis" "postgres redis "
   quiet=redis REDGRES_SILENT_BEFORE="redis "; redgres_answers >"${W}/out"
   grep -qx "NOTICE: Redgres does not get into Redis. That was so before, too." "${W}/out"; grep -qx "restart redgres.service" "${W}/calls"
+  grep -q "^Everything else is done" "${W}/out"
   REDGRES_SILENT_BEFORE="postgres redis "; redgres_answers >"${W}/out"; quiet="postgres redis"; redgres_answers >"${W}/out"
-  grep -q "does not get into PostgreSQL and Redis" "${W}/out"
+  # Without PostgreSQL a part of the update is missing. A rollback has no such part.
+  grep -q "does not get into PostgreSQL and Redis" "${W}/out"; grep -q "run the same command with --repair" "${W}/out"; fails grep "Everything else" "${W}/out"
+  REDGRES_ROLLBACK_GUARD=1; redgres_answers >"${W}/out"; unset REDGRES_ROLLBACK_GUARD; grep -q "^Everything else is done" "${W}/out"
   # The old version comes back, or the service did in the meantime: nothing to say.
   going_back=1; redgres_answers >"${W}/out"; if grep NOTICE "${W}/out"; then exit 1; fi; unset going_back
   quiet=""; redgres_answers >"${W}/out"; if grep NOTICE "${W}/out"; then exit 1; fi
@@ -2267,7 +2270,7 @@ t 'an update is not to blame for what did not answer before' "${releases}"'
   body="$(declare -f redgres_update_apply)"; ask="${body%%redgres_silent_services*}"; stop="${body%%systemctl stop redgres.service*}"
   [[ "${#ask}" -lt "${#stop}" ]]; [[ "$(declare -f redgres_rollback_apply)" == *redgres_silent_services*"systemctl stop redgres.service"* ]]'
 t 'a console that cannot say what it gets into is not believed' '
-  export REDGRES_ENV_FILE="${W}/env"; redgres_healthz_answers() { :; } # before 1.6.1: 200, whatever the question
+  export REDGRES_ENV_FILE="${W}/env"
   python3 - "${W}/port" <<"PY" &
 import socket, sys, time
 s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(); open(sys.argv[1], "w").write(str(s.getsockname()[1])); time.sleep(60)
@@ -2275,10 +2278,18 @@ PY
   server=$!; trap "kill ${server}" EXIT
   for _ in {1..50}; do [[ ! -s "${W}/port" ]] || break; sleep 0.1; done; port="$(cat "${W}/port")"
   settings() { printf "%s\n" REDGRES_POSTGRES_HOST=127.0.0.1 "REDGRES_POSTGRES_PORT=$1" "REDGRES_REDIS_ADMIN_URL_FILE=${W}/url" >"${W}/env"; echo "redis://me:se:cr@et@127.0.0.1:$2/0" >"${W}/url"; }
-  settings "${port}" "${port}"; [[ -z "$(redgres_silent_services)" ]]
-  settings "${port}" 1; [[ "$(redgres_silent_services)" == "redis " ]]
-  settings 1 1; [[ "$(redgres_silent_services)" == "postgres redis " ]]
-  rm "${W}/env" "${W}/url"; [[ -z "$(redgres_silent_services)" ]]'
+  [[ "${EUID}" -ne 0 || "${accounts}" -eq 1 ]] || redgres_run_as() { shift; "$@"; }
+  # Before 1.6.1 it says 200, whatever the question. One that does not run says nothing.
+  for says in 0 1; do
+    redgres_healthz_answers() { return "${says}"; }
+    settings "${port}" "${port}"; [[ -z "$(redgres_silent_services)" ]]
+    settings "${port}" 1; [[ "$(redgres_silent_services)" == "redis " ]]
+    settings 1 1; [[ "$(redgres_silent_services)" == "postgres redis " ]]
+    # The web process can write to the settings. A pipe that nobody ends keeps no update waiting.
+    rm "${W}/url"; mkfifo "${W}/url"; SECONDS=0; [[ "$(redgres_silent_services)" == "postgres " && "${SECONDS}" -lt 5 ]]
+    rm "${W}/env" "${W}/url"; [[ -z "$(redgres_silent_services)" ]]
+  done
+  [[ "$(declare -f redgres_redis_address)" == *"redgres_run_as redgres"* ]]'
 t 'the former release that comes back answers too, whatever the settings are' "${releases}"'
   redgres_restore_rollback_runtime() { :; }; redgres_write_unit_file() { :; }; redgres_release_state_folder() { :; }
   redgres_enable_start() { echo "start $1" >>"${W}/calls"; }; systemctl() { echo "$*" >>"${W}/calls"; }

@@ -236,6 +236,14 @@ func TestHealthzAboutAService(t *testing.T) {
 	if a, b, c := ask("?service=postgres", here, ""), ask("?service=redis", here, ""), ask("", here, ""); a != 200 || b != 503 || c != 200 {
 		t.Fatalf("without Redis: %d %d, the console itself %d", a, b, c)
 	}
+	redis.PingErr = errors.New("LOADING Redis is loading the dataset in memory")
+	if b := ask("?service=redis", here, ""); b != 200 {
+		t.Fatalf("while Redis reads its data: %d", b)
+	}
+	redis.PingErr = errors.New("NOAUTH Authentication required.")
+	if b := ask("?service=redis", here, ""); b != 503 {
+		t.Fatalf("while Redis does not let the console in: %d", b)
+	}
 	postgres.PingErr = errors.New("connection refused")
 	if a, c := ask("?service=postgres", here, ""), ask("", here, ""); a != 503 || c != 200 {
 		t.Fatalf("without PostgreSQL: %d, the console itself %d", a, c)
