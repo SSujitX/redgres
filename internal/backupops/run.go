@@ -293,9 +293,9 @@ func (r *runner) produce(ctx context.Context, catalog *catalog, status *backup.S
 		}
 	}
 	// Other accounts must traverse the scratch directory to reach their own.
-	scratch, err := os.MkdirTemp(r.scratchRoot, "redgres-backup-")
+	scratch, err := r.makeScratch()
 	if err != nil {
-		return false, failure(backup.FailureStorage, err)
+		return false, err
 	}
 	defer func() {
 		if rmErr := os.RemoveAll(scratch); rmErr != nil && err == nil {
@@ -455,11 +455,11 @@ func (r *runner) makeRoom(ctx context.Context, catalog *catalog, need space) err
 	if free < r.want {
 		if device != scratchDevice {
 			// Backups that go make no room there. When this fails, they would go for nothing.
-			probe, err := os.MkdirTemp(r.scratchRoot, "redgres-backup-")
-			if err == nil {
-				err = os.Remove(probe)
-			}
+			probe, err := r.makeScratch()
 			if err != nil {
+				return err
+			}
+			if err := os.Remove(probe); err != nil {
 				return failure(backup.FailureStorage, err)
 			}
 		}
@@ -495,6 +495,22 @@ func (r *runner) makeRoom(ctx context.Context, catalog *catalog, need space) err
 		return failure(backup.FailureDiskFull, &roomError{"backup catalog", r.need, free})
 	}
 	return nil
+}
+
+// makeScratch makes the private folder of this run. On a disk without a free byte systemd
+// cannot make the private /var/tmp of the unit, and puts an empty one there that nobody can
+// write to.
+func (r *runner) makeScratch() (string, error) {
+	dir, err := os.MkdirTemp(r.scratchRoot, "redgres-backup-")
+	if errors.Is(err, syscall.EROFS) {
+		if free, _, freeErr := r.free(r.catalogDir); freeErr == nil && free < r.need {
+			return "", failure(backup.FailureDiskFull, &roomError{"backup catalog", r.need, free})
+		}
+	}
+	if err != nil {
+		return "", failure(backup.FailureStorage, err)
+	}
+	return dir, nil
 }
 
 // makesRoomIn reports whether backups that go leave their room to dir.

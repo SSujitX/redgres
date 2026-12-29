@@ -15,6 +15,9 @@ Repairs of what installations on rented servers showed. The one command also wor
 - **A clock that was wrong for a while no longer keeps you out.** Whoever typed a wrong password while the clock of the server was a day ahead had to wait a day. Now every pause ends after 15 minutes at most.
 - **When the disk is full, the sign-in page says so**, and what to do about it. Signing in works again as soon as there is room.
 - An upgrade that begins while PostgreSQL or Redis is down does not go back because of that. It ends with a notice instead. When it is the new version that does not get into one of them, the old one comes back, as before.
+- The message about a disk that fills up also says what to do when nothing is free any more and nobody can sign in: one command over SSH that makes some room.
+- A backup that finds no room at all says that the disk is full. It said that its folder could not be written, which sent you to look for wrong rights.
+- The article about the firewall says what else it closes when you turn it on: the address with port 8989, and an opened PostgreSQL until Redgres has added its rules.
 - The log of Redgres says when PostgreSQL, PgBouncer or Redis is gone, why, and when it is back, with one line each.
 - **The installation brings `tar` itself** when the server has none, as with AlmaLinux 9 and 10 at Hetzner. Until now it stopped there and told you to install it first. In a terminal it asks before it does that, and with `--yes` it says so in one line. An uninstall leaves `tar` on the server, because other programs may use it by then.
 - The upgrade installs `tar`, too, when somebody removed it since the installation, and says so in one line. Until now it ended with "tar is required".

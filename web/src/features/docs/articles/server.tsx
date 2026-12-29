@@ -860,6 +860,24 @@ export function FirewallPorts() {
         <Cmd id="firewall-log" />
       </On>
       <p>
+        From then on the firewall closes two more things, unless a rule allows them:
+      </p>
+      <ul>
+        <li>
+          <strong>Port 8989</strong>, if you still open the console there. Allow it for your own address with the first
+          command of the next section, or use the console{" "}
+          <DocLink to="troubleshooting" at="The console">
+            through SSH
+          </DocLink>
+          .
+        </li>
+        <li>
+          <strong>PostgreSQL</strong>, if it is open to other computers. Redgres adds its rules within an hour. This does it
+          at once:
+        </li>
+      </ul>
+      <Cmd id="firewall-redgres-rules" />
+      <p>
         Many hosting companies have a firewall of their own in their control panel. It works as well, and both can be on.
         Then a port must be allowed in both.
       </p>

@@ -83,6 +83,28 @@ func TestAFullDiskBesideTheBackups(t *testing.T) {
 	}
 }
 
+// systemd gives the unit an empty folder that nobody can write to when it finds no room for a
+// private one.
+func TestAFullDiskWithoutAPrivateFolder(t *testing.T) {
+	disk, empty := newDisk(t, "300m"), newDisk(t, "1m")
+	j, r := testJob(t, &fakeSource{need: space{set: 1 << 20}})
+	r.catalogDir, r.free, r.scratchRoot = filepath.Join(disk, "backups"), diskFree, empty
+	resizeSet(t, r, placeSetBy(t, r, backupwork.ByTimer, hoursAgo(1), true, "app"), 1<<20)
+	if err := syscall.Mount("", empty, "", syscall.MS_REMOUNT|syscall.MS_RDONLY, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := j.run(t.Context()); failureCode(err) != backup.FailureStorage {
+		t.Errorf("with room on the disk: %v", err)
+	}
+	fill(t, filepath.Join(disk, "something else"))
+	if err := j.run(t.Context()); failureCode(err) != backup.FailureDiskFull {
+		t.Errorf("without room: %v", err)
+	}
+	if run := j.last(); run.Failed != backup.FailureDiskFull || run.NeedBytes != 257<<20 || run.FreeBytes != 0 {
+		t.Errorf("the record says %+v", run)
+	}
+}
+
 func newDisk(t *testing.T, size string) string {
 	t.Helper()
 	disk := t.TempDir()
