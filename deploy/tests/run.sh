@@ -2622,8 +2622,9 @@ release_gate_err="$(
   commands="$(/usr/bin/grep -hv '^ *#' "${deploy_dir}/build-release.sh" "${deploy_dir%/*}/scripts/"{set,sync}-version.sh | /usr/bin/grep -oE "${programs}")" || exit 1
   [[ "${commands}" == $'bun ci --ignore-scripts\nbun run build' ]] || exit 1
   if /usr/bin/grep -v '^ *#' <<<"${publish}" | /usr/bin/grep -E "${programs}"; then exit 1; fi
-  imports="$(/usr/bin/grep -oE '(from|import) *\(?"[^"]+"' "${deploy_dir%/*}/web/scripts/build.ts")" || exit 1
-  if /usr/bin/grep -vE '"(bun|node:[a-z/]+)"$' <<<"${imports}"; then exit 1; fi
+  /usr/bin/grep -Fq '"build": "bun run check && bun scripts/build.ts"' "${deploy_dir%/*}/web/package.json" || exit 1
+  imports="$(/usr/bin/grep -hoE "\\b(from|import|require) *\\(?[\"'][^\"']+[\"']" "${deploy_dir%/*}/web/scripts/"*.ts)" || exit 1
+  if /usr/bin/grep -vE '"(bun|node:[a-z/]+|\.\.?/[A-Za-z./]+)"$' <<<"${imports}"; then exit 1; fi
   # Without a lock file nothing is built.
   /usr/bin/mkdir -p "${tmpdir}/no-lock/"{deploy,web} || exit 1
   /usr/bin/cp "${deploy_dir}/build-release.sh" "${tmpdir}/no-lock/deploy/" || exit 1
