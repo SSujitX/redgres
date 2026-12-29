@@ -168,10 +168,11 @@ redgres_package_candidate() {
 }
 
 # Everything that comes with it goes into a record (state.sh), for the uninstall.
+# ARGS: PACKAGE [newest], see redgres_apt_install.
 redgres_package_install() {
   local rc=0
   redgres_record_start
-  if redgres_is_rhel; then redgres_dnf_install "$1" || rc=$?; else redgres_apt_install "$1" || rc=$?; fi
+  if redgres_is_rhel; then redgres_dnf_install "$1" || rc=$?; else redgres_apt_install "$@" || rc=$?; fi
   redgres_record_end "$1"
   return "${rc}"
 }
@@ -285,6 +286,25 @@ redgres_enable_postgres_repository() {
     redgres_disable_auto_cluster
     redgres_enable_pgdg
   fi
+}
+
+# The postgresql-common of the system brought the key of that repository. Some versions of
+# PostgreSQL are content with it, and then the one of the PostgreSQL project would wait as an
+# update as soon as the installation is over. So it comes here, before the first server. An
+# update of Redgres leaves it to the owner, who sees it on the page for updates (ADR-020).
+redgres_newest_postgres_common() {
+  local pkg policy
+  ! redgres_is_rhel || return 0
+  # apt-get update calls it a success when a server does not answer. What came next would be
+  # the PostgreSQL of the system, where it has that version.
+  policy="$(/usr/bin/apt-cache policy postgresql-common)" || return 1
+  [[ "${policy}" == *apt.postgresql.org/* ]] ||
+    redgres_die 'the package lists of the PostgreSQL project did not come. Does this server reach apt.postgresql.org?'
+  # The second one comes with that of Debian 13. What the owner holds back is not "installed"
+  # for redgres_package_installed, and stays.
+  for pkg in postgresql-common postgresql-common-dev; do
+    ! redgres_package_installed "${pkg}" || redgres_package_install "${pkg}" newest || return 1
+  done
 }
 
 # ARGS: MAJOR

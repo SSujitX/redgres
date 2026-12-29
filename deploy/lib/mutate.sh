@@ -515,18 +515,27 @@ redgres_dpkg_finish_interrupted() {
     /usr/bin/dpkg --force-confdef --force-confold --configure -a </dev/null
 }
 
+# ARGS: PACKAGE [newest]. One that is there stays as it is. With newest it becomes the one that
+# apt offers now, alone: apt 3 takes everything of the same source along, and a "postgresql" of
+# the owner would bring the server of another major version.
 redgres_apt_install() {
   local pkg="$1" status ver candidate
+  local -a alone=()
   [[ "${pkg}" =~ ^[a-z0-9][a-z0-9+.-]*$ ]] || redgres_die "invalid package name ${pkg}"
+  [[ "${2:-}" != newest ]] || alone=(-o APT::Get::Upgrade-By-Source-Package=false)
   status="$(/usr/bin/dpkg-query -W -f '${Status}' "${pkg}" 2>/dev/null || true)"
   if [[ "${status}" == *"install ok installed"* ]]; then
     ver="$(/usr/bin/dpkg-query -W -f '${Version}' "${pkg}")"
-    redgres_log "package already-correct ${pkg}=${ver}"
-    return 0
+    candidate="${ver}"
+    [[ "${2:-}" != newest ]] || candidate="$(redgres_apt_candidate "${pkg}")" || return 1
+    if [[ "${candidate}" == "${ver}" ]] || ! /usr/bin/dpkg --compare-versions "${candidate}" gt "${ver}"; then
+      redgres_log "package already-correct ${pkg}=${ver}"
+      return 0
+    fi
   fi
   candidate="$(redgres_apt_candidate "${pkg}")" || return 1
   redgres_log "pinning ${pkg}=${candidate}"
-  redgres_apt_get install -y --no-install-recommends "${pkg}=${candidate}" || return 1
+  redgres_apt_get install -y --no-install-recommends ${alone[@]+"${alone[@]}"} "${pkg}=${candidate}" || return 1
   ver="$(/usr/bin/dpkg-query -W -f '${Version}' "${pkg}")"
   [[ "${ver}" == "${candidate}" ]] || return 1
   redgres_log "installed ${pkg}=${ver}"
@@ -2002,6 +2011,8 @@ redgres_live_packages() {
   redgres_enable_postgres_repository || redgres_die 'the repository of the PostgreSQL project could not be set up'
   redgres_part 28 'package lists'
   redgres_package_refresh || redgres_die "$(redgres_package_refresh_command) failed"
+  redgres_part 31
+  redgres_newest_postgres_common || redgres_die "${tool}"
   packages="$(redgres_postgres_packages "${postgres_version}")"
   for pkg in $(/usr/bin/tac <<<"${packages}"); do
     # The server comes last and takes longest.

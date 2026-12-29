@@ -639,6 +639,16 @@ uninstall -y
 check 'what a later update of our packages brought goes, unless somebody chose or needs it' left bash old shared shop wanted
 check 'and nobody hears that it was ours' eval 'not_printed "needs now" && [[ "${rc}" -eq 0 ]]'
 
+# Debian 13: the one of the PostgreSQL project takes the place of the one that brought the key.
+# So both were asked for later than they came, and what they need came with the second one.
+complete record-common-renewed
+printf '%s\n' postgresql-client-common postgresql-common-dev makeish gclib | tee -a "${R}/packages" >>"${R}/var/lib/redgres-install/brought"
+printf 'asked %s\n' postgresql-common postgresql-common postgresql-common-dev >>"${R}/var/lib/redgres-install/brought"
+printf '%s\n' postgresql-common postgresql-common-dev >"${R}/by-hand"
+uninstall -y
+check 'the renewed postgresql-common goes, with all that it brought' left bash
+check 'and nothing of it is said to stay' eval 'not_printed "needs now" && [[ "${rc}" -eq 0 ]]'
+
 complete record-came-later-cut
 echo makeish >>"${R}/packages"
 (umask 077 && printf 'postgresql-common\nmakeish\nmine\n' >"${R}/var/lib/redgres-install/packages-go")

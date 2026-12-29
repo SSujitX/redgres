@@ -6,6 +6,11 @@ What is not released yet stands under "Unreleased": one to three sentences about
 
 ## Unreleased
 
+### Fixed
+
+- **A new server has no updates of Redgres waiting.** Right after the installation the console said "6 updates are waiting" on Debian 13, and "2 updates" on Ubuntu 26.04, because one part of PostgreSQL (`postgresql-common`) came from the system and not from the PostgreSQL project. Now the installation brings the right one. The upgrade does not change it on a server that you have already: install it there on **Updates and clean-up**.
+- When a new server with Ubuntu or Debian does not reach apt.postgresql.org, the installation stops and says so. Until now it could install the PostgreSQL of the system instead, without a word.
+
 ## 1.6.0 (2026-12-28)
 
 Redgres now tells you when something is wrong, sends your backups away from the server by itself, and has room for 10 to 20 websites. It also closes a security hole: on some servers a hacked website could become the administrator of PostgreSQL. And pgAdmin opens again from the console, one closed database no longer takes the page **Databases** down, and a Redis that is stopped no longer costs you the backup.
