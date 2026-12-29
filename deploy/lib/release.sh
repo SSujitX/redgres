@@ -1035,6 +1035,12 @@ UNCHANGED
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" && -e "$(redgres_libexec_dir)/bootstrap-ufw-remove.sh" ]]; then
     redgres_install_bootstrap_ufw_helper || redgres_log 'the helper that closes port 8989 was not refreshed'
   fi
+  # Before the restart: with it a Redis works again that a power cut has kept from starting, and
+  # without Redis this update can fail. The version before works with it, too.
+  if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_update_redis_conf >/dev/null 2>&1; then
+    ( redgres_update_redis_conf ) ||
+      redgres_log 'the start of Redis after a power cut: NOT set up. Everything runs as before; run the same command with --repair to try again'
+  fi
   # Before the restart, so the console shows the address for containers.
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_redis_network >/dev/null 2>&1; then
     redgres_redis_network /etc/redgres/redgres.env || true
@@ -1069,8 +1075,6 @@ UNCHANGED
     # In a subshell, because it holds a lock and nothing in it may end the run.
     ( redgres_update_limits ) ||
       redgres_log 'limits for many websites: NOT set up, or not all of them. Everything runs as before; run the same command with --repair to try again'
-    ( redgres_update_redis_conf ) ||
-      redgres_log 'the start of Redis after a power cut: NOT set up. Everything runs as before; run the same command with --repair to try again'
     redgres_sync_helper_units "${REDGRES_OPT_ROOT}/current/redgres" ||
       redgres_log 'Terminal, Logs, Updates and database access of the console: NOT set up. The application itself is updated; run the same command with --repair to try again'
     redgres_ensure_activity_rights || true
