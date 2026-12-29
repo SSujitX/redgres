@@ -103,6 +103,18 @@ clone() {
     git fetch -q --depth 1 '${from[0]}' '${from[1]}' && git -c advice.detachedHead=false checkout -q FETCH_HEAD"
 }
 
+# Ubuntu and Debian, right after the installation. What the image of the system had before is some
+# weeks old and may wait, but nothing that Redgres brought.
+nothing_waits() {
+  [[ "${ID}" != almalinux ]] || return 0
+  is 'postgresql-common comes from the PostgreSQL project' yes "$([[ "$(dpkg-query -W -f '${Version}' postgresql-common)" == *.pgdg* ]] && echo yes)"
+  is 'nothing that came with Redgres waits as an update' '' "$(LC_ALL=C apt-get -s --with-new-pkgs upgrade 2>/dev/null |
+    awk 'NR == FNR { ours[$1]; next } $1 == "Inst" && ($2 in ours) { print $2 }' /var/lib/redgres-install/brought - || echo 'apt-get did not answer')"
+  # The postgresql-common of Debian 13 brought the first one. A newer one of it brings the second.
+  is 'no programs to build with came along' '' "$(dpkg-query -W -f '${db:Status-Status} ${Package}\n' postgresql-common-dev make-guile 2>/dev/null |
+    awk 'NR == FNR { ours[$1]; next } $1 == "installed" && ($2 in ours) { print $2 }' /var/lib/redgres-install/brought -)"
+}
+
 install_it() {
   local start="${SECONDS}"
   # On a terminal, because the installer shows the link for the account only there. A release
@@ -120,6 +132,7 @@ install_it() {
   echo "ok     the installation, $((SECONDS - start)) s"
   is 'the log of the installation is only for root' 'root:root 600' "$(stat -c '%U:%G %a' /var/lib/redgres-install/install.log)"
   is 'no link in the log' 0 "$(grep -c 'setup#' /var/lib/redgres-install/install.log)"
+  nothing_waits
   [[ "${2:-}" != empty ]] || return 0
   [[ -s owner.pass ]] || sed -n 's/^  http:.*\/setup#//p' install.log | ./console.py account || return 1
   /opt/redgres/current/redgres terminal on --password-stdin <owner.pass >last.log 2>&1

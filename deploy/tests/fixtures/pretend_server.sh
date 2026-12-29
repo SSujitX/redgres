@@ -57,6 +57,7 @@ redgres_package_candidate() { printf '1.0'; }
 redgres_package_install() { pretend_step "apt-get install $1" && redgres_apt_get install -y "$1"; }
 redgres_install_base_packages() { redgres_apt_get install -y base; }
 redgres_enable_postgres_repository() { pretend 'the repository'; }
+redgres_newest_postgres_common() { pretend 'postgresql-common'; }
 redgres_install_docker_packages() { redgres_apt_get install -y docker.io; }
 
 eval "as_installed_$(declare -f redgres_run_quiet)"

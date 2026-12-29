@@ -1120,7 +1120,34 @@ def versions():
     return found
 
 
+def as_1_6_0():
+    """Debian 13 and Ubuntu 26.04: puts the postgresql-common of the system back, as 1.6.0 left it.
+    Servers of that time get the right one through these updates. And without it there may be
+    nothing to update, when the image of the system is from today."""
+    here, offered = versions(), [line.split("|") for line in run(["apt-cache", "madison", "postgresql-common"]).splitlines()]
+    old = next((f[1].strip() for f in offered if len(f) == 3 and "apt.postgresql.org" not in f[2]), "")
+    names = ["postgresql-common", "postgresql-client-common"]
+    if old and re.search("^Depends:.* postgresql-common-dev ", run(["apt-cache", "show", "postgresql-common=" + old]), re.M):
+        names.append("postgresql-common-dev")
+    command = ["apt-get", "-o", "DPkg::Lock::Timeout=60", "-o", "Dpkg::Options::=--force-confold", "-y", "--allow-downgrades",
+               "--no-install-recommends", "install"] + [name + "=" + old for name in names]
+    plan = run(command + ["-s"], LC_ALL="C")
+    # On the other systems PostgreSQL needs a newer one, and would go.
+    if not old or "\nInst postgresql-common " not in plan or "\nRemv " in plan:
+        note("the postgresql-common of this system cannot take the place of the newer one: " + " ".join(plan.split())[-200:])
+        return
+    marked = run(["apt-mark", "showauto"]).split()
+    by_itself = [name for name in names if name in marked or name not in here]
+    out = run(command, LC_ALL="C", DEBIAN_FRONTEND="noninteractive", NEEDRESTART_SUSPEND="1")
+    if by_itself:
+        run(["apt-mark", "auto"] + by_itself)
+    now = versions()
+    ok("the postgresql-common that 1.6.0 left here", all(now.get(name) == {old} for name in names), out[-400:])
+
+
 def updates():
+    if os.path.exists("/usr/bin/apt-get"):
+        as_1_6_0()
     r = act("check")
     if not ok("look for updates", r["failed"] == "", r["failed"]):
         return
@@ -1135,11 +1162,13 @@ def updates():
         return
     if not ok("there is something to update", wanted, "nothing"):
         return
+    before = started()
     r = act("update", {"plan": state["plan"], "scope": "all", "databases": False, "owner_password": owner()})
     ok("install %s updates, %d s" % (r.get("updated"), r.get("took", 0)), r["failed"] == "" and r["updated"] > 0, r["failed"])
     now = versions()
     wrong = [p["name"] for p in wanted if p["to"] not in now.get(p["name"].split(":")[0], ()) and "0:" + p["to"] not in now.get(p["name"], ())]
     ok("each has the version that was shown", not wrong, wrong[:10])
+    ok("PostgreSQL kept running", started() == before, "it restarted")
     state = care()["state"]
     note("%d updates left; restart needed: %s %s" % (state["package_count"], state["reboot_needed"], " ".join(state["reboot_for"] or [])[:200]))
 
