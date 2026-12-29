@@ -135,7 +135,7 @@ bash deploy/tests/run.sh                        # Linux, as root in a throwaway 
 
 The `Makefile` has a target for each. A build with the embedded page is `bun run build` in `web/`, which checks the types first, and then `go build ./cmd/redgres`.
 
-The unit tests of the page run with `bun test` in jsdom, each file in a page of its own ([ADR-037](decisions/ADR-037-bun-for-the-page.md)). They import from `vitest`, a module that Bun has built in. `bun run test LogsPage -t "read"` runs a part of them. A test that has seen what it wanted while its page still loads ends with `await settled()` (`web/src/test/settled.ts`), or React complains.
+The unit tests of the page run with `bun run test` in jsdom, each file in a page of its own ([ADR-037](decisions/ADR-037-bun-for-the-page.md)). A bare `bun test` lacks `--parallel`: all files share one page then, and one finds what another left behind. They import from `vitest`, a module that Bun has built in. `bun run test LogsPage -t "read"` runs a part of them. A test that has seen what it wanted while its page still loads ends with `await settled()` (`web/src/test/settled.ts`), or React complains.
 
 | Workflow | Starts | Runs |
 |---|---|---|

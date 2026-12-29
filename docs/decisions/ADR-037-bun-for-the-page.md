@@ -33,7 +33,7 @@ On one machine of GitHub with 4 processors, the middle of several runs:
 | Page tests, Chromium | 50 s for a sixth of them | 49 s |
 | Linter, formatter | none | 0.1 s, 0.1 s |
 
-All 2176 unit tests are still there, and 7 new ones for the made page. All page tests pass in Chromium, Firefox and WebKit on machines without Node.
+All 2176 unit tests are still there, and 8 new ones for the made page. All page tests pass in Chromium, Firefox and WebKit on machines without Node.
 
 The page itself, from 1.6.1 as it stood on that day, built both ways and installed one after the other on a virtual machine. In bytes, plain and as Redgres sends them with gzip:
 
@@ -54,11 +54,12 @@ The rules of both style sheets, read by a browser, say the same: 2361 rules each
 
 - **Fonts as `data:`.** By default Bun puts what CSS names into the CSS. The Content-Security-Policy refuses such fonts, and the CSS was 3.5 times as large. The loader `copy` keeps them as files, and `index.html` names the same ones.
 - **Addresses of `public/` in `index.html`.** Bun wants to find each on the disk. Neither `external` nor a plugin changes that, so `build.ts` hides them and puts them back. The server for development gives them its whole address.
-- **Prefixes.** Bun 1.5.0 writes no `-webkit-` for `user-select`, `mask` and `text-decoration`, also when `cssTarget` names a browser that needs it. Without it Safari let people select what they should not, showed no wavy line in the terminal, and Chrome before 120 a square in the place of an icon. `web/scripts/prefixes.ts` writes them twice.
+- **Prefixes.** Bun 1.5.0 writes no `-webkit-` for `user-select`, `mask` and `text-decoration`, also when `cssTarget` names a browser that needs it. Without it Safari let people select what they should not, showed no wavy line in the terminal, and Chrome before 120 a square in the place of an icon. `web/scripts/prefixes.ts` writes them twice. Bun leaves out others as well, such as `backdrop-filter` and `hyphens`. Nothing here uses them, and `build.test.ts` fails when something does without its prefix.
 - **Styles of a part that is loaded later.** Bun puts them into the main sheet and makes a second file that nothing asks for. So the sheet of xterm.js stands in `globals.css`.
 - **An unknown key in `bunfig.toml`** says nothing. `timeout` under `[test]` is one, so the 15 seconds stand in `web/src/test/setup.ts`.
 - **Warnings of React about `act(...)`** in the output of the tests were not new. Vitest wrote exactly 100 on GitHub, and left them out only where an AI runs it. They came from 45 tests that ended while their page still loaded. These wait for it now.
 - **On Windows** Bun fails to remove a relative path that is not there (`EINVAL`), so the scripts use whole paths. And Windows does not remove a folder that a running Redgres has open, so the build empties it.
+- **On Windows, a change of branch under `bun run dev`** often left the page blank until the broken file was saved again. git takes a file away and writes it anew, and when Bun reads it in between, it can miss that the file is back. So `web/scripts/dev.ts` gives a file that came back a new date. Linux does not have this.
 
 ## Consequences
 
@@ -68,7 +69,13 @@ The rules of both style sheets, read by a browser, say the same: 2361 rules each
 
 ## Going back
 
-Nothing in `web/src` depends on Bun. The tests import from `vitest`, and what is bundled is ordinary TypeScript and CSS. Going back means to undo the commits of this decision, or to put back `package.json`, a lock file (`npm install --package-lock-only` with the versions of `bun.lock`), `vite.config.ts` and the scripts. A server notices nothing of it, because it gets the made page.
+Nothing in `web/src` depends on Bun. The tests import from `vitest`, and what is bundled is ordinary TypeScript and CSS. Going back means to undo the commits of this decision, or by hand, with the files as 1.6.1 has them:
+
+- In `web/`: `package.json`, `vite.config.ts`, `tsconfig.json`, `tsconfig.node.json`, `playwright.config.ts`, `.nvmrc`, `scripts/`, and a lock file from `npm install --package-lock-only` with the versions of `bun.lock`.
+- Outside of it: `deploy/build-release.sh`, `scripts/sync-version.sh`, the workflows, and what the tests in `deploy/tests` say about Bun.
+- `scripts/bun.sha256` has to go. By that file alone `install-dev.sh` decides whether a commit gets Bun or Node, so one that keeps it is not built.
+
+A server notices nothing of it, because it gets the made page.
 
 ## Alternatives
 
