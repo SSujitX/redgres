@@ -253,7 +253,9 @@ EOF
 redgres_write_drop_in() {
   local dir
   dir="$(redgres_systemd_unit_dir)/$1.d"
-  /usr/bin/install -d -m 0755 "${dir}" && redgres_write_file "${dir}/redgres.conf" 644 root
+  /usr/bin/install -d -m 0755 "${dir}" && redgres_write_file "${dir}/redgres.conf" 644 root || return 1
+  # SELinux knows the folder of PostgreSQL by its name, and gives it a label of its own.
+  ! declare -F redgres_rhel_restore_labels >/dev/null || redgres_rhel_restore_labels "${dir}"
 }
 
 # For a server that an older version installed. PostgreSQL and PgBouncer run meanwhile: both
