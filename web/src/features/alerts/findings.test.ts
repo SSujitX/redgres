@@ -38,6 +38,8 @@ it("sends nobody to restart what a restart does not help, or what the page canno
     expect(page(id, "auth_failed")).toBe("logs");
     expect(page(id, "permission_denied")).toBe("logs");
   }
+  expect(page("redis_down")).toBe("updates");
+  expect(["starting", "auth_failed", "wrong_version"].map((reason) => page("redis_down", reason))).toEqual(["logs", "logs", "logs"]);
   expect([page("pgadmin_down"), page("redis_insight_down")]).toEqual(["logs", "logs"]);
 });
 

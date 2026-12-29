@@ -63,8 +63,8 @@ export function AlertsArticle() {
       <H2>What Redgres checks</H2>
       <Terms>
         <Term name="Services">
-          PostgreSQL, PgBouncer, Redis, pgAdmin or Redis Insight does not answer three times in a row. Or PostgreSQL or
-          PgBouncer runs, but all its connections are in use.
+          PostgreSQL, PgBouncer, Redis, pgAdmin or Redis Insight does not answer three times in a row. Or one of the
+          first three runs and refuses: all its connections are in use, or it is still starting.
         </Term>
         <Term name="Disk">Less than 10% or less than 2 GB is free where the databases, the backups or the system lie.</Term>
         <Term name="Memory">More than 90% has been in use for ten minutes.</Term>
@@ -243,8 +243,8 @@ export function AlertsArticle() {
         does not answer. Another service gets no more calls then, so it reports the server as well.
       </p>
       <p>
-        A watch service is also the only one that tells you when the server has restarted and PostgreSQL or Redis does not
-        come up: the console does not start without them. Sign in to the server as root and read the logs. See{" "}
+        When PostgreSQL or Redis does not come up after a restart of the server, the console does, and tells you itself.
+        Sign in as always: <Ui>Overview</Ui> says what is wrong, and <Ui>Logs</Ui> has the reason. See{" "}
         <DocLink to="services" at="If a service does not start">
           If a service does not start
         </DocLink>

@@ -143,7 +143,7 @@ func TestOnceAtTheStartOnceADayOnceAtTheEnd(t *testing.T) {
 	text := s.out.whole[0]
 	s.told("a: web-1: Redis does not answer")
 	s.open(RedisDown)
-	want := "Redis does not answer, so caches, sessions and queues do not work.\nSince 28 December 2026, 12:17 UTC.\n" + restartHelp
+	want := "Redis does not answer, so caches, sessions and queues do not work.\nSince 28 December 2026, 12:17 UTC.\n" + wordsOf[RedisDown].help
 	if text.Text != want || !text.Serious || text.Kind != notify.Trouble {
 		t.Errorf("said %q", text.Text)
 	}

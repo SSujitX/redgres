@@ -48,11 +48,8 @@ func OpenBackup(ctx context.Context, cfg config.Config) (*BackupClient, error) {
 		return nil, ErrNotConfigured
 	}
 	client := &BackupClient{inner: redis.NewClient(opts)}
-	info, err := client.info(ctx, "server")
-	if err == nil {
-		err = checkServerSeries(info, cfg.RedisExpectedSeries)
-	}
-	if err != nil {
+	// The first question opens the connection, which checks what it has reached.
+	if _, err := client.info(ctx, "server"); err != nil {
 		client.Close()
 		return nil, err
 	}
@@ -195,7 +192,7 @@ func backupError(ctx context.Context, err error) error {
 	if strings.HasPrefix(err.Error(), "NOPERM") {
 		return ErrBackupPermission
 	}
-	return ErrUnavailable
+	return classifyRedisError(err)
 }
 
 func sleep(ctx context.Context, d time.Duration) error {

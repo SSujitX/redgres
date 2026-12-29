@@ -284,9 +284,22 @@ func TestTurnedOnTwiceAtOnce(t *testing.T) {
 	}
 }
 
+// The clock of the server ran a day ahead during the wrong codes and was set right.
 func TestCodePauseWithAClockSetBack(t *testing.T) {
-	if got := codePause(freeWrongCodes, stepDay.Format(time.RFC3339Nano), stepDay.Add(-time.Hour)); got != time.Second {
-		t.Fatalf("pause %v", got)
+	step, _, secret, _ := twoStepOn(t)
+	ahead := stepDay.Add(24 * time.Hour)
+	for range freeWrongCodes {
+		if _, err := step.Use("000000", true, ahead); !errors.Is(err, ErrCodeWrong) {
+			t.Fatal(err)
+		}
+	}
+	now := stepDay.Add(time.Minute)
+	if _, err := step.Use(codeAt(secret, now), false, now); RateLimitRemaining(err) != time.Second {
+		t.Fatalf("a pause of %v, want a second", RateLimitRemaining(err))
+	}
+	now = now.Add(2 * time.Second)
+	if _, err := step.Use(codeAt(secret, now), false, now); err != nil {
+		t.Fatalf("the pause does not end: %v", err)
 	}
 }
 

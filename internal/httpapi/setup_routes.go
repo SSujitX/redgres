@@ -70,7 +70,7 @@ func (s *Server) reserveSetupAttempt(w http.ResponseWriter, r *http.Request, now
 	}
 	remaining := auth.RateLimitRemaining(err)
 	if remaining <= 0 {
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
+		s.writeNoRecords(w, r)
 		return false
 	}
 	if s.lockouts.first("setup|"+visitorFrom(r).counted(), now, remaining) {
@@ -95,7 +95,7 @@ func (s *Server) writeSetupError(w http.ResponseWriter, r *http.Request, err err
 	case errors.Is(err, auth.ErrPasswordTooLong):
 		weak("password", "too_long", "Password is too long")
 	default:
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
+		s.writeNoRecords(w, r)
 	}
 }
 

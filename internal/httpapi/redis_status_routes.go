@@ -32,15 +32,9 @@ func (s *Server) handleRedisStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		reason := "unreachable"
-		if errors.Is(err, redisadmin.ErrAuthFailed) {
-			reason = "auth_failed"
-		} else if errors.Is(err, redisadmin.ErrPermissionDenied) {
-			reason = "permission_denied"
-		}
 		s.writeJSON(w, r, http.StatusOK, redisStatusBody{
 			State:     "unavailable",
-			Reason:    reason,
+			Reason:    redisFailureReason(err),
 			RequestID: requestID(r),
 		})
 		return

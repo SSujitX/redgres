@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/SSujitX/redgres/internal/config"
 )
@@ -36,7 +35,7 @@ func TestServicePingMapsMemoryPingErr(t *testing.T) {
 }
 
 func TestOpenNotConfiguredDevelopmentReturnsNilService(t *testing.T) {
-	svc, closeFn, err := Open(context.Background(), config.Config{})
+	svc, closeFn, err := Open(config.Config{})
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -47,7 +46,7 @@ func TestOpenNotConfiguredDevelopmentReturnsNilService(t *testing.T) {
 }
 
 func TestOpenProductionWithoutURLFileFailClosed(t *testing.T) {
-	_, _, err := Open(context.Background(), config.Config{Environment: config.EnvironmentProduction})
+	_, _, err := Open(config.Config{Environment: config.EnvironmentProduction})
 	if err == nil {
 		t.Fatal("expected production Open without Redis URL file to fail")
 	}
@@ -60,63 +59,12 @@ func TestOpenProductionWithoutURLFileFailClosed(t *testing.T) {
 	}
 }
 
-func TestOpenValidURLUnusedHighPortFailsClosedOnINFO(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "redis-admin-url")
-	if err := os.WriteFile(path, []byte("redis://127.0.0.1:61999/0\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	_, _, err := Open(context.Background(), config.Config{RedisAdminURLFile: path})
-	if !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("Open err = %v", err)
-	}
-	assertNoRedisCanary(t, err.Error())
-	if strings.Contains(err.Error(), "61999") || strings.Contains(err.Error(), "127.0.0.1") {
-		t.Fatalf("leaked address: %v", err)
-	}
-}
-
-func TestOpenUnreachableURLDoesNotEchoAdminUsername(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "redis-admin-url")
-	if err := os.WriteFile(path, []byte("redis://ops_admin@127.0.0.1:61999/0\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	svc, _, err := Open(context.Background(), config.Config{RedisAdminURLFile: path})
-	if svc != nil {
-		t.Fatal("expected nil Service on unreachable Redis")
-	}
-	if !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("Open err = %v", err)
-	}
-	assertNoRedisCanary(t, err.Error())
-	if strings.Contains(err.Error(), "ops_admin") || strings.Contains(err.Error(), "61999") || strings.Contains(err.Error(), "127.0.0.1") {
-		t.Fatalf("leaked identity: %v", err)
-	}
-}
-
-func TestOpenCanceledContextFailsClosed(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "redis-admin-url")
-	if err := os.WriteFile(path, []byte("redis://127.0.0.1:61999/0\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	start := time.Now()
-	_, _, err := Open(ctx, config.Config{RedisAdminURLFile: path})
-	if !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("Open err = %v", err)
-	}
-	if time.Since(start) > time.Second {
-		t.Fatal("Open did not honor canceled caller context")
-	}
-	assertNoRedisCanary(t, err.Error())
-}
-
 func TestOpenCanaryURLAbsentFromErrors(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "redis-admin-url")
 	if err := os.WriteFile(path, []byte("rediss://:canary-secret@10.0.0.1:6379/0\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, _, err := Open(context.Background(), config.Config{
+	_, _, err := Open(config.Config{
 		Environment:       config.EnvironmentProduction,
 		RedisAdminURLFile: path,
 	})
@@ -142,7 +90,7 @@ func TestOpenRejectsSymlinkedURLFileWithoutReadingTarget(t *testing.T) {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
 
-	_, _, err := Open(context.Background(), config.Config{RedisAdminURLFile: path})
+	_, _, err := Open(config.Config{RedisAdminURLFile: path})
 	if err == nil {
 		t.Fatal("expected symlink to fail")
 	}
@@ -160,7 +108,7 @@ func TestOpenRejectsNonRegularURLFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, _, err := Open(context.Background(), config.Config{RedisAdminURLFile: path})
+	_, _, err := Open(config.Config{RedisAdminURLFile: path})
 	if err == nil {
 		t.Fatal("expected non-regular URL file to fail")
 	}
@@ -233,13 +181,45 @@ func TestServiceStatusClassifiesPingAuthNOPERMAndDial(t *testing.T) {
 	}
 }
 
-func TestServicePingStillMapsAuthToUnavailable(t *testing.T) {
-	svc := NewService(&MemoryClient{PingErr: errors.New("NOAUTH Authentication required. password=canary-secret")})
-	err := svc.Ping(context.Background())
-	if !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("err = %v", err)
+func TestServicePingTellsAnAnswerFromSilence(t *testing.T) {
+	for answer, want := range map[string]error{
+		"NOAUTH Authentication required. password=canary-secret":                    ErrAuthFailed,
+		"WRONGPASS invalid username-password pair. password=canary-secret":          ErrAuthFailed,
+		"NOPERM this user has no permissions to run the 'ping' command canary":      ErrPermissionDenied,
+		"LOADING Redis is loading the dataset in memory":                            ErrStarting,
+		"BUSY Redis is busy running a script. You can only call SCRIPT KILL canary": ErrUnavailable,
+		"dial tcp 10.0.0.1:6379: connect: connection refused":                       ErrUnavailable,
+	} {
+		err := NewService(&MemoryClient{PingErr: errors.New(answer)}).Ping(context.Background())
+		if err != want {
+			t.Fatalf("%s: %v, want %v", answer, err, want)
+		}
+		if !errors.Is(err, ErrUnavailable) {
+			t.Fatalf("%s: %v is no 503", answer, err)
+		}
+		assertNoRedisCanary(t, err.Error())
 	}
-	assertNoRedisCanary(t, err.Error())
+}
+
+// With a full disk Redis refuses PING like a change, and answers every question as always.
+func TestRedisThatCannotSaveAnswers(t *testing.T) {
+	client := &MemoryClient{
+		PingErr:  errors.New("MISCONF Redis is configured to save RDB snapshots, but it's currently unable to persist to disk."),
+		InfoText: sampleRedisInfo + "rdb_last_bgsave_status:err\r\n",
+		Size:     50,
+	}
+	svc := NewService(client)
+	if err := svc.Ping(context.Background()); err != nil {
+		t.Fatalf("Ping = %v", err)
+	}
+	m, err := svc.Status(context.Background())
+	if err != nil || !m.CannotSave || m.DBSize != 50 {
+		t.Fatalf("Status = %#v, %v", m, err)
+	}
+	client.InfoErr = errors.New("dial tcp 10.0.0.1:6379: connect: connection refused")
+	if _, err := svc.Status(context.Background()); err != ErrUnavailable {
+		t.Fatalf("Status of one that went away = %v", err)
+	}
 }
 
 func TestServiceStatusPingOKInfoNOPERM(t *testing.T) {
@@ -344,7 +324,7 @@ func TestOpenSkipVerifyRedissRejectedAllEnvironments(t *testing.T) {
 	if err := os.WriteFile(path, []byte(skipVerifyCanaryURL+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	svc, closeFn, err := Open(context.Background(), config.Config{RedisAdminURLFile: path})
+	svc, closeFn, err := Open(config.Config{RedisAdminURLFile: path})
 	if closeFn != nil {
 		defer closeFn()
 	}
@@ -363,7 +343,7 @@ func TestOpenProductionWorldReadableStillFailClosed(t *testing.T) {
 	if err := os.WriteFile(path, []byte(skipVerifyCanaryURL+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	svc, closeFn, err := Open(context.Background(), config.Config{
+	svc, closeFn, err := Open(config.Config{
 		Environment:       config.EnvironmentProduction,
 		RedisAdminURLFile: path,
 	})

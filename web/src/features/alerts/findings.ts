@@ -50,6 +50,8 @@ function backup(params: Params, now: number): string {
 
 const postgresKeepsOut = "PostgreSQL does not let Redgres in. Applications with a pooled connection may get an error too.";
 const pgBouncerKeepsOut = "PgBouncer does not let Redgres in. Applications with a pooled connection may get an error too.";
+const redisKeepsOut =
+  "Redis does not let Redgres in, so the console cannot manage it. Applications have their own users and may still work.";
 
 /** It runs, and lets nobody in or not the console. */
 const postgresRefuses: Record<string, string> = {
@@ -57,12 +59,20 @@ const postgresRefuses: Record<string, string> = {
   starting: "PostgreSQL is starting or stopping. Until that is over, no website can reach its database.",
   auth_failed: postgresKeepsOut,
   permission_denied: postgresKeepsOut,
+  wrong_version: "Another version of PostgreSQL runs than Redgres expects, so Redgres does not use it.",
 };
 
 const pgBouncerRefuses: Record<string, string> = {
   too_many_connections: "All connections of PgBouncer are in use, so applications with a pooled connection get an error.",
   auth_failed: pgBouncerKeepsOut,
   permission_denied: pgBouncerKeepsOut,
+};
+
+const redisRefuses: Record<string, string> = {
+  starting: "Redis is starting and reads its data. Until that is over, caches, sessions and queues do not work.",
+  auth_failed: redisKeepsOut,
+  permission_denied: redisKeepsOut,
+  wrong_version: "Another version of Redis runs than Redgres expects, so Redgres does not use it.",
 };
 
 const wrongCertificate: Record<string, string> = {
@@ -106,7 +116,7 @@ const sentences: Record<string, string | ((params: Params, now: number) => strin
     postgresRefuses[reason] ?? "PostgreSQL does not answer, so no website can reach its database.",
   pgbouncer_down: ({ reason = "" }) =>
     pgBouncerRefuses[reason] ?? "PgBouncer does not answer, so applications with a pooled connection cannot reach their databases.",
-  redis_down: "Redis does not answer, so caches, sessions and queues do not work.",
+  redis_down: ({ reason = "" }) => redisRefuses[reason] ?? "Redis does not answer, so caches, sessions and queues do not work.",
   disk_databases: disk,
   disk_backups: disk,
   disk_system: disk,
@@ -160,6 +170,7 @@ const refusalPlaces: Record<string, Place> = {
   starting: logs,
   auth_failed: logs,
   permission_denied: logs,
+  wrong_version: logs,
 };
 const service = ({ reason = "" }: Params) => refusalPlaces[reason] ?? restart;
 
@@ -167,7 +178,7 @@ const places: Record<string, Place | ((params: Params) => Place)> = {
   records_down: logs,
   postgres_down: service,
   pgbouncer_down: service,
-  redis_down: restart,
+  redis_down: service,
   disk_databases: clean,
   disk_backups: clean,
   disk_system: clean,

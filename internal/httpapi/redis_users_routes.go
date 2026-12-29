@@ -456,7 +456,7 @@ func (s *Server) writeRedisEnableError(w http.ResponseWriter, r *http.Request, e
 	case errors.Is(err, redisadmin.ErrInvalidUsername):
 		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Invalid username")
 	default:
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, redisUnavailableMessage)
+		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, redisProblem(err))
 	}
 }
 
@@ -481,7 +481,7 @@ func (s *Server) writeRedisUpdateError(w http.ResponseWriter, r *http.Request, e
 	case errors.Is(err, redisadmin.ErrInvalidUsername):
 		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Invalid username")
 	default:
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, redisUnavailableMessage)
+		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, redisProblem(err))
 	}
 }
 
@@ -522,7 +522,7 @@ func (s *Server) writeRedisCreateError(w http.ResponseWriter, r *http.Request, e
 	case errors.Is(err, redisadmin.ErrConflict):
 		s.writeError(w, r, http.StatusConflict, CodeConflict, "Redis user already exists")
 	default:
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, redisUnavailableMessage)
+		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, redisProblem(err))
 	}
 }
 
@@ -587,13 +587,20 @@ func (s *Server) handleRedisUser(w http.ResponseWriter, r *http.Request) {
 }
 
 func redisFailureReason(err error) string {
-	if errors.Is(err, redisadmin.ErrAuthFailed) {
-		return "auth_failed"
-	}
-	if errors.Is(err, redisadmin.ErrPermissionDenied) {
-		return "permission_denied"
+	var refused redisadmin.Unavailable
+	if errors.As(err, &refused) {
+		return refused.Reason
 	}
 	return "unreachable"
+}
+
+// redisProblem is what Redis answered instead of doing it, or that it did not answer.
+func redisProblem(err error) string {
+	var refused redisadmin.Unavailable
+	if errors.As(err, &refused) {
+		return refused.Message
+	}
+	return redisUnavailableMessage
 }
 
 func toRedisUserSummary(u redisadmin.User) redisUserSummary {

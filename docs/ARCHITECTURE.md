@@ -24,6 +24,7 @@ The tunnel carries the console and the expert tools only. PostgreSQL stays close
 ## 2. Parts
 
 - One Go binary, `redgres`, serves `/api/v1/*`, `POST /mcp` and the embedded React files. The same binary, started by systemd as root, is each root job and helper.
+- The console starts also while PostgreSQL, PgBouncer or Redis does not answer, and asks them nothing at the start. Each new connection checks the version it has reached (`internal/postgresadmin/adapter.go`, `internal/redisadmin/adapter.go`), and what needs one that is down answers `503` or `unavailable`, never an empty list. Only settings that cannot work end the start.
 - One SQLite database holds the state of the console, never a credential of a project.
 - PostgreSQL and PgBouncer run on the host, Redis in Docker with its data on the host. [COMPATIBILITY.md](COMPATIBILITY.md) says which versions and systems.
 - pgAdmin and Redis Insight are optional and isolated. `internal/toolgate` makes one-time launch tickets and runs a loopback proxy for each tool; nothing of them is served on the address of the console ([ADR-014](decisions/ADR-014-expert-tool-launch.md)).

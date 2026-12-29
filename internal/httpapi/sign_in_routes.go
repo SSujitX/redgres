@@ -234,6 +234,11 @@ func (s *Server) writeStorageError(w http.ResponseWriter, r *http.Request) {
 	s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 }
 
+// writeNoRecords is for a page that nobody can get past: no other one says what to do then.
+func (s *Server) writeNoRecords(w http.ResponseWriter, r *http.Request) {
+	s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, noRecordsMessage)
+}
+
 // knownVisitor reports whether the owner signed in from there before, or whether it is root
 // on this server, who comes through SSH. The brake for everybody else never holds them.
 func (s *Server) knownVisitor(r *http.Request, now time.Time) (bool, error) {
@@ -275,7 +280,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	store := auth.AttemptStore{DB: s.db}
 	ipRemaining, err := store.IPLockoutRemaining(ip, time.Now().UTC())
 	if err != nil {
-		s.writeStorageError(w, r)
+		s.writeNoRecords(w, r)
 		return
 	}
 	if ipRemaining > 0 {
@@ -285,7 +290,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().UTC()
 	waits, err := s.hasToWait(r, now)
 	if err != nil {
-		s.writeStorageError(w, r)
+		s.writeNoRecords(w, r)
 		return
 	}
 	if waits {
@@ -309,7 +314,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		s.writeStorageError(w, r)
+		s.writeNoRecords(w, r)
 		return
 	}
 	if waits && !s.signIns.waitTurn(r.Context()) {
@@ -319,7 +324,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	owner, lookupErr := auth.LookupOwnerByUsername(s.db, username)
 	if lookupErr != nil && !errors.Is(lookupErr, sql.ErrNoRows) {
 		_ = store.Release(attempt) // nobody looked at the password
-		s.writeStorageError(w, r)
+		s.writeNoRecords(w, r)
 		return
 	}
 	wrong := lookupErr
@@ -336,7 +341,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 	status, err := s.twoStep().Status()
 	if err != nil {
-		s.writeStorageError(w, r)
+		s.writeNoRecords(w, r)
 		return
 	}
 	if !status.On {
@@ -345,7 +350,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	// The right password alone is no sign-in, so what was counted before stays.
 	if err := store.Release(attempt); err != nil {
-		s.writeStorageError(w, r)
+		s.writeNoRecords(w, r)
 		return
 	}
 	token, err := s.signIns.begin(owner, visitorFrom(r).counted(), ip, requestID(r), now)
@@ -395,7 +400,7 @@ func (s *Server) handleLoginCode(w http.ResponseWriter, r *http.Request) {
 		var err error
 		owner, err = auth.LookupOwnerByUsername(s.db, pending.username)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			s.writeStorageError(w, r)
+			s.writeNoRecords(w, r)
 			return
 		}
 		sum := sha256.Sum256([]byte(owner.PasswordHash))
@@ -433,7 +438,7 @@ func (s *Server) handleLoginCode(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, auth.ErrTwoStepKey):
 		s.writeError(w, r, http.StatusConflict, CodeConflict, twoStepKeyLostMessage)
 	default:
-		s.writeStorageError(w, r)
+		s.writeNoRecords(w, r)
 	}
 }
 
@@ -478,13 +483,13 @@ func (s *Server) signInExpired(w http.ResponseWriter, r *http.Request, token str
 func (s *Server) finishSignIn(w http.ResponseWriter, r *http.Request, owner auth.Owner, secondStep string) {
 	from, now := visitorFrom(r), time.Now().UTC()
 	if err := (auth.AttemptStore{DB: s.db}).RecordSuccess(owner.Username, from.counted(), now); err != nil {
-		s.writeStorageError(w, r)
+		s.writeNoRecords(w, r)
 		return
 	}
 	issued, err := auth.SignIn(s.db, auth.SignedIn{Owner: owner, ClientIP: from.ip(), Counted: from.counted(), SecondStep: secondStep, RequestID: requestID(r)},
 		s.cfg.SessionTTL, s.cfg.AbsoluteSessionTTL, now)
 	if err != nil {
-		s.writeStorageError(w, r)
+		s.writeNoRecords(w, r)
 		return
 	}
 	// Before the cookie is set, so that it is Secure already.

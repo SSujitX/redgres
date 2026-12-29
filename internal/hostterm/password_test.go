@@ -88,7 +88,8 @@ func TestWrongPasswordsLock(t *testing.T) {
 		wrong(min(2*want, longestWait))
 	}
 	// A clock that goes back a year does not lock the terminal for a year.
-	if wait, _ := p.Wait(now.AddDate(-1, 0, 0)); wait > longestWait {
+	now = now.AddDate(-1, 0, 0)
+	if wait, _ := p.Wait(now); wait <= 0 || wait > longestWait {
 		t.Fatalf("wait = %v after the clock went back", wait)
 	}
 	now = now.Add(longestWait)

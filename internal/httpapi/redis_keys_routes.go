@@ -272,7 +272,7 @@ func (s *Server) writeRedisKeyReadError(w http.ResponseWriter, r *http.Request, 
 	case errors.Is(err, redisadmin.ErrPermissionDenied):
 		s.writeError(w, r, http.StatusForbidden, CodeForbidden, redisKeyDeniedMessage)
 	default:
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, redisUnavailableMessage)
+		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, redisProblem(err))
 	}
 }
 
@@ -293,7 +293,7 @@ func (s *Server) writeRedisKeyChangeError(w http.ResponseWriter, r *http.Request
 	case errors.Is(err, redisadmin.ErrOutcomeUnknown):
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, redisKeyUnknownMessage)
 	default:
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, redisUnavailableMessage)
+		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, redisProblem(err))
 	}
 }
 

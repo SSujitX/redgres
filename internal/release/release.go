@@ -109,13 +109,6 @@ func SupportedPostgreSQLMajor(major int) bool { return slices.Contains(PostgreSQ
 
 func SupportedRedisSeries(series string) bool { return slices.Contains(redisSeries, series) }
 
-func PostgreSQLMajorFromVersionNum(versionNum int) (int, bool) {
-	if versionNum <= 0 {
-		return 0, false
-	}
-	return versionNum / 10000, true
-}
-
 func RedisSeriesFromVersion(redisVersion string) (string, error) {
 	parts := strings.Split(redisVersion, ".")
 	if len(parts) != 3 {

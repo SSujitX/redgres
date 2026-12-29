@@ -89,8 +89,13 @@ func TestLivePostgresTLSVerifyFull(t *testing.T) {
 	// Fail closed: verify-full with no CA (system roots only).
 	noCA := base
 	noCA.PostgresSSLRootCert = ""
-	if _, _, err := postgresadmin.Open(ctx, noCA); err == nil {
-		t.Fatal("verify-full without CA must fail closed")
+	svcNoCA, closerNoCA, err := postgresadmin.Open(ctx, noCA)
+	if err != nil {
+		t.Fatalf("Open without CA: %v", err)
+	}
+	defer closerNoCA()
+	if err := svcNoCA.Ping(ctx); !errors.Is(err, postgresadmin.ErrUnavailable) {
+		t.Fatalf("Ping without CA = %v, must fail closed", err)
 	}
 
 	// sslmode=require (no verification) still works.
@@ -109,7 +114,7 @@ func TestLivePostgresTLSVerifyFull(t *testing.T) {
 
 // TestLiveRedisTLSFailClosed verifies that a self-signed TLS Redis endpoint
 // fails closed: go-redis rediss:// does not set InsecureSkipVerify, so the
-// handshake against the untrusted certificate fails and redisadmin.Open
+// handshake against the untrusted certificate fails and Ping
 // returns ErrUnavailable. Requires REDGRES_TEST_TLS_REDIS_URL_FILE (a rediss
 // URL to a loopback TLS Redis); the disposable CI cells stay plaintext.
 func TestLiveRedisTLSFailClosed(t *testing.T) {
@@ -125,8 +130,12 @@ func TestLiveRedisTLSFailClosed(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	_, _, err := redisadmin.Open(ctx, cfg)
-	if !errors.Is(err, redisadmin.ErrUnavailable) {
-		t.Fatalf("Open self-signed rediss = %v want ErrUnavailable (fail closed)", err)
+	svc, closer, err := redisadmin.Open(cfg)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer closer()
+	if err := svc.Ping(ctx); !errors.Is(err, redisadmin.ErrUnavailable) {
+		t.Fatalf("Ping self-signed rediss = %v want ErrUnavailable (fail closed)", err)
 	}
 }

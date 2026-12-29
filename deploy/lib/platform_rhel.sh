@@ -20,7 +20,7 @@ redgres_dnf() {
   local log rc=0
   if ! redgres_live; then
     redgres_run_quiet dnf redgres_dnf_run "$@"
-    return
+    return $?
   fi
   log="$(/usr/bin/mktemp "${REDGRES_RUN_DIR:-/tmp}/redgres-cmd.XXXXXX")" || return 1
   # shellcheck disable=SC2064

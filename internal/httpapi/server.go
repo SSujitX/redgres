@@ -114,6 +114,7 @@ type Server struct {
 	keyNotices           lockoutNotices
 	forwards             func(*http.Request) bool // see forwardsOthers
 	signIns              signIns
+	services             serviceLog
 }
 
 // bootstrapCloser is the optional first-run public listener (OPS-008).

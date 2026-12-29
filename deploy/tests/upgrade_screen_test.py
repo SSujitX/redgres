@@ -37,7 +37,7 @@ while (($# > 0)); do [[ "$1" != -o ]] || out="$2"; shift; done
 echo "curl $url" >>"$R/calls"
 [[ "$url" != https://* || " $args " == *" --retry-connrefused "* ]] || { echo "a refused connection is not tried again: $args" >&2; exit 1; }
 case "$url" in
-  */healthz) [[ ! -e "$R/down" ]]; exit ;;
+  */healthz*) [[ ! -e "$R/down" && ( "$url" != *=redis || ! -e "$R/no-redis" ) ]]; exit ;;
   # Where that page leads to. The API has a limit, so nothing asks it.
   */releases/latest) [[ " $args " == *redirect_url* && ! -e "$R/no-network" ]] || exit 6; cat "$R/web/latest"; exit ;;
   *) file="$R/web/${url##*/}" ;;
@@ -178,6 +178,11 @@ def nothing_new(server):
     t = server.start("--repair")
     assert t.finish() == 0 and "✓ Redgres 1.4.1 runs" in t.text() and "Back to" not in t.text(), t.text()
     assert "repair=1" in server.read("calls")
+    # It runs, and does not get into Redis.
+    server.write("no-redis", "")
+    t = server.start()
+    assert t.finish() == 0 and "does not get into PostgreSQL or Redis. This installs it once more." in words(t), t.everything()
+    assert server.read("calls").count("repair=1") == 2, server.read("calls")
 
 
 def an_older_clone_installed_it(server):

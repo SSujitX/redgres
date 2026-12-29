@@ -160,7 +160,7 @@ redgres_sync_backup_units() {
     redgres_log 'backups and restores that the console asks for: NOT set up. Run upgrade.sh with --repair to try again'
   if [[ "${usage}" == *'backup run'* ]]; then
     redgres_install_backup_units "${usage}"
-    return
+    return $?
   fi
   redgres_log 'automatic backups: OFF, because this version cannot make backups. Updating turns them on'
   dest_sys="$(redgres_systemd_unit_dir)"

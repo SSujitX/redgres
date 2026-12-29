@@ -243,6 +243,11 @@ func (t TwoStep) NewRecoveryCodes(by ByOwner) ([]string, error) {
 func (t TwoStep) Use(code string, known bool, now time.Time) (recovery bool, err error) {
 	code = plainCode(code)
 	key, keyErr := t.key()
+	at := now.UTC().Format(time.RFC3339Nano)
+	// As clockSetBack does for the attempts of an address.
+	if _, err := t.DB.Exec(`UPDATE two_step SET wrong_at = ? WHERE wrong_at > ?`, at, at); err != nil {
+		return false, err
+	}
 	tx, err := t.DB.Begin()
 	if err != nil {
 		return false, err
@@ -265,7 +270,6 @@ func (t TwoStep) Use(code string, known bool, now time.Time) (recovery bool, err
 	if left := codePause(wrong, wrongAt, now); left > 0 && !known {
 		return false, RateLimitError{Remaining: left}
 	}
-	at := now.UTC().Format(time.RFC3339Nano)
 	if !looksLikeTOTP(code) {
 		result, err := tx.Exec(`UPDATE recovery_codes SET used_at = ? WHERE hash = ? AND used_at IS NULL`, at, recoveryHash(code))
 		if err != nil {
@@ -326,8 +330,7 @@ func codePause(wrong int, wrongAt string, now time.Time) time.Duration {
 	if more := wrong - freeWrongCodes; more < 10 {
 		pause = min(pause, time.Second<<more)
 	}
-	// A clock that was set back does not make the pause longer.
-	return min(last.Add(pause).Sub(now), pause)
+	return last.Add(pause).Sub(now)
 }
 
 // key reads what encrypts the key of the app.

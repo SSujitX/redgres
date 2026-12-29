@@ -385,8 +385,9 @@ func changeError(cmds []redis.Cmder, err error) error {
 		return ErrConflict
 	}
 	if redis.IsExecAbortError(err) {
-		if redis.HasErrorPrefix(firstError(cmds, err), "NOPERM") {
-			return ErrPermissionDenied
+		switch refused := classifyRedisError(firstError(cmds, err)); refused {
+		case ErrPermissionDenied, ErrCannotSave:
+			return refused
 		}
 		return ErrRefused
 	}

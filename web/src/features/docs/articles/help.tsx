@@ -86,6 +86,16 @@ export function Troubleshooting() {
           .
         </p>
       </Case>
+      <Case see="“The server cannot write its own records”">
+        <p>
+          Its disk is full, most often, so the console cannot remember that you signed in. Make room as root, then sign in
+          again:{" "}
+          <DocLink to="disk-space" at="If the disk is full">
+            If the disk is full
+          </DocLink>
+          .
+        </p>
+      </Case>
       <Case see="I am signed out again and again">
         <p>
           Only one session exists at a time, so signing in elsewhere ends this one, and the sign-in page then says from where. In Safari the sign-in does not hold on{" "}

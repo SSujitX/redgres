@@ -3,6 +3,7 @@ package postgresadmin
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"strconv"
 	"strings"
@@ -109,6 +110,9 @@ type PoolCatalog struct {
 	own   *ownSessions
 }
 
+// Open refuses settings that cannot work, and asks PostgreSQL nothing: the console has to
+// start also while PostgreSQL does not answer. Every connection checks which PostgreSQL it
+// has reached.
 func Open(ctx context.Context, cfg config.Config) (*Service, func(), error) {
 	policy := NewPolicy(cfg)
 	noop := func() {}
@@ -130,14 +134,6 @@ func Open(ctx context.Context, cfg config.Config) (*Service, func(), error) {
 	pool, err := connectPool(ctx, cfg, password)
 	if err != nil {
 		password = ""
-		return nil, noop, err
-	}
-	majorCtx, cancel := context.WithTimeout(ctx, connectTimeout)
-	err = checkServerMajor(majorCtx, pool, cfg.PostgresExpectedMajor)
-	cancel()
-	if err != nil {
-		password = ""
-		pool.Close()
 		return nil, noop, err
 	}
 	var pooled *pgxpool.Pool
@@ -178,12 +174,6 @@ func connectPool(ctx context.Context, cfg config.Config, password string) (*pgxp
 	if err != nil {
 		return nil, ErrUnavailable
 	}
-	pingCtx, cancel := context.WithTimeout(ctx, connectTimeout)
-	defer cancel()
-	if err := pool.Ping(pingCtx); err != nil {
-		pool.Close()
-		return nil, unavailable(err)
-	}
 	return pool, nil
 }
 
@@ -215,6 +205,11 @@ func adminPoolConfig(cfg config.Config, password string) (*pgxpool.Config, error
 	// and operators into the schema public of this database. PostgreSQL takes one that fits
 	// better than its own, and it would run with the rights of the console.
 	poolCfg.ConnConfig.RuntimeParams["search_path"] = "pg_catalog"
+	// The connections to one database are made from this configuration, too. PostgreSQL says
+	// its version by itself when it lets somebody in, so this costs nothing.
+	poolCfg.ConnConfig.AfterConnect = func(_ context.Context, conn *pgconn.PgConn) error {
+		return checkServerVersion(conn.ParameterStatus("server_version"), cfg.PostgresExpectedMajor)
+	}
 	poolCfg.MaxConns = 4
 	poolCfg.MinConns = 0
 	poolCfg.MaxConnLifetime = time.Hour
@@ -347,29 +342,24 @@ func loadVaultKey(cfg config.Config) (string, error) {
 	return key, nil
 }
 
-func checkServerMajor(ctx context.Context, pool *pgxpool.Pool, expected int) error {
-	var raw string
-	var maxConnections int64
-	if err := pool.QueryRow(ctx, "SELECT current_setting('server_version_num'), current_setting('max_connections')::bigint").Scan(&raw, &maxConnections); err != nil {
-		return unavailable(err)
+// checkServerVersion refuses a PostgreSQL that nobody tested Redgres with, and one that is
+// not the one that the settings expect. version is "19.1 (Ubuntu 19.1-1.pgdg24.04+2)" or
+// "19beta1". It is no secret, so the message may name it.
+func checkServerVersion(version string, expected int) error {
+	digits := len(version) - len(strings.TrimLeft(version, "0123456789"))
+	major, err := strconv.Atoi(version[:digits])
+	message := ""
+	switch {
+	case err != nil:
+		message = "PostgreSQL does not say which version it is, so Redgres does not use it."
+	case !release.SupportedPostgreSQLMajor(major):
+		message = fmt.Sprintf("PostgreSQL %d runs, and this version of Redgres does not work with it.", major)
+	case expected != 0 && expected != major:
+		message = fmt.Sprintf("PostgreSQL %d runs, but the settings of Redgres expect %d (REDGRES_POSTGRES_EXPECTED_MAJOR).", major, expected)
+	default:
+		return nil
 	}
-	maxConnectionsSeen.Store(maxConnections)
-	return checkServerVersionNum(raw, expected)
-}
-
-func checkServerVersionNum(raw string, expected int) error {
-	num, err := strconv.Atoi(raw)
-	if err != nil {
-		return ErrUnavailable
-	}
-	major, ok := release.PostgreSQLMajorFromVersionNum(num)
-	if !ok || !release.SupportedPostgreSQLMajor(major) {
-		return ErrUnavailable
-	}
-	if expected != 0 && (expected != major || !release.SupportedPostgreSQLMajor(expected)) {
-		return ErrUnavailable
-	}
-	return nil
+	return Unavailable{Reason: ReasonWrongVersion, Message: message}
 }
 
 func (c PoolCatalog) Ping(ctx context.Context) error {

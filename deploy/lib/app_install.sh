@@ -307,7 +307,7 @@ redgres_ssh_client_ip_from_ancestors() {
     envf="${REDGRES_BOOTSTRAP_PROC_ENVIRON}"
     [[ -n "${envf}" && -r "${envf}" ]] || return 1
     redgres_ssh_client_ip_from_environ_stream <"${envf}"
-    return
+    return $?
   fi
   pid="${PPID:-}"
   i=0
@@ -702,7 +702,7 @@ redgres_ufw_restrict_bootstrap() {
   from="${REDGRES_BOOTSTRAP_ALLOW_FROM}"
   if [[ "$(redgres_firewall_name)" == firewalld ]]; then
     redgres_firewalld_restrict_bootstrap "${from}"
-    return
+    return $?
   fi
   if ! command -v ufw >/dev/null 2>&1; then
     redgres_fw_note 'ufw: not installed; no firewall rule limits port 8989'
@@ -850,7 +850,7 @@ redgres_enable_cloudflared_repository() {
   fi
   if redgres_is_rhel; then
     redgres_rhel_enable_cloudflared "${keyring}"
-    return
+    return $?
   fi
   redgres_cloudflared_apt_source_line >"${list}"
   /usr/bin/chmod 644 "${list}"

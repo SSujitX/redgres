@@ -40,7 +40,7 @@ Phases of a running duplicate only move forward and are stored before the work t
 
 Idempotent writes: same `(id, from, to)` is a no-op success. Illegal edges leave the row unchanged and return a typed error. Claim `queued`→`running` is one `UPDATE … WHERE status='queued'`.
 
-Worker bound: constant **15m** (`operations.MaxRuntime`). No new env key. No heartbeat. Single instance (ADR-005): Reconcile runs only at startup or on the worker goroutine between duplicates, so every `running` row it sees is orphaned and becomes `interrupted`.
+Worker bound: constant **15m** (`operations.MaxRuntime`). No new env key. No heartbeat. Single instance (ADR-005): Reconcile runs only on the worker goroutine, before the first duplicate and between two of them, so every `running` row it sees is orphaned and becomes `interrupted`.
 
 Retention: delete **terminal** rows older than **30d**; never delete non-terminal rows or rows that hold locks; cap **10 000** terminal by oldest `finished_at`.
 
@@ -54,14 +54,16 @@ Allow-list `resource_kind`: `postgres.database`, `postgres.role`, `redis.user`.
 
 `CREATE ROLE` and `COMMENT ON ROLE … IS 'redgres duplicate <operation id>'` commit together. The role is the operation's own only with that comment, and the clone only while that role owns it. Probe and Compensator ignore every other object with the same name.
 
-### Reconcile (startup and every 30s)
+### Reconcile (before the first copy and every 30s)
+
+The console also starts while PostgreSQL does not answer. The worker then asks for it every 3 seconds, and does nothing before it answers: no Reconcile, because nothing can be proved and an outage must not use up the 24 hours of step 5, and no queued copy, because the ones from before are not settled. Their locks stay meanwhile, so nothing else changes those databases and roles. Later it leaves Reconcile out for as long as PostgreSQL does not answer.
 
 1. `running` → `interrupted`
 2. Resume `compensating` (compensation only). The Compensator drops the operation's clone, vault row, and role, in this order, **before** terminal + lock release. Compensator error → `indeterminate` with `KeepLocks`. Nil Compensator keeps fail-and-release (tests only).
 3. For each `interrupted` duplicate, a live `Probe` inspects clone, role, and vault row (`SavedRoleNames`, no decrypt).
 4. Nothing created → `failed`. Phase `vaulting` with clone, role, and vault row → `succeeded`. Anything else → `compensating`, then the Compensator. Cannot tell → `indeterminate` with `KeepLocks`.
 5. `indeterminate` that still holds locks: repeat the failed step (probe, or compensation when the phase is `compensating`). 24 hours (`ResolveWindow`) after the operation first became unresolved, the locks are released and the row stays `indeterminate` with a message to check for leftovers. The names stay protected by the existence checks of create and duplicate.
-6. `queued` stays queued. `ListQueued` is the dispatcher seam (1s in-process poller after Open + live Reconcile).
+6. `queued` stays queued. `ListQueued` is the dispatcher seam (1s in-process poller after the first live Reconcile).
 7. Prune terminal rows
 
 `Reconcile(ctx, probe, compensator, now)`. Do not ship 202 with a nil Probe.

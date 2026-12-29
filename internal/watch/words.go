@@ -33,21 +33,24 @@ func says(text string) func(Params, time.Time) string {
 	return func(Params, time.Time) string { return text }
 }
 
-// The reasons of postgresadmin.Unavailable and of the look at the domain.
+// The reasons of postgresadmin.Unavailable and redisadmin.Unavailable, and of the look at
+// the domain.
 const (
 	reasonFull      = "too_many_connections"
 	reasonStarting  = "starting"
 	reasonSignIn    = "auth_failed"
 	reasonRights    = "permission_denied"
+	reasonVersion   = "wrong_version"
 	reasonOtherName = "other"  // the certificate is made for another one
 	reasonNoTLS     = "no_tls" // the service does not encrypt
 )
 
 const (
 	restartHelp = "What to do: open Redgres, go to Updates and clean-up and restart it there. The page Logs says why it stopped."
-	diskHelp    = "What to do: make room on the page Updates and clean-up, delete backups that you do not need, or get a larger disk."
+	diskHelp    = "What to do: make room on the page Updates and clean-up, delete backups that you do not need, or get a larger disk. With nothing free nobody can sign in to the console any more. Then sign in to the server as root over SSH: du -xh / | sort -h | tail -n 20 shows what takes the space, and journalctl --vacuum-size=100M shortens the log of the system."
 	backupHelp  = "What to do: open the page Backup and restore. It says what is wrong, and Back up now makes a new one."
 	domainHelp  = "What to do: open the page Domain & Network. It says what is wrong and what you can do."
+	versionHelp = "What to do: the log of Redgres on the page Logs names both versions. Go back to the one before. If you changed it on purpose, write the new number into /etc/redgres/redgres.env as root and restart Redgres."
 	usedHelp    = "What to do: the page Activity shows who has how many, and works also when all are taken. An application that opens too many should use the pooled connection. PHP, Laravel, and Go with lib/pq, such as Gitea, need one more setting there, which the page of the database names."
 )
 
@@ -64,6 +67,11 @@ var (
 		short: "PgBouncer does not let Redgres in",
 		text:  says("PgBouncer does not let Redgres in. Applications with a pooled connection may get an error too."),
 		help:  "What to do: look at the log of PgBouncer on the page Logs. It says why.",
+	}
+	redisKeepsOut = words{
+		short: "Redis does not let Redgres in",
+		text:  says("Redis does not let Redgres in, so the console cannot manage it. Applications have their own users and may still work."),
+		help:  "What to do: somebody changed the user of Redgres in Redis, or its password. The password that Redgres uses is in a file on the server. Give the user that password and its rights again as root.",
 	}
 )
 
@@ -92,6 +100,11 @@ var wordsOf = map[ID]words{
 			},
 			reasonSignIn: postgresKeepsOut,
 			reasonRights: postgresKeepsOut,
+			reasonVersion: {
+				short: "another version of PostgreSQL runs than Redgres expects",
+				text:  says("Another version of PostgreSQL runs than Redgres expects, so Redgres does not use it."),
+				help:  versionHelp,
+			},
 		},
 	},
 	PgBouncerDown: {
@@ -112,8 +125,22 @@ var wordsOf = map[ID]words{
 	RedisDown: {
 		short: "Redis does not answer",
 		text:  says("Redis does not answer, so caches, sessions and queues do not work."),
-		help:  restartHelp,
+		help:  restartHelp + " If a restart does not help, the page Backup and restore brings Redis back from a backup.",
 		over:  "Redis answers again.",
+		because: map[string]words{
+			reasonStarting: {
+				short: "Redis is starting",
+				text:  says("Redis is starting and reads its data. Until that is over, caches, sessions and queues do not work."),
+				help:  "What to do: wait, and do not restart it. The log of Redis on the page Logs says how far it is.",
+			},
+			reasonSignIn: redisKeepsOut,
+			reasonRights: redisKeepsOut,
+			reasonVersion: {
+				short: "another version of Redis runs than Redgres expects",
+				text:  says("Another version of Redis runs than Redgres expects, so Redgres does not use it."),
+				help:  versionHelp,
+			},
+		},
 	},
 	DiskDatabases: {short: "the disk with the databases is nearly full", text: diskText, help: diskHelp, over: "The disk with the databases has room again."},
 	DiskBackups:   {short: "the disk with the backups is nearly full", text: diskText, help: diskHelp, over: "The disk with the backups has room again."},

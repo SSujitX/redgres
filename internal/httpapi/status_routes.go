@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"sync"
 	"time"
@@ -90,6 +91,7 @@ func (s *Server) postgresPing(ctx context.Context) error {
 	if errors.Is(err, postgresadmin.ErrNotConfigured) {
 		return platform.ErrNotConfigured
 	}
+	s.services.note(ctx, s.log, "PostgreSQL", err)
 	return err
 }
 
@@ -101,6 +103,7 @@ func (s *Server) pgbouncerPing(ctx context.Context) error {
 	if errors.Is(err, postgresadmin.ErrNotConfigured) {
 		return platform.ErrNotConfigured
 	}
+	s.services.note(ctx, s.log, "PgBouncer", err)
 	return err
 }
 
@@ -112,5 +115,39 @@ func (s *Server) redisPing(ctx context.Context) error {
 	if errors.Is(err, redisadmin.ErrNotConfigured) {
 		return platform.ErrNotConfigured
 	}
+	s.services.note(ctx, s.log, "Redis", err)
 	return err
+}
+
+// serviceLog is what each service answered last. The log gets a line when that changes, and
+// nothing while it stays the same.
+type serviceLog struct {
+	mu   sync.Mutex
+	last map[string]string
+}
+
+func (l *serviceLog) note(ctx context.Context, log *slog.Logger, service string, err error) {
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return // who asked has gone, and that says nothing about the service
+	}
+	now := ""
+	if refusal := platform.Refusal(nil); errors.As(err, &refusal) {
+		now = err.Error() // one of our own texts, never that of the service
+	} else if err != nil {
+		now = "no answer"
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.last[service] == now {
+		return
+	}
+	if l.last == nil {
+		l.last = map[string]string{}
+	}
+	l.last[service] = now
+	if err != nil {
+		log.Error("the console does not get into "+service, slog.String("error", now))
+	} else {
+		log.Info("the console gets into " + service + " again")
+	}
 }

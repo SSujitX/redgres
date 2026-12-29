@@ -147,8 +147,8 @@ redgres_package_clean() {
 redgres_restart_wanted() {
   local text newest
   if ! redgres_is_rhel; then
-    [[ -e "${REDGRES_RUN_DIR:-/run}/reboot-required" ]]
-    return
+    [[ -e "${REDGRES_RUN_DIR:-/run}/reboot-required" ]] || return 1
+    return 0
   fi
   text="$(redgres_dnf_run -C -q needs-restarting -r 2>/dev/null || true)"
   [[ "${text}" != *'Reboot is required'* ]] || return 0
@@ -436,7 +436,7 @@ redgres_sudo() {
 redgres_docker_packages() {
   if redgres_is_rhel; then
     printf '%s\n' docker-ce docker-ce-cli containerd.io
-    return
+    return $?
   fi
   case "${REDGRES_OS_ID:-} ${REDGRES_OS_VERSION_ID:-}" in
     'debian 12') printf '%s\n' docker-ce docker-ce-cli containerd.io ;;
@@ -448,7 +448,7 @@ redgres_docker_packages() {
 redgres_docker_compose_package() {
   if redgres_is_rhel; then
     printf '%s\n' docker-compose-plugin
-    return
+    return $?
   fi
   case "${REDGRES_OS_ID:-} ${REDGRES_OS_VERSION_ID:-}" in
     'debian 12') printf '%s\n' docker-compose-plugin ;;
@@ -465,7 +465,7 @@ redgres_enable_docker_repository() {
   ! redgres_package_candidate docker-compose-plugin >/dev/null || return 0
   if redgres_is_rhel; then
     redgres_rhel_enable_docker
-    return
+    return $?
   fi
   # https://docs.docker.com/engine/install/debian/
   redgres_install_signing_key https://download.docker.com/linux/debian/gpg 9DC858229FC7DD38854AE2D88D81803C0EBFCD88 "${key}" || return 1
