@@ -99,12 +99,19 @@ func (j *Job) dockerRuns(ctx context.Context) bool {
 	return j.sys.Exists(docker) && j.properties(ctx, "docker.service")["ActiveState"] == "active"
 }
 
+// redis says whether this server has a Redis, also one whose container somebody removed: a
+// restart makes it again.
 func (j *Job) redis(ctx context.Context) (here, running bool) {
 	if !j.dockerRuns(ctx) {
 		return false, false
 	}
 	text, err := j.ask(ctx, docker, "container", "inspect", "--format", "{{.State.Status}}", redisContainer)
-	return err == nil, strings.TrimSpace(text) == "running"
+	return err == nil || j.redisGone(err), strings.TrimSpace(text) == "running"
+}
+
+// redisGone tells by what Docker answered about the container.
+func (j *Job) redisGone(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "No such container") && j.sys.Exists(redisFile)
 }
 
 // services lists what this server has.
@@ -269,6 +276,10 @@ func (j *Job) restart(ctx context.Context) error {
 	if service == servercare.ServiceRedis {
 		// Redis writes its data when it stops. Docker would kill it after ten seconds.
 		program, args = docker, []string{"container", "restart", "-t", "120", redisContainer}
+		if _, err := j.ask(ctx, docker, "container", "inspect", "--format", "{{.State.Status}}", redisContainer); j.redisGone(err) {
+			args = []string{"compose", "-f", redisFile, "up", "--detach", "redis"}
+			fmt.Fprintln(j.out, "The container of Redis was removed, so it is made again. A network that a website of yours uses for Redis has to be connected again.")
+		}
 	}
 	critical, cancel := context.WithTimeout(context.WithoutCancel(ctx), restartTime)
 	defer cancel()

@@ -419,9 +419,11 @@ A user that has reached its own limit gets the same SQLSTATE. The page of its da
 
 ## Redis does not start
 
-`docker ps --all --filter name=redgres-redis` shows `Restarting` again and again, and `docker logs redgres-redis --tail 200` ends each time with a line such as "Bad file format reading the append only file", "Unknown command … reading the append only file" or "Internal error in RDB reading". A restart from the page **Updates and clean-up** then says that Redis cannot read its data.
+`docker ps --all --filter name=redgres-redis` shows `Restarting` again and again, and `docker logs redgres-redis --tail 100` has each time a line such as "Bad file format reading the append only file", "Unknown command … reading the append only file" or "Internal error in RDB reading". A restart from the page **Updates and clean-up** then says that Redis cannot read its data.
 
 After a power cut Redis 8.8 and 8.12 leave out up to 16 MB at the end of their file by themselves and start ([ADR-034](decisions/ADR-034-what-one-failure-costs-and-several-backups-a-day.md), point 18). The log then has "Truncating the AOF … at offset N (remaining M)". What stays for you is Redis 8.2, which does not know this, more damage than that, and the few places where Redis does not take the damage for one.
+
+The same power cut can damage the log that Docker keeps, and `docker logs` shows nothing behind such a place, without saying so. When the newest line is from before the cut, ask for fewer lines, for example `--tail 20`.
 
 Two ways lead out:
 
@@ -441,6 +443,8 @@ docker start redgres-redis && sleep 5 && docker logs --tail 20 redgres-redis
 The first line needs room for the data once more. The second shows from where on it would cut and how many bytes, and does it only after `y`. It runs as the account of Redis and in the image that Redis has here, because another version may not read the file. The log has to end with "Ready to accept connections". Delete `data.before-repair` when everything that you need is there.
 
 The second way does not help when the first part of the data (`….base.rdb`) or the list of the files (`appendonly.aof.manifest`) is damaged. Then only a backup does.
+
+**When `docker ps --all` does not list it at all**, somebody removed the container. The data is still in `/var/lib/redgres/redis/data`. A restart of Redis from the page **Updates and clean-up** makes the container again, and so does `docker compose -f /etc/redgres/redis-compose.yml up --detach`. It is then only in the network `redgres`; [Redis for containers](#redis-for-containers) says how a website gets its own network back.
 
 **The line `aof-load-corrupt-tail-max-size` in `/etc/redgres/redis.conf`** makes Redis 8.8 and 8.12 do this by themselves. To have Redis stop at every damage instead, write `0` in place of the number and restart Redis; an update keeps that. Redis takes only a plain number there. Redis 8.2 does not start with the line, so take it out before you ever put that version in place by hand.
 

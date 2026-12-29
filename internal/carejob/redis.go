@@ -83,7 +83,7 @@ func (j *Job) redisUpdate(ctx context.Context) (found updates, err error) {
 	default:
 		// Nothing is also the answer when its container is gone.
 		here, running := j.redis(ctx)
-		found.RedisUnknown = (here || ours) && !running
+		found.RedisUnknown = here && !running
 	}
 	return found, nil
 }

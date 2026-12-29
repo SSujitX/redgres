@@ -404,6 +404,28 @@ func TestRestartOfRedisWaitsForItsAnswer(t *testing.T) {
 	}
 }
 
+// The message about a Redis that does not answer leads to this restart. The data is in a folder
+// of the server.
+func TestRestartMakesTheContainerOfRedisAgain(t *testing.T) {
+	request := servercare.Request{Action: servercare.Restart, Service: servercare.ServiceRedis}
+	s, _ := looked(t)
+	s.gone = []string{redisContainer}
+	if run := s.do(request); run.Failed != servercare.FailedUnsupported || s.sys.did("docker compose") {
+		t.Errorf("a Redis that is not from here: %+v, %q", run, s.sys.ran)
+	}
+	s.sys.files[redisFile] = ""
+	s.do(servercare.Request{Action: servercare.Check})
+	if state := s.lastState(); !slices.Contains(state.Services, servercare.ServiceRedis) || !state.RedisUnknown {
+		t.Errorf("%+v", state)
+	}
+	if run := s.do(request); run.Failed != "" || !s.sys.did("docker compose") || s.sys.did("docker container restart") || !slices.Contains(s.lastState().Services, servercare.ServiceRedis) {
+		t.Errorf("%+v, %q", run, s.sys.ran)
+	}
+	if run := s.do(request); run.Failed != "" || !s.sys.did("docker container restart") {
+		t.Errorf("%+v, %q", run, s.sys.ran)
+	}
+}
+
 // A restart under a backup costs it all databases that are not saved yet.
 func TestRestartsWaitForABackup(t *testing.T) {
 	all := servercare.Request{Action: servercare.Update, Scope: servercare.AllUpdates, Databases: true}
