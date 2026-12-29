@@ -6,21 +6,15 @@ What is not released yet stands under "Unreleased": one to three sentences about
 
 ## Unreleased
 
-The one command also installs on servers that come without `tar`, such as AlmaLinux at Hetzner.
+Repairs of what installations on rented servers showed. The one command also works where a server comes without `tar`, such as AlmaLinux at Hetzner. The console opens over a slow line. And a restore on a new server names all missing extensions of PostgreSQL at once, with one command that installs them.
 
 ### Fixed
 
 - **The installation brings `tar` itself** when the server has none, as with AlmaLinux 9 and 10 at Hetzner. Until now it stopped there and told you to install it first. In a terminal it asks before it does that, and with `--yes` it says so in one line. An uninstall leaves `tar` on the server, because other programs may use it by then.
 - The upgrade installs `tar`, too, when somebody removed it since the installation, and says so in one line. Until now it ended with "tar is required".
-### Fixed
-
 - **The console opens faster over a slow line** while your server has no domain yet, and through SSH. Its first page is now 0.6 MB instead of 1.8 MB, because the server compresses it. Behind Cloudflare it was compressed already.
 - **The console also opens over a very slow line.** The server broke each file off after 30 seconds, and the page stayed empty, after every reload again. Now a slow line gets the whole page.
 - On the setup address, such as `http://203.0.113.10:8989`, the browser no longer writes an error about "Cross-Origin-Opener-Policy" on every page. Browsers ignore this protection there. Over HTTPS and through SSH it stays.
-When you move to a new server, a restore now names all missing extensions of PostgreSQL at once, with one command that installs them.
-
-### Fixed
-
 - **A database that needs several extensions**, such as pgvector and PostGIS, no longer sends you from one to the next. `redgres restore` names all that are missing, before it begins and at its end, and shows one command for all their packages. An extension that Redgres knows no package for is named beside it, and so is one for which the package lists of the server did not answer.
 - **The page Backup and restore**, **Overview** and the page for a new server also name every extension that a database is missing, and not only the first.
 - **PostGIS on AlmaLinux 9:** the command that `redgres restore` shows now works there. PostGIS needs the package source CRB, which is off on AlmaLinux 9, so the command uses it for this one installation. The documentation in the console now says it too, where you look for a package by hand. Redgres still turns no package source on.
