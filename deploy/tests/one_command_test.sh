@@ -257,6 +257,9 @@ go_version="$(sed -n 's/^GO_VERSION=//p' "${repo}/install-dev.sh")"
 node_version="$(sed -n 's/^NODE_VERSION=//p' "${repo}/install-dev.sh")"
 go_sum="$(make_tool "go.dev/dl/go${go_version}.linux-amd64.tar.gz" go go)"
 node_sum="$(make_tool "nodejs.org/dist/v${node_version}/node-v${node_version}-linux-x64.tar.gz" "node-v${node_version}-linux-x64" node npm)"
+read -r _ bun_archive <"${repo}/scripts/bun.sha256"
+bun_address="registry.npmjs.org/@oven/bun-linux-x64-baseline/-/${bun_archive}"
+bun_sum="$(make_tool "${bun_address}" package bun)"
 # ARGS: SHA STATUS NAME... What GitHub says to compare/NAME...master, in the order it says it.
 make_answer() {
   local name
@@ -286,15 +289,16 @@ make_answer "${newest}" identical master "${newest}" "${newest:0:8}"
 make_answer "${older}" ahead "${older}"
 make_answer "${stranger}" diverged "${stranger}"
 # Its build-release.sh looks at what it was given, and brings an archive that was made here.
-make_source() { # SHA
+make_source() { # SHA bun|npm
   local stage="${work}/source"
   rm -rf "${stage}"
-  mkdir -p "${stage}/redgres-$1/deploy" "${work}/web/codeload.github.com/SSujitX/redgres/tar.gz"
-  cat >"${stage}/redgres-$1/deploy/build-release.sh" <<'FAKE'
-#!/usr/bin/env bash
+  mkdir -p "${stage}/redgres-$1/"{deploy,scripts} "${work}/web/codeload.github.com/SSujitX/redgres/tar.gz"
+  # A commit from before Bun says nothing about it.
+  [[ "$2" != bun ]] || printf '%s  %s\n' "${bun_sum}" "${bun_archive}" >"${stage}/redgres-$1/scripts/bun.sha256"
+  { printf '#!/usr/bin/env bash\npages=%s\n' "$2" && cat; } >"${stage}/redgres-$1/deploy/build-release.sh" <<'FAKE'
 set -euo pipefail
 echo "Building web assets..."
-npm ci
+"${pages}" ci
 printf '\033[31mred\033[0m \302\2331m\n'
 ! { : >&3; } 2>/dev/null || { echo "the pipe for the archive is open"; exit 3; }
 [[ ! -e "${R}/build-slow" ]] || { echo "$$" >"${R}/building" && sleep "$(cat "${R}/build-slow")"; }
@@ -302,7 +306,7 @@ echo "Building linux/amd64 binary (version $1)..."
 go build
 { env && pwd; } >"${R}/build-env"
 stat -L -c '%a' "${R}/mnt" "${R}"/mnt/* | sort -u | tr '\n' ' ' >"${R}/build-folder"
-[[ ! -e "${R}/build-fails" ]] || { seq -f 'line %g' 30 && echo "npm error no space left" >&2 && exit 7; }
+[[ ! -e "${R}/build-fails" ]] || { seq -f 'line %g' 30 && echo "error: no space left" >&2 && exit 7; }
 mkdir -p dist/release
 from="${R%/*}/web/github.com/SSujitX/redgres/releases/download/v$1"
 [[ ! -e "${R}/build-brings" ]] || from="${R}/build-brings"
@@ -312,8 +316,8 @@ FAKE
   tar -C "${stage}" -czf "${work}/web/codeload.github.com/SSujitX/redgres/tar.gz/$1" "redgres-$1"
   make_release "0.0.0-dev.${1:0:8}"
 }
-make_source "${newest}"
-make_source "${older}"
+make_source "${newest}" bun
+make_source "${older}" npm
 
 # --- a server ---
 new_server() { # NAME [ID VERSION_ID CODENAME]
@@ -712,7 +716,7 @@ def _():
     assert not t.cursor
     is_(t.finish(), 0)
     text = t.text()
-    assert re.search(r"  Commit            8401892c, 24 Dec 2026\n  Source            \d\.\d MB\n  Go [\d.]+ {5,}\d\.\d MB, checked\n  Node [\d.]+ +\d\.\d MB, checked\n"
+    assert re.search(r"  Commit            8401892c, 24 Dec 2026\n  Source            \d\.\d MB\n  Go [\d.]+ {5,}\d\.\d MB, checked\n  Bun [\d.]+ +\d\.\d MB, checked\n"
                      r"  Build             1\.\d MB in 0:0\d minutes\nthe installer of Redgres 0\.0\.0-dev\.8401892c", text), text
     is_({(line[19], line[20] != " ") for line in text.split("\n")[5:10]}, {(" ", True)})
     assert t.cursor and "ended with 0,echo" in text, text
@@ -744,7 +748,7 @@ def _():
     t = start(root, "--yes --verbose", script=DEV)
     is_(t.finish(), 0)
     text = t.everything()
-    is_([text.count(line) for line in ("npm ci\n", "[31mred[0m 1m\n", "go build\n", "Wrote dist/release\n")], [1, 1, 1, 1])
+    is_([text.count(line) for line in ("bun ci\n", "[31mred[0m 1m\n", "go build\n", "Wrote dist/release\n")], [1, 1, 1, 1])
 
 for where in ("question", "build"):
     for how in ("Ctrl+C", "the terminal closes"):
@@ -1330,8 +1334,10 @@ check 'unless the address is known' allowed 198.51.100.20
 
 # --- install-dev.sh ---
 export dev_archive="--release-tarball WORK/redgres_0.0.0-dev.${newest:0:8}_linux_amd64.tar.gz"
-check 'Go and Node are the versions of the repository' all '[[ "$(sed -n "s/^go //p" "${repo}/go.mod")" == "${go_version}" ]]' \
-  '[[ "$(tr -d "[:space:]v" <"${repo}/web/.nvmrc")" == "${node_version}" ]]' \
+check 'Go and Bun are the versions of the repository' all '[[ "$(sed -n "s/^go //p" "${repo}/go.mod")" == "${go_version}" ]]' \
+  '[[ "$(sed -n "s/.*\"packageManager\": \"bun@\([^\"]*\)\".*/bun-linux-x64-baseline-\1.tgz/p" "${repo}/web/package.json")" == "${bun_archive}" ]]' \
+  '[[ "$(grep -Ec "^[0-9a-f]{64}  bun-linux-x64-baseline-[0-9.]+[.]tgz$" "${repo}/scripts/bun.sha256")" -eq 1 ]]' \
+  '[[ "$(wc -l <"${repo}/scripts/bun.sha256")" -eq 1 ]]' \
   '[[ "$(grep -Ec "^(GO|NODE)_SHA256=[0-9a-f]{64}$" "${repo}/install-dev.sh")" -eq 2 ]]'
 new_server dev-help
 : >"${R}/no-root"
@@ -1372,7 +1378,7 @@ check 'the way back in names the commit' test "$(cat "${R}/started/again")" == \
 check 'it fetches that commit, and the tools from their makers' test "$(grep '^curl' "${R}/calls" | cut -d' ' -f2 | tail -n +2)" == \
   "https://codeload.github.com/SSujitX/redgres/tar.gz/${newest}
 https://go.dev/dl/go${go_version}.linux-amd64.tar.gz
-https://nodejs.org/dist/v${node_version}/node-v${node_version}-linux-x64.tar.gz"
+https://${bun_address}"
 check 'without a screen each step is a line' all 'printed "Building: the web pages"' 'printed "This is code that no release has yet."' '! grep -q $'"'\\033'"' "${R}/out"'
 for property in DynamicUser=yes PrivateTmp=yes NoNewPrivileges=yes 'CapabilityBoundingSet= ' ProtectSystem=strict ProtectHome=yes IPAddressDeny=localhost IPAddressDeny=172.16.0.0/12 IPAddressDeny=fc00::/7 IPAddressDeny=203.0.113.10 IPAddressDeny=168.63.129.16 \
   IPAddressAllow=192.0.2.53 IPAddressAllow=2001:db8::53 'RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK' SystemCallArchitectures=native KillSignal=SIGKILL; do
@@ -1391,6 +1397,8 @@ check 'a name server that is this server, or that of a cloud, is not opened: the
   '[[ "$(cat "${R}/build-names")" == "nameserver 1.1.1.1
 nameserver 8.8.8.8" ]]'
 check '--commit takes another commit of master' started_with "--yes --release-tarball WORK/redgres_0.0.0-dev.${older:0:8}_linux_amd64.tar.gz"
+check 'a commit from before Bun gets Node' all 'grep -qx "curl https://nodejs.org/dist/v${node_version}/node-v${node_version}-linux-x64.tar.gz" "${R}/calls"' \
+  '! grep -q "@oven" "${R}/calls"' 'printed "Node ${node_version}"'
 
 new_server dev-stranger
 install_dev --yes --commit "${stranger}"
@@ -1422,24 +1430,34 @@ new_server dev-noexec
 echo rw,nosuid,noexec,relatime >"${R}/mount-options"
 install_dev --yes
 check 'a server that starts no programs in /var/tmp' all '[[ "${rc}" -eq 1 ]]' unchanged 'printed noexec' '[[ ! -s "${R}/calls" ]]'
-for tool in go nodejs; do
+for tool in go registry nodejs; do
   new_server "dev-changed-${tool}"
-  file="$(find "${work}/web/${tool}."* -name '*.tar.gz')"
+  file="$(find "${work}/web/${tool}."* -name '*gz')"
   cp "${file}" "${R}/web/"
   printf x >>"${R}/web/${file##*/}"
-  install_dev --yes
+  if [[ "${tool}" == nodejs ]]; then install_dev --yes --commit "${older}"; else install_dev --yes; fi
   check "a changed download of ${tool} is not used" all '[[ "${rc}" -eq 1 ]]' unchanged not_started 'printed "is not the expected one"' '[[ ! -e "${R}/unit" ]]'
 done
 new_server dev-build-fails
 : >"${R}/build-fails"
 install_dev --yes
-check 'a build that fails: its last lines, and nothing stays' all '[[ "${rc}" -eq 1 ]]' unchanged not_started 'printed "it ended with 7"' 'printed "npm error no space left"' \
+check 'a build that fails: its last lines, and nothing stays' all '[[ "${rc}" -eq 1 ]]' unchanged not_started 'printed "it ended with 7"' 'printed "error: no space left"' \
   'printed "line 20"' 'not_printed "line 19"'
 new_server dev-other-source
 mkdir -p "${R}/x/redgres-${older}"
 tar -C "${R}/x" -czf "${R}/web/${newest}" "redgres-${older}"
 install_dev --yes
 check 'the source of another commit is not built' all '[[ "${rc}" -eq 1 ]]' unchanged not_started 'printed "The source is not that of commit ${newest:0:8}."' '[[ ! -e "${R}/unit" ]]'
+for line in '' "${bun_archive}" "${bun_sum}" "${bun_sum}  ../../x/-/${bun_archive}" "${bun_sum}  bun-linux-x64-baseline-latest.tgz"; do
+  new_server "dev-which-bun-${#line}"
+  mkdir "${R}/x"
+  tar -C "${R}/x" -xzf "${work}/web/codeload.github.com/SSujitX/redgres/tar.gz/${newest}"
+  printf '%s\n' "${line}" >"${R}/x/redgres-${newest}/scripts/bun.sha256"
+  tar -C "${R}/x" -czf "${R}/web/${newest}" "redgres-${newest}"
+  install_dev --yes
+  check "a commit that does not say which Bun it needs is not built: '${line: -32}'" all '[[ "${rc}" -eq 1 ]]' unchanged not_started 'printed "does not say which Bun builds it"' \
+    '! grep -q "@oven" "${R}/calls"' '[[ ! -e "${R}/unit" ]]'
+done
 for kind in changed link device setuid version no-sum two-sums other-name nothing; do
   # Only root unpacks such a bit.
   [[ "${kind}" != setuid || "${EUID}" -eq 0 ]] || continue
