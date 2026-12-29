@@ -162,6 +162,9 @@ func TestDomainApplyReportsConflictsBeforeAnyChange(t *testing.T) {
 	if got := api.mutations(); len(got) != 0 {
 		t.Fatalf("conflict changed Cloudflare: %v", got)
 	}
+	if state := serve(handler, authed(http.MethodGet, "/api/v1/domain", cookie, csrf, "")).Body.String(); strings.Contains(state, "discover_zone") {
+		t.Fatalf("the question is shown as a step that failed: %s", state)
+	}
 
 	if rec := serve(handler, authed(http.MethodPost, "/api/v1/domain/apply", cookie, csrf, applyBody(t, true))); rec.Code != http.StatusOK {
 		t.Fatalf("replace = %d %s", rec.Code, rec.Body.String())
