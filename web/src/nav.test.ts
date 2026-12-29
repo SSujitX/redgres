@@ -120,7 +120,8 @@ describe("filterNav", () => {
 describe("filterDocs", () => {
   it("returns catalog hits by title or keyword and fail-closes unknown ids", () => {
     expect(filterDocs("palette").map((hit) => hit.id)).toEqual(["using-search"]);
-    expect(filterDocs("inspect").map((hit) => hit.id)).toEqual(["postgres-databases", "commands"]);
+    // Two of the commands have the word.
+    expect(filterDocs("inspect").map((hit) => hit.id)).toEqual(["postgres-databases", "commands", "commands"]);
     // Who knows SQL looks for its words, which no button has.
     expect(filterDocs("drop").map((hit) => hit.id)).toContain("postgres-databases");
     expect(filterDocs("truncate").map((hit) => hit.id)).toEqual(["postgres-databases", "postgres-rows"]);
