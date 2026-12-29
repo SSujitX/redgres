@@ -1763,7 +1763,7 @@ t 'an update leaves alone what is not from Redgres' "${limits}"'
 t 'PostgreSQL comes back where its package leaves it down' "${limits}"'
   # The unit of AlmaLinux restarts it, but only ten times within two minutes.
   REDGRES_OS_FAMILY=rhel; redgres_postgres_comes_back 18
-  [[ "$(ls "${W}/units")" == postgresql-18.service.d && "$(grep -v "^#" "${W}/units/postgresql-18.service.d/redgres.conf" | xargs)" == "[Unit] StartLimitIntervalSec=0" ]]
+  [[ "$(ls "${W}/units")" == postgresql-18.service.d && "$(grep -v "^#" "${W}/units/postgresql-18.service.d/redgres.conf" | xargs)" == "[Unit] StartLimitIntervalSec=0 [Service] OOMPolicy=continue" ]]
   REDGRES_OS_FAMILY=debian; redgres_postgres_comes_back 18
   [[ "$(grep -v "^#" "${W}/units/postgresql@18-main.service.d/redgres.conf" | xargs)" == "[Service] Restart=on-failure RestartSec=30s RestartForceExitStatus=1 2 3 SIGABRT SIGBUS SIGFPE SIGILL SIGKILL SIGSEGV RestartPreventExitStatus=0 OOMPolicy=continue" ]]'
 t 'the end of an update names the settings that wait for a restart' "${limits}"'

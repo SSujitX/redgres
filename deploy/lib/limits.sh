@@ -96,8 +96,8 @@ redgres_postgres_connections() {
 
 # Debian and Ubuntu leave a PostgreSQL down that ended by itself, for example because the
 # disk was full. And systemd stops all of it when the kernel ended one of its processes for
-# lack of memory, although PostgreSQL recovers from that alone. AlmaLinux restarts it every
-# five seconds, but gives up after a minute. ARG: MAJOR
+# lack of memory, although PostgreSQL recovers from that alone. AlmaLinux does that too, and
+# restarts it every five seconds, but gives up after a minute. ARG: MAJOR
 redgres_postgres_comes_back() {
   if redgres_is_rhel; then
     redgres_write_drop_in "$(redgres_postgres_unit "$1")" <<'EOF'
@@ -105,6 +105,9 @@ redgres_postgres_comes_back() {
 # the package starts it every five seconds, and gives up for good after ten starts in two minutes.
 [Unit]
 StartLimitIntervalSec=0
+# When the kernel ended one process for lack of memory, PostgreSQL recovers from that alone.
+[Service]
+OOMPolicy=continue
 EOF
     return
   fi
