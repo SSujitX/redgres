@@ -2781,12 +2781,12 @@ redgres_build_name_servers() {
   ((found == 1)) || printf '%s\n' 1.1.1.1 8.8.8.8
 }
 
-# The build runs the code of some hundred packages of npm and Go. So it gets an account that
-# systemd makes for this one unit, without rights, without a way to more, without a view of
-# what belongs to others, and with the internet but not the services of this server, of its
-# containers or of a private network. All its programs end with the unit. What it says and
-# what it built come out through two files that root made: root never opens a folder of that
-# account (ADR-022).
+# The build works on the code of some hundred packages of npm and Go, and that of a commit from
+# before Bun runs some of it. So it gets an account that systemd makes for this one unit,
+# without rights, without a way to more, without a view of what belongs to others, and with the
+# internet but not the services of this server, of its containers or of a private network. All
+# its programs end with the unit. What it says and what it built come out through two files that
+# root made: root never opens a folder of that account (ADR-022).
 # PrivateTmp has to be named: without it a newer systemd puts /var/tmp into memory.
 redgres_start_build() {
   local property server
