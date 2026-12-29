@@ -20,9 +20,12 @@ const again = () => {
 };
 for (const part of ["src", "public", "index.html"]) watch(join(web, part), { recursive: true }, again);
 
-// package.json starts this with --no-orphans, so nothing of it stays when this ends.
+// Not "go run", which leaves Redgres behind when something ends it. For the rest package.json has --no-orphans: what this
+// started ends with it.
+const program = resolve(web, "../dist/dev/redgres.exe");
+run("go", "build", "-o", program, "../cmd/redgres");
 const address = "127.0.0.1:8989";
-const redgres = Bun.spawn(["go", "run", "./cmd/redgres", "serve"], {
+const redgres = Bun.spawn([program, "serve"], {
   cwd: resolve(web, ".."),
   stdio: ["inherit", "inherit", "inherit"],
   env: {
