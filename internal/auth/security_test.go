@@ -221,10 +221,10 @@ func TestPauseWithAClockSetBack(t *testing.T) {
 		if left := remaining(store, now); left <= 0 || left > maxLockout {
 			t.Fatalf("%s waits %s", name, left)
 		}
-		if left := remaining(store, now.Add(10 * time.Minute)); left <= 0 || left > maxLockout-10*time.Minute {
+		if left := remaining(store, now.Add(10*time.Minute)); left <= 0 || left > maxLockout-10*time.Minute {
 			t.Fatalf("%s: after ten minutes still %s", name, left)
 		}
-		if left := remaining(store, now.Add(maxLockout + time.Second)); left != 0 {
+		if left := remaining(store, now.Add(maxLockout+time.Second)); left != 0 {
 			t.Fatalf("%s: the pause does not end, %s left", name, left)
 		}
 	}
