@@ -1416,6 +1416,7 @@ for what in MEMORY DISK; do
   sed -i "s/^BUILD_${what}=.*/BUILD_${what}=99000000/" "${R}/install-dev.sh"
   install_dev --yes
   check "not enough for the build: ${what,,}" all '[[ "${rc}" -eq 1 ]]' unchanged "printed 'The build needs 99000.0 GB of free ${what,,}'" '[[ ! -s "${R}/calls" ]]'
+  [[ "${what}" != MEMORY ]] || check 'the swap that it asks for is there after a restart, too' printed '/swapfile none swap sw 0 0'
 done
 new_server dev-noexec
 echo rw,nosuid,noexec,relatime >"${R}/mount-options"

@@ -970,6 +970,11 @@ UNCHANGED
     redgres_finish_restore
   fi
 
+  # Before the parts of an update that need the most memory.
+  if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_update_swap >/dev/null 2>&1; then
+    redgres_update_swap
+  fi
+
   ! redgres_updates_expert_tools || expert_tools=1
   # The longest part of an update, so it comes before the console stops.
   [[ "${expert_tools}" -eq 0 || -z "${previous}" ]] || redgres_fetch_expert_tools || expert_tools=0
@@ -1097,6 +1102,9 @@ EOF
   fi
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_limits_notice >/dev/null 2>&1; then
     redgres_limits_notice
+  fi
+  if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_swap_notice >/dev/null 2>&1; then
+    redgres_swap_notice
   fi
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_redis_log_limit >/dev/null 2>&1; then
     redgres_redis_log_limit

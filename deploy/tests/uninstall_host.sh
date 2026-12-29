@@ -201,6 +201,10 @@ case "${me}" in
       *) sed -i "/^$1\$/d" "${R}/accounts" ;;
     esac
     ;;
+  swapoff)
+    [[ ! -e "${R}/swap-stays" ]] || exit 1
+    sed -i "\\#^$1 #d" "${R}/proc/swaps"
+    ;;
   hostnamectl) echo "$2" >"${R}/proc/sys/kernel/hostname" ;;
   iptables) [[ "$*" != *'-t nat -S' ]] || printf '%s\n' '-P PREROUTING ACCEPT' '-N DOCKER' '-N MINE' '-N DOCKER_MINE' '-A PREROUTING -m addrtype --dst-type LOCAL -j DOCKER' '-A PREROUTING -j MINE' '-A OUTPUT -j DOCKER_MINE' '-A DOCKER_MINE -j RETURN' ;;
   ufw) cat "${R}/ufw-status" 2>/dev/null || echo 'Status: inactive' ;;
@@ -218,7 +222,7 @@ esac
 exit 0
 FAKE
 chmod +x "${fake}/fake"
-for name in pg_lsclusters pg_dropcluster pg_ctlcluster setsid setpriv pgrep dpkg-query dpkg apt-get docker systemctl id getent userdel groupdel hostnamectl ip iptables ip6tables ctr apt-mark ufw firewall-cmd firewall-offline-cmd ss curl certbot sudo; do
+for name in pg_lsclusters pg_dropcluster pg_ctlcluster setsid setpriv pgrep dpkg-query dpkg apt-get docker systemctl id getent userdel groupdel hostnamectl ip iptables ip6tables ctr apt-mark ufw firewall-cmd firewall-offline-cmd ss curl certbot sudo swapoff; do
   ln -s fake "${fake}/${name}"
 done
 ln -s fake "${fake}/rpm"
@@ -235,6 +239,8 @@ empty_host() {
   echo 1 >"${R}/proc/sys/net/ipv4/ip_forward"
   echo 1 >"${R}/proc/sys/net/ipv4/conf/all/accept_redirects"
   printf '127.0.0.1 localhost\n' >"${R}/etc/hosts"
+  printf 'MemTotal: 954368 kB\nMemAvailable: 700000 kB\n' >"${R}/proc/meminfo"
+  echo 'Filename Type Size Used Priority' >"${R}/proc/swaps"
 }
 # App-only host unless the caller adds more.
 new_host() {
@@ -304,6 +310,12 @@ open_database() {
     '### tuple ### allow tcp 5432,6432 0.0.0.0/0 any 192.0.2.0/24 in comment=726564677265732d6461746162617365' >"${R}/etc/ufw/user.rules"
   echo '### tuple ### allow tcp 5432,6432 ::/0 any 2001:db8::/48 in comment=726564677265732d6461746162617365' >"${R}/etc/ufw/user6.rules"
 }
+# As the installer leaves it on a server with little memory. ARG: how many kB of it are in use
+swap_file() {
+  head -c 4096 /dev/zero >"${R}/var/lib/redgres.swap"
+  : >"${R}/etc/systemd/system/var-lib-redgres.swap.swap"
+  echo "${R}/var/lib/redgres.swap file 1048572 $1 -2" >>"${R}/proc/swaps"
+}
 manifest() {
   mkdir -p "${R}/var/lib/redgres-install"
   printf '%s\n' "$@" >"${R}/var/lib/redgres-install/manifest"
@@ -325,7 +337,7 @@ prepare() {
     -e "s#/usr/bin/certbot#${fake}/certbot#g" -e "s#command -v docker#command -v ${fake}/docker#" \
     -e "s#\([<>(\"' ]\|^\|}\)/\(opt\|etc\|var\|root\|run\|home\)/#\1${R}/\2/#g" -e "s#\"/proc/\\\${pid}/#\"${R}/proc/\\\${pid}/#g" \
     -e "s#\([\"' ]\|=\)/usr/\(libexec/redgres\|libexec/docker\|share/docker-ce\|share/containers\|share/zsh\|local/bin/redgres\|local/etc/cloudflared\|share/postgresql-common\|share/keyrings\|lib/firewalld\)#\1${R}/usr/\2#g" \
-    -e "s#\([<>]\)/proc/sys/#\1${R}/proc/sys/#g" -e "s#find / #find ${R}/ #" -e "s#^    /tmp/\*|#    ${R}/tmp/*|#" -e "s#/tmp/redgres-\(cmd\|dev\|uninstall-log\)#${R}/tmp/redgres-\1#g" \
+    -e "s#\([<>]\)/proc/sys/#\1${R}/proc/sys/#g" -e "s# /proc/\(swaps\|meminfo\)# ${R}/proc/\1#g" -e "s#find / #find ${R}/ #" -e "s#^    /tmp/\*|#    ${R}/tmp/*|#" -e "s#/tmp/redgres-\(cmd\|dev\|uninstall-log\)#${R}/tmp/redgres-\1#g" \
     "${repo}/uninstall.sh" >"${R}/uninstall.sh"
   [[ -z "${alma:-}" ]] || sed -i '/^redgres_uninstall_is_rhel() {/,/^}/s/^  .*/  true/' "${R}/uninstall.sh"
 }

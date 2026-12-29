@@ -72,6 +72,7 @@ What the installer sets:
 | `/run/redgres-terminal.sock`, `/run/redgres-logs.sock` | `root:redgres 0660` | Made by systemd; the only way from Redgres to its two root helpers |
 | `/var/lib/redgres/postgres-access.request` | `redgres:redgres 0600` | Who may reach PostgreSQL, as the console asks for it; the root job checks it again |
 | `/var/lib/redgres-access` | `root:root 0755` | `postgres.result`: what is in force, readable for the console, no secret. `postgres.undo` exists only while a change is made and holds the state that a run after a power cut goes to: the one from before, or closed |
+| `/var/lib/redgres.swap` | `root:root 0600` | Swap file of 1 GB, only on servers with less than 4 GB of memory that had no swap ([ADR-036](decisions/ADR-036-a-swap-file-for-small-servers.md)). `/etc/systemd/system/var-lib-redgres.swap.swap` turns it on |
 | `/run/redgres-access/lock` | `root:root 0600` | Held by whoever changes the settings of PostgreSQL and PgBouncer: the access job and both certificate scripts |
 
 Redis data ownership follows the container UID/GID and must be explicitly validated; do not recursively chown it to `redgres`.
@@ -179,6 +180,8 @@ Until the domain works, port 8989 is open for the address of the owner only ([th
 | 8 GB or more | 4 | 10 to 20 websites |
 
 The disk needs 4 GB free for the installation. Recommended are 40 GB or more on an SSD: the data, the backups of a week on the same disk, and 1 GB of logs. The system with all of Redgres, the expert tools and two nearly empty databases used 0.6 to 1.7 GB of memory on the virtual machines of the rehearsal, which have 6 GB. These sizes are for small websites whose data fits into memory; they are a starting point and no promise, because what decides is the data and the queries. How many connections the websites get, and how that was reckoned, is in [ADR-033](decisions/ADR-033-limits-for-many-websites.md).
+
+**Swap.** Rented servers have none. Below 4 GB of memory the installer makes a swap file of 1 GB, unless there is some already ([ADR-036](decisions/ADR-036-a-swap-file-for-small-servers.md)). On a server with 1 GB, 550 MB of it were in use after the installation and the first tests; without it that server stood still for minutes. It needs 1 GB more on the disk, 5024 MB free in all; with less there is none, and the installer says so. In containers such as LXC the swap belongs to the server below.
 
 A fresh installation gives PostgreSQL and Redis a quarter of the memory each and Redis no right to delete keys ([INSTALLER_SPEC.md](INSTALLER_SPEC.md)); a cache may want another limit and an eviction policy. Avoid memory overcommit between PostgreSQL, Redis, Docker, and backup compression.
 

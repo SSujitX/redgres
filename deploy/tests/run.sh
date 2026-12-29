@@ -842,6 +842,21 @@ for series in 8.12 8.2; do
   fi
 done
 
+# --- the swap file of a server with little memory: a dry run names it, and makes none ---
+swap_run() { # MEMTOTAL SWAPS
+  echo "MemTotal: $1 kB" >"${tmpdir}/meminfo"
+  printf 'Filename Type Size Used Priority\n%s' "$2" >"${tmpdir}/swaps"
+  : >"${tmpdir}/fstab"
+  REDGRES_MEMINFO="${tmpdir}/meminfo" REDGRES_PROC_SWAPS="${tmpdir}/swaps" REDGRES_FSTAB="${tmpdir}/fstab" REDGRES_INSTALL_STATE_DIR="${tmpdir}/no-state" \
+    run_install --non-interactive --dry-run --mode fresh-postgres --postgres-version 19 --redis-mode fresh --redis-version 8.12 --pgbouncer-mode fresh
+}
+swap_run 954368 ''
+expect_status_keyword 'a dry run names the swap file of a small server' 0 'swap-file=This server has little memory and no swap'
+swap_run 954368 '/swapfile file 1048572 0 -2'
+expect_status_keyword 'and none for one that has swap' 0 'swap-file=none, not needed'
+swap_run 8000000 ''
+expect_status_keyword 'nor for one with enough memory' 0 'swap-file=none, not needed'
+
 # --- fail-closed: latest / latest-tested / tags / other majors / prerelease ---
 run_install --non-interactive --dry-run --mode fresh-postgres --postgres-version latest --redis-mode fresh --redis-version 8.2 --pgbouncer-mode fresh
 expect_status 'postgres-version latest exits 1' 1
@@ -1794,6 +1809,8 @@ s2_lib_src() {
   source "${deploy_dir}/lib/mutate.sh"
   # shellcheck disable=SC1091
   source "${deploy_dir}/lib/limits.sh"
+  # shellcheck disable=SC1091
+  source "${deploy_dir}/lib/swap.sh"
   source "${deploy_dir}/lib/app_install.sh"
   # shellcheck disable=SC1091
   source "${deploy_dir}/lib/finish.sh"

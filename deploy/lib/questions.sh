@@ -125,7 +125,8 @@ redgres_memory_warning() {
 # Below the title, before the first question.
 redgres_show_warnings() {
   local text
-  for text in "$(redgres_memory_warning)" "$(redgres_redis_warning)"; do
+  redgres_swap_plan || true
+  for text in "$(redgres_memory_warning)" "${REDGRES_SWAP_SAYS}" "$(redgres_redis_warning)"; do
     [[ -n "${text}" ]] || continue
     redgres_to_log "${text}"
     if [[ "${UI_OPEN}" -eq 1 ]]; then

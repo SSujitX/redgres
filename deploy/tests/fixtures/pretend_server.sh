@@ -49,6 +49,8 @@ redgres_refuse_small_server() {
 }
 
 redgres_free_mb() { printf '%s' "${PRETEND_FREE:-50000}"; }
+redgres_swap_plan() { return 1; }
+redgres_make_swap() { :; }
 redgres_docker() { return 1; }
 
 # The real functions for apt-get, with a program that writes what the real one wrote.

@@ -2129,6 +2129,7 @@ redgres_uninstall_look() {
   fi
   text="$(redgres_uninstall_programs_text)"
   [[ -z "${text}" ]] || UNINSTALL_ROWS+=("Programs|${text}")
+  [[ ! -e "${SWAP_FILE}" ]] || UNINSTALL_ROWS+=("Swap file|$(redgres_uninstall_human_size "$(stat -c %s -- "${SWAP_FILE}")"), ${SWAP_FILE}")
   text="$(redgres_uninstall_old_name)"
   [[ -z "${text}" ]] || UNINSTALL_ROWS+=("Server name|goes back to ${text}")
 
@@ -2292,6 +2293,9 @@ BACKUP_ROOT="/var/backups/redgres"
 UNIT_PATH="/etc/systemd/system/redgres.service"
 LIBEXEC_ROOT="/usr/libexec/redgres"
 STATE_ROOT="/var/lib/redgres-install"
+# The names are in deploy/lib/swap.sh, too.
+SWAP_FILE="/var/lib/redgres.swap"
+SWAP_UNIT="/etc/systemd/system/var-lib-redgres.swap.swap"
 
 FORCE=0
 APP_ONLY=0
@@ -2410,6 +2414,7 @@ UNINSTALL_DROP_FAILED=0
 UNINSTALL_FAILED=()
 UNINSTALL_FAILED_CLUSTERS=()
 UNINSTALL_LEFT_PACKAGES=''
+UNINSTALL_SWAP_LEFT=0
 UNINSTALL_STAGE=asking
 UNINSTALL_AT=''
 UNINSTALL_LOG=''
@@ -3786,6 +3791,36 @@ step_programs() {
   return 1
 }
 
+# The swap file of a server with little memory (ADR-036). It goes when the databases are gone,
+# because then the memory is free. The unit goes first: whatever happens to the file now, after
+# the next restart nobody uses it.
+step_swap() {
+  local file used free
+  systemctl disable "${SWAP_UNIT##*/}" 2>/dev/null || true
+  rm -f "${SWAP_UNIT}"
+  systemctl daemon-reload 2>/dev/null || true
+  file="$(readlink -f -- "${SWAP_FILE}")" || file="${SWAP_FILE}"
+  used="$(awk -v file="${file}" '$1 == file { print $4 }' /proc/swaps 2>/dev/null)" || used=''
+  if [[ -n "${used}" ]]; then
+    # What is in it goes back into the memory. When that does not fit, the server slows down for
+    # nothing, because Linux ends swapoff before it is done.
+    free="$(awk '/^MemAvailable:/ { print $2 }' /proc/meminfo)"
+    printf 'swap in use: %s kB, memory available: %s kB\n' "${used}" "${free:-?}"
+    if ((${free:-0} < used + 102400)) || ! timeout 300 swapoff "${file}"; then
+      UNINSTALL_SWAP_LEFT=1
+      UNINSTALL_STAYS+=("the swap file (what is in it does not fit into the memory now)")
+      return 0
+    fi
+  fi
+  rm -f "${SWAP_FILE}"
+}
+
+show_swap_left() {
+  [[ "${UNINSTALL_SWAP_LEFT}" -eq 1 ]] || return 0
+  redgres_uninstall_say 'After the next restart of this server the swap file is off. Then this deletes it:'
+  redgres_uninstall_say_command "${UNINSTALL_SUDO}rm ${SWAP_FILE}"
+}
+
 step_files() {
   local checkout
   rm -f "${UNIT_PATH}" \
@@ -3920,6 +3955,7 @@ confirm_uninstall() {
   local rows=('cancel|Cancel|') clone
   if [[ "${NOTHING_HERE}" -eq 1 ]]; then
     redgres_uninstall_say 'Redgres is not on this server. Only firewall rules with its mark can be left, and clones of its repository.'
+    [[ ! -e "${SWAP_FILE}" ]] || redgres_uninstall_row 'Swap file' "${SWAP_FILE}"
     while IFS= read -r clone; do
       redgres_uninstall_row Clone "${clone}"
     done < <(redgres_uninstall_collect_git_checkouts | redgres_uninstall_plain)
@@ -4026,8 +4062,11 @@ case "${already_removed_rc}" in
       [[ -n "${checkout}" ]] || continue
       rm -rf "${checkout}" 2>/dev/null || true
     done < <(redgres_uninstall_collect_git_checkouts)
+    # One that was still in use when everything else went.
+    [[ ! -e "${SWAP_FILE}" && ! -e "${SWAP_UNIT}" ]] || step_swap >>"${UNINSTALL_LOG}" 2>&1
     UNINSTALL_STAGE='done'
     redgres_uninstall_say 'Redgres is not on this server. Firewall rules with its mark and clones of its repository are gone, too.'
+    show_swap_left
     redgres_uninstall_say 'Without its settings nobody can tell what it had at Cloudflare. If it had a domain, look there yourself:'
     redgres_uninstall_rows 'DNS|https://dash.cloudflare.com/' \
       'Access|https://one.dash.cloudflare.com/access/applications' \
@@ -4064,6 +4103,7 @@ else
   redgres_uninstall_keep_list
   redgres_uninstall_step 'PostgreSQL' step_postgresql || true
   redgres_uninstall_step 'Programs' step_programs || true
+  [[ ! -e "${SWAP_FILE}" && ! -e "${SWAP_UNIT}" ]] || redgres_uninstall_step 'Swap file' step_swap || true
   redgres_uninstall_step 'Files, accounts and settings' step_files || true
 fi
 
@@ -4073,6 +4113,7 @@ show_what_stays() {
   local busy again='apt-get purge' unneeded_too='apt-get autoremove --purge' unneeded text
   text="$(redgres_uninstall_stays_text)"
   [[ -z "${text}" ]] || redgres_uninstall_row Stays "${text}"
+  show_swap_left
   ! redgres_uninstall_is_rhel || { again='dnf remove' && unneeded_too='dnf autoremove'; }
   if [[ "${UNINSTALL_DOCKER}" == old ]]; then
     unneeded="$(redgres_uninstall_docker_packages)"

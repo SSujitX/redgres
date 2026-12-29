@@ -443,6 +443,47 @@ check 'the chains of Docker go, and no others' eval 'called "^iptables -w -t nat
 check 'the log of the installation and its records are gone' gone /var/lib/redgres-install
 check 'a name that somebody chose stays' not_called '^hostnamectl'
 
+# --- the swap file of a server with little memory (ADR-036) ---
+swap='/var/lib/redgres.swap /etc/systemd/system/var-lib-redgres.swap.swap'
+line() { grep -nE -- "$1" "${R}/calls" | head -n1 | cut -d: -f1; }
+complete swap-list
+swap_file 300000
+uninstall --list
+check 'the list names the swap file' grep -Eq 'Swap file +4 KB, .*/var/lib/redgres\.swap' "${R}/out"
+# shellcheck disable=SC2086
+check 'and leaves it on' eval 'kept ${swap} && not_called "^swapoff"'
+uninstall -y --app-only
+# shellcheck disable=SC2086
+check 'without the console the databases still need it' eval 'kept ${swap} && not_called "^swapoff"'
+uninstall -y
+# shellcheck disable=SC2086
+check 'a full uninstall removes the swap file and its unit' eval 'gone ${swap} && not_printed "  Stays"'
+check 'it is turned off when the databases are gone' test "$(line '^pg_dropcluster')" -lt "$(line '^swapoff')"
+check 'and it is no longer on after a restart' called '^systemctl disable var-lib-redgres\.swap\.swap'
+
+for case in 'full 650000' 'stuck 1000'; do
+  complete "swap-${case% *}"
+  swap_file "${case#* }"
+  [[ "${case}" != stuck* ]] || : >"${R}/swap-stays"
+  uninstall -y
+  check "a swap file that cannot go now does not stop the uninstall (${case})" \
+    eval '[[ "${rc}" -eq 0 ]] && printed "Redgres is gone from this server." && gone /etc/redgres /var/lib/redgres-install'
+  check 'its unit is gone, so the next restart is without it' eval 'gone /etc/systemd/system/var-lib-redgres.swap.swap && kept /var/lib/redgres.swap'
+  check 'and the end says what is left and how to delete it' eval 'printed "the swap file (what is in it" && printed "rm ${R}/var/lib/redgres.swap"'
+done
+check 'nothing is moved out of it when the memory is too small' grep -q '^swapoff' "${R}/calls"
+check 'and nothing is tried then' eval '! grep -q "^swapoff" "${work}/swap-full/calls"'
+# After the restart, when somebody runs the uninstall again instead.
+: >"${R}/packages"; : >"${R}/containers"; : >"${R}/calls"
+echo 'Filename Type Size Used Priority' >"${R}/proc/swaps"
+uninstall -y
+check 'a second run deletes the one that was left' eval '[[ "${rc}" -eq 0 ]] && gone /var/lib/redgres.swap && printed "Redgres is not on this server."'
+
+complete swap-of-others
+echo "${R}/swapfile file 1048572 1000 -2" >>"${R}/proc/swaps"; : >"${R}/swapfile"
+uninstall -y
+check 'the swap of the owner is not touched' eval 'kept /swapfile && not_called "^swapoff"'
+
 for case in 'active 0' 'inactive 1'; do
   complete "record-redirects-${case% *}"
   mkdir -p "${R}/etc/ufw"

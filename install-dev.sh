@@ -2636,7 +2636,8 @@ redgres_check_build() {
   memory="$(awk '/^(MemAvailable|SwapFree):/ { sum += $2 } END { print int(sum / 1000) }' /proc/meminfo)"
   ((memory >= BUILD_MEMORY)) ||
     die "The build needs $(redgres_gigabytes "${BUILD_MEMORY}") of free memory, and this server has $(redgres_gigabytes "${memory}")." 'Nothing was changed. Swap is enough, for example:' '' \
-      '  fallocate -l 2G /swapfile && chmod 600 /swapfile' '  mkswap /swapfile && swapon /swapfile'
+      '  fallocate -l 2G /swapfile && chmod 600 /swapfile' '  mkswap /swapfile && swapon /swapfile' \
+      '  echo "/swapfile none swap sw 0 0" >>/etc/fstab'
   disk="$(df -Pk /var/tmp | awk 'NR == 2 { print int($4 / 1000) }')"
   ((disk >= BUILD_DISK)) ||
     die "The build needs $(redgres_gigabytes "${BUILD_DISK}") of free disk in /var/tmp, and there are $(redgres_gigabytes "${disk}")." 'Nothing was changed.'

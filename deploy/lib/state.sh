@@ -69,7 +69,7 @@ redgres_manifest_get() {
 }
 
 redgres_manifest_set() {
-  redgres_state_set "$(redgres_manifest_file)" "$1" "$2"
+  redgres_state_set "$(redgres_manifest_file)" "$@"
 }
 
 # Loads the journal and decides whether this run resumes an unfinished install.

@@ -39,6 +39,7 @@ What is not released yet stands under "Unreleased": one to three sentences about
 - A package that you hold back (`apt-mark hold`) stays as it is, and no longer stops the installation when a newer one is offered.
 - The documentation said that the pooler handles the prepared statements of every driver. It handles only those with a name.
 - An application that migrates by itself when it starts can stop with "Timed out trying to acquire a postgres advisory lock" when it has only the pooled URL. The documentation now says that such an application takes the direct one, and how to end the lock that stayed behind.
+- **A server with 1 GB of memory no longer stands still for minutes.** Rented servers have no swap, so turning on the terminal or an update of the system was enough to fill the memory, and then not even SSH answered. The installer now gives a server with less than 4 GB and without swap a swap file of 1 GB, `/var/lib/redgres.swap`. An upgrade brings it once, too, and shows the two commands that remove it if you do not want it.
 
 ## 1.6.0 (2026-12-28)
 

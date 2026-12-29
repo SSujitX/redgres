@@ -154,6 +154,7 @@ source_files=(
   "${script_dir}/lib/platform_rhel.sh"
   "${script_dir}/lib/mutate.sh"
   "${script_dir}/lib/limits.sh"
+  "${script_dir}/lib/swap.sh"
   "${script_dir}/lib/app_install.sh"
   "${script_dir}/lib/finish.sh"
   "${script_dir}/lib/backup_units.sh"
@@ -232,6 +233,8 @@ every choice as an option; it leaves the system alone unless --system-update yes
 --system-update yes installs the waiting updates first (apt-get upgrade --with-new-pkgs, or
 dnf upgrade). It keeps changed configuration files, removes nothing, never restarts the
 server and never moves it to another release of its system.
+A server with less than 4 GB of memory and without any swap gets a swap file of 1 GB,
+/var/lib/redgres.swap (ADR-036). --dry-run says whether this one does.
 --terminal yes turns on the root shell of the console. It waits until the account is made
 in the browser, and then asks here for the password of that account.
 At the end stands a link that works once and creates the account in the browser. It is
@@ -821,6 +824,10 @@ if [[ -n "${expect_postgres_major}" ]]; then
 fi
 if [[ -n "${redis_version}" ]]; then
   redgres_log "redis-version=${redis_version}"
+fi
+if [[ "${mode}" == fresh-postgres ]]; then
+  redgres_swap_plan || true
+  redgres_log "swap-file=${REDGRES_SWAP_SAYS:-none, not needed}"
 fi
 redis_warning="$(redgres_redis_warning)"
 if [[ -n "${redis_warning}" ]]; then

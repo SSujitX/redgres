@@ -171,6 +171,14 @@ systemctl disable --now redgres-logs-tidy.timer redgres-logs-tidy.path   # turn 
 
 An update from a version without the limit for containers does not restart Redis. It prints the command that does, and repeats that at each update until it was run.
 
+A server with less than 4 GB of memory and no swap also has a swap file of 1 GB ([ADR-036](decisions/ADR-036-a-swap-file-for-small-servers.md)). The last two lines remove it, and nothing makes it again. If the first of them fails, what is in the file does not fit into the memory: restart the server, then run the second one. Without the file, a server with 1 GB can stand still.
+
+```bash
+swapon --show                                                # is it on, and how much of it is in use
+systemctl disable --now var-lib-redgres.swap.swap
+rm /var/lib/redgres.swap /etc/systemd/system/var-lib-redgres.swap.swap
+```
+
 ### The disk is full
 
 PostgreSQL stops when it cannot write, and Redis refuses writes when it cannot save. Find what takes the space, as root:
