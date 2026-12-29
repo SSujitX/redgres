@@ -1751,13 +1751,14 @@ if [[ "${INSTALLED}" == "${VERSION}" && "${REPAIR}" -eq 0 && ! -e "${UNIT_PATH%/
   REPAIR=1
 fi
 if [[ "${INSTALLED}" == "${VERSION}" && "${REPAIR}" -eq 0 ]]; then
-  if redgres_wait_for_healthz "${HEALTHZ}" 5; then
+  if redgres_wait_for_healthz "${HEALTHZ}" 5 && redgres_wait_for_healthz "${HEALTHZ}?service=postgres" 2 &&
+    redgres_wait_for_healthz "${HEALTHZ}?service=redis" 2; then
     printf '\n%s\n\n' "$(redgres_look_line "${LOOK_OK}" "${LOOK_GOOD}" 'Already up to date' '')"
     redgres_look_text 'Nothing was changed. To install this version once more, add --repair.'
     printf '\n'
     exit 0
   fi
-  redgres_look_text "Version ${VERSION} is installed, but it does not answer. This installs it once more."
+  redgres_look_text "Version ${VERSION} is installed, but it does not answer, or it does not get into PostgreSQL or Redis. This installs it once more."
   REPAIR=1
 fi
 if [[ "${INSTALLED}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "${INSTALLED}" != "${VERSION}" ]] &&

@@ -706,7 +706,7 @@ redgres_recover_unfinished() {
   /usr/bin/rm -rf -- "${REDGRES_OPT_ROOT}/releases"/.incoming.*
   link="$(redgres_opt_current_link)"
   { IFS= read -r previous; IFS= read -r backup; IFS= read -r dest; } <"${file}" || true
-  if redgres_probe_healthz 15; then
+  if redgres_probe_healthz 15 postgres redis; then
     if [[ -z "${backup}" && "$(/usr/bin/readlink -f "${link}" 2>/dev/null || true)" == "${previous}" ]]; then
       redgres_forget_unfinished
       return 0
@@ -979,7 +979,7 @@ redgres_update_apply() {
   if [[ -n "${previous}" && "${previous}" == "$(/usr/bin/readlink -f "${dest}" 2>/dev/null || true)" ]]; then
     # The helpers of the console may be missing yet.
     [[ "${REDGRES_UNFINISHED}" -ne 1 ]] || repair=1
-    if [[ "${repair}" -ne 1 ]] && ! redgres_probe_healthz 5; then
+    if [[ "${repair}" -ne 1 ]] && ! redgres_probe_healthz 5 postgres redis; then
       redgres_log 'this version is installed but not healthy; repairing it'
       repair=1
     fi
