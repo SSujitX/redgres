@@ -181,7 +181,7 @@ Take a disk of 40 GB or more, because the backups of a week lie on it, too. The 
 
 ### What is tested
 
-The console, the API and the installer have automated tests. Each release is tested with six pairs of versions: PostgreSQL 19 and 18 with Redis 8.12, 19 and 17 with 8.2, 18 and 17 with 8.8. The installation is tested on all seven systems in containers with systemd. It is also tested on virtual machines on GitHub, not on a rented server: with a restart of the machine, and on AlmaLinux with SELinux enforcing. Few production servers have run Redgres so far: try it on a server that you could lose, and keep a copy of your data elsewhere.
+The console, the API and the installer have automated tests. Each release is tested with six pairs of versions: PostgreSQL 19 and 18 with Redis 8.12, 19 and 17 with 8.2, 18 and 17 with 8.8. The installation, the upgrade and the uninstall are tested on all seven systems: in containers with systemd, on virtual machines with a restart and with SELinux enforcing on AlmaLinux, and on rented servers. There Redis and PostgreSQL also went through real power cuts, a full disk and a server with 1 GB of memory. The console is tested in Chromium, Firefox and the engine of Safari, but not yet on a real iPhone or Mac. Few production servers have run Redgres so far: try it on a server that you could lose, and keep a copy of your data elsewhere.
 
 ## Install
 
