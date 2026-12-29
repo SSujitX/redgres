@@ -258,8 +258,8 @@ func (s *Server) careNow(ask *careAsked, now time.Time) (asked, last *careRun) {
 		case run.EndedAt != nil:
 		case restarted:
 			end(written, servercare.FailedInterrupted)
-		case run.Action == servercare.Reboot && run.Step != servercare.StepBackup:
-			// From the last word of the job, which can have waited for a backup before.
+		case run.Action == servercare.Reboot && run.Step == servercare.StepRestarting:
+			// From the last word of the job, which can have waited for Redis or a backup before.
 			if careAge(now, written) > s.careTimes.reboot {
 				end(written, servercare.FailedInterrupted)
 			}

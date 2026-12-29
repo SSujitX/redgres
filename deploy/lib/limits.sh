@@ -15,8 +15,9 @@ REDGRES_MANY_WEBSITES_KB=3500000
 # In a cluster that began with PostgreSQL 14 or older every project may put functions and
 # operators into the schema public of this database, and PostgreSQL takes one that fits better
 # than its own. So here, and wherever Redgres asks as an administrator, it looks in its own only.
+# One that takes the connection and says nothing must not hold up an update for ever.
 redgres_postgres_ask() {
-  /usr/sbin/runuser -u postgres -- /usr/bin/env PGOPTIONS='-c search_path=pg_catalog' /usr/bin/psql -XAtq -p 5432 -d postgres -v ON_ERROR_STOP=1 -c "$1" </dev/null 2>/dev/null
+  /usr/bin/timeout 90 /usr/sbin/runuser -u postgres -- /usr/bin/env PGCONNECT_TIMEOUT=10 PGOPTIONS='-c search_path=pg_catalog' /usr/bin/psql -XAtq -p 5432 -d postgres -v ON_ERROR_STOP=1 -c "$1" </dev/null 2>/dev/null
 }
 
 # What of the limits nobody chose yet. PostgreSQL has max_connections = 100 in its main file

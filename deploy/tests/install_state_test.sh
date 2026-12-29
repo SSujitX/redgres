@@ -297,6 +297,19 @@ t 'an update adds the line for a damaged end of the data once, for the Redis tha
   # One that a power cut has stopped for good starts at once, and no other.
   ! grep restart "${W}/calls" || exit 1; state=restarting; sets redis:8.12.2@sha256:aa redis:8.12.2@sha256:aa; has; [[ "$(grep -c "^restart redgres-redis$" "${W}/calls")" -eq 1 ]]
   : >"${W}/refuses"; sets redis:8.12.2@sha256:aa redis:8.12.2@sha256:aa && exit 1; cmp "${conf}" "${W}/before"'
+t 'the way back to a version that does not repair the file of Redis takes the line out' "${fixture_redis}"'
+  redgres_write_file() { cat >"$1.next"; chmod "$2" "$1.next"; mv "$1.next" "$1"; }; redgres_docker() { echo "${state}"; }
+  conf="${W}/etc/redis.conf"; redgres_write_redis_conf 8.2; cp "${conf}" "${W}/without"; redgres_redis_fit_conf 8.12; cp "${conf}" "${W}/with"
+  echo "old program" >"${W}/old"; echo "new program BGREWRITEAOF" >"${W}/new"; state=running
+  redgres_redis_for_older "${W}/new"; cmp "${conf}" "${W}/with"
+  redgres_redis_for_older "${W}/old" >"${W}/out"; cmp "${conf}" "${W}/without"; grep -q "without aof-load-corrupt-tail-max-size" "${W}/out"
+  redgres_redis_for_older "${W}/old" >"${W}/out"; cmp "${conf}" "${W}/without"; [[ ! -s "${W}/out" ]]
+  # It is still on its way up, and needs the line for that. One of the owner is his.
+  cp "${W}/with" "${conf}"; state=restarting; redgres_redis_for_older "${W}/old"; cmp "${conf}" "${W}/with"; state=running
+  { cat "${W}/without"; echo "aof-load-corrupt-tail-max-size 0"; } >"${conf}"; cp "${conf}" "${W}/own"; redgres_redis_for_older "${W}/old"; cmp "${conf}" "${W}/own"
+  # Both ways back do it, and neither ends for it.
+  for f in redgres_rollback_apply redgres_restore_previous_release; do [[ "$(declare -f "${f}")" == *redgres_redis_fits_release* ]] || { echo "${f}"; exit 1; }; done
+  redgres_redis_for_older() { redgres_die no; }; REDGRES_OPT_ROOT=/opt/redgres redgres_redis_fits_release "${W}/old" >"${W}/out" 2>&1; grep -q "were not changed" "${W}/out"'
 t 'PostgreSQL and Redis get a share of the memory of the server, once' '
   redgres_write_file() { cat >"$1"; }; postgres_version=18; export REDGRES_MEMINFO="${W}/meminfo" REDGRES_POSTGRES_CONF_ROOT="${W}/pg"
   redgres_ensure_postgres_confdir() { mkdir -p "$1"; }; f="${W}/pg/18/main/conf.d/redgres-memory.conf"
@@ -2425,10 +2438,29 @@ t 'settings that do not start give way to the last ones that did' "${releases}"'
   # Not the fault of the settings: everything as it was.
   redgres_probe_healthz() { return 1; }; rm "${env}.refused"; cp "${W}/bad" "${env}"
   redgres_installer_settings() { echo x >>"${W}/installer"; }
-  fails redgres_probe_or_former_settings; cmp "${env}" "${W}/bad"; [[ ! -e "${env}.refused" && ! -e "${W}/installer" ]]
+  fails redgres_probe_or_former_settings; cmp "${env}" "${W}/bad"; [[ ! -e "${env}.refused" && ! -e "${env}.tried" && ! -e "${W}/installer" ]]
   # The gate of an update and of a rollback is this one, and it keeps what worked.
   redgres_probe_or_former_settings() { echo former; }; redgres_keep_settings() { echo kept; }
   [[ "$(REDGRES_OPT_ROOT=/opt/redgres; redgres_answers | tr "\n" " ")" == "former kept " ]]'
+t 'a run that is cut off while other settings are tried does not cost the owner his own' "${releases}"'
+  export REDGRES_ENV_FILE="${W}/etc/redgres.env"; env="${REDGRES_ENV_FILE}"; mkdir -p "${REDGRES_OPT_ROOT}"
+  systemctl() { echo "$*" >>"${W}/calls"; }; redgres_healthz_answers() { [[ -e "${W}/console" ]]; }
+  printf "%s\n" REDGRES_POSTGRES_HOST=127.0.0.1 REDGRES_POSTGRES_USER=redgres_admin >"${W}/opt/.last-settings"
+  printf "%s\n" REDGRES_POSTGRES_HOST=192.0.2.1 REDGRES_POSTGRES_USER=redgres_admin REDGRES_PROXY_ACCOUNT=www-data >"${W}/mine"
+  # The run ends during the second check: others stand in the file then, and the own ones beside it.
+  asks=0; redgres_probe_healthz() { asks=$((asks + 1)); [[ "${asks}" -lt 2 ]] || exit 129; return 1; }
+  cut_off() { cp "${W}/mine" "${env}"; ( redgres_probe_or_former_settings ) || true; ! cmp -s "${env}" "${W}/mine"; cmp "${env}.tried" "${W}/mine"; }
+  # The way back of the same run finds them, before it does anything else, and so does the next command after a power cut.
+  cut_off; fails redgres_restore_previous_release "" "${W}/current"; cmp "${env}" "${W}/mine"; [[ ! -e "${env}.tried" && ! -e "${env}.refused" ]]
+  cut_off; : >"${W}/calls"; redgres_recover_unfinished; cmp "${env}" "${W}/mine"; [[ ! -e "${env}.tried" && "$(<"${W}/calls")" == "restart redgres.service" ]]
+  : >"${W}/calls"; redgres_recover_unfinished; [[ ! -s "${W}/calls" ]]
+  # The console runs, and PostgreSQL is away: settings that lead to the same one are not tried at all.
+  : >"${W}/console"; redgres_probe_healthz() { return 1; }
+  cp "${W}/mine" "${env}"; fails redgres_probe_or_former_settings; [[ -s "${W}/calls" ]]; cmp "${env}" "${W}/mine"
+  sed -i "s/192.0.2.1/127.0.0.1/" "${W}/mine"; cp "${W}/mine" "${env}"; : >"${W}/calls"
+  fails redgres_probe_or_former_settings; cmp "${env}" "${W}/mine"; [[ ! -s "${W}/calls" && ! -e "${env}.tried" ]]
+  # What keeps a console from starting can stand in another line.
+  rm "${W}/console"; fails redgres_probe_or_former_settings; [[ -s "${W}/calls" ]]; cmp "${env}" "${W}/mine"'
 t 'an update is not to blame for what did not answer before' "${releases}"'
   REDGRES_OPT_ROOT=/opt/redgres; systemctl() { echo "$*" >>"${W}/calls"; }
   redgres_probe_or_former_settings() { return 1; }; redgres_keep_settings() { :; }; /usr/bin/sleep() { :; }
@@ -2452,26 +2484,50 @@ t 'an update is not to blame for what did not answer before' "${releases}"'
   body="$(declare -f redgres_update_apply)"; ask="${body%%redgres_silent_services*}"; stop="${body%%systemctl stop redgres.service*}"
   [[ "${#ask}" -lt "${#stop}" ]]; [[ "$(declare -f redgres_rollback_apply)" == *redgres_silent_services*"systemctl stop redgres.service"* ]]'
 t 'a console that cannot say what it gets into is not believed' '
-  export REDGRES_ENV_FILE="${W}/env"
-  python3 - "${W}/port" <<"PY" &
-import socket, sys, time
-s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(); open(sys.argv[1], "w").write(str(s.getsockname()[1])); time.sleep(60)
+  export REDGRES_ENV_FILE="${W}/env"; url="${W}/etc/redis.url"
+  # A Redis that lets the right password in, and one for each way of not letting anybody in.
+  python3 - "${W}/ports" <<"PY" &
+import os, socket, sys, threading, time
+answers = {"well": b"+OK\r\n+PONG\r\n", "hangs": b"", "script": b"+OK\r\n-BUSY Redis is busy running a script.\r\n", "full": b"-ERR max number of clients reached\r\n"}
+kept = []
+def serve(s, name):
+    while True:
+        c, _ = s.accept()
+        if name == "hangs":
+            kept.append(c); continue
+        said = c.makefile("rb")
+        asked = said.readline() + said.readline()
+        c.sendall(answers[name] if asked == b"AUTH a+b/c=%\r\nPING\r\n" else b"-WRONGPASS invalid\r\n-NOAUTH Authentication required.\r\n"); said.close(); c.close()
+with open(sys.argv[1] + ".next", "w") as out:
+    for name in answers:
+        s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(); out.write("%s=%d\n" % (name, s.getsockname()[1]))
+        threading.Thread(target=serve, args=(s, name), daemon=True).start()
+os.rename(sys.argv[1] + ".next", sys.argv[1]); time.sleep(90)
 PY
   server=$!; trap "kill ${server}" EXIT
-  for _ in {1..50}; do [[ ! -s "${W}/port" ]] || break; sleep 0.1; done; port="$(cat "${W}/port")"
-  settings() { printf "%s\n" REDGRES_POSTGRES_HOST=127.0.0.1 "REDGRES_POSTGRES_PORT=$1" "REDGRES_REDIS_ADMIN_URL_FILE=${W}/url" >"${W}/env"; echo "redis://me:se:cr@et@127.0.0.1:$2/0" >"${W}/url"; }
-  [[ "${EUID}" -ne 0 || "${accounts}" -eq 1 ]] || redgres_run_as() { shift; "$@"; }
+  for _ in {1..50}; do [[ ! -s "${W}/ports" ]] || break; sleep 0.1; done; source "${W}/ports"
+  settings() { printf "%s\n" REDGRES_POSTGRES_HOST=127.0.0.1 "REDGRES_POSTGRES_PORT=$1" "REDGRES_REDIS_ADMIN_URL_FILE=${3:-${url}}" >"${W}/env"; echo "redis://default:a%2Bb%2Fc%3D%25@127.0.0.1:$2/0" >"${url}"; }
+  silent() { local got; got="$(redgres_silent_services)"; [[ "${got}" == "$1" ]] || { echo "instead of <$1> it says <${got}>"; exit 1; }; }
+  # The console still runs, and whoever has it could stop what runs as its account for good.
+  redgres_run_as() { echo "$1" >>"${W}/accounts"; return 1; }
   # Before 1.6.1 it says 200, whatever the question. One that does not run says nothing.
   for says in 0 1; do
     redgres_healthz_answers() { return "${says}"; }
-    settings "${port}" "${port}"; [[ -z "$(redgres_silent_services)" ]]
-    settings "${port}" 1; [[ "$(redgres_silent_services)" == "redis " ]]
-    settings 1 1; [[ "$(redgres_silent_services)" == "postgres redis " ]]
-    # The web process can write to the settings. A pipe that nobody ends keeps no update waiting.
-    rm "${W}/url"; mkfifo "${W}/url"; SECONDS=0; [[ "$(redgres_silent_services)" == "postgres " && "${SECONDS}" -lt 5 ]]
-    rm "${W}/env" "${W}/url"; [[ -z "$(redgres_silent_services)" ]]
+    settings "${well}" "${well}"; silent ""; settings "${well}" 1; silent "redis "; settings 1 1; silent "postgres redis "
+    # An open port is not enough: a console before 1.6.1 does not start with these.
+    for one in hangs script full; do settings "${well}" "${!one}"; silent "redis "; done
+    echo "redis://default:other@127.0.0.1:${well}/0" >"${url}"; silent "redis "
+    # A Redis of the owner somewhere else is only looked for.
+    echo "rediss://me:secret@127.0.0.1:${hangs}/0" >"${url}"; silent ""; echo "rediss://me:secret@127.0.0.1:1/0" >"${url}"; silent "redis "
+    # The web process can write to the settings. What they name is not opened, and a pipe is not waited for.
+    settings 1 1 "${W}/pipe"; [[ -p "${W}/pipe" ]] || mkfifo "${W}/pipe"; silent "postgres "
+    settings 1 1; rm "${url}"; mkfifo "${url}"; silent "postgres "
+    rm "${W}/env" "${url}"; silent ""
   done
-  [[ "$(declare -f redgres_redis_address)" == *"redgres_run_as redgres"* ]]'
+  # Only the PostgreSQL of the installer is asked with the password of the console.
+  redgres_listens() { :; }; redgres_postgres_signs_in() { : >"${W}/signs"; return 1; }
+  settings 5432 "${well}"; silent ""; [[ ! -e "${W}/signs" ]]
+  echo REDGRES_POSTGRES_USER=redgres_admin >>"${W}/env"; silent "postgres "; [[ -e "${W}/signs" && ! -e "${W}/accounts" ]]'
 t 'the former release that comes back answers too, whatever the settings are' "${releases}"'
   redgres_restore_rollback_runtime() { :; }; redgres_write_unit_file() { :; }; redgres_release_state_folder() { :; }
   redgres_enable_start() { echo "start $1" >>"${W}/calls"; }; systemctl() { echo "$*" >>"${W}/calls"; }

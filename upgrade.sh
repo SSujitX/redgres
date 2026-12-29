@@ -1855,7 +1855,7 @@ if [[ "${rc}" -ne 0 ]]; then
 fi
 
 printf '\n%s\n\n' "$(redgres_look_line "${LOOK_OK}" "${LOOK_GOOD}" "Redgres ${VERSION} runs" "${took}")"
-redgres_look_text 'PostgreSQL and Redis ran on, with all their data.'
+redgres_look_text 'The upgrade changed no data in PostgreSQL or Redis.'
 if [[ -n "${LOG}" ]] && notes="$(redgres_upgrade_notes "${written}")" && [[ -n "${notes}" ]]; then
   while IFS= read -r line; do
     line="$(redgres_plain "${line}")"

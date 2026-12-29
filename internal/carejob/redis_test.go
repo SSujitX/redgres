@@ -175,11 +175,22 @@ func TestRedisWritesItsFileAnewBeforeTheLook(t *testing.T) {
 	if err := s.Run(t.Context()); err != nil || s.image.anew != 4 {
 		t.Errorf("%v, %d times", err, s.image.anew)
 	}
-	delete(s.sys.files, backupwork.RestoreRunFile)
+	// The restore ends while this job still looks at the server, so nobody else would come back to it.
+	s.image.onAnew = func(wait func() bool) error {
+		if s.image.anew > 5 {
+			return nil
+		}
+		wait()
+		s.sys.files[backupwork.RestoreRunFile] = `{"started_at":"2026-12-29T17:00:00Z","ended_at":"2026-12-29T17:05:00Z"}`
+		return nil
+	}
+	if err := s.Run(t.Context()); err != nil || s.image.anew != 6 {
+		t.Errorf("after the restore: %v, %d times", err, s.image.anew)
+	}
 
 	// Asked while Docker is stopped, it would start.
 	s.down = []string{"docker.service"}
-	if err := s.Run(t.Context()); err != nil || s.image.anew != 4 {
+	if err := s.Run(t.Context()); err != nil || s.image.anew != 6 {
 		t.Errorf("%v, %d times", err, s.image.anew)
 	}
 }
@@ -229,6 +240,30 @@ func TestRedisWritesItsFileAnewBeforeItIsStopped(t *testing.T) {
 		if run := s.do(c.request); !stopped() || run.Failed != "" && c.request.Action != servercare.Reboot {
 			t.Errorf("%s: %+v, %q", name, run, s.sys.ran)
 		}
+	}
+	// Another program is installed while Redis writes. What was looked at before counts no more.
+	s := newServer(t)
+	s.sys.files[redisFile] = ""
+	s.image.onAnew = func(func() bool) error {
+		s.pkgs.idle = fail(servercare.FailedBusy, errors.New("apt runs"))
+		return nil
+	}
+	if run := s.do(servercare.Request{Action: servercare.Reboot}); run.Failed != servercare.FailedBusy || s.sys.did("systemctl reboot") {
+		t.Errorf("a restart into an installation: %+v, %q", run, s.sys.ran)
+	}
+	// An update of PostgreSQL alone does not stop Redis, and must not fail because of it.
+	s = newServer(t)
+	s.sys.files[redisFile] = ""
+	s.pkgs.offered = []servercare.Package{postgres}
+	s.do(servercare.Request{Action: servercare.Check})
+	s.image.onAnew = func(wait func() bool) error {
+		if wait == nil {
+			return errors.New("Redis could not write its file anew: No space left on device")
+		}
+		return nil
+	}
+	if run := s.do(servercare.Request{Action: servercare.Update, Plan: s.lastState().Plan, Scope: servercare.AllUpdates, Databases: true}); run.Failed != "" || run.Updated != 1 {
+		t.Errorf("an update of PostgreSQL: %+v", run)
 	}
 	// What restarts nothing goes on without it.
 	s, plan := lookedWithRedis(t)

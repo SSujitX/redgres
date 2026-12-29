@@ -752,6 +752,22 @@ redgres_update_redis_conf() {
     redgres_docker restart redgres-redis >/dev/null 2>&1 || true
 }
 
+# On the way back to a version before 1.6.1. That one does not have Redis write its file anew after
+# a start without the damaged end, and then the next start can lose all that came since (ADR-034,
+# point 19). So the line goes, and after such a power cut Redis stops again until somebody repairs
+# its file. A line of the owner stays, and so does ours while Redis needs it to come up. The next
+# update brings it back. ARG: BINARY of that version
+redgres_redis_for_older() {
+  local conf text
+  conf="$(redgres_etc_dir)/redis.conf"
+  ! /usr/bin/grep -aqsF BGREWRITEAOF "$1" || return 0
+  [[ -f "${conf}" && ! -L "${conf}" ]] && /usr/bin/grep -Fxq -- "${REDGRES_REDIS_TAIL_NOTE}" "${conf}" || return 0
+  [[ "$(redgres_docker inspect -f '{{.State.Status}}' redgres-redis 2>/dev/null || true)" != restarting ]] || return 0
+  text="$(/usr/bin/grep -Fxv -e "${REDGRES_REDIS_TAIL_NOTE}" -e 'aof-load-corrupt-tail-max-size 16777216' "${conf}")" || return 1
+  printf '%s\n' "${text}" | redgres_write_file "${conf}" 600 999:999 || return 1
+  redgres_log "${conf}: without aof-load-corrupt-tail-max-size, because this version does not repair the file of Redis after such a start"
+}
+
 # Each file is renamed into place and created only when missing, so a run
 # interrupted between them continues with the same password. ARG: SERIES of Redis
 redgres_write_redis_conf() {

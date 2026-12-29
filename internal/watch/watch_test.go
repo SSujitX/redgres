@@ -485,7 +485,10 @@ func TestARefusalIsNoStop(t *testing.T) {
 		{RedisDown, "too_many_connections", "all connections of Redis are in use", "restart of Redis"},
 		{RedisDown, "starting", "Redis is starting", "do not restart"},
 		{RedisDown, "busy", "Redis is busy with a script", "end the script"},
-		{RedisDown, "auth_failed", "Redis does not let Redgres in", "as root"},
+		{RedisDown, "auth_failed", "Redis does not let Redgres in", "/etc/redgres/redis.pass"},
+		// A number that this release does not take would keep the console from starting.
+		{PostgresDown, "wrong_version", "another version of PostgreSQL runs than Redgres expects", "no setting helps"},
+		{RedisDown, "wrong_version", "another version of Redis runs than Redgres expects", "no setting helps"},
 	} {
 		s := newServer(t)
 		ask := func(context.Context) error { return fmt.Errorf("ping: %w", refusal(one.reason)) }
