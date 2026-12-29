@@ -68,11 +68,41 @@ describe("the page that the Go program carries", () => {
 
   it("writes twice what some browsers know only with a prefix", async () => {
     const [sheet] = await Promise.all(the(/\.css$/).map(read));
-    for (const name of ["user-select", "mask", "mask-image", "text-decoration"]) {
+    const used = ["user-select", "mask", "mask-image", "text-decoration"];
+    // Bun leaves these out as well, and nothing here uses them yet. Whoever does adds the name to prefixes.ts.
+    const others = [
+      "backdrop-filter",
+      "box-decoration-break",
+      "hyphens",
+      "initial-letter",
+      "mask-clip",
+      "mask-composite",
+      "mask-origin",
+      "mask-position",
+      "mask-repeat",
+      "mask-size",
+      "print-color-adjust",
+      "text-size-adjust",
+    ];
+    for (const name of [...used, ...others]) {
       const before = sheet.split(new RegExp(`(?<![\\w-])${name}:`)).slice(0, -1);
-      expect(before.length).toBeGreaterThan(0);
+      if (used.includes(name)) expect(before.length).toBeGreaterThan(0);
       for (const text of before) expect(text).toMatch(new RegExp(`-webkit-${name}:("[^"]*"|[^;"}])+;$`));
     }
+  });
+
+  it("has only styles that the oldest browsers read, which is what cssTarget is for", async () => {
+    const [sheet] = await Promise.all(the(/\.css$/).map(read));
+    const rules = sheet.replace(/"[^"]*"/g, "");
+    // A rule inside a rule: Chrome 112, Safari 16.5, Firefox 117.
+    expect(rules).not.toMatch(/(^|[{};])[^{};@]+\{[^{}]*\{/);
+    // Firefox 114 does not know :has(), and leaves out the whole rule when one of its selectors has it.
+    const lists = [...rules.matchAll(/[^{};]*:has\([^{};]*(?=\{)/g)].map(([list]) => {
+      while (/\([^()]*\)/.test(list)) list = list.replace(/\([^()]*\)/g, "");
+      return list;
+    });
+    expect(lists.length).toBeGreaterThan(0);
+    for (const list of lists) expect(list).not.toContain(",");
   });
 
   it("loads the terminal only when somebody opens it, and never makes code out of text", async () => {
