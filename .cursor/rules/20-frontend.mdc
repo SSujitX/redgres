@@ -1,6 +1,6 @@
 ---
 description: React frontend, credential UX, accessibility, and API-consumption rules.
-globs: "web/**/*.ts,web/**/*.tsx,web/**/*.css,web/package.json,web/package-lock.json,web/vite.config.*"
+globs: "web/**/*.ts,web/**/*.tsx,web/**/*.css,web/package.json,web/bun.lock,web/bunfig.toml"
 alwaysApply: false
 ---
 
@@ -8,13 +8,14 @@ alwaysApply: false
 
 Read `.agents/skills/redgres-ui-design/SKILL.md`, `docs/UI_DESIGN_SYSTEM.md`, `docs/UX.md`, `docs/API.md`, `docs/PRD.md`, `docs/SECURITY.md`, and `docs/DATA_AND_SECRETS.md` before editing.
 
-- Use what `web/package-lock.json` pins: React, TypeScript and Vite, the components in `web/src/components`, and plain CSS with the tokens of `web/src/styles`. A styling, component or data library is a new dependency (AGENTS.md, Engineering).
+- Use what `web/bun.lock` pins and what Bun brings (ADR-037; no Node, npm, Vite or Vitest): React, TypeScript, the components in `web/src/components`, and plain CSS with the tokens of `web/src/styles`. A styling, component or data library is a new dependency (AGENTS.md, Engineering).
 - Keep server state in the component or hook that reads it, and sensitive responses only as long as they are shown.
 - Never put credentials or full credential URLs in URLs, logs, analytics, localStorage, sessionStorage, IndexedDB, global stores, snapshots, or error reporting.
 - Clear credential state on dismissal, logout, route/target change, and session expiry.
 - Use exact PostgreSQL versus Redis language from `AGENTS.md` Language / `docs/GLOSSARY.md`.
 - Preserve keyboard navigation, focus restoration, labels, announcements, reduced motion, and non-color status signals.
 - UI confirmation is not authorization; the server must repeat all protected/destructive checks.
+- Before a commit in `web/`: `bun run fmt`, `bun run lint`, `bun run check`, and the tests. A rule that is wrong at one place is switched off there, with the reason in the comment.
 - Add tests for loading, degraded, error, session expiry, credential clearing, and accessibility behavior.
 - Reuse the responsive application shell and semantic tokens. Do not create feature-local palettes, navigation, breakpoints, or generic dashboard decoration.
 - Verify 360×800, 768×1024, 1280×800, and 1600×1000 plus 200% zoom; run `redgres-ui-reviewer` before merge.

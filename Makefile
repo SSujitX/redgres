@@ -14,10 +14,10 @@ test-race:
 	go test -race ./...
 
 frontend-test:
-	cd web && npm ci && npm run test:run
+	cd web && bun install --frozen-lockfile && bun run lint && bun run fmt:check && bun run test
 
 frontend-build:
-	cd web && npm ci && npm run build
+	cd web && bun install --frozen-lockfile && bun run build
 
 installer:
 	bash deploy/tests/run.sh
@@ -26,22 +26,7 @@ integration-test:
 	go test -count=1 ./integration
 
 playwright-test:
-	cd web && npm ci && npx playwright install --with-deps chromium && npm run test:e2e
-
-vet:
-	go vet ./...
-
-test:
-	go test ./...
-
-test-race:
-	go test -race ./...
-
-frontend-test:
-	cd web && npm ci && npm run test:run
-
-frontend-build:
-	cd web && npm ci && npm run build
+	cd web && bun install --frozen-lockfile && bunx playwright install --with-deps chromium && bun run test:e2e
 
 build: frontend-build
 	go build -o redgres ./cmd/redgres

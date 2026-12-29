@@ -258,7 +258,7 @@ Follow [CLOUDFLARED.md](../CLOUDFLARED.md):
 You run:
 
 ```bash
-cd web && npm run test:e2e
+cd web && bun run test:e2e
 ```
 
 `e2e/domain-wizard.spec.ts` has the Cloudflare path and the manual one, `DomainNetworkPage.test.tsx` the parts.
@@ -323,7 +323,7 @@ After acceptance or abort:
 ## Agent loop when a gate fails
 
 1. Operator captures **request_id**, HTTP status, redacted body, Cloudflare error code.
-2. Parent agent: `redgres-planner` → bounded fix packet → `go test` / vitest → `redgres-security-reviewer`.
+2. Parent agent: `redgres-planner` → bounded fix packet → `go test` / `bun test` → `redgres-security-reviewer`.
 3. No production/DNS changes by agents.
 4. Operator re-runs failed gate only.
 5. Repeat until G1–G8 and G10 pass; then G9 + TRACEABILITY.

@@ -24,14 +24,18 @@ go test ./...
 go build ./cmd/redgres
 bash deploy/tests/run.sh
 cd web
-npm ci
-npm run test:run
-npm run build
-npx playwright install --with-deps chromium
-npm run test:e2e
+bun install --frozen-lockfile
+bun run lint
+bun run fmt:check
+bun run test
+bun run build
+bunx playwright install --with-deps chromium
+bun run test:e2e
 ```
 
-`go test -race`, linux/amd64 and linux/arm64 cross-compiles, `govulncheck`, and gitleaks remain in `ci.yml` for manual runs / future restore. Frontend release evidence when CI is restored is the frontend job on Node 24.19.0; a local Node 25.x run is development feedback only.
+`bun run build` checks the types first. The version of [Bun](https://bun.com) is in `web/package.json` (`packageManager`), and Node is not needed. `bun run fmt` formats. After an update from a version that npm built, `bun install` and `bun prune` once put `web/node_modules` in order.
+
+`go test -race`, linux/amd64 and linux/arm64 cross-compiles, `govulncheck`, and gitleaks remain in `ci.yml` for manual runs / future restore.
 
 ## Definition of done
 

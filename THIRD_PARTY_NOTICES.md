@@ -52,6 +52,13 @@ Icon paths in `web/src/components/icons.tsx` are copied from `@phosphor-icons/co
 
 The PostgreSQL and Redis marks in `web/src/components/icons.tsx` are copied from `simple-icons` 16.41.0 (CC0-1.0). They identify the software this console manages; the marks belong to their owners, who do not endorse Redgres.
 
+## React
+
+`react`, `react-dom` 19.2.8 and `scheduler`, which they bring, are built into the console.
+
+- Project: https://github.com/facebook/react
+- License: MIT, Copyright (c) Meta Platforms, Inc. and affiliates (the MIT text above applies)
+
 ## xterm.js
 
 `@xterm/xterm` 6.0.0 and `@xterm/addon-fit` 0.11.0 are built into the console for the terminal page.

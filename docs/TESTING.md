@@ -92,7 +92,7 @@ Matrix jobs must report detected full versions and immutable container digests. 
 - The root helpers of Terminal and Logs on a systemd host: caller check, password and lockout, one shell, an update and a rollback typed inside the terminal, refusal of the uninstaller, every log source, secrets blanked. Their Linux tests need root and skip without it; run them as root in a throwaway container.
 - Every read-only server command of the in-app documentation runs on an installed host.
 - API keys and MCP on an installed host: every tool once over HTTP and once over MCP, each answer compared with its description in `/api/v1/openapi.json`, every console-only route refused, no key or password in the audit log or the journal, and one real assistant connected.
-- The page API and MCP against a real server, with nothing mocked: `REDGRES_SERVER_URL=http://127.0.0.1:8790 REDGRES_SERVER_PASSWORD=… npx playwright test e2e/api-server.spec.ts`. It makes a key in the page, uses it over HTTP and `/mcp`, sees its use, deletes it and is refused, and compares the reference with every call the server describes. Without the two variables it is skipped. Use a test server: signing in ends the session of its owner.
+- The page API and MCP against a real server, with nothing mocked: `REDGRES_SERVER_URL=http://127.0.0.1:8790 REDGRES_SERVER_PASSWORD=… bun run test:e2e e2e/api-server.spec.ts`. It makes a key in the page, uses it over HTTP and `/mcp`, sees its use, deletes it and is refused, and compares the reference with every call the server describes. Without the two variables it is skipped. Use a test server: signing in ends the session of its owner.
 
 #### Rehearsal of a system
 
@@ -129,11 +129,13 @@ gofmt -l cmd internal migrations integration    # prints nothing
 go vet ./...
 go test ./...
 go test -race ./...
-cd web && npm ci && npm run test:run && npm run build && npm run test:e2e
+cd web && bun install --frozen-lockfile && bun run lint && bun run fmt:check && bun run test && bun run build && bun run test:e2e
 bash deploy/tests/run.sh                        # Linux, as root in a throwaway container
 ```
 
-The `Makefile` has a target for each. A build with the embedded page is `npm run build` and then `go build ./cmd/redgres`.
+The `Makefile` has a target for each. A build with the embedded page is `bun run build` in `web/`, which checks the types first, and then `go build ./cmd/redgres`.
+
+The unit tests of the page run with `bun test` in jsdom, each file in a page of its own ([ADR-037](decisions/ADR-037-bun-for-the-page.md)). They import from `vitest`, a module that Bun has built in. `bun run test LogsPage -t "read"` runs a part of them. A test that has seen what it wanted while its page still loads ends with `await settled()` (`web/src/test/settled.ts`), or React complains.
 
 | Workflow | Starts | Runs |
 |---|---|---|
@@ -171,8 +173,8 @@ Playwright (`web/e2e`, Chromium) answers the calls of the API itself, so it need
 About 50 of these tests carry the tag `@browsers`: copying over HTTPS and on the setup address, dialogs and the keyboard of a phone, the terminal, downloads and uploads, sign-in, changed rows, a restore. The job `browsers` of `ci.yml` runs them in Firefox, in WebKit, which is the engine of Safari, and as an iPhone, in about three minutes each. On your own computer:
 
 ```bash
-cd web && npx playwright install firefox webkit
-E2E_BROWSERS=1 npx playwright test --project=firefox --project=webkit --project=iphone
+cd web && bunx playwright install firefox webkit
+E2E_BROWSERS=1 bun run test:e2e --project=firefox --project=webkit --project=iphone
 ```
 
 A new test gets the tag when it is about something that browsers do differently. What they do not have in common:

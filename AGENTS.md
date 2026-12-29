@@ -32,7 +32,7 @@ Read-only parity sources are `D:\code\github\database-app` (PostgreSQL) and `D:\
 | Redis ACL users, allow-list, Redis for containers | ADR-029 (with ADR-006, ADR-023); `docs/API.md`; `internal/redisadmin/commands.go` |
 | Server features and root helpers | ADR-016 terminal, logs; ADR-018 space for logs; ADR-019 PostgreSQL for other computers; ADR-020 live stats, updates; `docs/SECURITY.md` section 8; `docs/OPERATIONS.md` |
 | Alerts, findings, "Healthy" | ADR-031; `internal/watch`, `internal/notify`; `docs/OPERATIONS.md`; `docs/API.md` |
-| React/UI | `.agents/skills/redgres-ui-design/SKILL.md`; `docs/UX.md`; `docs/UI_DESIGN_SYSTEM.md`; affected API |
+| React/UI | `.agents/skills/redgres-ui-design/SKILL.md`; `docs/UX.md`; `docs/UI_DESIGN_SYSTEM.md`; affected API; ADR-037 Bun, `web/bunfig.toml` |
 | Installer/runtime/network/systems | ADR-021; ADR-022 one command, first account; ADR-012 and ADR-024 setup address; ADR-036 swap file; `docs/INSTALLER_SPEC.md`; `docs/DEPLOYMENT.md`; `docs/CONFIGURATION.md`; `docs/DOMAIN_AND_NETWORK.md`; `docs/COMPATIBILITY.md`; `docs/CLOUDFLARED.md` for tunnel units |
 | PostgreSQL lifecycle/extensions | `docs/POSTGRESQL_PROVISIONING.md`; ADR-009; ADR-028 page Extensions; `internal/pgextensions`; ADR-033 limits for many websites, `deploy/lib/limits.sh` |
 | What PostgreSQL does now | ADR-035 page Activity; `internal/postgresadmin/activity*.go` |

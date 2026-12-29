@@ -114,9 +114,11 @@ Which versions of PostgreSQL, Redis and PgBouncer are supported is in [COMPATIBI
 
 ## 5. Frontend stack
 
-- React `19.2.8`, Vite `8.2.2`, `@vitejs/plugin-react` `6.1.0`, Vitest `4.1.11`, TypeScript `7.0.2`, locked in `web/package-lock.json`. `@xterm/xterm` `6.0.0` is loaded with the terminal page only. Node.js builds it, version **24.19.0** (`web/.nvmrc`), and is not on the server.
+- React `19.2.8` in TypeScript. `@xterm/xterm` `6.0.0` is loaded with the terminal page only.
+- Bun **1.5.0** (`packageManager` in `web/package.json`) is the only tool: it installs what `web/bun.lock` names, checks the types and the rules, formats, runs the tests, bundles the page and serves it for development ([ADR-037](decisions/ADR-037-bun-for-the-page.md)). Playwright and jsdom are the only tools from npm. Nothing of it is on the server.
 - No router, query library, style framework or component library: `web/src/route.ts` maps the paths, `web/src/nav.ts` the menu.
-- Vite writes to `internal/web/dist/app`, and `//go:embed all:dist` takes it into the binary; `dist/.gitkeep` lets the code compile without a build. `build.modulePreload.polyfill` is `false`, so the page has no inline script under `script-src 'self'`.
+- `web/scripts/build.ts` writes to `internal/web/dist/app`, and `//go:embed all:dist` takes it into the binary; `dist/.gitkeep` lets the code compile without a build. `web/scripts/build.test.ts` checks what the policy `script-src 'self'; style-src 'self'; font-src 'self'` asks of the page: nothing inline, and fonts in files of their own. Files with a hash in their name are made; those of `web/public` keep their name and are copied.
+- The page is for Chrome and Edge 111, Firefox 114 and Safari 16.4, or newer (`cssTarget` in `web/scripts/build.ts`). TypeScript takes no newer syntax than ES2022.
 - Shared application shell and semantic tokens follow [UI_DESIGN_SYSTEM.md](UI_DESIGN_SYSTEM.md); feature folders do not define independent navigation, palettes, or breakpoints.
 - Small local state only; no credential in global stores, URL, localStorage, sessionStorage, IndexedDB, analytics, or error reporting.
 - The asset source is selected by `internal/config` (`REDGRES_DEV_ASSET_DIR`) and passed to `internal/web`, which reads no environment. The development filesystem source is rejected in production. Two independent bounds apply to it: the `httpapi` allow-list restricts served *names* to `index.html` and `assets/*` through `fs.ValidPath`, and `os.Root` restricts resolved *targets* to the directory so a symlink or junction inside it cannot escape.
@@ -127,7 +129,7 @@ Each folder in `web/src/features` is one part of the console, such as `postgres`
 
 - At the initial implementation baseline and each planned dependency refresh, resolve every direct dependency/tool to the newest stable, security-supported release compatible with the complete stack and supported platforms.
 - “Latest” is resolved during a reviewed change and then pinned. Production/CI never follows floating package ranges, unpinned tool downloads, container `latest` tags, prereleases, or nightly builds.
-- Go modules/checksums, npm lockfiles, Node build-tool version, linters/generators, container images/digests, and deployment tools are reproducible inputs. Node.js uses a supported LTS line and remains build-time only.
+- Go modules/checksums, `bun.lock`, the version of Bun, linters/generators, container images/digests, and deployment tools are reproducible inputs. Bun is only for building and testing.
 - Automated dependency tooling may open small grouped update pull requests, but does not merge automatically. Major updates and security-sensitive runtime changes receive explicit review, release-note/migration analysis, complete tests, vulnerability/license checks, and rollback consideration.
 - If the newest upstream release is incompatible or unproven, Redgres pins the newest tested safe release and records the reason/upgrade issue. Being newest never outranks correctness, security, or recoverability.
 - PostgreSQL, Redis, and PgBouncer version choices remain governed by [COMPATIBILITY.md](COMPATIBILITY.md); PostgreSQL/PgBouncer lifecycle and optional capability changes additionally follow [POSTGRESQL_PROVISIONING.md](POSTGRESQL_PROVISIONING.md).

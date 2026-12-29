@@ -9,7 +9,7 @@ The PostgreSQL console is Python/FastAPI/Jinja; the Redis console is Go/Chi/SQLi
 
 ## Decision
 
-Build Redgres as one Go modular monolith with an embedded React/TypeScript application. Start from reviewed Redis-console patterns for auth/session/audit/build, then port PostgreSQL behavior into a distinct `postgresadmin` module. Node.js is build-time only.
+Build Redgres as one Go modular monolith with an embedded React/TypeScript application. Start from reviewed Redis-console patterns for auth/session/audit/build, then port PostgreSQL behavior into a distinct `postgresadmin` module. Node.js is build-time only (since [ADR-037](ADR-037-bun-for-the-page.md) Bun, in its place).
 
 ## Consequences
 
