@@ -24,6 +24,7 @@
 | `/var/lib/redgres-tls` | Root-owned TLS result/cooldown, active request, cleanup acknowledgement, what the hourly look after the certificate found (`renewal.result`: times and codes), the output of certbot while it works (`certbot.output`, 0600, removed at the end), and Certbot renewal credential snapshot | Application-writable state or raw diagnostic output |
 | `/var/lib/redgres/postgres-access.request`, `/var/lib/redgres-access` | What the console asked for and what is in force: open or closed, the address of the server, which addresses may connect. Everybody on the server may read the result. The audit log holds the same addresses | Passwords or anything else that is secret |
 | `/var/lib/redgres-terminal` | Root-only (0700): the helper's own Argon2id hash of the owner password, the count of wrong passwords | The password, what was typed or printed, anything `redgres` can read |
+| `/var/lib/redgres.swap` | Only on servers with little memory ([ADR-036](decisions/ADR-036-a-swap-file-for-small-servers.md)), 0600, `root`: parts of the memory of any program, so it can hold everything that the memory holds, passwords included. In no backup of Redgres, but in a snapshot of the whole server | |
 
 ## Secret classes
 

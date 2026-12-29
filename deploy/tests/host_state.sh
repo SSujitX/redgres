@@ -86,7 +86,7 @@ save_units() {
   # Without the session of whoever asks.
   systemctl list-unit-files --no-legend --plain 2>/dev/null | awk '$2 != "transient" { print $1, $2 }'
   # What runs. A job that comes and goes by itself says nothing.
-  systemctl list-units --no-legend --plain --type=service,socket,timer,path 2>/dev/null |
+  systemctl list-units --no-legend --plain --type=service,socket,timer,path,swap 2>/dev/null |
     awk '$3 == "active" || $3 == "failed" { print $1, $3 }' |
     grep -Ev '^(user@|user-runtime-dir@|session-|run-|systemd-(hostnamed|timedated|localed)\.|packagekit|polkit|dnf-makecache\.service|apt-daily)'
 }
@@ -111,6 +111,7 @@ save_kernel() {
   hostname
   echo "release $(uname -r)"
   ! have semodule || semodule -lfull 2>/dev/null | awk '{ print "selinux module", $1, $2 }'
+  awk 'NR > 1 { print "swap", $1 }' /proc/swaps
   ip -o link 2>/dev/null | awk -F ': ' '{ sub(/@.*/, "", $2); print "network", $2 }'
   findmnt -rn -o TARGET,FSTYPE 2>/dev/null | grep -Ev '^/(proc|sys|dev|run)(/| )' | sed 's/^/mount /'
   find /var/log/journal /run/log/journal -mindepth 1 -maxdepth 1 -name '*.*' -printf 'journal %f\n' 2>/dev/null
@@ -180,9 +181,9 @@ packages (linux-.*|kernel(-(core|modules|modules-core|tools|tools-libs|headers|d
 kernel release .*	a newer kernel of the system
 units (motd-news|apt-news|esm-cache|ua-|fwupd|man-db|logrotate|fstrim|e2scrub|update-notifier|systemd-tmpfiles-clean|dpkg-db-backup|snapd).*	jobs of the system that come and go
 units (ldconfig|ufw|sssd-kcm|systemd-(fsck-root|fsckd|hwdb-update|journal-catalog-update|machine-id-commit|sysusers|update-done))\.service active	jobs of the system that a start needs or not
-settings net\.(bridge|netfilter)\..*	a kernel module that stays loaded until the server restarts
+settings net\.(bridge\.|netfilter\.|nf_conntrack_max ).*	a kernel module that stays loaded until the server restarts
 settings net\.ipv4\.(tcp_fastopen_key|tcp_mem|udp_mem) .*	a value that the kernel chooses at every start
-settings (fs\.(file-max|(epoll|inotify)\.max_user_watches)|kernel\.threads-max|user\.max_[a-z]+_namespaces) .*	a value that the kernel chooses at every start
+settings (fs\.(file-max|(epoll|inotify)\.max_user_watches)|kernel\.threads-max|user\.max_[a-z]+_namespaces|vm\.user_reserve_kbytes) .*	a value that the kernel chooses at every start
 settings net\.ipv4\.conf\.(en|eth)[^.]*\.accept_redirects .*	UFW decides it for a network card, but only at a start
 EOF
 }

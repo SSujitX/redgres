@@ -175,6 +175,8 @@ The default is the newest final version that the release was tested with. If you
 | **4 GB** | 2 | About ten small websites. Recommended |
 | 8 GB or more | 4 | 10 to 20 small websites |
 
+**With less than 4 GB of memory and no swap, the installer makes a swap file of 1 GB** (`/var/lib/redgres.swap`). Without one a server with 1 GB stood still for minutes. The file bridges short peaks and is no substitute for memory: a server that needs it all the time is slow and too small.
+
 Take a disk of 40 GB or more, because the backups of a week lie on it, too. The installer refuses a server with less than 900 MB of memory or less than 4 GB of free disk. The numbers of websites are a starting point and no promise: what decides is your data and your queries.
 
 ### What is tested

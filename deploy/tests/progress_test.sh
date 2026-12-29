@@ -18,7 +18,7 @@ t() {
   out="$(REPO="${repo}" W="${work}/case" S="${samples}" bash -c '
     set -euo pipefail
     export REDGRES_INSTALL_LOG="${W}/install.log" REDGRES_RUN_DIR="${W}"
-    for lib in common ui progress pins state questions redis_acl platform platform_rhel mutate limits app_install finish backup_units helper_units release; do
+    for lib in common ui progress pins state questions redis_acl platform platform_rhel mutate limits swap app_install finish backup_units helper_units release; do
       source "${REPO}/deploy/lib/${lib}.sh"
     done
     trap "echo \"failed: \${BASH_COMMAND}\"" ERR

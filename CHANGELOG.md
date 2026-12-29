@@ -6,6 +6,10 @@ What is not released yet stands under "Unreleased": one to three sentences about
 
 ## Unreleased
 
+### Fixed
+
+- **A server with 1 GB of memory no longer stands still for minutes.** Rented servers have no swap, so turning on the terminal or an update of the system was enough to fill the memory, and then not even SSH answered. The installer now gives a server with less than 4 GB and without swap a swap file of 1 GB, `/var/lib/redgres.swap`. An upgrade brings it once, too, and shows the two commands that remove it if you do not want it.
+
 ## 1.6.0 (2026-12-28)
 
 Redgres now tells you when something is wrong, sends your backups away from the server by itself, and has room for 10 to 20 websites. It also closes a security hole: on some servers a hacked website could become the administrator of PostgreSQL. And pgAdmin opens again from the console, one closed database no longer takes the page **Databases** down, and a Redis that is stopped no longer costs you the backup.

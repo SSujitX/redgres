@@ -105,6 +105,8 @@ clone() {
 
 install_it() {
   local start="${SECONDS}"
+  # This machine has enough memory. The swap file of a small one is a part of the rehearsal.
+  export REDGRES_SWAP_BELOW_KB=99999999
   # On a terminal, because the installer shows the link for the account only there. A release
   # from before the link has its password there.
   script -qec "cd /root/redgres && ./deploy/install.sh --non-interactive --mode fresh-postgres --postgres-version ${pg} \
@@ -166,6 +168,7 @@ host() {
   is 'the firewall is on' on "$(firewall_is_on)"
   is 'they start with the system' enabled "$(systemctl is-enabled redgres docker "${pg_boot}" pgbouncer "${firewall}" 2>&1 | sort -u)"
   is 'no failed unit' '' "$(systemctl --failed --no-legend --plain | awk '{ print $1 }')"
+  is 'the swap file is on' '/var/lib/redgres.swap 600' "$(awk '$1 ~ /redgres/ { print $1 }' /proc/swaps) $(stat -c %a /var/lib/redgres.swap)"
   is 'the containers run' 'redgres-pgadmin redgres-redis redgres-redisinsight' "$(docker ps --format '{{.Names}}' | sort | xargs)"
   is 'databases and console listen on this machine only' '' \
     "$(ss -Hlnt | awk '{ print $4 }' | grep -E ':(5432|6432|6380|8790|5052|5542)$' | grep -v '^127\.0\.0\.1:\|^\[::1\]:')"

@@ -1959,6 +1959,8 @@ redgres_live_install() {
   else
     redgres_record_repository cloudflared_repository /etc/apt/sources.list.d/cloudflared.list
   fi
+  # Before the first package, so the installation has it, too.
+  redgres_make_swap
 
   if [[ "${system_update}" == yes ]] && ! redgres_journal_started packages; then
     redgres_live_system_update
