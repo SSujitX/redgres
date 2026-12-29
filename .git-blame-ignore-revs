@@ -1,0 +1,5 @@
+# Commits that only format. GitHub passes over them by itself; on a computer once:
+# git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# bun fmt over all of web/ (ADR-037)
+7ac71bb9e3682e13fab5010a7f8c3a717dcfd60b
