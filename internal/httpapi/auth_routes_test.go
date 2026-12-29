@@ -412,6 +412,38 @@ func TestLoginStorageErrorDoesNotIncrementLockout(t *testing.T) {
 	}
 }
 
+// With a full disk nobody can sign in, and the page says what to do. Who is signed in still
+// sees the pages.
+func TestNoRoomForTheRecords(t *testing.T) {
+	srv, _ := testServer(t, nil)
+	seedOwner(t, srv)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, loginRequest(ownerPassword))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("sign in: %d %s", rec.Code, rec.Body.String())
+	}
+	cookies := rec.Result().Cookies()
+	for _, change := range []string{"INSERT ON login_attempts", "INSERT ON sessions", "UPDATE ON sessions", "INSERT ON audit_events"} {
+		if _, err := srv.db.Exec(`CREATE TRIGGER "full ` + change + `" BEFORE ` + change + ` BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, loginRequest(ownerPassword))
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), noRecordsMessage) || len(rec.Result().Cookies()) != 0 {
+		t.Fatalf("sign in without room: %d %s", rec.Code, rec.Body.String())
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/status", nil)
+	for _, cookie := range cookies {
+		req.AddCookie(cookie)
+	}
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status without room: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestFailedLoginAttemptPersistenceFailureFailsClosed(t *testing.T) {
 	srv, _ := testServer(t, nil)
 	seedOwner(t, srv)

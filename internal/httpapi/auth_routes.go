@@ -21,6 +21,7 @@ const (
 	originFailedMessage  = "Origin check failed"
 	csrfInvalidMessage   = "CSRF token is invalid"
 	storageUnavailable   = "Control-plane storage is unavailable"
+	noRecordsMessage     = "The server cannot write its own records, most often because its disk is full. Make room on it as root, then try again."
 	rateLimitedMessage   = "Too many login attempts. Try again later."
 	reauthLimitedMessage = "Too many wrong passwords. Try again later."
 )
@@ -52,10 +53,9 @@ func (s *Server) withSession(next http.Handler, isUse func(*http.Request) bool) 
 			return
 		}
 		if isUse(r) {
-			if err := auth.TouchSession(s.db, sess.ID, s.cfg.SessionTTL, time.Now().UTC()); err != nil {
-				s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
-				return
-			}
+			// Without this the session only ends sooner. With a full disk nothing can be written,
+			// and an owner who is signed in should still see what is wrong.
+			_ = auth.TouchSession(s.db, sess.ID, s.cfg.SessionTTL, time.Now().UTC())
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxSessionKey{}, sess)))
 	})
