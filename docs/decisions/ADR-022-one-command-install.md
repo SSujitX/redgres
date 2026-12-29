@@ -27,7 +27,7 @@ Every release archive already carries the whole installer (`installer/`), covere
 
 ## Note of 2026-12-30: Bun
 
-Bun 1.5.0 builds the web pages now, and Node, npm and Vite are gone. For points 10 and 11 this means:
+Bun 1.5.0 builds the web pages now, and Node, npm and Vite are gone ([ADR-037](ADR-037-bun-for-the-page.md)). For points 10 and 11 this means:
 
 - **The commit says which Bun builds it.** `scripts/bun.sha256` has the name of the archive, with the version in it, and its SHA-256 sum. `install-dev.sh` reads that file from the source it just fetched, so it can build a commit with another Bun than the one `master` has. That the sum comes from the commit is no weaker than one in the script: whoever controls a commit of `master` controls the server anyway.
 - **A commit from before Bun has no such file.** It gets Node 24.19.0, whose sum stays in the script, and is built as it always was.
