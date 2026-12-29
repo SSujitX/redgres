@@ -47,8 +47,8 @@ save_packages() {
   if have dpkg-query; then
     dpkg-query -W -f '${binary:Package}\t${Version} ${db:Status-Status}\n'
   else
-    # Every key has the name gpg-pubkey.
-    rpm -qa --qf '%{NAME}\t%{VERSION}-%{RELEASE}\n' | awk -F '\t' '$1 == "gpg-pubkey" { print $1 "-" $2 "\tkey"; next } { print }'
+    # Every key has the name gpg-pubkey. Its summary says whose it is.
+    rpm -qa --qf '%{NAME}\t%{VERSION}-%{RELEASE}\t%{SUMMARY}\n' | awk -F '\t' '$1 == "gpg-pubkey" { print $1 "-" $2 "\tkey of " $3; next } { print $1 "\t" $2 }'
   fi | sort | awk -F '\t' '$1 == name { line = line ", " $2; next } { if (name) print name "\t" line; name = $1; line = $2 } END { print name "\t" line }'
 }
 
@@ -177,6 +177,7 @@ files /etc/systemd/system/timers\.target\.wants/apt-listchanges\.timer	a job of 
 units apt-listchanges\.timer .*	a job of the system that turns itself off once it is done
 files /(boot(/.*)?|vmlinuz.*|initrd.*|usr/lib/(modules|firmware/[0-9][^/]*)(/.*)?)	a newer kernel of the system
 packages (linux-.*|kernel(-(core|modules|modules-core|tools|tools-libs|headers|devel))?)	a newer kernel of the system
+(packages|marks) (tar|gpg-pubkey-[^ ]+ \(with tar\))	the one command brings tar where it is missing, and it stays, with the key of its packages (docs/INSTALLER_SPEC.md)
 kernel release .*	a newer kernel of the system
 units (motd-news|apt-news|esm-cache|ua-|fwupd|man-db|logrotate|fstrim|e2scrub|update-notifier|systemd-tmpfiles-clean|dpkg-db-backup|snapd).*	jobs of the system that come and go
 units (ldconfig|ufw|sssd-kcm|systemd-(fsck-root|fsckd|hwdb-update|journal-catalog-update|machine-id-commit|sysusers|update-done))\.service active	jobs of the system that a start needs or not
@@ -197,10 +198,14 @@ compare_packages() {
   awk -F '\t' '
     NR == FNR { was[$1] = $2; next }
     { now[$1] = 1 }
-    !($1 in was) { print "packages\t" $1 "\tis new"; next }
+    !($1 in was) { fresh[$1] = $2; next }
     # A newer version is an update of the system.
     was[$1] != $2 && $2 !~ / installed/ && was[$1] ~ / installed/ { print "packages\t" $1 "\t" was[$1] " became " $2 }
-    END { for (name in was) if (!(name in now)) print "packages\t" name "\tis gone" }' "${before}/packages" "${after}/packages"
+    END {
+      for (name in was) if (!(name in now)) print "packages\t" name "\tis gone"
+      # Only a tar that came before the installer explains a key that stays, and only that of AlmaLinux.
+      for (name in fresh) print "packages\t" name ("tar" in fresh && fresh[name] ~ /^key of .*AlmaLinux/ ? " (with tar)" : "") "\tis new"
+    }' "${before}/packages" "${after}/packages"
 }
 
 # Files of a package that is new are a part of it, and it is in the list itself.

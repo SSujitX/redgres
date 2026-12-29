@@ -285,6 +285,36 @@ redgres_remove_release_workdir() {
   esac
 }
 
+# ARGS: PACKAGE... From the repositories of the system, for a script that runs before the
+# installer is there. When it does not work, WHY is the reason in one line.
+redgres_add_packages() {
+  local said rc=0
+  said="$(
+    exec 2>&1 </dev/null
+    export LC_ALL=C DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
+    if command -v apt-get >/dev/null; then
+      # A new server can have no lists yet. When they do not come, the next line fails and says so.
+      apt-get -o DPkg::Lock::Timeout=300 update || true
+      apt-get -o DPkg::Lock::Timeout=300 -o Dpkg::Use-Pty=0 install -y --no-install-recommends "$@"
+    else
+      dnf -y --setopt=install_weak_deps=False install "$@"
+    fi
+  )" || rc=$?
+  WHY=''
+  [[ "${rc}" -ne 0 ]] || return 0
+  # Some errors are only a heading, and the reason stands indented below it.
+  WHY="$(LC_ALL=C awk '
+    why != "" && !/^[ \t]/ { exit }
+    why != "" || /^(E:|Error:|dpkg: error|W: Failed to fetch)/ { gsub(/^[ \t]+|[ \t]+$/, ""); why = why (why == "" ? "" : " ") $0 }
+    NF { last = $0 }
+    END { print why == "" ? last : why }' <<<"${said}")"
+  # The address of a repository or a proxy can have a password or a token in it.
+  WHY="$(LC_ALL=C sed -E -e 's#://[^/[:space:]]*@#://#g' -e 's#(://[^?[:space:]]*\?)[^[:space:]]+#\1[hidden]#g' \
+    -e 's#(token|secret|password)=[^[:space:]]+#\1=[hidden]#Ig' <<<"${WHY}")"
+  WHY="$(redgres_plain "${WHY}")"
+  return "${rc}"
+}
+
 # Replaces an installed release through the installer packaged in the release:
 # snapshot, health gate, and restore on failure. Public scripts never swap an
 # installed release themselves. The archive must already match SHA256SUMS.
@@ -1850,6 +1880,8 @@ VERSION_PATTERN='^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$
 REDGRES_SYSTEMS='Ubuntu 22.04, 24.04 or 26.04, Debian 12 or 13, or AlmaLinux 9 or 10'
 
 WORKDIR='' WORKER='' UNIT='' HANDED_OVER=0 SCREEN=0 SYSTEM=''
+# Programs that this script needs and did not find: some images of AlmaLinux have no tar.
+LACKS=()
 # 1 while the title is the last thing on the screen: it brought the empty line along.
 TITLED=0
 
@@ -1857,8 +1889,11 @@ TITLED=0
 
 # ARGS: COLOUR LINE... On the error output, after the terminal is as it was.
 redgres_say() {
-  local colour="$1" off='' line
+  local colour="$1" off='' line brought
   shift
+  # A package that this script brought along is a change.
+  brought="$(redgres_packages here)"
+  [[ -z "${brought}" ]] || set -- "${@//othing was changed/othing but ${brought// / and } was installed}"
   if [[ "${UI_OPEN}" -eq 1 ]]; then
     { printf '\r\033[J' >&"${UI_OUT}"; } 2>/dev/null || true
     ui_close
@@ -2021,8 +2056,7 @@ redgres_system_name() {
 
 # What needs no change to find out. The application alone runs on other systems, too.
 redgres_check_server() {
-  local tool install='apt-get install -y' name
-  local -a missing=()
+  local tool name
   [[ "${EUID}" -eq 0 ]] || die 'This needs root. Put sudo before bash:' '' "  $(redgres_command)"
   [[ "$(uname -m)" == x86_64 ]] || die "Redgres is built for amd64 (x86_64), and this server is $(uname -m)." 'Nothing was changed.'
   # shellcheck disable=SC1091
@@ -2034,10 +2068,54 @@ redgres_check_server() {
   fi
   [[ -d /run/systemd/system ]] || die 'Redgres needs systemd, and this system runs without it.' 'Nothing was changed.'
   for tool in curl tar sha256sum; do
-    command -v "${tool}" >/dev/null || missing+=("${tool/sha256sum/coreutils}")
+    command -v "${tool}" >/dev/null || LACKS+=("${tool}")
   done
+  ((${#LACKS[@]} > 0)) || return 0
+  # redgres_bring_packages installs the rest later, right before it is needed: a server that is
+  # refused until then stays as it is. But somebody has to agree, now or with --yes.
+  [[ "${LACKS[0]}" != curl ]] || redgres_name_packages
+  [[ "${YES}" -eq 1 ]] || { [[ "${TERM:-dumb}" != dumb ]] && : <>/dev/tty; } 2>/dev/null || redgres_name_packages
+}
+
+# ARGS: here|missing. Prints the packages of what LACKS names, those that are here by now or
+# those that are still missing.
+redgres_packages() {
+  local program is names=''
+  for program in "${LACKS[@]}"; do
+    is=missing
+    ! command -v "${program}" >/dev/null || is=here
+    [[ "${is}" != "$1" ]] || names+="${names:+ }${program/sha256sum/coreutils}"
+  done
+  printf '%s' "${names}"
+}
+
+# ARGS: LINE... Ends with the command for what is missing, and these lines below it.
+redgres_name_packages() {
+  local names install='apt-get install -y'
+  names="$(redgres_packages missing)"
   command -v apt-get >/dev/null || install='dnf install -y'
-  ((${#missing[@]} == 0)) || die "This needs ${missing[*]}. Install it first:" '' "  ${install} ${missing[*]}"
+  (($# == 0)) || set -- '' "$@"
+  die "This needs ${names}. Install it first:" '' "  ${install} ${names}" "$@"
+}
+
+# Installs what is missing. In a terminal somebody is asked, unless --yes is there.
+redgres_bring_packages() {
+  local names answer=yes WHY=''
+  names="$(redgres_packages missing)"
+  [[ -n "${names}" ]] || return 0
+  if [[ "${YES}" -eq 1 ]]; then
+    redgres_line "This server has no ${names// / and }, so it is installed first."
+  else
+    redgres_line "This server has no ${names// / and }, and Redgres needs it."
+    ui_forget
+    ui_select answer 'Install it' yes 'yes|Yes|from the packages of the system' 'no|No|nothing is changed' || exit 1
+    [[ "${answer}" == yes ]] || redgres_name_packages 'Nothing was changed.'
+  fi
+  redgres_waiting "Installing ${names// / and }"
+  # shellcheck disable=SC2086 # a name has no space
+  redgres_add_packages ${names} || true
+  redgres_waited
+  [[ -z "$(redgres_packages missing)" ]] || redgres_name_packages ${WHY:+"This script tried it, and that did not work: ${WHY}"}
 }
 
 # The version of the application that is installed, or nothing.
@@ -2632,6 +2710,7 @@ redgres_choose_release() {
 # Downloads and checks the release VERSION. Sets ARCHIVE.
 redgres_fetch_release() {
   local asset="redgres_${VERSION}_linux_amd64.tar.gz" from="https://github.com/${REPO}/releases/download/v${VERSION}" name
+  redgres_bring_packages
   for name in "${asset}" SHA256SUMS; do
     redgres_assert_github_download_url "${from}/${name}" "${name}" "v${VERSION}" || die 'The address of the download is not the expected one.'
   done

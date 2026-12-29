@@ -282,6 +282,36 @@ redgres_remove_release_workdir() {
   esac
 }
 
+# ARGS: PACKAGE... From the repositories of the system, for a script that runs before the
+# installer is there. When it does not work, WHY is the reason in one line.
+redgres_add_packages() {
+  local said rc=0
+  said="$(
+    exec 2>&1 </dev/null
+    export LC_ALL=C DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
+    if command -v apt-get >/dev/null; then
+      # A new server can have no lists yet. When they do not come, the next line fails and says so.
+      apt-get -o DPkg::Lock::Timeout=300 update || true
+      apt-get -o DPkg::Lock::Timeout=300 -o Dpkg::Use-Pty=0 install -y --no-install-recommends "$@"
+    else
+      dnf -y --setopt=install_weak_deps=False install "$@"
+    fi
+  )" || rc=$?
+  WHY=''
+  [[ "${rc}" -ne 0 ]] || return 0
+  # Some errors are only a heading, and the reason stands indented below it.
+  WHY="$(LC_ALL=C awk '
+    why != "" && !/^[ \t]/ { exit }
+    why != "" || /^(E:|Error:|dpkg: error|W: Failed to fetch)/ { gsub(/^[ \t]+|[ \t]+$/, ""); why = why (why == "" ? "" : " ") $0 }
+    NF { last = $0 }
+    END { print why == "" ? last : why }' <<<"${said}")"
+  # The address of a repository or a proxy can have a password or a token in it.
+  WHY="$(LC_ALL=C sed -E -e 's#://[^/[:space:]]*@#://#g' -e 's#(://[^?[:space:]]*\?)[^[:space:]]+#\1[hidden]#g' \
+    -e 's#(token|secret|password)=[^[:space:]]+#\1=[hidden]#Ig' <<<"${WHY}")"
+  WHY="$(redgres_plain "${WHY}")"
+  return "${rc}"
+}
+
 # Replaces an installed release through the installer packaged in the release:
 # snapshot, health gate, and restore on failure. Public scripts never swap an
 # installed release themselves. The archive must already match SHA256SUMS.
@@ -1528,6 +1558,8 @@ redgres_print_install_summary() {
 # Next to the records of the installer: nobody but root can put a file there.
 LOG=/var/lib/redgres-install/upgrade.log
 LOG_FD='' SPINNER='' STOPPED=0
+# 1 when there was no tar at the start.
+NO_TAR=0
 
 usage() {
   cat <<'EOF'
@@ -1586,12 +1618,19 @@ redgres_open_log() {
   return "${rc}"
 }
 
+# ARGS: TEXT, which can say that nothing was changed. A tar that this script brought is a change.
+redgres_unchanged() {
+  local text="$1"
+  [[ "${NO_TAR}" -eq 0 ]] || ! command -v tar >/dev/null || text="${text//othing was changed/othing but tar was installed}"
+  printf '%s' "${text}"
+}
+
 # Ctrl+C, or a connection that is lost, while there is nothing to put back.
 redgres_stop_if_asked() {
   ((STOPPED != 0)) || return 0
   redgres_spin_end
   [[ "${TITLED:-0}" -eq 1 ]] || printf '\n'
-  redgres_look_text 'Stopped. Nothing was changed.'
+  redgres_look_text "$(redgres_unchanged 'Stopped. Nothing was changed.')"
   printf '\n'
   exit "${STOPPED}"
 }
@@ -1660,13 +1699,13 @@ done
 [[ "${EUID}" -eq 0 ]] || die "Run with sudo"
 [[ -d "${OPT_ROOT}/releases" || -L "${OPT_ROOT}/current" ]] || die "Redgres not found at ${OPT_ROOT}. Run install.sh first."
 command -v curl >/dev/null || die "curl is required"
-command -v tar >/dev/null || die "tar is required"
 command -v sha256sum >/dev/null || die "sha256sum is required"
 
 redgres_look
 # From here on what went wrong stands on the same screen as the rest.
 die() {
-  local text="${1^}"
+  local text
+  text="$(redgres_unchanged "${1^}")"
   [[ "${text}" == *[.!?] ]] || text+='.'
   redgres_spin_end
   {
@@ -1731,6 +1770,16 @@ fi
 ASSET="redgres_${VERSION}_linux_amd64.tar.gz"
 TARBALL_URL="https://github.com/${REPO}/releases/download/${TAG}/${ASSET}"
 SUMS_URL="https://github.com/${REPO}/releases/download/${TAG}/SHA256SUMS"
+
+# The installation needed it, too, but somebody may have removed it since.
+if ! command -v tar >/dev/null; then
+  NO_TAR=1
+  redgres_spin 'Installing tar'
+  redgres_add_packages tar || { redgres_stop_if_asked; die "this needs tar, and it could not be installed: ${WHY}"; }
+  redgres_spin_end
+  redgres_look_text 'This server had no tar, so it was installed first.'
+  redgres_stop_if_asked
+fi
 
 WORKDIR="$(redgres_new_release_workdir)"
 cd "${WORKDIR}"

@@ -135,6 +135,30 @@ kill -9 -- "-$(cat "${R}/unit-pid")"
 rm -rf "${R}"/var/tmp/* "${R}/mnt" "${R}/unit-pid"
 FAKE
 chmod +x "${work}/bin/"*
+# All of these and the programs of this computer, but no tar and nothing that installs packages.
+mkdir "${work}/programs"
+ln -s -t "${work}/programs" /usr/sbin/* /usr/bin/* 2>/dev/null || true
+ln -sf -t "${work}/programs" "${work}/bin/"*
+rm -f "${work}/programs/"{tar,apt-get,dnf}
+# Gives a server the program that installs packages, and it brings tar. ${R}/no-lists and
+# ${R}/no-packages have what it says instead, and with ${R}/slow-packages it takes long.
+package_tool() { # dnf|apt-get
+  mkdir -p "${R}/programs"
+  cat >"${R}/programs/$1" <<'FAKE'
+#!/usr/bin/env bash
+name="${0##*/}"
+echo "${name} $*" >>"${R}/calls"
+if [[ " $* " == *' update '* ]]; then
+  [[ -e "${R}/no-lists" ]] && cat "${R}/no-lists" || : >"${R}/lists"
+  exit 0
+fi
+[[ ! -e "${R}/no-packages" ]] || { cat "${R}/no-packages"; exit 1; }
+[[ "${name}" == dnf || -e "${R}/lists" ]] || { echo 'E: Unable to locate package tar' >&2; exit 100; }
+[[ ! -e "${R}/slow-packages" ]] || { : >"${R}/bringing"; sleep 60; }
+ln -s /usr/bin/tar "${R}/programs/tar"
+FAKE
+  chmod +x "${R}/programs/$1"
+}
 
 # --- the releases ---
 # The installer of a release, which writes down everything the real one relies on.
@@ -318,13 +342,17 @@ install() {
   remember
   rc=0
   # shellcheck disable=SC2016
-  PATH="${work}/bin:${PATH}" SCRIPT="${SCRIPT:-install.sh}" SUDO_USER="${SUDO_USER-somebody}" \
+  PATH="${PROGRAMS:-${work}/bin:${PATH}}" SCRIPT="${SCRIPT:-install.sh}" SUDO_USER="${SUDO_USER-somebody}" \
     setsid -w bash -c 'cat "${R}/${SCRIPT}" | bash -s -- "$@"' - "$@" </dev/null >"${R}/out" 2>&1 || rc=$?
   # Paths and commands as on a real server.
   sed -i "s#${R}/#/#g" "${R}/out"
   [[ ! -d "${R}/started" ]] || sed -i "s#${R}/#/#g" "${R}/started/again"
 }
 install_dev() { SCRIPT=install-dev.sh install "$@"; }
+without_tar() { # dnf|apt-get OPTION...
+  package_tool "$1"
+  PROGRAMS="${R}/programs:${work}/programs" install "${@:2}"
+}
 installed() { # VERSION
   mkdir -p "${R}/opt/redgres/releases/$1" "${R}/etc/redgres"
   printf '#!/bin/sh\n' >"${R}/opt/redgres/releases/$1/redgres"
@@ -531,6 +559,53 @@ def _():
     is_(t.finish(), 0)
     assert "\n  Continuing the installation of Redgres 1.4.0 that stopped at Redis.\n  Download " in t.text(), t.text()
 
+def without_tar(root):
+    return {"PATH": f"{root}/programs:{work}/programs"}
+
+@test("a server without tar: it asks, brings it and goes on")
+def _():
+    root = server("no-tar")
+    t = start(root, "v=1.4.0", **without_tar(root))
+    t.wait("nothing is changed")
+    is_(t.text().split("\n")[3:], ["  Version           1.4.0", "  This server has no tar, and Redgres needs it.", "  Install it",
+        "  › Yes   from the packages of the system", "    No    nothing is changed"])
+    assert "dnf" not in open(f"{root}/calls").read()
+    t.type(ENTER)
+    is_(t.finish(), 0)
+    assert "  This server has no tar, and Redgres needs it.\n  Install it        Yes\n  Download          " in t.text(), t.text()
+    assert "Installing tar" in t.raw and "Installing tar" not in t.text(), t.text()
+    is_(started(root), "--release-tarball WORK/redgres_1.4.0_linux_amd64.tar.gz")
+    is_(re.findall("dnf.*", open(f"{root}/calls").read()), ["dnf -y --setopt=install_weak_deps=False install tar"])
+
+@test("nothing is installed after a No, or in a terminal without questions")
+def _():
+    root = server("no-tar-no")
+    t = start(root, "v=1.4.0", **without_tar(root))
+    t.wait("nothing is changed")
+    t.type("n" + ENTER)
+    t.finish()
+    assert "\n  This needs tar. Install it first:\n\n    dnf install -y tar\n\n  Nothing was changed.\n" in t.text(), t.text()
+    assert "ended with 1,echo" in t.text() and t.cursor, t.text()
+    t = start(root, "v=1.4.0", TERM="dumb", **without_tar(root))
+    t.finish()
+    assert "This needs tar. Install it first:" in t.text() and "ended with 1,echo" in t.text(), t.text()
+    assert "dnf" not in open(f"{root}/calls").read()
+    is_(left(root), NOTHING)
+
+@test("Ctrl+C while tar comes")
+def _():
+    root = server("no-tar-stop", slow_packages="")
+    t = start(root, "v=1.4.0", **without_tar(root))
+    t.wait("nothing is changed")
+    t.type(ENTER)
+    while not os.path.exists(f"{root}/bringing"):
+        t.read(time.monotonic() + 0.05)
+    t.type(CTRL_C)
+    t.finish(20)
+    assert "  Stopped. Nothing was changed." in t.text() and "ended with 130,echo" in t.text() and t.cursor, t.text()
+    assert "Installing" not in t.text() and not os.path.lexists(f"{root}/programs/tar"), t.text()
+    is_(left(root), NOTHING)
+
 for where in ("question", "download", "installer"):
     for how in ("Ctrl+C", "TERM", "HUP", "the terminal closes"):
         @test(f"{how} during the {where}: nothing stays, the terminal is as before", where, how)
@@ -707,6 +782,7 @@ sys.exit(1 if failed else 0)
 PY
 }
 new_server screen
+package_tool dnf
 terminal_tests >"${work}/terminal.out" 2>&1 &
 terminal="$!"
 
@@ -879,6 +955,98 @@ remember
 rc=0
 PATH="${work}/bin:${PATH}" SUDO_USER=somebody setsid -w bash "${R}/install.sh" --yes </dev/null >"${R}/out" 2>&1 || rc=$?
 check 'run from a file, that file is the way back in' all '[[ "${rc}" -eq 0 ]]' '[[ "$(cat "${R}/started/again")" == "sudo bash ${R}/install.sh --yes" ]]'
+
+# --- a server without tar, such as the AlmaLinux of some providers ---
+new_server no-tar almalinux 10.1 ''
+without_tar dnf --yes
+check 'without tar: --yes brings it from the packages of the system, and says so' all '[[ "${rc}" -eq 0 ]]' unchanged \
+  'printed "This server has no tar, so it is installed first."' '[[ "$(grep ^dnf "${R}/calls")" == "dnf -y --setopt=install_weak_deps=False install tar" ]]' \
+  'started_with "--yes --release-tarball WORK/redgres_1.4.1_linux_amd64.tar.gz"'
+new_server no-tar-debian debian 13 trixie
+without_tar apt-get --yes
+check 'apt-get reads its lists first, which a new server may not have' all '[[ "${rc}" -eq 0 ]]' unchanged \
+  '[[ "$(grep -c "^apt-get -o DPkg::Lock::Timeout=300 " "${R}/calls")" -eq 2 ]]' 'grep -Eq "^apt-get .* install -y .* tar$" "${R}/calls"'
+new_server no-tar-dev almalinux 9.7 ''
+SCRIPT=install-dev.sh without_tar dnf --yes
+check 'install-dev.sh does the same' all '[[ "${rc}" -eq 0 ]]' unchanged 'printed "This server has no tar, so it is installed first."' \
+  'started_with "--yes --release-tarball WORK/redgres_0.0.0-dev.${newest:0:8}_linux_amd64.tar.gz"'
+for words in '' '--app-only --version 1.4.0'; do
+  new_server "no-tar-nobody${words:+-alone}" almalinux 9.7 ''
+  # shellcheck disable=SC2086
+  without_tar dnf ${words}
+  check "without tar, a terminal and --yes it only names the command: ${words:-no option}" all '[[ "${rc}" -eq 1 ]]' unchanged not_started \
+    'printed "This needs tar. Install it first:"' 'printed "  dnf install -y tar"' '[[ ! -s "${R}/calls" ]]'
+done
+new_server no-tar-fails almalinux 10.1 ''
+printf 'AlmaLinux 10 - BaseOS  0.0 B/s\nError: Failed to download \033metadata: https://me:canary@mirror.example/x\nmore\n' >"${R}/no-packages"
+without_tar dnf --yes
+check 'dnf fails: the command, and why in one line without the password in it' all '[[ "${rc}" -eq 1 ]]' unchanged not_started 'printed "  dnf install -y tar"' \
+  'printed "that did not work: Error: Failed to download metadata: https://mirror.example/x"' 'not_printed "othing was changed"' '! grep -q releases/download "${R}/calls"'
+# What they print, and what of it is the reason.
+number=0
+while IFS='|' read -r tool said why; do
+  number=$((number + 1))
+  if [[ "${tool}" == dnf ]]; then new_server "no-tar-why-${number}" almalinux 9.7 ''; else new_server "no-tar-why-${number}" debian 13 trixie; fi
+  printf '%b' "${said}" >"${R}/no-packages"
+  without_tar "${tool}" --yes
+  check "the reason is not only the heading above it: ${why}" all '[[ "${rc}" -eq 1 ]]' not_started 'grep -Fxq -- "  This script tried it, and that did not work: ${why}" "${R}/out"' \
+    'not_printed canary'
+done <<'REASONS'
+dnf|Downloading Packages:\nError: Error downloading packages:\n  Cannot download Packages/tar-1.34.rpm: All mirrors were tried\n|Error: Error downloading packages: Cannot download Packages/tar-1.34.rpm: All mirrors were tried
+dnf|Error: Transaction test error:\n  installing package tar needs 3MB on the / filesystem\n\nError Summary\n-------------\n|Error: Transaction test error: installing package tar needs 3MB on the / filesystem
+dnf|Error: \n Problem: conflicting requests\n  - nothing provides libacl.so.1 needed by tar\n(try to add '--nobest')\n|Error: Problem: conflicting requests - nothing provides libacl.so.1 needed by tar
+dnf|Error: Error downloading packages:\n  Status code: 401 for https://me:p@canary@repo.example/x?token=canary (IP: 192.0.2.4)\n|Error: Error downloading packages: Status code: 401 for https://repo.example/x?[hidden] (IP: 192.0.2.4)
+dnf|Error: The proxy said no to user=me,Password=canary now\n|Error: The proxy said no to user=me,Password=[hidden] now
+apt-get|dpkg: error processing archive tar.deb (--unpack):\n cannot copy: No space left on device\nE: Sub-process /usr/bin/dpkg returned an error code (1)\n|dpkg: error processing archive tar.deb (--unpack): cannot copy: No space left on device
+REASONS
+new_server no-tar-offline debian 12 bookworm
+echo "W: Failed to fetch http://deb.debian.org/debian  Temporary failure resolving 'deb.debian.org'" >"${R}/no-lists"
+without_tar apt-get --yes
+check 'apt-get without a network: the reason is the network, not that there is no such package' all '[[ "${rc}" -eq 1 ]]' unchanged not_started \
+  'printed "  apt-get install -y tar"' 'printed "Temporary failure resolving"' 'not_printed "Unable to locate"'
+new_server no-tar-refused almalinux 9.7 ''
+mkdir -p "${R}/var/lib/pgsql/data"
+: >"${R}/var/lib/pgsql/data/PG_VERSION"
+without_tar dnf --yes
+check 'a server that is refused gets no package' all '[[ "${rc}" -eq 1 ]]' unchanged 'printed "Nothing was changed."' '[[ ! -s "${R}/calls" ]]'
+new_server no-tar-then almalinux 10.1 ''
+without_tar dnf --yes --version 1.99.0
+check 'what ends after that does not say that nothing was changed' all '[[ "${rc}" -eq 1 ]]' unchanged 'printed "There is no Redgres 1.99.0 to download."' \
+  'printed "Nothing but tar was installed."' 'not_printed "othing was changed"'
+# What stays after an uninstall, as host_state.sh sees it.
+new_server no-tar-afterwards
+state_with() { # FOLDER, and on the input what rpm says: NAME, VERSION-RELEASE, SUMMARY
+  mkdir "${R}/$1"
+  touch "${R}/$1/"{files,owners,marks,accounts,groups,units,firewall,docker,settings,kernel,ports}
+  (
+    have() { false; }
+    rpm() { cat; }
+    eval "$(sed -n '/^save_packages() {/,/^}/p' "${repo}/deploy/tests/host_state.sh")"
+    save_packages
+  ) >"${R}/$1/packages"
+}
+compared() { # FOLDER
+  rc=0
+  bash "${repo}/deploy/tests/host_state.sh" compare "${R}/before-it" "${R}/$1" >"${R}/out" 2>&1 || rc=$?
+}
+bash_package=$'bash\t5.1.8-9.el9\tThe GNU Bourne Again shell' tar_package=$'tar\t2:1.34-7.el9\tGNU file archiving program'
+key=$'gpg-pubkey\tb86b3716-61e69f29\tAlmaLinux OS 9 <packager@almalinux.org> public key'
+state_with before-it <<<"${bash_package}"
+state_with with-tar <<<"${bash_package}"$'\n'"${tar_package}"$'\n'"${key}"
+state_with key-alone <<<"${bash_package}"$'\n'"${key}"
+state_with key-of-docker <<<"${bash_package}"$'\n'"${tar_package}"$'\ngpg-pubkey\t621e9f35-58adea78\tgpg(Docker Release (CE rpm) <docker@docker.com>)'
+compared with-tar
+check 'tar stays after an uninstall, and the key of AlmaLinux that came with it' all '[[ "${rc}" -eq 0 ]]' 'printed "Differences with a reason: 2"'
+compared key-alone
+check 'a key that stays without a tar is a trace' all '[[ "${rc}" -eq 1 ]]' 'printed "gpg-pubkey-b86b3716-61e69f29 is new"'
+compared key-of-docker
+check 'and so is the key of somebody else' all '[[ "${rc}" -eq 1 ]]' 'printed "gpg-pubkey-621e9f35-58adea78 is new"'
+new_server no-curl
+cp -a "${work}/programs" "${R}/without-curl"
+rm "${R}/without-curl/curl"
+package_tool apt-get
+PROGRAMS="${R}/programs:${R}/without-curl" install --yes
+check 'without curl it only names the command' all '[[ "${rc}" -eq 1 ]]' unchanged 'printed "  apt-get install -y curl tar"' '[[ ! -s "${R}/calls" ]]'
 
 # --- 1.3.0, whose installer has its own questions ---
 new_server old-installer

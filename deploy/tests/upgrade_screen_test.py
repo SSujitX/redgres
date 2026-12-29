@@ -268,6 +268,60 @@ def read_by_a_program(server):
     assert r.returncode == 1 and "Nothing was changed" in r.stdout, r.stdout
 
 
+def without_tar(server):
+    """AlmaLinux can lack it. The programs of this computer, and a dnf that brings it."""
+    os.makedirs(server.root + "/programs")
+    for folder in ("/usr/sbin", "/usr/bin"):
+        for name in os.listdir(folder):
+            if name not in ("tar", "dnf", "apt-get") and not os.path.lexists(f"{server.root}/programs/{name}"):
+                os.symlink(f"{folder}/{name}", f"{server.root}/programs/{name}")
+    # Ctrl+C does not stop dnf in the middle of a transaction.
+    server.write("bin/dnf", """#!/bin/bash
+echo "dnf $*" >>"$R/calls"
+[[ ! -e "$R/no-packages" ]] || { cat "$R/no-packages"; exit 1; }
+[[ ! -e "$R/slow-packages" ]] || { trap '' INT; : >"$R/bringing"; sleep 2; }
+ln -s /usr/bin/tar "$R/bin/tar"
+""", 0o755)
+    server.env["PATH"] = f"{server.root}/bin:{server.root}/programs"
+    server.write("no-packages", "Error: Error downloading packages:\n  Cannot download tar.rpm: All mirrors were tried\n")
+    t = server.start()
+    assert t.finish() == 1 and "needs tar, and it could not be installed: Error: Error downloading packages: Cannot download tar.rpm: All mirrors were tried." in words(t), t.everything()
+    assert "SHA256SUMS" not in server.read("calls") and "Nothing was changed" not in t.everything() and t.cursor, t.everything()
+    os.remove(server.root + "/no-packages")
+    t = server.start()
+    assert t.finish() == 0 and "  This server had no tar, so it was installed first.\n" in t.everything() and "✓ Redgres 1.4.1 runs" in t.everything(), t.everything()
+    assert "Installing tar" not in t.everything() and server.read("calls").count("dnf -y --setopt=install_weak_deps=False install tar\n") == 2, server.read("calls")
+
+
+def it_stops_after_tar_came(server):
+    """Then something was changed, whatever stops it."""
+    without_tar(server)
+    def again(*files):
+        os.remove(server.root + "/bin/tar")
+        for path, text in files:
+            server.write(path, text)
+        return server.start()
+    archive = "/web/redgres_1.4.1_linux_amd64.tar.gz"
+    server.write("opt/redgres/current/VERSION", "1.4.0\n")
+    t = again(("web/SHA256SUMS", "0" * 64 + "  redgres_1.4.1_linux_amd64.tar.gz\n"))
+    assert t.finish() == 1 and "Nothing of it was used, and nothing but tar was installed." in words(t), t.everything()
+    os.rename(server.root + archive, server.root + archive + ".away")
+    t = again()
+    assert t.finish() == 1 and "could not be downloaded. Nothing but tar was installed." in words(t), t.everything()
+    os.rename(server.root + archive + ".away", server.root + archive)
+    for file, begun in (("slow-packages", "bringing"), ("slow-download", "downloading")):
+        t = again((file, ""))
+        while not os.path.exists(f"{server.root}/{begun}"):
+            t.read(time.monotonic() + 0.05)
+        before = server.read("calls").count("SHA256SUMS")
+        t.type(CTRL_C)
+        assert t.finish() == 130 and "Stopped. Nothing but tar was installed." in words(t) and t.cursor, (file, t.everything())
+        assert "othing was changed" not in words(t) and server.read("calls").count("SHA256SUMS") == before, (file, t.everything())
+        os.remove(f"{server.root}/{file}")
+    assert server.version() == "1.4.0"
+    same(os.listdir(server.root + "/var/lib/redgres-release"), [])
+
+
 def all_of_it(server):
     t = server.start("--verbose")
     assert t.finish() == 0 and "package already-correct" in t.everything() and "✓ Redgres 1.4.1 runs" in t.everything(), t.everything()
@@ -324,7 +378,7 @@ CASES = [
     (an_upgrade, {}), (what_the_owner_has_to_do, {}), (while_it_works, {}), (nothing_new, {"installed": "1.4.1"}), (a_newer_one_is_here, {"installed": "1.5.0"}),
     (an_older_clone_installed_it, {"installed": "1.4.1"}), (the_last_one_was_cut_off, {"installed": "1.4.1"}),
     (it_does_not_start, {}), (ctrl_c_while_it_installs, {}), (ctrl_c_while_it_downloads, {}), (an_answer_that_names_no_release, {}), (no_network, {}), (another_download, {}),
-    (read_by_a_program, {}), (all_of_it, {}), (narrow_and_without_colours, {}), (the_log_is_no_link, {}),
+    (read_by_a_program, {}), (without_tar, {}), (it_stops_after_tar_came, {}), (all_of_it, {}), (narrow_and_without_colours, {}), (the_log_is_no_link, {}),
     (the_last_steps_fail, {}), (the_last_steps_fail_and_it_does_not_answer, {}), (the_folder_of_the_log_is_a_link, {}),
 ]
 
