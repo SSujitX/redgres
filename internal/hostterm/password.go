@@ -105,11 +105,8 @@ func (p Passwords) On() (time.Time, error) {
 
 // Wait is how long the terminal stays closed because of wrong passwords.
 func (p Passwords) Wait(now time.Time) (time.Duration, error) {
-	var attempts storedAttempts
-	if err := p.read(attemptsName, &attempts); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return 0, err
-	}
-	return attempts.wait(now), nil
+	attempts, err := p.attempts(now)
+	return attempts.wait(now), err
 }
 
 // Check counts the attempt before it looks at the password, so that stopping
@@ -119,8 +116,8 @@ func (p Passwords) Check(password string, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	var attempts storedAttempts
-	if err := p.read(attemptsName, &attempts); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	attempts, err := p.attempts(now)
+	if err != nil {
 		return err
 	}
 	if wait := attempts.wait(now); wait > 0 {
@@ -144,6 +141,21 @@ func (p Passwords) Check(password string, now time.Time) error {
 	return p.write(attemptsName, storedAttempts{})
 }
 
+// attempts reads the wrong ones. When the clock was set back after the last of them, that
+// one counts as one of now, and is written down as such: with every look its wait would
+// otherwise begin anew, until the clock gets there again.
+func (p Passwords) attempts(now time.Time) (storedAttempts, error) {
+	var attempts storedAttempts
+	if err := p.read(attemptsName, &attempts); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return attempts, err
+	}
+	if attempts.Last.After(now) {
+		attempts.Last = now.UTC()
+		return attempts, p.write(attemptsName, attempts)
+	}
+	return attempts, nil
+}
+
 func (a storedAttempts) wait(now time.Time) time.Duration {
 	over := a.Failures - freeAttempts
 	if over < 0 {
@@ -153,8 +165,7 @@ func (a storedAttempts) wait(now time.Time) time.Duration {
 	if over < 4 {
 		lock = min(firstWait<<over, longestWait)
 	}
-	// A clock that was set back must not lock the terminal for longer than this.
-	return max(0, min(lock-now.Sub(a.Last), lock))
+	return max(0, lock-now.Sub(a.Last))
 }
 
 func (p Passwords) password() (storedPassword, error) {

@@ -174,6 +174,9 @@ func (s AttemptStore) ReserveFailure(username, ip string, now time.Time) error {
 // Reserve is ReserveFailure for an attempt that can turn out to be none: the caller takes
 // it back with Release.
 func (s AttemptStore) Reserve(username, ip string, now time.Time) (id int64, err error) {
+	if err := s.clockSetBack(now); err != nil {
+		return 0, err
+	}
 	tx, err := s.DB.Begin()
 	if err != nil {
 		return 0, err
@@ -193,6 +196,15 @@ func (s AttemptStore) Reserve(username, ip string, now time.Time) (id int64, err
 		return 0, err
 	}
 	return id, tx.Commit()
+}
+
+// clockSetBack makes attempts that are still to come by the clock ones of now. The clock ran
+// ahead when they were made, and their pause would last until it gets there again. It is
+// written down, because a pause that begins anew with every look never ends.
+func (s AttemptStore) clockSetBack(now time.Time) error {
+	at := now.UTC().Format(time.RFC3339Nano)
+	_, err := s.DB.Exec(`UPDATE login_attempts SET attempted_at = ? WHERE attempted_at > ?`, at, at)
+	return err
 }
 
 // Release takes back one reserved attempt. The other failures of the address stay: a right
@@ -389,6 +401,9 @@ func lockoutRemaining(q attemptQuery, username, ip string, now time.Time) (time.
 func (s AttemptStore) IPLockoutRemaining(ip string, now time.Time) (time.Duration, error) {
 	if IsLoopbackIP(ip) {
 		return 0, nil
+	}
+	if err := s.clockSetBack(now); err != nil {
+		return 0, err
 	}
 	since := now.Add(-lockoutWindow).UTC().Format(time.RFC3339Nano)
 	var failures int
