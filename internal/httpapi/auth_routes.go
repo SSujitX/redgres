@@ -138,10 +138,11 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 	sess := sessionFrom(r)
+	// With a full disk no new token can be written. The console opens without one, for looking
+	// only, and gets one with the first change after there is room again.
 	raw, err := auth.RotateCSRF(s.db, sess.ID)
 	if err != nil {
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
-		return
+		raw = ""
 	}
 	before, err := auth.SignInBefore(s.db, sess)
 	if err != nil {

@@ -187,6 +187,8 @@ function reasonCopy(reason: string | undefined, limit: number | undefined): stri
       return "Permission denied";
     case "wrong_version":
       return "Another version runs than Redgres expects.";
+    case "busy":
+      return "A script of one application keeps it busy.";
     case "unreachable":
       return unreachable;
     default:

@@ -181,7 +181,8 @@ func TestLiveCmdServePoller(t *testing.T) {
 		_, _ = cmd.Process.Wait()
 	})
 
-	// Wait for healthz (also proves startup Reconcile did not fail).
+	// Wait for healthz. It answers before PostgreSQL was asked anything: that the first
+	// Reconcile works shows the copy of the database below, which waits for it.
 	client := &http.Client{Timeout: 10 * time.Second}
 	deadline := time.Now().Add(60 * time.Second)
 	healthy := false

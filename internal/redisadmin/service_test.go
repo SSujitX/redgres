@@ -187,7 +187,7 @@ func TestServicePingTellsAnAnswerFromSilence(t *testing.T) {
 		"WRONGPASS invalid username-password pair. password=canary-secret":          ErrAuthFailed,
 		"NOPERM this user has no permissions to run the 'ping' command canary":      ErrPermissionDenied,
 		"LOADING Redis is loading the dataset in memory":                            ErrStarting,
-		"BUSY Redis is busy running a script. You can only call SCRIPT KILL canary": ErrUnavailable,
+		"BUSY Redis is busy running a script. You can only call SCRIPT KILL canary": ErrBusy,
 		"dial tcp 10.0.0.1:6379: connect: connection refused":                       ErrUnavailable,
 	} {
 		err := NewService(&MemoryClient{PingErr: errors.New(answer)}).Ping(context.Background())

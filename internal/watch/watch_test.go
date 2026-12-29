@@ -482,13 +482,20 @@ func TestARefusalIsNoStop(t *testing.T) {
 		{PgBouncerDown, "too_many_connections", "all connections of PgBouncer are in use", "the page Activity"},
 		{PgBouncerDown, "auth_failed", "PgBouncer does not let Redgres in", "the page Logs"},
 		{PgBouncerDown, "permission_denied", "PgBouncer does not let Redgres in", "the page Logs"},
+		{RedisDown, "too_many_connections", "all connections of Redis are in use", "restart of Redis"},
+		{RedisDown, "starting", "Redis is starting", "do not restart"},
+		{RedisDown, "busy", "Redis is busy with a script", "end the script"},
+		{RedisDown, "auth_failed", "Redis does not let Redgres in", "as root"},
 	} {
 		s := newServer(t)
 		ask := func(context.Context) error { return fmt.Errorf("ping: %w", refusal(one.reason)) }
-		if one.id == PostgresDown {
+		switch one.id {
+		case PostgresDown:
 			s.w.Facts.Postgres = ask
-		} else {
+		case PgBouncerDown:
 			s.w.Facts.PgBouncer = ask
+		default:
+			s.w.Facts.Redis = ask
 		}
 		s.minutes(3)
 		if len(s.out.whole) != 1 || !s.out.whole[0].Serious {

@@ -189,6 +189,21 @@ func TestWhatRedisAnswersIsTold(t *testing.T) {
 		t.Fatalf("Ping while it cannot save = %v", err)
 	}
 
+	server.set("PING", "-BUSY Redis is busy running a script.\r\n")
+	if err := svc.Ping(t.Context()); err != ErrBusy {
+		t.Fatalf("Ping while a script runs = %v", err)
+	}
+
+	full := newStandIn(t, "8.12.2")
+	full.set("HELLO", "-ERR max number of clients reached\r\n")
+	svc, cfg := openAt(t, full.addr, "")
+	if err := svc.Ping(t.Context()); err != ErrFull {
+		t.Fatalf("Ping without a free connection = %v", err)
+	}
+	if _, err := OpenBackup(t.Context(), cfg); err != ErrFull {
+		t.Fatalf("a backup without a free connection = %v", err)
+	}
+
 	closed := newStandIn(t, "8.12.2")
 	for _, command := range []string{"HELLO", "AUTH"} {
 		closed.set(command, "-WRONGPASS invalid username-password pair or user is disabled.\r\n")

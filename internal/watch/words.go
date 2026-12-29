@@ -37,6 +37,7 @@ func says(text string) func(Params, time.Time) string {
 // the domain.
 const (
 	reasonFull      = "too_many_connections"
+	reasonBusy      = "busy"
 	reasonStarting  = "starting"
 	reasonSignIn    = "auth_failed"
 	reasonRights    = "permission_denied"
@@ -128,6 +129,16 @@ var wordsOf = map[ID]words{
 		help:  restartHelp + " If a restart does not help, the page Backup and restore brings Redis back from a backup.",
 		over:  "Redis answers again.",
 		because: map[string]words{
+			reasonFull: {
+				short: "all connections of Redis are in use",
+				text:  says("All connections of Redis are in use, so a website that opens a new one gets an error."),
+				help:  "What to do: find the application that opens connections and does not close them, and restart it. A restart of Redis on the page Updates and clean-up closes all of them.",
+			},
+			reasonBusy: {
+				short: "Redis is busy with a script",
+				text:  says("Redis is busy with the script of one application. Until that is over, caches, sessions and queues do not work."),
+				help:  "What to do: end the script as root. The documentation in the console has the command under \"End a script that blocks Redis\". Then correct the application that sent it.",
+			},
 			reasonStarting: {
 				short: "Redis is starting",
 				text:  says("Redis is starting and reads its data. Until that is over, caches, sessions and queues do not work."),

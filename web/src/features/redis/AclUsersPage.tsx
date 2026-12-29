@@ -89,6 +89,10 @@ function refusedCopy(reason: string | undefined, missing: string): string {
       return `Redis is starting and reads its data, so ${missing}. Try again in a moment.`;
     case "wrong_version":
       return `Another version of Redis runs than Redgres expects, so ${missing}.`;
+    case "too_many_connections":
+      return `All connections of Redis are in use, so ${missing}.`;
+    case "busy":
+      return `Redis is busy with the script of one application, so ${missing}.`;
     default:
       return `Redis did not answer, so ${missing}.`;
   }

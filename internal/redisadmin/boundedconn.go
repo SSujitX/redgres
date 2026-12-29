@@ -1,7 +1,9 @@
 package redisadmin
 
 import (
+	"bytes"
 	"context"
+	"fmt"
 	"net"
 	"strings"
 	"syscall"
@@ -19,6 +21,10 @@ const maxReplyBytes = 16 << 20
 // number, and needs far more for each than Redis does to send it. An entry of a
 // stream can have millions of fields.
 const maxReplyItems = 400_000
+
+// fullReply is what Redis says to a new connection above its limit before it closes it. The
+// client would then try to sign in another way and report no more than a closed connection.
+var fullReply = []byte("-ERR max number of clients")
 
 // boundReplies makes every connection of a client stop at a reply that is too
 // large. The rest of such a reply would be taken for the answer to the next
@@ -41,9 +47,11 @@ func boundReplies(opts *redis.Options) {
 
 type boundedConn struct {
 	net.Conn
-	read    int
-	stopped bool
-	replies replyFollower
+	read     int
+	answered bool
+	refused  error // the client asks more than once
+	stopped  bool
+	replies  replyFollower
 }
 
 func (c *boundedConn) Write(p []byte) (int, error) {
@@ -55,6 +63,9 @@ func (c *boundedConn) Write(p []byte) (int, error) {
 }
 
 func (c *boundedConn) Read(p []byte) (int, error) {
+	if c.refused != nil {
+		return 0, c.refused
+	}
 	left := maxReplyBytes - c.read
 	if c.stopped || (left == 0 && len(p) > 0) {
 		c.stopped = true
@@ -62,6 +73,11 @@ func (c *boundedConn) Read(p []byte) (int, error) {
 	}
 	// One read can return megabytes at once.
 	n, err := c.Conn.Read(p[:min(len(p), left)])
+	if !c.answered && bytes.HasPrefix(p[:n], fullReply) {
+		c.refused = fmt.Errorf("a new connection: %w", ErrFull) // the client passes on only what is inside
+		return 0, c.refused
+	}
+	c.answered = c.answered || n > 0
 	if fits := c.replies.follow(p[:n], left); fits < n {
 		c.stopped = true
 		return fits, ErrTooLarge

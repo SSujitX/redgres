@@ -433,16 +433,23 @@ func TestNoRoomForTheRecords(t *testing.T) {
 	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), noRecordsMessage) || len(rec.Result().Cookies()) != 0 {
 		t.Fatalf("sign in without room: %d %s", rec.Code, rec.Body.String())
 	}
-	for method, want := range map[string]int{http.MethodGet: http.StatusOK, http.MethodPost: http.StatusServiceUnavailable} {
-		path := map[string]string{http.MethodGet: "/api/v1/status", http.MethodPost: "/api/v1/redis/users"}[method]
-		req := httptest.NewRequest(method, path, nil)
+	for _, one := range []struct {
+		method, path string
+		status       int
+		says         string
+	}{
+		{http.MethodGet, "/api/v1/status", http.StatusOK, `"components"`},
+		{http.MethodGet, "/api/v1/session", http.StatusOK, `"csrf_token":"",`}, // the console opens in a new tab
+		{http.MethodPost, "/api/v1/redis/users", http.StatusServiceUnavailable, noRecordsMessage},
+	} {
+		req := httptest.NewRequest(one.method, one.path, nil)
 		for _, cookie := range cookies {
 			req.AddCookie(cookie)
 		}
 		rec = httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rec, req)
-		if rec.Code != want || strings.Contains(rec.Body.String(), noRecordsMessage) != (method == http.MethodPost) {
-			t.Fatalf("%s without room: %d %s", method, rec.Code, rec.Body.String())
+		if rec.Code != one.status || !strings.Contains(rec.Body.String(), one.says) {
+			t.Fatalf("%s %s without room: %d %s", one.method, one.path, rec.Code, rec.Body.String())
 		}
 	}
 }

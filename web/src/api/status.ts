@@ -51,7 +51,7 @@ const componentStates = {
   tool_links: new Set(["ok", "unavailable", "not_configured", "set_up"]),
 } as const;
 /** Why a part is unavailable. Only the first says that nobody answered. */
-const unavailableReasons = new Set(["unreachable", "too_many_connections", "starting", "auth_failed", "permission_denied", "wrong_version"]);
+const unavailableReasons = new Set(["unreachable", "too_many_connections", "starting", "auth_failed", "permission_denied", "wrong_version", "busy"]);
 const componentKeys = new Set(["id", "state", "reason"]);
 const payloadKeys = new Set(["components", "findings", "request_id"]);
 const requestIDPattern = /^[0-9a-f]{32}$/;

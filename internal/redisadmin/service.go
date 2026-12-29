@@ -548,6 +548,8 @@ func classifyRedisError(err error) error {
 		return ErrStarting
 	case strings.HasPrefix(upper, "MISCONF"):
 		return ErrCannotSave
+	case strings.HasPrefix(upper, "BUSY "):
+		return ErrBusy
 	default:
 		return ErrUnavailable
 	}
