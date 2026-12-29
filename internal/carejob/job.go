@@ -138,7 +138,7 @@ func (j *Job) serve(ctx context.Context) error {
 	if last.EndedAt == nil && !last.StartedAt.IsZero() {
 		j.settle(&last, boot)
 	}
-	for looked := false; ctx.Err() == nil; {
+	for looked, mended := false, false; ctx.Err() == nil; {
 		if req, err, ok := j.request(last.ID); ok {
 			// Whoever removes the request decides. When it is gone, the console has given
 			// up on it and said so.
@@ -147,6 +147,19 @@ func (j *Job) serve(ctx context.Context) error {
 			}
 			if last, ok = j.answer(ctx, boot, req, err); !ok {
 				return nil // the server goes down
+			}
+			mended = false // it may have started Redis
+			continue
+		}
+		// The start of the server after a power cut comes here. The look can take long, so it has
+		// to wait. A request and a restore do not: both wait for this job.
+		if !mended {
+			mended = true
+			if err := j.mendRedis(ctx, func() bool {
+				_, _, asked := j.request(last.ID)
+				return !asked && !j.restoring(ctx)
+			}); err != nil && ctx.Err() == nil {
+				j.log.Warn("Redis left out a damaged end of its file, and its next start may lose what it wrote since", "error", err)
 			}
 			continue
 		}
@@ -406,8 +419,6 @@ func (j *Job) lookUnasked(ctx context.Context, boot Boot, answered string, refre
 		}
 	}()
 	err := j.look(ctx, boot, refresh)
-	// The start of the server after a power cut comes here.
-	j.redisImage.WriteAnew(ctx)
 	cancel()
 	if <-asked {
 		return false

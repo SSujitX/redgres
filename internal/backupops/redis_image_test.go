@@ -47,6 +47,8 @@ type fakeDocker struct {
 	joined                      []string          // the networks that the container is in
 	ends                        int               // how often Redis still ends at its start, before it works
 	rewrites                    int               // how often it wrote its file anew
+	writing, slow               int               // how many looks that still takes, and takes each time
+	fullDisk                    bool              // it cannot write its file anew
 
 	calls []string
 	// The power goes at this call, or right after it when late is set.
@@ -288,7 +290,11 @@ func (f *fakeDocker) answer(asked string) (answer string) {
 	case "CLIENT PAUSE 30000 WRITE", "CLIENT UNPAUSE", `CONFIG SET save ""`:
 		return "OK"
 	case "BGREWRITEAOF":
+		if f.fullDisk {
+			return "ERR Can't execute an AOF background rewriting. Please check the server logs for more information."
+		}
 		f.rewrites++
+		f.writing = f.slow
 		return "Background append only file rewriting started"
 	case "FUNCTION LIST":
 		return strings.Repeat("library_name\nx\n", f.functions)
@@ -308,11 +314,18 @@ func (f *fakeDocker) answer(asked string) (answer string) {
 		keys, loading = 1, 1
 		f.loading--
 	}
-	rewrite := cmp.Or(f.rewrites, -1)
+	rewrite, writing, status := cmp.Or(f.rewrites, -1), 0, "ok"
+	if f.writing > 0 {
+		f.writing--
+		rewrite, writing = -1, 1
+	}
+	if f.fullDisk {
+		status = "err"
+	}
 	for section := range strings.FieldsSeq(sections) {
 		answer += map[string]string{
 			"server":       "redis_version:" + f.version() + "\r\n",
-			"persistence":  fmt.Sprintf("loading:%d\r\naof_enabled:1\r\naof_rewrite_in_progress:0\r\naof_rewrite_scheduled:0\r\naof_last_rewrite_time_sec:%d\r\n", loading, rewrite),
+			"persistence":  fmt.Sprintf("loading:%d\r\naof_enabled:1\r\naof_rewrite_in_progress:%d\r\naof_rewrite_scheduled:0\r\naof_last_rewrite_time_sec:%d\r\naof_last_bgrewrite_status:%s\r\n", loading, writing, rewrite, status),
 			"memory":       fmt.Sprintf("used_memory:1000\r\nmaxmemory:0\r\nnumber_of_functions:%d\r\n", f.functions),
 			"keyspace":     fmt.Sprintf("db0:keys=%d,expires=0,avg_ttl=0\r\ndb3:keys=5,expires=0\r\n", keys),
 			"stats":        fmt.Sprintf("expired_keys:%d\r\nexpired_subkeys:0\r\nevicted_keys:0\r\n", f.expired),
@@ -1230,41 +1243,72 @@ func TestRedisAnswersAfterItsStart(t *testing.T) {
 // What Redis writes behind an open transaction would be gone after its next start.
 func TestRedisWritesItsFileAnewAfterADamagedEnd(t *testing.T) {
 	const cut, ready = "* AOF appendonly.aof.1.incr.aof loaded anyway because aof-load-truncated is enabled\n", "* Ready to accept connections tcp\n"
+	always := func() bool { return true }
 	for what, c := range map[string]struct {
 		change func(*fakeDocker)
 		want   int
+		stops  int // the same for a Redis that is about to be stopped
 	}{
-		"a whole file":         {func(f *fakeDocker) { f.log = ready }, 0},
-		"it left out the end":  {func(f *fakeDocker) { f.log = cut + ready + strings.Repeat("later\n", 20000) }, 1},
-		"the log is damaged":   {func(f *fakeDocker) { f.log, f.hidden = cut+ready, 1 }, 1},
-		"it still reads":       {func(f *fakeDocker) { f.log, f.loading = cut, 5 }, 1},
-		"it begins once more":  {func(f *fakeDocker) { f.log, f.ends = cut, 3 }, 1},
-		"another password":     {func(f *fakeDocker) { f.log, f.password = cut, "newer" }, 0},
-		"it did it already":    {func(f *fakeDocker) { f.log, f.rewrites = cut, 7 }, 7},
-		"the owner stopped it": {func(f *fakeDocker) { f.log, f.status = cut, "exited" }, 0},
+		"a whole file":                   {func(f *fakeDocker) { f.log = ready }, 0, 0},
+		"it left out the end":            {func(f *fakeDocker) { f.log = cut + ready + strings.Repeat("later\n", 20000) }, 1, 1},
+		"it takes long":                  {func(f *fakeDocker) { f.log, f.slow = cut, 20 }, 1, 1},
+		"it is at it":                    {func(f *fakeDocker) { f.log, f.rewrites, f.writing = cut, 1, 20 }, 1, 1},
+		"the log is damaged":             {func(f *fakeDocker) { f.log, f.hidden = cut+ready, 1 }, 1, 1},
+		"it still reads":                 {func(f *fakeDocker) { f.log, f.loading = cut, 5 }, 1, 0},
+		"it repairs its files and works": {func(f *fakeDocker) { f.log, f.ends = cut, 2 }, 1, 0},
+		"it ends at every start":         {func(f *fakeDocker) { f.log, f.broken = cut, f.image }, 0, 0},
+		"another password":               {func(f *fakeDocker) { f.log, f.password = cut, "newer" }, 0, 0},
+		"it did it already":              {func(f *fakeDocker) { f.log, f.rewrites = cut, 7 }, 7, 7},
+		"the owner stopped it":           {func(f *fakeDocker) { f.log, f.status = cut, "exited" }, 0, 0},
 	} {
+		for _, stops := range []bool{false, true} {
+			f, r := newFakeRedis(t, "8.12.2")
+			c.change(f)
+			status, wait, want := f.status, always, c.want
+			if stops {
+				wait, want = nil, c.stops
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			err := r.WriteAnew(ctx, wait)
+			if err != nil || f.rewrites != want || f.writing > 0 || f.status != status {
+				t.Errorf("%s, about to be stopped %t: %d times, %d looks left, the container is %s, %v", what, stops, f.rewrites, f.writing, f.status, err)
+			}
+			if err = r.WriteAnew(ctx, wait); err != nil || f.rewrites > c.want {
+				t.Errorf("%s: once more, %v", what, err)
+			}
+			cancel()
+		}
+	}
+	// It never ends reading or writing, and somebody else waits for the job.
+	for _, change := range []func(*fakeDocker){func(f *fakeDocker) { f.loading = 1 << 30 }, func(f *fakeDocker) { f.busy = true }, func(f *fakeDocker) { f.slow = 1 << 30 }} {
 		f, r := newFakeRedis(t, "8.12.2")
-		c.change(f)
-		status := f.status
-		for range 2 {
-			r.WriteAnew(t.Context())
+		f.log = cut
+		change(f)
+		looks := 3
+		if err := r.WriteAnew(t.Context(), func() bool { looks--; return looks > 0 }); err != nil || looks != 0 {
+			t.Errorf("it waited on, %d, %v", looks, err)
 		}
-		if f.rewrites != c.want || f.status != status {
-			t.Errorf("%s: %d times, and the container is %s", what, f.rewrites, f.status)
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+		if err := r.WriteAnew(ctx, always); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("the job was stopped: %v", err)
 		}
+		cancel()
 	}
-	// It never ends reading, and the job has something else to do.
+	// Without room the next start still loses something, so nobody may think that all is well.
 	f, r := newFakeRedis(t, "8.12.2")
-	f.log, f.loading = cut, 1<<30
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
-	defer cancel()
-	if r.WriteAnew(ctx); f.rewrites != 0 {
-		t.Error("asked while it reads")
+	f.log, f.fullDisk = cut+"# Error writing append only file on disk: No space left on device\n", true
+	for range 2 {
+		if err := r.WriteAnew(t.Context(), nil); err == nil || !strings.Contains(err.Error(), "No space left on device") {
+			t.Errorf("on a full disk: %v", err)
+		}
 	}
-	// After a restart nobody has to look.
-	f, r = newFakeRedis(t, "8.12.2")
-	f.log, f.loading = cut, 5
-	if err := r.Answers(t.Context()); err != nil || f.rewrites != 1 {
-		t.Errorf("after a restart: %d times, %v", f.rewrites, err)
+	f.fullDisk = false
+	if err := r.WriteAnew(t.Context(), nil); err != nil || f.rewrites != 1 {
+		t.Errorf("with room again: %d times, %v", f.rewrites, err)
+	}
+	// A rewrite that failed after it had begun has a time as well.
+	f.fullDisk = true
+	if err := r.WriteAnew(t.Context(), nil); err == nil {
+		t.Error("a rewrite that failed counts as done")
 	}
 }

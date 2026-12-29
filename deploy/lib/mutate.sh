@@ -746,7 +746,10 @@ redgres_update_redis_conf() {
     [[ ! "${image}" =~ ^redis:([0-9]+\.[0-9]+)\.[0-9]+(@|$) ]] || series+=("${BASH_REMATCH[1]}")
   done
   [[ "${#series[@]}" -gt 0 && "${series[0]}" == "${series[-1]}" ]] || return 0
-  redgres_redis_fit_conf "${series[0]}"
+  redgres_redis_fit_conf "${series[0]}" || return 1
+  # Docker tries one that ends at every start only once a minute.
+  [[ "$(redgres_docker inspect -f '{{.State.Status}}' redgres-redis 2>/dev/null || true)" != restarting ]] ||
+    redgres_docker restart redgres-redis >/dev/null 2>&1 || true
 }
 
 # Each file is renamed into place and created only when missing, so a run

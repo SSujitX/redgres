@@ -395,6 +395,7 @@ type fakeRedis struct {
 	idle                bool // Replace finds nothing to do
 	did                 string
 	asked, anew         int
+	onAnew              func(wait func() bool) error
 }
 
 func (r *fakeRedis) Versions(context.Context) (string, string, error) {
@@ -428,7 +429,13 @@ func (r *fakeRedis) Answers(ctx context.Context) error {
 	return errors.Join(r.answers, ctx.Err())
 }
 
-func (r *fakeRedis) WriteAnew(context.Context) { r.anew++ }
+func (r *fakeRedis) WriteAnew(_ context.Context, wait func() bool) error {
+	r.anew++
+	if r.onAnew == nil {
+		return nil
+	}
+	return r.onAnew(wait)
+}
 
 // server is a job on a fake server where every service runs.
 type server struct {

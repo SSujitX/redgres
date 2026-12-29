@@ -279,7 +279,7 @@ t 'the line for a damaged end of the data is only there when this Redis knows it
   redgres_write_redis_conf 8.8; cmp "${conf}" "${W}/own"; redgres_write_redis_conf 8.2; cmp "${conf}" "${W}/8.2"'
 t 'an update adds the line for a damaged end of the data once, for the Redis that runs' "${fixture_redis}"'
   redgres_write_file() { [[ ! -e "${W}/refuses" ]] || return 1; cat >"$1.next"; chmod "$2" "$1.next"; mv "$1.next" "$1"; }
-  redgres_docker() { echo "$*" >>"${W}/calls"; [[ -s "${W}/runs" ]] || return 1; cat "${W}/runs"; }
+  redgres_docker() { echo "$*" >>"${W}/calls"; [[ "$*" != *State.Status* ]] || { echo "${state:-running}"; return; }; [[ -s "${W}/runs" ]] || return 1; cat "${W}/runs"; }
   conf="${W}/etc/redis.conf" file="${W}/etc/redis-compose.yml"
   # A server without the Redis of Redgres.
   redgres_update_redis_conf; [[ ! -e "${conf}" && ! -e "${W}/calls" ]]
@@ -294,6 +294,8 @@ t 'an update adds the line for a damaged end of the data once, for the Redis tha
   sets redis:8.2.13@sha256:aa redis:8.2.13@sha256:aa; cmp "${conf}" "${W}/before"
   sets redis:8.12.2@sha256:aa redis:8.2.13@sha256:aa; cmp "${conf}" "${W}/before"
   sets example/own:1 example/own:1; cmp "${conf}" "${W}/before"
+  # One that a power cut has stopped for good starts at once, and no other.
+  ! grep restart "${W}/calls" || exit 1; state=restarting; sets redis:8.12.2@sha256:aa redis:8.12.2@sha256:aa; has; [[ "$(grep -c "^restart redgres-redis$" "${W}/calls")" -eq 1 ]]
   : >"${W}/refuses"; sets redis:8.12.2@sha256:aa redis:8.12.2@sha256:aa && exit 1; cmp "${conf}" "${W}/before"'
 t 'PostgreSQL and Redis get a share of the memory of the server, once' '
   redgres_write_file() { cat >"$1"; }; postgres_version=18; export REDGRES_MEMINFO="${W}/meminfo" REDGRES_POSTGRES_CONF_ROOT="${W}/pg"
@@ -1359,7 +1361,9 @@ t 'an update to a version without restores finishes the last one, and leaves no 
   ( redgres_update_apply "${W}/any.tar.gz" ) >"${W}/out"; [[ "$(readlink "${link}")" == "${releases}/1.5.1" ]]
   ! grep -E "^(finish_restore|drop_backup_requests)" "${W}/calls" || exit 1
   # After it runs, and before the units that a restore could begin by.
-  before "answers 1.5.1" "ensure_postgres_extensions 1.5.1"; before "answers 1.5.1" "ensure_activity_rights 1.5.1"'
+  before "answers 1.5.1" "ensure_postgres_extensions 1.5.1"; before "answers 1.5.1" "ensure_activity_rights 1.5.1"
+  # A Redis that a power cut has stopped works again before the new version asks for it.
+  before "update_redis_conf 1.5.1" "redis_network 1.5.1"; before "redis_network 1.5.1" "restart redgres.service"'
 t 'an update that is ended leaves no file of its last command' '
   mkdir "${W}/staging"; echo half >"${W}/said"; REDGRES_UPDATE_STAGING="${W}/staging" REDGRES_COMMAND_OUTPUT="${W}/said" rc=0
   ( redgres_update_on_exit 130 ) || rc=$?; [[ "${rc}" -eq 130 && ! -e "${W}/staging" && ! -e "${W}/said" ]]'
