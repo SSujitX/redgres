@@ -2971,8 +2971,8 @@ def cf_request(method, path, token, query=""):
         return False, None
     return True, payload.get("result")
 
-def cf_delete(path, token):
-    ok, _ = cf_request("DELETE", path, token)
+def cf_delete(path, token, query=""):
+    ok, _ = cf_request("DELETE", path, token, query)
     return ok
 
 def discover_zone(token, hostname):
@@ -3203,7 +3203,8 @@ if has_tunnel:
     tunnel_status = "preserved"
     if not failed:
         if cf_delete(f"/accounts/{account}/cfd_tunnel/{tunnel_id}/connections", token):
-            if cf_delete(f"/accounts/{account}/cfd_tunnel/{tunnel_id}", token):
+            # As the console does it. Without cascade Cloudflare keeps a tunnel that was open just now.
+            if cf_delete(f"/accounts/{account}/cfd_tunnel/{tunnel_id}", token, "?cascade=true"):
                 tunnel_status = "deleted"
             else:
                 failed = True
@@ -3602,6 +3603,8 @@ clean_domain() {
     CF_API_STATUS=no_domain
   elif [[ "${KEEP_REMOTE}" -eq 0 ]]; then
     rm -f "${STATE_ROOT}/domain-done"
+    # The connector would open the tunnel again while Cloudflare is to delete it.
+    systemctl stop cloudflared-redgres.path cloudflared-redgres.service 2>/dev/null || true
     remote_cloudflare_disconnect
     purge_tls_certs
   else
