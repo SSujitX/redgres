@@ -91,10 +91,17 @@ func TestLiveRowsMovedToAnotherFile(t *testing.T) {
 		mustExec(t, l.app, "INSERT INTO "+table+" SELECT g, 'row ' || g FROM generate_series(1, 3) g")
 		refs := l.page(t, table, "?sort=id").Refs
 		mustExec(t, l.app, "DELETE FROM "+table+" WHERE id = 1")
-		mustExec(t, l.app, rewrite)
-		after := l.page(t, table, "?sort=id").Refs
-		if len(after) != 2 || strings.Split(after[1], ".")[4] != strings.Split(refs[1], ".")[4] {
-			t.Fatalf("%s: no row took the place of row 2: %v %v", rewrite, refs, after)
+		// PostgreSQL keeps the place of the deleted row while anybody, such as autovacuum, may still see it.
+		var after []string
+		for end := time.Now().Add(20 * time.Second); ; time.Sleep(200 * time.Millisecond) {
+			mustExec(t, l.app, rewrite)
+			after = l.page(t, table, "?sort=id").Refs
+			if len(after) == 2 && strings.Split(after[1], ".")[4] == strings.Split(refs[1], ".")[4] {
+				break
+			}
+			if time.Now().After(end) {
+				t.Fatalf("%s: no row took the place of row 2: %v %v", rewrite, refs, after)
+			}
 		}
 		wantConflict(t, rewrite+" read", l.call(t, http.MethodGet, table, "/row?ref="+refs[1], ""), "changed or was deleted")
 		wantConflict(t, rewrite+" update", l.patch(t, table, liveChange{refs[1], map[string]*string{"v": str("x")}}), "Nothing was saved.")
