@@ -292,7 +292,6 @@ jobs:
   browsers:
     name: browsers (${{ matrix.project }})
     runs-on: ubuntu-latest
-    # It takes three. The download of a browser can hang.
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -312,7 +311,8 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
-      - run: npx playwright install --with-deps ${{ matrix.engine }}
+      # It takes less than a minute, but now and then the download hangs.
+      - run: for try in 1 2 3; do timeout 180 npx playwright install --with-deps ${{ matrix.engine }} && break; done
       - env:
           E2E_BROWSERS: "1"
         run: npm run test:e2e -- --project=${{ matrix.project }}
