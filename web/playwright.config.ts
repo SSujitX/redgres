@@ -10,7 +10,7 @@ export default defineConfig({
     trace: "on-first-retry",
   },
   webServer: {
-    command: "npm run build && npx vite preview --host 127.0.0.1 --port 8791 --strictPort",
+    command: "bun run build && bun run preview",
     url: "http://127.0.0.1:8791",
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,

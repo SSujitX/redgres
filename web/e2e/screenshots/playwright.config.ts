@@ -1,5 +1,5 @@
 /**
- * Makes the published pictures of the console. Not a test: `npm run test:e2e` does not run it, because it looks for
+ * Makes the published pictures of the console. Not a test: `bun run test:e2e` does not run it, because it looks for
  * files that end in .spec.ts. README.md in this folder says how to use it.
  */
 import { defineConfig } from "@playwright/test";
@@ -32,7 +32,7 @@ export default defineConfig({
   webServer: running
     ? undefined
     : {
-        command: `npm run build && npx --no-install vite preview --host 127.0.0.1 --port ${port} --strictPort`,
+        command: `bun run build && bun run preview ${port}`,
         cwd: "../..",
         url: address,
         reuseExistingServer: false,
