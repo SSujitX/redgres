@@ -197,34 +197,34 @@ func TestAttemptStoreBoundsPersistedHistory(t *testing.T) {
 // The clock of the server ran a day ahead during the wrong passwords and was set right. The
 // pause is as long as it was meant, and it ends.
 func TestPauseWithAClockSetBack(t *testing.T) {
-	store := AttemptStore{DB: testDB(t)}
 	now := nowUTC()
 	ahead := now.Add(24 * time.Hour)
-	for range sprayThreshold {
-		if err := store.Record("admin", "10.0.0.8", false, ahead); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for name, remaining := range map[string]func(time.Time) time.Duration{
-		"the address": func(now time.Time) time.Duration {
+	for name, remaining := range map[string]func(AttemptStore, time.Time) time.Duration{
+		"the address": func(store AttemptStore, now time.Time) time.Duration {
 			left, err := store.IPLockoutRemaining("10.0.0.8", now)
 			if err != nil {
 				t.Fatal(err)
 			}
 			return left
 		},
-		"the name at the address": func(now time.Time) time.Duration {
+		"the name at the address": func(store AttemptStore, now time.Time) time.Duration {
 			_, err := store.Reserve("admin", "10.0.0.8", now)
 			return RateLimitRemaining(err)
 		},
 	} {
-		if left := remaining(now); left <= 0 || left > maxLockout {
+		store := AttemptStore{DB: testDB(t)}
+		for range sprayThreshold {
+			if err := store.Record("admin", "10.0.0.8", false, ahead); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if left := remaining(store, now); left <= 0 || left > maxLockout {
 			t.Fatalf("%s waits %s", name, left)
 		}
-		if left := remaining(now.Add(10 * time.Minute)); left <= 0 || left > maxLockout-10*time.Minute {
+		if left := remaining(store, now.Add(10 * time.Minute)); left <= 0 || left > maxLockout-10*time.Minute {
 			t.Fatalf("%s: after ten minutes still %s", name, left)
 		}
-		if left := remaining(now.Add(maxLockout + time.Second)); left != 0 {
+		if left := remaining(store, now.Add(maxLockout + time.Second)); left != 0 {
 			t.Fatalf("%s: the pause does not end, %s left", name, left)
 		}
 	}
