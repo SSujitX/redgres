@@ -2618,6 +2618,14 @@ release_gate_err="$(
   # lock file names, and runs neither an install script of a package nor another program of one.
   /usr/bin/grep -Fxq '        run: bash scripts/get-bun.sh' <<<"${publish}" || exit 1
   /usr/bin/grep -Fq 'sha256sum -c' "${deploy_dir%/*}/scripts/get-bun.sh" || exit 1
+  # A download that hangs gets another try, and holds no job up for the six hours that GitHub allows.
+  /usr/bin/grep -Eq '^curl .* --speed-limit [0-9]+ --speed-time [0-9]+ ' "${deploy_dir%/*}/scripts/get-bun.sh" || exit 1
+  jobs="$(/usr/bin/awk '
+    /^  [a-z0-9-]+:$/ { job = FILENAME " " $1; limit = 0 }
+    /^    timeout-minutes: [0-9]+$/ { limit = 1 }
+    /scripts\/get-bun\.sh$/ { print job, limit }' "${workflows}"/*.yml)"
+  [[ "$(/usr/bin/wc -l <<<"${jobs}")" -ge 7 ]] || exit 1
+  if /usr/bin/grep ' 0$' <<<"${jobs}"; then exit 1; fi
   programs='\b(bunx?|npm|npx|node) [^&)]*[^&) ]'
   commands="$(/usr/bin/grep -hv '^ *#' "${deploy_dir}/build-release.sh" "${deploy_dir%/*}/scripts/"{set,sync}-version.sh | /usr/bin/grep -oE "${programs}")" || exit 1
   [[ "${commands}" == $'bun ci --ignore-scripts\nbun run build' ]] || exit 1

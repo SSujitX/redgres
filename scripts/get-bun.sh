@@ -13,7 +13,8 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 read -r _ archive <bun.sha256
 folder="${RUNNER_TEMP:?This script is for a job on GitHub.}/bun"
 mkdir "${folder}"
-curl --proto =https -fsSL --retry 5 --retry-all-errors --connect-timeout 20 \
+# The last two are for a connection that hangs: without them curl waits for ever, and does not try again.
+curl --proto =https -fsSL --retry 5 --retry-all-errors --connect-timeout 20 --speed-limit 1000 --speed-time 30 \
   -o "${folder}/${archive}" "https://registry.npmjs.org/@oven/bun-linux-x64/-/${archive}"
 (cd "${folder}" && sha256sum -c -) <bun.sha256
 tar -C "${folder}" --strip-components=2 -xzf "${folder}/${archive}" package/bin/bun

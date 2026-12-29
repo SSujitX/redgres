@@ -95,6 +95,7 @@ jobs:
           git diff --exit-code install.sh upgrade.sh install-dev.sh uninstall.sh scripts/install-summary.sh deploy/systemd
 
   web:
+    timeout-minutes: 15
     if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     steps:
@@ -237,6 +238,7 @@ jobs:
 
   linux-amd64:
     needs: [gate, web, installer, copies, integration]
+    timeout-minutes: 30
     if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     permissions:
