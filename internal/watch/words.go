@@ -51,7 +51,7 @@ const (
 	diskHelp    = "What to do: make room on the page Updates and clean-up, delete backups that you do not need, or get a larger disk. With nothing free nobody can sign in to the console any more. Then sign in to the server as root over SSH: du -xh / | sort -h | tail -n 20 shows what takes the space, and journalctl --vacuum-size=100M shortens the log of the system."
 	backupHelp  = "What to do: open the page Backup and restore. It says what is wrong, and Back up now makes a new one."
 	domainHelp  = "What to do: open the page Domain & Network. It says what is wrong and what you can do."
-	versionHelp = "What to do: the log of Redgres on the page Logs names both versions. Go back to the one before. If you changed it on purpose, write the new number into /etc/redgres/redgres.env as root and restart Redgres."
+	versionHelp = "What to do: the log of Redgres on the page Logs names the version that runs. Go back to the one before. If the log says that Redgres does not work with it, no setting helps. Only if it says that the settings expect another one, and you changed it on purpose, write the number that runs into the line that the log names, in /etc/redgres/redgres.env, as root, and restart Redgres."
 	usedHelp    = "What to do: the page Activity shows who has how many, and works also when all are taken. An application that opens too many should use the pooled connection. PHP, Laravel, and Go with lib/pq, such as Gitea, need one more setting there, which the page of the database names."
 )
 
@@ -72,7 +72,7 @@ var (
 	redisKeepsOut = words{
 		short: "Redis does not let Redgres in",
 		text:  says("Redis does not let Redgres in, so the console cannot manage it. Applications have their own users and may still work."),
-		help:  "What to do: somebody changed the user of Redgres in Redis, or its password. The password that Redgres uses is in a file on the server. Give the user that password and its rights again as root.",
+		help:  "What to do: somebody changed the user default of Redis, or its password. Redgres signs in as this user, with the password in /etc/redgres/redis.pass. As root, give the user that password again, and all keys, channels and commands.",
 	}
 )
 
