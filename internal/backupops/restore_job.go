@@ -70,6 +70,7 @@ type restoreJob struct {
 	held    heldList
 	left    []leftover
 	all     *everything // while a restore of everything runs
+	ended   bool        // a run has ended since this job began
 	// lastStop ends the time in which the owner can stop the run.
 	lastStop func() error
 }
@@ -170,6 +171,11 @@ func (j *restoreJob) serve(ctx context.Context) error {
 		var req backupwork.Request
 		switch err := takeRequest(backupwork.RestoreRequestFile, j.console, &req); {
 		case errors.Is(err, fs.ErrNotExist):
+			if j.ended {
+				if err := startCare(ctx); err != nil {
+					j.log.Warn("the job that looks after the server was not started", "error", err)
+				}
+			}
 			return nil
 		case errors.Is(err, errStuck):
 			return err
@@ -191,6 +197,13 @@ func (j *restoreJob) serve(ctx context.Context) error {
 		j.answer(ctx, req)
 	}
 	return nil
+}
+
+// startCare starts the job that looks after the server. After a power cut it lets go of a Redis
+// that has to write its file anew when a restore wants to go on (ADR-034, point 19), and the next
+// look can be a day away.
+var startCare = func(ctx context.Context) error {
+	return tool{path: systemctl, args: []string{"start", "--no-block", "redgres-care.service"}, clean: true}.run(ctx)
 }
 
 func (j *restoreJob) start(req backupwork.Request) {
@@ -604,6 +617,7 @@ func (j *restoreJob) publish() {
 // end closes the record of the run. A run that failed by itself says why; one can also
 // fail and still have changed something, and then finish has said so.
 func (j *restoreJob) end(err error) {
+	j.ended = true
 	now := time.Now().UTC()
 	j.run.EndedAt, j.run.Step, j.run.CanStop = &now, "", false
 	if err != nil {

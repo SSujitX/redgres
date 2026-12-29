@@ -49,6 +49,7 @@ type fakeDocker struct {
 	rewrites                    int               // how often it wrote its file anew
 	writing, slow               int               // how many looks that still takes, and takes each time
 	fullDisk                    bool              // it cannot write its file anew
+	lacks                       int64             // how many bytes too few are free for a new one
 
 	calls []string
 	// The power goes at this call, or right after it when late is set.
@@ -192,6 +193,9 @@ func (f *fakeDocker) do(args []string, words string) (string, error) {
 	case "exec":
 		if f.image == "" || f.status != "running" {
 			return "", none
+		}
+		if slices.Contains(args, "df") {
+			return fmt.Sprintf("     Avail\n%d\n", spareBytes+1000-f.lacks), nil
 		}
 		return f.about(f.conf), nil
 	case "stop":
@@ -1305,6 +1309,16 @@ func TestRedisWritesItsFileAnewAfterADamagedEnd(t *testing.T) {
 	f.fullDisk = false
 	if err := r.WriteAnew(t.Context(), nil); err != nil || f.rewrites != 1 {
 		t.Errorf("with room again: %d times, %v", f.rewrites, err)
+	}
+	// A new file that would fill the disk is not begun: PostgreSQL stops on a full one.
+	f, r = newFakeRedis(t, "8.12.2")
+	f.log, f.lacks = cut, 1
+	if err := r.WriteAnew(t.Context(), nil); err == nil || !strings.Contains(err.Error(), "enough free space") || f.rewrites != 0 {
+		t.Errorf("without room for the new file: %d times, %v", f.rewrites, err)
+	}
+	f.lacks = 0
+	if err := r.WriteAnew(t.Context(), nil); err != nil || f.rewrites != 1 {
+		t.Errorf("with room for it: %d times, %v", f.rewrites, err)
 	}
 	// A rewrite that failed after it had begun has a time as well.
 	f.fullDisk = true

@@ -832,7 +832,11 @@ func TestServerCareNow(t *testing.T) {
 		return &careAsked{request: servercare.Request{ID: "asked", Action: action, At: ago(d)}}
 	}
 	run := func(id string, action servercare.Action, boot string, started time.Duration, ended *time.Time, failed string) *servercare.Run {
-		return &servercare.Run{Request: servercare.Request{ID: id, Action: action, At: ago(started)}, BootID: boot, StartedAt: ago(started), EndedAt: ended, Failed: failed, Step: servercare.StepInstalling}
+		step := servercare.StepInstalling
+		if action == servercare.Reboot {
+			step = servercare.StepRestarting
+		}
+		return &servercare.Run{Request: servercare.Request{ID: id, Action: action, At: ago(started)}, BootID: boot, StartedAt: ago(started), EndedAt: ended, Failed: failed, Step: step}
 	}
 	closed := func(action servercare.Action, d time.Duration) *careAsked {
 		a := asked(action, d)
@@ -915,7 +919,8 @@ func TestServerCareNow(t *testing.T) {
 	}
 }
 
-// Before the server goes down, the job waits for a backup, for half an hour at most.
+// Before the server goes down, the job waits until Redis has written its file, and for a backup,
+// for half an hour at most.
 func TestARestartOfTheServerWaitsForABackup(t *testing.T) {
 	f := newCareFixture(t)
 	now := time.Now()
@@ -928,6 +933,7 @@ func TestARestartOfTheServerWaitsForABackup(t *testing.T) {
 	}{
 		"it waits":                  {servercare.StepBackup, 20 * time.Minute, true, ""},
 		"it was killed meanwhile":   {servercare.StepBackup, 20 * time.Minute, false, servercare.FailedInterrupted},
+		"Redis writes its file":     {"", 20 * time.Minute, true, ""},
 		"the server goes down then": {servercare.StepRestarting, time.Minute, false, ""},
 		"and hangs":                 {servercare.StepRestarting, 6 * time.Minute, true, servercare.FailedInterrupted},
 	} {

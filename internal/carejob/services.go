@@ -266,6 +266,11 @@ func (j *Job) restart(ctx context.Context) error {
 	if !slices.Contains(j.services(ctx), service) {
 		return fail(servercare.FailedUnsupported, fmt.Errorf("there is no %s here", service))
 	}
+	if service == servercare.ServiceRedis {
+		if err := j.mendRedis(ctx, nil); err != nil {
+			return err
+		}
+	}
 	if inBackup(service) {
 		if err := j.backupOver(ctx); err != nil {
 			return err
@@ -274,9 +279,6 @@ func (j *Job) restart(ctx context.Context) error {
 	j.step(servercare.StepRestarting)
 	program, args := systemctl, []string{"restart", j.unit(service)}
 	if service == servercare.ServiceRedis {
-		if err := j.mendRedis(ctx, nil); err != nil {
-			return err
-		}
 		// Redis writes its data when it stops. Docker would kill it after ten seconds.
 		program, args = docker, []string{"container", "restart", "-t", "120", redisContainer}
 		if _, err := j.ask(ctx, docker, "container", "inspect", "--format", "{{.State.Status}}", redisContainer); j.redisGone(err) {
@@ -304,6 +306,9 @@ func (j *Job) lookAtServices(ctx context.Context) {
 	state.Services = j.services(ctx)
 	state.RestartNeeded = j.outdated(ctx, state.Services)
 	state.SettingsWait = j.settingsWait(ctx)
+	if state.RebootNeeded {
+		state.RebootNeeded, state.RebootFor = j.rebootNeeded(ctx)
+	}
 	if err := j.write(servercare.StateFile, filled(state)); err != nil {
 		j.log.Warn("the services could not be written", "error", err)
 	}
@@ -320,6 +325,10 @@ func (j *Job) reboot(ctx context.Context, boot Boot) error {
 	if up := time.Since(boot.Since); up < quietAfterStart {
 		return fail(servercare.FailedTooSoon, fmt.Errorf("the server started %s ago", up.Round(time.Second)))
 	}
+	// This can take minutes, and what follows has to be true when the server goes down.
+	if err := j.mendRedis(ctx, nil); err != nil {
+		return err
+	}
 	if err := j.backupOver(ctx); err != nil {
 		return err
 	}
@@ -334,9 +343,6 @@ func (j *Job) reboot(ctx context.Context, boot Boot) error {
 		}
 	}
 	j.step(servercare.StepRestarting)
-	if err := j.mendRedis(ctx, nil); err != nil {
-		return err
-	}
 	if err := j.sys.Run(ctx, j.out, aptEnv, systemctl, "reboot"); err != nil {
 		return err
 	}

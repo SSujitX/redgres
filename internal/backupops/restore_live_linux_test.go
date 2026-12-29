@@ -332,12 +332,24 @@ func (h *liveHost) do(req backupwork.Request) backupwork.RestoreRun {
 func (h *liveHost) run(req backupwork.Request) backupwork.RestoreRun {
 	h.t.Helper()
 	h.ask(req)
+	// The job that looks after the server may have let go of Redis for this restore.
+	starts, start := 0, startCare
+	startCare = func(context.Context) error {
+		if starts++; h.lastRun().EndedAt == nil {
+			h.t.Error("the job that looks after the server is started before the end of the restore")
+		}
+		return nil
+	}
+	defer func() { startCare = start }()
 	j, err := h.job(slog.New(slog.NewTextHandler(testWriter{h.t}, nil)))
 	if err == nil {
 		err = j.serve(context.Background())
 	}
 	if err != nil {
 		h.t.Fatal(err)
+	}
+	if starts != 1 {
+		h.t.Errorf("the job that looks after the server was started %d times", starts)
 	}
 	run := h.lastRun()
 	if run.ID != req.ID || run.EndedAt == nil {

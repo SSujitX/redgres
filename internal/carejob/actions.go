@@ -89,11 +89,11 @@ func (j *Job) update(ctx context.Context, boot Boot) error {
 			return err
 		}
 	}
-	if cutsBackup(databases) {
-		err = j.backupOver(ctx)
-	}
-	if err == nil && (redis != nil || cutsBackup(databases)) {
+	if redis != nil || slices.ContainsFunc(databases, func(p servercare.Package) bool { return slices.Contains(p.Restarts, servercare.ServiceRedis) }) {
 		err = j.mendRedis(ctx, nil)
+	}
+	if err == nil && cutsBackup(databases) {
+		err = j.backupOver(ctx)
 	}
 	if err != nil {
 		j.packages.Tidy()

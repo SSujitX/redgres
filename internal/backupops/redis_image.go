@@ -229,7 +229,7 @@ func (r *RedisImage) WriteAnew(ctx context.Context, wait func() bool) error {
 			cancel()
 			return nil
 		}
-		info, err := r.redis.info(asking, "persistence")
+		info, err := r.redis.info(asking, "persistence memory")
 		cancel()
 		switch {
 		case errors.Is(err, errSignIn):
@@ -248,6 +248,9 @@ func (r *RedisImage) WriteAnew(ctx context.Context, wait func() bool) error {
 			return r.redis.withLog(ctx, errors.New("Redis could not write its file anew"))
 		default:
 			damaged, asked = true, true
+			if err := r.fits(ctx, info); err != nil {
+				return err
+			}
 			if _, err := r.redis.ask(ctx, "BGREWRITEAOF"); err != nil {
 				return err
 			}
@@ -261,6 +264,28 @@ func (r *RedisImage) WriteAnew(ctx context.Context, wait func() bool) error {
 			return nil
 		}
 	}
+}
+
+// fits makes sure that the new file has room beside the one that is there. PostgreSQL stops on
+// a disk that is full.
+func (r *RedisImage) fits(ctx context.Context, info map[string]string) error {
+	need, err := strconv.ParseInt(info["used_memory"], 10, 64)
+	if err != nil {
+		return fmt.Errorf("read the memory of Redis: %w", err)
+	}
+	answer, err := docker(ctx, nil, "exec", "--user="+strconv.Itoa(redisUID), r.redis.container, "df", "-B1", "--output=avail", "/data")
+	if err != nil {
+		return fmt.Errorf("read the free space: %w", err)
+	}
+	var header string
+	var free int64
+	if _, err := fmt.Sscan(answer, &header, &free); err != nil {
+		return fmt.Errorf("read the free space: %w", err)
+	}
+	if need += spareBytes; free < need {
+		return fmt.Errorf("Redis has not enough free space to write its file anew: %d MB needed, %d MB free", need>>20, free>>20)
+	}
+	return nil
 }
 
 // leftOut says whether Redis left out the end of its file at its last start.
