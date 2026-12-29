@@ -302,11 +302,7 @@ func TestANewPasswordOfTheCopiesIsNotForgotten(t *testing.T) {
 			t.Fatal(err)
 		}
 		sentTwice(f)
-		err := client.Send(ctx, Caller{}, "")
-		for deadline := time.Now().Add(time.Minute); errors.Is(err, ErrRunning) && time.Now().Before(deadline); err = client.Send(ctx, Caller{}, "") {
-			time.Sleep(10 * time.Millisecond) // the copy is there, and the helper still puts its things away
-		}
-		if !errors.Is(err, ErrThere) {
+		if err := send(client, ""); !errors.Is(err, ErrThere) {
 			t.Fatalf("once more: %v", err)
 		}
 	})

@@ -118,6 +118,13 @@ func TestHangupEndsShellAndCommand(t *testing.T) {
 	kept := r.want(`kept=(\d+)\r\n`)[1]
 	r.typeLine("sleep 4244")
 	eventually(t, "a running command", r.Busy)
+	// Until it runs its program, a job is a second bash, and later nohup. Those take the hangup
+	// in another way.
+	eventually(t, "both jobs", func() bool {
+		one, _ := os.ReadFile("/proc/" + job + "/comm")
+		other, _ := os.ReadFile("/proc/" + kept + "/comm")
+		return string(one) == "sleep\n" && string(other) == "sleep\n"
+	})
 	r.Hangup()
 	begin := time.Now()
 	code := r.Wait()

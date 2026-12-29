@@ -235,6 +235,15 @@ func (f *fixture) until(what string, ok func(backupwork.Copies) bool) backupwork
 	return backupwork.Copies{}
 }
 
+// send asks for a copy. The helper may still look for the one before, or put its things away.
+func send(client Client, id string) error {
+	err := client.Send(ctx, Caller{}, id)
+	for deadline := time.Now().Add(time.Minute); errors.Is(err, ErrRunning) && time.Now().Before(deadline); err = client.Send(ctx, Caller{}, id) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	return err
+}
+
 func there(id string) func(backupwork.Copies) bool {
 	return func(c backupwork.Copies) bool { return c.Good != nil && c.Good.Backup == id }
 }
@@ -525,11 +534,11 @@ func TestABackupThatIsStillTestedIsPassedOver(t *testing.T) {
 	if err := client.Save(ctx, Caller{}, ownerPassword, choice()); err != nil {
 		t.Fatal(err)
 	}
-	if err := client.Send(ctx, Caller{}, ""); !errors.Is(err, ErrNothing) {
+	if err := send(client, ""); !errors.Is(err, ErrNothing) {
 		t.Fatalf("with only that one: %v", err)
 	}
 	backupfiletest.MakeSet(t, f.catalog, setID(1), now.Add(-time.Hour), backupwork.ByTimer, true)
-	if err := client.Send(ctx, Caller{}, ""); err != nil {
+	if err := send(client, ""); err != nil {
 		t.Fatal(err)
 	}
 	if record := f.until("there", there(setID(1))); record.Last.Failed != "" {
