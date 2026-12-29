@@ -25,6 +25,10 @@ type RedisImage interface {
 	// Replace makes the container again with that image. When that does not work, the one
 	// from before comes back, with an error.
 	Replace(ctx context.Context) error
+	// Answers waits until Redis works after a start, for as long as it reads its data.
+	Answers(ctx context.Context) error
+	// WriteAnew brings the file of a Redis in order that left out a damaged end at its start.
+	WriteAnew(ctx context.Context)
 }
 
 // redisRoom is what the image takes: the download, which Docker 29 keeps, and what it

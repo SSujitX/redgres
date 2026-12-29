@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/SSujitX/redgres/internal/backupops"
 	"github.com/SSujitX/redgres/internal/backupwork"
 	"github.com/SSujitX/redgres/internal/servercare"
 )
@@ -358,6 +360,47 @@ func TestRestartThatFails(t *testing.T) {
 		if run.Failed != c.failed || s.sys.did("systemctl restart") != c.tried {
 			t.Errorf("%s: %+v, %q", name, run, s.sys.ran)
 		}
+	}
+}
+
+// The container of a Redis that cannot read its data is there and starts again and again.
+func TestRestartOfRedisWaitsForItsAnswer(t *testing.T) {
+	request := servercare.Request{Action: servercare.Restart, Service: servercare.ServiceRedis}
+	for name, c := range map[string]struct {
+		answers error
+		down    bool
+		failed  string
+		says    string
+	}{
+		"it cannot read its data": {fmt.Errorf("%w: Bad file format reading the append only file", backupops.ErrRedisData), false, servercare.FailedRedisData, "Bad file format"},
+		"it ends at its start":    {errors.New("Redis ends at every start"), false, servercare.FailedService, "ends at every start"},
+		"it is paused":            {nil, true, servercare.FailedService, "not running: redis"},
+		"it works":                {nil, false, "", ""},
+	} {
+		s, _ := looked(t)
+		s.image.answers = c.answers
+		if c.down {
+			s.down = []string{redisContainer}
+		}
+		run := s.do(request)
+		if output := s.sys.files[servercare.OutputFile]; run.Failed != c.failed || !strings.Contains(output, c.says) || !s.sys.did("docker container restart") {
+			t.Errorf("%s: %+v, %q", name, run, output)
+		}
+		// Another service says nothing about Redis.
+		if run := s.do(servercare.Request{Action: servercare.Restart, Service: servercare.ServicePgBouncer}); run.Failed != "" {
+			t.Errorf("%s: %+v", name, run)
+		}
+	}
+	// It reads its data for long, and the server goes down meanwhile.
+	s, _ := looked(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	s.image.onAnswers = cancel
+	s.ask(request)
+	if err := s.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if run := s.lastRun(); run.Failed != "" || !slices.Contains(s.lastState().Services, servercare.ServiceRedis) {
+		t.Errorf("%+v, %+v", run, s.lastState().Services)
 	}
 }
 

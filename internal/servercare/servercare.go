@@ -121,6 +121,7 @@ const (
 	FailedNoSpace     = "no_space"        // not enough room on the disk
 	FailedPackages    = "packages_failed" // apt or dnf reported an error
 	FailedService     = "service_failed"  // a service did not come back
+	FailedRedisData   = "redis_data"      // Redis ends at every start, because it cannot read its data
 	FailedRedis       = "redis_failed"    // Redis runs with the version from before
 	FailedRedisDown   = "redis_down"      // neither the new version of Redis nor the one from before works
 	FailedRedisBusy   = "redis_busy"      // a backup or a restore needed Redis as it is

@@ -123,6 +123,18 @@ export default function RunPanel({
             </button>
           </>
         ) : null}
+        {next === "redis-data" ? (
+          <>
+            {" "}
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => onSelectArticle("redis-restart", headingPlace("If Redis cannot read its data"))}
+            >
+              How to do both
+            </button>
+          </>
+        ) : null}
         {next === "by-hand" ? (
           <>
             {" "}

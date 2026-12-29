@@ -406,6 +406,8 @@ func (j *Job) lookUnasked(ctx context.Context, boot Boot, answered string, refre
 		}
 	}()
 	err := j.look(ctx, boot, refresh)
+	// The start of the server after a power cut comes here.
+	j.redisImage.WriteAnew(ctx)
 	cancel()
 	if <-asked {
 		return false

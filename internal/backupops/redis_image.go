@@ -1,9 +1,11 @@
 package backupops
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -37,6 +39,8 @@ var (
 	// ErrRedisDown says that neither version works, or that nobody knows whether one does.
 	// With any other error Redis runs as before.
 	ErrRedisDown = errors.New("Redis may not work now")
+	// ErrRedisData is for a Redis that ends at every start, because of its own files.
+	ErrRedisData = errors.New("Redis cannot read its data")
 )
 
 func redisDown(err error) error { return fmt.Errorf("%w: %w", ErrRedisDown, err) }
@@ -162,6 +166,93 @@ func (r *RedisImage) ready(ctx context.Context, p patch) error {
 		return err
 	}
 	return ctx.Err()
+}
+
+// unreadable is what Redis says about its files before it ends.
+var unreadable = regexp.MustCompile(`reading the append only file|the truncated file is not the last file|Internal error in RDB reading|Error reading the RDB|Unable to obtain the AOF file|FATAL AOF MANIFEST FILE ERROR`)
+
+// Answers waits until Redis works after a start. It may take long to read its data, and that is
+// no error. One that ends again and again is, with ErrRedisData when its files are the reason.
+func (r *RedisImage) Answers(ctx context.Context) error {
+	if err := r.signIn(); err != nil {
+		return err
+	}
+	reading, cancel := context.WithTimeout(ctx, redisLoadTimeout)
+	defer cancel()
+	_, err := r.redis.start(reading, nil)
+	if errors.Is(err, errUnreadable) {
+		// After a power cut while Redis wrote its file anew the first start repairs the older
+		// part and ends, and the second one works.
+		_, err = r.redis.start(reading, nil)
+	}
+	switch {
+	case err == nil:
+		r.WriteAnew(ctx)
+	case errors.Is(err, errSignIn): // it answers, although not to this password
+		return nil
+	case ctx.Err() == nil && reading.Err() != nil: // it answers, and still reads
+		return nil
+	case errors.Is(err, errUnreadable):
+		// Many lines, because the next start has written some meanwhile.
+		for _, line := range slices.Backward(r.redis.lastLines(ctx, 300, 15<<10)) {
+			if unreadable.MatchString(line) {
+				return fmt.Errorf("%w: %s", ErrRedisData, line)
+			}
+		}
+		return r.redis.withLog(ctx, errors.New("Redis ends at every start"))
+	}
+	return err
+}
+
+// WriteAnew has Redis write its file anew when it left out a damaged end at its last start.
+// Such an end can be in the middle of a transaction. Redis then writes behind the open
+// transaction, and its next start would drop all of that with it. It waits for as long as Redis
+// reads its data, and starts none that somebody stopped.
+func (r *RedisImage) WriteAnew(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, redisLoadTimeout)
+	defer cancel()
+	if r.signIn() != nil {
+		return
+	}
+	var info map[string]string
+	for info["loading"] != "0" {
+		status, _, _, err := r.redis.inspect(ctx)
+		if err != nil || status != "running" && status != "restarting" {
+			return
+		}
+		asking, cancel := context.WithTimeout(ctx, redisLook)
+		info, err = r.redis.info(asking, "persistence")
+		cancel()
+		if errors.Is(err, errSignIn) {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(redisPoll):
+		}
+	}
+	if info["aof_last_rewrite_time_sec"] != "-1" || info["aof_rewrite_in_progress"] != "0" || info["aof_rewrite_scheduled"] != "0" {
+		return
+	}
+	since, err := docker(ctx, nil, "inspect", "--type=container", "--format={{.State.StartedAt}}", r.redis.container)
+	if err != nil {
+		return
+	}
+	var log headBuffer
+	if runDocker(tool{path: dockerBinary, both: true, stdout: &log, args: []string{"logs", "--since=" + strings.TrimSpace(since), r.redis.container}}, ctx) == nil &&
+		bytes.Contains(log.data, []byte("loaded anyway because aof-load-")) {
+		_, _ = r.redis.ask(ctx, "BGREWRITEAOF")
+	}
+}
+
+// headBuffer keeps the first part of a log.
+type headBuffer struct{ data []byte }
+
+func (b *headBuffer) Write(p []byte) (int, error) {
+	const keep = 64 << 10
+	b.data = append(b.data, p[:min(len(p), keep-len(b.data))]...)
+	return len(p), nil
 }
 
 // loaded waits until Redis has read its data.

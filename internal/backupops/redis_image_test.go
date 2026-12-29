@@ -43,6 +43,8 @@ type fakeDocker struct {
 	started                     func()            // after every start
 	networks                    string            // as Docker lists them
 	joined                      []string          // the networks that the container is in
+	ends                        int               // how often Redis still ends at its start, before it works
+	rewrites                    int               // how often it wrote its file anew
 
 	calls []string
 	// The power goes at this call, or right after it when late is set.
@@ -67,14 +69,15 @@ func newFakeRedis(t *testing.T, version string) (*fakeDocker, *RedisImage) {
 		users: []string{"default", "shop"}, working: []string{"default", "shop", "new"}, keys: 1000, functions: 2,
 		joined: []string{"redgres_default", "shop-redis"}}
 	dir := t.TempDir()
-	oldDocker, oldCompose, oldSettings, oldPoll, oldLook := runDocker, redisComposeFile, redisSettings, redisPoll, redisLook
+	oldDocker, oldCompose, oldConf, oldSettings, oldPoll, oldLook := runDocker, redisComposeFile, redisConfFile, redisSettings, redisPoll, redisLook
 	t.Cleanup(func() {
-		runDocker, redisComposeFile, redisSettings, redisPoll, redisLook = oldDocker, oldCompose, oldSettings, oldPoll, oldLook
+		runDocker, redisComposeFile, redisConfFile, redisSettings, redisPoll, redisLook = oldDocker, oldCompose, oldConf, oldSettings, oldPoll, oldLook
 	})
-	redisComposeFile, redisSettings = filepath.Join(dir, "redis-compose.yml"), filepath.Join(dir, "redgres.env")
+	redisComposeFile, redisConfFile, redisSettings = filepath.Join(dir, "redis-compose.yml"), filepath.Join(dir, "redis.conf"), filepath.Join(dir, "redgres.env")
 	runDocker, redisPoll = f.run, time.Millisecond
 	address, series := filepath.Join(dir, "redis.url"), version[:strings.LastIndex(version, ".")]
 	if err := errors.Join(os.WriteFile(redisComposeFile, []byte(composeWith(f.image)), 0o644),
+		os.WriteFile(redisConfFile, []byte(confOfRedis), 0o600),
 		os.WriteFile(address, []byte("redis://default:secret@127.0.0.1:6379/0\n"), 0o600),
 		os.WriteFile(redisSettings, []byte("REDGRES_REDIS_ADMIN_URL_FILE="+address+"\nREDGRES_REDIS_ALLOW_PLAINTEXT=true\nREDGRES_REDIS_EXPECTED_SERIES="+series+"\n"), 0o600),
 		os.Mkdir(filepath.Join(dir, "backup"), 0o755), os.Mkdir(filepath.Join(dir, "backup", "private"), 0o700)); err != nil {
@@ -135,7 +138,7 @@ func (f *fakeDocker) run(command tool, ctx context.Context) error {
 func (f *fakeDocker) do(args []string, words string) (string, error) {
 	none := errors.New("exit status 1")
 	if asked, ok := strings.CutPrefix(words, "redis> "); ok {
-		if f.status != "running" || f.image == f.broken {
+		if f.status != "running" || f.image == f.broken || f.ends > 0 {
 			return "", none
 		}
 		if f.password != "" {
@@ -162,6 +165,12 @@ func (f *fakeDocker) do(args []string, words string) (string, error) {
 			return "", none
 		}
 		switch format := args[2]; {
+		case strings.Contains(format, "StartedAt"):
+			return "2026-12-29T14:00:00.5Z\n", nil
+		case strings.Contains(format, "RestartCount") && f.ends > 0:
+			f.ends--
+			f.restarts++
+			return fmt.Sprintf("restarting %d sha256:1", f.restarts), nil
 		case strings.Contains(format, "RestartCount"):
 			if f.image == f.broken && f.status == "running" {
 				if !f.gaveUp {
@@ -169,7 +178,7 @@ func (f *fakeDocker) do(args []string, words string) (string, error) {
 				}
 				return fmt.Sprintf("restarting %d sha256:1", f.restarts), nil
 			}
-			return f.status + " 0 sha256:1\n", nil
+			return fmt.Sprintf("%s %d sha256:1\n", f.status, f.restarts), nil
 		case strings.Contains(format, "NetworkSettings"):
 			return strings.Join(f.joined, " ") + "\n", nil
 		case strings.Contains(format, "Mounts"):
@@ -269,6 +278,9 @@ func (f *fakeDocker) answer(asked string) (answer string) {
 		return "del\nset\nflushall"
 	case "CLIENT PAUSE 30000 WRITE", "CLIENT UNPAUSE", `CONFIG SET save ""`:
 		return "OK"
+	case "BGREWRITEAOF":
+		f.rewrites++
+		return "Background append only file rewriting started"
 	case "FUNCTION LIST":
 		return strings.Repeat("library_name\nx\n", f.functions)
 	}
@@ -287,10 +299,11 @@ func (f *fakeDocker) answer(asked string) (answer string) {
 		keys, loading = 1, 1
 		f.loading--
 	}
+	rewrite := cmp.Or(f.rewrites, -1)
 	for section := range strings.FieldsSeq(sections) {
 		answer += map[string]string{
 			"server":       "redis_version:" + f.version() + "\r\n",
-			"persistence":  fmt.Sprintf("loading:%d\r\naof_enabled:1\r\n", loading),
+			"persistence":  fmt.Sprintf("loading:%d\r\naof_enabled:1\r\naof_rewrite_in_progress:0\r\naof_rewrite_scheduled:0\r\naof_last_rewrite_time_sec:%d\r\n", loading, rewrite),
 			"memory":       fmt.Sprintf("used_memory:1000\r\nmaxmemory:0\r\nnumber_of_functions:%d\r\n", f.functions),
 			"keyspace":     fmt.Sprintf("db0:keys=%d,expires=0,avg_ttl=0\r\ndb3:keys=5,expires=0\r\n", keys),
 			"stats":        fmt.Sprintf("expired_keys:%d\r\nexpired_subkeys:0\r\nevicted_keys:0\r\n", f.expired),
@@ -1043,6 +1056,14 @@ func (f *fakeDocker) hasSeries(when, image, series string) {
 	}
 }
 
+// Series 8.2 does not start with the line for a damaged end, so it comes and goes with the series.
+func (f *fakeDocker) hasTail(when string, want string) {
+	f.t.Helper()
+	if raw, err := os.ReadFile(redisConfFile); err != nil || string(raw) != want {
+		f.t.Errorf("%s: the settings of Redis are %q, %v", when, raw, err)
+	}
+}
+
 func TestAnEmptyRedisBecomesTheNewestSeries(t *testing.T) {
 	newest := release.RedisImage(release.NewestRedis)
 	for series, version := range map[string]string{"8.2": "8.2.9", "8.8": "8.8.2"} {
@@ -1052,6 +1073,7 @@ func TestAnEmptyRedisBecomesTheNewestSeries(t *testing.T) {
 		}
 		f.hasSeries("from "+series, newest, release.NewestRedis)
 		f.hasNetworks("from " + series)
+		f.hasTail("from "+series, confOfRedis+redisTail)
 
 		f, r = newEmptyRedis(t, version)
 		f.broken = newest
@@ -1060,6 +1082,7 @@ func TestAnEmptyRedisBecomesTheNewestSeries(t *testing.T) {
 		}
 		f.hasSeries("back to "+series, oldImage(version), series)
 		f.hasNetworks("back to " + series)
+		f.hasTail("back to "+series, confOfRedis)
 
 		for call := 1; ; call++ {
 			f, r = newEmptyRedis(t, version)
@@ -1072,9 +1095,17 @@ func TestAnEmptyRedisBecomesTheNewestSeries(t *testing.T) {
 				t.Errorf("%s: %v", where, err)
 			}
 			f.hasSeries(where, newest, release.NewestRedis)
+			f.hasTail(where, confOfRedis+redisTail)
 		}
 	}
 	f, r := newEmptyRedis(t, "8.8.2")
+	own := confOfRedis + "AOF-load-corrupt-tail-max-size 0\n"
+	if err := errors.Join(os.WriteFile(redisConfFile, []byte(own), 0o600), r.changeSeries(t.Context())); err != nil {
+		t.Error(err)
+	}
+	f.hasTail("with a line of the owner", own)
+
+	f, r = newEmptyRedis(t, "8.8.2")
 	f.keys = 1
 	if err := r.changeSeries(t.Context()); reasonOf(err).code != backupwork.FailedNotAllowed {
 		t.Errorf("with a key: %v", err)
@@ -1118,5 +1149,109 @@ func TestAnEmptyRedisIsTakenBackAfterACut(t *testing.T) {
 			series = release.NewestRedis
 		}
 		f.hasSeries(where, f.image, series)
+	}
+}
+
+func TestTheInstallerWritesTheSameLineForADamagedEnd(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "deploy", "lib", "mutate.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	note, line, _ := strings.Cut(strings.TrimSpace(redisTail), "\n")
+	for _, want := range []string{"REDGRES_REDIS_TAIL_NOTE='" + note + "'\n", ` '` + line + "'\n"} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("mutate.sh does not have %q", want)
+		}
+	}
+}
+
+func TestRedisAnswersAfterItsStart(t *testing.T) {
+	const start = "1:M 29 Dec 2026 14:46:56.792 # "
+	was := redisSilence
+	t.Cleanup(func() { redisSilence = was })
+	redisSilence = 50 * time.Millisecond
+	for what, c := range map[string]struct {
+		change func(*fakeDocker)
+		data   bool
+		want   string // the end of the error, or empty
+	}{
+		"it works":                           {func(*fakeDocker) {}, false, ""},
+		"it reads for long":                  {func(f *fakeDocker) { f.loading = 200 }, false, ""},
+		"another password":                   {func(f *fakeDocker) { f.password = "newer" }, false, ""},
+		"it was stopped":                     {func(f *fakeDocker) { f.status = "exited" }, false, ""},
+		"the first start repaired its files": {func(f *fakeDocker) { f.ends = 2 }, false, ""},
+		"it says nothing":                    {func(f *fakeDocker) { f.busy = true }, false, "does not answer"},
+		"Docker cannot start it":             {func(f *fakeDocker) { f.status, f.rotten = "exited", f.image }, false, "exit status 1"},
+		"it ends": {func(f *fakeDocker) {
+			f.broken, f.log = f.image, "*** FATAL CONFIG FILE ERROR (Redis 8.2.13) ***\n"
+		}, false, "Redis ends at every start\nThe last lines of the log of Redis:\n  *** FATAL CONFIG FILE ERROR (Redis 8.2.13) ***"},
+		"zeros in its file": {func(f *fakeDocker) {
+			f.broken, f.log = f.image, start+"Bad file format reading the append only file: make a backup of your AOF file, then use ./redis-check-aof --fix <filename>\n"+strings.Repeat("Server initialized\n", 90)
+		}, true, "then use ./redis-check-aof --fix <filename>"},
+		"half a command": {func(f *fakeDocker) {
+			f.broken, f.log = f.image, start+"Unknown command 'EX hunter2' reading the append only file: make a backup\n"
+		}, true, start + "Unknown command [hidden] reading the append only file: make a backup"},
+		"the first part of its data": {func(f *fakeDocker) {
+			f.broken, f.log = f.image, start+"Internal error in RDB reading offset 0, function at rdb.c:439 -> Invalid LZF compressed string\n"
+		}, true, "Invalid LZF compressed string"},
+		"its list of files": {func(f *fakeDocker) {
+			f.broken, f.log = f.image, "*** FATAL AOF MANIFEST FILE ERROR ***\n"+start+"The AOF manifest file contains too long line\n"
+		}, true, "FATAL AOF MANIFEST FILE ERROR ***"},
+	} {
+		f, r := newFakeRedis(t, "8.12.2")
+		c.change(f)
+		err := r.Answers(t.Context())
+		if (err == nil) != (c.want == "") || errors.Is(err, ErrRedisData) != c.data || err != nil && !strings.HasSuffix(err.Error(), c.want) {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	// The server goes down, and nobody waits any more.
+	f, r := newFakeRedis(t, "8.12.2")
+	f.loading = 1 << 30
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	if err := r.Answers(ctx); err == nil {
+		t.Error("a Redis that still reads counts as working")
+	}
+}
+
+// What Redis writes behind an open transaction would be gone after its next start.
+func TestRedisWritesItsFileAnewAfterADamagedEnd(t *testing.T) {
+	const cut = "* AOF appendonly.aof.1.incr.aof loaded anyway because aof-load-truncated is enabled\n"
+	for what, c := range map[string]struct {
+		change func(*fakeDocker)
+		want   int
+	}{
+		"a whole file":         {func(f *fakeDocker) { f.log = "Ready to accept connections\n" }, 0},
+		"it left out the end":  {func(f *fakeDocker) { f.log = cut + strings.Repeat("later\n", 20000) }, 1},
+		"it still reads":       {func(f *fakeDocker) { f.log, f.loading = cut, 5 }, 1},
+		"it begins once more":  {func(f *fakeDocker) { f.log, f.ends = cut, 3 }, 1},
+		"another password":     {func(f *fakeDocker) { f.log, f.password = cut, "newer" }, 0},
+		"it did it already":    {func(f *fakeDocker) { f.log, f.rewrites = cut, 7 }, 7},
+		"the owner stopped it": {func(f *fakeDocker) { f.log, f.status = cut, "exited" }, 0},
+	} {
+		f, r := newFakeRedis(t, "8.12.2")
+		c.change(f)
+		status := f.status
+		for range 2 {
+			r.WriteAnew(t.Context())
+		}
+		if f.rewrites != c.want || f.status != status {
+			t.Errorf("%s: %d times, and the container is %s", what, f.rewrites, f.status)
+		}
+	}
+	// It never ends reading, and the job has something else to do.
+	f, r := newFakeRedis(t, "8.12.2")
+	f.log, f.loading = cut, 1<<30
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	if r.WriteAnew(ctx); f.rewrites != 0 {
+		t.Error("asked while it reads")
+	}
+	// After a restart nobody has to look.
+	f, r = newFakeRedis(t, "8.12.2")
+	f.log, f.loading = cut, 5
+	if err := r.Answers(t.Context()); err != nil || f.rewrites != 1 {
+		t.Errorf("after a restart: %d times, %v", f.rewrites, err)
 	}
 }

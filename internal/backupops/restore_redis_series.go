@@ -1,6 +1,7 @@
 package backupops
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -24,6 +26,7 @@ import (
 var (
 	// The folder belongs to root, and only root can make files in it.
 	redisComposeFile = "/etc/redgres/redis-compose.yml"
+	redisConfFile    = "/etc/redgres/redis.conf"
 	redisSettings    = config.DefaultEnvFile
 
 	// imageOf is another function in tests.
@@ -38,8 +41,12 @@ var (
 // before. After a power cut it is called again and goes on from there.
 func (r *redisRestorer) changeSeries(ctx context.Context) error {
 	file, present, series, err := r.agree(ctx)
-	if err != nil || series == release.NewestRedis {
+	if err != nil {
 		return err
+	}
+	if series == release.NewestRedis {
+		allowTail()
+		return nil
 	}
 	keys, err := r.countKeys(ctx)
 	if err != nil {
@@ -64,9 +71,29 @@ func (r *redisRestorer) changeSeries(ctx context.Context) error {
 	err = r.runSeries(ctx, file, image, release.NewestRedis)
 	if err != nil {
 		err = errors.Join(r.withLog(ctx, err), r.runSeries(ctx, file, present, series))
+	} else {
+		allowTail()
 	}
 	r.join(ctx, networks)
 	return err
+}
+
+// redisTail is what redgres_redis_tail_conf of deploy/lib/mutate.sh writes.
+const redisTail = `# Redgres (ADR-034): after a power cut Redis leaves out a damaged end of up to 16 MB, and starts.
+aof-load-corrupt-tail-max-size 16777216
+`
+
+// allowTail writes the line into the settings of Redis that a new installation has from the
+// start. Series 8.2 does not start with it, so it comes only once the newest one runs. Redis
+// works without it as well: when that fails, the next update of Redgres brings the line.
+func allowTail() {
+	file, err := securefile.ReadRegular(redisConfFile, nil)
+	if err != nil {
+		return
+	}
+	if _, there := redisSettingsIn(string(file))["aof-load-corrupt-tail-max-size"]; !there {
+		_ = replaceFile(redisConfFile, append(append(bytes.TrimRight(file, "\n"), '\n'), redisTail...))
+	}
 }
 
 // agree has Redis run, and the compose file and the console expect the one that is there.
@@ -230,18 +257,26 @@ var foreignText = regexp.MustCompile(`(^|\s)["'].*["']|[0-9A-Fa-f]{16,}`)
 // withLog adds the last lines of the log of Redis to an error. The next image takes the
 // place of this container, and then nobody could learn any more why it did not work.
 func (r *redisRestorer) withLog(ctx context.Context, err error) error {
-	const most = 8 << 10 // less than a tailBuffer keeps, so a line that it cut goes as a whole
+	lines := r.lastLines(ctx, 50, 8<<10)
+	if lines == nil {
+		return err
+	}
+	return fmt.Errorf("%w\nThe last lines of the log of Redis:\n  %s", err, strings.Join(lines, "\n  "))
+}
+
+// lastLines returns the end of the log of Redis. most is less than the 16 KB that a tailBuffer
+// keeps, so a line that it cut goes as a whole.
+func (r *redisRestorer) lastLines(ctx context.Context, count, most int) (lines []string) {
 	ctx, cancel := context.WithTimeout(ctx, redisAnswer)
 	defer cancel()
 	var out tailBuffer
-	if runDocker(tool{path: dockerBinary, both: true, stdout: &out, args: []string{"logs", "--tail=50", r.container}}, ctx) != nil {
-		return err
+	if runDocker(tool{path: dockerBinary, both: true, stdout: &out, args: []string{"logs", "--tail=" + strconv.Itoa(count), r.container}}, ctx) != nil {
+		return nil
 	}
 	log := string(out.data)
 	if len(log) > most {
 		_, log, _ = strings.Cut(log[len(log)-most:], "\n")
 	}
-	var lines []string
 	for line := range strings.Lines(log) {
 		line = strings.Map(func(c rune) rune {
 			if c == utf8.RuneError || !unicode.IsPrint(c) {
@@ -250,13 +285,10 @@ func (r *redisRestorer) withLog(ctx context.Context, err error) error {
 			return c
 		}, line)
 		if line != "" {
-			lines = append(lines, "\n  "+foreignText.ReplaceAllString(line, "${1}[hidden]"))
+			lines = append(lines, foreignText.ReplaceAllString(line, "${1}[hidden]"))
 		}
 	}
-	if lines == nil {
-		return err
-	}
-	return fmt.Errorf("%w\nThe last lines of the log of Redis:%s", err, strings.Join(lines, ""))
+	return lines
 }
 
 // makeAgain makes the container of Redis from its compose file when it is not there.

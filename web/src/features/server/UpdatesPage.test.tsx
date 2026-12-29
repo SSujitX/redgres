@@ -413,6 +413,11 @@ it("leads on from a failure", async () => {
   press("Open the logs");
   expect(onNavigate).toHaveBeenCalledWith("logs");
   unmount();
+  care.run = careRun({ action: "restart", service: "redis", failed: "redis_data" });
+  const redis = await open();
+  press("How to do both");
+  expect(onSelectArticle).toHaveBeenCalledWith("redis-restart", "doc-if-redis-cannot-read-its-data");
+  redis.unmount();
   care.run = careRun({ failed: "not_started" });
   await open();
   expect(screen.getByRole("button", { name: "Copy the command that starts the helper" })).toBeInTheDocument();
