@@ -62,6 +62,7 @@ type Server struct {
 	cfgMu                sync.RWMutex
 	db                   *sql.DB
 	assets               fs.FS
+	packed               packedFiles
 	log                  *slog.Logger
 	audit                audit.Store
 	operations           operations.Store
@@ -275,7 +276,18 @@ func (s *Server) serveStatic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", cacheControl)
-	http.ServeContent(w, r, serveName, info.ModTime(), reader)
+	out := newFileWriter(w)
+	if getsSmaller(serveName) {
+		w.Header().Add("Vary", "Accept-Encoding") // on the plain answer as well, or a cache gives one for the other
+		// The files of the development directory change while the server runs.
+		if s.cfg.DevAssetDir == "" && takesGzip(r.Header) && wantsWholeFile(r.Header) {
+			if file := s.packed.get(serveName, reader); file.data != nil {
+				file.write(out, r)
+				return
+			}
+		}
+	}
+	http.ServeContent(out, r, serveName, info.ModTime(), reader)
 }
 
 func allowedStaticName(name string) bool {

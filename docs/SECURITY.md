@@ -212,11 +212,12 @@ Never make browser confirmation the sole guard.
 - `X-Content-Type-Options: nosniff`.
 - `Referrer-Policy: no-referrer`.
 - `Permissions-Policy: accelerometer=(), autoplay=(), camera=(), display-capture=(), encrypted-media=(), fullscreen=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), midi=(), payment=(), picture-in-picture=(), screen-wake-lock=(), usb=(), xr-spatial-tracking=()`.
-- `Cross-Origin-Opener-Policy: same-origin`.
+- `Cross-Origin-Opener-Policy: same-origin`. It is left out only where browsers ignore it and write an error about it: on plain HTTP under an IP address, such as the setup address. Each sign of HTTPS or loopback keeps it.
+- Only the files of the page are compressed, never an answer of the API: with a secret beside text that somebody else chose, the compressed size gives the secret away (BREACH).
 - The origin does not set `Strict-Transport-Security`. Cloudflare owns HSTS so the application cannot emit a conflicting partial policy.
 - `style-src 'self'` (no `unsafe-inline`) blocks React `style={{…}}` attributes. Use stylesheets/classes, or propose a reviewed CSP change.
 - No wildcard CORS. Same-origin deployment normally needs no CORS middleware.
-- Request bodies, timeouts, headers, and concurrent long operations are bounded.
+- Request bodies, timeouts, headers, and concurrent long operations are bounded. The files of the page have more time than other answers, because everybody needs all of them, also over a slow line: 2 minutes for each 16 KiB and 10 minutes for a file. Whoever takes nothing cannot hold a connection longer.
 - JSON request bodies that are decoded as JSON reject unknown fields and trailing JSON values. Routes without a body (reveal) ignore what is sent.
 - Every API response is `Cache-Control: no-store`. Credential-bearing route success and error paths additionally use `max-age=0` and `Pragma: no-cache`.
 - Health endpoint reveals no versions, hostnames, secrets, or internal errors to unauthenticated callers.
