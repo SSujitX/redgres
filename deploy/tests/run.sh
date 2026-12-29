@@ -2623,7 +2623,7 @@ release_gate_err="$(
   [[ "${commands}" == $'bun ci --ignore-scripts\nbun run build' ]] || exit 1
   if /usr/bin/grep -v '^ *#' <<<"${publish}" | /usr/bin/grep -E "${programs}"; then exit 1; fi
   /usr/bin/grep -Fq '"build": "bun run check && bun scripts/build.ts"' "${deploy_dir%/*}/web/package.json" || exit 1
-  imports="$(/usr/bin/grep -hoE "\\b(from|import|require) *\\(?[\"'][^\"']+[\"']" "${deploy_dir%/*}/web/scripts/"*.ts)" || exit 1
+  imports="$(/usr/bin/grep -hoE --include='*.ts' --exclude='*.test.ts' -r "\\b(from|import|require) *\\(?[\"'][^\"']+[\"']" "${deploy_dir%/*}/web/scripts")" || exit 1
   if /usr/bin/grep -vE '"(bun|node:[a-z/]+|\.\.?/[A-Za-z./]+)"$' <<<"${imports}"; then exit 1; fi
   # Without a lock file nothing is built.
   /usr/bin/mkdir -p "${tmpdir}/no-lock/"{deploy,web} || exit 1
