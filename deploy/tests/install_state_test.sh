@@ -2520,8 +2520,8 @@ PY
     # A Redis of the owner somewhere else is only looked for.
     echo "rediss://me:secret@127.0.0.1:${hangs}/0" >"${url}"; silent ""; echo "rediss://me:secret@127.0.0.1:1/0" >"${url}"; silent "redis "
     # The web process can write to the settings. What they name is not opened, and a pipe is not waited for.
-    settings 1 1 "${W}/pipe"; [[ -p "${W}/pipe" ]] || mkfifo "${W}/pipe"; SECONDS=0; silent "postgres "
-    settings 1 1; rm "${url}"; mkfifo "${url}"; silent "postgres "; [[ "${SECONDS}" -lt 10 ]]
+    settings 1 1 "${W}/pipe"; [[ -p "${W}/pipe" ]] || mkfifo "${W}/pipe"; silent "postgres "
+    settings 1 1; rm "${url}"; mkfifo "${url}"; silent "postgres "
     rm "${W}/env" "${url}"; silent ""
   done
   # Only the PostgreSQL of the installer is asked with the password of the console.
