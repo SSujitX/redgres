@@ -258,6 +258,12 @@
   color: var(--ink);
 }
 
+/* Everything else in the console has a line height of its own (components.css). Here the row gives it: a higher line
+   moves the letters down, and Safari and Firefox cut off their tails, and the underscore with them. */
+.terminal-screen .xterm-rows span {
+  line-height: inherit;
+}
+
 /* Inverted text, such as what was just pasted. xterm mixes a grey for it. */
 .terminal-screen .xterm-rows .xterm-bg-257:not([class*="xterm-fg-"]) {
   color: var(--terminal-ground) !important;
