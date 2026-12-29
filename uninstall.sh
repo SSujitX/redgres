@@ -2962,7 +2962,8 @@ def cf_request(method, path, token, query=""):
         print(f"         warn: Cloudflare {method} failed", file=sys.stderr)
         return False, None
     if method == "DELETE":
-        return status in (200, 404), None
+        # 202 for an application and a rule of Access, 200 for the rest.
+        return 200 <= status < 300, None
     try:
         payload = json.loads(body.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError):

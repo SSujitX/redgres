@@ -128,7 +128,8 @@ def run_case(
         status = statuses.get(key, statuses.get(path, 200))
         if status >= 400:
             raise urllib.error.HTTPError(request.full_url, status, "fixture", {}, None)
-        return Response(status=status)
+        # As the real one: it only accepts the end of what belongs to Access.
+        return Response(status=202 if status == 200 and "/access/" in path else status)
 
     old_argv = sys.argv
     old_urlopen = urllib.request.urlopen
