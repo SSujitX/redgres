@@ -110,6 +110,9 @@ nothing_waits() {
   is 'postgresql-common comes from the PostgreSQL project' yes "$([[ "$(dpkg-query -W -f '${Version}' postgresql-common)" == *.pgdg* ]] && echo yes)"
   is 'nothing that came with Redgres waits as an update' '' "$(LC_ALL=C apt-get -s --with-new-pkgs upgrade 2>/dev/null |
     awk 'NR == FNR { ours[$1]; next } $1 == "Inst" && ($2 in ours) { print $2 }' /var/lib/redgres-install/brought - || echo 'apt-get did not answer')"
+  # The postgresql-common of Debian 13 brought the first one. A newer one of it brings the second.
+  is 'no programs to build with came along' '' "$(dpkg-query -W -f '${db:Status-Status} ${Package}\n' postgresql-common-dev make-guile 2>/dev/null |
+    awk 'NR == FNR { ours[$1]; next } $1 == "installed" && ($2 in ours) { print $2 }' /var/lib/redgres-install/brought -)"
 }
 
 install_it() {

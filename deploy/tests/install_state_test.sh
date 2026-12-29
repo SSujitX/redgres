@@ -455,45 +455,88 @@ t 'postgresql-common is renewed when the lists are there, and before the first P
   [[ "$(sed -n "/^install postgresql-common/,/^install postgresql-18/p" "${W}/log" | tr "\n" ";")" == "install postgresql-common;no cluster;repository;lists;newest;install postgresql-client-18;install postgresql-18;" ]]
   : >"${W}/log"; PKGS=" "; RC=1; fails redgres_live_install; said "apt-get failed"
   if grep "postgresql.*18" "${W}/log"; then exit 1; fi'
-# HERE has the installed packages with their versions. OFFER is what the lists have, FROM where they are from.
+# Debian 13. HERE has the installed packages with their versions, HELD those that the owner holds back.
+# OFFER is what the lists have, and FROM is where they are from.
 postgres_common='
-  : >"${W}/log"; HERE="${W}/here"; OFFER=297.pgdg13+1 FROM="https://apt.postgresql.org/pub/repos/apt trixie-pgdg/main amd64 Packages" WANT=install
-  printf "postgresql%s 278+deb13u1\n" -common -client-common -common-dev >"${HERE}"
-  /usr/bin/apt-cache() { echo "policy $2" >>"${W}/asked"; printf "%s:\n  Installed: x\n  Candidate: %s\n  Version table:\n     %s 500\n        500 %s\n" "$2" "${OFFER}" "${OFFER}" "${FROM}"; }
+  : >"${W}/log"; HERE="${W}/here" HELD=" "; OFFER=297.pgdg13+1 FROM="https://apt.postgresql.org/pub/repos/apt trixie-pgdg/main amd64 Packages"
+  old() { printf "%s\n" postgresql{,-client}-common" 278+deb13u1" "postgresql-common-dev 278+deb13u1" "libipc-run-perl 20231003.0-2" "libio-pty-perl 1:1.20-1+b3" >"${HERE}"; }
+  old; mkdir "${W}/state"; echo end >"${W}/state/before"
+  printf "%s\n" libio-pty-perl libipc-run-perl postgresql{,-client}-common postgresql-common-dev "asked postgresql-common" >"${W}/state/brought"
+  /usr/bin/apt-cache() {
+    echo "policy $2" >>"${W}/asked"; local ver; ver="$(sed -n "s/^$2 //p" "${HERE}")"
+    printf "%s:\n  Installed: %s\n  Candidate: %s\n  Version table:\n" "$2" "${ver}" "${OFFER}"
+    [[ "${ver}" == "${OFFER}" ]] || printf "     %s 500\n        500 %s\n" "${OFFER}" "${FROM}"
+    printf " *** %s 100\n" "${ver}"; [[ "${ver}" != "${OFFER}" || -z "${FROM}" ]] || printf "        500 %s\n" "${FROM}"
+    printf "        100 /var/lib/dpkg/status\n     278+deb13u1 500\n        500 http://deb.debian.org/debian trixie/main amd64 Packages\n"
+  }
   /usr/bin/dpkg-query() {
-    local ver; ver="$(sed -n "s/^${!#} //p" "${HERE}")"; [[ -n "${ver}" ]] || return 1
-    if [[ "$3" == *Status* ]]; then printf "%s ok installed" "${WANT}"; else printf "%s" "${ver}"; fi
+    local ver want=install; ver="$(sed -n "s/^${!#} //p" "${HERE}")"; [[ -n "${ver}" ]] || return 1
+    [[ "${HELD}" != *" ${!#} "* ]] || want=hold
+    if [[ "$3" == *Status* ]]; then printf "%s ok installed" "${want}"; else printf "%s" "${ver}"; fi
   }
   /usr/bin/dpkg() { [[ "$1 $3" == "--compare-versions gt" && "$2" != "$4" && "$(printf "%s\n" "$2" "$4" | sort -V | tail -n1)" == "$2" ]]; }
-  # As apt does it: what has to have the same version comes along. Here that is the one for the client.
+  # As apt does it: the one for the client has to have the same version and comes along, and what is held back does not change.
   redgres_apt_get() {
-    local pkg="${!#}"; echo "$*" >>"${W}/log"; [[ -z "${APT_CONFIG:-}" ]] || echo recorded >>"${W}/log"
+    local pkg="${!#}" name; echo "$*" >>"${W}/log"; [[ -z "${APT_CONFIG:-}" ]] || echo recorded >>"${W}/log"
     [[ -z "${BROKEN:-}" ]] || return 1
-    sed -i "s/^${pkg%%=*} .*/${pkg%%=*} ${pkg#*=}/" "${HERE}"
-    [[ "${pkg}" != postgresql-common=* ]] || sed -i "s/^postgresql-client-common .*/postgresql-client-common ${pkg#*=}/" "${HERE}"
+    if [[ "$1" == purge ]]; then for name in "${@:3}"; do sed -i "/^${name} /d" "${HERE}"; done; return; fi
+    for name in "${pkg%%=*}" postgresql-client-common; do
+      [[ "${HELD}" != *" ${name} "* ]] || return 1
+      sed -i "s/^${name} .*/${name} ${pkg#*=}/" "${HERE}"
+      [[ "${pkg}" == postgresql-common=* ]] || break
+    done
   }
-  alone="install -y --no-install-recommends -o APT::Get::Upgrade-By-Source-Package=false"
+  # What apt would remove: 278 needs the other three, and NEEDED is what something else needs or somebody asked for.
+  cat >"${W}/apt" <<EOF
+#!/bin/sh
+[ "\$*" = "-s autoremove" ] || exit 9
+echo "Remv gone-too [1.0]"
+grep -qx "postgresql-common 278+deb13u1" "${HERE}" || grep -E "^(postgresql-common-dev|lib)" "${HERE}" | grep -vwE "\${NEEDED:-none}" | sed "s/\(.*\) \(.*\)/Remv \1 [\2]/"
+EOF
+  chmod +x "${W}/apt"; export REDGRES_APT_GET="${W}/apt"
+  renew="install -y --no-install-recommends -o APT::Get::Upgrade-By-Source-Package=false postgresql-common=297.pgdg13+1"
+  drop="purge -y postgresql-common-dev libipc-run-perl libio-pty-perl"
+  ran() { printf "%s\n" "$@" | cmp - "${W}/log" || { cat "${W}/log"; return 1; }; }
 '
 t 'nothing of the postgresql-common of the system is left to wait as an update' "${postgres_common}"'
   # An uninstall needs the names of what comes along.
-  mkdir -m 700 "${W}/state"; echo end >"${W}/state/before"
-  redgres_newest_postgres_common >"${W}/out"
-  [[ "$(cat "${W}/log")" == "${alone} postgresql-common=${OFFER}"$'"'\n'"'"recorded"$'"'\n'"'"${alone} postgresql-common-dev=${OFFER}"$'"'\n'"'"recorded" ]] || { cat "${W}/log"; exit 1; }
-  [[ "$(grep -c " ${OFFER}$" "${HERE}")" -eq 3 ]]
+  redgres_newest_postgres_common >"${W}/out"; ran "${renew}" recorded "${drop}"
+  printf "postgresql%s-common 297.pgdg13+1\n" "" -client | cmp - "${HERE}"; grep -q "removed postgresql-common-dev libipc-run-perl libio-pty-perl" "${W}/out"
   # Again, as after an interruption.
   : >"${W}/log"; redgres_newest_postgres_common >"${W}/out"; [[ ! -s "${W}/log" ]]; grep -q "already-correct postgresql-common=${OFFER}" "${W}/out"
   # Cut off between the two.
-  sed -i "s/^\(postgresql-common-dev\) .*/\1 278+deb13u1/" "${HERE}"; redgres_newest_postgres_common >/dev/null; [[ "$(grep -v recorded "${W}/log")" == "${alone} postgresql-common-dev=${OFFER}" ]]'
-t 'only what is there and older is renewed, and what the owner holds back is not' "${postgres_common}"'
-  echo "postgresql-common 278ubuntu1" >"${HERE}"; redgres_newest_postgres_common >/dev/null; [[ "$(cat "${W}/log")" == "${alone} postgresql-common=${OFFER}" ]]
-  : >"${W}/log"; echo "postgresql-common 298.pgdg13+1" >"${HERE}"; redgres_newest_postgres_common >/dev/null; [[ ! -s "${W}/log" ]]
-  echo "postgresql-common 278ubuntu1" >"${HERE}"; WANT=hold; redgres_newest_postgres_common >/dev/null; [[ ! -s "${W}/log" ]]
-  # Any other package that is there stays as it is.
-  WANT=install; redgres_package_install postgresql-common >"${W}/out"; [[ ! -s "${W}/log" ]]; grep -q "already-correct postgresql-common=278ubuntu1" "${W}/out"
-  BROKEN=1; fails redgres_newest_postgres_common'
+  old; sed -i "s/^\(postgresql.*common\) .*/\1 ${OFFER}/" "${HERE}"; redgres_newest_postgres_common >/dev/null; ran "${drop}"
+  : >"${W}/log"; old; BROKEN=1; fails redgres_newest_postgres_common'
+t 'the postgresql-common-dev of the owner stays as it is' "${postgres_common}"'
+  # It was here before, as with postgresql-server-dev-all.
+  cp "${W}/state/brought" "${W}/all"; sed -i "/-dev$/d; /^lib/d" "${W}/state/brought"
+  redgres_newest_postgres_common >/dev/null; ran "${renew}" recorded; grep -qx "postgresql-common-dev 278+deb13u1" "${HERE}"
+  # Without a record nobody knows.
+  : >"${W}/log"; old; rm "${W}/state/brought" "${W}/state/before"; redgres_newest_postgres_common >/dev/null; ran "${renew}"
+  # Somebody needs it since then, or only a part of what came with it.
+  cp "${W}/all" "${W}/state/brought"
+  : >"${W}/log"; old; NEEDED="postgresql-common-dev|libipc-run-perl|libio-pty-perl" redgres_newest_postgres_common >/dev/null; ran "${renew}"
+  : >"${W}/log"; old; NEEDED="libipc-run-perl|libio-pty-perl" redgres_newest_postgres_common >/dev/null; ran "${renew}" "purge -y postgresql-common-dev"'
+t 'what the owner holds back stays, and the installation goes on' "${postgres_common}"'
+  # Each with the others beside it: apt can renew none of them alone.
+  for HELD in " postgresql-common " " postgresql-client-common " " postgresql-common postgresql-client-common "; do
+    redgres_newest_postgres_common >"${W}/out"; [[ ! -s "${W}/log" ]]; grep -q "postgresql-common is held back" "${W}/out"
+  done
+  # A second run finds the lists there already.
+  redgres_package_install postgresql-common >"${W}/out"; [[ ! -s "${W}/log" ]]; grep -q "already-correct postgresql-common=278+deb13u1" "${W}/out"
+  HELD=" postgresql-common-dev "; NEEDED=postgresql-common-dev redgres_newest_postgres_common >/dev/null; grep -qx "${renew}" "${W}/log"; grep -qx "postgresql-common-dev 278+deb13u1" "${HERE}"'
+t 'only an older postgresql-common is renewed, and any other package that is there stays' "${postgres_common}"'
+  printf "postgresql%s-common 278ubuntu1\n" "" -client >"${HERE}"; redgres_package_install postgresql-common >"${W}/out"; [[ ! -s "${W}/log" ]]; grep -q "already-correct postgresql-common=278ubuntu1" "${W}/out"
+  redgres_newest_postgres_common >/dev/null; ran "${renew}" recorded
+  : >"${W}/log"; printf "postgresql%s-common 298.pgdg13+1\n" "" -client >"${HERE}"; redgres_newest_postgres_common >/dev/null; [[ ! -s "${W}/log" ]]'
 t 'without the lists of the PostgreSQL project no PostgreSQL of the system comes in its place' "${postgres_common}"'
   FROM="http://deb.debian.org/debian trixie/main amd64 Packages" OFFER=278+deb13u1
-  fails redgres_newest_postgres_common; said "Does this server reach apt.postgresql.org?"; [[ ! -s "${W}/log" ]]'
+  fails redgres_newest_postgres_common; said "Does this server reach apt.postgresql.org?"
+  # The one that is installed is no list.
+  OFFER=297.pgdg13+1 FROM=; sed -i "s/278+deb13u1/${OFFER}/" "${HERE}"; fails redgres_newest_postgres_common; said "Does this server reach apt.postgresql.org?"; [[ ! -s "${W}/log" ]]
+  # A mirror of the owner has them as well.
+  old; FROM="https://mirror.example/postgresql/repos/apt trixie-pgdg/main amd64 Packages"; redgres_newest_postgres_common >/dev/null; ran "${renew}" recorded "${drop}"
+  : >"${W}/log"; redgres_newest_postgres_common >/dev/null; [[ ! -s "${W}/log" ]]'
 t 'AlmaLinux has no postgresql-common, and nobody asks for it' "${postgres_common}"'
   REDGRES_OS_FAMILY=rhel; redgres_newest_postgres_common; [[ ! -s "${W}/log" && ! -e "${W}/asked" ]]'
 t 'a signing key is saved only when it is exactly the expected one' '

@@ -515,16 +515,17 @@ redgres_dpkg_finish_interrupted() {
     /usr/bin/dpkg --force-confdef --force-confold --configure -a </dev/null
 }
 
-# ARGS: PACKAGE [newest]. One that is there stays as it is. With newest it becomes the one that
-# apt offers now, alone: apt 3 takes everything of the same source along, and a "postgresql" of
-# the owner would bring the server of another major version.
+# ARGS: PACKAGE [newest]. One that is there stays as it is, also one that the owner holds back.
+# With newest it becomes the one that apt offers now, alone: newer versions of apt, not only
+# apt 3, take everything of the same source along, and a "postgresql" of the owner would bring
+# the server of another major version.
 redgres_apt_install() {
   local pkg="$1" status ver candidate
   local -a alone=()
   [[ "${pkg}" =~ ^[a-z0-9][a-z0-9+.-]*$ ]] || redgres_die "invalid package name ${pkg}"
   [[ "${2:-}" != newest ]] || alone=(-o APT::Get::Upgrade-By-Source-Package=false)
   status="$(/usr/bin/dpkg-query -W -f '${Status}' "${pkg}" 2>/dev/null || true)"
-  if [[ "${status}" == *"install ok installed"* ]]; then
+  if [[ "${status}" == *"install ok installed"* || "${status}" == *"hold ok installed"* ]]; then
     ver="$(/usr/bin/dpkg-query -W -f '${Version}' "${pkg}")"
     candidate="${ver}"
     [[ "${2:-}" != newest ]] || candidate="$(redgres_apt_candidate "${pkg}")" || return 1
