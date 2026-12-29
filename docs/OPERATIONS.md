@@ -411,7 +411,7 @@ runuser -u postgres -- psql -X -v role=app_shop <<<'GRANT :"role" TO redgres_adm
 Overview and the messages of the console say that all connections of PostgreSQL are in use when it answers with SQLSTATE 53300, and "PostgreSQL is starting or stopping" with 57P03. Neither means that it is down, and a restart is the wrong answer to both. All connections of PgBouncer are in use when it has as many clients as `max_client_conn`.
 
 1. As root, who holds them: `runuser -u postgres -- psql -Xc "SELECT datname, usename, state, count(*) FROM pg_stat_activity WHERE backend_type = 'client backend' GROUP BY 1, 2, 3 ORDER BY 4 DESC"`. PostgreSQL keeps `superuser_reserved_connections` for `postgres`, so this works when nothing else does.
-2. Restart or repair the program that holds too many. Let web applications use the pooled URL.
+2. Restart or repair the program that holds too many. Let web applications use the pooled URL. PHP, Laravel, and Go with lib/pq, such as Gitea, lose rows there without one more setting, which the page of the database names ([ADR-033](decisions/ADR-033-limits-for-many-websites.md)).
 3. The limit of one user is on the page of its database: 20 for a new one, 2 to 500 or none. It protects the other projects, so raise it only as far as the program needs.
 
 A user that has reached its own limit gets the same SQLSTATE. The page of its database then says that all of them are in use, and PostgreSQL is fine for everybody else.

@@ -2,7 +2,7 @@ import { useContext, useDeferredValue, useState } from "react";
 import { useServerSystem } from "../../../serverSystem";
 import CommandLine from "../CommandLine";
 import { commandGroups, filterCommands } from "../commands";
-import { Case, Cmd, DatabaseFiles, DocLink, DocsContext, Example, H2, Headings, Lead, On, Term, Terms, Ui } from "../articleParts";
+import { Case, Cmd, DatabaseFiles, DocLink, DocsContext, Example, H2, Headings, Lead, On, PooledNeeds, Term, Terms, Ui } from "../articleParts";
 
 export function Troubleshooting() {
   return (
@@ -122,7 +122,7 @@ export function Troubleshooting() {
           <DocLink to="postgres-databases" at="How many connections it may use">
             raise it
           </DocLink>
-          .
+          . <PooledNeeds />
         </p>
         <Cmd id="postgres-connection-limit" />
         <Cmd id="postgres-terminate" />
@@ -203,11 +203,29 @@ export function Troubleshooting() {
       </Case>
       <Case see="“prepared statement … does not exist”, or settings are forgotten between two queries">
         <p>
-          Behind the pooler, two transactions can run on different connections. The prepared statements of a driver
-          work, but not those that a program writes as SQL with <code>PREPARE</code>. Turn them off in the program, or use
-          port 5432. See{" "}
-          <DocLink to="postgres-connect" at="Direct or pooled">
-            Direct or pooled
+          If the name of the statement begins with <code>pdo_stmt_</code>, the program is written in PHP, such as Laravel, and
+          it loses rows. It needs{" "}
+          <DocLink to="postgres-connect" at="PHP, Laravel and Go with lib/pq">
+            one more setting
+          </DocLink>
+          .
+        </p>
+        <p>
+          Behind the pooler, two transactions can run on different connections. Settings for a session get lost there, and so
+          do prepared statements that a program writes as SQL with <code>PREPARE</code>. Use port 5432 for them. Which
+          programs need a setting for their own prepared statements stands under{" "}
+          <DocLink to="postgres-connect" at="If it does not connect">
+            If it does not connect
+          </DocLink>
+          .
+        </p>
+      </Case>
+      <Case see="Rows are missing or stand in the wrong table, and there was no error">
+        <p>
+          If the application uses port 6432 and is written in PHP, such as Laravel, or in Go with lib/pq, such as Gitea, it
+          needs one more setting there. Set it at once, and then look at the data. See{" "}
+          <DocLink to="postgres-connect" at="PHP, Laravel and Go with lib/pq">
+            PHP, Laravel and Go with lib/pq
           </DocLink>
           .
         </p>

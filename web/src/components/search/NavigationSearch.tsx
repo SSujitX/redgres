@@ -19,6 +19,8 @@ type NavigationSearchProps = {
 
 const debounceMs = 200;
 const maxQueryRunes = 128;
+/** An error that somebody pasted is longer than any name. The documentation is searched in the browser, so it takes more. */
+const maxErrorLength = 1000;
 const missing = "only pages of this console are found";
 
 function queryRuneCount(value: string): number {
@@ -150,10 +152,11 @@ export default function NavigationSearch({
 
   const trimmed = query.trim();
   const runes = queryRuneCount(trimmed);
-  const tooLong = runes > maxQueryRunes;
-  const navResults = tooLong ? [] : filterNav(query).filter((entry) => entry.group !== "Documentation");
-  const docNavHits = tooLong ? [] : filterNav(query).filter((entry) => entry.group === "Documentation");
-  const docArticleHits = tooLong ? [] : filterDocs(query, system);
+  const longerThanNames = runes > maxQueryRunes;
+  const navResults = longerThanNames ? [] : filterNav(query).filter((entry) => entry.group !== "Documentation");
+  const docNavHits = longerThanNames ? [] : filterNav(query).filter((entry) => entry.group === "Documentation");
+  const docArticleHits = filterDocs(query.slice(0, maxErrorLength), system);
+  const tooLong = longerThanNames && docArticleHits.length === 0;
   const postgres = groupById(groups, "postgres_databases");
   const postgresHits = (postgres?.hits ?? []).filter(
     (hit) => hit.type === "postgres_database" && typeof hit.label === "string" && hit.label !== "",

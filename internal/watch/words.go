@@ -48,7 +48,7 @@ const (
 	diskHelp    = "What to do: make room on the page Updates and clean-up, delete backups that you do not need, or get a larger disk."
 	backupHelp  = "What to do: open the page Backup and restore. It says what is wrong, and Back up now makes a new one."
 	domainHelp  = "What to do: open the page Domain & Network. It says what is wrong and what you can do."
-	usedHelp    = "What to do: the page Activity shows who has how many, and works also when all are taken. An application that opens too many should use the pooled connection."
+	usedHelp    = "What to do: the page Activity shows who has how many, and works also when all are taken. An application that opens too many should use the pooled connection. PHP, Laravel, and Go with lib/pq, such as Gitea, need one more setting there, which the page of the database names."
 )
 
 // A service that runs and lets nobody in, or not the console. A restart helps with none

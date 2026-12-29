@@ -1688,6 +1688,14 @@ describe("App session and login", () => {
       "Query is too long.",
     );
     expect(input).toHaveAttribute("aria-invalid", "true");
+
+    // An error is longer than a name. The documentation knows it, and the server is not asked.
+    const error = "SQLSTATE[25P02]: In failed sql transaction: 7 ERROR:  current transaction is aborted, commands ignored until end of transaction block";
+    fireEvent.change(input, { target: { value: `${error} (Connection: pgsql, SQL: insert into "orders" values (1))` } });
+    expect(screen.getByRole("button", { name: /^PHP, Laravel and Go with lib\/pq/ })).toBeInTheDocument();
+    expect(input).not.toHaveAttribute("aria-invalid");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(fetch.mock.calls.every((call) => !isSearchUrl(String(call[0])))).toBe(true);
   });
 
   it("clears postgres hits when search returns 401", async () => {

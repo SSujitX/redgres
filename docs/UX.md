@@ -80,6 +80,7 @@ A dash marks a page that stands alone in the menu. `/setup` is outside the conso
 - It finds pages, documentation articles and their headings, server commands, project databases and Redis ACL users. Protected ACL users are left out. Rows and Redis keys are searched on their own pages.
 - It only opens things. It never runs an action or shows a credential.
 - Articles, headings and commands are found by the start of their words, all of which must fit. At most 8 articles, 5 headings and 6 commands show, so that databases and pages stay in sight. A heading opens its article there; a command opens **All commands** at that command.
+- An error that an article explains is found as it was copied, with everything before and behind it and with names in quotes inside it. Such a line may be longer than 128 characters. The server is not asked then, because no name is that long.
 - Pages and articles are matched in the browser. The server is asked shortly after typing stops, and an older request is cancelled.
 - If the server search fails, page and article results stay. If only one service fails, its group says that it did not answer or **Not set up**, and the others stay.
 - Arrow keys move through the results; Up from the first returns to the field. Escape, **Close search** or the backdrop closes it.
@@ -230,9 +231,11 @@ It answers one question: does anything on this server need the owner?
 - **Direct URL** is for migrations and long sessions, **Pooled URL** for the many short requests of a web app. The pooled one is missing only without PgBouncer.
 - A URL works from where the page says it does. While access from other computers is closed, one sentence says that the URLs work for programs on this server only, and leads to the section that opens it. Once it is open there is nothing to say, and nothing is said.
 - The password in the URL on screen is masked.
-- **Copy** fetches the real URL and puts it in the clipboard without showing it. The button then says **Copied**.
+- **Copy** fetches the real URL and puts it in the clipboard without showing it. The button then says **Copied**, until something else on the card is copied. One sentence below the URLs says that a copied URL contains the real password.
 - If the browser refuses the clipboard, a credential ticket opens so that the owner can copy there.
-- One small choice below the URLs says for which program they are written: **Most programs**, or **Node.js** for the package `pg`, which takes `sslmode=require` for a full check. It changes the URL on screen, what Copy copies, and the ticket. It is kept while the page is open and nowhere else. **Which one do I need?** leads to the article, where Prisma stands too.
+- One small choice below the URLs says for which program they are written: **Most programs**, **Node.js with pg** (this package takes `sslmode=require` for a full check), **Go with lib/pq**, or **PHP, Laravel**. It changes the URL on screen, what Copy copies, and the ticket. It is kept while the page is open and nowhere else.
+- The last two lose rows through the pooled URL without one more setting, and no error says so. So before anything is chosen, one sentence names them, and Gitea and Grafana as well, because their owners need not know what these are written in. The URL for Go has its setting (`binary_parameters=yes`). That of PHP is the same as for most programs, so the line for Laravel stands below it to copy, one that fits every version of PHP. Without PgBouncer both choices are missing, and the sentence too.
+- A link behind each choice leads to its place in the article.
 - A program in a container needs another address. One link below the URLs says so and leads to the article.
 - Copy and **Reveal** need a saved credential. Without one there are no URLs: the page says that Redgres has no saved password, and that **Rotate** makes one if the project user may be rotated.
 

@@ -4,6 +4,7 @@ import CommandLine from "./CommandLine";
 import DocsPage from "./DocsPage";
 import { logNames } from "../logs/sources";
 import { extensionsArticle, groupNames } from "../postgres/extensionText";
+import { laravelLine } from "../postgres/urlForm";
 import { docArticleIds, docArticles, docGroups, lookupDoc } from "./catalog";
 import { commandGroups, commandsFor, filterCommands, lookupCommand, type ServerCommand } from "./commands";
 import { rhelCommands } from "./commandsRhel";
@@ -66,6 +67,23 @@ it("the connections of PostgreSQL that are kept free and those that are left are
   const [all, console, root, left] = ["Together", "Kept free for this console", "Kept free for root", "Left for websites"].map(row);
   expect(left).toEqual([87, 187]);
   expect(all.map((one, size) => one - console[size] - root[size])).toEqual(left);
+});
+
+it("whoever is sent to the pooled port hears that some programs lose rows there without a setting", () => {
+  const setting = "PHP, Laravel and Go with lib/pq";
+  const leads = (inside: Element) => [...inside.querySelectorAll<HTMLElement>("[data-at]")].some((link) => link.dataset.at === setting);
+  for (const id of ["postgres-connect", "postgres-databases", "postgres-rows", "postgres-slow", "troubleshooting"]) {
+    const advice = [...show(id).text().querySelectorAll("p, li, dt, dd")].filter((part) =>
+      /pooled URL is the better|Use the pooled (port|connection)|use the pooled (port|connection)|Start with this one|(through|use) port 6432, and make|connect through port 6432/.test(part.textContent ?? ""),
+    );
+    expect(advice.length, id).toBeGreaterThan(0);
+    for (const part of advice) {
+      expect(leads(part), `${id}: ${part.textContent}`).toBe(true);
+    }
+    cleanup();
+  }
+  // The page of a database has the same line to copy.
+  expect(show("postgres-connect").text()).toHaveTextContent(laravelLine);
 });
 
 it("the way to another server ends with what the owner has to turn on there again", () => {
@@ -278,6 +296,23 @@ describe("the articles", () => {
       expect(text.textContent).not.toMatch(/[\u2013\u2014]|\p{Extended_Pictographic}/u);
     },
   );
+
+  it("have the words with which the search leads to one of their headings, below that heading", () => {
+    for (const article of docArticles.filter((one) => one.below || one.errors)) {
+      const text = show(article.id).text();
+      for (const [heading, words] of [...Object.entries(article.below ?? {}), ...Object.entries(article.errors ?? {})]) {
+        expect(article.headings).toContain(heading);
+        let below = "";
+        for (let part = text.querySelector(`#${headingPlace(heading)}`)?.nextElementSibling; part && part.tagName !== "H2"; part = part.nextElementSibling) {
+          below += `${part.textContent}\n`;
+        }
+        for (const word of words) {
+          expect(below.toLowerCase(), `${heading}: ${word}`).toContain(word.toLowerCase());
+        }
+      }
+      cleanup();
+    }
+  });
 
   it("say sudo -i once for those who are not root, and nowhere else sudo", () => {
     for (const article of docArticles) {

@@ -103,6 +103,19 @@ export function DocLink({ to, at, children }: { to: DocArticleId; at?: string; c
   );
 }
 
+/** Stands wherever a program is sent to the pooled port, because some lose rows there. */
+export function PooledNeeds() {
+  return (
+    <>
+      PHP, Laravel, and Go with lib/pq, such as Gitea, need{" "}
+      <DocLink to="postgres-connect" at="PHP, Laravel and Go with lib/pq">
+        one more setting there
+      </DocLink>
+      .
+    </>
+  );
+}
+
 /** A name exactly as the console shows it. */
 export function Ui({ children }: { children: ReactNode }) {
   return <b>{children}</b>;

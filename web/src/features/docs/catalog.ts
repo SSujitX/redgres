@@ -67,6 +67,10 @@ export type DocArticle = {
   keywords: readonly string[];
   /** The headings of the article, in order. A test compares them with the article. */
   headings: readonly string[];
+  /** Words of the text below a heading that lead to it in the search, such as the names of programs. */
+  below?: Readonly<Record<string, readonly string[]>>;
+  /** Errors that the text below a heading explains. Whoever pastes a longer line with one of them gets there as well. */
+  errors?: Readonly<Record<string, readonly string[]>>;
 };
 
 export const docArticles: readonly DocArticle[] = [
@@ -206,6 +210,7 @@ export const docArticles: readonly DocArticle[] = [
     headings: [
       "Where does the application run?",
       "Direct or pooled",
+      "PHP, Laravel and Go with lib/pq",
       "Many websites on one server",
       "Encryption",
       "The URLs in the console",
@@ -218,6 +223,65 @@ export const docArticles: readonly DocArticle[] = [
       "Examples",
       "If it does not connect",
     ],
+    below: {
+      "Direct or pooled": ["Umami", "DIRECT_DATABASE_URL"],
+      "PHP, Laravel and Go with lib/pq": [
+        "Gitea",
+        "Grafana",
+        "Mattermost",
+        "Miniflux",
+        "Memos",
+        "listmonk",
+        "Gatus",
+        "Woodpecker",
+        "Semaphore",
+        "Shiori",
+        "Dex",
+        "PDO",
+        "binary_parameters",
+        "ATTR_EMULATE_PREPARES",
+        "DISABLE_PREPARES",
+        "pg8000",
+        "sqlx",
+        "lose rows",
+        "wrong table",
+        "lost",
+      ],
+      "The URLs in the console": ["Java", "jdbc", ".NET", "Npgsql", "SQLAlchemy", "asyncpg", "Ecto"],
+      "Node.js and Prisma": ["uselibpqcompat", "Drizzle", "Sequelize", "TypeORM", "postgres.js", "Bun"],
+      "If it does not connect": ["binary_parameters", "uselibpqcompat", "pdo_stmt_", "Max Auto Prepare", "DISABLE_SERVER_SIDE_CURSORS"],
+    },
+    errors: {
+      // Every message of lib/pq begins with "pq:".
+      "PHP, Laravel and Go with lib/pq": ["SQLSTATE[25P02]", "pdo_stmt_", "pq:"],
+      "If it does not connect": [
+        "Connection refused",
+        "No pg_hba.conf entry",
+        "Password authentication failed",
+        "SASL authentication failed",
+        "no such user",
+        "Permission denied for database",
+        "Permission denied for table",
+        "Too many connections for role",
+        "Self-signed certificate",
+        "Unsupported startup parameter",
+        "unrecognized configuration parameter",
+        "SQLSTATE[25P02]",
+        "current transaction is aborted",
+        "bind message supplies",
+        "Unnamed prepared statement does not exist",
+        "Prepared statement does not exist",
+        "Prepared statement already exists",
+        "Cursor does not exist",
+        "Portal does not exist",
+        "Unsupported jsonb version number",
+        "Timed out trying to acquire a postgres advisory lock",
+        "Remaining connection slots are reserved",
+        "Too many clients already",
+        "Idle-in-transaction timeout",
+        "Temporary file size exceeds temp_file_limit",
+      ],
+    },
   },
   {
     id: "postgres-move-in",
@@ -385,8 +449,8 @@ export const docArticles: readonly DocArticle[] = [
     title: "Connect an application to Redis",
     summary: "URL, prefix of each library, containers and SSH tunnel, with examples.",
     keywords: [
-      "connection", "url", "ioredis", "6380", "cache", "queue", "tunnel", "docker", "compose", "container", "BullMQ", "Laravel",
-      "Celery", "Django", "Socket.IO", "Sidekiq", "WordPress",
+      "connection", "url", "ioredis", "6380", "cache", "queue", "tunnel", "docker", "compose", "container", "BullMQ", "n8n", "Laravel",
+      "Celery", "Django", "Socket.IO", "Sidekiq", "WordPress", "Gitea",
     ],
     headings: [
       "In four steps",

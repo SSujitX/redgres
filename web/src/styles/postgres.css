@@ -65,18 +65,17 @@
   color: transparent;
 }
 
-/* For which programs the URLs above it are written. */
+/* For which programs the URLs above it are written, and what these need besides. */
 .url-form {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-4);
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
   margin-top: var(--space-3);
 }
 
 .url-form > .segmented {
-  flex: none;
-  width: 240px;
+  grid-auto-columns: auto;
+  min-width: 0;
   margin: 0;
   border: 0;
   font-size: var(--text-sm);
@@ -87,8 +86,22 @@
 }
 
 .url-form > p {
-  flex: 1 1 14rem;
+  max-width: 84ch;
   font-size: var(--text-sm);
+  text-wrap: pretty;
+}
+
+.url-form b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+@media (max-width: 599px) {
+  .url-form > .segmented {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
 }
 
 /* A database that was not made here, and how to change that. */
