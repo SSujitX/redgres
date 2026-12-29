@@ -1152,6 +1152,9 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
                     id="domain-zone"
                     name="zone"
                     autoComplete="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    autoCorrect="off"
                     value={zone}
                     readOnly={applyBusy}
                     onChange={(event) => handleZoneChange(event.target.value)}
@@ -1167,6 +1170,9 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
                     id="domain-origin-ip"
                     name="origin_ip"
                     autoComplete="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    autoCorrect="off"
                     value={originIP}
                     readOnly={applyBusy}
                     onChange={(event) => setOriginIP(event.target.value)}
@@ -1369,6 +1375,9 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
                   id="domain-oauth-client-id"
                   name="oauth_client_id"
                   autoComplete="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  autoCorrect="off"
                   value={oauthClientID}
                   readOnly={oauthBusy}
                   onChange={(event) => {

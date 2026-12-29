@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { pasted, test, expect } from "./e2e-fixtures";
+import { leaveAboveKeyboard, pasted, test, expect } from "./e2e-fixtures";
 
 const secret = "rgk_Ab3dE009QwErTyUiOpAsDfGhJkLzXcVbNm123456789";
 const inDays = (days: number) => new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
@@ -89,6 +89,28 @@ test.describe("API and MCP", () => {
       expect((await heading.boundingBox())!.y).toBe(before);
     });
   }
+
+  test("above the keyboard of a phone the whole form scrolls, and not a strip of it", { tag: "@browsers" }, async ({ shellPage: page }) => {
+    await page.setViewportSize({ width: 393, height: 659 });
+    await mockKeys(page);
+    await page.goto("/api-keys");
+    await page.getByRole("button", { name: "New key", disabled: false }).click();
+    const dialog = page.getByRole("dialog");
+    const strip = dialog.locator(".dialog-scroll");
+    await expect(strip).toHaveCSS("overflow-y", "auto");
+    await dialog.getByLabel("Your Redgres password").focus();
+    await leaveAboveKeyboard(page, 330);
+    await expect(strip).toHaveCSS("overflow-y", "visible");
+    const bar = dialog.locator(".form-actions");
+    // It has moved up all the way when its buttons end where the keyboard begins.
+    await expect.poll(async () => Math.round(await bar.evaluate((node) => node.getBoundingClientRect().bottom))).toBe(330);
+    const [box, field, buttons] = [(await dialog.boundingBox())!, (await dialog.getByLabel("Your Redgres password").boundingBox())!, (await bar.boundingBox())!];
+    expect(buttons.y - box.y).toBeGreaterThan(200);
+    expect(field.y).toBeGreaterThan(box.y);
+    expect(field.y + field.height).toBeLessThanOrEqual(buttons.y);
+    await leaveAboveKeyboard(page, 659);
+    await expect(strip).toHaveCSS("overflow-y", "auto");
+  });
 
   test("a key is made, copied and deleted with the keyboard alone", { tag: "@browsers" }, async ({ shellPage: page }) => {
     await mockKeys(page);

@@ -78,6 +78,29 @@ describe("Dialog", () => {
     expect(copy).toHaveFocus();
   });
 
+  it("shows what went wrong as well where the buttons do not stay in view, as above the keyboard of a phone on its side", () => {
+    const shown: string[] = [];
+    vi.stubGlobal("getComputedStyle", (node: Element) => ({ position: node.className === "form-actions" ? "static" : "", getPropertyValue: () => "", scrollPaddingBottom: "0" }));
+    Element.prototype.scrollIntoView = function (this: Element) {
+      shown.push(this.getAttribute("role") ?? this.tagName);
+    };
+    const dialogWith = (error: string) => (
+      <Dialog title="Do it" confirmLabel="Go" submitting={false} error={error} onCancel={() => {}}>
+        <input aria-label="Name" />
+      </Dialog>
+    );
+    try {
+      const { rerender } = render(dialogWith(""));
+      shown.length = 0;
+      rerender(dialogWith("Wrong password."));
+      // The field comes last, because it matters most.
+      expect(shown).toEqual(["alert", "INPUT"]);
+    } finally {
+      vi.unstubAllGlobals();
+      Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+    }
+  });
+
   it("closes with Escape and gives focus back to what opened it", () => {
     open();
     expect(screen.getByLabelText("Name")).toHaveFocus();

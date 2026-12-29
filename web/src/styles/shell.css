@@ -832,9 +832,9 @@
 .nav-drawer {
   display: flex;
   flex-direction: column;
-  width: min(300px, 86vw);
+  width: min(300px + env(safe-area-inset-left, 0px), 86vw);
   height: 100%;
-  padding: 0 var(--space-3);
+  padding: 0 var(--space-3) 0 max(var(--space-3), env(safe-area-inset-left, 0px));
   background: var(--canvas);
   box-shadow: var(--shadow-float);
   transition: transform var(--motion-base) var(--ease-drawer);
