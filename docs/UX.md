@@ -767,7 +767,9 @@ Who may connect, what this console may change, how much it keeps, and where it w
 - Everything works with a keyboard and has a visible focus ring.
 - State is always a word. Colour and shape only support it.
 - In the high contrast colours of the system, marks, switches, choices, the open entry of a list and the edges of what floats stay visible, and the three states of the health mark differ by shape.
-- Every field has letters of 16px on phones and for touch, so that no browser zooms into the page.
+- Every field has letters of 16px on phones and for touch, so that no browser zooms into the page. The keyboard of a phone corrects no name, address or value.
+- A list to choose from keeps its entries and their order while it is open for a choice. Safari goes by the place of an entry and says nothing when the next choice has the place of the last one.
+- When a dialog closes, the focus goes to what opened it. Safari gives no focus to a button that is pressed with a mouse or a finger, so the console remembers what was pressed.
 - Every field has a label, and its problem is tied to it. Errors are announced.
 - While the drawer, search or a dialog is open, keyboard focus stays inside it.
 - At 200% zoom and on a 320px phone no page scrolls sideways. Wide tables scroll inside their own frame, or become labelled lists.

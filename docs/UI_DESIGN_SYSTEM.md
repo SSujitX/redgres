@@ -60,7 +60,7 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 - Radius: 6px for a part inside a control, 8px controls, 12px surfaces, 16px dialogs.
 - Only things that float (menus, dialogs, tooltips) have a shadow.
 - Controls are 36px high for a mouse, and 44px for touch and on every screen under 768px (`--control`). Text fields in a form are 40px, those in a toolbar (search, filter) 36px, and the page-size menu 28px. All of them grow to 44px in the same cases.
-- What stands closer than 44px for touch, like a link in a text, keeps its look and gets the room around it (`.link-button`, `.doc-link`).
+- What stands closer than 44px for touch, like a link in a text, keeps its look and gets the room around it (`.link-button`, `.doc-link`). Two links in one text get less of it, because they can stand below each other and neither may lie over the other.
 - Every text field and list has letters of 16px (`--text-md`) for touch and under 768px, the sign-in included; with smaller ones iOS zooms into the page. One rule in `components.css` says so for all of them. Do not set a size of its own on a field for these cases.
 - Page content is at most 1720px wide (`--content-width`) and centred in the space beside the sidebar. The top bar uses the same two edges (`--edge-space`). The measure is the same on every page, so nothing moves sideways between them, and lines, tables and controls end at the same right edge everywhere; text keeps its own shorter measure.
 - Icons: Phosphor, regular weight, solid for the current page (`Icon`). PostgreSQL and Redis use their own marks (`EngineMark`), and the server has one of the same weight for the menu (`TreeMark`). No two pages of the menu share an icon. An icon button without visible text needs an accessible name and a `title`; the rail shows its own label instead.
@@ -185,7 +185,7 @@ Required responsive invariants:
 - Core workflows function at 320 CSS px width and at 200% browser zoom.
 - The viewport itself has no horizontal scrolling. Rows and keys scroll inside their own frame under a sticky header, and on phones that frame uses the whole width of the screen; the audit and security tables become labelled stacks under 768px.
 - Destructive confirmation and credential tickets remain explicit and are not compressed into tiny cards.
-- Safe-area insets are respected on mobile. Virtual keyboard appearance must not hide the focused control or primary action.
+- Safe-area insets are respected on mobile, also at the sides of a phone that lies on its side. Virtual keyboard appearance must not hide the focused control or primary action: phones lay the keyboard over the page, so `keyboardRoom.ts` measures it (`--keyboard`, `--above-view`) and a dialog ends above it.
 - Hover enhancements are optional; all information and actions work with touch, keyboard, and pointer.
 - Loading skeletons preserve layout and never animate. Nothing on the page moves when the answer arrives or when the sidebar changes mode.
 
