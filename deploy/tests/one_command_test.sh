@@ -982,6 +982,23 @@ printf 'AlmaLinux 10 - BaseOS  0.0 B/s\nError: Failed to download \033metadata: 
 without_tar dnf --yes
 check 'dnf fails: the command, and why in one line without the password in it' all '[[ "${rc}" -eq 1 ]]' unchanged not_started 'printed "  dnf install -y tar"' \
   'printed "that did not work: Error: Failed to download metadata: https://mirror.example/x"' 'not_printed "othing was changed"' '! grep -q releases/download "${R}/calls"'
+# What they print, and what of it is the reason.
+number=0
+while IFS='|' read -r tool said why; do
+  number=$((number + 1))
+  if [[ "${tool}" == dnf ]]; then new_server "no-tar-why-${number}" almalinux 9.7 ''; else new_server "no-tar-why-${number}" debian 13 trixie; fi
+  printf '%b' "${said}" >"${R}/no-packages"
+  without_tar "${tool}" --yes
+  check "the reason is not only the heading above it: ${why}" all '[[ "${rc}" -eq 1 ]]' not_started 'grep -Fxq -- "  This script tried it, and that did not work: ${why}" "${R}/out"' \
+    'not_printed canary'
+done <<'REASONS'
+dnf|Downloading Packages:\nError: Error downloading packages:\n  Cannot download Packages/tar-1.34.rpm: All mirrors were tried\n|Error: Error downloading packages: Cannot download Packages/tar-1.34.rpm: All mirrors were tried
+dnf|Error: Transaction test error:\n  installing package tar needs 3MB on the / filesystem\n\nError Summary\n-------------\n|Error: Transaction test error: installing package tar needs 3MB on the / filesystem
+dnf|Error: \n Problem: conflicting requests\n  - nothing provides libacl.so.1 needed by tar\n(try to add '--nobest')\n|Error: Problem: conflicting requests - nothing provides libacl.so.1 needed by tar
+dnf|Error: Error downloading packages:\n  Status code: 401 for https://me:p@canary@repo.example/x?token=canary (IP: 192.0.2.4)\n|Error: Error downloading packages: Status code: 401 for https://repo.example/x?[hidden] (IP: 192.0.2.4)
+dnf|Error: The proxy said no to user=me,Password=canary now\n|Error: The proxy said no to user=me,Password=[hidden] now
+apt-get|dpkg: error processing archive tar.deb (--unpack):\n cannot copy: No space left on device\nE: Sub-process /usr/bin/dpkg returned an error code (1)\n|dpkg: error processing archive tar.deb (--unpack): cannot copy: No space left on device
+REASONS
 new_server no-tar-offline debian 12 bookworm
 echo "W: Failed to fetch http://deb.debian.org/debian  Temporary failure resolving 'deb.debian.org'" >"${R}/no-lists"
 without_tar apt-get --yes
@@ -996,6 +1013,34 @@ new_server no-tar-then almalinux 10.1 ''
 without_tar dnf --yes --version 1.99.0
 check 'what ends after that does not say that nothing was changed' all '[[ "${rc}" -eq 1 ]]' unchanged 'printed "There is no Redgres 1.99.0 to download."' \
   'printed "Nothing but tar was installed."' 'not_printed "othing was changed"'
+# What stays after an uninstall, as host_state.sh sees it.
+new_server no-tar-afterwards
+state_with() { # FOLDER, and on the input what rpm says: NAME, VERSION-RELEASE, SUMMARY
+  mkdir "${R}/$1"
+  touch "${R}/$1/"{files,owners,marks,accounts,groups,units,firewall,docker,settings,kernel,ports}
+  (
+    have() { false; }
+    rpm() { cat; }
+    eval "$(sed -n '/^save_packages() {/,/^}/p' "${repo}/deploy/tests/host_state.sh")"
+    save_packages
+  ) >"${R}/$1/packages"
+}
+compared() { # FOLDER
+  rc=0
+  bash "${repo}/deploy/tests/host_state.sh" compare "${R}/before-it" "${R}/$1" >"${R}/out" 2>&1 || rc=$?
+}
+bash_package=$'bash\t5.1.8-9.el9\tThe GNU Bourne Again shell' tar_package=$'tar\t2:1.34-7.el9\tGNU file archiving program'
+key=$'gpg-pubkey\tb86b3716-61e69f29\tAlmaLinux OS 9 <packager@almalinux.org> public key'
+state_with before-it <<<"${bash_package}"
+state_with with-tar <<<"${bash_package}"$'\n'"${tar_package}"$'\n'"${key}"
+state_with key-alone <<<"${bash_package}"$'\n'"${key}"
+state_with key-of-docker <<<"${bash_package}"$'\n'"${tar_package}"$'\ngpg-pubkey\t621e9f35-58adea78\tgpg(Docker Release (CE rpm) <docker@docker.com>)'
+compared with-tar
+check 'tar stays after an uninstall, and the key of AlmaLinux that came with it' all '[[ "${rc}" -eq 0 ]]' 'printed "Differences with a reason: 2"'
+compared key-alone
+check 'a key that stays without a tar is a trace' all '[[ "${rc}" -eq 1 ]]' 'printed "gpg-pubkey-b86b3716-61e69f29 is new"'
+compared key-of-docker
+check 'and so is the key of somebody else' all '[[ "${rc}" -eq 1 ]]' 'printed "gpg-pubkey-621e9f35-58adea78 is new"'
 new_server no-curl
 cp -a "${work}/programs" "${R}/without-curl"
 rm "${R}/without-curl/curl"

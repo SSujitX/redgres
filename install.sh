@@ -302,9 +302,16 @@ redgres_add_packages() {
   )" || rc=$?
   WHY=''
   [[ "${rc}" -ne 0 ]] || return 0
-  WHY="$(grep -m 1 -E '^(E| Problem|Error): .|^W: Failed to fetch ' <<<"${said}" || tail -n 1 <<<"${said}")"
-  # The address of a repository or a proxy can have a password in it.
-  WHY="$(redgres_plain "$(sed -E 's#://[^/@[:space:]]+@#://#g' <<<"${WHY}")")"
+  # Some errors are only a heading, and the reason stands indented below it.
+  WHY="$(LC_ALL=C awk '
+    why != "" && !/^[ \t]/ { exit }
+    why != "" || /^(E:|Error:|dpkg: error|W: Failed to fetch)/ { gsub(/^[ \t]+|[ \t]+$/, ""); why = why (why == "" ? "" : " ") $0 }
+    NF { last = $0 }
+    END { print why == "" ? last : why }' <<<"${said}")"
+  # The address of a repository or a proxy can have a password or a token in it.
+  WHY="$(LC_ALL=C sed -E -e 's#://[^/[:space:]]*@#://#g' -e 's#(://[^?[:space:]]*\?)[^[:space:]]+#\1[hidden]#g' \
+    -e 's#(token|secret|password)=[^[:space:]]+#\1=[hidden]#Ig' <<<"${WHY}")"
+  WHY="$(redgres_plain "${WHY}")"
   return "${rc}"
 }
 
