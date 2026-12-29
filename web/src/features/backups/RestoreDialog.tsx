@@ -170,7 +170,11 @@ export default function RestoreDialog({ now, start, csrf, go, onStarted, onStopB
           <div className="field-stack">
             <label htmlFor={`${id}-what`}>What</label>
             <select id={`${id}-what`} value={subject} disabled={submitting} onChange={(event) => choose(event.target.value)}>
-              {subject ? null : <option value="">Choose what to restore</option>}
+              {/* It keeps its place. Safari goes by the place of a choice in the list: when this one went away, the next
+                  that was typed could stand in the field without the page knowing, and another database came back. */}
+              <option value="" hidden={subject !== ""} disabled={subject !== ""}>
+                Choose what to restore
+              </option>
               {subjects.map(({ key, name, state }) => (
                 <option key={key} value={key}>
                   {key === redis ? "Redis, all keys" : `${displayText(name)}${notHere[state]}`}
