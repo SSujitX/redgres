@@ -199,6 +199,13 @@ t 'its data goes to its account, and no link leads out of it' '
   redgres_give_tree_no_follow "${top}" "$(id -u)" "$(id -g)"
   [[ "$(stat -c %a "${top}" "${top}/redisinsight.db" "${top}/logs" "${top}/logs/old" "${top}/logs/old/a" | xargs)" == "700 660 770 770 770" ]]
   [[ "$(stat -c %a "${W}/outside" "${W}/outside/file" "${W}/outside/named" | xargs)" == "755 600 600" ]]
+  # Folders in folders without end do not stop it, and what lies beside them is still done.
+  python3 -c "import os, sys
+os.chdir(sys.argv[1])
+for _ in range(1500): os.mkdir(\"d\"); os.chdir(\"d\")" "${top}"
+  for limit in 40 4096; do
+    : >"${top}/z-last"; chmod 600 "${top}/z-last"; (ulimit -n "${limit}"; redgres_give_tree_no_follow "${top}" "$(id -u)" "$(id -g)"); [[ "$(stat -c %a "${top}/z-last")" == 660 ]]
+  done
   mv "${top}" "${top}.real"; ln -s "${top}.real" "${top}"; fails redgres_give_tree_no_follow "${top}" "$(id -u)" "$(id -g)"'
 t 'one that starts open is stopped, and the owner is told' "${insight}"'
   redgres_write_expert_tools_compose; : >"${W}/calls"; export REDGRES_REDISINSIGHT_WAIT=1

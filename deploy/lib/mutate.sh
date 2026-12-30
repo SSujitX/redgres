@@ -388,7 +388,7 @@ redgres_postgres_half_made() {
   local dir
   [[ "$(redgres_journal_get cluster_state || true)" == creating ]] && redgres_postgres_datadir_used "$1" || return 1
   dir="$(redgres_postgres_datadir "$1")"
-  [[ ! -L "${dir}" && ! -e "${dir}/postmaster.opts" && ! -L "${dir}/postmaster.opts" ]]
+  [[ ! -L "${dir%/*}" && ! -L "${dir}" && ! -e "${dir}/postmaster.opts" && ! -L "${dir}/postmaster.opts" ]]
 }
 
 # ARG: VERSION. On AlmaLinux the folder itself belongs to the package.
@@ -1372,8 +1372,13 @@ def give(fd, mode):
     os.fchmod(fd, mode)
 
 
-def walk(folder_fd):
-    for name in os.listdir(folder_fd):
+# Every step down holds a file open. Redis Insight has a few; whoever made hundreds wants to end this.
+def walk(folder_fd, depth):
+    try:
+        names = os.listdir(folder_fd)
+    except OSError:
+        names = []
+    for name in names:
         try:
             kind = os.stat(name, dir_fd=folder_fd, follow_symlinks=False).st_mode
             if not (stat.S_ISREG(kind) or stat.S_ISDIR(kind)):
@@ -1385,7 +1390,8 @@ def walk(folder_fd):
             now = os.fstat(fd)
             if stat.S_ISDIR(now.st_mode):
                 give(fd, 0o770)
-                walk(fd)
+                if depth < 64:
+                    walk(fd, depth + 1)
             elif stat.S_ISREG(now.st_mode) and now.st_nlink == 1:
                 give(fd, now.st_mode & 0o770 | 0o660)
         finally:
@@ -1394,7 +1400,7 @@ def walk(folder_fd):
 
 top = os.open(folder, flags | os.O_DIRECTORY)
 try:
-    walk(top)
+    walk(top, 0)
 finally:
     os.close(top)
 PY

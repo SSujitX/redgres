@@ -146,7 +146,7 @@ roots_marker() { [[ -f "${closed}" && ! -L "${closed}" && "$(stat -c %u -- "${cl
 # file, and chown and chmod would follow it to any file of the server. A marker of root protects
 # nothing there either; the one of the web process itself stays. No directory, after an uninstall,
 # needs no marker.
-if [[ -k "${state_dir}" && "$(stat -c %u -- "${state_dir}")" == "${EUID}" ]] && ! roots_marker; then
+if [[ ! -L "${state_dir}" && -k "${state_dir}" && "$(stat -c %u -- "${state_dir}")" == "${EUID}" ]] && ! roots_marker; then
   marker_tmp="$(mktemp -- "${closed}.XXXXXXXX")"
   printf '%s\n' 1 >"${marker_tmp}"
   chown root:redgres "${marker_tmp}" 2>/dev/null || true

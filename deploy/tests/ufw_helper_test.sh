@@ -197,8 +197,18 @@ if [[ "${EUID}" -eq 0 ]]; then
   check 'nor in a sticky one of the web process' test "${rc}:$(state)" == '0:' -a ! -e "${work}/mktemp-calls"
   chown 0:0 "${work}/state"
 fi
-rm -f "${work}/bin/mktemp"
 chmod 1770 "${work}/state"
+# Nor when the directory is only a link to one.
+seed
+: >"${FAKE_UFW}/inactive"
+mv "${work}/state" "${work}/behind"
+ln -s "${work}/behind" "${work}/state"
+rc=0
+bash "${work}/helper.sh" >/dev/null 2>&1 || rc=$?
+check 'nor behind a link' test "${rc}:$(ls "${work}/behind")" == '0:' -a ! -e "${work}/mktemp-calls"
+rm -f "${work}/state"
+mv "${work}/behind" "${work}/state"
+rm -f "${work}/bin/mktemp"
 # The web process makes the directory again as fast as it can. Root wins, or the job says no and the
 # request stays, so that it runs again.
 seed
