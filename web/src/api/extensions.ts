@@ -32,7 +32,8 @@ export type ExtensionUse = { name: string; version: string };
 export type Extension = {
   /** What PostgreSQL calls it, as in CREATE EXTENSION. */
   name: string;
-  group: ExtensionGroup;
+  /** Empty for a group that this version of the page does not know. */
+  group: ExtensionGroup | "";
   /** It comes with PostgreSQL itself. */
   bundled: boolean;
   /** Its files are on this server. */
@@ -118,7 +119,7 @@ function parseExtension(raw: unknown): Extension | null {
   const from = record(raw);
   const group = oneOf(from?.group, extensionGroups);
   const databases = list(from?.databases)?.map(parseUse);
-  if (!from || typeof from.name !== "string" || from.name === "" || group === "" || typeof from.installed !== "boolean") {
+  if (!from || typeof from.name !== "string" || from.name === "" || typeof from.installed !== "boolean") {
     return null;
   }
   // Where it is on is never told in part: a database that is left out would look as if it were off there.

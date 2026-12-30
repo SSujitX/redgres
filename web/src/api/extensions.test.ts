@@ -54,6 +54,12 @@ describe("parseExtensions", () => {
     expect([newer(null), newer(undefined), newer("1.0.0")]).toEqual([null, null, null]);
   });
 
+  it("still reads the list when a later version puts an extension into a new group", () => {
+    const answer = parseExtensions(extensionsAnswer({ vector: { group: "other" as never } }));
+    expect(answer?.extensions).toHaveLength(usedExtensions.extensions.length);
+    expect(answer?.extensions.find(({ name }) => name === "vector")?.group).toBe("");
+  });
+
   it("takes the empty lists that Go writes as null", () => {
     const answer = parseExtensions({ available: false, reason: "not_managed", postgres: true, looked_at: null, extensions: null, databases: null });
     expect(answer).toMatchObject({ available: false, reason: "not_managed", lookedAt: null, preload: "", major: 0, extensions: [], databases: [] });
@@ -70,7 +76,6 @@ describe("parseExtensions", () => {
     ["extensions that are no list", { ...usedExtensions, extensions: { vector: {} } }],
     ["databases that are no list", { ...usedExtensions, databases: "shop" }],
     ["an extension without a name", extensionsAnswer({ vector: { name: "" } })],
-    ["an extension in a group that the page does not have", extensionsAnswer({ vector: { group: "other" as never } })],
     ["an extension of which nobody says whether it is installed", extensionsAnswer({ vector: { installed: undefined } })],
     ["an extension that is no record", { ...usedExtensions, extensions: [...usedExtensions.extensions, "vector"] }],
     [

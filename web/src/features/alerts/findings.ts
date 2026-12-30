@@ -25,7 +25,7 @@ function disk({ percent = 0, bytes = 0, holds = [] }: Params): string {
 const lackOf: Record<string, string> = { redis: "Redis", records: "the records of Redgres" };
 
 function lacking({ count = 0, holds = [] }: Params): string {
-  const lacks = [...(count > 0 ? [countOf(count, "database")] : []), ...holds.map((one) => lackOf[one])];
+  const lacks = [...(count > 0 ? [countOf(count, "database")] : []), ...holds.map((one) => lackOf[one] ?? "another part")];
   return lacks.length < 2 ? lacks.join("") : `${lacks.slice(0, -1).join(", ")} and ${lacks.at(-1)}`;
 }
 
@@ -81,6 +81,14 @@ const redisRefuses: Record<string, string> = {
   wrong_version: "Another version of Redis runs than Redgres expects, so Redgres does not use it.",
 };
 
+/** The sentence for a service that is down. A page that stays open while the server is updated can get a reason that it does not know. */
+function down(service: string, reason: string, refuses: Record<string, string>, silent: string): string {
+  if (Object.hasOwn(refuses, reason)) {
+    return refuses[reason];
+  }
+  return reason === "" || Object.hasOwn(refusalPlaces, reason) ? silent : `${service} does not work as it should. Load this page again to see why.`;
+}
+
 const wrongCertificate: Record<string, string> = {
   other: "The databases show a certificate that is not made for your domain. Programs that check it cannot connect.",
   no_tls: "The databases do not encrypt connections. Programs that ask for encryption cannot connect.",
@@ -121,15 +129,15 @@ const sentences: Record<string, string | ((params: Params, now: number) => strin
   postgres_down: ({ reason = "", account = "" }) =>
     reason === "other_program"
       ? taken("PostgreSQL", account, "no website can reach its database")
-      : (postgresRefuses[reason] ?? "PostgreSQL does not answer, so no website can reach its database."),
+      : down("PostgreSQL", reason, postgresRefuses, "PostgreSQL does not answer, so no website can reach its database."),
   pgbouncer_down: ({ reason = "", account = "" }) =>
     reason === "other_program"
       ? taken("PgBouncer", account, "applications with a pooled connection cannot reach their databases")
-      : (pgBouncerRefuses[reason] ?? "PgBouncer does not answer, so applications with a pooled connection cannot reach their databases."),
+      : down("PgBouncer", reason, pgBouncerRefuses, "PgBouncer does not answer, so applications with a pooled connection cannot reach their databases."),
   redis_down: ({ reason = "", account = "" }) =>
     reason === "other_program"
       ? taken("Redis", account, "caches, sessions and queues do not work")
-      : (redisRefuses[reason] ?? "Redis does not answer, so caches, sessions and queues do not work."),
+      : down("Redis", reason, redisRefuses, "Redis does not answer, so caches, sessions and queues do not work."),
   disk_databases: disk,
   disk_backups: disk,
   disk_system: disk,
@@ -180,8 +188,9 @@ const domain: Place = { label: "Domain & Network", to: { page: "domain" } };
 const logs: Place = { label: "Logs", to: { page: "logs" } };
 const activity: Place = { label: "Activity", to: { page: "postgres-activity" } };
 
-/** For a service that runs and refuses. A restart helps with none of these. */
+/** By the reason why a service is down. A restart helps only where nobody answers. */
 const refusalPlaces: Record<string, Place> = {
+  unreachable: restart,
   too_many_connections: activity,
   locks_full: activity,
   starting: logs,
@@ -191,7 +200,7 @@ const refusalPlaces: Record<string, Place> = {
   busy: { label: "Documentation", to: { page: "docs" } },
   other_program: { label: "Documentation", to: { page: "docs" } },
 };
-const service = ({ reason = "" }: Params) => refusalPlaces[reason] ?? restart;
+const service = ({ reason = "unreachable" }: Params) => (Object.hasOwn(refusalPlaces, reason) ? refusalPlaces[reason] : logs);
 
 const places: Record<string, Place | ((params: Params) => Place)> = {
   records_down: logs,

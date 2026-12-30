@@ -4,6 +4,7 @@ export type StatusComponent = {
   id: "redgres_state" | "postgres_direct" | "pgbouncer" | "redis" | "tool_links";
   /** `set_up` is about tools that this server cannot ask, so nobody knows whether they answer. */
   state: "ok" | "unavailable" | "not_configured" | "set_up";
+  /** Why it is unavailable. Only `unreachable` says that nobody answered. A later version can send one that is not known here. */
   reason?: string;
 };
 
@@ -55,20 +56,6 @@ const componentStates = {
   redis: new Set(["ok", "unavailable", "not_configured"]),
   tool_links: new Set(["ok", "unavailable", "not_configured", "set_up"]),
 } as const;
-/** Why a part is unavailable. Only the first says that nobody answered. */
-const unavailableReasons = new Set([
-  "unreachable",
-  "too_many_connections",
-  "locks_full",
-  "starting",
-  "auth_failed",
-  "permission_denied",
-  "wrong_version",
-  "busy",
-  "other_program",
-]);
-const componentKeys = new Set(["id", "state", "reason"]);
-const payloadKeys = new Set(["components", "findings", "request_id"]);
 const requestIDPattern = /^[0-9a-f]{32}$/;
 
 function isStatusComponents(value: unknown): value is StatusComponent[] {
@@ -80,14 +67,11 @@ function isStatusComponents(value: unknown): value is StatusComponent[] {
       return false;
     }
     const record = component as Record<string, unknown>;
-    if (Object.keys(record).some((key) => !componentKeys.has(key))) {
-      return false;
-    }
     const expectedID = componentIDs[index];
     if (record.id !== expectedID || typeof record.state !== "string" || !componentStates[expectedID].has(record.state)) {
       return false;
     }
-    return record.state === "unavailable" ? typeof record.reason === "string" && unavailableReasons.has(record.reason) : record.reason === undefined;
+    return record.state === "unavailable" ? typeof record.reason === "string" && record.reason !== "" : record.reason === undefined;
   });
 }
 
@@ -110,14 +94,15 @@ function isFindings(value: unknown): value is Finding[] {
   );
 }
 
+/**
+ * What this page needs has to be right. A page that stays open while the server is updated also gets what a later
+ * version adds, such as a new reason or field, and that is no reason to show nothing.
+ */
 export function isStatusPayload(value: unknown): value is StatusPayload {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     return false;
   }
   const record = value as Record<string, unknown>;
-  if (Object.keys(record).some((key) => !payloadKeys.has(key))) {
-    return false;
-  }
   return (
     typeof record.request_id === "string" &&
     requestIDPattern.test(record.request_id) &&

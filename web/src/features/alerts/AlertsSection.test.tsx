@@ -192,6 +192,17 @@ it("does not offer a sixth way", async () => {
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
+it("shows a way of a later version, which can be tested and removed but not changed here", async () => {
+  serve({ ...nothing, ways: [{ ...topic, kind: "matrix" as never }] });
+  render(<Section />);
+  await screen.findByRole("heading", { level: 3, name: "matrix" });
+  expect(
+    row("matrix")
+      .getAllByRole("button")
+      .map((button) => button.textContent),
+  ).toEqual(["Test", "Remove"]);
+});
+
 it("calls a watch service once when it is set up, and turns it off with an empty address", async () => {
   const state = { ...nothing };
   const calls = serve(state, ({ method, path, body }) => {

@@ -8428,6 +8428,7 @@ describe("App session and login", () => {
     ["busy", "Redis is busy with the script of one application, so the ACL users cannot be listed."],
     ["other_program", "Another program of this server has the port of Redis, so the ACL users cannot be listed. Overview says which account it runs as."],
     ["permission_denied", "Redis does not let Redgres read its users, so the ACL users cannot be listed."],
+    ["reason_of_a_later_version", "Redis does not work as it should, so the ACL users cannot be listed. Load this page again to see why."],
   ] as const)("shows unavailable %s without an empty ACL user list", async (reason, copy) => {
     stubFetch((url) => {
       if (url.includes("/api/v1/session")) {

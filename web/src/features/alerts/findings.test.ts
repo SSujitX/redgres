@@ -52,6 +52,21 @@ it("names who holds the most locks, when the server knows it", () => {
   expect(holderOf({ id: "connections", params: { database: "shop", user: "app_shop" } })).toBe("");
 });
 
+it("says without a guess that a service has a reason of a later version", () => {
+  const services = { postgres_down: "PostgreSQL", pgbouncer_down: "PgBouncer", redis_down: "Redis" };
+  for (const [id, service] of Object.entries(services)) {
+    for (const reason of ["tired", "constructor"]) {
+      const finding = { id, params: { reason } };
+      expect(sentenceOf(finding, 0)).toBe(`${service} does not work as it should. Load this page again to see why.`);
+      expect(placeOf(finding)?.to.page).toBe("logs");
+    }
+    expect(sentenceOf({ id, params: { reason: "unreachable" } }, 0)).toContain(`${service} does not answer`);
+  }
+  expect(sentenceOf({ id: "backup", params: { reason: "incomplete", count: 1, holds: ["redis", "mail"] } }, 0)).toBe(
+    "The last backup has no good copy of 1 database, Redis and another part.",
+  );
+});
+
 it("still says something about one that it does not know", () => {
   expect(sentenceOf({ id: "constructor", params: {} }, 0)).toBe("Something needs a look.");
   expect(placeOf({ id: "constructor", params: {} })).toBeNull();
