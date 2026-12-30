@@ -18,8 +18,10 @@
   max-width: 100%;
 }
 
+/* As high as WCAG asks for, in a line that stays as high as its words. */
 .link-button {
-  padding: 0;
+  margin-block: -2px;
+  padding: 2px 0;
   border: 0;
   background: none;
   color: var(--ink);

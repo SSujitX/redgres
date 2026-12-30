@@ -47,7 +47,9 @@ export default function KeyTicket({ name, secret, copied, onCopied, onDismiss }:
         <div>
           <dt>{displayText(name)}</dt>
           <dd className="bidi-isolate identifier">{secret}</dd>
-          <CopyButton label="Copy the key" copied={result === "copied"} onClick={() => void copy()} />
+          <dd className="ticket-copy">
+            <CopyButton label="Copy the key" copied={result === "copied"} onClick={() => void copy()} />
+          </dd>
         </div>
       </dl>
       <p className={result === "failed" ? "form-error" : "visually-hidden"} role={result === "failed" ? "alert" : "status"}>

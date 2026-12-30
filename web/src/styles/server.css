@@ -296,9 +296,9 @@
   font-size: var(--text-sm);
 }
 
+/* Old values lose their colors, and stay as easy to read as they were. */
 [data-stale] {
-  opacity: 0.5;
-  transition: opacity var(--motion-base) ease;
+  filter: grayscale(1);
 }
 
 .stats-problems {
@@ -1045,7 +1045,7 @@
 }
 
 .care-part .link-button {
-  margin-top: 4px;
+  margin-top: 2px;
   font-size: var(--text-sm);
 }
 

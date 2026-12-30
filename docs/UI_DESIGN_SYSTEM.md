@@ -60,7 +60,7 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 - Radius: 6px for a part inside a control, 8px controls, 12px surfaces, 16px dialogs.
 - Only things that float (menus, dialogs, tooltips) have a shadow.
 - Controls are 36px high for a mouse, and 44px for touch and on every screen under 768px (`--control`). Text fields in a form are 40px, those in a toolbar (search, filter) 36px, and the page-size menu 28px. All of them grow to 44px in the same cases.
-- What stands closer than 44px for touch, like a link in a text, keeps its look and gets the room around it (`.link-button`, `.doc-link`). Two links in one text get less of it, because they can stand below each other and neither may lie over the other.
+- What stands closer than 44px for touch, like a link in a text, keeps its look and gets the room around it (`.link-button`, `.doc-link`). Two links in one text get less of it, because they can stand below each other and neither may lie over the other. Nothing that can be pressed is smaller than 24px, the least that WCAG 2.2 allows: `.link-button` and `.switch` are as high as that.
 - Every text field and list has letters of 16px (`--text-md`) for touch and under 768px, the sign-in included; with smaller ones iOS zooms into the page. One rule in `components.css` says so for all of them. Do not set a size of its own on a field for these cases.
 - Page content is at most 1720px wide (`--content-width`) and centred in the space beside the sidebar. The top bar uses the same two edges (`--edge-space`). The measure is the same on every page, so nothing moves sideways between them, and lines, tables and controls end at the same right edge everywhere; text keeps its own shorter measure.
 - Icons: Phosphor, regular weight, solid for the current page (`Icon`). PostgreSQL and Redis use their own marks (`EngineMark`), and the server has one of the same weight for the menu (`TreeMark`). No two pages of the menu share an icon. An icon button without visible text needs an accessible name and a `title`; the rail shows its own label instead.
@@ -82,7 +82,7 @@ The fonts are bundled (OFL-1.1, Latin subset, 83 KB); the Content-Security-Polic
 | `Dialog`, `DialogError` | Every dialog: title, intro, body, actions. It keeps focus, locks its fields while a request runs, returns focus, shows its error beside its buttons, and asks before it drops what was typed (`unsaved`). See section 6 |
 | `DestructiveDialog` | A `Dialog` that takes the typed name and the owner's Redgres password |
 | `RotateDialog` | A `Dialog` that takes the typed name, for both engines |
-| `CopyButton` | Copy with an icon. It becomes "Copied" in the same place and at the same size, also when longer words stood there. When the browser refuses, the text beside it begins with "The browser did not allow copying." (`copyRefused`) and says what to do |
+| `CopyButton` | Copy with an icon. It becomes "Copied" in the same place and at the same size, also when longer words stood there, and its name says it too ("Copy Pooled URL: Copied"). When the browser refuses, the text beside it begins with "The browser did not allow copying." (`copyRefused`) and says what to do |
 | `UrlText` | A URL in the page. It wraps after a separator, not inside a name |
 | `NameText` | A database, role, table, user or key name that may be long. It wraps after `_`, `.`, `-` or `:`, not inside a word |
 | `AddressText` | An IP address or a network. An IPv4 one stays in one piece with its mask, an IPv6 one wraps only after a colon, and a host name wraps like a name |
@@ -239,7 +239,11 @@ One title, at most one sentence that helps the owner, at most one primary action
 - Labels above fields, hints below, 6px and 10px apart. An example belongs in the hint, not in a placeholder. A rule that can be checked in the page is said before sending. In a `NameField` it stands below the field from the start and turns into the problem, so nothing moves. Dialog actions: confirm on the right, Cancel left of it; on phones both share the width.
 - Command allow-lists use `.command-checklist`: labeled checkboxes in columns.
 - A button that is disabled or waiting does not answer the pointer.
-- While a request runs the button keeps its place and width, and focus stays where it was: use `aria-disabled`/`readOnly`, or restore focus when the request ends. A waiting button that has the focus fades its words, its edge and its ground, and not its ring.
+- While a request runs the button keeps its place and width, and focus stays where it was: use `aria-disabled`/`readOnly`, or restore focus when the request ends. A waiting button that has the focus fades its words, its edge and its ground, and not its ring. A button with `disabled` loses the focus, and with it the place of whoever works with the keys.
+- The name of a control begins with the words that stand on it, so that somebody who speaks to the page can say them. Leave `aria-label` away where the words are enough.
+- What has the focus has a ring, or as a field a border in `focus`. `components.css` gives that also to a field whose page draws its border itself.
+- Values that are old because the server does not answer lose their colors (`data-stale`) and nothing else: faded, they were too faint to read.
+- Text is cut only where a press or the title shows the whole of it. The list of these places is `shortened` in `web/e2e/accessibility.ts`.
 - Buttons below each other have one width, at least 8 px more than the longest of them needs: letters are not equally wide on every computer.
 
 ### High contrast
@@ -293,7 +297,7 @@ Before a UI slice is accepted:
 
 1. Map it to PRD requirements and use real Redgres terminology/content.
 2. Use shared tokens and shell primitives; do not create page-local visual systems.
-3. Capture and inspect at least 360×800, 768×1024, 1280×800, and 1600×1000, plus 200% zoom for a core workflow.
+3. Capture and inspect at least 320×640, 768×1024, 1280×800, and 1600×1000, plus 200% zoom for a core workflow. Add each new page, state and window to `web/e2e/views.ts`: `bun run test:a11y` goes through all of them ([TESTING.md](TESTING.md), "Accessibility").
 4. Verify keyboard order, visible focus, drawer/dialog focus behavior, screen-reader labels/announcements, touch targets, contrast, and reduced motion.
 5. Test loading, empty, error, degraded dependency, long identifier, dense data, session expiry, and credential clearing states.
 6. Run frontend unit/component tests, production build, and browser-level responsive checks from [TESTING.md](TESTING.md).

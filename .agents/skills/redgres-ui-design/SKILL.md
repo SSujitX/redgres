@@ -31,6 +31,6 @@ Security UX is part of correctness. Keep credentials local/ephemeral and clear t
 
 ## Verification
 
-Use real Redgres content, including long identifiers and degraded states. Inspect 360×800, 768×1024, 1280×800, and 1600×1000 plus 200% zoom. Verify keyboard/focus, screen-reader naming, contrast, touch targets, reduced motion, mobile safe areas, bounded table overflow, loading/empty/error states, session expiry, and credential clearing.
+Use real Redgres content, including long identifiers and degraded states. Inspect 320×640, 768×1024, 1280×800, and 1600×1000 plus 200% zoom. Verify keyboard/focus, screen-reader naming, contrast, touch targets, reduced motion, mobile safe areas, bounded table overflow, loading/empty/error states, session expiry, and credential clearing.
 
 Run the focused frontend tests and production build from `docs/TESTING.md`. For implementation handoff, report screenshots/viewports inspected, commands/results, unmet states, and any spec/API gap. Do not claim quality from a single desktop screenshot.

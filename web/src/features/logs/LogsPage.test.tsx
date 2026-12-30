@@ -124,6 +124,26 @@ it("shows only on a cut line that there is more", async () => {
   width.mockRestore();
 });
 
+it("says so of a line whose origin is cut, too", async () => {
+  const width = vi.spyOn(Element.prototype, "scrollWidth", "get").mockImplementation(function (this: Element) {
+    return this.matches(".log-from") && this.textContent?.includes("statistics") ? 900 : 0;
+  });
+  answer = () =>
+    Response.json({
+      entries: ["statistics_of_the_shop@storefront", "app@storefront"].map((origin, index) => ({ ...line(String(index), "info", "a line"), origin })),
+      older: "",
+      newest: "p1",
+      partial: false,
+    });
+  render(<LogsPage />);
+  fireEvent.click(within(await screen.findByRole("navigation", { name: "Logs" })).getByRole("button", { name: "Database server" }));
+  await screen.findAllByText("a line");
+  const [long, short] = [...document.querySelectorAll(".log-line")];
+  expect(long).toHaveAttribute("data-cut");
+  expect(short).not.toHaveAttribute("data-cut");
+  width.mockRestore();
+});
+
 it("keeps user and database on every line of the database server, and says one origin of another log once", async () => {
   const from = (origin: string) => () => Response.json({ entries: [{ ...line("1", "info", "a line"), origin }], older: "", newest: "p1", partial: false });
   const columnHidden = () => document.querySelector(".log-lines")?.classList.contains("log-lines-one-origin");

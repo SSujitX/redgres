@@ -58,8 +58,8 @@
   border-left: 1px solid var(--line-strong);
 }
 
-.activity-row[data-ended] > .activity-copy {
-  opacity: 0.55;
+.activity-row[data-ended] > .activity-copy * {
+  color: var(--muted);
 }
 
 .activity-copy {
@@ -96,13 +96,9 @@
 }
 
 .activity-query {
-  display: -webkit-box;
   max-width: 110ch;
   margin-top: 6px;
-  overflow: hidden;
   font-size: var(--text-sm);
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
 }
 
 .activity-acts {
@@ -236,11 +232,8 @@
 }
 
 .activity-text {
-  display: -webkit-box;
+  display: block;
   max-width: 110ch;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
 }
 
 .activity-late {

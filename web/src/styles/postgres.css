@@ -231,7 +231,7 @@
   white-space: nowrap;
 }
 
-.ticket-rows > div > :is(.copy-button, .ticket-copy) {
+.ticket-rows .ticket-copy {
   grid-area: 1 / 2 / span 2;
   user-select: none;
 }
