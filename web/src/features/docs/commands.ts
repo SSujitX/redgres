@@ -61,7 +61,8 @@ export const commandGroups: readonly { id: CommandGroupId; title: string }[] = [
 
 const psql = "runuser -u postgres -- psql -P pager=off";
 const redisCli = 'REDISCLI_AUTH="$(cat /etc/redgres/redis.pass)" docker exec -e REDISCLI_AUTH redgres-redis redis-cli';
-const poolerSql = 'PGREQUIREAUTH=scram-sha-256 PGPASSWORD="$(cat /etc/redgres/postgres.pass)" psql -h 127.0.0.1 -p 6432 -U redgres_admin -d pgbouncer -P pager=off -c';
+const poolerSql =
+  'PGREQUIREAUTH=scram-sha-256 PGPASSWORD="$(cat /etc/redgres/postgres.pass)" psql -h 127.0.0.1 -p 6432 -U redgres_admin -d pgbouncer -P pager=off -c';
 const raw = "https://raw.githubusercontent.com/SSujitX/redgres/master";
 
 /**
