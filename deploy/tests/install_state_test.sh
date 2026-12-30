@@ -866,6 +866,15 @@ t 'an update gives a running connector the unprivileged unit, once' '
   redgres_install_domain_runtime
   [[ "$(grep -c "^restart cloudflared-redgres.service" "${W}/log")" -eq 1 ]]'
 
+t 'an update asks the package servers while the console runs, and does without them' '
+  # For the accounts that are not root, too.
+  eval "$(declare -f redgres_refresh_domain_packages | sed "s/\${EUID}/0/; s#-x /usr/bin/apt-get#1 -eq 1#")"
+  redgres_install_domain_packages() { echo asked >>"${W}/log"; return 1; }
+  redgres_package_installed() { [[ " ${HERE} " == *" $1 "* ]]; }
+  HERE="cloudflared certbot python3-certbot-dns-cloudflare"; prints "package refresh not applied" redgres_refresh_domain_packages; [[ "$(<"${W}/log")" == asked ]]
+  HERE="cloudflared certbot"; fails redgres_refresh_domain_packages; REDGRES_DOMAIN_PACKAGES_OPTIONAL=1 redgres_refresh_domain_packages
+  : >"${W}/log"; REDGRES_SKIP_DOMAIN_PACKAGES=1 redgres_refresh_domain_packages; [[ ! -s "${W}/log" ]]'
+
 # --- bootstrap source ---
 env_stubs='
   redgres_bootstrap_base_url() { echo http://203.0.113.9:8989; }
@@ -1397,7 +1406,7 @@ steps='
   redgres_locate_extracted_binary() { printf "%s/redgres" "$1"; }; redgres_locate_extracted_version() { printf "%s/VERSION" "$1"; }
   for step in lock_releases refuse_while_restoring env_sane recover_unfinished update_verify_checksum adopt_legacy_vault_secret chmod_opt_layout \
     finish_restore snapshot_rollback_runtime restore_rollback_runtime clear_requests drop_renewal_requests drop_backup_requests fit_older_backup_timer note_unfinished forget_unfinished \
-    write_unit_file release_state_folder ensure_domain_secret_env fetch_expert_tools update_expert_tools install_domain_runtime install_bootstrap_ufw_helper \
+    write_unit_file release_state_folder ensure_domain_secret_env fetch_expert_tools update_expert_tools refresh_domain_packages install_domain_runtime install_bootstrap_ufw_helper \
     ensure_backup_env answers start_triggers sync_backup_units ensure_postgres_extensions sync_helper_units ensure_activity_rights prune_releases prune_release_downloads \
     redis_acl_notice redis_log_limit update_limits update_redis_conf limits_notice update_swap swap_notice redis_network redis_network_notice; do
     eval "redgres_${step}() { echo ${step} \"\$(basename \"\$(readlink \"\${link}\")\")\" >>\"\${W}/calls\"; }"
@@ -1411,6 +1420,15 @@ steps='
   put_in_order() { before "finish_restore 1.5.0" "stop redgres.service"; before "stop redgres.service" "drop_backup_requests 1.5.0"; at "fit_older_backup_timer 1.5.0" >/dev/null; }
   REDGRES_OPT_ROOT=/opt/redgres REDGRES_UNFINISHED=0
 '
+t 'an update asks the package servers before the console stops, and only then' "${steps}"'
+  program "${W}/from" "backup run, backup restore-job"; echo 1.5.1 >"${W}/from/VERSION"
+  eval "$(declare -f redgres_install_domain_runtime | sed "s/echo install_domain_runtime/echo install_domain_runtime_\${REDGRES_SKIP_DOMAIN_PACKAGES}/")"
+  ( redgres_update_apply "${W}/any.tar.gz" ) >"${W}/out"
+  before "refresh_domain_packages 1.5.0" "stop redgres.service"; before "stop redgres.service" "install_domain_runtime_1 1.5.1"
+  # One of the programs is missing, and there is no network.
+  ln -sfn "${releases}/1.5.0" "${link}"; rm "${W}/calls"; redgres_refresh_domain_packages() { return 1; }
+  fails redgres_update_apply "${W}/any.tar.gz"; said "The console was not stopped"; ! grep "stop redgres.service" "${W}/calls" || exit 1
+  [[ "$(readlink "${link}")" == "${releases}/1.5.0" ]]'
 t 'an update to a version without restores finishes the last one, and leaves no request' "${steps}"'
   program "${W}/from" "backup run"; echo 1.4.0 >"${W}/from/VERSION"
   ( redgres_update_apply "${W}/any.tar.gz" ) >"${W}/out"; [[ "$(readlink "${link}")" == "${releases}/1.4.0" ]]; put_in_order

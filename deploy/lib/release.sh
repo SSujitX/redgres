@@ -1051,6 +1051,7 @@ redgres_drop_renewal_requests() {
 redgres_update_apply() {
   local release_path="$1" repair="${2:-0}"
   local staging version dest binary_src version_src previous='' current_link releases_dir restores=1 expert_tools=0
+  local REDGRES_SKIP_DOMAIN_PACKAGES="${REDGRES_SKIP_DOMAIN_PACKAGES:-}"
 
   redgres_lock_releases
   redgres_refuse_while_restoring
@@ -1152,6 +1153,11 @@ UNCHANGED
   ! redgres_updates_expert_tools || expert_tools=1
   # The longest part of an update, so it comes before the console stops.
   [[ "${expert_tools}" -eq 0 || -z "${previous}" ]] || redgres_fetch_expert_tools || expert_tools=0
+  if [[ -n "${previous}" ]] && declare -F redgres_refresh_domain_packages >/dev/null 2>&1; then
+    redgres_refresh_domain_packages ||
+      redgres_die 'cloudflared or certbot is missing here and could not be installed. The console was not stopped, and the version before runs'
+    REDGRES_SKIP_DOMAIN_PACKAGES=1
+  fi
 
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" && -n "${previous}" ]]; then
     redgres_snapshot_rollback_runtime "${previous}" || redgres_die 'could not snapshot version-matched rollback runtime'
