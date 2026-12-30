@@ -83,6 +83,12 @@ describe("the order", () => {
     expect(situation(rows)).toBe("1 connection keeps 1 other waiting.");
     expect(situation(rows.slice(2))).toBe("2 connections hold many locks.");
     expect(lengths(rows[3].session)).toEqual([["Locks", "300"]]);
+    // A program that is between two queries did not leave its transaction open.
+    const open = (more: Partial<ActivitySession>) => detail({ ...rows[3], session: session(2, { state: "open", locks: 300, ...more }) });
+    expect([open({ seconds: 0, transaction_seconds: 40 }), open({ seconds: 80, transaction_seconds: 200 })]).toEqual([
+      "Its transaction has been open for 40 seconds, and it goes on working.",
+      "Its transaction has been open for 3 minutes, and nothing has run in it for 1 minute.",
+    ]);
     // It runs one query after the other, and stays the same row.
     expect(pids(arrange([session(2, { id: "2-1-0-7", locks: 300 })], rows.slice(3, 4), false))).toEqual(["2"]);
   });

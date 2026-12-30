@@ -110,7 +110,9 @@ export function detail(row: ActivityRow): string {
     // Its first line says it already when nobody waits.
     const holds = session.waits === "lock" || waiting > 0 || session.blocks ? `It holds ${countOf(session.locks, "lock")}.` : "";
     const does = runsNow(session) ? `Its query has been running for ${lasted(session.seconds)}.` : session.state === "idle" ? "Nothing runs in it." : "";
-    return [holds, detail({ ...row, session: { ...session, locks: 0 } }) || does].filter(Boolean).join(" ");
+    // An open transaction is here also when its program only thinks between two queries. So it says for how long, as below.
+    const rest = detail({ ...row, session: { ...session, locks: 0, blocks: session.blocks || session.state === "open" } });
+    return [holds, rest || does].filter(Boolean).join(" ");
   }
   const time = lasted(session.seconds);
   if (session.waits === "lock") {
