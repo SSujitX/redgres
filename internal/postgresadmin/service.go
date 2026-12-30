@@ -624,7 +624,7 @@ func mapCatalogError(err error) error {
 	if errors.As(err, &field) || errors.As(err, &refused) {
 		return err
 	}
-	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrInvalidIdentifier) || errors.Is(err, ErrUnavailable) || errors.Is(err, ErrNotConfigured) || errors.Is(err, ErrVaultUnavailable) || errors.Is(err, ErrProtected) || errors.Is(err, ErrConflict) || errors.Is(err, ErrOperationInProgress) || errors.Is(err, ErrVaultUnsynced) {
+	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrInvalidIdentifier) || errors.Is(err, ErrUnavailable) || errors.Is(err, ErrNotConfigured) || errors.Is(err, ErrVaultUnavailable) || errors.Is(err, ErrProtected) || errors.Is(err, ErrConflict) || errors.Is(err, ErrOperationInProgress) {
 		return err
 	}
 	return ErrUnavailable

@@ -230,10 +230,10 @@ func TestPostgresCreateMissingVaultKeyIs503NoDDL(t *testing.T) {
 	}
 }
 
-func TestPostgresCreateVaultInsertFailureCompensates(t *testing.T) {
+func TestPostgresCreateWithoutSavedPasswordMakesNoDatabase(t *testing.T) {
 	fx := loadPython49(t)
 	canary := "postgresql://canary-token:secret@10.0.0.1/db"
-	cat := &postgresadmin.MemoryCatalog{InsertCredentialErr: errors.New(canary)}
+	cat := &postgresadmin.MemoryCatalog{CreateRoleErr: errors.New(canary)}
 	srv := createServer(t, cat, secrets.DeriveVaultKey(fx.SessionSecret))
 	seedOwner(t, srv)
 	h := srv.Handler()
@@ -246,8 +246,8 @@ func TestPostgresCreateVaultInsertFailureCompensates(t *testing.T) {
 	if strings.Contains(rec.Body.String(), "canary-token") || strings.Contains(rec.Body.String(), fx.ASCII.Token) || strings.Contains(rec.Body.String(), `"credential"`) {
 		t.Fatalf("leaked canary: %s", rec.Body.String())
 	}
-	if cat.DropDatabaseCalls != 1 || cat.DropRoleCalls != 1 {
-		t.Fatalf("compensate drops db=%d role=%d", cat.DropDatabaseCalls, cat.DropRoleCalls)
+	if cat.CreateDatabaseCalls != 0 {
+		t.Fatal("a database was made for a password that is not saved")
 	}
 }
 
@@ -364,8 +364,8 @@ func TestPostgresCreateAuditFailClosed(t *testing.T) {
 	if strings.Contains(rec.Body.String(), `"credential"`) || strings.Contains(rec.Body.String(), `"password"`) {
 		t.Fatalf("audit failure returned credential: %s", rec.Body.String())
 	}
-	if cat.InsertCalls != 1 {
-		t.Fatalf("cluster+vault must remain: inserts=%d drops db=%d role=%d", cat.InsertCalls, cat.DropDatabaseCalls, cat.DropRoleCalls)
+	if len(cat.InsertedVault) != 1 {
+		t.Fatalf("cluster+vault must remain: inserts=%d drops db=%d role=%d", len(cat.InsertedVault), cat.DropDatabaseCalls, cat.DropRoleCalls)
 	}
 	if cat.DropDatabaseCalls != 0 || cat.DropRoleCalls != 0 {
 		t.Fatal("audit-fail must not compensate")

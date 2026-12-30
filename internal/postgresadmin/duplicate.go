@@ -532,16 +532,15 @@ func (s *Service) Duplicate(ctx context.Context, source, database, owner string)
 	marker := duplicateMarker(id)
 	created, err := s.cloneDatabase(ctx, source, database, owner, marker, func(context.Context, operations.Phase) error { return nil })
 	if err != nil {
-		s.compensateCreate(ctx, database, owner, marker, true)
+		s.compensateCreate(ctx, database, owner, marker)
 		return CreatedDatabase{}, err
 	}
 	return created, nil
 }
 
-// cloneDatabase creates the role, the copy and the vault row. It leaves whatever
-// it made in place on failure; the caller removes it by marker. The vault row is
-// written last, after every check, so its presence in PhaseVaulting proves that
-// the duplicate is complete.
+// cloneDatabase creates the role with its saved password, and the copy. It leaves
+// whatever it made in place on failure; the caller removes it by marker. PhaseVaulting
+// is entered last, after every check, so it proves that the duplicate is complete.
 func (s *Service) cloneDatabase(ctx context.Context, source, database, owner, marker string, enter func(context.Context, operations.Phase) error) (CreatedDatabase, error) {
 	password, err := GeneratePassword()
 	if err != nil {
@@ -556,7 +555,7 @@ func (s *Service) cloneDatabase(ctx context.Context, source, database, owner, ma
 		return CreatedDatabase{}, mapCatalogError(err)
 	}
 
-	if err := s.catalog.CreateRole(ctx, owner, password, marker); err != nil {
+	if err := s.catalog.CreateRole(ctx, owner, password, token, marker); err != nil {
 		return CreatedDatabase{}, mapCatalogError(err)
 	}
 	admin := s.policy.AdminUser()
@@ -596,9 +595,6 @@ func (s *Service) cloneDatabase(ctx context.Context, source, database, owner, ma
 
 	if err := enter(ctx, operations.PhaseVaulting); err != nil {
 		return CreatedDatabase{}, ErrUnavailable
-	}
-	if err := s.catalog.InsertCredential(ctx, owner, token); err != nil {
-		return CreatedDatabase{}, mapCatalogError(err)
 	}
 	return CreatedDatabase{Database: database, Owner: owner, Password: password}, nil
 }

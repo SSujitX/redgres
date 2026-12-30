@@ -292,44 +292,48 @@ func TestPostgresRotateAuditMetadataOnly(t *testing.T) {
 	}
 }
 
-func TestPostgresRotateVaultFailAfterAlterIs503NoCredential(t *testing.T) {
+func TestPostgresRotateFailureIs503NoCredential(t *testing.T) {
 	fx := loadPython49(t)
 	canary := "postgresql://canary-rotate-secret@10.0.0.1/db"
-	cat := &postgresadmin.MemoryCatalog{
-		Rows:                []postgresadmin.CatalogRow{rotateRow()},
-		UpsertCredentialErr: errors.New(canary),
-	}
-	srv := rotateServer(t, cat, secrets.DeriveVaultKey(fx.SessionSecret))
-	seedOwner(t, srv)
-	h := srv.Handler()
-	cookie, csrf := login(t, h)
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, authed(http.MethodPost, postgresRotatePath, cookie, csrf, postgresRotateBody))
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("status = %d %s", rec.Code, rec.Body.String())
-	}
-	var body errorBody
-	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
-		t.Fatal(err)
-	}
-	if body.Error.Code != CodeDependencyUnavailable || body.Error.Message != postgresRotateVaultUnsyncedMessage {
-		t.Fatalf("error = %#v", body.Error)
-	}
-	if strings.Contains(rec.Body.String(), `"credential"`) || strings.Contains(rec.Body.String(), `"password"`) || strings.Contains(rec.Body.String(), canary) {
-		t.Fatalf("503 leaked credential: %s", rec.Body.String())
-	}
-	if cat.AlterRolePasswordCalls != 1 {
-		t.Fatalf("re-ALTER: %d", cat.AlterRolePasswordCalls)
-	}
-	var outcome, metadata string
-	if err := srv.db.QueryRow(`SELECT outcome, metadata FROM audit_events WHERE action = 'postgres.credential.rotate' ORDER BY id DESC LIMIT 1`).Scan(&outcome, &metadata); err != nil {
-		t.Fatal(err)
-	}
-	if outcome != "failure" {
-		t.Fatalf("outcome = %s", outcome)
-	}
-	if strings.Contains(metadata, canary) {
-		t.Fatalf("audit leaked canary: %s", metadata)
+	for name, tc := range map[string]struct {
+		cat     postgresadmin.MemoryCatalog
+		code    string
+		message string
+		audited int
+	}{
+		"nothing changed": {postgresadmin.MemoryCatalog{AlterRolePasswordErr: errors.New(canary)}, CodeDependencyUnavailable, "nothing was changed", 0},
+		"unknown":         {postgresadmin.MemoryCatalog{AlterRolePasswordLost: true}, CodeOutcomeUnknown, "may have been changed. Reveal it", 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cat := tc.cat
+			cat.Rows = []postgresadmin.CatalogRow{rotateRow()}
+			srv := rotateServer(t, &cat, secrets.DeriveVaultKey(fx.SessionSecret))
+			seedOwner(t, srv)
+			h := srv.Handler()
+			cookie, csrf := login(t, h)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, authed(http.MethodPost, postgresRotatePath, cookie, csrf, postgresRotateBody))
+			if rec.Code != http.StatusServiceUnavailable {
+				t.Fatalf("status = %d %s", rec.Code, rec.Body.String())
+			}
+			var body errorBody
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+				t.Fatal(err)
+			}
+			if body.Error.Code != tc.code || !strings.Contains(body.Error.Message, tc.message) {
+				t.Fatalf("error = %#v", body.Error)
+			}
+			if strings.Contains(rec.Body.String(), `"credential"`) || strings.Contains(rec.Body.String(), `"password"`) || strings.Contains(rec.Body.String(), canary) {
+				t.Fatalf("503 leaked credential: %s", rec.Body.String())
+			}
+			var audited int
+			if err := srv.db.QueryRow(`SELECT count(*) FROM audit_events WHERE action = 'postgres.credential.rotate' AND outcome = 'failure' AND metadata NOT LIKE '%canary%'`).Scan(&audited); err != nil {
+				t.Fatal(err)
+			}
+			if audited != tc.audited {
+				t.Fatalf("audit events = %d", audited)
+			}
+		})
 	}
 }
 

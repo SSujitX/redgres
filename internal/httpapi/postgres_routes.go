@@ -15,8 +15,8 @@ import (
 )
 
 // Handler bounds plus the detached work that may follow them (outcome checks,
-// compensation, vault save, post-drop cleanup) stay below 90 seconds, inside the
-// response budget of longRequest.
+// compensation, post-drop cleanup) stay below 90 seconds, inside the response
+// budget of longRequest.
 const postgresCreateTimeout = 45 * time.Second
 const postgresRotateTimeout = 45 * time.Second
 const postgresRowsDeleteTimeout = 75 * time.Second
@@ -29,7 +29,6 @@ const postgresRowsDeleteConfirmMessage = "Type the exact table name to confirm d
 const postgresRowsDeletePKValuesMessage = "Select between 1 and 500 primary key values."
 const postgresRotateConfirmMessage = "Type the database name exactly to confirm rotation"
 const postgresRotateInProgressMessage = "A password rotation is already in progress for this role."
-const postgresRotateVaultUnsyncedMessage = "The PostgreSQL password was changed but the vault could not be saved. Rotate again."
 const postgresDuplicateInProgressMessage = "A database duplicate is already in progress."
 const postgresDuplicateIsolationMessage = "The source database ownership or CONNECT ACL changed during duplicate. The clone was rolled back."
 const postgresDuplicateSameNameMessage = "The copy must use a new database name."
@@ -276,9 +275,9 @@ func (s *Server) handlePostgresCredentialsRotate(w http.ResponseWriter, r *http.
 	defer cancel()
 	rotated, err := s.postgres.Rotate(ctx, name)
 	if err != nil {
-		var unsynced postgresadmin.VaultUnsynced
-		if errors.As(err, &unsynced) {
-			_ = s.audit.Record(actor, "postgres.credential.rotate", unsynced.Database, "failure", requestID(r), requestClientIP(r), map[string]any{"database": unsynced.Database, "owner": unsynced.Owner})
+		var unknown postgresadmin.OutcomeUnknown
+		if errors.As(err, &unknown) {
+			_ = s.audit.Record(actor, "postgres.credential.rotate", name, "failure", requestID(r), requestClientIP(r), meta)
 		}
 		s.writePostgresError(w, r, err)
 		return
@@ -708,8 +707,6 @@ func (s *Server) writePostgresError(w http.ResponseWriter, r *http.Request, err 
 		s.writeError(w, r, http.StatusForbidden, CodeProtectedResource, "This PostgreSQL name is protected")
 	case errors.Is(err, postgresadmin.ErrOperationInProgress):
 		s.writeError(w, r, http.StatusConflict, CodeOperationInProgress, postgresRotateInProgressMessage)
-	case errors.Is(err, postgresadmin.ErrVaultUnsynced):
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, postgresRotateVaultUnsyncedMessage)
 	case errors.Is(err, postgresadmin.ErrConflict):
 		var conflict postgresadmin.Conflict
 		if errors.As(err, &conflict) && conflict.Field != "" {

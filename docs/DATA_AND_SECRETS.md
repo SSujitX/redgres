@@ -94,7 +94,7 @@ How Redgres uses the vault:
 - `postgresadmin.Open` reads `REDGRES_LEGACY_VAULT_SECRET_FILE` once, keeps the derived key in memory and wipes the source. `internal/secrets` itself reads no file, no setting and no database.
 - **Does a password exist?** `SELECT role_name … WHERE role_name = ANY($1)`, without the ciphertext. A vault that is missing, refuses or does not answer is `not_available`, not an empty answer.
 - **Reveal, reading and changing rows, truncate:** `SELECT encrypted_password … WHERE role_name = $1`. For rows and truncate the password is used only to sign in as that role ([ADR-015](decisions/ADR-015-data-changes-from-the-console.md)); a missing or unusable entry is `409`, and nothing is read or changed.
-- **Create and duplicate** insert and never overwrite; a name that is there already ends the action. **Rotate** overwrites:
+- **Create, duplicate and rotate** write the row in the same transaction that makes the role or changes its password ([ADR-004](decisions/ADR-004-fernet-vault-compatibility.md#addition-of-2026-12-30-one-transaction-and-a-check)). The first two insert and never overwrite; a name that is there already ends the action. **Rotate** overwrites:
 
 ```sql
 INSERT INTO public.project_credentials (role_name, encrypted_password, updated_at)

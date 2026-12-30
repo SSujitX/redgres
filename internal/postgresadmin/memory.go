@@ -72,7 +72,6 @@ type MemoryCatalog struct {
 	CreateDatabaseErr      error
 	GrantSetRoleErr        error
 	LockConnectErr         error
-	InsertCredentialErr    error
 	OwnedCount             int
 	OwnedCountErr          error
 	LastCreateRoleSQL      string
@@ -81,17 +80,11 @@ type MemoryCatalog struct {
 	CreateDatabaseCalls    int
 	GrantCalls             int
 	LockConnectCalls       int
-	InsertCalls            int
 	AlterRolePasswordCalls int
 	LastAlterRoleSQL       string
 	AlterRolePasswordErr   error
 	AlterStarted           chan struct{}
 	AlterHold              chan struct{}
-	UpsertCalls            int
-	LastUpsertRole         string
-	LastUpsertToken        string
-	UpsertCredentialErr    error
-	UpsertFailTimes        int
 	DeleteCredentialCalls  int
 	DeleteCredentialErr    error
 	DropDatabaseCalls      int
@@ -112,9 +105,10 @@ type MemoryCatalog struct {
 	Facts    map[string]RoleFacts
 	Limits   map[string]int
 	LimitErr error
-	// CreateRoleLost and CreateDatabaseLost apply the change and then fail, like
-	// a lost reply whose outcome could not be established.
+	// CreateRoleLost, AlterRolePasswordLost and CreateDatabaseLost apply the change
+	// and then fail, like a lost reply whose outcome could not be established.
 	CreateRoleLost                bool
+	AlterRolePasswordLost         bool
 	CreateDatabaseLost            bool
 	CreatedDatabases              []string
 	InsertedVault                 []string
@@ -714,7 +708,7 @@ func (m *MemoryCatalog) RoleUnused(_ context.Context, name, _ string) (bool, err
 	return !m.RoleInUse, nil
 }
 
-func (m *MemoryCatalog) CreateRole(_ context.Context, owner, password, marker string) error {
+func (m *MemoryCatalog) CreateRole(_ context.Context, owner, password, encrypted, marker string) error {
 	sql, err := formatCreateRole(owner, password)
 	if err != nil {
 		return err
@@ -729,6 +723,7 @@ func (m *MemoryCatalog) CreateRole(_ context.Context, owner, password, marker st
 		m.RoleMarkers = map[string]string{}
 	}
 	m.RoleMarkers[owner] = marker
+	m.saveCredential(owner, encrypted)
 	if m.CreateRoleLost {
 		return errOutcomeUnknown
 	}
@@ -769,21 +764,16 @@ func (m *MemoryCatalog) LockConnect(context.Context, string, string) error {
 	return nil
 }
 
-func (m *MemoryCatalog) InsertCredential(_ context.Context, role, encrypted string) error {
-	m.InsertCalls++
-	if m.InsertCredentialErr != nil {
-		return m.InsertCredentialErr
-	}
+func (m *MemoryCatalog) saveCredential(role, encrypted string) {
 	m.InsertedVault = append(m.InsertedVault, role)
 	m.SavedRoles = append(m.SavedRoles, role)
 	if m.Ciphertexts == nil {
 		m.Ciphertexts = map[string]string{}
 	}
 	m.Ciphertexts[role] = encrypted
-	return nil
 }
 
-func (m *MemoryCatalog) AlterRolePassword(_ context.Context, owner, password string) error {
+func (m *MemoryCatalog) ChangeRolePassword(_ context.Context, owner, password, encrypted string) error {
 	sql, err := formatAlterRolePassword(owner, password)
 	if err != nil {
 		return err
@@ -802,25 +792,10 @@ func (m *MemoryCatalog) AlterRolePassword(_ context.Context, owner, password str
 	if m.AlterRolePasswordErr != nil {
 		return m.AlterRolePasswordErr
 	}
-	return nil
-}
-
-func (m *MemoryCatalog) UpsertCredential(_ context.Context, role, encrypted string) error {
-	m.UpsertCalls++
-	m.LastUpsertRole = role
-	m.LastUpsertToken = encrypted
-	if m.UpsertCalls <= m.UpsertFailTimes {
-		return ErrUnavailable
+	m.saveCredential(owner, encrypted)
+	if m.AlterRolePasswordLost {
+		return errOutcomeUnknown
 	}
-	if m.UpsertCredentialErr != nil {
-		return m.UpsertCredentialErr
-	}
-	m.InsertedVault = append(m.InsertedVault, role)
-	m.SavedRoles = append(m.SavedRoles, role)
-	if m.Ciphertexts == nil {
-		m.Ciphertexts = map[string]string{}
-	}
-	m.Ciphertexts[role] = encrypted
 	return nil
 }
 

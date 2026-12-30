@@ -84,13 +84,13 @@ type Catalog interface {
 	// RoleUnused reports an ordinary login role without databases, sessions, or
 	// memberships other than the one of admin.
 	RoleUnused(ctx context.Context, name, admin string) (bool, error)
-	CreateRole(ctx context.Context, owner, password, marker string) error
+	// CreateRole also saves the encrypted password, in the same transaction.
+	CreateRole(ctx context.Context, owner, password, encrypted, marker string) error
 	GrantSetRole(ctx context.Context, owner, admin string) error
 	CreateDatabase(ctx context.Context, database, owner string) error
 	LockConnect(ctx context.Context, database, owner string) error
-	InsertCredential(ctx context.Context, role, encrypted string) error
-	AlterRolePassword(ctx context.Context, owner, password string) error
-	UpsertCredential(ctx context.Context, role, encrypted string) error
+	// ChangeRolePassword also saves the encrypted password, in the same transaction.
+	ChangeRolePassword(ctx context.Context, owner, password, encrypted string) error
 	DeleteCredential(ctx context.Context, role string) error
 	TerminateAndDropDatabase(ctx context.Context, database string) error
 	DropDatabase(ctx context.Context, database string) error

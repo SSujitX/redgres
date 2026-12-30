@@ -30,8 +30,8 @@ func TestCreateCompensatesLostReplies(t *testing.T) {
 			if !reflect.DeepEqual(cat.DroppedDatabases, tc.dropped) {
 				t.Fatalf("dropped databases = %v", cat.DroppedDatabases)
 			}
-			if !reflect.DeepEqual(cat.DroppedRoles, []string{"app_project_a"}) {
-				t.Fatalf("dropped roles = %v", cat.DroppedRoles)
+			if !reflect.DeepEqual(cat.DroppedRoles, []string{"app_project_a"}) || !reflect.DeepEqual(cat.DeletedVault, []string{"app_project_a"}) {
+				t.Fatalf("dropped roles = %v, forgotten passwords = %v", cat.DroppedRoles, cat.DeletedVault)
 			}
 		})
 	}
@@ -83,7 +83,7 @@ func TestCompensationKeepsForeignDatabase(t *testing.T) {
 		RoleMarkers:  map[string]string{"app_project_a": "redgres create 1"},
 	}
 	svc = createService(t, cat, config.Config{}, createVaultKey(t))
-	if err := svc.removeCreated(context.Background(), "project_a", "app_project_a", "redgres create 1", true); err != nil {
+	if err := svc.removeCreated(context.Background(), "project_a", "app_project_a", "redgres create 1"); err != nil {
 		t.Fatal(err)
 	}
 	if len(cat.DroppedDatabases) != 0 {
@@ -118,8 +118,8 @@ func TestDuplicatePhasesPrecedeTheirWork(t *testing.T) {
 				t.Fatal("transferring_ownership must start after the clone and before the transfer")
 			}
 		case operations.PhaseVaulting:
-			if cat.TransferCalls != 1 || cat.SnapshotCalls != 3 || cat.InsertCalls != 0 {
-				t.Fatal("vaulting must start after the final source check and before the vault row")
+			if cat.TransferCalls != 1 || cat.SnapshotCalls != 3 {
+				t.Fatal("vaulting must start after the final source check")
 			}
 		}
 		return nil
@@ -135,8 +135,8 @@ func TestDuplicateStopsWhenPhaseCannotBeStored(t *testing.T) {
 	_, err := svc.cloneDatabase(context.Background(), "project_a", "project_a_copy", "app_project_a_copy", "redgres duplicate 1", func(context.Context, operations.Phase) error {
 		return errors.New("sqlite down")
 	})
-	if !errors.Is(err, ErrUnavailable) || cat.TransferCalls != 0 || cat.InsertCalls != 0 {
-		t.Fatalf("err = %v transfer=%d insert=%d", err, cat.TransferCalls, cat.InsertCalls)
+	if !errors.Is(err, ErrUnavailable) || cat.TransferCalls != 0 {
+		t.Fatalf("err = %v transfer=%d", err, cat.TransferCalls)
 	}
 }
 
@@ -158,8 +158,8 @@ func TestCreateClearsLeftoversOfInterruptedDrop(t *testing.T) {
 			if _, err := svc.Create(context.Background(), "project_a", "app_project_a"); err != nil {
 				t.Fatal(err)
 			}
-			if (cat.DropRoleCalls == 1) != tc.wantRole || cat.CreateRoleCalls != 1 || cat.InsertCalls != 1 {
-				t.Fatalf("drop role=%d create=%d insert=%d", cat.DropRoleCalls, cat.CreateRoleCalls, cat.InsertCalls)
+			if (cat.DropRoleCalls == 1) != tc.wantRole || cat.CreateRoleCalls != 1 || len(cat.InsertedVault) != 1 {
+				t.Fatalf("drop role=%d create=%d saved=%v", cat.DropRoleCalls, cat.CreateRoleCalls, cat.InsertedVault)
 			}
 		})
 	}
@@ -193,16 +193,6 @@ type contextCatalog struct {
 	errs   map[string]error
 }
 
-func (c *contextCatalog) AlterRolePassword(ctx context.Context, owner, password string) error {
-	defer c.cancel()
-	return c.MemoryCatalog.AlterRolePassword(ctx, owner, password)
-}
-
-func (c *contextCatalog) UpsertCredential(ctx context.Context, role, encrypted string) error {
-	c.errs["vault"] = ctx.Err()
-	return c.MemoryCatalog.UpsertCredential(ctx, role, encrypted)
-}
-
 func (c *contextCatalog) DropDatabase(ctx context.Context, database string) error {
 	defer c.cancel()
 	c.errs["drop"] = ctx.Err()
@@ -214,17 +204,11 @@ func (c *contextCatalog) DropRole(ctx context.Context, owner string) error {
 	return c.MemoryCatalog.DropRole(ctx, owner)
 }
 
-func TestCanceledRequestDoesNotSplitRotateOrDrop(t *testing.T) {
+func TestCanceledRequestDoesNotSplitDrop(t *testing.T) {
 	policy := NewPolicy(config.Config{PostgresDatabase: "postgres", PostgresUser: "redgres_console"})
 	ctx, cancel := context.WithCancel(context.Background())
 	cat := &contextCatalog{&MemoryCatalog{Rows: []CatalogRow{eligibleRotateRow("project_a", "app_project_a")}}, cancel, map[string]error{}}
 	svc := NewServiceWithVaultKey(cat, policy, createVaultKey(t))
-	if _, err := svc.Rotate(ctx, "project_a"); err != nil || cat.errs["vault"] != nil {
-		t.Fatalf("rotate = %v vault context = %v", err, cat.errs["vault"])
-	}
-
-	ctx, cancel = context.WithCancel(context.Background())
-	cat.cancel = cancel
 	result, err := svc.Drop(ctx, "project_a")
 	if err != nil || result.DroppedRole != "app_project_a" || cat.errs["drop"] != nil || cat.errs["role"] != nil {
 		t.Fatalf("drop = %+v %v contexts = %v", result, err, cat.errs)
