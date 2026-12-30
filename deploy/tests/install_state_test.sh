@@ -1289,6 +1289,22 @@ t 'the web process cannot exchange the folders of the containers' '
   source "${REPO}/scripts/install-summary.sh"
   redgres_set_state_folder "${W}/old"; [[ "$(stat -c %a "${W}/var")" == 750 ]]
   redgres_set_state_folder "${W}/new" 2>/dev/null; [[ "$(stat -c %a "${W}/var")" == 1770 ]]'
+t 'an older redgres-owned bootstrap.closed marker is given to root (ADR-038)' '
+  marker="${REDGRES_VAR_DIR}/bootstrap.closed"
+  printf "%s\n" 1 >"${marker}"; chmod 600 "${marker}"
+  # An older version left the "closed for good" marker owned by the web account in the sticky
+  # state folder. Where we are root and that account exists, set it up that way, then assert it.
+  check_owner=0
+  if [[ "${EUID}" -eq 0 ]] && id redgres >/dev/null 2>&1; then check_owner=1; fi
+  [[ "${check_owner}" -eq 0 ]] || chown redgres:redgres "${marker}"
+  redgres_chown_app_state
+  [[ "$(stat -c %a "${marker}")" == 640 ]]
+  [[ "${check_owner}" -eq 0 || "$(stat -c %U:%G "${marker}")" == root:redgres ]]
+  # A link in place of the marker is never followed, and its target stays as it is.
+  rm -f "${marker}"; echo keep >"${W}/outside-marker"; chmod 600 "${W}/outside-marker"
+  ln -s "${W}/outside-marker" "${marker}"
+  redgres_chown_app_state
+  [[ -L "${marker}" && "$(cat "${W}/outside-marker")" == keep && "$(stat -c %a "${W}/outside-marker")" == 600 ]]'
 
 # --- backups follow the installed version ---
 t 'automatic backups are set up only next to PostgreSQL and the Redgres Redis' '

@@ -3440,6 +3440,17 @@ if [[ -e "${socket}" ]]; then
 fi
 
 rm -rf -- "${request}" "${failed}"
+
+# The setup port is closed for good. (Re)write the marker owned by root so the web process
+# (account redgres, in the sticky state directory it owns) can no longer delete it to have
+# redgres-setup.socket created again at the next start (ADR-024, ADR-038, invariant 18). This
+# is the success path only: fail() exits before here, so it never runs after a failure. Keep
+# the literal path; the unit test rewrites /var/lib/redgres to its temp directory.
+closed=/var/lib/redgres/bootstrap.closed
+printf '%s\n' 1 >"${closed}.next"
+chown root:redgres "${closed}.next" 2>/dev/null || true
+chmod 0640 "${closed}.next"
+mv -fT -- "${closed}.next" "${closed}"
 REDGRES_BOOTSTRAP_UFW_HELPER
 }
 # REDGRES_BOOTSTRAP_UFW_HELPER_END

@@ -95,7 +95,7 @@ for source in canonical install.sh upgrade.sh install-dev.sh scripts/install-sum
   seed
   rc=0
   bash "${work}/helper.sh" >/dev/null 2>&1 || rc=$?
-  if [[ "${rc}" -eq 0 && "$(remaining)" == "${kept}" && -z "$(state)" ]]; then
+  if [[ "${rc}" -eq 0 && "$(remaining)" == "${kept}" && "$(state)" == 'bootstrap.closed ' ]]; then
     ok "${source}: active ufw loses exactly the 8989 rules and the request file"
   else
     bad "${source}: active ufw (rc=${rc} left='$(remaining)' state='$(state)')"
@@ -116,7 +116,7 @@ for source in canonical install.sh uninstall.sh; do
   : >"${FAKE_UFW}/listens"
   : >"${work}/units/redgres-setup.socket"
   bash "${work}/helper.sh" >/dev/null 2>&1 || true
-  check "${source}: the socket of root goes after the rules" test ! -e "${FAKE_UFW}/listens" -a ! -e "${work}/units/redgres-setup.socket" -a "$(cat "${FAKE_UFW}/rules-then")" == "${kept}" -a -z "$(state)"
+  check "${source}: the socket of root goes after the rules" test ! -e "${FAKE_UFW}/listens" -a ! -e "${work}/units/redgres-setup.socket" -a "$(cat "${FAKE_UFW}/rules-then")" == "${kept}" -a "$(state)" == 'bootstrap.closed '
 done
 prepare canonical
 seed
@@ -140,7 +140,8 @@ sed -i '/#v6$/d' "${FAKE_UFW}/rules"
 : >"${work}/state/bootstrap-ufw-remove.failed"
 check 'inactive ufw: helper succeeds' bash "${work}/helper.sh"
 check 'inactive ufw: saved 8989 rules are gone, others stay' test "$(remaining)" == '18989/tcp 22/tcp 443/tcp 53/udp 80,8989/tcp '
-check 'success also clears an old .failed file' test -z "$(state)"
+check 'success also clears an old .failed file' test "$(state)" == 'bootstrap.closed '
+check 'the closed marker is written' test -f "${work}/state/bootstrap.closed"
 
 seed
 : >"${FAKE_UFW}/delete-fails"
@@ -165,7 +166,7 @@ check 'without root: ufw is not called' test ! -e "${FAKE_UFW}/calls"
 seed
 mv "${work}/bin/ufw" "${work}/ufw.away"
 check 'a host without ufw counts as success' bash "${work}/helper.sh"
-check 'a host without ufw: request file is cleared' test -z "$(state)"
+check 'a host without ufw: request file is cleared' test "$(state)" == 'bootstrap.closed '
 
 # firewalld: one file per set of rules, "ZONE|KIND|VALUE". The helper finds only it now.
 cat >"${work}/bin/firewall-cmd" <<'FAKE'
@@ -213,13 +214,13 @@ for source in canonical install.sh uninstall.sh; do
   prepare "${source}"
   seed_firewalld
   bash "${work}/helper.sh" >/dev/null 2>&1 || true
-  check "${source}: firewalld loses exactly the 8989 rules, running and saved" test "$(rules_of now)$(rules_of saved)$(state)" == "${left}${left}"
+  check "${source}: firewalld loses exactly the 8989 rules, running and saved" test "$(rules_of now)$(rules_of saved)$(state)" == "${left}${left}bootstrap.closed "
 done
 prepare canonical
 seed_firewalld
 : >"${FAKE_UFW}/inactive"
 bash "${work}/helper.sh" >/dev/null 2>&1 || true
-check 'stopped firewalld: the saved 8989 rules are gone' test "$(rules_of saved)$(state)" == "${left}"
+check 'stopped firewalld: the saved 8989 rules are gone' test "$(rules_of saved)$(state)" == "${left}bootstrap.closed "
 for trouble in delete-fails keeps; do
   seed_firewalld
   : >"${FAKE_UFW}/${trouble}"

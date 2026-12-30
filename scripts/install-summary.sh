@@ -850,6 +850,15 @@ redgres_chown_app_state() {
     chown -h redgres:redgres "${db}" 2>/dev/null || true
     chown -h redgres:redgres "${db}-wal" "${db}-shm" 2>/dev/null || true
   fi
+  # A server upgraded from an older version has the "closed for good" marker (ADR-024,
+  # ADR-038) owned by redgres in the sticky state folder, where the web process could delete
+  # it and have the setup port opened again. Give it to root so it cannot (invariant 18). Not
+  # through a link.
+  local closed="${REDGRES_VAR_DIR:-/var/lib/redgres}/bootstrap.closed"
+  if [[ -e "${closed}" && ! -L "${closed}" ]]; then
+    chown root:redgres "${closed}" 2>/dev/null || true
+    chmod 0640 "${closed}"
+  fi
   # What root left there. Never what belongs to a container.
   find "${REDGRES_SECRETS_DIR:-/var/lib/redgres/secrets}" -mindepth 1 -maxdepth 1 ! -user redgres ! -user 5050 -execdir chown -h redgres:redgres '{}' + 2>/dev/null || true
   if [[ -f /etc/redgres/redgres.env ]]; then
@@ -1218,6 +1227,17 @@ if [[ -e "${socket}" ]]; then
 fi
 
 rm -rf -- "${request}" "${failed}"
+
+# The setup port is closed for good. (Re)write the marker owned by root so the web process
+# (account redgres, in the sticky state directory it owns) can no longer delete it to have
+# redgres-setup.socket created again at the next start (ADR-024, ADR-038, invariant 18). This
+# is the success path only: fail() exits before here, so it never runs after a failure. Keep
+# the literal path; the unit test rewrites /var/lib/redgres to its temp directory.
+closed=/var/lib/redgres/bootstrap.closed
+printf '%s\n' 1 >"${closed}.next"
+chown root:redgres "${closed}.next" 2>/dev/null || true
+chmod 0640 "${closed}.next"
+mv -fT -- "${closed}.next" "${closed}"
 REDGRES_BOOTSTRAP_UFW_HELPER
 }
 # REDGRES_BOOTSTRAP_UFW_HELPER_END
