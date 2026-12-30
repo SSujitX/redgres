@@ -89,7 +89,7 @@ Gate: signed acceptance checklist and no unresolved critical/high issue.
 
 ## Phase 7 — controlled cutover
 
-1. Announce change window; capture fresh verified backups.
+1. Announce the change window, name who decides about going back, and capture fresh verified backups.
 2. Temporarily pause control-plane mutations in legacy apps.
 3. Verify Redgres release/checksum/config/vault on loopback.
 4. Publish the name of Redgres and check its Access policy.
@@ -106,6 +106,8 @@ Suggested minimum observation: 14 days and at least one backup/restore cycle, on
 Retire legacy apps only when:
 
 - no missing workflows/parity defects;
+- the way back to the old consoles was tried during the observation;
+- the source of both is in a Git repository (that of the Redis console was in none on 2026-12-30);
 - vault and backups are independently recoverable;
 - operator accepts Redgres runbooks;
 - legacy runtime artifacts/config/secrets are archived securely or removed through an approved recovery-aware plan;
