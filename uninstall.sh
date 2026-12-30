@@ -892,7 +892,12 @@ redgres_uninstall_pkg_installed() {
   fi
   command -v dpkg-query >/dev/null 2>&1 || return 1
   status="$(dpkg-query -W -f '${Status}' "${pkg}" 2>/dev/null || true)"
-  [[ "${status}" == *"install ok installed"* ]]
+  redgres_uninstall_status_is_installed "${status}"
+}
+
+# ARGS: STATUS. A run that was killed can have told dpkg already that the package should go.
+redgres_uninstall_status_is_installed() {
+  [[ "$1" =~ (install|purge)\ ok\ installed ]]
 }
 
 # Purge only packages that are installed. Missing optional packages stay quiet.
@@ -945,7 +950,7 @@ redgres_uninstall_purge_postgresql_packages() {
   command -v dpkg-query >/dev/null 2>&1 || return 0
   while IFS=$'\t' read -r pkg status || [[ -n "${pkg}" ]]; do
     [[ "${pkg}" == postgresql || "${pkg}" == postgresql-* ]] || continue
-    [[ "${status}" == *"install ok installed"* ]] || continue
+    redgres_uninstall_status_is_installed "${status}" || continue
     # A client of the owner, for example, from before Redgres.
     [[ "${PURGE_ALL_DATABASES:-0}" -eq 1 ]] || ! redgres_uninstall_was_here "package ${pkg}" || continue
     pkgs+=("${pkg}")
@@ -1544,13 +1549,20 @@ redgres_uninstall_docker_was_going() {
     [[ -z "$(find "${data}/image" "${1:-}/var/lib/containerd/io.containerd.content.v1.content" -type f -newer "${mark}" -path '*/sha256/*' -print -quit 2>/dev/null)" ]]
 }
 
-# True when Docker came with an installation that was cut off before Docker ran for the first
-# time. So it does not answer, and there is nothing in it. ARGS: [ROOT]
-redgres_uninstall_docker_never_ran() {
+# True when Docker came with an installation and holds nothing: no container, no volume, no image.
+# For one that nobody can ask, because the installation was cut off before it could answer or
+# before its command came. ARGS: [ROOT]
+redgres_uninstall_docker_is_empty() {
+  local data="${1:-}/var/lib/docker"
   [[ ! -e "${1:-}/etc/docker/daemon.json" ]] &&
     grep -Eq '^(docker|containerd)' < <(redgres_uninstall_brought "${1:-}") &&
-    [[ -z "$(find -H "${1:-}/var/lib/docker" -mindepth 1 -print -quit 2>/dev/null)" ]] &&
-    [[ -z "$(find "${1:-}/var/lib/containerd/io.containerd.content.v1.content" -type f -print -quit 2>/dev/null)" ]]
+    [[ -z "$(find "${data}/containers" "${data}/volumes" -mindepth 1 -maxdepth 1 -type d -print -quit 2>/dev/null)" ]] &&
+    [[ -z "$(find "${data}/image" "${1:-}/var/lib/containerd/io.containerd.content.v1.content" -type f -path '*/sha256/*' -print -quit 2>/dev/null)" ]]
+}
+
+# The same, and it never ran. ARGS: [ROOT]
+redgres_uninstall_docker_never_ran() {
+  redgres_uninstall_docker_is_empty "${1:-}" && [[ -z "$(find -H "${1:-}/var/lib/docker" -mindepth 1 -print -quit 2>/dev/null)" ]]
 }
 
 # What happens to Docker. Sets UNINSTALL_DOCKER: remove, none (not here), foreign (it was here
@@ -1561,7 +1573,7 @@ redgres_uninstall_plan_docker() {
   UNINSTALL_DOCKER_OTHERS=''
   UNINSTALL_DOCKER=none
   if ! command -v docker >/dev/null 2>&1; then
-    ! { redgres_uninstall_docker_was_going "${1:-}" || redgres_uninstall_docker_never_ran "${1:-}"; } || UNINSTALL_DOCKER=remove
+    ! { redgres_uninstall_docker_was_going "${1:-}" || redgres_uninstall_docker_is_empty "${1:-}"; } || UNINSTALL_DOCKER=remove
     return 0
   fi
   if ! redgres_uninstall_has_record "${1:-}"; then
@@ -1573,10 +1585,15 @@ redgres_uninstall_plan_docker() {
     return 0
   fi
   UNINSTALL_DOCKER=foreign
-  grep -Eq '^docker(\.io|-ce)$' < <(redgres_uninstall_brought "${1:-}") || return 0
+  if ! grep -Eq '^docker(\.io|-ce)$' < <(redgres_uninstall_brought "${1:-}"); then
+    # AlmaLinux: dnf that was killed can have brought the command of Docker without its service.
+    redgres_uninstall_pkg_installed docker.io || redgres_uninstall_pkg_installed docker-ce ||
+      ! redgres_uninstall_docker_is_empty "${1:-}" || UNINSTALL_DOCKER=remove
+    return 0
+  fi
   UNINSTALL_DOCKER=remove
   if ! others="$(redgres_uninstall_docker_others | redgres_uninstall_plain)"; then
-    redgres_uninstall_docker_was_going "${1:-}" || redgres_uninstall_docker_never_ran "${1:-}" || UNINSTALL_DOCKER=silent
+    redgres_uninstall_docker_was_going "${1:-}" || redgres_uninstall_docker_is_empty "${1:-}" || UNINSTALL_DOCKER=silent
     return 0
   fi
   [[ -n "${others}" ]] || return 0

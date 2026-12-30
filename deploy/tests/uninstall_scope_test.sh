@@ -671,9 +671,33 @@ done
 
 complete record-docker-silent
 : >"${R}/docker-silent"
+mkdir -p "${R}/var/lib/docker/containers/4711"
 uninstall -y
 check 'a Docker that does not answer stays' docker_stays
 check 'and the end says so' printed 'Docker (it does not answer'
+
+# Debian 13 has the command of Docker in a package of its own, and it comes after the service.
+for case in command answer image; do
+  complete "record-docker-holds-nothing-${case}"
+  mkdir -p "${R}/var/lib/docker/image/overlay2/imagedb/content/sha256"
+  touch "${R}/var/lib/docker/volumes/metadata.db"
+  if [[ "${case}" == command ]]; then rm "${fake}/docker"; else : >"${R}/docker-silent"; fi
+  [[ "${case}" != image ]] || : >"${R}/var/lib/docker/image/overlay2/imagedb/content/sha256/4711"
+  uninstall -y
+  ln -sf fake "${fake}/docker"
+  if [[ "${case}" == image ]]; then
+    check 'a Docker that nobody can ask and that has an image stays' docker_stays
+  else
+    check "one that came with the installation and holds nothing goes (without ${case})" eval 'left bash && gone /var/lib/docker /var/lib/containerd'
+    check "and it is stopped first (without ${case})" called '^systemctl stop docker'
+  fi
+done
+
+# Killed after apt had told dpkg what goes.
+complete record-purge-begun
+echo purge >"${R}/want"
+uninstall -y
+check 'packages that a killed run had marked already go as well' eval 'left bash && [[ "${rc}" -eq 0 ]] && gone /var/lib/redgres-install'
 
 complete record-by-hand
 printf 'libfoo\npython3\n' >"${R}/by-hand"
@@ -1195,7 +1219,7 @@ ln -s fake "${fake}/docker"
 check 'AlmaLinux: without Docker that goes, too' eval '! grep -qxE "iptables-nft|kernel-modules-extra|python3" "${R}/packages"'
 # There Docker starts only when all packages are here. An installation that is cut off before that
 # leaves one that does not answer, or a part of it, or only the repository.
-for case in packages part repository moved; do
+for case in packages part command repository moved image; do
   alma_host "alma-docker-never-ran-${case}"
   record "$(printf 'package bash\nip_forward 0')"
   echo bash >"${R}/var/lib/redgres-install/coming"
@@ -1207,14 +1231,17 @@ for case in packages part repository moved; do
   echo bash >>"${R}/packages"
   [[ "${case}" == repository ]] || echo containerd.io >>"${R}/packages"
   case "${case}" in
-    packages | moved) printf 'docker-ce%s\n' '' -cli >>"${R}/packages" ;;
+    packages | moved | image) printf 'docker-ce%s\n' '' -cli >>"${R}/packages" ;;
+    command) echo docker-ce-cli >>"${R}/packages" ;;
     *) rm "${fake}/docker" ;;
   esac
   [[ "${case}" != moved ]] || { mkdir "${R}/etc/docker" && : >"${R}/etc/docker/daemon.json"; }
+  store="${R}/var/lib/containerd/io.containerd.content.v1.content/blobs/sha256"
+  [[ "${case}" != image ]] || { mkdir -p "${store}" && : >"${store}/4711"; }
   uninstall -y
   ln -sf fake "${fake}/docker"
-  if [[ "${case}" == moved ]]; then
-    check 'AlmaLinux: a Docker that does not answer stays when somebody gave it settings' eval 'grep -qx docker-ce "${R}/packages" && kept /etc/yum.repos.d/docker-ce.repo'
+  if [[ "${case}" == @(moved|image) ]]; then
+    check "AlmaLinux: a Docker that does not answer stays when somebody gave it settings or an image (${case})" eval 'grep -qx docker-ce "${R}/packages" && kept /etc/yum.repos.d/docker-ce.repo'
   else
     check "AlmaLinux: a Docker that never ran goes with its repository (${case})" eval 'left bash && gone /etc/yum.repos.d/docker-ce.repo /etc/pki/rpm-gpg/redgres-docker.asc'
     check "AlmaLinux: and forwarding, which it did not turn on, stays (${case})" test "$(cat "${R}/proc/sys/net/ipv4/ip_forward")" -eq 1

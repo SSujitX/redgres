@@ -71,13 +71,13 @@ case "${me}" in
         ;;
       *'${Architecture}\t${binary:Package}'*) awk 'NR == FNR { twice[$1] = 1; next } { print $1 "\tamd64\t" $1 (($1 in twice) ? ":amd64" : "") }' "${R}/foreign" "${R}/packages" 2>/dev/null ;;
       *'${Package}'*)
-        awk '{ print $1 "\tinstall ok installed" }' "${R}/packages"
+        awk -v want="$(cat "${R}/want" 2>/dev/null || echo install)" '{ print $1 "\t" want " ok installed" }' "${R}/packages"
         sed 's/$/\tdeinstall ok config-files/' "${R}/settings-left" 2>/dev/null
         sed 's/$/\tinstall ok installed\ti386/' "${R}/foreign" 2>/dev/null
         sed 's/$/\tpurge ok half-installed/' "${R}/half-gone" 2>/dev/null
         ;;
       *'binary:Package'*) awk '{ print $1 " installed" }' "${R}/packages" ;;
-      *) grep -Fxq -- "${!#}" "${R}/packages" && printf 'install ok installed' ;;
+      *) grep -Fxq -- "${!#}" "${R}/packages" && printf '%s ok installed' "$(cat "${R}/want" 2>/dev/null || echo install)" ;;
     esac
     ;;
   dpkg)
