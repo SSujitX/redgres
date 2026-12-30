@@ -185,7 +185,7 @@ t 'the time that Lets Encrypt named is kept, also when the owner asks' '
 id=0123456789abcdef0123456789abcdef
 t 'get it again: renewed when it is time, and brought to both services in any case' '
   id='"${id}"'; ask renew "${id}" db.example.com rs.example.com; [[ "${rc}" -eq 0 && ! -e "${W}/request" && ! -e "${W}/state/active.request" ]]
-  has "answer=${id}"; called "certbot renew --cert-name db.example.com"; ! grep -q force-renewal "${W}/calls"; called "pg_ctlcluster 18 main reload"; called "systemctl reload pgbouncer"
+  has "answer=${id}"; called "certbot renew --cert-name db.example.com"; ! grep -q force-renewal "${W}/calls" || exit 1; called "pg_ctlcluster 18 main reload"; called "systemctl reload pgbouncer"
   look; hasnt answer'
 t 'get it again that fails says why, and what is in use stays issued' '
   id='"${id}"'; lives ending; look; echo issued >"${W}/state/issue.result"
@@ -197,7 +197,7 @@ t 'get it again that fails says why, and what is in use stays issued' '
 t 'a new token is tried at once, with a trial that changes nothing' '
   id='"${id}"'; ask new_token "${id}"; [[ "${rc}" -eq 0 && ! -e "${W}/state/active.request" ]]
   has "answer=${id}"; called "certbot renew --cert-name db.example.com .*--dry-run"; grep -Eq "^trial_at=" "${W}/state/renewal.result"; hasnt trial_failed
-  ! grep -q reload "${W}/calls"
+  ! grep -q reload "${W}/calls" || exit 1
   echo "Unable to determine zone_id for db.example.com using zone names" >"${W}/certbot-says"; ask new_token "${id}"; has trial_failed=credentials'
 t 'Cloudflare that does not answer is not taken for a token that is wrong' '
   id='"${id}"'; for says in "dependency 0 network request connection error: Connection refused" "dependency 10013 Internal server error" \
@@ -219,12 +219,12 @@ t 'get it again repeats a trial that failed, because with time left nothing is r
   id='"${id}"'; again() { ask renew "${id}" db.example.com rs.example.com; }
   echo "DNS problem: NXDOMAIN" >"${W}/trial-says"; ask new_token "${id}"; has trial_failed=dns
   sed -i "s/^trial_at=.*/trial_at=2020-01-01T00:00:00Z/" "${W}/state/renewal.result"
-  again; called "certbot renew .*--dry-run"; has trial_failed=dns; ! grep -q "^trial_at=2020" "${W}/state/renewal.result"
-  rm "${W}/trial-says"; again; called "certbot renew .*--dry-run"; hasnt trial_failed; again; ! grep -q dry-run "${W}/calls"
+  again; called "certbot renew .*--dry-run"; has trial_failed=dns; ! grep -q "^trial_at=2020" "${W}/state/renewal.result" || exit 1
+  rm "${W}/trial-says"; again; called "certbot renew .*--dry-run"; hasnt trial_failed; again; ! grep -q dry-run "${W}/calls" || exit 1
   # As long as the test server wants to wait, nobody asks it.
   when="$(date -u -d "3 hours" "+%Y-%m-%d %H:%M:%S")"
   echo "too many failed authorizations (5) for \"db.example.com\" in the last 1h0m0s, retry after ${when} UTC: see" >"${W}/trial-says"
-  ask new_token "${id}"; has trial_failed=rate_limited; again; ! grep -q dry-run "${W}/calls"; has "trial_retry_after=${when/ /T}Z"
+  ask new_token "${id}"; has trial_failed=rate_limited; again; ! grep -q dry-run "${W}/calls" || exit 1; has "trial_retry_after=${when/ /T}Z"
   # A certificate that came says more than the trial before it.
   lives ending; echo "${C}/newer.pem" >"${W}/certbot-brings"; again; hasnt trial; shows 5432 newer'
 t 'a token whose request never came is taken over by the next look' '
@@ -235,7 +235,7 @@ t 'a token whose request never came is taken over by the next look' '
   token canary-1; look; quiet; [[ ! -e "${copy}" ]]
   ask new_token "${id}"; grep -q canary-1 "${copy}"; look; quiet
   token canary-2; look; called "certbot renew .*--dry-run"; grep -q canary-2 "${copy}"; grep -q "^trial_at=" "${W}/state/renewal.result"; hasnt answer; look; quiet
-  echo "canary-3 is no such line" >"${mine}"; look; [[ "${rc}" -eq 0 ]]; quiet; grep -q canary-2 "${copy}"; ! grep -q canary "${W}/out"
+  echo "canary-3 is no such line" >"${mine}"; look; [[ "${rc}" -eq 0 ]]; quiet; grep -q canary-2 "${copy}"; ! grep -q canary "${W}/out" || exit 1
   ask new_token "${id}"; [[ "${rc}" -eq 1 ]]; quiet; has "answer=${id}"; has trial_failed=credentials; grep -q canary-2 "${copy}"
   rm "${mine}"; look; [[ "${rc}" -eq 0 && ! -s "${W}/out" ]]; quiet'
 
@@ -253,8 +253,8 @@ t 'a request that nobody can remove: the job waits before it can start again' '
 t 'certbot that cannot even begin is a failure, and no request stays' '
   id='"${id}"'; mkdir -p "${W}/state/certbot.output/x"
   ask new_token "${id}"; has "answer=${id}"; has trial_failed=dependency; quiet
-  lives ending; look; has renewal_failed=dependency; ! grep -q certbot "${W}/calls"
-  ask db.example.org rs.example.org; [[ "${rc}" -eq 1 && ! -e "${W}/state/active.request" ]]; ! grep -q certbot "${W}/calls"
+  lives ending; look; has renewal_failed=dependency; ! grep -q certbot "${W}/calls" || exit 1
+  ask db.example.org rs.example.org; [[ "${rc}" -eq 1 && ! -e "${W}/state/active.request" ]]; ! grep -q certbot "${W}/calls" || exit 1
   grep -qx reason=dependency "${W}/state/issue.result"'
 t 'an end that nobody foresaw answers the request all the same' '
   printf "%s\n" db.example.org rs.example.org >"${W}/request"; : >"${W}/calls"; rc=0

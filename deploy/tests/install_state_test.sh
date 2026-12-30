@@ -1124,7 +1124,7 @@ t 'root works in a foreign folder as its owner, and in its own as root' '
   chmod 770 "${W}/var"; [[ "$(redgres_folder_account "${W}/var/redis/data")" == "${group}" ]]
   ln -s "${W}/var/own" "${W}/etc/link"; [[ "$(redgres_folder_account "${W}/etc/link")" != root ]]
   [[ "$(redgres_run_as nobody /usr/bin/id -un </dev/null)" == nobody ]]
-  SECRET=canary; export SECRET; ! redgres_run_as nobody /usr/bin/env </dev/null | grep canary
+  SECRET=canary; export SECRET; ! redgres_run_as nobody /usr/bin/env </dev/null | grep canary || exit 1
   fails redgres_run_as no-such-account /usr/bin/id'
 t 'what root and Docker read for pgAdmin never comes from the web process' '
   redgres_write_pgadmin_files
@@ -1145,7 +1145,7 @@ t 'the secret between the console and pgAdmin is in two files and nowhere else' 
   [[ "$(stat -c %a "${W}/etc/pgadmin/pgadmin.gate") $(stat -c %a "${W}/var/secrets/pgadmin.gate")" == "400 600" ]]
   [[ "${EUID}" -ne 0 || "$(stat -c %u "${W}/etc/pgadmin/pgadmin.gate")" == 5050 ]]; belongs redgres:redgres "${W}/var/secrets/pgadmin.gate"
   [[ "$(grep -rlF "${secret}" "${W}" | sort | tr "\n" " ")" == "${W}/etc/pgadmin/pgadmin.gate ${W}/var/secrets/pgadmin.gate " ]]
-  redgres_expert_tools_compose_yaml >"${W}/one.yml"; ! grep -F "${secret}" "${W}/one.yml"
+  redgres_expert_tools_compose_yaml >"${W}/one.yml"; ! grep -F "${secret}" "${W}/one.yml" || exit 1
   echo changed >"${W}/var/secrets/pgadmin.gate"; redgres_write_pgadmin_files >"${W}/out"
   [[ "$(cat "${W}/etc/pgadmin/pgadmin.gate") $(cat "${W}/var/secrets/pgadmin.gate")" == "${secret} ${secret}" ]]
   redgres_expert_tools_compose_yaml | cmp - "${W}/one.yml"
@@ -1159,7 +1159,7 @@ t 'an older server keeps its pgAdmin passwords, unless they are not from the ins
   echo "${old}" >"${W}/var/secrets/pgadmin.master"; printf "%s\n" "\${HOME}\$(id)" >"${W}/var/secrets/pgadmin.pass"
   redgres_write_pgadmin_files >"${W}/out"
   [[ "$(cat "${W}/etc/pgadmin/pgadmin.master")" == "${old}" ]]
-  ! grep -q HOME "${W}/etc/pgadmin/pgadmin-compose.env"; grep -q "pgadmin.pass does not hold" "${W}/out"'
+  ! grep -q HOME "${W}/etc/pgadmin/pgadmin-compose.env" || exit 1; grep -q "pgadmin.pass does not hold" "${W}/out"'
 t 'the web process cannot exchange the folders of the containers' '
   new="sqlite directory of root must be closed to others"
   echo "${new}" >"${W}/new"; echo old >"${W}/old"
@@ -1497,7 +1497,7 @@ t 'the root helpers of the console follow the installed version' '
   [[ ! -e "${W}/on/redgres-terminal.socket" && -e "${W}/on/redgres-logs.socket" ]]
   prints "redgres-logs: removed" redgres_sync_helper_units "${W}/old"
   [[ -z "$(ls "${W}/units")" && -z "$(ls "${W}/on")" ]]
-  ! grep -Eq "(stop|restart|disable --now|kill).*\.service" "${W}/calls"
+  ! grep -Eq "(stop|restart|disable --now|kill).*\.service" "${W}/calls" || exit 1
   # A helper that outlived a rollback keeps systemd from listening for the next one.
   : >"${W}/old-helper"
   prints "redgres-terminal: renewed" redgres_sync_helper_units "${W}/new"
@@ -1596,7 +1596,7 @@ start redgres-access.path" ]]
   [[ ! -e "${W}/on/redgres-access.timer" ]]
   rm "${W}/on"/*; : >"${W}/calls"
   prints "redgres-access: left OFF" redgres_sync_access_units "usage: redgres [serve | access apply]"
-  ! grep -Eq "^(enable|start)" "${W}/calls"
+  ! grep -Eq "^(enable|start)" "${W}/calls" || exit 1
   printf "{\"id\":\"\",\"open\":true}\n" >"${W}/result"
   out="$(redgres_sync_access_units "usage: redgres [serve]")"
   [[ "${out}" == *"removed, because this version does not have it"* && "${out}" == *"stays OPEN"* ]]
@@ -1681,9 +1681,9 @@ t 'what the owner changed in PgBouncer stays' '
   redgres_pgbouncer_counts_clients() { :; }
   ini="$(redgres_pgbouncer_ini)"
   new="$(sed "s/^default_pool_size = 20/default_pool_size = 30/" <<<"${ini}" | redgres_pgbouncer_fit 200)"
-  grep -qx "default_pool_size = 30" <<<"${new}"; grep -qx "max_client_conn = 1000" <<<"${new}"; ! grep -q "^max_db_connections" <<<"${new}"
+  grep -qx "default_pool_size = 30" <<<"${new}"; grep -qx "max_client_conn = 1000" <<<"${new}"; ! grep -q "^max_db_connections" <<<"${new}" || exit 1
   new="$(sed "s/^max_client_conn = 200/max_client_conn = 500/" <<<"${ini}" | redgres_pgbouncer_fit 200)"
-  grep -qx "max_client_conn = 500" <<<"${new}"; grep -qx "default_pool_size = 8" <<<"${new}"; ! grep -q "^max_db_client_connections" <<<"${new}"
+  grep -qx "max_client_conn = 500" <<<"${new}"; grep -qx "default_pool_size = 8" <<<"${new}"; ! grep -q "^max_db_client_connections" <<<"${new}" || exit 1
   # With both numbers from the owner only the pool for the passwords is new: without it that one
   # could use up the connections that are kept for the console.
   own="$(sed "s/^max_client_conn = 200/max_client_conn=2000/; s/^default_pool_size = 20/default_pool_size = 21/" <<<"${ini}")"
@@ -1695,7 +1695,7 @@ t 'what the owner changed in PgBouncer stays' '
   [[ "$(redgres_pgbouncer_fit 200 <<<"${own}")" == "${own}" ]]
   # What the owner wrote for every database counts for the passwords as well, except the numbers.
   new="$(sed "s/^\* = .*/* = host=127.0.0.1 port=5432 pool_size=30 connect_query=x max_db_connections=60/" <<<"${ini}" | redgres_pgbouncer_fit 200)"
-  grep -qxF "postgres = host=127.0.0.1 port=5432 connect_query=x pool_size=2 max_db_connections=100" <<<"${new}"; ! grep -q "^max_db_connections" <<<"${new}"
+  grep -qxF "postgres = host=127.0.0.1 port=5432 connect_query=x pool_size=2 max_db_connections=100" <<<"${new}"; ! grep -q "^max_db_connections" <<<"${new}" || exit 1
   own="$(sed "s/^pool_mode = transaction/&\nmax_db_connections = 40/" <<<"${ini}")"
   new="$(redgres_pgbouncer_fit 200 <<<"${own}")"
   [[ "$(grep "^max_db_connections" <<<"${new}")" == "max_db_connections = 40" ]]'
@@ -2065,7 +2065,7 @@ t 'the log limit follows the installed version, and what the owner disabled stay
   rm "${W}/on/redgres-logs-tidy.timer"; : >"${W}/calls"
   prints "redgres-logs-tidy.timer left OFF" redgres_sync_helper_units "${W}/new"
   [[ ! -e "${W}/on/redgres-logs-tidy.timer" && -e "${W}/on/redgres-logs-tidy.path" ]]
-  ! grep -q "^start.*tidy.service" "${W}/calls"
+  ! grep -q "^start.*tidy.service" "${W}/calls" || exit 1
   prints "limit for the server logs: OFF" redgres_sync_helper_units "${W}/old"
   [[ -z "$(ls "${W}/units")" && -z "$(ls "${W}/on")" ]]
   prints "limit for the server logs: on" redgres_sync_helper_units "${W}/new"
@@ -2081,7 +2081,7 @@ t 'only where SELinux is, a unit does not ask to hide the files that nobody may 
     cmp "${unit}" "${W}/unit"; grep -qxF -- "${line}" "${W}/unit"
     # Also where it is off at the moment: the owner can turn it on later.
     REDGRES_SELINUX_ENABLED=/bin/false redgres_install_unit "${unit}" "${W}/unit"
-    ! grep -q "^[^#]*shadow" "${W}/unit"
+    ! grep -q "^[^#]*shadow" "${W}/unit" || exit 1
     [[ "$(diff "${unit}" "${W}/unit" | grep -c "^[<>]")" -eq 1 ]]
     grep -q "^InaccessiblePaths=.*/etc/ssl/private" "${W}/unit"
   done
@@ -2119,15 +2119,15 @@ t 'the job for updates follows the installed version, and what the owner disable
   grep -qx "start --no-block redgres-care.service" "${W}/calls"
   # An update can run inside of the job, so nothing may stop or restart it.
   redgres_sync_helper_units "${W}/new" >/dev/null
-  ! grep -Eq "^(stop|restart|try-restart|kill|disable)" "${W}/calls"
+  ! grep -Eq "^(stop|restart|try-restart|kill|disable)" "${W}/calls" || exit 1
   rm "${W}/on/redgres-care.path"; : >"${W}/calls"
   prints "redgres-care.path left OFF" redgres_sync_helper_units "${W}/new"
   [[ ! -e "${W}/on/redgres-care.path" && -e "${W}/on/redgres-care.timer" ]]
-  ! grep -q "^start.*care.service" "${W}/calls"
+  ! grep -q "^start.*care.service" "${W}/calls" || exit 1
   # Back to a version that cannot do it. The console must not think that it can.
   prints "updates and restarts in the console: OFF" redgres_sync_helper_units "${W}/old"
   [[ -z "$(ls "${W}/units")" && -z "$(ls "${W}/on")" && ! -e "${W}/care" ]]
-  ! grep -Eq "(stop|disable --now) redgres-care.service" "${W}/calls"
+  ! grep -Eq "(stop|disable --now) redgres-care.service" "${W}/calls" || exit 1
   prints "updates and restarts in the console: on" redgres_sync_helper_units "${W}/new"
   # A release without the unit files must not end the run either.
   rm "${W}/src/redgres-care.path"
@@ -2543,7 +2543,7 @@ t 'a run that is cut off while other settings are tried does not cost the owner 
   printf "%s\n" REDGRES_POSTGRES_HOST=192.0.2.1 REDGRES_POSTGRES_USER=redgres_admin REDGRES_PROXY_ACCOUNT=www-data >"${W}/mine"
   # The run ends during the second check: others stand in the file then, and the own ones beside it.
   asks=0; redgres_probe_healthz() { asks=$((asks + 1)); [[ "${asks}" -lt 2 ]] || exit 129; return 1; }
-  cut_off() { cp "${W}/mine" "${env}"; ( redgres_probe_or_former_settings ) || true; ! cmp -s "${env}" "${W}/mine"; cmp "${env}.tried" "${W}/mine"; }
+  cut_off() { cp "${W}/mine" "${env}"; ( redgres_probe_or_former_settings ) || true; ! cmp -s "${env}" "${W}/mine" || exit 1; cmp "${env}.tried" "${W}/mine"; }
   # The way back of the same run finds them, before it does anything else, and so does the next command after a power cut.
   cut_off; fails redgres_restore_previous_release "" "${W}/current"; cmp "${env}" "${W}/mine"; [[ ! -e "${env}.tried" && ! -e "${env}.refused" ]]
   cut_off; : >"${W}/calls"; redgres_recover_unfinished; cmp "${env}" "${W}/mine"; [[ ! -e "${env}.tried" && ! -e "${env}.trial" && "$(<"${W}/calls")" == "restart redgres.service" ]]
