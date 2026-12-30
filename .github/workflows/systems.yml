@@ -55,6 +55,10 @@ jobs:
       matrix:
         system: [almalinux-9, almalinux-10, ubuntu-22.04, ubuntu-24.04, ubuntu-26.04, debian-12, debian-13]
         cycle: [whole]
+        include:
+          # The oldest and the newest systemd, UFW and firewalld with SELinux, and both pairs of versions.
+          - { system: ubuntu-22.04, cycle: doors }
+          - { system: almalinux-10, cycle: doors }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
