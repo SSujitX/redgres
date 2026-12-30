@@ -251,6 +251,7 @@ journalctl -u redgres-ports --no-pager | tail
 - **Do not restart or stop one of these sockets while the console runs.** It works on, but root holds the port only again after the next start of `redgres`.
 - **The first update from 1.6.2 or older has a gap of about a second**: the old console gives its ports free before root can take them. The update names a program that was faster, and so does `journalctl -u redgres-ports`.
 - **After going back to 1.6.2 or older** the console opens its ports itself again, and they are free while it restarts.
+- **The host firewall is yours.** Redgres never changes it ([ADR-021](decisions/ADR-021-systems-redgres-runs-on.md)). Mask or remove host services you do not use — for example cockpit on `9090/tcp`, which AlmaLinux's default `public` zone allows and which Redgres neither installs nor uses.
 
 ## Limits for many websites
 

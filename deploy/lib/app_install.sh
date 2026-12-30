@@ -636,6 +636,15 @@ redgres_chown_app_state() {
     /usr/bin/chown -h redgres:redgres "${db}" 2>/dev/null || true
     /usr/bin/chown -h redgres:redgres "${db}-wal" "${db}-shm" 2>/dev/null || true
   fi
+  # A server upgraded from an older version has the "closed for good" marker (ADR-024,
+  # ADR-038) owned by redgres in the sticky state folder, where the web process could delete
+  # it and have the setup port opened again. Give it to root so it cannot (invariant 18). Not
+  # through a link.
+  local closed="${REDGRES_VAR_DIR:-/var/lib/redgres}/bootstrap.closed"
+  if [[ -e "${closed}" && ! -L "${closed}" ]]; then
+    /usr/bin/chown root:redgres "${closed}" 2>/dev/null || true
+    /usr/bin/chmod 0640 "${closed}"
+  fi
   redgres_ensure_secrets_dir || true
   # What root left there. Never what belongs to a container.
   /usr/bin/find "${REDGRES_SECRETS_DIR:-/var/lib/redgres/secrets}" -mindepth 1 -maxdepth 1 ! -user redgres ! -user 5050 -execdir /usr/bin/chown -h redgres:redgres '{}' + 2>/dev/null || true

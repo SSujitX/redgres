@@ -95,7 +95,7 @@ for source in canonical install.sh upgrade.sh install-dev.sh scripts/install-sum
   seed
   rc=0
   bash "${work}/helper.sh" >/dev/null 2>&1 || rc=$?
-  if [[ "${rc}" -eq 0 && "$(remaining)" == "${kept}" && -z "$(state)" ]]; then
+  if [[ "${rc}" -eq 0 && "$(remaining)" == "${kept}" && "$(state)" == 'bootstrap.closed ' ]]; then
     ok "${source}: active ufw loses exactly the 8989 rules and the request file"
   else
     bad "${source}: active ufw (rc=${rc} left='$(remaining)' state='$(state)')"
@@ -116,7 +116,7 @@ for source in canonical install.sh uninstall.sh; do
   : >"${FAKE_UFW}/listens"
   : >"${work}/units/redgres-setup.socket"
   bash "${work}/helper.sh" >/dev/null 2>&1 || true
-  check "${source}: the socket of root goes after the rules" test ! -e "${FAKE_UFW}/listens" -a ! -e "${work}/units/redgres-setup.socket" -a "$(cat "${FAKE_UFW}/rules-then")" == "${kept}" -a -z "$(state)"
+  check "${source}: the socket of root goes after the rules" test ! -e "${FAKE_UFW}/listens" -a ! -e "${work}/units/redgres-setup.socket" -a "$(cat "${FAKE_UFW}/rules-then")" == "${kept}" -a "$(state)" == 'bootstrap.closed '
 done
 prepare canonical
 seed
@@ -140,7 +140,36 @@ sed -i '/#v6$/d' "${FAKE_UFW}/rules"
 : >"${work}/state/bootstrap-ufw-remove.failed"
 check 'inactive ufw: helper succeeds' bash "${work}/helper.sh"
 check 'inactive ufw: saved 8989 rules are gone, others stay' test "$(remaining)" == '18989/tcp 22/tcp 443/tcp 53/udp 80,8989/tcp '
-check 'success also clears an old .failed file' test -z "$(state)"
+check 'success also clears an old .failed file' test "$(state)" == 'bootstrap.closed '
+check 'the closed marker is written' test -f "${work}/state/bootstrap.closed"
+
+# A taken-over web process can plant a directory or a symlink at the marker name in the
+# group-writable state directory (the name does not exist yet). The close must replace it with the
+# root-owned regular file, or the web process could later remove its own object and have the setup
+# socket made again at the next start (ADR-038, invariant 18).
+seed
+: >"${FAKE_UFW}/inactive"
+mkdir -p "${work}/state/bootstrap.closed/sub"
+: >"${work}/state/bootstrap.closed/sub/planted"
+check 'a planted directory at the marker: helper still succeeds' bash "${work}/helper.sh"
+check 'a planted directory became the regular marker file' test -f "${work}/state/bootstrap.closed" -a ! -d "${work}/state/bootstrap.closed"
+seed
+: >"${FAKE_UFW}/inactive"
+ln -s /nowhere "${work}/state/bootstrap.closed"
+bash "${work}/helper.sh" >/dev/null 2>&1
+check 'a planted symlink at the marker became the regular marker file' test -f "${work}/state/bootstrap.closed" -a ! -L "${work}/state/bootstrap.closed"
+
+# The scratch file the marker is built through must have an unpredictable name. A fixed name (the
+# old .next) let a taken-over web process plant a symlink there in the window before root's write,
+# so root's write would follow the link and land on an arbitrary path it does not own (ADR-038).
+# A symlink at the old fixed scratch name must now be cleaned away and never written through.
+seed
+: >"${FAKE_UFW}/inactive"
+printf 'target-must-survive\n' >"${work}/state/race-sentinel"
+ln -s "${work}/state/race-sentinel" "${work}/state/bootstrap.closed.next"
+bash "${work}/helper.sh" >/dev/null 2>&1
+check 'a symlink planted at the fixed scratch name is not written through' test "$(cat "${work}/state/race-sentinel")" == 'target-must-survive'
+check 'the marker is a root regular file despite a planted scratch symlink' test -f "${work}/state/bootstrap.closed" -a ! -L "${work}/state/bootstrap.closed"
 
 seed
 : >"${FAKE_UFW}/delete-fails"
@@ -165,7 +194,7 @@ check 'without root: ufw is not called' test ! -e "${FAKE_UFW}/calls"
 seed
 mv "${work}/bin/ufw" "${work}/ufw.away"
 check 'a host without ufw counts as success' bash "${work}/helper.sh"
-check 'a host without ufw: request file is cleared' test -z "$(state)"
+check 'a host without ufw: request file is cleared' test "$(state)" == 'bootstrap.closed '
 
 # firewalld: one file per set of rules, "ZONE|KIND|VALUE". The helper finds only it now.
 cat >"${work}/bin/firewall-cmd" <<'FAKE'
@@ -213,13 +242,13 @@ for source in canonical install.sh uninstall.sh; do
   prepare "${source}"
   seed_firewalld
   bash "${work}/helper.sh" >/dev/null 2>&1 || true
-  check "${source}: firewalld loses exactly the 8989 rules, running and saved" test "$(rules_of now)$(rules_of saved)$(state)" == "${left}${left}"
+  check "${source}: firewalld loses exactly the 8989 rules, running and saved" test "$(rules_of now)$(rules_of saved)$(state)" == "${left}${left}bootstrap.closed "
 done
 prepare canonical
 seed_firewalld
 : >"${FAKE_UFW}/inactive"
 bash "${work}/helper.sh" >/dev/null 2>&1 || true
-check 'stopped firewalld: the saved 8989 rules are gone' test "$(rules_of saved)$(state)" == "${left}"
+check 'stopped firewalld: the saved 8989 rules are gone' test "$(rules_of saved)$(state)" == "${left}bootstrap.closed "
 for trouble in delete-fails keeps; do
   seed_firewalld
   : >"${FAKE_UFW}/${trouble}"

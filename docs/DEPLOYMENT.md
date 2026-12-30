@@ -11,6 +11,7 @@ Where the installer puts what, and who may reach it. What passed on a real host 
 - Cloudflare Tunnel + Access for browser consoles.
 - Certbot with the DNS challenge for the certificates of the databases.
 - UFW where the system has it (Ubuntu; on Debian after `apt-get install ufw`), on AlmaLinux firewalld, plus provider firewall/security group where available.
+- The host firewall stays the operator's: Redgres never changes it ([ADR-021](decisions/ADR-021-systems-redgres-runs-on.md)). Close or mask any host service you do not use — for example `cockpit.socket` on `9090/tcp`, which AlmaLinux's default `public` zone allows and which Redgres neither installs nor uses.
 
 Kubernetes and an installation in containers only are out of scope: one path that is tested, not two that are half tested.
 
@@ -64,6 +65,7 @@ What the installer sets:
 | `/var/lib/redgres/redisinsight-door` | `5540:redgres 0750` | The socket of Redis Insight, the only way to it |
 | `/var/lib/redgres` | `root:redgres 1770` next to containers, `redgres:redgres 0750` without | State of the console. The sticky bit keeps the web process from exchanging the folders of the containers |
 | `/var/lib/redgres/secrets` | `redgres:redgres 0700` | Cloudflare tokens, the token of the tunnel, copies of the pgAdmin login and of the secret of the console, what opens the key of the second step at sign-in; files `0600` |
+| `/var/lib/redgres/bootstrap.closed` | `redgres:redgres 0600` while the setup address is open, `root:redgres 0640` after it closed | Marks the setup address ([ADR-024](decisions/ADR-024-setup-address-until-the-domain-works.md)) closed for good. The web process writes it; at the close the root helper rewrites it as root, so the web process cannot remove it in the sticky state folder and have the port created again ([ADR-038](decisions/ADR-038-root-holds-the-ports-of-the-console.md)) |
 | `/var/lib/redgres-tls` | `root:root 0755` | Results of the certificate job (`0644`) and its own copy of the DNS token (`0600`) |
 | `/var/lib/redgres/log-limit` | `redgres:redgres 0600` | Limit for the server logs in MB, written by Redgres. The root job accepts only the values of the console |
 | `/etc/systemd/journald@redgres.conf` | `root:root 0644` | Limit of 32 MB for the journal of `redgres.service`; every update writes it again |
