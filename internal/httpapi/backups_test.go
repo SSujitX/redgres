@@ -1014,7 +1014,6 @@ func TestRestoreRefusesWhatCannotWork(t *testing.T) {
 		"in place of one that is gone":         {restoreFields(setA, "database", "shop_old", "replace"), "database_missing"},
 		"beside one that is gone":              {restoreFields(setA, "database", "shop_old", "beside"), "database_missing"},
 		"one that Redgres does not manage":     {restoreFields(setA, "database", "by_hand", "beside"), "not_allowed"},
-		"a database of the server":             {restoreFields(setA, "database", "postgres", "beside"), "not_allowed"},
 		"back from a backup without inventory": {restoreFields(setC, "database", "older", "back"), oldBackup},
 	} {
 		if got := errorOf(t, f.post("/restore", tc.fields)); got.Code != CodeConflict || got.Fields["reason"] != tc.reason || got.Message == "" {

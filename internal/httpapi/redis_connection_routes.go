@@ -73,13 +73,13 @@ func (s *Server) redisProjectUser(w http.ResponseWriter, r *http.Request) (strin
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, redisUnavailableMessage)
 		return "", false
 	}
+	if s.redis.Protected(username) {
+		s.writeRedisEnableError(w, r, redisadmin.ErrProtectedUser)
+		return "", false
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), redisUsersTimeout)
 	defer cancel()
-	user, err := s.redis.GetUser(ctx, username)
-	if err == nil && user.Protected {
-		err = redisadmin.ErrProtectedUser
-	}
-	if err != nil {
+	if _, err := s.redis.GetUser(ctx, username); err != nil {
 		s.writeRedisEnableError(w, r, err)
 		return "", false
 	}

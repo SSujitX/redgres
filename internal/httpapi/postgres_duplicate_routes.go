@@ -62,7 +62,7 @@ func (s *Server) handlePostgresDatabasesDuplicate(w http.ResponseWriter, r *http
 	}
 	callIsAbout(r, body.Database, map[string]any{"database": body.Database, "owner": body.Owner, "source": source})
 	policy := postgresadmin.NewPolicy(s.liveConfig())
-	if policy.DatabaseDenied(body.Database) || policy.OwnerDenied(body.Owner) {
+	if policy.NewDatabaseDenied(body.Database) || policy.NewOwnerDenied(body.Owner) {
 		s.writeError(w, r, http.StatusForbidden, CodeProtectedResource, "This PostgreSQL name is protected")
 		return
 	}

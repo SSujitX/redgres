@@ -295,6 +295,10 @@ func (s *Server) handleBackupRestore(w http.ResponseWriter, r *http.Request) {
 		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, "Say what should be restored, and how", map[string]string{field: "invalid"})
 		return
 	}
+	if postgresadmin.NewPolicy(s.liveConfig()).DatabaseDenied(request.Database) {
+		s.writeError(w, r, http.StatusForbidden, CodeProtectedResource, "This PostgreSQL name is protected")
+		return
+	}
 	if !s.backupsReady(w, r, true) {
 		return
 	}
@@ -351,9 +355,6 @@ func (s *Server) whyNoRestore(ctx context.Context, from *storedBackup, request b
 			return backupwork.FailedTooMany
 		}
 		return ""
-	}
-	if postgresadmin.NewPolicy(s.cfg).DatabaseDenied(request.Database) {
-		return backupwork.FailedNotAllowed
 	}
 	if from.database(request.Database) == nil {
 		return backupwork.FailedMissing

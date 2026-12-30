@@ -57,17 +57,20 @@ func (f *keyFixture) changing(path, good, bad string) changingCall {
 	return changingCall{srv: f.srv, send: asOwner(f.h, cookie, csrf), path: path, good: good, bad: bad}
 }
 
-// onProjectA is a call on the project database of the fixture, which has a saved password
-// and a backup.
+// projectAFixture has a project database with a saved password and a backup.
+func projectAFixture(t *testing.T) *keyFixture {
+	f := newKeyFixture(t)
+	f.pg.Rows[0].OwnerCanLogin = true
+	f.pg.Tables = truncateCatalog().Tables
+	f.pg.SystemIdentifierValue = dropGateSystemID
+	f.srv.cfg.FeaturePostgresDrop = true
+	f.srv.cfg.BackupCatalogDir = writeDropCurrentJSON(t, allowDropManifest(dropGateSystemID, "project_a"))
+	return f
+}
+
 func onProjectA(path, good, bad string) func(t *testing.T) changingCall {
 	return func(t *testing.T) changingCall {
-		f := newKeyFixture(t)
-		f.pg.Rows[0].OwnerCanLogin = true
-		f.pg.Tables = truncateCatalog().Tables
-		f.pg.SystemIdentifierValue = dropGateSystemID
-		f.srv.cfg.FeaturePostgresDrop = true
-		f.srv.cfg.BackupCatalogDir = writeDropCurrentJSON(t, allowDropManifest(dropGateSystemID, "project_a"))
-		return f.changing(postgresCreatePath+path, good, bad)
+		return projectAFixture(t).changing(postgresCreatePath+path, good, bad)
 	}
 }
 

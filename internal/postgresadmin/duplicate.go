@@ -450,7 +450,7 @@ func (s *Service) PrepareDuplicate(ctx context.Context, source, database, owner 
 	if s == nil {
 		return ErrUnavailable
 	}
-	if s.policy.DatabaseDenied(database) || s.policy.OwnerDenied(owner) {
+	if s.policy.NewDatabaseDenied(database) || s.policy.NewOwnerDenied(owner) {
 		return ErrProtected
 	}
 	if s.catalog == nil {

@@ -65,6 +65,26 @@ func (p Policy) OwnerDenied(owner string) bool {
 	return ok
 }
 
+// NewDatabaseDenied and NewOwnerDenied are for a name that somebody wants to give. They
+// refuse a protected one in capitals too: PostgreSQL reads Postgres without quotes as
+// postgres. A database that has such a name already stays a project.
+func (p Policy) NewDatabaseDenied(name string) bool {
+	return p.DatabaseDenied(strings.ToLower(name)) || inOtherCase(p.databases, name)
+}
+
+func (p Policy) NewOwnerDenied(owner string) bool {
+	return p.OwnerDenied(strings.ToLower(owner)) || inOtherCase(p.roles, owner)
+}
+
+func inOtherCase(names map[string]struct{}, name string) bool {
+	for denied := range names {
+		if strings.EqualFold(denied, name) {
+			return true
+		}
+	}
+	return false
+}
+
 // Manageable reports a project database. A template of a superuser belongs to the
 // server. Any other one is the mark of its owner, who could otherwise hide the
 // database from the console with it.

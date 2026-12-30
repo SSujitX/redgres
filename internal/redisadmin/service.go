@@ -95,6 +95,16 @@ func NewServiceAdmin(client Client, adminUser string) *Service {
 	return &Service{client: client, adminUser: adminUser}
 }
 
+// ownNames are what the documents call the parts of Redgres that work with Redis. A new user
+// of that name would look like one of them.
+var ownNames = []string{"redis-admin", "redis-insight"}
+
+// Protected says whether this user belongs to the server or to Redgres itself. That is known
+// before Redis is asked.
+func (s *Service) Protected(username string) bool {
+	return s != nil && IsProtectedUsername(username, s.adminUser) || IsProtectedUsername(username, "")
+}
+
 func (s *Service) Ping(ctx context.Context) error {
 	if s == nil || s.client == nil {
 		return ErrNotConfigured
@@ -168,6 +178,9 @@ func (s *Service) CreateUser(ctx context.Context, username, keyPattern, preset, 
 	if err := ValidateUsername(username); err != nil {
 		return CreateResult{}, err
 	}
+	if s.Protected(username) || slices.Contains(ownNames, username) {
+		return CreateResult{}, ErrProtectedUser
+	}
 	pattern, err := NormalizePrefix(keyPattern)
 	if err != nil {
 		return CreateResult{}, err
@@ -175,13 +188,6 @@ func (s *Service) CreateUser(ctx context.Context, username, keyPattern, preset, 
 	resolved, cmds, err := resolveCreateGrants(preset, queueKind, commands)
 	if err != nil {
 		return CreateResult{}, err
-	}
-	adminUser := ""
-	if s != nil {
-		adminUser = s.adminUser
-	}
-	if IsProtectedUsername(username, adminUser) {
-		return CreateResult{}, ErrProtectedUser
 	}
 	if s == nil || s.client == nil {
 		return CreateResult{}, ErrNotConfigured
@@ -307,16 +313,12 @@ func (e *ByHandError) Error() string { return "rules added by hand would be lost
 // that somebody added by hand and that may go; with any other one it changes nothing and
 // returns a ByHandError.
 func (s *Service) UpdatePermissions(ctx context.Context, username, keyPattern, preset, queueKind string, commands, agreed []string) (UpdateResult, error) {
+	if s.Protected(username) {
+		return UpdateResult{}, ErrProtectedUser
+	}
 	cmds, err := resolveUpdateGrants(preset, queueKind, commands)
 	if err != nil {
 		return UpdateResult{}, err
-	}
-	adminUser := ""
-	if s != nil {
-		adminUser = s.adminUser
-	}
-	if IsProtectedUsername(username, adminUser) {
-		return UpdateResult{}, ErrProtectedUser
 	}
 	user, err := s.GetUser(ctx, username)
 	if err != nil {
@@ -348,11 +350,7 @@ func buildUpdateACLRules(keyPattern string, commands []string) []string {
 }
 
 func (s *Service) SetEnabled(ctx context.Context, username string, enabled bool) (UpdateResult, error) {
-	adminUser := ""
-	if s != nil {
-		adminUser = s.adminUser
-	}
-	if IsProtectedUsername(username, adminUser) {
+	if s.Protected(username) {
 		return UpdateResult{}, ErrProtectedUser
 	}
 	if _, err := s.GetUser(ctx, username); err != nil {
@@ -397,11 +395,7 @@ func (s *Service) afterUpdate(ctx context.Context, username string) (UpdateResul
 // RotateUser gives a user a new password. Programs that are connected already go on with
 // the old one, unless endConnections is true.
 func (s *Service) RotateUser(ctx context.Context, username string, endConnections bool) (RotateResult, error) {
-	adminUser := ""
-	if s != nil {
-		adminUser = s.adminUser
-	}
-	if IsProtectedUsername(username, adminUser) {
+	if s.Protected(username) {
 		return RotateResult{}, ErrProtectedUser
 	}
 	user, err := s.GetUser(ctx, username)
@@ -454,11 +448,7 @@ func (s *Service) HasPassword(ctx context.Context, username, password string) (b
 }
 
 func (s *Service) DeleteUser(ctx context.Context, username string) (persisted bool, err error) {
-	adminUser := ""
-	if s != nil {
-		adminUser = s.adminUser
-	}
-	if IsProtectedUsername(username, adminUser) {
+	if s.Protected(username) {
 		return false, ErrProtectedUser
 	}
 	if _, err := s.GetUser(ctx, username); err != nil {
@@ -488,7 +478,7 @@ func (s *Service) loadUsers(ctx context.Context) ([]User, error) {
 		if !ok {
 			continue
 		}
-		u.Protected = IsProtectedUsername(u.Username, s.adminUser)
+		u.Protected = s.Protected(u.Username)
 		users = append(users, u)
 	}
 	sort.Slice(users, func(i, j int) bool {

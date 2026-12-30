@@ -162,7 +162,11 @@ database_console_vault
 
 Also deny configured maintenance/admin databases and any database whose owner is a protected role. Minimum protected PostgreSQL roles include `postgres`, `database_console`, `onelife_pg_admin`, the role with which Redgres signs in, built-in `pg_*` roles, and what `REDGRES_POSTGRES_PROTECTED_ROLES` names.
 
-Minimum Redis protected users include `default`, `admin`, legacy `redact_admin`, and the configured Redgres Redis administrator. Protection is case-normalized according to Redis username semantics used by the adapter.
+Minimum Redis protected users include `default`, `admin`, legacy `redact_admin`, and the configured Redgres Redis administrator. Protection is case-normalized according to Redis username semantics used by the adapter. A new user cannot be called `redis-admin` or `redis-insight` either, because these are names of parts of Redgres. One that is there already stays an ordinary user.
+
+A protected name ends with `403` or `404` before PostgreSQL, Redis or a root job is asked anything. Who owns a database only PostgreSQL knows, so that is looked at right before the change. The name of a new database or role is refused in capitals too: PostgreSQL reads `Postgres` without quotes as `postgres`. A database or role that has such a name already stays a project. A name with spaces, quotes or letters that only look alike is `400`, or a project that does not exist, and changes nothing.
+
+`TestProtectedNamesAreOutOfReach` calls every changing route of the catalogue with these names, as the owner, with an API key and as an assistant. A new route fails it until somebody writes down where it takes such a name, or why it takes none.
 
 Protection checks occur in use cases immediately before mutation and are tested even when feature flags are enabled.
 
