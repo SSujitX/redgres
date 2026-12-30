@@ -2534,27 +2534,37 @@ t 'an update is not to blame for what did not answer before' "${releases}"'
   [[ "${#ask}" -lt "${#stop}" ]]; [[ "$(declare -f redgres_rollback_apply)" == *redgres_silent_services*"systemctl stop redgres.service"* ]]'
 t 'a console that cannot say what it gets into is not believed' '
   export REDGRES_ENV_FILE="${W}/env"; url="${W}/etc/redis.url"
-  # A Redis that lets the right password in, and one for each way of not letting anybody in.
-  python3 - "${W}/ports" <<"PY" &
+  # Two programs with a port: they take every connection and write down what comes.
+  python3 - "${W}/ports" "${W}/heard" <<"PY" &
 import os, socket, sys, threading, time
-answers = {"well": b"+OK\r\n+PONG\r\n", "hangs": b"", "script": b"+OK\r\n-BUSY Redis is busy running a script.\r\n", "full": b"-ERR max number of clients reached\r\n"}
-kept = []
-def serve(s, name):
+def serve(s):
     while True:
         c, _ = s.accept()
-        if name == "hangs":
-            kept.append(c); continue
-        said = c.makefile("rb")
-        asked = said.readline() + said.readline()
-        c.sendall(answers[name] if asked == b"AUTH a+b/c=%\r\nPING\r\n" else b"-WRONGPASS invalid\r\n-NOAUTH Authentication required.\r\n"); said.close(); c.close()
+        threading.Thread(target=hear, args=(c,), daemon=True).start()
+def hear(c):
+    got = c.recv(99)
+    if got:
+        with open(sys.argv[2], "ab") as out: out.write(got)
 with open(sys.argv[1] + ".next", "w") as out:
-    for name in answers:
+    for name in ("open", "redis"):
         s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(); out.write("%s=%d\n" % (name, s.getsockname()[1]))
-        threading.Thread(target=serve, args=(s, name), daemon=True).start()
+        threading.Thread(target=serve, args=(s,), daemon=True).start()
 os.rename(sys.argv[1] + ".next", sys.argv[1]); time.sleep(90)
 PY
   server=$!; trap "kill ${server}" EXIT
   for _ in {1..50}; do [[ ! -s "${W}/ports" ]] || break; sleep 0.1; done; source "${W}/ports"
+  eval "really_$(declare -f redgres_listens)"; redgres_listens() { really_redgres_listens "$1" "${2/#6380/${redis}}"; }
+  # Redis in its container, and each way of not letting anybody in.
+  redgres_docker() {
+    [[ "$* ${REDGRES_DOCKER_LIMIT}" == "exec -i redgres-redis redis-cli -h 127.0.0.1 --raw --no-auth-warning 8" ]] || { echo "$*" >>"${W}/odd"; return 1; }
+    case "${inside}" in
+      well) if [[ "$(cat | tr "\n" " ")" == "AUTH \"a+b/c=%\" PING " ]]; then printf "OK\nPONG\n"; else printf "WRONGPASS invalid\n\nNOAUTH Authentication required.\n\n"; fi ;;
+      hangs) return 124 ;;
+      script) printf "OK\nBUSY Redis is busy running a script.\n\n" ;;
+      full) printf "ERR max number of clients reached\n\n"; return 1 ;;
+      gone) return 1 ;;
+    esac
+  }
   settings() { printf "%s\n" REDGRES_POSTGRES_HOST=127.0.0.1 "REDGRES_POSTGRES_PORT=$1" "REDGRES_REDIS_ADMIN_URL_FILE=${3:-${url}}" >"${W}/env"; echo "redis://default:a%2Bb%2Fc%3D%25@127.0.0.1:$2/0" >"${url}"; }
   silent() { local got; got="$(redgres_silent_services)"; [[ "${got}" == "$1" ]] || { echo "instead of <$1> it says <${got}>"; exit 1; }; }
   # The console still runs, and whoever has it could stop what runs as its account for good.
@@ -2562,20 +2572,25 @@ PY
   # Before 1.6.1 it says 200, whatever the question. One that does not run says nothing.
   for says in 0 1; do
     redgres_healthz_answers() { return "${says}"; }
-    settings "${well}" "${well}"; silent ""; settings "${well}" 1; silent "redis "; settings 1 1; silent "postgres redis "
-    # An open port is not enough: a console before 1.6.1 does not start with these.
-    for one in hangs script full; do settings "${well}" "${!one}"; silent "redis "; done
-    echo "redis://default:other@127.0.0.1:${well}/0" >"${url}"; silent "redis "
+    inside=well; settings "${open}" 6380; silent ""; settings "${open}" 1; silent "redis "; settings 1 1; silent "postgres redis "
+    # An open port is not enough: a console before 1.6.1 does not start with these. While the
+    # container is away, another program can have the port.
+    for inside in hangs script full gone; do settings "${open}" 6380; silent "redis "; done; inside=well
+    echo "redis://default:other@127.0.0.1:6380/0" >"${url}"; silent "redis "
+    (redis=1; settings "${open}" 6380; silent "redis ")
     # A Redis of the owner somewhere else is only looked for.
-    echo "rediss://me:secret@127.0.0.1:${hangs}/0" >"${url}"; silent ""; echo "rediss://me:secret@127.0.0.1:1/0" >"${url}"; silent "redis "
+    echo "redis://default:secret@127.0.0.1:${open}/0" >"${url}"; silent ""
+    echo "rediss://me:secret@127.0.0.1:${open}/0" >"${url}"; silent ""; echo "rediss://me:secret@127.0.0.1:1/0" >"${url}"; silent "redis "
     # The web process can write to the settings. What they name is not opened, and a pipe is not waited for.
     settings 1 1 "${W}/pipe"; [[ -p "${W}/pipe" ]] || mkfifo "${W}/pipe"; silent "postgres "
     settings 1 1; rm "${url}"; mkfifo "${url}"; silent "postgres "
     rm "${W}/env" "${url}"; silent ""
   done
+  # No password went to a port, where anybody can listen.
+  sleep 0.2; [[ ! -e "${W}/heard" && ! -e "${W}/odd" ]] || { cat "${W}/heard" "${W}/odd"; exit 1; }
   # Only the PostgreSQL of the installer is asked with the password of the console.
   redgres_listens() { :; }; redgres_postgres_signs_in() { : >"${W}/signs"; return 1; }
-  settings 5432 "${well}"; silent ""; [[ ! -e "${W}/signs" ]]
+  settings 5432 6380; silent ""; [[ ! -e "${W}/signs" ]]
   echo REDGRES_POSTGRES_USER=redgres_admin >>"${W}/env"; silent "postgres "; [[ -e "${W}/signs" && ! -e "${W}/accounts" ]]
   # An owner with servers of his own can leave out both ports, and keep the URL of Redis in another file.
   redgres_listens() { echo "$*" >>"${W}/looks"; return 1; }; looks() { [[ "$(tr "\n" ";" <"${W}/looks")" == "$1" ]] || { cat "${W}/looks"; exit 1; }; rm "${W}/looks"; }
@@ -2584,8 +2599,9 @@ PY
   echo "redis://127.0.0.1:7000" >"${W}/own/url"; echo "REDGRES_POSTGRES_HOST=::1" >>"${W}/env"; silent "postgres redis "; looks "::1 5432;127.0.0.1 7000;"
   # Somebody else could exchange this file, or it is none. A socket is no address.
   redgres_folder_account() { echo redgres; }; echo "REDGRES_POSTGRES_HOST=/run/postgresql" >>"${W}/env"; silent ""; redgres_folder_account() { echo root; }; rm "${W}/own/url"; mkfifo "${W}/own/url"; silent ""; [[ ! -e "${W}/looks" ]]
-  # PostgreSQL may not ask for the password in clear: anybody can listen on its port while it is down.
-  [[ "$(sed -n "/^redgres_postgres_signs_in() {/,/^}/p" "${REPO}/deploy/lib/release.sh")" == *" PGREQUIREAUTH=scram-sha-256 "*"/usr/bin/psql "* ]]'
+  # PostgreSQL may not ask for the password in clear, and nobody can hand the sign-in on to it:
+  # anybody can listen on its port while it is down.
+  [[ "$(sed -n "/^redgres_postgres_signs_in() {/,/^}/p" "${REPO}/deploy/lib/release.sh")" == *" PGREQUIREAUTH=scram-sha-256 PGCHANNELBINDING=require "*"/usr/bin/psql "* ]]'
 t 'the former release that comes back answers too, whatever the settings are' "${releases}"'
   redgres_restore_rollback_runtime() { :; }; redgres_write_unit_file() { :; }; redgres_release_state_folder() { :; }
   redgres_enable_start() { echo "start $1" >>"${W}/calls"; }; systemctl() { echo "$*" >>"${W}/calls"; }
