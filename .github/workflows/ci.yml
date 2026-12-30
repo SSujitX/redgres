@@ -77,6 +77,21 @@ jobs:
       - if: matrix.part == 'others'
         run: go list ./... | grep -vx '.*/internal/httpapi' | xargs python3 scripts/go-tests.py user -race
 
+  # There is no release for arm64. This shows that the program works there, and nothing about the
+  # installer (docs/COMPATIBILITY.md, "Processors").
+  arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          check-latest: false
+          cache: true
+      - run: python3 scripts/go-tests.py user ./...
+      - run: python3 scripts/go-tests.py root -exec "bash $PWD/scripts/test-as-root.sh" ./cmd/... ./internal/hostterm ./internal/hostlogs ./internal/logtidy
+
   cross-compile:
     runs-on: ubuntu-latest
     steps:

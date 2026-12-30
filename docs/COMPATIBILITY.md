@@ -69,6 +69,14 @@ What is different on one of them:
 - On AlmaLinux SELinux stays on. A Docker engine that was there first and labels its containers for SELinux (`selinux-enabled` in `/etc/docker/daemon.json`, off by default) is refused before the first change.
 - SELinux in enforcing mode was tried on virtual machines with AlmaLinux 9 and 10 on GitHub ([step 9 of the rehearsal](TESTING.md#rehearsal-of-a-system)): nothing was denied, and every file had the label of the policy, after the installation, a restart, an update and a rollback. Nothing was denied on two rented servers either, after an upgrade, the way back and a backup; there nobody looked again after the uninstall. The policy lets nobody mount over `/etc/shadow`, so the units of the helpers do not hide that file where SELinux is ([SECURITY.md](SECURITY.md#8-service-hardening)).
 
+### Processors
+
+A server needs amd64. The installer refuses every other processor before the first change, and a release has the program for `linux/amd64` only.
+
+On `linux/arm64` the program is built and tested, not offered. The job `arm64` of `ci.yml` runs all Go tests on a computer with such a processor, and those of the helpers of root as root: accounts and folders, the terminal, the logs. So the program itself does there what it does on amd64, with SQLite, locked files and signals.
+
+It proves nothing about a server: not the installer and its paths, not the packages of PostgreSQL and PgBouncer or the images of Redis and Redis Insight for arm64, not the live tests, a backup or a restore. An offer of arm64 needs all of that, a second archive in the release that the installers and `upgrade.sh` choose by the processor, and the [rehearsal](TESTING.md#rehearsal-of-a-system).
+
 ### Extensions of the console
 
 The page **Extensions** offers 27 extensions, on all seven systems and for PostgreSQL 17, 18 and 19 ([ADR-028](decisions/ADR-028-extensions-of-postgresql-from-the-console.md)). 22 of them are part of PostgreSQL; on AlmaLinux they are in the `contrib` package, see above. pgvector, PostGIS, H3, ip4r and HypoPG are packages of the PostgreSQL project, with the names in [POSTGRESQL_PROVISIONING.md](POSTGRESQL_PROVISIONING.md#9-extensions-from-the-console).
