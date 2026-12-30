@@ -327,8 +327,7 @@ def started_as_the_root_script_does(server):
     lines_with(screen, "✗ Redis 8.12", "Stopped with Ctrl+C.", "\n  curl -fsSL https://example.org/install.sh | sudo bash\n")
     assert status == 130, status
     again = server.start(starter=starter)
-    # The whole installation lies before it, which takes a while on a busy computer.
-    again.wait("Waiting for your account", 60)
+    again.wait("Waiting for your account")
     (server.box / "owner").touch()
     again.wait("Redgres password:")
     again.type("right\r")
@@ -631,7 +630,7 @@ def the_terminal_of_the_console(server):
         assert time.monotonic() < end and screen.status is None, screen.text()
         screen.read(time.monotonic() + 0.1)
     screen.type(ENTER)
-    screen.wait("Waiting for your account", 60)
+    screen.wait("Waiting for your account")
     server.save(screen, "waiting-for-account")
     lines_with(screen, "Ctrl+C ends")
     # Neither this nor the Enter before is a try: nobody was asked yet.
@@ -655,7 +654,7 @@ def the_terminal_of_the_console(server):
 @case
 def ctrl_c_while_it_waits_for_the_account(server):
     screen = server.start("--yes", "--terminal", "yes")
-    screen.wait("Waiting for your account", 60)
+    screen.wait("Waiting for your account")
     screen.type(CTRL_C)
     assert screen.finish() == 0, screen.text()
     lines_with(screen, LINK, "The terminal stays off. This turns it on:", "redgres terminal on")
@@ -667,7 +666,7 @@ def ctrl_c_while_it_waits_for_the_account(server):
 def a_restore_of_everything_does_not_wait_for_the_account(server):
     order = server.box / "order.json"
     screen = server.start("--yes", "--terminal", "yes", REDGRES_RESTORE_ORDER_FILE=str(order))
-    screen.wait("Waiting for your account", 60)
+    screen.wait("Waiting for your account")
     order.touch()
     assert screen.finish(20) == 0, screen.text()
     lines_with(screen, LINK, "The terminal stays off. This turns it on:", "redgres terminal on")

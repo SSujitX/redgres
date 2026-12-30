@@ -6,6 +6,8 @@ import (
 	"testing"
 )
 
+var rotLiveDB = "rot_live_" + runID
+
 // TestLiveRedisMetricsAndRotationEligible verifies REDIS-001 live metrics
 // against a real Redis (GET /api/v1/redis/status: version, uptime, clients,
 // used/max memory, ops/s, DB size, latency) and PG-012 rotation_eligible for
@@ -60,7 +62,7 @@ func TestLiveRedisMetricsAndRotationEligible(t *testing.T) {
 
 	// PG-012: a vaulted LOGIN project owner is rotation-eligible.
 	rec = liveAuthed(t, h, http.MethodPost, "/api/v1/postgres/databases", cookie, csrf,
-		`{"database":"rot_live","owner":"app_rot_live"}`)
+		`{"database":"`+rotLiveDB+`","owner":"app_`+rotLiveDB+`"}`)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create db status %d: %s", rec.Code, rec.Body.String())
 	}
@@ -80,14 +82,14 @@ func TestLiveRedisMetricsAndRotationEligible(t *testing.T) {
 	}
 	found := false
 	for _, db := range sec.Databases {
-		if db.Name == "rot_live" {
+		if db.Name == rotLiveDB {
 			found = true
 			if db.Protected || !db.RotationEligible {
-				t.Fatalf("rot_live protected=%v rotation_eligible=%v want false/true", db.Protected, db.RotationEligible)
+				t.Fatalf("%s protected=%v rotation_eligible=%v want false/true", rotLiveDB, db.Protected, db.RotationEligible)
 			}
 		}
 	}
 	if !found {
-		t.Fatal("rot_live missing from security overview")
+		t.Fatalf("%s missing from security overview", rotLiveDB)
 	}
 }

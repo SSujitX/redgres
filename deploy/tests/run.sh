@@ -2168,10 +2168,10 @@ uninstall_purge_err="$(
     [[ "${leftover_list}" == *'postgresql-18'* ]]
     [[ "${leftover_list}" != *'hello'* ]]
   )
-  apt_ok="$(mktemp)"
+  apt_ok="${tmpdir}/uninstall-apt-ok"
   printf '%s\n' 'Reading package lists... Done' 'Scanning processes...' >"${apt_ok}"
   [[ -z "$(redgres_uninstall_apt_handle_log "${apt_ok}" 0)" ]]
-  apt_bad="$(mktemp)"
+  apt_bad="${tmpdir}/uninstall-apt-bad"
   printf '%s\n' 'E: Unable to fetch' 'requirepass secret' 'password leaked' >"${apt_bad}"
   dump="$(redgres_uninstall_apt_handle_log "${apt_bad}" 1 2>&1)" || true
   [[ "${dump}" == *'apt-get failed'* ]]
@@ -2338,14 +2338,17 @@ progress_err="$(
   [[ "${fail_out}" == *'demo failed'* ]]
   [[ "${fail_out}" == *'boom'* ]]
   [[ "${fail_out}" != *'requirepass'* ]]
-  apt_ok="$(/usr/bin/mktemp)"
+  # Not /tmp, where another installation can be at work.
+  export REDGRES_RUN_DIR="${tmpdir}/apt-logs"
+  mkdir "${REDGRES_RUN_DIR}"
+  apt_ok="${tmpdir}/apt-ok"
   printf '%s\n' 'Hit:1 http://example' 'Reading package lists... Done' 'Scanning processes...' 'NO_PUBKEY 7FCC7D46ACCC4CF8' >"${apt_ok}"
   note="$(redgres_apt_handle_log "${apt_ok}" 0)"
   [[ "${note}" == *'using cached PGDG index'* ]]
   [[ "${note}" != *'Hit:1'* ]]
   [[ "${note}" != *'Reading package lists'* ]]
   [[ "${note}" != *'Scanning processes'* ]]
-  apt_bad="$(/usr/bin/mktemp)"
+  apt_bad="${tmpdir}/apt-bad"
   printf '%s\n' 'E: Unable to fetch' 'Failed to fetch https://apt.example/dists' 'requirepass secret' 'password leaked' 'postgresql://u:p@h/db' >"${apt_bad}"
   dump="$(redgres_apt_handle_log "${apt_bad}" 1 2>&1)" || true
   [[ "${dump}" == *'apt-get failed'* ]]
@@ -2360,7 +2363,7 @@ progress_err="$(
   chmod +x "${fake_ok}"
   wrap_ok="$(REDGRES_APT_GET="${fake_ok}" redgres_apt_get update)"
   [[ -z "${wrap_ok}" ]]
-  fails ls /tmp/redgres-cmd.* >/dev/null 2>&1
+  [[ -z "$(ls "${REDGRES_RUN_DIR}")" ]]
   fake_bad="${tmpdir}/fake-apt-bad"
   printf '%s\n' '#!/bin/sh' 'printf "%s\n" "E: Unable" "Failed to fetch https://apt.example/dists" "requirepass secret" "postgresql://u:p@h/db"' 'exit 1' >"${fake_bad}"
   chmod +x "${fake_bad}"
@@ -2371,7 +2374,7 @@ progress_err="$(
   [[ "${wrap_fail}" == *'Failed to fetch https://apt.example/dists'* ]]
   [[ "${wrap_fail}" != *'requirepass'* ]]
   [[ "${wrap_fail}" != *':p@h/db'* ]]
-  fails ls /tmp/redgres-cmd.* >/dev/null 2>&1
+  [[ -z "$(ls "${REDGRES_RUN_DIR}")" ]]
   live="$(declare -f redgres_live_install)"
   for part in packages redis postgres pgbouncer tools network application; do
     [[ "${live}" == *"redgres_live_${part};"* ]] || exit 1

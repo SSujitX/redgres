@@ -17,11 +17,11 @@ import (
 	"github.com/SSujitX/redgres/internal/secrets"
 )
 
-const (
-	dupSourceDB    = "dup_live"
-	dupSourceOwner = "app_dup_live"
-	dupCopyDB      = "dup_live_copy"
-	dupCopyOwner   = "app_dup_live_copy"
+var (
+	dupSourceDB    = "dup_live_" + runID
+	dupSourceOwner = "app_" + dupSourceDB
+	dupCopyDB      = dupSourceDB + "_copy"
+	dupCopyOwner   = "app_" + dupCopyDB
 )
 
 // TestLiveDuplicate202OverHTTP exercises the PG-010 202-queue journey over

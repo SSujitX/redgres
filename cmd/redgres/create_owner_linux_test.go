@@ -148,7 +148,7 @@ func TestCreateOwnerAsRootInAFolderOfRoot(t *testing.T) {
 
 func TestServiceControls(t *testing.T) {
 	_, uid, gid := serviceState(t)
-	const other = 65534
+	other := uid - 1
 	for name, tt := range map[string]struct {
 		uid, gid int
 		mode     fs.FileMode
@@ -289,7 +289,7 @@ func TestAStateOfRootNamesTheRepair(t *testing.T) {
 		t.Fatal(err)
 	}
 	err := setOwner(t, "-sqlite-path", path, "-replace")
-	if err == nil || !strings.Contains(err.Error(), "chown -h redgres:redgres '"+path+"'*") {
+	if err == nil || !strings.Contains(err.Error(), "chown -h "+serviceAccount+":"+serviceAccount+" '"+path+"'*") {
 		t.Fatalf("err = %v", err)
 	}
 	if err := os.Chown(path, uid, gid); err != nil {

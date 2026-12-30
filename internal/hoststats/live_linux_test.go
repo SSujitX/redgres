@@ -52,7 +52,9 @@ func TestAgainstFreeAndDf(t *testing.T) {
 	const room = 128 << 20 // others work on this machine too
 	stats := now(t, New())
 	f := strings.Fields(strings.Split(output(t, "free", "-b"), "\n")[1])
-	if m := stats.Memory; m == nil || m.TotalBytes != whole(t, f[1]) || !close2(m.UsedBytes, whole(t, f[2]), room) || !close2(m.AvailableBytes, whole(t, f[6]), room) {
+	// Not its column "used": before free 4.0, as on Ubuntu 22.04, that leaves out all of the cache.
+	total, available := whole(t, f[1]), whole(t, f[6])
+	if m := stats.Memory; m == nil || m.TotalBytes != total || !close2(m.UsedBytes, total-available, room) || !close2(m.AvailableBytes, available, room) {
 		t.Errorf("memory %+v, free says %v", m, f)
 	}
 	if len(stats.Disks) == 0 || stats.Disks[0].Mount != "/" {

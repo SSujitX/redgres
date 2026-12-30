@@ -2,11 +2,12 @@ package integration
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -19,11 +20,14 @@ import (
 // vault key used by this disposable test matrix only.
 const testVaultSecret = "redgres-live-matrix-vault-secret-0"
 
-const (
-	liveDB1    = "project_live"
-	liveOwner1 = "app_project_live"
-	liveDB2    = "project_live_copy"
-	liveOwner2 = "app_project_live_copy"
+// runID is in the names of what these tests make, so a run finds nothing of another on its server.
+var runID = strings.ToLower(rand.Text()[:8])
+
+var (
+	liveDB1    = "project_live_" + runID
+	liveOwner1 = "app_" + liveDB1
+	liveDB2    = liveDB1 + "_copy"
+	liveOwner2 = "app_" + liveDB2
 )
 
 func livePGDSN(host, port, db, user, password string) string {
@@ -78,22 +82,20 @@ func provisionVault(t *testing.T, host, port, passwordFile string) {
 	}
 }
 
-// fixedLiveDatabases are the other databases this suite creates under fixed
-// names. The owner of each is "app_" plus the database name.
-var fixedLiveDatabases = []string{
+// otherLiveDatabases are the ones that each belong to one test. The owner of each is "app_" plus
+// the database name.
+var otherLiveDatabases = []string{
 	httpLiveDB, dropLiveDB, bkDB, dupSourceDB, dupCopyDB, serveDB, serveCopyDB,
-	"comp_live", "rot_live", "search_live", "conflict_live", "conflict_live_copy",
+	compLiveDB, rotLiveDB, searchLiveDB, conflictLiveDB, conflictLiveCopyDB,
 }
 
-var cleanPreviousRun sync.Once
-
-// seedClean removes leftovers on the container. Tests call it again after they
-// created their own database, so only the shared project_live pair is cleaned
-// every time; everything else belongs to a previous run and is cleaned once.
+// seedClean makes room for the project_live pair, which many tests use, and removes everything
+// when the test is over. Tests call it again after they created a database of their own.
 func seedClean(t *testing.T, host, port, passwordFile string) {
 	t.Helper()
-	cleanPreviousRun.Do(func() { dropLiveDatabases(t, host, port, passwordFile, fixedLiveDatabases) })
-	dropLiveDatabases(t, host, port, passwordFile, []string{liveDB1, liveDB2})
+	pair := []string{liveDB1, liveDB2}
+	dropLiveDatabases(t, host, port, passwordFile, pair)
+	t.Cleanup(func() { dropLiveDatabases(t, host, port, passwordFile, slices.Concat(pair, otherLiveDatabases)) })
 }
 
 func dropLiveDatabases(t *testing.T, host, port, passwordFile string, names []string) {

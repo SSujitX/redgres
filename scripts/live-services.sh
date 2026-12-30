@@ -83,6 +83,10 @@ pair() {
   docker exec "${container}" psql -q -U postgres -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET ssl = on" \
     -c "ALTER SYSTEM SET ssl_cert_file = '/var/lib/postgresql/server.pem'" -c "ALTER SYSTEM SET ssl_key_file = '/var/lib/postgresql/server.key'" \
     -c "ALTER SYSTEM SET shared_preload_libraries = 'pg_stat_statements'" -c 'ALTER SYSTEM SET pg_stat_statements.track_utility = off'
+  # A forgotten prepared transaction holds its locks without a connection. PostgreSQL allows none
+  # unless it is told to, so only the pairs with the newest Redis have them.
+  [[ "${image}" != "$(redgres_redis_image_pin 8.12)" ]] ||
+    docker exec "${container}" psql -q -U postgres -c 'ALTER SYSTEM SET max_prepared_transactions = 10'
   docker restart "${container}" >/dev/null
   until_it_works docker exec "${container}" pg_isready -q -h 127.0.0.1 -U postgres
 
@@ -111,7 +115,7 @@ EOF
   until_it_works bash -c ': >/dev/tcp/127.0.0.1/6432'
 
   say 'a Redis that encrypts'
-  docker rm -f redgres-live-tls >/dev/null 2>&1 || true
+  docker rm -f -v redgres-live-tls >/dev/null 2>&1 || true
   docker run -d --name redgres-live-tls -p 127.0.0.1:6390:6390 -v "${folder}:/tls:ro" "${image}" redis-server --port 0 --tls-port 6390 \
     --tls-cert-file /tls/server.pem --tls-key-file /tls/server.key --tls-ca-cert-file /tls/ca.pem --tls-auth-clients no >/dev/null
   until_it_works docker exec redgres-live-tls redis-cli -p 6390 --tls --cacert /tls/ca.pem ping

@@ -197,7 +197,8 @@ func (id SessionID) sameQuery(now SessionFacts) bool { return id.QueryStart == n
 // sameTransaction is what EndSession stops, and says the same as the statement
 // sameTransactionSQL. A job that holds a lock runs one query after the other in one
 // transaction, so another query is still the same. And a procedure that saves after each
-// part has one transaction after the other in one query, so that is the same, too.
+// part has one transaction after the other in one query, so that is the same, too, also in
+// the moment between two of them.
 //
 // Whoever kept others waiting without a transaction holds a lock of the whole connection
 // (pg_advisory_lock). That is still so while others wait for it, whatever runs in it now.
@@ -205,7 +206,7 @@ func (id SessionID) sameQuery(now SessionFacts) bool { return id.QueryStart == n
 // lock outlives it. It is the same one while it holds many.
 func (id SessionID) sameTransaction(now SessionFacts) bool {
 	if id.TransactionStart > 0 {
-		return id.TransactionStart == now.TransactionStart || now.TransactionStart > 0 && id.sameQuery(now)
+		return id.TransactionStart == now.TransactionStart || (now.TransactionStart > 0 || now.state() == SessionRuns) && id.sameQuery(now)
 	}
 	return id.sameQuery(now) || now.Blocks || now.Locks > 0
 }
@@ -538,9 +539,11 @@ const (
 
 	sameQuerySQL = `(EXTRACT(EPOCH FROM s.query_start) * 1000000)::pg_catalog.int8 = $4`
 
+	runsSQL = `s.state IN ('active', 'fastpath function call')`
+
 	// sameTransactionSQL is SessionID.sameTransaction.
 	sameTransactionSQL = `CASE WHEN $5::pg_catalog.int8 > 0
-	THEN (EXTRACT(EPOCH FROM s.xact_start) * 1000000)::pg_catalog.int8 = $5 OR s.xact_start IS NOT NULL AND ` + sameQuerySQL + `
+	THEN (EXTRACT(EPOCH FROM s.xact_start) * 1000000)::pg_catalog.int8 = $5 OR (s.xact_start IS NOT NULL OR ` + runsSQL + `) AND ` + sameQuerySQL + `
 	ELSE ` + sameQuerySQL + ` OR ` + inTheWaySQL + ` OR ` + ownLocksSQL + ` > 0 END`
 )
 
@@ -565,7 +568,7 @@ WHERE ` + sameConnectionSQL + `
   AND `
 
 const (
-	cancelQuerySQL = `SELECT pg_catalog.pg_cancel_backend(s.pid)` + signalSessionSQL + sameQuerySQL + ` AND s.state IN ('active', 'fastpath function call')`
+	cancelQuerySQL = `SELECT pg_catalog.pg_cancel_backend(s.pid)` + signalSessionSQL + sameQuerySQL + ` AND ` + runsSQL
 	endSessionSQL  = `SELECT pg_catalog.pg_terminate_backend(s.pid)` + signalSessionSQL + sameTransactionSQL
 )
 

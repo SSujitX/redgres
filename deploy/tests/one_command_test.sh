@@ -905,7 +905,7 @@ s = socket.socket()
 s.bind(("127.0.0.1", 0))
 s.listen()
 open(sys.argv[1], "w").write(str(s.getsockname()[1]))
-time.sleep(20)
+time.sleep(120)
 PY
 listener="$!"
 until [[ -s "${R}/postgres-port" ]]; do sleep 0.1; done
@@ -1022,7 +1022,8 @@ check 'what ends after that does not say that nothing was changed' all '[[ "${rc
 new_server no-tar-afterwards
 state_with() { # FOLDER, and on the input what rpm says: NAME, VERSION-RELEASE, SUMMARY
   mkdir "${R}/$1"
-  touch "${R}/$1/"{files,owners,marks,accounts,groups,units,firewall,docker,settings,kernel,ports}
+  touch "${R}/$1/"{owners,marks,accounts,groups,units,firewall,docker,settings,kernel,ports}
+  printf '/etc/hostname\tf 644 root:root\tsum\n' >"${R}/$1/files"
   (
     have() { false; }
     rpm() { cat; }
@@ -1046,6 +1047,15 @@ compared key-alone
 check 'a key that stays without a tar is a trace' all '[[ "${rc}" -eq 1 ]]' 'printed "gpg-pubkey-b86b3716-61e69f29 is new"'
 compared key-of-docker
 check 'and so is the key of somebody else' all '[[ "${rc}" -eq 1 ]]' 'printed "gpg-pubkey-621e9f35-58adea78 is new"'
+for state in with-daily-copies with-more-copies; do
+  state_with "${state}" <<<"${bash_package}"
+  printf '%s\tf 644 root:root\tsum\n' /var/backups/{alternatives.tar.0,apt.extended_states.1.gz,dpkg.arch.0,dpkg.status.0} >>"${R}/${state}/files"
+done
+printf '%s\tf 600 root:root\tsum\n' /var/backups/{redgres.db,aptly.db,dpkg} >>"${R}/with-more-copies/files"
+compared with-daily-copies
+check 'what the daily job of the system keeps in /var/backups is no trace' all '[[ "${rc}" -eq 0 ]]' 'printed "Differences with a reason: 4"'
+compared with-more-copies
+check 'and everything else there is one' all '[[ "${rc}" -eq 1 ]]' 'printed "Differences without a reason: 3"' 'printed "/var/backups/redgres.db is new"'
 new_server no-curl
 cp -a "${work}/programs" "${R}/without-curl"
 rm "${R}/without-curl/curl"

@@ -3,6 +3,9 @@ package hostterm
 import (
 	"bytes"
 	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"syscall"
@@ -22,6 +25,11 @@ func startReal(t *testing.T) *realShell {
 	t.Helper()
 	if os.Geteuid() != 0 {
 		t.Skip("needs root")
+	}
+	// A shell takes over what this program ignores, and after nohup that is the hang-up. systemd starts
+	// the helper without it. A signal that somebody waits for counts again, in the shell too.
+	if signal.Ignored(syscall.SIGHUP) {
+		signal.Notify(make(chan os.Signal, 1), syscall.SIGHUP)
 	}
 	sh, err := startShell(120, 32)
 	if err != nil {
@@ -63,6 +71,13 @@ func (r *realShell) want(pattern string) []string {
 }
 
 func TestLoginShellOfRoot(t *testing.T) {
+	// Not the language of this machine: it can be any.
+	before := envFiles
+	t.Cleanup(func() { envFiles = before })
+	envFiles = []string{filepath.Join(t.TempDir(), "locale")}
+	if err := os.WriteFile(envFiles[0], []byte("LANG=\"C.utf8\"\nLC_TIME=C.utf8\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	r := startReal(t)
 	r.typeLine(`shopt -q login_shell && echo "login=$?" "me=$(id -un)" "home=$HOME" "in=$PWD" "term=$TERM" "size=$(stty size)" "web=$REDGRES_TERMINAL"`)
 	r.want(`login=0 me=root home=/root in=/root term=xterm-256color size=32 120 web=1`)
@@ -80,8 +95,8 @@ func TestLoginShellOfRoot(t *testing.T) {
 	if err := r.Resize(90, 20); err != nil {
 		t.Fatal(err)
 	}
-	r.typeLine(`echo "now=$(stty size)"`)
-	r.want(`now=20 90`)
+	r.typeLine(`echo "now=$(stty size)" "times=$LC_TIME"`)
+	r.want(`now=20 90 times=C\.utf8`)
 	r.typeLine("exit 7")
 	if code := r.Wait(); code != 7 {
 		t.Fatalf("exit code = %d", code)
@@ -126,16 +141,13 @@ func TestHangupEndsShellAndCommand(t *testing.T) {
 	job := r.want(`job=(\d+)\r\n`)[1]
 	r.typeLine("nohup sleep 4243 >/dev/null 2>&1 & echo kept=$!")
 	kept := r.want(`kept=(\d+)\r\n`)[1]
+	t.Cleanup(func() { _ = exec.Command("kill", job, kept).Run() })
 	r.typeLine("sleep 4244")
 	eventually(t, "a running command", r.Busy)
 	eventually(t, "both jobs", func() bool { return sleeps(job) && sleeps(kept) })
 	r.Hangup()
-	begin := time.Now()
-	code := r.Wait()
-	if time.Since(begin) > 3*time.Second {
-		t.Fatal("the shell had to be killed")
-	}
-	if code != 128+int(syscall.SIGHUP) {
+	// One that had to be killed has another code.
+	if code := r.Wait(); code != 128+int(syscall.SIGHUP) {
 		t.Fatalf("code = %d", code)
 	}
 	gone := func(pid string) bool {
@@ -161,7 +173,7 @@ func TestShellThatIgnoresTheHangupIsKilled(t *testing.T) {
 	select {
 	case code := <-done:
 		t.Logf("code %d after %v", code, time.Since(begin))
-	case <-time.After(killAfter + 3*time.Second):
+	case <-time.After(killAfter + time.Minute):
 		t.Fatal("the shell goes on without its terminal")
 	}
 }

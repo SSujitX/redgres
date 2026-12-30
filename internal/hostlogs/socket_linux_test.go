@@ -1,7 +1,6 @@
 package hostlogs
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -63,9 +62,9 @@ func TestHelperOverASocket(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	var log bytes.Buffer
+	log := make(journal, 9)
 	served := make(chan error, 1)
-	go func() { served <- helper.Serve(ctx, listener, slog.New(slog.NewTextHandler(&log, nil))) }()
+	go func() { served <- helper.Serve(ctx, listener, slog.New(slog.NewTextHandler(log, nil))) }()
 	client := Client{Socket: path}
 
 	list, err := client.Sources(ctx)
@@ -95,14 +94,28 @@ func TestHelperOverASocket(t *testing.T) {
 		t.Fatalf("another user: %q %v", raw, err)
 	}
 
+	// The caller is sent away first, and the line comes then.
+	select {
+	case line := <-log:
+		if !strings.Contains(line, roothelper.ErrCaller.Error()) {
+			t.Fatalf("log: %s", line)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the log does not say that somebody else asked")
+	}
 	cancel()
 	if err := <-served; err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(log.String(), roothelper.ErrCaller.Error()) || strings.Count(log.String(), "\n") != 1 {
-		t.Fatalf("log: %s", log.String())
+	if len(log) != 0 {
+		t.Fatalf("log: %s", <-log)
 	}
 }
+
+// journal is a log, line by line.
+type journal chan string
+
+func (j journal) Write(line []byte) (int, error) { j <- string(line); return len(line), nil }
 
 func running(t *testing.T, mark string) int {
 	t.Helper()
