@@ -56,7 +56,8 @@ jobs:
         system: [almalinux-9, almalinux-10, ubuntu-22.04, ubuntu-24.04, ubuntu-26.04, debian-12, debian-13]
         cycle: [whole]
         include:
-          # The oldest and the newest systemd, UFW and firewalld with SELinux, and both pairs of versions.
+          # Who gets in: UFW with the oldest systemd and the older versions of PostgreSQL and Redis,
+          # firewalld and SELinux with the newest.
           - { system: ubuntu-22.04, cycle: doors }
           - { system: almalinux-10, cycle: doors }
     steps:

@@ -63,10 +63,12 @@ datagrams() {
 
 # silent_ports COMPUTER ADDRESS OPTION...: one port in a line.
 silent_ports() {
-  local from="$1" to="$2"
+  local from="$1" to="$2" out
   shift 2
   [[ "${to}" != *:* ]] || set -- -6 "$@"
-  at "${from}" nmap "$@" -n -Pn -sU -T4 -oG - "${to}" 2>&1 | grep -oE '[0-9]+/open(\|filtered)?/' | tr -dc '0-9\n' | sort || true
+  # No port at all is the good answer, so a scan that did not run must not look like it.
+  out="$(at "${from}" nmap "$@" -n -Pn -sU -T4 -oG - "${to}" 2>&1)" || { echo "nmap failed after ${SECONDS} s"; return 0; }
+  grep -oE '[0-9]+/open(\|filtered)?/' <<<"${out}" | tr -dc '0-9\n' | sort || true
 }
 
 # owner_runs COMMAND: a part of doors.py on the computer of the owner, with AT as the address of the console.
@@ -91,7 +93,6 @@ terminal() {
   is 'a stranger gets no answer there' 000 "$(answer stranger "http://${machine}:8989/api/v1/terminal")"
   is 'nor from the console itself' 000 "$(answer stranger "http://${machine}:8790/api/v1/terminal")"
   step 'turn the terminal off' ./vm/doors.py ends
-  step 'what stays of the terminal' ./vm/doors.py silent
 }
 
 setup_address() {
@@ -211,9 +212,11 @@ rehearse_doors() {
   step 'install' ./vm/inside.sh install "${versions[0]}" empty || return 1
   step 'the account' "sed -n 's/^  http:.*\/setup#//p' vm/install.log | ./vm/console.py account" || return 1
   setup_address ''
+  terminal
+  step 'the console crashes' ./vm/doors.py crash
+  step 'what stays of the terminal' ./vm/doors.py silent
   look_on >address.log &
   looking=$!
-  terminal
   step 'two projects' ./vm/doors.py projects
   step 'secrets in the logs' ./vm/doors.py planted
   step 'what the page Logs shows of them' ./vm/doors.py hidden

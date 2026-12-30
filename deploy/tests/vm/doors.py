@@ -4,21 +4,18 @@ who may write or start what Redgres brought. Called by cycle-doors.sh. "way" and
 the computer of the owner instead, with the address of the console in AT and the owner password
 on standard input.
 
-usage: doors.py card ADDRESS... | before | off | on | password | way | plain | ends | silent |
+usage: doors.py card ADDRESS... | before | off | on | password | way | plain | ends | crash | silent |
                 projects | planted | hidden | nowhere | closed | rights | sockets | requests | shut | wall up|down ADDRESS | containers | uptime
 
 Prints one line "ok ..." or "not ok ..." for each check. The logs of the workflow are public,
 so a secret is only ever named here, and what was found with it is a path or a number.
 """
-import base64, gzip, json, os, re, secrets, socket, stat, subprocess, sys, threading, time, types, urllib.parse
+import base64, gzip, json, os, re, secrets, socket, stat, subprocess, sys, threading, time, urllib.parse
+
+import console
+from console import call, note, ok, read, run, why
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-# console.py runs a command as soon as it is loaded, so only what stands before that is taken.
-console = types.ModuleType("console")
-with open(HERE + "/console.py", encoding="utf-8") as source:
-    exec(compile(source.read().split("\ncommand, rest = ")[0], "console.py", "exec"), console.__dict__)
-ok, note, read, run, call, why = console.ok, console.note, console.read, console.run, console.call, console.why
-
 BINARY = "/opt/redgres/current/redgres"
 KNOWN = HERE + "/secrets.json"
 MARKERS = HERE + "/markers.json"
@@ -356,11 +353,32 @@ def ends():
     ok("its hash is gone", not os.path.exists("/var/lib/redgres-terminal/password.json"))
 
 
+def crash():
+    """The console crashes, and it has just checked the owner password, so that is in its memory."""
+    dumps = lambda: {at + "/" + name for folder in ("/var/lib/systemd/coredump", "/var/lib/apport/coredump", "/var/crash") for at, _, names in os.walk(folder) for name in names}
+    pid = lambda: run(["systemctl", "show", "-p", "MainPID", "--value", "redgres"])
+    was, first, answer = dumps(), pid(), ""
+    run(["systemctl", "kill", "--signal=SEGV", "redgres"])
+    for _ in range(60):
+        time.sleep(0.5)
+        answer = pid() not in ("0", first) and run(["curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "http://127.0.0.1:8790/api/v1/healthz"])
+        if answer == "200":
+            break
+    ok("the console comes back after a crash", answer == "200", answer)
+    time.sleep(2)
+    ok("nothing keeps a copy of its memory", dumps() == was, sorted(dumps() - was))
+
+
 # --- where a secret may not be ---
 
 def forms(secret):
-    """How a secret can be written: as it is, in an address, and in base64."""
-    return {secret.encode(), urllib.parse.quote(secret, safe="").encode(), base64.b64encode(secret.encode()).rstrip(b"=")}
+    """How a secret can be written: as it is, in an address, and in base64, also behind a name as in "admin:password"."""
+    ways = {secret.encode(), urllib.parse.quote(secret, safe="").encode()}
+    for before in range(3):
+        coded = base64.b64encode(b"\0" * before + secret.encode())
+        # The first and the last character can hold bits of what stands beside the secret.
+        ways.add(coded[(0, 2, 3)[before]:len(coded.rstrip(b"=")) - (coded.endswith(b"="))])
+    return ways
 
 
 def needles(only=None):
@@ -554,13 +572,17 @@ def nowhere():
     ok("none is in a file of /var/log or a log of a container, %d files" % count, count > 20 and not found, show(found))
     found, count = in_files(["/tmp", "/var/tmp", "/dev/shm"], wanted)
     ok("none is in /tmp or /dev/shm, %d files" % count, not found, show(found))
-    for path in ("/session", "/api-keys", "/status", "/postgres/databases", "/postgres/databases/books", "/postgres/databases/books/connection", "/redis/users", "/redis/users/books_cache",
-                 "/redis/users/books_cache/connection", "/postgres/activity", "/postgres/activity/queries", "/backups", "/search?q=books", "/openapi.json", "/server/care"):
+    asked, bad = ("/session", "/api-keys", "/status", "/postgres/databases", "/postgres/databases/books", "/postgres/databases/books/connection", "/redis/users", "/redis/users/books_cache",
+                 "/redis/users/books_cache/connection", "/postgres/activity", "/postgres/activity/queries", "/backups", "/search?q=books", "/openapi.json", "/server/care"), {}
+    for path in asked:
         status, data, _ = call("GET", path)
-        # The session gives its own page a new CSRF token, which is no secret of anybody else.
         found = found_in(json.dumps(data).encode(), wanted)
         if status != 200 or found:
-            ok("no answer to a reading request has one, " + path, False, (status, sorted(found)))
+            bad[path] = {status, *found}
+    ok("no answer to a reading request has one, %d asked" % len(asked), not bad, bad)
+    # Everybody on a server may ask systemd what it starts, with which arguments and environment.
+    shown = as_account("nobody", ["systemctl", "show", "--all", "*"])[1].encode()
+    ok("systemd tells an ordinary account none", b"Id=redgres.service" in shown and not found_in(shown, wanted), sorted(found_in(shown, wanted)))
     # Every file of the disk, read by root: whoever takes a copy of it. Only the installation keeps passwords in files.
     patterns = "\n".join(sorted({one.decode() for ways in wanted.values() for one in ways})) + "\n"
     r = subprocess.run(["grep", "-rlaF", "-D", "skip", "-f", "-", "--exclude=redgres.swap", *("--exclude-dir=" + name for name in ("proc", "sys", "dev", "vm")), "/"],
@@ -802,6 +824,7 @@ def units():
 
 # What no request and no other account may change: accounts, sign-in to the databases, the boot, what runs.
 STATE = """sha256sum /etc/shadow /etc/passwd /etc/group /etc/redgres/postgres.pass /etc/redgres/redis.pass /etc/postgresql/*/main/pg_hba.conf /var/lib/pgsql/*/data/pg_hba.conf /etc/pgbouncer/* 2>/dev/null
+find /etc/systemd/system /usr/libexec/redgres /opt/redgres -type f -exec sha256sum {} +
 cat /proc/sys/kernel/random/boot_id; systemctl is-active redgres pgbouncer docker ssh sshd cron crond; systemctl show -p MainPID redgres pgbouncer docker; ls /var/lib/redgres/backups; ls /etc/letsencrypt/live 2>/dev/null"""
 
 
@@ -846,6 +869,7 @@ def rights():
     other = [p for p in mine if p not in allowed and p not in was["writable"] and not p.startswith(("/var/lib/redgres/", "/tmp", "/var/tmp", "/run", "/dev")) and p != "/var/lib/redgres"]
     ok("the account of the console writes only to its own folder and its settings", "/var/lib/redgres" in mine and not other, other[:10])
 
+    refused, let_in = set(), []
     for account in ("nobody", "redgres"):
         started = []
         for name in sorted(found):
@@ -862,18 +886,21 @@ def rights():
             code, said = as_account(account, ["timeout", "20", BINARY, *command], console.owner() + "\n")
             if code == 0:
                 tried[" ".join(command)] = said[:80]
-        for path in sorted(os.listdir("/usr/libexec/redgres")) if os.path.isdir("/usr/libexec/redgres") else []:
-            code, said = as_account(account, ["timeout", "20", "/usr/libexec/redgres/" + path], "")
-            if code == 0:
-                tried[path] = said[:80]
-        # Without a certificate to look after, this one ends without a word. The state of the console belongs to its own account.
-        fine = {"issue-tls.sh"} | ({"backup status", "two-step off"} if account == "redgres" else set())
-        ok("the account %s gets nothing done with the program and its helpers" % account, not set(tried) - fine, {what: said for what, said in tried.items() if what not in fine})
-        for url, name in (("postgresql:///postgres?user=postgres", "PostgreSQL"), ("postgresql:///pgbouncer?host=/run/postgresql&port=6432&user=pgbouncer", "PgBouncer"),
-                          ("postgresql:///pgbouncer?host=/run/pgbouncer&port=6432&user=pgbouncer", "PgBouncer in its folder")):
-            code, said = as_account(account, ["psql", "-w", "-XAtq", url, "-c", "select 1"])
-            ok("the account %s does not get into %s over its socket" % (account, name), code != 0, said)
-    ok("and all of that changed nothing", run(["sh", "-c", STATE]) == was_so)
+        # The state of the console belongs to its own account.
+        fine = {"backup status", "two-step off"} if account == "redgres" else set()
+        ok("the account %s gets nothing done with the program" % account, not set(tried) - fine, {what: said for what, said in tried.items() if what not in fine})
+        # A script that finds nothing to do ends well for everybody. What it did is looked at below.
+        for path in os.listdir("/usr/libexec/redgres"):
+            as_account(account, ["timeout", "20", "/usr/libexec/redgres/" + path], "")
+        for name, port, user, database, sql in (("PostgreSQL", "5432", "postgres", "postgres", "select 1"), ("PgBouncer", "6432", "redgres_admin", "pgbouncer", "show version")):
+            for host in ("/run/postgresql", "/run/pgbouncer", "127.0.0.1"):
+                code, said = as_account(account, ["psql", "-w", "-XAtq", "-h", host, "-p", port, "-U", user, "-d", database, "-c", sql])
+                if "FATAL" in said or "no password supplied" in said:
+                    refused.add((name, host[0]))
+                if code == 0:
+                    let_in.append((account, name, host))
+    ok("neither gets into PostgreSQL or PgBouncer without a password, over their sockets and on 127.0.0.1", len(refused) == 4 and not let_in, let_in or refused)
+    ok("all of that and every script of root, started by each of them, changed nothing", run(["sh", "-c", STATE]) == was_so)
 
 
 # One call to the socket of a helper: what it is sent comes in, and its answer goes out.
@@ -1049,8 +1076,10 @@ def shut():
         if not os.path.lexists(path) and run(["systemctl", "is-active", "redgres-bootstrap-ufw-remove.service"]) != "activating":
             break
     ok("the request of the console takes it away", not os.path.lexists(path) and "8989" not in rules(), "the request is there" if os.path.lexists(path) else "the rule is there")
-    same = lambda text: [line for line in text.splitlines() if "8989" not in line]
-    ok("and nothing else", same(rules()) == same(before) and run(["sh", "-c", STATE]) == was, sorted(set(same(rules())) ^ set(same(before)))[:3])
+    # Where root holds the port with a socket of systemd, that goes with it.
+    same = lambda text: {line for line in text.splitlines() if "8989" not in line and "redgres-setup.socket" not in line}
+    other = same(before + "\n" + was) ^ same(rules() + "\n" + run(["sh", "-c", STATE]))
+    ok("and nothing else", not other, sorted(other)[:3])
 
 
 def containers():
@@ -1072,5 +1101,4 @@ if __name__ == "__main__":
         elsewhere()
     if command not in ("card", "before", "wall", "containers", "uptime"):
         console.sign_in()
-    {"card": card, "before": before, "off": off, "on": on, "password": password, "way": way, "plain": plain, "ends": ends, "silent": silent, "projects": projects,
-     "planted": planted, "hidden": hidden, "nowhere": nowhere, "closed": closed, "rights": rights, "sockets": sockets, "requests": requests, "shut": shut, "wall": wall, "containers": containers, "uptime": uptime}[command](*rest)
+    globals()[command](*rest)
