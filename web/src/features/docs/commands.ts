@@ -1614,7 +1614,7 @@ SQL`,
     id: "ports-redgres",
     group: "network",
     title: "Show only the ports of Redgres",
-    text: "ss -lntp | grep -E ':(8790|8989|5432|6432|6380|5050|5540|5052|5542) '",
+    text: "ss -lntp | grep -E ':(8790|8989|5432|6432|6380|5050|5540|5052) '",
   },
   {
     id: "firewall-status",
