@@ -786,7 +786,7 @@ export function OpenBackupFile() {
           <code>brew install age</code>
         </Term>
         <Term name="Windows">
-          <code>winget install --id FiloSottile.age</code>
+          <code>winget install --id FiloSottile.age</code>, then open a new window of PowerShell.
         </Term>
       </Terms>
       <Example title="On macOS or Windows">
