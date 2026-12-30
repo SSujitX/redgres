@@ -2758,14 +2758,15 @@ t 'an installation goes on after a power cut' '
 t 'after a restart of the server the images are loaded again, unless Docker has things of others' '
   export REDGRES_BOOT_ID_FILE="${W}/boot" REDGRES_DOCKER_FOLDERS="${W}"; mkdir -p -m 700 "${W}/state"; printf "empty /var/lib/docker 711\nend\n" >"${W}/state/before"
   /usr/bin/systemctl() { echo "$*" >>"${W}/calls"; }; redgres_wait_docker() { :; }
-  redgres_docker() { case "$1" in ps) echo "${CONTAINERS}" ;; volume) echo "${VOLUMES}" ;; network) echo "${NETWORKS}" ;; image) echo "${IMAGES}" ;; esac; }
+  redgres_docker() { case "$1" in ps) echo "${CONTAINERS}" ;; volume) echo "${VOLUMES}" ;; network) if [[ "$2" == rm ]]; then echo "remove $3" >>"${W}/removed"; else echo "${NETWORKS}"; fi ;; image) echo "${IMAGES}" ;; rm) echo "$*" >>"${W}/removed" ;; esac; }
   CONTAINERS="$(printf "redgres-redis\n0123456789ab_redgres-pgadmin")" VOLUMES="" NETWORKS="$(printf "bridge\nhost\nnone\nredgres\nredgres_default")" IMAGES="$(printf "redis\nredis/redisinsight\ndpage/pgadmin4")"
   runs() { : >"${W}/calls"; mkdir -p "${W}/docker/overlay2/a" "${W}/containerd/b"; redgres_journal_begin; redgres_journal_start; }
   emptied() { [[ -z "$(ls -A "${W}/docker" "${W}/containerd" | grep -v :)" && "$(tail -n 1 "${W}/calls")" == "start docker" ]]; }
   untouched() { [[ -d "${W}/docker/overlay2/a" && -d "${W}/containerd/b" && ! -s "${W}/calls" ]]; }
   echo one >"${W}/boot"; runs; redgres_manifest_set docker_engine installed; redgres_load_images_again; untouched
   runs; redgres_load_images_again; untouched
-  echo two >"${W}/boot"; runs; (redgres_load_images_again); emptied; runs; redgres_load_images_again; untouched
+  echo two >"${W}/boot"; runs; (redgres_load_images_again); emptied
+  [[ "$(<"${W}/removed")" == "$(printf "rm -f redgres-redis 0123456789ab_redgres-pgadmin\nremove redgres\nremove redgres_default")" ]]; runs; redgres_load_images_again; untouched
   # A run that was stopped before it came to that does not forget it.
   echo three >"${W}/boot"; runs; runs; (redgres_load_images_again); emptied
   for other in CONTAINERS VOLUMES NETWORKS IMAGES; do

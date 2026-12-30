@@ -270,8 +270,9 @@ onward() {
   picture later
   alike smooth later
   # Passwords, keys, certificates and the notes about the installation are new each time, and
-  # Redis Insight fills its folder when it runs for a while.
-  differs smooth later '^files +/((etc/(redgres|pgbouncer|postgresql|ssl/(private|certs)|pki/tls/private)|var/lib/redgres(-[a-z]+)?)/[^ ]*|opt/redgres/\.last-settings) has other content|^files +/var/lib/(redgres/redisinsight/|redgres-install/install\.log\.1 )' >differs.log
+  # Redis Insight fills its folder when it runs for a while. The rest comes and goes: a port that
+  # containerd chooses, and the look for updates.
+  differs smooth later '^files +/((etc/(redgres|pgbouncer|postgresql|ssl/(private|certs)|pki/tls/private)|var/lib/redgres(-[a-z]+)?)/[^ ]*|opt/redgres/\.last-settings) has other content|^files +/var/lib/(redgres/redisinsight/|redgres-install/install\.log\.1 )|^ports +tcp 127\.0\.0\.1:[3-6][0-9]{4} |^units +redgres-care\.service active ' >differs.log
   is 'the server is the same as after a smooth installation' 0 "$(wc -l <differs.log)"
   head -n 60 differs.log | sed 's/^/       /'
   tools
