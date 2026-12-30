@@ -73,7 +73,7 @@ func TestClosedDatabaseSaysSo(t *testing.T) {
 // A database that was made by hand shows what is true about it, and everything that
 // needs its user is refused with the reason before anything is changed.
 func TestDatabaseMadeByHand(t *testing.T) {
-	row := CatalogRow{Name: "shop", Owner: "shop_user", AllowConn: true, OwnerCanLogin: true, OwnerForeign: true, SizeUnknown: true, OwnerConnectionLimit: -1}
+	row := CatalogRow{Name: "shop", Owner: "shop_user", AllowConn: true, OwnerCanLogin: true, OwnerForeign: true, OwnerConnectionLimit: -1}
 	cat := &MemoryCatalog{Rows: []CatalogRow{row}, Facts: map[string]RoleFacts{"shop_user": {Connections: 3, CanTakeOver: true}}}
 	svc := rotateService(t, cat, createVaultKey(t))
 	ctx := context.Background()
@@ -202,7 +202,7 @@ func TestDuplicateSaysThatTheOriginalIsInUse(t *testing.T) {
 }
 
 func TestCatalogAsksOnlyWhatItMay(t *testing.T) {
-	if strings.Count(catalogSQL, "pg_database_size") != 1 || !strings.Contains(catalogSQL, "has_database_privilege(d.oid, 'CONNECT')") {
+	if strings.Contains(catalogSQL, "pg_database_size") || strings.Count(roomSQL, "pg_database_size") != 1 || !strings.Contains(roomSQL, "has_database_privilege(d.oid, 'CONNECT')") {
 		t.Fatal("the size of a closed database fails the whole list")
 	}
 	if strings.Contains(listTablesSQL, "information_schema.") {

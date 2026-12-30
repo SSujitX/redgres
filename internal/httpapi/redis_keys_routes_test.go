@@ -222,8 +222,8 @@ func TestRedisKeySwitchesAreCheckedBeforeTheBody(t *testing.T) {
 			t.Errorf("%s %s without CSRF: %d %v", tc.method, tc.path, status, body)
 		}
 	}
-	if len(mem.Writes) != 0 || countAuditEvents(t, srv) != before {
-		t.Fatal("a switched-off change left a trace")
+	if len(mem.Writes) != 0 || countAuditEvents(t, srv) != before+3 {
+		t.Fatal("a switched-off change was made, or not written down")
 	}
 	// One switch does not allow the other.
 	srv.cfg.FeatureRedisKeyEdit = true
@@ -279,7 +279,7 @@ func TestRedisKeyEditBadRequests(t *testing.T) {
 	before := countAuditEvents(t, srv)
 	many := strings.TrimSuffix(strings.Repeat(`{"op":"remove","field":"a"},`, 101), ",")
 	ids := strings.TrimSuffix(strings.Repeat(`"YQ",`, 501), ",")
-	for name, tc := range map[string]struct{ method, path, body, message string }{
+	cases := map[string]struct{ method, path, body, message string }{
 		"no changes":     {http.MethodPatch, "/value", editBody("k", ownerPassword, ""), "Invalid change"},
 		"101 changes":    {http.MethodPatch, "/value", editBody("k", ownerPassword, many), "Invalid change"},
 		"no id":          {http.MethodPatch, "/value", `{"owner_password":"x","changes":[]}`, "Invalid key"},
@@ -295,14 +295,15 @@ func TestRedisKeyEditBadRequests(t *testing.T) {
 		"no ids":         {http.MethodDelete, "", `{"ids":[]}`, "Select between 1 and 500 keys"},
 		"501 ids":        {http.MethodDelete, "", `{"ids":[` + ids + `]}`, "Select between 1 and 500 keys"},
 		"one bad id":     {http.MethodDelete, "", `{"ids":["YQ","*"]}`, "Invalid key"},
-	} {
+	}
+	for name, tc := range cases {
 		status, body := callKeys(t, h, tc.method, tc.path, cookie, csrf, tc.body)
 		if code, message := keyError(body); status != http.StatusBadRequest || code != CodeValidationError || message != tc.message {
 			t.Errorf("%s: %d %v", name, status, body)
 		}
 	}
-	if len(mem.Writes) != 0 || countAuditEvents(t, srv) != before {
-		t.Fatal("a bad request left a trace")
+	if len(mem.Writes) != 0 || countAuditEvents(t, srv) != before+len(cases) {
+		t.Fatal("a bad request changed something, or was not written down")
 	}
 }
 

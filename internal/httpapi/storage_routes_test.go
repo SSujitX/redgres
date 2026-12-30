@@ -69,7 +69,7 @@ func (f *storageFixture) get() (storageBody, string) {
 
 func (f *storageFixture) audited() []string {
 	f.Helper()
-	rows, err := f.srv.db.Query(`SELECT actor || ' ' || target || ' ' || outcome || ' ' || metadata FROM audit_events WHERE action = 'settings.storage' ORDER BY id`)
+	rows, err := f.srv.db.Query(`SELECT actor || ' ' || COALESCE(target, '') || ' ' || outcome || ' ' || metadata FROM audit_events WHERE action = 'settings.storage' AND ` + ownWords + ` ORDER BY id`)
 	if err != nil {
 		f.Fatal(err)
 	}

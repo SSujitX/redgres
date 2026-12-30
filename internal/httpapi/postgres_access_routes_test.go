@@ -89,7 +89,7 @@ func putAccess(h http.Handler, cookie, csrf, body string) *httptest.ResponseReco
 
 func accessAuditRows(t *testing.T, srv *Server) []string {
 	t.Helper()
-	rows, err := srv.db.Query(`SELECT target || ' ' || outcome || ' ' || metadata FROM audit_events WHERE action = ? ORDER BY id`, accessAction)
+	rows, err := srv.db.Query(`SELECT COALESCE(target, '') || ' ' || outcome || ' ' || metadata FROM audit_events WHERE action = ? AND `+ownWords+` ORDER BY id`, accessAction)
 	if err != nil {
 		t.Fatal(err)
 	}

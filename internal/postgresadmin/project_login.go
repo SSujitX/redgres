@@ -166,13 +166,10 @@ const takeSearchPathSQL = `
 WITH role AS MATERIALIZED (SELECT pg_catalog.current_setting('search_path') AS path)
 SELECT role.path FROM role WHERE pg_catalog.set_config('search_path', 'pg_catalog, pg_temp', false) IS NOT NULL`
 
-// connectProject opens a short-lived connection as the role of the database.
-// PostgreSQL itself gives up on a read shortly before readTimeout; a canceled
-// request alone could leave a long scan running on the server.
-func (c PoolCatalog) connectProject(ctx context.Context, login ProjectLogin) (*projectConn, error) {
-	if c.pool == nil {
-		return nil, ErrUnavailable
-	}
+// projectConfig bounds what project code can do to a session. PostgreSQL itself gives
+// up on a read shortly before readTimeout; a canceled request alone could leave a long
+// scan running on the server.
+func (c PoolCatalog) projectConfig(login ProjectLogin) *pgx.ConnConfig {
 	connCfg := c.targetConfig(login.Database)
 	connCfg.User, connCfg.Password = login.Role, login.Password
 	connCfg.RuntimeParams["lock_timeout"] = readLockTimeout
@@ -184,6 +181,15 @@ func (c PoolCatalog) connectProject(ctx context.Context, login ProjectLogin) (*p
 		return frontend
 	}
 	limitNotices(&connCfg.Config)
+	return connCfg
+}
+
+// connectProject opens a short-lived connection as the role of the database.
+func (c PoolCatalog) connectProject(ctx context.Context, login ProjectLogin) (*projectConn, error) {
+	if c.pool == nil {
+		return nil, ErrUnavailable
+	}
+	connCfg := c.projectConfig(login)
 	connectCtx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()
 	conn, err := pgx.ConnectConfig(connectCtx, connCfg)

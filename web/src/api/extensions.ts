@@ -1,4 +1,4 @@
-import { apiRequest, loadMessage, type ApiErrorBody } from "./client";
+import { apiRequest, loadMessage, pause, type ApiErrorBody } from "./client";
 
 /** Where an extension stands on the page. */
 export type ExtensionGroup = "search" | "places" | "types" | "speed" | "tools";
@@ -77,6 +77,8 @@ export type Extensions = {
   databases: ExtensionDatabase[];
   /** There are more databases than the list holds. */
   databasesCut: boolean;
+  /** The databases are still being asked, and this is what they said the last time. */
+  pending: boolean;
 };
 
 function record(raw: unknown): Record<string, unknown> | null {
@@ -167,6 +169,7 @@ export function parseExtensions(raw: unknown): Extensions | null {
     extensions: extensions.flatMap((item) => item ?? []),
     databases: databases.flatMap((item) => item ?? []),
     databasesCut: from.databases_cut === true,
+    pending: from.pending === true,
   };
 }
 
@@ -175,9 +178,27 @@ export type ExtensionsAnswer = { extensions: Extensions } | { extensions: null; 
 /**
  * The extensions of the fixed list and where each is on. A page that asks by itself asks with `live`, which keeps
  * no session alive. `missing` ends the sentence about what cannot be shown.
+ *
+ * Hundreds of databases take seconds to ask. Until they have answered, `early` gets what they said the last time.
  */
-export async function fetchExtensions(live: boolean, signal?: AbortSignal, missing = "the extensions cannot be listed"): Promise<ExtensionsAnswer> {
-  const result = await apiRequest<ApiErrorBody>(`/api/v1/postgres/extensions${live ? "?live=1" : ""}`, { signal });
-  const extensions = result.status === 200 ? parseExtensions(result.body) : null;
-  return extensions ? { extensions } : { extensions: null, problem: loadMessage(result, missing) };
+export async function fetchExtensions(
+  live: boolean,
+  signal?: AbortSignal,
+  missing = "the extensions cannot be listed",
+  early?: (extensions: Extensions) => void,
+): Promise<ExtensionsAnswer> {
+  for (;;) {
+    const result = await apiRequest<ApiErrorBody>(`/api/v1/postgres/extensions${live ? "?live=1" : ""}`, { signal });
+    const extensions = result.status === 200 ? parseExtensions(result.body) : null;
+    if (!extensions) {
+      return { extensions: null, problem: loadMessage(result, missing) };
+    }
+    if (!extensions.pending) {
+      return { extensions };
+    }
+    if (extensions.postgres && !signal?.aborted) {
+      early?.(extensions);
+    }
+    await pause(1_000, signal);
+  }
 }

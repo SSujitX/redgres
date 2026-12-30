@@ -29,6 +29,7 @@ import {
   turnOnIntro,
   unaskedSentence,
   updateAdvice,
+  databasesInOneUpdate,
   updateIntro,
   versionLine,
   type articleHeadings,
@@ -128,14 +129,18 @@ export default function ExtensionRow({
   );
 
   /** The way back is told before the update, and what the application has to do after it. */
-  const askUpdate: AskUpdate = (uses) => {
+  const askUpdate: AskUpdate = (all) => {
+    const uses = all.slice(0, databasesInOneUpdate);
     const names = uses.map((use) => use.name);
     const to = displayText(extension?.version ?? "");
     const { before, after } = updateAdvice(entry.name, extension?.bundled === true);
     const others = answer ? companionsIn(entry.name, names, answer) : [];
     return {
-      title: names.length === 1 ? [`Update ${name} in `, names, ` to ${to}?`] : `Update ${name} in ${countOf(names.length, "database")} to ${to}?`,
-      intro: <Said text={updateIntro(uses, extension?.version ?? "")} />,
+      title:
+        names.length === 1
+          ? [`Update ${name} in `, names, ` to ${to}?`]
+          : `Update ${name} in ${all.length > uses.length ? `${uses.length} of ` : ""}${countOf(all.length, "database")} to ${to}?`,
+      intro: <Said text={updateIntro(uses, extension?.version ?? "", all.length - uses.length)} />,
       confirm: "Update",
       request: { action: "extension-update", extension: entry.name, version: extension?.version ?? "", targets: names },
       children: (

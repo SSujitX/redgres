@@ -17,12 +17,13 @@ Redgres does most of them itself, every minute, and writes to the owner ([next s
 
 | Check (`id`) | When it counts | Level |
 |---|---|---|
-| `records_down`, `postgres_down`, `pgbouncer_down`, `redis_down` | No answer three times in a row, a minute apart. With a `reason` the service runs and refuses: all connections are in use, it is starting or stopping, it does not let the console in, it has another version than Redgres expects, or a script keeps Redis busy. A Redis that cannot save its data does answer: that is `redis_save` | serious |
+| `records_down`, `postgres_down`, `pgbouncer_down`, `redis_down` | No answer three times in a row, a minute apart. With a `reason` the service runs and refuses: all connections are in use, PostgreSQL has no room for locks, it is starting or stopping, it does not let the console in, it has another version than Redgres expects, or a script keeps Redis busy. A Redis that cannot save its data does answer: that is `redis_save` | serious |
 | `pgadmin_down`, `redis_insight_down` | The same, asked on the loopback address | look |
 | `disk_databases`, `disk_backups`, `disk_system` | Less than 10% or less than 2 GB free; less than 5% is worse | look, serious |
 | `redis_save` | The last snapshot or the last write of the append-only file failed | serious |
 | `redis_full` | More than 90% of `maxmemory` with the policy `noeviction` | look |
 | `connections` | 90% or more of the connections that websites can have (`max_connections` without the reserved ones); from 97% it is worse | look, serious |
+| `locks` | 75% or more of the room that PostgreSQL has for the locks of all databases together; from 90% it is worse. The console names the database and the user that hold the most, the message does not. A console that has no connection when the room is gone gets none, and says `postgres_down` with the reason `locks_full` | look, serious |
 | `memory` | More than 90% used in every sample of ten minutes | look |
 | `console_open` | The console answers over its domain and no other sign-in is in front of it, looked at once a day, and every hour while something is wrong | serious |
 | `backup` | There is none, a chosen moment is 12 hours or more ago, the last one failed, or it has no good copy of a database, Redis or the records of Redgres. Not when automatic backups are off | look |
@@ -53,7 +54,7 @@ A service is over after five minutes in which it answered, or after an hour when
 ## First setup of the domain
 
 - The console listens on `:8989` for the owner's address until the first sign-in over the domain closes that port. **Close it now** in the step **Close the setup address** on **Domain & Network** does the same by hand, and [DOMAIN_AND_NETWORK.md](DOMAIN_AND_NETWORK.md#the-setup-address) has the rest: when there is a time limit, and what to do when the owner's address changes. Is it still open? `ss -lntp | grep 8989`.
-- When it closes, the root helper (`redgres-bootstrap-ufw-remove.path`) removes every firewall rule for port 8989. If that fails, `/var/lib/redgres/bootstrap-ufw-remove.failed` exists, and the API answers `bootstrap_ufw_removed: false` when it was closed by hand: read `journalctl -u redgres-bootstrap-ufw-remove.service`, then run `sudo /usr/libexec/redgres/bootstrap-ufw-remove.sh`.
+- When it closes, the root helper (`redgres-bootstrap-ufw-remove.path`) removes every firewall rule for port 8989 and then closes the port, which root holds. If that fails, `/var/lib/redgres/bootstrap-ufw-remove.failed` exists, and the API answers `bootstrap_ufw_removed: false` when it was closed by hand: read `journalctl -u redgres-bootstrap-ufw-remove.service`, then run `sudo /usr/libexec/redgres/bootstrap-ufw-remove.sh`.
 - db/rs certificate flow: apply saves deployment state before queueing. The root helper snapshots the DNS token into `/var/lib/redgres-tls`, reuses an exact valid lineage before ACME, enforces host-bound cooldown, validates cert↔key, and transactionally updates only `/etc/redgres/tls-targets`. Reload failure or served-leaf mismatch restores every cert/config copy. `/etc/redgres/tls-lineage` gates renewals; unrelated certificates are ignored. `redgres-tls-issue.timer` starts the helper every hour: it renews what certbot's own timer has not renewed in time and copies what a service does not show yet. It also takes over a Cloudflare token that the console stored and whose request never came, and tries it. It writes what it found to `/var/lib/redgres-tls/renewal.result` (times and codes, no secret), and the page shows it. `sudo systemctl start redgres-tls-issue.service` looks at once. Disconnect waits for root cleanup acknowledgement, deletes the renewal token snapshot, and preserves lineage/cooldown for reconnect. Redis gets no public TLS in this release: `rs` stays at `certificate_prepared`, and Redis answers on `127.0.0.1:6380` only, without TLS.
 - Domain & Network shows the steps of the current operation, without secrets. Apply/TLS/disconnect also write durable `started` then terminal `success`/`failure` audit events before/after side effects. Server logs: `journalctl --namespace=+redgres -u redgres --no-pager` for the app, `journalctl -u redgres-tls-issue.service --no-pager` for the privileged helper, and `/var/log/letsencrypt/letsencrypt.log` for Certbot. Redact before sharing; raw diagnostics are never returned to the browser.
 
@@ -108,7 +109,7 @@ The other settings are `REDGRES_BACKUP_*` in `/etc/redgres/redgres.env` ([CONFIG
 | Failure code | Meaning and first step |
 |---|---|
 | `not_supported` | PostgreSQL or the `redgres-redis` container is not on this host, or `REDGRES_POSTGRES_PORT` is not the port of the installed cluster. The log says which. Back up a remote service there. |
-| `disk_full` | Too little space for the set or the restore test. The log names the place and the amount. Free space, or keep fewer days on the page **Backup and restore**; the two newest backups always stay. A restore test that would fill the disk is stopped; the set is then marked as failed. |
+| `disk_full` | Too little space for the set or the restore test. The log names the place and the amount. Free space, or keep fewer days on the page **Backup and restore**; the two newest backups always stay. A backup that would fill the disk is stopped as well, while 256 MiB are free: what did fit is a set, and the page names the rest. A restore test that would fill the disk is stopped; the set is then marked as failed. |
 | `postgres_unavailable`, `redis_unavailable` | The service did not answer. Check it, then run again. |
 | `postgres_backup_failed`, `redis_backup_failed`, `sqlite_backup_failed` | A tool failed; the log names the step and database. Tool messages are withheld because they can quote data. Run the same tool by hand as `postgres` to see them. `postgres_backup_failed` with names under **WITHOUT A GOOD BACKUP** in `redgres backup status` concerns only these databases; all others are in the new set. Accepts no connections: `ALTER DATABASE … ALLOW_CONNECTIONS true`. An interrupted `DROP DATABASE`: drop it again. A failed dump: look for a session that holds a lock on a table for long, and for a database with many thousands of tables, which needs a larger `max_locks_per_transaction`. |
 | `storage_failed` | The catalog directory is missing rights or has the wrong owner. It must belong to `redgres` with mode 0700. |
@@ -222,9 +223,30 @@ It does not fail either because a trigger or a timer does not start: one line in
 
 An update or rollback that was cut off, by a power failure or a killed process, leaves `/opt/redgres/.unfinished`. The next `upgrade.sh`, `update` or `rollback` sees it: when Redgres does not run, the release before comes back first, then the command goes on. When the new release runs, the update is finished. Nothing happens by itself at the start of the server, so run `upgrade.sh` again when the console does not come back. A power cut leaves the units, the settings, `pgbouncer.ini` and the certificates whole. Up to 1.5.1 they could be empty after it: PgBouncer, the tunnel or the backups then do not start (`systemctl status` says "masked" of an empty unit). The next update repairs these files, and `upgrade.sh --repair` does it when the version is already installed.
 
+During an update the console is away for up to half a minute, and a page that asks in this time gets its answer afterwards. A version up to 1.6.2 opens its ports itself, so a rollback to it takes away the units with which root [holds them](#the-ports-of-the-console).
+
 A rollback to a version without the page **Backup and restore** turns off its two path units and the restore job, and the next update turns them on again. The older version backs up every night by its own rule, also when automatic backups were off: it keeps the newest `REDGRES_BACKUP_KEEP` sets by number, also when several are of one day, and does not keep the last one of a deleted database for 30 days. Download what you need or raise the number before the next night. Version 1.4.0 has the page but not the choice: after a rollback to it there is a backup every night at 02:30, kept for `REDGRES_BACKUP_KEEP` days (7 when nobody changed it). If you chose more days in the console, its next backup deletes the older ones. The rollback says so: write the number that it names into `/etc/redgres/redgres.env` before that night. What you chose stays in its file and counts again after the next update. Versions 1.5.0 and 1.5.1 have the choice, but not several backups a day ([ADR-034](decisions/ADR-034-what-one-failure-costs-and-several-backups-a-day.md)): after a rollback to one of them there is one backup a day at the chosen time, and its next one deletes all but the newest of each day. A backup without Redis or without the records of Redgres is not in the list of these versions. It stays on the disk and is in the list again after the next update. Databases that a restore kept stay in PostgreSQL, and `/var/lib/redgres-backup` stays as well, so the newer version knows them again. When the last restore was cut off, the rollback first has the job finish it. "The last restore was cut off and could not be finished" means that this did not work: the journal of `redgres-restore` has the reason, and after `systemctl start redgres-restore.service` the rollback can be tried again.
 
 PostgreSQL/PgBouncer/extension packages are not part of an ordinary Redgres application update. The one exception is on AlmaLinux: an update installs `postgresql17-contrib`, `postgresql18-contrib` or `postgresql19-contrib` when it is missing, in the version of the server that is there, because a backup whose databases use `pg_trgm` or another of these extensions could not come back without it. Updates of these packages are on the page **Updates and clean-up**, and the extensions of a fixed list are installed on the page **Extensions** ([below](#extensions-of-postgresql)). Everything else goes only through a separately approved plan from [POSTGRESQL_PROVISIONING.md](POSTGRESQL_PROVISIONING.md), with exact package and extension release notes, database backups, preload/config diff, capacity review, maintenance window and restore evidence.
+
+## The ports of the console
+
+Root holds the ports on which the console answers, so that no other account of the server, such as a hacked website, can take one while the console restarts, and show you a sign-in page of its own ([ADR-038](decisions/ADR-038-root-holds-the-ports-of-the-console.md)). There is nothing to set up. At each port `ss` shows `systemd`, and `redgres` too while it runs:
+
+```bash
+sudo ss -lntp | grep -E ':(8790|5050|5540|8989) '
+systemctl list-units --all 'redgres-*.socket'
+journalctl -u redgres-ports --no-pager | tail
+```
+
+- **While the console is stopped, a page waits** instead of showing an error, and goes on when the console is back. What somebody asked for and then gave up is not done later. systemd says at `systemctl stop redgres` that the sockets are still there, and that is right.
+- **To give the ports free** while Redgres does not run: `sudo systemctl stop redgres redgres-{console,pgadmin,redisinsight,setup}.socket`. From then on any account can take them. `sudo systemctl start redgres` brings them back.
+- **After a change of an address** in `/etc/redgres/redgres.env` restart `redgres`, and root holds the new one. Root takes only a loopback address in numbers with a port from 1024 on, and for the setup address any address. Another one works as before, but the console opens it itself, and its log says `root does not hold these ports`.
+- **"Another program has it":** an update, or `journalctl -u redgres-ports`, names a program, its process and its account. **When you do not know it, somebody else may be on your server: do not sign in to the console, and look at that account first.** End the program, then run `sudo systemctl restart redgres`, or the update once more. Did somebody sign in while it was there? Then [set a new owner password](#redgres-owner).
+- **"Root does not hold these ports"** in the log of Redgres: `sudo systemctl restart redgres` tries again, and the journal of `redgres-ports` has the reason. When the files are missing, `upgrade.sh --repair` brings them.
+- **Do not restart or stop one of these sockets while the console runs.** It works on, but root holds the port only again after the next start of `redgres`.
+- **The first update from 1.6.2 or older has a gap of about a second**: the old console gives its ports free before root can take them. The update names a program that was faster, and so does `journalctl -u redgres-ports`.
+- **After going back to 1.6.2 or older** the console opens its ports itself again, and they are free while it restarts.
 
 ## Limits for many websites
 
@@ -233,15 +255,18 @@ A server for 10 to 20 websites has to share its connections, and one of them mus
 | What | Below 4 GB of memory | 4 GB and more | File |
 |---|---|---|---|
 | Clients of PgBouncer: of all, of one database, of one user | 1000, 400, 400 | 1000, 400, 400 | `/etc/pgbouncer/pgbouncer.ini` |
+| Clients that wait at its door until it takes them, `listen_backlog` | 1024 | 1024 | the same |
 | Connections of one database behind it | 5, one more with a second user | 8, one more with a second user | the same |
 | Connections of PostgreSQL, and of these for the console | 100 and 10 | 200 and 10 | `conf.d/redgres-limits.conf` |
 | A transaction that does nothing | ends after 10 minutes | the same | the same |
-| Temporary files of one query | a tenth of the disk, at least 1 GB | the same | the same |
+| Temporary files of one process of PostgreSQL | a tenth of the disk, at least 1 GB | the same | the same |
 
+- **What has no limit.** Each connection is a process, and so is each helper of a large query. A website with many large queries at once can still fill the disk with temporary files. What it stores, also in its own temporary tables, counts for none of these limits, and nor do its locks ([below](#no-room-for-locks)). The checks `disk_databases` and `locks` tell you when there is little room left.
 - The folder is `/etc/postgresql/<version>/main/conf.d`. PgBouncer before 1.24 does not know the limits for the clients of one database and of one user, and gets none.
 - **What you changed stays.** Neither an update nor another installation writes `redgres-limits.conf` a second time, and in `pgbouncer.ini` an update changes only the lines that are as the installer of 1.5.1 wrote them. If you gave a website a `pool_size` of its own there, it keeps it, and the limit for one database (`max_db_connections`) is not set. The update adds one line, `postgres` under `[databases]`, when there is none: PgBouncer asks for passwords there. Leave its `max_db_connections` high, because when all of them are taken, nobody can sign in. To have none of the limits of PostgreSQL, empty the file and leave it there.
 - **The two numbers of connections of PostgreSQL count from its next restart.** The end of the update says so, and the page **Updates and clean-up** says it at PostgreSQL until you restarted it there. Everything else counts at once, and nothing is restarted for it.
-- After a change of yours: `systemctl reload pgbouncer`, or a restart of PostgreSQL.
+- **Programs should keep their connections open.** A sign-in costs PgBouncer some milliseconds of one processor. A program that opens a connection for each request gets 50 to 110 of them in a second on a small server, and thousands with connections that stay. When 800 clients come at the same moment, after a restart for example, the last one is in after 7 seconds with two processors and 14 with one.
+- After a change of yours: `systemctl reload pgbouncer`, or a restart of PostgreSQL. `listen_backlog` counts only from a restart of PgBouncer, which cuts the clients off for a moment. The update of 1.6.3 adds it and does not restart for it.
 - One website that needs more gets a line of its own under `[databases]` in `pgbouncer.ini`, for example `shop = host=127.0.0.1 port=5432 pool_size=16 max_db_connections=16`. Its user can hold 20 connections in all.
 - More than about 20 websites, or programs that need more connections: raise `max_connections` first and the pools after it. The pools of all databases together have to stay below it, by 13 at least. Each connection that works takes memory.
 - **After going back to 1.5.1 or older**, put a `#` in front of the line `temp_file_limit` in `redgres-limits.conf` before you restore a large database, and run `sudo -u postgres psql -c "SELECT pg_reload_conf()"`. A restore of 1.5.1 keeps to that limit. When a large index needs more, it says that the backup is damaged, although it is not. Take the `#` away again after the next upgrade and run the same command, because no update writes this file a second time.
@@ -252,6 +277,8 @@ sudo -u postgres psql -c "SELECT name, setting, unit, sourcefile FROM pg_setting
 sudo -u postgres psql -c 'SELECT name FROM pg_settings WHERE pending_restart'
 sudo -u postgres psql -c "ALTER ROLE shop_owner SET temp_file_limit = '50GB'"   # more for one user
 ```
+
+**What stays in a pooled connection.** On port 6432 a program has a connection of PostgreSQL only while its transaction runs. The next one to get it is another request of the same database and user, never of another website, and it finds what the first one left: temporary tables, locks of `pg_advisory_lock` and most values of `SET`. A program that needs these takes `SET LOCAL`, `CREATE TEMP TABLE … ON COMMIT DROP` and `pg_advisory_xact_lock` inside a transaction, which leave nothing, or port 5432.
 
 A user of a project keeps to `temp_file_limit` also while it brings data in, and cannot lift it itself: an index of a very large table then ends with `temporary file size exceeds "temp_file_limit"`. The last line helps, with `-1` for no limit, and `RESET temp_file_limit` puts it back. Restores in the console and the commands of [BACKUP_RECOVERY.md](BACKUP_RECOVERY.md) for a restore by hand have no such limit.
 
@@ -425,6 +452,16 @@ Overview and the messages of the console say that all connections of PostgreSQL 
 3. The limit of one user is on the page of its database: 20 for a new one, 2 to 500 or none. It protects the other projects, so raise it only as far as the program needs.
 
 A user that has reached its own limit gets the same SQLSTATE. The page of its database then says that all of them are in use, and PostgreSQL is fine for everybody else.
+
+## No room for locks
+
+PostgreSQL has room for about `max_locks_per_transaction` × `max_connections` locks: 14,000 with 200 connections, twice that from version 19 on. All databases share it, and there is no limit for a user. A website that has taken all of it with `pg_advisory_lock`, or with thousands of new tables in one transaction, leaves the others with `out of shared memory` (SQLSTATE 53200). Then nobody can sign in, also not `postgres`.
+
+1. The page **Activity** goes on working, because the console keeps a connection for it that asks PostgreSQL for nothing new. It shows who holds the locks, and **End connection** frees them.
+2. If the page has no connection either, for example because the console was started in the middle of this: stop the application, or restart PostgreSQL on the page **Updates and clean-up**.
+3. A session of `psql` that is still open shows them with `SELECT pid, count(*) FROM pg_lock_status() GROUP BY pid ORDER BY 2 DESC LIMIT 5`, and `SELECT pg_terminate_backend(4242)` ends one.
+4. If the data needs that many: `sudo -u postgres psql -c 'ALTER SYSTEM SET max_locks_per_transaction = 256'`, and a restart of PostgreSQL. With 200 connections that is 10 to 16 MB more of shared memory.
+5. When the page answers and shows nobody who holds many: they belong to transactions of `PREPARE TRANSACTION`, which have no connection. PostgreSQL allows these only where somebody raised `max_prepared_transactions`, which Redgres does not do, and they outlive a restart. Nobody can sign in, so write `max_locks_per_transaction = 256` into a file of its own next to `redgres-limits.conf` and restart PostgreSQL. Then `SELECT gid, database FROM pg_prepared_xacts` shows them, and `ROLLBACK PREPARED '…'` in the database of each ends it.
 
 ## Redis does not start
 
@@ -690,7 +727,7 @@ Before any database drop/truncate: identify owner/consumers, capture a fresh tar
 ## Common diagnostic order
 
 1. Is the process/container running?
-2. Is it listening on the intended interface/port?
+2. Is it listening on the intended interface/port? At a port of the console `systemd` alone means that [root holds it and the console does not run](#the-ports-of-the-console).
 3. Is local health successful?
 4. Is dependency auth/TLS successful from the service identity?
 5. Is firewall/security group correct?

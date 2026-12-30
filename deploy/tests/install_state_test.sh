@@ -20,7 +20,7 @@ t() {
   out="$(REPO="${repo}" W="${work}/case" bash -c '
     set -euo pipefail
     script_dir="${REPO}/deploy"
-    for lib in common ui progress pins state questions redis_acl platform platform_rhel mutate limits swap app_install finish backup_units helper_units release; do
+    for lib in common ui progress pins state questions redis_acl platform platform_rhel mutate limits swap app_install finish backup_units helper_units port_units release; do
       [[ ! -f "${REPO}/deploy/lib/${lib}.sh" ]] || source "${REPO}/deploy/lib/${lib}.sh"
     done
     export REDGRES_INSTALL_STATE_DIR="${W}/state" REDGRES_ETC_DIR="${W}/etc" REDGRES_VAR_DIR="${W}/var" REDGRES_PG_ROOT="${W}/pg"
@@ -1755,6 +1755,7 @@ t 'PgBouncer: a new server and an updated one get the same limits' '
   has "max_client_conn = 1000" "max_db_client_connections = 400" "max_user_client_connections = 400" "default_pool_size = 8" "max_db_connections = 9"
   # Not max_db_connections=2: a website with two queries in postgres would keep all others from signing in.
   has "* = host=127.0.0.1 port=5432" "postgres = host=127.0.0.1 port=5432 pool_size=2 max_db_connections=100" "pool_mode = transaction"
+  has "listen_backlog = 1024"
   # The own databases of the file come before the section of the settings.
   [[ "$(grep -nE "^(postgres =|\[pgbouncer\]|max_client_conn)" <<<"${new}" | sed "s/^[0-9]*://; s/ .*//" | xargs)" == "postgres [pgbouncer] max_client_conn" ]]
   # Nothing else changed, and never twice, also when PostgreSQL has another number by then.
@@ -1766,6 +1767,15 @@ t 'PgBouncer: a new server and an updated one get the same limits' '
   redgres_pgbouncer_counts_clients() { return 1; }
   new="$(redgres_pgbouncer_fit 200 <<<"${old}")"; has "max_client_conn = 1000" "max_db_connections = 9"
   [[ "${new}" != *client_connections* ]]'
+t 'a server from before 1.6.3 gets places for clients that all come at once' '
+  redgres_pgbouncer_counts_clients() { :; }
+  new="$(redgres_pgbouncer_ini | redgres_pgbouncer_fit 200)"
+  # What 1.6.0 left, with a number of the owner.
+  old="$(sed "/^listen_backlog/d; s/^default_pool_size = .*/default_pool_size = 12/" <<<"${new}")"
+  got="$(redgres_pgbouncer_fit 200 <<<"${old}")"
+  [[ "${got}" == "$(sed "s/^default_pool_size = .*/default_pool_size = 12/" <<<"${new}")" ]]
+  # In the section of the settings, where PgBouncer looks for it.
+  [[ "$(grep -A1 -x "listen_port = 6432" <<<"${got}" | tail -n 1)" == "listen_backlog = 1024" ]]'
 t 'the pools of all websites fit into PostgreSQL' '
   # Connections, kept for the console, for root, and websites that are all busy, some of them with
   # a second user. PgBouncer has two of its own for the passwords.
@@ -1786,10 +1796,10 @@ t 'what the owner changed in PgBouncer stays' '
   # could use up the connections that are kept for the console.
   own="$(sed "s/^max_client_conn = 200/max_client_conn=2000/; s/^default_pool_size = 20/default_pool_size = 21/" <<<"${ini}")"
   new="$(redgres_pgbouncer_fit 200 <<<"${own}")"
-  [[ "$(diff <(echo "${own}") <(echo "${new}") | grep "^[<>]")" == "> postgres = host=127.0.0.1 port=5432 pool_size=2 max_db_connections=100" ]]
+  [[ "$(diff <(echo "${own}") <(echo "${new}") | grep "^[<>]")" == "> postgres = host=127.0.0.1 port=5432 pool_size=2 max_db_connections=100"$'"'\n'"'"> listen_backlog = 1024" ]]
   [[ "$(redgres_pgbouncer_fit 200 <<<"${new}")" == "${new}" ]]
-  # An entry of the owner for that database stays the only one.
-  own="$(sed "s/^\* = .*/&\npostgres = host=127.0.0.1 port=5432 pool_size=4/" <<<"${own}")"
+  # An entry of the owner for that database stays the only one, and so do the places at the door.
+  own="$(sed "s/^\* = .*/&\npostgres = host=127.0.0.1 port=5432 pool_size=4/; s/^listen_port = .*/&\nlisten_backlog = 300/" <<<"${own}")"
   [[ "$(redgres_pgbouncer_fit 200 <<<"${own}")" == "${own}" ]]
   # What the owner wrote for every database counts for the passwords as well, except the numbers.
   new="$(sed "s/^\* = .*/* = host=127.0.0.1 port=5432 pool_size=30 connect_query=x max_db_connections=60/" <<<"${ini}" | redgres_pgbouncer_fit 200)"
@@ -1840,6 +1850,7 @@ limits='
   memory() { echo "MemTotal: $1 kB" >"${W}/meminfo"; }
   redgres_postgres_datadir() { echo "${W}"; }
   redgres_pgbouncer_counts_clients() { :; }
+  redgres_pgbouncer_lookup() { echo "lookup $1" >>"${W}/calls"; }
   redgres_run_as() { shift; "$@"; }
   pg_free="max_connections reserved_connections idle_in_transaction_session_timeout temp_file_limit" pg_wrong=0 pg_waits="" pg_member=f pg_major=18
   redgres_postgres_ask() {
@@ -1882,7 +1893,7 @@ t 'an update brings the limits, asks for no restart, and does nothing twice' "${
   systemctl() { echo "systemctl $*" >>"${W}/calls"; [[ "$1" != show ]] || echo 0; }
   redgres_update_limits >/dev/null
   grep -qx "max_connections = 200" "${file}"; grep -qx "default_pool_size = 8" "${W}/pgbouncer.ini"; [[ "$(stat -c %a "${W}/pgbouncer.ini")" == 640 ]]
-  [[ "$(grep -v "^systemctl show\|is-active" "${W}/calls" | xargs)" == "systemctl daemon-reload grant reload systemctl reload pgbouncer.service" ]] || { cat "${W}/calls"; exit 1; }
+  [[ "$(grep -v "^systemctl show\|is-active" "${W}/calls" | xargs)" == "systemctl daemon-reload grant reload systemctl reload pgbouncer.service lookup ${W}/pgbouncer.ini" ]] || { cat "${W}/calls"; exit 1; }
   grep -qx "LimitNOFILE=8192" "${W}/units/pgbouncer.service.d/redgres.conf"
   grep -qx "Restart=on-failure" "${W}/units/postgresql@18-main.service.d/redgres.conf"
   cp "${file}" "${W}/one.conf"; cp "${W}/pgbouncer.ini" "${W}/one.ini"; rm "${W}/calls"; pg_member=t
@@ -1900,7 +1911,7 @@ t 'a file of PgBouncer that a power cut has left empty is written anew' "${limit
   printf "%s\n" postgres_cluster=18/main pgbouncer=1 >"${W}/etc/tls-targets"; export REDGRES_ACCESS_RESULT="${W}/access"
   redgres_pgbouncer_ini | redgres_pgbouncer_fit 200 >"${W}/fresh.ini"
   empty() { : >"${W}/pgbouncer.ini"; chmod 640 "${W}/pgbouncer.ini"; : >"${W}/calls"; redgres_update_limits >"${W}/out"; }
-  empty; cmp "${W}/pgbouncer.ini" "${W}/fresh.ini"; [[ "$(stat -c %a "${W}/pgbouncer.ini")" == 640 ]]; grep -q "was empty" "${W}/out"
+  empty; cmp "${W}/pgbouncer.ini" "${W}/fresh.ini"; [[ "$(stat -c %a "${W}/pgbouncer.ini")" == 640 ]]; grep -q "was empty" "${W}/out"; grep -qxF "lookup ${W}/pgbouncer.ini" "${W}/calls"
   # It does not run, so there is nothing that could read the file again.
   grep -qx "systemctl restart pgbouncer.service" "${W}/calls"; ! grep "reload pgbouncer" "${W}/calls" || exit 1
   redgres_update_limits >"${W}/out"; [[ ! -s "${W}/out" ]]
@@ -1921,6 +1932,54 @@ t 'an update leaves alone what is not from Redgres' "${limits}"'
   echo postgres_cluster=18/main >"${W}/etc/tls-targets"; printf "[pgbouncer]\nmax_client_conn = 200\n" >"${W}/pgbouncer.ini"; cp "${W}/pgbouncer.ini" "${W}/one.ini"
   redgres_update_limits >/dev/null; cmp "${W}/pgbouncer.ini" "${W}/one.ini"; [[ -e "${file}" && ! -e "${W}/units/pgbouncer.service.d" ]]
   echo pgbouncer=1 >>"${W}/etc/tls-targets"; redgres_update_limits >/dev/null; cmp "${W}/pgbouncer.ini" "${W}/one.ini"'
+lookup="${limits}"'
+  source "${REPO}/deploy/lib/limits.sh"; redgres_pgbouncer_counts_clients() { :; }
+  hba="${W}/pg/pg_hba.conf"; printf "%s\n" "local all postgres peer" "local all all peer" "host all all 127.0.0.1/32 scram-sha-256" >"${hba}"; chmod 640 "${hba}"; cp "${hba}" "${W}/old.hba"
+  redgres_pgbouncer_ini | redgres_pgbouncer_fit 200 >"${W}/pgbouncer.ini"; cp "${W}/pgbouncer.ini" "${W}/old.ini"
+  redgres_folder_account() { echo "${hba_account:-postgres}"; }; runs=1
+  systemctl() { echo "systemctl $*" >>"${W}/calls"; case "$1" in show) echo 0 ;; is-active) [[ "${runs}" == 1 ]] ;; esac; }
+  redgres_postgres_ask() { case "$1" in "SHOW hba_file") echo "${hba}" ;; *pg_reload_conf*) cp "${hba}" "${W}/loaded.hba"; echo t ;; *) exit 9 ;; esac; }
+  # The first line that fits decides. PgBouncer reads its file when it is told to.
+  redgres_admin_signs_in() {
+    echo "in $*" >>"${W}/calls"
+    [[ "$(grep -m1 -E "^local (all|postgres) (all|redgres_admin) " "${W}/loaded.hba")" == *" scram-sha-256" && "${broken:-}" != "$2" ]] || return 1
+    [[ "$2 $3" == "5432 postgres" || "$2 $3" == "6432 redgres-lookup" ]]
+  }
+  cp "${hba}" "${W}/loaded.hba"; /usr/bin/sleep() { :; }
+'
+t 'PgBouncer asks for passwords where nobody else can answer' "${lookup}"'
+  redgres_pgbouncer_lookup "${W}/pgbouncer.ini" >"${W}/out"; grep -q "over the socket, where" "${W}/out"
+  grep -qx "auth_dbname = redgres-lookup" "${W}/pgbouncer.ini"; grep -qx "redgres-lookup = host=/var/run/postgresql port=5432 dbname=postgres pool_size=2 max_db_connections=100" "${W}/pgbouncer.ini"
+  # In the section of the databases, and nothing else changed.
+  [[ "$(sed -n "/^\[pgbouncer\]/q; s/^\(redgres-lookup\) .*/\1/p" "${W}/pgbouncer.ini")" == redgres-lookup && "$(diff "${W}/old.ini" "${W}/pgbouncer.ini" | grep -c "^<")" == 1 ]]
+  [[ "$(sed 1,2d "${hba}")" == "$(cat "${W}/old.hba")" && "$(stat -c %a "${hba}")" == 640 && "$(sed -n 2p "${hba}")" == "local postgres redgres_admin scram-sha-256" ]]
+  # PostgreSQL first: PgBouncer is told when it can get in there.
+  [[ "$(grep -n "in /var/run/postgresql 5432 postgres" "${W}/calls" | tail -n1 | cut -d: -f1)" -lt "$(grep -n "systemctl reload" "${W}/calls" | head -n1 | cut -d: -f1)" ]]
+  cp "${W}/pgbouncer.ini" "${W}/one.ini"; cp "${hba}" "${W}/one.hba"; rm "${W}/calls"
+  redgres_pgbouncer_lookup "${W}/pgbouncer.ini" >"${W}/out"; [[ ! -s "${W}/out" && ! -e "${W}/calls" ]]; cmp "${W}/pgbouncer.ini" "${W}/one.ini"
+  # The file of an older version comes back, and the line in the other one is still there.
+  cp "${W}/old.ini" "${W}/pgbouncer.ini"; redgres_pgbouncer_lookup "${W}/pgbouncer.ini" >/dev/null; cmp "${W}/pgbouncer.ini" "${W}/one.ini"; cmp "${hba}" "${W}/one.hba"
+  # A later installation changes nothing about it.
+  [[ "$(redgres_pgbouncer_complete "$(redgres_pgbouncer_ini)" <"${W}/one.ini" | redgres_pgbouncer_fit 200)" == "$(cat "${W}/one.ini")" ]]
+  runs=0; cp "${W}/old.ini" "${W}/pgbouncer.ini"; redgres_pgbouncer_lookup "${W}/pgbouncer.ini" >/dev/null; cmp "${W}/pgbouncer.ini" "${W}/one.ini"'
+t 'when PgBouncer cannot get in over the socket, everything stays as it was' "${lookup}"'
+  same() { cmp "${W}/pgbouncer.ini" "${W}/old.ini"; cmp "${hba}" "${W}/$1.hba"; grep -q "over the socket of PostgreSQL: NOT set up" "${W}/out"; }
+  for broken in 5432 6432; do
+    cp "${W}/old.hba" "${hba}"; cp "${hba}" "${W}/loaded.hba"; redgres_pgbouncer_lookup "${W}/pgbouncer.ini" >"${W}/out"
+    # The line of PostgreSQL does no harm, and the next run finds it.
+    if [[ "${broken}" == 5432 ]]; then same old; cmp "${W}/loaded.hba" "${W}/old.hba"; else same loaded; fi
+    [[ "$(grep -c "systemctl reload" "${W}/calls" || true)" == "$((broken == 5432 ? 0 : 2))" ]]; rm "${W}/calls"
+  done
+  # Root writes only what PostgreSQL could write itself.
+  broken="" hba_account=root; cp "${W}/old.hba" "${hba}"; cp "${hba}" "${W}/loaded.hba"; redgres_pgbouncer_lookup "${W}/pgbouncer.ini" >"${W}/out"; same old'
+t 'a PgBouncer that leads elsewhere on purpose keeps its sign-in' '
+  ini="$(redgres_pgbouncer_ini | redgres_pgbouncer_fit 200)"; stays() { [[ "$(redgres_pgbouncer_by_socket <<<"$1")" == "$1" ]] || { echo "changed: $2"; exit 1; }; }
+  stays "$(sed "s/^\* = .*/* = host=10.0.0.5 port=5432/" <<<"${ini}")" "every database on another server"
+  stays "$(sed "s/^\* = .*/* = host=127.0.0.1 port=54321/" <<<"${ini}")" "another port"
+  stays "$(sed "s/^postgres = .*/postgres = host=10.0.0.5 port=5432/" <<<"${ini}")" "this database on another server"
+  stays "$(sed "s/^auth_user = .*/auth_user = someone/" <<<"${ini}")" "another role"
+  stays "$(sed "s/^auth_dbname = .*/auth_dbname = passwords/" <<<"${ini}")" "another database"
+  [[ "$(sed "/^postgres = /d; s/^\* = .*/* = host=127.0.0.1 port=5432 pool_size=30/" <<<"${ini}" | redgres_pgbouncer_by_socket)" == *"auth_dbname = redgres-lookup"* ]]'
 t 'PostgreSQL comes back where its package leaves it down' "${limits}"'
   # The unit of AlmaLinux restarts it, but only ten times within two minutes.
   redgres_rhel_restore_labels() { [[ -s "$1/redgres.conf" ]] && echo "${1##*/}" >"${W}/label"; }
@@ -2645,27 +2704,37 @@ t 'an update is not to blame for what did not answer before' "${releases}"'
   [[ "${#ask}" -lt "${#stop}" ]]; [[ "$(declare -f redgres_rollback_apply)" == *redgres_silent_services*"systemctl stop redgres.service"* ]]'
 t 'a console that cannot say what it gets into is not believed' '
   export REDGRES_ENV_FILE="${W}/env"; url="${W}/etc/redis.url"
-  # A Redis that lets the right password in, and one for each way of not letting anybody in.
-  python3 - "${W}/ports" <<"PY" &
+  # Two programs with a port: they take every connection and write down what comes.
+  python3 - "${W}/ports" "${W}/heard" <<"PY" &
 import os, socket, sys, threading, time
-answers = {"well": b"+OK\r\n+PONG\r\n", "hangs": b"", "script": b"+OK\r\n-BUSY Redis is busy running a script.\r\n", "full": b"-ERR max number of clients reached\r\n"}
-kept = []
-def serve(s, name):
+def serve(s):
     while True:
         c, _ = s.accept()
-        if name == "hangs":
-            kept.append(c); continue
-        said = c.makefile("rb")
-        asked = said.readline() + said.readline()
-        c.sendall(answers[name] if asked == b"AUTH a+b/c=%\r\nPING\r\n" else b"-WRONGPASS invalid\r\n-NOAUTH Authentication required.\r\n"); said.close(); c.close()
+        threading.Thread(target=hear, args=(c,), daemon=True).start()
+def hear(c):
+    got = c.recv(99)
+    if got:
+        with open(sys.argv[2], "ab") as out: out.write(got)
 with open(sys.argv[1] + ".next", "w") as out:
-    for name in answers:
+    for name in ("open", "redis"):
         s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(); out.write("%s=%d\n" % (name, s.getsockname()[1]))
-        threading.Thread(target=serve, args=(s, name), daemon=True).start()
+        threading.Thread(target=serve, args=(s,), daemon=True).start()
 os.rename(sys.argv[1] + ".next", sys.argv[1]); time.sleep(90)
 PY
   server=$!; trap "kill ${server}" EXIT
   for _ in {1..50}; do [[ ! -s "${W}/ports" ]] || break; sleep 0.1; done; source "${W}/ports"
+  eval "really_$(declare -f redgres_listens)"; redgres_listens() { really_redgres_listens "$1" "${2/#6380/${redis}}"; }
+  # Redis in its container, and each way of not letting anybody in.
+  redgres_docker() {
+    [[ "$* ${REDGRES_DOCKER_LIMIT}" == "exec -i redgres-redis redis-cli -h 127.0.0.1 --raw --no-auth-warning 8" ]] || { echo "$*" >>"${W}/odd"; return 1; }
+    case "${inside}" in
+      well) if [[ "$(cat | tr "\n" " ")" == "AUTH \"a+b/c=%\" PING " ]]; then printf "OK\nPONG\n"; else printf "WRONGPASS invalid\n\nNOAUTH Authentication required.\n\n"; fi ;;
+      hangs) return 124 ;;
+      script) printf "OK\nBUSY Redis is busy running a script.\n\n" ;;
+      full) printf "ERR max number of clients reached\n\n"; return 1 ;;
+      gone) return 1 ;;
+    esac
+  }
   settings() { printf "%s\n" REDGRES_POSTGRES_HOST=127.0.0.1 "REDGRES_POSTGRES_PORT=$1" "REDGRES_REDIS_ADMIN_URL_FILE=${3:-${url}}" >"${W}/env"; echo "redis://default:a%2Bb%2Fc%3D%25@127.0.0.1:$2/0" >"${url}"; }
   silent() { local got; got="$(redgres_silent_services)"; [[ "${got}" == "$1" ]] || { echo "instead of <$1> it says <${got}>"; exit 1; }; }
   # The console still runs, and whoever has it could stop what runs as its account for good.
@@ -2673,20 +2742,25 @@ PY
   # Before 1.6.1 it says 200, whatever the question. One that does not run says nothing.
   for says in 0 1; do
     redgres_healthz_answers() { return "${says}"; }
-    settings "${well}" "${well}"; silent ""; settings "${well}" 1; silent "redis "; settings 1 1; silent "postgres redis "
-    # An open port is not enough: a console before 1.6.1 does not start with these.
-    for one in hangs script full; do settings "${well}" "${!one}"; silent "redis "; done
-    echo "redis://default:other@127.0.0.1:${well}/0" >"${url}"; silent "redis "
+    inside=well; settings "${open}" 6380; silent ""; settings "${open}" 1; silent "redis "; settings 1 1; silent "postgres redis "
+    # An open port is not enough: a console before 1.6.1 does not start with these. While the
+    # container is away, another program can have the port.
+    for inside in hangs script full gone; do settings "${open}" 6380; silent "redis "; done; inside=well
+    echo "redis://default:other@127.0.0.1:6380/0" >"${url}"; silent "redis "
+    (redis=1; settings "${open}" 6380; silent "redis ")
     # A Redis of the owner somewhere else is only looked for.
-    echo "rediss://me:secret@127.0.0.1:${hangs}/0" >"${url}"; silent ""; echo "rediss://me:secret@127.0.0.1:1/0" >"${url}"; silent "redis "
+    echo "redis://default:secret@127.0.0.1:${open}/0" >"${url}"; silent ""
+    echo "rediss://me:secret@127.0.0.1:${open}/0" >"${url}"; silent ""; echo "rediss://me:secret@127.0.0.1:1/0" >"${url}"; silent "redis "
     # The web process can write to the settings. What they name is not opened, and a pipe is not waited for.
     settings 1 1 "${W}/pipe"; [[ -p "${W}/pipe" ]] || mkfifo "${W}/pipe"; silent "postgres "
     settings 1 1; rm "${url}"; mkfifo "${url}"; silent "postgres "
     rm "${W}/env" "${url}"; silent ""
   done
+  # No password went to a port, where anybody can listen.
+  sleep 0.2; [[ ! -e "${W}/heard" && ! -e "${W}/odd" ]] || { cat "${W}/heard" "${W}/odd"; exit 1; }
   # Only the PostgreSQL of the installer is asked with the password of the console.
   redgres_listens() { :; }; redgres_postgres_signs_in() { : >"${W}/signs"; return 1; }
-  settings 5432 "${well}"; silent ""; [[ ! -e "${W}/signs" ]]
+  settings 5432 6380; silent ""; [[ ! -e "${W}/signs" ]]
   echo REDGRES_POSTGRES_USER=redgres_admin >>"${W}/env"; silent "postgres "; [[ -e "${W}/signs" && ! -e "${W}/accounts" ]]
   # An owner with servers of his own can leave out both ports, and keep the URL of Redis in another file.
   redgres_listens() { echo "$*" >>"${W}/looks"; return 1; }; looks() { [[ "$(tr "\n" ";" <"${W}/looks")" == "$1" ]] || { cat "${W}/looks"; exit 1; }; rm "${W}/looks"; }
@@ -2695,8 +2769,9 @@ PY
   echo "redis://127.0.0.1:7000" >"${W}/own/url"; echo "REDGRES_POSTGRES_HOST=::1" >>"${W}/env"; silent "postgres redis "; looks "::1 5432;127.0.0.1 7000;"
   # Somebody else could exchange this file, or it is none. A socket is no address.
   redgres_folder_account() { echo redgres; }; echo "REDGRES_POSTGRES_HOST=/run/postgresql" >>"${W}/env"; silent ""; redgres_folder_account() { echo root; }; rm "${W}/own/url"; mkfifo "${W}/own/url"; silent ""; [[ ! -e "${W}/looks" ]]
-  # PostgreSQL may not ask for the password in clear: anybody can listen on its port while it is down.
-  [[ "$(sed -n "/^redgres_postgres_signs_in() {/,/^}/p" "${REPO}/deploy/lib/release.sh")" == *" PGREQUIREAUTH=scram-sha-256 "*"/usr/bin/psql "* ]]'
+  # PostgreSQL may not ask for the password in clear, and nobody can hand the sign-in on to it:
+  # anybody can listen on its port while it is down.
+  [[ "$(sed -n "/^redgres_postgres_signs_in() {/,/^}/p" "${REPO}/deploy/lib/release.sh")" == *" PGREQUIREAUTH=scram-sha-256 PGCHANNELBINDING=require "*"/usr/bin/psql "* ]]'
 t 'the former release that comes back answers too, whatever the settings are' "${releases}"'
   redgres_restore_rollback_runtime() { :; }; redgres_write_unit_file() { :; }; redgres_release_state_folder() { :; }
   redgres_enable_start() { echo "start $1" >>"${W}/calls"; }; systemctl() { echo "$*" >>"${W}/calls"; }
@@ -2737,7 +2812,9 @@ t 'the screen of an upgrade shows everything that was not set up' '
   # In a terminal the rest of what the installer says goes to the log, and nobody reads that.
   eval "$(sed -n "/^redgres_upgrade_notes() {/,/^}/p" "${REPO}/upgrade.sh")"
   grep -ho "redgres_log .*with --repair to try again" "${REPO}"/deploy/lib/*.sh | cut -c14- >"${W}/lines"
-  [[ "$(wc -l <"${W}/lines")" -ge 8 ]]; redgres_upgrade_notes "${W}/lines" | diff "${W}/lines" -'
+  [[ "$(wc -l <"${W}/lines")" -ge 8 ]]; redgres_upgrade_notes "${W}/lines" | diff "${W}/lines" -
+  # The console runs without the door of a tool, and this line says who has it.
+  echo "ports: root could not take 127.0.0.1:5050 for pgadmin" >"${W}/lines"; redgres_upgrade_notes "${W}/lines" | diff "${W}/lines" -'
 t 'what the web process put in the place of a watched file is removed, never followed' '
   export REDGRES_VAR_DIR="${W}/var"; v="${REDGRES_VAR_DIR}"; mkdir -p "${v}/secrets" "${W}/far"; echo mine >"${W}/far/file"
   ln -s "${v}/tls-issue.request" "${v}/tls-issue.request"; ln -s "${W}/far/file" "${v}/postgres-access.request"

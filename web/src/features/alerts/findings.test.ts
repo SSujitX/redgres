@@ -1,7 +1,7 @@
 import { beforeAll, expect, it, vi } from "vitest";
 import type { Finding } from "../../api/status";
 import { pagePath } from "../../route";
-import { placeOf, sentenceOf } from "./findings";
+import { holderOf, placeOf, sentenceOf } from "./findings";
 
 type Sentences = { now: string; sentences: { id: string; params: Finding["params"]; text: string }[] };
 let shared: Sentences;
@@ -41,7 +41,15 @@ it("sends nobody to restart what a restart does not help, or what the page canno
   expect(page("redis_down")).toBe("updates");
   expect(page("redis_down", "too_many_connections")).toBe("updates");
   expect(["starting", "auth_failed", "wrong_version"].map((reason) => page("redis_down", reason))).toEqual(["logs", "logs", "logs"]);
+  expect(["postgres_down", "pgbouncer_down", "redis_down"].map((id) => page(id, "other_program"))).toEqual(["docs", "docs", "docs"]);
   expect([page("pgadmin_down"), page("redis_insight_down")]).toEqual(["logs", "logs"]);
+  expect([page("postgres_down", "locks_full"), page("locks")]).toEqual(["postgres-activity", "postgres-activity"]);
+});
+
+it("names who holds the most locks, when the server knows it", () => {
+  expect(holderOf({ id: "locks", params: { percent: 80, database: "shop", user: "app_shop" } })).toBe("The user app_shop holds the most, in shop.");
+  expect(holderOf({ id: "locks", params: { percent: 100 } })).toBe("");
+  expect(holderOf({ id: "connections", params: { database: "shop", user: "app_shop" } })).toBe("");
 });
 
 it("still says something about one that it does not know", () => {

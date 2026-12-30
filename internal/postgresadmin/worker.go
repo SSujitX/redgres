@@ -8,11 +8,6 @@ import (
 	"github.com/SSujitX/redgres/internal/operations"
 )
 
-// DuplicateAuditor records secret-safe duplicate outcomes. audit.Store satisfies it.
-type DuplicateAuditor interface {
-	Record(actor, action, target, outcome, requestID, clientIP string, metadata map[string]any) error
-}
-
 type duplicateCompensator struct {
 	svc *Service
 }
@@ -32,12 +27,12 @@ func (c duplicateCompensator) CompensateDuplicate(ctx context.Context, op operat
 	}
 	cctx, cancel := detached(ctx, createCompensateTimeout)
 	defer cancel()
-	return c.svc.removeCreated(cctx, database, owner, duplicateMarker(op.ID), true)
+	return c.svc.removeCreated(cctx, database, owner, duplicateMarker(op.ID))
 }
 
 // RunQueuedDuplicates claims queued postgres.database.duplicate rows and runs TEMPLATE clone
 // under operations.MaxRuntime. Parent ticks this after Open. It never retries interrupted work.
-func RunQueuedDuplicates(ctx context.Context, store operations.Store, svc *Service, auditor DuplicateAuditor) error {
+func RunQueuedDuplicates(ctx context.Context, store operations.Store, svc *Service) error {
 	if store == nil || svc == nil {
 		return ErrUnavailable
 	}
@@ -50,14 +45,14 @@ func RunQueuedDuplicates(ctx context.Context, store operations.Store, svc *Servi
 		if op.Action != operations.ActionDuplicate {
 			continue
 		}
-		if err := runQueuedDuplicate(ctx, store, svc, compensator, auditor, op); err != nil {
+		if err := runQueuedDuplicate(ctx, store, svc, compensator, op); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func runQueuedDuplicate(ctx context.Context, store operations.Store, svc *Service, compensator operations.Compensator, auditor DuplicateAuditor, op operations.Operation) error {
+func runQueuedDuplicate(ctx context.Context, store operations.Store, svc *Service, compensator operations.Compensator, op operations.Operation) error {
 	if err := store.Transition(ctx, op.ID, operations.Transition{
 		From:  operations.StatusQueued,
 		To:    operations.StatusRunning,
@@ -96,24 +91,12 @@ func runQueuedDuplicate(ctx context.Context, store operations.Store, svc *Servic
 	result := operations.DuplicateResult{Database: created.Database, Owner: created.Owner, Source: source}
 	storeCtx, cancelStore := detached(ctx, duplicateStoreTimeout)
 	defer cancelStore()
-	if err := store.Transition(storeCtx, op.ID, operations.Transition{
+	return store.Transition(storeCtx, op.ID, operations.Transition{
 		From:   operations.StatusRunning,
 		To:     operations.StatusSucceeded,
 		Phase:  operations.PhaseVaulting,
 		Result: &result,
-	}); err != nil {
-		return err
-	}
-	if auditor == nil {
-		return nil
-	}
-	_ = auditor.Record(op.Actor, "postgres.database.duplicate", created.Database, "success", op.AcceptedRequestID, "", map[string]any{
-		"database":     created.Database,
-		"owner":        created.Owner,
-		"source":       source,
-		"operation_id": op.ID,
 	})
-	return nil
 }
 
 const duplicateStoreTimeout = 10 * time.Second

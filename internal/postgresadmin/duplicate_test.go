@@ -261,8 +261,8 @@ func TestServiceDuplicateFingerprintMismatchCompensatesCloneOnly(t *testing.T) {
 	if cat.CreateDatabaseTemplateCalls != 1 {
 		t.Fatalf("template calls = %d", cat.CreateDatabaseTemplateCalls)
 	}
-	if cat.InsertCalls != 0 {
-		t.Fatal("mismatch before vault must not insert")
+	if len(cat.DeletedVault) != 1 || cat.DeletedVault[0] != "app_project_a_copy" {
+		t.Fatalf("forgotten passwords = %v", cat.DeletedVault)
 	}
 	if len(cat.DroppedDatabases) != 1 || cat.DroppedDatabases[0] != "project_a_copy" {
 		t.Fatalf("dropped dbs = %#v", cat.DroppedDatabases)
@@ -284,11 +284,11 @@ func TestServiceDuplicateFingerprintMismatchCompensatesCloneOnly(t *testing.T) {
 	}
 }
 
-func TestServiceDuplicateVaultInsertFailureDropsCloneAndRoleOnly(t *testing.T) {
+func TestServiceDuplicateLateFailureDropsCloneAndRoleOnly(t *testing.T) {
 	canary := "postgresql://canary-token:secret@10.0.0.1/db"
 	cat := &MemoryCatalog{
-		Rows:                []CatalogRow{eligibleDuplicateRow("project_a", "app_project_a")},
-		InsertCredentialErr: errors.New(canary),
+		Rows:        []CatalogRow{eligibleDuplicateRow("project_a", "app_project_a")},
+		TransferErr: errors.New(canary),
 	}
 	svc := duplicateService(t, cat, createVaultKey(t))
 	_, err := svc.Duplicate(context.Background(), "project_a", "project_a_copy", "app_project_a_copy")
@@ -386,8 +386,8 @@ func TestServiceDuplicateSuccessUsesTemplateAndVaultInsert(t *testing.T) {
 	if cat.LastTerminateName != "project_a" {
 		t.Fatalf("terminate = %s", cat.LastTerminateName)
 	}
-	if cat.InsertCalls != 1 || cat.UpsertCalls != 0 {
-		t.Fatalf("insert=%d upsert=%d", cat.InsertCalls, cat.UpsertCalls)
+	if len(cat.InsertedVault) != 1 || cat.AlterRolePasswordCalls != 0 {
+		t.Fatalf("saved=%v changed=%d", cat.InsertedVault, cat.AlterRolePasswordCalls)
 	}
 	if cat.TransferCalls != 1 || cat.LastTransferDB != "project_a_copy" {
 		t.Fatalf("transfer = %d %s", cat.TransferCalls, cat.LastTransferDB)

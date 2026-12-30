@@ -224,7 +224,7 @@ func TestAFileFromAnotherServerBecomesABackup(t *testing.T) {
 	}
 	f.refused(f.askDownload(setA), http.StatusConflict, CodeConflict, "from_file")
 	open := "admin backup.file.open [" + fileName + "] "
-	if got := f.audited()[2:]; !slices.Equal(got, []string{open + "started {}", open + `failure {"failed":"wrong_password"}`, open + "started {}", open + `success {"backup":"` + setA + `"}`}) {
+	if got := f.audited()[2:]; !slices.Equal(got, []string{"admin backup.file.send [" + fileName + "] started {}", open + "started {}", open + `failure {"failed":"wrong_password"}`, open + "started {}", open + `success {"backup":"` + setA + `"}`}) {
 		t.Fatalf("audit = %q", got)
 	}
 	f.noSecrets(filePassword, ownerPassword, "another password for it")
@@ -666,7 +666,8 @@ func TestOneOpeningAtATimeAndItsEnd(t *testing.T) {
 	if f.list().File != nil || len(f.folder(f.srv.backups.host.incoming)) != 0 || len(f.folder(f.srv.backups.host.opened)) != 0 {
 		t.Fatal("something is left")
 	}
-	if got := f.audited()[2:]; !slices.Equal(got, []string{open + "started {}", cut, cut, open + "started {}", cut}) {
+	of := "admin backup.file."
+	if got := f.audited()[2:]; !slices.Equal(got, []string{of + "send [" + fileName + "] started {}", open + "started {}", cut, cut, open + "started {}", cut, of + "forget [" + fileName + "] success {}"}) {
 		t.Fatalf("audit = %q", got)
 	}
 }

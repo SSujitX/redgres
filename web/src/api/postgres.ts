@@ -1,4 +1,4 @@
-import { apiRequest, errorMessage, type ApiErrorBody } from "./client";
+import { apiRequest, errorMessage, pause, type ApiErrorBody } from "./client";
 import type { UrlReach } from "./postgresAccess";
 
 export type DatabaseListItem = {
@@ -15,6 +15,8 @@ export type DatabaseListItem = {
 export type DatabaseListPayload = {
   databases?: DatabaseListItem[];
   truncated?: boolean;
+  /** Sizes are still being measured: some are empty, or from the look before. */
+  sizes_pending?: boolean;
 };
 
 export type DatabaseDetails = {
@@ -52,6 +54,24 @@ export async function fetchPostgresDatabases(init: RequestInit = {}) {
   return apiRequest<DatabaseListPayload & ApiErrorBody>("/api/v1/postgres/databases", init);
 }
 
+/**
+ * Asks again while PostgreSQL still measures the databases. `show` gets every answer, and the last one has all sizes.
+ * With few databases there is only one. A slow disk may take minutes, and is then asked less often.
+ */
+export async function followPostgresDatabases(signal: AbortSignal, show: (result: Awaited<ReturnType<typeof fetchPostgresDatabases>>) => void) {
+  for (let asked = 1; ; asked += 1) {
+    const result = await fetchPostgresDatabases({ signal });
+    if (signal.aborted) {
+      return;
+    }
+    show(result);
+    if (result.status !== 200 || result.body.sizes_pending !== true) {
+      return;
+    }
+    await pause(asked < 30 ? 1_000 : 10_000, signal);
+  }
+}
+
 export async function fetchPostgresDatabase(name: string, init: RequestInit = {}) {
   return apiRequest<{ database?: DatabaseDetails } & ApiErrorBody>(`/api/v1/postgres/databases/${encodeURIComponent(name)}`, init);
 }
@@ -77,6 +97,8 @@ export type PostgresRevealCredential = {
   username?: string;
   password?: string;
   one_time?: boolean;
+  /** Only there when Redgres could not ask PostgreSQL whether the password still works. */
+  unchecked?: boolean;
   urls?: {
     direct?: string;
     /** Missing without PgBouncer. */

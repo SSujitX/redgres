@@ -2,7 +2,7 @@
 
 Status: Accepted
 Date: 2026-12-23
-Changed: 2026-12-24, after a security review: a journal of its own for Redgres (point 9), and a lock against `logrotate` (point 4); the file names of AlmaLinux (points 2 and 4)
+Changed: 2026-12-24, after a security review: a journal of its own for Redgres (point 9), and a lock against `logrotate` (point 4); the file names of AlmaLinux (points 2 and 4); 2026-12-30: how `journalctl` counts (Consequences)
 
 ## Context
 
@@ -32,6 +32,7 @@ A full disk stops PostgreSQL. On an installed server these grew without a size l
 - The limit can be passed for up to an hour. What writes gigabytes within minutes can still fill a disk; Health and backups then shows it.
 - Logs of the system that Redgres did not create are shortened too, because they fill the same disk. The upgrade notes say so. An owner who does not want that turns `redgres-logs-tidy.timer` and `redgres-logs-tidy.path` off.
 - `journald` writes files of up to 128 MB and removes only whole ones. The newest finished one always stays, so at the smallest choice the journal can take more than its share. Journals of other machine IDs, left by the image a server was made from, go first.
+- `journalctl --vacuum-size` counts the files in use as well, though it removes only finished ones; that of Ubuntu 22.04 (systemd 249) counts only the finished ones. Up to 1.6.2 the job did not know that. It removed more than the choice of the owner asked for, up to the size of the files in use, and at the smallest choice sometimes every finished journal with the newest lines in it. Since 1.6.3 (2026-12-30) it adds the files in use and looks at what is left before it asks again.
 - A file with the date in its name counts as in use and is shortened, never deleted. With many of them in `/var/log/postgresql` that share can be passed.
 - The job opens nothing through a link. Where `/var/log/postgresql` is one, those logs are neither shortened nor counted; the job says so and ends as failed.
 - Cutting a file that a process holds open can lose the lines written in the instant between copying and cutting, as with `copytruncate` of `logrotate`.

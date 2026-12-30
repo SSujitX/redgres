@@ -5,10 +5,11 @@ import (
 	"strings"
 
 	"github.com/SSujitX/redgres/internal/config"
+	"github.com/SSujitX/redgres/internal/heldports"
 	"github.com/SSujitX/redgres/internal/toolgate"
 )
 
-func startToolGates(cfg config.Config, store *toolgate.Memory, origin *toolgate.Origin, log *slog.Logger) {
+func startToolGates(cfg config.Config, store *toolgate.Memory, origin *toolgate.Origin, ports *heldports.Set, log *slog.Logger) {
 	if store == nil {
 		return
 	}
@@ -25,9 +26,14 @@ func startToolGates(cfg config.Config, store *toolgate.Memory, origin *toolgate.
 		gate.RemoteUser = strings.TrimSpace(strings.ToLower(remoteUser))
 		gate.SecretFile = secretFile
 		gate.UseSocket(socket)
+		listener, err := toolgate.Listen(listen, ports.Listen)
+		if err != nil {
+			log.Error("tool gate stopped", slog.String("tool", tool))
+			return
+		}
+		log.Info("tool gate listening", slog.String("tool", tool), slog.String("address", listen))
 		go func() {
-			log.Info("tool gate listening", slog.String("tool", tool), slog.String("address", listen))
-			if err := toolgate.ListenAndServe(listen, gate); err != nil {
+			if err := toolgate.Serve(listener, gate); err != nil {
 				log.Error("tool gate stopped", slog.String("tool", tool))
 			}
 		}()

@@ -238,20 +238,25 @@ func (g *Gate) deny(w http.ResponseWriter, r *http.Request) {
 	http.Error(w, "Open this tool from the Redgres console.", http.StatusForbidden)
 }
 
-// ListenAndServe binds a loopback-only gate.
-func ListenAndServe(addr string, handler http.Handler) error {
+// Listen opens the port of a loopback-only gate. listen is net.Listen, or gives the port
+// that root holds (ADR-038).
+func Listen(addr string, listen func(network, address string) (net.Listener, error)) (net.Listener, error) {
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	ip := net.ParseIP(host)
 	if ip == nil || !ip.IsLoopback() {
-		return ErrNotConfigured
+		return nil, ErrNotConfigured
 	}
+	return listen("tcp", addr)
+}
+
+// Serve answers on the port of a gate.
+func Serve(listener net.Listener, handler http.Handler) error {
 	srv := &http.Server{
-		Addr:              addr,
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 	}
-	return srv.ListenAndServe()
+	return srv.Serve(listener)
 }

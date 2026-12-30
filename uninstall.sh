@@ -2403,6 +2403,12 @@ UNINSTALL_LOCAL_PATHS=(
   /etc/systemd/system/redgres-care.service
   /etc/systemd/system/redgres-care.timer
   /etc/systemd/system/redgres-care.path
+  /etc/systemd/system/redgres-console.socket
+  /etc/systemd/system/redgres-pgadmin.socket
+  /etc/systemd/system/redgres-redisinsight.socket
+  /etc/systemd/system/redgres-setup.socket
+  /etc/systemd/system/redgres-ports.service
+  /etc/systemd/system/redgres-ports-idle@.service
   /etc/systemd/journald@redgres.conf
 )
 
@@ -3303,9 +3309,10 @@ stop_systemd_unit() {
 redgres_bootstrap_ufw_helper_body() {
   cat <<'REDGRES_BOOTSTRAP_UFW_HELPER'
 #!/bin/bash
-# Removes every UFW or firewalld rule for the first-run console port 8989, then proves
-# none remain. Root only: redgres-bootstrap-ufw-remove.path starts it when the app
-# writes the request file. Rules for other ports are never touched.
+# Closes the first-run console port 8989: removes every UFW or firewalld rule for it, proves that
+# none remain, and closes the socket that root holds there. Root only:
+# redgres-bootstrap-ufw-remove.path starts it when the app writes the request file. Rules for
+# other ports are never touched.
 set -euo pipefail
 umask 077
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
@@ -3420,6 +3427,16 @@ if command -v firewall-cmd >/dev/null 2>&1; then
   else
     close_in_firewalld firewall-offline-cmd
   fi
+fi
+
+# The console has let go of the port, and root still holds it (ADR-038). Last, because from now on
+# any account can take it, and with a rule left other computers would reach that one.
+socket=/etc/systemd/system/redgres-setup.socket
+if [[ -e "${socket}" ]]; then
+  systemctl disable --now redgres-setup.socket >/dev/null 2>&1 || true
+  ! systemctl is-active --quiet redgres-setup.socket || fail 'systemd did not close the port'
+  rm -f -- "${socket}"
+  systemctl daemon-reload >/dev/null 2>&1 || true
 fi
 
 rm -rf -- "${request}" "${failed}"
@@ -3646,7 +3663,7 @@ end_open_restore() {
 }
 
 step_services() {
-  local rc=0
+  local rc=0 unit
   # The tunnel and TLS helpers belong to the kept config; without the stored
   # secrets (--purge-state) they have nothing to run with.
   if command -v systemctl >/dev/null 2>&1; then
@@ -3678,6 +3695,11 @@ step_services() {
     stop_systemd_unit redgres-care.path
     stop_systemd_unit redgres-care.service
     stop_systemd_unit redgres.service
+    # Root held its ports (ADR-038).
+    stop_systemd_unit redgres-ports.service
+    for unit in redgres-console.socket redgres-pgadmin.socket redgres-redisinsight.socket redgres-setup.socket; do
+      stop_systemd_unit "${unit}"
+    done
     # Only redgres.service wrote to this journal.
     systemctl stop systemd-journald@redgres.socket systemd-journald-varlink@redgres.socket systemd-journald@redgres.service 2>/dev/null || true
     stop_systemd_unit redgres-bootstrap-ufw-remove.path
@@ -3854,9 +3876,17 @@ step_files() {
     /etc/systemd/system/redgres-care.service \
     /etc/systemd/system/redgres-care.timer \
     /etc/systemd/system/redgres-care.path \
+    /etc/systemd/system/redgres-console.socket \
+    /etc/systemd/system/redgres-pgadmin.socket \
+    /etc/systemd/system/redgres-redisinsight.socket \
+    /etc/systemd/system/redgres-setup.socket \
+    /etc/systemd/system/redgres-ports.service \
+    /etc/systemd/system/redgres-ports-idle@.service \
     /etc/systemd/journald@redgres.conf \
     "${LIBEXEC_ROOT}/bootstrap-ufw-remove.sh" \
+    "${LIBEXEC_ROOT}/ports.sh" \
     2>/dev/null || true
+  redgres_uninstall_remove_drop_in redgres.service
   if [[ "${REMOVE_DOMAIN_RUNTIME}" -eq 1 ]]; then
     rm -f /etc/systemd/system/cloudflared-redgres.service \
       /etc/systemd/system/cloudflared-redgres.path \

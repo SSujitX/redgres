@@ -9,6 +9,8 @@ import { countOf } from "../../text/formatCount";
 import { useChangeSwitches } from "../data/useChangeSwitches";
 
 const missing = "its keys cannot be counted";
+/** Thousands of users can have the same prefix. */
+const othersShown = 5;
 
 export type UserKeys = {
   /** `shop:`, without the star. */
@@ -253,7 +255,8 @@ export function DeleteKeysRow({ csrf, username, found, disabled, onDeleted }: De
           {found.others.length > 0 ? (
             <p className="form-warning">
               {found.others.length === 1 ? "Another user uses" : "Other users use"} some of these keys too:{" "}
-              <span className="bidi-isolate identifier">{found.others.map(displayText).join(", ")}</span>
+              <span className="bidi-isolate identifier">{found.others.slice(0, othersShown).map(displayText).join(", ")}</span>
+              {found.others.length > othersShown ? ` and ${countOf(found.others.length - othersShown, "more", "more")}` : null}
             </p>
           ) : null}
         </DestructiveDialog>

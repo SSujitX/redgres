@@ -2,6 +2,8 @@
 
 Status: Accepted
 Date: 2026-12-28
+Changed: 2026-12-30, what has no limit: the locks, all temporary files together, stored data (point 6, [note](#note-of-2026-12-30-what-has-no-limit))
+Changed: 2026-12-30, room for clients that come at the same moment ([addition](#addition-of-30-december-2026-800-clients-that-come-at-the-same-moment))
 Changes: [ADR-020](ADR-020-live-stats-and-server-care.md) (the page says when settings wait for a restart), [ADR-028](ADR-028-extensions-of-postgresql-from-the-console.md) (point 10: which waiting settings hold up a restart for an extension), OPS-001
 
 ## Context
@@ -34,7 +36,7 @@ Servers that run already need this as much as new ones. But a restart of Postgre
 
    Eight connections carry far more than eight clients, because a request holds one only while its transaction runs. More of them than the server has processors for do not make it faster.
 3. **200 connections cost little memory while they are idle.** A connection that nobody uses takes no process: PgBouncer closes one after 10 minutes. PostgreSQL itself needs 7 MB more for the 100 places. Under load a connection took 1.7 MB of its own. What a query takes comes on top, with `work_mem` at its default of 4 MB for each sort: 162 of them that all sort at once are 920 MB, which a server with 4 GB survives. With 1 or 2 GB it would not, so those keep 100. PgBouncer took 50 MB with 800 clients.
-4. **The console always gets in.** `redgres_admin` is a member of `pg_use_reserved_connections` and gets the 10 connections that nobody else does. PgBouncer asks for the password of a client as `redgres_admin` too, so it gets a pool of its own for the database `postgres` with two connections (`pool_size=2`): it could use up the reserved ones otherwise. That line has `max_db_connections=100`, a number that websites do not reach. This one counts for all users together, and every project may connect to `postgres`: with 2, a website with two long queries there would keep all others from signing in. Without it, the 9 of the table would count.
+4. **The console always gets in.** `redgres_admin` is a member of `pg_use_reserved_connections` and gets the 10 connections that nobody else does. PgBouncer asks for the password of a client as `redgres_admin` too, so it gets a pool of its own for the database `postgres` with two connections (`pool_size=2`): it could use up the reserved ones otherwise. That line has `max_db_connections=100`, a number that websites do not reach. This one counts for all users together, and every project may connect to `postgres`: with 2, a website with two long queries there would keep all others from signing in. Without it, the 9 of the table would count. Since 1.6.3 the questions go through a database of their own, `redgres-lookup`, with the same two numbers ([ADR-003](ADR-003-network-boundaries.md#2026-12-30-who-has-the-port), point 8). The line for `postgres` stays.
 5. **A forgotten transaction ends after 10 minutes** (`idle_in_transaction_session_timeout`). It counts only while a transaction does nothing, not while a query runs, so a migration that works for an hour is not touched. Backups, restores and the job for extensions turned it off for themselves already, and so do `pg_dump` and `pg_restore`. A project can change it for its user.
 6. **One query may take a tenth of the disk for temporary files**, at least 1 GB (`temp_file_limit`). A project cannot lift this one. A restore sorts the indexes of whole tables in such files, so the login that the job makes for a restore has no such limit. The restore test of a backup runs in a cluster of its own. The commands for a restore by hand, which run as `postgres`, turn it off for `pg_restore`: it counts for a superuser, too. A project that builds an index of more than a tenth of the disk, also while it brings its data in, needs help from root: `ALTER ROLE … SET temp_file_limit`. The documentation has the command.
 7. **Files that are open.** systemd gives a service 1024 of them, and PgBouncer needs one for every connection on both sides: 1000 + 162. Its unit gets `LimitNOFILE=8192` in a file beside it, on every system, because none of the packages sets it. In PostgreSQL each connection is a process with its own 1024, and it stays below that by itself, so nothing is set there.
@@ -57,7 +59,21 @@ Servers that run already need this as much as new ones. But a restart of Postgre
 - **Go with lib/pq** sends a statement without a name in one step and its values in the next. The second step can reach another connection: answers get mixed up, and rows land in the wrong table. With `binary_parameters=yes` both go in one step. pg8000 for Python does the same, and so do sqlx with its cache switched off and pgx with `describe_exec`.
 - **PDO of PHP**, and so Laravel, clears a statement with the SQL command `DEALLOCATE` when PHP is older than 8.4 or its libpq older than 17. PgBouncer gave the statement another name, so the command fails and breaks the transaction, and `COMMIT` becomes a rollback that PDO reports as success.
 
-In transaction mode PgBouncer has no setting against either. So the page of a database names both beside its URLs, and the documentation has the setting for each program.
+In transaction mode PgBouncer has no setting against either. So the page of a database names both beside its URLs, and the documentation has the setting for each program. Since 1.6.3 (2026-12-30) the answers of the API name them too, in `pooled_unsafe_for`, and the tools for assistants say what to do about it: an assistant that writes the settings of a website never saw the page.
+
+## Note of 2026-12-30: what has no limit
+
+**Locks.** PostgreSQL has one table for the locks of all databases, with a fixed number of places: `max_locks_per_transaction`, times the connections and processes that it allows. With the 200 connections of point 1 that is 14,272 in PostgreSQL 17 and 18, which can take some more from a reserve, and 30,208 in 19. There is no limit for a role. One website that calls `pg_advisory_lock` in a loop, or makes thousands of tables in one transaction, takes all places. The other websites get `out of shared memory`, and nobody can sign in, also not over the ten connections of point 4.
+
+1. **A setting does not help.** A larger table is full a little later, and it counts from a restart. So nothing is raised, and the owner is told in time.
+2. **The check `locks`** (`internal/watch`) reports from 75% on, and from 90% on as serious. A dump of a database with thousands of tables can pass 75% for a while. A message goes out only after three looks in a row, as for the connections. The console names the database and the role that hold the most. The message leaves them out, as every message does.
+3. **The page Activity shows who holds many** from half of the room on, and ends their connections ([ADR-035](ADR-035-what-postgresql-does-now.md#note-of-2026-12-30-when-there-is-no-room-for-locks)).
+4. **Both work when no place is left.** The usual questions do not, because the lists of databases, roles and sessions need a lock themselves, and so does PostgreSQL when it reads a statement for the first time. The console therefore asks for the locks and sessions with functions that need none, on the connection that it keeps for the page. It asks them every minute, so that PostgreSQL knows them before the table is full. A console that starts in the middle of it gets no connection. Then `postgres_down` says with `locks_full` what is wrong, and a restart of PostgreSQL helps, which takes a second or two.
+5. **One look takes 1 to 2 ms, and 60 to 120 ms with 22,000 locks.** PostgreSQL makes the list of all locks for it. While it copies them, which is the smaller part of that, no session gets a new place in the table.
+
+**Temporary files.** Point 6 said "one query". PostgreSQL counts them for each process. Every connection is one, and a parallel query has helpers that count on their own. A role may have 20 connections, so a website with many large queries at once can still fill the disk. Temporary tables that a program makes itself do not count.
+
+**Stored data** has no limit. PostgreSQL knows none for a database or a role. A website that writes without end fills the disk for all. The checks `disk_databases`, `disk_backups` and `disk_system` report from 10% or 2 GB of free space on.
 
 ## Consequences
 
@@ -78,3 +94,21 @@ In transaction mode PgBouncer has no setting against either. So the page of a da
 - **A restart of PostgreSQL in the update.** All websites would be away at a moment that nobody chose.
 - **`ALTER SYSTEM`.** It wins over every file in `conf.d`, so it would undo what an owner writes there later.
 - **Telling the owner how to make PostgreSQL restart**, instead of doing it. The night in which it ends by itself is when nobody reads it.
+
+## Addition of 30 December 2026: 800 clients that come at the same moment
+
+On small rented servers `deploy/tests/vm/load.sh` found 396 to 760 of its 800 clients at PgBouncer, although every request was answered. Measured with PgBouncer 1.26.2 on Ubuntu 24.04, with the processors limited and the clients on the same server:
+
+| Processors | Until the last of 800 was in, while the others worked | Pages in 40 seconds |
+|---|---|---|
+| 2 | 7 s | 55,000 |
+| 1 | 14 s | 25,000 |
+| 0.6 | 25 s | 13,000 |
+
+- **It is the processor.** PgBouncer works with one thread. A sign-in costs it 2.6 ms, most of that for the encryption, and the program about as much. The test looked after ten seconds and gave each connection 15, which was too early on a slow server. It now waits until all are there, and says how long that took.
+- **It is not** the number of open files (8192, point 7), the limit of the kernel for waiting connections (4096), or the pool that asks for passwords: more connections there changed nothing.
+- **The queue at the door was too short, too.** PgBouncer lets 128 connections wait until it takes them (`listen_backlog`). When more come at once, Linux drops them, and they knock again after one, three and seven seconds. With one processor up to 15 of 114 programs that connected during such a rush waited longer than a second, 2.5 at most. `listen_backlog = 1024` has room for all clients that PgBouncer takes, and none is dropped. The last client is not in earlier for it: that is the work above.
+
+**What a website notices.** Nothing, while it keeps its connections open: 40 new ones take a fifth of a second. After a restart of PgBouncer or of the server all of them come back together, and the last one waits as long as the table says. A program that opens a connection for each request pays for it each time: the server then answers 50 to 110 requests of one query in a second, and 6,000 to 12,000 with connections that stay open. So the documentation of the console says to keep them open.
+
+**An update** adds the line below `listen_port`, also where the owner changed the numbers, unless there is a `listen_backlog` already. PgBouncer reads it only when it starts, so it counts from its next restart, and nothing asks for one: without it all is as before. **After a rollback** the line stays. Every PgBouncer knows it.

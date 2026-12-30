@@ -76,6 +76,17 @@ func (s *Server) writeErrorFields(w http.ResponseWriter, r *http.Request, status
 	})
 }
 
+// writePasswordHidden answers when the audit log did not take a new password. It is not
+// given out then, but the change stands, so nobody may think that nothing happened.
+func (s *Server) writePasswordHidden(w http.ResponseWriter, r *http.Request, done string, saved bool) {
+	state, way := "saved, but not shown", "Reveal"
+	if !saved {
+		state, way = "neither saved nor shown", "Rotate"
+	}
+	s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, done+" The new password is "+state+
+		", because Redgres could not write its audit log. Most often the disk is full: make room, then use "+way+".")
+}
+
 func isAPIPath(path string) bool {
 	path = strings.TrimRight(path, "/")
 	return path == "/api" || strings.HasPrefix(path, "/api/")

@@ -208,6 +208,8 @@ check '--app-only removes the job for updates and restarts' gone /etc/systemd/sy
 check 'and stops its timer and path before it, too' test "$(grep -E '^systemctl stop redgres-care' "${R}/calls" | head -2 | grep -c service)" -eq 0
 check 'and the limit for the journal of Redgres' gone /etc/systemd/journald@redgres.conf
 check 'whose journald stops after redgres.service' test "$(grep -E '^systemctl stop (redgres.service|systemd-journald@redgres.socket)' "${R}/calls" | head -1)" == 'systemctl stop redgres.service'
+check 'root lets go of the ports of the console, and nothing of that stays' gone /etc/systemd/system/redgres-{console,pgadmin,redisinsight,setup}.socket /etc/systemd/system/redgres-ports.service /etc/systemd/system/redgres-ports-idle@.service /etc/systemd/system/redgres.service.d /usr/libexec/redgres/ports.sh
+check 'after the console has stopped' test "$(grep -E '^systemctl stop (redgres.service|redgres-(ports|console|pgadmin|redisinsight|setup)[.])' "${R}/calls" | sort -u | wc -l):$(grep -E '^systemctl stop (redgres.service|redgres-(ports|console|pgadmin|redisinsight|setup)[.])' "${R}/calls" | head -1)" == '6:systemctl stop redgres.service'
 check 'and leaves the logs' kept /var/log/journal/0123456789abcdef0123456789abcdef.{redgres,other} /var/log/syslog /var/log/syslog.1 /var/log/postgresql/postgresql.log /var/log/journal/system.journal
 check 'and stops each socket before its service' test "$(grep -nE '^systemctl stop redgres-terminal' "${R}/calls" | head -1 | grep -c 'redgres-terminal.socket')" -eq 1
 check '--app-only keeps the terminal password like the other secrets' kept /var/lib/redgres-terminal/password.json

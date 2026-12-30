@@ -118,6 +118,11 @@ func (s *Server) handleDomainOAuthStart(w http.ResponseWriter, r *http.Request) 
 		s.writeError(w, r, http.StatusInternalServerError, CodeInternal, "Internal server error")
 		return
 	}
+	// How it ended stands in the log when the browser comes back from Cloudflare.
+	if err := s.auditDomain(r, "domain.oauth.connect", console, "started", map[string]any{"configured": false}); err != nil {
+		s.writeStorageError(w, r)
+		return
+	}
 	sess := sessionFrom(r)
 	s.oauth.start(oauthPending{
 		sessionID: sess.ID, sessionTokenHash: sess.TokenHash,

@@ -86,8 +86,8 @@ func TestServiceCreateProtectedNoDDL(t *testing.T) {
 			t.Fatalf("%s/%s: %v", tc.database, tc.owner, err)
 		}
 	}
-	if cat.CreateRoleCalls != 0 || cat.CreateDatabaseCalls != 0 || cat.InsertCalls != 0 {
-		t.Fatalf("protected must not DDL: roles=%d dbs=%d inserts=%d", cat.CreateRoleCalls, cat.CreateDatabaseCalls, cat.InsertCalls)
+	if cat.CreateRoleCalls != 0 || cat.CreateDatabaseCalls != 0 {
+		t.Fatalf("protected must not DDL: roles=%d dbs=%d", cat.CreateRoleCalls, cat.CreateDatabaseCalls)
 	}
 }
 
@@ -169,14 +169,15 @@ func TestServiceCreateGrantThenDatabaseFailDropsRoleOnly(t *testing.T) {
 	if cat.DropDatabaseCalls != 0 {
 		t.Fatalf("must not drop database: %d", cat.DropDatabaseCalls)
 	}
-	if cat.DeleteCredentialCalls != 0 {
-		t.Fatal("vault was not inserted")
+	if cat.DeleteCredentialCalls != 1 || cat.DeletedVault[0] != "app_project_a" {
+		t.Fatalf("the password that was saved with the role stays: %v", cat.DeletedVault)
 	}
 }
 
-func TestServiceCreateVaultInsertFailureCompensatesDropDBAndRole(t *testing.T) {
+// A password that cannot be saved is noticed with the role, before there is a database.
+func TestServiceCreateRoleAndPasswordFailTogether(t *testing.T) {
 	canary := "postgresql://canary-token:secret@10.0.0.1/db"
-	cat := &MemoryCatalog{InsertCredentialErr: errors.New(canary)}
+	cat := &MemoryCatalog{CreateRoleErr: errors.New(canary)}
 	svc := createService(t, cat, config.Config{}, createVaultKey(t))
 	_, err := svc.Create(context.Background(), "project_a", "app_project_a")
 	if !errors.Is(err, ErrUnavailable) {
@@ -185,14 +186,8 @@ func TestServiceCreateVaultInsertFailureCompensatesDropDBAndRole(t *testing.T) {
 	if err != nil && (strings.Contains(err.Error(), "canary-token") || strings.Contains(err.Error(), canary)) {
 		t.Fatalf("leaked canary: %v", err)
 	}
-	if cat.CreateDatabaseCalls != 1 || cat.LockConnectCalls != 1 {
-		t.Fatalf("db/lock calls = %d/%d", cat.CreateDatabaseCalls, cat.LockConnectCalls)
-	}
-	if cat.DropDatabaseCalls != 1 || cat.DroppedDatabases[0] != "project_a" {
-		t.Fatalf("dropped dbs = %#v", cat.DroppedDatabases)
-	}
-	if cat.DropRoleCalls != 1 || cat.DroppedRoles[0] != "app_project_a" {
-		t.Fatalf("dropped roles = %#v", cat.DroppedRoles)
+	if cat.CreateDatabaseCalls != 0 || cat.DropDatabaseCalls != 0 || cat.DropRoleCalls != 0 {
+		t.Fatalf("create db=%d drop db=%d role=%d", cat.CreateDatabaseCalls, cat.DropDatabaseCalls, cat.DropRoleCalls)
 	}
 }
 
@@ -222,7 +217,7 @@ func TestServiceCreateSuccessEncryptsVault(t *testing.T) {
 	if len(got.Password) != 32 {
 		t.Fatalf("password length = %d", len(got.Password))
 	}
-	if cat.InsertCalls != 1 || len(cat.InsertedVault) != 1 {
+	if len(cat.InsertedVault) != 1 {
 		t.Fatalf("inserts = %#v", cat.InsertedVault)
 	}
 	plain, err := secrets.Decrypt(key, cat.Ciphertexts["app_project_a"])
@@ -258,7 +253,7 @@ func TestPoolCatalogCreateNilPoolIsUnavailable(t *testing.T) {
 	if _, err := c.DatabaseExists(context.Background(), "project_a"); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("exists: %v", err)
 	}
-	if err := c.CreateRole(context.Background(), "app_project_a", "secret", "redgres create x"); !errors.Is(err, ErrUnavailable) {
+	if err := c.CreateRole(context.Background(), "app_project_a", "secret", "token", "redgres create x"); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("create role: %v", err)
 	}
 }

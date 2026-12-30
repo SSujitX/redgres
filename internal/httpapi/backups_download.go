@@ -391,9 +391,7 @@ func (s *Server) handleBackupDownloadFile(w http.ResponseWriter, r *http.Request
 	if err == nil {
 		err = buffered.Flush()
 	}
-	if err == nil {
-		err = ctx.Err()
-	}
+	// Not whether the browser is still there: it may go as soon as it has the last byte.
 	if err == nil && out.sent != file.size {
 		err = fmt.Errorf("%d bytes instead of %d", out.sent, file.size)
 	}

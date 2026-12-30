@@ -30,6 +30,7 @@ const (
 	RedisSave        ID = "redis_save"
 	RedisFull        ID = "redis_full"
 	Connections      ID = "connections"
+	Locks            ID = "locks"
 	Memory           ID = "memory"
 	Backup           ID = "backup"
 	Copy             ID = "copy"
@@ -69,8 +70,11 @@ type Params struct {
 	Count    int        `json:"count,omitempty"`
 	Security int        `json:"security,omitempty"`
 	Reason   string     `json:"reason,omitempty"`
+	Account  string     `json:"account,omitempty"` // of this server, whose program has the port of a service
 	Address  string     `json:"address,omitempty"`
-	Days     int        `json:"days,omitempty"` // so far back nobody signed in from the address
+	Database string     `json:"database,omitempty"` // for the console alone: a message names no database (ADR-031)
+	User     string     `json:"user,omitempty"`     // of PostgreSQL, also for the console alone
+	Days     int        `json:"days,omitempty"`     // so far back nobody signed in from the address
 	At       *time.Time `json:"at,omitempty"`
 	Ways     []string   `json:"ways,omitempty"`
 }
@@ -119,6 +123,7 @@ var rules = []rule{
 	{id: RedisSave, looks: threeLooks, calm: settled},
 	{id: RedisFull, looks: threeLooks, calm: settled},
 	{id: Connections, looks: threeLooks, calm: settled},
+	{id: Locks, looks: threeLooks, calm: settled},
 	{id: Memory, calm: settled},
 	{id: Backup},
 	// A copy that fails is tried again after 5 minutes and after 30 more. Only then it counts.
@@ -411,7 +416,7 @@ func (w *Watcher) Findings(now time.Time, live map[ID]error) []Finding {
 		switch {
 		case seen && err == nil:
 		case seen:
-			finding := Finding{ID: r.id, Level: levelOf(r.id), Since: now.UTC(), Params: Params{Reason: reasonOf(err)}}
+			finding := Finding{ID: r.id, Level: levelOf(r.id), Since: now.UTC(), Params: Params{Reason: reasonOf(err), Account: holderOf(err)}}
 			if e != nil {
 				finding.Since = e.Since.UTC()
 			}

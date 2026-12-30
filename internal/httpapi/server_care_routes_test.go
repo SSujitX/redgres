@@ -162,7 +162,7 @@ func (f *careFixture) output() (text string, cut bool) {
 
 func (f *careFixture) audited() []string {
 	f.Helper()
-	rows, err := f.srv.db.Query(`SELECT actor || ' ' || action || ' [' || target || '] ' || outcome || ' ' || metadata FROM audit_events WHERE action LIKE 'server.%' OR action LIKE 'postgres.extension.%' ORDER BY id`)
+	rows, err := f.srv.db.Query(`SELECT actor || ' ' || action || ' [' || COALESCE(target, '') || '] ' || outcome || ' ' || metadata FROM audit_events WHERE (action LIKE 'server.%' OR action LIKE 'postgres.extension.%') AND ` + ownWords + ` ORDER BY id`)
 	if err != nil {
 		f.Fatal(err)
 	}

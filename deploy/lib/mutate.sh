@@ -186,6 +186,7 @@ redgres_configure_fresh_pgbouncer() {
     redgres_run_quiet 'pgbouncer enable' /usr/bin/systemctl enable pgbouncer || redgres_die 'pgbouncer enable failed'
     redgres_run_quiet 'pgbouncer restart' /usr/bin/systemctl restart pgbouncer || redgres_die 'pgbouncer restart failed'
     redgres_pgbouncer_health
+    redgres_pgbouncer_lookup "${ini}"
   fi
   redgres_pgbouncer_listen=1
   redgres_log 'pgbouncer ready on 127.0.0.1:6432 (password not logged)'

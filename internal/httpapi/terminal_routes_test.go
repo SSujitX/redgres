@@ -252,7 +252,7 @@ func (f *terminalFixture) closed(conn *websocket.Conn, reason string) map[string
 
 func (f *terminalFixture) events(action string) []audit.Event {
 	f.t.Helper()
-	rows, err := f.srv.db.Query(`SELECT COALESCE(actor,''), COALESCE(target,''), outcome, COALESCE(client_ip,''), metadata FROM audit_events WHERE action = ? ORDER BY id`, action)
+	rows, err := f.srv.db.Query(`SELECT COALESCE(actor,''), COALESCE(target,''), outcome, COALESCE(client_ip,''), metadata FROM audit_events WHERE action = ? AND `+ownWords+` ORDER BY id`, action)
 	if err != nil {
 		f.t.Fatal(err)
 	}

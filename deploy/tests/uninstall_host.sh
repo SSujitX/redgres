@@ -254,9 +254,11 @@ new_host() {
     echo secret >"${R}/var/lib/redgres/secrets/${name}"
   done
   echo db >"${R}/var/lib/redgres/redgres.db"
-  for name in redgres.service cloudflared-redgres.service cloudflared-redgres.path redgres-tls-issue.path redgres-tls-issue.timer redgres-bootstrap-ufw-remove.path redgres-backup.service redgres-backup-due.service redgres-backup.timer redgres-backup.path redgres-restore.path redgres-restore.service redgres-copies.socket redgres-copies.service redgres-terminal.socket redgres-terminal.service redgres-logs.socket redgres-logs@.service redgres-logs-tidy.service redgres-logs-tidy.timer redgres-logs-tidy.path redgres-care.service redgres-care.timer redgres-care.path redgres-access.path redgres-access.timer redgres-access.service redgres-access-again.service; do
+  for name in redgres.service cloudflared-redgres.service cloudflared-redgres.path redgres-tls-issue.path redgres-tls-issue.timer redgres-bootstrap-ufw-remove.path redgres-backup.service redgres-backup-due.service redgres-backup.timer redgres-backup.path redgres-restore.path redgres-restore.service redgres-copies.socket redgres-copies.service redgres-terminal.socket redgres-terminal.service redgres-logs.socket redgres-logs@.service redgres-logs-tidy.service redgres-logs-tidy.timer redgres-logs-tidy.path redgres-care.service redgres-care.timer redgres-care.path redgres-access.path redgres-access.timer redgres-access.service redgres-access-again.service redgres-console.socket redgres-pgadmin.socket redgres-redisinsight.socket redgres-setup.socket redgres-ports.service redgres-ports-idle@.service; do
     : >"${R}/etc/systemd/system/${name}"
   done
+  mkdir -p "${R}/etc/systemd/system/redgres.service.d"
+  : | tee "${R}/etc/systemd/system/redgres.service.d/redgres.conf" >"${R}/usr/libexec/redgres/ports.sh"
   mkdir -p "${R}/var/lib/redgres-terminal" "${R}/var/lib/redgres-care"
   echo '{}' | tee "${R}/var/lib/redgres-care/state.json" >"${R}/var/lib/redgres/server-care.request"
   mkdir -p "${R}/var/lib/redgres-backup/private" "${R}/var/lib/redgres/"{incoming,opened/0123456789abcdef0123456789abcdef}

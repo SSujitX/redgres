@@ -168,6 +168,8 @@ function reasonCopy(reason: string | undefined, limit: number | undefined): stri
   switch (reason) {
     case "too_many_connections":
       return `${finite(limit) ? `All ${count(limit)} connections` : "All connections"} are in use. Stop a program that holds too many, then refresh.`;
+    case "locks_full":
+      return "It has no room for locks left. The page Activity shows who holds them.";
     case "starting":
       return "It is starting or stopping. This takes a moment.";
     case "auth_failed":
@@ -178,6 +180,8 @@ function reasonCopy(reason: string | undefined, limit: number | undefined): stri
       return "Another version runs than Redgres expects.";
     case "busy":
       return "A script of one application keeps it busy.";
+    case "other_program":
+      return "Another program has its port.";
     case "unreachable":
       return unreachable;
     default:

@@ -5,13 +5,8 @@ import "context"
 const listCap = 500
 
 type CatalogRow struct {
-	Name  string
-	Owner string
-	// SizeUnknown is true for a database that the console may not open: PostgreSQL
-	// tells its size to nobody else.
-	SizeUnknown      bool
-	SizeBytes        int64
-	SizePretty       string
+	Name             string
+	Owner            string
 	Collation        string
 	CType            string
 	LocaleProvider   string
@@ -47,6 +42,8 @@ type Catalog interface {
 	RedisVault
 	ActivitySource
 	List(ctx context.Context) ([]CatalogRow, error)
+	// Rooms measures these databases. One whose size the console may not know is missing.
+	Rooms(ctx context.Context, names []string) (map[string]DatabaseRoom, error)
 	Lookup(ctx context.Context, name string) (CatalogRow, error)
 	// Projects returns every database without its size, and server_version_num.
 	Projects(ctx context.Context) ([]CatalogRow, int, error)
@@ -72,6 +69,9 @@ type Catalog interface {
 	SavedRoleNames(ctx context.Context, roles []string) (map[string]struct{}, error)
 	SystemIdentifier(ctx context.Context) (string, error)
 	EncryptedPassword(ctx context.Context, role string) (string, error)
+	// TryPassword is nil when PostgreSQL takes the password, and errPasswordRefused
+	// when it does not.
+	TryPassword(ctx context.Context, login ProjectLogin) error
 	DatabaseExists(ctx context.Context, name string) (bool, error)
 	RoleExists(ctx context.Context, name string) (bool, error)
 	// DatabaseOwner returns the owner name, or false when the database is missing.
@@ -84,13 +84,13 @@ type Catalog interface {
 	// RoleUnused reports an ordinary login role without databases, sessions, or
 	// memberships other than the one of admin.
 	RoleUnused(ctx context.Context, name, admin string) (bool, error)
-	CreateRole(ctx context.Context, owner, password, marker string) error
+	// CreateRole also saves the encrypted password, in the same transaction.
+	CreateRole(ctx context.Context, owner, password, encrypted, marker string) error
 	GrantSetRole(ctx context.Context, owner, admin string) error
 	CreateDatabase(ctx context.Context, database, owner string) error
 	LockConnect(ctx context.Context, database, owner string) error
-	InsertCredential(ctx context.Context, role, encrypted string) error
-	AlterRolePassword(ctx context.Context, owner, password string) error
-	UpsertCredential(ctx context.Context, role, encrypted string) error
+	// ChangeRolePassword also saves the encrypted password, in the same transaction.
+	ChangeRolePassword(ctx context.Context, owner, password, encrypted string) error
 	DeleteCredential(ctx context.Context, role string) error
 	TerminateAndDropDatabase(ctx context.Context, database string) error
 	DropDatabase(ctx context.Context, database string) error
@@ -114,6 +114,7 @@ type OwnershipSnapshot struct {
 type Inventory interface {
 	ActivityInventory
 	List(ctx context.Context) (ListResult, error)
+	ListReady(ctx context.Context) (ListResult, error)
 	Search(ctx context.Context, q string, limit int) (SearchResult, error)
 	Details(ctx context.Context, name string) (DatabaseDetails, error)
 	Tables(ctx context.Context, name string) (TableListResult, error)
@@ -175,6 +176,8 @@ type ListItem struct {
 type ListResult struct {
 	Databases []ListItem `json:"databases"`
 	Truncated bool       `json:"truncated"`
+	// SizesPending is true while sizes are still being measured.
+	SizesPending bool `json:"sizes_pending,omitempty" jsonschema:"Only with wait=false: sizes are still being measured, so some are missing or a little old. Ask again after a second"`
 }
 
 type SecurityStatus struct {
@@ -201,6 +204,8 @@ type RevealedConnection struct {
 	Database string
 	Owner    string
 	Password string
+	// Unchecked is true when PostgreSQL could not be asked whether the password works.
+	Unchecked bool
 }
 
 type DatabaseDetails struct {
