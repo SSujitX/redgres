@@ -1994,6 +1994,7 @@ What PostgreSQL does right now, what takes the most time and room, and the two w
 | `sessions` | At most 200: those that keep others waiting, then from half of that room on those that hold more than `max_locks_per_transaction`, then what runs for longer than a second or was left open. `more` says that there are more |
 | `sessions[].id` | Names this connection, its transaction and its query: the process ID, then when each began, in microseconds, and 0 without a transaction. It is also 0 where `locks` is not 0, because such a lock can outlive the transaction. The two actions take it |
 | `sessions[].who` | `project`, or what it is instead: `redgres` (the console itself), `administrator`, `vacuum`, `restore` (a backup or a restore), `replication`, `system`, `by_hand` (a program whose user was made by hand, so `redgres_admin` has no rights on it) or `other` |
+| `sessions[].database`, `sessions[].user` | The names. `?` is one that was made after the last look, while PostgreSQL has no room for the locks that a look at the names needs. `who` is `other` then |
 | `sessions[].client` | An address, or `local` |
 | `sessions[].state` | `running`, `open` (a transaction in which nothing runs), `idle` or `unknown` |
 | `sessions[].seconds` | For how long that has been so. `transaction_seconds` is for how long its transaction has been open, `null` without one |
