@@ -498,6 +498,17 @@ it("updates an extension in the one database that has an older version", async (
   expect(button("Databases of pgvector")).toHaveFocus();
 });
 
+it("updates 100 databases at a time, because the server takes no more", async () => {
+  const names = Array.from({ length: 130 }, (_, i) => `db${String(i).padStart(3, "0")}`);
+  list = usedWith({ vector: installed(names.map((name) => ({ name, version: "0.8.0" }))) }, { databases: names });
+  await open();
+  press("Update in all databases: pgvector to 0.8.1");
+  const dialog = screen.getByRole("dialog", { name: "Update pgvector in 100 of 130 databases to 0.8.1?" });
+  expect(dialog).toHaveTextContent("30 databases more can follow when these are done.");
+  await agree("Update");
+  expect(sent[0].body).toMatchObject({ targets: names.slice(0, 100) });
+});
+
 it("has the same button beside the database in the open list, and only there", async () => {
   list = outdatedExtensions;
   await open();
