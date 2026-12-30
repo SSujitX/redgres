@@ -159,6 +159,18 @@ ln -s /nowhere "${work}/state/bootstrap.closed"
 bash "${work}/helper.sh" >/dev/null 2>&1
 check 'a planted symlink at the marker became the regular marker file' test -f "${work}/state/bootstrap.closed" -a ! -L "${work}/state/bootstrap.closed"
 
+# The scratch file the marker is built through must have an unpredictable name. A fixed name (the
+# old .next) let a taken-over web process plant a symlink there in the window before root's write,
+# so root's write would follow the link and land on an arbitrary path it does not own (ADR-038).
+# A symlink at the old fixed scratch name must now be cleaned away and never written through.
+seed
+: >"${FAKE_UFW}/inactive"
+printf 'target-must-survive\n' >"${work}/state/race-sentinel"
+ln -s "${work}/state/race-sentinel" "${work}/state/bootstrap.closed.next"
+bash "${work}/helper.sh" >/dev/null 2>&1
+check 'a symlink planted at the fixed scratch name is not written through' test "$(cat "${work}/state/race-sentinel")" == 'target-must-survive'
+check 'the marker is a root regular file despite a planted scratch symlink' test -f "${work}/state/bootstrap.closed" -a ! -L "${work}/state/bootstrap.closed"
+
 seed
 : >"${FAKE_UFW}/delete-fails"
 rc=0

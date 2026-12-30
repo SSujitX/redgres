@@ -1250,15 +1250,22 @@ fi
 # redgres-setup.socket created again at the next start (ADR-024, ADR-038, invariant 18). The web
 # process can create a name that does not exist yet in that group-writable directory, so remove
 # anything it may have planted there first: a directory (which a plain write could not overwrite)
-# or a symlink. Written before the request is cleared, so a write that fails is tried again by the
-# .path unit instead of leaving the port reopenable. The success path only: fail() exits earlier.
-# Keep the literal path; the unit test rewrites /var/lib/redgres to its temp directory.
+# or a symlink, at the marker and at the old fixed scratch name. Then build the marker through an
+# unpredictable mktemp name, never a name the web process can guess: it creates the file root-owned
+# with O_EXCL, so a write to a fixed scratch name can no longer be made to follow a symlink the web
+# process planted in the window and reach an arbitrary root-writable path (ADR-038). The sticky bit
+# stops redgres replacing root's file, and mv -fT replaces whatever sits at the marker atomically.
+# Written before the request is cleared, so a write that fails (the mktemp assignment under set -e,
+# too) is tried again by the .path unit instead of leaving the port reopenable. The success path
+# only: fail() exits earlier. Keep the literal path; the unit test rewrites /var/lib/redgres to its
+# temp directory.
 closed=/var/lib/redgres/bootstrap.closed
 rm -rf -- "${closed}" "${closed}.next"
-printf '%s\n' 1 >"${closed}.next"
-chown root:redgres "${closed}.next" 2>/dev/null || true
-chmod 0640 "${closed}.next"
-mv -fT -- "${closed}.next" "${closed}"
+marker_tmp="$(mktemp -- "${closed}.XXXXXXXX")"
+printf '%s\n' 1 >"${marker_tmp}"
+chown root:redgres "${marker_tmp}" 2>/dev/null || true
+chmod 0640 "${marker_tmp}"
+mv -fT -- "${marker_tmp}" "${closed}"
 
 rm -rf -- "${request}" "${failed}"
 REDGRES_BOOTSTRAP_UFW_HELPER
