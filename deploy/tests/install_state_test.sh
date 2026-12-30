@@ -2759,7 +2759,7 @@ t 'after a restart of the server the images are loaded again, unless Docker has 
   export REDGRES_BOOT_ID_FILE="${W}/boot" REDGRES_DOCKER_FOLDERS="${W}"; mkdir -p -m 700 "${W}/state"; printf "empty /var/lib/docker 711\nend\n" >"${W}/state/before"
   /usr/bin/systemctl() { echo "$*" >>"${W}/calls"; }; redgres_wait_docker() { :; }
   redgres_docker() { case "$1" in ps) echo "${CONTAINERS}" ;; volume) echo "${VOLUMES}" ;; network) echo "${NETWORKS}" ;; image) echo "${IMAGES}" ;; esac; }
-  CONTAINERS="$(printf "redgres-redis\n0123456789ab_redgres-pgadmin")" VOLUMES="" NETWORKS="$(printf "bridge\nhost\nnone\nredgres_default")" IMAGES="$(printf "redis\nredis/redisinsight\ndpage/pgadmin4")"
+  CONTAINERS="$(printf "redgres-redis\n0123456789ab_redgres-pgadmin")" VOLUMES="" NETWORKS="$(printf "bridge\nhost\nnone\nredgres\nredgres_default")" IMAGES="$(printf "redis\nredis/redisinsight\ndpage/pgadmin4")"
   runs() { : >"${W}/calls"; mkdir -p "${W}/docker/overlay2/a" "${W}/containerd/b"; redgres_journal_begin; redgres_journal_start; }
   emptied() { [[ -z "$(ls -A "${W}/docker" "${W}/containerd" | grep -v :)" && "$(tail -n 1 "${W}/calls")" == "start docker" ]]; }
   untouched() { [[ -d "${W}/docker/overlay2/a" && -d "${W}/containerd/b" && ! -s "${W}/calls" ]]; }

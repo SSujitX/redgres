@@ -1448,7 +1448,7 @@ redgres_docker_only_ours() {
     names="$(redgres_docker ps -a --format '{{.Names}}')" && volumes="$(redgres_docker volume ls -q)" &&
     networks="$(redgres_docker network ls --format '{{.Name}}')" && images="$(redgres_docker image ls --format '{{.Repository}}')" || return 1
   [[ -z "${volumes}" ]] && ! /usr/bin/grep -Evq '^(([0-9a-f]{12}_)?redgres-.*)?$' <<<"${names}" &&
-    ! /usr/bin/grep -Evq '^(bridge|host|none|redgres[_-].*)?$' <<<"${networks}" &&
+    ! /usr/bin/grep -Evq '^(bridge|host|none|redgres([_-].*)?)?$' <<<"${networks}" &&
     ! /usr/bin/grep -Evq '^(redis|redis/redisinsight|dpage/pgadmin4)?$' <<<"${images}"
 }
 

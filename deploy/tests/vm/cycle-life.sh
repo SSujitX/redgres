@@ -70,6 +70,7 @@ cut_off() {
   step 'it is cut off while PostgreSQL makes its files' ./vm/life.sh cut_install cluster "${old}" || true
   power_cut 'the power goes while images are loaded' ./vm/life.sh cut_install images "${old}" || return 1
   step 'it is cut off when the console is there' ./vm/life.sh cut_install program "${old}" || true
+  step 'its images' ./vm/life.sh reloaded || true
   step 'and goes on to its end' ./vm/life.sh onward "${old}" || true
   step 'what is promised' ./vm/inside.sh host || true
   step 'a project on it' ./vm/console.py seed || true

@@ -261,6 +261,9 @@ cut_install() {
   return 1
 }
 
+# After a power cut nobody knows what is whole in the images, so the next run gets them again.
+reloaded() { holds 'after the power cut the images were loaded again' grep -q 'the images are loaded once more' "${record}/install.log"; }
+
 # The same command once more goes on to the end, and the server is the one of a smooth installation.
 onward() {
   install_it "$1" || return 1
@@ -516,6 +519,6 @@ case "${command}" in
   begin-update) updater "$(release "$1")" ;;
   older-redis) older_redis ;;
   tunnel) connector "$1" ;;
-  picture | keep | same | again | tampered | proof | cut_install | onward | cut_update | woke | updated | back | full | crowded | offline | unplugged | clutter | tidy | pinned) "${command}" "$@" ;;
+  picture | keep | same | again | tampered | proof | cut_install | reloaded | onward | cut_update | woke | updated | back | full | crowded | offline | unplugged | clutter | tidy | pinned) "${command}" "$@" ;;
   *) exit 2 ;;
 esac
