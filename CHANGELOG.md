@@ -6,6 +6,59 @@ What is not released yet stands under "Unreleased": one to three sentences about
 
 ## Unreleased
 
+Redgres was gone through once more as a whole, point by point, and then attacked on a rented server of our own: as a stranger, as a hacked website, and as a program on the same server. This release repairs what that showed, and what more than 400 power cuts and kills showed. With it the README calls Redgres ready for production, and says what is tested and what is not.
+
+### Upgrade notes
+
+- **`systemctl stop redgres` no longer frees the ports of the console.** Root keeps them now, so a page waits until the console is back instead of showing an error, and systemctl rightly says that some sockets are still active. The command that frees them is in the operations guide, under "The ports of the console".
+- **If the upgrade says that another program has a port of the console, do not sign in before that program is gone.** The message names it, with its process and account.
+- The upgrade adds one line at the beginning of `pg_hba.conf` and one entry to `pgbouncer.ini`. PostgreSQL, PgBouncer and Redis are not restarted. Without that line nobody can sign in on port 6432, so leave it there.
+- If you run a Redis of your own on port 6380 of the server, under an account other than root and without TLS: give it another port, or the console no longer signs in to it.
+- A script that changes Redis users may get the code `outcome_unknown` with a 503 where it got `dependency_unavailable`. It means: load the user again before you repeat the change.
+- If you go back to 1.6.2, all data stays, and the old behaviour returns. Restore Redis with 1.6.3 and not with 1.6.2, which leaves out the users of applications.
+
+### Added
+
+- **An alert when one website takes the room that all of them share for locks in PostgreSQL.** When it is full, every website gets errors and nobody can sign in. The console names the database and the user that hold the most, and **Activity** ends their connections, also when PostgreSQL has no room left.
+- **All Redis users are listed, also 5,000 of them**, with a search and **Load more**. Before, the page stopped at 500. API keys and MCP can ask for pages with `limit` and `cursor`, and search with `q`.
+- Answers of the API and of MCP with a pooled URL name the drivers that lose rows there (`pooled_unsafe_for`), so that scripts and assistants take the direct URL for them.
+- Each release has a list of all its parts, `redgres_<version>_sbom.cdx.json` (CycloneDX), with each part's version and licence, and a checksum for every part but Go itself and the handful copied into the source. The package contains the texts of the licences.
+
+### Changed
+
+- With hundreds of databases and thousands of Redis users, the lists, the search and the pages of a user answer at once, in tens of milliseconds where 1.6.2 took around a second, and up to nearly two for a change. Sizes follow a moment later.
+- A new installation refuses PgBouncer below 1.26.2, the lowest version that Redgres was tested with. An upgrade leaves yours as it is.
+- PgBouncer has places for 1,024 programs that connect at the same moment, for example after a restart. On a server that runs already this counts from its next restart.
+- The documentation says how to turn on Redis Object Cache of WordPress (with its button, not with `wp redis enable`), what BullMQ, django-redis and Rails are refused, that Sidekiq does not fit, what to do about "out of shared memory", and what the limits for one website do not cover.
+- The console now works with a keyboard alone and with a screen reader (WCAG 2.2 AA, checked in light and dark), on a phone as narrow as 320 px, and at 200 % to 400 % zoom. It was tested on a real Safari on a Mac and on an iPhone simulator, and the faults found there were repaired: the names of buttons, the focus ring, the focus after a dialog closes, the contrast of ended values, and a long press that marked text and lost the press.
+
+### Fixed
+
+- **A password change that was cut off no longer leaves the old password in Redgres.** A restart at the wrong moment did that, and **Reveal** showed the old one as the right one. The password and its saved copy now change together or not at all, and **Reveal** and **Copy** offer **Rotate now** when PostgreSQL no longer takes a saved password.
+- **Redis users of applications come back from a backup.** With 1.6.0 to 1.6.2 a restore of Redis or of everything left out each user with the preset for applications, and named it as "A Redis user with other rules". They come back now, also from backups that were made before.
+- **An installation that was cut off, also by a power cut, goes on with the same command** and ends as the same server. Before, it could stop for good when PostgreSQL was just making its files, when an image of Docker was damaged, or on AlmaLinux when the packages were half installed. The uninstaller cleans up after such an installation, too.
+- **An upgrade that does not fit on the disk is refused before anything changes**, and says how much room it needs. One from a downloaded archive works without a network. One that was cut off leaves no files behind.
+- **A backup stops while 256 MB are still free** when something else fills the disk during it. Before, it could write until nothing was left, and PostgreSQL stops on a full disk. The page says that the room was not enough, and names what is missing.
+- **A backup upload that broke off no longer continues under a second download of the same backup.** The two are locked differently, so the file on the server was mixed and could not be opened. Redgres now tells them apart by the first bytes of the file, which hold no secret, and starts fresh when it is a different backup.
+- A power cut soon after an update of Redis, pgAdmin or Redis Insight can no longer leave a damaged image behind.
+- A download of a backup counts as soon as every byte was sent. Sometimes the console said that it broke off, and then refused to delete a database because of it.
+- The log clean-up no longer takes away much more of the system journal than the size you set. Before, at the smallest setting even the newest entries could go; the newest lines now stay.
+- When Redis took a change and its answer got lost, the console looks again instead of saying that the change failed. The same when the page was closed right after it, and when only the audit log could not be written.
+- **Rotate** no longer gives out a password for a user whose end date in PostgreSQL has passed. It says why.
+- After a start of Redis with thousands of users the console no longer calls it unavailable.
+- An extension that is on in more than 100 databases can be updated, 100 at a time.
+- A server on which `REDGRES_ADDRESS` is not `127.0.0.1:8790` can be updated. Before, the update asked at the wrong port and took the new version back.
+- Redis could stay down for good when the job that updates it was killed while Redis was slow to stop. The next check now starts it again.
+- `install-dev.sh` finds the checksum of the package also when `SHA256SUMS` names more than one file.
+
+### Security
+
+- **Another program on your server can no longer take the place of the console.** Up to 1.6.2 its ports were free for a moment at every update, crash and server start, so a hacked website could take one and show you a false sign-in page at the right address. Root holds them now from the start of the server; the first upgrade to 1.6.3 still has a gap of about a second, and it checks whether anyone used it.
+- **Another program can no longer get the passwords of Redgres by taking the port of Redis, PostgreSQL or PgBouncer while that is down.** The console, a restore and PgBouncer make sure who answers before they send anything. The overview, the alerts and the messages say when another program has such a port, and which account it runs under.
+- **Redis Insight is no longer open to the rest of the server.** Up to 1.6.2 any account or container could reach it on port 5542 without a password, read and change Redis, and read out the passwords it kept. It now listens only inside its own container, publishes no port, and is reached through a folder that only root, Redgres and the container may enter.
+- New databases, roles and Redis users cannot take a protected name in capitals either, and protected names are refused before anything is sent to PostgreSQL or Redis.
+- **Every change is in the audit log now, also one that was refused.** Some left no trace, such as a new password for the copies. "No answer" means that PostgreSQL or Redis did not say how a change ended.
+
 ## 1.6.2 (2026-12-30)
 
 A small release: one repair of the backups, which the many tests of 1.6.1 brought to light. The web pages are now built with Bun, and a server notices nothing of that.
