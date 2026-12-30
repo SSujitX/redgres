@@ -1615,7 +1615,7 @@ SQL`,
     id: "ports-redgres",
     group: "network",
     title: "Show only the ports of Redgres",
-    text: "ss -lntp | grep -E ':(8790|8989|5432|6432|6380|5050|5540|5052|5542) '",
+    text: "ss -lntp | grep -E ':(8790|8989|5432|6432|6380|5050|5540|5052) '",
     note: "At the ports of the console, 8790, 8989, 5050 and 5540, you see systemd, which holds them, and redgres while the console runs. Any other program there is not Redgres.",
   },
   {

@@ -20,7 +20,7 @@ const noKey = () => failure(403, "setup_link_invalid", "This page cannot go on w
 /** A server without an account, as docs/API.md describes the three routes of the file. */
 function stubServer() {
   const server = {
-    file: null as { name: string; size: number; received: number } | null,
+    file: null as { name: string; size: number; received: number; begins?: string } | null,
     restore: null as Partial<SetupFile> | null,
     /** Answers in place of the usual, or throws like a service that is away. */
     post: null as (() => Response) | null,
@@ -54,14 +54,14 @@ function stubServer() {
         return failure(401, "unauthorized", "Authentication required");
       }
       if (init?.method === "POST") {
-        const body = JSON.parse(String(init.body)) as { name?: string; size_bytes?: number };
+        const body = JSON.parse(String(init.body)) as { name?: string; size_bytes?: number; begins?: string };
         server.begun.push(body);
         await held;
         if (server.post) {
           return server.post();
         }
-        if (body.name && (server.file?.name !== body.name || server.file.size !== body.size_bytes)) {
-          server.file = { name: body.name, size: body.size_bytes ?? 0, received: 0 };
+        if (body.name && (server.file?.name !== body.name || server.file.size !== body.size_bytes || (server.file.begins ?? begins) !== body.begins)) {
+          server.file = { name: body.name, size: body.size_bytes ?? 0, received: 0, begins: body.begins };
         }
         if (!server.file) {
           return failure(404, "not_found", "This file is not here any more. Choose it again.");
@@ -73,6 +73,7 @@ function stubServer() {
           name: server.file.name,
           size_bytes: server.file.size,
           received_bytes: server.file.received,
+          begins: btoa(atob(server.file.begins ?? begins).slice(0, Math.min(server.file.received, 54))),
           piece_bytes: 16,
         });
       }
@@ -119,6 +120,9 @@ function backupFile(named = name, rest = "0123456789012345678") {
   return new File([`age-encryption.org/v1${rest}`], named);
 }
 
+/** What the server is told about the file above. */
+const begins = btoa("age-encryption.org/v10123456789012345678");
+
 const chooseButton = () => screen.findByRole("button", { name: "Choose file" });
 
 async function openRestore() {
@@ -159,7 +163,7 @@ describe("a backup file on the first page of a new server", () => {
 
     await choose(backupFile());
     expect(await screen.findByText("Waiting for the password.")).toBeTruthy();
-    expect(server.begun[1]).toEqual({ token, name, size_bytes: 40 });
+    expect(server.begun[1]).toEqual({ token, name, size_bytes: 40, begins });
     expect(server.pieces).toEqual([0, 16, 32]);
     expect(screen.getByText(wholeCommand("sudo /opt/redgres/current/redgres restore"))).toBeTruthy();
 
@@ -228,7 +232,30 @@ describe("a backup file on the first page of a new server", () => {
     await choose(backupFile("other.age"));
     fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Send the other file" }));
     await waitFor(() => expect(server.pieces).toEqual([32, 0, 16, 32]));
-    expect(server.begun[1]).toEqual({ token, name: "other.age", size_bytes: 40 });
+    expect(server.begun[1]).toEqual({ token, name: "other.age", size_bytes: 40, begins });
+  });
+
+  it("does not go on with another download of the same backup", async () => {
+    const server = stubServer();
+    server.file = { name, size: 40, received: 32, begins };
+    await openRestore();
+    await choose(backupFile(name, "another download..."));
+    const question = await screen.findByRole("dialog", { name: "Send the other file?" });
+    expect(question).toHaveTextContent("This one has the same name, but it is another file. It takes its place.");
+    fireEvent.click(within(question).getByRole("button", { name: "Send the other file" }));
+    await waitFor(() => expect(server.pieces).toEqual([0, 16, 32]));
+  });
+
+  it("knows the file that it sent, also when nothing of it was there before", async () => {
+    const server = stubServer();
+    server.file = { name, size: 40, received: 0 };
+    await openRestore();
+    server.stopAfter = 1;
+    await choose(backupFile());
+    await screen.findByText(/The connection was lost/);
+    await choose(backupFile(name, "another download..."));
+    expect(await screen.findByRole("dialog", { name: "Send the other file?" })).toBeTruthy();
+    expect(server.pieces).toEqual([0]);
   });
 
   it.each([
@@ -248,7 +275,7 @@ describe("a backup file on the first page of a new server", () => {
 
     server.stopAfter = Infinity;
     fireEvent.click(within(question).getByRole("button", { name: "Send the other file" }));
-    await waitFor(() => expect(server.file).toEqual({ name: "other.age", size: 40, received: 40 }));
+    await waitFor(() => expect(server.file).toMatchObject({ name: "other.age", size: 40, received: 40 }));
   });
 
   it("goes on with the same file at the place that was reached, when it is chosen while it is sent", async () => {
@@ -317,7 +344,7 @@ describe("a backup file on the first page of a new server", () => {
     expect(await screen.findByText("Waiting for the password.")).toBeTruthy();
     // Nothing of the first one had arrived, so there was nothing to ask.
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(server.file).toEqual({ name: "other.age", size: 40, received: 40 });
+    expect(server.file).toMatchObject({ name: "other.age", size: 40, received: 40 });
   });
 
   it("says so when the line breaks, and goes on by itself", async () => {

@@ -56,6 +56,10 @@ func (c *Config) loadToolGate() error {
 	if err != nil {
 		return err
 	}
+	c.ToolGateRedisSocket = strings.TrimSpace(os.Getenv("REDGRES_TOOL_GATE_REDISINSIGHT_SOCKET"))
+	if err := validateOptionalSecretFilePath(c.ToolGateRedisSocket, "REDGRES_TOOL_GATE_REDISINSIGHT_SOCKET", c.Production()); err != nil {
+		return err
+	}
 	c.ToolGatePgAdminListen = pgListen
 	c.ToolGatePgAdminUpstream = pgUp
 	c.ToolGateRedisListen = riListen

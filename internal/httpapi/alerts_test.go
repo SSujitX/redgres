@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -599,6 +600,22 @@ func TestStatusAsksTheTools(t *testing.T) {
 	a.srv.cfg.ToolGateRedisUpstream = tool.URL
 	if got := look(); got != "ok 0" || asked[len(asked)-1] == asked[len(asked)-2] {
 		t.Errorf("both: %s, asked %v", got, asked)
+	}
+	// Closed to the other programs of the server, it is asked through its socket and nowhere else.
+	listener, err := net.Listen("unix", filepath.Join(t.TempDir(), "h.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var throughDoor atomic.Value
+	door := &http.Server{Handler: http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { throughDoor.Store(r.URL.Path) })}
+	go func() { _ = door.Serve(listener) }()
+	a.srv.cfg.ToolGateRedisSocket = listener.Addr().String()
+	if got := look(); got != "ok 0" || throughDoor.Load() != "/api/health/" {
+		t.Errorf("through its door: %s, asked %v", got, throughDoor.Load())
+	}
+	_ = door.Close()
+	if got := look(); got != "unavailable 1" {
+		t.Errorf("without its door, but at its port: %s", got)
 	}
 	tool.Close()
 	if got := look(); got != "unavailable 2" {

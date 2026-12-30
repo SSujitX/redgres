@@ -295,10 +295,11 @@ full_stack_files() {
   echo "REDGRES_POSTGRES_EXPECTED_MAJOR=$1" >>"${R}/etc/redgres/redgres.env"
   printf 'postgres_cluster=%s/main\npgbouncer=1\n' "$1" >"${R}/etc/redgres/tls-targets"
   chmod 600 "${R}/etc/redgres/tls-targets"
-  mkdir -p "${R}/var/lib/redgres/redis/data" "${R}/var/lib/redgres/pgadmin"
+  mkdir -p "${R}/var/lib/redgres/redis/data" "${R}/var/lib/redgres/"{pgadmin,redisinsight-door}
   echo aof >"${R}/var/lib/redgres/redis/data/users.acl"
   echo p >"${R}/var/lib/redgres/secrets/pgadmin.master"
-  mkdir -p "${R}/etc/redgres/pgadmin"
+  mkdir -p "${R}/etc/redgres/"{pgadmin,redisinsight}
+  echo x >"${R}/etc/redgres/redisinsight/door.js"
   echo p >"${R}/etc/redgres/pgadmin/pgadmin.master"
 }
 # As the console left it: PostgreSQL is open, next to a rule of the owner.

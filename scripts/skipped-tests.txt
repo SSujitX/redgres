@@ -71,6 +71,7 @@ user  internal/backupops  TestOffHostCommandChecks                              
 user  internal/backupops  TestCatalogOwnership                                      needs root: root
 user  internal/backupops  TestSandboxHidesTheHost                                   needs root: root
 user  internal/backupops  TestKillAccount                                           needs root: root
+user  internal/backupops  TestARestoreTellsNobodyElseThePassword                    needs two accounts, so root: root
 user  internal/carejob    TestReadRequestOnHostileFiles                             needs root: root
 user  internal/hostlogs   TestHelperOverASocket                                     needs root: root
 user  internal/hostlogs   TestChildrenEndWithTheirReader                            needs root: root
@@ -83,3 +84,7 @@ user  internal/hostterm   TestShellThatIgnoresTheHangupIsKilled                 
 user  internal/hostterm   TestLargeOutputArrivesWhole                               needs root: root
 user  internal/logtidy    TestOwnerAndModeOfTheLog                                  needs root: root
 user  internal/logtidy    TestFullDisk                                              needs root: root
+user  internal/localpeer  TestTheServerIsOfAnotherAccount/*                         needs two accounts, so root: root
+user  internal/localpeer  TestTheyTakeTurnsAtThePort                                needs two accounts, so root: root
+user  internal/postgresadmin  TestAnotherAccountTakesThePort                        needs two accounts, so root: root
+user  internal/redisadmin     TestAnotherAccountTakesThePort                        needs two accounts, so root: root

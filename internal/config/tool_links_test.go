@@ -208,6 +208,7 @@ func TestLoadToolGateLoopback(t *testing.T) {
 	t.Setenv("REDGRES_TOOL_GATE_PGADMIN_UPSTREAM", "http://127.0.0.1:5052")
 	t.Setenv("REDGRES_TOOL_GATE_REDISINSIGHT_LISTEN", "127.0.0.1:5540")
 	t.Setenv("REDGRES_TOOL_GATE_REDISINSIGHT_UPSTREAM", "127.0.0.1:5542")
+	t.Setenv("REDGRES_TOOL_GATE_REDISINSIGHT_SOCKET", " /var/lib/redgres/redisinsight-door/http.sock ")
 
 	cfg, err := Load(nil)
 	if err != nil {
@@ -230,6 +231,20 @@ func TestLoadToolGateLoopback(t *testing.T) {
 	}
 	if cfg.ToolGateRedisListen != "127.0.0.1:5540" || cfg.ToolGateRedisUpstream != "http://127.0.0.1:5542" {
 		t.Fatalf("redis gate = %q %q", cfg.ToolGateRedisListen, cfg.ToolGateRedisUpstream)
+	}
+	if cfg.ToolGateRedisSocket != "/var/lib/redgres/redisinsight-door/http.sock" {
+		t.Fatalf("redis socket = %q", cfg.ToolGateRedisSocket)
+	}
+}
+
+// The socket of another program would get the cookies of the owner.
+func TestLoadRejectsToolGateSocketElsewhere(t *testing.T) {
+	isolateConfig(t)
+	setProductionCore(t)
+	t.Setenv("REDGRES_TOOL_GATE_REDISINSIGHT_SOCKET", "/var/lib/redgres/../../../tmp/canary.sock")
+	_, err := Load(nil)
+	if err == nil || !strings.Contains(err.Error(), "REDGRES_TOOL_GATE_REDISINSIGHT_SOCKET") || strings.Contains(err.Error(), "canary") {
+		t.Fatalf("error = %v", err)
 	}
 }
 

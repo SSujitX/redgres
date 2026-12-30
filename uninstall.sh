@@ -1032,7 +1032,7 @@ redgres_uninstall_purge_config_dir() {
     return
   fi
   redgres_uninstall_clear_dir_except "${dir}" postgres.pass redis.pass redis.conf redis-compose.yml \
-    expert-tools-compose.yml pgadmin tls-targets tls-lineage secrets
+    expert-tools-compose.yml pgadmin redisinsight tls-targets tls-lineage secrets
   redgres_uninstall_clear_dir_except "${dir}/secrets" legacy-vault-secret legacy-vault-secret.managed
 }
 
@@ -1042,7 +1042,7 @@ redgres_uninstall_purge_state_dir() {
     rm -rf -- "${dir}"
     return
   fi
-  redgres_uninstall_clear_dir_except "${dir}" redis pgadmin redisinsight secrets
+  redgres_uninstall_clear_dir_except "${dir}" redis pgadmin redisinsight redisinsight-door secrets
   redgres_uninstall_clear_dir_except "${dir}/secrets" pgadmin.pass pgadmin.master pgadmin-master-hook pgadmin-compose.env
 }
 
@@ -4186,7 +4186,9 @@ show_console_end() {
     ! systemctl is-active --quiet pgbouncer.service || rows+=('PgBouncer|127.0.0.1:6432')
     ! redgres_uninstall_container_runs redgres-redis || rows+=('Redis|127.0.0.1:6380')
     ! redgres_uninstall_container_runs redgres-pgadmin || rows+=('pgAdmin|127.0.0.1:5052')
-    ! redgres_uninstall_container_runs redgres-redisinsight || rows+=('Redis Insight|127.0.0.1:5542')
+    text='127.0.0.1:5542'
+    ! grep -Fqs ':/run/redgres-door.js:ro' "${ETC_ROOT}/expert-tools-compose.yml" || text='only the console can open it'
+    ! redgres_uninstall_container_runs redgres-redisinsight || rows+=("Redis Insight|${text}")
     ! systemctl is-active --quiet cloudflared-redgres.service || rows+=('Cloudflare|the tunnel runs; to stop it: systemctl disable --now cloudflared-redgres.service')
   fi
   redgres_uninstall_rows "${rows[@]+"${rows[@]}"}"

@@ -1141,18 +1141,71 @@ EOF
     redgres_write_file "${dir}/pgadmin-compose.env" 600 root
 }
 
+# Redis Insight asks nobody for a password, and gives out those it has saved. So it listens on the
+# loopback address of its own container, where no network leads (RI_APP_HOST), and Node loads this
+# before it, which opens the one way in: a socket in a folder that only the console can enter.
+# Without it there is no way in at all (ADR-014).
+redgres_redisinsight_door() {
+  /usr/bin/cat <<'EOF'
+// Written by the installer of Redgres. Every update writes it again.
+'use strict';
+const fs = require('fs');
+const net = require('net');
+const { isMainThread } = require('worker_threads');
+
+const socket = '/run/redgres/http.sock';
+
+// Any other Node in the container would take the socket away from Redis Insight, which is number 1.
+if (process.pid === 1 && isMainThread) {
+  // Its files are for its group, too, which is the account of an older version, and for nobody else.
+  process.umask(0o007);
+  // The one of the last start is still there, and nothing can listen on it again.
+  fs.rmSync(socket, { force: true });
+  net
+    .createServer((outside) => {
+      const inside = net.connect(5540, '127.0.0.1');
+      // When Redis Insight is done and closes, what is still on its way arrives all the same.
+      inside.on('error', () => outside.destroy());
+      inside.on('close', () => outside.end());
+      outside.on('error', () => {});
+      outside.on('close', () => inside.destroy());
+      outside.pipe(inside);
+      inside.pipe(outside);
+    })
+    .listen({ path: socket, readableAll: true, writableAll: true });
+}
+EOF
+}
+
+# Account 1000 of the image is on many servers the first that somebody made there, for a website
+# too, and the kernel shows an account everything of the programs with its number. So it runs as
+# 5540, far from the numbers that new accounts get. The group stays: a version before 1.6.3 runs
+# it as 1000:1000, and finds its data as it needs them.
+redgres_write_redisinsight_files() {
+  local dir group
+  dir="$(redgres_etc_dir)/redisinsight"
+  group="$(/usr/bin/getent group redgres | /usr/bin/cut -d: -f3)" || group=''
+  [[ "${group}" =~ ^[0-9]+$ ]] || redgres_die 'the group redgres is missing'
+  /usr/bin/install -d -m 755 "${dir}" || return 1
+  redgres_redisinsight_door | redgres_write_file "${dir}/door.js" 644 root || return 1
+  redgres_prepare_owned_dir_no_follow /var/lib/redgres redisinsight-door 5540 "${group}" 750 || redgres_die 'the folder of the socket of Redis Insight is not trusted'
+}
+
 # PostgreSQL and PgBouncer listen on the loopback address of this server only, so pgAdmin
 # has to stand in the network of the server to reach them. It listens there on loopback too,
 # where every program of the server reaches it. So the name of the owner in a header signs in
 # only together with a secret that the console alone can read. pgAdmin reads it from the file
 # itself: in the settings of the container it would be shown by "docker inspect".
+# ARGS: [open]. Then Redis Insight has its port again, as up to 1.6.2.
 redgres_expert_tools_compose_yaml() {
-  local pg_image ri_image gate
+  local pg_image ri_image gate door
   pg_image="$(redgres_pgadmin_image_pin)"
   ri_image="$(redgres_redisinsight_image_pin)"
   # pgAdmin reads the secret when it starts, and only then. With a new one this line is another,
   # so Compose makes the container again, and the former secret signs in nobody any more.
   gate="$({ /usr/bin/sha256sum <"$(redgres_pgadmin_dir)/pgadmin.gate"; } 2>/dev/null | /usr/bin/cut -c1-16)" || gate=''
+  # The same for the door of Redis Insight.
+  door="$(redgres_redisinsight_door | /usr/bin/sha256sum | /usr/bin/cut -c1-16)"
   /usr/bin/cat <<EOF
 services:
   pgadmin:
@@ -1185,10 +1238,28 @@ $(redgres_compose_log_limit)
     container_name: redgres-redisinsight
     restart: unless-stopped
 $(redgres_compose_log_limit)
+EOF
+  if [[ "${1:-}" == open ]]; then
+    /usr/bin/cat <<'EOF'
     ports:
       - "127.0.0.1:5542:5540"
     volumes:
       - /var/lib/redgres/redisinsight:/data
+EOF
+    return 0
+  fi
+  # With an init of Docker, which the settings of a server can ask for, Redis Insight is not number 1.
+  /usr/bin/cat <<EOF
+    user: "5540:1000"
+    init: false
+    labels: { com.redgres.redisinsight.door: "${door}" }
+    environment:
+      RI_APP_HOST: "127.0.0.1"
+      NODE_OPTIONS: "--require=/run/redgres-door.js"
+    volumes:
+      - /var/lib/redgres/redisinsight:/data
+      - /var/lib/redgres/redisinsight-door:/run/redgres
+      - /etc/redgres/redisinsight/door.js:/run/redgres-door.js:ro
 EOF
 }
 
@@ -1227,15 +1298,69 @@ finally:
 PY
 }
 
+# Everything in a folder of a container goes to another account of it. What is in there was written
+# by a program that is not trusted: no link is followed, and a file with a second name is left out.
+# ARGS: FOLDER UID GID
+redgres_give_tree_no_follow() {
+  /usr/bin/python3 - "$@" <<'PY'
+import os
+import stat
+import sys
+
+folder, uid, gid = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+
+
+def give(fd, mode):
+    os.fchown(fd, uid, gid)
+    os.fchmod(fd, mode)
+
+
+def walk(folder_fd):
+    for name in os.listdir(folder_fd):
+        try:
+            kind = os.stat(name, dir_fd=folder_fd, follow_symlinks=False).st_mode
+            if not (stat.S_ISREG(kind) or stat.S_ISDIR(kind)):
+                continue
+            fd = os.open(name, flags, dir_fd=folder_fd)
+        except OSError:
+            continue  # gone since then, or exchanged
+        try:
+            now = os.fstat(fd)
+            if stat.S_ISDIR(now.st_mode):
+                give(fd, 0o770)
+                walk(fd)
+            elif stat.S_ISREG(now.st_mode) and now.st_nlink == 1:
+                give(fd, now.st_mode & 0o770 | 0o660)
+        finally:
+            os.close(fd)
+
+
+top = os.open(folder, flags | os.O_DIRECTORY)
+try:
+    walk(top)
+finally:
+    os.close(top)
+PY
+}
+
+# ARGS: [open], see redgres_expert_tools_compose_yaml.
 redgres_write_expert_tools_compose() {
+  local file account=5540
+  file="$(redgres_etc_dir)/expert-tools-compose.yml"
+  # Open means as an older version has it. Its own installer gives this account the folder, and no
+  # file in it: Redis Insight would not start with a log of today that belongs to another one.
+  [[ "${1:-}" != open ]] || account=1000
   redgres_prepare_owned_dir_no_follow /var/lib/redgres pgadmin 5050 5050 700 || redgres_die 'pgAdmin data path is not trusted'
-  redgres_prepare_owned_dir_no_follow /var/lib/redgres redisinsight 1000 1000 700 || redgres_die 'Redis Insight data path is not trusted'
-  redgres_expert_tools_compose_yaml >'/etc/redgres/expert-tools-compose.yml'
-  /usr/bin/chmod 644 /etc/redgres/expert-tools-compose.yml
+  redgres_prepare_owned_dir_no_follow /var/lib/redgres redisinsight "${account}" 1000 700 || redgres_die 'Redis Insight data path is not trusted'
+  redgres_give_tree_no_follow /var/lib/redgres/redisinsight "${account}" 1000 || redgres_die 'the data of Redis Insight could not be given to its account'
+  redgres_expert_tools_compose_yaml "$@" >"${file}"
+  /usr/bin/chmod 644 "${file}"
 }
 
 redgres_prepare_expert_tools_files() {
   redgres_write_pgadmin_files || return 1
+  redgres_write_redisinsight_files || return 1
   redgres_write_expert_tools_compose
   if [[ -f /etc/redgres/redgres.env ]]; then
     redgres_ensure_expert_tool_env /etc/redgres/redgres.env || true
@@ -1263,7 +1388,88 @@ redgres_expert_tools_compose_up() {
 redgres_ensure_redisinsight() {
   redgres_prepare_expert_tools_files
   redgres_expert_tools_compose_up redisinsight || redgres_die 'expert tools compose failed'
-  redgres_log 'Redis Insight 127.0.0.1:5542'
+  redgres_log 'Redis Insight, which only the console can open'
+}
+
+# Whether the settings of the containers close Redis Insight to everybody but the console.
+redgres_redisinsight_closed() {
+  /usr/bin/grep -Fqs ':/run/redgres-door.js:ro' "$(redgres_etc_dir)/expert-tools-compose.yml"
+}
+
+# Says "closed" when Redis Insight answers through its socket and nowhere else, "open" when it can
+# be reached past it, and "silent" when it does not answer in that time. ARGS: SECONDS
+redgres_redisinsight_state() {
+  local addresses ports
+  addresses="$(redgres_docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{.GlobalIPv6Address}} {{end}}' redgres-redisinsight 2>/dev/null)" || addresses=''
+  ports="$(redgres_docker port redgres-redisinsight 2>/dev/null)" || ports=''
+  [[ -z "${ports}" ]] || { printf 'open\n'; return 0; }
+  # shellcheck disable=SC2086 # one argument each
+  /usr/bin/python3 - "$1" "${REDGRES_VAR_DIR:-/var/lib/redgres}/redisinsight-door/http.sock" ${addresses} <<'PY'
+import socket
+import sys
+import time
+
+seconds, path, addresses = int(sys.argv[1]), sys.argv[2], sys.argv[3:]
+
+
+def answers():
+    try:
+        with socket.socket(socket.AF_UNIX) as s:
+            s.settimeout(5)
+            s.connect(path)
+            s.sendall(b"GET /api/health/ HTTP/1.0\r\nHost: localhost\r\n\r\n")
+            return s.recv(64).split(b"\r")[0].endswith(b" 200 OK")
+    except OSError:
+        return False
+
+
+def reached(address):
+    try:
+        socket.create_connection((address, 5540), 2).close()
+        return True
+    except OSError:
+        return False
+
+
+end = time.monotonic() + seconds
+while not (up := answers()) and time.monotonic() < end:
+    time.sleep(1)
+print("open" if any(map(reached, addresses)) else "closed" if up else "silent")
+PY
+}
+
+# After the start of the console, which does not wait for it.
+redgres_check_redisinsight() {
+  redgres_redisinsight_closed || return 0
+  case "$(redgres_redisinsight_state "${REDGRES_REDISINSIGHT_WAIT:-60}")" in
+    closed)
+      # Its database is there now, and what it made itself, its group cannot write.
+      redgres_give_tree_no_follow /var/lib/redgres/redisinsight 5540 1000 || true
+      ;;
+    open)
+      redgres_docker stop redgres-redisinsight >/dev/null 2>&1 || true
+      /usr/bin/cat <<EOF
+
+NOTICE: Redis Insight was stopped, because every program of this server could reach it, and
+with it Redis. Everything else runs. To try it again, run this on the server:
+  ${REDGRES_REPAIR_COMMAND}
+
+EOF
+      ;;
+    *)
+      redgres_log 'Redis Insight does not answer yet. When that stays so, the page Overview of the console says it, as soon as Redgres has a domain'
+      ;;
+  esac
+}
+
+# On the way back to a version before 1.6.3, which knows only the port. The next update closes it
+# again. ARG: BINARY of that version
+redgres_redisinsight_for_older() {
+  ! /usr/bin/grep -aqsF REDGRES_TOOL_GATE_REDISINSIGHT_SOCKET "$1" || return 0
+  redgres_redisinsight_closed || return 0
+  redgres_write_expert_tools_compose open || return 1
+  redgres_docker compose -f /etc/redgres/expert-tools-compose.yml up -d --quiet-pull redisinsight >/dev/null 2>&1 || return 1
+  redgres_log 'Redis Insight has its port 5542 again, because this version knows no other way to it. Every program of this server can open it there, with the passwords of Redis that are saved in it. The next update closes it again'
 }
 
 redgres_ensure_pgadmin() {
@@ -1340,15 +1546,23 @@ redgres_need_room() {
 # In full: who started the upgrade in the console typed no command that could be repeated.
 REDGRES_REPAIR_COMMAND='curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/upgrade.sh | sudo bash -s -- --repair'
 
+# For a notice: what stays on a server from before 1.6.3.
+redgres_redisinsight_open_note() {
+  [[ ! -f "$(redgres_etc_dir)/expert-tools-compose.yml" ]] || redgres_redisinsight_closed ||
+    printf '%s\n' 'So every program of this server can still open Redis Insight at 127.0.0.1:5542.'
+}
+
 redgres_ensure_expert_tools() {
-  local file='/etc/redgres/expert-tools-compose.yml' before
+  local file='/etc/redgres/expert-tools-compose.yml' before open
+  open="$(redgres_redisinsight_open_note)"
+  open+=${open:+$'\n'}
   # No reason to stop an update: what runs now goes on running.
   if ! redgres_images_fit "$(redgres_pgadmin_image_pin)" "$(redgres_redisinsight_image_pin)"; then
     cat <<EOF
 
 NOTICE: pgAdmin and Redis Insight were not updated, because the new ones do not fit
 on the disk: ${REDGRES_ROOM}.
-What runs now stays. Make room, then run this on the server:
+What runs now stays. ${open}Make room, then run this on the server:
   ${REDGRES_REPAIR_COMMAND}
 
 EOF
@@ -1375,7 +1589,9 @@ redgres_fetch_image() {
 # slow line the console would be away for as long as they take. Fails when one did not come:
 # then the update leaves both as they are, because trying again would stop the console for it.
 redgres_fetch_expert_tools() {
-  local image
+  local image open
+  open="$(redgres_redisinsight_open_note)"
+  open+=${open:+$'\n'}
   # redgres_ensure_expert_tools says that they do not fit.
   redgres_images_fit "$(redgres_pgadmin_image_pin)" "$(redgres_redisinsight_image_pin)" || return 0
   for image in "$(redgres_pgadmin_image_pin)" "$(redgres_redisinsight_image_pin)"; do
@@ -1384,7 +1600,7 @@ redgres_fetch_expert_tools() {
 
 NOTICE: pgAdmin and Redis Insight were not updated, because ${image%%@*}
 could not be downloaded.
-What runs now stays. To try it again later, run this on the server:
+What runs now stays. ${open}To try it again later, run this on the server:
   ${REDGRES_REPAIR_COMMAND}
 
 EOF

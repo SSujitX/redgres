@@ -259,6 +259,98 @@ func TestGateProvesItselfToPgAdmin(t *testing.T) {
 	}
 }
 
+// Redis Insight asks nobody for a password. So the gate goes through the socket that only the console
+// can open, and never to the port, where any program of the server can wait, or could go in itself.
+func TestGateReachesRedisInsightThroughItsSocketOnly(t *testing.T) {
+	t.Parallel()
+	port := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("the port was asked for %s", r.URL)
+	}))
+	t.Cleanup(port.Close)
+	path := filepath.Join(t.TempDir(), "h.sock")
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tool := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Upgrade") == "" {
+			_, _ = io.WriteString(w, r.Host+r.URL.Path)
+			return
+		}
+		conn, rw, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer conn.Close()
+		_, _ = rw.WriteString("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n")
+		_ = rw.Flush()
+		line, _ := rw.ReadString('\n')
+		_, _ = io.WriteString(conn, "back "+line)
+	})}
+	go func() { _ = tool.Serve(listener) }()
+	t.Cleanup(func() { _ = tool.Close() })
+
+	gate, err := NewGate(ToolRedisInsight, port.URL, NewMemory(signedIn), false, "https://console.example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate.UseSocket(path)
+	front := httptest.NewServer(gate)
+	t.Cleanup(front.Close)
+	raw, err := gate.Store.Issue(ToolRedisInsight, "console")
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := gate.Store.Consume(raw, ToolRedisInsight)
+	if err != nil {
+		t.Fatal(err)
+	}
+	send := func(more string) (net.Conn, *bufio.Reader, *http.Response) {
+		t.Helper()
+		conn, err := net.Dial("tcp", strings.TrimPrefix(front.URL, "http://"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = conn.Close() })
+		_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+		if _, err := io.WriteString(conn, "GET /browser HTTP/1.1\r\nHost: redis.example.com\r\n"+more+"\r\n"); err != nil {
+			t.Fatal(err)
+		}
+		reader := bufio.NewReader(conn)
+		res, err := http.ReadResponse(reader, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return conn, reader, res
+	}
+	cookie := "Cookie: " + CookieName + "=" + token + "\r\n"
+	if _, _, res := send(""); res.StatusCode != http.StatusSeeOther {
+		t.Errorf("without the cookie = %d", res.StatusCode)
+	}
+	_, _, res := send(cookie)
+	if body, _ := io.ReadAll(res.Body); res.StatusCode != http.StatusOK || string(body) != "redis.example.com/browser" {
+		t.Errorf("page = %d %s", res.StatusCode, body)
+	}
+	conn, reader, res := send(cookie + "Connection: Upgrade\r\nUpgrade: websocket\r\n")
+	if res.StatusCode != http.StatusSwitchingProtocols {
+		t.Fatalf("WebSocket = %d", res.StatusCode)
+	}
+	_, _ = io.WriteString(conn, "there\n")
+	if line, _ := reader.ReadString('\n'); line != "back there\n" {
+		t.Errorf("over the WebSocket: %q", line)
+	}
+	_ = conn.Close()
+
+	// Without its door it does not answer, whatever stands at the port.
+	_ = tool.Close()
+	_, _, res = send(cookie)
+	body, _ := io.ReadAll(res.Body)
+	if res.StatusCode != http.StatusServiceUnavailable || res.Header.Get("Cache-Control") != "no-store" || !strings.Contains(string(body), "docker restart redgres-redisinsight") {
+		t.Errorf("without its door = %d %s", res.StatusCode, body)
+	}
+}
+
 func TestGateHeadDoesNotConsumeTicket(t *testing.T) {
 	t.Parallel()
 	store := NewMemory(signedIn)

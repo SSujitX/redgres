@@ -115,6 +115,117 @@ t 'only what is not there is loaded before an update, and what does not come lea
   [[ "$(<"${W}/notes")" == "pgAdmin and Redis Insight were not updated, because ${pgadmin%%@*} could not be downloaded. What runs now stays. To try it again later, run this on the server:"$'"'\n'"'"  ${REDGRES_REPAIR_COMMAND}" ]] || { cat "${W}/notes"; exit 1; }
   rm "${W}/calls"; HAS=""; redgres_free_mb() { printf 2099; }; redgres_fetch_expert_tools >"${W}/out"; ! grep "^pull" "${W}/calls" || exit 1; [[ ! -s "${W}/out" ]]'
 
+# --- Redis Insight, which asks nobody for a password ---
+insight='
+  file="${W}/etc/expert-tools-compose.yml"; door="${W}/var/redisinsight-door"; mkdir -p "${door}"
+  redgres_docker() { echo "$*" >>"${W}/calls"; case "$*" in inspect*) echo "${at:-}" ;; port*) echo "${published:-}" ;; esac; }
+  redgres_give_tree_no_follow() { echo "give $*" >>"${W}/calls"; }
+  redgres_prepare_owned_dir_no_follow() { echo "folder $*" >>"${W}/calls"; }
+  # What listens at the socket of Redis Insight, and at its port on an address.
+  tool() { python3 -c "
+import socket, sys, threading
+def serve(s):
+    while True:
+        c, _ = s.accept()
+        c.recv(999)
+        c.sendall(b\"HTTP/1.1 200 OK\\r\\n\\r\\n\")
+        c.close()
+s = socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(); threading.Thread(target=serve, args=(s,), daemon=True).start()
+if len(sys.argv) > 2:
+    t = socket.create_server((sys.argv[2], 5540)); threading.Thread(target=serve, args=(t,), daemon=True).start()
+print(\"up\", flush=True); sys.stdin.read()" "${door}/http.sock" "$@"; }
+'
+t 'Redis Insight has no port, and the console the only way in' "${insight}"'
+  redgres_write_expert_tools_compose; redgres_redisinsight_closed; ! grep -E "ports:|5542" "${file}" || exit 1
+  # Another script means another container: Compose looks at the settings and not into the file.
+  label="$(grep redisinsight.door "${file}")"; [[ "${label}" =~ \"[0-9a-f]{16}\" ]]
+  redgres_redisinsight_door() { echo other; }; redgres_write_expert_tools_compose; [[ "$(grep redisinsight.door "${file}")" != "${label}" ]]
+  grep -qx "folder /var/lib/redgres redisinsight 5540 1000 700" "${W}/calls"; grep -qx "give /var/lib/redgres/redisinsight 5540 1000" "${W}/calls"
+  # What 1.6.2 had, also the account: with a log of 5540 its own installer could not start it again.
+  : >"${W}/calls"; redgres_write_expert_tools_compose open; ! redgres_redisinsight_closed || exit 1; ! grep -E "RI_APP|NODE_OPT|door|user:|init:" "${file}" || exit 1
+  grep -Fxq "      - \"127.0.0.1:5542:5540\"" "${file}"
+  grep -qx "folder /var/lib/redgres redisinsight 1000 1000 700" "${W}/calls"; grep -qx "give /var/lib/redgres/redisinsight 1000 1000" "${W}/calls"'
+t 'its script and the folder of its socket are made before it starts' '
+  redgres_prepare_owned_dir_no_follow() { echo "$*" >>"${W}/made"; }
+  getent() { :; }; /usr/bin/getent group redgres >/dev/null || { fails redgres_write_redisinsight_files; said "the group redgres is missing"; exit 0; }
+  redgres_write_redisinsight_files; [[ "$(stat -c %a "${W}/etc/redisinsight/door.js")" == 644 ]]
+  cmp <(redgres_redisinsight_door) "${W}/etc/redisinsight/door.js"
+  [[ "$(<"${W}/made")" == "/var/lib/redgres redisinsight-door 5540 $(/usr/bin/getent group redgres | cut -d: -f3) 750" ]]'
+t 'its script hands on every byte, also to a console that reads slowly' '
+  # Redis Insight runs with Node, and most computers do not have it. The runners of GitHub do.
+  command -v node >/dev/null || { [[ -z "${GITHUB_ACTIONS:-}" ]]; exit; }
+  port="$(python3 -c "import socket; print(socket.create_server((\"127.0.0.1\", 0)).getsockname()[1])")"
+  redgres_redisinsight_door | sed "s#/run/redgres/http.sock#${W}/http.sock#; s/5540/${port}/; s/process.pid === 1/true/" >"${W}/door.js"; echo "of the last start" >"${W}/http.sock"
+  node --require="${W}/door.js" -e "setInterval(() => {}, 1000)" & trap "kill $!" EXIT
+  python3 - "${W}/http.sock" "${port}" <<\PY
+import os, socket, sys, threading, time
+tool = socket.create_server(("127.0.0.1", int(sys.argv[2])))
+def serve():
+    while True:
+        c, _ = tool.accept()
+        c.sendall(b"x" * int(c.recv(99)))
+        c.close()
+threading.Thread(target=serve, daemon=True).start()
+def ask(size):
+    for _ in range(100):
+        s = socket.socket(socket.AF_UNIX)
+        try:
+            s.connect(sys.argv[1])
+            break
+        except OSError:
+            time.sleep(0.1)
+    s.sendall(b"%d" % size)
+    # Until then it has sent everything and closed. The end of some sizes waits in the script.
+    time.sleep(0.3)
+    got = 0
+    while part := s.recv(65536):
+        got += len(part)
+    return got
+sizes = [n * 30000 for n in range(1, 25)]
+got = [ask(size) for size in sizes]
+assert got == sizes, got
+# The console is in no group of the container. The folder keeps everybody else out.
+assert os.stat(sys.argv[1]).st_mode & 0o006 == 0o006, "the console cannot open it"
+PY'
+t 'its data goes to its account, and no link leads out of it' '
+  top="${W}/var/redisinsight"; mkdir -p "${top}/logs/old" "${W}/outside"; echo x >"${top}/redisinsight.db"; echo x >"${top}/logs/old/a"; echo x >"${W}/outside/file"; echo x >"${W}/outside/named"
+  chmod 640 "${top}/redisinsight.db"; chmod 4755 "${top}/logs/old/a"; chmod 700 "${top}" "${top}/logs"; chmod 600 "${W}/outside/"*; chmod 755 "${W}/outside"
+  ln -s "${W}/outside" "${top}/folder"; ln -s "${W}/outside/file" "${top}/link"; ln "${W}/outside/named" "${top}/logs/second"; mkfifo "${top}/pipe"
+  redgres_give_tree_no_follow "${top}" "$(id -u)" "$(id -g)"
+  [[ "$(stat -c %a "${top}" "${top}/redisinsight.db" "${top}/logs" "${top}/logs/old" "${top}/logs/old/a" | xargs)" == "700 660 770 770 770" ]]
+  [[ "$(stat -c %a "${W}/outside" "${W}/outside/file" "${W}/outside/named" | xargs)" == "755 600 600" ]]
+  mv "${top}" "${top}.real"; ln -s "${top}.real" "${top}"; fails redgres_give_tree_no_follow "${top}" "$(id -u)" "$(id -g)"'
+t 'one that starts open is stopped, and the owner is told' "${insight}"'
+  redgres_write_expert_tools_compose; : >"${W}/calls"; export REDGRES_REDISINSIGHT_WAIT=1
+  # Nobody there yet. The console says it when that stays so.
+  redgres_check_redisinsight >"${W}/out"; grep -q "does not answer yet" "${W}/out"; ! grep "^stop\|^give" "${W}/calls" || exit 1
+  coproc tool; read -r up <&"${COPROC[0]}"; [[ "${up}" == up ]]
+  at=127.0.0.1; redgres_check_redisinsight >"${W}/out"; [[ ! -s "${W}/out" ]]; ! grep "^stop" "${W}/calls" || exit 1; grep -qx "give /var/lib/redgres/redisinsight 5540 1000" "${W}/calls"
+  published="5540/tcp -> 127.0.0.1:5542"; redgres_check_redisinsight >"${W}/out"; grep -qx "stop redgres-redisinsight" "${W}/calls"
+  source <(sed -n "/^redgres_upgrade_notes() {/,/^}/p" "${REPO}/upgrade.sh"); redgres_upgrade_notes "${W}/out" >"${W}/notes"; [[ "$(<"${W}/notes")" == "Redis Insight was stopped, because every program of this server could reach it"*"${REDGRES_REPAIR_COMMAND}" ]]
+  eval "exec ${COPROC[1]}>&-"; wait || true; rm "${door}/http.sock"; published=""
+  # Its port at the address of the container, with its socket or without.
+  coproc tool 127.0.0.1; read -r up <&"${COPROC[0]}"; : >"${W}/calls"; redgres_check_redisinsight >"${W}/out"; grep -qx "stop redgres-redisinsight" "${W}/calls"
+  rm "${door}/http.sock"; : >"${W}/calls"; redgres_check_redisinsight >"${W}/out"; grep -qx "stop redgres-redisinsight" "${W}/calls"
+  # One that an update could not change yet.
+  redgres_write_expert_tools_compose open; : >"${W}/calls"; redgres_check_redisinsight; [[ ! -s "${W}/calls" ]]; eval "exec ${COPROC[1]}>&-"'
+t 'on the way back to an older version it gets its port again, and the owner is told' "${insight}"'
+  echo "old program" >"${W}/old"; echo "new program REDGRES_TOOL_GATE_REDISINSIGHT_SOCKET" >"${W}/new"
+  redgres_write_expert_tools_compose; cp "${file}" "${W}/closed"; : >"${W}/calls"
+  redgres_redisinsight_for_older "${W}/new"; cmp "${file}" "${W}/closed"; [[ ! -s "${W}/calls" ]]
+  redgres_redisinsight_for_older "${W}/old" >"${W}/out"; grep -q "127.0.0.1:5542:5540" "${file}"; grep -q "^compose .* up -d --quiet-pull redisinsight$" "${W}/calls"
+  grep -q "Every program of this server can open it there" "${W}/out"; : >"${W}/calls"
+  redgres_redisinsight_for_older "${W}/old" >"${W}/out"; [[ ! -s "${W}/out" && ! -s "${W}/calls" ]]
+  # Both ways back do it, and neither ends for it.
+  for f in redgres_rollback_apply redgres_restore_previous_release; do [[ "$(declare -f "${f}")" == *redgres_redisinsight_fits_release* ]] || { echo "${f}"; exit 1; }; done
+  redgres_redisinsight_for_older() { redgres_die "limit ${REDGRES_DOCKER_LIMIT}"; }; REDGRES_OPT_ROOT=/opt/redgres redgres_redisinsight_fits_release "${W}/old" >"${W}/out" 2>&1; grep -q "was not changed for this version" "${W}/out"; grep -qx "limit 60" "${W}/out"'
+t 'an update that leaves it open says so' "${insight}"'
+  redgres_images_fit() { REDGRES_ROOM="no room"; return 1; }; open="So every program of this server can still open Redis Insight"
+  redgres_ensure_expert_tools >"${W}/out"; ! grep "${open}" "${W}/out" || exit 1
+  redgres_write_expert_tools_compose open; redgres_ensure_expert_tools >"${W}/out"; grep -q "${open}" "${W}/out"
+  redgres_write_expert_tools_compose; redgres_ensure_expert_tools >"${W}/out"; ! grep "${open}" "${W}/out" || exit 1
+  redgres_images_fit() { :; }; redgres_fetch_image() { return 1; }; redgres_write_expert_tools_compose open; fails redgres_fetch_expert_tools; said "${open}"'
+
 # --- journal and resume ---
 t 'a first run records its selections and is not a resume' '
   redgres_journal_begin; [[ "${REDGRES_INSTALL_RESUME}" -eq 0 ]]
@@ -2525,11 +2636,11 @@ t 'settings that do not start give way to the last ones that did' "${releases}"'
   printf "REDGRES_POSTGRES_HOST=127.0.0.1\nREDGRES_BASE_URL=http://203.0.113.9:8989\n" >"${env}"
   redgres_probe_or_former_settings; [[ ! -e "${W}/calls" ]]; redgres_keep_settings
   [[ "$(stat -c %a "${W}/opt/.last-settings")" == 600 ]]
-  both="REDGRES_PGADMIN_GATE_SECRET_FILE=/var/lib/redgres/secrets/pgadmin.gate REDGRES_REDIS_CONTAINER_ADDRESS=redgres-redis:6379"
-  printf "%s\n" REDGRES_POSTGRES_HOST=192.0.2.1 REDGRES_BASE_URL=https://db.example.test REDGRES_ODD=1 ${both} >"${env}"; cp "${env}" "${W}/bad"
+  kept="REDGRES_PGADMIN_GATE_SECRET_FILE=/var/lib/redgres/secrets/pgadmin.gate REDGRES_TOOL_GATE_REDISINSIGHT_SOCKET=/var/lib/redgres/redisinsight-door/http.sock REDGRES_REDIS_CONTAINER_ADDRESS=redgres-redis:6379"
+  printf "%s\n" REDGRES_POSTGRES_HOST=192.0.2.1 REDGRES_BASE_URL=https://db.example.test REDGRES_ODD=1 ${kept} >"${env}"; cp "${env}" "${W}/bad"
   redgres_probe_or_former_settings >"${W}/out"
-  # pgAdmin and Redis were changed with these two lines before the restart, so they stay. Nothing else comes along.
-  for line in ${both}; do [[ "$(grep -cFx "${line}" "${env}")" == 1 ]]; done; [[ "$(cat "${env}")" != *REDGRES_ODD* ]]
+  # pgAdmin, Redis Insight and Redis were changed with these lines before the restart, so they stay. Nothing else comes along.
+  for line in ${kept}; do [[ "$(grep -cFx "${line}" "${env}")" == 1 ]]; done; [[ "$(cat "${env}")" != *REDGRES_ODD* ]]
   grep -qx "REDGRES_POSTGRES_HOST=127.0.0.1" "${env}"; cmp "${env}.refused" "${W}/bad"
   grep -q "redgres.env.refused" "${W}/out"; grep -qx "restart redgres.service" "${W}/calls"
   # What was closed stays closed, also when the older file had it open.
