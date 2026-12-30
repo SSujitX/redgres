@@ -213,6 +213,9 @@ func adminPoolConfig(cfg config.Config, password string) (*pgxpool.Config, error
 	poolCfg.ConnConfig.AfterConnect = func(_ context.Context, conn *pgconn.PgConn) error {
 		return checkServerVersion(conn.ParameterStatus("server_version"), cfg.PostgresExpectedMajor)
 	}
+	// A restart of PostgreSQL ends the connections that the pool keeps. Each is tried before
+	// it is lent, so the first request afterwards gets a new one and nothing is sent twice.
+	poolCfg.ShouldPing = func(context.Context, pgxpool.ShouldPingParams) bool { return true }
 	poolCfg.MaxConns = 4
 	poolCfg.MinConns = 0
 	poolCfg.MaxConnLifetime = time.Hour

@@ -164,6 +164,8 @@ Use at least two connection profiles:
 - Administrative direct profile: direct PostgreSQL 5432, never PgBouncer, because create/drop database, role management, session termination, catalog inspection, and some transactions are incompatible with transaction pooling.
 - Pooled-observation profile: optional health verification of PgBouncer 6432; Redgres does not route its own administrative DDL through PgBouncer.
 
+The direct pool tries every connection before it lends it, because a restart of PostgreSQL ends those that it keeps. The first request after a restart so gets an answer, and no statement is ever sent a second time. On loopback this takes about a tenth of a millisecond.
+
 Use cases own policy; adapter owns SQL mechanics. Protected target validation must run immediately before mutations, not only when the UI renders.
 
 Copying a database takes long, so it is the one durable operation ([ADR-010](decisions/ADR-010-durable-operations.md)): the request stores it with its locks and answers `202`, and one worker in the process does the work within `operations.MaxRuntime` (15 minutes). `Reconcile` runs at the start and every 30 seconds and settles what no worker is doing any more; `CREATE DATABASE` is never repeated. Every other change runs inside its request. A new database that a killed console left closed is finished at the same moments (`FinishCreates`).
