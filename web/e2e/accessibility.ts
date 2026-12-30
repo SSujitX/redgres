@@ -37,8 +37,8 @@ export const shortened = [
 ].join();
 
 /**
- * Runs in the page. Text of which a part is out of sight for good: beyond the edge of the page, or of a box that hides
- * the rest and does not scroll. What `whole` finds is left out.
+ * Runs in the page. Text of which a part is out of sight for good: beyond the edge of the page, of a box that hides
+ * the rest and does not scroll, or of its field. What `whole` finds is left out.
  */
 export function cutText(whole: string): string[] {
   const cut: string[] = [];
@@ -53,6 +53,7 @@ export function cutText(whole: string): string[] {
     const { left, right, top, bottom } = range.getBoundingClientRect();
     let [across, down] = [true, true];
     let where = "";
+    let own = true;
     for (let box: Element | null = parent; box && box !== document.documentElement && !where; box = box.parentElement) {
       const { overflowX, overflowY, display, position, clipPath } = getComputedStyle(box);
       // Only for whoever cannot see: a picture or a place says the same to the eyes.
@@ -62,13 +63,15 @@ export function cutText(whole: string): string[] {
       if (display !== "inline" && display !== "contents") {
         const edge = box.getBoundingClientRect();
         const hides = (value: string) => value === "hidden" || value === "clip";
-        const beside = across && hides(overflowX) && (right > edge.right + 1 || left < edge.left - 1);
+        // Wider than the box it stands in, it lies over what comes next to it.
+        const beside = across && ((own && overflowX === "visible") || hides(overflowX)) && (right > edge.right + 1 || left < edge.left - 1);
         const below = down && hides(overflowY) && (bottom > edge.bottom + 1 || top < edge.top - 1);
         if (beside || below) {
           where = `${box.tagName.toLowerCase()}.${box.className}`;
         }
         across &&= overflowX === "visible" || hides(overflowX);
         down &&= overflowY === "visible" || hides(overflowY);
+        own = false;
       }
       if (position === "fixed") {
         break;
@@ -78,7 +81,21 @@ export function cutText(whole: string): string[] {
       where = "the page";
     }
     if (where) {
-      cut.push(`${JSON.stringify(text.textContent.slice(0, 60))} is cut by ${where}`);
+      cut.push(`${JSON.stringify(text.textContent.slice(0, 60))} does not fit into ${where}`);
+    }
+  }
+  // What a list has chosen, and what an empty field says, are no texts of the page.
+  const pen = document.createElement("canvas").getContext("2d")!;
+  for (const field of document.querySelectorAll<HTMLSelectElement | HTMLInputElement>("select, input:placeholder-shown")) {
+    if (!field.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || field.closest(`[inert], ${whole}`)) {
+      continue;
+    }
+    const words = field instanceof HTMLSelectElement ? (field.selectedOptions[0]?.label ?? "") : field.placeholder;
+    const { font, paddingLeft, paddingRight } = getComputedStyle(field);
+    pen.font = font;
+    const [needs, has] = [pen.measureText(words).width, field.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight)];
+    if (needs > has + 1) {
+      cut.push(`${JSON.stringify(words)} needs ${Math.ceil(needs)} px and has ${Math.floor(has)}`);
     }
   }
   return cut;

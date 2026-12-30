@@ -695,3 +695,19 @@
     right: var(--space-4);
   }
 }
+
+/* So that the name of a log and what the search says are whole. */
+@media (max-width: 359px) {
+  .log-controls {
+    --select-inset: 10px;
+    padding-inline: var(--space-2);
+  }
+
+  .log-search > .ui-icon {
+    left: 9px;
+  }
+
+  .log-search > input:placeholder-shown {
+    padding: 0 var(--space-1) 0 31px;
+  }
+}

@@ -569,6 +569,11 @@ input:placeholder-shown {
   text-overflow: ellipsis;
 }
 
+/* There is nothing to clear, so the button for it takes no room from the words. */
+input:placeholder-shown::-webkit-search-cancel-button {
+  display: none;
+}
+
 input::placeholder {
   color: var(--muted);
   opacity: 1;
