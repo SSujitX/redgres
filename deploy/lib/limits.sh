@@ -353,6 +353,13 @@ redgres_admin_signs_in() {
     -c "BEGIN; SET LOCAL search_path=pg_catalog; SELECT usename FROM pgbouncer.user_search(''); COMMIT" </dev/null >/dev/null 2>&1
 }
 
+# The settings of the PgBouncer that runs, one in a line: NAME|VALUE|...
+redgres_pgbouncer_config() {
+  PGPASSWORD="$(redgres_first_line "$(redgres_etc_dir)/postgres.pass")" PGREQUIREAUTH=scram-sha-256 PGCONNECT_TIMEOUT=5 /usr/bin/timeout 10 \
+    /usr/sbin/runuser -u "$(redgres_pgbouncer_account)" -- /usr/bin/psql -wXAtq -h "$(redgres_pgbouncer_run_dir)" -p 6432 -U redgres_admin -d pgbouncer \
+    -c 'SHOW CONFIG' </dev/null 2>/dev/null
+}
+
 # --- both ---
 
 # ARG: UNIT. Stdin becomes the file of Redgres beside that unit of a package.
@@ -415,14 +422,29 @@ redgres_update_limits() {
   redgres_pgbouncer_lookup "${ini}"
 }
 
-# The owner decides when PostgreSQL restarts, so the end of an update says that one waits.
+# The owner decides when PostgreSQL and PgBouncer restart, so the end of an update says that one
+# waits.
 redgres_limits_notice() {
   local waits major
   major="$(/usr/bin/sed -n 's#^postgres_cluster=\([0-9]*\)/main$#\1#p' "$(redgres_etc_dir)/tls-targets" 2>/dev/null)" || return 0
   [[ -n "${major}" ]] || return 0
-  waits="$(redgres_postgres_ask "SELECT string_agg(name, ', ' ORDER BY name) FROM pg_settings WHERE pending_restart")" || return 0
-  [[ -n "${waits}" ]] || return 0
-  printf '%s\n' "NOTICE: some settings of PostgreSQL count from its next restart: ${waits}." \
-    'Nothing is wrong until then. Restart it when a pause of some seconds suits you: in the console under' \
-    "Updates and clean-up, or with: systemctl restart $(redgres_postgres_unit "${major}")"
+  waits="$(redgres_postgres_ask "SELECT string_agg(name, ', ' ORDER BY name) FROM pg_settings WHERE pending_restart")" || waits=''
+  [[ -z "${waits}" ]] ||
+    printf '%s\n' "NOTICE: some settings of PostgreSQL count from its next restart: ${waits}." \
+      'Nothing is wrong until then. Restart it when a pause of some seconds suits you: in the console under' \
+      "Updates and clean-up, or with: systemctl restart $(redgres_postgres_unit "${major}")"
+  redgres_pgbouncer_notice || true
+}
+
+# The room for clients that come at the same moment is the only limit that a reload does not
+# give to the PgBouncer that runs.
+redgres_pgbouncer_notice() {
+  local wants runs
+  /usr/bin/grep -qx 'pgbouncer=1' "$(redgres_etc_dir)/tls-targets" || return 0
+  wants="$(redgres_read_file "${REDGRES_PGBOUNCER_INI:-/etc/pgbouncer/pgbouncer.ini}" | /usr/bin/sed -n 's/^listen_backlog *= *\([0-9][0-9]*\) *$/\1/p')"
+  runs="$(redgres_pgbouncer_config | /usr/bin/sed -n 's/^listen_backlog|\([0-9][0-9]*\)|.*/\1/p')"
+  [[ -n "${wants}" && -n "${runs}" && "${wants}" != "${runs}" ]] || return 0
+  printf '%s\n' "NOTICE: PgBouncer has room for ${wants} clients that connect at the same moment from its next restart, and for ${runs} until then." \
+    'Nothing is wrong until then. A restart cuts its clients off for some seconds. Do it when that suits you:' \
+    'in the console under Updates and clean-up, or with: systemctl restart pgbouncer.service'
 }

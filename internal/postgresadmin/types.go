@@ -89,6 +89,7 @@ type Catalog interface {
 	GrantSetRole(ctx context.Context, owner, admin string) error
 	CreateDatabase(ctx context.Context, database, owner string) error
 	LockConnect(ctx context.Context, database, owner string) error
+	HalfMadeDatabases(ctx context.Context) ([]ProjectDatabase, error)
 	// ChangeRolePassword also saves the encrypted password, in the same transaction.
 	ChangeRolePassword(ctx context.Context, owner, password, encrypted string) error
 	DeleteCredential(ctx context.Context, role string) error
@@ -104,6 +105,12 @@ type Catalog interface {
 	PingPooled(ctx context.Context) error
 	ServerStatus(ctx context.Context) (ServerStatus, error)
 	PoolerStatus(ctx context.Context) (PoolerStatus, error)
+}
+
+// ProjectDatabase is a database and the role that owns it.
+type ProjectDatabase struct {
+	Database string
+	Owner    string
 }
 
 type OwnershipSnapshot struct {

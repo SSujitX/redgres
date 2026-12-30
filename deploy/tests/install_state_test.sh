@@ -1529,6 +1529,16 @@ steps='
   put_in_order() { before "finish_restore 1.5.0" "stop redgres.service"; before "stop redgres.service" "drop_backup_requests 1.5.0"; at "fit_older_backup_timer 1.5.0" >/dev/null; }
   REDGRES_OPT_ROOT=/opt/redgres REDGRES_UNFINISHED=0
 '
+t 'a release is taken also where /tmp is mounted noexec' '
+  # There -x says no to every file, as to one without the right.
+  mkdir -p "${W}/flat" "${W}/deep/redgres_1" "${W}/link"; echo program >"${W}/flat/redgres"; echo program >"${W}/deep/redgres_1/redgres"
+  [[ "$(redgres_locate_extracted_binary "${W}/flat")" == "${W}/flat/redgres" && "$(redgres_locate_extracted_binary "${W}/deep")" == "${W}/deep/redgres_1/redgres" ]]
+  ln -s /bin/sh "${W}/link/redgres"; fails redgres_locate_extracted_binary "${W}/link"; said "release archive is missing redgres binary"'
+t 'files are compared without cmp, which a small AlmaLinux does not have' '
+  ! grep -nE "(^|[^[:alnum:]_])cmp " "${REPO}"/{install,upgrade,uninstall,install-dev}.sh "${REPO}"/scripts/install-*.sh "${REPO}/deploy/install.sh" "${REPO}"/deploy/lib/*.sh "${REPO}"/deploy/systemd/*.sh | grep -v ":[0-9]*: *#" || exit 1
+  echo a >"${W}/one"; echo a >"${W}/two"; echo b >"${W}/three"; : >"${W}/empty"
+  redgres_same_file "${W}/one" "${W}/two"; fails redgres_same_file "${W}/one" "${W}/three"; fails redgres_same_file "${W}/one" "${W}/none"
+  fails redgres_same_file "${W}/none" "${W}/one"; fails redgres_same_file "${W}/none" "${W}/none"; fails redgres_same_file "${W}/empty" "${W}/none"; [[ ! -s "${W}/fails.out" ]]'
 t 'an update to a version without restores finishes the last one, and leaves no request' "${steps}"'
   program "${W}/from" "backup run"; echo 1.4.0 >"${W}/from/VERSION"
   ( redgres_update_apply "${W}/any.tar.gz" ) >"${W}/out"; [[ "$(readlink "${link}")" == "${releases}/1.4.0" ]]; put_in_order
@@ -1870,7 +1880,8 @@ t 'no question to PostgreSQL as its administrator finds a function of a project'
   cd "${REPO}/deploy"
   lines="$(cat lib/*.sh | tr -d "\r" | sed -e ":a" -e "/\\\\$/{N;s/\\\\\n//;ba" -e "}" | grep -F "/usr/bin/psql ")"
   [[ "$(wc -l <<<"${lines}")" -ge 4 ]] || { echo "found: ${lines}"; exit 1; }
-  ! grep -vF "search_path=pg_catalog" <<<"${lines}"'
+  # The database pgbouncer is no PostgreSQL. PgBouncer answers there itself.
+  ! grep -vF -e "search_path=pg_catalog" -e "-d pgbouncer " <<<"${lines}"'
 limits='
   export REDGRES_POSTGRES_CONF_ROOT="${W}/pgconf" REDGRES_MEMINFO="${W}/meminfo" REDGRES_SYSTEMD_UNIT_DIR="${W}/units" REDGRES_ACCESS_LOCK_DIR="${W}/lock" REDGRES_PGBOUNCER_INI="${W}/pgbouncer.ini"
   file="${W}/pgconf/18/main/conf.d/redgres-limits.conf"; mkdir -p "${file%/*}" "${W}/units" "${W}/pg"
@@ -2021,6 +2032,21 @@ t 'the end of an update names the settings that wait for a restart' "${limits}"'
   pg_waits="max_connections, reserved_connections"
   text="$(redgres_limits_notice)"; [[ "${text}" == "NOTICE: some settings of PostgreSQL count from its next restart: ${pg_waits}."* && "${text}" == *"systemctl restart postgresql@18-main.service" ]]
   rm "${W}/etc/tls-targets"; [[ -z "$(redgres_limits_notice)" ]]'
+t 'the end of an update says when PgBouncer waits for a restart, and only then' "${limits}"'
+  printf "%s\n" postgres_cluster=18/main pgbouncer=1 >"${W}/etc/tls-targets"; backlog=128
+  redgres_pgbouncer_config() { printf "%s\n" "admin_users|redgres_admin||yes" "listen_addr|*||no" "listen_backlog|${backlog}|128|no" "listen_port|6432|6432|no"; }
+  redgres_pgbouncer_ini | redgres_pgbouncer_fit 200 >"${W}/pgbouncer.ini"
+  text="$(redgres_limits_notice)"; [[ "${text}" == "NOTICE: PgBouncer has room for 1024 clients that connect at the same moment from its next restart, and for 128 until then."* && "${text}" == *"systemctl restart pgbouncer.service" ]]
+  # PostgreSQL too, or it does not answer.
+  pg_waits=max_connections; [[ "$(redgres_limits_notice | grep -c "^NOTICE: ")" == 2 ]]
+  ( redgres_postgres_ask() { return 1; }; [[ "$(redgres_limits_notice)" == "${text}" ]] ); pg_waits=""
+  backlog=1024; [[ -z "$(redgres_limits_notice)" ]]
+  # A number of the owner, none at all, a PgBouncer that does not answer, and a server without one.
+  sed -i "s/^listen_backlog = .*/listen_backlog=300/" "${W}/pgbouncer.ini"; [[ "$(redgres_limits_notice)" == "NOTICE: PgBouncer has room for 300 "*" 1024 until then."* ]]
+  sed -i /^listen_backlog/d "${W}/pgbouncer.ini"; [[ -z "$(redgres_limits_notice)" ]]
+  redgres_pgbouncer_ini | redgres_pgbouncer_fit 200 >"${W}/pgbouncer.ini"; backlog=128
+  ( redgres_pgbouncer_config() { return 1; }; [[ -z "$(redgres_limits_notice)" ]] )
+  echo postgres_cluster=18/main >"${W}/etc/tls-targets"; [[ -z "$(redgres_limits_notice)" ]]'
 t 'the job for extensions knows the numbers that wait for a restart' '
   job="${REPO}/internal/carejob/extension_database.go"
   if [[ -d "${REPO}/internal" ]]; then

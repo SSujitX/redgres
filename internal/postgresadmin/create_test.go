@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -259,7 +260,7 @@ func TestPoolCatalogCreateNilPoolIsUnavailable(t *testing.T) {
 }
 
 func TestCreateDatabaseTakesUTF8WhereTheServerHasNoEncoding(t *testing.T) {
-	const plain = `CREATE DATABASE "shop" OWNER "app_shop"`
+	const plain = `CREATE DATABASE "shop" OWNER "app_shop" CONNECTION LIMIT 0`
 	for want, without := range map[string]bool{
 		plain: false,
 		plain + ` TEMPLATE template0 ENCODING 'UTF8' LOCALE_PROVIDER builtin BUILTIN_LOCALE 'C.UTF-8'`: true,
@@ -268,4 +269,54 @@ func TestCreateDatabaseTakesUTF8WhereTheServerHasNoEncoding(t *testing.T) {
 			t.Errorf("%s, %v", got, err)
 		}
 	}
+}
+
+func TestFinishCreatesFinishesWhatAKilledConsoleLeft(t *testing.T) {
+	shop, blog, records := ProjectDatabase{"shop", "app_shop"}, ProjectDatabase{"blog", "app_blog"}, ProjectDatabase{"records", "redgres_console"}
+	left := func() *MemoryCatalog { return &MemoryCatalog{HalfMade: []ProjectDatabase{shop, blog, records}} }
+	finish := func(svc *Service) (done []ProjectDatabase, err error) {
+		err = svc.FinishCreates(t.Context(), func(made ProjectDatabase) { done = append(done, made) })
+		return done, err
+	}
+
+	cat := left()
+	svc := createService(t, cat, config.Config{}, "")
+	unlock, err := svc.lock(t.Context(), mutationCreate, databaseResource("blog"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// One that is being made is left alone, and so is one of a protected role.
+	if done, err := finish(svc); err != nil || !slices.Equal(done, []ProjectDatabase{shop}) || cat.LockConnectCalls != 1 {
+		t.Fatalf("finished %v, %v, with %d calls", done, err, cat.LockConnectCalls)
+	}
+	unlock()
+	if done, err := finish(svc); err != nil || !slices.Equal(done, []ProjectDatabase{blog}) {
+		t.Fatalf("then finished %v, %v", done, err)
+	}
+	if done, err := finish(svc); err != nil || done != nil {
+		t.Fatalf("at last finished %v, %v", done, err)
+	}
+
+	if err := NewService(&endlessCatalog{t: t}, NewPolicy(config.Config{})).FinishCreates(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+
+	cat = left()
+	cat.LockConnectErr = errors.New("connection to 10.0.0.1 refused")
+	if done, err := finish(createService(t, cat, config.Config{}, "")); !errors.Is(err, ErrUnavailable) || done != nil {
+		t.Fatalf("without PostgreSQL finished %v, %v", done, err)
+	}
+}
+
+// endlessCatalog is a PostgreSQL that would keep the worker waiting, which also makes the copies.
+type endlessCatalog struct {
+	MemoryCatalog
+	t *testing.T
+}
+
+func (c *endlessCatalog) HalfMadeDatabases(ctx context.Context) ([]ProjectDatabase, error) {
+	if _, bounded := ctx.Deadline(); !bounded {
+		c.t.Error("the worker waits for PostgreSQL without an end")
+	}
+	return nil, nil
 }

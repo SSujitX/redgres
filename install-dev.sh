@@ -145,6 +145,13 @@ redgres_env_value() {
   fi
   printf '%s' "${value}"
 }
+
+# ARGS: FILE FILE. Whether both are there and say the same. Not cmp: a small AlmaLinux has
+# none, and the application alone installs no packages.
+redgres_same_file() {
+  local one two
+  one="$(/usr/bin/sha256sum 2>/dev/null <"$1")" && two="$(/usr/bin/sha256sum 2>/dev/null <"$2")" && [[ "${one}" == "${two}" ]]
+}
 # REDGRES_FOREIGN_FOLDER_END
 
 # Domain wizard secret *paths* only. Files are created later by the UI/API.
@@ -1025,7 +1032,7 @@ redgres_public_adopt_legacy_vault_secret() {
     fi
     compare_fd="${REDGRES_PUBLIC_LEGACY_COMPARE_FD}"
     compare_path="/proc/${REDGRES_PUBLIC_LEGACY_COMPARE_PID}/fd/${compare_fd}"
-    if ! /usr/bin/cmp -s "${fd_path}" "${compare_path}"; then
+    if ! redgres_same_file "${fd_path}" "${compare_path}"; then
       exec {compare_fd}<&-
       exec {fd}<&-
       return 1
@@ -1040,7 +1047,7 @@ redgres_public_adopt_legacy_vault_secret() {
     redgres_public_vault_source_ready "${source}" "${marker}" && { exec {fd}<&-; return 0; }
     [[ -f "${source}" && ! -L "${source}" ]] || { exec {fd}<&-; return 1; }
     [[ "$(/usr/bin/stat -Lc '%u:%g:%a' "${source}" 2>/dev/null || true)" == '0:0:600' ]] || { exec {fd}<&-; return 1; }
-    /usr/bin/cmp -s "${fd_path}" "${source}" || { exec {fd}<&-; return 1; }
+    redgres_same_file "${fd_path}" "${source}" || { exec {fd}<&-; return 1; }
   else
     tmp="$(/usr/bin/mktemp "${dir}/legacy-vault-secret.XXXXXX")" || { exec {fd}<&-; return 1; }
     if ! /usr/bin/cat "${fd_path}" >"${tmp}" || ! /usr/bin/chown root:root "${tmp}" ||

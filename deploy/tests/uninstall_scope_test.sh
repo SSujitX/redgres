@@ -1089,6 +1089,7 @@ for case in alone unsaved; do
   mkdir -p "${R}/usr/lib/firewalld/zones"
   echo '<zone/>' | tee "${R}/usr/lib/firewalld/zones/"{external,public}.xml >"${R}/etc/firewalld/zones/external.xml"
   touch "${R}/etc/firewalld/zones/external.xml.old"
+  ln -s /none "${R}/etc/firewalld/zones/mine.xml"
   touch "${R}/etc/firewalld/"{zones/docker,zones/public,policies/docker-forwarding}.xml "${R}/usr/share/zsh/vendor-completions/_mine"
   echo pgbouncer >>"${R}/accounts"
   printf 'docker (active)\n  target: ACCEPT\n  interfaces: docker0\n' >"${R}/zones-now"
@@ -1096,6 +1097,7 @@ for case in alone unsaved; do
   uninstall -y
   check "AlmaLinux: the zone of Docker goes, and no other (${case})" eval 'gone /etc/firewalld/zones/docker.xml /etc/firewalld/policies/docker-forwarding.xml && kept /etc/firewalld/zones/public.xml'
   check "AlmaLinux: a zone file that says nothing of its own goes, too (${case})" gone /etc/firewalld/zones/external.xml /etc/firewalld/zones/external.xml.old
+  check "AlmaLinux: one that cannot be compared stays (${case})" test -L "${R}/etc/firewalld/zones/mine.xml"
   if [[ "${case}" == alone ]]; then
     check 'AlmaLinux: and firewalld forgets it' called '^firewall-cmd --reload'
     check 'AlmaLinux: empty folders of the packages go, one with a file of somebody else stays' eval 'gone /usr/libexec/docker /usr/share/docker-ce && kept /usr/share/zsh/vendor-completions/_mine'

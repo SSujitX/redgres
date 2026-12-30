@@ -249,6 +249,13 @@ redgres_env_value() {
   fi
   printf '%s' "${value}"
 }
+
+# ARGS: FILE FILE. Whether both are there and say the same. Not cmp: a small AlmaLinux has
+# none, and the application alone installs no packages.
+redgres_same_file() {
+  local one two
+  one="$(/usr/bin/sha256sum 2>/dev/null <"$1")" && two="$(/usr/bin/sha256sum 2>/dev/null <"$2")" && [[ "${one}" == "${two}" ]]
+}
 # REDGRES_FOREIGN_FOLDER_END
 
 redgres_die() {

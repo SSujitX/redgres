@@ -24,7 +24,8 @@ export function wayName({ kind, to = "", address }: Pick<AlertWay, "kind" | "to"
     case "web":
       return `Web address at ${hostIn(address)}`;
     default:
-      return kinds[kind].name;
+      // A page that stays open while the server is updated can get a kind that it does not know.
+      return Object.hasOwn(kinds, kind) ? kinds[kind].name : displayText(kind);
   }
 }
 

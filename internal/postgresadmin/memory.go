@@ -85,6 +85,7 @@ type MemoryCatalog struct {
 	CreateDatabaseErr      error
 	GrantSetRoleErr        error
 	LockConnectErr         error
+	HalfMade               []ProjectDatabase
 	OwnedCount             int
 	OwnedCountErr          error
 	LastCreateRoleSQL      string
@@ -791,12 +792,19 @@ func (m *MemoryCatalog) CreateDatabase(_ context.Context, database, owner string
 	return nil
 }
 
-func (m *MemoryCatalog) LockConnect(context.Context, string, string) error {
+func (m *MemoryCatalog) LockConnect(_ context.Context, database, owner string) error {
 	m.LockConnectCalls++
 	if m.LockConnectErr != nil {
 		return m.LockConnectErr
 	}
+	m.HalfMade = slices.DeleteFunc(m.HalfMade, func(half ProjectDatabase) bool {
+		return half == ProjectDatabase{Database: database, Owner: owner}
+	})
 	return nil
+}
+
+func (m *MemoryCatalog) HalfMadeDatabases(context.Context) ([]ProjectDatabase, error) {
+	return slices.Clone(m.HalfMade), m.Err
 }
 
 func (m *MemoryCatalog) TryPassword(_ context.Context, login ProjectLogin) error {

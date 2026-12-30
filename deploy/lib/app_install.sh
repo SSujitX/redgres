@@ -807,8 +807,8 @@ redgres_install_cloudflared_units() {
   # be able to reach its start script.
   /usr/bin/install -d -m 0755 "${dest_lib}" || return 1
   REDGRES_TUNNEL_UNIT_CHANGED=0
-  if ! /usr/bin/cmp -s "${src}/cloudflared-run.sh" "${dest_lib}/cloudflared-run.sh" ||
-    ! /usr/bin/cmp -s "${src}/cloudflared-redgres.service" "${dest_sys}/cloudflared-redgres.service"; then
+  if ! redgres_same_file "${src}/cloudflared-run.sh" "${dest_lib}/cloudflared-run.sh" ||
+    ! redgres_same_file "${src}/cloudflared-redgres.service" "${dest_sys}/cloudflared-redgres.service"; then
     REDGRES_TUNNEL_UNIT_CHANGED=1
   fi
   redgres_install_file "${src}/cloudflared-run.sh" "${dest_lib}/cloudflared-run.sh" 0755

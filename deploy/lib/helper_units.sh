@@ -64,7 +64,7 @@ redgres_sync_own_journal() {
     return 0
   fi
   [[ -f "${src}" ]] || return 1
-  if ! /usr/bin/cmp -s "${src}" "${conf}"; then
+  if ! redgres_same_file "${src}" "${conf}"; then
     redgres_install_file "${src}" "${conf}" 0644 || return 1
     # It keeps the connections of its writers over a restart.
     systemctl try-restart systemd-journald@redgres.service >/dev/null 2>&1 || true

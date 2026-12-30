@@ -1761,9 +1761,10 @@ redgres_uninstall_forget_docker_zone() {
 # A rule for port 8989 or PostgreSQL makes firewalld write a file for its zone. Without the
 # rule it says the same as the one that firewalld brings, so it can go.
 redgres_uninstall_forget_own_zones() {
-  local file
+  local file brought
   for file in /etc/firewalld/zones/*.xml; do
-    if redgres_uninstall_is_new "${file}" && cmp -s -- "${file}" "/usr/lib/firewalld/zones/${file##*/}"; then
+    if redgres_uninstall_is_new "${file}" && brought="$(sha256sum 2>/dev/null <"/usr/lib/firewalld/zones/${file##*/}")" &&
+      [[ "$(sha256sum <"${file}")" == "${brought}" ]]; then
       rm -f -- "${file}" "${file}.old"
     fi
   done

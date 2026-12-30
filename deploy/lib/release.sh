@@ -171,15 +171,17 @@ redgres_extract_release_staging() {
   fi
 }
 
+# Without -x: that says no to every program where /tmp is mounted noexec. Nothing is started
+# here, and redgres_stage_release_dir gives it the right.
 redgres_locate_extracted_binary() {
   local staging="$1"
-  if [[ -f "${staging}/redgres" && -x "${staging}/redgres" && ! -L "${staging}/redgres" ]]; then
+  if [[ -f "${staging}/redgres" && ! -L "${staging}/redgres" ]]; then
     printf '%s' "${staging}/redgres"
     return 0
   fi
   local nested
   nested="$(/usr/bin/find "${staging}" -maxdepth 2 -type f -name redgres 2>/dev/null | /usr/bin/head -n 1 || true)"
-  [[ -n "${nested}" && -x "${nested}" && ! -L "${nested}" ]] || redgres_die 'release archive is missing redgres binary'
+  [[ -n "${nested}" && ! -L "${nested}" ]] || redgres_die 'release archive is missing redgres binary'
   printf '%s' "${nested}"
 }
 
@@ -470,7 +472,7 @@ redgres_probe_or_former_settings() {
   for from in last installer; do
     if [[ "${from}" == last ]]; then
       [[ -f "${REDGRES_OPT_ROOT}/.last-settings" ]] || continue
-      ! /usr/bin/cmp -s "${REDGRES_OPT_ROOT}/.last-settings" "${file}.tried" || continue
+      ! redgres_same_file "${REDGRES_OPT_ROOT}/.last-settings" "${file}.tried" || continue
       redgres_put_settings "${file}" <"${REDGRES_OPT_ROOT}/.last-settings" || continue
     else
       [[ ! -f "${REDGRES_OPT_ROOT}/.last-settings" ]] || break
@@ -515,7 +517,7 @@ redgres_settings_back() {
   local file
   file="$(redgres_settings_file)"
   [[ -f "${file}.tried" ]] || return 1
-  if [[ ! -f "${file}.trial" ]] || /usr/bin/cmp -s -- "${file}.trial" "${file}"; then
+  if [[ ! -f "${file}.trial" ]] || redgres_same_file "${file}.trial" "${file}"; then
     /usr/bin/mv -fT -- "${file}.tried" "${file}" || return 1
     redgres_log "${file} is again as it was before: other settings were only tried"
   else
@@ -772,7 +774,7 @@ redgres_restore_repaired_release() {
 redgres_release_matches() {
   local dest="$1" binary_src="$2" version_src="$3"
   [[ -f "${dest}/redgres" && -x "${dest}/redgres" && ! -L "${dest}/redgres" && -f "${dest}/VERSION" ]] || return 1
-  /usr/bin/cmp -s "${binary_src}" "${dest}/redgres" && /usr/bin/cmp -s "${version_src}" "${dest}/VERSION"
+  redgres_same_file "${binary_src}" "${dest}/redgres" && redgres_same_file "${version_src}" "${dest}/VERSION"
 }
 
 # Fills a new directory beside the final one and renames it, so an interrupted

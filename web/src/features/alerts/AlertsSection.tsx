@@ -6,7 +6,7 @@ import type { SectionId } from "../../nav";
 import { headingPlace } from "../docs/places";
 import { duration } from "../server/words";
 import SettingRow from "../settings/SettingRow";
-import { failureText, wayName } from "./alertText";
+import { failureText, kinds, wayName } from "./alertText";
 import { LifeDialog, LifeOffDialog, NameDialog, RemoveWayDialog, SignInsDialog } from "./SmallDialogs";
 import type { useAlerts } from "./useAlerts";
 import WayDialog from "./WayDialog";
@@ -183,9 +183,11 @@ export default function AlertsSection({ csrf, answer, onNavigate, onSelectArticl
               >
                 <div className="setting-actions" role="group" aria-labelledby={`${id}-name`}>
                   {testButton(way.id)}
-                  <button type="button" className="text-button" onClick={(event) => open({ what: "change", way }, event.currentTarget)}>
-                    Change
-                  </button>
+                  {Object.hasOwn(kinds, way.kind) ? (
+                    <button type="button" className="text-button" onClick={(event) => open({ what: "change", way }, event.currentTarget)}>
+                      Change
+                    </button>
+                  ) : null}
                   <button type="button" className="text-button" onClick={(event) => open({ what: "remove", way }, event.currentTarget)}>
                     Remove
                   </button>

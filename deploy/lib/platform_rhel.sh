@@ -80,7 +80,6 @@ redgres_rhel_base_packages() {
     [[ -x "${program}" ]] || redgres_package_install "${package}" || return 1
   done <<'EOF'
 /usr/bin/curl curl
-/usr/bin/cmp diffutils
 /usr/bin/gpg gnupg2
 /usr/bin/hostname hostname
 /usr/bin/openssl openssl

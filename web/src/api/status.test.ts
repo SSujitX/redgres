@@ -48,6 +48,13 @@ describe("isStatusPayload", () => {
     expect(isStatusPayload({ ...validPayload(), findings: null })).toBe(false);
   });
 
+  it("takes what a later version adds, for the page that stays open while the server is updated", () => {
+    const later = validComponents().map((item, index) =>
+      index === 1 ? { id: "postgres_direct", state: "unavailable", reason: "tired", since: "today" } : item,
+    );
+    expect(isStatusPayload({ ...validPayload(), components: later, advice: [] })).toBe(true);
+  });
+
   it.each([
     ["empty component list", { ...validPayload(), components: [] }],
     ["missing component", { ...validPayload(), components: validComponents().slice(0, 4) }],
@@ -70,19 +77,21 @@ describe("isStatusPayload", () => {
       { ...validPayload(), components: validComponents().map((item, index) => (index === 1 ? { id: "postgres_direct", state: "unavailable" } : item)) },
     ],
     [
-      "unknown unavailable reason",
+      "empty unavailable reason",
       {
         ...validPayload(),
-        components: validComponents().map((item, index) => (index === 1 ? { id: "postgres_direct", state: "unavailable", reason: "tired" } : item)),
+        components: validComponents().map((item, index) => (index === 1 ? { id: "postgres_direct", state: "unavailable", reason: "" } : item)),
       },
     ],
     [
-      "extra component field",
-      { ...validPayload(), components: validComponents().map((item, index) => (index === 0 ? { id: "redgres_state", state: "ok", host: "secret" } : item)) },
+      "reason of a part that works",
+      {
+        ...validPayload(),
+        components: validComponents().map((item, index) => (index === 1 ? { id: "postgres_direct", state: "ok", reason: "unreachable" } : item)),
+      },
     ],
     ["missing request ID", { components: validComponents() }],
     ["invalid request ID", { ...validPayload(), request_id: "not-lowercase-hex" }],
-    ["extra top-level field", { ...validPayload(), host: "secret" }],
   ])("rejects a malformed %s envelope", (_name, payload) => {
     expect(isStatusPayload(payload)).toBe(false);
   });

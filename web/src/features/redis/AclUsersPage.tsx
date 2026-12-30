@@ -99,8 +99,12 @@ function refusedCopy(reason: string | undefined, missing: string): string {
       return `Redis is busy with the script of one application, so ${missing}.`;
     case "other_program":
       return `Another program of this server has the port of Redis, so ${missing}. Overview says which account it runs as.`;
-    default:
+    case undefined:
+    case "unreachable":
       return `Redis did not answer, so ${missing}.`;
+    default:
+      // From a later version, while this page stayed open.
+      return `Redis does not work as it should, so ${missing}. Load this page again to see why.`;
   }
 }
 
