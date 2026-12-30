@@ -116,7 +116,8 @@ GET `/api/v1/session` returns the two public addresses, and GET `/api/v1/status`
 | `REDGRES_TOOL_GATE_PGADMIN_LISTEN` | Optional loopback `host:port` for the pgAdmin tool gate (Tunnel origin). Empty skips the gate. Non-loopback fails Load. |
 | `REDGRES_TOOL_GATE_PGADMIN_UPSTREAM` | Optional loopback URL for the pgAdmin container. Empty skips the gate. Non-loopback fails Load. |
 | `REDGRES_TOOL_GATE_REDISINSIGHT_LISTEN` | Optional loopback `host:port` for the RedisInsight tool gate. Empty skips the gate. Non-loopback fails Load. |
-| `REDGRES_TOOL_GATE_REDISINSIGHT_UPSTREAM` | Optional loopback URL for the RedisInsight container. Empty skips the gate. Non-loopback fails Load. |
+| `REDGRES_TOOL_GATE_REDISINSIGHT_UPSTREAM` | Optional loopback URL for RedisInsight. Empty skips the gate. Non-loopback fails Load. With the socket below nothing is sent to this address. |
+| `REDGRES_TOOL_GATE_REDISINSIGHT_SOCKET` | Optional path of the Unix socket that leads to RedisInsight. The installer and every update write it; its container has no port ([ADR-014](decisions/ADR-014-expert-tool-launch.md)). When it is set, the gate and GET `/status` use only this way, and a missing socket counts as not reachable. Production path must be under `/var/lib/redgres`. Empty means the address above, for a RedisInsight of your own. Never returned by any route. |
 
 When set, the value must be an absolute URL with a scheme and host, no userinfo, and no fragment. Query string and path are allowed. Relative URLs and `javascript:`, `data:`, and `file:` schemes are rejected. Production requires `https`. Development accepts `http` or `https`. Validation errors name the environment variable and never echo the URL. There is no silent default hostname.
 

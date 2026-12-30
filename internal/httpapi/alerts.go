@@ -25,6 +25,7 @@ import (
 	"github.com/SSujitX/redgres/internal/platform"
 	"github.com/SSujitX/redgres/internal/retention"
 	"github.com/SSujitX/redgres/internal/securefile"
+	"github.com/SSujitX/redgres/internal/toolgate"
 	"github.com/SSujitX/redgres/internal/watch"
 )
 
@@ -218,12 +219,19 @@ func forWatch(limit time.Duration, ping platform.PingFunc) func(context.Context)
 
 func (s *Server) pgAdminPing(ctx context.Context) error {
 	cfg := s.liveConfig()
-	return askTool(ctx, cfg.PgAdminURL, cfg.ToolGatePgAdminUpstream, "/misc/ping")
+	return askTool(ctx, toolClient, cfg.PgAdminURL, cfg.ToolGatePgAdminUpstream, "/misc/ping")
 }
 
 func (s *Server) redisInsightPing(ctx context.Context) error {
 	cfg := s.liveConfig()
-	return askTool(ctx, cfg.RedisInsightURL, cfg.ToolGateRedisUpstream, "/api/health/")
+	client := toolClient
+	if cfg.ToolGateRedisSocket != "" {
+		// Never the address: Redis Insight without its door is one that does not answer.
+		door := toolgate.SocketTransport(cfg.ToolGateRedisSocket)
+		defer door.CloseIdleConnections()
+		client = &http.Client{Transport: door, CheckRedirect: toolClient.CheckRedirect}
+	}
+	return askTool(ctx, client, cfg.RedisInsightURL, cfg.ToolGateRedisUpstream, "/api/health/")
 }
 
 // toolClient asks only this server itself, so no proxy and no redirect has a part in it.
@@ -234,7 +242,7 @@ var toolClient = &http.Client{
 
 // askTool reports whether pgAdmin or Redis Insight answers. An answer that is no fault of
 // the server is one, also when the address of the question has moved in a newer version.
-func askTool(ctx context.Context, link, upstream, path string) error {
+func askTool(ctx context.Context, client *http.Client, link, upstream, path string) error {
 	switch {
 	case link == "":
 		return platform.ErrNotConfigured
@@ -245,7 +253,7 @@ func askTool(ctx context.Context, link, upstream, path string) error {
 	if err != nil {
 		return err
 	}
-	answer, err := toolClient.Do(request)
+	answer, err := client.Do(request)
 	if err != nil {
 		return err
 	}

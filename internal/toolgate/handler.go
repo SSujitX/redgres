@@ -41,6 +41,7 @@ type Gate struct {
 	SecretFile string
 	checkEvery time.Duration
 	listener   func(netip.AddrPort) (uint32, bool)
+	socket     http.RoundTripper
 }
 
 func NewGate(tool, upstream string, store *Memory, secure bool, consoleURL string) (*Gate, error) {
@@ -69,6 +70,25 @@ func NewGate(tool, upstream string, store *Memory, secure bool, consoleURL strin
 func (g *Gate) UseOrigin(origin *Origin) {
 	if origin != nil {
 		g.Origin = origin
+	}
+}
+
+// UseSocket sends every request to this socket, and none to the address of the tool. Redis Insight
+// asks nobody for a password, so nothing else on the server may reach it.
+func (g *Gate) UseSocket(path string) {
+	if path != "" {
+		g.socket = SocketTransport(path)
+	}
+}
+
+// SocketTransport reaches a tool through its socket, whatever address a request names.
+func SocketTransport(path string) *http.Transport {
+	return &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "unix", path)
+		},
+		MaxIdleConns:    16,
+		IdleConnTimeout: time.Minute,
 	}
 }
 
@@ -115,6 +135,12 @@ func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if secret != "" {
 			req.Header.Set(secretHeader, secret)
+		}
+	}
+	if g.socket != nil {
+		proxy.Transport = g.socket
+		proxy.ErrorHandler = func(w http.ResponseWriter, _ *http.Request, _ error) {
+			refuse(w, "Redis Insight does not answer. If it started just now, try again in a minute. Otherwise start it again on the server, as root: docker restart redgres-redisinsight. If that does not help, run upgrade.sh with --repair.")
 		}
 	}
 	proxy.ServeHTTP(w, r)
