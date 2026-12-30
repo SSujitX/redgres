@@ -500,7 +500,11 @@ func (c PoolCatalog) LockConnect(ctx context.Context, database, owner string) er
 	if err != nil {
 		return err
 	}
-	return c.execSimple(ctx, grant)
+	if err := c.execSimple(ctx, grant); err != nil {
+		return err
+	}
+	c.learnNames(ctx)
+	return nil
 }
 
 type vaultStatement struct {

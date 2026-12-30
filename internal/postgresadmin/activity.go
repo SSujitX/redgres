@@ -1,6 +1,7 @@
 package postgresadmin
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -80,6 +81,7 @@ type Activity struct {
 	// administrator does not belong to: it was never given pg_read_all_stats.
 	SeesAll     bool              `json:"sees_all"`
 	Connections ConnectionsInUse  `json:"connections"`
+	Locks       LocksInUse        `json:"locks"`
 	Sessions    []ActivitySession `json:"sessions"`
 	// More says that there are more such sessions than are in the list.
 	More bool `json:"more"`
@@ -92,6 +94,12 @@ type ConnectionsInUse struct {
 	// Kept is how many of Max only administrators get.
 	Kept      int                 `json:"kept"`
 	Databases []ConnectionsOfBase `json:"databases"`
+}
+
+// LocksInUse is how much of the room is taken that PostgreSQL has for the locks of all
+// databases together.
+type LocksInUse struct {
+	Percent int `json:"percent"`
 }
 
 // ConnectionsOfBase counts the connections to one database: those that run a query, and
@@ -107,7 +115,7 @@ type ConnectionsOfBase struct {
 }
 
 // ActivitySession is one session that runs a query for longer than a second, forgot its
-// transaction, or holds another one back.
+// transaction, holds another one back, or fills the room for locks.
 type ActivitySession struct {
 	// ID names this connection, its transaction and its query. PostgreSQL gives the number
 	// of a process to another one later, and PgBouncer the connection to another program.
@@ -130,6 +138,9 @@ type ActivitySession struct {
 	BlockedBy []int32 `json:"blocked_by"`
 	// Blocks is true when another session waits for this one.
 	Blocks bool `json:"blocks"`
+	// Locks is how many locks it holds while the room for them gets short. It is 0 while
+	// there is enough, and when these are few.
+	Locks int64 `json:"locks"`
 	// Query is the start of the query that runs, or of the last one that ran. Texts in
 	// quotes are left out.
 	Query  string `json:"query"`
@@ -152,6 +163,7 @@ type SessionFacts struct {
 	SinceTransaction         *int64
 	BlockedBy                []int32
 	Blocks                   bool
+	Locks                    int64 // 0 when these are few
 	Query                    []byte
 }
 
@@ -160,6 +172,7 @@ type ActivityFacts struct {
 	At          time.Time
 	SeesAll     bool
 	Connections ConnectionsInUse
+	Locks       LocksInUse
 	Sessions    []SessionFacts // one more than activitySessions when there are more
 }
 
@@ -188,11 +201,13 @@ func (id SessionID) sameQuery(now SessionFacts) bool { return id.QueryStart == n
 //
 // Whoever kept others waiting without a transaction holds a lock of the whole connection
 // (pg_advisory_lock). That is still so while others wait for it, whatever runs in it now.
+// The id of a session that fills the room for locks has no transaction, because such a
+// lock outlives it. It is the same one while it holds many.
 func (id SessionID) sameTransaction(now SessionFacts) bool {
 	if id.TransactionStart > 0 {
 		return id.TransactionStart == now.TransactionStart || now.TransactionStart > 0 && id.sameQuery(now)
 	}
-	return id.sameQuery(now) || now.Blocks
+	return id.sameQuery(now) || now.Blocks || now.Locks > 0
 }
 
 // ParseSessionID reads the id of an ActivitySession.
@@ -227,6 +242,7 @@ const (
 	nothingRunsMessage     = "No query runs in this connection, so there is nothing to cancel. End the connection instead."
 	noConnectionsMessage   = "All connections of PostgreSQL are in use, so Redgres gets none either. It keeps trying."
 	noRoomToMeasureMessage = "All connections of PostgreSQL are in use, so the tables cannot be measured now."
+	noRoomForLocksMessage  = "PostgreSQL has no room for locks left, so Redgres gets no answer from it. It keeps trying."
 )
 
 // SessionGone is a 409: the query or the connection that was shown is over.
@@ -275,6 +291,14 @@ func (e NoConnectionLeft) Error() string { return e.Message }
 
 func (NoConnectionLeft) Unwrap() error { return ErrUnavailable }
 
+// NoRoomForLocks is a 503: PostgreSQL answers, and has no room for the locks that the
+// answer needs.
+type NoRoomForLocks struct{}
+
+func (NoRoomForLocks) Error() string { return noRoomForLocksMessage }
+
+func (NoRoomForLocks) Unwrap() error { return ErrUnavailable }
+
 // mapActivityError tells a full server from one database, or one role, that has as many
 // connections as somebody allowed it (reachable.go).
 func mapActivityError(err error) error {
@@ -287,6 +311,9 @@ func mapActivityError(err error) error {
 			return NoConnectionLeft{Message: adminLimitMessage}
 		}
 		return NoConnectionLeft{Message: noConnectionsMessage}
+	}
+	if noRoomForLocks(err) {
+		return NoRoomForLocks{}
 	}
 	return ErrUnavailable
 }
@@ -305,6 +332,7 @@ type ActivitySource interface {
 	StatementTimes(ctx context.Context) (StatementTimes, error)
 	DatabaseSizes(ctx context.Context) ([]DatabaseSize, error)
 	LargestTables(ctx context.Context, database string, most int) ([]TableUse, error)
+	LockUse(ctx context.Context) (LockUse, error)
 }
 
 // ActivityInventory is what the console offers of it.
@@ -314,6 +342,7 @@ type ActivityInventory interface {
 	EndConnection(ctx context.Context, id SessionID) (EndedSession, error)
 	SlowQueries(ctx context.Context) (SlowQueries, error)
 	LargestTables(ctx context.Context) (LargestTables, error)
+	LockUse(ctx context.Context) (LockUse, error)
 }
 
 // ownSessions are the connections that the console opened as the role of a project, to
@@ -375,6 +404,9 @@ func watchPoolConfig(cfg config.Config, password string) (*pgxpool.Config, error
 		"statement_timeout":   strconv.FormatInt(activityStatement.Milliseconds(), 10),
 		"lock_timeout":        "1000",
 		"transaction_timeout": "0", "idle_session_timeout": "0", "idle_in_transaction_session_timeout": "0",
+		// One plan for each statement, whatever its values are: to make another one,
+		// PostgreSQL may need locks when there is no room for them (activity_locks.go).
+		"plan_cache_mode": "force_generic_plan",
 	} {
 		poolCfg.ConnConfig.RuntimeParams[name] = value
 	}
@@ -424,34 +456,23 @@ func (c PoolCatalog) watched(ctx context.Context, ask func(context.Context, *pgx
 	return ask(work, conn)
 }
 
-const activityServerSQL = `
-SELECT
-	pg_catalog.clock_timestamp(),
-	pg_catalog.pg_has_role('pg_read_all_stats', 'USAGE'),
-	pg_catalog.current_setting('max_connections')::pg_catalog.int4,
-	pg_catalog.current_setting('superuser_reserved_connections')::pg_catalog.int4
-		+ pg_catalog.current_setting('reserved_connections')::pg_catalog.int4
-`
-
 // The administrator may not see what kind of process a hidden session is. It still sees
 // the user, and only sessions of a client have one next to a database.
 const activityConnectionsSQL = `
 SELECT
-	COALESCE(datname::pg_catalog.text, ''),
+	datid,
 	pg_catalog.count(*)::pg_catalog.int4,
 	(pg_catalog.count(*) FILTER (WHERE state = 'active'))::pg_catalog.int4,
-	(pg_catalog.count(*) FILTER (WHERE state LIKE 'idle in transaction%'))::pg_catalog.int4,
-	COALESCE((SELECT pg_catalog.pg_get_userbyid(d.datdba)::pg_catalog.text FROM pg_catalog.pg_database d WHERE d.oid = datid), '')
-FROM pg_catalog.pg_stat_activity
-WHERE datid IS NOT NULL
-  AND usesysid IS NOT NULL
-  AND (backend_type IS NULL OR backend_type = 'client backend')
-GROUP BY datid, datname
+	(pg_catalog.count(*) FILTER (WHERE state LIKE 'idle in transaction%'))::pg_catalog.int4
+FROM pg_catalog.pg_stat_get_activity(NULL)
+WHERE ` + clientSessionSQL + `
+GROUP BY datid
 ORDER BY 2 DESC, 1
 LIMIT 500
 `
 
-// sessionColumns are the facts about one row s of pg_stat_activity and its role r. The
+// sessionColumns are the facts about one row s of pg_stat_get_activity, which is what
+// stands behind pg_stat_activity, without the names (activity_locks.go says why). The
 // number of a process, its three starts and the query leave PostgreSQL in one row, so they
 // belong together. Times are whole microseconds: rounded ones could never be compared
 // again. Of the query it takes queryBytes, and counts bytes and not letters, because
@@ -459,10 +480,8 @@ LIMIT 500
 const sessionColumns = `
 	s.pid,
 	COALESCE(s.backend_type, ''),
-	COALESCE(s.datname::pg_catalog.text, ''),
-	COALESCE(s.usename::pg_catalog.text, ''),
-	COALESCE(r.rolsuper, false),
-	COALESCE(r.rolreplication, false),
+	COALESCE(s.datid, 0::pg_catalog.oid),
+	COALESCE(s.usesysid, 0::pg_catalog.oid),
 	COALESCE(pg_catalog.pg_has_role(s.usesysid, 'USAGE'), false),
 	COALESCE(s.application_name, ''),
 	COALESCE(pg_catalog.host(s.client_addr), 'local'),
@@ -477,27 +496,35 @@ const sessionColumns = `
 	COALESCE(pg_catalog.substring(pg_catalog.textsend(s.query), 1, 4096), '')`
 
 // Whoever holds another one back is in the list, whatever it does: that is mostly a
-// transaction that nobody ended. pg_blocking_pids looks through all locks, so it is only
-// asked for a session that waits for one.
+// transaction that nobody ended. So is whoever fills the room for locks. pg_blocking_pids
+// looks through all locks, so it is only asked for a session that waits for one, and the
+// locks are only counted when $4 says that the room for them gets short.
 const activitySessionsSQL = `
 WITH seen AS MATERIALIZED (
 	SELECT a.*, CASE WHEN a.wait_event_type = 'Lock' THEN pg_catalog.pg_blocking_pids(a.pid) ELSE '{}' END AS blocked_by
-	FROM pg_catalog.pg_stat_activity a
+	FROM pg_catalog.pg_stat_get_activity(NULL) a
 	WHERE a.pid <> pg_catalog.pg_backend_pid()
 ), holders AS MATERIALIZED (
 	SELECT DISTINCT pg_catalog.unnest(blocked_by) AS pid FROM seen
+), crowd AS MATERIALIZED (
+	SELECT pid, pg_catalog.count(*) AS locks
+	FROM (` + heldLocksSQL + ` AND $4::pg_catalog.bool) held
+	GROUP BY pid
+	HAVING pg_catalog.count(*) > ` + lockShareSQL + `
 )
 SELECT ` + sessionColumns + `,
 	s.blocked_by,
-	h.pid IS NOT NULL
+	h.pid IS NOT NULL,
+	COALESCE(c.locks, 0)
 FROM seen s
 LEFT JOIN holders h ON h.pid = s.pid
-LEFT JOIN pg_catalog.pg_roles r ON r.oid = s.usesysid
+LEFT JOIN crowd c ON c.pid = s.pid
 WHERE h.pid IS NOT NULL
+   OR c.pid IS NOT NULL
    OR (s.backend_type IN ('client backend', 'autovacuum worker') AND (
 	(s.state IN ('active', 'fastpath function call') AND s.query_start <= pg_catalog.clock_timestamp() - pg_catalog.make_interval(secs => $1))
 	OR (s.state LIKE 'idle in transaction%' AND s.state_change <= pg_catalog.clock_timestamp() - pg_catalog.make_interval(secs => $2))))
-ORDER BY (h.pid IS NOT NULL) DESC, LEAST(s.query_start, s.state_change), s.pid
+ORDER BY (h.pid IS NOT NULL) DESC, c.locks DESC NULLS LAST, LEAST(s.query_start, s.state_change), s.pid
 LIMIT $3
 `
 
@@ -507,20 +534,19 @@ const (
   AND (EXTRACT(EPOCH FROM s.backend_start) * 1000000)::pg_catalog.int8 = $2`
 
 	// inTheWaySQL is true while another session waits for this one.
-	inTheWaySQL = `EXISTS (SELECT FROM pg_catalog.pg_stat_activity w WHERE w.wait_event_type = 'Lock' AND s.pid = ANY (pg_catalog.pg_blocking_pids(w.pid)))`
+	inTheWaySQL = `EXISTS (SELECT FROM pg_catalog.pg_stat_get_activity(NULL) w WHERE w.wait_event_type = 'Lock' AND s.pid = ANY (pg_catalog.pg_blocking_pids(w.pid)))`
 
-	sameQuerySQL = `(EXTRACT(EPOCH FROM s.query_start) * 1000000)::pg_catalog.int8 = $3`
+	sameQuerySQL = `(EXTRACT(EPOCH FROM s.query_start) * 1000000)::pg_catalog.int8 = $4`
 
 	// sameTransactionSQL is SessionID.sameTransaction.
-	sameTransactionSQL = `CASE WHEN $4::pg_catalog.int8 > 0
-	THEN (EXTRACT(EPOCH FROM s.xact_start) * 1000000)::pg_catalog.int8 = $4 OR s.xact_start IS NOT NULL AND ` + sameQuerySQL + `
-	ELSE ` + sameQuerySQL + ` OR ` + inTheWaySQL + ` END`
+	sameTransactionSQL = `CASE WHEN $5::pg_catalog.int8 > 0
+	THEN (EXTRACT(EPOCH FROM s.xact_start) * 1000000)::pg_catalog.int8 = $5 OR s.xact_start IS NOT NULL AND ` + sameQuerySQL + `
+	ELSE ` + sameQuerySQL + ` OR ` + inTheWaySQL + ` OR ` + ownLocksSQL + ` > 0 END`
 )
 
 const sessionNowSQL = `
-SELECT ` + sessionColumns + `, '{}'::pg_catalog.int4[], ` + inTheWaySQL + `
-FROM pg_catalog.pg_stat_activity s
-LEFT JOIN pg_catalog.pg_roles r ON r.oid = s.usesysid
+SELECT ` + sessionColumns + `, '{}'::pg_catalog.int4[], ` + inTheWaySQL + `, ` + ownLocksSQL + `
+FROM pg_catalog.pg_stat_get_activity($1) s
 WHERE ` + sameConnectionSQL
 
 // The question and the signal are one statement. PostgreSQL itself looks at a process
@@ -528,14 +554,13 @@ WHERE ` + sameConnectionSQL
 // the number could change hands.
 //
 // PostgreSQL also refuses the session of a superuser, and one of a role that the
-// administrator does not belong to. Asked first, that is an answer and not an error.
+// administrator does not belong to. Asked first, that is an answer and not an error. $3
+// are the roles that are no superuser and not for replication, asked just before.
 const signalSessionSQL = `
-FROM pg_catalog.pg_stat_activity s
-JOIN pg_catalog.pg_roles r ON r.oid = s.usesysid
+FROM pg_catalog.pg_stat_get_activity($1) s
 WHERE ` + sameConnectionSQL + `
   AND s.backend_type = 'client backend'
-  AND NOT r.rolsuper
-  AND NOT r.rolreplication
+  AND s.usesysid = ANY ($3::pg_catalog.oid[])
   AND pg_catalog.pg_has_role(s.usesysid, 'USAGE')
   AND `
 
@@ -544,41 +569,71 @@ const (
 	endSessionSQL  = `SELECT pg_catalog.pg_terminate_backend(s.pid)` + signalSessionSQL + sameTransactionSQL
 )
 
-func scanSession(row pgx.CollectableRow) (SessionFacts, error) {
-	var facts SessionFacts
-	err := row.Scan(&facts.PID, &facts.Backend, &facts.Database, &facts.User, &facts.Superuser, &facts.Replicates, &facts.Member,
-		&facts.Program, &facts.Client, &facts.State, &facts.WaitType, &facts.BackendStart, &facts.TransactionStart, &facts.QueryStart,
-		&facts.SinceQuery, &facts.SinceState, &facts.SinceTransaction, &facts.Query, &facts.BlockedBy, &facts.Blocks)
-	return facts, err
+// scanSession is how pgx reads one session. The names come from known.
+func scanSession(known names) pgx.RowToFunc[SessionFacts] {
+	return func(row pgx.CollectableRow) (SessionFacts, error) {
+		var facts SessionFacts
+		var database, role uint32
+		err := row.Scan(&facts.PID, &facts.Backend, &database, &role, &facts.Member,
+			&facts.Program, &facts.Client, &facts.State, &facts.WaitType, &facts.BackendStart, &facts.TransactionStart, &facts.QueryStart,
+			&facts.SinceQuery, &facts.SinceState, &facts.SinceTransaction, &facts.Query, &facts.BlockedBy, &facts.Blocks, &facts.Locks)
+		known.complete(&facts, database, role)
+		return facts, err
+	}
 }
 
-// ActivityNow asks three questions in one go. PostgreSQL answers them in one transaction,
-// and there the list of the sessions stays the same.
+func askServer(ctx context.Context, conn *pgxpool.Conn) (ActivityFacts, lockCount, error) {
+	var out ActivityFacts
+	var locks lockCount
+	err := conn.QueryRow(ctx, activityServerSQL).Scan(&out.At, &out.SeesAll, &out.Connections.Max, &out.Connections.Kept,
+		&locks.taken, &locks.room, &locks.database, &locks.role, &locks.asker.PID, &locks.asker.BackendStart)
+	out.Locks.Percent = locks.percent()
+	return out, locks, err
+}
+
+// ActivityNow asks for the connections and the sessions in one go. PostgreSQL answers both
+// in one transaction, and there the list of the sessions stays the same.
 func (c PoolCatalog) ActivityNow(ctx context.Context) (ActivityFacts, error) {
 	var out ActivityFacts
 	err := c.watched(ctx, func(ctx context.Context, conn *pgxpool.Conn) error {
+		known, err := c.namesNow(ctx, conn)
+		if err != nil {
+			return mapActivityError(err)
+		}
+		var locks lockCount
+		if out, locks, err = askServer(ctx, conn); err != nil {
+			return mapActivityError(err)
+		}
 		batch := &pgx.Batch{}
-		batch.Queue(activityServerSQL)
 		batch.Queue(activityConnectionsSQL)
-		batch.Queue(activitySessionsSQL, QuerySlow.Seconds(), TransactionForgotten.Seconds(), activitySessions+1)
+		batch.Queue(activitySessionsSQL, QuerySlow.Seconds(), TransactionForgotten.Seconds(), activitySessions+1, locks.crowded())
 		answers := conn.SendBatch(ctx, batch)
 		defer answers.Close()
 
-		use := &out.Connections
-		if err := answers.QueryRow().Scan(&out.At, &out.SeesAll, &use.Max, &use.Kept); err != nil {
-			return mapActivityError(err)
-		}
 		rows, err := answers.Query()
 		if err != nil {
 			return mapActivityError(err)
 		}
-		if use.Databases, err = pgx.CollectRows(rows, pgx.RowToStructByPos[ConnectionsOfBase]); err != nil {
+		out.Connections.Databases, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (ConnectionsOfBase, error) {
+			var one ConnectionsOfBase
+			var database uint32
+			err := row.Scan(&database, &one.Used, &one.Running, &one.Open)
+			base, named := known.bases[database]
+			if one.Database, one.Owner = base.name, base.owner; !named {
+				one.Database = unnamed
+			}
+			return one, err
+		})
+		if err != nil {
 			return mapActivityError(err)
 		}
+		slices.SortStableFunc(out.Connections.Databases, func(a, b ConnectionsOfBase) int {
+			return cmp.Or(cmp.Compare(b.Used, a.Used), cmp.Compare(a.Database, b.Database))
+		})
 		if rows, err = answers.Query(); err != nil {
 			return mapActivityError(err)
 		}
-		if out.Sessions, err = pgx.CollectRows(rows, scanSession); err != nil {
+		if out.Sessions, err = pgx.CollectRows(rows, scanSession(known)); err != nil {
 			return mapActivityError(err)
 		}
 		return nil
@@ -595,11 +650,15 @@ func (c PoolCatalog) ActivityNow(ctx context.Context) (ActivityFacts, error) {
 func (c PoolCatalog) SessionNow(ctx context.Context, id SessionID) (SessionFacts, error) {
 	var facts SessionFacts
 	err := c.watched(ctx, func(ctx context.Context, conn *pgxpool.Conn) error {
+		known, err := c.namesNow(ctx, conn)
+		if err != nil {
+			return mapActivityError(err)
+		}
 		rows, err := conn.Query(ctx, sessionNowSQL, id.PID, id.BackendStart)
 		if err != nil {
 			return mapActivityError(err)
 		}
-		facts, err = pgx.CollectOneRow(rows, scanSession)
+		facts, err = pgx.CollectOneRow(rows, scanSession(known))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -616,17 +675,21 @@ func (c PoolCatalog) SessionNow(ctx context.Context, id SessionID) (SessionFacts
 }
 
 func (c PoolCatalog) CancelQuery(ctx context.Context, id SessionID) (bool, error) {
-	return c.signalSession(ctx, cancelQuerySQL, id.PID, id.BackendStart, id.QueryStart)
+	return c.signalSession(ctx, cancelQuerySQL, id, id.QueryStart)
 }
 
 func (c PoolCatalog) EndSession(ctx context.Context, id SessionID) (bool, error) {
-	return c.signalSession(ctx, endSessionSQL, id.PID, id.BackendStart, id.QueryStart, id.TransactionStart)
+	return c.signalSession(ctx, endSessionSQL, id, id.QueryStart, id.TransactionStart)
 }
 
-func (c PoolCatalog) signalSession(ctx context.Context, sql string, args ...any) (bool, error) {
+func (c PoolCatalog) signalSession(ctx context.Context, sql string, id SessionID, starts ...any) (bool, error) {
 	var sent bool
 	err := c.watched(ctx, func(ctx context.Context, conn *pgxpool.Conn) error {
-		err := conn.QueryRow(ctx, sql, args...).Scan(&sent)
+		known, err := c.namesNow(ctx, conn)
+		if err != nil {
+			return mapActivityError(err)
+		}
+		err = conn.QueryRow(ctx, sql, append([]any{id.PID, id.BackendStart, known.ordinary()}, starts...)...).Scan(&sent)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return mapActivityError(err)
 		}
@@ -704,6 +767,10 @@ func (p Policy) session(facts SessionFacts) ActivitySession {
 		Waits:              facts.waits(),
 		BlockedBy:          []int32{},
 		Blocks:             facts.Blocks,
+		Locks:              facts.Locks,
+	}
+	if facts.Locks > 0 {
+		out.ID = SessionID{PID: facts.PID, BackendStart: facts.BackendStart, QueryStart: facts.QueryStart}.String()
 	}
 	if out.State == SessionRuns {
 		out.Seconds = facts.SinceQuery
@@ -737,7 +804,7 @@ func (s *Service) Activity(ctx context.Context) (Activity, error) {
 	if err != nil {
 		return Activity{}, mapCatalogError(err)
 	}
-	out := Activity{At: facts.At.UTC(), SeesAll: facts.SeesAll, Connections: facts.Connections, Sessions: []ActivitySession{}}
+	out := Activity{At: facts.At.UTC(), SeesAll: facts.SeesAll, Connections: facts.Connections, Locks: facts.Locks, Sessions: []ActivitySession{}}
 	if len(facts.Sessions) > activitySessions {
 		facts.Sessions, out.More = facts.Sessions[:activitySessions], true
 	}
@@ -746,8 +813,8 @@ func (s *Service) Activity(ctx context.Context) (Activity, error) {
 	}
 	out.Connections.Databases = []ConnectionsOfBase{}
 	for _, base := range facts.Connections.Databases {
-		// Somebody is connected, so it is open for connections.
-		base.Project = s.policy.Manageable(CatalogRow{Name: base.Database, Owner: base.Owner, AllowConn: true})
+		// Somebody is connected, so it is open for connections. One without a name has no owner here.
+		base.Project = base.Owner != "" && s.policy.Manageable(CatalogRow{Name: base.Database, Owner: base.Owner, AllowConn: true})
 		base.Database = readable(base.Database)
 		out.Connections.Used += base.Used
 		out.Connections.Databases = append(out.Connections.Databases, base)

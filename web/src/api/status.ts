@@ -23,6 +23,9 @@ export type Finding = {
     security?: number;
     reason?: string;
     address?: string;
+    /** Whose locks these are. A message to another place does not name them. */
+    database?: string;
+    user?: string;
     /** So far back nobody signed in from the address. */
     days?: number;
     at?: string;
@@ -51,7 +54,16 @@ const componentStates = {
   tool_links: new Set(["ok", "unavailable", "not_configured", "set_up"]),
 } as const;
 /** Why a part is unavailable. Only the first says that nobody answered. */
-const unavailableReasons = new Set(["unreachable", "too_many_connections", "starting", "auth_failed", "permission_denied", "wrong_version", "busy"]);
+const unavailableReasons = new Set([
+  "unreachable",
+  "too_many_connections",
+  "locks_full",
+  "starting",
+  "auth_failed",
+  "permission_denied",
+  "wrong_version",
+  "busy",
+]);
 const componentKeys = new Set(["id", "state", "reason"]);
 const payloadKeys = new Set(["components", "findings", "request_id"]);
 const requestIDPattern = /^[0-9a-f]{32}$/;

@@ -273,6 +273,15 @@ export function PostgresConnect() {
         </Term>
       </Terms>
       <p>
+        <b>At the pooled port, leave nothing behind in a connection.</b> Most of what a program sets with{" "}
+        <code>SET</code>, a temporary table and a lock of <code>pg_advisory_lock</code> stay in the connection to
+        PostgreSQL. PgBouncer gives that one to the next request of the same website, which can then find the time
+        limit, the table or the customer of somebody else there. The next request of your program may get another
+        connection, without any of it. Inside a transaction use <code>SET LOCAL</code>,{" "}
+        <code>CREATE TEMP TABLE … ON COMMIT DROP</code> and <code>pg_advisory_xact_lock</code>: they end with it. If you
+        cannot change the program, give it the direct URL.
+      </p>
+      <p>
         A usual setup is pooled for the running application and direct for its migrations. Many finished applications
         migrate by themselves when they start. Look for a second setting for the direct URL, such as{" "}
         <code>DIRECT_DATABASE_URL</code> of Umami. If there is only one, give it the direct URL. If you installed
@@ -392,8 +401,10 @@ export function PostgresConnect() {
       </p>
       <p>
         Two more limits protect the websites from each other. A transaction that was opened and then does nothing for 10
-        minutes is ended, because it holds its connection and its locks. And the temporary files of one query may take a
-        tenth of the disk. A project can lift the first one for its user, with{" "}
+        minutes is ended, because it holds its connection and its locks. And the temporary files of one process of
+        PostgreSQL may take a tenth of the disk. Each connection is a process, and a large query can use some more. So a
+        website with many large queries at once can still fill the disk, and what it stores has no limit at all. Redgres
+        warns you when less than a tenth of the disk is free. A project can lift the first limit for its user, with{" "}
         <code>ALTER ROLE CURRENT_USER SET idle_in_transaction_session_timeout = 0</code>. That counts for new
         connections, and on the pooled port after an hour at most, because PgBouncer goes on with the ones it has.
         Neither of the two ends a backup, or a restore in the console.
@@ -872,6 +883,13 @@ echo $pdo->query('SELECT now()')->fetchColumn();`}
           condition. If it happens while you bring data in, see{" "}
           <DocLink to="postgres-move-in" at="What can go wrong">
             What can go wrong
+          </DocLink>
+          .
+        </Term>
+        <Term name="Out of shared memory">
+          One website has taken all the room that PostgreSQL has for locks. See{" "}
+          <DocLink to="postgres-slow" at="The room for locks is used up">
+            The room for locks is used up
           </DocLink>
           .
         </Term>
@@ -1501,6 +1519,35 @@ export function PostgresSlow() {
       </ol>
       <p>In a hurry this ends all connections of one user. Its application connects again:</p>
       <Cmd id="postgres-terminate-user" />
+      <H2>The room for locks is used up</H2>
+      <p>
+        PostgreSQL has room for a fixed number of locks. All databases share it, and there is no limit for one user.
+        When one website has taken all of it, the others get the error “out of shared memory”, and nobody can sign in
+        any more. The hint that comes with it names <code>max_locks_per_transaction</code>.
+      </p>
+      <p>
+        From half of the room on, the page shows who holds many of them: <b>Holds 9,000 locks</b>. Choose{" "}
+        <Ui>End connection</Ui>, and they are free again. Redgres keeps a connection of its own for this page, so it
+        works also when there is no room left. If it gets no answer all the same, restart PostgreSQL on the page{" "}
+        <Ui>Updates and clean-up</Ui>. That ends all connections.
+      </p>
+      <p>Then look at the application, or it takes them again. These need many locks:</p>
+      <ul>
+        <li>
+          <code>pg_advisory_lock</code>, when the program does not give the locks back. They last as long as the
+          connection. Those of <code>pg_advisory_xact_lock</code> end with the transaction.
+        </li>
+        <li>
+          One transaction that makes, changes or deletes thousands of tables or partitions. Let it do fewer at once.
+        </li>
+        <li>A dump of a database with many thousands of tables. It needs one lock for each, until it is done.</li>
+      </ul>
+      <p>
+        If your data needs that many, give PostgreSQL more room. The number counts from its next restart, on the page{" "}
+        <Ui>Updates and clean-up</Ui>:
+      </p>
+      <Cmd id="postgres-shell" />
+      <Example title="In psql">{"ALTER SYSTEM SET max_locks_per_transaction = 256;"}</Example>
       <H2>What takes the most time</H2>
       <p>
         A query that takes a hundredth of a second and runs a million times costs more than one slow report.{" "}

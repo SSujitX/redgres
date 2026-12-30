@@ -174,6 +174,26 @@ it("says what to do when not even this page gets a connection", async () => {
   expect(screen.queryByRole("button", { name: "What to do" })).not.toBeInTheDocument();
 });
 
+it("says who fills the room for locks, and leads to what to do, also when it gets no answer", async () => {
+  answers.now = { ...now, locks: { percent: 82 }, sessions: [{ ...session, id: "7-1-0-1", state: "idle", transaction_seconds: null, locks: 9000 }] };
+  show();
+  const row = (await screen.findByRole("heading", { level: 3, name: "Holds 9,000 locks" })).closest("li")!;
+  expect(row).toHaveTextContent("Nothing runs in it.");
+  const warning = screen.getByText(/^The room for locks is 82% used\. All databases share it\./);
+  fireEvent.click(within(warning).getByRole("button", { name: "What to do" }));
+  fireEvent.click(within(row).getByRole("button", { name: "End connection of shop_app in shop, process 7" }));
+  expect(screen.getByRole("dialog", { name: "End this connection?" })).toHaveTextContent("Locks9,000");
+  cleanup();
+
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => Response.json({ error: { code: "dependency_unavailable", message: "No room.", fields: { reason: "locks_full" } } }, { status: 503 })),
+  );
+  show();
+  fireEvent.click(within(await screen.findByRole("alert")).getByRole("button", { name: "What to do" }));
+  expect(went.article.mock.calls).toEqual(Array(2).fill([slowArticle, headingPlace(slowHeadings.locks)]));
+});
+
 it("leads only to passages that there are", () => {
   expect(lookupDoc(slowArticle)?.headings).toEqual(expect.arrayContaining(Object.values(slowHeadings)));
   expect(lookupDoc(byHand.article)?.headings).toContain(byHand.heading);
