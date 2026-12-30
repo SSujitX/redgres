@@ -20,6 +20,11 @@ const (
 	uploadKeyHeader = "X-Redgres-Upload"
 	uploadKeyLife   = 24 * time.Hour
 
+	// toldBytes of a file end with the salt of its password, which is another one in every
+	// download. What follows is the key locked with the password, and whoever has that can
+	// try passwords.
+	toldBytes = 54
+
 	setupRestoring = "A backup is being restored on this server. Look into its terminal."
 	setupKeyGone   = "This page cannot go on with the file. Open the setup link again."
 
@@ -93,6 +98,7 @@ func (s *Server) handleSetupFile(w http.ResponseWriter, r *http.Request) {
 		Token     string `json:"token"`
 		Name      string `json:"name"`
 		SizeBytes int64  `json:"size_bytes"`
+		Begins    []byte `json:"begins"`
 	}
 	now := time.Now().UTC()
 	if !s.readSetup(w, r, maxSetupBytes, &body) || !s.checkSetupLink(w, r, body.Token, now) || !s.setupIsFree(w, r) || !s.backupsReady(w, r, false) {
@@ -105,9 +111,9 @@ func (s *Server) handleSetupFile(w http.ResponseWriter, r *http.Request) {
 			s.writeError(w, r, http.StatusNotFound, CodeNotFound, fileGone)
 			return
 		}
-		body.Name, body.SizeBytes = here.Name, here.SizeBytes
+		body.Name, body.SizeBytes, body.Begins = here.Name, here.SizeBytes, nil
 	}
-	file, received, ok := s.beginFile(w, r, body.Name, body.SizeBytes)
+	file, received, ok := s.beginFile(w, r, body.Name, body.SizeBytes, body.Begins)
 	if !ok {
 		return
 	}
@@ -119,8 +125,14 @@ func (s *Server) handleSetupFile(w http.ResponseWriter, r *http.Request) {
 		s.writeIncomingError(w, r, err)
 		return
 	}
+	// The page may go on with the key alone, and has to know which file is here.
+	begins, err := s.firstOfIncoming(file, toldBytes)
+	if err != nil {
+		s.writeIncomingError(w, r, err)
+		return
+	}
 	answer := beganFile(r, file, received)
-	answer["key"], answer["name"], answer["size_bytes"] = key, file.Name, file.Bytes
+	answer["key"], answer["name"], answer["size_bytes"], answer["begins"] = key, file.Name, file.Bytes, begins
 	s.writeJSON(w, r, http.StatusOK, answer)
 }
 

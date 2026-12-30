@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -56,6 +57,8 @@ const (
 
 	maxFileName  = 255
 	maxFileBytes = 1 << 50
+	// maxFirstBytes is what the browser may say about how a file begins.
+	maxFirstBytes = 1 << 10
 
 	fileGone    = "This file is not here any more. Choose it again."
 	fileBusy    = "The file is being opened. Wait until that is over."
@@ -254,13 +257,18 @@ func (s *Server) writeNoRoom(w http.ResponseWriter, r *http.Request, needed, fre
 
 // beginFile is the first step of both pages. It returns the file that the browser
 // sends from now on, or answers the request.
-func (s *Server) beginFile(w http.ResponseWriter, r *http.Request, name string, size int64) (*incomingFile, int64, bool) {
+// first is how the file begins, empty when the page does not know: a backup that is
+// downloaded twice has the same name and size, but is locked differently each time.
+func (s *Server) beginFile(w http.ResponseWriter, r *http.Request, name string, size int64, first []byte) (*incomingFile, int64, bool) {
 	fields := map[string]string{}
 	if !validFileName(name) {
 		fields["name"] = "invalid"
 	}
 	if size < 1 || size > maxFileBytes {
 		fields["size_bytes"] = "invalid"
+	}
+	if len(first) > maxFirstBytes {
+		fields["begins"] = "invalid"
 	}
 	if len(fields) > 0 {
 		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, "This file cannot be sent", fields)
@@ -282,11 +290,21 @@ func (s *Server) beginFile(w http.ResponseWriter, r *http.Request, name string, 
 		return nil, 0, false
 	}
 	received, freed := int64(0), int64(0)
-	goesOn := file != nil && file.Name == name && file.Bytes == size && !file.useless()
-	if goesOn {
+	if file != nil {
 		received = s.receivedBytes(file)
-	} else if file != nil {
-		freed = s.receivedBytes(file)
+	}
+	// Without a byte of it there is nothing to go on with, and the first piece of another
+	// window may be on its way.
+	goesOn := received > 0 && file.Name == name && file.Bytes == size && !file.useless()
+	if goesOn {
+		here, err := s.firstOfIncoming(file, len(first))
+		if err != nil {
+			return fail(err)
+		}
+		goesOn = bytes.HasPrefix(first, here)
+	}
+	if !goesOn {
+		received, freed = 0, received
 	}
 	// It is there twice until it is open: locked, and with what is in it.
 	if free := b.host.free(existingFolder(b.host.incoming)); free != nil && received < size {
@@ -312,6 +330,23 @@ func (s *Server) beginFile(w http.ResponseWriter, r *http.Request, name string, 
 	}
 	b.incoming.file = file
 	return file, 0, true
+}
+
+// firstOfIncoming returns the first bytes of the file, at most n, or fewer when no more
+// have arrived. The part comes first, because the last piece gives it its other name.
+func (s *Server) firstOfIncoming(file *incomingFile, n int) ([]byte, error) {
+	for _, ending := range []string{endingPart, endingFile} {
+		in, err := securefile.OpenRegular(s.incomingPath(file.ID, ending), os.O_RDONLY, 0)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		defer in.Close()
+		return io.ReadAll(io.LimitReader(in, int64(n)))
+	}
+	return []byte{}, nil
 }
 
 // useless reports a failure after which the same file cannot help any more: it has
@@ -463,6 +498,7 @@ func (s *Server) handleBackupFile(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Name      string `json:"name"`
 		SizeBytes int64  `json:"size_bytes"`
+		Begins    []byte `json:"begins"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		s.writeDecodeError(w, r, err)
@@ -471,7 +507,7 @@ func (s *Server) handleBackupFile(w http.ResponseWriter, r *http.Request) {
 	if !s.backupsReady(w, r, false) {
 		return
 	}
-	file, received, ok := s.beginFile(w, r, body.Name, body.SizeBytes)
+	file, received, ok := s.beginFile(w, r, body.Name, body.SizeBytes, body.Begins)
 	if !ok {
 		return
 	}

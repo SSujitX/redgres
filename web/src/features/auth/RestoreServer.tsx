@@ -103,7 +103,8 @@ export default function RestoreServer({ upload, onBack }: RestoreServerProps) {
           intro={
             <>
               The server has {part ? "a part of " : ""}
-              <span className="identifier">{displayText(here.name)}</span>. The other file takes its place.
+              <span className="identifier">{displayText(here.name)}</span>.{" "}
+              {other.name === here.name ? "This one has the same name, but it is another file. It" : "The other file"} takes its place.
             </>
           }
           confirmLabel="Send the other file"

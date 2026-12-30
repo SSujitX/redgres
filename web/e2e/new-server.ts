@@ -9,16 +9,16 @@ const requestId = "0".repeat(32);
 
 export const databases = ["analytics", "billing", "blog", "crm", "forum", "inventory", "mail_queue", "newsletter", "notes", "storefront", "tickets", "wiki"];
 
-/** What the browser is given to choose. `bytes` is its size. */
-export function backupFile(name = "redgres-db1-2026-12-25.age", bytes = 4_096) {
+/** What the browser is given to choose. `bytes` is its size, and `salt` differs in each download. */
+export function backupFile(name = "redgres-db1-2026-12-25.age", bytes = 4_096, salt = "a") {
   const buffer = Buffer.alloc(bytes, 7);
-  buffer.write("age-encryption.org/v1\n");
+  buffer.write(`age-encryption.org/v1\n-> scrypt ${salt.repeat(22)} 17\n`);
   return { name, mimeType: "application/octet-stream", buffer };
 }
 
 export type NewServer = {
-  /** What is on the server. */
-  file: { name: string; size: number; received: number } | null;
+  /** What is on the server. `begins` has its first bytes, as the page told them. */
+  file: { name: string; size: number; received: number; begins?: string } | null;
   /** What GET says instead of that, once root has begun. */
   restore: Partial<SetupFile> | null;
   /** The service is away: no request gets an answer. */
@@ -62,22 +62,25 @@ async function answer(server: NewServer, route: Route) {
     return route.abort("connectionrefused");
   }
   if (request.method() === "POST") {
-    const body = request.postDataJSON() as { token: string; name?: string; size_bytes?: number };
+    const body = request.postDataJSON() as { token: string; name?: string; size_bytes?: number; begins?: string };
     server.begun.push(body);
     if (server.refusal) {
       return route.fulfill(server.refusal);
     }
     const { file } = server;
-    if (body.name && (file?.name !== body.name || file.size !== body.size_bytes)) {
-      server.file = { name: body.name, size: body.size_bytes ?? 0, received: 0 };
+    if (body.name && (file?.name !== body.name || file.size !== body.size_bytes || (file.begins ?? body.begins) !== body.begins)) {
+      server.file = { name: body.name, size: body.size_bytes ?? 0, received: 0, begins: body.begins };
     }
     if (server.file === null) {
       return route.fulfill(failure(404, "not_found", "This file is not here any more. Choose it again."));
     }
     server.key = `${server.begun.length}`.padStart(43, "k");
     const { name, size, received } = server.file;
+    const begins = Buffer.from(server.file.begins ?? "", "base64")
+      .subarray(0, Math.min(received, 54))
+      .toString("base64");
     return route.fulfill({
-      json: { id: "f".repeat(32), key: server.key, name, size_bytes: size, received_bytes: received, piece_bytes: 1_024, request_id: requestId },
+      json: { id: "f".repeat(32), key: server.key, name, size_bytes: size, received_bytes: received, piece_bytes: 1_024, begins, request_id: requestId },
     });
   }
   if (request.headers()["x-redgres-upload"] !== server.key) {
