@@ -14,7 +14,7 @@ Open `Redgres.code-workspace`. Use one writing command per checkout: `/start-red
 
 ## Boundary and language
 
-Redgres is a self-hosted, single-owner control plane for one PostgreSQL cluster and one Redis instance—not a public DBaaS or replacement for pgAdmin/RedisInsight. `docs/TRACEABILITY.md` owns current implementation status; every group is Partial until its listed evidence is accepted.
+Redgres is a self-hosted, single-owner control plane for one PostgreSQL cluster and one Redis instance—not a public DBaaS or replacement for pgAdmin/RedisInsight. `docs/TRACEABILITY.md` owns current implementation status; a group is Partial until its listed evidence is accepted, then Accepted with the version that accepted it (1.6.3 onward).
 
 Qualify **user** as owner, PostgreSQL role, or Redis ACL user. Prefer **project database/role**, **Redis ACL user**, **direct** (5432), **pooled** (6432), **vault** (`database_console_vault`), **control state** (SQLite; no project credentials), and **protected resource**. `redis-admin` manages ACLs; `redis-insight` explores data. Put new terms in `docs/GLOSSARY.md`; do not recreate `CONTEXT.md`.
 
@@ -47,7 +47,7 @@ Read-only parity sources are `D:\code\github\database-app` (PostgreSQL) and `D:\
 
 1. Browser/admin origins bind loopback behind Cloudflare Tunnel + Access; origin ports stay private, except 8989 for the owner's address until the domain works (ADR-024). Root holds these ports all the time, so that no other account can take one (ADR-038).
 2. Tunnel excludes ordinary PostgreSQL/Redis clients; raw endpoints use DNS-only records and end-to-end TLS.
-3. Passwords, credential URLs, session/CSRF/tunnel/DNS tokens, API keys, and private keys never enter logs, audits, caches, browser storage, or later responses; server storage is limited to documented mode-0600 secret files.
+3. Passwords, credential URLs, session/CSRF/tunnel/DNS tokens, API keys, and private keys never enter logs, audits, caches, browser storage, or later responses; server storage is limited to documented mode-0600 secret files. A credential for a stopped or restarting service goes out only after the kernel confirms root or the web account holds that port (ADR-003).
 4. Credential responses are `Cache-Control: no-store`; UI clears them on dismiss, navigation, and selection change.
 5. Preserve Fernet-vault and `SESSION_SECRET` compatibility until copied-record tests prove migration safety.
 6. PostgreSQL destructive actions default off and protect system/state/admin databases, roles, and the configured deny-list.
