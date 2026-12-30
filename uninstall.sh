@@ -477,10 +477,21 @@ redgres_uninstall_other_postgres_packages() {
 }
 
 # Asks dnf about the installed packages. Without the repositories and with a cache of its own
-# it does not wait for another dnf, which can hold the common one for minutes. ARGS: OPTION...
+# it does not wait for another dnf, which can hold the common one for minutes. ARGS: FORMAT OPTION...
 redgres_uninstall_ask_dnf() {
+  local format="$1"
+  shift
   timeout 60 "${REDGRES_UNINSTALL_DNF:-dnf}" -C -q --disablerepo='*' --setopt=cachedir="${UNINSTALL_TMP:-/tmp}/dnf" \
-    repoquery "$@" --qf '%{name}' 2>/dev/null </dev/null
+    repoquery "$@" --qf "${format}" 2>/dev/null </dev/null
+}
+
+# The packages that somebody chose by hand. dnf counts what a killed run of ours brought among
+# them, although it knows no reason for those. It knows none for a package that came with rpm
+# alone either, so the record decides. ARGS: [ROOT]
+redgres_uninstall_dnf_chosen() {
+  local rows
+  rows="$(redgres_uninstall_ask_dnf '%{reason} %{name}' --userinstalled)" || return 1
+  { grep -Fxv -f <(redgres_uninstall_brought "${1:-}" | sed 's/^/unknown /') <<<"${rows}" || true; } | sed 's/^[^ ]* //'
 }
 
 # AlmaLinux: true when something the owner installed needs the client library that came with
@@ -492,8 +503,8 @@ redgres_uninstall_libpq_needed() {
     asked="$(sed -n 's/^asked //p' "${1:-}/var/lib/redgres-install/brought")"
   [[ -z "${UNINSTALL_POSTGRES_MAJOR}" ]] || ours="postgresql${UNINSTALL_POSTGRES_MAJOR}(-|\$)"
   [[ "${UNINSTALL_PURGE_PGBOUNCER}" -eq 0 ]] || ours+='|pgbouncer$'
-  needs="$(redgres_uninstall_ask_dnf --installed --recursive --whatrequires "postgresql${UNINSTALL_POSTGRES_MAJOR}*-libs")" || return 0
-  user="$(redgres_uninstall_ask_dnf --userinstalled)" || return 0
+  needs="$(redgres_uninstall_ask_dnf '%{name}' --installed --recursive --whatrequires "postgresql${UNINSTALL_POSTGRES_MAJOR}*-libs")" || return 0
+  user="$(redgres_uninstall_dnf_chosen "${1:-}")" || return 0
   [[ -n "$(grep -Fx -f <(printf '%s\n' "${needs}") <<<"${user}" | grep -Ev "^(${ours}|\$)" | grep -Fxv -f <(printf '%s\n' "${asked}"))" ]]
 }
 
@@ -1305,10 +1316,7 @@ redgres_uninstall_chosen_by_hand() {
   ! redgres_uninstall_file_is_root_only "${1:-}/var/lib/redgres-install/packages-go" ||
     asked+=$'\n'"$(cat "${1:-}/var/lib/redgres-install/packages-go")"
   if redgres_uninstall_is_rhel; then
-    # A dnf that was killed takes everything that it brought for chosen by hand.
-    ! redgres_uninstall_file_is_root_only "${1:-}/var/lib/redgres-install/coming" ||
-      asked+=$'\n'"$(LC_ALL=C comm -13 "${1:-}/var/lib/redgres-install/coming" <(redgres_uninstall_installed_names))"
-    chosen="$(redgres_uninstall_ask_dnf --userinstalled)" || return 1
+    chosen="$(redgres_uninstall_dnf_chosen "${1:-}")" || return 1
   else
     chosen="$(apt-mark showmanual 2>/dev/null)" || return 1
   fi

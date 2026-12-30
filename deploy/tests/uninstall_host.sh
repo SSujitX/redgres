@@ -146,7 +146,7 @@ case "${me}" in
     ;;
   dnf)
     [[ "$*" != *--whatrequires* ]] || cat "${R}/needs-libpq" 2>/dev/null
-    [[ "$*" != *--userinstalled* ]] || cat "${R}/user-installed" 2>/dev/null
+    [[ "$*" != *--userinstalled* ]] || sed 's/^[^ ]*$/user &/' "${R}/user-installed" 2>/dev/null
     if [[ " $* " == *' remove '* ]]; then
       for word in "$@"; do grep -Fxv -- "${word}" "${R}/packages" >"${R}/packages.next"; mv "${R}/packages.next" "${R}/packages"; done
     fi

@@ -1009,12 +1009,15 @@ check 'AlmaLinux: only the packages of the version of Redgres go' test "$(grep p
 check 'AlmaLinux: the home that the others need stays' kept /var/lib/pgsql
 check 'AlmaLinux: the folder of the removed version and its repository do not' gone /var/lib/pgsql/18 /etc/postgresql /etc/yum.repos.d/redgres-postgresql.repo
 
-# psycopg2 came with PgBouncer; php is a program of the owner.
-for who in ours theirs; do
+# psycopg2 came with PgBouncer; php is a program of the owner. dnf knows no reason for a package
+# that came with rpm alone.
+for who in ours theirs theirs-by-rpm; do
   alma_host "alma-library-${who}"
   printf '%s\n' python3-psycopg2 pgbouncer postgresql18-server >"${R}/needs-libpq"
   printf '%s\n' bash pgbouncer postgresql18-server >"${R}/user-installed"
-  [[ "${who}" == ours ]] || echo php-pgsql | tee -a "${R}/needs-libpq" >>"${R}/user-installed"
+  [[ "${who}" == ours ]] || echo php-pgsql >>"${R}/needs-libpq"
+  [[ "${who}" != theirs ]] || echo php-pgsql >>"${R}/user-installed"
+  [[ "${who}" != theirs-by-rpm ]] || echo 'unknown php-pgsql' >>"${R}/user-installed"
   uninstall -y
   check "AlmaLinux: PostgreSQL goes, whoever needs its library (${who})" called '^dnf .*remove postgresql18 .*postgresql18-server'
   if [[ "${who}" == ours ]]; then
@@ -1191,10 +1194,12 @@ alma_host alma-interrupted
 record "$(printf 'package bash')"
 printf 'bash\nhtop\n' >"${R}/var/lib/redgres-install/coming"
 chmod 600 "${R}/var/lib/redgres-install/coming"
-printf '%s\n' bash htop python3 >>"${R}/packages"
+printf '%s\n' bash htop python3 theirs >>"${R}/packages"
+# dnf that was killed knows no reason for what it brought, and counts it as chosen by hand.
+printf '%s\n' htop 'unknown python3' 'user theirs' >"${R}/user-installed"
 uninstall -y
-check 'AlmaLinux: an installation that stopped while it installed left packages, and they go' left bash htop
-# dnf that was killed calls everything that it brought chosen by hand.
+check 'AlmaLinux: an installation that stopped while it installed left packages, and they go' eval '! grep -qx python3 "${R}/packages"'
+check 'AlmaLinux: what the owner installed after that stays' left bash htop theirs
 for state in incomplete complete; do
   alma_host "alma-before-its-cluster-${state}"
   manifest postgres_packages=installed
@@ -1205,7 +1210,7 @@ for state in incomplete complete; do
   rm -r "${R}/var/lib/pgsql/18/data/"* "${R}/etc/postgresql/18"
   sed -i '/^pgbouncer$/d' "${R}/packages"
   printf '%s\n' bash libxslt >>"${R}/packages"
-  printf '%s\n' libxslt postgresql18-server >"${R}/user-installed"
+  printf 'unknown %s\n' libxslt postgresql18-server >"${R}/user-installed"
   uninstall -y
   if [[ "${state}" == incomplete ]]; then
     check 'AlmaLinux: one that stopped before it made its cluster leaves no PostgreSQL' eval 'left bash && gone /etc/yum.repos.d/redgres-postgresql.repo /etc/pki/rpm-gpg/redgres-pgdg.asc /var/lib/pgsql'
