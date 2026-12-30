@@ -23,6 +23,7 @@ type standIn struct {
 	addr    string
 	mu      sync.Mutex
 	answers map[string]string // the whole reply to a command; everything else gets +OK
+	waits   map[string]time.Duration
 	asked   []string
 }
 
@@ -95,7 +96,9 @@ func (s *standIn) serve(conn net.Conn) {
 		s.mu.Lock()
 		s.asked = append(s.asked, command)
 		reply, ok := s.answers[command]
+		wait := s.waits[command]
 		s.mu.Unlock()
+		time.Sleep(wait)
 		if !ok {
 			reply = "+OK\r\n"
 		}
@@ -122,6 +125,20 @@ func openAt(t *testing.T, addr, expected string) (*Service, config.Config) {
 		t.Fatalf("the start waited %s for Redis", took)
 	}
 	return svc, cfg
+}
+
+// With thousands of users Redis takes 2 to 3 seconds for the first ACL SAVE after its start. The
+// user is saved then, and must not be called lost.
+func TestTheFirstSaveAfterAStartOfRedisTakesLong(t *testing.T) {
+	t.Parallel()
+	redis := newStandIn(t, "8.2.13")
+	redis.mu.Lock()
+	redis.waits = map[string]time.Duration{"ACL": 3200 * time.Millisecond}
+	redis.mu.Unlock()
+	svc, _ := openAt(t, redis.addr, "8.2")
+	if !svc.persistACL(t.Context()) {
+		t.Fatal("the console did not wait until Redis had saved its users")
+	}
 }
 
 func TestOpenWorksBeforeRedisDoes(t *testing.T) {

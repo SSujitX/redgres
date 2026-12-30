@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -8,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/SSujitX/redgres/internal/redisadmin"
 )
@@ -23,6 +25,30 @@ type redisUsersPage struct {
 	Error      struct {
 		Fields map[string]string `json:"fields"`
 	} `json:"error"`
+}
+
+// slowStart is a Redis that has just started. With thousands of users the first list takes it
+// 2 to 3 seconds.
+type slowStart struct{ *redisadmin.MemoryClient }
+
+func (c slowStart) ACLUsernames(ctx context.Context) ([]string, error) {
+	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) < 5*time.Second {
+		return nil, context.DeadlineExceeded
+	}
+	return c.MemoryClient.ACLUsernames(ctx)
+}
+
+func TestTheFirstListAfterAStartOfRedisGetsItsTime(t *testing.T) {
+	client := slowStart{&redisadmin.MemoryClient{ACLLines: []string{"user default on nopass ~* &* +@all"}}}
+	srv := testServerWithRedis(t, redisadmin.NewService(client))
+	seedOwner(t, srv)
+	h := srv.Handler()
+	cookie, csrf := login(t, h)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, authed(http.MethodGet, "/api/v1/redis/users", cookie, csrf, ""))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"state":"ok"`) {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
 }
 
 func TestTheRedisUsersComeInPages(t *testing.T) {
