@@ -18,8 +18,10 @@ import (
 	"time"
 )
 
+// serviceAccount runs the web process. Only the tests take another one.
+var serviceAccount = "redgres"
+
 const (
-	serviceAccount    = "redgres"
 	asServiceTimeout  = 30 * time.Second
 	asServiceMaxBytes = 16 << 10
 )

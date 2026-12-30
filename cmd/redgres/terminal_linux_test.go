@@ -9,12 +9,12 @@ import (
 	"log/slog"
 	"net"
 	"os"
-	"os/exec"
 	"os/user"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 
@@ -67,23 +67,44 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+// serviceStarts lets the service start this program, as it can start the installed one. "go test"
+// builds it in a folder that only its own user may enter. Without a start every refusal below
+// would look like a good one.
+var serviceStarts = sync.OnceValue(func() error {
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	for path := self; strings.Contains(path, "/go-build"); path = filepath.Dir(path) {
+		if err := os.Chmod(path, 0o755); err != nil {
+			return err
+		}
+	}
+	if _, err := runAsService(context.Background(), nil, "-test.run=^$"); err != nil {
+		return fmt.Errorf("the user %s cannot start %s, so put it into a folder that everybody may enter: %w", serviceAccount, self, err)
+	}
+	return nil
+})
+
 // serviceState is a state directory as the installer leaves it, with an owner.
 func serviceState(t *testing.T) (path string, uid, gid int) {
 	t.Helper()
 	if os.Geteuid() != 0 {
 		t.Skip("needs root")
 	}
-	if _, err := user.Lookup(serviceAccount); err != nil {
-		if out, err := exec.Command("useradd", "--system", "--user-group", "--no-create-home", serviceAccount).CombinedOutput(); err != nil {
-			t.Fatalf("useradd: %v: %s", err, out)
-		}
-	}
+	// An account without rights that every Linux has, so nothing of this stays on the machine.
+	installed := serviceAccount
+	serviceAccount = "nobody"
+	t.Cleanup(func() { serviceAccount = installed })
 	account, err := user.Lookup(serviceAccount)
 	if err != nil {
 		t.Fatal(err)
 	}
 	uid, _ = strconv.Atoi(account.Uid)
 	gid, _ = strconv.Atoi(account.Gid)
+	if err := serviceStarts(); err != nil {
+		t.Fatal(err)
+	}
 	dir, err := os.MkdirTemp("", "state")
 	if err != nil {
 		t.Fatal(err)
