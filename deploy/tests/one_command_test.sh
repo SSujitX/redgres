@@ -905,7 +905,7 @@ s = socket.socket()
 s.bind(("127.0.0.1", 0))
 s.listen()
 open(sys.argv[1], "w").write(str(s.getsockname()[1]))
-time.sleep(20)
+time.sleep(120)
 PY
 listener="$!"
 until [[ -s "${R}/postgres-port" ]]; do sleep 0.1; done

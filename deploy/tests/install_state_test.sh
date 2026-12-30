@@ -2257,13 +2257,13 @@ t 'only one update or rollback runs at a time' '
   mkdir -p "${W}/opt/releases/1.0.0"; printf "#!/bin/sh\n" >"${W}/opt/releases/1.0.0/redgres"; chmod +x "${W}/opt/releases/1.0.0/redgres"
   # Every account can lock a folder that it can open, so that must not count.
   exec 7<"${W}/opt"; flock --shared 7; ( redgres_lock_releases )
-  ( redgres_lock_releases; : >"${W}/held"; sleep 5 ) &
+  ( redgres_lock_releases; : >"${W}/held"; while [[ -e "${W}/held" ]]; do sleep 0.05; done ) & trap "rm -f ${W}/held" EXIT
   until [[ -e "${W}/held" ]]; do sleep 0.05; done
   before="$(ls -lR "${W}/opt")"
   fails redgres_rollback_apply 1.0.0; said "is running on this server (process $$), so nothing"
   fails redgres_update_apply "${W}/any.tar.gz"; said "another update or rollback of Redgres is running"
   [[ "$(ls -lR "${W}/opt")" == "${before}" ]]
-  wait
+  rm "${W}/held"; wait
   ( redgres_lock_releases; redgres_lock_releases )
   lock="$(redgres_release_lock_dir)"; [[ "$(stat -c %a "${lock}")" == 700 ]]
   mkdir "${W}/victim"; chmod 755 "${W}/victim"; rm -r "${lock}"; ln -s "${W}/victim" "${lock}"
@@ -2625,7 +2625,7 @@ class H(http.server.BaseHTTPRequestHandler):
 s = http.server.HTTPServer(("127.0.0.1", 0), H); open(sys.argv[1], "w").write(str(s.server_port)); s.serve_forever()
 PY
   server=$!; trap "kill ${server}" EXIT
-  for _ in {1..50}; do [[ ! -s "${W}/port" ]] || break; sleep 0.1; done; port="$(cat "${W}/port")"
+  for _ in {1..300}; do [[ ! -s "${W}/port" ]] || break; sleep 0.1; done; port="$(cat "${W}/port")"
   REDGRES_HEALTHZ_URL="http://127.0.0.1:${port}/good"; prints "health_gate: ok" redgres_probe_healthz 1
   prints "health_gate: ok" redgres_probe_healthz 1 postgres; fails redgres_probe_healthz 1 postgres redis; said "does not get into Redis"
   REDGRES_HEALTHZ_URL="http://127.0.0.1:${port}/bad"; fails redgres_probe_healthz 1 redis; said "healthz failed"
@@ -2716,16 +2716,14 @@ t 'an update is not to blame for what did not answer before' "${releases}"'
   [[ "${#ask}" -lt "${#stop}" ]]; [[ "$(declare -f redgres_rollback_apply)" == *redgres_silent_services*"systemctl stop redgres.service"* ]]'
 t 'a console that cannot say what it gets into is not believed' '
   export REDGRES_ENV_FILE="${W}/env"; url="${W}/etc/redis.url"
-  # Two programs with a port: they take every connection and write down what comes.
+  # Two programs with a port: they take one connection after the other and write down what comes.
   python3 - "${W}/ports" "${W}/heard" <<"PY" &
 import os, socket, sys, threading, time
 def serve(s):
     while True:
         c, _ = s.accept()
-        threading.Thread(target=hear, args=(c,), daemon=True).start()
-def hear(c):
-    got = c.recv(99)
-    if got:
+        got = c.recv(99)
+        if not got: continue
         with open(sys.argv[2], "ab") as out: out.write(got)
 with open(sys.argv[1] + ".next", "w") as out:
     for name in ("open", "redis"):
@@ -2734,7 +2732,7 @@ with open(sys.argv[1] + ".next", "w") as out:
 os.rename(sys.argv[1] + ".next", sys.argv[1]); time.sleep(90)
 PY
   server=$!; trap "kill ${server}" EXIT
-  for _ in {1..50}; do [[ ! -s "${W}/ports" ]] || break; sleep 0.1; done; source "${W}/ports"
+  for _ in {1..300}; do [[ ! -s "${W}/ports" ]] || break; sleep 0.1; done; source "${W}/ports"
   eval "really_$(declare -f redgres_listens)"; redgres_listens() { really_redgres_listens "$1" "${2/#6380/${redis}}"; }
   # Redis in its container, and each way of not letting anybody in.
   redgres_docker() {
@@ -2768,8 +2766,11 @@ PY
     settings 1 1; rm "${url}"; mkfifo "${url}"; silent "postgres "
     rm "${W}/env" "${url}"; silent ""
   done
-  # No password went to a port, where anybody can listen.
-  sleep 0.2; [[ ! -e "${W}/heard" && ! -e "${W}/odd" ]] || { cat "${W}/heard" "${W}/odd"; exit 1; }
+  # No password went to a port, where anybody can listen. Whoever listens there has heard all once
+  # it has heard the end.
+  printf . >"/dev/tcp/127.0.0.1/${open}"; printf . >"/dev/tcp/127.0.0.1/${redis}"
+  for _ in {1..300}; do [[ "$(cat "${W}/heard" 2>/dev/null)" != *.*. ]] || break; sleep 0.1; done
+  [[ "$(cat "${W}/heard")" == .. && ! -e "${W}/odd" ]] || { cat "${W}/heard" "${W}/odd"; exit 1; }
   # Only the PostgreSQL of the installer is asked with the password of the console.
   redgres_listens() { :; }; redgres_postgres_signs_in() { : >"${W}/signs"; return 1; }
   settings 5432 6380; silent ""; [[ ! -e "${W}/signs" ]]
