@@ -17,7 +17,7 @@ const openNoFollow = 0
 
 var errLocked = errors.New("lock is held")
 
-var imagesToDisk = func() {}
+var imagesToDisk = func(string) {}
 
 func lockFile(*os.File) error                     { return nil }
 func ownerOf(fs.FileInfo) int                     { return -1 }

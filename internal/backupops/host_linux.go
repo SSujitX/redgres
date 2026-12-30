@@ -26,9 +26,10 @@ func lockFile(file *os.File) error {
 	return err
 }
 
-// imagesToDisk is another function in tests.
-var imagesToDisk = func() {
-	for _, path := range []string{"/var/lib/docker", "/var/lib/containerd"} {
+// imagesToDisk waits until the images are on the disk, in the folder of Docker or in that of
+// containerd. It is another function in tests.
+var imagesToDisk = func(ofDocker string) {
+	for _, path := range []string{ofDocker, "/var/lib/containerd"} {
 		if folder, err := os.Open(path); err == nil {
 			_ = unix.Syncfs(int(folder.Fd()))
 			_ = folder.Close()

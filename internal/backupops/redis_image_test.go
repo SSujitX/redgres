@@ -84,7 +84,7 @@ func newFakeRedis(t *testing.T, version string) (*fakeDocker, *RedisImage) {
 	})
 	redisComposeFile, redisConfFile, redisSettings = filepath.Join(dir, "redis-compose.yml"), filepath.Join(dir, "redis.conf"), filepath.Join(dir, "redgres.env")
 	runDocker, redisPoll = f.run, time.Millisecond
-	imagesToDisk = func() { f.synced = append(f.synced, f.calls[len(f.calls)-1]) }
+	imagesToDisk = func(folder string) { f.synced = append(f.synced, f.calls[len(f.calls)-2]+" to "+folder) }
 	address, series := filepath.Join(dir, "redis.url"), version[:strings.LastIndex(version, ".")]
 	if err := errors.Join(os.WriteFile(redisComposeFile, []byte(composeWith(f.image)), 0o644),
 		os.WriteFile(redisConfFile, []byte(confOfRedis), 0o600),
@@ -107,7 +107,7 @@ func TestAnImageIsOnTheDiskBeforeItIsUsed(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if want := []string{"pull --quiet " + image}; !slices.Equal(f.synced, want) {
+	if want := []string{"pull --quiet " + image + " to /srv/docker"}; !slices.Equal(f.synced, want) {
 		t.Errorf("waited for the disk after %q, want %q", f.synced, want)
 	}
 }
@@ -179,6 +179,8 @@ func (f *fakeDocker) do(args []string, words string) (string, error) {
 		}
 	case "pull":
 		f.pulled = append(f.pulled, args[2])
+	case "info":
+		return "/srv/docker\n", nil
 	case "container":
 		if f.image != "" {
 			return f.status + "\n", nil
