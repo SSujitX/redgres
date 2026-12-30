@@ -1763,7 +1763,7 @@ redgres_uninstall_forget_docker_zone() {
 redgres_uninstall_forget_own_zones() {
   local file
   for file in /etc/firewalld/zones/*.xml; do
-    if redgres_uninstall_is_new "${file}" && cmp -s -- "${file}" "/usr/lib/firewalld/zones/${file##*/}"; then
+    if redgres_uninstall_is_new "${file}" && [[ "$(sha256sum <"${file}")" == "$(sha256sum 2>/dev/null <"/usr/lib/firewalld/zones/${file##*/}")" ]]; then
       rm -f -- "${file}" "${file}.old"
     fi
   done

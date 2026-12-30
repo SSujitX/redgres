@@ -1395,6 +1395,11 @@ t 'a release is taken also where /tmp is mounted noexec' '
   mkdir -p "${W}/flat" "${W}/deep/redgres_1" "${W}/link"; echo program >"${W}/flat/redgres"; echo program >"${W}/deep/redgres_1/redgres"
   [[ "$(redgres_locate_extracted_binary "${W}/flat")" == "${W}/flat/redgres" && "$(redgres_locate_extracted_binary "${W}/deep")" == "${W}/deep/redgres_1/redgres" ]]
   ln -s /bin/sh "${W}/link/redgres"; fails redgres_locate_extracted_binary "${W}/link"; said "release archive is missing redgres binary"'
+t 'files are compared without cmp, which a small AlmaLinux does not have' '
+  ! grep -nE "(^|[^[:alnum:]_])cmp " "${REPO}"/{install,upgrade,uninstall,install-dev}.sh "${REPO}"/scripts/install-*.sh "${REPO}/deploy/install.sh" "${REPO}"/deploy/lib/*.sh "${REPO}"/deploy/systemd/*.sh | grep -v ":[0-9]*: *#" || exit 1
+  echo a >"${W}/one"; echo a >"${W}/two"; echo b >"${W}/three"; : >"${W}/empty"
+  redgres_same_file "${W}/one" "${W}/two"; fails redgres_same_file "${W}/one" "${W}/three"; fails redgres_same_file "${W}/one" "${W}/none"
+  fails redgres_same_file "${W}/none" "${W}/one"; fails redgres_same_file "${W}/none" "${W}/none"; fails redgres_same_file "${W}/empty" "${W}/none"; [[ ! -s "${W}/fails.out" ]]'
 t 'an update to a version without restores finishes the last one, and leaves no request' "${steps}"'
   program "${W}/from" "backup run"; echo 1.4.0 >"${W}/from/VERSION"
   ( redgres_update_apply "${W}/any.tar.gz" ) >"${W}/out"; [[ "$(readlink "${link}")" == "${releases}/1.4.0" ]]; put_in_order

@@ -1694,7 +1694,7 @@ redgres_adopt_legacy_vault_secret() {
     fi
     compare_fd="${REDGRES_LEGACY_COMPARE_FD}"
     compare_path="/proc/${REDGRES_LEGACY_COMPARE_PID}/fd/${compare_fd}"
-    if ! /usr/bin/cmp -s "${fd_path}" "${compare_path}"; then
+    if ! redgres_same_file "${fd_path}" "${compare_path}"; then
       exec {compare_fd}<&-
       exec {fd}<&-
       return 1
@@ -1708,7 +1708,7 @@ redgres_adopt_legacy_vault_secret() {
   if [[ -e "${canonical}" || -L "${canonical}" ]]; then
     [[ -f "${canonical}" && ! -L "${canonical}" ]] || { exec {fd}<&-; return 1; }
     [[ "$(redgres_vault_source_metadata "${canonical}" 2>/dev/null || true)" == '0:0:600' ]] || { exec {fd}<&-; return 1; }
-    /usr/bin/cmp -s "${fd_path}" "${canonical}" || { exec {fd}<&-; return 1; }
+    redgres_same_file "${fd_path}" "${canonical}" || { exec {fd}<&-; return 1; }
   else
     tmp="$(/usr/bin/mktemp "${canonical_dir}/legacy-vault-secret.XXXXXX")" || { exec {fd}<&-; return 1; }
     if ! /usr/bin/cat "${fd_path}" >"${tmp}" ||

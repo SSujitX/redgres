@@ -176,6 +176,13 @@ redgres_env_value() {
   fi
   printf '%s' "${value}"
 }
+
+# ARGS: FILE FILE. Whether both are there and say the same. Not cmp: a small AlmaLinux has
+# none, and the application alone installs no packages.
+redgres_same_file() {
+  local one two
+  one="$(/usr/bin/sha256sum 2>/dev/null <"$1")" && two="$(/usr/bin/sha256sum 2>/dev/null <"$2")" && [[ "${one}" == "${two}" ]]
+}
 # REDGRES_FOREIGN_FOLDER_END
 
 redgres_tls_load_targets() {
@@ -947,7 +954,7 @@ redgres_tls_look_after() {
     "$(redgres_tls_epoch "${TRACE[trial_retry_after]:-}")" -le "${now}" ]]; then
     redgres_tls_certbot_renew trial "${name}" --dry-run || true
   fi
-  if [[ "${how}" == again ]] || ! /usr/bin/cmp -s "${lineage}/fullchain.pem" "${CERT_DIR}/fullchain.pem" ||
+  if [[ "${how}" == again ]] || ! redgres_same_file "${lineage}/fullchain.pem" "${CERT_DIR}/fullchain.pem" ||
     { [[ "${TLS_PGBOUNCER}" == "1" ]] && redgres_tls_shows_older 6432 "${lineage}/fullchain.pem"; } ||
     { [[ -n "${TLS_POSTGRES_CLUSTER}" ]] && redgres_tls_shows_older 5432 "${lineage}/fullchain.pem"; }; then
     copy=1
