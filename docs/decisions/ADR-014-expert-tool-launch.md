@@ -36,7 +36,7 @@ Up to 1.6.2 the container of Redis Insight had the port `127.0.0.1:5542`. The ga
 Redis Insight has no sign-in, and no setting that asks for a secret ([its settings](https://redis.io/docs/latest/operate/redisinsight/configuration/)). TLS of its own protects the line and asks nobody who he is. So there is no way to it any more except the gate, and no secret is needed:
 
 1. **It listens on the loopback address of its own container** (`RI_APP_HOST=127.0.0.1`, a setting of the maker), and no port is published. No network leads there, neither that of the server nor that of Docker.
-2. **The one way in is a Unix socket**, `/var/lib/redgres/redisinsight-door/http.sock`, in a folder that only root, Redgres and the container can enter (`5540:redgres`, `0750`). A script of thirty lines, `/etc/redgres/redisinsight/door.js`, opens it and passes everything on to Redis Insight. Node, which runs Redis Insight, loads it first (`NODE_OPTIONS=--require`), so there is no second program and no second image.
+2. **The one way in is a Unix socket**, `/var/lib/redgres/redisinsight-door/http.sock`, in a folder that only root, Redgres and the container can enter (`5540:redgres`, `0750`). A script of thirty lines, `/etc/redgres/redisinsight/door.js`, opens it and passes everything on to Redis Insight. Node, which runs Redis Insight, loads it first (`NODE_OPTIONS=--require`), so there is no second program and no second image. It does so only in process 1, because any other Node in the container would take the socket away; `init: false` keeps that so on a server whose Docker puts an init in front of every container.
 3. **The gate and the state on the page Overview know only the socket** (`REDGRES_TOOL_GATE_REDISINSIGHT_SOCKET`). Nothing is sent to a port that any program could have taken. The container can write in the folder of its socket, so the gate follows no link there: one would lead the browser of the owner into other sockets that only Redgres may open.
 4. **The container runs as `5540:1000`**, not as account 1000 of the image. On many servers account 1000 is the first that somebody made, for a website too, and the kernel shows an account the files of every program with its number (`/proc/<pid>/root`), also the database of a container.
 
@@ -48,7 +48,7 @@ What happens when a part of it fails:
 
 Root still gets in without the console, and without a domain: `ssh -L 5542:/var/lib/redgres/redisinsight-door/http.sock root@SERVER` brings the socket to a computer of the owner.
 
-An update makes the container again and gives the data to the new account; the saved connections stay. Versions before 1.6.3 know only the port. So the way back to one of them gives the container its port again and says what that means, and the next update takes it away. The group 1000 stayed the group of the data, because the installers of those versions run the container as `1000:1000`.
+An update makes the container again and gives the data to the new account; the saved connections stay. Versions before 1.6.3 know only the port. So the way back to one of them gives the container its port and its account 1000 again and says what that means, and the next update takes both away. The group 1000 stayed the group of the data, because such a version can also be installed over this one: its installer runs the container as `1000:1000`, and gives that account only the folder and nothing in it.
 
 Not chosen:
 

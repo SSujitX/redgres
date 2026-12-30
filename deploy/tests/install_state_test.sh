@@ -120,7 +120,7 @@ insight='
   file="${W}/etc/expert-tools-compose.yml"; door="${W}/var/redisinsight-door"; mkdir -p "${door}"
   redgres_docker() { echo "$*" >>"${W}/calls"; case "$*" in inspect*) echo "${at:-}" ;; port*) echo "${published:-}" ;; esac; }
   redgres_give_tree_no_follow() { echo "give $*" >>"${W}/calls"; }
-  redgres_write_expert_tools_compose() { redgres_expert_tools_compose_yaml "$@" >"${file}"; }
+  redgres_prepare_owned_dir_no_follow() { echo "folder $*" >>"${W}/calls"; }
   # What listens at the socket of Redis Insight, and at its port on an address.
   tool() { python3 -c "
 import socket, sys, threading
@@ -140,9 +140,11 @@ t 'Redis Insight has no port, and the console the only way in' "${insight}"'
   # Another script means another container: Compose looks at the settings and not into the file.
   label="$(grep redisinsight.door "${file}")"; [[ "${label}" =~ \"[0-9a-f]{16}\" ]]
   redgres_redisinsight_door() { echo other; }; redgres_write_expert_tools_compose; [[ "$(grep redisinsight.door "${file}")" != "${label}" ]]
-  # What 1.6.2 had, but not as the account that a website can have.
-  redgres_write_expert_tools_compose open; ! redgres_redisinsight_closed || exit 1; ! grep -E "RI_APP|NODE_OPT|door" "${file}" || exit 1
-  grep -Fxq "      - \"127.0.0.1:5542:5540\"" "${file}"; grep -Fxq "    user: \"5540:1000\"" "${file}"'
+  grep -qx "folder /var/lib/redgres redisinsight 5540 1000 700" "${W}/calls"; grep -qx "give /var/lib/redgres/redisinsight 5540 1000" "${W}/calls"
+  # What 1.6.2 had, also the account: with a log of 5540 its own installer could not start it again.
+  : >"${W}/calls"; redgres_write_expert_tools_compose open; ! redgres_redisinsight_closed || exit 1; ! grep -E "RI_APP|NODE_OPT|door|user:|init:" "${file}" || exit 1
+  grep -Fxq "      - \"127.0.0.1:5542:5540\"" "${file}"
+  grep -qx "folder /var/lib/redgres redisinsight 1000 1000 700" "${W}/calls"; grep -qx "give /var/lib/redgres/redisinsight 1000 1000" "${W}/calls"'
 t 'its script and the folder of its socket are made before it starts' '
   redgres_prepare_owned_dir_no_follow() { echo "$*" >>"${W}/made"; }
   getent() { :; }; /usr/bin/getent group redgres >/dev/null || { fails redgres_write_redisinsight_files; said "the group redgres is missing"; exit 0; }
@@ -194,7 +196,7 @@ t 'its data goes to its account, and no link leads out of it' '
   [[ "$(stat -c %a "${W}/outside" "${W}/outside/file" "${W}/outside/named" | xargs)" == "755 600 600" ]]
   mv "${top}" "${top}.real"; ln -s "${top}.real" "${top}"; fails redgres_give_tree_no_follow "${top}" "$(id -u)" "$(id -g)"'
 t 'one that starts open is stopped, and the owner is told' "${insight}"'
-  redgres_write_expert_tools_compose; export REDGRES_REDISINSIGHT_WAIT=1
+  redgres_write_expert_tools_compose; : >"${W}/calls"; export REDGRES_REDISINSIGHT_WAIT=1
   # Nobody there yet. The console says it when that stays so.
   redgres_check_redisinsight >"${W}/out"; grep -q "does not answer yet" "${W}/out"; ! grep "^stop\|^give" "${W}/calls" || exit 1
   coproc tool; read -r up <&"${COPROC[0]}"; [[ "${up}" == up ]]

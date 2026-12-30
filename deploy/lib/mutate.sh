@@ -1235,7 +1235,6 @@ $(redgres_compose_log_limit)
   redisinsight:
     image: ${ri_image}
     container_name: redgres-redisinsight
-    user: "5540:1000"
     restart: unless-stopped
 $(redgres_compose_log_limit)
 EOF
@@ -1248,7 +1247,10 @@ EOF
 EOF
     return 0
   fi
+  # With an init of Docker, which the settings of a server can ask for, Redis Insight is not number 1.
   /usr/bin/cat <<EOF
+    user: "5540:1000"
+    init: false
     labels: { com.redgres.redisinsight.door: "${door}" }
     environment:
       RI_APP_HOST: "127.0.0.1"
@@ -1343,11 +1345,16 @@ PY
 
 # ARGS: [open], see redgres_expert_tools_compose_yaml.
 redgres_write_expert_tools_compose() {
+  local file account=5540
+  file="$(redgres_etc_dir)/expert-tools-compose.yml"
+  # Open means as an older version has it. Its own installer gives this account the folder, and no
+  # file in it: Redis Insight would not start with a log of today that belongs to another one.
+  [[ "${1:-}" != open ]] || account=1000
   redgres_prepare_owned_dir_no_follow /var/lib/redgres pgadmin 5050 5050 700 || redgres_die 'pgAdmin data path is not trusted'
-  redgres_prepare_owned_dir_no_follow /var/lib/redgres redisinsight 5540 1000 700 || redgres_die 'Redis Insight data path is not trusted'
-  redgres_give_tree_no_follow /var/lib/redgres/redisinsight 5540 1000 || redgres_die 'the data of Redis Insight could not be given to its account'
-  redgres_expert_tools_compose_yaml "$@" >'/etc/redgres/expert-tools-compose.yml'
-  /usr/bin/chmod 644 /etc/redgres/expert-tools-compose.yml
+  redgres_prepare_owned_dir_no_follow /var/lib/redgres redisinsight "${account}" 1000 700 || redgres_die 'Redis Insight data path is not trusted'
+  redgres_give_tree_no_follow /var/lib/redgres/redisinsight "${account}" 1000 || redgres_die 'the data of Redis Insight could not be given to its account'
+  redgres_expert_tools_compose_yaml "$@" >"${file}"
+  /usr/bin/chmod 644 "${file}"
 }
 
 redgres_prepare_expert_tools_files() {

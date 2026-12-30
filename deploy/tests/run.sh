@@ -2450,6 +2450,8 @@ expert_pin_err="$(
   /usr/bin/grep -Fxq '      - /var/lib/redgres/redisinsight-door:/run/redgres' <<<"${insight_yaml}" || exit 1
   # Not the account of the image, which on many servers is that of a website.
   /usr/bin/grep -Fxq '    user: "5540:1000"' <<<"${insight_yaml}" || exit 1
+  # Its script opens the door only in process 1.
+  /usr/bin/grep -Fxq '    init: false' <<<"${insight_yaml}" || exit 1
   /usr/bin/grep -q "PGADMIN_CONFIG_AUTHENTICATION_SOURCES" <<<"${yaml}" || exit 1
   /usr/bin/grep -q "PGADMIN_CONFIG_MASTER_PASSWORD_HOOK" <<<"${yaml}" || exit 1
   /usr/bin/grep -q 'pgadmin.master:/run/redgres/pgadmin.master:ro' <<<"${yaml}" || exit 1
@@ -2463,7 +2465,7 @@ expert_pin_err="$(
   ! /usr/bin/grep -qi 'DEFAULT_PASSWORD' <<<"${yaml}" || exit 1
   expert_write="$(/usr/bin/awk '/^redgres_write_expert_tools_compose\(\)/,/^}/' "${deploy_dir}/lib/mutate.sh")" || exit 1
   /usr/bin/grep -Fq 'redgres_prepare_owned_dir_no_follow /var/lib/redgres pgadmin 5050 5050 700' <<<"${expert_write}" || exit 1
-  /usr/bin/grep -Fq 'redgres_prepare_owned_dir_no_follow /var/lib/redgres redisinsight 5540 1000 700' <<<"${expert_write}" || exit 1
+  /usr/bin/grep -Fq 'redgres_prepare_owned_dir_no_follow /var/lib/redgres redisinsight "${account}" 1000 700' <<<"${expert_write}" || exit 1
   ! /usr/bin/grep -Eq '/usr/bin/(mkdir|chown|chmod) .*\b(pgadmin|redisinsight)\b' <<<"${expert_write}" || exit 1
   owned_helper="$(/usr/bin/awk '/^redgres_prepare_owned_dir_no_follow\(\)/,/^}/' "${deploy_dir}/lib/mutate.sh")" || exit 1
   /usr/bin/grep -Fq 'os.O_NOFOLLOW' <<<"${owned_helper}" || exit 1
