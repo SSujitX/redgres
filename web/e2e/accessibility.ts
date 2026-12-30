@@ -88,13 +88,13 @@ export function cutText(whole: string): string[] {
       cut.push(`${JSON.stringify(text.textContent.slice(0, 60))} does not fit into ${where}`);
     }
   }
-  // What a list has chosen, and what an empty field says, are no texts of the page.
+  // What a list has chosen, what an empty field says, and the number in a field are no texts of the page.
   const pen = document.createElement("canvas").getContext("2d")!;
-  for (const field of document.querySelectorAll<HTMLSelectElement | HTMLInputElement>("select, input:placeholder-shown")) {
+  for (const field of document.querySelectorAll<HTMLSelectElement | HTMLInputElement>("select, input:placeholder-shown, input[inputmode=numeric]")) {
     if (!field.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || field.closest(`[inert], ${whole}`)) {
       continue;
     }
-    const words = field instanceof HTMLSelectElement ? (field.selectedOptions[0]?.label ?? "") : field.placeholder;
+    const words = field instanceof HTMLSelectElement ? (field.selectedOptions[0]?.label ?? "") : field.value || field.placeholder;
     const { font, paddingLeft, paddingRight } = getComputedStyle(field);
     pen.font = font;
     const [needs, has] = [pen.measureText(words).width, field.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight)];
@@ -103,6 +103,52 @@ export function cutText(whole: string): string[] {
     }
   }
   return cut;
+}
+
+/**
+ * Runs in the page. What is drawn beyond the right edge of the column that the whole page keeps to, frames that
+ * scroll sideways by so little that it looks like a mistake, choices that are squeezed, and notices without room.
+ */
+export function outOfLine(): string[] {
+  const wrong: string[] = [];
+  const root = [...document.querySelectorAll<HTMLElement>(".workspace, .login-main, [role=dialog]")].at(-1)!;
+  const { paddingLeft, paddingRight } = getComputedStyle(root);
+  const start = root.getBoundingClientRect().left + root.clientLeft + parseFloat(paddingLeft);
+  const end = root.getBoundingClientRect().left + root.clientLeft + root.clientWidth - parseFloat(paddingRight);
+  const drawn = (color: string, width = "1") => parseFloat(width) > 0 && !/^rgba\(.*, 0\)$|\/ 0\)$/.test(color);
+  const look = (box: Element) => {
+    for (const part of box.children) {
+      // The last point of a chart lies on the edge.
+      if (!part.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || part.matches("svg, textarea, .track-dot")) {
+        continue;
+      }
+      const style = getComputedStyle(part);
+      const { left, right, top } = part.getBoundingClientRect();
+      const name = `${part.tagName.toLowerCase()}.${part.className}: ${part.textContent?.slice(0, 40)}`;
+      const seen =
+        drawn(style.backgroundColor) || drawn(style.borderRightColor, style.borderRightWidth) || drawn(style.borderBottomColor, style.borderBottomWidth);
+      // A bar on a phone goes from one side of the screen to the other, so it also begins before the column.
+      if (seen && right > end + 1 && left > start - 1) {
+        wrong.push(`${Math.round(right - end)} px beyond the edge: ${name}`);
+      }
+      const more = part.scrollWidth - part.clientWidth;
+      if (/auto|scroll/.test(style.overflowX) && more > 1 && more < 40) {
+        wrong.push(`scrolls by ${more} px only: ${name}`);
+      }
+      // A choice that is squeezed: its last word lies on the edge.
+      if (part.matches("fieldset") && seen && more > 1) wrong.push(`${more} px stick out of it: ${name}`);
+      // A notice needs room above it, also from the button that led to it.
+      const above = part.previousElementSibling;
+      if (part.matches(".form-warning, .load-problem") && above?.checkVisibility() && top - above.getBoundingClientRect().bottom < 4) {
+        wrong.push(`touches what stands above: ${name}`);
+      }
+      if (style.overflowX === "visible") {
+        look(part);
+      }
+    }
+  };
+  look(root);
+  return wrong;
 }
 
 /** What axe-core finds on the page as it is now. */

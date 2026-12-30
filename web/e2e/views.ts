@@ -3,7 +3,7 @@
  * accessibility.spec.ts goes through all of it. A new page, window or state belongs in here.
  */
 import { expect, type Locator, type Page } from "@playwright/test";
-import { stuckActivity } from "./activity-data";
+import { crowdedActivity, stuckActivity } from "./activity-data";
 import { alertsNow, findings, mockAlerts, statusWith, ways } from "./alerts-data";
 import {
   backupRun,
@@ -22,10 +22,10 @@ import {
   restoreRun,
   sentLastNight,
 } from "./backups-data";
-import { byHand, databasePassword, stubDatabase } from "./databases-data";
+import { byHand, databasePassword, securityOf, stubDatabase } from "./databases-data";
 import { badHealth, calmHealth, finishedDomain, mockDomain } from "./domain-data";
 import { interceptShellAPIs, sessionWith } from "./e2e-fixtures";
-import { foreignExtensions, mockExtensions, outdatedExtensions } from "./extensions-data";
+import { extensionsAnswer, foreignExtensions, installed, mockExtensions, outdatedExtensions } from "./extensions-data";
 import { backupFile, databases as restoredNames, newServer, openRestore, token } from "./new-server";
 import { answerConsole, now, terminalPassword } from "./screenshots/data";
 import { aptOutput, careRun, foreignState, hiddenStats, mockCare, mockStats, running, severalReleases, waitingState } from "./server-data";
@@ -45,12 +45,52 @@ const wrongPassword = { status: 403, json: { error: { code: "reauth_required", m
 const notNow = { status: 503, json: { error: { code: "dependency_unavailable", message: "PostgreSQL is unavailable" } } };
 const password = "a password only for the tests";
 
+/** One call of each part: one with fields and a switch, one with a password in its answer, and one that no key may use. */
+const callsOfTheApi = {
+  servers: [{ url: "https://console.example.com" }],
+  paths: {
+    "/api/v1/postgres/databases/{db}/tables/{schema}/{table}/rows": {
+      delete: {
+        summary: "Delete rows of a table",
+        description: "Deletes the rows that you name by their key.",
+        tags: ["PostgreSQL"],
+        parameters: ["db", "schema", "table"].map((name) => ({
+          name,
+          in: "path",
+          required: true,
+          schema: { type: "string", description: `Name of the ${name}` },
+        })),
+        requestBody: {
+          content: {
+            "application/json": {
+              schema: {
+                required: ["rows"],
+                properties: { rows: { type: "array", maxItems: 100, items: { type: "object" }, description: "The key of each row" } },
+              },
+            },
+          },
+        },
+        "x-redgres": { capabilities: ["postgres.destructive"], tool: "redgres_delete_rows", switch: "postgres_row_delete" },
+      },
+    },
+    "/api/v1/redis/users/{username}/rotate": {
+      post: { summary: "Rotate the password of a user", tags: ["Redis"], "x-redgres": { capabilities: ["redis.credentials"], secret: true } },
+    },
+    "/api/v1/status": { get: { summary: "Health of the services", tags: ["Server"], "x-redgres": { capabilities: ["platform.read"] } } },
+    "/api/v1/terminal/open": {
+      post: { summary: "Open the terminal", tags: ["Console"], "x-redgres": { console_only: "The terminal is a root shell." } },
+    },
+  },
+};
+
 /** The console with data in it, and with every right. Whatever a view needs beside that comes on top. */
 export async function console_(page: Page) {
   await page.clock.setFixedTime(now);
   await interceptShellAPIs(page);
   await answerConsole(page);
   await mockDomain(page, calmHealth);
+  await page.route("**/api/v1/postgres/security", (route) => route.fulfill({ json: securityOf(["bookshop", "museum"]) }));
+  await page.route("**/api/v1/openapi.json", (route) => route.fulfill({ json: callsOfTheApi }));
   await page.route("**/api/v1/settings/changes", (route) =>
     route.fulfill({
       json: {
@@ -286,6 +326,16 @@ export const doors: View[] = [
     },
   },
   {
+    name: "setup, another file with the same name",
+    open: async (page) => {
+      const { name } = backupFile();
+      await newServer(page, { file: { name, size: 4_096, received: 1_024, begins: backupFile().buffer.subarray(0, 100).toString("base64") } });
+      await openRestore(page);
+      await page.locator("input[type=file]").setInputFiles(backupFile(name, 4_096, "b"));
+      await expect(page.getByRole("dialog", { name: "Send the other file?" })).toBeVisible();
+    },
+  },
+  {
     name: "setup, the file waits for its password",
     open: async (page) => {
       await newServer(page, { file: { name: backupFile().name, size: 4_096, received: 4_096 } });
@@ -330,6 +380,14 @@ async function openRows(page: Page) {
   const sheet = page.getByRole("region", { name: "Rows for public.orders" });
   await expect(sheet.getByText("SO-63418")).toBeVisible();
   return sheet;
+}
+
+async function changeARow(page: Page) {
+  const sheet = await openRows(page);
+  await sheet.locator("td", { hasText: "SO-63418" }).dblclick();
+  await page.keyboard.type("SO-1");
+  await page.keyboard.press("Enter");
+  await expect(button(sheet, "Review and save")).toBeVisible();
 }
 
 /** Opens a part of a page first, and then the window over it. */
@@ -393,6 +451,31 @@ async function openKey(page: Page, name: "bookshop:rates:eur" | "bookshop:curren
   await expect(page.getByRole("region", { name: `Key ${name}` })).toBeVisible();
 }
 
+/** The first of thousands. Whoever looks for one of them asks the server. */
+async function manyUsers(page: Page) {
+  const total = 5_000;
+  const users = Array.from({ length: 30 }, (_, index) => {
+    const username = `customer-${String(index).padStart(4, "0")}`;
+    return { username, enabled: index !== 3, key_pattern: `${username}:*`, preset: "app", protected: false, rule_fidelity: "exact" };
+  });
+  await page.route("**/api/v1/redis/users**", (route) => {
+    const asked = new URL(route.request().url()).searchParams;
+    return asked.get("cursor")
+      ? route.abort()
+      : route.fulfill({ json: asked.get("q") ? { state: "ok", users: [], total: 0 } : { state: "ok", users, total, truncated: true, next_cursor: "30" } });
+  });
+  await openPage(page, "/redis");
+  await expect(page.getByText("30 of 5,000 users shown")).toBeVisible();
+}
+
+const manyNames = Array.from({ length: 240 }, (_, index) => `customer_${String(index).padStart(3, "0")}`);
+
+/** One update takes 100 of them. */
+const lateInAll = extensionsAnswer(
+  { vector: { ...installed(manyNames.map((name) => ({ name, version: "0.8.0" }))), version: "0.8.1" } },
+  { databases: manyNames },
+);
+
 async function openUser(page: Page) {
   await openPage(page, "/redis");
   await button(page, /^mailing_queue/).click();
@@ -416,8 +499,9 @@ async function openAlerts(page: Page) {
   await page.clock.setFixedTime(new Date(alertsNow));
   await mockAlerts(page, { ways });
   await openPage(page, "/settings");
-  return page.getByRole("region", { name: "Alerts", exact: true });
 }
+
+const alertsPart = (page: Page) => page.getByRole("region", { name: "Alerts", exact: true });
 
 async function openTerminal(page: Page) {
   await openPage(page, "/terminal");
@@ -446,6 +530,34 @@ export const views: View[] = [
       await expect(button(page, "change your password")).toBeVisible();
     },
   },
+  {
+    name: "Overview after everything came from another server",
+    open: async (page) => {
+      await page.clock.setFixedTime(new Date(backupsNow));
+      const why: Record<string, object> = { crm: { failed: "extension_missing", detail: "postgis" }, wiki: { failed: "outside" } };
+      await mockBackups(page, { moved: { ...movedServer, databases: movedServer.databases.map((one) => ({ ...one, ...why[one.name] })) } });
+      await openPage(page, "/");
+      await expect(page.getByRole("region", { name: /^Restored from the backup of/ })).toContainText("crm");
+    },
+  },
+  {
+    name: "Overview while another program has the port of Redis",
+    open: async (page) => {
+      await page.route("**/api/v1/status**", (route) =>
+        route.fulfill({
+          json: statusWith(
+            [
+              { id: "redis_down", level: "serious", since: alertsNow, params: { reason: "other_program", account: "nobody" } },
+              { id: "locks", level: "look", since: alertsNow, params: { percent: 96, database: "bookshop", user: "app_bookshop" } },
+            ],
+            { redis: "unavailable" },
+          ),
+        }),
+      );
+      await openPage(page, "/");
+      await expect(page.getByText(/The user app_bookshop holds the most/)).toBeVisible();
+    },
+  },
   { name: "a database", open: openShop },
   {
     name: "a database that was made by hand",
@@ -466,14 +578,19 @@ export const views: View[] = [
     },
   },
   {
-    name: "rows with a change",
+    name: "a saved password that PostgreSQL refuses",
     open: async (page) => {
-      const sheet = await openRows(page);
-      await sheet.locator("td", { hasText: "SO-63418" }).dblclick();
-      await page.keyboard.type("SO-1");
-      await page.keyboard.press("Enter");
-      await expect(button(sheet, "Review and save")).toBeVisible();
+      const message =
+        "The password that Redgres saved for app_bookshop is no longer the one that PostgreSQL has, so it is not shown. Rotate the password to get one that works.";
+      await page.route("**/connection/reveal", (route) => route.fulfill({ status: 409, json: { error: { code: "conflict", message } } }));
+      await openShop(page);
+      await button(page, "Reveal").click();
+      await expect(button(page, "Rotate now")).toBeVisible();
     },
+  },
+  {
+    name: "rows with a change",
+    open: changeARow,
   },
   {
     name: "Activity with somebody who keeps others waiting",
@@ -481,6 +598,14 @@ export const views: View[] = [
       await page.route(/\/api\/v1\/postgres\/activity(\?live=1)?$/, (route) => route.fulfill({ json: stuckActivity }));
       await openPage(page, "/postgres/activity");
       await expect(page.getByText("1 connection keeps 3 others waiting.")).toBeVisible();
+    },
+  },
+  {
+    name: "Activity with somebody who holds many locks",
+    open: async (page) => {
+      await page.route(/\/api\/v1\/postgres\/activity(\?live=1)?$/, (route) => route.fulfill({ json: crowdedActivity }));
+      await openPage(page, "/postgres/activity");
+      await expect(page.getByText("2 connections hold many locks.")).toBeVisible();
     },
   },
   {
@@ -507,9 +632,36 @@ export const views: View[] = [
       await openPage(page, "/postgres/extensions");
     },
   },
+  {
+    name: "Extensions with an update for hundreds of databases",
+    open: async (page) => {
+      await mockExtensions(page, lateInAll);
+      await openPage(page, "/postgres/extensions");
+      await page.locator('.ext-act[aria-expanded="false"]').first().click();
+      await expect(page.locator(".ext-databases")).toHaveCount(1);
+    },
+  },
   { name: "a key with fields", open: (page) => openKey(page, "bookshop:rates:eur") },
   { name: "a key with a text", open: (page) => openKey(page, "bookshop:currency") },
   { name: "a Redis user", open: openUser },
+  {
+    name: "a long list of Redis users that does not go on",
+    open: async (page) => {
+      await manyUsers(page);
+      await button(page, "Load more").click();
+      await expect(page.getByRole("alert")).toBeVisible();
+    },
+  },
+  {
+    name: "a Redis user that nobody has",
+    open: async (page) => {
+      await manyUsers(page);
+      const field = page.getByRole("searchbox", { name: "Search ACL users" });
+      await field.fill("wordpress");
+      await field.press("Enter");
+      await expect(page.getByText("No ACL user has “wordpress” in the name.")).toBeVisible();
+    },
+  },
   {
     name: "Live stats without the server",
     open: async (page) => {
@@ -600,6 +752,16 @@ export const views: View[] = [
       await openPage(page, "/docs");
       await page.locator('[data-article="commands"]').click();
       await expect(page.locator(".command-line").first()).toBeVisible();
+    },
+  },
+  {
+    name: "a call of the API",
+    open: async (page) => {
+      await openPage(page, "/api-keys/reference");
+      for (const call of [/Delete rows of a table/, /Rotate the password of a user/]) {
+        await button(page, call).click();
+      }
+      await expect(page.getByText("redgres_delete_rows")).toBeVisible();
     },
   },
   {
@@ -739,6 +901,7 @@ export const views: View[] = [
     },
     (page) => button(page, "Review and save"),
   ),
+  windowIn("the question about changes that are not saved", changeARow, (page) => button(page, "All databases")),
   windowIn(
     "Delete rows",
     async (page) => {
@@ -765,6 +928,13 @@ export const views: View[] = [
       await page.route("**/api/v1/server/care/*", (route) => (route.request().method() === "POST" ? route.fulfill(wrongPassword) : route.fallback()));
       await refusedIn("Install")(page, box);
     },
+  ),
+  windowOf(
+    "Update an extension in a hundred databases",
+    "/postgres/extensions",
+    (page) => button(page, /^Update in all databases/),
+    undefined,
+    (page) => mockExtensions(page, lateInAll),
   ),
   windowOf(
     "Access from other computers",
@@ -878,6 +1048,12 @@ export const views: View[] = [
     (page) => button(page, `Delete ${keptDatabase.name}`),
   ),
   windowIn(
+    "a copy that takes the place of its database",
+    (page) => openBackups(page, everythingKept),
+    (page) => button(page, `Put it in place: ${keptCopy.name}`),
+  ),
+  windowIn("Delete a backup", openBackups, (page) => button(page, /^Delete the backup of/)),
+  windowIn(
     "the first step to copies",
     (page) => openBackups(page, { copies: noCopies }),
     (page) => button(copiesCard(page), "Set up"),
@@ -956,12 +1132,12 @@ export const views: View[] = [
       return choice;
     },
   },
-  windowIn("a way for messages", openAlerts, (page) =>
-    button(page, "Change e-mail to admin@example.com")
-      .or(button(page, /^Change/))
-      .first(),
-  ),
-  windowIn("a way that goes", openAlerts, (page) => button(page, /^Remove/)),
+  windowOf("a new way for messages", "/settings", (page) => button(page, "Add a way")),
+  windowIn("a way for messages", openAlerts, (page) => button(alertsPart(page), "Change")),
+  windowIn("a way that goes", openAlerts, (page) => button(alertsPart(page), "Remove")),
+  windowIn("the watch service", openAlerts, (page) => button(alertsPart(page), "Set up")),
+  windowIn("sign-ins from a new address", openAlerts, (page) => page.getByRole("switch", { name: "Sign-ins from a new address" })),
+  windowIn("the name of the server", openAlerts, (page) => button(alertsPart(page), "Change").last()),
   windowOf(
     "Turn on the second step",
     "/settings",

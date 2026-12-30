@@ -4,7 +4,7 @@
  * keyboard alone.
  */
 import { expect, test, type Page } from "@playwright/test";
-import { atFocus, cutText, shortened, sideways, unreached, violations } from "./accessibility";
+import { atFocus, cutText, outOfLine, shortened, sideways, unreached, violations } from "./accessibility";
 import { console_, doors, views, type View } from "./views";
 
 const phone = { width: 320, height: 640 };
@@ -35,6 +35,7 @@ async function fits(page: Page, size: { width: number; height: number }) {
   await settled(page);
   expect.soft(await page.evaluate(sideways), `sideways at ${size.width}`).toBe(0);
   expect.soft(await page.evaluate(cutText, shortened), `text at ${size.width}`).toEqual([]);
+  expect.soft(await page.evaluate(outOfLine), `edges at ${size.width}`).toEqual([]);
 }
 
 /** Goes everywhere with Tab: from where the focus is to the end, and from the start to where it was. */
