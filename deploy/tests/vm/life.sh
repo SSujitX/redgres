@@ -407,7 +407,7 @@ offline() {
   back_within 30 'without a network'
 }
 
-# An installation that loses the network says how it goes on.
+# An installation that loses the network says how it goes on. It is the one after a killed dnf.
 unplugged() {
   local rc=0
   (
@@ -420,6 +420,8 @@ unplugged() {
   holds 'an installation that loses the network ends with an error' test "${rc}" -ne 0
   is 'it says how to go on' yes "$(if plain typescript | grep -q 'continue where it stopped with'; then echo yes; fi)"
   plain typescript | tail -n 14 | ./console.py hide
+  [[ "${ID}" != almalinux ]] ||
+    holds 'what a killed dnf had brought was installed once more' grep -q 'installed once more after the interruption: .*postgresql' "${record}/install.log"
 }
 
 # --- things of the owner, and things that nobody needs ---
