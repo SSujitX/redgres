@@ -3,7 +3,9 @@ package integration
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"io"
 	"math/rand/v2"
 	"net"
@@ -47,6 +49,12 @@ func (k *killer) disarm() (came, killed bool) {
 	defer k.mu.Unlock()
 	came, k.left = k.left == 0, 0
 	return came, k.killed
+}
+
+func (k *killer) dead() bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.killed
 }
 
 func (k *killer) now() {
@@ -144,6 +152,7 @@ type mortalConsole struct {
 	env          []string
 	base         string
 	sqlite       string
+	control      *sql.DB
 	log          lockedBuffer
 	process      *exec.Cmd
 	cookie, csrf string
@@ -184,9 +193,8 @@ func newMortalConsole(t *testing.T, live livePG) *mortalConsole {
 	if _, err := auth.CreateOrReplaceOwner(db, "admin", serveOwnerPassword, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
+	c.control = db
+	t.Cleanup(func() { _ = db.Close() })
 	if out, err := exec.Command("go", "build", "-o", c.bin, "github.com/SSujitX/redgres/cmd/redgres").CombinedOutput(); err != nil {
 		t.Fatalf("go build: %v: %s", err, out)
 	}
@@ -400,17 +408,19 @@ func TestLivePasswordsSurviveKills(t *testing.T) {
 	vault := livePGConn(t, live.host, live.port, "database_console_vault", "postgres", livePGPassword(t, livePasswordFile(t)))
 	mustExec(t, vault, "CREATE TABLE IF NOT EXISTS public.redis_credentials (username text PRIMARY KEY, encrypted_password text NOT NULL, updated_at timestamptz NOT NULL DEFAULT now())")
 	mustExec(t, vault, "GRANT SELECT, INSERT, UPDATE, DELETE ON public.redis_credentials TO "+live.admin)
+	redisServer := liveRedisClient(t, redisAddr(t), "", "")
 
 	name := "kill_" + liveSuffix(t)
 	database, role, user := name, "app_"+name, name+"_redis"
-	live.dropLater(t, []string{database}, []string{role})
-	t.Cleanup(func() {
+	copied, copiedRole := name+"_copy", "app_"+name+"_copy"
+	live.dropLater(t, []string{copied, database}, []string{copiedRole, role})
+	forgetUser := func() {
 		mustExec(t, vault, "DELETE FROM public.redis_credentials WHERE username = $1", user)
-		client := liveRedisClient(t, redisAddr(t), "", "")
-		if err := client.Do(context.Background(), "ACL", "DELUSER", user).Err(); err != nil {
+		if err := redisServer.Do(context.Background(), "ACL", "DELUSER", user).Err(); err != nil {
 			t.Error(err)
 		}
-	})
+	}
+	t.Cleanup(forgetUser)
 	c := newMortalConsole(t, live)
 
 	databasePath, userPath := "/api/v1/postgres/databases/"+database, "/api/v1/redis/users/"+user
@@ -480,14 +490,59 @@ func TestLivePasswordsSurviveKills(t *testing.T) {
 		t.Fatalf("killed %d times, and %d passwords changed", rotate, changed)
 	}
 
+	// A copy is made after its answer. When the console starts again, it takes back what
+	// was not finished. Each takes more than a second, so this leaves some messages out.
+	finished := func() bool {
+		t.Helper()
+		var open int
+		if err := c.control.QueryRow("SELECT count(*) FROM operations WHERE status NOT IN ('succeeded', 'failed')").Scan(&open); err != nil {
+			t.Fatal(err)
+		}
+		return open == 0
+	}
+	waitFor := func(done func() bool) {
+		t.Helper()
+		for deadline := time.Now().Add(time.Minute); !done(); time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("after kill %d a copy never ends", c.kills)
+			}
+		}
+	}
+	copies := 0
+	for message, came := 1, true; came; message += 1 + rand.IntN(6) {
+		c.arm(message, rand.IntN(2) == 0)
+		_, _, _ = c.send(http.MethodPost, databasePath+"/duplicate", `{"database":"`+copied+`","owner":"`+copiedRole+`"}`)
+		waitFor(func() bool { return c.dead() || finished() })
+		var killed bool
+		if came, killed = c.disarm(); killed {
+			c.again()
+			waitFor(finished)
+		}
+		if live.exists(t, "pg_database", "datname", copied) {
+			copies++
+			if password := c.shown("/api/v1/postgres/databases/" + copied); password == "" || !signsIn(t, live, copied, copiedRole, password) {
+				t.Fatalf("after kill %d a copy has no password that works", c.kills)
+			}
+			mustExec(t, live.super, "DROP DATABASE "+copied+" WITH (FORCE)")
+			mustExec(t, live.super, "DROP ROLE "+copiedRole)
+			mustExec(t, vault, "DELETE FROM public.project_credentials WHERE role_name = $1", copiedRole)
+		} else if live.exists(t, "pg_roles", "rolname", copiedRole) || len(queryStrings(t, vault, "SELECT role_name FROM public.project_credentials WHERE role_name = $1", copiedRole)) != 0 {
+			t.Fatalf("after kill %d the role or the password of a copy stayed", c.kills)
+		}
+	}
+	duplicate := c.kills - create - rotate
+	if duplicate < 10 || copies == 0 {
+		t.Fatalf("killed %d times, and %d copies were there afterwards", duplicate, copies)
+	}
+	works(c.shown(databasePath))
+
 	userWorks, lost := func(password string) {
 		t.Helper()
 		if !signsInToRedis(t, user, password) {
 			t.Fatalf("after kill %d the console shows a password that Redis refuses", c.kills)
 		}
 	}, 0
-	c.password(c.ask(http.MethodPost, "/api/v1/redis/users", `{"username":"`+user+`","key_pattern":"`+user+`","preset":"app"}`))
-	redisRotated := func() {
+	userReady := func() {
 		t.Helper()
 		password := c.shown(userPath)
 		if password == "" {
@@ -497,15 +552,27 @@ func TestLivePasswordsSurviveKills(t *testing.T) {
 		}
 		userWorks(password)
 	}
-	c.everyMessage(http.MethodPost, userPath+"/credentials/rotate", "{}", redisRotated)
+	createUser := `{"username":"` + user + `","key_pattern":"` + user + `","preset":"app"}`
+	c.everyMessage(http.MethodPost, "/api/v1/redis/users", createUser, func() {
+		if err := redisServer.Do(context.Background(), "ACL", "GETUSER", user).Err(); errors.Is(err, redis.Nil) {
+			return
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		userReady()
+		forgetUser()
+	})
+	c.password(c.ask(http.MethodPost, "/api/v1/redis/users", createUser))
+	c.everyMessage(http.MethodPost, userPath+"/credentials/rotate", "{}", userReady)
 	for range 15 {
 		c.killedAfter(time.Duration(rand.IntN(30))*time.Millisecond, http.MethodPost, userPath+"/credentials/rotate", "{}")
-		redisRotated()
+		userReady()
 	}
-	if of := c.kills - create - rotate; of < 30 || lost == 0 || lost >= of {
-		t.Fatalf("killed %d times, and %d times nobody knew the password", of, lost)
+	withRedis := c.kills - create - rotate - duplicate
+	if withRedis < 30 || lost == 0 || lost >= withRedis {
+		t.Fatalf("killed %d times, and %d times nobody knew the password", withRedis, lost)
 	}
-	t.Logf("kills: %d while a database was made, %d while its password changed (%d times it had), %d with Redis (%d times nobody knew the password)", create, rotate, changed, c.kills-create-rotate, lost)
+	t.Logf("kills: %d while a database was made, %d while its password changed (%d times it had), %d while it was copied, %d with Redis (%d times nobody knew the password)", create, rotate, changed, duplicate, withRedis, lost)
 
 	// None of these passwords may be anywhere but in the vault.
 	kept := c.log.String()

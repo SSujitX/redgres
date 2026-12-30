@@ -160,7 +160,7 @@ export function Troubleshooting() {
         <Cmd id="postgres-cancel" />
         <Cmd id="health-load" />
       </Case>
-      <Case see="“The saved password of … no longer works.”">
+      <Case see="“The saved password of … no longer works.” or “… is no longer the one that PostgreSQL has”">
         <p>
           Somebody changed the password of this user outside Redgres. Choose <Ui>Rotate</Ui> on the database, then put
           the new password into your application.
