@@ -129,15 +129,19 @@ if [[ -e "${socket}" ]]; then
   systemctl daemon-reload >/dev/null 2>&1 || true
 fi
 
-rm -rf -- "${request}" "${failed}"
-
-# The setup port is closed for good. (Re)write the marker owned by root so the web process
-# (account redgres, in the sticky state directory it owns) can no longer delete it to have
-# redgres-setup.socket created again at the next start (ADR-024, ADR-038, invariant 18). This
-# is the success path only: fail() exits before here, so it never runs after a failure. Keep
-# the literal path; the unit test rewrites /var/lib/redgres to its temp directory.
+# The setup port is closed for good. Write the marker owned by root, so the web process (account
+# redgres, in the sticky state directory it owns) can no longer delete it to have
+# redgres-setup.socket created again at the next start (ADR-024, ADR-038, invariant 18). The web
+# process can create a name that does not exist yet in that group-writable directory, so remove
+# anything it may have planted there first: a directory (which a plain write could not overwrite)
+# or a symlink. Written before the request is cleared, so a write that fails is tried again by the
+# .path unit instead of leaving the port reopenable. The success path only: fail() exits earlier.
+# Keep the literal path; the unit test rewrites /var/lib/redgres to its temp directory.
 closed=/var/lib/redgres/bootstrap.closed
+rm -rf -- "${closed}" "${closed}.next"
 printf '%s\n' 1 >"${closed}.next"
 chown root:redgres "${closed}.next" 2>/dev/null || true
 chmod 0640 "${closed}.next"
 mv -fT -- "${closed}.next" "${closed}"
+
+rm -rf -- "${request}" "${failed}"

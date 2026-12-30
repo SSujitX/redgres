@@ -143,6 +143,22 @@ check 'inactive ufw: saved 8989 rules are gone, others stay' test "$(remaining)"
 check 'success also clears an old .failed file' test "$(state)" == 'bootstrap.closed '
 check 'the closed marker is written' test -f "${work}/state/bootstrap.closed"
 
+# A taken-over web process can plant a directory or a symlink at the marker name in the
+# group-writable state directory (the name does not exist yet). The close must replace it with the
+# root-owned regular file, or the web process could later remove its own object and have the setup
+# socket made again at the next start (ADR-038, invariant 18).
+seed
+: >"${FAKE_UFW}/inactive"
+mkdir -p "${work}/state/bootstrap.closed/sub"
+: >"${work}/state/bootstrap.closed/sub/planted"
+check 'a planted directory at the marker: helper still succeeds' bash "${work}/helper.sh"
+check 'a planted directory became the regular marker file' test -f "${work}/state/bootstrap.closed" -a ! -d "${work}/state/bootstrap.closed"
+seed
+: >"${FAKE_UFW}/inactive"
+ln -s /nowhere "${work}/state/bootstrap.closed"
+bash "${work}/helper.sh" >/dev/null 2>&1
+check 'a planted symlink at the marker became the regular marker file' test -f "${work}/state/bootstrap.closed" -a ! -L "${work}/state/bootstrap.closed"
+
 seed
 : >"${FAKE_UFW}/delete-fails"
 rc=0
