@@ -506,6 +506,12 @@ var withoutEvent = []string{
 	"POST /api/v1/setup/check", "POST /api/v1/setup/file", "PUT /api/v1/setup/file", "POST /api/v1/server/care/check", "PUT /api/v1/backups/file/{id}",
 }
 
+// A browser opens these with a GET, and they change something all the same.
+var changedByGet = map[string]string{
+	"GET /api/v1/terminal/stream":       "It joins the shell that terminal/open opened, which is in the log.",
+	"GET /api/v1/domain/oauth/callback": "Anybody can open it. What it does for the owner is in the log, see domain_oauth_callback_test.go.",
+}
+
 type auditLine struct {
 	id                                                            int64
 	actor, action, target, outcome, requestID, clientIP, metadata string
@@ -570,6 +576,9 @@ func TestEveryChangeIsInTheAuditLog(t *testing.T) {
 		route := e.method + " " + e.path
 		routes[route] = true
 		if e.method == http.MethodGet {
+			if (e.effect != effectRead) != (changedByGet[route] != "") {
+				t.Errorf("%s: a GET that changes something, or no more. Correct changedByGet", route)
+			}
 			continue
 		}
 		if (e.action == "") == (e.unlogged == "") {
@@ -621,7 +630,7 @@ func TestEveryChangeIsInTheAuditLog(t *testing.T) {
 			}
 		})
 	}
-	named := slices.Concat(withoutEvent, slices.Collect(maps.Keys(changingCalls)), slices.Collect(maps.Keys(refusedWithoutEvent)), slices.Collect(maps.Keys(doneWithoutEvent)))
+	named := slices.Concat(withoutEvent, slices.Collect(maps.Keys(changingCalls)), slices.Collect(maps.Keys(refusedWithoutEvent)), slices.Collect(maps.Keys(doneWithoutEvent)), slices.Collect(maps.Keys(changedByGet)))
 	for _, route := range named {
 		if !routes[route] {
 			t.Errorf("%s is not in the catalogue", route)
