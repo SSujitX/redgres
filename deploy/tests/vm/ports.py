@@ -37,25 +37,26 @@ def ask_beside():
     return subprocess.Popen([sys.executable, "-c", program, os.path.dirname(os.path.abspath(__file__))], stdout=subprocess.PIPE, text=True)
 
 
-# In every way that a program has: each address, IPv4 and IPv6, and with the options that share a port.
+# In every way that a program has: each address, IPv4 and IPv6, and with the options that share a
+# port or belong to one network card.
 def thief(ready):
     os.setgroups([])
     os.setgid(65534)
     os.setuid(65534)
-    ways = [(socket.AF_INET, "127.0.0.1", 0), (socket.AF_INET, "0.0.0.0", 0), (socket.AF_INET, "127.0.0.1", 1),
-            (socket.AF_INET6, "::", 0), (socket.AF_INET6, "::ffff:127.0.0.1", 0)]
+    ways = [(socket.AF_INET, "127.0.0.1", ()), (socket.AF_INET, "0.0.0.0", ()), (socket.AF_INET, "127.0.0.1", (socket.SO_REUSEPORT, 1)),
+            (socket.AF_INET, "127.0.0.1", (socket.SO_BINDTODEVICE, b"lo")), (socket.AF_INET6, "::", ()), (socket.AF_INET6, "::ffff:127.0.0.1", ())]
     tries, took, on = 0, {}, [True]
     signal.signal(signal.SIGTERM, lambda *_: on.clear())
     os.write(ready, b"x")
     while on:
         for port in [*PORTS.values(), FREE]:
-            for family, address, shared in ways:
+            for family, address, option in ways:
                 tries += 1
                 with socket.socket(family) as s:
                     try:
                         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-                        if shared:
-                            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+                        if option:
+                            s.setsockopt(socket.SOL_SOCKET, *option)
                         if family == socket.AF_INET6:
                             s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
                         s.bind((address, port))
