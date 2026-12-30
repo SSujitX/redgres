@@ -477,10 +477,21 @@ redgres_uninstall_other_postgres_packages() {
 }
 
 # Asks dnf about the installed packages. Without the repositories and with a cache of its own
-# it does not wait for another dnf, which can hold the common one for minutes. ARGS: OPTION...
+# it does not wait for another dnf, which can hold the common one for minutes. ARGS: FORMAT OPTION...
 redgres_uninstall_ask_dnf() {
+  local format="$1"
+  shift
   timeout 60 "${REDGRES_UNINSTALL_DNF:-dnf}" -C -q --disablerepo='*' --setopt=cachedir="${UNINSTALL_TMP:-/tmp}/dnf" \
-    repoquery "$@" --qf '%{name}' 2>/dev/null </dev/null
+    repoquery "$@" --qf "${format}" 2>/dev/null </dev/null
+}
+
+# The packages that somebody chose by hand. dnf counts what a killed run of ours brought among
+# them, although it knows no reason for those. It knows none for a package that came with rpm
+# alone either, so the record decides. ARGS: [ROOT]
+redgres_uninstall_dnf_chosen() {
+  local rows
+  rows="$(redgres_uninstall_ask_dnf '%{reason} %{name}' --userinstalled)" || return 1
+  { grep -Fxv -f <(redgres_uninstall_brought "${1:-}" | sed 's/^/unknown /') <<<"${rows}" || true; } | sed 's/^[^ ]* //'
 }
 
 # AlmaLinux: true when something the owner installed needs the client library that came with
@@ -492,8 +503,8 @@ redgres_uninstall_libpq_needed() {
     asked="$(sed -n 's/^asked //p' "${1:-}/var/lib/redgres-install/brought")"
   [[ -z "${UNINSTALL_POSTGRES_MAJOR}" ]] || ours="postgresql${UNINSTALL_POSTGRES_MAJOR}(-|\$)"
   [[ "${UNINSTALL_PURGE_PGBOUNCER}" -eq 0 ]] || ours+='|pgbouncer$'
-  needs="$(redgres_uninstall_ask_dnf --installed --recursive --whatrequires "postgresql${UNINSTALL_POSTGRES_MAJOR}*-libs")" || return 0
-  user="$(redgres_uninstall_ask_dnf --userinstalled)" || return 0
+  needs="$(redgres_uninstall_ask_dnf '%{name}' --installed --recursive --whatrequires "postgresql${UNINSTALL_POSTGRES_MAJOR}*-libs")" || return 0
+  user="$(redgres_uninstall_dnf_chosen "${1:-}")" || return 0
   [[ -n "$(grep -Fx -f <(printf '%s\n' "${needs}") <<<"${user}" | grep -Ev "^(${ours}|\$)" | grep -Fxv -f <(printf '%s\n' "${asked}"))" ]]
 }
 
@@ -691,8 +702,9 @@ redgres_uninstall_other_tunnel_exists() {
 
 # Decides once, before the prompt, what a full purge may touch. ARGS: ALL(0|1) ROOT
 redgres_uninstall_plan() {
-  local all="$1" root="${2:-}" owned cluster manifest
+  local all="$1" root="${2:-}" owned cluster manifest journal
   manifest="${root}/var/lib/redgres-install/manifest"
+  journal="${root}/var/lib/redgres-install/journal"
   UNINSTALL_DROP_CLUSTERS=()
   UNINSTALL_KEEP_CLUSTERS=()
   UNINSTALL_PURGE_POSTGRES=0
@@ -726,7 +738,10 @@ redgres_uninstall_plan() {
     # AlmaLinux: only the packages of the version Redgres installed.
     if redgres_uninstall_is_rhel; then
       UNINSTALL_POSTGRES_MAJOR="${owned%%/*}"
-      [[ -n "${owned}" ]] || UNINSTALL_PURGE_POSTGRES=0
+      # An installation that was cut off before it made its cluster.
+      [[ -n "${owned}" || "$(redgres_uninstall_record_value "${journal}" state)" != incomplete ]] || ! redgres_uninstall_file_is_root_only "${journal}" ||
+        UNINSTALL_POSTGRES_MAJOR="$(redgres_uninstall_record_value "${journal}" postgres_version)"
+      [[ "${UNINSTALL_POSTGRES_MAJOR}" =~ ^[0-9]+$ ]] || UNINSTALL_PURGE_POSTGRES=0
     fi
     redgres_uninstall_pgbouncer_is_ours "${root}" && UNINSTALL_PURGE_PGBOUNCER=1
   fi
@@ -785,7 +800,16 @@ redgres_uninstall_enter_safe_cwd() {
   cd / || cd /tmp || return 1
 }
 
-# The data only when the server is down. ARGS: VERSION/main or a data folder
+# The data only when the server is down. What is in there, not the folder: it can be a disk of
+# its own, or a link. As postgres, because that account can put a link here, to anything.
+# PG_VERSION last, so that a run that was cut short finds the folder again. ARGS: FOLDER
+redgres_uninstall_empty_data() {
+  ! grep -Fxq -- "$(realpath -m -- "$1")" <<<"$(redgres_uninstall_running_data)" || return 0
+  redgres_uninstall_in_data "$1" \
+    bash -c 'find . -mindepth 1 -maxdepth 1 ! -name PG_VERSION -execdir rm -rf -- {} +; rm -f PG_VERSION' 2>/dev/null || true
+}
+
+# ARGS: VERSION/main or a data folder
 redgres_uninstall_drop_rhel_cluster() {
   local unit data
   [[ "$1" =~ ^([0-9]+/main|/.+)$ ]] || return 0
@@ -795,13 +819,8 @@ redgres_uninstall_drop_rhel_cluster() {
     systemctl disable --now "${unit}" >/dev/null 2>&1 || true
     ! systemctl is-active --quiet "${unit}" || return 0
   fi
-  ! grep -Fxq -- "$(realpath -m -- "${data}")" <<<"$(redgres_uninstall_running_data)" || return 0
-  # What is in there, not the folder: it can be a disk of its own, or a link. As postgres,
-  # because that account can put a link here, to anything. PG_VERSION last, so that a run
-  # that was cut short finds the folder again.
-  redgres_uninstall_in_data "${data}" \
-    bash -c 'find . -mindepth 1 -maxdepth 1 ! -name PG_VERSION -execdir rm -rf -- {} +; rm -f PG_VERSION' 2>/dev/null || true
-  [[ "$1" != /* ]] || return 0
+  redgres_uninstall_empty_data "${data}"
+  [[ "$1" != /* && ! -e "${data}/PG_VERSION" ]] || return 0
   rm -rf -- "/etc/postgresql/${1%%/*}/main"
   rmdir "/etc/postgresql/${1%%/*}" /etc/postgresql 2>/dev/null || true
 }
@@ -819,6 +838,12 @@ redgres_uninstall_drop_postgres_clusters() {
       pg_ctlcluster "${ver}" "${name}" stop -m fast 2>/dev/null ||
         pg_ctlcluster "${ver}" "${name}" stop -m immediate 2>/dev/null || true
       pg_dropcluster --stop "${ver}" "${name}" 2>/dev/null || true
+      # An installation that was cut off can leave the data alone, and that is no cluster for
+      # pg_dropcluster.
+      if [[ ! -e "/etc/postgresql/${ver}/${name}/postgresql.conf" ]]; then
+        redgres_uninstall_empty_data "/var/lib/postgresql/${ver}/${name}"
+        redgres_uninstall_as_postgres rmdir "/var/lib/postgresql/${ver}/${name}" 2>/dev/null || true
+      fi
     fi
     if grep -Fxq -- "${cluster}" <<<"$(redgres_uninstall_list_clusters)"; then
       redgres_uninstall_note "PostgreSQL ${cluster} could not be deleted."
@@ -867,7 +892,12 @@ redgres_uninstall_pkg_installed() {
   fi
   command -v dpkg-query >/dev/null 2>&1 || return 1
   status="$(dpkg-query -W -f '${Status}' "${pkg}" 2>/dev/null || true)"
-  [[ "${status}" == *"install ok installed"* ]]
+  redgres_uninstall_status_is_installed "${status}"
+}
+
+# ARGS: STATUS. A run that was killed can have told dpkg already that the package should go.
+redgres_uninstall_status_is_installed() {
+  [[ "$1" =~ (install|purge)\ ok\ installed ]]
 }
 
 # Purge only packages that are installed. Missing optional packages stay quiet.
@@ -920,7 +950,7 @@ redgres_uninstall_purge_postgresql_packages() {
   command -v dpkg-query >/dev/null 2>&1 || return 0
   while IFS=$'\t' read -r pkg status || [[ -n "${pkg}" ]]; do
     [[ "${pkg}" == postgresql || "${pkg}" == postgresql-* ]] || continue
-    [[ "${status}" == *"install ok installed"* ]] || continue
+    redgres_uninstall_status_is_installed "${status}" || continue
     # A client of the owner, for example, from before Redgres.
     [[ "${PURGE_ALL_DATABASES:-0}" -eq 1 ]] || ! redgres_uninstall_was_here "package ${pkg}" || continue
     pkgs+=("${pkg}")
@@ -929,9 +959,10 @@ redgres_uninstall_purge_postgresql_packages() {
   redgres_uninstall_apt_get purge -y "${pkgs[@]}"
 }
 
-# The key only when no other entry names it. ARGS: FILE KEY
+# The key only when no other entry names it, but always what a killed installation left of its
+# download. ARGS: FILE KEY
 redgres_uninstall_remove_repository() {
-  rm -f "$1"
+  rm -f "$1" "$2.new"
   grep -RqsF -- "$2" /etc/apt/sources.list /etc/apt/sources.list.d /etc/yum.repos.d || rm -f "$2"
 }
 
@@ -1291,7 +1322,7 @@ redgres_uninstall_chosen_by_hand() {
   ! redgres_uninstall_file_is_root_only "${1:-}/var/lib/redgres-install/packages-go" ||
     asked+=$'\n'"$(cat "${1:-}/var/lib/redgres-install/packages-go")"
   if redgres_uninstall_is_rhel; then
-    chosen="$(redgres_uninstall_ask_dnf --userinstalled)" || return 1
+    chosen="$(redgres_uninstall_dnf_chosen "${1:-}")" || return 1
   else
     chosen="$(apt-mark showmanual 2>/dev/null)" || return 1
   fi
@@ -1518,6 +1549,22 @@ redgres_uninstall_docker_was_going() {
     [[ -z "$(find "${data}/image" "${1:-}/var/lib/containerd/io.containerd.content.v1.content" -type f -newer "${mark}" -path '*/sha256/*' -print -quit 2>/dev/null)" ]]
 }
 
+# True when Docker came with an installation and holds nothing: no container, no volume, no image.
+# For one that nobody can ask, because the installation was cut off before it could answer or
+# before its command came. ARGS: [ROOT]
+redgres_uninstall_docker_is_empty() {
+  local data="${1:-}/var/lib/docker"
+  [[ ! -e "${1:-}/etc/docker/daemon.json" ]] &&
+    grep -Eq '^(docker|containerd)' < <(redgres_uninstall_brought "${1:-}") &&
+    [[ -z "$(find "${data}/containers" "${data}/volumes" -mindepth 1 -maxdepth 1 -type d -print -quit 2>/dev/null)" ]] &&
+    [[ -z "$(find "${data}/image" "${1:-}/var/lib/containerd/io.containerd.content.v1.content" -type f -path '*/sha256/*' -print -quit 2>/dev/null)" ]]
+}
+
+# The same, and it never ran. ARGS: [ROOT]
+redgres_uninstall_docker_never_ran() {
+  redgres_uninstall_docker_is_empty "${1:-}" && [[ -z "$(find -H "${1:-}/var/lib/docker" -mindepth 1 -print -quit 2>/dev/null)" ]]
+}
+
 # What happens to Docker. Sets UNINSTALL_DOCKER: remove, none (not here), foreign (it was here
 # first), old (nobody wrote down what was here first), used, or silent (it does not answer).
 # ARGS: [ROOT]
@@ -1526,7 +1573,7 @@ redgres_uninstall_plan_docker() {
   UNINSTALL_DOCKER_OTHERS=''
   UNINSTALL_DOCKER=none
   if ! command -v docker >/dev/null 2>&1; then
-    ! redgres_uninstall_docker_was_going "${1:-}" || UNINSTALL_DOCKER=remove
+    ! { redgres_uninstall_docker_was_going "${1:-}" || redgres_uninstall_docker_is_empty "${1:-}"; } || UNINSTALL_DOCKER=remove
     return 0
   fi
   if ! redgres_uninstall_has_record "${1:-}"; then
@@ -1538,10 +1585,15 @@ redgres_uninstall_plan_docker() {
     return 0
   fi
   UNINSTALL_DOCKER=foreign
-  grep -Eq '^docker(\.io|-ce)$' < <(redgres_uninstall_brought "${1:-}") || return 0
+  if ! grep -Eq '^docker(\.io|-ce)$' < <(redgres_uninstall_brought "${1:-}"); then
+    # AlmaLinux: dnf that was killed can have brought the command of Docker without its service.
+    redgres_uninstall_pkg_installed docker.io || redgres_uninstall_pkg_installed docker-ce ||
+      ! redgres_uninstall_docker_is_empty "${1:-}" || UNINSTALL_DOCKER=remove
+    return 0
+  fi
   UNINSTALL_DOCKER=remove
   if ! others="$(redgres_uninstall_docker_others | redgres_uninstall_plain)"; then
-    redgres_uninstall_docker_was_going "${1:-}" || UNINSTALL_DOCKER=silent
+    redgres_uninstall_docker_was_going "${1:-}" || redgres_uninstall_docker_is_empty "${1:-}" || UNINSTALL_DOCKER=silent
     return 0
   fi
   [[ -n "${others}" ]] || return 0
@@ -1787,6 +1839,10 @@ redgres_uninstall_clean_after_packages() {
     done
     redgres_uninstall_forget_docker_zone
     rm -rf /run/docker /run/containerd /run/docker.sock 2>/dev/null || true
+  fi
+  # Also when the installation was cut off before the first package came from there.
+  if ! redgres_uninstall_pkg_installed docker.io && ! redgres_uninstall_pkg_installed docker-ce &&
+    { redgres_uninstall_file_is_root_only "${STATE_ROOT}/docker-goes" || [[ "$(redgres_uninstall_record_value "${STATE_ROOT}/journal" state)" == incomplete ]]; }; then
     ! redgres_uninstall_is_new /etc/apt/sources.list.d/docker.sources ||
       redgres_uninstall_remove_repository /etc/apt/sources.list.d/docker.sources /etc/apt/keyrings/docker.asc
     ! redgres_uninstall_is_new /etc/yum.repos.d/docker-ce.repo ||
@@ -2459,6 +2515,8 @@ redgres_uninstall_exit_cleanup() {
     rm -rf -- "${UNINSTALL_TMP}"
   fi
   rm -f /tmp/redgres-uninstall-apt.* /tmp/redgres-uninstall-dnf.*
+  # Of runs that failed or were killed. This one has finished their work.
+  [[ "${UNINSTALL_STAGE}" != 'done' ]] || rm -rf /tmp/redgres-uninstall-{log,keys}.??????
 }
 trap 'rc=$?; trap - EXIT; redgres_uninstall_exit_cleanup "${rc}"; exit "${rc}"' EXIT
 trap 'exit 129' HUP
@@ -3685,8 +3743,39 @@ end_open_restore() {
     redgres_uninstall_note 'A restore was cut off, and what it had begun is still there. Look for databases and roles with names like redgres_restore_1a2b3c4d.'
 }
 
+# What an installation, an update or a rollback that was cut off had begun to write. Before the
+# packages, because a folder with something in it stays.
+remove_halves() {
+  local units='/etc/systemd/system'
+  rm -f "${units}"/{redgres,cloudflared-redgres}*.{next,next\~,rollback-stage.??????,rollback-current.??????} /etc/systemd/journald@redgres.conf.next\~ 2>/dev/null || true
+  rm -rf /tmp/redgres-update.?????? 2>/dev/null || true
+  find /etc -xdev -type f -name '*.redgres.??????~' -delete 2>/dev/null || true
+  # rpm gives the files of a package their names when all of them are there. Before that one is
+  # called postgres;6b34ab16. Another dnf can work by now.
+  if redgres_uninstall_is_rhel && redgres_uninstall_has_record; then
+    find /usr /etc -xdev -regextype posix-extended -regex '.*;[0-9a-f]{8}' ! -type d \
+      -newerct "@$(stat -c %Y "${STATE_ROOT}/before")" ! -newerct "@$((EPOCHSECONDS - SECONDS))" -delete 2>/dev/null || true
+    wake_firewalld
+  fi
+}
+
+# After a power cut the zone of Docker can be empty. Then firewalld does not start, Docker does not
+# either, and nobody can tell what is in it.
+wake_firewalld() {
+  local file lost=0
+  for file in /etc/firewalld/{zones,policies}/*.xml; do
+    [[ -f "${file}" ]] && redgres_uninstall_is_new "${file}" && { [[ ! -s "${file}" ]] || LC_ALL=C grep -qaP '\x00' "${file}"; } || continue
+    rm -f -- "${file}" && lost=1
+  done
+  [[ "${lost}" -eq 1 && "$(systemctl is-active firewalld.service 2>/dev/null)" != inactive ]] || return 0
+  systemctl reset-failed firewalld.service docker.service 2>/dev/null || true
+  systemctl restart firewalld.service 2>/dev/null || true
+  ! command -v docker >/dev/null 2>&1 || systemctl start docker.service 2>/dev/null || true
+}
+
 step_services() {
   local rc=0 unit
+  remove_halves
   # The tunnel and TLS helpers belong to the kept config; without the stored
   # secrets (--purge-state) they have nothing to run with.
   if command -v systemctl >/dev/null 2>&1; then
@@ -3775,7 +3864,8 @@ step_containers() {
     [[ -z "${networks}" ]] || docker network rm ${networks} 2>/dev/null || true
   }
   containers="$(redgres_docker_containers || true)"
-  [[ -n "${containers}" ]] || return 0
+  # Docker cannot remove one whose files a power cut took. It goes with Docker and its folder.
+  [[ -n "${containers}" && "${UNINSTALL_DOCKER}" != remove ]] || return 0
   redgres_uninstall_note 'A container of Redgres could not be removed. Look at: docker ps -a'
   return 1
 }
@@ -3814,10 +3904,11 @@ step_programs() {
   # Again, because something can have changed since the question.
   redgres_uninstall_plan_docker
   redgres_uninstall_plan_packages
-  if [[ "${UNINSTALL_DOCKER}" == remove && " ${UNINSTALL_PACKAGES[*]-} " =~ \ docker(\.io|-ce)\  ]]; then
+  if [[ "${UNINSTALL_DOCKER}" == remove && " ${UNINSTALL_PACKAGES[*]-} " =~ \ (docker(\.io|-ce)|containerd(\.io)?)\  ]]; then
     # For a run that is cut off: without Docker nobody could tell later whose data this is.
     (umask 077 && : >"${STATE_ROOT}/docker-goes")
-    redgres_uninstall_stop_docker
+    # When it never ran, somebody else turned forwarding on.
+    redgres_uninstall_docker_never_ran || redgres_uninstall_stop_docker
   elif [[ "${UNINSTALL_DOCKER}" != remove ]]; then
     rm -f "${STATE_ROOT}/docker-goes"
   fi

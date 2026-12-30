@@ -42,6 +42,7 @@ case "${me}" in
     [[ ! -e "${R}/drop-fails" ]] || exit 1
     [[ ! -e "${R}/slow" ]] || sleep 30
     [[ "$1" != --stop ]] || shift
+    [[ -e "${R}/etc/postgresql/$1/$2/postgresql.conf" ]] || { echo 'Error: specified cluster does not exist' >&2; exit 1; }
     awk -v v="$1" -v n="$2" '!($1 == v && $2 == n)' "${R}/clusters" >"${R}/clusters.next"
     mv "${R}/clusters.next" "${R}/clusters"
     rm -rf "${R}/var/lib/postgresql/$1/$2" "${R}/etc/postgresql/$1/$2"
@@ -70,13 +71,13 @@ case "${me}" in
         ;;
       *'${Architecture}\t${binary:Package}'*) awk 'NR == FNR { twice[$1] = 1; next } { print $1 "\tamd64\t" $1 (($1 in twice) ? ":amd64" : "") }' "${R}/foreign" "${R}/packages" 2>/dev/null ;;
       *'${Package}'*)
-        awk '{ print $1 "\tinstall ok installed" }' "${R}/packages"
+        awk -v want="$(cat "${R}/want" 2>/dev/null || echo install)" '{ print $1 "\t" want " ok installed" }' "${R}/packages"
         sed 's/$/\tdeinstall ok config-files/' "${R}/settings-left" 2>/dev/null
         sed 's/$/\tinstall ok installed\ti386/' "${R}/foreign" 2>/dev/null
         sed 's/$/\tpurge ok half-installed/' "${R}/half-gone" 2>/dev/null
         ;;
       *'binary:Package'*) awk '{ print $1 " installed" }' "${R}/packages" ;;
-      *) grep -Fxq -- "${!#}" "${R}/packages" && printf 'install ok installed' ;;
+      *) grep -Fxq -- "${!#}" "${R}/packages" && printf '%s ok installed' "$(cat "${R}/want" 2>/dev/null || echo install)" ;;
     esac
     ;;
   dpkg)
@@ -145,7 +146,7 @@ case "${me}" in
     ;;
   dnf)
     [[ "$*" != *--whatrequires* ]] || cat "${R}/needs-libpq" 2>/dev/null
-    [[ "$*" != *--userinstalled* ]] || cat "${R}/user-installed" 2>/dev/null
+    [[ "$*" != *--userinstalled* ]] || sed 's/^[^ ]*$/user &/' "${R}/user-installed" 2>/dev/null
     if [[ " $* " == *' remove '* ]]; then
       for word in "$@"; do grep -Fxv -- "${word}" "${R}/packages" >"${R}/packages.next"; mv "${R}/packages.next" "${R}/packages"; done
     fi
@@ -165,6 +166,7 @@ case "${me}" in
       'inspect -f {{.State.Running}}'*) grep -q "|${!#}|" "${R}/containers" && echo true ;;
       'exec -i redgres-redis'*) cat >"${R}/redis-in"; printf 'OK\r\n# Keyspace\r\ndb0:keys=1200,expires=0\r\ndb3:keys=4,expires=0\r\n' ;;
       'rm -f -v '*)
+        [[ ! -e "${R}/rm-fails" ]] || exit 1
         for word in "${@:4}"; do
           sed -i "/^${word}|/d" "${R}/containers"
           # The unnamed volumes of a container go with it, and only here.
@@ -172,7 +174,7 @@ case "${me}" in
         done
         ;;
       'inspect -f {{range .Mounts}}'*) sed -n "s/^${!#}|//p" "${R}/mounts" 2>/dev/null ;;
-      'compose '*' down '*) sed -i '/|redgres$/d' "${R}/containers" ;;
+      'compose '*' down '*) [[ -e "${R}/rm-fails" ]] || sed -i '/|redgres$/d' "${R}/containers" ;;
       'rmi '*) for word in "${@:2}"; do sed -i "/^${word}|/d" "${R}/images"; done ;;
     esac
     ;;
@@ -340,7 +342,7 @@ prepare() {
     -e "s#/usr/bin/certbot#${fake}/certbot#g" -e "s#command -v docker#command -v ${fake}/docker#" \
     -e "s#\([<>(\"' ]\|^\|}\)/\(opt\|etc\|var\|root\|run\|home\)/#\1${R}/\2/#g" -e "s#\"/proc/\\\${pid}/#\"${R}/proc/\\\${pid}/#g" \
     -e "s#\([\"' ]\|=\)/usr/\(libexec/redgres\|libexec/docker\|share/docker-ce\|share/containers\|share/zsh\|local/bin/redgres\|local/etc/cloudflared\|share/postgresql-common\|share/keyrings\|lib/firewalld\)#\1${R}/usr/\2#g" \
-    -e "s#\([<>]\)/proc/sys/#\1${R}/proc/sys/#g" -e "s# /proc/\(swaps\|meminfo\)# ${R}/proc/\1#g" -e "s#find / #find ${R}/ #" -e "s#^    /tmp/\*|#    ${R}/tmp/*|#" -e "s#/tmp/redgres-\(cmd\|dev\|uninstall-log\)#${R}/tmp/redgres-\1#g" \
+    -e "s#\([<>]\)/proc/sys/#\1${R}/proc/sys/#g" -e "s# /proc/\(swaps\|meminfo\)# ${R}/proc/\1#g" -e "s#find / #find ${R}/ #" -e "s#find \(/usr \)*/etc -xdev#find ${R}/usr ${R}/etc -xdev#" -e "s#^    /tmp/\*|#    ${R}/tmp/*|#" -e "s#/tmp/redgres-\(cmd\|dev\|update\|uninstall-\(log\|keys\|{\)\)#${R}/tmp/redgres-\1#g" \
     "${repo}/uninstall.sh" >"${R}/uninstall.sh"
   [[ -z "${alma:-}" ]] || sed -i '/^redgres_uninstall_is_rhel() {/,/^}/s/^  .*/  true/' "${R}/uninstall.sh"
 }

@@ -357,6 +357,10 @@ func pullImage(ctx context.Context, image string) error {
 	if err := threeTries(ctx, 5*time.Second, func() error { return dockerDo(ctx, "pull", "--quiet", image) }); err != nil {
 		return notLoaded(image, err)
 	}
+	// Docker does not wait for the disk. After a power cut the image could have empty files,
+	// and Redis would not start with it. The owner may have moved the folder to a larger disk.
+	folder, _ := docker(ctx, nil, "info", "--format", "{{.DockerRootDir}}")
+	imagesToDisk(strings.TrimSpace(folder))
 	return nil
 }
 

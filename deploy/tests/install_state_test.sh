@@ -109,10 +109,10 @@ t 'an update loads no expert tools that do not fit, and says so at its end' '
 t 'only what is not there is loaded before an update, and what does not come leaves both as they are' '
   pgadmin="$(redgres_pgadmin_image_pin)"; insight="$(redgres_redisinsight_image_pin)"
   redgres_docker() { echo "$*" >>"${W}/calls"; case "$1 $2" in "image inspect") [[ "$3" == "${HAS:-}" ]] ;; pull*) return "${PULL:-0}" ;; esac; }
-  redgres_free_mb() { printf 9000; }
-  redgres_fetch_expert_tools >"${W}/out"; [[ "$(grep "^pull" "${W}/calls")" == "pull --quiet ${pgadmin}"$'"'\n'"'"pull --quiet ${insight}" ]]
+  redgres_free_mb() { printf 9000; }; redgres_image_folder() { printf /docker; }; /usr/bin/sync() { echo "pull is on the disk: $*" >>"${W}/calls"; }
+  redgres_fetch_expert_tools >"${W}/out"; [[ "$(grep "^pull" "${W}/calls")" == "$(printf "pull --quiet %s\npull is on the disk: -f /docker\n" "${pgadmin}" "${insight}")" ]]
   [[ "$(grep -c "before the console is stopped" "${W}/out")" -eq 2 ]]; ! grep sha256 "${W}/out" || exit 1
-  rm "${W}/calls"; HAS="${pgadmin}"; redgres_fetch_expert_tools >"${W}/out"; [[ "$(grep "^pull" "${W}/calls")" == "pull --quiet ${insight}" ]]
+  rm "${W}/calls"; HAS="${pgadmin}"; redgres_fetch_expert_tools >"${W}/out"; [[ "$(grep "^pull --" "${W}/calls")" == "pull --quiet ${insight}" ]]
   rm "${W}/calls"; PULL=1 REDGRES_COMPOSE_RETRY_SLEEP=0; HAS=""; fails redgres_fetch_expert_tools; [[ "$(grep -c "^pull" "${W}/calls")" -eq 3 ]]
   source <(sed -n "/^redgres_upgrade_notes() {/,/^}/p" "${REPO}/upgrade.sh"); redgres_upgrade_notes "${W}/fails.out" >"${W}/notes"
   [[ "$(<"${W}/notes")" == "pgAdmin and Redis Insight were not updated, because ${pgadmin%%@*} could not be downloaded. What runs now stays. To try it again later, run this on the server:"$'"'\n'"'"  ${REDGRES_REPAIR_COMMAND}" ]] || { cat "${W}/notes"; exit 1; }
@@ -241,7 +241,9 @@ t 'resuming with another selection stops and names the recorded one' '
   fails redgres_journal_begin; said "postgres_version=18"'
 t 'a completed install is not restarted' '
   redgres_journal_begin; redgres_journal_start; redgres_journal_set state complete
-  fails redgres_journal_begin; said "already installed"'
+  fails redgres_journal_begin; said "already installed"
+  # It was killed before it could show the link for the account.
+  said "/opt/redgres/current/redgres setup-link"'
 t 'the choices are written in one go, so a run that is stopped leaves all of them or none' '
   redgres_journal_begin; writes=0
   eval "as_written_$(declare -f redgres_state_set)"
@@ -291,6 +293,27 @@ t 'the cluster this install created is reused, never created again' '
   redgres_ensure_postgres_cluster
   [[ "$(tr "\n" " " <"${W}/log")" == "create start " ]]
   [[ "$(redgres_journal_get cluster_state)" == created && "$(redgres_manifest_get postgres_cluster)" == 18/main ]]'
+t 'a cluster whose making was cut off is made again, and one that ran is not' '
+  redgres_as_postgres() { "$@"; }; redgres_pg_startcluster() { echo start >>"${W}/log"; return 1; }
+  redgres_journal_begin; redgres_journal_start
+  for REDGRES_OS_FAMILY in debian rhel; do
+    dir="$(redgres_postgres_datadir 18)" conf="${W}/pg/etc/postgresql/18/main"
+    # What initdb and pg_createcluster leave when they are killed. The list has it on AlmaLinux only.
+    mkdir -p "${dir}/base" "${conf}"; echo 18 >"${dir}/PG_VERSION"; : >"${conf}/pg_hba.conf"
+    redgres_pg_lsclusters() { [[ "${REDGRES_OS_FAMILY}" != rhel || ! -e "${dir}/PG_VERSION" ]] || echo "18 main 5432 down"; }
+    redgres_pg_createcluster() { [[ ! -e "${dir}/PG_VERSION" && ! -e "${dir}/base" ]]; echo create >>"${W}/log"; : >"${dir}.made"; }
+    : >"${W}/log"; redgres_journal_set cluster_state creating
+    redgres_ensure_postgres_cluster
+    [[ "$(<"${W}/log")" == create && "$(redgres_journal_get cluster_state)" == created ]]
+    [[ "${REDGRES_OS_FAMILY}" != debian || ! -e "${conf}" ]]
+    # A PostgreSQL has run here: nothing is removed, whatever the record says.
+    mkdir -p "${dir}/base"; echo 18 >"${dir}/PG_VERSION"; : >"${dir}/postmaster.opts"
+    : >"${W}/log"; redgres_journal_set cluster_state creating
+    fails redgres_ensure_postgres_cluster; [[ -e "${dir}/PG_VERSION" && -d "${dir}/base" && "$(<"${W}/log")" != *create* ]]
+    # Nor without the record that this installer began it.
+    rm "${dir}/postmaster.opts"; redgres_journal_set cluster_state created
+    fails redgres_ensure_postgres_cluster; [[ -e "${dir}/PG_VERSION" ]]
+  done'
 t 'resume accepts the ports its own finished steps hold' '
   redgres_port_free() { echo "$1" >>"${W}/ports"; }
   redgres_journal_begin; redgres_journal_start
@@ -747,6 +770,10 @@ t 'a signing key is saved only when it is exactly the expected one' '
   SERVED=$(printf "AAAA\nBBBB"); fails redgres_install_signing_key https://x.test/gpg AAAA "${W}/keys/k.asc"; said "not the expected one"
   SERVED=CCCC; fails redgres_install_signing_key https://x.test/gpg AAAA "${W}/keys/k.asc"
   [[ -z "$(ls -A "${W}/keys")" ]]
+  # What a run leaves that is killed during the download is gone after the next one.
+  fake_curl() { : >"${@: -2:1}"; exit 9; }; ! (redgres_install_signing_key https://x.test/gpg AAAA "${W}/keys/k.asc")
+  [[ "$(ls -A "${W}/keys")" == k.asc.new ]]
+  fake_curl() { : >"${W}/downloaded"; : >"${@: -2:1}"; }
   SERVED=AAAA; redgres_install_signing_key https://x.test/gpg AAAA "${W}/keys/k.asc"
   [[ "$(ls -A "${W}/keys")" == k.asc && "$(stat -c %a "${W}/keys/k.asc")" == 644 ]]
   rm "${W}/downloaded"; redgres_install_signing_key https://x.test/gpg AAAA "${W}/keys/k.asc"; [[ ! -e "${W}/downloaded" ]]'
@@ -967,6 +994,15 @@ t 'an update gives a running connector the unprivileged unit, once' '
   grep -qx "DynamicUser=yes" "${W}/units/cloudflared-redgres.service"; grep -qx "CapabilityBoundingSet=" "${W}/units/cloudflared-redgres.service"
   redgres_install_domain_runtime
   [[ "$(grep -c "^restart cloudflared-redgres.service" "${W}/log")" -eq 1 ]]'
+
+t 'an update asks the package servers while the console runs, and does without them' '
+  # For the accounts that are not root, too.
+  eval "$(declare -f redgres_refresh_domain_packages | sed "s/\${EUID}/0/; s#-x /usr/bin/apt-get#1 -eq 1#")"
+  redgres_install_domain_packages() { echo asked >>"${W}/log"; return 1; }
+  redgres_package_installed() { [[ " ${HERE} " == *" $1 "* ]]; }
+  HERE="cloudflared certbot python3-certbot-dns-cloudflare"; prints "package refresh not applied" redgres_refresh_domain_packages; [[ "$(<"${W}/log")" == asked ]]
+  HERE="cloudflared certbot"; fails redgres_refresh_domain_packages; REDGRES_DOMAIN_PACKAGES_OPTIONAL=1 redgres_refresh_domain_packages
+  : >"${W}/log"; REDGRES_SKIP_DOMAIN_PACKAGES=1 redgres_refresh_domain_packages; [[ ! -s "${W}/log" ]]'
 
 # --- bootstrap source ---
 env_stubs='
@@ -1225,6 +1261,9 @@ t 'a file is written whole, and never through a link, in every script' '
   [[ "$(cat "${W}/victim/f") $(cat "${W}/var/x") $(stat -c %a "${W}/var/x")" == "keep new 640" && ! -L "${W}/var/x" ]]
   mkdir "${W}/var/d"
   into() { echo new | redgres_write_file "$1" 600 "$(id -un)"; }
+  # Killed in the middle: logrotate and systemd read no file that ends in ~.
+  { echo half; sleep 3; } | redgres_write_file "${W}/var/d/x" 600 "$(id -un)" & sleep 1
+  [[ "$(ls "${W}/var/d")" == x.redgres.??????~ ]]; wait; [[ "$(ls "${W}/var/d")" == x ]]; rm "${W}/var/d/x"
   fails into "${W}/var/d"; said "was not written"; [[ -z "$(ls "${W}/var/d")" ]]
   fails into "${W}/none/x"; said "was not written"
   chmod 777 "${W}/var/d"; [[ "${EUID}" -ne 0 ]] || fails into "${W}/var/d/x"
@@ -1515,7 +1554,7 @@ steps='
   redgres_locate_extracted_binary() { printf "%s/redgres" "$1"; }; redgres_locate_extracted_version() { printf "%s/VERSION" "$1"; }
   for step in lock_releases refuse_while_restoring env_sane recover_unfinished update_verify_checksum adopt_legacy_vault_secret chmod_opt_layout \
     finish_restore snapshot_rollback_runtime restore_rollback_runtime clear_requests drop_renewal_requests drop_backup_requests fit_older_backup_timer note_unfinished forget_unfinished \
-    write_unit_file release_state_folder ensure_domain_secret_env fetch_expert_tools update_expert_tools install_domain_runtime install_bootstrap_ufw_helper \
+    write_unit_file release_state_folder ensure_domain_secret_env fetch_expert_tools update_expert_tools refresh_domain_packages install_domain_runtime install_bootstrap_ufw_helper \
     ensure_backup_env answers start_triggers sync_backup_units ensure_postgres_extensions sync_helper_units ensure_activity_rights prune_releases prune_release_downloads \
     redis_acl_notice redis_log_limit update_limits update_redis_conf limits_notice update_swap swap_notice redis_network redis_network_notice; do
     eval "redgres_${step}() { echo ${step} \"\$(basename \"\$(readlink \"\${link}\")\")\" >>\"\${W}/calls\"; }"
@@ -1539,6 +1578,29 @@ t 'files are compared without cmp, which a small AlmaLinux does not have' '
   echo a >"${W}/one"; echo a >"${W}/two"; echo b >"${W}/three"; : >"${W}/empty"
   redgres_same_file "${W}/one" "${W}/two"; fails redgres_same_file "${W}/one" "${W}/three"; fails redgres_same_file "${W}/one" "${W}/none"
   fails redgres_same_file "${W}/none" "${W}/one"; fails redgres_same_file "${W}/none" "${W}/none"; fails redgres_same_file "${W}/empty" "${W}/none"; [[ ! -s "${W}/fails.out" ]]'
+t 'an update that does not fit on the disk changes nothing, and says what is missing' "${steps}"'
+  program "${W}/from" "backup run, backup restore-job"; echo 1.5.1 >"${W}/from/VERSION"
+  # 3 MB and a bit in two places, and the room that has to stay.
+  head -c 3200000 /dev/zero | gzip >"${W}/any.tar.gz"; export TMPDIR="${W}"
+  redgres_free_mb() { printf 107; }; fails redgres_update_apply "${W}/any.tar.gz"
+  said "The disk is too full for this version of Redgres: ${releases} has 107 MB free, and 108 MB are needed. Nothing was changed"
+  [[ "$(readlink "${link}")" == "${releases}/1.5.0" && ! -e "${releases}/1.5.1" && -z "$(find "${W}" -maxdepth 1 -name "redgres-update.*")" ]]
+  ! grep "stop redgres.service" "${W}/calls" || exit 1
+  # With a temporary folder of its own disk, each of them has to fit there.
+  ( /usr/bin/stat() { [[ "$3" == */redgres-update.* ]] && echo 1 || echo 2; }
+    redgres_free_mb() { [[ "$1" == */redgres-update.* ]] && printf 4 || printf 104; }; redgres_need_update_room "${W}/any.tar.gz" "${W}/redgres-update.x"
+    redgres_free_mb() { [[ "$1" == */redgres-update.* ]] && printf 3 || printf 104; }; fails redgres_need_update_room "${W}/any.tar.gz" "${W}/redgres-update.x"
+    said "3 MB free, and 4 MB are needed" )
+  redgres_free_mb() { printf 108; }; ( redgres_update_apply "${W}/any.tar.gz" ) >"${W}/out"; [[ "$(readlink "${link}")" == "${releases}/1.5.1" ]]'
+t 'an update asks the package servers before the console stops, and only then' "${steps}"'
+  program "${W}/from" "backup run, backup restore-job"; echo 1.5.1 >"${W}/from/VERSION"
+  eval "$(declare -f redgres_install_domain_runtime | sed "s/echo install_domain_runtime/echo install_domain_runtime_\${REDGRES_SKIP_DOMAIN_PACKAGES}/")"
+  ( redgres_update_apply "${W}/any.tar.gz" ) >"${W}/out"
+  before "refresh_domain_packages 1.5.0" "stop redgres.service"; before "stop redgres.service" "install_domain_runtime_1 1.5.1"
+  # One of the programs is missing, and there is no network.
+  ln -sfn "${releases}/1.5.0" "${link}"; rm "${W}/calls"; redgres_refresh_domain_packages() { return 1; }
+  fails redgres_update_apply "${W}/any.tar.gz"; said "The console was not stopped"; ! grep "stop redgres.service" "${W}/calls" || exit 1
+  [[ "$(readlink "${link}")" == "${releases}/1.5.0" ]]'
 t 'an update to a version without restores finishes the last one, and leaves no request' "${steps}"'
   program "${W}/from" "backup run"; echo 1.4.0 >"${W}/from/VERSION"
   ( redgres_update_apply "${W}/any.tar.gz" ) >"${W}/out"; [[ "$(readlink "${link}")" == "${releases}/1.4.0" ]]; put_in_order
@@ -2306,7 +2368,14 @@ t 'only one update or rollback runs at a time' '
   fails redgres_update_apply "${W}/any.tar.gz"; said "another update or rollback of Redgres is running"
   [[ "$(ls -lR "${W}/opt")" == "${before}" ]]
   rm "${W}/held"; wait
-  ( redgres_lock_releases; redgres_lock_releases )
+  # What an update that was cut off has unpacked goes, before an update and before a rollback.
+  export TMPDIR="${W}"; mkdir -p "${W}/redgres-update.aB3dE6/installer"
+  # And what it had begun to write in /etc, unless somebody writes it right now.
+  eval "$(declare -f redgres_lock_releases | sed "s#find /etc #find ${W}/etc #; s#/etc/redgres/redis#${W}/etc/redgres/redis#")"
+  mkdir -p "${W}/etc/pgbouncer" "${W}/etc/redgres"; touch "${W}/etc/pgbouncer/pgbouncer.ini.redgres.aB3dE6~"
+  touch -d "2 minutes ago" "${W}/etc/pgbouncer/"{pgbouncer.ini.redgres.S7d3Tb~,pgbouncer.ini,old.ini~} "${W}/etc/redgres/"{redis-compose.yml.7q5lTP,redis-compose.yml,redgres.env.sqlite}
+  ( redgres_lock_releases; redgres_lock_releases ); [[ ! -e "${W}/redgres-update.aB3dE6" ]]
+  [[ "$(ls "${W}/etc/pgbouncer" "${W}/etc/redgres" | grep "[a-z]$\|~$" | xargs)" == "old.ini~ pgbouncer.ini pgbouncer.ini.redgres.aB3dE6~ redgres.env.sqlite redis-compose.yml" ]]
   lock="$(redgres_release_lock_dir)"; [[ "$(stat -c %a "${lock}")" == 700 ]]
   mkdir "${W}/victim"; chmod 755 "${W}/victim"; rm -r "${lock}"; ln -s "${W}/victim" "${lock}"
   fails redgres_lock_releases; said "not the folder"; [[ "$(stat -c %a "${W}/victim")" == 755 && -z "$(ls "${W}/victim")" ]]
@@ -2404,22 +2473,25 @@ t 'apt writes down what it brings, before it unpacks it' '
   command -v dpkg-query >/dev/null || exit 0
   redgres_record_before
   redgres_apt_install() {
-    grep -qx "DPkg::Pre-Install-Pkgs { \"/bin/sh ${W}/state/apt-hook\"; };" "${APT_CONFIG}"
+    # A failure alone does not end it here, inside of a function whose answer is looked at.
+    grep -qx "DPkg::Pre-Install-Pkgs { \"/bin/sh ${W}/state/apt-hook\"; };" "${APT_CONFIG}" || exit 1
+    # dpkg itself has it on the disk, with the marks of apt, before the first file of a package.
+    [[ "$(apt-config dump DPkg::Options)" == *"--pre-invoke=/usr/bin/sync ${W}/state/brought /var/lib/apt/extended_states "* ]] || exit 1
     printf "/var/cache/apt/archives/%s\n" redgres-a_1.2_amd64.deb "$(dpkg-query -W -f "\${Package}\n" | head -n1)_5_amd64.deb" redgres-b_2%3a1_all.deb | sh "${W}/state/apt-hook"
     return "${apt_rc}"
   }
   apt_rc=0; redgres_package_install redgres-a
-  [[ "$(cat "${W}/state/brought")" == $(printf "redgres-a\nredgres-b\nasked redgres-a") && -z "${APT_CONFIG:-}" ]]
+  [[ "$(cat "${W}/state/brought")" == $(printf "asked redgres-a\nredgres-a\nredgres-b") && -z "${APT_CONFIG:-}" ]]
   apt_rc=7; rc=0; redgres_package_install redgres-c || rc=$?
   [[ "${rc}" -eq 7 && -z "${APT_CONFIG:-}" ]]'
 t 'AlmaLinux: only what came in the run of our install is written down' '
-  redgres_is_rhel() { true; }
+  redgres_is_rhel() { true; }; redgres_package_installed() { false; }
   here="bash"; redgres_record_names() { printf "%s\n" ${here} | LC_ALL=C sort -u; }
   redgres_record_before
   /usr/bin/rpm() { case "$1" in -q) echo "42 ${4%-1.0-1}" ;; -qa) printf "%s\n" "7 bash" "41 htop" "42 docker-ce" "42 containerd.io" ;; esac; }
   redgres_dnf_install() { [[ -f "${W}/state/coming" ]]; here="bash htop docker-ce containerd.io gpg-pubkey-1-2"; }
   redgres_package_install docker-ce
-  [[ "$(cat "${W}/state/brought")" == $(printf "containerd.io\ndocker-ce\ngpg-pubkey-1-2\nasked docker-ce") ]]
+  [[ "$(cat "${W}/state/brought")" == $(printf "asked docker-ce\ncontainerd.io\ndocker-ce\ngpg-pubkey-1-2") ]]
   [[ ! -e "${W}/state/coming" ]]
   # One with its version, as for the modules of the kernel that runs.
   /usr/bin/rpm() { case "$1" in -q) echo "43 ${4%-1.0-1}" ;; -qa) echo "43 modules-extra" ;; esac; }
@@ -2434,7 +2506,53 @@ t 'AlmaLinux: the next install finishes the list of one that was interrupted' '
   /usr/bin/rpm() { return 1; }
   redgres_dnf_install() { here="bash certbot python3"; }
   redgres_package_install python3
-  [[ "$(cat "${W}/state/brought")" == $(printf "certbot\npython3\nasked python3") ]]'
+  [[ "$(cat "${W}/state/brought")" == $(printf "asked python3\ncertbot\npython3") ]]
+  # On the disk before the other list goes, which says the same.
+  ( /usr/bin/sync() { [[ ! -e "${W}/state/coming" ]] || cp "${W}/state/brought" "${W}/on-disk"; }; redgres_dnf_install() { here+=" libfoo"; }; redgres_package_install foo )
+  grep -qx libfoo "${W}/on-disk"; here="bash certbot python3"; sed -i "/foo$/d" "${W}/state/brought"
+  # Killed right after it came: it is known as one of ours, and what was here before is not.
+  ( redgres_dnf_install() { exit 0; }; redgres_package_install cloudflared )
+  redgres_package_installed() { true; }; redgres_dnf_install() { :; }; redgres_package_install bash
+  [[ "$(grep ^asked "${W}/state/brought")" == $(printf "asked python3\nasked cloudflared") ]]'
+t 'AlmaLinux: what an interrupted run brought is installed once more, so that its scripts run' '
+  redgres_is_rhel() { true; }; ran=""
+  here="bash"; redgres_record_names() { printf "%s\n" ${here} | LC_ALL=C sort -u; }
+  redgres_dnf() { [[ -f "${W}/state/coming" ]]; ran+="$*;"; [[ "$1" != "${broken:-}" && "${broken:-}" != all ]]; }
+  redgres_record_before
+  redgres_package_finish_interrupted
+  redgres_record_start; redgres_package_finish_interrupted
+  [[ -z "${ran}" ]]
+  here="bash docker-ce containerd.io gpg-pubkey-1-2"
+  # Its files have such a name until all of them are there. One was here before.
+  mkdir "${W}/usr"; touch "${W}/usr/"{"postgres;6b34ab16","postgres;new",postgres}; touch -d "1 hour" "${W}/state/before"
+  eval "$(declare -f redgres_dnf_finish_interrupted | sed "s#find /usr /etc#find ${W}/usr#")"; sleep 1.1; SECONDS=0
+  ( redgres_dnf_finish_interrupted ); [[ -e "${W}/usr/postgres;6b34ab16" ]]; touch -d "1 hour ago" "${W}/state/before"
+  redgres_package_finish_interrupted; [[ "$(ls "${W}/usr" | tr "\n" " ")" == "postgres postgres;new " ]]
+  [[ "${ran}" == "reinstall containerd.io docker-ce;" ]]
+  # The servers answer, but no longer have this version.
+  broken=reinstall; redgres_package_finish_interrupted
+  # They do not answer, so the next run tries it again.
+  broken=all; fails redgres_package_finish_interrupted
+  [[ -f "${W}/state/coming" ]]
+  # rpm would keep a damaged setting, as if the owner had changed it.
+  broken=""; echo mine >"${W}/mine.conf"; : >"${W}/empty.conf"; printf "a\0\0" >"${W}/cut.conf"
+  /usr/bin/rpm() { [[ "$*" == "-qc containerd.io docker-ce" ]]; printf "%s\n" "${W}/"{mine,empty,cut,no}.conf; }
+  redgres_package_finish_interrupted; [[ "$(ls "${W}" | grep "conf$")" == mine.conf ]]
+  # container-selinux writes in a list of another package.
+  export REDGRES_SELINUX_TYPES="${W}/types"; echo container_file_t >"${W}/types"; ran=""; /usr/bin/rpm() { :; }
+  redgres_package_finish_interrupted; [[ "${ran}" == "reinstall containerd.io docker-ce;" && -s "${W}/types" ]]
+  : >"${W}/types"; ran=""; redgres_package_finish_interrupted; [[ "${ran}" == "reinstall containerd.io docker-ce selinux-policy-targeted;" && ! -e "${W}/types" ]]'
+t 'AlmaLinux: what a killed uninstall was removing is installed once more, for rpm still calls it installed' '
+  redgres_is_rhel() { true; }; ran=""
+  here="bash"; redgres_record_names() { printf "%s\n" ${here} | LC_ALL=C sort -u; }
+  redgres_dnf() { ran+="$*;"; }; /usr/bin/rpm() { :; }
+  redgres_record_before; redgres_record_start; here="bash docker-ce postgresql18-server python3"; redgres_record_end
+  redgres_record_before; [[ ! -e "${W}/state/coming" ]]
+  printf "%s\n" python3 postgresql18-server gone >"${W}/state/packages-go"; redgres_record_before
+  [[ ! -e "${W}/state/packages-go" ]]; redgres_package_finish_interrupted; [[ "${ran}" == "reinstall postgresql18-server python3;" ]]
+  # The installation before had been cut off as well.
+  printf "%s\n" bash python3 >"${W}/state/coming"; echo python3 >"${W}/state/packages-go"; ran=""; redgres_record_before
+  redgres_package_finish_interrupted; [[ "${ran}" == "reinstall docker-ce postgresql18-server python3;" ]]'
 
 # --- containers do not fill the disk ---
 old_redis_compose='
@@ -2931,6 +3049,113 @@ t 'a way back starts every trigger again, as an update does' "${releases}"'
   if grep -E "start redgres-(care|access).path" "${W}/calls"; then exit 1; fi
   body="$(declare -f redgres_rollback_apply)"; restart="${body%%systemctl restart redgres.service*}"; start="${body%%redgres_start_triggers*}"
   [[ "${#restart}" -lt "${#start}" && "${#start}" -lt "${#body}" ]]'
+t 'an installation goes on after a power cut' '
+  /usr/bin/sync() { [[ "$1" == -f ]] || stat -c %i "$1" >>"${W}/safe"; }
+  redgres_journal_begin; redgres_journal_start; redgres_journal_stage redis; redgres_manifest_set redis_container redgres-redis
+  for file in journal manifest; do grep -qx "$(stat -c %i "${W}/state/${file}")" "${W}/safe" || { echo "${file} would be empty"; exit 1; }; done
+  # What a stage has written is safe before the next one is noted.
+  /usr/bin/sync() { [[ "$1" != -f ]] || { [[ " $* " == *" /etc "*" /var/lib "* ]] && cp "${W}/state/journal" "${W}/then"; }; }
+  redgres_journal_stage postgres; grep -qx stage=redis "${W}/then"; grep -qx stage=postgres "${W}/state/journal"
+  # So are the files of a package, which rpm does not wait for.
+  redgres_package_installed() { [[ -e "${W}/here" ]]; }; redgres_dnf() { : >"${W}/here"; }; redgres_rpm_version() { echo 1; }
+  /usr/bin/sync() { [[ ! -e "${W}/here" ]] || echo "$*" >"${W}/synced"; }; redgres_dnf_install demo; [[ "$(<"${W}/synced")" == "-f /usr" ]]
+  # And what the script of a package made, which dpkg does not wait for.
+  /usr/bin/dpkg-query() { echo 1; }; redgres_apt_candidate() { echo 1; }; redgres_apt_get() { rm "${W}/synced"; }
+  redgres_apt_install demo; [[ "$(<"${W}/synced")" == "-f /etc /usr /var/lib" ]]
+  # On a full disk the record from before stays.
+  /usr/bin/sync() { return 1; }; fails redgres_journal_stage tools; said "could not be written"; grep -qx stage=postgres "${W}/state/journal"'
+t 'after a restart of the server the lists of packages are loaded anew' '
+  export REDGRES_BOOT_ID_FILE="${W}/boot"; mkdir -p -m 700 "${W}/state/redis-acl.aB3dE6"; echo half >"${W}/state/brought.aB3dE6"
+  mkdir -p "${W}/dnf/baseos-1" "${W}/lists/partial"; touch "${W}/dnf/baseos-1/repomd.xml" "${W}/lists/lock" "${W}/lists/main_Packages"
+  eval "$(declare -f redgres_package_forget_lists | sed "s#/var/cache/dnf#${W}/dnf#; s#/var/lib/apt/lists#${W}/lists#")"
+  echo one >"${W}/boot"; redgres_journal_begin; [[ "${REDGRES_SERVER_RESTARTED}" -eq 0 ]]; redgres_journal_start
+  redgres_journal_begin; [[ "${REDGRES_SERVER_RESTARTED}" -eq 0 && -z "$(ls "${W}/state" | grep -v "^journal$")" ]]
+  echo two >"${W}/boot"; redgres_journal_begin; [[ "${REDGRES_SERVER_RESTARTED}" -eq 1 ]]
+  body="$(declare -f redgres_live_install)"; [[ "${body%%redgres_look_at_server*}" == *redgres_journal_begin*SERVER_RESTARTED*redgres_package_forget_lists* ]]
+  redgres_package_forget_lists; [[ "$(ls -A "${W}/lists" "${W}/dnf" | tr "\n" " ")" == *baseos-1*lock*partial* && ! -e "${W}/lists/main_Packages" ]]
+  redgres_is_rhel() { true; }; redgres_package_forget_lists; [[ -z "$(ls -A "${W}/dnf")" ]]'
+t 'a certificate that a power cut left empty is made again' '
+  mkdir "${W}/ssl"; redgres_run_quiet() { [[ "$1" != make-ssl-cert ]] || { echo "${*:2}" >>"${W}/made"; echo new | tee "${W}/ssl/ssl-cert-snakeoil.pem" >"${W}/ssl/ssl-cert-snakeoil.key"; }; }
+  eval "$(declare -f redgres_dpkg_finish_interrupted | sed "s#/etc/ssl/[a-z]*/#${W}/ssl/#g")"
+  redgres_dpkg_finish_interrupted; echo here | tee "${W}/ssl/ssl-cert-snakeoil.pem" >"${W}/ssl/ssl-cert-snakeoil.key"
+  redgres_dpkg_finish_interrupted; [[ ! -e "${W}/made" ]]
+  : >"${W}/ssl/ssl-cert-snakeoil.key"; redgres_dpkg_finish_interrupted
+  [[ "$(<"${W}/made")" == "/usr/sbin/make-ssl-cert generate-default-snakeoil --force-overwrite" ]]
+  printf "\0\0\0" >"${W}/ssl/ssl-cert-snakeoil.pem"; redgres_dpkg_finish_interrupted; [[ "$(wc -l <"${W}/made")" -eq 2 ]]'
+t 'settings of postgresql-common that a power cut took come back before a script of a package reads them' '
+  mkdir "${W}/common" "${W}/share"; conf="${W}/common/createcluster.conf"
+  printf "%s\n" "# as it comes" "#create_main_cluster = true" "add_include_dir = conf.d" "ssl = on" >"${W}/share/createcluster.conf"
+  for name in dpkg_finish_interrupted disable_auto_cluster; do
+    eval "$(declare -f "redgres_${name}" | sed "s#/etc/postgresql-common#${W}/common#g; s#/usr/share/postgresql-common#${W}/share#; s#/etc/ssl/#${W}/ssl/#g")"
+  done
+  want="$(printf "%s\n" "# as it comes" "#create_main_cluster = true" "add_include_dir = conf.d" "ssl = on" "create_main_cluster = false")"
+  redgres_run_quiet() { [[ "$2" == redgres_dpkg_run ]]; case "$1" in dpkg\ *) cp "${conf}" "${W}/at-configure" 2>/dev/null || true ;; *) echo "$*" >>"${W}/again" ;; esac; }
+  redgres_dpkg_finish_interrupted; [[ ! -e "${conf}" && ! -e "${W}/again" ]]
+  cp "${W}/share/createcluster.conf" "${conf}"; redgres_disable_auto_cluster; redgres_disable_auto_cluster; [[ "$(<"${conf}")" == "${want}" && "$(stat -c %a "${conf}")" == 644 ]]
+  sed -i "s/ssl = on/ssl = off/" "${conf}"; redgres_dpkg_finish_interrupted; grep -qx "ssl = off" "${conf}"
+  : >"${conf}"; redgres_dpkg_finish_interrupted; [[ "$(<"${W}/at-configure")" == "${want}" ]]
+  printf "ssl = on\n\0\0\0\0" >"${conf}"; redgres_dpkg_finish_interrupted; [[ "$(<"${W}/at-configure")" == "${want}" && ! -e "${W}/again" ]]
+  : >"${W}/common/root.crt"; redgres_dpkg_finish_interrupted; [[ ! -e "${W}/common/root.crt" ]]
+  grep -q "dpkg-reconfigure -fnoninteractive postgresql-common$" "${W}/again"
+  # The folders that a script makes are open to those who need them, as when apt runs it.
+  umask 077; [[ "$(redgres_dpkg_run /bin/sh -c umask)" == 0022 && "$(umask)" == 0077 ]]'
+t 'the postgres user keeps its comment when a power cut hit the first run of sysusers' '
+  conf="${W}/sysusers.conf"
+  printf "%s\n" "u postgres - \"PostgreSQL administrator\" /var/lib/postgresql /bin/bash" "m postgres ssl-cert" >"${conf}"
+  eval "$(declare -f redgres_dpkg_fix_postgres_gecos | sed "s#/usr/lib/sysusers.d/postgresql-common.conf#${conf}#")"
+  /usr/bin/getent() { [[ "$1 $2" == "passwd postgres" ]] || return 2; grep "^postgres:" "${W}/passwd" || return 2; }
+  /usr/sbin/usermod() { [[ "$1" == -c ]] && sed -i "s#^\(postgres:x:[0-9]*:[0-9]*:\)[^:]*#\1$2#" "${W}/passwd"; echo "$*" >>"${W}/umod"; }
+  redgres_run_quiet() { shift; "$@"; }
+  echo "postgres:x:103:105::/var/lib/postgresql:/bin/bash" >"${W}/passwd"
+  redgres_dpkg_fix_postgres_gecos
+  [[ "$(grep "^postgres:" "${W}/passwd")" == "postgres:x:103:105:PostgreSQL administrator:/var/lib/postgresql:/bin/bash" ]]
+  # Once it is right it is left alone, and a file a power cut emptied is not read.
+  rm -f "${W}/umod"; redgres_dpkg_fix_postgres_gecos; [[ ! -e "${W}/umod" ]]
+  echo "postgres:x:103:105::/var/lib/postgresql:/bin/bash" >"${W}/passwd"; printf "\0\0" >"${conf}"
+  redgres_dpkg_fix_postgres_gecos
+  [[ "$(grep "^postgres:" "${W}/passwd")" == "postgres:x:103:105::/var/lib/postgresql:/bin/bash" && ! -e "${W}/umod" ]]
+  # No user yet, nothing is done.
+  printf "%s\n" "u postgres - \"PostgreSQL administrator\" /var/lib/postgresql /bin/bash" >"${conf}"; : >"${W}/passwd"
+  redgres_dpkg_fix_postgres_gecos; [[ ! -e "${W}/umod" ]]'
+t 'AlmaLinux: firewalld starts without the zone that a power cut left empty, and keeps those of the owner' '
+  mkdir -p "${W}/wall/"{zones,policies}; mkdir -m 700 "${W}/state"; printf "path /etc/firewalld/zones/home.xml\nend\n" >"${W}/state/before"
+  eval "$(declare -f redgres_firewalld_finish_interrupted | sed "s#in /etc/firewalld/#in ${W}/wall/#; s#path \${file}#path /etc/firewalld/\${file\#${W}/wall/}#")"
+  /usr/bin/systemctl() { [[ "$1" == is-active ]] && { echo "${here:-active}"; return; }; echo "$*" >>"${W}/calls"; }
+  echo "<zone/>" | tee "${W}/wall/zones/docker.xml" >"${W}/wall/zones/public.xml"; : >"${W}/wall/zones/home.xml"
+  redgres_firewalld_finish_interrupted; [[ ! -e "${W}/calls" && "$(ls "${W}/wall/zones" | wc -l)" -eq 3 ]]
+  : >"${W}/wall/zones/docker.xml"; printf "\0\0" >"${W}/wall/policies/docker-forwarding.xml"; redgres_firewalld_finish_interrupted
+  [[ "$(ls "${W}/wall/zones" "${W}/wall/policies" | grep -c xml)" -eq 2 && "$(tail -n 1 "${W}/calls")" == "restart firewalld.service" ]]
+  rm "${W}/calls"; : >"${W}/wall/zones/docker.xml"; here=inactive redgres_firewalld_finish_interrupted; [[ ! -e "${W}/calls" ]]
+  body="$(declare -f redgres_finish_interrupted_packages)"; [[ "${body}" == *redgres_firewalld_finish_interrupted* ]]
+  body="$(declare -f redgres_live_redis)"; [[ "${body}" == *redgres_wait_docker*"sync -f /etc"*redgres_live_pull* ]]'
+t 'a password or a setting is on the disk before its file has its name' '
+  for f in write_generated_secret write_pgadmin_secret write_redis_conf ensure_legacy_vault_secret write_default_env install_signing_key enable_cloudflared_repository; do
+    body="$(declare -f "redgres_${f}")"; [[ -n "${body}" ]]
+    while [[ "${body}" == *"/usr/bin/mv -fT"* ]]; do
+      [[ "${body%%/usr/bin/mv -fT*}" == *"/usr/bin/sync "* ]] || { echo "${f}"; exit 1; }
+      body="${body#*/usr/bin/mv -fT}"
+    done
+  done'
+t 'after a restart of the server the images are loaded again, unless Docker has things of others' '
+  export REDGRES_BOOT_ID_FILE="${W}/boot" REDGRES_DOCKER_FOLDERS="${W}"; mkdir -p -m 700 "${W}/state"; printf "empty /var/lib/docker 711\nend\n" >"${W}/state/before"
+  /usr/bin/systemctl() { echo "$*" >>"${W}/calls"; }; redgres_wait_docker() { :; }
+  redgres_docker() { case "$1" in ps) echo "${CONTAINERS}" ;; volume) echo "${VOLUMES}" ;; network) if [[ "$2" == rm ]]; then echo "remove $3" >>"${W}/removed"; else echo "${NETWORKS}"; fi ;; image) echo "${IMAGES}" ;; rm) echo "$*" >>"${W}/removed" ;; esac; }
+  CONTAINERS="$(printf "redgres-redis\n0123456789ab_redgres-pgadmin")" VOLUMES="" NETWORKS="$(printf "bridge\nhost\nnone\nredgres\nredgres_default")" IMAGES="$(printf "redis\nredis/redisinsight\ndpage/pgadmin4")"
+  runs() { : >"${W}/calls"; mkdir -p "${W}/docker/overlay2/a" "${W}/containerd/b"; redgres_journal_begin; redgres_journal_start; }
+  emptied() { [[ -z "$(ls -A "${W}/docker" "${W}/containerd" | grep -v :)" && "$(tail -n 1 "${W}/calls")" == "start docker" ]]; }
+  untouched() { [[ -d "${W}/docker/overlay2/a" && -d "${W}/containerd/b" && ! -s "${W}/calls" ]]; }
+  echo one >"${W}/boot"; runs; redgres_manifest_set docker_engine installed; redgres_load_images_again; untouched
+  runs; redgres_load_images_again; untouched
+  echo two >"${W}/boot"; runs; (redgres_load_images_again); emptied
+  [[ "$(<"${W}/removed")" == "$(printf "rm -f redgres-redis 0123456789ab_redgres-pgadmin\nremove redgres\nremove redgres_default")" ]]; runs; redgres_load_images_again; untouched
+  # A run that was stopped before it came to that does not forget it.
+  echo three >"${W}/boot"; runs; runs; (redgres_load_images_again); emptied
+  for other in CONTAINERS VOLUMES NETWORKS IMAGES; do
+    echo "with-${other}" >"${W}/boot"; runs; ( printf -v "${other}" "%s\nshop" "${!other}"; redgres_load_images_again ); untouched || { echo "${other}"; exit 1; }
+  done
+  echo four >"${W}/boot"; runs; echo "path /var/lib/containerd" >>"${W}/state/before"; redgres_load_images_again; untouched
+  echo five >"${W}/boot"; runs; echo end >"${W}/state/before"; redgres_manifest_set docker_engine preexisting; redgres_load_images_again; untouched
+  body="$(declare -f redgres_live_redis)"; [[ "${body%%redgres_load_images_again*}" == *redgres_wait_docker* && "${body#*redgres_load_images_again}" == *redgres_live_pull* ]]'
 t 'a power failure leaves the old unit or the new one, never half of it' "${releases}"'
   export REDGRES_UNIT_PATH="${W}/redgres.service"; echo "the old unit" >"${REDGRES_UNIT_PATH}"
   # What a power failure in the middle leaves: whoever writes stops half way.

@@ -53,6 +53,8 @@ type fakeDocker struct {
 	lacks                       int64             // how many bytes too few are free for a new one
 
 	calls []string
+	// synced is the call before each wait for the disk.
+	synced []string
 	// The power goes at this call, or right after it when late is set.
 	cut  int
 	late bool
@@ -76,11 +78,14 @@ func newFakeRedis(t *testing.T, version string) (*fakeDocker, *RedisImage) {
 		joined: []string{"redgres_default", "shop-redis"}}
 	dir := t.TempDir()
 	oldDocker, oldCompose, oldConf, oldSettings, oldPoll, oldLook, oldHeeds := runDocker, redisComposeFile, redisConfFile, redisSettings, redisPoll, redisLook, redisHeeds
+	oldDisk := imagesToDisk
 	t.Cleanup(func() {
 		runDocker, redisComposeFile, redisConfFile, redisSettings, redisPoll, redisLook, redisHeeds = oldDocker, oldCompose, oldConf, oldSettings, oldPoll, oldLook, oldHeeds
+		imagesToDisk = oldDisk
 	})
 	redisComposeFile, redisConfFile, redisSettings = filepath.Join(dir, "redis-compose.yml"), filepath.Join(dir, "redis.conf"), filepath.Join(dir, "redgres.env")
 	runDocker, redisPoll, redisHeeds = f.run, time.Millisecond, time.Millisecond
+	imagesToDisk = func(folder string) { f.synced = append(f.synced, f.calls[len(f.calls)-2]+" to "+folder) }
 	address, series := filepath.Join(dir, "redis.url"), version[:strings.LastIndex(version, ".")]
 	if err := errors.Join(os.WriteFile(redisComposeFile, []byte(composeWith(f.image)), 0o644),
 		os.WriteFile(redisConfFile, []byte(confOfRedis), 0o600),
@@ -93,6 +98,19 @@ func newFakeRedis(t *testing.T, version string) (*fakeDocker, *RedisImage) {
 	r.redis.cfg.Environment = "" // Windows knows no mode for the file with the password
 	r.dir, r.patience = filepath.Join(dir, "backup", "private"), time.Minute
 	return f, r
+}
+
+func TestAnImageIsOnTheDiskBeforeItIsUsed(t *testing.T) {
+	f, _ := newFakeRedis(t, "8.2.9")
+	image := oldImage("8.2.13")
+	for range 2 {
+		if err := pullImage(t.Context(), image); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if want := []string{"pull --quiet " + image + " to /srv/docker"}; !slices.Equal(f.synced, want) {
+		t.Errorf("waited for the disk after %q, want %q", f.synced, want)
+	}
 }
 
 func composeWith(image string) string {
@@ -167,6 +185,8 @@ func (f *fakeDocker) do(args []string, words string) (string, error) {
 		}
 	case "pull":
 		f.pulled = append(f.pulled, args[2])
+	case "info":
+		return "/srv/docker\n", nil
 	case "container":
 		if f.image != "" {
 			return f.status + "\n", nil

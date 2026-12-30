@@ -51,9 +51,11 @@ redgres_state_set() {
     /usr/bin/awk -v keys="${keys}" '!index(keys, " " substr($0, 1, index($0, "=")) " ")' "${file}" >"${tmp}" ||
       redgres_die 'installer state could not be written'
   fi
-  printf '%s' "${lines}" >>"${tmp}" || redgres_die 'installer state could not be written'
-  /usr/bin/chmod 600 "${tmp}"
-  /usr/bin/mv -fT "${tmp}" "${file}" || redgres_die 'installer state could not be written'
+  # On the disk before it has its name: with an empty journal nobody could go on.
+  if ! printf '%s' "${lines}" >>"${tmp}" || ! /usr/bin/chmod 600 "${tmp}" || ! /usr/bin/sync "${tmp}" ||
+    ! /usr/bin/mv -fT "${tmp}" "${file}"; then
+    redgres_die 'installer state could not be written'
+  fi
 }
 
 redgres_journal_get() {
@@ -73,17 +75,19 @@ redgres_manifest_set() {
 }
 
 # Loads the journal and decides whether this run resumes an unfinished install.
-# Sets REDGRES_INSTALL_RESUME to 0 or 1; any other situation stops.
+# Sets REDGRES_INSTALL_RESUME, and REDGRES_SERVER_RESTARTED when the server has started again since
+# then, to 0 or 1; any other situation stops.
 redgres_journal_begin() {
   local journal key want have mismatch=''
   journal="$(redgres_journal_file)"
   REDGRES_INSTALL_RESUME=0
+  REDGRES_SERVER_RESTARTED=0
   if [[ ! -e "${journal}" && ! -L "${journal}" ]]; then
     return 0
   fi
   redgres_validate_trusted_path 'installer journal' "${journal}" file
   if [[ "$(redgres_journal_get state || true)" == 'complete' ]]; then
-    redgres_die 'Redgres is already installed on this host by this installer. Use upgrade.sh to update it, or uninstall.sh to remove it first.'
+    redgres_die "Redgres is already installed on this host by this installer. Use upgrade.sh to update it, or uninstall.sh to remove it first. If it has no account yet, this shows the link that creates it: $(redgres_sudo)/opt/redgres/current/redgres setup-link"
   fi
   for key in mode postgres_version redis_mode redis_version pgbouncer_mode; do
     want="${!key}"
@@ -103,6 +107,15 @@ redgres_journal_begin() {
     REDGRES_BOOTSTRAP_ALLOW_FROM="$(redgres_journal_get bootstrap_from || true)"
   fi
   REDGRES_INSTALL_RESUME=1
+  # Maybe its power was gone.
+  [[ "$(redgres_journal_get boot || true)" == "$(redgres_boot_id)" ]] || REDGRES_SERVER_RESTARTED=1
+  # What that run had begun to write.
+  /usr/bin/rm -rf "${journal%/*}"/*.??????
+}
+
+# The start of the server in which this run works.
+redgres_boot_id() {
+  /usr/bin/cat "${REDGRES_BOOT_ID_FILE:-/proc/sys/kernel/random/boot_id}" 2>/dev/null || true
 }
 
 # In one write: a run that is stopped in the middle of it would leave a record with which
@@ -115,14 +128,19 @@ redgres_journal_start() {
     for key in mode postgres_version redis_mode redis_version pgbouncer_mode; do
       entries+=("${key}" "${!key}")
     done
+  elif [[ "${REDGRES_SERVER_RESTARTED:-0}" -eq 1 ]]; then
+    entries=(images doubtful)
   fi
   # So that a run after this one asks nothing.
-  entries+=(terminal "${terminal_choice:-no}" system_update "${system_update:-no}" release "${REDGRES_RELEASE:-}"
+  entries+=(boot "$(redgres_boot_id)" terminal "${terminal_choice:-no}" system_update "${system_update:-no}" release "${REDGRES_RELEASE:-}"
     bootstrap_from "${REDGRES_BOOTSTRAP_ALLOW_FROM:-${REDGRES_BOOTSTRAP_NOBODY:-}}")
   redgres_journal_set "${entries[@]}"
 }
 
+# After a power cut a file can have its name and nothing in it, and the run that goes on takes
+# some of them as they are. So the work of the stages before is on the disk first.
 redgres_journal_stage() {
+  /usr/bin/sync -f /etc /usr /var/lib 2>/dev/null || true
   redgres_journal_set stage "$1"
   redgres_journal_set "started_$1" 1
 }
@@ -163,6 +181,12 @@ redgres_record_write() {
 redgres_record_before() {
   local file names path
   file="$(redgres_state_dir)/before"
+  # rpm that is killed while it removes a package still calls it installed, without its files. So
+  # what the uninstall had on its list counts as cut off, and is installed once more.
+  if redgres_is_rhel && [[ -f "${file}" && -s "${file%/*}/packages-go" ]]; then
+    names="$(if [[ -f "${file%/*}/coming" ]]; then /usr/bin/cat "${file%/*}/coming"; else redgres_record_names; fi)" &&
+      LC_ALL=C /usr/bin/comm -23 - <(LC_ALL=C /usr/bin/sort -u "${file%/*}/packages-go") <<<"${names}" | redgres_record_write "${file%/*}/coming"
+  fi
   # Notes of an uninstall that was cut off. Now everything is installed again.
   /usr/bin/rm -f "${file%/*}/"{docker-goes,domain-done,packages-go}
   if [[ "$(/usr/bin/tail -n 1 "${file}" 2>/dev/null || true)" == end || -L "${file}" || -n "$(redgres_journal_get stage || true)" ]]; then
@@ -191,14 +215,24 @@ redgres_record_before() {
   } | redgres_record_write "${file}"
 }
 
+# ARGS: PACKAGE
+redgres_record_asked() {
+  local file
+  file="$(redgres_state_dir)/brought"
+  /usr/bin/grep -qsxF -- "asked $1" "${file}" || printf 'asked %s\n' "$1" >>"${file}"
+  /usr/bin/sync "${file}"
+}
+
 # These two go around an install of ours. apt tells its hook what comes while nobody else can
 # install anything, and before the first file is unpacked, so that an interrupted run is in the
-# record as well. rpm gives everything of one run the same number.
+# record as well. rpm gives everything of one run the same number. ARGS: [PACKAGE]
 redgres_record_start() {
   local dir
   dir="$(redgres_state_dir)"
   unset APT_CONFIG
   [[ -f "${dir}/before" && ! -L "${dir}/before" ]] || return 0
+  # Now, because a run that is killed leaves this package as one that somebody chose.
+  [[ -z "${1:-}" ]] || redgres_package_installed "$1" || redgres_record_asked "$1"
   if redgres_is_rhel; then
     redgres_record_end
     redgres_record_names | redgres_record_write "${dir}/coming"
@@ -210,7 +244,12 @@ while IFS= read -r file; do
   [ "\$(/usr/bin/dpkg-query -W -f '\${db:Status-Status}' "\${name}" 2>/dev/null)" = installed ] || printf '%s\\n' "\${name}"
 done >>'${dir}/brought'
 EOF
-  redgres_record_write "${dir}/apt-hook.conf" <<<"DPkg::Pre-Install-Pkgs { \"/bin/sh ${dir}/apt-hook\"; };"
+  # dpkg puts the record and the list of what came along by itself on the disk before it unpacks
+  # anything. apt writes that list after its own hooks.
+  redgres_record_write "${dir}/apt-hook.conf" <<EOF
+DPkg::Pre-Install-Pkgs { "/bin/sh ${dir}/apt-hook"; };
+DPkg::Options { "--pre-invoke=/usr/bin/sync ${dir}/brought /var/lib/apt/extended_states 2>/dev/null || true"; };
+EOF
   export APT_CONFIG="${dir}/apt-hook.conf"
 }
 
@@ -233,9 +272,10 @@ redgres_record_end() {
       } | LC_ALL=C /usr/bin/sort -u)"
     fi
     LC_ALL=C /usr/bin/comm -13 "${dir}/coming" - <<<"${names}" >>"${dir}/brought"
+    /usr/bin/sync "${dir}/brought"
     /usr/bin/rm -f "${dir}/coming"
   fi
   if [[ -n "${asked}" ]] && /usr/bin/grep -qxF -- "${asked}" "${dir}/brought" 2>/dev/null; then
-    printf 'asked %s\n' "${asked}" >>"${dir}/brought"
+    redgres_record_asked "${asked}"
   fi
 }

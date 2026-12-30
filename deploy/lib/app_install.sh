@@ -221,6 +221,7 @@ EOF
   redgres_expert_tool_env_defaults >>"${tmp}"
   /usr/bin/chmod 660 "${tmp}"
   /usr/bin/chown root:redgres "${tmp}"
+  /usr/bin/sync "${tmp}"
   /usr/bin/mv -fT "${tmp}" "${env_file}"
   redgres_log 'default /etc/redgres/redgres.env written (bootstrap HTTP; CookieSecure false until domain TLS)'
 }
@@ -849,9 +850,10 @@ redgres_enable_cloudflared_repository() {
     url='https://pkg.cloudflare.com/cloudflare-ascii-pubkey.gpg'
   fi
   /usr/bin/mkdir -p "${keyring%/*}"
-  tmp="$(/usr/bin/mktemp "${keyring}.XXXXXX")" || return 1
+  tmp="${keyring}.new"
   if /usr/bin/curl -fsSL --proto '=https' --retry 3 --retry-connrefused --max-time 30 -o "${tmp}" "${url}" && [[ -s "${tmp}" ]]; then
     /usr/bin/chmod 644 "${tmp}"
+    /usr/bin/sync "${tmp}"
     /usr/bin/mv -fT "${tmp}" "${keyring}"
   else
     /usr/bin/rm -f "${tmp}"
@@ -882,6 +884,22 @@ redgres_install_domain_packages() {
   redgres_package_install python3-certbot-dns-cloudflare || return 1
 }
 
+redgres_domain_packages_here() {
+  redgres_package_installed cloudflared && redgres_package_installed certbot && redgres_package_installed python3-certbot-dns-cloudflare
+}
+
+# Renews the package source of cloudflared, and brings what is missing. An update does it while
+# the console still runs: the package servers can be slow or out of reach, and the console would
+# be away for as long. Fails only when one is missing afterwards and the run cannot do without it.
+redgres_refresh_domain_packages() {
+  [[ "${EUID}" -eq 0 && "${REDGRES_OPT_ROOT:-/opt/redgres}" == "/opt/redgres" && "${REDGRES_SKIP_DOMAIN_PACKAGES:-}" != "1" ]] || return 0
+  [[ "${REDGRES_DOMAIN_RUNTIME_IF_MANAGED:-}" != "1" ]] || redgres_domain_runtime_is_managed || return 0
+  declare -F redgres_package_install >/dev/null 2>&1 && [[ -x /usr/bin/apt-get || -x /usr/bin/dnf ]] || return 0
+  ! redgres_install_domain_packages || return 0
+  [[ "${REDGRES_DOMAIN_PACKAGES_OPTIONAL:-}" == "1" ]] || redgres_domain_packages_here || return 1
+  redgres_log 'domain runtime: package refresh not applied; installed helper files remain version-matched'
+}
+
 redgres_install_domain_runtime() {
   if [[ "${REDGRES_DOMAIN_RUNTIME_IF_MANAGED:-}" == "1" ]] && ! redgres_domain_runtime_is_managed; then
     redgres_log 'domain runtime: not managed on this host; skipped'
@@ -889,17 +907,7 @@ redgres_install_domain_runtime() {
   fi
   redgres_install_cloudflared_units || return 1
   redgres_install_tls_issue_helper || return 1
-  if [[ "${EUID}" -eq 0 && "${REDGRES_OPT_ROOT:-/opt/redgres}" == "/opt/redgres" && "${REDGRES_SKIP_DOMAIN_PACKAGES:-}" != "1" ]]; then
-    if declare -F redgres_package_install >/dev/null 2>&1 && [[ -x /usr/bin/apt-get || -x /usr/bin/dnf ]]; then
-      if ! redgres_install_domain_packages; then
-        if [[ "${REDGRES_DOMAIN_PACKAGES_OPTIONAL:-}" == "1" ]]; then
-          redgres_log 'domain runtime: package refresh not applied; installed helper files remain version-matched'
-        else
-          return 1
-        fi
-      fi
-    fi
-  fi
+  redgres_refresh_domain_packages || return 1
   if command -v systemctl >/dev/null 2>&1; then
     systemctl daemon-reload || return 1
     # `cloudflared service install` creates this one for a tunnel that is not ours;

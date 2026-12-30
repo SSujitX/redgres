@@ -59,6 +59,7 @@ Version 1.5.1 has to live with every file that is written now, because the owner
     - It is the first thing that the job does after a start of the server, before it looks for updates, and also after every action from the page. It waits for a Redis that still reads its data, but lets go when the owner asks for something or a restore waits, and at once when Redis ends again and again. The job that restores starts this one again when it is done.
     - It looks at the room first. The new file stands beside the old one until it is whole, and PostgreSQL stops on a disk that is full. So with less room than Redis has in memory and 256 MB more, Redis is not asked.
     - Before the job itself restarts Redis, the server or Docker, and before it waits for a backup, it makes up for it and waits until the new file is there. When Redis cannot write it, mostly because the disk is full, nothing is restarted, and the page says so.
+20. **An image is on the disk before it is used** (2026-12-30, for 1.6.3). Docker does not wait for the disk when it unpacks an image. In the rehearsal a virtual machine lost its power a few seconds after Redis Insight had come. Its image then had files with nothing in them, its container ended at every start, and a new download took the damaged layers as they were. So whatever downloads an image for Redis or the two tools waits for the disk before a container of it starts. An installation that goes on after a restart of the server loads all images again ([INSTALLER_SPEC.md](../INSTALLER_SPEC.md)).
 
 ## Consequences
 

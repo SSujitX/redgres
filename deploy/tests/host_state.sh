@@ -153,7 +153,7 @@ save() {
 # "SUBJECT NAME", a tab, the reason. The first that fits counts.
 reasons() {
   cat <<'EOF'
-files /var/log/(journal(/[^/]*)?(/(system|user-[0-9]+)(@[^/]*)?\.journal)?|dpkg\.log|alternatives\.log|apt(/.*)?|dnf.*|hawkey\.log|syslog|messages|auth\.log|secure|kern\.log|cron(\.log)?|daemon\.log|user\.log|maillog|mail\.log|debug|wtmp(\.db)?|btmp|lastlog|ufw\.log|firewalld|audit(/.*)?|cloud-init.*|unattended-upgrades(/.*)?|sssd(/.*)?|tuned(/.*)?|chrony(/.*)?|sysstat(/.*)?|sa(/.*)?|dmesg|README|[^/]*(\.[0-9]+(\.gz)?|-[0-9]{8}))	logs of the system
+files /var/log/(journal(/[^/]*)?(/(system|user-[0-9]+)(@[^/]*)?\.journal~?)?|dpkg\.log|alternatives\.log|apt(/.*)?|dnf.*|hawkey\.log|syslog|messages|auth\.log|secure|kern\.log|cron(\.log)?|daemon\.log|user\.log|maillog|mail\.log|debug|wtmp(\.db)?|btmp|lastlog|ufw\.log|firewalld|audit(/.*)?|cloud-init.*|unattended-upgrades(/.*)?|sssd(/.*)?|tuned(/.*)?|chrony(/.*)?|sysstat(/.*)?|sa(/.*)?|dmesg|README|[^/]*(\.[0-9]+(\.gz)?|-[0-9]{8}))	logs of the system
 files /var/lib/(dpkg|rpm|dnf|apt|swcatalog|PackageKit|update-notifier|ubuntu-release-upgrader|unattended-upgrades|command-not-found|ucf|needrestart)(/.*)?	lists of the package manager
 files /usr/lib/sysimage(/.*)?	lists of the package manager
 files /var/backups/(apt|dpkg|alternatives)\..*	copies that a daily job of the system makes of its lists
@@ -166,6 +166,7 @@ files /etc/ld\.so\.cache	caches that the system makes again
 files (/etc/(passwd|shadow|group|gshadow|subuid|subgid)-|/var/lib/sgml-base/supercatalog\.old)	copy that the system keeps of the list before its last change
 files /etc/firewalld/zones/[^/]+\.xml\.old	copy that firewalld keeps of a zone before its last change; the zone itself is compared
 files /etc/selinux/[a-z]+/policy/policy\.[0-9]+	policy that SELinux builds again from its modules, which are compared by name
+files /etc/selinux/[a-z]+/contexts/files/file_contexts\.[A-Za-z0-9]{10}	half a list of SELinux, which its tool leaves when it is killed
 files /etc/\.(pwd\.lock|updated)	lock of the list of accounts
 files /var/\.updated	lock of the list of accounts
 files /var/lib/(systemd/(timers(/stamp-(apt|dpkg|man|fstrim|e2scrub|motd|update|logrotate|dnf|unbound|raid|plocate|systemd|fwupd|snapd|sysstat|ua|esm|mdadm|xfs|apport)[^/]*)?|random-seed|credential\.secret|catalog/database|coredump|linger|rfkill|timesync(/clock)?|network(/.*)?)|logrotate(/.*)?|private/systemd(/.*)?|plocate(/.*)?|chrony(/.*)?|NetworkManager(/.*)?|cloud(/.*)?|dhcp(/.*)?|dhclient(/.*)?|selinux(/.*)?|rsyslog(/.*)?|authselect(/.*)?|fwupd(/.*)?|snapd(/.*)?|sss(/.*)?|landscape(/.*)?|ubuntu-advantage(/.*)?|amazon(/.*)?|misc(/.*)?|initramfs-tools(/.*)?|shim-signed(/.*)?|grub(/.*)?|os-prober(/.*)?|xfsprogs(/.*)?)	what the system notes for itself
@@ -174,6 +175,8 @@ files /(usr/share/man/man[0-9]|etc/apparmor\.d/disable)	empty folder of the imag
 files /usr/share/(locale/[^/]+(/LC_MESSAGES)?|man/[^/]+(/man[0-9][^/]*)?)	empty folders for languages, which rpm leaves
 empty /(etc|usr)/.*	empty folders, which rpm leaves when a package did not say that they are its own
 files /var/tmp/systemd-private-[^/]*(/.*)?	folder of a running service, with a new name at every start
+files /var/tmp/rpm-tmp\.[^/]*	script of a package, which rpm leaves when it is killed
+files /var/lib/rpm-state/file_contexts\.pre(\.[^/]*)?	note of a script of a package, which rpm leaves when it is killed
 files /(root|home/[^/]*)/\.(bash_history|lesshst|viminfo|cache(/.*)?|local(/.*)?|ssh(/.*)?|wget-hsts|gnupg(/.*)?)	what whoever works on the server leaves
 files /etc/fwupd/fwupd\.conf	fwupd closes its own file at its first start
 files /etc/systemd/system/timers\.target\.wants/apt-listchanges\.timer	a job of the system that turns itself off once it is done

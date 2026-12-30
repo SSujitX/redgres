@@ -381,10 +381,36 @@ redgres_pg_startcluster() {
   redgres_run_quiet 'PostgreSQL start' /usr/bin/pg_ctlcluster "${postgres_version}" main start
 }
 
-# Never re-initialises or drops anything: an existing cluster is reused only
-# with journal evidence, and only if it starts.
+# A cluster that this installation began to make, and on which no PostgreSQL has run yet: it was
+# killed meanwhile, or the power went. Every start leaves postmaster.opts in the folder. Without
+# that file nobody can have put anything into it. ARG: VERSION
+redgres_postgres_half_made() {
+  local dir
+  [[ "$(redgres_journal_get cluster_state || true)" == creating ]] && redgres_postgres_datadir_used "$1" || return 1
+  dir="$(redgres_postgres_datadir "$1")"
+  [[ ! -L "${dir}" && ! -e "${dir}/postmaster.opts" && ! -L "${dir}/postmaster.opts" ]]
+}
+
+# ARG: VERSION. On AlmaLinux the folder itself belongs to the package.
+redgres_drop_half_made_postgres() {
+  local dir
+  dir="$(redgres_postgres_datadir "$1")"
+  if redgres_is_rhel; then
+    redgres_as_postgres /usr/bin/find "${dir}" -mindepth 1 -delete
+  else
+    /usr/bin/rm -rf -- "${dir}" "${REDGRES_PG_ROOT:-}/etc/postgresql/$1/main"
+  fi
+}
+
+# Drops nothing in which data can be: an existing cluster is reused only with journal
+# evidence, and only if it starts. One that never ran is made again.
 redgres_ensure_postgres_cluster() {
   local own="${postgres_version}/main" state row
+  if redgres_postgres_half_made "${postgres_version}"; then
+    redgres_log "the PostgreSQL ${own} cluster was not finished when the earlier run ended; it is made again"
+    redgres_drop_half_made_postgres "${postgres_version}" ||
+      redgres_die "the unfinished PostgreSQL ${own} cluster could not be removed. No PostgreSQL has run on it; remove it with: $(redgres_postgres_drop_command "${postgres_version}")"
+  fi
   state="$(redgres_journal_get cluster_state || true)"
   row="$(redgres_pg_lsclusters | /usr/bin/awk -v v="${postgres_version}" '$1 == v && $2 == "main" { print $4; exit }')"
   if [[ -n "${row}" ]]; then
@@ -511,9 +537,38 @@ redgres_apt_candidate() {
   redgres_apt_candidate_from_policy "${policy}"
 }
 
+# The umask of the installer would close to everyone else what the script of a package makes, such
+# as the folder of the clusters.
+redgres_dpkg_run() {
+  (umask 022 && redgres_env NEEDRESTART_SUSPEND=1 NEEDRESTART_MODE=l DEBIAN_FRONTEND=noninteractive "$@" </dev/null)
+}
+
 redgres_dpkg_finish_interrupted() {
-  redgres_run_quiet 'dpkg --configure -a' redgres_env NEEDRESTART_SUSPEND=1 NEEDRESTART_MODE=l DEBIAN_FRONTEND=noninteractive \
-    /usr/bin/dpkg --force-confdef --force-confold --configure -a </dev/null
+  local made
+  # Before the script of a server runs, which reads it and would make a cluster.
+  ! redgres_file_is_lost /etc/postgresql-common/createcluster.conf || redgres_disable_auto_cluster || return 1
+  redgres_run_quiet 'dpkg --configure -a' redgres_dpkg_run /usr/bin/dpkg --force-confdef --force-confold --configure -a || return 1
+  # What the script of a package makes can be empty after a power cut. PostgreSQL does not start
+  # with such a certificate, and dpkg does not run the script again.
+  for made in /etc/ssl/certs/ssl-cert-snakeoil.pem /etc/ssl/private/ssl-cert-snakeoil.key; do
+    ! redgres_file_is_lost "${made}" || redgres_run_quiet make-ssl-cert /usr/sbin/make-ssl-cert generate-default-snakeoil --force-overwrite || return 1
+  done
+  made=/etc/postgresql-common/root.crt
+  ! redgres_file_is_lost "${made}" || { /usr/bin/rm -f "${made}" &&
+    redgres_run_quiet dpkg-reconfigure redgres_dpkg_run /usr/sbin/dpkg-reconfigure -fnoninteractive postgresql-common; }
+  redgres_dpkg_fix_postgres_gecos || return 1
+}
+
+# A power cut during the first run of systemd-sysusers can make the postgres user without the
+# comment that the package declares; sysusers never changes a user that is there already. A smooth
+# installation has the comment, so it is set to match. Only when the file that declares it is whole.
+redgres_dpkg_fix_postgres_gecos() {
+  local conf='/usr/lib/sysusers.d/postgresql-common.conf' gecos have
+  [[ -f "${conf}" ]] && ! redgres_file_is_lost "${conf}" || return 0
+  have="$(/usr/bin/getent passwd postgres)" || return 0
+  gecos="$(/usr/bin/sed -n 's/^u[[:space:]]\{1,\}postgres[[:space:]]\{1,\}[^[:space:]]\{1,\}[[:space:]]\{1,\}"\([^"]*\)".*/\1/p' "${conf}")"
+  [[ -n "${gecos}" && "$(printf '%s' "${have}" | /usr/bin/cut -d: -f5)" != "${gecos}" ]] || return 0
+  redgres_run_quiet 'usermod postgres' /usr/sbin/usermod -c "${gecos}" postgres || return 1
 }
 
 # ARGS: PACKAGE [newest]. One that is there stays as it is, also one that the owner holds back.
@@ -540,6 +595,8 @@ redgres_apt_install() {
   redgres_apt_get install -y --no-install-recommends ${alone[@]+"${alone[@]}"} "${pkg}=${candidate}" || return 1
   ver="$(/usr/bin/dpkg-query -W -f '${Version}' "${pkg}")"
   [[ "${ver}" == "${candidate}" ]] || return 1
+  # dpkg waits for the disk for the files of a package, but not for what its script makes.
+  /usr/bin/sync -f /etc /usr /var/lib 2>/dev/null || true
   redgres_log "installed ${pkg}=${ver}"
 }
 
@@ -618,19 +675,15 @@ EOF
   done
 }
 
+# No package makes a cluster of its own then. The other settings in this file matter, too: without
+# them a cluster has no conf.d. When a power cut took them, the package still has them.
 redgres_disable_auto_cluster() {
-  local conf='/etc/postgresql-common/createcluster.conf'
-  /usr/bin/mkdir -p /etc/postgresql-common
-  if [[ -f "${conf}" ]]; then
-    if /usr/bin/grep -qE '^[[:space:]]*create_main_cluster[[:space:]]*=' "${conf}"; then
-      /usr/bin/sed -i 's/^[[:space:]]*create_main_cluster[[:space:]]*=.*/create_main_cluster = false/' "${conf}"
-    else
-      printf '\n%s\n' 'create_main_cluster = false' >>"${conf}"
-    fi
-  else
-    printf '%s\n' 'create_main_cluster = false' >"${conf}"
-  fi
-  /usr/bin/chmod 644 "${conf}"
+  local conf='/etc/postgresql-common/createcluster.conf' from
+  from="${conf}"
+  /usr/bin/mkdir -p "${conf%/*}"
+  [[ -f "${conf}" ]] && ! redgres_file_is_lost "${conf}" || from='/usr/share/postgresql-common/createcluster.conf'
+  { /usr/bin/grep -vE '^[[:space:]]*create_main_cluster[[:space:]]*=' "${from}" 2>/dev/null || true
+    printf '%s\n' 'create_main_cluster = false'; } | redgres_write_file "${conf}" 644 root:root
 }
 
 # ARGS: [FILE]
@@ -824,6 +877,7 @@ dir /data
 aclfile /data/users.acl
 ${extra}
 EOF
+  /usr/bin/sync "${conf}.next"
   /usr/bin/mv -fT "${conf}.next" "${conf}"
   redgres_apply_redis_conf_perms
   redgres_log 'redis password written to /etc/redgres/redis.pass (not logged)'
@@ -838,6 +892,8 @@ redgres_write_generated_secret() {
   [[ "${#value}" -eq 32 ]] || redgres_die 'a password could not be generated'
   umask 077
   printf '%s\n' "${value}" >"${file}.next"
+  # On the disk before anything is made with it: after a power cut the file could be empty.
+  /usr/bin/sync "${file}.next"
   /usr/bin/mv -fT "${file}.next" "${file}"
 }
 
@@ -1101,7 +1157,7 @@ redgres_write_pgadmin_secret() {
     # only what the installer itself makes is taken over.
     value="$(redgres_read_file "${copy}")" || value=''
     if [[ "${value}" =~ ^[A-Za-z0-9+/]{32}$ ]]; then
-      (umask 077; printf '%s\n' "${value}" >"${file}.next") && /usr/bin/mv -fT "${file}.next" "${file}"
+      (umask 077; printf '%s\n' "${value}" >"${file}.next") && /usr/bin/sync "${file}.next" && /usr/bin/mv -fT "${file}.next" "${file}"
     elif [[ -n "${value}" ]]; then
       redgres_log "${copy} does not hold a password of the installer; a new one was made"
     fi
@@ -1579,7 +1635,11 @@ redgres_fetch_image() {
   ! redgres_docker image inspect "$1" >/dev/null 2>&1 || return 0
   redgres_log "downloading ${1%%@*}, before the console is stopped"
   for attempt in 1 2 3; do
-    ! redgres_run_quiet "download ${1%%@*}" redgres_docker pull --quiet "$1" || return 0
+    if redgres_run_quiet "download ${1%%@*}" redgres_docker pull --quiet "$1"; then
+      # Docker does not wait for it, and after a power cut the image could have empty files.
+      /usr/bin/sync -f "$(redgres_image_folder)" 2>/dev/null || true
+      return 0
+    fi
     [[ "${attempt}" -eq 3 ]] || /usr/bin/sleep "$((attempt * ${REDGRES_COMPOSE_RETRY_SLEEP:-10}))"
   done
   return 1
@@ -1627,6 +1687,49 @@ redgres_wait_docker() {
     (( i < 30 )) || redgres_die 'docker did not become ready'
     /usr/bin/sleep 1
   done
+}
+
+# Whether nothing of anybody else is in this Docker, and its folders came with it. Fails also
+# when it does not answer.
+redgres_docker_only_ours() {
+  local names volumes networks images before
+  before="$(redgres_state_dir)/before"
+  [[ "$(redgres_manifest_get docker_engine || true)" == installed && -f "${before}" ]] &&
+    ! /usr/bin/grep -qxE 'path /var/lib/(docker|containerd)' "${before}" &&
+    names="$(redgres_docker ps -a --format '{{.Names}}')" && volumes="$(redgres_docker volume ls -q)" &&
+    networks="$(redgres_docker network ls --format '{{.Name}}')" && images="$(redgres_docker image ls --format '{{.Repository}}')" || return 1
+  [[ -z "${volumes}" ]] && ! /usr/bin/grep -Evq '^(([0-9a-f]{12}_)?redgres-.*)?$' <<<"${names}" &&
+    ! /usr/bin/grep -Evq '^(bridge|host|none|redgres([_-].*)?)?$' <<<"${networks}" &&
+    ! /usr/bin/grep -Evq '^(redis|redis/redisinsight|dpage/pgadmin4)?$' <<<"${images}"
+}
+
+# Docker does not wait for the disk when it unpacks an image. After a power cut one can have
+# files with nothing in them. Its container does not start then, and a new download takes the
+# damaged layers as they are. So a run that goes on after a restart of the server begins with an
+# empty Docker. The data of Redis and of the two tools lies outside of it.
+redgres_load_images_again() {
+  local folder name
+  local -a containers=()
+  [[ "$(redgres_journal_get images || true)" == doubtful ]] || return 0
+  if redgres_docker_only_ours; then
+    redgres_log 'the server has started again since the earlier run: the images are loaded once more'
+    # The cards and the firewall rules of a network outlive its folder.
+    mapfile -t containers < <(redgres_docker ps -a --format '{{.Names}}')
+    if [[ "${#containers[@]}" -gt 0 ]]; then
+      redgres_docker stop "${containers[@]}" >/dev/null 2>&1 || true
+      redgres_docker rm -f "${containers[@]}" >/dev/null 2>&1 || true
+    fi
+    while IFS= read -r name; do
+      [[ "${name}" == @(bridge|host|none) ]] || redgres_docker network rm "${name}" >/dev/null 2>&1 </dev/null || true
+    done < <(redgres_docker network ls --format '{{.Name}}')
+    redgres_run_quiet 'docker stop' /usr/bin/systemctl stop docker.socket docker.service containerd.service || redgres_die 'docker did not stop'
+    for folder in "${REDGRES_DOCKER_FOLDERS:-/var/lib}/"{docker,containerd}; do
+      [[ ! -d "${folder}" ]] || /usr/bin/find "${folder}" -xdev -mindepth 1 -delete || redgres_die "${folder} could not be emptied"
+    done
+    redgres_run_quiet 'docker start' /usr/bin/systemctl start docker || redgres_die 'docker did not start'
+    redgres_wait_docker
+  fi
+  redgres_journal_set images ''
 }
 
 redgres_ensure_postgres_confdir() {
@@ -1746,7 +1849,7 @@ redgres_ensure_legacy_vault_secret() {
     printf '\n' >>"${tmp}" || redgres_die 'postgres vault secret could not be finalized'
     redgres_chown_legacy_vault_secret "${tmp}" || redgres_die 'postgres vault secret ownership could not be set'
     /usr/bin/chmod 600 "${tmp}" || redgres_die 'postgres vault secret mode could not be set'
-    /usr/bin/mv -fT "${tmp}" "${secret}" || redgres_die 'postgres vault secret could not be installed'
+    { /usr/bin/sync "${tmp}" && /usr/bin/mv -fT "${tmp}" "${secret}"; } || redgres_die 'postgres vault secret could not be installed'
   fi
   [[ -f "${secret}" && ! -L "${secret}" && -s "${secret}" ]] || redgres_die 'postgres vault secret file is not trusted'
   redgres_chown_legacy_vault_secret "${secret}" || redgres_die 'postgres vault secret ownership could not be set'
@@ -1758,7 +1861,7 @@ redgres_ensure_legacy_vault_secret() {
     printf '%s\n' 'managed-by-redgres-installer-v1' >"${marker_tmp}" || redgres_die 'postgres vault marker could not be written'
     redgres_chown_legacy_vault_secret "${marker_tmp}" || redgres_die 'postgres vault marker ownership could not be set'
     /usr/bin/chmod 600 "${marker_tmp}" || redgres_die 'postgres vault marker mode could not be set'
-    /usr/bin/mv -fT "${marker_tmp}" "${marker}" || redgres_die 'postgres vault marker could not be installed'
+    { /usr/bin/sync "${marker_tmp}" && /usr/bin/mv -fT "${marker_tmp}" "${marker}"; } || redgres_die 'postgres vault marker could not be installed'
   fi
   [[ -f "${marker}" && ! -L "${marker}" ]] || redgres_die 'postgres vault marker is not trusted'
   [[ "$(/usr/bin/cat "${marker}")" == 'managed-by-redgres-installer-v1' ]] || redgres_die 'postgres vault marker is not trusted'
@@ -2235,6 +2338,7 @@ redgres_live_install() {
   redgres_screen_open
   redgres_journal_begin
   redgres_log_open
+  [[ "${REDGRES_SERVER_RESTARTED:-0}" -eq 0 ]] || redgres_package_forget_lists
   redgres_name_release
   redgres_live_title
   redgres_look_at_server
@@ -2291,7 +2395,8 @@ redgres_live_install() {
 
 redgres_finish_interrupted_packages() {
   [[ "${REDGRES_INSTALL_RESUME}" -eq 1 ]] || return 0
-  redgres_package_finish_interrupted || redgres_die 'dpkg --configure -a failed'
+  redgres_package_finish_interrupted || redgres_die 'the packages of the run that was cut off could not be finished'
+  ! redgres_is_rhel || redgres_firewalld_finish_interrupted
 }
 
 redgres_live_system_update() {
@@ -2369,6 +2474,10 @@ redgres_live_redis() {
   redgres_run_quiet 'docker enable' /usr/bin/systemctl enable docker || redgres_die 'docker enable failed'
   redgres_run_quiet 'docker start' /usr/bin/systemctl start docker || redgres_die 'docker did not start'
   redgres_wait_docker
+  # firewalld does not wait for the disk when it writes the zone of Docker, and with an empty one
+  # it does not start.
+  /usr/bin/sync -f /etc 2>/dev/null || true
+  redgres_load_images_again
   redgres_write_redis_compose "${image}"
   redgres_part 85
   redgres_live_pull "${image}" 100

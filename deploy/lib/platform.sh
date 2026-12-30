@@ -171,7 +171,7 @@ redgres_package_candidate() {
 # ARGS: PACKAGE [newest], see redgres_apt_install.
 redgres_package_install() {
   local rc=0
-  redgres_record_start
+  redgres_record_start "$1"
   if redgres_is_rhel; then redgres_dnf_install "$1" || rc=$?; else redgres_apt_install "$@" || rc=$?; fi
   redgres_record_end "$1"
   return "${rc}"
@@ -194,9 +194,18 @@ redgres_package_version() {
   fi
 }
 
-# dnf has nothing like it: rpm finishes or takes back what was interrupted by itself.
+# Lists that came just before a power cut can be empty files, and neither apt nor dnf gets over
+# that by itself.
+redgres_package_forget_lists() {
+  if redgres_is_rhel; then
+    /usr/bin/rm -rf /var/cache/dnf/*
+  else
+    /usr/bin/find /var/lib/apt/lists -type f ! -name lock -delete
+  fi
+}
+
 redgres_package_finish_interrupted() {
-  redgres_is_rhel || redgres_dpkg_finish_interrupted
+  if redgres_is_rhel; then redgres_dnf_finish_interrupted; else redgres_dpkg_finish_interrupted; fi
 }
 
 # The programs the installer itself needs, before it can add a repository.
@@ -513,18 +522,18 @@ redgres_key_fingerprints() {
 }
 
 # Saves the key of a package repository when it is exactly the expected one and
-# nothing else. ARGS: URL FINGERPRINT FILE
+# nothing else. A run that is killed leaves FILE.new, for the next one or the uninstaller.
+# ARGS: URL FINGERPRINT FILE
 redgres_install_signing_key() {
-  local url="$1" fingerprint="$2" file="$3" tmp
+  local url="$1" fingerprint="$2" file="$3" tmp="$3.new"
   if redgres_is_rhel; then redgres_package_install gnupg2 || return 1; else redgres_package_install gpg || return 1; fi
   [[ ! -f "${file}" || "$(redgres_key_fingerprints "${file}")" != "${fingerprint}" ]] || return 0
   /usr/bin/install -d -m 0755 "$(/usr/bin/dirname "${file}")" || return 1
-  tmp="$(/usr/bin/mktemp "${file}.XXXXXX")" || return 1
   if ! /usr/bin/curl -fsSL --proto '=https' --retry 3 --retry-connrefused --max-time 30 -o "${tmp}" "${url}"; then
     redgres_log "the signing key could not be downloaded: ${url}"
   elif [[ "$(redgres_key_fingerprints "${tmp}")" != "${fingerprint}" ]]; then
     redgres_log "the signing key at ${url} is not the expected one (${fingerprint})"
-  elif /usr/bin/chmod 644 "${tmp}" && /usr/bin/mv -fT "${tmp}" "${file}"; then
+  elif /usr/bin/chmod 644 "${tmp}" && /usr/bin/sync "${tmp}" && /usr/bin/mv -fT "${tmp}" "${file}"; then
     return 0
   fi
   /usr/bin/rm -f "${tmp}"

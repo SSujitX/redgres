@@ -1,7 +1,8 @@
 # The rehearsal of docs/TESTING.md on real virtual machines: each of the seven systems with
 # its own kernel, its firewall on, SELinux enforcing on AlmaLinux, and a real restart.
-# What happens to the data, and who gets in, has machines of its own. A backup file is opened on
-# Windows and macOS. By hand, before every release. About 45 minutes.
+# What happens to the data, who gets in, and a power cut during a first install each have machines
+# of their own. A backup file is opened on Windows and macOS. By hand, before every release. About
+# 45 minutes.
 name: Install on virtual machines
 
 on:
@@ -78,6 +79,10 @@ jobs:
           # firewalld and SELinux with the newest.
           - { system: ubuntu-22.04, cycle: doors }
           - { system: almalinux-10, cycle: doors }
+          # A power cut during a first install: one with apt, ufw and a temporary folder in memory,
+          # one with dnf, firewalld, SELinux and XFS, on which a power cut leaves the most behind.
+          - { system: debian-13, cycle: life }
+          - { system: almalinux-10, cycle: life }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

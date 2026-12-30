@@ -171,6 +171,34 @@ redgres_extract_release_staging() {
   fi
 }
 
+# A release is unpacked twice, for a moment: in the temporary folder and below /opt/redgres.
+# PostgreSQL stops when the disk is full, so it has to fit before that, with some room left.
+# ARGS: ARCHIVE STAGING
+REDGRES_UPDATE_SPARE_MB=100
+redgres_need_update_room() {
+  local below size need
+  declare -F redgres_free_mb >/dev/null 2>&1 || return 0
+  below="$(redgres_opt_releases_dir)"
+  # An archive that cannot be read is told by tar.
+  size="$(/usr/bin/gzip -dc -- "$1" 2>/dev/null | /usr/bin/wc -c)" || return 0
+  size=$((size / 1048576 + 1))
+  need=$((size + REDGRES_UPDATE_SPARE_MB))
+  if [[ "$(/usr/bin/stat -c %d "$2")" == "$(/usr/bin/stat -c %d "${below}")" ]]; then
+    need=$((need + size))
+  else
+    redgres_need_free "$2" "${size}"
+  fi
+  redgres_need_free "${below}" "${need}"
+}
+
+# ARGS: FOLDER MB
+redgres_need_free() {
+  local free
+  free="$(redgres_free_mb "$1")"
+  [[ ! "${free}" =~ ^[0-9]+$ ]] || ((free >= $2)) ||
+    redgres_die "The disk is too full for this version of Redgres: $1 has ${free} MB free, and $2 MB are needed. Nothing was changed. Make room first"
+}
+
 # Without -x: that says no to every program where /tmp is mounted noexec. Nothing is started
 # here, and redgres_stage_release_dir gives it the right.
 redgres_locate_extracted_binary() {
@@ -1011,6 +1039,9 @@ redgres_lock_releases() {
     redgres_die "another update or rollback of Redgres is running on this server${holder}, so nothing was changed. Try again when it is done"
   fi
   printf '%s\n' "$$" >"${dir}/lock"
+  # Of a run that was cut off. No other one is at work now, but a job of the console can be writing.
+  /usr/bin/find /etc -xdev -type f \( -name '*.redgres.??????~' -o -path '/etc/redgres/redis-compose.yml.??????' \) -mmin +1 -delete 2>/dev/null || true
+  /usr/bin/rm -rf -- "${TMPDIR:-/tmp}"/redgres-update.??????
 }
 
 # Whoever can open a file can lock it, so this one is in a folder that only root can
@@ -1102,6 +1133,7 @@ redgres_drop_renewal_requests() {
 redgres_update_apply() {
   local release_path="$1" repair="${2:-0}"
   local staging version dest binary_src version_src previous='' current_link releases_dir restores=1 expert_tools=0
+  local REDGRES_SKIP_DOMAIN_PACKAGES="${REDGRES_SKIP_DOMAIN_PACKAGES:-}"
 
   redgres_lock_releases
   redgres_refuse_while_restoring
@@ -1134,6 +1166,7 @@ redgres_update_apply() {
   trap 'exit 130' INT
   trap 'exit 143' TERM
 
+  redgres_need_update_room "${release_path}" "${staging}"
   redgres_extract_release_staging "${release_path}" "${staging}"
   binary_src="$(redgres_locate_extracted_binary "${staging}")"
   version_src="$(redgres_locate_extracted_version "${staging}")"
@@ -1203,6 +1236,11 @@ UNCHANGED
   ! redgres_updates_expert_tools || expert_tools=1
   # The longest part of an update, so it comes before the console stops.
   [[ "${expert_tools}" -eq 0 || -z "${previous}" ]] || redgres_fetch_expert_tools || expert_tools=0
+  if [[ -n "${previous}" ]] && declare -F redgres_refresh_domain_packages >/dev/null 2>&1; then
+    redgres_refresh_domain_packages ||
+      redgres_die 'cloudflared or certbot is missing here and could not be installed. The console was not stopped, and the version before runs'
+    REDGRES_SKIP_DOMAIN_PACKAGES=1
+  fi
 
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" && -n "${previous}" ]]; then
     redgres_snapshot_rollback_runtime "${previous}" || redgres_die 'could not snapshot version-matched rollback runtime'

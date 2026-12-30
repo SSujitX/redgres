@@ -54,8 +54,55 @@ redgres_dnf_install() {
     return 0
   fi
   redgres_dnf install "${pkg}" || return 1
+  # Unlike dpkg, rpm calls a package installed before its files are on the disk.
+  /usr/bin/sync -f /usr 2>/dev/null || true
   redgres_package_installed "${pkg}" || return 1
   redgres_log "installed ${pkg}=$(redgres_rpm_version "${pkg}")"
+}
+
+# rpm calls a package installed before its own script ran, and after a power cut its files can
+# be empty. So everything that an interrupted run brought is installed once more.
+redgres_dnf_finish_interrupted() {
+  local dir names file
+  local -a again
+  dir="$(redgres_state_dir)"
+  [[ -f "${dir}/coming" && ! -L "${dir}/coming" ]] || return 0
+  # rpm gives the files of a package their names when all of them are there. Before that one is
+  # called postgres;6b34ab16, and nobody looks for it again. Another dnf can work by now.
+  /usr/bin/find /usr /etc -xdev -regextype posix-extended -regex '.*;[0-9a-f]{8}' ! -type d \
+    -newerct "@$(/usr/bin/stat -c %Y "${dir}/before")" ! -newerct "@$((EPOCHSECONDS - SECONDS))" -delete 2>/dev/null || true
+  names="$(redgres_record_names)" || return 1
+  mapfile -t again < <(LC_ALL=C /usr/bin/comm -13 "${dir}/coming" - <<<"${names}" | /usr/bin/grep -v '^gpg-pubkey-')
+  [[ "${#again[@]}" -gt 0 ]] || return 0
+  # The script of container-selinux writes in this list of the policy. Without it a repair of labels
+  # takes those of the files in containers as well.
+  file="${REDGRES_SELINUX_TYPES:-/etc/selinux/targeted/contexts/customizable_types}"
+  ! redgres_file_is_lost "${file}" || { /usr/bin/rm -f "${file}" && again+=(selinux-policy-targeted); }
+  redgres_log "installed once more after the interruption: ${again[*]}"
+  # rpm keeps settings that are not as it brought them, because the owner could have changed them.
+  while IFS= read -r file; do
+    ! redgres_file_is_lost "${file}" || /usr/bin/rm -f -- "${file}"
+  done < <(/usr/bin/rpm -qc "${again[@]}" 2>/dev/null)
+  redgres_dnf reinstall "${again[@]}" || {
+    # A version that the servers no longer have must not stop the installation for good.
+    redgres_package_refresh || return 1
+    redgres_log "NOT installed once more. If something of them does not work: dnf reinstall ${again[*]}"
+  }
+  /usr/bin/sync -f /usr 2>/dev/null || true
+}
+
+# firewalld does not start with an empty zone, as a power cut leaves one, and Docker does not
+# start without firewalld. Only for what was not here before.
+redgres_firewalld_finish_interrupted() {
+  local file lost=0
+  for file in /etc/firewalld/{zones,policies}/*.xml; do
+    redgres_file_is_lost "${file}" && ! /usr/bin/grep -qsxF "path ${file}" "$(redgres_state_dir)/before" || continue
+    redgres_log "firewalld: removed ${file}, which the interruption left empty"
+    /usr/bin/rm -f -- "${file}" && lost=1
+  done
+  [[ "${lost}" -eq 1 && "$(/usr/bin/systemctl is-active firewalld.service 2>/dev/null)" != inactive ]] || return 0
+  /usr/bin/systemctl reset-failed firewalld.service docker.service 2>/dev/null || true
+  redgres_run_quiet 'firewalld restart' /usr/bin/systemctl restart firewalld.service || redgres_die 'firewalld did not start'
 }
 
 # In the version of the server that is installed. Without it dnf takes the newest, and
@@ -64,7 +111,7 @@ redgres_rhel_add_contrib() {
   local name="postgresql$1-contrib" version rc=0
   ! redgres_package_installed "${name}" || return 0
   version="$(redgres_rpm_version "postgresql$1-server")" || return 0
-  redgres_record_start
+  redgres_record_start "${name}"
   redgres_dnf_install "${name}-${version}" || rc=$?
   redgres_record_end "${name}"
   [[ "${rc}" -eq 0 ]] ||
