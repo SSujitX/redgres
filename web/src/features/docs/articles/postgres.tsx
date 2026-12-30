@@ -39,7 +39,9 @@ export function PostgresDatabases() {
         </Term>
         <Term name="Rotate">
           Makes a new password and saves it, and changes nothing else. The old one stops working for new connections, so
-          change it in every application that uses the database. You type the name of the database to confirm.
+          change it in every application that uses the database. Connections that are open already stay open; when the
+          old password got into wrong hands, end them under <Ui>Activity</Ui>. You type the name of the database to
+          confirm.
         </Term>
       </Terms>
       <H2>Duplicate a database</H2>

@@ -283,6 +283,8 @@ sudo -u postgres psql -c 'SELECT name FROM pg_settings WHERE pending_restart'
 sudo -u postgres psql -c "ALTER ROLE shop_owner SET temp_file_limit = '50GB'"   # more for one user
 ```
 
+**A new password does not end open connections.** After **Rotate** PostgreSQL refuses the old password at once, on 5432 and 6432, but a program that is connected already stays connected until it leaves. When the old password got into wrong hands, end the connections of that user under **Activity** right after it.
+
 **What stays in a pooled connection.** On port 6432 a program has a connection of PostgreSQL only while its transaction runs. The next one to get it is another request of the same database and user, never of another website, and it finds what the first one left: temporary tables, locks of `pg_advisory_lock` and most values of `SET`. A program that needs these takes `SET LOCAL`, `CREATE TEMP TABLE … ON COMMIT DROP` and `pg_advisory_xact_lock` inside a transaction, which leave nothing, or port 5432.
 
 A user of a project keeps to `temp_file_limit` also while it brings data in, and cannot lift it itself: an index of a very large table then ends with `temporary file size exceeds "temp_file_limit"`. The last line helps, with `-1` for no limit, and `RESET temp_file_limit` puts it back. Restores in the console and the commands of [BACKUP_RECOVERY.md](BACKUP_RECOVERY.md) for a restore by hand have no such limit.
