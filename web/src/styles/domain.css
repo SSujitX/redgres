@@ -271,12 +271,14 @@
 }
 
 .token-help a {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 24px;
   font-weight: 550;
   text-decoration: underline;
+}
+
+.token-help a > .ui-icon {
+  display: inline-block;
+  margin-left: 4px;
+  vertical-align: -2px;
 }
 
 .token-help ul {
@@ -402,5 +404,12 @@
   .step-head {
     flex-direction: column;
     align-items: flex-start;
+  }
+}
+
+/* The longest of these buttons fits beside the room for the mark. */
+@media (max-width: 359px) {
+  .domain-trouble > .text-button {
+    padding-inline: 10px;
   }
 }

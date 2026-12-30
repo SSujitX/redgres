@@ -168,9 +168,15 @@
 
 .activity-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-3) var(--space-5);
+}
+
+/* Where less is left beside the button, the button goes below the words. */
+.activity-head > div {
+  flex: 1 1 12.5rem;
 }
 
 .activity-head > button {
@@ -305,5 +311,29 @@
     display: block;
     color: var(--muted);
     font-size: var(--text-xs);
+  }
+}
+
+/* The name of a database has a line of its own, and its three numbers stand below it. */
+@media (max-width: 359px) {
+  .activity-connections :is(table, thead, tbody) {
+    display: block;
+  }
+
+  .activity-connections tr {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    padding: 9px 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .activity-connections :is(th, td):nth-child(n) {
+    padding: 0;
+    border: 0;
+    text-align: left;
+  }
+
+  .activity-connections :is(th, td):first-child {
+    grid-column: 1 / -1;
   }
 }

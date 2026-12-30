@@ -986,9 +986,19 @@ ol.strip-names {
 
 .expiry-amount {
   display: grid;
-  /* The unit is as wide as its longest word on the smallest phone. */
   grid-template-columns: minmax(0, 88px) minmax(102px, 128px);
   gap: var(--space-2);
+}
+
+/* No room beside the words for a number and its unit, so they stand below them. */
+@media (max-width: 359px) {
+  .expiry-choice {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .expiry-amount {
+    margin-left: calc(16px + var(--space-2));
+  }
 }
 
 /* ---------------------------------------------------------- Change bar */

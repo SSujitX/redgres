@@ -173,7 +173,7 @@ export default function Reference({ onNavigate }: { onNavigate: (id: SectionId) 
               <input
                 id={`${id}-search`}
                 type="search"
-                placeholder="Search, such as rows or password"
+                placeholder="Search, such as password"
                 autoComplete="off"
                 spellCheck={false}
                 autoCorrect="off"

@@ -24,9 +24,12 @@
   margin-top: var(--space-3);
 }
 
-/* On its amber ground the command needs one of its own. */
-.form-warning .command-line,
 .search-dialog .command-line {
+  background: var(--surface-sunken);
+}
+
+/* On its amber ground the command needs one of its own. */
+:is(.form-warning, .backup-refusal) .command-line {
   background: var(--surface);
 }
 
@@ -541,6 +544,10 @@ div.backup-refusal {
   .backup-kept > li {
     flex-direction: column;
     align-items: stretch;
+  }
+
+  .backup-kept-actions {
+    flex-wrap: wrap;
   }
 
   .backup-kept-actions > .danger-button {
