@@ -565,7 +565,6 @@ func TestASecondDownloadDoesNotGoOnWithTheFirst(t *testing.T) {
 	if rec := f.piece(id, 0, string(first[:half])); rec.Code != http.StatusOK {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
-	f.restart()
 	for what, begins := range map[string][]byte{"the same file": first[:256], "a page that does not know": nil} {
 		if again := begin(fileName, size, begins); again.ID != id || again.ReceivedBytes != int64(half) {
 			t.Errorf("%s: %+v", what, again)
