@@ -178,6 +178,8 @@ function reasonCopy(reason: string | undefined, limit: number | undefined): stri
       return "Another version runs than Redgres expects.";
     case "busy":
       return "A script of one application keeps it busy.";
+    case "other_program":
+      return "Another program has its port.";
     case "unreachable":
       return unreachable;
     default:

@@ -1617,6 +1617,13 @@ SQL`,
     text: "ss -lntp | grep -E ':(8790|8989|5432|6432|6380|5050|5540|5052|5542) '",
   },
   {
+    id: "ports-taken",
+    group: "network",
+    title: "Which program has the port of Redis, PostgreSQL or PgBouncer?",
+    text: "ss -lntpe | grep -E ':(6380|5432|6432) '",
+    note: "The port of Redis belongs to docker-proxy or dockerd, 5432 to postgres and 6432 to pgbouncer. Another program stands there with its number (pid), and behind cgroup often its service.",
+  },
+  {
     id: "firewall-status",
     group: "network",
     title: "Is the firewall on, and what does it allow?",

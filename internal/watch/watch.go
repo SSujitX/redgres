@@ -69,6 +69,7 @@ type Params struct {
 	Count    int        `json:"count,omitempty"`
 	Security int        `json:"security,omitempty"`
 	Reason   string     `json:"reason,omitempty"`
+	Account  string     `json:"account,omitempty"` // of this server, whose program has the port of a service
 	Address  string     `json:"address,omitempty"`
 	Days     int        `json:"days,omitempty"` // so far back nobody signed in from the address
 	At       *time.Time `json:"at,omitempty"`
@@ -411,7 +412,7 @@ func (w *Watcher) Findings(now time.Time, live map[ID]error) []Finding {
 		switch {
 		case seen && err == nil:
 		case seen:
-			finding := Finding{ID: r.id, Level: levelOf(r.id), Since: now.UTC(), Params: Params{Reason: reasonOf(err)}}
+			finding := Finding{ID: r.id, Level: levelOf(r.id), Since: now.UTC(), Params: Params{Reason: reasonOf(err), Account: holderOf(err)}}
 			if e != nil {
 				finding.Since = e.Since.UTC()
 			}

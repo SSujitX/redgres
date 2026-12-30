@@ -46,6 +46,7 @@ const (
 	HoldsSystem      = "system"
 	markNewAddress   = "sign-in "
 	markStopped      = "stopped"
+	markOther        = "other program"
 )
 
 // Facts are the questions. One that is nil has no answer here, and an error means that
@@ -194,6 +195,16 @@ func reasonOf(err error) string {
 	return ""
 }
 
+// holderOf is the account of this server that another program with the port of the service
+// runs as.
+func holderOf(err error) string {
+	var held interface{ HeldBy() string }
+	if errors.As(err, &held) {
+		return held.HeldBy()
+	}
+	return ""
+}
+
 // service asks whether something answers.
 func service(name string, id ID, of func(*Facts) func(context.Context) error) question {
 	return question{name: name, ask: func(ctx context.Context, f *Facts, _ time.Time, _ int64) func(*state, time.Time) []answer {
@@ -205,9 +216,12 @@ func service(name string, id ID, of func(*Facts) func(context.Context) error) qu
 		if err := ping(ctx); errors.Is(err, ErrNotSetUp) {
 			a.is = absent
 		} else if err != nil {
-			a.is, a.level, a.params = bad, levelOf(id), Params{Reason: reasonOf(err)}
-			if a.params.Reason == "" {
+			a.is, a.level, a.params = bad, levelOf(id), Params{Reason: reasonOf(err), Account: holderOf(err)}
+			switch a.params.Reason {
+			case "":
 				a.mark = markStopped // worse than a refusal, so it is told also after one
+			case reasonOther:
+				a.mark = markOther // somebody may be after passwords, so it is told also after a stop
 			}
 		}
 		return func(*state, time.Time) []answer { return []answer{a} }
