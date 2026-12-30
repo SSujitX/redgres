@@ -1675,6 +1675,7 @@ it("goes on with a file after the page was loaded again", async () => {
   expect(screen.getByText("Choose the same file again, and it goes on where it stopped. What is here is removed after a day.")).toBeInTheDocument();
   press("Choose the file");
   expect(dialog()).toHaveAccessibleName("Go on with this file");
+  expect(text(dialog())).toContain("The same backup downloaded a second time is another file, and is uploaded from the beginning.");
   fireEvent.change(within(dialog()).getByLabelText("File"), { target: { files: [new File(["x"], "other.age")] } });
   expect(dialog()).toHaveTextContent("This is another file, so it is uploaded from the beginning.");
   await confirm("Cancel");

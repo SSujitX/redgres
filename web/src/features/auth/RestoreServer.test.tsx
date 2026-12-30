@@ -73,7 +73,7 @@ function stubServer() {
           name: server.file.name,
           size_bytes: server.file.size,
           received_bytes: server.file.received,
-          begins: server.file.received > 0 ? (server.file.begins ?? begins) : "",
+          begins: btoa(atob(server.file.begins ?? begins).slice(0, Math.min(server.file.received, 54))),
           piece_bytes: 16,
         });
       }
@@ -244,6 +244,18 @@ describe("a backup file on the first page of a new server", () => {
     expect(question).toHaveTextContent("This one has the same name, but it is another file. It takes its place.");
     fireEvent.click(within(question).getByRole("button", { name: "Send the other file" }));
     await waitFor(() => expect(server.pieces).toEqual([0, 16, 32]));
+  });
+
+  it("knows the file that it sent, also when nothing of it was there before", async () => {
+    const server = stubServer();
+    server.file = { name, size: 40, received: 0 };
+    await openRestore();
+    server.stopAfter = 1;
+    await choose(backupFile());
+    await screen.findByText(/The connection was lost/);
+    await choose(backupFile(name, "another download..."));
+    expect(await screen.findByRole("dialog", { name: "Send the other file?" })).toBeTruthy();
+    expect(server.pieces).toEqual([0]);
   });
 
   it.each([

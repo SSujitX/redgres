@@ -70,6 +70,11 @@ test("after a reload in the middle the same link and the same file go on", async
   await page.goto("about:blank");
   await openRestore(page);
   await expect(page.getByText(`1.0 of 4.0\u00a0KB of ${name} are here. Choose the same file again, and it goes on where it stopped.`)).toBeVisible();
+  // The same backup from a second download is another file.
+  await choose(page, "Choose file", backupFile(name, 4_096, "b"));
+  const question = page.getByRole("dialog", { name: "Send the other file?" });
+  await expect(question).toContainText(`The server has a part of ${name}. This one has the same name, but it is another file. It takes its place.`);
+  await question.getByRole("button", { name: "Cancel" }).click();
   await choose(page);
   await expect(page.getByText("Waiting for the password.")).toBeVisible();
   expect(server.pieces).toEqual([0, 1_024, 2_048, 3_072]);
@@ -99,7 +104,7 @@ test("another file takes the place of one that is there only after a yes", async
   server.refusal = null;
   await choose(page, "Choose another file", backupFile("other.age"));
   await question.getByRole("button", { name: "Send the other file" }).click();
-  await expect.poll(() => server.file).toEqual({ name: "other.age", size: 4_096, received: 4_096 });
+  await expect.poll(() => server.file).toMatchObject({ name: "other.age", size: 4_096, received: 4_096 });
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
 

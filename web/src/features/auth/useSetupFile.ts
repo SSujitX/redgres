@@ -19,8 +19,7 @@ const silent = "Redgres did not answer. Try it again.";
 /** What every backup file begins with. Without this look a wrong file would be noticed after all of it was sent. */
 const beginning = "age-encryption.org/v1";
 
-/** What the server has of a file. */
-/** `begins` has its first bytes, and is empty while nothing of it is on the server. */
+/** What the server has of a file. `begins` is how it begins, as far as this page knows. */
 type Here = { name: string; size: number; received: number; begins: string };
 
 /**
@@ -54,8 +53,9 @@ export type SetupUpload = {
   pause: () => void;
 };
 
-async function isSame(here: Here, file: File): Promise<boolean> {
-  return here.name === file.name && here.size === file.size && (here.begins === "" || here.begins === (await beginsOf(file)));
+/** The server tells fewer of the first bytes than this page knows of its own file. */
+function isSame(here: Here, file: File, begins: string): boolean {
+  return here.name === file.name && here.size === file.size && atob(begins).startsWith(atob(here.begins));
 }
 
 /** How a sentence about the chosen file begins. Beside another one that is here, "this" would be that one. */
@@ -288,7 +288,8 @@ export function useSetupFile(token: string, onRefused: (why: "refused" | "restor
   const arrived = sending?.received ?? here?.received ?? 0;
 
   async function take(file: File) {
-    const same = here !== null && (await isSame(here, file));
+    const begins = await beginsOf(file);
+    const same = here !== null && isSame(here, file, begins);
     const beside = !same && arrived > 0;
     const why = await whyNoBackup(file, subjectOf(beside));
     if (why) {
@@ -297,6 +298,7 @@ export function useSetupFile(token: string, onRefused: (why: "refused" | "restor
       setOther(file);
     } else if (same && place.current) {
       // The key is good for longer than the link.
+      setHere((known) => known && { ...known, begins });
       send(file, arrived);
     } else {
       void begin(file);
