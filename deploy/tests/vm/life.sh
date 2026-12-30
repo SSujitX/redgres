@@ -232,9 +232,18 @@ sudden() {
   return 1
 }
 
-# The moments of an installation, in their order.
+# The moments of an installation, in their order. The first is right after something was made that
+# is not on the disk yet, and without which PostgreSQL does not start, or dnf does nothing more.
+made() {
+  if [[ "${ID}" == almalinux ]]; then
+    compgen -G '/var/cache/dnf/redgres-postgresql-*/repodata/repomd.xml' >/dev/null
+  else
+    [[ -s /etc/ssl/certs/ssl-cert-snakeoil.pem ]]
+  fi
+}
 # shellcheck disable=SC2031
 unpacking() { [[ -e "/usr/lib/postgresql/${pg}/bin/initdb" || -e "/usr/pgsql-${pg}/bin/initdb" ]]; }
+engine() { grep -Eqs '^installed docker(\.io|-ce)=' "${record}/install.log"; }
 cluster() { [[ -e "$(data_folder)/PG_VERSION" ]]; }
 images() { grep -qx 'stage=tools' "${record}/journal" && sleep 4; }
 program() { [[ -L "${app}/current" ]]; }

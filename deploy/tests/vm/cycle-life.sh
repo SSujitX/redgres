@@ -65,7 +65,8 @@ the_page() {
 }
 
 cut_off() {
-  step 'an installation is cut off while packages come' ./vm/life.sh cut_install unpacking "${old}" || true
+  power_cut 'the power goes while packages come' ./vm/life.sh cut_install made "${old}" || return 1
+  step 'the installation goes on and is cut off' ./vm/life.sh cut_install unpacking "${old}" || true
   step 'it goes on, and loses the network' ./vm/life.sh unplugged "${old}" || true
   step 'it is cut off while PostgreSQL makes its files' ./vm/life.sh cut_install cluster "${old}" || true
   power_cut 'the power goes while images are loaded' ./vm/life.sh cut_install images "${old}" || return 1
@@ -82,6 +83,9 @@ cut_off() {
   step 'one is cut off while PostgreSQL makes its files' ./vm/life.sh cut_install cluster "${old}" || true
   away
   step 'one that had come further is cut off' ./vm/life.sh cut_install program "${old}" || true
+  away
+  # On AlmaLinux Docker does not run yet, so it cannot say whose it is.
+  power_cut 'the power goes when Docker has just come' ./vm/life.sh cut_install engine "${old}" || return 1
   away
 }
 
