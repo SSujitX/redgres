@@ -1163,7 +1163,8 @@ for case in alone unsaved; do
   echo '<zone/>' | tee "${R}/usr/lib/firewalld/zones/"{external,public}.xml >"${R}/etc/firewalld/zones/external.xml"
   touch "${R}/etc/firewalld/zones/external.xml.old"
   ln -s /none "${R}/etc/firewalld/zones/mine.xml"
-  touch "${R}/etc/firewalld/"{zones/docker,zones/public,policies/docker-forwarding}.xml "${R}/usr/share/zsh/vendor-completions/_mine"
+  echo '<zone>more</zone>' | tee "${R}/etc/firewalld/"{zones/docker,zones/public,policies/docker-forwarding}.xml >/dev/null
+  touch "${R}/usr/share/zsh/vendor-completions/_mine"
   echo pgbouncer >>"${R}/accounts"
   printf 'docker (active)\n  target: ACCEPT\n  interfaces: docker0\n' >"${R}/zones-now"
   [[ "${case}" == alone ]] || printf 'home (active)\n  ports: 7000/tcp\n' >>"${R}/zones-now"

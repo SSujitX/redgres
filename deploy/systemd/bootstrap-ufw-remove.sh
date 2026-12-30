@@ -144,11 +144,16 @@ fi
 # only: fail() exits earlier. Keep the literal path; the unit test rewrites /var/lib/redgres to its
 # temp directory.
 closed=/var/lib/redgres/bootstrap.closed
-rm -rf -- "${closed}" "${closed}.next"
-marker_tmp="$(mktemp -- "${closed}.XXXXXXXX")"
-printf '%s\n' 1 >"${marker_tmp}"
-chown root:redgres "${marker_tmp}" 2>/dev/null || true
-chmod 0640 "${marker_tmp}"
-mv -fT -- "${marker_tmp}" "${closed}"
+# Only while the sticky state directory is still there. A run after it was already removed (a
+# retry of an uninstall, or a later one) has nothing the web process could reopen the port from,
+# so there is no marker to write and the missing directory is no failure.
+if [[ -d "${state_dir}" ]]; then
+  rm -rf -- "${closed}" "${closed}.next"
+  marker_tmp="$(mktemp -- "${closed}.XXXXXXXX")"
+  printf '%s\n' 1 >"${marker_tmp}"
+  chown root:redgres "${marker_tmp}" 2>/dev/null || true
+  chmod 0640 "${marker_tmp}"
+  mv -fT -- "${marker_tmp}" "${closed}"
+fi
 
 rm -rf -- "${request}" "${failed}"

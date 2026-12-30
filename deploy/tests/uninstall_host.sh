@@ -340,7 +340,7 @@ prepare() {
     -e "s#0:600#$(id -u):600#g" \
     -e 's#\[\[ "${EUID}" -eq 0 \]\]#true#' -e 's#"${EUID}" -ne 0#1 -ne 1#' \
     -e "s#/usr/bin/certbot#${fake}/certbot#g" -e "s#command -v docker#command -v ${fake}/docker#" \
-    -e "s#\([<>(\"' ]\|^\|}\)/\(opt\|etc\|var\|root\|run\|home\)/#\1${R}/\2/#g" -e "s#\"/proc/\\\${pid}/#\"${R}/proc/\\\${pid}/#g" \
+    -e "s#\([<>(\"' =]\|^\|}\)/\(opt\|etc\|var\|root\|run\|home\)/#\1${R}/\2/#g" -e "s#\"/proc/\\\${pid}/#\"${R}/proc/\\\${pid}/#g" \
     -e "s#\([\"' ]\|=\)/usr/\(libexec/redgres\|libexec/docker\|share/docker-ce\|share/containers\|share/zsh\|local/bin/redgres\|local/etc/cloudflared\|share/postgresql-common\|share/keyrings\|lib/firewalld\)#\1${R}/usr/\2#g" \
     -e "s#\([<>]\)/proc/sys/#\1${R}/proc/sys/#g" -e "s# /proc/\(swaps\|meminfo\)# ${R}/proc/\1#g" -e "s#find / #find ${R}/ #" -e "s#find \(/usr \)*/etc -xdev#find ${R}/usr ${R}/etc -xdev#" -e "s#^    /tmp/\*|#    ${R}/tmp/*|#" -e "s#/tmp/redgres-\(cmd\|dev\|update\|uninstall-\(log\|keys\|{\)\)#${R}/tmp/redgres-\1#g" \
     "${repo}/uninstall.sh" >"${R}/uninstall.sh"
