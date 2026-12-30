@@ -30,6 +30,20 @@ redgres_redisinsight_image_pin() {
   printf '%s\n' 'redis/redisinsight:3.12.0@sha256:5a3015f1e220c8e3ffe9c4cab0677e118880a885ca584244fcc8c90a74b0e13f'
 }
 
+# PgBouncer has no pin: a server gets the newest package of the PostgreSQL project. This is the
+# lowest version that Redgres was tested with (docs/COMPATIBILITY.md, section 2).
+redgres_lowest_pgbouncer() {
+  printf '%s\n' '1.26.2'
+}
+
+# ARG: VERSION of the package, such as 1.26.2-1.pgdg24.04+1
+redgres_pgbouncer_is_tested() {
+  local version="${1#*:}" lowest
+  version="${version%%-*}" lowest="$(redgres_lowest_pgbouncer)"
+  [[ "${version}" =~ ^[0-9]+(\.[0-9]+)+$ ]] || return 1
+  [[ "$(printf '%s\n' "${lowest}" "${version}" | /usr/bin/sort -V | /usr/bin/head -n 1)" == "${lowest}" ]]
+}
+
 # What an amd64 server downloads for a pin: the layers of its manifest, in bytes. For the
 # progress on the screen only; change it with the digest. ARGS: IMAGE
 redgres_image_bytes() {

@@ -20,7 +20,7 @@ import (
 // the CA succeeds (Ping + catalog + HTTP /status), verify-full with a wrong or
 // missing CA fails closed, and sslmode=require works without verification.
 // Requires REDGRES_TEST_TLS_POSTGRES_PORT + REDGRES_TEST_TLS_POSTGRES_CA (a
-// loopback TLS PostgreSQL); the disposable CI cells stay plaintext and skip.
+// loopback TLS PostgreSQL), as scripts/live-services.sh sets one up.
 func TestLivePostgresTLSVerifyFull(t *testing.T) {
 	clearInheritedRedgresEnv(t)
 	tlsPort := strings.TrimSpace(os.Getenv("REDGRES_TEST_TLS_POSTGRES_PORT"))
@@ -116,7 +116,7 @@ func TestLivePostgresTLSVerifyFull(t *testing.T) {
 // fails closed: go-redis rediss:// does not set InsecureSkipVerify, so the
 // handshake against the untrusted certificate fails and Ping
 // returns ErrUnavailable. Requires REDGRES_TEST_TLS_REDIS_URL_FILE (a rediss
-// URL to a loopback TLS Redis); the disposable CI cells stay plaintext.
+// URL to a loopback TLS Redis), as scripts/live-services.sh sets one up.
 func TestLiveRedisTLSFailClosed(t *testing.T) {
 	clearInheritedRedgresEnv(t)
 	urlFile := strings.TrimSpace(os.Getenv("REDGRES_TEST_TLS_REDIS_URL_FILE"))

@@ -70,7 +70,7 @@ class Server:
         asset = f"redgres_{newest}_linux_amd64.tar.gz"
         subprocess.run(["tar", "-C", r + "/build", "-czf", f"{r}/web/{asset}", "."], check=True)
         with open(f"{r}/web/{asset}", "rb") as file:
-            self.write("web/SHA256SUMS", f"{hashlib.sha256(file.read()).hexdigest()}  {asset}\n")
+            self.write("web/SHA256SUMS", f"{hashlib.sha256(file.read()).hexdigest()}  {asset}\n{'0' * 64}  redgres_{newest}_sbom.cdx.json\n")
         self.write("web/latest", "https://github.com/SSujitX/redgres/releases/tag/v" + newest)
         script = open(repo + "/upgrade.sh", encoding="utf-8").read()
         script = re.sub(r"(^|[^A-Za-z0-9._}/])/(opt|etc|var|run)/", lambda m: f"{m[1]}{r}/{m[2]}/", script, flags=re.M)

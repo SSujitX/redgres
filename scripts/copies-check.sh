@@ -9,8 +9,9 @@ export MSYS_NO_PATHCONV=1
 
 s3_image=versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158
 # OpenSSH comes from the packages of this system, and the check says which one it was.
-system_image="${REDGRES_COPIES_IMAGE:-debian:13}"
-only="${1:-Real(Storage|SFTPServer|Places)}"
+system_image="${REDGRES_COPIES_IMAGE:-debian:13@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c}"
+# All that scripts/skipped-tests.txt says this check runs.
+only="${1:-^Test(AReal|CopiesToAReal|FetchFromReal)}"
 
 cd "$(dirname "$0")/.."
 name="${REDGRES_COPIES_NAME:-redgres-copies-check}"

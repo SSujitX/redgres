@@ -1526,7 +1526,8 @@ set +e
   /usr/bin/tar -C "${packaged_stage}" -czf "${packaged_release}" redgres VERSION installer
   packaged_digest="$(/usr/bin/sha256sum "${packaged_release}")"
   packaged_digest="${packaged_digest%% *}"
-  printf '%s  %s\n' "${packaged_digest}" "${packaged_release##*/}" >"${packaged_root}/SHA256SUMS"
+  # The second line is of a file that the installer does not need.
+  printf '%s  %s\n' "${packaged_digest}" "${packaged_release##*/}" "${packaged_digest}" redgres_1.0.2_sbom.cdx.json >"${packaged_root}/SHA256SUMS"
   REDGRES_OPT_ROOT="${packaged_opt}" REDGRES_UNIT_PATH="${tmpdir}/packaged-redgres.service" REDGRES_SKIP_HEALTHZ=1 \
     /bin/bash -p "${packaged_stage}/installer/install.sh" update --non-interactive --release "${packaged_release}" >/dev/null
   grep -qx '1.0.2' "${packaged_opt}/current/VERSION"
@@ -2377,6 +2378,14 @@ progress_err="$(
     live="${live#*"redgres_live_${part};"}"
   done
   package_sec="$(declare -f redgres_live_packages)"
+  # What the systems themselves offer is older. install_state_test.sh has the refusal.
+  for version in 1.26.2-1.pgdg24.04+1 1.26.2-42PGDG.rhel9 1.26.10-1 1.27.0-1.pgdg13+1 2.0-1 0:1.26.2-1; do
+    redgres_pgbouncer_is_tested "${version}" || exit 1
+  done
+  for version in 1.26.1-1.pgdg24.04+1 1.22.0-1build4 1.9-1 '' none; do
+    fails redgres_pgbouncer_is_tested "${version}" || exit 1
+  done
+  /usr/bin/grep -Fq "$(redgres_lowest_pgbouncer) or newer, not pinned" "${deploy_dir%/*}/docs/COMPATIBILITY.md" || exit 1
   redis_sec="$(declare -f redgres_live_redis)"
   tools_sec="$(declare -f redgres_live_tools)"
   /usr/bin/grep -Fq 'redgres_package_candidate python3' <<<"${package_sec}" || exit 1
@@ -2592,6 +2601,15 @@ else
   printf '%s\n' "${check_versions_err}" >&2
 fi
 
+go_tests_rc=0
+go_tests_err="$(/usr/bin/python3 "${deploy_dir}/tests/go_tests_test.py" 2>&1)" || go_tests_rc=$?
+if [[ "${go_tests_rc}" -eq 0 ]]; then
+  pass 'a skipped Go test fails its job unless the list says why it may skip'
+else
+  fail "go-tests (rc=${go_tests_rc})"
+  printf '%s\n' "${go_tests_err}" >&2
+fi
+
 release_gate_rc=0
 set +e
 release_gate_err="$(
@@ -2612,7 +2630,7 @@ release_gate_err="$(
     /usr/bin/grep -Fxq '      - run: bash deploy/tests/run.sh ${{ matrix.part }}/4' "${workflows}/${name}.yml" || exit 1
   done
   publish="$(/usr/bin/awk '/^  linux-amd64:/ { on = 1 } on' "${workflows}/release.yml")"
-  /usr/bin/grep -Fq 'needs: [gate, web, installer, copies, integration]' <<<"${publish}" || exit 1
+  /usr/bin/grep -Fq 'needs: [gate, root, web, installer, copies, integration, servers]' <<<"${publish}" || exit 1
   /usr/bin/grep -Fq "if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)" <<<"${publish}" || exit 1
   # What Bun does in the job with the write token: it comes with a checked sum, installs what the
   # lock file names, and runs neither an install script of a package nor another program of one.

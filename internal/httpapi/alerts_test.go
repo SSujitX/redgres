@@ -560,9 +560,12 @@ func TestRedisStopsAndComesBack(t *testing.T) {
 
 func TestStatusAsksTheTools(t *testing.T) {
 	code := http.StatusOK
+	var both sync.Mutex // the two tools are asked at the same time
 	var asked []string
 	tool := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		both.Lock()
 		asked = append(asked, r.URL.Path)
+		both.Unlock()
 		if code == http.StatusFound {
 			http.Redirect(w, r, "/login", code)
 			return

@@ -25,7 +25,9 @@ import (
 // TestRealExtensions is the work on extensions with a real PostgreSQL: the scripts,
 // psql as the account postgres, the file in conf.d and the restart. The other tests
 // of this package can run none of that. It changes the server it runs on, so it
-// runs only in a container that is thrown away afterwards, and only when asked:
+// runs only in a container that is thrown away afterwards, and only when asked. A whole
+// machine that is thrown away has to be called that: REDGRES_REAL_EXTENSIONS=disposable.
+// scripts/server-tests.sh does it on one of GitHub.
 //
 //	REDGRES_REAL_EXTENSIONS=1 go test ./internal/carejob/ -run TestRealExtensions -count=1 -v
 //
@@ -38,7 +40,7 @@ import (
 //
 // What it needs:
 //
-//   - Linux, in a container (/.dockerenv is there), as root.
+//   - Linux, as root.
 //   - PostgreSQL 17, 18 or 19 as the installer of Redgres leaves it: it runs, the
 //     cluster is called main, the socket is in /run/postgresql, the port is 5432, and
 //     the account postgres gets in over the socket without a password.
@@ -48,9 +50,10 @@ import (
 //     redgres-listen.conf in it.
 //   - The extensions that come with PostgreSQL: on AlmaLinux that is the package
 //     postgresql<major>-contrib. Every other extension of the list is tried when its
-//     package is installed, and named as "not on this server" when not. PostGIS is
-//     the one of the list that cannot be moved; without its packages that way is
-//     still tried, with an extension of this test.
+//     package is installed. In a container one without it is named as "not on this
+//     server", and on a machine called disposable that is a failure. PostGIS is the
+//     one of the list that cannot be moved; without its packages that way is still
+//     tried, with an extension of this test.
 //   - For the part "at the start of PostgreSQL": systemd as the first process, which
 //     runs the cluster as postgresql@<major>-main.service (postgresql-<major>.service
 //     on AlmaLinux); shared_preload_libraries set by nobody; no backup at work.
@@ -76,7 +79,7 @@ import (
 //     after every such action: where Redgres is installed, the console then shows
 //     what the test did until the test has put it back.
 func TestRealExtensions(t *testing.T) {
-	if _, err := os.Stat("/.dockerenv"); err != nil || os.Getenv("REDGRES_REAL_EXTENSIONS") != "1" {
+	if !throwaway("REDGRES_REAL_EXTENSIONS") {
 		t.Skip("only in a container that is thrown away afterwards, with REDGRES_REAL_EXTENSIONS=1: the head of this test says what it needs")
 	}
 	if os.Geteuid() != 0 {
@@ -120,6 +123,8 @@ ALTER DATABASE :"shop" SET search_path = public, pg_catalog;
 ALTER DATABASE :"shop" SET default_transaction_isolation = 'repeatable read';
 `, "owner="+realOwner, "shop="+realDatabase)
 
+	// Every new database is a copy of template1, so nothing that happens may leave a trace there.
+	template := r.template1()
 	t.Run("every extension of the list", r.everyExtension)
 	t.Run("a script that calls a function without its schema", r.outOfReach)
 	t.Run("an extension that cannot be moved", r.inPlace)
@@ -130,6 +135,12 @@ ALTER DATABASE :"shop" SET default_transaction_isolation = 'repeatable read';
 	t.Run("at the start of PostgreSQL", r.atTheStart)
 	// What is said from here on belongs to the whole test again.
 	r.in(t)
+	if after := r.template1(); after != template {
+		before, now := strings.Split(template, "\n"), strings.Split(after, "\n")
+		t.Errorf("template1 has lost %q and got %q",
+			slices.DeleteFunc(slices.Clone(before), func(line string) bool { return slices.Contains(now, line) }),
+			slices.DeleteFunc(slices.Clone(now), func(line string) bool { return slices.Contains(before, line) }))
+	}
 }
 
 const (
@@ -202,6 +213,25 @@ func (r *realServer) answers() bool {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	return r.job.ready(ctx, r.pg)
+}
+
+// template1 is what every new database begins with: what is in it, whose it is, who may use it
+// and its settings, a line each.
+func (r *realServer) template1() string {
+	r.t.Helper()
+	return r.sql("template1", `SELECT format('extension %s %s', extname, extversion) FROM pg_extension
+UNION ALL SELECT format('schema %s %s %s', nspname, nspowner::regrole, nspacl) FROM pg_namespace WHERE nspname !~ '^pg_(temp|toast_temp)_'
+UNION ALL SELECT format('relation %s %s %s %s', c.oid::regclass, relkind, relowner::regrole, relacl) FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace WHERE nspname !~ '^pg_(temp|toast_temp)_'
+UNION ALL SELECT format('function %s %s %s', oid::regprocedure, proowner::regrole, proacl) FROM pg_proc
+UNION ALL SELECT format('type %s %s %s', oid::regtype, typowner::regrole, typacl) FROM pg_type
+UNION ALL SELECT format('operator %s', oid::regoperator) FROM pg_operator
+UNION ALL SELECT format('cast %s %s', castsource::regtype, casttarget::regtype) FROM pg_cast
+UNION ALL SELECT format('default rights %s', d) FROM pg_default_acl d
+UNION ALL SELECT format('event trigger %s', evtname) FROM pg_event_trigger
+UNION ALL SELECT format('database %s %s %s %s %s', datdba::regrole, datacl, datistemplate, datallowconn, datconnlimit) FROM pg_database WHERE datname = 'template1'
+UNION ALL SELECT format('setting %s %s', setrole, setconfig) FROM pg_db_role_setting WHERE setdatabase = (SELECT oid FROM pg_database WHERE datname = 'template1')
+ORDER BY 1;
+`)
 }
 
 // clear removes the role and the database of the test.
@@ -368,7 +398,9 @@ func (r *realServer) everyExtension(t *testing.T) {
 			if reasonOf(err) != servercare.FailedNotInstalled || r.where(name) != "" {
 				t.Errorf("%s is not on this server, and turning it on ended with: %v", name, err)
 			}
-			t.Logf("%s: not on this server", name)
+			if t.Logf("%s: not on this server", name); os.Getenv("REDGRES_REAL_EXTENSIONS") == "disposable" {
+				t.Errorf("%s was not tried: its package belongs on a server for these tests", name)
+			}
 			continue
 		case entry.Preload != "" && !slices.Contains(loaded, entry.Preload):
 			if reasonOf(err) != servercare.FailedNotLoaded || r.where(name) != "" {
@@ -887,7 +919,8 @@ func (r *realServer) atTheStart(t *testing.T) {
 	r.sql(realDatabase, `ALTER ROLE :"owner" PASSWORD 'redgres-real-secret';
 SELECT count(*) AS redgres_real_counted FROM pg_class;
 `, "owner="+realOwner)
-	if got := r.sql(realDatabase, `SELECT count(*) FILTER (WHERE query LIKE '%redgres_real_counted%') || ' ' || count(*) FILTER (WHERE query ILIKE '%password%') FROM public.pg_stat_statements WHERE query NOT LIKE '%FILTER%';`); got != "1 0" {
+	if got := r.sql(realDatabase, `SELECT count(*) FILTER (WHERE query LIKE '%redgres_real_counted%') || ' ' || count(*) FILTER (WHERE query ILIKE '%password%') FROM public.pg_stat_statements
+ WHERE query NOT LIKE '%FILTER%' AND dbid = (SELECT oid FROM pg_database WHERE datname = current_database());`); got != "1 0" {
 		t.Errorf("statements that it counted, and passwords in them: %s", got)
 	}
 	if err := r.off(entry); err != nil || r.where(entry.Name) != "" {

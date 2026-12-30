@@ -39,6 +39,8 @@ jobs:
         run: python3 deploy/tests/changelog_test.py
       - name: the check for newer versions, with recorded answers
         run: python3 deploy/tests/check_versions_test.py
+      - name: the rule for skipped Go tests, with recorded results
+        run: python3 deploy/tests/go_tests_test.py
       - name: interactive selection logic
         run: bash deploy/tests/interactive_logic_test.sh
       - name: the one command, through a pipe and in a terminal

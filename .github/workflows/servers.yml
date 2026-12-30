@@ -1,0 +1,154 @@
+# The live tests that need a server of their own. Each job is a machine of GitHub that
+# scripts/server-tests.sh makes into one and that nobody needs afterwards (docs/TESTING.md).
+# ci.yml and release.yml call this file, and it starts by hand.
+name: servers
+
+on:
+  workflow_dispatch:
+    inputs:
+      every-step:
+        description: kill the move to another server after each of its steps, not after every 15th
+        type: boolean
+        default: true
+  workflow_call:
+    inputs:
+      every-step:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  server:
+    name: ${{ matrix.part }}${{ matrix.major && format(' ({0})', matrix.major) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [extensions, backup, restore]
+        major: [19, 18, 17]
+        include:
+          - part: packages
+          - { part: redis, major: 19 }
+          - { part: cuts, major: 19 }
+          - { part: patch-cuts, major: 19 }
+          - { part: job, major: 19 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          check-latest: false
+          cache: true
+      - run: bash scripts/server-tests.sh ${{ matrix.part }} ${{ matrix.major }}
+      - name: exact versions
+        if: always() && matrix.major
+        shell: bash # with pipefail
+        run: sudo bash scripts/live-services.sh versions | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # A file that one server made brings everything back on another one.
+  old-server:
+    name: old (${{ matrix.major }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        major: [19, 17]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          check-latest: false
+          cache: true
+      - run: bash scripts/server-tests.sh old ${{ matrix.major }}
+        env:
+          REDGRES_TEST_EVERYTHING: /srv/everything
+      - name: exact versions
+        if: always()
+        shell: bash # with pipefail
+        run: sudo bash scripts/live-services.sh versions | tee -a "$GITHUB_STEP_SUMMARY"
+      # An artifact keeps no owners and no rights, an archive does.
+      - run: sudo tar -C /srv -czf everything.tar.gz everything
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: everything-${{ matrix.major }}
+          path: everything.tar.gz
+          retention-days: 1
+
+  new-server:
+    name: ${{ matrix.part }} (${{ matrix.old }} to 19${{ matrix.cuts && format(', {0}', matrix.cuts) }})
+    needs: old-server
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # About 220 steps, which take more than an hour of one machine. A release does them all.
+        cuts: ${{ fromJSON(inputs.every-step && '["1-35", "36-65", "66-90", "91-115", "116-140", "141-165", "166-190", "191-1000"]' || '["1-1000/15"]') }}
+        old: [19]
+        part: [new-cuts]
+        include:
+          - { old: 19, part: new, cuts: '' }
+          - { old: 17, part: new, cuts: '' }
+          - { old: 19, part: new-trouble, cuts: '' }
+          - { old: 17, part: new-trouble, cuts: '' }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          check-latest: false
+          cache: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: everything-${{ matrix.old }}
+      - run: sudo tar -C /srv -xzpf everything.tar.gz
+      - run: bash scripts/server-tests.sh ${{ matrix.part }} 19
+        env:
+          REDGRES_TEST_EVERYTHING: /srv/everything
+          REDGRES_TEST_CUTS: ${{ matrix.cuts }}
+      - name: exact versions
+        if: always()
+        shell: bash # with pipefail
+        run: sudo bash scripts/live-services.sh versions | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # 500 databases and 5,000 Redis users, and how long the answers of the console then take
+  # (docs/TESTING.md, "Capacity and speed").
+  capacity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          check-latest: false
+          cache: true
+      - run: bash scripts/capacity-check.sh
+
+  # BullMQ, Celery, Django, Laravel, Rails, Sidekiq and WordPress as Redis users of Redgres (ADR-029).
+  libraries:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          check-latest: false
+          cache: true
+      - run: bash scripts/redis-libraries-check.sh

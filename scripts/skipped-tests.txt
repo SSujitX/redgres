@@ -1,0 +1,83 @@
+# The Go tests that may skip, and why that hides nothing. scripts/go-tests.py reads this: a test that
+# skips without a line here fails its job, and so does a line whose test did not skip.
+# Four columns with two spaces or more between them:
+#   where     the kinds of machine where it skips, with commas between them
+#   package   its folder
+#   test      its name, with /part for a part of it and * for any end
+#   reason    why, and the job where it runs
+#
+# The kinds of machine, and the jobs of ci.yml that are one:
+#   user      an ordinary account on Linux, without services: backend, race, arm64, gate of release.yml
+#   root      the same as root: root
+#   pair      beside PostgreSQL, PgBouncer and Redis: integration, where nothing may skip
+#   server    root on a server or in a container made for the test: servers.yml, where nothing may skip
+
+# These need a service, a storage or packages, and a job has it.
+user,root  integration         TestLive*                needs PostgreSQL and Redis: integration
+user,root  internal/backupops  TestLive*                needs a server with PostgreSQL, PgBouncer and Redis: servers
+user,root  internal/carejob    TestRealExtensions       needs a server with PostgreSQL: servers
+user,root  internal/carejob    TestRealApt*             changes the packages of the system: servers
+user,root  internal/carejob    TestRealPgdgExtension    changes the packages of the system: servers
+user,root  internal/carejob    TestDropFileCache        empties the memory of the whole computer: servers
+user,root  cmd/redgres         TestFetchFromRealPlaces  needs an S3 and an SSH server: copies
+user,root  internal/copies     TestCopiesToAReal*       needs an S3 and an SSH server: copies
+user,root  internal/copystore  TestAReal*               needs an S3 and an SSH server: copies
+user,root  internal/notify     TestRealPostfix          needs a mail server: a step of backend and gate
+
+# These are not for this machine.
+user,root  internal/accessjob  TestLaterRunFinishesAClosing/*#0*       the table has a step that only the other kind of system does
+user,root  internal/backupops  TestRestoreJobProcess                   the program that other tests start, not a test
+user,root  internal/database   TestOtherProgram                        the program that other tests start, not a test
+user,root  internal/web        TestOpenDoesNotFollowJunctionOutOfRoot  Windows only, for people who develop there. Nobody runs Redgres on it
+
+# These need an account that may not do everything.
+root  internal/config   TestPersistBootstrapClosed*                           root may write everywhere: backend
+root  internal/httpapi  TestFilesThatStillBelongToRoot                        root may read everything: backend
+root  internal/httpapi  TestDomainConfirmReachablePersistFailureDoesNotClose  root may write everywhere: backend
+
+# These need root.
+user  cmd/redgres         TestCreateOwnerAsRootWritesAsTheService                   needs root: root
+user  cmd/redgres         TestCreateOwnerAsRootFollowsNoLinkOfTheService/*          needs root: root
+user  cmd/redgres         TestCreateOwnerAsRootWinsTheRaceForTheDatabase            needs root: root
+user  cmd/redgres         TestBackupByHandDoesNotOpenTheStateAsRoot                 needs root: root
+user  cmd/redgres         TestCreateOwnerAsRootInAFolderOfRoot                      needs root: root
+user  cmd/redgres         TestServiceControls                                       needs root: root
+user  cmd/redgres         TestTheServiceUsesAFolderOfRoot                           needs root: root
+user  cmd/redgres         TestAStateOfRootNamesTheRepair                            needs root: root
+user  cmd/redgres         TestServeIsRefusedToRootWhereTheServiceWrites             needs root: root
+user  cmd/redgres         TestSetupLinkAsRootWritesAsTheService                     needs root: root
+user  cmd/redgres         TestSetupLinkAsRootFollowsNoLinkOfTheService/*            needs root: root
+user  cmd/redgres         TestTheServiceNeverGetsTheTokenOfASetupLink               needs root: root
+user  cmd/redgres         TestInstalledOwnerIsReadAsTheService                      needs root: root
+user  cmd/redgres         TestRootTurnsTheSecondStepOffAsTheService                 needs root: root
+user  cmd/redgres         TestInstalledOwnerFollowsNoJournalOfTheService            needs root: root
+user  cmd/redgres         TestTerminalOnAndCreateOwnerWithTheRealHelper             needs root: root
+user  internal/backupops  TestTheConsoleGetsWhatItCanReadAnyway                     needs root: root
+user  internal/backupops  TestTheFolderOfABackupChangesHandsLast                    needs root: root
+user  internal/backupops  TestABackupIsNotWrittenIntoAFolderOfTheConsole            needs root: root
+user  internal/backupops  TestABackupThatWasCutOffGoesToTheConsole                  needs root: root
+user  internal/backupops  TestAFileThatTheConsoleExchangedIsNotTaken/somebody_else  needs root: root
+user  internal/backupops  TestOnlyAJobThatHasNotBegunWaitsForSettings               needs root: root
+user  internal/backupops  TestTheJobOnlyStaysWithWrongSettingsForAnOrder            needs root: root
+user  internal/backupops  TestADiskWithoutAFreeByte/*                               needs root: root
+user  internal/backupops  TestAFullDiskBesideTheBackups                             needs root: root
+user  internal/backupops  TestAFullDiskWithoutAPrivateFolder                        needs root: root
+user  internal/backupops  TestTheConsoleCannotHoldTheLockOfTheCatalog               needs root: root
+user  internal/backupops  TestRootFollowsNothingTheConsolePutsInPlaceOfARequest     needs root: root
+user  internal/backupops  TestAStuckRequestDoesNotStartTheJobWithoutABreak          needs root: root
+user  internal/backupops  TestOffHostCommandChecks                                  needs root: root
+user  internal/backupops  TestCatalogOwnership                                      needs root: root
+user  internal/backupops  TestSandboxHidesTheHost                                   needs root: root
+user  internal/backupops  TestKillAccount                                           needs root: root
+user  internal/carejob    TestReadRequestOnHostileFiles                             needs root: root
+user  internal/hostlogs   TestHelperOverASocket                                     needs root: root
+user  internal/hostlogs   TestChildrenEndWithTheirReader                            needs root: root
+user  internal/hostlogs   TestCallerThatLeavesEndsTheChild                          needs root: root
+user  internal/hostlogs   TestChildSeesNothingOfTheHelper                           needs root: root
+user  internal/hostterm   TestLoginShellOfRoot                                      needs root: root
+user  internal/hostterm   TestBusyMeansACommandRuns                                 needs root: root
+user  internal/hostterm   TestHangupEndsShellAndCommand                             needs root: root
+user  internal/hostterm   TestShellThatIgnoresTheHangupIsKilled                     needs root: root
+user  internal/hostterm   TestLargeOutputArrivesWhole                               needs root: root
+user  internal/logtidy    TestOwnerAndModeOfTheLog                                  needs root: root
+user  internal/logtidy    TestFullDisk                                              needs root: root
