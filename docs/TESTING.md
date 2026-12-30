@@ -116,6 +116,8 @@ The installer accepts a system only after this cycle passed on a host with syste
 
    The console tells the owner when something is wrong: Redis is stopped until the message arrives at a program on the machine, and minutes after it is back comes the one that it is over, each once. On every system pgAdmin and Redis Insight answer the question of the console. E-mail and the chat services are not part of it; `internal/notify` tests them against small servers of its own with TLS.
 
+   While Redis is stopped, a program of the account `nobody` takes its port, and then that of PostgreSQL, where it asks for the password in clear (`deploy/tests/vm/thief.py`, half a minute). It must not get a single byte, also not from PgBouncer, and the console has to say that another program has the port and which account it runs as.
+
    The extensions of PostgreSQL go through the same cycle, on the page **Extensions** and with a second project database, `maps`:
 
    - On and off in one database: `pg_trgm` and `citext`, which come with PostgreSQL, then pgvector and PostGIS from their packages, with a column that uses each. On AlmaLinux 9 PostGIS has to show that the sources do not offer it. `pg_stat_statements` makes PostgreSQL restart once, and the data is still there.

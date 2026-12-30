@@ -284,6 +284,8 @@ older() {
   sed -i -E '/^; (Redgres chose|update nor)/d; /^(max_(db|user)_client_connections|max_db_connections|postgres) = /d
     s/^max_client_conn = .*/max_client_conn = 200/; s/^default_pool_size = .*/default_pool_size = 20/' /etc/pgbouncer/pgbouncer.ini
   root_sql 'REVOKE pg_use_reserved_connections FROM redgres_admin'
+  sed -i -E '/For Redgres: here PgBouncer asks|^redgres-lookup = |^local postgres redgres_admin /d; s/^auth_dbname = .*/auth_dbname = postgres/' \
+    /etc/pgbouncer/pgbouncer.ini "${limits_file%/conf.d/*}/pg_hba.conf"
   # The two commands that an update names, for a server that never had a swap file.
   try 'without the swap file' systemctl disable --now var-lib-redgres.swap.swap
   rm /var/lib/redgres.swap /etc/systemd/system/var-lib-redgres.swap.swap
@@ -315,6 +317,8 @@ limits() {
     awk '$1 == "max_client_conn" { clients = $2 } $1 == "default_pool_size" { pool = $2 } END { print clients, pool }')"
   pid="$(systemctl show -p MainPID --value pgbouncer)"
   is 'and a place for each connection' 8192 "$(awk '/^Max open files/ { print $4 }' "/proc/${pid}/limits")"
+  is 'it asks for passwords over the socket of PostgreSQL' '1 1' "$(grep -cx 'auth_dbname = redgres-lookup' /etc/pgbouncer/pgbouncer.ini) $(
+    sed -n 2p "${limits_file%/conf.d/*}/pg_hba.conf" | grep -cx 'local postgres redgres_admin scram-sha-256')"
   is 'the console can use the connections that are kept for it' t "$(root_sql "SELECT pg_has_role('redgres_admin', 'pg_use_reserved_connections', 'usage')")"
   is 'an end for forgotten transactions, and a limit for temporary files' '10min t' "$(root_sql "SELECT current_setting('idle_in_transaction_session_timeout'), current_setting('temp_file_limit') ~ '^[1-9][0-9]*GB$'")"
   if [[ "${1:-}" == updated ]]; then
