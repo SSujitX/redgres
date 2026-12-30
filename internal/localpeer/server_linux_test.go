@@ -36,6 +36,13 @@ func listen(t *testing.T, network, address string) net.Listener {
 	return listener
 }
 
+// take takes a connection and keeps it: Go closes one that nobody holds any more.
+func take(t *testing.T, from net.Listener) {
+	if conn, err := from.Accept(); err == nil {
+		t.Cleanup(func() { conn.Close() })
+	}
+}
+
 // bothWays runs a test with the quick way and with the tables.
 func bothWays(t *testing.T, test func(t *testing.T)) {
 	t.Run("asked", func(t *testing.T) {
@@ -69,7 +76,7 @@ func theServerIsOfThisAccount(t *testing.T) {
 	conn := dial(t, listener)
 	go func() {
 		time.Sleep(50 * time.Millisecond) // as a busy one does
-		_, _ = listener.Accept()
+		take(t, listener)
 	}()
 	if err := CheckServer(context.Background(), conn); err != nil {
 		t.Fatal(err)
@@ -112,7 +119,7 @@ func theServerIsOfAnotherAccount(t *testing.T) {
 			localpeertest.As(t, func() { thief = listen(t, network[:min(4, len(network))], address) })
 			waiting := dial(t, thief)
 			refused(t, waiting)
-			localpeertest.As(t, func() { _, _ = thief.Accept() })
+			localpeertest.As(t, func() { take(t, thief) })
 			refused(t, waiting)
 			if err := CheckServer(context.Background(), waiting, localpeertest.Account); err != nil {
 				t.Errorf("a service that runs as this account: %v", err)
