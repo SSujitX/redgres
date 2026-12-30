@@ -23,6 +23,7 @@
 - Which sign-in closes the setup address: a good one at the console's host name, through the tunnel, with Access allowed. Every other one leaves it open, and a failure to close leaves the sign-in good.
 - The second step at sign-in: the tables of RFC 4226 and RFC 6238, a code twice, five wrong ones, a browser that did not send the password, a key file that is gone, recovery codes, and root turning it off meanwhile.
 - Who may name the address of a visitor, on Linux with real connections of several accounts (`internal/localpeer`), and the brake over all addresses, which never holds an address that the owner uses.
+- Who has the other end of a connection that Redgres opened (`internal/localpeer`), as root on Linux with real sockets of a second account: listening at one address or at all, over IPv4 and IPv6, taking the connection late or never, leaving again, with a full queue. The clients of Redis, PostgreSQL and PgBouncer and the restore job then meet a program of that account in place of the service, and it must not get a byte.
 - Stable error codes and request IDs.
 - `Cache-Control: no-store` on every credential-bearing response and error path.
 - Protected/destructive confirmations and reauthentication.
@@ -121,6 +122,8 @@ The installer accepts a system only after this cycle passed on a host with syste
    The ports of the console ([ADR-038](decisions/ADR-038-root-holds-the-ports-of-the-console.md)): `deploy/tests/vm/ports.py` lets an ordinary account try to take each of them, again and again, while the console restarts, is stopped, and does not start. It must never get one, and requests from that time are answered afterwards. A port next to them, which nobody holds, shows that it would have taken a free one. During each update and rollback the same file asks the console all the time and prints how long it did not answer. After the way back to the older version nothing of root may be left at the ports.
 
    The console tells the owner when something is wrong: Redis is stopped until the message arrives at a program on the machine, and minutes after it is back comes the one that it is over, each once. On every system pgAdmin and Redis Insight answer the question of the console. E-mail and the chat services are not part of it; `internal/notify` tests them against small servers of its own with TLS.
+
+   While Redis is stopped, a program of the account `nobody` takes its port, and then that of PostgreSQL, where it asks for the password in clear (`deploy/tests/vm/thief.py`, half a minute). It must not get a single byte, also not from PgBouncer, and the console has to say that another program has the port and which account it runs as.
 
    The extensions of PostgreSQL go through the same cycle, on the page **Extensions** and with a second project database, `maps`:
 

@@ -58,6 +58,7 @@ host "postgres" all all reject
 host "template1" all all reject
 host "database_console_vault" all all reject
 host "pgbouncer" all all reject
+host "redgres-lookup" all all reject
 hostssl all all 2001:db8:1::/48 scram-sha-256
 hostssl all all 203.0.113.7/32 scram-sha-256
 hostssl all all 198.51.100.9/32 scram-sha-256

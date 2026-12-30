@@ -274,6 +274,22 @@ export function Troubleshooting() {
         <Cmd id="logs-redis" />
         <Cmd id="redis-start" />
       </Case>
+      <Case see="“Another program of this server has the port of …”">
+        <p>
+          While Redis, PostgreSQL or PgBouncer does not run, every account of the server can use its port, and then the
+          service cannot start. Redgres looks who answers there and sends that program nothing. See which one it is:
+        </p>
+        <Cmd id="ports-taken" />
+        <p>
+          End it. If it belongs to a service, stop that service, because it would come back. Then restart Redis or
+          PostgreSQL on the page <Ui>Updates and clean-up</Ui>.
+        </p>
+        <p>
+          If you do not know the program, somebody else may be using its account. Applications do not look who answers
+          them, so they may have sent it their passwords: choose <Ui>Rotate</Ui> for the Redis users and databases that
+          they use.
+        </p>
+      </Case>
       <Case see="Redis answers “OOM command not allowed” or “MISCONF”">
         <p>
           OOM means that its memory limit is reached and nothing may be removed. MISCONF means that it cannot write to

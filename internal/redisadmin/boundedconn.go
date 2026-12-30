@@ -30,7 +30,10 @@ var fullReply = []byte("-ERR max number of clients")
 // large. The rest of such a reply would be taken for the answer to the next
 // request, so the connection is of no further use.
 func boundReplies(opts *redis.Options) {
-	dial := redis.NewDialer(opts)
+	dial := opts.Dialer
+	if dial == nil {
+		dial = redis.NewDialer(opts)
+	}
 	opts.Dialer = func(ctx context.Context, network, addr string) (net.Conn, error) {
 		conn, err := dial(ctx, network, addr)
 		if err != nil {

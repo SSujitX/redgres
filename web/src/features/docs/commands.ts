@@ -61,7 +61,8 @@ export const commandGroups: readonly { id: CommandGroupId; title: string }[] = [
 
 const psql = "runuser -u postgres -- psql -P pager=off";
 const redisCli = 'REDISCLI_AUTH="$(cat /etc/redgres/redis.pass)" docker exec -e REDISCLI_AUTH redgres-redis redis-cli';
-const poolerSql = 'PGPASSWORD="$(cat /etc/redgres/postgres.pass)" psql -h 127.0.0.1 -p 6432 -U redgres_admin -d pgbouncer -P pager=off -c';
+const poolerSql =
+  'PGREQUIREAUTH=scram-sha-256 PGPASSWORD="$(cat /etc/redgres/postgres.pass)" psql -h 127.0.0.1 -p 6432 -U redgres_admin -d pgbouncer -P pager=off -c';
 const raw = "https://raw.githubusercontent.com/SSujitX/redgres/master";
 
 /**
@@ -1616,6 +1617,13 @@ SQL`,
     title: "Show only the ports of Redgres",
     text: "ss -lntp | grep -E ':(8790|8989|5432|6432|6380|5050|5540|5052|5542) '",
     note: "At the ports of the console, 8790, 8989, 5050 and 5540, you see systemd, which holds them, and redgres while the console runs. Any other program there is not Redgres.",
+  },
+  {
+    id: "ports-taken",
+    group: "network",
+    title: "Which program has the port of Redis, PostgreSQL or PgBouncer?",
+    text: "ss -lntpe | grep -E ':(6380|5432|6432) '",
+    note: "The port of Redis belongs to docker-proxy or dockerd, 5432 to postgres and 6432 to pgbouncer. Another program stands there with its number (pid), and behind cgroup often its service.",
   },
   {
     id: "firewall-status",

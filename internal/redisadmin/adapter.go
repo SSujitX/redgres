@@ -202,6 +202,7 @@ func adminOptions(cfg config.Config) (*redis.Options, error) {
 		}
 		return nil
 	}
+	onlyRedis(opts)
 	boundReplies(opts)
 	return opts, nil
 }
@@ -221,5 +222,5 @@ func checkServerSeries(info, expected string) error {
 	default:
 		return nil
 	}
-	return Unavailable{ReasonWrongVersion, message}
+	return Unavailable{Reason: ReasonWrongVersion, Message: message}
 }

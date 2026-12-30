@@ -28,8 +28,12 @@ type standIn struct {
 }
 
 func newStandIn(t *testing.T, version string) *standIn {
+	return newStandInAt(t, "127.0.0.1:0", version)
+}
+
+func newStandInAt(t *testing.T, at, version string) *standIn {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	listener, err := net.Listen("tcp", at)
 	if err != nil {
 		t.Fatal(err)
 	}

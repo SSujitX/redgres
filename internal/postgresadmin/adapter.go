@@ -203,6 +203,7 @@ func adminPoolConfig(cfg config.Config, password string) (*pgxpool.Config, error
 		return nil, ErrUnavailable
 	}
 	poolCfg.ConnConfig.Password = password
+	onlyServer(&poolCfg.ConnConfig.Config, cfg, false)
 	// In a cluster that began with PostgreSQL 14 or older every project may put functions
 	// and operators into the schema public of this database. PostgreSQL takes one that fits
 	// better than its own, and it would run with the rights of the console.
@@ -229,6 +230,7 @@ func pooledPoolConfig(cfg config.Config, password string) (*pgxpool.Config, erro
 		return nil, ErrUnavailable
 	}
 	poolCfg.ConnConfig.Password = password
+	onlyServer(&poolCfg.ConnConfig.Config, cfg, true)
 	poolCfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
 	poolCfg.ShouldPing = func(context.Context, pgxpool.ShouldPingParams) bool { return false }
 	poolCfg.MaxConns = 4
@@ -259,7 +261,7 @@ func keywordConnInfoForDB(cfg config.Config, dbname string) string {
 	}
 	// While PostgreSQL or PgBouncer is down, any account of this server can listen on its port, and
 	// sslmode=require takes every certificate. Whoever does must not get the password by asking for
-	// it in clear.
+	// it in clear. onlyServer looks who it is, but not at every port.
 	if ip := net.ParseIP(cfg.PostgresHost); cfg.PostgresHost == "localhost" || ip != nil && ip.IsLoopback() {
 		parts = append(parts, "require_auth=!password")
 	}

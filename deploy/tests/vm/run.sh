@@ -193,6 +193,7 @@ rehearse_whole() {
   step 'backup' ./vm/console.py backup || true
   step 'a backup without Redis' ./vm/console.py without || true
   step 'Redis is back, and the owner is told' ./vm/console.py calm || true
+  step 'another program takes the port of Redis, and of PostgreSQL' ./vm/thief.py || true
   step 'restore a database and Redis' ./vm/console.py restores || true
   step 'the data after the restores' ./vm/console.py data || true
   step 'restore the database with extensions' ./vm/console.py extended restore || true

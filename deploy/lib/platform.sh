@@ -388,6 +388,11 @@ redgres_pgbouncer_account() {
   redgres_is_rhel && printf 'pgbouncer' || printf 'postgres'
 }
 
+# Where PostgreSQL has its socket. Only its account can write there.
+redgres_postgres_socket_dir() {
+  printf '/var/run/postgresql'
+}
+
 # Where it can write its socket and its number.
 redgres_pgbouncer_run_dir() {
   redgres_is_rhel && printf '/var/run/pgbouncer' || printf '/var/run/postgresql'

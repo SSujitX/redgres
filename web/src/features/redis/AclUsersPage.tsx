@@ -93,6 +93,8 @@ function refusedCopy(reason: string | undefined, missing: string): string {
       return `All connections of Redis are in use, so ${missing}.`;
     case "busy":
       return `Redis is busy with the script of one application, so ${missing}.`;
+    case "other_program":
+      return `Another program of this server has the port of Redis, so ${missing}. Overview says which account it runs as.`;
     default:
       return `Redis did not answer, so ${missing}.`;
   }

@@ -330,18 +330,19 @@ redgres_postgres_lets_in() {
 }
 
 # While PostgreSQL is down, any account of the server can listen on its port, and ask for the
-# password in clear. With SCRAM it does not learn it.
+# password in clear. With SCRAM it does not learn it, and bound to the certificate it cannot
+# hand the sign-in on.
 redgres_postgres_signs_in() {
   local password
   password="$(redgres_first_line "$(redgres_etc_dir)/postgres.pass")"
   [[ -n "${password}" ]] || return 0
-  PGPASSWORD="${password}" PGREQUIREAUTH=scram-sha-256 PGCONNECT_TIMEOUT=5 PGOPTIONS='-c search_path=pg_catalog' /usr/bin/timeout 10 \
+  PGPASSWORD="${password}" PGREQUIREAUTH=scram-sha-256 PGCHANNELBINDING=require PGCONNECT_TIMEOUT=5 PGOPTIONS='-c search_path=pg_catalog' /usr/bin/timeout 10 \
     /usr/bin/psql -wXAtq -h 127.0.0.1 -p 5432 -U redgres_admin -d postgres -c 'SELECT 1' </dev/null >/dev/null 2>&1 ||
     [[ $? -eq 127 ]] # without psql nobody can ask
 }
 
 redgres_redis_lets_in() {
-  local file url password port
+  local file url password port answer
   file="$(redgres_env_value REDGRES_REDIS_ADMIN_URL_FILE)"
   url="$(redgres_first_line "${file}")"
   if [[ "${file}" != "$(redgres_etc_dir)/redis.url" || ! "${url}" =~ ^redis://default:([A-Za-z0-9%]+)@127\.0\.0\.1:([0-9]+)/ ]]; then
@@ -354,11 +355,12 @@ redgres_redis_lets_in() {
   password="${BASH_REMATCH[1]}" port="${BASH_REMATCH[2]}"
   # The way back from redgres_redis_url_encode.
   password="${password//%2B/+}" password="${password//%2F//}" password="${password//%3D/=}" password="${password//%25/%}"
-  # Through the standard input, because everybody on the server can read arguments.
-  # shellcheck disable=SC2016 # for the other bash
-  printf 'AUTH %s\n' "${password}" | /usr/bin/timeout 5 /usr/bin/bash -c '
-    IFS= read -r auth && exec 3<>"/dev/tcp/127.0.0.1/$1" && printf "%s\r\nPING\r\n" "${auth}" >&3 &&
-      IFS= read -r auth <&3 && IFS= read -r ping <&3 && [[ "${auth}" == +OK* && "${ping}" == +PONG* ]]' _ "${port}" 2>/dev/null
+  redgres_listens 127.0.0.1 "${port}" || return 1
+  [[ "${port}" == 6380 ]] || return 0
+  # Asked in the container: on the port anybody can listen while Redis is down, and it wants the
+  # password in clear. Through the standard input, because everybody can read arguments.
+  answer="$(printf 'AUTH "%s"\nPING\n' "${password}" | REDGRES_DOCKER_LIMIT=8 redgres_docker exec -i redgres-redis redis-cli \
+    -h 127.0.0.1 --raw --no-auth-warning 2>/dev/null)" && [[ "${answer}" == $'OK\nPONG' ]]
 }
 
 # ARGS: FILE. Its first line, or nothing. The web process can write to the settings that name it, and

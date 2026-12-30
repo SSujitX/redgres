@@ -133,6 +133,8 @@ The owner opens PostgreSQL and PgBouncer in the console, for the addresses that 
 
 From other computers only TLS with SCRAM is accepted, only for the listed addresses, and never for a superuser, a role that can create roles or replicate, `redgres_admin`, `postgres`, the databases `postgres`, `template1` and `database_console_vault`, replication, or the console of PgBouncer. The server reaches both through its own addresses as well. Containers on the server have addresses of their own and count as other computers: let in their network, for example `172.17.0.0/16`.
 
+With PgBouncer, `pg_hba.conf` begins with `local postgres redgres_admin scram-sha-256`, open or closed: there PgBouncer asks for the passwords of its clients ([ADR-003](decisions/ADR-003-network-boundaries.md#2026-12-30-who-has-the-port), point 8). Without that line nobody signs in on port 6432.
+
 The job changes only what the installer wrote. When one of these settings was changed by hand, or `ALTER SYSTEM` sets `listen_addresses`, it touches nothing and says that it does not manage this server. Lines of the owner in `pg_hba.conf` stay as they are. They can let others in as soon as PostgreSQL listens outside; the job writes a warning to its journal when there are such lines.
 
 Ports are discovered and checked before installation. The installer fails on unexplained conflicts.
