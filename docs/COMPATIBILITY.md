@@ -182,7 +182,7 @@ Discovery that an upstream version exists is not enough to claim support. `scrip
 
 ## 8. Skippable live-test pins (not §6 evidence)
 
-The images for **skippable** live tests, on GitHub and where Docker is available. They do **not** make any version production-supported and do **not** pass §6 (PgBouncer, TLS, backup, restore). [TESTING.md](TESTING.md) treats skippable live tests as distinct from that matrix.
+The images for **skippable** live tests, on GitHub and where Docker is available. They do **not** make any version supported and do **not** pass §6 (PgBouncer, TLS, backup, restore). [TESTING.md](TESTING.md) treats skippable live tests as distinct from that matrix.
 
 | Service | Pin | Forbidden |
 |---|---|---|

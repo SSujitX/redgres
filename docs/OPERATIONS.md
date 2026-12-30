@@ -482,6 +482,8 @@ It verifies every user before and after, and puts the old configuration and user
    sudo "$(readlink -f /opt/redgres/current)/installer/install.sh" rollback --non-interactive --to VERSION
    ```
 
+   A version before 1.6.0 writes no alerts, sends no copies away, and asks for the password alone, also when the second step was on.
+
    Before that, look for how many days backups are kept on the page **Backup and restore**. Version 1.4.0 and older ones do not know that number and [delete by their own](#releaseupdate-procedure).
 
    A version before 1.6.1 does not repair the file of Redis after a power cut ([ADR-034](decisions/ADR-034-what-one-failure-costs-and-several-backups-a-day.md), point 19). So this command takes the line `aof-load-corrupt-tail-max-size` out of `/etc/redgres/redis.conf`, unless you wrote it yourself, and the next update brings it back. When Redis left out a damaged end at its last start, the command also has it write its file anew. Where that does not work, it says so. Then do it yourself before anything restarts Redis, with room on the disk for its data once more:
