@@ -68,6 +68,16 @@ func (c PoolCatalog) Rooms(ctx context.Context, names []string) (map[string]Data
 	return out, nil
 }
 
+// roomsOf asks a second time, because a database that is dropped in this moment fails the whole
+// statement, and the second one no longer sees it.
+func roomsOf(ctx context.Context, catalog Catalog, names []string) (map[string]DatabaseRoom, error) {
+	rooms, err := catalog.Rooms(ctx, names)
+	if err != nil && ctx.Err() == nil {
+		rooms, err = catalog.Rooms(ctx, names)
+	}
+	return rooms, err
+}
+
 // roomLook keeps the sizes of the last look for the requests after it.
 type roomLook struct {
 	mu      sync.Mutex
@@ -113,12 +123,16 @@ func (l *roomLook) ready(ctx context.Context, catalog Catalog, names []string) (
 func (l *roomLook) measure(ctx context.Context, catalog Catalog, names []string) {
 	ctx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
-	began, all := time.Now(), make(map[string]*DatabaseRoom, len(names))
+	began, all, failed := time.Now(), make(map[string]*DatabaseRoom, len(names)), false
 	for part := range slices.Chunk(names, sizesAtOnce) {
-		rooms, err := catalog.Rooms(ctx, part)
-		if err != nil {
-			all = nil
+		rooms, err := roomsOf(ctx, catalog, part)
+		if ctx.Err() != nil {
+			failed = true
 			break
+		}
+		if err != nil {
+			failed = true // for these only
+			continue
 		}
 		l.mu.Lock()
 		if l.rooms == nil {
@@ -135,7 +149,7 @@ func (l *roomLook) measure(ctx context.Context, catalog Catalog, names []string)
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if all != nil {
+	if !failed {
 		l.rooms = all // without the databases that are gone
 	}
 	l.ended, l.took = time.Now(), time.Since(began)

@@ -57,7 +57,7 @@ func (s *Service) PingPooled(ctx context.Context) error {
 // List returns the project databases with all their sizes.
 func (s *Service) List(ctx context.Context) (ListResult, error) {
 	return s.list(ctx, func(ctx context.Context, names []string) (map[string]DatabaseRoom, bool, error) {
-		rooms, err := s.catalog.Rooms(ctx, names)
+		rooms, err := roomsOf(ctx, s.catalog, names)
 		return rooms, false, err
 	})
 }
@@ -161,7 +161,7 @@ func (s *Service) Details(ctx context.Context, name string) (DatabaseDetails, er
 	if err != nil {
 		return DatabaseDetails{}, mapCatalogError(err)
 	}
-	rooms, err := s.catalog.Rooms(ctx, []string{row.Name})
+	rooms, err := roomsOf(ctx, s.catalog, []string{row.Name})
 	if err != nil {
 		return DatabaseDetails{}, mapCatalogError(err)
 	}

@@ -1,8 +1,10 @@
 package postgresadmin
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 )
@@ -87,6 +89,34 @@ func TestSizesThatCannotBeRead(t *testing.T) {
 	}
 	if list, err := svc.ListReady(t.Context()); err != nil || list.SizesPending || len(list.Databases) != 2 || measured(list) != 0 {
 		t.Fatalf("%+v %v", list, err)
+	}
+}
+
+// dropping is a PostgreSQL that refuses the questions about some databases for a while, as it
+// does when one of them is dropped in this moment.
+type dropping struct {
+	*MemoryCatalog
+	refused string
+	times   int
+}
+
+func (d *dropping) Rooms(ctx context.Context, names []string) (map[string]DatabaseRoom, error) {
+	if d.times > 0 && slices.Contains(names, d.refused) {
+		d.times--
+		return nil, ErrUnavailable
+	}
+	return d.MemoryCatalog.Rooms(ctx, names)
+}
+
+func TestADroppedDatabaseTakesNoSizeAway(t *testing.T) {
+	catalog := &dropping{MemoryCatalog: manyProjects(100), refused: "shop_030", times: 1}
+	if list, err := NewService(catalog, Policy{}).List(t.Context()); err != nil || measured(list) != 100 {
+		t.Fatalf("the whole list: %d of 100 measured, %v", measured(list), err)
+	}
+	// One that PostgreSQL can never measure costs only those that are asked with it their size.
+	catalog.times = 1000
+	if list, err := NewService(catalog, Policy{}).ListReady(t.Context()); err != nil || list.SizesPending || measured(list) != 100-sizesAtOnce {
+		t.Fatalf("%d of 100 measured, pending %t, %v", measured(list), list.SizesPending, err)
 	}
 }
 
