@@ -76,8 +76,7 @@
             <a class="button" href="https://github.com/SSujitX/redgres">Source on GitHub</a>
           </div>
           <p class="note">
-            Free and open source. It is tested in containers with systemd and does not run on many production servers yet.
-            <a href="#tested">What is tested</a>
+            Status: production. Free and open source. <a href="#tested">What is tested</a>
           </p>
         </div>
       </div>
@@ -227,10 +226,6 @@
             Processor, memory, disks and network, now and over the last hour, and how much of them PostgreSQL, Redis and the
             busiest processes use.
           </p>
-          <p>
-            The console also lists the updates that wait and says which of them restart a database. It installs what you
-            choose, removes what is no longer needed, and updates Redgres.
-          </p>
         </div>
         <a class="shot shot-stats" href="assets/screens/stats-light.webp">
           <picture>
@@ -238,6 +233,28 @@
             <source media="(max-width: 599px)" srcset="assets/screens/phone-stats-light.webp" width="390" height="844" />
             <source media="(prefers-color-scheme: dark)" srcset="assets/screens/stats-dark.webp" />
             <img src="assets/screens/stats-light.webp" width="1440" height="1290" loading="lazy" alt="Live stats: four charts of the last hour for processor, memory, network and disk, and the services with what each of them uses." />
+          </picture>
+        </a>
+      </section>
+
+      <section class="row page" aria-labelledby="updates">
+        <div class="words">
+          <h2 id="updates">Updates when you choose</h2>
+          <p>
+            The console lists the updates of the system that wait, and keeps those apart that restart a database. You see
+            what changes before you start it.
+          </p>
+          <p>
+            On the same page it removes what is no longer needed, restarts a service or the server, and updates Redgres. If
+            a new version of Redgres does not start, the one before comes back by itself.
+          </p>
+        </div>
+        <a class="shot shot-updates" href="assets/screens/updates-light.webp">
+          <picture>
+            <source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="assets/screens/phone-updates-dark.webp" width="390" height="844" />
+            <source media="(max-width: 599px)" srcset="assets/screens/phone-updates-light.webp" width="390" height="844" />
+            <source media="(prefers-color-scheme: dark)" srcset="assets/screens/updates-dark.webp" />
+            <img src="assets/screens/updates-light.webp" width="1440" height="1300" loading="lazy" alt="Updates and clean-up: Redgres is up to date, five updates of the system wait, four of them for security, and one that restarts Redis stands apart." />
           </picture>
         </a>
       </section>
@@ -453,6 +470,28 @@
         </a>
       </section>
 
+      <section class="row page" aria-labelledby="domain">
+        <div class="words">
+          <h2 id="domain">An address of your own</h2>
+          <p>
+            With a domain at Cloudflare the console sets up the tunnel, the DNS records, the certificate of PostgreSQL and
+            who may enter. For DNS elsewhere it lists what to enter.
+          </p>
+          <p>
+            Later the page says until when the certificate is valid and whether Cloudflare still takes your token. The
+            certificate is renewed by itself.
+          </p>
+        </div>
+        <a class="shot shot-domain" href="assets/screens/domain-light.webp">
+          <picture>
+            <source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="assets/screens/phone-domain-dark.webp" width="390" height="844" />
+            <source media="(max-width: 599px)" srcset="assets/screens/phone-domain-light.webp" width="390" height="844" />
+            <source media="(prefers-color-scheme: dark)" srcset="assets/screens/domain-dark.webp" />
+            <img src="assets/screens/domain-light.webp" width="1440" height="940" loading="lazy" alt="Domain and Network: the addresses of the console, PostgreSQL, Redis, pgAdmin and Redis Insight, until when the certificate is valid, and who may sign in." />
+          </picture>
+        </a>
+      </section>
+
       <section class="row page" aria-labelledby="parts">
         <div class="words">
           <h2 id="parts">What it puts on your server</h2>
@@ -567,21 +606,29 @@
       <section class="row page" aria-labelledby="tested">
         <div class="words">
           <h2 id="tested">What is tested, and what is not</h2>
-          <p>Redgres is young. Try it on a server that you could lose, and keep a copy of your data elsewhere.</p>
+          <p>
+            The first release was in August 2026, so nobody has run it for years yet. As with every database, keep copies of
+            your backups away from the server.
+          </p>
         </div>
         <div class="about">
           <ul>
             <li>
-              The console, the API and the installer have automated tests. Each release is tested with PostgreSQL 17, 18 and
-              19 and Redis 8.2, 8.8 and 8.12, in six pairs.
+              The installation, the upgrade, the way back, a backup with its restore and the uninstall, on all seven systems:
+              on virtual machines with restarts, and with SELinux enforcing on AlmaLinux.
             </li>
+            <li>The console and the API, with PostgreSQL 17, 18 and 19 and Redis 8.2, 8.8 and 8.12, in six pairs.</li>
+            <li>The pages in Chromium, Firefox and the engine of Safari, also at the width of a phone.</li>
+            <li>Real power cuts, a full disk and a server with 1&nbsp;GB of memory, on rented servers.</li>
             <li>
-              The installation, the upgrade and the uninstall are tested on all seven systems: in containers with systemd, on
-              virtual machines with a restart and with SELinux enforcing on AlmaLinux, and on rented servers.
+              Not tried yet: a real iPhone or Mac, and copies of backups at accounts of storage providers. The copies were
+              tested with one server with S3 and with OpenSSH.
             </li>
-            <li>Few production servers have run it so far, and none of them for years.</li>
           </ul>
-          <p><a href="https://github.com/SSujitX/redgres/blob/master/docs/COMPATIBILITY.md">The list of versions and what each of them has passed</a></p>
+          <p>
+            <a href="https://github.com/SSujitX/redgres/blob/master/docs/TRACEABILITY.md">What was tested where</a>, and
+            <a href="https://github.com/SSujitX/redgres/blob/master/docs/ACCEPTANCE_CHECKLIST.md">what is still open</a>
+          </p>
         </div>
       </section>
 

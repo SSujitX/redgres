@@ -196,7 +196,6 @@ const pictures: Picture[] = [
   },
   {
     name: "setup",
-    readmeOnly: true,
     open: async (page) => {
       await signedOut(page);
       await page.goto(`/setup#${"0".repeat(43)}`);
@@ -242,7 +241,6 @@ const pictures: Picture[] = [
   },
   {
     name: "updates",
-    readmeOnly: true,
     tall: 1300,
     open: async (page) => {
       await updatesWait(page);
@@ -252,7 +250,6 @@ const pictures: Picture[] = [
   },
   {
     name: "domain",
-    readmeOnly: true,
     tall: 940,
     open: async (page) => {
       await page.goto("/domain");

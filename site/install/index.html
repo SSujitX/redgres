@@ -220,6 +220,14 @@
           </p>
         </div>
         <div class="about">
+          <a class="shot shot-setup" href="../assets/screens/setup-light.webp">
+            <picture>
+              <source media="(max-width: 599px) and (prefers-color-scheme: dark)" srcset="../assets/screens/phone-setup-dark.webp" width="390" height="844" />
+              <source media="(max-width: 599px)" srcset="../assets/screens/phone-setup-light.webp" width="390" height="844" />
+              <source media="(prefers-color-scheme: dark)" srcset="../assets/screens/setup-dark.webp" />
+              <img src="../assets/screens/setup-light.webp" width="1440" height="900" loading="lazy" alt="The first page of a new server: a user name, a password, and the button Create account. Below it is a button to restore from a backup file." />
+            </picture>
+          </a>
           <div class="command">
             <div class="command-head">
               <span id="link-name">On the server: another link, if yours is too old</span>
@@ -463,8 +471,8 @@
             <pre><code id="journal">sudo journalctl <span>--namespace=+redgres</span> <span>-u</span> redgres <span>-n</span> 200 <span>--no-pager</span></code></pre>
           </div>
           <p>
-            The <a href="https://github.com/SSujitX/redgres#if-something-goes-wrong">README</a> has the commands for PostgreSQL, Redis, PgBouncer, the
-            firewall and a lost password.
+            <a href="https://github.com/SSujitX/redgres/blob/master/docs/TROUBLESHOOTING.md">More help on GitHub</a>: the commands
+            for PostgreSQL, Redis, PgBouncer, the firewall and a lost password.
           </p>
         </div>
       </section>
