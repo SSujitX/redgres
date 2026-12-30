@@ -77,7 +77,7 @@ func newExtensionFixture(t *testing.T) (*careFixture, *postgresadmin.MemoryCatal
 		}
 	}
 	f.srv.postgres = postgresadmin.NewService(catalog, postgresadmin.NewPolicy(config.Config{PostgresDatabase: "postgres", PostgresUser: "redgres_admin"}))
-	f.srv.extensions.fresh = 0
+	f.srv.extensions.fresh, f.srv.extensions.rest = 0, 0
 	f.say(f.srv.care.state, extensionState())
 	return f, catalog
 }
@@ -302,7 +302,7 @@ func TestPostgresExtensionsLooksOncePerMoment(t *testing.T) {
 	}
 	f.extensions()
 	// An answer that PostgreSQL did not give is kept for the same moment.
-	f.srv.extensions.ended = time.Time{}
+	f.srv.extensions.last.Store(nil)
 	catalog.Err = errors.New("connection refused")
 	f.extensions()
 	catalog.Err = nil
@@ -315,7 +315,8 @@ func TestPostgresExtensionsLooksOncePerMoment(t *testing.T) {
 	}
 
 	// Whoever goes away in the middle leaves no half answer behind for the others.
-	f.srv.extensions.fresh, f.srv.extensions.ended = time.Hour, time.Time{}
+	f.srv.extensions.fresh = time.Hour
+	f.srv.extensions.last.Store(nil)
 	catalog.ExtensionsSlow = []string{"blog"}
 	gone, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -329,6 +330,40 @@ func TestPostgresExtensionsLooksOncePerMoment(t *testing.T) {
 	catalog.ExtensionsSlow = nil
 	if body, raw := f.extensions(); !body.Postgres || len(body.Databases) != 2 || !body.Databases[0].Known || !body.Databases[1].Known {
 		t.Fatalf("after a request that was given up: %s", raw)
+	}
+}
+
+// The page does not wait for hundreds of databases. The look goes on without it.
+func TestPostgresExtensionsWithoutWaiting(t *testing.T) {
+	f, catalog := newExtensionFixture(t)
+	f.srv.extensions.fresh = time.Hour
+	catalog.ExtensionsSlow = []string{"blog"}
+	ask := func() postgresExtensionsBody {
+		t.Helper()
+		began := time.Now()
+		var body postgresExtensionsBody
+		if err := json.Unmarshal(f.call(http.MethodGet, extensionsPath+"?wait=false", "").Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if took := time.Since(began); took > extensionsSoon+500*time.Millisecond {
+			t.Fatalf("it took %s", took)
+		}
+		return body
+	}
+	if body := ask(); !body.Pending || body.Postgres || len(body.Databases) != 0 {
+		t.Fatalf("while the first look runs: %+v", body)
+	}
+	deadline := time.Now().Add(4 * postgresadmin.ExtensionWait)
+	body := ask()
+	for ; body.Pending && time.Now().Before(deadline); body = ask() {
+	}
+	if body.Pending || !body.Postgres || len(body.Databases) != 2 || body.Databases[0].Known || !body.Databases[1].Known || len(catalog.ExtensionsInCalls) != 2 {
+		t.Fatalf("asked %q: %+v", catalog.ExtensionsInCalls, body)
+	}
+	// The next look keeps what the one before found until it is done.
+	f.srv.extensions.fresh = 0
+	if body := ask(); !body.Pending || !body.Postgres || len(body.Databases) != 2 {
+		t.Fatalf("while the second look runs: %+v", body)
 	}
 }
 

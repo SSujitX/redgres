@@ -2,7 +2,7 @@ package redisadmin
 
 import (
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -217,21 +217,14 @@ func concat(parts ...[]string) []string {
 }
 
 func uniqueSorted(in []string) []string {
-	seen := map[string]struct{}{}
 	out := make([]string, 0, len(in))
 	for _, v := range in {
-		v = strings.ToLower(strings.TrimSpace(v))
-		if v == "" {
-			continue
+		if v = strings.ToLower(strings.TrimSpace(v)); v != "" {
+			out = append(out, v)
 		}
-		if _, ok := seen[v]; ok {
-			continue
-		}
-		seen[v] = struct{}{}
-		out = append(out, v)
 	}
-	sort.Strings(out)
-	return out
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 func equalSet(a, b []string) bool {

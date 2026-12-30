@@ -18,8 +18,8 @@ type listPanicCatalog struct {
 	postgresadmin.MemoryCatalog
 }
 
-func (c *listPanicCatalog) List(context.Context) ([]postgresadmin.CatalogRow, error) {
-	panic("List must not be called")
+func (c *listPanicCatalog) Projects(context.Context) ([]postgresadmin.CatalogRow, int, error) {
+	panic("PostgreSQL must not be asked")
 }
 
 type searchBody struct {

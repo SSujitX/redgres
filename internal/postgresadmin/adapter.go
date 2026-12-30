@@ -20,18 +20,17 @@ import (
 )
 
 // catalogSQL asks nothing that PostgreSQL refuses to a role without rights on a
-// database: one refusal would fail the whole list. That is why the size is asked only
-// where the console may connect, and why a session whose kind is hidden counts too.
+// database: one refusal would fail the whole list. That is why a session whose kind is
+// hidden counts too. The sizes are a question of their own, see roomSQL.
 //
 // The console may act for an owner when it has the rights of that role, may become it
-// and may change it. Create and a restore see to that.
+// and may change it. Create and a restore see to that. PostgreSQL goes through all roles of
+// the console for each question about the last one, so with hundreds of roles the row that
+// gives the right directly is looked up first.
 const catalogSQL = `
 SELECT
 	d.datname,
 	pg_catalog.pg_get_userbyid(d.datdba),
-	size.bytes IS NULL,
-	COALESCE(size.bytes, 0),
-	COALESCE(pg_catalog.pg_size_pretty(size.bytes), ''),
 	d.datcollate,
 	d.datctype,
 	d.datlocprovider::text,
@@ -53,17 +52,18 @@ SELECT
 	NOT (
 		pg_catalog.pg_has_role(r.oid, 'USAGE')
 		AND pg_catalog.pg_has_role(r.oid, 'SET')
-		AND pg_catalog.pg_has_role(r.oid, 'MEMBER WITH ADMIN OPTION')
+		AND CASE
+			WHEN EXISTS (
+				SELECT FROM pg_catalog.pg_auth_members m
+				WHERE m.roleid = r.oid AND m.admin_option AND m.member = me.oid
+			) THEN true
+			ELSE pg_catalog.pg_has_role(r.oid, 'MEMBER WITH ADMIN OPTION')
+		END
 	),
 	r.rolconnlimit
 FROM pg_database d
 JOIN pg_roles r ON r.oid = d.datdba
-CROSS JOIN LATERAL (
-	SELECT CASE
-		WHEN pg_catalog.has_database_privilege(d.oid, 'CONNECT') OR pg_catalog.pg_has_role('pg_read_all_stats', 'USAGE')
-		THEN pg_catalog.pg_database_size(d.oid)
-	END AS bytes
-) size
+JOIN pg_roles me ON me.rolname = CURRENT_USER
 LEFT JOIN (
 	SELECT datname, count(*)::int AS n
 	FROM pg_stat_activity
@@ -817,9 +817,6 @@ func scanCatalogRow(scanner rowScanner) (CatalogRow, error) {
 	if err := scanner.Scan(
 		&row.Name,
 		&row.Owner,
-		&row.SizeUnknown,
-		&row.SizeBytes,
-		&row.SizePretty,
 		&row.Collation,
 		&row.CType,
 		&row.LocaleProvider,

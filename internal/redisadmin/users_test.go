@@ -70,7 +70,6 @@ func TestOneUserDoesNotAskForAll(t *testing.T) {
 	svc := NewService(onlyTheOne{mem})
 	for name, do := range map[string]func() error{
 		"get":      func() error { _, err := svc.GetUser(ctx, "shop-0001"); return err },
-		"list":     func() error { _, err := svc.ListUsers(ctx, UserQuery{}); return err },
 		"search":   func() error { _, err := svc.Search(ctx, "shop", 5); return err },
 		"password": func() error { _, err := svc.HasPassword(ctx, "shop-0001", "x"); return err },
 		"refused":  func() error { _, err := svc.Refused(ctx, "shop-0001"); return err },
@@ -91,6 +90,39 @@ func TestOneUserDoesNotAskForAll(t *testing.T) {
 	if _, err := svc.UserKeys(ctx, "shop-0002"); err == nil {
 		t.Error("the keys of a user say nothing about the others")
 	}
+}
+
+// Redis blocks while it writes out everybody, so a small page of many users is read one by one.
+func TestAPageAsksRedisTheCheaperWay(t *testing.T) {
+	ctx := context.Background()
+	mem := manyUsers(5000)
+	svc := NewService(mem)
+	for limit, lists := range map[int]int{100: 0, 500: 1} {
+		// The pretend ACL USERS and ACL GETUSER read the same lines.
+		only := &countLists{MemoryClient: mem}
+		svc.client = only
+		if page, err := svc.ListUsers(ctx, UserQuery{Limit: limit, After: "shop-0099"}); err != nil || len(page.Users) != limit || page.Users[0].Username != "shop-0100" || only.lists != lists {
+			t.Errorf("a page of %d asked for everybody %d times: %v", limit, only.lists, err)
+		}
+	}
+	// So many that one answer cannot hold them.
+	svc.client = &countLists{MemoryClient: mem, err: ErrTooLarge}
+	if page, err := svc.ListUsers(ctx, UserQuery{}); err != nil || len(page.Users) != 500 {
+		t.Errorf("%d users, %v", len(page.Users), err)
+	}
+}
+
+type countLists struct {
+	*MemoryClient
+	lists int
+	err   error
+}
+
+func (c *countLists) ACLList(ctx context.Context) ([]string, error) {
+	if c.lists++; c.err != nil {
+		return nil, c.err
+	}
+	return c.MemoryClient.ACLList(ctx)
 }
 
 // onlyTheOne answers questions about single users, and fails ACL LIST.

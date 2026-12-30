@@ -4,9 +4,13 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"sync"
 
 	"github.com/SSujitX/redgres/internal/secrets"
 )
+
+// Several databases are asked at the same time, and tests copy a MemoryCatalog.
+var memoryAsked sync.Mutex
 
 type MemoryTable struct {
 	Extension bool
@@ -20,8 +24,13 @@ type MemoryTable struct {
 type MemoryCatalog struct {
 	MemoryActivity
 	// LastLogin is the role project data was last read or changed as.
-	LastLogin          ProjectLogin
-	Rows               []CatalogRow
+	LastLogin ProjectLogin
+	Rows      []CatalogRow
+	// RoomOf are the sizes of the databases that the console may know. RoomsHold keeps
+	// every look at them waiting until it is closed.
+	RoomOf             map[string]DatabaseRoom
+	RoomsErr           error
+	RoomsHold          chan struct{}
 	VersionNum         int
 	Err                error
 	PingErr            error
@@ -189,6 +198,26 @@ func (m *MemoryCatalog) List(context.Context) ([]CatalogRow, error) {
 	return out, nil
 }
 
+func (m *MemoryCatalog) Rooms(ctx context.Context, names []string) (map[string]DatabaseRoom, error) {
+	if m.RoomsHold != nil {
+		select {
+		case <-m.RoomsHold:
+		case <-ctx.Done():
+			return nil, ErrUnavailable
+		}
+	}
+	if err := cmp.Or(m.RoomsErr, m.Err); err != nil {
+		return nil, err
+	}
+	out := map[string]DatabaseRoom{}
+	for _, name := range names {
+		if room, known := m.RoomOf[name]; known {
+			out[name] = room
+		}
+	}
+	return out, nil
+}
+
 func (m *MemoryCatalog) Projects(context.Context) ([]CatalogRow, int, error) {
 	if m.Err != nil {
 		return nil, 0, m.Err
@@ -210,7 +239,9 @@ func (m *MemoryCatalog) OfferedExtensions(_ context.Context, names []string) (ma
 }
 
 func (m *MemoryCatalog) ExtensionsIn(ctx context.Context, database string) ([]ExtensionOn, error) {
+	memoryAsked.Lock()
 	m.ExtensionsInCalls = append(m.ExtensionsInCalls, database)
+	memoryAsked.Unlock()
 	if slices.Contains(m.ExtensionsSlow, database) {
 		<-ctx.Done()
 		return nil, ErrUnavailable

@@ -403,7 +403,8 @@ func TestPostgresTableTruncate(t *testing.T) {
 func TestPostgresListItemsCarrySizes(t *testing.T) {
 	size, rows := int64(16384), int64(3)
 	cat := &postgresadmin.MemoryCatalog{
-		Rows: []postgresadmin.CatalogRow{{Name: "project_a", Owner: "project_a_role", AllowConn: true, SizePretty: "7 MB", SizeBytes: 7340032, ConnectionCount: 2}},
+		Rows:   []postgresadmin.CatalogRow{{Name: "project_a", Owner: "project_a_role", AllowConn: true, ConnectionCount: 2}},
+		RoomOf: map[string]postgresadmin.DatabaseRoom{"project_a": {Bytes: 7340032, Pretty: "7 MB"}},
 		Tables: map[string][]postgresadmin.TableItem{"project_a": {
 			{Schema: "public", Name: "items", Owner: "project_a_role", Readable: true, SizeBytes: &size, EstimatedRows: &rows},
 			{Schema: "public", Name: "fresh", Owner: "postgres"},

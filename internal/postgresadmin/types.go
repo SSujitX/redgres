@@ -5,13 +5,8 @@ import "context"
 const listCap = 500
 
 type CatalogRow struct {
-	Name  string
-	Owner string
-	// SizeUnknown is true for a database that the console may not open: PostgreSQL
-	// tells its size to nobody else.
-	SizeUnknown      bool
-	SizeBytes        int64
-	SizePretty       string
+	Name             string
+	Owner            string
 	Collation        string
 	CType            string
 	LocaleProvider   string
@@ -47,6 +42,8 @@ type Catalog interface {
 	RedisVault
 	ActivitySource
 	List(ctx context.Context) ([]CatalogRow, error)
+	// Rooms measures these databases. One whose size the console may not know is missing.
+	Rooms(ctx context.Context, names []string) (map[string]DatabaseRoom, error)
 	Lookup(ctx context.Context, name string) (CatalogRow, error)
 	// Projects returns every database without its size, and server_version_num.
 	Projects(ctx context.Context) ([]CatalogRow, int, error)
@@ -114,6 +111,7 @@ type OwnershipSnapshot struct {
 type Inventory interface {
 	ActivityInventory
 	List(ctx context.Context) (ListResult, error)
+	ListReady(ctx context.Context) (ListResult, error)
 	Search(ctx context.Context, q string, limit int) (SearchResult, error)
 	Details(ctx context.Context, name string) (DatabaseDetails, error)
 	Tables(ctx context.Context, name string) (TableListResult, error)
@@ -175,6 +173,8 @@ type ListItem struct {
 type ListResult struct {
 	Databases []ListItem `json:"databases"`
 	Truncated bool       `json:"truncated"`
+	// SizesPending is true while sizes are still being measured.
+	SizesPending bool `json:"sizes_pending,omitempty" jsonschema:"Only with wait=false: sizes are still being measured, so some are missing or a little old. Ask again after a second"`
 }
 
 type SecurityStatus struct {

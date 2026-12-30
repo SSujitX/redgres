@@ -148,7 +148,7 @@ func New(cfg config.Config, db *sql.DB, assets fs.FS, logger *slog.Logger, postg
 	s.system = hostsystem.Read("")
 	s.stats, s.care, s.careTimes, s.careWake = hoststats.New(), defaultCareHost(), defaultCareTimes, make(chan struct{}, 1)
 	s.careFailures = map[string]*logsFailure{"state": {}, "run": {}, "output": {}, "request": {}}
-	s.extensions = extensionLooks{slot: make(chan struct{}, 1), fresh: extensionsFresh}
+	s.extensions = extensionLooks{slot: make(chan struct{}, 1), fresh: extensionsFresh, rest: extensionsRest}
 	s.backups = newBackups()
 	s.door = newDoorClient()
 	s.alerts = s.newAlerts()

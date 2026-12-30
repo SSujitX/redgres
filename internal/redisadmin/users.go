@@ -2,6 +2,7 @@ package redisadmin
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 
@@ -57,6 +58,10 @@ func (s *Service) usersNamed(ctx context.Context, names ...string) ([]User, erro
 	if err != nil {
 		return nil, classifyRedisError(err)
 	}
+	return s.parsed(lines), nil
+}
+
+func (s *Service) parsed(lines []string) []User {
 	users := make([]User, 0, len(lines))
 	for _, line := range lines {
 		if u, ok := parseACLLine(line); ok {
@@ -64,7 +69,7 @@ func (s *Service) usersNamed(ctx context.Context, names ...string) ([]User, erro
 			users = append(users, u)
 		}
 	}
-	return users, nil
+	return users
 }
 
 func (s *Service) GetUser(ctx context.Context, username string) (User, error) {
@@ -79,7 +84,7 @@ func (s *Service) GetUser(ctx context.Context, username string) (User, error) {
 }
 
 // ListUsers returns one page of the users, sorted by name. It asks Redis for all names and
-// then for the rules of this page only.
+// then for the rules of this page.
 func (s *Service) ListUsers(ctx context.Context, query UserQuery) (UserList, error) {
 	out := UserList{Users: []User{}}
 	names, err := s.usernames(ctx)
@@ -109,12 +114,32 @@ func (s *Service) ListUsers(ctx context.Context, query UserQuery) (UserList, err
 	if len(names) == 0 {
 		return out, nil
 	}
-	users, err := s.usersNamed(ctx, names...)
+	users, err := s.page(ctx, names, out.Total)
 	if err != nil {
 		return UserList{Users: []User{}}, err
 	}
 	out.Users = users
 	return out, nil
+}
+
+// aclListShare is how many users Redis writes out with ACL LIST in the time of one ACL
+// GETUSER: it keeps the finished line of everybody, and puts the other answer together anew,
+// which takes half a millisecond with the preset app.
+const aclListShare = 20
+
+// page reads the rules of these users, who are some of all.
+func (s *Service) page(ctx context.Context, names []string, all int) ([]User, error) {
+	if len(names)*aclListShare < all {
+		return s.usersNamed(ctx, names...)
+	}
+	lines, err := s.client.ACLList(ctx)
+	if errors.Is(err, ErrTooLarge) {
+		return s.usersNamed(ctx, names...)
+	}
+	if err != nil {
+		return nil, classifyRedisError(err)
+	}
+	return s.parsed(linesOf(lines, names)), nil
 }
 
 func (s *Service) Search(ctx context.Context, q string, limit int) (SearchResult, error) {

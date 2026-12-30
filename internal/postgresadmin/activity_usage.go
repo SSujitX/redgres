@@ -425,6 +425,7 @@ func (s *Service) LargestTables(ctx context.Context) (LargestTables, error) {
 	}
 	for _, one := range sizes {
 		if len(out.Tables) == largestTables && sizeOrMost(one) <= out.Tables[largestTables-1].SizeBytes {
+			out.More = false // no database that is left can hold a larger table
 			break
 		}
 		tables, err := []TableUse(nil), ctx.Err()
