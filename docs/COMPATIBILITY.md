@@ -1,6 +1,6 @@
 # Service compatibility and version policy
 
-Status: target; no version is production-supported until the corresponding release jobs, installer rehearsals, and restore tests pass.
+A version is supported when the release jobs, the rehearsal of the installer and the restore tests passed with it. What passed, and with which release, is in [TRACEABILITY.md](TRACEABILITY.md).
 
 This document is the authoritative Redgres service-version matrix. Other documents should link here instead of independently claiming support. Exact package versions, container tags, and image digests belong in each release manifest.
 
