@@ -90,6 +90,10 @@
   font-size: var(--text-sm);
 }
 
+.browse-more + .load-problem {
+  margin-top: var(--space-4);
+}
+
 /* Where a database came from that a restore left behind. */
 .browse-row-kept {
   display: block;

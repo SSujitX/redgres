@@ -182,6 +182,21 @@
   }
 }
 
+/* All columns fit on a screen of 1280, with an address of IPv4 and the button at the end. */
+@media (min-width: 1024px) and (max-width: 1365px) {
+  .audit-page .audit-grid :is(th, td):not(:first-child) {
+    padding-left: 8px;
+  }
+
+  .audit-page .audit-grid :is(th, td):not(:last-child) {
+    padding-right: 8px;
+  }
+
+  .audit-page .audit-grid .audit-name:nth-child(4) {
+    min-width: 7rem;
+  }
+}
+
 /* A tablet has room for everything up to the outcome; the rest is one swipe away. */
 @media (min-width: 768px) and (max-width: 1023px) {
   .audit-page .audit-grid :is(th, td) {

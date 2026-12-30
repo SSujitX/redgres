@@ -291,6 +291,11 @@
   border: 0;
 }
 
+/* Words that need two lines do not touch the edges. */
+.connect .segmented label {
+  padding-block: 3px;
+}
+
 .connect-missing {
   display: flex;
   flex-direction: column;
@@ -392,7 +397,7 @@
 
 .reference-tools {
   display: grid;
-  grid-template-columns: minmax(12rem, 32rem) auto minmax(4rem, 1fr);
+  grid-template-columns: minmax(12rem, 32rem) max-content minmax(4rem, 1fr);
   align-items: center;
   gap: var(--space-2) var(--space-4);
   margin-bottom: var(--space-6);

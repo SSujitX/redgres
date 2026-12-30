@@ -122,6 +122,10 @@
   list-style: none;
 }
 
+.restored-away > ul > li + li {
+  margin-top: 6px;
+}
+
 .restored-away > :is(ul + p, .copy-command) {
   margin-top: var(--space-2);
 }
