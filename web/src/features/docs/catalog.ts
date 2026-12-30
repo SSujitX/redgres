@@ -248,7 +248,7 @@ export const docArticles: readonly DocArticle[] = [
       "If it does not connect",
     ],
     below: {
-      "Direct or pooled": ["Umami", "DIRECT_DATABASE_URL"],
+      "Direct or pooled": ["Umami", "DIRECT_DATABASE_URL", "SET LOCAL", "temporary table", "pg_advisory_xact_lock"],
       "PHP, Laravel and Go with lib/pq": [
         "Gitea",
         "Grafana",

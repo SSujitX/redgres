@@ -237,9 +237,9 @@ A server for 10 to 20 websites has to share its connections, and one of them mus
 | Connections of one database behind it | 5, one more with a second user | 8, one more with a second user | the same |
 | Connections of PostgreSQL, and of these for the console | 100 and 10 | 200 and 10 | `conf.d/redgres-limits.conf` |
 | A transaction that does nothing | ends after 10 minutes | the same | the same |
-| Temporary files of one query | a tenth of the disk, at least 1 GB | the same | the same |
+| Temporary files of one process of PostgreSQL | a tenth of the disk, at least 1 GB | the same | the same |
 
-- **What has no limit:** the locks of a website ([below](#no-room-for-locks)). The check `locks` says it before others are hurt.
+- **What has no limit.** Each connection is a process, and so is each helper of a large query. A website with many large queries at once can still fill the disk with temporary files. What it stores, also in its own temporary tables, counts for none of these limits, and nor do its locks ([below](#no-room-for-locks)). The checks `disk_databases` and `locks` say it before others are hurt.
 - The folder is `/etc/postgresql/<version>/main/conf.d`. PgBouncer before 1.24 does not know the limits for the clients of one database and of one user, and gets none.
 - **What you changed stays.** Neither an update nor another installation writes `redgres-limits.conf` a second time, and in `pgbouncer.ini` an update changes only the lines that are as the installer of 1.5.1 wrote them. If you gave a website a `pool_size` of its own there, it keeps it, and the limit for one database (`max_db_connections`) is not set. The update adds one line, `postgres` under `[databases]`, when there is none: PgBouncer asks for passwords there. Leave its `max_db_connections` high, because when all of them are taken, nobody can sign in. To have none of the limits of PostgreSQL, empty the file and leave it there.
 - **The two numbers of connections of PostgreSQL count from its next restart.** The end of the update says so, and the page **Updates and clean-up** says it at PostgreSQL until you restarted it there. Everything else counts at once, and nothing is restarted for it.
@@ -254,6 +254,8 @@ sudo -u postgres psql -c "SELECT name, setting, unit, sourcefile FROM pg_setting
 sudo -u postgres psql -c 'SELECT name FROM pg_settings WHERE pending_restart'
 sudo -u postgres psql -c "ALTER ROLE shop_owner SET temp_file_limit = '50GB'"   # more for one user
 ```
+
+**What stays in a pooled connection.** On port 6432 a program has a connection of PostgreSQL only while its transaction runs. The next one to get it is another request of the same database and user, never of another website, and it finds what the first one left: temporary tables, locks of `pg_advisory_lock` and most values of `SET`. A program that needs these takes `SET LOCAL`, `CREATE TEMP TABLE … ON COMMIT DROP` and `pg_advisory_xact_lock` inside a transaction, which leave nothing, or port 5432.
 
 A user of a project keeps to `temp_file_limit` also while it brings data in, and cannot lift it itself: an index of a very large table then ends with `temporary file size exceeds "temp_file_limit"`. The last line helps, with `-1` for no limit, and `RESET temp_file_limit` puts it back. Restores in the console and the commands of [BACKUP_RECOVERY.md](BACKUP_RECOVERY.md) for a restore by hand have no such limit.
 

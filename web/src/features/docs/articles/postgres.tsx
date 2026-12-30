@@ -269,6 +269,15 @@ export function PostgresConnect() {
         </Term>
       </Terms>
       <p>
+        <b>At the pooled port, leave nothing behind in a connection.</b> Most of what a program sets with{" "}
+        <code>SET</code>, a temporary table and a lock of <code>pg_advisory_lock</code> stay in the connection to
+        PostgreSQL. PgBouncer gives that one to the next request of the same website, which can then find the time
+        limit, the table or the customer of somebody else there. The next request of your program may get another
+        connection, without any of it. Inside a transaction use <code>SET LOCAL</code>,{" "}
+        <code>CREATE TEMP TABLE … ON COMMIT DROP</code> and <code>pg_advisory_xact_lock</code>: they end with it. If you
+        cannot change the program, give it the direct URL.
+      </p>
+      <p>
         A usual setup is pooled for the running application and direct for its migrations. Many finished applications
         migrate by themselves when they start. Look for a second setting for the direct URL, such as{" "}
         <code>DIRECT_DATABASE_URL</code> of Umami. If there is only one, give it the direct URL. If you installed
@@ -388,8 +397,10 @@ export function PostgresConnect() {
       </p>
       <p>
         Two more limits protect the websites from each other. A transaction that was opened and then does nothing for 10
-        minutes is ended, because it holds its connection and its locks. And the temporary files of one query may take a
-        tenth of the disk. A project can lift the first one for its user, with{" "}
+        minutes is ended, because it holds its connection and its locks. And the temporary files of one process of
+        PostgreSQL may take a tenth of the disk. Each connection is a process, and a large query can use some more. So a
+        website with many large queries at once can still fill the disk, and what it stores has no limit at all. Redgres
+        warns you when less than a tenth of the disk is free. A project can lift the first limit for its user, with{" "}
         <code>ALTER ROLE CURRENT_USER SET idle_in_transaction_session_timeout = 0</code>. That counts for new
         connections, and on the pooled port after an hour at most, because PgBouncer goes on with the ones it has.
         Neither of the two ends a backup, or a restore in the console.
