@@ -46,6 +46,7 @@ jobs:
           retention-days: 3
 
   vm:
+    name: ${{ matrix.system }} (${{ matrix.cycle }})
     needs: package
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -53,6 +54,7 @@ jobs:
       fail-fast: false
       matrix:
         system: [almalinux-9, almalinux-10, ubuntu-22.04, ubuntu-24.04, ubuntu-26.04, debian-12, debian-13]
+        cycle: [whole]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -68,5 +70,5 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils
-      - name: rehearse ${{ matrix.system }}
-        run: deploy/tests/vm/run.sh ${{ matrix.system }} releases
+      - name: rehearse ${{ matrix.system }}, ${{ matrix.cycle }}
+        run: deploy/tests/vm/run.sh ${{ matrix.system }} releases ${{ matrix.cycle }}

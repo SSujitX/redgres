@@ -4,13 +4,16 @@
 # machine, an update, a rollback, the uninstall, and then a new server that gets everything
 # from a copy at another server or from the downloaded backup (docs/TESTING.md, "Rehearsal of a system").
 # Runs on a GitHub runner with KVM, see .github/workflows/systems.yml. Never on a server.
-# usage: run.sh SYSTEM RELEASES
+# usage: run.sh SYSTEM RELEASES [CYCLE]
 #   SYSTEM    ubuntu-22.04, ubuntu-24.04, ubuntu-26.04, debian-12, debian-13, almalinux-9 or almalinux-10
 #   RELEASES  folder with two releases and their SHA256SUMS; the older one is installed first
+#   CYCLE     whole (the default) is the cycle below. Another name runs rehearse_NAME of cycle-NAME.sh
+#             beside this file, on a machine of its own, for what would not fit into the hour of that one
 set -euo pipefail
 
 system="$1"
 releases="$(cd "$2" && pwd)"
+cycle="${3:-whole}"
 here="$(cd "$(dirname "$0")" && pwd)"
 work="${RUNNER_TEMP:?runs on a GitHub runner only}/vm"
 mapfile -t versions < <(sed -n 's/.*redgres_\(.*\)_linux_amd64\.tar\.gz$/\1/p' "${releases}/SHA256SUMS" | sort -V)
@@ -159,14 +162,19 @@ restart() {
   step 'SELinux after the restart' ./vm/inside.sh selinux
 }
 
-rehearse() {
-  say "${system}, Redgres ${versions[0]} and ${versions[1]}"
+# The machine with everything on it, before Redgres.
+machine() {
+  say "${system}, Redgres ${versions[0]} and ${versions[1]}, ${cycle}"
   download || { echo 'not ok the image'; return 1; }
   network && boot && wait_for_vm || return 1
-  tar -C "${here}" -cf - inside.sh console.py load.sh -C .. host_state.sh | vm 'mkdir -m 700 vm && tar --no-same-owner -xf - -C vm && chmod 755 vm/*' &&
+  (cd "${here}" && tar -cf - ./*.sh ./*.py -C .. host_state.sh) | vm 'mkdir -m 700 vm && tar --no-same-owner -xf - -C vm && chmod 755 vm/*' &&
     tar -C "${releases}" -cf - . | vm 'mkdir -m 700 release && tar --no-same-owner --no-overwrite-dir -xf - -C release && chmod 600 release/*' || return 1
 
-  step 'the machine' ./vm/inside.sh prepare "https://github.com/${GITHUB_REPOSITORY}" "${GITHUB_SHA}" || return 1
+  step 'the machine' ./vm/inside.sh prepare "https://github.com/${GITHUB_REPOSITORY}" "${GITHUB_SHA}"
+}
+
+rehearse_whole() {
+  machine || return 1
   step 'install' ./vm/inside.sh install "${versions[0]}" || return 1
   step 'what the installation promises' ./vm/inside.sh host || true
   first_setup
@@ -226,16 +234,21 @@ rehearse() {
   echo 'ok     every step was run'
 }
 
+if [[ "${cycle}" != whole ]]; then
+  [[ "${cycle}" =~ ^[a-z]+$ && -f "${here}/cycle-${cycle}.sh" ]] || { echo "unknown cycle ${cycle}" >&2; exit 1; }
+  # shellcheck source=/dev/null
+  . "${here}/cycle-${cycle}.sh"
+fi
 [[ "${#versions[@]}" -eq 2 ]] || { echo "needs two releases in ${releases}" >&2; exit 1; }
 mkdir -p "${work}"
 cd "${work}"
-rehearse 2>&1 | tee result.log || true
+"rehearse_${cycle}" 2>&1 | tee result.log || true
 passed="$(grep -c '^ok ' result.log || true)"
 failed="$(grep -c '^not ok ' result.log || true)"
 if [[ "${failed}" -gt 0 ]] || ! grep -q '^ok     every step was run$' result.log; then
   vm ./vm/inside.sh trouble </dev/null || true
-  say "${system}: ${passed} passed, ${failed} failed"
+  say "${system}, ${cycle}: ${passed} passed, ${failed} failed"
   grep '^not ok ' result.log || true
   exit 1
 fi
-say "${system}: all ${passed} checks passed"
+say "${system}, ${cycle}: all ${passed} checks passed"
