@@ -29,11 +29,13 @@ PostgreSQL may be safely adopted when already installed or provisioned fresh on 
 ├── redgres.env                  # settings without secrets
 ├── postgres.pass, redis.pass, redis.url
 ├── pgadmin/                     # for root and Docker
+├── redisinsight/                # the script that opens the socket of Redis Insight
 └── secrets/                     # key of the vault
 
 /var/lib/redgres/
 ├── redgres.db                   # SQLite state
 ├── redis/, pgadmin/, redisinsight/  # data of the containers
+├── redisinsight-door/           # the socket through which the console reaches Redis Insight
 ├── secrets/                     # Cloudflare tokens, the pgAdmin login, the key of the second step, where alerts go
 └── backups/                     # backup sets, see BACKUP_RECOVERY.md
     └── sets/<id>/
@@ -57,6 +59,9 @@ What the installer sets:
 | `/etc/postgresql/*/main/redgres-*.pem` | `postgres:postgres` `0644`/`0600` | Files PostgreSQL reload can re-read |
 | `redgres.env` | `root:redgres 0660` | Mutable non-secret application settings only; never a trust source for privileged credential selection |
 | `/etc/redgres/pgadmin` | `root:root 0700` | What root and Docker read for pgAdmin: its two passwords, the secret of the console, the hook that prints the master password, the environment file for Docker Compose |
+| `/etc/redgres/redisinsight/door.js` | `root:root 0644` | The script that Redis Insight loads first and that opens its socket; no secret. Every update writes it again |
+| `/var/lib/redgres/redisinsight` | `5540:1000 0700` | Data of Redis Insight, with the passwords that are saved in it |
+| `/var/lib/redgres/redisinsight-door` | `5540:redgres 0750` | The socket of Redis Insight, the only way to it |
 | `/var/lib/redgres` | `root:redgres 1770` next to containers, `redgres:redgres 0750` without | State of the console. The sticky bit keeps the web process from exchanging the folders of the containers |
 | `/var/lib/redgres/secrets` | `redgres:redgres 0700` | Cloudflare tokens, the token of the tunnel, copies of the pgAdmin login and of the secret of the console, what opens the key of the second step at sign-in; files `0600` |
 | `/var/lib/redgres-tls` | `root:root 0755` | Results of the certificate job (`0644`) and its own copy of the DNS token (`0600`) |
@@ -117,7 +122,7 @@ SELinux stays enforcing. Redgres sets no rule and no exception: its files have t
 | PgBouncer | systemd | `127.0.0.1:6432` |
 | Redis 8.2, 8.8 or 8.12, without TLS | Docker | `127.0.0.1:6380`; for containers of this server `redgres-redis:6379` on the internal Docker network `redgres` |
 | pgAdmin | Docker | `127.0.0.1:5052` |
-| Redis Insight | Docker | `127.0.0.1:5542` |
+| Redis Insight | Docker | no port; the Unix socket `/var/lib/redgres/redisinsight-door/http.sock`, for the console only ([ADR-014](decisions/ADR-014-expert-tool-launch.md)) |
 | cloudflared | systemd | outbound tunnel, no listener |
 
 The installer opens no database port, also not after a domain is connected.

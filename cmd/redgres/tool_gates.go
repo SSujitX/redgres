@@ -13,7 +13,7 @@ func startToolGates(cfg config.Config, store *toolgate.Memory, origin *toolgate.
 	if store == nil {
 		return
 	}
-	startOne := func(tool, listen, upstream, remoteUser, secretFile string) {
+	startOne := func(tool, listen, upstream, remoteUser, secretFile, socket string) {
 		if listen == "" || upstream == "" {
 			return
 		}
@@ -25,6 +25,7 @@ func startToolGates(cfg config.Config, store *toolgate.Memory, origin *toolgate.
 		gate.UseOrigin(origin)
 		gate.RemoteUser = strings.TrimSpace(strings.ToLower(remoteUser))
 		gate.SecretFile = secretFile
+		gate.UseSocket(socket)
 		listener, err := toolgate.Listen(listen, ports.Listen)
 		if err != nil {
 			log.Error("tool gate stopped", slog.String("tool", tool))
@@ -37,6 +38,6 @@ func startToolGates(cfg config.Config, store *toolgate.Memory, origin *toolgate.
 			}
 		}()
 	}
-	startOne(toolgate.ToolPgAdmin, cfg.ToolGatePgAdminListen, cfg.ToolGatePgAdminUpstream, cfg.PgAdminEmail, cfg.PgAdminGateSecretFile)
-	startOne(toolgate.ToolRedisInsight, cfg.ToolGateRedisListen, cfg.ToolGateRedisUpstream, "", "")
+	startOne(toolgate.ToolPgAdmin, cfg.ToolGatePgAdminListen, cfg.ToolGatePgAdminUpstream, cfg.PgAdminEmail, cfg.PgAdminGateSecretFile, "")
+	startOne(toolgate.ToolRedisInsight, cfg.ToolGateRedisListen, cfg.ToolGateRedisUpstream, "", "", cfg.ToolGateRedisSocket)
 }

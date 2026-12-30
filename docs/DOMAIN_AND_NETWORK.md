@@ -8,7 +8,7 @@
 |---|---|---|---|
 | `console.example.com` | Redgres | `127.0.0.1:8790` | Tunnel + Access |
 | `pgadmin.example.com` | pgAdmin, opened from **PostgreSQL → pgAdmin** | door in Redgres on `127.0.0.1:5050` → container | Tunnel + Access |
-| `redis.example.com` | Redis Insight, opened from **Redis → Redis Insight** | door in Redgres on `127.0.0.1:5540` → container | Tunnel + Access |
+| `redis.example.com` | Redis Insight, opened from **Redis → Redis Insight** | door in Redgres on `127.0.0.1:5540` → socket of the container | Tunnel + Access |
 | `db.example.com` | PostgreSQL, direct and pooled | `5432`, `6432` | DNS only |
 | `rs.example.com` | Redis; only prepared, not reachable in this release | none | DNS only |
 

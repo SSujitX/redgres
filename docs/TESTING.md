@@ -142,6 +142,8 @@ The installer accepts a system only after this cycle passed on a host with syste
 
    While Redis is stopped, a program of the account `nobody` takes its port, and then that of PostgreSQL, where it asks for the password in clear (`deploy/tests/vm/thief.py`, half a minute). It must not get a single byte, also not from PgBouncer, and the console has to say that another program has the port and which account it runs as.
 
+   Redis Insight ([ADR-014](decisions/ADR-014-expert-tool-launch.md)): before the update it has the port of 1.6.2 again, and `deploy/tests/vm/insight.py` saves a connection there as any program could. After the update and one more start of its container the connection is still there, and only the console opens it: a ticket works once, without one its door is closed, its page and its program load, a command in it reaches Redis, a message of Redis arrives over a WebSocket, and all of it ends with the sign-out. Past the console nobody gets an answer: not account `nobody`, not account 1000, not a container beside it.
+
    The extensions of PostgreSQL go through the same cycle, on the page **Extensions** and with a second project database, `maps`:
 
    - On and off in one database: `pg_trgm` and `citext`, which come with PostgreSQL, then pgvector and PostGIS from their packages, with a column that uses each. On AlmaLinux 9 PostGIS has to show that the sources do not offer it. `pg_stat_statements` makes PostgreSQL restart once, and the data is still there.
