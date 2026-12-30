@@ -1644,6 +1644,7 @@ t 'PgBouncer: a new server and an updated one get the same limits' '
   has "max_client_conn = 1000" "max_db_client_connections = 400" "max_user_client_connections = 400" "default_pool_size = 8" "max_db_connections = 9"
   # Not max_db_connections=2: a website with two queries in postgres would keep all others from signing in.
   has "* = host=127.0.0.1 port=5432" "postgres = host=127.0.0.1 port=5432 pool_size=2 max_db_connections=100" "pool_mode = transaction"
+  has "listen_backlog = 1024"
   # The own databases of the file come before the section of the settings.
   [[ "$(grep -nE "^(postgres =|\[pgbouncer\]|max_client_conn)" <<<"${new}" | sed "s/^[0-9]*://; s/ .*//" | xargs)" == "postgres [pgbouncer] max_client_conn" ]]
   # Nothing else changed, and never twice, also when PostgreSQL has another number by then.
@@ -1655,6 +1656,15 @@ t 'PgBouncer: a new server and an updated one get the same limits' '
   redgres_pgbouncer_counts_clients() { return 1; }
   new="$(redgres_pgbouncer_fit 200 <<<"${old}")"; has "max_client_conn = 1000" "max_db_connections = 9"
   [[ "${new}" != *client_connections* ]]'
+t 'a server from before 1.6.3 gets places for clients that all come at once' '
+  redgres_pgbouncer_counts_clients() { :; }
+  new="$(redgres_pgbouncer_ini | redgres_pgbouncer_fit 200)"
+  # What 1.6.0 left, with a number of the owner.
+  old="$(sed "/^listen_backlog/d; s/^default_pool_size = .*/default_pool_size = 12/" <<<"${new}")"
+  got="$(redgres_pgbouncer_fit 200 <<<"${old}")"
+  [[ "${got}" == "$(sed "s/^default_pool_size = .*/default_pool_size = 12/" <<<"${new}")" ]]
+  # In the section of the settings, where PgBouncer looks for it.
+  [[ "$(grep -A1 -x "listen_port = 6432" <<<"${got}" | tail -n 1)" == "listen_backlog = 1024" ]]'
 t 'the pools of all websites fit into PostgreSQL' '
   # Connections, kept for the console, for root, and websites that are all busy, some of them with
   # a second user. PgBouncer has two of its own for the passwords.
@@ -1675,10 +1685,10 @@ t 'what the owner changed in PgBouncer stays' '
   # could use up the connections that are kept for the console.
   own="$(sed "s/^max_client_conn = 200/max_client_conn=2000/; s/^default_pool_size = 20/default_pool_size = 21/" <<<"${ini}")"
   new="$(redgres_pgbouncer_fit 200 <<<"${own}")"
-  [[ "$(diff <(echo "${own}") <(echo "${new}") | grep "^[<>]")" == "> postgres = host=127.0.0.1 port=5432 pool_size=2 max_db_connections=100" ]]
+  [[ "$(diff <(echo "${own}") <(echo "${new}") | grep "^[<>]")" == "> postgres = host=127.0.0.1 port=5432 pool_size=2 max_db_connections=100"$'"'\n'"'"> listen_backlog = 1024" ]]
   [[ "$(redgres_pgbouncer_fit 200 <<<"${new}")" == "${new}" ]]
-  # An entry of the owner for that database stays the only one.
-  own="$(sed "s/^\* = .*/&\npostgres = host=127.0.0.1 port=5432 pool_size=4/" <<<"${own}")"
+  # An entry of the owner for that database stays the only one, and so do the places at the door.
+  own="$(sed "s/^\* = .*/&\npostgres = host=127.0.0.1 port=5432 pool_size=4/; s/^listen_port = .*/&\nlisten_backlog = 300/" <<<"${own}")"
   [[ "$(redgres_pgbouncer_fit 200 <<<"${own}")" == "${own}" ]]
   # What the owner wrote for every database counts for the passwords as well, except the numbers.
   new="$(sed "s/^\* = .*/* = host=127.0.0.1 port=5432 pool_size=30 connect_query=x max_db_connections=60/" <<<"${ini}" | redgres_pgbouncer_fit 200)"

@@ -419,13 +419,13 @@ func TestServiceSearchRespectsLimitAndTruncation(t *testing.T) {
 	for i := 0; i < 501; i++ {
 		lines = append(lines, fmt.Sprintf("user u%03d on ~u%03d:* -@all +ping", i, i))
 	}
-	truncatedList := NewService(&MemoryClient{ACLLines: lines})
-	listed, err := truncatedList.Search(context.Background(), "u000", 20)
+	many := NewService(&MemoryClient{ACLLines: lines})
+	listed, err := many.Search(context.Background(), "u500", 20)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(listed.Hits) != 1 || listed.Hits[0].Name != "u000" || !listed.Truncated {
-		t.Fatalf("list truncated = %#v", listed)
+	if len(listed.Hits) != 1 || listed.Hits[0].Name != "u500" || listed.Truncated {
+		t.Fatalf("the last of many = %#v", listed)
 	}
 }
 

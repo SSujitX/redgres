@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { loadMessage, noAnswer, rotationUnanswered, sessionExpired } from "../../api/client";
 import { urlReach } from "../../api/postgresAccess";
 import {
@@ -26,7 +26,7 @@ import ItemStrip from "../../components/ItemStrip";
 import { useInspectorFocus } from "../../components/useInspectorFocus";
 import { returnFocus } from "../../hooks/useFocusTrap";
 import { copyRefused, copyText, copyTextFromPromise } from "../../text/copyText";
-import { countOf } from "../../text/formatCount";
+import { countOf, formatCount } from "../../text/formatCount";
 import { headingPlace } from "../docs/places";
 import CreateAclUserForm from "./CreateAclUserForm";
 import CredentialTicket, { type ShownCredential } from "./CredentialTicket";
@@ -40,7 +40,10 @@ import { DeleteKeysRow, StoredKeys, useUserKeys } from "./UserKeys";
 
 const notConfigured = "Redis is not set up.";
 const emptyUsers = "No ACL users yet.";
-const truncatedCopy = "Only the first 500 ACL users are listed.";
+/** A list that is longer than this can be searched. */
+const searchFrom = 20;
+/** From here on the browser skips the rows that nobody sees. */
+const longList = 500;
 const gone = "This user no longer exists in Redis.";
 const listMissing = "the ACL users cannot be listed";
 const detailMissing = "this user cannot be shown";
@@ -73,7 +76,8 @@ type ListView =
   | { kind: "session_expired" }
   | { kind: "not_configured" }
   | { kind: "error"; copy: string }
-  | { kind: "ok"; users: ListUser[]; truncated: boolean };
+  /** `q` is what was searched, and `next` is where the users begin that are not loaded yet. */
+  | { kind: "ok"; users: ListUser[]; total: number; q: string; next: string };
 
 function isAbortError(err: unknown): boolean {
   return err instanceof DOMException && err.name === "AbortError";
@@ -136,6 +140,13 @@ function parseListUser(raw: unknown): ListUser | null {
     protected: record.protected === true,
     limited: record.rule_fidelity === "limited",
   };
+}
+
+function listUsers(items: RedisAclUserListItem[]): ListUser[] {
+  return items.flatMap((item) => {
+    const parsed = parseListUser(item);
+    return parsed ? [parsed] : [];
+  });
 }
 
 function parseDetailUser(raw: unknown): DetailUser | null {
@@ -226,6 +237,9 @@ type AclUsersPageProps = {
 
 export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 0, onOpened, onShowKeys, onSelectArticle = () => {} }: AclUsersPageProps) {
   const [list, setList] = useState<ListView>({ kind: "loading" });
+  const [searchText, setSearchText] = useState("");
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const [detail, setDetail] = useState<DetailUser | null>(null);
   const [detailError, setDetailError] = useState("");
@@ -284,6 +298,12 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
   const hadContainers = useRef(true);
   const deleteRef = useRef<HTMLButtonElement | null>(null);
   const returnToRow = useInspectorFocus(selected, browserRef, inspectorRef);
+  // One function for all draws, so that a letter in the search does not draw thousands of rows again.
+  const rowPressed = useRef<(username: string) => void>(() => {});
+  const openFromRow = useCallback((username: string) => rowPressed.current(username), []);
+  useEffect(() => {
+    rowPressed.current = (username) => confirmLeave(() => openDetails(username));
+  });
 
   useEffect(() => {
     if (ticket === null && focusAfterTicket.current) {
@@ -299,10 +319,7 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
     }
   }, [detailError]);
 
-  function applyListResult(result: Awaited<ReturnType<typeof fetchRedisUsers>>, controller: AbortController) {
-    if (controller.signal.aborted) {
-      return;
-    }
+  function applyListResult(result: Awaited<ReturnType<typeof fetchRedisUsers>>, q: string) {
     if (result.status === 401) {
       clearTicket();
       setCreateOpen(false);
@@ -325,27 +342,85 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
       return;
     }
     if (result.status === 200 && result.body.state === "ok" && Array.isArray(result.body.users)) {
-      const users = result.body.users.flatMap((item: RedisAclUserListItem) => {
-        const parsed = parseListUser(item);
-        return parsed ? [parsed] : [];
+      const users = listUsers(result.body.users);
+      setList({
+        kind: "ok",
+        users,
+        total: result.body.total ?? users.length,
+        q,
+        next: result.body.next_cursor ?? "",
       });
-      setList({ kind: "ok", users, truncated: result.body.truncated === true });
       return;
     }
     setList({ kind: "error", copy: loadMessage(result, listMissing) });
   }
 
-  async function requestList() {
+  async function requestList(q = list.kind === "ok" ? list.q : "") {
     listAbort.current?.abort();
     const controller = new AbortController();
     listAbort.current = controller;
+    setLoadingMore(false);
+    setMoreError("");
     try {
-      applyListResult(await fetchRedisUsers({ signal: controller.signal }), controller);
+      const result = await fetchRedisUsers({ q }, { signal: controller.signal });
+      if (!controller.signal.aborted) {
+        applyListResult(result, q);
+      }
     } catch (err) {
       if (controller.signal.aborted || isAbortError(err)) {
         return;
       }
       setList({ kind: "error", copy: loadMessage(null, listMissing) });
+    }
+  }
+
+  /** What is on the page stays, also when the next page does not come. */
+  async function requestMore() {
+    if (list.kind !== "ok" || loadingMore) {
+      return;
+    }
+    listAbort.current?.abort();
+    const controller = new AbortController();
+    listAbort.current = controller;
+    setLoadingMore(true);
+    setMoreError("");
+    let problem = "";
+    try {
+      const result = await fetchRedisUsers({ q: list.q, cursor: list.next }, { signal: controller.signal });
+      if (controller.signal.aborted) {
+        return;
+      }
+      if (result.status === 200 && result.body.state === "ok" && Array.isArray(result.body.users)) {
+        const users = listUsers(result.body.users);
+        const { total, next_cursor: next } = result.body;
+        setList((current) =>
+          current.kind === "ok"
+            ? {
+                ...current,
+                users: [...current.users, ...users],
+                total: total ?? current.total,
+                next: next ?? "",
+              }
+            : current,
+        );
+      } else if (result.status === 401) {
+        applyListResult(result, list.q);
+      } else {
+        problem = result.body.state === "unavailable" ? refusedCopy(result.body.reason, listMissing) : loadMessage(result, listMissing);
+      }
+    } catch (err) {
+      if (controller.signal.aborted || isAbortError(err)) {
+        return;
+      }
+      problem = loadMessage(null, listMissing);
+    }
+    setMoreError(problem);
+    setLoadingMore(false);
+  }
+
+  function search(q: string) {
+    if (list.kind === "ok" && q !== list.q) {
+      void requestList(q);
     }
   }
 
@@ -801,7 +876,9 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
     const controller = new AbortController();
     rotateAbort.current = controller;
     try {
-      const result = await rotateRedisUser(username, csrf, endConnections, { signal: controller.signal });
+      const result = await rotateRedisUser(username, csrf, endConnections, {
+        signal: controller.signal,
+      });
       if (controller.signal.aborted) {
         return;
       }
@@ -1026,7 +1103,14 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
 
   const listAlert = list.kind === "session_expired" ? sessionExpired : list.kind === "not_configured" ? notConfigured : "";
 
-  const empty = list.kind === "ok" && list.users.length === 0;
+  const empty = list.kind === "ok" && list.total === 0 && list.q === "";
+  const searchable = list.kind === "ok" && (list.total > searchFrom || list.q !== "" || searchText !== "");
+  /** Whoever is open stands in the strip also when the list has not come that far. */
+  const names = list.kind === "ok" ? list.users.map((item) => item.username) : [];
+  if (selected && list.kind === "ok" && (list.next !== "" || list.q !== "") && !names.includes(selected)) {
+    names.push(selected);
+    names.sort();
+  }
   const createdTicket = ticket !== null && pendingInspect !== null;
   // The list already knows most of a user, so opening one does not start blank.
   const shown: ListUser | null = detail ?? (loadingDetail && list.kind === "ok" ? (list.users.find((item) => item.username === selected) ?? null) : null);
@@ -1087,7 +1171,7 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
           <ItemStrip
             label="ACL users"
             back="All users"
-            names={list.kind === "ok" ? list.users.map((item) => item.username) : []}
+            names={names}
             selected={selected}
             onBack={() => confirmLeave(backToUsers)}
             onSelect={(name) => confirmLeave(() => openDetails(name))}
@@ -1345,8 +1429,10 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
             ) : null}
           </section>
         </>
-      ) : (
-        <div ref={browserRef} className="browse" tabIndex={-1}>
+      ) : null}
+      {/* Taking thousands of rows away and drawing them again makes a slow computer stand still for seconds each time. */}
+      {selected === null || (list.kind === "ok" && list.users.length > longList) ? (
+        <div ref={browserRef} className="browse" tabIndex={-1} hidden={selected !== null}>
           {ticket ? null : notSavedAlert}
           {listAlert ? (
             <p className="form-warning" role="alert">
@@ -1358,7 +1444,7 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
               text={list.copy}
               onRetry={() => {
                 setList({ kind: "loading" });
-                void requestList();
+                void requestList(searchText.trim());
               }}
             />
           ) : null}
@@ -1370,45 +1456,96 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
               <p className="muted-copy">Create one for each application. Each gets its own password and reaches only its own keys.</p>
             </div>
           ) : null}
-          {list.kind === "ok" && list.truncated ? (
-            <p className="form-warning" role="alert">
-              {truncatedCopy}
+          {searchable ? (
+            <form
+              className="sheet-search browse-search"
+              role="search"
+              onSubmit={(event) => {
+                event.preventDefault();
+                search(searchText.trim());
+              }}
+            >
+              <Icon name="search" size={16} />
+              <input
+                type="search"
+                aria-label="Search ACL users"
+                placeholder="Search by name"
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                autoCorrect="off"
+                maxLength={128}
+                value={searchText}
+                onChange={(event) => {
+                  setSearchText(event.target.value);
+                  if (event.target.value === "") {
+                    search("");
+                  }
+                }}
+              />
+              <button type="submit" className="text-button">
+                Search
+              </button>
+            </form>
+          ) : null}
+          {list.kind === "ok" && list.users.length === 0 && list.q !== "" ? (
+            <p className="muted-copy" role="status">
+              No ACL user has “{list.q}” in the name.
             </p>
           ) : null}
-          {list.kind === "ok" && !empty ? (
+          {list.kind === "ok" && list.users.length > 0 ? (
             <>
               <div className="browse-head" aria-hidden="true">
                 <span>Name</span>
                 <span>May do</span>
                 <span>Keys</span>
               </div>
-              <ul className="browse-list" aria-label="ACL users">
+              <ul className={list.users.length > longList ? "browse-list browse-list-long" : "browse-list"} aria-label="ACL users">
                 {list.users.map((item) => (
-                  <li key={item.username}>
-                    <button type="button" className="browse-row" data-row={item.username} onClick={() => confirmLeave(() => openDetails(item.username))}>
-                      <span className="browse-row-name">
-                        <IsolatedId value={item.username} />
-                      </span>{" "}
-                      <span className="browse-row-about">
-                        <span>{presetLabel(item.preset)}</span> <span className="acl-row-on">on</span>{" "}
-                        <span>{item.key_pattern === "" ? "no keys" : <IsolatedId value={item.key_pattern} />}</span>
-                      </span>{" "}
-                      <span className="browse-row-states">
-                        {item.enabled ? null : <span className="not-connected">Disabled</span>}
-                        {item.protected ? <ProtectedMark /> : null}
-                        {item.limited ? <span className="acl-state">Limited</span> : null}
-                      </span>
-                    </button>
-                  </li>
+                  <UserRow key={item.username} item={item} onOpen={openFromRow} />
                 ))}
               </ul>
+              {searchable ? (
+                <div className="browse-more">
+                  <p role="status">
+                    {list.users.length < list.total ? `${formatCount(list.users.length)} of ${countOf(list.total, "user")} shown` : countOf(list.total, "user")}
+                  </p>
+                  {list.next !== "" ? (
+                    <button type="button" className="text-button" aria-disabled={loadingMore || undefined} onClick={() => void requestMore()}>
+                      Load more
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+              {moreError ? <LoadProblem text={moreError} onRetry={() => void requestMore()} /> : null}
             </>
           ) : null}
         </div>
-      )}
+      ) : null}
     </article>
   );
 }
+
+const UserRow = memo(function UserRow({ item, onOpen }: { item: ListUser; onOpen: (username: string) => void }) {
+  return (
+    <li>
+      <button type="button" className="browse-row" data-row={item.username} onClick={() => onOpen(item.username)}>
+        <span className="browse-row-name">
+          <IsolatedId value={item.username} />
+        </span>{" "}
+        <span className="browse-row-about">
+          <span>{presetLabel(item.preset)}</span> <span className="acl-row-on">on</span>{" "}
+          <span>{item.key_pattern === "" ? "no keys" : <IsolatedId value={item.key_pattern} />}</span>
+        </span>{" "}
+        <span className="browse-row-states">
+          {item.enabled ? null : <span className="not-connected">Disabled</span>}
+          {item.protected ? <ProtectedMark /> : null}
+          {item.limited ? <span className="acl-state">Limited</span> : null}
+        </span>
+      </button>
+    </li>
+  );
+});
 
 function NotSavedWarning() {
   return (

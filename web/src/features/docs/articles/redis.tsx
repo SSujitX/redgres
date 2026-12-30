@@ -341,7 +341,7 @@ export function RedisConnect() {
           <code>{`prefix: "shop:bull"`}</code> in the options of every Queue, Worker and QueueEvents. BullMQ refuses{" "}
           <code>keyPrefix</code> of ioredis. The older Bull listens to some of its events with a pattern, such as{" "}
           <code>waiting</code> and <code>global:active</code>, and that is refused. Its jobs run, and BullMQ has no such
-          limit.
+          limit. Of BullMQ only <code>getWorkers()</code> is refused, because it asks Redis who else is connected.
         </Term>
         <Term name="n8n">
           In queue mode it needs two settings, for n8n and for each worker: <code>QUEUE_BULL_PREFIX=shop:bull</code> and{" "}
@@ -361,8 +361,9 @@ export function RedisConnect() {
         </Term>
         <Term name="Django">
           <code>{`"KEY_PREFIX": "shop"`}</code> in <code>CACHES</code>. <code>cache.clear()</code> wants to empty all of
-          Redis, so it is refused; with django-redis use <code>{`cache.delete_pattern("*")`}</code>. For Channels{" "}
-          <code>{`"prefix": "shop:asgi"`}</code>.
+          Redis, so it is refused; with django-redis use <code>{`cache.delete_pattern("*")`}</code>. Take{" "}
+          <code>cache.iter_keys()</code> in the place of <code>cache.keys()</code>, which would stop Redis for everybody
+          while it looks. For Channels <code>{`"prefix": "shop:asgi"`}</code>.
         </Term>
         <Term name="Dramatiq">
           <code>{`namespace="shop:dramatiq"`}</code> for the RedisBroker.
@@ -375,13 +376,18 @@ export function RedisConnect() {
         </Term>
         <Term name="WordPress">
           For Redis Object Cache, <code>WP_REDIS_PREFIX</code> is <code>shop:</code> and{" "}
-          <code>WP_REDIS_SELECTIVE_FLUSH</code> is <code>true</code>, both in <code>wp-config.php</code>.
+          <code>WP_REDIS_SELECTIVE_FLUSH</code> is <code>true</code>, both in <code>wp-config.php</code>. The parts of
+          the URL go there as well, as <code>WP_REDIS_HOST</code>, <code>WP_REDIS_PORT</code>,{" "}
+          <code>WP_REDIS_USERNAME</code> and <code>WP_REDIS_PASSWORD</code>. Then press <Ui>Enable Object Cache</Ui> on
+          the page of the plug-in. The command <code>wp redis enable</code> wants to empty all of Redis first and gives
+          up when that is refused. After you turned the cache off and on again, press <Ui>Flush Cache</Ui>, or the
+          website shows what it had before.
         </Term>
         <Term name="Rails">
-          <code>{`namespace: "shop"`}</code> for the cache. Action Cable does not work with it: it always listens on one
-          channel without a prefix. Take Solid Cable, or PostgreSQL with <code>adapter: postgresql</code> in{" "}
-          <code>config/cable.yml</code>. The second one uses the connection in <code>config/database.yml</code>, and
-          works only when that is the direct URL.
+          <code>{`namespace: "shop"`}</code> for the cache, also when the sessions are in it. Action Cable does not work
+          with it: it always listens on one channel without a prefix, and Redis refuses that. Take Solid Cable, or
+          PostgreSQL with <code>adapter: postgresql</code> in <code>config/cable.yml</code>. The second one uses the
+          connection in <code>config/database.yml</code>, and works only when that is the direct URL.
         </Term>
         <Term name="Sidekiq">
           It has no prefix since version 7, so it does not work with a Redis that several applications share. Give it a

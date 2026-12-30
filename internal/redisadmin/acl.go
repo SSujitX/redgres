@@ -22,11 +22,6 @@ type User struct {
 	ByHand []string `json:"by_hand"`
 }
 
-type UserList struct {
-	Users     []User
-	Truncated bool
-}
-
 func IsProtectedUsername(username, adminUsername string) bool {
 	switch strings.ToLower(username) {
 	case "default", "admin", "redact_admin":
@@ -108,7 +103,7 @@ func parseACLLine(line string) (User, bool) {
 		case strings.HasPrefix(f, "+") && !strings.HasPrefix(f, "+@"):
 			command := strings.ToLower(strings.TrimPrefix(f, "+"))
 			cmds = append(cmds, command)
-			if !slices.Contains(inspectApp, command) {
+			if !onAllowList[command] {
 				foreign = append(foreign, f)
 			}
 		case strings.HasPrefix(f, "+@"):
@@ -162,6 +157,31 @@ func parseACLLine(line string) (User, bool) {
 	u.QueueKind = spec.queueKind
 	u.RuleFidelity = RuleExact
 	return u, true
+}
+
+// cutACLLine takes the name from a line of ACL LIST and leaves its rules.
+func cutACLLine(line string) (username, rules string, ok bool) {
+	rest, ok := strings.CutPrefix(line, "user ")
+	if !ok {
+		return "", "", false
+	}
+	username, rules, _ = strings.Cut(rest, " ")
+	return username, rules, username != ""
+}
+
+// keyPatterns are the patterns of all keys that these rules name, also with less than full
+// rights and in a selector.
+func keyPatterns(rules string) []string {
+	var out []string
+	for rule := range strings.FieldsSeq(rules) {
+		rule = strings.TrimPrefix(rule, "(")
+		if rule == "allkeys" {
+			out = append(out, "*")
+		} else if start, pattern, ok := strings.Cut(rule, "~"); ok && (start == "" || start[0] == '%') {
+			out = append(out, strings.TrimSuffix(pattern, ")"))
+		}
+	}
+	return out
 }
 
 func takeKeyPattern(u *User, saw *bool, pattern string) bool {

@@ -216,6 +216,8 @@ describe("an update", () => {
       "Gives the database blog version 1.0.0 instead of 0.8.0. Your data stays. If something is in the way, nothing changes.",
     );
     expect(updateIntro([blog, shop], "1.0.0")).toContainEqual(["blog", "shop"]);
+    expect(plainText(updateIntro([blog, shop], "1.0.0"))).toMatch(/keeps the version it has\.$/);
+    expect(plainText(updateIntro([blog, shop], "1.0.0", 1))).toMatch(/1 database more can follow when these are done\.$/);
   });
 
   it("recommends a backup where a column can hold values of it, and a restart where the library is not of PostgreSQL", () => {

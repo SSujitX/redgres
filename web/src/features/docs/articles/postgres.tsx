@@ -396,6 +396,12 @@ export function PostgresConnect() {
         </table>
       </div>
       <p>
+        Let your programs keep their connections open where they can. Opening one is encryption and a password check, so
+        a small server manages about 50 to 100 in a second, but thousands of queries over connections that stay. PHP
+        opens one for each request, and so does Django while <code>CONN_MAX_AGE</code> is 0. That is fine for some dozen
+        requests in a second, and too slow for hundreds.
+      </p>
+      <p>
         On port 5432 a user can hold 20 connections, and nothing shares them. A few programs that use it all the time
         leave less for the others.
       </p>

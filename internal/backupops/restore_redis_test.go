@@ -79,7 +79,9 @@ func TestOnlyUsersOfProjectsComeBack(t *testing.T) {
 		"a wild pattern":        "user evil on " + hashB + " ~s*p:* resetchannels -@all +get",
 		"no keys":               "user evil on " + hashB + " resetchannels -@all +get",
 		"keys to read":          "user evil on " + hashB + " %R~shop:* resetchannels -@all +get",
-		"a channel":             "user evil on " + hashB + " ~shop:* resetchannels &shop:* -@all +get",
+		"channels of others":    "user evil on " + hashB + " ~shop:* resetchannels &shop:* &other:* -@all +get",
+		"all channels":          "user evil on " + hashB + " ~shop:* resetchannels &* -@all +get",
+		"a longer prefix":       "user evil on " + hashB + " ~shop:* resetchannels &shopping:* -@all +get",
 		"no password":           "user evil on ~shop:* resetchannels -@all +get",
 		"any password":          "user evil on nopass ~shop:* resetchannels -@all +get",
 		"two passwords":         "user evil on " + hashA + " " + hashB + " ~shop:* resetchannels -@all +get",
@@ -111,17 +113,43 @@ func TestOnlyUsersOfProjectsComeBack(t *testing.T) {
 	}
 }
 
-// Every user that Redgres makes comes back. Redis writes the commands in lower case.
+// aclLine is the line of ACL LIST for a user that Redgres makes. Redis writes the commands in
+// lower case.
+func aclLine(t *testing.T, name string, preset redisadmin.NamedPreset) string {
+	t.Helper()
+	client := &redisadmin.MemoryClient{}
+	if _, err := redisadmin.NewService(client).CreateUser(t.Context(), name, name, preset.Preset, preset.QueueKind, nil); err != nil {
+		t.Fatal(err)
+	}
+	rules := client.ACLSetUserCalls[0].Rules // reset on >password ~prefix:* …
+	return "user " + name + " on sanitize-payload " + hashB + " " + strings.ToLower(strings.Join(rules[3:], " "))
+}
+
 func TestEveryPresetComesBack(t *testing.T) {
 	for _, preset := range redisadmin.NamedPresets() {
-		var rules strings.Builder
-		for _, command := range preset.Commands {
-			fmt.Fprintf(&rules, " +%s", strings.ToLower(command))
-		}
-		line := "user shop_1 on sanitize-payload " + hashB + " ~shop:cache:* resetchannels -@all" + rules.String()
+		line := aclLine(t, "shop_1", preset)
 		if got, ok := projectUser("shop_1", strings.Fields(line)[2:]); !ok || got != line {
 			t.Errorf("%s %s: %v %s", preset.Preset, preset.QueueKind, ok, got)
 		}
+		// OPERATIONS.md names a pattern of Bull 4 that an owner can add.
+		line = strings.Replace(line, " -@all", " &shop_1:bull:mails:active* -@all", 1)
+		if got, ok := projectUser("shop_1", strings.Fields(line)[2:]); !ok || got != line {
+			t.Errorf("%s %s with a pattern more: %v %s", preset.Preset, preset.QueueKind, ok, got)
+		}
+	}
+}
+
+// As many as Redgres promises to manage (NFR-003), and more of them than one answer of the
+// console may have.
+func TestAllUsersComeBack(t *testing.T) {
+	model := aclLine(t, "shop-0000", redisadmin.NamedPresets()[0])
+	var list strings.Builder
+	for i := range 10_000 {
+		list.WriteString(strings.ReplaceAll(model, "shop-0000", fmt.Sprintf("shop-%04d", i)) + "\n")
+	}
+	file, names, left, err := userFile("user default on "+hashA+" ~* &* +@all", strings.NewReader(list.String()))
+	if err != nil || len(names) != 10_001 || len(left) != 0 || !strings.HasSuffix(file, list.String()) {
+		t.Errorf("%d users of %d bytes, %d left out, %v", len(names), list.Len(), len(left), err)
 	}
 }
 

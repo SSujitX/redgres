@@ -225,6 +225,7 @@ It answers one question: does anything on this server need the owner?
 - Details, connection URLs and tables load separately, and each can fail alone.
 - Choosing another database, leaving the page, sign-out and session expiry clear the ticket, dialogs, rows, row search and row selection.
 - A cut-off list says so: 500 databases, 500 tables.
+- With hundreds of databases the list does not wait for their sizes. A database that is not measured yet says **Measuring**, and the size comes a moment later without a press.
 
 ### Connection URLs
 
@@ -388,6 +389,8 @@ It answers what the applications store in Redis, and lets the owner correct it.
 ### List and open user
 
 - The list shows each user's preset, key prefix and states: **Disabled**, **Protected**, **Limited**.
+- It has 500 users at once, and **Load more** below it adds the next ones; the line beside it says how many of how many are shown. From 21 users on a search stands above it. It asks the server, so it also finds a user that is not on the page yet. When the next users do not come, those that are there stay.
+- The strip above an open user names the 50 before and after it, as on the page of the databases.
 - Not set up, no answer, a refused password and a refused right have their own messages. None of them looks like an empty list.
 - An open user shows whether it is enabled, what its key prefix reaches in words, how many keys it has stored and about how much memory they take, and its commands and categories. More than 40 commands stand behind **Show all commands**. **Show these keys** opens the Keys page at that prefix.
 - **Stored** says "at least" when two seconds were not enough to see every key, and that the memory is that of the keys it counted. It names databases other than 0, which the page Keys does not show.

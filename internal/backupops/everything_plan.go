@@ -18,6 +18,7 @@ import (
 	"github.com/SSujitX/redgres/internal/backupwork"
 	"github.com/SSujitX/redgres/internal/buildinfo"
 	"github.com/SSujitX/redgres/internal/config"
+	"github.com/SSujitX/redgres/internal/redisadmin"
 	"github.com/SSujitX/redgres/internal/release"
 	"github.com/SSujitX/redgres/internal/securefile"
 	"github.com/jackc/pgx/v5"
@@ -552,7 +553,7 @@ func (c *chosen) users(ctx context.Context) (out oldUsers, err error) {
 		return out, err
 	}
 	defer file.Close()
-	raw, err := io.ReadAll(io.NewSectionReader(file, 0, min(f.Bytes, maxUserList+1)))
+	raw, err := io.ReadAll(io.NewSectionReader(file, 0, min(f.Bytes, redisadmin.MaxUsersBytes+1)))
 	if err != nil {
 		return out, err
 	}

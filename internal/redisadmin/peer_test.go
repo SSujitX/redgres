@@ -48,7 +48,7 @@ func everyWayIn(t *testing.T, svc *Service, cfg config.Config) map[string]error 
 	t.Helper()
 	other, closeOther := svc.client.(goRedisClient).InDatabase(3)
 	defer closeOther()
-	_, list := svc.ListUsers(t.Context())
+	_, list := svc.ListUsers(t.Context(), UserQuery{})
 	_, backup := OpenBackup(t.Context(), cfg)
 	return map[string]error{
 		"Ping": svc.Ping(t.Context()), "ListUsers": list, "OpenBackup": backup,

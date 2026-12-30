@@ -90,7 +90,7 @@ func TestLiveRedisPingStatusACL(t *testing.T) {
 		t.Fatalf("redis_version %q series %q want %q", metrics.Version, series, expected)
 	}
 	t.Logf("redis_version=%s series=%s", metrics.Version, series)
-	if _, err := svc.ListUsers(ctx); err != nil {
+	if _, err := svc.ListUsers(ctx, redisadmin.UserQuery{}); err != nil {
 		t.Fatalf("ListUsers: %v", err)
 	}
 }

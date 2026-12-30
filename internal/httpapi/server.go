@@ -37,7 +37,7 @@ type redisHealth interface {
 	Ping(ctx context.Context) error
 	Status(ctx context.Context) (redisadmin.Metrics, error)
 	Protected(username string) bool
-	ListUsers(ctx context.Context) (redisadmin.UserList, error)
+	ListUsers(ctx context.Context, query redisadmin.UserQuery) (redisadmin.UserList, error)
 	GetUser(ctx context.Context, username string) (redisadmin.User, error)
 	CreateUser(ctx context.Context, username, keyPattern, preset, queueKind string, commands []string) (redisadmin.CreateResult, error)
 	UpdatePermissions(ctx context.Context, username, keyPattern, preset, queueKind string, commands, agreed []string) (redisadmin.UpdateResult, error)
@@ -149,7 +149,7 @@ func New(cfg config.Config, db *sql.DB, assets fs.FS, logger *slog.Logger, postg
 	s.system = hostsystem.Read("")
 	s.stats, s.care, s.careTimes, s.careWake = hoststats.New(), defaultCareHost(), defaultCareTimes, make(chan struct{}, 1)
 	s.careFailures = map[string]*logsFailure{"state": {}, "run": {}, "output": {}, "request": {}}
-	s.extensions = extensionLooks{slot: make(chan struct{}, 1), fresh: extensionsFresh}
+	s.extensions = extensionLooks{slot: make(chan struct{}, 1), fresh: extensionsFresh, rest: extensionsRest}
 	s.backups = newBackups()
 	s.door = newDoorClient()
 	s.alerts = s.newAlerts()

@@ -100,17 +100,15 @@ func dumpText(r *bufio.Reader) (string, error) {
 	return string(text), err
 }
 
-const maxUserList = 16 << 20
-
 // userFile makes a user file: the line of default as this server has it, from its
 // ACL LIST, and the users in that of a backup which Redgres could have made. left has
 // the names of the others.
 func userFile(present string, backup io.Reader) (file string, names []string, left []backupwork.Left, err error) {
-	raw, err := io.ReadAll(io.LimitReader(backup, maxUserList+1))
+	raw, err := io.ReadAll(io.LimitReader(backup, redisadmin.MaxUsersBytes+1))
 	if err != nil {
 		return "", nil, nil, failed(backupwork.FailedInternal, err)
 	}
-	if len(raw) > maxUserList {
+	if len(raw) > redisadmin.MaxUsersBytes {
 		return "", nil, nil, failedf(backupwork.FailedDamaged, "the list of Redis users is too long")
 	}
 	var lines []string
@@ -150,15 +148,16 @@ func userFile(present string, backup io.Reader) (file string, names []string, le
 var redisHash = regexp.MustCompile(`^#[0-9a-f]{64}$`)
 
 // projectUser accepts the rules of an ACL LIST only when Redgres gives them to a user
-// (redisadmin): one password, the keys of one prefix, no channel, and single commands
-// from its list. It writes them again itself, so nothing else comes along.
+// (redisadmin): one password, the keys of one prefix, channels below the same one, and single
+// commands from its list. An owner may add a pattern of channels by hand (OPERATIONS.md), so
+// each of them is looked at. It writes them again itself, so nothing else comes along.
 func projectUser(name string, rules []string) (string, bool) {
 	if redisadmin.ValidateUsername(name) != nil || redisadmin.IsProtectedUsername(name, "") {
 		return "", false
 	}
 	allowed := redisadmin.AllowedCommands()
 	var state, hash, keys string
-	var commands []string
+	var channels, commands []string
 	nothing := false // -@all, before any command
 	for _, rule := range rules {
 		pattern, isPattern := strings.CutPrefix(rule, "~")
@@ -176,6 +175,8 @@ func projectUser(name string, rules []string) (string, bool) {
 				return "", false
 			}
 			keys = rule
+		case strings.HasPrefix(rule, "&"):
+			channels = append(channels, rule)
 		case isCommand && nothing && slices.Contains(allowed, command):
 			commands = append(commands, rule)
 		default:
@@ -185,7 +186,14 @@ func projectUser(name string, rules []string) (string, bool) {
 	if state == "" || hash == "" || keys == "" || len(commands) == 0 {
 		return "", false
 	}
-	return strings.Join(append([]string{"user", name, state, "sanitize-payload", hash, keys, "resetchannels", "-@all"}, commands...), " "), true
+	below := "&" + strings.TrimSuffix(strings.TrimPrefix(keys, "~"), "*")
+	for _, channel := range channels {
+		if !strings.HasPrefix(channel, below) {
+			return "", false
+		}
+	}
+	line := slices.Concat([]string{"user", name, state, "sanitize-payload", hash, keys, "resetchannels"}, channels, []string{"-@all"}, commands)
+	return strings.Join(line, " "), true
 }
 
 // cutText shortens foreign text for a page.

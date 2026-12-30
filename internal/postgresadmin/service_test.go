@@ -19,7 +19,7 @@ func testService(rows []CatalogRow) *Service {
 }
 
 func projectRow(name, owner string) CatalogRow {
-	return CatalogRow{Name: name, Owner: owner, AllowConn: true, SizePretty: "12 MB", SizeBytes: 12582912}
+	return CatalogRow{Name: name, Owner: owner, AllowConn: true}
 }
 
 func TestServiceListFiltersProtected(t *testing.T) {
