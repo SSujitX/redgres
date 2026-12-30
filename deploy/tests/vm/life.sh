@@ -139,10 +139,13 @@ again() {
   bash /root/redgres/install.sh --yes >last.log 2>&1 </dev/null
   rc=$?
   is 'so does the one command from the README' '1 1' "$((rc != 0)) $(tr '\n' ' ' <last.log | grep -c "Redgres $1 is installed already. Nothing was changed.*upgrade.sh")"
+  rc=0
+  updater "$(release "$1")" >last.log 2>&1 </dev/null || rc=$?
+  is 'an update to the same version has nothing to do' '0 1' "${rc} $(grep -c '^result=unchanged$' last.log)"
   picture later
   is 'no file, package, unit, account or rule of the server is another one' '' "$(differs now later)"
   differs now later | head -n 40 | sed 's/^/       /'
-  same 'after three refused installations'
+  same 'after three refused installations and an update to the same version'
 }
 
 # --- updates ---
@@ -262,10 +265,35 @@ cut_install() {
 onward() {
   install_it "$1" || return 1
   picture later
-  # Passwords, keys, certificates and the notes about the installation are new each time.
-  differs smooth later '^files +/(etc/(redgres|pgbouncer|postgresql|ssl/(private|certs))/[^ ]*|var/lib/(redgres|redgres-[a-z]+)/[^ ]*) has other content' >differs.log
+  alike smooth later
+  # Passwords, keys, certificates and the notes about the installation are new each time, and
+  # Redis Insight fills its folder when it runs for a while.
+  differs smooth later '^files +/((etc/(redgres|pgbouncer|postgresql|ssl/(private|certs)|pki/tls/private)|var/lib/redgres(-[a-z]+)?)/[^ ]*|opt/redgres/\.last-settings) has other content|^files +/var/lib/(redgres/redisinsight/|redgres-install/install\.log\.1 )' >differs.log
   is 'the server is the same as after a smooth installation' 0 "$(wc -l <differs.log)"
-  head -n 40 differs.log | sed 's/^/       /'
+  head -n 60 differs.log | sed 's/^/       /'
+  tools
+}
+
+# alike PICTURE...: Docker makes up the names of its network cards, layers and addresses.
+alike() {
+  local name
+  for name in "$@"; do
+    sed -E -i 's/br-[0-9a-f]{12}/a network of Docker/g; s/veth[0-9a-f]+/a card of Docker/g; s/172\.[0-9]+\.[0-9]+\.[0-9]+/an address of Docker/g; s#[0-9a-f]{64}|snapshots/[0-9]+#ID#g' "${name}"/{firewall,kernel,settings,units,ports,docker}
+    for part in firewall kernel settings units ports docker; do LC_ALL=C sort -u -o "${name}/${part}" "${name}/${part}"; done
+  done
+}
+
+# Whether what runs in the two containers answers.
+tools() {
+  local port got=''
+  for port in 5052 5542; do
+    for _ in $(seq 60); do
+      [[ "$(curl -s -m 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:${port}/")" == 000 ]] || { got+="${port} "; break; }
+      sleep 2
+    done
+  done
+  is 'pgAdmin and Redis Insight answer' '5052 5542 ' "${got}"
+  [[ "${got}" == '5052 5542 ' ]] || docker ps -a --format '{{.Names}} {{.Status}}' | sed 's/^/       /'
 }
 
 cut_update() {
@@ -295,7 +323,7 @@ updated() {
   watched updater "$(release "$1")" >last.log 2>&1 </dev/null || rc=$?
   is "the update to $1 comes to its end" "0 $1 active 200" "${rc} $(version_here) $(systemctl is-active redgres) $(answers)"
   [[ "${rc}" -eq 0 ]] || tail -n 30 last.log | ./console.py hide
-  is 'nothing half done is left' '' "$(compgen -G "${app}/releases/.incoming.*"; ls "${app}/.unfinished" 2>/dev/null)"
+  is 'nothing half done is left' '' "$(compgen -G "${app}/releases/.incoming.*"; compgen -G '/tmp/redgres-update.*'; ls "${app}/.unfinished" 2>/dev/null)"
 }
 
 # --- no space, no network ---

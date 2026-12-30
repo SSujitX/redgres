@@ -1,6 +1,6 @@
 # The rehearsal of docs/TESTING.md on real virtual machines: each of the seven systems with
 # its own kernel, its firewall on, SELinux enforcing on AlmaLinux, and a real restart.
-# By hand, before every release. About 25 minutes.
+# By hand, before every release. The cycle "whole" takes about 25 minutes, and "life" about 35.
 name: Install on virtual machines
 
 on:
@@ -55,6 +55,11 @@ jobs:
       matrix:
         system: [almalinux-9, almalinux-10, ubuntu-22.04, ubuntu-24.04, ubuntu-26.04, debian-12, debian-13]
         cycle: [whole]
+        include:
+          # One with apt, ufw and a temporary folder in memory, one with dnf, firewalld, SELinux
+          # and XFS, on which a power cut leaves the most behind.
+          - { system: debian-13, cycle: life }
+          - { system: almalinux-10, cycle: life }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
