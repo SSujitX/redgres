@@ -87,7 +87,7 @@ Compatibility gates:
 5. Role names and Unicode/password bytes round-trip exactly as UTF-8.
 6. Timing/timestamps are not incorrectly treated as credential expiry.
 
-Gates 1, 3, 5 and 6 are tests in `internal/secrets` against tokens made with Python `cryptography==49.0.0` (`internal/secrets/testdata/python49.json`; [Fernet spec](https://github.com/fernet/spec/blob/master/Spec.md)). A token has no age limit. **Gates 2 and 4 are open:** what `secrets.Encrypt` writes is read back in Go only, and no copied production record has been read yet.
+Gates 1, 3, 5 and 6 are tests in `internal/secrets` against tokens made with Python `cryptography==49.0.0` (`internal/secrets/testdata/python49.json`; [Fernet spec](https://github.com/fernet/spec/blob/master/Spec.md)). A token has no age limit. Gate 2 is `TestLiveOldVault` in `integration`: in one table Python reads what Go wrote, and Go reads what Python wrote, with the same version of `cryptography`. The same test gives Redgres a whole vault that the code of the older console made and filled with invented passwords, and compares a checksum of the table before and after everything was shown. **Gate 4 is open:** no copied record of a real server has been read yet, which only its owner can do.
 
 How Redgres uses the vault:
 

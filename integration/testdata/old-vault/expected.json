@@ -1,0 +1,12 @@
+{
+  "cryptography": "49.0.0",
+  "session_secret": "redgres-live-matrix-vault-secret-0",
+  "passwords": {
+    "app_shop": "Vb1-invented_Xq7mTz0LkPd4RwYn8Cs",
+    "App_Blog": "p'a\"ss\\word %s $1 {x}; -- @:/?#&=+",
+    "app_foreign_letters": "Gr\u00fc\u00dfe-\u043f\u0430\u0440\u043e\u043b\u044c-\u5bc6\u7801-\ud83d\udd11",
+    "a": "x",
+    "app_with_the_longest_name_that_postgresql_takes_for_a_role_63_c": "invented-0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ",
+    "app_gone": "invented-password-of-a-deleted-role"
+  }
+}
