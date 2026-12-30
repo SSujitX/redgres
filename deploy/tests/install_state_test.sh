@@ -1427,8 +1427,7 @@ steps='
 t 'an update that does not fit on the disk changes nothing, and says what is missing' "${steps}"'
   program "${W}/from" "backup run, backup restore-job"; echo 1.5.1 >"${W}/from/VERSION"
   # 3 MB and a bit in two places, and the room that has to stay.
-  # One that was cut off has left its files.
-  head -c 3200000 /dev/zero | gzip >"${W}/any.tar.gz"; export TMPDIR="${W}"; mkdir "${W}/redgres-update.aB3dE6"
+  head -c 3200000 /dev/zero | gzip >"${W}/any.tar.gz"; export TMPDIR="${W}"
   redgres_free_mb() { printf 107; }; fails redgres_update_apply "${W}/any.tar.gz"
   said "The disk is too full for this version of Redgres: ${releases} has 107 MB free, and 108 MB are needed. Nothing was changed"
   [[ "$(readlink "${link}")" == "${releases}/1.5.0" && ! -e "${releases}/1.5.1" && -z "$(find "${W}" -maxdepth 1 -name "redgres-update.*")" ]]
@@ -2140,7 +2139,9 @@ t 'only one update or rollback runs at a time' '
   fails redgres_update_apply "${W}/any.tar.gz"; said "another update or rollback of Redgres is running"
   [[ "$(ls -lR "${W}/opt")" == "${before}" ]]
   wait
-  ( redgres_lock_releases; redgres_lock_releases )
+  # What an update that was cut off has unpacked goes, before an update and before a rollback.
+  export TMPDIR="${W}"; mkdir -p "${W}/redgres-update.aB3dE6/installer"
+  ( redgres_lock_releases; redgres_lock_releases ); [[ ! -e "${W}/redgres-update.aB3dE6" ]]
   lock="$(redgres_release_lock_dir)"; [[ "$(stat -c %a "${lock}")" == 700 ]]
   mkdir "${W}/victim"; chmod 755 "${W}/victim"; rm -r "${lock}"; ln -s "${W}/victim" "${lock}"
   fails redgres_lock_releases; said "not the folder"; [[ "$(stat -c %a "${W}/victim")" == 755 && -z "$(ls "${W}/victim")" ]]

@@ -988,6 +988,8 @@ redgres_lock_releases() {
     redgres_die "another update or rollback of Redgres is running on this server${holder}, so nothing was changed. Try again when it is done"
   fi
   printf '%s\n' "$$" >"${dir}/lock"
+  # Of an update that was cut off. Nobody else is at work now.
+  /usr/bin/rm -rf -- "${TMPDIR:-/tmp}"/redgres-update.??????
 }
 
 # Whoever can open a file can lock it, so this one is in a folder that only root can
@@ -1099,8 +1101,6 @@ redgres_update_apply() {
   # A new server has to be right, also when its installation goes on after an error.
   [[ -z "${previous}" || "${REDGRES_LIVE_INSTALL_ACTIVE:-0}" == 1 ]] || REDGRES_SILENT_BEFORE="$(redgres_silent_services)"
 
-  # Of an update that was cut off: the lock says that no other one runs.
-  /usr/bin/rm -rf -- "${TMPDIR:-/tmp}"/redgres-update.??????
   staging="$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/redgres-update.XXXXXX")"
   REDGRES_UPDATE_GUARD=0
   REDGRES_UPDATE_PREVIOUS=""
