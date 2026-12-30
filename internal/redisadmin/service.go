@@ -205,7 +205,7 @@ func (s *Service) CreateUser(ctx context.Context, username, keyPattern, preset, 
 	}
 	rules := buildCreateACLRules(password, pattern, cmds)
 	if err := s.client.ACLSetUser(ctx, username, rules...); err != nil {
-		return CreateResult{}, classifyRedisError(err)
+		return CreateResult{}, notChanged(err)
 	}
 	return CreateResult{
 		User: User{
@@ -333,7 +333,7 @@ func (s *Service) UpdatePermissions(ctx context.Context, username, keyPattern, p
 	}
 	rules := buildUpdateACLRules(pattern, cmds)
 	if err := s.client.ACLSetUser(ctx, username, rules...); err != nil {
-		return UpdateResult{}, classifyRedisError(err)
+		return UpdateResult{}, notChanged(err)
 	}
 	return s.afterUpdate(ctx, username)
 }
@@ -361,7 +361,7 @@ func (s *Service) SetEnabled(ctx context.Context, username string, enabled bool)
 		flag = "on"
 	}
 	if err := s.client.ACLSetUser(ctx, username, flag); err != nil {
-		return UpdateResult{}, classifyRedisError(err)
+		return UpdateResult{}, notChanged(err)
 	}
 	var ended *int64
 	if !enabled {
@@ -385,9 +385,12 @@ func (s *Service) endConnections(ctx context.Context, username string) *int64 {
 
 func (s *Service) afterUpdate(ctx context.Context, username string) (UpdateResult, error) {
 	persisted := s.persistACL(ctx)
-	user, err := s.GetUser(ctx, username)
+	// Redis has made the change. A page that was closed meanwhile does not make it a failure.
+	lookCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), aclSaveTimeout)
+	defer cancel()
+	user, err := s.GetUser(lookCtx, username)
 	if err != nil {
-		return UpdateResult{}, err
+		return UpdateResult{}, ErrOutcomeUnknown
 	}
 	return UpdateResult{User: user, Persisted: persisted}, nil
 }
@@ -464,7 +467,7 @@ func (s *Service) DeleteUser(ctx context.Context, username string) (persisted bo
 	}
 	n, err := s.client.ACLDelUser(ctx, username)
 	if err != nil {
-		return false, classifyRedisError(err)
+		return false, notChanged(err)
 	}
 	if n == 0 {
 		return false, ErrNotFound
@@ -519,6 +522,15 @@ func (s *Service) Status(ctx context.Context) (Metrics, error) {
 	metrics.DBSize = n
 	metrics.LatencyMS = latencyMS
 	return metrics, nil
+}
+
+// notChanged is classifyRedisError for a change. Without an answer nobody knows whether
+// Redis made it.
+func notChanged(err error) error {
+	if errors.Is(err, ErrOutcomeUnknown) {
+		return ErrOutcomeUnknown
+	}
+	return classifyRedisError(err)
 }
 
 // classifyRedisError tells what Redis answered from no answer at all.

@@ -2,6 +2,7 @@ package redisadmin
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -211,5 +212,32 @@ func TestWhatRedisAnswersIsTold(t *testing.T) {
 	svc, _ = openAt(t, closed.addr, "")
 	if err := svc.Ping(t.Context()); err != ErrAuthFailed {
 		t.Fatalf("Ping with a wrong password = %v", err)
+	}
+}
+
+// Redis got the command, and then the line went silent. It may have done it.
+func TestALostAnswerIsToldFromARefusal(t *testing.T) {
+	server := newStandIn(t, "8.12.2")
+	svc, _ := openAt(t, server.addr, "")
+	for name, change := range map[string]func(ctx context.Context) error{
+		"SETUSER": func(ctx context.Context) error { return svc.client.ACLSetUser(ctx, "worker", "off") },
+		"DELUSER": func(ctx context.Context) error {
+			_, err := svc.client.ACLDelUser(ctx, "worker")
+			return err
+		},
+	} {
+		server.set("ACL", "")
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		if err := change(ctx); !errors.Is(err, ErrOutcomeUnknown) {
+			t.Errorf("%s without an answer = %v", name, err)
+		}
+		cancel()
+		server.set("ACL", "-NOPERM User ops_admin has no permissions to run the 'acl' command\r\n")
+		if err := change(t.Context()); err == nil || errors.Is(err, ErrOutcomeUnknown) {
+			t.Errorf("%s that Redis refused = %v", name, err)
+		}
+	}
+	if n := server.times("ACL"); n != 4 {
+		t.Errorf("Redis got %d commands", n)
 	}
 }

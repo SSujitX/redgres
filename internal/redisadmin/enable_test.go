@@ -234,3 +234,42 @@ func assertACLLinePreserved(t *testing.T, lines []string, username, flag string)
 	}
 	t.Fatalf("user %q not in ACL lines %#v", username, lines)
 }
+
+// closedPage is a request that ends as soon as Redis has made the change.
+type closedPage struct {
+	*MemoryClient
+	close context.CancelFunc
+}
+
+func (c closedPage) ACLSetUser(ctx context.Context, username string, rules ...string) error {
+	defer c.close()
+	return c.MemoryClient.ACLSetUser(ctx, username, rules...)
+}
+
+func (c closedPage) ACLList(ctx context.Context) ([]string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return c.MemoryClient.ACLList(ctx)
+}
+
+func TestAChangeStandsWhenThePageIsClosed(t *testing.T) {
+	for name, change := range map[string]func(ctx context.Context, svc *Service) (UpdateResult, error){
+		"disable": func(ctx context.Context, svc *Service) (UpdateResult, error) {
+			return svc.SetEnabled(ctx, "project_a", false)
+		},
+		"permissions": func(ctx context.Context, svc *Service) (UpdateResult, error) {
+			return svc.UpdatePermissions(ctx, "project_a", "project_a", PresetReadOnly, "", nil, nil)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			mem := &MemoryClient{ACLLines: []string{enableACLLine}}
+			got, err := change(ctx, NewService(closedPage{mem, cancel}))
+			if err != nil || got.Username != "project_a" || len(mem.ACLSetUserCalls) != 1 {
+				t.Fatalf("%+v, %v after %d changes", got, err, len(mem.ACLSetUserCalls))
+			}
+		})
+	}
+}
