@@ -380,10 +380,36 @@ redgres_pg_startcluster() {
   redgres_run_quiet 'PostgreSQL start' /usr/bin/pg_ctlcluster "${postgres_version}" main start
 }
 
-# Never re-initialises or drops anything: an existing cluster is reused only
-# with journal evidence, and only if it starts.
+# A cluster that this installation began to make, and on which no PostgreSQL has run yet: it was
+# killed meanwhile, or the power went. Every start leaves postmaster.opts in the folder. Without
+# that file nobody can have put anything into it. ARG: VERSION
+redgres_postgres_half_made() {
+  local dir
+  [[ "$(redgres_journal_get cluster_state || true)" == creating ]] && redgres_postgres_datadir_used "$1" || return 1
+  dir="$(redgres_postgres_datadir "$1")"
+  [[ ! -L "${dir}" && ! -e "${dir}/postmaster.opts" && ! -L "${dir}/postmaster.opts" ]]
+}
+
+# ARG: VERSION. On AlmaLinux the folder itself belongs to the package.
+redgres_drop_half_made_postgres() {
+  local dir
+  dir="$(redgres_postgres_datadir "$1")"
+  if redgres_is_rhel; then
+    redgres_as_postgres /usr/bin/find "${dir}" -mindepth 1 -delete
+  else
+    /usr/bin/rm -rf -- "${dir}" "${REDGRES_PG_ROOT:-}/etc/postgresql/$1/main"
+  fi
+}
+
+# Drops nothing in which data can be: an existing cluster is reused only with journal
+# evidence, and only if it starts. One that never ran is made again.
 redgres_ensure_postgres_cluster() {
   local own="${postgres_version}/main" state row
+  if redgres_postgres_half_made "${postgres_version}"; then
+    redgres_log "the PostgreSQL ${own} cluster was not finished when the earlier run ended; it is made again"
+    redgres_drop_half_made_postgres "${postgres_version}" ||
+      redgres_die "the unfinished PostgreSQL ${own} cluster could not be removed. No PostgreSQL has run on it; remove it with: $(redgres_postgres_drop_command "${postgres_version}")"
+  fi
   state="$(redgres_journal_get cluster_state || true)"
   row="$(redgres_pg_lsclusters | /usr/bin/awk -v v="${postgres_version}" '$1 == v && $2 == "main" { print $4; exit }')"
   if [[ -n "${row}" ]]; then

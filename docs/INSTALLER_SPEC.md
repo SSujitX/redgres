@@ -197,7 +197,7 @@ The installer keeps `/var/lib/redgres-install` (`0700` root), separate from `/et
 
 A resumed run keeps PostgreSQL and PgBouncer as the console set them: it writes neither `listen_addresses` nor the listen and HBA lines of PgBouncer back to closed when they are open, because the rules in `pg_hba.conf` and UFW belong to the same setting. The report says when they are open.
 
-An existing cluster is reused only when the journal says this installer started creating it, and is never re-initialised or dropped. A host with any other PostgreSQL cluster or data directory, or an already installed PgBouncer in `fresh` mode, is refused before the first change.
+An existing cluster is reused only when the journal says this installer started creating it, and is never re-initialised or dropped. One exception: a run that ended while the cluster was being made, by a kill or a power cut, leaves half of it. The next run makes it again when the journal says `cluster_state=creating` and the data folder has no `postmaster.opts`. Every start of PostgreSQL writes that file, so nobody has put anything into a cluster without it. A host with any other PostgreSQL cluster or data directory, or an already installed PgBouncer in `fresh` mode, is refused before the first change.
 
 ## The screen of an upgrade
 

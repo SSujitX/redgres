@@ -177,6 +177,27 @@ t 'the cluster this install created is reused, never created again' '
   redgres_ensure_postgres_cluster
   [[ "$(tr "\n" " " <"${W}/log")" == "create start " ]]
   [[ "$(redgres_journal_get cluster_state)" == created && "$(redgres_manifest_get postgres_cluster)" == 18/main ]]'
+t 'a cluster whose making was cut off is made again, and one that ran is not' '
+  redgres_as_postgres() { "$@"; }; redgres_pg_startcluster() { echo start >>"${W}/log"; return 1; }
+  redgres_journal_begin; redgres_journal_start
+  for REDGRES_OS_FAMILY in debian rhel; do
+    dir="$(redgres_postgres_datadir 18)" conf="${W}/pg/etc/postgresql/18/main"
+    # What initdb and pg_createcluster leave when they are killed. The list has it on AlmaLinux only.
+    mkdir -p "${dir}/base" "${conf}"; echo 18 >"${dir}/PG_VERSION"; : >"${conf}/pg_hba.conf"
+    redgres_pg_lsclusters() { [[ "${REDGRES_OS_FAMILY}" != rhel || ! -e "${dir}/PG_VERSION" ]] || echo "18 main 5432 down"; }
+    redgres_pg_createcluster() { [[ ! -e "${dir}/PG_VERSION" && ! -e "${dir}/base" ]]; echo create >>"${W}/log"; : >"${dir}.made"; }
+    : >"${W}/log"; redgres_journal_set cluster_state creating
+    redgres_ensure_postgres_cluster
+    [[ "$(<"${W}/log")" == create && "$(redgres_journal_get cluster_state)" == created ]]
+    [[ "${REDGRES_OS_FAMILY}" != debian || ! -e "${conf}" ]]
+    # A PostgreSQL has run here: nothing is removed, whatever the record says.
+    mkdir -p "${dir}/base"; echo 18 >"${dir}/PG_VERSION"; : >"${dir}/postmaster.opts"
+    : >"${W}/log"; redgres_journal_set cluster_state creating
+    fails redgres_ensure_postgres_cluster; [[ -e "${dir}/PG_VERSION" && -d "${dir}/base" && "$(<"${W}/log")" != *create* ]]
+    # Nor without the record that this installer began it.
+    rm "${dir}/postmaster.opts"; redgres_journal_set cluster_state created
+    fails redgres_ensure_postgres_cluster; [[ -e "${dir}/PG_VERSION" ]]
+  done'
 t 'resume accepts the ports its own finished steps hold' '
   redgres_port_free() { echo "$1" >>"${W}/ports"; }
   redgres_journal_begin; redgres_journal_start
