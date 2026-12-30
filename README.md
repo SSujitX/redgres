@@ -400,7 +400,7 @@ The console has this help, with every command, under **Documentation**. These ar
 | What you see | What to do |
 |---|---|
 | The service is `failed` or `activating` | `journalctl --namespace=+redgres -u redgres -n 200 --no-pager` |
-| `healthz` is refused | `ss -lntp \| grep 8790`, then the same journal |
+| `healthz` is refused, or does not answer | `ss -lntp \| grep 8790`, then the same journal. `systemd` alone at the port means that the console does not run |
 | Port 8989 does not open | Normal after you signed in at your domain, and on a server installed with 1.3.0 or older, where it closed after 30 minutes. Otherwise your IP address has changed. In each case use [SSH](#first-sign-in) |
 | "The server cannot write its own records" when you sign in | Its disk is full, most often. `du -xh / \| sort -h \| tail -n 20` shows what takes the space, and `journalctl --vacuum-size=100M` shortens the log of the system. Never delete files of PostgreSQL by hand. Then sign in again |
 | You forgot your password | [Set a new one](#a-lost-password) |

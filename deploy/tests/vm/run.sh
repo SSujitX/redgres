@@ -212,6 +212,7 @@ rehearse_whole() {
   step 'twenty websites at once' ./vm/load.sh || true
   step 'PostgreSQL ends by itself' ./vm/inside.sh comes-back || true
   step 'the data after the update' ./vm/console.py data || true
+  step 'an ordinary account and the ports of the console' ./vm/ports.py || true
   step 'a database that was made by hand' ./vm/console.py by-hand || true
   step 'the page Activity after the update' ./vm/console.py activity on || true
   step 'rollback' ./vm/inside.sh rollback "${versions[0]}" || true

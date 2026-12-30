@@ -870,7 +870,7 @@ Reasons: `exit` (the shell ended, with its `code`), `ended` (the owner ended it,
 
 | `id` | What it holds | From |
 |---|---|---|
-| `redgres` | The console and its API | unit `redgres.service`, in its own journal and that of the system |
+| `redgres` | The console and its API, and the job that keeps its ports with root | units `redgres.service`, `redgres-ports.service`, in its own journal and that of the system |
 | `backup` | Backups, restore tests and restores | units `redgres-backup.service`, `redgres-backup-due.service`, `redgres-restore.service`, `redgres-copies.service` |
 | `terminal` | Openings of the terminal | unit `redgres-terminal.service` |
 | `tunnel` | Cloudflare Tunnel | unit `cloudflared-redgres.service` |

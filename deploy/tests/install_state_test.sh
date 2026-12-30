@@ -20,7 +20,7 @@ t() {
   out="$(REPO="${repo}" W="${work}/case" bash -c '
     set -euo pipefail
     script_dir="${REPO}/deploy"
-    for lib in common ui progress pins state questions redis_acl platform platform_rhel mutate limits swap app_install finish backup_units helper_units release; do
+    for lib in common ui progress pins state questions redis_acl platform platform_rhel mutate limits swap app_install finish backup_units helper_units port_units release; do
       [[ ! -f "${REPO}/deploy/lib/${lib}.sh" ]] || source "${REPO}/deploy/lib/${lib}.sh"
     done
     export REDGRES_INSTALL_STATE_DIR="${W}/state" REDGRES_ETC_DIR="${W}/etc" REDGRES_VAR_DIR="${W}/var" REDGRES_PG_ROOT="${W}/pg"
@@ -2626,7 +2626,9 @@ t 'the screen of an upgrade shows everything that was not set up' '
   # In a terminal the rest of what the installer says goes to the log, and nobody reads that.
   eval "$(sed -n "/^redgres_upgrade_notes() {/,/^}/p" "${REPO}/upgrade.sh")"
   grep -ho "redgres_log .*with --repair to try again" "${REPO}"/deploy/lib/*.sh | cut -c14- >"${W}/lines"
-  [[ "$(wc -l <"${W}/lines")" -ge 8 ]]; redgres_upgrade_notes "${W}/lines" | diff "${W}/lines" -'
+  [[ "$(wc -l <"${W}/lines")" -ge 8 ]]; redgres_upgrade_notes "${W}/lines" | diff "${W}/lines" -
+  # The console runs without the door of a tool, and this line says who has it.
+  echo "ports: root could not take 127.0.0.1:5050 for pgadmin" >"${W}/lines"; redgres_upgrade_notes "${W}/lines" | diff "${W}/lines" -'
 t 'what the web process put in the place of a watched file is removed, never followed' '
   export REDGRES_VAR_DIR="${W}/var"; v="${REDGRES_VAR_DIR}"; mkdir -p "${v}/secrets" "${W}/far"; echo mine >"${W}/far/file"
   ln -s "${v}/tls-issue.request" "${v}/tls-issue.request"; ln -s "${W}/far/file" "${v}/postgres-access.request"
