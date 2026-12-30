@@ -2,6 +2,7 @@
 
 Status: Accepted
 Date: 2026-12-28
+Changed: 2026-12-30, what has no limit: the locks ([note](#note-of-2026-12-30-what-has-no-limit))
 Changes: [ADR-020](ADR-020-live-stats-and-server-care.md) (the page says when settings wait for a restart), [ADR-028](ADR-028-extensions-of-postgresql-from-the-console.md) (point 10: which waiting settings hold up a restart for an extension), OPS-001
 
 ## Context
@@ -58,6 +59,16 @@ Servers that run already need this as much as new ones. But a restart of Postgre
 - **PDO of PHP**, and so Laravel, clears a statement with the SQL command `DEALLOCATE` when PHP is older than 8.4 or its libpq older than 17. PgBouncer gave the statement another name, so the command fails and breaks the transaction, and `COMMIT` becomes a rollback that PDO reports as success.
 
 In transaction mode PgBouncer has no setting against either. So the page of a database names both beside its URLs, and the documentation has the setting for each program.
+
+## Note of 2026-12-30: what has no limit
+
+**Locks.** PostgreSQL has one table for the locks of all databases, with a fixed number of places: `max_locks_per_transaction`, times the connections and processes that it allows. With the 200 connections of point 1 that is 14,272 in PostgreSQL 17 and 18, which can take some more from a reserve, and 30,208 in 19. There is no limit for a role. One website that calls `pg_advisory_lock` in a loop, or makes thousands of tables in one transaction, takes all places. The other websites get `out of shared memory`, and nobody can sign in, also not over the ten connections of point 4.
+
+1. **A setting does not help.** A larger table is full a little later, and it counts from a restart. So nothing is raised, and the owner is told in time.
+2. **The check `locks`** (`internal/watch`) reports from 75% on, and from 90% on as serious. A dump of a database with thousands of tables can pass 75% for a while. A message goes out only after three looks in a row, as for the connections. The console names the database and the role that hold the most. The message leaves them out, as every message does.
+3. **The page Activity shows who holds many** from half of the room on, and ends their connections ([ADR-035](ADR-035-what-postgresql-does-now.md#note-of-2026-12-30-when-there-is-no-room-for-locks)).
+4. **Both work when no place is left.** The usual questions do not, because the lists of databases, roles and sessions need a lock themselves, and so does PostgreSQL when it reads a statement for the first time. The console therefore asks for the locks and sessions with functions that need none, on the connection that it keeps for the page. It asks them every minute, so that PostgreSQL knows them before the table is full. A console that starts in the middle of it gets no connection. Then `postgres_down` says with `locks_full` what is wrong, and a restart of PostgreSQL helps, which takes a second or two.
+5. **One look takes 1 to 2 ms, and 60 to 120 ms with 22,000 locks.** PostgreSQL makes the list of all locks for it. While it copies them, which is the smaller part of that, no session gets a new place in the table.
 
 ## Consequences
 

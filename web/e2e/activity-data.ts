@@ -18,6 +18,7 @@ export function session(more: Partial<ActivitySession> & { pid: number }): Activ
     waits: "",
     blocked_by: [],
     blocks: false,
+    locks: 0,
     query: "SELECT id, total FROM orders WHERE customer_id = 4711 ORDER BY created_at DESC",
     cut: false,
     may_end: true,
@@ -39,6 +40,7 @@ export const calmActivity: Activity = {
       { database: "postgres", used: 2, running: 0, open: 0, project: false },
     ],
   },
+  locks: { percent: 1 },
   sessions: [],
   more: false,
 };
@@ -119,6 +121,17 @@ export const stuckActivity: Activity = {
       query: "SELECT pg_sleep(60)",
       waits: "timer",
     }),
+  ],
+};
+
+/** One website takes locks in a loop and does not give them back. Its second connection makes thousands of tables. */
+export const crowdedActivity: Activity = {
+  ...calmActivity,
+  locks: { percent: 96 },
+  sessions: [
+    session({ pid: 5120, locks: 9_214, state: "idle", seconds: 1_310, transaction_seconds: null, query: "SELECT pg_try_advisory_lock($1)" }),
+    session({ pid: 5121, locks: 14_876, seconds: 38, transaction_seconds: 41, query: "CREATE TABLE import_4711 (LIKE orders INCLUDING ALL)" }),
+    session({ pid: 5130, database: "blog", user: "blog", seconds: 6, transaction_seconds: 6 }),
   ],
 };
 
@@ -251,5 +264,13 @@ export const noneLeft = {
     code: "dependency_unavailable",
     message: "All connections of PostgreSQL are in use, so Redgres gets none either. It keeps trying.",
     fields: { reason: "too_many_connections" },
+  },
+};
+
+export const noRoomForLocks = {
+  error: {
+    code: "dependency_unavailable",
+    message: "PostgreSQL has no room for locks left, so Redgres gets no answer from it. It keeps trying.",
+    fields: { reason: "locks_full" },
   },
 };

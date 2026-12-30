@@ -151,6 +151,16 @@ export function Troubleshooting() {
         <Cmd id="postgres-connection-limit" />
         <Cmd id="postgres-terminate" />
       </Case>
+      <Case see="An application says “out of shared memory”">
+        <p>
+          One website has taken all the room that PostgreSQL has for locks. The page <Ui>Activity</Ui> shows which one,
+          works also then, and ends its connections. See{" "}
+          <DocLink to="postgres-slow" at="The room for locks is used up">
+            The room for locks is used up
+          </DocLink>
+          .
+        </p>
+      </Case>
       <Case see="Everything that uses the database is slow">
         <p>
           The page <Ui>Activity</Ui> shows what runs, who keeps others waiting, and stops it. See{" "}

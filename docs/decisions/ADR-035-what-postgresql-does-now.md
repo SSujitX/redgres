@@ -2,6 +2,7 @@
 
 Status: Accepted
 Date: 2026-12-28
+Changed: 2026-12-30, who fills the room for locks (points 1, 6 and 11, [note](#note-of-2026-12-30-when-there-is-no-room-for-locks))
 Changes: [ADR-028](ADR-028-extensions-of-postgresql-from-the-console.md) (points 7 and 8: `pg_stat_statements` also in the database `postgres`, for its counters). New requirement PG-016.
 
 ## Context
@@ -30,6 +31,15 @@ What makes this more than a list:
 11. **A connection of its own, opened at the start and kept.** The page asks through one connection that the console holds from the start on, with a limit of 2.5 seconds for each statement. So it goes on working when the websites have taken all others. A browser that leaves the page breaks off its request and not the question to PostgreSQL: a question that is broken off costs the connection, and on a full server a website takes the place at once. PostgreSQL ends a slow statement itself, and the console gives up on a whole look only after 12 seconds, which means that PostgreSQL does not answer at all. If even that one is gone, for example after a restart of PostgreSQL in the middle of such a storm, the page says that no connection is left, and keeps trying.
 12. **Measuring holds nobody up.** The console measures the databases one after the other, the largest first, with a limit for each and for all together, and stops when the rest cannot hold a table for the list. A table that is locked, or whose lock somebody waits for, counts with the size that PostgreSQL noted last, so the measuring does not wait in the same line as the website. A database that cannot be measured is named, and the others are measured all the same: it does not answer in time, it is closed to Redgres, or it has as many connections as somebody allowed it, which its own user can set to none. Partitions count for the table they belong to. A table is called out when it has at least 10,000 deleted rows and more than twice as many as PostgreSQL normally leaves before it clears them.
 13. **What the owner points at does not move.** Every three seconds the list is another one. While the pointer or the keyboard is in it, every row keeps its place, what is over says so, and new ones come below. A row stands for the transaction or the query, as in point 6, so a job that runs one query after the other keeps its row. Whoever keeps others waiting is always shown, also below a list that is cut short. Otherwise what is over stays for one more look.
+
+## Note of 2026-12-30: when there is no room for locks
+
+One website can take every place that PostgreSQL has for locks ([ADR-033](ADR-033-limits-for-many-websites.md#note-of-2026-12-30-what-has-no-limit)). Up to 1.6.2 the page then got an error itself. It read `pg_stat_activity`, `pg_roles` and `pg_database`, and each of them needs a lock.
+
+- **Right now** also shows who holds many locks, from half of the room on: everybody with a hundredth of it or more. They stand after those that keep others waiting. A session that only holds locks runs nothing and has no transaction, so it was not on the page before.
+- **End connection** wants the same connection for such a session, not the same transaction as in point 6. The locks of `pg_advisory_lock` belong to the connection and stay when a transaction is over.
+- **The page asks functions and not the views,** and the statements are those that the check `locks` has run on the same connection every minute. So PostgreSQL has their plans and needs no lock. The names of databases and roles, and which of them belong to projects, are those of the last look that got an answer, at most a minute or so before. A database that was made after that has no name on the page until there is room again, and its sessions have no button.
+- What may be ended has not changed (point 5). PostgreSQL checks in the same statement that it is the same session.
 
 ## Consequences
 

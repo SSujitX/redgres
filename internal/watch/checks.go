@@ -18,6 +18,8 @@ const (
 	fullDiskPercent  = 5
 	manyConnections  = 90 // percent, as on the page Activity
 	allConnections   = 97
+	manyLocks        = 75 // percent; the page Activity names who holds them from 50 on
+	allLocks         = 90
 	fullMemory       = 90 // percent
 	memoryTime       = 10 * time.Minute
 	fullRedis        = 90 // percent
@@ -55,6 +57,7 @@ type Facts struct {
 
 	// Connections of PostgreSQL. most is what websites can have, without the reserved ones.
 	Connections func(ctx context.Context) (used, most int, err error)
+	Locks       func(ctx context.Context) (LockState, error)
 	RedisState  func(ctx context.Context) (RedisState, error)
 	Disks       func(ctx context.Context) ([]Disk, error)
 	Memory      func(ctx context.Context) ([]Sample, error)
@@ -65,6 +68,13 @@ type Facts struct {
 	// SignIns are the ones after an entry of the audit log, oldest first, and the newest
 	// entry there is. Without an entry yet, after is 0 and only the newest one counts.
 	SignIns func(ctx context.Context, after int64) (list []SignIn, newest int64, err error)
+}
+
+// LockState is how much of the room is taken that PostgreSQL has for the locks of all
+// databases together, and who holds the most.
+type LockState struct {
+	Percent        int
+	Database, User string
 }
 
 type RedisState struct {
@@ -175,6 +185,7 @@ var questions = []question{
 			return [2]int{used, most}, err
 		}
 	}, judgeConnections, Connections),
+	fact("locks", 0, func(f *Facts) func(context.Context) (LockState, error) { return f.Locks }, judgeLocks, Locks),
 	fact("redis_state", 0, func(f *Facts) func(context.Context) (RedisState, error) { return f.RedisState }, judgeRedis, RedisFull, RedisSave),
 	fact("disks", 0, func(f *Facts) func(context.Context) ([]Disk, error) { return f.Disks }, judgeDisks, DiskDatabases, DiskBackups, DiskSystem),
 	fact("memory", 0, func(f *Facts) func(context.Context) ([]Sample, error) { return f.Memory }, judgeMemory, Memory),
@@ -248,6 +259,17 @@ func judgeConnections(n [2]int, _ time.Time) []answer {
 	if percent >= manyConnections {
 		a.is, a.level, a.params = bad, Look, Params{Percent: percent, Used: used, Most: most}
 		if percent >= allConnections {
+			a.level = Serious
+		}
+	}
+	return []answer{a}
+}
+
+func judgeLocks(l LockState, _ time.Time) []answer {
+	a := answer{id: Locks, is: good}
+	if l.Percent >= manyLocks {
+		a.is, a.level, a.params = bad, Look, Params{Percent: min(l.Percent, 100), Database: l.Database, User: l.User}
+		if l.Percent >= allLocks {
 			a.level = Serious
 		}
 	}

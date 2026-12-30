@@ -1,12 +1,12 @@
-import { fetchActivity, type Activity } from "../../api/activity";
+import { fetchActivity, type Activity, type Lack } from "../../api/activity";
 
 export type ActivityView = {
   /** The last answer. Null until there is one. */
   now: Activity | null;
   /** Why the last question got no answer, or empty. */
   problem: string;
-  /** PostgreSQL has no connection left, also none for this page. */
-  full: boolean;
+  /** What PostgreSQL has none left of, also none for this page. */
+  lack: Lack;
   live: "on" | "off" | "retrying";
 };
 
@@ -16,7 +16,7 @@ const answerWithin = 10_000;
 
 /** Asks what PostgreSQL does every three seconds, one question at a time, and only while somebody looks. */
 export class ActivityReader {
-  private view: ActivityView = { now: null, problem: "", full: false, live: "on" };
+  private view: ActivityView = { now: null, problem: "", lack: "", live: "on" };
   private readonly listeners = new Set<() => void>();
   private following = true;
   private stopped = true;
@@ -82,7 +82,7 @@ export class ActivityReader {
     const request = new AbortController();
     this.request = request;
     const limit = window.setTimeout(() => request.abort(), answerWithin);
-    const { value, problem, full } = await fetchActivity(this.view.now !== null, request.signal);
+    const { value, problem, lack } = await fetchActivity(this.view.now !== null, request.signal);
     window.clearTimeout(limit);
     if (this.request !== request) {
       return;
@@ -94,7 +94,7 @@ export class ActivityReader {
     }
     this.once = false;
     const live = !this.following ? "off" : value ? "on" : "retrying";
-    this.set(value ? { now: value, problem, full, live } : { problem, full, live });
+    this.set(value ? { now: value, problem, lack, live } : { problem, lack, live });
     this.schedule(value ? every : everyWhenFailing);
   }
 }

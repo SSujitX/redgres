@@ -37,8 +37,9 @@ const staysWhileStill = 10;
 const longestFirst = (a: ActivitySession, b: ActivitySession) => b.seconds - a.seconds || a.pid - b.pid;
 
 /**
- * Who is to blame stands first: those that keep others waiting, each with the ones that wait for it. Then the
- * transactions that somebody left open, then what runs for long. The longest first, so new ones come at the end.
+ * Who is to blame stands first: those that keep others waiting, each with the ones that wait for it, and those that fill
+ * the room for locks. Then the transactions that somebody left open, then what runs for long. The longest first, so new
+ * ones come at the end.
  */
 function inOrder(sessions: ActivitySession[]): ActivityRow[] {
   const sorted = [...sessions].sort(longestFirst);
@@ -71,6 +72,10 @@ function inOrder(sessions: ActivitySession[]): ActivityRow[] {
   sorted.filter((session) => session.blocks && !isHeld(session)).forEach(add);
   // Two that wait for each other have no beginning. PostgreSQL ends one of them after a second.
   sorted.filter((session) => session.blocks || isHeld(session)).forEach(add);
+  sorted
+    .filter((session) => session.locks > 0)
+    .sort((a, b) => b.locks - a.locks)
+    .forEach(add);
   sorted.filter((session) => session.state === "open").forEach(add);
   sorted.forEach(add);
   return rows;

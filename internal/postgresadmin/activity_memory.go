@@ -24,6 +24,8 @@ type MemoryActivity struct {
 	UsesErr   map[string]error
 	Measured  []string // the databases that were measured, in this order
 	BeforeEnd func()   // runs between the question and the signal
+	LocksUsed LockUse
+	LocksErr  error
 }
 
 func (m *MemoryActivity) ActivityNow(context.Context) (ActivityFacts, error) {
@@ -85,3 +87,5 @@ func (m *MemoryActivity) LargestTables(_ context.Context, database string, _ int
 	m.Measured = append(m.Measured, database)
 	return m.Uses[database], m.UsesErr[database]
 }
+
+func (m *MemoryActivity) LockUse(context.Context) (LockUse, error) { return m.LocksUsed, m.LocksErr }

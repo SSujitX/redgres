@@ -178,7 +178,7 @@ Success `200`:
 }
 ```
 
-`components` is always an array of length 5 in this fixed order, never `null`. `state` is one of `ok`, `unavailable`, `not_configured`, and for `tool_links` also `set_up`. `reason` is omitted except when `state` is `unavailable`, in which case it is `"unreachable"`, or, when the service runs and has answered, `"too_many_connections"` (SQLSTATE 53300, or PgBouncer or Redis has no place left), `"starting"` (57P03, starting or stopping; `LOADING`, Redis reads its data), `"auth_failed"` or `"permission_denied"`, for `postgres_direct` and `redis` `"wrong_version"` (one that this release does not support, or another than the settings expect), and for `redis` `"busy"` (`BUSY`, the script of an application does not end). The payload never includes host, port, DSN, password, token, SQL, driver text, `err.Error()`, version, uptime, or URLs.
+`components` is always an array of length 5 in this fixed order, never `null`. `state` is one of `ok`, `unavailable`, `not_configured`, and for `tool_links` also `set_up`. `reason` is omitted except when `state` is `unavailable`, in which case it is `"unreachable"`, or, when the service runs and has answered, `"too_many_connections"` (SQLSTATE 53300, or PgBouncer or Redis has no place left), `"starting"` (57P03, starting or stopping; `LOADING`, Redis reads its data), `"auth_failed"` or `"permission_denied"`, for `postgres_direct` `"locks_full"` (SQLSTATE 53200 where PostgreSQL takes a lock: it has no room for one more, so nobody can sign in), for `postgres_direct` and `redis` `"wrong_version"` (one that this release does not support, or another than the settings expect), and for `redis` `"busy"` (`BUSY`, the script of an application does not end). The payload never includes host, port, DSN, password, token, SQL, driver text, `err.Error()`, version, uptime, or URLs.
 
 Independent checks, all at the same time, each with a limit of 2s:
 
@@ -194,12 +194,12 @@ Independent checks, all at the same time, each with a limit of 2s:
 
 | Field | Meaning |
 |---|---|
-| `id` | `records_down`, `postgres_down`, `pgbouncer_down`, `redis_down`, `disk_databases`, `disk_backups`, `disk_system`, `redis_save`, `redis_full`, `connections`, `memory`, `backup`, `backup_outside`, `copy`, `certificate`, `domain_token`, `console_open`, `restart`, `updates`, `pgadmin_down`, `redis_insight_down`, `messages`, `password_known`, `sign_ins_refused` or `new_address`. There can be more in a later version |
+| `id` | `records_down`, `postgres_down`, `pgbouncer_down`, `redis_down`, `disk_databases`, `disk_backups`, `disk_system`, `redis_save`, `redis_full`, `connections`, `locks`, `memory`, `backup`, `backup_outside`, `copy`, `certificate`, `domain_token`, `console_open`, `restart`, `updates`, `pgadmin_down`, `redis_insight_down`, `messages`, `password_known`, `sign_ins_refused` or `new_address`. There can be more in a later version |
 | `level` | `serious` does not work or stops soon, `look` can wait a day, `note` is good to know and no fault: a sign-in from a new address, or what the owner may have chosen |
 | `since` | When it began |
-| `params` | Only what the check has: `percent` (free on a disk, used of the rest), `bytes` (free), `holds` (what is on the disk; of a backup that is incomplete `redis` and `records`, which it lacks), `used` and `most` (connections), `count`, `security`, `reason` (of a backup `none`, `late`, `failed`, `incomplete`, `test_failed`, `untested`; of a copy `failed`, `late`, `none`; of `messages` `settings`, when the file with the settings cannot be read), `address` (of a sign-in; for a key only with `audit.read`), `days` (so far back nobody signed in from it), `at` (of the last backup, copy or sign-in, or the end of the certificate), `ways` (the kinds of ways that messages do not arrive on) |
+| `params` | Only what the check has: `percent` (free on a disk, used of the rest), `bytes` (free), `holds` (what is on the disk; of a backup that is incomplete `redis` and `records`, which it lacks), `used` and `most` (connections), `database` and `user` (who holds the most locks, when that is known; for a key only with `postgres.read`), `count`, `security`, `reason` (of a backup `none`, `late`, `failed`, `incomplete`, `test_failed`, `untested`; of a copy `failed`, `late`, `none`; of `messages` `settings`, when the file with the settings cannot be read), `address` (of a sign-in; for a key only with `audit.read`), `days` (so far back nobody signed in from it), `at` (of the last backup, copy or sign-in, or the end of the certificate), `ways` (the kinds of ways that messages do not arrive on) |
 
-`params.reason` of `postgres_down`, `pgbouncer_down` and `redis_down` is that of the component, and is there only when the service runs and refuses: `too_many_connections`, `starting`, `auth_failed`, `permission_denied`, `wrong_version` or `busy`. That of `certificate` is there when programs refuse the certificate now: `other` or `no_tls`. `used` and `most` count the connections that websites can have, without the reserved ones.
+`params.reason` of `postgres_down`, `pgbouncer_down` and `redis_down` is that of the component, and is there only when the service runs and refuses: `too_many_connections`, `locks_full`, `starting`, `auth_failed`, `permission_denied`, `wrong_version` or `busy`. That of `certificate` is there when programs refuse the certificate now: `other` or `no_tls`. `used` and `most` count the connections that websites can have, without the reserved ones.
 
 This GET is not a mutation and does not write an audit event.
 
@@ -1961,7 +1961,7 @@ PostgreSQL is asked for what it offers (`pg_available_extensions`) over the conn
 
 What PostgreSQL does right now, what takes the most time and room, and the two ways to stop something. The three reads need a session or a key with `postgres.read` and no CSRF, have the MCP tools `redgres_postgres_activity`, `redgres_postgres_slow_queries` and `redgres_postgres_largest_tables`, answer with `Cache-Control: no-store` and write no audit event. The two actions are for the console only.
 
-**GET `/api/v1/postgres/activity`** has every query that runs for longer than a second, every transaction in which nothing has run for longer than a minute, and every session that keeps another one waiting. A page that stays open adds `?live=1`.
+**GET `/api/v1/postgres/activity`** has every query that runs for longer than a second, every transaction in which nothing has run for longer than a minute, every session that keeps another one waiting, and the ones that hold many locks once half of the room for them is taken. A page that stays open adds `?live=1`.
 
 ```json
 {
@@ -1971,12 +1971,13 @@ What PostgreSQL does right now, what takes the most time and room, and the two w
     "used": 34, "max": 100, "kept": 3,
     "databases": [ { "database": "shop", "used": 21, "running": 2, "open": 1, "project": true } ]
   },
+  "locks": { "percent": 12 },
   "sessions": [
     {
       "id": "4242-1766916600000000-1766917039000000-1766917810000000", "pid": 4242, "who": "project",
       "database": "shop", "user": "shop_app", "program": "psql", "client": "10.20.0.7",
       "state": "open", "seconds": 742, "transaction_seconds": 771, "waits": "",
-      "blocked_by": [], "blocks": true,
+      "blocked_by": [], "blocks": true, "locks": 0,
       "query": "UPDATE products SET label = '…' WHERE id = 1207", "cut": false, "may_end": true
     }
   ],
@@ -1989,14 +1990,16 @@ What PostgreSQL does right now, what takes the most time and room, and the two w
 |---|---|
 | `sees_all` | False when PostgreSQL hides the sessions of the roles that `redgres_admin` is no member of. It has not been given `pg_read_all_stats` then |
 | `connections` | `used` counts the connections of programs. Of `max`, `kept` are for Redgres and for root. `databases` has the ones of each database: all, those that run a query, and those with an open transaction in which nothing runs. `project` says that the console manages it |
-| `sessions` | At most 200. Those that keep others waiting come first. `more` says that there are more |
-| `sessions[].id` | Names this connection, its transaction and its query: the process ID, then when each began, in microseconds, and 0 without a transaction. The two actions take it |
+| `locks` | `percent` is how much is taken of the room that PostgreSQL has for the locks of all databases together |
+| `sessions` | At most 200: those that keep others waiting, then from half of that room on those that hold a hundredth of it or more, then what runs for longer than a second or was left open. `more` says that there are more |
+| `sessions[].id` | Names this connection, its transaction and its query: the process ID, then when each began, in microseconds, and 0 without a transaction. It is also 0 where `locks` is not 0, because such a lock can outlive the transaction. The two actions take it |
 | `sessions[].who` | `project`, or what it is instead: `redgres` (the console itself), `administrator`, `vacuum`, `restore` (a backup or a restore), `replication`, `system`, `by_hand` (a program whose user was made by hand, so `redgres_admin` has no rights on it) or `other` |
 | `sessions[].client` | An address, or `local` |
 | `sessions[].state` | `running`, `open` (a transaction in which nothing runs), `idle` or `unknown` |
 | `sessions[].seconds` | For how long that has been so. `transaction_seconds` is for how long its transaction has been open, `null` without one |
 | `sessions[].waits` | `lock` (another session), `disk`, `client` (its program does not take the answer), `timer` (`pg_sleep`), `internal`, or empty |
 | `sessions[].blocked_by` | The process IDs it waits for. 0 is a prepared transaction that nobody finished |
+| `sessions[].locks` | How many locks it holds, while more than half of the room is taken and these are at least a hundredth of it. Otherwise 0 |
 | `sessions[].query` | The start of the query that runs, or of the last one, in one line of at most 600 characters. Everything in quotes is `'…'`, and comments are left out. `cut` says that it goes on. A request with a key gets it only where `who` is `project` and the console manages the database, and an empty text elsewhere |
 | `sessions[].may_end` | It belongs to a project, so the owner can stop it |
 
@@ -2034,8 +2037,8 @@ What PostgreSQL does right now, what takes the most time and room, and the two w
 |---|---|
 | `400 validation_error` | The ID has another form |
 | `403 protected_resource` | The session does not belong to a project, or its user was made by hand |
-| `409 conflict` | With `cancel`: the query is over, or none runs. With `end`: the connection is over, or it does something else now: neither its transaction nor its query is the one of the ID. The message says which. Nothing was stopped |
-| `503 dependency_unavailable` | PostgreSQL did not answer. When all its connections are in use, the message says so, and `fields.reason` is `too_many_connections`. That is so for the three reads, too |
+| `409 conflict` | With `cancel`: the query is over, or none runs. With `end`: the connection is over, or it does something else now: neither its transaction nor its query is the one of the ID, others do not wait for it, and it does not hold many locks. The message says which. Nothing was stopped |
+| `503 dependency_unavailable` | PostgreSQL did not answer. When all its connections are in use, the message says so, and `fields.reason` is `too_many_connections`. It is `locks_full` when PostgreSQL has no room for locks and the console no connection from before. That is so for the three reads, too |
 
 Each of the two is an audit event, also when it was refused: the database, the user, for how many seconds, and whether it stopped. The text of the query is in none.
 

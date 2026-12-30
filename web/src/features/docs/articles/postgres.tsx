@@ -871,6 +871,13 @@ echo $pdo->query('SELECT now()')->fetchColumn();`}
           </DocLink>
           .
         </Term>
+        <Term name="Out of shared memory">
+          One website has taken all the room that PostgreSQL has for locks. See{" "}
+          <DocLink to="postgres-slow" at="The room for locks is used up">
+            The room for locks is used up
+          </DocLink>
+          .
+        </Term>
       </Terms>
       <Cmd id="postgres-ready" />
       <Cmd id="postgres-connections" />
@@ -1495,6 +1502,35 @@ export function PostgresSlow() {
       </ol>
       <p>In a hurry this ends all connections of one user. Its application connects again:</p>
       <Cmd id="postgres-terminate-user" />
+      <H2>The room for locks is used up</H2>
+      <p>
+        PostgreSQL has room for a fixed number of locks. All databases share it, and there is no limit for one user.
+        When one website has taken all of it, the others get the error “out of shared memory”, and nobody can sign in
+        any more. The hint that comes with it names <code>max_locks_per_transaction</code>.
+      </p>
+      <p>
+        From half of the room on, the page shows who holds many of them: <b>Holds 9,000 locks</b>. Choose{" "}
+        <Ui>End connection</Ui>, and they are free again. Redgres keeps a connection of its own for this page, so it
+        works also when there is no room left. If it gets no answer all the same, restart PostgreSQL on the page{" "}
+        <Ui>Updates and clean-up</Ui>. That ends all connections.
+      </p>
+      <p>Then look at the application, or it takes them again. These need many locks:</p>
+      <ul>
+        <li>
+          <code>pg_advisory_lock</code>, when the program does not give the locks back. They last as long as the
+          connection. Those of <code>pg_advisory_xact_lock</code> end with the transaction.
+        </li>
+        <li>
+          One transaction that makes, changes or deletes thousands of tables or partitions. Let it do fewer at once.
+        </li>
+        <li>A dump of a database with many thousands of tables. It needs one lock for each, until it is done.</li>
+      </ul>
+      <p>
+        If your data needs that many, give PostgreSQL more room. The number counts from its next restart, on the page{" "}
+        <Ui>Updates and clean-up</Ui>:
+      </p>
+      <Cmd id="postgres-shell" />
+      <Example title="In psql">{"ALTER SYSTEM SET max_locks_per_transaction = 256;"}</Example>
       <H2>What takes the most time</H2>
       <p>
         A query that takes a hundredth of a second and runs a million times costs more than one slow report.{" "}

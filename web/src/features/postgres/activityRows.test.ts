@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ActivitySession } from "../../api/activity";
 import { arrange, shortened, type ActivityRow } from "./activityRows";
-import { almostFull, connectionsFor, detail, lengths, matter, runsNow, situation, took } from "./activityText";
+import { almostFull, connectionsFor, detail, fewLocksLeft, lengths, matter, runsNow, situation, took } from "./activityText";
 
 function session(pid: number, more: Partial<ActivitySession> = {}): ActivitySession {
   return {
@@ -18,6 +18,7 @@ function session(pid: number, more: Partial<ActivitySession> = {}): ActivitySess
     waits: "",
     blocked_by: [],
     blocks: false,
+    locks: 0,
     query: "SELECT 1",
     cut: false,
     may_end: true,
@@ -57,6 +58,33 @@ describe("the order", () => {
       "Its query began 20 seconds ago.",
     ]);
     expect(situation(rows)).toBe("1 connection keeps 3 others waiting.");
+  });
+
+  it("puts who fills the room for locks right behind them, the one with the most first", () => {
+    const rows = arrange(
+      [
+        session(1, { state: "open", seconds: 80 }),
+        session(2, { id: "2-1-0-1", state: "idle", seconds: 700, transaction_seconds: null, locks: 300 }),
+        session(3, { id: "3-1-0-1", seconds: 90, locks: 9000 }),
+        waiting(5, [4]),
+        session(4, { id: "4-1-0-1", state: "idle", transaction_seconds: null, blocks: true, locks: 400 }),
+      ],
+      [],
+      false,
+    );
+    expect(pids(rows)).toEqual(["4", ">5", "3", "2", "1"]);
+    expect(rows.map((row) => [matter(row, named(rows)), detail(row)])).toEqual([
+      ["Keeps 1 other waiting", "It holds 400 locks. It holds a lock for its whole connection, outside of a transaction."],
+      ["Waits for process 4 of user_4", "Its query began 5 seconds ago."],
+      ["Holds 9,000 locks", "Its query has been running for 1 minute."],
+      ["Holds 300 locks", "Nothing runs in it."],
+      ["Transaction left open for 1 minute", "Nothing runs in it. Its program did not end it."],
+    ]);
+    expect(situation(rows)).toBe("1 connection keeps 1 other waiting.");
+    expect(situation(rows.slice(2))).toBe("2 connections hold many locks.");
+    expect(lengths(rows[3].session)).toEqual([["Locks", "300"]]);
+    // It runs one query after the other, and stays the same row.
+    expect(pids(arrange([session(2, { id: "2-1-0-7", locks: 300 })], rows.slice(3, 4), false))).toEqual(["2"]);
   });
 
   it("loses nobody: not two that wait for each other, nor one whose holder is not there", () => {
@@ -207,6 +235,7 @@ it("counts the connections that websites can get", () => {
   const now = (used: number) => ({ connections: { used, max: 100, kept: 3, databases: [] } });
   expect(connectionsFor(now(1))).toBe(97);
   expect([almostFull(now(87)), almostFull(now(88))]).toEqual([false, true]);
+  expect([74, 75].map((percent) => fewLocksLeft({ locks: { percent } }))).toEqual([false, true]);
 });
 
 it("writes a time as exactly as one can compare it", () => {
