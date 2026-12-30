@@ -533,6 +533,15 @@ t 'postgresql-common is renewed when the lists are there, and before the first P
   [[ "$(sed -n "/^install postgresql-common/,/^install postgresql-18/p" "${W}/log" | tr "\n" ";")" == "install postgresql-common;no cluster;repository;lists;newest;install postgresql-client-18;install postgresql-18;" ]]
   : >"${W}/log"; PKGS=" "; RC=1; fails redgres_live_install; said "apt-get failed"
   if grep "postgresql.*18" "${W}/log"; then exit 1; fi'
+t 'a PgBouncer older than the tested ones is refused before the first package of the server' "${docker_host}"'
+  redgres_apt_candidate() { [[ "$1" == pgbouncer ]] || { echo 1; return; }; [[ -n "${OLD}" ]] && echo "${OLD}"; }
+  for OLD in 1.22.0-1build4 1.26.1-1.pgdg24.04+1 ""; do
+    : >"${W}/log"; PKGS=" "; fails redgres_live_install
+    if [[ -n "${OLD}" ]]; then said "have PgBouncer ${OLD}, and Redgres needs 1.26.2 or newer"; else said "have no PgBouncer"; fi
+    if grep "18\|docker\|pgbouncer" "${W}/log"; then exit 1; fi
+  done
+  rm -r "${W}/state"; OLD=1.22.0-1build4 pgbouncer_mode=disabled; ( redgres_live_install ) >/dev/null
+  grep -qx "install postgresql-18" "${W}/log"; if grep pgbouncer "${W}/log"; then exit 1; fi'
 # Debian 13. HERE has the installed packages with their versions, HELD those that the owner holds back.
 # OFFER is what the lists have, and FROM is where they are from.
 postgres_common='

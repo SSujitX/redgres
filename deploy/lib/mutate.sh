@@ -2103,6 +2103,11 @@ redgres_live_packages() {
   redgres_package_refresh || redgres_die "$(redgres_package_refresh_command) failed"
   redgres_part 31
   redgres_newest_postgres_common || redgres_die "${tool}"
+  if [[ "${pgbouncer_mode}" == "fresh" ]]; then # the sooner it is refused, the less is left behind
+    pgbouncer="$(redgres_package_candidate pgbouncer)" || redgres_die 'the package sources have no PgBouncer'
+    redgres_pgbouncer_is_tested "${pgbouncer}" ||
+      redgres_die "the package sources have PgBouncer ${pgbouncer}, and Redgres needs $(redgres_lowest_pgbouncer) or newer. It comes from the PostgreSQL project: look at the package sources of this server"
+  fi
   packages="$(redgres_postgres_packages "${postgres_version}")"
   for pkg in $(/usr/bin/tac <<<"${packages}"); do
     # The server comes last and takes longest.
@@ -2115,9 +2120,6 @@ redgres_live_packages() {
   redgres_install_docker_packages || redgres_die "${tool}"
   redgres_part 100
   if [[ "${pgbouncer_mode}" == "fresh" ]]; then
-    pgbouncer="$(redgres_package_candidate pgbouncer)" || redgres_die 'the package sources have no PgBouncer'
-    redgres_pgbouncer_is_tested "${pgbouncer}" ||
-      redgres_die "the package sources have PgBouncer ${pgbouncer}, and Redgres needs $(redgres_lowest_pgbouncer) or newer. It comes from the PostgreSQL project: look at the package sources of this server"
     redgres_manifest_set pgbouncer 1
     redgres_package_install pgbouncer || redgres_die "${tool}"
   fi
