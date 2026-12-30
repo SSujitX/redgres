@@ -261,6 +261,20 @@ cut_install() {
   return 1
 }
 
+# AlmaLinux calls what a killed dnf brought chosen by hand, like what the owner installs. He does
+# that before the installation goes on, and removes Redgres instead. His package has to stay.
+owner_between() {
+  local name
+  [[ "${ID}" == almalinux ]] || { echo '       only on AlmaLinux: apt has written down what comes'; return 0; }
+  name="$(choose_packages | head -n 1)"
+  try "the owner installs ${name}" dnf -y install "${name}" || return 1
+  cp /root/redgres/uninstall.sh uninstall.sh
+  try 'the uninstall' bash uninstall.sh -y || return 1
+  [[ -d /root/redgres ]] || clone
+  holds "${name} is still there" rpm -q "${name}"
+  try "the owner removes ${name}" dnf -y --setopt=clean_requirements_on_remove=False remove "${name}"
+}
+
 # After a power cut nobody knows what is whole in the images, so the next run gets them again.
 reloaded() { holds 'after the power cut the images were loaded again' grep -q 'the images are loaded once more' "${record}/install.log"; }
 
@@ -528,6 +542,6 @@ case "${command}" in
   begin-update) updater "$(release "$1")" ;;
   older-redis) older_redis ;;
   tunnel) connector "$1" ;;
-  picture | keep | same | again | tampered | proof | cut_install | reloaded | onward | cut_update | woke | updated | back | full | crowded | offline | unplugged | clutter | tidy | pinned) "${command}" "$@" ;;
+  picture | keep | same | again | tampered | proof | cut_install | owner_between | reloaded | onward | cut_update | woke | updated | back | full | crowded | offline | unplugged | clutter | tidy | pinned) "${command}" "$@" ;;
   *) exit 2 ;;
 esac

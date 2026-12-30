@@ -77,6 +77,7 @@ cut_off() {
   step 'its data' ./vm/console.py data || true
   away
   step 'an installation is cut off while packages come' ./vm/life.sh cut_install unpacking "${old}" || true
+  step 'the owner installs something meanwhile' ./vm/life.sh owner_between || true
   away
   step 'one is cut off while PostgreSQL makes its files' ./vm/life.sh cut_install cluster "${old}" || true
   away
