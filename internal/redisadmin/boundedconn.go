@@ -16,9 +16,10 @@ import (
 // returns the entries of a page with only the start of each.
 const maxReplyBytes = 16 << 20
 
-// maxUsersBytes is the most for the rules of all users in a backup. 5,000 users of the preset
-// app are 11 to 14 MB, and an owner who has more still needs a backup.
-const maxUsersBytes = 128 << 20
+// MaxUsersBytes is the most for the rules of all users in a backup, and when they come back
+// from one. 5,000 users of the preset app are 11 to 14 MB, and an owner who has more still
+// needs a backup.
+const MaxUsersBytes = 128 << 20
 
 // maxReplyItems is the most items Redgres takes in for one request. The client
 // sets memory aside for all items of a list as soon as Redis announces their
@@ -141,7 +142,7 @@ func (f *replyFollower) follow(p []byte, left int) int {
 			}
 		case char == '-':
 			f.kind = 0 // what does not exist has the length -1
-		case char >= '0' && char <= '9' && f.length <= maxUsersBytes:
+		case char >= '0' && char <= '9' && f.length <= MaxUsersBytes:
 			f.length = f.length*10 + int(char-'0')
 		}
 	}
