@@ -6,6 +6,8 @@ What is not released yet stands under "Unreleased": one to three sentences about
 
 ## Unreleased
 
+## 1.6.2 (2026-12-30)
+
 A small release: one repair of the backups, which the many tests of 1.6.1 brought to light. The web pages are now built with Bun, and a server notices nothing of that.
 
 ### Changed
