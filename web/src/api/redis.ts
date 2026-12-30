@@ -37,7 +37,11 @@ export type RedisAclUserListItem = {
 export type RedisAclUsersPayload = {
   state?: string;
   users?: RedisAclUserListItem[];
+  /** How many there are on all pages. Redgres before 1.6.3 did not say. */
+  total?: number;
   truncated?: boolean;
+  /** Where the next page begins. */
+  next_cursor?: string;
   reason?: string;
   request_id?: string;
 };
@@ -58,8 +62,17 @@ export type RedisAclUserDetailPayload = {
   request_id?: string;
 };
 
-export async function fetchRedisUsers(init: RequestInit = {}) {
-  return apiRequest<RedisAclUsersPayload & ApiErrorBody>("/api/v1/redis/users", init);
+/** One page, 500 users at most, sorted by name. */
+export async function fetchRedisUsers({ q = "", cursor = "" }: { q?: string; cursor?: string } = {}, init: RequestInit = {}) {
+  const query = new URLSearchParams();
+  if (q !== "") {
+    query.set("q", q);
+  }
+  if (cursor !== "") {
+    query.set("cursor", cursor);
+  }
+  const asked = query.toString();
+  return apiRequest<RedisAclUsersPayload & ApiErrorBody>(`/api/v1/redis/users${asked && `?${asked}`}`, init);
 }
 
 export async function fetchRedisUser(username: string, init: RequestInit = {}) {

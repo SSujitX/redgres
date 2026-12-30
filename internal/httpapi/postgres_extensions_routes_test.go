@@ -84,7 +84,7 @@ func newExtensionFixture(t *testing.T) (*careFixture, *postgresadmin.MemoryCatal
 
 func (f *careFixture) extensions() (body postgresExtensionsBody, raw string) {
 	f.Helper()
-	rec := f.call(http.MethodGet, extensionsPath, "")
+	rec := f.call(http.MethodGet, extensionsPath+"?wait=true", "")
 	decoder := json.NewDecoder(strings.NewReader(rec.Body.String()))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&body); err != nil || rec.Code != http.StatusOK || body.RequestID == "" {
@@ -326,7 +326,7 @@ func TestPostgresExtensionsLooksOncePerMoment(t *testing.T) {
 		}
 		cancel() // the look has begun
 	}()
-	f.h.ServeHTTP(httptest.NewRecorder(), authed(http.MethodGet, extensionsPath, f.cookie, f.csrf, "").WithContext(gone))
+	f.h.ServeHTTP(httptest.NewRecorder(), authed(http.MethodGet, extensionsPath+"?wait=true", f.cookie, f.csrf, "").WithContext(gone))
 	catalog.ExtensionsSlow = nil
 	if body, raw := f.extensions(); !body.Postgres || len(body.Databases) != 2 || !body.Databases[0].Known || !body.Databases[1].Known {
 		t.Fatalf("after a request that was given up: %s", raw)
@@ -342,7 +342,7 @@ func TestPostgresExtensionsWithoutWaiting(t *testing.T) {
 		t.Helper()
 		began := time.Now()
 		var body postgresExtensionsBody
-		if err := json.Unmarshal(f.call(http.MethodGet, extensionsPath+"?wait=false", "").Body.Bytes(), &body); err != nil {
+		if err := json.Unmarshal(f.call(http.MethodGet, extensionsPath, "").Body.Bytes(), &body); err != nil {
 			t.Fatal(err)
 		}
 		if took := time.Since(began); took > extensionsSoon+500*time.Millisecond {

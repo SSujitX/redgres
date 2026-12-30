@@ -128,6 +128,24 @@ describe("fetchExtensions", () => {
     expect(asked).toEqual(["/api/v1/postgres/extensions", "/api/v1/postgres/extensions?live=1"]);
   });
 
+  it("shows what was known while hundreds of databases are asked, and then what they said", async () => {
+    vi.useFakeTimers();
+    const answers = [
+      { ...usedExtensions, postgres: false, databases: [], pending: true },
+      { ...usedExtensions, databases: usedExtensions.databases.slice(0, 1), pending: true },
+      usedExtensions,
+    ];
+    const asked = stub(() => Response.json(answers.shift()));
+    const early = vi.fn();
+    const answer = fetchExtensions(false, undefined, undefined, early);
+    await vi.advanceTimersByTimeAsync(2_100);
+    vi.useRealTimers();
+    expect((await answer).extensions?.databases).toHaveLength(2);
+    // PostgreSQL that has not answered yet is no PostgreSQL that does not answer.
+    expect(early).toHaveBeenCalledTimes(1);
+    expect(asked).toHaveLength(3);
+  });
+
   it("says why there is no list", async () => {
     stub(() => Response.json({ error: { code: "dependency_unavailable", message: "PostgreSQL is unavailable." } }, { status: 503 }));
     expect(await fetchExtensions(false)).toEqual({ extensions: null, problem: "PostgreSQL did not answer, so the extensions cannot be listed." });
