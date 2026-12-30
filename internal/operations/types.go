@@ -60,6 +60,7 @@ type Operation struct {
 	Actor             string
 	Target            string
 	AcceptedRequestID string
+	ClientIP          string // of who asked, for the audit log; only InsertQueued takes it
 	Result            *DuplicateResult
 	Error             *OperationError
 	CreatedAt         time.Time
@@ -116,6 +117,7 @@ type Compensator interface {
 type Store interface {
 	Get(ctx context.Context, id string) (Operation, error)
 	ListQueued(ctx context.Context) ([]Operation, error)
+	// InsertQueued and Transition also write the audit event, with the change or not at all.
 	InsertQueued(ctx context.Context, op Operation, locks []ResourceLock) error
 	Transition(ctx context.Context, id string, change Transition) error
 	// SetPhase records progress of a running operation. Phases only move forward.

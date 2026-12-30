@@ -18,6 +18,7 @@ import (
 	"github.com/SSujitX/redgres/internal/apikeys"
 	"github.com/SSujitX/redgres/internal/auth"
 	"github.com/SSujitX/redgres/internal/changes"
+	"github.com/SSujitX/redgres/internal/postgresadmin"
 	"github.com/SSujitX/redgres/internal/redisadmin"
 )
 
@@ -28,12 +29,14 @@ type keyFixture struct {
 	srv   *Server
 	h     http.Handler
 	redis *redisadmin.MemoryClient
+	pg    *postgresadmin.MemoryCatalog
 	log   strings.Builder
 }
 
 func newKeyFixture(t *testing.T) *keyFixture {
 	t.Helper()
-	f := &keyFixture{T: t, srv: rowDeleteServer(t, rowChangeCatalog(), true)}
+	f := &keyFixture{T: t, pg: rowChangeCatalog()}
+	f.srv = rowDeleteServer(t, f.pg, true)
 	_, f.redis = keyServer(t, true, true)
 	f.redis.ACLLines = []string{"user default on nopass ~* &* +@all", "user worker on #0000000000000000000000000000000000000000000000000000000000000000 ~jobs:* -@all +get"}
 	f.srv.redis = redisadmin.NewService(f.redis)
@@ -95,9 +98,13 @@ func (f *keyFixture) expect(rec *httptest.ResponseRecorder, status int, code str
 	return got
 }
 
+// ownWords leaves out the events of refusals that a handler wrote nothing down for itself.
+// TestEveryChangeIsInTheAuditLog looks for them.
+const ownWords = `NOT (outcome = 'failure' AND target IS NULL AND metadata = '{}')`
+
 func (f *keyFixture) audited(action string) []string {
 	f.Helper()
-	rows, err := f.srv.db.Query(`SELECT COALESCE(actor, '') || '|' || COALESCE(target, '') || '|' || outcome || '|' || COALESCE(metadata, '') FROM audit_events WHERE action = ? ORDER BY id`, action)
+	rows, err := f.srv.db.Query(`SELECT COALESCE(actor, '') || '|' || COALESCE(target, '') || '|' || outcome || '|' || COALESCE(metadata, '') FROM audit_events WHERE action = ? AND `+ownWords+` ORDER BY id`, action)
 	if err != nil {
 		f.Fatal(err)
 	}

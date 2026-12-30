@@ -45,6 +45,9 @@ type ClearedKeys struct {
 // userPrefix returns the user and the prefix that all of its keys have. Without one there
 // is ErrNoPrefix: nobody can say which keys are its own.
 func (s *Service) userPrefix(ctx context.Context, username string) (user User, prefix string, others []string, err error) {
+	if s.Protected(username) {
+		return User{}, "", nil, ErrProtectedUser
+	}
 	users, err := s.loadUsers(ctx)
 	if err != nil {
 		return User{}, "", nil, err
@@ -54,9 +57,6 @@ func (s *Service) userPrefix(ctx context.Context, username string) (user User, p
 		return User{}, "", nil, ErrNotFound
 	}
 	user = users[at]
-	if user.Protected {
-		return user, "", nil, ErrProtectedUser
-	}
 	if prefix, err = ownPrefix(user.KeyPattern); err != nil {
 		return user, "", nil, err
 	}

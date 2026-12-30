@@ -139,7 +139,7 @@ func (s *Server) stopActivity(w http.ResponseWriter, r *http.Request, action str
 	if err == nil {
 		outcome, meta["stopped"] = "success", ended.Stopped
 	}
-	recordErr := s.audit.Record(actorFrom(r), action, target, outcome, requestID(r), requestClientIP(r), meta)
+	recordErr := s.recordCall(r, action, target, outcome, meta)
 	switch {
 	case err != nil:
 		s.writeActivityError(w, r, err)

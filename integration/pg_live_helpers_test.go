@@ -196,10 +196,6 @@ func enqueueLiveDuplicate(t *testing.T, store operations.Store, source, database
 	return op
 }
 
-type discardAuditor struct{}
-
-func (discardAuditor) Record(_, _, _, _, _, _ string, _ map[string]any) error { return nil }
-
 func queryStrings(t *testing.T, conn *pgx.Conn, sql string, args ...any) []string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

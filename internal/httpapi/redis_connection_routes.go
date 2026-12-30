@@ -19,6 +19,8 @@ const saveRedisPasswordTimeout = 5 * time.Second
 
 const redisPasswordNotSaved = "Redgres has no password for this user that works. Rotate makes a new one"
 
+const redisUserUnknown = "Redis did not answer in time. The change may have been made. Load the users again before you repeat it."
+
 const redisPasswordUnknown = "Redis did not answer in time, so the password may have been changed. Reveal shows the old one if it still works."
 
 type redisConnectionBody struct {
@@ -75,13 +77,13 @@ func (s *Server) redisProjectUser(w http.ResponseWriter, r *http.Request) (strin
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, redisUnavailableMessage)
 		return "", false
 	}
+	if s.redis.Protected(username) {
+		s.writeRedisEnableError(w, r, redisadmin.ErrProtectedUser)
+		return "", false
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), redisUsersTimeout)
 	defer cancel()
-	user, err := s.redis.GetUser(ctx, username)
-	if err == nil && user.Protected {
-		err = redisadmin.ErrProtectedUser
-	}
-	if err != nil {
+	if _, err := s.redis.GetUser(ctx, username); err != nil {
 		s.writeRedisEnableError(w, r, err)
 		return "", false
 	}

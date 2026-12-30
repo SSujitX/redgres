@@ -123,6 +123,11 @@ func (s *Server) handleTwoStepStart(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, r, http.StatusInternalServerError, CodeInternal, "Internal server error")
 		return
 	}
+	// A code of the app turns it on. Until then the log says that it was begun.
+	if err := s.recordCall(r, "owner.two_step.on", sess.Username, "started", map[string]any{"how": "console"}); err != nil {
+		s.writeStorageError(w, r)
+		return
+	}
 	s.signIns.startTwoStep(sess.TokenHash, secret, time.Now())
 	s.writeJSON(w, r, http.StatusOK, twoStepStartBody{Key: auth.TOTPText(secret), Address: address, QR: picture, RequestID: requestID(r)})
 }

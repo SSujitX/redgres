@@ -36,6 +36,7 @@ import (
 type redisHealth interface {
 	Ping(ctx context.Context) error
 	Status(ctx context.Context) (redisadmin.Metrics, error)
+	Protected(username string) bool
 	ListUsers(ctx context.Context) (redisadmin.UserList, error)
 	GetUser(ctx context.Context, username string) (redisadmin.User, error)
 	CreateUser(ctx context.Context, username, keyPattern, preset, queueKind string, commands []string) (redisadmin.CreateResult, error)

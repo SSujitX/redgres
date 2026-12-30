@@ -11,7 +11,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/SSujitX/redgres/internal/audit"
 	"github.com/SSujitX/redgres/internal/bootstrap"
 	"github.com/SSujitX/redgres/internal/buildinfo"
 	"github.com/SSujitX/redgres/internal/config"
@@ -192,7 +191,7 @@ func run(args []string) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	go pollQueuedDuplicates(ctx, &duplicateWorker{store: operations.NewStore(db), pg: pg, auditor: audit.Store{DB: db}, log: log})
+	go pollQueuedDuplicates(ctx, &duplicateWorker{store: operations.NewStore(db), pg: pg, log: log})
 
 	api := httpapi.New(cfg, db, assets, log, pg, rd)
 	handler := api.Handler()
@@ -289,10 +288,9 @@ const (
 // must not use up the time after which Reconcile gives a copy up. Until then the locks of
 // that copy stay in the control state and keep every other change away from its databases.
 type duplicateWorker struct {
-	store   operations.Store
-	pg      *postgresadmin.Service
-	auditor postgresadmin.DuplicateAuditor
-	log     *slog.Logger
+	store operations.Store
+	pg    *postgresadmin.Service
+	log   *slog.Logger
 
 	settled bool // Reconcile has worked once
 	looked  time.Time
@@ -314,7 +312,7 @@ func (w *duplicateWorker) tick(ctx context.Context, now time.Time) {
 		}
 	}
 	if w.settled {
-		err := postgresadmin.RunQueuedDuplicates(ctx, w.store, w.pg, w.auditor)
+		err := postgresadmin.RunQueuedDuplicates(ctx, w.store, w.pg)
 		w.note(ctx, &w.workFails, err, "duplicate worker did not finish")
 	}
 }

@@ -46,7 +46,7 @@ CREATE EVENT TRIGGER slow_ddl ON ddl_command_end WHEN TAG IN ('ALTER TABLE') EXE
 	_ = super.Close(ctx)
 	store := liveOperationStore(t)
 	op := enqueueLiveDuplicate(t, store, name, clone, cloneOwner)
-	if err := postgresadmin.RunQueuedDuplicates(ctx, store, pg.svc, discardAuditor{}); err != nil {
+	if err := postgresadmin.RunQueuedDuplicates(ctx, store, pg.svc); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := store.Get(ctx, op.ID); err != nil || got.Status != "succeeded" {

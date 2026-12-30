@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -111,7 +112,7 @@ func (s *Server) mcpHandler(router http.Handler, endpoints []endpoint) http.Hand
 			}
 			if allowed {
 				server.AddTool(tool.definition, func(ctx context.Context, call *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-					return tool.run(ctx, router, r, call.Params.Arguments), nil
+					return s.runTool(ctx, tool, router, r, call.Params.Arguments), nil
 				})
 			}
 		}
@@ -179,9 +180,14 @@ func toolText(text string, failed bool) *mcp.CallToolResult {
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}, IsError: failed}
 }
 
-func (t mcpTool) run(ctx context.Context, router http.Handler, outer *http.Request, arguments json.RawMessage) *mcp.CallToolResult {
+func (s *Server) runTool(ctx context.Context, t mcpTool, router http.Handler, outer *http.Request, arguments json.RawMessage) *mcp.CallToolResult {
 	request, err := t.request(arguments)
 	if err != nil {
+		if t.action != "" { // no request follows that could write it down
+			if err := s.recordCall(outer, t.action, "", "failure", nil); err != nil {
+				s.log.Error("audit", slog.String("action", t.action), slog.String("error", err.Error()), slog.String("request_id", requestID(outer)))
+			}
+		}
 		return toolText(err.Error(), true)
 	}
 	// A fresh context: nothing of the outer request may leak in but who sent it, not even

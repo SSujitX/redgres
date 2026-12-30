@@ -130,7 +130,8 @@ func TestDomainTLSIssueIsAsynchronousAndHoldsTheLock(t *testing.T) {
 	if rec := serve(handler, authed(http.MethodPost, "/api/v1/domain/access-policy", cookie, csrf, `{"emails":["owner@example.com"]}`)); rec.Code != http.StatusOK {
 		t.Fatalf("mutation after TLS = %d %s", rec.Code, rec.Body.String())
 	}
-	for outcome, want := range map[string]int{"started": 1, "success": 1, "failure": 0} {
+	// The failure is the second request, which came while the first one ran.
+	for outcome, want := range map[string]int{"started": 1, "success": 1, "failure": 1} {
 		if got := auditCount(t, srv, "domain.tls.issue", outcome); got != want {
 			t.Fatalf("audit %s = %d, want %d", outcome, got, want)
 		}
