@@ -59,7 +59,7 @@ const sizeUnknown = "Size unknown";
 const noRights = "Redgres has no rights on the user of this database, see above.";
 const moveInArticle = "postgres-move-in";
 const copyBlocked = `${copyRefused} Use the copy buttons below.`;
-const vaultOutOfSyncCopy = "The PostgreSQL password was changed but the vault could not be saved. Rotate again.";
+const uncheckedCopy = "Copied. Redgres could not check whether PostgreSQL still accepts this password.";
 const isolationRollbackCopy = "The source database ownership or CONNECT ACL changed during duplicate. The clone was rolled back.";
 
 type ConnectionUrls = {
@@ -106,6 +106,7 @@ function parsePostgresCredential(raw: unknown): ShownCredential | null {
     shown.pooledUrl = pooledUrl;
   }
   shown.reach = urlReach(urls?.reach);
+  shown.unchecked = record.unchecked === true;
   return shown;
 }
 
@@ -188,6 +189,8 @@ export default function DatabasesPage({
   const [ticketRotateWarning, setTicketRotateWarning] = useState(false);
   const [revealing, setRevealing] = useState(false);
   const [revealError, setRevealError] = useState("");
+  /** What the server said about a saved password that PostgreSQL refuses. */
+  const [outdated, setOutdated] = useState("");
   const [copying, setCopying] = useState(false);
   /** The URL that is in the clipboard now, so its button can say so. Never the value. */
   const [copiedUrl, setCopiedUrl] = useState<UrlKind | null>(null);
@@ -319,7 +322,8 @@ export default function DatabasesPage({
   useEffect(() => {
     if (ticket === null && returnFocusAfterTicket.current) {
       returnFocusAfterTicket.current = false;
-      returnFocus(openerRef.current ?? inspectorRef.current);
+      // The button below a password that no longer works goes away with it.
+      returnFocus(openerRef.current?.isConnected ? openerRef.current : inspectorRef.current);
     }
   }, [ticket]);
 
@@ -507,7 +511,9 @@ export default function DatabasesPage({
     }
     const shown = result.status === 200 ? parsePostgresCredential(result.body.credential) : null;
     if (!shown) {
-      setRevealError(result.status === 401 ? sessionExpired : result.status === 404 ? passwordGone : errorMessage(result.body, noAnswer));
+      const reason = result.status === 401 ? sessionExpired : result.status === 404 ? passwordGone : errorMessage(result.body, noAnswer);
+      setRevealError(reason);
+      setOutdated(result.status === 409 ? reason : "");
     }
     return shown;
   }
@@ -574,6 +580,9 @@ export default function DatabasesPage({
       }
       if (copied) {
         setCopiedUrl(kind);
+        if ((shown as ShownCredential | null)?.unchecked) {
+          setRevealError(uncheckedCopy);
+        }
       } else {
         setRevealError(copyBlocked);
         setTicketRotateWarning(false);
@@ -673,11 +682,6 @@ export default function DatabasesPage({
         return;
       }
       if (result.status === 503) {
-        const copy = errorMessage(result.body, noAnswer);
-        if (copy === vaultOutOfSyncCopy) {
-          setRotateError(vaultOutOfSyncCopy);
-          return;
-        }
         setRotateOpen(false);
         setRotateError("");
         setTicket(null);
@@ -692,6 +696,7 @@ export default function DatabasesPage({
         }
         setRotateOpen(false);
         setRotateError("");
+        setRevealError("");
         setTicketRotateWarning(true);
         setTicket(shown);
         return;
@@ -1489,6 +1494,23 @@ export default function DatabasesPage({
           {revealError && !ticket ? (
             <p className="form-warning" role="alert">
               {revealError}
+              {revealError === outdated && showRotate ? (
+                <>
+                  {" "}
+                  <button
+                    type="button"
+                    className="doc-link"
+                    disabled={mutationBusy}
+                    onClick={(event) => {
+                      openerRef.current = event.currentTarget;
+                      setRotateError("");
+                      setRotateOpen(true);
+                    }}
+                  >
+                    Rotate now
+                  </button>
+                </>
+              ) : null}
             </p>
           ) : null}
           {!truncateOpen && truncateError ? (

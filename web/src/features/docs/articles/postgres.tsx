@@ -34,7 +34,9 @@ export function PostgresDatabases() {
       </p>
       <H2>See the password, or replace it</H2>
       <Terms>
-        <Term name="Reveal">Shows the saved password. Nothing changes.</Term>
+        <Term name="Reveal">
+          Shows the saved password, after a check that PostgreSQL still accepts it. Nothing changes.
+        </Term>
         <Term name="Rotate">
           Makes a new password and saves it, and changes nothing else. The old one stops working for new connections, so
           change it in every application that uses the database. You type the name of the database to confirm.
@@ -126,11 +128,13 @@ export function PostgresDatabases() {
         <Term name="This server does not allow it.">
           The switch for this kind of change is off. Turn it on in <Ui>Settings</Ui>, under <Ui>PostgreSQL</Ui>.
         </Term>
-        <Term name="The saved password no longer works">
-          Somebody changed the password outside Redgres. Rotate it to save a new one, then update your application.
+        <Term name="The saved password is no longer the one that PostgreSQL has">
+          Somebody changed the password outside Redgres, a backup brought an older one back, or a rotation with Redgres
+          1.6.2 or older was cut off. Rotate it to save a new one, then update your application.
         </Term>
-        <Term name="The password was changed but the vault could not be saved">
-          The new password is lost and the old one is not valid any more. Rotate again.
+        <Term name="PostgreSQL did not answer in time, so the password may have been changed">
+          Redgres saves a new password only together with the change in PostgreSQL, so <Ui>Reveal</Ui> shows the one
+          that works. If it is not the one in your application, update the application.
         </Term>
         <Term name="PostgreSQL is still deleting this database">
           It is large or still in use. It finishes on its own. Load the page again after a while.
@@ -892,7 +896,9 @@ export function Credentials() {
         <Ui>Rotate</Ui> replaces it, and the old one stops working, so update every application.
       </p>
       <Terms>
-        <Term name="Saved">The vault has the password. Reveal works.</Term>
+        <Term name="Saved">
+          The vault has a password. Reveal checks it with PostgreSQL before it shows it, so you do not get an old one.
+        </Term>
         <Term name="Not saved">
           The database was made by hand, or its password was never saved here. Rotate makes a new one and saves it. For
           a database that was made by hand,{" "}
