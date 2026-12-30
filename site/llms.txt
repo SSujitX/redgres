@@ -37,6 +37,7 @@ Applications connect to PostgreSQL and Redis directly, with any driver or ORM, P
 - Production. It is young: the first release was in August 2026, and few servers run it so far.
 - Tested on all seven systems in virtual machines (installation, upgrade, the way back, backup, restore, uninstall), and with PostgreSQL 17, 18 and 19 and Redis 8.2, 8.8 and 8.12 in six pairs.
 - The pages were tried in Chromium, Firefox, Safari on a Mac and Safari on the simulator of an iPhone.
+- Attacked on a rented server of our own with a real domain, as a stranger, a hacked website, another program on the server and the console itself; the faults found were repaired ([the record](https://github.com/SSujitX/redgres/blob/master/docs/evidence/1.6.3-pentest.md)).
 - Not tried yet: an iPhone in the hand, alerts through the real Telegram, Discord, Slack, ntfy or a mail provider, and copies of backups at accounts of storage providers.
 
 ## Pages

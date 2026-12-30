@@ -171,6 +171,7 @@ What is left to you:
 | Failures | Real power cuts, a full disk and a server with 1 GB of memory, on rented servers |
 | Browsers | Chromium, Firefox and the engine of Safari, also at the width of a phone. Safari itself on a Mac and on the simulator of an iPhone, not yet on an iPhone in the hand |
 | Alerts and copies of backups | A mail server, one server with S3, and OpenSSH. Not yet through the real Telegram, Discord, Slack or ntfy, or with accounts at providers of mail and storage |
+| Attacks | As a stranger, a hacked website, another program on the server, and the console itself, on a rented server with a real domain. The faults found were repaired. [The record](docs/evidence/1.6.3-pentest.md) |
 
 Redgres is young: the first release was in August 2026, and few servers run it so far. [What was tested where](docs/TRACEABILITY.md), and [what is still open](docs/ACCEPTANCE_CHECKLIST.md).
 
