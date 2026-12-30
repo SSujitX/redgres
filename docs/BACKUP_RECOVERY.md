@@ -71,7 +71,7 @@ Only when no database at all could be dumped or restored does the whole run coun
 
 **Time limits.** A dump waits at most 1 minute for a lock. One database may take 30 minutes plus 1 second for each 2 MiB for its dump and the same again for its restore, without an upper limit: 100 GB get 14 hours. Saving, loading and copying Redis and the off-host copy get more time in the same way. A whole run ends after 12 hours, or, from about 25 GB on, after 2 hours plus 3 seconds for each 2 MiB. Many databases that each use up their time can therefore still fill a run; the status then names the run as `timed_out`. The limit of a run that may last longer than 12 hours stands as `limit_seconds` in `status.json` while it is under way.
 
-**Measured** on virtual machines with 4 processors and 11 GB of memory, with one database of 5.4 GB and 1.9 GB in Redis ([TESTING.md](TESTING.md#rehearsal-of-a-system), step 10): a backup with its restore test took 3 to 4 minutes and at most 8.5 GB of the disk, while the console asks for 21 GB to be sure. The file to download had 2.4 GB. The database came back in 1.5 to 2.5 minutes, and everything on a new server in 3.5 to 4.5 minutes, with a power cut in the middle. A slower disk needs longer.
+**Measured** on virtual machines with 4 processors and 11 GB of memory, with one database of 5.4 GB and 1.9 GB in Redis ([TESTING.md](TESTING.md#rehearsal-of-a-system), step 10): a backup with its restore test took 2.5 to 4 minutes and at most 8.5 GB of the disk, while the console asks for 21 GB to be sure. The file to download had 2.4 GB. The database came back in 1.5 to 2 minutes, and everything on a new server in 4 to 4.5 minutes, with two power cuts on the way. A slower disk needs longer.
 
 ## 3. What a set contains
 
