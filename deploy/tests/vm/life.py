@@ -100,7 +100,7 @@ def marks():
     """Which process each service is, so that a restart shows."""
     of = lambda unit: run(["systemctl", "show", "-p", "MainPID,ExecMainStartTimestampMonotonic", "--value", unit]).split()
     postgres = next((line.split()[0] for line in run(["systemctl", "list-units", "--plain", "--no-legend", "--state=active", "postgresql*-*.service", "postgresql@*.service"]).splitlines()), "none")
-    return {"postgresql": of(postgres), "pgbouncer": of("pgbouncer"), "redgres": of("redgres"),
+    return {"postgresql": of(postgres), "pgbouncer": of("pgbouncer"), "redgres": of("redgres"), "tunnel": of("cloudflared-redgres"),
             "redis": run(["docker", "inspect", "-f", "{{.State.StartedAt}} {{.State.Pid}}", "redgres-redis"])}
 
 
@@ -118,9 +118,10 @@ def well(limit=60):
 
 def restarts():
     """Each service that the page can restart: it is another process then, the others are the same, and all answer."""
+    act("check")
     here = [s for s in care()["state"]["services"]]
     note("the page can restart " + ", ".join(SERVICES[s] for s in here))
-    ok("PostgreSQL, Redis and the console are among them", {"postgresql", "redis", "redgres"} <= set(here), here)
+    ok("all five are among them", set(here) == set(SERVICES), here)
     status, data, _ = call("POST", "/server/care/restart", {"service": "ssh", "owner_password": owner()})
     ok("no service that is not on the list", status == 400, why(status, data))
     status, data, _ = call("POST", "/server/care/restart", {"service": "redis", "owner_password": "not the password"})
@@ -129,15 +130,14 @@ def restarts():
         before = marks()
         r = act("restart", {"service": service, "owner_password": owner()})
         now = marks()
-        ok("restart %s, %d s" % (SERVICES[service], r.get("took", 0)), r["failed"] == "" and (service == "tunnel" or now[service] != before[service]), r["failed"])
+        ok("restart %s, %d s" % (SERVICES[service], r.get("took", 0)), r["failed"] == "" and now[service] != before[service], r["failed"])
         others = [SERVICES[name] for name in now if name != service and now[name] != before[name]]
         ok("  and nothing else", not others, others)
         bad = well()
         ok("  and every service answers", not bad, bad)
     # One that somebody has stopped comes back the same way.
-    for service, stop in (("pgbouncer", ["systemctl", "stop", "pgbouncer"]), ("redis", ["docker", "stop", "redgres-redis"])):
-        if service not in here:
-            continue
+    for service, stop in (("pgbouncer", ["systemctl", "stop", "pgbouncer"]), ("redis", ["docker", "stop", "redgres-redis"]),
+                          ("tunnel", ["systemctl", "stop", "cloudflared-redgres"])):
         run(stop)
         r = act("restart", {"service": service, "owner_password": owner()})
         bad = well()

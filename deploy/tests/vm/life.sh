@@ -471,16 +471,33 @@ tidy() {
   fi
 }
 
-# Redis of the installer that 1.6.1 brought. The page offers the newer one.
+# Redis as Redgres 1.4 installed it, 8.2 on one system and 8.8 on the other. The page offers the
+# newer one of the same series.
 older_redis() {
-  local file=/etc/redgres/redis-compose.yml
-  sed -i -E 's#^( *image: ).*#\1redis:8.2.9@sha256:7d1e4ce8b9395088377ab382d1f6cfdbd13b3690795198a0399ab8d683064d6d#' "${file}"
-  try 'Redis 8.2.9, as 1.6.1 installed it' docker compose -f "${file}" up -d redis
+  local file=/etc/redgres/redis-compose.yml image='8.2.9@sha256:7d1e4ce8b9395088377ab382d1f6cfdbd13b3690795198a0399ab8d683064d6d'
+  [[ "${ID}" != almalinux ]] || image='8.8.2@sha256:c514823c0ec1a40764df434efc2dc4ab5ec669c71c1cb00e4f7b1a694cee9fc3'
+  sed -i -E "s#^( *image: ).*#\\1redis:${image}#" "${file}"
+  try "Redis ${image%%@*}, as 1.4 installed it" docker compose -f "${file}" up -d redis
   for _ in $(seq 30); do
     [[ "$(echo PING | as_redis | tail -n 1)" != PONG ]] || break
     sleep 1
   done
-  is 'it runs' 8.2.9 "$(docker exec redgres-redis redis-server --version | sed -E 's/.* v=([0-9.]+).*/\1/')"
+  is 'it runs' "${image%%@*}" "$(docker exec redgres-redis redis-server --version | sed -E 's/.* v=([0-9.]+).*/\1/')"
+}
+
+# There is no domain here, so a program that only waits stands for cloudflared.
+connector() {
+  local file=/etc/systemd/system/cloudflared-redgres.service.d/rehearsal.conf token=/var/lib/redgres/secrets/cloudflared-tunnel-token
+  if [[ "$1" == here ]]; then
+    mkdir -p "${file%/*}"
+    printf '[Service]\nType=exec\nExecStart=\nExecStart=/usr/bin/sleep infinity\n' >"${file}"
+    install -o redgres -g redgres -m 600 <(echo none) "${token}"
+    try 'something runs in place of the tunnel' bash -c 'systemctl daemon-reload && systemctl restart cloudflared-redgres'
+  else
+    systemctl stop cloudflared-redgres
+    rm -r "${token}" "${file%/*}"
+    systemctl daemon-reload
+  fi
 }
 
 # The images that run have the digests that this release names.
@@ -498,6 +515,7 @@ case "${command}" in
   begin) installer "$1" ;;
   begin-update) updater "$(release "$1")" ;;
   older-redis) older_redis ;;
+  tunnel) connector "$1" ;;
   picture | keep | same | again | tampered | proof | cut_install | onward | cut_update | woke | updated | back | full | crowded | offline | unplugged | clutter | tidy | pinned) "${command}" "$@" ;;
   *) exit 2 ;;
 esac

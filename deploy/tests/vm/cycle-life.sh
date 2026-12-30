@@ -55,7 +55,9 @@ the_page() {
   step 'free the memory' ./vm/life.py memory || true
   step 'what the clean-up left alone' ./vm/life.sh same "'the clean-up'" || true
   step 'updates of the system from the page' ./vm/life.py updates || true
+  step 'a server with a tunnel' ./vm/life.sh tunnel here || true
   step 'restart each service from the page' ./vm/life.py restarts || true
+  vm ./vm/life.sh tunnel gone </dev/null || true
   step 'what updates and restarts left alone' ./vm/life.sh same "'updates and restarts'" restarted || true
   step 'the data after that' ./vm/console.py data || true
   step 'SELinux' ./vm/inside.sh selinux || true
@@ -93,8 +95,8 @@ small() {
   step 'PostgreSQL 17 and Redis 8.2, without PgBouncer' ./vm/inside.sh install "${old}" || return 0
   step 'what is promised' ./vm/inside.sh host || true
   step 'a project, and what the pages say' ./vm/life.py seed || true
-  step 'backup and restore' ./vm/console.py restores || true
   step 'Redis from before' ./vm/life.sh older-redis || true
+  step 'backup and restore' ./vm/console.py restores || true
   step 'update Redis from the page' ./vm/life.py redis || true
   step 'a backup after it' ./vm/console.py backup || true
   step 'update Redgres' ./vm/life.sh updated "${new}" || true
