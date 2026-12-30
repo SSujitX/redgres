@@ -43,13 +43,15 @@ const databaseOwnerSQL = `SELECT pg_catalog.pg_get_userbyid(datdba) FROM pg_cata
 const databaseOwnedSQL = `SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_database WHERE datname = $1 AND pg_catalog.pg_get_userbyid(datdba) = $2)`
 
 // halfMadeSQL finds the databases that a killed console left before LockConnect: a role of
-// create owns them, nobody gets in, and nobody has touched their rights.
+// create owns them and nothing else, nobody gets in, and nobody has touched their rights. The
+// role was new, so a second database of it was made and closed by somebody else.
 const halfMadeSQL = `
 SELECT d.datname, r.rolname
 FROM pg_catalog.pg_database d
 JOIN pg_catalog.pg_roles r ON r.oid = d.datdba
 WHERE d.datconnlimit = 0
   AND d.datacl IS NULL
+  AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_database other WHERE other.datdba = d.datdba AND other.oid <> d.oid)
   AND pg_catalog.starts_with(pg_catalog.shobj_description(r.oid, 'pg_authid'), $1)
 `
 
@@ -281,6 +283,9 @@ func (s *Service) FinishCreates(ctx context.Context, finished func(ProjectDataba
 	if s == nil || s.catalog == nil {
 		return nil
 	}
+	// Somebody who holds a database in an open transaction must not hold up the worker.
+	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
 	found, err := s.catalog.HalfMadeDatabases(ctx)
 	if err != nil {
 		return mapCatalogError(err)

@@ -297,9 +297,26 @@ func TestFinishCreatesFinishesWhatAKilledConsoleLeft(t *testing.T) {
 		t.Fatalf("at last finished %v, %v", done, err)
 	}
 
+	if err := NewService(&endlessCatalog{t: t}, NewPolicy(config.Config{})).FinishCreates(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+
 	cat = left()
 	cat.LockConnectErr = errors.New("connection to 10.0.0.1 refused")
 	if done, err := finish(createService(t, cat, config.Config{}, "")); !errors.Is(err, ErrUnavailable) || done != nil {
 		t.Fatalf("without PostgreSQL finished %v, %v", done, err)
 	}
+}
+
+// endlessCatalog is a PostgreSQL that would keep the worker waiting, which also makes the copies.
+type endlessCatalog struct {
+	MemoryCatalog
+	t *testing.T
+}
+
+func (c *endlessCatalog) HalfMadeDatabases(ctx context.Context) ([]ProjectDatabase, error) {
+	if _, bounded := ctx.Deadline(); !bounded {
+		c.t.Error("the worker waits for PostgreSQL without an end")
+	}
+	return nil, nil
 }

@@ -325,7 +325,7 @@ func (w *duplicateWorker) tick(ctx context.Context, now time.Time) {
 			w.note(ctx, &w.recoveryFails, err, "duplicate recovery did not finish")
 			w.settled = w.settled || err == nil
 			err = w.pg.FinishCreates(ctx, w.finished)
-			w.note(ctx, &w.finishFails, err, "a database that was half made could not be finished")
+			w.note(ctx, &w.finishFails, err, "the look for databases that are half made did not finish")
 		}
 	}
 	if w.settled {
