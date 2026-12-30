@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { loadMessage, noAnswer, sessionExpired } from "../../api/client";
+import { loadMessage, noAnswer, rotationUnanswered, sessionExpired } from "../../api/client";
 import { fetchOperation } from "../../api/operations";
 import {
   createPostgresDatabase,
@@ -685,13 +685,13 @@ export default function DatabasesPage({
         setRotateOpen(false);
         setRotateError("");
         setTicket(null);
-        setRevealError(errorMessage(result.body, noAnswer));
+        setRevealError(errorMessage(result.body, rotationUnanswered));
         return;
       }
       if (result.status === 200) {
         const shown = parsePostgresCredential(result.body.credential);
         if (!shown) {
-          setRotateError(errorMessage(result.body, noAnswer));
+          setRotateError(errorMessage(result.body, rotationUnanswered));
           return;
         }
         setRotateOpen(false);
@@ -701,12 +701,12 @@ export default function DatabasesPage({
         setTicket(shown);
         return;
       }
-      setRotateError(errorMessage(result.body, noAnswer));
+      setRotateError(errorMessage(result.body, rotationUnanswered));
     } catch (err) {
       if (controller.signal.aborted || isAbortError(err)) {
         return;
       }
-      setRotateError(noAnswer);
+      setRotateError(rotationUnanswered);
     } finally {
       if (!controller.signal.aborted) {
         setRotating(false);

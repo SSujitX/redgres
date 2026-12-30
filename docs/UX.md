@@ -251,7 +251,7 @@ It answers one question: does anything on this server need the owner?
 - **Reveal** opens a ticket with the saved password. It changes nothing.
 - Reveal and **Copy** check the saved password with PostgreSQL first. When PostgreSQL refuses it, there is no ticket and nothing is copied: the page says that it is no longer the password PostgreSQL has, and **Rotate now** beside the sentence opens the dialog that makes a new one. The button is missing where a new password does not help: for a database that was made by hand, and for a user past the end date that somebody set in PostgreSQL. **Rotate** refuses such a user with the same sentence. When the check was not possible, the ticket or the page says so.
 - **Rotate** asks for the database name, then **Rotate now**. The ticket warns that the previous password stops working and that every application must be updated.
-- The password and its saved copy change together or not at all. A failure closes the dialog, and the page says that nothing was changed, or that PostgreSQL did not answer in time and Reveal shows the password that works.
+- The password and its saved copy change together or not at all. A failure closes the dialog, and the page says that nothing was changed, or why it may have changed or did change: PostgreSQL or Redgres itself did not answer, or the audit log could not be written, and then the new password is not shown. **Reveal** has the one that works.
 - Rotate changes the password and nothing else. The connection limit stays.
 - **Rotate** and **Duplicate** show only when the project user can log in, is not a superuser and was not made by hand.
 

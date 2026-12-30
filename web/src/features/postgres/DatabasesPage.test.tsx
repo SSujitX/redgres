@@ -298,6 +298,19 @@ describe("a saved password that PostgreSQL does not take", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it("may be a new one when Redgres did not answer the rotation", async () => {
+    stubOutdated(() => {
+      throw new TypeError("Failed to fetch");
+    });
+    const details = await openShop();
+    fireEvent.click(within(details).getByRole("button", { name: "Reveal" }));
+    await within(details).findByRole("alert");
+    await rotateNow(details);
+    expect(await within(screen.getByRole("dialog")).findByRole("alert")).toHaveTextContent(
+      "Redgres did not answer, so the password may have been changed. Reveal shows the one that works.",
+    );
+  });
+
   it("is named as not checked when nobody could ask PostgreSQL", async () => {
     stubApi((url) =>
       url.endsWith("/connection/reveal")
