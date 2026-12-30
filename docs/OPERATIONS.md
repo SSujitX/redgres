@@ -244,7 +244,7 @@ journalctl -u redgres-ports --no-pager | tail
 - **"Another program has it":** an update, or `journalctl -u redgres-ports`, names a program, its process and its account. **When you do not know it, somebody else may be on your server: do not sign in to the console, and look at that account first.** End the program, then run `sudo systemctl restart redgres`, or the update once more. Did somebody sign in while it was there? Then [set a new owner password](#redgres-owner).
 - **"Root does not hold these ports"** in the log of Redgres: `sudo systemctl restart redgres` tries again, and the journal of `redgres-ports` has the reason. When the files are missing, `upgrade.sh --repair` brings them.
 - **Do not restart or stop one of these sockets while the console runs.** It works on, but root holds the port only again after the next start of `redgres`.
-- **The first update from 1.6.2 or older has a gap of about a second**: the old console gives its ports free before root can take them. The end of the update names a program that was faster.
+- **The first update from 1.6.2 or older has a gap of about a second**: the old console gives its ports free before root can take them. The update names a program that was faster, and so does `journalctl -u redgres-ports`.
 - **After going back to 1.6.2 or older** the console opens its ports itself again, and they are free while it restarts.
 
 ## Limits for many websites

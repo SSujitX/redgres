@@ -27,11 +27,11 @@ The Cloudflare tunnel and an SSH tunnel then lead the owner to that program. It 
 
 In containers with systemd 249 (Ubuntu 22.04), 252 (Debian 12, AlmaLinux 9), 255 (Ubuntu 24.04), 257 (Debian 13, AlmaLinux 10) and 259 (Ubuntu 26.04):
 
-- An ordinary account tried about a million times to take one of the ports while the console restarted, was stopped, was killed, and did not start. It got none. With 1.6.2 the program of the rehearsal took all four. An ordinary service that tried from the start of the machine on got none either, in 2.5 million tries. The sockets were there 2 to 21 ms before it ran.
+- An ordinary account tried about a million times to take one of the ports while the console restarted, was stopped, was killed, and did not start. It got none. On Ubuntu 22.04 and 26.04, Debian 13 and AlmaLinux 9 and 10 it also got none in 10 to 11 million tries during an update, a rollback, 40 starts that failed, and a flood of connections at the stopped console. With 1.6.2 the program of the rehearsal took all four. An ordinary service that tried from the start of the machine on got none either, in 2.5 million tries. The sockets were there 2 to 21 ms before it ran.
 - Requests during a restart, and after `kill -9`, were answered.
 - With the application alone, an update or a rollback left the console without an answer for one to three seconds.
 
-On the virtual machines of the rehearsal, with SELinux where the system has it, 1.8 to 5.9 million tries on each took no port. An update left the console without an answer for 8 to 22 seconds there. In this time the installer also sets up pgAdmin, Redis Insight and the root jobs, as it did before. The rehearsal repeats all of this ([TESTING.md](../TESTING.md#rehearsal-of-a-system)).
+On the virtual machines of the rehearsal, with SELinux where the system has it, 1.5 to 5.9 million tries on each took no port. On AlmaLinux 9, Debian 13 and Ubuntu 22.04 this was also done after an update from the published 1.6.2 with both tools, across restarts of the machine, and with IPv6 turned off in the kernel. An update left the console without an answer for 6 to 24 seconds there. In this time the installer also sets up pgAdmin, Redis Insight and the root jobs, as it did before. The rehearsal repeats all of this ([TESTING.md](../TESTING.md#rehearsal-of-a-system)).
 
 ## What it costs
 
