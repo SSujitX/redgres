@@ -33,7 +33,9 @@ smooth_installation() {
 updates() {
   step 'a release that is not the one of its checksum' ./vm/life.sh tampered "${new}" || true
   step 'a release that does not start, the real one, and the way back' ./vm/life.sh proof "${new}" || true
-  step 'the disk is full' ./vm/life.sh full "${new}" || true
+  step 'the disk is too full' ./vm/life.sh full "${new}" || true
+  step 'the disk gets full in the middle' ./vm/life.sh crowded "${new}" || true
+  step 'back' ./vm/life.sh back "${old}" || true
   step 'the network goes away' ./vm/life.sh offline "${new}" || true
   step 'back' ./vm/life.sh back "${old}" || true
   step 'an update is cut off' ./vm/life.sh cut_update "${new}" || true
@@ -51,10 +53,10 @@ the_page() {
   step 'what is there' ./vm/life.sh keep || true
   step 'clean up from the page' ./vm/life.py clean || true
   step 'free the memory' ./vm/life.py memory || true
-  step 'what the clean-up left alone' ./vm/life.sh same 'the clean-up' || true
+  step 'what the clean-up left alone' ./vm/life.sh same "'the clean-up'" || true
   step 'updates of the system from the page' ./vm/life.py updates || true
   step 'restart each service from the page' ./vm/life.py restarts || true
-  step 'what updates and restarts left alone' ./vm/life.sh same 'updates and restarts' restarted || true
+  step 'what updates and restarts left alone' ./vm/life.sh same "'updates and restarts'" restarted || true
   step 'the data after that' ./vm/console.py data || true
   step 'SELinux' ./vm/inside.sh selinux || true
   step 'the owner takes his things away' ./vm/life.sh tidy || true
@@ -72,6 +74,8 @@ cut_off() {
   step 'its data' ./vm/console.py data || true
   away
   step 'an installation is cut off while packages come' ./vm/life.sh cut_install unpacking "${old}" || true
+  away
+  step 'one is cut off while PostgreSQL makes its files' ./vm/life.sh cut_install cluster "${old}" || true
   away
   step 'one that had come further is cut off' ./vm/life.sh cut_install program "${old}" || true
   away

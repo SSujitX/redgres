@@ -32,7 +32,8 @@ as_redis() { { printf 'AUTH %s\n' "$(cat /etc/redgres/redis.pass)"; cat; } | doc
 
 # Everything that belongs to the owner, one line for each with a checksum: databases, roles, keys
 # and users of Redis, settings with their passwords, backups, and what Docker has.
-holdings() {
+holdings() { things | LC_ALL=C sort; }
+things() {
   local name
   for name in $(root_sql 'SELECT datname FROM pg_database WHERE datallowconn ORDER BY 1'); do
     # Newer versions of pg_dump put a random word on two lines.
@@ -44,7 +45,7 @@ holdings() {
   done
   echo "users of Redis $(echo 'ACL LIST' | as_redis | sort | sum_of)"
   { find /etc/redgres /etc/pgbouncer /etc/postgresql -type f; find /var/lib/pgsql -name '*.conf' -type f; } 2>/dev/null | sort | xargs -r sha256sum | awk '{ print "file", $2, substr($1, 1, 16) }'
-  find /var/lib/redgres-backup -mindepth 2 -type f ! -path '*/private/*' -printf 'backup %P %s\n' 2>/dev/null | sort
+  find /var/lib/redgres/backups -mindepth 2 -type f -printf 'backup %P %s\n' 2>/dev/null
   docker ps -a --format 'container {{.Names}} {{.Image}} {{.State}}' | sort
   docker volume ls --format 'volume {{.Name}}' | sort
   docker network ls --format 'network {{.Name}}' | sort
@@ -66,7 +67,10 @@ keep() {
 
 # same NAME [restarted]: what keep wrote down is still true. With an argument something was restarted.
 same() {
-  is "$1: databases, Redis, settings, backups and what is in Docker are the same" '' "$(holdings | diff holdings.before -)"
+  holdings >holdings.now
+  # The timer can have made another backup meanwhile.
+  is "$1: databases, Redis, settings, backups and what is in Docker are the same" '' \
+    "$(LC_ALL=C comm -23 holdings.before holdings.now; LC_ALL=C comm -13 holdings.before holdings.now | grep -v '^backup ' | sed 's/^/new: /')"
   [[ -n "${2:-}" ]] || is "$1: PostgreSQL, PgBouncer, Docker and Redis were not restarted" '' "$(processes | diff processes.before -)"
 }
 
@@ -204,6 +208,8 @@ sudden() {
   systemctl reset-failed "${scope}" 2>/dev/null
   systemd-run -q --scope --unit="${scope}" "$@" >last.log 2>&1 </dev/null &
   pid=$!
+  # Without it the shell reports that it was killed.
+  disown
   until systemctl is-active -q "${scope}" || ! kill -0 "${pid}" 2>/dev/null; do sleep 0.02; done
   while kill -0 "${pid}" 2>/dev/null; do
     if "${moment}"; then
@@ -215,7 +221,7 @@ sudden() {
         sleep 60
       fi
       systemctl kill -s KILL "${scope}"
-      wait "${pid}" 2>/dev/null
+      while kill -0 "${pid}" 2>/dev/null; do sleep 0.05; done
       return 0
     fi
     sleep 0.05
@@ -294,54 +300,72 @@ updated() {
 
 # --- no space, no network ---
 
-# free_bytes: for root, who may use what the system keeps for him.
-free_bytes() { echo $(($(stat -f -c '%f * %S' /))); }
-
-# The disk has only half of what the new version needs, then one and a half, then two and a half.
-# Whatever the room, the server ends with one version that works.
-full() {
-  local size half rc here
-  size="$(gzip -dc "$(release "$1")" | wc -c)"
-  here="$(version_here)"
-  keep
-  for half in 1 3 5; do
-    fallocate -l $(($(free_bytes) - size * half / 2)) "${filler}" || { echo 'not ok the disk could not be filled'; break; }
-    echo "       $(($(free_bytes) >> 20)) MB are free, and the new version has $((size >> 20)) MB"
-    rc=0
-    watched updater "$(release "$1")" >last.log 2>&1 </dev/null || rc=$?
-    rm -f "${filler}"
-    if [[ "${rc}" -ne 0 ]]; then
-      is "room for ${half} halves: it says that the disk is full" yes "$(if grep -qiE 'no space left|too full|MB free' last.log; then echo yes; else tail -n 5 last.log | ./console.py hide; fi)"
-      former "${here}" "room for ${half} halves"
-    else
-      is "room for ${half} halves was enough: Redgres $1 runs" "$1 active 200" "$(version_here) $(systemctl is-active redgres) $(answers)"
-      break
-    fi
-    back_within 60 "room for ${half} halves"
+# fill MB: takes the whole disk except that much. With 0 not even root can write.
+fill() {
+  local at step
+  rm -f "${filler}"
+  if (($1 > 0)); then
+    fallocate -l "$(($(df -Pm / | awk 'NR == 2 { print $4 }') - $1))M" "${filler}"
+    return
+  fi
+  at=0
+  for step in 1024 64 8 1; do
+    while fallocate -o "${at}M" -l "${step}M" "${filler}" 2>/dev/null; do at=$((at + step)); done
   done
-  same 'the full disk'
-  back "${here}"
+}
+
+# Next to nothing is free, and then nearly enough: the update writes nothing.
+full() {
+  local room
+  room=$(($(gzip -dc "$(release "$1")" | wc -c) >> 20))
+  for room in 40 $((room + 60)); do
+    fill "${room}"
+    refused "$(df -Pm / | awk 'NR == 2 { print $4 }') MB free" 'disk is too full.*MB free.*MB are needed' "$(release "$1")"
+    rm -f "${filler}"
+  done
+}
+
+# Something else fills the disk while the versions are exchanged. The same command helps as soon
+# as there is room again.
+crowded() {
+  local rc=0
+  keep
+  (
+    until [[ -e "${app}/.unfinished" ]]; do sleep 0.02; done
+    fill 0
+  ) &
+  updater "$(release "$1")" >last.log 2>&1 </dev/null || rc=$?
+  wait
+  echo "       $(df -Pm / | awk 'NR == 2 { print $4 }') MB free: it ended with ${rc}, Redgres $(version_here) is $(systemctl is-active redgres), healthz $(answers)"
+  grep -i 'no space\|no working\|restor' last.log | head -n 5 | sed 's/^/       /'
+  rm -f "${filler}"
+  updated "$1"
+  same 'a disk that was full'
 }
 
 # To the former version, unless it runs.
 back() { [[ "$(version_here)" == "$1" ]] || rollback "$1"; }
 
-# The way out of this machine is gone from the moment on at which the update begins its work.
+# The way out of this machine: two routes that count more than the one from DHCP.
+unplug() { ip route add prohibit 0.0.0.0/1 && ip route add prohibit 128.0.0.0/1; }
+plug() {
+  ip route del prohibit 0.0.0.0/1 && ip route del prohibit 128.0.0.0/1
+  holds 'the network is back' ip route get 9.9.9.9
+}
+
+# The network is gone from the moment on at which the update begins its work.
 offline() {
-  local route rc=0 here
+  local rc=0 here
   here="$(version_here)"
-  route="$(ip route show default | head -n 1)"
   keep
   (
     until compgen -G '/tmp/redgres-update.*' >/dev/null; do sleep 0.05; done
-    # shellcheck disable=SC2086
-    ip route del ${route}
+    unplug
   ) &
   watched updater "$(release "$1")" >last.log 2>&1 </dev/null || rc=$?
   wait
-  is 'the network was away' '' "$(ip route show default)"
-  # shellcheck disable=SC2086
-  ip route add ${route}
+  holds 'the network was away' eval '! ip route get 9.9.9.9'
+  plug
   is 'without a network the archive is enough for an update' "0 $1 active 200" "${rc} $(version_here) $(systemctl is-active redgres) $(answers)"
   [[ "${rc}" -eq 0 ]] || { tail -n 12 last.log | ./console.py hide; former "${here}" 'without a network'; }
   same 'without a network'
@@ -350,19 +374,16 @@ offline() {
 
 # An installation that loses the network says how it goes on.
 unplugged() {
-  local route rc=0
-  route="$(ip route show default | head -n 1)"
+  local rc=0
   (
     until grep -qsx 'stage=redis' "${record}/journal"; do sleep 0.05; done
-    # shellcheck disable=SC2086
-    ip route del ${route}
+    unplug
   ) &
   installer "$1" || rc=$?
   wait
-  # shellcheck disable=SC2086
-  ip route add ${route}
+  plug
   holds 'an installation that loses the network ends with an error' test "${rc}" -ne 0
-  is 'it says how to go on' yes "$(if plain typescript | grep -qiE 'continue|goes on|same command'; then echo yes; fi)"
+  is 'it says how to go on' yes "$(if plain typescript | grep -q 'continue where it stopped with'; then echo yes; fi)"
   plain typescript | tail -n 14 | ./console.py hide
 }
 
@@ -449,6 +470,6 @@ case "${command}" in
   begin) installer "$1" ;;
   begin-update) updater "$(release "$1")" ;;
   older-redis) older_redis ;;
-  picture | keep | same | again | tampered | proof | cut_install | onward | cut_update | woke | updated | back | full | offline | unplugged | clutter | tidy | pinned) "${command}" "$@" ;;
+  picture | keep | same | again | tampered | proof | cut_install | onward | cut_update | woke | updated | back | full | crowded | offline | unplugged | clutter | tidy | pinned) "${command}" "$@" ;;
   *) exit 2 ;;
 esac
