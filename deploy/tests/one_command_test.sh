@@ -1338,6 +1338,7 @@ check 'Go and Bun are the versions of the repository' all '[[ "$(sed -n "s/^go /
   '[[ "$(sed -n "s/.*\"packageManager\": \"bun@\([^\"]*\)\".*/bun-linux-x64-\1.tgz/p" "${repo}/web/package.json")" == "${bun_archive}" ]]' \
   '[[ "$(grep -Ec "^[0-9a-f]{64}  bun-linux-x64-[0-9.]+[.]tgz$" "${repo}/scripts/bun.sha256")" -eq 1 ]]' \
   '[[ "$(wc -l <"${repo}/scripts/bun.sha256")" -eq 1 ]]' \
+  '[[ "$(sed "s/^[0-9a-f]\{64\}  bun-darwin-aarch64/bun-linux-x64/" "${repo}/scripts/bun-mac.sha256")" == "${bun_archive}" ]]' \
   '[[ "$(grep -Ec "^(GO|NODE)_SHA256=[0-9a-f]{64}$" "${repo}/install-dev.sh")" -eq 2 ]]'
 new_server dev-help
 : >"${R}/no-root"

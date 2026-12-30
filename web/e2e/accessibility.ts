@@ -51,6 +51,10 @@ export function cutText(whole: string): string[] {
     }
     range.selectNodeContents(text);
     const { left, right, top, bottom } = range.getBoundingClientRect();
+    // Letters of no size: an icon says the same to the eyes, and Safari gives them no place.
+    if (left === right) {
+      continue;
+    }
     let [across, down] = [true, true];
     let where = "";
     let own = true;

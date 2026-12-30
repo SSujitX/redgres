@@ -770,6 +770,7 @@ Who may connect, what this console may change, how much it keeps, and where it w
 - Every field has letters of 16px on phones and for touch, so that no browser zooms into the page. The keyboard of a phone corrects no name, address or value, and no password that is shown (`fields.test.ts`).
 - A list to choose from keeps its entries and their order while it has the focus. Safari goes by the place of an entry and says nothing when the next choice has the place of the last one. A backup that ends while **Restore** is open comes into the list when the focus leaves it.
 - When a dialog closes, the focus goes to what opened it, or to its row or list when that is gone. Safari gives no focus to a button that is pressed with a mouse or a finger, so the console remembers what was pressed.
+- A finger that stays on a button for a moment marks none of its words. Safari did, and the press was lost.
 - Every field has a label, and its problem is tied to it. Errors are announced.
 - While the drawer, search or a dialog is open, keyboard focus stays inside it.
 - At 200% zoom and on a 320px phone no page scrolls sideways. Wide tables scroll inside their own frame, or become labelled lists.

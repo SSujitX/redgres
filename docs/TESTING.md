@@ -141,6 +141,7 @@ The unit tests of the page run with `bun run test` in jsdom, each file in a page
 |---|---|---|
 | [`install.yml`](../.github/workflows/install.yml) | push to `master` and pull request | a dry run of the installer, the check that the embedded copies in the scripts are the same, the test of the questions and of the changelog |
 | [`ci.yml`](../.github/workflows/ci.yml) | by hand | `backend`, `cross-compile` (`linux/amd64`, `linux/arm64`), `frontend` with the linter, the format and `bun audit`, `embedded-build`, `secret-scan` (gitleaks), `vulnerability` (`govulncheck`), `installer` in four parts, `copies`, `integration`, `playwright` in three parts, `browsers` for Firefox, WebKit and an iPhone. The Go tests with the race detector have two machines of their own. All of it takes about as long as its longest part |
+| [`safari.yml`](../.github/workflows/safari.yml) | by hand | the console in the [real Safari](#safari), on a Mac and on the simulator of an iPhone |
 | [`systems.yml`](../.github/workflows/systems.yml) | by hand, before a release | the [rehearsal](#rehearsal-of-a-system) on seven virtual machines, one for each system, with two releases built from the commit |
 | [`release.yml`](../.github/workflows/release.yml) | by hand, from the default branch only | before anything is published, with a read-only token: `gate` (the notes in `CHANGELOG.md` are written, [PostgreSQL and Redis have their newest patches](#newest-versions), `go vet`, `go test ./...`, embedded copies), `web` (linter, format, tests and build of the web pages), `installer`, all installer tests in four parts, `copies`, the backups that go to a real storage and a real server and come back, and `integration`, which fails when the live tests were skipped |
 | [`versions.yml`](../.github/workflows/versions.yml) | every Monday, and by hand | `scripts/check-versions.py`: [the newest versions](#newest-versions) |
@@ -177,7 +178,7 @@ cd web && bun run test:a11y
 `web/e2e/accessibility.spec.ts` looks at everything that the console can show: the sign-in, the code, the setup, every page, its states, the menus and about 60 windows. They stand in `web/e2e/views.ts`, and a new one gets its line there. Each is opened 320 and 1280 px wide:
 
 - The rules of WCAG 2.2, A and AA, that [axe-core](https://github.com/dequelabs/axe-core) can check, in light and in dark. No rule and no part of a page is left out.
-- Nothing goes sideways and no text is cut, also in a window of 640×400, which is what 200% zoom leaves of 1280×800. A few places cut text because the whole of it is one press away: `shortened` in `web/e2e/accessibility.ts` names them, each with its reason.
+- Nothing goes sideways and no text is cut, also in a window of 640×400, which is what 200% zoom leaves of 1280×800. Cut is also what a list has chosen or an empty field says when it needs more room, and a word that is wider than its box and lies over its neighbor. A few places cut text because the whole of it is one press away: `shortened` in `web/e2e/accessibility.ts` names them, each with its reason.
 - Tab goes to everything that can be pressed. What has the focus has a ring, and nothing lies on top of it.
 - Escape closes the window or the menu, and the focus is back on what opened it.
 
@@ -200,11 +201,31 @@ A new test gets the tag when it is about something that browsers do differently.
 - Firefox draws no focus ring after a mouse, stops with Tab at a list that scrolls, and turns one page at most with a wheel.
 - The tests for sizes and for the pointer expect a mouse, so an iPhone runs only the ones with the tag.
 
+#### Safari
+
+`safari.yml` opens the console in the real Safari, on a computer of GitHub with macOS and on the simulator of an iPhone. Nobody but Apple has that Safari, so it runs only there. It signs in with a code, opens every page, uses the menu, chooses a log in a list, changes a password that is refused, copies a URL and reads the clipboard, scrolls a table, opens the terminal, and goes through nine pages in the dark. On each it asks what the test of the accessibility asks: the rules of WCAG, nothing sideways, no text cut. The pictures of the screen are in the artifacts `safari-mac` and `safari-iphone`; look at them.
+
+There is no framework behind it. `web/e2e/safari/driver.ts` sends the few calls of WebDriver to `safaridriver`, which comes with Safari, and `server.ts` serves the built page with the answers of the other tests. On a Mac of your own:
+
+```bash
+sudo safaridriver --enable
+cd web && bun run build && bun e2e/safari/safari.ts mac
+```
+
+What to know when it fails:
+
+- "The job was not acquired by Runner": GitHub had no Mac free for a quarter of an hour. Start it again.
+- "Safari went away": the driver lost it, as it does now and then on these computers. The test starts it again, at most three times, and goes on.
+- The simulator gets no keys from the driver. So the words come into its fields as if somebody had pasted them.
+- Safari 27 on a Mac gives the inside of every list a style, and reports it as one that the policy of the page refuses. The page has none there, so `server.ts` leaves out this one report.
+- On the Macs of GitHub with a processor of Apple, a small gray spot stands in the corner of everything that scrolls, also on a page with nothing but a box. Safari draws it there. On those with a processor of Intel there is none.
+
 Not there yet:
 
 - A Go linter besides `gofmt` and `go vet`, and ShellCheck for the scripts.
 - An SBOM, a license check and signatures for the releases.
-- The console on a real iPhone and in Safari on a Mac.
+- The console on an iPhone in the hand. The simulator has its Safari and its size, and not its fingers and its speed.
+- A person who works with a screen reader has not tried the console.
 - `gitleaks-action` needs a `GITLEAKS_LICENSE` if the repository moves to an organization. The pinned program with a recorded checksum would replace it.
 
 Dependency/toolchain update changes additionally record old/new exact versions, official release/security notes, compatibility or migration impact, lockfile/checksum diff, vulnerability/license result, and full affected test/build evidence. Automated update pull requests never merge solely because dependency resolution succeeds.
