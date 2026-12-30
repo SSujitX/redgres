@@ -14,10 +14,12 @@ const said = (fields?: Record<string, string>) =>
 it("says who ended the session, when and from where", () => {
   const at = "2026-12-27T18:10:02Z";
   expect(said({ reason: "signed_in_elsewhere", at, address: "203.0.113.7" })).toBe(
-    "Your session ended because somebody signed in from 203.0.113.7, yesterday, 18:10 UTC. If that was not you, sign in and change your password.",
+    "Somebody signed in from 203.0.113.7 and that ended your session, yesterday, 18:10 UTC. If that was not you, sign in and change your password.",
   );
-  expect(said({ reason: "signed_in_elsewhere", at, address: "127.0.0.1" })).toContain("signed in from the server itself, as through SSH, yesterday");
-  expect(said({ reason: "signed_in_elsewhere", at })).toContain("somebody signed in, yesterday");
+  expect(said({ reason: "signed_in_elsewhere", at, address: "127.0.0.1" })).toContain(
+    "signed in from the server itself, as through SSH, and that ended your session, yesterday",
+  );
+  expect(said({ reason: "signed_in_elsewhere", at })).toContain("Somebody signed in and that ended your session, yesterday");
   expect(said({ reason: "password_changed", at })).toBe("Somebody set a new owner password on the server, yesterday, 18:10 UTC. Sign in with the new one.");
 });
 

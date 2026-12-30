@@ -106,7 +106,7 @@ test("a session that another sign-in ended says when and from where", async ({ s
   );
   await page.goto("/");
   await expect(page.getByLabel("Username")).toBeVisible();
-  await expect(page.getByRole("alert")).toContainText(/^Your session ended because somebody signed in from 203\.0\.113\.7, 25 Aug/);
+  await expect(page.getByRole("alert")).toContainText(/^Somebody signed in from 203\.0\.113\.7 and that ended your session, 25 Aug/);
 });
 
 test("the last sign-in stands above the recent audit events, and a known password above everything", async ({ shellPage: page }) => {
