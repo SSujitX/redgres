@@ -518,6 +518,9 @@ test.describe("topbar", () => {
     // Sign out menu item
     const logoutItem = menu.getByRole("menuitem", { name: "Sign out" });
     await expect(logoutItem).toBeVisible();
+    // It can be pressed beside its words as well.
+    const width = (one: Locator) => one.evaluate((node) => (node as HTMLElement).offsetWidth);
+    expect(await width(logoutItem)).toBe(await width(menu));
 
     // Close by pressing Escape
     await shellPage.keyboard.press("Escape");
