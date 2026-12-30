@@ -8,6 +8,19 @@ How the owner's two older consoles are replaced. It concerns only the server on 
 | Older Redis console | `127.0.0.1:8787` | `redis-admin.example.com` |
 | Redgres | `127.0.0.1:8790`, never 8787 while the older one runs | `console.example.com` |
 
+## Acceptance points that live here
+
+The production [acceptance checklist](ACCEPTANCE_CHECKLIST.md) keeps only what is about a new install. The points that are only about replacing the owner's two older consoles live in this plan:
+
+- Source baselines of the two parity consoles pinned — phase 0, and the retirement list of phase 8 for the Redis console, whose source was in no Git repository on 2026-12-30.
+- A read-only dry run against copied records of a real old vault, with no change to the source — phase 4.
+- The change window named, and who decides about going back — phase 7.
+- The canary and observation window completed — phase 8.
+- Legacy fallbacks tried during the observation — phase 8.
+- The old apps retired only while their source, history, secrets and artifacts are kept safe — phase 8.
+
+None of these gate a new install; they gate retiring an old console on the one server where it runs.
+
 ## Phase 0 — establish baselines and close source-critical gaps
 
 Deliverables:
