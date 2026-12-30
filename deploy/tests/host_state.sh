@@ -174,6 +174,7 @@ files /usr/share/(locale/[^/]+(/LC_MESSAGES)?|man/[^/]+(/man[0-9][^/]*)?)	empty 
 empty /(etc|usr)/.*	empty folders, which rpm leaves when a package did not say that they are its own
 files /var/tmp/systemd-private-[^/]*(/.*)?	folder of a running service, with a new name at every start
 files /var/tmp/rpm-tmp\.[^/]*	script of a package, which rpm leaves when it is killed
+files /var/lib/rpm-state/file_contexts\.pre(\.[^/]*)?	note of a script of a package, which rpm leaves when it is killed
 files /(root|home/[^/]*)/\.(bash_history|lesshst|viminfo|cache(/.*)?|local(/.*)?|ssh(/.*)?|wget-hsts|gnupg(/.*)?)	what whoever works on the server leaves
 files /etc/fwupd/fwupd\.conf	fwupd closes its own file at its first start
 files /etc/systemd/system/timers\.target\.wants/apt-listchanges\.timer	a job of the system that turns itself off once it is done

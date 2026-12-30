@@ -1136,6 +1136,9 @@ t 'a file is written whole, and never through a link, in every script' '
   [[ "$(cat "${W}/victim/f") $(cat "${W}/var/x") $(stat -c %a "${W}/var/x")" == "keep new 640" && ! -L "${W}/var/x" ]]
   mkdir "${W}/var/d"
   into() { echo new | redgres_write_file "$1" 600 "$(id -un)"; }
+  # Killed in the middle: logrotate and systemd read no file that ends in ~.
+  { echo half; sleep 3; } | redgres_write_file "${W}/var/d/x" 600 "$(id -un)" & sleep 1
+  [[ "$(ls "${W}/var/d")" == x.redgres.??????~ ]]; wait; [[ "$(ls "${W}/var/d")" == x ]]; rm "${W}/var/d/x"
   fails into "${W}/var/d"; said "was not written"; [[ -z "$(ls "${W}/var/d")" ]]
   fails into "${W}/none/x"; said "was not written"
   chmod 777 "${W}/var/d"; [[ "${EUID}" -ne 0 ]] || fails into "${W}/var/d/x"
@@ -2289,7 +2292,11 @@ t 'AlmaLinux: what an interrupted run brought is installed once more, so that it
   redgres_record_start; redgres_package_finish_interrupted
   [[ -z "${ran}" ]]
   here="bash docker-ce containerd.io gpg-pubkey-1-2"
-  redgres_package_finish_interrupted
+  # Its files have such a name until all of them are there. One was here before.
+  mkdir "${W}/usr"; touch "${W}/usr/"{"postgres;6b34ab16","postgres;new",postgres}; touch -d "1 hour" "${W}/state/before"
+  eval "$(declare -f redgres_dnf_finish_interrupted | sed "s#find /usr /etc#find ${W}/usr#")"; sleep 1.1; SECONDS=0
+  ( redgres_dnf_finish_interrupted ); [[ -e "${W}/usr/postgres;6b34ab16" ]]; touch -d "1 hour ago" "${W}/state/before"
+  redgres_package_finish_interrupted; [[ "$(ls "${W}/usr" | tr "\n" " ")" == "postgres postgres;new " ]]
   [[ "${ran}" == "reinstall containerd.io docker-ce;" ]]
   # The servers answer, but no longer have this version.
   broken=reinstall; redgres_package_finish_interrupted

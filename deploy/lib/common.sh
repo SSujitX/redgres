@@ -216,7 +216,9 @@ redgres_write_file() {
   # shellcheck disable=SC2016
   why="$(redgres_run_as "${account}" /bin/bash -c '
     umask 077
-    next="$(/usr/bin/mktemp "$1.XXXXXX")" || exit 1
+    # A run that is killed leaves this file, in folders such as /etc/logrotate.d, too. There
+    # nobody reads one that ends in ~, and the uninstaller finds it by this name.
+    next="$(/usr/bin/mktemp "$1.redgres.XXXXXX~")" || exit 1
     /usr/bin/cat >"${next}" && { [[ -z "$3" ]] || /usr/bin/chown "$3" "${next}"; } &&
       /usr/bin/chmod "$2" "${next}" && /usr/bin/sync -- "${next}" && /usr/bin/mv -fT -- "${next}" "$1" && exit 0
     /usr/bin/rm -f -- "${next}"

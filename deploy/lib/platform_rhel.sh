@@ -67,6 +67,10 @@ redgres_dnf_finish_interrupted() {
   local -a again
   dir="$(redgres_state_dir)"
   [[ -f "${dir}/coming" && ! -L "${dir}/coming" ]] || return 0
+  # rpm gives the files of a package their names when all of them are there. Before that one is
+  # called postgres;6b34ab16, and nobody looks for it again. Another dnf can work by now.
+  /usr/bin/find /usr /etc -xdev -regextype posix-extended -regex '.*;[0-9a-f]{8}' ! -type d \
+    -newerct "@$(/usr/bin/stat -c %Y "${dir}/before")" ! -newerct "@$((EPOCHSECONDS - SECONDS))" -delete 2>/dev/null || true
   names="$(redgres_record_names)" || return 1
   mapfile -t again < <(LC_ALL=C /usr/bin/comm -13 "${dir}/coming" - <<<"${names}" | /usr/bin/grep -v '^gpg-pubkey-')
   [[ "${#again[@]}" -gt 0 ]] || return 0

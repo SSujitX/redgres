@@ -88,11 +88,13 @@ for other in '' 16; do
   rm "${R}/etc/postgresql/18/main/postgresql.conf"
   mkdir -p "${R}/var/lib/postgresql/18/main/base"
   [[ -z "${other}" ]] || cluster 16 main 5433
-  mkdir -p "${R}/tmp/redgres-update.aB3dE6/installer"
+  mkdir -p "${R}/tmp/redgres-update.aB3dE6/installer" "${R}/tmp/redgres-uninstall-"{log,keys}.aB3dE6 "${R}/etc/systemd/system/postgresql@18-main.service.d"
+  touch "${R}/etc/systemd/system/"{postgresql@18-main.service.d/redgres.conf.redgres.aB3dE6~,redgres.service.rollback-stage.aB3dE6} "${R}/etc/mine.backup~"
   touch "${R}/etc/systemd/system/"{redgres.service.next,cloudflared-redgres.path.next~,shop.service.next} "${R}/etc/systemd/journald@redgres.conf.next~"
   uninstall -y
   check "a cluster that was never finished goes, too${other:+, beside another one}" gone /var/lib/postgresql/18/main
-  check "and so do the files that were not renamed yet${other:+ there}" eval 'gone /tmp/redgres-update.aB3dE6 /etc/systemd/system/{redgres.service.next,cloudflared-redgres.path.next~} "/etc/systemd/journald@redgres.conf.next~" && kept /etc/systemd/system/shop.service.next'
+  check "and so do the files that were not renamed yet${other:+ there}" eval 'gone /tmp/redgres-update.aB3dE6 /etc/systemd/system/{redgres.service.next,cloudflared-redgres.path.next~} "/etc/systemd/journald@redgres.conf.next~" && kept /etc/systemd/system/shop.service.next /etc/mine.backup~'
+  check "and those of a rollback, of a folder of others, and of an earlier uninstall${other:+ there}" gone /etc/systemd/system/redgres.service.rollback-stage.aB3dE6 /etc/systemd/system/postgresql@18-main.service.d /tmp/redgres-uninstall-{log,keys}.aB3dE6
   check "and nobody hears that it could not be deleted${other:+ there}" eval 'not_printed "could not be deleted" && [[ "${rc}" -eq 0 ]]'
 done
 check 'the other cluster keeps its data and the packages' eval 'kept /var/lib/postgresql/16/main/PG_VERSION && not_called "^apt-get .*purge.*postgres"'
@@ -795,7 +797,7 @@ check 'and the records, for the next run' kept /var/lib/redgres-install/before /
 mv "${R}/purge-fails" "${R}/purge-works"
 uninstall -y
 check 'the next run finishes' eval 'left bash && gone /var/lib/redgres-install && [[ "${rc}" -eq 0 ]]'
-check 'and leaves no log' test "$(ls -d "${R}/tmp/redgres-uninstall-log."* | wc -l)" -eq 1
+check 'and leaves no log, also not that of the run before' test -z "$(ls "${R}/tmp")"
 
 complete record-not-root-only
 chmod 666 "${R}/var/lib/redgres-install/before"
@@ -1224,7 +1226,15 @@ chmod 600 "${R}/var/lib/redgres-install/coming"
 printf '%s\n' bash htop python3 theirs >>"${R}/packages"
 # dnf that was killed knows no reason for what it brought, and counts it as chosen by hand.
 printf '%s\n' htop 'unknown python3' 'user theirs' >"${R}/user-installed"
+# The names that rpm gives until all files of a package are there. One of them was here before.
+mkdir -p "${R}/usr/bin"
+touch "${R}/usr/bin/"{'python3;6b34ab16','mine;new'} "${R}/etc/yum.repos.d/redgres-postgresql.repo.redgres.aB3dE6~"
+echo 'gpgkey=file:///etc/pki/rpm-gpg/redgres-pgdg.asc' >"${R}/etc/yum.repos.d/redgres-postgresql.repo.redgres.aB3dE6~"
+touch -d '1 hour ago' "${R}/var/lib/redgres-install/before"
+sleep 1.1
 uninstall -y
+check 'AlmaLinux: and half files of rpm, but nothing of others' eval "gone '/usr/bin/python3;6b34ab16' && kept '/usr/bin/mine;new'"
+check 'AlmaLinux: half a list of a repository does not keep its key' gone /etc/pki/rpm-gpg/redgres-pgdg.asc '/etc/yum.repos.d/redgres-postgresql.repo.redgres.aB3dE6~'
 check 'AlmaLinux: an installation that stopped while it installed left packages, and they go' eval '! grep -qx python3 "${R}/packages"'
 check 'AlmaLinux: what the owner installed after that stays' left bash htop theirs
 for state in incomplete complete; do

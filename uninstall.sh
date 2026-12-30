@@ -2491,6 +2491,8 @@ redgres_uninstall_exit_cleanup() {
     rm -rf -- "${UNINSTALL_TMP}"
   fi
   rm -f /tmp/redgres-uninstall-apt.* /tmp/redgres-uninstall-dnf.*
+  # Of runs that failed or were killed. This one has finished their work.
+  [[ "${UNINSTALL_STAGE}" != 'done' ]] || rm -rf /tmp/redgres-uninstall-{log,keys}.??????
 }
 trap 'rc=$?; trap - EXIT; redgres_uninstall_exit_cleanup "${rc}"; exit "${rc}"' EXIT
 trap 'exit 129' HUP
@@ -3684,8 +3686,24 @@ end_open_restore() {
     redgres_uninstall_note 'A restore was cut off, and what it had begun is still there. Look for databases and roles with names like redgres_restore_1a2b3c4d.'
 }
 
+# What an installation, an update or a rollback that was cut off had begun to write. Before the
+# packages, because a folder with something in it stays.
+remove_halves() {
+  local units='/etc/systemd/system'
+  rm -f "${units}"/{redgres,cloudflared-redgres}*.{next,next\~,rollback-stage.??????,rollback-current.??????} /etc/systemd/journald@redgres.conf.next\~ 2>/dev/null || true
+  rm -rf /tmp/redgres-update.?????? 2>/dev/null || true
+  find /etc -xdev -type f -name '*.redgres.??????~' -delete 2>/dev/null || true
+  # rpm gives the files of a package their names when all of them are there. Before that one is
+  # called postgres;6b34ab16. Another dnf can work by now.
+  if redgres_uninstall_is_rhel && redgres_uninstall_has_record; then
+    find /usr /etc -xdev -regextype posix-extended -regex '.*;[0-9a-f]{8}' ! -type d \
+      -newerct "@$(stat -c %Y "${STATE_ROOT}/before")" ! -newerct "@$((EPOCHSECONDS - SECONDS))" -delete 2>/dev/null || true
+  fi
+}
+
 step_services() {
   local rc=0
+  remove_halves
   # The tunnel and TLS helpers belong to the kept config; without the stored
   # secrets (--purge-state) they have nothing to run with.
   if command -v systemctl >/dev/null 2>&1; then
@@ -3913,9 +3931,6 @@ step_files() {
   fi
 
   redgres_uninstall_enter_safe_cwd || true
-  # What an installation or an update that was cut off has begun to write.
-  rm -f /etc/systemd/system/{redgres,cloudflared-redgres}*.next{,\~} /etc/systemd/journald@redgres.conf.next\~ 2>/dev/null || true
-  rm -rf /tmp/redgres-update.?????? 2>/dev/null || true
   rm -rf "${OPT_ROOT}" 2>/dev/null || true
   rm -f /usr/local/bin/redgres 2>/dev/null || true
   # What the job for updates found and did last. It means nothing without the job.
