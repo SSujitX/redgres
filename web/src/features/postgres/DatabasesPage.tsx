@@ -163,6 +163,11 @@ type DatabasesPageProps = {
   onSelectArticle?: (id: string, place?: string) => void;
 };
 
+/** The reason stands below the URLs, on a phone out of sight of the button that was pressed. */
+function showProblem(problem: HTMLElement | null) {
+  problem?.scrollIntoView?.({ block: "nearest" });
+}
+
 export default function DatabasesPage({
   csrf = "",
   focusDatabase = null,
@@ -1492,7 +1497,7 @@ export default function DatabasesPage({
             />
           ) : null}
           {revealError && !ticket ? (
-            <p className="form-warning" role="alert">
+            <p key={revealError} ref={showProblem} className="form-warning" role="alert">
               {revealError}
               {revealError === outdated && showRotate ? (
                 <>
