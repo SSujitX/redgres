@@ -536,7 +536,8 @@ def projects():
             ok("a program reads with it", by_key("/status")[0] == 200, by_key("/status")[0])
             ok("and gets no terminal", by_key("/terminal")[0] == 403, by_key("/terminal")[0])
         found["the session"], found["the CSRF token"] = console.cookie.split("=", 1)[1], console.csrf
-        for name in ("postgres.pass", "redis.pass", "pgadmin/pgadmin.gate", "pgadmin/pgadmin.pass", "pgadmin/pgadmin.master"):
+        # The last one is the key with which all saved passwords can be read.
+        for name in ("postgres.pass", "redis.pass", "pgadmin/pgadmin.gate", "pgadmin/pgadmin.pass", "pgadmin/pgadmin.master", "secrets/legacy-vault-secret"):
             if os.path.exists("/etc/redgres/" + name):
                 found["the file " + name.split("/")[-1]] = read("/etc/redgres/" + name)
         keep(KNOWN, **found)
@@ -575,8 +576,8 @@ def nowhere():
     ok("none is in the audit log", b"books_cache" in events and not found_in(events, wanted), sorted(found_in(events, wanted)))
     found, size = in_stream(JOURNAL, wanted)
     ok("none is in a journal, %d MB" % (size >> 20), size > 1 << 20 and not found, sorted(found))
-    found, count = in_files(["/var/log", "/var/lib/docker/containers"], others)
-    ok("none is in a file of /var/log or a log of a container, %d files" % count, count > 20 and not found, show(found))
+    found, count = in_files(["/var/log"], wanted)
+    ok("none is in a file of /var/log, %d files" % count, count > 10 and not found, show(found))
     found, count = in_files(["/tmp", "/var/tmp", "/dev/shm"], wanted)
     ok("none is in /tmp or /dev/shm, %d files" % count, not found, show(found))
     asked, bad = ("/session", "/api-keys", "/status", "/postgres/databases", "/postgres/databases/books", "/postgres/databases/books/connection", "/redis/users", "/redis/users/books_cache",
@@ -597,8 +598,13 @@ def nowhere():
     where = {path: found_in(open(path, "rb").read(), wanted) for path in r.stdout.decode(errors="replace").splitlines() if os.path.isfile(path)}
     of_others = {path: what & set(others) for path, what in where.items() if what & set(others)}
     ok("no file of this server has a password of a project or the owner, a session or a key", not of_others, show(of_others))
-    note("files with a password of the installation: " + " ".join(sorted(path for path, what in where.items() if what & set(own))))
-    ok("the files that have to hold those are there", {"/etc/redgres/postgres.pass", "/etc/redgres/redis.pass"} <= set(where), sorted(where))
+    of_own = sorted(path for path, what in where.items() if what & set(own))
+    note("files with a password or key of the installation: " + " ".join(of_own))
+    ok("the files that have to hold those are there", {"/etc/redgres/postgres.pass", "/etc/redgres/redis.pass", "/etc/redgres/secrets/legacy-vault-secret"} <= set(where), of_own)
+    # Its settings, what systemd hands to the console, and what Docker keeps of a container.
+    places = ("/etc/redgres/", "/etc/pgbouncer/userlist.txt", "/var/lib/redgres/secrets/", "/run/credentials/", "/var/lib/docker/containers/", "/var/lib/containerd/", "/run/containerd/")
+    strange = [path for path in of_own if not path.startswith(places) or path.endswith(".log")]
+    ok("no other file has a password or key of the installation", not strange, strange)
     readable = [path for path in where if as_account("nobody", ["test", "-r", path])[0] == 0]
     ok("and an ordinary account can read none of them", not readable, readable)
 
@@ -639,6 +645,11 @@ def closed():
     ok("an ordinary account does not even see them", code != 0 and "Permission denied" in said, said)
     loose = [line for line in run(["find", "/var/lib/redgres/backups", "-perm", "/077", "-printf", "%m %p\n"]).splitlines()]
     ok("every file of a backup is for its owner alone", not loose, loose[:5])
+    # The databases in a backup are compressed, so what looks at every file sees nothing in them. A saved password that is locked begins with gAAAA.
+    wanted, dumps, found = {**needles(), "a locked password": {b"gAAAA"}}, run(["find", "/var/lib/redgres/backups", "-name", "*.dump"]).split(), set()
+    for path in dumps:
+        found |= in_stream(["pg_restore", "-f", "-", path], wanted)[0]
+    ok("the saved passwords in a backup are locked, and no database in it has a password or the key, %d looked at" % len(dumps), found == {"a locked password"}, sorted(found))
 
 
 # --- secrets in the logs ---
@@ -753,7 +764,7 @@ def hidden():
     told = []
     for source, tag, _ in known["tags"]:
         path = "/logs/%s?limit=20&q=%s" % (source, known["markers"][tag])
-        if json.loads(by_key(path)[1]).get("entries") != []:
+        if [call("GET", path)[1].get("entries"), json.loads(by_key(path)[1]).get("entries")] != [[], []]:
             told.append((source, tag))
     ok("a search for the secret finds nothing, also with an API key", not told, told)
 

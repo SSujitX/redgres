@@ -224,13 +224,15 @@ rehearse_doors() {
   step 'what others can read' ./vm/doors.py closed
   step 'what others can write or start' ./vm/doors.py rights
   step 'the helpers that answer on a socket' ./vm/doors.py sockets
+  # Before the next step, whose wrong requests SELinux may well refuse.
+  step 'SELinux until now' ./vm/inside.sh selinux
   step 'wrong requests for the jobs of root' ./vm/doors.py requests
   scan ''
   without_firewall
   databases || true
   late
   come_back || return 1
-  step 'SELinux' ./vm/inside.sh selinux
+  step 'SELinux after the restart' ./vm/inside.sh selinux
   step 'close the setup address' ./vm/doors.py shut
   is 'then it does not answer the owner either' 000 "$(answer owner "http://${machine}:8989/api/v1/healthz")"
   echo 'ok     every step was run'
