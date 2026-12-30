@@ -26,6 +26,9 @@ t() {
     export REDGRES_INSTALL_STATE_DIR="${W}/state" REDGRES_ETC_DIR="${W}/etc" REDGRES_VAR_DIR="${W}/var" REDGRES_PG_ROOT="${W}/pg"
     export REDGRES_ENV_FILE="${W}/etc/redgres.env" REDGRES_SECRETS_DIR="${W}/var/secrets"
     export REDGRES_INSTALL_LOG="${W}/install.log" REDGRES_RUN_DIR="${W}/run"
+    # The SSH connection and the name of whoever runs this count for no case. "-" is no address, and
+    # with nothing at all the installer looks at the programs above.
+    unset SUDO_USER; export SSH_CONNECTION=-
     # Some cases run the real installation, which would give a small machine a real swap file.
     export REDGRES_SWAP_FILE="${W}/redgres.swap" REDGRES_SYSTEMD_UNIT_DIR="${W}/units" REDGRES_MEMINFO="${W}/meminfo"
     echo "MemTotal: 8000000 kB" >"${W}/meminfo"
@@ -2219,7 +2222,7 @@ t 'what was on the server is written down once, before the first change' '
   [[ "$(tail -n 1 "${W}/state/before")" == end ]]
   [[ "$(stat -c %a "${W}/state/before")" == 600 && "$(stat -c %a "${W}/state")" == 700 ]]
   here="bash zlib1g docker.io"; touch "${W}/state/"{docker-goes,domain-done,packages-go}; redgres_record_before
-  ! grep -q docker "${W}/state/before"
+  ! grep -q "^package docker" "${W}/state/before" || exit 1
   [[ ! -e "${W}/state/docker-goes" && ! -e "${W}/state/domain-done" && ! -e "${W}/state/packages-go" ]]'
 t 'a list that a power cut left empty is written again, but not after the first change' '
   redgres_record_names() { echo bash; }

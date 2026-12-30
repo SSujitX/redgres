@@ -4,7 +4,12 @@ set -euo pipefail
 tests_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="${tests_dir%/deploy/tests}"
 test_base="${HOME:-${repo_root}}"
+# The uninstall of root reads the database as the account redgres, where there is one. That one
+# enters /var/lib, and not the home of root.
+[[ "${EUID}" -ne 0 ]] || test_base=/var/lib
+umask 022
 test_root="$(mktemp -d "${test_base}/redgres-uninstall-cf-test.XXXXXX")"
+chmod 755 "${test_root}"
 python_bin=""
 for candidate in "${REDGRES_TEST_PYTHON:-}" "$(command -v python3 2>/dev/null || true)" "$(command -v python 2>/dev/null || true)"; do
   [[ -n "${candidate}" ]] || continue
@@ -28,7 +33,7 @@ REDGRES_UNINSTALL_FUNCTIONS_ONLY=1 source "${repo_root}/uninstall.sh"
 clean_root="${test_root}/already-removed"
 mkdir -p "${clean_root}"
 ! redgres_uninstall_path_footprint_present \
-  "${clean_root}/opt" "${clean_root}/etc" "${clean_root}/var" "${clean_root}/unit"
+  "${clean_root}/opt" "${clean_root}/etc" "${clean_root}/var" "${clean_root}/unit" || exit 1
 mkdir -p "${clean_root}/etc"
 redgres_uninstall_path_footprint_present \
   "${clean_root}/opt" "${clean_root}/etc" "${clean_root}/var" "${clean_root}/unit"
@@ -51,7 +56,7 @@ redgres_uninstall_path_footprint_present \
       printf '%s\n' '8989/tcp ALLOW Anywhere # another-application'
     fi
   }
-  ! redgres_uninstall_local_footprint_present "${clean_root}/missing"
+  ! redgres_uninstall_local_footprint_present "${clean_root}/missing" || exit 1
   ufw_mode=unowned
   redgres_uninstall_local_footprint_present "${clean_root}/missing"
 )
@@ -80,8 +85,8 @@ disconnect_line="$(grep -n "redgres_uninstall_step 'Console stopped' step_consol
 (( confirm_line < already_removed_line ))
 (( already_removed_line < disconnect_line ))
 grep -A2 "redgres_uninstall_note 'Cloudflare did not confirm that everything is gone" "${repo_root}/uninstall.sh" | grep -q 'return 0'
-! grep -q 'remote_cloudflare_disconnect || exit 1' "${repo_root}/uninstall.sh"
-! grep -q 'purge_tls_certs || exit 1' "${repo_root}/uninstall.sh"
+! grep -q 'remote_cloudflare_disconnect || exit 1' "${repo_root}/uninstall.sh" || exit 1
+! grep -q 'purge_tls_certs || exit 1' "${repo_root}/uninstall.sh" || exit 1
 
 systemctl_log="${test_root}/systemctl.log"
 service_active=1
