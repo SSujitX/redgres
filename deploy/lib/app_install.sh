@@ -876,9 +876,9 @@ redgres_domain_packages_here() {
   redgres_package_installed cloudflared && redgres_package_installed certbot && redgres_package_installed python3-certbot-dns-cloudflare
 }
 
-# Brings the newest of them. An update does it while the console still runs: the package servers
-# can be slow or out of reach, and the console would be away for as long. Fails only when one is
-# missing afterwards and the run cannot do without it.
+# Renews the package source of cloudflared, and brings what is missing. An update does it while
+# the console still runs: the package servers can be slow or out of reach, and the console would
+# be away for as long. Fails only when one is missing afterwards and the run cannot do without it.
 redgres_refresh_domain_packages() {
   [[ "${EUID}" -eq 0 && "${REDGRES_OPT_ROOT:-/opt/redgres}" == "/opt/redgres" && "${REDGRES_SKIP_DOMAIN_PACKAGES:-}" != "1" ]] || return 0
   [[ "${REDGRES_DOMAIN_RUNTIME_IF_MANAGED:-}" != "1" ]] || redgres_domain_runtime_is_managed || return 0
