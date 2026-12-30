@@ -44,6 +44,7 @@ What happens when a part of it fails:
 
 - The script does not load, or cannot open the socket: Node ends, or the socket is missing. Redis Insight is then closed, not open. The gate answers 503 and names the command, the page Overview says that it does not answer, and the alerts say so too.
 - A later Redis Insight does not know `RI_APP_HOST` any more, or somebody changed the compose file: every installation and update asks after the start whether Redis Insight has a port or answers at an address of its container. Then it stops the container and says so in a notice.
+- The images of an update do not fit on the disk or cannot be loaded: both tools stay as they are, so Redis Insight keeps its port. The notice says that, with the command for the next try.
 
 Root still gets in without the console, and without a domain: `ssh -L 5542:/var/lib/redgres/redisinsight-door/http.sock root@SERVER` brings the socket to a computer of the owner.
 
