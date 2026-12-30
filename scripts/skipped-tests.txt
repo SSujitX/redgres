@@ -22,7 +22,7 @@ user,root  internal/carejob    TestDropFileCache        empties the memory of th
 user,root  cmd/redgres         TestFetchFromRealPlaces  needs an S3 and an SSH server: copies
 user,root  internal/copies     TestCopiesToAReal*       needs an S3 and an SSH server: copies
 user,root  internal/copystore  TestAReal*               needs an S3 and an SSH server: copies
-user,root  internal/notify     TestRealPostfix          needs a mail server: a step of backend
+user,root  internal/notify     TestRealPostfix          needs a mail server: a step of backend and gate
 
 # These are not for this machine.
 user,root  internal/accessjob  TestLaterRunFinishesAClosing/*#0*       the table has a step that only the other kind of system does

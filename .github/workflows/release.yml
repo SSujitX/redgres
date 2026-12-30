@@ -57,6 +57,7 @@ concurrency:
 
 jobs:
   gate:
+    timeout-minutes: 40
     runs-on: ubuntu-latest
     steps:
       - name: only the default branch can be released
@@ -89,6 +90,12 @@ jobs:
           go mod verify
           go vet ./...
           python3 scripts/go-tests.py user ./...
+      - name: messages through a real mail server
+        env:
+          REDGRES_REAL_MAIL: /srv/redgres-mail
+        run: |
+          sudo bash deploy/tests/mail_server.sh "$REDGRES_REAL_MAIL"
+          python3 scripts/go-tests.py server -count=1 -v -run TestRealPostfix ./internal/notify
       - name: embedded installer code is in sync
         run: |
           bash scripts/sync-install-summary-embed.sh
