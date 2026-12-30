@@ -121,6 +121,22 @@ The installer accepts a system only after this cycle passed on a host with syste
    - Refused, with nothing changed: a wrong owner password, a plan that was not shown, the database `postgres`, an extension that is not on the list, turning off what a column uses, PostGIS beside functions, operators or domains of the project in `public`, and `pg_stat_statements` before the restart.
    - `maps` comes back from a backup in place of itself, and everything still works after the update and the rollback of Redgres. The uninstaller takes the packages along.
    - On the new server `redgres restore` names all extensions that `maps` needs, shows one command for all their packages, brings the rest and ends with 0. The page installs them, `redgres restore --only maps` brings the database, and it works as before. On AlmaLinux 9 `maps` has no PostGIS, so no restore shows a command with CRB there. Its text is a matter of the Go tests (`internal/hostsystem`, `cmd/redgres`), and the rehearsal asks `dnf --assumeno` whether such a command can work.
+10. What happens to the data, on machines of their own in the same workflow. Two systems for each cycle are enough: the code is the same everywhere, and the tools of apt and dnf and the kernels differ. "The same" always means equal checksums, over the rows, large objects and schema of every database (`deploy/tests/vm/data.py`) and over every Redis key with its expiry time.
+
+   `data` runs on Ubuntu 24.04, which most servers have, and on AlmaLinux 10, which has XFS, SELinux and the newest kernel. One database has 4 million rows, indexes and 200 large objects, 5.4 GB in all, and Redis has 1.9 GB. The cycle
+
+   - makes a backup and downloads the file whole and cut, and checks the checksums of what is in it;
+   - resets the machine in the middle of a backup, of its restore test, of the restore of the large database and of the restore of everything. After each the services answer, no row is missing, nothing half made is left, the page says what happened, and the next try succeeds;
+   - fills the disk before and in the middle of a backup and of a restore. PostgreSQL goes on, and some of the disk stays free;
+   - removes everything, installs again, and sends the file to the first page in pieces, once with a break. The restore of everything goes on by itself after the reset. Rows, large objects, keys, expiry times, passwords, users and audit events are those of before.
+
+   Each step prints how long it took, the room it needed and what the page said about both.
+
+   `deletions` runs on Ubuntu 22.04 and AlmaLinux 9, which have the oldest tools with apt and with dnf. It deletes a database, empties a table, deletes rows, deletes a Redis user with its keys, and installs, updates and removes an extension. After each the other databases, `template1` and the other keys are the same. It types the commands of [BACKUP_RECOVERY.md](BACKUP_RECOVERY.md), sections 5.1 and 8.5, and those that the console shows for a downloaded file, and tries files that are no backup. It lowers the limit for the logs on the page: the older ones go, the newest lines stay, and the settings of journald, logrotate, rsyslog and Docker are the same.
+
+   The job `open` opens a locked backup file on Windows and macOS. It takes the commands from the source of the documentation page, installs the program with them and types the password at the terminal (`deploy/tests/openfile/open.py`). A wrong password and half a file have to end with an error before the second step.
+
+   Not part of it: the first page in a browser, and a dump that is loaded into a PostgreSQL on Windows or macOS.
 
 ## Required commands
 
@@ -141,7 +157,7 @@ The unit tests of the page run with `bun run test` in jsdom, each file in a page
 |---|---|---|
 | [`install.yml`](../.github/workflows/install.yml) | push to `master` and pull request | a dry run of the installer, the check that the embedded copies in the scripts are the same, the test of the questions and of the changelog |
 | [`ci.yml`](../.github/workflows/ci.yml) | by hand | `backend`, `cross-compile` (`linux/amd64`, `linux/arm64`), `frontend` with the linter, the format and `bun audit`, `embedded-build`, `secret-scan` (gitleaks), `vulnerability` (`govulncheck`), `installer` in four parts, `copies`, `integration`, `playwright` in three parts, `browsers` for Firefox, WebKit and an iPhone. The Go tests with the race detector have two machines of their own. All of it takes about as long as its longest part |
-| [`systems.yml`](../.github/workflows/systems.yml) | by hand, before a release | the [rehearsal](#rehearsal-of-a-system) on seven virtual machines, one for each system, with two releases built from the commit |
+| [`systems.yml`](../.github/workflows/systems.yml) | by hand, before a release | the [rehearsal](#rehearsal-of-a-system) on seven virtual machines, one for each system, with two releases built from the commit; its cycles about the data on four more, and a backup file on Windows and macOS |
 | [`release.yml`](../.github/workflows/release.yml) | by hand, from the default branch only | before anything is published, with a read-only token: `gate` (the notes in `CHANGELOG.md` are written, [PostgreSQL and Redis have their newest patches](#newest-versions), `go vet`, `go test ./...`, embedded copies), `web` (linter, format, tests and build of the web pages), `installer`, all installer tests in four parts, `copies`, the backups that go to a real storage and a real server and come back, and `integration`, which fails when the live tests were skipped |
 | [`versions.yml`](../.github/workflows/versions.yml) | every Monday, and by hand | `scripts/check-versions.py`: [the newest versions](#newest-versions) |
 
