@@ -2626,7 +2626,9 @@ t 'the screen of an upgrade shows everything that was not set up' '
   # In a terminal the rest of what the installer says goes to the log, and nobody reads that.
   eval "$(sed -n "/^redgres_upgrade_notes() {/,/^}/p" "${REPO}/upgrade.sh")"
   grep -ho "redgres_log .*with --repair to try again" "${REPO}"/deploy/lib/*.sh | cut -c14- >"${W}/lines"
-  [[ "$(wc -l <"${W}/lines")" -ge 8 ]]; redgres_upgrade_notes "${W}/lines" | diff "${W}/lines" -'
+  [[ "$(wc -l <"${W}/lines")" -ge 8 ]]; redgres_upgrade_notes "${W}/lines" | diff "${W}/lines" -
+  # The console runs without the door of a tool, and this line says who has it.
+  echo "ports: root could not take 127.0.0.1:5050 for pgadmin" >"${W}/lines"; redgres_upgrade_notes "${W}/lines" | diff "${W}/lines" -'
 t 'what the web process put in the place of a watched file is removed, never followed' '
   export REDGRES_VAR_DIR="${W}/var"; v="${REDGRES_VAR_DIR}"; mkdir -p "${v}/secrets" "${W}/far"; echo mine >"${W}/far/file"
   ln -s "${v}/tls-issue.request" "${v}/tls-issue.request"; ln -s "${W}/far/file" "${v}/postgres-access.request"

@@ -2,7 +2,7 @@
 # The ports of the console that root holds (ADR-038): the root script that keeps the sockets,
 # what an update, a rollback and a removal do with them, and that a port which only waits is
 # never taken for a console that works. Runs the real files with a fake systemctl, and with
-# every path below a temporary folder. deploy/tests/vm/ports.sh does it with a real systemd.
+# every path below a temporary folder. deploy/tests/vm/ports.py does it with a real systemd.
 set -euo pipefail
 export LC_ALL=C
 
@@ -184,8 +184,8 @@ t 'the installer says who took the port of the console, and goes on without the 
   echo 8790 >"${W}/taken"; rc=0; redgres_hold_ports "${W}/new" >"${W}/out" || rc=$?; same 1 "${rc}"
   [[ "${REDGRES_PORT_TAKEN}" == "root could not take 127.0.0.1:8790 for console, because another program has it: thief, process 1 of the account root."*"do not sign in"* ]] || { echo "${REDGRES_PORT_TAKEN}"; exit 1; }
   # Not the ports, but the disk or systemd.
-  : >"${W}/taken"; rm "${W}/src/redgres-ports.service"; redgres_hold_ports "${W}/new" >"${W}/out"; grep -q "NOT held by root" "${W}/out"
-  cp "${repo}/deploy/systemd/redgres-ports.service" "${W}/src/"; printf "#!/bin/sh\necho no; exit 1\n" >"${W}/src/ports.sh"; redgres_hold_ports "${W}/new" >"${W}/out"; grep -q "NOT held by root" "${W}/out"'
+  : >"${W}/taken"; rm "${W}/src/redgres-ports.service"; redgres_hold_ports "${W}/new" >"${W}/out"; grep -q "ports of the console: NOT set up" "${W}/out"
+  cp "${repo}/deploy/systemd/redgres-ports.service" "${W}/src/"; printf "#!/bin/sh\necho no; exit 1\n" >"${W}/src/ports.sh"; redgres_hold_ports "${W}/new" >"${W}/out"; grep -q "ports of the console: NOT set up" "${W}/out"'
 # What an update and a rollback do, in their order.
 steps="${libraries}"'
   releases="${W}/releases"; link="${W}/current"; mkdir -p "${releases}/1.6.2" "${W}/from"; ln -s "${releases}/1.6.2" "${link}"; program "${releases}/1.6.2/redgres" serve; : >"${W}/on/redgres.service"

@@ -63,5 +63,5 @@ redgres_hold_ports() {
   done <<<"${said}"
   [[ "${rc}" -ne 3 ]] || return 1
   [[ "${rc}" -eq 0 ]] ||
-    redgres_log 'ports of the console: NOT held by root, so another account of this server can take them while the console restarts. Everything else runs as before; run the same command with --repair to try again'
+    redgres_log 'ports of the console: NOT set up, so another account of this server can take them while the console restarts. Everything else runs as before; run the same command with --repair to try again'
 }

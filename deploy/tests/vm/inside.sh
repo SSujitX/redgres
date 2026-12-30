@@ -176,6 +176,11 @@ host() {
   found=inactive
   [[ "$(/opt/redgres/current/redgres help 2>&1)" != *'backup copies'* ]] || found=active
   [[ "$(systemctl is-active redgres-copies.socket)" == "${found}" ]] || bad+="redgres-copies.socket $(systemctl is-active redgres-copies.socket), "
+  found=inactive
+  [[ "$(/opt/redgres/current/redgres help 2>&1)" != *LISTEN_FDS* ]] || found=active
+  for unit in redgres-console.socket redgres-pgadmin.socket redgres-redisinsight.socket redgres-setup.socket; do
+    [[ "$(systemctl is-active "${unit}")" == "${found}" ]] || bad+="${unit} $(systemctl is-active "${unit}"), "
+  done
   is 'every unit is active' '' "${bad}"
   versions
   is 'the firewall is on' on "$(firewall_is_on)"
@@ -289,8 +294,14 @@ older() {
   rm /var/lib/redgres.swap /etc/systemd/system/var-lib-redgres.swap.swap
   sed -i '/^swap/d' /var/lib/redgres-install/manifest
   is 'as before' '' "$(awk 'NR > 1' /proc/swaps)"
+  systemctl disable -q --now redgres-console.socket redgres-pgadmin.socket redgres-redisinsight.socket redgres-setup.socket
+  rm -r /etc/systemd/system/redgres-{console,pgadmin,redisinsight,setup}.socket /etc/systemd/system/redgres-ports{,-idle@}.service \
+    /etc/systemd/system/redgres.service.d /usr/libexec/redgres/ports.sh
   sed -i '/corrupt-tail\|after a power cut/d' /etc/redgres/redis.conf
   systemctl daemon-reload
+  try 'the console opens its ports itself' systemctl restart redgres
+  sleep 3
+  is 'and nobody else has them' 'redgres redgres redgres redgres' "$(who_listens)"
   try 'PostgreSQL and PgBouncer with the limits of 1.5.1' systemctl restart "${pg_unit}" pgbouncer
   is 'which are 100 connections, and none for the console' '100 0' "$(root_sql "SELECT current_setting('max_connections'), current_setting('reserved_connections')")"
   runs >runs.before
@@ -356,8 +367,24 @@ comes_back() {
   try 'start it again' systemctl start "${pg_unit}"
 }
 
+# Who has the ports of the console and of the doors to the tools.
+who_listens() {
+  local port
+  for port in 8790 5050 5540 8989; do
+    ss -Hltnp "sport = :${port}" | grep -o '"[^"]*"' | tr -d '"' | sort -u | xargs | tr ' ' '+'
+  done | xargs
+}
+
 update() {
+  local watch
+  ./ports.py watch >watch.log &
+  watch=$!
   try "update to $1" bash -c "cd /root/redgres && ./deploy/install.sh update --non-interactive --release '$(release "$1")'"
+  kill "${watch}"
+  wait "${watch}"
+  cat watch.log
+  is 'root holds the ports of the console, and the console has them, too' \
+    'redgres+systemd redgres+systemd redgres+systemd redgres+systemd' "$(who_listens)"
   is 'its end says what the swap file is' 1 "$(grep -c '^NOTICE: this server has little memory' last.log)"
   swap_file
   is 'the new version runs' "$1" "$(basename "$(readlink /opt/redgres/current)")"

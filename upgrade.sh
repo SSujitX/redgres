@@ -1696,7 +1696,7 @@ redgres_upgrade_notes() {
     on && /^$/ { said(); on = 0 }
     on && /^  / { said(); print; next }
     on { text = text (text == "" ? "" : " ") $0; next }
-    /: NOT (set up|removed)|not fully applied|^settings: |^the last update or rollback was cut off/ { print }
+    /: NOT (set up|removed)|not fully applied|^settings: |^ports: root could not take |^the last update or rollback was cut off/ { print }
     END { said() }' "$1"
 }
 
