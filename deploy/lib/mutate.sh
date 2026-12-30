@@ -1456,7 +1456,7 @@ with it Redis. Everything else runs. To try it again, run this on the server:
 EOF
       ;;
     *)
-      redgres_log 'Redis Insight does not answer yet. The console says so on its page Overview when that stays so'
+      redgres_log 'Redis Insight does not answer yet. When that stays so, the page Overview of the console says it, as soon as Redgres has a domain'
       ;;
   esac
 }
@@ -1545,10 +1545,10 @@ redgres_need_room() {
 # In full: who started the upgrade in the console typed no command that could be repeated.
 REDGRES_REPAIR_COMMAND='curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/upgrade.sh | sudo bash -s -- --repair'
 
-# For a notice: what a server from before 1.6.3 has until then.
+# For a notice: what stays on a server from before 1.6.3.
 redgres_redisinsight_open_note() {
   [[ ! -f "$(redgres_etc_dir)/expert-tools-compose.yml" ]] || redgres_redisinsight_closed ||
-    printf '%s\n' 'Until then every program of this server can open Redis Insight at 127.0.0.1:5542.'
+    printf '%s\n' 'So every program of this server can still open Redis Insight at 127.0.0.1:5542.'
 }
 
 redgres_ensure_expert_tools() {

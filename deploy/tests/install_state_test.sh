@@ -220,7 +220,7 @@ t 'on the way back to an older version it gets its port again, and the owner is 
   for f in redgres_rollback_apply redgres_restore_previous_release; do [[ "$(declare -f "${f}")" == *redgres_redisinsight_fits_release* ]] || { echo "${f}"; exit 1; }; done
   redgres_redisinsight_for_older() { redgres_die "limit ${REDGRES_DOCKER_LIMIT}"; }; REDGRES_OPT_ROOT=/opt/redgres redgres_redisinsight_fits_release "${W}/old" >"${W}/out" 2>&1; grep -q "was not changed for this version" "${W}/out"; grep -qx "limit 60" "${W}/out"'
 t 'an update that leaves it open says so' "${insight}"'
-  redgres_images_fit() { REDGRES_ROOM="no room"; return 1; }; open="Until then every program of this server can open Redis Insight"
+  redgres_images_fit() { REDGRES_ROOM="no room"; return 1; }; open="So every program of this server can still open Redis Insight"
   redgres_ensure_expert_tools >"${W}/out"; ! grep "${open}" "${W}/out" || exit 1
   redgres_write_expert_tools_compose open; redgres_ensure_expert_tools >"${W}/out"; grep -q "${open}" "${W}/out"
   redgres_write_expert_tools_compose; redgres_ensure_expert_tools >"${W}/out"; ! grep "${open}" "${W}/out" || exit 1
