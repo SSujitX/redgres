@@ -285,7 +285,7 @@ older() {
   rm -f /etc/redgres/pgadmin/pgadmin.gate /var/lib/redgres/secrets/pgadmin.gate
   if grep -q redgres-door.js "${file}"; then
     sed -i -E '/^  redisinsight:/,$ {
-      /^    (user|labels|environment):|^      (RI_APP_HOST|NODE_OPTIONS):|redisinsight-door|redgres-door/d
+      /^    (user|init|labels|environment):|^      (RI_APP_HOST|NODE_OPTIONS):|redisinsight-door|redgres-door/d
       s/^    restart: .*/&\n    ports: ["127.0.0.1:5542:5540"]/
     }' "${file}"
     sed -i '/^REDGRES_TOOL_GATE_REDISINSIGHT_SOCKET=/d' /etc/redgres/redgres.env

@@ -10,7 +10,6 @@ import base64, http.client, json, os, re, secrets, subprocess, sys, time, urllib
 
 CONSOLE, DOOR = 8790, 5540
 SOCKET = "/var/lib/redgres/redisinsight-door/http.sock"
-SAVED = "/root/vm/insight.pass"
 NAME = "saved before the update"
 session = {}
 
@@ -89,8 +88,6 @@ def as_user(user):
 def before():
     """Up to 1.6.2 every program of the server got in, and this saves what the update has to keep."""
     password = secrets.token_hex(16)
-    with open(os.open(SAVED, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
-        f.write(password)
     redis("ACL SETUSER vm_insight reset on >%s ~vm:* &vm:* +@all" % password)
     answers(5542, "/api/health/")
     ask(5542, "PATCH", "/api/settings", {"agreements": {"eula": True, "analytics": False, "encryption": False, "notifications": False}})
@@ -187,6 +184,12 @@ def in_the_console():
 
 
 def main():
+    # What the console tells the owner to do when it does not answer.
+    run(["docker", "restart", "redgres-redisinsight"])
+    end = time.monotonic() + 60
+    while direct(0) != "socket" and time.monotonic() < end:
+        time.sleep(1)
+    ok("started again, it opens its socket and nothing else", direct(0) == "socket", direct(0))
     unit = "/run/systemd/system/redgres.service.d"
     # The console opens it over its domain only, and this machine has none.
     os.makedirs(unit, exist_ok=True)
@@ -206,7 +209,6 @@ def main():
     # 1000 is the account of the image, and on this machine somebody else.
     for user in (65534, 1000):
         ok("a program of account %d gets nothing past the console" % user, direct(user) == "nothing", direct(user))
-    ok("root gets it through the socket alone", direct(0) == "socket", direct(0))
     data = "/proc/%s/root/data" % look("{{.State.Pid}}")
     ok("and account 1000 cannot read its files", "Permission denied" in run(as_user(1000) + ["ls", data]) and os.path.exists(data + "/redisinsight.db"))
     network = look("{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}").split()[0]
