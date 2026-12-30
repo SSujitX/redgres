@@ -139,6 +139,7 @@ type runner struct {
 	free        func(path string) (int64, uint64, error)
 	deletedFile string  // backupwork.DeletedFile
 	need        int64   // on the disk of the catalog, as estimated before the start
+	needs       []int64 // the same of each source
 	want        int64   // the same with the room for the restore test
 	tested      bool    // the restore test came to a result
 	unready     []error // of each source, what prepare said
@@ -392,7 +393,7 @@ func (r *runner) deletedSince(names []string) map[string]time.Time {
 func (r *runner) prepare(ctx context.Context) (need space, err error) {
 	ctx, cancel := context.WithTimeout(ctx, prepareTimeout)
 	defer cancel()
-	r.unready = make([]error, len(r.sources))
+	r.unready, r.needs = make([]error, len(r.sources)), make([]int64, len(r.sources))
 	for i, src := range r.sources {
 		n, err := src.prepare(ctx)
 		if err != nil {
@@ -402,6 +403,7 @@ func (r *runner) prepare(ctx context.Context) (need space, err error) {
 			r.unready[i] = err
 			continue
 		}
+		r.needs[i] = n.set
 		need.set += n.set
 		need.scratch += n.scratch
 	}
@@ -542,11 +544,17 @@ func (r *runner) capture(ctx context.Context, catalog *catalog, scratch string) 
 		}
 	}()
 	set.progress = r.progress
+	set.watched = func(ctx context.Context, step func(context.Context) error) error {
+		return r.watched(ctx, r.catalogDir, step)
+	}
 	set.manifest.Redgres = backup.RedgresIdentity{
 		Version: r.version, CompatibilityPolicyRevision: release.CompatibilityPolicyRevision,
 	}
 	for i, src := range r.sources {
 		others, err := len(set.manifest.Artifacts), r.unready[i]
+		if err == nil && src.part() != "" {
+			err = r.stillFits(r.needs[i])
+		}
 		if err == nil {
 			err = src.capture(ctx, set, scratch)
 		}
@@ -575,6 +583,16 @@ func (r *runner) capture(ctx context.Context, catalog *catalog, scratch string) 
 	}
 	r.progress.complete(set.id)
 	return set, nil
+}
+
+// stillFits looks at the room for a part once more, for something else can have taken it
+// meanwhile. Redis writes its own dump, and nothing could stop it in the middle.
+func (r *runner) stillFits(need int64) error {
+	free, _, err := r.free(r.catalogDir)
+	if err == nil && free < need+spareBytes {
+		err = &roomError{"backup catalog", need + spareBytes, free}
+	}
+	return err
 }
 
 // partReason is the failure code for a part that is not in the set.
@@ -608,14 +626,7 @@ func (r *runner) testRestore(ctx context.Context, set *backupSet, scratch string
 		} else if free < need+spareBytes {
 			return &roomError{"restore test in " + r.scratchRoot, need + spareBytes, free}
 		}
-		ctx, stop := context.WithCancelCause(ctx)
-		defer stop(nil)
-		go r.watchSpace(ctx, scratch, stop)
-		err := step(ctx)
-		if cause := context.Cause(ctx); err != nil && errors.Is(cause, syscall.ENOSPC) {
-			return cause
-		}
-		return err
+		return r.watched(ctx, scratch, step)
 	}
 	var testErr error
 	for _, src := range r.sources {
@@ -694,21 +705,34 @@ func (r *runner) partUntested(set *backupSet, part string, err error) {
 	set.untested = append(set.untested, gap)
 }
 
-// watchSpace stops the restore test when less than spareBytes is left. The space
-// check before a step is an estimate, code in a dump can write as much as it
-// likes, and the real databases usually share this disk.
-func (r *runner) watchSpace(ctx context.Context, scratch string, stop context.CancelCauseFunc) {
+// watched stops a step that writes to dir before the disk is full. Its error is
+// syscall.ENOSPC then.
+func (r *runner) watched(ctx context.Context, dir string, step func(context.Context) error) error {
+	ctx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	go r.watchSpace(ctx, dir, stop)
+	err := step(ctx)
+	if cause := context.Cause(ctx); err != nil && errors.Is(cause, syscall.ENOSPC) {
+		return cause
+	}
+	return err
+}
+
+// watchSpace stops a step when less than spareBytes is left. The space check before it is
+// an estimate, something else can write meanwhile, code in a dump can write as much as it
+// likes, and the real databases usually share this disk: PostgreSQL stops when it is full.
+func (r *runner) watchSpace(ctx context.Context, dir string, stop context.CancelCauseFunc) {
 	ticker := time.NewTicker(spaceCheckInterval)
 	defer ticker.Stop()
 	for {
+		if free, _, err := r.free(dir); err == nil && free < spareBytes {
+			stop(fmt.Errorf("stopped because only %d MiB of disk space was left: %w", free>>20, syscall.ENOSPC))
+			return
+		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if free, _, err := r.free(scratch); err == nil && free < spareBytes {
-				stop(fmt.Errorf("stopped because only %d MiB of disk space was left: %w", free>>20, syscall.ENOSPC))
-				return
-			}
 		}
 	}
 }
