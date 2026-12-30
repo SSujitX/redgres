@@ -3,6 +3,7 @@ package postgresadmin
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -20,7 +21,13 @@ const (
 	// roleMarkerPrefix starts the comment on every role Redgres creates. The
 	// rest is unique per operation, which proves later that this operation, and
 	// not somebody else, created the role.
-	roleMarkerPrefix = "redgres "
+	roleMarkerPrefix   = "redgres "
+	createMarkerPrefix = roleMarkerPrefix + "create "
+
+	// closedAtFirst keeps every project out of a new database until LockConnect has run.
+	// PostgreSQL gives PUBLIC the right to connect, and the console can be killed before it
+	// takes that away. ALLOW_CONNECTIONS false would hide the database from the console.
+	closedAtFirst = " CONNECTION LIMIT 0"
 )
 
 const insertCredentialSQL = `INSERT INTO public.project_credentials (role_name, encrypted_password, updated_at) VALUES ($1, $2, now())`
@@ -34,6 +41,17 @@ const roleExistsSQL = `SELECT 1 FROM pg_roles WHERE rolname = $1`
 const databaseOwnerSQL = `SELECT pg_catalog.pg_get_userbyid(datdba) FROM pg_catalog.pg_database WHERE datname = $1`
 
 const databaseOwnedSQL = `SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_database WHERE datname = $1 AND pg_catalog.pg_get_userbyid(datdba) = $2)`
+
+// halfMadeSQL finds the databases that a killed console left before LockConnect: a role of
+// create owns them, nobody gets in, and nobody has touched their rights.
+const halfMadeSQL = `
+SELECT d.datname, r.rolname
+FROM pg_catalog.pg_database d
+JOIN pg_catalog.pg_roles r ON r.oid = d.datdba
+WHERE d.datconnlimit = 0
+  AND d.datacl IS NULL
+  AND pg_catalog.starts_with(pg_catalog.shobj_description(r.oid, 'pg_authid'), $1)
+`
 
 const databaseMissingSQL = `SELECT NOT EXISTS (SELECT 1 FROM pg_catalog.pg_database WHERE datname = $1)`
 
@@ -125,7 +143,7 @@ func formatCreateDatabase(database, owner string, withoutEncoding bool) (string,
 	if err != nil {
 		return "", err
 	}
-	sql := "CREATE DATABASE " + quotedDB + " OWNER " + quotedOwner
+	sql := "CREATE DATABASE " + quotedDB + " OWNER " + quotedOwner + closedAtFirst
 	if withoutEncoding {
 		sql += inUTF8
 	}
@@ -150,6 +168,14 @@ func formatGrantConnect(database, owner string) (string, error) {
 		return "", err
 	}
 	return "GRANT CONNECT ON DATABASE " + quotedDB + " TO " + quotedOwner, nil
+}
+
+func formatOpenDatabase(database string) (string, error) {
+	quotedDB, err := QuoteIdentifier(database)
+	if err != nil {
+		return "", err
+	}
+	return "ALTER DATABASE " + quotedDB + " CONNECTION LIMIT -1", nil
 }
 
 func formatDropDatabase(database string) (string, error) {
@@ -221,7 +247,7 @@ func (s *Service) Create(ctx context.Context, database, owner string) (CreatedDa
 	if err != nil {
 		return CreatedDatabase{}, ErrUnavailable
 	}
-	marker := roleMarkerPrefix + "create " + id
+	marker := createMarkerPrefix + id
 
 	fail := func(cause error) (CreatedDatabase, error) {
 		s.compensateCreate(ctx, database, owner, marker)
@@ -246,6 +272,47 @@ func (s *Service) Create(ctx context.Context, database, owner string) (CreatedDa
 		return fail(err)
 	}
 	return CreatedDatabase{Database: database, Owner: owner, Password: password}, nil
+}
+
+// FinishCreates gives the databases whose creation a killed console cut short what they
+// lack. Their roles and saved passwords are complete, because they come first. A copy is
+// not finished here: Reconcile takes it back.
+func (s *Service) FinishCreates(ctx context.Context, finished func(ProjectDatabase)) error {
+	if s == nil || s.catalog == nil {
+		return nil
+	}
+	found, err := s.catalog.HalfMadeDatabases(ctx)
+	if err != nil {
+		return mapCatalogError(err)
+	}
+	var failed error
+	for _, half := range found {
+		if done, err := s.finishCreate(ctx, half); err != nil {
+			failed = err
+		} else if done {
+			finished(half)
+		}
+	}
+	return failed
+}
+
+func (s *Service) finishCreate(ctx context.Context, half ProjectDatabase) (bool, error) {
+	if s.policy.DatabaseDenied(half.Database) || s.policy.OwnerDenied(half.Owner) {
+		return false, nil
+	}
+	unlock, err := s.lock(ctx, mutationCreate, databaseResource(half.Database), roleResource(half.Owner))
+	if err != nil {
+		return false, nil // it is being made at this moment
+	}
+	defer unlock()
+	found, err := s.catalog.HalfMadeDatabases(ctx)
+	if err != nil || !slices.Contains(found, half) {
+		return false, err
+	}
+	if err := s.catalog.LockConnect(ctx, half.Database, half.Owner); err != nil {
+		return false, mapCatalogError(err)
+	}
+	return true, nil
 }
 
 // clearLeftoverRole removes what an interrupted drop or create left behind for
@@ -488,19 +555,36 @@ func (c PoolCatalog) createDatabase(ctx context.Context, sql, database, owner st
 	})
 }
 
+func (c PoolCatalog) HalfMadeDatabases(ctx context.Context) ([]ProjectDatabase, error) {
+	if c.pool == nil {
+		return nil, ErrUnavailable
+	}
+	rows, err := c.pool.Query(ctx, halfMadeSQL, createMarkerPrefix)
+	if err != nil {
+		return nil, unavailable(err)
+	}
+	found, err := pgx.CollectRows(rows, pgx.RowToStructByPos[ProjectDatabase])
+	if err != nil {
+		return nil, unavailable(err)
+	}
+	return found, nil
+}
+
+// LockConnect lets only the owner in. Until then nobody could connect, see closedAtFirst.
 func (c PoolCatalog) LockConnect(ctx context.Context, database, owner string) error {
 	revoke, err := formatRevokePublicConnect(database)
 	if err != nil {
-		return err
-	}
-	if err := c.execSimple(ctx, revoke); err != nil {
 		return err
 	}
 	grant, err := formatGrantConnect(database, owner)
 	if err != nil {
 		return err
 	}
-	if err := c.execSimple(ctx, grant); err != nil {
+	open, err := formatOpenDatabase(database)
+	if err != nil {
+		return err
+	}
+	if err := c.adminTx(ctx, revoke, grant, open); err != nil {
 		return err
 	}
 	c.learnNames(ctx)

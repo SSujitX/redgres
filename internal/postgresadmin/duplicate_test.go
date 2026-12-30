@@ -28,7 +28,7 @@ func TestCreateDatabaseTemplateSQLShape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `CREATE DATABASE "project_a_copy" TEMPLATE "project_a" OWNER "app_project_a_copy"`
+	want := `CREATE DATABASE "project_a_copy" TEMPLATE "project_a" OWNER "app_project_a_copy" CONNECTION LIMIT 0`
 	if got != want {
 		t.Fatalf("sql = %s", got)
 	}
@@ -380,7 +380,7 @@ func TestServiceDuplicateSuccessUsesTemplateAndVaultInsert(t *testing.T) {
 	if cat.CreateDatabaseTemplateCalls != 1 {
 		t.Fatalf("template calls = %d", cat.CreateDatabaseTemplateCalls)
 	}
-	if cat.LastCreateDatabaseTemplateSQL != `CREATE DATABASE "project_a_copy" TEMPLATE "project_a" OWNER "app_project_a_copy"` {
+	if cat.LastCreateDatabaseTemplateSQL != `CREATE DATABASE "project_a_copy" TEMPLATE "project_a" OWNER "app_project_a_copy" CONNECTION LIMIT 0` {
 		t.Fatalf("sql = %s", cat.LastCreateDatabaseTemplateSQL)
 	}
 	if cat.LastTerminateName != "project_a" {

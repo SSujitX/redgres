@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/SSujitX/redgres/internal/audit"
 	"github.com/SSujitX/redgres/internal/bootstrap"
 	"github.com/SSujitX/redgres/internal/buildinfo"
 	"github.com/SSujitX/redgres/internal/config"
@@ -195,7 +196,7 @@ func run(args []string) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	go pollQueuedDuplicates(ctx, &duplicateWorker{store: operations.NewStore(db), pg: pg, log: log})
+	go pollQueuedDuplicates(ctx, &duplicateWorker{store: operations.NewStore(db), audit: audit.Store{DB: db}, pg: pg, log: log})
 
 	api := httpapi.New(cfg, db, assets, log, pg, rd)
 	handler := api.Handler()
@@ -299,15 +300,17 @@ const (
 // copy. It asks PostgreSQL first: without an answer nothing can be settled, and an outage
 // must not use up the time after which Reconcile gives a copy up. Until then the locks of
 // that copy stay in the control state and keep every other change away from its databases.
+// It also finishes a database whose creation was cut short.
 type duplicateWorker struct {
 	store operations.Store
+	audit audit.Store
 	pg    *postgresadmin.Service
 	log   *slog.Logger
 
 	settled bool // Reconcile has worked once
 	looked  time.Time
 	// Of each trouble the log gets one line, until it is over.
-	recoveryFails, workFails bool
+	recoveryFails, workFails, finishFails bool
 }
 
 func (w *duplicateWorker) tick(ctx context.Context, now time.Time) {
@@ -321,11 +324,20 @@ func (w *duplicateWorker) tick(ctx context.Context, now time.Time) {
 			err := w.store.Reconcile(ctx, postgresadmin.NewDuplicateProbe(w.pg), postgresadmin.NewDuplicateCompensator(w.pg), now.UTC())
 			w.note(ctx, &w.recoveryFails, err, "duplicate recovery did not finish")
 			w.settled = w.settled || err == nil
+			err = w.pg.FinishCreates(ctx, w.finished)
+			w.note(ctx, &w.finishFails, err, "a database that was half made could not be finished")
 		}
 	}
 	if w.settled {
 		err := postgresadmin.RunQueuedDuplicates(ctx, w.store, w.pg)
 		w.note(ctx, &w.workFails, err, "duplicate worker did not finish")
+	}
+}
+
+func (w *duplicateWorker) finished(made postgresadmin.ProjectDatabase) {
+	w.log.Info("a database that was half made is finished", slog.String("database", made.Database), slog.String("owner", made.Owner))
+	if err := w.audit.Record("redgres", "postgres.database.create", made.Database, "success", "", "", map[string]any{"database": made.Database, "owner": made.Owner}); err != nil {
+		w.log.Error("the audit log has no event of a database that was finished")
 	}
 }
 

@@ -201,7 +201,7 @@ func formatCreateDatabaseTemplate(database, source, owner string) (string, error
 	if err != nil {
 		return "", err
 	}
-	return "CREATE DATABASE " + quotedDB + " TEMPLATE " + quotedSource + " OWNER " + quotedOwner, nil
+	return "CREATE DATABASE " + quotedDB + " TEMPLATE " + quotedSource + " OWNER " + quotedOwner + closedAtFirst, nil
 }
 
 func formatAlterSchemaOwner(schema, newOwner string) (string, error) {

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/SSujitX/redgres/internal/audit"
 	"github.com/SSujitX/redgres/internal/config"
 	"github.com/SSujitX/redgres/internal/database"
 	"github.com/SSujitX/redgres/internal/operations"
@@ -16,7 +17,8 @@ import (
 )
 
 // A copy that the last console left in the middle is settled as soon as PostgreSQL answers,
-// before a new one starts, and an outage neither gives it up nor fills the log.
+// before a new one starts, and an outage neither gives it up nor fills the log. A database
+// that was half made is finished then.
 func TestCopiesWaitForPostgres(t *testing.T) {
 	db := openState(t, filepath.Join(t.TempDir(), "state.db"))
 	if err := database.Migrate(db, migrations.FS); err != nil {
@@ -52,16 +54,19 @@ func TestCopiesWaitForPostgres(t *testing.T) {
 		return held
 	}
 
-	catalog := &postgresadmin.MemoryCatalog{PingErr: errors.New("connection refused")}
+	catalog := &postgresadmin.MemoryCatalog{
+		PingErr:  errors.New("connection refused"),
+		HalfMade: []postgresadmin.ProjectDatabase{{Database: "blog", Owner: "app_blog"}},
+	}
 	var log bytes.Buffer
-	worker := &duplicateWorker{store: store, pg: postgresadmin.NewService(catalog, postgresadmin.NewPolicy(config.Config{})),
+	worker := &duplicateWorker{store: store, audit: audit.Store{DB: db}, pg: postgresadmin.NewService(catalog, postgresadmin.NewPolicy(config.Config{})),
 		log: slog.New(slog.NewTextHandler(&log, nil))}
 	now := time.Now()
 	for range 50 {
 		worker.tick(t.Context(), now)
 		now = now.Add(time.Hour)
 	}
-	if status(half) != operations.StatusRunning || status(next) != operations.StatusQueued || !held("half") || log.Len() != 0 {
+	if status(half) != operations.StatusRunning || status(next) != operations.StatusQueued || !held("half") || len(catalog.HalfMade) != 1 || log.Len() != 0 {
 		t.Fatalf("while PostgreSQL is away: %s, %s, held %v, log %q", status(half), status(next), held("half"), log.String())
 	}
 
@@ -72,5 +77,9 @@ func TestCopiesWaitForPostgres(t *testing.T) {
 	}
 	if status(next) == operations.StatusQueued {
 		t.Fatal("the next copy did not start")
+	}
+	var made int
+	if err := db.QueryRow("SELECT count(*) FROM audit_events WHERE action = 'postgres.database.create' AND target = 'blog' AND outcome = 'success'").Scan(&made); err != nil || made != 1 || len(catalog.HalfMade) != 0 {
+		t.Fatalf("the database that was half made: %v, %d events, %v", catalog.HalfMade, made, err)
 	}
 }

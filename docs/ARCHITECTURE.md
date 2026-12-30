@@ -166,7 +166,7 @@ Use at least two connection profiles:
 
 Use cases own policy; adapter owns SQL mechanics. Protected target validation must run immediately before mutations, not only when the UI renders.
 
-Copying a database takes long, so it is the one durable operation ([ADR-010](decisions/ADR-010-durable-operations.md)): the request stores it with its locks and answers `202`, and one worker in the process does the work within `operations.MaxRuntime` (15 minutes). `Reconcile` runs at the start and every 30 seconds and settles what no worker is doing any more; `CREATE DATABASE` is never repeated. Every other change runs inside its request.
+Copying a database takes long, so it is the one durable operation ([ADR-010](decisions/ADR-010-durable-operations.md)): the request stores it with its locks and answers `202`, and one worker in the process does the work within `operations.MaxRuntime` (15 minutes). `Reconcile` runs at the start and every 30 seconds and settles what no worker is doing any more; `CREATE DATABASE` is never repeated. Every other change runs inside its request. A new database that a killed console left closed is finished at the same moments (`FinishCreates`).
 
 `postgresadmin.Service` keeps one lock registry for databases and roles (`locks.go`). Create, rotate, row changes, truncate and drop register there and look at `operation_locks` under the same mutex; `EnqueueDuplicate` writes its durable locks under it, so a change and a copy exclude each other in both directions. This relies on the single instance of ADR-005.
 

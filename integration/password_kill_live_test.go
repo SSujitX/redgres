@@ -157,6 +157,7 @@ type mortalConsole struct {
 	process      *exec.Cmd
 	cookie, csrf string
 	kills        int
+	whenDead     func()
 	passwords    map[string]bool
 }
 
@@ -357,6 +358,9 @@ func (c *mortalConsole) again() {
 	c.t.Helper()
 	_ = c.process.Wait()
 	c.kills++
+	if c.whenDead != nil {
+		c.whenDead()
+	}
 	c.start()
 }
 
@@ -442,6 +446,44 @@ func TestLivePasswordsSurviveKills(t *testing.T) {
 		t.Fatal("CREATE DATABASE never ends")
 	}
 
+	// Whoever knows a password of another project tries it all the time, and once more when
+	// the console is dead and has left a database in the middle.
+	stranger := name + "_stranger"
+	mustExec(t, live.super, "CREATE ROLE "+stranger+" LOGIN PASSWORD 'stranger-password'")
+	t.Cleanup(func() { mustExec(t, live.super, "DROP ROLE "+stranger) })
+	var tries, half atomic.Int64
+	keptOut := func(database string) {
+		tries.Add(1)
+		if signsIn(t, live, database, stranger, "stranger-password") {
+			t.Errorf("after %d kills another project gets into the new database %s", c.kills, database)
+		}
+	}
+	c.whenDead = func() {
+		settled()
+		for _, database := range queryStrings(t, live.super, "SELECT datname FROM pg_database WHERE datname IN ($1, $2)", database, copied) {
+			keptOut(database)
+		}
+		half.Add(int64(len(queryStrings(t, live.super, "SELECT datname FROM pg_database WHERE datname IN ($1, $2) AND datconnlimit = 0", database, copied))))
+	}
+	// whole waits for the console to finish what the last one left in the middle.
+	whole := func() {
+		t.Helper()
+		for deadline := time.Now().Add(time.Minute); len(queryStrings(t, live.super, "SELECT datname FROM pg_database WHERE datname = $1 AND datconnlimit = 0", database)) != 0; time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("after kill %d the database stays half made", c.kills)
+			}
+		}
+	}
+	making, still := context.WithCancel(context.Background())
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for making.Err() == nil {
+			keptOut(database)
+		}
+	}()
+	t.Cleanup(still)
+
 	made := 0
 	c.everyMessage(http.MethodPost, "/api/v1/postgres/databases", createDatabase, func() {
 		settled()
@@ -450,6 +492,7 @@ func TestLivePasswordsSurviveKills(t *testing.T) {
 			works(c.password(c.ask(http.MethodPost, "/api/v1/postgres/databases", createDatabase)))
 			made++
 		}
+		whole()
 		password := c.shown(databasePath)
 		if password == "" {
 			t.Fatal("a new database has no password that works")
@@ -457,10 +500,13 @@ func TestLivePasswordsSurviveKills(t *testing.T) {
 		works(password)
 		mustExec(t, live.super, "DROP DATABASE "+database+" WITH (FORCE)")
 	})
-	create := c.kills
-	if made == 0 || create < 20 {
-		t.Fatalf("killed %d times, and %d databases had to be made again", create, made)
+	still()
+	<-stopped
+	create, halfMade := c.kills, half.Load()
+	if made == 0 || create < 20 || halfMade == 0 {
+		t.Fatalf("killed %d times, %d databases had to be made again, and %d were half made", create, made, halfMade)
 	}
+	t.Logf("%d databases were half made, and another project tried %d times to get in", halfMade, tries.Load())
 
 	c.password(c.ask(http.MethodPost, "/api/v1/postgres/databases", createDatabase))
 	before, changed := c.shown(databasePath), 0
