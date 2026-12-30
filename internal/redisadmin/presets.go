@@ -20,7 +20,6 @@ const (
 	RuleExact   = "exact"
 	RuleLimited = "limited"
 
-	maxACLUsers    = 500
 	maxACLCommands = 256
 )
 
@@ -189,24 +188,20 @@ type inspectPreset struct {
 	queueKind string
 }
 
-func inferPreset(commands []string) inspectPreset {
-	set := uniqueSorted(commands)
-	switch {
-	case equalSet(set, inspectApp):
-		return inspectPreset{preset: PresetApp}
-	case equalSet(set, inspectCacheReadWrite):
-		return inspectPreset{preset: PresetCacheReadWrite}
-	case equalSet(set, inspectReadOnly):
-		return inspectPreset{preset: PresetReadOnly}
-	case equalSet(set, inspectQueueLists):
-		return inspectPreset{preset: PresetQueueWorker, queueKind: QueueLists}
-	case equalSet(set, inspectQueueStreams):
-		return inspectPreset{preset: PresetQueueWorker, queueKind: QueueStreams}
-	case equalSet(set, inspectQueueSortedSets):
-		return inspectPreset{preset: PresetQueueWorker, queueKind: QueueSortedSets}
-	default:
-		return inspectPreset{preset: PresetCustom}
+// presetByCommands knows a preset by its commands in one piece.
+var presetByCommands = func() map[string]inspectPreset {
+	of := map[string]inspectPreset{}
+	for _, named := range NamedPresets() {
+		of[strings.Join(uniqueSorted(named.Commands), " ")] = inspectPreset{preset: named.Preset, queueKind: named.QueueKind}
 	}
+	return of
+}()
+
+func inferPreset(commands []string) inspectPreset {
+	if known, ok := presetByCommands[strings.Join(uniqueSorted(commands), " ")]; ok {
+		return known
+	}
+	return inspectPreset{preset: PresetCustom}
 }
 
 func concat(parts ...[]string) []string {

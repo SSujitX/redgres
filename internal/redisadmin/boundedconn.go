@@ -16,6 +16,10 @@ import (
 // returns the entries of a page with only the start of each.
 const maxReplyBytes = 16 << 20
 
+// maxUsersBytes is the most for the rules of all users in a backup. 5,000 users of the preset
+// app are 11 to 14 MB, and an owner who has more still needs a backup.
+const maxUsersBytes = 128 << 20
+
 // maxReplyItems is the most items Redgres takes in for one request. The client
 // sets memory aside for all items of a list as soon as Redis announces their
 // number, and needs far more for each than Redis does to send it. An entry of a
@@ -29,14 +33,14 @@ var fullReply = []byte("-ERR max number of clients")
 // boundReplies makes every connection of a client stop at a reply that is too
 // large. The rest of such a reply would be taken for the answer to the next
 // request, so the connection is of no further use.
-func boundReplies(opts *redis.Options) {
+func boundReplies(opts *redis.Options, most int) {
 	dial := redis.NewDialer(opts)
 	opts.Dialer = func(ctx context.Context, network, addr string) (net.Conn, error) {
 		conn, err := dial(ctx, network, addr)
 		if err != nil {
 			return nil, err
 		}
-		bounded := &boundedConn{Conn: conn}
+		bounded := &boundedConn{Conn: conn, most: most}
 		// The client uses this to notice a connection that Redis has closed.
 		if raw, ok := conn.(syscall.Conn); ok {
 			return &boundedSocket{boundedConn: bounded, Conn: raw}, nil
@@ -47,6 +51,7 @@ func boundReplies(opts *redis.Options) {
 
 type boundedConn struct {
 	net.Conn
+	most     int // bytes for one request
 	read     int
 	answered bool
 	refused  error // the client asks more than once
@@ -66,7 +71,7 @@ func (c *boundedConn) Read(p []byte) (int, error) {
 	if c.refused != nil {
 		return 0, c.refused
 	}
-	left := maxReplyBytes - c.read
+	left := c.most - c.read
 	if c.stopped || (left == 0 && len(p) > 0) {
 		c.stopped = true
 		return 0, ErrTooLarge
@@ -136,7 +141,7 @@ func (f *replyFollower) follow(p []byte, left int) int {
 			}
 		case char == '-':
 			f.kind = 0 // what does not exist has the length -1
-		case char >= '0' && char <= '9' && f.length <= maxReplyBytes:
+		case char >= '0' && char <= '9' && f.length <= maxUsersBytes:
 			f.length = f.length*10 + int(char-'0')
 		}
 	}

@@ -83,6 +83,15 @@ var inspectApp = func() []string {
 	return uniqueSorted(all)
 }()
 
+// onAllowList is inspectApp for a quick look: a list of users asks it a million times.
+var onAllowList = func() map[string]bool {
+	all := make(map[string]bool, len(inspectApp))
+	for _, command := range inspectApp {
+		all[command] = true
+	}
+	return all
+}()
+
 // CommandGroups returns the allow-list in parts.
 func CommandGroups() []CommandGroup {
 	out := make([]CommandGroup, 0, len(commandGroups))

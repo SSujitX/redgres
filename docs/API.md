@@ -288,7 +288,7 @@ Success `200`:
 | `id` | Behavior |
 |---|---|
 | `postgres_databases` | Absent adapter → `not_configured`, `hits: []`. Else `Inventory.Search` (existing List manageability, case-insensitive name substring, 2s timeout): success → `ok` plus matching names; `ErrNotConfigured` → `not_configured`; any other error → `unavailable` and empty hits. Protected databases are omitted the same way as list. Hits only when `status` is `ok`. Empty hits are `[]`, never `null`. There is no `reason` field. |
-| `redis_acl_users` | Absent adapter → `not_configured`, `hits: []`. Else `redisadmin.Search` (ACL LIST via `ListUsers`, case-insensitive username substring, same 2s timeout): success → `ok` plus matching usernames; `ErrNotConfigured` → `not_configured`; any other error → `unavailable` and empty hits. Hits only when `status` is `ok`. Empty hits are `[]`, never `null`. There is no `reason` field. ACL password hashes (`#…`) and plaintext passwords (`>…`) are not returned. Protected Redis users (`default`, `admin`, `redact_admin`, and the configured Redis administrator) are omitted from search hits even though **GET `/api/v1/redis/users`** still lists them. Search does not create, rotate, or `ACL SETUSER`. |
+| `redis_acl_users` | Absent adapter → `not_configured`, `hits: []`. Else `redisadmin.Search` (the names of `ACL USERS`, case-insensitive username substring, same 2s timeout): success → `ok` plus matching usernames; `ErrNotConfigured` → `not_configured`; any other error → `unavailable` and empty hits. Hits only when `status` is `ok`. Empty hits are `[]`, never `null`. There is no `reason` field. ACL password hashes (`#…`) and plaintext passwords (`>…`) are not returned. Protected Redis users (`default`, `admin`, `redact_admin`, and the configured Redis administrator) are omitted from search hits even though **GET `/api/v1/redis/users`** still lists them. Search does not create, rotate, or `ACL SETUSER`. |
 
 Pages, articles and commands are found in the browser and are not in this response. This GET is not a mutation and does not write an audit event.
 
@@ -2105,7 +2105,13 @@ Success `200` when Redis is reachable:
 
 In GET `/api/v1/status`, Redis is Ping-only, with the same `reason`, and no version/uptime/metrics.
 
-**GET `/api/v1/redis/users`** and **GET `/api/v1/redis/users/{username}`** require a session cookie and the `redis.read` capability, and do not require CSRF. Paths are exact. The probe uses a 2s timeout. Responses are `Cache-Control: no-store`. These GETs are not mutations and do not write an audit event. `PUT`, `PATCH`, and `DELETE` on `/api/v1/redis/users` are `405` `method_not_allowed`. `POST` and `PUT` on `/api/v1/redis/users/{username}` are `405` `method_not_allowed`. `PATCH` on `/api/v1/redis/users/{username}` is the named-preset or custom allow-list permissions update. `DELETE` on `/api/v1/redis/users/{username}` is ACL delete (below). Missing session is `401` `unauthorized` with no `state`, `users`, `user`, `reason`, or `credential` keys. The GET adapter issues Redis `ACL LIST` only (go-redis `ACLList`). It does not call `ACL GETUSER` or `ACL USERS`.
+**GET `/api/v1/redis/users`** and **GET `/api/v1/redis/users/{username}`** require a session cookie and the `redis.read` capability, and do not require CSRF. Paths are exact. The probe uses a 2s timeout. Responses are `Cache-Control: no-store`. These GETs are not mutations and do not write an audit event. `PUT`, `PATCH`, and `DELETE` on `/api/v1/redis/users` are `405` `method_not_allowed`. `POST` and `PUT` on `/api/v1/redis/users/{username}` are `405` `method_not_allowed`. `PATCH` on `/api/v1/redis/users/{username}` is the named-preset or custom allow-list permissions update. `DELETE` on `/api/v1/redis/users/{username}` is ACL delete (below). Missing session is `401` `unauthorized` with no `state`, `users`, `user`, `reason`, or `credential` keys. The list reads all names with `ACL USERS` and then the rules of its page with one `ACL GETUSER` each, 100 of them at once; the detail reads one `ACL GETUSER`. `ACL LIST` writes out the rules of everybody, 11 MB with 5,000 users, and Redis answers nobody meanwhile. So it is only read by an administrator who may not use the other two commands, and where the rules of everybody matter (**GET `…/{username}/keys`**, the backup). Below, "reads the user" means `ACL GETUSER`.
+
+The list takes three optional parameters and has all users, on as many pages as needed:
+
+- `q` finds a part of the name, upper and lower case alike. More than 128 Unicode code points are `400` `validation_error` with `fields.q`.
+- `limit` is 1 to 500. Everything else, and no `limit`, means 500, so a program from before the pages gets the first 500 as it always did. A value that is no number is `400` with `fields.limit`.
+- `cursor` is `next_cursor` of the page before. It is opaque and holds the last name of that page, so users who come or go meanwhile move no page. A malformed one is `400` with `fields.cursor`.
 
 The handlers always return `200` when they run against a configured or unconfigured adapter, even if Redis is down, except for missing users (`404`) and invalid usernames (`400`). Redis failure is `state` `unavailable`; it is not a `503`. `503` `dependency_unavailable` happens only when `requireSession` cannot read SQLite. Responses never include `err.Error()`, host, URL, `acl_rule`, password, passwords, hash, raw ACL line, or `nopass` as a credential.
 
@@ -2115,7 +2121,7 @@ List `state` keys:
 |---|---|
 | `not_configured` | `state`, `users` (empty array), `request_id` (nil adapter or `ErrNotConfigured`) |
 | `unavailable` | `state`, `reason`, `request_id`. No `users`. |
-| `ok` | `state`, `users` (never null), `truncated`, `request_id`. No `reason`. |
+| `ok` | `state`, `users` (never null), `total`, `truncated`, `request_id`, and `next_cursor` exactly when `truncated` is `true`. No `reason`. |
 
 Detail `state` keys:
 
@@ -2142,12 +2148,13 @@ Success list `200`:
       "rule_fidelity": "exact"
     }
   ],
+  "total": 1,
   "truncated": false,
   "request_id": "<32 lowercase hex>"
 }
 ```
 
-List rows are summaries: `username`, `enabled`, `key_pattern`, `preset`, optional `queue_kind` only when `preset` is `queue-worker`, `protected`, `rule_fidelity`. `commands` and `categories` are omitted. Users are sorted by `username` ascending. The array is hard-capped at 500 (`truncated: true` if more ACL users exist). Protected users (`default`, `admin`, `redact_admin`, and the admin URL username compared with `EqualFold`) are listed.
+List rows are summaries: `username`, `enabled`, `key_pattern`, `preset`, optional `queue_kind` only when `preset` is `queue-worker`, `protected`, `rule_fidelity`. `commands` and `categories` are omitted. Users are sorted by `username` ascending. `total` counts the users on all pages, with `q` the ones it found; `truncated: true` means that more follow. Protected users (`default`, `admin`, `redact_admin`, and the admin URL username compared with `EqualFold`) are listed.
 
 Success detail `200`:
 
@@ -2176,7 +2183,7 @@ Detail includes `commands`, `categories`, `channels` and `by_hand` (empty arrays
 
 Create username validation is `^[a-z0-9][a-z0-9_-]{2,47}$` (3–48 lowercase). Inspect GET usernames stay 1–64 `[A-Za-z0-9_-]`. `key_pattern` is normalized as redis-ui `NormalizePrefix`: trim `:*` / `:`; reject whitespace, controls, and wildcards `*?[]`; 2–80 characters; `^[a-z0-9][a-z0-9_:-]{0,78}[a-z0-9]$` or `^[a-z0-9]{2}$`; applied as `prefix:*`. Protected names (`default`, `admin`, `redact_admin`, and the configured Redis administrator compared with `EqualFold`) return `403` `protected_resource`. The password is 192-bit URL-safe (`crypto/rand` + `base64.RawURLEncoding`, 24 bytes → 32 characters) and is never client-supplied.
 
-The adapter issues one Redis `ACL LIST` to detect an exact username match (`409` `conflict` because `ACL SETUSER` upserts), then one go-redis `ACLSetUser` with `reset`, `on`, `>password`, one `~prefix:*`, `resetchannels`, `-@all`, and `+CMD` (uppercase) for the resolved command set (named inspect set, or custom through `AllowedCommands()`). When one of these commands names a channel, `&prefix:*` and the known patterns below it follow (ADR-029, point 7). There is no `+@all` and no `nocommands` (PATCH-only). It does not call `ACL GETUSER`, `ACL USERS`, `ACLGenPass`, generic `Do`, or `CLIENT KILL`. Create is `CreateUser(ctx, username, keyPattern, preset, queueKind string, commands []string)`; empty `preset` means `cache-read-write`. Named/empty-preset create does not use `resolveUpdateGrants` (that rejects empty `preset`). `preset` `custom` uses `resolveCustomCommands` with empty `queueKind`. If a custom command set equals a named inspect set, `user.preset` may be that named preset (`inferPreset`); the handler does not force `preset: custom`. The password is generated in the service and is never taken from the POST body.
+The adapter reads the user to detect an exact username match (`409` `conflict` because `ACL SETUSER` upserts), then one go-redis `ACLSetUser` with `reset`, `on`, `>password`, one `~prefix:*`, `resetchannels`, `-@all`, and `+CMD` (uppercase) for the resolved command set (named inspect set, or custom through `AllowedCommands()`). When one of these commands names a channel, `&prefix:*` and the known patterns below it follow (ADR-029, point 7). There is no `+@all` and no `nocommands` (PATCH-only). It does not call `ACLGenPass`, generic `Do`, or `CLIENT KILL`. Create is `CreateUser(ctx, username, keyPattern, preset, queueKind string, commands []string)`; empty `preset` means `cache-read-write`. Named/empty-preset create does not use `resolveUpdateGrants` (that rejects empty `preset`). `preset` `custom` uses `resolveCustomCommands` with empty `queueKind`. If a custom command set equals a named inspect set, `user.preset` may be that named preset (`inferPreset`); the handler does not force `preset: custom`. The password is generated in the service and is never taken from the POST body.
 
 Success `201` when `SETUSER` succeeded:
 
@@ -2200,7 +2207,7 @@ Success `201` when `SETUSER` succeeded:
 | 403 | `csrf_invalid` | Origin or CSRF failure. |
 | 400 | `validation_error` | Unknown field, invalid JSON, or `fields.username` / `fields.key_pattern` / `fields.preset` / `fields.queue_kind` / `fields.commands` (raw illegal values are not echoed). |
 | 403 | `protected_resource` | Reserved or configured administrator username. No SETUSER. |
-| 409 | `conflict` | Exact username already present in `ACL LIST`. |
+| 409 | `conflict` | Redis has a user of exactly this name. |
 | 503 | `dependency_unavailable` | Nil adapter, `ErrNotConfigured`, Redis failure, public-URL build failure, or audit insert fail after SETUSER. No `reason` key. Never Redis `ERR` / `err.Error()` / `>password`. |
 
 The action is `redis.user.create`; target is the username; outcome is success or failure; metadata is `username`, `preset` (the actual/inferred preset), and `key_pattern`, plus `queue_kind` only when the actual preset is `queue-worker`. Passwords, URLs, CSRF values, `>` modifiers, and the command list are never audited. If `SETUSER` succeeds but the audit insert fails, the handler returns `503` and does not return the credential; when it was saved, reveal shows it. If `SETUSER` fails, a failure audit is written and the client receives typed `503` `dependency_unavailable` only — never Redis `ERR` text, `err.Error()`, or a `>password` modifier.
@@ -2209,7 +2216,7 @@ The action is `redis.user.create`; target is the username; outcome is success or
 
 **Rules added by hand.** When `by_hand` of the user is not empty, the request names in `drop_rules` those that may go. One that is missing there is `409` `conflict` with `fields.drop_rules` `required`; the message names it, and nothing was changed.
 
-The service is `UpdatePermissions(ctx, username, keyPattern, preset, queueKind string, commands, agreed []string)`. Empty `preset` does not default. Named presets require empty `commands` (`ErrInvalidCommands` otherwise). `preset` `custom` requires empty `queueKind` and resolves grants only through `AllowedCommands()` (`ErrInvalidCommands` / `ErrInvalidQueueKind` / `ErrInvalidPreset`). Protected names return `403` `protected_resource` without SETUSER. A missing user returns `404` `not_found` with message `Not found` without SETUSER. The adapter loads the user via `ACL LIST` (`GetUser`), then issues one `ACLSetUser` with `clearselectors` (a leftover selector would keep access the owner just removed), `resetkeys`, one `~prefix:*`, `resetchannels`, the channels as on create, `nocommands`, `-@all`, and `+CMD` (uppercase) for the resolved command set. It does not send `reset`, `resetpass`, `>…`, `on`, or `off`, and does not call `ACL GETUSER`, `ACL USERS`, `ACLGenPass`, generic `Do`, or `CLIENT KILL`. There is no `+@all`. Enabled state and password hashes remain unchanged. `custom` / `limited` / disabled users may be PATCHed to a named preset or to a custom allow-list subset. If a custom command set equals a named inspect set, inspect `preset` may be that named preset; the handler does not force `preset: custom`. The same body still calls SETUSER and still returns `200`.
+The service is `UpdatePermissions(ctx, username, keyPattern, preset, queueKind string, commands, agreed []string)`. Empty `preset` does not default. Named presets require empty `commands` (`ErrInvalidCommands` otherwise). `preset` `custom` requires empty `queueKind` and resolves grants only through `AllowedCommands()` (`ErrInvalidCommands` / `ErrInvalidQueueKind` / `ErrInvalidPreset`). Protected names return `403` `protected_resource` without SETUSER. A missing user returns `404` `not_found` with message `Not found` without SETUSER. The adapter reads the user (`GetUser`), then issues one `ACLSetUser` with `clearselectors` (a leftover selector would keep access the owner just removed), `resetkeys`, one `~prefix:*`, `resetchannels`, the channels as on create, `nocommands`, `-@all`, and `+CMD` (uppercase) for the resolved command set. It does not send `reset`, `resetpass`, `>…`, `on`, or `off`, and does not call `ACLGenPass`, generic `Do`, or `CLIENT KILL`. There is no `+@all`. Enabled state and password hashes remain unchanged. `custom` / `limited` / disabled users may be PATCHed to a named preset or to a custom allow-list subset. If a custom command set equals a named inspect set, inspect `preset` may be that named preset; the handler does not force `preset: custom`. The same body still calls SETUSER and still returns `200`.
 
 Success `200` when SETUSER and the success audit both succeed:
 
@@ -2229,7 +2236,7 @@ Success `200` when SETUSER and the success audit both succeed:
 | 403 | `csrf_invalid` | Origin or CSRF failure. |
 | 400 | `validation_error` | Invalid username path (no Redis, no audit, raw param not echoed), unknown field, invalid JSON, or `fields.key_pattern` / `fields.preset` / `fields.queue_kind` / `fields.commands`. |
 | 403 | `protected_resource` | Reserved or configured administrator. No SETUSER. Failure audit. |
-| 404 | `not_found` | Username absent from `ACL LIST`. Message `Not found`. No SETUSER. Failure audit. |
+| 404 | `not_found` | Redis has no user of this name. Message `Not found`. No SETUSER. Failure audit. |
 | 409 | `conflict` | Rules added by hand that `drop_rules` does not name. No SETUSER. Failure audit. |
 | 503 | `dependency_unavailable` | Nil adapter, `ErrNotConfigured`, Redis failure, or audit insert fail after SETUSER. No `reason` key. Never Redis `ERR` / `err.Error()` / `>password`. |
 
@@ -2237,7 +2244,7 @@ The action is `redis.user.update`; target is the username; metadata is `username
 
 **POST `/api/v1/redis/users/{username}/enable`** and **POST `/api/v1/redis/users/{username}/disable`** require a session cookie, the `redis.provision` capability, and CSRF (`requireMutation`). They are not `redis.destructive`. Username path validation matches GET inspect (`parseRedisUsernameParam`). There is no JSON body. `GET`, `PUT`, `PATCH`, and `DELETE` on these two paths are `405` `method_not_allowed`. `POST /api/v1/redis/users/{username}` (no suffix) stays `405`.
 
-The adapter loads the user via `ACL LIST` (`GetUser`), then issues one `ACLSetUser` with only `on` or `off`. It does not send `reset`, `resetpass`, `resetkeys`, `resetchannels`, `nocommands`, `-@all`, `~…`, or `>…`. Protected names return `403` without SETUSER. A missing user returns `404` without SETUSER. `custom` / `limited` users may be toggled. Already-on enable and already-off disable still call SETUSER and still return `200`.
+The adapter reads the user (`GetUser`), then issues one `ACLSetUser` with only `on` or `off`. It does not send `reset`, `resetpass`, `resetkeys`, `resetchannels`, `nocommands`, `-@all`, `~…`, or `>…`. Protected names return `403` without SETUSER. A missing user returns `404` without SETUSER. `custom` / `limited` users may be toggled. Already-on enable and already-off disable still call SETUSER and still return `200`.
 
 Disable then sends `CLIENT KILL USER`, because Redis checks a user only when a connection begins. `connections_ended` in its answer is how many ended. It is missing when Redis did not do it; the user is off all the same.
 
@@ -2249,12 +2256,12 @@ Success `200` is inspect detail (same `user` fields as GET detail) plus `request
 | 403 | `csrf_invalid` | Origin or CSRF failure. |
 | 400 | `validation_error` | Invalid username path. No Redis. No audit. Raw param not echoed. |
 | 403 | `protected_resource` | Reserved or configured administrator. No SETUSER. Failure audit. |
-| 404 | `not_found` | Username absent from `ACL LIST`. Message `Not found`. No SETUSER. Failure audit. |
+| 404 | `not_found` | Redis has no user of this name. Message `Not found`. No SETUSER. Failure audit. |
 | 503 | `dependency_unavailable` | Nil adapter, `ErrNotConfigured`, Redis failure, or audit insert fail after SETUSER. No `reason` key. Never Redis `ERR` / `err.Error()` / `>password`. |
 
 Actions are `redis.user.enable` / `redis.user.disable`; target is the username; metadata is `username` and `persisted`, for disable also `connections_ended`. If SETUSER succeeds but the audit insert fails, the handler returns `503` and does not return `user`.
 
-**GET `/api/v1/redis/users/{username}/refused` (REDIS-012).** Session cookie and `redis.read`. It reads `ACL LIST` and `ACL LOG`, and writes no audit event.
+**GET `/api/v1/redis/users/{username}/refused` (REDIS-012).** Session cookie and `redis.read`. It reads the user and `ACL LOG`, and writes no audit event.
 
 ```json
 {
@@ -2282,7 +2289,7 @@ Answer `200`: `{"deleted":1204,"complete":true,"request_id":"…"}`. `complete` 
 
 **POST `/api/v1/redis/users/{username}/credentials/rotate`** requires a session cookie, the `redis.credentials` capability, and CSRF (`requireMutation`). It is not `redis.destructive` and does not require owner reauthentication. Username path validation matches GET inspect (`parseRedisUsernameParam`: 1–64 `[A-Za-z0-9_-]`), not the create regex. The body is optional: `{"end_connections":true}` also ends the connections that this user has open, which otherwise go on with the old password until they close. `connections_ended` in the answer is how many; it is missing when none were to end or when Redis did not do it. Any other field is `400`; nobody supplies the password. `GET`, `PUT`, `PATCH`, and `DELETE` on this path are `405` `method_not_allowed`. There is no `POST /api/v1/redis/users/{username}/rotate` alias. `POST /api/v1/redis/users/{username}` (no suffix) stays `405`. The probe uses a 2s timeout. Responses are `Cache-Control: no-store`.
 
-The service generates the password with `GeneratePassword()` (24 bytes, `base64.RawURLEncoding`, 32 characters — same as create) and does not accept a client password. The adapter loads the user via `ACL LIST` (`GetUser`) first because `ACL SETUSER` upserts (that read is also the returned `user`, so a failed read-back cannot hide the new password), then issues one `ACLSetUser` with only `resetpass` and `>password`. It does not send `reset`, `resetkeys`, `resetchannels`, `nocommands`, `-@all`, `on`/`off`, or `~…`, and does not call `ACL GETUSER`, `ACL USERS`, `ACLGenPass`, or generic `Do`. `CLIENT KILL USER` follows only with `end_connections`. Protected names return `403` `protected_resource` without SETUSER. A missing user returns `404` `not_found` with message `Not found` without SETUSER. `custom` / `limited` / disabled users may be rotated.
+The service generates the password with `GeneratePassword()` (24 bytes, `base64.RawURLEncoding`, 32 characters — same as create) and does not accept a client password. The adapter reads the user (`GetUser`) first because `ACL SETUSER` upserts (that read is also the returned `user`, so a failed read-back cannot hide the new password), then issues one `ACLSetUser` with only `resetpass` and `>password`. It does not send `reset`, `resetkeys`, `resetchannels`, `nocommands`, `-@all`, `on`/`off`, or `~…`, and does not call `ACLGenPass`, or generic `Do`. `CLIENT KILL USER` follows only with `end_connections`. Protected names return `403` `protected_resource` without SETUSER. A missing user returns `404` `not_found` with message `Not found` without SETUSER. `custom` / `limited` / disabled users may be rotated.
 
 Success `200` when SETUSER and the success audit both succeed:
 
@@ -2304,7 +2311,7 @@ Success `200` when SETUSER and the success audit both succeed:
 | 403 | `csrf_invalid` | Origin or CSRF failure. |
 | 400 | `validation_error` | Invalid username path. No Redis. No audit. Raw param not echoed. |
 | 403 | `protected_resource` | Reserved or configured administrator. No SETUSER. Failure audit. |
-| 404 | `not_found` | Username absent from `ACL LIST`. Message `Not found`. No SETUSER. Failure audit. |
+| 404 | `not_found` | Redis has no user of this name. Message `Not found`. No SETUSER. Failure audit. |
 | 503 | `dependency_unavailable` | Nil adapter, `ErrNotConfigured`, Redis failure, public-URL build failure, or audit insert fail after SETUSER. No `reason` key. Never Redis `ERR` / `err.Error()` / `>password`. |
 
 The action is `redis.user.rotate`; target is the username; metadata is `username` and `persisted`, and `connections_ended` when it ended some. Passwords, URLs, and CSRF values are never audited. If SETUSER succeeds but the audit insert fails, the handler returns `503` and does not return `credential`, `password`, or `user`. Rotation invalidates the previous password immediately. If the response is lost, reveal shows the new password; when it was not saved, rotate again.
@@ -2339,9 +2346,9 @@ Unlike the list and the details, this route has no `state`: Redis that is not se
 
 1. Middleware: session, `redis.credentials`, CSRF.
 2. Path username parse. Invalid → `400` `validation_error`, no Redis, no vault.
-3. `ACL LIST`: a protected user → `403` `protected_resource`; an unknown one → `404` `not_found`, **Not found**; no Redis → `503` `dependency_unavailable`.
+3. The user is read: a protected user → `403` `protected_resource`; an unknown one → `404` `not_found`, **Not found**; no Redis → `503` `dependency_unavailable`.
 4. The vault. No row for this user → `404` `not_found`, **Redgres has no password for this user that works. Rotate makes a new one**. No vault, no key, no answer, or a row that cannot be decrypted → `503` `dependency_unavailable`, **The saved passwords are unavailable**.
-5. `ACL LIST` again: the SHA-256 of the saved password is compared with the hashes of this user. None fits → the same `404` as in step 4. So a password that somebody changed with `redis-cli`, or that came back with an old backup, is never shown. A user that is turned off still has its password.
+5. The user is read again: the SHA-256 of the saved password is compared with the hashes of this user. None fits → the same `404` as in step 4. So a password that somebody changed with `redis-cli`, or that came back with an old backup, is never shown. A user that is turned off still has its password.
 6. Audit `redis.user.reveal` with metadata `username`. When it cannot be written → `503`, and the password is **not** returned. Then `200`.
 
 What ends before step 6 writes no audit event.
@@ -2414,11 +2421,11 @@ Body:
 3. JSON decode.
 4. `username_confirmation` **exact** match to the parsed path username. Mismatch or empty → `400` `validation_error` with `fields.username_confirmation`, message `Type the exact Redis username to confirm deletion`, no Redis, **no audit**.
 5. AUTH-006: the separate persistent username + effective-client-IP reauth throttle atomically reserves a failure before `Verify` / `VerifyUnknown`. Wrong password and missing owner both perform password-cost work (after a successful reserve), persist a reauth failure, and return the same `403` `reauth_required`, message `Owner password is incorrect`, with failure audit action `redis.user.delete` metadata `username` only (never `reason: reauth`, never the password) and **no Redis**. Five recent failures cause subsequent attempts to return `429` `rate_limited` plus `Retry-After` without hashing; SQLite lookup or attempt-persistence failure returns `503` `dependency_unavailable`. Reauth rows are separate from login and IP-spray counts.
-6. `Service.DeleteUser`: protected (`default`, `admin`, `redact_admin`, configured admin `EqualFold`) → `403` `protected_resource`, message `This Redis user is protected`, failure audit, **no** `ACL DELUSER`. Then `GetUser` (`ACL LIST`); missing → `404` `not_found`, message `Not found`, failure audit, no DELUSER. Then one `ACLDelUser` (go-redis `ACLDelUser(ctx, username) *IntCmd` → `(int64, error)`). `n == 0` → `404` `Not found`, failure audit. Redis/adapter errors → `503` `dependency_unavailable` (same operator copy as other Redis mutations), never `err.Error()`, never `owner_password`.
+6. `Service.DeleteUser`: protected (`default`, `admin`, `redact_admin`, configured admin `EqualFold`) → `403` `protected_resource`, message `This Redis user is protected`, failure audit, **no** `ACL DELUSER`. Then `GetUser`; missing → `404` `not_found`, message `Not found`, failure audit, no DELUSER. Then one `ACLDelUser` (go-redis `ACLDelUser(ctx, username) *IntCmd` → `(int64, error)`). `n == 0` → `404` `Not found`, failure audit. Redis/adapter errors → `503` `dependency_unavailable` (same operator copy as other Redis mutations), never `err.Error()`, never `owner_password`.
 7. The saved password of the user is deleted from the vault (`DELETE FROM public.redis_credentials WHERE username = $1`), with 5 seconds at most. When that fails, the log says so and the answer stays the same; reveal never shows what is left, because Redis no longer knows the user, or a new one of that name has another password.
 8. Success audit (`redis.user.delete`, metadata `username` and `persisted`) then `200`. Audit insert fail after DELUSER → `503` `dependency_unavailable` (user already gone; same fail-closed pattern as create/rotate).
 
-Redis commands on this path: `ACL LIST` (existence) + `ACL DELUSER` + `ACL SAVE`. No `ACL SETUSER`, `CLIENT KILL`, `KEYS`, `DEL`, `FLUSH*`, generic `Do`. Official Redis `ACL DELUSER` deletes the user, terminates that user’s connections, cannot remove `default`, and returns the count deleted. Keys are not deleted.
+Redis commands on this path: `ACL GETUSER` (existence) + `ACL DELUSER` + `ACL SAVE`. No `ACL SETUSER`, `CLIENT KILL`, `KEYS`, `DEL`, `FLUSH*`, generic `Do`. Official Redis `ACL DELUSER` deletes the user, terminates that user’s connections, cannot remove `default`, and returns the count deleted. Keys are not deleted.
 
 Success `200`:
 

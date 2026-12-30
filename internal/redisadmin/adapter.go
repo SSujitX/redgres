@@ -55,6 +55,124 @@ func (c goRedisClient) ACLList(ctx context.Context) ([]string, error) {
 	return c.inner.ACLList(ctx).Result()
 }
 
+// aclLinesAtOnce bounds how much Redis answers in one go.
+const aclLinesAtOnce = 100
+
+func (c goRedisClient) ACLUsernames(ctx context.Context) ([]string, error) {
+	if c.inner == nil {
+		return nil, ErrUnavailable
+	}
+	names, err := c.inner.Do(ctx, "ACL", "USERS").StringSlice()
+	if err == nil || !lacksRight(err) {
+		return names, err
+	}
+	// An administrator that somebody made by hand may have ACL LIST only.
+	lines, err := c.ACLList(ctx)
+	if err != nil {
+		return nil, err
+	}
+	names = make([]string, 0, len(lines))
+	for _, line := range lines {
+		if name, _, ok := cutACLLine(line); ok {
+			names = append(names, name)
+		}
+	}
+	return names, nil
+}
+
+func (c goRedisClient) ACLUserLines(ctx context.Context, usernames ...string) ([]string, error) {
+	if c.inner == nil {
+		return nil, ErrUnavailable
+	}
+	out := make([]string, 0, len(usernames))
+	for some := range slices.Chunk(usernames, aclLinesAtOnce) {
+		pipe := c.inner.Pipeline()
+		answers := make([]*redis.Cmd, 0, len(some))
+		for _, username := range some {
+			answers = append(answers, pipe.Do(ctx, "ACL", "GETUSER", username))
+		}
+		_, _ = pipe.Exec(ctx) // each answer has its own error
+		for i, answer := range answers {
+			user, err := answer.Result()
+			switch {
+			case err == nil:
+				out = append(out, aclLine(some[i], user))
+			case errors.Is(err, redis.Nil):
+			case lacksRight(err):
+				lines, err := c.ACLList(ctx)
+				return linesOf(lines, usernames), err
+			default:
+				return nil, err
+			}
+		}
+	}
+	return out, nil
+}
+
+func lacksRight(err error) bool { return strings.HasPrefix(err.Error(), "NOPERM") }
+
+// linesOf picks the lines of these users from those of ACL LIST.
+func linesOf(lines, usernames []string) []string {
+	of := make(map[string]string, len(usernames))
+	for _, username := range usernames {
+		of[username] = ""
+	}
+	for _, line := range lines {
+		if name, _, ok := cutACLLine(line); ok {
+			if _, wanted := of[name]; wanted {
+				of[name] = line
+			}
+		}
+	}
+	out := make([]string, 0, len(usernames))
+	for _, username := range usernames {
+		if of[username] != "" {
+			out = append(out, of[username])
+		}
+	}
+	return out
+}
+
+// aclLine writes an answer of ACL GETUSER the way ACL LIST writes this user, so that one
+// parser reads both.
+func aclLine(username string, answer any) string {
+	fields := replyFields(answer)
+	line := []string{"user", username}
+	for _, flag := range replyTexts(fields["flags"]) {
+		line = append(line, flag)
+	}
+	for _, hash := range replyTexts(fields["passwords"]) {
+		line = append(line, "#"+hash)
+	}
+	line = append(line, aclGrants(fields))
+	selectors, _ := fields["selectors"].([]any)
+	for _, selector := range selectors {
+		line = append(line, "("+aclGrants(replyFields(selector))+")")
+	}
+	return strings.Join(line, " ")
+}
+
+func aclGrants(fields map[string]any) string {
+	keys, _ := fields["keys"].(string)
+	channels, _ := fields["channels"].(string)
+	commands, _ := fields["commands"].(string)
+	if channels != "&*" {
+		channels = strings.TrimSuffix("resetchannels "+channels, " ")
+	}
+	return strings.TrimPrefix(keys+" "+channels+" "+commands, " ")
+}
+
+func replyTexts(list any) []string {
+	out := []string{}
+	items, _ := list.([]any)
+	for _, item := range items {
+		if text, ok := item.(string); ok {
+			out = append(out, text)
+		}
+	}
+	return out
+}
+
 func (c goRedisClient) ACLSetUser(ctx context.Context, username string, rules ...string) error {
 	if c.inner == nil {
 		return ErrUnavailable
@@ -119,8 +237,8 @@ func (c goRedisClient) ACLLog(ctx context.Context) ([]ACLLogEntry, error) {
 	return out, nil
 }
 
-// aclLogEntry takes the entry as a map, as RESP3 has it, and as names and values in turn.
-func aclLogEntry(raw any) ACLLogEntry {
+// replyFields takes an answer as a map, as RESP3 has it, and as names and values in turn.
+func replyFields(raw any) map[string]any {
 	fields := map[string]any{}
 	switch entry := raw.(type) {
 	case map[any]any:
@@ -136,6 +254,11 @@ func aclLogEntry(raw any) ACLLogEntry {
 			}
 		}
 	}
+	return fields
+}
+
+func aclLogEntry(raw any) ACLLogEntry {
+	fields := replyFields(raw)
 	text := func(name string) string { value, _ := fields[name].(string); return value }
 	number := func(name string) int64 { value, _ := fields[name].(int64); return value }
 	out := ACLLogEntry{
@@ -162,7 +285,7 @@ func Open(cfg config.Config) (*Service, func(), error) {
 		}
 		return nil, noop, nil
 	}
-	opts, err := adminOptions(cfg)
+	opts, err := adminOptions(cfg, maxReplyBytes)
 	if err != nil {
 		return nil, noop, err
 	}
@@ -170,7 +293,7 @@ func Open(cfg config.Config) (*Service, func(), error) {
 	return &Service{client: goRedisClient{inner: client}, adminUser: opts.Username}, func() { _ = client.Close() }, nil
 }
 
-func adminOptions(cfg config.Config) (*redis.Options, error) {
+func adminOptions(cfg config.Config, mostBytes int) (*redis.Options, error) {
 	adminURL, err := cfg.RedisAdminURL()
 	if err != nil {
 		return nil, err
@@ -192,7 +315,7 @@ func adminOptions(cfg config.Config) (*redis.Options, error) {
 		}
 		return nil
 	}
-	boundReplies(opts)
+	boundReplies(opts, mostBytes)
 	return opts, nil
 }
 

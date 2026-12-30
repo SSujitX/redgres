@@ -209,7 +209,12 @@ func (s *Server) endpoints() []endpoint {
 		{method: "GET", path: "/api/v1/redis/commands", handler: s.handleRedisCommands, keys: true, tool: "redgres_redis_commands", effect: effectRead, capabilities: []string{"redis.read"},
 			summary: "The commands a Redis ACL user can be given", answer: answers[redisCommandsBody]()},
 		{method: "GET", path: "/api/v1/redis/users", handler: s.handleRedisUsers, keys: true, tool: "redgres_list_redis_users", effect: effectRead, capabilities: []string{"redis.read"},
-			summary: "List the Redis ACL users", answer: answers[redisUsersListBody]()},
+			summary: "List the Redis ACL users", detail: "They are sorted by name. While truncated is true, send next_cursor as cursor to get those that follow.", answer: answers[redisUsersListBody](),
+			query: []queryParam{
+				{"q", false, text("Only users with this in their name, at most 128 characters")},
+				{"cursor", false, text("next_cursor from the answer before")},
+				{"limit", false, number("Users. Default 500", 1, redisadmin.MaxUserPage)},
+			}},
 		{method: "POST", path: "/api/v1/redis/users", handler: s.handleRedisUsersCreate, keys: true, tool: "redgres_create_redis_user", effect: effectAdd, secret: true, capabilities: []string{"redis.provision"},
 			summary: "Create a Redis ACL user", detail: "The answer holds the password. With one_time it was not saved, and cannot be shown again.", body: answers[redisCreateRequest](), answer: answers[redisUserCreateResponse](), created: http.StatusCreated},
 		{method: "GET", path: "/api/v1/redis/users/{username}", handler: s.handleRedisUser, keys: true, tool: "redgres_get_redis_user", effect: effectRead, capabilities: []string{"redis.read"},

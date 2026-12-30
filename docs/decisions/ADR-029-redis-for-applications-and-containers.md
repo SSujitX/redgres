@@ -73,7 +73,7 @@ Tried with the real library against a user of the preset `app` on 8.2.13, or rea
 - Redis has a second way in. It needs a container on the same server that somebody with the rights of root joined, and a password.
 - Docker has address ranges for about 30 networks. With many websites, each with a network of its own for Redis, the owner gives them small ranges by hand (`--subnet`).
 - A rollback to 1.5.1 leaves the users, the network and the setting as they are. 1.5.1 shows a user of the preset `app` as Custom with limited rules, and it ignores the setting. Its **Edit permissions** would write the shorter list of 1.5.1 again.
-- Where Redgres runs alone with an administrator of Redis that has fewer rights, that user needs `+acl|log` and `+client|kill` for points 8 and 10. Without them the console says what is missing and does the rest.
+- Where Redgres runs alone with an administrator of Redis that has fewer rights, that user needs `+acl|log` and `+client|kill` for points 8 and 10. Without them the console says what is missing and does the rest. Since 1.6.3 also `+acl|users` and `+acl|getuser`: with them the console reads one user or one page of users, and without them it reads the rules of everybody each time, as before.
 
 ## Alternatives
 

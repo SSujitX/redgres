@@ -132,6 +132,22 @@ func (m *MemoryClient) ACLList(context.Context) ([]string, error) {
 	return lines, nil
 }
 
+func (m *MemoryClient) ACLUsernames(ctx context.Context) ([]string, error) {
+	lines, err := m.ACLList(ctx)
+	names := []string{}
+	for _, line := range lines {
+		if name, _, ok := cutACLLine(line); ok {
+			names = append(names, name)
+		}
+	}
+	return names, err
+}
+
+func (m *MemoryClient) ACLUserLines(ctx context.Context, usernames ...string) ([]string, error) {
+	lines, err := m.ACLList(ctx)
+	return linesOf(lines, usernames), err
+}
+
 func (m *MemoryClient) ACLSetUser(_ context.Context, username string, rules ...string) error {
 	if m.ACLSetUserErr != nil {
 		return m.ACLSetUserErr

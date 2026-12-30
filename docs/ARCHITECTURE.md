@@ -40,7 +40,7 @@ HTTP transport (one catalogue of routes; the console signs in with a session, a 
   ├── audit endpoints ────► audit service ────► control-state repository (SQLite)
   ├── status endpoint ────► platform.Collect ──► SQLite ping + postgresadmin.Ping + redisadmin.Ping
   ├── redis status endpoint ► redisadmin.Status ──► Ping RTT + INFO sections + DBSIZE
-  ├── redis users endpoints ► redisadmin.ListUsers/GetUser/CreateUser/UpdatePermissions/SetEnabled/RotateUser/DeleteUser ──► ACL LIST + ACL SETUSER + ACL DELUSER + ACL SAVE
+  ├── redis users endpoints ► redisadmin.ListUsers/GetUser/CreateUser/UpdatePermissions/SetEnabled/RotateUser/DeleteUser ──► ACL USERS + ACL GETUSER + ACL SETUSER + ACL DELUSER + ACL SAVE
   │                              └──────────────► postgresadmin, for the saved password (vault; section 9)
   ├── redis keys endpoints ► redisadmin.KeyGroups/ListKeys/ReadKey ──► SCAN + pipelined reads; EditKey/SetKeyExpiry/DeleteKeys ──► WATCH + MULTI/EXEC
   ├── redis refused, user keys ► redisadmin.Refused ──► ACL LOG; UserKeys ──► SCAN + MEMORY USAGE of a sample; ClearUserKeys ──► SCAN + UNLINK

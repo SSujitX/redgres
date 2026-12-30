@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"io"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/SSujitX/redgres/internal/postgresadmin"
 	"github.com/SSujitX/redgres/internal/redisadmin"
 	"github.com/go-chi/chi/v5"
 )
@@ -46,9 +48,12 @@ type redisUserDetail struct {
 type redisUsersListBody struct {
 	State     string              `json:"state"`
 	Users     *[]redisUserSummary `json:"users,omitempty"`
-	Truncated *bool               `json:"truncated,omitempty"`
-	Reason    string              `json:"reason,omitempty"`
-	RequestID string              `json:"request_id"`
+	Total     *int                `json:"total,omitempty" jsonschema:"How many there are on all pages"`
+	Truncated *bool               `json:"truncated,omitempty" jsonschema:"true when more follow. next_cursor gets them"`
+	// NextCursor is there exactly when Truncated is true.
+	NextCursor string `json:"next_cursor,omitempty"`
+	Reason     string `json:"reason,omitempty"`
+	RequestID  string `json:"request_id"`
 }
 
 type redisUserBody struct {
@@ -149,7 +154,50 @@ type ended struct {
 	ConnectionsEnded *int64 `json:"connections_ended,omitempty" jsonschema:"How many open connections were ended. It is missing when none had to end, or when Redis did not do it"`
 }
 
+// userCursorPrefix is the version of a cursor in the list of Redis users. What follows is the
+// last name of the page before, so a user who comes or goes meanwhile moves no page.
+const (
+	userCursorPrefix = "u1:"
+	maxUserCursorLen = 4096
+)
+
+func encodeUserCursor(name string) string {
+	if name == "" {
+		return ""
+	}
+	return base64.RawURLEncoding.EncodeToString([]byte(userCursorPrefix + name))
+}
+
+func decodeUserCursor(raw string) (name string, ok bool) {
+	if raw == "" {
+		return "", true
+	}
+	if len(raw) > maxUserCursorLen {
+		return "", false
+	}
+	decoded, err := base64.RawURLEncoding.DecodeString(raw)
+	if err != nil {
+		return "", false
+	}
+	name, ok = strings.CutPrefix(string(decoded), userCursorPrefix)
+	return name, ok && name != ""
+}
+
 func (s *Server) handleRedisUsers(w http.ResponseWriter, r *http.Request) {
+	query := redisadmin.UserQuery{Q: strings.TrimSpace(r.URL.Query().Get("q"))}
+	if utf8.RuneCountInString(query.Q) > postgresadmin.MaxRowQueryRunes {
+		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, "Query is too long", map[string]string{"q": "too_long"})
+		return
+	}
+	var ok bool
+	if query.After, ok = decodeUserCursor(r.URL.Query().Get("cursor")); !ok {
+		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, "Invalid cursor", map[string]string{"cursor": "invalid"})
+		return
+	}
+	if query.Limit, ok = parseOptionalInt(r.URL.Query().Get("limit"), 0); !ok {
+		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, "Invalid limit", map[string]string{"limit": "invalid"})
+		return
+	}
 	if s.redis == nil {
 		empty := []redisUserSummary{}
 		s.writeJSON(w, r, http.StatusOK, redisUsersListBody{
@@ -161,7 +209,7 @@ func (s *Server) handleRedisUsers(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), redisUsersTimeout)
 	defer cancel()
-	list, err := s.redis.ListUsers(ctx)
+	list, err := s.redis.ListUsers(ctx, query)
 	if errors.Is(err, redisadmin.ErrNotConfigured) {
 		empty := []redisUserSummary{}
 		s.writeJSON(w, r, http.StatusOK, redisUsersListBody{
@@ -183,12 +231,13 @@ func (s *Server) handleRedisUsers(w http.ResponseWriter, r *http.Request) {
 	for _, u := range list.Users {
 		summaries = append(summaries, toRedisUserSummary(u))
 	}
-	truncated := list.Truncated
 	s.writeJSON(w, r, http.StatusOK, redisUsersListBody{
-		State:     "ok",
-		Users:     &summaries,
-		Truncated: &truncated,
-		RequestID: requestID(r),
+		State:      "ok",
+		Users:      &summaries,
+		Total:      &list.Total,
+		Truncated:  &list.Truncated,
+		NextCursor: encodeUserCursor(list.Next),
+		RequestID:  requestID(r),
 	})
 }
 

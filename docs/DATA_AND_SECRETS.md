@@ -116,7 +116,7 @@ Timestamp: updated_at timestamptz
 
 - The installer makes the table. In a vault from 1.3 the first saved password does.
 - **Create and rotate** of a user write the row after Redis has the password, in place of an earlier one, with 5 seconds at most. When that fails, the user or the rotation stays.
-- **Reveal** decrypts the row and compares the SHA-256 of the password with `ACL LIST` before it shows it.
+- **Reveal** decrypts the row and compares the SHA-256 of the password with the ones that Redis has for this user before it shows it.
 - **Delete** of a user deletes the row after Redis has deleted the user. One that stays behind is never shown.
 - Neither the older console nor Redgres 1.3 knows this table; both leave it alone.
 

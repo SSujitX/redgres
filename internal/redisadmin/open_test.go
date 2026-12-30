@@ -134,7 +134,7 @@ func TestOpenWorksBeforeRedisDoes(t *testing.T) {
 	svc, cfg := openAt(t, addr, "8.12")
 	for name, err := range map[string]error{
 		"Ping":       svc.Ping(t.Context()),
-		"ListUsers":  func() error { _, err := svc.ListUsers(t.Context()); return err }(),
+		"ListUsers":  func() error { _, err := svc.ListUsers(t.Context(), UserQuery{}); return err }(),
 		"OpenBackup": func() error { _, err := OpenBackup(t.Context(), cfg); return err }(),
 	} {
 		if !errors.Is(err, ErrUnavailable) || strings.Contains(err.Error(), addr) || strings.Contains(err.Error(), "ops_admin") {
@@ -211,5 +211,21 @@ func TestWhatRedisAnswersIsTold(t *testing.T) {
 	svc, _ = openAt(t, closed.addr, "")
 	if err := svc.Ping(t.Context()); err != ErrAuthFailed {
 		t.Fatalf("Ping with a wrong password = %v", err)
+	}
+}
+
+// 5,000 users with long names come near the limit of the console, and there may be more.
+func TestABackupTakesInTheRulesOfManyUsers(t *testing.T) {
+	server := newStandIn(t, "8.12.2")
+	line := "user shop on " + strings.Repeat("+get ", 500)
+	server.set("ACL", fmt.Sprintf("*8000\r\n%s", strings.Repeat(fmt.Sprintf("$%d\r\n%s\r\n", len(line), line), 8000)))
+	_, cfg := openAt(t, server.addr, "8.12")
+	backup, err := OpenBackup(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer backup.Close()
+	if lines, err := backup.inner.ACLList(t.Context()).Result(); err != nil || len(lines) != 8000 {
+		t.Fatalf("%d users, %v", len(lines), err)
 	}
 }
