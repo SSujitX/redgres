@@ -1423,7 +1423,8 @@ steps='
 t 'an update that does not fit on the disk changes nothing, and says what is missing' "${steps}"'
   program "${W}/from" "backup run, backup restore-job"; echo 1.5.1 >"${W}/from/VERSION"
   # 3 MB and a bit in two places, and the room that has to stay.
-  head -c 3200000 /dev/zero | gzip >"${W}/any.tar.gz"; export TMPDIR="${W}"
+  # One that was cut off has left its files.
+  head -c 3200000 /dev/zero | gzip >"${W}/any.tar.gz"; export TMPDIR="${W}"; mkdir "${W}/redgres-update.aB3dE6"
   redgres_free_mb() { printf 107; }; fails redgres_update_apply "${W}/any.tar.gz"
   said "The disk is too full for this version of Redgres: ${releases} has 107 MB free, and 108 MB are needed. Nothing was changed"
   [[ "$(readlink "${link}")" == "${releases}/1.5.0" && ! -e "${releases}/1.5.1" && -z "$(find "${W}" -maxdepth 1 -name "redgres-update.*")" ]]

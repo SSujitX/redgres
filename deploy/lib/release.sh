@@ -1099,6 +1099,8 @@ redgres_update_apply() {
   # A new server has to be right, also when its installation goes on after an error.
   [[ -z "${previous}" || "${REDGRES_LIVE_INSTALL_ACTIVE:-0}" == 1 ]] || REDGRES_SILENT_BEFORE="$(redgres_silent_services)"
 
+  # Of an update that was cut off: the lock says that no other one runs.
+  /usr/bin/rm -rf -- "${TMPDIR:-/tmp}"/redgres-update.??????
   staging="$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/redgres-update.XXXXXX")"
   REDGRES_UPDATE_GUARD=0
   REDGRES_UPDATE_PREVIOUS=""
