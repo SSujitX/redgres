@@ -412,7 +412,10 @@
               </tr>
               <tr>
                 <th scope="row">Another server</th>
-                <td>It gets the databases, users, passwords, Redis and your account back from the file. You begin on its first page</td>
+                <td>
+                  It gets the databases, users, passwords, Redis and your account back from the file. You begin on its first page.
+                  A database whose user was made without Redgres is not in the file until you hand it over
+                </td>
               </tr>
               <tr>
                 <th scope="row">Kept</th>
@@ -642,8 +645,8 @@
             <dd>No. They connect to PostgreSQL, PgBouncer or Redis with the user and password you made for them.</dd>
             <dt>Can I use Prisma, Drizzle or another ORM?</dt>
             <dd>
-              Yes. It is ordinary PostgreSQL. At the pooled port PHP, Laravel and Go with lib/pq need one more setting, and the
-              page of the database shows it. The package pg of Node.js has a URL of its own there.
+              Yes. It is ordinary PostgreSQL. At the pooled port PHP, Laravel and Go with lib/pq need one more setting, or rows
+              get lost without an error. The page of the database shows it. The package pg of Node.js has a URL of its own there.
             </dd>
             <dt>I have PostgreSQL already. Can I use the console with it?</dt>
             <dd>
