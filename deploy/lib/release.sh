@@ -172,6 +172,34 @@ redgres_extract_release_staging() {
   fi
 }
 
+# A release is unpacked twice, for a moment: in the temporary folder and below /opt/redgres.
+# PostgreSQL stops when the disk is full, so it has to fit before that, with some room left.
+# ARGS: ARCHIVE STAGING
+REDGRES_UPDATE_SPARE_MB=100
+redgres_need_update_room() {
+  local below size need
+  declare -F redgres_free_mb >/dev/null 2>&1 || return 0
+  below="$(redgres_opt_releases_dir)"
+  # An archive that cannot be read is told by tar.
+  size="$(/usr/bin/gzip -dc -- "$1" 2>/dev/null | /usr/bin/wc -c)" || return 0
+  size=$((size / 1048576 + 1))
+  need=$((size + REDGRES_UPDATE_SPARE_MB))
+  if [[ "$(/usr/bin/stat -c %d "$2")" == "$(/usr/bin/stat -c %d "${below}")" ]]; then
+    need=$((need + size))
+  else
+    redgres_need_free "$2" "${size}"
+  fi
+  redgres_need_free "${below}" "${need}"
+}
+
+# ARGS: FOLDER MB
+redgres_need_free() {
+  local free
+  free="$(redgres_free_mb "$1")"
+  [[ ! "${free}" =~ ^[0-9]+$ ]] || ((free >= $2)) ||
+    redgres_die "The disk is too full for this version of Redgres: $1 has ${free} MB free, and $2 MB are needed. Nothing was changed. Make room first"
+}
+
 redgres_locate_extracted_binary() {
   local staging="$1"
   if [[ -f "${staging}/redgres" && -x "${staging}/redgres" && ! -L "${staging}/redgres" ]]; then
@@ -1084,6 +1112,7 @@ redgres_update_apply() {
   trap 'exit 130' INT
   trap 'exit 143' TERM
 
+  redgres_need_update_room "${release_path}" "${staging}"
   redgres_extract_release_staging "${release_path}" "${staging}"
   binary_src="$(redgres_locate_extracted_binary "${staging}")"
   version_src="$(redgres_locate_extracted_version "${staging}")"

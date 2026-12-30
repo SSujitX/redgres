@@ -1420,6 +1420,20 @@ steps='
   put_in_order() { before "finish_restore 1.5.0" "stop redgres.service"; before "stop redgres.service" "drop_backup_requests 1.5.0"; at "fit_older_backup_timer 1.5.0" >/dev/null; }
   REDGRES_OPT_ROOT=/opt/redgres REDGRES_UNFINISHED=0
 '
+t 'an update that does not fit on the disk changes nothing, and says what is missing' "${steps}"'
+  program "${W}/from" "backup run, backup restore-job"; echo 1.5.1 >"${W}/from/VERSION"
+  # 3 MB and a bit in two places, and the room that has to stay.
+  head -c 3200000 /dev/zero | gzip >"${W}/any.tar.gz"; export TMPDIR="${W}"
+  redgres_free_mb() { printf 107; }; fails redgres_update_apply "${W}/any.tar.gz"
+  said "The disk is too full for this version of Redgres: ${releases} has 107 MB free, and 108 MB are needed. Nothing was changed"
+  [[ "$(readlink "${link}")" == "${releases}/1.5.0" && ! -e "${releases}/1.5.1" && -z "$(find "${W}" -maxdepth 1 -name "redgres-update.*")" ]]
+  ! grep "stop redgres.service" "${W}/calls" || exit 1
+  # With a temporary folder of its own disk, each of them has to fit there.
+  ( /usr/bin/stat() { [[ "$3" == */redgres-update.* ]] && echo 1 || echo 2; }
+    redgres_free_mb() { [[ "$1" == */redgres-update.* ]] && printf 4 || printf 104; }; redgres_need_update_room "${W}/any.tar.gz" "${W}/redgres-update.x"
+    redgres_free_mb() { [[ "$1" == */redgres-update.* ]] && printf 3 || printf 104; }; fails redgres_need_update_room "${W}/any.tar.gz" "${W}/redgres-update.x"
+    said "3 MB free, and 4 MB are needed" )
+  redgres_free_mb() { printf 108; }; ( redgres_update_apply "${W}/any.tar.gz" ) >"${W}/out"; [[ "$(readlink "${link}")" == "${releases}/1.5.1" ]]'
 t 'an update asks the package servers before the console stops, and only then' "${steps}"'
   program "${W}/from" "backup run, backup restore-job"; echo 1.5.1 >"${W}/from/VERSION"
   eval "$(declare -f redgres_install_domain_runtime | sed "s/echo install_domain_runtime/echo install_domain_runtime_\${REDGRES_SKIP_DOMAIN_PACKAGES}/")"
