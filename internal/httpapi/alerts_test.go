@@ -148,7 +148,7 @@ func (a *alertsTest) audited() string {
 	}
 	var lines []string
 	for _, e := range page.Events {
-		if strings.HasPrefix(e.Action, "alerts.") {
+		if strings.HasPrefix(e.Action, "alerts.") && (e.Target != "" || e.Outcome != "failure") { // see ownWords
 			lines = append([]string{e.Action + " | " + e.Target + " | " + e.Outcome}, lines...)
 		}
 	}

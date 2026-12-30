@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/SSujitX/redgres/internal/audit"
 	"github.com/SSujitX/redgres/internal/config"
 	"github.com/SSujitX/redgres/internal/database"
 	"github.com/SSujitX/redgres/internal/operations"
@@ -120,8 +119,7 @@ func TestLiveDuplicate202OverHTTP(t *testing.T) {
 	}
 	defer closer()
 
-	auditor := audit.Store{DB: db2}
-	if err := postgresadmin.RunQueuedDuplicates(ctx, store, svc, auditor); err != nil {
+	if err := postgresadmin.RunQueuedDuplicates(ctx, store, svc); err != nil {
 		t.Fatalf("RunQueuedDuplicates: %v", err)
 	}
 

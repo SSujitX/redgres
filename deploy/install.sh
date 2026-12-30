@@ -159,6 +159,7 @@ source_files=(
   "${script_dir}/lib/finish.sh"
   "${script_dir}/lib/backup_units.sh"
   "${script_dir}/lib/helper_units.sh"
+  "${script_dir}/lib/port_units.sh"
 )
 redgres_bootstrap_validate_source_tree "${entrypoint}" "${script_dir}" "${source_files[@]}"
 

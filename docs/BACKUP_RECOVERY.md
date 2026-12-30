@@ -83,7 +83,7 @@ Sets live in `<REDGRES_BACKUP_CATALOG>/sets/<32 hex id>/`, directories 0700 and 
 | `postgres-globals.sql` | Roles, password hashes, grants and tablespaces from `pg_dumpall --globals-only` |
 | `postgres-NNNN.dump` | One custom-format dump per database, including `database_console_vault` (the encrypted passwords of project roles and Redis users), `postgres` and databases marked as a template, but not `template0` and `template1`. The manifest maps each file to its database name. The numbers have gaps when a database failed |
 | `redis.rdb` | The RDB written by a `BGSAVE` that this run started and saw succeed |
-| `redis-users.acl` | `ACL LIST` output: Redis users with password hashes |
+| `redis-users.acl` | `ACL LIST` output: Redis users with password hashes. A restore makes those again that have only rules which Redgres gives, and patterns of channels below their own prefix, and names the others. 1.6.0 to 1.6.2 also left out every user with the preset for applications, because of its channels. Their backups have these users, so a newer release brings them back from the same file |
 | `redgres.sqlite` | Consistent SQLite control state (section 7) |
 | `inventory.json` | From 1.4.0. What another server has to know to bring this back |
 

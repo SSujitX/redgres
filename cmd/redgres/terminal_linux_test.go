@@ -29,6 +29,13 @@ func TestMain(m *testing.M) {
 	if dir := os.Getenv(restoreTestDir); dir != "" {
 		os.Exit(restoreInTest(dir, os.Args[1:]))
 	}
+	if os.Getenv(servePortsTest) != "" {
+		if err := run(nil); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
 	if len(os.Args) > 2 && os.Args[1] == "create-owner" && os.Args[2] == storeOwnerCommand {
 		if err := createOwner(os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, err)

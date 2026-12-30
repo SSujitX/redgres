@@ -39,7 +39,7 @@ func OpenBackup(ctx context.Context, cfg config.Config) (*BackupClient, error) {
 	if !cfg.RedisConfigured() {
 		return nil, ErrNotConfigured
 	}
-	opts, err := adminOptions(cfg)
+	opts, err := adminOptions(cfg, MaxUsersBytes)
 	if err != nil {
 		return nil, err
 	}

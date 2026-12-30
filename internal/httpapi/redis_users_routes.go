@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"io"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/SSujitX/redgres/internal/postgresadmin"
 	"github.com/SSujitX/redgres/internal/redisadmin"
 	"github.com/go-chi/chi/v5"
 )
@@ -46,9 +48,12 @@ type redisUserDetail struct {
 type redisUsersListBody struct {
 	State     string              `json:"state"`
 	Users     *[]redisUserSummary `json:"users,omitempty"`
-	Truncated *bool               `json:"truncated,omitempty"`
-	Reason    string              `json:"reason,omitempty"`
-	RequestID string              `json:"request_id"`
+	Total     *int                `json:"total,omitempty" jsonschema:"How many there are on all pages"`
+	Truncated *bool               `json:"truncated,omitempty" jsonschema:"true when more follow. next_cursor gets them"`
+	// NextCursor is there exactly when Truncated is true.
+	NextCursor string `json:"next_cursor,omitempty"`
+	Reason     string `json:"reason,omitempty"`
+	RequestID  string `json:"request_id"`
 }
 
 type redisUserBody struct {
@@ -149,7 +154,50 @@ type ended struct {
 	ConnectionsEnded *int64 `json:"connections_ended,omitempty" jsonschema:"How many open connections were ended. It is missing when none had to end, or when Redis did not do it"`
 }
 
+// userCursorPrefix is the version of a cursor in the list of Redis users. What follows is the
+// last name of the page before, so a user who comes or goes meanwhile moves no page.
+const (
+	userCursorPrefix = "u1:"
+	maxUserCursorLen = 4096
+)
+
+func encodeUserCursor(name string) string {
+	if name == "" {
+		return ""
+	}
+	return base64.RawURLEncoding.EncodeToString([]byte(userCursorPrefix + name))
+}
+
+func decodeUserCursor(raw string) (name string, ok bool) {
+	if raw == "" {
+		return "", true
+	}
+	if len(raw) > maxUserCursorLen {
+		return "", false
+	}
+	decoded, err := base64.RawURLEncoding.DecodeString(raw)
+	if err != nil {
+		return "", false
+	}
+	name, ok = strings.CutPrefix(string(decoded), userCursorPrefix)
+	return name, ok && name != ""
+}
+
 func (s *Server) handleRedisUsers(w http.ResponseWriter, r *http.Request) {
+	query := redisadmin.UserQuery{Q: strings.TrimSpace(r.URL.Query().Get("q"))}
+	if utf8.RuneCountInString(query.Q) > postgresadmin.MaxRowQueryRunes {
+		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, "Query is too long", map[string]string{"q": "too_long"})
+		return
+	}
+	var ok bool
+	if query.After, ok = decodeUserCursor(r.URL.Query().Get("cursor")); !ok {
+		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, "Invalid cursor", map[string]string{"cursor": "invalid"})
+		return
+	}
+	if query.Limit, ok = parseOptionalInt(r.URL.Query().Get("limit"), 0); !ok {
+		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, "Invalid limit", map[string]string{"limit": "invalid"})
+		return
+	}
 	if s.redis == nil {
 		empty := []redisUserSummary{}
 		s.writeJSON(w, r, http.StatusOK, redisUsersListBody{
@@ -159,9 +207,9 @@ func (s *Server) handleRedisUsers(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), redisUsersTimeout)
+	ctx, cancel := context.WithTimeout(r.Context(), redisadmin.EverybodyTimeout)
 	defer cancel()
-	list, err := s.redis.ListUsers(ctx)
+	list, err := s.redis.ListUsers(ctx, query)
 	if errors.Is(err, redisadmin.ErrNotConfigured) {
 		empty := []redisUserSummary{}
 		s.writeJSON(w, r, http.StatusOK, redisUsersListBody{
@@ -183,12 +231,13 @@ func (s *Server) handleRedisUsers(w http.ResponseWriter, r *http.Request) {
 	for _, u := range list.Users {
 		summaries = append(summaries, toRedisUserSummary(u))
 	}
-	truncated := list.Truncated
 	s.writeJSON(w, r, http.StatusOK, redisUsersListBody{
-		State:     "ok",
-		Users:     &summaries,
-		Truncated: &truncated,
-		RequestID: requestID(r),
+		State:      "ok",
+		Users:      &summaries,
+		Total:      &list.Total,
+		Truncated:  &list.Truncated,
+		NextCursor: encodeUserCursor(list.Next),
+		RequestID:  requestID(r),
 	})
 }
 
@@ -217,16 +266,17 @@ func (s *Server) handleRedisUsersCreate(w http.ResponseWriter, r *http.Request) 
 	defer s.redisPasswords.Unlock()
 	ctx, cancel := context.WithTimeout(r.Context(), redisUsersTimeout)
 	defer cancel()
-	actor := actorFrom(r)
 	meta := redisCreateAuditMeta(body.Username, body.KeyPattern, body.Preset, body.QueueKind)
+	if redisadmin.ValidateUsername(body.Username) == nil {
+		callIsAbout(r, body.Username, meta)
+	}
 	if s.redis == nil {
-		_ = s.audit.Record(actor, "redis.user.create", body.Username, "failure", requestID(r), requestClientIP(r), meta)
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, redisUnavailableMessage)
 		return
 	}
 	created, err := s.redis.CreateUser(ctx, body.Username, body.KeyPattern, body.Preset, body.QueueKind, body.Commands)
 	if err != nil {
-		_ = s.audit.Record(actor, "redis.user.create", body.Username, "failure", requestID(r), requestClientIP(r), meta)
+		callFailed(r, err)
 		s.writeRedisCreateError(w, r, err)
 		return
 	}
@@ -244,7 +294,7 @@ func (s *Server) handleRedisUsersCreate(w http.ResponseWriter, r *http.Request) 
 		URLs:     s.redisURLs(created.User.Username, created.Password),
 		OneTime:  !s.saveRedisPassword(r, created.User.Username, created.Password),
 	}
-	if err := s.audit.Record(actor, "redis.user.create", created.User.Username, "success", requestID(r), requestClientIP(r), meta); err != nil {
+	if err := s.recordCall(r, "redis.user.create", created.User.Username, "success", meta); err != nil {
 		s.writePasswordHidden(w, r, "The user was made.", !cred.OneTime)
 		return
 	}
@@ -270,16 +320,15 @@ func (s *Server) handleRedisUserPatch(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), redisUsersTimeout)
 	defer cancel()
-	actor := actorFrom(r)
 	meta := redisUpdateAuditMeta(username, body.KeyPattern, body.Preset, body.QueueKind)
+	callIsAbout(r, username, meta)
 	if s.redis == nil {
-		_ = s.audit.Record(actor, "redis.user.update", username, "failure", requestID(r), requestClientIP(r), meta)
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, redisUnavailableMessage)
 		return
 	}
 	user, err := s.redis.UpdatePermissions(ctx, username, body.KeyPattern, body.Preset, body.QueueKind, body.Commands, body.DropRules)
 	if err != nil {
-		_ = s.audit.Record(actor, "redis.user.update", username, "failure", requestID(r), requestClientIP(r), meta)
+		callFailed(r, err)
 		s.writeRedisUpdateError(w, r, err)
 		return
 	}
@@ -291,7 +340,7 @@ func (s *Server) handleRedisUserPatch(w http.ResponseWriter, r *http.Request) {
 		meta["queue_kind"] = user.QueueKind
 	}
 	meta["persisted"] = user.Persisted
-	if err := s.audit.Record(actor, "redis.user.update", user.Username, "success", requestID(r), requestClientIP(r), meta); err != nil {
+	if err := s.recordCall(r, "redis.user.update", user.Username, "success", meta); err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
 	}
@@ -317,16 +366,19 @@ func (s *Server) handleRedisUserRotate(w http.ResponseWriter, r *http.Request) {
 	defer s.redisPasswords.Unlock()
 	ctx, cancel := context.WithTimeout(r.Context(), redisUsersTimeout)
 	defer cancel()
-	actor := actorFrom(r)
 	meta := map[string]any{"username": username}
+	callIsAbout(r, username, meta)
 	if s.redis == nil {
-		_ = s.audit.Record(actor, "redis.user.rotate", username, "failure", requestID(r), requestClientIP(r), meta)
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, redisUnavailableMessage)
 		return
 	}
 	rotated, err := s.redis.RotateUser(ctx, username, body.EndConnections)
 	if err != nil {
-		_ = s.audit.Record(actor, "redis.user.rotate", username, "failure", requestID(r), requestClientIP(r), meta)
+		callFailed(r, err)
+		if errors.Is(err, redisadmin.ErrOutcomeUnknown) {
+			s.writeError(w, r, http.StatusServiceUnavailable, CodeOutcomeUnknown, redisPasswordUnknown)
+			return
+		}
 		s.writeRedisEnableError(w, r, err)
 		return
 	}
@@ -340,7 +392,7 @@ func (s *Server) handleRedisUserRotate(w http.ResponseWriter, r *http.Request) {
 	if rotated.Ended != nil {
 		meta["connections_ended"] = *rotated.Ended
 	}
-	if err := s.audit.Record(actor, "redis.user.rotate", rotated.User.Username, "success", requestID(r), requestClientIP(r), meta); err != nil {
+	if err := s.recordCall(r, "redis.user.rotate", rotated.User.Username, "success", meta); err != nil {
 		s.writePasswordHidden(w, r, "The password was changed.", !cred.OneTime)
 		return
 	}
@@ -369,29 +421,28 @@ func (s *Server) handleRedisUserDelete(w http.ResponseWriter, r *http.Request) {
 		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, "Type the exact Redis username to confirm deletion", map[string]string{"username_confirmation": "invalid"})
 		return
 	}
-	actor := actorFrom(r)
-	if !s.reauthenticate(w, r, body.OwnerPassword, "redis.user.delete", username, map[string]any{"username": username}) {
+	meta := map[string]any{"username": username}
+	callIsAbout(r, username, meta)
+	if !s.reauthenticate(w, r, body.OwnerPassword, "redis.user.delete", username, meta) {
 		return
 	}
 	s.redisPasswords.Lock()
 	defer s.redisPasswords.Unlock()
 	ctx, cancel := context.WithTimeout(r.Context(), redisUsersTimeout)
 	defer cancel()
-	meta := map[string]any{"username": username}
 	if s.redis == nil {
-		_ = s.audit.Record(actor, "redis.user.delete", username, "failure", requestID(r), requestClientIP(r), meta)
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, redisUnavailableMessage)
 		return
 	}
 	persisted, err := s.redis.DeleteUser(ctx, username)
 	if err != nil {
-		_ = s.audit.Record(actor, "redis.user.delete", username, "failure", requestID(r), requestClientIP(r), meta)
+		callFailed(r, err)
 		s.writeRedisEnableError(w, r, err)
 		return
 	}
 	s.forgetRedisPassword(r, username)
 	meta["persisted"] = persisted
-	if err := s.audit.Record(actor, "redis.user.delete", username, "success", requestID(r), requestClientIP(r), meta); err != nil {
+	if err := s.recordCall(r, "redis.user.delete", username, "success", meta); err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
 	}
@@ -418,16 +469,15 @@ func (s *Server) setRedisUserEnabled(w http.ResponseWriter, r *http.Request, ena
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), redisUsersTimeout)
 	defer cancel()
-	actor := actorFrom(r)
 	meta := map[string]any{"username": username}
+	callIsAbout(r, username, meta)
 	if s.redis == nil {
-		_ = s.audit.Record(actor, action, username, "failure", requestID(r), requestClientIP(r), meta)
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, redisUnavailableMessage)
 		return
 	}
 	user, err := s.redis.SetEnabled(ctx, username, enabled)
 	if err != nil {
-		_ = s.audit.Record(actor, action, username, "failure", requestID(r), requestClientIP(r), meta)
+		callFailed(r, err)
 		s.writeRedisEnableError(w, r, err)
 		return
 	}
@@ -435,7 +485,7 @@ func (s *Server) setRedisUserEnabled(w http.ResponseWriter, r *http.Request, ena
 	if user.Ended != nil {
 		meta["connections_ended"] = *user.Ended
 	}
-	if err := s.audit.Record(actor, action, username, "success", requestID(r), requestClientIP(r), meta); err != nil {
+	if err := s.recordCall(r, action, username, "success", meta); err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
 	}
@@ -455,8 +505,8 @@ func (s *Server) writeRedisEnableError(w http.ResponseWriter, r *http.Request, e
 		s.writeError(w, r, http.StatusNotFound, CodeNotFound, "Not found")
 	case errors.Is(err, redisadmin.ErrInvalidUsername):
 		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Invalid username")
-	case errors.Is(err, redisadmin.ErrOutcomeUnknown): // of a rotation
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeOutcomeUnknown, redisPasswordUnknown)
+	case errors.Is(err, redisadmin.ErrOutcomeUnknown):
+		s.writeError(w, r, http.StatusServiceUnavailable, CodeOutcomeUnknown, redisUserUnknown)
 	default:
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, redisProblem(err))
 	}
@@ -482,6 +532,8 @@ func (s *Server) writeRedisUpdateError(w http.ResponseWriter, r *http.Request, e
 		s.writeError(w, r, http.StatusNotFound, CodeNotFound, "Not found")
 	case errors.Is(err, redisadmin.ErrInvalidUsername):
 		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Invalid username")
+	case errors.Is(err, redisadmin.ErrOutcomeUnknown):
+		s.writeError(w, r, http.StatusServiceUnavailable, CodeOutcomeUnknown, redisUserUnknown)
 	default:
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, redisProblem(err))
 	}
@@ -489,8 +541,8 @@ func (s *Server) writeRedisUpdateError(w http.ResponseWriter, r *http.Request, e
 
 func redisUpdateAuditMeta(username, keyPattern, preset, queueKind string) map[string]any {
 	meta := map[string]any{"username": username}
-	if keyPattern != "" {
-		meta["key_pattern"] = keyPattern
+	if pattern, err := redisadmin.NormalizePrefix(keyPattern); err == nil {
+		meta["key_pattern"] = pattern
 	}
 	switch preset {
 	case redisadmin.PresetApp, redisadmin.PresetCacheReadWrite, redisadmin.PresetReadOnly, redisadmin.PresetCustom:
@@ -523,15 +575,17 @@ func (s *Server) writeRedisCreateError(w http.ResponseWriter, r *http.Request, e
 		s.writeError(w, r, http.StatusForbidden, CodeProtectedResource, "This Redis user is protected")
 	case errors.Is(err, redisadmin.ErrConflict):
 		s.writeError(w, r, http.StatusConflict, CodeConflict, "Redis user already exists")
+	case errors.Is(err, redisadmin.ErrOutcomeUnknown):
+		s.writeError(w, r, http.StatusServiceUnavailable, CodeOutcomeUnknown, redisUserUnknown)
 	default:
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, redisProblem(err))
 	}
 }
 
 func redisCreateAuditMeta(username, keyPattern, preset, queueKind string) map[string]any {
-	meta := map[string]any{
-		"username":    username,
-		"key_pattern": keyPattern,
+	meta := map[string]any{"username": username}
+	if pattern, err := redisadmin.NormalizePrefix(keyPattern); err == nil {
+		meta["key_pattern"] = pattern
 	}
 	if preset == "" {
 		preset = redisadmin.PresetCacheReadWrite

@@ -52,6 +52,7 @@
 - **Capability** — a named right such as `postgres.read`. The owner's session has all of them, an API key those it was made with.
 - **Service token** — Cloudflare Access' own pair of ID and secret for programs. A client outside the server needs one besides the API key.
 - **Tool gate** — loopback reverse proxy in `redgres serve` that consumes a launch ticket and then proxies the expert-tool container.
+- **Ports of the console** — `8790`, the two tool gates on `5050` and `5540`, and the setup address on `8989`. Root holds them by socket units of systemd, and the console answers on them (ADR-038).
 - **RPO** — maximum accepted data loss measured in time.
 - **RTO** — target time to restore service.
 - **Parity** — required source behavior reproduced and proven by tests, not similarity of UI/code.

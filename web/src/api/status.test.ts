@@ -23,7 +23,7 @@ describe("isStatusPayload", () => {
     expect(isStatusPayload(validPayload())).toBe(true);
   });
 
-  it.each(["too_many_connections", "locks_full", "starting", "auth_failed", "permission_denied", "wrong_version", "busy"])(
+  it.each(["too_many_connections", "locks_full", "starting", "auth_failed", "permission_denied", "wrong_version", "busy", "other_program"])(
     "accepts the reason %s",
     (reason) => {
       const refused = validComponents().map((item, index) => (index === 1 ? { id: "postgres_direct", state: "unavailable", reason } : item));

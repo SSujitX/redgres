@@ -14,7 +14,7 @@ const connectionLimitPath = "/api/v1/postgres/databases/project_a/connection-lim
 
 func limitCatalog(foreign bool) *postgresadmin.MemoryCatalog {
 	return &postgresadmin.MemoryCatalog{
-		Rows:  []postgresadmin.CatalogRow{{Name: "project_a", Owner: "app_a", AllowConn: true, OwnerCanLogin: true, OwnerForeign: foreign, SizeUnknown: foreign, OwnerConnectionLimit: 20}},
+		Rows:  []postgresadmin.CatalogRow{{Name: "project_a", Owner: "app_a", AllowConn: true, OwnerCanLogin: true, OwnerForeign: foreign, OwnerConnectionLimit: 20}},
 		Facts: map[string]postgresadmin.RoleFacts{"app_a": {Connections: 7, CanTakeOver: true}},
 	}
 }

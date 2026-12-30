@@ -59,12 +59,26 @@ type postgresDetailsBody struct {
 	RequestID string                        `json:"request_id"`
 }
 
+// doesNotWait says that the caller takes what is known now and asks again, instead of waiting
+// until every database is measured or asked. The console does, and a key only when it says so.
+func doesNotWait(r *http.Request) bool {
+	if wait := r.URL.Query().Get("wait"); wait != "" {
+		return wait == "false"
+	}
+	_, byKey := keyFrom(r)
+	return !byKey
+}
+
 func (s *Server) handlePostgresDatabases(w http.ResponseWriter, r *http.Request) {
 	if s.postgres == nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "PostgreSQL is unavailable")
 		return
 	}
-	result, err := s.postgres.List(r.Context())
+	list := s.postgres.List
+	if doesNotWait(r) {
+		list = s.postgres.ListReady
+	}
+	result, err := list(r.Context())
 	if err != nil {
 		s.writePostgresError(w, r, err)
 		return
@@ -98,15 +112,13 @@ func (s *Server) handlePostgresDatabasesCreate(w http.ResponseWriter, r *http.Re
 		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, msg, fields)
 		return
 	}
+	callIsAbout(r, body.Database, map[string]any{"database": body.Database, "owner": body.Owner})
 	policy := postgresadmin.NewPolicy(s.liveConfig())
-	if policy.DatabaseDenied(body.Database) || policy.OwnerDenied(body.Owner) {
+	if policy.NewDatabaseDenied(body.Database) || policy.NewOwnerDenied(body.Owner) {
 		s.writeError(w, r, http.StatusForbidden, CodeProtectedResource, "This PostgreSQL name is protected")
 		return
 	}
-	actor := actorFrom(r)
-	meta := map[string]any{"database": body.Database, "owner": body.Owner}
 	if s.postgres == nil {
-		_ = s.audit.Record(actor, "postgres.database.create", body.Database, "failure", requestID(r), requestClientIP(r), meta)
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "PostgreSQL is unavailable")
 		return
 	}
@@ -123,7 +135,7 @@ func (s *Server) handlePostgresDatabasesCreate(w http.ResponseWriter, r *http.Re
 		OneTime:  false,
 		URLs:     s.postgresPlace(r.Context()).urls(created.Owner, created.Password, created.Database),
 	}
-	if err := s.audit.Record(actor, "postgres.database.create", created.Database, "success", requestID(r), requestClientIP(r), map[string]any{"database": created.Database, "owner": created.Owner}); err != nil {
+	if err := s.recordCall(r, "postgres.database.create", created.Database, "success", map[string]any{"database": created.Database, "owner": created.Owner}); err != nil {
 		s.writePasswordHidden(w, r, "The database was made.", true)
 		return
 	}
@@ -154,10 +166,11 @@ func (s *Server) handlePostgresDatabase(w http.ResponseWriter, r *http.Request) 
 
 type postgresConnectionBody struct {
 	postgresadmin.Connection
-	MaskedDirectURL string `json:"masked_direct_url,omitempty"`
-	MaskedPooledURL string `json:"masked_pooled_url,omitempty"`
-	Reach           reach  `json:"reach,omitempty"`
-	RequestID       string `json:"request_id"`
+	MaskedDirectURL string   `json:"masked_direct_url,omitempty"`
+	MaskedPooledURL string   `json:"masked_pooled_url,omitempty"`
+	PooledUnsafeFor []string `json:"pooled_unsafe_for,omitempty" jsonschema:"Drivers that lose rows or mix up answers at the pooled address without one more setting: php_pdo, go_lib_pq, python_pg8000"`
+	Reach           reach    `json:"reach,omitempty"`
+	RequestID       string   `json:"request_id"`
 }
 
 func (s *Server) handlePostgresConnection(w http.ResponseWriter, r *http.Request) {
@@ -182,6 +195,7 @@ func (s *Server) handlePostgresConnection(w http.ResponseWriter, r *http.Request
 		body.MaskedDirectURL, _ = postgresadmin.MaskedProjectConnectionURL(place.host, place.direct, conn.Owner, conn.Database)
 		if place.pooled != "" {
 			body.MaskedPooledURL, _ = postgresadmin.MaskedProjectConnectionURL(place.host, place.pooled, conn.Owner, conn.Database)
+			body.PooledUnsafeFor = pooledUnsafeFor
 		}
 	}
 	s.writeJSON(w, r, http.StatusOK, body)
@@ -193,9 +207,10 @@ type postgresRevealResource struct {
 }
 
 type postgresRevealURLs struct {
-	Direct string `json:"direct,omitempty"`
-	Pooled string `json:"pooled,omitempty"`
-	Reach  reach  `json:"reach" jsonschema:"server when the addresses work for programs on this server only, network when other computers can use them"`
+	Direct          string   `json:"direct,omitempty"`
+	Pooled          string   `json:"pooled,omitempty"`
+	PooledUnsafeFor []string `json:"pooled_unsafe_for,omitempty" jsonschema:"Drivers that lose rows or mix up answers at the pooled address without one more setting: php_pdo, go_lib_pq, python_pg8000"`
+	Reach           reach    `json:"reach" jsonschema:"server when the addresses work for programs on this server only, network when other computers can use them"`
 }
 
 type postgresRevealCredential struct {
@@ -266,10 +281,9 @@ func (s *Server) handlePostgresCredentialsRotate(w http.ResponseWriter, r *http.
 		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, postgresRotateConfirmMessage, map[string]string{"confirmation": "invalid"})
 		return
 	}
-	actor := actorFrom(r)
 	meta := map[string]any{"database": name}
+	callIsAbout(r, name, meta)
 	if s.postgres == nil {
-		_ = s.audit.Record(actor, "postgres.credential.rotate", name, "failure", requestID(r), requestClientIP(r), meta)
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "PostgreSQL is unavailable")
 		return
 	}
@@ -277,10 +291,7 @@ func (s *Server) handlePostgresCredentialsRotate(w http.ResponseWriter, r *http.
 	defer cancel()
 	rotated, err := s.postgres.Rotate(ctx, name)
 	if err != nil {
-		var unknown postgresadmin.OutcomeUnknown
-		if errors.As(err, &unknown) {
-			_ = s.audit.Record(actor, "postgres.credential.rotate", name, "failure", requestID(r), requestClientIP(r), meta)
-		}
+		callFailed(r, err)
 		s.writePostgresError(w, r, err)
 		return
 	}
@@ -290,7 +301,7 @@ func (s *Server) handlePostgresCredentialsRotate(w http.ResponseWriter, r *http.
 		OneTime:  false,
 		URLs:     s.postgresPlace(r.Context()).urls(rotated.Owner, rotated.Password, rotated.Database),
 	}
-	if err := s.audit.Record(actor, "postgres.credential.rotate", rotated.Database, "success", requestID(r), requestClientIP(r), map[string]any{"database": rotated.Database, "owner": rotated.Owner}); err != nil {
+	if err := s.recordCall(r, "postgres.credential.rotate", rotated.Database, "success", map[string]any{"database": rotated.Database, "owner": rotated.Owner}); err != nil {
 		s.writePasswordHidden(w, r, "The password was changed.", true)
 		return
 	}
@@ -531,21 +542,20 @@ func (s *Server) handlePostgresDatabaseTruncate(w http.ResponseWriter, r *http.R
 		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, postgresTruncateConfirmMessage, map[string]string{"database_confirmation": "invalid"})
 		return
 	}
-	actor := actorFrom(r)
 	meta := map[string]any{"database": database}
+	callIsAbout(r, database, meta)
 	if !s.reauthenticate(w, r, body.OwnerPassword, "postgres.database.truncate", database, meta) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), postgresTruncateTimeout)
 	defer cancel()
 	if s.postgres == nil {
-		_ = s.audit.Record(actor, "postgres.database.truncate", database, "failure", requestID(r), requestClientIP(r), meta)
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "PostgreSQL is unavailable")
 		return
 	}
 	result, err := s.postgres.Truncate(ctx, database)
 	if err != nil {
-		_ = s.audit.Record(actor, "postgres.database.truncate", database, "failure", requestID(r), requestClientIP(r), meta)
+		callFailed(r, err)
 		s.writePostgresError(w, r, err)
 		return
 	}
@@ -554,8 +564,8 @@ func (s *Server) handlePostgresDatabaseTruncate(w http.ResponseWriter, r *http.R
 		failed = []string{}
 	}
 	successMeta := map[string]any{"database": database, "truncated": result.Truncated, "total_tables": result.TotalTables}
-	if err := s.audit.Record(actor, "postgres.database.truncate", database, "success", requestID(r), requestClientIP(r), successMeta); err != nil {
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "PostgreSQL is unavailable")
+	if err := s.recordCall(r, "postgres.database.truncate", database, "success", successMeta); err != nil {
+		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, postgresChangeUnauditedMessage)
 		return
 	}
 	s.writeJSON(w, r, http.StatusOK, postgresTruncateResponse{

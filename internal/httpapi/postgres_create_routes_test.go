@@ -124,8 +124,8 @@ func TestPostgresCreateUnknownFieldIs400(t *testing.T) {
 	if err := srv.db.QueryRow(`SELECT count(*) FROM audit_events WHERE action = 'postgres.database.create'`).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
-	if n != 0 {
-		t.Fatalf("unknown field must not audit: %d", n)
+	if n != 3 {
+		t.Fatalf("events of three refused calls: %d", n)
 	}
 }
 
@@ -155,8 +155,8 @@ func TestPostgresCreateProtectedIs403NoDDL(t *testing.T) {
 	if err := srv.db.QueryRow(`SELECT count(*) FROM audit_events WHERE action = 'postgres.database.create'`).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
-	if n != 0 {
-		t.Fatalf("protected must not audit: %d", n)
+	if n != 1 {
+		t.Fatalf("events of one refused call: %d", n)
 	}
 }
 

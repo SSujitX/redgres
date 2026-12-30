@@ -15,25 +15,12 @@ import (
 
 const testDuplicateID = "0123456789abcdef0123456789abcdef"
 
-type fakeDuplicateAuditor struct {
-	err      error
-	calls    int
-	metadata map[string]any
-}
-
-func (f *fakeDuplicateAuditor) Record(_, _, _, _, _, _ string, metadata map[string]any) error {
-	f.calls++
-	f.metadata = metadata
-	return f.err
-}
-
-func TestRunQueuedDuplicatesSucceedsAndAuditsOperationID(t *testing.T) {
+func TestRunQueuedDuplicatesSucceeds(t *testing.T) {
 	store := newDuplicateStore(t)
 	cat := &MemoryCatalog{Rows: []CatalogRow{eligibleDuplicateRow("project_a", "app_project_a")}}
 	svc := duplicateService(t, cat, createVaultKey(t))
 	op := insertQueuedDuplicateOp(t, store, "project_a", "project_a_copy", "app_project_a_copy")
-	auditor := &fakeDuplicateAuditor{}
-	if err := RunQueuedDuplicates(context.Background(), store, svc, auditor); err != nil {
+	if err := RunQueuedDuplicates(context.Background(), store, svc); err != nil {
 		t.Fatal(err)
 	}
 	got, err := store.Get(context.Background(), op.ID)
@@ -49,12 +36,6 @@ func TestRunQueuedDuplicatesSucceedsAndAuditsOperationID(t *testing.T) {
 	if cat.CreateDatabaseTemplateCalls != 1 || len(cat.InsertedVault) != 1 {
 		t.Fatalf("template/insert = %d/%d", cat.CreateDatabaseTemplateCalls, len(cat.InsertedVault))
 	}
-	if auditor.calls != 1 {
-		t.Fatalf("audit calls = %d", auditor.calls)
-	}
-	if auditor.metadata["operation_id"] != op.ID || auditor.metadata["database"] != "project_a_copy" || auditor.metadata["owner"] != "app_project_a_copy" || auditor.metadata["source"] != "project_a" {
-		t.Fatalf("metadata = %#v", auditor.metadata)
-	}
 }
 
 func TestRunQueuedDuplicatesVaultMissingFailsBeforeDDL(t *testing.T) {
@@ -62,7 +43,7 @@ func TestRunQueuedDuplicatesVaultMissingFailsBeforeDDL(t *testing.T) {
 	cat := &MemoryCatalog{Rows: []CatalogRow{eligibleDuplicateRow("project_a", "app_project_a")}}
 	svc := NewService(cat, NewPolicy(config.Config{PostgresDatabase: "postgres", PostgresUser: "redgres_console"}))
 	op := insertQueuedDuplicateOp(t, store, "project_a", "project_a_copy", "app_project_a_copy")
-	if err := RunQueuedDuplicates(context.Background(), store, svc, &fakeDuplicateAuditor{}); err != nil {
+	if err := RunQueuedDuplicates(context.Background(), store, svc); err != nil {
 		t.Fatal(err)
 	}
 	if cat.CreateRoleCalls != 0 || cat.CreateDatabaseTemplateCalls != 0 {
@@ -88,7 +69,7 @@ func TestRunQueuedDuplicatesIsolationMismatchCompensates(t *testing.T) {
 	}
 	svc := duplicateService(t, cat, createVaultKey(t))
 	op := insertQueuedDuplicateOp(t, store, "project_a", "project_a_copy", "app_project_a_copy")
-	if err := RunQueuedDuplicates(context.Background(), store, svc, &fakeDuplicateAuditor{}); err != nil {
+	if err := RunQueuedDuplicates(context.Background(), store, svc); err != nil {
 		t.Fatal(err)
 	}
 	got, err := store.Get(context.Background(), op.ID)
@@ -109,30 +90,6 @@ func TestRunQueuedDuplicatesIsolationMismatchCompensates(t *testing.T) {
 	}
 }
 
-func TestRunQueuedDuplicatesAuditFailureKeepsSucceeded(t *testing.T) {
-	store := newDuplicateStore(t)
-	cat := &MemoryCatalog{Rows: []CatalogRow{eligibleDuplicateRow("project_a", "app_project_a")}}
-	svc := duplicateService(t, cat, createVaultKey(t))
-	op := insertQueuedDuplicateOp(t, store, "project_a", "project_a_copy", "app_project_a_copy")
-	auditor := &fakeDuplicateAuditor{err: errors.New("audit down")}
-	if err := RunQueuedDuplicates(context.Background(), store, svc, auditor); err != nil {
-		t.Fatal(err)
-	}
-	got, err := store.Get(context.Background(), op.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Status != operations.StatusSucceeded {
-		t.Fatalf("status = %q", got.Status)
-	}
-	if cat.DropDatabaseCalls != 0 || cat.DropRoleCalls != 0 {
-		t.Fatal("audit-fail must not compensate a complete clone")
-	}
-	if len(cat.InsertedVault) != 1 {
-		t.Fatalf("inserts = %d", len(cat.InsertedVault))
-	}
-}
-
 func TestRunQueuedDuplicatesDoesNotRetryInterrupted(t *testing.T) {
 	store := newDuplicateStore(t)
 	cat := &MemoryCatalog{Rows: []CatalogRow{eligibleDuplicateRow("project_a", "app_project_a")}}
@@ -144,7 +101,7 @@ func TestRunQueuedDuplicatesDoesNotRetryInterrupted(t *testing.T) {
 	if err := store.Transition(context.Background(), op.ID, operations.Transition{From: operations.StatusRunning, To: operations.StatusInterrupted}); err != nil {
 		t.Fatal(err)
 	}
-	if err := RunQueuedDuplicates(context.Background(), store, svc, &fakeDuplicateAuditor{}); err != nil {
+	if err := RunQueuedDuplicates(context.Background(), store, svc); err != nil {
 		t.Fatal(err)
 	}
 	if cat.CreateDatabaseTemplateCalls != 0 {
@@ -236,7 +193,7 @@ func TestRunQueuedDuplicatesConflictDoesNotDeleteOtherVault(t *testing.T) {
 	}
 	svc := duplicateService(t, cat, createVaultKey(t))
 	op := insertQueuedDuplicateOp(t, store, "project_a", "project_a_copy", "app_project_a_copy")
-	if err := RunQueuedDuplicates(context.Background(), store, svc, &fakeDuplicateAuditor{}); err != nil {
+	if err := RunQueuedDuplicates(context.Background(), store, svc); err != nil {
 		t.Fatal(err)
 	}
 	got, err := store.Get(context.Background(), op.ID)
@@ -324,7 +281,7 @@ func TestRunQueuedDuplicatesCompensatorErrorKeepsLocks(t *testing.T) {
 	}
 	svc := duplicateService(t, cat, createVaultKey(t))
 	op := insertQueuedDuplicateOp(t, store, "project_a", "project_a_copy", "app_project_a_copy")
-	if err := RunQueuedDuplicates(context.Background(), store, svc, &fakeDuplicateAuditor{}); err != nil {
+	if err := RunQueuedDuplicates(context.Background(), store, svc); err != nil {
 		t.Fatal(err)
 	}
 	got, err := store.Get(context.Background(), op.ID)

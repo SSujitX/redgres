@@ -253,13 +253,22 @@ export function companionsIn(extension: string, names: readonly string[], { data
   return Array.from(new Set(found)).sort();
 }
 
-/** What the window says that an update does in these databases. */
-export function updateIntro(uses: readonly ExtensionUse[], version: string): Phrase {
+/** One update names no more databases than this. The server refuses a longer list (servercare.MaxTargets). */
+export const databasesInOneUpdate = 100;
+
+/** What the window says that an update does in these databases. `left` have an older version, too, and wait for the next one. */
+export function updateIntro(uses: readonly ExtensionUse[], version: string, left = 0): Phrase {
   const names = uses.map(({ name }) => name);
   const to = displayText(version);
   return uses.length === 1
     ? ["Gives the database ", names, ` version ${to} instead of ${displayText(uses[0].version)}. Your data stays. If something is in the way, nothing changes.`]
-    : ["Gives ", names, ` version ${to}, one after the other. Your data stays. A database where something is in the way keeps the version it has.`];
+    : [
+        "Gives ",
+        names,
+        ` version ${to}, one after the other. Your data stays. A database where something is in the way keeps the version it has.${
+          left > 0 ? ` ${countOf(left, "database")} more can follow when these are done.` : ""
+        }`,
+      ];
 }
 
 /** What to think of before an update, and after it. */

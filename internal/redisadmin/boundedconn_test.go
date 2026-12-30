@@ -25,7 +25,7 @@ func (e *endless) Write(p []byte) (int, error) { return e.written.Write(p) }
 
 func TestBoundedConnStopsAtALargeReply(t *testing.T) {
 	inner := &endless{}
-	conn := &boundedConn{Conn: inner}
+	conn := &boundedConn{Conn: inner, most: maxReplyBytes}
 	buf := make([]byte, 1<<20)
 	for range 3 {
 		if _, err := conn.Write([]byte("a")); err != nil {
@@ -40,7 +40,7 @@ func TestBoundedConnStopsAtALargeReply(t *testing.T) {
 		t.Fatalf("one byte over the limit: %d %v", n, err)
 	}
 	// A single read must not pass the limit either.
-	whole := &boundedConn{Conn: inner}
+	whole := &boundedConn{Conn: inner, most: maxReplyBytes}
 	if n, err := io.ReadFull(whole, make([]byte, maxReplyBytes+1)); n != maxReplyBytes || !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("one large read: %d %v", n, err)
 	}
@@ -59,7 +59,7 @@ type list struct{ endless }
 func (list) Read(p []byte) (int, error) { return copy(p, "*300000\r\n"), nil }
 
 func TestBoundedConnCountsItemsForEachRequest(t *testing.T) {
-	conn := &boundedConn{Conn: &list{}}
+	conn := &boundedConn{Conn: &list{}, most: maxReplyBytes}
 	buf := make([]byte, 64)
 	for request := range 3 {
 		if _, err := conn.Write([]byte("a")); err != nil {
@@ -81,7 +81,7 @@ func TestBoundRepliesKeepsTheSocketVisible(t *testing.T) {
 	}
 	defer listener.Close()
 	opts := &redis.Options{Addr: listener.Addr().String()}
-	boundReplies(opts)
+	boundReplies(opts, maxReplyBytes)
 	conn, err := opts.Dialer(context.Background(), "tcp", opts.Addr)
 	if err != nil {
 		t.Fatal(err)
@@ -188,7 +188,7 @@ func TestLargeRepliesAreNotAllocated(t *testing.T) {
 		}
 	}()
 	opts := &redis.Options{Addr: listener.Addr().String(), Protocol: 2, DisableIdentity: true}
-	boundReplies(opts)
+	boundReplies(opts, maxReplyBytes)
 	client := redis.NewClient(opts)
 	defer client.Close()
 	for _, args := range [][]any{{"GET", "huge"}, {"LRANGE", "many", 0, -1}} {

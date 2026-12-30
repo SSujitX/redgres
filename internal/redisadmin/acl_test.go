@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 	"testing"
 )
@@ -203,31 +202,6 @@ func TestParseACLDropsUnnamedAndKeepsNamedUnmodelable(t *testing.T) {
 	}
 }
 
-func TestServiceListUsersTruncatesAt500(t *testing.T) {
-	lines := make([]string, 0, 501)
-	for i := 0; i < 501; i++ {
-		lines = append(lines, fmt.Sprintf("user u%03d on ~u%03d:* -@all +ping", i, i))
-	}
-	svc := NewService(&MemoryClient{ACLLines: lines})
-	list, err := svc.ListUsers(context.Background())
-	if err != nil {
-		t.Fatalf("ListUsers: %v", err)
-	}
-	if !list.Truncated || len(list.Users) != 500 {
-		t.Fatalf("len=%d truncated=%v", len(list.Users), list.Truncated)
-	}
-	if list.Users[0].Username != "u000" || list.Users[499].Username != "u499" {
-		t.Fatalf("sort/cap = %q … %q", list.Users[0].Username, list.Users[499].Username)
-	}
-	got, err := svc.GetUser(context.Background(), "u500")
-	if err != nil {
-		t.Fatalf("GetUser u500: %v", err)
-	}
-	if got.Username != "u500" {
-		t.Fatalf("u500 = %#v", got)
-	}
-}
-
 func TestServiceListUsersClassifiesACLErrors(t *testing.T) {
 	cases := []struct {
 		name string
@@ -242,7 +216,7 @@ func TestServiceListUsersClassifiesACLErrors(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			svc := NewService(&MemoryClient{ACLListErr: tc.err})
-			list, err := svc.ListUsers(context.Background())
+			list, err := svc.ListUsers(context.Background(), UserQuery{})
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("err = %v want %v", err, tc.want)
 			}
@@ -261,7 +235,7 @@ func TestServiceListUsersClassifiesACLErrors(t *testing.T) {
 
 func TestServiceListUsersDefaultACLListEmpty(t *testing.T) {
 	svc := NewService(&MemoryClient{})
-	list, err := svc.ListUsers(context.Background())
+	list, err := svc.ListUsers(context.Background(), UserQuery{})
 	if err != nil {
 		t.Fatalf("ListUsers: %v", err)
 	}

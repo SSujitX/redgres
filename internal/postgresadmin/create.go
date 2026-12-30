@@ -182,7 +182,7 @@ func (s *Service) Create(ctx context.Context, database, owner string) (CreatedDa
 	if s == nil {
 		return CreatedDatabase{}, ErrUnavailable
 	}
-	if s.policy.DatabaseDenied(database) || s.policy.OwnerDenied(owner) {
+	if s.policy.NewDatabaseDenied(database) || s.policy.NewOwnerDenied(owner) {
 		return CreatedDatabase{}, ErrProtected
 	}
 	if s.catalog == nil {

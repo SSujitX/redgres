@@ -20,18 +20,17 @@ import (
 )
 
 // catalogSQL asks nothing that PostgreSQL refuses to a role without rights on a
-// database: one refusal would fail the whole list. That is why the size is asked only
-// where the console may connect, and why a session whose kind is hidden counts too.
+// database: one refusal would fail the whole list. That is why a session whose kind is
+// hidden counts too. The sizes are a question of their own, see roomSQL.
 //
 // The console may act for an owner when it has the rights of that role, may become it
-// and may change it. Create and a restore see to that.
+// and may change it. Create and a restore see to that. PostgreSQL goes through all roles of
+// the console for each question about the last one, so with hundreds of roles the row that
+// gives the right directly is looked up first.
 const catalogSQL = `
 SELECT
 	d.datname,
 	pg_catalog.pg_get_userbyid(d.datdba),
-	size.bytes IS NULL,
-	COALESCE(size.bytes, 0),
-	COALESCE(pg_catalog.pg_size_pretty(size.bytes), ''),
 	d.datcollate,
 	d.datctype,
 	d.datlocprovider::text,
@@ -53,17 +52,18 @@ SELECT
 	NOT (
 		pg_catalog.pg_has_role(r.oid, 'USAGE')
 		AND pg_catalog.pg_has_role(r.oid, 'SET')
-		AND pg_catalog.pg_has_role(r.oid, 'MEMBER WITH ADMIN OPTION')
+		AND CASE
+			WHEN EXISTS (
+				SELECT FROM pg_catalog.pg_auth_members m
+				WHERE m.roleid = r.oid AND m.admin_option AND m.member = me.oid
+			) THEN true
+			ELSE pg_catalog.pg_has_role(r.oid, 'MEMBER WITH ADMIN OPTION')
+		END
 	),
 	r.rolconnlimit
 FROM pg_database d
 JOIN pg_roles r ON r.oid = d.datdba
-CROSS JOIN LATERAL (
-	SELECT CASE
-		WHEN pg_catalog.has_database_privilege(d.oid, 'CONNECT') OR pg_catalog.pg_has_role('pg_read_all_stats', 'USAGE')
-		THEN pg_catalog.pg_database_size(d.oid)
-	END AS bytes
-) size
+JOIN pg_roles me ON me.rolname = CURRENT_USER
 LEFT JOIN (
 	SELECT datname, count(*)::int AS n
 	FROM pg_stat_activity
@@ -203,6 +203,7 @@ func adminPoolConfig(cfg config.Config, password string) (*pgxpool.Config, error
 		return nil, ErrUnavailable
 	}
 	poolCfg.ConnConfig.Password = password
+	onlyServer(&poolCfg.ConnConfig.Config, cfg, false)
 	// In a cluster that began with PostgreSQL 14 or older every project may put functions
 	// and operators into the schema public of this database. PostgreSQL takes one that fits
 	// better than its own, and it would run with the rights of the console.
@@ -229,6 +230,7 @@ func pooledPoolConfig(cfg config.Config, password string) (*pgxpool.Config, erro
 		return nil, ErrUnavailable
 	}
 	poolCfg.ConnConfig.Password = password
+	onlyServer(&poolCfg.ConnConfig.Config, cfg, true)
 	poolCfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
 	poolCfg.ShouldPing = func(context.Context, pgxpool.ShouldPingParams) bool { return false }
 	poolCfg.MaxConns = 4
@@ -259,7 +261,7 @@ func keywordConnInfoForDB(cfg config.Config, dbname string) string {
 	}
 	// While PostgreSQL or PgBouncer is down, any account of this server can listen on its port, and
 	// sslmode=require takes every certificate. Whoever does must not get the password by asking for
-	// it in clear.
+	// it in clear. onlyServer looks who it is, but not at every port.
 	if ip := net.ParseIP(cfg.PostgresHost); cfg.PostgresHost == "localhost" || ip != nil && ip.IsLoopback() {
 		parts = append(parts, "require_auth=!password")
 	}
@@ -818,9 +820,6 @@ func scanCatalogRow(scanner rowScanner) (CatalogRow, error) {
 	if err := scanner.Scan(
 		&row.Name,
 		&row.Owner,
-		&row.SizeUnknown,
-		&row.SizeBytes,
-		&row.SizePretty,
 		&row.Collation,
 		&row.CType,
 		&row.LocaleProvider,

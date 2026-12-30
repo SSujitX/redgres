@@ -52,6 +52,10 @@ const postgresKeepsOut = "PostgreSQL does not let Redgres in. Applications with 
 const pgBouncerKeepsOut = "PgBouncer does not let Redgres in. Applications with a pooled connection may get an error too.";
 const redisKeepsOut = "Redis does not let Redgres in, so the console cannot manage it. Applications have their own users and may still work.";
 
+/** Another program has the port of a service, which then cannot start. */
+const taken = (service: string, account: string, then: string) =>
+  `Another program of this server has the port of ${service}. It runs as the account ${displayText(account)}. Until it is gone, ${then}.`;
+
 /** It runs, and lets nobody in or not the console. */
 const postgresRefuses: Record<string, string> = {
   too_many_connections: "All connections of PostgreSQL are in use, so websites get an error.",
@@ -114,10 +118,18 @@ const copies: Record<string, string> = {
  */
 const sentences: Record<string, string | ((params: Params, now: number) => string)> = {
   records_down: "Redgres cannot read its own records, so nobody can sign in to the console.",
-  postgres_down: ({ reason = "" }) => postgresRefuses[reason] ?? "PostgreSQL does not answer, so no website can reach its database.",
-  pgbouncer_down: ({ reason = "" }) =>
-    pgBouncerRefuses[reason] ?? "PgBouncer does not answer, so applications with a pooled connection cannot reach their databases.",
-  redis_down: ({ reason = "" }) => redisRefuses[reason] ?? "Redis does not answer, so caches, sessions and queues do not work.",
+  postgres_down: ({ reason = "", account = "" }) =>
+    reason === "other_program"
+      ? taken("PostgreSQL", account, "no website can reach its database")
+      : (postgresRefuses[reason] ?? "PostgreSQL does not answer, so no website can reach its database."),
+  pgbouncer_down: ({ reason = "", account = "" }) =>
+    reason === "other_program"
+      ? taken("PgBouncer", account, "applications with a pooled connection cannot reach their databases")
+      : (pgBouncerRefuses[reason] ?? "PgBouncer does not answer, so applications with a pooled connection cannot reach their databases."),
+  redis_down: ({ reason = "", account = "" }) =>
+    reason === "other_program"
+      ? taken("Redis", account, "caches, sessions and queues do not work")
+      : (redisRefuses[reason] ?? "Redis does not answer, so caches, sessions and queues do not work."),
   disk_databases: disk,
   disk_backups: disk,
   disk_system: disk,
@@ -177,6 +189,7 @@ const refusalPlaces: Record<string, Place> = {
   permission_denied: logs,
   wrong_version: logs,
   busy: { label: "Documentation", to: { page: "docs" } },
+  other_program: { label: "Documentation", to: { page: "docs" } },
 };
 const service = ({ reason = "" }: Params) => refusalPlaces[reason] ?? restart;
 

@@ -20,6 +20,19 @@ type InternalApiRequestInit = ApiRequestInit & {
   passwordAsked?: boolean;
 };
 
+/** Ends early, and without an error, when nobody waits any more. */
+export function pause(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, signal?.aborted ? 0 : ms);
+    signal?.addEventListener("abort", done);
+  });
+}
+
 const csrfHashInvalidMessage = "CSRF token is invalid";
 const sessionPath = "/api/v1/session";
 /** Before a session there is none that could end. */

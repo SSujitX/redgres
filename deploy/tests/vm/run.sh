@@ -193,6 +193,7 @@ rehearse_whole() {
   step 'backup' ./vm/console.py backup || true
   step 'a backup without Redis' ./vm/console.py without || true
   step 'Redis is back, and the owner is told' ./vm/console.py calm || true
+  step 'another program takes the port of Redis, and of PostgreSQL' ./vm/thief.py || true
   step 'restore a database and Redis' ./vm/console.py restores || true
   step 'the data after the restores' ./vm/console.py data || true
   step 'restore the database with extensions' ./vm/console.py extended restore || true
@@ -212,6 +213,7 @@ rehearse_whole() {
   step 'twenty websites at once' ./vm/load.sh || true
   step 'PostgreSQL ends by itself' ./vm/inside.sh comes-back || true
   step 'the data after the update' ./vm/console.py data || true
+  step 'an ordinary account and the ports of the console' ./vm/ports.py || true
   step 'a database that was made by hand' ./vm/console.py by-hand || true
   step 'the page Activity after the update' ./vm/console.py activity on || true
   step 'rollback' ./vm/inside.sh rollback "${versions[0]}" || true

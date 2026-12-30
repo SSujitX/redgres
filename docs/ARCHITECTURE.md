@@ -19,6 +19,8 @@ Programs of the projects ── TLS, only from allowed addresses ──► Postg
 
 Until the domain works, `internal/bootstrap` also serves the console on port 8989, unencrypted and for the owner's address only ([the setup address](DOMAIN_AND_NETWORK.md#the-setup-address)).
 
+Root holds the ports of the console, the doors of the two tools and port 8989 with it, so that no other account of the server can take them while the console restarts ([ADR-038](decisions/ADR-038-root-holds-the-ports-of-the-console.md)). systemd opens them and passes them to `redgres serve`. `internal/heldports` uses a passed socket only for an address of the settings, and opens the address itself when there is none, as in development.
+
 The tunnel carries the console and the expert tools only. PostgreSQL stays closed to other computers until the owner opens it ([ADR-019](decisions/ADR-019-database-access-from-other-computers.md)); Redis stays inside the server, for its programs and for the containers that the owner joins to its network ([ADR-029](decisions/ADR-029-redis-for-applications-and-containers.md)).
 
 ## 2. Parts
@@ -40,7 +42,7 @@ HTTP transport (one catalogue of routes; the console signs in with a session, a 
   ├── audit endpoints ────► audit service ────► control-state repository (SQLite)
   ├── status endpoint ────► platform.Collect ──► SQLite ping + postgresadmin.Ping + redisadmin.Ping
   ├── redis status endpoint ► redisadmin.Status ──► Ping RTT + INFO sections + DBSIZE
-  ├── redis users endpoints ► redisadmin.ListUsers/GetUser/CreateUser/UpdatePermissions/SetEnabled/RotateUser/DeleteUser ──► ACL LIST + ACL SETUSER + ACL DELUSER + ACL SAVE
+  ├── redis users endpoints ► redisadmin.ListUsers/GetUser/CreateUser/UpdatePermissions/SetEnabled/RotateUser/DeleteUser ──► ACL USERS + ACL GETUSER + ACL SETUSER + ACL DELUSER + ACL SAVE
   │                              └──────────────► postgresadmin, for the saved password (vault; section 9)
   ├── redis keys endpoints ► redisadmin.KeyGroups/ListKeys/ReadKey ──► SCAN + pipelined reads; EditKey/SetKeyExpiry/DeleteKeys ──► WATCH + MULTI/EXEC
   ├── redis refused, user keys ► redisadmin.Refused ──► ACL LOG; UserKeys ──► SCAN + MEMORY USAGE of a sample; ClearUserKeys ──► SCAN + UNLINK

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { fetchAuditEvents, type AuditEvent } from "../../api/audit";
-import { fetchPostgresDatabases, fetchPostgresStatus } from "../../api/postgres";
+import { fetchPostgresStatus, followPostgresDatabases } from "../../api/postgres";
 import { fetchRedisStatus } from "../../api/redis";
 import { loadMessage } from "../../api/client";
 import type { Finding, StatusComponent } from "../../api/status";
@@ -148,10 +148,9 @@ export default function OverviewPage({
   async function loadTotals(controller: AbortController) {
     let found = unknownTotals;
     try {
-      const { status, body } = await fetchPostgresDatabases({ signal: controller.signal });
-      if (status === 200) {
-        found = databaseTotals(body);
-      }
+      await followPostgresDatabases(controller.signal, ({ status, body }) => {
+        found = status === 200 && body.sizes_pending !== true ? databaseTotals(body) : unknownTotals;
+      });
     } catch {
       // As above.
     }

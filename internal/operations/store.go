@@ -12,6 +12,8 @@ import (
 	"time"
 
 	sqlite "modernc.org/sqlite"
+
+	"github.com/SSujitX/redgres/internal/audit"
 )
 
 type store struct {
@@ -145,7 +147,40 @@ VALUES (?, ?, ?)`, string(lock.Kind), lock.Name, op.ID)
 			return err
 		}
 	}
+	if err := record(tx, op, "started", op.ClientIP); err != nil {
+		return err
+	}
 	return tx.Commit()
+}
+
+func record(tx *sql.Tx, op Operation, outcome, clientIP string) error {
+	about := map[string]any{"operation_id": op.ID}
+	if op.Result != nil {
+		about["database"], about["owner"], about["source"] = op.Result.Database, op.Result.Owner, op.Result.Source
+	}
+	return audit.RecordTx(tx, op.Actor, string(op.Action), op.Target, outcome, op.AcceptedRequestID, clientIP, about)
+}
+
+// recordEnd writes how a copy ended. An end that nobody knows is looked at again and again
+// and stands there once.
+func recordEnd(ctx context.Context, tx *sql.Tx, op Operation, to Status) error {
+	outcome := "failure"
+	switch to {
+	case StatusSucceeded:
+		outcome = "success"
+	case StatusIndeterminate:
+		outcome = audit.NoAnswer
+	}
+	known, err := hasRow(ctx, tx, `SELECT 1 FROM audit_events WHERE request_id = ? AND action = ? AND outcome = ?`, op.AcceptedRequestID, string(op.Action), outcome)
+	if err != nil || known {
+		return err
+	}
+	var client sql.NullString
+	err = tx.QueryRowContext(ctx, `SELECT client_ip FROM audit_events WHERE request_id = ? AND action = ? AND outcome = 'started'`, op.AcceptedRequestID, string(op.Action)).Scan(&client)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	return record(tx, op, outcome, client.String)
 }
 
 func (s store) Transition(ctx context.Context, id string, change Transition) error {
@@ -619,6 +654,14 @@ UPDATE operations
 	}
 	if terminalStatus(change.To) && !change.KeepLocks {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM operation_locks WHERE operation_id = ?`, id); err != nil {
+			return err
+		}
+	}
+	if terminalStatus(change.To) {
+		if change.Result != nil {
+			current.Result = change.Result
+		}
+		if err := recordEnd(ctx, tx, current, change.To); err != nil {
 			return err
 		}
 	}

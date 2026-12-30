@@ -112,6 +112,27 @@ func TestWatchedConnectionsAreThoseOfWebsites(t *testing.T) {
 	}
 }
 
+// Another program has the port of a service that does not run, and Overview says whose it is.
+func TestStatusNamesTheAccountThatHasAPort(t *testing.T) {
+	taken := postgresadmin.Unavailable{Reason: postgresadmin.ReasonOtherProgram, Message: "canary-secret", Account: "www-data"}
+	srv := postgresStatusServer(t, &postgresadmin.MemoryCatalog{PooledConfigured: true, PingErr: taken, PingPooledErr: taken})
+	seedOwner(t, srv)
+	h := srv.Handler()
+	cookie, csrf := login(t, h)
+	health := call(h, http.MethodGet, "/api/v1/status", cookie, csrf, "").Body.String()
+	for component, finding := range map[string]string{"postgres_direct": "postgres_down", "pgbouncer": "pgbouncer_down"} {
+		if !strings.Contains(health, `{"id":"`+component+`","state":"unavailable","reason":"other_program"}`) {
+			t.Errorf("%s: %s", component, health)
+		}
+		if !regexp.MustCompile(`"id":"` + finding + `","level":"serious","since":"[^"]+","params":\{"reason":"other_program","account":"www-data"\}`).MatchString(health) {
+			t.Errorf("%s: %s", finding, health)
+		}
+	}
+	if strings.Contains(health, "canary") {
+		t.Error("the message of the error is in the answer")
+	}
+}
+
 // PostgreSQL runs and lets nobody in: that is something else than a server that is gone.
 func TestPostgresStatusSaysThatAllConnectionsAreUsed(t *testing.T) {
 	full := postgresadmin.Unavailable{Reason: postgresadmin.ReasonTooManyConnections, Message: "canary-secret", Limit: 100}
