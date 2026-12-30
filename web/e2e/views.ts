@@ -225,8 +225,14 @@ export const doors: View[] = [
       await page.getByLabel("Code from your app").fill("111111");
       await button(page, "Sign in").click();
       await expect(page.getByRole("alert")).toContainText("This code does not fit.");
+    },
+  },
+  {
+    name: "code, with a recovery code",
+    open: async (page) => {
+      await toTheCode(page);
       await button(page, "Phone gone? Use a recovery code").click();
-      await expect(page.getByLabel("Recovery code")).toBeVisible();
+      await page.getByLabel("Recovery code").fill("k7qd-3fzm-t9xw-1000");
     },
   },
   {
