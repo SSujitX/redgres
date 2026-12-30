@@ -194,6 +194,16 @@ redgres_package_version() {
   fi
 }
 
+# Lists that came just before a power cut can be empty files, and neither apt nor dnf gets over
+# that by itself.
+redgres_package_forget_lists() {
+  if redgres_is_rhel; then
+    /usr/bin/rm -rf /var/cache/dnf/*
+  else
+    /usr/bin/find /var/lib/apt/lists -type f ! -name lock -delete
+  fi
+}
+
 redgres_package_finish_interrupted() {
   if redgres_is_rhel; then redgres_dnf_finish_interrupted; else redgres_dpkg_finish_interrupted; fi
 }
@@ -518,7 +528,7 @@ redgres_install_signing_key() {
     redgres_log "the signing key could not be downloaded: ${url}"
   elif [[ "$(redgres_key_fingerprints "${tmp}")" != "${fingerprint}" ]]; then
     redgres_log "the signing key at ${url} is not the expected one (${fingerprint})"
-  elif /usr/bin/chmod 644 "${tmp}" && /usr/bin/mv -fT "${tmp}" "${file}"; then
+  elif /usr/bin/chmod 644 "${tmp}" && /usr/bin/sync "${tmp}" && /usr/bin/mv -fT "${tmp}" "${file}"; then
     return 0
   fi
   /usr/bin/rm -f "${tmp}"

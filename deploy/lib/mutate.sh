@@ -537,8 +537,14 @@ redgres_apt_candidate() {
 }
 
 redgres_dpkg_finish_interrupted() {
+  local made
   redgres_run_quiet 'dpkg --configure -a' redgres_env NEEDRESTART_SUSPEND=1 NEEDRESTART_MODE=l DEBIAN_FRONTEND=noninteractive \
-    /usr/bin/dpkg --force-confdef --force-confold --configure -a </dev/null
+    /usr/bin/dpkg --force-confdef --force-confold --configure -a </dev/null || return 1
+  # What the script of a package makes can be empty after a power cut. PostgreSQL does not start
+  # with such a certificate, and dpkg does not run the script again.
+  for made in /etc/ssl/certs/ssl-cert-snakeoil.pem /etc/ssl/private/ssl-cert-snakeoil.key; do
+    [[ ! -e "${made}" || -s "${made}" ]] || redgres_run_quiet make-ssl-cert /usr/sbin/make-ssl-cert generate-default-snakeoil --force-overwrite || return 1
+  done
 }
 
 # ARGS: PACKAGE [newest]. One that is there stays as it is, also one that the owner holds back.
@@ -565,6 +571,8 @@ redgres_apt_install() {
   redgres_apt_get install -y --no-install-recommends ${alone[@]+"${alone[@]}"} "${pkg}=${candidate}" || return 1
   ver="$(/usr/bin/dpkg-query -W -f '${Version}' "${pkg}")"
   [[ "${ver}" == "${candidate}" ]] || return 1
+  # dpkg waits for the disk for the files of a package, but not for what its script makes.
+  /usr/bin/sync -f /etc /usr /var/lib 2>/dev/null || true
   redgres_log "installed ${pkg}=${ver}"
 }
 
@@ -849,6 +857,7 @@ dir /data
 aclfile /data/users.acl
 ${extra}
 EOF
+  /usr/bin/sync "${conf}.next"
   /usr/bin/mv -fT "${conf}.next" "${conf}"
   redgres_apply_redis_conf_perms
   redgres_log 'redis password written to /etc/redgres/redis.pass (not logged)'
@@ -863,6 +872,8 @@ redgres_write_generated_secret() {
   [[ "${#value}" -eq 32 ]] || redgres_die 'a password could not be generated'
   umask 077
   printf '%s\n' "${value}" >"${file}.next"
+  # On the disk before anything is made with it: after a power cut the file could be empty.
+  /usr/bin/sync "${file}.next"
   /usr/bin/mv -fT "${file}.next" "${file}"
 }
 
@@ -1126,7 +1137,7 @@ redgres_write_pgadmin_secret() {
     # only what the installer itself makes is taken over.
     value="$(redgres_read_file "${copy}")" || value=''
     if [[ "${value}" =~ ^[A-Za-z0-9+/]{32}$ ]]; then
-      (umask 077; printf '%s\n' "${value}" >"${file}.next") && /usr/bin/mv -fT "${file}.next" "${file}"
+      (umask 077; printf '%s\n' "${value}" >"${file}.next") && /usr/bin/sync "${file}.next" && /usr/bin/mv -fT "${file}.next" "${file}"
     elif [[ -n "${value}" ]]; then
       redgres_log "${copy} does not hold a password of the installer; a new one was made"
     fi
@@ -1602,7 +1613,7 @@ redgres_ensure_legacy_vault_secret() {
     printf '\n' >>"${tmp}" || redgres_die 'postgres vault secret could not be finalized'
     redgres_chown_legacy_vault_secret "${tmp}" || redgres_die 'postgres vault secret ownership could not be set'
     /usr/bin/chmod 600 "${tmp}" || redgres_die 'postgres vault secret mode could not be set'
-    /usr/bin/mv -fT "${tmp}" "${secret}" || redgres_die 'postgres vault secret could not be installed'
+    { /usr/bin/sync "${tmp}" && /usr/bin/mv -fT "${tmp}" "${secret}"; } || redgres_die 'postgres vault secret could not be installed'
   fi
   [[ -f "${secret}" && ! -L "${secret}" && -s "${secret}" ]] || redgres_die 'postgres vault secret file is not trusted'
   redgres_chown_legacy_vault_secret "${secret}" || redgres_die 'postgres vault secret ownership could not be set'
@@ -1614,7 +1625,7 @@ redgres_ensure_legacy_vault_secret() {
     printf '%s\n' 'managed-by-redgres-installer-v1' >"${marker_tmp}" || redgres_die 'postgres vault marker could not be written'
     redgres_chown_legacy_vault_secret "${marker_tmp}" || redgres_die 'postgres vault marker ownership could not be set'
     /usr/bin/chmod 600 "${marker_tmp}" || redgres_die 'postgres vault marker mode could not be set'
-    /usr/bin/mv -fT "${marker_tmp}" "${marker}" || redgres_die 'postgres vault marker could not be installed'
+    { /usr/bin/sync "${marker_tmp}" && /usr/bin/mv -fT "${marker_tmp}" "${marker}"; } || redgres_die 'postgres vault marker could not be installed'
   fi
   [[ -f "${marker}" && ! -L "${marker}" ]] || redgres_die 'postgres vault marker is not trusted'
   [[ "$(/usr/bin/cat "${marker}")" == 'managed-by-redgres-installer-v1' ]] || redgres_die 'postgres vault marker is not trusted'
@@ -2091,6 +2102,7 @@ redgres_live_install() {
   redgres_screen_open
   redgres_journal_begin
   redgres_log_open
+  [[ "${REDGRES_SERVER_RESTARTED:-0}" -eq 0 ]] || redgres_package_forget_lists
   redgres_name_release
   redgres_live_title
   redgres_look_at_server

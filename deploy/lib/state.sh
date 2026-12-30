@@ -75,11 +75,13 @@ redgres_manifest_set() {
 }
 
 # Loads the journal and decides whether this run resumes an unfinished install.
-# Sets REDGRES_INSTALL_RESUME to 0 or 1; any other situation stops.
+# Sets REDGRES_INSTALL_RESUME, and REDGRES_SERVER_RESTARTED when the server has started again since
+# then, to 0 or 1; any other situation stops.
 redgres_journal_begin() {
   local journal key want have mismatch=''
   journal="$(redgres_journal_file)"
   REDGRES_INSTALL_RESUME=0
+  REDGRES_SERVER_RESTARTED=0
   if [[ ! -e "${journal}" && ! -L "${journal}" ]]; then
     return 0
   fi
@@ -105,25 +107,32 @@ redgres_journal_begin() {
     REDGRES_BOOTSTRAP_ALLOW_FROM="$(redgres_journal_get bootstrap_from || true)"
   fi
   REDGRES_INSTALL_RESUME=1
+  # Maybe its power was gone.
+  [[ "$(redgres_journal_get boot || true)" == "$(redgres_boot_id)" ]] || REDGRES_SERVER_RESTARTED=1
+  # What that run had begun to write.
+  /usr/bin/rm -rf "${journal%/*}"/*.??????
+}
+
+# The start of the server in which this run works.
+redgres_boot_id() {
+  /usr/bin/cat "${REDGRES_BOOT_ID_FILE:-/proc/sys/kernel/random/boot_id}" 2>/dev/null || true
 }
 
 # In one write: a run that is stopped in the middle of it would leave a record with which
 # nothing goes on.
 redgres_journal_start() {
-  local key boot
+  local key
   local -a entries=()
-  boot="$(/usr/bin/cat "${REDGRES_BOOT_ID_FILE:-/proc/sys/kernel/random/boot_id}" 2>/dev/null)" || boot=''
   if [[ "${REDGRES_INSTALL_RESUME}" -ne 1 ]]; then
     entries=(state incomplete)
     for key in mode postgres_version redis_mode redis_version pgbouncer_mode; do
       entries+=("${key}" "${!key}")
     done
-  elif [[ "$(redgres_journal_get boot || true)" != "${boot}" ]]; then
-    # The server has started again since then, and maybe its power was gone.
+  elif [[ "${REDGRES_SERVER_RESTARTED:-0}" -eq 1 ]]; then
     entries=(images doubtful)
   fi
   # So that a run after this one asks nothing.
-  entries+=(boot "${boot}" terminal "${terminal_choice:-no}" system_update "${system_update:-no}" release "${REDGRES_RELEASE:-}"
+  entries+=(boot "$(redgres_boot_id)" terminal "${terminal_choice:-no}" system_update "${system_update:-no}" release "${REDGRES_RELEASE:-}"
     bootstrap_from "${REDGRES_BOOTSTRAP_ALLOW_FROM:-${REDGRES_BOOTSTRAP_NOBODY:-}}")
   redgres_journal_set "${entries[@]}"
 }
@@ -205,6 +214,7 @@ redgres_record_asked() {
   local file
   file="$(redgres_state_dir)/brought"
   /usr/bin/grep -qsxF -- "asked $1" "${file}" || printf 'asked %s\n' "$1" >>"${file}"
+  /usr/bin/sync "${file}"
 }
 
 # These two go around an install of ours. apt tells its hook what comes while nobody else can
@@ -228,7 +238,12 @@ while IFS= read -r file; do
   [ "\$(/usr/bin/dpkg-query -W -f '\${db:Status-Status}' "\${name}" 2>/dev/null)" = installed ] || printf '%s\\n' "\${name}"
 done >>'${dir}/brought'
 EOF
-  redgres_record_write "${dir}/apt-hook.conf" <<<"DPkg::Pre-Install-Pkgs { \"/bin/sh ${dir}/apt-hook\"; };"
+  # dpkg puts the record and the list of what came along by itself on the disk before it unpacks
+  # anything. apt writes that list after its own hooks.
+  redgres_record_write "${dir}/apt-hook.conf" <<EOF
+DPkg::Pre-Install-Pkgs { "/bin/sh ${dir}/apt-hook"; };
+DPkg::Options { "--pre-invoke=/usr/bin/sync ${dir}/brought /var/lib/apt/extended_states 2>/dev/null || true"; };
+EOF
   export APT_CONFIG="${dir}/apt-hook.conf"
 }
 
@@ -251,6 +266,7 @@ redgres_record_end() {
       } | LC_ALL=C /usr/bin/sort -u)"
     fi
     LC_ALL=C /usr/bin/comm -13 "${dir}/coming" - <<<"${names}" >>"${dir}/brought"
+    /usr/bin/sync "${dir}/brought"
     /usr/bin/rm -f "${dir}/coming"
   fi
   if [[ -n "${asked}" ]] && /usr/bin/grep -qxF -- "${asked}" "${dir}/brought" 2>/dev/null; then

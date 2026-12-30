@@ -2238,7 +2238,10 @@ t 'apt writes down what it brings, before it unpacks it' '
   command -v dpkg-query >/dev/null || exit 0
   redgres_record_before
   redgres_apt_install() {
-    grep -qx "DPkg::Pre-Install-Pkgs { \"/bin/sh ${W}/state/apt-hook\"; };" "${APT_CONFIG}"
+    # A failure alone does not end it here, inside of a function whose answer is looked at.
+    grep -qx "DPkg::Pre-Install-Pkgs { \"/bin/sh ${W}/state/apt-hook\"; };" "${APT_CONFIG}" || exit 1
+    # dpkg itself has it on the disk, with the marks of apt, before the first file of a package.
+    [[ "$(apt-config dump DPkg::Options)" == *"--pre-invoke=/usr/bin/sync ${W}/state/brought /var/lib/apt/extended_states "* ]] || exit 1
     printf "/var/cache/apt/archives/%s\n" redgres-a_1.2_amd64.deb "$(dpkg-query -W -f "\${Package}\n" | head -n1)_5_amd64.deb" redgres-b_2%3a1_all.deb | sh "${W}/state/apt-hook"
     return "${apt_rc}"
   }
@@ -2269,6 +2272,9 @@ t 'AlmaLinux: the next install finishes the list of one that was interrupted' '
   redgres_dnf_install() { here="bash certbot python3"; }
   redgres_package_install python3
   [[ "$(cat "${W}/state/brought")" == $(printf "asked python3\ncertbot\npython3") ]]
+  # On the disk before the other list goes, which says the same.
+  ( /usr/bin/sync() { [[ ! -e "${W}/state/coming" ]] || cp "${W}/state/brought" "${W}/on-disk"; }; redgres_dnf_install() { here+=" libfoo"; }; redgres_package_install foo )
+  grep -qx libfoo "${W}/on-disk"; here="bash certbot python3"; sed -i "/foo$/d" "${W}/state/brought"
   # Killed right after it came: it is known as one of ours, and what was here before is not.
   ( redgres_dnf_install() { exit 0; }; redgres_package_install cloudflared )
   redgres_package_installed() { true; }; redgres_dnf_install() { :; }; redgres_package_install bash
@@ -2776,8 +2782,36 @@ t 'an installation goes on after a power cut' '
   # So are the files of a package, which rpm does not wait for.
   redgres_package_installed() { [[ -e "${W}/here" ]]; }; redgres_dnf() { : >"${W}/here"; }; redgres_rpm_version() { echo 1; }
   /usr/bin/sync() { [[ ! -e "${W}/here" ]] || echo "$*" >"${W}/synced"; }; redgres_dnf_install demo; [[ "$(<"${W}/synced")" == "-f /usr" ]]
+  # And what the script of a package made, which dpkg does not wait for.
+  /usr/bin/dpkg-query() { echo 1; }; redgres_apt_candidate() { echo 1; }; redgres_apt_get() { rm "${W}/synced"; }
+  redgres_apt_install demo; [[ "$(<"${W}/synced")" == "-f /etc /usr /var/lib" ]]
   # On a full disk the record from before stays.
   /usr/bin/sync() { return 1; }; fails redgres_journal_stage tools; said "could not be written"; grep -qx stage=postgres "${W}/state/journal"'
+t 'after a restart of the server the lists of packages are loaded anew' '
+  export REDGRES_BOOT_ID_FILE="${W}/boot"; mkdir -p -m 700 "${W}/state/redis-acl.aB3dE6"; echo half >"${W}/state/brought.aB3dE6"
+  mkdir -p "${W}/dnf/baseos-1" "${W}/lists/partial"; touch "${W}/dnf/baseos-1/repomd.xml" "${W}/lists/lock" "${W}/lists/main_Packages"
+  eval "$(declare -f redgres_package_forget_lists | sed "s#/var/cache/dnf#${W}/dnf#; s#/var/lib/apt/lists#${W}/lists#")"
+  echo one >"${W}/boot"; redgres_journal_begin; [[ "${REDGRES_SERVER_RESTARTED}" -eq 0 ]]; redgres_journal_start
+  redgres_journal_begin; [[ "${REDGRES_SERVER_RESTARTED}" -eq 0 && -z "$(ls "${W}/state" | grep -v "^journal$")" ]]
+  echo two >"${W}/boot"; redgres_journal_begin; [[ "${REDGRES_SERVER_RESTARTED}" -eq 1 ]]
+  body="$(declare -f redgres_live_install)"; [[ "${body%%redgres_look_at_server*}" == *redgres_journal_begin*SERVER_RESTARTED*redgres_package_forget_lists* ]]
+  redgres_package_forget_lists; [[ "$(ls -A "${W}/lists" "${W}/dnf" | tr "\n" " ")" == *baseos-1*lock*partial* && ! -e "${W}/lists/main_Packages" ]]
+  redgres_is_rhel() { true; }; redgres_package_forget_lists; [[ -z "$(ls -A "${W}/dnf")" ]]'
+t 'a certificate that a power cut left empty is made again' '
+  mkdir "${W}/ssl"; redgres_run_quiet() { [[ "$1" != make-ssl-cert ]] || { echo "${*:2}" >>"${W}/made"; echo new | tee "${W}/ssl/ssl-cert-snakeoil.pem" >"${W}/ssl/ssl-cert-snakeoil.key"; }; }
+  eval "$(declare -f redgres_dpkg_finish_interrupted | sed "s#/etc/ssl/[a-z]*/#${W}/ssl/#g")"
+  redgres_dpkg_finish_interrupted; echo here | tee "${W}/ssl/ssl-cert-snakeoil.pem" >"${W}/ssl/ssl-cert-snakeoil.key"
+  redgres_dpkg_finish_interrupted; [[ ! -e "${W}/made" ]]
+  : >"${W}/ssl/ssl-cert-snakeoil.key"; redgres_dpkg_finish_interrupted
+  [[ "$(<"${W}/made")" == "/usr/sbin/make-ssl-cert generate-default-snakeoil --force-overwrite" ]]'
+t 'a password or a setting is on the disk before its file has its name' '
+  for f in write_generated_secret write_pgadmin_secret write_redis_conf ensure_legacy_vault_secret write_default_env install_signing_key enable_cloudflared_repository; do
+    body="$(declare -f "redgres_${f}")"; [[ -n "${body}" ]]
+    while [[ "${body}" == *"/usr/bin/mv -fT"* ]]; do
+      [[ "${body%%/usr/bin/mv -fT*}" == *"/usr/bin/sync "* ]] || { echo "${f}"; exit 1; }
+      body="${body#*/usr/bin/mv -fT}"
+    done
+  done'
 t 'after a restart of the server the images are loaded again, unless Docker has things of others' '
   export REDGRES_BOOT_ID_FILE="${W}/boot" REDGRES_DOCKER_FOLDERS="${W}"; mkdir -p -m 700 "${W}/state"; printf "empty /var/lib/docker 711\nend\n" >"${W}/state/before"
   /usr/bin/systemctl() { echo "$*" >>"${W}/calls"; }; redgres_wait_docker() { :; }

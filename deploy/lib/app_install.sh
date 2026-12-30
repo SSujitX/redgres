@@ -220,6 +220,7 @@ EOF
   redgres_expert_tool_env_defaults >>"${tmp}"
   /usr/bin/chmod 660 "${tmp}"
   /usr/bin/chown root:redgres "${tmp}"
+  /usr/bin/sync "${tmp}"
   /usr/bin/mv -fT "${tmp}" "${env_file}"
   redgres_log 'default /etc/redgres/redgres.env written (bootstrap HTTP; CookieSecure false until domain TLS)'
 }
@@ -842,6 +843,7 @@ redgres_enable_cloudflared_repository() {
   tmp="${keyring}.new"
   if /usr/bin/curl -fsSL --proto '=https' --retry 3 --retry-connrefused --max-time 30 -o "${tmp}" "${url}" && [[ -s "${tmp}" ]]; then
     /usr/bin/chmod 644 "${tmp}"
+    /usr/bin/sync "${tmp}"
     /usr/bin/mv -fT "${tmp}" "${keyring}"
   else
     /usr/bin/rm -f "${tmp}"
